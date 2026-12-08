@@ -93,7 +93,20 @@ export const CLAUDE_ARG_TABLE: readonly ClaudeArgRow[] = [
   { names: ['teleport'], decision: 'one-start', why: `brings a session over from Claude Code on the web, so every start, Restart included, would bring it again; run claude --teleport once ${IN_A_TERMINAL_TAB}` },
   { names: ['init', 'maintenance'], decision: 'one-start', why: `runs the project's Setup hooks before the conversation, so every start, Restart included, would run them again; run claude --init once ${IN_A_TERMINAL_TAB}` },
   // -- refused, for a reason of its own ---------------------------------------
-  { names: ['settings'], decision: 'kept', why: 'replaces the settings file the app gives every session, which carries its hooks, status line and tools (Claude Code keeps only the last --settings); put settings of your own in the project\'s .claude/settings.local.json, or choose which settings files load with --setting-sources' },
+  { names: ['settings'], decision: 'kept', why: 'replaces the settings file the app gives every session, which carries its hooks, status line and tools (Claude Code keeps only the last --settings); put settings of your own in the project\'s .claude/settings.local.json' },
+  // aicc_planning #544 part 2, review fix round 2 (the cut rule of the
+  // round's brief): refused again, each with its own reason. The settings
+  // file the app gives every session copies the user's settings and folds
+  // in the hooks of the user, project and local settings files (a --settings
+  // hooks key replaces the hooks Claude Code would apply:
+  // hooks/per-session-settings.ts and hooks/session-hooks-writer.ts on this
+  // computer, the SSH setup and the session helper's file on a host), and
+  // Claude Code reads that file under both options, so neither would keep
+  // out what it names. The launch's arguments do not reach those writers on
+  // this computer or over SSH, so the fold-in cannot follow them yet; until
+  // it does, they are not taken.
+  { names: ['setting-sources'], decision: 'kept', why: `chooses which of your user, project and local settings files Claude Code reads, but the settings file the app gives every session carries your user settings and the hooks of all three, so they would still apply whatever it names; ${runIt('claude with it')}` },
+  { names: ['restricted'], decision: 'kept', why: `locks the session down and reads no user, project or local settings file, but the settings file the app gives every session carries your user settings and the hooks of all three, so a project's hooks would still run in it; ${runIt('claude --restricted')}` },
   { names: ['agents'], decision: 'kept', why: 'defines agents in JSON, which this field cannot hold; put each agent in a file in the project\'s .claude/agents folder, and run one with --agent=<name>' },
   { names: ['plugin-url'], decision: 'kept', why: 'downloads a plugin from a web address at every start; download it once, and give its folder with --plugin-dir=<folder>' },
   { names: ['session-id'], decision: 'kept', why: 'sets the conversation\'s id; the app gives each session its own, which its resume and its status line follow' },
@@ -116,14 +129,12 @@ export const CLAUDE_ARG_TABLE: readonly ClaudeArgRow[] = [
   { names: ['session-tunnel', 'runner-declares', 'host-auth-is-org-sign-in'], decision: 'internal', why: 'is one the program that hosts a Claude Code session passes to it, not one to type' },
   { names: ['preload', 'daemon-worker', 'eval-mock-server', 'claude-in-chrome-mcp', 'chrome-native-host', 'gh-standin', 'any-host', 'hosts', 'check-against-schema', 'exec'], decision: 'internal', why: 'starts one of Claude Code\'s helper programs or commands in place of a conversation, or is one of theirs' },
   // -- taken, with its value checked (CLAUDE_ALLOWED) -------------------------
-  { names: ['setting-sources'], decision: 'allow', why: '' },
   { names: ['mcp-config'], decision: 'allow', why: '' },
   { names: ['strict-mcp-config'], decision: 'allow', why: '' },
   { names: ['plugin-dir', 'plugin-dir-no-mcp'], decision: 'allow', why: '' },
   { names: ['agent'], decision: 'allow', why: '' },
   { names: ['teammate-mode'], decision: 'allow', why: '' },
   { names: ['allow-dangerously-skip-permissions'], decision: 'allow', why: '' },
-  { names: ['restricted'], decision: 'allow', why: '' },
 ]
 
 /** A Windows drive path (C:\... or C:/...) or a POSIX one (/..., with no
@@ -160,16 +171,7 @@ const fullPath = (what: string) => (value: string, ctx: ClaudeExtraArgsContext):
  *  with what the rule knows of the launch (null: taken; else why not),
  *  `example` shows the shape. An option without `value` takes none. */
 interface ClaudeAllowed { readonly value?: (value: string, ctx: ClaudeExtraArgsContext) => string | null; readonly example?: string }
-const CLAUDE_SETTING_SOURCES = ['user', 'project', 'local'] as const
 export const CLAUDE_ALLOWED: ReadonlyMap<string, ClaudeAllowed> = new Map<string, ClaudeAllowed>([
-  ['setting-sources', {
-    example: '--setting-sources=user,project',
-    value: (v) => {
-      const list = v.split(',')
-      return list.every((s) => (CLAUDE_SETTING_SOURCES as readonly string[]).includes(s)) && new Set(list).size === list.length
-        ? null : 'is not a list of setting sources; give one or more of user, project and local, separated by commas, each once'
-    },
-  }],
   ['mcp-config', { example: '--mcp-config=/home/me/mcp.json', value: fullPath('an MCP config file') }],
   ['strict-mcp-config', {}],
   ['plugin-dir', { example: '--plugin-dir=/home/me/my-plugin', value: fullPath('a plugin folder') }],
@@ -183,7 +185,6 @@ export const CLAUDE_ALLOWED: ReadonlyMap<string, ClaudeAllowed> = new Map<string
     value: (v) => (v === 'in-process' ? null : 'is refused: --teammate-mode takes only in-process here, as the other modes open teammates in tmux or iTerm2 panes outside this tab'),
   }],
   ['allow-dangerously-skip-permissions', {}],
-  ['restricted', {}],
 ])
 
 /** The row that holds a long option name, by its exact name. */
@@ -327,13 +328,14 @@ function claudeAllowedProblem(word: string, name: string, allowed: ClaudeAllowed
  *  machine) or `posix` (a Mac or Linux machine's shell, here or over SSH). */
 export type ClaudeLaunchHost = 'windows' | 'posix'
 
-/** What the rule knows of the session besides its words: its permission mode
- *  (a launch's, a config's), for --restricted, which refuses Bypass; and,
- *  when it is known, the kind of machine the launch runs on (`host`), for a
- *  path value (a drive path is a folder of the session's own on a Mac or
- *  Linux machine). Unknown: a drive path is taken, as the launch's own rule
- *  then decides (the pty:spawn schema and the restore step always know it). */
-export interface ClaudeExtraArgsContext { readonly permissionMode?: unknown; readonly host?: ClaudeLaunchHost }
+/** What the rule knows of the session besides its words: when it is known,
+ *  the kind of machine the launch runs on (`host`), for a path value (a
+ *  drive path is a folder of the session's own on a Mac or Linux machine).
+ *  Unknown: a drive path is taken, as the launch's own rule then decides (the
+ *  pty:spawn schema and the restore step always know it). Review fix round 2:
+ *  no permission mode any more; it was read only for --restricted, which
+ *  refuses Bypass, and --restricted is refused again (its row). */
+export interface ClaudeExtraArgsContext { readonly host?: ClaudeLaunchHost }
 
 /** Why the words of a Claude Code session's extra CLI arguments are refused,
  *  or null: a first word that is not an option (the app's own --mcp-config
@@ -341,8 +343,7 @@ export interface ClaudeExtraArgsContext { readonly permissionMode?: unknown; rea
  *  the app's MCP config files); a word that starts or ends with a comma (a
  *  comma belongs inside a word, such as --allowedTools=Bash,Edit); an option
  *  the table refuses, in any spelling, with its row's reason; an allowed one
- *  whose spelling or value its check refuses, or --restricted beside Bypass; a
- *  short option that is not one letter alone; a word PowerShell would expand
+ *  whose spelling or value its check refuses; a short option that is not one letter alone; a word PowerShell would expand
  *  (a leading `@` splats a variable); a word zsh would expand (a leading `=`
  *  names a program's path); a word that starts with an address; a
  *  word Claude would read as a command. A channel option is taken with its
@@ -350,7 +351,6 @@ export interface ClaudeExtraArgsContext { readonly permissionMode?: unknown; rea
  *  extended, is refused. `whole` is false for one word checked on its own. */
 function claudeExtraArgWordsProblem(v: string, ctx: ClaudeExtraArgsContext = {}, whole = true): string | null {
   const words = v.split(' ').filter((w) => w !== '')
-  const taken = new Set<string>()
   for (let i = 0; i < words.length; i++) {
     const word = words[i]
     const w = word.replace(/\\/g, '').toLowerCase()
@@ -373,7 +373,6 @@ function claudeExtraArgWordsProblem(v: string, ctx: ClaudeExtraArgsContext = {},
         if (found.how !== 'exact') return `"${word}": give --${found.of} exactly so; an option that only starts with it, or adds to its name, is not taken`
         const problem = claudeAllowedProblem(word, name, CLAUDE_ALLOWED.get(name)!, ctx)
         if (problem) return problem
-        taken.add(name)
         continue
       }
       if (found?.how === 'start') return `"${word}" is the start of an option that ${found.row.why}`
@@ -411,31 +410,21 @@ function claudeExtraArgWordsProblem(v: string, ctx: ClaudeExtraArgsContext = {},
   if (whole && words.length && !words[0].startsWith('-')) {
     return `"${words[0]}": start with an option, such as --verbose; the app's own options come right before these words, and Claude Code would read a first word that is not an option as one more of the app's MCP config files`
   }
-  // --restricted refuses Bypass (Claude Code 2.1.332: "refuses
-  // bypassPermissions"): with Permission mode Bypass the session would not
-  // start, and beside --allow-dangerously-skip-permissions one of the two
-  // does nothing.
-  if (taken.has('restricted') && ctx.permissionMode === 'bypassPermissions') {
-    return '"--restricted" refuses Permission mode Bypass, which this config uses, so the session would not start; choose another Permission mode, or remove --restricted'
-  }
-  if (taken.has('restricted') && taken.has('allow-dangerously-skip-permissions')) {
-    return '"--restricted" refuses Bypass, which --allow-dangerously-skip-permissions adds to the Shift+Tab cycle; give one of the two'
-  }
   return null
 }
 
 /** The rule the pty:spawn schema refines a Claude Code session's extra CLI
  *  arguments with, after its cap and charset: no trailing backslash (on SSH
  *  it continues the line), and the words' rule above. The schema checks the
- *  words against the launch's permission mode too (claudeExtraArgsProblem
- *  with its context). */
+ *  words against the kind of machine the launch runs on too
+ *  (claudeExtraArgsProblem with its context). */
 export function extraArgsRefineOk(v: string, ctx: ClaudeExtraArgsContext = {}): boolean {
   return !v.endsWith('\\') && claudeExtraArgWordsProblem(v, ctx) === null
 }
 
 /** Why a Claude Code session's extra CLI arguments are refused, or null: the
  *  base guard, then the words' rule, with what the rule knows of the session
- *  (`ctx`: its permission mode). One rule for the dialog (which says why and
+ *  (`ctx`: the kind of machine the launch runs on). One rule for the dialog (which says why and
  *  holds Save back), the pty:spawn schema and the restore sanitizer (which
  *  drops a saved value it refuses, so the session starts without it, and the
  *  tab says why: extra-args-marks.ts). */

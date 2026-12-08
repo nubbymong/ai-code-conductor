@@ -59,7 +59,11 @@
  *      key from the env file the login shell reads, as the user's settings
  *      file is left out); F14, --mcp-config beside the app's own tool server
  *      adds its servers (both are listed) rather than replacing it, recorded
- *      as `f14`.
+ *      as `f14`. Review fix round 2: the rule refuses --setting-sources and
+ *      --restricted again (the app's settings file still carries the
+ *      settings and hooks they name), so their two starts check the refusal
+ *      and are then given the words as typed all the same, past the rule, to
+ *      keep measuring F13 for the change that will let the app take them.
  *   4. Remove.
  *
  * What it cannot reach: a channel server that relays messages (a channel is
@@ -121,6 +125,10 @@ const REFUSED_RE = /unknown option|error: option|invalid (?:value|argument)/i
 /** Fact F13 (review fix round, MAJOR): the options that narrow the settings
  *  Claude Code reads, each with its own run of the model stand-in's. */
 const NARROWING_RUNS: Readonly<Record<string, string>> = { 'setting-sources': 'extra-args-11', 'strict-mcp-config': 'extra-args-12', restricted: 'extra-args-13' }
+/** Review fix round 2: the two of them the rule refuses again, started past
+ *  the rule only to measure F13 (the app's settings file would still carry
+ *  what they name, so the app does not take them yet). */
+const MEASURED_ONLY: ReadonlySet<string> = new Set(['setting-sources', 'restricted'])
 /** Fact F14: the extra MCP config's one server, by its name. */
 const EXTRA_SERVER = 'aicc-e2e-extra'
 /** That server: newline-delimited JSON-RPC on its stdin and stdout, as an
@@ -534,7 +542,8 @@ describe('a Claude Code session\'s extra CLI arguments on its machine (aicc_plan
 
     it('3. the table\'s allowed options are each given a start here', () => {
       const allowed = CLAUDE_ARG_TABLE.filter((r) => r.decision === 'allow').flatMap((r) => r.names)
-      expect(forms().map((f) => f.name).sort()).toEqual([...allowed].sort())
+      expect(forms().map((f) => f.name).filter((n) => !MEASURED_ONLY.has(n)).sort()).toEqual([...allowed].sort())
+      for (const n of MEASURED_ONLY) expect(allowed, n).not.toContain(n)
       // What they name: an MCP config with no server, a plugin folder of the run's own, an agent in the session's config folder.
       const made = sshRun(`mkdir -p ${quoted(inDir('plugin', '.claude-plugin'))} ${quoted(inDir('config', 'agents'))} && echo MADE`)
       expect(made.out).toContain('MADE')
@@ -553,9 +562,11 @@ describe('a Claude Code session\'s extra CLI arguments on its machine (aicc_plan
       { name: 'setting-sources' }, { name: 'mcp-config' }, { name: 'strict-mcp-config' }, { name: 'plugin-dir' }, { name: 'plugin-dir-no-mcp' },
       { name: 'agent' }, { name: 'teammate-mode' }, { name: 'allow-dangerously-skip-permissions' }, { name: 'restricted' },
     ]) {
-      it(`3. --${name}: taken, handed to Claude Code as typed, and Claude Code starts with it`, async () => {
+      const measuredOnly = MEASURED_ONLY.has(name)
+      it(`3. --${name}: ${measuredOnly ? 'refused by the rule, then handed to Claude Code as typed past it (F13)' : 'taken, handed to Claude Code as typed'}, and Claude Code starts with it`, async () => {
         const value = forms().find((f) => f.name === name)!.value
-        expect(claudeExtraArgsProblem(value), value).toBeNull()
+        if (measuredOnly) expect(claudeExtraArgsProblem(value), value).toMatch(/carries your user settings and the hooks of all three/)
+        else expect(claudeExtraArgsProblem(value), value).toBeNull()
         // Fact F14: the extra MCP config beside the app's own tool server.
         const withTools = name === 'mcp-config'
         const s = startTab(name, value, withTools)

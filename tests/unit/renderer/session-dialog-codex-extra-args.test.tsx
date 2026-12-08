@@ -37,7 +37,7 @@ import SessionDialog from '../../../src/renderer/components/SessionDialog'
 import { useProviderAccountsStore } from '../../../src/renderer/stores/providerAccountsStore'
 import { snapshot } from './accounts-snapshot-harness'
 import { claudeExtraArgsProblem } from '../../../src/shared/extra-args'
-import { BYPASS_IN_CYCLE_WARNING, CHANNEL_WARNING, DEVELOPMENT_CHANNEL_WARNING, SETTINGS_CARRIED_WARNING } from '../../../src/shared/extra-args-marks'
+import { BYPASS_IN_CYCLE_WARNING, CHANNEL_WARNING, DEVELOPMENT_CHANNEL_WARNING } from '../../../src/shared/extra-args-marks'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
 
 let container: HTMLDivElement
@@ -174,19 +174,21 @@ describe('Claude Code\'s field is the same field', () => {
     expect(hint).toMatch(/^Advanced\. Added to the claude command after the app's own options; start with an option\. /)
     expect(hint).not.toMatch(/one argument/i)
     // aicc_planning #544 part 2 (S33): what is taken, each value after an = sign.
-    expect(hint).toMatch(/Taken, each value after an = sign: --setting-sources, --mcp-config and --plugin-dir \(a full path\), --strict-mcp-config, --agent=<name>, --teammate-mode=in-process, --allow-dangerously-skip-permissions and --restricted, and channels right after --channels or --dangerously-load-development-channels, each as server:<name> or plugin:<name>@<marketplace>\./)
+    expect(hint).toMatch(/Taken, each value after an = sign: --mcp-config and --plugin-dir \(a full path\), --strict-mcp-config, --agent=<name>, --teammate-mode=in-process and --allow-dangerously-skip-permissions, and channels right after --channels or --dangerously-load-development-channels, each as server:<name> or plugin:<name>@<marketplace>\./)
     // What is refused, and that each refusal says its own reason, naming the app's control.
     expect(hint).toMatch(/Refused, each with its own reason under the field: an option the app sets from its own control \(--model is Starting model, --permission-mode is Permission mode, --resume is the resume list\)/)
-    for (const flag of ['--print', '--cloud', '--init', '--fork-session', '--settings', '--worktree', '--bare', '--safe-mode']) expect(hint).toContain(flag)
+    for (const flag of ['--print', '--cloud', '--init', '--fork-session', '--settings', '--setting-sources', '--restricted', '--worktree', '--bare', '--safe-mode']) expect(hint).toContain(flag)
+    // Review fix round 2: --setting-sources and --restricted are refused again, and the hint says so.
+    expect(hint).toMatch(/--settings, --setting-sources, --restricted, --worktree, --bare and --safe-mode\./)
     expect(hint).toContain('mcp (or /logout)')
     expect(hint).toContain('an address (name://)')
     expect(hint).toMatch(/give a folder as --add-dir=docs\.$/)
     expect(hint).not.toMatch(/exactly as typed/)
     // Each option the hint says is taken, the rule takes; each it says is refused, the rule refuses.
-    for (const v of ['--setting-sources=user', '--mcp-config=/m.json', '--plugin-dir=/p', '--strict-mcp-config', '--agent=x', '--teammate-mode=in-process', '--allow-dangerously-skip-permissions', '--restricted']) {
+    for (const v of ['--mcp-config=/m.json', '--plugin-dir=/p', '--strict-mcp-config', '--agent=x', '--teammate-mode=in-process', '--allow-dangerously-skip-permissions']) {
       expect(claudeExtraArgsProblem(v), v).toBeNull()
     }
-    for (const v of ['--model', '--permission-mode', '--resume', '--print', '--cloud', '--init', '--fork-session', '--settings', '--worktree', '--bare', '--safe-mode']) {
+    for (const v of ['--model', '--permission-mode', '--resume', '--print', '--cloud', '--init', '--fork-session', '--settings', '--setting-sources=user', '--restricted', '--worktree', '--bare', '--safe-mode']) {
       expect(claudeExtraArgsProblem(v), v).not.toBeNull()
     }
   })
@@ -370,28 +372,21 @@ describe('the warning line under the field (S32)', () => {
     expect(warnings()).toEqual([])
     expect(inline()).not.toBeNull()
   })
-  it('--restricted with Permission mode Bypass is refused under the field, and Save waits; another mode takes it', () => {
-    const onConfirm = claude()
-    setInput(field().input, '--restricted')
-    expect(inline()).toBeNull()
-    choose(permissionSelect(), 'bypassPermissions')
-    expect(inline()?.textContent).toBe('Extra CLI arguments: "--restricted" refuses Permission mode Bypass, which this config uses, so the session would not start; choose another Permission mode, or remove --restricted')
-    expect(saveButton().disabled).toBe(true)
-    choose(permissionSelect(), 'plan')
-    expect(inline()).toBeNull()
-    submit()
-    expect(saved(onConfirm).claudeOptions.extraArgs).toBe('--restricted')
-  })
-  // Review fix round (MAJOR): --restricted and --setting-sources narrow less
-  // in the app than their names say; the dialog says what still applies.
-  it('--restricted, or --setting-sources leaving a file out, says the settings and hooks the app still carries', () => {
+  // Review fix round 2: --restricted and --setting-sources are refused again
+  // (the app's settings file would still carry what they name), under the
+  // field with their own reason, in every permission mode, and Save waits.
+  it('--restricted and --setting-sources are refused under the field with their own reason, whatever the permission mode, and Save waits', () => {
     claude()
-    setInput(field().input, '--restricted')
-    expect(warnings()).toEqual([SETTINGS_CARRIED_WARNING])
-    setInput(field().input, '--setting-sources=project')
-    expect(warnings()).toEqual([SETTINGS_CARRIED_WARNING])
-    setInput(field().input, '--setting-sources=user,project,local')
-    expect(warnings()).toEqual([])
+    for (const v of ['--restricted', '--setting-sources=project']) {
+      setInput(field().input, v)
+      for (const mode of ['plan', 'bypassPermissions']) {
+        choose(permissionSelect(), mode)
+        expect(inline()?.textContent, `${v} ${mode}`).toBe(`Extra CLI arguments: ${claudeExtraArgsProblem(v)}`)
+        expect(inline()?.textContent).toMatch(/carries your user settings and the hooks of all three/)
+        expect(warnings()).toEqual([])
+        expect(saveButton().disabled).toBe(true)
+      }
+    }
   })
 })
 

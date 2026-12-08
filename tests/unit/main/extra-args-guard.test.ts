@@ -152,15 +152,15 @@ describe('extraArgs: an option the app sets is refused in any spelling, and so i
 // aicc_planning #544 part 2 (2.1.3-beta.31, lane L16.2): the table's allowed
 // options pass the spawn schema and a restore, spelled exactly and with a
 // value their check takes; spelled otherwise, or with a value the check
-// refuses, they do not. --restricted is refused beside a Bypass permission
-// mode (the object's own check, which sees the mode), and a bare first word
-// is refused (the app's own --mcp-config, last before the user's words,
+// refuses, they do not. --setting-sources and --restricted are refused
+// again in every form (review fix round 2: the app's settings file would
+// still carry what they name), and a bare first word is refused (the app's own --mcp-config, last before the user's words,
 // would read it as one more config file).
 describe('the allowed options at the IPC seam and on a restore', () => {
   const taken = [
-    '--setting-sources=user', '--setting-sources=user,project,local', '--mcp-config=/home/me/mcp.json', '--mcp-config=C:\\mcp\\m.json',
+    '--mcp-config=/home/me/mcp.json', '--mcp-config=C:\\mcp\\m.json',
     '--strict-mcp-config', '--plugin-dir=/opt/p', '--plugin-dir-no-mcp=D:/p', '--agent=reviewer', '--teammate-mode=in-process',
-    '--allow-dangerously-skip-permissions', '--restricted', '--verbose --agent=x',
+    '--allow-dangerously-skip-permissions', '--verbose --agent=x',
   ]
   for (const v of taken) {
     it(`the schema takes ${JSON.stringify(v)}, and a restore keeps it`, () => {
@@ -171,7 +171,7 @@ describe('the allowed options at the IPC seam and on a restore', () => {
     })
   }
   const refusedValues = [
-    '--setting-sources=user,user', '--setting-sources=user,remote', '--setting-sources', '--setting-sources user',
+    '--setting-sources=user', '--setting-sources=user,project,local', '--setting-sources=project', '--restricted', '--restricted --strict-mcp-config',
     '--mcp-config=mcp.json', '--mcp-config /home/me/mcp.json', '--plugin-dir=x', '--plugin-dir-no-mcp=./p',
     '--agent=../x', '--agent', '--teammate-mode=tmux', '--teammate-mode=auto', '--strict-mcp-config=true', '--restricted=yes',
     '--Agent=x', '--agen=x', '--agent-x=y', '--restricted-mode', '--restricted --allow-dangerously-skip-permissions',
@@ -191,19 +191,21 @@ describe('the allowed options at the IPC seam and on a restore', () => {
       expect(() => spawnOptionsSchema.parse(out)).not.toThrow()
     })
   }
-  it('--restricted beside a Bypass permission mode: refused at the seam, dropped on a restore, saying why; with another mode, taken', () => {
-    const r = spawnOptionsSchema.safeParse({ extraArgs: '--restricted', permissionMode: 'bypassPermissions' })
-    expect(r.success).toBe(false)
-    const why = claudeExtraArgsProblem('--restricted', { permissionMode: 'bypassPermissions' })
-    expect(why).toMatch(/Bypass/)
-    expect(r.success ? [] : r.error.issues.map((i) => i.message)).toContain(`extraArgs are refused: ${why}`)
-    const log = vi.fn()
-    const out = sanitizeRestoredSpawnOptions({ cwd: 'C:/work', permissionMode: 'bypassPermissions', extraArgs: '--restricted' }, log)
-    expect(out.extraArgs).toBeUndefined()
-    expect(out.permissionMode).toBe('bypassPermissions')
-    expect(log).toHaveBeenCalledWith(expect.stringContaining(`: ${why}`))
-    expect(spawnOptionsSchema.safeParse({ extraArgs: '--restricted', permissionMode: 'plan' }).success).toBe(true)
-    expect(sanitizeRestoredSpawnOptions({ permissionMode: 'plan', extraArgs: '--restricted' }).extraArgs).toBe('--restricted')
+  it('--restricted and --setting-sources: refused at the seam whatever the permission mode, and dropped on a restore, saying why', () => {
+    for (const permissionMode of [undefined, 'plan', 'bypassPermissions']) {
+      for (const v of ['--restricted', '--setting-sources=project']) {
+        const r = spawnOptionsSchema.safeParse({ extraArgs: v, permissionMode })
+        expect(r.success, `${v} ${permissionMode}`).toBe(false)
+        const why = claudeExtraArgsProblem(v)
+        expect(why).toMatch(/carries your user settings and the hooks of all three/)
+        expect(r.success ? [] : r.error.issues.map((i) => i.message)).toContain(`extraArgs are refused: ${why}`)
+        const log = vi.fn()
+        const out = sanitizeRestoredSpawnOptions({ cwd: 'C:/work', permissionMode, extraArgs: v }, log)
+        expect(out.extraArgs).toBeUndefined()
+        expect(out.permissionMode).toBe(permissionMode)
+        expect(log).toHaveBeenCalledWith(expect.stringContaining(`: ${why}`))
+      }
+    }
   })
 })
 

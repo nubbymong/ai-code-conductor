@@ -128,9 +128,9 @@ describe.runIf(onWindows)('Windows PowerShell 5.1 hands Claude Code the extra ar
   // takes it (a drive path, with either slash): each reaches the program as
   // written, one argument.
   it('each option the table allows reaches the program as written', () => {
-    const allowed = ['--setting-sources=user,project', '--verbose --mcp-config=C:\\mcp\\extra.json', '--strict-mcp-config',
+    const allowed = ['--verbose --mcp-config=C:\\mcp\\extra.json', '--strict-mcp-config',
       '--plugin-dir=C:\\plugins\\mine', '--plugin-dir-no-mcp=D:/plugins/mine -d', '--agent=reviewer', '--teammate-mode=in-process',
-      '--allow-dangerously-skip-permissions', '--restricted --verbose']
+      '--allow-dangerously-skip-permissions']
     for (const v of allowed) expect(claudeExtraArgsProblem(v), v).toBeNull()
     expect(runInPowerShell(allowed)).toEqual(allowed.map((v) => v.split(' ')))
   }, 120_000)

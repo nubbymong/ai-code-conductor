@@ -76,7 +76,7 @@ const PARTNER_NOTE_MS = 6000
  *  type: plan section 7, A11). `session-gone` is any session's. */
 const PROMPT_NOT_SENT: Record<SubmitNotDeliveredReason, string> = {
   'busy-timeout': 'Codex was still working, and its prompt did not come free in time.',
-  'prompt-on-screen': 'Codex was showing a question of its own (such as folder trust, the hooks review, an offer of a newer model, sandbox setup or an approval). Answer it in the session first.',
+  'prompt-on-screen': 'the assistant was showing a question of its own (such as folder trust, an approval, or a warning it shows when it starts), so nothing was typed. Answer it in the session first.',
   'too-tall': 'it is too long to check in Codex\'s prompt at this pane size. Make the pane taller, or the prompt shorter.',
   'not-drawn': 'the app could not confirm it in Codex\'s prompt. If it is still there, send it or clear it in the session.',
   'refused-text': 'it is empty, too long for the app to type in one press, or it holds a control character (an escape, say) that the app does not type.',

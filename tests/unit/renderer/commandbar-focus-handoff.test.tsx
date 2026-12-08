@@ -169,7 +169,7 @@ describe('a prompt button is typed by main (#333)', () => {
 
   it.each([
     ['busy-timeout', 'The prompt was not sent: Codex was still working, and its prompt did not come free in time.'],
-    ['prompt-on-screen', 'The prompt was not sent: Codex was showing a question of its own (such as folder trust, the hooks review, an offer of a newer model, sandbox setup or an approval). Answer it in the session first.'],
+    ['prompt-on-screen', 'The prompt was not sent: the assistant was showing a question of its own (such as folder trust, an approval, or a warning it shows when it starts), so nothing was typed. Answer it in the session first.'],
     ['session-gone', 'The prompt was not sent: the session was not running, or it ended or restarted before it could be sent.'],
     ['refused-text', 'The prompt was not sent: it is empty, too long for the app to type in one press, or it holds a control character (an escape, say) that the app does not type.'],
   ])('not sent (%s): the bar\'s note says why', async (reason, words) => {
@@ -177,6 +177,15 @@ describe('a prompt button is typed by main (#333)', () => {
     COMMANDS = [PROMPT]
     await press()
     expect(note()).toBe(words)
+  })
+
+  it('a Claude Code tab held back by a question of its own (2.1.3-beta.31, #544 L16.4: the development channels warning): the note names no assistant and says nothing was typed', async () => {
+    SESSIONS = [{ ...ONE_SESSION[0], provider: 'claude' }]
+    SUBMIT_ANSWER = { outcome: 'not-sent', reason: 'prompt-on-screen' }
+    COMMANDS = [PROMPT]
+    await press()
+    expect(note()).toBe('The prompt was not sent: the assistant was showing a question of its own (such as folder trust, an approval, or a warning it shows when it starts), so nothing was typed. Answer it in the session first.')
+    expect(note()).not.toMatch(/codex/i)
   })
 
   it.each([

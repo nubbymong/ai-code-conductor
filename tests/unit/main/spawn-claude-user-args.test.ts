@@ -127,7 +127,6 @@ describe('a channel on the local launch line', () => {
 describe('each allowed option on the local launch line', () => {
   const ALLOWED: Array<[string, string]> = [
     // [Windows form, macOS and Linux form]
-    ['--setting-sources=user,project', '--setting-sources=user,project'],
     ['--mcp-config=C:\\mcp\\extra.json', '--mcp-config=/home/me/mcp/extra.json'],
     ['--strict-mcp-config', '--strict-mcp-config'],
     ['--plugin-dir=C:\\plugins\\mine', '--plugin-dir=/home/me/plugins/mine'],
@@ -135,7 +134,6 @@ describe('each allowed option on the local launch line', () => {
     ['--agent=reviewer', '--agent=reviewer'],
     ['--teammate-mode=in-process', '--teammate-mode=in-process'],
     ['--allow-dangerously-skip-permissions', '--allow-dangerously-skip-permissions'],
-    ['--restricted', '--restricted'],
   ]
   const routes: Array<[string, Partial<typeof base> & { resumeUuid?: string }]> = [
     ['a fresh launch', {}],

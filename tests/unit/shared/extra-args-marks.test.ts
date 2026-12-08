@@ -3,7 +3,7 @@
 // launch's own rule (src/shared/extra-args-marks.ts). Pure.
 import { describe, it, expect } from 'vitest'
 import {
-  BYPASS_IN_CYCLE_WARNING, CHANNEL_TOOLTIP, CHANNEL_WARNING, DEVELOPMENT_CHANNEL_WARNING, LEFT_OUT_LEAD, RESTRICTED_LINE, SETTINGS_CARRIED_WARNING,
+  BYPASS_IN_CYCLE_WARNING, CHANNEL_TOOLTIP, CHANNEL_WARNING, DEVELOPMENT_CHANNEL_WARNING, LEFT_OUT_LEAD,
   claudeExtraArgsMarks, claudeLaunchHostOf, claudeTabArgMarks, extraArgsMark, extraArgsTitleLines,
 } from '../../../src/shared/extra-args-marks'
 import { claudeExtraArgsProblem } from '../../../src/shared/extra-args'
@@ -45,7 +45,6 @@ describe('S31: a channel is shown on the tab, with what it can do', () => {
 describe('S36: the other accepted options each add a tooltip line', () => {
   const cases: Array<[string, string]> = [
     ['--agent=reviewer', 'Runs as the agent reviewer, whose definition can set its own tools, model and permission mode.'],
-    ['--setting-sources=user,project,local', 'Reads settings only from: user, project, local.'],
     ['--strict-mcp-config', 'Strict MCP: only the app\'s MCP servers and any extra MCP config file load; the project\'s and your own do not.'],
     ['--plugin-dir=/home/me/p', 'Plugin folder: /home/me/p'],
     ['--plugin-dir-no-mcp=C:\\plugins\\p', 'Plugin folder, without its MCP servers: C:\\plugins\\p'],
@@ -66,45 +65,23 @@ describe('S36: the other accepted options each add a tooltip line', () => {
   })
 })
 
-// Review fix round (MAJOR): --restricted and --setting-sources do less in the
-// app than their names say. Claude Code reads the session's --settings file
-// under both, and the app's own one carries the user's settings and the hooks
-// of the user, project and local settings files; the tab says what still
-// applies, never that the narrowing holds.
-describe('S36: --restricted and --setting-sources say what the app still carries', () => {
-  it('--restricted: what Claude Code 2.1.332 says the mode does, then what still applies', () => {
-    const m = claudeExtraArgsMarks('--restricted')
-    expect(m.lines).toEqual([
-      RESTRICTED_LINE,
-      'Your user settings and the hooks of your user, project and local settings files still apply: the app copies them into the settings file it gives the session, which Claude Code still reads.',
-    ])
-    expect(RESTRICTED_LINE).toBe('Restricted: no tools that run commands or code and no web fetch unless --tools names them, file tools kept to the working folders, and Bypass refused.')
-    // Never the old line, which said only managed settings and the app's own apply.
-    expect(m.lines.join(' ')).not.toMatch(/managed settings and the app's own still apply/)
-    expect(extraArgsMark(m)).toBeNull()
-  })
-  const sources: Array<[string, string | null]> = [
-    ['user,project', 'The hooks of your local settings file still apply: the app copies them into the settings file it gives the session, which Claude Code still reads.'],
-    ['user', 'The hooks of your project and local settings files still apply: the app copies them into the settings file it gives the session, which Claude Code still reads.'],
-    ['project', 'Your user settings and the hooks of your user and local settings files still apply: the app copies them into the settings file it gives the session, which Claude Code still reads.'],
-    ['local,project', 'Your user settings and the hooks of your user settings file still apply: the app copies them into the settings file it gives the session, which Claude Code still reads.'],
-    ['local,user,project', null],
-  ]
-  for (const [read, carried] of sources) {
-    it(`--setting-sources=${read}`, () => {
-      const m = claudeExtraArgsMarks(`--setting-sources=${read}`)
-      expect(m.lines).toEqual([`Reads settings only from: ${read.split(',').join(', ')}.`, ...(carried ? [carried] : [])])
-      expect(m.warnings).toEqual(carried ? [SETTINGS_CARRIED_WARNING] : [])
+// Review fix round 2: --restricted and --setting-sources are refused again
+// (the app's settings file would still carry what they name), so a saved one
+// is shown as left out, with its row's reason, never as a narrowing.
+describe('S34: --restricted and --setting-sources are shown as left out, with their own reason', () => {
+  for (const v of ['--restricted', '--setting-sources=project', '--agent=x --restricted --strict-mcp-config']) {
+    it(v, () => {
+      const m = claudeExtraArgsMarks(v)
+      expect(m.leftOut).toBe(`${LEFT_OUT_LEAD} ${claudeExtraArgsProblem(v)}`)
+      expect(m.leftOut).toMatch(/carries your user settings and the hooks of all three/)
+      expect(m.lines).toEqual([])
+      expect(m.warnings).toEqual([])
+      expect(extraArgsMark(m)).toEqual({ kind: 'left-out', label: m.leftOut })
     })
   }
-  it('both together: one line for what still applies', () => {
-    const m = claudeExtraArgsMarks('--restricted --setting-sources=user')
-    expect(m.lines).toEqual([RESTRICTED_LINE, 'Reads settings only from: user.', 'Your user settings and the hooks of your user, project and local settings files still apply: the app copies them into the settings file it gives the session, which Claude Code still reads.'])
-    expect(m.warnings).toEqual([SETTINGS_CARRIED_WARNING])
-  })
 })
 
-describe('S32: the warning lines, for a channel, Bypass in the Shift+Tab cycle, or settings the app still carries', () => {
+describe('S32: the warning lines, for a channel or Bypass in the Shift+Tab cycle', () => {
   it('a channel', () => expect(claudeExtraArgsMarks('--channels plugin:a@b').warnings).toEqual([CHANNEL_WARNING]))
   it('a development channel', () => {
     expect(claudeExtraArgsMarks('--dangerously-load-development-channels server:a').warnings).toEqual([CHANNEL_WARNING, DEVELOPMENT_CHANNEL_WARNING])
@@ -114,27 +91,17 @@ describe('S32: the warning lines, for a channel, Bypass in the Shift+Tab cycle, 
     expect(claudeExtraArgsMarks('--allow-dangerously-skip-permissions').warnings).toEqual([BYPASS_IN_CYCLE_WARNING])
     expect(BYPASS_IN_CYCLE_WARNING).toMatch(/can also run most edits and commands in plan mode before a plan is approved/)
   })
-  it('--restricted: the settings and hooks the app still carries', () => {
-    expect(claudeExtraArgsMarks('--agent=x --restricted --strict-mcp-config').warnings).toEqual([SETTINGS_CARRIED_WARNING])
-    expect(SETTINGS_CARRIED_WARNING).toMatch(/Claude Code still reads that file under --restricted and --setting-sources: those settings and hooks still apply in this session\.$/)
-  })
   it('nothing for an option that widens nothing and narrows nothing', () => {
     expect(claudeExtraArgsMarks('--agent=x --strict-mcp-config --plugin-dir=/p').warnings).toEqual([])
   })
 })
 
 describe('S34: saved arguments the rule refuses are shown as left out, with the rule\'s own reason, and nothing else', () => {
-  const cases: Array<[string, string | undefined]> = [
-    ['--model=x', undefined],
-    ['--channels plugin:a@b --resume', undefined],
-    ['notes.md --verbose', undefined],
-    ['--restricted', 'bypassPermissions'],
-    ['--add-dir a;b', undefined],
-  ]
-  for (const [v, mode] of cases) {
-    it(`${JSON.stringify(v)}${mode ? ` with ${mode}` : ''}`, () => {
-      const m = claudeExtraArgsMarks(v, { permissionMode: mode })
-      expect(m.leftOut).toBe(`${LEFT_OUT_LEAD} ${claudeExtraArgsProblem(v, { permissionMode: mode })}`)
+  const cases: string[] = ['--model=x', '--channels plugin:a@b --resume', 'notes.md --verbose', '--restricted', '--add-dir a;b']
+  for (const v of cases) {
+    it(JSON.stringify(v), () => {
+      const m = claudeExtraArgsMarks(v)
+      expect(m.leftOut).toBe(`${LEFT_OUT_LEAD} ${claudeExtraArgsProblem(v)}`)
       expect(m.channels).toEqual([])
       expect(m.lines).toEqual([])
       expect(m.warnings).toEqual([])
@@ -143,9 +110,6 @@ describe('S34: saved arguments the rule refuses are shown as left out, with the 
     })
   }
   it('the lead says what happened', () => expect(LEFT_OUT_LEAD).toBe('The saved extra CLI arguments were left out at start:'))
-  it('--restricted with another mode is taken and shown', () => {
-    expect(claudeExtraArgsMarks('--restricted', { permissionMode: 'plan' }).leftOut).toBeNull()
-  })
   it('a drive path for a Mac or Linux machine is left out, with its reason; taken for Windows', () => {
     const v = '--mcp-config=C:\\m.json'
     expect(claudeExtraArgsMarks(v, { host: 'posix' }).leftOut).toMatch(/^The saved extra CLI arguments were left out at start: "C:\\m\.json" after --mcp-config= is a Windows drive path/)
@@ -194,7 +158,7 @@ describe('claudeTabArgMarks: a tab\'s marks from its own record', () => {
     expect(claudeTabArgMarks({ extraArgs: v, sessionType: 'ssh', sshConfig: { username: 'u', host: 'h' } }, 'win32')!.leftOut).toBeNull()
     expect(claudeTabArgMarks({ extraArgs: v, sessionType: 'ssh' }, 'win32')!.leftOut).toBeNull()
   })
-  it('its permission mode too', () => {
-    expect(claudeTabArgMarks({ extraArgs: '--restricted', permissionMode: 'bypassPermissions', sessionType: 'local' }, 'linux')!.leftOut).toMatch(/refuses Permission mode Bypass/)
+  it('a refused option, on any machine', () => {
+    expect(claudeTabArgMarks({ extraArgs: '--restricted', sessionType: 'local' }, 'linux')!.leftOut).toMatch(/^The saved extra CLI arguments were left out at start: "--restricted" locks the session down/)
   })
 })

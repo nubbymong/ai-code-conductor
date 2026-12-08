@@ -88,10 +88,11 @@ describe('pty:spawn says why a Claude Code session\'s saved arguments were left 
     expect(result).toEqual({ started: true, extraArgsLeftOut: note(claudeExtraArgsProblem('--verbose --model=x')) })
     expect(logInfo).toHaveBeenCalledWith(expect.stringContaining('dropping invalid persisted extraArgs'))
   })
-  it('--restricted beside Permission mode Bypass: the same', async () => {
-    const result = await spawn({}, SID, { cwd: 'C:/w', permissionMode: 'bypassPermissions', extraArgs: '--restricted' })
+  it('--restricted, refused again (review fix round 2): the same, in its own words', async () => {
+    const result = await spawn({}, SID, { cwd: 'C:/w', permissionMode: 'plan', extraArgs: '--restricted' })
     expect(sent().extraArgs).toBeUndefined()
-    expect(result).toEqual({ started: true, extraArgsLeftOut: note(claudeExtraArgsProblem('--restricted', { permissionMode: 'bypassPermissions' })) })
+    expect(result).toEqual({ started: true, extraArgsLeftOut: note(claudeExtraArgsProblem('--restricted')) })
+    expect((result as { extraArgsLeftOut: string }).extraArgsLeftOut).toMatch(/run claude --restricted in a Terminal only tab$/)
   })
   it('arguments the rule takes: kept, and nothing said', async () => {
     const result = await spawn({}, SID, { cwd: 'C:/w', extraArgs: '--verbose --agent=reviewer' })

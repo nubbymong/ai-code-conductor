@@ -33,7 +33,7 @@ const { default: SessionRow } = await import('../../../src/renderer/components/s
 const { default: TabBar } = await import('../../../src/renderer/components/TabBar')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useSleepStore } = await import('../../../src/renderer/stores/sleepStore')
-const { CHANNEL_TOOLTIP, LEFT_OUT_LEAD, RESTRICTED_LINE } = await import('../../../src/shared/extra-args-marks')
+const { CHANNEL_TOOLTIP, LEFT_OUT_LEAD } = await import('../../../src/shared/extra-args-marks')
 const { claudeExtraArgsProblem } = await import('../../../src/shared/extra-args')
 const { DEFAULT_PROVIDER_ID, PROVIDER_IDS } = await import('../../../src/shared/providers/ids')
 /** An assistant other than Claude Code, by the registry, not by name. */
@@ -82,18 +82,13 @@ describe('the tab (S31, S34, S36)', () => {
     expect(t.getAttribute('title')).toBe(`Chan\n/x\nChannels: server:agent-orchestration (development)\n${CHANNEL_TOOLTIP}`)
   })
   it('the other accepted options: tooltip lines, no mark', () => {
-    renderTabs([makeSession({ id: 'a', label: 'Agent', extraArgs: '--agent=reviewer --restricted --setting-sources=user' })])
+    renderTabs([makeSession({ id: 'a', label: 'Agent', extraArgs: '--agent=reviewer --strict-mcp-config' })])
     const t = tab('Agent')
     expect(t.querySelector('[data-testid^="tab-extra-args-mark"]')).toBeNull()
-    // Review fix round (MAJOR): --restricted and --setting-sources say what
-    // the app's own settings file still carries, never that only managed
-    // settings apply.
     expect(t.getAttribute('title')).toBe([
       'Agent', '/x',
       'Runs as the agent reviewer, whose definition can set its own tools, model and permission mode.',
-      RESTRICTED_LINE,
-      'Reads settings only from: user.',
-      'Your user settings and the hooks of your user, project and local settings files still apply: the app copies them into the settings file it gives the session, which Claude Code still reads.',
+      'Strict MCP: only the app\'s MCP servers and any extra MCP config file load; the project\'s and your own do not.',
     ].join('\n'))
   })
   // Review fix round (MINOR): the tab reads its words on the machine its
@@ -119,9 +114,10 @@ describe('the tab (S31, S34, S36)', () => {
     }
   })
   it('saved arguments the rule refuses: the slashed-circle mark, and the tooltip says they were left out and why', () => {
-    renderTabs([makeSession({ id: 'a', label: 'Old', extraArgs: '--restricted', permissionMode: 'bypassPermissions' })])
+    // Review fix round 2: --restricted is refused again, in its own words.
+    renderTabs([makeSession({ id: 'a', label: 'Old', extraArgs: '--restricted' })])
     const t = tab('Old')
-    const why = `${LEFT_OUT_LEAD} ${claudeExtraArgsProblem('--restricted', { permissionMode: 'bypassPermissions' })}`
+    const why = `${LEFT_OUT_LEAD} ${claudeExtraArgsProblem('--restricted')}`
     expect(t.querySelector('[data-testid="tab-extra-args-mark-left-out"]')!.getAttribute('aria-label')).toBe(why)
     expect(t.getAttribute('title')).toBe(`Old\n/x\n${why}`)
   })

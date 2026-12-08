@@ -27,8 +27,7 @@ export interface ExtraArgsMarks {
   readonly lines: readonly string[]
   /** The session dialog's warning lines under the field (S32): an accepted
    *  option that lets something other than the user put text into the
-   *  session, lets Claude Code act without asking, or does less than its
-   *  name says in the app (the settings the app carries, below). */
+   *  session, or lets Claude Code act without asking. */
   readonly warnings: readonly string[]
   /** S34: the saved arguments the rule refuses, so a start leaves them out,
    *  and why; null when there are none or they are taken. */
@@ -47,39 +46,8 @@ export const DEVELOPMENT_CHANNEL_WARNING = '--dangerously-load-development-chann
  *  and with what the plan's row names (section 3.8: plan mode before a plan
  *  is approved). */
 export const BYPASS_IN_CYCLE_WARNING = 'Shift+Tab can switch this session to Bypass, which skips every permission prompt, including file writes and shell commands. With this option Claude Code can also run most edits and commands in plan mode before a plan is approved. Only use this in a folder you could throw away.'
-/** S36, for --restricted: what Claude Code 2.1.332 says the mode does
- *  (its option's own description, read by the lane's census). */
-export const RESTRICTED_LINE = 'Restricted: no tools that run commands or code and no web fetch unless --tools names them, file tools kept to the working folders, and Bypass refused.'
-/**
- * aicc_planning #544 part 2, review fix round (MAJOR): what --restricted and
- * --setting-sources do NOT do in the app. Claude Code reads the session's
- * --settings file under both, and the app's own one carries the user's
- * settings and the hooks of the user, project and local settings files
- * (hooks/per-session-settings.ts and session-hooks-writer.ts on this
- * computer, the SSH setup and the helper's session file on a host: a
- * --settings `hooks` key replaces the hooks Claude Code would apply, so the
- * app folds them in). So those still apply, and the tab and the dialog say
- * so rather than claim the narrowing. Making the fold-in follow the launch
- * is the change that would let the two options narrow it too (lane report).
- */
-export const SETTINGS_CARRIED_WARNING = 'The app copies your user settings, and the hooks of your user, project and local settings files, into the settings file it gives every session, and Claude Code still reads that file under --restricted and --setting-sources: those settings and hooks still apply in this session.'
 /** S34's lead: the words come after it, the rule's reason. */
 export const LEFT_OUT_LEAD = 'The saved extra CLI arguments were left out at start:'
-
-type SettingSource = 'user' | 'project' | 'local'
-const SOURCES: readonly SettingSource[] = ['user', 'project', 'local']
-const listed = (xs: readonly string[]): string => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
-
-/** S36's line for the settings files Claude Code does not read itself
- *  (`notRead`) whose settings or hooks the app's own file still carries, or
- *  null for none. */
-function carriedLine(notRead: ReadonlySet<SettingSource>): string | null {
-  const files = SOURCES.filter((s) => notRead.has(s))
-  if (!files.length) return null
-  const hooks = `the hooks of your ${listed(files)} settings ${files.length > 1 ? 'files' : 'file'}`
-  const what = notRead.has('user') ? `Your user settings and ${hooks}` : `${hooks.charAt(0).toUpperCase()}${hooks.slice(1)}`
-  return `${what} still apply: the app copies them into the settings file it gives the session, which Claude Code still reads.`
-}
 
 /** The tooltip lines a tab and its sidebar row add for a session's extra CLI
  *  arguments (S31, S34, S36): why a start left them out, or what they load. */
@@ -120,23 +88,23 @@ export function claudeLaunchHostOf(ssh: SshTargetFields | null | undefined, plat
 }
 
 /** A Claude Code tab's marks (its tab and its sidebar row, S31, S34, S36),
- *  from its own record: its saved arguments, its permission mode, and the
- *  kind of machine it runs on as far as the record says (claudeLaunchHostOf
- *  without the added machines: an SSH tab whose config does not say Windows
- *  is not known). Null for none. */
+ *  from its own record: its saved arguments, and the kind of machine it runs
+ *  on as far as the record says (claudeLaunchHostOf without the added
+ *  machines: an SSH tab whose config does not say Windows is not known; its
+ *  start says what it left out, above its terminal). Null for none. */
 export function claudeTabArgMarks(
-  s: { readonly extraArgs?: unknown; readonly permissionMode?: unknown; readonly sessionType?: unknown; readonly sshConfig?: SshTargetFields | null },
+  s: { readonly extraArgs?: unknown; readonly sessionType?: unknown; readonly sshConfig?: SshTargetFields | null },
   platform: string | null | undefined,
 ): ExtraArgsMarks | null {
   if (typeof s.extraArgs !== 'string' || s.extraArgs === '') return null
   const host = s.sessionType === 'ssh' ? (s.sshConfig ? claudeLaunchHostOf(s.sshConfig, null, null) : undefined) : claudeLaunchHostOf(null, platform, null)
-  return claudeExtraArgsMarks(s.extraArgs, { permissionMode: s.permissionMode, host })
+  return claudeExtraArgsMarks(s.extraArgs, { host })
 }
 
 /**
  * What a Claude Code session's extra CLI arguments show (S31 to S36), read
- * against the launch's rule with what it knows of the launch (`ctx`: its
- * permission mode, and the kind of machine it runs on when known). Arguments
+ * against the launch's rule with what it knows of the launch (`ctx`: the
+ * kind of machine it runs on, when known). Arguments
  * the rule refuses show only S34's note; ones it takes show their channels,
  * lines and warnings. Nothing for none.
  */
@@ -149,8 +117,6 @@ export function claudeExtraArgsMarks(extraArgs: unknown, ctx: ClaudeExtraArgsCon
   const channels: ExtraArgsChannel[] = []
   const other: string[] = []
   let bypassInCycle = false
-  /** The settings files Claude Code is told not to read itself. */
-  const notRead = new Set<SettingSource>()
   for (let i = 0; i < words.length; i++) {
     const word = words[i]
     const eq = word.indexOf('=')
@@ -166,16 +132,6 @@ export function claudeExtraArgsMarks(extraArgs: unknown, ctx: ClaudeExtraArgsCon
     }
     switch (option) {
       case '--agent': other.push(`Runs as the agent ${value}, whose definition can set its own tools, model and permission mode.`); break
-      case '--restricted':
-        other.push(RESTRICTED_LINE)
-        for (const s of SOURCES) notRead.add(s)
-        break
-      case '--setting-sources': {
-        const read = value.split(',')
-        other.push(`Reads settings only from: ${read.join(', ')}.`)
-        for (const s of SOURCES) if (!read.includes(s)) notRead.add(s)
-        break
-      }
       case '--strict-mcp-config': other.push('Strict MCP: only the app\'s MCP servers and any extra MCP config file load; the project\'s and your own do not.'); break
       case '--plugin-dir': other.push(`Plugin folder: ${value}`); break
       case '--plugin-dir-no-mcp': other.push(`Plugin folder, without its MCP servers: ${value}`); break
@@ -184,8 +140,6 @@ export function claudeExtraArgsMarks(extraArgs: unknown, ctx: ClaudeExtraArgsCon
       default: break
     }
   }
-  const carried = carriedLine(notRead)
-  if (carried) other.push(carried)
 
   const lines: string[] = []
   if (channels.length) {
@@ -197,6 +151,5 @@ export function claudeExtraArgsMarks(extraArgs: unknown, ctx: ClaudeExtraArgsCon
   if (channels.length) warnings.push(CHANNEL_WARNING)
   if (channels.some((c) => c.development)) warnings.push(DEVELOPMENT_CHANNEL_WARNING)
   if (bypassInCycle) warnings.push(BYPASS_IN_CYCLE_WARNING)
-  if (carried) warnings.push(SETTINGS_CARRIED_WARNING)
   return { channels, lines, warnings, leftOut: null }
 }

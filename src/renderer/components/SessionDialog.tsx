@@ -484,13 +484,12 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
   const extraArgsProblem = (() => {
     const value = uiProvider === 'claude' ? extraArgs.trim() : uiProvider === 'codex' ? codexExtraArgs.trim() : ''
     if (!value) return null
-    const problem = uiProvider === 'codex' ? codexExtraArgsProblem(value) : claudeExtraArgsProblem(value, { permissionMode, host: extraArgsHost })
+    const problem = uiProvider === 'codex' ? codexExtraArgsProblem(value) : claudeExtraArgsProblem(value, { host: extraArgsHost })
     return problem ? `Extra CLI arguments: ${problem}` : null
   })()
   // aicc_planning #544 part 2 (S32): the warning lines for the Claude Code
-  // field's accepted arguments (a channel; Bypass in the Shift+Tab cycle; the
-  // settings the app still carries under --restricted or --setting-sources).
-  const claudeExtraArgsWarnings = claudeExtraArgsMarks(extraArgs.trim(), { permissionMode, host: extraArgsHost }).warnings
+  // field's accepted arguments (a channel; Bypass in the Shift+Tab cycle).
+  const claudeExtraArgsWarnings = claudeExtraArgsMarks(extraArgs.trim(), { host: extraArgsHost }).warnings
 
   const validationMsg = (() => {
     if (!uiProvider) return 'Choose what this launcher runs'
@@ -1419,16 +1418,17 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
                       hint: (
                         <>
                           Advanced. Added to the claude command after the app's own options; start with an option.
-                          Shell characters are blocked. Taken, each value after an = sign: --setting-sources,
-                          --mcp-config and --plugin-dir (a full path), --strict-mcp-config, --agent=&lt;name&gt;,
-                          --teammate-mode=in-process, --allow-dangerously-skip-permissions and --restricted, and
-                          channels right after --channels or --dangerously-load-development-channels, each as
+                          Shell characters are blocked. Taken, each value after an = sign: --mcp-config and
+                          --plugin-dir (a full path), --strict-mcp-config, --agent=&lt;name&gt;,
+                          --teammate-mode=in-process and --allow-dangerously-skip-permissions, and channels right
+                          after --channels or --dangerously-load-development-channels, each as
                           server:&lt;name&gt; or plugin:&lt;name&gt;@&lt;marketplace&gt;. Refused, each with its own reason
                           under the field: an option the app sets from its own control (--model is Starting model,
                           --permission-mode is Permission mode, --resume is the resume list), one that would not be a
                           conversation in this tab (--print, --cloud), one to run once (--init, --fork-session), and
-                          --settings, --worktree, --bare and --safe-mode. A plain word such as mcp (or /logout), or a
-                          word that starts with an address (name://), is refused too: give a folder as --add-dir=docs.
+                          --settings, --setting-sources, --restricted, --worktree, --bare and --safe-mode. A plain word
+                          such as mcp (or /logout), or a word that starts with an address (name://), is refused too:
+                          give a folder as --add-dir=docs.
                         </>
                       ),
                     })}

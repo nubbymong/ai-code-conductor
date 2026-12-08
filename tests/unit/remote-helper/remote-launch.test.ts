@@ -461,7 +461,6 @@ describe('a channel on a Windows host\'s session helper launch', () => {
 describe('each allowed option on the session helper\'s launch', () => {
   const ALLOWED: Array<[string, string]> = [
     // [macOS and Linux host form, Windows host form]
-    ['--setting-sources=user,project', '--setting-sources=user,project'],
     ['--mcp-config=/home/dev/mcp/extra.json', '--mcp-config=C:\\mcp\\extra.json'],
     ['--strict-mcp-config', '--strict-mcp-config'],
     ['--plugin-dir=/home/dev/plugins/mine', '--plugin-dir=C:\\plugins\\mine'],
@@ -469,7 +468,6 @@ describe('each allowed option on the session helper\'s launch', () => {
     ['--agent=reviewer', '--agent=reviewer'],
     ['--teammate-mode=in-process', '--teammate-mode=in-process'],
     ['--allow-dangerously-skip-permissions', '--allow-dangerously-skip-permissions'],
-    ['--restricted', '--restricted'],
   ]
   const WINDOWS: RemoteMachineRecord = {
     ...MACHINE, host: 'win.lan', user: 'ops', label: 'Win', os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\ops',

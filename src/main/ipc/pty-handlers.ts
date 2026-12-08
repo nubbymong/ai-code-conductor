@@ -571,9 +571,8 @@ export const spawnOptionsSchema = z.object({
       path: ['codexOptions'],
     })
   }
-  // aicc_planning #544 part 2: the words' rule, against the launch's
-  // permission mode (--restricted refuses Bypass) and the kind of machine it
-  // runs on (a drive path is a folder of the session's own on a Mac or Linux
+  // aicc_planning #544 part 2: the words' rule, against the kind of machine
+  // the launch runs on (a drive path is a folder of the session's own on a Mac or Linux
   // machine: the request's remote OS here is the resolved one, as the spawn
   // handler lays it over a copy for this check; this computer's own for a
   // local launch). The same rule the dialog and the sanitizer apply. Only
@@ -581,7 +580,7 @@ export const spawnOptionsSchema = z.object({
   // a refusal is one issue, with its own reason (review fix round, NIT).
   if (opts && typeof opts.extraArgs === 'string' && extraArgsBaseProblem(opts.extraArgs) === null) {
     const host = claudeLaunchHostOf(opts.ssh, process.platform, [])
-    const problem = claudeExtraArgsProblem(opts.extraArgs, { permissionMode: opts.permissionMode, host })
+    const problem = claudeExtraArgsProblem(opts.extraArgs, { host })
     if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, message: `extraArgs are refused: ${problem}`, path: ['extraArgs'] })
   }
   if (opts && opts.provider !== 'codex' && (opts.providerAccountId !== undefined || opts.acknowledgeRealmOnly !== undefined)) {

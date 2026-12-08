@@ -143,7 +143,6 @@ describe('a channel on the SSH launch line', () => {
 describe('each allowed option on the SSH launch line', () => {
   const ALLOWED: Array<[string, string]> = [
     // [macOS and Linux host form, Windows host form]
-    ['--setting-sources=user,project', '--setting-sources=user,project'],
     ['--mcp-config=/home/dev/mcp/extra.json', '--mcp-config=C:\\mcp\\extra.json'],
     ['--strict-mcp-config', '--strict-mcp-config'],
     ['--plugin-dir=/home/dev/plugins/mine', '--plugin-dir=C:\\plugins\\mine'],
@@ -151,7 +150,6 @@ describe('each allowed option on the SSH launch line', () => {
     ['--agent=reviewer', '--agent=reviewer'],
     ['--teammate-mode=in-process', '--teammate-mode=in-process'],
     ['--allow-dangerously-skip-permissions', '--allow-dangerously-skip-permissions'],
-    ['--restricted', '--restricted'],
   ]
   it('the list is every allowed row of the table', () => {
     const names = ALLOWED.map(([w]) => w.replace(/=.*$/, '').slice(2)).sort()

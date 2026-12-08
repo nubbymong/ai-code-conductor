@@ -34,7 +34,6 @@ const TAKEN = [
   // aicc_planning #544 part 2 (2.1.3-beta.31, lane L16.2): each option the
   // table allows (src/shared/extra-args.ts), in the form a macOS or Linux
   // machine takes it.
-  '--setting-sources=user,project',
   '--verbose --mcp-config=/home/me/mcp/extra.json',
   '--strict-mcp-config',
   '--plugin-dir=/home/me/plugins/mine',
@@ -42,7 +41,6 @@ const TAKEN = [
   '--agent=reviewer',
   '--teammate-mode=in-process',
   '--allow-dangerously-skip-permissions',
-  '--restricted --verbose',
 ]
 /** Values the rule refuses that its characters allow. */
 const REFUSED = [

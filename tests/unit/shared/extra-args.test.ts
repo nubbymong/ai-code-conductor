@@ -1,8 +1,10 @@
 // A Claude Code session's extra CLI arguments: the rule the session dialog,
 // the pty:spawn schema and the restore sanitizer share (src/shared/extra-args.ts).
 // aicc_planning #544 part 2 (lane L16): one row per option of Claude Code's,
-// each with its own decision and reason (CLAUDE_ARG_TABLE); eight options (and
-// --plugin-dir-no-mcp, the census's) are taken with their values checked; a
+// each with its own decision and reason (CLAUDE_ARG_TABLE); six of the plan's
+// eight options (and --plugin-dir-no-mcp, the census's) are taken with their
+// values checked, and --setting-sources and --restricted are refused again
+// with their own reasons (review fix round 2); a
 // word Claude would read as a command, or as a server to run the session on,
 // is refused as before. Option names follow Claude Code 2.1.332, the build the
 // app pins: every option of its main command and every argument it reads
@@ -111,7 +113,9 @@ describe('every row of the table: each name is refused, or taken, by its own row
     }
   })
   it('a row with its own pointer says where to go instead', () => {
-    expect(WHY('settings')).toMatch(/\.claude\/settings\.local\.json, or choose which settings files load with --setting-sources$/)
+    expect(WHY('settings')).toMatch(/\.claude\/settings\.local\.json$/)
+    expect(WHY('setting-sources')).toMatch(/; run claude with it in a Terminal only tab$/)
+    expect(WHY('restricted')).toMatch(/; run claude --restricted in a Terminal only tab$/)
     expect(WHY('agents')).toMatch(/\.claude\/agents folder, and run one with --agent=<name>$/)
     expect(WHY('plugin-url')).toMatch(/--plugin-dir=<folder>$/)
     expect(WHY('prefill')).toMatch(/Type it only/)
@@ -266,14 +270,6 @@ describe('the census of Claude Code 2.1.332: every option is decided', () => {
 
 describe('the allowed options: each value check, taken and refused', () => {
   const cases: Array<[string, readonly string[], ReadonlyArray<[string, RegExp]>]> = [
-    ['setting-sources',
-      ['--setting-sources=user', '--setting-sources=project', '--setting-sources=local', '--setting-sources=user,project,local', '--setting-sources=local,user'],
-      [['--setting-sources', /needs its value after an = sign, such as --setting-sources=user,project$/],
-        ['--setting-sources user', /needs its value after an = sign/],
-        ['--setting-sources=', /is not a list of setting sources; give one or more of user, project and local, separated by commas, each once$/],
-        ['--setting-sources=user,user', /is not a list of setting sources/], ['--setting-sources=User', /is not a list of setting sources/],
-        ['--setting-sources=all', /is not a list of setting sources/], ['--setting-sources=user,,local', /is not a list of setting sources/],
-        ['--setting-sources=us\\er', /is not a list of setting sources/], ['--Setting-Sources=user', /give --setting-sources exactly so/]]],
     ['mcp-config',
       ['--mcp-config=/home/me/mcp.json', '--mcp-config=C:\\Users\\me\\mcp.json', '--mcp-config=C:/Users/me/mcp.json', '--mcp-config=d:\\x.json'],
       [['--mcp-config=x.json', /after --mcp-config= is not the full path of an MCP config file; give its full path, starting with \/ or a drive letter/],
@@ -307,8 +303,6 @@ describe('the allowed options: each value check, taken and refused', () => {
     ['allow-dangerously-skip-permissions', ['--allow-dangerously-skip-permissions'],
       [['--allow-dangerously-skip-permissions=1', /takes no value$/], ['--Allow-Dangerously-Skip-Permissions', /give --allow-dangerously-skip-permissions exactly so/],
         ['--allow-dangerously-skip-permission', /is the start of an option|give --allow-dangerously-skip-permissions exactly so/]]],
-    ['restricted', ['--restricted', '--restricted --strict-mcp-config'],
-      [['--restricted=1', /takes no value$/], ['--RESTRICTED', /give --restricted exactly so/]]],
   ]
   for (const [name, ok, bad] of cases) {
     for (const v of ok) it(`--${name}: takes ${JSON.stringify(v)}`, () => taken(v))
@@ -330,23 +324,36 @@ describe('the allowed options: each value check, taken and refused', () => {
   })
 })
 
-describe('--restricted refuses Bypass', () => {
-  it('is refused with Permission mode Bypass, and says so', () => {
-    refused('--restricted', { permissionMode: 'bypassPermissions' })
-    expect(claudeExtraArgsProblem('--verbose --restricted', { permissionMode: 'bypassPermissions' })).toBe(
-      '"--restricted" refuses Permission mode Bypass, which this config uses, so the session would not start; choose another Permission mode, or remove --restricted')
+// Review fix round 2 (the round's cut rule): the settings file the app gives
+// every session copies the user's settings and folds in the hooks of the
+// user, project and local settings files, and Claude Code reads it under both
+// options, so neither keeps out what it names. The launch's arguments do not
+// reach that file's writers on this computer or over SSH, so both are refused
+// again, each saying so and where to run it instead, in every form and beside
+// every permission mode. Red while either row says allow.
+describe('--setting-sources and --restricted: refused again, each for its own reason', () => {
+  const SETTINGS_CARRIED = 'the settings file the app gives every session carries your user settings and the hooks of all three'
+  it('--setting-sources: what it does, why the app does not take it, and where to run it', () => {
+    expect(WHY('setting-sources')).toBe(`chooses which of your user, project and local settings files Claude Code reads, but ${SETTINGS_CARRIED}, so they would still apply whatever it names; run claude with it in a Terminal only tab`)
+    for (const v of ['--setting-sources=project', '--setting-sources=user,project,local', '--setting-sources=user', '--setting-sources project']) {
+      expect(claudeExtraArgsProblem(v), v).toBe(`"${v.split(' ')[0]}" ${WHY('setting-sources')}`)
+    }
   })
-  it('is taken with every other Permission mode, and with none', () => {
-    for (const permissionMode of [undefined, '', 'default', 'acceptEdits', 'auto', 'plan', 'dontAsk', 'manual']) taken('--restricted', { permissionMode })
+  it('--restricted: what it does, why the app does not take it, and where to run it', () => {
+    expect(WHY('restricted')).toBe(`locks the session down and reads no user, project or local settings file, but ${SETTINGS_CARRIED}, so a project's hooks would still run in it; run claude --restricted in a Terminal only tab`)
+    expect(claudeExtraArgsProblem('--restricted --strict-mcp-config')).toBe(`"--restricted" ${WHY('restricted')}`)
+    expect(claudeExtraArgsProblem('--strict-mcp-config --restricted')).toBe(`"--restricted" ${WHY('restricted')}`)
   })
-  it('is refused beside --allow-dangerously-skip-permissions, which adds Bypass to the cycle', () => {
-    refused('--restricted --allow-dangerously-skip-permissions')
-    expect(claudeExtraArgsProblem('--allow-dangerously-skip-permissions --restricted')).toBe(
-      '"--restricted" refuses Bypass, which --allow-dangerously-skip-permissions adds to the Shift+Tab cycle; give one of the two')
+  it('neither is taken in any form, nor is either in the allowed list', () => {
+    for (const v of ['--setting-sources=project', '--restricted', '--setting-sources=user,project', '--restricted --verbose']) refused(v)
+    expect(CLAUDE_ALLOWED.has('setting-sources')).toBe(false)
+    expect(CLAUDE_ALLOWED.has('restricted')).toBe(false)
+    expect(CLAUDE_ARG_TABLE.find((r) => r.names.includes('setting-sources'))!.decision).toBe('kept')
+    expect(CLAUDE_ARG_TABLE.find((r) => r.names.includes('restricted'))!.decision).toBe('kept')
   })
-  it('Bypass with no --restricted is not the rule\'s to refuse', () => {
-    taken('--verbose', { permissionMode: 'bypassPermissions' })
-    taken('--allow-dangerously-skip-permissions', { permissionMode: 'bypassPermissions' })
+  it('a Bypass permission mode is not the rule\'s to refuse', () => {
+    taken('--verbose')
+    taken('--allow-dangerously-skip-permissions')
   })
 })
 

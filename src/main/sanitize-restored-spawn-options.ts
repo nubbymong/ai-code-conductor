@@ -157,13 +157,12 @@ export function sanitizeRestoredSpawnOptions<T>(
   if (out.extraArgs !== undefined) {
     // The cap, charset, trailing backslash and the table's rule the schema
     // applies (claudeExtraArgsProblem, src/shared/extra-args.ts), with the
-    // launch's permission mode as repaired above (--restricted refuses Bypass,
-    // aicc_planning #544 part 2) and the kind of machine it runs on when the
-    // door gives it (a drive path is a folder of the session's own on a Mac
+    // kind of machine the launch runs on when the door gives it
+    // (aicc_planning #544 part 2: a drive path is a folder of the session's own on a Mac
     // or Linux machine). The log says why, and so does `extraArgsLeftOut`,
     // which the door hands to the tab (S34); the tab's mark reads its saved
     // arguments against the same rule (src/shared/extra-args-marks.ts).
-    const problem = claudeExtraArgsProblem(out.extraArgs, { permissionMode: out.permissionMode, host: launch.host })
+    const problem = claudeExtraArgsProblem(out.extraArgs, { host: launch.host })
     if (problem !== null) {
       log(`[pty] #397: dropping invalid persisted extraArgs; the session launches without them: ${problem}`)
       out.extraArgs = undefined
