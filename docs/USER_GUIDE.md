@@ -264,6 +264,58 @@ session ended. A closed tab's decision is listed on the project's canvas front
 page. The agent can ask for its waiting decisions itself (`canvas_inbox`).
 The Feature Guide's known issues say which tabs get it at the end of the turn.
 
+### Extra CLI arguments, and channels
+
+A Claude Code config's **Extra CLI arguments** field (in the session dialog,
+under **Session startup**) adds options to the `claude` command, after the
+app's own. Start with an option. Each of Claude Code's options is either
+taken, with its value checked, or refused with its own reason under the
+field; other options, such as `--verbose`, `--add-dir=docs` or
+`--allowedTools=Bash,Edit`, are taken as typed.
+
+- **Taken**, each spelled exactly, with its value after an `=` sign:
+  `--mcp-config=<file>` (MCP servers beside the app's own),
+  `--plugin-dir=<folder>` and `--plugin-dir-no-mcp=<folder>`,
+  `--strict-mcp-config`, `--agent=<name>` (one of your agents),
+  `--teammate-mode=in-process` and `--allow-dangerously-skip-permissions`
+  (Bypass in the Shift+Tab cycle; the dialog warns what that allows). A file
+  or folder is its full path on the machine the session runs on, starting
+  with `/` or a drive letter. A relative path, a network path, a path with a
+  comma, and a drive path for a Mac or Linux machine are refused, and the
+  field cannot hold a space inside a value, an accented letter, an
+  apostrophe or `~`.
+- **Channels.** Right after `--channels` or
+  `--dangerously-load-development-channels`, give each channel as
+  `server:<name>` or `plugin:<name>@<marketplace>`, several separated by
+  spaces. A channel can push messages into the conversation that nobody
+  typed, so load only channels you trust. With the development option,
+  Claude Code shows its own warning when the session starts and waits for
+  your answer; the app types nothing into it, so open the tab and answer it,
+  at each start.
+- **The marks.** A tab that loads a channel, and its row in the sidebar,
+  wear a small inbound-arrow mark: point at it for the channels it loads. A
+  tab's tooltip also lists the options it takes that change what the session
+  reads or may do. Saved arguments the rule refuses are left out when the
+  session starts: a note above the terminal says so, with the reason, and
+  the tab and its row wear a slashed circle that says why.
+- **Refused**, each with its own reason under the field. An option the app
+  sets from a control of its own names that control (`--model` is
+  **Starting model**, `--permission-mode` is **Permission mode**, `--resume`
+  is the resume list); one that would not be a conversation in the tab,
+  such as `--print`, says to run it in a **Terminal only** tab; one to do
+  once, such as `--fork-session`, says a saved config would do it again at
+  every start. `--setting-sources` and `--restricted` are refused for now:
+  the settings file the app gives every session carries your user settings
+  and the hooks of your user, project and local settings files, so neither
+  would keep out what it names.
+- A prompt button, **Type it only** and **Announce** go into a Claude Code
+  session only while its prompt box is on the screen. While Claude Code asks
+  a question of its own, such as that warning, nothing is typed, and the
+  command bar says why.
+
+The Feature Guide's known issues say which of these were started with the
+real Claude Code, and on which machines.
+
 ### Naming the work in each window (rename)
 
 Give a session a **work name** so you can tell your windows apart at a glance —
@@ -353,11 +405,10 @@ organisation manages, which Claude Code fetches for a signed-in account; and a
 program running as you on this machine, which can change what a session sees.
 A project on a network path is not checked at all — reading it could freeze CCC
 — so such a session starts with a warning instead of a check. The
-**Accounts** page says, under an account's line, when a session was refused
-and why, or started with something unchecked; and **What account isolation
-changed**, at the foot of the page, shows what was left out, each change once
-under the names of the accounts it was left out for, rather than pretending
-otherwise.
+**Accounts** page shows one line in an account's details (under Running) when
+a session was refused or started with something unchecked, and **What to do**
+there says why and what to change. What was left out for each launch is
+written to the app log.
 
 **What it is not.** It is not a sandbox. Hooks, status line commands and
 everything else in your settings still run, and a session can read and write

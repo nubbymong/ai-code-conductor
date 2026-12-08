@@ -12,6 +12,13 @@
 //     standing warnings forward;
 //   - package.json is bumped at the cut (lane L12), so until then the version
 //     may still be the one before.
+// Lane L11b (#544 part 2, plan step L16.5, and the lanes merged after L11):
+//   - the extra CLI arguments lines: the seven options taken with a check,
+//     every refusal its own reason, the channel mark, the note for saved
+//     arguments left out at start, nothing typed into Claude Code's
+//     development channels warning; each pinned against the rule itself;
+//   - the --agent border fix (L16g), the paste hint fix (L7f) and the
+//     Accounts page without its explanatory text (L2f).
 // beta30-release-copy.test.ts keeps what beta.30's own entry said.
 import { describe, it, expect } from 'vitest'
 import { readFileSync, statSync } from 'node:fs'
@@ -20,6 +27,10 @@ import { changelog } from '../../../src/renderer/changelog'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 import { trainingSteps } from '../../../src/renderer/training-steps'
+import { CLAUDE_ALLOWED, CLAUDE_ARG_TABLE, claudeExtraArgsProblem } from '../../../src/shared/extra-args'
+import { claudeExtraArgsMarks, extraArgsMark, LEFT_OUT_LEAD } from '../../../src/shared/extra-args-marks'
+import { readClaudeScreenWhy } from '../../../src/shared/claude-screen'
+import { DEV_CHANNELS_WARNING } from '../shared/claude-screens'
 
 const ROOT = resolve(__dirname, '../../..')
 const flat = (s: string): string => s.replace(/\s+/g, ' ')
@@ -126,9 +137,10 @@ describe('the 2.1.3-beta.31 changelog entry', () => {
     expect(line('Switch Account on a Claude Code tab')).toContain('Carry this conversation, or Start a new conversation')
     expect(line('Drag a session card')).toContain('Alt+Up and Alt+Down')
     expect(line('--channels')).toContain('load only channels you trust')
-    // Fix round 1: a refused family names the app's control only where the
-    // app has one (CLAUDE_REFUSED_FAMILIES' optional `app`).
-    expect(line('--channels')).toContain('a refused argument says what the option does and, where the app has its own control for it, names that control.')
+    // Lane L11b: the refusal sentence moved to a line of its own, which says
+    // every refusal is the option's own reason (L16's table), and names the
+    // app's control only where the app has one.
+    expect(line('--channels')).not.toContain('a refused argument says what the option does')
     // Round 2: the pills belong to one kind of session (the second assistant's), and a
     // Claude Code session's Model pill was already on the strip. The pin leaves that
     // assistant's name out on purpose: WP1's gate matches any test file that holds it.
@@ -146,6 +158,113 @@ describe('the 2.1.3-beta.31 changelog entry', () => {
 
   it('is plain ASCII, with no em dash', () => {
     expect(everything).not.toMatch(/[^\x20-\x7e\n]/)
+  })
+})
+
+// Lane L11b: each sentence the entry says of Claude Code's extra CLI
+// arguments is checked against the rule (src/shared/extra-args.ts) and the
+// marks (src/shared/extra-args-marks.ts) as the base has them, so a line
+// cannot claim an option the rule refuses, or a mark the tab does not wear.
+describe('the 2.1.3-beta.31 entry on extra CLI arguments (#544 part 2)', () => {
+  const TAKEN = ['--mcp-config=<file>', '--plugin-dir=<folder>', '--plugin-dir-no-mcp=<folder>', '--strict-mcp-config', '--agent=<name>', '--teammate-mode=in-process', '--allow-dangerously-skip-permissions']
+  /** One value each option is taken with, on a Mac or Linux machine. */
+  const SAMPLE: Record<string, string> = {
+    '--mcp-config=<file>': '--mcp-config=/home/me/mcp.json',
+    '--plugin-dir=<folder>': '--plugin-dir=/home/me/my-plugin',
+    '--plugin-dir-no-mcp=<folder>': '--plugin-dir-no-mcp=/home/me/my-plugin',
+    '--agent=<name>': '--agent=reviewer',
+  }
+
+  it('the highlights say channels and seven more options are taken, and every refusal says its own reason', () => {
+    expect(entry.highlights).toContain('A Claude Code config\'s extra CLI arguments now take channels and seven more of Claude Code\'s options, each checked, and every option they refuse says its own reason.')
+  })
+
+  it('the channels line names the mark on the tab and its row, as the mark says it', () => {
+    const channels = line('--channels')
+    expect(channels).toContain('A tab that loads a channel, and its row in the sidebar, wear a small inbound-arrow mark: point at it for the channels it loads, and for the reminder that messages can arrive there that nobody typed and that a channel that relays permission prompts can answer them.')
+    const mark = extraArgsMark(claudeExtraArgsMarks('--channels server:agent-orchestration', { host: 'posix' }))
+    expect(mark?.kind).toBe('channel')
+    expect(mark?.label).toContain('Channels: server:agent-orchestration')
+    expect(mark?.label).toContain('Messages can arrive in this session that nobody typed. A channel that relays permission prompts can answer them.')
+    expect(channels).toContain('Every other option that starts with --dangerously is still refused.')
+    for (const row of CLAUDE_ARG_TABLE) {
+      for (const n of row.names.filter((x) => x.startsWith('dangerously'))) expect(claudeExtraArgsProblem(`--${n}`), n).not.toBeNull()
+    }
+  })
+
+  it('the seven options it names are exactly the ones the rule takes, each with the value it shows', () => {
+    const taken = line('also take seven more of Claude Code\'s options')
+    for (const option of TAKEN) expect(taken, option).toContain(option)
+    expect(TAKEN.map((o) => o.replace(/^--/, '').replace(/=.*$/, '')).sort()).toEqual([...CLAUDE_ALLOWED.keys()].sort())
+    for (const option of TAKEN) {
+      const v = SAMPLE[option] ?? option
+      expect(claudeExtraArgsProblem(v, { host: 'posix' }), v).toBeNull()
+    }
+    expect(taken).toContain('A file or folder is given as its full path on the machine the session runs on.')
+    expect(claudeExtraArgsProblem('--mcp-config=mcp.json', { host: 'posix' })).toContain('is not the full path of an MCP config file')
+    // Only what the live check started is said to have been started.
+    expect(taken).toContain('These were started with the real Claude Code through the session helper on Linux machines; a start on this computer or on the usual SSH path is checked by the app\'s tests only.')
+  })
+
+  it('every refusal says its own reason, and the two options the fold-in holds back stay refused with theirs', () => {
+    const refused = line('now says its own reason under the field')
+    expect(refused).toContain('such as Starting model, Permission mode or the resume list')
+    expect(claudeExtraArgsProblem('--model=x')).toContain('Starting model')
+    expect(claudeExtraArgsProblem('--permission-mode=plan')).toContain('Permission mode')
+    expect(claudeExtraArgsProblem('--resume')).toContain('the resume list')
+    expect(claudeExtraArgsProblem('--print')).toContain('in a Terminal only tab')
+    // No two refusing rows share a reason: there is no catch-all left.
+    const whys = CLAUDE_ARG_TABLE.filter((r) => r.decision !== 'allow' && r.decision !== 'internal').map((r) => r.why)
+    expect(new Set(whys).size).toBe(whys.length)
+    expect(refused).toContain('--setting-sources and --restricted stay refused for now: the settings file the app gives every session carries your user settings and the hooks of your user, project and local settings files, so neither would keep out what it names.')
+    for (const v of ['--setting-sources=project', '--restricted']) {
+      expect(claudeExtraArgsProblem(v), v).toContain('the settings file the app gives every session carries your user settings and the hooks of all three')
+    }
+    expect(everything).not.toMatch(/take[^.]*--(?:setting-sources|restricted)\b/)
+  })
+
+  it('saved arguments left out at a start: the note above the terminal and the slashed circle, in the rule\'s words', () => {
+    const left = line('are still left out when the session starts')
+    expect(left).toContain('a note above the terminal at that start gives the reason, and the tab and its row in the sidebar wear a slashed circle that says why. Before, only the app log said so.')
+    const marks = claudeExtraArgsMarks('--model=x', { host: 'posix' })
+    expect(marks.leftOut).toBe(`${LEFT_OUT_LEAD} ${claudeExtraArgsProblem('--model=x')}`)
+    expect(extraArgsMark(marks)?.kind).toBe('left-out')
+  })
+
+  it('ADR-034 records D18 and the way the hook fold-in went', () => {
+    const adr = read('architecture/decisions/2026-12-08-adr-034-extra-cli-arguments-are-taken-with-a-check-and-a-mark-or-refused-with-their-own-reason.md')
+    expect(adr).toContain('**D18: an extra CLI argument is either made safe and taken (its value checked, and the tab shows it), or it stays refused with its own true reason.**')
+    expect(adr).toContain('**The hook fold-in, and why `--setting-sources` and `--restricted` stay refused.**')
+    expect(adr).toContain('so the fold-in cannot follow the launch yet. Both options are refused, each with its own reason and a pointer to a Terminal only tab.')
+    for (const n of CLAUDE_ALLOWED.keys()) expect(adr, n).toContain(`\`--${n}`)
+    expect(adr).not.toMatch(/[^\x20-\x7e]/)
+  })
+
+  it('nothing the app types reaches Claude Code\'s development channels warning, which reads as a question of its own', () => {
+    const typing = line('only while its prompt box is on the screen')
+    expect(typing).toContain('Before, a prompt button typed without a look at the screen')
+    expect(typing).toContain('the warning it shows before it loads a development channel, nothing is typed')
+    expect(typing).toContain('The app never types into that warning, a canvas decision included: answer it yourself in the tab.')
+    expect(readClaudeScreenWhy(DEV_CHANNELS_WARNING).screen).toBe('blocked')
+  })
+
+  it('the lanes merged after L11: the --agent border, the paste hint, the Accounts page', () => {
+    // Lane L16g's builder wrote this sentence; it is kept as written.
+    expect(line('On a tab started with --agent')).toBe('On a tab started with --agent, a right-click on the prompt box\'s border pastes again, and the Watchdog reads the prompt box there as it does on any other tab.')
+    expect(entry.changes.find((c) => c.description.startsWith('On a tab started with --agent'))!.type).toBe('fix')
+    const paste = line('no longer says the session did not show it when you had already sent it')
+    expect(paste).toContain('the hint says the picture may already be at the prompt or sent, to check the prompt or the conversation for [Image #N], and to press Alt+V only if it is not there')
+    expect(paste).toContain('while the HTTP Hooks Gateway is on, the hint goes away as soon as you send the prompt.')
+    // Not unqualified: with the gateway off, a picture sent within one 150 ms
+    // poll still gets the old words (the Feature Guide says so too).
+    expect(paste).toContain('except that with the HTTP Hooks Gateway off, a picture sent within a fraction of a second of pasting it can still get that line.')
+    expect(warnings.find((x) => x.startsWith('Image paste into'))).toContain('check the prompt for [Image #1], or the conversation if you sent it, and, if it is not there, press Alt+V in the session.')
+    const accounts = line('The Accounts page no longer carries explanatory text')
+    expect(accounts).toContain('shows one line in that account\'s details, under Running, with What to do.')
+    expect(accounts).toContain('What was left out of each launch is written to the app log.')
+    // Lane L5r fixed a slowdown lanes of this beta brought in, before any
+    // release had it, so the entry says nothing of it.
+    expect(everything).not.toMatch(/background tabs no longer slow|while Switch account waits for a sign-in prompt/i)
   })
 })
 
@@ -230,6 +349,46 @@ describe('the tips, the cards, the user guide and README', () => {
     expect(all).not.toMatch(/open line|Not in use\*\*|Resets soonest|a drive path is not taken yet/)
   })
 
+  it('the channels tip says what its mark means and that the app types nothing into the warning (#544 part 2)', () => {
+    const t = TIPS_LIBRARY.find((x) => x.id === 'tip.claude-channels')!
+    const body = flat(t.variants.primary.body)
+    expect(body).toContain('The app types nothing into that warning: open the tab and answer it.')
+    expect(body).toContain('A tab that loads a channel, and its row in the sidebar, wear a small **inbound-arrow mark**. Point at it to see the channels it loads, with the reminder that messages can arrive there that nobody typed and that a channel that relays permission prompts can answer them.')
+    const mark = extraArgsMark(claudeExtraArgsMarks('--channels plugin:telegram@claude-plugins-official'))
+    expect(mark?.kind).toBe('channel')
+    expect(mark?.label).toBe('Channels: plugin:telegram@claude-plugins-official Messages can arrive in this session that nobody typed. A channel that relays permission prompts can answer them.')
+  })
+
+  it('a tip for the seven options taken: each passes the rule, and each it says is refused is refused, for the reason it gives (#544 part 2)', () => {
+    const t = TIPS_LIBRARY.find((x) => x.id === 'tip.claude-extra-args')!
+    expect(t.provider).toBe('claude')
+    expect(t.platforms).toBeUndefined()
+    const p = t.variants.primary
+    expect(p.shortText.length).toBeLessThan(60)
+    // A tip is read long after the release: no "more" or "now" that needs one.
+    expect(p.shortText).toBe('Extra CLI arguments take seven checked options')
+    expect(`${p.shortText} ${p.title}`).not.toMatch(/\bmore\b|\bnow\b/i)
+    expect(flat(p.body)).not.toMatch(/\bnow take\b|\bnewly\b/)
+    expect(p.focusHint).toBe('Session config -- Session startup, Extra CLI arguments')
+    const body = flat(p.body)
+    const [taken] = p.body.split('\n\n')[0].split(' Give a file or folder')
+    const named = new Set([...taken.matchAll(/`--([a-z-]+)/g)].map((m) => m[1]))
+    expect([...named].sort()).toEqual([...CLAUDE_ALLOWED.keys()].sort())
+    const sample: Record<string, string> = { '--mcp-config=<file>': '--mcp-config=/srv/mcp.json', '--plugin-dir=<folder>': '--plugin-dir=/srv/plugin', '--plugin-dir-no-mcp=<folder>': '--plugin-dir-no-mcp=/srv/plugin', '--agent=<name>': '--agent=reviewer' }
+    for (const [, shown] of taken.matchAll(/`(--[^`]+)`/g)) {
+      const v = sample[shown] ?? shown
+      expect(claudeExtraArgsProblem(v, { host: 'posix' }), v).toBeNull()
+    }
+    expect(body).toContain('Give a file or folder as its full path on the machine the session runs on, after the = sign.')
+    expect(claudeExtraArgsProblem('--verbose')).toBeNull()
+    expect(body).toContain('such as **Starting model** for `--model`, or a **Terminal only** tab for one like `--print`.')
+    expect(claudeExtraArgsProblem('--model=x')).toContain('Starting model')
+    expect(claudeExtraArgsProblem('--print')).toContain('in a Terminal only tab')
+    expect(body).toContain('`--setting-sources` and `--restricted` are refused for now, because the settings file the app gives every session would still carry what they leave out.')
+    for (const v of ['--setting-sources=project', '--restricted']) expect(claudeExtraArgsProblem(v), v).toContain('the settings file the app gives every session carries your user settings')
+    expect(`${p.shortText}\n${p.title}\n${p.body}\n${p.focusHint}`).toMatch(/^[\x20-\x7e\n]*$/)
+  })
+
   it('the Accounts, Multiple Accounts, Tips and Machines cards', () => {
     expect(card('accounts')).toContain('**Available** (free to start on, most room first)')
     expect(card('accounts')).not.toContain('Most room now')
@@ -279,6 +438,25 @@ describe('the tips, the cards, the user guide and README', () => {
     expect(r).toContain('**Announce**, the megaphone at the start of the Global buttons')
     expect(r).toContain('**make inactive** the ones you are not using')
     expect(r).not.toMatch(/Not in use and Not usable now|Resets soonest|Most room now|Usage heading|each bar fills|over the line's bar|Click a line to open it|Rows are named for where a button runs|carries a `global` mark|\*\*park\*\*/)
+  })
+
+  it('the user guide: the session dialog\'s extra arguments field, and the Accounts page without its foot (#544 part 2, L2f)', () => {
+    const g = read('docs/USER_GUIDE.md')
+    const at = g.indexOf('### Extra CLI arguments, and channels')
+    expect(at).toBeGreaterThan(g.indexOf('### Canvas decisions'))
+    const part = g.slice(at, g.indexOf('### Naming the work in each window'))
+    const named = new Set([...part.slice(0, part.indexOf('- **Channels.**')).matchAll(/`--([a-z-]+)=?<?[a-z-]*>?`/gi)].map((m) => m[1]))
+    for (const n of CLAUDE_ALLOWED.keys()) expect(named, n).toContain(n)
+    for (const v of ['--verbose', '--add-dir=docs', '--allowedTools=Bash,Edit']) expect(claudeExtraArgsProblem(v), v).toBeNull()
+    expect(part).toContain('the app types nothing into it, so open the tab and answer it, at each start.')
+    expect(part).toContain('wear a small inbound-arrow mark: point at it for the channels it loads.')
+    expect(part).toContain('a note above the terminal says so, with the reason, and the tab and its row wear a slashed circle that says why.')
+    expect(part).toContain('`--setting-sources` and `--restricted` are refused for now')
+    for (const v of ['--setting-sources=project', '--restricted']) expect(claudeExtraArgsProblem(v), v).not.toBeNull()
+    expect(part).not.toMatch(/—/)
+    expect(g).toContain('**Accounts** page shows one line in an account\'s details (under Running) when a session was refused or started with something unchecked, and **What to do** there says why and what to change.')
+    expect(g).not.toContain('What account isolation changed')
+    expect(g).not.toContain('under an account\'s line, when a session was refused')
   })
 
   it('README\'s animated session shot is encoded as delta frames, not whole ones', () => {

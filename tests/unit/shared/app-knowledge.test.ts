@@ -8,7 +8,7 @@
  * documentation only, no internal paths, no build secrets, no architecture
  * internals, no em dashes. None of that was checked by anything.
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
@@ -23,7 +23,11 @@ import { TERMINAL_SCROLLBACK_LINES } from '../../../src/shared/terminal-scrollba
 import { REMOTE_ROUTE_POINTS, REMOTE_SWITCH_TEXT } from '../../../src/shared/remote-machines'
 import registryJson from '../../../resources/model-registry.json'
 import { escapeRegExp } from '../../helpers/escape-regexp'
-import { claudeExtraArgsProblem } from '../../../src/shared/extra-args'
+import { claudeExtraArgsProblem, CLAUDE_ALLOWED } from '../../../src/shared/extra-args'
+import { claudeExtraArgsMarks, claudeTabArgMarks, BYPASS_IN_CYCLE_WARNING } from '../../../src/shared/extra-args-marks'
+import { readClaudeScreenWhy } from '../../../src/shared/claude-screen'
+import { PASTE_MAY_BE_SENT_NOTE } from '../../../src/shared/clipboard-paste'
+import { DEV_CHANNELS_WARNING } from './claude-screens'
 
 describe('app knowledge is publishable', () => {
   it('has unique, stable-looking ids and a title and body for every section', () => {
@@ -933,8 +937,14 @@ describe('app knowledge for the 2.1.1-beta.2 hardening', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
   it('says what a Claude Code config\'s extra CLI arguments refuse, and how to give a folder or a value', () => {
     const s = body('sessions')
-    expect(s).toMatch(/For Claude Code, the extra CLI arguments come after the app's own options, and what the app sets, or what changes the conversation, where or how the session runs, its permission mode or the settings it reads, is refused, whether Claude Code's help lists it or not/)
-    expect(s).toMatch(/--cloud, --bare and --safe-mode among them\./)
+    // 2.1.3-beta.31 (planning #544 part 2, lane L11b): one table decides
+    // every option, each taken with a check or refused with its own reason,
+    // in place of the families this release refused them by.
+    expect(s).toMatch(/For Claude Code, the extra CLI arguments come after the app's own options, and they start with an option/)
+    expect(s).toMatch(/Each of Claude Code's options, whether its help lists it or not, is either taken, with its value checked, or refused with its own reason under the field/)
+    expect(s).toMatch(/--session-id sets the conversation's id, which the app gives each session itself and its resume and status line follow, --prefill and --prefill-b64 put text in the prompt/)
+    expect(s).not.toMatch(/--session-id, --bare, --safe-mode and --plugin-url are refused too/)
+    expect(s).not.toMatch(/--cloud, --bare and --safe-mode among them\./)
     expect(s).toMatch(/a word that starts with an address, a name and a colon as a web address does, which Claude Code can read as a server to run the session on: give a folder as --add-dir=docs, and an option's value after an = sign\./)
     expect(s).toMatch(/an option's value after an = sign\. So is a word that starts or ends with a comma: give a comma only inside a word, such as --allowedTools=Bash,Edit\./)
   })
@@ -3545,7 +3555,11 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(usageTip).toContain('The lines are grouped **In use**, **Available** (most room first) and **Not usable now**.')
     expect(APP_KNOWLEDGE_SECTIONS.some((s) => s.body.includes("On a Codex account's line on the Accounts page, a limit whose reset time has passed reads 0% used and says how long ago it reset."))).toBe(true)
     expect(a).toContain("the line shows the account's last reading with its figures marked ~, and its details say it is waiting for its session's first reading")
-    expect(body('settings-scope')).toContain('What account isolation changed, at the foot of the page, lists each change once under the names of the accounts it was made for')
+    // 2.1.3-beta.31 (lane L2f): the page's foot is gone, and with it What
+    // account isolation changed; a launch that needs action is one line in
+    // the account's details (lane L11b writes the words L2f handed over).
+    expect(body('settings-scope')).toContain("A session that was refused, or that started with its project settings unchecked, shows one line in that account's details on the Accounts page (under Running), and What to do there says why and what to change. What was left out for each launch is written to the app log.")
+    expect(body('settings-scope')).not.toContain('What account isolation changed')
     expect(body('settings-scope')).not.toContain("open the account's line.")
     const usage = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Account Usage, Without the Extra Calls')!.variants.primary.body
     expect(usage).toContain("waits out any rate limit with a countdown under the page's contexts.")
@@ -3619,7 +3633,7 @@ describe('the Accounts page sweep (aicc_planning#499)', () => {
 
   it('every sentence about one account names the Accounts page', () => {
     for (const said of [
-      'You can see exactly what was left out, and for which accounts, on the Accounts page: What account isolation changed, at the foot of the page,',
+      "shows one line in that account's details on the Accounts page (under Running)",
       'Turn Codex on in Settings, Accounts (the Providers card), and add one or more Codex accounts with Add account on the Accounts page',
       // 2.1.3-beta.31 (planning #534): the account's details in the right bar
       // hold its sign-ins and its menu.
@@ -3633,7 +3647,7 @@ describe('the Accounts page sweep (aicc_planning#499)', () => {
       "or use Make active in the account's line menu on the Accounts page (right-click its line).",
       'Workaround: add that account on this computer (Add account, on the Accounts page), then Restart the tab.',
       'rename yours, or add a Codex account with Add account on the Accounts page and run the session on it.',
-      "The Accounts page says plainly, under the account's line, when a session was refused and why",
+      "The Accounts page says plainly, in the account's details (under Running), when a session was refused and why",
       'add a Codex account with Add account on the Accounts page and choose Use an API key:',
       "add a Codex account with Add account on the Accounts page, choose Make default in its details' menu,",
     ]) expect(all, said).toContain(said)
@@ -3838,7 +3852,7 @@ describe('channels in a Claude Code session, where the Feature Guide, Ask Conduc
     "Give each one as server:<name> (a server in the session's MCP settings) or plugin:<name>@<marketplace>, several separated by spaces, such as --channels plugin:telegram@claude-plugins-official, or one after an = sign.",
     "--channels loads channels on the approved list (Anthropic's, or your organisation's where it sets one); --dangerously-load-development-channels also loads ones that are not, such as a server of your own, and Claude Code then shows its own warning when the session starts and waits until you choose to go on or to exit.",
     "Claude Code's startup notice lists the channels you gave it, and says why when one does not load.",
-    'Either option is taken only spelled exactly so, and every other option that starts with --dangerously, such as --dangerously-skip-permissions, is still refused.',
+    'Either channel option is taken only spelled exactly so, and every other option that starts with --dangerously, such as --dangerously-skip-permissions, is still refused.',
     'A refused argument says why under the field: what that option does and, where the app has its own control for the same thing, which one to use instead, such as Starting model, Starting effort, Permission mode, the Working directory (Remote directory over SSH), or the resume list a session opens with and Restart.',
   ]
 
@@ -3914,5 +3928,254 @@ describe('channels in a Claude Code session, where the Feature Guide, Ask Conduc
     const examples = [...tip()!.variants.primary.body.matchAll(/`(--(?:channels|dangerously-load-development-channels) [^`]+)`/g)].map((m) => m[1])
     expect(examples.length).toBeGreaterThanOrEqual(2)
     for (const v of examples) expect(claudeExtraArgsProblem(v), v).toBeNull()
+  })
+})
+
+// aicc_planning #544 part 2 (2.1.3-beta.31, plan step L16.5, lane L11b): lane
+// L16 made one table of every option of Claude Code's, each taken with a
+// check or refused with its own reason, and the Feature Guide (which Ask
+// Conductor reads too) still listed --mcp-config, --agent and --plugin-dir as
+// refused. Each sentence it says now is checked against the rule and the
+// marks themselves; Known issues says what was not started for real, the
+// warning the app does not answer, and the path limits, each with what to do.
+describe('extra CLI arguments by the table, where the Feature Guide and Ask Conductor read them (#544 part 2)', () => {
+  const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
+  const issue = (start: string) => {
+    const found = body('known-issues').split('\n\n').filter((p) => p.startsWith(start))
+    expect(found, start).toHaveLength(1)
+    return found[0]
+  }
+  const problem = (v: string, host?: 'posix' | 'windows') => claudeExtraArgsProblem(v, host ? { host } : {})
+
+  it('names exactly the options the rule takes, and each one passes the rule as the text writes it', () => {
+    const s = body('sessions')
+    const taken = /Taken, each spelled exactly and its value after an = sign: (.*?)\. For that last one/.exec(s)
+    expect(taken).not.toBeNull()
+    const named = new Set([...taken![1].matchAll(/--([a-z]+(?:-[a-z]+)*)/g)].map((m) => m[1]))
+    expect([...named].sort()).toEqual([...CLAUDE_ALLOWED.keys()].sort())
+    for (const v of ['--mcp-config=/srv/mcp.json', '--plugin-dir=/srv/plugin', '--plugin-dir-no-mcp=/srv/plugin', '--strict-mcp-config', '--agent=reviewer', '--teammate-mode=in-process', '--allow-dangerously-skip-permissions']) {
+      expect(problem(v, 'posix'), v).toBeNull()
+    }
+    expect(problem('--mcp-config=C:\\mcp\\mcp.json', 'windows')).toBeNull()
+    expect(problem('--teammate-mode=tmux')).toContain('in tmux or iTerm2 panes outside this tab')
+    // What a taken option does, as the tab's tooltip and the dialog say it.
+    expect(s).toContain('--strict-mcp-config, which loads only the app\'s MCP servers and any --mcp-config file, not the project\'s or your own')
+    expect(claudeExtraArgsMarks('--strict-mcp-config').lines.join(' ')).toContain('only the app\'s MCP servers and any extra MCP config file load; the project\'s and your own do not')
+    expect(s).toContain('whose definition can set its own tools, model and permission mode')
+    expect(claudeExtraArgsMarks('--agent=reviewer').lines.join(' ')).toContain('whose definition can set its own tools, model and permission mode')
+    expect(s).toContain('the dialog warns under the field that Bypass skips every permission prompt, including file writes and shell commands, and that with this option Claude Code can also run most edits and commands in plan mode before a plan is approved.')
+    expect(BYPASS_IN_CYCLE_WARNING).toContain('which skips every permission prompt, including file writes and shell commands. With this option Claude Code can also run most edits and commands in plan mode before a plan is approved.')
+  })
+
+  it('says how a path is given, and each limit it names is one the rule applies', () => {
+    const s = body('sessions')
+    expect(s).toContain('A file or folder is given as its full path on the machine the session runs on, starting with / or a drive letter: a relative path is read from the session\'s folder, which a cloned project can fill.')
+    expect(problem('--mcp-config=mcp.json', 'posix')).toContain('a relative path is read from the session\'s folder, which a cloned project can fill')
+    expect(problem('--plugin-dir=//server/share/plugin', 'windows')).toContain('is a network path')
+    expect(problem('--plugin-dir=/srv/a,b', 'posix')).toContain('holds a comma')
+    expect(problem('--plugin-dir=C:/plugins/x', 'posix')).toContain('is a Windows drive path, and this session runs on a Mac or Linux machine')
+    for (const v of ['--plugin-dir=/srv/caf\u00e9', '--plugin-dir=/srv/it\'s', '--plugin-dir=~/plugin']) expect(problem(v, 'posix'), v).not.toBeNull()
+    expect(s).toContain('a path with a space, an accented letter, an apostrophe or ~ cannot be given here (see Known issues and workarounds)')
+  })
+
+  it('each option it names as refused is refused, with the reason it gives', () => {
+    const s = body('sessions')
+    for (const [v, control] of [
+      ['--model=x', 'Starting model'], ['--effort=high', 'Starting effort'], ['--permission-mode=plan', 'Permission mode'],
+      ['--dangerously-skip-permissions', 'Permission mode'], ['--resume', 'the resume list a session opens with, and with Restart'],
+      ['--continue', 'the resume list a session opens with, and with Restart'],
+    ] as const) {
+      expect(s, v).toContain(v.split('=')[0])
+      expect(problem(v), v).toContain(control)
+    }
+    for (const v of ['--print', '--cloud', '--background', '--desktop']) {
+      expect(s, v).toContain(v)
+      expect(problem(v), v).toContain('in a Terminal only tab')
+    }
+    for (const v of ['--fork-session', '--from-pr', '--teleport', '--init']) {
+      expect(s, v).toContain(v)
+      expect(problem(v), v).toContain('every start, Restart included')
+    }
+    expect(problem('--agent-id=x')).toContain('not one to type')
+    expect(s).toContain('--settings would replace the settings file the app gives every session (put settings of your own in the project\'s .claude/settings.local.json)')
+    expect(problem('--settings=x')).toContain('put settings of your own in the project\'s .claude/settings.local.json')
+    expect(s).toContain('(put each agent in a file in the project\'s .claude/agents folder, and run one with --agent=<name>)')
+    expect(problem('--agents=x')).toContain('put each agent in a file in the project\'s .claude/agents folder, and run one with --agent=<name>')
+    expect(s).toContain('(make the worktree first, and set its folder as the Working directory)')
+    expect(problem('--worktree')).toContain('Make the worktree first, and set its folder as the Working directory')
+    // Every kept option the Feature Guide names gives the reason the app shows
+    // under the field: [the option as typed, the guide's words, the words of the
+    // rule's own reason that the guide's carry].
+    const kept: ReadonlyArray<readonly [string, string, string]> = [
+      ['--tmux', '--tmux works only with --worktree (to keep a session running on a host, connect as SSH Persistent)', 'to keep a session running on a host, connect as SSH Persistent'],
+      ['--session-id=x', "--session-id sets the conversation's id, which the app gives each session itself and its resume and status line follow", 'its resume and its status line follow'],
+      ['--prefill=x', '--prefill and --prefill-b64 put text in the prompt when the session starts, where the app expects an empty prompt (a prompt button set to Type it only puts its text in the prompt without sending it)', 'where the app expects an empty prompt to type into; a prompt button set to Type it only puts its text in the prompt without sending it'],
+      ['--prefill-b64=x', '--prefill and --prefill-b64 put text in the prompt when the session starts', 'where the app expects an empty prompt to type into'],
+      ['--bare', "--bare starts Claude Code without its hooks and the sign-in it keeps, so the app's hooks and status line do not run", "so the app's hooks and status line do not run"],
+      ['--safe-mode', "--safe-mode turns off every customization, the app's hooks, status line and tools with them (run it in a Terminal only tab)", 'run claude --safe-mode in a Terminal only tab'],
+      ['--plugin-url=x', '--plugin-url downloads a plugin at every start (download it once and give its folder with --plugin-dir=<folder>)', 'download it once, and give its folder with --plugin-dir=<folder>'],
+      ['--messaging-socket-path=x', '--messaging-socket-path lets another program send messages into the conversation through a socket that nothing in the tab shows (a channel does that in the open)', 'a channel does that in the open'],
+      ['--watch-artifact=x', "--watch-artifact puts a Claude artifact's new versions and comments into the conversation, text nobody in the session typed", 'text nobody in the session typed'],
+      ['--project-config-root=x', "--project-config-root reads the project's settings and .mcp.json from another folder than the Working directory", "reads the project's settings and .mcp.json from another folder"],
+      ['--managed-settings=x', '--managed-settings gives policy settings, which only a program that starts Claude Code for its own use passes', 'gives policy settings, which only a program that starts Claude Code for its own use passes'],
+      ['--client-data-url=x', '--client-data-url loads a signed configuration document from a web address and stops the start when it cannot', 'loads a signed configuration document from a web address, and stops the start when it cannot'],
+    ]
+    for (const [v, guide, rule] of kept) {
+      expect(s, v).toContain(guide)
+      expect(problem(v, 'posix'), v).toContain(rule)
+    }
+    expect(s).not.toContain('are refused too.')
+    expect(s).toContain('--setting-sources and --restricted are refused for now: the settings file the app gives every session carries your user settings and the hooks of your user, project and local settings files, so neither would keep out what it names, and under --restricted a project\'s hooks would still run; run claude with either in a Terminal only tab.')
+    for (const v of ['--setting-sources=project', '--restricted']) {
+      expect(problem(v), v).toContain('the settings file the app gives every session carries your user settings and the hooks of all three')
+      expect(problem(v), v).toContain('in a Terminal only tab')
+    }
+    expect(problem('--restricted')).toContain('so a project\'s hooks would still run in it')
+    expect(s).toContain('they start with an option: Claude Code would read a first word that is not one as one more of the app\'s MCP config files.')
+    expect(problem('docs/notes --verbose')).toContain('one more of the app\'s MCP config files')
+    expect(s).toContain('So is a word that starts with an = sign, which zsh, a Mac\'s shell, reads as the path of a program.')
+    expect(problem('--verbose =ls')).toContain('zsh')
+    // Other options are the user's own, taken as typed.
+    for (const v of ['--verbose', '--add-dir=docs', '--allowedTools=Bash,Edit']) expect(problem(v), v).toBeNull()
+    expect(s).not.toMatch(/--mcp-config, --agent and --agents, --plugin-dir/)
+  })
+
+  it('the channel mark, the tooltip lines, the note for arguments left out, and the prompt box a prompt button waits for', () => {
+    const s = body('sessions')
+    expect(s).toContain('A tab that loads a channel, and its row in the sidebar, wear a small inbound-arrow mark: point at it for the channels it loads (one loaded by the development option is marked development), with the reminder that messages can arrive in the session that nobody typed and that a channel that relays permission prompts can answer them.')
+    const dev = claudeExtraArgsMarks('--dangerously-load-development-channels server:agent-orchestration')
+    expect(dev.lines[0]).toBe('Channels: server:agent-orchestration (development)')
+    expect(dev.lines[1]).toBe('Messages can arrive in this session that nobody typed. A channel that relays permission prompts can answer them.')
+    expect(s).toContain('A Claude Code tab\'s tooltip also lists the other options it takes that change what the session reads or may do: an agent, Strict MCP, a plugin folder, an extra MCP config file, and Bypass in the Shift+Tab cycle.')
+    const lines = claudeExtraArgsMarks('--agent=reviewer --strict-mcp-config --plugin-dir=/srv/plugin --mcp-config=/srv/mcp.json --allow-dangerously-skip-permissions --teammate-mode=in-process', { host: 'posix' }).lines
+    expect(lines).toEqual([
+      'Runs as the agent reviewer, whose definition can set its own tools, model and permission mode.',
+      'Strict MCP: only the app\'s MCP servers and any extra MCP config file load; the project\'s and your own do not.',
+      'Plugin folder: /srv/plugin',
+      'Extra MCP config file: /srv/mcp.json',
+      'Bypass is in the Shift+Tab cycle.',
+    ])
+    expect(s).toContain('For Claude Code, that start says so in a note above the terminal, with the reason, and the tab and its row in the sidebar wear a slashed circle that says why.')
+    expect(claudeExtraArgsMarks('--model=x').leftOut).toMatch(/^The saved extra CLI arguments were left out at start: "--model=x" sets the model; the app sets it from Starting model$/)
+    expect(s).toContain('On Claude Code it goes in only while Claude Code\'s prompt box is on the screen, ready or working on a turn (Claude Code queues a prompt sent while it works); while Claude Code shows a question of its own in its place, such as folder trust, an approval, or the warning it shows before it loads a development channel, the command bar says so and nothing is typed. The same goes for Type it only and for Announce.')
+    expect(s).toContain('The app types nothing into that warning: open the tab and answer it yourself, at each start (see Known issues and workarounds).')
+    expect(readClaudeScreenWhy(DEV_CHANNELS_WARNING).screen).toBe('blocked')
+  })
+
+  it('Known issues: what was not started for real, the warning the app does not answer, the path limits, and arguments left out', () => {
+    const tried = issue('Extra CLI arguments (Claude Code): the options taken from this release were started with the real Claude Code only through the session helper on a Linux machine')
+    expect(tried).toContain('a channel loaded with --dangerously-load-development-channels on an x86-64 and an arm64 machine, and each of the seven other options on an x86-64 machine.')
+    expect(tried).toContain('--channels itself, which loads only a channel on the approved list, was not started.')
+    expect(tried).toContain('Not tried yet with the real Claude Code: a session on this computer, on any system')
+    expect(tried).toContain('a tab on the usual SSH path (the line it types is checked by the app\'s tests only), and a Mac or a Windows machine through the session helper.')
+    expect(tried).toContain('so that the app types nothing into that warning is shown by the app\'s unit tests only.')
+    expect(CLAUDE_ALLOWED.size).toBe(7)
+    const warning = issue('Extra CLI arguments (Claude Code): a session started with --dangerously-load-development-channels can stop')
+    expect(warning).toContain('The app does not answer it for you, and the tab has no mark of its own for that warning yet')
+    expect(warning).toContain('Workaround: after you start or restart such a session, open its tab and answer the warning.')
+    const paths = issue('Extra CLI arguments (Claude Code): the field cannot hold a space inside a value')
+    expect(paths).toContain('Workaround: copy the file or folder to a folder on the machine the session runs on whose full path has none of these, and give that full path.')
+    const sources = issue('Extra CLI arguments (Claude Code): --setting-sources and --restricted are refused for now.')
+    expect(sources).toContain('The settings file the app gives every session carries your user settings and the hooks of your user, project and local settings files, and Claude Code reads that file under both options, so neither would keep out what it names, and under --restricted a project\'s hooks would still run.')
+    expect(sources).toContain('They are taken once the settings the app gives a session follow the options of its launch.')
+    expect(sources).toContain('Workaround: run claude with either option in a Terminal only tab.')
+    for (const v of ['--setting-sources=project', '--restricted']) {
+      expect(problem(v), v).toContain('the settings file the app gives every session carries your user settings and the hooks of all three')
+      expect(problem(v), v).toContain('run claude')
+      expect(problem(v), v).toContain('in a Terminal only tab')
+    }
+    const saved = issue('Saved Claude Code extra CLI arguments that the rule now refuses are left off when the session starts')
+    expect(saved).toContain('a note above the terminal says so at that start, with the reason, the tab and its row in the sidebar wear a slashed circle that says why (a tab of an SSH config that does not name its system may show no circle for a Windows drive path left out for a Mac or Linux machine; the note above the terminal still says so), and the config\'s dialog says why under the field.')
+    // That exception is the tab's own: it reads no added machines, so an SSH config that does not name Windows is not known, and the rule takes the drive path there.
+    expect(claudeTabArgMarks({ extraArgs: '--mcp-config=C:\\mcp\\mcp.json', sessionType: 'ssh', sshConfig: { host: 'box', user: 'me' } as never }, 'win32')).not.toBeNull()
+    expect(claudeTabArgMarks({ extraArgs: '--mcp-config=C:\\mcp\\mcp.json', sessionType: 'ssh', sshConfig: { host: 'box', user: 'me' } as never }, 'win32')?.leftOut).toBeNull()
+    expect(claudeExtraArgsMarks('--mcp-config=C:\\mcp\\mcp.json', { host: 'posix' }).leftOut).toContain('is a Windows drive path, and this session runs on a Mac or Linux machine')
+    expect(saved).toContain('Workaround: start with an option,')
+    for (const text of [tried, warning, paths, saved, body('sessions')]) {
+      expect(text).not.toMatch(/\u2014/)
+      expect(text).not.toMatch(/\bCodex tab\b/)
+    }
+  })
+})
+
+// 2.1.3-beta.31 (lane L11b): the owner's hand test of image paste over the
+// session helper on a Raspberry Pi 5 (arm64), on 2.1.3-beta.30; lane L7f's
+// paste hint for a picture that may already be at the prompt or sent; lane
+// L2f's sentences for the Accounts page without its explanatory text.
+describe('image paste and the Accounts entry after the lanes merged after L11', () => {
+  const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
+  const issue = (start: string) => {
+    const found = body('known-issues').split('\n\n').filter((p) => p.startsWith(start))
+    expect(found, start).toHaveLength(1)
+    return found[0]
+  }
+
+  it('an arm64 machine: tried by hand with a Claude Code tab, not by the app\'s tests; nothing else in the entry changes', () => {
+    const k = issue('Image paste (preview): Alt+V and Snap into a Claude Code tab through the session helper')
+    expect(k).not.toContain('An arm64 machine, such as a Raspberry Pi, has not been tried yet.')
+    expect(k).toContain('On an arm64 machine, a paste into a Claude Code tab through the session helper was tried by hand on a Raspberry Pi 5 with 2.1.3-beta.30, not by the app\'s tests;')
+    expect(k).toContain('On a Mac you added, Apple silicon or Intel, a paste or Snap into a tab through the helper says image paste is not available and sends nothing.')
+    expect(k).toContain('but a whole paste from the app over SSH to a Windows machine has not been tried yet.')
+  })
+
+  it('the hint for a picture that may already be at the prompt or sent, its two narrow cases, and its workaround', () => {
+    const k = issue('Image paste: in a Claude Code session, when the app cannot tell whether a picture you pasted reached the prompt')
+    expect(k).toContain('the hint says the picture may already be at the prompt or sent with it, and to check the prompt or the conversation for [Image #N].')
+    expect(PASTE_MAY_BE_SENT_NOTE).toContain('it may already be at the session\'s prompt or sent with it: check the prompt or the conversation for [Image #N]. If it is not there, press Alt+V in the session to paste it.')
+    expect(k).toContain('While the HTTP Hooks Gateway switch in Settings, Hooks is on, the hint goes away as soon as you send the prompt.')
+    expect(k).toContain('In two narrow cases a paste that did fail shows no hint at all, because the app takes the picture of an earlier prompt for the new one: you sent a prompt that held an earlier picture just before you pressed the key, or the session\'s screen could not be read around the key and you sent a prompt that held an older picture.')
+    expect(k).not.toContain('that hint shows for a paste that did fail')
+    expect(k).toContain('Workaround: after a paste, whatever the hint says, and also when none shows, look for [Image #N] at the prompt, or in the conversation if you sent it, and press Alt+V in the session only if it is not there.')
+    const windows = issue('Image paste: on Windows, Claude Code reads the clipboard by starting Windows PowerShell')
+    expect(windows).toContain('that the picture may already be at the prompt or sent with it.')
+    expect(windows).toContain('Workaround: check the session\'s prompt, or the conversation if you sent it, for [Image #1];')
+    for (const text of [k, windows]) expect(text).not.toMatch(/\u2014|\bCodex tab\b/)
+  })
+
+  // The watch's own answer decides what the entry may say about the two
+  // narrow cases (lane L7f's windows): the hook of an earlier prompt, carrying
+  // more picture placeholders than the prompt held at the start, answers
+  // 'placeholder' at once, and that answer shows no hint. A hook that carries
+  // none leaves the wait to end on the may-be-sent line.
+  it('the two narrow cases: the watch answers a placeholder for a paste that did fail, so no hint shows; a prompt with no picture ends on the may-be-sent line', async () => {
+    vi.resetModules()
+    vi.doMock('../../../src/main/debug-logger', () => ({ logInfo: () => {} }))
+    vi.doMock('../../../src/main/canvas/claude-marker-typing', () => ({ queueClaudeMarkerLine: () => {}, askClaudePrompt: async () => null }))
+    vi.doMock('../../../src/main/canvas/decision-inbox', () => ({ readsHookReplyBy: () => false }))
+    const { pasteClaudeClipboard } = await import('../../../src/main/providers/claude/run-screen')
+    const { PASTE_MAY_BE_SENT_WHY } = await import('../../../src/shared/clipboard-paste')
+    const typing = { leave: '', wholeWrites: false, live: () => true, write: () => {}, settled: async () => {} } as never
+    const run = (reads: () => number | null, sent: { prompts: number; images: number }) => {
+      let t = 0
+      return pasteClaudeClipboard('\x16', null, { placeholderWaitMs: 10000, enterDelayMs: 0 }, typing, {
+        placeholders: async () => reads(),
+        sleep: async (ms: number) => { t += ms },
+        now: () => t,
+        sentSince: () => sent,
+      })
+    }
+    // (a) an earlier prompt with a picture was sent before the key, its hook
+    // came after it; the prompt reads empty, and the new paste failed.
+    expect(await run(() => 0, { prompts: 1, images: 1 })).toEqual({ outcome: 'placeholder' })
+    // (b) the screen could not be read before or after the key, and a prompt
+    // that held an older picture was sent meanwhile.
+    expect(await run(() => null, { prompts: 1, images: 1 })).toEqual({ outcome: 'placeholder' })
+    // A prompt that held no picture is not taken for one: the wait ends on the
+    // may-be-sent line, which the entry says to check against [Image #N].
+    expect(await run(() => 0, { prompts: 1, images: 0 })).toEqual({ outcome: 'no-placeholder', why: PASTE_MAY_BE_SENT_WHY })
+    vi.doUnmock('../../../src/main/debug-logger')
+    vi.doUnmock('../../../src/main/canvas/claude-marker-typing')
+    vi.doUnmock('../../../src/main/canvas/decision-inbox')
+    vi.resetModules()
+  })
+
+  it('the Accounts entry: the email is the account, and settings are shared less what picks the account', () => {
+    const a = body('accounts')
+    expect(a).toContain('Logins never mix between accounts, while memory, projects, history and your settings are shared (less anything that could change which account a session signs in as; see Which settings apply where), so switching never loses your place.')
+    expect(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'settings-scope')!.title).toBe('Which settings apply where')
+    expect(a).toContain('For a Claude Code account, the email is the account; its name is only a label you can change.')
+    const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
+    expect(all).not.toContain('What account isolation changed')
+    expect(all).not.toContain('under the account\'s line, when a session was refused')
   })
 })

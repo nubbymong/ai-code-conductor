@@ -2032,7 +2032,29 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'A Claude Code session can load a channel',
         title: 'Channels in a Claude Code Session',
-        body: 'A **channel** is an MCP server that can push messages into a Claude Code conversation: a chat bridge, an alert from your CI, or a program of your own. Messages can then arrive in the session that nobody typed, so load only channels you trust.\n\nPut it in the config\'s **Extra CLI arguments**, right after `--channels` or `--dangerously-load-development-channels`, as `server:<name>` (a server in the session\'s MCP settings) or `plugin:<name>@<marketplace>`, several separated by spaces: for example `--channels plugin:telegram@claude-plugins-official`, or `--dangerously-load-development-channels server:webhook` for a server of your own. **--channels** loads channels on the approved list; the development option also loads ones that are not, and Claude Code shows its own warning when the session starts.\n\nAn argument the app refuses says why under the field, and names the app\'s own control to use instead where it has one.',
+        body: 'A **channel** is an MCP server that can push messages into a Claude Code conversation: a chat bridge, an alert from your CI, or a program of your own. Messages can then arrive in the session that nobody typed, so load only channels you trust.\n\nPut it in the config\'s **Extra CLI arguments**, right after `--channels` or `--dangerously-load-development-channels`, as `server:<name>` (a server in the session\'s MCP settings) or `plugin:<name>@<marketplace>`, several separated by spaces: for example `--channels plugin:telegram@claude-plugins-official`, or `--dangerously-load-development-channels server:webhook` for a server of your own. **--channels** loads channels on the approved list; the development option also loads ones that are not, and Claude Code shows its own warning when the session starts. The app types nothing into that warning: open the tab and answer it.\n\nA tab that loads a channel, and its row in the sidebar, wear a small **inbound-arrow mark**. Point at it to see the channels it loads, with the reminder that messages can arrive there that nobody typed and that a channel that relays permission prompts can answer them.\n\nAn argument the app refuses says why under the field, and names the app\'s own control to use instead where it has one.',
+        actionLabel: 'Got it',
+        focusHint: 'Session config -- Session startup, Extra CLI arguments',
+      },
+    },
+  },
+
+  // aicc_planning #544 part 2 (2.1.3-beta.31, lane L16; text by lane L11b):
+  // seven more of Claude Code's options are taken in a config's extra CLI
+  // arguments, each checked, on every launch path and every system, so the
+  // tip names no platform (and no drive path); Claude Code's own, so it
+  // carries its mark.
+  {
+    id: 'tip.claude-extra-args',
+    category: 'sessions',
+    complexity: 'advanced',
+    priority: 22,
+    provider: 'claude',
+    variants: {
+      primary: {
+        shortText: 'Extra CLI arguments take seven checked options',
+        title: 'Claude Code Options in a Config',
+        body: 'A Claude Code config\'s **Extra CLI arguments** take, each spelled exactly and checked: `--mcp-config=<file>` (MCP servers beside the app\'s own), `--plugin-dir=<folder>` or `--plugin-dir-no-mcp=<folder>`, `--strict-mcp-config`, `--agent=<name>` (one of your agents), `--teammate-mode=in-process` and `--allow-dangerously-skip-permissions` (Bypass in the Shift+Tab cycle). Give a file or folder as its full path on the machine the session runs on, after the = sign.\n\nAny other option of Claude Code\'s is either left to you, such as `--verbose`, or refused with its own reason under the field: the app\'s own control where it has one, such as **Starting model** for `--model`, or a **Terminal only** tab for one like `--print`. `--setting-sources` and `--restricted` are refused for now, because the settings file the app gives every session would still carry what they leave out.\n\nPoint at a Claude Code tab to see the options it takes that change what it reads or may do.',
         actionLabel: 'Got it',
         focusHint: 'Session config -- Session startup, Extra CLI arguments',
       },
