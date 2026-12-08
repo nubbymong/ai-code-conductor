@@ -25,7 +25,7 @@ import { resolve } from 'node:path'
 import { Terminal } from '@xterm/xterm'
 import {
   smartCopy, oneLine, copySelection, copySelectionOneLine, selectedRows,
-  CLAUDE_CODE_WRAP, SECOND_CLI_WRAP, type CopyRow, type CopyTerminal, type TuiWrap,
+  CLAUDE_CODE_WRAP, SECOND_CLI_WRAP, type CopyCell, type CopyRow, type CopyTerminal, type TuiWrap,
 } from '../../../src/renderer/lib/smartCopy'
 
 // The stand-in's reply (scripts/ci/b32-capture.cjs, F15 and REPLY_F15).
@@ -481,7 +481,13 @@ describe('the reader', () => {
     expect(copySelection(term, CLAUDE_CODE_WRAP)).toBe(term.getSelection())
   })
 
-  function fake(lines: string[], selection: string, wrapped: boolean[] = []): CopyTerminal {
+  type FakeCell = CopyCell & { chars: string }
+  const newCell = (): FakeCell => ({ chars: '', getChars() { return this.chars }, getWidth: () => 1 })
+
+  /** A terminal of one cell a character. Each getCell's cell argument is
+   *  pushed to `seen`. */
+  function fake(lines: string[], selection: string, wrapped: boolean[] = [], seen: unknown[] = []): CopyTerminal {
+    const nullCell = newCell()
     return {
       cols: 80,
       buffer: {
@@ -492,8 +498,14 @@ describe('the reader', () => {
               const s = lines[y].padEnd(80, ' ').slice(from, to ?? 80)
               return trim ? s.trimEnd() : s
             },
-            getCell: (x: number) => ({ getChars: () => (lines[y][x] ?? ''), getWidth: () => 1 }),
+            getCell: (x: number, cell?: CopyCell) => {
+              seen.push(cell)
+              const into = (cell ?? newCell()) as FakeCell
+              into.chars = lines[y][x] ?? ''
+              return into
+            },
           } : undefined),
+          getNullCell: () => nullCell,
         },
       },
       getSelection: () => selection,
@@ -505,6 +517,16 @@ describe('the reader', () => {
     const lines = [`  ${'a '.repeat(38)}ab`, '  cd', '', '  e']
     expect(copySelection(fake(lines, lines.join('\r\n')), CLAUDE_CODE_WRAP)).toBe(`  ${'a '.repeat(38)}ab cd\r\n\r\n  e`)
     expect(copySelection(fake(lines, lines.join('\n')), CLAUDE_CODE_WRAP)).toBe(`  ${'a '.repeat(38)}ab cd\n\n  e`)
+  })
+
+  it('reads every cell into the one cell the buffer lends, not a new cell for each', () => {
+    const seen: unknown[] = []
+    // Not plain ASCII, so every cell of both rows is read.
+    const lines = [`  ${'é'.repeat(40)}`, '  néxt']
+    const t = fake(lines, lines.join('\n'), [], seen)
+    expect(copySelection(t, CLAUDE_CODE_WRAP)).toBe(lines.join('\n'))
+    expect(seen).toHaveLength(160)
+    expect(new Set(seen)).toEqual(new Set([t.buffer.active.getNullCell()]))
   })
 
   it('gives xterm\'s own text when the rows read are not what xterm copies (a column selection, say)', () => {

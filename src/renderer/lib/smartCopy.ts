@@ -214,28 +214,37 @@ export function oneLine(text: string): string {
   return text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== '').join(' ')
 }
 
+/** The part of xterm's buffer cell the reader needs. */
+export interface CopyCell {
+  getChars(): string
+  getWidth(): number
+}
+
 /** The part of xterm's buffer line the reader needs. */
 export interface CopyBufferLine {
   readonly isWrapped: boolean
   translateToString(trimRight?: boolean, startColumn?: number, endColumn?: number): string
-  getCell(x: number): { getChars(): string; getWidth(): number } | undefined
+  /** With `cell`, xterm fills that cell in place of a new one. */
+  getCell(x: number, cell?: CopyCell): CopyCell | undefined
 }
 
 /** The part of xterm's Terminal the reader needs. */
 export interface CopyTerminal {
   readonly cols: number
-  readonly buffer: { readonly active: { getLine(y: number): CopyBufferLine | undefined } }
+  readonly buffer: { readonly active: { getLine(y: number): CopyBufferLine | undefined; getNullCell(): CopyCell } }
   getSelection(): string
   getSelectionPosition(): { start: { x: number; y: number }; end: { x: number; y: number } } | undefined
 }
 
-function cellsOf(line: CopyBufferLine, cols: number): string[] {
+/** `into` is the one cell every cell of the selection is read into
+ *  (`getNullCell()`), so a long selection allocates no cell per cell. */
+function cellsOf(line: CopyBufferLine, cols: number, into: CopyCell): string[] {
   // A row of printable ASCII that fills every column: one character a cell.
   const whole = line.translateToString(false)
   if (whole.length === cols && /^[\x20-\x7e]*$/.test(whole)) return whole.split('')
   const cells: string[] = []
   for (let x = 0; x < cols; x++) {
-    const cell = line.getCell(x)
+    const cell = line.getCell(x, into)
     if (!cell) cells.push(' ')
     else if (cell.getWidth() === 0) cells.push('')
     else cells.push(cell.getChars().replace(NBSP, ' ') || ' ')
@@ -250,13 +259,14 @@ export function selectedRows(term: CopyTerminal): CopyRow[] | null {
   const at = term.getSelectionPosition()
   if (!at) return null
   const rows: CopyRow[] = []
+  const into = term.buffer.active.getNullCell()
   for (let y = at.start.y; y <= at.end.y; y++) {
     const line = term.buffer.active.getLine(y)
     if (!line) return null
     const from = y === at.start.y ? at.start.x : 0
     const to = y === at.end.y ? at.end.x : undefined
     rows.push({
-      cells: cellsOf(line, term.cols),
+      cells: cellsOf(line, term.cols, into),
       text: line.translateToString(true, from, to).replace(NBSP, ' '),
       wrapped: y !== at.start.y && line.isWrapped,
     })
