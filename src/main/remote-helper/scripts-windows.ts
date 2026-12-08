@@ -930,7 +930,8 @@ const WINDOWS_SPECS = {
    *     which answers false for a name it cannot read;
    *   - 2.1.3-beta.32 (plan D39; planning #551): the machine's own name,
    *     its ComputerName (`host-name`), which machines.ts readHostName keeps
-   *     as text from another machine.
+   *     as text from another machine. (It reads no host key, plan D40:
+   *     the probe is at its command's length bound, WINDOWS_SCRIPT_MAX.)
    * The reader is windows-probe.ts (machines.ts reads `host-name`).
    */
   probe: {

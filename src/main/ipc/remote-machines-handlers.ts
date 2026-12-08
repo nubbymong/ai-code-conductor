@@ -10,6 +10,7 @@ import {
   REMOTE_SESSIONS_SETTING,
   REMOTE_TOKEN_RE,
   type RemoteActionResult,
+  type RemoteConnectAnswer,
   type RemoteConsent,
   type RemoteMachinesState,
   type RemoteSessionsState,
@@ -37,10 +38,10 @@ import { forgetMachineSessions } from '../session-accounts'
 import { MACHINE_TEXT, RemoteMachines, fileStore, readBuildHelpers } from '../remote-helper/machines'
 import { HOST_HELPER_ROWS, bundledHostHelperPaths, hostHelperRow, hostHelperRowById, manifestSha256ForHost, type HostPair } from '../remote-helper/manifest'
 import { EXEC_TIMEOUT_MS, nodeSshRunner, sshEnv } from '../remote-helper/ssh-exec'
-import { AskpassBroker, savedPasswordFor, sshConfigReader, windowsShortPath } from '../remote-helper/askpass'
+import { AskpassBroker, machineThenConfigsPassword, sshConfigReader, windowsShortPath } from '../remote-helper/askpass'
 import { SignInDialogs } from '../remote-helper/sign-in-dialog'
 import * as path from 'path'
-import { readCredential } from '../credential-store'
+import { deleteMachineCredential, machineCredentialStoreAvailable, readCredential, readMachineCredential, saveMachineCredential } from '../credential-store'
 import { bundledHelperPath } from '../session-helper/install'
 import { readHostReviewMaterial, runOnHost } from '../remote-helper/review'
 import { hostRunEnv } from '../remote-helper/session'
@@ -187,7 +188,9 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       platform,
       program: () => bundledHelperPath(where),
       // 2.1.3-beta.30 (lane L8 part 2, item E): none saved is not unreadable.
-      password: (t) => savedPasswordFor(readConfig('configs'), t, readCredential),
+      // 2.1.3-beta.32 (plan D41, D56): the machine's own password first
+      // (one added by Connect with Password), then its configs'.
+      password: (t) => machineThenConfigsPassword(machines?.machinePasswordFor(t) ?? null, readConfig('configs'), t, readCredential),
       names: sshG.names,
       jump: sshG.jump,
       // Probe P2, Windows only: an app folder whose name has a letter outside
@@ -224,6 +227,8 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       reviewer: codexRemoteReview,
       // 2.1.3-beta.25 plan phase 4, fix round 1: and Claude Code's version, for a Claude review there.
       claudeReviewer: registeredClaudeRemoteReview,
+      // 2.1.3-beta.32 (plan D41, D56): a machine's own password, under its id.
+      machinePassword: { available: machineCredentialStoreAvailable, read: readMachineCredential, save: saveMachineCredential, remove: deleteMachineCredential },
     })
     // 2.1.3-beta.20 section 3.1.6: each read of a machine's accounts reaches the renderer as it lands.
     setHostAccountsListener((m) => {
@@ -328,6 +333,16 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     if (!m) return { ok: false, message: REMOTE_NOT_AVAILABLE }
     if (typeof configId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(configId)) return { ok: false, message: 'That is not a saved config this computer has.' }
     return answer('remote prepare', REMOTE_STATE_TIMEOUT_MS, () => m.prepare(readConfig('configs'), configId), (): RemoteConsent => ({ ok: false, message: MACHINES_NO_ANSWER }))
+  })
+
+  // 2.1.3-beta.32 (plan D38, D40, D41; planning #551): Connect, Add by the
+  // machine itself. Four fields only, never a credential (plan A8, A9): with
+  // Password, the password reaches main through the sign-in question alone.
+  ipcMain.handle(IPC.MACHINES_REMOTE_CONNECT, async (event, req: unknown): Promise<RemoteConnectAnswer> => {
+    if (!trusted(event)) { logWarn('[machines] remote connect refused: not the app window'); return { ok: false, message: MACHINES_NOT_APP } }
+    const m = machines
+    if (!m) return { ok: false, message: REMOTE_NOT_AVAILABLE, messageCode: 'remote-not-available' }
+    return answer('remote connect', REMOTE_ACTION_TIMEOUT_MS, () => m.connect(req), (): RemoteConnectAnswer => ({ ok: false, message: MACHINES_NO_ANSWER }))
   })
 
   ipcMain.handle(IPC.MACHINES_REMOTE_ADD, async (event, token: unknown): Promise<RemoteActionResult> => {

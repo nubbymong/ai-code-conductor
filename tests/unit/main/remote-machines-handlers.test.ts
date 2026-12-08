@@ -121,7 +121,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('registerRemoteMachinesHandlers', () => {
-  it('registers exactly the fourteen machines:remote:* channels (2.1.3-beta.32: Rename; 2.1.3-beta.19 section 1.2: the kept sessions, End of one, End of a tab\'s own; 2.1.3-beta.20 section 3: the accounts and a sign-out; 2.1.3-beta.26, planning #487: a sign-in answer; planning #498: a restart of a CLI on its machine)', () => {
+  it('registers exactly the fifteen machines:remote:* channels (2.1.3-beta.32: Rename and Connect; 2.1.3-beta.19 section 1.2: the kept sessions, End of one, End of a tab\'s own; 2.1.3-beta.20 section 3: the accounts and a sign-out; 2.1.3-beta.26, planning #487: a sign-in answer; planning #498: a restart of a CLI on its machine)', () => {
     register()
     expect([...handlers.keys()].sort()).toEqual([
       IPC.MACHINES_REMOTE_STATE, IPC.MACHINES_REMOTE_PREPARE, IPC.MACHINES_REMOTE_ADD, IPC.MACHINES_REMOTE_CHECK, IPC.MACHINES_REMOTE_REMOVE,
@@ -129,7 +129,7 @@ describe('registerRemoteMachinesHandlers', () => {
       IPC.MACHINES_REMOTE_ACCOUNTS, IPC.MACHINES_REMOTE_ACCOUNT_SIGN_OUT, IPC.MACHINES_REMOTE_ACCOUNTS_ADOPT,
       IPC.REMOTE_SIGN_IN_ANSWER, IPC.MACHINES_REMOTE_RESTART_PROGRAM,
       // 2.1.3-beta.32 (planning #551): Rename.
-      IPC.MACHINES_REMOTE_RENAME,
+      IPC.MACHINES_REMOTE_RENAME, IPC.MACHINES_REMOTE_CONNECT,
     ].sort())
     expect([...handlers.keys()].every((c) => c.startsWith('machines:remote:'))).toBe(true)
   })
@@ -237,6 +237,24 @@ describe('every system', () => {
     }
     expect(w.prepare.mock.calls).toEqual([[CONFIGS, 'cfg-key'], [CONFIGS, 'cfg-key'], [CONFIGS, 'cfg-key']])
     expect(w.check.mock.calls).toEqual([[DID], [DID], [DID]])
+  })
+
+  // 2.1.3-beta.32 (plan D38, A8, A9; planning #551): Connect and Rename.
+  it('Connect and Rename, asked by anything else, answer that only the app window can ask, and start no ssh; from the app window Connect takes its four fields to the list', async () => {
+    register()
+    const connect = vi.spyOn(RemoteMachines.prototype, 'connect')
+    const rename = vi.spyOn(RemoteMachines.prototype, 'rename')
+    for (const stranger of strangers) {
+      expect(await handlers.get(IPC.MACHINES_REMOTE_CONNECT)!(stranger, { host: 'build.lan', user: 'dev', port: 22, signIn: 'key' })).toEqual({ ok: false, message: MACHINES_NOT_APP })
+      expect(await handlers.get(IPC.MACHINES_REMOTE_RENAME)!(stranger, DID, 'x')).toMatchObject({ ok: false, message: MACHINES_NOT_APP })
+    }
+    expect(connect).not.toHaveBeenCalled()
+    expect(rename).not.toHaveBeenCalled()
+    expect(ssh.calls).toHaveLength(0)
+    // A request the list refuses before contact starts no ssh either.
+    expect(await call(IPC.MACHINES_REMOTE_CONNECT, { host: 'build lan', user: 'dev', port: 22, signIn: 'key' })).toMatchObject({ ok: false, messageCode: 'target-refused' })
+    expect(connect).toHaveBeenCalledTimes(1)
+    expect(ssh.calls).toHaveLength(0)
   })
 
   it('a run with no folder for the records (a data root that is not a full path): every action says it is not available, the state shows nothing, and the PTY manager is not plugged in', async () => {

@@ -62,11 +62,11 @@
  *
  * This file imports nothing of Electron.
  */
-import { randomBytes } from 'crypto'
+import { createHash, randomBytes } from 'crypto'
 import * as fs from 'fs'
 import * as path from 'path'
 import { HELPER_FOLDER_RE, RESULT_PREFIX, SHA256_RE, SID_RE, parseSelfTestResult, parseVersionLine, readListing } from '../session-helper/protocol'
-import { CLI_READ_MAX, DID_RE, INSTALL_ID_RE, SWEEP_SESSIONS_MAX } from './scripts'
+import { CLI_READ_MAX, DID_RE, HOST_KEY_TYPES, INSTALL_ID_RE, SWEEP_SESSIONS_MAX } from './scripts'
 import { isCodexModelId, type InstalledCodexModels } from '../../shared/model-registry'
 import type { ProviderRemoteReview } from '../providers/core'
 import {
@@ -76,10 +76,10 @@ import {
 import { HOST_HELPER_ROWS, hostHelperRow, hostHelperRowById, readBundledHostHelpers, type BundledHostHelper, type HostPair, type HostRowId, type HostSystem } from './manifest'
 import { hostHelperOs, hostPathIsAbsolute, isHostFlavour, isWindowsJobReading, isWindowsOuterShell, type HostFlavour, type WindowsJobReading, type WindowsOuterShell } from './host-flavour'
 import { hexText, readProbeRelease, readRecordRelease } from './os-release'
-import { PASSWORD_SIGN_IN_ABSENT } from './askpass'
+import { PASSWORD_SIGN_IN_ABSENT, type SavedPasswordRead } from './askpass'
 import { archName, boardName, machineKind, systemName, type HostRelease } from '../../shared/machine-kinds'
-import type { RemoteActionResult, RemoteAddCandidate, RemoteConsent, RemoteConsentAsk, RemoteMachineView, RemoteRemoveOptions } from '../../shared/remote-machines'
-import { REMOTE_MACHINE_NAME_MAX, REMOTE_NO_CLAUDE_NOTE, REMOTE_NO_CLAUDE_NOTE_WINDOWS, REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE, REMOTE_WSL_NOTE, WINDOWS_CONSENT_LEAD, WINDOWS_REMOTE_OS_SET, remoteAiccFolder, windowsShellName } from '../../shared/remote-machines'
+import type { RemoteActionResult, RemoteAddCandidate, RemoteConnectAnswer, RemoteConnectSeen, RemoteConsent, RemoteConsentAsk, RemoteMachineView, RemoteRemoveOptions, RemoteSignInKind } from '../../shared/remote-machines'
+import { REMOTE_ADDRESS_MAX, REMOTE_MACHINE_NAME_MAX, REMOTE_NO_CLAUDE_NOTE, REMOTE_PORT_MAX, REMOTE_NO_CLAUDE_NOTE_WINDOWS, REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE, REMOTE_WSL_NOTE, WINDOWS_CONSENT_LEAD, WINDOWS_REMOTE_OS_SET, remoteAiccFolder, windowsShellName } from '../../shared/remote-machines'
 import type { ScriptHost } from './host-scripts'
 import { WINDOWS_HELPER_FILES, windowsLaunchHash, windowsUploadLines } from './scripts-windows'
 import { firstProbe, readPosixProbe, readWindowsAnswer, readWindowsProbe, windowsLanguageOf, windowsShellOf, type WindowsLanguageMode } from './windows-probe'
@@ -104,6 +104,15 @@ export interface RemoteMachineRecord {
   /** 2.1.3-beta.32 (plan D39): `label` is the name the user gave it
    *  (rename): a Check never replaces it. */
   customName?: true
+  /** 2.1.3-beta.32 (plan D40; planning #551): the SHA-256 fingerprints of the
+   *  ssh host keys its probe read there (readHostKeys), at most
+   *  HOST_KEYS_MAX: how Connect tells this machine at another address. The
+   *  machine's own claim, not the key ssh checked. Absent until read. */
+  hostKeys?: string[]
+  /** 2.1.3-beta.32 (plan D41, D56): how a machine added by Connect signs in.
+   *  `password`: kept in the credential store under its id (never here).
+   *  Absent: added from a saved config, and signs in as that config does. */
+  signIn?: RemoteSignInKind
   addedAt: number
   os: string
   arch: string
@@ -487,6 +496,44 @@ function readNameFields(r: Record<string, unknown>): Pick<RemoteMachineRecord, '
   return { ...(hostName ? { hostName } : {}), ...(r.customName === true && storedName(r.label) ? { customName: true as const } : {}) }
 }
 
+/** 2.1.3-beta.32 (plan D40): the most host keys a record keeps, one per type the probes read. */
+export const HOST_KEYS_MAX = HOST_KEY_TYPES.length
+const FINGERPRINT_RE = /^SHA256:[A-Za-z0-9+/]{43}$/
+const HOST_KEY_LINE_RE = /^(ssh-ed25519|ecdsa-sha2-nistp(?:256|384|521)|ssh-rsa) ([A-Za-z0-9+/]{1,5460}={0,2})(?:[ \t][^\r\n]*)?$/
+
+/** 2.1.3-beta.32 (plan D40): an OpenSSH public key line's SHA-256
+ *  fingerprint, as `ssh-keygen -l` shows it (`SHA256:` and the unpadded
+ *  base64 of the key blob's hash); null for a line that is not one of the
+ *  three types whose blob names that type. */
+export function hostKeyFingerprint(line: string): string | null {
+  const m = HOST_KEY_LINE_RE.exec(line.trim())
+  if (!m) return null
+  const blob = Buffer.from(m[2], 'base64')
+  if (blob.length < 8 || blob.length > 4096) return null
+  const n = blob.readUInt32BE(0)
+  if (n !== m[1].length || blob.subarray(4, 4 + n).toString('latin1') !== m[1]) return null
+  return `SHA256:${createHash('sha256').update(blob).digest('base64').replace(/=+$/, '')}`
+}
+
+/** 2.1.3-beta.32 (plan D40): the fingerprints of the host keys a probe read
+ *  (`host-key-<type>`, HOST_KEY_READS and the Windows probe's), each once. */
+export function readHostKeys(values: ReadonlyMap<string, string>): string[] {
+  const out: string[] = []
+  for (const t of HOST_KEY_TYPES) {
+    const text = hexText(values.get(`host-key-${t}`), 4096)
+    const f = text ? hostKeyFingerprint(text.split(/\r?\n/)[0]) : null
+    if (f && !out.includes(f)) out.push(f)
+  }
+  return out
+}
+
+/** A record's host keys and sign-in, read strictly: either drops alone when off. */
+function readConnectFields(r: Record<string, unknown>): Pick<RemoteMachineRecord, 'hostKeys' | 'signIn'> {
+  const k = r.hostKeys
+  const keys = Array.isArray(k) && k.length > 0 && k.length <= HOST_KEYS_MAX && k.every((x) => typeof x === 'string' && FINGERPRINT_RE.test(x)) ? [...new Set(k as string[])] : null
+  return { ...(keys ? { hostKeys: keys } : {}), ...(r.signIn === 'key' || r.signIn === 'password' ? { signIn: r.signIn } : {}) }
+}
+
 /** One record, read strictly; null when any field is off. */
 function readRecord(v: unknown): RemoteMachineRecord | null {
   if (!v || typeof v !== 'object') return null
@@ -531,6 +578,8 @@ function readRecord(v: unknown): RemoteMachineRecord | null {
     // 2.1.3-beta.32 (plan D39, D43): its own name and whether the user named
     // it; a record from before this beta has neither and reads as before.
     ...readNameFields(r),
+    // 2.1.3-beta.32 (plan D40, D41): its host keys and how it signs in.
+    ...readConnectFields(r),
     addedAt: typeof r.addedAt === 'number' ? r.addedAt : 0,
     os, arch,
     home, shell, shellIsSh: r.shellIsSh === true,
@@ -750,6 +799,10 @@ export const MACHINE_TEXT = {
   notFound: 'That machine is not on this computer\'s list.',
   // 2.1.3-beta.32 (plan D39): a name Rename does not take, and why.
   nameRefused: (why: string) => `That name was not taken: ${why}.`,
+  // 2.1.3-beta.32 (plan D38, D56): Connect's refusals before contact.
+  connectRefused: (why: string) => `It cannot be added: ${why}.`,
+  passwordNoStore: 'A password cannot be kept on this computer: its credential store is not available.',
+  passwordNotUsable: (why: string) => `It signs in with a password, which the session helper cannot use from this app now: ${why}.`,
   // 2.1.3-beta.30 (screen S5): Remove on a Windows machine with a file in use in its folder there.
   removeInUse: (host: string) => `Not everything was removed from ${host}: a file in the helper's folder there is in use. Close what is using it, or wait a moment, then press Remove again.`,
   // 2.1.3-beta.29 (plan section 5.1): a host whose two answers select no row
@@ -1053,6 +1106,17 @@ export interface MachinesDeps {
    *  review on another machine, by which a Check reads the version of Claude
    *  Code there; absent or undefined, it reads as not read. */
   claudeReviewer?: () => ProviderRemoteReview | undefined
+  /** 2.1.3-beta.32 (plan D41, D56; planning #551): a machine's own password,
+   *  in the credential store under its id (credential-store.ts
+   *  saveMachineCredential): whether the store can keep one now, its read,
+   *  and its save and removal. Absent: no machine password (Connect refuses
+   *  Password with its reason). */
+  machinePassword?: {
+    available: () => boolean
+    read: (did: string) => SavedPasswordRead
+    save: (did: string, password: string) => boolean
+    remove: (did: string) => boolean
+  }
   log: (message: string) => void
   now?: () => number
   random?: () => string
@@ -1072,6 +1136,12 @@ interface Pending {
    *  probe that goes first (windows-probe.ts firstProbe). `offered` holds
    *  only that system's rows. */
   system: HostFlavour
+  /** 2.1.3-beta.32 (plan D38, D41): from Connect: the id its look used, which
+   *  Add gives the machine; how it signs in; and the password the user typed
+   *  at Connect, held here in memory only until the token is used or expires. */
+  did?: string
+  signIn?: RemoteSignInKind
+  password?: string
 }
 
 /** 2.1.3-beta.30 (plan C12): whether a helper is for a Windows row. */
@@ -1137,7 +1207,7 @@ interface ProvisionSeen { at: number; release?: HostRelease }
  *  `again` (2.1.3-beta.30, plan C12): an Add whose machine is not the
  *  system its question was for, before anything was sent: the helper of the
  *  machine's row, and what the probe read, for the question asked again. */
-interface ProvisionRefused { ok: false; message: string; unreachable?: true; seen?: ProvisionSeen; again?: { system: HostFlavour; helper: BundledHostHelper; os: string; arch: string; release?: HostRelease; hostName?: string } }
+interface ProvisionRefused { ok: false; message: string; unreachable?: true; seen?: ProvisionSeen; again?: { system: HostFlavour; helper: BundledHostHelper; os: string; arch: string; release?: HostRelease; hostName?: string; hostKeys?: string[] }; looked?: true }
 /** `swept`: what a Check's sweep removed and kept there, of the earlier
  *  builds' helper folders and of the sessions' own folders (none at an Add,
  *  or when the sweep did not run). */
@@ -1168,9 +1238,19 @@ export function namedRecord(rec: RemoteMachineRecord, cur: RemoteMachineRecord |
   return withNameOf(rec, cur.customName ? { label: cur.label, hostName: read, customName: true } : { label: read, hostName: read })
 }
 
+/** 2.1.3-beta.32 (plan D40, D41): what a Check keeps of the record as it is
+ *  now, past what the probe made: how it signs in, and its host keys where
+ *  this Check read none. */
+function withConnectOf(rec: RemoteMachineRecord, cur: RemoteMachineRecord): RemoteMachineRecord {
+  return { ...rec, ...(cur.signIn ? { signIn: cur.signIn } : {}), ...(!rec.hostKeys && cur.hostKeys ? { hostKeys: cur.hostKeys } : {}) }
+}
+
 export class RemoteMachines {
   private readonly pending = new Map<string, Pending>()
   private busy = new Set<string>()
+  /** 2.1.3-beta.32 (plan D41): the password typed at Connect, by
+   *  `user@host:port`, while that machine's Add runs (machinePasswordFor). */
+  private readonly adding = new Map<string, string>()
 
   constructor(private readonly deps: MachinesDeps) {}
 
@@ -1243,6 +1323,8 @@ export class RemoteMachines {
         // 2.1.3-beta.32 (plan D39, D43): its own name, and whether the user named it.
         ...(m.hostName ? { hostName: m.hostName } : {}),
         ...(m.customName ? { customName: true } : {}),
+        // 2.1.3-beta.32 (plan D41): how a machine added by Connect signs in.
+        ...(m.signIn ? { signIn: m.signIn } : {}),
         helperVersion: m.helper.version, inUse: this.deps.inUse(m.did),
         // planning #498: the CLIs' versions its last Check found there.
         ...(m.claudeVersion ? { claudeVersion: m.claudeVersion } : {}),
@@ -1345,7 +1427,7 @@ export class RemoteMachines {
   private askAgain(p: Pending, again: NonNullable<ProvisionRefused['again']>): RemoteConsentAsk {
     for (const [k, q] of this.pending) if (q.expires <= this.now()) this.pending.delete(k)
     const token = this.rand()
-    this.pending.set(token, { target: p.target, label: p.label, offered: hashesOf([again.helper]), expires: this.now() + CONSENT_TTL_MS, ownPassword: p.ownPassword, system: again.system })
+    this.pending.set(token, { target: p.target, label: p.label, offered: hashesOf([again.helper]), expires: this.now() + CONSENT_TTL_MS, ownPassword: p.ownPassword, system: again.system, ...(p.did ? { did: p.did } : {}), ...(p.signIn ? { signIn: p.signIn } : {}), ...(p.password ? { password: p.password } : {}) })
     return {
       ok: true, token, target: `${p.target.user}@${p.target.host}:${p.target.port}`,
       details: consentDetails([again.helper], again.system, true),
@@ -1367,6 +1449,9 @@ export class RemoteMachines {
     // The user's own press: a saved password the machine refused earlier this run is tried again (askpass.ts).
     this.deps.runner.signIn?.retry(p.target)
     this.busy.add(key)
+    // 2.1.3-beta.32 (plan D41): the password typed at Connect signs in this
+    // Add's ssh (machinePasswordFor), for this Add only.
+    if (p.password) this.adding.set(key, p.password)
     try {
       const b = await this.deps.bundled()
       if (!b.ok) return { ok: false, message: b.why }
@@ -1374,8 +1459,9 @@ export class RemoteMachines {
       // machine is reached; the one sent is then the probe's row's (provision).
       const now = hashesOf(b.helpers)
       for (const [id, sha256] of Object.entries(p.offered)) if (now[id as HostRowId] !== sha256) return { ok: false, message: MACHINE_TEXT.changed }
-      const did = this.rand()
-      const made = await this.provision({ did, target: p.target, label: p.label, helpers: b.helpers, offered: p.offered, system: p.system, first: true, ownPassword: p.ownPassword, addedAt: this.now() })
+      // 2.1.3-beta.32 (plan D38): a machine from Connect keeps the id its look used.
+      const did = p.did && DID_RE.test(p.did) ? p.did : this.rand()
+      const made = await this.provision({ did, target: p.target, label: p.label, helpers: b.helpers, offered: p.offered, system: p.system, first: true, ownPassword: p.ownPassword || !!p.password, addedAt: this.now() })
       // 2.1.3-beta.30 (plan C12): the other system's machine: nothing was sent; the question again, for its own files.
       if (!made.ok && made.again) {
         const ask = this.askAgain(p, made.again)
@@ -1385,7 +1471,15 @@ export class RemoteMachines {
       // Its sentence only: what the probe read stays here (an Add that did not pass keeps no record).
       if (!made.ok) return { ok: false, message: made.message }
       // 2.1.3-beta.32 (plan D39): named after the machine itself, else `user@host`.
-      const added = namedRecord(made.record, null)
+      const named = namedRecord(made.record, null)
+      // 2.1.3-beta.32 (plan D41, D56): a machine from Connect signs in as the
+      // user chose; its password goes into the credential store under its id.
+      const added: RemoteMachineRecord = p.signIn ? { ...named, signIn: p.signIn } : named
+      if (p.password) {
+        let kept = false
+        try { kept = this.deps.machinePassword?.save(did, p.password) === true } catch { kept = false }
+        if (!kept) this.deps.log(`[remote-helper] ${key} (${did.slice(0, 8)}): its password could not be kept in the credential store; its next sign-in asks for it`)
+      }
       const f = this.load()
       f.machines = [...f.machines.filter((m) => m.did !== did), added]
       this.save(f)
@@ -1394,6 +1488,7 @@ export class RemoteMachines {
       return { ok: true, did, message: added.check.ok ? `Added ${name}. Its self-test passed.` : `Added ${name}, but it is not checked: ${added.check.detail}. Press Check to try again, or Remove.` }
     } finally {
       this.busy.delete(key)
+      this.adding.delete(key)
     }
   }
 
@@ -1416,7 +1511,7 @@ export class RemoteMachines {
       const cur = f.machines.find((x) => x.did === m.did) ?? m
       // 2.1.3-beta.23 (aicc_planning#464): a Check that did not pass still
       // says when the machine last answered, and whether it could be reached.
-      const record: RemoteMachineRecord = made.ok ? namedRecord(made.record, cur) : withNameOf({
+      const record: RemoteMachineRecord = made.ok ? withConnectOf(namedRecord(made.record, cur), cur) : withNameOf({
         ...m,
         ...(made.seen ? { seenAt: made.seen.at, ...(made.seen.release ? { release: made.seen.release } : {}) } : {}),
         check: { at: this.now(), ok: false, detail: made.message, ...(made.unreachable ? { unreachable: true as const } : {}) },
@@ -1525,6 +1620,108 @@ export class RemoteMachines {
     f.machines = f.machines.filter((x) => x.did !== m.did)
     this.save(f)
     try { this.deps.forgotten?.(m.did) } catch { /* the app's own */ }
+    // 2.1.3-beta.32 (plan D41): its own password goes with it.
+    if (m.signIn === 'password') {
+      let gone = false
+      try { gone = this.deps.machinePassword?.remove(m.did) !== false } catch { gone = false }
+      if (!gone) this.deps.log(`[remote-helper] ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}): its password could not be removed from the credential store`)
+    }
+  }
+
+  /**
+   * 2.1.3-beta.32 (plan D41, D56): the password a machine signs in with, for
+   * the askpass (remote-machines-handlers.ts, before the configs'): the one
+   * typed at Connect while its Add runs, else the one the credential store
+   * keeps under the id of the machine added at `target` that signs in by
+   * password. Null: none of its own (the configs' then, as before).
+   */
+  machinePasswordFor(target: SshTarget): SavedPasswordRead {
+    const key = `${target.user}@${target.host}:${target.port}`
+    const typed = this.adding.get(key)
+    if (typed) return { password: typed }
+    const m = this.findByTarget({ host: target.host, port: target.port, username: target.user })
+    if (!m || m.signIn !== 'password' || !this.deps.machinePassword) return null
+    try { return this.deps.machinePassword.read(m.did) } catch { return { failed: true } }
+  }
+
+  /**
+   * 2.1.3-beta.32 (plan D38, D40, D41; planning #551): Connect, Add by the
+   * machine itself. The address, user, port and sign-in, checked by the
+   * patterns Add uses (targetProblem, sshUserProblem); a machine added
+   * already at that user, address and port answers as itself (D40, before
+   * contact). Then the first connection, as Add's (a host key not known yet
+   * is kept), and the probe alone: nothing is written there. A machine whose
+   * probe reads a host key of a machine added already, with the same user,
+   * answers as that one (D40, after contact). Else what it read, and the
+   * install question on a one-time token that Add takes as today. With
+   * Password, the password is never part of the request: the user types it
+   * in the sign-in question when ssh asks (askpass.ts), and Add keeps it in
+   * the credential store under the machine's id; where that store is not
+   * available, Password is refused before contact (D56).
+   */
+  async connect(req: unknown): Promise<RemoteConnectAnswer> {
+    const r = req && typeof req === 'object' ? (req as Record<string, unknown>) : {}
+    const { host, user, port, signIn } = r
+    if (typeof host !== 'string' || host.length > REMOTE_ADDRESS_MAX || typeof user !== 'string' || typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > REMOTE_PORT_MAX || (signIn !== 'key' && signIn !== 'password')) {
+      const why = 'that is not an address, a user, a port and a sign-in the app takes'
+      return { ok: false, message: MACHINE_TEXT.connectRefused(why), messageCode: 'target-refused', messageData: why }
+    }
+    const problem = targetProblem({ host, port, user })
+    if (problem) return { ok: false, message: MACHINE_TEXT.connectRefused(problem), messageCode: 'target-refused', messageData: problem }
+    const target: SshTarget = { host, port, user }
+    const before = this.findByTarget({ host, port, username: user })
+    if (before) return { ok: true, kind: 'existing', existing: { did: before.did, name: machineName(before) } }
+    const userProblem = sshUserProblem(user, await this.deps.runner.version())
+    if (userProblem) return { ok: false, message: MACHINE_TEXT.connectRefused(userProblem), messageCode: 'target-refused', messageData: userProblem }
+    if (signIn === 'password') {
+      const sign = this.deps.runner.signIn
+      let why: string | null = sign ? null : PASSWORD_SIGN_IN_ABSENT
+      if (sign) { try { why = sign.problem() } catch (err) { why = (err as Error).message } }
+      if (why) return { ok: false, message: MACHINE_TEXT.passwordNotUsable(why), messageCode: 'password-not-usable', messageData: why }
+      let store = false
+      try { store = this.deps.machinePassword?.available() === true } catch { store = false }
+      if (!store) return { ok: false, message: MACHINE_TEXT.passwordNoStore, messageCode: 'password-no-store' }
+    }
+    const b = await this.deps.bundled()
+    if (!b.ok) return { ok: false, message: b.why }
+    const key = `${user}@${host}:${port}`
+    if (this.busy.has(key)) return { ok: false, message: 'That machine is being added already.' }
+    // The user's own press: its ssh may ask them (askpass.ts asking).
+    this.deps.runner.signIn?.retry(target)
+    this.busy.add(key)
+    try {
+      const did = this.rand()
+      const made = await this.provision({ did, target, label: `${user}@${host}`, helpers: b.helpers, first: true, look: true, addedAt: this.now() })
+      if (made.ok || !made.looked || !made.again) return { ok: false, message: made.ok ? MACHINE_TEXT.noConsent : made.message }
+      const look = made.again
+      const seen: RemoteConnectSeen = { target: key, ...(look.hostName ? { hostName: look.hostName } : {}), kind: machineKind(look.os, look.release), os: systemName(look.os, look.release), arch: archName(look.arch) }
+      // D40, after contact: the same host key and the same user.
+      const keys = look.hostKeys ?? []
+      const same = keys.length > 0 ? this.list().find((m) => m.user === user && (m.hostKeys ?? []).some((k) => keys.includes(k))) : undefined
+      if (same) {
+        this.deps.log(`[remote-helper] ${key}: its host key is that of ${same.user}@${same.host}:${same.port} (${same.did.slice(0, 8)}), added already`)
+        return { ok: true, kind: 'existing', existing: { did: same.did, name: machineName(same) }, seen }
+      }
+      // The password the user typed for this look, if ssh asked for one; a
+      // machine that let them in without one signs in by key.
+      let typed: string | null = null
+      if (signIn === 'password') { try { typed = this.deps.runner.signIn?.typed?.(target) ?? null } catch { typed = null } }
+      for (const [k, q] of this.pending) if (q.expires <= this.now()) this.pending.delete(k)
+      const token = this.rand()
+      this.pending.set(token, {
+        target, label: look.hostName ?? `${user}@${host}`, offered: hashesOf([look.helper]), expires: this.now() + CONSENT_TTL_MS,
+        ownPassword: false, system: look.system, did, signIn: typed ? 'password' : 'key', ...(typed ? { password: typed } : {}),
+      })
+      this.deps.log(`[remote-helper] ${key}: connected (${look.os} ${look.arch}); asked to install`)
+      const ask: RemoteConsentAsk = {
+        ok: true, token, target: key, details: consentDetails([look.helper], look.system, true),
+        ...(look.system === 'windows' ? { system: 'windows' as const, lead: [...WINDOWS_CONSENT_LEAD] } : {}),
+        seen: { kind: seen.kind, os: seen.os, arch: seen.arch },
+      }
+      return { ok: true, kind: 'new', seen, ask }
+    } finally {
+      this.busy.delete(key)
+    }
   }
 
   private async runRemove(target: SshTarget, did: string, install: string, host?: ScriptHost): Promise<RemoteActionResult> {
@@ -1550,7 +1747,7 @@ export class RemoteMachines {
    * one named for its row). `first`: the machine's first connection (a host
    * key not known yet is kept); a failure then removes what this Add made.
    */
-  private async provision(a: { did: string; target: SshTarget; label: string; helpers: readonly BundledHostHelper[]; offered?: Partial<Record<HostRowId, string>>; system?: HostFlavour; first: boolean; ownPassword?: boolean; addedAt: number; known?: RemoteMachineRecord }): Promise<Provisioned> {
+  private async provision(a: { did: string; target: SshTarget; label: string; helpers: readonly BundledHostHelper[]; offered?: Partial<Record<HostRowId, string>>; system?: HostFlavour; first: boolean; ownPassword?: boolean; addedAt: number; known?: RemoteMachineRecord; look?: true }): Promise<Provisioned> {
     const { did, target } = a
     const install = this.installId()
     // 2.1.3-beta.23: set once the probe answered, so every refusal after it
@@ -1695,6 +1892,12 @@ export class RemoteMachines {
       if (!row) return no(MACHINE_TEXT.noRow(WINDOWS_SYSTEM, arch, a.helpers.map(rowName)))
       const helper = a.helpers.find((h) => h.id === row.id && h.path === row.path)
       if (!helper) return no(MACHINE_TEXT.noArchHelper(row.name))
+      // 2.1.3-beta.32 (plan D38): Connect's look ends here, before anything is sent.
+      if (a.look) {
+        const named = readHostName(w.values.get('host-name'))
+        const keys = readHostKeys(w.values)
+        return { ok: false, message: '', seen, looked: true, again: { system: 'windows', helper, os: WINDOWS_SYSTEM, arch, ...(seen.release ? { release: seen.release } : {}), ...(named ? { hostName: named } : {}), ...(keys.length > 0 ? { hostKeys: keys } : {}) } }
+      }
       if (a.offered && a.system !== undefined && a.system !== 'windows') {
         const named = readHostName(w.values.get('host-name'))
         return { ok: false, message: '', seen, again: { system: 'windows', helper, os: WINDOWS_SYSTEM, arch, ...(seen.release ? { release: seen.release } : {}), ...(named ? { hostName: named } : {}) } }
@@ -1759,9 +1962,12 @@ export class RemoteMachines {
       const job = checked.ok ? checked.job : undefined
       // 2.1.3-beta.32 (plan D39, D43): its own name, its ComputerName.
       const winHostName = readHostName(w.values.get('host-name'))
+      // 2.1.3-beta.32 (plan D40): its ssh server's host keys.
+      const winKeys = readHostKeys(w.values)
       const record: RemoteMachineRecord = {
         did, host: target.host, port: target.port, user: target.user, label: a.label, addedAt: a.addedAt,
         ...(winHostName ? { hostName: winHostName } : {}),
+        ...(winKeys.length > 0 ? { hostKeys: winKeys } : {}),
         os: WINDOWS_SYSTEM, arch, home: p.home,
         // The shell every script and launch there runs in (C1), under any outer shell.
         shell: `${p.systemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`, shellIsSh: false, claudePath,
@@ -1839,6 +2045,12 @@ export class RemoteMachines {
     const helper = a.helpers.find((h) => h.id === row.id && h.path === row.path)
     if (!helper) return no(MACHINE_TEXT.noArchHelper(row.name))
     // 2.1.3-beta.30 (plan C12): a question for a Windows machine, and this is not one: asked again, nothing sent.
+    // 2.1.3-beta.32 (plan D38): Connect's look ends here, before anything is sent.
+    if (a.look) {
+      const named = readHostName(probe.values.get('host-name'))
+      const keys = readHostKeys(probe.values)
+      return { ok: false, message: '', seen, looked: true, again: { system: 'posix', helper, os, arch, ...(seen.release ? { release: seen.release } : {}), ...(named ? { hostName: named } : {}), ...(keys.length > 0 ? { hostKeys: keys } : {}) } }
+    }
     if (a.offered && a.system === 'windows') {
       const named = readHostName(probe.values.get('host-name'))
       return { ok: false, message: '', seen, again: { system: 'posix', helper, os, arch, ...(seen.release ? { release: seen.release } : {}), ...(named ? { hostName: named } : {}) } }
@@ -1904,9 +2116,12 @@ export class RemoteMachines {
     const swept = checked.ok && !a.first ? await this.sweep(target, did, install, helper, helper.sha256) : NO_SWEEP
     // 2.1.3-beta.32 (plan D39, D43): its own name (HOST_NAME_READS).
     const hostName = readHostName(probe.values.get('host-name'))
+    // 2.1.3-beta.32 (plan D40): its ssh host keys (HOST_KEY_READS).
+    const hostKeys = readHostKeys(probe.values)
     const record: RemoteMachineRecord = {
       did, host: target.host, port: target.port, user: target.user, label: a.label, addedAt: a.addedAt,
       ...(hostName ? { hostName } : {}),
+      ...(hostKeys.length > 0 ? { hostKeys } : {}),
       os, arch, home, shell, shellIsSh, claudePath,
       ...(claudeVersion ? { claudeVersion } : {}),
       ...(seen.release ? { release: seen.release } : {}), seenAt: seen.at,

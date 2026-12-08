@@ -561,6 +561,15 @@ export const HOST_NAME_READS: readonly string[] = [
   'r host-name "$(printf "%s" "$hn" | head -c 256 | hx)"',
 ]
 
+/** 2.1.3-beta.32 (plan D40; planning #551): the machine's own ssh host public
+ *  keys, so Connect can tell a machine added already at another address
+ *  (machines.ts readHostKeys keeps each as its SHA-256 fingerprint). The
+ *  first line of each file, its first 4096 bytes, printed as hex (`hx`,
+ *  SYSTEM_READS); '' where there is none. They only read. They are the
+ *  machine's own claim, not the key ssh checked. */
+export const HOST_KEY_TYPES = ['ed25519', 'ecdsa', 'rsa'] as const
+export const HOST_KEY_READS: readonly string[] = HOST_KEY_TYPES.map((t) => `r host-key-${t} "$(head -c 4096 /etc/ssh/ssh_host_${t}_key.pub 2>/dev/null | head -n 1 | hx)"`)
+
 /** 2.1.3-beta.30 (plan section 4.3 C4, step L5.2): the probe's two reads that
  *  tell WSL behind a Windows ssh server from a distribution's own ssh server
  *  (windows-probe.ts readPosixProbe): the kernel release, the first 256 bytes
@@ -741,7 +750,8 @@ const SPECS = {
    *  that shell is of the sh family. From 2.1.3-beta.23 also its system for
    *  its card (SYSTEM_READS); from 2.1.3-beta.30 whether it is WSL behind a
    *  Windows ssh server (WSL_READS); from 2.1.3-beta.32 its own name
-   *  (HOST_NAME_READS, planning #551). Writes nothing. A Windows machine has
+   *  (HOST_NAME_READS, planning #551) and its ssh host keys (HOST_KEY_READS,
+   *  D40). Writes nothing. A Windows machine has
    *  its own probe (scripts-windows.ts). */
   probe: {
     values: [],
@@ -752,6 +762,7 @@ const SPECS = {
       'r arch "$(uname -m)"',
       ...SYSTEM_READS,
       ...HOST_NAME_READS,
+      ...HOST_KEY_READS,
       ...WSL_READS,
       'r home "$HOME"',
       'r user "$(id -un)"',
