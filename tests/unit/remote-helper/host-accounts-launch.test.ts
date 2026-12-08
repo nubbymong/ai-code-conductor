@@ -338,10 +338,43 @@ describe('a sign-in tab (3.1.4)', () => {
     folders.set('profile-personal', signedIn('someone@example.org'))
     holder.exitChild(0)
     await until(() => notices().length === 1)
-    expect(notices()[0]).toEqual({ kind: 'sign-in-ended', sessionId: id, did: MACHINE.did, profileId: 'profile-personal', state: 'someone-else', identity: 'someone@example.org' })
+    expect(notices()[0]).toEqual({ kind: 'sign-in-ended', sessionId: id, did: MACHINE.did, profileId: 'profile-personal', state: 'someone-else', identity: 'someone@example.org', exitCode: 0 })
     expect(ssh.scripts().slice(-1)).toEqual(['accounts'])
     forgetRemoteHelperTab(id)
   })
+
+  // Plan 2.1.3-beta.32 (D49): the notice carries the code the sign-in
+  // program ended with, so the renderer closes the tab only on 0 with the
+  // account read signed in. -1: the link to its holder was lost.
+  // A connection that drops a fourth time inside a minute is given up on
+  // (helper-pty.ts REATTACH_TRIES): its terminal ends with LOST_EXIT_CODE.
+  const loseLink = async (h: FakeHolder) => {
+    for (let i = 0; i < 3; i++) {
+      h.fallBehind()
+      await until(() => h.attaches === i + 2)
+    }
+    h.fallBehind()
+  }
+  for (const [what, code, end] of [
+    ['ended by itself with 0', 0, (h: FakeHolder) => h.exitChild(0)],
+    ['ended by itself with 3', 3, (h: FakeHolder) => h.exitChild(3)],
+    ['whose link to it is lost (-1)', -1, loseLink],
+  ] as Array<[string, number, (h: FakeHolder) => void | Promise<void>]>) {
+    it(`${what}: the sign-in-ended notice carries exit code ${code}`, async () => {
+      const id = `signin-code-${code}`
+      start(id, { profileId: 'profile-personal', remoteAccountSignIn: true })
+      await until(() => launchOf() !== null)
+      try {
+        await end(holder)
+        await until(() => notices().some((x) => x.kind === 'sign-in-ended' && x.sessionId === id))
+        const n = notices().find((x) => x.kind === 'sign-in-ended' && x.sessionId === id)
+        expect(n).toEqual({ kind: 'sign-in-ended', sessionId: id, did: MACHINE.did, profileId: 'profile-personal', state: 'signed-in-here', exitCode: code })
+        expect(logs.some((l) => l.includes(`${id}: after the sign-in of profile-personal on rocky.lan (exit ${code}), it reads signed-in-here`))).toBe(true)
+      } finally {
+        forgetRemoteHelperTab(id)
+      }
+    })
+  }
 
   // planning #489's review (MAJOR): on a machine whose logind ends a login's
   // processes (KillUserProcesses yes), the one-shot hold's holder is gone 10 s

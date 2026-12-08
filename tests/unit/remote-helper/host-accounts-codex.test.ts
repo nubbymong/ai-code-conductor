@@ -330,7 +330,7 @@ describe('a Codex sign-in tab', () => {
     holder.exitChild(0)
     await until(() => notices().length === 1)
     // No email of a Codex account is known here: its own folder signed in is its own.
-    expect(notices()[0]).toEqual({ kind: 'sign-in-ended', sessionId: id, did: MACHINE.did, profileId: FRESH, state: 'signed-in-here', provider: 'codex' })
+    expect(notices()[0]).toEqual({ kind: 'sign-in-ended', sessionId: id, did: MACHINE.did, profileId: FRESH, state: 'signed-in-here', provider: 'codex', exitCode: 0 })
     forgetRemoteHelperTab(id)
   })
 

@@ -1487,17 +1487,22 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
     win.webContents.send(`pty:data:${sessionId}`, data)
   })
   let readAfter = false
-  pty.onExit(() => {
+  pty.onExit((e) => {
     over = true
     if (openTabs.get(sessionId) === pty) openTabs.delete(sessionId)
     if (readAfter) return
     readAfter = true
+    // Plan 2.1.3-beta.32 (D49): the code the helper there recorded for the
+    // sign-in program (-1: the link to it was lost) goes on the notice, so
+    // the renderer closes the tab only on 0 with the account read signed in.
+    const code = e?.exitCode
+    const exitCode = typeof code === 'number' && Number.isInteger(code) ? code : undefined
     // Its end reads the machine again (section 3.1.6), whatever ended it.
     void readMachineAccounts(accountsCtx(d), m, via).then((acc) => {
       const a = acc.accounts.find((x) => x.profileId === profileId)
       const state = a?.state ?? 'not-read'
-      d.log(`[remote-helper] ${sessionId}: after the sign-in of ${profileId} on ${m.host}, it reads ${state}`)
-      sendNotice(win, { kind: 'sign-in-ended', sessionId, did: m.did, profileId, state, ...(state === 'someone-else' && a?.facts?.identity ? { identity: a.facts.identity } : {}), ...(acc.provider ? { provider: acc.provider } : {}) })
+      d.log(`[remote-helper] ${sessionId}: after the sign-in of ${profileId} on ${m.host}${exitCode === undefined ? '' : ` (exit ${exitCode})`}, it reads ${state}`)
+      sendNotice(win, { kind: 'sign-in-ended', sessionId, did: m.did, profileId, state, ...(state === 'someone-else' && a?.facts?.identity ? { identity: a.facts.identity } : {}), ...(acc.provider ? { provider: acc.provider } : {}), ...(exitCode === undefined ? {} : { exitCode }) })
     })
   })
   const kill = pty.kill.bind(pty)
