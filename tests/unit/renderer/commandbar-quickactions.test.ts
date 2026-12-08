@@ -188,20 +188,15 @@ describe('CommandBar session controls and chip look', () => {
     expect(modelTrigger).toBeUndefined()
   })
 
-  it('keeps the Codex inline dropdowns for a codex session', () => {
-    // P3.8 round 1 (L1): the model select is a stopped session's (applied at
-    // the next start); a live one's pill opens Codex's own picker.
+  it('draws no Codex dropdown for a codex session: they moved to the status strip (2.1.3-beta.31, aicc_planning#538 change 8)', () => {
     mockSessions = [{ ...mkCodex(), ptyExited: true }]
     mockActiveSessionId = 's-1'
     renderBar(root)
     const text = container.textContent ?? ''
-    // CodexModelDropdown exposes the registry's Codex models (P3.8, row 39).
-    const values = Array.from(container.querySelectorAll('option')).map((o) => o.value)
-    expect(values).toContain('gpt-5.5')
-    expect(text).toContain('GPT-5.5')
-    // PermissionsPresetDropdown exposes the preset list.
-    const hasPreset = ['read-only', 'standard', 'auto', 'unrestricted'].some((p) => text.includes(p))
-    expect(hasPreset).toBe(true)
+    expect(container.querySelectorAll('select')).toHaveLength(0)
+    expect(container.querySelectorAll('option')).toHaveLength(0)
+    expect(text).not.toContain('GPT-5.5')
+    expect(['read-only', 'unrestricted'].some((p) => text.includes(p))).toBe(false)
   })
 
   it('has no collapse toggle; when barCollapsed is set the bar renders only a hidden marker', () => {
@@ -213,10 +208,11 @@ describe('CommandBar session controls and chip look', () => {
     renderBar(root)
     expect(byTestId(container, 'command-row')).not.toBeNull()
     expect(chipNamed(container, 'Deploy')).toBeDefined()
-    // The only disclosure on the row is the Notes tool's own popover; nothing
-    // named for the command bar / "Commands" collapses the row any more.
+    // The only disclosures on the row are the Notes tool's own popover and
+    // (2.1.3-beta.31) Announce's compose box; nothing named for the command
+    // bar / "Commands" collapses the row any more.
     const disclosures = Array.from(container.querySelectorAll<HTMLElement>('[aria-expanded]'))
-    expect(disclosures.filter((el) => el.getAttribute('data-testid') !== 'notes-tool')).toHaveLength(0)
+    expect(disclosures.filter((el) => !['notes-tool', 'command-announce'].includes(el.getAttribute('data-testid') ?? ''))).toHaveLength(0)
     expect(disclosures.some((el) => /command/i.test(el.getAttribute('aria-label') ?? el.getAttribute('title') ?? ''))).toBe(false)
     expect(byTestId(container, 'command-bar-hidden')).toBeNull()
 

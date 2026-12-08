@@ -204,7 +204,10 @@ describe('Settings and Accounts: no control trades its outline for a faint ring 
       // line's and the page's buttons, each a LineButton (checked below).
       // planning #518: the LineButton is the Machines page's too, in the shared row parts.
       ['rows/RowParts.tsx', 'export function LineButton', 1, 'focus-ring-strong'],
-      ['settings/AccountIsolationNotice.tsx', 'data-testid="isolation-info-toggle"', 1, 'focus-ring-strong'],
+      // 2.1.3-beta.31: What to do, on a refused or unchecked launch's line in
+      // the account's details (What account isolation changed, the toggle
+      // this case pinned before, went with the Accounts page's foot).
+      ['settings/AccountIsolationNotice.tsx', 'data-testid="account-isolation-what-to-do"', 1, 'focus-ring-strong'],
       // The shortcut capture boxes, focused by the app when a capture starts.
       ['SettingsPage.tsx', 'data-shortcut-capture', 2, 'focus-ring-strong'],
       // The Settings tabs rail.
@@ -216,10 +219,14 @@ describe('Settings and Accounts: no control trades its outline for a faint ring 
       for (const p of parts) expect(p.match(/className="([^"]*)"/)?.[1]?.split(/\s+/), `${f}: ${anchor}`).toContain(ring)
     }
     // The controls the Settings rows drew with the strong ring are
-    // LineButtons on the page: Edit beside the name, Go to, and Add account.
-    const open = read('accounts/OpenPart.tsx')
-    expect(open).toMatch(/<LineButton onClick=\{identity\.onEdit\} testId="accounts-edit-identity">/)
-    expect(open).toMatch(/<LineButton key=\{s\.id\} onClick=\{\(\) => onGoTo\(s\.id\)\}/)
-    expect(read('accounts/AccountsPage.tsx')).toMatch(/<LineButton onClick=\{\(\) => actions\.addAccount\(canAdd\[0\]\)\} testId="accounts-add">/)
+    // LineButtons on the page: Go to, Go to tab and Group and links (the
+    // identity editor) in the right bar's details, and Add account
+    // (2.1.3-beta.31, #534: the bar took the open line's place, and its name
+    // and colour are edited in place).
+    const details = read('accounts/bar/AccountDetails.tsx')
+    expect(details).toContain('<LineButton key={s.id} onClick={() => onGoTo(s.id)} testId={`accounts-go-to-${s.id}`}>')
+    expect(details).toContain('<LineButton onClick={() => setEditing((e) => !e)} testId="accounts-edit-identity">Group and links</LineButton>')
+    expect(details).toContain('<LineButton onClick={() => actions.goToSession(s.sessionId!)} testId="accounts-bar-session-go">')
+    expect(read('accounts/AccountsPage.tsx')).toContain(`<LineButton onClick={() => { setDraft(null); setBar({ mode: 'add' }) }} testId="accounts-add">`)
   })
 })

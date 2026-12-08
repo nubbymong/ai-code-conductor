@@ -16,10 +16,16 @@
 // the module's write port), never through the PTY manager.
 import type { HeldScreenRows, RunScreenClipboardResult, RunScreenTyping, SessionRunScreen } from '../types'
 import type { PromptButtonResult } from '../../../shared/types'
-import { claudePromptImages } from '../../../shared/claude-screen'
-import { queueClaudeMarkerLine, askClaudePrompt, type ClaudeMarkerEnter } from '../../canvas/claude-marker-typing'
+import { claudeImagePlaceholders, claudePromptImages, claudeScreenWhyLog, claudeWhyOfTag, claudeWhyTag, readClaudeScreenWhy, type ClaudeNotReadyWhy } from '../../../shared/claude-screen'
+import { logInfo } from '../../debug-logger'
+import { queueClaudeMarkerLine, askClaudePrompt, type ClaudeMarkerEnter, type ClaudeMarkerReader } from '../../canvas/claude-marker-typing'
+import type { ClaudeMarkerAnswer } from '../../../shared/types'
 import { PROMPT_ENTER_DELAY_MS, REPEAT_WINDOW_MS } from '../../session-input/enter-delay'
+import type { PromptRefusalReader } from '../../session-input'
 import { randomId } from '../../../shared/id'
+import { readsHookReplyBy } from '../../canvas/decision-inbox'
+import { PASTE_MAY_BE_SENT_WHY, pasteKeyTakenWhy } from '../../../shared/clipboard-paste'
+import type { HookEvent } from '../../../shared/hook-types'
 
 /** Each session's last retry, for the repeat window (REPEAT_WINDOW_MS, the
  *  window of the PTY manager's duplicate guard, which caught a repeated line
@@ -64,15 +70,82 @@ function retryClaudeLine(sessionId: string, text: string, opts: { enterDelayMs: 
   }).catch(() => { /* the session is gone */ })
 }
 
+/** How many times a prompt button reads Claude Code's prompt before it gives
+ *  up (claudePromptRefusal), and how far apart: a hidden tab's view answers
+ *  no screen while a batch of its output is still being parsed, and tmux's
+ *  scrollback view takes a moment to close after its leave key. */
+export const CLAUDE_PROMPT_READS = 5
+export const CLAUDE_PROMPT_READ_GAP_MS = 200
+
+const PROMPT_ON_SCREEN: PromptButtonResult = { outcome: 'not-sent', reason: 'prompt-on-screen' }
+const PROMPT_GONE: PromptButtonResult = { outcome: 'not-sent', reason: 'session-gone' }
+
+/** One reading of the prompt for a prompt button: up, or the why word of a
+ *  screen that is not (no-rows when there is no screen to read); null when
+ *  nothing answered (no window, or no answer in CLAUDE_MARKER_ANSWER_MS). */
+async function readPromptOnce(sessionId: string, typing: RunScreenTyping): Promise<{ up: boolean; why: ClaudeNotReadyWhy | null } | null> {
+  if (typing.heldScreen) {
+    try {
+      const r = readClaudeScreenWhy((await typing.heldScreen()).lines)
+      return { up: r.screen === 'ready' || r.screen === 'busy', why: r.why }
+    } catch { return null }
+  }
+  const answer = await askClaudePrompt(sessionId, 'read', '', `prompt-${randomId()}`)
+  if (!answer) return null
+  return { up: answer.ok, why: answer.ok ? null : claudeWhyOfTag(answer.reason)?.why ?? null }
+}
+
+/**
+ * aicc_planning #544 part 2 (2.1.3-beta.31, lane L16.4): null when Claude
+ * Code's prompt box is up to take a prompt button's text or an Announce,
+ * else the answer that says why nothing was typed. Read on the tab's
+ * holder's screen when the door hands it (`typing.heldScreen`), else on its
+ * terminal view through the renderer (askClaudePrompt's 'read', the clipboard
+ * paste's reading). Up is the prompt box drawn, ready or with a turn running
+ * (Claude Code queues what is sent then). Not up: a question or a picker in
+ * its place (a permission question, the folder trust question, the
+ * development channels warning Claude Code shows before a session that loads
+ * --dangerously-load-development-channels, whose options a typed digit, y or
+ * Enter can choose), no prompt box, or no reading at all: `prompt-on-screen`,
+ * and nothing is typed. A view with no screen yet is read again, up to
+ * CLAUDE_PROMPT_READS times CLAUDE_PROMPT_READ_GAP_MS apart; so is tmux's
+ * scrollback view on a tab whose leave key closes it, after that key (the
+ * view hides what is under it, so it is closed and read first, rather than
+ * typed through as the Watchdog's retry is). A run that ended or restarted
+ * meanwhile answers `session-gone`. Until 2.1.3-beta.31 a prompt button's
+ * text and its Enter were typed with no reading at all.
+ */
+export async function claudePromptRefusal(sessionId: string, typing: RunScreenTyping): Promise<PromptButtonResult | null> {
+  let left = false
+  for (let i = 0; i < CLAUDE_PROMPT_READS; i++) {
+    if (i > 0) await new Promise<void>((resolve) => { setTimeout(resolve, CLAUDE_PROMPT_READ_GAP_MS) })
+    if (!typing.live()) return PROMPT_GONE
+    const r = await readPromptOnce(sessionId, typing)
+    if (!typing.live()) return PROMPT_GONE
+    if (!r) return PROMPT_ON_SCREEN
+    if (r.up) return null
+    if (r.why === 'scrolled-back' && typing.leave !== '') {
+      if (!left) { typing.write(typing.leave); left = true }
+      continue
+    }
+    if (r.why !== 'no-rows') return PROMPT_ON_SCREEN
+  }
+  return PROMPT_ON_SCREEN
+}
+
 /**
  * A command bar prompt button's Send (#333): the text, then Enter as its own
  * write `enterDelayMs` after the text's last slice went, and only while the
  * run is still the one the text went to; on an SSH Persistent session the
  * Enter's write starts with the leave key too. The Enter never rides in the
  * text's write: #333 reports a session on this computer where such a write
- * was typed and not sent.
+ * was typed and not sent. Since 2.1.3-beta.31 (L16.4) only while Claude
+ * Code's prompt box is up (claudePromptRefusal); otherwise nothing is typed
+ * and the answer says why.
  */
-async function sendClaudePrompt(text: string, opts: { enterDelayMs: number }, typing: RunScreenTyping): Promise<PromptButtonResult> {
+async function sendClaudePrompt(sessionId: string, text: string, opts: { enterDelayMs: number }, typing: RunScreenTyping): Promise<PromptButtonResult> {
+  const refusal = await claudePromptRefusal(sessionId, typing)
+  if (refusal) return refusal
   const data = `${typing.leave}${text}`
   typing.write(data)
   await typing.settled(data, opts.enterDelayMs)
@@ -110,6 +183,12 @@ async function sendClaudePrompt(text: string, opts: { enterDelayMs: number }, ty
  * once the Enter went, and the note is sent rather than left typed at the
  * prompt there. While such a let-go waits, the chain does not tell the
  * canvas the note was not sent (`stillGoes`): its Enter's own answer does.
+ *
+ * 2.1.3-beta.31 (aicc_planning#536, plan D14): on a tab whose holder's
+ * screen the door hands (`typing.heldScreen`), the prompt is read there, not
+ * on the renderer's view, which may be hidden behind the canvas pane: a
+ * probe reads it, and a type reads it again and types the line only while it
+ * still reads Claude Code's ready, empty prompt (holderMarkerReader).
  */
 function holdClaudeMarker(sessionId: string, line: string, canvasId: string | undefined, typing: RunScreenTyping): void {
   const owed = typing.owedWrite
@@ -126,7 +205,61 @@ function holdClaudeMarker(sessionId: string, line: string, canvasId: string | un
         typing.write(`${typing.leave}\r`)
         return true
       }
-  queueClaudeMarkerLine(sessionId, line, () => typing.live(), canvasId, enter)
+  const reader = typing.heldScreen ? holderMarkerReader(line, typing, enter !== undefined) : undefined
+  queueClaudeMarkerLine(sessionId, line, () => typing.live(), canvasId, enter, reader)
+}
+
+/** Why Claude Code's prompt on a holder's screen does not read ready and
+ *  empty, in one word, or null when it does (shared/claude-screen.ts, the
+ *  reading the renderer's view gets). Throws when the screen cannot be read.
+ *  2.1.3-beta.31 (planning #536, RC1; lane L7): the word is followed by the
+ *  rule that held it and the row counts (claudeWhyTag), as the renderer's
+ *  answer is, so the typing's "held:" log line names which rule held a
+ *  marker on a held tab; never a row's text. */
+async function holderNotReady(read: () => Promise<HeldScreenRows>): Promise<string | null> {
+  const r = readClaudeScreenWhy((await read()).lines)
+  if (r.screen === 'ready' && r.text === '') return null
+  if (r.screen !== 'ready') return `${r.screen} ${claudeWhyTag(r.why ?? 'no-rows', r)}`
+  return `text at the prompt ${claudeWhyTag('text-at-prompt', r)}`
+}
+
+/**
+ * 2.1.3-beta.31 (plan D14): a marker's reading of its prompt on the tab's
+ * holder's screen (`typing.heldScreen`), answered as the renderer answers
+ * (canvas/claude-marker-typing.ts). The type reads the screen again and
+ * types the line, through the door's write port and only into the run the
+ * door was asked for, only while it still reads ready and empty; then its
+ * Enter as its own write PROMPT_ENTER_DELAY_MS after the line's last slice
+ * went, unless the chain types that Enter itself (`enterApart`, a tab whose
+ * Enter is owed to its session). A screen that cannot be read answers no
+ * answer (not ready).
+ */
+export function holderMarkerReader(line: string, typing: RunScreenTyping, enterApart: boolean): ClaudeMarkerReader {
+  const read = typing.heldScreen
+  const answer = (ok: boolean, reason?: string): ClaudeMarkerAnswer => ({ requestId: 'held-screen', ok, ...(reason !== undefined ? { reason } : {}) })
+  const notReady = async (): Promise<string | null | undefined> => {
+    if (!read || !typing.live()) return undefined
+    try { return await holderNotReady(read) } catch { return undefined }
+  }
+  return {
+    probe: async () => {
+      const why = await notReady()
+      return why === undefined ? null : answer(why === null, why ?? undefined)
+    },
+    type: async () => {
+      const why = await notReady()
+      if (why === undefined) return null
+      if (why !== null) return answer(false, why)
+      const data = `${typing.leave}${line}`
+      typing.write(data)
+      if (!enterApart) {
+        await typing.settled(data, PROMPT_ENTER_DELAY_MS)
+        if (!typing.live()) return answer(false, 'session gone')
+        typing.write(`${typing.leave}\r`)
+      }
+      return answer(true)
+    },
+  }
 }
 
 // The saved image's path as a bracketed paste (2.1.3-beta.16 X1.2), the
@@ -145,6 +278,55 @@ export interface ClaudeClipboardDeps {
   placeholders: () => Promise<number | null>
   sleep: (ms: number) => Promise<void>
   now: () => number
+  /** 2.1.3-beta.31 (planning #536, RC1; plan S28): why the last count found
+   *  no prompt (its why word and counts), or undefined when it found one or
+   *  the reader keeps no why. */
+  notSeen?: () => ClaudePasteNotSeen | undefined
+  /** 2.1.3-beta.31 (lane L7f): the prompts the session's main agent sent from
+   *  `at` on, by its UserPromptSubmit hook (`now`'s clock), or undefined when
+   *  none went or the app hears no hook of the session. */
+  sentSince?: (at: number) => ClaudePromptsSent | undefined
+  /** 2.1.3-beta.31 (lane L7f): filled with what the paste saw beside its
+   *  answer, for the caller's log line (counts and words only). */
+  seen?: ClaudePasteSeen
+}
+
+/** 2.1.3-beta.31 (lane L7f, planning #536): the prompts a session's main
+ *  agent sent in a window, by the `prompt` of their UserPromptSubmit hooks as
+ *  the app's hook feed carries it (secrets redacted, a long text cut): how
+ *  many went, and the most image placeholders ("[Image #N]") one of them
+ *  held in the text the feed kept. A text the hook does not carry the
+ *  placeholder in, or cut before it, counts none, so `images` only ever
+ *  under-counts. */
+export interface ClaudePromptsSent {
+  prompts: number
+  images: number
+}
+
+/** 2.1.3-beta.31 (lane L7f): what a paste saw beside its answer, for its log
+ *  line: the prompt's pictures falling below the count it started from
+ *  (`fell`: the start and the lowest read), the start read after the key
+ *  (`late`: that count), the prompts the session sent after the key (`sent`),
+ *  a reading after the key that could not find the prompt for any reason but
+ *  a question up (`blind`), and whether the hook's word decided the answer
+ *  (`byHook`). */
+export interface ClaudePasteSeen {
+  fell?: { from: number; to: number }
+  late?: number
+  blind?: boolean
+  sent?: ClaudePromptsSent
+  byHook?: boolean
+}
+
+/** 2.1.3-beta.31: why a paste's last reading found no Claude Code prompt:
+ *  the why word, the rows read and the rows under the box, and on a holder's
+ *  screen its size. Words and counts only, never screen text (A15). */
+export interface ClaudePasteNotSeen {
+  why: ClaudeNotReadyWhy
+  rows: number
+  footerRows: number
+  /** The holder's screen size, `<cols>x<rows>`; absent on the terminal view. */
+  size?: string
 }
 
 /**
@@ -166,6 +348,39 @@ export interface ClaudeClipboardDeps {
  * nothing more: the user is writing. No placeholder in the wait: nothing more
  * is typed and nothing is taken back (the caller says the picture is on the
  * clipboard). No path anywhere.
+ *
+ * 2.1.3-beta.31 (lane L7f, planning #536; the owner's report of 2026-12-08 on
+ * beta.30): a prompt the user sends reads empty, so a picture they sent
+ * before a reading saw its placeholder never raised the count, and the hint
+ * said the session did not show it. A paste the user already sent is never
+ * reported as not shown:
+ *  - The session's UserPromptSubmit hook (`sentSince`, where the app hears the
+ *    session's hooks) sent a prompt after the key holding MORE image
+ *    placeholders than the count the paste started from (a placeholder
+ *    already at the prompt is not the new picture; a start never read counts
+ *    as none): the picture went with it. The answer is `placeholder` at once,
+ *    and nothing more is typed, with a sentence too (it would go on its own,
+ *    after the picture). A rise read in the same poll comes first.
+ *  - Without that word, at the wait's end, the paste answers `no-placeholder`
+ *    with PASTE_MAY_BE_SENT_WHY, whose hint says the picture may already be at
+ *    the prompt or sent, and where to look, when any of these holds: the
+ *    prompt's pictures fell below the count the paste started from (a prompt
+ *    sent, or a picture taken out); the session's main agent sent a prompt
+ *    after the key whatever its hook text held (the hook is not known to
+ *    carry the placeholder, or its text was cut); the start was read only
+ *    after the key and already held a picture, and none rose (that picture
+ *    may be the new one: nothing tells them apart); a reading after the key
+ *    could not find the prompt (output under it while a turn runs, a read
+ *    that failed, the hooks switched off or their word late: the send
+ *    redraws the screen, so the prompt it left was not seen either) and the
+ *    last reading found it with no picture above the start (review round 2,
+ *    finding 1). A reading that found a question or a picker (the screen's
+ *    blocking why words) is not blind: that one took the key, and a question
+ *    that comes and goes keeps the plain line. A reading with no why (an
+ *    untagged answer) counts as blind. A wait that ends on a reading that
+ *    still finds no prompt keeps its own words, as before.
+ *  - Otherwise as before. The user's own Enter, which says it sooner, is not
+ *    read here: main reads it nowhere this package reaches.
  */
 export async function pasteClaudeClipboard(key: string, sentence: string | null, opts: { placeholderWaitMs: number; enterDelayMs: number }, typing: RunScreenTyping, deps: ClaudeClipboardDeps): Promise<RunScreenClipboardResult> {
   if (!typing.live()) return { outcome: 'session-gone' }
@@ -173,17 +388,45 @@ export async function pasteClaudeClipboard(key: string, sentence: string | null,
   try { before = await deps.placeholders() } catch { before = null }
   if (!typing.live()) return { outcome: 'session-gone' }
   typing.write(key)
-  const until = deps.now() + Math.max(0, opts.placeholderWaitMs)
+  const keyAt = deps.now()
+  const until = keyAt + Math.max(0, opts.placeholderWaitMs)
+  /** The lowest count read below the start, once one was. */
+  let low: number | null = null
+  /** The start's count, when it was taken from the first reading after the key. */
+  let late: number | null = null
+  /** A reading after the key could not find the prompt, and not because a
+   *  question or a picker had taken the key. */
+  let blind = false
+  /** The last reading found the prompt. */
+  let lastFound = false
   for (;;) {
     await deps.sleep(CLAUDE_PLACEHOLDER_POLL_MS)
     if (!typing.live()) return { outcome: 'session-gone' }
     let shown: number | null = null
     try { shown = await deps.placeholders() } catch { shown = null }
+    lastFound = shown !== null
     if (shown !== null) {
-      if (before === null) before = shown
+      if (before === null) { before = shown; late = shown }
       else if (shown > before) break
+      else if (shown < before && (low === null || shown < low)) low = shown
+    } else if (!pasteKeyTakenWhy(deps.notSeen?.()?.why)) blind = true
+    const sent = deps.sentSince?.(keyAt)
+    if (sent && sent.images > (before ?? 0)) {
+      if (deps.seen) { deps.seen.sent = sent; deps.seen.byHook = true }
+      return { outcome: 'placeholder' }
     }
-    if (deps.now() >= until) return { outcome: 'no-placeholder' }
+    if (deps.now() >= until) {
+      const lateCount = late ?? 0
+      if (deps.seen) {
+        if (before !== null && low !== null) deps.seen.fell = { from: before, to: low }
+        if (lateCount > 0) deps.seen.late = lateCount
+        if (sent) deps.seen.sent = sent
+        if (blind) deps.seen.blind = true
+      }
+      if (low !== null || sent || lateCount > 0 || (blind && lastFound)) return { outcome: 'no-placeholder', why: PASTE_MAY_BE_SENT_WHY }
+      const notSeen = deps.notSeen?.()
+      return notSeen ? { outcome: 'no-placeholder', why: notSeen.why } : { outcome: 'no-placeholder' }
+    }
   }
   if (sentence === null) return { outcome: 'placeholder' }
   const words = ` ${sentence}`
@@ -204,30 +447,195 @@ export function holderPlaceholders(read: () => Promise<HeldScreenRows>): () => P
   return async () => claudePromptImages((await read()).lines)
 }
 
+/** A paste's placeholder count, and why its last reading found no prompt. */
+export interface ClaudePlaceholderReading {
+  placeholders: () => Promise<number | null>
+  notSeen: () => ClaudePasteNotSeen | undefined
+}
+
+/** 2.1.3-beta.31 (planning #536, RC1; plan section 3.4): holderPlaceholders,
+ *  keeping why its last reading found no prompt, with the holder's size (the
+ *  restarts of 6 Dec could leave a holder at a size its tab is not at: the
+ *  holder's screen is drawn at its own size, the tab's view may not be). */
+export function holderPlaceholderReading(read: () => Promise<HeldScreenRows>): ClaudePlaceholderReading {
+  let last: ClaudePasteNotSeen | undefined
+  return {
+    placeholders: async () => {
+      let screen: HeldScreenRows
+      try { screen = await read() } catch (err) { last = { why: 'no-rows', rows: 0, footerRows: 0 }; throw err }
+      const r = readClaudeScreenWhy(screen.lines)
+      if (r.screen === 'ready' || r.screen === 'busy') { last = undefined; return claudeImagePlaceholders(r.text) }
+      last = { why: r.why ?? 'no-rows', rows: r.rows, footerRows: r.footerRows, size: `${screen.cols}x${screen.rows}` }
+      return null
+    },
+    notSeen: () => last,
+  }
+}
+
 /** The placeholder count of a local session's Claude Code prompt, read from
- *  its terminal view through the renderer (askClaudePrompt's 'read'). */
-function rendererPlaceholders(sessionId: string): () => Promise<number | null> {
+ *  its terminal view through the renderer (askClaudePrompt's 'read'), keeping
+ *  why its last reading found no prompt (the renderer's answer names it after
+ *  its words: shared/claude-screen.ts claudeWhyTag). */
+function rendererPlaceholders(sessionId: string): ClaudePlaceholderReading {
   const id = `paste-${randomId()}`
-  return async () => {
-    const answer = await askClaudePrompt(sessionId, 'read', '', id)
-    return answer && answer.ok && typeof answer.images === 'number' ? answer.images : null
+  let last: ClaudePasteNotSeen | undefined
+  return {
+    placeholders: async () => {
+      const answer = await askClaudePrompt(sessionId, 'read', '', id)
+      if (answer && answer.ok && typeof answer.images === 'number') { last = undefined; return answer.images }
+      const tagged = answer ? claudeWhyOfTag(answer.reason) : null
+      last = tagged ?? (answer ? undefined : { why: 'no-rows', rows: 0, footerRows: 0 })
+      return null
+    },
+    notSeen: () => last,
+  }
+}
+
+/** One log line for a paste whose placeholder was not seen: where it was
+ *  read, and why the last reading found no prompt (a word and counts, never
+ *  screen text). */
+function logNotSeen(sessionId: string, held: boolean, notSeen: ClaudePasteNotSeen | undefined): void {
+  const where = held ? 'its holder\'s screen' : 'its terminal view'
+  const why = notSeen
+    ? `${claudeScreenWhyLog(notSeen.why, notSeen)}${notSeen.size ? `, the holder's screen ${notSeen.size}` : ''}`
+    : 'the prompt showed no new picture'
+  logInfo(`[clipboard-paste] ${sessionId}: no placeholder seen on ${where}: ${why}`)
+}
+
+/** 2.1.3-beta.31 (lane L7f): the log line of a paste whose prompt may have
+ *  been sent after its key (counts and words only, never the prompt's text):
+ *  each of the reasons it saw (a fall in the prompt's pictures, prompts the
+ *  session sent after the key), the start read after the key that already
+ *  held a picture (when neither of those), and a part of the wait in which
+ *  the prompt could not be read. */
+function logMaySent(sessionId: string, held: boolean, seen: ClaudePasteSeen): void {
+  const where = held ? 'its holder\'s screen' : 'its terminal view'
+  const parts: string[] = []
+  if (seen.fell) parts.push(`its pictures went from ${seen.fell.from} to ${seen.fell.to}`)
+  if (seen.sent) parts.push(seen.sent.prompts === 1 ? 'the session sent a prompt after the key' : `the session sent ${seen.sent.prompts} prompts after the key`)
+  if (!seen.fell && !seen.sent && seen.late) parts.push(`the first reading after the key already showed ${seen.late} ${seen.late === 1 ? 'picture' : 'pictures'}`)
+  if (seen.blind) parts.push('the prompt could not be read for part of the wait')
+  const what = parts.join('; ')
+  logInfo(`[clipboard-paste] ${sessionId}: no new placeholder seen on ${where}, and the prompt may have been sent after the key: ${what}`)
+}
+
+/** The app's hook events, as session-signals/hooks.ts hands every consumer
+ *  (onHookEvent), with the unsubscribe. */
+type HookTap = (cb: (e: HookEvent) => void) => () => void
+
+/** 2.1.3-beta.31 (lane L7f): how many image placeholders a UserPromptSubmit
+ *  hook's payload, as the hook feed carries it, holds in its `prompt`. None
+ *  when it carries no text (the feed stands a stub in for a payload still too
+ *  large), and only those in the text it kept when it cut a long one: this
+ *  only ever under-counts, and the paste reads a smaller count as "a prompt
+ *  went", never as "no picture went". Nothing here is known to be in the
+ *  real hook's text, so nothing leans on it being there. */
+export function claudeHookPromptImages(payload: Readonly<Record<string, unknown>> | undefined): number {
+  const prompt = payload?.prompt
+  return typeof prompt === 'string' ? claudeImagePlaceholders(prompt) : 0
+}
+
+/** 2.1.3-beta.31 (lane L7f): the prompts `sessionId` sends while a paste
+ *  waits, by its main agent's UserPromptSubmit hook (an agent's, with an
+ *  agent id, is not the user's prompt), each with when it reached main
+ *  (`now`'s clock). `sentSince(at)` answers for those from `at` on: how many
+ *  went and the most placeholders one held, or nothing when none did. */
+function watchPromptsSent(sessionId: string, tap: HookTap | null, now: () => number): { sentSince: (at: number) => ClaudePromptsSent | undefined; stop: () => void } {
+  const sent: Array<{ at: number; images: number }> = []
+  let stop: () => void = () => {}
+  if (tap) {
+    try {
+      stop = tap((e) => {
+        if (!e || e.sessionId !== sessionId || e.event !== 'UserPromptSubmit') return
+        if (typeof e.agentId === 'string' && e.agentId !== '') return
+        sent.push({ at: now(), images: claudeHookPromptImages(e.payload) })
+      })
+    } catch { stop = () => {} }
+  }
+  return {
+    sentSince: (at) => {
+      let prompts = 0
+      let images = 0
+      for (const s of sent) if (s.at >= at) { prompts++; if (s.images > images) images = s.images }
+      return prompts > 0 ? { prompts, images } : undefined
+    },
+    stop: () => { try { stop() } catch { /* already gone */ } },
+  }
+}
+
+/** The app's hook events once looked up (session-signals/hooks.ts). */
+let hookTap: Promise<HookTap | null> | null = null
+
+/**
+ * 2.1.3-beta.31 (lane L7f): the app's hook events for a paste's watch:
+ * session-signals/hooks.ts onHookEvent, the one subscription to them in main
+ * (ADR-030 component row 13). Loaded the first time a paste asks, and only in
+ * the app's own process (Electron's main process): that module reaches the
+ * app's settings and account modules, which read Electron as they load, and
+ * the checks that load this file under plain Node (tests/live/remote-paste.live.ts,
+ * tests/unit/remote-helper/no-electron-import.test.ts) have none. Elsewhere
+ * none, and a paste reads its prompt alone, as before. In the app the module
+ * is loaded at boot, so this resolves before the key.
+ */
+function claudeHookTap(): Promise<HookTap | null> {
+  if (typeof process === 'undefined' || typeof process.versions?.electron !== 'string') return Promise.resolve(null)
+  hookTap ??= import('../../session-signals/hooks').then(
+    (m) => m.onHookEvent as HookTap,
+    () => {
+      logInfo('[clipboard-paste] the app\'s hook events could not be read: a paste reads its prompt alone')
+      return null
+    },
+  )
+  return hookTap
+}
+
+/** Claude Code's clipboard paste for `sessionId`, read on its holder's
+ *  screen when the door hands it (typing.heldScreen), else on its terminal
+ *  view; a placeholder not seen is logged with its why. 2.1.3-beta.31 (lane
+ *  L7f): with the prompts the session sends meanwhile, by its hook. */
+async function claudeClipboard(sessionId: string, key: string, sentence: string | null, opts: { placeholderWaitMs: number; enterDelayMs: number }, typing: RunScreenTyping): Promise<RunScreenClipboardResult> {
+  const held = typing.heldScreen !== undefined
+  const reading = typing.heldScreen ? holderPlaceholderReading(typing.heldScreen) : rendererPlaceholders(sessionId)
+  const now = (): number => Date.now()
+  const prompts = watchPromptsSent(sessionId, await claudeHookTap(), now)
+  const seen: ClaudePasteSeen = {}
+  try {
+    const result = await pasteClaudeClipboard(key, sentence, opts, typing, { placeholders: reading.placeholders, notSeen: reading.notSeen, sleep: realSleep, now, sentSince: prompts.sentSince, seen })
+    if (result.outcome === 'placeholder' && seen.byHook) {
+      logInfo(`[clipboard-paste] ${sessionId}: the session's prompt went with an image placeholder after the key (its UserPromptSubmit hook), so the picture is not reported as not shown`)
+    } else if (result.outcome === 'no-placeholder') {
+      if (result.why === PASTE_MAY_BE_SENT_WHY) logMaySent(sessionId, held, seen)
+      else logNotSeen(sessionId, held, reading.notSeen())
+    }
+    return result
+  } finally {
+    prompts.stop()
   }
 }
 
 const realSleep = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms) })
 
-/** The Claude Code package's run screen (SessionProvider.runScreen). */
-export const CLAUDE_RUN_SCREEN: SessionRunScreen = {
+/** The Claude Code package's run screen (SessionProvider.runScreen), with
+ *  aicc_planning #544 part 2's (L16.4) reading of whether its prompt is up
+ *  to take typed text: the shape session-input reads (PromptRefusalReader,
+ *  declared there once), given here. */
+export const CLAUDE_RUN_SCREEN: SessionRunScreen & Required<PromptRefusalReader> = {
   open: () => {},
   feed: () => {},
   resize: () => {},
   close: (sessionId) => { lastRetry.delete(sessionId) },
   has: () => false,
   retry: (sessionId, text, opts, typing) => retryClaudeLine(sessionId, text, opts, typing),
-  prompt: (_sessionId, text, opts, typing) => sendClaudePrompt(text, opts, typing),
+  prompt: (sessionId, text, opts, typing) => sendClaudePrompt(sessionId, text, opts, typing),
+  // aicc_planning #544 part 2 (L16.4): the door's "Type it only" reads the
+  // prompt the same way before it types (session-input typePrompt). Not yet
+  // a member of SessionRunScreen (providers/types.ts): read where a run
+  // screen has it.
+  promptRefusal: (sessionId: string, typing: RunScreenTyping) => claudePromptRefusal(sessionId, typing),
   marker: (sessionId, line, opts, typing) => holdClaudeMarker(sessionId, line, opts.canvasId, typing),
-  // A held session's placeholder on its holder's screen (2.1.3-beta.21), else on its terminal view.
-  clipboard: (sessionId, key, sentence, opts, typing) => pasteClaudeClipboard(key, sentence, opts, typing, { placeholders: typing.heldScreen ? holderPlaceholders(typing.heldScreen) : rendererPlaceholders(sessionId), sleep: realSleep, now: () => Date.now() }),
+  // A held session's placeholder on its holder's screen (2.1.3-beta.21; every
+  // held tab's from 2.1.3-beta.31), else on its terminal view.
+  clipboard: (sessionId, key, sentence, opts, typing) => claudeClipboard(sessionId, key, sentence, opts, typing),
   // A held terminal's lone Enter typed while it was detached goes this long
   // after the frame before it at the attach again (2.1.3-beta.18 fix round;
   // since 2.1.3-beta.19 section 6.2, aicc_planning#440, each provider's own
@@ -237,3 +645,9 @@ export const CLAUDE_RUN_SCREEN: SessionRunScreen = {
   // link was back.
   heldEnterWaitMs: PROMPT_ENTER_DELAY_MS,
 }
+
+// 2.1.3-beta.31 (planning #536, plan section 3.4): Claude Code reads a hook's
+// reply (a Stop's `decision: block`, a prompt's added context), so its
+// sessions' canvas decisions may be kept with their holder or carried in the
+// gateway's reply (canvas/decision-inbox.ts readsHookReply).
+readsHookReplyBy(CLAUDE_RUN_SCREEN)

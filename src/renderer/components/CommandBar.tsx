@@ -22,9 +22,6 @@ import { buildCommandLine, commandSecretRef, commandSecretKey } from '../../shar
 import { isAllowedBrowserUrl } from '../../shared/browser-url'
 import { SSH_THROUGH_HELPER } from '../../shared/remote-machines'
 import { trackUsage } from '../stores/tipsStore'
-import { codexModelOptions, codexEffortSupported } from '../codex-models'
-import { typeIntoCodexComposer, codexPlanModeShown, codexOnAnotherMachine, typeCodexCommandOnMachine, type CodexTyping } from '../lib/codexComposer'
-import { useRegistryStore } from '../stores/registryStore'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { sessionCapabilities } from '../lib/session-capabilities'
 import { planBar, inapplicability, effectiveKind, type BandPlan } from './command-bar/layout'
@@ -33,7 +30,8 @@ import CapturedRunModal from './CapturedRunModal'
 import { scheduleBleedRepaints } from './terminal/repaintRegistry'
 import { getCachedProbe, setCachedProbe } from '../lib/gui-exe-probe-cache'
 import type { ExeProbeResult } from '../../shared/gui-exe'
-import { CommandChip, TargetMark, SectionLabel, ReservedLabel, CHIP_CLASS, CHIP_STYLE } from './command-bar/chips'
+import { CommandChip, TargetMark, SectionLabel, ReservedLabel, AnnounceButton, CHIP_CLASS, CHIP_STYLE } from './command-bar/chips'
+import { AnnounceBox } from './command-bar/AnnounceBox'
 import BandOverflow from './command-bar/BandOverflow'
 import ArgsPopover from './command-bar/ArgsPopover'
 import SectionNameInput from './command-bar/SectionNameInput'
@@ -46,9 +44,8 @@ import { writeSessionInput, dropTmuxCopyModeBelief } from './terminal/tmuxWheelS
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import { stripSpoofableText } from '../../shared/safe-text'
 import type { PromptButtonResult, SubmitNotDeliveredReason } from '../../shared/types'
-import { broadcastTargets, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, tallyBroadcast } from '../lib/commandBroadcast'
+import { broadcastTargets, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, tallyBroadcast, announcementText, leftOutOf, characters } from '../lib/commandBroadcast'
 import BroadcastChooser from './command-bar/BroadcastChooser'
-import { sessionViewKey } from '../utils/tabViewKeys'
 
 // User-picked section colours are Mocha pastels tuned for dark surfaces;
 // rendered as bare text on the light theme they wash out. Darken them toward
@@ -64,16 +61,6 @@ export function openSettingsTab(tab: string): void {
   window.dispatchEvent(new CustomEvent('app:openSettings', { detail: { tab } }))
 }
 
-// -- Codex toolbar sub-components --
-
-/** P3.8 (L2; round 2, PM1): 'plan' is Claude's Plan mode launch option
- *  (read-only, then Codex's own /plan in its first ready prompt). */
-const CODEX_PRESETS = ['read-only', 'standard', 'plan', 'auto', 'unrestricted'] as const
-type CodexPreset = typeof CODEX_PRESETS[number]
-
-/** How long a pill says why a Codex command was not sent. */
-const CODEX_PILL_NOTE_MS = 6000
-
 /** How long the bar says why a partner button typed nothing into an SSH
  *  partner (#86). Longer than a paste hint: the note asks the user to sign in
  *  first, and it is read before the next press. */
@@ -84,28 +71,32 @@ const PARTNER_NOTE_MS = 6000
  *  prompt-on-screen, too-tall, not-drawn) keep Ask Conductor's words
  *  (askConductor.ts), with "the session" where those name the Ask tab.
  *  `refused-text` here is main refusing the message itself (empty, over the
- *  channel's cap, or on Codex over PROMPT_CODEX_MAX_CODE_POINTS): the submit
- *  primitive's own refused-text comes back as typed, not sent
- *  (PROMPT_TYPED_REFUSED). `session-gone` is any session's. */
+ *  channel's cap, on Codex over PROMPT_CODEX_MAX_CODE_POINTS, or, since
+ *  2.1.3-beta.31, holding a control character the submit primitive does not
+ *  type: plan section 7, A11). `session-gone` is any session's. */
 const PROMPT_NOT_SENT: Record<SubmitNotDeliveredReason, string> = {
   'busy-timeout': 'Codex was still working, and its prompt did not come free in time.',
-  'prompt-on-screen': 'Codex was showing a question of its own (such as folder trust, the hooks review, an offer of a newer model, sandbox setup or an approval). Answer it in the session first.',
+  'prompt-on-screen': 'the assistant was showing a question of its own (such as folder trust, an approval, or a warning it shows when it starts), so nothing was typed. Answer it in the session first.',
   'too-tall': 'it is too long to check in Codex\'s prompt at this pane size. Make the pane taller, or the prompt shorter.',
   'not-drawn': 'the app could not confirm it in Codex\'s prompt. If it is still there, send it or clear it in the session.',
-  'refused-text': 'it is empty, or too long for the app to type in one press.',
+  'refused-text': 'it is empty, too long for the app to type in one press, or it holds a control character (an escape, say) that the app does not type.',
   'session-gone': 'the session was not running, or it ended or restarted before it could be sent.',
 }
-/** A Codex text its prompt cannot take, typed for the user to check and send. */
-const PROMPT_TYPED_REFUSED = 'it holds characters Codex\'s prompt cannot take, so it was left in the prompt. Check it, then press Enter.'
 
 /** How long the bar says why a prompt button's prompt was not sent. */
 const PROMPT_NOTE_MS = 6000
 
-/** The bar's note for a prompt button's answer, or null when there is nothing to say. */
+/** The bar's note for a prompt button's answer, or null when there is nothing
+ *  to say. aicc_planning#538 (plan D24): a prompt sent without characters the
+ *  session's prompt could not take says how many. A typed answer says
+ *  nothing: since 2.1.3-beta.31 only "Type it only" gives one (lane L11
+ *  removed the note for a text left unsent in the prompt, which no prompt
+ *  door gives any more: the answer type still allows its reason). */
 function promptButtonNote(result: PromptButtonResult): string | null {
   if (!result || typeof result !== 'object') return null
   if (result.outcome === 'not-sent') return `The prompt was not sent: ${PROMPT_NOT_SENT[result.reason] ?? PROMPT_NOT_SENT['session-gone']}`
-  if (result.outcome === 'typed' && result.reason === 'refused-text') return `The prompt was typed but not sent: ${PROMPT_TYPED_REFUSED}`
+  const leftOut = leftOutOf(result)
+  if (leftOut > 0) return `The prompt was sent without ${characters(leftOut)} the session could not take (an emoji, say).`
   return null
 }
 
@@ -121,132 +112,6 @@ const partnersAtShell = new Map<string, string>()
  *  partner whose start through the session helper started nothing (main's
  *  flow state SSH_THROUGH_HELPER with `nothing`): not at its shell. */
 const PARTNER_NOTHING_STARTED = 'through-helper-nothing'
-
-/**
- * P3.8 round 1 (L1, row 41; the default pending the owner's decision): on a
- * live session the model pill opens Codex's own model-and-effort picker. Codex
- * has no one-line command for a model or an effort (the VM probe: `/model
- * <slug>` is sent as a message and there is no /effort), so a bare `/model` is
- * typed, only at Codex's ready prompt (lib/codexComposer.ts); the choice is
- * made in Codex's picker, keeping the conversation, and the strip then shows
- * what Codex reports.
- */
-function CodexModelPill({ sessionId, label, onMachine }: { sessionId: string; label: string; onMachine: boolean }) {
-  const [note, setNote] = React.useState<string | null>(null)
-  const pending = React.useRef<CodexTyping | null>(null)
-  // 2.1.3-beta.25 plan phase 3: the tab the pill is for now, for main's answer
-  // to a press on a session on another machine (null once it goes).
-  const shown = React.useRef<string | null>(sessionId)
-  shown.current = sessionId
-  React.useEffect(() => () => { pending.current?.cancel(); pending.current = null; shown.current = null }, [sessionId])
-  React.useEffect(() => {
-    if (!note) return
-    const t = setTimeout(() => setNote(null), CODEX_PILL_NOTE_MS)
-    return () => clearTimeout(t)
-  }, [note])
-  return (
-    <div className="flex items-center gap-1">
-      <button
-        type="button"
-        onClick={() => {
-          // 2.1.3-beta.25 plan phase 3 (aicc_planning#481): on another
-          // machine main types it, reading the holder's screen there with the
-          // stricter check (lib/codexComposer.ts typeCodexCommandOnMachine).
-          if (onMachine) {
-            const pressedOn = sessionId
-            setNote(null)
-            void typeCodexCommandOnMachine(sessionId, '/model').then((n) => { if (shown.current === pressedOn) setNote(n) })
-            return
-          }
-          const typing = typeIntoCodexComposer(sessionId, '/model')
-          if (typing.typed) { pending.current = typing; setNote(null) } else setNote(typing.reason ?? null)
-        }}
-        className="bg-base border border-surface1 rounded px-1.5 h-7 text-xs text-text"
-        title="Model and effort: opens Codex's own picker"
-        data-testid="codex-model-pill"
-      >
-        {label}
-      </button>
-      {note && <span className="text-[10px] text-overlay1" role="status" data-testid="codex-model-note">{note}</span>}
-    </div>
-  )
-}
-
-/** P3.8 (row 39): the registry's Codex models (the installed Codex's own list
- *  once main has read it, aicc_planning#362), as the session dialog offers
- *  them ('' = Default: Codex's own choice). For a session with no live run:
- *  the choice applies at its next start. */
-function CodexModelDropdown({ value, onChange }: { value: string; onChange: (next: string) => void }) {
-  const [dirty, setDirty] = React.useState(false)
-  const registry = useRegistryStore((s) => s.registry)
-  return (
-    <div className="flex items-center gap-1">
-      <select
-        value={value}
-        onChange={(e) => { setDirty(true); onChange(e.target.value) }}
-        className="bg-base border border-surface1 rounded px-1.5 h-7 text-xs text-text"
-      >
-        {codexModelOptions(registry, value).map((m) => (<option key={m.value || 'default'} value={m.value}>{m.label}</option>))}
-      </select>
-      {dirty && <span className="text-[10px] text-overlay1">Restart session to apply</span>}
-    </div>
-  )
-}
-
-/** How often a live Plan mode session's pill reads Codex's footer. */
-const PLAN_MODE_READ_MS = 1000
-
-/**
- * P3.8 rounds 2 and 3 (PM1, T19): whether Codex's own footer shows its Plan
- * mode, read from the session's live screen (the footer row under its
- * composer, the session's models) while `active`; the last reading holds
- * while no footer shows (a popup or a prompt is up). null until one is read.
- */
-function useCodexPlanModeShown(sessionId: string, active: boolean): boolean | null {
-  const [shown, setShown] = React.useState<boolean | null>(null)
-  React.useEffect(() => {
-    setShown(null)
-    if (!active) return
-    const read = () => {
-      const now = codexPlanModeShown(sessionId)
-      if (now !== null) setShown(now)
-    }
-    read()
-    const t = setInterval(read, PLAN_MODE_READ_MS)
-    return () => clearInterval(t)
-  }, [sessionId, active])
-  return shown
-}
-
-function PermissionsPresetDropdown({ sessionId, live, launched, value, onChange }: { sessionId: string; live: boolean; launched?: CodexPreset; value: CodexPreset; onChange: (next: CodexPreset) => void }) {
-  const [dirty, setDirty] = React.useState(false)
-  // P3.8 round 3 (PB1): a live run is compared with the preset it launched
-  // with (main's record, per run), so the hint and the label survive a
-  // remount: "Restart session to apply" while the choice differs from the
-  // run. Without that record (a stopped session) a change made here is.
-  const known = live && launched !== undefined
-  const pendingRestart = known ? launched !== value : dirty
-  // P3.8 rounds 2 and 3 (PM1): a Plan mode run starts read-only and is in
-  // Codex's Plan mode only while its footer says so; the pill says which,
-  // for a run launched in Plan mode and still set to it. Any other choice
-  // reads as chosen.
-  const truthful = known && launched === 'plan' && value === 'plan'
-  const planShown = useCodexPlanModeShown(sessionId, truthful)
-  const label = (p: CodexPreset): string => (p === 'plan' && truthful && planShown !== true ? 'read-only (Plan mode off)' : p)
-  return (
-    <div className="flex items-center gap-1">
-      <select
-        value={value}
-        onChange={(e) => { setDirty(true); onChange(e.target.value as CodexPreset) }}
-        className="bg-base border border-surface1 rounded px-1.5 h-7 text-xs text-text"
-        title={truthful ? (planShown === true ? "In Codex's Plan mode (read-only)" : 'Read-only; Codex is not in Plan mode: type /plan to plan, /permissions to change what it may do') : undefined}
-      >
-        {CODEX_PRESETS.map((p) => (<option key={p} value={p}>{label(p)}</option>))}
-      </select>
-      {pendingRestart && <span className="text-[10px] text-overlay1">Restart session to apply</span>}
-    </div>
-  )
-}
 
 const TOOL_LABEL: Record<CoreToolId, string> = { snap: 'Snap', canvas: 'Canvas', logs: 'Logs', browser: 'Browser', artifacts: 'Artifacts', partner: 'Partner', notes: 'Notes' }
 const NO_HIDDEN: HiddenCoreTools = { everywhere: [], bySession: {} }
@@ -302,6 +167,9 @@ type ConfirmState =
    *  `press`: this press's number, the chooser's key, so each press starts
    *  from the default (design point 2: a button keeps no pick). */
   | { kind: 'broadcast'; commandId: string; listed: string[]; press: number }
+  /** aicc_planning#538: Announce's chooser, "Send announcement to". The text
+   *  is the app's one draft (commandBarStore), read again at the answer. */
+  | { kind: 'announce'; listed: string[]; press: number }
 
 export default function CommandBar({ sessionId, configId, sessionType = 'local', partnerEnabled, isPartnerActive, onTogglePartner, partnerSessionId, parentSessionId, mainPaneIsShell = false, configCount }: Props) {
   const webviewKey = parentSessionId ?? sessionId
@@ -349,6 +217,15 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   const hideCoreTool = useCommandBarStore((s) => s.hideCoreTool)
   const showCoreTool = useCommandBarStore((s) => s.showCoreTool)
   const setBarCollapsed = useCommandBarStore((s) => s.setBarCollapsed)
+  // aicc_planning#538: Announce's one draft for the app, and its box's anchor
+  // while it is open (null: closed). A store mocked without them reads as an
+  // empty draft.
+  const announceDraft = useCommandBarStore((s) => s.announceDraft) ?? ''
+  const setAnnounceDraft = useCommandBarStore((s) => s.setAnnounceDraft)
+  const [announceAt, setAnnounceAt] = useState<DOMRect | null>(null)
+  // "Type it only" (Settings > Custom Commands > Prompt buttons): main reads
+  // it at each send, so Announce types without sending too, and says so.
+  const typeOnly = useSettingsStore((s) => s.settings.commandPromptButtons) === 'type'
   const collapsedSectionIds: string[] = Array.isArray(barState?.collapsedSectionIds) ? barState.collapsedSectionIds : []
   const barCollapsed = !!barState?.barCollapsed
   const overflowMode: CommandBarOverflow = barState?.overflow === 'wrap2' ? 'wrap2' : 'fold'
@@ -358,7 +235,6 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   // The session this bar belongs to. The PTY id may differ from the session id
   // (the partner pane is its own PTY), so resolve the session by its id first.
   const session = useSessionStore((s) => s.sessions.find((sess) => sess.id === webviewKey) ?? s.sessions.find((sess) => sess.id === sessionId))
-  const updateSession = useSessionStore((s) => s.updateSession)
   const caps = useMemo(
     () => sessionCapabilities(session ?? ({ provider: 'claude', sessionType, shellOnly: mainPaneIsShell, configId } as never)),
     [session, sessionType, mainPaneIsShell, configId],
@@ -757,6 +633,61 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     if (cmd && (asked.once ? canBroadcastOnce(cmd) : canBroadcast(cmd))) broadcastCommand(cmd, liveBroadcastPick(useSessionStore.getState().sessions, picked))
   }
 
+  /**
+   * aicc_planning#538 (2.1.3-beta.31, changes 3 and 4): Announce's Send. The
+   * gate is "is there an open agent session" (broadcastTargets), not "is this
+   * tab an agent", so a terminal-only tab can announce too. With none, the tab
+   * says so, nothing asks and the draft stays; else the chooser asks, All or
+   * the sessions picked, titled "Send announcement to".
+   */
+  const announcePresses = useRef(0)
+  const askAnnounce = () => {
+    const listed = broadcastTargets(useSessionStore.getState().sessions)
+    setAnnounceAt(null)
+    if (listed.length === 0) {
+      const note = broadcastNote(tallyBroadcast([]))
+      if (note) usePasteHintStore.getState().show(sessionId, note, PROMPT_NOTE_MS)
+      return
+    }
+    announcePresses.current += 1
+    setConfirm({ kind: 'announce', listed, press: announcePresses.current })
+  }
+  /** The chooser's answer. Cancel (or Escape) goes back to the compose box,
+   *  the text kept. A pick sends the draft to each session it still reaches,
+   *  through the broadcast path (each session's own prompt path in main: the
+   *  agent's submit rule and "Type it only" hold), clears the draft, and shows
+   *  one note with the count on this tab. */
+  const announceAnchor = useRef<DOMRect | null>(null)
+  const answerAnnounce = (picked: readonly string[] | null) => {
+    setConfirm(null)
+    if (!picked) {
+      if (announceAnchor.current) setAnnounceAt(announceAnchor.current)
+      return
+    }
+    const text = announcementText(announceDraft)
+    if (text === null) return
+    const targets = liveBroadcastPick(useSessionStore.getState().sessions, picked)
+    if (targets.length === 0) {
+      // Every session picked ended while the chooser was up: nothing went, so
+      // the draft stays.
+      const note = broadcastNote(tallyBroadcast([]))
+      if (note) usePasteHintStore.getState().show(sessionId, note, PROMPT_NOTE_MS)
+      return
+    }
+    setAnnounceDraft?.('')
+    // The broadcast feature's own id: an announcement is a send to many
+    // sessions (a dedicated id needs its tips-store entry first).
+    trackUsage('commands.broadcast')
+    void broadcastPrompt(text, targets, (args) => window.electronAPI.pty.submitPrompt(args), dropTmuxCopyModeBelief)
+      .then((tally) => {
+        const note = broadcastNote(tally)
+        if (note) usePasteHintStore.getState().show(sessionId, note, PROMPT_NOTE_MS)
+      })
+    // The keyboard goes back to the pane this tab shows.
+    const keyboardTo = isPartnerActive && partnerSessionId ? partnerSessionId : sessionId
+    window.dispatchEvent(new CustomEvent('ccc:focus-terminal', { detail: { sessionId: keyboardTo } }))
+  }
+
   /** `shift`: a Shift+click (#399). On a simple Global prompt it is a
    *  broadcast press (the chooser asks, #413); on any other button it is a
    *  plain press. */
@@ -903,10 +834,20 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   }
 
   // ---- keyboard (roving focus inside a band; Alt+arrows reorder) --------------
+  // aicc_planning#538 (fix round 1): the arrow keys' stops in a band are its
+  // chips, after Announce in the Global band, which is then its one tab stop.
+  const BAND_FOCUS_STOPS = '[data-testid="command-announce"], [data-testid="command-chip"]'
+  const announceKeyDown = (e: React.KeyboardEvent) => {
+    const el = e.currentTarget as HTMLElement
+    const stops = Array.from(el.closest('[data-band]')?.querySelectorAll<HTMLElement>(BAND_FOCUS_STOPS) ?? [])
+    if (e.key === 'ArrowRight') { e.preventDefault(); stops[Math.min(stops.length - 1, stops.indexOf(el) + 1)]?.focus() }
+    else if (e.key === 'End') { e.preventDefault(); stops[stops.length - 1]?.focus() }
+    else if (e.key === 'ArrowLeft' || e.key === 'Home') e.preventDefault()
+  }
   const chipKeyDown = (e: React.KeyboardEvent, cmd: CustomCommand, plan: BandPlan) => {
     const el = e.currentTarget as HTMLElement
     const bandEl = el.closest('[data-band]')
-    const chips = Array.from(bandEl?.querySelectorAll<HTMLElement>('[data-testid="command-chip"]') ?? [])
+    const chips = Array.from(bandEl?.querySelectorAll<HTMLElement>(BAND_FOCUS_STOPS) ?? [])
     const i = chips.indexOf(el)
     const ordered = plan.chips
     const idx = ordered.findIndex((c) => c.id === cmd.id)
@@ -983,7 +924,11 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     // scope in its own tooltip/menu. The leading divider still shows for a band
     // that carries commands (or during a drag); an empty idle band shows nothing.
     const bandEmpty = plan.chips.length === 0 && plan.inapplicable.length === 0
-    const showBandDivider = !bandEmpty || !!dragId
+    // aicc_planning#538 change 1: Announce is the Global band's first child on
+    // every bar that has bands (Ask Conductor's has none), so that band is
+    // never empty to the eye and its divider always shows.
+    const announce = band === 'global'
+    const showBandDivider = announce || !bandEmpty || !!dragId
     return (
       <React.Fragment key={band}>
         {showBandDivider && <div className="w-px h-4 mx-0.5 shrink-0" style={{ background: 'var(--border-subtle)' }} />}
@@ -997,6 +942,14 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           onDragOver={(e) => onSlotDragOver(e, band)}
           onDrop={(e) => onSlotDrop(e, band)}
         >
+          {announce && (
+            <AnnounceButton
+              open={announceAt !== null}
+              typeOnly={typeOnly}
+              onPress={(rect) => { announceAnchor.current = rect; setAnnounceAt((at) => (at ? null : rect)) }}
+              onKeyDown={announceKeyDown}
+            />
+          )}
           {/* Scope labels are gone (owner: the two command types don't need
               differentiating — a blank separator is enough, no words). But an
               EMPTY band still needs a visible drop zone while dragging (it is
@@ -1057,7 +1010,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
                           caps={caps}
                           band={band}
                           sectionName={sectionName(cmd.sectionId)}
-                          tabIndex={i === 0 ? 0 : -1}
+                          tabIndex={i === 0 && !announce ? 0 : -1}
                           onClick={(e) => handleClick(cmd, e)}
                           onContextMenu={(e) => openMenu(e, { kind: 'command', id: cmd.id })}
                           onKeyDown={(e) => chipKeyDown(e, cmd, plan)}
@@ -1216,46 +1169,6 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           {!caps.isAsk && !hiddenHere.has('notes') && coreWrap('notes', <NotesTool ref={notesRef} configId={configId} configName={configName} />)}
         </div>
 
-        {/* Codex keeps its two session pills -- session controls, not commands. */}
-        {(session?.provider ?? 'claude') === 'codex' && session?.codexOptions && (
-          <>
-            <div className="w-px h-4 mx-0.5 shrink-0" style={{ background: 'var(--border-subtle)' }} />
-            {/* Keyed by the run (P3.8 round 1, J4): a pill's "Restart session to
-                apply" goes with the Restart it asked for, one that starts the
-                session's own view alone again included (sessionViewKey). */}
-            <PermissionsPresetDropdown
-              key={'preset-' + sessionViewKey(session)}
-              sessionId={session.id}
-              live={!session.ptyExited && !session.neverStarted}
-              launched={session.launchedCodexPreset}
-              value={session.codexOptions.permissionsPreset ?? 'standard'}
-              onChange={(next) => updateSession(session.id, { codexOptions: { ...session.codexOptions!, permissionsPreset: next } })}
-            />
-            {!session.ptyExited && !session.neverStarted ? (
-              <CodexModelPill
-                key={`model-${session.id}`}
-                sessionId={session.id}
-                onMachine={codexOnAnotherMachine(session)}
-                label={session.modelName
-                  ? `${session.modelName}${session.reasoningEffort ? ` ${session.reasoningEffort}` : ''}`
-                  : (session.codexOptions.model || 'Default')}
-              />
-            ) : (
-            <CodexModelDropdown
-              key={'model-' + sessionViewKey(session)}
-              value={session.codexOptions.model ?? ''}
-              onChange={(next) => {
-                // As the session dialog: an effort the new model cannot run
-                // drops to Default rather than ride the next start.
-                const co = session.codexOptions!
-                const keep = codexEffortSupported(useRegistryStore.getState().registry, next, co.reasoningEffort)
-                updateSession(session.id, { codexOptions: { ...co, model: next || undefined, ...(keep ? {} : { reasoningEffort: undefined }) } })
-              }}
-            />
-            )}
-          </>
-        )}
-
         {/* #465: no command bands on the Ask session — the user's Global and
             per-config buttons are workspace tooling, not help-session tooling. */}
         {!caps.isAsk && plans.map(renderBand)}
@@ -1341,7 +1254,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           sub={menu.tool === 'partner' ? (caps.panesOnDifferentMachines ? 'the partner shell · on this PC' : 'the partner shell')
             : menu.tool === 'logs' ? (caps.logsEmptyReason ? 'nothing to show in this kind of session' : 'this session\'s transcript')
             : menu.tool === 'canvas' ? 'Agent Canvas · reviews and mock-ups'
-            : menu.tool === 'snap' ? `a screenshot, sent to ${caps.agentName || 'the agent'}`
+            : menu.tool === 'snap' ? 'a screenshot, sent to the agent'
             : menu.tool === 'notes' ? 'encrypted notes · Global and this config'
             : menu.tool === 'artifacts' ? 'this account\'s artifacts on claude.ai'
             : 'the browser pane'}
@@ -1449,6 +1362,16 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
         />
       )}
 
+      {announceAt && !caps.isAsk && (
+        <AnnounceBox
+          rect={announceAt}
+          draft={announceDraft}
+          typeOnly={typeOnly}
+          onDraft={(text) => setAnnounceDraft?.(text)}
+          onSend={askAnnounce}
+          onClose={() => setAnnounceAt(null)}
+        />
+      )}
       {argsPopover && (
         <ArgsPopover
           cmd={argsPopover.cmd}
@@ -1528,6 +1451,16 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           listed={confirm.listed}
           pressedId={sessionId}
           onAnswer={answerBroadcast}
+        />
+      )}
+      {confirm?.kind === 'announce' && (
+        <BroadcastChooser
+          key={`announce-${confirm.press}`}
+          label="announcement"
+          title="Send announcement to"
+          listed={confirm.listed}
+          pressedId={sessionId}
+          onAnswer={answerAnnounce}
         />
       )}
       {confirm?.kind === 'delete' && confirmCmd && (

@@ -1649,7 +1649,8 @@ from 2.1.3-beta.24 (and on Linux from 2.1.3-beta.25,
 `["core","local","hooks","mcp","away","screen","title","status","paste","app","wayland"]`),
 and from 2.1.3-beta.26 the same with `sudo` last (sudo asks, below)
 (and on Windows from 2.1.3-beta.30 with `clipboard` where Linux has
-`wayland`, before `sudo`),
+`wayland`, before `sudo`), and from 2.1.3-beta.31 the same with `inbox`
+after `sudo`, last (the session's inbox, below),
 `session.state` is `new` before a launch and `live`
 after. `app` is only offered: it says the holder takes `appPid` in a
 launch and in an attach (below), and an ack of it allows nothing more.
@@ -1665,7 +1666,7 @@ events, `mcp` the tool streams, `away`, beside `mcp`, kept tool streams,
 `screen` the screen reads and `title`, beside `screen`, the title in them, and
 `status` the status line, and `paste` the session's pictures, and `sudo`,
 beside `local`, the sudo asks passed to the app, or, without `local`, an
-asker's own (all below). A
+asker's own, and `inbox`, beside `local`, the session's inbox (all below). A
 first frame that is raw, or JSON off channel 0, gets `bad-frame`; another type
 `unknown-type`, another version `proto-mismatch`, anything else `bad-field`;
 then the holder closes the connection. With no `hello.ack` in 10 s it sends
@@ -1697,19 +1698,19 @@ the last column of section 8's table):
 | `timeout` | yes: no `hello.ack` in 10 s, or no frame in 60 s |
 | `bad-field` | yes for the first frame; otherwise no, within the budget of 20 in 60 s |
 | `too-large` | no, within that budget |
-| `busy` | yes when 16 connections are served already, the connection fell 256 chunks behind, or no thread could be started to carry its live output; no for typed input not taken, a second launch, a ninth tool stream, a second picture while one is being sent, or a sudo ask past the four open (from 2.1.3-beta.26) |
+| `busy` | yes when 16 connections are served already, the connection fell 256 chunks behind, or no thread could be started to carry its live output; no for typed input not taken, a second launch, a ninth tool stream, a second picture while one is being sent, a sudo ask past the four open (from 2.1.3-beta.26), or a put of a new key into a full inbox (from 2.1.3-beta.31) |
 | `not-found`, `not-connected`, `io`, `declined` (from 2.1.3-beta.26, to an asker) | no |
 
 | Type | Reply | Fields and rules |
 | --- | --- | --- |
-| `term.launch` | `term.launched` `{re, pid}`, and `wayland` for a launch that asked for it (from 2.1.3-beta.25) | `{id, argv, cwd, env, cols, rows}`, `hookKinds` if wanted (from 2.1.3-beta.18), `appPid` if wanted (from 2.1.3-beta.24), on Windows `line` and `conpty` if wanted, and on Linux `wayland` if wanted (from 2.1.3-beta.25) (below); once per holder, then `busy`; a program that does not start gets `io`, and a later launch may try again; while the session is ending, `not-found` |
+| `term.launch` | `term.launched` `{re, pid}`, and `wayland` for a launch that asked for it (from 2.1.3-beta.25) | `{id, argv, cwd, env, cols, rows}`, `hookKinds` if wanted (from 2.1.3-beta.18), `appPid` if wanted (from 2.1.3-beta.24), on Windows `line` and `conpty` if wanted, on Linux `wayland` if wanted (from 2.1.3-beta.25), and `inbox` if wanted (from 2.1.3-beta.31) (below); once per holder, then `busy`; a program that does not start gets `io`, and a later launch may try again; while the session is ending, `not-found` |
 | `term.attach` | `term.attached` `{re, from, ring_start, ring_end, truncated, running, code?}` | `{id, from}`, `appPid` if wanted (from 2.1.3-beta.24, below); then the output from `from` on channel 1, then live output; before a launch, or while the session is ending, `not-found` |
 | `term.resize` | `term.resized` `{re}` | `{id, cols, rows}`; only the attached connection, else `not-connected` |
 | `term.detach` | `term.detached` `{re}` | `{id}`; only the attached connection, else `not-connected`; the holder then closes the connection and the session keeps running |
 | `term.end` | `term.ended` `{re, code?}` | `{id}`; ends the session's whole process tree, removes the record and the endpoint, and the holder exits; a `term.end` from another connection while the session is ending gets its own `term.ended` |
 | `term.exit` | none | `{code}`, from the holder to the attached connection, once: after the program's last output, and also when another connection ended the session, which then closes this one |
-| `hook.event` | `hook.taken` `{re, seq}` | `{id, kind, payload}`; only on a connection that acked `hooks`, attached or not; while the session is ending, `not-found` (hook events, below) |
-| `event` | none | `{seq, kind, payload, lost?}`, from the holder to the attached connection, only if that connection acked `hooks` (hook events, below) |
+| `hook.event` | `hook.taken` `{re, seq, offer?}` | `{id, kind, payload, spent?}`; only on a connection that acked `hooks`, attached or not; while the session is ending, `not-found` (hook events, below); `spent` and `offer` from 2.1.3-beta.31 (hook events and the session's inbox, below) |
+| `event` | none | `{seq, kind, payload, lost?, spent?, held?, refused?}`, from the holder to the attached connection, only if that connection acked `hooks`; the last three from 2.1.3-beta.31, only if it acked `inbox` too (hook events, below) |
 | `status.set` | `status.taken` `{re, seq}` | `{id, payload}`; only on a connection that acked `status`, attached or not; while the session is ending, `not-found` (the status line, below) |
 | `status` | none | `{seq, payload}`, from the holder to each connection that acked `status` beside `local` (the status line, below) |
 | `mcp.open` | none | `{stream}`; from a relay that is not attached, for its one stream, and from the holder to the attached connection that acked `mcp`, on the holder's number for it, for a new stream or a kept one it is given; with no such connection, `not-connected`, or `mcp.away` for a relay that acked `away` while the program runs (tool streams, below) |
@@ -1721,6 +1722,11 @@ the last column of section 8's table):
 | `sudo.answer` | `sudo.passed` `{re}` | from 2.1.3-beta.26, `sudo`: `{id, ask, secret?}` from the app's connection the ask was passed to; `secret` (1 to 1024 bytes, no NUL, CR or LF) answers it, none declines it; an ask not open there, `not-found` |
 | `screen.read` | `screen.rows` `{re, cols, rows, cursor, modes, title?, cut, lines}` | `{id}`; only on a connection that acked `screen`, attached or not, and never from a relay (`unknown-type`); `title` only on a connection that acked `title` too; before a launch, or while the session is ending, `not-found` (screen reads, below) |
 | `screen.tail` | `screen.lines` `{re, cut, lines}` | `{id, count}`, `count` from 1 to 200; as `screen.read` (screen reads, below) |
+| `inbox.put` | `inbox.state` `{re, items}` | from 2.1.3-beta.31, `inbox` (the session's inbox, below): `{id, key, line}`; only the attached connection that acked `inbox` beside `local`, else `not-connected`; only in a session whose launch asked for the inbox, else `bad-field`; a new key into a full inbox, `busy` |
+| `inbox.take` | `inbox.took` `{re, items}` | from 2.1.3-beta.31, `inbox`: `{id, keys}`, 1 to 32 keys; as `inbox.put` |
+| `inbox.list` | `inbox.state` `{re, items}` | from 2.1.3-beta.31, `inbox`: `{id}`; as `inbox.put` |
+| `inbox.state` | none | from 2.1.3-beta.31, `inbox`: `{items}`, no `re`, from the holder's hook pump to the attached connection that acked `inbox`, after an item was handed or came back from an offer |
+| `inbox.printed` | none | from 2.1.3-beta.31, `inbox`: `{keys}`, 1 to 32 keys, none twice, no id, from a connection that acked `inbox` (the hook mode's): each key offered on that connection is handed; a refusal (`bad-field`) has no `re` |
 | `file.put` | `file.stored` `{re, sha256}` | `{id, name, size, sha256}`, then the picture's bytes on the paste channel; only on a connection that acked `paste`, and only the attached connection, else `not-connected`; one at a time per session, else `busy`; before a launch, or while the session is ending, `not-found` (the session's pictures, below) |
 
 Ids are even, as in section 9, and at most 2^53 - 1. Every message has exactly
@@ -2020,13 +2026,25 @@ treats the payload as untrusted text. Fixtures: the `hooks` part of
   checks above, then the hello's `nonce` and `session`. A holder whose hello
   does not offer `hooks` (one from before 2.1.3-beta.8) is sent nothing, not
   even the ack. Otherwise the hook mode sends `hello.ack` with `caps`
-  `["core","local","hooks"]` and one `hook.event`, and waits for the reply.
+  `["core","local","hooks"]` (from 2.1.3-beta.31
+  `["core","local","hooks","inbox"]` when the hello offers `inbox`) and one
+  `hook.event`, and waits for the reply. To a holder that offers `inbox` the
+  event carries `spent` (below): the whole milliseconds the hook mode had
+  used of its 2 s when it sent it, so on a new connection after `busy` its
+  tries at the door are counted in it.
+  A holder that serves 16 connections already turns the next away at its
+  door: its hello, then `error` `busy` with no `re`, then the end of the
+  connection. From 2.1.3-beta.31 the hook mode then connects again, about
+  every 50 ms, and sends the event again on the new connection, so a burst
+  of hook modes costs it time, not its event.
   All of it is done within 2 s of its start. It always exits 0 and never
-  writes to standard output or standard error: Claude Code adds what a
+  writes to standard error, and it writes to standard output only to hand
+  over the session's canvas decisions (from 2.1.3-beta.31, the session's
+  inbox, below): Claude Code adds what a
   SessionStart or UserPromptSubmit hook prints to the conversation, and an
   exit other than 0 (2 above all) changes what the CLI does. Whatever fails
   (no store, a session id that breaks its pattern, an argument that is not
-  Unicode, a record whose holder is gone, `busy`, input whose
+  Unicode, a record whose holder is gone, `busy` all through its 2 s, input whose
   `hook_event_name` is not a plain word, a kind the holder does not take or
   names a member twice, input over 32 levels deep, no reply
   in time) loses that one event, silently. The hook mode writes no file (a
@@ -2041,14 +2059,19 @@ treats the payload as untrusted text. Fixtures: the `hooks` part of
   is not, and the payload gains `"cut": true` (in place of a `cut` member of
   its own), so a string cut here does not pass for whole. If that is still
   too large or too deep, only `hook_event_name`, `session_id`,
-  `transcript_path`, `cwd` and `tool_name` stay, those that are strings,
-  with `"cut": true`: about 21 KiB at most. So a `hook.event` from the hook
-  mode always fits the 64 KiB a frame may hold once the session is launched.
-- **`hook.event`** `{id, kind, payload}`: `kind` a kind the session takes
+  `transcript_path`, `cwd`, `tool_name` and `agent_id` (from 2.1.3-beta.31,
+  so a subagent's event still says whose it is) stay, those that are
+  strings, with `"cut": true`: about 25 KiB at most. So a `hook.event` from
+  the hook mode always fits the 64 KiB a frame may hold once the session is
+  launched.
+- **`hook.event`** `{id, kind, payload, spent?}`: `kind` a kind the session takes
   (those its launch declared in `hookKinds`, or the nine), `payload` a JSON
   object of at most 65,280 bytes as compact JSON (64 KiB less 256, the
   room the `event` around it needs) that names none of its own members twice
-  and whose `hook_event_name` is `kind`. Any connection whose `hello.ack`
+  and whose `hook_event_name` is `kind`; `spent` (from 2.1.3-beta.31), when
+  given, a whole number of milliseconds up to 2^53 - 1, else `bad-field`
+  (a holder from before refuses the member `bad-field`, so the hook mode
+  sends it only to one that offers `inbox`). Any connection whose `hello.ack`
   named `hooks` may send it, attached to the terminal or not, within the
   limits above (16 connections, the budget of 20 `bad-field` or `too-large`
   replies in 60 s, the frame's JSON limit). A kind the session does not take; a
@@ -2059,20 +2082,35 @@ treats the payload as untrusted text. Fixtures: the `hooks` part of
   frame over that limit (64 KiB once the session is launched) is `bad-frame`
   and a close, as above, whatever it carries. On a connection that did not
   ack `hooks` it is `unknown-type` and a close. The reply is `hook.taken`
-  `{re, seq}`. The holder only numbers the event and passes it on: it runs,
-  opens and writes nothing for it.
-- **`event`** `{seq, kind, payload, lost?}`, from the holder, on channel 0, at
-  most 64 KiB of JSON: its payload is at most 65,280 bytes and the rest at
-  most 105. Each `hook.event` takes the session's next `seq`, from 1. It goes
-  at once to the attached connection if that connection acked `hooks`; a
-  connection that did not is never sent one. With no such connection attached,
-  events wait in a queue of at most 256 events and 2 MiB of payload, the
-  oldest dropped first; the next event sent carries `lost`, the number dropped
-  before it, and an event with nothing dropped before it has no `lost`. A
-  connection that acked `hooks` gets every waiting event right after its
-  `term.attached` reply and replay, before any live output, then each new one
-  at once; the waiting events go within 5 s in all, and a connection that does
-  not take them in that time is closed while they wait on. No event follows
+  `{re, seq}`, and from 2.1.3-beta.31 `offer` beside them when the holder
+  hands the session's canvas decisions to that event (the session's inbox,
+  below). The holder only numbers the event and passes it on: it runs,
+  opens and writes nothing for it. From 2.1.3-beta.31 the reply comes at
+  once, however slowly the app reads: the holder numbers the event and
+  queues it, answers, and leaves the writing to the app to its hook pump
+  (below), so a hook mode's connection is never held, and never keeps its
+  slot, while the app is slow.
+- **`event`** `{seq, kind, payload, lost?, spent?, held?, refused?}`, from the
+  holder, on channel 0, at most 64 KiB of JSON: its payload is at most 65,280
+  bytes and the rest at most 105 (153 for the longest kind a launch may
+  declare; 76 more with the three numbers below). Each `hook.event` takes the
+  session's next `seq`, from 1, and
+  waits in the session's queue of at most 256 events and 2 MiB of payload,
+  the oldest dropped first; the next event sent carries `lost`, the number
+  dropped before it, and an event with nothing dropped before it has no
+  `lost`. One thread of the holder, its hook pump (from 2.1.3-beta.31),
+  writes the queue to the attached connection if that connection acked
+  `hooks`, oldest first and at once; a connection that did not is never sent
+  one. So events go in `seq` order whoever posted them. A connection that
+  acked `hooks` gets every waiting event after its `term.attached` reply and
+  replay, then each new one; live output may come between them. Each event
+  is written within 5 s, and a connection that does not take one in that
+  time is closed while it and those after it wait on. While the app reads
+  slowly, events wait in the queue, and its bounds hold then as they do
+  while no such connection is attached: before 2.1.3-beta.31 the hook
+  mode's own connection wrote them, so a slow app held every hook mode back
+  instead (the waiting events went within 5 s in all). An event the pump was
+  writing when the queue dropped it still counts as sent. No event follows
   `term.detached`, `replaced`, `term.exit`, `term.ended`, or either `busy` an
   attach can end with (the connection fell too far behind, or no thread could
   carry its output): one that comes later waits for the next attach. At an
@@ -2086,6 +2124,17 @@ treats the payload as untrusted text. Fixtures: the `hooks` part of
   connection gets only what came after. An event
   whose send failed waits for the next attach, and the app drops a `seq` it
   has already seen (section 9). A holder that ends drops its queue.
+- **The numbers** (from 2.1.3-beta.31, plan step L13.4, fact F12). To an
+  attached connection that acked `inbox` beside `hooks`, an event whose
+  `hook.event` carried `spent` carries, after `lost`, all three of: `spent`,
+  as its hook mode said; `held`, the whole milliseconds it waited in the
+  queue, from its `seq` to its write; and `refused`, how many connections
+  the door turned away (`busy`) since the holder last wrote an event, with
+  the numbers or without. Each is a whole number up to 2^53 - 1. An event
+  whose `hook.event` had no `spent` (a hook mode from before) carries none
+  of them, and a connection that did not ack `inbox` is sent an event as
+  before, whatever its hook mode said. They are for reading how hook modes
+  fare under load: none changes what the holder does.
 
 **The status line (capability `status`, from 2.1.3-beta.18).** A session's
 status line can reach the app through its holder. A holder from 2.1.3-beta.18
@@ -2811,10 +2860,20 @@ last: a connection from before it acks none and is never sent a sudo ask.
 `sudo.ask`, `sudo.answer`, `sudo.passed` and `sudo.answered` are frozen with
 it, and so are the asker mode's variables (`AICC_SUDO_TOKEN`,
 `AICC_SUDO_STORE`, `AICC_SUDO_SESSION`), its output (the password and a line
-end, or nothing) and its exit statuses (0 answered, 1 otherwise).
+end, or nothing) and its exit statuses (0 answered, 1 otherwise). The
+`inbox` capability (2.1.3-beta.31) is new and only offered, last: a
+connection from before it acks none, sends none of its frames and is never
+offered an item. `term.launch` gained `inbox` with it, as it gained
+`appPid`. The hook command line's silence has one exception from then: the
+one JSON object it prints for an offer, and only then; its options and its
+exit status are as before. `inbox.put`, `inbox.take`, `inbox.list`,
+`inbox.state`, `inbox.took`, `inbox.printed`, `hook.taken`'s `offer`,
+`hook.event`'s `spent`, and `event`'s `spent`, `held` and `refused` are
+frozen with it.
 
 **Sudo asks (capability `sudo`, from 2.1.3-beta.26, planning #488).** A
-holder offers `sudo` last. A connection that acks it beside `local` is the
+holder offers `sudo` last (from 2.1.3-beta.31, before `inbox`). A
+connection that acks it beside `local` is the
 app's and is passed the session's sudo asks; one that acks it without `local`
 is an asker (the helper's asker mode, section 8), which sends `sudo.ask`.
 An asker's ask goes to the connection attached to the
@@ -2834,3 +2893,100 @@ next attach. A wrong-role message (a `sudo.ask` from the app's connection, a
 `tests/unit/remote-helper/pty-manager-route.test.ts` and
 `tests/unit/main/session-helper-connection-sudo.test.ts`, and a run on a real
 sudo in `tests/live/remote-sudo.live.ts` (CI's `remote-helper-e2e` job).
+
+**The session's inbox (capability `inbox`, from 2.1.3-beta.31, planning
+#536).** A session's canvas decisions can wait in its holder until the agent
+has them, so none is lost while the app cannot type at the prompt. A decision
+is in one place at a time: with the holder from the app's put until the app
+takes it back, and only the place that has it delivers it. The holder keeps
+the items in memory for the session's life: at most 32, each a key, one line,
+a state and an offer count. It only keeps and passes them on: it runs, opens
+and writes nothing for one. Step L13.2 of the beta.31 plan built the store
+and its frames, step L13.3 the hand-over, which offers `inbox`, last in
+the hello, and step L13.4 the numbers an event carries to a connection that
+acked it (hook events, above). Why one place at a time, and why the hook
+pump: ADR-033. A connection that does not ack it beside `local` (an app or a hook mode from
+before, or one that acks `inbox` without `local`) sees no change: each inbox frame is a type it does not allow
+(`unknown-type` and a close), and a `hook.taken` to it carries no `offer`.
+
+- **The launch member.** `term.launch` may carry `inbox`, `true` alone, on
+  every system; any other value, or the member twice, is `bad-field`. The app
+  sends it only in a Claude Code launch, and only to a holder that offers
+  `inbox`: a holder from before refuses the member `bad-field`.
+- **Who sends the frames.** Only a connection that acked `inbox` beside
+  `local`, while it is the connection attached to the terminal (else
+  `not-connected`), and only in a session whose launch asked for the inbox
+  (else `bad-field`). Each frame has exactly its fields, each once; its id is
+  even, as every request's.
+- **An item.** `key`: an ASCII letter or digit, then up to 127 more of those,
+  `:`, `_` or `-` (`^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$`), one per decision:
+  the canvas id and the review id, or the canvas id, the version id and its
+  verdict, joined by `:`. `line`: 1 to 400 characters (code points), none a
+  control character; a longer one is `too-large`, any other break of the rule
+  `bad-field`. `state`: `held` (it waits), `offered` (a hook reply that
+  carries it is open) or `handed` (a hook mode said it printed it; kept until
+  the app takes it or the session ends, so a put after an attach cannot make
+  it held again). `offers`: how many times it was offered, 0 to 3.
+- **`inbox.put`** `{id, key, line}` keeps the line under the key, held. A key
+  the holder has, in any state, is left as it is. A new key while 32 items
+  are kept is `busy`, and the connection stays. The reply is `inbox.state`.
+- **`inbox.take`** `{id, keys}`, 1 to 32 keys, none twice: a held or a handed
+  item goes; an offered one is left as it is. The reply is `inbox.took`
+  `{re, items}`, one `{key, was}` per key named, in that order, `was` being
+  `held`, `offered`, `handed` or `none`.
+- **`inbox.list`** `{id}`: the reply is `inbox.state`.
+- **`inbox.state`** `{re?, items}`: the whole list, each item's
+  `{key, state, offers}` in the order the items were put, never a line.
+  With `re`, the answer to a put or a list. Without, the holder's word to
+  the attached connection that acked `inbox` beside `local`, after an item
+  was handed or came back from an offer: written by the hook pump, under
+  that connection's gate as an event is, so never inside an attach's reply
+  and replay or after its last word, once for every change since the last
+  one. A connection that does not take it in 5 s is closed; the next attach
+  reads the list itself. The pump reads the list under that gate, and the
+  holder reads or changes the inbox for a put, a take or a list, and writes
+  its answer, under the same gate. So the app hears of each change in the
+  order the inbox changed: a list the pump read before one of the app's
+  frames never follows that frame's answer, and a frame that comes while
+  the pump is writing to the app waits for that write.
+- **The offer.** The hook mode acks `inbox` beside `hooks` when the hello
+  offers it. To the main agent's `Stop` or `UserPromptSubmit` from such a
+  connection (an event whose payload names no `agent_id`: a subagent's
+  event, and any other kind, is offered nothing), in a session whose launch
+  asked for the inbox, the holder answers `hook.taken` with `offer`, the
+  `{key, line}` of every held item offered fewer than three times, oldest
+  first, each now offered on that connection and its count one more. An
+  item whose offer is open is offered to no other event, and an item
+  offered three times waits for the app (the idle prompt, or a pull). The
+  attached connection itself is offered nothing. One reply, as before: the
+  offer waits on nothing. The items are offered before the event is queued
+  for the app, so a take the app sends in answer to that same event finds
+  them `offered`; while the session is ending the event is answered
+  `not-found` and what was offered goes back to held.
+- **What the hook mode prints.** On a reply with an offer, and only with at
+  least 250 ms of its 2 s left (time to print and then say so before it
+  ends at its deadline), the hook mode prints one JSON object and a line
+  end, the lines joined by line ends: for a `Stop`,
+  `{"decision":"block","reason":...}`, so the main agent carries on with
+  them; for a prompt,
+  `{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":...}}`.
+  Claude Code waits 10 s for the command, so a print inside 2 s is one it
+  still reads. Once the object is written whole it sends `inbox.printed`
+  `{t, keys}` with the keys and exits 0. A reply that comes with less time
+  left is not printed and no printed word is sent, so the items come back
+  to held when the connection ends, rather than be handed in a print the
+  holder may never hear of. It prints nothing for an offer of any other
+  shape (1 to 32 items, each exactly a key of its shape and a line of its
+  rule, no key twice) and for any other kind.
+- **`inbox.printed`** `{keys}` (no id, no answer): each key named that is
+  offered on this connection is handed; any other key changes nothing. A
+  connection that ends without it puts what is still offered on it back to
+  held, its offer counted. A missed print loses nothing; the one way to a
+  second hand-over is a print whose printed word was never written (the
+  app's rule is at least once).
+
+Code: `helper/src/inbox.rs`, `helper/src/serve.rs`, `helper/src/hook.rs`;
+tests: the store's own in `helper/src/inbox.rs`, the launch member in
+`helper/src/request.rs`, the capability and the reply in
+`helper/src/serve.rs`, and `helper/tests/hooks.rs`; the app's side of the
+shapes: `src/main/session-helper/protocol.ts`.

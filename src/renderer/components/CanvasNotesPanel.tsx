@@ -19,6 +19,7 @@ import {
   artifactRuns,
 } from '../../shared/canvas'
 import { trailClockTime } from '../../shared/canvas-review-serialize'
+import { approvalMarkerLineFor, reviewMarkerLineFor, type CanvasMarkerRef } from '../../shared/canvas-marker-line'
 import {
   draftAnnotationsOf,
   draftReviewOf,
@@ -229,14 +230,18 @@ async function blobToBase64(blob: Blob): Promise<string> {
  * convenience: main refuses a marker whose session does not own the named
  * canvas, which it could not do while the payload was a session id and a string.
  * It is the canvas this panel is mounted for, so the caller always has it.
+ *
+ * `ref` (2.1.3-beta.31, planning #536): the decision the line tells, from
+ * the canvas's own fields, so main's decision record keys it by its canvas
+ * and review (or version), not by the line's words.
  */
-export function deliverAgentMarker(sessionId: string, canvasId: string, line: string): void {
+export function deliverAgentMarker(sessionId: string, canvasId: string, line: string, ref?: CanvasMarkerRef): void {
   try {
     const canvas = window.electronAPI?.canvas as
-      | { agentMarker?: (a: { sessionId: string; canvasId: string; line: string }) => Promise<unknown> }
+      | { agentMarker?: (a: { sessionId: string; canvasId: string; line: string; ref?: CanvasMarkerRef }) => Promise<unknown> }
       | undefined
     if (typeof canvas?.agentMarker === 'function') {
-      void canvas.agentMarker({ sessionId, canvasId, line }).catch(() => { /* best effort */ })
+      void canvas.agentMarker({ sessionId, canvasId, line, ...(ref ? { ref } : {}) }).catch(() => { /* best effort */ })
       return
     }
     window.electronAPI?.pty?.write?.(sessionId, line + '\r')
@@ -352,10 +357,12 @@ export function submitLabel(version: CanvasVersion, decision: 'approve' | 'rejec
 }
 
 /** The one line a submitted review writes into the session: the agent fetches
- *  the review by the id it carries (canvas_review). Its shape is the one the
- *  canvas skills describe; one note reads "1 note" (P4.11). */
-export function reviewMarkerLine(reviewId: string, noteCount: number): string {
-  return 'Review #' + reviewId.slice(1) + ' — ' + noteCount + ' ' + (noteCount === 1 ? 'note' : 'notes') + ' · canvas_review ' + reviewId
+ *  the review by the ids it carries (canvas_review, with the canvas id).
+ *  Its shape is the one the canvas skills describe; one note reads "1 note"
+ *  (P4.11). 2.1.3-beta.31 (planning #536): it names its canvas too
+ *  (shared/canvas-marker-line.ts reviewMarkerLineFor). */
+export function reviewMarkerLine(reviewId: string, noteCount: number, canvasId: string): string {
+  return reviewMarkerLineFor(reviewId, noteCount, canvasId)
 }
 
 /**
@@ -1630,7 +1637,9 @@ export default function CanvasNotesPanel({
         // for `canvas_review` to fetch — and a raw write mid-turn is swallowed
         // by the streaming TUI, which is exactly how two live approvals reached
         // the agent as nothing at all.
-        deliverAgentMarker(sessionId, mountedCanvasIdRef.current, 'Approved ' + version.id + ' on the canvas · canvas_version_verdict recorded')
+        // 2.1.3-beta.31 (planning #536): the line names its version and its
+        // canvas, and the decision rides along for the app's record.
+        deliverAgentMarker(sessionId, mountedCanvasIdRef.current, approvalMarkerLineFor(version.id, mountedCanvasIdRef.current), { versionId: version.id, verdict: 'approved' })
         setFiled({ decision: 'approve' })
         setDecision(null)
         void clearComposerDraft(sessionId, mountedCanvasIdRef.current)
@@ -1693,7 +1702,7 @@ export default function CanvasNotesPanel({
       // agent's turn is open — the RECORD survives either way here (unlike a
       // clean approval), but a marker lost mid-turn still means the agent never
       // learns there is one to fetch.
-      deliverAgentMarker(sessionId, mountedCanvasIdRef.current, reviewMarkerLine(review.id, count))
+      deliverAgentMarker(sessionId, mountedCanvasIdRef.current, reviewMarkerLine(review.id, count, mountedCanvasIdRef.current), { reviewId: review.id })
       setFiled({ decision, reviewId: review.id })
       setDecision(null)
       // Hand back to the session automatically (#478): submitting is the moment

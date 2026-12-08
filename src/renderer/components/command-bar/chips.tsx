@@ -3,7 +3,7 @@ import type { CustomCommand, CommandSection } from '../../stores/commandStore'
 import type { SessionCapabilities } from '../../lib/session-capabilities'
 import { CommandIcon } from '../command-icons'
 import { DEFAULT_COMMAND_COLOR } from '../../lib/command-swatches'
-import { chipTitle, clusterTitle, effectiveKind, type ClusterKind } from './layout'
+import { chipTitle, clusterTitle, effectiveKind, isShellCluster, type ClusterKind } from './layout'
 import { isBroadcastButton, BROADCAST_PILL_LABEL } from '../../lib/commandBroadcast'
 
 /** The neutral chip every Core tool and user button shares (D1, D4). */
@@ -56,10 +56,10 @@ export function ReservedLabel({ current }: { current: React.ReactNode }) {
   )
 }
 
-// Stroked marks, the same family as the Core tool glyphs.
+// Stroked marks, the same family as the Core tool glyphs. No harness has a
+// mark of its own here (aicc_planning#539, 2.1.3-beta.31): a prompt is the
+// same prompt in every agent, so the bar singles none out.
 const Paths = {
-  claude: 'M12 2v8.5M12 13.5V22M2 12h8.5M13.5 12H22M4.93 4.93l6.01 6.01M13.06 13.06l6.01 6.01M19.07 4.93l-6.01 6.01M10.94 13.06l-6.01 6.01',
-  codex: 'M12 3l8 4.6v8.8L12 21l-8-4.6V7.6zM12 9.4a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2z',
   shell: 'M4 17l6-6-6-6M12 19h8',
   globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18',
   lock: 'M4 11h16v10H4zM8 11V7a4 4 0 0 1 8 0v4',
@@ -67,6 +67,8 @@ const Paths = {
   browser: 'M2 4h20v16H2zM2 8h20',
   // A point with a wave either side: one press, many sessions (#399).
   broadcast: 'M12 12h.01M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14',
+  // A megaphone: Announce (aicc_planning#538).
+  announce: 'M3 11l18-5v12L3 14zM11.6 16.8a3 3 0 1 1-5.8-1.6',
 } as const
 
 function Mark({ d, size = 11, className, style }: { d: string; size?: number; className?: string; style?: React.CSSProperties }) {
@@ -114,11 +116,13 @@ export function BroadcastPill({ className }: { className?: string }) {
   )
 }
 
-/** The muted mark that opens a target cluster inside a band (D4). */
+/** The muted mark that opens a shell cluster inside a band (D4). Since
+ *  2.1.3-beta.31 (aicc_planning#538 change 5, #539) only a shell cluster has
+ *  one: the agent's prompts and the pages open with nothing, so this draws
+ *  nothing for them, on the bar and in the "N more" list alike. */
 export function TargetMark({ kind, caps }: { kind: ClusterKind; caps: SessionCapabilities }) {
-  const d = kind === 'agent' ? (caps.agent === 'codex' ? Paths.codex : Paths.claude)
-    : kind === 'page' ? Paths.globe
-    : Paths.shell
+  if (!isShellCluster(kind)) return null
+  const d = Paths.shell
   // harmonise-remote Phase 3 (owner, 2026-08-30): keep ONLY the "this PC" mark
   // on the partner cluster — it earns its place, since the partner shell really
   // does run locally while the main pane is remote. The "remote" badge on the
@@ -138,6 +142,61 @@ export function TargetMark({ kind, caps }: { kind: ClusterKind; caps: SessionCap
       <Mark d={d} />
       {badge && <MachineBadge text={badge} className="absolute -top-1.5 left-3" />}
     </span>
+  )
+}
+
+/** What Announce says on hover: the words follow the Prompt buttons setting,
+ *  so with "Type it only" it does not promise a send. */
+export function announceTitle(typeOnly: boolean): string {
+  return typeOnly
+    ? 'Announce — write a message and type it into every open session, or the ones you pick'
+    : 'Announce — write a message and send it to every open session, or the ones you pick'
+}
+
+/**
+ * aicc_planning#538 (2.1.3-beta.31, change 1): Announce, the first child of
+ * the Global band on every bar but Ask Conductor's. A megaphone and nothing
+ * else, the chip's size and corner, drawn in the accent (outline, mark and a
+ * faint wash) so it stands a little apart from the neutral chips, and a
+ * stronger wash while its box is open. Not a saved command: no id in the
+ * store, so it is never dragged, never folded into "N more" (the fold reads
+ * only chips with a command id), never listed in Manage commands, and it has
+ * no edit or delete menu (a right-click on it does nothing). Fix round 1:
+ * the band's one tab stop, and the first stop of its arrow keys (the bar
+ * hands `onKeyDown`).
+ */
+export function AnnounceButton({ open, typeOnly, onPress, onKeyDown }: {
+  /** Its compose box is open. */
+  open: boolean
+  /** Prompt buttons are set to "Type it only". */
+  typeOnly: boolean
+  onPress: (anchor: DOMRect) => void
+  /** The band's arrow keys (ArrowRight and End to its buttons). */
+  onKeyDown?: (e: React.KeyboardEvent) => void
+}) {
+  return (
+    <button
+      type="button"
+      tabIndex={0}
+      onKeyDown={onKeyDown}
+      className={CHIP_CLASS}
+      style={{
+        color: 'var(--brand)',
+        borderColor: 'var(--brand)',
+        background: open ? 'color-mix(in srgb, var(--brand) 24%, transparent)' : 'color-mix(in srgb, var(--brand) 10%, transparent)',
+      }}
+      onMouseEnter={(e) => { if (!open) e.currentTarget.style.background = 'color-mix(in srgb, var(--brand) 18%, transparent)' }}
+      onMouseLeave={(e) => { if (!open) e.currentTarget.style.background = 'color-mix(in srgb, var(--brand) 10%, transparent)' }}
+      onClick={(e) => { e.currentTarget.blur(); onPress(e.currentTarget.getBoundingClientRect()) }}
+      onContextMenu={(e) => { e.preventDefault(); e.stopPropagation() }}
+      aria-label="Announce"
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      title={announceTitle(typeOnly)}
+      data-testid="command-announce"
+    >
+      <Mark d={Paths.announce} size={13} />
+    </button>
   )
 }
 

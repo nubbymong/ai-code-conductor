@@ -3161,6 +3161,43 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-restart.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
 
+      # planning #544 part 2 (2.1.3-beta.31, lane L16.6): a Claude Code
+      # session's extra CLI arguments on its machine
+      # (tests/live/remote-extra-args.live.ts, header). Real Claude Code
+      # 2.1.332 on the key sshd, against the model stand-in: the owner's
+      # development channel form on both legs (the warning, if shown, is a
+      # question of its own and the app types nothing into it), and on the
+      # linux-x64 entry each option the rule takes in its own start, plus
+      # --setting-sources and --restricted, which the rule refuses again,
+      # started past it only to measure fact F13 (do the app's own hooks still
+      # arrive); fact F14 (an extra --mcp-config adds its servers beside the
+      # app's own, or replaces them) is read from the --mcp-config start. Both
+      # are recorded in extra-args-readings.json, which the summary quotes.
+      # After the restart check (never beside it: both use the account's
+      # ~/.aicc and the env file the rc step reads), also when that check was
+      # red. The job's 40 minutes stay: the leg took about six minutes in run
+      # 47930276520, and this check's starts are each bounded by their own
+      # test timeouts. What it cannot reach: the macOS and Windows host legs
+      # (their jobs do not run it yet), the windows-x64 app machine's local
+      # PowerShell launch and the linux-x64 usual SSH path (no row here).
+      - name: "Run the extra arguments check on the machine (planning #544, real Claude Code 2.1.332)"
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
+          REMOTE_HELPER_BIN: helper/target/${{ matrix.helper_dir }}/aicc-helper
+          REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
+          REMOTE_EXTRA_ARGS_CLAUDE: ${{ steps.claudebin.outputs.bin }}
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run --config vitest.live.config.ts tests/live/remote-extra-args.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-extra-args.json"
+
+      - name: Fail the extra arguments check when no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-extra-args.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
       # 2.1.3-beta.26 (planning #487): password sign-in through the session
       # helper. A second sshd on 127.0.0.1:2223 takes a password and no key
       # (UsePAM no: sshd reads the shadow file itself), its host key known
@@ -3559,6 +3596,8 @@ jobs:
             row 'review check' vitest-review.json
             row 'paste check' vitest-paste.json
             row 'restart check' vitest-restart.json
+            row 'extra arguments check' vitest-extra-args.json
+            if [ -f "$OUT/extra-args-readings.json" ]; then echo "- the extra arguments readings (facts F13 and F14): $(node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).readings || {}; console.log(JSON.stringify(Object.fromEntries(Object.entries(r).filter(([k]) => /^f1[34]/.test(k)))))' "$OUT/extra-args-readings.json")"; fi
             row 'password check' vitest-password.json
             row 'sudo and container check' vitest-sudo.json
             row 'logind check' vitest-logind.json

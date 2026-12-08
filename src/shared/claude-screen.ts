@@ -9,7 +9,9 @@
  * folder-trust screen of 2.1.280 recorded on a test VM, and the render shapes
  * the Watchdog's send gate is tested against), in short:
  *  - the prompt is a box drawn with only its top and bottom borders, two rows
- *    of U+2500, and between them the prompt row: the pointer (U+276F, or ">"
+ *    of U+2500 (the top one may end in the session's agent's name: 2.1.332
+ *    with --agent, TOP_BORDER_ROW_RE), and between them the prompt row: the
+ *    pointer (U+276F, or ">"
  *    where Claude Code takes the terminal not to support Unicode, as in a
  *    Windows console outside Windows Terminal), a no-break space (U+00A0),
  *    then what is typed;
@@ -58,6 +60,55 @@ export interface ScreenRow {
  *  than the live screen. 'no-prompt': anything else. */
 export type ClaudeScreenKind = 'ready' | 'busy' | 'blocked' | 'scrolled-back' | 'no-prompt'
 
+/**
+ * 2.1.3-beta.31 (planning #536, RC1; plan section 3.4): why the screen does
+ * not read as Claude Code's ready prompt, in one word, so a log line can say
+ * which rule held a marker or a paste back without carrying any screen text:
+ *  - 'no-rows': no screen was read (no reader, or a hidden batch not parsed);
+ *  - 'scrolled-back': a view of the history;
+ *  - 'blocking-words': a question's or a picker's words or key hints, in the
+ *    prompt box, under it, or anywhere on a screen with no prompt box;
+ *  - 'no-prompt-box': no prompt box (its two borders with the prompt row
+ *    under the top one) within reach;
+ *  - 'blocking-row': a question's or a picker's row under the prompt box;
+ *  - 'footer-too-tall': more rows under the box than any footer has;
+ *  - 'not-footer-row': a row under the box that is not drawn two columns in;
+ *  - 'vim-mode': vim mode's NORMAL, VISUAL or REPLACE mode;
+ *  - 'busy': a turn is running;
+ *  - 'text-at-prompt': the prompt is ready but holds text (only for a reader
+ *    that needs it ready and empty, claudeReadyEmptyWhy).
+ */
+export type ClaudeNotReadyWhy =
+  | 'no-rows'
+  | 'scrolled-back'
+  | 'blocking-words'
+  | 'no-prompt-box'
+  | 'blocking-row'
+  | 'footer-too-tall'
+  | 'not-footer-row'
+  | 'vim-mode'
+  | 'busy'
+  | 'text-at-prompt'
+
+/** Every why word, for a reader that checks one it was handed. */
+export const CLAUDE_NOT_READY_WHYS: readonly ClaudeNotReadyWhy[] = [
+  'no-rows', 'scrolled-back', 'blocking-words', 'no-prompt-box', 'blocking-row',
+  'footer-too-tall', 'not-footer-row', 'vim-mode', 'busy', 'text-at-prompt',
+]
+
+/** A reading with its why: the kind and the prompt's text as
+ *  readClaudeScreen gives them, the why word (null when the prompt reads
+ *  ready), how many rows were read, and how many non-blank rows are under
+ *  the prompt box (0 when there is none). Counts and a word only: no text of
+ *  the screen but the prompt's own, which a log line never carries. */
+export interface ClaudeScreenReading {
+  screen: ClaudeScreenKind
+  text: string
+  why: Exclude<ClaudeNotReadyWhy, 'text-at-prompt'> | null
+  rows: number
+  footerRows: number
+}
+
 const POINTER = String.fromCharCode(0x276f)
 const RULE = String.fromCharCode(0x2500)
 const SIDE = String.fromCharCode(0x2502)
@@ -68,13 +119,35 @@ const NO_BREAK_SPACE = String.fromCharCode(0xa0)
 const PROMPT_ROW_RE = new RegExp(`^ {0,2}[${POINTER}>](?:[ ${NO_BREAK_SPACE}]|$)`)
 const PROMPT_PREFIX_RE = new RegExp(`^ {0,2}[${POINTER}>][ ${NO_BREAK_SPACE}]?`)
 const POINTER_RE = new RegExp(`[${POINTER}>]`)
-/** A border of the prompt box: a run of U+2500 and nothing else. */
+/** A border of the prompt box: a run of U+2500 and nothing else. The bottom
+ *  border is always this. */
 const BORDER_ROW_RE = new RegExp(`^ {0,2}${RULE}{8,} *$`)
+/** A name in the prompt box's top border: no U+2500 in it, and no space at
+ *  either end. */
+const BORDER_NAME = `[^\\s${RULE}](?:[^${RULE}]{0,78}[^\\s${RULE}])?`
+/**
+ * The prompt box's top border: a plain border, or (aicc_planning #544 part
+ * 2, 2.1.3-beta.31 lane L16) one that carries a name at its right end, as
+ * Claude Code 2.1.332 draws the agent a session was started with (--agent):
+ * a run of U+2500, a space, the name, a space, then one to three U+2500 to
+ * the row's end (measured on the remote helper e2e job's linux-x64 leg, run
+ * 47954513018: 103 of them, " aicc-e2e-agent ", one, on a 120-column
+ * screen). Until then such a tab read as no prompt box, so its prompt
+ * buttons, Announce and canvas markers were all held back. Only at the right
+ * end: a title set in the middle of a rule (a long run after it) is not the
+ * top border, and the bottom border stays plain.
+ */
+export const TOP_BORDER_ROW_RE = new RegExp(`^ {0,2}${RULE}{8,}(?: ${BORDER_NAME} ${RULE}{1,3})? *$`)
 /** The most rows the prompt's text may wrap onto. */
 const MAX_PROMPT_ROWS = 24
 /** The most rows under the prompt box: its footer (the mode, the shortcuts
- *  hint, a status line of a few rows, notices). More is not the prompt. */
-const MAX_FOOTER_ROWS = 12
+ *  hint, a status line of a few rows, notices). More is not the prompt.
+ *  2.1.3-beta.31 (planning #536, RC1 candidate b): it was 12, and a footer
+ *  that lists background agents, one row each beside a status line of a few
+ *  rows, passes that while the prompt takes keys; every row of it must still
+ *  be drawn two columns in (onlyFooterBelow), so this bound only keeps a
+ *  far-off earlier frame's box from being read as the prompt. */
+export const MAX_FOOTER_ROWS = 32
 /** A row of the footer: drawn two columns in. */
 const FOOTER_ROW_RE = /^ {2}/
 /** tmux's own status bar (on when a host's tmux settings turn it on; the app
@@ -99,6 +172,12 @@ const BLOCKING_WORDS_RE: RegExp[] = [
   /\bNo, continue without these permissions\b/,
   /\bDo you trust the files in this folder\b/,
   /\btell Claude what to do differently\b/,
+  // aicc_planning #544 part 2 (L16.4): the warning Claude Code (2.1.332)
+  // shows before a session that loads --dangerously-load-development-channels,
+  // its title and its option to go on (in screen-reader mode, the same words
+  // as a y/n question). A typed digit or y would choose an option.
+  /\bWARNING: Loading development channels\b/,
+  /\bI am using this for local development\b/,
   /\bEnter to (?:confirm|select|approve|continue|apply|submit)\b/i,
   /\bEsc to (?:cancel|exit)\b/i,
 ]
@@ -140,7 +219,7 @@ const nonBlank = (l: ScreenRow): boolean => l.text.trim() !== ''
  *  or when the lowest prompt row has no bottom border in reach. */
 function promptBox(lines: readonly ScreenRow[]): { top: number; bottom: number } | null {
   for (let i = lines.length - 1; i > 0; i--) {
-    if (!PROMPT_ROW_RE.test(lines[i].text) || !BORDER_ROW_RE.test(lines[i - 1].text)) continue
+    if (!PROMPT_ROW_RE.test(lines[i].text) || !TOP_BORDER_ROW_RE.test(lines[i - 1].text)) continue
     for (let j = i + 1; j < lines.length && j <= i + MAX_PROMPT_ROWS; j++) {
       if (BORDER_ROW_RE.test(lines[j].text)) return { top: i - 1, bottom: j }
     }
@@ -199,25 +278,101 @@ function pointerDim(row: ScreenRow): boolean {
   return at < 0 || (row.typed ?? '').charAt(at).trim() === ''
 }
 
+const hasBlockingWords = (rows: readonly ScreenRow[]): boolean => rows.some((l) => BLOCKING_WORDS_RE.some((re) => re.test(l.text)))
+
+/**
+ * What Claude Code's live screen shows, what its prompt holds when the prompt
+ * is up ('' for empty), and why it does not read ready (ClaudeNotReadyWhy).
+ *
+ * 2.1.3-beta.31 (planning #536, RC1 candidate a): a question's words and key
+ * hints are read in the prompt box and under it, and anywhere only on a
+ * screen with no prompt box. A question or a picker takes the prompt's place
+ * (or is drawn under an earlier frame's box), so the same words in the
+ * conversation above the prompt box (an answer that quotes "Enter to
+ * confirm") are not a question, and no longer hold every marker and paste
+ * back while the prompt takes keys.
+ */
+export function readClaudeScreenWhy(lines: readonly ScreenRow[] | null | undefined): ClaudeScreenReading {
+  const rows = lines?.length ?? 0
+  const not = (screen: ClaudeScreenKind, why: Exclude<ClaudeNotReadyWhy, 'text-at-prompt'>, footerRows = 0, text = ''): ClaudeScreenReading => ({ screen, text, why, rows, footerRows })
+  if (!lines || lines.length === 0) return not('no-prompt', 'no-rows')
+  if (lines.slice(0, 2).some((l) => COPY_MODE_POSITION_RE.test(l.text))) return not('scrolled-back', 'scrolled-back')
+  const box = promptBox(lines)
+  if (!box) return hasBlockingWords(lines) ? not('blocked', 'blocking-words') : not('no-prompt', 'no-prompt-box')
+  if (hasBlockingWords(lines.slice(box.top))) return not('blocked', 'blocking-words')
+  const below = lines.slice(box.bottom + 1).filter(nonBlank)
+  const footerRows = below.length
+  if (below.some((l) => BLOCKING_ROW_RE.some((re) => re.test(l.text)))) return not('blocked', 'blocking-row', footerRows)
+  if (below.length > MAX_FOOTER_ROWS) return not('no-prompt', 'footer-too-tall', footerRows)
+  if (!onlyFooterBelow(lines, box.bottom)) return not('no-prompt', 'not-footer-row', footerRows)
+  if (below.some((l) => VIM_COMMAND_MODE_RE.test(l.text))) return not('no-prompt', 'vim-mode', footerRows)
+  const text = promptText(lines.slice(box.top + 1, box.bottom))
+  if (pointerDim(lines[box.top + 1])) return not('busy', 'busy', footerRows, text)
+  if (lines.some((l) => BUSY_RE.test(l.text))) return not('busy', 'busy', footerRows, text)
+  const near = [...lines.slice(Math.max(0, box.top - BUSY_ROWS_ABOVE), box.top), ...below]
+  if (near.some((l) => BUSY_NEAR_RE.some((re) => re.test(l.text)))) return not('busy', 'busy', footerRows, text)
+  return { screen: 'ready', text, why: null, rows, footerRows }
+}
+
 /** What Claude Code's live screen shows, and what its prompt holds when the
  *  prompt is up ('' for empty). */
 export function readClaudeScreen(lines: readonly ScreenRow[] | null | undefined): { screen: ClaudeScreenKind; text: string } {
-  if (!lines || lines.length === 0) return { screen: 'no-prompt', text: '' }
-  if (lines.slice(0, 2).some((l) => COPY_MODE_POSITION_RE.test(l.text))) return { screen: 'scrolled-back', text: '' }
-  if (lines.some((l) => BLOCKING_WORDS_RE.some((re) => re.test(l.text)))) return { screen: 'blocked', text: '' }
-  const box = promptBox(lines)
-  if (!box) return { screen: 'no-prompt', text: '' }
-  const below = lines.slice(box.bottom + 1).filter(nonBlank)
-  if (below.some((l) => BLOCKING_ROW_RE.some((re) => re.test(l.text)))) return { screen: 'blocked', text: '' }
-  if (below.length > MAX_FOOTER_ROWS) return { screen: 'no-prompt', text: '' }
-  if (!onlyFooterBelow(lines, box.bottom)) return { screen: 'no-prompt', text: '' }
-  if (below.some((l) => VIM_COMMAND_MODE_RE.test(l.text))) return { screen: 'no-prompt', text: '' }
-  const text = promptText(lines.slice(box.top + 1, box.bottom))
-  if (pointerDim(lines[box.top + 1])) return { screen: 'busy', text }
-  if (lines.some((l) => BUSY_RE.test(l.text))) return { screen: 'busy', text }
-  const near = [...lines.slice(Math.max(0, box.top - BUSY_ROWS_ABOVE), box.top), ...below]
-  if (near.some((l) => BUSY_NEAR_RE.some((re) => re.test(l.text)))) return { screen: 'busy', text }
-  return { screen: 'ready', text }
+  const read = readClaudeScreenWhy(lines)
+  return { screen: read.screen, text: read.text }
+}
+
+/** Why the screen does not show Claude Code's ready, EMPTY prompt (the one a
+ *  marker or a status strip control is typed into), or null when it does. */
+export function claudeReadyEmptyWhy(read: ClaudeScreenReading): ClaudeNotReadyWhy | null {
+  if (read.why !== null) return read.why
+  return read.text === '' ? null : 'text-at-prompt'
+}
+
+/** One log fragment for a reading that is not ready: its why word and its row
+ *  counts, never any screen text (plan section 3.4, A15). */
+export function claudeScreenWhyLog(why: ClaudeNotReadyWhy, read: Pick<ClaudeScreenReading, 'rows' | 'footerRows'>): string {
+  return `${why} (${read.rows} rows read, ${read.footerRows} under the prompt box)`
+}
+
+/** A why word and its counts as the renderer's answer to main carries them,
+ *  after its words for the user (claudeWhyTag), read back by claudeWhyOfTag. */
+export interface ClaudeWhyTagged {
+  why: ClaudeNotReadyWhy
+  rows: number
+  footerRows: number
+}
+
+/** The tag the renderer puts after a not-ready answer's words, so main's log
+ *  names the rule that held a marker or a paste back (plan section 3.4). */
+export function claudeWhyTag(why: ClaudeNotReadyWhy, read: Pick<ClaudeScreenReading, 'rows' | 'footerRows'>): string {
+  return `(why: ${claudeScreenWhyLog(why, read)})`
+}
+
+const WHY_TAG_RE = /\(why: ([a-z-]{1,20}) \((\d{1,5}) rows read, (\d{1,5}) under the prompt box\)\)$/
+
+/** The why word and counts at the end of an answer's words, or null: only a
+ *  word CLAUDE_NOT_READY_WHYS lists is read back, never other text. */
+export function claudeWhyOfTag(text: unknown): ClaudeWhyTagged | null {
+  if (typeof text !== 'string' || text.length > 400) return null
+  const m = WHY_TAG_RE.exec(text)
+  if (!m || !(CLAUDE_NOT_READY_WHYS as readonly string[]).includes(m[1])) return null
+  return { why: m[1] as ClaudeNotReadyWhy, rows: Number(m[2]), footerRows: Number(m[3]) }
+}
+
+/** 2.1.3-beta.31 (plan S28): why a pasted picture was not seen, in plain
+ *  words for the paste hint, by the why word of the last reading of the
+ *  session's prompt. */
+export const CLAUDE_NOT_READY_WORDS: Readonly<Record<ClaudeNotReadyWhy, string>> = {
+  'no-rows': 'the app could not read the session\'s screen',
+  'scrolled-back': 'the session was showing its history, not its prompt',
+  'blocking-words': 'the session was asking a question',
+  'no-prompt-box': 'the session\'s prompt was not on its screen',
+  'blocking-row': 'the session was asking a question',
+  'footer-too-tall': 'too many lines were under the session\'s prompt for the app to read it',
+  'not-footer-row': 'other output was under the session\'s prompt',
+  'vim-mode': 'the session\'s prompt was in vim\'s normal mode',
+  busy: 'the session was busy with a turn',
+  'text-at-prompt': 'something was already typed at the session\'s prompt',
 }
 
 /** planning #498: Claude Code's notice that it installed an update of itself,

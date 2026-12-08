@@ -11,12 +11,21 @@
 // and plugs in nothing; the cards read this build's helper hash.
 //
 // PURE: ipcMain is the shared mock; handlers are captured and called
-// directly. The records file is in memory and ssh is a fake one.
+// directly. The records file is in memory and ssh is a fake one. The one
+// exception is the last block (Remove and the app's record of a machine's
+// sessions): it writes a session-accounts.json in a temp folder of its own.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mkdtempSync, rmSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
 import { ipcMain } from 'electron'
 import { IPC } from '../../../src/shared/ipc-channels'
-import { REMOTE_OTHER_HELPER, type RemoteMachinesState } from '../../../src/shared/remote-machines'
-import { FakeSsh } from '../remote-helper/fake-ssh'
+import { REMOTE_OTHER_HELPER, type RemoteActionResult, type RemoteMachinesState } from '../../../src/shared/remote-machines'
+import { MACHINES_NO_ANSWER } from '../../../src/shared/machines'
+import { accountKeyOf, accountsInUse } from '../../../src/shared/account-views'
+import { PROVIDER_IDS } from '../../../src/shared/providers/ids'
+import { initSessionAccounts, noteSavedSessions, sessionAccountEntries, _resetSessionAccountsForTest } from '../../../src/main/session-accounts'
+import { FakeSsh, result } from '../remote-helper/fake-ssh'
 
 const h = vi.hoisted(() => {
   const SHA = 'a'.repeat(64)
@@ -51,7 +60,7 @@ vi.mock('../../../src/main/remote-helper/manifest', async (importOriginal) => ({
   readBundledHostHelpers: async () => ({ ok: true, helpers: [h.HELPER] }),
 }))
 
-const { registerRemoteMachinesHandlers, REMOTE_NOT_AVAILABLE, REMOTE_STATE_UNREAD } = await import('../../../src/main/ipc/remote-machines-handlers')
+const { registerRemoteMachinesHandlers, REMOTE_NOT_AVAILABLE, REMOTE_STATE_UNREAD, REMOTE_REMOVE_TIMEOUT_MS } = await import('../../../src/main/ipc/remote-machines-handlers')
 const { setPtyIntegrityMonitor } = await import('../../../src/main/services/pty-integrity-monitor')
 const { MACHINES_NOT_APP } = await import('../../../src/main/ipc/machines-handlers')
 const { RemoteMachines } = await import('../../../src/main/remote-helper/machines')
@@ -373,5 +382,117 @@ describe('the Adopt door (round 2, R1)', () => {
       expect(r.adopted).toEqual([])
     }
     expect(ssh.calls).toHaveLength(0)
+  })
+})
+
+// 2.1.3-beta.31, lane L1 (planning #534; the independent recheck's finding 1):
+// a machine off the list takes the app's record of its sessions with it, so a
+// session left running there stops counting its account as In use. The left-
+// running list is read against the record and never asks whether the machine
+// is still listed, so only the record's own forgetting stops that count.
+describe('Remove forgets the record of the machine\'s sessions (lane L1)', () => {
+  const [, OTHER] = PROVIDER_IDS
+  const ACCOUNT = 'acct-0123456789abcdef'
+  let recordDir = ''
+
+  beforeEach(() => {
+    recordDir = mkdtempSync(join(tmpdir(), 'remote-remove-record-'))
+    initSessionAccounts({ file: () => join(recordDir, 'session-accounts.json'), primaryProfileId: () => 'profile-primary1', profileProviderId: () => PROVIDER_IDS[0] })
+    // A session on the machine through the helper: its tab saved, then closed
+    // with the session left running (the save's left-running list names it).
+    noteSavedSessions({ sessions: [{ id: 't1', label: 'Build', sessionType: 'ssh', remoteVia: 'helper', remoteDid: DID, provider: OTHER, providerAccountId: ACCOUNT }], activeSessionId: null, savedAt: 1 })
+    noteSavedSessions({ sessions: [], activeSessionId: null, savedAt: 2, detachedRemotes: [{ sessionId: 't1', mux: 'helper', did: DID, label: 'Build' }] })
+  })
+  afterEach(() => {
+    _resetSessionAccountsForTest()
+    rmSync(recordDir, { recursive: true, force: true })
+  })
+
+  /** The accounts in use, from what the page reads: the left-running list and the record. */
+  const inUse = (): string[] => [...accountsInUse({ leftRunning: [{ sessionId: 't1', label: 'Build', did: DID }], record: sessionAccountEntries() })]
+
+  /** A machine that answers a Remove's list and removal as a Linux host does. */
+  const answering = (): FakeSsh => new FakeSsh({
+    answer: (c) => c.script === 'list'
+      ? { stdout: `AICC-HASH ${c.values[0]} ok ${h.SHA}\n{"v":1,"sessions":[],"removed":0,"skipped":0}\n` }
+      : c.script === 'remove' ? { stdout: result(c.values[0], {}) } : { code: 1 },
+  })
+
+  it('the record names the session before a Remove, and its account is In use', () => {
+    expect(inUse()).toEqual([accountKeyOf(OTHER, ACCOUNT)])
+  })
+
+  it('Remove: the machine is off the list and its left-running session no longer counts its account', async () => {
+    h.ssh = answering()
+    register()
+    const r = await call(IPC.MACHINES_REMOTE_REMOVE, DID)
+    expect(r.ok, r.message).toBe(true)
+    expect((h.stored as { machines: unknown[] }).machines).toEqual([])
+    expect(sessionAccountEntries()).toEqual([])
+    expect(inUse()).toEqual([])
+  })
+
+  it('Remove anyway: the same, without reaching the machine', async () => {
+    register()
+    const r = await call(IPC.MACHINES_REMOTE_REMOVE, DID, { forget: true })
+    expect(r.ok, r.message).toBe(true)
+    expect(ssh.calls).toHaveLength(0)
+    expect(sessionAccountEntries()).toEqual([])
+    expect(inUse()).toEqual([])
+  })
+
+  it('a Remove that failed forgot nothing: the machine stays listed and the session still counts', async () => {
+    // The default fake refuses the connection: the answer says the machine did not answer, and offers Remove anyway.
+    register()
+    const r = await call(IPC.MACHINES_REMOTE_REMOVE, DID)
+    expect(r.ok).toBe(false)
+    expect((h.stored as { machines: unknown[] }).machines).toHaveLength(1)
+    expect(sessionAccountEntries()).toHaveLength(1)
+    expect(inUse()).toEqual([accountKeyOf(OTHER, ACCOUNT)])
+  })
+
+  it('another machine\'s session is not forgotten with this one\'s', async () => {
+    noteSavedSessions({ sessions: [{ id: 't2', label: 'Other', sessionType: 'ssh', remoteVia: 'helper', remoteDid: 'f'.repeat(32), provider: OTHER, providerAccountId: ACCOUNT }], activeSessionId: null, savedAt: 3 })
+    noteSavedSessions({ sessions: [], activeSessionId: null, savedAt: 4, detachedRemotes: [{ sessionId: 't2', mux: 'helper', did: 'f'.repeat(32), label: 'Other' }] })
+    register()
+    expect((await call(IPC.MACHINES_REMOTE_REMOVE, DID, { forget: true })).ok).toBe(true)
+    expect(sessionAccountEntries().map((e) => e.sessionId)).toEqual(['t2'])
+  })
+
+  // Lane L12a: the record goes in the machine list's `forgotten` hook, when
+  // the machine leaves the list, not on the door's answer. A Remove whose
+  // sign-outs outlive the door's wait (REMOTE_REMOVE_TIMEOUT_MS) gets "no
+  // answer" from the door and still forgets the machine when it ends.
+  it('a Remove that outlives the door\'s wait: the door says no answer, and when the Remove ends the machine is off the list and its session no longer counts', async () => {
+    h.ssh = answering()
+    register()
+    // The list's own Remove, held until the door has answered, then run as it is.
+    const original = RemoteMachines.prototype.remove
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    const late: { remove?: Promise<RemoteActionResult> } = {}
+    vi.spyOn(RemoteMachines.prototype, 'remove').mockImplementation(function (this: InstanceType<typeof RemoteMachines>, ...args: Parameters<typeof original>) {
+      late.remove = held.then(() => original.apply(this, args))
+      return late.remove
+    })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let answered: RemoteActionResult
+    try {
+      const asked = call(IPC.MACHINES_REMOTE_REMOVE, DID)
+      await vi.advanceTimersByTimeAsync(REMOTE_REMOVE_TIMEOUT_MS)
+      answered = await asked
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(answered).toEqual({ ok: false, message: MACHINES_NO_ANSWER })
+    // The Remove still runs: nothing is forgotten yet.
+    expect((h.stored as { machines: unknown[] }).machines).toHaveLength(1)
+    expect(inUse()).toEqual([accountKeyOf(OTHER, ACCOUNT)])
+    release()
+    const done = await late.remove!
+    expect(done.ok, done.message).toBe(true)
+    expect((h.stored as { machines: unknown[] }).machines).toEqual([])
+    expect(sessionAccountEntries()).toEqual([])
+    expect(inUse()).toEqual([])
   })
 })

@@ -15,7 +15,9 @@ import {
   resumedAfterLimit,
   hasActiveMonitors,
   hasClaudeInputChrome,
+  contentTailRange,
 } from '../../../../src/main/watchdog/patterns'
+import * as S from '../../shared/claude-screens'
 
 // Mirrors upstream claude-auto-retry's DEFAULT_OVERLOAD.patterns / DEFAULT_SAFEGUARD.patterns
 // (config.js) — colon-form only, so the transient parens-retry form never matches.
@@ -945,5 +947,167 @@ describe('the send gate on a Windows local tab: the ASCII prompt in its box (PR 
   it('a numbered Windows menu still reads as a menu', () => {
     const pane = ['Do you want to run this command?', '> 1. Yes', '  2. No', RULE, AUTO].join('\n')
     expect(canSendNow(pane)).toEqual({ ok: false, reason: 'menu' })
+  })
+})
+
+// 2.1.3-beta.31 lane L16g (aicc_planning #544 part 2): a tab started with
+// --agent. Claude Code 2.1.332 then draws the agent's name at the right end of
+// its input box's TOP border ("──── aicc-e2e-agent ─"); the bottom border stays
+// plain. The rows are lane L16's fixtures, one source with the screen reading's
+// own tests (tests/unit/shared/claude-screens.ts): the real screen of the remote
+// helper e2e job's linux-x64 leg, run 47954513018. The Watchdog took only a plain
+// rule as the box's top, so the draft under the named border read as a message
+// you sent, and the live box was not found.
+describe('a tab started with --agent: the input box\'s named top border (lane L16g)', () => {
+  const texts = (rows: readonly { text: string }[]): string[] => rows.map((r) => r.text)
+  const READY = texts(S.READY_AGENT_NAME_IN_TOP_BORDER)
+  const AT = READY.findIndex((r) => r.startsWith('❯'))
+  const NAMED_TOP = READY[AT - 1]
+  const BOTTOM = READY[AT + 1]
+  const AUTO = READY[AT + 2]
+  const box = (row = '❯ '): string[] => [NAMED_TOP, row, BOTTOM, AUTO]
+  const SENT = '❯ say hello'
+  const FLAG = '  ⎿  API Error: safeguards flagged this message (s32 flag w1)'
+  const ERR = `  ${String.fromCharCode(0x23bf)}  API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`
+  const OK = `${String.fromCharCode(0x25cf)} Done.`
+
+  // The fixtures end in 30 blank rows, and the send gate reads only the last 14 rows
+  // of a pane (SEND_GATE_TAIL_LINES) while the pane the Watchdog hands it never ends in
+  // blank rows (readPanePair trims them). So the gate is given the screen without
+  // them, the way the Watchdog reads it: the named top border, the prompt row, the
+  // bottom border and the footer. Whole, the gate would read blank rows only.
+  const shown = (rows: readonly { text: string }[]): string[] => texts(rows).slice(0, AT + 3)
+
+  it('the fixture: the named top border, a plain bottom border, the footer; its idle screen is sendable', () => {
+    expect(NAMED_TOP).toMatch(/^─{103} aicc-e2e-agent ─$/)
+    expect(BOTTOM).toBe('─'.repeat(120))
+    expect(AUTO).toMatch(/^ {2}⏵⏵ auto mode on/)
+    // What the gate is given holds the whole box, and what was cut is blank rows only.
+    const idle = shown(S.READY_AGENT_NAME_IN_TOP_BORDER)
+    expect(idle.slice(-14)).toEqual(expect.arrayContaining([NAMED_TOP, BOTTOM, AUTO]))
+    expect(READY.slice(AT + 3).every((r) => r.trim() === '')).toBe(true)
+    expect(canSendNow(idle.join('\n'))).toEqual({ ok: true })
+  })
+
+  it('the fixture\'s typed screen, the text at the prompt, refuses: a draft', () => {
+    const typed = shown(S.TYPED_AGENT_NAME_IN_TOP_BORDER)
+    expect(typed[AT - 1]).toBe(NAMED_TOP)
+    expect(typed[AT]).toMatch(/^❯\s+summarise the diff$/)
+    expect(canSendNow(typed.join('\n'))).toEqual({ ok: false, reason: 'draft' })
+  })
+
+  // The current turn (overload and safeguard): the row above a caret row.
+  it('a draft under the named top border is not a message you sent: the error above it stays live', () => {
+    expect(detectOverload([`❯ task`, ERR, ...box('❯ a draft')].join('\n'), OVERLOAD_PATTERNS)).toBe(true)
+    expect(detectOverload(['> task', ERR, ...box('> half a sentence')].join('\n'), OVERLOAD_PATTERNS)).toBe(true)
+    const SAFE = "  API Error: Fable 5's safeguards flagged this message (https://www.anthropic.com/legal/aup)."
+    expect(detectSafeguard([`❯ task`, SAFE, ...box('❯ a draft')].join('\n'), SAFEGUARD_PATTERNS)).toBe(true)
+  })
+
+  it('an error above a newer message you sent is still an earlier turn\'s', () => {
+    expect(detectOverload([`❯ task`, ERR, '❯ continue', OK, ...box()].join('\n'), OVERLOAD_PATTERNS)).toBe(false)
+  })
+
+  // The send gate: the live input box, found by its top border.
+  it('the message you sent above the empty prompt is not a draft: the retry may be typed', () => {
+    expect(canSendNow([SENT, FLAG, '', ...box()].join('\n'))).toEqual({ ok: true })
+    expect(canSendNow([SENT, FLAG, '', '❯ continue', FLAG, '', ...box()].join('\n'))).toEqual({ ok: true })
+  })
+
+  it('the Windows ASCII prompt with a draft in the box refuses', () => {
+    expect(canSendNow(['> s32 hello w1', FLAG, '', ...box('> zz draft c7 not sent')].join('\n'))).toEqual({ ok: false, reason: 'draft' })
+  })
+
+  it('a draft wrapped onto a second row of the box refuses', () => {
+    expect(canSendNow([NAMED_TOP, '❯ ', '  zz the draft', BOTTOM, AUTO].join('\n'))).toEqual({ ok: false, reason: 'draft' })
+    expect(canSendNow([SENT, FLAG, '', NAMED_TOP, '> ', '  zz the draft', BOTTOM, AUTO].join('\n'))).toEqual({ ok: false, reason: 'draft' })
+  })
+
+  it('a caret row right under a named top border, above the live box, is a prompt row, not a message you sent: it refuses', () => {
+    expect(canSendNow([NAMED_TOP, '❯ an old prompt row', BOTTOM, FLAG, '', ...box()].join('\n'))).toEqual({ ok: false, reason: 'draft' })
+  })
+
+  // The negative cases: the name is read only in the TOP border.
+  it('a name in the BOTTOM border is no bottom of the box: with no box read, the caret row above still refuses', () => {
+    const rows = texts(S.AGENT_NAME_IN_BOTTOM_BORDER)
+    const at = rows.findIndex((r) => r.startsWith('❯'))
+    expect(rows[at + 1]).toBe(NAMED_TOP)
+    const pane = [SENT, FLAG, '', rows[at - 1], rows[at], rows[at + 1], rows[at + 2]].join('\n')
+    expect(canSendNow(pane)).toEqual({ ok: false, reason: 'draft' })
+  })
+
+  it('a title set in the middle of a rule is no top border: the caret row under it is a message you sent', () => {
+    const titled = texts(S.TITLED_RULE_ABOVE_PICKER).find((r) => / Select model /.test(r))
+    expect(titled).toMatch(/^─+ Select model ─+$/)
+    expect(detectOverload([`❯ task`, ERR, titled as string, '❯ continue', OK, ...box()].join('\n'), OVERLOAD_PATTERNS)).toBe(false)
+  })
+})
+
+// Lane L16g, found on the way: the chrome walk. The Watchdog measures its windows
+// in content rows, stripping the furniture under the last of them (contentTailRange),
+// and trusts the /usage-credits companion only with nothing but furniture under it.
+// A plain top rule is furniture; the named one was not, so on a tab started with
+// --agent the window ended at the input box's top border, and a task list under a
+// live banner pushed the banner (or the working footer) out of the window.
+describe('a tab started with --agent: the named top border is furniture, as a plain one is (lane L16g)', () => {
+  const texts = (rows: readonly { text: string }[]): string[] => rows.map((r) => r.text)
+  const READY = texts(S.READY_AGENT_NAME_IN_TOP_BORDER)
+  const AT = READY.findIndex((r) => r.startsWith('❯'))
+  const NAMED_TOP = READY[AT - 1]
+  const BOTTOM = READY[AT + 1]
+  const AUTO = READY[AT + 2]
+  const box = (top = NAMED_TOP): string[] => [top, '❯ ', BOTTOM, AUTO]
+  const BANNER = "You've hit your session limit · resets 3pm (UTC)"
+  const TASKS = [
+    '  12 tasks (2 done, 1 in progress, 9 open)',
+    ...Array.from({ length: 9 }, (_, i) => `  □ task ${i + 1}`),
+    '   … +2 completed',
+    '  new task? /clear to save 300k tokens',
+  ]
+
+  it('the window over the fixture ends where it ends with a plain top border', () => {
+    const plain = [...READY.slice(0, AT - 1), BOTTOM, ...READY.slice(AT)]
+    expect(contentTailRange(plain, 12).end).toBe(AT - 3)
+    expect(contentTailRange(READY, 12).end).toBe(AT - 3)
+  })
+
+  it('a live limit banner behind a task list taller than the window is still found', () => {
+    expect(isRateLimited([BANNER, ...TASKS, ...box(BOTTOM)].join('\n'), [], TAIL)).toBe(true)
+    expect(isRateLimited([BANNER, ...TASKS, ...box()].join('\n'), [], TAIL)).toBe(true)
+  })
+
+  it('the working footer behind the same task list is still read', () => {
+    expect(isWorking(['✻ Cogitating… (12s · esc to interrupt)', ...TASKS, '', ...box()].join('\n'))).toBe(true)
+  })
+
+  it('the /usage-credits companion with only the box and its footer under it is trusted', () => {
+    // A notice in words the limit patterns do not know: only the backstop reads it.
+    const pane = ['Session paused · resets 3pm (UTC)', "  /usage-credits to finish what you're working on.", '', ...box()].join('\n')
+    expect(isRateLimited(pane, [], TAIL)).toBe(true)
+  })
+
+  // The negative cases: only the TOP border, right above the prompt row, is furniture.
+  it('a name in the BOTTOM border is not furniture: the window ends at it, as before', () => {
+    const rows = texts(S.AGENT_NAME_IN_BOTTOM_BORDER)
+    const at = rows.findIndex((r) => r.startsWith('❯'))
+    expect(rows[at + 1]).toBe(NAMED_TOP)
+    expect(contentTailRange(rows, 12).end).toBe(at + 2)
+  })
+
+  // The companion's liveness gate, on both kinds of top border: a stale notice with real
+  // work rendered under it (a resumed session's scrollback) is not live. Pinned here
+  // because nothing else tested that half of the backstop.
+  it('the same notice with real work under it is stale: the backstop does not trust it', () => {
+    const notice = ['Session paused · resets 3pm (UTC)', "  /usage-credits to finish what you're working on."]
+    expect(isRateLimited([...notice, '● unrelated work', ...box(BOTTOM)].join('\n'), [], TAIL)).toBe(false)
+    expect(isRateLimited([...notice, '● unrelated work', ...box()].join('\n'), [], TAIL)).toBe(false)
+    // furniture between the notice and the work, and under the work, does not hide the work
+    expect(isRateLimited([...notice, '', '● unrelated work', '  □ task 1', ...box()].join('\n'), [], TAIL)).toBe(false)
+  })
+
+  it('a row of that shape with no prompt row under it is output: a stale banner above the work stays out', () => {
+    const work = Array<string>(11).fill('● unrelated work')
+    const pane = [BANNER, ...work, NAMED_TOP, '', ...box(BOTTOM)].join('\n')
+    expect(isRateLimited(pane, [], TAIL)).toBe(false)
   })
 })

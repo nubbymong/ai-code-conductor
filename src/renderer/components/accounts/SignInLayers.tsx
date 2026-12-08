@@ -1,5 +1,5 @@
-// An open line's sign-in layers on the Accounts page
-// (nubbymong/aicc_planning#499): one row of the open part's form per layer,
+// An account's sign-in layers in the Accounts page's details bar
+// (nubbymong/aicc_planning#499): one row of the bar's form per layer,
 // named in the label track, with its state and its actions on one line.
 //  - The provider's own sign-in on this computer (the CLI's): its flow and
 //    Change for a profile (with the SSO browser beside it, where there is a
@@ -17,7 +17,7 @@
 //    every other line's claude.ai Sign in waits. An account's own choice of
 //    the in-app pane from before #439 is said, while Settings has none.
 // The setup token (#500) adds a row of its own after these; the page passes
-// it in (OpenPart's `tokenRow`), so this file does not change for it.
+// it in (the right bar's details, bar/AccountDetails.tsx), so this file does not change for it.
 import React, { useState } from 'react'
 import {
   AUTH_BROWSERS, AUTH_BROWSER_LABELS, CLI_AUTH_METHODS, CLI_AUTH_METHOD_LABELS, CLI_AUTH_METHOD_SHORT_LABELS, DEFAULT_AUTH_BROWSER,

@@ -180,19 +180,16 @@ describe('the 2.1.3-beta.28 changelog entry', () => {
   it('says the Accounts page\'s lines as the page draws them', () => {
     const open = line('On the Accounts page, lines open and close on their own')
     expect(open).toContain('any number can be open at once, and Escape closes the open line you are in')
-    const page = read('src/renderer/components/accounts/AccountsPage.tsx')
-    expect(page).toContain('const [chosen, setChosen] = useState<readonly string[] | undefined>')
-    expect(page).toContain("closest<HTMLElement>('[data-testid=\"accounts-row\"][data-open=\"true\"]')")
+    // The ledger's open lines, its 64 px shape, its Running row and its
+    // per-model caption went with the 2.1.3-beta.31 dashboard (#534: one 40 px
+    // line, the right bar): the released lines are held to their own words.
 
     const shape = line('Every closed line on the Accounts page has one shape')
     expect(shape).toContain('the name and plan, then the email and the account\'s roles, with the email shortened first when there is not room')
     expect(shape).toContain('How many tabs run on an account is on its open line, in a Running row.')
     expect(shape).toContain('A per-model limit at 90% or more is named in place of a reset time, for example Opus 92% used.')
-    expect(read('src/renderer/components/accounts/layout.ts')).toContain('export const LINE_HEIGHTS_PX: readonly number[] = [64]')
     // planning #518: the rule is the Machines page's too, so it moved to the shared row parts.
     expect(read('src/renderer/components/rows/layout.ts')).toContain("export const ROW_RULE = 'var(--border-strong)'")
-    expect(read('src/renderer/components/accounts/OpenPart.tsx')).toContain('<FormRow label="Running" testId="accounts-running-row">')
-    expect(read('src/renderer/components/accounts/UsageCell.tsx')).toContain('export const MODEL_SHOWN_FROM = 90')
 
     const estimate = line('A figure on the Accounts page that is an estimate is marked ~')
     expect(estimate).toContain('The open line\'s Readings row is now called Usage read.')
@@ -208,7 +205,10 @@ describe('the 2.1.3-beta.28 changelog entry', () => {
 
     const isolation = line('What account isolation changed for your sessions is now said once')
     expect(isolation).toContain('at the foot of the Accounts page behind What account isolation changed')
-    expect(read('src/renderer/components/settings/AccountIsolationNotice.tsx')).toContain('>What account isolation changed</button>')
+    // The source it described is gone: 2.1.3-beta.31 took the Accounts page's
+    // foot away (owner, 2026-12-08), and the list with it. The beta.28 entry
+    // stays as it shipped.
+    expect(read('src/renderer/components/settings/AccountIsolationNotice.tsx')).not.toContain('What account isolation changed</button>')
   })
 
   it('keeps to plain public words', () => {
@@ -224,10 +224,13 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
   it('no surface says one account line is the only one open', () => {
     for (const t of TIPS_LIBRARY) expect(JSON.stringify(t.variants), t.id).not.toMatch(/One line is open at a time/i)
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.accounts-page-line')!
-    expect(JSON.stringify(tip.variants)).toContain('Several lines can be open at once, and **Escape** closes the line you are in.')
+    // 2.1.3-beta.31 (planning #534): lines no longer open; a line opens the
+    // account's details in the right bar, and Escape closes them.
+    expect(JSON.stringify(tip.variants)).not.toContain('Several lines can be open at once')
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toMatch(/one line is open at a time/i)
     for (const file of ['src/renderer/training-steps.ts', 'README.md', 'docs/USER_GUIDE.md']) expect(read(file), file).not.toMatch(/one line is open at a time/i)
-    expect(read('docs/USER_GUIDE.md')).toContain('Lines open and close on their own, so several can be open at once, and Escape closes the one you are in.')
+    expect(read('docs/USER_GUIDE.md')).not.toContain('Lines open and close on their own')
+    expect(read('docs/USER_GUIDE.md')).toContain('Escape closes the details.')
   })
 
   it('the tip on Resuming sessions says an update with Save sessions asks nothing, as the setting\'s own help does', () => {
@@ -247,10 +250,13 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
     expect(flat(section('accounts'))).toContain('An update from 2.1.3-beta.27 or earlier still asks, once, as opening the app again does.')
   })
 
-  it('the README keeps both hand-merged lines: the update restore and the Usage heading', () => {
+  it('the README keeps both hand-merged lines: the update restore and the rate limit countdown', () => {
     const readme = read('README.md')
     expect(readme).toContain('On Windows they do survive an app update when you choose Save sessions: the new version reopens your tabs with nothing asked (no resume prompt, no account picker), and each restored tab takes over the same running session, with no resume, even a tab you open later.')
-    expect(readme).toContain('while Anthropic rate-limits those checks, the page\'s Usage heading counts down to the next one, once for the whole page.')
+    // 2.1.3-beta.31 (lane L11 fix round 1): the dashboard has no Usage
+    // heading; the countdown is a line under the page's contexts.
+    // beta31-release-copy.test.ts pins the new sentence.
+    expect(readme).toContain('while Anthropic rate-limits those checks, a line under the page\'s contexts counts down to the next one, once for the whole page.')
   })
 
   it('the Feature Guide says an update from beta.27 or earlier still asks once, and what each dialog line means', () => {

@@ -97,6 +97,12 @@ export interface LibraryRowsArgs {
   /** The label recorded at spawn for the session that owns a canvas, used only
    *  when the config id resolves to nothing. */
   spawnLabelOf?: (sessionId: string) => string | undefined
+  /** 2.1.3-beta.31 (planning #536, RC2; fix round 1, review MINOR): the review
+   *  ids of a canvas whose decision the app's record has not delivered to the
+   *  agent (canvas/decision-notices.ts undeliveredReviewsByCanvas). A round
+   *  with the agent whose review is one of these is worded by delivery: its
+   *  notes are not yet with the agent. Absent: worded by review state alone. */
+  undeliveredReviewsOf?: (canvasId: string) => ReadonlySet<string> | undefined
 }
 
 /** The rounds and notes on one canvas, or an empty snapshot. A canvas whose
@@ -143,12 +149,19 @@ function versionLabelOf(anchor: CanvasVersion): string {
  *
  * `owed` is absent when nothing is outstanding — not the empty string, so the
  * renderer never has to tell two spellings of "nothing" apart.
+ *
+ * 2.1.3-beta.31 (planning #536, RC2): "with the agent" comes from review
+ * state, and a submitted round whose decision never reached the agent is
+ * not with it. When the app's record still holds that round's decision
+ * undelivered (`undelivered`), the words say so: "N notes not yet with the
+ * agent", beside the notice that says why.
  */
 function owedFor(
   run: readonly CanvasVersion[],
   snapshot: ReviewSnapshot,
   runNotes: readonly Annotation[],
   runReviewIds: ReadonlySet<string>,
+  undelivered?: ReadonlySet<string>,
 ): { owed?: string; needsYou: boolean } {
   // Words the user started and never sent. Counted first because they are the
   // user's move whatever else the phase says.
@@ -161,7 +174,8 @@ function owedFor(
     const live = phase.openNotes + phase.addressedNotes
     // Outstanding, but NOT the user's move. An unsent draft of their own still
     // is, so the flag is reported honestly rather than forced to false here.
-    return { owed: `${live} ${live === 1 ? 'note' : 'notes'} with the agent`, needsYou: unsent > 0 }
+    const where = undelivered?.has(phase.reviewId) ? 'not yet with the agent' : 'with the agent'
+    return { owed: `${live} ${live === 1 ? 'note' : 'notes'} ${where}`, needsYou: unsent > 0 }
   }
   if (unsent > 0) return { owed: `${unsent} unsent ${unsent === 1 ? 'note' : 'notes'}`, needsYou: true }
   return { needsYou: false }
@@ -293,6 +307,7 @@ export function buildLibraryRows(args: LibraryRowsArgs): CanvasLibraryResult {
     const configName =
       (canvas.state.configId ? args.configNameOf?.(canvas.state.configId) : undefined) ??
       args.spawnLabelOf?.(canvas.state.sessionId)
+    const undelivered = args.undeliveredReviewsOf?.(canvas.state.canvasId)
 
     for (const run of artifactRuns(canvas.state.versions)) {
       const anchor = anchorOf(run)
@@ -307,7 +322,7 @@ export function buildLibraryRows(args: LibraryRowsArgs): CanvasLibraryResult {
       const completed = !!canvas.state.completed
       const packName = anchor.mode === 'uat' ? anchor.packName : undefined
       const title = packName ?? canvas.state.title ?? 'Untitled'
-      const { owed, needsYou } = owedFor(run, snapshot, runNotes, runReviewIds)
+      const { owed, needsYou } = owedFor(run, snapshot, runNotes, runReviewIds, undelivered)
       const row: CanvasLibraryRow = {
         canvasId: canvas.state.canvasId,
         anchorVersionId: anchor.id,

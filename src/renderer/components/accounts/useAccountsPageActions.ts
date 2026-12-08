@@ -6,10 +6,12 @@
 // provider registry's actions and the codexWeb store. The two dialogs a
 // registry account's actions open (Add account, Sign in again) are state
 // here, drawn by AccountsRoute.
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ACCOUNT_VIEWS_MAX, type AccountView as SavedView } from '../../../shared/account-views'
 import { canonicaliseEmail } from '../../../shared/account-chip-color'
 import { isAuthBrowser, type AuthBrowser, type CliAuthMethod } from '../../../shared/account-web-session'
-import type { AccountView, AccountsResult, PendingSetupView, ProviderId, SignInMethod } from '../../../shared/providers'
+import { defaultAccountName, type AccountDashboardFields } from '../../../shared/account-types'
+import type { AccountView, AccountsResult, AccountsSnapshot, IdentityView, PendingSetupView, ProviderId, SignInMethod } from '../../../shared/providers'
 import type { IdentityColorKey } from '../../../shared/identity-colors'
 import type { UsageSignInProblem } from '../../../shared/usage-types'
 import { useAddAccount } from '../../hooks/useAddAccount'
@@ -19,16 +21,17 @@ import { goToSession } from '../../lib/goToSession'
 import { useAccountProfilesStore } from '../../stores/accountProfilesStore'
 import { useCodexWebStore } from '../../stores/codexWebStore'
 import {
-  accountFailureText, accountForLegacyId, blockerSessions, managedListProviders, providerAccountActions, sessionTitle, signInCheckText,
-  unnamedHolders, useProviderAccountsStore,
+  accountFailureText, accountForLegacyId, blockerSessions, identityOf, managedListProviders, providerAccountActions, selectProviderAccounts,
+  sessionTitle, signInCheckText, unnamedHolders, useProviderAccountsStore,
 } from '../../stores/providerAccountsStore'
 import { useSessionStore } from '../../stores/sessionStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { formatSpawnError } from '../../utils/sessionLaunch'
-import type { UsageProviderFilter, UsageSortKey } from '../../utils/accountUsageGrid'
+import { accountsBridge } from './accountsApi'
+import { firstUnusedColour } from './dashboard'
 import type { AccountsPageSource } from './useAccountsPageData'
 import { PROFILES_PROVIDER } from './ledger'
-import type { AccountKey, AccountsPageActions, ActionResult, HoldingTab } from './model'
+import type { AccountKey, AccountsPageActions, ActionResult, AddChoice, HoldingTab } from './model'
 
 /** What the route draws over the page: a registry provider's Add account, or
  *  a registry account's Sign in again. */
@@ -74,10 +77,90 @@ function fromRegistry(r: AccountsResult, account?: AccountView, verb?: boolean):
   return verb && r.code === 'consumers' ? refusedFor(message, holders(r.sessions, r.unnamed)) : failed(message)
 }
 
+/** A colour chosen in the bar's add mode for a new Claude Code account,
+ *  kept until its sign-in gives it an email (its colour is keyed by it) or
+ *  the registry mirrors it with an identity. Lost with the window: the bar
+ *  names a colour the account then shows only once it is signed in. */
+const pendingColours = new Map<string, IdentityColorKey>()
+
+/** The bar's choices for an account a provider's own sign-in is adding
+ *  (AddProviderAccountDialog, which asks for a name and a colour again, or
+ *  links the account into an identity that is there): applied to the
+ *  account it adds (the one of that provider not there before), and only
+ *  where the dialog left its own defaults. `identities`: the identities there
+ *  before, so an account linked into one of them is left as the dialog made
+ *  it. `dialogColour`: the colour the dialog picks first (the same rule as
+ *  the bar's: the first no identity uses). */
+interface PendingAdd {
+  providerId: ProviderId
+  choice: AddChoice
+  before: ReadonlySet<string>
+  identities: ReadonlySet<string>
+  dialogColour: IdentityColorKey
+}
+
+/** Whether the dialog left the added account's name at its default: none,
+ *  main's default for it (the provider's name and the next number, given
+ *  when the name step was left empty), or marked as the default by main. */
+function nameLeftDefault(snap: AccountsSnapshot, added: AccountView, identity: IdentityView): boolean {
+  if ((added as AccountView & AccountDashboardFields).nameIsDefault === true) return true
+  const name = identity.friendlyName?.trim() ?? ''
+  if (!name) return true
+  const provider = snap.providers.find((p) => p.providerId === added.providerId)
+  if (!provider) return false
+  const others = snap.accounts
+    .filter((a) => a.providerId === added.providerId && a.id !== added.id)
+    .map((a) => snap.identities.find((i) => i.id === a.identityId)?.friendlyName ?? '')
+  return name === defaultAccountName(provider.displayName, others)
+}
+
+/** What the bar's choices change on the identity a provider's own sign-in
+ *  made for the added account: the name, unless the bar's is its own default
+ *  or the dialog was given one; the colour, unless the dialog was given one.
+ *  Null when there is nothing to change, or when the account was linked into
+ *  an identity that was there before (that identity is never renamed or
+ *  recoloured by an add). */
+export function addedIdentityPatch(
+  snap: AccountsSnapshot,
+  added: AccountView,
+  pending: Pick<PendingAdd, 'choice' | 'identities' | 'dialogColour'>,
+): { identityId: string; friendlyName?: string; colourKey?: IdentityColorKey } | null {
+  const identity = identityOf(snap, added)
+  if (!identity || pending.identities.has(identity.id)) return null
+  const patch: { identityId: string; friendlyName?: string; colourKey?: IdentityColorKey } = { identityId: identity.id }
+  const name = pending.choice.name.trim()
+  if (name && !pending.choice.nameIsDefault && name !== identity.friendlyName && nameLeftDefault(snap, added, identity)) patch.friendlyName = name
+  if (identity.colourKey === pending.dialogColour && pending.choice.colourKey !== identity.colourKey) patch.colourKey = pending.choice.colourKey
+  return patch.friendlyName !== undefined || patch.colourKey !== undefined ? patch : null
+}
+
+/** How long the bar's choices wait for the added account once its sign-in closes. */
+const PENDING_ADD_GRACE_MS = 10_000
+
+/** Mirror an identity colour to the email-keyed setting the chips read. */
+async function mirrorColour(email: string | null | undefined, colourKey: IdentityColorKey): Promise<void> {
+  if (!email) return
+  const overrides = useSettingsStore.getState().settings.accountColourOverrides
+  const k = canonicaliseEmail(email)
+  if (overrides?.[k] === colourKey) return
+  await useSettingsStore.getState().updateSettings({ accountColourOverrides: { ...(overrides ?? {}), [k]: colourKey } })
+}
+
+/** An account's throwaway mark, written through main. Null, or its reason. */
+async function writeThrowaway(key: Pick<AccountKey, 'source' | 'id'>, on: boolean, until?: string): Promise<string | null> {
+  const api = accountsBridge()
+  if (!api) return 'This build cannot keep a throwaway mark.'
+  const r = await api.setThrowaway(on
+    ? { source: key.source, id: key.id, throwaway: true, ...(until ? { throwawayUntil: until } : {}) }
+    : { source: key.source, id: key.id, throwaway: false })
+  return r.ok ? null : r.error
+}
+
 export function useAccountsPageActions(source: AccountsPageSource, nav: AccountsNavigation): { actions: AccountsPageActions; dialog: AccountsDialog | null; closeDialog: (which?: AccountsDialog) => void; openDialog: (d: AccountsDialog) => void } {
   const addProfile = useAddAccount()
   const reauth = useReauthAccount()
   const [dialog, setDialog] = useState<AccountsDialog | null>(null)
+  const pendingAdd = useRef<PendingAdd | null>(null)
   // The page's data hook hands over a new source (and the route may hand a
   // new navigation) on every render: read through refs, so the actions stay
   // one object for the page's life and a quiet re-read gives no line new
@@ -112,8 +195,66 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
     }
 
     return {
-      setSort: (sort: UsageSortKey) => { void useSettingsStore.getState().updateSettings({ accountUsageSort: sort }) },
-      setProvider: (filter: UsageProviderFilter) => { void useSettingsStore.getState().updateSettings({ accountUsageProvider: filter }) },
+      setContext: (context) => { void useSettingsStore.getState().updateSettings({ accountContext: context }) },
+
+      saveView: async (view: SavedView) => {
+        const views = src().data.views ?? []
+        const at = views.findIndex((v) => v.id === view.id)
+        if (at < 0 && views.length >= ACCOUNT_VIEWS_MAX) return `No more than ${ACCOUNT_VIEWS_MAX} views can be saved.`
+        const next = at < 0 ? [...views, view] : views.map((v, i) => (i === at ? view : v))
+        try { await useSettingsStore.getState().updateSettings({ accountViews: next }) } catch { return 'The view was not saved. Try again.' }
+        return null
+      },
+
+      deleteView: async (id) => {
+        const views = src().data.views ?? []
+        try { await useSettingsStore.getState().updateSettings({ accountViews: views.filter((v) => v.id !== id) }) } catch { return 'The view was not deleted. Try again.' }
+        return null
+      },
+
+      setThrowaway: async (key, on, until) => {
+        try {
+          const why = await writeThrowaway(key, on, until)
+          if (why) return why
+          if (key.source === 'profile') await listChanged()
+          else await useProviderAccountsStore.getState().hydrate()
+          return null
+        } catch { return 'That did not work; try again.' }
+      },
+
+      addWith: async (providerId, choice) => {
+        if (managedListProviders(snapshot()).some((p) => p.providerId === providerId)) {
+          // The provider's own sign-in, with its key-safe path
+          // (AddProviderAccountDialog): the bar's throwaway mark goes to the
+          // account it adds, and its name and colour where the dialog left
+          // its own defaults (addedIdentityPatch).
+          const snap = snapshot()
+          pendingAdd.current = {
+            providerId,
+            choice,
+            before: new Set(selectProviderAccounts(snap, providerId).map((a) => a.id)),
+            identities: new Set((snap?.identities ?? []).map((i) => i.id)),
+            dialogColour: firstUnusedColour(new Set((snap?.identities ?? []).map((i) => i.colourKey))),
+          }
+          setDialog({ kind: 'add', providerId })
+          return null
+        }
+        // A Claude Code profile: made with its name, then its sign-in tab.
+        // The bar's own default is left to main, which gives the account
+        // the default name and marks it as one (account-profiles.ts
+        // withDefaultName), so the details bar can ask for a better name.
+        let id: string
+        try {
+          id = (await addProfile(choice.nameIsDefault ? undefined : choice.name)).profile.id
+        } catch (err) {
+          return `The account was not added. ${formatSpawnError(err)}`
+        }
+        pendingColours.set(id, choice.colourKey)
+        if (choice.throwaway) await writeThrowaway({ source: 'profile', id }, true, choice.until).catch(() => null)
+        await listChanged().catch(() => {})
+        navRef.current.toSessions()
+        return null
+      },
 
       addAccount: (providerId) => {
         if (managedListProviders(snapshot()).some((p) => p.providerId === providerId)) { setDialog({ kind: 'add', providerId }); return }
@@ -156,6 +297,17 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
       }),
 
       rename: async (key, name) => {
+        // Through the identity when the account has one: the registry's
+        // name, written through to a mirrored profile.
+        const a = registryOf(key)
+        const identity = a ? identityOf(snapshot(), a) : undefined
+        if (identity) {
+          const r = await providerAccountActions.updateIdentity({ identityId: identity.id, friendlyName: name || null })
+          if (!r.ok) return r.message
+          if (key.source === 'profile') await useAccountProfilesStore.getState().hydrate()
+          return null
+        }
+        if (key.source === 'registry') return 'This account has no name to change yet.'
         const res = await window.electronAPI.accountProfiles.rename(key.id, name)
         // Nothing changed on a refusal: the editor shows main's reason.
         if (res && res.ok === false) return res.error || 'That did not work.'
@@ -164,10 +316,20 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
       },
 
       recolour: async (key, colourKey: IdentityColorKey) => {
+        const a = registryOf(key)
+        const identity = a ? identityOf(snapshot(), a) : undefined
+        if (identity) {
+          const r = await providerAccountActions.updateIdentity({ identityId: identity.id, colourKey })
+          if (!r.ok) return r.message
+          // A mirrored profile's chips read the email-keyed setting too.
+          if (key.source === 'profile') await mirrorColour(profileOf(key.id)?.accountEmail, colourKey)
+          return null
+        }
+        if (key.source === 'registry') return 'This account has no colour to change yet.'
         const email = profileOf(key.id)?.accountEmail
-        if (!email) return null
-        const overrides = useSettingsStore.getState().settings.accountColourOverrides
-        await useSettingsStore.getState().updateSettings({ accountColourOverrides: { ...(overrides ?? {}), [canonicaliseEmail(email)]: colourKey } })
+        // No email yet (its sign-in is not done): kept until it has one.
+        if (!email) { pendingColours.set(key.id, colourKey); return null }
+        await mirrorColour(email, colourKey)
         return null
       },
 
@@ -300,6 +462,40 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
       reload,
     }
   }, [addProfile, reauth])
+
+  // The bar's choices reach the account a provider's own sign-in added.
+  const snap = useProviderAccountsStore((s) => s.snapshot)
+  useEffect(() => {
+    const p = pendingAdd.current
+    if (!p || !snap) return
+    const added = selectProviderAccounts(snap, p.providerId).find((a) => !p.before.has(a.id))
+    if (!added) return
+    pendingAdd.current = null
+    void (async () => {
+      const patch = addedIdentityPatch(snap, added, p)
+      if (patch) await providerAccountActions.updateIdentity(patch).catch(() => null)
+      if (p.choice.throwaway) await writeThrowaway({ source: 'registry', id: added.id }, true, p.choice.until).catch(() => null)
+      await useProviderAccountsStore.getState().hydrate().catch(() => {})
+    })()
+  }, [snap])
+  // A sign-in left without adding an account: its choices are forgotten
+  // (after a moment, for the list's answer to the account it did add).
+  useEffect(() => {
+    if (dialog || !pendingAdd.current) return
+    const t = setTimeout(() => { pendingAdd.current = null }, PENDING_ADD_GRACE_MS)
+    return () => clearTimeout(t)
+  }, [dialog])
+  // A new Claude Code account's colour, once its sign-in gives it an email.
+  const profiles = source.data.profiles.list
+  useEffect(() => {
+    if (!profiles || pendingColours.size === 0) return
+    for (const p of profiles) {
+      const colour = pendingColours.get(p.id)
+      if (!colour || !p.accountEmail) continue
+      pendingColours.delete(p.id)
+      void mirrorColour(p.accountEmail, colour).catch(() => {})
+    }
+  }, [profiles])
 
   return { actions, dialog, closeDialog, openDialog: setDialog }
 }

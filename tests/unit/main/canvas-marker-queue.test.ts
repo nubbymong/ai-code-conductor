@@ -468,6 +468,37 @@ describe('the cap', () => {
     expect(written[0].line).toBe('m3')
     expect(written[written.length - 1].line).toBe(`m${MARKER_QUEUE_MAX + 2}`)
   })
+
+  // 2.1.3-beta.31 fix round 1 (planning #536, review MINOR): a dropped marker
+  // is told, oldest first, with its canvas, so its decision is kept with a
+  // reason and handed on again (canvas-marker-delivery.ts). Mutant: drop it
+  // silently (no overflowed call).
+  it('tells each marker it drops, the oldest first, with its canvas; a report that throws breaks nothing', () => {
+    const dropped: Array<[string, string, string | undefined]> = []
+    const out: string[] = []
+    const q = new CanvasMarkerQueue({
+      write: (_s, line) => { out.push(line) },
+      setTimer: () => () => {},
+      overflowed: (sessionId, line, canvasId) => {
+        dropped.push([sessionId, line, canvasId])
+        if (dropped.length === 2) throw new Error('the report broke')
+      },
+    })
+    q.noteHookEvent(SID, 'UserPromptSubmit')
+    for (let i = 0; i < MARKER_QUEUE_MAX + 3; i++) q.deliver(SID, `m${i}`, i === 0 ? 'c1' : undefined)
+    expect(dropped).toEqual([[SID, 'm0', 'c1'], [SID, 'm1', undefined], [SID, 'm2', undefined]])
+    expect(q.pendingCount(SID)).toBe(MARKER_QUEUE_MAX)
+  })
+
+  it('tells the marker a hold again pushes out', () => {
+    const dropped: string[] = []
+    const q = new CanvasMarkerQueue({ write: () => {}, setTimer: () => () => {}, overflowed: (_s, line) => { dropped.push(line) } })
+    q.noteHookEvent(SID, 'UserPromptSubmit')
+    for (let i = 0; i < MARKER_QUEUE_MAX; i++) q.deliver(SID, `Review #${i}`)
+    expect(dropped).toEqual([])
+    expect(q.holdAgain(SID, APPROVAL)).toBe(true)
+    expect(dropped).toHaveLength(1)
+  })
 })
 
 // ── Repetition must not evict the thing this module exists to save ──────────
@@ -845,6 +876,36 @@ describe('an agent\'s tool calls do not hold a decision after the main agent\'s 
     q.noteHookEvent(SID, 'SessionStart')
     q.noteHookEvent(SID, 'UserPromptSubmit')
     expect(reopened()).toHaveLength(1)
+  })
+
+  // 2.1.3-beta.31 (aicc_planning#536, plan section 3.4, RC5): a lost
+  // PostToolUse of the main agent's Agent call and a lost Stop left the
+  // open-call count up with no end, so a background agent's tool calls held
+  // a decision for good. The fallback bound now resets it (red before: the
+  // second decision was never handed on).
+  it('a lost PostToolUse and a lost Stop: the fallback bound resets the open agent calls, so a background agent no longer holds the next decision', () => {
+    const q = realClockQueue()
+    q.noteHookEvent(SID, 'UserPromptSubmit')
+    q.noteHookEvent(SID, 'PreToolUse', { toolName: 'Agent' })
+    expect(q.deliver(SID, APPROVAL)).toBe('queued')
+    // The call's PostToolUse and the turn's Stop are lost; the stream goes silent.
+    vi.advanceTimersByTime(MARKER_FALLBACK_FLUSH_MS + 1)
+    expect(written).toEqual([{ sessionId: SID, line: APPROVAL }])
+    // A background agent keeps working: its calls neither open the turn nor hold the next decision.
+    q.noteHookEvent(SID, 'PreToolUse', { ...BG_AGENT, toolName: 'Read' })
+    expect(q.isTurnOpen(SID)).toBe(false)
+    expect(q.deliver(SID, REVIEW)).toBe('sent')
+    expect(written).toEqual([{ sessionId: SID, line: APPROVAL }, { sessionId: SID, line: REVIEW }])
+  })
+
+  it('SessionStart resets the open agent calls too', () => {
+    const q = realClockQueue()
+    q.noteHookEvent(SID, 'UserPromptSubmit')
+    q.noteHookEvent(SID, 'PreToolUse', { toolName: 'Agent' })
+    q.noteHookEvent(SID, 'SessionStart')
+    q.noteHookEvent(SID, 'PreToolUse', { ...BG_AGENT, toolName: 'Read' })
+    expect(q.isTurnOpen(SID)).toBe(false)
+    expect(q.deliver(SID, REVIEW)).toBe('sent')
   })
 })
 

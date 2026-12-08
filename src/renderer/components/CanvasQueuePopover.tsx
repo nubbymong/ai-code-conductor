@@ -16,6 +16,8 @@ import {
 import { useCanvasTotalsStore, type CanvasQueueRow } from '../stores/canvasTotalsStore'
 import { useArmedConfirm } from '../hooks/useArmedConfirm'
 import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
+import { useCanvasDecisionNotices } from '../stores/canvasDecisionNoticeStore'
+import { readResumeWarning } from '../lib/resumeWarning'
 import type { ResumableRow } from '../../shared/canvas'
 
 /**
@@ -57,6 +59,14 @@ export default function CanvasQueuePopover({ sessionId, onClose }: Props) {
   // #456: the confirm swaps into the Dismiss button's footprint, so a
   // double-click would otherwise arm and fire in one gesture.
   const dismissConfirm = useArmedConfirm(confirmingDismiss)
+  // 2.1.3-beta.31 (planning #536 fix 3; fix round 1, review MAJOR 4): Resume
+  // warns here as it does on the canvas front page, while this tab has a
+  // canvas in flight or a decision that has not reached its agent: the
+  // conversation running here has not seen the picked canvas. Resume anyway
+  // (behind the same double-click guard) or Cancel.
+  const decisionNotices = useCanvasDecisionNotices(sessionId)
+  const [resumeWarn, setResumeWarn] = useState<{ canvasId: string; text: string } | null>(null)
+  const resumeConfirm = useArmedConfirm(resumeWarn?.canvasId ?? null)
 
   // Re-read the tiles at CLICK time, not at list time: main applies the same
   // liveness rule on both calls and the truth may have changed in between.
@@ -67,6 +77,7 @@ export default function CanvasQueuePopover({ sessionId, onClose }: Props) {
 
   const onResume = useCallback(
     async (row: ResumableRow) => {
+      setResumeWarn(null)
       setBusy(row.canvasId)
       setError(null)
       const res = await resumeCanvas(sessionId, row, openTiles())
@@ -86,6 +97,21 @@ export default function CanvasQueuePopover({ sessionId, onClose }: Props) {
       setBusy(null)
     },
     [sessionId, openTiles, refreshTotals, onClose],
+  )
+
+  /** Resume asked: the warning first when anything is in flight here. */
+  const askResume = useCallback(
+    async (row: ResumableRow) => {
+      setError(null)
+      const text = await readResumeWarning(sessionId, row.title, decisionNotices.length)
+      if (text) {
+        setConfirmingDismiss(null)
+        setResumeWarn({ canvasId: row.canvasId, text })
+        return
+      }
+      await onResume(row)
+    },
+    [sessionId, decisionNotices.length, onResume],
   )
 
   const onDismiss = useCallback(
@@ -248,16 +274,41 @@ export default function CanvasQueuePopover({ sessionId, onClose }: Props) {
                     {row.configName ? ` · ${row.configName}` : ''}
                   </div>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => void onResume(row)}
-                      disabled={busy !== null}
-                      data-testid="canvas-queue-resume-action"
-                      className="cqp-resume-btn rounded px-2 py-1 text-[11px] font-semibold focus-ring disabled:opacity-50"
-                      title="Take this canvas over in this session, with its versions and notes"
-                    >
-                      {busy === row.canvasId && confirmingDismiss !== row.canvasId ? 'Resuming…' : 'Resume'}
-                    </button>
+                    {resumeWarn?.canvasId === row.canvasId ? (
+                      <>
+                        <button
+                          type="button"
+                          ref={resumeConfirm.confirmRef}
+                          onClick={resumeConfirm.guarded(() => void onResume(row))}
+                          disabled={busy !== null}
+                          data-testid="canvas-queue-resume-anyway"
+                          className="cqp-resume-btn rounded px-2 py-1 text-[11px] font-semibold focus-ring disabled:opacity-50"
+                          title="Take this canvas over in this session all the same"
+                        >
+                          {busy === row.canvasId ? 'Resuming…' : 'Resume anyway'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setResumeWarn(null)}
+                          disabled={busy !== null}
+                          data-testid="canvas-queue-resume-cancel"
+                          className="cqp-dismiss-btn rounded px-2 py-1 text-[11px] focus-ring disabled:opacity-50"
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void askResume(row)}
+                        disabled={busy !== null}
+                        data-testid="canvas-queue-resume-action"
+                        className="cqp-resume-btn rounded px-2 py-1 text-[11px] font-semibold focus-ring disabled:opacity-50"
+                        title="Take this canvas over in this session, with its versions and notes"
+                      >
+                        {busy === row.canvasId && confirmingDismiss !== row.canvasId ? 'Resuming…' : 'Resume'}
+                      </button>
+                    )}
                     {confirmingDismiss === row.canvasId ? (
                       <button
                         type="button"
@@ -273,7 +324,7 @@ export default function CanvasQueuePopover({ sessionId, onClose }: Props) {
                     ) : (
                       <button
                         type="button"
-                        onClick={() => { setConfirmingDismiss(row.canvasId); setError(null) }}
+                        onClick={() => { setConfirmingDismiss(row.canvasId); setResumeWarn(null); setError(null) }}
                         disabled={busy !== null}
                         data-testid="canvas-queue-dismiss"
                         className="cqp-dismiss-btn rounded px-2 py-1 text-[11px] focus-ring disabled:opacity-50"
@@ -283,6 +334,11 @@ export default function CanvasQueuePopover({ sessionId, onClose }: Props) {
                       </button>
                     )}
                   </div>
+                  {resumeWarn?.canvasId === row.canvasId && (
+                    <p className="m-0 mt-1.5 text-[10.5px]" style={{ color: 'var(--text-secondary)' }} role="alert" data-testid="canvas-queue-resume-warning">
+                      {resumeWarn.text}
+                    </p>
+                  )}
                 </div>
               ))}
             </div>

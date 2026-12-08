@@ -125,8 +125,9 @@ describe('the status strip decides each rate-limit window from its own field', (
     helperTab({ usageBuckets: [] })
     draw()
     expect([...pending()].map((p) => p.getAttribute('title'))).toEqual([
-      `5h window ${String.fromCharCode(0x2014)} waiting for the status line`,
-      `Weekly window ${String.fromCharCode(0x2014)} waiting for the status line`,
+      // planning #533 (L5.5): the words claim no wait for the status line.
+      `5h window ${String.fromCharCode(0x2014)} no reading yet; it shows once the session reports one`,
+      `Weekly window ${String.fromCharCode(0x2014)} no reading yet; it shows once the session reports one`,
     ])
     expect(notReported()).toBeNull()
   })

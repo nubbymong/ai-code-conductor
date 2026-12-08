@@ -497,10 +497,11 @@ export const BASH_MODE: Row[] = [...HISTORY, rule(), plain('!'), rule(), plain('
 /** A prompt row with a top border and no bottom border in reach. */
 export const NO_BOTTOM_BORDER: Row[] = [...HISTORY, rule(), plain(POINTER), plain('  ? for shortcuts')]
 
-/** A prompt box with more rows under it than any footer has. */
+/** A prompt box with more rows under it than any footer has (2.1.3-beta.31:
+ *  the bound is 32 rows, src/shared/claude-screen.ts MAX_FOOTER_ROWS). */
 export const TALL_TAIL: Row[] = [
   rule(), plain(POINTER), rule(),
-  ...Array.from({ length: 13 }, (_, i) => plain(`  line ${i + 1} of some output`)),
+  ...Array.from({ length: 33 }, (_, i) => plain(`  line ${i + 1} of some output`)),
 ]
 
 /** The shell after Claude Code exited. */
@@ -527,4 +528,101 @@ export const SCROLLED_BACK_UNDER_STATUS_BAR: Row[] = [
   plain(`${BULLET} Done. hello.sh prints "hello".` + ' '.repeat(60) + '[42/1300]'),
   rule(), plain(POINTER), rule(), STATUS, MODE_ROW,
   ...HISTORY,
+]
+
+// aicc_planning #544 part 2 (2.1.3-beta.31, lane L16.4): the warning Claude
+// Code 2.1.332 shows before a session that loads
+// --dangerously-load-development-channels (its DevChannelsDialog: a dialog
+// titled in the error colour, two lines of text, the channels dim, and a
+// confirm whose options are "I am using this for local development" and
+// "Exit"). A typed digit, y or Enter there chooses an option, so nothing the
+// app types may reach it.
+const DEV_CHANNELS_TEXT: Row[] = [
+  plain(' WARNING: Loading development channels'),
+  plain(''),
+  plain(' --dangerously-load-development-channels is for local channel development only. Do not use this option to run channels you'),
+  plain(' have downloaded off the internet.'),
+  plain(' Please use --channels to run a list of approved channels.'),
+  dim(' Channels: server:agent-orchestration'),
+  plain(''),
+]
+
+/** The warning as it starts the session: no prompt box yet. */
+export const DEV_CHANNELS_WARNING: Row[] = [
+  rule(),
+  ...DEV_CHANNELS_TEXT,
+  plain(` ${POINTER} 1. I am using this for local development`),
+  dim('   2. Exit'),
+  plain(''),
+  plain(` Enter to confirm ${DOT} Esc to cancel`),
+  ...blank(6),
+]
+
+/** The same with no key hint, under an earlier frame's prompt box (a resume,
+ *  or a redraw that left the old box in view). */
+export const DEV_CHANNELS_WARNING_UNDER_OLD_PROMPT: Row[] = [
+  ...HISTORY,
+  rule(), plain(POINTER), rule(), STATUS,
+  ...DEV_CHANNELS_TEXT,
+  plain(` ${POINTER} 1. I am using this for local development`),
+  dim('   2. Exit'),
+]
+
+/** In screen-reader mode the confirm is a y/n question with its own input
+ *  row: no pointer, no key hint. Under an earlier frame's prompt box. */
+export const DEV_CHANNELS_WARNING_SCREEN_READER_UNDER_OLD_PROMPT: Row[] = [
+  ...HISTORY,
+  rule(), plain(POINTER), rule(), STATUS,
+  ...DEV_CHANNELS_TEXT,
+  plain('y. I am using this for local development'),
+  plain('n. Exit'),
+  plain('Enter y/n: '),
+]
+
+// aicc_planning #544 part 2 (2.1.3-beta.31, lane L16, review recheck): a
+// session started with --agent, as Claude Code 2.1.332 drew its first screen
+// on the remote helper e2e job's linux-x64 leg (run 47954513018, the extra
+// arguments check's agent-first-screen reading, 120 columns by 40 rows),
+// row for row: the agent's name at the right end of the prompt box's top
+// border, the bottom border plain. It read as no prompt box, so every prompt
+// button's Send, every Announce and every canvas marker was held back there.
+const AGENT_NAME = 'aicc-e2e-agent'
+const AGENT_WELCOME: Row[] = [
+  plain('rc file: hello from ~/.bashrc'),
+  plain(' \u2590\u259b\u2588\u2588\u2588\u259b\u2588   Claude Code v2.1.332'),
+  plain(`\u259d\u259c\u2588\u2588\u2588\u2588\u2588\u2588\u2580  Opus 5.5 ${DOT} API Usage Billing`),
+  plain(` \u259d\u259d   \u259d\u259d   @${AGENT_NAME} ${DOT} ~/aicc-extra-args.VuaAP4Vf/project`),
+  ...blank(2),
+]
+/** The top border with the agent's name, as measured: 103 rules, the name, one rule. */
+const AGENT_TOP = plain(`${H.repeat(103)} ${AGENT_NAME} ${H}`)
+const AUTO_MODE_ROW = plain(`  ${MODE} auto mode on (shift+tab to cycle)`)
+
+/** The ready, empty prompt of a session started with --agent. */
+export const READY_AGENT_NAME_IN_TOP_BORDER: Row[] = [
+  ...AGENT_WELCOME, AGENT_TOP, plain(POINTER), rule(120), AUTO_MODE_ROW, ...blank(30),
+]
+
+/** The same with the user's text at the prompt. */
+export const TYPED_AGENT_NAME_IN_TOP_BORDER: Row[] = [
+  ...AGENT_WELCOME, AGENT_TOP, plain(`${POINTER}${NB}summarise the diff`), rule(120), AUTO_MODE_ROW, ...blank(30),
+]
+
+/** A name at the right end of the BOTTOM border: not a prompt box (only the
+ *  top border carries one). */
+export const AGENT_NAME_IN_BOTTOM_BORDER: Row[] = [
+  ...AGENT_WELCOME, rule(120), plain(POINTER), plain(`${H.repeat(103)} ${AGENT_NAME} ${H}`), AUTO_MODE_ROW, ...blank(30),
+]
+
+/** A title set in the middle of a rule, above a picker with no key hint and
+ *  a plain rule under it: not a prompt box (a name is read only at the top
+ *  border's right end). */
+export const TITLED_RULE_ABOVE_PICKER: Row[] = [
+  ...HISTORY,
+  plain(`${H.repeat(50)} Select model ${H.repeat(50)}`),
+  plain(`${POINTER} 1. Default (recommended)`),
+  plain('  2. Opus'),
+  rule(),
+  SHORTCUTS,
+  ...blank(6),
 ]

@@ -21,7 +21,10 @@
 //! (`pty::merge_env`), since a Windows host has no login shell to build one.
 //! With it, and only with it, `pathFirst`: 1 to `MAX_PATH_FIRST` absolute
 //! folders, each with no `;`, `"` or NUL, put in that order in front of the
-//! holder's own Path.
+//! holder's own Path. From 2.1.3-beta.31 (planning #536, plan step L13.2) a
+//! `term.launch` may carry `inbox`, `true` alone, on every system: the
+//! session keeps the canvas decisions the app gives it (`inbox.rs`), and a
+//! put for a session whose launch did not ask is `bad-field`.
 //!
 //! `hook.event` is allowed only once `hooks` is acked: one hook event of the
 //! session, of a kind the session takes, its payload a JSON object of at most
@@ -149,6 +152,9 @@ pub struct Launch {
     /// it, holding the folders to put in front of its Path (empty: none).
     /// None: `env` is the whole environment, as before.
     pub own_env: Option<Vec<String>>,
+    /// The launch asked for the session's inbox (`inbox`, from
+    /// 2.1.3-beta.31; `inbox.rs`).
+    pub inbox: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -165,7 +171,10 @@ pub enum Request {
     End { id: u64 },
     /// One hook event: its kind, and its payload, a JSON object of `bytes`
     /// as compact JSON (measured once, here).
-    HookEvent { id: u64, kind: String, payload: Value, bytes: usize },
+    /// `spent` (from 2.1.3-beta.31, plan step L13.4): the milliseconds the
+    /// hook mode had used when it sent the event, its tries at the door
+    /// included; it sends it only to a holder that offers `inbox`.
+    HookEvent { id: u64, kind: String, payload: Value, bytes: usize, spent: Option<u64> },
     /// A tool stream begins: the sender's number for it.
     McpOpen { stream: u64 },
     /// One JSON-RPC message on a tool stream, a JSON object or array of
@@ -199,7 +208,7 @@ type Fields = (&'static [&'static str], &'static [&'static str]);
 
 /// The types an app may send once `local` is acked, and their fields.
 const LOCAL_TYPES: [(&str, Fields); 5] = [
-    ("term.launch", (&["t", "id", "argv", "cwd", "env", "cols", "rows"], &["line", "conpty", "hookKinds", "appPid", "wayland", "envBase", "pathFirst"])),
+    ("term.launch", (&["t", "id", "argv", "cwd", "env", "cols", "rows"], &["line", "conpty", "hookKinds", "appPid", "wayland", "envBase", "pathFirst", "inbox"])),
     ("term.attach", (&["t", "id", "from"], &["appPid"])),
     ("term.resize", (&["t", "id", "cols", "rows"], &[])),
     ("term.detach", (&["t", "id"], &[])),
@@ -210,7 +219,7 @@ const LOCAL_TYPES: [(&str, Fields); 5] = [
 const CORE_TYPES: [(&str, Fields); 1] = [("ping", (&["t", "id"], &[]))];
 
 /// The types a connection may send once `hooks` is acked.
-const HOOK_TYPES: [(&str, Fields); 1] = [("hook.event", (&["t", "id", "kind", "payload"], &[]))];
+const HOOK_TYPES: [(&str, Fields); 1] = [("hook.event", (&["t", "id", "kind", "payload"], &["spent"]))];
 
 /// The types a connection may send once `screen` is acked.
 const SCREEN_TYPES: [(&str, Fields); 2] = [("screen.read", (&["t", "id"], &[])), ("screen.tail", (&["t", "id", "count"], &[]))];
@@ -380,7 +389,13 @@ pub fn parse_launch(v: &Value, id: u64) -> Result<Launch, Refusal> {
         None => false,
     };
     let own_env = parse_own_env(v, re)?;
-    Ok(Launch { id, argv, cwd: cwd.to_string(), env, size, line, conpty, hook_kinds, app_pid, wayland, own_env })
+    // `inbox` (from 2.1.3-beta.31): `true` alone, on every system.
+    let inbox = match v.get("inbox") {
+        None => false,
+        Some(Value::Bool(true)) => true,
+        Some(_) => return refuse(CODE_BAD_FIELD, re, "inbox must be true, or left out"),
+    };
+    Ok(Launch { id, argv, cwd: cwd.to_string(), env, size, line, conpty, hook_kinds, app_pid, wayland, own_env, inbox })
 }
 
 /// `envBase` and `pathFirst` (from 2.1.3-beta.30, plan step L4.7, ADR-030
@@ -606,7 +621,15 @@ fn parse_hook_event(v: &Value, id: u64, declared: Option<&[String]>) -> Result<R
     if payload.get("hook_event_name").and_then(Value::as_str) != Some(kind.as_str()) {
         return refuse(CODE_BAD_FIELD, re, "payload.hook_event_name must be the event's kind");
     }
-    Ok(Request::HookEvent { id, kind, payload: payload.clone(), bytes })
+    // `spent` (from 2.1.3-beta.31): a whole number up to 2^53 - 1, or left out.
+    let spent = match v.get("spent") {
+        None => None,
+        Some(s) => match s.as_u64() {
+            Some(ms) if ms <= MAX_SAFE_INTEGER => Some(ms),
+            _ => return refuse(CODE_BAD_FIELD, re, "spent must be a whole number of milliseconds up to 2^53 - 1"),
+        },
+    };
+    Ok(Request::HookEvent { id, kind, payload: payload.clone(), bytes, spent })
 }
 
 /// Check a `status.set` (its keys already checked): `payload` an object of
@@ -893,6 +916,25 @@ mod tests {
         assert_eq!(code(&launch_with(&p, "\"wayland\":true,\"wayland\":true")), CODE_BAD_FIELD, "given twice");
     }
 
+    /// `inbox` (2.1.3-beta.31, planning #536): a launch asks for the
+    /// session's inbox with `true` and nothing else, on every system; an
+    /// attach may not carry it.
+    #[test]
+    fn the_inbox_is_asked_for_with_true_on_every_system() {
+        let p = format!("[\"{PROGRAM}\"]");
+        let asked = |text: &str| match parsed(text).unwrap() {
+            Request::Launch(l) => l.inbox,
+            other => panic!("{other:?}"),
+        };
+        assert!(!asked(&launch(&p, "{}")), "a launch without it asks for nothing");
+        assert!(asked(&launch_with(&p, "\"inbox\":true")));
+        for bad in ["false", "1", "\"true\"", "null", "{}", "[]"] {
+            assert_eq!(code(&launch_with(&p, &format!("\"inbox\":{bad}"))), CODE_BAD_FIELD, "inbox {bad}");
+        }
+        assert_eq!(code(&launch_with(&p, "\"inbox\":true,\"inbox\":true")), CODE_BAD_FIELD, "given twice");
+        assert_eq!(code("{\"t\":\"term.attach\",\"id\":6,\"from\":10,\"inbox\":true}"), CODE_BAD_FIELD, "a launch's field on an attach");
+    }
+
     #[test]
     fn an_exact_command_line_and_the_bundled_conpty_are_for_windows_only() {
         let p = format!("[\"{PROGRAM}\"]");
@@ -1061,13 +1103,31 @@ mod tests {
         format!("{{\"t\":\"hook.event\",\"id\":2,\"kind\":\"{kind}\",\"payload\":{payload}}}")
     }
 
+    /// `spent` (2.1.3-beta.31, plan step L13.4): a whole number of
+    /// milliseconds up to 2^53 - 1, or left out; anything else is `bad-field`.
+    #[test]
+    fn a_hook_event_may_say_what_its_hook_mode_spent() {
+        let with = |spent: &str| format!("{{\"t\":\"hook.event\",\"id\":4,\"kind\":\"Stop\",\"payload\":{{\"hook_event_name\":\"Stop\"}},\"spent\":{spent}}}");
+        for (text, want) in [("0", 0u64), ("1873", 1873), ("9007199254740991", MAX_SAFE_INTEGER)] {
+            match hook(&with(text)).unwrap() {
+                Request::HookEvent { spent, .. } => assert_eq!(spent, Some(want), "{text}"),
+                other => panic!("{other:?}"),
+            }
+        }
+        for bad in ["-1", "1.5", "\"12\"", "null", "9007199254740992", "true"] {
+            assert_eq!(hook(&with(bad)).unwrap_err().code, CODE_BAD_FIELD, "spent {bad}");
+        }
+        let twice = "{\"t\":\"hook.event\",\"id\":4,\"kind\":\"Stop\",\"payload\":{\"hook_event_name\":\"Stop\"},\"spent\":1,\"spent\":2}";
+        assert_eq!(hook(twice).unwrap_err().code, CODE_BAD_FIELD);
+    }
+
     #[test]
     fn a_hook_event_reads_with_its_kind_and_payload_once_hooks_is_acked() {
         for kind in HOOK_KINDS {
             let text = format!("{{\"t\":\"hook.event\",\"id\":4,\"kind\":\"{kind}\",\"payload\":{{\"hook_event_name\":\"{kind}\",\"n\":1}}}}");
             match hook(&text).unwrap() {
-                Request::HookEvent { id, kind: k, payload, bytes } => {
-                    assert_eq!((id, k.as_str()), (4, kind));
+                Request::HookEvent { id, kind: k, payload, bytes, spent } => {
+                    assert_eq!((id, k.as_str(), spent), (4, kind, None));
                     let want = format!("{{\"hook_event_name\":\"{kind}\",\"n\":1}}");
                     assert_eq!(payload.to_json(), want);
                     assert_eq!(bytes, want.len());

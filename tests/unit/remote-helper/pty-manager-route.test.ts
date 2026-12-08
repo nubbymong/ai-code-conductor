@@ -63,6 +63,7 @@ import { USER_SSH_REFUSED, type SshTarget } from '../../../src/main/remote-helpe
 // Plain ESM with main() behind an argv[1] check: importing it runs nothing.
 import { PTY_MANAGER_LINE_CAP, countLines } from '../../../scripts/ci/pr-numbers.mjs'
 import { CLAUDE_RUN_SCREEN } from '../../../src/main/providers/claude/run-screen'
+import { setClaudeMarkerSender, resolveClaudeMarkerAnswer } from '../../../src/main/canvas/claude-marker-typing'
 
 // runScreen: since 2.1.3-beta.18 section 4 a prompt button types a Claude
 // Code tab through the Claude Code package's own run screen.
@@ -629,7 +630,15 @@ describe('a tab through the session helper: what goes to its host, and what it t
     // The app's light theme reaches the CLI, as on the usual SSH launch line.
     expect(launch.env?.COLORFGBG).toBe('0;15')
     // A prompt button (Send) types by the usual rule for a Claude Code tab: its text, then Enter.
-    const r = await submitPrompt(id, 'run the tests', 'send')
+    // Since 2.1.3-beta.31 (aicc_planning #544 part 2, L16.4) only once Claude
+    // Code's prompt reads up: this holder reads no screen, so the tab's
+    // terminal view is read through the renderer, which says it is up.
+    setClaudeMarkerSender((ask) => {
+      if (ask.mode === 'read') queueMicrotask(() => resolveClaudeMarkerAnswer({ requestId: ask.requestId, ok: true, images: 0 }))
+      return true
+    })
+    let r: Awaited<ReturnType<typeof submitPrompt>>
+    try { r = await submitPrompt(id, 'run the tests', 'send') } finally { setClaudeMarkerSender(null) }
     expect(r).toEqual({ outcome: 'sent' })
     await until(() => Buffer.concat(holder.input).toString() === 'run the tests\r')
     // A typed line goes as it is.

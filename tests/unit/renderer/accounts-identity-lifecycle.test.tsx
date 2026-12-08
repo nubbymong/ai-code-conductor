@@ -64,7 +64,9 @@ const accountProfiles = {
   ...((globalThis as any).window?.electronAPI ?? {}),
   providerAccounts: pa,
   accountProfiles,
-  config: { save: vi.fn().mockResolvedValue(undefined) },
+  // The real save answers true once the file is written; an undefined answer
+  // read as a failed save and logged "NOT persisted" on every colour click.
+  config: { save: vi.fn().mockResolvedValue(true) },
   accountWeb: {
     status: vi.fn().mockResolvedValue({ ok: false, error: 'not under test' }),
     signIn: vi.fn().mockResolvedValue({ ok: false, error: 'not under test' }),
@@ -359,9 +361,28 @@ describe('the identity editor (row 7)', () => {
     await click('account-chip-acc-work')
     const current = q('identity-editor-acc-work-colour-periwinkle')!
     expect(current.getAttribute('aria-pressed')).toBe('true')
-    expect(current.getAttribute('aria-label')).toBe('Set colour to periwinkle (current)')
+    expect(current.getAttribute('aria-label')).toBe('Set colour to Lime (current)')
     expect(q('identity-editor-acc-work-colour-indigo')!.getAttribute('aria-pressed')).toBe('false')
     expect(document.querySelector('[data-testid="identity-editor-acc-work"] [role="radio"], [data-testid="identity-editor-acc-work"] [role="radiogroup"]')).toBeNull()
+  })
+
+  it('each swatch says the hue it draws, never its stored key (#534, S20)', async () => {
+    render(snapshot())
+    await click('account-chip-acc-work')
+    // The stored key stays the swatch's test id and the value written; the
+    // words are the hue's, in the pickers' order.
+    const keys = ['slate-blue', 'pink', 'indigo', 'violet', 'plum', 'lavender', 'rose', 'orchid', 'mauve', 'periwinkle']
+    const hues = ['Sky', 'Orange', 'Green', 'Purple', 'Gold', 'Blue', 'Rose', 'Teal', 'Violet', 'Lime']
+    const swatches = keys.map((k) => q(`identity-editor-acc-work-colour-${k}`)!)
+    expect(swatches.map((s) => s.getAttribute('title'))).toEqual(hues)
+    expect(swatches.map((s) => s.getAttribute('aria-label'))).toEqual(
+      hues.map((h) => `Set colour to ${h}${h === 'Lime' ? ' (current)' : ''}`),
+    )
+    // "indigo" is drawn green: its swatch no longer says indigo anywhere.
+    const green = q('identity-editor-acc-work-colour-indigo')!
+    expect(`${green.getAttribute('title')} ${green.getAttribute('aria-label')}`).not.toMatch(/indigo/i)
+    await click('identity-editor-acc-work-colour-indigo')
+    expect(pa.updateIdentity).toHaveBeenCalledWith({ identityId: 'id-work', colourKey: 'indigo' })
   })
 
   it('an operation that throws says so and frees the editor (review Q1)', async () => {

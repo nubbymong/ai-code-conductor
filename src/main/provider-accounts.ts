@@ -5,10 +5,17 @@
 // (never an adoption of a provider's own default sign-in: see
 // runStartupProviderMigrations).
 import { randomBytes } from 'node:crypto'
+import * as fs from 'node:fs'
+import * as path from 'node:path'
 import { AccountsService, SecretHandleStore, listProviderPackages } from './providers/core'
 import type { ProviderEnablementSpec } from './providers/core'
-import { isCapabilityKey, isProviderId } from '../shared/providers'
-import type { ProviderId, ProviderPreference, ScopedCapabilityKey, CapabilityPlatform } from '../shared/providers'
+import { isCapabilityKey, isOpaqueId, isProviderId } from '../shared/providers'
+import type { AccountsResult, AccountsSnapshot, AccountView, ProviderId, ProviderPreference, ScopedCapabilityKey, CapabilityPlatform } from '../shared/providers'
+import { defaultAccountName, isCalendarDay, type AccountDashboardFields } from '../shared/account-types'
+import { getConfigDir } from './config-manager'
+import { atomicWriteFileSync } from './atomic-write'
+import { noteRegistryReading } from './usage/usage-history'
+import type { ThrowawayMark } from './account-profiles'
 import {
   accountRegistryLoadSettled, getAccountRegistry, getAccountRegistryResourcesDir, getConsumerLeases, initAccountRegistry, reconcileLegacyAccountStore,
   reconcileLegacyAccountStores, sameDirectory,
@@ -104,7 +111,7 @@ export function initProviderAccounts(opts: {
   unleasedSessions?: (providerId: ProviderId) => number
   legacyRecordInUse?: (providerId: ProviderId, legacyId: string) => boolean
 } = {}): AccountsService {
-  service = new AccountsService({
+  service = new DashboardAccountsService({
     ...(opts.unleasedSessions ? { unleasedSessions: opts.unleasedSessions } : {}),
     ...(opts.legacyRecordInUse ? { legacyRecordInUse: opts.legacyRecordInUse } : {}),
     // Asked afresh each time: a resources-directory change re-creates it.
@@ -202,4 +209,283 @@ export async function followResourcesDirectory(resourcesDir: string): Promise<vo
 
 export function _resetProviderAccountsForTest(): void {
   service = null
+}
+
+/** Test seam: the service the module's functions use. */
+export function _setAccountsServiceForTest(s: AccountsService | null): void {
+  service = s
+}
+
+// -- 2.1.3-beta.31: the Accounts dashboard's fields on a registry account ----
+// (nubbymong/aicc_planning#534; plan section 3.1, lane L1.) The app's own
+// profiles keep `throwaway`, `throwawayUntil` and `nameIsDefault` in
+// profiles.json (account-profiles.ts). An account the provider registry
+// manages keeps the same three here, in account-dashboard.json beside the
+// registry, by its registry account id: ids and those three fields, nothing
+// else. The registry's snapshot carries them on each account's view
+// (AccountView & AccountDashboardFields), so the page reads both stores'
+// accounts the same way.
+
+export const ACCOUNT_DASHBOARD_FILE = 'account-dashboard.json'
+
+/** The provider whose accounts are the app's own profiles (the package that
+ *  carries the legacy accounts port), or null when none does. Found by what
+ *  the package carries, never by its name. */
+export function profileProviderId(): ProviderId | null {
+  try {
+    return listProviderPackages().find((p) => p.legacyAccounts)?.id ?? null
+  } catch {
+    return null
+  }
+}
+
+/** One registry account's three fields as they are kept, or null when they
+ *  do not check (a day no calendar has, a day with no throwaway mark). */
+export function dashboardFieldsOf(raw: unknown): AccountDashboardFields | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const o = raw as Record<string, unknown>
+  const out: AccountDashboardFields = {}
+  if (o.throwaway === true) {
+    out.throwaway = true
+    if (o.throwawayUntil !== undefined) {
+      if (!isCalendarDay(o.throwawayUntil)) return null
+      out.throwawayUntil = o.throwawayUntil
+    }
+  } else if (o.throwawayUntil !== undefined) return null
+  if (o.nameIsDefault === true) out.nameIsDefault = true
+  return out.throwaway || out.nameIsDefault ? out : null
+}
+
+/** account-dashboard.json: the three fields of each registry account that has
+ *  any. A file that could not be READ is never written over until a read
+ *  succeeds (the persist-latch rule, #371); one that does not parse, or an
+ *  entry that does not check, is dropped. */
+export class RegistryDashboardFields {
+  private fields = new Map<string, AccountDashboardFields>()
+  private loaded = false
+  private readFailed = false
+
+  constructor(private readonly file: () => string, private readonly log: (m: string) => void = (m) => logInfo(m)) {}
+
+  private load(): void {
+    if (this.loaded && !this.readFailed) return
+    let text: string
+    try {
+      text = fs.readFileSync(this.file(), 'utf8')
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code
+      this.loaded = true
+      this.readFailed = code !== 'ENOENT'
+      if (this.readFailed) this.log(`[accounts] ${ACCOUNT_DASHBOARD_FILE} could not be read (${code ?? 'error'}); nothing is written to it until it can be`)
+      return
+    }
+    let parsed: unknown = null
+    try { parsed = JSON.parse(text) } catch { this.log(`[accounts] ${ACCOUNT_DASHBOARD_FILE} did not parse; it starts again`) }
+    const accounts = parsed && typeof parsed === 'object' ? (parsed as { accounts?: unknown }).accounts : undefined
+    if (accounts && typeof accounts === 'object' && !Array.isArray(accounts)) {
+      for (const [id, v] of Object.entries(accounts as Record<string, unknown>)) {
+        const f = dashboardFieldsOf(v)
+        if (f && isOpaqueId(id, 'account') && !this.fields.has(id)) this.fields.set(id, f)
+      }
+    }
+    this.loaded = true
+    this.readFailed = false
+  }
+
+  get(accountId: string): AccountDashboardFields | undefined {
+    this.load()
+    return this.fields.get(accountId)
+  }
+
+  all(): ReadonlyMap<string, AccountDashboardFields> {
+    this.load()
+    return this.fields
+  }
+
+  /**
+   * Change one account's fields (`edit` answers the new ones; none left
+   * drops the account) and write the file. `known`, when given, is every
+   * registry account there is: an account no longer among them is dropped as
+   * the file is written. False when nothing could be written (the file could
+   * not be read, or the write failed); the change is then not kept either.
+   */
+  update(accountId: string, edit: (prev: AccountDashboardFields) => AccountDashboardFields, known?: ReadonlySet<string>): boolean {
+    this.load()
+    if (this.readFailed) return false
+    const next = new Map(this.fields)
+    const f = dashboardFieldsOf(edit({ ...(next.get(accountId) ?? {}) }))
+    if (f) next.set(accountId, f)
+    else next.delete(accountId)
+    if (known) for (const id of [...next.keys()]) if (!known.has(id)) next.delete(id)
+    try {
+      const file = this.file()
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      atomicWriteFileSync(file, JSON.stringify({ version: 1, accounts: Object.fromEntries(next) }, null, 2))
+    } catch (err) {
+      this.log(`[accounts] ${ACCOUNT_DASHBOARD_FILE} was not written: ${err instanceof Error ? err.message : String(err)}`)
+      return false
+    }
+    this.fields = next
+    return true
+  }
+}
+
+let dashboardFields: RegistryDashboardFields | null = null
+
+/** The app's one store of the registry accounts' fields, in the CONFIG
+ *  folder (followed when it moves). */
+export function registryDashboardFields(): RegistryDashboardFields {
+  dashboardFields ??= new RegistryDashboardFields(() => path.join(getConfigDir(), ACCOUNT_DASHBOARD_FILE))
+  return dashboardFields
+}
+
+/** Test seam: a store of the test's own, or none (the default again). */
+export function _setRegistryDashboardFieldsForTest(f: RegistryDashboardFields | null): void {
+  dashboardFields = f
+}
+
+/** The registry's accounts, as its snapshot lists them, when it is ready;
+ *  null when it is not (nothing is dropped then). */
+function registryAccountIds(snapshot: AccountsSnapshot): Set<string> | null {
+  return snapshot.registry.mode === 'ready' ? new Set(snapshot.accounts.map((a) => a.id)) : null
+}
+
+/**
+ * Mark a registry account a throwaway, with its day, or clear the mark
+ * (ACCOUNTS_SET_THROWAWAY), beside its rename and colour writes. Only an
+ * account the registry lists, and never one that mirrors an app profile (its
+ * fields are in profiles.json). The snapshot is published again with it.
+ */
+export function setRegistryThrowaway(accountId: string, mark: ThrowawayMark): { ok: true } | { ok: false; error: string } {
+  const svc = service
+  if (!svc) return { ok: false, error: 'The accounts are not ready yet. Try again in a moment.' }
+  if (mark.throwaway && mark.throwawayUntil !== undefined && !isCalendarDay(mark.throwawayUntil)) return { ok: false, error: 'That is not a day on the calendar.' }
+  const snap = svc.snapshot()
+  const a = snap.accounts.find((x) => x.id === accountId)
+  if (!a || a.legacyLinked) return { ok: false, error: 'That account is not on this computer.' }
+  const ok = registryDashboardFields().update(accountId, (prev) => {
+    const { throwaway: _t, throwawayUntil: _u, ...rest } = prev
+    return mark.throwaway ? { ...rest, throwaway: true, ...(mark.throwawayUntil !== undefined ? { throwawayUntil: mark.throwawayUntil } : {}) } : rest
+  }, registryAccountIds(snap) ?? undefined)
+  if (!ok) return { ok: false, error: 'The change could not be saved. Try again.' }
+  if (svc instanceof DashboardAccountsService) svc.dashboardChanged()
+  return { ok: true }
+}
+
+/**
+ * The accounts service, with the Accounts dashboard's part of a registry
+ * account (#534) laid over it, so no other door is needed:
+ *  - its snapshot carries each account's three fields (AccountView &
+ *    AccountDashboardFields), and is published again when they change;
+ *  - an account finished with no name, or with the default name the Add bar
+ *    filled in, takes the default name (the provider's name and the next
+ *    number) and is marked `nameIsDefault`;
+ *  - a rename of an identity (its name set, changed or cleared) clears that
+ *    mark on every registry account of it;
+ *  - every reading of an account it shows is counted into the account's
+ *    usage history (usage-history.ts), as a profile's is where it is saved.
+ */
+export class DashboardAccountsService extends AccountsService {
+  private readonly dashboardListeners = new Set<() => void>()
+
+  override subscribe(listener: () => void): () => void {
+    this.dashboardListeners.add(listener)
+    const off = super.subscribe(listener)
+    return () => { this.dashboardListeners.delete(listener); off() }
+  }
+
+  /** The fields changed: the snapshot is published again. */
+  dashboardChanged(): void {
+    for (const l of this.dashboardListeners) {
+      try { l() } catch { /* a listener never breaks the service */ }
+    }
+  }
+
+  override snapshot(): AccountsSnapshot {
+    const snap = super.snapshot()
+    const fields = registryDashboardFields().all()
+    if (fields.size === 0) return snap
+    const accounts = snap.accounts.map((a): AccountView & AccountDashboardFields => {
+      const f = a.legacyLinked ? undefined : fields.get(a.id)
+      return f ? { ...a, ...f } : a
+    })
+    return { ...snap, accounts }
+  }
+
+  /** The default name for the account a setup finishes, or null when the
+   *  snapshot does not name its provider. */
+  private defaultNameFor(snap: AccountsSnapshot, accountId: string): string | null {
+    const providerId = snap.pendingSetups.find((x) => x.accountId === accountId)?.providerId ?? snap.accounts.find((x) => x.id === accountId)?.providerId
+    const provider = providerId ? snap.providers.find((x) => x.providerId === providerId) : undefined
+    if (!provider) return null
+    const names = snap.accounts
+      .filter((x) => x.providerId === provider.providerId && x.id !== accountId)
+      .map((x) => snap.identities.find((i) => i.id === x.identityId)?.friendlyName ?? '')
+    return defaultAccountName(provider.displayName, names)
+  }
+
+  override async completeSetup(input: Parameters<AccountsService['completeSetup']>[0]): Promise<AccountsResult<{ accountId: string }>> {
+    let identity = input?.identity
+    let named = false
+    if (identity && identity.mode === 'new') {
+      const fallback = this.defaultNameFor(super.snapshot(), input.accountId)
+      const given = typeof identity.friendlyName === 'string' ? identity.friendlyName.trim() : ''
+      if (fallback && (!given || given === fallback)) {
+        identity = { ...identity, friendlyName: fallback }
+        named = true
+      }
+    }
+    const r = await super.completeSetup(identity === input?.identity ? input : { ...input, identity })
+    if (r.ok && named) {
+      const done = registryDashboardFields().update(r.accountId, (prev) => ({ ...prev, nameIsDefault: true }))
+      if (done) this.dashboardChanged()
+    }
+    return r
+  }
+
+  override async updateIdentity(input: Parameters<AccountsService['updateIdentity']>[0]): Promise<AccountsResult> {
+    const r = await super.updateIdentity(input)
+    if (r.ok && input && typeof input === 'object' && input.friendlyName !== undefined) {
+      let changed = false
+      for (const a of super.snapshot().accounts) {
+        // A mirrored app profile keeps its mark in profiles.json, cleared by
+        // its own rename (account-profiles.ts upsertProfile).
+        if (a.identityId !== input.identityId || a.legacyLinked) continue
+        if (registryDashboardFields().get(a.id)?.nameIsDefault) {
+          changed = registryDashboardFields().update(a.id, (prev) => { const { nameIsDefault: _d, ...rest } = prev; return rest }) || changed
+        }
+      }
+      if (changed) this.dashboardChanged()
+    }
+    return r
+  }
+
+  override async readAccountUsage(...args: Parameters<AccountsService['readAccountUsage']>): ReturnType<AccountsService['readAccountUsage']> {
+    const r = await super.readAccountUsage(...args)
+    if (r.ok) noteRegistryReading(r.usage.accountId, r.usage.buckets, r.usage.readingAt)
+    return r
+  }
+
+  override async streamAccountUsage(...[input, onResult, opts]: Parameters<AccountsService['streamAccountUsage']>): ReturnType<AccountsService['streamAccountUsage']> {
+    return super.streamAccountUsage(input, (view) => {
+      noteRegistryReading(view.accountId, view.buckets, view.readingAt)
+      onResult(view)
+    }, opts)
+  }
+
+  override async backgroundUsageRead(accountId: string, freshMs: number): Promise<'ok' | 'skipped' | 'transient' | 'failed'> {
+    const outcome = await super.backgroundUsageRead(accountId, freshMs)
+    if (outcome === 'ok' || outcome === 'skipped') {
+      // What the read kept, as the page would be shown it: no read of its own
+      // (readAccountUsage reads afresh only when told to). A pass that read
+      // nothing because its latest session's reading was young enough ('skipped')
+      // still shows that reading, and a reading the history has counted changes
+      // nothing: with the Accounts page closed, an account's use is still kept.
+      try {
+        const r = await super.readAccountUsage({ accountId })
+        if (r.ok) noteRegistryReading(r.usage.accountId, r.usage.buckets, r.usage.readingAt)
+      } catch { /* the history misses one reading */ }
+    }
+    return outcome
+  }
 }

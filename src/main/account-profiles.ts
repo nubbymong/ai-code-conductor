@@ -32,7 +32,7 @@ import { realmEnvForProvider, ambientAuthVariablesForProvider, sanitizeManagedSe
 import { canonicaliseEmail } from '../shared/account-chip-color'
 import { lowerAsciiLetters } from '../shared/profile-id'
 import type { AccountProfile } from '../shared/account-types'
-import { isAccountActive } from '../shared/account-types'
+import { isAccountActive, defaultAccountName, isCalendarDay, ACCOUNT_NAME_MAX } from '../shared/account-types'
 import { MANAGED_LAUNCH_REFUSAL, launchRefusalText, refusalSentenceOrMessage } from './launch-refusal'
 import type { ProjectGateResult } from '../shared/providers'
 
@@ -2568,7 +2568,16 @@ const withProfile = (p: AccountProfile) => (all: unknown[]): unknown[] => {
 }
 const withoutProfile = (id: string) => (all: unknown[]): unknown[] => all.filter((x) => !(isProfileRecord(x) && x.id === id))
 
-export function upsertProfile(p: AccountProfile): void { rewriteProfiles(withProfile(p)) }
+/** Write one account's record where it stands (withProfile). 2.1.3-beta.31
+ *  (#534): a record whose name changes (a rename, ACCOUNT_PROFILES_RENAME) is
+ *  no longer marked `nameIsDefault`: the mark holds only for the name the
+ *  app gave the account. */
+export function upsertProfile(p: AccountProfile): void {
+  rewriteProfiles((entries) => {
+    const was = entries.find((x): x is AccountProfile => isProfileRecord(x) && x.id === p.id)
+    return withProfile(was && p.nameIsDefault !== undefined && was.name !== p.name ? renamedProfile(p, p.name) : p)(entries)
+  })
+}
 export function deleteProfileMeta(id: string): void { rewriteProfiles(withoutProfile(id)) }
 
 /** profiles.json read strictly: no file is an empty list, and a file that did
@@ -2664,28 +2673,84 @@ function makeProfileHome(name?: string): AccountProfile {
   const trimmed = name?.trim()
   return {
     id,
-    // No auto-name: an account is identified by its email once /login resolves
-    // it; the friendly name stays blank until the user sets one (user request
-    // 2026-07-03 — don't default to "New account").
-    name: trimmed ? trimmed.slice(0, 120) : '',
+    // The name given, or none here. An account the user ADDS takes the
+    // default name when it is given none (withDefaultName, createProfile and
+    // captureDetectedAccount; 2.1.3-beta.31, #534). That reverses the
+    // 2026-07-03 request ("no auto-name", the email shown until a name is
+    // set): the owner's note of 6 Dec 2026 is the newer word. The user's own
+    // sign-in taken in at start (captureGlobalLogin) keeps no name, and so
+    // does every account that has none today: its email shows.
+    name: trimmed ? trimmed.slice(0, ACCOUNT_NAME_MAX) : '',
     accountEmail: '',
     createdAt: Date.now(),
   }
+}
+
+/** The name the app's own accounts take when added with none: their
+ *  provider's name (#534), as "Claude Code 10". */
+export const PROFILES_PROVIDER_NAME = 'Claude Code'
+
+/**
+ * A new account (#534): given no name, or the default name itself unchanged
+ * (the Add bar fills it in for the user to replace), it takes the default
+ * name, the provider's name and the next number among the accounts listed in
+ * `top`, marked `nameIsDefault` so the details bar can ask for a better one.
+ * A name of the user's own is kept as it is.
+ */
+export function withDefaultName(profile: AccountProfile, top: { profiles: unknown[] }): AccountProfile {
+  const fallback = defaultAccountName(PROFILES_PROVIDER_NAME, top.profiles.filter(isProfileRecord).map((p) => p.name))
+  if (profile.name && profile.name !== fallback) return profile
+  return { ...profile, name: fallback, nameIsDefault: true }
 }
 
 /** Create a fresh, EMPTY profile dir + shared junctions + metadata. The account
  *  email is filled in later by readProfileAccountEmail once the user runs /login
  *  in a session on this profile (the profile is its home on Windows and Linux;
  *  no CLAUDE_CONFIG_DIR is set). Never copies credentials; never touches the
- *  default ~/.claude. */
+ *  default ~/.claude. Given no name, it takes the default one (withDefaultName). */
 export function createProfile(name?: string): AccountProfile {
   // The list is read before anything is made, and the write uses that read:
   // with a list that cannot be read no folder is made for the account.
   const top = assertProfilesReadable()
-  const profile = makeProfileHome(name)
+  const profile = withDefaultName(makeProfileHome(name), top)
   rewriteProfiles(withProfile(profile), top)
   return profile
 }
+
+/** What ACCOUNTS_SET_THROWAWAY writes on an account: a throwaway, with the
+ *  day it drops to the free plan when one is entered, or not one. */
+export type ThrowawayMark = { throwaway: true; throwawayUntil?: string } | { throwaway: false }
+
+/**
+ * Mark one of the app's own accounts a throwaway, with its day, or clear the
+ * mark (2.1.3-beta.31, #534), written beside the rename and the active
+ * switch: the list read strictly, the account's record replaced where it
+ * stands, every other entry and key as it was. A day must be a calendar day
+ * (isCalendarDay) and goes only with `throwaway`; clearing the mark clears
+ * the day too. False when there is no such account (nothing is written);
+ * ProfilesUnreadableError when the list cannot be read.
+ */
+export function setProfileThrowaway(id: string, mark: ThrowawayMark): boolean {
+  if (!isValidProfileId(id)) return false
+  if (mark.throwaway && mark.throwawayUntil !== undefined && !isCalendarDay(mark.throwawayUntil)) return false
+  const top = assertProfilesReadable()
+  const prof = top.profiles.find((x): x is AccountProfile => isProfileRecord(x) && x.id === id)
+  if (!prof) return false
+  const { throwaway: _t, throwawayUntil: _u, ...rest } = prof
+  const next: AccountProfile = mark.throwaway
+    ? { ...rest, throwaway: true, ...(mark.throwawayUntil !== undefined ? { throwawayUntil: mark.throwawayUntil } : {}) }
+    : rest
+  rewriteProfiles(withProfile(next), top)
+  return true
+}
+
+/** The account's record after a rename (#534): the new name, and no longer
+ *  marked as the default one (a rename clears `nameIsDefault`). */
+export function renamedProfile(prof: AccountProfile, name: string): AccountProfile {
+  const { nameIsDefault: _d, ...rest } = prof
+  return { ...rest, name }
+}
+
 
 const isWin = process.platform === 'win32'
 
@@ -4035,8 +4100,9 @@ export function captureDetectedAccount(profileId: string, name?: string): Accoun
   let credentials: string | undefined
   try { credentials = fs.readFileSync(path.join(home, '.claude', '.credentials.json'), 'utf8') } catch { credentials = undefined }
   // As captureGlobalLogin: folder and copies first, the list once at the end.
+  // An account added this way is named as createProfile names one (#534).
   const top = assertProfilesReadable()
-  const np = makeProfileHome(name)
+  const np = withDefaultName(makeProfileHome(name), top)
   try {
     writeCanonicalIdentity(np.id, { claudeJson, credentials })
     const npHome = getProfileConfigDir(np.id)

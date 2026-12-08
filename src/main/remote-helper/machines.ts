@@ -70,7 +70,7 @@ import { CLI_READ_MAX, DID_RE, INSTALL_ID_RE, SWEEP_SESSIONS_MAX } from './scrip
 import { isCodexModelId, type InstalledCodexModels } from '../../shared/model-registry'
 import type { ProviderRemoteReview } from '../providers/core'
 import {
-  afterHashLine, isFinalSshFailure, newNonce, notStartedLogLine, readHashLine, readScriptLines, readScriptResult, runScript, sshFailure, sshUserProblem, targetProblem,
+  SSH_NOT_CONNECTED, afterHashLine, isFinalSshFailure, localSshEnd, newNonce, notStartedLogLine, readHashLine, readScriptLines, readScriptResult, runScript, sshBeforeSessionLine, sshConnectionLine, sshEndUnexplained, sshFailure, sshUserProblem, targetProblem,
   type ExecResult, type ScriptResult, type SshRunner, type SshTarget,
 } from './ssh-exec'
 import { HOST_HELPER_ROWS, hostHelperRow, hostHelperRowById, readBundledHostHelpers, type BundledHostHelper, type HostPair, type HostRowId, type HostSystem } from './manifest'
@@ -122,8 +122,9 @@ export interface RemoteMachineRecord {
   /** The last Add or Check: when, whether it passed, why not, and (from
    *  2.1.3-beta.23, aicc_planning#464) `unreachable` when its ssh could not
    *  reach the machine at all (no answer, no route, refused, a name not
-   *  found): the card reads Not reachable. A sign-in it refused, or a probe
-   *  that answered, is not that. */
+   *  found, a connection lost): the card reads Not reachable. A sign-in it
+   *  refused, a stop at the user's own ssh configuration, or a probe that
+   *  answered, is not that. */
   check: { at: number; ok: boolean; detail?: string; unreachable?: true }
   /** 2.1.3-beta.23 (aicc_planning#464): what the last probe that answered
    *  read of the machine's system (os-release.ts), for its card's mark and
@@ -693,6 +694,31 @@ export const MACHINE_TEXT = {
   // 2.1.3-beta.25 (aicc_planning#475): the folders of sessions that ended
   // there (a quit or a dropped connection left them), after a space.
   endedRemoved: (n: number, size: string) => ` Removed the files of ${n === 1 ? 'an ended session' : `${n} ended sessions`} there (${size}).`,
+  // 2.1.3-beta.31 (lane L18): Add's or Check's probes got no answer from a
+  // machine that was reached: the two shells in the order asked, and its ssh
+  // shell when what it printed says which (shellNamedBy).
+  noAnswer: (host: string, windowsFirst: boolean, shell: string | null) => `${host} was reached, but neither ${windowsFirst ? 'PowerShell nor /bin/sh' : '/bin/sh nor PowerShell'} answered the session helper's questions there${shell ? ` (its ssh shell is ${shell})` : ''}.`,
+  // And where each probe's ssh ended with 255 and nothing was printed at all.
+  silent: (host: string) => `${host} did not answer the session helper's questions: ssh ended with exit 255 each time and said nothing of why.`,
+  // And where nothing shows that anything ran there (an exit but ssh's own 255,
+  // anything printed on standard output, a shell's words), so no word is said of
+  // whether the machine was reached: ssh printed nothing the app knows.
+  unknownEnd: (host: string) => `${host} did not answer the session helper's questions: ssh ended without an answer, and nothing it printed says why in words the app knows.`,
+}
+
+/**
+ * 2.1.3-beta.31 (lane L18): the ssh shell a machine's probes ran in, when
+ * what they printed holds one of Windows' two shells' own words (in English)
+ * for a program they did not find: cmd.exe's "is not recognized as an
+ * internal or external command", or PowerShell's "is not recognized as the
+ * name of a cmdlet" (Windows PowerShell) or "as a name of a cmdlet"
+ * (PowerShell 7). Null for anything else: no shell is guessed.
+ */
+export function shellNamedBy(results: readonly Pick<ExecResult, 'stdout' | 'stderr'>[]): string | null {
+  const text = results.map((r) => `${r.stdout}\n${r.stderr}`).join('\n')
+  if (/is not recognized as an internal or external command/i.test(text)) return 'cmd.exe'
+  if (/is not recognized as (?:the|a) name of a cmdlet/i.test(text)) return 'PowerShell'
+  return null
 }
 
 /** This build's host helpers, each checked against its manifest
@@ -1411,7 +1437,8 @@ export class RemoteMachines {
     // 2. probe, in the C4 order (2.1.3-beta.30, plan step L5.4;
     // windows-probe.ts): the sh probe first, unless the question was for a
     // Windows machine or the record is one. A second probe reuses the first
-    // one's sign-in and the host key it kept: it is never a first connection.
+    // one's sign-in and the host key it kept: it is never a first connection,
+    // but after a first one whose ssh ended unexplained (below).
     let nonce = newNonce()
     // 2.1.3-beta.26 (planning #487): an Add's first connection takes a saved
     // password only from the config it is from (askpass.ts LeaseOptions).
@@ -1426,11 +1453,53 @@ export class RemoteMachines {
     }
     const startWindows = (a.system ?? a.known?.flavour ?? 'posix') === 'windows'
     const probed = await probeAs(startWindows ? 'windows' : 'posix', firstOpts)
-    const pf = this.sshFailed(target.host, probed.r)
-    // Its ssh reached nothing (no answer, no route, refused, a name not
-    // found): the card reads Not reachable. One this computer could not start,
-    // or a sign-in or host key the machine refused, had an answer or none to have.
-    if (pf) return { ok: false, message: `${target.host} could not be reached: ${pf}.`, ...(!probed.r.notStarted && !isFinalSshFailure(probed.r) ? { unreachable: true as const } : {}) }
+    // 2.1.3-beta.31 (lane L18): a first probe whose ssh ended with 255 and
+    // said none of the reasons sshFailure names (ssh-exec.ts
+    // sshEndUnexplained) may be the machine's own end, ssh having connected:
+    // Windows' cmd.exe ends the sh probe's command so (run 47769726818). It
+    // is read as no answer, so the other system's probe runs before anything
+    // is said. That one runs with the first one's own options: the same
+    // sign-in (a password typed for the first is held for the next steps of
+    // the Add, askpass.ts, so it is not asked again), and the same host key
+    // rule, as the first may have ended before it kept a key (a key kept by
+    // the first is the only one either takes). Not so where that 255 holds
+    // one of ssh's own lines for a connection it could not make or keep
+    // (sshConnectionLine; fix round): that is ssh's own end, not the
+    // machine's, said at once, with no second ssh to a machine ssh has just
+    // said it could not reach. Two kinds of line, told by when ssh prints
+    // them (third round). One it prints only before any session exists
+    // (sshBeforeSessionLine: a connect() error, a key exchange or banner cut
+    // short, no algorithm in common) stops at once whatever else the result
+    // holds, as nothing on the machine can have run before it: a shell's
+    // words beside it (a ProxyCommand through cmd.exe or PowerShell that
+    // cannot find its program) came from this computer. One it can also
+    // print for a connection it LOST after it had one (closed or reset, a
+    // disconnect, a server not answering) stops at once only where nothing
+    // shows that anything ran there (nothing on standard output, no shell's
+    // own words); a shell's words or output beside it show that something
+    // did, so it stays no answer, and the end branch's evidence rule (below)
+    // words the outcome.
+    // A probe's own ssh failure (but an unexplained one), said as itself. Its
+    // ssh reached nothing (no answer, no route, refused, a name not found,
+    // a connection lost): the card reads Not reachable. One this computer
+    // could not start, a sign-in or host key the machine refused, or a file
+    // of this computer's own ssh configuration that stopped ssh, had an
+    // answer or none to have.
+    // 2.1.3-beta.31 (lane L18): the second probe's too, where the first got
+    // no answer at all, so nothing else is there to say; it was read as no
+    // answer before (so a sign-in refused there said the machine did not
+    // answer the questions). Where the first answered (a home folder check
+    // refused, Git Bash's MINGW), its own reason stands, as before.
+    const unreached = (r: ExecResult): ProvisionRefused | null => {
+      const f = sshEndUnexplained(r)
+        ? (sshBeforeSessionLine(r.stderr) || (sshConnectionLine(r.stderr) && r.stdout === '' && shellNamedBy([r]) === null) ? SSH_NOT_CONNECTED : null)
+        : this.sshFailed(target.host, r)
+      return f ? { ok: false, message: `${target.host} could not be reached: ${f}.`, ...(!r.notStarted && !isFinalSshFailure(r) ? { unreachable: true as const } : {}) } : null
+    }
+    const pf = unreached(probed.r)
+    if (pf) return pf
+    const nextOpts = sshEndUnexplained(probed.r) ? firstOpts : againOpts
+    let second: ExecResult | null = null
     let probe: ScriptResult | null = null
     let windows: ScriptResult | null = null
     let wsl = false
@@ -1441,7 +1510,10 @@ export class RemoteMachines {
         probe = probed.res
         wsl = reading.wsl === 'own-server'
       } else {
-        const w = await probeAs('windows', againOpts)
+        const w = await probeAs('windows', nextOpts)
+        second = w.r
+        const wf = probed.res ? null : unreached(w.r)
+        if (wf) return wf
         if (readWindowsAnswer(w.res).next === 'windows') windows = w.res
         else if (reading.why === 'posix-layer') { seen = { at: this.now() }; return no(WINDOWS_TEXT.posixLayer(hostText(probed.res?.values.get('os'), 64) ?? 'MINGW')) }
         // The sh probe's own refusal stands (a home folder check), or there was no answer at all.
@@ -1450,7 +1522,10 @@ export class RemoteMachines {
     } else if (readWindowsAnswer(probed.res).next === 'windows') {
       windows = probed.res
     } else {
-      const sh = await probeAs('posix', againOpts)
+      const sh = await probeAs('posix', nextOpts)
+      second = sh.r
+      const sf = probed.res ? null : unreached(sh.r)
+      if (sf) return sf
       const reading = readPosixProbe(sh.res)
       if (reading.next === 'refuse') { seen = { at: this.now() }; return no(WINDOWS_TEXT.wslFronted) }
       if (reading.next === 'windows' && reading.why === 'posix-layer') { seen = { at: this.now() }; return no(WINDOWS_TEXT.posixLayer(hostText(sh.res?.values.get('os'), 64) ?? 'MINGW')) }
@@ -1585,7 +1660,24 @@ export class RemoteMachines {
       if (record.check.detail === NO_CLI_FOUND) record.check = { ...record.check, detail: WINDOWS_NO_CLI_FOUND }
       return { ok: true, record, installed: !inPlace, swept }
     }
-    if (!probe) return no(`${target.host} did not answer the session helper's questions (is ${startWindows ? 'PowerShell' : '/bin/sh'} there?).`)
+    // 2.1.3-beta.31 (lane L18): neither probe got an answer (before, one
+    // sentence asked whether the first probe's shell was there). A line ssh
+    // prints only before any session exists was said above, at once, whatever
+    // else the result holds; so was a connection it could not keep, with
+    // nothing to show that anything ran there. Ends that all gave nothing at
+    // all are said as they are. The machine is said to be reached only on
+    // evidence that something ran there: anything printed on standard output
+    // (a probe's own answer is some), an exit but ssh's 255 or one of its own
+    // ends (a remote command's own), or a shell's own words; its ssh shell is
+    // named when what it printed says which. Else nothing is said of whether
+    // it was reached.
+    if (!probe) {
+      const results = second ? [probed.r, second] : [probed.r]
+      if (results.every((r) => sshEndUnexplained(r) && r.stdout === '' && r.stderr === '')) return no(MACHINE_TEXT.silent(target.host))
+      const shell = shellNamedBy(results)
+      const reached = shell !== null || results.some((r) => r.stdout !== '' || (r.code !== null && r.code !== 255 && localSshEnd(r) === null))
+      return no(reached ? MACHINE_TEXT.noAnswer(target.host, startWindows, shell) : MACHINE_TEXT.unknownEnd(target.host))
+    }
     // A refused probe stops at its first checks, before its system reads: what the record had stays.
     seen = probe.ok ? { at: this.now(), release: readProbeRelease(probe.values) } : { at: this.now() }
     if (!probe.ok) return no(`${target.host} was not used: ${refusalText(probe.refused)}.`)

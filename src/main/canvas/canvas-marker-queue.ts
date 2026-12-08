@@ -91,6 +91,11 @@ export interface MarkerQueueDeps {
    *  was filed on when the caller named one. Never told for a marker
    *  written. */
   forgotten?: (sessionId: string, line: string, canvasId?: string) => void
+  /** 2.1.3-beta.31 fix round 1 (planning #536, review MINOR): told once for
+   *  each marker the MARKER_QUEUE_MAX cap drops, the oldest first, with the
+   *  canvas it was filed on, so its decision is kept and goes again later
+   *  (canvas-marker-delivery.ts). */
+  overflowed?: (sessionId: string, line: string, canvasId?: string) => void
 }
 
 /** One held marker: its line and the canvas it was filed on, and whether it
@@ -154,10 +159,12 @@ export class CanvasMarkerQueue {
   private readonly write: (sessionId: string, line: string, canvasId?: string) => void
   private readonly setTimer: (fn: () => void, ms: number) => () => void
   private readonly forgotten: ((sessionId: string, line: string, canvasId?: string) => void) | null
+  private readonly overflowed: ((sessionId: string, line: string, canvasId?: string) => void) | null
 
   constructor(deps: MarkerQueueDeps) {
     this.write = deps.write
     this.forgotten = deps.forgotten ?? null
+    this.overflowed = deps.overflowed ?? null
     this.setTimer = deps.setTimer ?? ((fn, ms) => {
       const t = setTimeout(fn, ms)
       // Never hold the process open for a marker.
@@ -218,11 +225,17 @@ export class CanvasMarkerQueue {
       // dropped stale line. Loud, because it should never happen.
       const dropped = s.pending.shift()
       logWarn(`[canvas-marker] queue full for ${sessionId} -- dropped the oldest marker: ${dropped?.line}`)
+      if (dropped) this.tellOverflowed(sessionId, dropped)
     }
     s.pending.push({ line, ...(canvasId !== undefined ? { canvasId } : {}) })
     logInfo(`[canvas-marker] agent turn is open for ${sessionId} — queued marker (${s.pending.length} pending)`)
     this.armFallback(sessionId, s)
     return 'queued'
+  }
+
+  /** One marker the cap dropped, told to `overflowed` (never throws). */
+  private tellOverflowed(sessionId: string, dropped: PendingMarker): void {
+    try { this.overflowed?.(sessionId, dropped.line, dropped.canvasId) } catch { /* a report never breaks the queue */ }
   }
 
   /**
@@ -260,6 +273,7 @@ export class CanvasMarkerQueue {
     if (s.pending.length > MARKER_QUEUE_MAX) {
       const dropped = s.pending.shift()
       logWarn(`[canvas-marker] queue full for ${sessionId} -- dropped the oldest marker: ${dropped?.line}`)
+      if (dropped) this.tellOverflowed(sessionId, dropped)
     }
     logInfo(`[canvas-marker] agent turn is open for ${sessionId}, so a marker handed on is held again (${s.pending.length} pending)`)
     this.armFallback(sessionId, s)
@@ -409,6 +423,10 @@ export class CanvasMarkerQueue {
       // a crashed/killed turn, and holding for a boundary that will never
       // arrive is the loss this whole module exists to prevent.
       live.turnOpen = false
+      // 2.1.3-beta.31 (aicc_planning#536, plan section 3.4, RC5): the open
+      // agent calls go with it. A lost PostToolUse would otherwise keep a
+      // later agent's events counting as the main turn's with no end.
+      live.agentCallsOpen = 0
       this.flush(sessionId)
     }, MARKER_FALLBACK_FLUSH_MS)
     s.cancelFallback = cancel

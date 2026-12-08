@@ -23,7 +23,6 @@ import { changelog } from '../../../src/renderer/changelog'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 import { trainingSteps } from '../../../src/renderer/training-steps'
-import { USAGE_SORT_LABEL } from '../../../src/renderer/utils/accountUsageGrid'
 
 const ROOT = resolve(__dirname, '../../..')
 const flat = (s: string): string => s.replace(/\s+/g, ' ')
@@ -128,13 +127,15 @@ describe('the 2.1.3-beta.27 changelog entry', () => {
 
   it('names the sort, the groups, the rail button and the browser pane as the app does', () => {
     const page = line('A new Accounts page replaces the Account usage page.')
-    // The three sorts beta.27 shipped, by their labels in the app; Resets
-    // soonest came later (planning #518) and is not in this released line.
-    for (const key of ['5h', 'weekly', 'name'] as const) expect(page, key).toContain(USAGE_SORT_LABEL[key])
+    // The three sorts beta.27 shipped, by their labels then; the Sort control
+    // went with the 2.1.3-beta.31 dashboard (#534), so the released line is
+    // held to its own words.
+    for (const label of ['Room', 'Weekly', 'Name']) expect(page, label).toContain(label)
     expect(page).toContain('sort by Room, Weekly or Name')
     expect(page).toContain('Lines are grouped In use, Not in use and Not usable now.')
     const grid = read('src/renderer/utils/accountUsageGrid.ts')
-    for (const title of ['In use', 'Not in use', 'Not usable now']) expect(grid, title).toContain(`'${title}'`)
+    // "Not in use" is "Available" since the 2.1.3-beta.31 dashboard (#534).
+    for (const title of ['In use', 'Available', 'Not usable now']) expect(grid, title).toContain(`'${title}'`)
     // The rail: Accounts sits after Machines (SidebarNav.tsx), whatever the platform or the account count.
     const nav = read('src/renderer/components/sidebar/SidebarNav.tsx')
     expect(nav.indexOf("label: 'Machines'")).toBeGreaterThan(-1)
@@ -194,7 +195,9 @@ describe('the surfaces beside the entry name the Accounts page', () => {
 
   it('the README says a Codex account\'s sign-in has no date, and the user guide says where the name and colour conflict shows', () => {
     const readme = read('README.md')
-    expect(readme).toContain('with its usage, its sign-in (for Claude Code, the date it must be signed in again by) and its claude.ai or chatgpt.com sign-in')
+    // 2.1.3-beta.31 (planning #534): the dashboard's line has no web sign-in
+    // column; the claude.ai or chatgpt.com sign-in is in the details.
+    expect(readme).toContain('its usage and its sign-in (for Claude Code, the date it must be signed in again by), grouped In use, Available and Not usable now.')
     expect(readme).not.toContain('with its usage, when it must sign in again and its claude.ai')
     const guide = read('docs/USER_GUIDE.md')
     expect(guide).toContain('the top of the Accounts page shows both and lets you pick one')

@@ -1857,7 +1857,7 @@
           }
         },
         {
-          "name": "a payload that kept only its five fields",
+          "name": "a payload that kept only the fields a cut keeps",
           "json": "{\"t\":\"hook.event\",\"id\":6,\"kind\":\"Notification\",\"payload\":{\"hook_event_name\":\"Notification\",\"session_id\":\"abc\",\"cut\":true}}",
           "expect": {
             "type": "hook.event",
@@ -3359,6 +3359,1100 @@
       "re": 2,
       "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
       "json": "{\"t\":\"file.stored\",\"re\":2,\"sha256\":\"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"}"
+    }
+  },
+  "inbox": {
+    "_doc": "The session's canvas decisions for docs/remote/helper-protocol.md section 15 (capability inbox, from 2.1.3-beta.31; planning #536). Read by helper/tests/fixtures.rs and tests/unit/main/session-helper-protocol.test.ts. cap is the capability, which a holder offers last; ack the least a connection acks to send the app's inbox frames (inbox beside local; the attached connection only); hook_ack what the hook mode acks of a holder that offers inbox. requests are the app's frames (inbox.put, inbox.take, inbox.list), read as such a connection's: expect is what was read, error the code a frame is refused with. printed is the hook mode's word that it printed an offer (inbox.printed): keys what was read, and json its exact bytes as the hook mode sends them. messages are the exact bytes a holder sends: an inbox.state (with re, the answer to a put or a list; without, the hook pump's word) or an inbox.took (the answer to a take of take; after, the pump's list once it was taken) of an inbox that went through steps: put (a key and a line), offer (on a connection), printed (a connection's word for keys) and returned (a connection that ended). events are the exact bytes of an event to a connection that acked inbox, with its three numbers: spent, held and refused. hook_events are the hook mode's hook.event with spent, the milliseconds it had used when it sent the event (left out to a holder that does not offer inbox): spent what was read (null for none) and json its exact bytes as the hook mode sends them, error the code one is refused with. taken is the holder's hook.taken with offer, the items it offers to the hook mode: json its exact bytes (no offer when there is none), offer what the hook mode reads of it; invalid offers the hook mode reads as none, so it prints nothing. largest is the largest inbox.state there can be: items items, each a key of key_chars characters, state state, offered offers times, re re, state_bytes bytes. limits: items the most a session's inbox holds, line_chars the longest line in characters, offers the most times an item is offered, key_chars the longest key, frame_bytes the most an inbox.state or inbox.took may be as the app reads it.",
+    "cap": "inbox",
+    "ack": [
+      "core",
+      "local",
+      "inbox"
+    ],
+    "hook_ack": [
+      "core",
+      "local",
+      "hooks",
+      "inbox"
+    ],
+    "limits": {
+      "items": 32,
+      "line_chars": 400,
+      "offers": 3,
+      "key_chars": 128,
+      "frame_bytes": 16384
+    },
+    "requests": {
+      "valid": [
+        {
+          "name": "a put",
+          "json": "{\"t\":\"inbox.put\",\"id\":2,\"key\":\"0123456789abcdef01234567:R1\",\"line\":\"Review R1 · 2 notes · canvas 0123456789abcdef01234567\"}",
+          "expect": {
+            "type": "inbox.put",
+            "id": 2,
+            "key": "0123456789abcdef01234567:R1",
+            "line": "Review R1 · 2 notes · canvas 0123456789abcdef01234567"
+          }
+        },
+        {
+          "name": "a put of a version's verdict",
+          "json": "{\"t\":\"inbox.put\",\"id\":4,\"key\":\"0123456789abcdef01234567:v3:approved\",\"line\":\"Approved v3 · canvas 0123456789abcdef01234567\"}",
+          "expect": {
+            "type": "inbox.put",
+            "id": 4,
+            "key": "0123456789abcdef01234567:v3:approved",
+            "line": "Approved v3 · canvas 0123456789abcdef01234567"
+          }
+        },
+        {
+          "name": "a put of a key at its longest, 128 characters",
+          "json": "{\"t\":\"inbox.put\",\"id\":6,\"key\":\"A0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0\",\"line\":\"Review R2 · 1 note · canvas 0123456789abcdef01234567\"}",
+          "expect": {
+            "type": "inbox.put",
+            "id": 6,
+            "key": "A0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0",
+            "line": "Review R2 · 1 note · canvas 0123456789abcdef01234567"
+          }
+        },
+        {
+          "name": "a put of a line at its longest, 400 characters (401 bytes)",
+          "json": "{\"t\":\"inbox.put\",\"id\":8,\"key\":\"0123456789abcdef01234567:R1\",\"line\":\"Review R1 · xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}",
+          "expect": {
+            "type": "inbox.put",
+            "id": 8,
+            "key": "0123456789abcdef01234567:R1",
+            "line": "Review R1 · xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          }
+        },
+        {
+          "name": "a put with its fields in another order",
+          "json": "{\"line\":\"Review R1 · 2 notes · canvas 0123456789abcdef01234567\",\"key\":\"0123456789abcdef01234567:R1\",\"id\":10,\"t\":\"inbox.put\"}",
+          "expect": {
+            "type": "inbox.put",
+            "id": 10,
+            "key": "0123456789abcdef01234567:R1",
+            "line": "Review R1 · 2 notes · canvas 0123456789abcdef01234567"
+          }
+        },
+        {
+          "name": "a take of one key",
+          "json": "{\"t\":\"inbox.take\",\"id\":12,\"keys\":[\"0123456789abcdef01234567:R1\"]}",
+          "expect": {
+            "type": "inbox.take",
+            "id": 12,
+            "keys": [
+              "0123456789abcdef01234567:R1"
+            ]
+          }
+        },
+        {
+          "name": "a take of 32 keys, the most",
+          "json": "{\"t\":\"inbox.take\",\"id\":14,\"keys\":[\"0123456789abcdef01234567:R1\",\"0123456789abcdef01234567:R2\",\"0123456789abcdef01234567:R3\",\"0123456789abcdef01234567:R4\",\"0123456789abcdef01234567:R5\",\"0123456789abcdef01234567:R6\",\"0123456789abcdef01234567:R7\",\"0123456789abcdef01234567:R8\",\"0123456789abcdef01234567:R9\",\"0123456789abcdef01234567:R10\",\"0123456789abcdef01234567:R11\",\"0123456789abcdef01234567:R12\",\"0123456789abcdef01234567:R13\",\"0123456789abcdef01234567:R14\",\"0123456789abcdef01234567:R15\",\"0123456789abcdef01234567:R16\",\"0123456789abcdef01234567:R17\",\"0123456789abcdef01234567:R18\",\"0123456789abcdef01234567:R19\",\"0123456789abcdef01234567:R20\",\"0123456789abcdef01234567:R21\",\"0123456789abcdef01234567:R22\",\"0123456789abcdef01234567:R23\",\"0123456789abcdef01234567:R24\",\"0123456789abcdef01234567:R25\",\"0123456789abcdef01234567:R26\",\"0123456789abcdef01234567:R27\",\"0123456789abcdef01234567:R28\",\"0123456789abcdef01234567:R29\",\"0123456789abcdef01234567:R30\",\"0123456789abcdef01234567:R31\",\"0123456789abcdef01234567:R32\"]}",
+          "expect": {
+            "type": "inbox.take",
+            "id": 14,
+            "keys": [
+              "0123456789abcdef01234567:R1",
+              "0123456789abcdef01234567:R2",
+              "0123456789abcdef01234567:R3",
+              "0123456789abcdef01234567:R4",
+              "0123456789abcdef01234567:R5",
+              "0123456789abcdef01234567:R6",
+              "0123456789abcdef01234567:R7",
+              "0123456789abcdef01234567:R8",
+              "0123456789abcdef01234567:R9",
+              "0123456789abcdef01234567:R10",
+              "0123456789abcdef01234567:R11",
+              "0123456789abcdef01234567:R12",
+              "0123456789abcdef01234567:R13",
+              "0123456789abcdef01234567:R14",
+              "0123456789abcdef01234567:R15",
+              "0123456789abcdef01234567:R16",
+              "0123456789abcdef01234567:R17",
+              "0123456789abcdef01234567:R18",
+              "0123456789abcdef01234567:R19",
+              "0123456789abcdef01234567:R20",
+              "0123456789abcdef01234567:R21",
+              "0123456789abcdef01234567:R22",
+              "0123456789abcdef01234567:R23",
+              "0123456789abcdef01234567:R24",
+              "0123456789abcdef01234567:R25",
+              "0123456789abcdef01234567:R26",
+              "0123456789abcdef01234567:R27",
+              "0123456789abcdef01234567:R28",
+              "0123456789abcdef01234567:R29",
+              "0123456789abcdef01234567:R30",
+              "0123456789abcdef01234567:R31",
+              "0123456789abcdef01234567:R32"
+            ]
+          }
+        },
+        {
+          "name": "a list",
+          "json": "{\"t\":\"inbox.list\",\"id\":16}",
+          "expect": {
+            "type": "inbox.list",
+            "id": 16
+          }
+        },
+        {
+          "name": "a list with the largest id",
+          "json": "{\"t\":\"inbox.list\",\"id\":9007199254740990}",
+          "expect": {
+            "type": "inbox.list",
+            "id": 9007199254740990
+          }
+        }
+      ],
+      "invalid": [
+        {
+          "name": "a put without a line",
+          "json": "{\"t\":\"inbox.put\",\"id\":2,\"key\":\"0123456789abcdef01234567:R1\"}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a put with a field it does not take",
+          "json": "{\"t\":\"inbox.put\",\"id\":2,\"key\":\"0123456789abcdef01234567:R1\",\"line\":\"Review R1 · 2 notes · canvas 0123456789abcdef01234567\",\"offers\":0}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a put naming a field twice",
+          "json": "{\"t\":\"inbox.put\",\"id\":2,\"key\":\"0123456789abcdef01234567:R1\",\"line\":\"Review R1 · 2 notes · canvas 0123456789abcdef01234567\",\"line\":\"Review R1 · 2 notes · canvas 0123456789abcdef01234567\"}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a key with a space",
+          "json": "{\"t\":\"inbox.put\",\"id\":2,\"key\":\"0123456789abcdef01234567: R1\",\"line\":\"Review R1 · 2 notes · canvas 0123456789abcdef01234567\"}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a key that starts with ':'",
+          "json": "{\"t\":\"inbox.put\",\"id\":2,\"key\":\":R1\",\"line\":\"Review R1 · 2 notes · canvas 0123456789abcdef01234567\"}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a key of 129 characters",
+          "json": "{\"t\":\"inbox.put\",\"id\":2,\"key\":\"A0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0x\",\"line\":\"Review R1 · 2 notes · canvas 0123456789abcdef01234567\"}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a key with a letter outside ASCII",
+          "json": "{\"t\":\"inbox.put\",\"id\":2,\"key\":\"0123456789abcdef01234567:Rä\",\"line\":\"Review R1 · 2 notes · canvas 0123456789abcdef01234567\"}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a key that is not a string",
+          "json": "{\"t\":\"inbox.put\",\"id\":2,\"key\":7,\"line\":\"Review R1 · 2 notes · canvas 0123456789abcdef01234567\"}",
+          "error": "bad-field"
+        },
+        {
+          "name": "an empty line",
+          "json": "{\"t\":\"inbox.put\",\"id\":2,\"key\":\"0123456789abcdef01234567:R1\",\"line\":\"\"}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a line of 401 characters",
+          "json": "{\"t\":\"inbox.put\",\"id\":2,\"key\":\"0123456789abcdef01234567:R1\",\"line\":\"Review R1 · xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}",
+          "error": "too-large"
+        },
+        {
+          "name": "a line with a line end",
+          "json": "{\"t\":\"inbox.put\",\"id\":2,\"key\":\"0123456789abcdef01234567:R1\",\"line\":\"Review R1 · 2 notes · canvas 0123456789abcdef01234567\\nmore\"}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a line with a C1 control character",
+          "json": "{\"t\":\"inbox.put\",\"id\":2,\"key\":\"0123456789abcdef01234567:R1\",\"line\":\"Review R1 · 2 notes · canvas 0123456789abcdef01234567\u0085\"}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a line that is not a string",
+          "json": "{\"t\":\"inbox.put\",\"id\":2,\"key\":\"0123456789abcdef01234567:R1\",\"line\":7}",
+          "error": "bad-field"
+        },
+        {
+          "name": "an odd id",
+          "json": "{\"t\":\"inbox.list\",\"id\":3}",
+          "error": "bad-field"
+        },
+        {
+          "name": "no id",
+          "json": "{\"t\":\"inbox.list\"}",
+          "error": "bad-field"
+        },
+        {
+          "name": "an id past 2^53 - 1",
+          "json": "{\"t\":\"inbox.list\",\"id\":9007199254740992}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a take of no keys",
+          "json": "{\"t\":\"inbox.take\",\"id\":12,\"keys\":[]}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a take of 33 keys",
+          "json": "{\"t\":\"inbox.take\",\"id\":12,\"keys\":[\"0123456789abcdef01234567:R1\",\"0123456789abcdef01234567:R2\",\"0123456789abcdef01234567:R3\",\"0123456789abcdef01234567:R4\",\"0123456789abcdef01234567:R5\",\"0123456789abcdef01234567:R6\",\"0123456789abcdef01234567:R7\",\"0123456789abcdef01234567:R8\",\"0123456789abcdef01234567:R9\",\"0123456789abcdef01234567:R10\",\"0123456789abcdef01234567:R11\",\"0123456789abcdef01234567:R12\",\"0123456789abcdef01234567:R13\",\"0123456789abcdef01234567:R14\",\"0123456789abcdef01234567:R15\",\"0123456789abcdef01234567:R16\",\"0123456789abcdef01234567:R17\",\"0123456789abcdef01234567:R18\",\"0123456789abcdef01234567:R19\",\"0123456789abcdef01234567:R20\",\"0123456789abcdef01234567:R21\",\"0123456789abcdef01234567:R22\",\"0123456789abcdef01234567:R23\",\"0123456789abcdef01234567:R24\",\"0123456789abcdef01234567:R25\",\"0123456789abcdef01234567:R26\",\"0123456789abcdef01234567:R27\",\"0123456789abcdef01234567:R28\",\"0123456789abcdef01234567:R29\",\"0123456789abcdef01234567:R30\",\"0123456789abcdef01234567:R31\",\"0123456789abcdef01234567:R32\",\"0123456789abcdef01234567:R33\"]}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a take naming one key twice",
+          "json": "{\"t\":\"inbox.take\",\"id\":12,\"keys\":[\"0123456789abcdef01234567:R1\",\"0123456789abcdef01234567:R2\",\"0123456789abcdef01234567:R1\"]}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a take whose keys is a string",
+          "json": "{\"t\":\"inbox.take\",\"id\":12,\"keys\":\"0123456789abcdef01234567:R1\"}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a take with a key of another shape",
+          "json": "{\"t\":\"inbox.take\",\"id\":12,\"keys\":[\"a b\"]}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a list with a field it does not take",
+          "json": "{\"t\":\"inbox.list\",\"id\":16,\"key\":\"0123456789abcdef01234567:R1\"}",
+          "error": "bad-field"
+        }
+      ]
+    },
+    "launch": {
+      "_doc": "term.launch with the inbox member (capability inbox, from 2.1.3-beta.31; planning #536): `true` alone, on every system, or left out; a launch without it asks for nothing. Read by helper/tests/fixtures.rs (the holder) and tests/unit/main/session-helper-protocol.test.ts (the app, which writes it only to a holder that offers inbox). valid are read as a connection that acked local reads them: expect is what was read (its inbox member only when asked). invalid are refused, error the code. A vector tagged os applies on that OS only (its paths).",
+      "valid": [
+        {
+          "name": "a launch that asks for the inbox",
+          "os": "unix",
+          "json": "{\"t\":\"term.launch\",\"id\":4,\"argv\":[\"/usr/bin/env\",\"claude\"],\"cwd\":\"/home/user/project\",\"env\":{\"HOME\":\"/home/user\",\"PATH\":\"/usr/bin:/bin\"},\"cols\":120,\"rows\":40,\"inbox\":true}",
+          "expect": {
+            "type": "term.launch",
+            "id": 4,
+            "argv": [
+              "/usr/bin/env",
+              "claude"
+            ],
+            "cwd": "/home/user/project",
+            "env": [
+              [
+                "HOME",
+                "/home/user"
+              ],
+              [
+                "PATH",
+                "/usr/bin:/bin"
+              ]
+            ],
+            "cols": 120,
+            "rows": 40,
+            "inbox": true
+          }
+        },
+        {
+          "name": "a launch that asks for the inbox on Windows",
+          "os": "windows",
+          "json": "{\"t\":\"term.launch\",\"id\":6,\"argv\":[\"C:\\\\Windows\\\\System32\\\\cmd.exe\"],\"cwd\":\"C:\\\\Users\\\\user\\\\project\",\"env\":{\"Path\":\"C:\\\\Windows\\\\System32\",\"SystemRoot\":\"C:\\\\Windows\"},\"cols\":120,\"rows\":40,\"inbox\":true}",
+          "expect": {
+            "type": "term.launch",
+            "id": 6,
+            "argv": [
+              "C:\\Windows\\System32\\cmd.exe"
+            ],
+            "cwd": "C:\\Users\\user\\project",
+            "env": [
+              [
+                "Path",
+                "C:\\Windows\\System32"
+              ],
+              [
+                "SystemRoot",
+                "C:\\Windows"
+              ]
+            ],
+            "cols": 120,
+            "rows": 40,
+            "inbox": true
+          }
+        },
+        {
+          "name": "a launch that does not ask",
+          "os": "unix",
+          "json": "{\"t\":\"term.launch\",\"id\":8,\"argv\":[\"/usr/bin/env\",\"claude\"],\"cwd\":\"/home/user/project\",\"env\":{\"HOME\":\"/home/user\",\"PATH\":\"/usr/bin:/bin\"},\"cols\":120,\"rows\":40}",
+          "expect": {
+            "type": "term.launch",
+            "id": 8,
+            "argv": [
+              "/usr/bin/env",
+              "claude"
+            ],
+            "cwd": "/home/user/project",
+            "env": [
+              [
+                "HOME",
+                "/home/user"
+              ],
+              [
+                "PATH",
+                "/usr/bin:/bin"
+              ]
+            ],
+            "cols": 120,
+            "rows": 40
+          }
+        },
+        {
+          "name": "a launch that does not ask on Windows",
+          "os": "windows",
+          "json": "{\"t\":\"term.launch\",\"id\":8,\"argv\":[\"C:\\\\Windows\\\\System32\\\\cmd.exe\"],\"cwd\":\"C:\\\\Users\\\\user\\\\project\",\"env\":{\"Path\":\"C:\\\\Windows\\\\System32\",\"SystemRoot\":\"C:\\\\Windows\"},\"cols\":120,\"rows\":40}",
+          "expect": {
+            "type": "term.launch",
+            "id": 8,
+            "argv": [
+              "C:\\Windows\\System32\\cmd.exe"
+            ],
+            "cwd": "C:\\Users\\user\\project",
+            "env": [
+              [
+                "Path",
+                "C:\\Windows\\System32"
+              ],
+              [
+                "SystemRoot",
+                "C:\\Windows"
+              ]
+            ],
+            "cols": 120,
+            "rows": 40
+          }
+        }
+      ],
+      "invalid": [
+        {
+          "name": "a launch with inbox false",
+          "os": "unix",
+          "json": "{\"t\":\"term.launch\",\"id\":10,\"argv\":[\"/usr/bin/env\",\"claude\"],\"cwd\":\"/home/user/project\",\"env\":{\"HOME\":\"/home/user\",\"PATH\":\"/usr/bin:/bin\"},\"cols\":120,\"rows\":40,\"inbox\":false}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a launch with inbox as a number",
+          "os": "unix",
+          "json": "{\"t\":\"term.launch\",\"id\":10,\"argv\":[\"/usr/bin/env\",\"claude\"],\"cwd\":\"/home/user/project\",\"env\":{\"HOME\":\"/home/user\",\"PATH\":\"/usr/bin:/bin\"},\"cols\":120,\"rows\":40,\"inbox\":1}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a launch with inbox as a string",
+          "os": "unix",
+          "json": "{\"t\":\"term.launch\",\"id\":10,\"argv\":[\"/usr/bin/env\",\"claude\"],\"cwd\":\"/home/user/project\",\"env\":{\"HOME\":\"/home/user\",\"PATH\":\"/usr/bin:/bin\"},\"cols\":120,\"rows\":40,\"inbox\":\"true\"}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a launch with inbox as null",
+          "os": "unix",
+          "json": "{\"t\":\"term.launch\",\"id\":10,\"argv\":[\"/usr/bin/env\",\"claude\"],\"cwd\":\"/home/user/project\",\"env\":{\"HOME\":\"/home/user\",\"PATH\":\"/usr/bin:/bin\"},\"cols\":120,\"rows\":40,\"inbox\":null}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a launch with inbox as an object",
+          "os": "unix",
+          "json": "{\"t\":\"term.launch\",\"id\":10,\"argv\":[\"/usr/bin/env\",\"claude\"],\"cwd\":\"/home/user/project\",\"env\":{\"HOME\":\"/home/user\",\"PATH\":\"/usr/bin:/bin\"},\"cols\":120,\"rows\":40,\"inbox\":{}}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a launch with inbox as an array",
+          "os": "unix",
+          "json": "{\"t\":\"term.launch\",\"id\":10,\"argv\":[\"/usr/bin/env\",\"claude\"],\"cwd\":\"/home/user/project\",\"env\":{\"HOME\":\"/home/user\",\"PATH\":\"/usr/bin:/bin\"},\"cols\":120,\"rows\":40,\"inbox\":[]}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a launch with inbox twice",
+          "os": "unix",
+          "json": "{\"t\":\"term.launch\",\"id\":10,\"argv\":[\"/usr/bin/env\",\"claude\"],\"cwd\":\"/home/user/project\",\"env\":{\"HOME\":\"/home/user\",\"PATH\":\"/usr/bin:/bin\"},\"cols\":120,\"rows\":40,\"inbox\":true,\"inbox\":true}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a launch with inbox false on Windows",
+          "os": "windows",
+          "json": "{\"t\":\"term.launch\",\"id\":12,\"argv\":[\"C:\\\\Windows\\\\System32\\\\cmd.exe\"],\"cwd\":\"C:\\\\Users\\\\user\\\\project\",\"env\":{\"Path\":\"C:\\\\Windows\\\\System32\",\"SystemRoot\":\"C:\\\\Windows\"},\"cols\":120,\"rows\":40,\"inbox\":false}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a launch with inbox as a string on Windows",
+          "os": "windows",
+          "json": "{\"t\":\"term.launch\",\"id\":12,\"argv\":[\"C:\\\\Windows\\\\System32\\\\cmd.exe\"],\"cwd\":\"C:\\\\Users\\\\user\\\\project\",\"env\":{\"Path\":\"C:\\\\Windows\\\\System32\",\"SystemRoot\":\"C:\\\\Windows\"},\"cols\":120,\"rows\":40,\"inbox\":\"true\"}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a launch with inbox twice on Windows",
+          "os": "windows",
+          "json": "{\"t\":\"term.launch\",\"id\":12,\"argv\":[\"C:\\\\Windows\\\\System32\\\\cmd.exe\"],\"cwd\":\"C:\\\\Users\\\\user\\\\project\",\"env\":{\"Path\":\"C:\\\\Windows\\\\System32\",\"SystemRoot\":\"C:\\\\Windows\"},\"cols\":120,\"rows\":40,\"inbox\":true,\"inbox\":true}",
+          "error": "bad-field"
+        }
+      ]
+    },
+    "printed": {
+      "valid": [
+        {
+          "name": "one key",
+          "keys": [
+            "0123456789abcdef01234567:R1"
+          ],
+          "json": "{\"t\":\"inbox.printed\",\"keys\":[\"0123456789abcdef01234567:R1\"]}"
+        },
+        {
+          "name": "32 keys, the most",
+          "keys": [
+            "0123456789abcdef01234567:R1",
+            "0123456789abcdef01234567:R2",
+            "0123456789abcdef01234567:R3",
+            "0123456789abcdef01234567:R4",
+            "0123456789abcdef01234567:R5",
+            "0123456789abcdef01234567:R6",
+            "0123456789abcdef01234567:R7",
+            "0123456789abcdef01234567:R8",
+            "0123456789abcdef01234567:R9",
+            "0123456789abcdef01234567:R10",
+            "0123456789abcdef01234567:R11",
+            "0123456789abcdef01234567:R12",
+            "0123456789abcdef01234567:R13",
+            "0123456789abcdef01234567:R14",
+            "0123456789abcdef01234567:R15",
+            "0123456789abcdef01234567:R16",
+            "0123456789abcdef01234567:R17",
+            "0123456789abcdef01234567:R18",
+            "0123456789abcdef01234567:R19",
+            "0123456789abcdef01234567:R20",
+            "0123456789abcdef01234567:R21",
+            "0123456789abcdef01234567:R22",
+            "0123456789abcdef01234567:R23",
+            "0123456789abcdef01234567:R24",
+            "0123456789abcdef01234567:R25",
+            "0123456789abcdef01234567:R26",
+            "0123456789abcdef01234567:R27",
+            "0123456789abcdef01234567:R28",
+            "0123456789abcdef01234567:R29",
+            "0123456789abcdef01234567:R30",
+            "0123456789abcdef01234567:R31",
+            "0123456789abcdef01234567:R32"
+          ],
+          "json": "{\"t\":\"inbox.printed\",\"keys\":[\"0123456789abcdef01234567:R1\",\"0123456789abcdef01234567:R2\",\"0123456789abcdef01234567:R3\",\"0123456789abcdef01234567:R4\",\"0123456789abcdef01234567:R5\",\"0123456789abcdef01234567:R6\",\"0123456789abcdef01234567:R7\",\"0123456789abcdef01234567:R8\",\"0123456789abcdef01234567:R9\",\"0123456789abcdef01234567:R10\",\"0123456789abcdef01234567:R11\",\"0123456789abcdef01234567:R12\",\"0123456789abcdef01234567:R13\",\"0123456789abcdef01234567:R14\",\"0123456789abcdef01234567:R15\",\"0123456789abcdef01234567:R16\",\"0123456789abcdef01234567:R17\",\"0123456789abcdef01234567:R18\",\"0123456789abcdef01234567:R19\",\"0123456789abcdef01234567:R20\",\"0123456789abcdef01234567:R21\",\"0123456789abcdef01234567:R22\",\"0123456789abcdef01234567:R23\",\"0123456789abcdef01234567:R24\",\"0123456789abcdef01234567:R25\",\"0123456789abcdef01234567:R26\",\"0123456789abcdef01234567:R27\",\"0123456789abcdef01234567:R28\",\"0123456789abcdef01234567:R29\",\"0123456789abcdef01234567:R30\",\"0123456789abcdef01234567:R31\",\"0123456789abcdef01234567:R32\"]}"
+        }
+      ],
+      "invalid": [
+        {
+          "name": "with an id",
+          "json": "{\"t\":\"inbox.printed\",\"id\":2,\"keys\":[\"0123456789abcdef01234567:R1\"]}",
+          "error": "bad-field"
+        },
+        {
+          "name": "without keys",
+          "json": "{\"t\":\"inbox.printed\"}",
+          "error": "bad-field"
+        },
+        {
+          "name": "no keys",
+          "json": "{\"t\":\"inbox.printed\",\"keys\":[]}",
+          "error": "bad-field"
+        },
+        {
+          "name": "33 keys",
+          "json": "{\"t\":\"inbox.printed\",\"keys\":[\"0123456789abcdef01234567:R1\",\"0123456789abcdef01234567:R2\",\"0123456789abcdef01234567:R3\",\"0123456789abcdef01234567:R4\",\"0123456789abcdef01234567:R5\",\"0123456789abcdef01234567:R6\",\"0123456789abcdef01234567:R7\",\"0123456789abcdef01234567:R8\",\"0123456789abcdef01234567:R9\",\"0123456789abcdef01234567:R10\",\"0123456789abcdef01234567:R11\",\"0123456789abcdef01234567:R12\",\"0123456789abcdef01234567:R13\",\"0123456789abcdef01234567:R14\",\"0123456789abcdef01234567:R15\",\"0123456789abcdef01234567:R16\",\"0123456789abcdef01234567:R17\",\"0123456789abcdef01234567:R18\",\"0123456789abcdef01234567:R19\",\"0123456789abcdef01234567:R20\",\"0123456789abcdef01234567:R21\",\"0123456789abcdef01234567:R22\",\"0123456789abcdef01234567:R23\",\"0123456789abcdef01234567:R24\",\"0123456789abcdef01234567:R25\",\"0123456789abcdef01234567:R26\",\"0123456789abcdef01234567:R27\",\"0123456789abcdef01234567:R28\",\"0123456789abcdef01234567:R29\",\"0123456789abcdef01234567:R30\",\"0123456789abcdef01234567:R31\",\"0123456789abcdef01234567:R32\",\"0123456789abcdef01234567:R33\"]}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a key twice",
+          "json": "{\"t\":\"inbox.printed\",\"keys\":[\"0123456789abcdef01234567:R1\",\"0123456789abcdef01234567:R1\"]}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a key of another shape",
+          "json": "{\"t\":\"inbox.printed\",\"keys\":[\"a b\"]}",
+          "error": "bad-field"
+        }
+      ]
+    },
+    "messages": [
+      {
+        "name": "the answer to a list of an empty inbox",
+        "steps": [],
+        "type": "inbox.state",
+        "re": 2,
+        "json": "{\"t\":\"inbox.state\",\"re\":2,\"items\":[]}"
+      },
+      {
+        "name": "the answer to a put",
+        "steps": [
+          [
+            "put",
+            "0123456789abcdef01234567:R1",
+            "Review R1 · 2 notes · canvas 0123456789abcdef01234567"
+          ]
+        ],
+        "type": "inbox.state",
+        "re": 4,
+        "json": "{\"t\":\"inbox.state\",\"re\":4,\"items\":[{\"key\":\"0123456789abcdef01234567:R1\",\"state\":\"held\",\"offers\":0}]}"
+      },
+      {
+        "name": "a put of a key the inbox has leaves it as it is",
+        "steps": [
+          [
+            "put",
+            "0123456789abcdef01234567:R1",
+            "Review R1 · 2 notes · canvas 0123456789abcdef01234567"
+          ],
+          [
+            "offer",
+            9
+          ],
+          [
+            "put",
+            "0123456789abcdef01234567:R1",
+            "Review R1 · 3 notes · canvas 0123456789abcdef01234567"
+          ]
+        ],
+        "type": "inbox.state",
+        "re": 6,
+        "json": "{\"t\":\"inbox.state\",\"re\":6,\"items\":[{\"key\":\"0123456789abcdef01234567:R1\",\"state\":\"offered\",\"offers\":1}]}"
+      },
+      {
+        "name": "the pump's word after a hook mode printed the first of two items",
+        "steps": [
+          [
+            "put",
+            "0123456789abcdef01234567:R1",
+            "Review R1 · 2 notes · canvas 0123456789abcdef01234567"
+          ],
+          [
+            "put",
+            "0123456789abcdef01234567:v3:approved",
+            "Approved v3 · canvas 0123456789abcdef01234567"
+          ],
+          [
+            "offer",
+            9
+          ],
+          [
+            "printed",
+            9,
+            [
+              "0123456789abcdef01234567:R1"
+            ]
+          ]
+        ],
+        "type": "inbox.state",
+        "json": "{\"t\":\"inbox.state\",\"items\":[{\"key\":\"0123456789abcdef01234567:R1\",\"state\":\"handed\",\"offers\":1},{\"key\":\"0123456789abcdef01234567:v3:approved\",\"state\":\"offered\",\"offers\":1}]}"
+      },
+      {
+        "name": "the pump's word after a hook connection ended without printing",
+        "steps": [
+          [
+            "put",
+            "0123456789abcdef01234567:R1",
+            "Review R1 · 2 notes · canvas 0123456789abcdef01234567"
+          ],
+          [
+            "offer",
+            9
+          ],
+          [
+            "returned",
+            9
+          ]
+        ],
+        "type": "inbox.state",
+        "json": "{\"t\":\"inbox.state\",\"items\":[{\"key\":\"0123456789abcdef01234567:R1\",\"state\":\"held\",\"offers\":1}]}"
+      },
+      {
+        "name": "an item offered three times is offered no more",
+        "steps": [
+          [
+            "put",
+            "0123456789abcdef01234567:R1",
+            "Review R1 · 2 notes · canvas 0123456789abcdef01234567"
+          ],
+          [
+            "offer",
+            3
+          ],
+          [
+            "returned",
+            3
+          ],
+          [
+            "offer",
+            5
+          ],
+          [
+            "returned",
+            5
+          ],
+          [
+            "offer",
+            7
+          ],
+          [
+            "returned",
+            7
+          ],
+          [
+            "offer",
+            9
+          ]
+        ],
+        "type": "inbox.state",
+        "re": 8,
+        "json": "{\"t\":\"inbox.state\",\"re\":8,\"items\":[{\"key\":\"0123456789abcdef01234567:R1\",\"state\":\"held\",\"offers\":3}]}"
+      },
+      {
+        "name": "another connection's printed word changes nothing",
+        "steps": [
+          [
+            "put",
+            "0123456789abcdef01234567:R1",
+            "Review R1 · 2 notes · canvas 0123456789abcdef01234567"
+          ],
+          [
+            "offer",
+            9
+          ],
+          [
+            "printed",
+            11,
+            [
+              "0123456789abcdef01234567:R1"
+            ]
+          ]
+        ],
+        "type": "inbox.state",
+        "re": 10,
+        "json": "{\"t\":\"inbox.state\",\"re\":10,\"items\":[{\"key\":\"0123456789abcdef01234567:R1\",\"state\":\"offered\",\"offers\":1}]}"
+      },
+      {
+        "name": "a take: a held and a handed item go, an offered one stays, an unknown key is none",
+        "steps": [
+          [
+            "put",
+            "0123456789abcdef01234567:R1",
+            "Review R1 · 2 notes · canvas 0123456789abcdef01234567"
+          ],
+          [
+            "put",
+            "0123456789abcdef01234567:R2",
+            "Review R2 · 1 note · canvas 0123456789abcdef01234567"
+          ],
+          [
+            "put",
+            "0123456789abcdef01234567:v3:approved",
+            "Approved v3 · canvas 0123456789abcdef01234567"
+          ],
+          [
+            "offer",
+            9
+          ],
+          [
+            "printed",
+            9,
+            [
+              "0123456789abcdef01234567:R1"
+            ]
+          ],
+          [
+            "put",
+            "0123456789abcdef01234567:R4",
+            "Review R4 · 5 notes · canvas 0123456789abcdef01234567"
+          ]
+        ],
+        "type": "inbox.took",
+        "take": [
+          "0123456789abcdef01234567:R4",
+          "0123456789abcdef01234567:R1",
+          "0123456789abcdef01234567:R2",
+          "0123456789abcdef01234567:R5"
+        ],
+        "re": 12,
+        "json": "{\"t\":\"inbox.took\",\"re\":12,\"items\":[{\"key\":\"0123456789abcdef01234567:R4\",\"was\":\"held\"},{\"key\":\"0123456789abcdef01234567:R1\",\"was\":\"handed\"},{\"key\":\"0123456789abcdef01234567:R2\",\"was\":\"offered\"},{\"key\":\"0123456789abcdef01234567:R5\",\"was\":\"none\"}]}",
+        "after": "{\"t\":\"inbox.state\",\"items\":[{\"key\":\"0123456789abcdef01234567:R2\",\"state\":\"offered\",\"offers\":1},{\"key\":\"0123456789abcdef01234567:v3:approved\",\"state\":\"offered\",\"offers\":1}]}"
+      },
+      {
+        "name": "a take from an empty inbox",
+        "steps": [],
+        "type": "inbox.took",
+        "take": [
+          "0123456789abcdef01234567:R1"
+        ],
+        "re": 14,
+        "json": "{\"t\":\"inbox.took\",\"re\":14,\"items\":[{\"key\":\"0123456789abcdef01234567:R1\",\"was\":\"none\"}]}",
+        "after": "{\"t\":\"inbox.state\",\"items\":[]}"
+      }
+    ],
+    "events": [
+      {
+        "name": "an event with the three numbers",
+        "seq": 7,
+        "kind": "Stop",
+        "payload": {
+          "hook_event_name": "Stop"
+        },
+        "lost": 0,
+        "spent": 1873,
+        "held": 12,
+        "refused": 3,
+        "json": "{\"t\":\"event\",\"seq\":7,\"kind\":\"Stop\",\"payload\":{\"hook_event_name\":\"Stop\"},\"spent\":1873,\"held\":12,\"refused\":3}"
+      },
+      {
+        "name": "after dropped events, each number 0",
+        "seq": 45,
+        "kind": "Stop",
+        "payload": {
+          "hook_event_name": "Stop"
+        },
+        "lost": 44,
+        "spent": 0,
+        "held": 0,
+        "refused": 0,
+        "json": "{\"t\":\"event\",\"seq\":45,\"kind\":\"Stop\",\"payload\":{\"hook_event_name\":\"Stop\"},\"lost\":44,\"spent\":0,\"held\":0,\"refused\":0}"
+      },
+      {
+        "name": "a prompt's event, each number at its most",
+        "seq": 8,
+        "kind": "UserPromptSubmit",
+        "payload": {
+          "hook_event_name": "UserPromptSubmit",
+          "prompt": "go on"
+        },
+        "lost": 0,
+        "spent": 9007199254740991,
+        "held": 9007199254740991,
+        "refused": 9007199254740991,
+        "json": "{\"t\":\"event\",\"seq\":8,\"kind\":\"UserPromptSubmit\",\"payload\":{\"hook_event_name\":\"UserPromptSubmit\",\"prompt\":\"go on\"},\"spent\":9007199254740991,\"held\":9007199254740991,\"refused\":9007199254740991}"
+      }
+    ],
+    "hook_events": {
+      "valid": [
+        {
+          "name": "a Stop with what the hook mode spent",
+          "kind": "Stop",
+          "payload": {
+            "hook_event_name": "Stop",
+            "session_id": "abc"
+          },
+          "spent": 1873,
+          "json": "{\"t\":\"hook.event\",\"id\":2,\"kind\":\"Stop\",\"payload\":{\"hook_event_name\":\"Stop\",\"session_id\":\"abc\"},\"spent\":1873}"
+        },
+        {
+          "name": "a prompt's event, spent 0",
+          "kind": "UserPromptSubmit",
+          "payload": {
+            "hook_event_name": "UserPromptSubmit",
+            "session_id": "abc",
+            "prompt": "go on"
+          },
+          "spent": 0,
+          "json": "{\"t\":\"hook.event\",\"id\":2,\"kind\":\"UserPromptSubmit\",\"payload\":{\"hook_event_name\":\"UserPromptSubmit\",\"session_id\":\"abc\",\"prompt\":\"go on\"},\"spent\":0}"
+        },
+        {
+          "name": "the most the hook mode spends, its 2000 ms",
+          "kind": "Stop",
+          "payload": {
+            "hook_event_name": "Stop",
+            "session_id": "abc"
+          },
+          "spent": 2000,
+          "json": "{\"t\":\"hook.event\",\"id\":2,\"kind\":\"Stop\",\"payload\":{\"hook_event_name\":\"Stop\",\"session_id\":\"abc\"},\"spent\":2000}"
+        },
+        {
+          "name": "spent at 2^53 - 1",
+          "kind": "Stop",
+          "payload": {
+            "hook_event_name": "Stop",
+            "session_id": "abc"
+          },
+          "spent": 9007199254740991,
+          "json": "{\"t\":\"hook.event\",\"id\":2,\"kind\":\"Stop\",\"payload\":{\"hook_event_name\":\"Stop\",\"session_id\":\"abc\"},\"spent\":9007199254740991}"
+        },
+        {
+          "name": "without spent (a holder that does not offer inbox)",
+          "kind": "Stop",
+          "payload": {
+            "hook_event_name": "Stop",
+            "session_id": "abc"
+          },
+          "spent": null,
+          "json": "{\"t\":\"hook.event\",\"id\":2,\"kind\":\"Stop\",\"payload\":{\"hook_event_name\":\"Stop\",\"session_id\":\"abc\"}}"
+        }
+      ],
+      "invalid": [
+        {
+          "name": "spent past 2^53 - 1",
+          "json": "{\"t\":\"hook.event\",\"id\":2,\"kind\":\"Stop\",\"payload\":{\"hook_event_name\":\"Stop\",\"session_id\":\"abc\"},\"spent\":9007199254740992}",
+          "error": "bad-field"
+        },
+        {
+          "name": "spent with a point",
+          "json": "{\"t\":\"hook.event\",\"id\":2,\"kind\":\"Stop\",\"payload\":{\"hook_event_name\":\"Stop\",\"session_id\":\"abc\"},\"spent\":1.5}",
+          "error": "bad-field"
+        },
+        {
+          "name": "spent with an exponent",
+          "json": "{\"t\":\"hook.event\",\"id\":2,\"kind\":\"Stop\",\"payload\":{\"hook_event_name\":\"Stop\",\"session_id\":\"abc\"},\"spent\":1e3}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a negative spent",
+          "json": "{\"t\":\"hook.event\",\"id\":2,\"kind\":\"Stop\",\"payload\":{\"hook_event_name\":\"Stop\",\"session_id\":\"abc\"},\"spent\":-1}",
+          "error": "bad-field"
+        },
+        {
+          "name": "spent as a string",
+          "json": "{\"t\":\"hook.event\",\"id\":2,\"kind\":\"Stop\",\"payload\":{\"hook_event_name\":\"Stop\",\"session_id\":\"abc\"},\"spent\":\"1873\"}",
+          "error": "bad-field"
+        },
+        {
+          "name": "spent as null",
+          "json": "{\"t\":\"hook.event\",\"id\":2,\"kind\":\"Stop\",\"payload\":{\"hook_event_name\":\"Stop\",\"session_id\":\"abc\"},\"spent\":null}",
+          "error": "bad-field"
+        },
+        {
+          "name": "spent twice",
+          "json": "{\"t\":\"hook.event\",\"id\":2,\"kind\":\"Stop\",\"payload\":{\"hook_event_name\":\"Stop\",\"session_id\":\"abc\"},\"spent\":1,\"spent\":1}",
+          "error": "bad-field"
+        }
+      ]
+    },
+    "taken": {
+      "valid": [
+        {
+          "name": "no offer",
+          "re": 2,
+          "seq": 7,
+          "offer": [],
+          "json": "{\"t\":\"hook.taken\",\"re\":2,\"seq\":7}"
+        },
+        {
+          "name": "one item",
+          "re": 2,
+          "seq": 7,
+          "offer": [
+            {
+              "key": "0123456789abcdef01234567:R1",
+              "line": "Review R1 · 2 notes · canvas 0123456789abcdef01234567"
+            }
+          ],
+          "json": "{\"t\":\"hook.taken\",\"re\":2,\"seq\":7,\"offer\":[{\"key\":\"0123456789abcdef01234567:R1\",\"line\":\"Review R1 · 2 notes · canvas 0123456789abcdef01234567\"}]}"
+        },
+        {
+          "name": "a review and a version's verdict",
+          "re": 2,
+          "seq": 8,
+          "offer": [
+            {
+              "key": "0123456789abcdef01234567:R1",
+              "line": "Review R1 · 2 notes · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:v3:approved",
+              "line": "Approved v3 · canvas 0123456789abcdef01234567"
+            }
+          ],
+          "json": "{\"t\":\"hook.taken\",\"re\":2,\"seq\":8,\"offer\":[{\"key\":\"0123456789abcdef01234567:R1\",\"line\":\"Review R1 · 2 notes · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:v3:approved\",\"line\":\"Approved v3 · canvas 0123456789abcdef01234567\"}]}"
+        },
+        {
+          "name": "an item with its line at its longest",
+          "re": 2,
+          "seq": 9,
+          "offer": [
+            {
+              "key": "A0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0",
+              "line": "Review R1 · xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+            }
+          ],
+          "json": "{\"t\":\"hook.taken\",\"re\":2,\"seq\":9,\"offer\":[{\"key\":\"A0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0:_-bA0\",\"line\":\"Review R1 · xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}]}"
+        },
+        {
+          "name": "32 items, the most",
+          "re": 2,
+          "seq": 10,
+          "offer": [
+            {
+              "key": "0123456789abcdef01234567:R1",
+              "line": "Review R1 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R2",
+              "line": "Review R2 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R3",
+              "line": "Review R3 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R4",
+              "line": "Review R4 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R5",
+              "line": "Review R5 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R6",
+              "line": "Review R6 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R7",
+              "line": "Review R7 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R8",
+              "line": "Review R8 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R9",
+              "line": "Review R9 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R10",
+              "line": "Review R10 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R11",
+              "line": "Review R11 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R12",
+              "line": "Review R12 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R13",
+              "line": "Review R13 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R14",
+              "line": "Review R14 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R15",
+              "line": "Review R15 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R16",
+              "line": "Review R16 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R17",
+              "line": "Review R17 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R18",
+              "line": "Review R18 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R19",
+              "line": "Review R19 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R20",
+              "line": "Review R20 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R21",
+              "line": "Review R21 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R22",
+              "line": "Review R22 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R23",
+              "line": "Review R23 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R24",
+              "line": "Review R24 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R25",
+              "line": "Review R25 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R26",
+              "line": "Review R26 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R27",
+              "line": "Review R27 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R28",
+              "line": "Review R28 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R29",
+              "line": "Review R29 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R30",
+              "line": "Review R30 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R31",
+              "line": "Review R31 · 1 note · canvas 0123456789abcdef01234567"
+            },
+            {
+              "key": "0123456789abcdef01234567:R32",
+              "line": "Review R32 · 1 note · canvas 0123456789abcdef01234567"
+            }
+          ],
+          "json": "{\"t\":\"hook.taken\",\"re\":2,\"seq\":10,\"offer\":[{\"key\":\"0123456789abcdef01234567:R1\",\"line\":\"Review R1 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R2\",\"line\":\"Review R2 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R3\",\"line\":\"Review R3 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R4\",\"line\":\"Review R4 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R5\",\"line\":\"Review R5 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R6\",\"line\":\"Review R6 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R7\",\"line\":\"Review R7 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R8\",\"line\":\"Review R8 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R9\",\"line\":\"Review R9 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R10\",\"line\":\"Review R10 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R11\",\"line\":\"Review R11 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R12\",\"line\":\"Review R12 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R13\",\"line\":\"Review R13 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R14\",\"line\":\"Review R14 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R15\",\"line\":\"Review R15 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R16\",\"line\":\"Review R16 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R17\",\"line\":\"Review R17 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R18\",\"line\":\"Review R18 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R19\",\"line\":\"Review R19 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R20\",\"line\":\"Review R20 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R21\",\"line\":\"Review R21 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R22\",\"line\":\"Review R22 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R23\",\"line\":\"Review R23 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R24\",\"line\":\"Review R24 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R25\",\"line\":\"Review R25 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R26\",\"line\":\"Review R26 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R27\",\"line\":\"Review R27 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R28\",\"line\":\"Review R28 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R29\",\"line\":\"Review R29 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R30\",\"line\":\"Review R30 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R31\",\"line\":\"Review R31 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R32\",\"line\":\"Review R32 · 1 note · canvas 0123456789abcdef01234567\"}]}"
+        }
+      ],
+      "invalid": [
+        {
+          "name": "an empty offer",
+          "json": "{\"t\":\"hook.taken\",\"re\":2,\"seq\":7,\"offer\":[]}"
+        },
+        {
+          "name": "33 items",
+          "json": "{\"t\":\"hook.taken\",\"re\":2,\"seq\":7,\"offer\":[{\"key\":\"0123456789abcdef01234567:R1\",\"line\":\"Review R1 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R2\",\"line\":\"Review R2 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R3\",\"line\":\"Review R3 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R4\",\"line\":\"Review R4 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R5\",\"line\":\"Review R5 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R6\",\"line\":\"Review R6 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R7\",\"line\":\"Review R7 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R8\",\"line\":\"Review R8 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R9\",\"line\":\"Review R9 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R10\",\"line\":\"Review R10 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R11\",\"line\":\"Review R11 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R12\",\"line\":\"Review R12 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R13\",\"line\":\"Review R13 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R14\",\"line\":\"Review R14 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R15\",\"line\":\"Review R15 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R16\",\"line\":\"Review R16 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R17\",\"line\":\"Review R17 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R18\",\"line\":\"Review R18 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R19\",\"line\":\"Review R19 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R20\",\"line\":\"Review R20 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R21\",\"line\":\"Review R21 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R22\",\"line\":\"Review R22 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R23\",\"line\":\"Review R23 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R24\",\"line\":\"Review R24 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R25\",\"line\":\"Review R25 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R26\",\"line\":\"Review R26 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R27\",\"line\":\"Review R27 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R28\",\"line\":\"Review R28 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R29\",\"line\":\"Review R29 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R30\",\"line\":\"Review R30 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R31\",\"line\":\"Review R31 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R32\",\"line\":\"Review R32 · 1 note · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R33\",\"line\":\"Review R1 · 2 notes · canvas 0123456789abcdef01234567\"}]}"
+        },
+        {
+          "name": "a key twice",
+          "json": "{\"t\":\"hook.taken\",\"re\":2,\"seq\":7,\"offer\":[{\"key\":\"0123456789abcdef01234567:R1\",\"line\":\"Review R1 · 2 notes · canvas 0123456789abcdef01234567\"},{\"key\":\"0123456789abcdef01234567:R1\",\"line\":\"Review R2 · 1 note · canvas 0123456789abcdef01234567\"}]}"
+        },
+        {
+          "name": "an item with a field it does not take",
+          "json": "{\"t\":\"hook.taken\",\"re\":2,\"seq\":7,\"offer\":[{\"key\":\"0123456789abcdef01234567:R1\",\"line\":\"Review R1 · 2 notes · canvas 0123456789abcdef01234567\",\"offers\":1}]}"
+        },
+        {
+          "name": "an item without its line",
+          "json": "{\"t\":\"hook.taken\",\"re\":2,\"seq\":7,\"offer\":[{\"key\":\"0123456789abcdef01234567:R1\"}]}"
+        },
+        {
+          "name": "a key of another shape",
+          "json": "{\"t\":\"hook.taken\",\"re\":2,\"seq\":7,\"offer\":[{\"key\":\"a b\",\"line\":\"Review R1 · 2 notes · canvas 0123456789abcdef01234567\"}]}"
+        },
+        {
+          "name": "an empty line",
+          "json": "{\"t\":\"hook.taken\",\"re\":2,\"seq\":7,\"offer\":[{\"key\":\"0123456789abcdef01234567:R1\",\"line\":\"\"}]}"
+        },
+        {
+          "name": "a line of 401 characters",
+          "json": "{\"t\":\"hook.taken\",\"re\":2,\"seq\":7,\"offer\":[{\"key\":\"0123456789abcdef01234567:R1\",\"line\":\"Review R1 · xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}]}"
+        },
+        {
+          "name": "a line with a line end",
+          "json": "{\"t\":\"hook.taken\",\"re\":2,\"seq\":7,\"offer\":[{\"key\":\"0123456789abcdef01234567:R1\",\"line\":\"Review R1 · 2 notes · canvas 0123456789abcdef01234567\\nmore\"}]}"
+        },
+        {
+          "name": "an offer that is not a list",
+          "json": "{\"t\":\"hook.taken\",\"re\":2,\"seq\":7,\"offer\":{\"key\":\"0123456789abcdef01234567:R1\",\"line\":\"Review R1 · 2 notes · canvas 0123456789abcdef01234567\"}}"
+        }
+      ]
+    },
+    "largest": {
+      "items": 32,
+      "key_chars": 128,
+      "state": "offered",
+      "offers": 3,
+      "re": 9007199254740990,
+      "state_bytes": 5427
     }
   }
 }

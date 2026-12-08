@@ -97,7 +97,7 @@
 import type { BrowserWindow } from 'electron'
 import type { IPty } from 'node-pty'
 import { getProvider } from '../providers'
-import type { ExitKey, RunScreenClipboardResult, RunScreenTyping, SessionRunScreen } from '../providers/types'
+import type { ExitKey, HeldScreenRows, RunScreenClipboardResult, RunScreenTyping, SessionRunScreen } from '../providers/types'
 import type { ProviderId } from '../../shared/types'
 import { PROVIDER_IDS } from '../../shared/providers'
 import { IPC } from '../../shared/ipc-channels'
@@ -130,6 +130,15 @@ export interface SessionInputPorts {
   /** Whether the PTY manager recorded the session as an Ask Conductor launch whose later questions this module types (its codexAskSessions: today only a Codex session launched as Ask; a Claude Code Ask session is not recorded, so its hand-off takes nothing here, and a new provider's Ask launch must be recorded there before its ask member is reached). */
   isAskSession: (sessionId: string) => boolean
 }
+
+/** aicc_planning #544 part 2 (L16.4): a run screen that can say whether its
+ *  CLI's prompt is up to take typed text, and if not the answer that says
+ *  why (null when up; the Claude Code package's, from 2.1.3-beta.31). Not yet
+ *  a member of SessionRunScreen (providers/types.ts, a file no beta.31 lane
+ *  that reaches it owns): read where a run screen has it, by its shape, never
+ *  by a provider's name. Declared once, here, where it is read; the Claude
+ *  Code package's run screen gives it (providers/claude/run-screen.ts). */
+export type PromptRefusalReader = { promptRefusal?: (sessionId: string, typing: RunScreenTyping) => Promise<PromptButtonResult | null> }
 
 let ports: SessionInputPorts | null = null
 
@@ -177,7 +186,12 @@ function notTaken(sessionId: string, what: string): void {
  *  the tabs it started), whether the run is still the session's, and
  *  textSettled; for such a tab whose connection reads its holder's screen,
  *  that read (heldScreen, 2.1.3-beta.21: Claude Code's clipboard paste reads
- *  its placeholder there, ADR-032).
+ *  its placeholder there, ADR-032). 2.1.3-beta.31 (planning #536, plan
+ *  section 3.4): a tab the session helper holds on this computer hands its
+ *  own terminal's holder read too (HelperPty.screenRead, while its
+ *  connection reads the holder's screen): the renderer's view may be hidden
+ *  behind the canvas pane, or drawn at a size its holder is not at after
+ *  restarts, and the holder's screen is the program's own.
  *  #85: the wheel opens tmux's scrollback view on an SSH Persistent session,
  *  and copy-mode swallows input, so a pane the user scrolled up in would take
  *  a retry or a prompt instead of the CLI. The leave key is given for every
@@ -186,7 +200,17 @@ function notTaken(sessionId: string, what: string): void {
 function typingFor(sessionId: string, run: IPty | undefined): RunScreenTyping {
   const p = port()
   const helperTab = isRemoteHelperTab(sessionId)
-  const heldScreen = helperTab ? remoteTabScreen(sessionId) : undefined
+  // 2.1.3-beta.31 (planning #536): a run the session helper holds on this
+  // computer hands its holder's screen read (HelperPty.screenRead, read off
+  // the run itself, as owedWritesOf reads its run); a run node-pty started, a
+  // held run on the usual way, or one whose connection reads no screen now
+  // hands none.
+  const localRead = helperTab ? undefined : (run as { readonly screenRead?: unknown } | undefined)?.screenRead
+  const heldScreen = helperTab
+    ? remoteTabScreen(sessionId)
+    : typeof localRead === 'function'
+      ? (localRead as () => Promise<HeldScreenRows>)
+      : undefined
   // 2.1.3-beta.25 (aicc_planning#484): a write owed to such a tab's session
   // goes through the write port while `run` is still the session's, and into
   // the holder while a kept tab, closed, restarted or quit, waits for it.
@@ -376,6 +400,14 @@ async function typePrompt(sessionId: string, text: string, mode: PromptButtonMod
     if (mode === 'send') {
       return await screen.prompt(sessionId, text, { readyWaitMs: PROMPT_CODEX_READY_WAIT_MS, maxCodePoints: PROMPT_CODEX_MAX_CODE_POINTS, enterDelayMs: PROMPT_ENTER_DELAY_MS }, typing)
     }
+    // aicc_planning #544 part 2 (L16.4): a run screen that can say whether
+    // its CLI's prompt is up is asked first, so the text is never typed into
+    // a question or a picker in its place, where a typed digit or y chooses
+    // an option (Claude Code's development channels warning, a permission
+    // question). A run screen without that reading types as before.
+    const promptRefusal = (screen as SessionRunScreen & PromptRefusalReader).promptRefusal
+    const refusal = typeof promptRefusal === 'function' ? await promptRefusal(sessionId, typing) : null
+    if (refusal) return refusal
     const data = `${typing.leave}${text}`
     typing.write(data)
     await textSettled(data)
@@ -399,7 +431,10 @@ function promptOutcomeWords(result: PromptButtonResult): string {
  * agent in a session's main pane, by one rule for every session, on this
  * computer and over SSH. `mode` is the user's setting, which main reads.
  *
- * - Type: the text through the write port (writePty: its 256-byte slices and
+ * - Type: only where the run screen says its CLI's prompt is up, when it can
+ *   (since 2.1.3-beta.31, L16.4: Claude Code's; otherwise nothing is typed and
+ *   the answer is not sent, `prompt-on-screen`), the text through the write
+ *   port (writePty: its 256-byte slices and
  *   its launch-pending buffer still apply), after the tmux leave key for an
  *   SSH Persistent session as the Watchdog's retry does, and no Enter.
  * - Send, a Claude Code session (on this computer, held by the session
@@ -415,9 +450,10 @@ function promptOutcomeWords(result: PromptButtonResult): string {
  *   package's submit primitive, as canvas
  *   notes and Ask Conductor use it, with PROMPT_CODEX_READY_WAIT_MS to wait
  *   for the ready, empty composer; its answer is the answer. A text it refuses
- *   before typing is typed with no Enter, and the answer says so. A text over
- *   PROMPT_CODEX_MAX_CODE_POINTS is not handed to it: nothing is typed, and
- *   the answer is not sent (`refused-text`).
+ *   before typing (since 2.1.3-beta.31, a control character other than a line
+ *   break or a tab) is not typed at all, and the answer is not sent
+ *   (`refused-text`). A text over PROMPT_CODEX_MAX_CODE_POINTS is not handed
+ *   to it: nothing is typed, and the answer is not sent (`refused-text`).
  * - A session whose provider has no prompt member (or no provider): nothing
  *   is typed, in either mode, and the answer is not sent (`session-gone`).
  *

@@ -134,6 +134,8 @@ import type { ScriptHost } from './host-scripts'
 import { hasWindowsScript, windowsUploadLines } from './scripts-windows'
 import { hostFlavour, hostHelperOs, hostPathIsAbsolute, type WindowsJobReading } from './host-flavour'
 import { postConnectShell } from './route'
+import { attachInboxHolder, decisionInbox, detachInboxHolder, inboxStateFromHolder, noInboxWhy, readsHookReply, type InboxHolderPort } from '../canvas/decision-inbox'
+import { tryGetProvider } from '../providers'
 import { ASKPASS_ENDPOINT_ENV, ASKPASS_TOKEN_ENV } from './askpass'
 
 /** The helper's session id for a remote tab: always the same for the same app
@@ -1456,6 +1458,14 @@ export class RemoteDriver implements HelperPtyDriver {
   private readonly signals: RemoteSignals | undefined
   /** Set once the session's files were sent to the host: its end removes the folder. */
   private filesSent = false
+  /** 2.1.3-beta.31 (planning #536): this start's launch asked its holder to
+   *  keep the session's canvas decisions (launchInbox). Not set: no launch
+   *  of this run did, so an attach is a take-over of the session kept
+   *  running (its launch was an earlier run's). */
+  private inboxAsked = false
+  /** The connection attached to the terminal last that acked `inbox`, and
+   *  the port the app's record holds for it (attachInbox). */
+  private inboxPort: { conn: HolderConnection; port: InboxHolderPort } | undefined
   /** 2.1.3-beta.21 (ADR-032): true exactly when this driver's `files` exec
    *  (one per driver, at its launch) answered `clip ok`, so the CLI it
    *  launched has the session's bin/ first on PATH and its image paste reads
@@ -1735,6 +1745,71 @@ export class RemoteDriver implements HelperPtyDriver {
   private readsScreen(): boolean {
     const plan = this.current.plan
     return !!plan && (clipStandInFolder(this.o.machine, plan.first, plan.helper.folder) !== null || hostClipboardPaste(this.o.machine, plan.first) || plan.first.readsScreen === true)
+  }
+
+  /** 2.1.3-beta.31 (planning #536): the tab's own connection asks for
+   *  `inbox` when its provider's CLI reads a hook's reply and its hook events
+   *  go through its holder: a tab through the helper on another machine
+   *  always has its hooks on its holder (its launch writes them). */
+  private takesInbox(): boolean {
+    const plan = this.current.plan
+    return !!plan && readsHookReply(tryGetProvider(plan.provider)) && this.signals?.asks.hooks === true
+  }
+
+  /** 2.1.3-beta.31: the launch on `conn` asks its holder to keep the
+   *  session's canvas decisions, on a connection that acked `inbox`. */
+  launchInbox(conn: HolderConnection): boolean {
+    if (!conn.inbox || !this.takesInbox()) return false
+    this.inboxAsked = true
+    return true
+  }
+
+  /**
+   * 2.1.3-beta.31 fix round 1 (review BLOCKER 1): the holder answered the
+   * tab's term.attach on `conn` (a launch's, a take-over's, an attach again
+   * over a new link): `conn` is the connection attached to the terminal, the
+   * one its holder takes the inbox frames from (it answers any other
+   * `not-connected`). Never at the launch itself, nor at a connection's
+   * open, nor for a connection that only ends the session. A connection to a
+   * holder that does not offer `inbox` notes why the tab's decisions get no
+   * hook reply: "restart once" only when that holder is older than the
+   * helper copy the app put on the machine (review MINOR).
+   */
+  attachedOn(conn: HolderConnection): void {
+    if (conn.isClosed || !this.takesInbox()) return
+    if (!conn.inbox) {
+      try { decisionInbox()?.noteRoute(this.o.appPtyId, noInboxWhy(conn.hello.helperVersion, this.o.machine.helper?.version)) } catch { /* the record's own */ }
+      return
+    }
+    this.attachInbox(conn)
+  }
+
+  /** 2.1.3-beta.31: one connection that acked `inbox`, attached to the
+   *  terminal, attached to the app's record (canvas/decision-inbox.ts) for
+   *  the tab, its pump's lists passed on, and taken away again when it
+   *  closes. Each answered attach reads the holder's list again. */
+  private attachInbox(conn: HolderConnection): void {
+    if (!conn.inbox || conn.isClosed) return
+    const appId = this.o.appPtyId
+    if (this.inboxPort?.conn === conn) {
+      try { attachInboxHolder(appId, this.inboxPort.port) } catch { /* the record's own */ }
+      return
+    }
+    const port: InboxHolderPort = {
+      put: (key, line) => conn.inboxPut(key, line),
+      take: (keys) => conn.inboxTake(keys),
+      list: () => conn.inboxList(),
+      routed: () => !conn.isClosed,
+      // No launch of this run asked: a take-over of the session kept running.
+      adopted: !this.inboxAsked,
+    }
+    this.inboxPort = { conn, port }
+    conn.on('inboxState', (items) => { try { inboxStateFromHolder(appId, items, port) } catch { /* the record's own */ } })
+    conn.once('close', () => {
+      if (this.inboxPort?.port === port) this.inboxPort = undefined
+      try { detachInboxHolder(appId, port) } catch { /* the record's own */ }
+    })
+    try { attachInboxHolder(appId, port) } catch { /* the record's own */ }
   }
 
   /**
@@ -2422,11 +2497,17 @@ export class RemoteDriver implements HelperPtyDriver {
         // 2.1.3-beta.26 (planning #488): the tab's own connection answers the
         // sudo asks of its post-connect command while its answer is still to give.
         ...(tabs && this.sudoLeft ? { sudo: true } : {}),
+        // 2.1.3-beta.31 (planning #536): and keeps the session's canvas
+        // decisions with its holder, for a CLI that reads a hook's reply.
+        ...(tabs && this.takesInbox() ? { inbox: true } : {}),
       })
       if (endAgain) this.wrapRequests(conn, record)
       if (tabs) this.watchSudo(conn)
       if (tabs) this.hostClipboardFrom(conn)
       if (asks) this.signals?.connected(conn)
+      // 2.1.3-beta.31 fix round 1 (review BLOCKER 1): the tab's canvas
+      // decisions are attached to a connection only once its holder answered
+      // its term.attach (attachedOn), never here at its open.
       return conn
     } catch (err) {
       // ssh's exit status first (a bridge that found no holder exits 3; ssh

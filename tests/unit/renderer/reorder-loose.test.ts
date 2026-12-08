@@ -6,6 +6,10 @@
 // in the array and changed nothing you could see — or reordered the inside of
 // a group you had not touched. The loose list is where array order IS visible
 // order, so it is the one place a drag can mean what it looks like it means.
+//
+// planning #542: it is now reorderWithinScope over the loose ids, so only the
+// slots the loose configs hold are permuted: every grouped config keeps its
+// INDEX, where the old splice kept only its relative place.
 
 import { describe, it, expect } from 'vitest'
 import { reorderLoose } from '../../../src/renderer/utils/reorderLoose'
@@ -18,14 +22,15 @@ const loose = new Set(['a', 'b', 'c'])
 describe('reorderLoose', () => {
   it('moves a loose config to another loose position', () => {
     const next = reorderLoose(configs, loose, 'c', 'a')!
-    // c lands where a was; a and b shift down; grouped configs keep their
-    // relative places.
-    expect(next.map((x) => x.id)).toEqual(['g1', 'c', 'a', 'g2', 'b', 'g3'])
+    // c takes a's place; a and b move down into the next LOOSE slots; the
+    // grouped configs keep their indices (0, 2 and 5).
+    expect(next.map((x) => x.id)).toEqual(['g1', 'c', 'g2', 'a', 'b', 'g3'])
   })
 
   it('moves a loose config downwards past a grouped one', () => {
     const next = reorderLoose(configs, loose, 'a', 'c')!
-    expect(next.map((x) => x.id)).toEqual(['g1', 'g2', 'b', 'c', 'a', 'g3'])
+    // Moving down, the config lands below the target, as before.
+    expect(next.map((x) => x.id)).toEqual(['g1', 'b', 'g2', 'c', 'a', 'g3'])
   })
 
   it('never reorders when the drop target is grouped', () => {
@@ -38,6 +43,16 @@ describe('reorderLoose', () => {
 
   it('ignores a drop on itself', () => {
     expect(reorderLoose(configs, loose, 'a', 'a')).toBeNull()
+  })
+
+  it('leaves every grouped config at its own index', () => {
+    for (const [drag, target] of [['a', 'c'], ['c', 'a'], ['b', 'a'], ['b', 'c']] as const) {
+      const next = reorderLoose(configs, loose, drag, target)!
+      expect(next, `${drag} onto ${target}`).not.toBeNull()
+      for (const g of ['g1', 'g2', 'g3']) {
+        expect(next.findIndex((x) => x.id === g), `${g} after ${drag} onto ${target}`).toBe(configs.findIndex((x) => x.id === g))
+      }
+    }
   })
 
   it('ignores an id that is not in the list', () => {

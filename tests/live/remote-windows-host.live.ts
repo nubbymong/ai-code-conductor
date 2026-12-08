@@ -87,6 +87,25 @@
  * account renamed after) runs E1, E2, E8 and E7 under cmd.exe, so the
  * helper's path, the session's files and its hook and status line commands
  * hold an apostrophe, run through Git Bash as Claude Code runs them.
+ *
+ * 2.1.3-beta.31 (plan section 5's L10 tests, planning #543): each round but
+ * the x64 Node one runs the spawn door's row after E1: a config made in the
+ * New Session dialog, which names no Remote OS, read with the remote OS main
+ * takes from the round's record, takes a drive path to a folder with a space
+ * and an apostrophe and still refuses &; with no machine added it is refused
+ * at its colon; the dialog reads the machine's card the same way. The plan
+ * names it for windows-arm64, where no app check runs; it costs nothing on
+ * windows-x64 too. Lane L10's fix round adds 4b, on both legs: Add from a
+ * config made in that dialog, which names no Remote OS, as every package
+ * asks it (first for a Linux machine or a Mac, the bundle here carrying a
+ * Linux row whose file is not there, so nothing of it can be sent), asked
+ * again for Windows and added, the door row on that record, then Remove.
+ * Lane L18 (beta.31) makes its cmd.exe row pass (it was marked expected to
+ * fail: the sh probe's ssh ends with 255 there, which Add read as no
+ * connection), and each 4b row first reads what the sh probe's ssh gives
+ * under its shell (the reading `<row>-sh-probe`, and a READING line in the
+ * job's log): 255 and none of the lines sshFailure names under cmd.exe,
+ * another exit under PowerShell.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawn, spawnSync } from 'child_process'
@@ -97,11 +116,13 @@ import * as path from 'path'
 import { readWindowsAnswer, windowsCommand, windowsLegOf, windowsTools } from './host-tools'
 import { checkTarget } from './never-hosts'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
-import { nodeSshRunner, sshUserProblem, USER_SSH_REFUSED } from '../../src/main/remote-helper/ssh-exec'
+import { newNonce, nodeSshRunner, runScript, sshEndUnexplained, sshFailure, sshUserProblem, USER_SSH_REFUSED, type ExecResult } from '../../src/main/remote-helper/ssh-exec'
 import { RemoteHelperPty, remoteHelperCommands, remotePlainLaunchSpec, remoteSessionId } from '../../src/main/remote-helper/session'
-import { plainTerminalOf, remoteLaunchOf } from '../../src/main/remote-helper'
+import { machineSystems, plainTerminalOf, remoteLaunchOf, setRemoteHelperDeps, type RemoteHelperDeps } from '../../src/main/remote-helper'
+import { configFolderRefusal, machineSystemsOfCards, withResolvedRemoteOs } from '../../src/shared/remote-os'
+import { remoteFolderRefusal, usualPathUserNameProblem } from '../../src/shared/remote-names'
 import { claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
-import type { BundledHostHelper } from '../../src/main/remote-helper/manifest'
+import { HOST_HELPER_ROWS, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
 import { makeWindowsBundle } from './windows-bundle'
 import { listKept } from '../../src/main/remote-helper/kept'
 import { routeSshTab, type Route } from '../../src/main/remote-helper/route'
@@ -438,6 +459,104 @@ async function removeOn(r: Round): Promise<void> {
   expect(r.machines.list()).toEqual([])
   await untilHost(`${r.name}'s device folder to go`, () => existsThere(r.a, dev), (v) => v === 'none')
   expect(processesWith(r.m.did)).toEqual([])
+}
+
+/**
+ * 2.1.3-beta.31 (lane L18): what the sh probe's ssh gives on this machine under the round's ssh
+ * shell, as Add's first question from a config that names no Remote OS runs it: its exit, how much
+ * it printed, what ssh's standard error holds, and how ssh-exec.ts reads that end. A reading (and
+ * one READING line in the job's log), for the unit fake (machines-windows-provision.test.ts
+ * windowsHost) to answer as this machine does; run 47769726818 showed only that under cmd.exe it
+ * ended with 255 and none of the lines sshFailure names. The sh probe writes nothing.
+ */
+async function shProbeReading(name: string, a: Account): Promise<ExecResult> {
+  useKey(a)
+  const r = await runScript(runner, { host: hosts.host, port: hosts.port, user: a.user }, 'probe', [newNonce(), newNonce(), newNonce()], { firstConnection: true })
+  const reading = { code: r.code, stdoutBytes: Buffer.byteLength(r.stdout), stderr: r.stderr.slice(0, 600), timedOut: r.timedOut, unexplained: sshEndUnexplained(r), sshFailure: sshFailure(r) }
+  note(`${name}-sh-probe`, reading)
+  console.log(`READING ${LEG.id} ${name}-sh-probe ${JSON.stringify(reading)}`)
+  return r
+}
+
+/**
+ * 2.1.3-beta.31 (lane L10's fix round, planning #543): Add as a user makes it, from a config made in
+ * the New Session dialog, which names no Remote OS. Every package carries every row, so its first
+ * question is for a Linux machine or a Mac (machines.ts prepare, windows-probe.ts firstProbe): the
+ * bundle here carries a Linux row beside the leg's Windows one, a stand-in whose file is not there
+ * (nothing of it can be sent: a file is read only to install it). The machine is found to be
+ * Windows, nothing is installed, and the question is asked again with the Windows files; that
+ * answer adds it, a Windows record as E1's.
+ */
+async function addAskedAgainOn(name: string, a: Account, shell: ShellId): Promise<Round> {
+  useKey(a)
+  const store = memoryStore()
+  const linuxRow = HOST_HELPER_ROWS.find((row) => row.id === 'linux-x64')!
+  const sha = createHash('sha256').update('a Linux row that is not sent').digest('hex')
+  // Its file is named beside the bundle's own helper (the bundle's folder), and is not there.
+  const standIn: BundledHostHelper = { id: linuxRow.id, path: linuxRow.path, file: path.join(path.dirname(helper.file), `no-such-linux-helper-${sha.slice(0, 8)}`), version: helper.version, sha256: sha, size: 1, folder: `${helper.version}-${sha.slice(0, 12)}` }
+  expect(fs.existsSync(standIn.file)).toBe(false)
+  const machines = new RemoteMachines({ runner, store, bundled: async () => ({ ok: true, helpers: [standIn, helper] }), inUse: () => inUse, log })
+  const configs = [{ id: 'dialog', label: 'dialog host', sessionType: 'ssh', sshConfig: { host: hosts.host, port: hosts.port, username: a.user, remotePath: '~' } }]
+  const q = await machines.prepare(configs, 'dialog')
+  note(`${name}-consent`, q)
+  expect(q.ok, JSON.stringify(q)).toBe(true)
+  if (!q.ok) throw new Error('no question')
+  expect(q, 'the first question was for Windows').not.toHaveProperty('system')
+  const first = await machines.add(q.token)
+  note(`${name}-add-first`, first)
+  expect(first.ok).toBe(false)
+  expect(first.again, first.message).toBeDefined()
+  expect(first.again!.system).toBe('windows')
+  expect(machines.list(), 'a machine was added before the question was asked again').toEqual([])
+  const second = await machines.add(first.again!.token)
+  note(`${name}-add`, second)
+  expect(second.ok, second.message).toBe(true)
+  const [m] = machines.list()
+  note(`${name}-record`, m)
+  expect([m.flavour, m.os, m.arch, m.outerShell]).toEqual(['windows', 'Windows', LEG.arch, shell])
+  expect(m.helper.sha256).toBe(helper.sha256)
+  expect(m.check.ok, m.check.detail).toBe(true)
+  return { name, a, machines, store, m }
+}
+
+/**
+ * 2.1.3-beta.31 (plan step L10.2 and section 5's L10 tests, planning #543): the spawn door's row
+ * on this leg. A config made in the New Session dialog names no Remote OS. For the machine this
+ * round added (its record, from Add on this host), main lays Windows over the config's block
+ * (remote-helper machineSystems, shared/remote-os.ts withResolvedRemoteOs), and the door's two
+ * rules on that block (ipc/pty-handlers.ts sshSchema: the user name and the folder, from
+ * shared/remote-names.ts) take a drive path under the profile folder to a folder whose name holds
+ * a space and an apostrophe, and still refuse &. The control: with no machine added the same
+ * block keeps no Remote OS, and the POSIX rule refuses the drive path at its colon. The New
+ * Session dialog, reading this machine's card (machineSystemsOfCards: its ssh shell, one name
+ * per round's shell), takes the same folder.
+ */
+function doorRowOn(r: Round): void {
+  const folder = `${r.m.home}\\O'Brien's Work`
+  const dialogMade: { host: string; port: number; username: string; remotePath: string; remoteOs?: string } = { host: r.m.host, port: r.m.port, username: r.m.user, remotePath: folder }
+  const door = (s: { username: string; remotePath: string; remoteOs?: string }) => ({
+    user: usualPathUserNameProblem(s.username, s.remoteOs === 'windows'),
+    folder: remoteFolderRefusal(s.remotePath, s.remoteOs === 'windows'),
+  })
+  setRemoteHelperDeps({ machines: r.machines } as unknown as RemoteHelperDeps)
+  try {
+    const systems = machineSystems()
+    const laid = withResolvedRemoteOs(dialogMade, systems)
+    const amp = withResolvedRemoteOs({ ...dialogMade, remotePath: `${r.m.home}\\a&b` }, systems)
+    const bare = withResolvedRemoteOs(dialogMade, [])
+    const cards = machineSystemsOfCards(r.machines.views(() => null))
+    note(`${r.name}-door`, { systems, cards, folder, taken: door(laid), amp: door(amp).folder, control: door(bare).folder })
+    expect(systems).toEqual([{ target: `${r.m.user}@${r.m.host}:${r.m.port}`, windows: true }])
+    expect(laid.remoteOs).toBe('windows')
+    expect(door(laid)).toEqual({ user: null, folder: null })
+    expect(door(amp).folder).toContain('& (U+0026)')
+    expect(bare.remoteOs).toBeUndefined()
+    expect(door(bare).folder).toContain(': (U+003A)')
+    expect(cards).toEqual(systems)
+    expect(configFolderRefusal(folder, dialogMade, cards)).toBeNull()
+  } finally {
+    setRemoteHelperDeps(null)
+  }
 }
 
 /** E2 (and E3 when `dropLink`): a Claude Code tab on the fake CLI, not kept. */
@@ -1281,6 +1400,9 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
             ran('E2', name)
           }, 300_000)
         } else {
+        it(`the spawn door's row under ${SHELLS[shell].name} (planning #543): a config made in the New Session dialog, which names no Remote OS, takes a drive path to a folder with a space and an apostrophe on the machine Add recorded as Windows, still refuses &, and the dialog reads the machine's card the same way`, () => {
+          doorRowOn(round())
+        })
         it(`E5 the post-connect wrapper of ${SHELLS[shell].name}, run in it: the command first, Ctrl-C leaves the shell, exit 3 ends the tab`, async () => {
           await wrappersOn(round(), shell)
         }, 420_000)
@@ -1314,6 +1436,44 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
           // A round that failed before its Remove: its machine goes anyway.
           if (r) await r.machines.remove(r.m.did).catch(() => undefined)
         })
+      })
+    }
+
+    // 2.1.3-beta.31 (lane L10's fix round, planning #543): Add from a config made in the New
+    // Session dialog, asked again for Windows, then the door row on that record, then Remove.
+    if (!X64_NODE_ROUND) {
+      describe('4b. Add from a config made in the New Session dialog, which names no Remote OS (planning #543)', () => {
+        const askedAgainRow = async (name: string, shell: ShellId): Promise<void> => {
+          setDefaultShell(SHELLS[shell].path)
+          // Lane L18: the first question's sh probe, read on its own first. Under cmd.exe its
+          // ssh ends with 255 and none of the lines sshFailure names (ssh-exec.ts
+          // sshEndUnexplained), which Add read as no connection before; under PowerShell it ends
+          // with another exit.
+          const sh = await shProbeReading(name, account('standard'))
+          if (shell === 'cmd') {
+            expect(sh.code, sh.stderr).toBe(255)
+            expect(sshEndUnexplained(sh), sh.stderr).toBe(true)
+          } else expect(sh.code, sh.stderr).not.toBe(255)
+          const r = await addAskedAgainOn(name, account('standard'), shell)
+          try {
+            doorRowOn(r)
+          } finally {
+            await removeOn(r)
+          }
+        }
+        it('under Windows PowerShell: the first question is for a Linux machine or a Mac, the machine is found to be Windows with nothing installed, the question is asked again with the Windows files and that answer adds it; the spawn door\'s row on its record; then Remove', async () => {
+          await askedAgainRow('dialog-powershell', 'powershell')
+        }, 420_000)
+        // Under cmd.exe (the ssh shell Windows OpenSSH has when none is set) the first, sh,
+        // probe's ssh ends with 255 and none of the lines sshFailure names. Before lane L18,
+        // machines.ts read that as ssh not reaching the machine: Add said "<host> could not be
+        // reached: ssh could not connect to it." and the question was never asked again (run
+        // 47769726818, both Windows legs; the reading dialog-cmd-add-first), so this row was
+        // marked expected to fail. Now the Windows probe runs next, with the same sign-in, and
+        // this row must pass.
+        it('under cmd.exe: the sh probe\'s ssh ends with 255, the machine is found to be Windows all the same, the question is asked again with the Windows files and that answer adds it; the spawn door\'s row on its record; then Remove', async () => {
+          await askedAgainRow('dialog-cmd', 'cmd')
+        }, 420_000)
       })
     }
 

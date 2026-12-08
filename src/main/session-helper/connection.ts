@@ -78,9 +78,14 @@ import {
   encodeRawFrame,
   endpointUid,
   helloAck,
+  INBOX_CAP,
+  INBOX_KEY_RE,
+  INBOX_LINE_MAX,
   nestsDeeperThan,
   parseHelloLine,
   readEventFrame,
+  readInboxStateFrame,
+  readInboxTookFrame,
   readMcp,
   readMcpClose,
   readMcpOpen,
@@ -92,6 +97,8 @@ import {
   type McpMessage,
   type HelperOs,
   type HolderRecord,
+  type InboxStateItem,
+  type InboxTook,
   type ScreenRows,
   type StatusFrame,
 } from './protocol'
@@ -150,6 +157,12 @@ export interface ConnectionOptions {
    *  planning #488; a tab through the session helper on another machine
    *  whose launch carries a sudo token only). */
   sudo?: boolean
+  /** This connection keeps the session's canvas decisions with its holder
+   *  (inboxPut, inboxTake, inboxList; 2.1.3-beta.31, planning #536): `inbox`
+   *  is acked when the holder offers it. Asked for by the connections of a
+   *  session whose provider reads a hook's reply (the manager's, and a helper
+   *  tab's on another machine). */
+  inbox?: boolean
   helloTimeoutMs?: number
   replyTimeoutMs?: number
   pingEveryMs?: number
@@ -347,6 +360,10 @@ export type HolderConnectionEvents = {
   /** A sudo ask the holder passed on (2.1.3-beta.26); only on a connection
    *  that acked `sudo`. Untrusted: its token decides (the remote driver). */
   sudoAsk: [a: SudoAskFrame]
+  /** The holder's list of the session's canvas decisions, written by its
+   *  pump after one was handed to the agent or came back from an offer
+   *  (2.1.3-beta.31); only on a connection that acked `inbox`. */
+  inboxState: [items: InboxStateItem[]]
   /** A relay opened a tool stream (the holder's number for it); only on a
    *  connection that acked `mcp`, as are the next two. */
   mcpOpen: [stream: number]
@@ -383,6 +400,11 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
   /** True when this connection acked `sudo`: the holder offered it and the
    *  connection asked for it. Only then are sudo asks reported, and answered. */
   readonly sudo: boolean
+  /** True when this connection acked `inbox` (2.1.3-beta.31): the holder
+   *  offered it and the connection asked for it. Only then may it send the
+   *  inbox frames, is the holder's list reported, and do its hook events
+   *  carry `spent`, `held` and `refused`. */
+  readonly inbox: boolean
   /** A picture is being sent on this connection now (one at a time). */
   private putting = false
   private readonly stream: Duplex
@@ -431,12 +453,13 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     this.status = opts.status === true && hello.caps.includes(STATUS_CAP)
     this.paste = opts.paste === true && hello.caps.includes(PASTE_CAP)
     this.sudo = opts.sudo === true && hello.caps.includes(SUDO_CAP)
+    this.inbox = opts.inbox === true && hello.caps.includes(INBOX_CAP)
     this.replyTimeoutMs = opts.replyTimeoutMs ?? REPLY_TIMEOUT_MS
     stream.on('data', (chunk: Buffer) => this.onBytes(chunk))
     stream.on('close', () => this.shut())
     stream.on('end', () => this.shut())
     stream.on('error', () => this.shut())
-    stream.write(encodeJsonFrame(helloAck(this.hooks, this.mcp, this.screen, this.title, this.status, this.paste, this.sudo)))
+    stream.write(encodeJsonFrame(helloAck(this.hooks, this.mcp, this.screen, this.title, this.status, this.paste, this.sudo, this.inbox)))
     if (rest.length > 0) this.onBytes(rest)
     stream.resume()
     const every = opts.pingEveryMs ?? PING_EVERY_MS
@@ -524,6 +547,54 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     if (secret !== null && !sudoSecretFits(secret)) throw new HolderError('bad-field', 'the password is empty, too long or holds a line end, so it was not passed on')
     const reply = await this.request({ t: 'sudo.answer', ask, ...(secret !== null ? { secret } : {}) })
     if (reply.t !== 'sudo.passed') throw new HolderError('internal', `the holder answered ${String(reply.t)}`)
+  }
+
+  /**
+   * 2.1.3-beta.31 (planning #536; capability `inbox`): give the holder one of
+   * the session's canvas decisions, its key and its line. A key the holder
+   * has, in any state, is left as it is. Resolves the holder's whole list
+   * (its `inbox.state`, read strictly). Rejects on a connection that did not
+   * ack `inbox`, a key or a line the holder would refuse (nothing is sent),
+   * the holder's error (`bad-field`: the session's launch did not ask for the
+   * inbox, or its inbox is full), and an answer that does not read.
+   */
+  async inboxPut(key: string, line: string): Promise<InboxStateItem[]> {
+    if (!this.inbox) throw new HolderError('unknown-type', 'this connection did not ack inbox')
+    if (!INBOX_KEY_RE.test(key)) throw new HolderError('bad-field', 'the key breaks its pattern')
+    // eslint-disable-next-line no-control-regex -- matching the control range IS the point
+    if (line.length === 0 || [...line].length > INBOX_LINE_MAX || /[\u0000-\u001F\u007F-\u009F]/.test(line)) throw new HolderError('bad-field', 'the line is empty, too long or holds a control character')
+    return this.inboxStateReply({ t: 'inbox.put', key, line })
+  }
+
+  /** 2.1.3-beta.31: ask for the holder's whole list of the session's canvas
+   *  decisions (keys, states and offer counts, never a line). Rejects as
+   *  inboxPut does. */
+  async inboxList(): Promise<InboxStateItem[]> {
+    if (!this.inbox) throw new HolderError('unknown-type', 'this connection did not ack inbox')
+    return this.inboxStateReply({ t: 'inbox.list' })
+  }
+
+  /**
+   * 2.1.3-beta.31: take decisions back from the holder. A held or a handed
+   * item is removed there; an offered one is left as it is. Resolves what
+   * the take found for each key (`inbox.took`, read strictly: one entry for
+   * each key named, and no other). Rejects as inboxPut does.
+   */
+  async inboxTake(keys: string[]): Promise<Array<{ key: string; was: InboxTook }>> {
+    if (!this.inbox) throw new HolderError('unknown-type', 'this connection did not ack inbox')
+    if (keys.length === 0) return []
+    if (keys.length > 32 || keys.some((k) => !INBOX_KEY_RE.test(k))) throw new HolderError('bad-field', 'a key breaks its pattern, or too many keys')
+    let took = null as Array<{ key: string; was: InboxTook }> | null
+    await this.request({ t: 'inbox.take', keys: [...keys] }, (m, size) => { took = readInboxTookFrame(m, size, keys)?.items ?? null })
+    if (!took) throw new HolderError('bad-frame', 'the holder answered inbox.take with a reply that does not read')
+    return took
+  }
+
+  private async inboxStateReply(msg: { t: 'inbox.put'; key: string; line: string } | { t: 'inbox.list' }): Promise<InboxStateItem[]> {
+    let items = null as InboxStateItem[] | null
+    await this.request(msg, (m, size) => { items = readInboxStateFrame(m, size)?.items ?? null })
+    if (!items) throw new HolderError('bad-frame', `the holder answered ${msg.t} with a reply that does not read`)
+    return items
   }
 
   /**
@@ -977,7 +1048,7 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
         const m = f.json as Json
         if (!m || typeof m !== 'object' || Array.isArray(m)) continue
         if (m.t === 'event') {
-          const e = this.hooks ? readEventFrame(m, f.size, this.hookKinds) : null
+          const e = this.hooks ? readEventFrame(m, f.size, this.hookKinds, this.inbox) : null
           if (e) this.emit('event', e)
         } else if (m.re === going.id) going.done(m.t === 'term.detached')
         continue
@@ -997,8 +1068,16 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
         // carries a `re` is refused by its exact fields, and answers no
         // request): strictly, and reported only on a connection that acked
         // hooks. One that does not read is dropped (a holder sends none).
-        const e = this.hooks ? readEventFrame(m, f.size, this.hookKinds) : null
+        const e = this.hooks ? readEventFrame(m, f.size, this.hookKinds, this.inbox) : null
         if (e) this.emit('event', e)
+        continue
+      }
+      if (m.t === 'inbox.state' && m.re === undefined) {
+        // The holder's pump (2.1.3-beta.31): its list after a hand-over or a
+        // return, with no `re`, read strictly before any reply lookup, and
+        // reported only on a connection that acked `inbox`.
+        const st = this.inbox ? readInboxStateFrame(m, f.size) : null
+        if (st) this.emit('inboxState', st.items)
         continue
       }
       if (m.t === 'status') {

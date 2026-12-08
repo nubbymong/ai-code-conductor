@@ -24,6 +24,7 @@ import { PROVIDER_NAMES } from '../provider-names'
 import { sessionProviderAccount } from '../utils/accountChip'
 import { useRenderAtNextReset } from '../hooks/useRenderAtNextReset'
 import { ProviderMark } from './sidebar/Badges'
+import { NoReadingDot, PendingDot, RAG_WORD, UsageDot, ragFor, type RagState } from './usage-dots'
 
 // Stable empty ref so the Zustand selector for an absent denylist doesn't spin a
 // fresh array each render (re-render cascade guard).
@@ -626,8 +627,9 @@ function tooltip(
       if (g.word) { lines.push(USAGE_WORD_TIP[g.word]); continue }
     }
     // Usage track MP6 (as drawn): a pill still waiting for its first reading
-    // says so, a plain one too.
-    if (g.buckets.length === 0 && opts?.showPending) { lines.push('Waiting for the status line'); continue }
+    // says so, a plain one too. planning #533 (L5.5): in the meter's own words,
+    // which claim no wait for the status line (usage-dots.tsx PendingDot).
+    if (g.buckets.length === 0 && opts?.showPending) { lines.push('No reading yet; it shows once the session reports one'); continue }
     for (const b of g.buckets) {
       if (bucketPastReset(b, now)) { lines.push(pastLine(b)); continue }
       // In minimal mode the dots carry a BAND, not a figure, so the exact number
@@ -657,21 +659,11 @@ function shownBuckets(a: { buckets: UsageBucket[] }, hidden: string[]): UsageBuc
 // it too, nubbymong/aicc_planning#445); re-exported here for this file's callers.
 export { isModelBucket }
 
-export type RagState = 'green' | 'amber' | 'red'
-
-/**
- * Traffic-light state for a utilisation percentage.
- *
- * These are the boundaries RateLimitBar already paints at -- its fill turns
- * peach at 70 and red at 90 -- deliberately, so a dot can never disagree with
- * the bar the user sees when they switch the setting back, and so there is no
- * second set of thresholds to keep in step.
- */
-export function ragFor(percent: number): RagState {
-  if (percent >= 90) return 'red'
-  if (percent >= 70) return 'amber'
-  return 'green'
-}
+// The dots and their thresholds moved to ./usage-dots (2.1.3-beta.31, #534) so
+// the Accounts page draws the same ones; re-exported here for this file's
+// callers.
+export { ragFor }
+export type { RagState }
 
 export interface AccountDotSummary {
   /** Worst of the time-window buckets, plus the windows that fed it. Null when
@@ -679,32 +671,6 @@ export interface AccountDotSummary {
   usage: { worst: UsageBucket; windows: UsageBucket[] } | null
   /** One entry per per-model bucket, in the API's order. Usually just Fable. */
   models: UsageBucket[]
-}
-
-/**
- * Minimal mode's counterpart to RateLimitBarPending: an account whose statusline
- * has not reported yet. Neutral and hollow, in none of the three traffic-light
- * hues, because any of them would be a claim about usage nobody has measured.
- */
-function PendingDot() {
-  return (
-    <span
-      role="img"
-      aria-label="waiting for the status line"
-      title="Waiting for the status line"
-      data-testid="account-usage-dot-pending"
-      className="statusline-pending-track"
-      style={{
-        width: 9,
-        height: 9,
-        borderRadius: 999,
-        border: '1.5px dashed var(--text-muted)',
-        background: 'transparent',
-        flex: 'none',
-        display: 'inline-block',
-      }}
-    />
-  )
 }
 
 /**
@@ -727,53 +693,6 @@ export function summariseAccountDots(a: { buckets: UsageBucket[] }, hidden: stri
   return { usage: worst ? { worst, windows } : null, models }
 }
 
-const RAG_TOKEN: Record<RagState, string> = {
-  green: 'var(--color-green)',
-  amber: 'var(--color-yellow)',
-  red: 'var(--color-red)',
-}
-
-const RAG_WORD: Record<RagState, string> = {
-  green: 'fine',
-  amber: 'running low',
-  red: 'nearly exhausted',
-}
-
-/**
- * One traffic-light dot.
- *
- * Shape carries the state as well as hue -- hollow ring, half-filled, solid with
- * a halo -- because the pill's own tint is the ACCOUNT IDENTITY. A state told in
- * colour alone would be a second colour language inside the same nine pixels,
- * and would be unreadable to anyone who cannot separate the two hues.
- */
-function UsageDot({ rag, title, label }: { rag: RagState; title: string; label: string }) {
-  const c = RAG_TOKEN[rag]
-  const base: React.CSSProperties = {
-    width: 9,
-    height: 9,
-    borderRadius: 999,
-    border: `1.5px solid ${c}`,
-    flex: 'none',
-  }
-  const shape: React.CSSProperties =
-    rag === 'green'
-      ? { background: 'transparent' }
-      : rag === 'amber'
-        ? { backgroundColor: 'transparent', backgroundImage: `linear-gradient(180deg, transparent 0 50%, ${c} 50% 100%)` }
-        : { background: c, boxShadow: `0 0 0 2.5px color-mix(in srgb, ${c} 22%, transparent)` }
-  return (
-    <span
-      role="img"
-      aria-label={label}
-      title={title}
-      data-testid="account-usage-dot"
-      data-rag={rag}
-      style={{ ...base, ...shape, display: 'inline-block' }}
-    />
-  )
-}
-
 /**
  * Placeholder meters for an account whose statusline has not reported yet.
  * These two always exist once a payload lands (model buckets like Fable are
@@ -782,32 +701,6 @@ function UsageDot({ rag, title, label }: { rag: RagState; title: string; label: 
  * may never appear.
  */
 export const PENDING_FOOTER_LABELS = ['5h', 'Weekly']
-
-/**
- * D2 in minimal mode: a window with no reading since its reset. The pending
- * dot's hollow dashed ring without its shimmer: nothing is known to be on
- * its way, and none of the three traffic-light hues, since any would be a
- * claim about usage nobody has measured.
- */
-function NoReadingDot({ title }: { title: string }) {
-  return (
-    <span
-      role="img"
-      aria-label="no reading since its reset"
-      title={title}
-      data-testid="account-usage-dot-no-reading"
-      style={{
-        width: 9,
-        height: 9,
-        borderRadius: 999,
-        border: '1.5px dashed var(--text-muted)',
-        background: 'transparent',
-        flex: 'none',
-        display: 'inline-block',
-      }}
-    />
-  )
-}
 
 /**
  * What one provider's group shows, or null for nothing: its meters (bars, or

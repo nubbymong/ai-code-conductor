@@ -45,6 +45,20 @@
 //      settings load at every effort level a review may pass too
 //      (CODEX_REVIEW_EFFORTS; nubbymong/aicc_planning#446, ADR-031), each one
 //      once, on each CLI the job installs (the minimum among them).
+//   7. (2.1.3-beta.31, aicc_planning#538) fact F6: Codex's composer with a
+//      written message, and the app's own prompt door sending one, its line
+//      breaks kept, against probe P11's model stand-in on a loopback port
+//      (the block at the end of this file says how; the one part of this
+//      suite that starts the CLI's screen and runs a turn, with no sign-in,
+//      no key and no request off the runner). Dispatch with
+//      codex_rc_version=0.157.1 to read it on the version the app machine
+//      checks run. Its first run (every leg) read: a line break kept in a
+//      plain write and in a paste, Enter submitting both lines; an emoji
+//      kept on Linux and macOS and dropped from a paste on Windows; one
+//      Ctrl+U clearing only the line the cursor is on. So it also checks
+//      the door sending such a paste on Windows without its emoji, the
+//      answer counting it (plan D24, fix round 1), and with it elsewhere,
+//      and the keys the take-back sends clearing three lines.
 //
 // CCC_CODEX_CONFORMANCE_PROVE_RED=1 (a dispatch input) runs every check above
 // against a deliberately wrong expectation, so the job goes red once with
@@ -53,10 +67,15 @@
 // which the CLI must refuse, and the analysis run loses its --disable
 // sleep_tool (on by default), which must then read on; and the review's
 // effort levels get one no CLI defines, which it must refuse.
-import { describe, it, expect, beforeAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { createRequire } from 'node:module'
+import { Terminal } from '@xterm/headless'
+import { spawn as spawnPty, type IPty } from 'node-pty'
+import { readXtermScreen, readCodexScreen, codexComposerDraft, codexPromptKeeps, type ScreenLine } from '../../src/shared/codex-screen'
+import { submitToCodexComposer, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps, type ComposerSubmitResult } from '../../src/main/providers/codex/composer-submit'
 import {
   createCodexPackage, discoverCodex, runCodexCli, cliCommandLine, codexCommandLine, codexShellEnv, codexCliEnv,
   parseCodexModelCatalogue, classifyCodexVersion, codexCompatibilityAllowsUse,
@@ -337,4 +356,322 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
 
 describe.skipIf(LIVE)('the real Codex CLI, no sign-in', () => {
   it.skip('no CLI given (CCC_CODEX_CONFORMANCE_BIN): this suite runs only in the CI codex-conformance job', () => { /* skipped */ })
+})
+
+// ── Fact F6 (2.1.3-beta.31, aicc_planning#538 change 4; plan 3.5) ─────────
+// What Codex's composer does with a written message, and whether the app's
+// own prompt door (submitToCodexComposer with `paste`, the path an Announce
+// and every prompt button take) sends one as ONE prompt with its line breaks
+// kept. The CLI runs on a terminal of its own (node-pty, the bundled ConPTY on
+// Windows when it is there, as the app chooses), its screen read by
+// @xterm/headless through the app's own reader, in a fresh home, against
+// probe P11's model stand-in on a loopback port (helper/probes/
+// p11-model-stand-in.cjs): no sign-in, no key, no secret, no request off this
+// runner. Each turn names its run ("p11 probe ann-...-1"), and the stand-in
+// records the first 400 characters of the text that names it.
+//
+// Readings, recorded and not asserted (each one `[codex-conformance] F6 ...`
+// line in the job's log and in f6.json): (a) a line feed inside ONE plain
+// write; (b) a bracketed paste holding a line feed; (c) an emoji inside a
+// bracketed paste. Asserted, the live proof of the door: a two-line text
+// under 64 characters, one over 256 and one over 1,000 code points (Codex
+// folds that into its paste placeholder) each arrive as one turn, its text
+// exactly the text sent, both lines in it. The emoji through the door (d):
+// sent with it on Linux and macOS; on Windows, whose composer drops it, sent
+// without it, both lines whole, and the answer counts it (plan D24). Prove-red (the dispatch input): the door's cases expect the text
+// with its second line missing, so the job goes red with each case named.
+const F6_COLS = 120
+const F6_ROWS = 36
+const F6_READY_MS = 120_000
+const F6_TURN_MS = 30_000
+const F6_CASE_MS = 120_000
+const LF = String.fromCharCode(10)
+const PARTY = String.fromCodePoint(0x1f389)
+type F6Event = { ev: string; id?: number; kind?: string; run?: string | null; text?: string | null }
+type F6StandIn = { listen(): Promise<number>; close(): Promise<void> }
+const { createModelStandIn } = createRequire(__filename)('../../helper/probes/p11-model-stand-in.cjs') as { createModelStandIn: (o: { onEvent: (e: F6Event) => void }) => F6StandIn }
+
+/** The ConPTY a Windows PTY runs under: the bundled one when its files sit
+ *  beside node-pty's native module (src/main/bundled-conpty.ts chooses it so
+ *  for the app), else the one built into Windows. */
+function f6PtyOptions(): { id: string; options: Record<string, unknown> } {
+  if (process.platform !== 'win32') return { id: 'pty', options: {} }
+  const ptyDir = path.dirname(createRequire(__filename).resolve('node-pty/package.json'))
+  for (const d of ['build/Release', 'build/Debug', `prebuilds/${process.platform}-${process.arch}`]) {
+    const dir = path.join(ptyDir, d)
+    if (fs.existsSync(path.join(dir, 'conpty.node')) && ['conpty.dll', 'OpenConsole.exe'].every((f) => fs.existsSync(path.join(dir, 'conpty', f)))) {
+      return { id: 'bundled', options: { useConpty: true, useConptyDll: true } }
+    }
+  }
+  return { id: 'system', options: { useConpty: true } }
+}
+
+describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG}, ${KIND || '?'} ${VERSION || '?'})`, () => {
+  const events: F6Event[] = []
+  const readings: Array<Record<string, unknown>> = []
+  let standIn: F6StandIn | null = null
+  let term: Terminal | null = null
+  let child: IPty | null = null
+  let exited: number | null = null
+  let title: string | null = null
+  let base = ''
+  let started = false
+
+  const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+  const settled = () => new Promise<boolean>((r) => { if (!term) { r(false); return } term.write('', () => r(true)) })
+  const screen = (): ScreenLine[] => (term ? readXtermScreen(term) : [])
+  const rowsShown = (): string[] => screen().map((l) => l.text).filter((t) => t.trim() !== '').slice(-12)
+  const write = (data: string) => { child?.write(data) }
+  const turnOf = (run: string) => events.find((e) => e.ev === 'request' && e.kind === 'turn' && e.run === run) ?? null
+  const record = (r: Record<string, unknown>) => { readings.push(r); note(`F6 ${JSON.stringify(r)}`) }
+
+  async function until<T>(pred: () => T | null | false, ms: number): Promise<T | null> {
+    const end = Date.now() + ms
+    for (;;) {
+      const v = pred()
+      if (v) return v
+      if (exited !== null || Date.now() >= end) return null
+      await sleep(100)
+    }
+  }
+  /** Ready and empty on two reads 300 ms apart, as the door reads it. */
+  async function readyEmpty(ms: number): Promise<boolean> {
+    const end = Date.now() + ms
+    while (Date.now() < end && exited === null) {
+      await settled()
+      const r = readCodexScreen(screen(), null, { title })
+      if (r.screen === 'ready' && r.text === '') {
+        await sleep(300)
+        await settled()
+        const again = readCodexScreen(screen(), null, { title })
+        if (again.screen === 'ready' && again.text === '') return true
+      }
+      await sleep(250)
+    }
+    return false
+  }
+  /** Back to a ready, empty composer: the turn left to end, then Ctrl+U for anything left in the composer. */
+  /** An empty composer for the next case: Ctrl+U clears the line the
+   *  cursor is on, so a draft of several lines goes a line at a time. */
+  async function clean(): Promise<void> {
+    if (await readyEmpty(8_000)) return
+    for (let i = 0; i < 6; i++) {
+      write(TAKE_BACK_KEY)
+      if (await readyEmpty(2_500)) return
+      write(TAKE_BACK_JOIN_KEY)
+    }
+    await readyEmpty(15_000)
+  }
+  /** A turn for `run` and what the stand-in read of it, then the reply let finish. */
+  async function turnText(run: string, ms = F6_TURN_MS): Promise<string | null> {
+    const t = await until(() => turnOf(run), ms)
+    if (!t) return null
+    await until(() => events.find((e) => e.ev === 'reply-done' && e.id === t.id) ?? null, 10_000)
+    return t.text ?? ''
+  }
+
+  beforeAll(async () => {
+    // The real path: on macOS the temp folder is under /var, a link to
+    // /private/var, and 0.157.1 asks to trust a folder the config names by
+    // the other spelling (the first run's macOS leg).
+    base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-f6-')))
+    const dirs: Record<string, string> = {}
+    for (const k of ['home', 'appdata', 'localappdata', 'codex', 'tmp', 'work']) { dirs[k] = path.join(base, k); fs.mkdirSync(dirs[k], { recursive: true }) }
+    standIn = createModelStandIn({ onEvent: (e) => { events.push(e) } })
+    const port = await standIn.listen()
+    if (/'/.test(dirs.work)) throw new Error('the work folder holds a quote')
+    fs.writeFileSync(path.join(dirs.codex, 'config.toml'), [
+      'model = "gpt-5.5"', 'model_provider = "p11probe"', 'check_for_update_on_startup = false', '',
+      '[model_providers.p11probe]', 'name = "p11 probe"', `base_url = "http://127.0.0.1:${port}/v1"`, 'env_key = "P11_PROBE_KEY"',
+      'wire_api = "responses"', 'request_max_retries = 0', 'stream_max_retries = 0', '',
+      `[projects.'${dirs.work}']`, 'trust_level = "trusted"', '',
+    ].join('\n'))
+    const keep = process.platform === 'win32'
+      ? ['PATH', 'PATHEXT', 'SystemRoot', 'windir', 'ComSpec', 'SystemDrive', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'CommonProgramFiles(x86)', 'CommonProgramW6432', 'ProgramData', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'PROCESSOR_IDENTIFIER', 'OS', 'USERNAME', 'USERDOMAIN', 'COMPUTERNAME']
+      : ['PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE']
+    const env: Record<string, string> = {}
+    for (const k of keep) { const v = process.env[k]; if (v) env[k] = v }
+    Object.assign(env, {
+      HOME: dirs.home, USERPROFILE: dirs.home, APPDATA: dirs.appdata, LOCALAPPDATA: dirs.localappdata, CODEX_HOME: dirs.codex,
+      TEMP: dirs.tmp, TMP: dirs.tmp, P11_PROBE_KEY: 'p11-probe-placeholder-not-a-key',
+    })
+    if (process.platform !== 'win32') Object.assign(env, { TMPDIR: dirs.tmp, TERM: 'xterm-256color', XDG_CONFIG_HOME: path.join(dirs.home, '.config') })
+    // Embedded, as the app's launch runs it: no shared background server (session-flags.ts).
+    const args = ['-c', 'features.daemon_auto_start=false']
+    // On Windows the install's launcher script, run by this Node (node-pty
+    // starts a program, not a .cmd); elsewhere the CLI's own entry.
+    const file = process.platform === 'win32' ? process.execPath : BIN
+    const argv = process.platform === 'win32' ? [path.join(path.dirname(BIN), 'node_modules', '@openai', 'codex', 'bin', 'codex.js'), ...args] : args
+    const mode = f6PtyOptions()
+    // As the app's own screen for a pane (session-screen.ts): no scrollback, xterm's default Unicode widths.
+    term = new Terminal({ cols: F6_COLS, rows: F6_ROWS, allowProposedApi: true, scrollback: 0 })
+    term.onTitleChange((t) => { title = t })
+    term.onData((d) => { child?.write(d) })
+    child = spawnPty(file, argv, { name: 'xterm-256color', cols: F6_COLS, rows: F6_ROWS, cwd: dirs.work, env, ...mode.options })
+    child.onData((d) => { term?.write(d) })
+    child.onExit(({ exitCode }) => { exited = exitCode })
+    note(`F6 setup: ${mode.id} ConPTY on ${OS_TAG}; ${F6_COLS}x${F6_ROWS}; model stand-in on 127.0.0.1:${port}`)
+    // The screens Codex may show before its composer (probe P11's rules).
+    const end = Date.now() + F6_READY_MS
+    const answered = new Map<string, number>()
+    while (Date.now() < end && exited === null) {
+      await sleep(300)
+      await settled()
+      const text = screen().map((l) => l.text).join('\n')
+      const answer = (label: string, keys: string) => {
+        const n = answered.get(label) ?? 0
+        if (n >= 3) return false
+        answered.set(label, n + 1)
+        write(keys)
+        return true
+      }
+      if (/Use existing model/i.test(text)) { if (answer('offer', /^\s*[›>❯]\s*\d[.)]\s*Use existing model/im.test(text) ? '\r' : '\u001b[B')) { await sleep(1200); continue } }
+      if (/trust the contents|allow Codex to work in this folder|Do you trust|Trust this folder/i.test(text)) { if (answer('trust', '\r')) { await sleep(1200); continue } }
+      if (/[Pp]ress [Ee]nter to continue/.test(text)) { if (answer('enter', '\r')) { await sleep(1200); continue } }
+      if (await readyEmpty(1_000)) { started = true; break }
+    }
+    note(`F6 start: ${started ? 'the composer is ready' : `no ready composer (exit ${exited ?? 'none'})`}; bracketed paste mode ${term.modes.bracketedPasteMode ? 'on' : 'off'}; answered ${JSON.stringify(Object.fromEntries(answered))}`)
+    if (!started) note(`F6 screen: ${JSON.stringify(rowsShown())}`)
+  }, F6_READY_MS + 30_000)
+
+  afterAll(async () => {
+    try { child?.kill() } catch { /* ended */ }
+    await standIn?.close().catch(() => undefined)
+    try { term?.dispose() } catch { /* gone */ }
+    if (OUT) {
+      fs.mkdirSync(OUT, { recursive: true })
+      fs.writeFileSync(path.join(OUT, 'f6.json'), JSON.stringify({ version: VERSION, kind: KIND, os: OS_TAG, readings }, null, 2))
+      if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, [`## F6: Codex ${VERSION} (${KIND}) on ${OS_TAG}`, '', ...readings.map((r) => `- ${JSON.stringify(r)}`), ''].join('\n'))
+    }
+    try { fs.rmSync(base, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ }
+  }, 30_000)
+
+  /** One raw reading: `data` as one write, the composer read after it, then Enter if no turn began. */
+  async function rawReading(name: string, run: string, data: string, want: string): Promise<void> {
+    expect(started, 'Codex reached its ready composer').toBe(true)
+    await clean()
+    write(data)
+    await sleep(2_000)
+    await settled()
+    const before = turnOf(run) !== null
+    const draft = codexComposerDraft(screen(), null)
+    const rows = rowsShown()
+    // Enter only on a composer that is not running a turn: a write that
+    // already submitted a line leaves Codex busy, and an Enter then would
+    // queue what is left as a turn of its own.
+    const busy = readCodexScreen(screen(), null, { title }).screen === 'busy'
+    if (!before && !busy) write('\r')
+    const got = await turnText(run)
+    record({
+      case: name, submittedByTheWriteAlone: before, busyAfterTheWrite: busy, composerDraft: draft, composerRows: rows,
+      turn: got === null ? 'none' : { text: got, bothLines: got === want, lineFeeds: got.split(LF).length - 1, emojiKept: got.includes(PARTY) },
+    })
+    await clean()
+  }
+
+  it('reading (a): a line feed inside ONE plain write', async () => {
+    const text = `p11 probe ann-plain-lf-1 first line${LF}second line`
+    await rawReading('a: LF in one plain write', 'ann-plain-lf-1', text, text)
+  }, F6_CASE_MS)
+
+  it('reading (b): a bracketed paste holding a line feed', async () => {
+    const text = `p11 probe ann-paste-lf-1 first line${LF}second line`
+    await rawReading('b: LF in a bracketed paste', 'ann-paste-lf-1', `${PASTE_START}${text}${PASTE_END}`, text)
+  }, F6_CASE_MS)
+
+  it('reading (c): an emoji inside a bracketed paste', async () => {
+    const text = `p11 probe ann-paste-emoji-1 party ${PARTY} done`
+    await rawReading('c: emoji in a bracketed paste', 'ann-paste-emoji-1', `${PASTE_START}${text}${PASTE_END}`, text)
+  }, F6_CASE_MS)
+
+  /** The app's own prompt door into this Codex: submitToCodexComposer with `paste`. */
+  async function door(text: string): Promise<ComposerSubmitResult> {
+    const deps: ComposerSubmitDeps = {
+      readScreen: () => screen(),
+      readTitle: () => title,
+      settle: settled,
+      size: () => ({ cols: F6_COLS, rows: F6_ROWS }),
+      write: (d) => write(d),
+      live: () => exited === null,
+      now: () => Date.now(),
+      sleep,
+    }
+    return submitToCodexComposer(text, deps, { readyWaitMs: 20_000, paste: true })
+  }
+
+  it.each([
+    ['a two-line text under 64 characters', 'ann-door-short-1', (run: string) => `p11 probe ${run}${LF}second line`],
+    ['a two-line text over 256 characters', 'ann-door-long-1', (run: string) => `p11 probe ${run} ${'the first line of a longer announcement '.repeat(4).trim()}${LF}${'and its second line, kept as its own line '.repeat(3).trim()}`],
+  ])('the app\'s prompt door sends %s as one prompt, both lines kept', async (_name, run, make) => {
+    expect(started, 'Codex reached its ready composer').toBe(true)
+    await clean()
+    const text = make(run)
+    if (run === 'ann-door-short-1') expect(text.length).toBeLessThan(64)
+    else expect(text.length).toBeGreaterThan(256)
+    const result = await door(text)
+    const got = await turnText(run)
+    record({ case: `door: ${_name}`, length: text.length, result, turn: got })
+    expect(result).toEqual({ delivered: true })
+    expect(got, PROVE_RED ? WRONG : 'the turn carries the text exactly, both lines').toBe(PROVE_RED ? text.split(LF)[0] : text)
+    await clean()
+  }, F6_CASE_MS)
+
+  it('the app\'s prompt door sends a two-line text over 1,000 code points (Codex\'s paste placeholder) as one prompt', async () => {
+    expect(started, 'Codex reached its ready composer').toBe(true)
+    await clean()
+    const run = 'ann-door-folded-1'
+    const head = `p11 probe ${run} ${'a long first line '.repeat(10).trim()}`
+    const text = `${head}${LF}${'x'.repeat(1_100)}`
+    expect([...text].length).toBeGreaterThan(1_000)
+    const result = await door(text)
+    const got = await turnText(run)
+    record({ case: 'door: a two-line text over 1,000 code points', codePoints: [...text].length, result, turnStart: got === null ? null : got.slice(0, 200) })
+    expect(result).toEqual({ delivered: true })
+    // The stand-in keeps a turn's first 400 characters: the first line, its line feed and the second line's start.
+    expect(got, PROVE_RED ? WRONG : 'the turn starts with the first line, its line feed and the second line').toBe(PROVE_RED ? head : text.slice(0, 400))
+    await clean()
+  }, F6_CASE_MS)
+
+  it('the app\'s prompt door sends a two-line text holding an emoji as one prompt: with it where the composer keeps it, without it on Windows, counted (plan D24)', async () => {
+    expect(started, 'Codex reached its ready composer').toBe(true)
+    await clean()
+    const run = 'ann-door-emoji-1'
+    const text = `p11 probe ${run} party ${PARTY} done${LF}second line`
+    const result = await door(text)
+    const got = await turnText(run)
+    await settled()
+    const composerAfter = codexComposerDraft(screen(), null)
+    record({ case: 'd: emoji through the door', result, turn: got, emojiKept: got === null ? null : got.includes(PARTY), composerAfter })
+    if (process.platform === 'win32') {
+      expect(result).toEqual({ delivered: true, leftOut: 1 })
+      expect(got, PROVE_RED ? WRONG : 'the turn carries the text less its emoji, both lines').toBe(PROVE_RED ? WRONG : codexPromptKeeps(text).text)
+    } else {
+      expect(result).toEqual({ delivered: true })
+      expect(got, PROVE_RED ? WRONG : 'the turn carries the text, its emoji kept').toBe(PROVE_RED ? WRONG : text)
+    }
+    await clean()
+  }, F6_CASE_MS)
+
+  it('reading (e): the take-back\'s keys (Ctrl+U, then Backspace and Ctrl+U a line at a time) clear a three-line paste', async () => {
+    expect(started, 'Codex reached its ready composer').toBe(true)
+    await clean()
+    const run = 'ann-takeback-1'
+    const text = `p11 probe ${run} one${LF}two${LF}three`
+    write(`${PASTE_START}${text}${PASTE_END}`)
+    await sleep(2_000)
+    await settled()
+    const drafts: Array<string | null> = [codexComposerDraft(screen(), null)]
+    for (const keys of [[TAKE_BACK_KEY], [TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY], [TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY]]) {
+      for (const k of keys) { write(k); await sleep(400) }
+      await sleep(600)
+      await settled()
+      drafts.push(codexComposerDraft(screen(), null))
+    }
+    const got = await turnText(run, 3_000)
+    record({ case: 'e: take-back keys on three lines', drafts, turn: got })
+    expect(drafts[0]).toBe(text.replace(/\s+/g, ''))
+    expect(drafts[drafts.length - 1], PROVE_RED ? WRONG : 'the composer is empty').toBe(PROVE_RED ? WRONG : '')
+    expect(got).toBeNull()
+    await clean()
+  }, F6_CASE_MS)
 })

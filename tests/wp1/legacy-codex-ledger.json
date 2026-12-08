@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "64ed60189d8f5d0786c2b73c4a56f6de8abc7a3cdf1da6ce5b59ce2b08edd3fd",
-  "manifestHead": "29976520321ef46eb5308b360ee2b5c2a454bed5",
+  "manifestPathDigest": "46d96dc1f39898f8e2e100a0eb1987fdebfc3e704844e98e8c2e3c64f3afd210",
+  "manifestHead": "6515ff4f52fcb83bf743f96c7dc49b56b889fa08",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -4444,12 +4444,11 @@
       "path": "src/renderer/components/CommandBar.tsx",
       "predicates": [
         "P05",
-        "P07",
         "P11"
       ],
       "category": "UI-ONLY",
       "disposition": "replace",
-      "evidence": "unchanged observable behaviour; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md); runs unchanged in the merge-candidate suite (WP1.33); the file changed since the base only for #618, an unrelated SSH scroll fix; reads settings.codexEnabled and the provider labels; WP2 PR 3 P3.8 (row 39): the Codex model pill lists the registry's Codex models (Default: no flag) and drops an effort the new model cannot run (WP1.68); tests/unit/renderer/commandbar-codex-toolbar.test.ts; WP2 PR 3 P3.8 round 1 (rows 41, 69): on a live session the model pill types a bare /model through the composer gate, opening Codex's own picker; a stopped session keeps the select; the permissions pill offers Plan mode; a pill's hint goes with the Restart (WP1.68); tests/unit/renderer/commandbar-codex-toolbar.test.ts; WP2 PR 3 P3.8 round 2 (row 69): a live Plan mode session's permissions pill reads plan only while Codex's footer shows its Plan mode (WP1.68); tests/unit/renderer/commandbar-codex-toolbar.test.ts; WP2 PR 3 P3.8 round 3 (row 69): the permissions pill compares the next start's choice with the preset the run launched with (WP1.68); tests/unit/renderer/commandbar-codex-toolbar.test.ts; 2.1.3-beta.22 (ADR-032, aicc_planning#459): Snap's button is no longer handed the session type, which only the path route read (WP1.68); tests/unit/renderer/screenshot-button-capture-order.test.tsx",
+      "evidence": "unchanged observable behaviour; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md); runs unchanged in the merge-candidate suite (WP1.33); the file changed since the base only for #618, an unrelated SSH scroll fix; reads settings.codexEnabled and the provider labels; WP2 PR 3 P3.8 (row 39): the Codex model pill lists the registry's Codex models (Default: no flag) and drops an effort the new model cannot run (WP1.68); tests/unit/renderer/commandbar-codex-toolbar.test.ts; WP2 PR 3 P3.8 round 1 (rows 41, 69): on a live session the model pill types a bare /model through the composer gate, opening Codex's own picker; a stopped session keeps the select; the permissions pill offers Plan mode; a pill's hint goes with the Restart (WP1.68); tests/unit/renderer/commandbar-codex-toolbar.test.ts; WP2 PR 3 P3.8 round 2 (row 69): a live Plan mode session's permissions pill reads plan only while Codex's footer shows its Plan mode (WP1.68); tests/unit/renderer/commandbar-codex-toolbar.test.ts; WP2 PR 3 P3.8 round 3 (row 69): the permissions pill compares the next start's choice with the preset the run launched with (WP1.68); tests/unit/renderer/commandbar-codex-toolbar.test.ts; 2.1.3-beta.22 (ADR-032, aicc_planning#459): Snap's button is no longer handed the session type, which only the path route read (WP1.68); tests/unit/renderer/screenshot-button-capture-order.test.tsx; 2.1.3-beta.31 lane L8 (aicc_planning #538 change 8): the Permissions and Model pills and their notes moved to SessionStatusStrip.tsx unchanged in behaviour, so P07 left this file with them (WP1.33); tests/unit/renderer/commandbar-codex-toolbar.test.ts",
       "note": "re-dispositioned in WP2 PR 3 P3.8 (was retain)"
     },
     {
@@ -4695,11 +4694,12 @@
       "path": "src/renderer/components/SessionStatusStrip.tsx",
       "predicates": [
         "P05",
+        "P07",
         "P11"
       ],
       "category": "UI-ONLY",
       "disposition": "replace",
-      "evidence": "WP2 reconfirm (owner decision 2026-09-26, U3): the codex_review usage poll runs only when Codex is answered on (usesCodex, provider-choice.ts: the saved setting says on; the settings load drops one saved without the answer); an unanswered Codex is not set up and main offers it no review, so the strip never asks for or shows a review count for it (WP1.5); tests/unit/renderer/session-status-strip.test.ts; before that the file changed since the base only for #618, an unrelated SSH scroll fix, and in the WP2 final fixes, a corrected comment on the codex_review usage poll; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md) (WP1.33); reads settings.codexEnabled and the provider labels; WP2 P3 usage track MP6 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, usage footer settings, D2, Q1.5): the weekly window reads Weekly on every path; D2 static no-reading meters with a re-render at the next reset; the waiting placeholder for any provider that reports usage, never for a session nothing will report or an API-key account (its registry account, else the provider default); the cost tooltip per Q1.5 (WP1.68); tests/unit/renderer/strip-usage-consistency.test.ts; WP2 PR 3 P3.6 (rows 7 and 20): the account chip reads the identity (utils/accountChip), a Codex session's from its registry account, and a Codex strip keeps its account item with the master switch off, as Claude's (WP1.68); tests/unit/renderer/account-chip-identity.test.tsx, tests/unit/renderer/codex-account-chip.test.ts; WP2 PR 3 P3.6 (row 22): the account pill's Switch account lists the session provider's accounts (utils/switchAccountItems), so a Codex session with two or more switches from it (WP1.68); tests/unit/renderer/codex-switch-account.test.tsx; WP2 PR 3 P3.8 (row 61): a Codex session's strip has the controls cluster (Compact, Restart; no Model pill yet), kept with the status line off; Compact types Codex's own /compact and its Enter apart, only into the same run (WP1.68); tests/unit/renderer/session-status-strip-codex-controls.test.tsx; WP2 PR 3 P3.8 round 1 (row 61): Compact types /compact only through the composer gate (Codex's ready, empty prompt; Enter in the same run with exactly /compact), says why when it types nothing, and drops a pending Enter when the strip is re-pointed or goes away (WP1.68); tests/unit/renderer/session-status-strip-codex-controls.test.tsx",
+      "evidence": "WP2 reconfirm (owner decision 2026-09-26, U3): the codex_review usage poll runs only when Codex is answered on (usesCodex, provider-choice.ts: the saved setting says on; the settings load drops one saved without the answer); an unanswered Codex is not set up and main offers it no review, so the strip never asks for or shows a review count for it (WP1.5); tests/unit/renderer/session-status-strip.test.ts; before that the file changed since the base only for #618, an unrelated SSH scroll fix, and in the WP2 final fixes, a corrected comment on the codex_review usage poll; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md) (WP1.33); reads settings.codexEnabled and the provider labels; WP2 P3 usage track MP6 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, usage footer settings, D2, Q1.5): the weekly window reads Weekly on every path; D2 static no-reading meters with a re-render at the next reset; the waiting placeholder for any provider that reports usage, never for a session nothing will report or an API-key account (its registry account, else the provider default); the cost tooltip per Q1.5 (WP1.68); tests/unit/renderer/strip-usage-consistency.test.ts; WP2 PR 3 P3.6 (rows 7 and 20): the account chip reads the identity (utils/accountChip), a Codex session's from its registry account, and a Codex strip keeps its account item with the master switch off, as Claude's (WP1.68); tests/unit/renderer/account-chip-identity.test.tsx, tests/unit/renderer/codex-account-chip.test.ts; WP2 PR 3 P3.6 (row 22): the account pill's Switch account lists the session provider's accounts (utils/switchAccountItems), so a Codex session with two or more switches from it (WP1.68); tests/unit/renderer/codex-switch-account.test.tsx; WP2 PR 3 P3.8 (row 61): a Codex session's strip has the controls cluster (Compact, Restart; no Model pill yet), kept with the status line off; Compact types Codex's own /compact and its Enter apart, only into the same run (WP1.68); tests/unit/renderer/session-status-strip-codex-controls.test.tsx; WP2 PR 3 P3.8 round 1 (row 61): Compact types /compact only through the composer gate (Codex's ready, empty prompt; Enter in the same run with exactly /compact), says why when it types nothing, and drops a pending Enter when the strip is re-pointed or goes away (WP1.68); tests/unit/renderer/session-status-strip-codex-controls.test.tsx; 2.1.3-beta.31 lane L8 (aicc_planning #538 change 8): the Permissions and Model pills and their notes moved here from CommandBar.tsx unchanged in behaviour (the model pill still lists the registry models), so P07 arrived with them (WP1.33); tests/unit/renderer/commandbar-codex-toolbar.test.ts and tests/e2e/session-strip-1280.spec.ts",
       "note": "session/logs/sidebar surface (runtime work package); provider conditionals here are outside the WP1 core/shared AST rule scope"
     },
     {
@@ -4780,16 +4780,6 @@
       "disposition": "replace",
       "evidence": "WP2 PR 4 P4.6 (row 58): the pane's claude.ai entry only for a Claude session, never the primary Claude profile on a Codex tab (the #216 fallback, P3.6 V5) (WP1.68); tests/unit/renderer/webview-pane-browser.test.tsx; WP2 PR 4 P4.6 second half (row 58; ba13d06b): a local Codex session's start page offers chatgpt.com as its own account, opened through the codexWeb channel, and the strip names the service (WP1.68); tests/unit/renderer/webview-pane-browser.test.tsx",
       "note": ""
-    },
-    {
-      "path": "src/renderer/components/accounts/LedgerRow.tsx",
-      "predicates": [
-        "P11"
-      ],
-      "category": "ACCOUNT",
-      "disposition": "added",
-      "evidence": "new in 2.1.3-beta.27 (nubbymong/aicc_planning#499): one line of the Accounts page, a Claude Code profile's and a registry account's (Codex's) alike; the Sign-in and Web session cells take a registry account's words (codexSignInCell, codexWebCell) where a profile's take its dates, and no provider name is compared (WP1.39); tests/unit/renderer/accounts-page.test.tsx, tests/unit/renderer/accounts-ledger.test.ts",
-      "note": "imports the ledger's Codex cell helpers by name; no Codex code path"
     },
     {
       "path": "src/renderer/components/accounts/SignInLayers.tsx",
@@ -4888,18 +4878,6 @@
       "adaptsTests": [
         "tests/e2e/codex-settings-section.spec.ts"
       ]
-    },
-    {
-      "path": "src/renderer/components/command-bar/chips.tsx",
-      "predicates": [
-        "P04",
-        "P05",
-        "P11"
-      ],
-      "category": "UI-ONLY",
-      "disposition": "retain",
-      "evidence": "unchanged observable behaviour; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md); runs unchanged in the merge-candidate suite (WP1.33); reads settings.codexEnabled (the saved Codex switch, which main also reads as the Codex package's enablement key) and the provider labels",
-      "note": "session/logs/sidebar surface (runtime work package); provider conditionals here are outside the WP1 core/shared AST rule scope"
     },
     {
       "path": "src/renderer/components/conductor-mcp/AgentCanvasSubTool.tsx",

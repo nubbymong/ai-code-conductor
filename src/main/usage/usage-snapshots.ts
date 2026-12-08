@@ -22,6 +22,7 @@
 // inherent: there is no honest figure to show before there is a figure.
 import { createReadFailureLatch, loadConfigLatched, saveConfigLatched } from '../persist-latch'
 import type { UsageBucket, CreditsInfo } from '../../shared/usage-types'
+import { noteProfileReadings } from './usage-history'
 
 export interface UsageSnapshot {
   buckets: UsageBucket[]
@@ -104,8 +105,13 @@ export function loadSnapshots(): Map<string, UsageSnapshot> {
 }
 
 /** Write the snapshots through. Best-effort: a snapshot that fails to persist is
- *  not worth failing a usage fetch over, so this never throws. */
+ *  not worth failing a usage fetch over, so this never throws.
+ *
+ *  2.1.3-beta.31 (#534): where a reading is stored, its weekly window is also
+ *  counted into each account's usage history (usage-history.ts), which never
+ *  throws either; a reading it already counted changes nothing. */
 export function saveSnapshots(snapshots: Map<string, UsageSnapshot>): boolean {
+  noteProfileReadings(snapshots)
   try {
     return saveConfigLatched('usageSnapshots', () => Object.fromEntries(snapshots), snapshotsLatch, {
       onRecovered: (recovered) => {

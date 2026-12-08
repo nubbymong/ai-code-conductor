@@ -218,8 +218,6 @@ const base = {
   platform: 'win32' as const,
   reading: false,
   settled: true,
-  sort: '5h' as unknown,
-  provider: 'all' as unknown,
 }
 
 // --- owner -------------------------------------------------------------------

@@ -194,24 +194,23 @@ describe('scope and target are visible on the chip', () => {
     expect(chipNamed('Shell one', global)).toBeUndefined()
   })
 
-  it('opens each cluster with a target mark that says where those buttons run', () => {
+  it('opens each shell cluster with a target mark that says where those buttons run; the agent cluster has none (#538 change 5)', () => {
     render({ partnerEnabled: true, partnerSessionId: 's-1-partner' })
     const session = byTestId('command-band-config')!
-    // Session band holds one agent button and one partner button: two marks.
-    const agentMark = byTestId('command-cluster-agent', session)
+    // Session band holds one agent button and one partner button: one mark, the partner's.
     const partnerMark = byTestId('command-cluster-partner', session)
-    expect(agentMark?.getAttribute('title')).toBe('These run in Claude')
+    expect(byTestId('command-cluster-agent', session)).toBeNull()
     expect(partnerMark?.getAttribute('title')).toBe('These run in the partner shell')
-    // The Global band holds only a prompt: an agent mark, no partner mark.
+    // The Global band holds only a prompt: no mark at all.
     const global = byTestId('command-band-global')!
-    expect(byTestId('command-cluster-agent', global)).not.toBeNull()
+    expect(byTestId('command-cluster-agent', global)).toBeNull()
     expect(byTestId('command-cluster-partner', global)).toBeNull()
   })
 
   it('says in the tooltip which pane a button runs in, and what Global costs -- there is no dashed "global" chip', () => {
     render({ partnerEnabled: true, partnerSessionId: 's-1-partner' })
     expect(chipNamed('Shell one')?.getAttribute('title')).toContain('runs in the partner shell')
-    expect(chipNamed('Claude one')?.getAttribute('title')).toContain('runs in the Claude terminal')
+    expect(chipNamed('Claude one')?.getAttribute('title')).toContain('sent to the agent')
     expect(chipNamed('Prompt one')?.getAttribute('title')).toContain('Global — every config')
     expect(chipNamed('Claude one')?.getAttribute('title')).toContain('Session — this config only')
     // Scope is words in the tooltip, not a badge on the chip surface.

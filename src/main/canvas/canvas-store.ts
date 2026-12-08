@@ -1299,6 +1299,22 @@ export function getCanvasStateById(canvasId: string): CanvasState | null {
   return record ? toState(record) : null
 }
 
+/**
+ * 2.1.3-beta.31 (planning #536, RC3): one canvas by id, for the session that
+ * owns it (its record's `sessionId`), whether it is the session's current
+ * canvas, a completed one, or an earlier one; null for an id of the wrong
+ * shape, an unknown canvas, and a canvas another session owns. The read the
+ * canvas-id tools answer from: after an approval completes a canvas (which
+ * detaches the session's pointer), the agent still asks for THAT canvas, not
+ * the session's newest completed one. Reads only.
+ */
+export function getOwnCanvasStateById(sessionId: string, canvasId: string): CanvasState | null {
+  if (typeof sessionId !== 'string' || !SESSION_ID_RE.test(sessionId)) return null
+  if (typeof canvasId !== 'string') return null
+  const record = getRecord(canvasId)
+  return record && record.sessionId === sessionId ? toState(record) : null
+}
+
 /** The renderer's view of a session's canvas; null until something rendered. */
 export function getCanvasStateForSession(sessionId: string): CanvasState | null {
   if (!SESSION_ID_RE.test(sessionId)) return null

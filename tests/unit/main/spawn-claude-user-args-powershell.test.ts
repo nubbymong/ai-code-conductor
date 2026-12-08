@@ -107,6 +107,34 @@ describe.runIf(onWindows)('Windows PowerShell 5.1 hands Claude Code the extra ar
     expect(mismatches).toEqual([])
   }, 600_000)
 
+  // aicc_planning #544: a channel option and its channels, as the rule takes
+  // them, and the attempts it refuses that its characters allow (a smuggled
+  // option, an empty or malformed channel): each word reaches the program as
+  // written, one argument, so the rule's own reading is the one Claude Code gets.
+  it('a channel option and its channels reach the program as written; so would the attempts the rule refuses', () => {
+    const taken = ['--dangerously-load-development-channels server:agent-orchestration',
+      '--channels plugin:telegram@claude-plugins-official plugin:discord@claude-plugins-official',
+      '--channels=plugin:telegram@claude-plugins-official', '--dangerously-load-development-channels=server:Agent_2.v1 --verbose']
+    const refused = ['--dangerously-load-development-channels server:a --resume x', '--channels server:', '--channels plugin:x@',
+      '--channels plugin:a@b@c', '--channels server:-x', 'server:agent-orchestration', '--channels', '--dangerously-skip-permissions']
+    for (const v of taken) expect(claudeExtraArgsProblem(v), v).toBeNull()
+    for (const v of refused) expect(claudeExtraArgsProblem(v), v).not.toBeNull()
+    const values = [...taken, ...refused]
+    expect(runInPowerShell(values)).toEqual(values.map((v) => v.split(' ')))
+  }, 120_000)
+
+  // aicc_planning #544 part 2 (2.1.3-beta.31, lane L16.2): each option the
+  // table allows (src/shared/extra-args.ts), in the form a Windows machine
+  // takes it (a drive path, with either slash): each reaches the program as
+  // written, one argument.
+  it('each option the table allows reaches the program as written', () => {
+    const allowed = ['--verbose --mcp-config=C:\\mcp\\extra.json', '--strict-mcp-config',
+      '--plugin-dir=C:\\plugins\\mine', '--plugin-dir-no-mcp=D:/plugins/mine -d', '--agent=reviewer', '--teammate-mode=in-process',
+      '--allow-dangerously-skip-permissions']
+    for (const v of allowed) expect(claudeExtraArgsProblem(v), v).toBeNull()
+    expect(runInPowerShell(allowed)).toEqual(allowed.map((v) => v.split(' ')))
+  }, 120_000)
+
   it('a word the rule refuses for its comma would still reach the program as written, one argument', () => {
     const values = [',--resume', ',--permission-mode=bypassPermissions', 'x, .', ',,-p']
     for (const v of values) expect(claudeExtraArgsProblem(v), v).not.toBeNull()

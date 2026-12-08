@@ -51,8 +51,9 @@ import { registerCodexReviewTool, registerClaudeReviewTool, registerRemoteCodexR
 import { forgetRemoteReviewSession, remoteReviewTarget } from './remote-helper/review-sessions'
 import { getAccountsService } from './provider-accounts'
 import { registerCanvasTools } from './canvas-mcp-tool'
-import { canvasRootsForSession, canvasRootRefusalFor, getAgentCanvasStateForSession, getCanvasStateForSession, getLastCompletedCanvasStateForSession, renderVersion, reopenVersionForReview, resolveInsideCanvasRoot, setVersionVerdict } from './canvas/canvas-store'
+import { canvasRootsForSession, canvasRootRefusalFor, getAgentCanvasStateForSession, getCanvasStateForSession, getLastCompletedCanvasStateForSession, getOwnCanvasStateById, renderVersion, reopenVersionForReview, resolveInsideCanvasRoot, setVersionVerdict } from './canvas/canvas-store'
 import { completeCanvasGuarded } from './canvas/canvas-completion'
+import { pullDecisions } from './canvas/decision-inbox'
 import {
   closeAnnotationsByAgent,
   getReviewCountsForCanvas,
@@ -1293,6 +1294,9 @@ export async function startMcpServer(
         // after that approval auto-completed the subject and detached the
         // live binding. Read-only; mutating tools stay strict.
         getLastCompletedCanvasState: (sessionId: string) => getLastCompletedCanvasStateForSession(sessionId),
+        // 2.1.3-beta.31 (planning #536, RC3): a canvas by the id the chat
+        // marker names, only one this session owns (completed included).
+        getOwnCanvasState: (sessionId: string, canvasId: string) => getOwnCanvasStateById(sessionId, canvasId),
         requestSnapshot: (args) => requestCanvasSnapshot(args),
         renderVersion: (sessionId, canvasSource) => renderVersion(sessionId, canvasSource),
         // C1 (owner state machine 2026-08-26): chat-stated version verdicts,
@@ -1301,7 +1305,7 @@ export async function startMcpServer(
         setVersionVerdict: (sessionId, versionId, decision) => setVersionVerdict(sessionId, versionId, decision, 'agent-chat'),
         reopenVersion: (sessionId, versionId) => reopenVersionForReview(sessionId, versionId, 'agent-chat'),
         settleSuperseded: (canvasId, versionIds) => settleReviewsForSupersededVersions(canvasId, versionIds),
-        getReviewPayload: (sessionId, reviewId) => getReviewPayload(sessionId, reviewId),
+        getReviewPayload: (sessionId, reviewId, canvasId) => (canvasId === undefined ? getReviewPayload(sessionId, reviewId) : getReviewPayload(sessionId, reviewId, canvasId)),
         // The user's drawings and pasted screenshots go through the SAME
         // disciplined reader the evidence shots do. This was a bare
         // `fs.readFileSync` — no reparse-point refusal, no link count, no size
@@ -1341,6 +1345,9 @@ export async function startMcpServer(
         // unreadable review store; the sessionId doubles as the ownership
         // check inside the canvas store. Pass-through, same reason as above.
         completeCanvas: (sessionId, canvasId) => completeCanvasGuarded(canvasId, 'agent', sessionId),
+        // canvas_inbox (2.1.3-beta.31, planning #536): the bound session's own
+        // decisions not yet with the agent, each claimed before it is listed.
+        pullDecisions: (sessionId) => pullDecisions(sessionId),
         // So a refused render can NAME the folders it would have accepted.
         canvasRootsForSession: (sessionId) => canvasRootsForSession(sessionId),
         canvasRootRefusalFor: (sessionId) => canvasRootRefusalFor(sessionId),

@@ -12,8 +12,8 @@
 // One rhythm: every text line sits in a 20 px box, and every control is 24 px
 // high with 12 px text.
 import React from 'react'
-import { FORM_LABEL_TRACK, METER_COLS } from './layout'
-import { isCut, titleWhenCut } from '../rows/RowParts'
+import { FORM_LABEL_TRACK, WINDOW_COLS } from './layout'
+import { titleWhenCut } from '../rows/RowParts'
 import { CLAUDE_OFF_ACCOUNTS_LINE } from '../../lib/claudeOff'
 import { countdownText } from '../../utils/accountUsageGrid'
 import { relAgo } from '../../../shared/usage-labels'
@@ -65,35 +65,6 @@ const DUPLICATE_ACTION = 'Sign in as its own account'
  *  end, the page re-renders every second. */
 export const COUNTDOWN_TICK_MS = 1_000
 
-/** The tooltip for text under an account line's toggle (#517 UX review).
- *  The toggle is stretched over the whole line, so it takes every pointer
- *  event there and the text under it never sees one. The line's text that
- *  can be cut is marked `data-cut`, holding its full words; set as the
- *  toggle's onMouseMove, this finds the marked element under the pointer,
- *  within `line`, and while its text is cut gives the toggle that text as
- *  its own title (and takes the title away anywhere else). A marked element
- *  with a title of its own says more than its words (the Resets cell's
- *  exact day and time, planning #518), so the toggle takes that title over
- *  it, cut or not. Spread both handlers onto the toggle: the pointer can
- *  leave straight off a cut element (mousemoves are coalesced per frame),
- *  and a title left behind is another cell's text, read out as the toggle's
- *  description when it is focused. */
-export function titleOfCutUnder(line: React.RefObject<HTMLElement | null>) {
-  return {
-    onMouseMove: (e: React.MouseEvent<HTMLElement>) => {
-      const cover = e.currentTarget
-      const box = line.current
-      const under = box && typeof document.elementsFromPoint === 'function' ? document.elementsFromPoint(e.clientX, e.clientY) : []
-      const tip = under.find((el): el is HTMLElement => el instanceof HTMLElement && !!el.dataset.cut && !!box?.contains(el) && (!!el.title || isCut(el)))
-      if (tip) cover.title = tip.title || tip.dataset.cut!
-      else cover.removeAttribute('title')
-    },
-    onMouseLeave: (e: React.MouseEvent<HTMLElement>) => {
-      e.currentTarget.removeAttribute('title')
-    },
-  }
-}
-
 /** A quieter button that reads as a link ("Change"): the same 24 px height
  *  and 12 px text as a LineButton, no border. */
 export function TextButton({ children, onClick, disabled, testId, title }: { children: React.ReactNode; onClick: () => void; disabled?: boolean; testId?: string; title?: string }) {
@@ -112,7 +83,7 @@ export function TextButton({ children, onClick, disabled, testId, title }: { chi
   )
 }
 
-/** One row of an open line's form: a quiet label and its value. */
+/** One row of the details bar's form: a quiet label and its value. */
 export interface FormRowSpec {
   key: string
   label: string
@@ -122,7 +93,7 @@ export interface FormRowSpec {
 
 export { FORM_LABEL_TRACK } from './layout'
 
-/** One row of the open part's form, on a 28 px pitch: an 11 px quiet label
+/** One row of the details bar's form, on a 28 px pitch: an 11 px quiet label
  *  in the 96 px track, then the value and its buttons (24 px controls with
  *  2 px above and below; a 20 px line of text centred in the same 28). A
  *  value that wraps grows the row; its label stays on the first line. */
@@ -135,18 +106,18 @@ export function FormRow({ label, children, testId }: { label: string; children: 
   )
 }
 
-// A line's meters before its first reading: two 20 px lines of shimmer, the
-// height two windows take, on the meters' own grid (label, bar, "% used",
-// and the reset's track left empty), so nothing moves when they arrive. No
+// The bar's windows before the first reading: two 20 px lines of shimmer, the
+// height two windows take, on the windows' own grid (label, dot, "% used",
+// and the hours' track left empty), so nothing moves when they arrive. No
 // label is drawn: the windows are discovered from a reading, never assumed.
 export function MetersPending() {
   const shimmer = 'statusline-pending-track bg-surface1 rounded'
   return (
     <div className="flex flex-col" role="status" aria-busy="true" aria-label="Reading usage" data-testid="accounts-meters-pending">
       {[0, 1].map((i) => (
-        <div key={i} className={`grid ${METER_COLS} gap-x-2.5 items-center h-5`} data-testid="accounts-meters-pending-row">
+        <div key={i} className={`grid ${WINDOW_COLS} gap-x-2.5 items-center h-5`} data-testid="accounts-meters-pending-row">
           <span className={`${shimmer} h-2.5`} style={{ width: 44 }} />
-          <span className={`${shimmer} h-1 rounded-full`} />
+          <span className={`${shimmer} h-2.5 w-2.5 rounded-full`} />
           <span className={`${shimmer} h-2.5`} style={{ width: 60 }} />
           <span />
         </div>
@@ -155,16 +126,10 @@ export function MetersPending() {
   )
 }
 
-/** A bar's fill, from the share USED: the same steps the status line paints
- *  at, so a line never disagrees with the footer's meter for the same window. */
-export function fillColour(percentUsed: number): string {
-  const used = Math.min(100, Math.max(0, percentUsed))
-  return used >= 90 ? 'var(--color-red)' : used >= 70 ? 'var(--color-peach)' : used >= 50 ? 'var(--color-yellow)' : 'var(--color-green)'
-}
-
 /** The plan beside an account's name: a quiet 11 px label in a hairline. No
  *  Refreshing and no Most room pill (#509, #510): the page never reads an
- *  account itself, and the groups and the summary already say which has room. */
+ *  account itself, and the groups and the room order already say which has
+ *  room. */
 export function PlanPill({ children, testId }: { children: React.ReactNode; testId?: string }) {
   return (
     <span
@@ -177,7 +142,7 @@ export function PlanPill({ children, testId }: { children: React.ReactNode; test
   )
 }
 
-/** The words before an open line's countdown: its row's label (Usage read)
+/** The words before the details bar's countdown: its row's label (Usage read)
  *  already says whose figures they are. */
 export const RATE_LIMITED_LEAD = 'Rate limited · next check in'
 /** The words before the page's countdown, in its Usage heading, where no
@@ -190,8 +155,8 @@ export const RATE_LIMITED_PAGE_LEAD = 'Background check rate limited · retries 
  *  quiet note: the limit is on the app's background check, and never stops a
  *  session starting. #517: the page says it once, in its Usage heading (the
  *  pause is the host's, the same for every account waiting on it; `as` span,
- *  RATE_LIMITED_PAGE_LEAD), and an open line on its own Usage read row; never
- *  on a closed line. `value`: the row's first words (no source line before
+ *  RATE_LIMITED_PAGE_LEAD), and the details bar on its own Usage read row;
+ *  never on an account's line. `value`: the row's first words (no source line before
  *  it), drawn in the row's own 12 px, not as a quiet 11 px note. `wrap`:
  *  the words wrap at the right end instead of being cut (planning #518: the
  *  heading's note shares the Usage column with the Resets heading, and at
@@ -236,8 +201,8 @@ export function inSessionLine(row: AccountUsage, now: number): string {
 
 /** #509: an idle account no background check will read (its sign-in lapsed,
  *  or was refused): its last reading's age, and that the bars are an
- *  estimate from it until a session opens on it. #517: said on the open line
- *  only; the closed line marks its figures "~" instead. */
+ *  estimate from it until a session opens on it. #517: said in the details
+ *  bar only; the account's line marks its figure "~" instead. */
 export function estimateLine(row: AccountUsage, now: number): string {
   const ago = relAgo(row.fetchedAt, now)
   return ago ? `Last reading ${ago} · estimate` : 'Estimate from its last reading'

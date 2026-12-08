@@ -78,7 +78,8 @@ describe('guard: no plan name decides the label', () => {
     const ledger = code('src/renderer/components/accounts/ledger.ts')
     expect(ledger.filter((line) => line.includes('accountPlanLabel(')).map((line) => line.trim()))
       .toEqual(['plan: accountPlanLabel(auth?.planDisplayName),'])
-    const pills = code('src/renderer/components/accounts/LedgerRow.tsx').filter((line) => line.includes('<PlanPill'))
+    // Since 2.1.3-beta.31 (#534) the plan is drawn in the right bar's details, not on the line.
+    const pills = code('src/renderer/components/accounts/bar/AccountDetails.tsx').filter((line) => line.includes('<PlanPill'))
     expect(pills.length).toBeGreaterThan(0)
     for (const line of pills) {
       expect(line).toMatch(/>\{item\.plan\}<\/PlanPill>/)

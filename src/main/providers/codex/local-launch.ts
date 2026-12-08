@@ -23,6 +23,7 @@ import { stripSpoofableText } from '../../../shared/safe-text'
 import { resolveHostColorScheme } from '../host-color-scheme'
 import type { LocalLaunchCore, LocalLaunchRequest, LocalLaunchStarted, ProviderLocalLaunch, SpawnOptions } from '../types'
 import { CODEX_LIFECYCLE } from './lifecycle'
+import { resumeUnlessFresh } from '../../fresh-conversation'
 
 /** A path as a log line names it (pty-manager.ts's own rule). */
 const describePathForLog = (p: string): string => stripSpoofableText(p, 300)
@@ -77,7 +78,10 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
     // realm, checks the id again, and says where the CLI starts.
     // P3.6: a respawn onto another account from a conversation whose claim
     // was not certain resumes none (`freshConversation`, main only).
-    let resumeTarget = options?.resume ?? (options?.useResumePicker || launch.freshConversation === true ? undefined : keptCodexConversations.get(sessionId))
+    // planning #533 (plan D32): a spawn that starts a new conversation
+    // (the spawn option of the same name) resumes none, a restored tab's
+    // included; it can only remove a resume (fresh-conversation.ts).
+    let resumeTarget = resumeUnlessFresh(options, options?.resume ?? (options?.useResumePicker || launch.freshConversation === true ? undefined : keptCodexConversations.get(sessionId)))
     // P4.3 review RASK-1: an Ask launch resumes only a conversation of the
     // help folder it starts in, and starts the CLI there (askLaunchFolderHolds).
     if (options?.isAsk === true && resumeTarget) {

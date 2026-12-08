@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain, dialog, session, shell, powerMonitor } from 'electron'
 import { join } from 'path'
 import { homedir } from 'os'
-import { mkdirSync, realpathSync } from 'fs'
+import { mkdirSync, readFileSync, realpathSync } from 'fs'
 import { registerPtyHandlers } from './ipc/pty-handlers'
 import { createSplashWindow, closeSplashWindow, SPLASH_MIN_MS, SPLASH_POST_READY_MS, splashShownAt } from './splash-window'
 import { registerUsageHandlers } from './ipc/usage-handlers'
@@ -9,9 +9,12 @@ import { registerAccountWebHandlers } from './ipc/account-web-handlers'
 import { sweepAbandonedProfiles } from './account-web/sign-in'
 import { setSignInWindowsQuitting } from './account-web/in-app-sign-in'
 import { warnAboutOrphanedSharedPartitions } from './account-web/orphan-partitions'
-import { killAllPty, gracefulExitAllPty, isSessionWritable, routeHookTranscriptPath, noteCodexHookEvent, isCodexPtySession, codexRolloutForSessionContext, applyLoggingSwitches } from './pty-manager'
+import { killAllPty, gracefulExitAllPty, isSessionWritable, routeHookTranscriptPath, noteCodexHookEvent, isCodexPtySession, codexRolloutForSessionContext, applyLoggingSwitches, getSshFlow } from './pty-manager'
 import { holdsCodexGatewayToken } from './sessions/launch-bindings'
-import { submitRetry, submitMarker } from './session-input'
+import { submitRetry, submitMarker, providerOfSession } from './session-input'
+import { isRemoteHelperTab } from './remote-helper'
+import { atomicWriteFileSync } from './atomic-write'
+import { readsHookReply, startDecisionInbox, type DecisionInboxRecordItem, type RouteReading } from './canvas/decision-inbox'
 import { registerResumeHandlers } from './ipc/resume-handlers'
 import { registerCliHandlers } from './ipc/cli-handlers'
 import { registerClipboardHandlers } from './ipc/clipboard-handlers'
@@ -31,10 +34,10 @@ import { startStatuslineWatcher, setTranscriptPathSink, setStatuslineUsageSink, 
 import { recordLiveUsageForSession, setClaudeAccountDataAllowed, setClaudeSignInProblem, setClaudeSignInProblems, setLiveUsageTranscriptProfile, setLiveUsageSessionReports, setProviderUsageSource, startAccountUsageChecker, stopAccountUsageChecker } from './usage/account-usage'
 import { readClaudeSignInProblem, readClaudeSignInProblems } from './account-auth-info'
 import { sessionLaunchedWithoutAppStatusLine } from './hooks/per-session-settings'
-import { getProvider, providerMembers } from './providers'
+import { getProvider, providerMembers, tryGetProvider } from './providers'
 import { composeProviders, flushPendingProviderCliKills } from './providers/compose'
 import { initAccountRegistry, reconcileLegacyAccountStores, getConsumerLeases } from './provider-account-registry'
-import { initProviderAccounts, getAccountsService, runStartupProviderMigrations, followResourcesDirectory, discoverProvidersAtStart, providerOnNow } from './provider-accounts'
+import { initProviderAccounts, getAccountsService, runStartupProviderMigrations, followResourcesDirectory, discoverProvidersAtStart, providerOnNow, profileProviderId } from './provider-accounts'
 import { probeClaudeCliVersion, setClaudeCliProbeAllowed, claudeCliProbeAllowed } from './claude-cli-version'
 import { startClaudeAtBoot } from './claude-start-lookup'
 import { armSpawnFoldersAhead } from './spawn-folders-ahead'
@@ -71,7 +74,9 @@ import { registerNotesHandlers } from './ipc/notes-handlers'
 import { registerVisionHandlers } from './ipc/vision-handlers'
 import { registerConfigHandlers } from './ipc/config-handlers'
 import { registerAccountProfilesHandlers } from './ipc/account-profiles-handlers'
-import { migrateProfilesToHomeLayout, cleanupSessionHomes, syncPrimaryCredentialsWithGlobal, repairSharedProjectJunctions, startOwnerOnlyCredentialFolders, getProfilesRoot, getProfileConfigDir, isValidProfileId } from './account-profiles'
+import { registerAccountsHandlers } from './ipc/accounts-handlers'
+import { migrateProfilesToHomeLayout, cleanupSessionHomes, syncPrimaryCredentialsWithGlobal, repairSharedProjectJunctions, startOwnerOnlyCredentialFolders, getPrimaryProfileId, getProfilesRoot, getProfileConfigDir, isValidProfileId } from './account-profiles'
+import { initSessionAccounts, SESSION_ACCOUNTS_FILE } from './session-accounts'
 import { secureOwnerOnlyFolders, secureScriptFoldersRule } from './owner-only-folders'
 import { secureScriptFolders, scriptFoldersDeployed } from './script-folders'
 import { startCodexHookFolders, codexHookFoldersSettingsChanged } from './codex-hook-folders'
@@ -110,7 +115,7 @@ import { startCanvasMarkerQueue } from './canvas/canvas-marker-delivery'
 import { startAttentionSource } from './attention-source'
 import { startJankDetector } from './jank-detector'
 import { HooksGateway } from './hooks/hooks-gateway'
-import { setGateway, getGateway } from './hooks'
+import { setGateway, getGateway, onGateway } from './hooks'
 import { startSessionSignals, onHookEvent, transcriptPath } from './session-signals'
 import { ServiceSupervisor } from './services/service-supervisor'
 import { forkHooksChild } from './services/fork-hooks-child'
@@ -575,6 +580,15 @@ if (!gotTheLock) {
     } catch (err) {
       logError('[main] accounts service start failed:', err)
     }
+    // 2.1.3-beta.31 (#534): the record of the sessions the app started and
+    // the account each runs on (session-accounts.ts), before any window can
+    // save its tabs. Nothing is read until something asks.
+    initSessionAccounts({
+      file: () => join(getConfigDir(), SESSION_ACCOUNTS_FILE),
+      primaryProfileId: () => getPrimaryProfileId(),
+      profileProviderId: () => profileProviderId(),
+      log: (m) => logInfo(m),
+    })
 
     // Probe the Claude CLI version once, in the background. The managed-launch
     // preflight needs it to say which side of the verified floor the user is
@@ -854,6 +868,8 @@ if (!gotTheLock) {
       if (getUpdateChannel() === 'beta') { setVerboseBaseline(true); logInfo('[boot] verbose logging enabled (beta channel)') }
     } catch { /* start-up goes on without the verbose baseline */ }
     registerAccountProfilesHandlers(getWindow)
+    // 2.1.3-beta.31 (#534): the Accounts dashboard's channels.
+    registerAccountsHandlers(getWindow)
     // SAFETY: snapshot the real Claude config before the multi-account feature
     // does anything, so the user's original login is always recoverable.
     try { backupRealClaudeOnce() } catch (e) { logInfo(`[backup] snapshot skipped: ${e}`) }
@@ -1082,6 +1098,71 @@ if (!gotTheLock) {
     try { initTokenomics({ emit: emitWithMerge }) } catch (err) { logError(`[tokenomics] init failed: ${(err as Error)?.message ?? err}`) }
     registerTokenomics2Handlers(getWindow)
     startEffortTracker()
+    // 2.1.3-beta.31 (aicc_planning#536, plan section 3.4): the app's record of
+    // each tab's canvas decisions and its one door (canvas/decision-inbox.ts),
+    // kept beside the canvas records so it outlives a restart. The route of a
+    // tab with no holder routed for it: nowhere for a usual-path SSH tab (its
+    // hooks have no gateway on purpose) or a tab through the helper whose
+    // holder keeps no decision; the gateway when it listens, holds the tab's
+    // token and can carry a decision in its reply; nowhere otherwise, with why.
+    const inboxFile = join(getResourcesDirectory(), 'canvas', 'decision-inbox.json')
+    let inboxKept: DecisionInboxRecordItem[] = []
+    try {
+      const parsed = JSON.parse(readFileSync(inboxFile, 'utf8')) as { items?: unknown }
+      if (Array.isArray(parsed?.items)) inboxKept = parsed.items as DecisionInboxRecordItem[]
+    } catch { /* none kept yet */ }
+    let inboxToSave: DecisionInboxRecordItem[] | null = null
+    const writeInbox = (): void => {
+      const now = inboxToSave
+      inboxToSave = null
+      if (now === null) return
+      try {
+        mkdirSync(join(getResourcesDirectory(), 'canvas'), { recursive: true })
+        atomicWriteFileSync(inboxFile, JSON.stringify({ v: 1, items: now }))
+      } catch (err) { logWarn(`[decision-inbox] the record could not be saved: ${(err as Error)?.message ?? err}`) }
+    }
+    // A change in the last 250 ms before a quit is written at the quit.
+    app.once('will-quit', writeInbox)
+    const decisionRoute = (id: string): RouteReading => {
+      if (getSshFlow(id) !== undefined && !isRemoteHelperTab(id)) return { route: 'none', why: 'usual-ssh' }
+      if (isRemoteHelperTab(id)) return { route: 'none', why: 'holder-no-inbox' }
+      const gw = getGateway()
+      if (!gw || !gw.status().listening) return { route: 'none', why: 'gateway-off' }
+      if (!(gw instanceof HooksGateway) || !gw.answersWithReplies()) return { route: 'none', why: 'gateway-no-reply' }
+      return gw.hasSecret(id) ? { route: 'gateway' } : { route: 'none', why: 'gateway-off' }
+    }
+    const decisions = startDecisionInbox({
+      // A session with no run now is read as one whose CLI reads a hook's
+      // reply: nothing is put or carried for it until it runs again.
+      takesHookReply: (id) => { const p = providerOfSession(id); return p === null || readsHookReply(tryGetProvider(p)) },
+      route: decisionRoute,
+      save: (items) => {
+        const first = inboxToSave === null
+        inboxToSave = items
+        if (!first) return
+        const t = setTimeout(writeInbox, 250)
+        ;(t as { unref?: () => void }).unref?.()
+      },
+      log: (m) => logInfo(m),
+    }, inboxKept)
+    // The gateway's reply to the main agent's Stop or prompt carries a tab's
+    // decisions, for an in-process gateway that listens. Fix round 1 (review
+    // MAJOR): no production setup sets one today. With hooks on, the gateway
+    // set here is the proxy to its own process (it carries no reply source
+    // across), and the in-process gateway of its fail-open is the proxy's
+    // own, never set here; with hooks off, the in-process gateway never
+    // listens. So decisionRoute reads every such tab's route as none
+    // (`gateway-no-reply` or `gateway-off`): its decisions are typed at the
+    // idle prompt, never dropped. Carrying the reply across the gateway's
+    // process is open work outside this lane's files.
+    onGateway((gw) => {
+      if (!(gw instanceof HooksGateway)) return
+      gw.setReplySource({
+        reply: (sid, event, agentId) => decisions.replyFor(sid, event, agentId),
+        written: (sid, keys, delivered) => decisions.replyWritten(sid, keys, delivered),
+      })
+      return () => gw.setReplySource(null)
+    })
     // #580: the canvas marker queue watches the same hook stream for the agent's
     // turn boundary, so a verdict filed mid-turn is held rather than swallowed.
     // Both ends are injected here so the canvas IPC module needs no static

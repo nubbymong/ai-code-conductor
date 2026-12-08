@@ -267,6 +267,14 @@ export interface ElectronAPI {
       configLabel?: string
       loggingEnabled?: boolean
       useResumePicker?: boolean
+      /** 2.1.3-beta.31 (planning #533, plan D32; the main side of PR #651):
+       *  start a new conversation, resuming none. It can only remove a resume,
+       *  never add one. Nothing sends it, and main reads nothing of it until
+       *  lane L5. The door's schema only validates the request (the parsed
+       *  copy is discarded, so a key it does not name still travels on to the
+       *  spawn): L5 names it in the schema AND in the spawn's options type,
+       *  and reads it. */
+      freshConversation?: boolean
       legacyVersion?: {
         enabled: boolean
         version: string
@@ -310,8 +318,11 @@ export interface ElectronAPI {
        *  `carry` when it went ahead on another account without the
        *  conversation carried whole (main's words, and whether it resumed).
        *  P3.8 round 3: a Codex run says the permissions preset it launched
-       *  with (`launched`). */
-    }) => Promise<void | { started: false } | ({ started: false } & import('../../shared/providers').SpawnRefused) | { started: true; carry?: import('../../shared/providers').ConversationCarryNotice; launched?: { codexPreset: 'read-only' | 'standard' | 'auto' | 'unrestricted' | 'plan' } }>
+       *  with (`launched`). aicc_planning #544 part 2 (S34): a Claude Code
+       *  start that left the session's saved extra CLI arguments out says
+       *  so (`extraArgsLeftOut`: the lead and the rule's own reason), for
+       *  the tab to show once above its terminal. */
+    }) => Promise<void | { started: false } | ({ started: false } & import('../../shared/providers').SpawnRefused) | { started: true; carry?: import('../../shared/providers').ConversationCarryNotice; launched?: { codexPreset: 'read-only' | 'standard' | 'auto' | 'unrestricted' | 'plan' }; extraArgsLeftOut?: string }>
     write: (sessionId: string, data: string) => void
     /** 2.1.3-beta.10 (#333): a command bar prompt button's text for the agent
      *  in a session's main pane. Main types it by one rule for every session
@@ -638,11 +649,21 @@ export interface ElectronAPI {
     /** The decision is REQUIRED — the user's word is version-level. */
     reviewSubmit: (args: { sessionId: string; reviewId: string; sketches: CanvasSketchExport[]; decision: 'approve' | 'reject' }) => Promise<CanvasReviewState>
     versionVerdict: (args: { sessionId: string; versionId?: string; state: 'approved' | 'rejected' | 'dismissed'; note?: string }) => Promise<CanvasState | { error: string }>
-    agentMarker: (args: { sessionId: string; canvasId: string; line: string }) => Promise<{ delivery: 'sent' | 'queued' | 'unwired' | 'refused'; reason?: string }>
+    agentMarker: (args: { sessionId: string; canvasId: string; line: string; ref?: { reviewId: string } | { versionId: string; verdict: 'approved' } }) => Promise<{ delivery: 'sent' | 'queued' | 'unwired' | 'refused'; reason?: string }>
     /** WP2 PR 4 (P4.1): a queued marker the submit primitive could not deliver,
      *  or a Claude Code marker main dropped untyped, for the review it belongs
      *  to. */
     onAgentMarkerUndelivered: (cb: (e: CanvasMarkerUndelivered) => void) => () => void
+    /** 2.1.3-beta.31 (planning #536, RC2): the session's canvas decisions that
+     *  have not reached its agent (checked by parseDecisionNotices before use);
+     *  Send again; Dismiss after Copy; and the push after a change. */
+    decisionNotices: (args: { sessionId: string }) => Promise<unknown>
+    decisionSendAgain: (args: { sessionId: string; key: string }) => Promise<{ sent: boolean }>
+    decisionDismiss: (args: { sessionId: string; key: string }) => Promise<{ dismissed: boolean }>
+    onDecisionNoticesChanged: (cb: (e: { sessionId: string }) => void) => () => void
+    /** Fix round 1 (planning #536): closed tabs' ENDED decisions on this
+     *  project's canvases (checked by parseClosedTabDecisionNotices). */
+    closedDecisionNotices: (args: { sessionId: string }) => Promise<unknown>
     /** Main asks to read (probe) or type a canvas marker at a Claude Code
      *  session's prompt; typed only at its ready, empty prompt. */
     onClaudeMarkerAsk: (cb: (e: ClaudeMarkerAsk) => void) => () => void

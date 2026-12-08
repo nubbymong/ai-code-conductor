@@ -1,0 +1,184 @@
+// 2.1.3-beta.31 (planning #536, RC3 and the fetching lead; plan section 3.4,
+// lane L7): canvas_review, canvas_version_verdict and canvas_snapshot take the
+// canvas id the marker line names, and answer for a completed canvas too.
+// The losses of 6 Dec: an approval completed the canvas and detached the
+// session's pointer, so canvas_version_verdict and canvas_snapshot answered
+// "no canvas" and no tool could see "v3 approved"; and canvas_review R1 fell
+// back to the session's NEWEST completed canvas, which after the owner
+// completed a second canvas was another canvas's R1.
+// Here: by id, the named canvas answers (the store reads only a canvas the
+// session owns: getOwnCanvasState); another session's id is refused; the
+// review reply names the canvas that answered; a status read lists the
+// versions' verdicts of a completed canvas; a write to a completed canvas is
+// refused with its verdicts read instead.
+// Mutants this must catch: the review read through the newest-completed
+// fallback when an id is named; the id not passed to the store; a write
+// recorded on a completed canvas; a status that records.
+import { describe, it, expect } from 'vitest'
+import { z } from 'zod'
+import {
+  registerCanvasTools,
+  runCanvasReview,
+  runCanvasSnapshot,
+  type CanvasToolDeps,
+} from '../../../src/main/canvas-mcp-tool'
+import type { CanvasSnapshotResult, CanvasState, CanvasVersion } from '../../../src/shared/canvas'
+
+const SID = 'sess-mine'
+const version = (id: string, verdict?: CanvasVersion['verdict']): CanvasVersion => ({
+  id, mode: 'design', createdAt: '2026-12-06T00:00:00Z', source: { mode: 'design', entry: 'index.html' }, ...(verdict ? { verdict } : {}),
+})
+/** The Machines canvas: R1 rejected on it, then completed by the owner. */
+const MACHINES: CanvasState = {
+  canvasId: 'cb62c42e6367e49333d8ba7e', sessionId: SID, activeVersionId: 'v1',
+  versions: [version('v1', { state: 'rejected', at: '2026-12-06T12:56:38Z', by: 'user', note: 'NOTE-TEXT-NEVER-LISTED' })],
+  completed: { at: '2026-12-06T14:45:02Z', by: 'user' } as CanvasState['completed'],
+}
+/** The Identities canvas: completed four seconds later, so the NEWEST one. */
+const IDENTITIES: CanvasState = {
+  canvasId: 'a0b1c2d3e4f5a6b7c8d9e0f1', sessionId: SID, activeVersionId: 'v3',
+  versions: [version('v1', { state: 'superseded', at: 'x', by: 'system' }), version('v3', { state: 'approved', at: 'y', by: 'user' })],
+  completed: { at: '2026-12-06T14:45:06Z', by: 'user' } as CanvasState['completed'],
+}
+const FOREIGN = 'ffffffffffffffffffffffff'
+/** What this session owns, by id (canvas-store getOwnCanvasStateById). */
+const owned = new Map([[MACHINES.canvasId, MACHINES], [IDENTITIES.canvasId, IDENTITIES]])
+
+function payloadFor(canvasId: string, reviewId: string) {
+  return {
+    payload: {
+      review: { id: reviewId, status: 'submitted', versionId: 'v1', decision: 'reject', canvas: { canvasId, sessionId: SID } },
+      annotations: [],
+      generalNotes: [{ id: 'a1', scope: 'general', state: 'open', note: `the note on ${canvasId}` }],
+      attachments: [],
+    },
+    attachmentFiles: [],
+    evidenceFiles: [],
+    submittedReviewIds: [reviewId],
+  }
+}
+
+function deps(over: Partial<CanvasToolDeps> = {}): CanvasToolDeps & { reads: Array<[string, string, string | undefined]>; snaps: string[]; verdicts: string[] } {
+  const reads: Array<[string, string, string | undefined]> = []
+  const snaps: string[] = []
+  const verdicts: string[] = []
+  const d = {
+    // Both canvases completed: the session has no current canvas.
+    getCanvasState: () => null,
+    getLastCompletedCanvasState: () => IDENTITIES,
+    getOwnCanvasState: (sessionId: string, canvasId: string) => (sessionId === SID ? owned.get(canvasId) ?? null : null),
+    requestSnapshot: async (args: { canvasId: string }) => { snaps.push(args.canvasId); return { viewport: { width: 10, height: 10, dpr: 1 }, root: { ref: 'e0', role: 'document', name: 'x', box: { x: 0, y: 0, width: 10, height: 10 }, children: [] } } as CanvasSnapshotResult },
+    renderVersion: () => ({ canvasId: 'x', versionId: 'v1' }),
+    getReviewPayload: (sessionId: string, reviewId: string, canvasId?: string) => {
+      reads.push([sessionId, reviewId, canvasId])
+      // The store's own fallback with no id: the newest completed canvas.
+      return payloadFor(canvasId ?? IDENTITIES.canvasId, reviewId)
+    },
+    readAttachment: () => { throw new Error('none') },
+    readDesignFile: () => { throw new Error('none') },
+    markAddressed: () => ({ addressed: [], skipped: [], refused: [] }),
+    closeByAgent: () => ({ closed: [], skipped: [], reviewClosed: false }),
+    getReviewCounts: () => null,
+    canvasRootsForSession: () => ({ project: null, worktree: null, worktreePending: false }),
+    setVersionVerdict: (_s: string, v: string | undefined, dec: { state: string }) => { verdicts.push(`${v}:${dec.state}`); return IDENTITIES },
+    ...over,
+  } as unknown as CanvasToolDeps
+  return Object.assign(d, { reads, snaps, verdicts })
+}
+
+describe('canvas_review by canvas id, after both canvases were completed', () => {
+  it('reads R1 of the canvas the marker names, not the newest completed canvas\'s R1, and names the canvas that answered', async () => {
+    const d = deps()
+    const r = await runCanvasReview({ reviewId: 'R1', canvasId: MACHINES.canvasId }, SID, d)
+    expect(r.isError).toBe(false)
+    expect(d.reads).toEqual([[SID, 'R1', MACHINES.canvasId]])
+    expect(r.text).toContain(`the note on ${MACHINES.canvasId}`)
+    expect(r.text).toContain(`canvas ${MACHINES.canvasId}, completed`)
+  })
+
+  it('with no id, the newest completed canvas as before (#573), and the reply says which', async () => {
+    const d = deps()
+    const r = await runCanvasReview({ reviewId: 'R1' }, SID, d)
+    expect(d.reads).toEqual([[SID, 'R1', undefined]])
+    expect(r.text).toContain(`canvas ${IDENTITIES.canvasId}, completed`)
+  })
+
+  it('another session\'s canvas id is refused, and no review is read', async () => {
+    const d = deps()
+    const r = await runCanvasReview({ reviewId: 'R1', canvasId: FOREIGN }, SID, d)
+    expect(r).toMatchObject({ isError: true, text: 'That canvasId does not belong to this session.' })
+    expect(d.reads).toEqual([])
+  })
+
+  it('an id of another shape is refused, never followed', async () => {
+    for (const canvasId of [['x'], { id: MACHINES.canvasId }, 7]) {
+      const d = deps()
+      const r = await runCanvasReview({ reviewId: 'R1', canvasId }, SID, d)
+      expect(r.isError).toBe(true)
+      expect(d.reads).toEqual([])
+    }
+  })
+})
+
+describe('canvas_snapshot by canvas id', () => {
+  it('captures a completed canvas this session owns', async () => {
+    const d = deps()
+    const r = await runCanvasSnapshot({ canvasId: IDENTITIES.canvasId }, SID, d)
+    expect(r.isError).toBe(false)
+    expect(d.snaps).toEqual([IDENTITIES.canvasId])
+  })
+
+  it('refuses another session\'s, and captures nothing', async () => {
+    const d = deps()
+    const r = await runCanvasSnapshot({ canvasId: FOREIGN }, SID, d)
+    expect(r).toEqual({ text: 'That canvasId does not belong to this session.', isError: true })
+    expect(d.snaps).toEqual([])
+  })
+})
+
+describe('canvas_version_verdict by canvas id', () => {
+  function verdictTool(d: CanvasToolDeps) {
+    const tools: Record<string, (args: unknown) => Promise<{ content: { text: string }[]; isError?: boolean }>> = {}
+    registerCanvasTools({ tool: (name: string, _d: string, _s: unknown, h: (a: unknown) => Promise<never>) => { tools[name] = h } }, z, () => SID, d)
+    return tools.canvas_version_verdict
+  }
+
+  it('status on a completed canvas lists each version\'s verdict, store words only, and records nothing', async () => {
+    const d = deps()
+    const r = await verdictTool(d)({ action: 'status', canvasId: IDENTITIES.canvasId })
+    expect(r.isError).toBeFalsy()
+    expect(r.content[0].text).toBe(`canvas ${IDENTITIES.canvasId} (completed): v1 superseded, v3 approved.`)
+    expect(d.verdicts).toEqual([])
+    const m = await verdictTool(d)({ action: 'status', canvasId: MACHINES.canvasId, versionId: 'v1' })
+    expect(m.content[0].text).toBe(`canvas ${MACHINES.canvasId} (completed): v1 rejected.`)
+    expect(m.content[0].text).not.toContain('NOTE-TEXT-NEVER-LISTED')
+  })
+
+  it('a write naming a completed canvas is refused with its verdicts, and nothing is recorded', async () => {
+    const d = deps()
+    const r = await verdictTool(d)({ action: 'approved', canvasId: IDENTITIES.canvasId, versionId: 'v3' })
+    expect(r.isError).toBe(true)
+    expect(r.content[0].text).toBe(`Nothing was recorded: that canvas is completed. Its verdicts, canvas ${IDENTITIES.canvasId} (completed): v3 approved.`)
+    expect(d.verdicts).toEqual([])
+  })
+
+  it('status with no canvas open and no id says to pass the id', async () => {
+    const r = await verdictTool(deps())({ action: 'status' })
+    expect(r.isError).toBe(true)
+    expect(r.content[0].text).toMatch(/Pass the canvasId the chat marker names/)
+  })
+
+  it('another session\'s canvas is refused', async () => {
+    const d = deps()
+    const r = await verdictTool(d)({ action: 'status', canvasId: FOREIGN })
+    expect(r).toMatchObject({ isError: true, content: [{ text: 'That canvasId does not belong to this session.' }] })
+  })
+
+  it('a write naming the canvas open in this session goes on as before', async () => {
+    const open: CanvasState = { ...IDENTITIES, completed: undefined }
+    const d = deps({ getCanvasState: () => open })
+    const r = await verdictTool(d)({ action: 'approved', canvasId: open.canvasId, versionId: 'v3' })
+    expect(r.isError).toBeFalsy()
+    expect(d.verdicts).toEqual(['v3:approved'])
+  })
+})

@@ -29,6 +29,7 @@ vi.mock('../../../src/main/watchdog/watchdog-manager', () => ({ getWatchdogManag
 const { spawnPty, getSshFlow, killPty, _getSshNonceForTest } = await import('../../../src/main/pty-manager')
 const { registerProvider } = await import('../../../src/main/providers')
 const { ClaudeProvider } = await import('../../../src/main/providers/claude')
+const { CLAUDE_ARG_TABLE, claudeExtraArgsProblem } = await import('../../../src/shared/extra-args')
 registerProvider(new ClaudeProvider())
 
 const fakeWin = { webContents: { send: () => {} }, isDestroyed: () => false } as never
@@ -49,8 +50,8 @@ afterEach(() => {
 })
 
 /** Launch Claude and answer the host setup with `tmux`; the claude line written. */
-const launchLine = (ssh: Record<string, unknown>, tmux: 'none' | 'path'): string => {
-  spawnPty(fakeWin, SID, { ssh, extraArgs: WORDS } as never)
+const launchLine = (ssh: Record<string, unknown>, tmux: 'none' | 'path', extraArgs: string = WORDS): string => {
+  spawnPty(fakeWin, SID, { ssh, extraArgs } as never)
   getSshFlow(SID)!.launchClaude()
   vi.advanceTimersByTime(300)
   feed(`setup ok ${_getSshNonceForTest(SID)} tmux=${tmux} acct=\r\n`)
@@ -90,4 +91,91 @@ describe('the bare retry after a refused tmux launch', () => {
     expect(bare).toHaveLength(1)
     expect(bare[0]).toMatch(new RegExp(`--mcp-config \\S+ --continue ${WORDS}$`))
   })
+})
+
+// aicc_planning #544: a channel option and its channels on the usual SSH path's
+// remote line, as the user typed them: last, one word each, byte for byte, on
+// a POSIX host bare and inside the tmux wrapper (whose single-quoted command
+// carries them unchanged: no channel holds a quote), and on a Windows host's
+// cmd.exe line (no channel holds a character cmd.exe reads: & | < > ^ % ! "
+// ( )). A POSIX shell reads each as one word (claude-channels-shells.test.ts).
+describe('a channel on the SSH launch line', () => {
+  const CHANNELS = [
+    '--dangerously-load-development-channels server:agent-orchestration',
+    '--channels plugin:telegram@claude-plugins-official plugin:discord@claude-plugins-official',
+    '--channels=plugin:telegram@claude-plugins-official --verbose',
+  ]
+  for (const words of CHANNELS) {
+    it(`POSIX host, bare: ${JSON.stringify(words)} last, as typed`, () => {
+      const line = launchLine({ ...SSH, detachable: false }, 'none', words)
+      expect(line.endsWith(` ${words}`), line).toBe(true)
+      expect(line).toMatch(/--mcp-config \S+ --/)
+      expect(line.indexOf(` ${words}`)).toBeGreaterThan(line.indexOf(' --mcp-config '))
+    })
+    it(`POSIX host, a reconnect: --continue first, then ${JSON.stringify(words)} last`, () => {
+      const line = launchLine({ ...SSH, detachable: false, reconnect: true }, 'none', words)
+      expect(line.endsWith(` --continue ${words}`), line).toBe(true)
+    })
+    it(`POSIX host, in the tmux wrapper: ${JSON.stringify(words)} inside its single-quoted command, unchanged`, () => {
+      const line = launchLine({ ...SSH }, 'path', words)
+      // Each new-session (attach-or-create, and create) runs one single-quoted
+      // command, and each ends with the words as typed: they hold no quote,
+      // so the wrapper's quoting changed nothing in them.
+      const creates = line.split('new-session').length - 1
+      expect(creates).toBeGreaterThan(0)
+      expect(line.split(` --mcp-config ~/.claude/mcp-${SID}.json ${words}'`).length - 1, line).toBe(creates)
+      expect(words).not.toContain("'")
+    })
+    it(`Windows host: ${JSON.stringify(words)} last on the cmd.exe line, as typed`, () => {
+      const line = launchLine({ ...SSH, remoteOs: 'windows', detachable: false }, 'none', words)
+      expect(line.endsWith(` ${words}`), line).toBe(true)
+      expect(words).not.toMatch(/[&|<>^%!"()]/)
+    })
+  }
+})
+
+// aicc_planning #544 part 2 (2.1.3-beta.31, lane L16.2): each option the
+// extra CLI arguments table allows (src/shared/extra-args.ts), taken by the
+// rule, on the usual SSH path's remote line as the user typed it: last, on a
+// POSIX host bare and inside the tmux wrapper's single-quoted command, and on
+// a Windows host's cmd.exe line (a drive path there; no character cmd.exe
+// reads).
+describe('each allowed option on the SSH launch line', () => {
+  const ALLOWED: Array<[string, string]> = [
+    // [macOS and Linux host form, Windows host form]
+    ['--mcp-config=/home/dev/mcp/extra.json', '--mcp-config=C:\\mcp\\extra.json'],
+    ['--strict-mcp-config', '--strict-mcp-config'],
+    ['--plugin-dir=/home/dev/plugins/mine', '--plugin-dir=C:\\plugins\\mine'],
+    ['--plugin-dir-no-mcp=/opt/plugins/mine', '--plugin-dir-no-mcp=D:/plugins/mine'],
+    ['--agent=reviewer', '--agent=reviewer'],
+    ['--teammate-mode=in-process', '--teammate-mode=in-process'],
+    ['--allow-dangerously-skip-permissions', '--allow-dangerously-skip-permissions'],
+  ]
+  it('the list is every allowed row of the table', () => {
+    const names = ALLOWED.map(([w]) => w.replace(/=.*$/, '').slice(2)).sort()
+    expect(names).toEqual(CLAUDE_ARG_TABLE.filter((r) => r.decision === 'allow').flatMap((r) => r.names).sort())
+  })
+  for (const [posix, win] of ALLOWED) {
+    const posixWords = `--verbose ${posix}`
+    const winWords = `--verbose ${win}`
+    it(`${posix}: taken by the rule, in either form`, () => {
+      for (const v of [posixWords, winWords]) expect(claudeExtraArgsProblem(v), v).toBeNull()
+    })
+    it(`POSIX host, bare: ${posix} last, as typed`, () => {
+      const line = launchLine({ ...SSH, detachable: false }, 'none', posixWords)
+      expect(line.endsWith(` --mcp-config ~/.claude/mcp-${SID}.json ${posixWords}`), line).toBe(true)
+      expect(posix).toMatch(/^[A-Za-z0-9._:@=,/-]+$/)
+    })
+    it(`POSIX host, in the tmux wrapper: ${posix} inside its single-quoted command, unchanged`, () => {
+      const line = launchLine({ ...SSH }, 'path', posixWords)
+      const creates = line.split('new-session').length - 1
+      expect(creates).toBeGreaterThan(0)
+      expect(line.split(` --mcp-config ~/.claude/mcp-${SID}.json ${posixWords}'`).length - 1, line).toBe(creates)
+    })
+    it(`Windows host: ${win} last on the cmd.exe line, as typed`, () => {
+      const line = launchLine({ ...SSH, remoteOs: 'windows', detachable: false }, 'none', winWords)
+      expect(line.endsWith(` ${winWords}`), line).toBe(true)
+      expect(win).not.toMatch(/[&|<>^%!"()]/)
+    })
+  }
 })

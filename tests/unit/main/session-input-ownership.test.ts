@@ -25,7 +25,8 @@
 // counted here, in the two packages: the Codex package's door members
 // (providers/codex/run-screen-doors.ts: the submit primitive, since
 // 2.1.3-beta.21 the clipboard paste rule (the image rule until
-// 2.1.3-beta.22), and the prompt's refused-text typing) and the Claude Code package's
+// 2.1.3-beta.22; the prompt's refused-text typing went in 2.1.3-beta.31:
+// a refused text is typed by no route) and the Claude Code package's
 // run screen (providers/claude/run-screen.ts: the rules the module typed for
 // every session that was not Codex, moved unchanged). A member types only
 // through what its door hands it (RunScreenTyping, whose write is the
@@ -202,7 +203,7 @@ const ALLOWED: Record<string, Record<string, Allowed>> = {
   // as Codex. Each is reached only through its door.
   'src/main/providers/codex/run-screen-doors.ts': {
     retry: { count: 1, why: "the Watchdog's retry door's Codex rule: the submit primitive, with the door's ready wait, its readyBy and the incident check", until: 'stays' },
-    prompt: { count: 2, why: "a prompt button's Send on Codex: the submit primitive, and a text it refused before typing anything typed with no Enter through the door's typing (the write port)", until: 'stays' },
+    prompt: { count: 1, why: "a prompt button's Send on Codex: the submit primitive. (2.1.3-beta.31, aicc_planning#538: a text it refuses is no longer typed with no Enter through the door's typing; it is answered not sent.)", until: 'stays' },
     marker: { count: 1, why: "a canvas marker's Codex rule: the submit primitive, within the marker queue's bound", until: 'stays' },
     // (image, the C6 image path rule's door member, went with the path route
     // in 2.1.3-beta.22: aicc_planning#459.)
@@ -217,12 +218,16 @@ const ALLOWED: Record<string, Record<string, Allowed>> = {
   'src/main/providers/claude/run-screen.ts': {
     retryClaudeLine: { count: 2, why: "the Watchdog's retry into a Claude Code session: the line, then Enter as its own write, each after the leave key on an SSH Persistent session (a tab through the session helper since the 2.1.3-beta.18 fix round, every tab since PR 763 fix round 9; until then the line and Enter in one write, the bytes submitLine typed)", until: 'S13 (once main reads a Claude Code screen)' },
     sendClaudePrompt: { count: 2, why: "a prompt button's Send into a Claude Code session: the text, then Enter as its own write", until: 'S13 (once main reads a Claude Code screen)' },
+    // 2.1.3-beta.31 (aicc_planning #544 part 2, lane L16.4): new, not moved.
+    claudePromptRefusal: { count: 1, why: "a prompt button's reading of Claude Code's prompt before it types: on an SSH Persistent tab whose view is tmux's scrollback, the leave key alone, once, so the screen under the view is read before anything else is typed", until: 'stays' },
     // (pasteClaudeImage, the X1.2 image path paste, went with the path route
     // in 2.1.3-beta.22 as this list said it would: aicc_planning#459.)
     // 2.1.3-beta.21 (ADR-032, plan phase 2, 2.1.3): new, not moved.
     pasteClaudeClipboard: { count: 3, why: "Claude Code's own clipboard image paste: its paste key as one write (never in a bracketed paste), then, after its placeholder and only for a press from outside the terminal or Snap, the sentence, then Enter, each its own write", until: 'stays' },
     // 2.1.3-beta.19 section 6.1 (aicc_planning#440): new, not moved.
     holdClaudeMarker: { count: 1, why: "a canvas marker's Enter in a tab through the session helper on its machine: the renderer types the line alone, and this types Enter as its own write once the line has gone, only while the run is still the one the line went to (every other tab: the renderer types the line and its Enter in one write, as before)", until: 'S13 (once main reads a Claude Code screen)' },
+    // 2.1.3-beta.31 (aicc_planning#536, plan D14): new, not moved.
+    holderMarkerReader: { count: 2, why: "a canvas marker typed on a tab whose holder's screen its door hands: the line once that screen reads Claude Code's ready, empty prompt, then Enter as its own write after the line went (unless the chain types that Enter itself), each through the door's write port and only while the run is still the one it read", until: 'stays' },
   },
   'src/main/session-helper/helper-pty.ts': {
     write: { count: 1, why: "the session helper's transport: a held terminal's input, as raw input frames, or into the direct terminal", until: 'stays' },

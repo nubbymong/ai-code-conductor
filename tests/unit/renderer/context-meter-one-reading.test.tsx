@@ -71,7 +71,12 @@ vi.mock('../../../src/renderer/stores/githubStore', () => ({
 }))
 vi.mock('../../../src/renderer/hooks/useCodexReviewUsage', () => ({ useCodexReviewUsage: () => null }))
 vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({ useRestartSession: () => ({ restart: () => {} }) }))
-vi.mock('../../../src/renderer/hooks/useSwitchAccount', () => ({ useSwitchAccount: () => () => {} }))
+// The hook only; the session row reads the module's isClaudeCodeTab too
+// (aicc_planning #544 part 2: its extra CLI arguments mark).
+vi.mock('../../../src/renderer/hooks/useSwitchAccount', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/renderer/hooks/useSwitchAccount')>()),
+  useSwitchAccount: () => () => {},
+}))
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
 
 const { statusContextReading } = await import('../../../src/renderer/components/terminal/contextPercent')

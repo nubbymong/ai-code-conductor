@@ -23,11 +23,19 @@
 //    (accounts-surface's external acknowledgement);
 //  - the web layer: Sign in again while signed in, Sign out once expired
 //    (AccountWebSession, codex-web-account-row).
+// Since 2.1.3-beta.31 (nubbymong/aicc_planning#534) the open line is the
+// right bar's details, open on the selected line (rowOf), its menu the "..."
+// in the bar's head, Make inactive its Active switch, and the name and colour
+// are edited in place; the identity editor keeps the group and the links.
+// Then the page dropped its explanations (owner, 2026-12-08: "It reads like a
+// word document not a dashboard"): the isolation notice is one line in the
+// account's details, its What to do a button that opens each finding whole,
+// and the macOS note is the Feature Guide's alone.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
-import { AccountsPage, MAC_ONE_ACCOUNT_LINE, resetAccountsPageMemory } from '../../../src/renderer/components/accounts/AccountsPage'
+import { AccountsPage, resetAccountsPageMemory } from '../../../src/renderer/components/accounts/AccountsPage'
 import type { AccountsPageActions, ActionResult } from '../../../src/renderer/components/accounts/model'
 import { CODEX_WEB_SIGNING_IN, webSignInPhaseText, AUTH_BROWSER_NOTE, LEGACY_PANE_NOTE, WEB_SIGN_IN_WAITS } from '../../../src/renderer/components/accounts/SignInLayers'
 import { shortDate } from '../../../src/renderer/components/accounts/ledger'
@@ -93,15 +101,22 @@ const one = (id: string, r: ParentNode = container) => r.querySelector(`[data-te
 const inBody = (id: string) => document.body.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
 const pk = (slug: string) => ({ source: 'profile', providerId: 'claude', id: pid(slug) })
 const rk = (n: number) => ({ source: 'registry', providerId: 'codex', id: rid(n) })
-const rowOf = (key: string) => all('accounts-row').find((r) => r.dataset.accountKey === key)!
+/** What an account's open line held. Since 2.1.3-beta.31 (#534) it is the
+ *  right bar's details, open on the selected line; a line not open is itself. */
+const rowOf = (key: string): HTMLElement => {
+  const line = all('accounts-row').find((r) => r.dataset.accountKey === key)!
+  return line?.dataset.selected === 'true' ? (one('accounts-bar-host') ?? line) : line
+}
 const click = async (el: Element | null) => {
   expect(el, 'nothing to click').toBeTruthy()
   await act(async () => { (el as HTMLElement).click() })
   await flush()
 }
+/** The rare actions: since 2.1.3-beta.31 (#534) the "..." at the top of the
+ *  right bar's details. */
 async function pickMenu(row: HTMLElement, key: string) {
-  await click(one('accounts-menu', row))
-  await click(inBody(`accounts-menu-${key}`))
+  await click(one('accounts-bar-menu', row))
+  await click(inBody(`accounts-bar-menu-${key}`))
 }
 async function choose(select: HTMLSelectElement, value: string) {
   const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!
@@ -136,7 +151,7 @@ describe('a refusal names the tabs holding the account', () => {
     }))
     const actions = await draw({ ...ownerSeed(), initialOpen: profileKey('stud10') }, fakeActions({ setActive }))
     const row = rowOf(profileKey('stud10'))
-    await click(one('accounts-make-inactive', row))
+    await click(one('accounts-bar-active', row))
     expect(setActive).toHaveBeenCalledWith(pk('stud10'), false)
     expect(one('accounts-row-message-text', row)!.textContent).toBe('Studio can’t be made inactive while these use it:')
     expect(all('accounts-go-to-s-1', row).map((b) => b.textContent)).toEqual(['Go to landing-page'])
@@ -162,7 +177,7 @@ describe('a refusal names the tabs holding the account', () => {
     const setActive = vi.fn(async (): Promise<ActionResult> => ({ ok: false, message: 'The account list is not available right now.' }))
     await draw({ ...ownerSeed(), initialOpen: profileKey('stud10') }, fakeActions({ setActive }))
     const row = rowOf(profileKey('stud10'))
-    await click(one('accounts-make-inactive', row))
+    await click(one('accounts-bar-active', row))
     expect(one('accounts-row-message-text', row)!.textContent).toBe('The account list is not available right now.')
     expect(row.querySelector('[data-testid^="accounts-go-to-"]')).toBeNull()
   })
@@ -203,16 +218,43 @@ describe('why an account cannot run code reviews', () => {
 })
 
 describe("a Claude Code account's isolation notice", () => {
-  it('asks for that account\'s own launch reports and shows a finding under its line', async () => {
-    managedLaunchReports.mockImplementation(async (id: string) => (id === pid('w0rk')
-      ? [{ kind: 'session', at: NOW, preflight: { findings: [{ id: 'cli-version-unverified', severity: 'warning', title: 'Claude Code version not checked', detail: 'The app could not read its version.' }] } }]
-      : []))
-    await draw(ownerSeed())
+  const unchecked = [{ kind: 'session', at: NOW, preflight: { findings: [{ id: 'project-settings-not-scanned', severity: 'warning', title: 'This session started without its project settings files being checked', detail: 'The folder is on a network path.', action: 'Check those two files yourself.' }] } }]
+  const anyNotice = (r: ParentNode) => r.querySelector('[data-testid^="account-isolation-notice-"]')
+
+  it('is one line in the account\'s details, under Running, and never under its line in the list', async () => {
+    managedLaunchReports.mockImplementation(async (id: string) => (id === pid('w0rk') ? unchecked : []))
+    await draw({ ...ownerSeed(), initialOpen: profileKey('w0rk') })
     expect(managedLaunchReports).toHaveBeenCalledWith(pid('w0rk'))
-    const notice = one(`account-isolation-notice-${pid('w0rk')}`, rowOf(profileKey('w0rk')))
+    const notice = one(`account-isolation-notice-${pid('w0rk')}`, one('accounts-bar-running')!)
     expect(notice).not.toBeNull()
-    expect(one('isolation-finding-cli-version-unverified', notice!)!.textContent).toContain('Claude Code version not checked.')
-    expect(one(`account-isolation-notice-${pid('stud10')}`)).toBeNull()
+    // One short line: whether it started, and What to do.
+    expect(notice!.textContent).toBe('A session started uncheckedWhat to do')
+    // What to do opens the finding whole, with its action.
+    await click(one('account-isolation-what-to-do', notice!)!)
+    expect(one('account-isolation-finding-project-settings-not-scanned', notice!)!.textContent)
+      .toBe('This session started without its project settings files being checked. The folder is on a network path. Check those two files yourself.')
+    // Nothing in the list: no slot under a line, and the bar's is the only one.
+    expect(one('accounts-isolation')).toBeNull()
+    expect(anyNotice(one('accounts-scroll')!)).toBeNull()
+    expect(all(`account-isolation-notice-${pid('w0rk')}`)).toHaveLength(1)
+  })
+
+  it('the bar moved to another account shows that account\'s own launch: nothing, for one that went ahead', async () => {
+    managedLaunchReports.mockImplementation(async (id: string) => (id === pid('w0rk') ? unchecked : []))
+    await draw({ ...ownerSeed(), initialOpen: profileKey('w0rk') })
+    expect(anyNotice(one('accounts-bar-running')!)).not.toBeNull()
+    await click(all('accounts-row').find((r) => r.dataset.accountKey === profileKey('stud10'))!)
+    expect(one('accounts-bar-running')!.closest('[data-testid="accounts-bar-host"]')).not.toBeNull()
+    expect(managedLaunchReports).toHaveBeenCalledWith(pid('stud10'))
+    expect(anyNotice(container)).toBeNull()
+  })
+
+  it('a launch that checked nothing (an info finding) draws no line at all', async () => {
+    managedLaunchReports.mockResolvedValue([{ kind: 'session', at: NOW, preflight: { findings: [{ id: 'settings-copy-not-evaluated', severity: 'info', title: 'This launch did not check the settings copy for this account', detail: 'It says nothing about that copy either way.' }] } }])
+    await draw({ ...ownerSeed(), initialOpen: profileKey('w0rk') })
+    expect(managedLaunchReports).toHaveBeenCalledWith(pid('w0rk'))
+    expect(anyNotice(container)).toBeNull()
+    expect(container.textContent).not.toContain('did not check the settings copy')
   })
 })
 
@@ -262,16 +304,18 @@ describe('a Claude Code account whose setup did not finish', () => {
   it('says Setup incomplete first on its line', async () => {
     const s = ownerSeed()
     const list = s.profiles.list.map((p) => (p.id === pid('stud10') ? { ...p, accountEmail: undefined } : p))
-    await draw({ ...s, profiles: { ...s.profiles, list } })
-    expect(one('accounts-roles', rowOf(profileKey('stud10')))!.textContent).toContain('Setup incomplete')
+    await draw({ ...s, profiles: { ...s.profiles, list }, initialOpen: profileKey('stud10') })
+    expect(one('accounts-roles', rowOf(profileKey('stud10')))!.textContent).toMatch(/^Setup incomplete/)
+    await click(rowOf(profileKey('w0rk')))
     expect(one('accounts-roles', rowOf(profileKey('w0rk')))!.textContent).not.toContain('Setup incomplete')
   })
 })
 
 describe('the macOS note', () => {
-  it('says once, in the foot, why there is one Claude Code account on macOS; nothing elsewhere', async () => {
+  it('is the Feature Guide\'s alone: the page says nothing of it, on macOS or elsewhere', async () => {
     await draw({ ...ownerSeed(), platform: 'darwin' })
-    expect(one('accounts-mac-note')!.textContent).toBe(MAC_ONE_ACCOUNT_LINE)
+    expect(one('accounts-mac-note')).toBeNull()
+    expect(container.textContent).not.toContain('Keychain')
     await draw(ownerSeed())
     expect(one('accounts-mac-note')).toBeNull()
   })
@@ -440,10 +484,10 @@ describe("this computer's own sign-in asks before it is signed out or archived",
   it('Sign out comes last, named for what it does, and runs only after the yes', async () => {
     const actions = await draw(withRegistry(ownerSeed(), 1, external))
     const row = rowOf(registryKey(1))
-    await click(one('accounts-menu', row))
-    const labels = [...document.body.querySelectorAll('[data-testid^="accounts-menu-"]')].map((e) => e.textContent)
+    await click(one('accounts-bar-menu', row))
+    const labels = [...document.body.querySelectorAll('[data-testid^="accounts-bar-menu-"]')].map((e) => e.textContent)
     expect(labels.at(-1)).toBe('Sign Codex out on this computer...')
-    await click(inBody('accounts-menu-sign-out'))
+    await click(inBody('accounts-bar-menu-sign-out'))
     expect(inBody('external-ack-text')!.textContent).toBe('This sign-in is shared with other apps on this computer, including the Codex CLI itself. Signing out here signs them out too.')
     await click(inBody('external-ack-cancel'))
     expect(actions.signOut).not.toHaveBeenCalled()
@@ -465,19 +509,19 @@ describe("this computer's own sign-in asks before it is signed out or archived",
     await pickMenu(rowOf(registryKey(1)), 'sign-out')
     expect(inBody('external-ack-dialog')).toBeNull()
     expect(actions.signOut).toHaveBeenCalledWith(rk(1))
-    await click(one('accounts-menu', rowOf(registryKey(1))))
-    expect(inBody('accounts-menu-sign-out')!.textContent).toBe('Sign out of Codex')
+    await click(one('accounts-bar-menu', rowOf(registryKey(1))))
+    expect(inBody('accounts-bar-menu-sign-out')!.textContent).toBe('Sign out of Codex')
   })
 
   it('a signed-out account offers no Sign out', async () => {
     await draw(withRegistry(troubleSeed(), 1, {}))
-    await click(one('accounts-menu', rowOf(registryKey(1))))
-    expect(inBody('accounts-menu-sign-out')).toBeNull()
+    await click(one('accounts-bar-menu', rowOf(registryKey(1))))
+    expect(inBody('accounts-bar-menu-sign-out')).toBeNull()
   })
 })
 
 describe('the name, colour and links of a line’s account', () => {
-  it('Edit opens the identity editor on the line’s own account; the same click closes it', async () => {
+  it('Group and links opens the identity editor on the account’s own identity; the same click closes it', async () => {
     await draw(withRegistry(ownerSeed(), 1, {}))
     const row = rowOf(registryKey(1))
     await click(one('accounts-edit-identity', row))
@@ -511,6 +555,9 @@ describe('the name, colour and links of a line’s account', () => {
   // typed there can reach accountProfiles.rename.
   it('a Codex line with no identity yet has no name field, and is never renamed as a profile', async () => {
     const actions = await draw(withRegistry(ownerSeed(), 1, { identityId: 'ident-c0de-gone' }))
+    expect(one('accounts-bar-name', rowOf(registryKey(1)))).toBeNull()
+    expect(one('accounts-bar-name-text', rowOf(registryKey(1)))).not.toBeNull()
+    expect(one('accounts-bar-colour-rose', rowOf(registryKey(1)))).toBeNull()
     await click(one('accounts-edit-identity', rowOf(registryKey(1))))
     expect(inBody(`accounts-identity-${registryKey(1)}`)).not.toBeNull()
     expect(inBody(`accounts-identity-${registryKey(1)}-name`)).toBeNull()
@@ -525,9 +572,10 @@ describe('while the account list is not available, a Claude Code line edits its 
     const s = ownerSeed()
     return { ...s, accounts: { ...s.accounts!, registry: { mode: 'recovery', reason: 'unreadable' }, accounts: [] }, registry: { on: false, usage: {}, web: {} }, initialOpen: profileKey('stud10') }
   }
-  async function editName(row: HTMLElement, key: string, next: string) {
-    await click(one('accounts-edit-identity', row))
-    const input = inBody(`accounts-identity-${key}-name`) as HTMLInputElement
+  async function editName(row: HTMLElement, _key: string, next: string) {
+    // No identity editor here: the name is edited in place.
+    expect(one('accounts-edit-identity', row)).toBeNull()
+    const input = one('accounts-bar-name', row) as HTMLInputElement
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
     await act(async () => {
       setter.call(input, next)
@@ -542,27 +590,26 @@ describe('while the account list is not available, a Claude Code line edits its 
     const row = rowOf(profileKey('stud10'))
     await editName(row, profileKey('stud10'), 'Studio B')
     expect(actions.rename).toHaveBeenCalledWith(pk('stud10'), 'Studio B')
-    await click(inBody(`accounts-identity-${profileKey('stud10')}-colour-rose`))
-    expect(actions.recolour).toHaveBeenCalledWith(pk('stud10'), 'rose')
+    await click(one('accounts-bar-colour-pink', row))
+    expect(actions.recolour).toHaveBeenCalledWith(pk('stud10'), 'pink')
   })
 
   it("a refused rename shows main's reason in the editor; one that throws says it did not work", async () => {
     const actions = await draw(unavailable(), fakeActions({ rename: vi.fn(async () => 'That name is taken.') }))
     await editName(rowOf(profileKey('stud10')), profileKey('stud10'), 'Lab')
-    expect(inBody(`accounts-identity-${profileKey('stud10')}`)!.textContent).toContain('That name is taken.')
+    expect(one('accounts-row-message-text', rowOf(profileKey('stud10')))!.textContent).toContain('That name is taken.')
     expect(actions.rename).toHaveBeenCalled()
     await draw(unavailable(), fakeActions({ rename: vi.fn(async () => { throw new Error('gone') }) }))
     await editName(rowOf(profileKey('stud10')), profileKey('stud10'), 'Lab')
-    expect(inBody(`accounts-identity-${profileKey('stud10')}`)!.textContent).toContain('That did not work; try again.')
+    expect(one('accounts-row-message-text', rowOf(profileKey('stud10')))!.textContent).toContain('That did not work; try again.')
   })
 
   it('a profile whose setup did not finish (no email) is named, never coloured', async () => {
     const s = unavailable()
     const list = s.profiles.list.map((p) => (p.id === pid('stud10') ? { ...p, accountEmail: '' } : p))
     await draw({ ...s, profiles: { ...s.profiles, list } })
-    await click(one('accounts-edit-identity', rowOf(profileKey('stud10'))))
-    expect(inBody(`accounts-identity-${profileKey('stud10')}-name`)).not.toBeNull()
-    expect(inBody(`accounts-identity-${profileKey('stud10')}-colour-rose`)).toBeNull()
+    expect(one('accounts-bar-name', rowOf(profileKey('stud10')))).not.toBeNull()
+    expect(one('accounts-bar-colour-rose', rowOf(profileKey('stud10')))).toBeNull()
   })
 })
 
@@ -572,14 +619,14 @@ describe('the primary Claude Code account, and one with no name', () => {
     await draw({ ...ownerSeed(), initialOpen: profileKey('w0rk') })
     const primary = rowOf(profileKey('w0rk'))
     expect(primary.textContent).toContain('Primary account, always active.')
-    expect(one('accounts-make-inactive', primary)).toBeNull()
-    await click(one('accounts-menu', primary))
-    expect(inBody('accounts-menu-remove')).toBeNull()
+    expect((one('accounts-bar-active', primary) as HTMLButtonElement).disabled).toBe(true)
+    await click(one('accounts-bar-menu', primary))
+    expect(inBody('accounts-bar-menu-remove')).toBeNull()
     await draw({ ...ownerSeed(), initialOpen: profileKey('stud10') })
     const other = rowOf(profileKey('stud10'))
-    expect(one('accounts-make-inactive', other)).not.toBeNull()
-    await click(one('accounts-menu', other))
-    expect(inBody('accounts-menu-remove')).not.toBeNull()
+    expect((one('accounts-bar-active', other) as HTMLButtonElement).disabled).toBe(false)
+    await click(one('accounts-bar-menu', other))
+    expect(inBody('accounts-bar-menu-remove')).not.toBeNull()
   })
 
   it('an account with no name of its own is named by its email, shown once', async () => {
@@ -589,7 +636,7 @@ describe('the primary Claude Code account, and one with no name', () => {
     await draw({ ...s, profiles: { ...s.profiles, list }, accounts: { ...s.accounts!, accounts } })
     const row = rowOf(profileKey('stud10'))
     const email = 's***@example.com'
-    expect(one('accounts-name', row)!.textContent).toBe(email)
+    expect(one('accounts-line-name', row)!.textContent).toBe(email)
     expect(row.textContent!.split(email)).toHaveLength(2)
   })
 })
@@ -753,7 +800,7 @@ describe('while one claude.ai sign-in runs', () => {
     expect(signIn.getAttribute('title')).toBe(WEB_SIGN_IN_WAITS)
     await click(signIn)
     expect(actions.webSignIn).not.toHaveBeenCalled()
-    await click(one('accounts-row-toggle', rowOf(profileKey('w0rk'))))
+    await click(rowOf(profileKey('w0rk')))
     const work = rowOf(profileKey('w0rk'))
     expect(one('accounts-web-signing-in', work)!.textContent).toBe(webSignInPhaseText('awaiting-user'))
     await click(one('accounts-web-cancel', work))
@@ -803,8 +850,8 @@ describe('a Claude Code line whose account has no identity yet', () => {
     const s = ownerSeed()
     const accounts = s.accounts!.accounts.map((a) => (a.legacyId === pid('stud10') ? { ...a, identityId: 'ident-not-there' } : a))
     const actions = await draw({ ...s, accounts: { ...s.accounts!, accounts }, initialOpen: profileKey('stud10') })
-    await click(one('accounts-edit-identity', rowOf(profileKey('stud10'))))
-    const input = inBody(`accounts-identity-${profileKey('stud10')}-name`) as HTMLInputElement
+    expect(one('accounts-edit-identity', rowOf(profileKey('stud10')))).toBeNull()
+    const input = one('accounts-bar-name', rowOf(profileKey('stud10'))) as HTMLInputElement
     expect(input).not.toBeNull()
     expect(input.value).toBe('Studio')
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
@@ -823,7 +870,9 @@ describe('a Claude Code line whose account has no identity yet', () => {
 describe('the open part says it plainly', () => {
   it('Running: the tabs, by name', async () => {
     await draw(ownerSeed())
-    expect(one('accounts-running', rowOf(profileKey('w0rk')))!.textContent).toBe('api-server, docs')
+    const running = all('accounts-bar-session', rowOf(profileKey('w0rk')))
+    expect(running.map((r) => r.firstElementChild!.textContent)).toEqual(['api-server', 'docs'])
+    expect(one('accounts-bar-running', rowOf(profileKey('w0rk')))!.textContent).toContain('Running')
   })
 
   it("a refusal's words and its detail, and Other machines, keep \"sign-in\" whole", async () => {

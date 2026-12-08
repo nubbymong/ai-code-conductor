@@ -6,7 +6,7 @@
  */
 import type { CustomCommand, CommandSection } from '../../stores/commandStore'
 import { bandMembers, type CommandBand } from '../../lib/command-bands'
-import { describeTarget, type SessionCapabilities, type CommandTarget } from '../../lib/session-capabilities'
+import { describeTarget, describeAgent, type SessionCapabilities, type CommandTarget } from '../../lib/session-capabilities'
 import { isBroadcastButton, oneOffBroadcastBlocker } from '../../lib/commandBroadcast'
 
 /** Where a button's text goes. 'agent' = the agent in the main pane; 'main-shell' =
@@ -40,8 +40,19 @@ export function clusterOf(cmd: CustomCommand, caps: SessionCapabilities): Cluste
   return 'agent'
 }
 
-/** The order clusters appear inside a band. */
-export const CLUSTER_ORDER: readonly ClusterKind[] = ['agent', 'main-shell', 'partner', 'page']
+/** The order clusters appear inside a band. 2.1.3-beta.31 (aicc_planning#538
+ *  change 6): pages come before the shell clusters. Only a shell cluster
+ *  opens with a mark now, so nothing unmarked sits after a shell mark and
+ *  reads as a shell line. */
+export const CLUSTER_ORDER: readonly ClusterKind[] = ['agent', 'page', 'main-shell', 'partner']
+
+/** The clusters that open with a mark: the two shells (aicc_planning#539).
+ *  A prompt is the same prompt in every agent, and a page button wears its
+ *  own globe, so neither has one. */
+export type ShellClusterKind = Extract<ClusterKind, 'main-shell' | 'partner'>
+export function isShellCluster(kind: ClusterKind): kind is ShellClusterKind {
+  return kind === 'main-shell' || kind === 'partner'
+}
 
 export interface Inapplicable {
   reason: string
@@ -176,15 +187,13 @@ export function planBar(
   return plans
 }
 
-/** What the mark before a cluster says on hover. */
-export function clusterTitle(kind: ClusterKind, caps: SessionCapabilities): string {
+/** What the mark before a shell cluster says on hover. */
+export function clusterTitle(kind: ShellClusterKind, caps: SessionCapabilities): string {
   switch (kind) {
-    case 'agent': return caps.mainRunsOn === 'remote' ? `These run in ${caps.agentName} on ${caps.remoteHost ?? 'the host'}` : `These run in ${caps.agentName}`
     case 'main-shell': return caps.mainRunsOn === 'remote' ? `These run in this shell on ${caps.remoteHost ?? 'the host'}` : 'These run in this shell'
     // #86: the partner runs where the session runs; over SSH, on its host.
     case 'partner': return caps.partnerRunsOn === 'remote' ? `These run in the partner shell on ${caps.remoteHost ?? 'the host'}`
       : caps.panesOnDifferentMachines ? 'These run in the partner shell — on this PC, not the host' : 'These run in the partner shell'
-    case 'page': return 'These open a page in the browser pane, from this PC'
   }
 }
 
@@ -192,9 +201,13 @@ export function clusterTitle(kind: ClusterKind, caps: SessionCapabilities): stri
 export function chipTitle(cmd: CustomCommand, caps: SessionCapabilities, sectionName?: string): string {
   const kind = effectiveKind(cmd, caps)
   const kindWord = kind === 'page' ? 'Page' : kind === 'shell' ? 'Shell line' : 'Prompt'
+  // aicc_planning#539: a prompt is "sent to the agent", in any harness; a
+  // shell line still says which shell it runs in.
   const where = kind === 'page'
     ? `Opens ${cmd.pageUrl ?? '(no page set)'} in the browser pane. Types nothing`
-    : `runs in ${describeTarget(caps, cmd.target === 'partner' ? 'partner' : 'claude')}`
+    : kind === 'prompt'
+      ? `sent to ${describeAgent(caps)}`
+      : `runs in ${describeTarget(caps, cmd.target === 'partner' ? 'partner' : 'claude')}`
   const scope = cmd.scope === 'global' ? 'Global — every config' : 'Session — this config only'
   const parts = [`${cmd.label} — ${kindWord}`, where, scope]
   // #399: a broadcast press goes to every open session, or the sessions

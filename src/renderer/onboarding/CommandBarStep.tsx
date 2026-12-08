@@ -6,6 +6,11 @@ import { useCommandStore } from '../stores/commandStore'
  * ships in, so `stepsNewSince` picks it up) and to fresh installs in the full
  * flow. One line per change, the same shape as the What's New page: less
  * text, grouped, so the eye can find the part it cares about.
+ * 2.1.3-beta.31 (aicc_planning#538 changes 1, 5, 7 and 8; #539): the items
+ * say what the bar shows now. Only a shell cluster has a mark, the bar names
+ * no assistant and its pills are on the status strip, and Announce opens the
+ * Global buttons (it is not a saved button, so it never folds and has no
+ * menu).
  */
 interface Item {
   title: string
@@ -24,8 +29,8 @@ const ROWS: { heading: string; items: Item[] }[] = [
   {
     heading: 'What it now tells you',
     items: [
-      { title: 'Where a button runs.', desc: 'A small mark before each cluster: the agent, the partner shell, the browser. Hover a mark to see where it runs.' },
-      { title: 'Which agent.', desc: 'A Codex session says Codex; a terminal-only session hides what it cannot do and dims Logs with the reason.' },
+      { title: 'Where a shell button runs.', desc: 'A small mark opens each shell cluster: the main shell, the partner shell. Hover a mark to see where it runs. Prompts and pages carry no mark.' },
+      { title: 'The same buttons on every agent.', desc: 'A Claude Code session and a Codex session show the same buttons, and a Codex session\'s Permissions and Model pills are on its status strip, beside Claude Code\'s Model pill; a terminal-only session hides what it cannot do and dims Logs with the reason.' },
       { title: 'What does not fit.', desc: 'Folds into "N more" per band — Global first, Session last, pinned never. Or pick two rows in Settings.' },
     ],
   },
@@ -33,7 +38,8 @@ const ROWS: { heading: string; items: Item[] }[] = [
     heading: 'What you can do',
     items: [
       { title: 'Drag.', desc: 'Reorder along a band, drop on a section, or drop on the other band — that one asks first.' },
-      { title: 'Right-click anything.', desc: 'Every button, tool, section and band has a menu that says what it is; a tool can be hidden, here or everywhere.' },
+      { title: 'Announce.', desc: 'The megaphone at the start of the Global buttons sends one message you write to every open session, or the ones you pick. It is not a saved button: it never folds and has no menu.' },
+      { title: 'Right-click anything.', desc: 'Every saved button, tool, section and band has a menu that says what it is; a tool can be hidden, here or everywhere.' },
       { title: 'One settings page.', desc: 'Settings → Custom Commands: the row, hidden tools, Snap, and a plain list of every button.' },
     ],
   },

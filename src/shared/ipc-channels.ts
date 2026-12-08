@@ -555,6 +555,26 @@ export const IPC = {
   // reading. Takes no input. Cached data only: no network, no credential read.
   ACCOUNT_USAGE_LAST_KNOWN: 'accountUsage:lastKnown',
 
+  // 2.1.3-beta.31, the Accounts dashboard (nubbymong/aicc_planning#534; plan
+  // section 3.1). The names and their shapes only (the beta's contract, lane
+  // L0): each handler and its preload bridge come together with the lane that
+  // answers it (L1), so no renderer call can reach one before main answers it.
+  // The shapes are in shared/account-types.ts. No credential crosses any of them.
+  /** renderer -> main: () -> AccountUsageHistory[]: each account's kept usage
+   *  history (per day, how far its weekly window rose; the weekly window's
+   *  readings over the last 8 days). Cached data only: no network, no
+   *  credential read. Not `usage:history` (USAGE_HISTORY), which is the
+   *  token-usage tracker's. */
+  ACCOUNTS_USAGE_HISTORY: 'accounts:usage-history',
+  /** renderer -> main: (req: SetThrowawayRequest) -> SetThrowawayResult: mark
+   *  an account of either store a throwaway, with the day it drops to the free
+   *  plan, or clear the mark; written beside the rename and colour writes. */
+  ACCOUNTS_SET_THROWAWAY: 'accounts:set-throwaway',
+  /** renderer -> main: () -> SessionAccountEntry[]: the app's own record of the
+   *  sessions it started and the account each runs on (session-accounts.json),
+   *  kept after a tab closes. Ids and titles only. */
+  ACCOUNTS_SESSIONS: 'accounts:sessions',
+
   // Reliable per-session account identity (main -> renderer push at spawn; renderer pull on mount)
   ACCOUNT_IDENTITY_UPDATE: 'identity:accountUpdate',
   ACCOUNT_IDENTITY_GET: 'identity:accountGet',
@@ -593,6 +613,12 @@ export const IPC = {
   CANVAS_AGENT_MARKER: 'canvas:agentMarker',           // renderer -> main (#580): { sessionId, canvasId, line } -> the one chat line that TELLS the agent a verdict/review was filed; owner-only against the named canvas, control-stripped, queued while the agent's turn is open and flushed at the boundary, never written blind into a streaming TUI
   CANVAS_AGENT_MARKER_UNDELIVERED: 'canvas:agentMarkerUndelivered', // push: main -> renderer (WP2 PR 4, P4.1): CanvasMarkerUndelivered -> a queued marker the submit primitive could not deliver (no ready prompt within the queue's bound, a prompt on screen, a write never drawn), or a Claude Code marker dropped untyped (claude-marker-typing.ts: held past the same bound, its run ended); the canvas shows it on the review it belongs to
   CANVAS_CLAUDE_MARKER_ASK: 'canvas:claudeMarkerAsk',  // push: main -> renderer: ClaudeMarkerAsk -> read (probe) or type a canvas marker at a Claude Code session's prompt, typed only when the session's own screen reads the ready, empty prompt (src/renderer/lib/claudePrompt.ts); id-correlated
+  // 2.1.3-beta.31 (planning #536, RC2): the session's canvas decisions that have not reached its agent (canvas/decision-notices.ts), shown on its tab and the Agent Canvas with why, Send again and Copy.
+  CANVAS_DECISION_NOTICES: 'canvas:decisionNotices',   // renderer -> main: { sessionId } -> CanvasDecisionNotice[]; the app window's main frame only
+  CANVAS_DECISION_SEND_AGAIN: 'canvas:decisionSendAgain', // renderer -> main: { sessionId, key } -> { sent }: a listed decision handed to the typing again (a claim, typed once the prompt reads ready)
+  CANVAS_DECISION_DISMISS: 'canvas:decisionDismiss',   // renderer -> main: { sessionId, key } -> { dismissed }: a listed decision leaves the record (offered only after Copy)
+  CANVAS_DECISION_NOTICES_CHANGED: 'canvas:decisionNoticesChanged', // push: main -> renderer: { sessionId } after a change of that session's decisions
+  CANVAS_CLOSED_DECISION_NOTICES: 'canvas:closedDecisionNotices', // renderer -> main: { sessionId } -> ClosedTabDecisionNotice[]: closed tabs' ENDED decisions on this project's canvases (the front page's Copy and Dismiss); the app window's main frame only
   CANVAS_CLAUDE_MARKER_ANSWER: 'canvas:claudeMarkerAnswer', // renderer -> main: ClaudeMarkerAnswer, the reply to one claudeMarkerAsk; the app window's main frame only
   CANVAS_SESSION_GUIDANCE: 'canvas:sessionGuidance',  // renderer -> main (WP2 PR 4, P4.1): { sessionId } -> CanvasSessionGuidance | null; whether that session's launch carried the canvas and vision skills' guidance with the tools, for the canvas page's one line. A pure read of the launch record
   CANVAS_VERSION_REOPEN: 'canvas:versionReopen',       // renderer -> main: C1 reopen a version for review (later ready versions -> withdrawn); wakes no round

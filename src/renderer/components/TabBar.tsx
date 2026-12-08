@@ -10,11 +10,42 @@ import { PAGE_TAB_META } from '../page-tab-meta'
 import { BrandMark } from './BrandMark'
 import { useCanvasQueue } from '../lib/canvasQueue'
 import { useCanvasTotalsStore } from '../stores/canvasTotalsStore'
+import { CanvasDecisionTabMark } from './CanvasDecisionNotices'
 import { injectAttentionStyles } from '../utils/injectAttentionStyles'
+import { claudeTabArgMarks, extraArgsMark, extraArgsTitleLines, type ExtraArgsMarks } from '../../shared/extra-args-marks'
+import { isClaudeCodeTab } from '../hooks/useSwitchAccount'
 
 /** The session's display name: user-assigned work name, else the config label. */
 function displayNameOf(s: { customName?: string; label: string }): string {
   return s.customName?.trim() || s.label
+}
+
+/**
+ * aicc_planning #544 part 2 (S31, S34; lane L16.3): a Claude Code session's
+ * extra CLI arguments, marked where its tab's other marks go (the sidebar row
+ * draws the same mark). A session that loads a channel wears a small
+ * monochrome inbound arrow (messages can arrive that nobody typed); one whose
+ * saved arguments the rule refuses, so a start left them out, wears a slashed
+ * circle that says why. Calm: the text colour, never a tint.
+ */
+function ExtraArgsTabMark({ marks }: { marks: ExtraArgsMarks | null }) {
+  const mark = extraArgsMark(marks)
+  if (!mark) return null
+  return (
+    <span className="shrink-0 relative z-10 inline-flex text-[var(--text-muted)]" title={mark.label} aria-label={mark.label} role="img" data-testid={`tab-extra-args-mark-${mark.kind}`}>
+      {mark.kind === 'left-out' ? (
+        <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+          <circle cx="8" cy="8" r="6" />
+          <path d="M3.8 12.2 12.2 3.8" />
+        </svg>
+      ) : (
+        <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M8 1.5v8M4.8 6.5 8 9.7l3.2-3.2" />
+          <path d="M2 10.5v3.5h12v-3.5" />
+        </svg>
+      )}
+    </span>
+  )
 }
 
 /**
@@ -194,7 +225,10 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
         // Tooltip reveals the origin (config label + cwd) that the tab no longer
         // shows once a custom name is set.
         const originLine = session.customName?.trim() ? `${session.label} · ${session.workingDirectory}` : session.workingDirectory
-        const tabTitle = `${name}\n${originLine}`
+        // aicc_planning #544 part 2 (S31, S34, S36): what its extra CLI
+        // arguments load, or why a start left them out.
+        const argMarks = isClaudeCodeTab(session) ? claudeTabArgMarks(session, window.electronPlatform) : null
+        const tabTitle = [name, originLine, ...extraArgsTitleLines(argMarks)].join('\n')
 
         return (
           // Wrapper div carries `group` so hover-reveal on close button works.
@@ -257,7 +291,11 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
                     background. The Ask session wears the app monogram here. */}
                 <TabGlyph kind={session.kind} color={color} />
                 <span className="truncate max-w-[120px] relative z-10">{name}</span>
+                <ExtraArgsTabMark marks={argMarks} />
                 <TabCanvasQueueMark sessionId={session.id} />
+                {/* 2.1.3-beta.31 (planning #536, RC2): a canvas decision that
+                    has not reached this session's agent. */}
+                <CanvasDecisionTabMark sessionId={session.id} />
               </button>
             )}
             {/* Close button is a sibling of the tab button, absolutely positioned

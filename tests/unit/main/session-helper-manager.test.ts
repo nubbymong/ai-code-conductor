@@ -29,7 +29,7 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
 vi.mock('../../../src/main/conductor-mcp-server', () => ({}))
 
 import { createRequire } from 'module'
-import { HELPER_SENTENCES, SessionHelperManager, agentRecordsIn, crashMarkIn, nodePtyCommandLine, offStillHoldingSentence, setSessionHelper, spawnAgentPty, spawnPlainPty, spawnRunPty, whenHeldKnown, type HelperToolDeps, type HelperToolLink } from '../../../src/main/session-helper/manager'
+import { HELPER_SENTENCES, HookFeedLog, SessionHelperManager, agentRecordsIn, crashMarkIn, nodePtyCommandLine, offStillHoldingSentence, setSessionHelper, spawnAgentPty, spawnPlainPty, spawnRunPty, whenHeldKnown, type HelperToolDeps, type HelperToolLink } from '../../../src/main/session-helper/manager'
 import { switchMcpConfigToHelper } from '../../../src/main/hooks/per-session-settings'
 import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay } from '../../../src/main/providers/types'
 import { HolderConnection, TOOL_STREAM_SENTENCES } from '../../../src/main/session-helper/connection'
@@ -41,6 +41,7 @@ import { _resetBundledConptyForTest, bundledConptyChoice } from '../../../src/ma
 import { sessionHelperRow } from '../../../src/main/services/service-registry'
 import { FakeHelper, FakeHolder } from './session-helper-fake-holder'
 import { buildHelperHooksBlock, buildHooksBlock, switchHooksToHelper, type HelperHookTarget } from '../../../src/main/hooks/session-hooks-writer'
+import type { InboxHolderPort, NoReplyWhy } from '../../../src/main/canvas/decision-inbox'
 
 /** What whenHeldKnown answers now, or undefined while it waits. */
 function heldNow(p: unknown): boolean | undefined {
@@ -2702,6 +2703,176 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
     const sid = heldAgentSessionId(id, 'claude')
     await until(() => !!helper.holders.get(sid)?.attached, 'the session to attach')
     expect(helper.holders.get(sid)!.attached!.ackedCaps).toEqual(['core', 'local'])
+  })
+
+  // 2.1.3-beta.31 (planning #536; plan section 3.4): each answer of the hooks
+  // switch puts a held tab on the right route for its canvas decisions.
+  describe('its canvas decisions: the route each answer of the hooks switch gives', () => {
+    type Answer = 'switched' | 'unsafe-path' | 'not-written' | 'no-gateway-hooks'
+    const INBOX_OFFERS = ['core', 'local', 'hooks', 'mcp', 'inbox']
+
+    function inboxManager(answer: Answer) {
+      const notes: Array<[string, NoReplyWhy | null]> = []
+      const attached: Array<[string, InboxHolderPort]> = []
+      /** Fix round 1 (review BLOCKER 1): what each attached port's list
+       *  answered, read at once, as the app's record reads it first
+       *  (decision-inbox.ts attachHolder): 'ok', or the holder's code. */
+      const lists: Array<Promise<string>> = []
+      const m = makeManager({
+        log: (msg) => logs.push(msg),
+        hooks: {
+          claude: {
+            taking: () => true,
+            useHelperHooks: (id, target) => {
+              if (answer !== 'switched') return answer
+              return switchHooksToHelper({ settingsPath: settingsOf(id), sessionId: id, target: onThisHost(target) })
+            },
+            event: (id, e) => { events.push([id, e as unknown as Record<string, unknown>]) },
+            ended: (id) => { ended.push(id) },
+            inbox: {
+              attach: (id, port) => {
+                attached.push([id, port])
+                lists.push(port.list().then(() => 'ok', (e: unknown) => String((e as { code?: unknown }).code ?? 'error')))
+              },
+              detach: () => {},
+              state: () => {},
+              noReply: (id, why) => { notes.push([id, why]) },
+            },
+          },
+        },
+      })
+      return { m, notes, attached, lists }
+    }
+
+    async function launched(answer: Answer, id: string, offers = INBOX_OFFERS) {
+      helper.holderCaps = [...offers]
+      const r = inboxManager(answer)
+      const m = await startedWith(r.m, ON_AGENTS)
+      setSessionHelper(m)
+      spawnedSettings(id)
+      spawnAgentPty(claudeTab(id), SHELL, [], agentOpts())
+      const sid = heldAgentSessionId(id, 'claude')
+      await until(() => !!helper.holders.get(sid)?.launch, 'the launch')
+      await until(() => r.notes.length > 0 || r.attached.length > 0, 'the route to be noted')
+      await tick(20)
+      return { ...r, h: helper.holders.get(sid)! }
+    }
+
+    afterEach(() => { helper.holderCaps = ['core', 'local', 'hooks', 'mcp'] })
+
+    it('switched: the launch asks its holder for the inbox, and the tab is attached on the holder\'s route', async () => {
+      const id = 'abcdef0123456789abcdef41'
+      const r = await launched('switched', id)
+      expect(r.h.launch?.inbox).toBe(true)
+      expect(r.h.attached!.ackedCaps).toContain('inbox')
+      expect(r.notes).toEqual([[id, null]])
+      expect(r.attached.map(([who]) => who)).toEqual([id])
+      const port = r.attached[0][1]
+      expect(port.routed()).toBe(true)
+      await expect(port.put('c0:R1', 'Review #1 - 1 note · canvas_review R1')).resolves.toEqual([{ key: 'c0:R1', state: 'held', offers: 0 }])
+      expect(r.h.inbox.get('c0:R1')?.line).toBe('Review #1 - 1 note · canvas_review R1')
+      await expect(port.take(['c0:R1'])).resolves.toEqual([{ key: 'c0:R1', was: 'held' }])
+    })
+
+    for (const answer of ['unsafe-path', 'not-written'] as const) {
+      it(`${answer}: the file's gateway hooks stay, so the gateway's reading decides (no note), and nothing is attached`, async () => {
+        const id = answer === 'unsafe-path' ? 'abcdef0123456789abcdef42' : 'abcdef0123456789abcdef43'
+        const r = await launched(answer, id)
+        expect(r.notes).toEqual([[id, null]])
+        expect(r.attached).toEqual([])
+      })
+    }
+
+    it('no-gateway-hooks: the no-reply route, with why', async () => {
+      const id = 'abcdef0123456789abcdef44'
+      const r = await launched('no-gateway-hooks', id)
+      expect(r.notes).toEqual([[id, 'no-gateway-hooks']])
+      expect(r.attached).toEqual([])
+    })
+
+    it('switched to a holder that does not offer inbox: the no-reply route, with why, and the launch asks for nothing', async () => {
+      const id = 'abcdef0123456789abcdef45'
+      const r = await launched('switched', id, ['core', 'local', 'hooks', 'mcp'])
+      expect(r.h.launch?.inbox).toBeUndefined()
+      expect(r.notes).toEqual([[id, 'holder-no-inbox']])
+      expect(r.attached).toEqual([])
+    })
+
+    // Fix round 1 (review BLOCKER 1): the holder takes the inbox frames from
+    // the connection attached to the terminal alone (helper serve.rs
+    // inbox_app; the fake holder answers any other `not-connected`). Mutant:
+    // attach the port at the launch (hookRoute's launched) or at a
+    // connection's open, before its term.attach is answered: its list is
+    // then refused, and the record took that for "keeps no decision".
+    it('the launch: the port is attached once the term.attach of the launch is answered, and its list is answered', async () => {
+      const id = 'abcdef0123456789abcdef46'
+      const r = await launched('switched', id)
+      expect(r.attached.map(([who]) => who)).toEqual([id])
+      await expect(Promise.all(r.lists)).resolves.toEqual(['ok'])
+      const order = r.h.requests.map((q) => String(q.t)).filter((t) => t === 'term.attach' || t.startsWith('inbox.'))
+      expect(order[0]).toBe('term.attach')
+    })
+
+    it('an attach again over a new connection: the new port is attached after that attach is answered, and its list is answered', async () => {
+      const id = 'abcdef0123456789abcdef47'
+      const r = await launched('switched', id)
+      await expect(Promise.all(r.lists)).resolves.toEqual(['ok'])
+      const first = r.h.attached!
+      first.close()
+      await until(() => r.h.attaches === 2 && !!r.h.attached && r.h.attached !== first, 'the attach again')
+      await until(() => r.attached.length === 2, 'the new port')
+      await expect(Promise.all(r.lists)).resolves.toEqual(['ok', 'ok'])
+      expect(r.attached[1][1]).not.toBe(r.attached[0][1])
+      expect(r.attached[1][1].adopted).toBe(false)
+    })
+  })
+})
+
+// 2.1.3-beta.31 (planning #536; plan section 3.4, fact F12): the hook feed's
+// log. A gap in `seq` split into the app's own drops while the route was off,
+// the holder's `lost`, and the rest; the three numbers at most once a minute.
+describe('the hook feed log (HookFeedLog)', () => {
+  const ev = (seq: number, extra: Record<string, number> = {}) => ({ seq, kind: 'Stop', payload: { hook_event_name: 'Stop' }, ...extra })
+
+  it('splits a gap in seq into drops here, the holder\'s lost, and the rest', () => {
+    const lines: string[] = []
+    const f = new HookFeedLog('tab1', (l) => lines.push(l), () => 0)
+    f.taken(ev(1), 0)
+    expect(lines).toEqual([])
+    f.dropped(2)
+    f.dropped(3)
+    f.taken(ev(8, { lost: 2 }), 1)
+    expect(lines).toEqual(['[session-helper] tab1: 6 hook event(s) missing before Stop #8: 2 dropped here while its hook route was off, 2 lost by its holder, 2 not accounted for'])
+    // Drops inside a gap already logged are not counted again.
+    lines.length = 0
+    f.taken(ev(10), 8)
+    expect(lines).toEqual(['[session-helper] tab1: 1 hook event(s) missing before Stop #10: 0 dropped here while its hook route was off, 0 lost by its holder, 1 not accounted for'])
+  })
+
+  it("the holder's lost never counts more than the gap leaves", () => {
+    const lines: string[] = []
+    const f = new HookFeedLog('tab1', (l) => lines.push(l), () => 0)
+    f.dropped(2)
+    f.taken(ev(3, { lost: 9 }), 1)
+    expect(lines).toEqual(['[session-helper] tab1: 1 hook event(s) missing before Stop #3: 1 dropped here while its hook route was off, 0 lost by its holder, 0 not accounted for'])
+  })
+
+  it('logs the largest spent and held and the refused count at most once a minute, and nothing for an older holder\'s events', () => {
+    const lines: string[] = []
+    let t = 0
+    const f = new HookFeedLog('tab1', (l) => lines.push(l), () => t)
+    f.taken(ev(1), 0)
+    f.taken(ev(2), 1)
+    expect(lines).toEqual([])
+    f.taken(ev(3, { spent: 120, held: 4, refused: 1 }), 2)
+    expect(lines).toEqual(['[session-helper] tab1: hook feed, largest spent 120 ms, largest held 4 ms, 1 refused at its holder\'s door'])
+    t = 30_000
+    f.taken(ev(4, { spent: 1900, held: 40, refused: 2 }), 3)
+    f.taken(ev(5, { spent: 10, held: 1, refused: 0 }), 4)
+    expect(lines).toHaveLength(1)
+    t = 60_000
+    f.taken(ev(6, { spent: 5 }), 5)
+    expect(lines[1]).toBe('[session-helper] tab1: hook feed, largest spent 1900 ms, largest held 40 ms, 2 refused at its holder\'s door')
   })
 })
 

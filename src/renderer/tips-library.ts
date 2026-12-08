@@ -1294,10 +1294,10 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Is that Codex account still signed in?',
         title: 'Check Sign-in and Sign In Again',
-        body: 'Each Codex account\'s line on the **Accounts** page, once open, offers:\n\n• **Check sign-in** asks Codex right now and shows the answer on the line\n• **Sign in again** first asks which account you are signing in to, with nothing chosen: **The same account as before** signs it in again (close its sessions first), and **A different account** adds the sign-in as a new account. An account that is still signed in signs in inside a new folder and moves there only once that sign-in works, with its earlier conversations carried over, so a sign-in that fails or is cancelled leaves it as it was\n\nA check also notices when an account is now signed in a different way than before (an API key where it had a ChatGPT sign-in, for example): the line reads **Needs attention: signed in a different way than before**, and nothing runs on it until you confirm it with **This is still my account**.\n\nFor the Codex sign-in already on this computer (chosen in 2.1.1-beta.2), run `codex login` in a terminal, then **Check sign-in**. **Sign in again** is not offered on it.',
+        body: 'Each Codex account\'s details on the **Accounts** page (click its line) offer:\n\n• **Check sign-in** asks Codex right now and shows the answer there\n• **Sign in again** first asks which account you are signing in to, with nothing chosen: **The same account as before** signs it in again (close its sessions first), and **A different account** adds the sign-in as a new account. An account that is still signed in signs in inside a new folder and moves there only once that sign-in works, with its earlier conversations carried over, so a sign-in that fails or is cancelled leaves it as it was\n\nA check also notices when an account is now signed in a different way than before (an API key where it had a ChatGPT sign-in, for example): the line reads **Needs attention: signed in a different way than before**, and nothing runs on it until you confirm it with **This is still my account**.\n\nFor the Codex sign-in already on this computer (chosen in 2.1.1-beta.2), run `codex login` in a terminal, then **Check sign-in**. **Sign in again** is not offered on it.',
         actionLabel: 'Open the Accounts page',
         actionTarget: 'accounts',
-        focusHint: 'The Accounts page -- an open Codex account line',
+        focusHint: 'The Accounts page -- a Codex account\'s details',
       },
     },
   },
@@ -1314,10 +1314,10 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Sign a Codex account in to chatgpt.com, in the app',
         title: 'chatgpt.com for a Codex Account',
-        body: 'A Codex account can be signed in to **chatgpt.com** inside the app, as a Claude account can be to claude.ai:\n\n\u2022 **Sign in**, on the chatgpt.com row of the account\'s open line on the **Accounts** page, or **Sign in to chatgpt.com** in a Codex session\'s right-click menu, opens a sign-in window on that account\'s own browser storage\n\u2022 The window closes once the sign-in and your email are confirmed, and the line says who is signed in\n\u2022 The browser pane\'s start page in that account\'s Codex sessions offers **chatgpt.com**, and you can sign in there too\n\u2022 **Sign out** on that row clears it, and archiving the account clears it first. The account\'s own **Sign out of Codex** leaves it alone',
+        body: 'A Codex account can be signed in to **chatgpt.com** inside the app, as a Claude account can be to claude.ai:\n\n\u2022 **Sign in**, in the Sign-in part of the account\'s details on the **Accounts** page, or **Sign in to chatgpt.com** in a Codex session\'s right-click menu, opens a sign-in window on that account\'s own browser storage\n\u2022 The window closes once the sign-in and your email are confirmed, and the line says who is signed in\n\u2022 The browser pane\'s start page in that account\'s Codex sessions offers **chatgpt.com**, and you can sign in there too\n\u2022 **Sign out** on that row clears it, and archiving the account clears it first. The account\'s own **Sign out of Codex** leaves it alone',
         actionLabel: 'Open the Accounts page',
         actionTarget: 'accounts',
-        focusHint: 'The Accounts page -- an open Codex account line',
+        focusHint: 'The Accounts page -- a Codex account\'s details',
       },
     },
   },
@@ -1333,12 +1333,12 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 50,
     variants: {
       primary: {
-        shortText: 'Open an account\'s line to name, colour and link it',
-        title: 'Edit an Account From Its Line',
-        body: 'On the **Accounts** page, open an account\'s line, Claude or Codex, and choose **Edit** beside its name to open its editor. It holds the account\'s **Name**, its **Colour**, which follows the account onto its chips everywhere, and its **Group**.\n\n**Link another account** ties it to another of your accounts, Claude or Codex, so both show one name, colour and group; **Unlink** undoes it.\n\nThe open line also says which tabs are running on the account, and when it cannot be made inactive or archived because tabs use it, it names each one with **Go to**.',
+        shortText: 'Name, colour and link an account in its details',
+        title: 'Name, Colour and Link an Account',
+        body: 'On the **Accounts** page, click an account\'s line, Claude or Codex, to open its details in the right bar. Change its **Name** and **Colour** there: the colour follows the account onto its chips everywhere, and each colour says its name when you point at it.\n\n**Group and links** opens its editor: its **Group**, and **Link another account**, which ties it to another of your accounts, Claude or Codex, so both show one name, colour and group; **Unlink** undoes it.\n\nThe details\' **Running** part lists the tabs on the account, and when it cannot be made inactive or archived because tabs use it, the details name each one with **Go to**.',
         actionLabel: 'Open the Accounts page',
         actionTarget: 'accounts',
-        focusHint: 'The Accounts page -- Edit beside an open line\'s name',
+        focusHint: 'The Accounts page -- an account\'s details, in the right bar',
       },
     },
   },
@@ -1372,7 +1372,7 @@ export const TIPS_LIBRARY: Tip[] = [
         shortText: 'Plan mode, Compact and the model pill on Codex',
         title: 'Codex\'s Own Commands, From the App',
         body: 'A Codex config can start in **Plan mode**, a permission choice in the session dialog: the session starts read-only and the app turns on Codex\'s own Plan mode once Codex is ready. If it cannot, a note says so: type **/plan**, or **/permissions** to change what Codex may do.\n\nOn a running Codex session, **Compact** on the status line types Codex\'s own **/compact**, and the **model pill** opens Codex\'s own model and effort picker. Each types only while Codex waits at an empty prompt, and says why when it cannot, so it never types over what you are writing.',
-        focusHint: 'A Codex session -- the model pill in the command bar, and Compact on its status line',
+        focusHint: 'A Codex session -- the model pill and Compact, on its status strip',
       },
     },
   },
@@ -1603,7 +1603,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'The Accounts page reuses what your sessions already know',
         title: 'Account Usage, Without the Extra Calls',
-        body: 'The **Accounts** page (Accounts on the left rail) shows the 5-hour and weekly limits for every account, one line each. Opening it sends no request to Anthropic: an account a **Claude Code session** is open on shows the figures that session reports on its status line, live, the primary account included, and an idle account shows its last reading, with a limit whose reset has passed reading **0% used**. A slow background check reads the usage of idle accounts still signed in, one request at a time, at least 10 minutes apart and each account at most every 3 hours, and waits out any rate limit with a countdown in the page\'s **Usage** heading. Each bar fills as the allowance is used, as on claude.ai. The lines are grouped **In use**, **Not in use** and **Not usable now**; sort them by **Room**, **Weekly**, **Name** or **Resets soonest**, and the line above them names the free account with the most room.\n\nThe app never renews a sign-in itself: Claude Code renews it when you next open a session on the account. Until then an idle account whose sign-in has lapsed is not checked: its figures are marked **~**, and its open line says **Last reading**, how long ago, and **estimate**.\n\nThe status line does not carry paid credits (extra usage), so an account in use shows the credits from its last check, marked with their age.\n\n**Codex accounts** show an open session\'s figures first. For an account signed in with ChatGPT and no session open, the same background check asks Codex to run its own usage check in that account\'s folder, and opening the page asks for nothing; otherwise its line shows the last reading from its latest session, marked **As of**. A Codex account on paid credits shows its credits under its bars, in Codex credits (a count, not money).\n\nA **Claude Code** account renews its sign-in when you open a session on it. A line says **Sign in again**, and why, only when the sign-in is missing, expired or revoked, or is the wrong account.',
+        body: 'The **Accounts** page (Accounts on the left rail) shows the 5-hour and weekly limits of every account. Opening it sends no request to Anthropic: an account a **Claude Code session** is open on shows the figures that session reports on its status line, live, the primary account included, and an idle account shows its last reading, with a limit whose reset has passed reading **0% used**. A slow background check reads the usage of idle accounts still signed in, one request at a time, at least 10 minutes apart and each account at most every 3 hours, and waits out any rate limit with a countdown under the page\'s contexts. Each line shows how much of its fullest limit is used, with a dot that turns yellow from 70% and red from 90%; its details show every limit, with the time to its reset. The lines are grouped **In use**, **Available** (most room first) and **Not usable now**.\n\nThe app never renews a sign-in itself: Claude Code renews it when you next open a session on the account. Until then an idle account whose sign-in has lapsed is not checked: its figures are marked **~**, and its details say **Last reading**, how long ago, and **estimate**.\n\nThe status line does not carry paid credits (extra usage), so an account in use shows the credits from its last check, marked with their age.\n\n**Codex accounts** show an open session\'s figures first. For an account signed in with ChatGPT and no session open, the same background check asks Codex to run its own usage check in that account\'s folder, and opening the page asks for nothing; otherwise its line shows the last reading from its latest session, marked **As of**. A Codex account on paid credits shows its credits in its details, in Codex credits (a count, not money).\n\nA **Claude Code** account renews its sign-in when you open a session on it. An account says **Sign in again**, and why, only when the sign-in is missing, expired or revoked, or is the wrong account.',
         actionLabel: 'Open the Accounts page',
         actionTarget: 'accounts',
       },
@@ -1619,9 +1619,43 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 45,
     variants: {
       primary: {
-        shortText: 'Open an account\'s line for everything about it',
-        title: 'One Line Per Account',
-        body: 'The **Accounts** page lists every Claude Code and Codex account, one line each. **Click a line** to open it: its name and colour (**Edit**), **Make active** or **Make inactive**, the tabs running on it, how it signs in, with **Sign in again**, and its claude.ai or chatgpt.com sign-in, with **Sign in**, **Open my artifacts** and **Sign out**.\n\nThe **...** menu on a line holds the rest: **Sign in again now**, **Make reviewer** and **Remove** on a Claude Code account; **Make default**, **Make reviewer**, **Sign out** and, once it is inactive, **Archive** on a Codex account. Several lines can be open at once, and **Escape** closes the line you are in.\n\n**Settings, Accounts** keeps what is not about one account: the assistants\' switches, archived accounts and setups that did not finish.',
+        shortText: 'Click an account\'s line for its details',
+        title: 'The Accounts Dashboard',
+        body: 'The **Accounts** page is a dashboard. A tile for each assistant counts its accounts **available now**; press one to list only that assistant\'s accounts. The list has one line per account, grouped **In use**, **Available** and **Not usable now**.\n\n**Click a line** for its details in the right bar: its name and colour, the **Active** switch, **Group and links**, its usage, how it signs in, with **Sign in again**, its claude.ai or chatgpt.com sign-in, the tabs **Running** on it, and **Throwaway**. **Right-click a line** (or press **Shift+F10** on it) for **Open details**, **Rename**, **Make active** or **Make inactive**, and **Mark as throwaway**. **Escape** closes the bar.\n\nThe **...** menu in the details holds the rest: **Sign in again now**, **Make reviewer** and **Remove** on a Claude Code account; **Make default**, **Make reviewer**, **Sign out of Codex** and, once it is inactive, **Archive** on a Codex account.\n\n**Settings, Accounts** keeps what is not about one account: the assistants\' switches, archived accounts and setups that did not finish.',
+        actionLabel: 'Open the Accounts page',
+        actionTarget: 'accounts',
+      },
+    },
+  },
+
+  {
+    // 2.1.3-beta.31 (planning #534): saved views on the Accounts dashboard.
+    id: 'tip.accounts-saved-views',
+    category: 'sessions',
+    complexity: 'simple',
+    priority: 44,
+    variants: {
+      primary: {
+        shortText: 'Save a view of your accounts',
+        title: 'Saved Views of Your Accounts',
+        body: 'Above the list on the **Accounts** page, **Availability** shows the accounts in use and the ones available (turn on **Hide in use** to see only the free ones), and **All** shows every account.\n\n**New view** keeps a list of your own: give it a name and rules, such as **Weekly left**, **Provider**, **Throwaway** or **Expires within**, then **Save view**. It sits beside Availability and All. Press a view that is showing again to change it, or to **Delete view**.',
+        actionLabel: 'Open the Accounts page',
+        actionTarget: 'accounts',
+      },
+    },
+  },
+
+  {
+    // 2.1.3-beta.31 (planning #534): throwaway accounts.
+    id: 'tip.accounts-throwaway',
+    category: 'sessions',
+    complexity: 'simple',
+    priority: 43,
+    variants: {
+      primary: {
+        shortText: 'Mark an account that drops to the free plan',
+        title: 'Throwaway Accounts',
+        body: 'An account you only pay for until a day, a trial or a month you will not renew, can be marked **throwaway**: right-click its line on the **Accounts** page and choose **Mark as throwaway**, then enter **the date it drops to the free plan** in its details. The app cannot detect that day, so it asks you.\n\nFrom 7 days out its line counts the days left, such as **5d left**, and on the day it says **Free plan**. A saved view with the **Throwaway** or **Expires within** rule lists them together.',
         actionLabel: 'Open the Accounts page',
         actionTarget: 'accounts',
       },
@@ -1785,7 +1819,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Add a Windows machine on the Machines page',
         title: 'Add a Windows Machine',
-        body: 'With **Remote sessions through the session helper** on (a preview, **off by default**), the **Machines** page adds a Windows machine, x64 or Arm64, running Windows 10 version 1809, Windows Server 2019 or later. Turn on the machine\'s **OpenSSH Server** (an optional feature of Windows), save an SSH config for it that signs in with a key or with the password saved in it, then press **Add a machine**: it asks first as for a Linux machine or a Mac, and once it finds Windows there it asks again, naming the Windows files, before anything is sent. Three files go into a private folder in your local application data there, put there with PowerShell commands, so nothing is typed into its shell, and Git for Windows is not needed.\n\nIts card shows the Windows mark, its **SSH shell** (cmd.exe, Windows PowerShell, PowerShell 7 or Git Bash) and whether SSH Persistent tabs are kept there. Give a session\'s folder there under your home folder, as in `~/My Work`: a drive path is not taken yet. To sign an account in there, reach the machine with its saved password, not a key: a key sign-in cannot unlock Windows\' data protection there, so a CLI that keeps its sign-in that way cannot sign in. Code reviews are not available on a Windows machine yet (see Known issues in the Feature Guide).',
+        body: 'With **Remote sessions through the session helper** on (a preview, **off by default**), the **Machines** page adds a Windows machine, x64 or Arm64, running Windows 10 version 1809, Windows Server 2019 or later. Turn on the machine\'s **OpenSSH Server** (an optional feature of Windows), save an SSH config for it that signs in with a key or with the password saved in it, then press **Add a machine**: it asks first as for a Linux machine or a Mac, and once it finds Windows there it asks again, naming the Windows files, before anything is sent. Three files go into a private folder in your local application data there, put there with PowerShell commands, so nothing is typed into its shell, and Git for Windows is not needed.\n\nIts card shows the Windows mark, its **SSH shell** (cmd.exe, Windows PowerShell, PowerShell 7 or Git Bash) and whether SSH Persistent tabs are kept there. Give a session\'s folder there as a drive path, or under your home folder, as in `~/My Work`. To sign an account in there, reach the machine with its saved password, not a key: a key sign-in cannot unlock Windows\' data protection there, so a CLI that keeps its sign-in that way cannot sign in. Code reviews are not available on a Windows machine yet (see Known issues in the Feature Guide).',
         actionLabel: 'Open Machines',
         actionTarget: 'machines',
         focusHint: 'Machines -- Other machines, a Windows machine\'s card',
@@ -1912,6 +1946,117 @@ export const TIPS_LIBRARY: Tip[] = [
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
         focusHint: 'Settings -- Custom Commands, the Commands card',
+      },
+    },
+  },
+
+  {
+    // 2.1.3-beta.31 (planning #538): Announce, the first child of the Global
+    // band on every command bar but Ask Conductor's.
+    id: 'tip.announce',
+    category: 'commands',
+    complexity: 'simple',
+    priority: 23,
+    variants: {
+      primary: {
+        shortText: 'Announce: one message to all your sessions',
+        title: 'Announce to Your Sessions',
+        body: 'The **megaphone** at the start of the Global buttons is **Announce**. Write a message in its box (**Shift+Enter** starts a new line; a message holds up to 8,000 characters), press **Enter** or **Send**, then choose where it goes in **Send announcement to**: **All**, or the sessions you pick.\n\nEach session takes it as it takes a prompt button\'s text, so a busy one can decline it, and the tab you sent from says how many sessions it reached. What you write stays in the box, in every tab, until it is sent. With **Prompt buttons** set to **Type it only** (Settings > Custom Commands), Announce types the message into each session for you to send.',
+        focusHint: 'The command bar -- the megaphone at the start of the Global buttons',
+      },
+    },
+  },
+
+  {
+    // 2.1.3-beta.31 (planning #542): drag and Alt+Up / Alt+Down inside a list.
+    id: 'tip.sidebar-reorder',
+    category: 'sessions',
+    complexity: 'simple',
+    priority: 24,
+    variants: {
+      primary: {
+        shortText: 'Drag, or Alt+Up and Alt+Down, to reorder',
+        title: 'Put Sessions and Configs in Your Order',
+        body: 'In the sidebar, **drag** a session card or a saved config to a new place in its own group or list; a line shows where it will land. Or give it the focus and press **Alt+Up** or **Alt+Down** to move it one place.\n\nA row moves only inside the list it is in. To put a config in another group, right-click it and choose **Move to Group** or **Move to Section**; a session is drawn in its config\'s group, and a new session joins the bottom of its group. The tab strip follows the same order.',
+        bodyMac: 'In the sidebar, **drag** a session card or a saved config to a new place in its own group or list; a line shows where it will land. Or give it the focus and press **Option+Up** or **Option+Down** to move it one place.\n\nA row moves only inside the list it is in. To put a config in another group, right-click it and choose **Move to Group** or **Move to Section**; a session is drawn in its config\'s group, and a new session joins the bottom of its group. The tab strip follows the same order.',
+        focusHint: 'The sidebar -- a session card or a saved config',
+      },
+    },
+  },
+
+  {
+    // 2.1.3-beta.31 (planning #543): a drive path on a Windows machine.
+    id: 'tip.remote-windows-drive-path',
+    category: 'advanced',
+    complexity: 'intermediate',
+    priority: 21,
+    variants: {
+      primary: {
+        shortText: 'A drive path works on a Windows machine you added',
+        title: 'Drive Paths on a Windows Machine',
+        body: 'A session config for a Windows machine you added on the **Machines** page takes a working folder that is a **drive path**, with backslashes or forward slashes, as well as one under your home folder there, as in `~/My Work`. The config needs no setting for it: the app knows the machine is Windows from the machine you added, by its user, host and port.\n\nTyped before the machine is added, a drive path is refused with what to do: save the config with a folder under `~` for now, add the machine on the **Machines** page, then change the folder.',
+        actionLabel: 'Open Machines',
+        actionTarget: 'machines',
+        focusHint: 'New Session -- the working folder of an SSH config',
+      },
+    },
+  },
+
+  {
+    // 2.1.3-beta.31 (planning #533): Switch Account on a Claude Code tab with
+    // a conversation open asks to carry it or start a new one.
+    id: 'tip.switch-account-carry',
+    category: 'sessions',
+    complexity: 'simple',
+    priority: 26,
+    provider: 'claude',
+    variants: {
+      primary: {
+        shortText: 'Switch Account asks: carry the conversation, or start anew',
+        title: 'Carry a Conversation to Another Account',
+        body: 'Claude Code keeps each conversation with the account that started it. So **Switch Account** on a Claude Code tab with a conversation open asks first: **Carry this conversation**, and Claude Code then asks whether to copy it to the other account (copying shares its history, including the files Claude read, with that account), or **Start a new conversation**. **Cancel** changes nothing.\n\nWhile Claude Code\'s own question is on screen, a note in the tab says what each answer does. If Claude Code ends at it, the tab offers **Start a new conversation**, and **Switch back** when the account it came from can still be used.',
+      },
+    },
+  },
+
+  // aicc_planning #544 part 1: a channel is taken in a Claude Code config's
+  // extra CLI arguments on every launch path, on every system, so the tip
+  // names no platform; only Claude Code has channels, so it carries its mark.
+  {
+    id: 'tip.claude-channels',
+    category: 'sessions',
+    complexity: 'advanced',
+    priority: 22,
+    provider: 'claude',
+    variants: {
+      primary: {
+        shortText: 'A Claude Code session can load a channel',
+        title: 'Channels in a Claude Code Session',
+        body: 'A **channel** is an MCP server that can push messages into a Claude Code conversation: a chat bridge, an alert from your CI, or a program of your own. Messages can then arrive in the session that nobody typed, so load only channels you trust.\n\nPut it in the config\'s **Extra CLI arguments**, right after `--channels` or `--dangerously-load-development-channels`, as `server:<name>` (a server in the session\'s MCP settings) or `plugin:<name>@<marketplace>`, several separated by spaces: for example `--channels plugin:telegram@claude-plugins-official`, or `--dangerously-load-development-channels server:webhook` for a server of your own. **--channels** loads channels on the approved list; the development option also loads ones that are not, and Claude Code shows its own warning when the session starts. The app types nothing into that warning: open the tab and answer it.\n\nA tab that loads a channel, and its row in the sidebar, wear a small **inbound-arrow mark**. Point at it to see the channels it loads, with the reminder that messages can arrive there that nobody typed and that a channel that relays permission prompts can answer them.\n\nAn argument the app refuses says why under the field, and names the app\'s own control to use instead where it has one.',
+        actionLabel: 'Got it',
+        focusHint: 'Session config -- Session startup, Extra CLI arguments',
+      },
+    },
+  },
+
+  // aicc_planning #544 part 2 (2.1.3-beta.31, lane L16; text by lane L11b):
+  // seven more of Claude Code's options are taken in a config's extra CLI
+  // arguments, each checked, on every launch path and every system, so the
+  // tip names no platform (and no drive path); Claude Code's own, so it
+  // carries its mark.
+  {
+    id: 'tip.claude-extra-args',
+    category: 'sessions',
+    complexity: 'advanced',
+    priority: 22,
+    provider: 'claude',
+    variants: {
+      primary: {
+        shortText: 'Extra CLI arguments take seven checked options',
+        title: 'Claude Code Options in a Config',
+        body: 'A Claude Code config\'s **Extra CLI arguments** take, each spelled exactly and checked: `--mcp-config=<file>` (MCP servers beside the app\'s own), `--plugin-dir=<folder>` or `--plugin-dir-no-mcp=<folder>`, `--strict-mcp-config`, `--agent=<name>` (one of your agents), `--teammate-mode=in-process` and `--allow-dangerously-skip-permissions` (Bypass in the Shift+Tab cycle). Give a file or folder as its full path on the machine the session runs on, after the = sign.\n\nAny other option of Claude Code\'s is either left to you, such as `--verbose`, or refused with its own reason under the field: the app\'s own control where it has one, such as **Starting model** for `--model`, or a **Terminal only** tab for one like `--print`. `--setting-sources` and `--restricted` are refused for now, because the settings file the app gives every session would still carry what they leave out.\n\nPoint at a Claude Code tab to see the options it takes that change what it reads or may do.',
+        actionLabel: 'Got it',
+        focusHint: 'Session config -- Session startup, Extra CLI arguments',
       },
     },
   },

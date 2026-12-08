@@ -2,7 +2,7 @@ import { ipcMain, BrowserWindow, app } from 'electron'
 import { z } from 'zod'
 import { spawnPty, writePty, resizePty, killPty, getSshFlow, endSshRemoteDetailed, probeTmuxLive, holdsCodexLaunchLease, codexLaunchLeaseTaken, beginSpawnPreparation, isSessionWritable, isSessionLiveOrStarting, SSHOptions, SshEndTarget, getKeptCodexConversation, getKeptCodexConversationSource, codexRunEnded, codexConversationHeldElsewhere, endAgentRunsInFolder } from '../pty-manager'
 import type { CodexLaunch } from '../pty-manager'
-import { forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperLiveness } from '../remote-helper'
+import { forgetRemoteHelperTab, machineSystems, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperLiveness } from '../remote-helper'
 import { handOffAskQuestion, submitCliCommand, submitPrompt, type PromptButtonMode } from '../session-input'
 import { ensureHelpWorkspace, helpWorkspaceDir } from '../help-workspace'
 import { ASK_HELP_FOLDER_FAILED } from '../../shared/ask-conductor-provider'
@@ -35,6 +35,7 @@ import type { PtyIntegrityReport } from '../../shared/service-health'
 import type { SshRuntime, DetachedRemoteLiveness, HostPingResult, DetachedRemote, SshEndRemoteResult, SubmitTextResult, PromptButtonResult } from '../../shared/types'
 import { detachedDestinationAgrees, type SshDestinationSource } from '../../shared/detached-destination'
 import { remoteFolderRefusal, usualPathUserNameProblem } from '../../shared/remote-names'
+import { resolveRemoteOs, withResolvedRemoteOs, type MachineSystem } from '../../shared/remote-os'
 import { readDetachedRemotesRegistry } from '../session-state'
 import { pingHost } from '../host-ping'
 import { noteSessionSpawnForCanvas } from '../canvas/canvas-session-link'
@@ -47,13 +48,15 @@ import {
   PERMISSION_MODES,
   EXTRA_ARGS_MAX,
   EXTRA_ARGS_CHARSET_RE,
-  extraArgsRefineOk,
+  extraArgsBaseProblem,
+  claudeExtraArgsProblem,
   codexExtraArgsProblem,
   CODEX_MODEL_MAX,
   CODEX_MODEL_RE,
   CODEX_EFFORTS,
   CODEX_PRESETS,
 } from '../sanitize-restored-spawn-options'
+import { claudeLaunchHostOf, LEFT_OUT_LEAD } from '../../shared/extra-args-marks'
 import { startProfileStepsPending, startProfileStepsSettled } from '../account-profiles'
 import { scriptFoldersPending, awaitScriptFolders } from '../script-folders'
 import { claudeStartLookupPending, awaitClaudeStartLookup } from '../claude-start-lookup'
@@ -62,6 +65,7 @@ import { gsudoAnswerKept, gsudoLookAnswered } from '../gsudo-lookup'
 import { launchLookupsArmed } from '../launch-lookups-armed'
 import { spawnFoldersWantHardeningAhead, hardenSpawnFoldersAhead, SPAWN_FOLDERS_WAIT_MS } from '../spawn-folders-ahead'
 import { startSshProgramLookup } from '../ssh-program'
+import { dropResumeAtFreshStart } from '../fresh-conversation'
 
 /** SSH options as received from the renderer (no passwords — only configId) */
 interface RendererSSHOptions {
@@ -161,6 +165,11 @@ const sshSchema = z.object({
     shell: z.enum(['bash', 'sh']).optional(),
   }).optional(),
 }).superRefine((s, ctx) => {
+  // 2.1.3-beta.31 (plan step L10.2, planning #543): `remoteOs` here is the
+  // resolved one: the spawn handler lays Windows over a copy of the request
+  // for this check where the tab's machine was added as a Windows machine
+  // (shared/remote-os.ts withResolvedRemoteOs), so a config made in the New
+  // Session dialog, which names no Remote OS, gets the Windows rules there.
   const user = usualPathUserNameProblem(s.username, s.remoteOs === 'windows')
   if (user) ctx.addIssue({ code: 'custom', path: ['username'], message: `username has invalid characters: ${user}` })
   const folder = remoteFolderRefusal(s.remotePath, s.remoteOs === 'windows')
@@ -403,6 +412,10 @@ export const spawnOptionsSchema = z.object({
   // Task 9: per-config logging opt-out (DEFAULT-TRUE; only false disables).
   loggingEnabled: z.boolean().optional(),
   useResumePicker: z.boolean().optional(),
+  // planning #533 (plan D32): start a new conversation, resuming none. main
+  // reads it only through resumeUnlessFresh (fresh-conversation.ts), so it
+  // can only remove a resume, never add one.
+  freshConversation: z.boolean().optional(),
   legacyVersion: z.object({
     enabled: z.boolean(),
     version: z.string(),
@@ -484,17 +497,21 @@ export const spawnOptionsSchema = z.object({
   // already excluded), dropping `[` and `]` removes pathname expansion from
   // this hatch entirely. A literal bracket in a path is the cost; nothing in
   // an ordinary flag or path needs one.
-  // Cap, charset and refine are shared with the fail-open sanitizer (see the
+  // Cap, charset and rule are shared with the fail-open sanitizer (see the
   // permissionMode note above) — the collapse/trailing-backslash analysis
   // stays here, the values live in src/shared/extra-args.ts (re-exported by
   // sanitize-restored-spawn-options.ts), which the session dialog reads too.
+  // aicc_planning #544 part 2, review fix round (NIT): the words' rule (the
+  // backslash-collapsed match above, and everything else the table refuses)
+  // is the object's check below, which also sees the launch's permission
+  // mode and machine, so each refusal is ONE issue with its own reason; the
+  // field keeps the cap, the charset and the trailing backslash.
   extraArgs: z.string().max(EXTRA_ARGS_MAX).regex(EXTRA_ARGS_CHARSET_RE).refine(
-    // Collapse backslashes before matching -- see the note above. Also reject a
-    // trailing backslash outright: it turns the SSH launch line into a shell
-    // line continuation, which hangs the session on a `>` prompt waiting for
-    // input that never comes.
-    (v) => extraArgsRefineOk(v),
-    { message: 'extraArgs must not include an option the app sets (or one that changes the conversation, where or how it runs, its permission mode or the settings it reads), a word Claude reads as a command or as a server address, or a word that starts or ends with a comma, nor end in a backslash' },
+    // Reject a trailing backslash outright: it turns the SSH launch line into
+    // a shell line continuation, which hangs the session on a `>` prompt
+    // waiting for input that never comes.
+    (v) => !v.endsWith('\\'),
+    { message: 'extraArgs must not end in a backslash' },
   ).optional(),
   disableAutoMemory: z.boolean().optional(),
   enableCodexReview: z.boolean().optional(),
@@ -553,6 +570,18 @@ export const spawnOptionsSchema = z.object({
       message: 'codexOptions required when provider is "codex"',
       path: ['codexOptions'],
     })
+  }
+  // aicc_planning #544 part 2: the words' rule, against the kind of machine
+  // the launch runs on (a drive path is a folder of the session's own on a Mac or Linux
+  // machine: the request's remote OS here is the resolved one, as the spawn
+  // handler lays it over a copy for this check; this computer's own for a
+  // local launch). The same rule the dialog and the sanitizer apply. Only
+  // once the field's own checks passed (cap, charset, trailing backslash), so
+  // a refusal is one issue, with its own reason (review fix round, NIT).
+  if (opts && typeof opts.extraArgs === 'string' && extraArgsBaseProblem(opts.extraArgs) === null) {
+    const host = claudeLaunchHostOf(opts.ssh, process.platform, [])
+    const problem = claudeExtraArgsProblem(opts.extraArgs, { host })
+    if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, message: `extraArgs are refused: ${problem}`, path: ['extraArgs'] })
   }
   if (opts && opts.provider !== 'codex' && (opts.providerAccountId !== undefined || opts.acknowledgeRealmOnly !== undefined)) {
     ctx.addIssue({
@@ -757,7 +786,11 @@ function endTargetFromSavedConfig(configId: string, sessionId: string): SshEndTa
     runtime: s.runtime,
     sudoPassword: loadCredential(configId + '_sudo') ?? undefined,
     // A Windows host is cleaned up with the Windows command (no tmux there).
-    remoteOs: s.remoteOs,
+    // 2.1.3-beta.31 (plan step L10.2, planning #543): Windows too where the
+    // config names none and its machine was added as a Windows machine
+    // (shared/remote-os.ts), so a session left running there is not sent
+    // the POSIX clean-up.
+    remoteOs: resolveRemoteOs(s, machineSystems()),
   }
 }
 
@@ -866,6 +899,29 @@ function promptButtonMode(): PromptButtonMode {
   }
 }
 
+/** One pty:spawn call's own record: the one-at-a-time gate's ticket and
+ *  whether the call reached pty-manager's spawn (P3.13), and the note for a
+ *  Claude Code session's saved extra CLI arguments a start left out
+ *  (aicc_planning #544 part 2, S34). */
+interface SpawnClaim { ticket?: ConfigLaunchTicket; spawnCalled?: boolean; extraArgsLeftOut?: string }
+
+/**
+ * aicc_planning #544 part 2 (S34; review fix round, MAJOR): a start that left
+ * a session's saved extra CLI arguments out (the restore step drops what the
+ * rule refuses, on every spawn; `extraArgs` is the Claude Code field) says so
+ * in its answer, with the rule's own reason after LEFT_OUT_LEAD, for a Claude
+ * Code tab to show once in the launch-note place above its terminal (the
+ * owner's rule: a fallback says why on screen, not only in the log). Only an
+ * answer that started something carries it: one that started nothing says
+ * its own refusal.
+ */
+export function withExtraArgsLeftOut<R>(result: R, note: string | undefined): R | { started: true; extraArgsLeftOut: string } {
+  if (!note) return result
+  if (result === undefined || result === null) return { started: true as const, extraArgsLeftOut: note }
+  if (typeof result === 'object' && (result as { started?: unknown }).started === true) return { ...(result as object), extraArgsLeftOut: note } as R
+  return result
+}
+
 export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void {
   // 2.1.3-beta.9 (planning #310, item 5): on Windows, ssh.exe is looked for
   // off the event loop from here on: now, every SSH_PROGRAM_RECHECK_MS, after
@@ -957,7 +1013,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   // registered below discards the ticket when the call ends, so a spawn that
   // throws or returns early leaves nothing pending, unless pty-manager already
   // holds the session (see there).
-  const spawnSession = async (sessionId: string, claim: { ticket?: ConfigLaunchTicket; spawnCalled?: boolean }, options?: {
+  const spawnSession = async (sessionId: string, claim: SpawnClaim, options?: {
     cwd?: string
     cols?: number
     rows?: number
@@ -987,6 +1043,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     isAsk?: boolean
     loggingEnabled?: boolean
     useResumePicker?: boolean
+    /** planning #533 (plan D32): start a new conversation; resume none. */
+    freshConversation?: boolean
     legacyVersion?: { enabled: boolean; version: string }
     agentsConfig?: Array<{ name: string; description: string; prompt: string; model?: string; tools?: string[] }>
     // Widened to string — the Zod schema's charset guard is the real contract.
@@ -1012,16 +1070,48 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
      *  the renderer sent and built below from the accounts service. */
     codexLaunch?: CodexLaunch
   }) => {
+    // 2.1.3-beta.31 (plan step L10.2, planning #543; decision D11): the
+    // remote OS of an SSH spawn is its config's own Windows, else Windows
+    // where its machine was added as a Windows machine, else the config's
+    // own value (shared/remote-os.ts). Nothing in the app sets a config's
+    // Remote OS, so a config made in the New Session dialog names none. The
+    // added machines are read once for this spawn, and only for an SSH one.
+    let systems: MachineSystem[] | undefined
+    const systemsNow = (): MachineSystem[] => (systems ??= machineSystems())
+    // The door's folder and user-name rules (sshSchema's superRefine) read
+    // the request's own value, so the resolved one is laid over a copy of
+    // the request for that check. The request itself goes on as sent: the
+    // one-at-a-time rule below compares a partner terminal's block with the
+    // one its session was started with, as the renderer sent both. Read
+    // before the repair below (which never touches `ssh`, and keeps its
+    // object), as the extra CLI arguments' rule reads the machine too.
+    const doorSsh = options?.ssh ? withResolvedRemoteOs(options.ssh, systemsNow()) : undefined
     // #397 Group 5: repair persisted fields fail-open BEFORE the strict parse, so a
     // corrupt session-state.json cannot abort the whole spawn (the session never
     // launched). Dropped/floored values never reach the shell; the rest still parses.
-    options = sanitizeRestoredSpawnOptions(options, logInfo)
+    // aicc_planning #544 part 2, review fix round: the extra CLI arguments are
+    // read against the kind of machine the launch runs on (the resolved remote
+    // OS, or this computer's), and a start that leaves them out says why (S34;
+    // the handler below adds it to the answer). `extraArgs` is the Claude Code
+    // field, so only a Claude Code tab shows it; a Terminal only tab never
+    // runs it, so it is not said there.
+    const runsAgent = options?.shellOnly !== true
+    options = sanitizeRestoredSpawnOptions(options, logInfo, {
+      host: claudeLaunchHostOf(doorSsh, process.platform, []),
+      extraArgsLeftOut: (why) => { if (runsAgent) claim.extraArgsLeftOut = `${LEFT_OUT_LEAD} ${why}` },
+    })
     try {
       sessionIdSchema.parse(sessionId)
-      spawnOptionsSchema.parse(options)
+      spawnOptionsSchema.parse(doorSsh !== options?.ssh ? { ...options, ssh: doorSsh } : options)
     } catch (err) {
       throw new Error(`Invalid parameters: ${err instanceof Error ? err.message : String(err)}`)
     }
+    // planning #533 (L5.2; plan D32): a start that asks for a new conversation
+    // lets go of the conversation the tab was on HERE, before the provider rule,
+    // the one-at-a-time rule or anything else can refuse it, so a refused start
+    // leaves nothing for a later plain Restart to carry on with. It only ever
+    // removes what main keeps for the tab (fresh-conversation.ts).
+    dropResumeAtFreshStart(sessionId, options)
     // P3.8 round 1 (J2): a Codex session starts on an effort its model runs.
     // A saved config launched from the list skips the dialog that drops one
     // it cannot run, so the launch drops it too: the model's own default then
@@ -1245,12 +1335,18 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         // already gone before it could be loaded here — no extra guard at this read.
         const password = loadCredential(options.configId) ?? undefined
         const sudoPassword = plainShell ? undefined : loadCredential(options.configId + '_sudo') ?? undefined
-        const sshWithCreds: SSHOptions = { ...bound.ssh, password, sudoPassword }
+        // 2.1.3-beta.31 (plan step L10.2): the bound block is rebuilt from
+        // the saved config and copies its Remote OS (spawn-credential-binding.ts),
+        // so the resolved one is laid over it again. From here the usual
+        // path's setup pick, its folder refusal, the tmux rule, the partner
+        // folder and a live session's End follow it without edits.
+        const sshWithCreds: SSHOptions = { ...withResolvedRemoteOs(bound.ssh, systemsNow()), password, sudoPassword }
         resolvedOptions = { ...resolvedOptions, ssh: sshWithCreds }
       } else if (options?.ssh) {
         // No configId: nothing is loaded from the keychain, so there is no stored
-        // secret to misdirect. Runs unbound with no credentials, as before.
-        const sshNoCreds: SSHOptions = { ...options.ssh, password: undefined, sudoPassword: undefined }
+        // secret to misdirect. Runs unbound with no credentials, as before,
+        // with the remote OS the door checked it by (2.1.3-beta.31, L10.2).
+        const sshNoCreds: SSHOptions = { ...withResolvedRemoteOs(options.ssh, systemsNow()), password: undefined, sudoPassword: undefined }
         resolvedOptions = { ...resolvedOptions, ssh: sshNoCreds }
       }
 
@@ -1393,8 +1489,10 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         // its previous process has ended (carryForRespawn). Only when the
         // launch resumes the kept conversation (pty-manager's rule): one
         // that names its own (a restored tab) or opens the picker has none
-        // to carry.
-        if (!options?.resume && !options?.useResumePicker) carry = await carryForRespawn(sessionId, prepared.lease.accountId, service, () => !preparation || preparation.current)
+        // to carry. planning #533 (plan D32): nor does one that starts a new
+        // conversation (freshConversation): nothing is copied into the
+        // other account.
+        if (!options?.resume && !options?.useResumePicker && options?.freshConversation !== true) carry = await carryForRespawn(sessionId, prepared.lease.accountId, service, () => !preparation || preparation.current)
         if (carry?.fresh) resolvedOptions = { ...resolvedOptions, codexLaunch: { ...resolvedOptions!.codexLaunch!, freshConversation: true } }
         // P3.10 round 4 (P1): a local launch waits, bounded, for the hook
         // folders (prepared asynchronously; a no-op while ready), so a tab
@@ -1608,9 +1706,12 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   }
 
   ipcMain.handle('pty:spawn', async (_event, sessionId: string, options?: Parameters<typeof spawnSession>[2]) => {
-    const claim: { ticket?: ConfigLaunchTicket; spawnCalled?: boolean } = {}
+    const claim: SpawnClaim = {}
     try {
-      return await spawnSession(sessionId, claim, options)
+      // aicc_planning #544 part 2 (S34): only a spawn pty-manager took says
+      // its saved arguments were left out.
+      const result = await spawnSession(sessionId, claim, options)
+      return withExtraArgsLeftOut(result, claim.spawnCalled ? claim.extraArgsLeftOut : undefined)
     } finally {
       // P3.13 (round 3): a ticket still pending now belongs to a spawn that
       // pty-manager did not take (it threw, or returned early). Forget it. A

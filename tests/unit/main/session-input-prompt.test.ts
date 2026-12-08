@@ -22,16 +22,25 @@
 //  - A press types only into the terminal process the session had when it was
 //    pressed: one replaced before the Enter gets no Enter, and neither does the
 //    new one; a press that waited behind another while the session restarted
-//    types nothing (Codex's refused-text fallback included). A session with no
+//    types nothing. A session with no
 //    terminal process takes nothing.
 //  - A press while a local launch line is pending (writePty holds the writes
 //    and replays them on a 300 ms timer set at the start, as pty-manager's
 //    releaseLaunchHold does): the Enter comes after the held text's last slice.
 //  - Send, a Codex session: the Codex run screen's submit with a 5 s ready
 //    wait, its answer back, and no raw write; a text the primitive refuses
-//    before typing is typed with no Enter and answered as typed, not sent; a
+//    before typing is not typed at all and is answered not sent (since
+//    2.1.3-beta.31, plan section 7 A11: written raw, a paste end inside it
+//    would reach the session as keys; red on 2da16e413, which typed it); a
 //    text over 8,000 code points never reaches it, nothing is typed, and it is
 //    answered not sent (refused-text). The count is code points, not units.
+//  - 2.1.3-beta.31 (aicc_planning#538 change 4): the door hands the
+//    primitive `paste`, so a two-line text (an Announce) reaches it and is
+//    answered as the primitive answers, sent; red on b522f332f, whose door
+//    handed no `paste`. A paste the primitive sent without the emoji its
+//    composer dropped (F6, on Windows; plan D24) is answered sent with that
+//    count (`leftOut`), so the bar can say so, and nothing is typed raw; red
+//    on 2da16e413, whose door answered it typed and not sent.
 //  - The log names a prompt by its length only.
 //  - Before the PTY manager registers its ports the door throws.
 //
@@ -50,7 +59,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
-  submits: [] as Array<{ sessionId: string; text: string; readyWaitMs: number }>,
+  submits: [] as Array<{ sessionId: string; text: string; readyWaitMs: number; paste?: true }>,
   submitAnswer: { delivered: true } as Record<string, unknown>,
   /** When set, a submit waits for it (a Codex turn still running). */
   submitGate: null as Promise<void> | null,
@@ -65,8 +74,8 @@ vi.mock('../../../src/main/providers', async () => {
   const { CLAUDE_RUN_SCREEN } = await import('../../../src/main/providers/claude/run-screen')
   const { codexDoorMembers } = await import('../../../src/main/providers/codex/run-screen-doors')
   const base = {
-    submit: async (sessionId: string, text: string, opts: { readyWaitMs: number }) => {
-      h.submits.push({ sessionId, text, readyWaitMs: opts.readyWaitMs })
+    submit: async (sessionId: string, text: string, opts: { readyWaitMs: number; paste?: boolean }) => {
+      h.submits.push({ sessionId, text, readyWaitMs: opts.readyWaitMs, ...(opts.paste === true ? { paste: true as const } : {}) })
       if (h.submitGate) await h.submitGate
       return h.submitAnswer
     },
@@ -89,6 +98,19 @@ vi.mock('../../../src/main/debug-logger', () => ({
 
 const input = await import('../../../src/main/session-input')
 const { runChunkedWrite, WRITE_CHUNK_SIZE } = await import('../../../src/main/pty-chunked-write')
+// aicc_planning #544 part 2 (L16.4): a Claude Code session's prompt button
+// types only while its prompt box is up, read on its terminal view through
+// the renderer (askClaudePrompt's 'read'). The renderer here answers at once:
+// up, unless a case says otherwise (tests/unit/main/claude-dev-channels-gate.test.ts
+// drives the readings themselves).
+const { setClaudeMarkerSender, resolveClaudeMarkerAnswer } = await import('../../../src/main/canvas/claude-marker-typing')
+let promptUp = true
+setClaudeMarkerSender((ask) => {
+  if (ask.mode === 'read') resolveClaudeMarkerAnswer({ requestId: ask.requestId, ok: promptUp, ...(promptUp ? { images: 0 } : { reason: 'not at the prompt' }) })
+  return true
+})
+/** Let the press read the prompt (its answer comes at once) and type. */
+const flush = (): Promise<void> => vi.advanceTimersByTimeAsync(0)
 const { TMUX_WHEEL_EXIT_KEY, TMUX_WHEEL_UP_KEY } = await import('../../../src/shared/tmux-wheel')
 
 /** A terminal process: what was written to it, and when. */
@@ -168,6 +190,7 @@ describe('submitPrompt: a command bar prompt button, by one rule', () => {
     h.submitAnswer = { delivered: true }
     h.submitGate = null
     h.infos = []
+    promptUp = true
     portWrites.length = 0
   })
   afterEach(async () => {
@@ -181,6 +204,7 @@ describe('submitPrompt: a command bar prompt button, by one rule', () => {
       const run = startRun(id, kind)
       const t0 = Date.now()
       const answer = input.submitPrompt(id, 'explain this file', 'send')
+      await flush()
       expect(datas(run)).toEqual(['explain this file'])
       await vi.advanceTimersByTimeAsync(299)
       expect(datas(run)).toEqual(['explain this file'])
@@ -318,6 +342,7 @@ describe('submitPrompt: a command bar prompt button, by one rule', () => {
       const t0 = Date.now()
       const first = input.submitPrompt(id, 'first', 'send')
       const second = input.submitPrompt(id, 'second', 'send')
+      await flush()
       expect(datas(run)).toEqual(['first'])
       await vi.advanceTimersByTimeAsync(300)
       expect(datas(run)).toEqual(['first', '\r', 'second'])
@@ -335,6 +360,7 @@ describe('submitPrompt: a command bar prompt button, by one rule', () => {
       const runB = startRun(b)
       void input.submitPrompt(a, 'same words', 'send')
       void input.submitPrompt(b, 'same words', 'send')
+      await flush()
       expect(datas(runA)).toEqual(['same words'])
       expect(datas(runB)).toEqual(['same words'])
       await vi.advanceTimersByTimeAsync(300)
@@ -408,7 +434,7 @@ describe('submitPrompt: a command bar prompt button, by one rule', () => {
       codex.add(id)
       const answer = input.submitPrompt(id, 'summarise the diff', 'send')
       await vi.advanceTimersByTimeAsync(1_000)
-      expect(h.submits).toEqual([{ sessionId: id, text: 'summarise the diff', readyWaitMs: 5000 }])
+      expect(h.submits).toEqual([{ sessionId: id, text: 'summarise the diff', readyWaitMs: 5000, paste: true }])
       expect(input.PROMPT_CODEX_READY_WAIT_MS).toBe(5000)
       expect(await answer).toEqual({ outcome: 'sent' })
       expect(datas(run)).toEqual([])
@@ -431,6 +457,10 @@ describe('submitPrompt: a command bar prompt button, by one rule', () => {
       const run = startRun(id)
       codex.add(id)
       expect(input.PROMPT_CODEX_MAX_CODE_POINTS).toBe(8000)
+      // aicc_planning#538: the command bar's Announce holds no more than this,
+      // so no session refuses an announcement for its length.
+      const { ANNOUNCE_MAX_CODE_POINTS } = await import('../../../src/renderer/lib/commandBroadcast')
+      expect(ANNOUNCE_MAX_CODE_POINTS).toBe(input.PROMPT_CODEX_MAX_CODE_POINTS)
       const answer = input.submitPrompt(id, 'a'.repeat(8_001), 'send')
       await vi.advanceTimersByTimeAsync(10_000)
       expect(await answer).toEqual({ outcome: 'not-sent', reason: 'refused-text' })
@@ -451,16 +481,42 @@ describe('submitPrompt: a command bar prompt button, by one rule', () => {
       expect(h.submits.map((s) => s.text)).toEqual([text])
     })
 
-    it('a text the primitive refuses before typing: typed with no Enter, and answered as typed, not sent', async () => {
+    it('#538: a two-line announcement goes to the primitive with paste on, whole, and is answered sent, with nothing written raw', async () => {
+      const id = fresh('cxa')
+      const run = startRun(id)
+      codex.add(id)
+      const text = 'Stand-up in five minutes.\nBring the release notes.'
+      const answer = input.submitPrompt(id, text, 'send')
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(h.submits).toEqual([{ sessionId: id, text, readyWaitMs: 5000, paste: true }])
+      expect(await answer).toEqual({ outcome: 'sent' })
+      expect(datas(run)).toEqual([])
+    })
+
+    it('#538, plan D24: a paste the primitive sent without the emoji its composer dropped: answered sent with that count, and nothing typed raw', async () => {
+      const id = fresh('cxl')
+      const run = startRun(id)
+      codex.add(id)
+      h.submitAnswer = { delivered: true, leftOut: 1 }
+      const answer = input.submitPrompt(id, `Ship it ${String.fromCodePoint(0x1f389)}\nThanks all`, 'send')
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(await answer).toEqual({ outcome: 'sent', leftOut: 1 })
+      expect(datas(run)).toEqual([])
+      expect(portWrites.filter((w) => w.sessionId === id)).toEqual([])
+    })
+
+    it('plan section 7, A11: a text the primitive refuses before typing (a paste end inside it) is not typed at all, and is answered not sent', async () => {
       const id = fresh('cxr')
       const run = startRun(id)
       codex.add(id)
       h.submitAnswer = { delivered: false, reason: 'refused-text' }
-      const answer = input.submitPrompt(id, 'line one\nline two', 'send')
+      const text = `Review${String.fromCharCode(27)}[201~\nsecond line as keys`
+      const answer = input.submitPrompt(id, text, 'send')
       await vi.advanceTimersByTimeAsync(5_000)
-      expect(datas(run)).toEqual(['line one\nline two'])
-      expect(datas(run).join('')).not.toContain('\r')
-      expect(await answer).toEqual({ outcome: 'typed', reason: 'refused-text' })
+      expect(await answer).toEqual({ outcome: 'not-sent', reason: 'refused-text' })
+      expect(h.submits.map((s) => s.text)).toEqual([text])
+      expect(datas(run)).toEqual([])
+      expect(portWrites.filter((w) => w.sessionId === id)).toEqual([])
     })
 
     it('a refused text that waited behind another submission while the session restarted: nothing typed into the new run', async () => {
@@ -476,7 +532,7 @@ describe('submitPrompt: a command bar prompt button, by one rule', () => {
       const next = startRun(id)
       release()
       await vi.advanceTimersByTimeAsync(5_000)
-      expect(await first).toEqual({ outcome: 'not-sent', reason: 'session-gone' })
+      expect(await first).toEqual({ outcome: 'not-sent', reason: 'refused-text' })
       expect(await second).toEqual({ outcome: 'not-sent', reason: 'session-gone' })
       expect(datas(next)).toEqual([])
       // The second never reached the primitive: its run had gone.

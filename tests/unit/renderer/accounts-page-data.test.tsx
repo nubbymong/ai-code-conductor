@@ -13,6 +13,13 @@
 // every meter reads what is USED; #510: the groups are In use, Not in use and
 // Not usable now. Added for the page: each profile's claude.ai session and
 // sign-in flow are read once (accountWeb.webStatus, a local read).
+// 2.1.3-beta.31 (nubbymong/aicc_planning#534): the page is a dashboard. These
+// open it on the All context (every line, every group; #510's "Not in use" is
+// "Available"); a line's details are the right bar (a single account's open
+// by themselves); its rare actions the "..." there; the sort and the provider
+// filter are gone (the contexts and the overview's tiles took their place),
+// and so is the "Most room now" line (Available is in room order, and each
+// tile says how many are available now).
 import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
@@ -77,14 +84,19 @@ Object.defineProperty(window, 'electronAPI', {
 const { AccountsRoute } = await import('../../../src/renderer/components/accounts/AccountsRoute')
 const { FOCUS_REFRESH_MS, SETTLE_CAP_MS, HELD_REREAD_MS, LOAD_ERROR_LINE, WEB_SIGN_IN_POLL_MS, forgetAccountsPageData, useAccountsPageData } = await import('../../../src/renderer/components/accounts/useAccountsPageData')
 const { useCodexWebStore } = await import('../../../src/renderer/stores/codexWebStore')
-const { resetAccountsPageMemory, ACCOUNTS_RENEWAL_LINE } = await import('../../../src/renderer/components/accounts/AccountsPage')
+const { resetAccountsPageMemory } = await import('../../../src/renderer/components/accounts/AccountsPage')
 const { CLAUDE_OFF_USAGE_LINE } = await import('../../../src/renderer/components/accounts/usage-parts')
-const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
-const { noBreakHyphens } = await import('../../../src/renderer/components/settings/accounts/accounts-ui')
+const settingsModule = await import('../../../src/renderer/stores/settingsStore')
+const { useSettingsStore } = settingsModule
+/** The app's defaults, with the page on the All context. */
+const DEFAULT_SETTINGS = { ...settingsModule.DEFAULT_SETTINGS, accountContext: { kind: 'all' as const } }
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { choiceSettings } = await import('../../../src/renderer/onboarding/provider-choice')
 const { TabOnScreen } = await import('../../../src/renderer/stores/paneOcclusionStore')
+const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+/** A live tab on this computer running on a Claude Code profile. */
+const localTab = (id: string, profileId: string) => ({ id, label: id, sessionType: 'local', provider: 'claude', profileId, status: 'idle', createdAt: 0, workingDirectory: '', model: '', color: '' })
 
 const profile = (id: string, over: Partial<AccountProfile> = {}): AccountProfile => ({ id, name: id, accountEmail: `${id}@example.com`, createdAt: 0, ...over })
 /** A reading: `percent` of the 5h window USED (the line shows it as used, #507). */
@@ -108,19 +120,23 @@ const rows = () => all('accounts-row')
 /** The lines whose meters still animate (no reading yet, still streaming). */
 const loading = () => all('accounts-meters-pending').filter((m) => m.closest('[data-testid="accounts-row"]'))
 const rowOf = (key: string) => rows().find((r) => r.dataset.accountKey === key)!
+/** A marker on the lines alone, not in the details bar. */
+const onLines = (testId: string) => all(testId).filter((m) => m.closest('[data-testid="accounts-row"]'))
 /** The lines' keys in the order the page draws them. */
 const order = () => rows().map((r) => r.dataset.accountKey)
 const bandIds = () => Array.from(container.querySelectorAll('section[data-testid^="accounts-band-"]')).map((b) => b.getAttribute('data-testid'))
 const bandKeys = (id: string) => Array.from(one(`accounts-band-${id}`)?.querySelectorAll('[data-testid="accounts-row"]') ?? []).map((r) => (r as HTMLElement).dataset.accountKey)
-const summary = () => one('accounts-summary')?.textContent ?? null
 const flush = async () => { await act(async () => { await Promise.resolve(); await Promise.resolve() }) }
 const click = async (el: Element | null) => { await act(async () => { (el as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true })) }) }
 /** The page's quiet re-read of main's figures comes round (fake setInterval). */
 const reread = async () => { await act(async () => { vi.advanceTimersByTime(HELD_REREAD_MS) }); await flush() }
 /** Picks a line's menu item (the menu is portalled onto document.body). */
+/** The rare actions: since 2.1.3-beta.31 (#534) the "..." at the top of the
+ *  right bar's details, opened by a click on the line. */
 async function pickMenu(row: Element, key: string) {
-  await click(row.querySelector('[data-testid="accounts-menu"]'))
-  await click(document.body.querySelector(`[data-testid="accounts-menu-${key}"]`))
+  if ((row as HTMLElement).dataset.selected !== 'true') await click(row)
+  await click(document.body.querySelector('[data-testid="accounts-bar-menu"]'))
+  await click(document.body.querySelector(`[data-testid="accounts-bar-menu-${key}"]`))
 }
 
 beforeEach(() => {
@@ -155,8 +171,7 @@ describe('the Accounts page: every line at once, meters animating until each rea
     // Before any result: every line, named, each with animating meters.
     expect(rows()).toHaveLength(3)
     expect(loading()).toHaveLength(3)
-    expect(container.textContent).toContain('a@example.com')
-    expect(container.textContent).toContain('c@example.com')
+    expect(all('accounts-line-name').map((n) => n.textContent)).toEqual(['a', 'b', 'c'])
     expect(one('pf-context')?.textContent).toBe('3 accounts')
 
     // Stream the first account: its meters fill, the other two keep animating.
@@ -184,11 +199,13 @@ describe('the Accounts page: every line at once, meters animating until each rea
     expect(skeletons()).toHaveLength(0)
     expect(rows()).toHaveLength(1)
     expect(loading()).toHaveLength(1)
-    // A single account is open by itself, though the list came after the
-    // first drawing; once the user closes it, it stays closed.
-    expect(rows()[0].dataset.open).toBe('true')
-    await click(one('accounts-row-toggle'))
-    expect(rows()[0].dataset.open).toBeUndefined()
+    // A single account's details open by themselves, though the list came
+    // after the first drawing; once the user closes them, they stay closed.
+    expect(rows()[0].dataset.selected).toBe('true')
+    expect(one('accounts-bar-host')).not.toBeNull()
+    await click(one('accounts-bar-close'))
+    expect(rows()[0].dataset.selected).toBe('false')
+    expect(one('accounts-bar-host')).toBeNull()
     latest().done()
   })
 
@@ -304,17 +321,18 @@ describe('the Accounts page: every line at once, meters animating until each rea
     await flush()
     expect(loading()).toHaveLength(0)
     expect(container.textContent).toContain('33% used')
-    expect(all('accounts-unavailable')).toHaveLength(1)
+    expect(onLines('accounts-unavailable')).toHaveLength(1)
     // #509: a Claude Code line has nothing to read again; the page does it.
-    await click(rowOf('claude:b').querySelector('[data-testid="accounts-menu"]'))
-    expect(document.body.querySelector('[data-testid="accounts-menu-read-again"]')).toBeNull()
-    await click(rowOf('claude:b').querySelector('[data-testid="accounts-menu"]'))
+    await click(rowOf('claude:b'))
+    await click(one('accounts-bar-menu'))
+    expect(document.body.querySelector('[data-testid="accounts-bar-menu-read-again"]')).toBeNull()
+    await click(one('accounts-bar-menu'))
 
     await reread()
     latest().emit(usage('b', 44)); latest().done(); await flush()
     expect(fetchOne).not.toHaveBeenCalled()
     expect(container.textContent).toContain('44% used')
-    expect(all('accounts-unavailable')).toHaveLength(0)
+    expect(onLines('accounts-unavailable')).toHaveLength(0)
   })
 
   it('the line menu: "Sign in again now" opens the sign-in for that account and goes to the sessions', async () => {
@@ -335,8 +353,9 @@ describe('the Accounts page: every line at once, meters animating until each rea
     const dup = { kind: 'duplicate' as const, account: 'shared@example.com', profileIds: ['b'] }
     latest().emit({ ...usage('a', 0), status: 'needs-login', buckets: [], detail: 'duplicate account', signInProblem: dup })
     latest().emit(usage('b', 30)); latest().done(); await flush()
-    const a = rowOf('claude:a')
-    expect(one('accounts-sign-in-cell', a)?.textContent).toContain('Same as Work')
+    await click(rowOf('claude:a'))
+    const a = one('accounts-bar-host')!
+    expect(one('accounts-bar-sign-in', a)?.textContent).toContain('Same as Work')
     await click(one('accounts-signin-action', a)!.querySelector('button'))
     expect(reauth).toHaveBeenCalledWith({ id: 'a', name: 'a' }, expect.any(Function), dup)
   })
@@ -391,8 +410,8 @@ describe('the first opening draws each line from its last known reading (aicc_pl
     expect(lastKnown).toHaveBeenCalledTimes(1)
     expect(container.textContent).toContain('30% used')
     expect(loading().map((m) => m.closest<HTMLElement>('[data-testid="accounts-row"]')!.dataset.accountKey)).toEqual(['claude:b'])
-    await click(one('accounts-row-toggle', rowOf('claude:a')))
-    expect(one('accounts-open', rowOf('claude:a'))?.textContent).toContain('Updated 3 h ago')
+    await click(rowOf('claude:a'))
+    expect(one('accounts-bar-usage')?.textContent).toContain('3 h ago')
     latest().emit(usage('a', 10)); await flush()
     expect(container.textContent).toContain('10% used')
     expect(container.textContent).not.toContain('30% used')
@@ -453,13 +472,11 @@ describe('settle, then place (aicc_planning#445, #510)', () => {
     await flush()
     expect(order()).toEqual(['claude:a', 'claude:b', 'claude:c'])
     expect(bandIds()).toEqual([])
-    expect(summary()).toBe('Reading each account’s usage…')
 
     latest().done(); await flush()
     expect(order()).toEqual(['claude:c', 'claude:b', 'claude:a'])
     expect(bandIds()).toEqual(['accounts-band-free'])
     expect(one('accounts-band-count', one('accounts-band-free')!)?.textContent).toBe('3 · free to start on, most room first')
-    expect(summary()).toBe('Most room now: c, 10% of 5h used.')
   })
 
   // #509: a quiet re-read does not unsettle the page: no "Reading" line, and
@@ -473,7 +490,6 @@ describe('settle, then place (aicc_planning#445, #510)', () => {
     expect(order()).toEqual(['claude:c', 'claude:b', 'claude:a'])
 
     await reread()
-    expect(summary()).toBe('Most room now: c, 10% of 5h used.')
     latest().emit(usage('a', 0)); latest().emit(usage('b', 60)); latest().emit(usage('c', 100))
     await flush()
     expect(order()).toEqual(['claude:a', 'claude:b', 'claude:c'])
@@ -482,7 +498,10 @@ describe('settle, then place (aicc_planning#445, #510)', () => {
     latest().done()
   })
 
-  it('every state lands in its group: In use (used up or not), Not in use, and Not usable now', async () => {
+  it('every state lands in its group: In use (used up or not), Available, and Not usable now', async () => {
+    // In use is a session running on it (#534: the merged count, the pill's):
+    // here a tab on this computer on each of the two.
+    useSessionStore.setState({ sessions: [localTab('t-live', 'live'), localTab('t-liveOut', 'liveOut')] } as never)
     const soon = new Date(Date.now() + 3_600_000).toISOString()
     const fiveOut = { key: 'session:', label: '5h', group: 'session', percent: 100, resetsAt: soon, severity: 'normal' as const }
     list.mockResolvedValue([profile('ok'), profile('low'), profile('live'), profile('liveOut'), profile('out'), profile('gone'), profile('parked', { active: false })])
@@ -499,8 +518,56 @@ describe('settle, then place (aicc_planning#445, #510)', () => {
     expect(bandKeys('in-use')).toEqual(['claude:live', 'claude:liveOut'])
     expect(bandKeys('free')).toEqual(['claude:ok', 'claude:low'])
     expect(bandKeys('not')).toEqual(['claude:out', 'claude:gone', 'claude:parked'])
-    expect(all('accounts-band-title').map((t) => t.textContent)).toEqual(['In use', 'Not in use', 'Not usable now'])
-    expect(summary()).toBe('Most room now: ok, 10% of 5h used.')
+    expect(all('accounts-band-title').map((t) => t.textContent)).toEqual(['In use', 'Available', 'Not usable now'])
+    useSessionStore.setState({ sessions: [] } as never)
+  })
+})
+
+// An account used only over SSH (2.1.3-beta.31 L2 fix round, review MAJOR):
+// the page names accounts for this computer's tabs only, so an SSH tab takes
+// the account the app's record names for it (accounts.sessions). Its pill,
+// its band, its tile and the bar's Running list agree; and a reading that
+// says a session is open, with none the app knows of, is not In use.
+describe('an account used only over SSH: every count agrees', () => {
+  const api = (window as unknown as { electronAPI: Record<string, unknown> }).electronAPI
+  afterEach(() => { delete api.accounts; useSessionStore.setState({ sessions: [] } as never) })
+  const withRecord = (entries: unknown[]) => {
+    api.accounts = { sessions: vi.fn(async () => entries), usageHistory: vi.fn(async () => []), setThrowaway: vi.fn(async () => ({ ok: true })) }
+  }
+
+  it("the SSH tab is its pill, its In use band, its tile's count and its line in the bar's Running list", async () => {
+    withRecord([{ sessionId: 'ssh-1', providerId: 'claude', accountId: 'remote', title: 'deploy', overSsh: true }])
+    useSessionStore.setState({ sessions: [{ ...localTab('ssh-1', 'remote'), label: 'deploy', sessionType: 'ssh', profileId: undefined }] } as never)
+    list.mockResolvedValue([profile('here'), profile('remote')])
+    await mount()
+    latest().emit(usage('here', 10, 20))
+    latest().emit({ ...usage('remote', 10, 20), inSession: true, sessionReading: true })
+    latest().done(); await flush()
+    expect(bandKeys('in-use')).toEqual(['claude:remote'])
+    expect(bandKeys('free')).toEqual(['claude:here'])
+    expect(one('accounts-line-pill', rowOf('claude:remote'))?.textContent).toBe('1')
+    expect(one('accounts-tile-claude-available')?.textContent).toBe('1 available now')
+    await click(rowOf('claude:remote'))
+    const running = all('accounts-bar-session')
+    expect(running).toHaveLength(1)
+    expect(running[0].textContent).toContain('deploy')
+    expect(one('accounts-bar-session-machine', running[0])?.textContent).toBe('Over SSH')
+  })
+
+  it('a reading that says a session is open, with no session the app knows of, is Available with no pill', async () => {
+    withRecord([])
+    list.mockResolvedValue([profile('here'), profile('remote')])
+    await mount()
+    latest().emit(usage('here', 10, 20))
+    latest().emit({ ...usage('remote', 10, 20), inSession: true, sessionReading: true })
+    latest().done(); await flush()
+    expect(bandKeys('in-use')).toEqual([])
+    expect(bandKeys('free')).toEqual(['claude:here', 'claude:remote'])
+    expect(one('accounts-line-pill', rowOf('claude:remote'))).toBeNull()
+    expect(one('accounts-tile-claude-available')?.textContent).toBe('2 available now')
+    await click(rowOf('claude:remote'))
+    expect(all('accounts-bar-session')).toHaveLength(0)
+    expect(one('accounts-bar-running')?.textContent).toContain('No session runs on it now.')
   })
 })
 
@@ -535,138 +602,9 @@ describe('a stream that never ends (aicc_planning#445, review F8)', () => {
   })
 })
 
-describe('the sort and the provider filter, kept per viewer (aicc_planning#445)', () => {
-  it('the sort applies at once and is saved; the page opens on the saved sort', async () => {
-    list.mockResolvedValue([profile('a'), profile('b')])
-    await mount()
-    latest().emit(usage('a', 10, 90)); latest().emit(usage('b', 60, 20)); latest().done()
-    await flush()
-    expect(order()).toEqual(['claude:a', 'claude:b'])
-    expect(one('accounts-sort-5h')?.getAttribute('aria-pressed')).toBe('true')
-
-    await click(one('accounts-sort-weekly'))
-    await flush()
-    expect(order()).toEqual(['claude:b', 'claude:a'])
-    expect(one('accounts-sort-weekly')?.getAttribute('aria-pressed')).toBe('true')
-    expect(useSettingsStore.getState().settings.accountUsageSort).toBe('weekly')
-    expect(configSave).toHaveBeenCalledWith('settings', expect.objectContaining({ accountUsageSort: 'weekly' }))
-    // The weekly meter is the medium-weight one now.
-    expect(rows()[0].querySelector('[data-testid="accounts-window-label"].font-medium')?.textContent).toContain('Weekly')
-
-    await click(one('accounts-sort-name'))
-    await flush()
-    expect(order()).toEqual(['claude:a', 'claude:b'])
-    expect(bandIds()).toEqual(['accounts-band-free'])
-    expect(one('accounts-band-count', one('accounts-band-free')!)?.textContent).toBe('2 · free to start on, A to Z')
-    expect(configSave).toHaveBeenLastCalledWith('settings', expect.objectContaining({ accountUsageSort: 'name' }))
-  })
-
-  it('a saved sort is read back when the page opens', async () => {
-    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, accountUsageSort: 'weekly' }, isLoaded: true })
-    list.mockResolvedValue([profile('a'), profile('b')])
-    await mount()
-    latest().emit(usage('a', 10, 90)); latest().emit(usage('b', 60, 20)); latest().done()
-    await flush()
-    expect(one('accounts-sort-weekly')?.getAttribute('aria-pressed')).toBe('true')
-    expect(order()).toEqual(['claude:b', 'claude:a'])
-    expect(configSave).not.toHaveBeenCalled()
-  })
-
-  // Planning #518, the owner on 4 Dec 2026, once the Resets column counted
-  // down from now: "Yes then you have a good numeric people can ordeer by if
-  // they wish".
-  const H = 3_600_000
-  /** A reading whose 5h window resets `fiveIn` ms from now and its week
-   *  `weekIn` (each half a minute less, so the minutes shown, rounded up, are
-   *  the ones named). */
-  const timed = (profileId: string, fiveIn: number, weekIn: number, five = 30, week = 30): AccountUsage => ({
-    ...usage(profileId, five, week),
-    buckets: [
-      { key: 'session:', label: '5h', group: 'session', percent: five, resetsAt: new Date(Date.now() + fiveIn - 30_000).toISOString(), severity: 'normal' },
-      { key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: week, resetsAt: new Date(Date.now() + weekIn - 30_000).toISOString(), severity: 'normal' },
-    ],
-  })
-  /** Each line's medium-weight reset, the one that set its place. */
-  const boldResets = () => rows().map((r) => Array.from(r.querySelectorAll('[data-testid="accounts-reset"].font-medium')).map((x) => x.textContent))
-  const three = () => {
-    // a: the most room, its resets the latest; b: its week resets soonest; c: its 5h between.
-    latest().emit(timed('a', 4 * H, 90 * H, 10, 10))
-    latest().emit(timed('b', 3 * H, 1 * H, 60, 20))
-    latest().emit(timed('c', 2 * H, 50 * H, 40, 20))
-    latest().done()
-  }
-
-  it('Resets soonest: the menu names it; the soonest reset first, that reset in medium weight; saved', async () => {
-    list.mockResolvedValue([profile('a'), profile('b'), profile('c')])
-    await mount()
-    three()
-    await flush()
-    expect(order()).toEqual(['claude:a', 'claude:c', 'claude:b'])
-    expect(all('accounts-sort-5h', container).concat(all('accounts-sort-reset', container)).map((b) => b.textContent)).toEqual(['Room', 'Resets soonest'])
-    // Under Room no reset is the medium one.
-    expect(boldResets()).toEqual([[], [], []])
-
-    await click(one('accounts-sort-reset'))
-    await flush()
-    expect(order()).toEqual(['claude:b', 'claude:c', 'claude:a'])
-    expect(one('accounts-sort-reset')?.getAttribute('aria-pressed')).toBe('true')
-    expect(useSettingsStore.getState().settings.accountUsageSort).toBe('reset')
-    expect(configSave).toHaveBeenLastCalledWith('settings', expect.objectContaining({ accountUsageSort: 'reset' }))
-    expect(one('accounts-band-count', one('accounts-band-free')!)?.textContent).toBe('3 · free to start on, soonest reset first')
-    // b's week, c's 5h, a's 5h: one per line, in the line's primary colour.
-    expect(boldResets()).toEqual([['in 1h'], ['in 2h'], ['in 4h']])
-    for (const r of rows()) expect((r.querySelector('[data-testid="accounts-reset"].font-medium') as HTMLElement).style.color).toBe('var(--text-primary)')
-    // The medium label, and the most room, keep Room's rule: the 5h window, and a.
-    for (const r of rows()) expect(r.querySelector('[data-testid="accounts-window-label"].font-medium')?.textContent).toBe('5h')
-    expect(summary()).toBe('Most room now: a, 10% of 5h and 10% of the week used.')
-  })
-
-  it('a saved Resets soonest is read back when the page opens', async () => {
-    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, accountUsageSort: 'reset' }, isLoaded: true })
-    list.mockResolvedValue([profile('a'), profile('b'), profile('c')])
-    await mount()
-    three()
-    await flush()
-    expect(one('accounts-sort-reset')?.getAttribute('aria-pressed')).toBe('true')
-    expect(order()).toEqual(['claude:b', 'claude:c', 'claude:a'])
-    expect(configSave).not.toHaveBeenCalled()
-  })
-
-  it('a saved sort the page does not know opens on Room', async () => {
-    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, accountUsageSort: 'soonest' }, isLoaded: true })
-    list.mockResolvedValue([profile('a'), profile('b'), profile('c')])
-    await mount()
-    three()
-    await flush()
-    expect(one('accounts-sort-5h')?.getAttribute('aria-pressed')).toBe('true')
-    expect(order()).toEqual(['claude:a', 'claude:c', 'claude:b'])
-  })
-
-  it('the page clock ticking never moves a line: the order is by the reset times, not by the minutes shown', async () => {
-    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
-    vi.setSystemTime(new Date(2026, 11, 4, 9, 0, 0))
-    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, accountUsageSort: 'reset' }, isLoaded: true })
-    list.mockResolvedValue([profile('a'), profile('b')])
-    await mount()
-    // Both reset within the same shown minute ("in 1h"); b's 40 s sooner, a first by name.
-    latest().emit(timed('a', H + 20_000, 90 * H))
-    latest().emit(timed('b', H - 20_000, 90 * H))
-    latest().done()
-    await flush()
-    const resets = () => rows().map((r) => r.querySelector('[data-testid="accounts-reset"]')?.textContent)
-    expect(resets()).toEqual(['in 1h', 'in 1h'])
-    expect(order()).toEqual(['claude:b', 'claude:a'])
-    const seen: string[][] = []
-    for (let i = 0; i < 4; i++) {
-      await act(async () => { vi.advanceTimersByTime(30_000) })
-      await flush()
-      seen.push(resets() as string[])
-      expect(order(), `after ${(i + 1) * 30} s`).toEqual(['claude:b', 'claude:a'])
-    }
-    // The countdown did move on meanwhile, and the two lines' minutes parted.
-    expect(seen).toEqual([['in 59m', 'in 1h'], ['in 59m', 'in 59m'], ['in 58m', 'in 59m'], ['in 58m', 'in 58m']])
-  })
-})
+// The sort and the provider filter (aicc_planning#445) went with 2.1.3-beta.31
+// (#534): the contexts and the overview's tiles replaced them, and the
+// Available group is in room order (account-usage-grid.test.ts).
 
 // Usage track MP3 review (D5): with Claude Code switched off the page reads
 // nothing of it.
@@ -701,12 +639,12 @@ describe('the Accounts page with Claude Code off (D5)', () => {
     expect(container.textContent).not.toContain('a@example.com')
   })
 
-  it('with Codex not on, nothing of Codex is asked for and there is no provider filter', async () => {
+  it('with Codex not on, nothing of Codex is asked for and it has no tile', async () => {
     list.mockResolvedValue([profile('a'), profile('b')])
     await mount()
     expect(usageStream).not.toHaveBeenCalled()
-    expect(one('accounts-provider')).toBeNull()
-    expect(one('accounts-sort')).not.toBeNull()
+    expect(one('accounts-tile-codex')).toBeNull()
+    expect(one('accounts-tile-claude')).not.toBeNull()
     latest().done()
   })
 
@@ -740,9 +678,9 @@ const cxView = (accountId: string, percent: number): ProviderAccountUsageView =>
   accountId, providerId: 'codex', status: 'ok', source: 'live', readingAt: Date.now(),
   buckets: [{ key: 'codex/300:', label: '5h', group: 'session', percent, resetsAt: '', severity: 'normal' }],
 })
-const foot = () => one('accounts-foot')?.textContent ?? ''
+/** The page's pointers, in its header (2.1.3-beta.31: no foot). */
+const header = () => one('page-strip-controls')
 const latestCx = (): ProviderStreamCtl => providerStreams[providerStreams.length - 1]
-const filterButtons = () => Array.from(one('accounts-provider')?.querySelectorAll('button') ?? []).map((b) => b.textContent)
 
 describe('the Accounts page with both providers (usage track MP4, one ledger)', () => {
   const modes = (o: { claude: boolean; withCodex: boolean }, accounts: AccountView[], extra: Record<string, unknown> = {}) => {
@@ -789,15 +727,16 @@ describe('the Accounts page with both providers (usage track MP4, one ledger)', 
     root = createRoot(container)
   })
 
-  it('Claude-only: no filter, the foot says allowances only and how readings work', async () => {
+  it('Claude-only: no filter; Tokenomics is a link in the header, and the page carries no foot', async () => {
     modes({ claude: true, withCodex: false }, [cxAccount('x')])
     list.mockResolvedValue([profile('a')])
     await mount()
     expect(one('accounts-provider')).toBeNull()
     expect(usageStream).not.toHaveBeenCalled()
-    expect(foot()).toContain('Allowances only. Token use and estimated cost are in Tokenomics.')
-    await click(one('accounts-readings'))
-    expect(foot()).toContain(noBreakHyphens(ACCOUNTS_RENEWAL_LINE))
+    expect(header()!.contains(one('accounts-tokenomics'))).toBe(true)
+    expect(one('accounts-foot')).toBeNull()
+    expect(one('accounts-readings')).toBeNull()
+    expect(container.textContent).not.toContain('Allowances only')
     latest().done()
   })
 
@@ -824,62 +763,66 @@ describe('the Accounts page with both providers (usage track MP4, one ledger)', 
     latestCx().done({ ok: true, provider: 'on', accounts: 2 })
     await flush()
     expect(loading()).toHaveLength(0)
-    expect(foot()).toContain('Allowances only.')
-    expect(one('accounts-readings')).toBeNull()
+    expect(header()!.contains(one('accounts-tokenomics'))).toBe(true)
+    expect(one('accounts-foot')).toBeNull()
     const text = container.textContent ?? ''
     expect(text.indexOf(CLAUDE_OFF_USAGE_LINE)).toBeLessThan(text.indexOf('Name w'))
   })
 
-  it('both: one ledger, Claude Code\'s lines first in the list\'s order, and the filter offers each provider', async () => {
+  it('both: one list, Claude Code\'s lines first in the list\'s order, and a tile for each provider', async () => {
     modes({ claude: true, withCodex: true }, [cxAccount('w')])
     list.mockResolvedValue([profile('a'), profile('b')])
+    // A tab on this computer runs on Codex w (#534: In use is the merged count).
+    useSessionStore.setState({ sessions: [{ ...localTab('t-w', ''), provider: 'codex', providerAccountId: 'w', profileId: undefined }] } as never)
     await mount()
     expect(order()).toEqual(['claude:a', 'claude:b', 'codex:w'])
-    expect(filterButtons()).toEqual(['All', 'Claude Code', 'Codex'])
-    expect(one('accounts-provider-all')?.getAttribute('aria-pressed')).toBe('true')
+    expect(one('accounts-tile-claude')).not.toBeNull()
+    expect(one('accounts-tile-codex')).not.toBeNull()
+    expect(one('accounts-provider-token')).toBeNull()
     latest().emit(usage('a', 30)); latest().emit(usage('b', 40)); latest().done()
     latestCx().emit(cxView('w', 18)); latestCx().done()
     await flush()
-    expect(container.textContent).toContain('a@example.com')
     expect(container.textContent).toContain('18% used')
-    // Settled: Codex w has an open session (a live view), so it leads, In use.
+    // Settled: Codex w has a tab open on it, so it leads, In use.
     expect(order()).toEqual(['codex:w', 'claude:a', 'claude:b'])
     expect(bandIds()).toEqual(['accounts-band-in-use', 'accounts-band-free'])
-    // With both providers shown, each line's email line leads with its mark.
-    expect(one('accounts-subline', rowOf('codex:w'))?.querySelector('svg')).not.toBeNull()
+    expect(one('accounts-line-pill', rowOf('codex:w'))?.textContent).toBe('1')
+    // Each line carries its provider's mark.
+    expect(rowOf('codex:w').querySelector('svg')).not.toBeNull()
+    useSessionStore.setState({ sessions: [] } as never)
   })
 
-  it('the filter shows one provider\'s lines, is saved, and is read back when the page opens', async () => {
+  it('a pressed tile shows that provider\'s lines, is saved, and is read back when the page opens', async () => {
     modes({ claude: true, withCodex: true }, [cxAccount('w')])
     list.mockResolvedValue([profile('a')])
     await mount()
     latest().emit(usage('a', 30)); latest().done(); latestCx().emit(cxView('w', 18)); latestCx().done()
     await flush()
-    await click(one('accounts-provider-codex'))
+    await click(one('accounts-tile-codex'))
     await flush()
     expect(order()).toEqual(['codex:w'])
-    expect(one('pf-context')?.textContent).toBe('1 account')
-    expect(useSettingsStore.getState().settings.accountUsageProvider).toBe('codex')
-    expect(configSave).toHaveBeenCalledWith('settings', expect.objectContaining({ accountUsageProvider: 'codex' }))
+    expect(useSettingsStore.getState().settings.accountContext).toEqual({ kind: 'all', providerId: 'codex' })
+    expect(configSave).toHaveBeenCalledWith('settings', expect.objectContaining({ accountContext: { kind: 'all', providerId: 'codex' } }))
 
     act(() => root.unmount())
     root = createRoot(container)
     await mount()
-    expect(one('accounts-provider-codex')?.getAttribute('aria-pressed')).toBe('true')
+    expect(one('accounts-tile-codex')?.dataset.pressed).toBe('true')
     expect(order()).toEqual(['codex:w'])
 
-    await click(one('accounts-provider-all'))
+    await click(one('accounts-provider-token-clear'))
     await flush()
     expect(order()).toEqual(['codex:w', 'claude:a'])
   })
 
-  it('a saved filter for a provider switched off shows every line and no filter, and is kept for when it is back', async () => {
-    modes({ claude: true, withCodex: false }, [cxAccount('w')], { accountUsageProvider: 'codex' })
+  it('a saved provider context for a provider switched off shows every line and no token, and is kept for when it is back', async () => {
+    modes({ claude: true, withCodex: false }, [cxAccount('w')], { accountContext: { kind: 'all', providerId: 'codex' } })
     list.mockResolvedValue([profile('a')])
     await mount()
-    expect(one('accounts-provider')).toBeNull()
+    expect(one('accounts-provider-token')).toBeNull()
+    expect(one('accounts-tile-codex')).toBeNull()
     expect(order()).toEqual(['claude:a'])
-    expect(useSettingsStore.getState().settings.accountUsageProvider).toBe('codex')
+    expect(useSettingsStore.getState().settings.accountContext).toEqual({ kind: 'all', providerId: 'codex' })
     latest().done()
   })
 
@@ -890,9 +833,9 @@ describe('the Accounts page with both providers (usage track MP4, one ledger)', 
     latestCx().reject(new Error('stream died'))
     await flush()
     expect(loading()).toHaveLength(0)
-    expect(all('accounts-unavailable')).toHaveLength(1)
-    await click(one('accounts-menu', rowOf('codex:w')))
-    expect(document.body.querySelector('[data-testid="accounts-menu-read-again"]')).toBeNull()
+    expect(onLines('accounts-unavailable')).toHaveLength(1)
+    await click(one('accounts-bar-menu'))
+    expect(document.body.querySelector('[data-testid="accounts-bar-menu-read-again"]')).toBeNull()
     expect(container.textContent).not.toContain('Read usage again')
     expect(usageOne).not.toHaveBeenCalled()
   })
@@ -1046,14 +989,20 @@ describe('the Accounts page with both providers (usage track MP4, one ledger)', 
 
   // MP4 review F3: what a terminal line offers names its account.
   it('a line\'s menu says whose it is', async () => {
+    // Its right-click menu (2.1.3-beta.31, #534), named for the account.
     modes({ claude: true, withCodex: true }, [cxAccount('w')])
     list.mockResolvedValue([profile('a')])
     await mount()
     latest().reject(new Error('stream died'))
     latestCx().reject(new Error('stream died'))
     await flush()
-    expect(all('accounts-unavailable').map((u) => one('accounts-name', u.closest('[data-testid="accounts-row"]')!)?.textContent)).toEqual(['a', 'Name w'])
-    expect(all('accounts-menu').map((m) => m.getAttribute('aria-label'))).toEqual(['More actions for a', 'More actions for Name w'])
+    expect(onLines('accounts-unavailable').map((u) => one('accounts-line-name', u.closest('[data-testid="accounts-row"]')!)?.textContent)).toEqual(['a', 'Name w'])
+    const labels: (string | null)[] = []
+    for (const key of ['claude:a', 'codex:w']) {
+      await act(async () => { rowOf(key).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 20, clientY: 20 })) })
+      labels.push(document.body.querySelector('[data-testid="accounts-line-menu"]')?.getAttribute('aria-label') ?? null)
+    }
+    expect(labels).toEqual(['Actions for a', 'Actions for Name w'])
   })
 
   // MP4 review F4.
@@ -1067,12 +1016,13 @@ describe('the Accounts page with both providers (usage track MP4, one ledger)', 
   })
 
   // MP4 review F6.
-  it('the foot\'s Tokenomics link opens Tokenomics', async () => {
+  it('the header\'s Tokenomics link opens Tokenomics', async () => {
     modes({ claude: true, withCodex: true }, [cxAccount('w')])
     list.mockResolvedValue([profile('a')])
     const onOpenTokenomics = vi.fn()
     await mount({ onOpenTokenomics })
-    const link = Array.from(container.querySelectorAll('[data-testid="accounts-foot"] button')).find((b) => b.textContent === 'Tokenomics') as HTMLElement
+    const link = header()!.querySelector('[data-testid="accounts-tokenomics"]') as HTMLElement
+    expect(link.textContent).toBe('Tokenomics')
     await click(link)
     expect(onOpenTokenomics).toHaveBeenCalledTimes(1)
     latest().done(); latestCx().done()
@@ -1084,7 +1034,7 @@ describe('the Accounts page with both providers (usage track MP4, one ledger)', 
     latestCx().emit({ accountId: 'w', providerId: 'codex', status: 'error', buckets: [] })
     latestCx().done()
     await flush()
-    expect(all('accounts-unavailable')).toHaveLength(1)
+    expect(onLines('accounts-unavailable')).toHaveLength(1)
   })
 
   // #509: a window whose reset passes while the page is open reads 0% used.
@@ -1101,7 +1051,8 @@ describe('the Accounts page with both providers (usage track MP4, one ledger)', 
     expect(container.textContent).not.toContain('18% used')
     expect(one('accounts-used')?.textContent).toBe('0% used')
     // A second after it (planning #518: the Resets column counts from now).
-    expect(one('accounts-reset')?.textContent).toBe('reset just now')
+    expect(one('accounts-reset')?.textContent).toBe('reset')
+    expect(one('accounts-reset')?.getAttribute('aria-label')).toBe('reset just now')
   })
 })
 

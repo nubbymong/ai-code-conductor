@@ -101,6 +101,34 @@ function boundSummary(v: string): string {
 // a single byte is buffered.
 const MAX_CONCURRENT_BUFFERING = 32
 
+/** 2.1.3-beta.31 (planning #536): how long the gateway waits for the reply
+ *  that carries a tab's canvas decisions before it answers the event with an
+ *  empty `{}`, as every other event is answered. Well inside the CLI's own
+ *  wait for an HTTP hook. */
+export const INBOX_REPLY_WAIT_MS = 1_500
+
+/** 2.1.3-beta.31: the reply the gateway gives the main agent's Stop or
+ *  prompt of a tab whose decisions it carries: the JSON body, and the keys of
+ *  the decisions in it (canvas/decision-inbox.ts replyFor). */
+export interface HookReply {
+  keys: string[]
+  body: Record<string, unknown>
+}
+
+/**
+ * 2.1.3-beta.31 (planning #536; plan section 3.4, the gateway's route): the
+ * app's record of a tab's canvas decisions, asked for a reply to the main
+ * agent's Stop or prompt (an event with no `agent_id`) after the request is
+ * authenticated and before the event is passed on, so the typing that the
+ * same Stop sets off skips what the reply carries. `written` is told once
+ * whether the request's socket was still open when the reply had been
+ * written: only then were the decisions handed.
+ */
+export interface HookReplySource {
+  reply(sessionId: string, event: string, agentId: string | undefined): HookReply | null | Promise<HookReply | null>
+  written(sessionId: string, keys: readonly string[], delivered: boolean): void
+}
+
 export interface HooksGatewayOptions {
   defaultPort?: number
   emit: (channel: string, payload: unknown) => void
@@ -113,6 +141,9 @@ export interface HooksGatewayOptions {
    * transport to main's binder).
    */
   onTranscriptPath?: (sessionId: string, path: string) => void
+  /** 2.1.3-beta.31: where a reply that carries a tab's canvas decisions
+   *  comes from. Absent: every event is answered `{}`, as before. */
+  replies?: HookReplySource
 }
 
 interface HandleArgs {
@@ -142,6 +173,7 @@ export class HooksGateway {
   private emit: HooksGatewayOptions['emit']
 
   private onTranscriptPath?: (sessionId: string, path: string) => void
+  private replies: HookReplySource | null
   private _eventsTotal = 0
   private _dropsTotal = 0
 
@@ -162,6 +194,19 @@ export class HooksGateway {
     this.defaultPort = opts.defaultPort ?? DEFAULT_HOOKS_PORT
     this.emit = opts.emit
     this.onTranscriptPath = opts.onTranscriptPath
+    this.replies = opts.replies ?? null
+  }
+
+  /** 2.1.3-beta.31: whether this gateway can carry a tab's canvas decisions
+   *  in its reply (a reply source is set). */
+  answersWithReplies(): boolean {
+    return this.replies !== null
+  }
+
+  /** 2.1.3-beta.31: set (or clear) where a reply that carries a tab's canvas
+   *  decisions comes from. */
+  setReplySource(source: HookReplySource | null): void {
+    this.replies = source
   }
 
   subscribe(cb: (e: HookEvent) => void): () => void {
@@ -451,6 +496,13 @@ export class HooksGateway {
     let parsedBody: Record<string, unknown> | null = null
     try { parsedBody = JSON.parse(body) as Record<string, unknown> } catch { /* ingest path returns 400 */ }
 
+    // 2.1.3-beta.31 (planning #536): the main agent's Stop or prompt of a tab
+    // whose canvas decisions this gateway carries is answered with them. The
+    // reply is built from the app's record here, after the request was
+    // authenticated and before the event is passed on below.
+    const sidForReply = parseSidFromUrl(req.url)
+    const reply = sidForReply && parsedBody ? await this.replyFor(sidForReply, parsedBody) : null
+
     // Every event, PreToolUse and PermissionRequest included, is ingested and
     // answered at once with an empty `{}` (no decision): the CLI's own prompt
     // decides every permission, and the app answers none (ADR-030's parity
@@ -474,9 +526,67 @@ export class HooksGateway {
       logTrace(`[hooks] matched sid=${sid ?? 'none'} status=${result.status}`)
     }
 
+    if (reply && sidForReply) {
+      // Told once: handed when the response finished writing (the socket was
+      // still open then); otherwise the decisions go back, with an offer
+      // counted. A request the gateway did not take (not 200) carries none.
+      let told = false
+      const tell = (delivered: boolean): void => {
+        if (told) return
+        told = true
+        try { this.replies?.written(sidForReply, reply.keys, delivered) } catch { /* the record's own */ }
+      }
+      if (result.status !== 200 || req.socket.destroyed) {
+        tell(false)
+      } else {
+        res.once('finish', () => tell(true))
+        res.once('close', () => tell(res.writableFinished))
+        res.statusCode = 200
+        res.setHeader('content-type', 'application/json')
+        res.end(JSON.stringify(reply.body))
+        return
+      }
+    }
+
     res.statusCode = result.status
     res.setHeader('content-type', 'application/json')
     res.end(result.body)
+  }
+
+  /** 2.1.3-beta.31: the reply for one authenticated hook request, when it is
+   *  the main agent's Stop or prompt and the record has decisions to carry;
+   *  null otherwise, or when the record does not answer within
+   *  INBOX_REPLY_WAIT_MS (the event is then answered `{}`). */
+  private async replyFor(sid: string, parsed: Record<string, unknown>): Promise<HookReply | null> {
+    const source = this.replies
+    if (!source) return null
+    const event = typeof parsed.hook_event_name === 'string' ? parsed.hook_event_name : typeof parsed.event === 'string' ? parsed.event : undefined
+    if (event !== 'Stop' && event !== 'UserPromptSubmit') return null
+    const agentId = typeof parsed.agent_id === 'string' && parsed.agent_id !== '' ? parsed.agent_id : undefined
+    if (agentId !== undefined) return null
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      const answer = source.reply(sid, event, agentId)
+      const late = Symbol('late')
+      const got = await Promise.race([
+        Promise.resolve(answer),
+        new Promise<typeof late>((resolve) => { timer = setTimeout(() => resolve(late), INBOX_REPLY_WAIT_MS) }),
+      ])
+      if (got === late) {
+        // The reply came too late for this event: whatever it carries goes
+        // back once it comes, with an offer counted.
+        void Promise.resolve(answer).then((r) => { if (r) { try { source.written(sid, r.keys, false) } catch { /* the record's own */ } } }, () => undefined)
+        logWarn(`[hooks] the reply for ${event} of ${sid} was not ready in ${INBOX_REPLY_WAIT_MS} ms; answered with no decision`)
+        return null
+      }
+      const r = got as HookReply | null
+      return r && Array.isArray(r.keys) && r.keys.length > 0 && r.body && typeof r.body === 'object' ? r : null
+    } catch (err) {
+      logWarn(`[hooks] the reply for ${event} of ${sid} could not be built: ${(err as Error)?.message ?? err}`)
+      return null
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
   }
 
   /**

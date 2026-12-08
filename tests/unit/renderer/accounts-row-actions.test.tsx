@@ -11,13 +11,18 @@
 //  - a registry account: providerAccounts setLifecycle, setDefault,
 //    setReviewerDefault, refreshStatus (Check sign-in), logout; the codexWeb
 //    store's signIn and signOut; Add account and Sign in again as dialogs.
+// 2.1.3-beta.31 (nubbymong/aicc_planning#534): a name or colour goes through
+// the account's identity when it has one (the identity editor's path, now the
+// details bar's in-place name and swatches), else the profile's own; the
+// page's context and saved views are settings; the rare actions are the
+// details bar's "...".
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import type { AccountsPageActions, AccountKey } from '../../../src/renderer/components/accounts/model'
 import type { AccountsPageSource } from '../../../src/renderer/components/accounts/useAccountsPageData'
-import type { AccountView } from '../../../src/shared/providers'
+import type { AccountView, AccountsSnapshot, IdentityView } from '../../../src/shared/providers'
 import { ownerSeed, pid, rid, registryKey, PROFILES, REGISTRY } from './fixtures/accounts-page-seeds'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -50,6 +55,7 @@ const api = {
     logout: vi.fn(async (_r: unknown): Promise<unknown> => ({ ok: true, state: 'signed-out' })),
     reconcileSignIn: vi.fn(async (_id: string): Promise<unknown> => ({ ok: true, state: 'signed-in' })),
     resolveConflict: vi.fn(async (_r: unknown): Promise<unknown> => ({ ok: true })),
+    updateIdentity: vi.fn(async (_r: unknown): Promise<unknown> => ({ ok: true })),
   },
   codexWeb: {
     signIn: vi.fn(async (_id: string): Promise<unknown> => ({ ok: true, state: { phase: 'done' } })),
@@ -58,6 +64,12 @@ const api = {
     cancel: vi.fn(async (_id: string): Promise<unknown> => ({ ok: true })),
   },
   config: { save: vi.fn(async () => true) },
+  // The dashboard's own channels (accountsApi.ts): the throwaway mark.
+  accounts: {
+    setThrowaway: vi.fn(async (_r: unknown): Promise<unknown> => ({ ok: true })),
+    usageHistory: vi.fn(async () => []),
+    sessions: vi.fn(async () => []),
+  },
 }
 Object.defineProperty(window, 'electronAPI', { writable: true, configurable: true, value: api })
 
@@ -126,7 +138,19 @@ describe('a profile\'s actions', () => {
     expect(await A().remove(profile('stud10'))).toEqual({ ok: false, message: 'In use.', sessions: [{ id: 's-1', title: 'landing-page' }] })
   })
 
+  it('with an identity, the name and colour are the identity\'s, and the colour is mirrored to the settings override by email', async () => {
+    const update = vi.spyOn(useSettingsStore.getState(), 'updateSettings').mockResolvedValue(undefined as never)
+    expect(await A().rename(profile('res3arch'), 'Lab two')).toBeNull()
+    expect(api.providerAccounts.updateIdentity).toHaveBeenCalledWith(expect.objectContaining({ friendlyName: 'Lab two' }))
+    expect(api.accountProfiles.rename).not.toHaveBeenCalled()
+    expect(await A().recolour(profile('res3arch'), 'rose')).toBeNull()
+    expect(api.providerAccounts.updateIdentity).toHaveBeenCalledWith(expect.objectContaining({ colourKey: 'rose' }))
+    expect(update).toHaveBeenCalledWith({ accountColourOverrides: { 'r***@example.org': 'rose' } })
+  })
+
   it('the name: accountProfiles.rename, main\'s reason back on a refusal; the colour: the settings override by email', async () => {
+    // While the account list is not available, the profile\'s own.
+    useProviderAccountsStore.setState({ snapshot: null, loaded: true })
     expect(await A().rename(profile('res3arch'), 'Lab two')).toBeNull()
     expect(api.accountProfiles.rename).toHaveBeenCalledWith(pid('res3arch'), 'Lab two')
     api.accountProfiles.rename.mockResolvedValueOnce({ ok: false, error: 'That name is taken.' })
@@ -433,12 +457,23 @@ describe('the page\'s own links', () => {
     expect(opened).toEqual([{ tab: 'accounts' }])
   })
 
-  it('the sort and the provider filter are saved settings', () => {
+  it('the context and the saved views are saved settings', async () => {
     const update = vi.spyOn(useSettingsStore.getState(), 'updateSettings').mockResolvedValue(undefined as never)
-    A().setSort('weekly')
-    A().setProvider(REGISTRY as never)
-    expect(update).toHaveBeenCalledWith({ accountUsageSort: 'weekly' })
-    expect(update).toHaveBeenCalledWith({ accountUsageProvider: REGISTRY })
+    A().setContext({ kind: 'all', providerId: REGISTRY })
+    expect(update).toHaveBeenCalledWith({ accountContext: { kind: 'all', providerId: REGISTRY } })
+    const view = { id: 'v-0123456789abcdef', name: 'Spare', rules: [{ kind: 'inUse' as const, is: false }] }
+    expect(await A().saveView(view)).toBeNull()
+    expect(update).toHaveBeenCalledWith({ accountViews: [view] })
+  })
+
+  it('a view that could not be deleted says so (never an unhandled rejection)', async () => {
+    const update = vi.spyOn(useSettingsStore.getState(), 'updateSettings')
+    update.mockClear()
+    update.mockRejectedValueOnce(new Error('EBUSY'))
+    expect(await A().deleteView('v-0123456789abcdef')).toBe('The view was not deleted. Try again.')
+    update.mockResolvedValueOnce(undefined as never)
+    expect(await A().deleteView('v-0123456789abcdef')).toBeNull()
+    expect(update).toHaveBeenCalledTimes(2)
   })
 
   it('a throw anywhere is a quiet refusal, never an unhandled rejection', async () => {
@@ -454,10 +489,12 @@ describe('the page\'s own links', () => {
 describe("a registry account's Make default", () => {
   async function menuOf(over: Partial<AccountView>): Promise<string[]> {
     const accounts = seed.accounts!.accounts.map((a) => (a.id === rid(1) ? { ...a, isProviderDefault: false, ...over } : a))
-    await act(async () => { root.render(<AccountsPage data={{ ...data, accounts: { ...seed.accounts!, accounts } }} actions={A()} />) })
+    await act(async () => { root.render(<AccountsPage data={{ ...data, accounts: { ...seed.accounts!, accounts }, context: { kind: 'all' } }} actions={A()} />) })
     const row = [...container.querySelectorAll<HTMLElement>('[data-testid="accounts-row"]')].find((r) => r.dataset.accountKey === registryKey(1))!
-    await act(async () => { row.querySelector<HTMLElement>('[data-testid="accounts-menu"]')!.click() })
-    return [...document.body.querySelectorAll<HTMLElement>('[data-testid^="accounts-menu-"]')].map((e) => e.dataset.testid!.slice('accounts-menu-'.length))
+    // Its details, then the "..." in their head.
+    await act(async () => { row.click() })
+    await act(async () => { document.body.querySelector<HTMLElement>('[data-testid="accounts-bar-menu"]')!.click() })
+    return [...document.body.querySelectorAll<HTMLElement>('[data-testid^="accounts-bar-menu-"]')].map((e) => e.dataset.testid!.slice('accounts-bar-menu-'.length))
   }
 
   it('is offered on an active account that is not blocked and not the default', async () => {
@@ -501,5 +538,121 @@ describe("the page's actions", () => {
     expect(second.trackWebSignIn).toHaveBeenCalledWith(pid('res3arch'))
     expect(second.clearWebSignIn).toHaveBeenCalledWith(pid('res3arch'))
     expect(first.trackWebSignIn).not.toHaveBeenCalled()
+  })
+})
+
+// The right bar's add mode (#534 point 7) for a provider whose own sign-in
+// adds the account (AddProviderAccountDialog, which asks for a name and a
+// colour again, or links the account into an identity that is there). The
+// bar's choices fill only what the dialog left at its defaults, and never
+// touch an identity the account was linked into (review BLOCKER, L2 fix
+// round).
+describe("the bar's add for a provider whose own sign-in adds the account", () => {
+  const snap = (): AccountsSnapshot => seed.accounts!
+  /** The snapshot once the dialog has added account 7 on `identity`
+   *  (`fresh`: an identity the dialog made for it). */
+  const landed = (identity: IdentityView, fresh: boolean): AccountsSnapshot => {
+    const build = snap().accounts.find((a) => a.id === rid(1))!
+    return {
+      ...snap(),
+      identities: fresh ? [...snap().identities, identity] : snap().identities,
+      accounts: [...snap().accounts, { ...build, id: rid(7), identityId: identity.id, isProviderDefault: false }],
+    }
+  }
+  // The seed's identities use all ten colours, so the dialog picks the first
+  // ('slate-blue'); its provider's other accounts are Build and two archived
+  // ones with no name, so main's default name is "Codex 4".
+  const DIALOG_COLOUR = 'slate-blue'
+  const DEFAULT_NAME = 'Codex 4'
+  const fresh = (over: Partial<IdentityView> = {}): IdentityView => ({ id: 'ident-c0de0007', friendlyName: DEFAULT_NAME, colourKey: DIALOG_COLOUR, ...over })
+  const hydrate = useProviderAccountsStore.getState().hydrate
+  beforeEach(() => { useProviderAccountsStore.setState({ hydrate: vi.fn(async () => {}) } as never) })
+  afterEach(() => { useProviderAccountsStore.setState({ hydrate } as never) })
+  async function addThenLand(choice: Parameters<AccountsPageActions['addWith']>[1], next: AccountsSnapshot) {
+    let why: string | null = 'not called'
+    await act(async () => { why = await A().addWith(REGISTRY, choice) })
+    expect(why).toBeNull()
+    expect(got!.dialog).toEqual({ kind: 'add', providerId: REGISTRY })
+    await act(async () => { useProviderAccountsStore.setState({ snapshot: next }) })
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve() })
+  }
+
+  it('an account linked into an identity that was there leaves that identity as it was; its throwaway mark is still written', async () => {
+    const build = snap().identities.find((i) => i.friendlyName === 'Build')!
+    await addThenLand({ name: 'Spare', colourKey: 'pink', throwaway: true, until: '2026-12-20' }, landed(build, false))
+    expect(api.providerAccounts.updateIdentity).not.toHaveBeenCalled()
+    expect(api.accounts.setThrowaway).toHaveBeenCalledWith({ source: 'registry', id: rid(7), throwaway: true, throwawayUntil: '2026-12-20' })
+  })
+
+  it("a new identity left at the dialog's defaults takes the bar's name and colour", async () => {
+    await addThenLand({ name: 'Spare', colourKey: 'pink', throwaway: false }, landed(fresh(), true))
+    expect(api.providerAccounts.updateIdentity).toHaveBeenCalledTimes(1)
+    expect(api.providerAccounts.updateIdentity).toHaveBeenCalledWith({ identityId: 'ident-c0de0007', friendlyName: 'Spare', colourKey: 'pink' })
+    expect(api.accounts.setThrowaway).not.toHaveBeenCalled()
+  })
+
+  it('a name and a colour typed in the dialog are kept', async () => {
+    await addThenLand({ name: 'Spare', colourKey: 'pink', throwaway: false }, landed(fresh({ friendlyName: 'Mine', colourKey: 'rose' }), true))
+    expect(api.providerAccounts.updateIdentity).not.toHaveBeenCalled()
+  })
+
+  it("the bar's own default name is never written as a rename, so the account keeps its default-name mark", async () => {
+    await addThenLand({ name: DEFAULT_NAME, nameIsDefault: true, colourKey: 'pink', throwaway: false }, landed(fresh(), true))
+    expect(api.providerAccounts.updateIdentity).toHaveBeenCalledTimes(1)
+    expect(api.providerAccounts.updateIdentity.mock.calls[0][0]).toEqual({ identityId: 'ident-c0de0007', colourKey: 'pink' })
+  })
+})
+
+// The bar's add for a Claude Code account, and the throwaway mark (review
+// MAJOR, L2 fix round): the exact requests, and what is read again after.
+describe("the bar's add for a Claude Code account, and the throwaway mark", () => {
+  const added = { id: 'profile-n3w', name: 'Spare', accountEmail: '', createdAt: 0 }
+  it('a new profile with the name, its throwaway mark, the list again, then the sessions; its colour once its sign-in gives it an email', async () => {
+    addProfile.mockResolvedValueOnce({ profile: added, sessionId: 's-new' } as never)
+    const update = vi.spyOn(useSettingsStore.getState(), 'updateSettings').mockResolvedValue(undefined as never)
+    update.mockClear()
+    let why: string | null = 'not called'
+    await act(async () => { why = await A().addWith(PROFILES, { name: 'Spare', colourKey: 'pink', throwaway: true, until: '2026-12-20' }) })
+    expect(why).toBeNull()
+    expect(addProfile).toHaveBeenCalledWith('Spare')
+    expect(api.accounts.setThrowaway).toHaveBeenCalledWith({ source: 'profile', id: 'profile-n3w', throwaway: true, throwawayUntil: '2026-12-20' })
+    expect(useAccountProfilesStore.getState().hydrate).toHaveBeenCalled()
+    expect(source.reload).toHaveBeenCalled()
+    expect(nav.toSessions).toHaveBeenCalledTimes(1)
+    // No email yet: no colour is written.
+    expect(update).not.toHaveBeenCalled()
+    const before = source.data
+    try {
+      source.data = { ...before, profiles: { ...before.profiles, list: [...(before.profiles.list ?? []), { ...added, accountEmail: 'n***@example.com' }] } }
+      await act(async () => { root.render(<Probe />) })
+      expect(update).toHaveBeenCalledWith({ accountColourOverrides: expect.objectContaining({ 'n***@example.com': 'pink' }) })
+    } finally { source.data = before }
+  })
+
+  it("the bar's own default name is left to main, which gives the account the default name and its mark", async () => {
+    addProfile.mockResolvedValueOnce({ profile: added, sessionId: 's-new' } as never)
+    await act(async () => { await A().addWith(PROFILES, { name: 'Claude Code 11', nameIsDefault: true, colourKey: 'pink', throwaway: false }) })
+    expect(addProfile).toHaveBeenCalledWith(undefined)
+    expect(api.accounts.setThrowaway).not.toHaveBeenCalled()
+  })
+
+  it('setThrowaway: the exact request, then the list it lives in is read again; a refusal is said and reads nothing', async () => {
+    const hydrate = useProviderAccountsStore.getState().hydrate
+    const registryHydrate = vi.fn(async () => {})
+    useProviderAccountsStore.setState({ hydrate: registryHydrate } as never)
+    try {
+      expect(await A().setThrowaway(profile('res3arch'), true, '2026-12-09')).toBeNull()
+      expect(api.accounts.setThrowaway).toHaveBeenLastCalledWith({ source: 'profile', id: pid('res3arch'), throwaway: true, throwawayUntil: '2026-12-09' })
+      expect(useAccountProfilesStore.getState().hydrate).toHaveBeenCalledTimes(1)
+      expect(source.reload).toHaveBeenCalledTimes(1)
+      expect(registryHydrate).not.toHaveBeenCalled()
+      expect(await A().setThrowaway(registry(1), false)).toBeNull()
+      expect(api.accounts.setThrowaway).toHaveBeenLastCalledWith({ source: 'registry', id: rid(1), throwaway: false })
+      expect(registryHydrate).toHaveBeenCalledTimes(1)
+      api.accounts.setThrowaway.mockResolvedValueOnce({ ok: false, error: 'No such account.' })
+      expect(await A().setThrowaway(registry(1), true)).toBe('No such account.')
+      expect(api.accounts.setThrowaway).toHaveBeenLastCalledWith({ source: 'registry', id: rid(1), throwaway: true })
+      expect(registryHydrate).toHaveBeenCalledTimes(1)
+    } finally { useProviderAccountsStore.setState({ hydrate } as never) }
   })
 })

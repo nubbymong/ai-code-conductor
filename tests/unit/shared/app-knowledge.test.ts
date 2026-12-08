@@ -8,7 +8,7 @@
  * documentation only, no internal paths, no build secrets, no architecture
  * internals, no em dashes. None of that was checked by anything.
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
@@ -16,12 +16,18 @@ import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 import { trainingSteps } from '../../../src/renderer/training-steps'
 import { changelog } from '../../../src/renderer/changelog'
 import { CODEX_CONDUCTOR_TOOLS } from '../../../src/main/providers/codex/conductor-tools'
+import { CODEX_PREALLOWED_TOOLS } from '../../../src/main/providers/codex/session-flags'
 import { codexModelOptions, codexNewConfigModel } from '../../../src/renderer/codex-models'
 import type { ModelRegistry } from '../../../src/shared/model-registry'
 import { TERMINAL_SCROLLBACK_LINES } from '../../../src/shared/terminal-scrollback'
 import { REMOTE_ROUTE_POINTS, REMOTE_SWITCH_TEXT } from '../../../src/shared/remote-machines'
 import registryJson from '../../../resources/model-registry.json'
 import { escapeRegExp } from '../../helpers/escape-regexp'
+import { claudeExtraArgsProblem, CLAUDE_ALLOWED } from '../../../src/shared/extra-args'
+import { claudeExtraArgsMarks, claudeTabArgMarks, BYPASS_IN_CYCLE_WARNING } from '../../../src/shared/extra-args-marks'
+import { readClaudeScreenWhy } from '../../../src/shared/claude-screen'
+import { PASTE_MAY_BE_SENT_NOTE } from '../../../src/shared/clipboard-paste'
+import { DEV_CHANNELS_WARNING } from './claude-screens'
 
 describe('app knowledge is publishable', () => {
   it('has unique, stable-looking ids and a title and body for every section', () => {
@@ -216,7 +222,9 @@ describe('app knowledge after P3.14', () => {
     expect(body('known-issues')).toMatch(/The credits row can be missing for an account on extra usage while one of its sessions is open/)
   })
   it('says the Account usage page shows a Codex balance in Codex credits, under the bars, from the newest main report that states them', () => {
-    expect(body('accounts')).toMatch(/A Codex account on paid credits shows its balance under its bars, in Codex credits \(a count, not money\)/)
+    // 2.1.3-beta.31 (#534): the dashboard has no bars; the balance is on the
+    // Credits row of the account's details.
+    expect(body('accounts')).toMatch(/A Codex account on paid credits shows its balance on the Credits row of its details, in Codex credits \(a count, not money\)/)
     expect(body('accounts')).toMatch(/taken from the newest main report that states them, so a newer report that says the account has no credits takes the row away and one that says nothing about credits leaves the older figure/)
     expect(body('accounts')).not.toMatch(/taken from the same report as its main bars/)
     expect(body('accounts')).toMatch(/Unlimited/)
@@ -371,13 +379,17 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     const a = body('accounts')
     // Lane 1.2 of nubbymong/aicc_planning#499: the editor opens from the
     // account's line on the Accounts page, no longer from a chip in Settings.
-    expect(a).toMatch(/its name and colour, with Edit, which opens its editor/)
+    // 2.1.3-beta.31 (#534): the editor opens from Group and links in the
+    // account's details, in the dashboard's right bar.
+    expect(a).toMatch(/Group and links, which opens its editor/)
+    expect(a).not.toMatch(/with Edit, which opens its editor/)
     expect(a).not.toMatch(/round chip/)
     expect(a).not.toMatch(/All \/ Active \/ Inactive/)
     // Any two accounts on different identities can be linked, two Codex ones too.
     expect(a).toMatch(/Link another account to tie it to another of your accounts, Claude or Codex/)
     expect(a).not.toMatch(/your account of the other assistant/)
-    expect(a).toMatch(/names each of them with Go to/)
+    // 2.1.3-beta.31 (planning #534): the account's details in the right bar.
+    expect(a).toMatch(/its details name each of them with Go to/)
     const c = body('codex')
     expect(c).toMatch(/listed in Settings, Accounts under Archived, each with Restore/)
     expect(c).toMatch(/still signed in signs in again inside a new folder/)
@@ -461,7 +473,11 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
   it('the tips a user would not find alone (P3.2, P3.6, P3.8), and the corrected ones', () => {
     const editor = tip('tip.account-identity-editor').variants.primary.body
     // Lane 1.2 of nubbymong/aicc_planning#499: Edit on the account's line.
-    expect(editor).toMatch(/open an account\'s line, Claude or Codex, and choose \*\*Edit\*\* beside its name to open its editor/)
+    // 2.1.3-beta.31 (planning #534): the line opens the account's details,
+    // where Name and Colour are edited; Group and links opens the editor.
+    expect(editor).toMatch(/click an account\'s line, Claude or Codex, to open its details in the right bar/)
+    expect(editor).toMatch(/\*\*Group and links\*\* opens its editor/)
+    expect(editor).not.toMatch(/choose \*\*Edit\*\* beside its name/)
     expect(editor).not.toMatch(/round chip/)
     expect(editor).toMatch(/ties it to another of your accounts, Claude or Codex/)
     expect(editor).not.toMatch(/your account of the other assistant/)
@@ -509,19 +525,23 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     // 2.1.3-beta.26 (#507, #510): the bars fill as the allowance is used, the cards sit in three
     // groups, and the sort is Room, Weekly or Name, as the page and USER_GUIDE.md say;
     // planning #518 added Resets soonest.
-    expect(stepText('multi-account')).toMatch(/shows every account at once, one line each, grouped In use, Not in use and Not usable now, each bar filling as the allowance is used and saying how much is used; sort by Room, Weekly, Name or Resets soonest,/)
-    expect(fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')).toContain('sort by Room, Weekly, Name or Resets soonest, and with both assistants on')
+    // 2.1.3-beta.31 (planning #534): the dashboard; no sort, one figure a line.
+    expect(stepText('multi-account')).toMatch(/is a dashboard of every account: a tile per assistant counts the ones available now, and the list, one line each, is grouped In use, Available and Not usable now, each line saying how much of its fullest limit is used/)
+    expect(stepText('multi-account')).not.toMatch(/Resets soonest|each bar filling/)
+    expect(fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')).toContain('one line each, grouped In use, Available and Not usable now. Each line says how much of its fullest limit is used')
     expect(stepText('multi-account')).not.toMatch(/saying what is left|5h left|Weekly left/)
     expect(stepText('multi-account')).not.toMatch(/in a section per assistant when both are/)
     expect(stepText('multi-account')).toMatch(/The app never renews a sign-in itself: Claude Code \*\*renews it when you open a session\*\* on the account/)
     expect(stepText('multi-account')).not.toMatch(/renews itself|Refreshing meanwhile/)
     expect(stepText('multi-account')).not.toMatch(/shows every Claude and Codex account/)
-    expect(stepText('multi-account')).toMatch(/The Accounts page \(open an account's line, then Edit for its name, colour and group\)/)
+    // 2.1.3-beta.31 (planning #534): the line opens the account's details.
+    expect(stepText('multi-account')).toMatch(/The Accounts page \(click an account's line for its details: its name and colour, and Group and links\)/)
     expect(stepText('multi-account')).not.toMatch(/->/)
     const accounts = stepText('provider-accounts')
     // Lane 1.2 of nubbymong/aicc_planning#499: the accounts are on the Accounts page.
     expect(accounts).toMatch(/are on the Accounts page; an assistant that is off shows one line there saying so/)
-    expect(accounts).toMatch(/link it to another of your accounts, Claude or Codex/)
+    // 2.1.3-beta.31 (planning #534): Group and links, in the account's details.
+    expect(accounts).toMatch(/\*\*Group and links\*\* sets its group or links it to another of your accounts, Claude or Codex/)
     expect(accounts).toMatch(/Needs attention: signed in a different way than before/)
     expect(stepText('ai-usage-meter')).toMatch(/rate-limit windows of this run's sessions/)
     // The popover shows only the assistants that are on (row 14, OD27 M1 D5).
@@ -611,7 +631,9 @@ describe('app knowledge after the PR 4 VM checkpoint (F1)', () => {
       open_in_app_browser: /the push to the in-app browser/, fetch_host_screenshot: /the host screenshot fetch/,
       claude_review: /the Claude review/,
     }
-    const refused = CODEX_CONDUCTOR_TOOLS.map((t) => t.name).filter((n) => n !== 'canvas_snapshot' && n !== 'canvas_review')
+    // 2.1.3-beta.31 (planning #536): the pre-allowed list (canvas_inbox joined
+    // it), so a tool Auto lets run is not asked a phrase here.
+    const refused = CODEX_CONDUCTOR_TOOLS.map((t) => t.name).filter((n) => !CODEX_PREALLOWED_TOOLS.includes(n))
     expect(refused.length).toBeGreaterThan(20)
     for (const tool of refused) expect(line, tool).toMatch(named[tool] ?? (tool.startsWith('vision_') ? /the Vision tools/ : /a phrase for this tool/))
     expect(line).toMatch(/other than the canvas snapshot and review/)
@@ -915,8 +937,14 @@ describe('app knowledge for the 2.1.1-beta.2 hardening', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
   it('says what a Claude Code config\'s extra CLI arguments refuse, and how to give a folder or a value', () => {
     const s = body('sessions')
-    expect(s).toMatch(/For Claude Code, the extra CLI arguments come after the app's own options, and what the app sets, or what changes the conversation, where or how the session runs, its permission mode or the settings it reads, is refused, whether Claude Code's help lists it or not/)
-    expect(s).toMatch(/--cloud, --bare and --safe-mode among them\./)
+    // 2.1.3-beta.31 (planning #544 part 2, lane L11b): one table decides
+    // every option, each taken with a check or refused with its own reason,
+    // in place of the families this release refused them by.
+    expect(s).toMatch(/For Claude Code, the extra CLI arguments come after the app's own options, and they start with an option/)
+    expect(s).toMatch(/Each of Claude Code's options, whether its help lists it or not, is either taken, with its value checked, or refused with its own reason under the field/)
+    expect(s).toMatch(/--session-id sets the conversation's id, which the app gives each session itself and its resume and status line follow, --prefill and --prefill-b64 put text in the prompt/)
+    expect(s).not.toMatch(/--session-id, --bare, --safe-mode and --plugin-url are refused too/)
+    expect(s).not.toMatch(/--cloud, --bare and --safe-mode among them\./)
     expect(s).toMatch(/a word that starts with an address, a name and a colon as a web address does, which Claude Code can read as a server to run the session on: give a folder as --add-dir=docs, and an option's value after an = sign\./)
     expect(s).toMatch(/an option's value after an = sign\. So is a word that starts or ends with a comma: give a comma only inside a word, such as --allowedTools=Bash,Edit\./)
   })
@@ -1067,7 +1095,7 @@ describe("an installer's folder off PATH, in What's New, the Feature Guide, the 
     const k = body('known-issues')
     expect(k).toMatch(/Until you add a Codex account, Claude sessions have no Codex review\. The Codex review row in Settings, General, Built-in Tools says why, and so does Settings, Accounts, under Code reviews, with the next step\./)
     expect(k).not.toMatch(/so does the Codex section of Settings, Accounts, under Code reviews use, with the next step\./)
-    expect(k).toMatch(/The workaround: add a Codex account on the Accounts page \(Add account\), then choose Make reviewer in its menu if the sign-in already on this computer is still your default\./)
+    expect(k).toMatch(/The workaround: add a Codex account on the Accounts page \(Add account\), then choose Make reviewer in its details' menu if the sign-in already on this computer is still your default\./)
   })
 })
 
@@ -1483,15 +1511,28 @@ describe('surfaces after the 2.1.1-beta.3 fixes', () => {
     expect(card).toContain("in the config's remote folder once it recognises the host's shell prompt")
   })
 
-  it('canvas decisions in a Claude Code session: the Feature Guide and the known issue say when they are typed, and when the canvas says one was not sent', () => {
-    expect(body('canvas-review-model')).toContain("In a Claude Code session, the line that tells the agent about your decision is typed only once Claude Code waits at its ready, empty prompt. With Claude Code's turn events (the default), it is held to the end of the agent's turn")
+  // 2.1.3-beta.31 (aicc_planning#536, plan D9): a decision is never dropped.
+  // The 2.1.1-beta.3 sentences (two minutes then not sent, 32 kept and the
+  // rest dropped without a notice, a Codex decision dropped at its session's
+  // end) are false now and are pinned absent; the new ones are pinned here.
+  it('canvas decisions: the Feature Guide and the known issue say where each tab gets one, and that none is dropped', () => {
+    const m = body('canvas-review-model')
+    expect(m).toContain('In a Claude Code tab the session helper holds, the helper keeps the decision and hands it to the agent at the end of its turn.')
+    expect(m).toContain('A decision is never dropped.')
+    expect(m).toContain('its canvas_inbox tool')
+    expect(m).not.toContain('the canvas says on that review that it was not sent')
     const k = body('known-issues')
     expect(k).not.toMatch(/A canvas verdict can still be missed while the agent is mid-answer/)
     expect(k).not.toMatch(/its own interface can swallow that line/)
-    expect(k).toContain('A canvas verdict can reach the agent late, or not at all.')
-    expect(k).toContain('If a session ends or restarts with several decisions still waiting, the canvas lists them in the order you made them (it keeps the latest five notices on each canvas).')
-    expect(k).toContain('If more than 32 decisions are waiting for a turn to end, only the latest 32 are kept, and the others are dropped without a notice.')
-    expect(k).toContain("A Codex decision still waiting for a turn to end when its session ends or restarts is shown as not sent too; one already waiting for Codex's prompt when its session ends is dropped without that notice.")
+    expect(k).not.toContain('A canvas verdict can reach the agent late, or not at all.')
+    expect(k).not.toContain('only the latest 32 are kept, and the others are dropped without a notice.')
+    expect(k).not.toContain("one already waiting for Codex's prompt when its session ends is dropped without that notice.")
+    expect(k).toContain('A canvas decision can reach the agent later than the end of its turn.')
+    expect(k).toContain('Every other tab gets it at the session\'s idle prompt instead')
+    // 2.1.3-beta.31 lane L11 fix round 1: the note's advice works for a tab
+    // the session helper holds, and changes nothing for any other tab here.
+    expect(k).toContain('That works for a Claude Code tab the session helper holds; for any other tab on this computer it changes nothing in this release, and the decision still goes in at the idle prompt.')
+    expect(k).toContain('What held four decisions at Claude Code\'s prompt on 6 December is not known yet')
     expect(k).toContain('say it in chat ("I approved version 4", or "I sent version 4 back, there are 3 notes")')
   })
 
@@ -2517,8 +2558,15 @@ describe('the 2.1.3-beta.10 sweep', () => {
     const s = body('sessions')
     expect(s).toContain("A prompt button sends its text to the session's Claude Code or Codex, by one rule on this computer and over SSH: the text goes in first, and Enter follows about a third of a second later as a key of its own.")
     expect(s).toContain('On Codex the prompt goes in only once Codex waits at its empty prompt, and the app waits up to five seconds for that; if Codex is still working, or shows a question of its own, the command bar says so and nothing is typed')
-    expect(s).toContain("A prompt that holds a line break, or a character Codex's prompt cannot take such as an emoji, is typed and left in Codex's prompt for you to check and send with Enter, and the command bar says so.")
-    expect(src('renderer', 'components', 'CommandBar.tsx')).toContain("it holds characters Codex\\'s prompt cannot take, so it was left in the prompt. Check it, then press Enter.")
+    // 2.1.3-beta.31 (aicc_planning#538, lane L11): a line break or an emoji
+    // is no longer left in Codex's prompt; it goes in one paste and is sent,
+    // and on Windows the bar counts what Codex dropped. The old sentence and
+    // the bar's note behind it are gone.
+    expect(s).toContain("A prompt that holds a line break goes into Codex's prompt in one paste, line breaks and all, and is sent.")
+    expect(s).toContain('the command bar says how many characters were left out, for example The prompt was sent without 1 character the session could not take (an emoji, say).')
+    expect(src('renderer', 'components', 'CommandBar.tsx')).toContain('The prompt was sent without ${characters(leftOut)} the session could not take (an emoji, say).')
+    expect(s).not.toContain("is typed and left in Codex's prompt for you to check and send with Enter")
+    expect(src('renderer', 'components', 'CommandBar.tsx')).not.toContain('so it was left in the prompt. Check it, then press Enter.')
     expect(s).toContain('Pressing a button twice quickly sends its prompt once.')
     expect(s).toContain('choose Type it only beside Prompt buttons in Settings, Custom Commands; Send the prompt is the default.')
     expect(s).toContain('That choice applies to every session, on this computer and over SSH, and shell line buttons always run.')
@@ -2606,7 +2654,7 @@ describe('the 2.1.3-beta.11 sweep', () => {
 
   it('the Codex section and the tip say Sign in again asks which account, with nothing chosen, in the dialog\'s own words (aicc_planning#289)', () => {
     const c = body('codex')
-    expect(c).toContain("Sign in again, on the Codex row of a Codex account's open line, first asks which account you are signing in to: The same account as before, or A different account (add it as a new account). Neither is chosen for you, and no sign-in starts until you pick one. A different account is added as a new account, and this one stays as it is.")
+    expect(c).toContain("Sign in again, in the Sign-in part of a Codex account's details, first asks which account you are signing in to: The same account as before, or A different account (add it as a new account). Neither is chosen for you, and no sign-in starts until you pick one. A different account is added as a new account, and this one stays as it is.")
     expect(c).not.toContain('after you confirm it is the same account as before')
     const t = TIPS_LIBRARY.find((x) => x.id === 'tip.codex-check-sign-in')!
     expect(t.variants.primary.body).toContain('**Sign in again** first asks which account you are signing in to, with nothing chosen: **The same account as before** signs it in again (close its sessions first), and **A different account** adds the sign-in as a new account.')
@@ -3423,8 +3471,9 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
   it('the app renews no sign-in, and a lapsed account is shown as an estimate', () => {
     const a = body('accounts')
     expect(a).toContain('The app never renews a Claude Code sign-in itself, and reading usage never changes the file that holds it: Claude Code renews a sign-in that is still valid when you next open a session on the account')
-    // #517: the closed line marks the figures "~"; the open line says why.
-    expect(a).toContain('its figures are marked ~, and its open line says Last reading, how long ago, and estimate, with each limit past its reset at 0%.')
+    // #517: the line marks the figures "~"; since 2.1.3-beta.31 (#534) the
+    // account's details say why (the dashboard has no open line).
+    expect(a).toContain('its figures are marked ~, and its details say Last reading, how long ago, and estimate, with each limit past its reset at 0%.')
     expect(a).not.toContain('claude auth status')
     expect(a).not.toContain('renews it with no window')
     expect(a).not.toContain('A renewal that fails')
@@ -3437,9 +3486,10 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(a).toContain('the same slow background check asks Codex to run its own usage check, in that account\'s folder, in turn with the Claude Code accounts and at the same pace')
     expect(a).toContain('Opening the page asks Codex for nothing.')
     expect(a).toContain('After a Codex check fails, the next Codex check waits 15 minutes, a wait that doubles up to 4 hours while they keep failing')
-    // A Codex line has a menu of its own now (Make default, Make reviewer,
-    // Sign out, Archive); it has no Sign in again now.
-    expect(a).toContain("Sign in again now, in a Claude Code line's menu, resets its forced sign-in countdown and opens a terminal for it.")
+    // A Codex account's menu holds Make default, Make reviewer, Sign out and
+    // Archive; it has no Sign in again now. Since 2.1.3-beta.31 (#534) the
+    // menu is the details' menu, not a line's.
+    expect(a).toContain("Sign in again now, in a Claude Code account's details menu, resets its forced sign-in countdown and opens a terminal for it.")
     expect(a).not.toContain('a Codex card has no menu.')
     expect(body('privacy')).toContain('the app\'s slow background check of idle accounts can ask Codex to run its own usage check in that account\'s folder')
     expect(body('privacy')).toContain('That happens at most once every 3 hours for each account')
@@ -3450,8 +3500,8 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
   it('known issues: the lapsed-sign-in estimate, and a helper tab\'s figures that carry no email, each with a workaround', () => {
     const lapsed = issue('An idle Claude Code account whose sign-in has lapsed is not read in the background')
     expect(lapsed).toBeDefined()
-    expect(lapsed!).toContain('its figures marked ~, and its open line says Last reading, how long ago, and estimate')
-    expect(lapsed!).toContain("Workaround: open a session on the account, or choose Sign in again now in its line's menu")
+    expect(lapsed!).toContain('its figures marked ~, and its details say Last reading, how long ago, and estimate')
+    expect(lapsed!).toContain("Workaround: open a session on the account, or choose Sign in again now in its details' menu")
     expect(body('known-issues')).not.toContain('The primary account may keep its last reading until a session runs on it.')
     const helper = issue('Accounts page and the session helper (preview):')
     expect(helper).toBeDefined()
@@ -3462,15 +3512,16 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
   })
 
   // nubbymong/aicc_planning#517: lines open on their own, one shape, and what
-  // is the same for the whole page said once.
-  it('the Accounts page as #517 built it: lines open on their own, the rate limit once, the estimate marked', () => {
+  // is the same for the whole page said once. 2.1.3-beta.31 (planning #534,
+  // lane L11): the dashboard replaced the open lines with a details bar on
+  // the right, the sort with tiles and contexts, and the per-limit bars with
+  // one figure a line; the details hold every limit with its reset.
+  it('the Accounts page as #517 built it, as the beta.31 dashboard says it: the rate limit once, the estimate marked', () => {
     const a = body('accounts')
-    expect(a).toContain('Click a line to open it, and again to close it; several lines can be open at once, and Escape closes the line you are in.')
+    expect(a).not.toContain('Click a line to open it, and again to close it')
     expect(a).not.toContain('one line is open at a time')
-    // #517 UX review: the heading names whose check waits; an open line's
-    // Usage read row keeps its own words.
-    expect(a).toContain("the page's Usage heading says Background check rate limited, with a countdown to when it retries, once for the whole page, while each idle line keeps its last reading; an open line says Rate limited, with the same countdown, on its Usage read row.")
-    expect(a).not.toContain('Usage heading says Rate limited')
+    expect(a).toContain("the page says Background check rate limited, under its contexts, with a countdown to when it retries, once for the whole page, while each idle line keeps its last reading; an account's details say Rate limited, with the same countdown, on its")
+    expect(a).not.toContain('Usage heading says')
     expect(a).not.toContain('each idle line says Rate limited')
     // The SSH tab's account is the one the home folder's .claude.json names
     // on its machine: a known issue while the shim does not read
@@ -3480,35 +3531,40 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(configDir!).toContain('matched to one of your accounts by the email in the .claude.json file in your home folder on that machine')
     expect(configDir!).toContain('Workaround: leave CLAUDE_CONFIG_DIR unset on that machine for the tabs the app opens.')
     expect(configDir!).not.toContain(EM_DASH)
-    // How many tabs run on an account: the open line names them (OpenPart's
-    // Running row lists the tab titles, with no count).
-    expect(flat('docs', 'USER_GUIDE.md')).toContain("An account's open line names the tabs running on it, on its **Running** row.")
+    // How many tabs run on an account: its details name them (the details'
+    // Running part lists the tab titles, with no count).
+    expect(flat('docs', 'USER_GUIDE.md')).toContain("An account's details name the tabs running on it, under **Running**, and Escape closes the details.")
     expect(flat('docs', 'USER_GUIDE.md')).not.toContain('says how many tabs run on it')
     const tour = JSON.stringify(trainingSteps)
-    expect(tour).toContain('its open line names the tabs running on it, on its **Running** row')
+    expect(tour).toContain('its details name the tabs running on it, under **Running**')
     expect(tour).not.toContain('says how many tabs run on it')
-    // Planning #518: the Resets column holds a reset on every line, so a hot per-model limit is named over a bar, not in place of a reset time.
-    expect(a).toContain("A per-model weekly limit at 90% or more is named over the bar of the line's last limit, for example Opus 92% used")
+    expect(tour).not.toContain('open line')
+    // Planning #518: a reset on every limit, counting down from now, with the
+    // exact day and time on hover; in the details since beta.31.
     expect(a).not.toContain('in place of a reset time')
-    expect(a).not.toContain('a line of its own under them')
-    // Planning #518 (the owner, 4 Dec 2026): the Resets column counts down from now, with the exact day and time on hover.
-    expect(a).toContain("The Resets column counts down to each limit's reset while the page is on screen, for example in 2h 14m, or in 3d 4h when it is a day or more away; a used-up limit says when it is back, for example back in 2h 14m, and a limit whose reset time has passed says how long ago it reset, for example reset 12m ago. Hover over it for the exact day and time.")
+    expect(a).not.toContain('named over the bar')
+    expect(a).toContain("Its details show every limit the account reports, each with its dot, how much is used and the time to its reset, rounded up, for example in 2h 14m, or in 3d 4h when it is a day or more away; a used-up limit says when it is back, for example back in 2h 15m, and a limit whose reset time has passed says how long ago it reset, for example reset 12m ago. Hover over it for the exact day and time.")
     expect(a).toContain('a limit whose reset time has passed reads 0% used and says how long ago it reset, because an idle account has used none of its new window')
     expect(a).toContain('A limit window whose reset time has passed since the last reading reads 0% used and says how long ago it reset, instead of showing an old figure.')
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toContain('with the time it reset')
-    // Planning #518 (the owner, 4 Dec 2026): a fourth sort, by the soonest reset, named as the page names it.
-    expect(a).toContain('Sort the lines by Room, Weekly, Name or Resets soonest, and with Claude Code and Codex both on')
-    expect(a).toContain('Resets soonest puts first the line whose 5-hour or weekly limit resets soonest, a used-up limit by when it is back, and lines with no reset ahead last.')
+    // The sort is gone: the groups order the lines, Available by room.
+    expect(a).not.toContain('Sort the lines')
+    expect(a).not.toContain('Resets soonest')
     const usageTip = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Account Usage, Without the Extra Calls')!.variants.primary.body
-    expect(usageTip).toContain('sort them by **Room**, **Weekly**, **Name** or **Resets soonest**,')
+    expect(usageTip).not.toContain('Resets soonest')
+    expect(usageTip).toContain('The lines are grouped **In use**, **Available** (most room first) and **Not usable now**.')
     expect(APP_KNOWLEDGE_SECTIONS.some((s) => s.body.includes("On a Codex account's line on the Accounts page, a limit whose reset time has passed reads 0% used and says how long ago it reset."))).toBe(true)
-    expect(a).toContain("the line shows the account's last reading with its figures marked ~, and its open line says it is waiting for its session's first reading")
-    expect(body('settings-scope')).toContain('What account isolation changed, at the foot of the page, lists each change once under the names of the accounts it was made for')
+    expect(a).toContain("the line shows the account's last reading with its figures marked ~, and its details say it is waiting for its session's first reading")
+    // 2.1.3-beta.31 (lane L2f): the page's foot is gone, and with it What
+    // account isolation changed; a launch that needs action is one line in
+    // the account's details (lane L11b writes the words L2f handed over).
+    expect(body('settings-scope')).toContain("A session that was refused, or that started with its project settings unchecked, shows one line in that account's details on the Accounts page (under Running), and What to do there says why and what to change. What was left out for each launch is written to the app log.")
+    expect(body('settings-scope')).not.toContain('What account isolation changed')
     expect(body('settings-scope')).not.toContain("open the account's line.")
     const usage = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Account Usage, Without the Extra Calls')!.variants.primary.body
-    expect(usage).toContain("waits out any rate limit with a countdown in the page's **Usage** heading.")
+    expect(usage).toContain("waits out any rate limit with a countdown under the page's contexts.")
     expect(usage).not.toContain('countdown on the lines')
-    expect(usage).toContain('its figures are marked **~**, and its open line says **Last reading**, how long ago, and **estimate**.')
+    expect(usage).toContain('its figures are marked **~**, and its details say **Last reading**, how long ago, and **estimate**.')
     for (const text of [a, body('settings-scope'), usage]) expect(text).not.toContain(EM_DASH)
   })
 
@@ -3577,22 +3633,26 @@ describe('the Accounts page sweep (aicc_planning#499)', () => {
 
   it('every sentence about one account names the Accounts page', () => {
     for (const said of [
-      'You can see exactly what was left out, and for which accounts, on the Accounts page: What account isolation changed, at the foot of the page,',
+      "shows one line in that account's details on the Accounts page (under Running)",
       'Turn Codex on in Settings, Accounts (the Providers card), and add one or more Codex accounts with Add account on the Accounts page',
-      'and your Codex accounts are on the Accounts page. Test connection is now Check sign-in, on the Codex row of each Codex account\'s open line there',
-      "To stop confirming, add a Codex account with Add account on the Accounts page and choose Make default in its line's menu.",
+      // 2.1.3-beta.31 (planning #534): the account's details in the right bar
+      // hold its sign-ins and its menu.
+      'and your Codex accounts are on the Accounts page. Test connection is now Check sign-in, in the Sign-in part of each Codex account\'s details there',
+      "To stop confirming, add a Codex account with Add account on the Accounts page and choose Make default in its details' menu.",
       'its Accounts link opens the Accounts page, where Add account adds one.',
       'or to add a Codex account with Add account on the Accounts page and choose it as the Analysis account.',
       'the Accounts page lists your Codex accounts and whether each is signed in',
       'On the Accounts page, such an account shows as not checked on this Mac, not as signed out.',
       'Check the Accounts page, then try again.',
-      "or use Make active on the account's line on the Accounts page.",
+      "or use Make active in the account's line menu on the Accounts page (right-click its line).",
       'Workaround: add that account on this computer (Add account, on the Accounts page), then Restart the tab.',
       'rename yours, or add a Codex account with Add account on the Accounts page and run the session on it.',
-      "The Accounts page says plainly, under the account's line, when a session was refused and why",
+      "The Accounts page says plainly, in the account's details (under Running), when a session was refused and why",
       'add a Codex account with Add account on the Accounts page and choose Use an API key:',
-      "add a Codex account with Add account on the Accounts page, choose Make default in its line's menu,",
+      "add a Codex account with Add account on the Accounts page, choose Make default in its details' menu,",
     ]) expect(all, said).toContain(said)
+    expect(all).not.toContain("line's menu")
+    expect(all).not.toContain('open line')
     for (const gone of [
       'under Settings, Accounts.',
       'and add one or more Codex accounts in Settings, Accounts:',
@@ -3623,22 +3683,25 @@ describe('the Accounts page sweep (aicc_planning#499)', () => {
     }
     for (const gone of ['A card says', 'otherwise the card shows']) expect(tipBody, gone).not.toContain(gone)
     expect(all).toContain('its line on the Accounts page shows its last reading with its figures marked ~')
-    expect(all).toContain("choose Sign in again now in its line's menu;")
+    // 2.1.3-beta.31 (planning #534): the line keeps its sign-in state (the
+    // Sign-in column, ledger.ts signInCellOf); Check sign-in's answer and the
+    // account's menu are in its details (AccountDetails.tsx).
+    expect(all).toContain("choose Sign in again now in its details' menu;")
     expect(all).toContain("showing on the first account's line until the tab starts again")
     expect(all).toContain("its line shows the last reading from that account's latest session")
-    expect(all).toContain('so its line reads Confirm each launch and Cannot run reviews')
-    expect(all).toContain('then Check sign-in on its open line.')
+    expect(all).toContain('so its details read Confirm each launch and Cannot run reviews')
+    expect(all).toContain('then Check sign-in in its details.')
     expect(all).toContain('its line reads Needs attention')
-    expect(all).toContain('shows the answer on the line.')
+    expect(all).toContain("shows the answer in the account's details.")
     expect(all).toContain('The line then reads Needs attention: signed in a different way than before')
     expect(tipBody).toContain('otherwise its line shows the last reading from its latest session')
-    expect(tipBody).toContain('A line says **Sign in again**')
-    expect(guide).toContain("your Codex accounts are on the **Accounts** page, and *Test connection* is now **Check sign-in**, on the Codex row of each account's open line.")
+    expect(tipBody).toContain('An account says **Sign in again**')
+    expect(guide).toContain("your Codex accounts are on the **Accounts** page, and *Test connection* is now **Check sign-in**, in the Sign-in part of each account's details.")
     expect(guide).toContain('a Codex account you added with **Add account** on the Accounts page.')
     expect(guide).toContain('the account kept for a 2.1.1-beta.2 **Use this sign-in**')
-    expect(guide).toContain('its line reads **Confirm each launch**')
-    expect(guide).toContain('**Check sign-in** on its open line.')
-    expect(guide).toContain('shows the answer on the line (for example')
+    expect(guide).toContain('its details read **Confirm each launch**')
+    expect(guide).toContain('**Check sign-in** in its details.')
+    expect(guide).toContain("shows the answer in the account's details (for example")
     expect(guide).toContain('its line reads *Needs attention')
     expect(guide).not.toContain('a Codex account you added in Settings, Accounts')
     expect(readme).toContain("The old Settings Codex tab's switch is now on the Providers card in **Settings → Accounts**, and its accounts are on the **Accounts** page.")
@@ -3648,7 +3711,10 @@ describe('the Accounts page sweep (aicc_planning#499)', () => {
   it("the chatgpt.com row signs out, and says who it is signed in as (F19, F1)", () => {
     expect(all).toContain('Sign out on that row clears it, and archiving the account clears it first')
     expect(all).toContain("and Sign out on the account's chatgpt.com row still clears the sign-in.")
-    expect(all).toContain("the chatgpt.com row of the account's line then says it is signed in as that email, and since when.")
+    // 2.1.3-beta.31 (planning #534): the chatgpt.com row is in the account's
+    // details (SignInLayers.tsx), not on its line.
+    expect(all).toContain("the chatgpt.com row of the account's details then says it is signed in as that email, and since when.")
+    expect(all).toContain("Choose Sign in on the chatgpt.com row of the account's details on the Accounts page,")
     expect(all).not.toContain("Sign out of chatgpt.com in the account's menu")
     expect(all).toContain('saying who it is signed in as and since when')
   })
@@ -3657,18 +3723,20 @@ describe('the Accounts page sweep (aicc_planning#499)', () => {
     expect(stepText('multi-account')).toContain('run /login in a session, or Add account on the Accounts page')
     expect(stepText('multi-account')).not.toMatch(/Settings → Accounts → Add/)
     const providers = stepText('provider-accounts')
-    expect(providers).toContain("Open an account's line on the **Accounts** page and choose **Edit**")
-    expect(providers).not.toMatch(/round \*\*chip\*\*|Each Codex account has a menu|A row reading/)
-    expect(providers).toContain('its menu (the three dots) has **Make default**, **Make reviewer**, **Sign out** and, once the account is inactive, **Archive**')
+    // 2.1.3-beta.31 (planning #534): a line opens the account's details in
+    // the right bar; their menu holds the rest.
+    expect(providers).toContain("Click an account's line on the **Accounts** page for its details")
+    expect(providers).not.toMatch(/round \*\*chip\*\*|Each Codex account has a menu|A row reading|choose \*\*Edit\*\*/)
+    expect(providers).toContain('their menu (the three dots) has **Make default**, **Make reviewer**, **Sign out of Codex** and, once the account is inactive, **Archive**')
     const page = stepText('accounts')
     expect(page).toContain('**person icon** on the left rail')
     expect(page).toContain('Three groups: **In use**')
-    expect(page).toContain('**Not in use**')
+    expect(page).toContain('**Available** (free to start on, most room first)')
     expect(page).toContain('**Not usable now**')
-    expect(page).toContain('Click a line to **open** it, for its sign-ins')
+    expect(page).toContain('Click a line for its **details** in the right bar')
     expect(page).toContain("**Add account**, in the page's header")
-    // #517: lines open on their own; the card's tip says so.
-    expect(page).toContain('Open two lines at once to compare their accounts, and Escape closes the line you are in.')
+    expect(page).not.toContain('**Not in use**')
+    expect(page).not.toContain('Open two lines at once')
     expect(page).not.toContain('one line is open at a time')
     // Its place in the Feature tour: after the Providers and Accounts card.
     const ids = trainingSteps.map((s) => s.id)
@@ -3688,12 +3756,15 @@ describe('the Accounts page sweep (aicc_planning#499)', () => {
     }
     for (const gone of ['Its menu lists **Make inactive**', 'choose **Add Codex account**']) expect(guide, gone).not.toContain(gone)
     expect(bullets.join('\n')).not.toContain('**Add Codex account**')
-    expect(all).toContain("The menu on each account's line on the Accounts page sets them (Make default, Make reviewer) and also has Sign out, and Archive once the account is inactive; open the line for Sign in again, Check sign-in, and Make inactive or Make active.")
+    // 2.1.3-beta.31 (planning #534): the details' menu (AccountDetails.tsx)
+    // holds Make default, Make reviewer, Sign out of Codex and Archive; the
+    // details hold Sign in again, Check sign-in and the Active switch.
+    expect(all).toContain("The menu in each account's details on the Accounts page (its three dots) sets them (Make default, Make reviewer) and also has Sign out of Codex, and Archive once the account is inactive; the details also hold Sign in again, Check sign-in, and the Active switch that makes the account inactive or active.")
     expect(all).toContain('Archived accounts are listed in Settings, Accounts under Archived, each with Restore.')
     expect(all).toContain('and it is listed in Settings, Accounts under Archived with no Restore.')
-    expect(all).toContain("Sign in again, on the Codex row of a Codex account's open line, first asks which account you are signing in to:")
-    expect(all).toContain('Make inactive is on its open line, and its menu then lists Archive first; Sign Codex out on this computer...,')
-    expect(guide).toContain('**Make inactive** is on its open line, and its menu then lists **Archive** first;')
+    expect(all).toContain("Sign in again, in the Sign-in part of a Codex account's details, first asks which account you are signing in to:")
+    expect(all).toContain("Make inactive is its Active switch, and its details' menu then lists Archive first; Sign Codex out on this computer...,")
+    expect(guide).toContain("**Make inactive** is its **Active** switch, and its details' menu then lists **Archive** first;")
     expect(guide).toContain('choose **Add account** on the Accounts page, choose **Make default**')
     expect(bullets).toContain('**Add account** for Codex, with ChatGPT or an API key')
   })
@@ -3701,9 +3772,10 @@ describe('the Accounts page sweep (aicc_planning#499)', () => {
   // Round 3, F3: the chatgpt.com record-file known issue called the account's
   // place a row. On the page each account is a line.
   it("the chatgpt.com record-file known issue says the account's line, not its row (round 3, F3)", () => {
-    expect(all).toContain("each Codex account's line on the Accounts page then reads as not signed in to chatgpt.com.")
+    // 2.1.3-beta.31 (planning #534): the chatgpt.com row is in the details.
+    expect(all).toContain("and the chatgpt.com row of each Codex account's details on the Accounts page then reads as not signed in.")
     expect(all).not.toContain("each Codex account's row then reads")
-    expect(all).toContain("is left as it is: the account's line on the Accounts page, the session's menu and the browser pane say so,")
+    expect(all).toContain("is left as it is: the account's details on the Accounts page, the session's menu and the browser pane say so,")
     expect(all).not.toContain("is left as it is: the row, the session's menu")
   })
 
@@ -3717,15 +3789,16 @@ describe('the Accounts page sweep (aicc_planning#499)', () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.accounts-page-line')!.variants.primary.body
     const highlights = trainingSteps.find((s) => s.id === 'provider-accounts')!.highlights.join('\n')
     // Archive is in a Codex line's menu only once the account is inactive (canOfferArchive).
-    expect(all).toContain('Make default, Make reviewer, Sign out and, once the account is inactive, Archive for a Codex account.')
+    // 2.1.3-beta.31 (planning #534): the details' menu says Sign out of Codex.
+    expect(all).toContain('Make default, Make reviewer, Sign out of Codex and, once the account is inactive, Archive for a Codex account.')
     expect(all).not.toContain('Make default, Make reviewer, Sign out and Archive for a Codex account.')
-    expect(guide).toContain('**Sign out** and, once the account is inactive, **Archive**. Open the line for **Sign in again**')
+    expect(guide).toContain('**Sign out of Codex** and, once the account is inactive, **Archive**. The details also hold **Sign in again**')
     expect(guide).not.toContain('**Sign out** and **Archive**. Open the line for')
     expect(readme).toContain('Remove, or Archive once the account is inactive.')
     expect(readme).not.toContain('Remove or Archive.')
-    expect(highlights).toContain('**Sign out** and, once the account is inactive, **Archive**')
+    expect(highlights).toContain('**Sign out of Codex** and, once the account is inactive, **Archive**')
     expect(highlights).not.toContain('**Sign out** and **Archive**')
-    expect(tip).toContain('**Sign in again now**, **Make reviewer** and **Remove** on a Claude Code account; **Make default**, **Make reviewer**, **Sign out** and, once it is inactive, **Archive** on a Codex account.')
+    expect(tip).toContain('**Sign in again now**, **Make reviewer** and **Remove** on a Claude Code account; **Make default**, **Make reviewer**, **Sign out of Codex** and, once it is inactive, **Archive** on a Codex account.')
     expect(tip).not.toContain('holds the rest: **Make default**, **Make reviewer**, **Remove** or **Archive**.')
     // The Accounts page names no machine: a machine's sign-in is on the Machines page.
     expect(REMOTE_SWITCH_TEXT).not.toContain('Account usage')
@@ -3759,5 +3832,350 @@ describe('the Accounts page sweep (aicc_planning#499)', () => {
     expect(knowledge).toContain(NEW)
     expect(tip).toContain(NEW)
     expect(guide).toContain(NEW)
+  })
+})
+
+// aicc_planning #544 part 1: a Claude Code config's extra CLI arguments take a
+// channel right after --channels or --dangerously-load-development-channels.
+// The Feature Guide (and Ask Conductor, which reads the same text) said a word
+// that starts with an address is refused, with no exception, so it would have
+// told a user channels cannot be used. What it says now, and a tip for a
+// feature a user would not find alone (neither option is in claude --help).
+// Every example either gives is checked against the rule itself, so the text
+// cannot advertise a value the dialog refuses.
+describe('channels in a Claude Code session, where the Feature Guide, Ask Conductor and a tip read them (#544)', () => {
+  const sessions = () => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'sessions')!.body
+  const tip = () => TIPS_LIBRARY.find((t) => t.id === 'tip.claude-channels')
+  const SAID = [
+    'A word that starts with an address is taken in one place: right after --channels or --dangerously-load-development-channels, where it names a Claude Code channel.',
+    'A channel is an MCP server that can push messages into the conversation, so messages can arrive in the session that nobody typed; load only channels you trust.',
+    "Give each one as server:<name> (a server in the session's MCP settings) or plugin:<name>@<marketplace>, several separated by spaces, such as --channels plugin:telegram@claude-plugins-official, or one after an = sign.",
+    "--channels loads channels on the approved list (Anthropic's, or your organisation's where it sets one); --dangerously-load-development-channels also loads ones that are not, such as a server of your own, and Claude Code then shows its own warning when the session starts and waits until you choose to go on or to exit.",
+    "Claude Code's startup notice lists the channels you gave it, and says why when one does not load.",
+    'Either channel option is taken only spelled exactly so, and every other option that starts with --dangerously, such as --dangerously-skip-permissions, is still refused.',
+    'A refused argument says why under the field: what that option does and, where the app has its own control for the same thing, which one to use instead, such as Starting model, Starting effort, Permission mode, the Working directory (Remote directory over SSH), or the resume list a session opens with and Restart.',
+  ]
+
+  it('the Sessions section says where a channel goes, what it does, the development option\'s warning, and that a refusal says why', () => {
+    const s = sessions()
+    for (const said of SAID) expect(s).toContain(said)
+    // The exception follows the rule it is an exception to, before the
+    // sentence both assistants share.
+    const rule = s.indexOf('a word that starts with an address, a name and a colon as a web address does')
+    const exception = s.indexOf(SAID[0])
+    expect(rule).toBeGreaterThan(-1)
+    expect(exception).toBeGreaterThan(rule)
+    expect(s.indexOf('For either assistant, a value its rule refuses is not saved')).toBeGreaterThan(exception)
+    expect(s).not.toMatch(/—/)
+  })
+
+  it('every channel the Sessions section gives as an example is one the rule takes, and what it says stays refused is refused', () => {
+    const s = sessions()
+    const example = /such as (--channels \S+?), or one after an = sign\./.exec(s)
+    expect(example).not.toBeNull()
+    const [option, channel] = example![1].split(' ')
+    for (const v of [
+      example![1],
+      `${option}=${channel}`, // one after an = sign
+      `${option} ${channel} plugin:discord@claude-plugins-official`, // several separated by spaces
+      '--dangerously-load-development-channels server:agent-orchestration', // a server of your own
+    ]) expect(claudeExtraArgsProblem(v), v).toBeNull()
+    // Taken in one place only, spelled exactly, and every other --dangerously option refused.
+    for (const v of [channel, `--verbose ${channel}`, `--Channels ${channel}`, '--dangerously-skip-permissions']) {
+      expect(claudeExtraArgsProblem(v), v).not.toBeNull()
+    }
+  })
+
+  it('each app control the Sessions section says a refusal names is one a refusal does name', () => {
+    const s = sessions()
+    for (const [control, refused] of [
+      ['Starting model', '--model=x'],
+      ['Starting effort', '--effort=high'],
+      ['Permission mode', '--permission-mode=plan'],
+      ['Working directory (Remote directory over SSH)', '--worktree'],
+      ['the resume list a session opens with', '--resume'],
+      ['Restart', '--continue'],
+    ] as const) {
+      expect(s).toContain(control)
+      expect(claudeExtraArgsProblem(refused), refused).toContain(control)
+    }
+  })
+
+  it('a tip says how to load a channel, carries the Claude Code mark and is offered on every system, in the same words', () => {
+    const t = tip()
+    expect(t).toBeDefined()
+    expect(t!.provider).toBe('claude')
+    expect(t!.platforms).toBeUndefined()
+    expect(t!.requires).toBeUndefined()
+    const p = t!.variants.primary
+    for (const k of ['bodyMac', 'bodyWin', 'focusHintMac', 'focusHintWin'] as const) expect(p[k], k).toBeUndefined()
+    for (const said of [
+      'A **channel** is an MCP server that can push messages into a Claude Code conversation',
+      'Messages can then arrive in the session that nobody typed, so load only channels you trust.',
+      "Put it in the config's **Extra CLI arguments**, right after `--channels` or `--dangerously-load-development-channels`, as `server:<name>` (a server in the session's MCP settings) or `plugin:<name>@<marketplace>`, several separated by spaces",
+      '**--channels** loads channels on the approved list; the development option also loads ones that are not, and Claude Code shows its own warning when the session starts.',
+      "An argument the app refuses says why under the field, and names the app's own control to use instead where it has one.",
+    ]) expect(p.body).toContain(said)
+    expect(`${p.shortText}\n${p.title}\n${p.body}\n${p.focusHint}`).toMatch(/^[\x20-\x7e\n]*$/)
+    // Its focus hint names the dialog's own section and field.
+    expect(p.focusHint).toBe('Session config -- Session startup, Extra CLI arguments')
+    const dialog = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'SessionDialog.tsx'), 'utf8')
+    expect(dialog).toContain("sectionHead('Session startup', 'Claude Code only'")
+    expect(dialog).toContain('>Extra CLI arguments</label>')
+  })
+
+  it('every channel the tip gives as an example is one the rule takes', () => {
+    const examples = [...tip()!.variants.primary.body.matchAll(/`(--(?:channels|dangerously-load-development-channels) [^`]+)`/g)].map((m) => m[1])
+    expect(examples.length).toBeGreaterThanOrEqual(2)
+    for (const v of examples) expect(claudeExtraArgsProblem(v), v).toBeNull()
+  })
+})
+
+// aicc_planning #544 part 2 (2.1.3-beta.31, plan step L16.5, lane L11b): lane
+// L16 made one table of every option of Claude Code's, each taken with a
+// check or refused with its own reason, and the Feature Guide (which Ask
+// Conductor reads too) still listed --mcp-config, --agent and --plugin-dir as
+// refused. Each sentence it says now is checked against the rule and the
+// marks themselves; Known issues says what was not started for real, the
+// warning the app does not answer, and the path limits, each with what to do.
+describe('extra CLI arguments by the table, where the Feature Guide and Ask Conductor read them (#544 part 2)', () => {
+  const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
+  const issue = (start: string) => {
+    const found = body('known-issues').split('\n\n').filter((p) => p.startsWith(start))
+    expect(found, start).toHaveLength(1)
+    return found[0]
+  }
+  const problem = (v: string, host?: 'posix' | 'windows') => claudeExtraArgsProblem(v, host ? { host } : {})
+
+  it('names exactly the options the rule takes, and each one passes the rule as the text writes it', () => {
+    const s = body('sessions')
+    const taken = /Taken, each spelled exactly and its value after an = sign: (.*?)\. For that last one/.exec(s)
+    expect(taken).not.toBeNull()
+    const named = new Set([...taken![1].matchAll(/--([a-z]+(?:-[a-z]+)*)/g)].map((m) => m[1]))
+    expect([...named].sort()).toEqual([...CLAUDE_ALLOWED.keys()].sort())
+    for (const v of ['--mcp-config=/srv/mcp.json', '--plugin-dir=/srv/plugin', '--plugin-dir-no-mcp=/srv/plugin', '--strict-mcp-config', '--agent=reviewer', '--teammate-mode=in-process', '--allow-dangerously-skip-permissions']) {
+      expect(problem(v, 'posix'), v).toBeNull()
+    }
+    expect(problem('--mcp-config=C:\\mcp\\mcp.json', 'windows')).toBeNull()
+    expect(problem('--teammate-mode=tmux')).toContain('in tmux or iTerm2 panes outside this tab')
+    // What a taken option does, as the tab's tooltip and the dialog say it.
+    expect(s).toContain('--strict-mcp-config, which loads only the app\'s MCP servers and any --mcp-config file, not the project\'s or your own')
+    expect(claudeExtraArgsMarks('--strict-mcp-config').lines.join(' ')).toContain('only the app\'s MCP servers and any extra MCP config file load; the project\'s and your own do not')
+    expect(s).toContain('whose definition can set its own tools, model and permission mode')
+    expect(claudeExtraArgsMarks('--agent=reviewer').lines.join(' ')).toContain('whose definition can set its own tools, model and permission mode')
+    expect(s).toContain('the dialog warns under the field that Bypass skips every permission prompt, including file writes and shell commands, and that with this option Claude Code can also run most edits and commands in plan mode before a plan is approved.')
+    expect(BYPASS_IN_CYCLE_WARNING).toContain('which skips every permission prompt, including file writes and shell commands. With this option Claude Code can also run most edits and commands in plan mode before a plan is approved.')
+  })
+
+  it('says how a path is given, and each limit it names is one the rule applies', () => {
+    const s = body('sessions')
+    expect(s).toContain('A file or folder is given as its full path on the machine the session runs on, starting with / or a drive letter: a relative path is read from the session\'s folder, which a cloned project can fill.')
+    expect(problem('--mcp-config=mcp.json', 'posix')).toContain('a relative path is read from the session\'s folder, which a cloned project can fill')
+    expect(problem('--plugin-dir=//server/share/plugin', 'windows')).toContain('is a network path')
+    expect(problem('--plugin-dir=/srv/a,b', 'posix')).toContain('holds a comma')
+    expect(problem('--plugin-dir=C:/plugins/x', 'posix')).toContain('is a Windows drive path, and this session runs on a Mac or Linux machine')
+    for (const v of ['--plugin-dir=/srv/caf\u00e9', '--plugin-dir=/srv/it\'s', '--plugin-dir=~/plugin']) expect(problem(v, 'posix'), v).not.toBeNull()
+    expect(s).toContain('a path with a space, an accented letter, an apostrophe or ~ cannot be given here (see Known issues and workarounds)')
+  })
+
+  it('each option it names as refused is refused, with the reason it gives', () => {
+    const s = body('sessions')
+    for (const [v, control] of [
+      ['--model=x', 'Starting model'], ['--effort=high', 'Starting effort'], ['--permission-mode=plan', 'Permission mode'],
+      ['--dangerously-skip-permissions', 'Permission mode'], ['--resume', 'the resume list a session opens with, and with Restart'],
+      ['--continue', 'the resume list a session opens with, and with Restart'],
+    ] as const) {
+      expect(s, v).toContain(v.split('=')[0])
+      expect(problem(v), v).toContain(control)
+    }
+    for (const v of ['--print', '--cloud', '--background', '--desktop']) {
+      expect(s, v).toContain(v)
+      expect(problem(v), v).toContain('in a Terminal only tab')
+    }
+    for (const v of ['--fork-session', '--from-pr', '--teleport', '--init']) {
+      expect(s, v).toContain(v)
+      expect(problem(v), v).toContain('every start, Restart included')
+    }
+    expect(problem('--agent-id=x')).toContain('not one to type')
+    expect(s).toContain('--settings would replace the settings file the app gives every session (put settings of your own in the project\'s .claude/settings.local.json)')
+    expect(problem('--settings=x')).toContain('put settings of your own in the project\'s .claude/settings.local.json')
+    expect(s).toContain('(put each agent in a file in the project\'s .claude/agents folder, and run one with --agent=<name>)')
+    expect(problem('--agents=x')).toContain('put each agent in a file in the project\'s .claude/agents folder, and run one with --agent=<name>')
+    expect(s).toContain('(make the worktree first, and set its folder as the Working directory)')
+    expect(problem('--worktree')).toContain('Make the worktree first, and set its folder as the Working directory')
+    // Every kept option the Feature Guide names gives the reason the app shows
+    // under the field: [the option as typed, the guide's words, the words of the
+    // rule's own reason that the guide's carry].
+    const kept: ReadonlyArray<readonly [string, string, string]> = [
+      ['--tmux', '--tmux works only with --worktree (to keep a session running on a host, connect as SSH Persistent)', 'to keep a session running on a host, connect as SSH Persistent'],
+      ['--session-id=x', "--session-id sets the conversation's id, which the app gives each session itself and its resume and status line follow", 'its resume and its status line follow'],
+      ['--prefill=x', '--prefill and --prefill-b64 put text in the prompt when the session starts, where the app expects an empty prompt (a prompt button set to Type it only puts its text in the prompt without sending it)', 'where the app expects an empty prompt to type into; a prompt button set to Type it only puts its text in the prompt without sending it'],
+      ['--prefill-b64=x', '--prefill and --prefill-b64 put text in the prompt when the session starts', 'where the app expects an empty prompt to type into'],
+      ['--bare', "--bare starts Claude Code without its hooks and the sign-in it keeps, so the app's hooks and status line do not run", "so the app's hooks and status line do not run"],
+      ['--safe-mode', "--safe-mode turns off every customization, the app's hooks, status line and tools with them (run it in a Terminal only tab)", 'run claude --safe-mode in a Terminal only tab'],
+      ['--plugin-url=x', '--plugin-url downloads a plugin at every start (download it once and give its folder with --plugin-dir=<folder>)', 'download it once, and give its folder with --plugin-dir=<folder>'],
+      ['--messaging-socket-path=x', '--messaging-socket-path lets another program send messages into the conversation through a socket that nothing in the tab shows (a channel does that in the open)', 'a channel does that in the open'],
+      ['--watch-artifact=x', "--watch-artifact puts a Claude artifact's new versions and comments into the conversation, text nobody in the session typed", 'text nobody in the session typed'],
+      ['--project-config-root=x', "--project-config-root reads the project's settings and .mcp.json from another folder than the Working directory", "reads the project's settings and .mcp.json from another folder"],
+      ['--managed-settings=x', '--managed-settings gives policy settings, which only a program that starts Claude Code for its own use passes', 'gives policy settings, which only a program that starts Claude Code for its own use passes'],
+      ['--client-data-url=x', '--client-data-url loads a signed configuration document from a web address and stops the start when it cannot', 'loads a signed configuration document from a web address, and stops the start when it cannot'],
+    ]
+    for (const [v, guide, rule] of kept) {
+      expect(s, v).toContain(guide)
+      expect(problem(v, 'posix'), v).toContain(rule)
+    }
+    expect(s).not.toContain('are refused too.')
+    expect(s).toContain('--setting-sources and --restricted are refused for now: the settings file the app gives every session carries your user settings and the hooks of your user, project and local settings files, so neither would keep out what it names, and under --restricted a project\'s hooks would still run; run claude with either in a Terminal only tab.')
+    for (const v of ['--setting-sources=project', '--restricted']) {
+      expect(problem(v), v).toContain('the settings file the app gives every session carries your user settings and the hooks of all three')
+      expect(problem(v), v).toContain('in a Terminal only tab')
+    }
+    expect(problem('--restricted')).toContain('so a project\'s hooks would still run in it')
+    expect(s).toContain('they start with an option: Claude Code would read a first word that is not one as one more of the app\'s MCP config files.')
+    expect(problem('docs/notes --verbose')).toContain('one more of the app\'s MCP config files')
+    expect(s).toContain('So is a word that starts with an = sign, which zsh, a Mac\'s shell, reads as the path of a program.')
+    expect(problem('--verbose =ls')).toContain('zsh')
+    // Other options are the user's own, taken as typed.
+    for (const v of ['--verbose', '--add-dir=docs', '--allowedTools=Bash,Edit']) expect(problem(v), v).toBeNull()
+    expect(s).not.toMatch(/--mcp-config, --agent and --agents, --plugin-dir/)
+  })
+
+  it('the channel mark, the tooltip lines, the note for arguments left out, and the prompt box a prompt button waits for', () => {
+    const s = body('sessions')
+    expect(s).toContain('A tab that loads a channel, and its row in the sidebar, wear a small inbound-arrow mark: point at it for the channels it loads (one loaded by the development option is marked development), with the reminder that messages can arrive in the session that nobody typed and that a channel that relays permission prompts can answer them.')
+    const dev = claudeExtraArgsMarks('--dangerously-load-development-channels server:agent-orchestration')
+    expect(dev.lines[0]).toBe('Channels: server:agent-orchestration (development)')
+    expect(dev.lines[1]).toBe('Messages can arrive in this session that nobody typed. A channel that relays permission prompts can answer them.')
+    expect(s).toContain('A Claude Code tab\'s tooltip also lists the other options it takes that change what the session reads or may do: an agent, Strict MCP, a plugin folder, an extra MCP config file, and Bypass in the Shift+Tab cycle.')
+    const lines = claudeExtraArgsMarks('--agent=reviewer --strict-mcp-config --plugin-dir=/srv/plugin --mcp-config=/srv/mcp.json --allow-dangerously-skip-permissions --teammate-mode=in-process', { host: 'posix' }).lines
+    expect(lines).toEqual([
+      'Runs as the agent reviewer, whose definition can set its own tools, model and permission mode.',
+      'Strict MCP: only the app\'s MCP servers and any extra MCP config file load; the project\'s and your own do not.',
+      'Plugin folder: /srv/plugin',
+      'Extra MCP config file: /srv/mcp.json',
+      'Bypass is in the Shift+Tab cycle.',
+    ])
+    expect(s).toContain('For Claude Code, that start says so in a note above the terminal, with the reason, and the tab and its row in the sidebar wear a slashed circle that says why.')
+    expect(claudeExtraArgsMarks('--model=x').leftOut).toMatch(/^The saved extra CLI arguments were left out at start: "--model=x" sets the model; the app sets it from Starting model$/)
+    expect(s).toContain('On Claude Code it goes in only while Claude Code\'s prompt box is on the screen, ready or working on a turn (Claude Code queues a prompt sent while it works); while Claude Code shows a question of its own in its place, such as folder trust, an approval, or the warning it shows before it loads a development channel, the command bar says so and nothing is typed. The same goes for Type it only and for Announce.')
+    expect(s).toContain('The app types nothing into that warning: open the tab and answer it yourself, at each start (see Known issues and workarounds).')
+    expect(readClaudeScreenWhy(DEV_CHANNELS_WARNING).screen).toBe('blocked')
+  })
+
+  it('Known issues: what was not started for real, the warning the app does not answer, the path limits, and arguments left out', () => {
+    const tried = issue('Extra CLI arguments (Claude Code): the options taken from this release were started with the real Claude Code only through the session helper on a Linux machine')
+    expect(tried).toContain('a channel loaded with --dangerously-load-development-channels on an x86-64 and an arm64 machine, and each of the seven other options on an x86-64 machine.')
+    expect(tried).toContain('--channels itself, which loads only a channel on the approved list, was not started.')
+    expect(tried).toContain('Not tried yet with the real Claude Code: a session on this computer, on any system')
+    expect(tried).toContain('a tab on the usual SSH path (the line it types is checked by the app\'s tests only), and a Mac or a Windows machine through the session helper.')
+    expect(tried).toContain('so that the app types nothing into that warning is shown by the app\'s unit tests only.')
+    expect(CLAUDE_ALLOWED.size).toBe(7)
+    const warning = issue('Extra CLI arguments (Claude Code): a session started with --dangerously-load-development-channels can stop')
+    expect(warning).toContain('The app does not answer it for you, and the tab has no mark of its own for that warning yet')
+    expect(warning).toContain('Workaround: after you start or restart such a session, open its tab and answer the warning.')
+    const paths = issue('Extra CLI arguments (Claude Code): the field cannot hold a space inside a value')
+    expect(paths).toContain('Workaround: copy the file or folder to a folder on the machine the session runs on whose full path has none of these, and give that full path.')
+    const sources = issue('Extra CLI arguments (Claude Code): --setting-sources and --restricted are refused for now.')
+    expect(sources).toContain('The settings file the app gives every session carries your user settings and the hooks of your user, project and local settings files, and Claude Code reads that file under both options, so neither would keep out what it names, and under --restricted a project\'s hooks would still run.')
+    expect(sources).toContain('They are taken once the settings the app gives a session follow the options of its launch.')
+    expect(sources).toContain('Workaround: run claude with either option in a Terminal only tab.')
+    for (const v of ['--setting-sources=project', '--restricted']) {
+      expect(problem(v), v).toContain('the settings file the app gives every session carries your user settings and the hooks of all three')
+      expect(problem(v), v).toContain('run claude')
+      expect(problem(v), v).toContain('in a Terminal only tab')
+    }
+    const saved = issue('Saved Claude Code extra CLI arguments that the rule now refuses are left off when the session starts')
+    expect(saved).toContain('a note above the terminal says so at that start, with the reason, the tab and its row in the sidebar wear a slashed circle that says why (a tab of an SSH config that does not name its system may show no circle for a Windows drive path left out for a Mac or Linux machine; the note above the terminal still says so), and the config\'s dialog says why under the field.')
+    // That exception is the tab's own: it reads no added machines, so an SSH config that does not name Windows is not known, and the rule takes the drive path there.
+    expect(claudeTabArgMarks({ extraArgs: '--mcp-config=C:\\mcp\\mcp.json', sessionType: 'ssh', sshConfig: { host: 'box', user: 'me' } as never }, 'win32')).not.toBeNull()
+    expect(claudeTabArgMarks({ extraArgs: '--mcp-config=C:\\mcp\\mcp.json', sessionType: 'ssh', sshConfig: { host: 'box', user: 'me' } as never }, 'win32')?.leftOut).toBeNull()
+    expect(claudeExtraArgsMarks('--mcp-config=C:\\mcp\\mcp.json', { host: 'posix' }).leftOut).toContain('is a Windows drive path, and this session runs on a Mac or Linux machine')
+    expect(saved).toContain('Workaround: start with an option,')
+    for (const text of [tried, warning, paths, saved, body('sessions')]) {
+      expect(text).not.toMatch(/\u2014/)
+      expect(text).not.toMatch(/\bCodex tab\b/)
+    }
+  })
+})
+
+// 2.1.3-beta.31 (lane L11b): the owner's hand test of image paste over the
+// session helper on a Raspberry Pi 5 (arm64), on 2.1.3-beta.30; lane L7f's
+// paste hint for a picture that may already be at the prompt or sent; lane
+// L2f's sentences for the Accounts page without its explanatory text.
+describe('image paste and the Accounts entry after the lanes merged after L11', () => {
+  const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
+  const issue = (start: string) => {
+    const found = body('known-issues').split('\n\n').filter((p) => p.startsWith(start))
+    expect(found, start).toHaveLength(1)
+    return found[0]
+  }
+
+  it('an arm64 machine: tried by hand with a Claude Code tab, not by the app\'s tests; nothing else in the entry changes', () => {
+    const k = issue('Image paste (preview): Alt+V and Snap into a Claude Code tab through the session helper')
+    expect(k).not.toContain('An arm64 machine, such as a Raspberry Pi, has not been tried yet.')
+    expect(k).toContain('On an arm64 machine, a paste into a Claude Code tab through the session helper was tried by hand on a Raspberry Pi 5 with 2.1.3-beta.30, not by the app\'s tests;')
+    expect(k).toContain('On a Mac you added, Apple silicon or Intel, a paste or Snap into a tab through the helper says image paste is not available and sends nothing.')
+    expect(k).toContain('but a whole paste from the app over SSH to a Windows machine has not been tried yet.')
+  })
+
+  it('the hint for a picture that may already be at the prompt or sent, its two narrow cases, and its workaround', () => {
+    const k = issue('Image paste: in a Claude Code session, when the app cannot tell whether a picture you pasted reached the prompt')
+    expect(k).toContain('the hint says the picture may already be at the prompt or sent with it, and to check the prompt or the conversation for [Image #N].')
+    expect(PASTE_MAY_BE_SENT_NOTE).toContain('it may already be at the session\'s prompt or sent with it: check the prompt or the conversation for [Image #N]. If it is not there, press Alt+V in the session to paste it.')
+    expect(k).toContain('While the HTTP Hooks Gateway switch in Settings, Hooks is on, the hint goes away as soon as you send the prompt.')
+    expect(k).toContain('In two narrow cases a paste that did fail shows no hint at all, because the app takes the picture of an earlier prompt for the new one: you sent a prompt that held an earlier picture just before you pressed the key, or the session\'s screen could not be read around the key and you sent a prompt that held an older picture.')
+    expect(k).not.toContain('that hint shows for a paste that did fail')
+    expect(k).toContain('Workaround: after a paste, whatever the hint says, and also when none shows, look for [Image #N] at the prompt, or in the conversation if you sent it, and press Alt+V in the session only if it is not there.')
+    const windows = issue('Image paste: on Windows, Claude Code reads the clipboard by starting Windows PowerShell')
+    expect(windows).toContain('that the picture may already be at the prompt or sent with it.')
+    expect(windows).toContain('Workaround: check the session\'s prompt, or the conversation if you sent it, for [Image #1];')
+    for (const text of [k, windows]) expect(text).not.toMatch(/\u2014|\bCodex tab\b/)
+  })
+
+  // The watch's own answer decides what the entry may say about the two
+  // narrow cases (lane L7f's windows): the hook of an earlier prompt, carrying
+  // more picture placeholders than the prompt held at the start, answers
+  // 'placeholder' at once, and that answer shows no hint. A hook that carries
+  // none leaves the wait to end on the may-be-sent line.
+  it('the two narrow cases: the watch answers a placeholder for a paste that did fail, so no hint shows; a prompt with no picture ends on the may-be-sent line', async () => {
+    vi.resetModules()
+    vi.doMock('../../../src/main/debug-logger', () => ({ logInfo: () => {} }))
+    vi.doMock('../../../src/main/canvas/claude-marker-typing', () => ({ queueClaudeMarkerLine: () => {}, askClaudePrompt: async () => null }))
+    vi.doMock('../../../src/main/canvas/decision-inbox', () => ({ readsHookReplyBy: () => false }))
+    const { pasteClaudeClipboard } = await import('../../../src/main/providers/claude/run-screen')
+    const { PASTE_MAY_BE_SENT_WHY } = await import('../../../src/shared/clipboard-paste')
+    const typing = { leave: '', wholeWrites: false, live: () => true, write: () => {}, settled: async () => {} } as never
+    const run = (reads: () => number | null, sent: { prompts: number; images: number }) => {
+      let t = 0
+      return pasteClaudeClipboard('\x16', null, { placeholderWaitMs: 10000, enterDelayMs: 0 }, typing, {
+        placeholders: async () => reads(),
+        sleep: async (ms: number) => { t += ms },
+        now: () => t,
+        sentSince: () => sent,
+      })
+    }
+    // (a) an earlier prompt with a picture was sent before the key, its hook
+    // came after it; the prompt reads empty, and the new paste failed.
+    expect(await run(() => 0, { prompts: 1, images: 1 })).toEqual({ outcome: 'placeholder' })
+    // (b) the screen could not be read before or after the key, and a prompt
+    // that held an older picture was sent meanwhile.
+    expect(await run(() => null, { prompts: 1, images: 1 })).toEqual({ outcome: 'placeholder' })
+    // A prompt that held no picture is not taken for one: the wait ends on the
+    // may-be-sent line, which the entry says to check against [Image #N].
+    expect(await run(() => 0, { prompts: 1, images: 0 })).toEqual({ outcome: 'no-placeholder', why: PASTE_MAY_BE_SENT_WHY })
+    vi.doUnmock('../../../src/main/debug-logger')
+    vi.doUnmock('../../../src/main/canvas/claude-marker-typing')
+    vi.doUnmock('../../../src/main/canvas/decision-inbox')
+    vi.resetModules()
+  })
+
+  it('the Accounts entry: the email is the account, and settings are shared less what picks the account', () => {
+    const a = body('accounts')
+    expect(a).toContain('Logins never mix between accounts, while memory, projects, history and your settings are shared (less anything that could change which account a session signs in as; see Which settings apply where), so switching never loses your place.')
+    expect(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'settings-scope')!.title).toBe('Which settings apply where')
+    expect(a).toContain('For a Claude Code account, the email is the account; its name is only a label you can change.')
+    const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
+    expect(all).not.toContain('What account isolation changed')
+    expect(all).not.toContain('under the account\'s line, when a session was refused')
   })
 })

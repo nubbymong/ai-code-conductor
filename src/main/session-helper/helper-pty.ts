@@ -121,6 +121,14 @@ export interface HelperPtyDriver {
   ending(sid: string, done: Promise<void>): void
   /** This terminal is attached to its tab, or no longer is. */
   attachedChanged(sid: string, attached: boolean): void
+  /** 2.1.3-beta.31 fix round 1 (planning #536, review BLOCKER 1): the
+   *  holder answered this terminal's `term.attach` on `conn` (a launch's, a
+   *  take-over's, an attach again's): `conn` is now the connection attached
+   *  to the terminal, the one its holder takes the inbox frames from (it
+   *  answers any other `not-connected`). Called once per answered attach,
+   *  right after attachedChanged(true); never for a connection that only
+   *  sends `term.end`. */
+  attachedOn?(conn: HolderConnection): void
   /** The holder launched the program, on `conn`, and nothing typed has
    *  reached it yet (the tab's input waits for the attach that follows): the
    *  last moment what the launch line starts reads may change. */
@@ -159,6 +167,12 @@ export interface HelperPtyDriver {
   /** What the holder's `term.launched` said of that socket (`wayland`, as it
    *  came: the driver reads it), for a launch that asked; never otherwise. */
   waylandLaunched?(answer: unknown): void
+  /** 2.1.3-beta.31 (planning #536): the launch on `conn` asks its holder to
+   *  keep the session's canvas decisions (`inbox`: true). Only true for a
+   *  connection that acked `inbox` (so its holder takes the field), for a
+   *  session whose provider reads a hook's reply. False or absent: the frame
+   *  as before. */
+  launchInbox?(conn: HolderConnection): boolean
   /** 2.1.3-beta.24 (aicc_planning#473): a tab's terminal on this computer
    *  whose holder was gone when it went to attach again (its connection had
    *  dropped, and the holder ended meanwhile). Set: the tab is told, just
@@ -713,6 +727,12 @@ export class HelperPty implements IPty {
     } catch (err) {
       this.driver.log(`[session-helper] ${this.sid}: before the launch: ${(err as Error).message}`)
     }
+    let inbox = false
+    try {
+      inbox = conn.inbox && this.driver.launchInbox?.(conn) === true
+    } catch (err) {
+      this.driver.log(`[session-helper] ${this.sid}: before the launch: ${(err as Error).message}`)
+    }
     try {
       const launched = await conn.request({
         t: 'term.launch',
@@ -737,6 +757,10 @@ export class HelperPty implements IPty {
         // 2.1.3-beta.25 plan phase 5: only for a launch that asks for the
         // data-control socket, to a holder that takes it.
         ...(wayland ? { wayland: true } : {}),
+        // 2.1.3-beta.31 (planning #536): only for a launch that asks its
+        // holder to keep the session's canvas decisions, on a connection that
+        // acked `inbox`.
+        ...(inbox ? { inbox: true } : {}),
       })
       if (typeof launched.pid === 'number') this.childPid = launched.pid
       if (wayland) {
@@ -949,6 +973,13 @@ export class HelperPty implements IPty {
     this.everAttached = true
     this.resolveAdoption(true)
     this.driver.attachedChanged(this.sid, true)
+    // 2.1.3-beta.31 fix round 1: only now is `conn` the one its holder takes
+    // the inbox frames from.
+    try {
+      this.driver.attachedOn?.(conn)
+    } catch (err) {
+      this.driver.log(`[session-helper] ${this.sid}: after the attach: ${(err as Error).message}`)
+    }
     if (reply.running === false) {
       // Over before this attach: the replay follows the reply, then nothing.
       const end = typeof reply.ring_end === 'number' ? reply.ring_end : this.offset

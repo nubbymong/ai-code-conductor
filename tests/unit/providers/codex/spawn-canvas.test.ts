@@ -97,10 +97,11 @@ afterEach(() => {
 })
 
 describe('approvals (PB2), by parity per preset', () => {
-  it.each(PRESETS)('pre-allows exactly canvas_snapshot and canvas_review under %s, per tool', (preset) => {
+  // 2.1.3-beta.31 (planning #536): canvas_inbox too, so the agent can always pull.
+  it.each(PRESETS)('pre-allows exactly canvas_snapshot, canvas_review and canvas_inbox under %s, per tool', (preset) => {
     const out = buildCodexSpawn({ sessionId: 'sid', realmLaunch: linuxLaunch, codexOptions: { model: 'gpt-5.5', permissionsPreset: preset } })
     for (const tool of CODEX_PREALLOWED_TOOLS) expect(out.args).toContain(codexToolApprovalArg(tool))
-    expect(CODEX_PREALLOWED_TOOLS).toEqual(['canvas_snapshot', 'canvas_review'])
+    expect(CODEX_PREALLOWED_TOOLS).toEqual(['canvas_snapshot', 'canvas_review', 'canvas_inbox'])
     // canvas_render reads a model-chosen file: never pre-allowed outside a
     // preset that asks before nothing.
     if (preset !== 'unrestricted') expect(keysOf(out.args)).toEqual(CODEX_PREALLOWED_TOOLS.map(codexToolApprovalArg))

@@ -15,10 +15,12 @@ import { switchHooksToHelper } from '../hooks/session-hooks-writer'
 import { endHelperHooks, helperHookEvent, helperHooksTaken } from '../session-signals/hooks'
 import { getConductorMcpPort, serveToolStream } from '../conductor-mcp-server'
 import { tryGetProvider } from '../providers'
+import { attachInboxHolder, decisionInbox, detachInboxHolder, inboxStateFromHolder, readsHookReply } from '../canvas/decision-inbox'
 import type { ProviderId } from '../../shared/providers/ids'
 import { NOTHING_KEPT, type UpdateKeepCounts, type UpdateKeepTabs } from '../../shared/update-keep'
 import { bundledHelperPath, helperRootDir } from './install'
-import { SessionHelperManager, agentRecordsIn, crashMarkIn, getSessionHelper, keptHookFoldersIn, keptSessionIdsIn, removeOldCopiesWithHelperOff, setSessionHelper, type HelperHookDeps, type HelperRouting, type HelperToolDeps, type SessionHelperServiceState } from './manager'
+import { noteSavedSessions } from '../session-accounts'
+import { SessionHelperManager, agentRecordsIn, crashMarkIn, getSessionHelper, keptHookFoldersIn, keptSessionIdsIn, removeOldCopiesWithHelperOff, setSessionHelper, type HelperHookDeps, type HelperInboxDeps, type HelperRouting, type HelperToolDeps, type SessionHelperServiceState } from './manager'
 
 /** The settings (Settings, General, Terminal): each off unless saved as true. */
 export const PLAIN_TERMINALS_SETTING = 'plainTerminalsThroughHelper'
@@ -115,12 +117,24 @@ function hookDeps(provider: ProviderId, how: 'settings' | 'launch'): HelperHookD
     kinds: () => tryGetProvider(provider)?.heldHookKinds,
     event: (appPtyId, e) => helperHookEvent(appPtyId, e),
     ended: (appPtyId) => endHelperHooks(appPtyId),
+    // 2.1.3-beta.31 (planning #536): a provider whose CLI reads a hook's
+    // reply keeps its sessions' canvas decisions with their holder.
+    ...(readsHookReply(tryGetProvider(provider)) ? { inbox: helperInboxDeps } : {}),
   }
   if (how === 'launch') return { ...common, byLaunch: true, keptOnGateway: true }
   return {
     ...common,
     useHelperHooks: (appPtyId, target) => switchHooksToHelper({ settingsPath: getLocalSessionSettingsPath(appPtyId), sessionId: appPtyId, target }),
   }
+}
+
+/** 2.1.3-beta.31 (planning #536): a held session's canvas decisions through
+ *  its holder go to the app's record (canvas/decision-inbox.ts). */
+const helperInboxDeps: HelperInboxDeps = {
+  attach: (appPtyId, port) => attachInboxHolder(appPtyId, port),
+  detach: (appPtyId, port) => detachInboxHolder(appPtyId, port),
+  state: (appPtyId, items, port) => inboxStateFromHolder(appPtyId, items, port),
+  noReply: (appPtyId, why) => decisionInbox()?.noteRoute(appPtyId, why),
 }
 
 /**
@@ -156,7 +170,10 @@ function ensureManager(): SessionHelperManager {
     tools: helperToolDeps,
     // 2.1.3-beta.14 B2: Codex's composer rule reads a held session's screen
     // and title from its holder (providers/codex/session-screen.ts).
-    screens: { codex: true },
+    // 2.1.3-beta.31 (planning #536, plan section 3.4): Claude Code's too: a
+    // held tab's paste placeholder and canvas markers read its holder's
+    // screen (session-input typingFor), not the renderer's view.
+    screens: { claude: true, codex: true },
     // 2.1.3-beta.17 (S16 step 5): a Claude Code or Codex session an update
     // kept running is taken over by its restored tab, when that tab is in the
     // saved file the start restores from (launch-bindings.ts takeOverKeptLaunch).
@@ -215,6 +232,7 @@ export function applySessionHelperSettings(): void {
  *  runs on), for the Machines page. */
 export function noteSessionHelperTabs(state: { sessions?: ReadonlyArray<{ id: string; label?: string; customName?: string; profileId?: unknown; providerAccountId?: unknown }> } | null | undefined): void {
   getSessionHelper()?.noteSavedTabs(Array.isArray(state?.sessions) ? state!.sessions : [])
+  noteSavedSessions(state)
 }
 
 /**

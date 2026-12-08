@@ -173,14 +173,17 @@ import {
   type HelperOs,
   type HolderRecord,
   type HookEventFrame,
+  type InboxStateItem,
   type LaunchSpec,
 } from './protocol'
 import { wireToolStreams, type HelperToolLink } from './tool-links'
+import { noInboxWhy, type InboxHolderPort, type NoReplyWhy } from '../canvas/decision-inbox'
 import type { HelperHookTarget, HelperHooksResult } from '../hooks/session-hooks-writer'
 import type { HelperMcpConfigResult } from '../hooks/per-session-settings'
 import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay, ResumePick } from '../providers/types'
 import { describeKeptLaunch, holdKeptLaunch, removeKeptLaunch, serveKeptLaunch, setKeptLaunchCheck, setKeptTabSignals, setKeptTakeOver, unserveKeptLaunch, type RestoredTab } from '../sessions/kept-launches'
 import { InstallError, bundledConptySource, checkedConpty, copyMatches, installHelperCopy, removeOldVersionFolders, sha256File, type InstalledHelper } from './install'
+import { recordedAccountId } from '../session-accounts'
 
 export interface ExecResult {
   code: number | null
@@ -382,6 +385,78 @@ export interface HelperHookDeps {
   event(appPtyId: string, e: HookEventFrame): void
   /** The tab's session through the helper is over: its hook events with it. */
   ended(appPtyId: string): void
+  /** 2.1.3-beta.31 (planning #536): the session's canvas decisions through
+   *  its holder, for a provider whose CLI reads a hook's reply
+   *  (canvas/decision-inbox.ts readsHookReply). Its connections ask
+   *  for `inbox`, its launch asks its holder to keep them, and each
+   *  connection that acked `inbox` after that launch is attached to the
+   *  app's record. Absent: none of that, as before. */
+  inbox?: HelperInboxDeps
+}
+
+/** 2.1.3-beta.31 (planning #536): what a held session's canvas decisions
+ *  through its holder need of the app (canvas/decision-inbox.ts). */
+export interface HelperInboxDeps {
+  /** A connection that acked `inbox` is attached for the tab. */
+  attach(appPtyId: string, port: InboxHolderPort): void
+  /** That connection is gone. */
+  detach(appPtyId: string, port: InboxHolderPort): void
+  /** The holder's pump wrote its list (after a hand-over or a return). */
+  state(appPtyId: string, items: InboxStateItem[], port: InboxHolderPort): void
+  /** Why the tab's decisions have no hook reply, when its hooks switch says
+   *  so (null: the gateway or the holder answers, as the record reads it). */
+  noReply(appPtyId: string, why: NoReplyWhy | null): void
+}
+
+/** 2.1.3-beta.31 (planning #536, fact F12): the hook feed's log for one
+ *  session, numbers only. A gap in `seq` is split into the events the app
+ *  dropped on its own side while the tab's hook route was off, the holder's
+ *  `lost`, and the rest; at most once a minute the largest `spent` and `held`
+ *  and the `refused` count are logged. */
+export class HookFeedLog {
+  /** The `seq` of each event dropped here while the route was off, not yet
+   *  inside a gap that was logged. */
+  private droppedHere: number[] = []
+  private spentMax = 0
+  private heldMax = 0
+  private refused = 0
+  private counted = false
+  private lastAt = Number.NEGATIVE_INFINITY
+
+  constructor(private readonly label: string, private readonly log: (m: string) => void, private readonly now: () => number, private readonly everyMs = 60_000) {}
+
+  /** An event the app dropped while the tab's hook route was off (its `seq`
+   *  is not counted as seen). */
+  dropped(seq: number): void {
+    if (this.droppedHere.length < 1024) this.droppedHere.push(seq)
+  }
+
+  /** An event taken, `after` the last `seq` taken before it. */
+  taken(e: HookEventFrame, after: number): void {
+    const gap = e.seq - after - 1
+    if (gap > 0) {
+      const here = this.droppedHere.filter((s) => s > after && s < e.seq).length
+      const lost = Math.min(gap - here, e.lost ?? 0)
+      const rest = gap - here - lost
+      this.log(`[session-helper] ${this.label}: ${gap} hook event(s) missing before ${e.kind} #${e.seq}: ${here} dropped here while its hook route was off, ${lost} lost by its holder, ${rest} not accounted for`)
+    }
+    this.droppedHere = this.droppedHere.filter((s) => s > e.seq)
+    if (e.spent !== undefined || e.held !== undefined || e.refused !== undefined) {
+      this.counted = true
+      this.spentMax = Math.max(this.spentMax, e.spent ?? 0)
+      this.heldMax = Math.max(this.heldMax, e.held ?? 0)
+      this.refused += e.refused ?? 0
+    }
+    const t = this.now()
+    if (this.counted && t - this.lastAt >= this.everyMs) {
+      this.log(`[session-helper] ${this.label}: hook feed, largest spent ${this.spentMax} ms, largest held ${this.heldMax} ms, ${this.refused} refused at its holder's door`)
+      this.lastAt = t
+      this.counted = false
+      this.spentMax = 0
+      this.heldMax = 0
+      this.refused = 0
+    }
+  }
 }
 
 /** One session's hooks through its holder (hookRoute). */
@@ -401,6 +476,18 @@ interface HookRoute {
   kinds?: readonly string[]
   event(e: HookEventFrame): void
   ended(): void
+  /** 2.1.3-beta.31 (planning #536): its connections ask for `inbox`
+   *  (HelperHookDeps.inbox), its launch asks its holder to keep the
+   *  session's canvas decisions (launchInbox), and (fix round 1, review
+   *  BLOCKER 1) each of its connections that acked `inbox` is attached to the
+   *  app's record once its holder answered that connection's term.attach
+   *  (attached: the driver's attachedOn), never before and never for a
+   *  connection that only ends the session: the holder takes the inbox
+   *  frames from the connection attached to the terminal alone. */
+  inbox?: {
+    launchInbox(conn: HolderConnection): boolean
+    attached(conn: HolderConnection): void
+  }
 }
 
 /** `env` with the hook mode's three variables (HOOK_MODE_ENV) set to `vars`:
@@ -1438,6 +1525,57 @@ export class SessionHelperManager implements MachinesSource {
     let on = takenOver
     let lastSeq = after?.lastSeq() ?? 0
     const stays = (why: string): void => this.deps.log(`[session-helper] ${appId}: its hooks stay on the hooks gateway, because ${why}`)
+    const feed = new HookFeedLog(appId, (m) => this.deps.log(m), () => this.deps.now())
+    // 2.1.3-beta.31 (planning #536): the session's canvas decisions through
+    // its holder. Its launch asked for them (`asked`), or a take-over's may
+    // have (its holder's list then says: a session that did not ask refuses it).
+    const inboxDeps = deps.inbox
+    let asked = takenOver
+    const noReply = (why: NoReplyWhy | null): void => { try { inboxDeps?.noReply(appId, why) } catch { /* a note never breaks the route */ } }
+    // One port per connection: attached again (its list read again, what it
+    // lacks put) at each attach answered on it.
+    const ports = new WeakMap<HolderConnection, InboxHolderPort>()
+    /** Fix round 1 (review BLOCKER 1): `conn` is the connection attached to
+     *  the terminal now (the driver's attachedOn, after its term.attach was
+     *  answered): only it may send the inbox frames. */
+    const attachInbox = (conn: HolderConnection): void => {
+      if (!inboxDeps || conn.isClosed) return
+      if (!conn.inbox) {
+        // Its hooks go to a holder with no inbox: no reply carries a
+        // decision. "Restart once" only for a holder older than the app's
+        // own copy of the helper (fix round 1, review MINOR).
+        if (on) noReply(noInboxWhy(conn.hello.helperVersion, this.info?.version))
+        return
+      }
+      if (!asked) {
+        // Its launch did not ask its holder to keep its decisions (one made
+        // on another connection): its hooks there carry none.
+        if (on) noReply('holder-no-inbox')
+        return
+      }
+      // Its hooks do not go to this holder (the switch left them on the
+      // gateway, or nowhere): its hook mode answers no Stop of this session,
+      // so the holder keeps none of its decisions.
+      if (!on) return
+      let port = ports.get(conn)
+      if (!port) {
+        const p: InboxHolderPort = {
+          put: (key, line) => conn.inboxPut(key, line),
+          take: (keys) => conn.inboxTake(keys),
+          list: () => conn.inboxList(),
+          routed: () => on && !conn.isClosed,
+          // A take-over: the session ran before this app's run.
+          adopted: takenOver,
+        }
+        port = p
+        ports.set(conn, p)
+        conn.on('inboxState', (items) => { try { inboxDeps.state(appId, items, p) } catch { /* the record's own */ } })
+        conn.once('close', () => { try { inboxDeps.detach(appId, p) } catch { /* the record's own */ } })
+      }
+      // Its hooks go to this holder: the record's note of no reply goes.
+      noReply(null)
+      try { inboxDeps.attach(appId, port) } catch (err) { this.deps.log(`[session-helper] ${appId}: its canvas decisions could not be attached: ${message(err)}`) }
+    }
     /** The kinds its package declares, when they are ones a holder takes:
      *  its connections report those kinds only (and with byLaunch, its
      *  launch declares them). */
@@ -1464,13 +1602,27 @@ export class SessionHelperManager implements MachinesSource {
         const r = deps.useHelperHooks(appId, { helperPath: exe, store: this.store, sid, launcher: this.os === 'windows' ? 'git-bash' : 'sh' })
         if (r !== 'switched') {
           stays(HOOKS_STAY_BECAUSE[r])
+          // 2.1.3-beta.31: `unsafe-path` and `not-written` leave the file's
+          // gateway hooks in place, where the gateway answers its Stop;
+          // `no-gateway-hooks` leaves nowhere the app can answer.
+          noReply(r === 'no-gateway-hooks' ? 'no-gateway-hooks' : null)
           return
         }
         on = true
         this.deps.log(`[session-helper] ${appId}: its hook events go through its holder, PreToolUse included`)
+        // Its canvas decisions are attached once the attach that follows is
+        // answered (attached, below), not here: the holder takes the inbox
+        // frames from the connection attached to the terminal alone.
       },
       event: (e) => {
-        if (!on || e.seq <= lastSeq) return
+        if (!on) {
+          // Dropped here; its `seq` is not counted as seen, so the next event
+          // taken shows a gap the holder did not cause (the feed's log says so).
+          feed.dropped(e.seq)
+          return
+        }
+        if (e.seq <= lastSeq) return
+        feed.taken(e, lastSeq)
         lastSeq = e.seq
         deps.event(appId, e)
       },
@@ -1478,6 +1630,16 @@ export class SessionHelperManager implements MachinesSource {
         if (on) deps.ended(appId)
         if (unseen) on = false
       },
+    }
+    if (inboxDeps) {
+      route.inbox = {
+        launchInbox: (conn) => {
+          if (!conn.inbox) return false
+          asked = true
+          return true
+        },
+        attached: (conn) => attachInbox(conn),
+      }
     }
     // A take-over launches nothing: its launch was switched by the run that made it.
     if (!deps.byLaunch || takenOver || !spec) return route
@@ -1761,6 +1923,11 @@ export class SessionHelperManager implements MachinesSource {
       } : {}),
       ...(tools?.launchArgs ? { launchArgs: tools.launchArgs } : {}),
       ...(hooks?.launchHooks ? { launchHooks: hooks.launchHooks } : {}),
+      // 2.1.3-beta.31 (planning #536): a launch that asks its holder to keep
+      // the session's canvas decisions, on a connection that acked `inbox`;
+      // and (fix round 1) the connection each answered attach is on, which
+      // alone may send the inbox frames.
+      ...(hooks?.inbox ? { launchInbox: hooks.inbox.launchInbox, attachedOn: hooks.inbox.attached } : {}),
       // 2.1.3-beta.24 (aicc_planning#473): every holder here is on this
       // computer, so a launch and every attach name this process to a holder
       // that takes it: it does not end by its away clock while the app runs,
@@ -1793,6 +1960,7 @@ export class SessionHelperManager implements MachinesSource {
       checkEndpointFolder: this.deps.checkEndpointFolder,
       replyTimeoutMs: this.deps.replyTimeoutMs,
       ...(hooks ? { hooks: true, ...(hooks.kinds ? { hookKinds: hooks.kinds } : {}) } : {}),
+      ...(hooks?.inbox ? { inbox: true } : {}),
       ...(tools ? { mcp: true } : {}),
       ...(screen ? { screen: true } : {}),
       ...(screen && title ? { title: true } : {}),
@@ -1800,6 +1968,10 @@ export class SessionHelperManager implements MachinesSource {
     // The connection reports an event only when it acked `hooks` (connection.ts;
     // tests/unit/main/session-helper-connection.test.ts): that is the one guard.
     if (hooks) conn.on('event', (e) => hooks.event(e))
+    // 2.1.3-beta.31 fix round 1 (review BLOCKER 1): no connection is attached
+    // to the app's record of its canvas decisions here, at its open: only once
+    // its holder answered its term.attach (the driver's attachedOn), and never
+    // one that only sends term.end.
     if (tools) tools.connected(conn)
     return conn
   }
@@ -2726,7 +2898,7 @@ export class SessionHelperManager implements MachinesSource {
       // an id of another provider's accounts names nothing there. A report
       // has neither: no tab shows it.
       const saved = run === null ? this.savedTabAccounts.get(r.label) : undefined
-      const accountId = saved?.providerAccountId ?? saved?.profileId
+      const accountId = saved?.providerAccountId ?? saved?.profileId ?? (run === null ? recordedAccountId(r.label, provider) : undefined)
       return {
         id: r.session,
         kind: provider,

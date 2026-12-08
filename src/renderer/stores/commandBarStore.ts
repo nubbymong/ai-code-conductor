@@ -42,6 +42,12 @@ export interface CommandBarUiState {
 interface CommandBarStore {
   state: CommandBarUiState
   isLoaded: boolean
+  /** aicc_planning#538 (2.1.3-beta.31): Announce's draft, one for the whole
+   *  app. It outlives the box being closed unsent and a tab switch (the bar is
+   *  mounted again for each tab); a send clears it. Kept for this run of the
+   *  app only, outside `state`, so it is never written to disk. */
+  announceDraft: string
+  setAnnounceDraft: (text: string) => void
   hydrate: (state: Partial<CommandBarUiState> | Record<string, unknown>) => void
   isCollapsed: (sectionId: string) => boolean
   toggleSection: (sectionId: string) => void
@@ -95,6 +101,8 @@ export function coerceCommandBarUi(next: Record<string, unknown> | Partial<Comma
 export const useCommandBarStore = create<CommandBarStore>((set, get) => ({
   state: { ...DEFAULTS },
   isLoaded: false,
+  announceDraft: '',
+  setAnnounceDraft: (text) => set((s) => (s.announceDraft === text ? s : { announceDraft: text })),
 
   hydrate: (next) => set({ state: coerceCommandBarUi(next), isLoaded: true }),
 

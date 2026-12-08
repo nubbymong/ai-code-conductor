@@ -11,6 +11,14 @@ import {
   validHookKinds,
   HOOK_EVENT_JSON_MAX,
   HOOK_PAYLOAD_MAX,
+  INBOX_CAP,
+  INBOX_FRAME_MAX,
+  INBOX_ITEMS_MAX,
+  INBOX_KEY_RE,
+  INBOX_LINE_MAX,
+  INBOX_OFFERS_MAX,
+  INBOX_STATES,
+  INBOX_TOOK,
   JSON_DEPTH_MAX,
   JSON_FROM_HELPER_MAX,
   JSON_TO_HELPER_MAX,
@@ -33,6 +41,8 @@ import {
   parseSelfTestResult,
   parseVersionLine,
   readEventFrame,
+  readInboxStateFrame,
+  readInboxTookFrame,
   readListing,
   readMcp,
   readMcpClose,
@@ -54,6 +64,8 @@ import {
   type HelperOs,
 } from '../../../src/main/session-helper/protocol'
 import { MVP_EVENTS } from '../../../src/main/hooks/session-hooks-writer'
+import { CANVAS_MARKER_MAX_LINE, canvasMarkerLineOk } from '../../../src/shared/canvas-marker-line'
+import { CANVAS_ID_RE, CANVAS_REVIEW_ID_RE, CANVAS_VERSION_ID_RE, VERSION_VERDICT_STATES } from '../../../src/shared/canvas'
 
 // The app's own client against the helper's shared vectors (helper/fixtures):
 // the same files the Rust helper and the reference readers in
@@ -651,5 +663,290 @@ describe('session helper protocol: the hook kinds a launch declares (hookKinds, 
     expect(readEventFrame(notification, size(notification), six)).toBeNull()
     // A session that declared none takes none.
     expect(readEventFrame(ev('Stop'), size(ev('Stop')), [])).toBeNull()
+  })
+})
+
+// 2.1.3-beta.31 (planning #536; plan section 3.4), the beta's contract (lane
+// L0): the inbox's word and bounds, which the app (lane L6) and the helper
+// (lane L13) both build to. The shared vectors (helper/fixtures/local.json
+// `inbox`, lane L12a) are read at the end of this block, as the blocks above
+// read theirs; helper/tests/fixtures.rs reads the same ones.
+describe('session helper protocol: the inbox of canvas decisions (capability inbox, 2.1.3-beta.31 contract)', () => {
+  it('the cap is inbox, and no connection the app makes acks it yet', () => {
+    expect(INBOX_CAP).toBe('inbox')
+    expect(helloAck(true, true, true, true, true, true, true).caps).not.toContain(INBOX_CAP)
+  })
+
+  it('a session holds 32 items at most, each offered three times at most, with a line every marker line fits', () => {
+    expect(INBOX_ITEMS_MAX).toBe(32)
+    expect(INBOX_OFFERS_MAX).toBe(3)
+    expect(INBOX_LINE_MAX).toBe(400)
+    expect(CANVAS_MARKER_MAX_LINE).toBeLessThanOrEqual(INBOX_LINE_MAX)
+  })
+
+  it('a key takes every key the app builds for a decision, each part at its longest', () => {
+    const canvasId = `c${'0123456789abcdef-'.repeat(4)}`.slice(0, 64)
+    const reviewId = `R${'9'.repeat(9)}`
+    const versionId = `v${'9'.repeat(9)}`
+    expect(canvasId).toHaveLength(64)
+    expect(CANVAS_ID_RE.test(canvasId)).toBe(true)
+    expect(CANVAS_REVIEW_ID_RE.test(reviewId)).toBe(true)
+    expect(CANVAS_VERSION_ID_RE.test(versionId)).toBe(true)
+    expect(INBOX_KEY_RE.test(`${canvasId}:${reviewId}`)).toBe(true)
+    for (const verdict of VERSION_VERDICT_STATES) expect(INBOX_KEY_RE.test(`${canvasId}:${versionId}:${verdict}`), verdict).toBe(true)
+    expect(INBOX_KEY_RE.test('a'.repeat(128))).toBe(true)
+  })
+
+  it('a key is plain text of that shape and nothing else', () => {
+    for (const key of ['', ':R1', '-a:R1', 'a b', 'a/b', '../a', 'a\\b', `a${String.fromCharCode(1)}b`, `a${String.fromCharCode(0xe4)}`, 'a'.repeat(129)]) {
+      expect(INBOX_KEY_RE.test(key), JSON.stringify(key)).toBe(false)
+    }
+  })
+
+  it("the holder's three states, and what a take finds for a key", () => {
+    expect([...INBOX_STATES]).toEqual(['held', 'offered', 'handed'])
+    expect([...INBOX_TOOK]).toEqual(['held', 'offered', 'handed', 'none'])
+  })
+
+  it("an event carrying the three numbers (spent, held, refused) is still refused: the app's reader takes them from lane L6", () => {
+    const ok = { t: 'event', seq: 3, kind: 'Stop', payload: { hook_event_name: 'Stop' } }
+    const size = (m: unknown) => Buffer.byteLength(JSON.stringify(m), 'utf8')
+    expect(readEventFrame(ok, size(ok))).toEqual({ seq: 3, kind: 'Stop', payload: { hook_event_name: 'Stop' } })
+    for (const extra of [{ spent: 5 }, { held: 2 }, { refused: 0 }]) {
+      const m = { ...ok, ...extra }
+      expect(readEventFrame(m, size(m)), JSON.stringify(extra)).toBeNull()
+    }
+  })
+
+  // Lane L6 (2.1.3-beta.31): the app's side of the contract above.
+  it('L6: a connection that asks for it and is offered it acks inbox, last', () => {
+    expect(helloAck(true, false, false, false, false, false, false, true).caps).toEqual(['core', 'local', 'hooks', INBOX_CAP])
+    expect(helloAck(true, true, true, true, true, true, true, true).caps.at(-1)).toBe(INBOX_CAP)
+    expect(helloAck(true, true, true, true, true, true, true, false).caps).not.toContain(INBOX_CAP)
+  })
+
+  it("L6: an event's three numbers read on a connection that acked inbox (counts); an older holder's event, with none, reads as before", () => {
+    const ok = { t: 'event', seq: 3, kind: 'Stop', payload: { hook_event_name: 'Stop' } }
+    const size = (m: unknown) => Buffer.byteLength(JSON.stringify(m), 'utf8')
+    expect(readEventFrame(ok, size(ok), HELPER_HOOK_KINDS, true)).toEqual({ seq: 3, kind: 'Stop', payload: { hook_event_name: 'Stop' } })
+    const all = { ...ok, lost: 1, spent: 1900, held: 40, refused: 2 }
+    expect(readEventFrame(all, size(all), HELPER_HOOK_KINDS, true)).toEqual({ seq: 3, kind: 'Stop', payload: { hook_event_name: 'Stop' }, lost: 1, spent: 1900, held: 40, refused: 2 })
+    for (const extra of [{ spent: -1 }, { held: 0.5 }, { refused: '1' }, { spent: null }, { other: 1 }]) {
+      const m = { ...ok, ...extra }
+      expect(readEventFrame(m, size(m), HELPER_HOOK_KINDS, true), JSON.stringify(extra)).toBeNull()
+    }
+  })
+
+  it("L6: the holder's list (inbox.state) reads strictly", () => {
+    const size = (m: unknown) => Buffer.byteLength(JSON.stringify(m), 'utf8')
+    const item = { key: 'c0:R1', state: 'held', offers: 0 }
+    const ok = { t: 'inbox.state', re: 5, items: [item, { key: 'c0:v2:approved', state: 'handed', offers: 3 }] }
+    expect(readInboxStateFrame(ok, size(ok))).toEqual(ok)
+    const pump = { t: 'inbox.state', items: [] }
+    expect(readInboxStateFrame(pump, size(pump))).toEqual(pump)
+    const max = { t: 'inbox.state', items: Array.from({ length: INBOX_ITEMS_MAX }, (_, i) => ({ key: `c0:R${i + 1}`, state: 'offered', offers: INBOX_OFFERS_MAX })) }
+    expect(readInboxStateFrame(max, size(max))?.items).toHaveLength(INBOX_ITEMS_MAX)
+    for (const bad of [
+      { ...ok, t: 'inbox.took' },
+      { ...ok, extra: 1 },
+      { ...ok, re: -1 },
+      { ...ok, items: [{ ...item, line: 'x' }] },
+      { ...ok, items: [{ ...item, key: 'a b' }] },
+      { ...ok, items: [{ ...item, state: 'none' }] },
+      { ...ok, items: [{ ...item, offers: INBOX_OFFERS_MAX + 1 }] },
+      { ...ok, items: [item, item] },
+      { ...ok, items: [...max.items, item] },
+      { ...ok, items: {} },
+    ]) expect(readInboxStateFrame(bad, size(bad)), JSON.stringify(bad).slice(0, 80)).toBeNull()
+    expect(readInboxStateFrame(ok, INBOX_FRAME_MAX + 1)).toBeNull()
+  })
+
+  it('L6: what a take found (inbox.took) reads strictly: one entry for each key asked, and no other', () => {
+    const size = (m: unknown) => Buffer.byteLength(JSON.stringify(m), 'utf8')
+    const keys = ['c0:R1', 'c0:R2']
+    const ok = { t: 'inbox.took', re: 7, items: [{ key: 'c0:R2', was: 'none' }, { key: 'c0:R1', was: 'handed' }] }
+    expect(readInboxTookFrame(ok, size(ok), keys)).toEqual(ok)
+    for (const was of INBOX_TOOK) {
+      const m = { t: 'inbox.took', re: 7, items: [{ key: 'c0:R1', was }] }
+      expect(readInboxTookFrame(m, size(m), ['c0:R1'])?.items[0].was).toBe(was)
+    }
+    for (const bad of [
+      { ...ok, re: undefined },
+      { ...ok, extra: 1 },
+      { ...ok, items: [{ key: 'c0:R1', was: 'handed' }] },
+      { ...ok, items: [{ key: 'c0:R1', was: 'handed' }, { key: 'c0:R1', was: 'handed' }] },
+      { ...ok, items: [{ key: 'c0:R1', was: 'handed' }, { key: 'c0:R3', was: 'none' }] },
+      { ...ok, items: [{ key: 'c0:R1', was: 'gone' }, { key: 'c0:R2', was: 'none' }] },
+      { ...ok, items: [{ key: 'c0:R1', was: 'held', line: 'x' }, { key: 'c0:R2', was: 'none' }] },
+    ]) expect(readInboxTookFrame(bad, size(bad), keys), JSON.stringify(bad).slice(0, 80)).toBeNull()
+    expect(readInboxTookFrame(ok, INBOX_FRAME_MAX + 1, keys)).toBeNull()
+  })
+
+  // Lane L12a: the `inbox` part of helper/fixtures/local.json, read from the
+  // app's side.
+  describe('the shared vectors (helper/fixtures/local.json, inbox)', () => {
+    type Vector = { name: string; json: string }
+    const I = local.inbox
+    /** A holder's message as the app's reader gets it: one JSON frame, the
+     *  size it came at being the vector's own bytes. */
+    const framed = (json: string) => {
+      const f = decodeOneFrame(encodeJsonFrame(JSON.parse(json)), 'helper_to_app')
+      if ('error' in f || f.kind !== 0) throw new Error('not one JSON frame')
+      expect(f.size).toBe(Buffer.byteLength(json, 'utf8'))
+      return f
+    }
+    const named = (group: Vector[], names: string[]) => group.filter((v) => names.includes(v.name))
+
+    it("the cap, the acks and the limits are the holder's", () => {
+      expect(I.cap).toBe(INBOX_CAP)
+      // The least ack that allows the app's frames: inbox beside local.
+      expect(I.ack).toEqual(helloAck(false, false, false, false, false, false, false, true).caps)
+      expect(I.hook_ack).toEqual(['core', 'local', HOOKS_CAP, INBOX_CAP])
+      expect(I.limits).toEqual({ items: INBOX_ITEMS_MAX, line_chars: INBOX_LINE_MAX, offers: INBOX_OFFERS_MAX, key_chars: 128, frame_bytes: INBOX_FRAME_MAX })
+      expect(INBOX_KEY_RE.test('a'.repeat(I.limits.key_chars))).toBe(true)
+      expect(INBOX_KEY_RE.test('a'.repeat(I.limits.key_chars + 1))).toBe(false)
+    })
+
+    it('each key and line the holder takes, the app takes; each key or line it refuses, the app refuses', () => {
+      expect(I.requests.valid.length).toBeGreaterThanOrEqual(8)
+      for (const v of I.requests.valid as Vector[]) {
+        const m = JSON.parse(v.json)
+        if (m.t === 'inbox.put') {
+          expect(INBOX_KEY_RE.test(m.key), v.name).toBe(true)
+          expect(canvasMarkerLineOk(m.line), v.name).toBe(true)
+        }
+        if (m.t === 'inbox.take') for (const k of m.keys) expect(INBOX_KEY_RE.test(k), v.name).toBe(true)
+      }
+      const ABOUT_KEY = ['a key with a space', "a key that starts with ':'", 'a key of 129 characters', 'a key with a letter outside ASCII', 'a key that is not a string', 'a take with a key of another shape']
+      const ABOUT_LINE = ['an empty line', 'a line of 401 characters', 'a line with a line end', 'a line with a C1 control character', 'a line that is not a string']
+      const keyed = named(I.requests.invalid, ABOUT_KEY)
+      const lined = named(I.requests.invalid, ABOUT_LINE)
+      expect(keyed.map((v) => v.name).sort()).toEqual([...ABOUT_KEY].sort())
+      expect(lined.map((v) => v.name).sort()).toEqual([...ABOUT_LINE].sort())
+      for (const v of keyed) {
+        const m = JSON.parse(v.json)
+        const keys: unknown[] = m.t === 'inbox.take' ? m.keys : [m.key]
+        expect(keys.some((k) => typeof k !== 'string' || !INBOX_KEY_RE.test(k)), v.name).toBe(true)
+      }
+      for (const v of lined) expect(canvasMarkerLineOk(JSON.parse(v.json).line), v.name).toBe(false)
+      // The longest line the holder takes, and one more: the same bound, in characters.
+      const [longest] = (I.requests.valid as Vector[]).filter((v) => v.name.startsWith('a put of a line at its longest'))
+      expect([...JSON.parse(longest.json).line]).toHaveLength(INBOX_LINE_MAX)
+      expect([...JSON.parse(named(I.requests.invalid, ['a line of 401 characters'])[0].json).line]).toHaveLength(INBOX_LINE_MAX + 1)
+    })
+
+    it('every inbox.state and inbox.took a holder sends reads as exactly what it says', () => {
+      const types = new Set<string>()
+      for (const v of I.messages as Array<Vector & { type: string; take?: string[]; after?: string }>) {
+        types.add(v.type)
+        const f = framed(v.json)
+        const read = v.type === 'inbox.state' ? readInboxStateFrame(f.json, f.size) : readInboxTookFrame(f.json, f.size, v.take ?? [])
+        expect(read, v.name).toEqual(JSON.parse(v.json))
+        if (v.after !== undefined) {
+          const a = framed(v.after)
+          expect(readInboxStateFrame(a.json, a.size), `${v.name}: after`).toEqual(JSON.parse(v.after))
+        }
+      }
+      expect([...types].sort()).toEqual(['inbox.state', 'inbox.took'])
+    })
+
+    it('the largest inbox.state there can be is within what the app reads of one, and reads', () => {
+      const L = I.largest
+      const items = Array.from({ length: L.items }, (_, i) => ({ key: `k${String(i + 1).padStart(L.key_chars - 1, '0')}`, state: L.state, offers: L.offers }))
+      const m = { t: 'inbox.state', re: L.re, items }
+      expect(Buffer.byteLength(JSON.stringify(m), 'utf8')).toBe(L.state_bytes)
+      expect(L.state_bytes).toBeLessThanOrEqual(INBOX_FRAME_MAX)
+      expect(readInboxStateFrame(m, L.state_bytes)).toEqual(m)
+    })
+
+    it("an event's three numbers read, exactly as the holder sends them, on a connection that acked inbox; on any other the event does not read", () => {
+      expect(I.events.length).toBeGreaterThanOrEqual(3)
+      for (const v of I.events as Array<Vector & { seq: number; kind: string; payload: Record<string, unknown>; lost: number; spent: number; held: number; refused: number }>) {
+        const f = framed(v.json)
+        expect(readEventFrame(f.json, f.size, HELPER_HOOK_KINDS, true), v.name).toEqual({
+          seq: v.seq, kind: v.kind, payload: v.payload, ...(v.lost > 0 ? { lost: v.lost } : {}), spent: v.spent, held: v.held, refused: v.refused,
+        })
+        expect(readEventFrame(f.json, f.size), v.name).toBeNull()
+      }
+    })
+
+    it("the hook mode's printed word is exactly t and keys, each a key of the app's shape", () => {
+      for (const v of I.printed.valid as Array<Vector & { keys: string[] }>) {
+        const m = JSON.parse(v.json)
+        expect(Object.keys(m), v.name).toEqual(['t', 'keys'])
+        expect(m.t, v.name).toBe('inbox.printed')
+        expect(m.keys, v.name).toEqual(v.keys)
+        expect(m.keys.length, v.name).toBeLessThanOrEqual(INBOX_ITEMS_MAX)
+        for (const k of m.keys) expect(INBOX_KEY_RE.test(k), v.name).toBe(true)
+      }
+    })
+
+    it("each item the holder offers the hook mode is one the app could put; each offer item the hook mode refuses, the app's rules refuse too", () => {
+      type Offer = Array<{ key: string; line: string }>
+      expect(I.taken.valid.length).toBeGreaterThanOrEqual(4)
+      for (const v of I.taken.valid as Array<Vector & { offer: Offer }>) {
+        const m = JSON.parse(v.json)
+        expect(m.t, v.name).toBe('hook.taken')
+        expect(m.offer ?? [], v.name).toEqual(v.offer)
+        expect(v.offer.length, v.name).toBeLessThanOrEqual(INBOX_ITEMS_MAX)
+        for (const it of v.offer) {
+          expect(INBOX_KEY_RE.test(it.key), v.name).toBe(true)
+          expect(canvasMarkerLineOk(it.line), v.name).toBe(true)
+        }
+      }
+      const ABOUT_ITEM = ['a key of another shape', 'an empty line', 'a line of 401 characters', 'a line with a line end']
+      const items = named(I.taken.invalid, ABOUT_ITEM)
+      expect(items.map((v) => v.name).sort()).toEqual([...ABOUT_ITEM].sort())
+      for (const v of items) {
+        const [it] = JSON.parse(v.json).offer as Offer
+        expect(INBOX_KEY_RE.test(it.key) && canvasMarkerLineOk(it.line), v.name).toBe(false)
+      }
+    })
+
+    it("the hook mode's spent is a whole number of milliseconds the app reads as an event's number", () => {
+      expect(I.hook_events.valid.length).toBeGreaterThanOrEqual(5)
+      for (const v of I.hook_events.valid as Array<Vector & { spent: number | null }>) {
+        const m = JSON.parse(v.json)
+        expect(m.t, v.name).toBe('hook.event')
+        expect(m.spent ?? null, v.name).toBe(v.spent)
+        if (v.spent !== null) expect(Number.isSafeInteger(v.spent) && v.spent >= 0, v.name).toBe(true)
+      }
+    })
+
+    it("a launch's inbox member is true alone: the launch frames are the app's own plus that one member, and each other value is refused for it alone", () => {
+      type LaunchVector = Vector & { os: HelperOs; error?: string; expect?: { inbox?: true } }
+      const parsed = (v: LaunchVector) => JSON.parse(v.json) as Record<string, unknown>
+      const without = (m: Record<string, unknown>) => Object.fromEntries(Object.entries(m).filter(([k]) => k !== 'inbox'))
+      // The app numbers its requests with even whole numbers; the holder refuses any other id.
+      const evenId = (m: Record<string, unknown>) => typeof m.id === 'number' && Number.isSafeInteger(m.id) && m.id > 0 && m.id % 2 === 0
+      // The members helper-pty.ts writes, in the fixtures' layout (id second; the
+      // connection appends id last on the wire), then `inbox: true` only for a
+      // session that asks.
+      const written = (m: Record<string, unknown>, asked: boolean) => JSON.stringify({ t: m.t, id: m.id, argv: m.argv, cwd: m.cwd, env: m.env, cols: m.cols, rows: m.rows, ...(asked ? { inbox: true } : {}) })
+      const valid = I.launch.valid as LaunchVector[]
+      const invalid = I.launch.invalid as LaunchVector[]
+      expect(valid.length).toBeGreaterThanOrEqual(4)
+      expect(invalid.length).toBeGreaterThanOrEqual(8)
+      for (const v of valid) {
+        const m = parsed(v)
+        const asked = v.expect?.inbox === true
+        expect('inbox' in m, v.name).toBe(asked)
+        expect(evenId(m), v.name).toBe(true)
+        expect(written(m, asked), v.name).toBe(v.json)
+        expect(checkLaunch(m as never, v.os), v.name).toBeNull()
+      }
+      expect(valid.some((v) => v.expect?.inbox === true)).toBe(true)
+      expect(valid.some((v) => v.expect?.inbox === undefined)).toBe(true)
+      for (const v of invalid) {
+        const m = parsed(v)
+        expect(v.error, v.name).toBe('bad-field')
+        expect(evenId(m), v.name).toBe(true)
+        // Neither a value other than true nor a member given twice is the
+        // app's frame; the rest of the launch is one the app's own check passes.
+        const given = (v.json.match(/"inbox":/g) ?? []).length
+        expect(m.inbox !== true || given > 1, v.name).toBe(true)
+        expect(checkLaunch(without(m) as never, v.os), v.name).toBeNull()
+      }
+    })
   })
 })

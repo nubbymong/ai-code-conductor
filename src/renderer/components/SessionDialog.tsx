@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { TerminalConfig, ProviderId, CodexOptions, useConfigStore } from '../stores/configStore'
 import { CodexFormFields } from './SessionDialog/CodexFormFields'
 import { registryHostAccounts } from '../utils/hostProviderAccounts'
@@ -13,8 +13,10 @@ import { generateId } from '../utils/id'
 import { resolveAllowMultiSpawnOnSave } from '../utils/multiSpawn'
 import { secretValueProblem, secretPlacementProblem } from '../../shared/command-secret'
 import { claudeExtraArgsProblem, codexExtraArgsProblem } from '../../shared/extra-args'
+import { claudeExtraArgsMarks, claudeLaunchHostOf } from '../../shared/extra-args-marks'
 import { parseDockerPostCommand } from '../../shared/container-command'
-import { remoteFolderRefusal } from '../../shared/remote-names'
+import { configFolderRefusal, machineSystemsOfCards } from '../../shared/remote-os'
+import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { DialogOverlay, DialogPanel, DialogHeader, DialogFooter, DialogButton, ON_BRAND } from './ui/Dialog'
 import { useProviderAccountsStore, externalSignInRetiring, accountDisplayName } from '../stores/providerAccountsStore'
 import { accountFieldState, defaultAccountId, providerTooOldText, accountEmail, NEEDS_ATTENTION, openAccountsFor } from '../utils/launchAccount'
@@ -433,9 +435,36 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
   // a folder Save takes is one the door takes, refused in the door's own
   // sentence, which names the character. 2.1.3-beta.30 (lane L7 part 2g, the
   // orchestrator's decision of 6 Dec 2026): letters of any script, digits,
-  // spaces, an apostrophe and . _ - ~ /, and on a machine the config names
-  // Windows \ and a drive letter with its colon at the start; nothing else.
-  const remotePathProblem = (p: string): string | null => remoteFolderRefusal(p, initial?.sshConfig?.remoteOs === 'windows')
+  // spaces, an apostrophe and . _ - ~ /, and on a Windows machine \ and a
+  // drive letter with its colon at the start; nothing else.
+  // 2.1.3-beta.31 (plan steps L10.3 and L10.4, planning #543): a Windows
+  // machine is the one the door reads (shared/remote-os.ts): the config's own
+  // Remote OS when it says Windows, else the machine added on the Machines
+  // page at the user, host and port typed in this form (its card, read as
+  // main reads the record: machineSystemsOfCards), so a config made here for
+  // an added Windows machine takes a drive path. A drive path typed for a
+  // machine not added yet is held with one sentence (decision D25): add the
+  // machine first. No new control.
+  // Lane L10's fix round (review MAJOR): the Machines page's store is filled
+  // only where something asks for it, so the dialog asks for it itself when
+  // it is for SSH, and until that read has answered a folder only a Windows
+  // machine takes is held with a line that says it is being checked, never
+  // D25 or a refusal the read may prove false (an added Windows machine,
+  // the app just started). A read that fails ends the wait too: the rule
+  // then reads no machine, as main's door does when the records do not read.
+  const machineViews = useHostAccountsStore((s) => s.machines)
+  const machinesLoaded = useHostAccountsStore((s) => s.loaded)
+  const [machinesAsked, setMachinesAsked] = useState(false)
+  useEffect(() => {
+    if (sessionType !== 'ssh') return
+    let open = true
+    void useHostAccountsStore.getState().load().catch(() => undefined).finally(() => { if (open) setMachinesAsked(true) })
+    return () => { open = false }
+  }, [sessionType])
+  const remotePathProblem = (p: string): string | null => {
+    const systems = machinesLoaded || machinesAsked ? machineSystemsOfCards(machineViews) : null
+    return configFolderRefusal(p, { remoteOs: initial?.sshConfig?.remoteOs, username: sshUser.trim() || 'root', host: sshHost.trim(), port: sshPort }, systems)
+  }
 
   // The footer's validation slot: names the next step in a fixed order instead
   // of letting Save silently no-op (the old dialog's worst habit).
@@ -443,12 +472,24 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
   // held to the rule its assistant's launch uses (src/shared/extra-args.ts): a
   // refused value is said under the field and holds Save back, since a launch
   // drops it (pty:spawn's restore sanitizer runs on every spawn).
+  // aicc_planning #544 part 2, review fix round (MINOR): the kind of machine
+  // the launch reads the words on, as the door decides it (a Windows machine
+  // by the same rule as the folder's, above; this computer's own for a local
+  // config), so a drive path given to a Mac or Linux machine is refused here
+  // with its reason. Not known (an SSH target whose config does not say
+  // Windows, before the added machines are read): the rule takes it.
+  const extraArgsHost = sessionType === 'ssh'
+    ? claudeLaunchHostOf({ remoteOs: initial?.sshConfig?.remoteOs, username: sshUser.trim() || 'root', host: sshHost.trim(), port: sshPort }, null, machinesLoaded || machinesAsked ? machineSystemsOfCards(machineViews) : null)
+    : sessionType === 'local' ? claudeLaunchHostOf(null, window.electronPlatform, null) : undefined
   const extraArgsProblem = (() => {
     const value = uiProvider === 'claude' ? extraArgs.trim() : uiProvider === 'codex' ? codexExtraArgs.trim() : ''
     if (!value) return null
-    const problem = uiProvider === 'codex' ? codexExtraArgsProblem(value) : claudeExtraArgsProblem(value)
+    const problem = uiProvider === 'codex' ? codexExtraArgsProblem(value) : claudeExtraArgsProblem(value, { host: extraArgsHost })
     return problem ? `Extra CLI arguments: ${problem}` : null
   })()
+  // aicc_planning #544 part 2 (S32): the warning lines for the Claude Code
+  // field's accepted arguments (a channel; Bypass in the Shift+Tab cycle).
+  const claudeExtraArgsWarnings = claudeExtraArgsMarks(extraArgs.trim(), { host: extraArgsHost }).warnings
 
   const validationMsg = (() => {
     if (!uiProvider) return 'Choose what this launcher runs'
@@ -791,7 +832,7 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
   // reader says it with the field; the footer's status line, always in the
   // page, is the one that announces it. Fixer 10 (gate 3 quality nit 1): the
   // label names the input (its id from the help key), not its placeholder.
-  const extraArgsField = (f: { value: string; onChange: (v: string) => void; helpKey: string; placeholder: string; hint: React.ReactNode; problem: string | null }) => (
+  const extraArgsField = (f: { value: string; onChange: (v: string) => void; helpKey: string; placeholder: string; hint: React.ReactNode; problem: string | null; warnings?: readonly string[] }) => (
     <div>
       <div className="flex items-center gap-1.5 mb-1">
         <label htmlFor={`${f.helpKey}-input`} className="text-xs text-[var(--text-secondary)]">Extra CLI arguments</label>
@@ -811,6 +852,12 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
       {f.problem && (
         <p id={`${f.helpKey}-problem`} data-testid="extra-args-problem" className="text-[11px] mt-1 leading-snug text-[var(--status-warning)]">{f.problem}</p>
       )}
+      {/* aicc_planning #544 part 2 (S32): an accepted option that lets
+          something other than the user put text into the session, or lets
+          Claude Code act without asking, says so in the Bypass hint's tone. */}
+      {!f.problem && f.warnings?.map((w) => (
+        <p key={w} data-testid="extra-args-warning" className="text-[11px] mt-1 leading-snug text-[var(--status-danger)]">{w}</p>
+      ))}
       <Hint k={f.helpKey}>{f.hint}</Hint>
     </div>
   )
@@ -1366,16 +1413,22 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
                       onChange: setExtraArgs,
                       helpKey: 'xargs',
                       problem: extraArgsProblem,
+                      warnings: claudeExtraArgsWarnings,
                       placeholder: sessionType === 'ssh' ? '--add-dir /srv/shared' : '--verbose --add-dir F:\\shared_libs',
                       hint: (
                         <>
-                          Advanced. Added to the claude command after the app's own options. Shell characters are
-                          blocked, and so is anything the app sets or that changes the conversation, where or how it
-                          runs, its permission mode or the settings it reads: --model, --effort, --permission-mode,
-                          --settings, --mcp-config, --agent and --agents, --plugin-dir, --resume, --continue,
-                          --session-id, --print, --worktree, --cloud, --bare and --safe-mode. A plain word such as mcp
-                          (or /logout), or a word that starts with an address (name://), is refused too: give a folder
-                          as --add-dir=docs, and an option's value after an = sign.
+                          Advanced. Added to the claude command after the app's own options; start with an option.
+                          Shell characters are blocked. Taken, each value after an = sign: --mcp-config and
+                          --plugin-dir (a full path), --strict-mcp-config, --agent=&lt;name&gt;,
+                          --teammate-mode=in-process and --allow-dangerously-skip-permissions, and channels right
+                          after --channels or --dangerously-load-development-channels, each as
+                          server:&lt;name&gt; or plugin:&lt;name&gt;@&lt;marketplace&gt;. Refused, each with its own reason
+                          under the field: an option the app sets from its own control (--model is Starting model,
+                          --permission-mode is Permission mode, --resume is the resume list), one that would not be a
+                          conversation in this tab (--print, --cloud), one to run once (--init, --fork-session), and
+                          --settings, --setting-sources, --restricted, --worktree, --bare and --safe-mode. A plain word
+                          such as mcp (or /logout), or a word that starts with an address (name://), is refused too:
+                          give a folder as --add-dir=docs.
                         </>
                       ),
                     })}

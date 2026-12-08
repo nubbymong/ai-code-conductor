@@ -394,16 +394,19 @@ describe('keyboard parity inside a band', () => {
     expect(moveCommand).not.toHaveBeenCalled()
   })
 
-  it('a plain arrow only moves focus along the band -- nothing is reordered; only the first chip is in the tab order', () => {
+  it('a plain arrow only moves focus along the band -- nothing is reordered; one stop per band is in the tab order', () => {
     render()
     chip('g1').focus()
     expect(document.activeElement).toBe(chip('g1'))
     key(chip('g1'), 'ArrowRight')
     expect(document.activeElement).toBe(chip('g2'))
     expect(moveCommand).not.toHaveBeenCalled()
-    // Only the first chip of a band is in the tab order (roving tabindex).
-    expect(chip('g1').tabIndex).toBe(0)
+    // One stop per band is in the tab order (roving tabindex): its first chip,
+    // but in the Global band Announce, before it (aicc_planning#538).
+    expect(byTestId('command-announce')!.tabIndex).toBe(0)
+    expect(chip('g1').tabIndex).toBe(-1)
     expect(chip('g2').tabIndex).toBe(-1)
+    expect(chip('c1').tabIndex).toBe(0)
   })
 })
 

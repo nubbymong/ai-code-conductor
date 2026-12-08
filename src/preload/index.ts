@@ -167,6 +167,18 @@ export interface ElectronAPI {
      *  credential read. */
     lastKnown: () => Promise<import('../shared/usage-types').AccountUsage[]>
   }
+  /** 2.1.3-beta.31 (#534): the Accounts dashboard's data. No credential
+   *  crosses any of these. */
+  accounts: {
+    /** Each account's kept usage history (per day, how far its weekly window
+     *  rose; the weekly window's readings over 8 days). Cached data only. */
+    usageHistory: () => Promise<import('../shared/account-types').AccountUsageHistory[]>
+    /** Mark an account of either store a throwaway, with its day, or clear the mark. */
+    setThrowaway: (req: import('../shared/account-types').SetThrowawayRequest) => Promise<import('../shared/account-types').SetThrowawayResult>
+    /** The app's own record of the sessions it started and the account each
+     *  runs on, kept after a tab closes. Ids and titles only. */
+    sessions: () => Promise<import('../shared/account-types').SessionAccountEntry[]>
+  }
   window: {
     minimize: () => void
     maximize: () => void
@@ -234,6 +246,14 @@ export interface ElectronAPI {
       configLabel?: string
       loggingEnabled?: boolean
       useResumePicker?: boolean
+      /** 2.1.3-beta.31 (planning #533, plan D32; the main side of PR #651):
+       *  start a new conversation, resuming none. It can only remove a resume,
+       *  never add one. Nothing sends it, and main reads nothing of it until
+       *  lane L5. The door's schema only validates the request (the parsed
+       *  copy is discarded, so a key it does not name still travels on to the
+       *  spawn): L5 names it in the schema AND in the spawn's options type,
+       *  and reads it. */
+      freshConversation?: boolean
       agentsConfig?: Array<{
         name: string; description: string; prompt: string
         model?: string; tools?: string[]
@@ -265,7 +285,7 @@ export interface ElectronAPI {
       providerAccountId?: string
       /** WP2: THIS launch's acknowledgement of an unverified sign-in. */
       acknowledgeRealmOnly?: boolean
-    }) => Promise<{ started: false } | ({ started: false } & import('../shared/providers').SpawnRefused) | { started: true; carry?: import('../shared/providers').ConversationCarryNotice; launched?: { codexPreset: 'read-only' | 'standard' | 'auto' | 'unrestricted' | 'plan' } } | void>
+    }) => Promise<{ started: false } | ({ started: false } & import('../shared/providers').SpawnRefused) | { started: true; carry?: import('../shared/providers').ConversationCarryNotice; launched?: { codexPreset: 'read-only' | 'standard' | 'auto' | 'unrestricted' | 'plan' }; extraArgsLeftOut?: string } | void>
     write: (sessionId: string, data: string) => void
     /** #333: a command bar prompt button's text for the agent in the main
      *  pane; main types it by one rule and reads the Send or Type it only
@@ -577,11 +597,21 @@ export interface ElectronAPI {
      *  approve auto-completes when nothing else is owed. */
     versionVerdict: (args: { sessionId: string; versionId?: string; state: 'approved' | 'rejected' | 'dismissed'; note?: string }) => Promise<CanvasState | { error: string }>
     /** #580: the chat line that tells the agent a verdict/review was filed. Queued while the agent's turn is open. */
-    agentMarker: (args: { sessionId: string; canvasId: string; line: string }) => Promise<{ delivery: 'sent' | 'queued' | 'unwired' | 'refused'; reason?: string }>
+    agentMarker: (args: { sessionId: string; canvasId: string; line: string; ref?: { reviewId: string } | { versionId: string; verdict: 'approved' } }) => Promise<{ delivery: 'sent' | 'queued' | 'unwired' | 'refused'; reason?: string }>
     /** WP2 PR 4 (P4.1): a queued marker the submit primitive could not deliver,
      *  or a Claude Code marker main dropped untyped, for the review it belongs
      *  to. */
     onAgentMarkerUndelivered: (cb: (e: CanvasMarkerUndelivered) => void) => () => void
+    /** 2.1.3-beta.31 (planning #536, RC2): the session's canvas decisions that
+     *  have not reached its agent; Send again; Dismiss after Copy; and the
+     *  push after a change of that session's decisions. */
+    decisionNotices: (args: { sessionId: string }) => Promise<unknown>
+    decisionSendAgain: (args: { sessionId: string; key: string }) => Promise<{ sent: boolean }>
+    decisionDismiss: (args: { sessionId: string; key: string }) => Promise<{ dismissed: boolean }>
+    onDecisionNoticesChanged: (cb: (e: { sessionId: string }) => void) => () => void
+    /** Fix round 1 (planning #536): closed tabs' ENDED decisions on this
+     *  project's canvases, for the canvas front page (Copy, Dismiss). */
+    closedDecisionNotices: (args: { sessionId: string }) => Promise<unknown>
     /** Main asks to read (probe) or type a canvas marker at a Claude Code
      *  session's prompt; typed only at its ready, empty prompt. */
     onClaudeMarkerAsk: (cb: (e: ClaudeMarkerAsk) => void) => () => void
@@ -1121,6 +1151,11 @@ const electronAPI: ElectronAPI = {
     knownLabels: () => ipcRenderer.invoke(IPC.ACCOUNT_USAGE_KNOWN_LABELS),
     lastKnown: () => ipcRenderer.invoke(IPC.ACCOUNT_USAGE_LAST_KNOWN),
   },
+  accounts: {
+    usageHistory: () => ipcRenderer.invoke(IPC.ACCOUNTS_USAGE_HISTORY),
+    setThrowaway: (req) => ipcRenderer.invoke(IPC.ACCOUNTS_SET_THROWAWAY, req),
+    sessions: () => ipcRenderer.invoke(IPC.ACCOUNTS_SESSIONS),
+  },
   window: {
     minimize: () => ipcRenderer.send(IPC.WINDOW_MINIMIZE),
     maximize: () => ipcRenderer.send(IPC.WINDOW_MAXIMIZE),
@@ -1352,8 +1387,13 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.invoke(IPC.CANVAS_REVIEW_SUBMIT, args),
     versionVerdict: (args: { sessionId: string; versionId?: string; state: 'approved' | 'rejected' | 'dismissed'; note?: string }) =>
       ipcRenderer.invoke(IPC.CANVAS_VERSION_VERDICT, args),
-    agentMarker: (args: { sessionId: string; canvasId: string; line: string }) => ipcRenderer.invoke(IPC.CANVAS_AGENT_MARKER, args),
+    agentMarker: (args: { sessionId: string; canvasId: string; line: string; ref?: { reviewId: string } | { versionId: string; verdict: 'approved' } }) => ipcRenderer.invoke(IPC.CANVAS_AGENT_MARKER, args),
     onAgentMarkerUndelivered: (cb: (e: CanvasMarkerUndelivered) => void) => onChannel(IPC.CANVAS_AGENT_MARKER_UNDELIVERED, cb),
+    decisionNotices: (args: { sessionId: string }) => ipcRenderer.invoke(IPC.CANVAS_DECISION_NOTICES, args),
+    decisionSendAgain: (args: { sessionId: string; key: string }) => ipcRenderer.invoke(IPC.CANVAS_DECISION_SEND_AGAIN, args),
+    decisionDismiss: (args: { sessionId: string; key: string }) => ipcRenderer.invoke(IPC.CANVAS_DECISION_DISMISS, args),
+    onDecisionNoticesChanged: (cb: (e: { sessionId: string }) => void) => onChannel(IPC.CANVAS_DECISION_NOTICES_CHANGED, cb),
+    closedDecisionNotices: (args: { sessionId: string }) => ipcRenderer.invoke(IPC.CANVAS_CLOSED_DECISION_NOTICES, args),
     onClaudeMarkerAsk: (cb: (e: ClaudeMarkerAsk) => void) => onChannel(IPC.CANVAS_CLAUDE_MARKER_ASK, cb),
     answerClaudeMarker: (answer: ClaudeMarkerAnswer) => ipcRenderer.send(IPC.CANVAS_CLAUDE_MARKER_ANSWER, answer),
     sessionGuidance: (args: { sessionId: string }) => ipcRenderer.invoke(IPC.CANVAS_SESSION_GUIDANCE, args),

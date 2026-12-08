@@ -86,6 +86,16 @@
  * one from a connection that did not ack `sudo` `unknown-type`. Not
  * modelled: the asker's own connection, its retries and its 30 s wait
  * (helper/tests/sudo.rs owns those).
+ *
+ * Canvas decisions (2.1.3-beta.31, planning #536; capability `inbox`, offered
+ * only when a test adds it to `caps`): `inbox.put`, `inbox.list` and
+ * `inbox.take` from a connection that acked `inbox` and is the one attached
+ * to the terminal (any other is answered `not-connected`, as the helper's
+ * serve.rs inbox_app does: fix round 1), in a session whose launch asked for
+ * it (`inbox: true`; `bad-field` otherwise), keep `inbox` and answer as the
+ * helper does: a put of a key it has changes nothing, a take removes a held
+ * or a handed item and leaves an offered one. `inboxRefusal` refuses them all.
+ * Not modelled: the hook mode's printing and the pump (helper/tests own them).
  */
 import { createHash, randomBytes } from 'crypto'
 import * as fs from 'fs'
@@ -312,6 +322,10 @@ export class FakeHolder {
   endedAway = false
   /** What its hello offers. */
   caps: string[] = ['core', 'local', 'hooks', 'mcp']
+  /** 2.1.3-beta.31: the session's canvas decisions it keeps, by key. */
+  readonly inbox = new Map<string, { line: string; state: 'held' | 'offered' | 'handed'; offers: number }>()
+  /** 2.1.3-beta.31: set, every inbox frame is refused with this code. */
+  inboxRefusal: string | null = null
   /** The last `seq` a hook event took. */
   seq = 0
   /** Hook events waiting for an attach that acked `hooks`. */
@@ -707,6 +721,31 @@ export class FakeHolder {
         if (!this.openSudo.delete(ask)) return err('not-found', 'no such sudo ask')
         this.sudoAnswers.push({ ask, secret: typeof m.secret === 'string' ? m.secret : undefined })
         return conn.sendJson({ t: 'sudo.passed', re })
+      }
+      case 'inbox.put':
+      case 'inbox.list':
+      case 'inbox.take': {
+        // 2.1.3-beta.31 (planning #536): the session's canvas decisions.
+        if (!conn.ackedCaps.includes('inbox')) return err('unknown-type', String(m.t))
+        // Fix round 1 (review BLOCKER 1): from the attached connection alone.
+        if (this.attached !== conn) return err('not-connected', 'only the connection attached to the terminal uses the inbox of the session')
+        if (this.inboxRefusal) return err(this.inboxRefusal, 'refused by the test')
+        if (this.launch?.inbox !== true) return err('bad-field', 'the launch did not ask for the inbox')
+        const list = () => [...this.inbox].map(([key, i]) => ({ key, state: i.state, offers: i.offers }))
+        if (m.t === 'inbox.put') {
+          const key = String(m.key)
+          if (!this.inbox.has(key)) this.inbox.set(key, { line: String(m.line), state: 'held', offers: 0 })
+          return conn.sendJson({ t: 'inbox.state', re, items: list() })
+        }
+        if (m.t === 'inbox.list') return conn.sendJson({ t: 'inbox.state', re, items: list() })
+        const keys = (Array.isArray(m.keys) ? m.keys : []).map(String)
+        const items = keys.map((key) => {
+          const i = this.inbox.get(key)
+          if (!i) return { key, was: 'none' }
+          if (i.state !== 'offered') this.inbox.delete(key)
+          return { key, was: i.state }
+        })
+        return conn.sendJson({ t: 'inbox.took', re, items })
       }
       case 'mcp.close':
         // Only a relay ends a stream: the attached connection's end with its attach.
