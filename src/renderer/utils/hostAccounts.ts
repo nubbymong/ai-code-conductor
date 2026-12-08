@@ -22,8 +22,9 @@ import type { AccountProfile } from '../../shared/account-types'
 import type { SshConfig } from '../../shared/types'
 import { isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
 import type { TerminalConfig } from '../stores/configStore'
-import { remoteAiccFolder } from '../../shared/remote-machines'
+import { remoteAiccFolder, type RemoteSignInKind } from '../../shared/remote-machines'
 import { sshTargetText } from '../../shared/remote-os'
+import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 
 /** The dot beside a line: signed in (`ok`), signed in as someone else
  *  (`warn`), or not signed in or not read (`none`: a hollow dot). */
@@ -51,13 +52,17 @@ export interface HostMachineRef {
   name: string
   /** `user@host:port` (RemoteMachineView.target). */
   target: string
-  /** The saved config's name it was added from (RemoteMachineView.label). */
+  /** The machine's own name (RemoteMachineView.label; 2.1.3-beta.32, plan
+   *  D39, planning #551): the name the user gave it, else the host's own
+   *  name its last passing Check read, else `user@host`. A record from
+   *  2.1.3-beta.31 or the last stable, named after the saved config it was
+   *  added from, takes the host's name at its first Check of this build. */
   label: string
 }
 
-/** A machine's short name, as the cards, rows and lists say it (the
- *  mockup's "Rocky"): its label, else its `user@host:port`. Sentences that
- *  must tell two machines apart (Remove's question) use its full `name`. */
+/** A machine's short name, as the cards, rows and lists say it: its own
+ *  name, else its `user@host:port`. Sentences that must tell two machines
+ *  apart (Remove's question) use its full `name`. */
 export function machineLabel(m: Pick<HostMachineRef, 'label' | 'target'>): string {
   return m.label.trim() || m.target
 }
@@ -234,8 +239,20 @@ export function sshTarget(ssh: Pick<SshConfig, 'host' | 'port' | 'username'>): s
  * too (its machine signs in with that password through the app's askpass),
  * after every key one, so a machine added from a password config still has
  * its sign-in.
+ *
+ * 2.1.3-beta.32 (plan D41, planning #551): a machine is added by its address,
+ * not from a saved config, so one may have no saved config at all. With none
+ * that serves, the tab starts from a config made from the machine's own
+ * record (recordSignInConfig): its user, address and port, signing in with
+ * the user's keys, as the record does. A machine that signs in with its
+ * saved password has none made: its password is kept under the machine's
+ * id, which no config names. Null then, and for a target that is not
+ * `user@host:port`.
  */
-export function signInConfigFor(machine: Pick<HostMachineRef, 'target' | 'label'>, configs: readonly TerminalConfig[]): TerminalConfig | null {
+export function signInConfigFor(
+  machine: Pick<HostMachineRef, 'target' | 'label'> & { did?: string; signIn?: RemoteSignInKind },
+  configs: readonly TerminalConfig[],
+): TerminalConfig | null {
   const usable = configs.filter((c) => {
     const s = c.sessionType === 'ssh' ? c.sshConfig : undefined
     if (!s || sshTarget(s) !== machine.target) return false
@@ -247,7 +264,43 @@ export function signInConfigFor(machine: Pick<HostMachineRef, 'target' | 'label'
     const found = group.find((c) => c.label === machine.label) ?? group[0]
     if (found) return found
   }
-  return null
+  return recordSignInConfig(machine)
+}
+
+/** `user@host:port` taken apart, or null when it is not one. A user or
+ *  host that ssh could read as an option (a leading `-`) or that holds a
+ *  space or a control character is not one: a sign-in config is never made
+ *  from it, whatever the record says. */
+export function targetParts(target: string): { user: string; host: string; port: number } | null {
+  const at = target.indexOf('@')
+  const colon = target.lastIndexOf(':')
+  if (at <= 0 || colon <= at + 1 || colon === target.length - 1) return null
+  if (/^-|@-|[\s\x00-\x1f\x7f]/.test(target)) return null
+  const port = Number(target.slice(colon + 1))
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return null
+  return { user: target.slice(0, at), host: target.slice(at + 1, colon), port }
+}
+
+/** The id of a config made from a machine's record: never a saved config's. */
+export const RECORD_CONFIG_PREFIX = 'machine:'
+
+/** A sign-in tab's config made from a machine's record (2.1.3-beta.32, D41):
+ *  its user, address and port, the user's keys, the home folder. Never
+ *  saved. Null for a machine that signs in with its saved password, and for
+ *  a target that is not `user@host:port`. */
+export function recordSignInConfig(machine: Pick<HostMachineRef, 'target' | 'label'> & { did?: string; signIn?: RemoteSignInKind }): TerminalConfig | null {
+  if (machine.signIn === 'password') return null
+  const t = targetParts(machine.target)
+  if (!t) return null
+  return {
+    id: `${RECORD_CONFIG_PREFIX}${machine.did ?? machine.target}`,
+    label: machineLabel(machine),
+    workingDirectory: '',
+    color: '',
+    sessionType: 'ssh',
+    provider: DEFAULT_PROVIDER_ID,
+    sshConfig: { host: t.host, port: t.port, username: t.user, remotePath: '~' },
+  }
 }
 
 /** What Remove signs out on a machine (frame 4), from its last read: the

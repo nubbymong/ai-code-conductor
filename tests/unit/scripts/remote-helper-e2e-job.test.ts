@@ -2659,8 +2659,9 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     const passwordId = /const PASSWORD = \{ id: '([^']+)'/.exec(spec)?.[1]
     expect(passwordId).toBeDefined()
     expect(isAllowedCredentialKey(passwordId)).toBe(true)
-    // The Add list judged on a read made after the save: the page left and opened again, and Add waits for its new read (sixth dispatch).
-    expect(spec).toContain("const addable = await expect.poll(() => option.getAttribute('disabled'), { timeout: 20_000 }).toBeNull().then(() => true, () => false)")
+    // The saved configs judged on a read made after the save: the page left and opened again, and Add waits for its new read (sixth
+    // dispatch). Since 2.1.3-beta.32 (lane L6) Add is the Add panel: it waits for Fill from config to offer the saved config.
+    expect(spec).toContain("  }, { message: `${what}: Fill from config does not offer the saved config`, timeout: 20_000 }).toBe(1)")
     const pwCase = spec.slice(spec.indexOf('const saved = await page.evaluate('))
     expect(pwCase.indexOf("await openPage(page, 'insights')")).toBeGreaterThan(0)
     expect(pwCase.indexOf("await openPage(page, 'insights')")).toBeLessThan(pwCase.indexOf('await addMachine(page, PASSWORD.id, '))
@@ -2702,7 +2703,7 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     expect(spec).toContain("fs.writeFileSync(path.join(OUT, 'app-machine-readings.json'), leaked ? '{\"leaked\":true}' : text)")
     expect(spec).toContain("if (leaked) throw new Error('the password was found in a main-process line or a reading')")
     // Through the app's own doors: the Machines page, the sidebar's Launch, the tab's close, the quit's Save sessions, the Resume prompt, the saved password's IPC.
-    for (const door of ['[data-testid="remote-add"]', "getByRole('button', { name: 'Install', exact: true })", '[data-testid="ssh-close-end"]', '[data-testid="close-dialog-save"]', '/Resume previous sessions/i', 'electronAPI.credentials.save(']) expect(spec, door).toContain(door)
+    for (const door of ['[data-testid="remote-add"]', '[data-testid="remote-consent-install"]', '[data-testid="ssh-close-end"]', '[data-testid="close-dialog-save"]', '/Resume previous sessions/i', 'electronAPI.credentials.save(']) expect(spec, door).toContain(door)
   })
 
   // Lane L7 part 2e's fix round (the review's MINOR 1): E7 passes when something is ABSENT (no

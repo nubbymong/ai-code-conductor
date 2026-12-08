@@ -5,8 +5,10 @@
  * runner as another machine on the Machines page, starts tabs on it through
  * the session helper, and removes it, as a user does. #519's scenarios E1 to
  * E7, in this order (each needs the one before it):
- *   E1 Add a machine from its saved SSH config (the Add list, the question,
- *      Install), then Check it: the helper's folder is there on the machine.
+ *   E1 Add a machine from its saved SSH config (since 2.1.3-beta.32, lane L6:
+ *      the Add panel in the right bar, Fill from config, Add, the question,
+ *      Install), then Check it from its bar: the helper's folder is there on
+ *      the machine. Remove is its bar's menu, asked first.
  *   E2 A Claude Code tab on it starts through the session helper (the main
  *      process's own line says so, kept until it is ended): the fake CLI the
  *      job put on the login PATH answers what is typed, runs in the config's
@@ -23,6 +25,8 @@
  *   E7 Every tab closed (the kept one ended with its close dialog's End),
  *      then Remove on the Machines page: the helper's folder is gone and no
  *      helper process of that machine is left.
+ * The saved password row also saves the Machines page's four screens beside
+ * the approved mockup "Accounts and Machines" v3 (machinesScreens, lane L6).
  *   E8 (lane L7 part 2g) A Terminal only config whose folder holds `&` is
  *      refused at the spawn's door (ipc/pty-handlers.ts): its tab shows the
  *      door's sentence, which names the character, and nothing is started.
@@ -803,18 +807,18 @@ async function routeOf(ptyId: string, from = 0, ms = 60_000): Promise<{ line: st
 /** The main process's remote-helper lines (the post-connect command and the password are never among them). */
 const remoteLines = () => mainLines.filter((l) => l.includes('[remote-helper]'))
 
-/** Watch the Machines page's notice: every line it shows from now on, in order (an action first clears it, then says how it went). */
+/** Watch the Machines page's toast (2.1.3-beta.32, lane L6): every one it shows from now on, in order (each action's toast is a new line; data-ok says how it went). */
 async function watchNotice(page: Page): Promise<void> {
   await page.evaluate(() => {
     const w = window as unknown as { aiccNotices: Array<{ text: string; ok: boolean }>; aiccNoticeWatch?: MutationObserver }
     w.aiccNoticeWatch?.disconnect()
     w.aiccNotices = []
-    const box = document.querySelector('[data-testid="remote-notice"]')
-    if (!box) throw new Error('the Machines page has no notice line')
+    const box = document.querySelector('[data-testid="machines-toast"]')
+    if (!box) throw new Error('the Machines page has no toast')
     const watch = new MutationObserver((records) => {
       for (const r of records) {
         for (const n of Array.from(r.addedNodes)) {
-          if (n instanceof HTMLElement && n.tagName === 'P') w.aiccNotices.push({ text: (n.textContent ?? '').trim(), ok: /status-success/.test(n.getAttribute('style') ?? '') })
+          if (n instanceof HTMLElement && n.hasAttribute('data-ok')) w.aiccNotices.push({ text: (n.textContent ?? '').trim(), ok: n.getAttribute('data-ok') === 'true' })
         }
       }
     })
@@ -823,74 +827,174 @@ async function watchNotice(page: Page): Promise<void> {
   })
 }
 
-/** The first notice the Machines page showed since watchNotice. */
+/** The first toast the Machines page showed since watchNotice. */
 async function nextNotice(page: Page, what: string, ms = 180_000): Promise<{ ok: boolean; text: string }> {
   const got = await page.waitForFunction(() => (window as unknown as { aiccNotices?: Array<{ text: string; ok: boolean }> }).aiccNotices?.[0] ?? null, null, { timeout: ms, polling: 250 })
     .catch(() => { throw new Error(`${what}: the Machines page said nothing within ${ms} ms`) })
   return (await got.jsonValue()) as { ok: boolean; text: string }
 }
 
-/** Add the machine of saved config `configId` on the Machines page; its device id. */
-async function addMachine(page: Page, configId: string, what: string): Promise<string> {
+/** Add the machine of saved config `configId` on the Machines page, as a user does since 2.1.3-beta.32 (lane L6,
+ *  planning #551): Add a machine opens the Add panel in the right bar, Fill from config fills its address, user, port and
+ *  sign-in from the saved config, Add connects and reads the machine, then Install answers its question. Its device id.
+ *  With Password, Add's first contact takes no saved password (lane L5, plan D56: the askpass gives a machine's first
+ *  connection none it does not own), so ssh's question comes up in the app window and `password` is typed there, as a
+ *  user does; Add then keeps it under the new machine's id. */
+async function addMachine(page: Page, configId: string, what: string, password?: string): Promise<string> {
   await openPage(page, 'machines')
   const section = page.locator('[data-testid="remote-machines"]')
   await expect(section, 'the Machines page has no other-machines section: the remote machines deps were not plugged in').toBeVisible({ timeout: 20_000 })
-  const noHelper = page.locator('[data-testid="remote-no-helper"]')
-  if (await noHelper.count()) throw new Error(`the app found no helper to install: ${await noHelper.innerText()}`)
+  const notAvailable = page.locator('[data-testid="remote-not-available"]')
+  if (await notAvailable.count()) throw new Error(`the app cannot add a machine: ${await notAvailable.innerText()}`)
   const before = await page.locator('[data-testid="remote-machine"]').count()
-  const select = section.getByLabel('Saved SSH config to add')
-  const option = select.locator(`option[value="${configId}"]`)
-  await expect(option, `${what}: the Add list does not offer the saved config`).toHaveCount(1, { timeout: 20_000 })
-  // The list is the page's last read of the app's state, made when the page came to the front: wait
-  // for the read after the latest change (a password saved just now) before calling the config refused.
-  const addable = await expect.poll(() => option.getAttribute('disabled'), { timeout: 20_000 }).toBeNull().then(() => true, () => false)
-  if (!addable) throw new Error(`${what}: the Add list offers the config but cannot add it: ${await option.getAttribute('title')}`)
-  await select.selectOption(configId)
   await page.locator('[data-testid="remote-add"]').click()
+  const panel = page.locator('[data-testid="machines-bar"][data-mode="add-machine"]')
+  await expect(panel, `${what}: the Add panel did not open`).toBeVisible({ timeout: 10_000 })
+  // Fill from config lists the page's last read of the saved configs, made when the page came to the front: wait for
+  // the read after the latest change (a password saved just now) before calling the config missing.
+  const fill = panel.locator('[data-testid="machines-add-fill"]')
+  const item = page.locator(`[data-testid="machines-add-fill-item"][data-config="${configId}"]`)
+  await expect.poll(async () => {
+    if (!(await page.locator('[data-testid="machines-add-fill-menu"]').count())) await fill.click()
+    return item.count()
+  }, { message: `${what}: Fill from config does not offer the saved config`, timeout: 20_000 }).toBe(1)
+  await item.click()
+  note(`${what}-fill`, { address: await panel.locator('[data-testid="machines-add-address"] [data-copy="data"]').textContent({ timeout: 5_000 }), password: await panel.locator('[data-testid="machines-add-sign-in-password"]').getAttribute('aria-pressed') })
+  await panel.locator('[data-testid="machines-add-submit"]').click()
   const consent = page.locator('[data-testid="remote-consent"]')
-  await expect(consent, `${what}: the question before the install did not come`).toBeVisible({ timeout: 60_000 })
+  const refused = panel.locator('[data-testid="machines-add-reason"], [data-testid="machines-add-duplicate"]')
+  if (password !== undefined) {
+    const signIn = page.locator('[data-testid="remote-sign-in"]')
+    await expect(consent.or(refused).or(signIn).first(), `${what}: Add said nothing and asked nothing within 120 s`).toBeVisible({ timeout: 120_000 })
+    const asked = (await signIn.count()) > 0
+    note(`${what}-sign-in-asked`, asked)
+    if (asked) {
+      await signIn.locator('[data-testid="remote-sign-in-value"]').fill(password)
+      await signIn.locator('[data-testid="remote-sign-in-send"]').click()
+      await expect(signIn).toHaveCount(0, { timeout: 10_000 })
+    }
+  }
+  await expect(consent.or(refused).first(), `${what}: Add said nothing within 120 s`).toBeVisible({ timeout: 120_000 })
+  if (await refused.count()) throw new Error(`${what}: Add did not ask to install: ${(await refused.first().innerText()).replace(/\s+/g, ' ')}`)
   note(`${what}-question`, (await consent.locator('[data-testid="remote-consent-text"]').innerText()).split('\n').filter((l) => l.trim()))
   await watchNotice(page)
-  await consent.locator('[data-testid="remote-consent-buttons"]').getByRole('button', { name: 'Install', exact: true }).click()
+  await consent.locator('[data-testid="remote-consent-install"]').click()
   const said = await nextNotice(page, `${what}: Add`)
   note(`${what}-add`, said)
   expect(said.ok, `${what}: Add said: ${said.text}`).toBe(true)
   await expect(page.locator('[data-testid="remote-machine"]')).toHaveCount(before + 1, { timeout: 30_000 })
-  const did = await page.locator('[data-testid="remote-machine"]').last().getAttribute('data-did')
+  // An Add that worked opens the new machine's bar: its card is the current one.
+  const did = await page.locator('[data-testid="remote-machine"][aria-current="true"]').getAttribute('data-did', { timeout: 10_000 })
   if (!did || !/^[A-Za-z0-9_-]{8,}$/.test(did)) throw new Error(`${what}: the new card names no device id (${did})`)
   return did
 }
 
 const cardOf = (page: Page, did: string) => page.locator(`[data-testid="remote-machine"][data-did="${did}"]`)
 
+/** Open machine `did`'s bar from its card (its name: the card's own buttons, Check and Rename, keep their clicks). */
+async function openMachineBar(page: Page, did: string): Promise<void> {
+  await cardOf(page, did).locator('[data-testid="remote-machine-name"]').click()
+  await expect(cardOf(page, did)).toHaveAttribute('aria-current', 'true', { timeout: 10_000 })
+  await expect(page.locator('[data-testid="machines-bar"][data-mode="machine"]')).toBeVisible({ timeout: 10_000 })
+}
+
 async function checkMachine(page: Page, did: string, what: string): Promise<void> {
-  const card = cardOf(page, did)
+  await openMachineBar(page, did)
   await watchNotice(page)
-  await card.getByRole('button', { name: /^Check / }).click()
+  await page.locator('[data-testid="machines-bar-check"]').click()
   const said = await nextNotice(page, `${what}: Check`)
   note(`${what}-check`, said)
   expect(said.ok, `${what}: Check said: ${said.text}`).toBe(true)
 }
 
-/** Remove the machine `did` on the Machines page (every tab on it closed first). */
+/** Remove the machine `did` on the Machines page (every tab on it closed first): its bar's menu, Remove, then the question's Remove. */
 async function removeMachine(page: Page, did: string, what: string): Promise<void> {
   // Leave the page and come back, so it reads its machines again (no tab runs there now).
   await openPage(page, 'insights')
   await openPage(page, 'machines')
   const card = cardOf(page, did)
   await expect(card).toBeVisible({ timeout: 20_000 })
-  const remove = card.getByRole('button', { name: /^Remove / })
+  await openMachineBar(page, did)
+  await page.locator('[data-testid="machines-bar-menu"]').click()
+  const remove = page.locator('[data-testid="machines-bar-menu-remove"]')
   await expect(remove, `${what}: Remove is held back`).toBeEnabled({ timeout: 30_000 })
   await remove.click()
-  const confirm = card.getByRole('group', { name: /^Confirm removing / })
-  await expect(confirm).toBeVisible({ timeout: 10_000 })
-  note(`${what}-remove-question`, (await confirm.innerText()).split('\n').filter((l) => l.trim()))
+  const question = page.locator('[data-testid="machines-remove-question"]')
+  await expect(question).toBeVisible({ timeout: 10_000 })
+  note(`${what}-remove-question`, (await question.innerText()).split('\n').filter((l) => l.trim()))
   await watchNotice(page)
-  await confirm.getByRole('button', { name: /^(Remove|Sign out and remove)$/ }).click()
+  await question.locator('[data-testid="machines-remove-question-confirm"]').click()
   const said = await nextNotice(page, `${what}: Remove`)
   note(`${what}-remove`, said)
   expect(said.ok, `${what}: Remove said: ${said.text}`).toBe(true)
   await expect(card).toHaveCount(0, { timeout: 30_000 })
+}
+
+/**
+ * 2.1.3-beta.32, lane L6: the Machines page's four screens, each beside its frame of the approved mockup "Accounts and
+ * Machines" v3 (frame "machines"), saved with the job's readings under machines-screens/:
+ *   1280-this-computer.png   This computer full width, the other machines in two columns (two where the run has two),
+ *                            This computer's bar open, the window 1280 wide (the frame's bar "bar-this-computer").
+ *   remote-accounts.png      A machine's bar with its Accounts count expanded (the frame's bar for another
+ *                            machine, its accounts list open).
+ *   add-panel.png            The Add panel (the frame's bar "add-machine").
+ *   one-column.png           One column, the list under 600 px wide (the page's one-column rule): the window cannot go
+ *                            under 1280 px, so the sidebar is dragged wider, as a user does, with the bar open.
+ * The window and the sidebar are put back as they were after.
+ */
+async function machinesScreens(page: Page, dids: readonly string[]): Promise<void> {
+  if (!OUT) return
+  const dir = path.join(OUT, 'machines-screens')
+  fs.mkdirSync(dir, { recursive: true })
+  const win = await live!.app.browserWindow(page)
+  const was = await win.evaluate((w) => ({ ...w.getBounds(), maximized: w.isMaximized() }))
+  const layout = () => page.evaluate(() => {
+    const list = document.querySelector('[data-testid="machines-list"]')
+    const ul = document.querySelector('[data-testid="remote-machine-list"]')
+    return { listWidth: Math.round(list?.getBoundingClientRect().width ?? 0), cols: ul?.getAttribute('data-cols') ?? null, cards: document.querySelectorAll('[data-testid="remote-machine"]').length }
+  })
+  const shot = async (name: string): Promise<void> => {
+    await sleep(400)
+    await page.screenshot({ path: path.join(dir, name) })
+    note(`machines-screen-${name}`, await layout())
+  }
+  try {
+    await win.evaluate((w, b) => { if (w.isMaximized()) w.unmaximize(); w.setBounds(b); w.show() }, { x: was.x, y: was.y, width: 1280, height: 800 })
+    note('machines-screen-window', await win.evaluate((w) => ({ bounds: w.getBounds(), content: w.getContentBounds() })))
+    await openPage(page, 'machines')
+    await expect(page.locator('[data-testid="remote-machine"]')).toHaveCount(dids.length, { timeout: 20_000 })
+    await page.locator('[data-testid="machines-this-name"]').click()
+    await expect(page.locator('[data-testid="machines-bar"][data-mode="machine"]')).toBeVisible({ timeout: 10_000 })
+    await shot('1280-this-computer.png')
+    const count = cardOf(page, dids[0]).locator('[data-testid="remote-machine-accounts"]')
+    if (await count.count()) await count.click()
+    else {
+      // A machine with no account signed in shows no count on its card: open its bar, then its Accounts.
+      await openMachineBar(page, dids[0])
+      await page.locator('[data-testid="machines-bar-accounts-toggle"]').click()
+    }
+    await expect(page.locator('[data-testid="machines-bar-accounts-toggle"]')).toHaveAttribute('aria-expanded', 'true', { timeout: 10_000 })
+    await shot('remote-accounts.png')
+    await page.locator('[data-testid="remote-add"]').click()
+    await expect(page.locator('[data-testid="machines-bar"][data-mode="add-machine"]')).toBeVisible({ timeout: 10_000 })
+    await shot('add-panel.png')
+    await page.locator('[data-testid="machines-add-cancel"]').click()
+    await page.locator('[data-testid="machines-this-name"]').click()
+    // At 1280 with the bar open the list is two columns (the mockup's narrowest page); read, not held: the readings say.
+    note('machines-screen-1280-bar-open', await layout())
+    const handle = page.locator('[data-testid="sidebar-resize-handle"]')
+    const box = await handle.boundingBox()
+    if (!box) throw new Error('the sidebar has no resize handle')
+    await page.mouse.move(box.x + box.width / 2, box.y + 200)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width / 2 + 170, box.y + 200, { steps: 8 })
+    await page.mouse.up()
+    await expect.poll(async () => (await layout()).cols, { message: 'the list did not go to one column under 600 px', timeout: 10_000 }).toBe('1')
+    await shot('one-column.png')
+    await handle.dblclick()
+  } finally {
+    await win.evaluate((w, b) => { w.setBounds({ x: b.x, y: b.y, width: b.width, height: b.height }); if (b.maximized) w.maximize() }, was)
+  }
 }
 
 /** Close tab `label` with its tab's close button; a kept one is ended with its dialog's End. */
@@ -1458,7 +1562,8 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
 
   if (SAVED_PASSWORD_CASE) {
     test('a saved password (a Linux, macOS or Windows app machine): saved through the app, read back by its next start, the password-only machine is added, checked and opened, every ssh signed in by the app\'s askpass with it', async () => {
-      test.setTimeout(420_000)
+      // 2.1.3-beta.32, lane L6: 180 s more for the screens' second machine (Add, then Remove).
+      test.setTimeout(600_000)
       let page = pageOf()
       const storage = await storageOf(live!.app)
       const port = passwordPort
@@ -1529,9 +1634,18 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       if (IS_MAC) expect(next.mockKeychain, "Playwright's --use-mock-keychain is on the next start's command line").toBe(false)
       // A start's first page is the one it left in front; Add's page reads its list when it comes to the front.
       await openPage(page, 'insights')
-      const did = await addMachine(page, PASSWORD.id, 'password')
+      // Fill from config fills the address and Password; Add asks for the password itself (lane L5, D56).
+      const did = await addMachine(page, PASSWORD.id, 'password', password)
       expect(deviceFolderThere(passwordUser, did), 'the helper\'s folder is not on the machine after Add').toBe(true)
       await checkMachine(page, did, 'password')
+      // 2.1.3-beta.32, lane L6: the Machines page's screens. The key machine is added beside this one for two cards
+      // where the password account is another account (its own helper, so another machine: the macOS entry); where
+      // it is the key's own account, one helper serves both, so the screens have one card (the readings say so).
+      if (OUT) {
+        const second = passwordUser !== hosts.user ? await addMachine(page, KEY.id, 'screens') : null
+        await machinesScreens(page, second ? [second, did] : [did])
+        if (second) await removeMachine(page, second, 'screens')
+      }
       const from = mainLines.length
       const id = await launchConfig(page, PASSWORD.label)
       const route = await routeOf(id, from)

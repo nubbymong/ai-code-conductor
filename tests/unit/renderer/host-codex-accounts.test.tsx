@@ -6,9 +6,10 @@
 //   (Codex's), and a Codex tab names its account by providerAccountId, on its
 //   spawn and on a sign-in tab;
 // - the store keeps each provider's read of each machine apart;
-// - a machine's card lists the Codex accounts after Claude Code's: Sign in
-//   opens Codex's own sign-in there, Sign out runs its own, and Sign out is
-//   never offered while a tab on that account runs there;
+// - a machine's bar lists the Codex accounts signed in there after Claude
+//   Code's (2.1.3-beta.32, lane L6): Sign out runs its own, and is never
+//   offered while a tab on that account runs there; Sign in is the Accounts
+//   bar's (plan D37), not the Machines page's;
 // - Switch Account on a Codex tab through the helper switches its
 //   providerAccountId, or opens the notice for an account not signed in there;
 // (A Codex account's sign-in on each machine is the Machines page's since
@@ -26,7 +27,7 @@ import type { AccountsSnapshot } from '../../../src/shared/providers/accounts-vi
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
-const { default: RemoteMachinesSection } = await import('../../../src/renderer/components/RemoteMachinesSection')
+const { default: MachinesPage } = await import('../../../src/renderer/components/MachinesPage')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
@@ -81,7 +82,7 @@ function install() {
     check: vi.fn(),
     endSession: vi.fn(),
   }
-  ;(window as any).electronAPI = { machines: { remote } }
+  ;(window as any).electronAPI = { machines: { remote, status: vi.fn(async () => ({ id: 'this-computer', name: 'This computer', helper: { state: 'ready', version: '0.4.1' }, sessions: [] })) } }
 }
 async function settle(): Promise<void> {
   for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve() })
@@ -93,8 +94,23 @@ async function mount(ui: React.ReactElement): Promise<void> {
   await act(async () => { root?.render(ui) })
   await settle()
 }
-const rows = () => [...container.querySelectorAll('[data-testid="remote-account-row"]')] as HTMLElement[]
-const row = (who: string) => rows().find((r) => r.dataset.who === who) ?? null
+const rows = () => [...document.querySelectorAll('[data-testid="machines-bar-accounts-row"]')] as HTMLElement[]
+const row = (who: string) => rows().find((r) => r.querySelector('[data-testid="machines-bar-accounts-name"]')?.textContent === who) ?? null
+const byId = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
+async function press(el: Element | null | undefined): Promise<void> {
+  expect(el, 'the control to press').toBeTruthy()
+  await act(async () => { (el as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+  await settle()
+}
+/** A machine's bar, its accounts open (the card's accounts count). */
+async function openAccounts(): Promise<void> {
+  await press(byId('remote-machine-accounts'))
+}
+/** A row's Sign out, its menu opened. */
+async function signOutOf(who: string): Promise<HTMLButtonElement> {
+  await press(row(who)?.querySelector('[data-testid="machines-bar-accounts-row-menu"]'))
+  return byId('machines-bar-accounts-row-menu-sign-out') as HTMLButtonElement
+}
 
 const codexTab = (over: Record<string, unknown> = {}) => ({
   id: 'tab-1', label: 'Codex on Rocky', workingDirectory: '', model: '', color: '#fff', status: 'idle', createdAt: 1,
@@ -163,42 +179,33 @@ describe('Sign in on a machine for a Codex account', () => {
   })
 })
 
-describe('a machine\'s card lists the Codex accounts after Claude Code\'s', () => {
-  async function openFold() {
-    const fold = container.querySelector('[data-testid="remote-machine-accounts"]') as HTMLDetailsElement
-    expect(fold, 'the accounts fold').toBeTruthy()
-    fold.open = true
-    await settle()
-  }
-
-  it('each with its own mark and state; Sign in opens Codex\'s own sign-in there; Sign out runs its own', async () => {
+describe('a machine\'s bar lists the Codex accounts signed in there after Claude Code\'s', () => {
+  it('each with its own mark; one not signed in there is not listed, and Sign in is not on this page; Sign out runs its own', async () => {
     install()
-    await mount(<RemoteMachinesSection active />)
-    await openFold()
-    expect(rows().map((r) => [r.dataset.who, r.dataset.provider])).toEqual([['Claude work', 'claude'], ['Work', 'codex'], ['Spare', 'codex']])
-    const signIn = row('Spare')?.querySelector('[data-testid="remote-account-signin"]') as HTMLButtonElement
-    await act(async () => { signIn.click() })
-    await settle()
-    expect(useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)).toMatchObject({ provider: 'codex', providerAccountId: SPARE })
-    const signOut = row('Work')?.querySelector('[data-testid="remote-account-signout"]') as HTMLButtonElement
+    await mount(<MachinesPage active />)
+    await openAccounts()
+    expect(rows().map((r) => [r.querySelector('[data-testid="machines-bar-accounts-name"]')?.textContent, r.querySelector('[data-provider]')?.getAttribute('data-provider')])).toEqual([['Claude work', 'claude'], ['Work', 'codex']])
+    expect(row('Spare')).toBeNull()
+    expect([...document.querySelectorAll('button')].map((b) => b.textContent)).not.toContain('Sign in')
+    const signOut = await signOutOf('Work')
     expect(signOut.disabled).toBe(false)
-    await act(async () => { signOut.click() })
-    await settle()
+    await press(signOut)
     expect(remote.accountSignOut).toHaveBeenCalledWith({ did: DID, profileId: WORK })
   })
 
   it('Sign out is never offered while a Codex tab on that account runs there', async () => {
     install()
     useSessionStore.setState({ sessions: [codexTab() as never], activeSessionId: null })
-    await mount(<RemoteMachinesSection active />)
-    await openFold()
-    const signOut = row('Work')?.querySelector('[data-testid="remote-account-signout"]') as HTMLButtonElement
-    expect(signOut.disabled).toBe(true)
-    expect(signOut.title).toBe('A tab runs on this account here')
+    await mount(<MachinesPage active />)
+    await openAccounts()
+    expect(row('Work')?.querySelector('[data-testid="machines-bar-accounts-in-use"]')).toBeTruthy()
+    expect((await signOutOf('Work')).disabled).toBe(true)
+    expect(byId('machines-bar-accounts-row-menu-sign-out-why')?.textContent).toBe('in use')
+    await press(row('Work')?.querySelector('[data-testid="machines-bar-accounts-row-menu"]'))
     // A tab on another Codex account there does not stop it.
-    useSessionStore.setState({ sessions: [codexTab({ providerAccountId: SPARE }) as never], activeSessionId: null })
+    await act(async () => { useSessionStore.setState({ sessions: [codexTab({ providerAccountId: SPARE }) as never], activeSessionId: null }) })
     await settle()
-    expect((row('Work')?.querySelector('[data-testid="remote-account-signout"]') as HTMLButtonElement).disabled).toBe(false)
+    expect((await signOutOf('Work')).disabled).toBe(false)
   })
 })
 
@@ -259,15 +266,14 @@ describe('Codex\'s own words on every surface where a Codex account signs in on 
     expect(hostSignInWords('claude')).toBe(DEFAULT_HOST_SIGN_IN_WORDS)
   })
 
-  it('the Machines card: Sign in on a Codex row names Codex\'s device sign-in', async () => {
+  // 2.1.3-beta.32 (plan D37): Sign in on a machine is the Accounts bar's; the
+  // Machines page offers none, so it names no sign-in in Claude Code's words.
+  it('the Machines page: no Sign in on a Codex account, and no sign-in words of Claude Code\'s', async () => {
     install()
-    await mount(<RemoteMachinesSection active />)
-    const fold = container.querySelector('[data-testid="remote-machine-accounts"]') as HTMLDetailsElement
-    fold.open = true
-    await settle()
-    const signIn = row('Spare')?.querySelector('[data-testid="remote-account-signin"]') as HTMLButtonElement
-    expect(signIn.title).toBe(CODEX_SIGN_IN_TITLE)
-    expect(signIn.title).not.toMatch(/Claude/)
+    await mount(<MachinesPage active />)
+    await openAccounts()
+    expect([...document.querySelectorAll('button')].some((b) => b.textContent === 'Sign in' || (b.title ?? '').includes(CODEX_SIGN_IN_TITLE))).toBe(false)
+    expect(document.body.textContent).not.toMatch(/Remote Control|device sign-in/)
   })
 
   it('the not-signed-in notice of a Codex session: Codex\'s device sign-in and its code, no Remote Control', async () => {
@@ -283,17 +289,21 @@ describe('Codex\'s own words on every surface where a Codex account signs in on 
     expect(hint).not.toMatch(/Remote Control|Claude/)
   })
 
-  it('Remove on a machine that does not answer: each provider\'s accounts left there, with where to end each', async () => {
+  // 2.1.3-beta.32 (lane L6, #565): Remove's question counts the accounts it
+  // signs out there, each provider's; one that does not answer says so in
+  // one line, with Remove anyway. No sentence names a provider's settings.
+  it('Remove: the accounts signed in there, each provider\'s, counted; one that does not answer: one line and Remove anyway', async () => {
     install()
     remote.remove = vi.fn(async () => ({ ok: false, notAnswering: true, message: 'rocky.lan could not be reached: it did not answer.' }))
-    await mount(<RemoteMachinesSection active />)
-    const button = (label: string) => [...container.querySelectorAll('button')].find((b) => b.textContent === label) as HTMLButtonElement
-    await act(async () => { button('Remove').click() })
-    await settle()
-    await act(async () => { button('Sign out and remove').click() })
-    await settle()
-    expect(container.querySelector('[data-testid="remote-remove-not-answering"]')?.textContent).toContain(
-      'did not answer, so nothing can be signed out there now. Claude work stays signed in on Rocky (dev@rocky.lan:22) until you sign it out there, or end that sign-in in your Claude account settings on claude.ai. Work stays signed in on Rocky (dev@rocky.lan:22) until you sign it out there, or end that sign-in in your ChatGPT account settings on chatgpt.com. The app forgets',
-    )
+    await mount(<MachinesPage active />)
+    await press(byId('remote-machine'))
+    await press(byId('machines-bar-menu'))
+    await press(byId('machines-bar-menu-remove'))
+    expect(byId('machines-remove-question-more')?.textContent).toBe('2 accounts signed in')
+    await press(byId('machines-remove-question-confirm'))
+    expect(remote.remove).toHaveBeenCalledWith(DID)
+    expect(byId('machines-remove-question-line')?.textContent).toBe('Not reachable: its helper stays there')
+    expect(byId('machines-remove-question-confirm')?.textContent).toBe('Remove anyway')
+    expect(document.body.textContent).not.toMatch(/chatgpt\.com|claude\.ai/)
   })
 })

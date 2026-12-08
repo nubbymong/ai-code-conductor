@@ -128,6 +128,33 @@ describe('each mode\'s head', () => {
     expect(bar.getAttribute('aria-label')).toBe('Machine details')
     expect(q('right-bar-close')!.getAttribute('aria-label')).toBe('Close machine details')
   })
+
+  // 2.1.3-beta.32, lane L6 (the approved mockup "Accounts and Machines" v3):
+  // the Machines page's two modes.
+  it('a machine: its state\'s dot before its name, in place of a chip, its state\'s word after it, quiet; the head\'s controls, then Close', () => {
+    const dot = createElement('span', { 'data-testid': 'dot', role: 'img', 'aria-label': 'Reachable' })
+    const more = createElement('button', { type: 'button', 'aria-label': 'Actions', 'data-testid': 'more' }, '...')
+    const { bar } = draw({ mode: 'machine', title: 'build-box', lead: dot, stateWord: 'Reachable', actions: more, accent: '#46b56e' })
+    expect(bar.getAttribute('aria-label')).toBe('Machine')
+    expect(q('right-bar-lead')!.contains(q('dot'))).toBe(true)
+    expect(q('right-bar-chip')).toBeNull()
+    const head = [...container.querySelectorAll('header [data-testid]')].map((e) => e.getAttribute('data-testid'))
+    expect(head.indexOf('right-bar-lead')).toBeLessThan(head.indexOf('right-bar-title'))
+    expect(head.indexOf('right-bar-title')).toBeLessThan(head.indexOf('right-bar-state'))
+    expect(q('right-bar-state')!.textContent).toBe('Reachable')
+    // R2 of the approved mockup v3: lavender over muted (.rb-state).
+    expect(q('right-bar-state')!.style.color).toBe('color-mix(in srgb, var(--color-lavender) 70%, var(--text-muted))')
+    const buttons = [...container.querySelectorAll('header button')].map((b) => b.getAttribute('aria-label'))
+    expect(buttons).toEqual(['Actions', 'Close'])
+  })
+
+  it('add a machine: its title, no lead and no state word, and Close', () => {
+    const { bar } = draw({ mode: 'add-machine', title: 'Add a machine' })
+    expect(bar.getAttribute('aria-label')).toBe('Add a machine')
+    expect(q('right-bar-lead')).toBeNull()
+    expect(q('right-bar-state')).toBeNull()
+    expect(q('right-bar-close')!.getAttribute('aria-label')).toBe('Close')
+  })
 })
 
 describe('closing the bar', () => {
