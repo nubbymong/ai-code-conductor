@@ -238,8 +238,13 @@ describe('the #462 restyle — session-card language, no loud fill', () => {
 })
 
 // planning #567 (lane L16): Quick Start as the approved sidebar mockup v7
-// draws it, with Services v3 a3 ("I dont thik we need the 'ACTIVE SESIONS'
-// header ot the 'QUICK START' HEADER labels - get more room back").
+// draws it. Its label: Services v3 a3 dropped the big section labels ("I
+// dont thik we need the 'ACTIVE SESIONS' header ot the 'QUICK START' HEADER
+// labels - get more room back"); then, at Accounts and Machines R2, the owner
+// asked for this one back, smaller ("ok add quick header back in but
+// smaller"), and every approved file since draws it at 10px (v7's R2b, the
+// Accounts and Machines v3 the owner sized the group names to, the Accounts
+// page v1). Review finding 2.
 describe('Quick Start, as mockup v7 draws it (planning #567)', () => {
   let container: HTMLDivElement; let root: Root
   beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); SETTINGS.settings.quickStartCollapsed = false; SETTINGS.settings.codexEnabled = true })
@@ -249,12 +254,42 @@ describe('Quick Start, as mockup v7 draws it (planning #567)', () => {
       onLaunch: () => {}, onContextMenu: () => {}, running: new Map(), ...props,
     } as any)))
 
-  it('no label above the list: its fold says only its count, and is named "Quick Start" for a reader', () => {
+  it('its fold: the bolt, the "Quick Start" label at 10px and its count; the bolt is the text colour, not amber', () => {
     render({ configs: [cfg('a'), cfg('b')] })
     const fold = container.querySelector('[data-testid="quick-start-header"]') as HTMLElement
-    expect(fold.textContent).toBe('2')
-    expect(fold.getAttribute('aria-label')).toBe('Quick Start')
-    expect(container.querySelector('[data-testid="quick-start"]')!.textContent).not.toMatch(/quick start/i)
+    expect(fold.textContent).toBe('Quick Start2')
+    expect(fold.querySelector('[data-testid="quick-start-label"]')!.className).toBe('q2-label')
+    expect(fold.querySelector('[data-testid="quick-start-count"]')!.textContent).toBe('2')
+    const rule = (sel: string) => CSS.slice(CSS.indexOf(`\n${sel} {`), CSS.indexOf('}', CSS.indexOf(`\n${sel} {`)))
+    expect(rule('.q2-label')).toContain('font-size: 10px')
+    expect(rule('.q2-label')).toContain('line-height: 16px')
+    expect(rule('.q2-label')).toContain('letter-spacing: .06em')
+    // Amber is needs you's colour (mockup v7); the bolt is the text's (.qs-bolt).
+    expect(rule('.q2-bolt')).toContain('color: var(--text-secondary)')
+  })
+
+  it('the logo alone on the flat dark pill, as the card\'s harness pill (Services R1; v7 .q2-logo)', () => {
+    const rule = (sel: string) => CSS.slice(CSS.indexOf(`\n${sel} {`), CSS.indexOf('}', CSS.indexOf(`\n${sel} {`)))
+    expect(rule('.q2-logo')).toContain('background-color: var(--pill-dark)')
+    expect(rule('.q2-logo')).toContain('color: var(--h)')
+  })
+
+  it('a Multi Spawn pin: a quiet "×N" joined to the start outline (v7 .q2-mult), not the brand-blue control', () => {
+    const onLaunchMany = vi.fn(); const onSpawnCountChange = vi.fn()
+    render({ configs: [cfg('a', { allowMultiSpawn: true, multiSpawnCount: 3 })], onLaunchMany, onSpawnCountChange })
+    const spawn = container.querySelector('[data-testid="quick-start-multi-spawn"]') as HTMLElement
+    expect(spawn.className).toBe('q2-spawn')
+    const step = spawn.querySelector('[data-testid="quick-start-multi-spawn-step"]') as HTMLButtonElement
+    const go = spawn.querySelector('[data-testid="quick-start-multi-spawn-launch"]') as HTMLButtonElement
+    expect(step.className.split(' ')).toContain('q2-mult')
+    expect(step.textContent).toBe('×3')
+    expect(go.className.split(' ')).toContain('q2-start')
+    expect(spawn.innerHTML).not.toContain('--brand')
+    act(() => { step.click() })
+    expect(onSpawnCountChange).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }), 4)
+    act(() => { go.click() })
+    expect(onLaunchMany).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }), 3)
+    expect(CSS).toContain('.q2-spawn .q2-start { border-radius: 0 7px 7px 0; }')
   })
 
   it('a ready row and a running one: the running one has its count, and both keep the start control', () => {

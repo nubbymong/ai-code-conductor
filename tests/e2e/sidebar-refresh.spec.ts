@@ -20,8 +20,9 @@
  *   v7, answered "full" there.
  * - tab-headers.png, v7's "Tab headers" frames (data-frame "tw" and "tn"):
  *   the open tab lit in its own colour, the needs-you mark, the others low.
- * - quick-start.png, v7's "Quick Start" frame (data-frame "q"): no label,
- *   a running pin with its count, a ready one and a terminal.
+ * - quick-start.png, v7's "Quick Start" frame (data-frame "q"): its 10px
+ *   label (v7 R2b, the owner's "add quick header back in but smaller"), a
+ *   running pin with its count, a ready one and a terminal.
  *
  * Four Claude Code tabs are restored from a seeded session list, each on a
  * stand-in for the CLI first on the app's PATH (as window-motion.spec.ts
@@ -322,12 +323,14 @@ test.describe('The sidebar refresh, beside mockup v7 (planning #567)', () => {
     await strip.screenshot({ path: path.join(OUT, 'tab-headers.png'), animations: 'disabled' })
   })
 
-  test('Quick Start: no label, a running pin with its count, a ready one and a terminal (v7 frame q)', async () => {
+  test('Quick Start: its label at 10px, a running pin with its count, a ready one and a terminal (v7 frame q)', async () => {
     const qs = page().getByTestId('quick-start')
     const rows = qs.getByTestId('quick-start-item')
     await expect(rows).toHaveCount(3)
-    await expect(qs.getByTestId('quick-start-header')).toHaveAttribute('aria-label', 'Quick Start')
-    await expect(qs).not.toContainText('Quick Start')
+    const label = qs.getByTestId('quick-start-label')
+    await expect(label).toHaveText('Quick Start')
+    await expect(label).toHaveCSS('font-size', '10px')
+    await expect(label).toHaveCSS('line-height', '16px')
     await expect(rows.nth(0)).toHaveAttribute('data-state', 'running')
     await expect(rows.nth(0).getByTestId('quick-start-running-count')).toHaveText('2')
     await expect(rows.nth(1)).toHaveAttribute('data-state', 'ready')

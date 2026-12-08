@@ -962,19 +962,22 @@ button.cap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px
 }
 
 /* ---------- Quick Start (sidebar/QuickStartPanel.tsx) ---------- */
-/* No label above it (Services v3 a3): its fold, its bolt and its count, then
-   the rows. A row is 30px: its own colour the short line at its left edge,
-   its harness the logo alone in the harness colour, its name, a word or two
-   when it cannot start, and at its end where it runs, its running count and
-   its start control, a quiet outline that is always there. */
+/* Its fold, its bolt, its label at 10px (the owner's "add quick header back
+   in but smaller"; v7 R2b and the Accounts page draw it so) and its count,
+   then the rows. A row is 30px: its own colour the short line at its left
+   edge, its harness the logo alone in the harness colour on the flat dark
+   pill (Services R1), its name, a word or two when it cannot start, and at
+   its end where it runs, its running count and its start control, a quiet
+   outline that is always there; a Multi Spawn pin's "×N" is joined to it. */
 .q2 { flex: none; padding: 0 8px 6px; }
 .q2-head { display: flex; align-items: center; gap: 4px; height: 30px; padding: 0 0 0 4px; }
 .q2-fold { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 4px; border-radius: 6px; color: var(--text-muted); transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
 .q2-fold:hover { color: var(--text-secondary); background-color: color-mix(in srgb, var(--text-primary) 5%, transparent); }
 .q2-tw { flex: none; transition: transform var(--m) var(--m-ease); }
 .q2-fold[aria-expanded="false"] .q2-tw { transform: rotate(-90deg); }
-.q2-bolt { flex: none; color: var(--status-warning); }
-.q2-count { font-size: 10px; line-height: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.q2-bolt { flex: none; color: var(--text-secondary); }
+.q2-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; line-height: 16px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary); }
+.q2-count { flex: none; font-size: 10px; line-height: 16px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-muted); }
 .q2-list { display: flex; flex-direction: column; gap: 1px; }
 .q2-row { --sc: 154 140 240; --name: var(--text-primary); --l: .4; position: relative; isolation: isolate; flex: none; display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 5px 0 13px; border-radius: 8px; }
 .q2-row[data-state="running"] { --name: color-mix(in srgb, var(--text-primary) 22%, var(--text-secondary)); }
@@ -985,7 +988,7 @@ button.cap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px
 .q2-row:is(:hover, :focus-within):not([data-off]) { --name: var(--text-primary); --l: 1; }
 .q2-tick { position: relative; z-index: 1; }
 .q2-lead { position: relative; z-index: 1; flex: none; display: grid; place-items: center; width: 20px; height: 18px; }
-.q2-logo { display: grid; place-items: center; width: 20px; height: 18px; border-radius: 999px; color: var(--h); background-color: color-mix(in oklab, var(--h) 16%, transparent); }
+.q2-logo { display: grid; place-items: center; width: 20px; height: 18px; border-radius: 999px; color: var(--h); background-color: var(--pill-dark); }
 .q2-logo svg { display: block; width: 10px; height: 10px; }
 .q2-name { position: relative; z-index: 1; flex: 0 1 auto; min-width: 0; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--name); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color var(--m) var(--m-ease); }
 .q2-why { position: relative; z-index: 1; flex: none; display: inline-flex; align-items: center; height: 16px; padding: 0 6px; border-radius: 999px; font-size: 10px; line-height: 16px; font-weight: 600; white-space: nowrap; color: var(--text-secondary); background-color: color-mix(in srgb, var(--text-primary) 8%, transparent); }
@@ -995,9 +998,14 @@ button.cap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px
 .q2-start svg { display: block; width: 8px; height: 10px; margin-left: 1px; }
 .q2-start:hover:not(:disabled, [aria-disabled="true"]) { color: var(--text-primary); background-color: color-mix(in srgb, var(--text-primary) 10%, transparent); border-color: color-mix(in srgb, var(--text-primary) 32%, transparent); }
 .q2-start:is(:disabled, [aria-disabled="true"]) { color: var(--text-muted); border-color: var(--border-subtle); cursor: not-allowed; }
+/* How many to start at once, joined to the start control (mockup v7 .q2-mult). */
+.q2-spawn { flex: none; display: inline-flex; align-items: center; }
+.q2-mult { flex: none; height: 22px; min-width: 25px; margin-right: -1px; padding: 0 5px; border: 1px solid color-mix(in srgb, var(--text-primary) 22%, transparent); border-radius: 7px 0 0 7px; background: none; font-size: 10px; line-height: 20px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; color: var(--text-secondary); cursor: pointer; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
+.q2-mult:hover { color: var(--text-primary); background-color: color-mix(in srgb, var(--text-primary) 9%, transparent); }
+.q2-spawn .q2-start { border-radius: 0 7px 7px 0; }
 @media (prefers-contrast: more) {
   .q2-row { --l: .8; }
-  .q2-start { border-color: var(--border-strong); }
+  .q2-start, .q2-mult { border-color: var(--border-strong); }
 }
 .meter-fill { height: 100%; border-radius: 9999px; transition: width 500ms ease, background-color 200ms ease; }
 .meter-neutral { background: var(--text-muted); }

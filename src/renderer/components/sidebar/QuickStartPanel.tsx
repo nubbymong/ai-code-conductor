@@ -14,7 +14,7 @@ import {
   launchBlockedTag,
   useLaunchGateSettings,
 } from '../../hooks/useLaunchConfig'
-import MultiSpawnControl from './MultiSpawnControl'
+import { MULTI_SPAWN_MAX_COUNT, resolveMultiSpawnCount, stepMultiSpawnCount } from '../../utils/multiSpawn'
 import { quickStartConfigs, resolveQuickStartCollapsed, runningCountLabel } from './sessionsPanelState'
 import { useDetachedRemotesStore } from '../../stores/detachedRemotesStore'
 import { useDetachedLivenessStore } from '../../stores/livenessStore'
@@ -89,15 +89,16 @@ export default function QuickStartPanel({
     <div className="q2" data-testid="quick-start">
       {/* The header row is no longer ONE button: the Select toggle lives at its
           right end (phase 4), and a button cannot nest inside a button.
-          planning #567 (Services v3 a3): no "Quick Start" label; the list
-          starts under its fold, its bolt and its count, and the fold is named
-          for a reader and on a rest of the pointer. */}
+          planning #567: the fold, its bolt, the "Quick Start" label at 10px
+          and its count. The owner dropped the big section labels (Services
+          v3 a3), then asked for this one back, smaller (Accounts and
+          Machines R2: "ok add quick header back in but smaller"); every
+          approved file since draws it so (v7's R2b, the Accounts page v1). */}
       <div className="q2-head">
         <button
           type="button"
           onClick={() => updateSettings({ quickStartCollapsed: !collapsed })}
           aria-expanded={!collapsed}
-          aria-label="Quick Start"
           className="q2-fold focus-ring"
           title={collapsed ? 'Expand Quick Start' : 'Collapse Quick Start'}
           data-testid="quick-start-header"
@@ -108,6 +109,7 @@ export default function QuickStartPanel({
           <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" className="q2-bolt" aria-hidden>
             <path d="M13 2L3 14h7l-1 8 11-13h-8z" />
           </svg>
+          <span className="q2-label" data-testid="quick-start-label">Quick Start</span>
           <span className="q2-count" data-testid="quick-start-count">{items.length}</span>
         </button>
         {onToggleSelectMode && (
@@ -146,6 +148,8 @@ export default function QuickStartPanel({
         // mode and the ordinary start button takes over.
         const spawnControlShown = multiSpawn && !selectMode
         const launchCopy = alreadyRunningLaunchCopy(config.label)
+        const copies = resolveMultiSpawnCount(config.multiSpawnCount)
+        const copiesSay = copies === 1 ? '1 copy' : `${copies} copies`
         const selectCopy = cannotSelectCopy(config.label)
         const selected = !!selectedIds?.has(config.id)
         return (
@@ -228,17 +232,35 @@ export default function QuickStartPanel({
                 </span>
               )}
               {/* A Multi Spawn pin's start button IS the ×N control — one launch
-                  affordance per row, never both (phase 4 / approved mockup). */}
+                  affordance per row, never both (phase 4 / approved mockup).
+                  planning #567 (mockup v7 .q2-mult): drawn quiet, as v7 draws
+                  it, "×N" joined to the start outline: the ×N steps how many
+                  (1 to 9, kept on the config), the start starts that many. */}
               {spawnControlShown ? (
-                <MultiSpawnControl
-                  label={config.label}
-                  count={config.multiSpawnCount}
-                  onLaunch={(n) => onLaunchMany?.(config, n)}
-                  onCountChange={(n) => onSpawnCountChange?.(config, n)}
-                  disabled={blocked}
-                  disabledReason={blockedReason}
-                  testId="quick-start-multi-spawn"
-                />
+                <span className="q2-spawn" data-testid="quick-start-multi-spawn">
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); onSpawnCountChange?.(config, stepMultiSpawnCount(copies)) }}
+                    aria-label={`How many of ${config.label}: ${copies} of ${MULTI_SPAWN_MAX_COUNT}`}
+                    title="How many"
+                    data-testid="quick-start-multi-spawn-step"
+                    className="q2-mult focus-ring"
+                  >
+                    <span aria-hidden>×</span><span data-testid="quick-start-multi-spawn-count">{copies}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={blocked ? undefined : (e) => { e.stopPropagation(); onLaunchMany?.(config, copies) }}
+                    disabled={blocked}
+                    aria-disabled={blocked}
+                    aria-label={blocked ? blockedReason : `Launch ${copiesSay} of ${config.label}`}
+                    title={blocked ? blockedReason : `Launch ${copiesSay}`}
+                    data-testid="quick-start-multi-spawn-launch"
+                    className="q2-start focus-ring"
+                  >
+                    <svg viewBox="0 0 8 10" fill="currentColor" aria-hidden><path d="M0 0l8 5-8 5z" /></svg>
+                  </button>
+                </span>
               ) : (
                 <button
                   type="button"

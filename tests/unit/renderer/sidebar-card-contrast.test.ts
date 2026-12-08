@@ -461,7 +461,9 @@ describe('Quick Start\'s rows clear theirs (planning #567, mockup v7\'s Quick St
         ['a reason', 'var(--text-secondary)', solid(t, ruleValue('.q2-why', 'background-color'), panel(t))],
         ['a running count', 'var(--status-success)', solid(t, ruleValue('.q2-n', 'background-color'), panel(t))],
         ['a running count under the pointer', 'var(--status-success)', solid(t, ruleValue('.q2-n', 'background-color'), raised(t))],
-        ['the fold\'s count', 'var(--text-muted)', panel(t)],
+        ['the fold\'s count', ruleValue('.q2-count', 'color'), panel(t)],
+        ['the fold\'s label', ruleValue('.q2-label', 'color'), panel(t)],
+        ['the x N', ruleValue('.q2-mult', 'color'), panel(t)],
       ]
       for (const [what, ink, bg] of cases) {
         const r = contrast(solid(t, ink, bg), bg)
@@ -471,12 +473,12 @@ describe('Quick Start\'s rows clear theirs (planning #567, mockup v7\'s Quick St
     expect(rows).toEqual([])
   })
 
-  it('each harness logo, the start control\'s glyph and a refused one\'s read at 3:1', () => {
+  it('each harness logo on its flat dark pill, the start control\'s glyph and a refused one\'s read at 3:1', () => {
     const rows: string[] = []
     for (const t of BOTH) {
       for (const h of ['--color-peach', '--color-mauve', '--color-sky']) {
         for (const under of [panel(t), raised(t)]) {
-          const bg = solid(t, `color-mix(in oklab, var(${h}) 16%, transparent)`, under)
+          const bg = solid(t, ruleValue('.q2-logo', 'background-color'), under)
           const r = contrast(solid(t, decl(t, h), bg), bg)
           if (r < MARK) rows.push(`${t} ${h}: ${r.toFixed(2)}`)
         }
