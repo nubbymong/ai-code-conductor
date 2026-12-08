@@ -134,7 +134,7 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
   // is gone. Precedence ATTENTION > ACTIVE > SLEEP > idle: attention and sleep both
   // suppress it (sleep can't co-occur anyway: moving vs. 120s silent). Agent
   // sessions only, like the moon (P3.10, row 46: Codex's too).
-  const outputMoving = useActiveStore((s) => s.activeIds.has(session.id))
+  const outputMoving = useActiveStore((s) => s.activeIds.has(session.id) || s.subflowIds.has(session.id)) // or its sub-flows run (D52, #562)
   const showActive =
     isAgentSession &&
     outputMoving &&

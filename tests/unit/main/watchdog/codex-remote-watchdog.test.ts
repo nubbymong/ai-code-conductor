@@ -73,6 +73,30 @@ describe('a Codex tab through the session helper on another machine', () => {
     mgr.startWatchdog('remote', { provider: 'codex', ssh: true, helper: true, shellOnly: false })
     expect(mgr.isActive('remote')).toBe(true)
   })
+
+  // 2.1.3-beta.32 D52 (aicc_planning #562): the background task rows under a
+  // prompt are Claude Code's; the Watchdog's sub-flow flag reads them for a
+  // Claude Code tab only, as the monitors footer is read.
+  it('carries no sub-flow flag whatever rows its pane draws, where the same pane on a Claude Code tab is flagged', () => {
+    vi.useFakeTimers()
+    try {
+      const mgr = new WatchdogManager(host() as never)
+      const RULE = '─'.repeat(100)
+      const pane = ['', RULE, '❯  ', RULE, '  status', '  ⏸ manual mode on', '', '  ◯ x2-copying  ▬▬▬▬▬▭▭▭  1/2 · 2h17m · ↓ 657.1k tokens']
+      const tabs = { 'remote-codex': 'codex', 'remote-claude': 'claude' } as const
+      for (const [id, provider] of Object.entries(tabs)) {
+        mgr.startWatchdog(id, { provider, ssh: true, helper: true, shellOnly: false, cols: 120, rows: 30 })
+        mgr.feedData(id, '\x1b[H\x1b[2J' + pane.join('\r\n'))
+      }
+      vi.advanceTimersByTime(40_000)
+      const flag = (id: string) => mgr.getMonitorSnapshot().sessions.find((s) => s.sessionId === id)?.hasSubflows
+      expect(flag('remote-claude')).toBe(true) // the same pane, so the check below is not vacuous
+      expect(flag('remote-codex')).toBe(false)
+      for (const id of Object.keys(tabs)) mgr.stopWatchdog(id)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe('its send gate: Codex\'s own chrome on a pane a remote machine drew', () => {
