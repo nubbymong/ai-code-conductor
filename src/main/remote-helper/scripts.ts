@@ -555,10 +555,10 @@ export const SYSTEM_READS: readonly string[] = [
  *  (machines.ts readHostName): one line, no control character, at most
  *  REMOTE_MACHINE_NAME_MAX characters. */
 export const HOST_NAME_READS: readonly string[] = [
-  'h=; [ "$(uname -s)" = Darwin ] && h=$(scutil --get LocalHostName </dev/null 2>/dev/null | head -n 1)',
-  '[ -n "$h" ] || h=$(hostname </dev/null 2>/dev/null | head -n 1)',
-  '[ -n "$h" ] || h=$(uname -n 2>/dev/null | head -n 1)',
-  'r host-name "$(printf "%s" "$h" | head -c 256 | hx)"',
+  'hn=; [ "$(uname -s)" = Darwin ] && hn=$(scutil --get LocalHostName </dev/null 2>/dev/null | head -n 1)',
+  '[ -n "$hn" ] || hn=$(hostname </dev/null 2>/dev/null | head -n 1)',
+  '[ -n "$hn" ] || hn=$(uname -n 2>/dev/null | head -n 1)',
+  'r host-name "$(printf "%s" "$hn" | head -c 256 | hx)"',
 ]
 
 /** 2.1.3-beta.30 (plan section 4.3 C4, step L5.2): the probe's two reads that

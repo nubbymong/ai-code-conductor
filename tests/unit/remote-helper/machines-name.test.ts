@@ -71,9 +71,11 @@ describe('the probes read the machine\'s own name', () => {
     const text = scriptText('probe')
     for (const line of HOST_NAME_READS) expect(text).toContain(line)
     expect(text).toContain('scutil --get LocalHostName')
-    expect(text).toContain('h=$(hostname ')
+    expect(text).toContain('hn=$(hostname ')
     expect(text).toContain('uname -n')
-    expect(text).toContain('r host-name "$(printf "%s" "$h" | head -c 256 | hx)"')
+    expect(text).toContain('r host-name "$(printf "%s" "$hn" | head -c 256 | hx)"')
+    // Its own variable: the checks keep the home folder's real path in `h`.
+    for (const line of HOST_NAME_READS) expect(line).not.toMatch(/(^|[;&|] *)h=/)
     // after `hx` is defined, so the read can use it
     expect(text.indexOf('hx() {')).toBeLessThan(text.indexOf('r host-name'))
   })
