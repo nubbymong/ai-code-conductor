@@ -70,7 +70,12 @@ export const MACHINE_REASON_CODES = Object.freeze([
   'no-cli-build',
   'no-claude',
   'wsl',
+  // A machine's SSH Persistent line (remote-helper/machines.ts persistentNote):
+  // one code for each of its notes (persistentReasonCode).
   'persistent-off',
+  'persistent-kept',
+  'persistent-usual-path',
+  'persistent-unknown',
   'sessions-not-listed',
   // The helper upgrades itself (planning #566, lane L15).
   'helper-updating',
@@ -156,9 +161,17 @@ export const MACHINE_REASON_WORDS: Readonly<Record<MachineReasonCode, MachineRea
   'no-claude': { place: 'software', row: 'Claude Code', line: 'Not found' },
   // REMOTE_WSL_NOTE.
   'wsl': { place: 'connection', row: 'Sessions', line: 'End with WSL' },
-  // A persistentNote that says SSH Persistent tabs are not kept there, or
-  // keep the usual path (section 3.4's words, a machine's notes).
+  // The SSH Persistent row (section 3.4's words, a machine's notes), one code
+  // for each persistentNote (remote-helper/machines.ts). Not kept there: a
+  // Linux machine whose logind ends your processes, or a Windows machine that
+  // ends a session with its connection.
   'persistent-off': { place: 'connection', row: 'SSH Persistent', line: 'Off' },
+  // WINDOWS_KEPT_NOTE: a Windows machine keeps them (persistentTone none).
+  'persistent-kept': { place: 'connection', row: 'SSH Persistent', line: 'Kept' },
+  // Logind gave the Check no answer: the tabs keep the usual SSH path.
+  'persistent-usual-path': { place: 'connection', row: 'SSH Persistent', line: 'Usual path' },
+  // The last Check did not read logind: the usual SSH path until a Check.
+  'persistent-unknown': { place: 'connection', row: 'SSH Persistent', line: 'Usual path', action: 'Check' },
   // A machine whose sessions were not listed (RemoteMachineSessions, ok false).
   'sessions-not-listed': { place: 'connection', row: 'Sessions', line: 'Not listed' },
   // Planning #566: the helper installs itself after an app update.
@@ -173,6 +186,23 @@ export const MACHINE_NOTE_CODES: Readonly<Partial<Record<keyof RemoteMachineView
   noCliNote: 'no-cli-build',
   noClaudeNote: 'no-claude',
 })
+
+/** Whether logging out ends your processes on a machine, as main reads it
+ *  (remote-helper/machines.ts LogoutCleanUp): `off` keeps SSH Persistent
+ *  tabs, `on` ends them, `unread` (logind gave no answer) and `unknown` (no
+ *  Check read it) send them the usual SSH path. */
+export type PersistentCleanUp = 'on' | 'off' | 'unknown' | 'unread'
+
+/** The code beside a machine's SSH Persistent line, from the same reading as
+ *  persistentNote: null where the card has no such line (a Linux machine or a
+ *  Mac that keeps the tabs). A Windows machine always has one. */
+export function persistentReasonCode(windows: boolean, cleanUp: PersistentCleanUp): MachineReasonCode | null {
+  if (windows) return cleanUp === 'off' ? 'persistent-kept' : 'persistent-off'
+  if (cleanUp === 'on') return 'persistent-off'
+  if (cleanUp === 'unread') return 'persistent-usual-path'
+  if (cleanUp === 'unknown') return 'persistent-unknown'
+  return null
+}
 
 /** True for a known code; main sets only these, and the page draws nothing
  *  else as a code. */
