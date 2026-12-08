@@ -225,7 +225,7 @@ describe('Settings and Accounts: no control trades its outline for a faint ring 
     // and colour are edited in place).
     const details = read('accounts/bar/AccountDetails.tsx')
     expect(details).toContain('<LineButton key={s.id} onClick={() => onGoTo(s.id)} testId={`accounts-go-to-${s.id}`}>')
-    expect(details).toContain('<LineButton onClick={() => setEditing((e) => !e)} testId="accounts-edit-identity">Group and links</LineButton>')
+    expect(details).toContain('<LineButton onClick={() => setEditing((e) => !e)} testId="accounts-edit-identity" title={item.registry ? IDENTITY_SHARED_TITLE : undefined}>Group and links</LineButton>')
     expect(details).toContain('<LineButton onClick={() => actions.goToSession(s.sessionId!)} testId="accounts-bar-session-go">')
     expect(read('accounts/AccountsPage.tsx')).toContain(`<LineButton onClick={() => { setDraft(null); setBar({ mode: 'add' }) }} testId="accounts-add">`)
   })

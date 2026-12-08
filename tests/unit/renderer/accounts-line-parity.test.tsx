@@ -37,7 +37,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { AccountsPage, resetAccountsPageMemory } from '../../../src/renderer/components/accounts/AccountsPage'
 import type { AccountsPageActions, ActionResult } from '../../../src/renderer/components/accounts/model'
-import { CODEX_WEB_SIGNING_IN, webSignInPhaseText, webSignInPhaseTitle, AUTH_BROWSER_NOTE, LEGACY_PANE_NOTE, WEB_SIGN_IN_WAITS } from '../../../src/renderer/components/accounts/SignInLayers'
+import { CODEX_WEB_SIGNING_IN, webSignInPhaseText, webSignInPhaseTitle, LEGACY_PANE_NOTE, WEB_SIGN_IN_WAITS } from '../../../src/renderer/components/accounts/SignInLayers'
 import { shortDate } from '../../../src/renderer/components/accounts/ledger'
 import { noBreakHyphens } from '../../../src/renderer/components/settings/accounts/accounts-ui'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
@@ -447,10 +447,22 @@ describe('the SSO browser, beside the flow', () => {
     const row = rowOf(profileKey('w0rk'))
     await click(one('accounts-auth-method-change', row))
     expect(detectBrowsers).toHaveBeenCalledWith(pid('w0rk'))
-    expect(one('accounts-auth-browser-note', row)!.textContent).toBe(AUTH_BROWSER_NOTE.edge)
+    // The words and their hover, as literals: the hover is the sentence the three words stand for (review F5, round F2n).
+    expect(one('accounts-auth-browser-note', row)!.textContent).toBe('No extension needed')
+    expect(one('accounts-auth-browser-note', row)!.title).toBe('Handles SSO without an extension')
     await choose(one('accounts-auth-browser-select', row) as HTMLSelectElement, 'chrome')
     expect(actions.setAuthBrowser).toHaveBeenCalledWith(pid('w0rk'), 'chrome')
     expect(one('accounts-auth-picker', row)).toBeNull()
+  })
+
+  it('the browser that needs an extension says so in three words, and its hover says whose (review F5, round F2n)', async () => {
+    const s = ownerSeed()
+    const detectBrowsers = vi.fn(async () => ['edge', 'chrome'] as const)
+    await draw({ ...s, profiles: { ...s.profiles, cliAuthMethod: { ...s.profiles.cliAuthMethod, [pid('w0rk')]: 'sso' }, authBrowser: { [pid('w0rk')]: 'chrome' } } }, fakeActions({ detectBrowsers }))
+    const row = rowOf(profileKey('w0rk'))
+    await click(one('accounts-auth-method-change', row))
+    expect(one('accounts-auth-browser-note', row)!.textContent).toBe('Needs SSO extension')
+    expect(one('accounts-auth-browser-note', row)!.title).toBe('Needs your policy’s SSO extension')
   })
 
   it('one browser, or a flow that is not SSO: no browser choice', async () => {
@@ -591,7 +603,10 @@ describe('the name, colour and links of a line’s account', () => {
     await click(one('accounts-edit-identity', row))
     const editor = inBody(`accounts-identity-${registryKey(1)}`)
     expect(editor).not.toBeNull()
-    expect(editor!.textContent).toContain('Name, colour and group show on every linked account.')
+    // No explanatory sentence is drawn (planning #565); it is the hover of the button and of the editor's heading (review F8, round F2n).
+    expect(editor!.textContent).not.toContain('show on every linked account')
+    expect(one('accounts-edit-identity', row)!.title).toBe('Name, colour and group show on every linked account.')
+    expect(inBody(`accounts-identity-${registryKey(1)}-heading`)!.title).toBe('Name, colour and group show on every linked account.')
     expect((inBody(`accounts-identity-${registryKey(1)}-name`) as HTMLInputElement).value).toBe('Build')
     await click(one('accounts-edit-identity', row))
     expect(inBody(`accounts-identity-${registryKey(1)}`)).toBeNull()

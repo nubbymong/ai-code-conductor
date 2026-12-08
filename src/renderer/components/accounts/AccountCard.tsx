@@ -47,14 +47,17 @@ const SIGN_IN_DOT: Readonly<Record<CellText['tone'], string | null>> = {
 }
 
 /** The sign-in dot: green signed in, amber soon to end or not quite right,
- *  red signed out; hollow while it is not known. Its words are its name. */
+ *  red signed out; hollow while it is not known. Its words are its name: the
+ *  sentence a short state stands for (cell.title) where there is one, so the
+ *  hover and a screen reader still get the reason the drawn words cut. */
 export function SignInDot({ cell, testId = 'accounts-signin-dot' }: { cell: CellText; testId?: string }) {
   const fill = SIGN_IN_DOT[cell.tone]
+  const words = `Sign-in: ${cell.title ?? cell.text}`
   return (
     <span
       role="img"
-      aria-label={`Sign-in: ${cell.text}`}
-      title={`Sign-in: ${cell.text}`}
+      aria-label={words}
+      title={words}
       className="inline-block rounded-full shrink-0"
       style={{
         width: DOT_SIZE,
@@ -232,7 +235,7 @@ export function AccountCard({ item, now, today, theme, reading, selected, nameOf
         <span className={`block min-w-0 w-full max-w-[196px] justify-self-end overflow-hidden ${CARD_SPARK}`} data-testid="accounts-card-spark">
           <Spark history={item.history} today={today} rag={figure.kind === 'figure' ? figure.rag : null} />
         </span>
-        <span className="inline-flex items-center gap-1.5 justify-self-end" title={`${CARD_SIGN_IN}: ${signIn.text}`} data-testid="accounts-card-sign-in" data-need={signInNow ? 'true' : 'false'}>
+        <span className="inline-flex items-center gap-1.5 justify-self-end" title={`${CARD_SIGN_IN}: ${signIn.title ?? signIn.text}`} data-testid="accounts-card-sign-in" data-need={signInNow ? 'true' : 'false'}>
           {signInNow
             ? (
               <button

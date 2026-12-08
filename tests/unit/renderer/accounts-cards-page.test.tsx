@@ -668,6 +668,15 @@ describe('no sentence on the page or in the bar (planning #565)', () => {
     await click(one('accounts-auth-method-change'))
     expect(one('accounts-auth-browser-note')?.textContent).toBeTruthy()
     expect(sentencesIn(one('accounts-bar')!, dataWith(s))).toEqual([])
+    // Group and links, with its editor open (it draws into the page's body, beside the bar): no sentence, the one it said is the hover (review F8, round F2n).
+    await draw(withBuild(s, {}))
+    await click(card(BUILD))
+    await click(one('accounts-edit-identity'))
+    const editor = document.body.querySelector<HTMLElement>(`[data-testid="accounts-identity-${BUILD}"]`)
+    expect(editor).not.toBeNull()
+    expect(sentencesIn(editor!, dataWith(s))).toEqual([])
+    expect(editor!.textContent).not.toContain('show on every linked account')
+    expect(one('accounts-edit-identity')?.title).toBe('Name, colour and group show on every linked account.')
     // Every account of the trouble seed: the page, and each one's bar.
     const t: Seed = { ...troubleSeed(), initialOpen: null, context: { kind: 'all' } }
     await draw(t)
@@ -774,6 +783,35 @@ describe('the mockup\u2019s pieces: the usage mark, the role, the sign-in button
       expect(one('accounts-signed-out')?.textContent, what).toBe('Signed out')
       expect(one('accounts-sign-in-again'), what).toBeNull()
     }
+  })
+
+  it('a sign-in cut to a few words keeps its sentence: the card\u2019s hover, the dot\u2019s name and what a screen reader hears, and the bar\u2019s hover (review F4, round F2n)', async () => {
+    // [state, its account, the words drawn, its sentence, is its dot drawn on the card (not the sign in button)]
+    const states: ReadonlyArray<readonly [string, Partial<RegistryAccount>, string, string, boolean]> = [
+      ['blocked', { operationalState: 'blocked' }, 'Needs attention', 'Needs attention: signed in a different way than before', true],
+      ['an old sign-in kept', { oldSignInLeft: 'kept' }, 'Needs attention', 'Needs attention: the old sign-in is kept', false],
+      ['an old sign-in not removed', { oldSignInLeft: 'failed' }, 'Needs attention', 'Needs attention: the old sign-in was not removed', false],
+      ['cannot be checked here', { lastKnownAuthState: 'unsupported' }, 'Can\u2019t check here', 'Can\'t check the sign-in here', false],
+    ]
+    for (const [what, over, word, sentence, dotDrawn] of states) {
+      await draw(withBuild(troubleSeed(), over))
+      const cell = one('accounts-card-sign-in', card(BUILD)!)!
+      expect(cell.title, what).toBe(`Sign-in: ${sentence}`)
+      const dot = one('accounts-signin-dot', cell)
+      expect(dot !== null, what).toBe(dotDrawn)
+      if (dot) {
+        expect(dot.title, what).toBe(`Sign-in: ${sentence}`)
+        expect(dot.getAttribute('aria-label'), what).toBe(`Sign-in: ${sentence}`)
+      }
+      await click(card(BUILD))
+      expect(one('accounts-bar-signin-text')?.textContent, what).toBe(word)
+      expect(one('accounts-bar-signin-text')?.title, what).toBe(sentence)
+      expect(one('accounts-bar-signin-dot')?.title, what).toBe(`Sign-in: ${sentence}`)
+      expect(one('accounts-bar-signin-dot')?.getAttribute('aria-label'), what).toBe(`Sign-in: ${sentence}`)
+    }
+    // A state that is already its own words has no sentence behind it: the hover is the words.
+    await draw(withBuild(troubleSeed(), {}))
+    expect(one('accounts-card-sign-in', card(BUILD)!)!.title).toBe('Sign-in: Signed out')
   })
 
   it('Add account: each provider\u2019s button carries its harness pill\u2019s logo, then its name; the one chosen raised', async () => {
