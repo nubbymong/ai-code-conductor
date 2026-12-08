@@ -57,6 +57,19 @@ const isWorkingLine = (l: string): boolean => WORKING_PATTERNS.some((p) => p.tes
 // full words, so prose that names a mode does not match.
 const MODE_FOOTER_PAUSED = /^\s*⏸[\uFE0E\uFE0F]?\s+(?:manual|plan) mode on\b/
 
+// Claude Code's background task list under the input box (2.1.3-beta.32 D52,
+// aicc_planning #562; read by readSubflowRows below, which says where the rows
+// sit and what was measured). A task row: indented, a circle glyph, then text
+// holding an elapsed time. The time: "0s", "2m 30s", "2m10s", "2h17m", "1d 3h";
+// not "1:46 PM", "657.1k" or "10 tokens" (a unit letter must follow the
+// digits, and no word character after it).
+const SUBFLOW_ROW = /^\s{1,8}[◯●]\s+\S/
+const SUBFLOW_TIME = /(?<![\w./:])\d{1,5}[dhms](?:\s?\d{1,5}[hms])*(?!\w)/g
+/** A task row with its time, as one test (no `g`: no state between calls). */
+const TASK_LIST_ROW = new RegExp(`${SUBFLOW_ROW.source}.*${SUBFLOW_TIME.source}`)
+/** The list's row for the main session, "● main" (◯ while another is viewed). */
+const TASK_LIST_MAIN_ROW = /^\s{1,8}[◯●]\s+main\s*$/
+
 // --- Chrome-aware tail ---
 // Claude Code renders UI chrome BELOW the meaningful content: the input box, the footer
 // (model/usage/version), key hints, the todo/task widget, the status spinner
@@ -107,6 +120,16 @@ const CHROME_LINE: RegExp[] = [
   /Backgrounded agent \(|to manage · /i, // background-agent notice — the "(" (or "to manage ·")
   // is required so prose ("Backgrounded agent finished
   // the lint run") isn't stripped
+  // The background task list under the input box (2.1.3-beta.32, aicc_planning
+  // #562; fact F14 found the Watchdog kept these rows as content): "  ● main"
+  // and one row per running agent or workflow, "  ◯ b32-capture  ▱▱▱  0/1 ·
+  // 2m10s · ↓ 11 tokens". As content they took the window's rows, so with
+  // three task rows and a status line (four without) a live limit banner right
+  // above the box fell out of the 12-row window and was never read. Anchored
+  // to the indent, the circle glyph and, for a task, its elapsed time; a
+  // flush-left "● Agent … finished · 2m 30s" stays content.
+  TASK_LIST_MAIN_ROW,
+  TASK_LIST_ROW,
 ]
 // A live working footer ("✻ Cogitating… (esc to interrupt)") matches the spinner glyph
 // pattern above, so it must be excluded explicitly — it is live content, never furniture.
@@ -941,12 +964,8 @@ export const MAX_SUBFLOW_ROW_CHARS = 1000
 export const MAX_SUBFLOW_TIME_CHARS = 32
 /** A row's key is kept only this long. */
 const MAX_SUBFLOW_KEY_CHARS = 160
-
-const SUBFLOW_ROW = /^\s{1,8}[◯●]\s+\S/
-/** An elapsed time: "0s", "2m 30s", "2m10s", "2h17m", "1d 3h". Not "1:46 PM",
- *  "657.1k" or "10 tokens": a unit letter must follow the digits, and no word
- *  character after it. */
-const SUBFLOW_TIME = /(?<![\w./:])\d{1,5}[dhms](?:\s?\d{1,5}[hms])*(?!\w)/g
+// SUBFLOW_ROW and SUBFLOW_TIME, the row's shape and its time, are defined at
+// the top of this file: the chrome walk reads the same rows as furniture.
 
 export interface SubflowRow {
   /** The row with its times, numbers and bar glyphs masked and its spaces

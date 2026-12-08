@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
   readSubflowRows, nextSubflowTrack, NO_SUBFLOWS, SUBFLOW_WINDOW_MS, SUBFLOW_TAIL_LINES,
-  MAX_SUBFLOW_ROWS, MAX_SUBFLOW_TIME_CHARS, MAX_SUBFLOW_ROW_CHARS,
+  MAX_SUBFLOW_ROWS, MAX_SUBFLOW_TIME_CHARS, MAX_SUBFLOW_ROW_CHARS, isRateLimited, contentTail,
 } from '../../../../src/main/watchdog/patterns'
 import type { SubflowTrack } from '../../../../src/main/watchdog/patterns'
 
@@ -212,5 +212,52 @@ describe('nextSubflowTrack: the flag from one scan to the next', () => {
     t = nextSubflowTrack(t, row('2h17m'), 90_000)
     t = nextSubflowTrack(t, row('2h18m'), 120_000)
     expect(t.active).toBe(true)
+  })
+})
+
+// Fact F14 found the Watchdog kept the task list as content. As content its
+// rows took the 12-row window the usage-limit check reads (session-watchdog's
+// USAGE_TAIL_LINES), so a live limit banner right above the box was missed
+// once a session ran three sub-flows (four with no status line). They are
+// chrome now, as the mode footer under them is.
+describe('the task list under the box is chrome to the limit check', () => {
+  const USAGE_TAIL_LINES = 12
+  const banner = ["⚠ You've hit your session limit · resets 3pm (Europe/London)", "  /usage-credits to finish what you're working on."]
+  /** The captured screen ("main-turn-ended"): a live banner above the box, and
+   *  `n` task rows under it in place of the captured one. */
+  function liveBanner(n: number, statusLine = true): string {
+    const rows = screen('main-turn-ended').split('\n')
+    rows.splice(28, 2, ...banner) // two blank rows above the box's top rule
+    rows.pop() // the captured task row
+    if (!statusLine) rows.splice(rows.findIndex((r) => r.includes('b32-status')), 1)
+    for (let i = 0; i < n; i++) rows.push(`  ◯ task-${i}  ▬▬▬▬▬▭▭▭  1/2 · 2h1${i}m · ↓ 65${i}.1k tokens`)
+    return rows.join('\n')
+  }
+
+  for (const statusLine of [true, false]) {
+    for (const n of [0, 1, 3, 5, MAX_SUBFLOW_ROWS]) {
+      it(`a live banner with ${n} task row(s)${statusLine ? '' : ', no status line'}: read`, () => {
+        expect(isRateLimited(liveBanner(n, statusLine), [], USAGE_TAIL_LINES)).toBe(true)
+      })
+    }
+  }
+
+  it('the window ends above the task list, at the last row that is not furniture', () => {
+    const lines = liveBanner(5).split('\n')
+    expect(contentTail(lines, USAGE_TAIL_LINES).at(-1)).toBe('  b32-status')
+  })
+
+  it('a stale banner behind later work stays out, task list or not', () => {
+    const rows = screen('main-turn-ended').split('\n')
+    rows.splice(14, 2, ...banner)
+    for (let r = 17; r < 31; r++) rows[r] = `● Fixed step ${r} of the refactor.`
+    rows.pop()
+    for (let i = 0; i < 5; i++) rows.push(`  ◯ task-${i}  ▬▬▬▬▬▭▭▭  1/2 · 2h1${i}m · ↓ 65${i}.1k tokens`)
+    expect(isRateLimited(rows.join('\n'), [], USAGE_TAIL_LINES)).toBe(false)
+  })
+
+  it('a flush-left "●" row with a time is still content', () => {
+    const lines = [...banner, '', '● Agent "capture agent" finished · 2m 30s']
+    expect(contentTail(lines, 1)).toEqual(['● Agent "capture agent" finished · 2m 30s'])
   })
 })
