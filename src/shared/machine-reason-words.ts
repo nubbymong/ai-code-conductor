@@ -198,10 +198,12 @@ const ELLIPSIS = String.fromCharCode(0x2026)
  * A reason with no code, as the page draws it (D57): text from a system
  * error or from another machine, on one line, with no full stop at its end,
  * and no longer than MACHINE_REASON_DATA_MAX (never cutting a character in
- * two). Drawn as plain text, never as markup.
+ * two). Format characters (a direction override, a zero-width space) are
+ * dropped, so text from another machine cannot reorder what the page shows.
+ * Drawn as plain text, never as markup.
  */
 export function reasonDataText(text: unknown): string {
-  const one = String(text ?? '').replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim().replace(/[\s.]+$/, '')
+  const one = String(text ?? '').replace(/\p{Cf}+/gu, '').replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, ' ').trim().replace(/[\s.]+$/, '')
   if (one.length <= MACHINE_REASON_DATA_MAX) return one
   let cut = MACHINE_REASON_DATA_MAX - 1
   const last = one.charCodeAt(cut - 1)

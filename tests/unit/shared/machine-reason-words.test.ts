@@ -190,6 +190,9 @@ describe('reasonDataText: a reason with no code, as data (D57)', () => {
     expect(reasonDataText('first line\nsecond\tline...')).toBe('first line second line')
     expect(reasonDataText(`a${String.fromCharCode(0x2028)}b${String.fromCharCode(7)}c`)).toBe('a b c')
     expect(reasonDataText(undefined)).toBe('')
+    // Text from another machine cannot reorder itself: format characters go.
+    expect(reasonDataText(`report${String.fromCharCode(0x202e)}fdp.exe`)).toBe('reportfdp.exe')
+    expect(reasonDataText(`a${String.fromCharCode(0x200b)}b${String.fromCharCode(0x2066)}c`)).toBe('abc')
     expect(reasonDataText('   ')).toBe('')
   })
 
