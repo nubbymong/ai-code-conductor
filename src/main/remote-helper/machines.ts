@@ -79,7 +79,7 @@ import { hexText, readProbeRelease, readRecordRelease } from './os-release'
 import { PASSWORD_SIGN_IN_ABSENT } from './askpass'
 import { archName, boardName, machineKind, systemName, type HostRelease } from '../../shared/machine-kinds'
 import type { RemoteActionResult, RemoteAddCandidate, RemoteConsent, RemoteConsentAsk, RemoteMachineView, RemoteRemoveOptions } from '../../shared/remote-machines'
-import { REMOTE_NO_CLAUDE_NOTE, REMOTE_NO_CLAUDE_NOTE_WINDOWS, REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE, REMOTE_WSL_NOTE, WINDOWS_CONSENT_LEAD, WINDOWS_REMOTE_OS_SET, remoteAiccFolder, windowsShellName } from '../../shared/remote-machines'
+import { REMOTE_MACHINE_NAME_MAX, REMOTE_NO_CLAUDE_NOTE, REMOTE_NO_CLAUDE_NOTE_WINDOWS, REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE, REMOTE_WSL_NOTE, WINDOWS_CONSENT_LEAD, WINDOWS_REMOTE_OS_SET, remoteAiccFolder, windowsShellName } from '../../shared/remote-machines'
 import type { ScriptHost } from './host-scripts'
 import { WINDOWS_HELPER_FILES, windowsLaunchHash, windowsUploadLines } from './scripts-windows'
 import { firstProbe, readPosixProbe, readWindowsAnswer, readWindowsProbe, windowsLanguageOf, windowsShellOf, type WindowsLanguageMode } from './windows-probe'
@@ -92,7 +92,18 @@ export interface RemoteMachineRecord {
   host: string
   port: number
   user: string
+  /** The name the machine is shown by (2.1.3-beta.32, plan D39, D43;
+   *  planning #551): the user's own (`customName`), else its own name
+   *  (`hostName`), else `user@host`. A record from before this beta holds the
+   *  saved config's name it was added from, until its next Check that passes
+   *  and reads the machine's own name. */
   label: string
+  /** 2.1.3-beta.32 (plan D39, D43): the machine's own name, as its Add or
+   *  its last Check that passed read it (readHostName). Absent until then. */
+  hostName?: string
+  /** 2.1.3-beta.32 (plan D39): `label` is the name the user gave it
+   *  (rename): a Check never replaces it. */
+  customName?: true
   addedAt: number
   os: string
   arch: string
@@ -415,6 +426,67 @@ function hostPath(v: unknown, max = 1024, flavour: HostFlavour = 'posix'): strin
 }
 const LANG_RE = /^[A-Za-z0-9_.@-]{1,64}$/
 
+/** The most bytes of a machine's own name the app reads (the probes print
+ *  at most 256, HOST_NAME_READS). */
+export const HOST_NAME_READ_MAX = 256
+const REPLACEMENT = String.fromCharCode(0xfffd)
+
+/** Text cut to REMOTE_MACHINE_NAME_MAX characters, counted as code points,
+ *  so no character is cut in two. */
+function cutName(text: string): string {
+  const chars = Array.from(text)
+  return chars.length <= REMOTE_MACHINE_NAME_MAX ? text : chars.slice(0, REMOTE_MACHINE_NAME_MAX).join('').trimEnd()
+}
+
+/**
+ * 2.1.3-beta.32 (plan D39, D43, A7; planning #551): the machine's own name as
+ * its probe printed it (hex, HOST_NAME_READS and the Windows probe's
+ * `host-name`), read as text from another machine: its first line, trimmed,
+ * cut to REMOTE_MACHINE_NAME_MAX characters. Null for none, for text that is
+ * not hex or not UTF-8, and for a name that holds a control or format
+ * character (one that could reorder or hide what the page shows).
+ */
+export function readHostName(hex: string | undefined): string | null {
+  const text = hexText(hex, HOST_NAME_READ_MAX)
+  if (text === null || text.includes(REPLACEMENT)) return null
+  const line = text.split(/\r?\n/)[0].trim()
+  if (!line || CONTROL.test(line)) return null
+  return cutName(line)
+}
+
+/** 2.1.3-beta.32 (plan D39, A8): why a name the user gives a machine is not
+ *  taken, or null: a string of one line, no control or format character, at
+ *  most REMOTE_MACHINE_NAME_MAX characters once trimmed. '' is taken: it
+ *  returns the machine to its own name. */
+export function machineNameProblem(name: unknown): string | null {
+  if (typeof name !== 'string') return 'it is not text'
+  const t = name.trim()
+  if (CONTROL.test(t)) return 'it holds a control character'
+  if (Array.from(t).length > REMOTE_MACHINE_NAME_MAX) return `it is over ${REMOTE_MACHINE_NAME_MAX} characters`
+  return null
+}
+
+/** The name a machine is shown by when the user gave it none (D39): its own
+ *  name, else `user@host`. Never a saved config's name. */
+export function ownName(m: Pick<RemoteMachineRecord, 'hostName' | 'user' | 'host'>): string {
+  return m.hostName ?? `${m.user}@${m.host}`
+}
+
+/** A stored name, read back: one line, no control character, at most
+ *  REMOTE_MACHINE_NAME_MAX characters (a longer label from before this beta
+ *  keeps its 200, as it was read then). */
+function storedName(v: unknown): string | null {
+  const s = hostText(v, 4 * REMOTE_MACHINE_NAME_MAX)
+  return s !== null && Array.from(s).length <= REMOTE_MACHINE_NAME_MAX ? s : null
+}
+
+/** A record's own name and its custom-name flag, read strictly: a flag whose
+ *  label is not a name the user could have given reads as no flag. */
+function readNameFields(r: Record<string, unknown>): Pick<RemoteMachineRecord, 'hostName' | 'customName'> {
+  const hostName = storedName(r.hostName)
+  return { ...(hostName ? { hostName } : {}), ...(r.customName === true && storedName(r.label) ? { customName: true as const } : {}) }
+}
+
 /** One record, read strictly; null when any field is off. */
 function readRecord(v: unknown): RemoteMachineRecord | null {
   if (!v || typeof v !== 'object') return null
@@ -456,6 +528,9 @@ function readRecord(v: unknown): RemoteMachineRecord | null {
   return {
     did: r.did, host: r.host as string, port: r.port as number, user: r.user as string,
     label: hostText(r.label, 200) ?? `${r.user}@${r.host}`,
+    // 2.1.3-beta.32 (plan D39, D43): its own name and whether the user named
+    // it; a record from before this beta has neither and reads as before.
+    ...readNameFields(r),
     addedAt: typeof r.addedAt === 'number' ? r.addedAt : 0,
     os, arch,
     home, shell, shellIsSh: r.shellIsSh === true,
@@ -673,6 +748,8 @@ export const WINDOWS_NO_CLI_FOUND = NO_CLI_FOUND.replace('the PATH of its login 
 export const MACHINE_TEXT = {
   noConsent: 'Nothing was sent: the question was not answered, or it was asked more than ten minutes ago. Press Add again.',
   notFound: 'That machine is not on this computer\'s list.',
+  // 2.1.3-beta.32 (plan D39): a name Rename does not take, and why.
+  nameRefused: (why: string) => `That name was not taken: ${why}.`,
   // 2.1.3-beta.30 (screen S5): Remove on a Windows machine with a file in use in its folder there.
   removeInUse: (host: string) => `Not everything was removed from ${host}: a file in the helper's folder there is in use. Close what is using it, or wait a moment, then press Remove again.`,
   // 2.1.3-beta.29 (plan section 5.1): a host whose two answers select no row
@@ -1060,11 +1137,36 @@ interface ProvisionSeen { at: number; release?: HostRelease }
  *  `again` (2.1.3-beta.30, plan C12): an Add whose machine is not the
  *  system its question was for, before anything was sent: the helper of the
  *  machine's row, and what the probe read, for the question asked again. */
-interface ProvisionRefused { ok: false; message: string; unreachable?: true; seen?: ProvisionSeen; again?: { system: HostFlavour; helper: BundledHostHelper; os: string; arch: string; release?: HostRelease } }
+interface ProvisionRefused { ok: false; message: string; unreachable?: true; seen?: ProvisionSeen; again?: { system: HostFlavour; helper: BundledHostHelper; os: string; arch: string; release?: HostRelease; hostName?: string } }
 /** `swept`: what a Check's sweep removed and kept there, of the earlier
  *  builds' helper folders and of the sessions' own folders (none at an Add,
  *  or when the sweep did not run). */
 type Provisioned = { ok: true; record: RemoteMachineRecord; installed: boolean; swept: Swept } | ProvisionRefused
+
+/** `rec` with the name, own name and custom-name flag of `from`. */
+function withNameOf(rec: RemoteMachineRecord, from: Pick<RemoteMachineRecord, 'label' | 'hostName' | 'customName'>): RemoteMachineRecord {
+  const out: RemoteMachineRecord = { ...rec, label: from.label }
+  delete out.hostName
+  delete out.customName
+  return { ...out, ...(from.hostName ? { hostName: from.hostName } : {}), ...(from.customName ? { customName: true as const } : {}) }
+}
+
+/**
+ * 2.1.3-beta.32 (plan D39, D43; planning #551): a record's name once its probe
+ * answered. `rec` is what the probe made, its `hostName` the machine's own
+ * name it read (if any). `cur` is the record as it is now, read again after
+ * the probe so a rename made meanwhile counts (null at an Add). At an Add the
+ * machine takes its own name, else `user@host`, never a saved config's. Later,
+ * a name the user set stays whatever the Check read; a Check that passed and
+ * read the machine's own name takes it; any other keeps the name and own name
+ * it had.
+ */
+export function namedRecord(rec: RemoteMachineRecord, cur: RemoteMachineRecord | null): RemoteMachineRecord {
+  const read = rec.hostName
+  if (!cur) return withNameOf(rec, { label: read ?? `${rec.user}@${rec.host}`, ...(read ? { hostName: read } : {}) })
+  if (!rec.check.ok || !read) return withNameOf(rec, cur)
+  return withNameOf(rec, cur.customName ? { label: cur.label, hostName: read, customName: true } : { label: read, hostName: read })
+}
 
 export class RemoteMachines {
   private readonly pending = new Map<string, Pending>()
@@ -1138,6 +1240,9 @@ export class RemoteMachines {
       const board = m.release?.board ? boardName(m.release.board) : ''
       return {
         did: m.did, label: m.label, name: machineName(m), target: `${m.user}@${m.host}:${m.port}`, checked: lastCheck.ok, lastCheck,
+        // 2.1.3-beta.32 (plan D39, D43): its own name, and whether the user named it.
+        ...(m.hostName ? { hostName: m.hostName } : {}),
+        ...(m.customName ? { customName: true } : {}),
         helperVersion: m.helper.version, inUse: this.deps.inUse(m.did),
         // planning #498: the CLIs' versions its last Check found there.
         ...(m.claudeVersion ? { claudeVersion: m.claudeVersion } : {}),
@@ -1227,7 +1332,10 @@ export class RemoteMachines {
     if (helpers.length === 0) return { ok: false, message: system === 'windows' ? 'This build of the app carries no session helper for a Windows machine, so its remote OS set to Windows cannot be added from it.' : 'This build of the app carries no session helper for a Linux machine or a Mac.' }
     for (const [k, p] of this.pending) if (p.expires <= this.now()) this.pending.delete(k)
     const token = this.rand()
-    this.pending.set(token, { target, label: cand.label, offered: hashesOf(helpers), expires: this.now() + CONSENT_TTL_MS, ownPassword: s.hasPassword === true, system })
+    // 2.1.3-beta.32 (plan D39; planning #551): the machine is named
+    // `user@host` until its probe answers with its own name; never after the
+    // saved config it was picked from.
+    this.pending.set(token, { target, label: `${target.user}@${target.host}`, offered: hashesOf(helpers), expires: this.now() + CONSENT_TTL_MS, ownPassword: s.hasPassword === true, system })
     return { ok: true, token, target: cand.target, details: consentDetails(helpers, system), ...(system === 'windows' ? { system, lead: [...WINDOWS_CONSENT_LEAD], systemNote: WINDOWS_REMOTE_OS_SET } : {}) }
   }
 
@@ -1243,7 +1351,8 @@ export class RemoteMachines {
       details: consentDetails([again.helper], again.system, true),
       ...(again.system === 'windows' ? { system: 'windows' as const, lead: [...WINDOWS_CONSENT_LEAD] } : {}),
       seen: { kind: machineKind(again.os, again.release), os: systemName(again.os, again.release), arch: archName(again.arch) },
-      again: askAgainText(p.label, again.os),
+      // 2.1.3-beta.32 (plan D39): by the machine's own name once its probe read one.
+      again: askAgainText(again.hostName ?? p.label, again.os),
     }
   }
 
@@ -1275,12 +1384,14 @@ export class RemoteMachines {
       }
       // Its sentence only: what the probe read stays here (an Add that did not pass keeps no record).
       if (!made.ok) return { ok: false, message: made.message }
+      // 2.1.3-beta.32 (plan D39): named after the machine itself, else `user@host`.
+      const added = namedRecord(made.record, null)
       const f = this.load()
-      f.machines = [...f.machines.filter((m) => m.did !== did), made.record]
+      f.machines = [...f.machines.filter((m) => m.did !== did), added]
       this.save(f)
-      this.deps.log(`[remote-helper] added ${key} (${did.slice(0, 8)}): ${made.record.check.ok ? 'checked' : `not checked: ${made.record.check.detail ?? ''}`}`)
-      const name = machineName(made.record)
-      return { ok: true, message: made.record.check.ok ? `Added ${name}. Its self-test passed.` : `Added ${name}, but it is not checked: ${made.record.check.detail}. Press Check to try again, or Remove.` }
+      this.deps.log(`[remote-helper] added ${key} (${did.slice(0, 8)}): ${added.check.ok ? 'checked' : `not checked: ${added.check.detail ?? ''}`}`)
+      const name = machineName(added)
+      return { ok: true, did, message: added.check.ok ? `Added ${name}. Its self-test passed.` : `Added ${name}, but it is not checked: ${added.check.detail}. Press Check to try again, or Remove.` }
     } finally {
       this.busy.delete(key)
     }
@@ -1300,13 +1411,16 @@ export class RemoteMachines {
       if (!b.ok) return { ok: false, message: b.why }
       const made = await this.provision({ did: m.did, target: { host: m.host, port: m.port, user: m.user }, label: m.label, helpers: b.helpers, first: false, addedAt: m.addedAt, known: m })
       const f = this.load()
+      // 2.1.3-beta.32 (plan D39, D43): its name as it is now (a rename made
+      // while the Check ran counts), then what the Check read (namedRecord).
+      const cur = f.machines.find((x) => x.did === m.did) ?? m
       // 2.1.3-beta.23 (aicc_planning#464): a Check that did not pass still
       // says when the machine last answered, and whether it could be reached.
-      const record: RemoteMachineRecord = made.ok ? made.record : {
+      const record: RemoteMachineRecord = made.ok ? namedRecord(made.record, cur) : withNameOf({
         ...m,
         ...(made.seen ? { seenAt: made.seen.at, ...(made.seen.release ? { release: made.seen.release } : {}) } : {}),
         check: { at: this.now(), ok: false, detail: made.message, ...(made.unreachable ? { unreachable: true as const } : {}) },
-      }
+      }, cur)
       f.machines = f.machines.map((x) => (x.did === m.did ? record : x))
       this.save(f)
       this.deps.log(`[remote-helper] checked ${key} (${m.did.slice(0, 8)}): ${record.check.ok ? 'passed' : `failed: ${record.check.detail ?? ''}`}`)
@@ -1322,6 +1436,30 @@ export class RemoteMachines {
     } finally {
       this.busy.delete(key)
     }
+  }
+
+  /**
+   * 2.1.3-beta.32 (plan D39, A8; planning #551): Rename, in place. `name` is
+   * the user's (one line, no control character, at most
+   * REMOTE_MACHINE_NAME_MAX characters, machineNameProblem), and a Check never
+   * replaces it; '' returns the machine to its own name (ownName). Nothing
+   * reaches the machine. Not refused while a Check runs: that Check reads the
+   * record again before it writes (namedRecord), so the rename stays.
+   */
+  rename(did: unknown, name: unknown): RemoteActionResult {
+    const m = typeof did === 'string' && DID_RE.test(did) ? this.get(did) : undefined
+    if (!m) return { ok: false, message: MACHINE_TEXT.notFound }
+    const problem = machineNameProblem(name)
+    if (problem) return { ok: false, message: MACHINE_TEXT.nameRefused(problem) }
+    const n = (name as string).trim()
+    const f = this.load()
+    const cur = f.machines.find((x) => x.did === m.did)
+    if (!cur) return { ok: false, message: MACHINE_TEXT.notFound }
+    const named = n ? withNameOf(cur, { label: n, hostName: cur.hostName, customName: true }) : withNameOf(cur, { label: ownName(cur), hostName: cur.hostName })
+    f.machines = f.machines.map((x) => (x.did === m.did ? named : x))
+    this.save(f)
+    this.deps.log(`[remote-helper] ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}): ${n ? 'renamed by the user' : 'named after itself again'}`)
+    return { ok: true, did: m.did, message: `Renamed it ${named.label}.` }
   }
 
   /** Remove: refused while a tab or a held session runs there; then (2.1.3-beta.20
@@ -1557,7 +1695,10 @@ export class RemoteMachines {
       if (!row) return no(MACHINE_TEXT.noRow(WINDOWS_SYSTEM, arch, a.helpers.map(rowName)))
       const helper = a.helpers.find((h) => h.id === row.id && h.path === row.path)
       if (!helper) return no(MACHINE_TEXT.noArchHelper(row.name))
-      if (a.offered && a.system !== undefined && a.system !== 'windows') return { ok: false, message: '', seen, again: { system: 'windows', helper, os: WINDOWS_SYSTEM, arch, ...(seen.release ? { release: seen.release } : {}) } }
+      if (a.offered && a.system !== undefined && a.system !== 'windows') {
+        const named = readHostName(w.values.get('host-name'))
+        return { ok: false, message: '', seen, again: { system: 'windows', helper, os: WINDOWS_SYSTEM, arch, ...(seen.release ? { release: seen.release } : {}), ...(named ? { hostName: named } : {}) } }
+      }
       if (a.offered && a.offered[row.id] !== bundledLaunchHash(helper)) return no(MACHINE_TEXT.changed)
       if (a.known && a.known.home.toLowerCase() !== p.home.toLowerCase()) return no(`Its home folder is not the one it had when it was added (${a.known.home}). Remove it and add it again.`)
       // Each file by its manifest path, in WINDOWS_HELPER_FILES' order: the name
@@ -1616,8 +1757,11 @@ export class RemoteMachines {
       const claudePath = p.clis.get('claude') ?? null
       const codexPath = p.clis.get('codex') ?? null
       const job = checked.ok ? checked.job : undefined
+      // 2.1.3-beta.32 (plan D39, D43): its own name, its ComputerName.
+      const winHostName = readHostName(w.values.get('host-name'))
       const record: RemoteMachineRecord = {
         did, host: target.host, port: target.port, user: target.user, label: a.label, addedAt: a.addedAt,
+        ...(winHostName ? { hostName: winHostName } : {}),
         os: WINDOWS_SYSTEM, arch, home: p.home,
         // The shell every script and launch there runs in (C1), under any outer shell.
         shell: `${p.systemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`, shellIsSh: false, claudePath,
@@ -1695,7 +1839,10 @@ export class RemoteMachines {
     const helper = a.helpers.find((h) => h.id === row.id && h.path === row.path)
     if (!helper) return no(MACHINE_TEXT.noArchHelper(row.name))
     // 2.1.3-beta.30 (plan C12): a question for a Windows machine, and this is not one: asked again, nothing sent.
-    if (a.offered && a.system === 'windows') return { ok: false, message: '', seen, again: { system: 'posix', helper, os, arch, ...(seen.release ? { release: seen.release } : {}) } }
+    if (a.offered && a.system === 'windows') {
+      const named = readHostName(probe.values.get('host-name'))
+      return { ok: false, message: '', seen, again: { system: 'posix', helper, os, arch, ...(seen.release ? { release: seen.release } : {}), ...(named ? { hostName: named } : {}) } }
+    }
     if (a.offered && a.offered[row.id] !== bundledLaunchHash(helper)) return no(MACHINE_TEXT.changed)
     const home = hostPath(probe.values.get('home'))
     const shell = hostPath(probe.values.get('shell'), 4096)
@@ -1755,8 +1902,11 @@ export class RemoteMachines {
     // builds' helper folders that no kept session uses (2.1.3-beta.19; named,
     // per folder, from 2.1.3-beta.24)
     const swept = checked.ok && !a.first ? await this.sweep(target, did, install, helper, helper.sha256) : NO_SWEEP
+    // 2.1.3-beta.32 (plan D39, D43): its own name (HOST_NAME_READS).
+    const hostName = readHostName(probe.values.get('host-name'))
     const record: RemoteMachineRecord = {
       did, host: target.host, port: target.port, user: target.user, label: a.label, addedAt: a.addedAt,
+      ...(hostName ? { hostName } : {}),
       os, arch, home, shell, shellIsSh, claudePath,
       ...(claudeVersion ? { claudeVersion } : {}),
       ...(seen.release ? { release: seen.release } : {}), seenAt: seen.at,

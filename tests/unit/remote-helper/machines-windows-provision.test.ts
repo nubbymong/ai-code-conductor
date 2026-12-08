@@ -197,6 +197,8 @@ function windowsHost(w: WinMachine = WIN, over: Partial<Record<ScriptName, (c: C
     switch (c.script) {
       case 'probe': return {
         stdout: result(n, {
+          // 2.1.3-beta.32 (planning #551): the machine's own name, its ComputerName.
+          'host-name': hex('render-box'),
           os: 'Windows', arch: hex(w.arch), 'arch-machine': hex(w.archMachine), ProductName: hex('Windows 10 Pro'), CurrentBuildNumber: hex(w.build), DisplayVersion: hex('24H2'), InstallationType: hex('Client'),
           account: hex(w.account), home: hex(w.home), local: hex(w.local ?? `${w.home}\\AppData\\Local`), systemroot: hex('C:\\Windows'), missing: w.missing.join(','), shell: hex(w.shell), powershell: hex('5.1.26100.1'),
           ...Object.fromEntries(c.values[3].split(',').map((name) => [`cli-${name}`, hex(w.clis[name] ?? '')])),
@@ -222,7 +224,7 @@ function linuxHost(over: Record<string, string> = {}): (c: Call) => Answer {
     const n = c.values[0]
     if (c.windows) return { stdout: 'sh: powershell.exe: not found\n', code: 127 }
     switch (c.script) {
-      case 'probe': return { stdout: result(n, { os: 'Linux', arch: 'x86_64', home: '/home/dev', user: 'dev', shell: '/bin/bash', path: '/usr/bin:/bin', lang: 'C.UTF-8', claude: '', 'il-path': '/usr/bin:/bin', 'il-claude': '/usr/bin/claude', ...over }) }
+      case 'probe': return { stdout: result(n, { os: 'Linux', arch: 'x86_64', 'host-name': hex('render-box'), home: '/home/dev', user: 'dev', shell: '/bin/bash', path: '/usr/bin:/bin', lang: 'C.UTF-8', claude: '', 'il-path': '/usr/bin:/bin', 'il-claude': '/usr/bin/claude', ...over }) }
       case 'install': return { stdout: result(n, { hash: POSIX_HELPER.sha256 }) }
       case 'commit': case 'discard': case 'remove': return { stdout: result(n, {}) }
       case 'version': return { stdout: `AICC-HASH ${n} ok ${POSIX_HELPER.sha256}\naicc-helper 0.1.0\n` }
@@ -271,7 +273,7 @@ describe('C4 and C8: which system, and which row', () => {
     const store = memoryStore()
     const m = machines(ssh, store)
     const { asked, done } = await addFrom(m, 'windows')
-    expect(done).toEqual({ ok: true, message: 'Added render-box (dev@render.lan:22). Its self-test passed.' })
+    expect(done).toEqual({ ok: true, did: m.list()[0].did, message: 'Added render-box (dev@render.lan:22). Its self-test passed.' })
     expect(ssh.scripts()).toEqual(['w:probe', 'w:install', 'w:install', 'w:install', 'w:commit', 'w:version', 'w:selftest'])
     expect(ssh.calls[0].values[3]).toBe(WINDOWS_PROBE_CLIS)
     expect(CLAUDE).toBe('claude')
@@ -477,7 +479,7 @@ describe('C12 and S4: the question is for one system, and asked again for the ot
       expect(done.again?.system).toBe('windows')
       expect(m.list()).toEqual([])
       const second = await m.add(done.again!.token)
-      expect(second, JSON.stringify(shStderr)).toEqual({ ok: true, message: 'Added render-box (dev@render.lan:22). Its self-test passed.' })
+      expect(second, JSON.stringify(shStderr)).toEqual({ ok: true, did: expect.stringMatching(/^[0-9a-f]{32}$/), message: 'Added render-box (dev@render.lan:22). Its self-test passed.' })
       expect(ssh.scripts().slice(2)).toEqual(['w:probe', 'w:install', 'w:install', 'w:install', 'w:commit', 'w:version', 'w:selftest'])
       expect(m.list()[0]).toMatchObject({ flavour: 'windows', outerShell: 'cmd' })
     }
@@ -581,7 +583,7 @@ describe('lane L18 (beta.31): an unexplained ssh 255 on the first probe, and eac
       expect(done.message, line).toBe(askAgainText('render-box', 'Windows'))
       expect(done.message, line).not.toContain('could not be reached')
       const second = await m.add(done.again!.token)
-      expect(second, line).toEqual({ ok: true, message: 'Added render-box (dev@render.lan:22). Its self-test passed.' })
+      expect(second, line).toEqual({ ok: true, did: expect.stringMatching(/^[0-9a-f]{32}$/), message: 'Added render-box (dev@render.lan:22). Its self-test passed.' })
       expect(m.list()[0], line).toMatchObject({ flavour: 'windows', outerShell: 'cmd' })
     }
     // Anything on standard output (no shell words), then the line.

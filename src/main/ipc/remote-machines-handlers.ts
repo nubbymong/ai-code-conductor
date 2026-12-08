@@ -6,6 +6,7 @@ import { IPC } from '../../shared/ipc-channels'
 import { MACHINES_NO_ANSWER } from '../../shared/machines'
 import {
   REMOTE_DID_RE,
+  REMOTE_MACHINE_NAME_MAX,
   REMOTE_SESSIONS_SETTING,
   REMOTE_TOKEN_RE,
   type RemoteActionResult,
@@ -33,7 +34,7 @@ import { remoteHelperWatchdog } from '../watchdog/remote-helper-tab'
 import { submitFirstCommand } from '../session-input'
 import { peekSessionState, readDetachedRemotesRegistry } from '../session-state'
 import { forgetMachineSessions } from '../session-accounts'
-import { RemoteMachines, fileStore, readBuildHelpers } from '../remote-helper/machines'
+import { MACHINE_TEXT, RemoteMachines, fileStore, readBuildHelpers } from '../remote-helper/machines'
 import { HOST_HELPER_ROWS, bundledHostHelperPaths, hostHelperRow, hostHelperRowById, manifestSha256ForHost, type HostPair } from '../remote-helper/manifest'
 import { EXEC_TIMEOUT_MS, nodeSshRunner, sshEnv } from '../remote-helper/ssh-exec'
 import { AskpassBroker, savedPasswordFor, sshConfigReader, windowsShortPath } from '../remote-helper/askpass'
@@ -348,6 +349,19 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       if (r.ok) void readRemoteAccounts([did]).catch((err: Error) => logWarn(`[remote-helper] the accounts after a Check were not read (${err.message})`))
       return r
     }, () => refuse(MACHINES_NO_ANSWER))
+  })
+
+  // 2.1.3-beta.32 (plan D39, A8; planning #551): Rename in place, from the app
+  // window only: a device id and a name the list bounds (machineNameProblem);
+  // '' returns the machine to its own name. Nothing reaches the machine.
+  ipcMain.handle(IPC.MACHINES_REMOTE_RENAME, async (event, did: unknown, name: unknown): Promise<RemoteActionResult> => {
+    if (!trusted(event)) { logWarn('[machines] remote rename refused: not the app window'); return refuse(MACHINES_NOT_APP) }
+    const m = machines
+    if (!m) return refuse(REMOTE_NOT_AVAILABLE)
+    if (typeof did !== 'string' || !REMOTE_DID_RE.test(did)) return refuse(NOT_LISTED)
+    // A string far past the bound is refused before it is read further.
+    if (typeof name !== 'string' || name.length > 4 * REMOTE_MACHINE_NAME_MAX) return refuse(MACHINE_TEXT.nameRefused(`it is over ${REMOTE_MACHINE_NAME_MAX} characters`))
+    return answer('remote rename', REMOTE_STATE_TIMEOUT_MS, async () => m.rename(did, name), () => refuse(MACHINES_NO_ANSWER))
   })
 
   // 2.1.3-beta.20 section 3: each machine's accounts as its last read found them (no exec).

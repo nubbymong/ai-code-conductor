@@ -45,7 +45,9 @@ function linuxHost(over: Partial<Record<ExecCall['script'], (c: ExecCall) => Fak
       if (custom) return custom(c)
       const n = c.values[0]
       switch (c.script) {
-        case 'probe': return { stdout: `Welcome!\n${result(n, { os: 'Linux', arch: 'x86_64', home: '/home/dev', user: 'dev', shell: '/bin/bash', path: '/usr/bin:/bin', lang: 'C.UTF-8', claude: '', 'il-path': '/home/dev/.npm-global/bin:/usr/bin:/bin', 'il-claude': '/home/dev/.npm-global/bin/claude' })}` }
+        // 2.1.3-beta.32 (planning #551): the machine's own name is Rocky (hex,
+        // as the probe prints it), so an Add names it so, as its config did before.
+        case 'probe': return { stdout: `Welcome!\n${result(n, { os: 'Linux', arch: 'x86_64', 'host-name': Buffer.from('Rocky').toString('hex'), home: '/home/dev', user: 'dev', shell: '/bin/bash', path: '/usr/bin:/bin', lang: 'C.UTF-8', claude: '', 'il-path': '/home/dev/.npm-global/bin:/usr/bin:/bin', 'il-claude': '/home/dev/.npm-global/bin/claude' })}` }
         case 'install': return { stdout: result(n, { hash: SHA }) }
         case 'commit': case 'discard': case 'remove': return { stdout: result(n, {}) }
         case 'version': return { stdout: `AICC-HASH ${n} ok ${SHA}\naicc-helper 0.1.0\n` }
@@ -1047,7 +1049,7 @@ describe('remote machines: Check', () => {
   // had not passed its hash check (no answer). The same line refuses a Linux
   // ~/.aicc that is not private, so both systems are checked here.
   const MAC: BundledHostHelper = { ...HELPER, id: 'darwin-arm64', path: 'darwin-arm64/aicc-helper', file: '/x/darwin-arm64/aicc-helper' }
-  const macProbe = (c: ExecCall): FakeAnswer => ({ stdout: result(c.values[0], { os: 'Darwin', arch: 'arm64', home: '/Users/dev', user: 'dev', shell: '/bin/zsh', path: '/usr/bin:/bin', claude: '/opt/homebrew/bin/claude' }) })
+  const macProbe = (c: ExecCall): FakeAnswer => ({ stdout: result(c.values[0], { os: 'Darwin', arch: 'arm64', 'host-name': Buffer.from('Rocky').toString('hex'), home: '/Users/dev', user: 'dev', shell: '/bin/zsh', path: '/usr/bin:/bin', claude: '/opt/homebrew/bin/claude' }) })
   /** A machine added from `host` with `helper` for its row, its Add checked, and the calls cleared. */
   async function addedAndChecked(ssh: FakeSsh, helper: BundledHostHelper = HELPER) {
     const m = machines(ssh, memoryStore(), () => helper)
@@ -1242,7 +1244,7 @@ describe('remote machines: a Check names the earlier helper copies it removes an
     const m = machines(ssh)
     const q = await m.prepare(CONFIGS, 'cfg-key')
     if (!q.ok) throw new Error(q.message)
-    expect(await m.add(q.token)).toEqual({ ok: true, message: 'Added Rocky (dev@rocky.lan:22). Its self-test passed.' })
+    expect(await m.add(q.token)).toEqual({ ok: true, did: m.list()[0].did, message: 'Added Rocky (dev@rocky.lan:22). Its self-test passed.' })
     expect(ssh.scripts()).not.toContain('sweep')
   })
 
@@ -1376,7 +1378,7 @@ describe('remote machines: a Check names the ended sessions\' folders it removes
     const m = machines(ssh)
     const q = await m.prepare(CONFIGS, 'cfg-key')
     if (!q.ok) throw new Error(q.message)
-    expect(await m.add(q.token)).toEqual({ ok: true, message: 'Added Rocky (dev@rocky.lan:22). Its self-test passed.' })
+    expect(await m.add(q.token)).toEqual({ ok: true, did: m.list()[0].did, message: 'Added Rocky (dev@rocky.lan:22). Its self-test passed.' })
     expect(ssh.scripts()).not.toContain('sweep')
   })
 })
@@ -1500,7 +1502,8 @@ describe('a machine where neither CLI is found', () => {
     const { m } = await addedOn('x86_64', HELPER)
     const rec = m.list()[0]
     expect(rec.check).toEqual({ at: rec.check.at, ok: false, detail: NO_CLI_FOUND })
-    expect(await m.check(rec.did)).toEqual({ ok: false, message: `Rocky (dev@rocky.lan:22) did not pass its check: ${NO_CLI_FOUND}` })
+    // 2.1.3-beta.32 (planning #551): its probe here prints no name of its own, so it is user@host.
+    expect(await m.check(rec.did)).toEqual({ ok: false, message: `dev@rocky.lan (dev@rocky.lan:22) did not pass its check: ${NO_CLI_FOUND}` })
     expect(m.views(() => SHA)[0].noCliNote).toBeUndefined()
     expect(terminalOnly(m.list()[0])).toMatchObject({ via: 'today' })
   })
