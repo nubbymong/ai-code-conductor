@@ -1059,7 +1059,8 @@ describe('the Machines page and the Services row', () => {
     expect(await m.status()).toEqual({ id: 'this-computer', name: 'This computer', helper: { state: 'off' }, sessions: [] })
     expect(await m.endSession('pt0123456789abcdef0123456789abcd')).toEqual({ ok: false, message: 'The session helper is off, so it holds no terminal to end.', messageCode: 'helper-off' })
     expect(await m.reattach('pt0123456789abcdef0123456789abcd')).toEqual({ ok: false, message: 'The session helper is off, so it holds no terminal to re-attach.', messageCode: 'helper-off' })
-    expect(await m.runSelfTest()).toMatchObject({ ok: false, detail: 'The session helper is off, so there is nothing to test.' })
+    // 2.1.3-beta.32 (plan D57, section 3.4): the self-test's row, Self-test: Not available, never the action's Helper is off.
+    expect(await m.runSelfTest()).toMatchObject({ ok: false, detail: 'The session helper is off, so there is nothing to test.', detailCode: 'self-test-not-available' })
   })
 
   it('the Services row: the state, how many it holds, and no restart', () => {

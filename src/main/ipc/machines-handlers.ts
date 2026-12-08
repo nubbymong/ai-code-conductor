@@ -45,7 +45,8 @@ export const MACHINES_NOT_APP = 'Only the app window can ask the session helper.
 /** 2.1.3-beta.32 (plan D57): the short code beside each sentence this file
  *  sends, whose line the page draws (machine-reason-words.ts). */
 export const MACHINES_SENTENCE_CODES: Readonly<Record<string, MachineReasonCode>> = Object.freeze({
-  [MACHINES_OFF_SELF_TEST]: 'helper-off',
+  // The self-test's row, not an action's notice (section 3.4): Self-test: Not available.
+  [MACHINES_OFF_SELF_TEST]: 'self-test-not-available',
   [MACHINES_OFF_END]: 'helper-off',
   [MACHINES_OFF_REATTACH]: 'helper-off',
   [MACHINES_BAD_ID]: 'not-held',

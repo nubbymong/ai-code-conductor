@@ -532,7 +532,8 @@ export const HELPER_SENTENCE_CODES: Readonly<Record<keyof typeof HELPER_SENTENCE
   notHeld: 'not-held',
   alreadyShowing: 'already-showing',
   noAnswer: 'no-answer',
-  selfTestOff: 'helper-off',
+  // The self-test's row while the helper is off (section 3.4): Self-test: Not available.
+  selfTestOff: 'self-test-not-available',
   selfTestUnavailable: 'self-test-not-available',
   insideJob: null,
   offNothingToEnd: 'helper-off',
@@ -3050,7 +3051,7 @@ export class SessionHelperManager implements MachinesSource {
   }
 
   async runSelfTest(): Promise<SelfTestResult> {
-    if (!this.enabled) return { ok: false, at: this.deps.now(), detail: HELPER_SENTENCES.selfTestOff, detailCode: 'helper-off' }
+    if (!this.enabled) return { ok: false, at: this.deps.now(), detail: HELPER_SENTENCES.selfTestOff, detailCode: 'self-test-not-available' }
     let exe: string
     try {
       exe = await this.checkedExe()

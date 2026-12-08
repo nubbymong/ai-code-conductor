@@ -105,6 +105,8 @@ describe('the default source', () => {
     expect(s.helper.state).toBe('off')
     expect(s.sessions).toEqual([])
     expect(await call(IPC.MACHINES_END_SESSION, HELD)).toEqual({ ok: false, message: MACHINES_OFF_END, messageCode: 'helper-off' })
+    // 2.1.3-beta.32 (plan D57, section 3.4): the self-test while off is its row's Not available, not the action's Helper is off.
+    expect(await call(IPC.MACHINES_SELF_TEST)).toMatchObject({ ok: false, detail: MACHINES_OFF_SELF_TEST, detailCode: 'self-test-not-available' })
   })
 
   it('uses no em dash in any sentence it shows', () => {

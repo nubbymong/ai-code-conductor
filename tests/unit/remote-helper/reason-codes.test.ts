@@ -9,7 +9,7 @@ import { readFileSync } from 'fs'
 import { join } from 'path'
 import { isMachineReasonCode, MACHINE_REASON_DATA_MAX, MACHINE_REASON_WORDS } from '../../../src/shared/machine-reason-words'
 import { MACHINE_TEXT, MACHINE_TEXT_CODES, machineTextCode } from '../../../src/main/remote-helper/machines'
-import { MACHINES_SENTENCE_CODES } from '../../../src/main/ipc/machines-handlers'
+import { MACHINES_OFF_SELF_TEST, MACHINES_SENTENCE_CODES } from '../../../src/main/ipc/machines-handlers'
 import { codedRemote } from '../../../src/main/ipc/remote-machines-handlers'
 import { InstallError } from '../../../src/main/session-helper/install'
 
@@ -110,6 +110,10 @@ describe('the session helper codes, as main sends them', () => {
   it('an action sentence is read back to its code; a sentence a tab shows has none', () => {
     expect(helperSentenceCode(HELPER_SENTENCES.notHeld)).toBe('not-held')
     expect(helperSentenceCode(HELPER_SENTENCES.updating)).toBe('app-updating')
+    // The self-test while off is its Software row's Not available (section 3.4), on both doors.
+    expect(helperSentenceCode(HELPER_SENTENCES.selfTestOff)).toBe('self-test-not-available')
+    expect(helperSentenceCode(HELPER_SENTENCES.selfTestUnavailable)).toBe('self-test-not-available')
+    expect(MACHINES_SENTENCE_CODES[MACHINES_OFF_SELF_TEST]).toBe('self-test-not-available')
     expect(helperSentenceCode(HELPER_SENTENCES.runLost)).toBeNull()
     expect(helperSentenceCode('Something else.')).toBeNull()
     expect(helperSentenceCode(undefined)).toBeNull()
