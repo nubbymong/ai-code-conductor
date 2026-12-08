@@ -858,8 +858,10 @@ function sessionFolders(sessionId: string): string[] {
 /** The bound session as main knows it, for `saveTo`: where its CLI runs (the
  *  paste module's own reading, src/main/ipc/paste-handlers.ts sessionWhere,
  *  loaded at the call: it reaches the PTY manager, which loads this file),
- *  its own folders, every other session's, and the temp folder. */
-async function realSaveToSession(sessionId: string | null): Promise<SaveToSession> {
+ *  its own folders, every other session's, and the temp folder. Exported for
+ *  its test: this is where D19 (a tab on another machine is refused) and the
+ *  other-session rule get their input. */
+export async function realSaveToSession(sessionId: string | null): Promise<SaveToSession> {
   if (!sessionId) return { sessionId: null, where: 'gone', ownFolders: [], otherFolders: [], tempFolder: null }
   let where: SaveToSession['where'] = 'gone'
   try {
