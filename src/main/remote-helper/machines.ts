@@ -2523,11 +2523,6 @@ export class RemoteMachines {
     return { copies: { removed: copies.removed, kept: copies.kept }, ended: { removed: ended.removed, kept: ended.kept } }
   }
 
-  /** `version` then `selftest`, both through the launcher's checks
-   *  (launchFailure), each given the machine's launch hash (`launch`).
-   *  2.1.3-beta.30: on a Windows machine (`host`), the self-test's job
-   *  reading (selfTestJob), and a launch Windows refused (a trap after a hash
-   *  that passed, with no version) said as a policy there may block it. */
   /**
    * 2.1.3-beta.32 (plan D34; planning #535): the helper's `tools` mode there,
    * through the launcher, as one more step of a Check whose self-test passed.
@@ -2554,6 +2549,11 @@ export class RemoteMachines {
     return reading
   }
 
+  /** `version` then `selftest`, both through the launcher's checks
+   *  (launchFailure), each given the machine's launch hash (`launch`).
+   *  2.1.3-beta.30: on a Windows machine (`host`), the self-test's job
+   *  reading (selfTestJob), and a launch Windows refused (a trap after a hash
+   *  that passed, with no version) said as a policy there may block it. */
   private async selfCheck(target: SshTarget, did: string, install: string, helper: BundledHostHelper, launch: string, host?: ScriptHost): Promise<{ ok: true; job?: WindowsJobReading } | { ok: false; why: string }> {
     let nonce = newNonce()
     const opts = host ? { host } : {}
