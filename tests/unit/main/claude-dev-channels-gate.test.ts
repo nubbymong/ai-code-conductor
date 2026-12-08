@@ -26,6 +26,8 @@
 // as a question in any layout, as the folder trust question does (red without
 // them: the screen-reader warning under an earlier frame's prompt box read
 // "no prompt", for a row under the box, rather than a question).
+// The last block holds the other side: a session started with --agent (the
+// agent's name in the prompt box's top border) still takes all of them.
 //
 // Over fake ports: the REAL session input module, the REAL Claude Code run
 // screen behind the registry, the REAL marker chain, and the REAL renderer
@@ -315,4 +317,60 @@ describe('an Announce: each session through the same door', () => {
       expect(ready.writes).toEqual(['Lunch at noon', '\r'])
     })
   }
+})
+
+// Review recheck (lane L16): Claude Code 2.1.332 started with --agent, which
+// the rule takes, draws the agent's name at the right end of the prompt box's
+// top border (tests/unit/shared/claude-screens.ts
+// READY_AGENT_NAME_IN_TOP_BORDER, the screen the remote helper e2e job's
+// linux-x64 leg read, row for row). The screen read as no prompt box, so on
+// such a tab every prompt button's Send and "Type it only" and every Announce
+// was refused, with a note that the assistant was showing a question of its
+// own, and every canvas marker was held for ever. Red with the top border
+// read as plain only.
+describe("a session started with --agent: the agent's name in the prompt box's top border", () => {
+  const AGENT = S.READY_AGENT_NAME_IN_TOP_BORDER
+  beforeEach(() => { tmux.clear() })
+  for (const mode of ['send', 'type'] as const) {
+    it(`${mode}, read on the terminal view: typed`, async () => {
+      const id = fresh(`ag-${mode}-`)
+      const run = startRun(id, AGENT)
+      const answer = input.submitPrompt(id, 'explain this', mode)
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(await answer).toEqual(mode === 'send' ? { outcome: 'sent' } : { outcome: 'typed' })
+      expect(run.writes).toEqual(mode === 'send' ? ['explain this', '\r'] : ['explain this'])
+    })
+    it(`${mode}, a held tab read on its holder's screen: typed`, async () => {
+      const id = fresh(`agh-${mode}-`)
+      const run = startRun(id, null)
+      run.screenRead = async () => ({ cols: 120, rows: 40, cut: false, title: null, lines: AGENT })
+      const answer = input.submitPrompt(id, 'explain this', mode)
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect((await answer).outcome).toBe(mode === 'send' ? 'sent' : 'typed')
+      expect(run.writes[0]).toBe('explain this')
+    })
+  }
+  it('an Announce: that session gets the message', async () => {
+    const id = fresh('ag-ann')
+    const run = startRun(id, AGENT)
+    const tally = broadcastPrompt('Lunch at noon', [id], (args) => input.submitPrompt(args.sessionId, args.text, 'send'))
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(await tally).toMatchObject({ total: 1, sent: 1 })
+    expect(run.writes).toEqual(['Lunch at noon', '\r'])
+  })
+  it('a canvas marker: typed through the door, and a held tab\'s holder reading takes it', async () => {
+    const id = fresh('ag-marker')
+    const run = startRun(id, AGENT)
+    void input.submitMarker(id, MARKER, 'c1c2c3c4c5c6c7c8c9c0d1d3')
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(run.writes.join('')).toContain(MARKER)
+    const writes: string[] = []
+    const reader = holderMarkerReader(MARKER, {
+      leave: '', wholeWrites: true, live: () => true, write: (d) => { writes.push(d) }, settled: async () => {},
+      heldScreen: async () => ({ cols: 120, rows: 40, cut: false, title: null, lines: AGENT }),
+    }, true)
+    expect((await reader.probe())?.ok).toBe(true)
+    expect((await reader.type())?.ok).toBe(true)
+    expect(writes).toEqual([MARKER])
+  })
 })

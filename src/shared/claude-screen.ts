@@ -9,7 +9,9 @@
  * folder-trust screen of 2.1.280 recorded on a test VM, and the render shapes
  * the Watchdog's send gate is tested against), in short:
  *  - the prompt is a box drawn with only its top and bottom borders, two rows
- *    of U+2500, and between them the prompt row: the pointer (U+276F, or ">"
+ *    of U+2500 (the top one may end in the session's agent's name: 2.1.332
+ *    with --agent, TOP_BORDER_ROW_RE), and between them the prompt row: the
+ *    pointer (U+276F, or ">"
  *    where Claude Code takes the terminal not to support Unicode, as in a
  *    Windows console outside Windows Terminal), a no-break space (U+00A0),
  *    then what is typed;
@@ -117,8 +119,25 @@ const NO_BREAK_SPACE = String.fromCharCode(0xa0)
 const PROMPT_ROW_RE = new RegExp(`^ {0,2}[${POINTER}>](?:[ ${NO_BREAK_SPACE}]|$)`)
 const PROMPT_PREFIX_RE = new RegExp(`^ {0,2}[${POINTER}>][ ${NO_BREAK_SPACE}]?`)
 const POINTER_RE = new RegExp(`[${POINTER}>]`)
-/** A border of the prompt box: a run of U+2500 and nothing else. */
+/** A border of the prompt box: a run of U+2500 and nothing else. The bottom
+ *  border is always this. */
 const BORDER_ROW_RE = new RegExp(`^ {0,2}${RULE}{8,} *$`)
+/** A name in the prompt box's top border: no U+2500 in it, and no space at
+ *  either end. */
+const BORDER_NAME = `[^\\s${RULE}](?:[^${RULE}]{0,78}[^\\s${RULE}])?`
+/**
+ * The prompt box's top border: a plain border, or (aicc_planning #544 part
+ * 2, 2.1.3-beta.31 lane L16) one that carries a name at its right end, as
+ * Claude Code 2.1.332 draws the agent a session was started with (--agent):
+ * a run of U+2500, a space, the name, a space, then one to three U+2500 to
+ * the row's end (measured on the remote helper e2e job's linux-x64 leg, run
+ * 47954513018: 103 of them, " aicc-e2e-agent ", one, on a 120-column
+ * screen). Until then such a tab read as no prompt box, so its prompt
+ * buttons, Announce and canvas markers were all held back. Only at the right
+ * end: a title set in the middle of a rule (a long run after it) is not the
+ * top border, and the bottom border stays plain.
+ */
+const TOP_BORDER_ROW_RE = new RegExp(`^ {0,2}${RULE}{8,}(?: ${BORDER_NAME} ${RULE}{1,3})? *$`)
 /** The most rows the prompt's text may wrap onto. */
 const MAX_PROMPT_ROWS = 24
 /** The most rows under the prompt box: its footer (the mode, the shortcuts
@@ -200,7 +219,7 @@ const nonBlank = (l: ScreenRow): boolean => l.text.trim() !== ''
  *  or when the lowest prompt row has no bottom border in reach. */
 function promptBox(lines: readonly ScreenRow[]): { top: number; bottom: number } | null {
   for (let i = lines.length - 1; i > 0; i--) {
-    if (!PROMPT_ROW_RE.test(lines[i].text) || !BORDER_ROW_RE.test(lines[i - 1].text)) continue
+    if (!PROMPT_ROW_RE.test(lines[i].text) || !TOP_BORDER_ROW_RE.test(lines[i - 1].text)) continue
     for (let j = i + 1; j < lines.length && j <= i + MAX_PROMPT_ROWS; j++) {
       if (BORDER_ROW_RE.test(lines[j].text)) return { top: i - 1, bottom: j }
     }

@@ -578,3 +578,51 @@ export const DEV_CHANNELS_WARNING_SCREEN_READER_UNDER_OLD_PROMPT: Row[] = [
   plain('n. Exit'),
   plain('Enter y/n: '),
 ]
+
+// aicc_planning #544 part 2 (2.1.3-beta.31, lane L16, review recheck): a
+// session started with --agent, as Claude Code 2.1.332 drew its first screen
+// on the remote helper e2e job's linux-x64 leg (run 47954513018, the extra
+// arguments check's agent-first-screen reading, 120 columns by 40 rows),
+// row for row: the agent's name at the right end of the prompt box's top
+// border, the bottom border plain. It read as no prompt box, so every prompt
+// button's Send, every Announce and every canvas marker was held back there.
+const AGENT_NAME = 'aicc-e2e-agent'
+const AGENT_WELCOME: Row[] = [
+  plain('rc file: hello from ~/.bashrc'),
+  plain(' \u2590\u259b\u2588\u2588\u2588\u259b\u2588   Claude Code v2.1.332'),
+  plain(`\u259d\u259c\u2588\u2588\u2588\u2588\u2588\u2588\u2580  Opus 5.5 ${DOT} API Usage Billing`),
+  plain(` \u259d\u259d   \u259d\u259d   @${AGENT_NAME} ${DOT} ~/aicc-extra-args.VuaAP4Vf/project`),
+  ...blank(2),
+]
+/** The top border with the agent's name, as measured: 103 rules, the name, one rule. */
+const AGENT_TOP = plain(`${H.repeat(103)} ${AGENT_NAME} ${H}`)
+const AUTO_MODE_ROW = plain(`  ${MODE} auto mode on (shift+tab to cycle)`)
+
+/** The ready, empty prompt of a session started with --agent. */
+export const READY_AGENT_NAME_IN_TOP_BORDER: Row[] = [
+  ...AGENT_WELCOME, AGENT_TOP, plain(POINTER), rule(120), AUTO_MODE_ROW, ...blank(30),
+]
+
+/** The same with the user's text at the prompt. */
+export const TYPED_AGENT_NAME_IN_TOP_BORDER: Row[] = [
+  ...AGENT_WELCOME, AGENT_TOP, plain(`${POINTER}${NB}summarise the diff`), rule(120), AUTO_MODE_ROW, ...blank(30),
+]
+
+/** A name at the right end of the BOTTOM border: not a prompt box (only the
+ *  top border carries one). */
+export const AGENT_NAME_IN_BOTTOM_BORDER: Row[] = [
+  ...AGENT_WELCOME, rule(120), plain(POINTER), plain(`${H.repeat(103)} ${AGENT_NAME} ${H}`), AUTO_MODE_ROW, ...blank(30),
+]
+
+/** A title set in the middle of a rule, above a picker with no key hint and
+ *  a plain rule under it: not a prompt box (a name is read only at the top
+ *  border's right end). */
+export const TITLED_RULE_ABOVE_PICKER: Row[] = [
+  ...HISTORY,
+  plain(`${H.repeat(50)} Select model ${H.repeat(50)}`),
+  plain(`${POINTER} 1. Default (recommended)`),
+  plain('  2. Opus'),
+  rule(),
+  SHORTCUTS,
+  ...blank(6),
+]

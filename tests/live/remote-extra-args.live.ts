@@ -5,10 +5,11 @@
  * helper and REAL Claude Code 2.1.332, pointed at probe P11's model stand-in
  * on this computer's loopback (as tests/live/remote-restart.live.ts runs it).
  *
- * Where it runs: the dispatch-only remote helper e2e jobs of ci.yml, after
- * the restart check (never beside it: both use the account's ~/.aicc and the
- * env file the rc step reads), on every entry that installs Claude Code
- * 2.1.332: the Linux legs, the macos-arm64 entry and the two Windows legs.
+ * Where it runs: the dispatch-only remote helper e2e job of ci.yml, on its
+ * two Linux legs, after the restart check (never beside it: both use the
+ * account's ~/.aicc and the env file the rc step reads). It is written for
+ * the macos-arm64 entry and the two Windows legs too, which install Claude
+ * Code 2.1.332, but their jobs do not run it yet.
  * On a Windows leg as the hosts file's standard account (its key named in
  * this computer's ssh config for the run, put back after), the model
  * stand-in's address the account's own variable (ACCOUNT_BASE_URL below,
@@ -281,6 +282,7 @@ function drawnRows(term: Terminal): ScreenRow[] {
 }
 
 interface Started {
+  readonly name: string
   readonly pty: RemoteHelperPty
   readonly args: readonly string[]
   exit?: number
@@ -317,7 +319,7 @@ function startTab(name: string, extraArgs: string, tools = false): Started {
   const plan = remoteLaunchOf(claudeRemoteLaunch, m, { ssh: { host: target.host, port: target.port, username: target.user, remotePath: inDir('project') }, extraArgs }, null, () => true, sid, 120, 40, tools, false, { configDir: inDir('config') })
   const pty = new RemoteHelperPty({ appPtyId: `e2e-extra-args-${name}`, machine: m, installId: machines.installId(), runner, spec: plan.spec, plan, kind: 'until-ended', signals, log })
   const term = new Terminal({ cols: 120, rows: 40, scrollback: 0, allowProposedApi: true })
-  const s: Started = { pty, args: plan.first.args, typed: [], term }
+  const s: Started = { name, pty, args: plan.first.args, typed: [], term }
   shown[name] = ''
   pty.onData((x) => { shown[name] += x; term.write(x) })
   pty.onExit((e) => { s.exit = e.exitCode })
@@ -367,8 +369,23 @@ async function firstScreen(s: Started, what: string): Promise<{ screen: string; 
   return r
 }
 
+/** The tabs End was asked for (endTab), so the end of the run does not ask again. */
+const endedTabs = new Set<RemoteHelperPty>()
+
+/** Ends the tab's session on the machine with End, as the restart check ends
+ *  its own. A close (kill) only lets go of a tab kept until it is ended: its
+ *  session runs on there and holds Remove back (run 47954513018, on both
+ *  Linux legs: "still holds 10 sessions"). What End answered is noted when
+ *  it did not end the session. */
 async function endTab(s: Started): Promise<void> {
-  try { s.pty.kill(); await Promise.race([s.pty.ended, sleep(15_000)]) } catch { /* the readings say what is left */ }
+  endedTabs.add(s.pty)
+  try {
+    const r = await s.pty.end()
+    if (!r.ok) note(`end-${s.name}`, r)
+    await Promise.race([s.pty.ended, sleep(15_000)])
+  } catch (err) {
+    note(`end-${s.name}`, { ok: false, why: (err as Error).message })
+  }
 }
 
 beforeAll(async () => {
@@ -441,8 +458,10 @@ beforeAll(async () => {
 }, 180_000)
 
 afterAll(async () => {
+  // End, not a close (endTab), for any tab its own step did not end.
   for (const pty of tabs) {
-    try { pty.kill(); await Promise.race([pty.ended, sleep(15_000)]) } catch { /* the readings say what is left */ }
+    if (endedTabs.has(pty)) continue
+    try { await Promise.race([pty.end(), sleep(30_000)]); await Promise.race([pty.ended, sleep(15_000)]) } catch { /* the readings say what is left */ }
   }
   inUse = 0
   if (machine) {
