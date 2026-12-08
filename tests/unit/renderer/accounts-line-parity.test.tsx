@@ -27,11 +27,14 @@
 // right bar's details, open on the selected line (rowOf), its menu the "..."
 // in the bar's head, Make inactive its Active switch, and the name and colour
 // are edited in place; the identity editor keeps the group and the links.
+// Then the page dropped its explanations (owner, 2026-12-08: "It reads like a
+// word document not a dashboard"): the isolation notice is one line in the
+// account's details, and the macOS note is the Feature Guide's alone.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
-import { AccountsPage, MAC_ONE_ACCOUNT_LINE, resetAccountsPageMemory } from '../../../src/renderer/components/accounts/AccountsPage'
+import { AccountsPage, resetAccountsPageMemory } from '../../../src/renderer/components/accounts/AccountsPage'
 import type { AccountsPageActions, ActionResult } from '../../../src/renderer/components/accounts/model'
 import { CODEX_WEB_SIGNING_IN, webSignInPhaseText, AUTH_BROWSER_NOTE, LEGACY_PANE_NOTE, WEB_SIGN_IN_WAITS } from '../../../src/renderer/components/accounts/SignInLayers'
 import { shortDate } from '../../../src/renderer/components/accounts/ledger'
@@ -305,9 +308,10 @@ describe('a Claude Code account whose setup did not finish', () => {
 })
 
 describe('the macOS note', () => {
-  it('says once, in the foot, why there is one Claude Code account on macOS; nothing elsewhere', async () => {
+  it('is the Feature Guide\'s alone: the page says nothing of it, on macOS or elsewhere', async () => {
     await draw({ ...ownerSeed(), platform: 'darwin' })
-    expect(one('accounts-mac-note')!.textContent).toBe(MAC_ONE_ACCOUNT_LINE)
+    expect(one('accounts-mac-note')).toBeNull()
+    expect(container.textContent).not.toContain('Keychain')
     await draw(ownerSeed())
     expect(one('accounts-mac-note')).toBeNull()
   })

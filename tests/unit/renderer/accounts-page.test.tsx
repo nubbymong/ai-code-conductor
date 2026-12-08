@@ -645,14 +645,38 @@ describe('what the page kept from the ledger', () => {
     expect(actions.reload).toHaveBeenCalledTimes(1)
   })
 
-  it('the foot: Tokenomics, and the archived and unfinished Settings still manages', async () => {
+  // Owner, 2026-12-08, on the beta.30 page: "Whats all of this fluff text at
+  // bottom of accounts ... It reads like a word document not a dashboard."
+  it('no foot and no paragraph of explanation: Tokenomics, and what Settings still manages, are quiet links in the header', async () => {
     const actions = fakeActions()
     await draw(seed(), actions)
-    await click([...one('accounts-foot')!.querySelectorAll('button')].find((b) => b.textContent === 'Tokenomics')!)
+    for (const id of ['accounts-foot', 'accounts-claude-note', 'accounts-mac-note', 'accounts-readings', 'accounts-isolation', 'accounts-isolation-changes']) {
+      expect(one(id), id).toBeNull()
+    }
+    const text = container.textContent ?? ''
+    for (const words of ['Allowances only', 'the email is the account', 'memory, settings and history', 'How readings work', 'What account isolation changed', 'Manage in Settings, Accounts.']) {
+      expect(text, words).not.toContain(words)
+    }
+    // Links, not sentences, in the header's strip, the conditional one first
+    // so Tokenomics keeps its place.
+    const strip = one('page-strip-controls')!
+    expect([...strip.querySelectorAll('button')].map((b) => b.dataset.testid)).toEqual(['accounts-leftovers', 'accounts-tokenomics', 'accounts-add'])
+    expect(one('accounts-tokenomics')!.textContent).toBe('Tokenomics')
+    expect(one('accounts-tokenomics')!.title).toBe('Token use and estimated cost')
+    expect(one('accounts-leftovers')!.textContent).toBe('2 archived, 1 unfinished setup in Settings')
+    expect(one('accounts-leftovers')!.title).toBe('Manage in Settings, Accounts')
+    await click(one('accounts-tokenomics'))
     expect(actions.openTokenomics).toHaveBeenCalledTimes(1)
-    expect(one('accounts-leftovers')!.textContent).toBe('2 archived, 1 unfinished setup. Manage in Settings, Accounts.')
-    await click(one('accounts-leftovers')!.querySelector('button'))
+    await click(one('accounts-leftovers'))
     expect(actions.openAccountsSettings).toHaveBeenCalledTimes(1)
+  })
+
+  it('the Settings link shows only while Settings has something; Tokenomics stays, with or without Add account', async () => {
+    await draw({ ...firstSeed(), platform: 'darwin' }, fakeActions())
+    expect(one('accounts-add')).toBeNull()
+    expect(one('accounts-leftovers')).toBeNull()
+    expect(one('page-strip-controls')!.contains(one('accounts-tokenomics'))).toBe(true)
+    expect(one('accounts-mac-note')).toBeNull()
   })
 
   it('on macOS a second Claude Code account cannot be added (its Keychain holds one sign-in)', async () => {
