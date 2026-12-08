@@ -36,7 +36,7 @@ import { submitFirstCommand } from '../session-input'
 import { peekSessionState, readDetachedRemotesRegistry } from '../session-state'
 import { forgetMachineSessions } from '../session-accounts'
 import { MACHINE_TEXT, RemoteMachines, fileStore, machineTextCode, readBuildHelpers } from '../remote-helper/machines'
-import type { MachineReasonCode } from '../../shared/machine-reason-words'
+import { reasonDataText, type MachineReasonCode } from '../../shared/machine-reason-words'
 import { HOST_HELPER_ROWS, bundledHostHelperPaths, hostHelperRow, hostHelperRowById, manifestSha256ForHost, type HostPair } from '../remote-helper/manifest'
 import { EXEC_TIMEOUT_MS, nodeSshRunner, sshEnv } from '../remote-helper/ssh-exec'
 import { AskpassBroker, machineThenConfigsPassword, sshConfigReader, windowsShortPath } from '../remote-helper/askpass'
@@ -135,7 +135,8 @@ export function codedRemote(r: RemoteActionResult): RemoteActionResult {
   if (r.messageCode || !r.message) return r
   if (Object.prototype.hasOwnProperty.call(REMOTE_SENTENCE_CODES, r.message)) return { ...r, messageCode: REMOTE_SENTENCE_CODES[r.message] }
   const t = machineTextCode(r.message)
-  return t ? { ...r, messageCode: t.code, ...(t.data !== undefined ? { messageData: t.data } : {}) } : r
+  // A code's data crosses bounded, as the page draws it (D57: one line, MACHINE_REASON_DATA_MAX).
+  return t ? { ...r, messageCode: t.code, ...(t.data !== undefined ? { messageData: reasonDataText(t.data) } : {}) } : r
 }
 /** A helper session id, as End takes it. */
 const HELPER_SID_RE = /^rm[0-9a-f]{30}$/

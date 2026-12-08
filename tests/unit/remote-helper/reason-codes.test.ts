@@ -7,9 +7,10 @@
 import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'fs'
 import { join } from 'path'
-import { isMachineReasonCode, MACHINE_REASON_WORDS } from '../../../src/shared/machine-reason-words'
+import { isMachineReasonCode, MACHINE_REASON_DATA_MAX, MACHINE_REASON_WORDS } from '../../../src/shared/machine-reason-words'
 import { MACHINE_TEXT, MACHINE_TEXT_CODES, machineTextCode } from '../../../src/main/remote-helper/machines'
 import { MACHINES_SENTENCE_CODES } from '../../../src/main/ipc/machines-handlers'
+import { codedRemote } from '../../../src/main/ipc/remote-machines-handlers'
 import { InstallError } from '../../../src/main/session-helper/install'
 
 vi.mock('node-pty', () => ({ spawn: () => { throw new Error('no terminal in this test') } }))
@@ -93,6 +94,17 @@ describe('the session helper codes, as main sends them', () => {
     expect(installFailureCode(new InstallError('in use', 'copy'), 'in use')).toEqual({ code: 'helper-not-set-up', data: 'in use' })
     expect(installFailureCode(new InstallError(HELPER_SENTENCES.noVersion), HELPER_SENTENCES.noVersion)).toEqual({ code: 'helper-no-version' })
     expect(installFailureCode(new Error('EACCES'), 'The session helper could not be set up: EACCES')).toEqual({ code: 'helper-not-set-up', data: 'EACCES' })
+  })
+
+  it('a code data crosses bounded and on one line, as the page draws it (D57)', () => {
+    const long = `${'x'.repeat(3000)}\nsecond line.`
+    const set = installFailureCode(new Error(long), long)
+    expect(set.data!.length).toBeLessThanOrEqual(MACHINE_REASON_DATA_MAX)
+    expect(set.data).not.toMatch(/\n/)
+    const renamed = codedRemote({ ok: false, message: MACHINE_TEXT.nameRefused(long) })
+    expect(renamed.messageCode).toBe('name-refused')
+    expect(renamed.messageData!.length).toBeLessThanOrEqual(MACHINE_REASON_DATA_MAX)
+    expect(renamed.messageData).not.toMatch(/\n/)
   })
 
   it('an action sentence is read back to its code; a sentence a tab shows has none', () => {

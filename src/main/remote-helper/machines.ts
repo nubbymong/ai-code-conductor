@@ -78,7 +78,7 @@ import { hostHelperOs, hostPathIsAbsolute, isHostFlavour, isWindowsJobReading, i
 import { hexText, readProbeRelease, readRecordRelease } from './os-release'
 import { REMOTE_TOOLS_TIMEOUT_MS, readStoredTools, readToolsLine, toolsSystemOf } from '../machine-tools'
 import type { MachineToolsReading } from '../../shared/machine-tools'
-import type { MachineReasonCode } from '../../shared/machine-reason-words'
+import { reasonDataText, type MachineReasonCode } from '../../shared/machine-reason-words'
 import { PASSWORD_SIGN_IN_ABSENT, type SavedPasswordRead } from './askpass'
 import { archName, boardName, machineKind, systemName, type HostRelease } from '../../shared/machine-kinds'
 import type { RemoteActionResult, RemoteAddCandidate, RemoteConnectAnswer, RemoteConnectSeen, RemoteConsent, RemoteConsentAsk, RemoteMachineView, RemoteRemoveOptions, RemoteSignInKind } from '../../shared/remote-machines'
@@ -1609,7 +1609,7 @@ export class RemoteMachines {
     const m = typeof did === 'string' && DID_RE.test(did) ? this.get(did) : undefined
     if (!m) return { ok: false, message: MACHINE_TEXT.notFound, messageCode: 'machine-not-listed' }
     const problem = machineNameProblem(name)
-    if (problem) return { ok: false, message: MACHINE_TEXT.nameRefused(problem), messageCode: 'name-refused', messageData: problem }
+    if (problem) return { ok: false, message: MACHINE_TEXT.nameRefused(problem), messageCode: 'name-refused', messageData: reasonDataText(problem) }
     const n = (name as string).trim()
     const f = this.load()
     const cur = f.machines.find((x) => x.did === m.did)
@@ -1731,7 +1731,7 @@ export class RemoteMachines {
       return { ok: false, message: MACHINE_TEXT.connectRefused(why), messageCode: 'target-refused', messageData: why }
     }
     const problem = targetProblem({ host, port, user })
-    if (problem) return { ok: false, message: MACHINE_TEXT.connectRefused(problem), messageCode: 'target-refused', messageData: problem }
+    if (problem) return { ok: false, message: MACHINE_TEXT.connectRefused(problem), messageCode: 'target-refused', messageData: reasonDataText(problem) }
     const target: SshTarget = { host, port, user }
     const before = this.findByTarget({ host, port, username: user })
     if (before) return { ok: true, kind: 'existing', existing: { did: before.did, name: machineName(before) } }

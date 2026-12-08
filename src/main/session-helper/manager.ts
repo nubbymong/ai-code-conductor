@@ -182,7 +182,7 @@ import type { HelperHookTarget, HelperHooksResult } from '../hooks/session-hooks
 import type { HelperMcpConfigResult } from '../hooks/per-session-settings'
 import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay, ResumePick } from '../providers/types'
 import { describeKeptLaunch, holdKeptLaunch, removeKeptLaunch, serveKeptLaunch, setKeptLaunchCheck, setKeptTabSignals, setKeptTakeOver, unserveKeptLaunch, type RestoredTab } from '../sessions/kept-launches'
-import type { MachineReasonCode } from '../../shared/machine-reason-words'
+import { reasonDataText, type MachineReasonCode } from '../../shared/machine-reason-words'
 import { InstallError, bundledConptySource, checkedConpty, copyMatches, installHelperCopy, removeOldVersionFolders, sha256File, type InstalledHelper } from './install'
 import { recordedAccountId } from '../session-accounts'
 
@@ -559,9 +559,9 @@ export function installFailureCode(err: unknown, sentence: string): { code: Mach
   if (err instanceof InstallError) {
     if (err.message === HELPER_SENTENCES.noVersion) return { code: 'helper-no-version' }
     const code = INSTALL_ERROR_CODES[err.kind] ?? 'helper-not-set-up'
-    return code === 'helper-not-set-up' ? { code, data: err.message } : { code }
+    return code === 'helper-not-set-up' ? { code, data: reasonDataText(err.message) } : { code }
   }
-  return { code: 'helper-not-set-up', data: err === undefined ? sentence : message(err) }
+  return { code: 'helper-not-set-up', data: reasonDataText(err === undefined ? sentence : message(err)) }
 }
 
 /** The code beside a held session's action sentence, and the self-test's (plan D57). */
@@ -3070,7 +3070,7 @@ export class SessionHelperManager implements MachinesSource {
       result = { ok: true, at: this.deps.now(), detail: `All ${report.checks.length} checks passed.`, detailCode: 'self-test-passed' }
     } else {
       const failed = report.checks.filter((c) => !c.ok).map((c) => (c.detail ? `${c.name} (${c.detail})` : c.name))
-      result = { ok: false, at: this.deps.now(), detail: `These checks failed: ${failed.join(', ') || 'unknown'}.`, detailCode: 'self-test-failed', detailData: failed.join(', ') || 'unknown' }
+      result = { ok: false, at: this.deps.now(), detail: `These checks failed: ${failed.join(', ') || 'unknown'}.`, detailCode: 'self-test-failed', detailData: reasonDataText(failed.join(', ') || 'unknown') }
     }
     this.selfTest = result
     // A helper that fails its own test carries no terminal until a test passes.
