@@ -116,12 +116,21 @@ function seed(dataDir: string): void {
   const config = path.join(dataDir, 'resources', 'CONFIG')
   fs.mkdirSync(config, { recursive: true })
   fs.writeFileSync(path.join(config, 'session-state.json'), JSON.stringify({ sessions, activeSessionId: SHOWN, savedAt: Date.now() }, null, 2))
+  // `qs-app` runs two copies, so it is a Multi Spawn pin (as the start's
+  // migration would make it); its row ends in its x N control.
   const pins = [
-    { id: 'qs-app', label: 'App Dev', identityColorKey: 'slate-blue' },
+    { id: 'qs-app', label: 'App Dev', identityColorKey: 'slate-blue', allowMultiSpawn: true },
     { id: 'qs-docs', label: 'Docs site', identityColorKey: 'rose' },
     { id: 'qs-term', label: 'Terminal', identityColorKey: 'periwinkle', shellOnly: true },
   ].map((p) => ({ workingDirectory: work, color: '', sessionType: 'local', provider: 'claude', pinned: true, ...p }))
   fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify(pins, null, 2))
+  // The Allow Multi Spawn page: a start that finds saved configs shows it
+  // once over the whole app (its boot gate; the first run of this spec met
+  // it in front of the sidebar). Marked as offered, as
+  // remote-app-machine.spec.ts marks it, so the app opens on its own pages.
+  const metaFile = path.join(config, 'app-meta.json')
+  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')) as Record<string, unknown>
+  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, multiSpawnIntroVersion: meta.setupVersion }, null, 2))
 }
 
 // ── The app ─────────────────────────────────────────────────────────────────
