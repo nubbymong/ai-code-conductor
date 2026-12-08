@@ -2480,6 +2480,9 @@ export class RemoteDriver implements HelperPtyDriver {
         // The endpoint is on the host: the bridge, as this user there, connects to it.
         checkEndpointFolder: () => null,
         openStream: async () => opened.stream,
+        // 2.1.3-beta.32 (lane L17 step L17.2, planning #552): its machine, for
+        // the helper reports in the Services overlay (src/main/helper-health.ts).
+        machine: this.o.machine.did,
         helloTimeoutMs: BRIDGE_HELLO_MS,
         // 2.1.3-beta.25 phase 2: with the hook kinds its launch names, when it names its own.
         ...(asks?.hooks ? { hooks: true, ...(asks.hookKinds ? { hookKinds: asks.hookKinds } : {}) } : {}),
