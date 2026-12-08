@@ -196,7 +196,7 @@ export function buildClaudeDirectLaunch(o: ClaudeDirectLaunchOptions): ClaudeDir
     if (!UUID_RE.test(o.resumeUuid)) throw new Error('buildClaudeDirectLaunch: resumeUuid is not a uuid')
     args = ['--resume', o.resumeUuid, ...rest]
   } else {
-    const picker = o.useResumePicker && o.pickerScript ? pickerNodeFor({ useResumePicker: true, pickerScript: o.pickerScript, platform: 'win32' }) : { node: null, skipped: null }
+    const picker = o.useResumePicker && o.pickerScript ? pickerNodeFor({ useResumePicker: true, pickerScript: o.pickerScript, platform: 'win32', direct: true }) : { node: null, skipped: null }
     if (picker.node !== null && o.pickerScript) {
       file = picker.node
       args = [o.pickerScript, ...rest]
