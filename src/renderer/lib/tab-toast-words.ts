@@ -9,9 +9,12 @@
  * (tests/unit/renderer/tab-toast-words.test.ts holds that).
  *
  * A note handed to the paste hint store as a sentence (main's paste answers,
- * the Snap and terminal notes) is read here by its words, so the two the
- * mockup draws take the mockup's words: "Image paste not available here" and
- * "May already be sent" with its hint. Any other is shown as it was given.
+ * the Snap and terminal notes) is read here by its words (NOTE_RULES): a
+ * state and at most three words, the sentence itself only on the toast's
+ * title. The two the mockup draws take the mockup's words: "Image paste not
+ * available here" and "May already be sent" with its hint. A sentence no
+ * rule knows is shown as it was given (tab-toast-words.test.ts lists every
+ * sentence the app gives, so a new one is caught there).
  */
 import { PASTE_NOTES } from '../../shared/clipboard-paste'
 
@@ -125,6 +128,9 @@ export const alreadySent = (n: number): string => `${n} already sent`
 export interface ToastWords {
   text: string
   hint?: readonly ToastHintPart[]
+  /** The toast's title (the pointer's tooltip), when it is not the words
+   *  themselves: the sentence a note was given as. */
+  title?: string
 }
 
 /** The words every route's "may already be sent" note carries: this
@@ -139,16 +145,59 @@ function pasteKeyIn(note: string): 'Option+V' | 'Alt+V' {
   return /\bOption\+V\b/.test(note) ? 'Option+V' : 'Alt+V'
 }
 
-/** A note given as a sentence, in the toast's words: the two the mockup
- *  draws take its words; any other is its own text. */
+/** The words a sentence's "Image paste is not available in this tab: <why>."
+ *  begins with (src/main/remote-helper/session.ts pasteNotAvailable). */
+const NOT_AVAILABLE_IN_TAB = 'Image paste is not available in this tab'
+
+/** "press Alt+V": the key a note names, as a key. */
+const pressKey = (note: string): ToastHintPart[] => ['press ', { kbd: pasteKeyIn(note) }]
+
+/**
+ * Review MAJOR (fix round 1): every sentence the paste hint store is handed
+ * (main's paste answers, this computer's and the session helper's; Snap's;
+ * the terminal's) as a state and at most three words. The first rule that
+ * matches gives the words; the sentence goes on the title. Matched by the
+ * sentence's start or its own words, so a why the paste module adds after
+ * it (shared/clipboard-paste.ts withNotSeenWhy) and a Mac's Option+V keep
+ * their words.
+ */
+const NOTE_RULES: ReadonlyArray<{ test: (note: string) => boolean; words: (note: string) => Omit<ToastWords, 'title'> }> = [
+  // "May already be sent" first: its sentence also says the picture is not
+  // at the prompt, which the rules after it read.
+  { test: (n) => n.includes(MAY_BE_SENT_MARK), words: (n) => ({ text: TOAST_WORDS.mayBeSent, hint: [TOAST_WORDS.lookFor, { code: TOAST_WORDS.imageMark }, TOAST_WORDS.orElse, { kbd: pasteKeyIn(n) }] }) },
+  { test: (n) => n === PASTE_NOTES['not-available'], words: () => ({ text: TOAST_WORDS.pasteNotAvailable }) },
+  {
+    test: (n) => n.startsWith(NOT_AVAILABLE_IN_TAB),
+    words: (n) => ({
+      text: TOAST_WORDS.pasteNotAvailable,
+      ...(/Press Check on the Machines page/.test(n) ? { hint: ['update helper'] } : /start this tab again/.test(n) ? { hint: ['restart tab'] } : {}),
+    }),
+  },
+  { test: (n) => n.startsWith('No image in clipboard'), words: () => ({ text: 'No image in clipboard', hint: ['copy an image'] }) },
+  { test: (n) => n.startsWith('Image too large'), words: (n) => { const max = /\(max (\d+) MB\)/.exec(n); return { text: 'Image too large', ...(max ? { hint: [`max ${max[1]} MB`] } : {}) } } },
+  { test: (n) => /did not show it/.test(n), words: (n) => ({ text: 'Image not shown', hint: pressKey(n) }) },
+  { test: (n) => n.startsWith('The picture is at the prompt and was not sent'), words: () => ({ text: 'Image not sent', hint: ['press ', { kbd: 'Enter' }] }) },
+  { test: (n) => n.startsWith('The session is asking a question'), words: () => ({ text: 'Image not sent', hint: ['question on screen'] }) },
+  { test: (n) => n.startsWith('The session was busy, so nothing was pasted'), words: (n) => ({ text: 'Not pasted: session busy', hint: pressKey(n) }) },
+  { test: (n) => /image paste key in the session/.test(n), words: () => ({ text: 'Image ready', hint: ['press paste key'] }) },
+  { test: (n) => /reads the clipboard with xclip/.test(n), words: () => ({ text: 'Clipboard tool missing', hint: ['install ', { code: 'xclip' }, ' / ', { code: 'wl-clipboard' }] }) },
+  { test: (n) => n.startsWith('This tab is not connected to its machine'), words: () => ({ text: 'Not pasted: not connected', hint: ['retry once back'] }) },
+  { test: (n) => /^The picture (could not be|was sent to the session's machine, but it could not be)/.test(n), words: () => ({ text: 'Image not pasted', hint: ['try again'] }) },
+  { test: (n) => n.startsWith('This session is not running'), words: () => ({ text: 'Not pasted: session not running' }) },
+  { test: (n) => n.startsWith('This terminal is not running'), words: () => ({ text: 'Terminal not running' }) },
+  { test: (n) => n.startsWith('Snap could not capture: there is no desktop'), words: () => ({ text: 'Snap: no desktop' }) },
+  { test: (n) => n.startsWith('Nothing to paste') && n !== 'Nothing to paste', words: () => ({ text: 'Nothing to paste', hint: ['no text copied'] }) },
+]
+
+/** A note given as a sentence, in the toast's words, with the sentence as
+ *  its title (NOTE_RULES); a note no rule reads is its own text. */
 export function wordsOfNote(note: string): ToastWords {
-  if (note.includes(MAY_BE_SENT_MARK)) {
-    return {
-      text: TOAST_WORDS.mayBeSent,
-      hint: [TOAST_WORDS.lookFor, { code: TOAST_WORDS.imageMark }, TOAST_WORDS.orElse, { kbd: pasteKeyIn(note) }],
+  for (const rule of NOTE_RULES) {
+    if (rule.test(note)) {
+      const words = rule.words(note)
+      return words.text === note ? words : { ...words, title: note }
     }
   }
-  if (note === PASTE_NOTES['not-available']) return { text: TOAST_WORDS.pasteNotAvailable }
   return { text: note }
 }
 

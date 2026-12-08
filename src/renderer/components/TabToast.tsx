@@ -322,7 +322,8 @@ export function TabToast({ sessionId }: { sessionId: string }) {
   }, [sessionId])
 
   const words = drawn ? wordsOf(drawn) : null
-  const title = words ? [words.text, hintText(words.hint)].filter(Boolean).join(' - ') : undefined
+  // A note given as a sentence keeps the sentence on its title (wordsOfNote).
+  const title = words ? words.title ?? [words.text, hintText(words.hint)].filter(Boolean).join(' - ') : undefined
 
   const onAction = (e: React.MouseEvent) => {
     e.stopPropagation()

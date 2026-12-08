@@ -86,7 +86,7 @@ const NOTES = {
 
 describe('the words of the approved mockup\'s NOTES table', () => {
   it('the paste notes main gives as sentences are read in the mockup\'s words, with its times', () => {
-    expect(wordsOfNote(PASTE_NOTES['not-available'])).toEqual({ text: NOTES.paste.text })
+    expect(wordsOfNote(PASTE_NOTES['not-available'])).toEqual({ text: NOTES.paste.text, title: PASTE_NOTES['not-available'] })
     const maybe = wordsOfNote(PASTE_MAY_BE_SENT_NOTE)
     expect(maybe.text).toBe(NOTES.maybe.text)
     expect(hintText(maybe.hint)).toBe(NOTES.maybe.hint)
@@ -102,6 +102,17 @@ describe('the words of the approved mockup\'s NOTES table', () => {
 
   it('any other note is shown as it was given', () => {
     expect(wordsOfNote('Nothing to paste')).toEqual({ text: 'Nothing to paste' })
+  })
+
+  // Review MAJOR (fix round 1): a sentence is drawn as its words, a state and
+  // at most three, and the sentence is the toast's title (every sentence:
+  // tab-toast-words.test.ts). Red with the toast drawing the sentence.
+  it('a sentence from main is drawn as its words, and the sentence is its title', () => {
+    render()
+    act(() => { st().show('s1', PASTE_NOTES.busy) })
+    expect(text()).toBe('Not pasted: session busy')
+    expect(hint()).toBe('press Alt+V')
+    expect(toastEl().getAttribute('title')).toBe(PASTE_NOTES.busy)
   })
 
   it.each(Object.entries(NOTES))('the toast draws "%s" as the mockup does', (key, n) => {
