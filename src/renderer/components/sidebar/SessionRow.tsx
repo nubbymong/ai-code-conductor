@@ -324,7 +324,7 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
           data-testid="drop-line"
           data-place={dropLine}
           className="cd-drop"
-          style={{ [dropLine === 'before' ? 'top' : 'bottom']: -3 }}
+          style={{ [dropLine === 'before' ? 'top' : 'bottom']: 0 }}
         />
       )}
     </button>
