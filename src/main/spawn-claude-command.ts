@@ -807,8 +807,8 @@ type PickerLaunchOptions = Pick<BuildClaudeLaunchCommandOptions, 'useResumePicke
  *  line: the full path of the node.exe the app found (windowsPickerNode),
  *  the program it starts; when there is none it can start, `skipped` is
  *  what the log says. Elsewhere `node`, which the session's own shell looks
- *  up. */
-function pickerNodeFor(opts: PickerLaunchOptions): { node: string | null; skipped: string | null } {
+ *  up. A direct start (claude-direct-launch.ts, #556) asks the same. */
+export function pickerNodeFor(opts: PickerLaunchOptions): { node: string | null; skipped: string | null } {
   if (opts.resumeUuid || !opts.useResumePicker || !opts.pickerScript) return { node: null, skipped: null }
   if ((opts.platform ?? process.platform) !== 'win32') return { node: 'node', skipped: null }
   const found = windowsPickerNode()
@@ -944,12 +944,13 @@ const PS_SINGLE_QUOTES = '\u0027\u2018\u2019\u201A\u201B'
 
 /** One argument of a Windows launch line: its text as PowerShell hands it on,
  *  and what of it was written outside single quotes. */
-interface LineWord { text: string; bare: string }
+export interface LineWord { text: string; bare: string }
 
 /** The arguments in `line`, a run of words this builder writes for
  *  PowerShell: each bare or single-quoted (a doubled delimiter inside quotes
- *  is one literal), separated by spaces. */
-function powerShellWords(line: string): LineWord[] {
+ *  is one literal), separated by spaces. A direct start (#556) reads the
+ *  app's own options back into arguments with it. */
+export function powerShellWords(line: string): LineWord[] {
   const words: LineWord[] = []
   let cur: LineWord | null = null
   let quote = false
