@@ -245,8 +245,18 @@ describe('switch on: an SSH Persistent tab', () => {
 })
 
 describe('a marked tab never starts on the usual path', () => {
+  // 2.1.3-beta.32 (lane L15; planning #566): another helper hash there no
+  // longer stops it with a step for the user: it waits while the app updates
+  // the helper (helper-update.test.ts), still never on the usual path.
+  it('another helper hash on its machine: no node-pty, no usual path; the tab waits for the update', () => {
+    forgetRemoteHelperTab('psr-marked')
+    plugIn(true, { ...MACHINE, helper: { ...MACHINE.helper, sha256: 'b'.repeat(64) } })
+    expect(spawnSsh('psr-marked', PERSISTENT, { configId: 'cfg-ubuntu', remoteVia: 'helper' })).toBeNull()
+    expect(logs.some((l) => l.includes('the usual SSH path'))).toBe(false)
+    expect(logs.some((l) => l.includes('psr-marked: waits while the session helper on'))).toBe(true)
+    forgetRemoteHelperTab('psr-marked')
+  })
   const cases: Array<[string, boolean, RemoteMachineRecord, string, string]> = [
-    ['another helper hash on its machine', true, { ...MACHINE, helper: { ...MACHINE.helper, sha256: 'b'.repeat(64) } }, ROUTE_WHY.oldHelper, MARKED_STEP.check],
     ['a failed Check', true, { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } }, ROUTE_WHY.notChecked, MARKED_STEP.check],
     ['the switch off', false, MACHINE, ROUTE_WHY.off, MARKED_STEP.switchOff],
   ]

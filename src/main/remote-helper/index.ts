@@ -83,6 +83,7 @@ import { HOST_LAUNCHABLE_STATES, joinNames, namedAccounts, notHeldName, sentence
 import { notifyRemoteSignInDone } from '../account-web/remote-sign-in-done'
 import { ACCOUNT_PROFILE_RE } from './scripts'
 import { listKept, machineSessions } from './kept'
+import { HelperUpdateWait, forgetHelperUpdateTab, sweepEarlierSoon, takeUsualPathAfterFailedUpdate, waitForHelperUpdate } from './helper-update'
 import type { HolderKind } from './scripts'
 import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-files'
 import type { RemoteSignalDeps } from './signals'
@@ -356,6 +357,7 @@ export function forgetRemoteHelperTab(sessionId: string, restart = false): void 
   heldAs.delete(sessionId)
   if (restart) return
   closedSignInTab(sessionId)
+  forgetHelperUpdateTab(sessionId)
   lastPath.delete(sessionId)
   todayTabs.delete(sessionId)
   restoredTabs.delete(sessionId)
@@ -456,8 +458,24 @@ export function remoteHelperFlowState(sessionId: string): RemoteHelperFlow | nul
   const started = startedThroughHelper.get(sessionId)
   if (!started) return null
   const did = keptOn.get(sessionId)
-  if (started instanceof NoticePty) return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), nothing: true }
+  // 2.1.3-beta.32 (lane L15): a tab waiting for its machine's helper update has started nothing yet either.
+  if (started instanceof NoticePty || started instanceof HelperUpdateWait) return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), nothing: true }
   return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), ...heldAs.get(sessionId) }
+}
+
+/** 2.1.3-beta.32 (lane L15; planning #566): tab `sessionId` waits for the
+ *  update of machine `m`'s helper (helper-update.ts), through the helper as
+ *  far as the app's other parts can tell, with nothing started yet. */
+function helperUpdateWaitOf(win: OutputWindow, d: RemoteHelperDeps, sessionId: string, m: RemoteMachineRecord, opts: { usualPath: boolean; cols: number; rows: number }): IPty {
+  const wait = waitForHelperUpdate(win, { machines: d.machines, bundledSha256: d.bundledSha256, log: d.log }, sessionId, m, opts)
+  startedThroughHelper.set(sessionId, wait)
+  const kill = wait.kill.bind(wait)
+  wait.kill = () => {
+    if (startedThroughHelper.get(sessionId) === wait) startedThroughHelper.delete(sessionId)
+    kill()
+  }
+  if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, remoteHelperFlowState(sessionId))
+  return wait
 }
 
 /** 2.1.3-beta.26 (planning #485, review fix round): the flow state of a tab
@@ -835,12 +853,20 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       helperOnly,
       // 2.1.3-beta.26 (planning #487): a saved password signs in through the app's askpass.
       ...passwordSignInOf(d, ssh),
+      // 2.1.3-beta.32 (lane L15; planning #566): its machine's helper update
+      // failed for its last start, and it has the usual path: it takes it.
+      ...(takeUsualPathAfterFailedUpdate(sessionId) ? { otherHelperFailed: true as const } : {}),
     })
   } catch (err) {
     return cannotTake(`the session helper's records could not be read (${(err as Error).message})`, HELPER_ONLY_STEP.notChecked)
   }
   if (route.via === 'nothing') return startsNothing(route)
   if (route.via === 'today') return usualPath(route.why)
+  // 2.1.3-beta.32 (lane L15; planning #566): another helper file there. The
+  // tab waits while the app installs this build's, with no user step, then
+  // starts again by its own Restart (helper-update.ts), which attaches a kept
+  // session again; a tab with the usual path takes it if the update fails.
+  if (route.otherHelper) return helperUpdateWaitOf(win, d, sessionId, route.machine, { usualPath: !marked && !helperOnly, cols, rows })
   const m = route.machine
   // 2.1.3-beta.26 (planning #487): a tab the user opens (or re-attaches) may
   // ask them for a key passphrase or a password; a tab a restore brought back
@@ -1015,6 +1041,9 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     if (!over) noteShown()
     over = true
     if (openTabs.get(sessionId) === pty) openTabs.delete(sessionId)
+    // 2.1.3-beta.32 (lane L15; planning #566): a session there ended, so an
+    // earlier helper copy kept for it may go now (no user step).
+    sweepEarlierSoon(d, m.did)
   })
   // A Restart or a close: its late output never reaches the tab's next terminal.
   const kill = pty.kill.bind(pty)
@@ -1858,6 +1887,8 @@ export async function endRemoteSession(did: string, sid: string): Promise<Remote
   const driver = RemoteDriver.forEnd({ appPtyId: rec.label, machine: m, installId: d.machines.installId(), runner: d.runner, log: d.log, ...(d.signals ? { signals: d.signals } : {}) })
   const r = await driver.endKept(rec)
   d.log(`[remote-helper] ${sid}: ${r.ok ? 'ended' : `not ended (${r.why})`} on ${m.host} from the Machines page`)
+  // 2.1.3-beta.32 (lane L15): an earlier helper copy kept for it may go now.
+  if (r.ok) sweepEarlierSoon(d, m.did)
   return r.ok ? { ok: true, message: `Ended the session on ${machineName(m)}.` } : { ok: false, message: `The session on ${machineName(m)} was not ended: ${r.why}.` }
 }
 

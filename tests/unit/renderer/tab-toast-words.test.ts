@@ -208,7 +208,7 @@ describe('every sentence the paste hint store is handed is a state and at most t
     const block = /export const ROUTE_WHY = \{([\s\S]*?)\n\}/.exec(src)![1]
     const whys = Object.fromEntries(Array.from(block.matchAll(/^\s*(\w+): '((?:[^'\\]|\\.)*)'/gm), (m) => [m[1], unquote(m[2])]))
     expect(Object.keys(whys).length).toBeGreaterThanOrEqual(10)
-    const hintOf: Record<string, string> = { off: 'helper switch off', sessionUnderTmux: 'End to move', restoredUnmarked: 'End to move', configUnderTmux: 'End to move', cleanUpUnknown: 'press Check', oldHelper: 'press Check' }
+    const hintOf: Record<string, string> = { off: 'helper switch off', sessionUnderTmux: 'End to move', restoredUnmarked: 'End to move', configUnderTmux: 'End to move', cleanUpUnknown: 'press Check' }
     for (const [name, why] of Object.entries(whys)) {
       const note = usualPathNoteOf(why)
       const w = wordsOfNote(note)

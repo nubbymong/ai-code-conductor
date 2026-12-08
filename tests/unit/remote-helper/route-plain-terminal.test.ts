@@ -176,7 +176,8 @@ describe('route: a plain terminal goes through the session helper, never kept', 
     ['a machine not added', { machine: undefined }, ROUTE_WHY.notAdded],
     ['a machine not checked', { machine: { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } } }, ROUTE_WHY.notChecked],
     ['no helper for its architecture', { bundledSha256: () => null }, ROUTE_WHY.noHelper],
-    ['another helper there', { machine: { ...MACHINE, helper: { ...MACHINE.helper, sha256: 'b'.repeat(64) } } }, ROUTE_WHY.oldHelper],
+    // 2.1.3-beta.32 (lane L15; planning #566): only once the app's own update of it failed.
+    ['another helper there, its update failed', { machine: { ...MACHINE, helper: { ...MACHINE.helper, sha256: 'b'.repeat(64) } }, otherHelperFailed: true }, ROUTE_WHY.oldHelper],
   ]
   for (const [name, over, why] of usual) {
     it(`${name}: the usual path, saying why`, () => {

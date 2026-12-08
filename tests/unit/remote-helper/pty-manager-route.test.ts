@@ -178,8 +178,26 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
     ['a password sign-in, with no password sign-in plugged in', { ...SSH_TAB, password: 'pw' }, true, MACHINE, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
     ['a machine not added', SSH_TAB, true, null, ROUTE_WHY.notAdded],
     ['a machine not checked', SSH_TAB, true, { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } }, ROUTE_WHY.notChecked],
-    ['a machine with another helper', SSH_TAB, true, { ...MACHINE, helper: { ...MACHINE.helper, sha256: 'b'.repeat(64) } }, ROUTE_WHY.oldHelper],
   ]
+
+  // 2.1.3-beta.32 (lane L15; planning #566): a machine with another helper
+  // is updated by the tab's start first; only once that update failed does
+  // the tab take the usual path, with node-pty's call as with no helper.
+  it('a machine with another helper: the tab waits for its update (no node-pty); once it failed, node-pty gets the same file, argv and options, and the log says why', async () => {
+    forgetRemoteHelperTab('route-other')
+    setRemoteHelperDeps(null)
+    const before = spawnSsh('route-other', SSH_TAB)
+    expect(before).not.toBeNull()
+    plugIn(true, { ...MACHINE, helper: { ...MACHINE.helper, sha256: 'b'.repeat(64) } })
+    expect(spawnSsh('route-other', SSH_TAB)).toBeNull()
+    expect(logs.some((l) => l.includes('route-other: waits while the session helper on'))).toBe(true)
+    // This stub machine list has no update: it ends as a failure.
+    await new Promise((r) => setTimeout(r, 0))
+    killPty('route-other')
+    expect(spawnSsh('route-other', SSH_TAB)).toEqual(before)
+    expect(logs).toContain(`[remote-helper] route-other: the usual SSH path, because ${ROUTE_WHY.oldHelper}`)
+    forgetRemoteHelperTab('route-other')
+  })
 
   for (const [name, tab, switchOn, machine, why] of cases) {
     it(`${name}: node-pty gets the same file, argv and options as with no remote helper, and the log says why`, () => {

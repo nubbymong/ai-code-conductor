@@ -289,6 +289,8 @@ export const IPC = {
   MACHINES_REMOTE_ACCOUNT_SIGN_OUT: 'machines:remote:accountSignOut',   // (req: HostSignOutRequest) -> HostSignOutResult
   MACHINES_REMOTE_ACCOUNTS_CHANGED: 'machines:remote:accountsChanged',  // main -> renderer: HostMachineAccounts
   REMOTE_ACCOUNT_NOTICE: 'remote:accountNotice',                        // main -> renderer: HostAccountNotice
+  // 2.1.3-beta.32 (lane L15; planning #566): a tab's session helper update, one channel (not suffixed).
+  REMOTE_HELPER_UPDATE: 'remote:helperUpdate',                          // main -> renderer: HelperUpdateNotice (shared/helper-update.ts)
   // Round 2 (R1): Adopt, the user's own choice to make folders that read as another computer's this computer's again.
   MACHINES_REMOTE_ACCOUNTS_ADOPT: 'machines:remote:accountsAdopt',      // (req: HostAdoptRequest) -> HostAdoptResult
   // 2.1.3-beta.26 (planning #487): a key passphrase or a password the user types for the session helper's

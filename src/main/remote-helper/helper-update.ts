@@ -1,0 +1,197 @@
+/**
+ * 2.1.3-beta.32 (lane L15; planning #566, the automatic slice of #532): the
+ * session helper update a tab's first connection runs, with no user step.
+ *
+ * The owner: "this isnt a very intutive way of interacting - the user
+ * shouldnt have to deal with this"; "if the helper needs upgrading it should
+ * happen seamlessly"; "clicking check to repair it doesnt make sense - this
+ * should happen automatically".
+ *
+ * A tab the route sends through the helper on a machine whose helper file is
+ * not this build's (route.ts Route `otherHelper`) gets a quiet terminal that
+ * shows nothing and waits (HelperUpdateWait), while the Check's own install
+ * runs there (machines.ts updateHelper: the same probe, hash check, commit,
+ * self-test and sweep). One update per machine at a time: a second tab there
+ * waits on the first one's. It is bounded (UPDATE_WAIT_MS). Then main tells
+ * the renderer (IPC REMOTE_HELPER_UPDATE) and the tab starts again by its own
+ * Restart, the path a manual Check and Restart took: spawn, route, and a kept
+ * tab attached to its session again. A failure says a state and one reason
+ * line, with Retry (the tab's Restart, which runs the update again: a machine
+ * that could not be reached is tried again on its next connection, never in
+ * a loop). A tab with the usual SSH path that is not kept takes that path
+ * instead, as before the update ran by itself, and says why there.
+ *
+ * The earlier helper copy a kept session still used stays (the sweep keeps
+ * any copy a kept session's files name); the end of a session there sweeps
+ * again (sweepEarlierSoon), so the copy goes once its last session ends.
+ */
+import type { IDisposable, IEvent, IPty } from 'node-pty'
+import { IPC } from '../../shared/ipc-channels'
+import type { HelperUpdateNotice } from '../../shared/helper-update'
+import type { HelperUpdateResult, RemoteMachineRecord, RemoteMachines } from './machines'
+
+/** The longest a tab waits for its machine's update: as long as the Check
+ *  door gives a Check (ipc/remote-machines-handlers.ts REMOTE_ACTION_TIMEOUT_MS). */
+export const UPDATE_WAIT_MS = 300_000
+
+/** How long after a session there ends its earlier copies are swept: its
+ *  holder's record goes first (the sweep's list mode drops a gone one). */
+export const SWEEP_AFTER_END_MS = 5_000
+
+export interface HelperUpdateDeps {
+  machines: Pick<RemoteMachines, 'updateHelper' | 'sweepEarlier' | 'get'>
+  bundledSha256: (m: RemoteMachineRecord) => string | null
+  log: (line: string) => void
+}
+
+/** Where a notice goes: the app's window, while it is open. */
+export interface NoticeWindow {
+  isDestroyed(): boolean
+  webContents: { send(channel: string, ...args: unknown[]): void }
+}
+
+/** Each machine's update running, by its id. */
+const running = new Map<string, Promise<HelperUpdateResult>>()
+
+/** The update of machine `did`'s helper: the one already running there, or a
+ *  new one; bounded by `waitMs`. Never throws. */
+export function updateHelperOnce(d: HelperUpdateDeps, did: string, waitMs: number = UPDATE_WAIT_MS): Promise<HelperUpdateResult> {
+  const now = running.get(did)
+  if (now) return now
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const bounded = new Promise<HelperUpdateResult>((resolve) => {
+    timer = setTimeout(() => resolve({ ok: false, code: 'no-answer' }), waitMs)
+  })
+  const run = Promise.race([
+    // A machine list with no update, or one that throws at once, ends as No answer too.
+    Promise.resolve().then(() => d.machines.updateHelper(did, (m) => d.bundledSha256(m))).catch((err: unknown): HelperUpdateResult => {
+      d.log(`[remote-helper] ${did.slice(0, 8)}: its helper update stopped (${(err as Error)?.message ?? err})`)
+      return { ok: false, code: 'no-answer' }
+    }),
+    bounded,
+  ]).finally(() => {
+    if (timer) clearTimeout(timer)
+    if (running.get(did) === run) running.delete(did)
+  })
+  running.set(did, run)
+  return run
+}
+
+/** Whether an update of machine `did` runs now (for tests and the log). */
+export function helperUpdateRunning(did: string): boolean {
+  return running.has(did)
+}
+
+const sweeps = new Map<string, ReturnType<typeof setTimeout>>()
+
+/** After a session on machine `did` ended: its earlier helper copies are
+ *  swept once, a moment later, where its record says one was kept. */
+export function sweepEarlierSoon(d: Pick<HelperUpdateDeps, 'machines' | 'log'>, did: string, afterMs: number = SWEEP_AFTER_END_MS): void {
+  let m: RemoteMachineRecord | undefined
+  try { m = d.machines.get(did) } catch { m = undefined }
+  if (!m?.earlierKept || sweeps.has(did)) return
+  const t = setTimeout(() => {
+    sweeps.delete(did)
+    void d.machines.sweepEarlier(did).then(
+      (r) => { if (r.swept) d.log(`[remote-helper] ${did.slice(0, 8)}: swept its earlier helper copies after a session there ended; ${r.kept} kept`) },
+      (err: unknown) => { d.log(`[remote-helper] ${did.slice(0, 8)}: its earlier helper copies were not swept (${(err as Error)?.message ?? err})`) },
+    )
+  }, afterMs)
+  t.unref?.()
+  sweeps.set(did, t)
+}
+
+/** Tabs that take the usual path at their next start, their update having failed. */
+const usualNext = new Set<string>()
+
+/** Whether tab `sessionId`'s next start takes the usual path (once). */
+export function takeUsualPathAfterFailedUpdate(sessionId: string): boolean {
+  return usualNext.delete(sessionId)
+}
+
+/** A closed tab is forgotten. */
+export function forgetHelperUpdateTab(sessionId: string): void {
+  usualNext.delete(sessionId)
+}
+
+/** Every timer and run forgotten (tests). */
+export function resetHelperUpdates(): void {
+  running.clear()
+  for (const t of sweeps.values()) clearTimeout(t)
+  sweeps.clear()
+  usualNext.clear()
+}
+
+class Emitter<T> {
+  private listeners: Array<(e: T) => void> = []
+  readonly event: IEvent<T> = (listener: (e: T) => unknown): IDisposable => {
+    const fn = (e: T) => { listener(e) }
+    this.listeners.push(fn)
+    return { dispose: () => { this.listeners = this.listeners.filter((l) => l !== fn) } }
+  }
+  fire(e: T): void {
+    for (const l of [...this.listeners]) {
+      try { l(e) } catch { /* a listener's throw is its own */ }
+    }
+  }
+}
+
+/** A tab's terminal while its machine's helper updates: it shows nothing
+ *  (the renderer holds the screen back and says the state) and ends only
+ *  when killed: by the tab's Restart once the update is done, or a close. */
+export class HelperUpdateWait implements IPty {
+  readonly pid = 0
+  readonly process = 'ssh'
+  handleFlowControl = false
+  private readonly data = new Emitter<string>()
+  private readonly exit = new Emitter<{ exitCode: number; signal?: number }>()
+  private over = false
+  constructor(public cols: number, public rows: number) {}
+  get onData(): IEvent<string> { return this.data.event }
+  get onExit(): IEvent<{ exitCode: number; signal?: number }> { return this.exit.event }
+  get ended(): boolean { return this.over }
+  write(): void { /* nothing runs yet */ }
+  resize(cols: number, rows: number): void { this.cols = cols; this.rows = rows }
+  clear(): void { /* nothing shown */ }
+  pause(): void { /* nothing flows */ }
+  resume(): void { /* nothing flows */ }
+  kill(): void {
+    if (this.over) return
+    this.over = true
+    this.exit.fire({ exitCode: 0 })
+  }
+}
+
+/**
+ * Tab `sessionId` waits for machine `m`'s helper update. `usualPath`: the tab
+ * is neither kept by the helper nor helper-only, so a failed update sends it
+ * the usual way at its next start. The renderer hears `updating` now, then
+ * `updated` (it restarts the tab), `failed` (Helper update failed, Retry) or
+ * `usual-path` (it restarts the tab, which takes the usual path).
+ */
+export function waitForHelperUpdate(win: NoticeWindow, d: HelperUpdateDeps, sessionId: string, m: RemoteMachineRecord, opts: { usualPath: boolean; cols: number; rows: number }): HelperUpdateWait {
+  const wait = new HelperUpdateWait(opts.cols, opts.rows)
+  const send = (n: HelperUpdateNotice): void => {
+    if (!win.isDestroyed()) win.webContents.send(IPC.REMOTE_HELPER_UPDATE, n)
+  }
+  d.log(`[remote-helper] ${sessionId}: waits while the session helper on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}) is updated to this build's`)
+  send({ sessionId, state: 'updating' })
+  void updateHelperOnce(d, m.did).then((r) => {
+    if (wait.ended) return
+    if (r.ok) {
+      d.log(`[remote-helper] ${sessionId}: the session helper there is this build's now; the tab starts again`)
+      send({ sessionId, state: 'updated' })
+      return
+    }
+    const why = r.unreachable ? 'not reachable' : r.code ?? r.data ?? 'no reason read'
+    if (opts.usualPath) {
+      usualNext.add(sessionId)
+      d.log(`[remote-helper] ${sessionId}: the helper update there failed (${why}); the tab starts again on the usual SSH path`)
+      send({ sessionId, state: 'usual-path' })
+      return
+    }
+    d.log(`[remote-helper] ${sessionId}: the helper update there failed (${why}); the tab waits for Retry`)
+    send({ sessionId, state: 'failed', ...(r.code ? { code: r.code } : {}), ...(r.data ? { data: r.data } : {}), ...(r.unreachable ? { unreachable: true as const } : {}) })
+  })
+  return wait
+}
