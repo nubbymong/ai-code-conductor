@@ -127,7 +127,9 @@
  *      one on a PowerShell start, the control that the check sees one);
  *      the run's own argument list and folder (F6: one list for every start,
  *      whichever way, each of the app's options a single argument); a
- *      SessionStart hook event reaching the app; and the time from the press
+ *      SessionStart hook (held with its hooks through the holder: run, and its
+ *      event reaching the app; otherwise the hooks gateway's http hook, which
+ *      the fake CLI is given and does not send); and the time from the press
  *      to the run's first ready screen (F5, the median of five each way).
  *      The app's screens no longer give agent templates (#443 retired them),
  *      so F6's templates are proved by claude-direct-launch*.test.ts (the
@@ -2003,7 +2005,7 @@ let directLog = ''
 /** The data folders of the row's apps, for the clean-up. */
 const directDataDirs: string[] = []
 
-type DirectRecord = { t: string; at: number; pid: number; session: string; args?: unknown; cwd?: unknown; event?: unknown; code?: unknown }
+type DirectRecord = { t: string; at: number; pid: number; session: string; args?: unknown; cwd?: unknown; event?: unknown; code?: unknown; type?: unknown }
 
 /** The fake CLI's records (one JSON object a line), in order. */
 function directRecords(): DirectRecord[] {
@@ -2100,11 +2102,12 @@ const directOptions = (args: unknown): string[] => {
 
 type DirectStart = {
   i: number; want: 'direct' | 'powershell'; way: string | null; why: string | null; pid: number | null; args: string[]; cwd: string | null
-  startMs: number | null; firstScreenMs: number | null; above: string[] | null; powershellAbove: boolean | null; hookArrived: boolean; hookCode: string | null
+  startMs: number | null; firstScreenMs: number | null; above: string[] | null; powershellAbove: boolean | null; hookArrived: boolean; hookAs: string | null
 }
 
-/** One start of tab `id`, pressed at `pressed` (main's lines from `from` on): which way main says it went, the fake CLI's run, what is above it, its hook, and its times. */
-async function directStartOf(page: Page, id: string, i: number, from: number, pressed: number, want: DirectStart['want']): Promise<DirectStart> {
+/** One start of tab `id`, pressed at `pressed` (main's lines from `from` on): which way main says it went, the fake CLI's run, what is above it, its hook, and its times.
+ *  `holderHooks`: its hooks go through the session helper's holder, as commands the fake CLI runs; otherwise they are the hooks gateway's (http), which the fake CLI is given and does not send. */
+async function directStartOf(page: Page, id: string, i: number, from: number, pressed: number, want: DirectStart['want'], holderHooks: boolean): Promise<DirectStart> {
   const wayRe = new RegExp(`\\[pty-manager\\] Claude ${escape(id)} starts (directly, with no PowerShell under the tab|through PowerShell: (.*))$`)
   const way = await directLine(wayRe, from, 30_000)
   let rec: DirectRecord | undefined
@@ -2114,8 +2117,14 @@ async function directStartOf(page: Page, id: string, i: number, from: number, pr
   }
   const readyAt = rec ? await directReady(page, id, rec.session.slice(0, 8), 60_000) : null
   const above = rec ? directAbove(rec.pid, directApp!.app.process().pid ?? -1) : null
-  const hookArrived = await directHookArrived(page, id, pressed, 30_000)
-  const hook = rec ? directRecords().find((r) => r.t === 'hook' && r.pid === rec!.pid && r.event === 'SessionStart') : undefined
+  // Its SessionStart hook as the fake CLI met it: run (a command), or given and not run (http).
+  let hook: DirectRecord | undefined
+  for (const until = Date.now() + 15_000; rec && !hook && Date.now() < until;) {
+    hook = directRecords().find((r) => (r.t === 'hook' || r.t === 'hook-skipped') && r.pid === rec!.pid && r.event === 'SessionStart')
+    if (!hook) await sleep(100)
+  }
+  // The event reaching the app: only a hook the fake CLI runs sends one.
+  const hookArrived = holderHooks ? await directHookArrived(page, id, pressed, 30_000) : false
   return {
     i, want,
     way: way ? (way[1].startsWith('directly') ? 'direct' : 'powershell') : null,
@@ -2128,7 +2137,7 @@ async function directStartOf(page: Page, id: string, i: number, from: number, pr
     above,
     powershellAbove: above === null ? null : above.includes('powershell.exe'),
     hookArrived,
-    hookCode: hook ? String(hook.code) : null,
+    hookAs: hook ? (hook.t === 'hook' ? `ran ${String(hook.code)}` : `given ${String(hook.type)}`) : null,
   }
 }
 
@@ -2187,13 +2196,16 @@ async function directPhase(held: boolean): Promise<void> {
   let pressed = Date.now()
   const id = await launchConfig(page, DIRECT.label)
   reading.tab = id
-  starts.push(await directStartOf(page, id, 0, from, pressed, 'direct'))
+  let holderHooks = false
   if (held) {
     const route = await directLine(new RegExp(`\\[session-helper\\] ${escape(id)}: (its hook events go through its holder|its hooks stay on the hooks gateway, because|started the usual way, because)`), 0, 30_000)
     reading.route = route?.[0] ?? null
     expect(route, 'no line from main says how the tab started').not.toBeNull()
     expect(route![1], `the tab is not held by the session helper: ${route![0]}`).not.toMatch(/^started the usual way/)
+    holderHooks = route![1] === 'its hook events go through its holder'
   }
+  reading.hooks = holderHooks ? 'holder' : 'gateway'
+  starts.push(await directStartOf(page, id, 0, from, pressed, 'direct', holderHooks))
   for (let i = 1; i <= 2 * DIRECT_STARTS; i++) {
     if (i === DIRECT_STARTS + 1) await directSwitch(page, true)
     await openSession(page, DIRECT.label)
@@ -2202,7 +2214,7 @@ async function directPhase(held: boolean): Promise<void> {
     from = directLines.length
     pressed = Date.now()
     await restart.click()
-    starts.push(await directStartOf(page, id, i, from, pressed, i <= DIRECT_STARTS ? 'direct' : 'powershell'))
+    starts.push(await directStartOf(page, id, i, from, pressed, i <= DIRECT_STARTS ? 'direct' : 'powershell', holderHooks))
   }
   await openSession(page, DIRECT.label)
   await closeTab(page, DIRECT.label, false)
@@ -2215,8 +2227,9 @@ async function directPhase(held: boolean): Promise<void> {
     phase,
     install: 'fake CLI as a native claude.exe',
     profile: reading.profile,
-    // Each start: d (direct) or p (PowerShell) as main said, then what was above the run up to the app (F4), the press to its first screen (F5), and whether its SessionStart hook reached the app.
-    starts: starts.map((s) => `${s.i}:${s.way === 'direct' ? 'd' : s.way === 'powershell' ? 'p' : '?'}:[${(s.above ?? ['?']).join('>')}]:${s.firstScreenMs ?? '?'}ms:${s.hookArrived ? 'hook' : 'no-hook'}`).join(' '),
+    hooks: reading.hooks,
+    // Each start: d (direct) or p (PowerShell) as main said, then what was above the run up to the app (F4), the press to its first screen (F5), its SessionStart hook as the fake CLI met it, and +app when the event reached the app.
+    starts: starts.map((s) => `${s.i}:${s.way === 'direct' ? 'd' : s.way === 'powershell' ? 'p' : '?'}:[${(s.above ?? ['?']).join('>')}]:${s.firstScreenMs ?? '?'}ms:${s.hookAs ?? 'no hook'}${s.hookArrived ? '+app' : ''}`).join(' '),
     firstStartWhy: starts[0].why,
     // F5: the median time from the press to the first screen, five restarts each way.
     firstScreenMedianMs: { direct: directMedian(directOnes.map((s) => s.firstScreenMs)), powershell: directMedian(viaShell.map((s) => s.firstScreenMs)) },
@@ -2229,13 +2242,16 @@ async function directPhase(held: boolean): Promise<void> {
   reading.summary = summary
   console.log(`DIRECT-START ${JSON.stringify(summary)}`)
 
+  expect(reading.profile, 'main said nothing of the PowerShell profile within 60 s of its start').not.toBeNull()
   // The first start may come before the profile's reading (it is said, and then it is PowerShell's); every restart after it is read.
   if (starts[0].way !== 'direct') expect(starts[0].why, `the first start went through PowerShell: ${starts[0].why ?? 'no line'}`).toBe('the PowerShell profile has not been read yet')
   for (const s of starts) {
     const as = s.i === 0 ? 'the launch' : `restart ${s.i}`
     expect(s.pid, `${phase}, ${as}: no run of the fake CLI started`).not.toBeNull()
     expect(s.firstScreenMs, `${phase}, ${as}: the fake CLI's ready prompt did not show`).not.toBeNull()
-    expect(s.hookArrived, `${phase}, ${as}: no SessionStart hook event reached the app`).toBe(true)
+    // Its SessionStart hook: the holder's, run and its event at the app; or the hooks gateway's, given to the run (the fake CLI sends no http hook).
+    if (holderHooks) expect(s.hookArrived, `${phase}, ${as}: no SessionStart hook event reached the app through its holder (${s.hookAs ?? 'no hook'})`).toBe(true)
+    else expect(s.hookAs, `${phase}, ${as}: the run was not given the hooks gateway's SessionStart hook`).toBe('given http')
     expect(s.cwd?.toLowerCase(), `${phase}, ${as}: the run's folder`).toBe(directFolder.toLowerCase())
     expect(s.args, `${phase}, ${as}: the run's own argument list differs from the launch's`).toEqual(starts[0].args)
     if (s.i === 0 && s.way !== 'direct') continue
