@@ -83,7 +83,7 @@ import { HOST_LAUNCHABLE_STATES, joinNames, namedAccounts, notHeldName, sentence
 import { notifyRemoteSignInDone } from '../account-web/remote-sign-in-done'
 import { ACCOUNT_PROFILE_RE } from './scripts'
 import { listKept, machineSessions } from './kept'
-import { HelperUpdateWait, forgetHelperUpdateTab, sweepEarlierSoon, takeUsualPathAfterFailedUpdate, waitForHelperUpdate } from './helper-update'
+import { HelperUpdateWait, forgetHelperUpdateTab, sweepEarlierSoon, takeRetryPress, takeUsualPathAfterFailedUpdate, updateFailedLately, waitForHelperUpdate } from './helper-update'
 import type { HolderKind } from './scripts'
 import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-files'
 import type { RemoteSignalDeps } from './signals'
@@ -162,6 +162,13 @@ function passwordSignInOf(d: RemoteHelperDeps, ssh: Pick<SSHOptions, 'host' | 'p
  *  for a key passphrase or a password for a while (askpass.ts asking). */
 function askingOn(d: RemoteHelperDeps, m: Pick<SshTarget, 'host' | 'port' | 'user'>): void {
   try { d.runner.signIn?.asking?.({ host: m.host, port: m.port, user: m.user }) } catch { /* it asks nothing */ }
+}
+
+/** 2.1.3-beta.32 (lane L15 review, MAJOR): Retry after a helper update
+ *  failed is the user's own press, as Check is (machines.ts check): a saved
+ *  password the machine refused is tried again, and its ssh may ask them. */
+function retryPressOn(d: RemoteHelperDeps, m: Pick<SshTarget, 'host' | 'port' | 'user'>): void {
+  try { d.runner.signIn?.retry({ host: m.host, port: m.port, user: m.user }) } catch { /* it asks nothing */ }
 }
 
 export function setRemoteHelperDeps(d: RemoteHelperDeps | null): void {
@@ -467,7 +474,12 @@ export function remoteHelperFlowState(sessionId: string): RemoteHelperFlow | nul
  *  update of machine `m`'s helper (helper-update.ts), through the helper as
  *  far as the app's other parts can tell, with nothing started yet. */
 function helperUpdateWaitOf(win: OutputWindow, d: RemoteHelperDeps, sessionId: string, m: RemoteMachineRecord, opts: { usualPath: boolean; cols: number; rows: number }): IPty {
-  const wait = waitForHelperUpdate(win, { machines: d.machines, bundledSha256: d.bundledSha256, log: d.log }, sessionId, m, opts)
+  // An update that put this build's helper there reads the machine's
+  // accounts again, as a Check that passed does (remote-machines-handlers.ts).
+  const onInstalled = (did: string): void => {
+    void readRemoteAccounts([did]).catch((err: Error) => d.log(`[remote-helper] ${did.slice(0, 8)}: the accounts after a helper update were not read (${err.message})`))
+  }
+  const wait = waitForHelperUpdate(win, { machines: d.machines, bundledSha256: d.bundledSha256, log: d.log, onInstalled }, sessionId, m, opts)
   startedThroughHelper.set(sessionId, wait)
   const kill = wait.kill.bind(wait)
   wait.kill = () => {
@@ -821,6 +833,10 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     // switch was off stays there when it is turned on.
     return r.via === 'nothing' ? startsNothing(r) : usualPath(ROUTE_WHY.off)
   }
+  // 2.1.3-beta.32 (lane L15): read once for this start. Its update failed
+  // for its last start (it takes the usual path now), or it is Retry.
+  const usualAfterFailedUpdate = takeUsualPathAfterFailedUpdate(sessionId)
+  const retryPress = takeRetryPress(sessionId)
   let route: Route
   try {
     const machine = d.machines.findByTarget(ssh)
@@ -855,7 +871,10 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       ...passwordSignInOf(d, ssh),
       // 2.1.3-beta.32 (lane L15; planning #566): its machine's helper update
       // failed for its last start, and it has the usual path: it takes it.
-      ...(takeUsualPathAfterFailedUpdate(sessionId) ? { otherHelperFailed: true as const } : {}),
+      // Lane L15 review (MINOR): so does a tab with the usual path started
+      // within UPDATE_FAILED_HOLD_MS of a failed update there, with no new
+      // attempt; a kept or helper-only tab still tries (and shows Retry).
+      ...(usualAfterFailedUpdate || (machine !== undefined && !marked && !helperOnly && updateFailedLately(machine.did)) ? { otherHelperFailed: true as const } : {}),
     })
   } catch (err) {
     return cannotTake(`the session helper's records could not be read (${(err as Error).message})`, HELPER_ONLY_STEP.notChecked)
@@ -866,7 +885,15 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   // tab waits while the app installs this build's, with no user step, then
   // starts again by its own Restart (helper-update.ts), which attaches a kept
   // session again; a tab with the usual path takes it if the update fails.
-  if (route.otherHelper) return helperUpdateWaitOf(win, d, sessionId, route.machine, { usualPath: !marked && !helperOnly, cols, rows })
+  if (route.otherHelper) {
+    // Lane L15 review (MAJOR): the update's ssh may ask for a key passphrase
+    // or a password as the tab's own start would (below): Retry is the
+    // user's press (as Check), a tab the user opens (or re-attaches) opens
+    // the asking window, and a restored one asks nothing.
+    if (retryPress) retryPressOn(d, route.machine)
+    else if (!restoredTabs.has(sessionId) || ssh.reconnect === true) askingOn(d, route.machine)
+    return helperUpdateWaitOf(win, d, sessionId, route.machine, { usualPath: !marked && !helperOnly, cols, rows })
+  }
   const m = route.machine
   // 2.1.3-beta.26 (planning #487): a tab the user opens (or re-attaches) may
   // ask them for a key passphrase or a password; a tab a restore brought back
@@ -1505,6 +1532,15 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
     return signInNotStarted(win, sessionId, `the session helper's records could not be read (${(err as Error).message})`, cols, rows)
   }
   if (route.via !== 'helper') return signInNotStarted(win, sessionId, route.why, cols, rows)
+  // 2.1.3-beta.32 (lane L15 review, MINOR): another helper file there. The
+  // sign-in waits for this build's, as any tab the helper takes does, then
+  // starts again by its own Restart; it never signs in through the earlier
+  // file the record names. The user opened it, so its update may ask them.
+  if (route.otherHelper) {
+    if (takeRetryPress(sessionId)) retryPressOn(d, route.machine)
+    else askingOn(d, route.machine)
+    return helperUpdateWaitOf(win, d, sessionId, route.machine, { usualPath: false, cols, rows })
+  }
   const m = route.machine
   askingOn(d, m)
   const providerId = options.provider ?? DEFAULT_PROVIDER_ID

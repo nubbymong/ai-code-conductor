@@ -1308,9 +1308,20 @@ interface ProvisionRefused { ok: false; message: string; unreachable?: true; see
 type Provisioned = { ok: true; record: RemoteMachineRecord; installed: boolean; swept: Swept } | ProvisionRefused
 
 /** 2.1.3-beta.32 (lane L15): a Check's run: its answer, the record it wrote
- *  (absent when nothing was written), and whether it put this build's
- *  helper there. */
-interface CheckRun { result: RemoteActionResult; record?: RemoteMachineRecord; installed?: boolean }
+ *  (absent when nothing was written), whether it put this build's helper
+ *  there, and, when it did not pass, why (`failure`: its detail, and whether
+ *  the machine could not be reached). */
+interface CheckRun { result: RemoteActionResult; record?: RemoteMachineRecord; installed?: boolean; failure?: { detail: string; unreachable?: true } }
+
+/** 2.1.3-beta.32 (lane L15 review, BLOCKER): what a helper update that did
+ *  not pass leaves of the record `cur`: all of it, its last Check's answer
+ *  included, so the route still sees a checked machine with another helper
+ *  (Route `otherHelper`) and the next connection, or Retry, runs the update
+ *  again; only when the machine last answered (`seen`) is new. A Check the
+ *  user pressed writes its own failure (checkBody), as before. */
+function keptAfterFailedUpdate(cur: RemoteMachineRecord, seen: ProvisionSeen | undefined): RemoteMachineRecord {
+  return seen ? { ...cur, seenAt: seen.at, ...(seen.release ? { release: seen.release } : {}) } : cur
+}
 
 /** 2.1.3-beta.32 (lane L15; planning #566): a helper update's answer
  *  (RemoteMachines.updateHelper): a state and its reason by the D57 codes
@@ -1387,6 +1398,10 @@ export class RemoteMachines {
   private busy = new Set<string>()
   /** 2.1.3-beta.32 (lane L15): each Check running, by `user@host:port`, for an update to wait on. */
   private checking = new Map<string, Promise<CheckRun>>()
+  /** 2.1.3-beta.32 (lane L15 review, MINOR): each sweep of earlier copies
+   *  running (sweepEarlier), by `user@host:port`, for an update to wait on
+   *  rather than fail as busy. */
+  private sweeping = new Map<string, Promise<unknown>>()
   /** 2.1.3-beta.32 (plan D41): the password typed at Connect, by
    *  `user@host:port`, while that machine's Add runs (machinePasswordFor). */
   private readonly adding = new Map<string, string>()
@@ -1712,10 +1727,11 @@ export class RemoteMachines {
 
   /** A Check of `m` (busy under `key` while it runs, which the caller has
    *  seen free): its answer, and the record it wrote (absent when the
-   *  bundle could not be read, and nothing was written). */
-  private checkNow(m: RemoteMachineRecord, key: string): Promise<CheckRun> {
+   *  bundle could not be read, and nothing was written). `auto`: a helper
+   *  update a tab's start runs (updateHelper), not the user's Check. */
+  private checkNow(m: RemoteMachineRecord, key: string, auto = false): Promise<CheckRun> {
     this.busy.add(key)
-    const run = this.checkBody(m, key).finally(() => {
+    const run = this.checkBody(m, key, auto).finally(() => {
       this.busy.delete(key)
       if (this.checking.get(key) === run) this.checking.delete(key)
     })
@@ -1723,7 +1739,7 @@ export class RemoteMachines {
     return run
   }
 
-  private async checkBody(m: RemoteMachineRecord, key: string): Promise<CheckRun> {
+  private async checkBody(m: RemoteMachineRecord, key: string, auto: boolean): Promise<CheckRun> {
     {
       const b = await this.deps.bundled()
       if (!b.ok) return { result: { ok: false, message: b.why } }
@@ -1739,14 +1755,26 @@ export class RemoteMachines {
       // A sweep that did not answer to its end (or did not run) leaves the
       // count as it was, and one more where this Check put a new helper there.
       const kept = !made.ok ? 0 : made.swept.answered ? made.swept.copies.kept.length : made.installed ? Math.max(1, cur.earlierKept ?? 0) : cur.earlierKept ?? 0
-      const record: RemoteMachineRecord = made.ok ? withEarlierKept(withConnectOf(namedRecord(made.record, cur), cur), kept) : withNameOf({
-        ...m,
-        ...(made.seen ? { seenAt: made.seen.at, ...(made.seen.release ? { release: made.seen.release } : {}) } : {}),
-        check: { at: this.now(), ok: false, detail: made.message, ...(made.unreachable ? { unreachable: true as const } : {}) },
-      }, cur)
+      // Why it did not pass, if it did not: its provision's refusal, or the
+      // self-test or check its record failed (made.record.check).
+      const failure = !made.ok
+        ? { detail: made.message, ...(made.unreachable ? { unreachable: true as const } : {}) }
+        : made.record.check.ok ? undefined : { detail: made.record.check.detail ?? '' }
+      // 2.1.3-beta.32 (lane L15 review, BLOCKER): a helper update that did
+      // not pass leaves the record as it was, its last Check's answer
+      // included (keptAfterFailedUpdate), so its tabs are sent to the update
+      // again at their next connection or Retry, never to "press Check".
+      const record: RemoteMachineRecord = auto && failure
+        ? keptAfterFailedUpdate(cur, made.ok ? (typeof made.record.seenAt === 'number' ? { at: made.record.seenAt, ...(made.record.release ? { release: made.record.release } : {}) } : undefined) : made.seen)
+        : made.ok ? withEarlierKept(withConnectOf(namedRecord(made.record, cur), cur), kept) : withNameOf({
+          ...m,
+          ...(made.seen ? { seenAt: made.seen.at, ...(made.seen.release ? { release: made.seen.release } : {}) } : {}),
+          check: { at: this.now(), ok: false, detail: made.message, ...(made.unreachable ? { unreachable: true as const } : {}) },
+        }, cur)
       f.machines = f.machines.map((x) => (x.did === m.did ? record : x))
       this.save(f)
-      this.deps.log(`[remote-helper] checked ${key} (${m.did.slice(0, 8)}): ${record.check.ok ? 'passed' : `failed: ${record.check.detail ?? ''}`}`)
+      if (auto && failure) this.deps.log(`[remote-helper] ${key} (${m.did.slice(0, 8)}): its helper update did not pass (${failure.detail}); its record and its last Check stand`)
+      else this.deps.log(`[remote-helper] checked ${key} (${m.did.slice(0, 8)}): ${record.check.ok ? 'passed' : `failed: ${record.check.detail ?? ''}`}`)
       // 2.1.3-beta.19 text smoke (#33): a Check that put this build's helper there says so.
       // 2.1.3-beta.24 (aicc_planning#442): and names each earlier copy it
       // removed there, and those it kept, whether or not it then passed;
@@ -1755,8 +1783,8 @@ export class RemoteMachines {
       const name = machineName(m)
       const sweptNote = made.ok ? sweptText(made.swept) : ''
       const installed = made.ok && made.installed
-      if (record.check.ok) return { result: { ok: true, message: `${installed ? `${name}: this build's session helper is installed there, and it passed its check.` : `${name} passed its check.`}${sweptNote}` }, record, installed }
-      return { result: { ok: false, message: `${name} did not pass its check: ${record.check.detail}${sweptNote ? `.${sweptNote}` : ''}` }, record, installed }
+      if (!failure) return { result: { ok: true, message: `${installed ? `${name}: this build's session helper is installed there, and it passed its check.` : `${name} passed its check.`}${sweptNote}` }, record, installed }
+      return { result: { ok: false, message: `${name} did not pass its check: ${failure.detail}${sweptNote ? `.${sweptNote}` : ''}` }, record, installed, failure }
     }
   }
 
@@ -1769,32 +1797,40 @@ export class RemoteMachines {
    * sweep as a Check, and nothing a Check does not do: not the user's own
    * retry of a refused saved password (that is the Check's press). One at a
    * time per machine: a Check already running there is waited for, and a
-   * record it left with this build's helper, checked, needs nothing more.
-   * The answer is a state and its reason, never a sentence for the user.
+   * record it left with this build's helper, checked, needs nothing more; so
+   * is a sweep of earlier copies running there (sweepEarlier). Only an Add
+   * or a Connect of that target answers busy. One that does not pass leaves
+   * the record as it was (checkBody, keptAfterFailedUpdate), so the next
+   * connection or Retry tries again. The answer is a state and its reason,
+   * never a sentence for the user.
    */
   async updateHelper(did: unknown, want: (m: RemoteMachineRecord) => string | null): Promise<HelperUpdateResult> {
     const first = typeof did === 'string' && DID_RE.test(did) ? this.get(did) : undefined
     if (!first) return { ok: false, code: 'machine-not-listed' }
     const key = `${first.user}@${first.host}:${first.port}`
-    const running = this.checking.get(key)
-    if (running) await running.catch(() => undefined)
+    // A Check or a sweep there, then any that started meanwhile (each ends:
+    // a sweep and a Check are bounded by their scripts' own timeouts).
+    for (let running = this.checking.get(key) ?? this.sweeping.get(key); running; running = this.checking.get(key) ?? this.sweeping.get(key)) {
+      await running.catch(() => undefined)
+    }
     const m = this.get(first.did)
     if (!m) return { ok: false, code: 'machine-not-listed' }
     if (m.check.ok && m.helper.sha256 === want(m)) return { ok: true, installed: false }
     if (this.busy.has(key)) return { ok: false, code: 'machine-busy' }
     let run: CheckRun
     try {
-      run = await this.checkNow(m, key)
+      run = await this.checkNow(m, key, true)
     } catch (err) {
       this.deps.log(`[remote-helper] ${key} (${m.did.slice(0, 8)}): its helper update stopped (${(err as Error).message})`)
       return { ok: false, data: reasonDataText((err as Error).message) }
     }
     const r = run.record
-    this.deps.log(`[remote-helper] ${key} (${m.did.slice(0, 8)}): its helper update by a tab's start ${r?.check.ok && r.helper.sha256 === want(r) ? (run.installed ? 'installed this build\'s helper' : 'found this build\'s helper') : 'failed'}`)
+    const passed = !!r && !run.failure && r.check.ok && r.helper.sha256 === want(r)
+    this.deps.log(`[remote-helper] ${key} (${m.did.slice(0, 8)}): its helper update by a tab's start ${passed ? (run.installed ? 'installed this build\'s helper' : 'found this build\'s helper') : 'failed'}`)
     if (!r) return { ok: false, ...failureOf(run.result.message) }
-    if (r.check.ok && r.helper.sha256 === want(r)) return { ok: true, installed: run.installed === true, ...(r.earlierKept ? { earlierKept: r.earlierKept } : {}) }
-    if (r.check.unreachable) return { ok: false, unreachable: true }
-    return r.check.ok ? { ok: false, code: 'other-helper' } : { ok: false, ...failureOf(r.check.detail ?? '') }
+    if (run.failure) return run.failure.unreachable ? { ok: false, unreachable: true } : { ok: false, ...failureOf(run.failure.detail) }
+    if (passed) return { ok: true, installed: run.installed === true, ...(r.earlierKept ? { earlierKept: r.earlierKept } : {}) }
+    return { ok: false, code: 'other-helper' }
   }
 
   /**
@@ -1804,16 +1840,26 @@ export class RemoteMachines {
    * SWEEP_EARLIER_HELPERS, which keeps every copy a kept session's files
    * still name, so a copy in use is never removed). Run when a session there
    * ends, only while the record says a copy was kept; skipped while a Check
-   * or another action runs there. Its answer is how many copies it kept.
+   * or another action runs there (a helper update waits for it instead).
+   * Its answer is how many copies it kept.
    */
-  async sweepEarlier(did: unknown): Promise<{ swept: boolean; kept: number }> {
+  sweepEarlier(did: unknown): Promise<{ swept: boolean; kept: number }> {
     const m = typeof did === 'string' && DID_RE.test(did) ? this.get(did) : undefined
-    if (!m || !m.earlierKept) return { swept: false, kept: 0 }
+    if (!m || !m.earlierKept) return Promise.resolve({ swept: false, kept: 0 })
     const key = `${m.user}@${m.host}:${m.port}`
-    if (this.busy.has(key)) return { swept: false, kept: m.earlierKept }
+    if (this.busy.has(key)) return Promise.resolve({ swept: false, kept: m.earlierKept })
     this.busy.add(key)
-    try {
-      const swept = await this.sweep({ host: m.host, port: m.port, user: m.user }, m.did, this.installId(), { folder: m.helper.folder } as BundledHostHelper, launchHash(m), scriptHostOf(m))
+    const run = this.sweepEarlierBody(m).finally(() => {
+      this.busy.delete(key)
+      if (this.sweeping.get(key) === run) this.sweeping.delete(key)
+    })
+    this.sweeping.set(key, run)
+    return run
+  }
+
+  private async sweepEarlierBody(m: RemoteMachineRecord): Promise<{ swept: boolean; kept: number }> {
+    {
+      const swept = await this.sweep({ host: m.host, port: m.port, user: m.user }, m.did, this.installId(), m.helper, launchHash(m), scriptHostOf(m))
       const kept = swept.copies.kept.length
       const f = this.load()
       const cur = f.machines.find((x) => x.did === m.did)
@@ -1823,9 +1869,7 @@ export class RemoteMachines {
         f.machines = f.machines.map((x) => (x.did === m.did ? withEarlierKept(cur, kept) : x))
         this.save(f)
       }
-      return { swept: answered, kept: answered ? kept : m.earlierKept }
-    } finally {
-      this.busy.delete(key)
+      return { swept: answered, kept: answered ? kept : m.earlierKept ?? 0 }
     }
   }
 
@@ -2621,14 +2665,18 @@ export class RemoteMachines {
    *  earlier builds' helper folders go first; from 2.1.3-beta.24
    *  (aicc_planning#442) each one that no kept session's files name, and the
    *  others stay (scripts.ts SWEEP_EARLIER_HELPERS); this build's folder
-   *  never. It runs only inside a Check the user started, over that Check's
-   *  own connection (BatchMode: no password is ever asked). One log line for
+   *  never. It runs inside a Check (the user's, or from 2.1.3-beta.32, lane
+   *  L15, a helper update a tab's start runs: updateHelper), and on its own
+   *  only once a session there ends while the record says an earlier copy
+   *  was kept for one (sweepEarlier), with no user step and nothing asked of
+   *  the user (outside an asking window ssh signs in by key alone,
+   *  askpass.ts); never at a listing or a start that is not an update. One log line for
    *  each folder removed or kept, of either kind (the session folders' from
    *  2.1.3-beta.25, aicc_planning#475, at most SWEEP_SESSIONS_MAX a Check);
    *  it answers both, for the Check's answer to name. An answer cut short
    *  says in the log how far it came (sweepCutText). A failure changes
    *  nothing else of the Check's answer. */
-  private async sweep(target: SshTarget, did: string, install: string, helper: BundledHostHelper, launch: string, host?: ScriptHost): Promise<Swept> {
+  private async sweep(target: SshTarget, did: string, install: string, helper: Pick<BundledHostHelper, 'folder'>, launch: string, host?: ScriptHost): Promise<Swept> {
     // 2.1.3-beta.30 (plan step L5.5): a Windows machine's sweep starts no
     // program, so `list` runs first, through the launcher, to drop the
     // records of holders that are gone; its answer is not read here.

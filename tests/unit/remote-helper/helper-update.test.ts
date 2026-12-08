@@ -18,20 +18,27 @@
  *   not before;
  * - both starting points: a machine a beta.31 build put its helper on, and a
  *   stable user's legacy SSH tab (no machine added, or kept under tmux),
- *   which keeps the usual path and runs no update.
+ *   which keeps the usual path and runs no update;
+ * - the review round (lane L15 review): a failed update leaves the machine
+ *   checked, so the next connection and Retry run it again (the real
+ *   RemoteMachines, unreachable and a self-test that fails); a tab the user
+ *   opens may be asked a passphrase, and Retry is the user's press; a tab
+ *   with the usual path started soon after a failure takes it with no new
+ *   attempt; a sweep running there is waited for, not answered busy.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { IPC } from '../../../src/shared/ipc-channels'
 import { readHelperUpdateNotice, helperUpdateReason, type HelperUpdateNotice } from '../../../src/shared/helper-update'
 import { routeSshTab, ROUTE_WHY } from '../../../src/main/remote-helper/route'
-import { forgetRemoteHelperTab, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
-import { HelperUpdateWait, resetHelperUpdates, sweepEarlierSoon, updateHelperOnce, type HelperUpdateDeps } from '../../../src/main/remote-helper/helper-update'
+import { forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
+import { HelperUpdateWait, UPDATE_FAILED_HOLD_MS, resetHelperUpdates, sweepEarlierSoon, updateFailedLately, updateHelperOnce, type HelperUpdateDeps } from '../../../src/main/remote-helper/helper-update'
+import type { SshSignIn } from '../../../src/main/remote-helper/askpass'
 import { RemoteMachines, type HelperUpdateResult, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { BundledHostHelper } from '../../../src/main/remote-helper/manifest'
 import { remoteHelperCommands } from '../../../src/main/remote-helper/session'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import type { SSHOptions } from '../../../src/main/ssh-options'
-import { DeviceTree, FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
+import { DeviceTree, FakeSsh, result, type ExecCall, type FakeAnswer, type FakeHost } from './fake-ssh'
 
 const OLD = 'a'.repeat(64)
 const NEW = 'c'.repeat(64)
@@ -94,12 +101,14 @@ function machinesWith(record: () => RemoteMachineRecord | undefined, update: (di
   return { machines, calls }
 }
 
-function plugIn(machines: unknown): void {
+function plugIn(machines: unknown, signIn?: SshSignIn): void {
+  const runner = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
+  if (signIn) runner.signIn = signIn
   setRemoteHelperDeps({
     platform: 'win32',
     settings: () => ({ remoteSessionsThroughHelper: true }),
     machines: machines as never,
-    runner: new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) }),
+    runner,
     bundledSha256: () => NEW,
     systemPrefersDark: () => true,
     onOutput: () => {},
@@ -184,12 +193,74 @@ describe('a tab on a machine with another helper: updated with no user step, the
     expect(open('fail-plain', plain)).toBeNull()
     expect(logs.some((l) => l.includes(`fail-plain: the usual SSH path, because ${ROUTE_WHY.oldHelper}`))).toBe(true)
     expect(sent.some(([ch, d]) => ch.includes('fail-plain') && typeof d === 'string' && d.includes(ROUTE_WHY.oldHelper))).toBe(true)
-    // Its next start: the update again.
+    // Lane L15 review (MINOR): its next start soon after takes the usual
+    // path at once, with no new attempt (each is several ssh round trips).
+    expect(updateFailedLately(DID)).toBe(true)
+    expect(open('fail-plain', plain)).toBeNull()
+    expect(calls.update).toEqual([DID])
+    // Past the hold: the update again.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.now() + UPDATE_FAILED_HOLD_MS + 1)
     const third = open('fail-plain', plain)
     expect(third).toBeInstanceOf(HelperUpdateWait)
     await flush()
     expect(calls.update).toEqual([DID, DID])
     third!.kill()
+  })
+
+  it('soon after a failed update a kept tab still tries (and shows the failure with Retry); only a tab with the usual path skips it', async () => {
+    const { machines, calls } = machinesWith(() => BETA31, async () => ({ ok: false, unreachable: true }))
+    plugIn(machines)
+    const plain = { ssh: { ...SSH_TAB, detachable: false } }
+    const first = open('hold-plain', plain)
+    await flush()
+    first!.kill()
+    expect(open('hold-plain', plain)).toBeNull()
+    expect(open('hold-plain-2', plain)).toBeNull()
+    const kept = open('hold-kept', { remoteVia: 'helper' })
+    expect(kept).toBeInstanceOf(HelperUpdateWait)
+    await flush()
+    expect(calls.update).toEqual([DID, DID])
+    expect(notices().filter((n) => n.sessionId === 'hold-kept').map((n) => n.state)).toEqual(['updating', 'failed'])
+    kept!.kill()
+  })
+
+  it('a tab the user opens opens the asking window before its update runs (a key passphrase may be asked); a restored tab asks nothing', async () => {
+    const order: string[] = []
+    const signIn: SshSignIn = { problem: () => null, lease: async () => null, retry: (t) => { order.push(`retry ${t.host}`) }, asking: (t) => { order.push(`asking ${t.host}`) }, close: async () => {} }
+    const { machines } = machinesWith(() => BETA31, async () => { order.push('update'); return { ok: true, installed: true } })
+    plugIn(machines, signIn)
+    const opened = open('ask-open', { remoteVia: 'helper' })
+    await flush()
+    expect(order).toEqual(['asking rocky.lan', 'update'])
+    opened!.kill()
+    order.length = 0
+    resetHelperUpdates()
+    noteRestoredRemoteTabs([{ id: 'ask-restored' }])
+    const restored = open('ask-restored', { remoteVia: 'helper' })
+    await flush()
+    expect(order).toEqual(['update'])
+    restored!.kill()
+  })
+
+  it('Retry after a failed update is the user\'s own press, as Check is: a refused saved password is tried again and its ssh may ask', async () => {
+    const order: string[] = []
+    const signIn: SshSignIn = { problem: () => null, lease: async () => null, retry: (t) => { order.push(`retry ${t.host}`) }, asking: (t) => { order.push(`asking ${t.host}`) }, close: async () => {} }
+    const { machines } = machinesWith(() => BETA31, async () => { order.push('update'); return { ok: false, code: 'self-test-failed' } })
+    plugIn(machines, signIn)
+    noteRestoredRemoteTabs([{ id: 'retry-1' }])
+    const pty = open('retry-1', { remoteVia: 'helper' })
+    await flush()
+    expect(order).toEqual(['update'])
+    expect(notices().map((n) => n.state)).toEqual(['updating', 'failed'])
+    pty!.kill()
+    // Retry: the tab's Restart. Restored or not, it is the user's press.
+    const again = open('retry-1', { remoteVia: 'helper' })
+    await flush()
+    expect(order).toEqual(['update', 'retry rocky.lan', 'update'])
+    again!.kill()
+    // A start after that, with no failure between, is not a Retry.
+    expect(order.filter((o) => o.startsWith('retry'))).toHaveLength(1)
   })
 
   it('a failed update: an SSH Persistent tab that took the usual path stays there (under tmux), as a tab keeps the path it started on', async () => {
@@ -240,6 +311,27 @@ describe('the update is bounded and one per machine', () => {
   it('an update that throws ends as No answer, never a throw', async () => {
     const d = deps(async () => { throw new Error('boom') })
     expect(await updateHelperOnce(d, DID)).toEqual({ ok: false, code: 'no-answer' })
+  })
+
+  it('an update that failed is remembered for a while, and one that passed forgets it', async () => {
+    let ok = false
+    const d = deps(async () => (ok ? { ok: true, installed: true } : { ok: false, code: 'no-answer' }))
+    await updateHelperOnce(d, DID)
+    expect(updateFailedLately(DID)).toBe(true)
+    expect(updateFailedLately(DID, Date.now() + UPDATE_FAILED_HOLD_MS + 1)).toBe(false)
+    ok = true
+    await updateHelperOnce(d, DID)
+    expect(updateFailedLately(DID)).toBe(false)
+  })
+
+  it('an update that installed this build\'s helper reads the machine\'s accounts again (once per update, not per tab)', async () => {
+    const read: string[] = []
+    const d = { ...deps(async () => ({ ok: true, installed: true })), onInstalled: (did: string) => { read.push(did) } }
+    await Promise.all([updateHelperOnce(d, DID), updateHelperOnce(d, DID)])
+    expect(read).toEqual([DID])
+    const none = { ...deps(async () => ({ ok: true, installed: false })), onInstalled: (did: string) => { read.push(did) } }
+    await updateHelperOnce(none, DID)
+    expect(read).toEqual([DID])
   })
 
   it('a session that ends sweeps the earlier copy once, only where one was kept', async () => {
@@ -363,6 +455,68 @@ describe('the machine: the Check\'s own install, run by a tab\'s start', () => {
     ssh.host = { answer: () => ({ code: 255, stderr: 'ssh: connect to host rocky.lan port 22: Connection refused' }) }
     expect(await m.updateHelper(did, () => NEW)).toEqual({ ok: false, unreachable: true })
     expect(m.list()[0].helper.sha256).toBe(OLD)
+  })
+
+  // Lane L15 review (BLOCKER): a failed update must not turn a passing Check
+  // into a failed one, or the route stops at notChecked ("press Check") and
+  // neither Retry nor the next connection runs the update again.
+  const ROUTE = (rec: RemoteMachineRecord, over: Partial<Parameters<typeof routeSshTab>[0]> = {}) => routeSshTab({ platform: 'win32', switchOn: true, ssh: SSH_TAB, shellOnly: false, machine: rec, bundledSha256: () => NEW, ...over })
+  const MARKED = { standing: { marked: true, sessionUnderTmux: false, configUnderTmux: false } }
+  for (const [name, fail] of [
+    ['it cannot be reached', (base: FakeHost) => ({ answer: () => ({ code: 255, stderr: 'ssh: connect to host rocky.lan port 22: Connection refused' }) }) as FakeHost],
+    ['its self-test fails', (base: FakeHost) => ({ answer: (c: ExecCall) => (c.script === 'selftest' ? { stdout: `AICC-HASH ${c.values[0]} ok ${NEW}\nAICC-RESULT ${c.values[0]} {"ok":false,"helper":"0.2.0","checks":[{"name":"frames","ok":false}]}\n` } : base.answer(c)) }) as FakeHost],
+  ] as const) {
+    it(`an update that fails because ${name} leaves the machine checked: a kept tab waits for the update again, an unmarked one takes the usual path, and the next update installs`, async () => {
+      const { m, did, ssh } = await beta31Machine()
+      const checked = m.list()[0].check
+      const good = ssh.host
+      ssh.host = fail(good)
+      const r = await m.updateHelper(did, () => NEW)
+      expect(r.ok).toBe(false)
+      const after = m.list()[0]
+      // Its last Check's answer stands, whole.
+      expect(after.check).toEqual(checked)
+      expect(after.check.ok).toBe(true)
+      expect(after.helper.sha256).toBe(OLD)
+      // The route: the update again for a tab the helper takes, never notChecked.
+      expect(ROUTE(after, MARKED)).toMatchObject({ via: 'helper', otherHelper: true })
+      // An unmarked tab (a plain SSH one: this record read no logind, so an SSH Persistent one keeps the usual path).
+      const PLAIN = { ssh: { ...SSH_TAB, detachable: false } }
+      expect(ROUTE(after, PLAIN)).toMatchObject({ via: 'helper', otherHelper: true })
+      expect(ROUTE(after, { ...PLAIN, otherHelperFailed: true })).toEqual({ via: 'today', why: ROUTE_WHY.oldHelper })
+      // The next connection (or Retry): the install runs again, and passes.
+      ssh.host = good
+      ssh.calls.length = 0
+      expect(await m.updateHelper(did, () => NEW)).toMatchObject({ ok: true })
+      expect(ssh.calls.map((c) => c.script)).toEqual(expect.arrayContaining(['probe', 'version', 'selftest']))
+      expect(m.list()[0].helper.sha256).toBe(NEW)
+      expect(m.list()[0].check.ok).toBe(true)
+    })
+  }
+
+  it('a Check the user presses that fails still says so on the record (only an update leaves it as it was)', async () => {
+    const { m, did, ssh } = await beta31Machine()
+    ssh.host = { answer: () => ({ code: 255, stderr: 'ssh: connect to host rocky.lan port 22: Connection refused' }) }
+    expect((await m.check(did)).ok).toBe(false)
+    expect(m.list()[0].check).toMatchObject({ ok: false, unreachable: true })
+  })
+
+  it('a sweep of earlier copies running there is waited for: the update then runs, never answered busy', async () => {
+    const { m, did, ssh } = await beta31Machine()
+    // Its record says an earlier copy was kept for a session there (sweepEarlier runs only then).
+    const store = m as unknown as { load(): { machines: RemoteMachineRecord[] }; save(f: unknown): void }
+    const f = store.load()
+    f.machines = f.machines.map((x) => ({ ...x, earlierKept: 1 }))
+    store.save(f)
+    // A session there ended: its sweep starts, and a tab's start asks for the update meanwhile.
+    const sweeping = m.sweepEarlier(did)
+    const update = m.updateHelper(did, () => NEW)
+    expect((await sweeping).swept).toBe(true)
+    expect(await update).toEqual({ ok: true, installed: true })
+    // The sweep ran first, then the update's own install.
+    const scripts = ssh.calls.map((c) => c.script)
+    expect(scripts.indexOf('sweep')).toBeLessThan(scripts.indexOf('install'))
+    expect(m.list()[0].helper.sha256).toBe(NEW)
   })
 
   it('a self-test that fails gives a reason in one line, never a paragraph', async () => {

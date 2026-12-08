@@ -18,14 +18,19 @@
  * tab attached to its session again. A failure says a state and one reason
  * line, with Retry (the tab's Restart, which runs the update again: a machine
  * that could not be reached is tried again on its next connection, never in
- * a loop). A tab with the usual SSH path that is not kept takes that path
- * instead, as before the update ran by itself, and says why there.
+ * a loop). Retry is the user's own press, as Check is: its ssh may ask for a
+ * key passphrase or a password (takeRetryPress; index.ts), and so may the
+ * update of a tab the user opened (askingOn). A tab with the usual SSH path
+ * that is not kept takes that path instead, as before the update ran by
+ * itself, and says why there; so does such a tab started within
+ * UPDATE_FAILED_HOLD_MS of a failed update there (updateFailedLately), with
+ * no new attempt, while a kept tab still tries and shows the failure.
  *
  * The earlier helper copy a kept session still used stays (the sweep keeps
  * any copy a kept session's files name); the end of a session there sweeps
  * again (sweepEarlierSoon), so the copy goes once its last session ends.
  */
-import type { IDisposable, IEvent, IPty } from 'node-pty'
+import type { IEvent, IPty } from 'node-pty'
 import { IPC } from '../../shared/ipc-channels'
 import type { HelperUpdateNotice } from '../../shared/helper-update'
 import type { HelperUpdateResult, RemoteMachineRecord, RemoteMachines } from './machines'
@@ -38,10 +43,19 @@ export const UPDATE_WAIT_MS = 300_000
  *  holder's record goes first (the sweep's list mode drops a gone one). */
 export const SWEEP_AFTER_END_MS = 5_000
 
+/** 2.1.3-beta.32 (lane L15 review, MINOR): after an update there fails, a
+ *  tab that has the usual path takes it at once for this long, with no new
+ *  attempt (each attempt is several ssh round trips, bounded only at
+ *  UPDATE_WAIT_MS). A kept or helper-only tab, and Retry, still try. */
+export const UPDATE_FAILED_HOLD_MS = 10 * 60_000
+
 export interface HelperUpdateDeps {
   machines: Pick<RemoteMachines, 'updateHelper' | 'sweepEarlier' | 'get'>
   bundledSha256: (m: RemoteMachineRecord) => string | null
   log: (line: string) => void
+  /** An update that put this build's helper there, once per update (not per
+   *  tab): the machine's accounts are read again, as after a Check. */
+  onInstalled?: (did: string) => void
 }
 
 /** Where a notice goes: the app's window, while it is open. */
@@ -52,6 +66,15 @@ export interface NoticeWindow {
 
 /** Each machine's update running, by its id. */
 const running = new Map<string, Promise<HelperUpdateResult>>()
+
+/** When each machine's last update failed, by its id (cleared by one that passed). */
+const failedAt = new Map<string, number>()
+
+/** Whether machine `did`'s last update failed within UPDATE_FAILED_HOLD_MS of `now`. */
+export function updateFailedLately(did: string, now: number = Date.now()): boolean {
+  const at = failedAt.get(did)
+  return at !== undefined && now - at < UPDATE_FAILED_HOLD_MS
+}
 
 /** The update of machine `did`'s helper: the one already running there, or a
  *  new one; bounded by `waitMs`. Never throws. */
@@ -69,7 +92,14 @@ export function updateHelperOnce(d: HelperUpdateDeps, did: string, waitMs: numbe
       return { ok: false, code: 'no-answer' }
     }),
     bounded,
-  ]).finally(() => {
+  ]).then((r) => {
+    if (r.ok) failedAt.delete(did)
+    else failedAt.set(did, Date.now())
+    if (r.ok && r.installed) {
+      try { d.onInstalled?.(did) } catch { /* the accounts are read at the next Check */ }
+    }
+    return r
+  }).finally(() => {
     if (timer) clearTimeout(timer)
     if (running.get(did) === run) running.delete(did)
   })
@@ -109,46 +139,51 @@ export function takeUsualPathAfterFailedUpdate(sessionId: string): boolean {
   return usualNext.delete(sessionId)
 }
 
+/** Tabs whose update failed and that wait for Retry: their next start is it. */
+const retryNext = new Set<string>()
+
+/** Whether tab `sessionId`'s start is Retry after its update failed (once):
+ *  the user's own press, as Check is (index.ts: signIn.retry, so its ssh may
+ *  ask them, and a saved password the machine refused is tried again). */
+export function takeRetryPress(sessionId: string): boolean {
+  return retryNext.delete(sessionId)
+}
+
 /** A closed tab is forgotten. */
 export function forgetHelperUpdateTab(sessionId: string): void {
   usualNext.delete(sessionId)
+  retryNext.delete(sessionId)
 }
 
 /** Every timer and run forgotten (tests). */
 export function resetHelperUpdates(): void {
   running.clear()
+  failedAt.clear()
   for (const t of sweeps.values()) clearTimeout(t)
   sweeps.clear()
   usualNext.clear()
-}
-
-class Emitter<T> {
-  private listeners: Array<(e: T) => void> = []
-  readonly event: IEvent<T> = (listener: (e: T) => unknown): IDisposable => {
-    const fn = (e: T) => { listener(e) }
-    this.listeners.push(fn)
-    return { dispose: () => { this.listeners = this.listeners.filter((l) => l !== fn) } }
-  }
-  fire(e: T): void {
-    for (const l of [...this.listeners]) {
-      try { l(e) } catch { /* a listener's throw is its own */ }
-    }
-  }
+  retryNext.clear()
 }
 
 /** A tab's terminal while its machine's helper updates: it shows nothing
- *  (the renderer holds the screen back and says the state) and ends only
- *  when killed: by the tab's Restart once the update is done, or a close. */
+ *  (the renderer holds the screen back and says the state), so it has no
+ *  data to give, and ends only when killed: by the tab's Restart once the
+ *  update is done, or a close. */
 export class HelperUpdateWait implements IPty {
   readonly pid = 0
   readonly process = 'ssh'
   handleFlowControl = false
-  private readonly data = new Emitter<string>()
-  private readonly exit = new Emitter<{ exitCode: number; signal?: number }>()
+  private exits: Array<(e: { exitCode: number; signal?: number }) => unknown> = []
   private over = false
   constructor(public cols: number, public rows: number) {}
-  get onData(): IEvent<string> { return this.data.event }
-  get onExit(): IEvent<{ exitCode: number; signal?: number }> { return this.exit.event }
+  /** It never shows anything: a listener is held by nothing. */
+  get onData(): IEvent<string> { return () => ({ dispose: () => {} }) }
+  get onExit(): IEvent<{ exitCode: number; signal?: number }> {
+    return (listener) => {
+      this.exits.push(listener)
+      return { dispose: () => { this.exits = this.exits.filter((l) => l !== listener) } }
+    }
+  }
   get ended(): boolean { return this.over }
   write(): void { /* nothing runs yet */ }
   resize(cols: number, rows: number): void { this.cols = cols; this.rows = rows }
@@ -158,7 +193,9 @@ export class HelperUpdateWait implements IPty {
   kill(): void {
     if (this.over) return
     this.over = true
-    this.exit.fire({ exitCode: 0 })
+    for (const l of this.exits.splice(0)) {
+      try { l({ exitCode: 0 }) } catch { /* a listener's throw is its own */ }
+    }
   }
 }
 
@@ -191,6 +228,7 @@ export function waitForHelperUpdate(win: NoticeWindow, d: HelperUpdateDeps, sess
       return
     }
     d.log(`[remote-helper] ${sessionId}: the helper update there failed (${why}); the tab waits for Retry`)
+    retryNext.add(sessionId)
     send({ sessionId, state: 'failed', ...(r.code ? { code: r.code } : {}), ...(r.data ? { data: r.data } : {}), ...(r.unreachable ? { unreachable: true as const } : {}) })
   })
   return wait
