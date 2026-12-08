@@ -17,7 +17,7 @@ import { SessionWatchdog } from './session-watchdog'
 import { CLAUDE_DETECTORS, CODEX_DETECTORS } from './detectors'
 import type { WatchdogAdapter, WatchdogChecks, WatchdogPublicState, WatchdogStatus } from './session-watchdog'
 import { readXtermScreen } from '../../shared/codex-screen'
-import { hasActiveMonitors, nextSubflowTrack, NO_SUBFLOWS, readSubflowRows } from './patterns'
+import { hasActiveMonitors, nextSubflowTrack, NO_SUBFLOWS, readSubflowRows, SUBFLOW_TAIL_LINES } from './patterns'
 import type { SubflowTrack } from './patterns'
 import { onHookEvent } from '../session-signals/hooks'
 import { readConfig } from '../config-manager'
@@ -497,7 +497,13 @@ export class WatchdogManager {
   // does. A session whose rows cannot be read (not a Claude Code pane, a read
   // that threw) reads as having none.
   private evaluateSubflows(entry: Entry): boolean {
-    const text = this.claudePane(entry)
+    // The read looks at the last SUBFLOW_TAIL_LINES rows of the pane's text.
+    // The text is cut of its trailing blank rows, which are at most the screen's
+    // own (term.rows), so the screen's rows and those rows are enough: the same
+    // last rows as a full TAIL_MAX_LINES read, at a fraction of its cost, at
+    // every scan of every session (a read of the whole window is 0.5 to 0.9 ms).
+    // A blank screen reads as no rows rather than the scrollback's old ones.
+    const text = this.claudePane(entry, Math.min(TAIL_MAX_LINES, entry.term.rows + SUBFLOW_TAIL_LINES))
     let rows: ReturnType<typeof readSubflowRows> = []
     if (text !== null) {
       try { rows = readSubflowRows(text) } catch { rows = [] }
@@ -916,14 +922,15 @@ export class WatchdogManager {
     }
   }
 
-  /** The rendered pane of a Claude Code session (the TAIL_MAX_LINES window
-   *  getTail reads), or null: the monitors footer and the background task
-   *  rows (D52) are Claude Code's; Codex draws neither. Guarded: a pane-read
-   *  throw reads as no pane, never kills a scan or a health push. */
-  private claudePane(e: Entry): string | null {
+  /** The rendered pane of a Claude Code session (by default the
+   *  TAIL_MAX_LINES window getTail reads; `maxLines` for a read that needs
+   *  fewer), or null: the monitors footer and the background task rows (D52)
+   *  are Claude Code's; Codex draws neither. Guarded: a pane-read throw reads
+   *  as no pane, never kills a scan or a health push. */
+  private claudePane(e: Entry, maxLines = TAIL_MAX_LINES): string | null {
     if (e.provider !== 'claude') return null
     try {
-      return readPanePair(e.term, TAIL_MAX_LINES, false).text
+      return readPanePair(e.term, maxLines, false).text
     } catch {
       return null
     }
