@@ -51,7 +51,7 @@ describe('saveTo and real links', () => {
     expect(fs.readdirSync(ELSEWHERE)).toEqual(['deeper'])
   })
 
-  it('a link into the temp folder, or into another session\'s folder: still a link', () => {
+  it('a link into another session\'s folder, or into the temp folder when it is not offered: a link; when it is offered, the temp folder\'s', () => {
     const toTemp = path.join(PROJECT, 'to-temp')
     fs.symlinkSync(TEMP, toTemp, FOLDER_LINK)
     // The temp folder itself is allowed when named as itself...

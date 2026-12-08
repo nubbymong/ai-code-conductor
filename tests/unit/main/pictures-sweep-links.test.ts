@@ -8,14 +8,16 @@
 // HOST QUARANTINE: this suite writes a temp directory and plants junctions or
 // links in it. [CI] [VM] only -- never run on the owner's machine.
 //
-// Mutants this must catch: the folder read through stat instead of lstat (a
-// link to a picture outside counted, cleared or swept); a sub-folder or a
+// Mutants this must catch: the plain-file checks dropped (neither the entry's
+// type nor its lstat looked at, so a file link is counted and cleared); a
 // linked folder read into.
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 
+// Every call here names its folder; the app's own folder is never reached.
+vi.mock('../../../src/main/data-paths', () => ({ getResourcesDirectory: () => '' }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
 const sweep = await import('../../../src/main/pictures-sweep')
