@@ -104,9 +104,9 @@ points the pre-stable round may take:
   when Claude Code shows a question. Since beta.32 it names what it read, in a few words: Not
   sent: question on screen; Not sent: prompt not found; Not sent: vim mode; Not sent: scrolled
   back.
-- Changelog: "A Claude Code tab with a long name (over 80 characters) works again with the
-  command bar's prompt buttons, Announce, canvas notes, the status strip's Compact, Model and
-  Effort and a pasted picture, and a prompt that is not sent says why in a few words."
+- Changelog: "The command bar's prompt buttons and Announce work again on a Claude Code tab
+  named past 80 characters. Canvas notes, the status strip's Compact, Model and Effort, and a
+  pasted picture's check now work there too. A prompt that is not sent says why in a few words."
 - One more sentence, in the same pass as the #565 words: the note on a sent prompt in
   CommandBar.tsx (promptButtonNote) is still "The prompt was sent without N characters the
   session could not take (an emoji, say)." app-knowledge.ts quotes it word for word and
@@ -125,8 +125,8 @@ points the pre-stable round may take:
   (claudeNotReadyWhyOf on the answer's why) apart from busy and ended, in the same few words
   ("1 question on screen", "1 prompt not found"), and pin it in command-broadcast.test.ts.
 - src/renderer/lib/askConductor.ts:222-223: the not-delivered map keeps the long sentences. The
-  cause named there is right (the other agent CLI reads a question); the words are #565's, in the Ask Conductor
-  pre-stable review (#548).
+  cause named there is right (the other agent CLI reads a question); the words are #565's, in
+  the Ask Conductor pre-stable review (#548).
 
 ### Open points
 
