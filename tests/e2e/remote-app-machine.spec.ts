@@ -2005,7 +2005,7 @@ let directLog = ''
 /** The data folders of the row's apps, for the clean-up. */
 const directDataDirs: string[] = []
 
-type DirectRecord = { t: string; at: number; pid: number; session: string; args?: unknown; cwd?: unknown; event?: unknown; code?: unknown; type?: unknown }
+type DirectRecord = { t: string; at: number; pid: number; session: string; args?: unknown; cwd?: unknown; event?: unknown; code?: unknown; type?: unknown; settings?: unknown; settingsErrors?: unknown }
 
 /** The fake CLI's records (one JSON object a line), in order. */
 function directRecords(): DirectRecord[] {
@@ -2121,6 +2121,7 @@ const directOptions = (args: unknown): string[] => {
 type DirectStart = {
   i: number; want: 'direct' | 'powershell'; way: string | null; why: string | null; pid: number | null; args: string[]; cwd: string | null
   startMs: number | null; firstScreenMs: number | null; above: string[] | null; powershellAbove: boolean | null; hookArrived: boolean; hookAs: string | null
+  settingsRead: number | null; settingsErrors: string[]
 }
 
 /** One start of tab `id`, pressed at `pressed` (main's lines from `from` on): which way main says it went, the fake CLI's run, what is above it, its hook, and its times.
@@ -2156,6 +2157,9 @@ async function directStartOf(page: Page, id: string, i: number, from: number, pr
     powershellAbove: above === null ? null : above.includes('powershell.exe'),
     hookArrived,
     hookAs: hook ? (hook.t === 'hook' ? `ran ${String(hook.code)}` : `given ${String(hook.type)}`) : null,
+    // The --settings files the run read at its start, and what it could not read.
+    settingsRead: typeof rec?.settings === 'number' ? rec.settings : null,
+    settingsErrors: Array.isArray(rec?.settingsErrors) ? rec!.settingsErrors.map(String) : [],
   }
 }
 
@@ -2271,6 +2275,9 @@ async function directPhase(held: boolean): Promise<void> {
     else expect(s.hookAs, `${phase}, ${as}: the run was not given the hooks gateway's SessionStart hook`).toBe('given http')
     expect(s.cwd?.toLowerCase(), `${phase}, ${as}: the run's folder`).toBe(directFolder.toLowerCase())
     expect(s.args, `${phase}, ${as}: the run's own argument list differs from the launch's`).toEqual(starts[0].args)
+    // Its --settings, one argument naming a file it read at its start.
+    expect(s.settingsErrors, `${phase}, ${as}: the run could not read a --settings it was given`).toEqual([])
+    expect(s.settingsRead, `${phase}, ${as}: the run read no --settings file`).toBeGreaterThanOrEqual(1)
     if (s.i === 0 && s.way !== 'direct') continue
     expect(s.way, `${phase}, ${as}: the way main says it went`).toBe(s.want)
     expect(s.above, `${phase}, ${as}: the processes above the run were not read`).not.toBeNull()
@@ -2278,10 +2285,8 @@ async function directPhase(held: boolean): Promise<void> {
     expect(s.powershellAbove, `${phase}, ${as} (${s.want}): above the run: ${(s.above ?? []).join(' > ')}`).toBe(s.want === 'powershell')
   }
   for (const s of viaShell) expect(s.why).toBe('Start in PowerShell is on')
-  // The app's own options reached the run as single arguments: its per-session settings file, by a path that exists.
-  const at = starts[0].args.indexOf('--settings')
-  expect(at, 'the run was not given --settings').toBeGreaterThanOrEqual(0)
-  expect(fs.existsSync(starts[0].args[at + 1]), `--settings names no file: ${starts[0].args[at + 1]}`).toBe(true)
+  // The app's own options reached the run as single arguments: its per-session settings file (read by the run at each start, above).
+  expect(starts[0].args.indexOf('--settings'), 'the run was not given --settings').toBeGreaterThanOrEqual(0)
   for (const a of starts[0].args) expect(/^['"]|['"]$/.test(a), `an argument still quoted: ${a}`).toBe(false)
   await closeIsolatedApp(directApp)
   directApp = null
