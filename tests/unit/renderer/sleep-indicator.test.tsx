@@ -159,13 +159,19 @@ describe('SessionRow moon badge', () => {
   const sleep = (id: string) =>
     useSleepStore.setState({ silentSince: { [id]: Date.now() - 130_000 } })
 
-  it('renders the moon BESIDE the type badge while asleep (variant B), with dimmed meta', () => {
+  it('renders the moon with how long it has slept as the state, the type mark kept, and the card marked asleep', () => {
     sleep('s1')
     act(() => { root.render(createElement(SessionRow, { session: makeSession(), ...baseProps })) })
-    expect(container.querySelector('[data-testid="moon-badge"]')).not.toBeNull()
-    expect(container.querySelector('[data-testid="type-badge-claude"]')).not.toBeNull() // spark stays
-    const line2 = container.querySelector('[data-testid="card-line2"]') as HTMLElement
-    expect(line2.style.opacity).toBe('0.7')
+    const moon = container.querySelector('[data-testid="moon-badge"]') as HTMLElement
+    expect(moon).not.toBeNull()
+    expect(moon.textContent).toBe('2m')
+    expect(moon.closest('[data-testid="card-state-pill"]')?.getAttribute('data-state')).toBe('sleeping')
+    expect(container.querySelector('[data-testid="type-badge-claude"]')).not.toBeNull() // the logo stays
+    // Asleep steps back by colour in the stylesheet (styles.css), never by an
+    // opacity set on its rows.
+    const card = container.querySelector('.session-card') as HTMLElement
+    expect(card.getAttribute('data-asleep')).toBe('true')
+    expect((container.querySelector('[data-testid="card-line2"]') as HTMLElement).style.opacity).toBe('')
   })
 
   it('no moon while awake', () => {

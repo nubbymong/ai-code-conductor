@@ -123,14 +123,44 @@
   --status-danger: #f08a8a;
   --status-info: #5b9df0;
 
-  /* Effort ramp (R2 smooth heat green->yellow->red). Used by EffortPill on
-     session cards via var(--effort-<level>). Not status colours -> distinct tokens. */
-  --effort-low: #a6e3a1;
-  --effort-medium: #cfe2a8;
-  --effort-high: #f9e2af;
-  --effort-xhigh: #f7c5ad;
-  --effort-max: #f5a8aa;
-  --effort-ultracode: #f38ba8;
+  /* Effort, by level (planning #567, the approved card mockup v7): the
+     harness pill's last word, in its level's colour so it reads apart from
+     the model. Quiet levels are grey, then teal, then blue; everything above
+     high is one hot pink, told apart by form (max in capitals, ultracode and
+     ultra with a spark). None is amber, red, green or the purple of sleep. */
+  --effort-none: #919ba9;
+  --effort-minimal: #9ca6b5;
+  --effort-low: #a9b4c3;
+  --effort-medium: #5fc7be;
+  --effort-high: #74b2f5;
+  --effort-xhigh: #ee8fdc;
+  --effort-max: #ff7fc2;
+  --effort-ultracode: #ff7fc2;
+  --effort-ultra: #ff7fc2;
+
+  /* The sidebar's cards, tabs and pills (planning #567, mockup v7). Needs
+     you: the mark's fill, the ink on it, and the amber that comes in from a
+     card's right edge. Asleep, and the app putting something right by itself
+     (a Watchdog retry). A harness the app has no colour for, the ink of a
+     logo on a colour, what a pill's tint is laid on, and how far a card that
+     is off steps back, by colour and never by opacity. */
+  --need-fill: #ecc14e;
+  --need-ink: #0a0e13;
+  --amber-rgb: 236 193 78;
+  --state-sleep: #b997f5;
+  --state-retry: #cbdc5a;
+  --h-other: #a8b2c0;
+  --ink-on-h: #0a0e13;
+  --chip: transparent;
+  --shade: 0 0 0;
+  --shade-k: 1;
+  --k-off-muted: 92%;
+  --k-off-name: 80%;
+  --k-ink-dim: 12%;
+  --k-model-dim: 34%;
+  --k-logo-dim: 18%;
+  --k-effort-dim: 12%;
+  --k-pill-end: 84%;
 
   /* Fast Mode bolt -- warm orange, echoes the CLI's fast-mode glyph colour.
      Only shown on a LIVE statusline fast_mode:true (see FastBolt / SessionRow). */
@@ -269,13 +299,36 @@
   --status-danger: #8a2a20;
   --status-info: #1b4a95;
 
-  /* Effort ramp — darkened for contrast as text on the light background. */
-  --effort-low: #40a02b;
-  --effort-medium: #8f9724;
-  --effort-high: #df8e1d;
-  --effort-xhigh: #e46426;
-  --effort-max: #d6392f;
-  --effort-ultracode: #d20f39;
+  /* Effort, by level: the light values of the same ramp (mockup v7). */
+  --effort-none: #48535f;
+  --effort-minimal: #3f4a58;
+  --effort-low: #36414f;
+  --effort-medium: #0c5551;
+  --effort-high: #17448c;
+  --effort-xhigh: #7a2876;
+  --effort-max: #8f1a5e;
+  --effort-ultracode: #8f1a5e;
+  --effort-ultra: #8f1a5e;
+
+  /* The sidebar's cards, tabs and pills: the light values (mockup v7). */
+  --need-fill: #96600a;
+  --need-ink: #fff8e6;
+  --amber-rgb: 201 138 18;
+  --state-sleep: #5a3aa6;
+  --state-retry: #4f5c08;
+  --h-other: #4e5865;
+  --ink-on-h: #f6f8fb;
+  --chip: #eff2f7;
+  --shade: 40 54 74;
+  --shade-k: .38;
+  --k-off-muted: 100%;
+  --k-off-name: 92%;
+  --k-ink-dim: 0%;
+  --k-model-dim: 20%;
+  /* A logo steps back less on the light pill, so the terminal's sky keeps 3:1. */
+  --k-logo-dim: 10%;
+  --k-effort-dim: 0%;
+  --k-pill-end: 70%;
 
   /* Fast Mode bolt -- darkened for contrast as a glyph on the light background. */
   --fast-mode: #c2570f;
@@ -458,39 +511,263 @@ input[type="range"] {
 .rail-active {
   box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 43%, transparent);
 }
-/* Session card (V2 Phase 3): two-line dense card. Selection, health, and focus
-   are three independent channels (spec section 3.2/6):
-     - selection (isActive)  -> identity rail + tint + identity border + elevation
-                                 + bold name + chip (driven by inline styles, since
-                                 the identity hue is per-session, not a token)
-     - health (dot/pill)     -> never recolours rail/tint/name
-     - keyboard focus        -> quiet teal DASHED ring, distinct from selection */
+/* ====================================================================
+   The sidebar's session card, its two pills, the tab headers and the title
+   bar's pills (planning #567; 2.1.3-beta.32 lane L16), as the approved
+   "Sidebar session cards" mockup v7 draws them: v6, approved with note a7
+   (canvas 6c79d992240ffd63898464e0, review R6), with the Services R1 harness
+   pill (one flat dark pill, its logo in the harness colour) and both a3
+   rules (no labels above the lists; group names at 10 px / 16 px).
+   Motion: every change here is a transition of 150 to 300 ms on one curve,
+   and reduced motion takes them to nothing. Needs you is the one thing that
+   beats, by the app's asking signals (.attention-pulse-bg, .tab-toast-beat:
+   three beats, then still; lib/windowMotion.ts).
+   ==================================================================== */
+/* A light coming on is one eased number, so each of these is registered. */
+@property --lamp { syntax: '<number>'; inherits: true; initial-value: 0; }
+@property --stir { syntax: '<number>'; inherits: true; initial-value: 0; }
+@property --quiet { syntax: '<number>'; inherits: true; initial-value: 0; }
+:root {
+  /* A change of state: colour, width, a cross-fade. A light coming on. */
+  --m: 220ms;
+  --m-light: 300ms;
+  --m-ease: cubic-bezier(0.2, 0, 0, 1);
+  --ctl-h: 28px;
+  --ctl-r: 8px;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --m: 0ms; --m-light: 0ms; }
+}
+/* Made from the tokens, again wherever a theme is set, so each takes that
+   theme's own values. */
+:root, [data-theme] {
+  /* The card with its lamp off, under the pointer, its line, its name. */
+  --card-surface: color-mix(in srgb, var(--surface-raised) 45%, var(--surface-panel));
+  --card-surface-hover: color-mix(in srgb, var(--surface-raised) 74%, var(--surface-panel));
+  --card-line: color-mix(in srgb, var(--border-strong) 72%, var(--surface-panel));
+  --card-name: color-mix(in srgb, var(--text-primary) 58%, var(--text-secondary));
+  /* A card that is off: a lower surface, a fainter outline, dim ink. Every
+     ink here still clears 4.5:1 on that surface (token-contrast.test.ts). */
+  --off-surface: color-mix(in srgb, var(--surface-raised) 16%, var(--surface-panel));
+  --off-line: color-mix(in srgb, var(--border-strong) 34%, var(--surface-panel));
+  --off-name: color-mix(in srgb, var(--text-secondary) var(--k-off-name), var(--surface-panel));
+  --off-muted: color-mix(in srgb, var(--text-muted) var(--k-off-muted), var(--surface-panel));
+  /* Off, but it needs you or carries an alert: its name stays up. */
+  --alert-name: color-mix(in srgb, var(--text-primary) 80%, var(--text-secondary));
+  /* The small print of the selected card, over its own light. */
+  --lit-ink: color-mix(in srgb, var(--text-primary) 30%, var(--text-secondary));
+  /* The harness pill: the card's own surface, a shade lower. */
+  --pill-dark: color-mix(in srgb, var(--surface-sunken) var(--k-pill-end), transparent);
+  --idle-ink: color-mix(in srgb, var(--text-secondary) 60%, var(--text-muted));
+  --ctl-line: var(--card-line);
+  /* The strip the tabs are set into, a tab at rest and under the pointer,
+     its line, and the selected tab's surface. */
+  --strip-surface: color-mix(in srgb, var(--surface-chrome) 52%, var(--surface-panel));
+  --tab-surface: color-mix(in srgb, var(--surface-raised) 30%, var(--surface-panel));
+  --tab-surface-hover: color-mix(in srgb, var(--surface-raised) 64%, var(--surface-panel));
+  --tab-line: color-mix(in srgb, var(--border-strong) 52%, var(--surface-panel));
+  --hd-surface: color-mix(in srgb, var(--surface-raised) 36%, var(--surface-panel));
+}
+
+/* ---------- the card ---------- */
+/* A card is on or off. Off (every card but the selected one): its colour's
+   thin line at low strength on its left edge, a lower surface, a fainter
+   outline, dimmer ink and weaker pills, all by colour and none by opacity.
+   Selected: its colour switched on from its left edge. A card that needs
+   you or carries an alert is not dimmed with the rest. --sc is the session's
+   own colour as channels, set on the card. */
 .session-card {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  column-gap: 9px;
-  row-gap: 2px;
+  --sc: 154 140 240;
+  --lamp: 0; --stir: 0; --quiet: 1;
+  --a-on: .2; --l-off: .34;
+  --a: calc(var(--lamp) * var(--a-on));
+  --l: calc(var(--l-off) + max(var(--lamp), var(--stir)) * (1 - var(--l-off)));
+  --name: var(--off-name);
+  --ink-2: var(--off-muted);
+  container: card / inline-size;
+  position: relative;
+  isolation: isolate;
+  display: block;
   padding: 7px 10px;
   border-radius: 9px;
-  border: 1px solid transparent;
+  border: 1px solid var(--off-line);
+  background-color: var(--off-surface);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.016), 0 5px 10px -9px rgb(var(--shade) / calc(.5 * var(--shade-k))), -9px 0 20px -13px rgb(var(--sc) / 0);
+  cursor: pointer;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  transition: background-color var(--m-light) var(--m-ease), border-color var(--m-light) var(--m-ease), box-shadow var(--m-light) var(--m-ease), outline-color var(--m) var(--m-ease), --lamp var(--m-light) var(--m-ease), --stir var(--m) var(--m-ease), --quiet var(--m-light) var(--m-ease);
 }
-.session-card .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* P3.16a (U4): an attention card has the session's identity colour pulsing
-   under its text, so its muted text (the model line and context %, the account
-   line, the #N ordinal) uses the secondary text colour: --text-muted clears
-   4.5:1 on the bare panel but not on the tinted one in every identity colour.
-   Set on those text elements only, so the context meter's fill (.meter-neutral)
-   keeps its colour. Held by token-contrast.test.ts. */
-.session-card[data-attention="true"] :is(.meta, .session-ordinal) { --text-muted: var(--text-secondary); }
-.session-card .meta {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 10px;
-  color: var(--text-muted);
+/* The light: the line, and the card's own colour spreading in from it. Its
+   bright core is on the line and has fallen away before the text starts. */
+.session-card::before {
+  content: ''; position: absolute; inset: 0; z-index: 0; border-radius: 8px; pointer-events: none;
+  background:
+    linear-gradient(90deg, rgb(var(--sc) / var(--l)) 0, rgb(var(--sc) / var(--l)) 2.5px, transparent 3.5px),
+    linear-gradient(90deg, rgb(var(--sc) / calc(var(--a) * 2.4)) 0, rgb(var(--sc) / calc(var(--a) * 1.5)) 4px, rgb(var(--sc) / var(--a)) 9px, rgb(var(--sc) / calc(var(--a) * .6)) 34%, transparent 82%);
 }
-.card-focus {
-  outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent);
-  outline-offset: 3px;
+/* The lit edge: the outline takes the colour on its left and lets it go. */
+.session-card::after {
+  content: ''; position: absolute; inset: -1px; z-index: 0; padding: 1px; border-radius: inherit; pointer-events: none; opacity: var(--lamp);
+  background: linear-gradient(90deg, rgb(var(--sc) / .95) 0%, rgb(var(--sc) / .42) 28%, rgb(var(--sc) / .1) 62%, transparent 92%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+/* Off, but it needs you or carries an alert: its line, its name and its
+   small print stay up (the secondary ink holds 4.5:1 over the amber). */
+.session-card:is([data-attention="true"], [data-alert="true"]) { --l-off: .55; --name: var(--alert-name); --ink-2: var(--text-secondary); --quiet: .5; }
+.session-card:hover:not([aria-current="true"]) { background-color: var(--card-surface-hover); --name: var(--text-primary); --ink-2: var(--text-secondary); --quiet: .35; --stir: .6; }
+/* One of several picked with Ctrl or Shift: between off and selected. */
+.session-card[data-picked="true"] { background-color: color-mix(in srgb, var(--text-primary) 7%, var(--off-surface)); border-color: var(--card-line); --name: var(--text-primary); --ink-2: var(--text-secondary); --quiet: .35; --l-off: .75; }
+.session-card[aria-current="true"] {
+  --lamp: 1; --quiet: 0; --name: var(--text-primary); --ink-2: var(--lit-ink);
+  background-color: var(--surface-raised); border-color: var(--border-strong);
+  box-shadow: var(--highlight-inset), 0 8px 16px -8px rgb(var(--shade) / calc(.7 * var(--shade-k))), -9px 0 20px -13px rgb(var(--sc) / .75);
+}
+[data-theme="light"] .session-card { box-shadow: inset 0 1px 0 rgba(255,255,255,.4), 0 4px 9px -8px rgb(var(--shade) / .3), -9px 0 20px -13px rgb(var(--sc) / 0); }
+[data-theme="light"] .session-card[aria-current="true"] { box-shadow: var(--highlight-inset), 0 7px 14px -9px rgb(var(--shade) / .4), -9px 0 20px -13px rgb(var(--sc) / .55); }
+/* The keys: the list's ring walks from card to card. */
+.card-focus { outline-color: var(--accent); }
+.session-card :is(.meta, .session-ordinal) { color: var(--ink-2); transition: color var(--m) var(--m-ease); }
+.session-card .meta { font-family: 'JetBrains Mono', monospace; font-size: 10px; line-height: 14px; }
+.cd-rows { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 6px; align-items: center; grid-template-areas: "top top" "mach mach" "bar bar" "acct model"; }
+.session-card[data-kind="shell"] .cd-rows { grid-template-areas: "top top" "mach model"; }
+/* Needs you: amber from the card's right edge, on a layer of its own. A
+   lobe, not a band: gone before the card's centre and before its top and
+   bottom, so three cards in a row are three lights. Its strength is the
+   app's one needs-you tint (.attention-pulse-bg): three pulses, then rest. */
+.cd-need {
+  position: absolute; inset: 0; z-index: 0; border-radius: 8px; pointer-events: none;
+  background: radial-gradient(ellipse 46% 62% at 100% 50%, rgb(var(--amber-rgb)) 0%, rgb(var(--amber-rgb) / .42) 48%, transparent 100%);
+}
+.cd-top { grid-area: top; display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 20px; }
+.cd-nm { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; overflow: hidden; }
+.cd-name { min-width: 0; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--name); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color var(--m) var(--m-ease); }
+.session-card[aria-current="true"] .cd-name { font-weight: 700; }
+.session-card .session-ordinal { flex: none; font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; }
+/* A mark beside a name: it loads a channel, or a start left saved
+   arguments out. Always at full strength, never dimmed with the card. */
+.cd-mk { flex: none; display: inline-flex; align-items: center; }
+.cd-mk svg { display: block; width: 11px; height: 11px; }
+.cd-edit { flex: 1; min-width: 0; height: 20px; padding: 0 5px; border: 1px solid color-mix(in srgb, var(--accent) 70%, var(--border-strong)); border-radius: 5px; outline: 0; background: var(--surface-sunken); font: inherit; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--text-primary); }
+.session-card[data-renaming] { cursor: default; }
+.cd-drop { position: absolute; z-index: 2; left: 6px; right: 6px; height: 2px; border-radius: 2px; background: var(--accent); pointer-events: none; }
+.cd-mach { grid-area: mach; justify-self: start; display: inline-flex; align-items: center; min-width: 0; max-width: 100%; margin-top: 1px; overflow: hidden; white-space: nowrap; }
+.cd-mach-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.session-card[data-kind="shell"] .cd-mach { margin-top: 5px; }
+.cd-bar { grid-area: bar; display: flex; align-items: center; gap: 8px; height: 10px; margin-top: 5px; }
+.cd-track { flex: 1; min-width: 0; height: 4px; border-radius: 999px; overflow: hidden; background: var(--surface-sunken); }
+.cd-track > .meter-fill { display: block; }
+.session-card .cd-pct { flex: none; min-width: 4ch; line-height: 10px; text-align: right; font-variant-numeric: tabular-nums; }
+.cd-acct { grid-area: acct; display: flex; align-items: center; gap: 5px; min-width: 0; margin-top: 5px; }
+.cd-acct-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; }
+.cd-acct-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cd-model { grid-area: model; justify-self: end; display: inline-flex; align-items: center; min-width: 0; margin-top: 5px; }
+/* The bar and the account's dot are marks beside a number and a name that
+   say the same, so they may step back by a fade; nothing that is read does. */
+.session-card :is(.cd-track, .cd-acct-dot) { opacity: calc(1 - var(--quiet) * .3); transition: opacity var(--m-light) var(--m-ease); }
+.session-card .cd-track:has(.meter-danger) { opacity: calc(1 - var(--quiet) * .1); }
+.session-card[aria-current="true"][data-asleep="true"] :is(.cd-track, .cd-acct-dot) { opacity: .72; }
+/* Only as the card narrows does it give up a row: the account goes, and the
+   machine sits beside the harness pill; then the SSH word goes. */
+@container card (width < 176px) {
+  .cd-acct { display: none; }
+  .cd-rows { grid-template-areas: "top top" "bar bar" "mach model"; }
+  .cd-mach { margin-top: 5px; }
+}
+@container card (width < 166px) {
+  .st-pill:not([data-conn="local"]) .st-word { max-width: 0; margin-left: -3px; opacity: 0; }
+}
+
+/* ---------- top right: one pill: where it runs, and its state ---------- */
+/* One capsule, round at both far ends, cut by a hairline. The state is a
+   mark and no word, and the connection mark takes the state's colour with
+   it: green while it works, purple asleep, amber when it needs you, red on
+   an error, lime while the Watchdog retries, grey when idle. No two states
+   share a mark, so none is told by colour alone. On a card that is off the
+   tint is weaker and the ink a shade lower. */
+.st-pill {
+  --tone: var(--idle-ink);
+  --ink: color-mix(in srgb, var(--tone) calc(100% - var(--quiet) * var(--k-ink-dim)), var(--surface-panel));
+  flex: none; display: inline-flex; align-items: stretch; gap: 1px; height: 18px; border-radius: 999px; overflow: hidden;
+  font-size: 10px; line-height: 1; font-weight: 600; letter-spacing: .01em; white-space: nowrap; color: var(--ink);
+}
+.st-pill:is([data-state="error"], [data-state="gaveup"], [data-state="disconnected"]) { --tone: var(--status-danger); }
+.st-pill[data-state="retry"] { --tone: var(--state-retry); }
+.st-pill[data-state="working"] { --tone: var(--status-success); }
+.st-pill[data-state="sleeping"] { --tone: var(--state-sleep); }
+.st-pill[data-state="waiting"] { --tone: var(--status-warning); }
+.st-conn { display: inline-flex; align-items: center; gap: 3px; padding: 0 5px 0 7px; font-size: 8.5px; font-weight: 700; letter-spacing: .06em; color: var(--ink); background-color: color-mix(in srgb, var(--tone) calc(12% - var(--quiet) * 5%), var(--chip)); transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
+.st-pill[data-conn="box"] .st-conn { padding: 0 6px 0 7px; }
+.st-ico-here { flex: none; display: block; width: 10px; height: 10px; }
+.st-ico-link { flex: none; display: block; width: 9px; height: 9px; }
+.st-word { display: block; overflow: hidden; max-width: 24px; line-height: 14px; transition: max-width var(--m-light) var(--m-ease), margin-left var(--m-light) var(--m-ease), opacity var(--m-light) var(--m-ease); }
+.st-mark { position: relative; display: inline-flex; align-items: stretch; overflow: hidden; color: var(--ink); background-color: color-mix(in srgb, var(--tone) calc(18% - var(--quiet) * 7%), var(--chip)); font-variant-numeric: tabular-nums; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
+.st-mark > .fade-slot { align-items: stretch; }
+.st-v { display: inline-flex; align-items: center; gap: 4px; height: 100%; padding: 0 8px 0 6px; }
+.st-ico { flex: none; display: block; width: 10px; height: 10px; }
+.st-ico-play { width: 8px; height: 10px; }
+/* Needs you: the one solid mark. It beats three times (.tab-toast-beat). */
+.st-pill[data-state="waiting"] .st-mark { color: var(--need-ink); background-color: var(--need-fill); }
+
+/* ---------- bottom right: one pill: the harness's logo, the model, the effort ---------- */
+/* One flat dark capsule with nothing inside it: no parts, no hairlines. The
+   logo wears the harness's colour (Claude peach, Codex mauve, a terminal
+   sky, any other its own grey); the model is neutral text; the effort is in
+   its level's colour. It is never wider than the room the card leaves it
+   (--hp-room), and gives up the effort, then the rest of the model, then the
+   model, each by an eased width, until it is the logo alone. */
+.hp {
+  --h: var(--h-other);
+  flex: none; display: inline-flex; align-items: center; height: 18px; max-width: var(--hp-room, 62cqw); padding: 0 8px 0 6px; border-radius: 999px; overflow: hidden;
+  font-size: 10px; line-height: 18px; font-weight: 600; letter-spacing: .01em; white-space: nowrap;
+  color: color-mix(in srgb, var(--text-primary) calc(90% - var(--quiet) * var(--k-model-dim)), var(--text-secondary));
+  background: var(--pill-dark);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 7%, transparent);
+  transition: padding var(--m-light) var(--m-ease), color var(--m) var(--m-ease);
+}
+[data-theme="light"] .hp { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 10%, transparent); }
+[data-harness="claude"] { --h: var(--color-peach); }
+[data-harness="codex"] { --h: var(--color-mauve); }
+[data-harness="shell"] { --h: var(--color-sky); }
+.hp-logo { flex: none; display: inline-flex; color: color-mix(in oklab, var(--h) calc(100% - var(--quiet) * var(--k-logo-dim)), var(--surface-sunken)); }
+.hp-logo svg { display: block; width: 10px; height: 10px; }
+.hp-model { display: grid; grid-template-columns: 1fr; min-width: 0; margin-left: 6px; transition: grid-template-columns var(--m-light) var(--m-ease), margin-left var(--m-light) var(--m-ease), opacity var(--m-light) var(--m-ease); }
+.hp-in { display: flex; align-items: center; min-width: 0; overflow: hidden; }
+.hp-short { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hp-short:only-child, .hp[data-fit="m1"] .hp-short { flex: 0 1 auto; min-width: 0; }
+.hp-tail, .hp-eg { display: grid; grid-template-columns: 1fr; min-width: 0; transition: grid-template-columns var(--m-light) var(--m-ease), opacity var(--m-light) var(--m-ease); }
+.hp-tail > span, .hp-ew { min-width: 0; overflow: hidden; white-space: pre; }
+.hp-tail > span { text-overflow: ellipsis; }
+.hp-effort { --e: var(--effort-low); flex: none; display: flex; align-items: center; min-width: 0; margin-left: 5px; color: color-mix(in srgb, var(--e) calc(100% - var(--quiet) * var(--k-effort-dim)), var(--surface-panel)); transition: margin-left var(--m-light) var(--m-ease), color var(--m) var(--m-ease); }
+.hp-effort[data-level="none"] { --e: var(--effort-none); }
+.hp-effort[data-level="minimal"] { --e: var(--effort-minimal); }
+.hp-effort[data-level="medium"] { --e: var(--effort-medium); }
+.hp-effort[data-level="high"] { --e: var(--effort-high); }
+.hp-effort[data-level="xhigh"] { --e: var(--effort-xhigh); }
+.hp-effort[data-level="max"] { --e: var(--effort-max); }
+.hp-effort[data-level="ultracode"] { --e: var(--effort-ultracode); }
+.hp-effort[data-level="ultra"] { --e: var(--effort-ultra); }
+/* Above high the levels share one colour and differ by form. */
+.hp-effort[data-level="max"] .hp-ew { text-transform: uppercase; font-weight: 800; letter-spacing: .05em; }
+.hp-spark { display: inline-block; width: 8px; height: 8px; margin-right: 3px; vertical-align: -.5px; }
+.hp-fast { flex: none; display: block; width: 10px; height: 10px; margin-right: 3px; color: var(--fast-mode); transition: margin-right var(--m-light) var(--m-ease); }
+.hp-fast svg { display: block; width: 10px; height: 10px; }
+.hp:is([data-fit="e0"], [data-fit="m1"], [data-fit="logo"], [data-bare]) .hp-eg { grid-template-columns: 0fr; opacity: 0; }
+.hp:is([data-fit="e0"], [data-fit="m1"], [data-fit="logo"], [data-bare]) .hp-effort { margin-left: 0; }
+.hp:is([data-fit="e0"], [data-fit="m1"], [data-fit="logo"], [data-bare]) .hp-fast { margin-right: 0; }
+.hp:is([data-fit="e0"], [data-fit="m1"], [data-fit="logo"]) .hp-effort:has(.hp-fast) { margin-left: 5px; }
+.hp:is([data-fit="m1"], [data-fit="logo"], [data-bare]) .hp-tail { grid-template-columns: 0fr; opacity: 0; }
+.hp:is([data-fit="logo"], [data-bare]) .hp-model { grid-template-columns: 0fr; margin-left: 0; opacity: 0; }
+.hp:is([data-fit="logo"], [data-bare]) { padding: 0 5px; }
+.hp:is([data-fit="logo"], [data-bare])[data-fast] { padding: 0 6px 0 5px; }
+/* The first measure of a card is not a change: it is drawn as it fits. */
+.hp[data-snap], .hp[data-snap] * { transition: none !important; }
+@media (prefers-contrast: more) {
+  .session-card { --a-on: .34; --l-off: .9; --off-name: var(--text-primary); --off-muted: var(--text-secondary); }
+  .session-card:not([aria-current="true"]) { --quiet: .15; }
+  .session-card[aria-current="true"] { --ink-2: var(--text-primary); }
+  .hp { box-shadow: inset 0 0 0 1px var(--border-strong); }
 }
 .meter-fill { height: 100%; border-radius: 9999px; transition: width 500ms ease, background-color 200ms ease; }
 .meter-neutral { background: var(--text-muted); }

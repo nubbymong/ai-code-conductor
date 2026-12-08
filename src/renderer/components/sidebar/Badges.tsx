@@ -432,3 +432,317 @@ export function WatchdogBadge({ watchdog }: { watchdog?: { status: string; waitU
     </div>
   )
 }
+
+/* ==========================================================================
+   The session card's two pills (planning #567; 2.1.3-beta.32, lane L16), as
+   the approved "Sidebar session cards" mockup v7 draws them (v6, approved
+   with note a7 on canvas 6c79d992240ffd63898464e0, review R6, plus the
+   Services R1 amendment: the harness pill is one flat dark pill, its logo in
+   the harness colour).
+   ========================================================================== */
+
+/** What a card says of its session, one state at a time. */
+export type CardState = 'working' | 'sleeping' | 'waiting' | 'idle' | 'ended' | 'error' | 'disconnected' | 'retry' | 'gaveup'
+/** Where a session runs: this computer, SSH, SSH Persistent kept by the
+ *  session helper or in tmux, or a container over SSH. */
+export type CardConn = 'local' | 'ssh' | 'helper' | 'tmux' | 'box'
+
+/** The states a card that is off still says at full strength, besides
+ *  needs you: it is not dimmed with the rest (mockup v7 R.ALERT). */
+export const CARD_ALERTS: ReadonlySet<CardState> = new Set<CardState>(['error', 'disconnected', 'retry', 'gaveup'])
+
+/** A state, for a reader and on a rest of the pointer (never drawn as text). */
+export const CARD_STATE_SAY: Readonly<Record<CardState, string>> = {
+  working: 'working', sleeping: 'sleeping', waiting: 'needs you', idle: 'idle', ended: 'ended',
+  error: 'error', disconnected: 'disconnected', retry: 'Watchdog retry', gaveup: 'Watchdog gave up',
+}
+/** Where it runs, for a reader and on a rest of the pointer. */
+export const CARD_CONN_SAY: Readonly<Record<CardConn, string>> = {
+  local: 'This computer', ssh: 'SSH', helper: 'SSH Persistent, kept by the session helper',
+  tmux: 'SSH Persistent, kept in tmux', box: 'Container over SSH',
+}
+
+type GlyphName = 'here' | 'ssh' | 'link' | 'tmux' | 'box' | 'play' | 'moon' | 'idle' | 'ended' | 'hg' | 'again' | 'gaveup' | 'off' | 'alert' | 'need' | 'h-claude' | 'h-codex' | 'h-shell' | 'h-other' | 'fast' | 'spark' | 'bolt' | 'x' | 'check' | 'lock' | 'saved' | 'pulse'
+
+/** The mockup's marks, one per meaning: no two states share one. */
+const GLYPHS: Readonly<Record<GlyphName, { vb: string; body: React.ReactNode }>> = {
+  here: { vb: '0 0 24 24', body: <g fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="12.5" rx="2.2" /><path d="M8.5 21h7M12 16.5V21" /></g> },
+  ssh: { vb: '0 0 24 24', body: <path fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" d="M3 8h15M14 3.5 18.5 8 14 12.5M21 16H6M10 11.5 5.5 16l4.5 4.5" /> },
+  link: { vb: '0 0 24 24', body: <g fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></g> },
+  tmux: { vb: '0 0 24 24', body: <g fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M12 4v16M12 12h9" /></g> },
+  box: { vb: '0 0 24 24', body: <g fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2.5 20.5 7v10L12 21.5 3.5 17V7z" /><path d="M3.5 7 12 11.5 20.5 7M12 11.5v10" /></g> },
+  play: { vb: '7 4 13 16', body: <path fill="currentColor" d="M8 5v14l11-7z" /> },
+  moon: { vb: '0 0 24 24', body: <path fill="currentColor" d="M20.6 14.2A8.8 8.8 0 0 1 9.8 3.4a8.8 8.8 0 1 0 10.8 10.8Z" /> },
+  idle: { vb: '0 0 24 24', body: <circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" strokeWidth="2.6" /> },
+  ended: { vb: '0 0 24 24', body: <rect x="5.5" y="5.5" width="13" height="13" rx="2.5" fill="currentColor" /> },
+  hg: { vb: '0 0 24 24', body: <path fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" d="M6 2h12M6 22h12M8 2c0 4 4 6 4 8s-4 4-4 8M16 2c0 4-4 6-4 8s4 4 4 8" /> },
+  again: { vb: '0 0 24 24', body: <g fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M20 11a8 8 0 0 0-14.4-4.3M4 13a8 8 0 0 0 14.4 4.3" /><path d="M5 2.5v4.5h4.5M19 21.5V17h-4.5" /></g> },
+  gaveup: { vb: '0 0 24 24', body: <g fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><circle cx="12" cy="12" r="8.5" /><path d="M6.2 17.8 17.8 6.2" /></g> },
+  off: { vb: '0 0 24 24', body: <path fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" d="M1.5 12h5M17.5 12h5M9 9l6 6M15 9l-6 6" /> },
+  alert: { vb: '0 0 24 24', body: <><line x1="12" y1="4.5" x2="12" y2="13.5" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" /><circle cx="12" cy="19.2" r="1.8" fill="currentColor" /></> },
+  need: { vb: '0 0 24 24', body: <><path fill="currentColor" d="M12 2.5a6.5 6.5 0 0 0-6.5 6.5c0 5.2-1.6 7-2.6 8.1-.5.6-.1 1.4.7 1.4h16.8c.8 0 1.2-.8.7-1.4-1-1.1-2.6-2.9-2.6-8.1A6.5 6.5 0 0 0 12 2.5Z" /><path fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" d="M9.8 21.4a2.6 2.6 0 0 0 4.4 0" /></> },
+  'h-claude': { vb: '0 0 24 24', body: <path fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" d="M12 2v8.5M12 13.5V22M2 12h8.5M13.5 12H22M4.93 4.93l6.01 6.01M13.06 13.06l6.01 6.01M19.07 4.93l-6.01 6.01M10.94 13.06l-6.01 6.01" /> },
+  'h-codex': { vb: '0 0 24 24', body: <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 2C9 2 6.5 4 6 7c-2.5 1-4 3.5-4 6.5C2 17 5 20 8.5 20c1.5 0 3-.5 4-1.5 1 1 2.5 1.5 4 1.5 3.5 0 6.5-3 6.5-6.5 0-3-1.5-5.5-4-6.5C18.5 4 15.5 2 12 2z" /><path d="M12 8v8M8 12h8" /></g> },
+  'h-shell': { vb: '0 0 24 24', body: <><polyline points="4 6 10 12 4 18" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /><rect x="12.5" y="14.5" width="8" height="4" rx="1" fill="currentColor" /></> },
+  'h-other': { vb: '0 0 24 24', body: <><path fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round" d="M12 2.5 20.2 7.25v9.5L12 21.5l-8.2-4.75v-9.5z" /><circle cx="12" cy="12" r="2.8" fill="currentColor" /></> },
+  fast: { vb: '0 0 20 20', body: <path fill="currentColor" d="M11.983 1.907a.75.75 0 0 0-1.292-.657l-8.5 9.5A.75.75 0 0 0 2.75 12h6.572l-1.305 6.093a.75.75 0 0 0 1.292.657l8.5-9.5A.75.75 0 0 0 17.25 8h-6.572l1.305-6.093Z" /> },
+  spark: { vb: '0 0 24 24', body: <path fill="currentColor" d="M12 1.5l2.6 7.9 7.9 2.6-7.9 2.6-2.6 7.9-2.6-7.9L1.5 12l7.9-2.6z" /> },
+  bolt: { vb: '0 0 24 24', body: <path fill="currentColor" d="M13 2L3 14h7l-1 8 11-13h-8z" /> },
+  x: { vb: '0 0 24 24', body: <path fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" d="M6 6l12 12M18 6L6 18" /> },
+  check: { vb: '0 0 24 24', body: <polyline fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" points="20 6 9 17 4 12" /> },
+  lock: { vb: '0 0 24 24', body: <g fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></g> },
+  saved: { vb: '0 0 24 24', body: <><g fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><line x1="4" y1="7" x2="20" y2="7" /><line x1="4" y1="12" x2="20" y2="12" /><line x1="4" y1="17" x2="20" y2="17" /></g><g fill="currentColor"><circle cx="9" cy="7" r="1.6" /><circle cx="15" cy="12" r="1.6" /><circle cx="8" cy="17" r="1.6" /></g></> },
+  pulse: { vb: '0 0 24 24', body: <path fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" d="M3 12h4l2 6 4-14 2 8h6" /> },
+}
+
+/** One of the mockup's marks, sized by its class. */
+export function CardGlyph({ name, className }: { name: GlyphName; className?: string }) {
+  const g = GLYPHS[name]
+  return <svg viewBox={g.vb} className={className} aria-hidden="true" focusable="false">{g.body}</svg>
+}
+export type { GlyphName as CardGlyphName }
+
+const CONN_GLYPH: Readonly<Record<CardConn, GlyphName>> = { local: 'here', ssh: 'ssh', helper: 'link', tmux: 'tmux', box: 'box' }
+const STATE_GLYPH: Readonly<Record<CardState, GlyphName>> = {
+  working: 'play', sleeping: 'moon', waiting: 'need', idle: 'idle', ended: 'ended',
+  error: 'alert', disconnected: 'off', retry: 'hg', gaveup: 'gaveup',
+}
+/** The test ids today's chips carried, kept on the parts that say the same. */
+const CONN_TEST_ID: Readonly<Partial<Record<CardConn, string>>> = { ssh: 'ssh-badge', helper: 'ssh-persistent-badge', tmux: 'ssh-persistent-badge', box: 'ssh-container-badge' }
+const STATE_TEST_ID: Readonly<Partial<Record<CardState, string>>> = { working: 'working-badge', sleeping: 'moon-badge', retry: 'watchdog-badge', gaveup: 'watchdog-badge' }
+
+/** What the card's state pill says to a reader: where it runs, then its state. */
+export function cardStateLabel(conn: CardConn, state: CardState, time?: string, container?: string): string {
+  const where = CARD_CONN_SAY[conn] + (conn === 'box' && container ? `: ${container}` : '')
+  const when = time ? (state === 'retry' ? ` in ${time}` : ` ${time}`) : ''
+  return `${where}, ${CARD_STATE_SAY[state]}${when}`
+}
+
+/**
+ * The card's top-right pill: where the session runs and its state, as marks
+ * and no words (mockup v7 R.pillHtml). One capsule cut by a hairline. The
+ * connection mark takes the state's colour with it; needs you is the one
+ * solid mark, and it beats (an asking signal, as the tab's mark does:
+ * styles.css .tab-toast-beat). A time is a number: asleep for, or the
+ * Watchdog's retry in. Working and asleep come and go often, so each eases
+ * in and out through its presence slot (FadeSlot), as the chips did; nothing
+ * loops (#555).
+ */
+export function CardStatePill({ conn, state, time, container, agent }: { conn: CardConn; state: CardState; time?: string; container?: string; agent?: string }) {
+  const label = cardStateLabel(conn, state, time, container)
+  const still = state !== 'working' && state !== 'sleeping'
+  return (
+    <span className="st-pill" data-conn={conn} data-state={state} aria-label={label} title={label} data-testid="card-state-pill">
+      <span className="st-conn" data-testid={CONN_TEST_ID[conn]}>
+        <CardGlyph name={CONN_GLYPH[conn]} className={conn === 'local' ? 'st-ico-here' : 'st-ico-link'} />
+        {conn !== 'local' && conn !== 'box' && <span className="st-word">SSH</span>}
+      </span>
+      <span className={state === 'waiting' ? 'st-mark tab-toast-beat' : 'st-mark'}>
+        <FadeSlot show={state === 'working'}>
+          <span className="st-v" data-testid="working-badge" title={`${agent ?? 'It'} is working`}>
+            <CardGlyph name="play" className="st-ico st-ico-play" />
+          </span>
+        </FadeSlot>
+        <FadeSlot show={state === 'sleeping'}>
+          <span className="st-v" data-testid="moon-badge" title={time ? `Asleep ${time}` : 'Asleep'}>
+            <CardGlyph name="moon" className="st-ico" />
+            {time && <span className="st-t">{time}</span>}
+          </span>
+        </FadeSlot>
+        {still && (
+          <span className="st-v" data-testid={STATE_TEST_ID[state]}>
+            <CardGlyph name={STATE_GLYPH[state]} className="st-ico" />
+            {time && <span className="st-t">{time}</span>}
+          </span>
+        )}
+      </span>
+      {/* planning #562 (lane L13): what still runs under a session (its
+          sub-agents and workflows, as one count) is its own part here, after
+          the state, when the card is given it. */}
+    </span>
+  )
+}
+
+/** A session's harness, for its pill's colour and logo. */
+export type Harness = string
+const HARNESS_GLYPH: Readonly<Record<string, GlyphName>> = { claude: 'h-claude', codex: 'h-codex', shell: 'h-shell' }
+const HARNESS_NAME: Readonly<Record<string, string>> = { claude: 'Claude', codex: 'Codex', shell: 'Terminal' }
+export function harnessGlyph(harness: Harness): GlyphName { return HARNESS_GLYPH[harness] ?? 'h-other' }
+export function harnessName(harness: Harness): string { return HARNESS_NAME[harness] ?? harness }
+
+/** A model's name, cut where its words can give way: its first word, then
+ *  the rest (" 5.5", " 5 (1M context)"). A name of one word is all short. */
+export function splitModel(model: string): { short: string; tail: string } {
+  const at = model.indexOf(' ')
+  return at > 0 ? { short: model.slice(0, at), tail: model.slice(at) } : { short: model, tail: '' }
+}
+
+/** How much of the harness pill is shown: everything, the effort gone, the
+ *  rest of the model gone too, or the logo alone. */
+export type HarnessFit = 'full' | 'e0' | 'm1' | 'logo'
+
+/** What the harness pill is measured from, in pixels: the card's row, the
+ *  account beside the pill (its name, with its dot), and each word. */
+export interface HarnessFitInput { row: number; side: number; short: number; tail: number; effort: number; fast: boolean }
+
+/**
+ * The room the pill has and what of it fits (mockup v7 fitFor). The account
+ * has the row first, up to most of it (62%); the pill has the rest. It keeps
+ * every word that fits there and lets go of the effort, then the rest of the
+ * model, then the model, by what it holds and not by how wide the card is.
+ * A short name that is all there is is cut with an ellipsis rather than lost
+ * while the room is 64 px or more.
+ */
+export function harnessFit(i: HarnessFitInput): { fit: HarnessFit; room: number } {
+  const room = Math.max(24, Math.floor(i.row - 6 - Math.min(i.side, i.row * 0.62)))
+  const eff = i.effort ? 5 + i.effort : 0
+  const base = 26 + (i.fast ? 13 : 0) + (i.short ? 6 + i.short : 0)
+  const fit: HarnessFit = !i.short || base + i.tail + eff <= room ? 'full'
+    : base + i.tail <= room ? 'e0'
+    : base <= room || room >= 64 ? 'm1'
+    : 'logo'
+  return { fit, room }
+}
+
+/** The effort levels the pill colours, each its own. */
+const EFFORT_LEVELS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultracode', 'ultra'])
+
+/**
+ * The card's bottom-right pill: the harness's logo, the model, the effort.
+ * One flat dark capsule with nothing inside it, no parts and no hairlines
+ * (Services R1: the logo carries the harness colour, the model is neutral
+ * text, the effort is in its level's colour). It gives up the effort, then the
+ * rest of the model, then the model, and stays a pill with the logo alone.
+ * A session with no model known yet shows its logo alone.
+ */
+export function HarnessPill({ harness, model, effort, fast, fit = 'full', room, snap, pillRef }: {
+  harness: Harness
+  model?: string
+  effort?: string
+  fast?: boolean
+  fit?: HarnessFit
+  room?: number
+  /** The first measure: drawn as it fits, with no transition. */
+  snap?: boolean
+  pillRef?: React.Ref<HTMLSpanElement>
+}) {
+  const name = harnessName(harness)
+  const level = effort && EFFORT_LEVELS.has(effort) ? effort : undefined
+  const said = name + (model ? `, ${model}${level ? `, effort ${level}` : ''}` : '')
+  const parts = model ? splitModel(model) : null
+  const spark = level === 'ultracode' || level === 'ultra'
+  return (
+    <span
+      ref={pillRef}
+      className="hp"
+      data-harness={harness}
+      data-fit={model ? fit : undefined}
+      data-bare={model ? undefined : ''}
+      data-fast={fast && model ? '' : undefined}
+      data-snap={snap ? '' : undefined}
+      role="img"
+      aria-label={said}
+      title={said}
+      style={room ? ({ ['--hp-room' as string]: `${room}px` } as React.CSSProperties) : undefined}
+      data-testid="harness-pill"
+    >
+      <span className="hp-logo" data-testid={`type-badge-${harness}`}><CardGlyph name={harnessGlyph(harness)} /></span>
+      {parts && (
+        <span className="hp-model" data-testid="harness-model">
+          <span className="hp-in">
+            <span className="hp-short">{parts.short}</span>
+            {parts.tail && <span className="hp-tail"><span>{parts.tail}</span></span>}
+          </span>
+        </span>
+      )}
+      {parts && level && (
+        <span className="hp-effort" data-level={level} data-testid="effort-pill">
+          {fast && <span className="hp-fast" data-testid="fast-bolt"><CardGlyph name="fast" /></span>}
+          <span className="hp-eg"><span className="hp-ew">{spark && <CardGlyph name="spark" className="hp-spark" />}{level}</span></span>
+        </span>
+      )}
+      {parts && !level && fast && (
+        <span className="hp-effort" data-testid="fast-bolt-only"><span className="hp-fast" data-testid="fast-bolt"><CardGlyph name="fast" /></span></span>
+      )}
+    </span>
+  )
+}
+
+/**
+ * Measures a card's harness pill against its row and sets what fits, again
+ * whenever the card changes size (mockup v7 fitCard). The first measure is
+ * drawn as it fits, with no transition (`data-snap`). With no ResizeObserver
+ * (a test with no layout) the pill shows everything.
+ */
+export function useHarnessFit(rowRef: React.RefObject<HTMLElement | null>, pillRef: React.RefObject<HTMLElement | null>, side: { selector: string; extra: number }, deps: readonly unknown[]): { fit: HarnessFit; room?: number; snap: boolean } {
+  // Snapped (no transition) until two frames after its first measure.
+  const [state, setState] = useState<{ fit: HarnessFit; room?: number; snap: boolean }>({ fit: 'full', snap: true })
+  useEffect(() => {
+    const row = rowRef.current
+    const pill = pillRef.current
+    if (!row || !pill || typeof ResizeObserver === 'undefined') return
+    const width = (sel: string, root: Element = pill): number => (root.querySelector(sel) as HTMLElement | null)?.scrollWidth ?? 0
+    const measure = (): void => {
+      const sideEl = row.querySelector(side.selector) as HTMLElement | null
+      const sideWidth = sideEl && sideEl.offsetParent !== null ? sideEl.scrollWidth + side.extra : 0
+      const next = harnessFit({
+        row: row.clientWidth,
+        side: sideWidth,
+        short: width('.hp-short'),
+        tail: width('.hp-tail > span'),
+        effort: width('.hp-ew'),
+        fast: pill.hasAttribute('data-fast'),
+      })
+      setState((prev) => (prev.fit === next.fit && prev.room === next.room ? prev : { ...next, snap: prev.snap }))
+    }
+    const ro = new ResizeObserver(measure)
+    ro.observe(row)
+    measure()
+    // The first measure is not a change: it is drawn as it fits, and only
+    // the changes after it ease.
+    let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => setState((prev) => (prev.snap ? { ...prev, snap: false } : prev))) })
+    return () => { ro.disconnect(); cancelAnimationFrame(frame) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps)
+  return state
+}
+
+/** A time since `sinceMs`, in whole minutes, then hours ("8m", "2h"), kept
+ *  current every 30 s while it is shown (the moon's own clock: the store only
+ *  changes on a flip, not each minute). */
+export function useSinceLabel(sinceMs: number | null | undefined): string | undefined {
+  const [, tick] = useState(0)
+  const on = sinceMs != null
+  useEffect(() => {
+    if (!on) return
+    const id = setInterval(() => tick((n) => n + 1), 30_000)
+    return () => clearInterval(id)
+  }, [on])
+  if (sinceMs == null) return undefined
+  const mins = Math.max(1, Math.floor((Date.now() - sinceMs) / 60_000))
+  return mins >= 60 ? `${Math.floor(mins / 60)}h` : `${mins}m`
+}
+
+/** How long until the Watchdog's retry ("42s", "3m"), kept current each
+ *  second while it waits (the store changes only when its state does). */
+export function useWatchdogLeft(watchdog: { status: string; waitUntil: number | null; gaveUp: boolean } | undefined): string | undefined {
+  const [, tick] = useState(0)
+  const waiting = !!watchdog && !watchdog.gaveUp && watchdog.status !== 'monitoring'
+  useEffect(() => {
+    if (!waiting) return
+    const id = setInterval(() => tick((n) => n + 1), 1000)
+    return () => clearInterval(id)
+  }, [waiting])
+  if (!waiting || watchdog?.waitUntil == null) return undefined
+  return formatWatchdogCountdown(Math.round((watchdog.waitUntil - Date.now()) / 1000))
+}
+
+/** A colour as the channels the sidebar's lights are drawn from ("r g b"),
+ *  so a stylesheet can lay it at any strength: rgb(var(--sc) / .2). A colour
+ *  it cannot read is the mockup's default session colour. */
+export function rgbChannels(hex: string): string {
+  const h = hex.trim().replace(/^#/, '')
+  const full = h.length === 3 || h.length === 4 ? h.slice(0, 3).split('').map((x) => x + x).join('') : h.slice(0, 6)
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return '154 140 240'
+  return [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16)).join(' ')
+}
