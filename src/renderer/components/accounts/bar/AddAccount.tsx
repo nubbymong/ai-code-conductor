@@ -4,7 +4,9 @@
 // defaultAccountName) and selected so typing replaces it, a colour
 // pre-picked from those no account uses (the used ones step back and say who
 // has them), the Throwaway tick with its day, then the sign-in. The new
-// account joins the top of Available.
+// account joins the top of Available. 2.1.3-beta.32 (the approved "Accounts
+// page" mockup v1, planning #565): no sentence; the tick is "Throwaway
+// account" and its day a "Drops to free" row, with no warning under it.
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { defaultAccountName } from '../../../../shared/account-types'
 import { IDENTITY_COLOR_KEYS, resolveIdentityColor, type IdentityColorKey } from '../../../../shared/identity-colors'
@@ -17,8 +19,8 @@ import { firstUnusedColour } from '../dashboard'
 import { FORM_LABEL_TRACK } from '../layout'
 import type { LedgerItem } from '../ledger'
 import type { AddChoice } from '../model'
-import { MUTED } from '../usage-parts'
-import { THROWAWAY_WARNING } from './AccountDetails'
+import { FormRow, MUTED } from '../usage-parts'
+import { DROPS_TO_FREE, DROPS_TO_FREE_LABEL, NAME_PLACEHOLDER, NOT_ADDED, THROWAWAY_ACCOUNT } from '../words'
 
 export interface AddAccountProps {
   /** The providers an account can be added for, in the overview's order. */
@@ -68,7 +70,7 @@ export function AddAccount({ providers, initialProvider, items, now, theme, onAd
     const typed = name.trim()
     const choice: AddChoice = { name: typed || suggested, ...(!typed || typed === suggested ? { nameIsDefault: true } : {}), colourKey, throwaway, ...(throwaway && until ? { until } : {}) }
     void onAdd(providerId, choice)
-      .then((why) => { if (why) setError(why) }, () => setError('The account was not added. Try again.'))
+      .then((why) => { if (why) setError(why) }, () => setError(NOT_ADDED))
       .finally(() => setBusy(false))
   }
 
@@ -104,6 +106,7 @@ export function AddAccount({ providers, initialProvider, items, now, theme, onAd
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); signIn() } }}
             maxLength={120}
+            placeholder={NAME_PLACEHOLDER}
             className="w-full h-7 px-2 rounded-[6px] border text-[12.5px] focus-ring-strong"
             style={{ background: 'var(--surface-stage)', borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
             data-testid="accounts-add-name"
@@ -136,13 +139,12 @@ export function AddAccount({ providers, initialProvider, items, now, theme, onAd
         </div>
         <label className="flex items-center gap-2 text-[12px] leading-5" style={{ color: 'var(--text-secondary)' }}>
           <input type="checkbox" checked={throwaway} onChange={(e) => setThrowaway(e.target.checked)} data-testid="accounts-add-throwaway" />
-          Throwaway: it drops to the free plan on a day
+          {THROWAWAY_ACCOUNT}
         </label>
         {throwaway && (
-          <div className="flex flex-col gap-1.5">
-            <DateField value={until} onChange={setUntil} label="The date it drops to the free plan" now={() => new Date(now)} testId="accounts-add-throwaway-date" />
-            <p className="text-[11px] leading-4" style={{ color: 'var(--status-warning)' }}>{THROWAWAY_WARNING}</p>
-          </div>
+          <FormRow label={DROPS_TO_FREE} testId="accounts-add-throwaway-day">
+            <DateField value={until} onChange={setUntil} label={DROPS_TO_FREE_LABEL} now={() => new Date(now)} testId="accounts-add-throwaway-date" />
+          </FormRow>
         )}
         {error && <p className="text-[12px] leading-5" style={{ color: 'var(--status-danger)' }} role="alert" data-testid="accounts-add-error">{error}</p>}
         <div className="flex justify-end gap-2 pt-1">

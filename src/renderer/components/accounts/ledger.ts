@@ -90,15 +90,6 @@ export function signInDateLine(expiry: number, now: number): { text: string; ton
   return { text, tone: LEVEL_TONE[d.level] }
 }
 
-/** The menu's "Sign in again now" line on this page: the date it moves on,
- *  in the page's own grammar (never a day count). */
-export function signInNowLine(expiry: number | undefined, now: number): string {
-  const known = typeof expiry === 'number' && Number.isFinite(expiry) && expiry > now
-  return known
-    ? `Resets the sign-in date (now ${shortDate(expiry, now)}). Opens a terminal for this account.`
-    : 'Resets the sign-in date. Opens a terminal for this account.'
-}
-
 // --- One line per account ---
 
 /** One account as the ledger draws it. */
@@ -416,16 +407,6 @@ export function codexWebState(view: CodexWebSessionView | undefined): WebState {
   if (!view) return 'unread'
   if (view.unavailable) return 'unavailable'
   return view.status
-}
-
-// --- Other machines ---
-
-/** What an account's details bar says of its sessions on other machines: the
- *  provider signs in there, on that machine, the first time a tab opens
- *  there. One sentence, the same for every provider, named by the provider's
- *  own name. (Lending this computer's sign-in comes with #443.) */
-export function otherMachinesLine(providerName: string): string {
-  return `${providerName} signs in on the machine the first time a tab opens there, and the sign-in stays on that machine.`
 }
 
 /** The page foot's line ("2 archived, 1 unfinished setup."): the archived

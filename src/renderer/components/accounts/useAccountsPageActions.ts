@@ -24,13 +24,17 @@ import {
   accountFailureText, accountForLegacyId, blockerSessions, identityOf, managedListProviders, providerAccountActions, selectProviderAccounts,
   sessionTitle, signInCheckText, unnamedHolders, useProviderAccountsStore,
 } from '../../stores/providerAccountsStore'
+import { useHostAccountsStore } from '../../stores/hostAccountsStore'
 import { useSessionStore } from '../../stores/sessionStore'
+import { machineLabel } from '../../utils/hostAccounts'
+import { openHostSignInTab } from '../../utils/hostSignIn'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { formatSpawnError } from '../../utils/sessionLaunch'
 import { accountsBridge } from './accountsApi'
 import { firstUnusedColour } from './dashboard'
 import type { AccountsPageSource } from './useAccountsPageData'
 import { PROFILES_PROVIDER } from './ledger'
+import { OPEN_MACHINES_EVENT } from './machineRows'
 import type { AccountKey, AccountsPageActions, ActionResult, AddChoice, HoldingTab } from './model'
 
 /** What the route draws over the page: a registry provider's Add account, or
@@ -460,6 +464,22 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
         return r.ok ? OK : failed(r.message)
       }),
       reload,
+      // 2.1.3-beta.32 (#540, D37, D54): the Machines row's menu. Sign in opens
+      // today's sign-in tab there; Adopt asks the store, and the app root's
+      // host (HostSignInNotice) asks the question and runs it. Never a new
+      // call to main.
+      signInOnMachine: (key, did) => {
+        const m = useHostAccountsStore.getState().machines.find((x) => x.did === did)
+        if (!m) return null
+        const r = key.source === 'profile' ? openHostSignInTab(m, key.id) : openHostSignInTab(m, key.id, key.providerId)
+        return r.ok ? null : r.why
+      },
+      adoptOnMachine: (key, did) => {
+        const m = useHostAccountsStore.getState().machines.find((x) => x.did === did)
+        if (!m) return
+        useHostAccountsStore.getState().askAdopt({ did: m.did, machineName: machineLabel(m), profileIds: [key.id] })
+      },
+      openMachine: (did) => { window.dispatchEvent(new CustomEvent(OPEN_MACHINES_EVENT, { detail: { did } })) },
     }
   }, [addProfile, reauth])
 

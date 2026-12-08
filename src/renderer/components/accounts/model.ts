@@ -22,6 +22,7 @@ import type { AccountUsage, UsageSignInProblem } from '../../../shared/usage-typ
 import type { AccountUsageHistory } from '../../../shared/account-types'
 import type { AccountContext, AccountRunningSession, AccountView as SavedView } from '../../../shared/account-views'
 import type { IdentityColorKey } from '../../../shared/identity-colors'
+import type { AccountMachinesData } from './machineRows'
 
 /** An account on the page: a profile or a registry account. */
 export interface AccountKey {
@@ -119,8 +120,13 @@ export interface AccountsPageData {
   /** Each account's kept usage history, keyed accountsApi.ts historyKeyOf:
    *  the line's spark and the bar's weekly curve. */
   history?: Readonly<Record<string, AccountUsageHistory>>
-  /** The machines' names by id, for the bar's Running list. */
+  /** The machines' names by id (each machine's own name, machineLabel), for
+   *  the bar's Running list. */
   machineNames?: Readonly<Record<string, string>>
+  /** 2.1.3-beta.32 (#540, D37, D54): the machines added, each provider's last
+   *  read of them and the sign-in tabs open now, for the bar's Machines row.
+   *  Absent: no machine is added, or Remote sessions are not in this build. */
+  machines?: AccountMachinesData
   /** The saved views (settings.accountViews) and the context shown
    *  (settings.accountContext). Absent: none saved, Availability. */
   views?: readonly SavedView[]
@@ -231,4 +237,14 @@ export interface AccountsPageActions {
   resolveConflict(conflict: IdentityConflictView, keep: 'registry' | 'legacy'): Promise<ActionResult>
   /** The account list failed to load: read it again. */
   reload(): void
+  /** 2.1.3-beta.32 (#540, D37): open the account's sign-in tab on a machine
+   *  (utils/hostSignIn.ts openHostSignInTab, today's sign-in tab). Null, or
+   *  why no tab could open. */
+  signInOnMachine(key: AccountKey, did: string): string | null
+  /** D54: adopt the account's folder an earlier install left on a machine.
+   *  The page only asks the store (askAdopt); the app root's host
+   *  (HostSignInNotice) asks the question and runs it. */
+  adoptOnMachine(key: AccountKey, did: string): void
+  /** Open a machine on the Machines page (null: This computer). */
+  openMachine(did: string | null): void
 }

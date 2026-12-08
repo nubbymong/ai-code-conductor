@@ -3,15 +3,19 @@
 // the Account usage page's own rules (#507 used, #509 projected past a reset,
 // #511 no assumed windows).
 //
-// The LINE shows one figure (lineFigure): the dot and "N% used" of the worst
-// account-wide window (the bottom bar's rule), "Inactive" for an account
-// that may not be picked, or what stands in for a figure. The right bar's
-// Usage section (UsageCell) shows every window the account reports, each
-// with its dot, "N% used" and the hours to its reset as one big number
-// rounded up (the exact time is its tooltip); there are no bars (#534). Its
-// rows (usageMoreRows) say the credits, and "Usage read": where the figure is
-// from, every note (the estimate, the wait for a session's first reading, a
-// rate limit) and the age of any window kept from an older reading.
+// The CARD shows one figure (lineFigure, then cards.ts cardUsage: #564's
+// weekly window), "Inactive" for an account that may not be picked, or what
+// stands in for a figure. The right bar's Usage section (UsageCell) shows
+// every window the account reports, each with its dot, "N% used" and the
+// hours to its reset as one big number rounded up (the exact time is its
+// tooltip); there are no bars (#534). 2.1.3-beta.32 (the approved
+// "Accounts page" mockup v1): beta.31's "Usage read" row is merged into the
+// section's heading, "Live · 2 min ago" or "Last reading 4 min ago"
+// (usageAside), whose tooltip keeps where the figure is from, the note that
+// changes what it means and the age of any window kept from an older
+// reading; its rows (usageMoreRows) say the credits and a rate limit's
+// countdown. In place of the windows, a state in a word or two, its reason
+// in the tooltip (planning #565: no sentence on the page).
 //
 // An account that must sign in again names why ONCE, in its sign-in row.
 // Its usage carries only the button that fixes it (and how old its last
@@ -32,11 +36,14 @@ import {
 import { LineButton, titleWhenCut } from '../rows/RowParts'
 import type { LedgerItem } from './ledger'
 import type { AccountKey } from './model'
+import { lastReadingAgo, liveAgo } from './words'
 
 /** An inactive account's usage in the details bar: it is not read. The bar's
  *  Active switch, just above, is the one control that changes it (#534: the
- *  v3 note's word is "Inactive"). */
+ *  v3 note's word is "Inactive"). The words are its tooltip; the bar says
+ *  INACTIVE_USAGE_WORD (planning #565). */
 export const INACTIVE_USAGE_LINE = 'Inactive: not read.'
+export const INACTIVE_USAGE_WORD = 'Not read'
 
 
 /** The window room is measured by: the tightest the reading reports (its 5h
@@ -104,7 +111,7 @@ function waitText(ms: number): string {
 /** The time since, in one whole unit rounded DOWN, so it never says a window
  *  reset longer ago than it did: "just now" under a minute, "12m ago", "3h
  *  ago", "2d ago". */
-function agoText(ms: number): string {
+export function agoText(ms: number): string {
   const minutes = Math.floor(ms / MINUTE_MS)
   if (minutes < 1) return 'just now'
   if (minutes < 60) return `${minutes}m ago`
@@ -212,12 +219,6 @@ function Meters({ buckets, now, approx }: { buckets: readonly UsageBucket[]; now
   )
 }
 
-/** A quiet 11 px line in a 20 px box, in the details bar, with its own
- *  tooltip while it is cut. */
-function Quiet({ text, testId }: { text: string; testId?: string }) {
-  return <p className="text-[11px] leading-5 truncate" style={{ color: MUTED }} data-testid={testId} onMouseEnter={titleWhenCut(text)}>{text}</p>
-}
-
 /** A credit count as this line words it: the label already says "Credits", so
  *  "1,250 credits" reads "1,250" ("Unlimited" and the like are unchanged). */
 export function creditsCount(text: string): string {
@@ -225,24 +226,23 @@ export function creditsCount(text: string): string {
 }
 
 /** In place of meters while an account must sign in again: the one button
- *  that fixes it, and how old its last reading is. The reason is the Sign-in
- *  cell's to say. */
-function SignInInstead({ action, onClick, lastAt, now }: { action: string; onClick: () => void; lastAt: number | null; now: number }) {
+ *  that fixes it. The reason is the Sign-in cell's to say, and how old its
+ *  last reading is the Usage heading's (usageAside). */
+function SignInInstead({ action, onClick }: { action: string; onClick: () => void }) {
   return (
     <div className="flex items-center gap-3 h-5" data-testid="accounts-signin-action">
       <LineButton onClick={onClick}>{action}</LineButton>
-      {lastAt !== null && <span className="text-[11px] leading-5 truncate" style={{ color: MUTED }} onMouseEnter={titleWhenCut(`Last reading ${relAgo(lastAt, now)}`)}>{`Last reading ${relAgo(lastAt, now)}`}</span>}
     </div>
   )
 }
 
-/** The line in place of meters (two lines at most), with its button at the
- *  right. Its words are quiet; the button is never dimmed. Clamped, they are
- *  whole in a tooltip while cut (titleWhenCut). */
-function Instead({ children, action, testId }: { children: string; action?: React.ReactNode; testId?: string }) {
+/** The words in place of meters, a state in a word or two (planning #565),
+ *  with its button at the right; `why`, the reason, is its tooltip. Its
+ *  words are quiet; the button is never dimmed. */
+function Instead({ children, why, action, testId }: { children: string; why?: string; action?: React.ReactNode; testId?: string }) {
   return (
     <div className="flex items-start justify-between gap-3 min-h-5">
-      <p className="text-[12px] leading-5 line-clamp-2 min-w-0" style={{ color: MUTED }} onMouseEnter={titleWhenCut(children)} data-testid={testId}>{children}</p>
+      <p className="text-[12px] leading-5 truncate min-w-0" style={{ color: MUTED }} title={why} onMouseEnter={why ? undefined : titleWhenCut(children)} data-testid={testId}>{children}</p>
       {action && <span className="shrink-0 h-5 flex items-center">{action}</span>}
     </div>
   )
@@ -257,20 +257,15 @@ export interface UsageCellProps {
   onSignInAgain: (key: AccountKey, problem?: UsageSignInProblem | null) => void
 }
 
-/** A note on the details bar's Usage read row, and how it is drawn: `lead`
- *  when it is the row's first words (no source line before it), in the row's
- *  own 12 px like any row's value; else as a quiet 11 px line under the
- *  source (#517 UX review: the sentence that matters most is not the
- *  faintest). */
-interface Note { id: string; draw: (lead: boolean) => React.ReactNode }
-
 /** What an account's usage says, worked out once for the details bar's
- *  Usage section and its rows: the body, its notes, and the rows' facts. */
+ *  Usage section and its rows: the body, its note, and the rows' facts. */
 interface UsageParts {
   body: React.ReactNode
-  /** The quiet notes, most telling first: said on the details bar's Usage
-   *  read row only (#517). */
-  notes: Note[]
+  /** The note that changes what the figure means (the estimate, the wait
+   *  for a session's first reading): the Usage heading's tooltip (#517). */
+  meaning: string | null
+  /** An idle account waiting out a rate limit: until when (a row of its own). */
+  limitedUntil: number | null
   /** The figures are an estimate, marked "~" (#517): exactly where the first
    *  note changes what the number means (in use and waiting for its
    *  session's first reading, or idle with its last reading an estimate). */
@@ -280,19 +275,20 @@ interface UsageParts {
   credits: { value: string; muted: boolean; testId: string } | null
   /** Where the figure is from, said on the details bar's rows only. */
   source: string | null
-  /** What the Sign-in cell's reason does not say (a duplicate's account). */
-  signInNote: string | null
+  /** What the Sign-in cell's reason does not say (a duplicate's account),
+   *  in a word or two, the note itself its tooltip (planning #565). */
+  signInNote: { word: string; note: string } | null
 }
 
-const NONE: Omit<UsageParts, 'body'> = { notes: [], approx: false, buckets: [], credits: null, source: null, signInNote: null }
+const NONE: Omit<UsageParts, 'body'> = { meaning: null, limitedUntil: null, approx: false, buckets: [], credits: null, source: null, signInNote: null }
 
 /** A profile's usage (Claude Code's). */
 function profileParts(p: UsageCellProps): UsageParts {
   const { item, now, reading, nameOf, onSignInAgain } = p
   const { entry, row, auth } = item
   const state = entry.state
-  if (state === 'parked') return { ...NONE, body: <Instead testId="accounts-parked">{INACTIVE_USAGE_LINE}</Instead> }
-  if (state === 'off') return { ...NONE, body: <Instead>Claude Code is off: nothing is read for this account.</Instead> }
+  if (state === 'parked') return { ...NONE, body: <Instead why={INACTIVE_USAGE_LINE} testId="accounts-parked">{INACTIVE_USAGE_WORD}</Instead> }
+  if (state === 'off') return { ...NONE, body: <Instead why="Claude Code is off: nothing is read for this account.">Off</Instead> }
   if (state === 'pending' || (reading && !row)) return { ...NONE, body: <MetersPending /> }
   if (state === 'sign-in' && row) {
     const why = signInWhy(row, auth, now, nameOf)
@@ -300,8 +296,8 @@ function profileParts(p: UsageCellProps): UsageParts {
     const problem = usageSignInProblem(row.signInProblem)
     return {
       ...NONE,
-      body: <SignInInstead action={why.action} onClick={() => onSignInAgain(item.account, problem)} lastAt={typeof item.lastOkAt === 'number' ? item.lastOkAt : null} now={now} />,
-      signInNote: adds ? why.note : null,
+      body: <SignInInstead action={why.action} onClick={() => onSignInAgain(item.account, problem)} />,
+      signInNote: adds ? { word: row.detail === USAGE_DETAIL_DUPLICATE ? SAME_ACCOUNT_WORD : OTHER_ACCOUNT_WORD, note: why.note } : null,
     }
   }
   const ok = row?.status === 'ok' ? row : null
@@ -316,24 +312,17 @@ function profileParts(p: UsageCellProps): UsageParts {
   const waiting = approx && inUse
   const meaning = !ok || !approx ? null : inUse ? inSessionLine(ok, now) : estimateLine(ok, now)
 
+  // In place of the windows: the card's own word for the state (lineFigure
+  // noFigure), its reason in the tooltip.
   let body: React.ReactNode
   if (ok && ok.buckets.length > 0) body = <Meters buckets={ok.buckets} now={now} approx={approx} />
-  else if (ok) body = <Instead>No usage limits reported.</Instead>
-  else if (row?.status === 'waiting') body = <Instead testId="accounts-waiting">{`${WAITING_FIRST_LINE}.`}</Instead>
-  else if (row?.status === 'error' && row.detail === USAGE_DETAIL_NO_READING) body = <Instead testId="accounts-no-reading">{row.estimate ? NO_READING_SESSION_LINE : NO_READING_LINE}</Instead>
+  else if (ok) body = <Instead why="No usage limits reported.">No limits</Instead>
+  else if (row?.status === 'waiting') body = <Instead why={`${WAITING_FIRST_LINE}.`} testId="accounts-waiting">Waiting</Instead>
+  else if (row?.status === 'error' && row.detail === USAGE_DETAIL_NO_READING) body = <Instead why={row.estimate ? NO_READING_SESSION_LINE : NO_READING_LINE} testId="accounts-no-reading">No reading</Instead>
   // A failed read with its reason, worded as the Account usage card worded it.
-  else if (row?.status === 'error' && row.detail) body = <Instead testId="accounts-unavailable">{`Couldn’t load usage (${row.detail}).`}</Instead>
-  else body = <Instead testId="accounts-unavailable">{UNAVAILABLE_LINE}</Instead>
+  else if (row?.status === 'error' && row.detail) body = <Instead why={`Couldn’t load usage (${row.detail}).`} testId="accounts-unavailable">Unavailable</Instead>
+  else body = <Instead why={UNAVAILABLE_LINE} testId="accounts-unavailable">Unavailable</Instead>
 
-  // The notes that change what the number means, most telling first.
-  const notes: Note[] = []
-  if (meaning) {
-    notes.push({
-      id: 'meaning',
-      draw: (lead) => (lead ? <span className="block truncate" onMouseEnter={titleWhenCut(meaning)} data-testid="accounts-note">{meaning}</span> : <Quiet text={meaning} testId="accounts-note" />),
-    })
-  }
-  if (limitedUntil !== null) notes.push({ id: 'rate-limited', draw: (lead) => <RateLimitedLine until={limitedUntil} now={now} value={lead} /> })
   // Where the figure is from, unless a note already says it.
   const source = ok
     ? (inUse ? (waiting ? null : inSessionLine(ok, now)) : ok.estimate ? null : `Updated ${relAgo(ok.fetchedAt, now)}`)
@@ -341,7 +330,7 @@ function profileParts(p: UsageCellProps): UsageParts {
   const credits = ok?.credits
     ? { value: creditsText(ok.credits) + (typeof ok.creditsFetchedAt === 'number' ? ` · as of ${relAgo(ok.creditsFetchedAt, now)}` : ''), muted: !ok.credits.enabled, testId: 'accounts-credits-row' }
     : null
-  return { body, notes, approx, buckets: ok?.buckets ?? [], credits, source, signInNote: null }
+  return { body, meaning, limitedUntil, approx, buckets: ok?.buckets ?? [], credits, source, signInNote: null }
 }
 
 /** A registry account's usage (Codex's). */
@@ -349,10 +338,10 @@ function registryParts(p: UsageCellProps): UsageParts {
   const { item, now, reading, onSignInAgain } = p
   const { entry, view } = item
   const state = entry.state
-  if (state === 'parked') return { ...NONE, body: <Instead testId="accounts-parked">{INACTIVE_USAGE_LINE}</Instead> }
+  if (state === 'parked') return { ...NONE, body: <Instead why={INACTIVE_USAGE_LINE} testId="accounts-parked">{INACTIVE_USAGE_WORD}</Instead> }
   if (state === 'pending' || (reading && !view)) return { ...NONE, body: <MetersPending /> }
   if (state === 'sign-in') {
-    return { ...NONE, body: <SignInInstead action="Sign in again" onClick={() => onSignInAgain(item.account)} lastAt={typeof view?.readingAt === 'number' ? view.readingAt : null} now={now} /> }
+    return { ...NONE, body: <SignInInstead action="Sign in again" onClick={() => onSignInAgain(item.account)} /> }
   }
   const ok = view && view.status === 'ok' && view.buckets.length > 0 ? view : null
   const balance = ok?.credits ? codexCreditsText(ok.credits) : null
@@ -360,10 +349,10 @@ function registryParts(p: UsageCellProps): UsageParts {
   const source = ok ? readingLine(ok, now) : null
   let body: React.ReactNode
   if (ok) body = <Meters buckets={ok.buckets} now={now} approx={false} />
-  else if (view?.status === 'no-session-yet') body = <Instead>{NO_SESSION_YET_LINE}</Instead>
-  else if (view?.status === 'per-token') body = <Instead>{PER_TOKEN_LINE}</Instead>
-  else if (view?.status === 'ok') body = <Instead>No usage limits reported.</Instead>
-  else body = <Instead testId="accounts-unavailable">{UNAVAILABLE_LINE}</Instead>
+  else if (view?.status === 'no-session-yet') body = <Instead why={NO_SESSION_YET_LINE}>No session</Instead>
+  else if (view?.status === 'per-token') body = <Instead why={PER_TOKEN_LINE}>Per token</Instead>
+  else if (view?.status === 'ok') body = <Instead why="No usage limits reported.">No limits</Instead>
+  else body = <Instead why={UNAVAILABLE_LINE} testId="accounts-unavailable">Unavailable</Instead>
   return { ...NONE, body, buckets: ok?.buckets ?? [], credits, source }
 }
 
@@ -381,10 +370,34 @@ export function UsageCell(props: UsageCellProps) {
   )
 }
 
-/** The details bar's rows that come from the usage: the credits; "Usage
- *  read", where the figure is from, with every note and the age of each
- *  window kept from an older reading; and what a duplicate's or a wrong
- *  sign-in's reason does not say. */
+/** The Usage heading's aside (2.1.3-beta.32, the approved mockup: beta.31's
+ *  "Usage read" row merged into the heading): "Live · 2 min ago" for a
+ *  reading from a session open on the account now, else "Last reading 4 min
+ *  ago". Its title keeps the rest, never drawn as a sentence: where the
+ *  figure is from, the note that changes what it means, and the age of any
+ *  window kept from an older reading. Null with no reading. */
+export function usageAside(props: UsageCellProps): { text: string; title: string; live: boolean } | null {
+  const at = lastReadingAt(props.item)
+  if (at === null) return null
+  const u = partsOf(props)
+  const live = liveReading(props.item)
+  const ago = relAgo(at, props.now)
+  const title = [u.source, u.meaning, ...keptWindowAges(u.buckets, props.now)].filter((t): t is string => !!t).join(' · ')
+  return { text: live ? liveAgo(ago) : lastReadingAgo(ago), title, live }
+}
+
+/** The reading is a session's own, from a session open on the account now:
+ *  a Claude Code profile's in-session reading once the session has reported
+ *  (not the last reading kept while it waits), a registry account's live
+ *  view. */
+export function liveReading(item: LedgerItem): boolean {
+  if (item.source === 'profile') return item.row?.status === 'ok' && item.readingInUse && !figuresAreEstimate(item.row, true)
+  return item.view?.status === 'ok' && item.view.source === 'live'
+}
+
+/** The details bar's rows that come from the usage: the credits; an idle
+ *  account's rate limit, with the time to the next check; and what a
+ *  duplicate's or a wrong sign-in's reason does not say. */
 export function usageMoreRows(props: UsageCellProps): FormRowSpec[] {
   const u = partsOf(props)
   const rows: FormRowSpec[] = []
@@ -396,23 +409,24 @@ export function usageMoreRows(props: UsageCellProps): FormRowSpec[] {
       testId: u.credits.testId,
     })
   }
-  const readings: React.ReactNode[] = []
-  if (u.source) readings.push(<span key="source" className="block truncate" data-testid="accounts-source">{u.source}</span>)
-  // With no source line, the first note is the row's value, in its style.
-  u.notes.forEach((n, i) => readings.push(<React.Fragment key={n.id}>{n.draw(!u.source && i === 0)}</React.Fragment>))
-  const ages = keptWindowAges(u.buckets, props.now)
-  if (ages.length) readings.push(<span key="ages" className="block text-[11px] truncate" style={{ color: MUTED }} onMouseEnter={titleWhenCut(ages.join(' · '))} data-testid="accounts-window-age">{ages.join(' · ')}</span>)
-  if (readings.length) {
+  if (u.limitedUntil !== null) {
     rows.push({
-      key: 'readings',
-      label: 'Usage read',
-      value: <div className="flex flex-col min-w-0" style={{ color: 'var(--text-secondary)' }}>{readings}</div>,
-      testId: 'accounts-readings-row',
+      key: 'rate-limited',
+      label: 'Rate limited',
+      value: <RateLimitedLine until={u.limitedUntil} now={props.now} lead={NEXT_CHECK_LEAD} value />,
+      testId: 'accounts-rate-limited-row',
     })
   }
-  if (u.signInNote) rows.push({ key: 'sign-in-note', label: 'Sign-in', value: <span data-testid="accounts-signin-note" style={{ color: 'var(--text-secondary)' }}>{u.signInNote}</span> })
+  if (u.signInNote) rows.push({ key: 'sign-in-note', label: 'Sign-in', value: <span title={u.signInNote.note} data-testid="accounts-signin-note" style={{ color: 'var(--text-secondary)' }}>{u.signInNote.word}</span> })
   return rows
 }
+
+/** The rate-limited row's words before its countdown. */
+export const NEXT_CHECK_LEAD = 'Next check in'
+/** A duplicate's Sign-in row, and a sign-in on another account than its
+ *  label's: the note is the tooltip. */
+export const SAME_ACCOUNT_WORD = 'Same account'
+export const OTHER_ACCOUNT_WORD = 'Other account'
 
 /** What the line shows in its figure track (#534): the dot and "N% used" of
  *  the worst account-wide window (the bottom bar's rule; a reading with none

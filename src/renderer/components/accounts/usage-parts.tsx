@@ -145,10 +145,12 @@ export function PlanPill({ children, testId }: { children: React.ReactNode; test
 /** The words before the details bar's countdown: its row's label (Usage read)
  *  already says whose figures they are. */
 export const RATE_LIMITED_LEAD = 'Rate limited · next check in'
-/** The words before the page's countdown, in its Usage heading, where no
- *  label says whose check waits: the background check of idle accounts, not
- *  a session and not the usage itself (#517 UX review). */
-export const RATE_LIMITED_PAGE_LEAD = 'Background check rate limited · retries in'
+/** The words before the page's countdown, under its contexts (2.1.3-beta.32,
+ *  planning #565: a state, no sentence). Whose check waits, the background
+ *  check of idle accounts, not a session and not the usage itself (#517 UX
+ *  review), is its tooltip, RATE_LIMITED_PAGE_TITLE. */
+export const RATE_LIMITED_PAGE_LEAD = 'Rate limited · retries in'
+export const RATE_LIMITED_PAGE_TITLE = 'Background check rate limited'
 
 /** #509: an idle account waiting out a rate limit says so, with the time left
  *  until the background check can read again, while it keeps its reading. A

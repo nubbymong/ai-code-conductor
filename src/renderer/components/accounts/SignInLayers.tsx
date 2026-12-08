@@ -51,7 +51,9 @@ export const WEB_SIGN_IN_WAITS = 'Another sign-in is in progress'
 export const LEGACY_PANE_NOTE = 'Opens in the in-app browser pane (a choice saved before; Settings, Accounts sets it for every account)'
 
 /** Who a web session is signed in as, and since when, in the page's one date
- *  grammar; an expired one says who it was. Null when no email is recorded. */
+ *  grammar; an expired one says who it was. Null when no email is recorded.
+ *  2.1.3-beta.32 (the approved "Accounts page" mockup v1, planning #565):
+ *  the row draws the email alone, and this is its tooltip. */
 export function webSignedInAs(email: string | null | undefined, state: 'active' | 'expired', acquiredAt: number | undefined, now: number): string | null {
   const who = typeof email === 'string' ? email.trim() : ''
   if (!who) return null
@@ -281,8 +283,9 @@ export function WebLayer({ item, data, actions, busy, run }: SignInLayersProps) 
   return (
     <>
     <FormRow label={site} testId="accounts-layer-web">
-      {/* In the row's own colour while signed in; an expired one, quieter. */}
-      {signedInAs && <span className="basis-full min-w-0 truncate" style={state === 'expired' ? { color: MUTED } : undefined} onMouseEnter={titleWhenCut(signedInAs)} data-testid="accounts-web-email">{signedInAs}</span>}
+      {/* The email, in the row's own colour while signed in; an expired one,
+          quieter. Who and since when is its tooltip. */}
+      {signedInAs && <span className="basis-full min-w-0 truncate" style={state === 'expired' ? { color: MUTED } : undefined} title={signedInAs} data-testid="accounts-web-email">{session?.accountEmail?.trim()}</span>}
       {state === 'unavailable'
         ? (
           // A record store a newer version of the app wrote: no sign-in here,

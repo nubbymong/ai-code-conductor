@@ -1,17 +1,19 @@
 // The right bar's details mode (2.1.3-beta.31, nubbymong/aicc_planning#534,
-// point 6): it opens on a line's click. Name (renamed in place), colour
-// (swatches named by their hue), email, plan, roles, the Active switch; the
-// weekly curve with its reset marked, and every window the account reports
-// (dot, "N% used", hours to its reset; the exact time in the tooltip) under
-// "Last reading N ago"; sign-in and web session with their actions (the
-// SignInLayers rows); the sessions running on it with their machine and "Go
-// to tab", and, for a Claude Code account whose newest launch was refused or
-// started with something unchecked, one line that says so, with What to do
-// (AccountIsolationNotice: it was under the account's line until the page
-// dropped its explanations, owner 2026-12-08); the Throwaway tick with its
-// day. The "..." in its head keeps the rare actions the ledger line's menu
-// had. A change here shows on the line at once (the page applies it before
-// main answers: onEdited).
+// point 6; 2.1.3-beta.32, the approved "Accounts page" mockup v1): it opens
+// on a card's click. Name (renamed in place), colour (swatches named by
+// their hue), email, plan, roles, the Active switch; the weekly curve with
+// its reset marked, and every window the account reports (dot, "N% used",
+// hours to its reset; the exact time in the tooltip) under "Live · N ago"
+// or "Last reading N ago"; sign-in and web session with their actions (the
+// SignInLayers rows) and the Machines row (#540: the machines it is signed
+// in on, and Sign in on another machine); the sessions running on it with
+// their machine and "Go to tab", and, for a Claude Code account whose
+// newest launch was refused or started with something unchecked, one line
+// that says so, with What to do (AccountIsolationNotice); the Throwaway tick
+// with its day. The "..." in its head keeps the rare actions the ledger
+// line's menu had. A change here shows on the card at once (the page
+// applies it before main answers: onEdited). No sentence anywhere (planning
+// #565): a state and one to three words of action.
 //
 // Everything the old ledger's open line held stays (the owner's rule: a redesign moves an
 // ability, it never drops one): the accounts linked with it, why it cannot run
@@ -26,7 +28,6 @@ import type { AccountUsagePoint } from '../../../../shared/account-types'
 import type { AccountLifecycle, AccountsSnapshot, KnownAuthState, OperationalState } from '../../../../shared/providers'
 import { IDENTITY_COLOR_KEYS, resolveIdentityColor, type IdentityColorKey } from '../../../../shared/identity-colors'
 import { swatchWords } from '../../../../shared/identity-hue-names'
-import { relAgo } from '../../../../shared/usage-labels'
 import {
   canOfferArchive, canOfferMakeActive, canOfferMakeInactive, canOfferMakeReviewer, identityOf, providerView,
 } from '../../../stores/providerAccountsStore'
@@ -39,14 +40,17 @@ import { IdentityEditor } from '../../settings/accounts/IdentityEditor'
 import { ProviderMark } from '../../sidebar/Badges'
 import { LineButton } from '../../rows/RowParts'
 import type { MenuItem } from '../../ui/RowMenu'
-import { SignInDot } from '../AccountLine'
+import { SignInDot } from '../AccountCard'
 import { ExternalAckDialog, type ExternalAck } from '../ExternalAckDialog'
 import { FORM_LABEL_TRACK } from '../layout'
-import { otherMachinesLine, signInCellOf, signInNowLine, webCellOf, type LedgerItem } from '../ledger'
+import { signInCellOf, webCellOf, type LedgerItem } from '../ledger'
+import { accountMachines } from '../machineRows'
 import type { AccountsPageActions, AccountsPageData, ActionResult, HoldingTab } from '../model'
 import { CliLayer, TONE_COLOUR, WebLayer, type SignInLayersProps } from '../SignInLayers'
 import { FormRow, MUTED, PlanPill } from '../usage-parts'
-import { UsageCell, lastReadingAt, usageMoreRows } from '../UsageCell'
+import { UsageCell, usageAside, usageMoreRows } from '../UsageCell'
+import { ALWAYS_ACTIVE, DID_NOT_WORK, DROPS_TO_FREE, DROPS_TO_FREE_LABEL, NAME_PLACEHOLDER, NONE, THROWAWAY_ACCOUNT, THIS_COMPUTER } from '../words'
+import { MachinesRow } from './MachinesRow'
 
 /** What the bar changed, for the line to show before main answers. */
 export interface LineEdit {
@@ -56,13 +60,6 @@ export interface LineEdit {
   /** With `throwaway`: its day, or null for none entered. */
   throwawayUntil?: string | null
 }
-
-/** Under a name the app gave the account when it was added (owner note a2:
- *  encourage the filling of the name): one quiet line. */
-export const DEFAULT_NAME_ASK = 'A default name: give it one you will know it by.'
-
-/** The throwaway warning: the app cannot read the day. */
-export const THROWAWAY_WARNING = 'The app cannot detect the day this account drops to the free plan. Enter it here.'
 
 /** A change's answer, shown in the section whose control made it. */
 export interface LineMessage {
@@ -82,23 +79,22 @@ export interface LineMessage {
 }
 
 /** Slots, so the setup token (#500) and Lend (#443) only add: a row in the
- *  Sign-in section, and a control beside its "Other machines" sentence. */
+ *  Sign-in section, and a control beside its Machines count. */
 export interface AccountDetailsSlots {
   tokenRow?: (item: LedgerItem) => React.ReactNode
   otherMachinesControl?: (item: LedgerItem) => React.ReactNode
 }
 
 /** The weekly window's readings over the last 8 days, as a curve, each
- *  reset marked with a tick. */
+ *  reset marked with a tick; nothing while none is kept (no sentence in
+ *  its place, planning #565). */
 export function WeeklyCurve({ points, now }: { points: readonly AccountUsagePoint[]; now: number }) {
   const W = 320
   const H = 56
   const span = 8 * 86_400_000
   const from = now - span
   const shown = points.filter((p) => p.at >= from && p.at <= now && Number.isFinite(p.percent))
-  if (shown.length === 0) {
-    return <p className="text-[11px] leading-5" style={{ color: MUTED }} data-testid="accounts-weekly-curve-empty">No weekly readings kept yet.</p>
-  }
+  if (shown.length === 0) return null
   const x = (t: number) => ((t - from) / span) * W
   const y = (p: number) => H - (Math.max(0, Math.min(100, p)) / 100) * H
   const path = shown.map((p, i) => `${i === 0 || p.reset ? 'M' : 'L'}${x(p.at).toFixed(1)},${y(p.percent).toFixed(1)}`).join(' ')
@@ -251,7 +247,7 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
   const run = (where: LineMessage['where'], verb?: string) => (op: () => Promise<ActionResult>) => {
     setBusy(true)
     setMessage(null)
-    void op().then((r) => show(r, where, verb), () => show({ ok: false, message: 'That did not work; try again.' }, where)).finally(() => setBusy(false))
+    void op().then((r) => show(r, where, verb), () => show({ ok: false, message: DID_NOT_WORK }, where)).finally(() => setBusy(false))
   }
   /** A name, colour or throwaway change: on the line at once, undone when
    *  refused (`undo`: what else goes back with it). */
@@ -259,7 +255,7 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
     onEdited(item.key, patch)
     setMessage(null)
     const refused = (text: string) => { onEdited(item.key, undefined); undo?.(); setMessage({ text, tone: 'danger', where: 'account' }) }
-    void op().then((why) => { if (why) refused(why) }, () => refused('That did not work; try again.'))
+    void op().then((why) => { if (why) refused(why) }, () => refused(DID_NOT_WORK))
   }
 
   // A registry account is named through its identity: until it has one there
@@ -303,7 +299,7 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
   const items: MenuItem[] = []
   if (profile) {
     if (!parked && state !== 'sign-in' && state !== 'off') {
-      items.push({ key: 'sign-in-now', label: 'Sign in again now', detail: signInNowLine(item.auth?.refreshTokenExpiresAt, now), onSelect: () => actions.signInAgain(key) })
+      items.push({ key: 'sign-in-now', label: 'Sign in again now', onSelect: () => actions.signInAgain(key) })
     }
     if (item.registry && canOfferMakeReviewer(snapshot, item.registry)) items.push({ key: 'make-reviewer', label: 'Make reviewer', onSelect: () => run('account')(() => actions.makeReviewer(key)) })
     if (!item.primary) {
@@ -342,8 +338,20 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
   const layerProps: SignInLayersProps = {
     item, data, actions, providerName, signIn, blocked, parked, busy, onSignInAgain: (k) => { setMessage(null); actions.signInAgain(k) }, run: run('sign-in'),
   }
-  const lastAt = lastReadingAt(item)
   const usageProps = { item, now, reading: !!data.reading, nameOf, onSignInAgain: actions.signInAgain }
+  const aside = usageAside(usageProps)
+  // #540, D37, D54: the machines it is signed in on or used on, and the
+  // machines it may be signed in on from here. This computer is one of them
+  // while its own sign-in here holds (a green or amber sign-in dot).
+  const machines = accountMachines({
+    providerId: item.providerId,
+    accountId: item.account.id,
+    sessions: item.sessions,
+    here: { signedIn: signIn.tone === 'plain' || signIn.tone === 'warning', words: signIn.text },
+    data: data.machines,
+  })
+  const [machineNotice, setMachineNotice] = useState<string | null>(null)
+  useEffect(() => { setMachineNotice(null) }, [item.key])
   const email = item.email || item.profile?.accountEmail || null
   // The identity editor's button: its group, and the accounts linked to it.
   const identityButton = (
@@ -374,17 +382,12 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
             onBlur={commitName}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitName() } }}
             maxLength={120}
+            placeholder={NAME_PLACEHOLDER}
             className="w-full h-7 px-2 rounded-[6px] border text-[12.5px] focus-ring-strong"
             style={{ background: 'var(--surface-stage)', borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
             data-testid="accounts-bar-name"
           />
         </label>}
-        {editable && item.nameIsDefault && (
-          <p className={`grid ${FORM_LABEL_TRACK} gap-x-3 text-[11px] leading-4 mt-1`} style={{ color: MUTED }} data-testid="accounts-bar-name-default">
-            <span aria-hidden />
-            <span>{DEFAULT_NAME_ASK}</span>
-          </p>
-        )}
         {colourable && <div className={`grid ${FORM_LABEL_TRACK} gap-x-3 items-center mt-2`}>
           <span className="text-[11px]" style={{ color: MUTED }}>Colour</span>
           <div className="flex flex-wrap gap-2.5 py-1" role="group" aria-label="Colour">
@@ -420,11 +423,11 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
               label={active ? 'Active: may be picked for sessions' : 'Inactive: not picked for sessions'}
               testId="accounts-bar-active"
             />
-            <span style={{ color: MUTED }}>{item.primary ? 'Primary account, always active.' : active ? 'Active' : 'Inactive'}</span>
+            <span style={{ color: MUTED }} data-testid="accounts-bar-active-state">{item.primary ? ALWAYS_ACTIVE : active ? 'Active' : 'Inactive'}</span>
           </FormRow>
           {item.linked.length === 0 && identityEditable && (
             <FormRow label="Links" testId="accounts-identity-row">
-              <span style={{ color: MUTED }}>None</span>
+              <span style={{ color: MUTED }}>{NONE}</span>
               {identityButton}
             </FormRow>
           )}
@@ -448,7 +451,7 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
         {shown?.where === 'account' && <MessageLine message={shown} onGoTo={actions.goToSession} />}
       </RightBarSection>
 
-      <RightBarSection heading="Usage" aside={lastAt !== null ? `Last reading ${relAgo(lastAt, now)}` : undefined} testId="accounts-bar-usage">
+      <RightBarSection heading="Usage" aside={aside ? <span title={aside.title || undefined} data-testid="accounts-usage-read" data-live={aside.live ? 'true' : 'false'}>{aside.text}</span> : undefined} testId="accounts-bar-usage">
         <WeeklyCurve points={item.history?.weekly ?? []} now={now} />
         <div className="mt-2"><UsageCell {...usageProps} /></div>
         <div className="flex flex-col mt-1">
@@ -468,22 +471,30 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
           <CliLayer {...layerProps} />
           <WebLayer {...layerProps} />
           {slots?.tokenRow?.(item)}
-          <FormRow label="Other machines" testId="accounts-other-machines">
-            <span className="min-w-0" style={{ color: MUTED }}>{noBreakHyphens(otherMachinesLine(providerName))}</span>
-            {slots?.otherMachinesControl?.(item)}
-          </FormRow>
+          <MachinesRow
+            accountKey={item.key}
+            machines={machines}
+            switchOn={data.machines?.switchOn ?? false}
+            onSignIn={(did) => { setMachineNotice(actions.signInOnMachine(key, did)) }}
+            onAdopt={(did) => { setMachineNotice(null); actions.adoptOnMachine(key, did) }}
+            onOpen={actions.openMachine}
+            control={slots?.otherMachinesControl?.(item)}
+          />
         </div>
+        {machineNotice && (
+          <p role="alert" className="py-1 text-[12px] leading-5 truncate" style={{ color: TONE_COLOUR.danger }} title={machineNotice} data-reason="" data-testid="accounts-machines-notice">{machineNotice}</p>
+        )}
         {shown?.where === 'sign-in' && <MessageLine message={shown} onGoTo={actions.goToSession} />}
       </RightBarSection>
 
       <RightBarSection heading="Running" count={item.sessions.length} testId="accounts-bar-running">
         {item.sessions.length === 0
-          ? <p className="text-[12px] leading-5" style={{ color: MUTED }}>No session runs on it now.</p>
+          ? <p className="text-[12px] leading-5" style={{ color: MUTED }} data-testid="accounts-bar-running-none">{NONE}</p>
           : item.sessions.map((s) => (
             <div key={s.key} className="flex items-center gap-2 min-h-7 text-[12px] min-w-0" data-testid="accounts-bar-session">
               <span className="truncate min-w-0" style={{ color: 'var(--text-primary)' }}>{s.title}</span>
               <span className="shrink-0" style={{ color: MUTED }} data-testid="accounts-bar-session-machine">
-                {s.machineId ? (data.machineNames?.[s.machineId] ?? 'Another machine') : s.overSsh ? 'Over SSH' : 'This computer'}
+                {s.machineId ? (data.machineNames?.[s.machineId] ?? 'Another machine') : s.overSsh ? 'Over SSH' : THIS_COMPUTER}
               </span>
               {s.from === 'tab' && s.sessionId && (
                 <span className="ml-auto shrink-0"><LineButton onClick={() => actions.goToSession(s.sessionId!)} testId="accounts-bar-session-go">Go to tab</LineButton></span>
@@ -496,19 +507,20 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
       <RightBarSection heading="Throwaway" testId="accounts-bar-throwaway">
         <label className="flex items-center gap-2 text-[12px] leading-5" style={{ color: 'var(--text-secondary)' }}>
           <input type="checkbox" checked={item.throwaway} onChange={(e) => setThrowaway(e.target.checked, item.throwawayUntil)} data-testid="accounts-bar-throwaway-tick" />
-          Throwaway: it drops to the free plan on a day
+          {THROWAWAY_ACCOUNT}
         </label>
         {item.throwaway && (
-          <div className="flex flex-col gap-1.5 mt-2">
-            <DateField
-              key={item.key}
-              value={item.throwawayUntil}
-              onChange={(day) => setThrowaway(true, day)}
-              label="The date it drops to the free plan"
-              now={() => new Date(now)}
-              testId="accounts-bar-throwaway-date"
-            />
-            <p className="text-[11px] leading-4" style={{ color: 'var(--status-warning)' }} data-testid="accounts-bar-throwaway-warning">{THROWAWAY_WARNING}</p>
+          <div className="mt-2">
+            <FormRow label={DROPS_TO_FREE} testId="accounts-bar-throwaway-day">
+              <DateField
+                key={item.key}
+                value={item.throwawayUntil}
+                onChange={(day) => setThrowaway(true, day)}
+                label={DROPS_TO_FREE_LABEL}
+                now={() => new Date(now)}
+                testId="accounts-bar-throwaway-date"
+              />
+            </FormRow>
           </div>
         )}
       </RightBarSection>
