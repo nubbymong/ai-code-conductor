@@ -68,7 +68,7 @@ function track(e: HookEvent): void {
   // transcript at SessionStart, bracket subagent/workflow-agent execution with
   // SubagentStart/Stop. These carry no effort we want to push.
   if (e.event === 'SessionStart') { noteSessionStart(e.sessionId, transcriptOf(e)); return }
-  if (e.event === 'SubagentStart') { noteSubagentStart(e.sessionId); return }
+  if (e.event === 'SubagentStart') { noteSubagentStart(e.sessionId, e); return }
   if (e.event === 'SubagentStop') { noteSubagentStop(e.sessionId); return }
   // Turn ended -> drop the session's last-effort so the map can't grow
   // unbounded, and clear any dangling subagent depth. Mirrors
@@ -101,8 +101,8 @@ function track(e: HookEvent): void {
     pushEffort(e.sessionId, level)
   }
 
-  if (spawnTool && e.event === 'PreToolUse') noteBackgroundToolStart(e.sessionId)
-  if (spawnTool && e.event === 'PostToolUse') noteBackgroundToolStop(e.sessionId)
+  if (spawnTool && e.event === 'PreToolUse') noteBackgroundToolStart(e.sessionId, e)
+  if (spawnTool && e.event === 'PostToolUse') noteBackgroundToolStop(e.sessionId, e)
 }
 
 /** Test seam. */

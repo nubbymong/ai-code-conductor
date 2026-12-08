@@ -214,3 +214,67 @@ describe('an event that names no agent keeps today\'s rules', () => {
     expect(cardOf(told)).toBe('medium')
   })
 })
+
+// What the first review of this lane found, on the same capture. The old rules
+// held the main session's own effort back for as long as an agent ran in two
+// ways that outlast the main turn: a SubagentStart written AFTER the main Stop
+// (F13 line 16, the workflow's, minutes before its SubagentStop on line 19), and
+// an agent's own Agent/Task/Workflow call, whose bracket the main thread is not
+// waiting on. A hook event of this Claude Code names its agent (`agent_id`), so
+// neither needs to hold anything back on the hooks path.
+describe('an agent running on after the main turn ended holds nothing back (first review, lane L12)', () => {
+  const hookLine = (n: number): Line => HOOKS[n - 1]
+  const hookLines = (from: number, to: number): Line[] => HOOKS.slice(from - 1, to)
+  /** An agent's event of the capture, made a call of another tool: the agent's own spawn call. */
+  const nested = (n: number, tool: string): Line => ({
+    ...hookLine(n),
+    body: { ...hookLine(n).body, tool_name: tool, tool_input: {}, tool_use_id: 'toolu_l12_nested' },
+  })
+
+  it('the capture holds the case: the workflow\'s SubagentStart is written after the main Stop and its SubagentStop 130 s later', () => {
+    expect(hookLine(15).body.hook_event_name).toBe('Stop')
+    expect(hookLine(16).body.hook_event_name).toBe('SubagentStart')
+    expect(hookLine(16).body.agent_type).toBe('workflow-subagent')
+    expect(hookLine(19).body.hook_event_name).toBe('SubagentStop')
+    expect(hookLine(19).t - hookLine(16).t).toBeGreaterThan(100000)
+  })
+
+  it('the main session\'s own effort change moves the card while a workflow agent started after the main Stop still runs', () => {
+    replay(hookLines(1, 16))
+    expect(replay([mainEventAt('medium')]).map((t) => [t.path, t.effort])).toEqual([['hooks', 'medium']])
+  })
+
+  it('also when that workflow is the first agent the session has run', () => {
+    replay([hookLine(1), ...hookLines(12, 16)])
+    expect(replay([mainEventAt('medium')]).map((t) => [t.path, t.effort])).toEqual([['hooks', 'medium']])
+  })
+
+  it('the agent\'s own events, while it runs on, still never move it', () => {
+    replay(hookLines(1, 16))
+    const told = replay([...hookLines(17, 18), mainEventAt('medium'), hookLine(17), hookLine(18)])
+    expect(told.map((t) => [t.path, t.effort])).toEqual([['hooks', 'medium']])
+  })
+
+  it('the status line keeps the started-agent count: its effort stays off the card until the agent stops', () => {
+    replay(hookLines(1, 16))
+    const status = (level: string): Line => ({ t: 0, kind: 'status', body: { ...STATUS[STATUS.length - 1].body, effort: { level } } })
+    expect(replay([status('max')])).toEqual([])
+    replay(hookLines(17, 19))
+    expect(replay([status('max')]).map((t) => [t.path, t.effort])).toEqual([['status', 'max']])
+  })
+
+  it('an agent\'s own spawn call opens no bracket: the main session\'s effort change still moves the card', () => {
+    replay(hookLines(1, 9))
+    expect(replay([nested(6, 'Agent')])).toEqual([])
+    expect(replay([mainEventAt('medium')]).map((t) => [t.path, t.effort])).toEqual([['hooks', 'medium']])
+  })
+
+  it('an agent\'s own spawn call closing does not close the main session\'s open Workflow call', () => {
+    replay(hookLines(1, 13))
+    expect(replay([nested(8, 'Agent')])).toEqual([])
+    // The main thread's own Workflow call is still open, so its events are still held back.
+    expect(replay([mainEventAt('max')])).toEqual([])
+    replay([hookLine(14)])
+    expect(replay([mainEventAt('max')]).map((t) => [t.path, t.effort])).toEqual([['hooks', 'max']])
+  })
+})
