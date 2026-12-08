@@ -12,6 +12,8 @@
 //  - L5.4: when Claude Code ended at that prompt, the end note says why and
 //    offers Switch back (when the app switched the tab and knows from where)
 //    and Start a new conversation.
+//  - L5r: the screen reads for the prompt are quiet (quietScreenRead), so a
+//    hidden tab keeps writing its output in batches (aicc_planning#303).
 // App mounts SwitchAccountTabHost once per tab, beside the terminal pane.
 import React, { useCallback, useEffect, useId, useReducer, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -32,6 +34,7 @@ import {
 import { useFocusTrap } from '../hooks/useFocusTrap'
 import { PortalOnScreen } from '../stores/paneOcclusionStore'
 import { readSessionScreen } from './terminal/screenRegistry'
+import { HIDDEN_OUTPUT_FLUSH_MS, quietScreenRead } from './terminal/hiddenOutputQueue'
 import { readClaudeScreen } from '../../shared/claude-screen'
 import {
   claudeAccountPromptEndNote,
@@ -42,14 +45,26 @@ import {
 import { DialogBody, DialogButton, DialogFooter, DialogHeader, DialogOverlay, DialogPanel } from './ui/Dialog'
 
 /** How often a tab's screen is read for Claude Code's account prompt: the
- *  tab in front, and the others. */
+ *  tab in front, and the others. L5r: a read is quiet (readTabScreen), so a
+ *  hidden tab's screen can be one HIDDEN_OUTPUT_FLUSH_MS behind its output;
+ *  a hidden tab is read that much more often than the 3 s it was read at, so
+ *  the prompt there is still found within ACCOUNT_PROMPT_FOUND_HIDDEN_MS. */
 export const ACCOUNT_PROMPT_POLL_MS = 1000
-export const ACCOUNT_PROMPT_POLL_HIDDEN_MS = 3000
+export const ACCOUNT_PROMPT_FOUND_HIDDEN_MS = 3000
+export const ACCOUNT_PROMPT_POLL_HIDDEN_MS = ACCOUNT_PROMPT_FOUND_HIDDEN_MS - HIDDEN_OUTPUT_FLUSH_MS
 /** How long after the prompt was last seen an end of Claude Code still counts
  *  as an end there, when the reads since found neither the prompt nor Claude
  *  Code going on (its last frame, a blank screen, the shell): an answer of
  *  Exit, then its exit, can fall either side of a read. */
 export const ACCOUNT_PROMPT_END_GRACE_MS = 5000
+
+/** L5r: the tab's screen, read quietly: a hidden tab's queued output stays
+ *  queued and the tab is not made to write each chunk at once (#303's
+ *  batching holds). null: no screen to read now (no terminal, or a batch
+ *  xterm has not parsed yet). */
+function readTabScreen(sessionId: string): ReturnType<typeof readSessionScreen> {
+  return quietScreenRead(() => readSessionScreen(sessionId))
+}
 
 /** The screen shows Claude Code going on (its prompt box, or a turn running):
  *  whatever the prompt was answered, it did not end there. */
@@ -143,7 +158,10 @@ export function SwitchAccountTabHost({ sessionId, shown }: { sessionId: string; 
   useEffect(() => {
     if (!claude || exited) return
     const read = () => {
-      const rows = readSessionScreen(sessionId)
+      const rows = readTabScreen(sessionId)
+      // L5r: no screen now says nothing of the prompt: what the last read
+      // found stands (the note, and its Hide).
+      if (rows === null) return
       const next = readClaudeAccountPrompt(rows)
       if (next !== null) promptSeenAt.current = Date.now()
       else if (claudeWentOn(rows)) promptSeenAt.current = 0
@@ -159,7 +177,7 @@ export function SwitchAccountTabHost({ sessionId, shown }: { sessionId: string; 
   // or was seen a moment ago and nothing since showed Claude Code going on.
   useEffect(() => {
     if (exited) {
-      const atExit = claude && readClaudeAccountPrompt(readSessionScreen(sessionId)) !== null
+      const atExit = claude && readClaudeAccountPrompt(readTabScreen(sessionId)) !== null
       const seen = promptSeenAt.current
       setEndedThere(atExit || (seen > 0 && Date.now() - seen <= ACCOUNT_PROMPT_END_GRACE_MS))
       setReading(null)

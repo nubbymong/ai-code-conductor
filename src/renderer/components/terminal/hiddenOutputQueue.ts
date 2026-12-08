@@ -32,6 +32,11 @@
  * PARSE_WAIT_MAX_MS after it was handed over no longer holds reads back
  * (2.1.3-beta.31, planning #536: a report that never came left a tab with
  * no screen to read for good).
+ *
+ * A check that reads every tab on a timer, hidden ones too, reads QUIETLY
+ * (quietScreenRead, 2.1.3-beta.31 L5r): the queue and the live window are
+ * left as they are, so the tab keeps its batches, and the screen it reads
+ * can be up to HIDDEN_OUTPUT_FLUSH_MS old.
  */
 export const HIDDEN_OUTPUT_FLUSH_MS = 1000
 
@@ -68,10 +73,38 @@ export interface HiddenOutputQueue {
   flush(): void
   /** A screen read is about to happen: write everything queued, and write
    *  each chunk at once for the next SCREEN_READ_LIVE_MS. `behind` is true
-   *  while a batch is not yet parsed: the screen read now does not show it. */
+   *  while a batch is not yet parsed: the screen read now does not show it.
+   *  Inside quietScreenRead it writes nothing and opens no live window, and
+   *  `behind` is the same. */
   prepareScreenRead(): { behind: boolean }
   /** The terminal is gone: drop the timer and what is queued. */
   dispose(): void
+}
+
+/** How many quiet reads are under way (quietScreenRead): more than 0 only
+ *  while one runs, which is synchronous. */
+let quietReads = 0
+
+/**
+ * 2.1.3-beta.31 lane L5r: run `read`, a screen read through the registry
+ * (readSessionScreen), as a QUIET read. The account-prompt check
+ * (SwitchAccountChoice) reads every Claude Code tab on a timer, hidden tabs
+ * too; an ordinary read wrote what a hidden tab had queued and kept it
+ * writing each chunk at once for SCREEN_READ_LIVE_MS, so with a read every
+ * 3 s a hidden tab never batched. A quiet read leaves the queue, its timer
+ * and the live window as they are: it reads the screen as xterm has it, up to
+ * HIDDEN_OUTPUT_FLUSH_MS behind the output, and answers no screen while a
+ * batch is not yet parsed (a screen half drawn). Every other read (the gates
+ * a command or a marker is typed behind) is unchanged. Returns what `read`
+ * returns.
+ */
+export function quietScreenRead<T>(read: () => T): T {
+  quietReads++
+  try {
+    return read()
+  } finally {
+    quietReads--
+  }
 }
 
 export function createHiddenOutputQueue(opts: HiddenOutputQueueOptions): HiddenOutputQueue {
@@ -144,6 +177,8 @@ export function createHiddenOutputQueue(opts: HiddenOutputQueueOptions): HiddenO
     flush,
     prepareScreenRead() {
       if (disposed) return { behind: false }
+      // L5r: a quiet read writes nothing and opens no live window.
+      if (quietReads > 0) return { behind: behind() }
       // A steady clock: a wall clock set back or forward (time sync, a manual
       // change) must not stretch or cut the live window.
       liveUntil = performance.now() + SCREEN_READ_LIVE_MS
