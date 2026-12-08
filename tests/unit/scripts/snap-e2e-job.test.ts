@@ -207,11 +207,20 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     // Since 2.1.3-beta.21 (plan phase 2, 2.3) set per dispatch from the press
     // count times each test's bound plus the build: 45 for parts one and
     // two, 70 with the paste probes, 75 with the paste gate (95 until
-    // 2.1.3-beta.22 deleted its path-route group: aicc_planning#459).
+    // 2.1.3-beta.22 deleted its path-route group: aicc_planning#459). The
+    // Accounts layout check (a hook and three tests at the config's 30 s:
+    // 2 min) and the window motion check (the bounds its spec sets) were not
+    // in that sum; with them it is 56, 81 and 86 (aicc_planning#555), each
+    // the old figure plus those bounds, rounded up.
     const minutes = (paste: string) => Number(evalValue(job['timeout-minutes'], dispatch({ snap_e2e: true, snap_e2e_paste: paste })))
-    expect(minutes('')).toBe(45)
-    expect(minutes('probe')).toBe(70)
-    expect(minutes('gate')).toBe(75)
+    const motionBounds = [...read('tests/e2e/window-motion.spec.ts').matchAll(/test\.setTimeout\((\d[\d_]*)\)/g)].map((m) => Number(m[1].replace(/_/g, '')))
+    expect(motionBounds, 'the motion spec\'s own bounds: its hook, then its two tests').toEqual([150_000, 180_000, 180_000])
+    const motion = motionBounds.reduce((a, b) => a + b, 0) / 60_000
+    const accounts = 2
+    expect(minutes('')).toBe(Math.ceil(45 + accounts + motion))
+    expect(minutes('probe')).toBe(Math.ceil(70 + accounts + motion))
+    expect(minutes('gate')).toBe(Math.ceil(74.6 + accounts + motion))
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([56, 81, 86])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
@@ -336,6 +345,12 @@ describe('ci.yml: the Snap e2e dispatch also runs the window motion spec', () =>
     expect(others).not.toContain(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
     expect(names().indexOf(RUN)).toBeLessThan(names().indexOf(CHECK))
     expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
+  })
+
+  it('is named, with the Accounts check, in the text of the dispatch input that starts it', () => {
+    const text = String(ci.on.workflow_dispatch.inputs.snap_e2e.description)
+    expect(text).toContain('Account usage page\'s layout check')
+    expect(text).toContain('window\'s motion check')
   })
 })
 
