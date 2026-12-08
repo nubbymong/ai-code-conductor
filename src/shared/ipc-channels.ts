@@ -193,6 +193,11 @@ export const IPC = {
   // load this file (tests/unit/main/snap-overlay.test.ts holds the two equal).
   SNAP_OVERLAY_READY: 'snapOverlay:ready',
   SNAP_OVERLAY_ANSWER: 'snapOverlay:answer',
+  // 2.1.3-beta.32 (plan D17, D18, lane L0; planning #554): the pictures folder the app kept before this
+  // beta, for the one Settings line: its count, size and oldest date, and Clear. Shapes in
+  // shared/pictures.ts; the handlers come with lane L2.
+  PICTURES_SUMMARY: 'pictures:summary', // -> PicturesSummaryAnswer
+  PICTURES_CLEAR: 'pictures:clear',     // -> PicturesClearResult
 
   // Session persistence
   SESSION_SAVE: 'session:save',
@@ -290,6 +295,13 @@ export const IPC = {
   // ssh (shapes in shared/remote-sign-in.ts): main asks, and the renderer answers each question once.
   REMOTE_SIGN_IN_ASK: 'machines:remote:signInAsk', // main -> renderer: RemoteSignInAsk
   REMOTE_SIGN_IN_ANSWER: 'machines:remote:signInAnswer', // (a: RemoteSignInAnswer) -> boolean (it answered an open question)
+  // 2.1.3-beta.32 (plan v3.2 lane L0; planning #551, #535): Add a machine by the machine itself (Connect, a
+  // read-only look, then Add on the question's token as today), rename in place, and This computer's tools
+  // reading by a call of its own (D55). Shapes in shared/remote-machines.ts and shared/machines.ts; the
+  // handlers come with lane L5.
+  MACHINES_REMOTE_CONNECT: 'machines:remote:connect', // (req: RemoteConnectRequest) -> RemoteConnectAnswer; nothing is written there
+  MACHINES_REMOTE_RENAME: 'machines:remote:rename',   // (did: string, name: string) -> RemoteActionResult; '' returns to the host's own name
+  MACHINES_TOOLS: 'machines:tools',                   // (refresh: boolean) -> ThisComputerToolsAnswer; from memory under 60 s unless refresh
 
   // CLI
   CLI_CHECK: 'cli:check',
