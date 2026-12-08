@@ -451,11 +451,12 @@ export interface RemoteConnectSeen {
  * question on its one-time token, which Add takes as today. A machine already
  * added (D40: the same user, address and port before contact; the same host
  * key and user after it): that machine, for Open, and what was read if
- * contact was made. Or why it could not connect.
+ * contact was made. Or why it could not connect. `kind` tells the two
+ * answers that connected apart: narrow on it, never on a field's presence.
  */
 export type RemoteConnectAnswer =
-  | { ok: true; seen: RemoteConnectSeen; ask: RemoteConsentAsk }
-  | { ok: true; existing: { did: string; name: string }; seen?: RemoteConnectSeen }
+  | { ok: true; kind: 'new'; seen: RemoteConnectSeen; ask: RemoteConsentAsk }
+  | { ok: true; kind: 'existing'; existing: { did: string; name: string }; seen?: RemoteConnectSeen }
   | { ok: false; message: string; messageCode?: MachineReasonCode; messageData?: string }
 
 /** 2.1.3-beta.32 (plan D40; planning #540, #551): one entry of the Add list,
