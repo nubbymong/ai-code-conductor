@@ -1506,7 +1506,10 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
       sendNotice(win, { kind: 'sign-in-ended', sessionId, did: m.did, profileId, state, ...(state === 'someone-else' && a?.facts?.identity ? { identity: a.facts.identity } : {}), ...(acc.provider ? { provider: acc.provider } : {}), ...(exitCode === undefined ? {} : { exitCode }) })
       // Signed in, the end D49 closes the tab on: the account's sign-in
       // window (a Claude account's: account-web/sign-in-link.ts) goes too.
-      if (exitCode === 0 && providerId === DEFAULT_PROVIDER_ID && HOST_LAUNCHABLE_STATES.includes(state)) notifyRemoteSignInDone(profileId)
+      // Only the default provider's accounts have one, and theirs is the
+      // read that names no provider (host-accounts.ts stateKey), as the
+      // notice above reads it: the registry's own mark, not a name check.
+      if (exitCode === 0 && !acc.provider && HOST_LAUNCHABLE_STATES.includes(state)) notifyRemoteSignInDone(profileId)
     })
   })
   const kill = pty.kill.bind(pty)
