@@ -439,7 +439,9 @@ let proof: RemoteReviewProofEntry | null = null
 
 const ctx = (): HostReviewCtx => ({ runner, installId: machines.installId(), log: (l) => { logs.push(l) } })
 const registry = (): ModelRegistry => mergeRegistry(registryJson as unknown as ModelRegistry, null)
-const name = () => `review host (${target.user}@${target.host}:${target.port})`
+// 2.1.3-beta.32 (plan D39): a machine added from a config is named after itself, as its
+// record says (the probe's own name), not after the config's label.
+const name = () => `${machine.label} (${target.user}@${target.host}:${target.port})`
 
 /** The app's remote review with the real host side, as the running app wires it. */
 function deps(over: Partial<RemoteReviewDeps> = {}): RemoteReviewDeps {
