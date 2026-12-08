@@ -99,23 +99,30 @@ export const MACHINE_REASON_CODES = Object.freeze([
 export type MachineReasonCode = (typeof MACHINE_REASON_CODES)[number]
 
 export interface MachineReasonWords {
-  place: MachineReasonPlace
+  readonly place: MachineReasonPlace
   /** The state's word the page draws first, where the code sets the state
    *  ("Not available"). Absent where the spot's own state word stands. */
-  state?: string
+  readonly state?: string
   /** The row's name, for a row of Software or Connection. Absent on such a
    *  row when `eachAssistant` is set. */
-  row?: string
+  readonly row?: string
   /** One row for each assistant, each under that assistant's own name. */
-  eachAssistant?: true
+  readonly eachAssistant?: true
   /** The one short line. Where the state's word says it all, the line is that
    *  word, and the page draws it once. */
-  line: string
+  readonly line: string
   /** The line is followed by text the app cannot know in advance (a system
    *  error, the names of failed checks), drawn as data (reasonDataText). */
-  withData?: true
+  readonly withData?: true
   /** The one action, one to three words, where there is one. */
-  action?: string
+  readonly action?: string
+}
+
+/** Freezes each entry, then the table: every reader draws the same words,
+ *  and none of them can change them for the others. */
+function frozenTable<K extends string>(table: Record<K, MachineReasonWords>): Readonly<Record<K, MachineReasonWords>> {
+  for (const w of Object.values(table) as MachineReasonWords[]) Object.freeze(w)
+  return Object.freeze(table)
 }
 
 /**
@@ -123,7 +130,7 @@ export interface MachineReasonWords {
  * planning #566 (section 3.10). The comment before each names main's text
  * the code stands beside.
  */
-export const MACHINE_REASON_WORDS: Readonly<Record<MachineReasonCode, MachineReasonWords>> = Object.freeze({
+export const MACHINE_REASON_WORDS: Readonly<Record<MachineReasonCode, MachineReasonWords>> = frozenTable<MachineReasonCode>({
   // REMOTE_NOT_AVAILABLE (ipc/remote-machines-handlers.ts).
   'remote-not-available': { place: 'list', state: 'Not available', line: 'No folder for the machine list' },
   // REMOTE_STATE_UNREAD (ipc/remote-machines-handlers.ts).

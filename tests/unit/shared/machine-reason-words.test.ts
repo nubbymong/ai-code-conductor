@@ -141,6 +141,17 @@ describe('D57: every reason code has its line', () => {
     }
   })
 
+  it('the table is read-only to the last field: no reader can change another\'s words', () => {
+    for (const c of MACHINE_REASON_CODES) expect(Object.isFrozen(MACHINE_REASON_WORDS[c]), c).toBe(true)
+    expect(Object.isFrozen(MACHINE_REASON_WORDS)).toBe(true)
+    expect(Object.isFrozen(MACHINE_REASON_CODES)).toBe(true)
+    expect(() => { (MACHINE_REASON_WORDS.refused as { line: string }).line = 'Changed' }).toThrow(TypeError)
+    expect(() => { (MACHINE_REASON_WORDS['other-helper'] as { action?: string }).action = 'Something else' }).toThrow(TypeError)
+    expect(MACHINE_REASON_WORDS.refused.line).toBe('Refused')
+    expect(MACHINE_REASON_WORDS['other-helper'].action).toBe('Check')
+    for (const t of [HELPER_STATE_WORDS, MACHINE_STATE_WORDS, MACHINE_CONTEXT_WORDS, MACHINE_ACTIONS, MACHINE_WORDS, MACHINE_WORDS.done, MACHINE_NOTE_CODES]) expect(Object.isFrozen(t)).toBe(true)
+  })
+
   it('the notes whose field names their code map to known codes', () => {
     expect(MACHINE_NOTE_CODES).toEqual({ wslNote: 'wsl', noCliNote: 'no-cli-build', noClaudeNote: 'no-claude' })
     for (const c of Object.values(MACHINE_NOTE_CODES)) expect(isMachineReasonCode(c)).toBe(true)

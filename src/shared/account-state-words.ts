@@ -56,14 +56,24 @@ export const ACCOUNT_ACTION_WORDS: Readonly<Record<AccountStateAction, string>> 
 export interface AccountStateWords {
   /** The word a row shows beside the account. Null for `not-signed-in`: its
    *  row shows no word, only its action (D54). */
-  word: string | null
+  readonly word: string | null
   /** The state said on its own, where no row stands beside it: a sign-in tab
    *  that stays open (D49), a hover. Never null. */
-  label: string
+  readonly label: string
   /** The one action in each place, or null where that place offers none. */
-  action: Readonly<Record<AccountStatePlace, AccountStateAction | null>>
+  readonly action: Readonly<Record<AccountStatePlace, AccountStateAction | null>>
   /** The hover's one reason line, where D54 gives one. */
-  reason?: string
+  readonly reason?: string
+}
+
+/** Freezes each entry and its action record, then the table: three places
+ *  read the same words, and none of them can change them for the others. */
+function frozenTable<K extends string>(table: Record<K, AccountStateWords>): Readonly<Record<K, AccountStateWords>> {
+  for (const w of Object.values(table) as AccountStateWords[]) {
+    Object.freeze(w.action)
+    Object.freeze(w)
+  }
+  return Object.freeze(table)
 }
 
 /**
@@ -71,7 +81,7 @@ export interface AccountStateWords {
  * the accounts signed in or in use there, by the owner's amendment of 8 Dec
  * 2026), its action is null.
  */
-export const ACCOUNT_STATE_WORDS: Readonly<Record<AccountMachineState, AccountStateWords>> = Object.freeze({
+export const ACCOUNT_STATE_WORDS: Readonly<Record<AccountMachineState, AccountStateWords>> = frozenTable<AccountMachineState>({
   'signed-in-here': {
     word: 'Signed in',
     label: 'Signed in',

@@ -79,6 +79,18 @@ describe('D54: the seven states', () => {
     }
   })
 
+  it('the table is read-only to the last field: one place cannot change the words the other two read', () => {
+    for (const s of ACCOUNT_MACHINE_STATES) {
+      expect(Object.isFrozen(ACCOUNT_STATE_WORDS[s]), s).toBe(true)
+      expect(Object.isFrozen(ACCOUNT_STATE_WORDS[s].action), s).toBe(true)
+    }
+    for (const t of [ACCOUNT_STATE_WORDS, ACCOUNT_MACHINE_STATES, ACCOUNT_STATE_PLACES, ACCOUNT_ACTION_WORDS, ADOPT_QUESTION_ACTIONS]) expect(Object.isFrozen(t)).toBe(true)
+    expect(() => { (ACCOUNT_STATE_WORDS['signed-in-here'] as { word: string | null }).word = 'Changed' }).toThrow(TypeError)
+    expect(() => { (ACCOUNT_STATE_WORDS['signed-in-here'].action as { machines: string | null }).machines = null }).toThrow(TypeError)
+    expect(ACCOUNT_STATE_WORDS['signed-in-here'].word).toBe('Signed in')
+    expect(ACCOUNT_STATE_WORDS['signed-in-here'].action.machines).toBe('sign-out')
+  })
+
   it('Used elsewhere carries its one reason line for the hover, and no other state does', () => {
     expect(ACCOUNT_STATE_WORDS['used-elsewhere'].reason).toBe('Used by the app on another computer')
     expect(ACCOUNT_MACHINE_STATES.filter((s) => ACCOUNT_STATE_WORDS[s].reason !== undefined)).toEqual(['used-elsewhere'])
