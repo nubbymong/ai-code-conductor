@@ -3169,7 +3169,8 @@ any type it does not allow. A holder from before 0.3.0 does not offer
 holder whose hello offers it sees no change, and one that sends it anyway
 loses that connection and reads it as no report. Asking changes nothing in
 the session (no offset, attach, size, away clock, record or count of
-errors), and nothing is run, opened or written for it.
+errors), and nothing is run or written for it; on Linux it reads
+`/proc/self/status` for its own memory.
 
 The report's fields, in this order, each always present:
 

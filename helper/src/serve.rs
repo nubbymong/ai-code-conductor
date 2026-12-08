@@ -176,8 +176,8 @@
 //! share and memory, the `error` messages it has sent since it started, and
 //! its last half hour of one-minute samples. The clock thread takes the
 //! samples. It is read-only: no offset, attach, size or session state
-//! changes, not even the count of errors it reports, and nothing is run,
-//! opened or written for it.
+//! changes, not even the count of errors it reports, and nothing is run or
+//! written for it; on Linux it reads /proc/self/status for its own memory.
 //!
 //! Locks: a connection's stream gate (`Conn::live`) first (the attached
 //! connection's before a relay's, which guards that relay's tool messages),
