@@ -46,9 +46,41 @@ while the window is hidden or has no focus.
 - Reduced-motion rules were missing for the nav dot and Tailwind's ping on the browser
   button; the new classes have them.
 
+### Review round (one Opus review, one fix round)
+
+- Focus that comes back into a frame (the canvas, the browser pane) after the window lost focus
+  sends the page no event, and the once-a-second read stopped as soon as it found no focus, so
+  the mark stayed `unfocused` while the user worked in the window. The read now runs while a
+  frame holds focus and the page is shown, focused or not; a read that finds no change writes
+  nothing. Red without the fix: `window-motion.test.ts`, the frame focus-return test.
+- The e2e counted xterm's own cursor blink (its DOM renderer, where WebGL is not, blinks the
+  focused terminal's cursor with `1s step-end infinite`) as one of the app's loops. It now
+  records that blink apart, at most one, and asserts on the app's loops alone.
+  `windowMotion.ts` names it as the library's, outside the census.
+- Playwright turns the page's focus emulation on from its own session, and a session that
+  sends the state it last sent changes nothing; the e2e turned it "off" from a fresh session,
+  which would have left the page focused and part 2 unable to reach `unfocused`. It now
+  sends on, then off.
+- The pending meter's last sweep handed over to its faint glow in one frame. A second
+  animation, 300ms from no glow onto the overlay's own opacity, delayed by the sweeps' 9.6s and
+  with no fill, makes that gentle. Count (6), reduced motion and the no-fill rule unchanged.
+- The census failed no variant (`motion-safe:animate-spin`), important mark, bounce, arbitrary
+  or custom animate utility in a listed file, though the `unfocused` rule matches none of
+  them. Each is now a finding; `animate-none` is not.
+- The pause check read `styles.css` and `onboarding.css` only. It now reads every stylesheet
+  under `src/renderer` and the one `injectAttentionStyles` writes.
+- `tokenomics/IndexingState.tsx` (this lane's file alone) lost its explanatory sentence under
+  "Indexing usage data" (#565, the owner's rule that pre-existing issues are fixed).
+- Three test files outside the plan's Edited list changed, each because it pinned what this
+  lane changes: `active-indicator.test.tsx` and `inject-attention-styles.test.ts` (the old
+  loops) and `tokenomics-new-components.test.tsx` (the sentence). L13 merges after L1 and
+  rebases onto L1's `active-indicator.test.tsx`.
+
 ### Left to other lanes
 
-- The snap-e2e step that runs the new spec is the integration lane's to add (`ci.yml`, D8);
-  so facts F2 and F3 are not measured on this lane's branch.
+- The snap-e2e step that runs the new spec is the integration lane's to add (`ci.yml`, D8),
+  with its block in `tests/unit/scripts/snap-e2e-job.test.ts`; so facts F2 and F3 are not
+  measured on this lane's branch, and its two same-run mutants have not run. Neither L1 nor
+  #555's CI guard is done until that dispatch has run and its readings are read.
 - Security: no IPC channel, preload, main-process, PTY, credential or `webPreferences` change.
   ADR-009 does not apply; nothing for #320.
