@@ -17,7 +17,9 @@ import { DEFAULT_PROVIDER_ID, type ProviderId } from '../../shared/providers/ids
  * where there are many, and Close all, Cancel and Keep running (focused).
  * Keep running saves the sessions and goes on (what Save sessions did); Close
  * all closes them (Close sessions). A click on the dim does not close it;
- * Escape is Cancel.
+ * Escape is Cancel. Its overlay and buttons keep CloseDialog's test ids
+ * (close-dialog, -save, -discard, -cancel), which the real-app checks
+ * (tests/e2e/remote-app-machine.spec.ts E4) press.
  */
 
 /** A tab as the dialog reads it once, when it opens. */
@@ -131,7 +133,7 @@ export default function KeepRunningDialog({ mode, tabs, onKeepRunning, onCloseAl
   const many = open.length > CHIPS_MAX
   const title = mode === 'update' ? KEEP_RUNNING_WORDS.update : KEEP_RUNNING_WORDS.close
   return (
-    <DialogOverlay position="absolute" z={WINDOW_CLOSE_Z} testId="keep-running-dialog">
+    <DialogOverlay position="absolute" z={WINDOW_CLOSE_Z} testId="close-dialog">
       <DialogPanel width="w-[420px]" labelledBy="keep-running-title" panelRef={panelRef}>
         <DialogHeader
           titleId="keep-running-title"
@@ -163,9 +165,9 @@ export default function KeepRunningDialog({ mode, tabs, onKeepRunning, onCloseAl
                 })}
           </div>
         </DialogBody>
-        <DialogFooter left={<DialogButton variant={closingAll ? 'danger' : 'ghost'} onClick={onCloseAll} onMouseEnter={() => setClosingAll(true)} onMouseLeave={() => setClosingAll(false)} onFocus={() => setClosingAll(true)} onBlur={() => setClosingAll(false)} testId="keep-running-close-all">{KEEP_RUNNING_WORDS.closeAll}</DialogButton>}>
-          <DialogButton variant="ghost" onClick={onCancel} testId="keep-running-cancel">{KEEP_RUNNING_WORDS.cancel}</DialogButton>
-          <DialogButton variant="primary" onClick={onKeepRunning} testId="keep-running-keep" autoFocus>{KEEP_RUNNING_WORDS.keepRunning}</DialogButton>
+        <DialogFooter left={<DialogButton variant={closingAll ? 'danger' : 'ghost'} onClick={onCloseAll} onMouseEnter={() => setClosingAll(true)} onMouseLeave={() => setClosingAll(false)} onFocus={() => setClosingAll(true)} onBlur={() => setClosingAll(false)} testId="close-dialog-discard">{KEEP_RUNNING_WORDS.closeAll}</DialogButton>}>
+          <DialogButton variant="ghost" onClick={onCancel} testId="close-dialog-cancel">{KEEP_RUNNING_WORDS.cancel}</DialogButton>
+          <DialogButton variant="primary" onClick={onKeepRunning} testId="close-dialog-save" autoFocus>{KEEP_RUNNING_WORDS.keepRunning}</DialogButton>
         </DialogFooter>
       </DialogPanel>
     </DialogOverlay>
