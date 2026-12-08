@@ -626,3 +626,55 @@ export const TITLED_RULE_ABOVE_PICKER: Row[] = [
   SHORTCUTS,
   ...blank(6),
 ]
+
+// planning #568 (2.1.3-beta.32, lane L18): Claude Code draws the session's own
+// name at the right end of the prompt box's top border, in the place and the
+// shape of the agent's name above. The owner's tab (beta.31, 2026-12-08) was
+// named past 80 characters, the most the reading took then, so its screen
+// read as no prompt box and every prompt button and Announce was refused with
+// a note that a question was on the screen. The screen below is the shape the
+// owner's screenshot shows: the long name in the top border, text at the
+// prompt, the auto mode footer with its background tasks, a blank row, and
+// one background agent's row. The middle of the footer row, which the report
+// leaves out, is filled with the auto mode row's own hint here; the screen's
+// width is not in the report (160 columns here). Like the other footer rows,
+// the agent's row is drawn two columns in.
+
+/** The owner's session name, as the screenshot shows it: 108 characters. */
+export const OWNER_SESSION_NAME = 'Resume from the handover memory: read the RESUME PROMPT (CURRENT, written 2026-12-08T01:30Z) at the (Branch)'
+/** The prompt box's top border with `name` at its right end, as Claude Code
+ *  draws a name there: a run of rules to fill the row, a space, the name, a
+ *  space, one rule, `width` columns in all. */
+export const namedTopBorder = (name: string, width: number): string => `${H.repeat(width - name.length - 3)} ${name} ${H}`
+const OWNER_WIDTH = 160
+const ARROW_DOWN = '\u2193'
+const RING = '\u25cb'
+const SHADE = '\u2591'
+/** The auto mode footer with two background tasks. */
+const BACKGROUND_TASKS_ROW = plain(`  ${MODE} auto mode on ${DOT} 2 background tasks ${DOT} shift+tab to cycle ${DOT} ${ARROW_DOWN} to manage`)
+/** One background agent's row: its name, its progress bar, its counts. */
+const BACKGROUND_AGENT_ROW = plain(`  ${RING} review-lane ${SHADE.repeat(10)} 0/1 ${DOT} 1m55s ${DOT} ${ARROW_DOWN} 174.3k tokens`)
+/** The text at the owner's prompt. */
+export const OWNER_PROMPT_TEXT = 'check the CI runs'
+
+/** The owner's screen: the session's 108-character name in the top border,
+ *  text at the prompt, the auto mode footer, a blank row, one background
+ *  agent. The prompt box is up and takes keys. */
+export const OWNER_LONG_NAME_TYPED: Row[] = [
+  plain(`${POINTER} read the handover and carry on`),
+  plain(''),
+  plain(`${BULLET} Read the handover. Two lanes are running in the background.`),
+  plain(''),
+  plain(namedTopBorder(OWNER_SESSION_NAME, OWNER_WIDTH)),
+  plain(`${POINTER}${NB}${OWNER_PROMPT_TEXT}`),
+  rule(OWNER_WIDTH),
+  BACKGROUND_TASKS_ROW,
+  plain(''),
+  BACKGROUND_AGENT_ROW,
+]
+
+/** A ready, empty prompt box of `width` columns whose top border ends in
+ *  `name`, under the --agent welcome, with the auto mode footer. */
+export const namedBorderScreen = (name: string, width: number, top = namedTopBorder(name, width)): Row[] => [
+  ...AGENT_WELCOME, plain(top), plain(POINTER), rule(width), AUTO_MODE_ROW, ...blank(6),
+]
