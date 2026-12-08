@@ -5,6 +5,8 @@
 // (a plain string, possibly containing raw ANSI escape sequences) and return booleans
 // or small plain-data results. Callers own polling, timers, and side effects.
 
+import { TOP_BORDER_ROW_RE } from '../../shared/claude-screen'
+
 // Full CSI sequence range per ECMA-48: parameter/intermediate bytes (0x20-0x3f) + final
 // byte (0x40-0x7e). Covers standard, private-mode (\x1b[?25h), and extended sequences.
 const CSI_REGEX = /\x1b\[[\x20-\x3f]*[\x40-\x7e]/g
@@ -450,13 +452,19 @@ function tail(text: string): WindowedLines {
 // input's own row (a typed draft) sits directly under the input's top rule, and is not one.
 const USER_MESSAGE_ROW = new RegExp(`^[>${String.fromCharCode(0x276f)}] \\S`)
 const RULE_ROW = /^\s*[\u2500-\u257f]+\s*$/
+/** The input box's TOP rule: a rule row, or (2.1.3-beta.31 lane L16g, aicc_planning #544
+ *  part 2) the top border Claude Code 2.1.332 draws for a session started with --agent,
+ *  the agent's name at its right end, by the screen reading's own rule
+ *  (src/shared/claude-screen.ts TOP_BORDER_ROW_RE). Read only where the top rule is: the
+ *  box's bottom rule stays RULE_ROW, so a name there is no border. */
+const isTopRuleRow = (l: string): boolean => RULE_ROW.test(l) || TOP_BORDER_ROW_RE.test(l)
 
 /** The first row of the current turn in all[start, end): just below the newest user
  *  message there, or `start` when none is in the window. */
 function currentTurnStart(all: string[], start: number, end: number): number {
   for (let i = end - 1; i >= start; i--) {
     if (!USER_MESSAGE_ROW.test(all[i])) continue
-    if (i > 0 && RULE_ROW.test(all[i - 1])) continue // the input's own row: a draft
+    if (i > 0 && isTopRuleRow(all[i - 1])) continue // the input's own row: a draft
     return i + 1
   }
   return start
@@ -744,18 +752,20 @@ export function canSendNow(text: string, nonDimText?: string): SendGateResult {
   // caret or the ASCII `>` Claude Code draws on Windows (it prints each
   // message you sent with that `>` too). Its rows are the prompt's row and
   // any rows a long draft wraps onto. Read here before, but only as a single
-  // fancy caret row between two rules.
+  // fancy caret row between two rules. Its top rule, and the rule above a
+  // caret row, may name the session's agent (lane L16g, isTopRuleRow); its
+  // bottom rule is a plain rule.
   const offset = lines.length - tail.length
   let liveInputTop = -1
   let liveInputBottom = -1
   for (let b = tail.length - 1; b >= 2 && liveInputTop < 0; b--) {
     if (!RULE_ROW.test(tail[b])) continue
     let t = b - 1
-    while (t >= 0 && !RULE_ROW.test(tail[t])) t--
+    while (t >= 0 && !isTopRuleRow(tail[t])) t--
     if (t >= 0 && b - t >= 2 && LIVE_PROMPT_ROW.test(tail[t + 1])) { liveInputTop = t; liveInputBottom = b }
   }
   const sentMessage = (i: number): boolean =>
-    i < liveInputTop && USER_MESSAGE_ROW.test(tail[i]) && !(offset + i > 0 && RULE_ROW.test(lines[offset + i - 1]))
+    i < liveInputTop && USER_MESSAGE_ROW.test(tail[i]) && !(offset + i > 0 && isTopRuleRow(lines[offset + i - 1]))
   // Ink on a row of the live box after its prompt's row: a draft wrapped onto
   // it (the styled read's non-dim cells; with none, any text: fail closed).
   const wrappedRowHasInk = (i: number): boolean => /\S/.test(nonDimTail ? (nonDimTail[i] ?? '') : tail[i])

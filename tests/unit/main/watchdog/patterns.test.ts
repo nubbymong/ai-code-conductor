@@ -16,6 +16,7 @@ import {
   hasActiveMonitors,
   hasClaudeInputChrome,
 } from '../../../../src/main/watchdog/patterns'
+import * as S from '../../shared/claude-screens'
 
 // Mirrors upstream claude-auto-retry's DEFAULT_OVERLOAD.patterns / DEFAULT_SAFEGUARD.patterns
 // (config.js) — colon-form only, so the transient parens-retry form never matches.
@@ -945,5 +946,80 @@ describe('the send gate on a Windows local tab: the ASCII prompt in its box (PR 
   it('a numbered Windows menu still reads as a menu', () => {
     const pane = ['Do you want to run this command?', '> 1. Yes', '  2. No', RULE, AUTO].join('\n')
     expect(canSendNow(pane)).toEqual({ ok: false, reason: 'menu' })
+  })
+})
+
+// 2.1.3-beta.31 lane L16g (aicc_planning #544 part 2): a tab started with
+// --agent. Claude Code 2.1.332 then draws the agent's name at the right end of
+// its input box's TOP border ("──── aicc-e2e-agent ─"); the bottom border stays
+// plain. The rows are lane L16's fixtures, one source with the screen reading's
+// own tests (tests/unit/shared/claude-screens.ts): the real screen of the remote
+// helper e2e job's linux-x64 leg, run 47954513018. The Watchdog took only a plain
+// rule as the box's top, so the draft under the named border read as a message
+// you sent, and the live box was not found.
+describe('a tab started with --agent: the input box\'s named top border (lane L16g)', () => {
+  const texts = (rows: readonly { text: string }[]): string[] => rows.map((r) => r.text)
+  const READY = texts(S.READY_AGENT_NAME_IN_TOP_BORDER)
+  const AT = READY.findIndex((r) => r.startsWith('❯'))
+  const NAMED_TOP = READY[AT - 1]
+  const BOTTOM = READY[AT + 1]
+  const AUTO = READY[AT + 2]
+  const box = (row = '❯ '): string[] => [NAMED_TOP, row, BOTTOM, AUTO]
+  const SENT = '❯ say hello'
+  const FLAG = '  ⎿  API Error: safeguards flagged this message (s32 flag w1)'
+  const ERR = `  ${String.fromCharCode(0x23bf)}  API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`
+  const OK = `${String.fromCharCode(0x25cf)} Done.`
+
+  it('the fixture: the named top border, a plain bottom border, the footer; its idle screen is sendable', () => {
+    expect(NAMED_TOP).toMatch(/^─{103} aicc-e2e-agent ─$/)
+    expect(BOTTOM).toBe('─'.repeat(120))
+    expect(AUTO).toMatch(/^ {2}⏵⏵ auto mode on/)
+    expect(canSendNow(READY.join('\n'))).toEqual({ ok: true })
+  })
+
+  // The current turn (overload and safeguard): the row above a caret row.
+  it('a draft under the named top border is not a message you sent: the error above it stays live', () => {
+    expect(detectOverload([`❯ task`, ERR, ...box('❯ a draft')].join('\n'), OVERLOAD_PATTERNS)).toBe(true)
+    expect(detectOverload(['> task', ERR, ...box('> half a sentence')].join('\n'), OVERLOAD_PATTERNS)).toBe(true)
+    const SAFE = "  API Error: Fable 5's safeguards flagged this message (https://www.anthropic.com/legal/aup)."
+    expect(detectSafeguard([`❯ task`, SAFE, ...box('❯ a draft')].join('\n'), SAFEGUARD_PATTERNS)).toBe(true)
+  })
+
+  it('an error above a newer message you sent is still an earlier turn\'s', () => {
+    expect(detectOverload([`❯ task`, ERR, '❯ continue', OK, ...box()].join('\n'), OVERLOAD_PATTERNS)).toBe(false)
+  })
+
+  // The send gate: the live input box, found by its top border.
+  it('the message you sent above the empty prompt is not a draft: the retry may be typed', () => {
+    expect(canSendNow([SENT, FLAG, '', ...box()].join('\n'))).toEqual({ ok: true })
+    expect(canSendNow([SENT, FLAG, '', '❯ continue', FLAG, '', ...box()].join('\n'))).toEqual({ ok: true })
+  })
+
+  it('the Windows ASCII prompt with a draft in the box refuses', () => {
+    expect(canSendNow(['> s32 hello w1', FLAG, '', ...box('> zz draft c7 not sent')].join('\n'))).toEqual({ ok: false, reason: 'draft' })
+  })
+
+  it('a draft wrapped onto a second row of the box refuses', () => {
+    expect(canSendNow([NAMED_TOP, '❯ ', '  zz the draft', BOTTOM, AUTO].join('\n'))).toEqual({ ok: false, reason: 'draft' })
+    expect(canSendNow([SENT, FLAG, '', NAMED_TOP, '> ', '  zz the draft', BOTTOM, AUTO].join('\n'))).toEqual({ ok: false, reason: 'draft' })
+  })
+
+  it('a caret row right under a named top border, above the live box, is a prompt row, not a message you sent: it refuses', () => {
+    expect(canSendNow([NAMED_TOP, '❯ an old prompt row', BOTTOM, FLAG, '', ...box()].join('\n'))).toEqual({ ok: false, reason: 'draft' })
+  })
+
+  // The negative cases: the name is read only in the TOP border.
+  it('a name in the BOTTOM border is no bottom of the box: with no box read, the caret row above still refuses', () => {
+    const rows = texts(S.AGENT_NAME_IN_BOTTOM_BORDER)
+    const at = rows.findIndex((r) => r.startsWith('❯'))
+    expect(rows[at + 1]).toBe(NAMED_TOP)
+    const pane = [SENT, FLAG, '', rows[at - 1], rows[at], rows[at + 1], rows[at + 2]].join('\n')
+    expect(canSendNow(pane)).toEqual({ ok: false, reason: 'draft' })
+  })
+
+  it('a title set in the middle of a rule is no top border: the caret row under it is a message you sent', () => {
+    const titled = texts(S.TITLED_RULE_ABOVE_PICKER).find((r) => / Select model /.test(r))
+    expect(titled).toMatch(/^─+ Select model ─+$/)
+    expect(detectOverload([`❯ task`, ERR, titled as string, '❯ continue', OK, ...box()].join('\n'), OVERLOAD_PATTERNS)).toBe(false)
   })
 })
