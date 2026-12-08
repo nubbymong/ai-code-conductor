@@ -149,8 +149,8 @@ describe('End', () => {
 
   it('a stranger ends nothing', async () => {
     registerRemoteMachinesHandlers(() => win, 'win32')
-    expect(await handlers.get(IPC.MACHINES_REMOTE_END_SESSION)!(stranger, DID_A, SID)).toEqual({ ok: false, message: MACHINES_NOT_APP })
-    expect(await handlers.get(IPC.MACHINES_REMOTE_END_TAB)!(stranger, 'kept-1')).toEqual({ ok: false, message: MACHINES_NOT_APP })
+    expect(await handlers.get(IPC.MACHINES_REMOTE_END_SESSION)!(stranger, DID_A, SID)).toEqual({ ok: false, message: MACHINES_NOT_APP, messageCode: 'refused' })
+    expect(await handlers.get(IPC.MACHINES_REMOTE_END_TAB)!(stranger, 'kept-1')).toEqual({ ok: false, message: MACHINES_NOT_APP, messageCode: 'refused' })
     expect(h.ended).toEqual([])
   })
 })
@@ -160,17 +160,18 @@ describe("a restart of a tab's CLI on its machine", () => {
   it("is its own channel, answers what main answers for a tab's app session id, and passes on nothing else", async () => {
     expect(IPC.MACHINES_REMOTE_RESTART_PROGRAM).toBe('machines:remote:restartProgram')
     registerRemoteMachinesHandlers(() => win, 'win32')
-    expect(await call(IPC.MACHINES_REMOTE_RESTART_PROGRAM, 'kept-1')).toEqual({ ok: true, message: 'Restarting Claude Code on its machine.' })
+    // 2.1.3-beta.32 (plan D57): a sentence with no code crosses beside it as data, on one line.
+    expect(await call(IPC.MACHINES_REMOTE_RESTART_PROGRAM, 'kept-1')).toEqual({ ok: true, message: 'Restarting Claude Code on its machine.', messageData: 'Restarting Claude Code on its machine' })
     expect(h.restarts).toEqual(['kept-1'])
     for (const bad of ['bad id!', '', 'x'.repeat(129), 7, null, undefined, { id: 'kept-1' }]) {
-      expect(await call(IPC.MACHINES_REMOTE_RESTART_PROGRAM, bad)).toEqual({ ok: false, message: 'That is not a tab of this app.' })
+      expect(await call(IPC.MACHINES_REMOTE_RESTART_PROGRAM, bad)).toEqual({ ok: false, message: 'That is not a tab of this app.', messageCode: 'refused' })
     }
     expect(h.restarts).toEqual(['kept-1'])
   })
 
   it('a stranger restarts nothing', async () => {
     registerRemoteMachinesHandlers(() => win, 'win32')
-    expect(await handlers.get(IPC.MACHINES_REMOTE_RESTART_PROGRAM)!(stranger, 'kept-1')).toEqual({ ok: false, message: MACHINES_NOT_APP })
+    expect(await handlers.get(IPC.MACHINES_REMOTE_RESTART_PROGRAM)!(stranger, 'kept-1')).toEqual({ ok: false, message: MACHINES_NOT_APP, messageCode: 'refused' })
     expect(h.restarts).toEqual([])
   })
 })

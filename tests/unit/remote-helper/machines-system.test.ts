@@ -103,7 +103,8 @@ describe('an Add keeps the machine\'s system and when it answered', () => {
     expect(m.list()[0].seenAt).toBe(clock.t)
     expect(view()).toMatchObject({ kind: 'rocky', os: 'Rocky Linux 9.5', arch: 'x86-64', lastSeen: clock.t, reachable: true })
     // The address the card shows and filters by: user@host:port.
-    expect(view()).toMatchObject({ label: 'Build box', target: 'dev@build.lan:22', name: 'Build box (dev@build.lan:22)' })
+    // 2.1.3-beta.32 (planning #551): never its config's name; its probe here prints none of its own.
+    expect(view()).toMatchObject({ label: 'dev@build.lan', target: 'dev@build.lan:22', name: 'dev@build.lan (dev@build.lan:22)' })
     expect(view()).not.toHaveProperty('system')
     expect(view().board).toBeUndefined()
   })

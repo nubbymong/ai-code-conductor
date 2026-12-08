@@ -182,6 +182,7 @@ import type { HelperHookTarget, HelperHooksResult } from '../hooks/session-hooks
 import type { HelperMcpConfigResult } from '../hooks/per-session-settings'
 import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay, ResumePick } from '../providers/types'
 import { describeKeptLaunch, holdKeptLaunch, removeKeptLaunch, serveKeptLaunch, setKeptLaunchCheck, setKeptTabSignals, setKeptTakeOver, unserveKeptLaunch, type RestoredTab } from '../sessions/kept-launches'
+import { reasonDataText, type MachineReasonCode } from '../../shared/machine-reason-words'
 import { InstallError, bundledConptySource, checkedConpty, copyMatches, installHelperCopy, removeOldVersionFolders, sha256File, type InstalledHelper } from './install'
 import { recordedAccountId } from '../session-accounts'
 
@@ -518,6 +519,66 @@ export interface SessionHelperServiceState {
   lastError: { message: string; ts: number } | null
 }
 
+/**
+ * 2.1.3-beta.32 (plan D57): the short code beside each of HELPER_SENTENCES,
+ * whose line the Machines page draws (machine-reason-words.ts); never the
+ * sentence as written. null: a sentence a tab shows in its own terminal, not
+ * the Machines page (the four in brackets and a report's), or one that is a
+ * field of the status now (insideJob is `outlivesApp`).
+ */
+export const HELPER_SENTENCE_CODES: Readonly<Record<keyof typeof HELPER_SENTENCES, MachineReasonCode | null>> = Object.freeze({
+  notInstalled: 'helper-not-installed',
+  noVersion: 'helper-no-version',
+  notHeld: 'not-held',
+  alreadyShowing: 'already-showing',
+  noAnswer: 'no-answer',
+  // The self-test's row while the helper is off (section 3.4): Self-test: Not available.
+  selfTestOff: 'self-test-not-available',
+  selfTestUnavailable: 'self-test-not-available',
+  insideJob: null,
+  offNothingToEnd: 'helper-off',
+  offNothingToReattach: 'helper-off',
+  agentNotReattached: 'resumes-in-tab',
+  updating: 'app-updating',
+  agentNotCleared: null,
+  runNotCleared: null,
+  agentNotTakenOver: null,
+  runLost: null,
+})
+
+/** 2.1.3-beta.32 (plan D57): the code of each kind of InstallError: a copy
+ *  that differs from the build's is its own line; a copy that could not be
+ *  made, or another failure, is Not set up with the system's words as data. */
+export const INSTALL_ERROR_CODES: Readonly<Record<InstallError['kind'], MachineReasonCode>> = Object.freeze({
+  mismatch: 'helper-copy-differs',
+  copy: 'helper-not-set-up',
+  other: 'helper-not-set-up',
+})
+
+/** The code and data beside a set-up failure's sentence (plan D57). */
+export function installFailureCode(err: unknown, sentence: string): { code: MachineReasonCode; data?: string } {
+  if (err instanceof InstallError) {
+    if (err.message === HELPER_SENTENCES.noVersion) return { code: 'helper-no-version' }
+    const code = INSTALL_ERROR_CODES[err.kind] ?? 'helper-not-set-up'
+    return code === 'helper-not-set-up' ? { code, data: reasonDataText(err.message) } : { code }
+  }
+  return { code: 'helper-not-set-up', data: reasonDataText(err === undefined ? sentence : message(err)) }
+}
+
+/** The code beside a held session's action sentence, and the self-test's (plan D57). */
+export function helperSentenceCode(text: string | undefined): MachineReasonCode | null {
+  if (!text) return null
+  for (const [k, v] of Object.entries(HELPER_SENTENCES)) if (v === text) return HELPER_SENTENCE_CODES[k as keyof typeof HELPER_SENTENCES]
+  return null
+}
+
+/** A refusal of End or Re-attach with its code beside its sentence (plan D57). */
+function withActionCode(r: MachineActionResult): MachineActionResult {
+  if (r.ok || !r.message || r.messageCode) return r
+  const code = helperSentenceCode(r.message)
+  return code ? { ...r, messageCode: code } : r
+}
+
 /** The Machines page's tab target for a Re-attach. */
 export type ReattachTab = NonNullable<MachineActionResult['tab']>
 
@@ -846,6 +907,9 @@ export class SessionHelperManager implements MachinesSource {
   private updateEnds: Promise<void> = Promise.resolve()
   private state: HelperState = 'off'
   private detail: string | undefined
+  /** 2.1.3-beta.32 (plan D57): the code beside `detail`, and its data. */
+  private detailCode: MachineReasonCode | undefined
+  private detailData: string | undefined
   private version: string | undefined
   private selfTest: SelfTestResult | undefined
   private lastError: { message: string; ts: number } | null = null
@@ -979,6 +1043,8 @@ export class SessionHelperManager implements MachinesSource {
       this.installRetryAt = null
       this.state = 'starting'
       this.detail = undefined
+      this.detailCode = undefined
+      this.detailData = undefined
       this.changed()
       return this.bringUp(this.afterCrash)
     }
@@ -1130,7 +1196,7 @@ export class SessionHelperManager implements MachinesSource {
     try {
       if (!fs.statSync(bundled).isFile()) throw new Error('not a file')
     } catch {
-      this.fail(HELPER_SENTENCES.notInstalled, 'not-installed')
+      this.fail(HELPER_SENTENCES.notInstalled, 'not-installed', undefined, { code: 'helper-not-installed' })
       return null
     }
     try {
@@ -1148,14 +1214,17 @@ export class SessionHelperManager implements MachinesSource {
       this.deps.log(`[session-helper] helper ${version} ready in ${this.info.folder}`)
       return this.info
     } catch (err) {
-      this.fail(err instanceof InstallError ? err.message : `The session helper could not be set up: ${message(err)}`, 'failed', err)
+      const sentence = err instanceof InstallError ? err.message : `The session helper could not be set up: ${message(err)}`
+      this.fail(sentence, 'failed', err, installFailureCode(err, sentence))
       return null
     }
   }
 
-  private fail(detail: string, state: HelperState = 'failed', cause?: unknown): void {
+  private fail(detail: string, state: HelperState = 'failed', cause?: unknown, coded?: { code: MachineReasonCode; data?: string }): void {
     this.state = state
     this.detail = detail
+    this.detailCode = coded?.code
+    this.detailData = coded?.data
     this.info = null
     // A copy that could not be put in place (a file another program still
     // had open) is tried again by a later terminal.
@@ -1174,6 +1243,8 @@ export class SessionHelperManager implements MachinesSource {
     this.installing = null
     this.state = 'starting'
     this.detail = undefined
+    this.detailCode = undefined
+    this.detailData = undefined
     this.changed()
     void this.bringUp(this.afterCrash)
   }
@@ -1202,7 +1273,10 @@ export class SessionHelperManager implements MachinesSource {
       this.info = await this.recopying
       return this.info.exe
     } catch (err) {
-      if (this.info) this.fail(err instanceof InstallError ? err.message : message(err), 'failed', err)
+      if (this.info) {
+        const sentence = err instanceof InstallError ? err.message : message(err)
+        this.fail(sentence, 'failed', err, installFailureCode(err, sentence))
+      }
       throw err
     }
   }
@@ -2951,10 +3025,15 @@ export class SessionHelperManager implements MachinesSource {
     const heldNow = this.heldIds().size
     if (!this.enabled && heldNow === 0) return { ...base, helper: { state: 'off' }, sessions: [] }
     const sessions = (await this.heldListing()).map((r) => this.toHeld(r)).filter((s): s is HeldSession => s !== null)
+    // 2.1.3-beta.32 (plan D57, section 3.4): the joined sentence stays for
+    // older readers; beside it, each part on its own: the reason's code and
+    // data, whether the helper can outlive the app here, and what it still
+    // holds while it is off.
+    const still = !this.enabled ? { terminals: Math.max(heldNow, sessions.length), runs: sessions.filter((s) => s.run === true).length } : null
     const detail = [
       this.detail,
       this.insideJob ? HELPER_SENTENCES.insideJob : undefined,
-      !this.enabled ? offStillHoldingSentence(Math.max(heldNow, sessions.length), sessions.filter((s) => s.run === true).length) : undefined,
+      still ? offStillHoldingSentence(still.terminals, still.runs) : undefined,
     ].filter(Boolean).join(' ')
     return {
       ...base,
@@ -2963,36 +3042,44 @@ export class SessionHelperManager implements MachinesSource {
         ...(this.version ? { version: this.version } : {}),
         ...(this.selfTest ? { selfTest: this.selfTest } : {}),
         ...(detail ? { detail } : {}),
+        ...(this.detail && this.detailCode ? { detailCode: this.detailCode, ...(this.detailData ? { detailData: this.detailData } : {}) } : {}),
+        ...(this.insideJob ? { outlivesApp: false } : {}),
+        ...(still ? { stillHolds: still } : {}),
       },
       sessions,
     }
   }
 
   async runSelfTest(): Promise<SelfTestResult> {
-    if (!this.enabled) return { ok: false, at: this.deps.now(), detail: HELPER_SENTENCES.selfTestOff }
+    if (!this.enabled) return { ok: false, at: this.deps.now(), detail: HELPER_SENTENCES.selfTestOff, detailCode: 'self-test-not-available' }
     let exe: string
     try {
       exe = await this.checkedExe()
     } catch {
-      return { ok: false, at: this.deps.now(), detail: this.detail ?? HELPER_SENTENCES.selfTestUnavailable }
+      // 2.1.3-beta.32 (plan D57): the reason the helper is not ready, or Not available.
+      return this.detail
+        ? { ok: false, at: this.deps.now(), detail: this.detail, ...(this.detailCode ? { detailCode: this.detailCode } : {}), ...(this.detailData ? { detailData: this.detailData } : {}) }
+        : { ok: false, at: this.deps.now(), detail: HELPER_SENTENCES.selfTestUnavailable, detailCode: 'self-test-not-available' }
     }
     const nonce = randomBytes(16).toString('hex')
     const r = await this.deps.exec(exe, ['selftest', '--nonce', nonce], SELF_TEST_TIMEOUT_MS)
     const report = parseSelfTestResult(r.stdout, nonce)
     let result: SelfTestResult
     if (!report) {
-      result = { ok: false, at: this.deps.now(), detail: 'The self-test gave no answer the app could read.' }
+      result = { ok: false, at: this.deps.now(), detail: 'The self-test gave no answer the app could read.', detailCode: 'self-test-no-answer' }
     } else if (report.ok && report.checks.every((c) => c.ok)) {
-      result = { ok: true, at: this.deps.now(), detail: `All ${report.checks.length} checks passed.` }
+      result = { ok: true, at: this.deps.now(), detail: `All ${report.checks.length} checks passed.`, detailCode: 'self-test-passed' }
     } else {
       const failed = report.checks.filter((c) => !c.ok).map((c) => (c.detail ? `${c.name} (${c.detail})` : c.name))
-      result = { ok: false, at: this.deps.now(), detail: `These checks failed: ${failed.join(', ') || 'unknown'}.` }
+      result = { ok: false, at: this.deps.now(), detail: `These checks failed: ${failed.join(', ') || 'unknown'}.`, detailCode: 'self-test-failed', detailData: reasonDataText(failed.join(', ') || 'unknown') }
     }
     this.selfTest = result
     // A helper that fails its own test carries no terminal until a test passes.
     if (this.info) {
       this.state = result.ok ? 'ready' : 'failed'
       this.detail = result.ok ? undefined : result.detail
+      this.detailCode = result.ok ? undefined : result.detailCode
+      this.detailData = result.ok ? undefined : result.detailData
     }
     // Standard error is never the result, but a note there is kept in the log:
     // on Windows the self-test writes one there when it ran without its job,
@@ -3004,7 +3091,12 @@ export class SessionHelperManager implements MachinesSource {
     return result
   }
 
+  /** End a held terminal; a refusal carries its code beside its sentence (plan D57). */
   async endSession(id: string): Promise<MachineActionResult> {
+    return withActionCode(await this.endHeld(id))
+  }
+
+  private async endHeld(id: string): Promise<MachineActionResult> {
     if (!this.enabled && !this.heldIds().has(id)) return { ok: false, message: HELPER_SENTENCES.offNothingToEnd }
     const w = this.live.get(id)
     if (w && w.throughHelper) {
@@ -3029,7 +3121,12 @@ export class SessionHelperManager implements MachinesSource {
     return { ok: true }
   }
 
+  /** Re-attach a held terminal; a refusal carries its code beside its sentence (plan D57). */
   async reattach(id: string): Promise<MachineActionResult> {
+    return withActionCode(await this.reattachHeld(id))
+  }
+
+  private async reattachHeld(id: string): Promise<MachineActionResult> {
     if (!this.enabled && !this.heldIds().has(id)) return { ok: false, message: HELPER_SENTENCES.offNothingToReattach }
     // Nothing moves while an update goes on (also when one began while the
     // listing ran): the next version shows each kept terminal in its own tab.

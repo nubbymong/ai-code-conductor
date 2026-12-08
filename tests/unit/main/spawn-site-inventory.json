@@ -233,6 +233,11 @@
    "how": "not-windows",
    "reason": "macOS and Linux only: the user's login shell (outside the sh family) asked for the PATH it builds."
   },
+  "src/main/machine-tools.ts :: execFile(file": {
+   "count": 1,
+   "how": "app-path",
+   "reason": "This computer's tools reading (2.1.3-beta.32, plan D55; machine-tools.ts runToolsMode): the session helper by the full path of the installed helper file in the app's own folder (bundledHelperPath), run only when that file is there, with the one fixed argument `tools`. Arguments as a list, no shell, windowsHide, an allow-listed environment (toolsEnv), output bounded (maxBuffer, twice MACHINE_TOOLS_LINE_MAX) and ended at TOOLS_MODE_TIMEOUT_MS. The mode reads counts only and writes nothing; one run at a time, an answer kept for 60 seconds. A missing file, a failure or a time out answers Not read and starts nothing else."
+  },
   "src/main/owner-only-folders.ts :: execFile(path.win32.join(systemFolder(), `${program}.exe`)": {
    "count": 1,
    "how": "system-folder",

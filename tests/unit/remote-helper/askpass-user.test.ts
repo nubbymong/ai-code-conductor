@@ -193,6 +193,9 @@ describe('a key config\'s ssh, and what the user types', () => {
       l.end({ code: 0, stderr: '' })
     }
     expect(asked).toHaveLength(1)
+    // 2.1.3-beta.32 (plan D41): Connect reads what was typed, for that machine only.
+    expect(b.typed(T)).toBe('typed')
+    expect(b.typed({ ...T, port: T.port + 1 })).toBeNull()
   })
 
   it('an answer held for what the user started that the machine refuses is dropped at once: its next ssh asks again', async () => {
@@ -212,6 +215,8 @@ describe('a key config\'s ssh, and what the user types', () => {
     const t1 = await leaseOf(typed.b)
     expect(await ask(typed.b, t1, PROMPT)).toBe(ok('bad'))
     expect(t1.end(denied)).toBe(ASKPASS_TEXT.typedRefused)
+    // 2.1.3-beta.32 (plan D41): a password the machine refused is not one Connect keeps.
+    expect(typed.b.typed(T)).toBeNull()
     const t2 = await leaseOf(typed.b)
     expect(await ask(typed.b, t2, PROMPT)).toBe(ok('bad'))
     expect(typed.asked).toHaveLength(2)

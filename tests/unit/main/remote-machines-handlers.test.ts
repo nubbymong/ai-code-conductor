@@ -121,13 +121,15 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('registerRemoteMachinesHandlers', () => {
-  it('registers exactly the thirteen machines:remote:* channels (2.1.3-beta.19 section 1.2: the kept sessions, End of one, End of a tab\'s own; 2.1.3-beta.20 section 3: the accounts and a sign-out; 2.1.3-beta.26, planning #487: a sign-in answer; planning #498: a restart of a CLI on its machine)', () => {
+  it('registers exactly the fifteen machines:remote:* channels (2.1.3-beta.32: Rename and Connect; 2.1.3-beta.19 section 1.2: the kept sessions, End of one, End of a tab\'s own; 2.1.3-beta.20 section 3: the accounts and a sign-out; 2.1.3-beta.26, planning #487: a sign-in answer; planning #498: a restart of a CLI on its machine)', () => {
     register()
     expect([...handlers.keys()].sort()).toEqual([
       IPC.MACHINES_REMOTE_STATE, IPC.MACHINES_REMOTE_PREPARE, IPC.MACHINES_REMOTE_ADD, IPC.MACHINES_REMOTE_CHECK, IPC.MACHINES_REMOTE_REMOVE,
       IPC.MACHINES_REMOTE_SESSIONS, IPC.MACHINES_REMOTE_END_SESSION, IPC.MACHINES_REMOTE_END_TAB,
       IPC.MACHINES_REMOTE_ACCOUNTS, IPC.MACHINES_REMOTE_ACCOUNT_SIGN_OUT, IPC.MACHINES_REMOTE_ACCOUNTS_ADOPT,
       IPC.REMOTE_SIGN_IN_ANSWER, IPC.MACHINES_REMOTE_RESTART_PROGRAM,
+      // 2.1.3-beta.32 (planning #551): Rename.
+      IPC.MACHINES_REMOTE_RENAME, IPC.MACHINES_REMOTE_CONNECT,
     ].sort())
     expect([...handlers.keys()].every((c) => c.startsWith('machines:remote:'))).toBe(true)
   })
@@ -142,6 +144,8 @@ describe('who may ask', () => {
       expect(s.available).toBe(false)
       expect(s.machines).toEqual([])
       expect(s.candidates).toEqual([])
+      expect(s.addMachines).toBeUndefined()
+      expect(s.bundledCode).toBe('remote-not-available')
     }
     expect(w.views).not.toHaveBeenCalled()
     expect(w.candidates).not.toHaveBeenCalled()
@@ -150,16 +154,18 @@ describe('who may ask', () => {
     expect(own.available).toBe(true)
     expect(own.machines.map((m) => m.did)).toEqual([DID])
     expect(own.candidates.map((c) => c.configId)).toEqual(['cfg-key'])
+    // 2.1.3-beta.32 (plan D40): the Add list by machine, from the same saved configs.
+    expect(own.addMachines).toEqual([{ target: 'pi@pi.lan:22', host: 'pi.lan', user: 'pi', port: 22, configs: [{ configId: 'cfg-key', label: 'Pi' }] }])
   })
 
   it('prepare, add, check and remove, asked by anything else, answer that only the app window can ask, and start no ssh', async () => {
     register()
     const w = watch()
     for (const stranger of strangers) {
-      expect(await handlers.get(IPC.MACHINES_REMOTE_PREPARE)!(stranger, 'cfg-key')).toEqual({ ok: false, message: MACHINES_NOT_APP })
-      expect(await handlers.get(IPC.MACHINES_REMOTE_ADD)!(stranger, TOKEN)).toEqual({ ok: false, message: MACHINES_NOT_APP })
-      expect(await handlers.get(IPC.MACHINES_REMOTE_CHECK)!(stranger, DID)).toEqual({ ok: false, message: MACHINES_NOT_APP })
-      expect(await handlers.get(IPC.MACHINES_REMOTE_REMOVE)!(stranger, DID)).toEqual({ ok: false, message: MACHINES_NOT_APP })
+      expect(await handlers.get(IPC.MACHINES_REMOTE_PREPARE)!(stranger, 'cfg-key')).toEqual({ ok: false, message: MACHINES_NOT_APP, messageCode: 'refused' })
+      expect(await handlers.get(IPC.MACHINES_REMOTE_ADD)!(stranger, TOKEN)).toEqual({ ok: false, message: MACHINES_NOT_APP, messageCode: 'refused' })
+      expect(await handlers.get(IPC.MACHINES_REMOTE_CHECK)!(stranger, DID)).toEqual({ ok: false, message: MACHINES_NOT_APP, messageCode: 'refused' })
+      expect(await handlers.get(IPC.MACHINES_REMOTE_REMOVE)!(stranger, DID)).toEqual({ ok: false, message: MACHINES_NOT_APP, messageCode: 'refused' })
     }
     expect(w.prepare).not.toHaveBeenCalled()
     expect(w.add).not.toHaveBeenCalled()
@@ -171,8 +177,8 @@ describe('who may ask', () => {
   it('refuses every action while there is no window', async () => {
     registerRemoteMachinesHandlers(() => null, 'win32')
     const w = watch()
-    expect(await call(IPC.MACHINES_REMOTE_CHECK, DID)).toEqual({ ok: false, message: MACHINES_NOT_APP })
-    expect(await call(IPC.MACHINES_REMOTE_REMOVE, DID)).toEqual({ ok: false, message: MACHINES_NOT_APP })
+    expect(await call(IPC.MACHINES_REMOTE_CHECK, DID)).toEqual({ ok: false, message: MACHINES_NOT_APP, messageCode: 'refused' })
+    expect(await call(IPC.MACHINES_REMOTE_REMOVE, DID)).toEqual({ ok: false, message: MACHINES_NOT_APP, messageCode: 'refused' })
     expect(((await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState).machines).toEqual([])
     expect(w.check).not.toHaveBeenCalled()
     expect(w.remove).not.toHaveBeenCalled()
@@ -185,14 +191,14 @@ describe('what each door takes', () => {
     register()
     const w = watch()
     for (const id of [undefined, null, 42, {}, '', 'a b', '../x', 'cfg;rm', 'cfg\n', 'x'.repeat(129)]) {
-      expect(await call(IPC.MACHINES_REMOTE_PREPARE, id), `prepare ${JSON.stringify(id)}`).toEqual({ ok: false, message: 'That is not a saved config this computer has.' })
+      expect(await call(IPC.MACHINES_REMOTE_PREPARE, id), `prepare ${JSON.stringify(id)}`).toEqual({ ok: false, message: 'That is not a saved config this computer has.', messageCode: 'config-not-found' })
     }
     for (const token of [undefined, 7, '', 'c'.repeat(31), 'c'.repeat(33), 'C'.repeat(32), 'g'.repeat(32), `${'c'.repeat(31)}\n`]) {
-      expect(await call(IPC.MACHINES_REMOTE_ADD, token), `add ${JSON.stringify(token)}`).toEqual({ ok: false, message: 'Nothing was sent: the question was not answered.' })
+      expect(await call(IPC.MACHINES_REMOTE_ADD, token), `add ${JSON.stringify(token)}`).toEqual({ ok: false, message: 'Nothing was sent: the question was not answered.', messageCode: 'refused' })
     }
     for (const did of [undefined, 7, '', 'ABC', DID.toUpperCase(), `${DID}0`, DID.slice(1), '../x', `${DID.slice(1)}\n`]) {
-      expect(await call(IPC.MACHINES_REMOTE_CHECK, did), `check ${JSON.stringify(did)}`).toEqual({ ok: false, message: 'That machine is not on this computer\'s list.' })
-      expect(await call(IPC.MACHINES_REMOTE_REMOVE, did), `remove ${JSON.stringify(did)}`).toEqual({ ok: false, message: 'That machine is not on this computer\'s list.' })
+      expect(await call(IPC.MACHINES_REMOTE_CHECK, did), `check ${JSON.stringify(did)}`).toEqual({ ok: false, message: 'That machine is not on this computer\'s list.', messageCode: 'machine-not-listed' })
+      expect(await call(IPC.MACHINES_REMOTE_REMOVE, did), `remove ${JSON.stringify(did)}`).toEqual({ ok: false, message: 'That machine is not on this computer\'s list.', messageCode: 'machine-not-listed' })
     }
     expect(w.prepare).not.toHaveBeenCalled()
     expect(w.add).not.toHaveBeenCalled()
@@ -237,17 +243,35 @@ describe('every system', () => {
     expect(w.check.mock.calls).toEqual([[DID], [DID], [DID]])
   })
 
+  // 2.1.3-beta.32 (plan D38, A8, A9; planning #551): Connect and Rename.
+  it('Connect and Rename, asked by anything else, answer that only the app window can ask, and start no ssh; from the app window Connect takes its four fields to the list', async () => {
+    register()
+    const connect = vi.spyOn(RemoteMachines.prototype, 'connect')
+    const rename = vi.spyOn(RemoteMachines.prototype, 'rename')
+    for (const stranger of strangers) {
+      expect(await handlers.get(IPC.MACHINES_REMOTE_CONNECT)!(stranger, { host: 'build.lan', user: 'dev', port: 22, signIn: 'key' })).toEqual({ ok: false, message: MACHINES_NOT_APP, messageCode: 'refused' })
+      expect(await handlers.get(IPC.MACHINES_REMOTE_RENAME)!(stranger, DID, 'x')).toMatchObject({ ok: false, message: MACHINES_NOT_APP })
+    }
+    expect(connect).not.toHaveBeenCalled()
+    expect(rename).not.toHaveBeenCalled()
+    expect(ssh.calls).toHaveLength(0)
+    // A request the list refuses before contact starts no ssh either.
+    expect(await call(IPC.MACHINES_REMOTE_CONNECT, { host: 'build lan', user: 'dev', port: 22, signIn: 'key' })).toMatchObject({ ok: false, messageCode: 'target-refused' })
+    expect(connect).toHaveBeenCalledTimes(1)
+    expect(ssh.calls).toHaveLength(0)
+  })
+
   it('a run with no folder for the records (a data root that is not a full path): every action says it is not available, the state shows nothing, and the PTY manager is not plugged in', async () => {
     vi.stubEnv('CCC_E2E_DATA_DIR', 'not-a-full-path')
     try {
       register('linux')
       const w = watch()
-      expect(await call(IPC.MACHINES_REMOTE_PREPARE, 'cfg-key')).toEqual({ ok: false, message: REMOTE_NOT_AVAILABLE })
-      expect(await call(IPC.MACHINES_REMOTE_ADD, TOKEN)).toEqual({ ok: false, message: REMOTE_NOT_AVAILABLE })
-      expect(await call(IPC.MACHINES_REMOTE_CHECK, DID)).toEqual({ ok: false, message: REMOTE_NOT_AVAILABLE })
-      expect(await call(IPC.MACHINES_REMOTE_REMOVE, DID)).toEqual({ ok: false, message: REMOTE_NOT_AVAILABLE })
+      expect(await call(IPC.MACHINES_REMOTE_PREPARE, 'cfg-key')).toEqual({ ok: false, message: REMOTE_NOT_AVAILABLE, messageCode: 'remote-not-available' })
+      expect(await call(IPC.MACHINES_REMOTE_ADD, TOKEN)).toEqual({ ok: false, message: REMOTE_NOT_AVAILABLE, messageCode: 'remote-not-available' })
+      expect(await call(IPC.MACHINES_REMOTE_CHECK, DID)).toEqual({ ok: false, message: REMOTE_NOT_AVAILABLE, messageCode: 'remote-not-available' })
+      expect(await call(IPC.MACHINES_REMOTE_REMOVE, DID)).toEqual({ ok: false, message: REMOTE_NOT_AVAILABLE, messageCode: 'remote-not-available' })
       const s = (await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState
-      expect(s).toMatchObject({ available: false, machines: [], candidates: [], bundled: { ok: false, why: REMOTE_NOT_AVAILABLE } })
+      expect(s).toMatchObject({ available: false, machines: [], candidates: [], bundled: { ok: false, why: REMOTE_NOT_AVAILABLE }, bundledCode: 'remote-not-available' })
       expect(deps).toEqual([])
       expect(Object.values(w).every((s) => s.mock.calls.length === 0)).toBe(true)
       expect(ssh.calls).toHaveLength(0)
@@ -294,7 +318,9 @@ describe('the cards', () => {
     h.stored = { v: 1, installId: 'f'.repeat(32), machines: [record('b'.repeat(64))] }
     register()
     const s = (await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState
-    expect(s.machines[0]).toMatchObject({ did: DID, checked: false, lastCheck: { ok: false, detail: REMOTE_OTHER_HELPER } })
+    // 2.1.3-beta.32 (plan D57): Needs Check's code, never the 232-character sentence drawn.
+    expect(s.machines[0]).toMatchObject({ did: DID, checked: false, lastCheck: { ok: false, detail: REMOTE_OTHER_HELPER }, lastCheckCode: 'other-helper' })
+    expect(s.machines[0].lastCheckData).toBeUndefined()
     h.stored = { v: 1, installId: 'f'.repeat(32), machines: [record()] }
     expect(((await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState).machines[0]).toMatchObject({ checked: true })
   })
@@ -304,7 +330,7 @@ describe('the cards', () => {
     h.stored = kept
     register()
     const s = (await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState
-    expect(s).toEqual({ available: true, switchOn: true, bundled: { ok: false, why: REMOTE_STATE_UNREAD }, machines: [], candidates: [] })
+    expect(s).toEqual({ available: true, switchOn: true, bundled: { ok: false, why: REMOTE_STATE_UNREAD }, bundledCode: 'remote-state-unread', machines: [], candidates: [] })
     expect(h.stored).toBe(kept)
     // Each action refuses, and none writes the file or starts an ssh.
     expect((await call(IPC.MACHINES_REMOTE_PREPARE, 'cfg-key')).ok).toBe(false)
@@ -324,7 +350,7 @@ describe('the accounts doors (2.1.3-beta.20 section 3)', () => {
     register()
     for (const stranger of strangers) {
       expect(await handlers.get(IPC.MACHINES_REMOTE_ACCOUNTS)!(stranger)).toEqual({ machines: [] })
-      expect(await handlers.get(IPC.MACHINES_REMOTE_ACCOUNT_SIGN_OUT)!(stranger, { did: DID, profileId: 'profile-a' })).toEqual({ ok: false, message: MACHINES_NOT_APP })
+      expect(await handlers.get(IPC.MACHINES_REMOTE_ACCOUNT_SIGN_OUT)!(stranger, { did: DID, profileId: 'profile-a' })).toEqual({ ok: false, message: MACHINES_NOT_APP, messageCode: 'refused' })
     }
     expect(ssh.calls).toHaveLength(0)
   })
@@ -334,7 +360,7 @@ describe('the accounts doors (2.1.3-beta.20 section 3)', () => {
     for (const req of [undefined, null, 7, 'x', {}, { did: 'ABC', profileId: 'profile-a' }, { did: DID }, { did: DID, profileId: '../x' }, { did: DID, profileId: 'Profile' }, { did: DID, profileId: 'p'.repeat(129) }]) {
       expect((await call(IPC.MACHINES_REMOTE_ACCOUNT_SIGN_OUT, req)).ok, JSON.stringify(req)).toBe(false)
     }
-    expect(await call(IPC.MACHINES_REMOTE_ACCOUNT_SIGN_OUT, { did: DID, profileId: 'profile-a', confirmMachineOwn: 'yes' })).toEqual({ ok: false, message: 'That sign-out was not asked for as the app asks it.' })
+    expect(await call(IPC.MACHINES_REMOTE_ACCOUNT_SIGN_OUT, { did: DID, profileId: 'profile-a', confirmMachineOwn: 'yes' })).toEqual({ ok: false, message: 'That sign-out was not asked for as the app asks it.', messageCode: 'refused' })
     expect(ssh.calls).toHaveLength(0)
   })
 
@@ -484,7 +510,7 @@ describe('Remove forgets the record of the machine\'s sessions (lane L1)', () =>
     } finally {
       vi.useRealTimers()
     }
-    expect(answered).toEqual({ ok: false, message: MACHINES_NO_ANSWER })
+    expect(answered).toEqual({ ok: false, message: MACHINES_NO_ANSWER, messageCode: 'no-answer' })
     // The Remove still runs: nothing is forgotten yet.
     expect((h.stored as { machines: unknown[] }).machines).toHaveLength(1)
     expect(inUse()).toEqual([accountKeyOf(OTHER, ACCOUNT)])

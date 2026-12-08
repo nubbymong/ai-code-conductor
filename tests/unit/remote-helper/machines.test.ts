@@ -45,7 +45,9 @@ function linuxHost(over: Partial<Record<ExecCall['script'], (c: ExecCall) => Fak
       if (custom) return custom(c)
       const n = c.values[0]
       switch (c.script) {
-        case 'probe': return { stdout: `Welcome!\n${result(n, { os: 'Linux', arch: 'x86_64', home: '/home/dev', user: 'dev', shell: '/bin/bash', path: '/usr/bin:/bin', lang: 'C.UTF-8', claude: '', 'il-path': '/home/dev/.npm-global/bin:/usr/bin:/bin', 'il-claude': '/home/dev/.npm-global/bin/claude' })}` }
+        // 2.1.3-beta.32 (planning #551): the machine's own name is Rocky (hex,
+        // as the probe prints it), so an Add names it so, as its config did before.
+        case 'probe': return { stdout: `Welcome!\n${result(n, { os: 'Linux', arch: 'x86_64', 'host-name': Buffer.from('Rocky').toString('hex'), home: '/home/dev', user: 'dev', shell: '/bin/bash', path: '/usr/bin:/bin', lang: 'C.UTF-8', claude: '', 'il-path': '/home/dev/.npm-global/bin:/usr/bin:/bin', 'il-claude': '/home/dev/.npm-global/bin/claude' })}` }
         case 'install': return { stdout: result(n, { hash: SHA }) }
         case 'commit': case 'discard': case 'remove': return { stdout: result(n, {}) }
         case 'version': return { stdout: `AICC-HASH ${n} ok ${SHA}\naicc-helper 0.1.0\n` }
@@ -236,7 +238,7 @@ describe('remote machines: the Add list', () => {
     const m = machines(ssh)
     expect(m.candidates(config('windows'))[0]).toEqual({ configId: 'cfg-host', label: 'Host', target: 'dev@host.lan:22', addable: true })
     expect(m.candidates(config('unix'))[0]).toEqual({ configId: 'cfg-host', label: 'Host', target: 'dev@host.lan:22', addable: true })
-    expect(await m.prepare(config('windows'), 'cfg-host')).toEqual({ ok: false, message: 'This build of the app carries no session helper for a Windows machine, so its remote OS set to Windows cannot be added from it.' })
+    expect(await m.prepare(config('windows'), 'cfg-host')).toEqual({ ok: false, message: 'This build of the app carries no session helper for a Windows machine, so its remote OS set to Windows cannot be added from it.', messageCode: 'no-system-helper' })
     expect(ssh.calls).toEqual([])
     expect((await m.prepare(config('unix'), 'cfg-host')).ok).toBe(true)
   })
@@ -605,8 +607,9 @@ describe('remote machines: nothing is uploaded without a yes', () => {
   it('Add with no token, a made-up token or a used token starts no ssh at all', async () => {
     const ssh = new FakeSsh(linuxHost())
     const m = machines(ssh)
-    expect(await m.add(undefined)).toEqual({ ok: false, message: MACHINE_TEXT.noConsent })
-    expect(await m.add('f'.repeat(32))).toEqual({ ok: false, message: MACHINE_TEXT.noConsent })
+    // 2.1.3-beta.32 (plan D57): with its code, Question expired.
+    expect(await m.add(undefined)).toEqual({ ok: false, message: MACHINE_TEXT.noConsent, messageCode: 'question-expired' })
+    expect(await m.add('f'.repeat(32))).toEqual({ ok: false, message: MACHINE_TEXT.noConsent, messageCode: 'question-expired' })
     const q = await m.prepare(CONFIGS, 'cfg-key')
     expect(q.ok).toBe(true)
     // The question names the file's size and hash and where it goes (the
@@ -622,7 +625,7 @@ describe('remote machines: nothing is uploaded without a yes', () => {
     await m.add(q.token)
     const n = ssh.calls.length
     expect(n).toBeGreaterThan(0)
-    expect(await m.add(q.token)).toEqual({ ok: false, message: MACHINE_TEXT.noConsent })
+    expect(await m.add(q.token)).toEqual({ ok: false, message: MACHINE_TEXT.noConsent, messageCode: 'question-expired' })
     expect(ssh.calls).toHaveLength(n)
   })
 
@@ -657,7 +660,7 @@ describe('remote machines: Add', () => {
     // Every exec of the machine names the same device id and this install's id.
     const did = rec.did
     expect(ssh.calls.every((c) => c.values[1] === did && c.values[2] === m.installId())).toBe(true)
-    expect(m.candidates(CONFIGS)[0]).toMatchObject({ addable: false, why: 'Added already.' })
+    expect(m.candidates(CONFIGS)[0]).toMatchObject({ addable: false, why: 'Added already.', whyCode: 'added-already' })
   })
 
   it('a hash that is not the manifest\'s stops the Add: the upload is removed, then the folder the Add made, and nothing is kept', async () => {
@@ -940,8 +943,9 @@ describe('remote machines: Check', () => {
     })
     const r = await m.check(m.list()[0].did)
     expect(r.ok).toBe(true)
-    // Then the sweep (2.1.3-beta.18 section 3.2), through the helper just put in place.
-    expect(ssh.scripts()).toEqual(['probe', 'install', 'commit', 'version', 'selftest', 'sweep'])
+    // Then the sweep (2.1.3-beta.18 section 3.2), through the helper just put in place,
+    // and (2.1.3-beta.32, plan D34) the tools mode of that 0.2.0 helper.
+    expect(ssh.scripts()).toEqual(['probe', 'install', 'commit', 'version', 'selftest', 'sweep', 'tools'])
     expect(ssh.calls[2].values.slice(3)).toEqual([NEW.folder, ssh.calls[1].values[0]])
     expect(ssh.calls[3].values.slice(3)).toEqual([NEW.folder, NEW_SHA])
     expect(ssh.calls[5].values.slice(3)).toEqual([NEW.folder, NEW_SHA])
@@ -992,8 +996,9 @@ describe('remote machines: Check', () => {
     ssh.calls.length = 0
     logs = []
     expect(await m.check(did)).toEqual({ ok: true, message: 'Rocky (dev@rocky.lan:22): this build\'s session helper is installed there, and it passed its check. Removed 1 earlier copy of the session helper there (2.0 MB). Kept 1 earlier copy that a session kept there may still use; a Check after that session ends removes it.' })
-    // No exec of its own: the clean-up is the Check's own sweep, over the Check's connection.
-    expect(ssh.scripts()).toEqual(['probe', 'install', 'commit', 'version', 'selftest', 'sweep'])
+    // No exec of its own: the clean-up is the Check's own sweep, over the Check's connection
+    // (then, 2.1.3-beta.32 plan D34, the 0.2.0 helper's tools mode).
+    expect(ssh.scripts()).toEqual(['probe', 'install', 'commit', 'version', 'selftest', 'sweep', 'tools'])
     expect(tree.names('helper')).toEqual(['.new-0123abcd', HELPER.folder, NEW.folder, 'notes_1'])
     expect(tree.names(`sessions/${SID}`)).toEqual(['mcp.json', 'settings.json'])
     expect(logs.filter((l) => l.includes('helper folder'))).toEqual([
@@ -1005,7 +1010,7 @@ describe('remote machines: Check', () => {
     ssh.calls.length = 0
     logs = []
     expect(await m.check(did)).toEqual({ ok: true, message: `Rocky (dev@rocky.lan:22) passed its check. Removed 1 earlier copy of the session helper there (1.2 MB). Removed the files of an ended session there (${sizeText(Buffer.byteLength(files.settings) + Buffer.byteLength(files.mcp))}).` })
-    expect(ssh.scripts()).toEqual(['probe', 'version', 'selftest', 'sweep'])
+    expect(ssh.scripts()).toEqual(['probe', 'version', 'selftest', 'sweep', 'tools'])
     expect(ssh.calls[3].values.slice(3)).toEqual([NEW.folder, NEW_SHA])
     expect(tree.names('helper')).toEqual(['.new-0123abcd', NEW.folder, 'notes_1'])
     expect(tree.names('')).toEqual(['helper', 'owner', 'sessions', 'store'])
@@ -1047,7 +1052,7 @@ describe('remote machines: Check', () => {
   // had not passed its hash check (no answer). The same line refuses a Linux
   // ~/.aicc that is not private, so both systems are checked here.
   const MAC: BundledHostHelper = { ...HELPER, id: 'darwin-arm64', path: 'darwin-arm64/aicc-helper', file: '/x/darwin-arm64/aicc-helper' }
-  const macProbe = (c: ExecCall): FakeAnswer => ({ stdout: result(c.values[0], { os: 'Darwin', arch: 'arm64', home: '/Users/dev', user: 'dev', shell: '/bin/zsh', path: '/usr/bin:/bin', claude: '/opt/homebrew/bin/claude' }) })
+  const macProbe = (c: ExecCall): FakeAnswer => ({ stdout: result(c.values[0], { os: 'Darwin', arch: 'arm64', 'host-name': Buffer.from('Rocky').toString('hex'), home: '/Users/dev', user: 'dev', shell: '/bin/zsh', path: '/usr/bin:/bin', claude: '/opt/homebrew/bin/claude' }) })
   /** A machine added from `host` with `helper` for its row, its Add checked, and the calls cleared. */
   async function addedAndChecked(ssh: FakeSsh, helper: BundledHostHelper = HELPER) {
     const m = machines(ssh, memoryStore(), () => helper)
@@ -1242,7 +1247,7 @@ describe('remote machines: a Check names the earlier helper copies it removes an
     const m = machines(ssh)
     const q = await m.prepare(CONFIGS, 'cfg-key')
     if (!q.ok) throw new Error(q.message)
-    expect(await m.add(q.token)).toEqual({ ok: true, message: 'Added Rocky (dev@rocky.lan:22). Its self-test passed.' })
+    expect(await m.add(q.token)).toEqual({ ok: true, did: m.list()[0].did, message: 'Added Rocky (dev@rocky.lan:22). Its self-test passed.' })
     expect(ssh.scripts()).not.toContain('sweep')
   })
 
@@ -1376,7 +1381,7 @@ describe('remote machines: a Check names the ended sessions\' folders it removes
     const m = machines(ssh)
     const q = await m.prepare(CONFIGS, 'cfg-key')
     if (!q.ok) throw new Error(q.message)
-    expect(await m.add(q.token)).toEqual({ ok: true, message: 'Added Rocky (dev@rocky.lan:22). Its self-test passed.' })
+    expect(await m.add(q.token)).toEqual({ ok: true, did: m.list()[0].did, message: 'Added Rocky (dev@rocky.lan:22). Its self-test passed.' })
     expect(ssh.scripts()).not.toContain('sweep')
   })
 })
@@ -1500,7 +1505,8 @@ describe('a machine where neither CLI is found', () => {
     const { m } = await addedOn('x86_64', HELPER)
     const rec = m.list()[0]
     expect(rec.check).toEqual({ at: rec.check.at, ok: false, detail: NO_CLI_FOUND })
-    expect(await m.check(rec.did)).toEqual({ ok: false, message: `Rocky (dev@rocky.lan:22) did not pass its check: ${NO_CLI_FOUND}` })
+    // 2.1.3-beta.32 (planning #551): its probe here prints no name of its own, so it is user@host.
+    expect(await m.check(rec.did)).toEqual({ ok: false, message: `dev@rocky.lan (dev@rocky.lan:22) did not pass its check: ${NO_CLI_FOUND}` })
     expect(m.views(() => SHA)[0].noCliNote).toBeUndefined()
     expect(terminalOnly(m.list()[0])).toMatchObject({ via: 'today' })
   })
@@ -1644,7 +1650,7 @@ describe('remote machines: a backslash user name and an ssh of 10.6 or later (2.
     expect((await machines(old).prepare(CORP, 'cfg-corp')).ok).toBe(true)
     const ssh = new FakeSsh(linuxHost())
     ssh.version = async () => [10, 6]
-    expect(await machines(ssh).prepare(CORP, 'cfg-corp')).toEqual({ ok: false, message: `It cannot be added: ${USER_BACKSLASH_REFUSED}.` })
+    expect(await machines(ssh).prepare(CORP, 'cfg-corp')).toEqual({ ok: false, message: `It cannot be added: ${USER_BACKSLASH_REFUSED}.`, messageCode: 'target-refused', messageData: USER_BACKSLASH_REFUSED.replace(/\.$/, '') })
     expect(ssh.calls).toEqual([])
   })
 

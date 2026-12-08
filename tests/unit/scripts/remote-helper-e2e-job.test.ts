@@ -1991,7 +1991,8 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     expect(file).toContain("const nameRefusedOnCommandLine = (a: Account): boolean => sshUserProblem(a.user, null) !== null")
     const t1b = file.slice(file.indexOf("it('1b. "), file.indexOf("it('2. the Windows host tools"))
     expect(t1b).toContain("expect(String(g.stderr ?? '')).toContain('remote username contains invalid characters')")
-    expect(t1b).toContain('expect(q).toEqual({ ok: false, message: `It cannot be added: ${USER_SSH_REFUSED}.` })')
+    // 2.1.3-beta.32 (plan D57): with its code, and the ssh's refusal as its bounded data.
+    expect(t1b).toContain("expect(q).toEqual({ ok: false, message: `It cannot be added: ${USER_SSH_REFUSED}.`, messageCode: 'target-refused', messageData: reasonDataText(USER_SSH_REFUSED) })")
     expect(t1b).toContain('const r = onHostByConfig(a, TOOLS.hostFacts)')
     expect(t1b).toContain('expect(r.status, r.err).toBe(0)')
     expect(file).toContain("if (parity) await parityOn(r)")

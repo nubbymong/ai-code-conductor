@@ -214,16 +214,17 @@ describe('a build with no usable helper says so without naming a system, in the 
     registerRemoteMachinesHandlers(() => win, 'win32')
     const s = (await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState
     const q = await call(IPC.MACHINES_REMOTE_PREPARE, 'cfg-new')
-    return { bundled: s.bundled, prepare: q }
+    return { bundled: s.bundled, bundledCode: s.bundledCode, prepare: q }
   }
 
   it('a build with no manifest', async () => {
     rmSync(join(root, ...MANIFEST_SOURCE.split('/')))
-    expect(await readBoth()).toEqual({ bundled: { ok: false, why: NO }, prepare: { ok: false, message: NO } })
+    // 2.1.3-beta.32 (plan D57): its code beside it, in the state and in the question.
+    expect(await readBoth()).toEqual({ bundled: { ok: false, why: NO }, bundledCode: 'no-host-helper', prepare: { ok: false, message: NO, messageCode: 'no-host-helper' } })
   })
 
   it('a build whose helper is not the one its manifest names', async () => {
     put(join(root, ...LINUX_HELPER_SOURCE.split('/')), buildElf({ body: [9, 9, 9, 9] }))
-    expect(await readBoth()).toEqual({ bundled: { ok: false, why: CHANGED }, prepare: { ok: false, message: CHANGED } })
+    expect(await readBoth()).toEqual({ bundled: { ok: false, why: CHANGED }, bundledCode: 'changed-host-helper', prepare: { ok: false, message: CHANGED, messageCode: 'changed-host-helper' } })
   })
 })

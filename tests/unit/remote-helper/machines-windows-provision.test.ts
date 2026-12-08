@@ -197,6 +197,8 @@ function windowsHost(w: WinMachine = WIN, over: Partial<Record<ScriptName, (c: C
     switch (c.script) {
       case 'probe': return {
         stdout: result(n, {
+          // 2.1.3-beta.32 (planning #551): the machine's own name, its ComputerName.
+          'host-name': hex('render-box'),
           os: 'Windows', arch: hex(w.arch), 'arch-machine': hex(w.archMachine), ProductName: hex('Windows 10 Pro'), CurrentBuildNumber: hex(w.build), DisplayVersion: hex('24H2'), InstallationType: hex('Client'),
           account: hex(w.account), home: hex(w.home), local: hex(w.local ?? `${w.home}\\AppData\\Local`), systemroot: hex('C:\\Windows'), missing: w.missing.join(','), shell: hex(w.shell), powershell: hex('5.1.26100.1'),
           ...Object.fromEntries(c.values[3].split(',').map((name) => [`cli-${name}`, hex(w.clis[name] ?? '')])),
@@ -222,7 +224,7 @@ function linuxHost(over: Record<string, string> = {}): (c: Call) => Answer {
     const n = c.values[0]
     if (c.windows) return { stdout: 'sh: powershell.exe: not found\n', code: 127 }
     switch (c.script) {
-      case 'probe': return { stdout: result(n, { os: 'Linux', arch: 'x86_64', home: '/home/dev', user: 'dev', shell: '/bin/bash', path: '/usr/bin:/bin', lang: 'C.UTF-8', claude: '', 'il-path': '/usr/bin:/bin', 'il-claude': '/usr/bin/claude', ...over }) }
+      case 'probe': return { stdout: result(n, { os: 'Linux', arch: 'x86_64', 'host-name': hex('render-box'), home: '/home/dev', user: 'dev', shell: '/bin/bash', path: '/usr/bin:/bin', lang: 'C.UTF-8', claude: '', 'il-path': '/usr/bin:/bin', 'il-claude': '/usr/bin/claude', ...over }) }
       case 'install': return { stdout: result(n, { hash: POSIX_HELPER.sha256 }) }
       case 'commit': case 'discard': case 'remove': return { stdout: result(n, {}) }
       case 'version': return { stdout: `AICC-HASH ${n} ok ${POSIX_HELPER.sha256}\naicc-helper 0.1.0\n` }
@@ -271,7 +273,7 @@ describe('C4 and C8: which system, and which row', () => {
     const store = memoryStore()
     const m = machines(ssh, store)
     const { asked, done } = await addFrom(m, 'windows')
-    expect(done).toEqual({ ok: true, message: 'Added render-box (dev@render.lan:22). Its self-test passed.' })
+    expect(done).toEqual({ ok: true, did: m.list()[0].did, message: 'Added render-box (dev@render.lan:22). Its self-test passed.' })
     expect(ssh.scripts()).toEqual(['w:probe', 'w:install', 'w:install', 'w:install', 'w:commit', 'w:version', 'w:selftest'])
     expect(ssh.calls[0].values[3]).toBe(WINDOWS_PROBE_CLIS)
     expect(CLAUDE).toBe('claude')
@@ -448,8 +450,10 @@ describe('C12 and S4: the question is for one system, and asked again for the ot
     expect(done.ok).toBe(false)
     expect(done.message).toBe(askAgainText('render-box', 'Windows'))
     expect(done.message).toBe('render-box is a Windows machine, so different files go there. Nothing was installed yet.')
+    // 2.1.3-beta.32 (plan D57): its code beside it, on the answer and on the question asked again.
+    expect(done.messageCode).toBe('other-system')
     expect(done.again).toMatchObject({
-      ok: true, system: 'windows', target: 'dev@render.lan:22', lead: [...WINDOWS_CONSENT_LEAD], again: done.message,
+      ok: true, system: 'windows', target: 'dev@render.lan:22', lead: [...WINDOWS_CONSENT_LEAD], again: done.message, againCode: 'other-system',
       seen: { kind: 'windows', os: 'Windows 11 24H2', arch: 'x86-64' },
       details: ['The session helper for Windows x86-64 (0.0 MB), and its two console files, conpty.dll and OpenConsole.exe.', 'The folder is under AppData\\Local there.', expect.any(String), `SHA-256 ${WIN_X64.sha256.slice(0, 12)} (Windows x86-64)`],
     })
@@ -477,7 +481,7 @@ describe('C12 and S4: the question is for one system, and asked again for the ot
       expect(done.again?.system).toBe('windows')
       expect(m.list()).toEqual([])
       const second = await m.add(done.again!.token)
-      expect(second, JSON.stringify(shStderr)).toEqual({ ok: true, message: 'Added render-box (dev@render.lan:22). Its self-test passed.' })
+      expect(second, JSON.stringify(shStderr)).toEqual({ ok: true, did: expect.stringMatching(/^[0-9a-f]{32}$/), message: 'Added render-box (dev@render.lan:22). Its self-test passed.' })
       expect(ssh.scripts().slice(2)).toEqual(['w:probe', 'w:install', 'w:install', 'w:install', 'w:commit', 'w:version', 'w:selftest'])
       expect(m.list()[0]).toMatchObject({ flavour: 'windows', outerShell: 'cmd' })
     }
@@ -581,7 +585,7 @@ describe('lane L18 (beta.31): an unexplained ssh 255 on the first probe, and eac
       expect(done.message, line).toBe(askAgainText('render-box', 'Windows'))
       expect(done.message, line).not.toContain('could not be reached')
       const second = await m.add(done.again!.token)
-      expect(second, line).toEqual({ ok: true, message: 'Added render-box (dev@render.lan:22). Its self-test passed.' })
+      expect(second, line).toEqual({ ok: true, did: expect.stringMatching(/^[0-9a-f]{32}$/), message: 'Added render-box (dev@render.lan:22). Its self-test passed.' })
       expect(m.list()[0], line).toMatchObject({ flavour: 'windows', outerShell: 'cmd' })
     }
     // Anything on standard output (no shell words), then the line.
@@ -823,6 +827,8 @@ describe('L5.6: the route and the card, by the job reading and the ssh shell', (
         store.value = { v: 1, installId: 'f'.repeat(32), machines: [record({ outerShell: shell, ...(job ? { jobReading: job } : {}) })] }
         const view = machines(new Ssh(windowsHost()), store).views(() => SHA_)[0]
         expect(view).toMatchObject({ kind: 'windows', shell: NAMES[shell], persistentNote: note, persistentTone: tone })
+        // 2.1.3-beta.32 (plan D57): the SSH Persistent row's code: Kept, or Off.
+        expect(view.persistentCode).toBe(tone === 'none' ? 'persistent-kept' : 'persistent-off')
         // Only the not-kept line carries the rest.
         if (tone === 'warn') expect(view.persistentMore).toBe(WINDOWS_NOT_KEPT_MORE)
         else expect(view).not.toHaveProperty('persistentMore')

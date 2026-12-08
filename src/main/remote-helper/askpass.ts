@@ -228,6 +228,11 @@ export interface SshSignIn {
    *  long) holds nothing back: the user's own dialogs still open (the second
    *  recheck, F1). */
   asking?(target: SshTarget): void
+  /** 2.1.3-beta.32 (plan D41; planning #551): the password the user typed for
+   *  `target` and the machine did not refuse, while it is held (for the run,
+   *  or to the end of what they started there); else null. Connect reads it
+   *  once its look signed in, so Add can keep it under the machine's id. */
+  typed?(target: SshTarget): string | null
   /** Stop the server (tests; the app's lasts its run). */
   close(): Promise<void>
 }
@@ -636,6 +641,12 @@ export class AskpassBroker implements SshSignIn {
     this.askingUntil.set(targetKey(target), this.now() + ASKING_WINDOW_MS)
   }
 
+  typed(target: SshTarget): string | null {
+    const k = targetKey(target)
+    const heldKey = `password ${k}`
+    return this.held.get(heldKey) ?? this.actionAnswer(k, heldKey)
+  }
+
   /** The local ssh's version, read at start-up, for problem() before the first lease. */
   noteVersion(version: [number, number] | null): void {
     if (version) this.version = version
@@ -1009,6 +1020,25 @@ export type SavedPasswordRead = string | null | { password: string } | { missing
  *  read that failed says it could not be read (`unreadable`), which comes
  *  first when both are found. */
 export function savedPasswordFor(configs: unknown, target: SshTarget, load: (configId: string) => SavedPasswordRead): SavedPassword {
+  return configsPassword(configs, target, load)
+}
+
+/**
+ * 2.1.3-beta.32 (plan D41, D56; planning #551): the password for a target,
+ * the machine's own first (machines.ts machinePasswordFor: the credential
+ * store's entry under the id of the machine added at it), then the configs'
+ * (savedPasswordFor). A machine entry the store could not read says so; one
+ * that is not there falls back to the configs, as a machine added from a
+ * saved config signs in as that config does.
+ */
+export function machineThenConfigsPassword(machine: SavedPasswordRead, configs: unknown, target: SshTarget, load: (configId: string) => SavedPasswordRead): SavedPassword {
+  const own = typeof machine === 'string' ? machine : machine !== null && typeof machine === 'object' && 'password' in machine ? machine.password : null
+  if (typeof own === 'string' && own !== '') return { password: own }
+  if (machine !== null && typeof machine === 'object' && 'failed' in machine) return { problem: ASKPASS_TEXT.unreadable }
+  return configsPassword(configs, target, load)
+}
+
+function configsPassword(configs: unknown, target: SshTarget, load: (configId: string) => SavedPasswordRead): SavedPassword {
   if (!Array.isArray(configs)) return { none: true }
   const found = new Set<string>()
   let unreadable = false
