@@ -256,7 +256,6 @@ describe('every route: the command line read back equals the arguments, with the
     expect(d.file).toBe(CLAUDE)
     expect(d.args).toEqual([...EXTRA_ARGS, '--verbose', '--add-dir', 'C:\\x\\y'])
     expect(d.env).toEqual({})
-    expect(d.runs).toBe('claude')
     expectReadBack(d.file, d.line, d.args)
   })
 
@@ -274,7 +273,6 @@ describe('every route: the command line read back equals the arguments, with the
     expect(d.file).toBe(NODE)
     expect(d.args).toEqual([PICKER, '--agents', JSON.stringify(AGENTS), ...EXTRA_ARGS, '--verbose'])
     expect(d.env).toEqual({ [CLAUDE_BIN_ENV]: CLAUDE })
-    expect(d.runs).toBe('resume list')
     expectReadBack(d.file, d.line, d.args)
     expect(h.infos).toEqual([])
   })

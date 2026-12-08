@@ -167,8 +167,6 @@ export interface ClaudeDirectLaunch {
    *  first space; with no arguments it quotes the program. */
   ptyArgs: string | string[]
   env: Record<string, string>
-  /** What the start runs, for the one log line (never a path). */
-  runs: 'claude' | 'resume list'
 }
 
 /**
@@ -193,7 +191,6 @@ export function buildClaudeDirectLaunch(o: ClaudeDirectLaunchOptions): ClaudeDir
   let file = o.claudeBin
   let args: string[]
   let env: Record<string, string> = {}
-  let runs: ClaudeDirectLaunch['runs'] = 'claude'
   let room = 0
   if (o.resumeUuid !== undefined && o.resumeUuid !== '') {
     if (!UUID_RE.test(o.resumeUuid)) throw new Error('buildClaudeDirectLaunch: resumeUuid is not a uuid')
@@ -204,7 +201,6 @@ export function buildClaudeDirectLaunch(o: ClaudeDirectLaunchOptions): ClaudeDir
       file = picker.node
       args = [o.pickerScript, ...rest]
       env = { [CLAUDE_BIN_ENV]: o.claudeBin }
-      runs = 'resume list'
       room = AGENTS_LAUNCHER_ROOM
     } else {
       if (o.useResumePicker && o.pickerScript) {
@@ -221,7 +217,7 @@ export function buildClaudeDirectLaunch(o: ClaudeDirectLaunchOptions): ClaudeDir
     if (o.agents) throw new Error(agentsTooLongRefusal(length, DIRECT_COMMAND_LINE_LIMIT, file))
     throw new Error(`${DIRECT_REFUSAL}: its command line would be about ${length} characters long, and Windows allows ${DIRECT_COMMAND_LINE_LIMIT} there.`)
   }
-  return { file, args, line, ptyArgs: line === '' ? [] : line, env, runs }
+  return { file, args, line, ptyArgs: line === '' ? [] : line, env }
 }
 
 /** What a direct start is built from in pty-manager's local Claude branch:
