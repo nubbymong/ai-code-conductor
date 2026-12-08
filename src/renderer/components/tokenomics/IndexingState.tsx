@@ -40,10 +40,7 @@ export function IndexingState({ status }: Props) {
         </svg>
       </div>
 
-      <div className="text-sm font-medium text-text mb-1">Indexing usage data</div>
-      <div className="text-xs text-overlay1 mb-6 max-w-xs">
-        This runs in the background — check back shortly.
-      </div>
+      <div className="text-sm font-medium text-text mb-6">Indexing usage data</div>
 
       {hasProgress && (
         <div className="w-64">

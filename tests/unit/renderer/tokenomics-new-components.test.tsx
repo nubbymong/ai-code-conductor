@@ -35,9 +35,10 @@ describe('IndexingState', () => {
     expect(container.textContent).toContain('Indexing usage data')
   })
 
-  it('renders subtext when status is null', () => {
+  it('names its state and explains nothing (no sentence under the heading)', () => {
     act(() => { root.render(createElement(IndexingState, { status: null })) })
-    expect(container.textContent).toContain('check back shortly')
+    expect(container.textContent).toBe('Indexing usage data')
+    expect(container.textContent).not.toMatch(/background|check back/i)
   })
 
   it('does not show progress bar when status is null', () => {
