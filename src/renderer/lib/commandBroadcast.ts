@@ -43,12 +43,23 @@
  * open agent session" (`broadcastTargets`), not "is this tab an agent", so it
  * works from a terminal-only tab too.
  *
+ * 2.1.3-beta.32 (planning #553, lane L19): the note is the tab's toast
+ * (components/TabToast.tsx), in its words (lib/tab-toast-words.ts): "Sent to
+ * 8 sessions" when every session took it, else what was sent, how many did
+ * not get it and why ("Review 1 not delivered", "1 question on screen"),
+ * which stays with Send again until it is answered (`broadcastNote`).
+ *
  * No React and no store here, so the rules are testable on their own.
  */
 import type { Session } from '../stores/sessionStore'
 import type { CustomCommand } from '../stores/commandStore'
 import type { PromptButtonResult, SubmitNotDeliveredReason } from '../../shared/types'
+import { claudeNotReadyWhyOf, type ClaudeNotReadyWhy } from '../../shared/claude-screen'
 import { sessionCapabilities } from './session-capabilities'
+import {
+  TOAST_WORDS, alreadySent, missHint, notDelivered, sentAndTyped, sentTo, someSentWithout, typedInto,
+  type MissCause, type ToastTone,
+} from './tab-toast-words'
 import { PROVIDER_NAMES } from '../provider-names'
 
 /** The option's name in the button's edit dialog. */
@@ -228,6 +239,55 @@ export interface BroadcastTally {
   leftOut: number
   /** The most characters one of those sessions left out. */
   leftOutChars: number
+  /** planning #553 (lane L18's hand-over): of those that got nothing, how
+   *  many for each cause, by each answer's reason and, for a screen that was
+   *  not the prompt, its why word (`missCauseOf`): a question on the screen,
+   *  the prompt not found and vim mode are counted apart from busy and
+   *  ended. */
+  missed: Record<MissCause, number>
+  /** The sessions that got nothing, in the order sent: Send again's. */
+  missedIds: string[]
+}
+
+/** No session missed yet. */
+const noMisses = (): Record<MissCause, number> => ({
+  busy: 0, ended: 0, question: 0, 'not-found': 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, refused: 0,
+})
+
+/** A Claude Code screen that was not its prompt, by its why word. */
+const SCREEN_CAUSE: Readonly<Record<ClaudeNotReadyWhy, MissCause>> = {
+  'blocking-words': 'question',
+  'blocking-row': 'question',
+  'no-rows': 'not-found',
+  'no-prompt-box': 'not-found',
+  'footer-too-tall': 'not-found',
+  'not-footer-row': 'not-found',
+  'vim-mode': 'vim-mode',
+  'scrolled-back': 'scrolled-back',
+  busy: 'busy',
+  'text-at-prompt': 'text-at-prompt',
+}
+
+/** Why a session got nothing, by its answer, or null for an answer that
+ *  typed or sent (a repeat dropped is not a miss either). An answer the bar
+ *  cannot read is the session gone, as a single press reads a failed bridge.
+ *  A screen that was not the prompt with no why word (another harness's
+ *  answer) is a question on the screen, as a single press says. */
+export function missCauseOf(result: PromptButtonResult): MissCause | null {
+  if (result && (result.outcome === 'sent' || result.outcome === 'typed' || result.outcome === 'dropped')) return null
+  if (!result || result.outcome !== 'not-sent') return 'ended'
+  switch (result.reason) {
+    case 'busy-timeout': return 'busy'
+    case 'session-gone': return 'ended'
+    case 'prompt-on-screen': {
+      const why = claudeNotReadyWhyOf((result as { why?: unknown }).why)
+      return why ? SCREEN_CAUSE[why] : 'question'
+    }
+    case 'too-tall':
+    case 'not-drawn':
+    case 'refused-text': return 'refused'
+    default: return 'ended'
+  }
 }
 
 const BUSY_OR_ENDED: ReadonlySet<SubmitNotDeliveredReason> = new Set<SubmitNotDeliveredReason>(['busy-timeout', 'prompt-on-screen', 'session-gone'])
@@ -247,10 +307,16 @@ export function leftOutOf(result: PromptButtonResult): number {
 }
 
 /** Count each session's answer. An answer the bar cannot read counts as the
- *  session gone, as a single press reads a failed bridge. */
-export function tallyBroadcast(results: readonly PromptButtonResult[]): BroadcastTally {
-  const t: BroadcastTally = { total: results.length, sent: 0, typed: 0, busyOrEnded: 0, refused: 0, repeats: 0, leftOut: 0, leftOutChars: 0 }
-  for (const r of results) {
+ *  session gone, as a single press reads a failed bridge. `ids`: the session
+ *  each answer is from, in the same order, for `missedIds`. */
+export function tallyBroadcast(results: readonly PromptButtonResult[], ids: readonly string[] = []): BroadcastTally {
+  const t: BroadcastTally = { total: results.length, sent: 0, typed: 0, busyOrEnded: 0, refused: 0, repeats: 0, leftOut: 0, leftOutChars: 0, missed: noMisses(), missedIds: [] }
+  results.forEach((r, i) => {
+    const cause = missCauseOf(r)
+    if (cause !== null) {
+      t.missed[cause] += 1
+      if (ids[i] !== undefined) t.missedIds.push(ids[i])
+    }
     if (r && r.outcome === 'sent') {
       t.sent += 1
       const n = leftOutOf(r)
@@ -259,46 +325,46 @@ export function tallyBroadcast(results: readonly PromptButtonResult[]): Broadcas
     else if (r && r.outcome === 'dropped') t.repeats += 1
     else if (r && r.outcome === 'not-sent' && !BUSY_OR_ENDED.has(r.reason)) t.refused += 1
     else t.busyOrEnded += 1
-  }
+  })
   return t
 }
 
-const sessions = (n: number) => `${n} session${n === 1 ? '' : 's'}`
-/** "1 character", "3 characters". */
-export const characters = (n: number) => `${n} character${n === 1 ? '' : 's'}`
+/** A broadcast's note, as the toast draws it. */
+export interface BroadcastNote {
+  text: string
+  /** The few words after its hairline. */
+  hint?: string
+  tone: ToastTone
+}
 
-/**
- * The one note the pressed tab shows (#399 Q3), e.g. "Sent to 5 of 7
- * sessions (2 busy or ended)." Null when there is nothing to say: every
- * session dropped the press as a repeat, as a single press says nothing then.
- * aicc_planning#538 (plan D24): a session sent the text without characters
- * its prompt could not take is named in it too, e.g. "Sent to 2 of 2
- * sessions (1 sent without 1 character it could not take)."
- */
-export function broadcastNote(t: BroadcastTally): string | null {
-  if (t.total === 0) return 'No open agent session to send to.'
-  if (t.repeats === t.total) return null
-  const done = t.sent > 0 && t.typed > 0
-    ? `Sent to ${t.sent} and typed into ${t.typed}`
-    : t.typed > 0 ? `Typed into ${t.typed}` : `Sent to ${t.sent}`
-  const why: string[] = []
-  if (t.leftOut) why.push(`${t.leftOut} sent without ${characters(t.leftOutChars)} ${t.leftOut === 1 ? 'it' : 'they'} could not take`)
-  if (t.busyOrEnded) why.push(`${t.busyOrEnded} busy or ended`)
-  if (t.refused) why.push(`${t.refused} could not take it`)
-  if (t.repeats) why.push(`${t.repeats} already sent`)
-  return `${done} of ${sessions(t.total)}${why.length ? ` (${why.join(', ')})` : ''}.`
+/** How many sessions got nothing. */
+export function missedCount(t: Pick<BroadcastTally, 'missed'>): number {
+  return Object.values(t.missed).reduce((a, b) => a + b, 0)
 }
 
 /**
- * aicc_planning#538 (2.1.3-beta.31, change 4 and its open point 11): how the
- * pressed tab draws a note. 'ok' for a clean send, every session reached
- * ("Sent to 3 of 3 sessions.", or "Typed into 3 of 3 sessions." under "Type it
- * only"): a neutral tone with a tick. 'warn' for anything else, a session
- * missed or no session at all, in the warning tone every other bar note has.
+ * The one note the pressed tab shows (#399 Q3), in the toast's words
+ * (planning #553). Every session took it: "Sent to 8 sessions" (tone ok),
+ * "Typed into 2 sessions" under "Type it only", with a few words beside it
+ * for sessions sent it without characters their prompt could not take (plan
+ * D24: "1 sent without 1 character") or that had just been sent it ("1
+ * already sent"). A session got nothing: what was sent (`label`, the
+ * button's, or "Announcement"), how many did not get it, and each cause
+ * apart ("Review 1 not delivered", "1 question on screen"), tone needs. No
+ * session to send to: "No open agent session". Null when there is nothing to
+ * say: every session dropped the press as a repeat, as a single press says
+ * nothing then.
  */
-export function noteTone(note: string): 'ok' | 'warn' {
-  const m = /^(?:Sent to|Typed into) (\d+) of (\d+) sessions?\.$/.exec(note)
-  return m && m[1] === m[2] ? 'ok' : 'warn'
+export function broadcastNote(t: BroadcastTally, label: string): BroadcastNote | null {
+  if (t.total === 0) return { text: TOAST_WORDS.noSession, tone: 'info' }
+  if (t.repeats === t.total) return null
+  const missed = missedCount(t)
+  if (missed > 0) return { text: notDelivered(label, missed), hint: missHint(t.missed), tone: 'needs' }
+  const text = t.sent > 0 && t.typed > 0 ? sentAndTyped(t.sent, t.typed) : t.typed > 0 ? typedInto(t.typed) : sentTo(t.sent)
+  const beside: string[] = []
+  if (t.leftOut) beside.push(someSentWithout(t.leftOut, t.leftOutChars))
+  if (t.repeats) beside.push(alreadySent(t.repeats))
+  return beside.length ? { text, hint: beside.join(', '), tone: 'ok' } : { text, tone: 'ok' }
 }
 
 /**
@@ -365,5 +431,5 @@ export async function broadcastPrompt(
       return Promise.resolve(GONE)
     }
   }))
-  return tallyBroadcast(results)
+  return tallyBroadcast(results, ids)
 }

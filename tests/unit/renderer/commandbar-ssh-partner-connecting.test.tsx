@@ -22,9 +22,11 @@
  * "press again at any prompt": it says to sign in first and to press again at
  * the SHELL prompt, and stays up long enough to read. Pinned:
  *
- *   the connecting note says to sign in first, then press at the shell prompt
- *   it stays up 6 s, not the 3 s of a paste hint
- *   'failed' and 'skipped' say to press Restart in the partner view
+ *   the connecting note says to sign in first, then press again (planning
+ *   #553, 2.1.3-beta.32: a state and a few words in the tab's toast,
+ *   "Not typed: partner connecting", "sign in, retry")
+ *   it stays up 5 s, a paste notice's time
+ *   'failed' and 'skipped' say to Restart the partner
  *   a 'shell-only' from main's idle fallback is typed into (accepted: the bar
  *   trusts main's state, and the note before it said to sign in first)
  *
@@ -138,6 +140,8 @@ const push = (state: string, info?: string) => { act(() => { listeners.get('s-1-
 const pushNothing = () => { act(() => { listeners.get('s-1-partner')?.forEach((cb) => cb({ state: 'through-helper', nothing: true })) }) }
 const partnerWrites = () => ptyWrite.mock.calls.filter((c) => c[0] === 's-1-partner')
 const noteText = () => usePasteHintStore.getState().hints['s-1'] ?? ''
+/** The few words after the notice's hairline (planning #553). */
+const noteHint = () => (usePasteHintStore.getState().notices['s-1']?.hint ?? []).join('')
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -147,7 +151,7 @@ beforeEach(() => {
   NOTHING = {}
   SESSION = { ...SSH_SESSION, createdAt: ++GEN }
   COMMANDS = [partnerCmd]
-  usePasteHintStore.getState().clear('s-1')
+  usePasteHintStore.setState({ hints: {}, notices: {}, held: {} })
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
 })
 afterEach(() => {
@@ -164,29 +168,33 @@ describe('a partner button on an SSH tab whose partner is not at its shell', () 
     expect(onTogglePartner).toHaveBeenCalledTimes(1)
     expect(partnerWrites()).toEqual([])
     expect(ptyWrite).not.toHaveBeenCalled()
-    expect(noteText()).toBe('The partner shell is connecting to box. Sign in there if it asks, then press the button again once its shell prompt shows.')
-    // Shown above the bar, where the bar's other notes are.
-    expect(container.querySelector('[role="status"]')?.textContent).toContain('connecting to box')
+    // planning #553 (2.1.3-beta.32, lane L19): a state and a few words, in
+    // the tab's toast out of the status line, never a bar in the command bar.
+    expect(noteText()).toBe('Not typed: partner connecting')
+    expect(noteHint()).toBe('sign in, retry')
+    expect(usePasteHintStore.getState().notices['s-1']).toMatchObject({ tone: 'info', ms: 5000 })
+    expect(container.querySelector('[role="status"]')).toBeNull()
+    // No machine named: the partner view the press opened shows it.
+    expect(noteText() + noteHint()).not.toContain('box')
   })
 
-  it('the note never says to press at just any prompt: it says to sign in first and press at the shell prompt', async () => {
+  it('the note never says to press at just any prompt: it says to sign in first, then press again', async () => {
     render(false)
     await settle()
     press()
     // A sign-in prompt reads as "its prompt"; pressing there would type the
-    // line as the password or code.
-    expect(noteText()).not.toMatch(/once its prompt shows/)
-    expect(noteText()).toMatch(/Sign in there if it asks/)
-    expect(noteText()).toMatch(/once its shell prompt shows/)
+    // line as the password or code. The hint says to sign in, then press.
+    expect(noteText() + noteHint()).not.toMatch(/prompt shows/)
+    expect(noteHint()).toBe('sign in, retry')
   })
 
-  it('the note stays up long enough to read (6 s, not the 3 s of a paste hint)', async () => {
+  it('the note stays up as long as a paste notice (5 s, as the approved mockup has it)', async () => {
     render(false)
     await settle()
     press()
-    act(() => { vi.advanceTimersByTime(4000) })
-    expect(noteText()).toContain('connecting to box')
-    act(() => { vi.advanceTimersByTime(2100) })
+    act(() => { vi.advanceTimersByTime(4900) })
+    expect(noteText()).toBe('Not typed: partner connecting')
+    act(() => { vi.advanceTimersByTime(200) })
     expect(noteText()).toBe('')
   })
 
@@ -202,7 +210,7 @@ describe('a partner button on an SSH tab whose partner is not at its shell', () 
     expect(ptyWrite).not.toHaveBeenCalled()
     // Already showing: not toggled back to the agent.
     expect(onTogglePartner).toHaveBeenCalledTimes(1)
-    expect(noteText()).toContain('connecting to box')
+    expect(noteText()).toBe('Not typed: partner connecting')
   })
 
   it('once main reports the shell, the press types the line into the partner', async () => {
@@ -235,7 +243,8 @@ describe('a partner button on an SSH tab whose partner is not at its shell', () 
     press()
     pastTheDelay()
     expect(ptyWrite).not.toHaveBeenCalled()
-    expect(noteText()).toBe('The partner shell could not reach box, so nothing was typed. Press Restart in the partner view to try again.')
+    expect(noteText()).toBe('Not typed: partner not connected')
+    expect(noteHint()).toBe('Restart partner')
   })
 
   it('a partner whose setup was skipped types nothing and says to press Restart, not that it is connecting', async () => {
@@ -245,14 +254,15 @@ describe('a partner button on an SSH tab whose partner is not at its shell', () 
     press()
     pastTheDelay()
     expect(ptyWrite).not.toHaveBeenCalled()
-    expect(noteText()).toBe('The partner shell on box skipped its setup, so nothing was typed. Press Restart in the partner view to open it again.')
+    expect(noteText()).toBe('Not typed: partner setup skipped')
+    expect(noteHint()).toBe('Restart partner')
   })
 
   it('accepted: a shell-only from the idle fallback in main is typed into (the bar cannot tell a sign-in prompt from a shell)', async () => {
     render(true)
     await settle()
     press()
-    expect(noteText()).toMatch(/Sign in there if it asks/)
+    expect(noteHint()).toBe('sign in, retry')
     push('shell-only', 'idle-fallback')
     press()
     expect(partnerWrites()).toEqual([['s-1-partner', 'make dist\r']])
@@ -272,14 +282,14 @@ describe('a partner button on an SSH tab whose partner is not at its shell', () 
     press()
     pastTheDelay()
     expect(partnerWrites()).toHaveLength(1)
-    expect(noteText()).toContain('connecting to box')
+    expect(noteText()).toBe('Not typed: partner connecting')
     push('shell-only')
     press()
     expect(partnerWrites()).toHaveLength(2)
   })
 })
 
-const NOT_REPORTED = 'The partner shell on box has not reported its shell prompt, so nothing was typed. Type the command in the partner view, or press Restart there and try again.'
+const NOT_REPORTED = 'Not typed: partner prompt not up'
 /** The bar is remounted on every tab switch (App keys it per active session). */
 const remount = () => {
   act(() => { root.unmount() })
@@ -347,7 +357,7 @@ describe("main's claude UI latch on an SSH partner (anything printing a rounded 
     press()
     pastTheDelay()
     expect(partnerWrites()).toHaveLength(1)
-    expect(noteText()).toContain('connecting to box')
+    expect(noteText()).toBe('Not typed: partner connecting')
     // The new connection's banner draws a rounded box before its prompt.
     push('claude-running')
     press()
@@ -401,7 +411,7 @@ describe('a partner through the session helper on its machine', () => {
     press()
     pastTheDelay()
     expect(ptyWrite).not.toHaveBeenCalled()
-    expect(noteText()).toContain('connecting to box')
+    expect(noteText()).toBe('Not typed: partner connecting')
     render(true)
     push('through-helper')
     press()
@@ -417,7 +427,7 @@ describe('a partner through the session helper on its machine', () => {
   // Review fix round: a start through the helper that started nothing (a
   // Codex config's partner on password sign-in, say) holds only a note, so it
   // is not its shell, whatever main said of it before on this connection.
-  const NOTHING_NOTE = 'The partner shell on box did not start through the session helper, so nothing was typed. The partner view says why and what to do.'
+  const NOTHING_NOTE = 'Not typed: partner not started'
   it('main says its start started nothing: the press types nothing and says why, also after an earlier through-helper on the same connection', async () => {
     render(true)
     await settle()

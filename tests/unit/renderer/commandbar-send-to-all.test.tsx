@@ -64,7 +64,6 @@ vi.mock('../../../src/renderer/components/AgentCanvasButton', () => ({ default: 
 vi.mock('../../../src/renderer/components/LogsButton', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/WebviewButton', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/CommandDialog', () => ({ default: () => null }))
-vi.mock('../../../src/renderer/components/PasteHint', () => ({ default: () => null }))
 
 const ptyWrite = vi.fn()
 const submitPrompt = vi.fn(async (_args: { sessionId: string; text: string }) => ({ outcome: 'sent' }))
@@ -108,7 +107,7 @@ beforeEach(() => {
   trackUsage.mockClear()
   for (const f of Object.values(store)) f.mockClear()
   ;(globalThis as any).window.electronAPI.pty = { write: ptyWrite, submitPrompt }
-  usePasteHintStore.setState({ hints: {} })
+  usePasteHintStore.setState({ hints: {}, notices: {}, held: {} })
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -219,7 +218,7 @@ describe('choosing it opens the broadcast chooser, and Send reaches the sessions
       { sessionId: 's-3', text: 'resume from the handoff' },
     ])
     expect(ptyWrite).not.toHaveBeenCalled()
-    expect(note()).toBe('Sent to 3 of 3 sessions.')
+    expect(note()).toBe('Sent to 3 sessions')
     expect(trackUsage).toHaveBeenCalledWith('commands.broadcast')
   })
 
@@ -238,7 +237,7 @@ describe('choosing it opens the broadcast chooser, and Send reaches the sessions
       { sessionId: 's-1', text: 'write the standup note' },
       { sessionId: 's-3', text: 'write the standup note' },
     ])
-    expect(note()).toBe('Sent to 2 of 2 sessions.')
+    expect(note()).toBe('Sent to 2 sessions')
   })
 
   it('a Session prompt: All reaches every open agent tab, of any config', async () => {
@@ -291,7 +290,7 @@ describe('choosing it opens the broadcast chooser, and Send reaches the sessions
     await click('menu-send-all')
     expect(chooser()).toBeNull()
     expect(submitPrompt).not.toHaveBeenCalled()
-    expect(note()).toBe('No open agent session to send to.')
+    expect(note()).toBe('No open agent session')
   })
 })
 

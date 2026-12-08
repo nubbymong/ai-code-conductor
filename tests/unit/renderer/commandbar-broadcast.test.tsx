@@ -73,7 +73,6 @@ vi.mock('../../../src/renderer/components/AgentCanvasButton', () => ({ default: 
 vi.mock('../../../src/renderer/components/LogsButton', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/WebviewButton', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/CommandDialog', () => ({ default: () => null }))
-vi.mock('../../../src/renderer/components/PasteHint', () => ({ default: () => null }))
 
 const ptyWrite = vi.fn()
 /** Each session's answer, by id; anything not listed is sent. */
@@ -114,7 +113,7 @@ beforeEach(() => {
   submitPrompt.mockClear()
   trackUsage.mockClear()
   ;(globalThis as any).window.electronAPI.pty = { write: ptyWrite, submitPrompt }
-  usePasteHintStore.setState({ hints: {} })
+  usePasteHintStore.setState({ hints: {}, notices: {}, held: {} })
   focusEvents = []
   window.addEventListener('ccc:focus-terminal', captureFocus)
   container = document.createElement('div')
@@ -187,7 +186,7 @@ describe('a button set to "Send to every open session" asks first: All, or the s
     expect(sentTo()).toEqual(EVERY)
     // The shell tab, Ask Conductor and the ended session get nothing at all.
     expect(ptyWrite).not.toHaveBeenCalled()
-    expect(note()).toBe('Sent to 3 of 3 sessions.')
+    expect(note()).toBe('Sent to 3 sessions')
     expect(focusEvents).toEqual([{ sessionId: 's-1' }])
     expect(trackUsage).toHaveBeenCalledWith('commands.broadcast')
   })
@@ -268,7 +267,7 @@ describe('a button set to "Send to every open session" asks first: All, or the s
       { sessionId: 's-1', text: 'review the open diff' },
       { sessionId: 's-2', text: 'review the open diff' },
     ])
-    expect(note()).toBe('Sent to 2 of 2 sessions.')
+    expect(note()).toBe('Sent to 2 sessions')
   })
 
   it('with nothing ticked, Send is off and neither it nor Enter sends', async () => {
@@ -292,7 +291,11 @@ describe('a button set to "Send to every open session" asks first: All, or the s
     await press('Review all')
     await click('broadcast-chooser-all')
     expect(submitPrompt).toHaveBeenCalledTimes(3)
-    expect(note()).toBe('Sent to 2 of 3 sessions (1 busy or ended).')
+    // planning #553: what was sent, how many did not get it, and why; it
+    // waits, with Send again to that session.
+    expect(note()).toBe('Review all 1 not delivered')
+    expect(usePasteHintStore.getState().notices['s-1']).toMatchObject({ tone: 'needs', ms: null, hint: ['1 busy'] })
+    expect(usePasteHintStore.getState().notices['s-1']!.action!.label).toBe('Send again')
   })
 
   it('a Shift+click asks the same way', async () => {
@@ -334,7 +337,7 @@ describe('a button set to "Send to every open session" asks first: All, or the s
     await press('Review all')
     expect(chooser()).toBeNull()
     expect(submitPrompt).not.toHaveBeenCalled()
-    expect(note()).toBe('No open agent session to send to.')
+    expect(note()).toBe('No open agent session')
   })
 
   it('a record with the option that is not a simple prompt (it has arguments) presses as a single button', async () => {
@@ -383,7 +386,7 @@ describe('Announce reaches every open agent session, whichever harness (aicc_pla
       { sessionId: 's-3', text: 'Stand-up in five minutes.\nBring the release notes.' },
     ])
     expect(ptyWrite).not.toHaveBeenCalled()
-    expect(note()).toBe('Sent to 3 of 3 sessions.')
+    expect(note()).toBe('Sent to 3 sessions')
     expect(ANNOUNCE_DRAFT).toBe('')
   })
 })
@@ -538,7 +541,7 @@ describe('a Global button without the option (#399)', () => {
       { sessionId: 's-2', text: 'resume from the handoff' },
       { sessionId: 's-3', text: 'resume from the handoff' },
     ])
-    expect(note()).toBe('Sent to 3 of 3 sessions.')
+    expect(note()).toBe('Sent to 3 sessions')
   })
 
   it.each([

@@ -15,7 +15,6 @@ import ScreenshotButton from './ScreenshotButton'
 import AgentCanvasButton from './AgentCanvasButton'
 import LogsButton from './LogsButton'
 import WebviewButton from './WebviewButton'
-import PasteHint from './PasteHint'
 import { useWebviewStore, pollUrlForContent, probeWebviewUrls } from '../stores/webviewStore'
 import { generateId } from '../utils/id'
 import { buildCommandLine, commandSecretRef, commandSecretKey } from '../../shared/command-secret'
@@ -42,10 +41,11 @@ import { CommandIcon } from './command-icons'
 import { DEFAULT_COMMAND_COLOR } from '../lib/command-swatches'
 import { writeSessionInput, dropTmuxCopyModeBelief } from './terminal/tmuxWheelScroll'
 import { usePasteHintStore } from '../stores/pasteHintStore'
-import { stripSpoofableText } from '../../shared/safe-text'
 import type { PromptButtonResult, SubmitNotDeliveredReason } from '../../shared/types'
 import { claudeNotReadyWhyOf, type ClaudeNotReadyWhy } from '../../shared/claude-screen'
-import { broadcastTargets, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, tallyBroadcast, announcementText, leftOutOf, characters } from '../lib/commandBroadcast'
+import { broadcastTargets, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, tallyBroadcast, announcementText, leftOutOf, missedCount, type BroadcastTally } from '../lib/commandBroadcast'
+import { PARTNER_NOT_TYPED, TOAST_MS, TOAST_WORDS, characters, deliveredAgain } from '../lib/tab-toast-words'
+import { tabRunStamp } from './TabToast'
 import BroadcastChooser from './command-bar/BroadcastChooser'
 
 // User-picked section colours are Mocha pastels tuned for dark surfaces;
@@ -61,11 +61,6 @@ function legibleSectionColor(color: string | null | undefined, theme: 'dark' | '
 export function openSettingsTab(tab: string): void {
   window.dispatchEvent(new CustomEvent('app:openSettings', { detail: { tab } }))
 }
-
-/** How long the bar says why a partner button typed nothing into an SSH
- *  partner (#86). Longer than a paste hint: the note asks the user to sign in
- *  first, and it is read before the next press. */
-const PARTNER_NOTE_MS = 6000
 
 /** #333: why a prompt button's prompt was not sent, as a state and a few
  *  words (planning #568 and the owner's rule of #565: no explanatory
@@ -102,9 +97,6 @@ const CLAUDE_PROMPT_NOT_UP: Record<ClaudeNotReadyWhy, string> = {
   'text-at-prompt': 'Not sent: text at prompt',
 }
 
-/** How long the bar says why a prompt button's prompt was not sent. */
-const PROMPT_NOTE_MS = 6000
-
 /** The bar's note for a prompt button's answer, or null when there is nothing
  *  to say. aicc_planning#538 (plan D24): a prompt sent without characters the
  *  session's prompt could not take says how many. A typed answer says
@@ -121,6 +113,12 @@ function promptButtonNote(result: PromptButtonResult): string | null {
   if (leftOut > 0) return `The prompt was sent without ${characters(leftOut)} the session could not take (an emoji, say).`
   return null
 }
+
+/** planning #553 (2.1.3-beta.32, lane L19): a refusal Send again cannot
+ *  change: the session is not running, main refused the text itself, or the
+ *  text is too tall for the prompt. Every other one (busy, a question, the
+ *  prompt not found) can be answered on the screen and sent again. */
+const NOT_SENT_AGAIN: ReadonlySet<SubmitNotDeliveredReason> = new Set<SubmitNotDeliveredReason>(['session-gone', 'refused-text', 'too-tall'])
 
 /** #86: the SSH partner connections that have reported their shell, as the
  *  partner's PTY id -> its session's createdAt (a Restart or Retry bumps it,
@@ -388,6 +386,91 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   }, [partnerRemote, partnerSessionId, partnerConnection])
 
   /**
+   * #333: a prompt button's prompt for the agent in `ptyId`, typed by main's
+   * prompt path, and its answer in this tab's toast (planning #553, 2.1.3-
+   * beta.32 lane L19). A refusal keeps lane L18's words and waits (tone
+   * needs): it stays until the prompt is sent, it is dismissed or the tab
+   * restarts, and offers Send again where an answer on the screen can change
+   * it. A send without characters the session could not take says so; a
+   * send or a typed answer resolves a refusal still up.
+   */
+  const submitPromptButton = (ptyId: string, text: string) => {
+    const tab = sessionId
+    // The tab's run at the press (TabToast tabRunStamp): a Restart of the
+    // tab resolves the refusal, whose session is then a new one.
+    const run = tabRunStamp(session ?? undefined)
+    const say = (result: PromptButtonResult) => {
+      const store = usePasteHintStore.getState()
+      const note = promptButtonNote(result)
+      if (note && result && typeof result === 'object' && result.outcome === 'not-sent') {
+        const again = NOT_SENT_AGAIN.has(result.reason) ? {} : {
+          action: {
+            label: TOAST_WORDS.sendAgain,
+            run: () => {
+              dropTmuxCopyModeBelief(ptyId)
+              submitPromptButton(ptyId, text)
+              window.dispatchEvent(new CustomEvent('ccc:focus-terminal', { detail: { sessionId: ptyId } }))
+            },
+          },
+        }
+        store.notify(tab, { text: note, tone: 'needs', ms: null, origin: 'prompt', run, copy: text, ...again })
+        return
+      }
+      if (note) store.notify(tab, { text: note, tone: 'ok', ms: TOAST_MS.sent, origin: 'prompt' })
+      else store.resolve(tab, 'prompt')
+    }
+    void window.electronAPI.pty.submitPrompt({ sessionId: ptyId, text })
+      .then(say, () => say({ outcome: 'not-sent', reason: 'session-gone' }))
+  }
+
+  /**
+   * #399, planning #553: a send to many sessions' answer in this tab's toast
+   * (lib/commandBroadcast broadcastNote). Every session took it: "Sent to 8
+   * sessions". A session got nothing: what was sent (`label`), how many did
+   * not get it and why, waiting (tone needs) with Send again to those
+   * sessions, and the text on its More menu's Copy line; `keepCopy`: an
+   * announcement, whose draft is gone, is dismissed only once its text is
+   * copied, so nothing is lost without the user's word.
+   */
+  const sayBroadcast = (tally: BroadcastTally, text: string, label: string, keepCopy: boolean) => {
+    const note = broadcastNote(tally, label)
+    if (!note) return
+    const store = usePasteHintStore.getState()
+    const hint = note.hint ? [note.hint] : undefined
+    if (note.tone !== 'needs') {
+      store.notify(sessionId, { text: note.text, hint, tone: note.tone, ms: note.tone === 'ok' ? TOAST_MS.sent : TOAST_MS.paste, origin: 'broadcast' })
+      return
+    }
+    const missedIds = tally.missedIds
+    store.notify(sessionId, {
+      text: note.text, hint, tone: 'needs', ms: null, origin: 'broadcast', copy: text, dismissAfterCopy: keepCopy,
+      action: { label: TOAST_WORDS.sendAgain, run: () => sendBroadcastAgain(missedIds, text, label, keepCopy) },
+    })
+  }
+
+  /** Send again: the text to the sessions that did not get it. One that has
+   *  ended since gets nothing and is counted as ended, so the notice stays
+   *  while any is missed. All reached: "Review 1 sent". */
+  const sendBroadcastAgain = (ids: readonly string[], text: string, label: string, keepCopy: boolean) => {
+    const live = new Set(liveBroadcastPick(useSessionStore.getState().sessions, ids))
+    const gone: PromptButtonResult = { outcome: 'not-sent', reason: 'session-gone' }
+    void broadcastPrompt(
+      text,
+      ids,
+      (args) => (live.has(args.sessionId) ? window.electronAPI.pty.submitPrompt(args) : Promise.resolve(gone)),
+      (id) => { if (live.has(id)) dropTmuxCopyModeBelief(id) },
+    ).then((tally) => {
+      const reached = tally.sent + tally.typed
+      if (missedCount(tally) === 0 && reached > 0) {
+        usePasteHintStore.getState().notify(sessionId, { text: deliveredAgain(label, reached), tone: 'ok', ms: TOAST_MS.sent, origin: 'broadcast' })
+        return
+      }
+      if (missedCount(tally) === 0) usePasteHintStore.getState().resolve(sessionId, 'broadcast')
+      else sayBroadcast(tally, text, label, keepCopy)
+    })
+  }
+
+  /**
    * Type a command into the appropriate PTY. The original behaviour, unchanged,
    * except for an SSH partner that is not at its shell yet (above) and a
    * prompt button for the agent, which main types (#333, below).
@@ -413,12 +496,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
         // Main sends the tmux leave key itself, so the wheel's belief that
         // the scrollback view is open goes now.
         dropTmuxCopyModeBelief(ptyId)
-        const say = (result: PromptButtonResult) => {
-          const note = promptButtonNote(result)
-          if (note) usePasteHintStore.getState().show(sessionId, note, PROMPT_NOTE_MS)
-        }
-        void window.electronAPI.pty.submitPrompt({ sessionId: ptyId, text: fullCommand })
-          .then(say, () => say({ outcome: 'not-sent', reason: 'session-gone' }))
+        submitPromptButton(ptyId, fullCommand)
       } else {
         writeSessionInput(ptyId, fullCommand + '\r')
       }
@@ -441,18 +519,15 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
       // in states a plain-shell partner never enters); if it happens, main
       // moves it to 'shell-only' at its next prompt, and a Restart also works.
       if (!isPartnerActive && onTogglePartner) onTogglePartner()
-      const host = stripSpoofableText(caps.remoteHost ?? 'the host', 200)
+      // planning #553: a state and a few words, in the tab's toast. No
+      // machine is named: the partner view the press opened shows it.
       const state = partnerFlowState.current
-      usePasteHintStore.getState().show(sessionId, state === 'failed'
-        ? `The partner shell could not reach ${host}, so nothing was typed. Press Restart in the partner view to try again.`
-        : state === 'skipped'
-          ? `The partner shell on ${host} skipped its setup, so nothing was typed. Press Restart in the partner view to open it again.`
-          : state === 'claude-running'
-            ? `The partner shell on ${host} has not reported its shell prompt, so nothing was typed. Type the command in the partner view, or press Restart there and try again.`
-            : state === PARTNER_NOTHING_STARTED
-              ? `The partner shell on ${host} did not start through the session helper, so nothing was typed. The partner view says why and what to do.`
-              : `The partner shell is connecting to ${host}. Sign in there if it asks, then press the button again once its shell prompt shows.`,
-      PARTNER_NOTE_MS)
+      const words = state === 'failed' ? PARTNER_NOT_TYPED.failed
+        : state === 'skipped' ? PARTNER_NOT_TYPED.skipped
+          : state === 'claude-running' ? PARTNER_NOT_TYPED.notAtPrompt
+            : state === PARTNER_NOTHING_STARTED ? PARTNER_NOT_TYPED.nothingStarted
+              : PARTNER_NOT_TYPED.connecting
+      usePasteHintStore.getState().notify(sessionId, { text: words.text, hint: [words.hint], tone: 'info', ms: TOAST_MS.paste, origin: 'partner' })
       return
     }
     if (target === 'partner' && !isPartnerActive && onTogglePartner && partnerSessionId) {
@@ -603,10 +678,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     const showAgentPane = !!isPartnerActive && !!onTogglePartner && targets.includes(sessionId)
     if (showAgentPane) onTogglePartner?.()
     void broadcastPrompt(text, targets, (args) => window.electronAPI.pty.submitPrompt(args), dropTmuxCopyModeBelief)
-      .then((tally) => {
-        const note = broadcastNote(tally)
-        if (note) usePasteHintStore.getState().show(sessionId, note, PROMPT_NOTE_MS)
-      })
+      .then((tally) => sayBroadcast(tally, text, cmd.label, false))
     const webViewUrl = cmd.webView?.enabled ? cmd.webView.url : null
     if (webViewUrl) startWebviewPolling(webViewUrl)
     else if (webviewUrls.length > 0) void probeWebviewUrls(webviewKey, webviewUrls)
@@ -635,8 +707,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   const askBroadcast = (cmd: CustomCommand, once = false) => {
     const listed = broadcastTargets(useSessionStore.getState().sessions)
     if (listed.length === 0) {
-      const note = broadcastNote(tallyBroadcast([]))
-      if (note) usePasteHintStore.getState().show(sessionId, note, PROMPT_NOTE_MS)
+      sayBroadcast(tallyBroadcast([]), '', cmd.label, false)
       return
     }
     askedBroadcast.current = { id: cmd.id, once }
@@ -667,8 +738,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     const listed = broadcastTargets(useSessionStore.getState().sessions)
     setAnnounceAt(null)
     if (listed.length === 0) {
-      const note = broadcastNote(tallyBroadcast([]))
-      if (note) usePasteHintStore.getState().show(sessionId, note, PROMPT_NOTE_MS)
+      sayBroadcast(tallyBroadcast([]), '', TOAST_WORDS.announcement, true)
       return
     }
     announcePresses.current += 1
@@ -692,8 +762,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     if (targets.length === 0) {
       // Every session picked ended while the chooser was up: nothing went, so
       // the draft stays.
-      const note = broadcastNote(tallyBroadcast([]))
-      if (note) usePasteHintStore.getState().show(sessionId, note, PROMPT_NOTE_MS)
+      sayBroadcast(tallyBroadcast([]), '', TOAST_WORDS.announcement, true)
       return
     }
     setAnnounceDraft?.('')
@@ -701,10 +770,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     // sessions (a dedicated id needs its tips-store entry first).
     trackUsage('commands.broadcast')
     void broadcastPrompt(text, targets, (args) => window.electronAPI.pty.submitPrompt(args), dropTmuxCopyModeBelief)
-      .then((tally) => {
-        const note = broadcastNote(tally)
-        if (note) usePasteHintStore.getState().show(sessionId, note, PROMPT_NOTE_MS)
-      })
+      .then((tally) => sayBroadcast(tally, text, TOAST_WORDS.announcement, true))
     // The keyboard goes back to the pane this tab shows.
     const keyboardTo = isPartnerActive && partnerSessionId ? partnerSessionId : sessionId
     window.dispatchEvent(new CustomEvent('ccc:focus-terminal', { detail: { sessionId: keyboardTo } }))
@@ -1099,7 +1165,9 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
 
   return (
     <div className="flex flex-col shrink-0" onContextMenu={(e) => openMenu(e, { kind: 'bar' })} data-testid="command-bar">
-      <PasteHint sessionId={sessionId} />
+      {/* planning #553: the tab's notices are its toast, out of the status
+          line's top-left corner (components/TabToast.tsx), never a bar here
+          that pushed the status line up. */}
       <div
         ref={rowRef}
         className={`flex items-center gap-1.5 px-2.5 py-[9px] border-t ${overflowMode === 'wrap2' ? 'flex-wrap gap-y-1.5' : 'overflow-hidden'}`}

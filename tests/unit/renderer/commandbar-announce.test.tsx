@@ -62,7 +62,6 @@ vi.mock('../../../src/renderer/components/AgentCanvasButton', () => ({ default: 
 vi.mock('../../../src/renderer/components/LogsButton', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/WebviewButton', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/CommandDialog', () => ({ default: () => null }))
-vi.mock('../../../src/renderer/components/PasteHint', () => ({ default: () => null }))
 
 const ptyWrite = vi.fn()
 let ANSWERS: Record<string, unknown> = {}
@@ -95,7 +94,7 @@ beforeEach(() => {
   ptyWrite.mockClear()
   submitPrompt.mockClear()
   ;(globalThis as any).window.electronAPI.pty = { write: ptyWrite, submitPrompt }
-  usePasteHintStore.setState({ hints: {} })
+  usePasteHintStore.setState({ hints: {}, notices: {}, held: {} })
   useCommandBarStore.setState({ announceDraft: '' })
   useSettingsStore.setState((s: any) => ({ settings: { ...s.settings, commandPromptButtons: 'send' } }))
   container = document.createElement('div')
@@ -261,7 +260,8 @@ describe('Send (changes 3 and 4): the chooser, then the broadcast path', () => {
     await act(async () => { await settle(); await settle() })
     expect(sentTo()).toEqual([['s-1', TWO_LINES], ['s-2', TWO_LINES]])
     expect(ptyWrite).not.toHaveBeenCalled()
-    expect(usePasteHintStore.getState().hints.sh).toBe('Sent to 2 of 2 sessions.')
+    expect(usePasteHintStore.getState().hints.sh).toBe('Sent to 2 sessions')
+    expect(usePasteHintStore.getState().notices.sh).toMatchObject({ tone: 'ok', ms: 3200 })
     expect(draft()).toBe('')
   })
 
@@ -293,7 +293,7 @@ describe('Send (changes 3 and 4): the chooser, then the broadcast path', () => {
     await click('announce-send')
     expect(byTest('broadcast-chooser')).toBeNull()
     expect(submitPrompt).not.toHaveBeenCalled()
-    expect(usePasteHintStore.getState().hints.sh).toBe('No open agent session to send to.')
+    expect(usePasteHintStore.getState().hints.sh).toBe('No open agent session')
     expect(draft()).toBe(TWO_LINES)
   })
 
@@ -305,7 +305,36 @@ describe('Send (changes 3 and 4): the chooser, then the broadcast path', () => {
     await click('announce-send')
     await click('broadcast-chooser-all')
     await act(async () => { await settle(); await settle() })
-    expect(usePasteHintStore.getState().hints['s-1']).toBe('Sent to 1 of 2 sessions (1 busy or ended).')
+    expect(usePasteHintStore.getState().hints['s-1']).toBe('Announcement 1 not delivered')
+    expect(usePasteHintStore.getState().notices['s-1']).toMatchObject({ tone: 'needs', ms: null, hint: ['1 busy'] })
+  })
+
+  // planning #553 (lane L18's hand-over): a Claude Code session's refusal by
+  // its why word is its own cause, apart from busy and ended, and the toast
+  // is drawn as the approved mockup draws it ("Review 1 not delivered" and
+  // its hint): it stays, with Send again to the sessions that missed it, and
+  // its Copy line is the announcement, which is gone from the box.
+  it.each([
+    ['a question on the screen', 'blocking-words', '1 question on screen'],
+    ['the prompt box not found', 'no-prompt-box', '1 prompt not found'],
+    ['vim mode', 'vim-mode', '1 vim mode'],
+  ])('a session whose screen showed %s: its own cause in the hint, and Send again reaches only it', async (_name, why, hint) => {
+    ANSWERS = { 's-2': { outcome: 'not-sent', reason: 'prompt-on-screen', why } }
+    render()
+    await click('command-announce')
+    type(TWO_LINES)
+    await click('announce-send')
+    await click('broadcast-chooser-all')
+    await act(async () => { await settle(); await settle() })
+    const notice = usePasteHintStore.getState().notices['s-1']!
+    expect(notice).toMatchObject({ text: 'Announcement 1 not delivered', hint: [hint], tone: 'needs', ms: null, copy: TWO_LINES, dismissAfterCopy: true })
+    expect(notice.action!.label).toBe('Send again')
+    submitPrompt.mockClear()
+    ANSWERS = {}
+    await act(async () => { notice.action!.run(); await settle(); await settle() })
+    expect(sentTo()).toEqual([['s-2', TWO_LINES]])
+    expect(usePasteHintStore.getState().notices['s-1']).toMatchObject({ text: 'Announcement 1 sent', tone: 'ok', ms: 3200 })
+    expect(usePasteHintStore.getState().held['s-1']).toBeUndefined()
   })
 
   it('plan D24: a session whose prompt dropped an emoji is sent the rest, and the note says so', async () => {
@@ -316,7 +345,29 @@ describe('Send (changes 3 and 4): the chooser, then the broadcast path', () => {
     await click('announce-send')
     await click('broadcast-chooser-all')
     await act(async () => { await settle(); await settle() })
-    expect(usePasteHintStore.getState().hints['s-1']).toBe('Sent to 2 of 2 sessions (1 sent without 1 character it could not take).')
+    expect(usePasteHintStore.getState().hints['s-1']).toBe('Sent to 2 sessions')
+    expect(usePasteHintStore.getState().notices['s-1']!.hint).toEqual(['1 sent without 1 character'])
+  })
+})
+
+// planning #553 (2.1.3-beta.32, lane L19): the owner, 8 Dec 2026: "I dont
+// like the way you have done these notifications moving the statusline up".
+// A notice is the tab's toast, out of the status line's top-left corner, and
+// the command bar draws nothing for it: nothing comes into the page between
+// the status line and the command row. Red with the old in-flow bar put back
+// into the command bar.
+describe('a notice takes no room in the command bar (planning #553)', () => {
+  it.each([
+    ['a sentence from main', () => usePasteHintStore.getState().show('s-1', 'Nothing to paste')],
+    ['a notice that waits', () => usePasteHintStore.getState().notify('s-1', { text: 'Announcement 1 not delivered', hint: ['1 busy'], tone: 'needs', ms: null })],
+  ])('%s: the bar holds the same rows, and no status, words or tone of it', (_name, raise) => {
+    render()
+    const bar = byTest('command-bar')!
+    const before = Array.from(bar.children).map((c) => c.getAttribute('data-testid'))
+    act(() => { raise() })
+    expect(Array.from(bar.children).map((c) => c.getAttribute('data-testid'))).toEqual(before)
+    expect(bar.querySelector('[role="status"]')).toBeNull()
+    expect(bar.textContent).not.toMatch(/Nothing to paste|not delivered/)
   })
 })
 
@@ -333,6 +384,6 @@ describe('"Type it only"', () => {
     await click('announce-send')
     await click('broadcast-chooser-all')
     await act(async () => { await settle(); await settle() })
-    expect(usePasteHintStore.getState().hints['s-1']).toBe('Typed into 2 of 2 sessions.')
+    expect(usePasteHintStore.getState().hints['s-1']).toBe('Typed into 2 sessions')
   })
 })

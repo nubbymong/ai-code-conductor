@@ -17,12 +17,19 @@
  * whose tally had no such count. Plan section 7, A11: an announcement's
  * text carries no control character but the line feed and the tab (a CRLF
  * or a lone CR becomes a line feed); red on 2da16e413, which sent them.
+ * planning #553 (2.1.3-beta.32, lane L19, from lane L18's hand-over): the
+ * tally counts each session that got nothing by its cause, a Claude Code
+ * screen by its why word apart from busy and ended ("1 question on screen",
+ * "1 prompt not found"), and keeps the sessions that missed it for Send
+ * again; the note is the tab's toast in its words ("Sent to 8 sessions",
+ * "Review 1 not delivered").
  */
 import { describe, it, expect, vi } from 'vitest'
 import {
   broadcastTargets, isBroadcastTarget, broadcastBlocker, isBroadcastButton,
   tallyBroadcast, broadcastNote, broadcastPrompt, broadcastChoices, liveBroadcastPick, chooserStartPick, leftOutOf, announcementText,
-  type BroadcastSession, type BroadcastChoiceSession,
+  missCauseOf, missedCount,
+  type BroadcastSession, type BroadcastChoiceSession, type BroadcastTally,
 } from '../../../src/renderer/lib/commandBroadcast'
 import type { PromptButtonResult } from '../../../src/shared/types'
 
@@ -100,7 +107,7 @@ describe('each session\'s own path decides, and one note counts it (#399 Q3)', (
       { sessionId: 'b', text: 'review the diff' },
     ])
     expect(order).toEqual(['before a', 'send a', 'before b', 'send b'])
-    expect(t).toEqual({ total: 2, sent: 2, typed: 0, busyOrEnded: 0, refused: 0, repeats: 0, leftOut: 0, leftOutChars: 0 })
+    expect(t).toEqual({ total: 2, sent: 2, typed: 0, busyOrEnded: 0, refused: 0, repeats: 0, leftOut: 0, leftOutChars: 0, missed: { busy: 0, ended: 0, question: 0, 'not-found': 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, refused: 0 }, missedIds: [] })
   })
 
   it('a bridge that rejects or throws for one session counts that session as gone and still reaches the rest', async () => {
@@ -111,7 +118,8 @@ describe('each session\'s own path decides, and one note counts it (#399 Q3)', (
     })
     const t = await broadcastPrompt('x', ['ok', 'throws', 'rejects'], submit)
     expect(submit).toHaveBeenCalledTimes(3)
-    expect(t).toMatchObject({ total: 3, sent: 1, busyOrEnded: 2 })
+    expect(t).toMatchObject({ total: 3, sent: 1, busyOrEnded: 2, missedIds: ['throws', 'rejects'] })
+    expect(t.missed.ended).toBe(2)
   })
 
   it('counts every kind of answer', () => {
@@ -127,7 +135,62 @@ describe('each session\'s own path decides, and one note counts it (#399 Q3)', (
       { outcome: 'not-sent', reason: 'refused-text' },
       undefined as unknown as PromptButtonResult,
     ])
-    expect(t).toEqual({ total: 10, sent: 1, typed: 2, busyOrEnded: 4, refused: 2, repeats: 1, leftOut: 0, leftOutChars: 0 })
+    expect(t).toEqual({
+      total: 10, sent: 1, typed: 2, busyOrEnded: 4, refused: 2, repeats: 1, leftOut: 0, leftOutChars: 0,
+      missed: { busy: 1, ended: 2, question: 1, 'not-found': 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, refused: 2 },
+      missedIds: [],
+    })
+  })
+
+  // Lane L18's hand-over: an answer whose screen was not the prompt carries
+  // its why word (claudeNotReadyWhyOf), and the tally counts it by that,
+  // apart from busy and ended. Red on b8abe4691, whose tally put every one
+  // of them in "busy or ended".
+  it.each([
+    ['blocking-words', 'question'],
+    ['blocking-row', 'question'],
+    ['no-rows', 'not-found'],
+    ['no-prompt-box', 'not-found'],
+    ['footer-too-tall', 'not-found'],
+    ['not-footer-row', 'not-found'],
+    ['vim-mode', 'vim-mode'],
+    ['scrolled-back', 'scrolled-back'],
+    ['busy', 'busy'],
+    ['text-at-prompt', 'text-at-prompt'],
+  ])('a screen read as %s is counted as %s', (why, cause) => {
+    const answer = { outcome: 'not-sent', reason: 'prompt-on-screen', why } as unknown as PromptButtonResult
+    expect(missCauseOf(answer)).toBe(cause)
+    const t = tallyBroadcast([{ outcome: 'sent' }, answer], ['a', 'b'])
+    expect(t.missed[cause as keyof BroadcastTally['missed']]).toBe(1)
+    expect(missedCount(t)).toBe(1)
+    expect(t.missedIds).toEqual(['b'])
+  })
+
+  it.each([
+    ['a question with no why word (another harness)', { outcome: 'not-sent', reason: 'prompt-on-screen' }, 'question'],
+    ['a value that is not a why word', { outcome: 'not-sent', reason: 'prompt-on-screen', why: 'honestly' }, 'question'],
+    ['busy past its bound', { outcome: 'not-sent', reason: 'busy-timeout' }, 'busy'],
+    ['not running', { outcome: 'not-sent', reason: 'session-gone' }, 'ended'],
+    ['an answer the bar cannot read', undefined, 'ended'],
+    ['too tall', { outcome: 'not-sent', reason: 'too-tall' }, 'refused'],
+    ['never drawn', { outcome: 'not-sent', reason: 'not-drawn' }, 'refused'],
+    ['a text main refused', { outcome: 'not-sent', reason: 'refused-text' }, 'refused'],
+    ['sent', { outcome: 'sent' }, null],
+    ['typed', { outcome: 'typed' }, null],
+    ['a repeat', { outcome: 'dropped' }, null],
+  ])('%s: its cause', (_name, answer, cause) => {
+    expect(missCauseOf(answer as unknown as PromptButtonResult)).toBe(cause)
+  })
+
+  it('the hint names each cause apart, in a few words', () => {
+    const t = tallyBroadcast([
+      { outcome: 'sent' },
+      { outcome: 'not-sent', reason: 'prompt-on-screen', why: 'blocking-words' } as unknown as PromptButtonResult,
+      { outcome: 'not-sent', reason: 'prompt-on-screen', why: 'no-prompt-box' } as unknown as PromptButtonResult,
+      { outcome: 'not-sent', reason: 'busy-timeout' },
+    ], ['a', 'b', 'c', 'd'])
+    expect(broadcastNote(t, 'Review')).toEqual({ text: 'Review 3 not delivered', hint: '1 busy, 1 question on screen, 1 prompt not found', tone: 'needs' })
+    expect(t.missedIds).toEqual(['b', 'c', 'd'])
   })
 
   it('plan D24: a session sent the text without characters its prompt could not take is counted among the sent, with the most it left out', () => {
@@ -137,7 +200,7 @@ describe('each session\'s own path decides, and one note counts it (#399 Q3)', (
       { outcome: 'sent', leftOut: 1 } as PromptButtonResult,
       { outcome: 'not-sent', reason: 'busy-timeout' },
     ])
-    expect(t).toEqual({ total: 4, sent: 3, typed: 0, busyOrEnded: 1, refused: 0, repeats: 0, leftOut: 2, leftOutChars: 2 })
+    expect(t).toEqual({ total: 4, sent: 3, typed: 0, busyOrEnded: 1, refused: 0, repeats: 0, leftOut: 2, leftOutChars: 2, missed: { ...{ busy: 0, ended: 0, question: 0, 'not-found': 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, refused: 0 }, busy: 1 }, missedIds: [] })
   })
 
   it('plan D24: leftOutOf reads only a whole positive count on a sent answer', () => {
@@ -148,22 +211,38 @@ describe('each session\'s own path decides, and one note counts it (#399 Q3)', (
     expect(leftOutOf(undefined as unknown as PromptButtonResult)).toBe(0)
   })
 
+  const tally = (over: Partial<BroadcastTally> & { miss?: Partial<BroadcastTally['missed']> }): BroadcastTally => {
+    const { miss, ...rest } = over
+    return { total: 0, sent: 0, typed: 0, busyOrEnded: 0, refused: 0, repeats: 0, leftOut: 0, leftOutChars: 0, missed: { ...{ busy: 0, ended: 0, question: 0, 'not-found': 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, refused: 0 }, ...miss }, missedIds: [], ...rest }
+  }
+  // planning #553: the words the approved mockup's NOTES table draws.
   it.each([
-    ['the owner\'s example', { total: 7, sent: 5, typed: 0, busyOrEnded: 2, refused: 0, repeats: 0 }, 'Sent to 5 of 7 sessions (2 busy or ended).'],
-    ['all sent', { total: 3, sent: 3, typed: 0, busyOrEnded: 0, refused: 0, repeats: 0 }, 'Sent to 3 of 3 sessions.'],
-    ['one session', { total: 1, sent: 1, typed: 0, busyOrEnded: 0, refused: 0, repeats: 0 }, 'Sent to 1 of 1 session.'],
-    ['Type it only', { total: 2, sent: 0, typed: 2, busyOrEnded: 0, refused: 0, repeats: 0 }, 'Typed into 2 of 2 sessions.'],
-    ['sent and typed', { total: 4, sent: 2, typed: 1, busyOrEnded: 0, refused: 1, repeats: 0 }, 'Sent to 2 and typed into 1 of 4 sessions (1 could not take it).'],
-    ['a repeat among others', { total: 3, sent: 2, typed: 0, busyOrEnded: 0, refused: 0, repeats: 1 }, 'Sent to 2 of 3 sessions (1 already sent).'],
-    ['no session open', { total: 0, sent: 0, typed: 0, busyOrEnded: 0, refused: 0, repeats: 0 }, 'No open agent session to send to.'],
-    ['plan D24: one sent without an emoji', { total: 2, sent: 2, typed: 0, busyOrEnded: 0, refused: 0, repeats: 0, leftOut: 1, leftOutChars: 1 }, 'Sent to 2 of 2 sessions (1 sent without 1 character it could not take).'],
-    ['plan D24: two sent without two, one busy', { total: 3, sent: 2, typed: 0, busyOrEnded: 1, refused: 0, repeats: 0, leftOut: 2, leftOutChars: 2 }, 'Sent to 2 of 3 sessions (2 sent without 2 characters they could not take, 1 busy or ended).'],
+    ['the mockup\'s: all sent', tally({ total: 8, sent: 8 }), { text: 'Sent to 8 sessions', tone: 'ok' }],
+    ['the mockup\'s: one not delivered, busy', tally({ total: 3, sent: 2, busyOrEnded: 1, miss: { busy: 1 } }), { text: 'Review 1 not delivered', hint: '1 busy', tone: 'needs' }],
+    ['one session', tally({ total: 1, sent: 1 }), { text: 'Sent to 1 session', tone: 'ok' }],
+    ['Type it only', tally({ total: 2, typed: 2 }), { text: 'Typed into 2 sessions', tone: 'ok' }],
+    ['sent and typed', tally({ total: 3, sent: 2, typed: 1 }), { text: 'Sent to 2, typed into 1', tone: 'ok' }],
+    ['a refusal among them', tally({ total: 4, sent: 2, typed: 1, refused: 1, miss: { refused: 1 } }), { text: 'Review 1 not delivered', hint: '1 text refused', tone: 'needs' }],
+    ['a repeat among others', tally({ total: 3, sent: 2, repeats: 1 }), { text: 'Sent to 2 sessions', hint: '1 already sent', tone: 'ok' }],
+    ['no session open', tally({}), { text: 'No open agent session', tone: 'info' }],
+    ['plan D24: one sent without an emoji', tally({ total: 2, sent: 2, leftOut: 1, leftOutChars: 1 }), { text: 'Sent to 2 sessions', hint: '1 sent without 1 character', tone: 'ok' }],
+    ['plan D24: two sent without two, one busy', tally({ total: 3, sent: 2, busyOrEnded: 1, leftOut: 2, leftOutChars: 2, miss: { busy: 1 } }), { text: 'Review 1 not delivered', hint: '1 busy', tone: 'needs' }],
+    ['two ended', tally({ total: 3, sent: 1, busyOrEnded: 2, miss: { ended: 2 } }), { text: 'Review 2 not delivered', hint: '2 ended', tone: 'needs' }],
   ])('the note: %s', (_name, t, words) => {
-    expect(broadcastNote(t)).toBe(words)
+    expect(broadcastNote(t, 'Review')).toEqual(words)
+  })
+
+  it('the note is a state: no line ends in a full stop, and the label is cut to fit', () => {
+    const long = broadcastNote(tally({ total: 2, sent: 1, busyOrEnded: 1, miss: { busy: 1 } }), 'Review every open diff against the plan now')!
+    expect(long.text).toBe(`Review every open diff${String.fromCodePoint(0x2026)} 1 not delivered`)
+    expect(long.text.length).toBeLessThanOrEqual(60)
+    for (const t of [tally({ total: 8, sent: 8 }), tally({}), tally({ total: 2, sent: 1, miss: { ended: 1 } })]) {
+      expect(broadcastNote(t, 'Review')!.text.endsWith('.')).toBe(false)
+    }
   })
 
   it('a press every session dropped as a repeat says nothing, as a single press does', () => {
-    expect(broadcastNote({ total: 2, sent: 0, typed: 0, busyOrEnded: 0, refused: 0, repeats: 2 })).toBeNull()
+    expect(broadcastNote(tally({ total: 2, repeats: 2 }), 'Review')).toBeNull()
   })
 })
 

@@ -358,4 +358,10 @@ describe('it takes no room (the owner: never a notice that moves the status line
     const src = read('src', 'renderer', 'components', 'SessionStatusStrip.tsx')
     expect(src).toContain('<TabToast key={sessionId} sessionId={sessionId} />\n      <SessionStatusStripBand sessionId={sessionId} />'.replace(/\n/g, src.includes('\r\n') ? '\r\n' : '\n'))
   })
+
+  it('the command bar draws no notice of its own: no in-flow bar between the status line and the command row', () => {
+    const src = read('src', 'renderer', 'components', 'CommandBar.tsx')
+    expect(src).not.toMatch(/import PasteHint|<PasteHint\b/)
+    expect(fs.existsSync(path.join(ROOT, 'src', 'renderer', 'components', 'PasteHint.tsx'))).toBe(false)
+  })
 })

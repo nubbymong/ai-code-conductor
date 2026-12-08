@@ -91,7 +91,6 @@ vi.mock('../../../src/renderer/components/LogsButton', () => ({ default: () => R
 vi.mock('../../../src/renderer/components/WebviewButton', () => ({ default: () => React.createElement('button', { 'data-testid': 'browser-mock' }, 'Browser') }))
 vi.mock('../../../src/renderer/components/CommandDialog', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/ToolbarPopup', () => ({ default: () => null }))
-vi.mock('../../../src/renderer/components/PasteHint', () => ({ default: () => null }))
 
 ;(globalThis as any).window.electronAPI = {
   ...(globalThis as any).window.electronAPI,
