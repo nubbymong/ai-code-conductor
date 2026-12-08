@@ -17,6 +17,7 @@
  * sentence the app gives, so a new one is caught there).
  */
 import { PASTE_NOTES } from '../../shared/clipboard-paste'
+import { LEFT_OUT_LEAD } from '../../shared/extra-args-marks'
 import { decisionNoticeFailed, decisionNoticeSendable, decisionNoticeText, type CanvasDecisionNotice } from '../../shared/canvas-decision-notice'
 import { markerRefOf } from '../../shared/canvas-marker-line'
 
@@ -60,6 +61,11 @@ export const TOAST_MS = {
 
 /** The pointer leaves a notice that has a time: it goes this long after. */
 export const TOAST_LEAVE_MS = 2200
+
+/** Lane L19 recheck MINOR 2: how long a start's note stays once it is seen
+ *  (pasteHintStore untilSeen): as long as the table's longest info note,
+ *  "May already be sent", whose hint also has to be read. */
+export const LAUNCH_NOTE_MS = TOAST_MS.mayBeSent
 
 /** "1 character", "3 characters". */
 export const characters = (n: number): string => `${n} character${n === 1 ? '' : 's'}`
@@ -189,7 +195,45 @@ const NOTE_RULES: ReadonlyArray<{ test: (note: string) => boolean; words: (note:
   { test: (n) => n.startsWith('This terminal is not running'), words: () => ({ text: 'Terminal not running' }) },
   { test: (n) => n.startsWith('Snap could not capture: there is no desktop'), words: () => ({ text: 'Snap: no desktop' }) },
   { test: (n) => n.startsWith('Nothing to paste') && n !== 'Nothing to paste', words: () => ({ text: 'Nothing to paste', hint: ['no text copied'] }) },
+  // Lane L19 recheck MINOR 2: a start's notes, once a bar of sentences above
+  // the terminal (TerminalView): a terminal the session helper lost and the
+  // app started again (utils/heldTerminalLost.ts LOST_TERMINAL_NOTES), a
+  // Switch account whose conversation did not come along whole
+  // (utils/launchNote.ts carryNote), saved arguments a start left out
+  // (shared/extra-args-marks.ts LEFT_OUT_LEAD), Plan mode not on (its
+  // composer's planModeNote) and the usual SSH path
+  // (shared/remote-machines.ts usualPathNoteOf).
+  { test: (n) => n.startsWith('The session helper lost this session, so the app restarted it and resumed'), words: () => ({ text: LAUNCH_WORDS.lostSession, hint: ['restarted, resumed'] }) },
+  { test: (n) => n.startsWith('The session helper lost this session, so the app restarted it.') && /Pick its conversation/.test(n), words: () => ({ text: LAUNCH_WORDS.lostSession, hint: ['restarted, pick conversation'] }) },
+  { test: (n) => n.startsWith('The session helper lost this session, so the app restarted it.'), words: () => ({ text: LAUNCH_WORDS.lostSession, hint: ['restarted'] }) },
+  { test: (n) => n.startsWith('The session helper lost this terminal, so the app started it again'), words: () => ({ text: LAUNCH_WORDS.lostTerminal, hint: ['started again'] }) },
+  {
+    test: (n) => n.startsWith('Switched to '),
+    words: (n) => ({
+      text: LAUNCH_WORDS.notCarried,
+      hint: [/went on differently there/.test(n) ? 'account copy resumed' : /carries on from the copy/.test(n) ? 'older copy resumed' : 'new conversation'],
+    }),
+  },
+  { test: (n) => n.startsWith(LEFT_OUT_LEAD), words: () => ({ text: LAUNCH_WORDS.argsLeftOut, hint: ['edit the config'] }) },
+  { test: (n) => n.startsWith('Plan mode is not on:'), words: () => ({ text: LAUNCH_WORDS.planModeOff, hint: ['read-only, type ', { code: '/plan' }] }) },
+  {
+    test: (n) => n.startsWith('This tab took the usual SSH path'),
+    words: (n) => ({
+      text: LAUNCH_WORDS.usualPath,
+      hint: [/remote sessions switch is off/.test(n) ? 'helper switch off' : /End it to move this config/.test(n) ? 'End to move' : /press Check on the Machines page/.test(n) ? 'press Check' : 'not session helper'],
+    }),
+  },
 ]
+
+/** The states of a start's notes (NOTE_RULES). */
+export const LAUNCH_WORDS = {
+  lostSession: 'Helper lost session',
+  lostTerminal: 'Helper lost terminal',
+  notCarried: 'Conversation not carried',
+  argsLeftOut: 'CLI arguments left out',
+  planModeOff: 'Plan mode not on',
+  usualPath: 'Usual SSH path',
+} as const
 
 /** A note given as a sentence, in the toast's words, with the sentence as
  *  its title (NOTE_RULES); a note no rule reads is its own text. */

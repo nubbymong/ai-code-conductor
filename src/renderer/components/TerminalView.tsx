@@ -60,7 +60,7 @@ import { createTmuxWheelScroll, registerTmuxWheelScroll, type TmuxWheelScroll } 
 import { useSettingsStore, DEFAULT_TERMINAL_SETTINGS, gpuRenderingEnabled } from '../stores/settingsStore'
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import { tabRunStamp } from './TabToast'
-import { TOAST_WORDS } from '../lib/tab-toast-words'
+import { LAUNCH_NOTE_MS, TOAST_WORDS } from '../lib/tab-toast-words'
 import { installInputDiagnostics, describeBytes } from '../utils/inputDiagnostics'
 import { ScrollToBottomButton } from './terminal'
 import { useStatuslineSubscription } from '../hooks/useStatuslineSubscription'
@@ -196,6 +196,39 @@ function raiseDisconnected(ptyId: string): void {
   })
 }
 
+/**
+ * Lane L19 recheck MINOR 2 (planning #553: a tab's notice is the toast out of
+ * its status line, never a bar above the terminal that moves it): a start's
+ * note (`sentence`, main's or the app's own words) for the terminal `ptyId`,
+ * a tab's or its partner's, in its tab's toast. The toast reads it as a
+ * state and a few words (lib/tab-toast-words.ts wordsOfNote), the sentence
+ * on its title. Raised with the tab's run, so a Restart of the tab resolves
+ * it; it waits behind another start note up (queue), and its time starts
+ * once the tab is on show (untilSeen), as the bar it replaces stayed until
+ * it was read.
+ */
+/** The giver of a terminal's start notes: that terminal (a partner's are its
+ *  own, in its parent tab's toast). */
+const startNoteOrigin = (ptyId: string): string => `start:${ptyId}`
+
+function sayStartNote(ptyId: string, sentence: string): void {
+  const line = terminalNoteLine(sentence)
+  if (!line) return
+  const tabId = parentOfPartnerPtyId(ptyId) ?? ptyId
+  const tab = useSessionStore.getState().getSession(tabId)
+  if (!tab) return
+  usePasteHintStore.getState().notify(tabId, {
+    text: line,
+    raw: true,
+    tone: 'info',
+    ms: LAUNCH_NOTE_MS,
+    origin: startNoteOrigin(ptyId),
+    run: tabRunStamp(tab),
+    queue: true,
+    untilSeen: true,
+  })
+}
+
 export default function TerminalView({ sessionId, configId, cwd, shellOnly, elevated, ssh, isActive = true, legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, terminalOptions }: Props) {
   const xtermContainerRef = useRef<HTMLDivElement>(null)
   const terminalRef = useRef<Terminal | null>(null)
@@ -208,10 +241,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
    *  tab then shows the reason in its terminal, not a "Connecting..." card
    *  for a connection that was never made. A Restart remounts the view. */
   const [launchRefused, setLaunchRefused] = useState(false)
-  /** P3.6 (row 22): what a Switch account's respawn says when the
-   *  conversation did not come along whole (utils/launchNote), shown above
-   *  the terminal until dismissed. A Restart remounts the view. */
-  const [switchNote, setSwitchNote] = useState<string | null>(null)
   /** The renderer's own launch rule says this tab's provider is off: an SSH
    *  tab for it never shows the "Connecting..." card at all (main refuses
    *  its launch, and the terminal says why), not even until main answers. */
@@ -1470,15 +1499,17 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // P3.6 (row 22): a respawn on another account (a Switch
                 // account) whose conversation did not come along whole says
                 // so once: main's reason, and what the launch did
-                // (utils/launchNote). Above the terminal, never in it (VM
+                // (utils/launchNote). Outside the terminal, never in it (VM
                 // finding V1): on Windows a new PTY's first frame (ConPTY's)
                 // clears the screen, which erased a line written there.
-                // aicc_planning#473: the same place for the note of a terminal
-                // that started again on its own after its held terminal was
-                // lost, once this start has started a process.
-                if (!nothingStarted && restartedNote) setSwitchNote(terminalNoteLine(restartedNote))
+                // aicc_planning#473: the same for the note of a terminal that
+                // started again on its own after its held terminal was lost,
+                // once this start has started a process. Lane L19 recheck
+                // MINOR 2 (planning #553): in the tab's toast, no longer a
+                // bar above the terminal that moved it (sayStartNote).
+                let startNote = !nothingStarted && restartedNote ? terminalNoteLine(restartedNote) : ''
                 const carried = !nothingStarted && result && typeof result === 'object' && 'carry' in result ? result.carry : undefined
-                if (carried) setSwitchNote(terminalNoteLine(carryNote(carried, launchAccountName(account.providerAccountId))))
+                if (carried) startNote = terminalNoteLine(carryNote(carried, launchAccountName(account.providerAccountId)))
                 // aicc_planning #544 part 2 (S34): a start that left the
                 // session's saved extra CLI arguments out says so once, in the
                 // same place, in main's words (the lead and the rule's own
@@ -1486,10 +1517,13 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // or Linux machine included, which the tab's mark cannot see
                 // when the config does not name the machine's kind. The
                 // owner's rule: a fallback says why on screen, not only in the
-                // log. Beside another note of this start, both are said.
+                // log. Beside another note of this start, each is its own
+                // toast (a state and 1-3 words, #565), the second waiting its
+                // turn behind the first.
                 const leftOut = !nothingStarted && result && typeof result === 'object' && 'extraArgsLeftOut' in result && typeof result.extraArgsLeftOut === 'string'
                   ? terminalNoteLine(result.extraArgsLeftOut) : ''
-                if (leftOut) setSwitchNote((said) => (said ? terminalNoteLine(`${said} ${leftOut}`) : leftOut))
+                if (startNote) sayStartNote(sessionId, startNote)
+                if (leftOut) sayStartNote(sessionId, leftOut)
                 // Settled with a PTY: an exit held meanwhile was the replaced
                 // run's, and is dropped. Main starting nothing (a preparation
                 // closed or swept meanwhile) ends the start here instead.
@@ -1517,7 +1551,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                   planModeWait?.cancel()
                   planModeWait = typeWhenCodexComposerReady(sessionId, '/plan', {
                     timeoutMs: CODEX_PLAN_MODE_WAIT_MS,
-                    onGiveUp: (why) => { if (!disposed) setSwitchNote(terminalNoteLine(planModeNote(why))) },
+                    onGiveUp: (why) => { if (!disposed) sayStartNote(sessionId, planModeNote(why)) },
                   })
                 }
                 settleOwnStart(nothingStarted ? 'nothing-started' : 'started', endText)
@@ -2033,7 +2067,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // main sends it only for a launch that names such a command.
       if (!shellOnly && ssh && typeof window.electronAPI.pty.onPlanModeNote === 'function') {
         unsubPlanNote = window.electronAPI.pty.onPlanModeNote(sessionId, (why) => {
-          if (!disposed) setSwitchNote(terminalNoteLine(planModeNote(why)))
+          if (!disposed) sayStartNote(sessionId, planModeNote(why))
         })
       }
       // 2.1.3-beta.30 (planning #531): an SSH tab whose start took the usual
@@ -2043,7 +2077,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // before the usual path starts, so this listens from the view's start.
       if (ssh && typeof window.electronAPI.pty.onUsualPathNote === 'function') {
         unsubUsualPathNote = window.electronAPI.pty.onUsualPathNote(sessionId, (note) => {
-          if (!disposed) setSwitchNote(terminalNoteLine(note))
+          if (!disposed) sayStartNote(sessionId, note)
         })
       }
       unsubExit = window.electronAPI.pty.onExit(sessionId, (exitCode) => {
@@ -2063,7 +2097,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // of the tab resolves it; its Copy line is the words the terminal's
         // last line says.
         if (lost && !disposed) {
-          setSwitchNote(null)
+          // The start note that said it was started again is over.
+          usePasteHintStore.getState().resolve(parentOfPartnerPtyId(sessionId) ?? sessionId, startNoteOrigin(sessionId))
           raiseDisconnected(sessionId)
         }
         markExited(lost ? lost.line : processExitLine(exitCode))
@@ -2370,31 +2405,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           {signInBannerText(session?.signInAgain === true, session?.signInProblem)}
         </div>
       )}
-      {switchNote && (
-        // P3.6 (VM findings V1 and V4): in the new-account notice's place
-        // above the terminal, outside its buffer, so no clear-screen from
-        // the session removes it; muted text in the app's tested treatment
-        // (--text-muted on --surface-panel, token-contrast.test.ts).
-        <div
-          role="status"
-          data-testid="switch-note"
-          // pr-12 (48px) keeps the dismiss clear of the GitHub button that
-          // floats over this corner (GitHubPanel gh-fab: absolute top-2
-          // right-2, 32px with its padding and border): 8 + 32 + 8 px.
-          className="border-b border-surface0 text-xs pl-3 pr-12 py-1.5 shrink-0 flex items-start gap-2"
-          style={{ background: 'var(--surface-panel)', color: 'var(--text-muted)' }}
-        >
-          <span className="flex-1 min-w-0">{switchNote}</span>
-          <button
-            type="button"
-            onClick={() => setSwitchNote(null)}
-            className="px-1 rounded hover:text-text focus-ring shrink-0"
-            style={{ color: 'var(--text-muted)' }}
-            title="Dismiss"
-            aria-label="Dismiss"
-          >{String.fromCodePoint(0x00d7)}</button>
-        </div>
-      )}
+      {/* Lane L19 recheck MINOR 2 (planning #553): a start's notes (the
+          P3.6 switch note's place, VM findings V1 and V4) are the tab's
+          toast out of its status line (sayStartNote), never a bar here that
+          moved the terminal. */}
       <div
         ref={xtermContainerRef}
         className="flex-1 overflow-hidden"

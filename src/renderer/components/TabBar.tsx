@@ -1,6 +1,8 @@
 import React from 'react'
 import { requestCloseSession } from '../stores/sshCloseStore'
-import { useSessionStore } from '../stores/sessionStore'
+import { useSessionStore, type Session } from '../stores/sessionStore'
+import { usePasteHintStore } from '../stores/pasteHintStore'
+import { tabRunStamp } from './TabToast'
 import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/identity-colors'
 import { useResolvedTheme } from '../hooks/useThemeController'
@@ -85,6 +87,38 @@ function TabCanvasQueueMark({ sessionId }: { sessionId: string }) {
  * app answering rather than one of your projects. Rendered from ONE helper so
  * the normal and inline-rename branches cannot drift apart.
  */
+/**
+ * Lane L19 recheck MINOR 2 (planning #553; the approved "Notices and dialogs"
+ * mockup v1, canvas 08b4724ed85379c60447085e, its marks()): a tab whose toast
+ * holds a notice that needs the user (tone needs, waiting for an answer: a
+ * prompt not sent, a send to many not delivered) wears the needs-you mark, so
+ * one that comes while another tab is on show is not left unseen. The amber
+ * mark with its soft halo, in the close button's place, which it gives back
+ * under the pointer; it beats as the toast's needs-you icon does (three
+ * beats, an asking signal: styles.css .tab-toast-beat). A notice of a run the
+ * tab has since restarted is over (TabToast tabRunStamp), so it marks nothing.
+ * A canvas decision keeps its own mark (CanvasDecisionTabMark).
+ */
+function TabNeedsYouMark({ session }: { session: Session }) {
+  const stamp = tabRunStamp(session)
+  const on = usePasteHintStore((s) => {
+    const n = s.held[session.id]
+    return !!n && n.tone === 'needs' && (n.run === undefined || n.run === stamp)
+  })
+  if (!on) return null
+  return (
+    <span
+      aria-hidden
+      className="tab-toast-beat absolute right-[10px] top-1/2 -mt-[3.5px] w-[7px] h-[7px] rounded-full pointer-events-none z-10 group-hover:invisible"
+      style={{
+        background: 'var(--status-warning)',
+        boxShadow: '0 0 0 3px color-mix(in srgb, var(--status-warning) 15%, transparent), 0 0 9px 1px color-mix(in srgb, var(--status-warning) 40%, transparent)',
+      }}
+      data-testid="tab-needs-you-mark"
+    />
+  )
+}
+
 function TabGlyph({ kind, color }: { kind?: 'ask'; color: string }) {
   if (kind === 'ask') {
     return <BrandMark className="w-[13px] h-[13px] shrink-0 relative z-10" />
@@ -296,6 +330,7 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
                 {/* 2.1.3-beta.31 (planning #536, RC2): a canvas decision that
                     has not reached this session's agent. */}
                 <CanvasDecisionTabMark sessionId={session.id} />
+                <TabNeedsYouMark session={session} />
               </button>
             )}
             {/* Close button is a sibling of the tab button, absolutely positioned

@@ -131,8 +131,15 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
     gpuRenderingEnabled: () => false,
   }
 })
+// Lane L19 recheck MINOR 2: a start's note is the tab's toast (the store's
+// notify), never a bar above the terminal; each one given is recorded.
+const hintNotes = vi.hoisted(() => ({ list: [] as Array<{ id: string; text: string; origin?: string; queue?: boolean; untilSeen?: boolean }> }))
 vi.mock('../../../src/renderer/stores/pasteHintStore', () => {
-  const st = { show: () => {} }
+  const st = {
+    show: () => {},
+    notify: (id: string, n: Record<string, unknown>) => { hintNotes.list.push({ id, ...n } as never) },
+    resolve: () => {},
+  }
   return { usePasteHintStore: Object.assign((sel: any) => sel(st), { getState: () => st }) }
 })
 vi.mock('../../../src/renderer/utils/inputDiagnostics', () => ({ installInputDiagnostics: () => () => {}, describeBytes: () => '' }))
@@ -207,8 +214,10 @@ const mounted = async (props: Record<string, unknown> = {}, beforeAnswer?: () =>
     await microtasks()
   })
 }
-/** The words of the note above the terminal (without its dismiss button). */
-const noteText = () => container.querySelector('[data-testid="switch-note"] span')?.textContent ?? null
+/** The start notes given to the tab's toast (lane L19 recheck MINOR 2), in
+ *  order, and the newest one's sentence (null: none). */
+const startNotes = () => hintNotes.list.filter((n) => n.id === 's-1' && String(n.origin).startsWith('start:'))
+const noteText = () => startNotes().at(-1)?.text ?? null
 /** The note as main builds it (pty-handlers.ts, the restore step's reason). */
 const leftOutNote = (args: string, opts?: Parameters<typeof claudeExtraArgsProblem>[1]) => `${LEFT_OUT_LEAD} ${claudeExtraArgsProblem(args, opts)}`
 
@@ -218,6 +227,7 @@ beforeEach(() => {
   spawn.mockClear()
   ANSWER = { started: true }
   usualPathCb = undefined
+  hintNotes.list.length = 0
   H.calls.length = 0
   H.updates.length = 0
   H.spawned.clear()
@@ -234,15 +244,18 @@ afterEach(() => {
   container.remove()
 })
 
-describe('S34: a start that left the saved extra CLI arguments out says so above the terminal (aicc_planning #544 part 2)', () => {
-  it('a Claude Code tab on this computer: main\'s note, the lead and the rule\'s own reason, above the terminal and not in its buffer', async () => {
+describe('S34: a start that left the saved extra CLI arguments out says so in the tab\'s toast (aicc_planning #544 part 2; lane L19 recheck MINOR 2)', () => {
+  it('a Claude Code tab on this computer: main\'s note, the lead and the rule\'s own reason, in the tab\'s toast and not in the terminal\'s buffer', async () => {
     const note = leftOutNote('--verbose --model=x')
     expect(note).toMatch(/^The saved extra CLI arguments were left out at start: /)
     ANSWER = { started: true, extraArgsLeftOut: note }
     await mounted({ extraArgs: '--verbose --model=x' })
     expect(spawn).toHaveBeenCalledTimes(1)
     expect(noteText()).toBe(note)
-    expect(container.querySelector('[data-testid="switch-note"]')!.getAttribute('role')).toBe('status')
+    expect(startNotes()[0]).toMatchObject({ queue: true, untilSeen: true, origin: 'start:s-1' })
+    // No bar above the terminal: nothing in the view's own column says it.
+    expect(container.querySelector('[data-testid="switch-note"]')).toBeNull()
+    expect(container.querySelector('[role="status"]')).toBeNull()
     expect(H.calls.some((c) => c.includes(LEFT_OUT_LEAD))).toBe(false)
   })
 
@@ -257,14 +270,17 @@ describe('S34: a start that left the saved extra CLI arguments out says so above
     expect(noteText()).toBe(note)
   })
 
-  it('beside another note of the same start (an SSH tab\'s usual-path note, said while it started), both are said, the start\'s own last', async () => {
+  it('beside another note of the same start (an SSH tab\'s usual-path note, said while it started), both are said, each in turn, the start\'s own last', async () => {
     H.sessionState.sessions = [{ id: 's-1', label: 'agent', workingDirectory: '/home/u/proj', color: '#89b4fa', sessionType: 'ssh', provider: 'claude' }]
     const note = leftOutNote('--plugin-dir=C:/work/plugin', { host: 'posix' })
     ANSWER = { started: true, extraArgsLeftOut: note }
     await mounted({ extraArgs: '--plugin-dir=C:/work/plugin', cwd: undefined, ssh: { host: 'build-box', port: 22, username: 'u', remotePath: '/home/u/proj' } }, () => {
       act(() => { usualPathCb?.('This start took the usual SSH path.') })
     })
-    expect(noteText()).toBe(`This start took the usual SSH path. ${note}`)
+    // Each is its own note: the store keeps the second waiting behind the
+    // first (queue), so each is seen (paste-hint-store.test.ts).
+    expect(startNotes().map((n) => n.text)).toEqual(['This start took the usual SSH path.', note])
+    expect(startNotes().every((n) => n.queue === true)).toBe(true)
   })
 
   it('a start that left nothing out shows no note', async () => {

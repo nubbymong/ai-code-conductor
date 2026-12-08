@@ -140,6 +140,8 @@ describe('the owner\'s screen: the session\'s 108-character name in the prompt b
     await vi.advanceTimersByTimeAsync(5_000)
     expect(await tally).toMatchObject({ total: 1, sent: 1 })
     expect(missedCount(await tally)).toBe(0)
+    // Lane L19 recheck NIT 7: no miss is named for it, by any cause.
+    expect((await tally).misses).toEqual([])
     expect(run.writes).toEqual(['Lunch at noon', '\r'])
   })
 

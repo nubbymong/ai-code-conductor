@@ -314,6 +314,10 @@ describe('an Announce: each session through the same door', () => {
       await vi.advanceTimersByTimeAsync(5_000)
       expect(await tally).toMatchObject({ total: 2, sent: 1 })
       expect(missedCount(await tally)).toBe(1)
+      // Lane L19 recheck NIT 7: the tally names the cause the warning's why
+      // word maps to (a question on screen), through the real door, so a
+      // cause named wrongly is red here.
+      expect((await tally).misses).toEqual([{ id: atWarning, cause: 'question' }])
       expect(warned.writes).toEqual([])
       expect(ready.writes).toEqual(['Lunch at noon', '\r'])
     })

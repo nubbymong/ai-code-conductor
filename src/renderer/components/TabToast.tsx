@@ -7,6 +7,7 @@ import { useCanvasDecisionNoticeStore, useCanvasDecisionNotices } from '../store
 import { injectAttentionStyles } from '../utils/injectAttentionStyles'
 import { DECISION_WORDS, TOAST_MS, TOAST_WORDS, decisionSent, decisionToastWords, hintText, wordsOfNote, type ToastHintPart, type ToastWords } from '../lib/tab-toast-words'
 import type { CanvasDecisionNotice } from '../../shared/canvas-decision-notice'
+import { PARTNER_PTY_SUFFIX } from '../../shared/multi-spawn-rule'
 
 /**
  * planning #553 (2.1.3-beta.32, lane L19): a tab's toast. The owner, 8 Dec
@@ -276,10 +277,45 @@ function useTabNotice(sessionId: string, stamp: string): { shown: TabNotice | nu
   return { shown, notice: (shown && shown.run !== undefined && shown.run !== stamp ? null : shown) ?? decision }
 }
 
-/** Whether the tab's toast has a notice up. */
+/**
+ * Whether the tab's toast is drawn: a notice is up, or the last one is still
+ * falling back into the line (TOAST_MOTION_MS; none with motion off, where
+ * it goes in place). Lane L19 recheck NIT 3: a native pane that gave the lip
+ * its band keeps it until the fall ends, so the pane does not paint over the
+ * lip while it sinks. Set in the render the notice goes in (React's derived
+ * state), so the pane never reads a moment with neither.
+ */
 export function useTabToastUp(sessionId: string): boolean {
   const stamp = useSessionStore((s) => tabRunStamp(s.sessions.find((x) => x.id === sessionId)))
-  return useTabNotice(sessionId, stamp).notice !== null
+  const up = useTabNotice(sessionId, stamp).notice !== null
+  const [wasUp, setWasUp] = useState(up)
+  const [falling, setFalling] = useState(false)
+  if (up !== wasUp) {
+    setWasUp(up)
+    setFalling(!up && !motionOff())
+  }
+  useEffect(() => {
+    if (!falling) return
+    const t = setTimeout(() => setFalling(false), TOAST_MOTION_MS)
+    return () => clearTimeout(t)
+  }, [falling])
+  return up || falling
+}
+
+/**
+ * Lane L19 recheck NIT 4: the terminal pane the tab shows now, which takes
+ * the keyboard back. Its partner shell when that is on show (the same rule
+ * as the command bar's keyboardTo), else its own terminal. Only the pane on
+ * show listens for ccc:focus-terminal (TerminalView, isActive), and marks
+ * itself data-terminal-active, so the partner is read from that mark: a
+ * request to the hidden main pane would leave the focus on the page.
+ */
+export function shownTerminalOf(sessionId: string): string {
+  const partner = sessionId + PARTNER_PTY_SUFFIX
+  for (const el of document.querySelectorAll<HTMLElement>('[data-terminal-active]')) {
+    if (el.dataset.terminalSession === partner) return partner
+  }
+  return sessionId
 }
 
 /**
@@ -357,10 +393,16 @@ export function TabToast({ sessionId }: { sessionId: string }) {
 
   useEffect(() => {
     const st = usePasteHintStore.getState()
-    for (const n of [st.held[sessionId], st.notices[sessionId]]) {
+    for (const n of [st.held[sessionId], st.notices[sessionId], ...(st.queued[sessionId] ?? [])]) {
       if (n && n.run !== undefined && n.run !== stamp) st.dismiss(sessionId, n.key)
     }
   }, [stamp, sessionId, shown])
+
+  // Lane L19 recheck MINOR 2: a start note's time starts once it is drawn
+  // here, in the tab on show (pasteHintStore untilSeen).
+  useEffect(() => {
+    if (drawn && shown && drawn.key === shown.key) usePasteHintStore.getState().seen(sessionId, drawn.key)
+  }, [drawn, shown, sessionId])
 
   // The notice on show changed.
   useEffect(() => {
@@ -517,8 +559,9 @@ export function TabToast({ sessionId }: { sessionId: string }) {
             if (drawn.decision) dismissDecision(sessionId, drawn.decision)
             else usePasteHintStore.getState().dismiss(sessionId, drawn.key)
             // The menu that held the focus is gone with the notice: the
-            // keyboard goes back to the tab's terminal, never to the page.
-            window.dispatchEvent(new CustomEvent('ccc:focus-terminal', { detail: { sessionId } }))
+            // keyboard goes back to the pane the tab shows (its partner
+            // shell when that is up), never to the page.
+            window.dispatchEvent(new CustomEvent('ccc:focus-terminal', { detail: { sessionId: shownTerminalOf(sessionId) } }))
           }}
         />
       )}

@@ -410,7 +410,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
       const store = usePasteHintStore.getState()
       const note = promptButtonNote(result)
       if (note && result && typeof result === 'object' && result.outcome === 'not-sent') {
-        const again = NOT_SENT_AGAIN.has(result.reason) ? {} : {
+        const offer = NOT_SENT_AGAIN.has(result.reason) ? {} : {
           action: {
             label: TOAST_WORDS.sendAgain,
             run: () => {
@@ -420,7 +420,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
             },
           },
         }
-        store.notify(tab, { text: note, tone: 'needs', ms: null, origin: 'prompt', run, copy: text, ...again })
+        store.notify(tab, { text: note, tone: 'needs', ms: null, origin: 'prompt', run, copy: text, ...offer })
         return
       }
       if (note) store.notify(tab, { text: note, tone: 'ok', ms: TOAST_MS.sent, origin: 'prompt' })

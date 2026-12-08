@@ -229,8 +229,12 @@ const mounted = async (props: Record<string, unknown> = { shellOnly: true }) => 
 const lostNotice = (id: string) => act(() => { H.subs.lost!(id) })
 const exitOf = (code: number) => act(() => { H.subs.exit!(code) })
 const exitLines = () => H.calls.filter((c) => /exited|lost this (terminal|session)/.test(c))
-/** The words of the note above the terminal (without its dismiss button). */
-const noteText = () => container.querySelector('[data-testid="switch-note"] span')?.textContent ?? null
+/** The sentence of the tab's start note on show in its toast (lane L19
+ *  recheck MINOR 2: no longer a bar above the terminal), or null. */
+const noteText = () => {
+  const n = usePasteHintStore.getState().notices['s-1']
+  return n && String(n.origin).startsWith('start:') ? n.text : null
+}
 
 beforeEach(() => {
   rafQueue = []
@@ -246,7 +250,7 @@ beforeEach(() => {
   H.subs.exit = undefined
   H.subs.lost = undefined
   _resetLostTerminalsForTest()
-  usePasteHintStore.setState({ hints: {}, notices: {}, held: {} })
+  usePasteHintStore.setState({ hints: {}, notices: {}, held: {}, queued: {} })
   H.sessionState.activeSessionId = 's-1'
   H.sessionState.sessions = [{ id: 's-1', label: 'shell', workingDirectory: 'C:/proj', color: '#89b4fa', sessionType: 'local', provider: 'claude', shellOnly: true }]
   container = document.createElement('div')
@@ -284,18 +288,39 @@ describe('a terminal view and a held terminal that could not be attached again (
     expect(H.spawned.has('s-1')).toBe(false)
   })
 
-  it('the view of the terminal that started again shows its one note above the terminal, not in it, once its start has started a process', async () => {
+  it('the view of the terminal that started again says its one note in its tab\'s toast, not in the terminal and not in a bar above it, once its start has started a process', async () => {
     await mounted()
     lostNotice('s-1')
     exitOf(-1)
-    expect(container.querySelector('[data-testid="switch-note"]')).toBeNull()
+    expect(noteText()).toBeNull()
     // The Restart's kill clears the tracker, and its remount mounts a new view.
     H.spawned.clear()
     H.calls.length = 0
     await mounted()
     expect(spawn).toHaveBeenCalledTimes(2)
-    expect(container.querySelector('[data-testid="switch-note"]')?.textContent).toContain(LOST_TERMINAL_NOTES.terminal)
+    expect(noteText()).toBe(LOST_TERMINAL_NOTES.terminal)
     expect(H.calls.some((c) => c.includes(LOST_TERMINAL_NOTES.terminal))).toBe(false)
+    // Lane L19 recheck MINOR 2: the toast draws it as a state and a few
+    // words; nothing in the view's own column says it.
+    expect(drawnToast()).toEqual({ text: 'Helper lost terminal', action: null, more: false })
+    expect(container.querySelector('[data-testid="switch-note"]')).toBeNull()
+    expect(container.querySelector('[role="status"]')).toBeNull()
+  })
+
+  it('the same start also left the saved arguments out: each is its own note in the toast (a state and a few words), the second waiting its turn', async () => {
+    await mounted()
+    lostNotice('s-1')
+    exitOf(-1)
+    H.spawned.clear()
+    const leftOut = 'The saved extra CLI arguments were left out at start: a reason.'
+    spawn.mockImplementationOnce(() => Promise.resolve({ started: true, extraArgsLeftOut: leftOut } as never))
+    await mounted()
+    expect(noteText()).toBe(LOST_TERMINAL_NOTES.terminal)
+    expect(usePasteHintStore.getState().queued['s-1']!.map((n) => n.text)).toEqual([leftOut])
+    // The first goes (its dismiss); the second comes on show in its turn.
+    act(() => { usePasteHintStore.getState().clear('s-1') })
+    expect(noteText()).toBe(leftOut)
+    expect(drawnToast()).toEqual({ text: 'CLI arguments left out', action: null, more: false })
   })
 
   it('a Terminal only tab lost again within a minute (aicc_planning#479, planning #553): the note that said it was started again goes, the tab\'s toast says Disconnected with Reconnect, and the terminal\'s line says it was not restarted; nothing starts', async () => {

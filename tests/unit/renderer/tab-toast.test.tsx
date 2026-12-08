@@ -35,7 +35,7 @@ vi.mock('../../../src/renderer/stores/sessionStore', async () => {
 })
 vi.mock('../../../src/renderer/stores/paneOcclusionStore', () => ({ useMenuOccludesNativePanes: () => {} }))
 
-const { TabToast, TOAST_HALF_MS, TOAST_MOTION_MS, tabRunStamp } = await import('../../../src/renderer/components/TabToast')
+const { TabToast, TOAST_HALF_MS, TOAST_MOTION_MS, tabRunStamp, shownTerminalOf } = await import('../../../src/renderer/components/TabToast')
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { TOAST_MS, TOAST_WORDS, wordsOfNote, hintText, MAY_BE_SENT_MARK } = await import('../../../src/renderer/lib/tab-toast-words')
@@ -356,6 +356,46 @@ describe('announced, and on the keyboard', () => {
     // Review NIT (fix round 1): the menu that held the focus is gone, so the
     // keyboard goes back to the tab's terminal, never to the page.
     expect(focusAsked).toHaveBeenCalledWith('s1')
+  })
+
+  // Lane L19 recheck NIT 4: with the tab's partner shell on show, the main
+  // terminal's pane is hidden and does not listen, so the keyboard goes to
+  // the partner (the command bar's keyboardTo rule), read from the pane that
+  // marks itself shown.
+  it('Dismiss with the partner shell on show gives the keyboard to the partner', async () => {
+    const writeText = vi.fn(() => Promise.resolve())
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const main = document.createElement('div')
+    main.setAttribute('data-terminal-session', 's1')
+    const partner = document.createElement('div')
+    partner.setAttribute('data-terminal-session', 's1-partner')
+    partner.setAttribute('data-terminal-active', '')
+    // Another tab's partner on show elsewhere is not this tab's.
+    const other = document.createElement('div')
+    other.setAttribute('data-terminal-session', 's2-partner')
+    document.body.append(main, partner, other)
+    try {
+      render()
+      act(() => { st().notify('s1', { text: 'Not delivered to 1 session', tone: 'needs', ms: null, copy: 'Stand-up at ten', dismissAfterCopy: true }) })
+      act(() => { q<HTMLButtonElement>('tab-toast-more')!.click() })
+      await act(async () => { q('tab-toast-copy')!.click(); await Promise.resolve(); await Promise.resolve() })
+      const focusAsked = vi.fn()
+      const onFocus = (e: Event) => focusAsked((e as CustomEvent<{ sessionId?: string }>).detail?.sessionId)
+      window.addEventListener('ccc:focus-terminal', onFocus)
+      act(() => { q('tab-toast-dismiss')!.click() })
+      window.removeEventListener('ccc:focus-terminal', onFocus)
+      expect(focusAsked.mock.calls).toEqual([['s1-partner']])
+      // Back on the main pane: the tab's own terminal again.
+      partner.removeAttribute('data-terminal-active')
+      main.setAttribute('data-terminal-active', '')
+      expect(shownTerminalOf('s1')).toBe('s1')
+      other.setAttribute('data-terminal-active', '')
+      expect(shownTerminalOf('s1')).toBe('s1')
+    } finally {
+      main.remove()
+      partner.remove()
+      other.remove()
+    }
   })
 })
 

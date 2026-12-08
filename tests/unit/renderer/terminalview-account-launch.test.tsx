@@ -19,8 +19,6 @@ import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -57,6 +55,7 @@ const H = vi.hoisted(() => {
     sessions: [] as any[],
     activeSessionId: 's-1',
     updateSession: (id: string, patch: Record<string, unknown>) => { updates.push({ id, patch }) },
+    getSession: (id: string) => sessionState.sessions.find((s: any) => s.id === id),
   }
   const spawned = new Set<string>()
   // The spawn tokens ptyTracker hands out (markSpawned) and checks (isCurrentSpawn).
@@ -147,8 +146,15 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
     gpuRenderingEnabled: () => false,
   }
 })
+// Lane L19 recheck MINOR 2: a start's note is the tab's toast (the store's
+// notify), never a bar above the terminal; each one given is recorded.
+const hintNotes = vi.hoisted(() => ({ list: [] as Array<{ id: string; text: string; origin?: string; tone?: string; raw?: boolean; queue?: boolean; untilSeen?: boolean; run?: string; ms?: number | null }> }))
 vi.mock('../../../src/renderer/stores/pasteHintStore', () => {
-  const st = { show: () => {} }
+  const st = {
+    show: () => {},
+    notify: (id: string, n: Record<string, unknown>) => { hintNotes.list.push({ id, ...n } as never) },
+    resolve: () => {},
+  }
   return { usePasteHintStore: Object.assign((sel: any) => sel(st), { getState: () => st }) }
 })
 vi.mock('../../../src/renderer/utils/inputDiagnostics', () => ({ installInputDiagnostics: () => () => {}, describeBytes: () => '' }))
@@ -253,8 +259,16 @@ const restartTo = async (session: Record<string, unknown>, key: string) => {
   await settle()
 }
 const termLines = () => (H.MockTerminal.last?.lines ?? []).join('\n')
-/** The switch note above the terminal (P3.6), or null when none. */
-const switchNote = () => container.querySelector('[data-testid="switch-note"] span')?.textContent ?? null
+/** The start notes given to the tab's toast (P3.6's switch note, lane L19
+ *  recheck MINOR 2), in order. */
+const startNotes = () => hintNotes.list.filter((n) => n.id === 's-1' && String(n.origin).startsWith('start:'))
+/** The newest start note's sentence, or null when none was given. */
+const switchNote = () => startNotes().at(-1)?.text ?? null
+/** Nothing in the view's own column says a note: no bar above the terminal. */
+const noBar = () => {
+  expect(container.querySelector('[data-testid="switch-note"]')).toBeNull()
+  expect(container.querySelector('[role="status"]')).toBeNull()
+}
 const exitedMarks = () => H.updates.filter((u) => u.patch.ptyExited === true)
 const answer = async (yes: boolean) => {
   const q = useLaunchAckStore.getState().queue
@@ -266,6 +280,7 @@ beforeEach(() => {
   rafQueue = []
   installRaf()
   spawn.mockClear()
+  hintNotes.list.length = 0
   settles.length = 0
   fireExit = null
   sendData = null
@@ -323,6 +338,14 @@ describe("a Codex session's account reaches pty:spawn", () => {
     const { planModeNote } = await import('../../../src/renderer/lib/codexComposer')
     expect(switchNote()).toBe(planModeNote('interrupted'))
     expect(switchNote()).toMatch(/Plan mode is not on.*read-only/)
+    // Lane L19 recheck MINOR 2: the tab's toast says it as a state and a few
+    // words, for every why, the sentence on its title.
+    const { wordsOfNote, hintText } = await import('../../../src/renderer/lib/tab-toast-words')
+    for (const why of ['timeout', 'interrupted', 'blocked', 'unreadable', 'starting', 'not-sent']) {
+      const said = planModeNote(why as never)
+      const w = wordsOfNote(said)
+      expect({ text: w.text, hint: hintText(w.hint), title: w.title }, why).toEqual({ text: 'Plan mode not on', hint: 'read-only, type /plan', title: said })
+    }
     await restartTo(codexSession({ codexOptions: { permissionsPreset: 'standard' } }), 'b')
     await act(async () => { settles[1].resolve({ started: true }) })
     await settle()
@@ -394,7 +417,12 @@ describe("a Codex session's account reaches pty:spawn", () => {
     await act(async () => { settles[0].resolve({ started: true, carry: { code: 'too-large', message: `Too large.${RLO}\u001b[2J`, resumed: false } }) })
     await settle()
     expect(switchNote()).toBe('Switched to Personal. Too large.  [2J This is a new conversation.')
-    expect(container.querySelectorAll('[data-testid="switch-note"]')).toHaveLength(1)
+    expect(startNotes()).toHaveLength(1)
+    // Lane L19 recheck MINOR 2: in the tab's toast, read by its words, its
+    // time starting once the tab is looked at; no bar above the terminal.
+    expect(startNotes()[0]).toMatchObject({ tone: 'info', raw: true, queue: true, untilSeen: true, origin: 'start:s-1', ms: 7000 })
+    expect(startNotes()[0].run).toBeTypeOf('string')
+    noBar()
     expect(termLines()).not.toContain('Switched to')
     // Resumed from a copy already there: said as that, never a new conversation.
     await restartTo(codexSession({ providerAccountId: 'acc-personal' }), 'b')
@@ -406,12 +434,12 @@ describe("a Codex session's account reaches pty:spawn", () => {
     await restartTo(codexSession({ providerAccountId: 'acc-personal' }), 'c')
     await act(async () => { settles[2].resolve(undefined) })
     await settle()
-    expect(switchNote()).toBeNull()
+    expect(startNotes()).toHaveLength(2)
   })
 
   // P3.6 VM finding V1: on Windows the new PTY's first output is ConPTY's
   // first frame, which clears the screen; the note must outlive it.
-  it('P3.6: the note stays once the new session\'s first output clears the screen, until dismissed', async () => {
+  it('P3.6: the note outlives the new session\'s first output clearing the screen: it is the tab\'s toast, outside the terminal', async () => {
     mount(codexSession({ providerAccountId: 'acc-personal' }))
     await settle()
     await act(async () => { settles[0].resolve({ started: true, carry: { code: 'in-use', message: 'Another open session is on this conversation, so it was not carried over.', resumed: false } }) })
@@ -419,11 +447,9 @@ describe("a Codex session's account reaches pty:spawn", () => {
     const said = 'Switched to Personal. Another open session is on this conversation, so it was not carried over. This is a new conversation.'
     await act(async () => { sendData?.('\x1b[?25l\x1b[2J\x1b[m\x1b[2;1Hthe session\'s first screen') })
     await settle()
-    expect(`${switchNote() ?? ''}\n${termLines()}`).toContain(said)
-    // Dismissed: gone.
-    const dismiss = container.querySelector('[data-testid="switch-note"] button') as HTMLButtonElement
-    await act(async () => { dismiss.click() })
-    expect(switchNote()).toBeNull()
+    expect(switchNote()).toBe(said)
+    expect(termLines()).not.toContain('Switched to')
+    noBar()
   })
 
   // P3.8 round 3 (CM): Codex's footer says how much context is LEFT, and it
@@ -442,48 +468,21 @@ describe("a Codex session's account reaches pty:spawn", () => {
     expect(readings()).toEqual([])
   })
 
-  // P3.6 VM finding V4: the note reads in the light theme too: the app's
-  // muted text on the panel surface, the pair token-contrast.test.ts holds
-  // to 4.5:1 in both themes.
-  it('P3.6: the note is the app\'s muted text on the panel surface', async () => {
+  // Lane L19 recheck MINOR 2 (planning #553): the P3.6 bar above the
+  // terminal is gone, with its look (VM findings V4 and W1: its muted text,
+  // and the corner it kept clear of the floating GitHub button). The note is
+  // the tab's toast, read as a state and a few words, the sentence on its
+  // title (lib/tab-toast-words.ts wordsOfNote; tab-toast-words.test.ts).
+  it('P3.6: the note is the tab\'s toast in a few words, with its sentence on the title; nothing is drawn above the terminal', async () => {
     mount(codexSession({ providerAccountId: 'acc-personal' }))
     await settle()
     await act(async () => { settles[0].resolve({ started: true, carry: { code: 'too-large', message: 'Too large.', resumed: false } }) })
     await settle()
-    const el = container.querySelector('[data-testid="switch-note"]') as HTMLElement
-    expect(el.style.color).toBe('var(--text-muted)')
-    expect(el.style.background).toBe('var(--surface-panel)')
-  })
-
-  // VM re-check W1: the GitHub button floats over the terminal's top-right
-  // corner (GitHubPanel's gh-fab: absolute top-2 right-2, an 18px icon in
-  // p-1.5 with a 1px border, so 32px wide from 8px in). The bar keeps pr-12
-  // (48px) clear there, so its dismiss is never under that button. jsdom
-  // cannot hit-test, so both halves of the rule are pinned.
-  it('P3.6: the note bar keeps the floating GitHub button\'s corner clear, so its dismiss is never under it', async () => {
-    mount(codexSession({ providerAccountId: 'acc-personal' }))
-    await settle()
-    await act(async () => { settles[0].resolve({ started: true, carry: { code: 'too-large', message: 'Too large.', resumed: false } }) })
-    await settle()
-    const el = container.querySelector('[data-testid="switch-note"]') as HTMLElement
-    const classes = el.className.split(/\s+/)
-    expect(classes).toContain('pr-12')
-    expect(classes.filter((c) => /^(px|pr)-/.test(c))).toEqual(['pr-12'])
-    const gh = readFileSync(resolve(__dirname, '../../../src/renderer/components/github/GitHubPanel.tsx'), 'utf8')
-    // Each gh-fab button on its own: its place, its padding, no width of its
-    // own, and nothing inside it but its one 18px icon (no label).
-    const fabs = [...gh.matchAll(/<button\s+data-testid="gh-fab"([\s\S]*?)<\/button>/g)].map((m) => m[1])
-    expect(fabs.length).toBeGreaterThan(0)
-    for (const fab of fabs) {
-      const classes = (/className="(gh-fab [^"]*)"/.exec(fab)?.[1] ?? '').split(/\s+/)
-      expect(classes).toEqual(expect.arrayContaining(['absolute', 'top-2', 'right-2', 'p-1.5']))
-      expect(classes.filter((c) => /^(w|min-w|px|pl|pr)-/.test(c))).toEqual([])
-      const icons = fab.match(/<svg\b[\s\S]*?<\/svg>/g) ?? []
-      expect(icons).toHaveLength(1)
-      expect(icons[0]).toMatch(/^<svg width="18" height="18"/)
-      expect(fab.slice(0, fab.indexOf('<svg'))).toMatch(/>\s*$/)
-      expect(fab.slice(fab.indexOf('</svg>') + '</svg>'.length)).toMatch(/^\s*$/)
-    }
+    const { wordsOfNote, hintText } = await import('../../../src/renderer/lib/tab-toast-words')
+    const said = switchNote()!
+    const w = wordsOfNote(said)
+    expect({ text: w.text, hint: hintText(w.hint), title: w.title }).toEqual({ text: 'Conversation not carried', hint: 'new conversation', title: said })
+    noBar()
   })
 })
 
@@ -578,7 +577,8 @@ describe('an SSH tab told it took the usual SSH path', () => {
     expect(switchNote()).toBeNull()
     await act(async () => { usualNotes.get('s-1')!(LINE) })
     expect(switchNote()).toBe(LINE)
-    expect(container.querySelectorAll('[data-testid="switch-note"]')).toHaveLength(1)
+    expect(startNotes()).toHaveLength(1)
+    noBar()
     act(() => { root.render(React.createElement('div')) })
     expect(usualNotes.has('s-1')).toBe(false)
   })

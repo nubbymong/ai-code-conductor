@@ -28,6 +28,10 @@ import { PASTE_NOTES, PASTE_MAY_BE_SENT_NOTE, PASTE_MAY_BE_SENT_WHY, noteForPlat
 import { CLAUDE_NOT_READY_WORDS } from '../../../src/shared/claude-screen'
 import { SNAP_NO_DESKTOP_TEXT } from '../../../src/shared/snap-engine'
 import * as helperRoute from '../../../src/main/paste/helper-route'
+import { carryNote } from '../../../src/renderer/utils/launchNote'
+import { LEFT_OUT_LEAD } from '../../../src/shared/extra-args-marks'
+import { claudeExtraArgsProblem } from '../../../src/shared/extra-args'
+import { usualPathNoteOf } from '../../../src/shared/remote-machines'
 
 const ROOT = path.resolve(__dirname, '../../..')
 const read = (...p: string[]) => fs.readFileSync(path.join(ROOT, ...p), 'utf8')
@@ -151,6 +155,68 @@ describe('every sentence the paste hint store is handed is a state and at most t
       expect(w.title).toBe(note)
       expectState(plain(w))
     }
+  })
+
+  // Lane L19 recheck MINOR 2: a start's notes, once a bar of sentences above
+  // the terminal, are the tab's toast too (TerminalView sayStartNote).
+  it('a start\'s notes: a terminal the session helper lost, each way it started again (utils/heldTerminalLost.ts)', () => {
+    const src = read('src', 'renderer', 'utils', 'heldTerminalLost.ts')
+    const block = /export const LOST_TERMINAL_NOTES = \{([\s\S]*?)\} as const/.exec(src)![1]
+    const notes = Object.fromEntries(Array.from(block.matchAll(/(\w+): '((?:[^'\\]|\\.)*)'/g), (m) => [m[1], unquote(m[2])]))
+    expect(Object.keys(notes).sort()).toEqual(['pick', 'restarted', 'resumed', 'terminal'])
+    const want: Record<string, { text: string; hint?: string }> = {
+      resumed: { text: 'Helper lost session', hint: 'restarted, resumed' },
+      restarted: { text: 'Helper lost session', hint: 'restarted' },
+      pick: { text: 'Helper lost session', hint: 'restarted, pick conversation' },
+      terminal: { text: 'Helper lost terminal', hint: 'started again' },
+    }
+    for (const [name, note] of Object.entries(notes)) {
+      const w = wordsOfNote(note)
+      expect(plain(w), name).toEqual(want[name])
+      expect(w.title).toBe(note)
+      expectState(plain(w))
+    }
+  })
+
+  it('a start\'s notes: a Switch account whose conversation did not come along whole (utils/launchNote.ts carryNote)', () => {
+    const cases: Array<[Parameters<typeof carryNote>[0], string]> = [
+      [{ code: 'too-large', message: 'Too large.', resumed: false }, 'new conversation'],
+      [{ code: 'in-use', message: 'Another open session is on this conversation, so it was not carried over.', resumed: true }, 'older copy resumed'],
+      [{ code: 'conversation-differs', message: 'x', resumed: true }, 'account copy resumed'],
+      [{ code: 'too-large', message: '', resumed: false }, 'new conversation'],
+    ]
+    for (const [notice, hint] of cases) {
+      const note = carryNote(notice, 'Personal')
+      const w = wordsOfNote(note)
+      expect(plain(w), note).toEqual({ text: 'Conversation not carried', hint })
+      expect(w.title).toBe(note)
+      expectState(plain(w))
+    }
+  })
+
+  it('a start\'s notes: saved arguments a start left out (said as a note of its own beside another of the same start: terminalview-held-terminal-lost.test.tsx)', () => {
+    const note = `${LEFT_OUT_LEAD} ${claudeExtraArgsProblem('--plugin-dir=C:/work/plugin', { host: 'posix' })}`
+    expect(note).toMatch(/drive path/)
+    const w = wordsOfNote(note)
+    expect(plain(w)).toEqual({ text: 'CLI arguments left out', hint: 'edit the config' })
+    expect(w.title).toBe(note)
+    expectState(plain(w))
+  })
+
+  it('a start\'s notes: the usual SSH path, for each reason the route gives (src/main/remote-helper/route.ts ROUTE_WHY)', () => {
+    const src = read('src', 'main', 'remote-helper', 'route.ts')
+    const block = /export const ROUTE_WHY = \{([\s\S]*?)\n\}/.exec(src)![1]
+    const whys = Object.fromEntries(Array.from(block.matchAll(/^\s*(\w+): '((?:[^'\\]|\\.)*)'/gm), (m) => [m[1], unquote(m[2])]))
+    expect(Object.keys(whys).length).toBeGreaterThanOrEqual(10)
+    const hintOf: Record<string, string> = { off: 'helper switch off', sessionUnderTmux: 'End to move', restoredUnmarked: 'End to move', configUnderTmux: 'End to move', cleanUpUnknown: 'press Check', oldHelper: 'press Check' }
+    for (const [name, why] of Object.entries(whys)) {
+      const note = usualPathNoteOf(why)
+      const w = wordsOfNote(note)
+      expect(plain(w), name).toEqual({ text: 'Usual SSH path', hint: hintOf[name] ?? 'not session helper' })
+      expect(w.title).toBe(note)
+      expectState(plain(w))
+    }
+    expect(plain(wordsOfNote(usualPathNoteOf('')))).toEqual({ text: 'Usual SSH path', hint: 'not session helper' })
   })
 
   it('a note already in words is shown as it was given, with no title of its own', () => {

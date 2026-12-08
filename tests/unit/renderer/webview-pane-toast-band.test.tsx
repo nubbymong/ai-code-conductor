@@ -56,7 +56,7 @@ api.onNavigated = vi.fn(() => () => {})
 const acct = (window as any).electronAPI.accountWeb
 
 const { default: WebviewPane } = await import('../../../src/renderer/components/WebviewPane')
-const { TabToast, TOAST_LIP_PX } = await import('../../../src/renderer/components/TabToast')
+const { TabToast, TOAST_LIP_PX, TOAST_MOTION_MS } = await import('../../../src/renderer/components/TabToast')
 const { useWebviewStore } = await import('../../../src/renderer/stores/webviewStore')
 const { useBrowserStore } = await import('../../../src/renderer/stores/browserStore')
 const { usePaneOcclusionStore } = await import('../../../src/renderer/stores/paneOcclusionStore')
@@ -101,6 +101,8 @@ const openPage = () => act(() => {
 })
 const lastHeight = () => api.setBounds.mock.calls.at(-1)?.[1]?.height
 const notify = (id = 's1') => act(() => { usePasteHintStore.getState().notify(id, { text: 'Nothing to paste', tone: 'info', ms: null }) })
+/** Past the lip's fall (TOAST_MOTION_MS), with some to spare. */
+const fallen = async () => { await act(async () => { await new Promise((r) => setTimeout(r, TOAST_MOTION_MS + 60)) }) }
 
 describe('a native pane gives the toast its band (review MAJOR, fix round 1)', () => {
   it('the Browser page: its foot ends at the band\'s top while the toast is up, and comes back when it goes', async () => {
@@ -112,7 +114,7 @@ describe('a native pane gives the toast its band (review MAJOR, fix round 1)', (
     await flush()
     expect(lastHeight()).toBe(480 - TOAST_LIP_PX)
     act(() => { usePasteHintStore.getState().dismiss('s1') })
-    await flush()
+    await fallen()
     expect(lastHeight()).toBe(480)
     // The view was opened once: the toast never closes and opens it again.
     expect(api.open).toHaveBeenCalledTimes(1)
@@ -130,8 +132,49 @@ describe('a native pane gives the toast its band (review MAJOR, fix round 1)', (
     await flush()
     expect(acct.paneBounds.mock.calls.at(-1)?.[0]).toMatchObject({ sessionId: 's1', bounds: { height: 480 - TOAST_LIP_PX } })
     act(() => { usePasteHintStore.getState().dismiss('s1') })
-    await flush()
+    await fallen()
     expect(acct.paneBounds.mock.calls.at(-1)?.[0]).toMatchObject({ bounds: { height: 480 } })
+  })
+
+  // Lane L19 recheck NIT 3: the lip falls for TOAST_MOTION_MS after its
+  // notice goes, so the pane keeps the band until then; with motion off the
+  // lip goes in place, and so does the band.
+  it('after the notice goes, the pane keeps the band while the lip falls (220 ms), then has its full height', async () => {
+    openPage()
+    render()
+    await flush()
+    notify()
+    await flush()
+    expect(lastHeight()).toBe(480 - TOAST_LIP_PX)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      act(() => { usePasteHintStore.getState().dismiss('s1') })
+      await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_MOTION_MS - 10) })
+      expect(lastHeight()).toBe(480 - TOAST_LIP_PX)
+      expect(api.setBounds.mock.calls.slice(-3).every((c: unknown[]) => (c[1] as { height: number }).height === 480 - TOAST_LIP_PX)).toBe(true)
+      await act(async () => { await vi.advanceTimersByTimeAsync(20) })
+      expect(lastHeight()).toBe(480)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('with motion off the band comes back as the notice goes', async () => {
+    const before = window.matchMedia
+    window.matchMedia = ((q: string) => ({ matches: q.includes('reduce'), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false })) as unknown as typeof window.matchMedia
+    try {
+      openPage()
+      render()
+      await flush()
+      notify()
+      await flush()
+      expect(lastHeight()).toBe(480 - TOAST_LIP_PX)
+      act(() => { usePasteHintStore.getState().dismiss('s1') })
+      await flush()
+      expect(lastHeight()).toBe(480)
+    } finally {
+      window.matchMedia = before
+    }
   })
 
   it('a pane whose foot is not on the band keeps its height', async () => {
