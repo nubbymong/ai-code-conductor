@@ -39,6 +39,11 @@ export type MachineReasonPlace =
   /** The helper's own update on a machine (planning #566): on the tab that
    *  waits for it, and on the machine's card. */
   | 'helper-update'
+  /** Adding a machine: the Add list's entry, Connect's answer, and the
+   *  install question asked again (plan D38, D40). */
+  | 'add'
+  /** A machine's tools row in its bar, where its stamps go (D34, D55). */
+  | 'tools'
 
 /** Every reason code. */
 export const MACHINE_REASON_CODES = Object.freeze([
@@ -80,6 +85,15 @@ export const MACHINE_REASON_CODES = Object.freeze([
   // The helper upgrades itself (planning #566, lane L15).
   'helper-updating',
   'helper-update-failed',
+  // Adding a machine (remote-helper/machines.ts candidates and askAgain;
+  // Connect, plan D38, D40, D56).
+  'added-already',
+  'target-refused',
+  'password-not-usable',
+  'password-no-store',
+  'other-system',
+  // This computer's tools reading (D55).
+  'tools-not-read',
 ] as const)
 
 export type MachineReasonCode = (typeof MACHINE_REASON_CODES)[number]
@@ -177,6 +191,24 @@ export const MACHINE_REASON_WORDS: Readonly<Record<MachineReasonCode, MachineRea
   // Planning #566: the helper installs itself after an app update.
   'helper-updating': { place: 'helper-update', line: 'Updating helper' },
   'helper-update-failed': { place: 'helper-update', line: 'Helper update failed', action: 'Retry' },
+  // Adding a machine. 'Added already.' (candidates), and Connect's duplicate
+  // (D40), which offers Open on the machine already added.
+  'added-already': { place: 'add', line: 'Added already', action: 'Open' },
+  // 'It cannot be added: <targetProblem>.' (candidates), and Connect's own
+  // check of the same patterns: the problem follows as data.
+  'target-refused': { place: 'add', state: 'Not available', line: 'Address, user or port refused', withData: true },
+  // 'It signs in with a password, which the session helper cannot use from
+  // this app now: <why>.' (candidates): the why follows as data.
+  'password-not-usable': { place: 'add', state: 'Not available', line: 'Password sign-in not usable here', withData: true },
+  // D56: Connect refuses Password where the credential store is not
+  // available; Key still works.
+  'password-no-store': { place: 'add', state: 'Not available', line: 'Password needs a credential store' },
+  // askAgainText (RemoteConsentAsk.again): the machine is another system, so
+  // the question is asked again for its own files; the question's `seen`
+  // names the system.
+  'other-system': { place: 'add', state: 'Other system', line: 'Nothing installed yet' },
+  // ThisComputerToolsAnswer, ok false (D55): no stamps, the row reads Not read.
+  'tools-not-read': { place: 'tools', line: 'Not read' },
 })
 
 /** A machine's notes whose field alone names its code: the field's presence

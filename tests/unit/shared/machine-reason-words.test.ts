@@ -74,6 +74,25 @@ const PLAN: Record<MachineReasonCode, { text: string; state?: string; action?: s
   'sessions-not-listed': { text: 'Sessions: Not listed' },
   'helper-updating': { text: 'Updating helper' },
   'helper-update-failed': { text: 'Helper update failed', action: 'Retry' },
+  // The slots the contract opened beside a text (L0 review, NIT): the Add
+  // list and Connect, the question asked again, This computer's tools row.
+  'added-already': { text: 'Added already', action: 'Open' },
+  'target-refused': { state: 'Not available', text: 'Address, user or port refused' },
+  'password-not-usable': { state: 'Not available', text: 'Password sign-in not usable here' },
+  'password-no-store': { state: 'Not available', text: 'Password needs a credential store' },
+  'other-system': { state: 'Other system', text: 'Nothing installed yet' },
+  'tools-not-read': { text: 'Not read' },
+}
+
+/** Which code fills each slot the contract opened, so no slot is left with
+ *  nothing to carry. */
+const SLOTS: Record<string, MachineReasonCode[]> = {
+  'RemoteAddCandidate.whyCode': ['added-already', 'target-refused', 'password-not-usable'],
+  'RemoteConnectAnswer.messageCode': ['added-already', 'target-refused', 'password-not-usable', 'password-no-store'],
+  'RemoteConsentAsk.againCode': ['other-system'],
+  'RemoteConsent refusal messageCode': ['remote-not-available', 'target-refused', 'password-not-usable', 'added-already'],
+  'RemoteMachineSessions whyCode': ['sessions-not-listed'],
+  'ThisComputerToolsAnswer.code': ['tools-not-read'],
 }
 
 describe('D57: every reason code has its line', () => {
@@ -96,9 +115,21 @@ describe('D57: every reason code has its line', () => {
     expect(MACHINE_REASON_WORDS['helper-update-failed']).toEqual({ place: 'helper-update', line: 'Helper update failed', action: 'Retry' })
   })
 
-  it('a code whose line is followed by data says so: Not set up and a failed self-test', () => {
+  it('a code whose line is followed by data says so: Not set up, a failed self-test, and the Add list\'s two refusals', () => {
     const withData = MACHINE_REASON_CODES.filter((c) => MACHINE_REASON_WORDS[c].withData === true)
-    expect(withData.sort()).toEqual(['helper-not-set-up', 'self-test-failed'])
+    expect(withData.sort()).toEqual(['helper-not-set-up', 'password-not-usable', 'self-test-failed', 'target-refused'])
+  })
+
+  it('every slot the contract opened beside a text has a code to carry', () => {
+    for (const [slot, codes] of Object.entries(SLOTS)) {
+      expect(codes.length, slot).toBeGreaterThan(0)
+      for (const c of codes) expect(isMachineReasonCode(c), `${slot}: ${c}`).toBe(true)
+    }
+    expect(MACHINE_REASON_WORDS['tools-not-read'].line).toBe(MACHINE_WORDS.notRead)
+    expect(MACHINE_REASON_WORDS['tools-not-read'].place).toBe('tools')
+    for (const c of ['added-already', 'target-refused', 'password-not-usable', 'password-no-store', 'other-system'] as const) {
+      expect(MACHINE_REASON_WORDS[c].place, c).toBe('add')
+    }
   })
 
   it('a row is named, or is one row per assistant, never both', () => {
