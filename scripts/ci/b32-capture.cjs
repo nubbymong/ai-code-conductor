@@ -159,11 +159,11 @@ const BORDER_TYPED = 'check the CI runs';
 // rules, or a name over more than one row), and that shape is what the
 // border recordings measure, so the wait must not assume it. Before the
 // first turn no row but the prompt row starts with the mark.
-const CLAUDE_READY_ANY_TOP = /(?:^|\n)[^\n]*\S[^\n]*\n {0,2}[❯>](?:[  ][^\n]*)?\n {0,2}─{8,} *(?:\n|$)/;
+const CLAUDE_READY_ANY_TOP = /(?:^|\n)[^\n]*\S[^\n]*\n {0,2}[❯>](?:[ \u00a0][^\n]*)?\n {0,2}─{8,} *(?:\n|$)/;
 // The same, with a character in the row over the prompt row that is not a
 // rule or a space: a name is drawn in the top border (after /rename).
-const CLAUDE_READY_NAMED = /(?:^|\n)[^\n]*[^\s─][^\n]*\n {0,2}[❯>](?:[  ][^\n]*)?\n {0,2}─{8,} *(?:\n|$)/;
-const PROMPT_ROW = /^ {0,2}[❯>](?:[  ]|$)/;
+const CLAUDE_READY_NAMED = /(?:^|\n)[^\n]*[^\s─][^\n]*\n {0,2}[❯>](?:[ \u00a0][^\n]*)?\n {0,2}─{8,} *(?:\n|$)/;
+const PROMPT_ROW = /^ {0,2}[❯>](?:[ \u00a0]|$)/;
 const BOTTOM_ROW = /^ {0,2}─{8,} *$/;
 /** The window titles (OSC 0 and 2) a stream sets, in order. */
 const titlesOf = (stream) => [...stream.matchAll(/\u001b\][02];([^\u0007\u001b]*)(?:\u0007|\u001b\\)/g)].map((m) => m[1]);
@@ -193,8 +193,8 @@ function borderReading(screen, name) {
   const trail = rest.length === 0 ? 0 : /─*$/.exec(rest.slice(0, rest.length - trailSpaces))[0].length;
   const middle = rest.slice(0, rest.length - trailSpaces - trail);
   const shown = middle.trim();
-  const bare = shown.replace(/^(?:…|\.\.\.)|(?:…|\.\.\.)$/g, '');
-  const ellipsis = /…|\.\.\./.test(shown);
+  const bare = shown.replace(/^(?:\u2026|\.\.\.)|(?:\u2026|\.\.\.)$/g, '');
+  const ellipsis = /\u2026|\.\.\./.test(shown);
   const relation = shown === '' ? 'no name' : shown === name ? 'whole' : bare !== '' && name.startsWith(bare) ? 'cut at its end' : bare !== '' && name.endsWith(bare) ? 'cut at its start' : bare !== '' && name.includes(bare) ? 'a middle piece' : 'not a piece of the name';
   return {
     promptRow: p,
