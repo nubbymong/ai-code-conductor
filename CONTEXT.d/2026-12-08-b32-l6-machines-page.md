@@ -41,8 +41,11 @@ differ, the mockup wins (D4).
   it back, an empty name gives the machine its own name back. A record a beta.31 or stable
   build saved under a config's name shows its host's name after its first Check (main
   renames it, lane L5; the page shows main's label).
-- Stamps land after the page without moving anything (the row keeps its height while the
-  reading is on its way) and read "Not read" when the call fails.
+- Stamps land after the page without moving anything: This computer's row keeps its height
+  and reads "Reading" while the reading is on its way, then they fade in (opacity only, off
+  under reduced motion); "Not read" when the call fails. VMs and containers reads "None
+  found" when the reading found none installed (the macOS runner's screen showed the
+  heading with nothing under it).
 - No sentences (#565): a state, then 1 to 3 word actions. Every reason main sends with a
   code reads its line from the shared words file; text with no code is drawn as data on
   one line, with the whole of it in the hover.
@@ -70,7 +73,7 @@ differ, the mockup wins (D4).
   id). This computer's accounts are read through the keyed account lookup, so the page
   adds no provider-name comparison to the ratchet.
 - Every regression test went red under a mutant, and green again with the file put back
-  byte for byte (17 mutants).
+  byte for byte (20 mutants).
 - The e2e spec `remote-app-machine.spec.ts` drives the new page (the Add panel with Fill
   from config, the toast, the bar's Check, the menu's Remove). Its password row saves four
   screens under `machines-screens/` in the job's `remote-helper-e2e` output: This
@@ -78,13 +81,17 @@ differ, the mockup wins (D4).
   column (the sidebar dragged wider at 1280, since the window cannot go under 1280). Where
   the password account is another account (the macOS entry) the key machine is added
   beside it for two cards; where it is the key's own account, one helper serves both and
-  the screens have one card.
+  the screens have one card. Add with Password types the password in ssh's question in
+  the app window, as a user does: a machine's first connection takes no saved password it
+  does not own (lane L5, D56).
 
 ### Open points
 
 - L5.5 (main, not this lane): a key file input; a password typed in the Add panel; a
   password machine's sign-in config; a machine recorded as `key` when a saved config's
-  password let it in.
+  password let it in. Fill from config on a config that keeps a password still asks for it
+  at Add: Connect's first contact takes no saved password (askpass lease, `first` without
+  `ownPassword`); L5.5 decides whether Connect may take the filled config's.
 - This computer counts every account the app holds, inactive ones included: the page does
   not read local sign-in state.
 - "How it works" stays in the page's menu until L10 moves it to the Feature Guide.
