@@ -29,6 +29,10 @@ export interface TabNotice {
   text: string
   /** A short hint after a hairline. */
   hint?: readonly ToastHintPart[]
+  /** The toast's hover, when it is not its words: the sentence behind a state
+   *  (Disconnected's: utils/heldTerminalLost.ts LOST_AGAIN_NOTES). A sentence
+   *  handed over as `raw` has its own (lib/tab-toast-words.ts wordsOfNote). */
+  title?: string
   tone: ToastTone
   /** The mark in place of the tone's: Disconnected's. */
   icon?: 'off'

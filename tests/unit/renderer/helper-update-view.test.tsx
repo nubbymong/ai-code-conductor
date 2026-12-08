@@ -212,6 +212,13 @@ describe('the held-back screen (the mockup\'s re-attaching)', () => {
     expect(tv).toMatch(/if \(nothingStarted\) useTabLinkStore\.getState\(\)\.set\(sessionId, null\)/)
     expect(tv).toMatch(/if \(lost\?\.restarting\) \{ useTabLinkStore\.getState\(\)\.set\(sessionId, 'restarting'\); markExited\(null, true\); return \}/)
   })
+
+  // Lane L15, second review round (MINOR): the link is set before the spawn,
+  // and only an output or a start that started nothing clears it.
+  it('a spawn that throws clears the link set before it, before its failure line is written (the line would sit in a held-back screen)', () => {
+    const tv = src('src/renderer/components/TerminalView.tsx')
+    expect(tv).toMatch(/console\.error\('\[TerminalView\] pty\.spawn failed', err\)[\s\S]{0,700}?useTabLinkStore\.getState\(\)\.set\(sessionId, null\)\n\s*writeAppLine\(line\)\n\s*markNeverStarted\(\)/)
+  })
 })
 
 describe('Update and restart, and Close the app (the mockup\'s dialogs)', () => {

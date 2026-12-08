@@ -159,23 +159,23 @@ describe('every sentence the paste hint store is handed is a state and at most t
 
   // Lane L19 recheck MINOR 2: a start's notes, once a bar of sentences above
   // the terminal, are the tab's toast too (TerminalView sayStartNote).
-  it('a start\'s notes: a terminal the session helper lost, each way it started again (utils/heldTerminalLost.ts)', () => {
-    const src = read('src', 'renderer', 'utils', 'heldTerminalLost.ts')
-    const block = /export const LOST_TERMINAL_NOTES = \{([\s\S]*?)\} as const/.exec(src)![1]
-    const notes = Object.fromEntries(Array.from(block.matchAll(/(\w+): '((?:[^'\\]|\\.)*)'/g), (m) => [m[1], unquote(m[2])]))
-    expect(Object.keys(notes).sort()).toEqual(['pick', 'restarted', 'resumed', 'terminal'])
-    const want: Record<string, { text: string; hint?: string }> = {
-      resumed: { text: 'Helper lost session', hint: 'restarted, resumed' },
-      restarted: { text: 'Helper lost session', hint: 'restarted' },
-      pick: { text: 'Helper lost session', hint: 'restarted, pick conversation' },
-      terminal: { text: 'Helper lost terminal', hint: 'started again' },
-    }
-    for (const [name, note] of Object.entries(notes)) {
-      const w = wordsOfNote(note)
-      expect(plain(w), name).toEqual(want[name])
-      expect(w.title).toBe(note)
-      expectState(plain(w))
-    }
+  // Lane L15, second review round (the owner's rule of planning #565): a
+  // terminal the session helper lost and the app started again says nothing
+  // when it worked, so no sentence of that start is read here; one lost again
+  // within a minute is Disconnected with Reconnect, the sentence its hover.
+  it('a start\'s notes: a terminal the session helper lost and the app started again says nothing; one lost again is a state and one word of action, with the sentence as its hover (utils/heldTerminalLost.ts)', () => {
+    const lostSrc = read('src', 'renderer', 'utils', 'heldTerminalLost.ts')
+    expect(lostSrc).not.toMatch(/LOST_TERMINAL_NOTES|takeLostTerminalNote|startNotes/)
+    const block = /export const LOST_AGAIN_NOTES = \{([\s\S]*?)\} as const/.exec(lostSrc)![1]
+    const sentences = Array.from(block.matchAll(/(\w+): '((?:[^'\\]|\\.)*)'/g), (m) => unquote(m[2]))
+    expect(sentences).toHaveLength(2)
+    const view = read('src', 'renderer', 'components', 'TerminalView.tsx')
+    expect(view).not.toMatch(/takeLostTerminalNote|restartedNote/)
+    expect(view).toMatch(/raiseDisconnected\(sessionId, lost\.note\)/)
+    expect(view).toMatch(/text: TOAST_WORDS\.disconnected,\r?\n\s*title: sentence,/)
+    // The toast's own words are the state and the action; no sentence in them.
+    expectState({ text: TOAST_WORDS.disconnected, hint: TOAST_WORDS.reconnect })
+    for (const sentence of sentences) expect(sentence).not.toBe(TOAST_WORDS.disconnected)
   })
 
   it('a start\'s notes: a Switch account whose conversation did not come along whole (utils/launchNote.ts carryNote)', () => {
