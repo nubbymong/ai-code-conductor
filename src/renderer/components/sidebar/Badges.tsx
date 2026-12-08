@@ -444,8 +444,9 @@ export function WatchdogBadge({ watchdog }: { watchdog?: { status: string; waitU
 /** What a card says of its session, one state at a time. */
 export type CardState = 'working' | 'sleeping' | 'waiting' | 'idle' | 'ended' | 'error' | 'disconnected' | 'retry' | 'gaveup'
 /** Where a session runs: this computer, SSH, SSH Persistent kept by the
- *  session helper or in tmux, or a container over SSH. */
-export type CardConn = 'local' | 'ssh' | 'helper' | 'tmux' | 'box'
+ *  session helper or in tmux, SSH Persistent its machine does not keep
+ *  (mockup v7 'unkept'), or a container over SSH. */
+export type CardConn = 'local' | 'ssh' | 'helper' | 'tmux' | 'unkept' | 'box'
 
 /** The states a card that is off still says at full strength, besides
  *  needs you: it is not dimmed with the rest (mockup v7 R.ALERT). */
@@ -459,10 +460,15 @@ export const CARD_STATE_SAY: Readonly<Record<CardState, string>> = {
 /** Where it runs, for a reader and on a rest of the pointer. */
 export const CARD_CONN_SAY: Readonly<Record<CardConn, string>> = {
   local: 'This computer', ssh: 'SSH', helper: 'SSH Persistent, kept by the session helper',
-  tmux: 'SSH Persistent, kept in tmux', box: 'Container over SSH',
+  tmux: 'SSH Persistent, kept in tmux', unkept: 'SSH Persistent, not kept on its machine', box: 'Container over SSH',
 }
 
-type GlyphName = 'here' | 'ssh' | 'link' | 'tmux' | 'box' | 'play' | 'moon' | 'idle' | 'ended' | 'hg' | 'again' | 'gaveup' | 'off' | 'alert' | 'need' | 'h-claude' | 'h-codex' | 'h-shell' | 'h-other' | 'fast' | 'spark' | 'bolt' | 'x' | 'check' | 'lock' | 'saved' | 'pulse'
+/** What a heading over cards out of sight says of them (mockup v7
+ *  flagsHtml): how many need you, how many carry an alert, and the worst of
+ *  those alerts. */
+export interface GroupFlags { need: number; alert: number; worst?: CardState }
+
+type GlyphName = 'here' | 'ssh' | 'link' | 'tmux' | 'unkept' | 'box' | 'play' | 'moon' | 'idle' | 'ended' | 'hg' | 'again' | 'gaveup' | 'off' | 'alert' | 'need' | 'h-claude' | 'h-codex' | 'h-shell' | 'h-other' | 'fast' | 'spark' | 'bolt' | 'x' | 'check' | 'lock' | 'saved' | 'pulse'
 
 /** The mockup's marks, one per meaning: no two states share one. */
 const GLYPHS: Readonly<Record<GlyphName, { vb: string; body: React.ReactNode }>> = {
@@ -470,6 +476,7 @@ const GLYPHS: Readonly<Record<GlyphName, { vb: string; body: React.ReactNode }>>
   ssh: { vb: '0 0 24 24', body: <path fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" d="M3 8h15M14 3.5 18.5 8 14 12.5M21 16H6M10 11.5 5.5 16l4.5 4.5" /> },
   link: { vb: '0 0 24 24', body: <g fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></g> },
   tmux: { vb: '0 0 24 24', body: <g fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M12 4v16M12 12h9" /></g> },
+  unkept: { vb: '0 0 24 24', body: <g fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M13.5 6.2 15 4.7a4.6 4.6 0 0 1 6.5 6.5L20 12.7M10.5 17.8 9 19.3a4.6 4.6 0 0 1-6.5-6.5L4 11.3" /><path d="M4 3l16 18" /></g> },
   box: { vb: '0 0 24 24', body: <g fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2.5 20.5 7v10L12 21.5 3.5 17V7z" /><path d="M3.5 7 12 11.5 20.5 7M12 11.5v10" /></g> },
   play: { vb: '7 4 13 16', body: <path fill="currentColor" d="M8 5v14l11-7z" /> },
   moon: { vb: '0 0 24 24', body: <path fill="currentColor" d="M20.6 14.2A8.8 8.8 0 0 1 9.8 3.4a8.8 8.8 0 1 0 10.8 10.8Z" /> },
@@ -502,13 +509,13 @@ export function CardGlyph({ name, className }: { name: GlyphName; className?: st
 }
 export type { GlyphName as CardGlyphName }
 
-const CONN_GLYPH: Readonly<Record<CardConn, GlyphName>> = { local: 'here', ssh: 'ssh', helper: 'link', tmux: 'tmux', box: 'box' }
+const CONN_GLYPH: Readonly<Record<CardConn, GlyphName>> = { local: 'here', ssh: 'ssh', helper: 'link', tmux: 'tmux', unkept: 'unkept', box: 'box' }
 const STATE_GLYPH: Readonly<Record<CardState, GlyphName>> = {
   working: 'play', sleeping: 'moon', waiting: 'need', idle: 'idle', ended: 'ended',
   error: 'alert', disconnected: 'off', retry: 'hg', gaveup: 'gaveup',
 }
 /** The test ids today's chips carried, kept on the parts that say the same. */
-const CONN_TEST_ID: Readonly<Partial<Record<CardConn, string>>> = { ssh: 'ssh-badge', helper: 'ssh-persistent-badge', tmux: 'ssh-persistent-badge', box: 'ssh-container-badge' }
+const CONN_TEST_ID: Readonly<Partial<Record<CardConn, string>>> = { ssh: 'ssh-badge', unkept: 'ssh-badge', helper: 'ssh-persistent-badge', tmux: 'ssh-persistent-badge', box: 'ssh-container-badge' }
 const STATE_TEST_ID: Readonly<Partial<Record<CardState, string>>> = { working: 'working-badge', sleeping: 'moon-badge', retry: 'watchdog-badge', gaveup: 'watchdog-badge' }
 
 /** What the card's state pill says to a reader: where it runs, then its state. */
@@ -559,6 +566,36 @@ export function CardStatePill({ conn, state, time, container, agent }: { conn: C
       {/* planning #562 (lane L13): what still runs under a session (its
           sub-agents and workflows, as one count) is its own part here, after
           the state, when the card is given it. */}
+    </span>
+  )
+}
+
+/** Each alert's mark, as its card and its tab wear it. */
+const ALERT_GLYPH: Readonly<Partial<Record<CardState, GlyphName>>> = { error: 'alert', gaveup: 'gaveup', disconnected: 'off', retry: 'hg' }
+
+/**
+ * Beside a closed heading, what its cards out of sight say (mockup v7
+ * flagsHtml): how many need you, in amber, beating as the card's own mark
+ * does (an asking signal: .tab-toast-beat), and how many carry an alert, in
+ * the worst one's mark and colour. Nothing when none does.
+ */
+export function GroupFlagMarks({ need, alert, worst }: GroupFlags) {
+  if (!need && !(alert && worst)) return null
+  const needSay = `${need} ${need === 1 ? 'needs you' : 'need you'}`
+  const alertSay = worst ? `${alert} ${alert === 1 ? 'alert' : 'alerts'}, ${CARD_STATE_SAY[worst]}` : ''
+  const count = (n: number): string => (n > 99 ? '99+' : String(n))
+  return (
+    <span className="grp-flags" data-testid="group-flags">
+      {need > 0 && (
+        <span className="flag flag--need tab-toast-beat" role="img" aria-label={needSay} title={needSay} data-testid="group-flag-need">
+          <CardGlyph name="need" /><b>{count(need)}</b>
+        </span>
+      )}
+      {alert > 0 && worst && (
+        <span className="flag flag--alert" data-alert={worst} role="img" aria-label={alertSay} title={alertSay} data-testid="group-flag-alert">
+          <CardGlyph name={ALERT_GLYPH[worst] ?? 'alert'} /><b>{count(alert)}</b>
+        </span>
+      )}
     </span>
   )
 }

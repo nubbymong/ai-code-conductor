@@ -961,6 +961,17 @@ button.cap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px
   .t-seg[aria-selected="true"], .t-btn, .t-search { border-color: var(--border-strong); }
 }
 
+/* ---------- a closed heading's flags (SessionGroupHeader, SessionSectionHeader) ---------- */
+/* Closed, a heading says how many of its cards need you, in amber, and how
+   many carry an alert, in the worst one's colour: red, or lime for a
+   Watchdog retry (mockup v7 .grp-flags, .flag). */
+.grp-flags { flex: none; display: inline-flex; align-items: center; gap: 4px; }
+.flag { display: inline-flex; align-items: center; gap: 3px; height: 16px; padding: 0 6px 0 5px; border-radius: 999px; font-size: 10px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
+.flag svg { display: block; width: 9px; height: 9px; }
+.flag--need { color: var(--need-ink); background-color: var(--need-fill); }
+.flag--alert { color: var(--status-danger); background-color: color-mix(in srgb, var(--status-danger) 18%, var(--chip)); }
+.flag--alert[data-alert="retry"] { color: var(--state-retry); background-color: color-mix(in srgb, var(--state-retry) 18%, var(--chip)); }
+
 /* ---------- Quick Start (sidebar/QuickStartPanel.tsx) ---------- */
 /* Its fold, its bolt, its label at 10px (the owner's "add quick header back
    in but smaller"; v7 R2b and the Accounts page draw it so) and its count,

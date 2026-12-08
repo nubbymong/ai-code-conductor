@@ -1,4 +1,5 @@
 import React from 'react'
+import { GroupFlagMarks, type GroupFlags } from './Badges'
 
 interface SessionGroupHeaderProps {
   /** Heading text: the group's name, or "Ungrouped" for the loose tail (#363). */
@@ -12,6 +13,9 @@ interface SessionGroupHeaderProps {
   expandLabel?: string
   closeAllTitle?: string
   testId?: string
+  /** What its cards say while it is closed: how many need you, how many
+   *  carry an alert (planning #567, mockup v7 .grp-flags). */
+  flags?: GroupFlags
 }
 
 export default function SessionGroupHeader({
@@ -22,7 +26,8 @@ export default function SessionGroupHeader({
   collapseLabel = 'Collapse group',
   expandLabel = 'Expand group',
   closeAllTitle = 'Close all sessions in group',
-  testId
+  testId,
+  flags
 }: SessionGroupHeaderProps) {
   return (
     <div className="flex items-center gap-1 py-1 px-1 rounded hover:bg-surface0/30 transition-colors group/sheader" data-testid={testId}>
@@ -38,6 +43,7 @@ export default function SessionGroupHeader({
         </svg>
       </button>
       <span className="grp-name text-[10px] leading-4 font-medium text-subtext1 truncate flex-1" data-testid="group-header-name">{name}</span>
+      {collapsed && flags && <GroupFlagMarks {...flags} />}
       <button
         onClick={onCloseAll}
         className="p-0.5 rounded hover:bg-surface1 text-overlay1 hover:text-red opacity-0 group-hover/sheader:opacity-100 transition-opacity focus-ring"

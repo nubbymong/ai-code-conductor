@@ -491,3 +491,18 @@ describe('Quick Start\'s rows clear theirs (planning #567, mockup v7\'s Quick St
     expect(rows).toEqual([])
   })
 })
+
+describe('a closed heading\'s flags clear 4.5:1 (planning #567, review finding 6)', () => {
+  const panel = (t: Theme): Rgb => hex(decl(t, '--surface-panel'))
+  it('the amber count that needs you, and an alert\'s count in red or lime, on their own fills over the panel', () => {
+    const rows: string[] = []
+    for (const t of BOTH) {
+      for (const sel of ['.flag--need', '.flag--alert', '.flag--alert[data-alert="retry"]']) {
+        const bg = solid(t, ruleValue(sel, 'background-color'), panel(t))
+        const r = contrast(solid(t, ruleValue(sel, 'color'), bg), bg)
+        if (r < TEXT) rows.push(`${t} ${sel}: ${r.toFixed(2)}`)
+      }
+    }
+    expect(rows).toEqual([])
+  })
+})

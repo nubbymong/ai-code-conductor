@@ -35,8 +35,8 @@ vi.mock('../../../src/renderer/stores/accountProfilesStore', () => {
 })
 
 const { default: SessionRow } = await import('../../../src/renderer/components/sidebar/SessionRow')
-const { cardStateOf, cardConnOf } = await import('../../../src/renderer/components/sidebar/cardState')
-const { harnessFit, splitModel, CARD_ALERTS } = await import('../../../src/renderer/components/sidebar/Badges')
+const { cardStateOf, cardConnOf, groupFlagsOf } = await import('../../../src/renderer/components/sidebar/cardState')
+const { harnessFit, splitModel, CARD_ALERTS, GroupFlagMarks } = await import('../../../src/renderer/components/sidebar/Badges')
 const { useSleepStore } = await import('../../../src/renderer/stores/sleepStore')
 const { useActiveStore } = await import('../../../src/renderer/stores/activeStore')
 const { useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
@@ -115,6 +115,49 @@ describe('one state at a time, the worst first (mockup v7 R.RANK)', () => {
     expect(cardConnOf({ sessionType: 'ssh', sshTmuxPersistent: true } as any)).toBe('tmux')
     expect(cardConnOf({ sessionType: 'ssh', remoteVia: 'helper' } as any)).toBe('helper')
     expect(cardConnOf({ sessionType: 'ssh', remoteVia: 'helper', sshConfig: { host: 'h', port: 22, username: 'u', remotePath: '~', dockerContainer: 'box' } } as any)).toBe('box')
+  })
+
+  it('SSH Persistent meant and not kept on its machine is its own mark (mockup v7 "unkept"; review finding 6)', () => {
+    const ssh = { host: 'h', port: 22, username: 'u', remotePath: '~' }
+    // Its machine does not keep it (the helper's hold), or the remote ran it outside tmux.
+    expect(cardConnOf({ sessionType: 'ssh', sshConfig: ssh, remoteNotKept: true } as any)).toBe('unkept')
+    expect(cardConnOf({ sessionType: 'ssh', sshConfig: ssh, sshTmuxPersistent: false } as any)).toBe('unkept')
+    // Not reported yet: plain SSH, so a tab that is starting never reads unkept.
+    expect(cardConnOf({ sessionType: 'ssh', sshConfig: ssh } as any)).toBe('ssh')
+    // Not meant to be kept (detachable off): plain SSH.
+    expect(cardConnOf({ sessionType: 'ssh', sshConfig: { ...ssh, detachable: false }, sshTmuxPersistent: false } as any)).toBe('ssh')
+    // Kept after all, or a container: those win.
+    expect(cardConnOf({ sessionType: 'ssh', sshConfig: ssh, remoteVia: 'helper', sshTmuxPersistent: false } as any)).toBe('helper')
+    expect(cardConnOf({ sessionType: 'ssh', sshConfig: { ...ssh, dockerContainer: 'box' }, remoteNotKept: true } as any)).toBe('box')
+    // Drawn: its own mark (a link cut through), the SSH word, and said in full.
+    render({ sessionType: 'ssh', sshConfig: ssh, remoteNotKept: true })
+    const pill = container.querySelector('[data-testid="card-state-pill"]') as HTMLElement
+    expect(pill.getAttribute('data-conn')).toBe('unkept')
+    expect(pill.getAttribute('aria-label')).toBe('SSH Persistent, not kept on its machine, idle')
+    expect(pill.querySelector('.st-word')!.textContent).toBe('SSH')
+    expect(pill.querySelector('.st-conn path:last-child')!.getAttribute('d')).toBe('M4 3l16 18')
+  })
+
+  it('a closed heading counts what its cards say: how many need you, how many carry an alert, the worst alert (review finding 6)', () => {
+    expect(groupFlagsOf(['idle', 'working'])).toEqual({ need: 0, alert: 0, worst: undefined })
+    expect(groupFlagsOf(['waiting', 'retry', 'waiting', 'disconnected', 'sleeping'])).toEqual({ need: 2, alert: 2, worst: 'disconnected' })
+    expect(groupFlagsOf(['retry', 'error', 'gaveup'])).toEqual({ need: 0, alert: 3, worst: 'error' })
+    expect(groupFlagsOf(['retry'])).toEqual({ need: 0, alert: 1, worst: 'retry' })
+    // Drawn: the amber count beats as the card's own mark does; the alert
+    // wears the worst one's mark and colour; nothing when none says anything.
+    act(() => root.render(<GroupFlagMarks need={2} alert={1} worst="retry" />))
+    const need = container.querySelector('[data-testid="group-flag-need"]') as HTMLElement
+    expect(need.className).toBe('flag flag--need tab-toast-beat')
+    expect(need.getAttribute('role')).toBe('img')
+    expect(need.getAttribute('aria-label')).toBe('2 need you')
+    expect(need.textContent).toBe('2')
+    const alert = container.querySelector('[data-testid="group-flag-alert"]') as HTMLElement
+    expect(alert.getAttribute('data-alert')).toBe('retry')
+    expect(alert.getAttribute('aria-label')).toBe('1 alert, Watchdog retry')
+    act(() => root.render(<GroupFlagMarks need={0} alert={0} />))
+    expect(container.querySelector('[data-testid="group-flags"]')).toBeNull()
+    expect(rule('.flag--need')).toContain('background-color: var(--need-fill)')
+    expect(rule('.flag--alert[data-alert="retry"]')).toContain('color: var(--state-retry)')
   })
 })
 

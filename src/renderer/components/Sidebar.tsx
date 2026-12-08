@@ -40,6 +40,8 @@ import GroupHeader from './sidebar/GroupHeader'
 import SessionSectionHeader from './sidebar/SessionSectionHeader'
 import SessionGroupHeader from './sidebar/SessionGroupHeader'
 import UngroupedSessionsHeader from './sidebar/UngroupedSessionsHeader'
+import { cardStateOf, groupFlagsOf } from './sidebar/cardState'
+import type { GroupFlags } from './sidebar/Badges'
 import UngroupedConfigsHeader from './sidebar/UngroupedConfigsHeader'
 import { runningConfigCounts, sessionInstanceOrdinals } from './sidebar/savedConfigsView'
 import AskConductorDock from './sidebar/AskConductorDock'
@@ -1128,6 +1130,15 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     return !!neighbour && store.reorderSessions(scopeIds, sessionId, neighbour, step < 0 ? 'before' : 'after')
   }
 
+  // planning #567 (mockup v7 tallyFrame): a closed heading says how many of
+  // the cards it holds need you and how many carry an alert, each as its card
+  // would say it. Asked only while the heading is closed.
+  const flagsOf = (list: readonly Session[]): GroupFlags => groupFlagsOf(list.map((s) => cardStateOf(s, {
+    needsAttention: !!s.needsAttention && !(activeSessionId === s.id && currentView === 'sessions'),
+    working: false,
+    asleep: false,
+  })))
+
   // Helper to render a session row with multi-select and keyboard nav
   const renderSessionRow = (session: Session) => {
     return (
@@ -1683,6 +1694,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             <SessionSectionHeader
               section={section}
               collapsed={sessionSectionCollapsed[section.id]}
+              flags={sessionSectionCollapsed[section.id] ? flagsOf([...sectionGroups.flatMap((g) => g.sessions), ...looseSessions]) : undefined}
               onToggleCollapse={() => setSessionSectionCollapsed((prev) => ({ ...prev, [section.id]: !prev[section.id] }))}
               onCloseAll={() => {
                 closeSessionBatch([
@@ -1698,6 +1710,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
                     <SessionGroupHeader
                       name={group.name}
                       collapsed={sessionGroupCollapsed[group.id]}
+                      flags={sessionGroupCollapsed[group.id] ? flagsOf(groupSessions) : undefined}
                       onToggleCollapse={() => setSessionGroupCollapsed((prev) => ({ ...prev, [group.id]: !prev[group.id] }))}
                       onCloseAll={() => { closeSessionBatch(groupSessions.map((s) => s.id)) }}
                     />
@@ -1715,6 +1728,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
                   <div className="mb-1">
                     <UngroupedSessionsHeader
                       collapsed={ungroupedSessionsCollapsed[section.id]}
+                      flags={ungroupedSessionsCollapsed[section.id] ? flagsOf(looseSessions) : undefined}
                       onToggleCollapse={() => toggleUngroupedSessionsCollapsed(section.id)}
                       onCloseAll={() => { closeSessionBatch(looseSessions.map((s) => s.id)) }}
                     />
@@ -1738,6 +1752,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             <SessionGroupHeader
               name={group.name}
               collapsed={sessionGroupCollapsed[group.id]}
+              flags={sessionGroupCollapsed[group.id] ? flagsOf(groupSessions) : undefined}
               onToggleCollapse={() => setSessionGroupCollapsed((prev) => ({ ...prev, [group.id]: !prev[group.id] }))}
               onCloseAll={() => { closeSessionBatch(groupSessions.map((s) => s.id)) }}
             />
@@ -1759,6 +1774,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           <div className="mb-1">
             <UngroupedSessionsHeader
               collapsed={ungroupedSessionsCollapsed['']}
+              flags={ungroupedSessionsCollapsed[''] ? flagsOf(unsectionedUngroupedSessions) : undefined}
               onToggleCollapse={() => toggleUngroupedSessionsCollapsed('')}
               onCloseAll={() => { closeSessionBatch(unsectionedUngroupedSessions.map((s) => s.id)) }}
             />

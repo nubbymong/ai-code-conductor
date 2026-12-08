@@ -5,8 +5,8 @@
  * rules.
  */
 import type { Session } from '../../stores/sessionStore'
-import type { CardConn, CardState } from './Badges'
-import { resolveTransportBadge } from './transportBadge'
+import { CARD_ALERTS, type CardConn, type CardState, type GroupFlags } from './Badges'
+import { configIsPersistent, resolveTransportBadge } from './transportBadge'
 
 /**
  * One state at a time, the worst first (mockup v7 R.RANK): an error, the
@@ -32,15 +32,35 @@ export function cardStateOf(
 
 /** Where the session runs, as the state pill marks it. A live card reads the
  *  remote's REPORTED wrap (sshTmuxPersistent) or the helper's hold, not the
- *  config's intent; a container is its own transport, before either. */
-export function cardConnOf(session: Pick<Session, 'sessionType' | 'sshConfig' | 'sshTmuxPersistent' | 'remoteVia'>): CardConn {
+ *  config's intent; a container is its own transport, before either. SSH
+ *  Persistent meant and not kept on its machine is its own mark (mockup v7
+ *  'unkept'): the helper said its machine does not keep it (remoteNotKept),
+ *  or the remote reported it runs outside tmux. Until the remote reports, a
+ *  tab is plain SSH, so one starting never reads unkept. */
+export function cardConnOf(session: Pick<Session, 'sessionType' | 'sshConfig' | 'sshTmuxPersistent' | 'remoteVia' | 'remoteNotKept'>): CardConn {
   const kind = resolveTransportBadge({
     isSsh: session.sessionType === 'ssh',
     ssh: session.sshConfig,
     persistent: session.sshTmuxPersistent === true || session.remoteVia === 'helper',
   })
   if (kind === 'container') return 'box'
-  if (kind === 'ssh') return 'ssh'
+  if (kind === 'ssh') return configIsPersistent(session.sshConfig) && (session.remoteNotKept === true || session.sshTmuxPersistent === false) ? 'unkept' : 'ssh'
   if (kind === 'persistent') return session.remoteVia === 'helper' ? 'helper' : 'tmux'
   return 'local'
+}
+
+/** The alerts, the worst first (mockup v7 R.worst). */
+const ALERT_RANK: readonly CardState[] = ['error', 'gaveup', 'disconnected', 'retry']
+
+/**
+ * What a closed heading says of the cards it holds (mockup v7 tallyFrame):
+ * how many need you, how many carry an alert, and the worst alert.
+ */
+export function groupFlagsOf(states: readonly CardState[]): GroupFlags {
+  const alerts = states.filter((s) => CARD_ALERTS.has(s))
+  return {
+    need: states.filter((s) => s === 'waiting').length,
+    alert: alerts.length,
+    worst: ALERT_RANK.find((s) => alerts.includes(s)),
+  }
 }
