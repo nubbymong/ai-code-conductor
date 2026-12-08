@@ -340,6 +340,10 @@ describe('a Codex sign-in tab', () => {
       // No email of a Codex account is known here: its own folder signed in is its own.
       expect(notices()[0]).toEqual({ kind: 'sign-in-ended', sessionId: id, did: MACHINE.did, profileId: FRESH, state: 'signed-in-here', provider: 'codex', exitCode: 0 })
       expect(done).toEqual([])
+      // Closing that tab names none either (L9n: a Claude account's sign-in tab
+      // close closes its window; this account has no tab of that kind).
+      forgetRemoteHelperTab(id)
+      expect(done).toEqual([])
     } finally {
       _resetRemoteSignInDoneForTest()
       forgetRemoteHelperTab(id)

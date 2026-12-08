@@ -218,6 +218,13 @@ const openTabs = new Map<string, RemoteHelperPty>()
  *  terminal over, out of openTabs) still has no SSH flow. A marked tab that
  *  started nothing is here too (its note is its terminal). */
 const startedThroughHelper = new Map<string, IPty>()
+/** Plan 2.1.3-beta.32 (L9.3): each sign-in tab of a Claude account (the default
+ *  provider's), by app session id, to the account it signs in, until the tab is
+ *  closed; a Restart keeps it. A tab that has ended stays here (it is kept,
+ *  with its reason). Its close, with no other sign-in tab of the account left,
+ *  closes the account's sign-in window (account-web/sign-in-link.ts): nothing
+ *  that window shows can finish once the CLI that would take its code is gone. */
+const signInTabs = new Map<string, string>()
 /** 2.1.3-beta.19: each SSH tab's last path this run, by app session id,
  *  until the tab is closed: `kept` through the helper until it is ended (an
  *  SSH Persistent tab's), `clock` through it with the away clock, `today`
@@ -348,6 +355,7 @@ export function forgetRemoteHelperTab(sessionId: string, restart = false): void 
   startedThroughHelper.delete(sessionId)
   heldAs.delete(sessionId)
   if (restart) return
+  closedSignInTab(sessionId)
   lastPath.delete(sessionId)
   todayTabs.delete(sessionId)
   restoredTabs.delete(sessionId)
@@ -359,6 +367,19 @@ export function forgetRemoteHelperTab(sessionId: string, restart = false): void 
   statusModels.delete(sessionId)
   promptsSeen.delete(sessionId)
   programRestarts.delete(sessionId)
+}
+
+/** A sign-in tab was closed (not restarted): its account's sign-in window goes
+ *  too, unless another sign-in tab of that account is still there (it may be
+ *  the one the window shows, or a kept one a Restart starts again). A tab
+ *  that ended signed in closed the window at its end already; this is then a
+ *  close of nothing. */
+function closedSignInTab(sessionId: string): void {
+  const profileId = signInTabs.get(sessionId)
+  if (profileId === undefined) return
+  signInTabs.delete(sessionId)
+  for (const other of signInTabs.values()) if (other === profileId) return
+  notifyRemoteSignInDone(profileId)
 }
 
 /** planning #498: the tabs whose next start follows a Restart of their CLI
@@ -1479,6 +1500,9 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
   d.log(`[remote-helper] ${sessionId}: the sign-in of ${profileId} on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}) through the session helper, session ${pty.sid}${route.anchored ? ', held by a connection kept open for it' : ''}`)
   openTabs.set(sessionId, pty)
   startedThroughHelper.set(sessionId, pty)
+  // Only a default-provider (Claude) account has a sign-in window to close.
+  if (via.provider) signInTabs.delete(sessionId)
+  else signInTabs.set(sessionId, profileId)
   noteHeldAs(sessionId, { anchored: route.anchored })
   if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, remoteHelperFlowState(sessionId))
   let over = false

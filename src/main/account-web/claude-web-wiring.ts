@@ -7,9 +7,10 @@
  *     artifacts window and its sign-in window (sign-in-link.ts, plan
  *     2.1.3-beta.32 L9.3) close, so nothing holding the session writes it
  *     back while it is wiped;
- *   - a sign-in on another machine that ended signed in closes the account's
- *     sign-in window, which showed that sign-in's pages (remote-sign-in-done.ts;
- *     plan 2.1.3-beta.32 L9: its tab closes itself then too);
+ *   - a sign-in on another machine that ended signed in, or whose tab was
+ *     closed, closes the account's sign-in window, which showed that sign-in's
+ *     pages (remote-sign-in-done.ts; plan 2.1.3-beta.32 L9: the tab closes
+ *     itself on a sign-in that ended signed in);
  *   - at start, each account's web session that has no record is wiped
  *     (sign-in.ts sweepUnrecordedClaudeWebSessions): the record store is read
  *     once without side effects, and only a partition folder this instance's

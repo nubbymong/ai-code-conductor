@@ -351,6 +351,8 @@ describe('a sign-in tab (3.1.4)', () => {
     expect(signInDone).toEqual([])
     expect(ssh.scripts().slice(-1)).toEqual(['accounts'])
     forgetRemoteHelperTab(id)
+    // The tab stayed (another account: it is reused), until it was closed: now it goes.
+    expect(signInDone).toEqual(['profile-personal'])
   })
 
   // Plan 2.1.3-beta.32 (D49): the notice carries the code the sign-in
@@ -387,6 +389,120 @@ describe('a sign-in tab (3.1.4)', () => {
       }
     })
   }
+
+  // Plan 2.1.3-beta.32, the L9 recheck's NIT 2: the account's sign-in window
+  // closed only when the sign-in ended 0 with the account signed in. A tab
+  // closed before that, or a kept one ("Not signed in", "Not read") closed
+  // later, left the window on the authorize or code page for a CLI that is
+  // gone. A close (the renderer's kill, then main's forgetRemoteHelperTab,
+  // not a Restart's) now closes it too, unless another sign-in tab of the
+  // account is still there; a Restart keeps it for the tab's next start.
+  // The tab is killed, then forgotten, as the renderer's kill reaches main
+  // (pty-handlers.ts: killPty, then forgetRemoteHelperTab). The kill ends the
+  // sign-in program, whose own end then reads the machine: each account's
+  // folder is empty here, so that read says "not signed in" and its end
+  // closes no window itself: a window closed below is the close's own.
+  const closed = async (id: string, pty: IPty): Promise<void> => {
+    pty.kill()
+    forgetRemoteHelperTab(id)
+    await until(() => notices().some((x) => x.kind === 'sign-in-ended' && x.sessionId === id))
+  }
+  describe('closing a sign-in tab closes the account\'s sign-in window (the L9 recheck\'s NIT 2)', () => {
+    // Tabs a test opened and has not closed: a failed assertion must not leave
+    // one live for the tests after it.
+    const live = new Map<string, IPty>()
+    const open = (id: string, extra: Record<string, unknown> = {}): IPty => {
+      const pty = start(id, extra)
+      live.set(id, pty)
+      return pty
+    }
+    afterEach(() => {
+      for (const [id, pty] of live) {
+        try { pty.kill() } catch { /* already ended */ }
+        forgetRemoteHelperTab(id)
+      }
+      live.clear()
+    })
+    it('a tab closed mid-sign-in: the window goes with it', async () => {
+      folders.delete('profile-personal')
+      const id = 'signin-close-live'
+      const pty = open(id, { profileId: 'profile-personal', remoteAccountSignIn: true })
+      await until(() => launchOf() !== null)
+      expect(signInDone).toEqual([])
+      await closed(id, pty)
+      expect(signInDone).toEqual(['profile-personal'])
+    })
+
+    it('a kept tab that ended without the account signed in: the window stays while it stays, and goes when it is closed', async () => {
+      folders.delete('profile-personal')
+      const id = 'signin-close-kept'
+      open(id, { profileId: 'profile-personal', remoteAccountSignIn: true })
+      await until(() => launchOf() !== null)
+      holder.exitChild(130)
+      await until(() => notices().some((x) => x.kind === 'sign-in-ended' && x.sessionId === id))
+      expect(notices().find((x) => x.sessionId === id)).toMatchObject({ state: 'not-signed-in', exitCode: 130 })
+      expect(signInDone).toEqual([])
+      forgetRemoteHelperTab(id)
+      expect(signInDone).toEqual(['profile-personal'])
+    })
+
+    it('a Restart is no close: the window stays through it, and goes when the tab started again is closed', async () => {
+      folders.delete('profile-personal')
+      const id = 'signin-close-restart'
+      const first = open(id, { profileId: 'profile-personal', remoteAccountSignIn: true })
+      await until(() => launchOf() !== null)
+      first.kill()
+      forgetRemoteHelperTab(id, true)
+      live.delete(id)
+      await until(() => notices().some((x) => x.kind === 'sign-in-ended' && x.sessionId === id))
+      expect(signInDone).toEqual([])
+      const again = open(id, { profileId: 'profile-personal', remoteAccountSignIn: true })
+      await until(() => launchOf() !== null)
+      expect(signInDone).toEqual([])
+      again.kill()
+      forgetRemoteHelperTab(id)
+      expect(signInDone).toEqual(['profile-personal'])
+      await until(() => notices().filter((x) => x.kind === 'sign-in-ended' && x.sessionId === id).length === 2)
+    })
+
+    it('two sign-in tabs of one account: the window stays until the last is closed', async () => {
+      folders.delete('profile-personal')
+      const a = 'signin-close-two-a'
+      const b = 'signin-close-two-b'
+      const ptyA = open(a, { profileId: 'profile-personal', remoteAccountSignIn: true })
+      await until(() => launchOf() !== null)
+      const ptyB = open(b, { profileId: 'profile-personal', remoteAccountSignIn: true })
+      await until(() => launchOf() !== null)
+      await closed(a, ptyA)
+      expect(signInDone).toEqual([])
+      await closed(b, ptyB)
+      expect(signInDone).toEqual(['profile-personal'])
+    })
+
+    it('another account\'s sign-in tab closed names only its own account', async () => {
+      folders.delete('profile-personal')
+      folders.delete('profile-side')
+      const a = 'signin-close-own-a'
+      const b = 'signin-close-own-b'
+      const ptyA = open(a, { profileId: 'profile-personal', remoteAccountSignIn: true })
+      await until(() => launchOf() !== null)
+      const ptyB = open(b, { profileId: 'profile-side', remoteAccountSignIn: true })
+      await until(() => launchOf() !== null)
+      await closed(a, ptyA)
+      expect(signInDone).toEqual(['profile-personal'])
+      await closed(b, ptyB)
+      expect(signInDone).toEqual(['profile-personal', 'profile-side'])
+    })
+
+    it('a tab that is no sign-in tab names no window when it is closed', async () => {
+      const id = 'plain-tab-close'
+      const pty = open(id, { profileId: 'profile-personal' })
+      await until(() => launchOf() !== null)
+      pty.kill()
+      forgetRemoteHelperTab(id)
+      expect(signInDone).toEqual([])
+    })
+  })
 
   // planning #489's review (MAJOR): on a machine whose logind ends a login's
   // processes (KillUserProcesses yes), the one-shot hold's holder is gone 10 s

@@ -263,8 +263,8 @@ export function openSignInLink(profileId: string, url: unknown, opts: SignInLink
 /**
  * Destroy the account's sign-in window: its web session is being cleared
  * (claude-web-wiring.ts), or its sign-in on another machine ended signed in
- * (remote-sign-in-done.ts), so it has nothing left to show. destroy(), not
- * close(): a page cannot veto it. Idempotent.
+ * or had its tab closed (remote-sign-in-done.ts), so it has nothing left to
+ * show. destroy(), not close(): a page cannot veto it. Idempotent.
  */
 export function closeSignInLinkWindow(profileId: string): void {
   const w = windows.get(profileId)
