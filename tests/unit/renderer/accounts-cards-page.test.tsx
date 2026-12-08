@@ -18,7 +18,12 @@
 //     Sign in on another machine by D54's table (each action's test is red
 //     with that action missing);
 //  8. Add account and the view editor without their sentences.
-// And no sentence anywhere on the page or the bar (no-sentence-harness.ts).
+// And no sentence anywhere on the page or the bar (no-sentence-harness.ts),
+// in every state a beta.31 row the mockup does not draw said one in (review
+// F3, second round): a name or colour changed in two places, a sign-in on
+// another account, a Reviews row, this computer's own sign-in signed out, an
+// old sign-in left, a blocked account, one that cannot be checked, the SSO
+// browser note, and every account of the trouble seed.
 //
 // The real widths are the e2e spec's (tests/e2e/accounts-page.spec.ts): jsdom
 // lays nothing out, so here a card's classes are the layout's constants.
@@ -33,10 +38,11 @@ import { ACCOUNTS_CONTAINER, CARD_GRID, CARD_PAD, CARD_SPARK, CARD_TRACKS } from
 import type { AccountRunningSession, AccountView as SavedView } from '../../../src/shared/account-views'
 import type { HostAccountSignIn, HostMachineAccounts } from '../../../src/shared/host-accounts'
 import type { RemoteMachineView } from '../../../src/shared/remote-machines'
+import type { AccountView as RegistryAccount } from '../../../src/shared/providers'
 import { PROVIDER_NAMES } from '../../../src/renderer/provider-names'
 import { TabOnScreen } from '../../../src/renderer/stores/paneOcclusionStore'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
-import { DAY, DEC, HOUR, MIN, NOW, on, ownerSeed, pid, profileKey, registryKey, rid, session, weekly, type Seed } from './fixtures/accounts-page-seeds'
+import { DAY, DEC, HOUR, MIN, NOW, REGISTRY, on, ownerSeed, pid, profileKey, registryKey, rid, session, troubleSeed, weekly, type Seed } from './fixtures/accounts-page-seeds'
 import { sentencesIn, wordsOf } from './no-sentence-harness'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -179,6 +185,24 @@ function dataOf(s: Seed): string[] {
   const machines = machinesData().machines.map((m) => m.label)
   return [...names, ...machines, 'Build', 'b***@example.com', 'Ultra', 'Max 5x', 'Pro', 'Team', 'Free', 'Plus', 'claude.ai', 'chatgpt.com', ...Object.values(PROVIDER_NAMES)]
 }
+
+/** dataOf, with every registry account's name and e-mail too (the trouble
+ *  seed's Metered and Fresh), and what a test adds. */
+function dataWith(s: Seed, more: string[] = []): string[] {
+  const registry = (s.accounts?.accounts ?? []).map((a) => a.providerLabel ?? '')
+  const names = (s.accounts?.identities ?? []).map((i) => i.friendlyName ?? '')
+  return [...dataOf(s), ...registry, ...names, ...more]
+}
+
+/** A seed with the registry's Build changed, on the All context, the bar
+ *  closed. */
+function withBuild(s: Seed, over: Partial<RegistryAccount>): Seed {
+  const accounts = s.accounts!.accounts.map((a) => (a.id === rid(1) ? { ...a, ...over } : a))
+  return { ...s, initialOpen: null, context: { kind: 'all' }, accounts: { ...s.accounts!, accounts } }
+}
+/** This computer's own sign-in (2.1.1-beta.2's), as the legacy connectivity
+ *  left it for a stable user arriving now. */
+const EXTERNAL: Partial<RegistryAccount> = { external: true, unverified: true, authMethod: 'external', identityAssurance: 'realm-only', isProviderDefault: true }
 
 describe('change 1: no overview tiles and no graphs', () => {
   it('the page opens on the contexts and the groups, with no tile, no tile chart and no tile column', async () => {
@@ -493,6 +517,22 @@ describe('change 7: the Machines row (#540, D37, D54)', () => {
     expect(menuItem('sign-in', NOT_SIGNED)).toBeNull()
   })
 
+  it('used on a machine but signed in nowhere: "0 signed in", never "None" over a list, and the list opens on it (review F3, second round)', async () => {
+    const s = seed({ machines: machinesData() })
+    const clientC = profileKey('cl1entc')
+    const sessions = new Map<string, AccountRunningSession[]>([[clientC, [{ key: 'c#0', sessionId: 'c#0', providerId: 'claude', accountId: pid('cl1entc'), title: 'notes', from: 'tab' }]]])
+    await draw({ ...s, sessions })
+    // Client C: its sign-in here has run out, no machine read names it, and
+    // a session runs on it here: its one row is This computer, in use.
+    await click(card(clientC))
+    expect(one('accounts-machines-count')?.textContent).toBe('0 signed in')
+    const toggle = one('accounts-machines-toggle') as HTMLButtonElement
+    expect(toggle.disabled).toBe(false)
+    expect(toggle.querySelector('svg')).not.toBeNull()
+    await click(toggle)
+    expect(all('accounts-machine-row').map((r) => [r.dataset.kind, one('accounts-machine-name', r)?.textContent, one('accounts-machine-end', r)?.textContent])).toEqual([['here', 'This computer', '1 session']])
+  })
+
   it('remote sessions off: the menu is there and greyed; signed in nowhere: "None", nothing to open', async () => {
     await draw(seed({ machines: machinesData({ switchOn: false }) }))
     await click(card(RESEARCH))
@@ -589,6 +629,57 @@ describe('no sentence on the page or in the bar (planning #565)', () => {
     expect(sentencesIn(one('accounts-bar')!, dataOf(s))).toEqual([])
   })
 
+  it('the beta.31 rows the mockup does not draw, in each state that said a sentence (review F3, second round)', async () => {
+    const s = seed()
+    const work = s.accounts!.accounts.find((a) => a.legacyId === pid('w0rk'))!
+    const conflict = (field: 'friendlyName' | 'colourKey', registryValue: string, legacyValue: string) =>
+      ({ identityId: work.identityId, field, providerId: work.providerId, legacyId: pid('w0rk'), registryValue, legacyValue, detectedAt: NOW })
+    // A name and a colour changed in two places: the page's banners.
+    await draw({ ...s, accounts: { ...s.accounts!, conflicts: [conflict('friendlyName', 'Work', 'Day job'), conflict('colourKey', 'mauve', 'rose')] } })
+    expect(all(`identity-conflict-${work.identityId}-friendlyName-state`).map((e) => e.firstElementChild?.textContent)).toEqual(['Name differs'])
+    expect(sentencesIn(one('accounts-scroll')!, dataWith(s, ['Day job']))).toEqual([])
+    // Work signed in on another account than its label's, and unable to run
+    // reviews: its bar.
+    const auth = { ...s.profiles.auth, [pid('w0rk')]: { ...s.profiles.auth[pid('w0rk')], identityMismatch: true, accountEmail: 'w***@example.com', oauthEmail: 'x***@example.org' } }
+    const accounts = s.accounts!.accounts.map((a) => (a.id === work.id ? { ...a, reviewRefusal: { reason: 'unknown' as const, message: 'x' } } : a))
+    await draw({ ...s, profiles: { ...s.profiles, auth }, accounts: { ...s.accounts!, accounts } })
+    await click(card(WORK))
+    expect(one('accounts-mismatch')?.textContent).toBe('Other account')
+    expect(one('accounts-mismatch')?.title).toBe('Labelled w***@example.com but signed in as x***@example.org.')
+    expect(one('accounts-reviews')?.textContent).toBe('Cannot run reviews')
+    expect(sentencesIn(one('accounts-bar')!, dataWith(s, ['x***@example.org']))).toEqual([])
+    // The registry's Build in each state its rows said a sentence in.
+    const states: ReadonlyArray<readonly [string, Partial<RegistryAccount>]> = [
+      ['its own sign-in on this computer, signed out', { ...EXTERNAL, lastKnownAuthState: 'signed-out' }],
+      ['an old sign-in kept', { oldSignInLeft: 'kept' }],
+      ['an old sign-in not removed', { oldSignInLeft: 'failed' }],
+      ['an old sign-in its provider cannot sign out yet', { oldSignInLeft: 'unavailable' }],
+      ['blocked', { operationalState: 'blocked' }],
+      ['cannot be checked here', { lastKnownAuthState: 'unsupported' }],
+    ]
+    for (const [what, over] of states) {
+      await draw(withBuild(s, over))
+      await click(card(BUILD))
+      expect(sentencesIn(one('accounts-bar')!, dataWith(s)), what).toEqual([])
+    }
+    // The SSO browser beside the flow.
+    await draw({ ...s, profiles: { ...s.profiles, cliAuthMethod: { ...s.profiles.cliAuthMethod, [pid('w0rk')]: 'sso' } } }, fakeActions({ detectBrowsers: vi.fn(async () => ['edge', 'chrome'] as const) }))
+    await click(card(WORK))
+    await click(one('accounts-auth-method-change'))
+    expect(one('accounts-auth-browser-note')?.textContent).toBeTruthy()
+    expect(sentencesIn(one('accounts-bar')!, dataWith(s))).toEqual([])
+    // Every account of the trouble seed: the page, and each one's bar.
+    const t: Seed = { ...troubleSeed(), initialOpen: null, context: { kind: 'all' } }
+    await draw(t)
+    expect(sentencesIn(one('accounts-scroll')!, dataWith(t))).toEqual([])
+    const keys = cards().map((c) => c.dataset.accountKey!)
+    expect(keys).toHaveLength(10)
+    for (const key of keys) {
+      await click(card(key))
+      expect(sentencesIn(one('accounts-bar')!, dataWith(t)), key).toEqual([])
+    }
+  })
+
   it('Add account and a new view', async () => {
     const s = seed()
     await draw(s)
@@ -660,6 +751,31 @@ describe('the mockup\u2019s pieces: the usage mark, the role, the sign-in button
     }
   })
 
+  it('a registry account waiting on a sign-in: the button only where the app may sign it in again; this computer\u2019s own sign-in and a blocked one keep their dot, and their bar offers no Sign in again (review F2c, second round)', async () => {
+    const actions = fakeActions()
+    // The trouble seed's Build: added in the app, signed out.
+    await draw(withBuild(troubleSeed(), {}), actions)
+    const managed = one('accounts-card-sign-in', card(BUILD)!)!
+    expect(managed.dataset.need).toBe('true')
+    await click(one('accounts-card-sign-in-now', managed))
+    expect(actions.signInAgain).toHaveBeenCalledWith({ providerId: REGISTRY, id: rid(1), source: 'registry' }, null)
+    await click(card(BUILD))
+    expect(one('accounts-signin-action')).not.toBeNull()
+    const kept: ReadonlyArray<readonly [string, Partial<RegistryAccount>]> = [['this computer\u2019s own sign-in', EXTERNAL], ['blocked', { operationalState: 'blocked' }]]
+    for (const [what, over] of kept) {
+      await draw(withBuild(troubleSeed(), over))
+      const cell = one('accounts-card-sign-in', card(BUILD)!)!
+      expect(card(BUILD)!.dataset.state, what).toBe('sign-in')
+      expect(cell.dataset.need, what).toBe('false')
+      expect(one('accounts-card-sign-in-now', cell), what).toBeNull()
+      expect(one('accounts-signin-dot', cell), what).not.toBeNull()
+      await click(card(BUILD))
+      expect(one('accounts-signin-action'), what).toBeNull()
+      expect(one('accounts-signed-out')?.textContent, what).toBe('Signed out')
+      expect(one('accounts-sign-in-again'), what).toBeNull()
+    }
+  })
+
   it('Add account: each provider\u2019s button carries its harness pill\u2019s logo, then its name; the one chosen raised', async () => {
     await draw(seed())
     await click(one('accounts-add'))
@@ -675,6 +791,9 @@ describe('the mockup\u2019s pieces: the usage mark, the role, the sign-in button
     const other = buttons.find((b) => b.getAttribute('aria-checked') === 'false')!
     expect(chosen.style.background).toBe('var(--surface-overlay)')
     expect(other.style.background).toBe('var(--surface-sunken)')
+    // The mockup's `.segc.on` is raised by the app's top highlight (review F5).
+    expect(chosen.style.boxShadow).toBe('var(--highlight-inset)')
+    expect(other.style.boxShadow).toBe('')
     expect(one('accounts-add-provider-pill', other)!.style.opacity).toBe('0.6')
   })
 })

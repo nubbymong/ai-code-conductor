@@ -56,6 +56,8 @@ const duplicateNote = (account: string | null) =>
   `Both are signed in to ${account ?? 'one account'}, so each renewal in one spends the other’s sign-in. Sign this profile in as its own account.`
 const wrongAccountNote = (labelledAs: string | null) =>
   labelledAs ? `Sign it in again as ${labelledAs}, the account it is labelled with.` : 'Sign it in again as the account it is labelled with.'
+/** A duplicate's button says "Sign in again" (planning #565: one to three
+ *  words); what it does for a duplicate is its hover. */
 const DUPLICATE_ACTION = 'Sign in as its own account'
 
 /** nubbymong/aicc_planning#509: while a line counts down to a rate limit's
@@ -247,7 +249,7 @@ export function creditsText(c: NonNullable<AccountUsage['credits']>): string {
  *   gives the day when it is known;
  * - otherwise no sign-in is stored.
  */
-export function signInWhy(row: AccountUsage, auth: ProfileAuthInfo | undefined, now: number, nameOf?: (profileId: string) => string | undefined): { reason: string; note: string; action: string } {
+export function signInWhy(row: AccountUsage, auth: ProfileAuthInfo | undefined, now: number, nameOf?: (profileId: string) => string | undefined): { reason: string; note: string; action: string; actionTitle?: string } {
   const problem: UsageSignInProblem | null = usageSignInProblem(row.signInProblem)
   if (row.detail === USAGE_DETAIL_DUPLICATE) {
     const ids = problem?.kind === 'duplicate' ? problem.profileIds : []
@@ -258,7 +260,8 @@ export function signInWhy(row: AccountUsage, auth: ProfileAuthInfo | undefined, 
     return {
       reason: `Signed in to the same account as ${who}`,
       note: duplicateNote(problem?.kind === 'duplicate' ? problem.account : null),
-      action: DUPLICATE_ACTION,
+      action: 'Sign in again',
+      actionTitle: DUPLICATE_ACTION,
     }
   }
   if (row.detail === USAGE_DETAIL_WRONG_ACCOUNT) {

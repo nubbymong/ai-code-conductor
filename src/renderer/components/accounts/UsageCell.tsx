@@ -27,6 +27,7 @@ import {
   USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_NO_READING, USAGE_DETAIL_WRONG_ACCOUNT, usageSignInProblem, type UsageBucket, type UsageSignInProblem,
 } from '../../../shared/usage-types'
 import { mainWindow, usedNow, usedUpWindow } from '../../utils/accountUsageGrid'
+import { canOfferSignInAgain } from '../../stores/providerAccountsStore'
 import { ragFor, type RagState } from '../usage-dots'
 import { WINDOW_COLS, WINDOW_USED_COLS } from './layout'
 import { calendarDays, shortDate } from './ledger'
@@ -170,6 +171,9 @@ export function hoursToReset(bucket: Pick<UsageBucket, 'resetsAt'>, now: number)
  *  the figure is an estimate, "~36% used". `bold`: the window room is
  *  measured by (its label in the primary colour). */
 function WindowLine({ bucket, now, bold, usedUp, approx }: { bucket: UsageBucket; now: number; bold: boolean; usedUp: boolean; approx: boolean }) {
+  // A per-model window (Fable, Opus) is secondary (#564): beta.31's small,
+  // quiet label; the account-wide windows keep theirs.
+  const small = isModelBucket(bucket)
   const used = usedNow(bucket, now)
   const hours = hoursToReset(bucket, now)
   const exact = resetTitle(bucket, now, usedUp)
@@ -178,10 +182,11 @@ function WindowLine({ bucket, now, bold, usedUp, approx }: { bucket: UsageBucket
   return (
     <div className={`grid ${WINDOW_COLS} gap-x-3 items-center h-7`} data-testid="accounts-window">
       <span
-        className="text-[12px] leading-5 truncate"
-        style={{ color: bold ? 'var(--text-primary)' : 'var(--text-secondary)' }}
+        className={`${small ? 'text-[11px]' : 'text-[12px]'} leading-5 truncate`}
+        style={{ color: bold ? 'var(--text-primary)' : small ? MUTED : 'var(--text-secondary)' }}
         onMouseEnter={titleWhenCut(bucket.label)}
         data-testid="accounts-window-label"
+        data-model={small ? 'true' : 'false'}
       >
         {bucket.label}
       </span>
@@ -237,10 +242,10 @@ export function creditsCount(text: string): string {
 /** In place of meters while an account must sign in again: the one button
  *  that fixes it. The reason is the Sign-in cell's to say, and how old its
  *  last reading is the Usage heading's (usageAside). */
-function SignInInstead({ action, onClick }: { action: string; onClick: () => void }) {
+function SignInInstead({ action, onClick, title }: { action: string; onClick: () => void; title?: string }) {
   return (
     <div className="flex items-center gap-3 h-5" data-testid="accounts-signin-action">
-      <LineButton onClick={onClick}>{action}</LineButton>
+      <LineButton onClick={onClick} title={title}>{action}</LineButton>
     </div>
   )
 }
@@ -305,7 +310,7 @@ function profileParts(p: UsageCellProps): UsageParts {
     const problem = usageSignInProblem(row.signInProblem)
     return {
       ...NONE,
-      body: <SignInInstead action={why.action} onClick={() => onSignInAgain(item.account, problem)} />,
+      body: <SignInInstead action={why.action} title={why.actionTitle} onClick={() => onSignInAgain(item.account, problem)} />,
       signInNote: adds ? { word: row.detail === USAGE_DETAIL_DUPLICATE ? SAME_ACCOUNT_WORD : OTHER_ACCOUNT_WORD, note: why.note } : null,
     }
   }
@@ -350,6 +355,11 @@ function registryParts(p: UsageCellProps): UsageParts {
   if (state === 'parked') return { ...NONE, body: <Instead why={INACTIVE_USAGE_LINE} testId="accounts-parked">{INACTIVE_USAGE_WORD}</Instead> }
   if (state === 'pending' || (reading && !view)) return { ...NONE, body: <MetersPending /> }
   if (state === 'sign-in') {
+    // Only where the app may sign it in again (the CLI layer's own rule):
+    // this computer's own sign-in (its CLI signs it in) and a blocked
+    // account (confirmed first) say they are signed out, with no button
+    // main would refuse.
+    if (item.registry && !canOfferSignInAgain(item.registry)) return { ...NONE, body: <Instead testId="accounts-signed-out">{FIGURE_SIGNED_OUT}</Instead> }
     return { ...NONE, body: <SignInInstead action="Sign in again" onClick={() => onSignInAgain(item.account)} /> }
   }
   const ok = view && view.status === 'ok' && view.buckets.length > 0 ? view : null

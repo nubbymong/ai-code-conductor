@@ -290,7 +290,9 @@ describe('a registry account\'s actions', () => {
     expect(api.providerAccounts.setReviewerDefault).toHaveBeenCalledWith({ providerId: REGISTRY, accountId: rid(1) })
     const checked = await A().checkSignIn(registry(1))
     expect(api.providerAccounts.refreshStatus).toHaveBeenCalledWith(rid(1))
-    expect(checked.ok && checked.note).toBeTruthy()
+    // Review F3 (second round): the answer in a few words, the store's
+    // sentence its hover.
+    expect(checked).toEqual({ ok: true, note: 'Checked: signed in', title: 'Checked just now: signed in.', checked: 'signed-in' })
     await A().signOut(registry(1))
     expect(api.providerAccounts.logout).toHaveBeenCalledWith({ accountId: rid(1) })
   })

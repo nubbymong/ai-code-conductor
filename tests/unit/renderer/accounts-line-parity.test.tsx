@@ -197,17 +197,22 @@ describe('why an account cannot run code reviews', () => {
       ...s,
       accounts: { ...s.accounts!, accounts: s.accounts!.accounts.map((a) => (a.legacyId === pid('w0rk') ? { ...a, reviewRefusal: { reason: 'platform', message: 'Reviews need a separate home.' } } : a)) },
     })
+    // Review F3 (second round): the state in the Feature Guide's three
+    // words; why is its hover.
     await draw({ ...refuse(ownerSeed()), platform: 'darwin' })
-    expect(one('accounts-reviews', rowOf(profileKey('w0rk')))!.textContent).toBe('Can’t run Claude reviews on macOS.')
+    expect(one('accounts-reviews', rowOf(profileKey('w0rk')))!.textContent).toBe('Cannot run reviews')
+    expect(one('accounts-reviews', rowOf(profileKey('w0rk')))!.title).toBe('Can’t run Claude reviews on macOS.')
     await draw(refuse(ownerSeed()))
-    expect(one('accounts-reviews', rowOf(profileKey('w0rk')))!.textContent).toBe('Reviews need a separate home.')
+    expect(one('accounts-reviews', rowOf(profileKey('w0rk')))!.textContent).toBe('Cannot run reviews')
+    expect(one('accounts-reviews', rowOf(profileKey('w0rk')))!.title).toBe('Reviews need a separate home.')
   })
 
   it('a Claude Code account the app could not ask: says so; an account that can review has no Reviews row', async () => {
     const s = ownerSeed()
     const accounts = s.accounts!.accounts.map((a) => (a.legacyId === pid('w0rk') ? { ...a, reviewRefusal: { reason: 'unknown', message: 'x' } } : a))
     await draw({ ...s, accounts: { ...s.accounts!, accounts } })
-    expect(one('accounts-reviews', rowOf(profileKey('w0rk')))!.textContent).toBe('Can’t check whether this account can run reviews right now.')
+    expect(one('accounts-reviews', rowOf(profileKey('w0rk')))!.textContent).toBe('Cannot run reviews')
+    expect(one('accounts-reviews', rowOf(profileKey('w0rk')))!.title).toBe('Can’t check whether this account can run reviews right now.')
     await draw({ ...ownerSeed(), initialOpen: profileKey('stud10') })
     expect(one('accounts-reviews-row', rowOf(profileKey('stud10')))).toBeNull()
   })
@@ -216,12 +221,14 @@ describe('why an account cannot run code reviews', () => {
     await draw(withRegistry(ownerSeed(), 1, { external: true, unverified: true, authMethod: 'external', identityAssurance: 'realm-only' }))
     const row = rowOf(registryKey(1))
     expect(one('accounts-roles', row)!.textContent).toContain('Confirm each launch')
-    expect(one('accounts-reviews', row)!.textContent).toBe(noBreakHyphens("Cannot run reviews: you confirm each launch on this computer's own sign-in, and a review has no one to confirm it."))
+    expect(one('accounts-reviews', row)!.textContent).toBe('Cannot run reviews')
+    expect(one('accounts-reviews', row)!.title).toBe("Cannot run reviews: you confirm each launch on this computer's own sign-in, and a review has no one to confirm it.")
   })
 
   it('an unverified Codex sign-in says it the same way', async () => {
     await draw(withRegistry(ownerSeed(), 1, { unverified: true, identityAssurance: 'realm-only' }))
-    expect(one('accounts-reviews', rowOf(registryKey(1)))!.textContent).toBe(noBreakHyphens('Cannot run reviews: you confirm each launch on an unverified sign-in, and a review has no one to confirm it.'))
+    expect(one('accounts-reviews', rowOf(registryKey(1)))!.textContent).toBe('Cannot run reviews')
+    expect(one('accounts-reviews', rowOf(registryKey(1)))!.title).toBe('Cannot run reviews: you confirm each launch on an unverified sign-in, and a review has no one to confirm it.')
   })
 })
 
@@ -290,7 +297,14 @@ describe('a name or colour changed in two places', () => {
     const conflict = { identityId: acct.identityId, field: 'friendlyName' as const, providerId: 'claude' as const, legacyId: pid('w0rk'), registryValue: 'Work', legacyValue: 'Day job', detectedAt: NOW }
     const actions = await draw({ ...s, accounts: { ...s.accounts!, conflicts: [conflict] } })
     const banner = one(`identity-conflict-${acct.identityId}-friendlyName`)!
-    expect(banner.textContent).toContain('An account’s name was changed both here and in Claude Code. This app has “Work”; Claude Code has “Day job”.')
+    // Review F3 (second round): the state in two words, this app's value
+    // then the provider's as data, the sentence the hover.
+    const state = one(`identity-conflict-${acct.identityId}-friendlyName-state`)!
+    expect(state.textContent).toBe('Name differs“Work”·“Day job”')
+    expect(one(`identity-conflict-${acct.identityId}-friendlyName-registry`)!.textContent).toBe('“Work”')
+    expect(one(`identity-conflict-${acct.identityId}-friendlyName-legacy`)!.textContent).toBe('“Day job”')
+    expect(state.title).toBe('An account’s name was changed both here and in Claude Code. This app has “Work”; Claude Code has “Day job”.')
+    expect(banner.textContent).not.toContain('was changed')
     expect(banner.getAttribute('role')).toBe('status')
     await click(one(`identity-conflict-${acct.identityId}-friendlyName-keep-legacy`))
     expect(actions.resolveConflict).toHaveBeenCalledWith(conflict, 'legacy')
@@ -302,9 +316,18 @@ describe('a name or colour changed in two places', () => {
     const conflict = { identityId: acct.identityId, field: 'colourKey' as const, providerId: 'claude' as const, legacyId: pid('w0rk'), registryValue: 'mauve', legacyValue: 'rose', detectedAt: NOW }
     const resolveConflict = vi.fn(async (): Promise<ActionResult> => ({ ok: false, message: 'The account list changed; try again.' }))
     await draw({ ...s, accounts: { ...s.accounts!, conflicts: [conflict] } }, fakeActions({ resolveConflict }))
+    const state = one(`identity-conflict-${acct.identityId}-colourKey-state`)!
+    expect(state.textContent).toBe('Colour differs·')
+    expect(one(`identity-conflict-${acct.identityId}-colourKey-registry`)!.querySelector('[aria-label="mauve"]')).not.toBeNull()
+    expect(one(`identity-conflict-${acct.identityId}-colourKey-legacy`)!.querySelector('[aria-label="rose"]')).not.toBeNull()
+    expect(state.title).toBe('An account’s colour was changed both here and in Claude Code. This app has mauve; Claude Code has rose.')
     await click(one(`identity-conflict-${acct.identityId}-colourKey-keep-registry`))
     expect(resolveConflict).toHaveBeenCalledWith(conflict, 'registry')
-    expect(one(`identity-conflict-${acct.identityId}-colourKey-error`)!.textContent).toBe('The account list changed; try again.')
+    // Main's own words: data (D57), whole in its hover.
+    const error = one(`identity-conflict-${acct.identityId}-colourKey-error`)!
+    expect(error.textContent).toBe('The account list changed; try again.')
+    expect(error.hasAttribute('data-reason')).toBe(true)
+    expect(error.title).toBe('The account list changed; try again.')
   })
 })
 
@@ -459,12 +482,15 @@ describe('the SSO browser, beside the flow', () => {
 
 describe("a Codex account's sign-in, as its Settings row said it", () => {
   it("Check sign-in shows main's answer on the line", async () => {
-    const checkSignIn = vi.fn(async (): Promise<ActionResult> => ({ ok: true, note: 'Checked just now: signed in.' }))
+    // The answer as the page's action gives it (accounts-row-actions.test.tsx):
+    // a state in a few words, the store's sentence its hover.
+    const checkSignIn = vi.fn(async (): Promise<ActionResult> => ({ ok: true, note: 'Checked: signed in', title: 'Checked just now: signed in.' }))
     await draw(withRegistry(ownerSeed(), 1, {}), fakeActions({ checkSignIn }))
     const row = rowOf(registryKey(1))
     await click(one('accounts-check-sign-in', row))
     expect(checkSignIn).toHaveBeenCalledWith(rk(1))
-    expect(one('accounts-row-message-text', row)!.textContent).toBe('Checked just now: signed in.')
+    expect(one('accounts-row-message-text', row)!.textContent).toBe('Checked: signed in')
+    expect(one('accounts-row-message-text', row)!.title).toBe('Checked just now: signed in.')
     expect(one('accounts-row-message', row)!.getAttribute('role')).toBe('status')
   })
 
@@ -476,15 +502,24 @@ describe("a Codex account's sign-in, as its Settings row said it", () => {
   it("this computer's own sign-in, signed out: how to sign it in again, and that it is being retired, with Add account", async () => {
     const actions = await draw(withRegistry(ownerSeed(), 1, { external: true, unverified: true, authMethod: 'external', identityAssurance: 'realm-only', lastKnownAuthState: 'signed-out' }))
     const row = rowOf(registryKey(1))
-    expect(one('accounts-external-hint', row)!.textContent).toBe(noBreakHyphens('Run codex login in a terminal, then Check sign-in.'))
-    expect(one('accounts-external-retiring', row)!.textContent).toBe(noBreakHyphens('This sign-in is being retired: add a Codex account, make it the default, then make this one inactive and archive it.'))
+    // Review F3 (second round): a state in a word or two; the store's
+    // sentence, which says what to do, is its hover.
+    expect(one('accounts-external-hint', row)!.textContent).toBe('Sign in via CLI')
+    expect(one('accounts-external-hint', row)!.title).toBe('Run codex login in a terminal, then Check sign-in.')
+    expect(one('accounts-external-retiring', row)!.textContent).toBe('Being retired')
+    expect(one('accounts-external-retiring', row)!.title).toBe('This sign-in is being retired: add a Codex account, make it the default, then make this one inactive and archive it.')
     await click(one('accounts-external-retiring-add', row))
     expect(actions.addAccount).toHaveBeenCalledWith('codex')
   })
 
   it('an old sign-in left behind says why and what removes it', async () => {
     await draw(withRegistry(ownerSeed(), 1, { oldSignInLeft: 'failed' }))
-    expect(one('accounts-old-sign-in', rowOf(registryKey(1)))!.textContent).toBe(noBreakHyphens('Removing it did not finish. Check sign-in tries again.'))
+    const row = rowOf(registryKey(1))
+    expect(one('accounts-old-sign-in', row)!.textContent).toBe(noBreakHyphens('Old sign-in left'))
+    expect(one('accounts-old-sign-in', row)!.title).toBe('Removing it did not finish. Check sign-in tries again.')
+    // The bar's Sign-in line: the state, the store's words its hover.
+    expect(one('accounts-bar-signin-text', row)!.textContent).toBe('Needs attention')
+    expect(one('accounts-bar-signin-text', row)!.title).toBe('Needs attention: the old sign-in was not removed')
   })
 
   it('a blocked account offers This is still my account in place of Check sign-in', async () => {
@@ -495,6 +530,10 @@ describe("a Codex account's sign-in, as its Settings row said it", () => {
     // by is its hover.
     expect(one('accounts-reconcile', row)!.textContent).toBe('Still my account')
     expect(one('accounts-reconcile', row)!.title).toBe('This is still my account')
+    // Review F3 (second round): the bar's Sign-in line says the state; the
+    // store's sentence is its hover.
+    expect(one('accounts-bar-signin-text', row)!.textContent).toBe('Needs attention')
+    expect(one('accounts-bar-signin-text', row)!.title).toBe('Needs attention: signed in a different way than before')
     await click(one('accounts-reconcile', row))
     expect(actions.reconcileSignIn).toHaveBeenCalledWith(rk(1))
   })

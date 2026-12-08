@@ -13,6 +13,7 @@
 // order out.
 import type { UsageBucket } from '../../../shared/usage-types'
 import { mainWindow, stateRank, usedNow, type UsageGridEntry } from '../../utils/accountUsageGrid'
+import { canOfferSignInAgain } from '../../stores/providerAccountsStore'
 import { ragFor } from '../usage-dots'
 import type { LedgerItem } from './ledger'
 import { agoText, hoursToReset, lineFigure, readingBuckets, resetTitle, shownBuckets, usedText, type LineFigure } from './UsageCell'
@@ -141,11 +142,17 @@ export function cardRole(item: Pick<LedgerItem, 'roles'>): string | null {
  *  a sign-in that has ended): the account waits on a sign-in (the "To sign
  *  in" group), or a Claude Code profile's own sign-in here is missing,
  *  incomplete or past its end. Never for an inactive or switched-off
- *  account, and never for one that only ends soon (its dot says that). */
-export function needsSignIn(item: Pick<LedgerItem, 'entry' | 'source' | 'auth'>, now: number): boolean {
+ *  account, and never for one that only ends soon (its dot says that).
+ *  A registry account only while it waits on a sign-in AND the app may sign
+ *  it in again (canOfferSignInAgain, the bar's own rule): never this
+ *  computer's own sign-in (main refuses it; its CLI signs it in), nor one
+ *  its provider blocked (it is confirmed first), nor an archived one. Those
+ *  keep their dot. */
+export function needsSignIn(item: Pick<LedgerItem, 'entry' | 'source' | 'auth' | 'registry'>, now: number): boolean {
   const state = item.entry.state
+  if (item.source !== 'profile') return state === 'sign-in' && !!item.registry && canOfferSignInAgain(item.registry)
   if (state === 'sign-in') return true
-  if (state === 'parked' || state === 'off' || item.source !== 'profile') return false
+  if (state === 'parked' || state === 'off') return false
   const auth = item.auth
   if (!auth) return false
   if (auth.credentialsMissing || auth.hasRefreshToken === false) return true

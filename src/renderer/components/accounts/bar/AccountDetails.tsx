@@ -50,7 +50,8 @@ import { CliLayer, TONE_COLOUR, WebLayer, type SignInLayersProps } from '../Sign
 import { FormRow, MUTED, PlanPill } from '../usage-parts'
 import { UsageCell, usageAside, usageMoreRows } from '../UsageCell'
 import {
-  ALWAYS_ACTIVE, DID_NOT_WORK, DROPS_TO_FREE, DROPS_TO_FREE_LABEL, IN_USE_BY, inUseTitle, NAME_PLACEHOLDER, NONE, removeAsk, THROWAWAY_ACCOUNT, THIS_COMPUTER,
+  ALWAYS_ACTIVE, CANNOT_REVIEW, DID_NOT_WORK, DROPS_TO_FREE, DROPS_TO_FREE_LABEL, IN_USE_BY, inUseTitle, NAME_PLACEHOLDER, NONE, removeAsk, THROWAWAY_ACCOUNT,
+  THIS_COMPUTER,
 } from '../words'
 import { MachinesRow } from './MachinesRow'
 
@@ -450,7 +451,9 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
           )}
           {item.reviews && (
             <FormRow label="Reviews" testId="accounts-reviews-row">
-              <span className="min-w-0" style={{ color: MUTED }} data-testid="accounts-reviews">{noBreakHyphens(item.reviews)}</span>
+              {/* Review F3 (second round): the state in three words (the
+                  Feature Guide's own); why is its hover. */}
+              <span className="min-w-0" style={{ color: MUTED }} title={item.reviews} data-testid="accounts-reviews">{CANNOT_REVIEW}</span>
             </FormRow>
           )}
         </div>
@@ -468,7 +471,7 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
       <RightBarSection heading="Sign-in" testId="accounts-bar-sign-in">
         <div className="flex items-center gap-2 text-[12px] leading-5 mb-1">
           <SignInDot cell={signIn} testId="accounts-bar-signin-dot" />
-          <span style={{ color: TONE_COLOUR[signIn.tone] }}>{signIn.text}</span>
+          <span style={{ color: TONE_COLOUR[signIn.tone] }} title={signIn.title} data-testid="accounts-bar-signin-text">{signIn.text}</span>
           <span className="ml-3" />
           <SignInDot cell={web} testId="accounts-bar-web-dot" />
           <span style={{ color: TONE_COLOUR[web.tone] }}>{`Web: ${web.text}`}</span>

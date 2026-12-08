@@ -25,6 +25,7 @@ import {
 import { PROVIDER_NAMES } from '../../provider-names'
 import type { AccountKey, AccountsPageData } from './model'
 import { historyKeyOf } from './accountsApi'
+import { CANNOT_CHECK_HERE, NEEDS_ATTENTION } from './words'
 
 /** The provider whose accounts are the app's own profiles (profiles.json):
  *  Claude Code's. Every other provider's accounts are the registry's. */
@@ -43,6 +44,9 @@ export interface CellText {
   text: string
   tone: CellTone
   sub?: string
+  /** The sentence the text stands for, where the text cuts it to a state
+   *  (planning #565): its hover. */
+  title?: string
 }
 
 // --- Dates ---
@@ -116,8 +120,9 @@ export interface LedgerItem {
   roles: string[]
   /** The other live accounts on its identity, as "Linked with" names them. */
   linked: LinkedAccount[]
-  /** Why it cannot run code reviews, as the details bar says it; null when
-   *  nothing stops it. */
+  /** Why it cannot run code reviews: the hover of the details bar's
+   *  Reviews row, which says "Cannot run reviews"; null when nothing stops
+   *  it. */
   reviews: string | null
   /** Its launches are confirmed each time (this computer's own sign-in, or
    *  an unverified one): why, as a clause; null otherwise. */
@@ -364,8 +369,20 @@ export function claudeSignInCell(auth: ProfileAuthInfo | undefined, row: Account
  *  fact, one tone, and this cell is the only place the row says it. */
 export function codexSignInCell(account: AccountView, blocked = false): CellText {
   const s = accountState(account)
-  if (blocked && s.tone !== 'ok') return { text: s.text, tone: 'danger' }
-  return { text: s.text, tone: s.tone === 'ok' ? 'plain' : s.tone === 'warn' ? 'warning' : 'muted' }
+  const text = registrySignInWords(account, s.text)
+  const title = text === s.text ? {} : { title: s.text }
+  if (blocked && s.tone !== 'ok') return { text, tone: 'danger', ...title }
+  return { text, tone: s.tone === 'ok' ? 'plain' : s.tone === 'warn' ? 'warning' : 'muted', ...title }
+}
+
+/** The store's state (accountState) in a word or two (planning #565, review
+ *  F3): a blocked account, or one whose old sign-in is still there, "Needs
+ *  attention"; one this computer cannot check, "Can't check here". Any other
+ *  state is already a word or two. The store's sentence is the hover. */
+function registrySignInWords(account: Pick<AccountView, 'operationalState' | 'oldSignInLeft' | 'lastKnownAuthState'>, text: string): string {
+  if (account.operationalState === 'blocked' || account.oldSignInLeft) return NEEDS_ATTENTION
+  if (account.lastKnownAuthState === 'unsupported') return CANNOT_CHECK_HERE
+  return text
 }
 
 /** A web session's end. It only affects artifacts and never stops a session

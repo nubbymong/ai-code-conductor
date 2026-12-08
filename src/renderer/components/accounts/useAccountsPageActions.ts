@@ -36,7 +36,7 @@ import type { AccountsPageSource } from './useAccountsPageData'
 import { PROFILES_PROVIDER } from './ledger'
 import type { AccountKey, AccountsPageActions, ActionResult, AddChoice, HoldingTab } from './model'
 import {
-  DID_NOT_WORK, maxViews, NOT_ADDED, NO_COLOUR_YET, NO_NAME_YET, NO_THROWAWAY_HERE, noSshConfigFor, notAddedBecause, NOT_REMOVED, PANE_OPENED, PANE_OPENED_TITLE,
+  checkedWords, DID_NOT_WORK, maxViews, NOT_ADDED, NO_COLOUR_YET, NO_NAME_YET, NO_THROWAWAY_HERE, noSshConfigFor, notAddedBecause, NOT_REMOVED, PANE_OPENED, PANE_OPENED_TITLE,
   SIGN_IN_FAILED, VIEW_NOT_DELETED, VIEW_NOT_SAVED, WINDOW_OPENED, WINDOW_OPENED_TITLE,
 } from './words'
 
@@ -360,7 +360,9 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
 
       checkSignIn: (key) => guard(async () => {
         const r = await providerAccountActions.checkSignIn(key.id)
-        return r.ok ? { ok: true, note: signInCheckText(r.state), checked: r.state } : fromRegistry(r, registryOf(key))
+        // The answer in a word or two (planning #565); the store's sentence
+        // ("Checked just now: signed in.") is its hover.
+        return r.ok ? { ok: true, note: checkedWords(r.state), title: signInCheckText(r.state), checked: r.state } : fromRegistry(r, registryOf(key))
       }),
 
       // This computer's own sign-in is signed out (or archived) only with the

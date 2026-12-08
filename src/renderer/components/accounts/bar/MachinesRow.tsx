@@ -57,7 +57,9 @@ export function MachinesRow({ accountKey, machines, switchOn, onSignIn, onAdopt,
           data-testid="accounts-machines-toggle"
         >
           {rows.length > 0 && chevron(open)}
-          <span className="tabular-nums" data-testid="accounts-machines-count">{machinesCount(count)}</span>
+          {/* "0 signed in" while the list holds only machines it is used on:
+              never "None" over a list. */}
+          <span className="tabular-nums" data-testid="accounts-machines-count">{machinesCount(count, rows.length)}</span>
         </button>
         {offers.length > 0 && (
           <span className="inline-flex ml-auto shrink-0">

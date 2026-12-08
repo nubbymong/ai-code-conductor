@@ -33,8 +33,8 @@ import { LineButton, titleWhenCut } from '../rows/RowParts'
 import { claudeWebState, codexWebState, endDate, shortDate, signInDateLine, type CellText, type CellTone, type LedgerItem } from './ledger'
 import type { AccountKey, AccountsPageActions, AccountsPageData, ActionResult } from './model'
 import {
-  KEEP_ACCOUNT, KEEP_ACCOUNT_TITLE, OPENS_IN_PANE, OPENS_IN_PANE_TITLE, WEB_COLLECTING, WEB_COLLECTING_TITLE, WEB_OPENING, WEB_OPENING_TITLE,
-  WEB_SIGNING_IN_TITLE, WEB_WAITING, WEB_WAITING_TITLE,
+  BEING_RETIRED, KEEP_ACCOUNT, KEEP_ACCOUNT_TITLE, OLD_SIGN_IN_LEFT, OPENS_IN_PANE, OPENS_IN_PANE_TITLE, OTHER_ACCOUNT_WORD, SIGN_IN_VIA_CLI,
+  WEB_COLLECTING, WEB_COLLECTING_TITLE, WEB_OPENING, WEB_OPENING_TITLE, WEB_SIGNING_IN_TITLE, WEB_WAITING, WEB_WAITING_TITLE, otherAccountTitle,
 } from './words'
 
 /** A claude.ai sign-in in flight, by the phase main reports: a state's few
@@ -82,8 +82,13 @@ export function organisationShown(org: string | undefined, emails: ReadonlyArray
   return emails.some((e) => !!e && lower.includes(e.trim().toLowerCase())) ? null : name
 }
 
-/** What each SSO browser needs, beside the choice. */
+/** What each SSO browser needs, beside the choice: a state in three words
+ *  (planning #565), the sentence its hover. */
 export const AUTH_BROWSER_NOTE: Readonly<Record<AuthBrowser, string>> = {
+  edge: 'No extension needed',
+  chrome: 'Needs SSO extension',
+}
+export const AUTH_BROWSER_NOTE_TITLE: Readonly<Record<AuthBrowser, string>> = {
   edge: 'Handles SSO without an extension',
   chrome: 'Needs your policy’s SSO extension',
 }
@@ -148,8 +153,10 @@ function ProfileCliLayer({ item, data, actions, providerName, signIn, blocked, p
   // does this layer say it, in the same grammar.
   const dateShown = hasExpiry && signIn.text === endDate(expiry, now).text
   const dateLine = hasExpiry && !dateShown && !blocked ? signInDateLine(expiry, now) : null
+  // Signed in on another account than its label's: the state, the two
+  // emails its hover (planning #565, review F3).
   const mismatch = item.auth?.identityMismatch && !blocked
-    ? `Labelled ${item.auth.accountEmail} but signed in as ${item.auth.oauthEmail}.`
+    ? otherAccountTitle(item.auth.accountEmail, item.auth.oauthEmail)
     : null
   const organisation = organisationShown(item.auth?.organizationName, [item.auth?.oauthEmail, item.auth?.accountEmail, item.profile?.accountEmail])
   return (
@@ -192,7 +199,7 @@ function ProfileCliLayer({ item, data, actions, providerName, signIn, blocked, p
                   >
                     {AUTH_BROWSERS.map((b) => <option key={b} value={b}>{AUTH_BROWSER_LABELS[b]}</option>)}
                   </select>
-                  <span className="basis-full min-w-0" style={{ color: MUTED }} data-testid="accounts-auth-browser-note">{noBreakHyphens(AUTH_BROWSER_NOTE[browser])}</span>
+                  <span className="basis-full min-w-0" style={{ color: MUTED }} title={AUTH_BROWSER_NOTE_TITLE[browser]} data-testid="accounts-auth-browser-note">{noBreakHyphens(AUTH_BROWSER_NOTE[browser])}</span>
                 </>
               )}
             </span>
@@ -212,12 +219,13 @@ function ProfileCliLayer({ item, data, actions, providerName, signIn, blocked, p
         </FormRow>
       )}
       {dateLine && <FormRow label=""><span style={{ color: TONE_COLOUR[dateLine.tone] }} data-testid="accounts-sign-in-date">{noBreakHyphens(dateLine.text)}</span></FormRow>}
-      {mismatch && <FormRow label=""><span style={{ color: MUTED }} data-testid="accounts-mismatch">{mismatch}</span></FormRow>}
+      {mismatch && <NoteRow testId="accounts-mismatch" title={mismatch}>{OTHER_ACCOUNT_WORD}</NoteRow>}
     </>
   )
 }
 
-/** A quiet line under a layer; a sentence never breaks inside "sign-in". */
+/** A quiet line under a layer: a state in a word or two, the sentence it
+ *  stands for its hover (planning #565); it never breaks inside "sign-in". */
 function NoteRow({ children, testId, title }: { children: string; testId: string; title?: string }) {
   return <FormRow label=""><span className="min-w-0" style={{ color: MUTED }} title={title} data-testid={testId}>{noBreakHyphens(children)}</span></FormRow>
 }
@@ -244,14 +252,16 @@ function RegistryCliLayer({ item, data, actions, providerName, blocked, busy, on
         {provider && canOfferCheckSignIn(a, provider) && <TextButton onClick={() => run(() => actions.checkSignIn(key))} disabled={busy} testId="accounts-check-sign-in">Check sign-in</TextButton>}
         {held && manageable && <LineButton onClick={() => run(() => actions.reconcileSignIn(key))} disabled={busy} title={KEEP_ACCOUNT_TITLE} testId="accounts-reconcile">{KEEP_ACCOUNT}</LineButton>}
       </FormRow>
-      {hint && <NoteRow testId="accounts-external-hint">{hint}</NoteRow>}
+      {/* Review F3 (second round): a state in a word or two; the store's
+          sentence, which says what to do, is its hover. */}
+      {hint && <NoteRow testId="accounts-external-hint" title={hint}>{SIGN_IN_VIA_CLI}</NoteRow>}
       {retiring && (
         <FormRow label="">
-          <span className="min-w-0" style={{ color: MUTED }} data-testid="accounts-external-retiring">{noBreakHyphens(retiring)}</span>
+          <span className="min-w-0" style={{ color: MUTED }} title={retiring} data-testid="accounts-external-retiring">{BEING_RETIRED}</span>
           <LineButton onClick={() => actions.addAccount(a.providerId)} testId="accounts-external-retiring-add">{`Add ${providerName} account`}</LineButton>
         </FormRow>
       )}
-      {leftOver && <NoteRow testId="accounts-old-sign-in">{leftOver}</NoteRow>}
+      {leftOver && <NoteRow testId="accounts-old-sign-in" title={leftOver}>{OLD_SIGN_IN_LEFT}</NoteRow>}
     </>
   )
 }
@@ -302,7 +312,8 @@ export function WebLayer({ item, data, actions, busy, run }: SignInLayersProps) 
           // A record store a newer version of the app wrote: no sign-in here,
           // and Sign out still clears it.
           <>
-            <span className="min-w-0" style={{ color: MUTED }}>{view?.unavailable}</span>
+            {/* Main's reason: data (D57), one cut line, whole in its hover. */}
+            <span className="min-w-0 truncate" style={{ color: MUTED }} title={view?.unavailable} data-reason="" data-testid="accounts-web-unavailable">{view?.unavailable}</span>
             {signOut}
           </>
         )

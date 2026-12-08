@@ -36,7 +36,7 @@ import {
 } from '../../../src/renderer/components/accounts/UsageCell'
 import { INACTIVE_USAGE_LINE } from '../../../src/renderer/components/accounts/words'
 import { AccountCard } from '../../../src/renderer/components/accounts/AccountCard'
-import { FormRow, NO_READING_LINE, NO_SESSION_YET_LINE, PER_TOKEN_LINE, codexCreditsText, creditsText } from '../../../src/renderer/components/accounts/usage-parts'
+import { FormRow, MUTED, NO_READING_LINE, NO_SESSION_YET_LINE, PER_TOKEN_LINE, codexCreditsText, creditsText } from '../../../src/renderer/components/accounts/usage-parts'
 import { titleWhenCut } from '../../../src/renderer/components/rows/RowParts'
 import { DAY, HOUR, MIN, NOW, DEC, on, model, ownerSeed, troubleSeed, pid, rid, type Seed } from './fixtures/accounts-page-seeds'
 
@@ -353,7 +353,12 @@ describe('in place of meters', () => {
   it('a duplicate signs in as its own account, and the open part says what its reason does not', () => {
     const onSignInAgain = vi.fn()
     draw(props(itemOf(troubleSeed(), 'Studio'), { onSignInAgain }))
-    act(() => one('accounts-signin-action')!.querySelector('button')!.click())
+    // Review F3 (second round): its button in the one to three words every
+    // other sign-in's says; what it does for a duplicate is its hover.
+    const button = one('accounts-signin-action')!.querySelector('button')!
+    expect(button.textContent).toBe('Sign in again')
+    expect(button.title).toBe('Sign in as its own account')
+    act(() => button.click())
     expect(onSignInAgain).toHaveBeenCalledWith({ providerId: 'claude', id: pid('stud10'), source: 'profile' }, { kind: 'duplicate', account: 'w***@example.com', profileIds: [pid('w0rk')] })
     // In a word or two on its Sign-in row; what the reason does not say, the tooltip.
     expect(one('accounts-signin-note')!.textContent).toBe('Same account')
@@ -383,6 +388,18 @@ describe('in place of meters', () => {
     expect(usageAside(build)?.text).toBe('Last reading 2 days ago')
     act(() => one('accounts-signin-action')!.querySelector('button')!.click())
     expect(onSignInAgain).toHaveBeenCalledWith({ providerId: 'codex', id: rid(1), source: 'registry' })
+  })
+
+  // Review F2c (second round): the button opens Sign in again, which main
+  // refuses for this computer's own sign-in and for a blocked account.
+  it('a registry account the app may not sign in again (this computer’s own sign-in, or one its provider blocked): "Signed out", and no button', () => {
+    const build = itemOf(troubleSeed(), 'Build')
+    for (const over of [{ external: true, unverified: true }, { operationalState: 'blocked' as const }, { lifecycle: 'archived' as const }]) {
+      draw(props({ ...build, registry: { ...build.registry!, ...over } }))
+      expect(one('accounts-signin-action')).toBeNull()
+      expect(one('accounts-signed-out')!.textContent).toBe('Signed out')
+      expect(container.querySelector('button')).toBeNull()
+    }
   })
 
   it('the first drawing, before a line\'s reading: the meters\' placeholder, never "couldn\'t load"', () => {
@@ -497,6 +514,23 @@ describe('the right bar windows: a one-rail mark, "N% used", hours to the reset 
     expect(reset.getAttribute('aria-label')).toBe('resets in 4 hours')
     expect(reset.getAttribute('title')).toBe(resetTitle({ resetsAt: iso(on(DEC, 3, 17, 25)) } as never, NOW, false))
     expect(reset.style.color).toBe('var(--text-primary)')
+  })
+
+  // Review F4 (second round): beta.31 drew a per-model window's label small
+  // and quiet (#564: a per-model window is always secondary); the mockup
+  // draws no model row, so that stays.
+  it('a per-model window’s label is the small, quiet one; the account-wide windows keep theirs', () => {
+    draw(props(itemOf(ownerSeed(), 'Studio')))
+    const [five, week, opus] = all('accounts-window-label')
+    expect([five.textContent, week.textContent, opus.textContent]).toEqual(['5h', 'Weekly', 'Opus'])
+    expect(opus.className.split(/\s+/)).toContain('text-[11px]')
+    expect(opus.style.color).toBe(MUTED)
+    expect(opus.dataset.model).toBe('true')
+    for (const l of [five, week]) {
+      expect(l.className.split(/\s+/), l.textContent!).toContain('text-[12px]')
+      expect(l.style.color, l.textContent!).not.toBe(MUTED)
+      expect(l.dataset.model, l.textContent!).toBe('false')
+    }
   })
 
   it('a used-up window says when it is back (its rail red, its hours not: the mockup’s final rule); a window past its reset reads 0% used and "reset"', () => {

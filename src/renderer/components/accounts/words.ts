@@ -1,9 +1,11 @@
 // The Accounts page's words (2.1.3-beta.32, nubbymong/aicc_planning#534 and
 // #540; the approved "Accounts page" mockup v1, canvas
-// 583a78fb501131b78882fb78). One place for every word the cards, the bar,
-// the Add account panel and the view editor draw, so the page reads as a
-// dashboard, never a document (planning #565: a state and one to three
-// words of action, no sentence, no full stop).
+// 583a78fb501131b78882fb78). The words beta.32 gave the cards, the bar, the
+// Add account panel and the view editor, and every sentence it cut to a few
+// words, so the page reads as a dashboard, never a document (planning #565:
+// a state and one to three words of action, no sentence, no full stop).
+// beta.31's inline literals (the Active switch's words, the credits words,
+// the bar's row labels and button names) stay where they were.
 //
 // What a machine is called is never a word here: every place that names one
 // takes the machine's own name (utils/hostAccounts.ts machineLabel), never
@@ -62,9 +64,12 @@ export const DROPS_TO_FREE_LABEL = 'The date it drops to the free plan'
 
 /** The bar's Machines row (#540, D37, D54). */
 export const MACHINES = 'Machines'
-/** Its count, the button that opens its list: "2 signed in", or None. */
-export function machinesCount(n: number): string {
-  return n > 0 ? `${n} signed in` : NONE
+/** Its count, the button that opens its list: "2 signed in"; "0 signed in"
+ *  while the list holds only machines it is used on (a session there, a
+ *  sign-in tab open, a folder used elsewhere); None with nothing to list.
+ *  `listed`: the rows the list holds. */
+export function machinesCount(n: number, listed = n): string {
+  return n > 0 || listed > 0 ? `${n} signed in` : NONE
 }
 /** The menu beside the count. */
 export const SIGN_IN_ON_ANOTHER = 'Sign in on another machine'
@@ -198,9 +203,56 @@ export const INACTIVE_USAGE_LINE = 'Inactive: not read.'
 /** The rate-limited row's words before its countdown. */
 export const NEXT_CHECK_LEAD = 'Next check in'
 /** A duplicate's Sign-in row, and a sign-in on another account than its
- *  label's: the note is the hover. */
+ *  label's (the Sign-in row, and the line under a profile's sign-in): the
+ *  note is the hover. */
 export const SAME_ACCOUNT_WORD = 'Same account'
 export const OTHER_ACCOUNT_WORD = 'Other account'
+/** The note under a profile's sign-in on another account: its hover. */
+export function otherAccountTitle(label: string | undefined, signedInAs: string | undefined): string {
+  return `Labelled ${label ?? ''} but signed in as ${signedInAs ?? ''}.`
+}
+
+// Review F3, second round (lane L7): the beta.31 rows the mockup does not
+// draw that still said a sentence, each cut to a state and one to three
+// words; the sentence (the store's own, where it has one) is the hover.
+
+/** A name or colour changed both here and in the provider: the state, the
+ *  two values beside it as data, and the banner's Keep / Use buttons. */
+export const NAME_DIFFERS = 'Name differs'
+export const COLOUR_DIFFERS = 'Colour differs'
+/** The banner's hover: the whole sentence. */
+export function conflictTitle(field: 'friendlyName' | 'colourKey', provider: string, here: string, there: string): string {
+  return field === 'friendlyName'
+    ? `An account’s name was changed both here and in ${provider}. This app has “${here}”; ${provider} has “${there}”.`
+    : `An account’s colour was changed both here and in ${provider}. This app has ${here}; ${provider} has ${there}.`
+}
+/** The Reviews row: the account cannot run code reviews (why is the hover).
+ *  The Feature Guide names the row by these words. */
+export const CANNOT_REVIEW = 'Cannot run reviews'
+/** This computer's own sign-in, signed out: the provider's CLI signs it in
+ *  again (the command is the hover). */
+export const SIGN_IN_VIA_CLI = 'Sign in via CLI'
+/** This computer's own sign-in is being retired (what to do is the hover). */
+export const BEING_RETIRED = 'Being retired'
+/** A sign in again left the old sign-in behind (why is the hover). */
+export const OLD_SIGN_IN_LEFT = 'Old sign-in left'
+/** A registry account's sign-in its provider blocked, or that left its old
+ *  sign-in behind: the bar's Sign-in line (the store's words, the hover). */
+export const NEEDS_ATTENTION = 'Needs attention'
+/** A sign-in this computer cannot check (the store's words, the hover). */
+export const CANNOT_CHECK_HERE = 'Can’t check here'
+/** Check sign-in's answer, by what main read: a state in a word or three
+ *  (the store's sentence, "Checked just now: signed in.", is the hover). */
+export function checkedWords(state: string): string {
+  switch (state) {
+    case 'signed-in': return 'Checked: signed in'
+    case 'signed-out': return 'Checked: signed out'
+    case 'expired': return 'Checked: expired'
+    case 'unsupported': return CANNOT_CHECK_HERE
+    case 'error': return 'Check failed'
+    default: return 'No clear answer'
+  }
+}
 /** The page's line while the background check is rate limited: its lead
  *  before the countdown, and its hover. */
 export const RATE_LIMITED_PAGE_LEAD = 'Rate limited · retries in'

@@ -97,6 +97,8 @@ export function AddAccount({ providers, initialProvider, items, now, theme, onAd
                     style={{
                       borderColor: 'var(--border-subtle)',
                       background: on ? 'var(--surface-overlay)' : 'var(--surface-sunken)',
+                      // The mockup's `.segc.on`: raised by the app's own top highlight.
+                      boxShadow: on ? 'var(--highlight-inset)' : undefined,
                       color: on ? 'var(--text-primary)' : 'var(--text-muted)',
                     }}
                     data-testid={`accounts-add-provider-${p}`}

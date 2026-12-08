@@ -174,4 +174,23 @@ describe('the mockup\u2019s mark, role and sign-in, over the owner\u2019s seed',
     expect(needsSignIn({ ...at({ credentialsMissing: true }), source: 'registry' as const }, NOW)).toBe(false)
     expect(needsSignIn(itemOf('Client C'), NOW)).toBe(true)
   })
+
+  // Review F2c (second round): the bar's own rule (canOfferSignInAgain) for
+  // a registry account. The button opens Sign in again, which main refuses
+  // for this computer's own sign-in (its CLI signs it in) and for a blocked
+  // account (confirmed first), so those keep their dot.
+  it('a registry account waiting on a sign-in: the button only where the app may sign it in again', () => {
+    const build = itemOf('Build')
+    const waiting = (over: Partial<NonNullable<typeof build.registry>>) => ({ ...build, entry: { ...build.entry, state: 'sign-in' as const }, registry: { ...build.registry!, lastKnownAuthState: 'signed-out' as const, ...over } })
+    // Added in the app: the button.
+    expect(needsSignIn(waiting({}), NOW)).toBe(true)
+    // This computer's own sign-in, as the legacy connectivity left it.
+    expect(needsSignIn(waiting({ external: true, unverified: true, authMethod: 'external', identityAssurance: 'realm-only' }), NOW)).toBe(false)
+    // Blocked by its provider, and archived.
+    expect(needsSignIn(waiting({ operationalState: 'blocked' }), NOW)).toBe(false)
+    expect(needsSignIn(waiting({ lifecycle: 'archived' }), NOW)).toBe(false)
+    // Not waiting on a sign-in: never, whatever its own sign-in here says.
+    expect(needsSignIn(build, NOW)).toBe(false)
+    expect(needsSignIn({ ...build, registry: undefined }, NOW)).toBe(false)
+  })
 })
