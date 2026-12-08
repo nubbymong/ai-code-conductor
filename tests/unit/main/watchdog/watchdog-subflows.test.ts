@@ -45,7 +45,7 @@ vi.mock('../../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn:
 vi.mock('../../../../src/main/hooks/index', () => ({ getGateway: () => ({ subscribe: () => vi.fn() }) }))
 
 const { WatchdogManager } = await import('../../../../src/main/watchdog/watchdog-manager')
-const { SUBFLOW_WINDOW_MS } = await import('../../../../src/main/watchdog/patterns')
+const { SUBFLOW_WINDOW_MS, SUBFLOW_TAIL_LINES } = await import('../../../../src/main/watchdog/patterns')
 const { useSleepStore } = await import('../../../../src/renderer/stores/sleepStore')
 // The real clock, taken before any test fakes the timers (which fake hrtime too).
 const realNs = process.hrtime.bigint.bind(process.hrtime)
@@ -89,7 +89,7 @@ interface Scan { t: number; sub: boolean; silent: boolean; pushes: number }
 
 /** A manager on the fake clock whose every scan is recorded with the flag,
  *  silence and the health pushes fired since the scan before. */
-function harness(scanMs: 5_000 | 30_000) {
+function harness(scanMs: 5_000 | 30_000, info: Record<string, unknown> = {}) {
   const scans: Scan[] = []
   let pushes = 0
   // The scan widens to its 30 s cap under main-loop stalls (computeTickMs).
@@ -108,7 +108,7 @@ function harness(scanMs: 5_000 | 30_000) {
     }, ms),
     clearTimer: (h) => clearTimeout(h),
   })
-  m.startWatchdog('s1', { provider: 'claude', cols: rec.cols, rows: rec.rows })
+  m.startWatchdog('s1', { provider: 'claude', cols: rec.cols, rows: rec.rows, ...info })
   let now = 0
   return {
     m,
@@ -294,10 +294,102 @@ describe('spinner chrome never sets it', () => {
   })
 })
 
+// A status line of the user's own sits between the box and the mode footer. One
+// that opens with a circle and holds a count that moves once a minute is shaped
+// as a task row; read as one it held the flag for good (the review of lane L13).
+describe('a status line shaped as a task row never sets it', () => {
+  /** A captured screen with its status line ("  b32-status") replaced. */
+  function statusFrame(label: string, minutes: number): string {
+    const rows = mark(label).screen!.split('\n')
+    const at = rows.findIndex((r) => r.includes('b32-status'))
+    rows[at] = `  ● feat/login · last commit ${minutes}m ago`
+    return '\x1b[H\x1b[2J' + rows.join('\r\n')
+  }
+
+  it('an idle session for an hour, the count moving once a minute: no flag, no push', async () => {
+    const h = harness(5_000)
+    for (let minute = 0; minute <= 60; minute++) {
+      await h.to(minute * 60_000 + 2_500)
+      h.feed(statusFrame('ready', minute))
+    }
+    await h.to(60 * 60_000 + 10_000)
+    expect(h.scans.length).toBeGreaterThanOrEqual(720)
+    for (const s of h.scans) {
+      expect(s.sub, `set at ${s.t}`).toBe(false)
+      expect(s.pushes, `a push at ${s.t}`).toBe(0)
+    }
+  })
+
+  it('beside a task row that stands still, the flag drops 120 s after the row\'s last change, the count moving on', async () => {
+    const h = harness(5_000)
+    for (let minute = 0; minute <= 10; minute++) {
+      await h.to(minute * 60_000 + 2_500)
+      h.feed(statusFrame('workflow-main-ended', minute)) // the task row stays at 0s
+    }
+    await h.to(10 * 60_000 + 10_000)
+    const drop = h.scans.find((s) => !s.sub)
+    expect(drop, 'the flag was never dropped: the status line moved it').toBeDefined()
+    expect(drop!.t).toBeGreaterThan(2_500 + SUBFLOW_WINDOW_MS)
+    expect(drop!.t).toBeLessThanOrEqual(2_500 + SUBFLOW_WINDOW_MS + 2 * 5_000)
+    for (const s of h.scans) if (s.t < drop!.t) expect(s.sub, `dropped early, at ${s.t}`).toBe(true)
+    for (const s of h.scans) if (s.t >= drop!.t) expect(s.sub, `set again at ${s.t}`).toBe(false)
+  })
+})
+
+describe('tabs on another machine, and the provider check', () => {
+  // The Watchdog's patterns serve a Claude Code tab over SSH and one through
+  // the session helper on another machine (watchableProvider; the rows are
+  // drawn on the other machine and arrive as bytes, as any pane's do).
+  const remote: Array<[string, Record<string, unknown>]> = [
+    ['over SSH', { ssh: true }],
+    ['through the session helper on another machine', { ssh: true, helper: true }],
+  ]
+  for (const [name, info] of remote) {
+    it(`a Claude Code tab ${name} is flagged by its rows, and not once they go`, async () => {
+      const h = harness(5_000, info)
+      h.feed(frame('workflow-main-ended', ownerRow(17)))
+      await h.to(10_000)
+      expect(h.scans.map((s) => s.sub)).toEqual([true, true])
+      h.feed(frame('workflow-main-ended', null))
+      await h.to(20_000)
+      expect(h.scans.map((s) => s.sub)).toEqual([true, true, false, false])
+    })
+  }
+})
+
+describe('what one scan reads of the pane', () => {
+  it('the screen and the rows the reader looks at, not the whole 200-row window', async () => {
+    const h = harness(5_000)
+    h.feed(Array.from({ length: 300 }, (_, i) => `line ${i} of earlier output`).join('\r\n') + '\r\n')
+    h.feed(frame('workflow-main-ended', ownerRow(17)))
+    await h.to(5_000)
+    expect(h.scans[0].sub).toBe(true)
+    const buf = (h.m as unknown as { entries: Map<string, { term: { buffer: { active: { length: number; getLine: (y: number) => unknown } } } }> })
+      .entries.get('s1')!.term.buffer.active
+    expect(buf.length).toBeGreaterThan(200)
+    const spy = vi.spyOn(buf, 'getLine')
+    await h.to(10_000)
+    expect(h.scans[1].sub).toBe(true)
+    expect(spy.mock.calls.length).toBeGreaterThan(0) // the spy sees the scan's read
+    expect(spy.mock.calls.length).toBeLessThanOrEqual(rec.rows + SUBFLOW_TAIL_LINES)
+    spy.mockRestore()
+  })
+
+  it('the box and its rows high in the pane, blank rows under them: still read', async () => {
+    // A fresh session's box floats under its banner; the rest of the screen is
+    // blank. The read is cut of those blank rows, so it must reach past them.
+    const h = harness(5_000)
+    const box = mark('workflow-main-ended').screen!.split('\n').slice(-12)
+    h.feed('\x1b[H\x1b[2J' + box.join('\r\n'))
+    await h.to(5_000)
+    expect(h.scans[0].sub).toBe(true)
+  })
+})
+
 describe('what one read of the rows costs (F14, the fourth question)', () => {
   it('one timing line: a scan over one session with a full pane and its rows', async () => {
     const h = harness(5_000)
-    // A full scrollback (the 200 rows the read takes) under the captured screen.
+    // A full scrollback (more than the 200 rows a read could take) under the captured screen.
     h.feed(Array.from({ length: 300 }, (_, i) => `line ${i} of earlier output, long enough to look like a real row of text`).join('\r\n') + '\r\n')
     h.feed(frame('workflow-main-ended', ownerRow(17)))
     await h.to(5_000)
@@ -307,7 +399,7 @@ describe('what one read of the rows costs (F14, the fourth question)', () => {
     for (let i = 0; i < runs; i++) vi.advanceTimersByTime(5_000)
     const perScanMs = Number(realNs() - t0) / 1e6 / runs
     expect(h.scans.length).toBe(runs + 1)
-    process.stdout.write(`B32 F14 one read of the rows: ${perScanMs.toFixed(3)} ms per session per scan (${runs} scans of one session: the pane's last 200 rows read and its task rows parsed)\n`)
+    process.stdout.write(`B32 F14 one read of the rows: ${perScanMs.toFixed(3)} ms per session per scan (${runs} scans of one session: the screen's rows and the last ${SUBFLOW_TAIL_LINES} rows read, and its task rows parsed)\n`)
     // A bound far above the read, so only a read gone pathological fails it.
     expect(perScanMs).toBeLessThan(50)
   })
