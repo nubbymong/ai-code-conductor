@@ -23,6 +23,7 @@
 //! aicc-helper capture --out <folder>                                 (Windows only)
 //! aicc-helper clip --store <folder> --session <sid> --as xclip|wl-paste [--real <path>] -- [args...]   (macOS and Linux)
 //! aicc-helper wait                                                  (from 2.1.3-beta.30)
+//! aicc-helper tools                                                 (from 2.1.3-beta.32)
 //! ```
 //!
 //! `hold` runs one holder (protocol section 15). With `--detach` it starts the
@@ -63,6 +64,10 @@
 //! none of it, prints nothing and exits 0; 1 when standard input cannot be
 //! read, 2 given any argument (`wait.rs`). It is for a script that holds its
 //! exec open for a tab's life, such as the Windows anchor (protocol section 4).
+//! `tools` (from 2.1.3-beta.32, planning #535) prints one line of JSON, the
+//! virtual machine and container tools this machine holds, as counts only,
+//! and exits 0; 1 when standard output cannot be written, 2 given any
+//! argument (`tools.rs`, protocol section 4).
 #![deny(unsafe_code)]
 
 use aicc_helper::hello::{self, Hello, CAPS};
@@ -77,7 +82,7 @@ use std::process::ExitCode;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "usage: aicc-helper <version | hello | selftest | hold | list | field | hook | status | mcp | bridge | run | start | end | console-hosts | end-console-host | capture | clip | wait> [options]";
+const USAGE: &str = "usage: aicc-helper <version | hello | selftest | hold | list | field | hook | status | mcp | bridge | run | start | end | console-hosts | end-console-host | capture | clip | wait | tools> [options]";
 /// The ring is 1 KiB to 64 MiB; the protocol's default is 2 MiB.
 const MIN_RING_BYTES: usize = 1024;
 const MAX_RING_BYTES: usize = 64 * 1024 * 1024;
@@ -206,6 +211,11 @@ fn main() -> ExitCode {
     // Unicode is a usage error (2) like any other, never a panic.
     if raw.first().map_or(false, |c| c.as_os_str() == "wait") {
         return cmd_wait(&raw[1..]);
+    }
+    // The tools mode too (tools.rs): it takes no argument, and one that is
+    // not Unicode is a usage error (2) like any other, never a panic.
+    if raw.first().map_or(false, |c| c.as_os_str() == "tools") {
+        return cmd_tools(&raw[1..]);
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let command = match args.first() {
@@ -604,6 +614,22 @@ fn cmd_wait(raw: &[OsString]) -> ExitCode {
     match aicc_helper::wait::drain(std::io::stdin().lock()) {
         Ok(_) => ExitCode::SUCCESS,
         Err(e) => fail(&format!("wait: standard input cannot be read: {e}")),
+    }
+}
+
+/// The tools mode (`tools.rs`, from 2.1.3-beta.32): the tools line and one
+/// line end on standard output, and exit 0; exit 1 when standard output
+/// cannot be written, and 2 given any argument (nothing is probed then).
+fn cmd_tools(raw: &[OsString]) -> ExitCode {
+    use aicc_helper::tools::{self, System, ThisMachine};
+    if !raw.is_empty() {
+        return usage("tools takes no argument");
+    }
+    let line = tools::line(&tools::read(&ThisMachine, System::this()));
+    let mut out = std::io::stdout().lock();
+    match writeln!(out, "{line}").and_then(|()| out.flush()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => fail(&format!("tools: standard output cannot be written: {e}")),
     }
 }
 
