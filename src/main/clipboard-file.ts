@@ -1,5 +1,5 @@
 import { clipboard } from 'electron'
-import { statSync, copyFileSync, mkdirSync, utimesSync } from 'fs'
+import { statSync, copyFileSync, mkdirSync, utimesSync, chmodSync, constants } from 'fs'
 import { join } from 'path'
 import { randomBytes } from 'crypto'
 import { fileURLToPath } from 'url'
@@ -156,8 +156,9 @@ export async function readClipboardFilePaths(): Promise<string[]> {
  *
  * 2.1.3-beta.32 (planning #554, plan D21, D22): the copy's name carries the
  * mark of a picture this build wrote (shared/pictures.ts tempPictureName),
- * and its date is set to now, not the copied file's: the caller puts it on
- * main's fetch list, and the sweep judges it by that date.
+ * it is made exclusively and readable by this user only (as writeTempPicture
+ * writes), and its date is set to now, not the copied file's: the caller puts
+ * it on main's fetch list, and the sweep judges it by that date.
  */
 export async function readClipboardImageFilePath(screenshotsDir: string): Promise<PasteableImage> {
   // One stat gives both answers: a path that is not a plain file (a folder
@@ -173,7 +174,11 @@ export async function readClipboardImageFilePath(screenshotsDir: string): Promis
     mkdirSync(screenshotsDir, { recursive: true })
     const now = Date.now()
     const dest = join(screenshotsDir, tempPictureName('clipboard', extOf(picked.path), now, randomBytes(4).toString('hex')))
-    copyFileSync(picked.path, dest)
+    // Exclusive (never over a file already there) and readable by this user
+    // only: the copy keeps its source's permission bits, so a 0644 picture
+    // would otherwise sit in the shared folder for up to 10 minutes.
+    copyFileSync(picked.path, dest, constants.COPYFILE_EXCL)
+    try { chmodSync(dest, 0o600) } catch { /* best effort: Windows has no such bits */ }
     try { utimesSync(dest, now / 1000, now / 1000) } catch { /* its copied date stays; the fetch list still deletes it */ }
     return { path: dest }
   } catch {
