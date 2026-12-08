@@ -45,19 +45,20 @@
  *
  * 2.1.3-beta.32 (planning #553, lane L19): the note is the tab's toast
  * (components/TabToast.tsx), in its words (lib/tab-toast-words.ts): "Sent to
- * 8 sessions" when every session took it, else what was sent, how many did
- * not get it and why ("Review 1 not delivered", "1 question on screen"),
- * which stays with Send again until it is answered (`broadcastNote`).
+ * 8 sessions" when every session took it, else how many did not get it and
+ * why ("Not delivered to 2 sessions", "1 busy, 1 question on screen"), which
+ * stays with Send again, to the sessions it can help, until it is answered
+ * (`broadcastNote`, `resendIdsOf`).
  *
  * No React and no store here, so the rules are testable on their own.
  */
 import type { Session } from '../stores/sessionStore'
 import type { CustomCommand } from '../stores/commandStore'
-import type { PromptButtonResult, SubmitNotDeliveredReason } from '../../shared/types'
+import type { PromptButtonResult } from '../../shared/types'
 import { claudeNotReadyWhyOf, type ClaudeNotReadyWhy } from '../../shared/claude-screen'
 import { sessionCapabilities } from './session-capabilities'
 import {
-  TOAST_WORDS, alreadySent, missHint, notDelivered, sentAndTyped, sentTo, someSentWithout, typedInto,
+  RESENDABLE_CAUSES, TOAST_WORDS, alreadySent, missHint, notDeliveredTo, sentAndTyped, sentTo, someSentWithout, typedInto,
   type MissCause, type ToastTone,
 } from './tab-toast-words'
 import { PROVIDER_NAMES } from '../provider-names'
@@ -224,12 +225,6 @@ export interface BroadcastTally {
   /** Typed and left in the prompt: the "Type it only" setting, or a text that
    *  session's prompt cannot take. */
   typed: number
-  /** Nothing typed: the session was busy past its bound, showing a question of
-   *  its own, or not running (ended, restarted, or never started this run). */
-  busyOrEnded: number
-  /** Nothing typed for another reason: too tall to check, never drawn, or a
-   *  text main refused. */
-  refused: number
   /** Nothing typed because the same text had just gone to it (main drops a
    *  repeat within 300 ms). */
   repeats: number
@@ -245,13 +240,20 @@ export interface BroadcastTally {
    *  the prompt not found and vim mode are counted apart from busy and
    *  ended. */
   missed: Record<MissCause, number>
-  /** The sessions that got nothing, in the order sent: Send again's. */
-  missedIds: string[]
+  /** The sessions that got nothing, each with its cause, in the order sent:
+   *  Send again reaches those whose cause it can change (`resendIdsOf`). */
+  misses: BroadcastMiss[]
+}
+
+/** One session that got nothing, and why. */
+export interface BroadcastMiss {
+  id: string
+  cause: MissCause
 }
 
 /** No session missed yet. */
 const noMisses = (): Record<MissCause, number> => ({
-  busy: 0, ended: 0, question: 0, 'not-found': 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, refused: 0,
+  busy: 0, ended: 0, question: 0, 'not-found': 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, 'too-tall': 0, 'not-drawn': 0, refused: 0,
 })
 
 /** A Claude Code screen that was not its prompt, by its why word. */
@@ -283,14 +285,15 @@ export function missCauseOf(result: PromptButtonResult): MissCause | null {
       const why = claudeNotReadyWhyOf((result as { why?: unknown }).why)
       return why ? SCREEN_CAUSE[why] : 'question'
     }
-    case 'too-tall':
-    case 'not-drawn':
+    // Each named as it is (review MINOR, fix round 1): a text too tall for
+    // the prompt, and one the app could not read back in it, are not a text
+    // main refused.
+    case 'too-tall': return 'too-tall'
+    case 'not-drawn': return 'not-drawn'
     case 'refused-text': return 'refused'
     default: return 'ended'
   }
 }
-
-const BUSY_OR_ENDED: ReadonlySet<SubmitNotDeliveredReason> = new Set<SubmitNotDeliveredReason>(['busy-timeout', 'prompt-on-screen', 'session-gone'])
 
 /**
  * aicc_planning#538 (2.1.3-beta.31, plan D24): how many characters a session
@@ -308,25 +311,32 @@ export function leftOutOf(result: PromptButtonResult): number {
 
 /** Count each session's answer. An answer the bar cannot read counts as the
  *  session gone, as a single press reads a failed bridge. `ids`: the session
- *  each answer is from, in the same order, for `missedIds`. */
+ *  each answer is from, in the same order, for `misses`. */
 export function tallyBroadcast(results: readonly PromptButtonResult[], ids: readonly string[] = []): BroadcastTally {
-  const t: BroadcastTally = { total: results.length, sent: 0, typed: 0, busyOrEnded: 0, refused: 0, repeats: 0, leftOut: 0, leftOutChars: 0, missed: noMisses(), missedIds: [] }
+  const t: BroadcastTally = { total: results.length, sent: 0, typed: 0, repeats: 0, leftOut: 0, leftOutChars: 0, missed: noMisses(), misses: [] }
   results.forEach((r, i) => {
     const cause = missCauseOf(r)
     if (cause !== null) {
       t.missed[cause] += 1
-      if (ids[i] !== undefined) t.missedIds.push(ids[i])
+      if (ids[i] !== undefined) t.misses.push({ id: ids[i], cause })
+      return
     }
-    if (r && r.outcome === 'sent') {
+    if (r.outcome === 'sent') {
       t.sent += 1
       const n = leftOutOf(r)
       if (n > 0) { t.leftOut += 1; t.leftOutChars = Math.max(t.leftOutChars, n) }
-    } else if (r && r.outcome === 'typed') t.typed += 1
-    else if (r && r.outcome === 'dropped') t.repeats += 1
-    else if (r && r.outcome === 'not-sent' && !BUSY_OR_ENDED.has(r.reason)) t.refused += 1
-    else t.busyOrEnded += 1
+    } else if (r.outcome === 'typed') t.typed += 1
+    else t.repeats += 1
   })
   return t
+}
+
+/** The sessions Send again reaches: those that missed for a cause an answer
+ *  on their screen can change (tab-toast-words RESENDABLE_CAUSES), each once,
+ *  in the order sent. An ended session, a text refused or too tall, and a
+ *  prompt the app could not read back are not sent again. */
+export function resendIdsOf(t: Pick<BroadcastTally, 'misses'>): string[] {
+  return [...new Set(t.misses.filter((m) => RESENDABLE_CAUSES.has(m.cause)).map((m) => m.id))]
 }
 
 /** A broadcast's note, as the toast draws it. */
@@ -348,18 +358,26 @@ export function missedCount(t: Pick<BroadcastTally, 'missed'>): number {
  * "Typed into 2 sessions" under "Type it only", with a few words beside it
  * for sessions sent it without characters their prompt could not take (plan
  * D24: "1 sent without 1 character") or that had just been sent it ("1
- * already sent"). A session got nothing: what was sent (`label`, the
- * button's, or "Announcement"), how many did not get it, and each cause
- * apart ("Review 1 not delivered", "1 question on screen"), tone needs. No
- * session to send to: "No open agent session". Null when there is nothing to
- * say: every session dropped the press as a repeat, as a single press says
- * nothing then.
+ * already sent"). A session got nothing: how many did not get it, as a
+ * count ("Not delivered to 3 sessions"), and each cause apart ("1 busy, 1
+ * question on screen"), with plan D24's "1 sent without 2 characters" for
+ * the ones that did get it without some (review MINOR, fix round 1: it was
+ * dropped whenever one missed). Tone needs when Send again can help one of
+ * them (RESENDABLE_CAUSES), else error: nothing on their screens can change
+ * it. No session to send to: "No open agent session". Null when there is
+ * nothing to say: every session dropped the press as a repeat, as a single
+ * press says nothing then.
  */
-export function broadcastNote(t: BroadcastTally, label: string): BroadcastNote | null {
+export function broadcastNote(t: BroadcastTally): BroadcastNote | null {
   if (t.total === 0) return { text: TOAST_WORDS.noSession, tone: 'info' }
   if (t.repeats === t.total) return null
   const missed = missedCount(t)
-  if (missed > 0) return { text: notDelivered(label, missed), hint: missHint(t.missed), tone: 'needs' }
+  if (missed > 0) {
+    const hint = [missHint(t.missed)]
+    if (t.leftOut) hint.push(someSentWithout(t.leftOut, t.leftOutChars))
+    const resendable = (Object.keys(t.missed) as MissCause[]).some((c) => t.missed[c] > 0 && RESENDABLE_CAUSES.has(c))
+    return { text: notDeliveredTo(missed), hint: hint.join(', '), tone: resendable ? 'needs' : 'error' }
+  }
   const text = t.sent > 0 && t.typed > 0 ? sentAndTyped(t.sent, t.typed) : t.typed > 0 ? typedInto(t.typed) : sentTo(t.sent)
   const beside: string[] = []
   if (t.leftOut) beside.push(someSentWithout(t.leftOut, t.leftOutChars))

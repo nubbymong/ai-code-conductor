@@ -43,8 +43,8 @@ import { writeSessionInput, dropTmuxCopyModeBelief } from './terminal/tmuxWheelS
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import type { PromptButtonResult, SubmitNotDeliveredReason } from '../../shared/types'
 import { claudeNotReadyWhyOf, type ClaudeNotReadyWhy } from '../../shared/claude-screen'
-import { broadcastTargets, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, tallyBroadcast, announcementText, leftOutOf, missedCount, type BroadcastTally } from '../lib/commandBroadcast'
-import { PARTNER_NOT_TYPED, TOAST_MS, TOAST_WORDS, deliveredAgain, sentWithout } from '../lib/tab-toast-words'
+import { broadcastTargets, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, tallyBroadcast, announcementText, leftOutOf, missedCount, resendIdsOf, type BroadcastTally } from '../lib/commandBroadcast'
+import { PARTNER_NOT_TYPED, TOAST_MS, TOAST_WORDS, sentTo, sentWithout } from '../lib/tab-toast-words'
 import { tabRunStamp } from './TabToast'
 import BroadcastChooser from './command-bar/BroadcastChooser'
 
@@ -117,9 +117,13 @@ function promptButtonNote(result: PromptButtonResult): string | null {
 
 /** planning #553 (2.1.3-beta.32, lane L19): a refusal Send again cannot
  *  change: the session is not running, main refused the text itself, or the
- *  text is too tall for the prompt. Every other one (busy, a question, the
- *  prompt not found) can be answered on the screen and sent again. */
-const NOT_SENT_AGAIN: ReadonlySet<SubmitNotDeliveredReason> = new Set<SubmitNotDeliveredReason>(['session-gone', 'refused-text', 'too-tall'])
+ *  text is too tall for the prompt; or one it could make worse: `not-drawn`,
+ *  a prompt main could not read back after typing (review MINOR, fix round
+ *  1: Codex answers it having taken nothing back, so the text may still be
+ *  in the composer and a second send would type it twice). Every other one
+ *  (busy, a question, the prompt not found) can be answered on the screen
+ *  and sent again. A send to many keeps the same rule (RESENDABLE_CAUSES). */
+const NOT_SENT_AGAIN: ReadonlySet<SubmitNotDeliveredReason> = new Set<SubmitNotDeliveredReason>(['session-gone', 'refused-text', 'too-tall', 'not-drawn'])
 
 /** #86: the SSH partner connections that have reported their shell, as the
  *  partner's PTY id -> its session's createdAt (a Restart or Retry bumps it,
@@ -393,9 +397,11 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
    * needs): it stays until the prompt is sent, it is dismissed or the tab
    * restarts, and offers Send again where an answer on the screen can change
    * it. A send without characters the session could not take says so; a
-   * send or a typed answer resolves a refusal still up.
+   * send or a typed answer resolves a refusal still up. `again`: the press of
+   * Send again on that refusal, whose send says so ("Prompt sent", review NIT
+   * of fix round 1: the toast simply fell, as if nothing had happened).
    */
-  const submitPromptButton = (ptyId: string, text: string) => {
+  const submitPromptButton = (ptyId: string, text: string, again = false) => {
     const tab = sessionId
     // The tab's run at the press (TabToast tabRunStamp): a Restart of the
     // tab resolves the refusal, whose session is then a new one.
@@ -409,7 +415,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
             label: TOAST_WORDS.sendAgain,
             run: () => {
               dropTmuxCopyModeBelief(ptyId)
-              submitPromptButton(ptyId, text)
+              submitPromptButton(ptyId, text, true)
               window.dispatchEvent(new CustomEvent('ccc:focus-terminal', { detail: { sessionId: ptyId } }))
             },
           },
@@ -418,6 +424,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
         return
       }
       if (note) store.notify(tab, { text: note, tone: 'ok', ms: TOAST_MS.sent, origin: 'prompt' })
+      else if (again) store.notify(tab, { text: TOAST_WORDS.promptSent, tone: 'ok', ms: TOAST_MS.sent, origin: 'prompt' })
       else store.resolve(tab, 'prompt')
     }
     void window.electronAPI.pty.submitPrompt({ sessionId: ptyId, text })
@@ -427,32 +434,40 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   /**
    * #399, planning #553: a send to many sessions' answer in this tab's toast
    * (lib/commandBroadcast broadcastNote). Every session took it: "Sent to 8
-   * sessions". A session got nothing: what was sent (`label`), how many did
-   * not get it and why, waiting (tone needs) with Send again to those
-   * sessions, and the text on its More menu's Copy line; `keepCopy`: an
-   * announcement, whose draft is gone, is dismissed only once its text is
-   * copied, so nothing is lost without the user's word.
+   * sessions". A session got nothing: how many did not get it and why
+   * ("Not delivered to 2 sessions", "1 busy, 1 ended"), waiting, with the
+   * text on its More menu's Copy line. Send again is offered only when it
+   * can help one of them, and reaches only those (`resendIdsOf`: never an
+   * ended session, a text refused or too tall, or a prompt the app could not
+   * read back, where the text may still sit); with none, the note is an
+   * error that says so and goes by its time. `keepCopy`: an announcement,
+   * whose draft is gone, waits until its text is copied and it is dismissed,
+   * so nothing is lost without the user's word.
    */
-  const sayBroadcast = (tally: BroadcastTally, text: string, label: string, keepCopy: boolean) => {
-    const note = broadcastNote(tally, label)
+  const sayBroadcast = (tally: BroadcastTally, text: string, keepCopy: boolean) => {
+    const note = broadcastNote(tally)
     if (!note) return
     const store = usePasteHintStore.getState()
     const hint = note.hint ? [note.hint] : undefined
-    if (note.tone !== 'needs') {
-      store.notify(sessionId, { text: note.text, hint, tone: note.tone, ms: note.tone === 'ok' ? TOAST_MS.sent : TOAST_MS.paste, origin: 'broadcast' })
+    const resend = resendIdsOf(tally)
+    if (resend.length > 0) {
+      store.notify(sessionId, {
+        text: note.text, hint, tone: note.tone, ms: null, origin: 'broadcast', copy: text, dismissAfterCopy: keepCopy,
+        action: { label: TOAST_WORDS.sendAgain, run: () => sendBroadcastAgain(resend, text, keepCopy) },
+      })
       return
     }
-    const missedIds = tally.missedIds
-    store.notify(sessionId, {
-      text: note.text, hint, tone: 'needs', ms: null, origin: 'broadcast', copy: text, dismissAfterCopy: keepCopy,
-      action: { label: TOAST_WORDS.sendAgain, run: () => sendBroadcastAgain(missedIds, text, label, keepCopy) },
-    })
+    if (note.tone === 'error' && keepCopy) {
+      store.notify(sessionId, { text: note.text, hint, tone: 'error', ms: null, origin: 'broadcast', copy: text, dismissAfterCopy: true })
+      return
+    }
+    store.notify(sessionId, { text: note.text, hint, tone: note.tone, ms: note.tone === 'ok' ? TOAST_MS.sent : TOAST_MS.paste, origin: 'broadcast' })
   }
 
-  /** Send again: the text to the sessions that did not get it. One that has
-   *  ended since gets nothing and is counted as ended, so the notice stays
-   *  while any is missed. All reached: "Review 1 sent". */
-  const sendBroadcastAgain = (ids: readonly string[], text: string, label: string, keepCopy: boolean) => {
+  /** Send again: the text to the sessions it can help. One that has ended
+   *  since gets nothing and is counted as ended. All reached: "Sent to 2
+   *  sessions". */
+  const sendBroadcastAgain = (ids: readonly string[], text: string, keepCopy: boolean) => {
     const live = new Set(liveBroadcastPick(useSessionStore.getState().sessions, ids))
     const gone: PromptButtonResult = { outcome: 'not-sent', reason: 'session-gone' }
     void broadcastPrompt(
@@ -463,11 +478,11 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     ).then((tally) => {
       const reached = tally.sent + tally.typed
       if (missedCount(tally) === 0 && reached > 0) {
-        usePasteHintStore.getState().notify(sessionId, { text: deliveredAgain(label, reached), tone: 'ok', ms: TOAST_MS.sent, origin: 'broadcast' })
+        usePasteHintStore.getState().notify(sessionId, { text: sentTo(reached), tone: 'ok', ms: TOAST_MS.sent, origin: 'broadcast' })
         return
       }
       if (missedCount(tally) === 0) usePasteHintStore.getState().resolve(sessionId, 'broadcast')
-      else sayBroadcast(tally, text, label, keepCopy)
+      else sayBroadcast(tally, text, keepCopy)
     })
   }
 
@@ -679,7 +694,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     const showAgentPane = !!isPartnerActive && !!onTogglePartner && targets.includes(sessionId)
     if (showAgentPane) onTogglePartner?.()
     void broadcastPrompt(text, targets, (args) => window.electronAPI.pty.submitPrompt(args), dropTmuxCopyModeBelief)
-      .then((tally) => sayBroadcast(tally, text, cmd.label, false))
+      .then((tally) => sayBroadcast(tally, text, false))
     const webViewUrl = cmd.webView?.enabled ? cmd.webView.url : null
     if (webViewUrl) startWebviewPolling(webViewUrl)
     else if (webviewUrls.length > 0) void probeWebviewUrls(webviewKey, webviewUrls)
@@ -708,7 +723,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   const askBroadcast = (cmd: CustomCommand, once = false) => {
     const listed = broadcastTargets(useSessionStore.getState().sessions)
     if (listed.length === 0) {
-      sayBroadcast(tallyBroadcast([]), '', cmd.label, false)
+      sayBroadcast(tallyBroadcast([]), '', false)
       return
     }
     askedBroadcast.current = { id: cmd.id, once }
@@ -739,7 +754,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     const listed = broadcastTargets(useSessionStore.getState().sessions)
     setAnnounceAt(null)
     if (listed.length === 0) {
-      sayBroadcast(tallyBroadcast([]), '', TOAST_WORDS.announcement, true)
+      sayBroadcast(tallyBroadcast([]), '', true)
       return
     }
     announcePresses.current += 1
@@ -763,7 +778,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     if (targets.length === 0) {
       // Every session picked ended while the chooser was up: nothing went, so
       // the draft stays.
-      sayBroadcast(tallyBroadcast([]), '', TOAST_WORDS.announcement, true)
+      sayBroadcast(tallyBroadcast([]), '', true)
       return
     }
     setAnnounceDraft?.('')
@@ -771,7 +786,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     // sessions (a dedicated id needs its tips-store entry first).
     trackUsage('commands.broadcast')
     void broadcastPrompt(text, targets, (args) => window.electronAPI.pty.submitPrompt(args), dropTmuxCopyModeBelief)
-      .then((tally) => sayBroadcast(tally, text, TOAST_WORDS.announcement, true))
+      .then((tally) => sayBroadcast(tally, text, true))
     // The keyboard goes back to the pane this tab shows.
     const keyboardTo = isPartnerActive && partnerSessionId ? partnerSessionId : sessionId
     window.dispatchEvent(new CustomEvent('ccc:focus-terminal', { detail: { sessionId: keyboardTo } }))

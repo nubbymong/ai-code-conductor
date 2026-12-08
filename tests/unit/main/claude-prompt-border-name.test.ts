@@ -40,7 +40,7 @@ const input = await import('../../../src/main/session-input')
 const typing = await import('../../../src/main/canvas/claude-marker-typing')
 const { holderMarkerReader } = await import('../../../src/main/providers/claude/run-screen')
 const { answerClaudeMarkerAsk, typeAtClaudePrompt, CLAUDE_NOT_AT_PROMPT, CLAUDE_TEXT_IN_PROMPT } = await import('../../../src/renderer/lib/claudePrompt')
-const { broadcastPrompt } = await import('../../../src/renderer/lib/commandBroadcast')
+const { broadcastPrompt, missedCount } = await import('../../../src/renderer/lib/commandBroadcast')
 const { readClaudeScreenWhy } = await import('../../../src/shared/claude-screen')
 const S = await import('../shared/claude-screens')
 
@@ -138,7 +138,8 @@ describe('the owner\'s screen: the session\'s 108-character name in the prompt b
     const run = startRun(id, OWNER)
     const tally = broadcastPrompt('Lunch at noon', [id], (args) => input.submitPrompt(args.sessionId, args.text, 'send'))
     await vi.advanceTimersByTimeAsync(5_000)
-    expect(await tally).toMatchObject({ total: 1, sent: 1, busyOrEnded: 0 })
+    expect(await tally).toMatchObject({ total: 1, sent: 1 })
+    expect(missedCount(await tally)).toBe(0)
     expect(run.writes).toEqual(['Lunch at noon', '\r'])
   })
 

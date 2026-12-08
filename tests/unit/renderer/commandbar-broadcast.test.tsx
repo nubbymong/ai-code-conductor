@@ -291,9 +291,10 @@ describe('a button set to "Send to every open session" asks first: All, or the s
     await press('Review all')
     await click('broadcast-chooser-all')
     expect(submitPrompt).toHaveBeenCalledTimes(3)
-    // planning #553: what was sent, how many did not get it, and why; it
-    // waits, with Send again to that session.
-    expect(note()).toBe('Review all 1 not delivered')
+    // planning #553: how many did not get it, as a count (fix round 1: never
+    // "Review all 1", read as a number), and why; it waits, with Send again
+    // to that session.
+    expect(note()).toBe('Not delivered to 1 session')
     expect(usePasteHintStore.getState().notices['s-1']).toMatchObject({ tone: 'needs', ms: null, hint: ['1 busy'] })
     expect(usePasteHintStore.getState().notices['s-1']!.action!.label).toBe('Send again')
   })

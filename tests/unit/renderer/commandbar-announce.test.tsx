@@ -305,15 +305,16 @@ describe('Send (changes 3 and 4): the chooser, then the broadcast path', () => {
     await click('announce-send')
     await click('broadcast-chooser-all')
     await act(async () => { await settle(); await settle() })
-    expect(usePasteHintStore.getState().hints['s-1']).toBe('Announcement 1 not delivered')
+    expect(usePasteHintStore.getState().hints['s-1']).toBe('Not delivered to 1 session')
     expect(usePasteHintStore.getState().notices['s-1']).toMatchObject({ tone: 'needs', ms: null, hint: ['1 busy'] })
   })
 
   // planning #553 (lane L18's hand-over): a Claude Code session's refusal by
-  // its why word is its own cause, apart from busy and ended, and the toast
-  // is drawn as the approved mockup draws it ("Review 1 not delivered" and
-  // its hint): it stays, with Send again to the sessions that missed it, and
-  // its Copy line is the announcement, which is gone from the box.
+  // its why word is its own cause, apart from busy and ended, in the hint
+  // after a count ("Not delivered to 1 session"; fix round 1: never
+  // "Announcement 1", read as a number): it stays, with Send again to the
+  // sessions that missed it, and its Copy line is the announcement, which is
+  // gone from the box.
   it.each([
     ['a question on the screen', 'blocking-words', '1 question on screen'],
     ['the prompt box not found', 'no-prompt-box', '1 prompt not found'],
@@ -327,14 +328,65 @@ describe('Send (changes 3 and 4): the chooser, then the broadcast path', () => {
     await click('broadcast-chooser-all')
     await act(async () => { await settle(); await settle() })
     const notice = usePasteHintStore.getState().notices['s-1']!
-    expect(notice).toMatchObject({ text: 'Announcement 1 not delivered', hint: [hint], tone: 'needs', ms: null, copy: TWO_LINES, dismissAfterCopy: true })
+    expect(notice).toMatchObject({ text: 'Not delivered to 1 session', hint: [hint], tone: 'needs', ms: null, copy: TWO_LINES, dismissAfterCopy: true })
     expect(notice.action!.label).toBe('Send again')
     submitPrompt.mockClear()
     ANSWERS = {}
     await act(async () => { notice.action!.run(); await settle(); await settle() })
     expect(sentTo()).toEqual([['s-2', TWO_LINES]])
-    expect(usePasteHintStore.getState().notices['s-1']).toMatchObject({ text: 'Announcement 1 sent', tone: 'ok', ms: 3200 })
+    expect(usePasteHintStore.getState().notices['s-1']).toMatchObject({ text: 'Sent to 1 session', tone: 'ok', ms: 3200 })
     expect(usePasteHintStore.getState().held['s-1']).toBeUndefined()
+  })
+
+  // Review MINOR (fix round 1): Send again only where it can help, and only
+  // to the sessions it can help. An ended session, a text main refused or one
+  // too tall, and a prompt the app could not read back (where the text may
+  // still sit) are not sent again.
+  it('Send again reaches only the session whose screen can change; the ended one is left out', async () => {
+    ANSWERS = { 's-1': { outcome: 'not-sent', reason: 'session-gone' }, 's-2': { outcome: 'not-sent', reason: 'busy-timeout' } }
+    render()
+    await click('command-announce')
+    type(TWO_LINES)
+    await click('announce-send')
+    await click('broadcast-chooser-all')
+    await act(async () => { await settle(); await settle() })
+    const notice = usePasteHintStore.getState().notices['s-1']!
+    expect(notice).toMatchObject({ text: 'Not delivered to 2 sessions', hint: ['1 busy, 1 ended'], tone: 'needs' })
+    submitPrompt.mockClear()
+    ANSWERS = {}
+    await act(async () => { notice.action!.run(); await settle(); await settle() })
+    expect(sentTo()).toEqual([['s-2', TWO_LINES]])
+  })
+
+  it.each([
+    ['ended', { outcome: 'not-sent', reason: 'session-gone' }, '1 ended'],
+    ['a text too tall', { outcome: 'not-sent', reason: 'too-tall' }, '1 too tall'],
+    ['a prompt not read back', { outcome: 'not-sent', reason: 'not-drawn' }, '1 check prompt'],
+    ['a text refused', { outcome: 'not-sent', reason: 'refused-text' }, '1 text refused'],
+  ])('a miss Send again cannot help (%s): no Send again, an error that waits for its Copy', async (_name, answer, hint) => {
+    ANSWERS = { 's-2': answer }
+    render()
+    await click('command-announce')
+    type(TWO_LINES)
+    await click('announce-send')
+    await click('broadcast-chooser-all')
+    await act(async () => { await settle(); await settle() })
+    const notice = usePasteHintStore.getState().notices['s-1']!
+    expect(notice).toMatchObject({ text: 'Not delivered to 1 session', hint: [hint], tone: 'error', ms: null, copy: TWO_LINES, dismissAfterCopy: true })
+    expect(notice.action).toBeUndefined()
+  })
+
+  // Review MINOR (fix round 1), plan D24: the sessions sent the text without
+  // characters are still named when another missed it.
+  it('plan D24 beside a miss: the hint names both', async () => {
+    ANSWERS = { 's-1': { outcome: 'sent', leftOut: 2 }, 's-2': { outcome: 'not-sent', reason: 'busy-timeout' } }
+    render()
+    await click('command-announce')
+    type(TWO_LINES)
+    await click('announce-send')
+    await click('broadcast-chooser-all')
+    await act(async () => { await settle(); await settle() })
+    expect(usePasteHintStore.getState().notices['s-1']).toMatchObject({ text: 'Not delivered to 1 session', hint: ['1 busy, 1 sent without 2 characters'], tone: 'needs' })
   })
 
   it('plan D24: a session whose prompt dropped an emoji is sent the rest, and the note says so', async () => {
@@ -359,7 +411,7 @@ describe('Send (changes 3 and 4): the chooser, then the broadcast path', () => {
 describe('a notice takes no room in the command bar (planning #553)', () => {
   it.each([
     ['a sentence from main', () => usePasteHintStore.getState().show('s-1', 'Nothing to paste')],
-    ['a notice that waits', () => usePasteHintStore.getState().notify('s-1', { text: 'Announcement 1 not delivered', hint: ['1 busy'], tone: 'needs', ms: null })],
+    ['a notice that waits', () => usePasteHintStore.getState().notify('s-1', { text: 'Not delivered to 1 session', hint: ['1 busy'], tone: 'needs', ms: null })],
   ])('%s: the bar holds the same rows, and no status, words or tone of it', (_name, raise) => {
     render()
     const bar = byTest('command-bar')!

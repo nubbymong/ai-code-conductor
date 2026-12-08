@@ -191,7 +191,10 @@ describe('a prompt button is typed by main (#333)', () => {
   it.each([
     ['busy-timeout', true],
     ['prompt-on-screen', true],
-    ['not-drawn', true],
+    // Review MINOR (fix round 1): a prompt main could not read back may still
+    // hold the text, so Send again could type it twice; red with not-drawn
+    // out of NOT_SENT_AGAIN.
+    ['not-drawn', false],
     ['too-tall', false],
     ['session-gone', false],
     ['refused-text', false],
@@ -205,7 +208,9 @@ describe('a prompt button is typed by main (#333)', () => {
     expect(notice.action?.label).toBe(again ? 'Send again' : undefined)
   })
 
-  it('Send again sends the prompt again; sent, the refusal is answered and goes', async () => {
+  // Review NIT (fix round 1): a Send again that gets through says so
+  // ("Prompt sent", tone ok, a send's time); the toast no longer simply falls.
+  it('Send again sends the prompt again; sent, the refusal is answered and the toast says Prompt sent', async () => {
     SUBMIT_ANSWER = { outcome: 'not-sent', reason: 'busy-timeout' }
     COMMANDS = [PROMPT]
     await press()
@@ -214,7 +219,8 @@ describe('a prompt button is typed by main (#333)', () => {
     await act(async () => { notice.action!.run(); await Promise.resolve(); await Promise.resolve() })
     expect(submitPrompt).toHaveBeenCalledTimes(2)
     expect(submitPrompt.mock.calls[1][0]).toEqual({ sessionId: 'pty-1', text: 'resume from the handoff' })
-    expect(note()).toBeUndefined()
+    expect(note()).toBe('Prompt sent')
+    expect(usePasteHintStore.getState().notices['pty-1']).toMatchObject({ tone: 'ok', ms: 3200, origin: 'prompt' })
     expect(usePasteHintStore.getState().held['pty-1']).toBeUndefined()
   })
 

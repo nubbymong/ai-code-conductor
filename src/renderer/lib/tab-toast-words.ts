@@ -36,8 +36,9 @@ export const TOAST_WORDS = {
   copied: 'Copied',
   dismiss: 'Dismiss',
   noSession: 'No open agent session',
-  announcement: 'Announcement',
   menuLabel: 'Notice',
+  /** A prompt button's prompt that Send again got through. */
+  promptSent: 'Prompt sent',
 } as const
 
 /** How long a notice stays, from the mockup's NOTES table. A notice that
@@ -70,22 +71,16 @@ export const typedInto = (n: number): string => `Typed into ${sessionsWord(n)}`
 /** Both, in one press. */
 export const sentAndTyped = (sent: number, typed: number): string => `Sent to ${sent}, typed into ${typed}`
 
-/** The most of a button's label a notice shows. */
-const LABEL_MAX = 24
-function labelWords(label: string): string {
-  const one = label.replace(/\s+/g, ' ').trim()
-  const points = [...one]
-  return points.length <= LABEL_MAX ? one : `${points.slice(0, LABEL_MAX - 1).join('').trimEnd()}${String.fromCodePoint(0x2026)}`
-}
-/** "Review 1 not delivered": what was sent, and how many sessions did not
- *  get it. */
-export const notDelivered = (label: string, n: number): string => `${labelWords(label)} ${n} not delivered`
-/** "Review 1 sent": Send again reached them. */
-export const deliveredAgain = (label: string, n: number): string => `${labelWords(label)} ${n} sent`
+/** "Not delivered to 3 sessions": how many sessions a send to many did not
+ *  reach. A count, never a number after the button's label: "Review 3 not
+ *  delivered" read as review number 3 (review MAJOR, fix round 1); the
+ *  mockup's "Review 1" is a canvas review's own number
+ *  (canvasDecisionWords). */
+export const notDeliveredTo = (n: number): string => `Not delivered to ${sessionsWord(n)}`
 
 /** Why a session got nothing, one cause for each answer (lib/commandBroadcast
  *  missCauseOf). */
-export type MissCause = 'busy' | 'ended' | 'question' | 'not-found' | 'vim-mode' | 'scrolled-back' | 'text-at-prompt' | 'refused'
+export type MissCause = 'busy' | 'ended' | 'question' | 'not-found' | 'vim-mode' | 'scrolled-back' | 'text-at-prompt' | 'too-tall' | 'not-drawn' | 'refused'
 
 /** Each cause in a hint, after its count: "1 question on screen". In the
  *  order a hint names them. */
@@ -96,9 +91,20 @@ export const MISS_WORDS: Readonly<Record<MissCause, string>> = {
   'vim-mode': 'vim mode',
   'scrolled-back': 'scrolled back',
   'text-at-prompt': 'text at prompt',
+  'too-tall': 'too tall',
+  'not-drawn': 'check prompt',
   refused: 'text refused',
   ended: 'ended',
 }
+
+/** The causes an answer on the session's screen can change, so Send again
+ *  can help: the agent busy, a question or a picker up, its prompt not
+ *  found, vim mode, the view scrolled back, text left at the prompt. Not an
+ *  ended session, a text main refused, a text too tall for the prompt, or a
+ *  prompt the app could not read back (`not-drawn`: the text may still be in
+ *  it, so sending again could type it twice). A single press keeps the same
+ *  rule (CommandBar NOT_SENT_AGAIN). */
+export const RESENDABLE_CAUSES: ReadonlySet<MissCause> = new Set<MissCause>(['busy', 'question', 'not-found', 'vim-mode', 'scrolled-back', 'text-at-prompt'])
 
 /** A count of each cause, as one hint: "1 busy, 2 question on screen". */
 export function missHint(missed: Readonly<Partial<Record<MissCause, number>>>): string {
