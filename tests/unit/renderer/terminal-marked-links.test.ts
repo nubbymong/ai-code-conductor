@@ -58,6 +58,13 @@ describe('a marked link whose text shows another web address is not opened (A10)
     // `https://example.org/claude.ai` would pass).
     ['README.md', 'https://example.org/repo/blob/main/README.md'],
     ['claude.ai', 'https://example.org/claude.ai'],
+    // A bare address INSIDE a label is read too (the fixer round's MINOR 3).
+    ['Sign in at claude.ai', 'https://example.org/'],
+    ['Go to (www.claude.ai).', 'https://example.org/'],
+    ['Sign in at claude.ai/login', 'https://claude.ai/oauth/authorize?x'],
+    ['https://claude.ai/oauth/authorize?x or example.net', 'https://claude.ai/oauth/authorize?x'],
+    // `.sh` is a real domain (unlike `.js`), so it still reads as a host.
+    ['Docs at bun.sh', 'https://example.org/'],
   ]
   for (const [shown, target] of misleads) {
     it(`"${shown}" over ${target} misleads`, () => {
@@ -75,7 +82,16 @@ describe('a marked link whose text shows another web address is not opened (A10)
     ['HTTPS://CLAUDE.AI/oauth/authorize?x', 'https://claude.ai/oauth/authorize?x'],
     ['(see https://claude.ai/oauth/authorize?x).', 'https://claude.ai/oauth/authorize?x'],
     ['Sign in', SIGN_IN],
+    // The fail-closed scope, pinned: a dotted name whose last part is a file
+    // type no domain has is a name, not an address, in a label or alone.
     ['Node.js docs', 'https://nodejs.org/en/docs'],
+    ['Open package.json', 'https://example.org/repo/blob/main/package.json'],
+    ['index.js', 'https://example.org/repo/blob/main/index.js'],
+    // A bare address in a label that names the target's own host.
+    ['Sign in at claude.ai', SIGN_IN],
+    ['Sign in (claude.ai).', SIGN_IN],
+    // Dotted words that are not hosts.
+    ['v1.2.3 notes, e.g. this', 'https://example.org/releases'],
     ['#123', 'https://example.org/repo/pull/123'],
     ['src/app/main', 'https://example.org/repo/tree/main/src/app/main'],
     ['', SIGN_IN],

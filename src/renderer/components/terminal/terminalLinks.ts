@@ -220,13 +220,23 @@ function hostOf(href: string): string | null {
   }
 }
 
-/** A whole text that reads as a bare web address: a host (two labels or
- *  more, letters last) and an optional port and path. */
+/** A word that reads as a bare web address: a host (two labels or more,
+ *  letters last) and an optional port and path. */
 const BARE_ADDRESS = /^(?:www\.)?((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9])\.?(?::\d{1,5})?(?:[/?#]\S*)?$/i
 /** A token with a scheme: `https://...`, `http://...`, `ftp://...`. */
 const SCHEMED = /[a-z][a-z0-9+.-]*:\/\/\S+/gi
 /** Marks a sentence puts after an address, never part of it. */
 const TRAILING_MARKS = /[)\]}>,.;:!?'"]+$/
+/** Marks a sentence puts before an address, never part of it. */
+const LEADING_MARKS = /^[([{<'"]+/
+/**
+ * Last labels that are file types and no web domain's (no such top-level
+ * domain exists), so a dotted name ending in one is a file or a product name
+ * (`Node.js`, `package.json`), never an address a label could pass off.
+ * Only names that no top-level domain has are here: `.md`, `.sh`, `.py`,
+ * `.zip` are real domains, so a name ending in one still reads as a host.
+ */
+const FILE_TYPES = new Set(['js', 'mjs', 'cjs', 'jsx', 'ts', 'mts', 'cts', 'tsx', 'json', 'txt', 'html', 'htm', 'css', 'scss', 'yml', 'yaml', 'toml'])
 
 /**
  * PURE: does a marked link's text show one web address while its target is
@@ -235,10 +245,13 @@ const TRAILING_MARKS = /[)\]}>,.;:!?'"]+$/
  *   - Each address with a scheme in the text must be the target itself, or
  *     its start, on the target's own host (so `https://claude.ai` over
  *     `https://claude.ai.example.org` misleads).
- *   - A text that is wholly a bare address (`claude.ai/x`) must name the
- *     target's host, and its path must be in the target. This fails closed:
- *     any dotted name reads as a host (`README.md` too), so such a label over
- *     another host is not opened, even where the target's path holds it.
+ *   - Each word of the text that is a bare address (`claude.ai/x`, alone or
+ *     in a sentence: `Sign in at claude.ai`) must name the target's host, and
+ *     its path must be in the target. This fails closed: any dotted name
+ *     reads as a host (`README.md` too), so such a label over another host
+ *     is not opened, even where the target's path holds it. Only a name whose
+ *     last part is a file type no domain has (FILE_TYPES: `Node.js`) is not
+ *     taken for one.
  */
 export function markedLinkMisleads(shown: string, target: string): boolean {
   const text = String(shown ?? '').trim()
@@ -254,14 +267,21 @@ export function markedLinkMisleads(shown: string, target: string): boolean {
     }
     if (!same) return true
   }
-  if (schemed.length > 0) return false
-  const bare = BARE_ADDRESS.exec(text)
-  if (!bare) return false
   const noWww = (h: string) => h.toLowerCase().replace(/^www\./, '')
-  if (noWww(bare[1]) !== noWww(targetHost)) return true
-  const at = text.search(/[/?#]/)
-  const path = at >= 0 ? text.slice(at) : ''
-  return path.length > 0 && !target.toLowerCase().includes(path.toLowerCase())
+  for (const raw of text.split(/\s+/)) {
+    // A word with a scheme was read above.
+    if (raw.includes('://')) continue
+    const word = raw.replace(LEADING_MARKS, '').replace(TRAILING_MARKS, '')
+    const bare = BARE_ADDRESS.exec(word)
+    if (!bare) continue
+    const host = bare[1].toLowerCase()
+    if (FILE_TYPES.has(host.slice(host.lastIndexOf('.') + 1))) continue
+    if (noWww(host) !== noWww(targetHost)) return true
+    const at = word.search(/[/?#]/)
+    const path = at >= 0 ? word.slice(at) : ''
+    if (path.length > 0 && !target.toLowerCase().includes(path.toLowerCase())) return true
+  }
+  return false
 }
 
 /** What the marked-link handler needs from its terminal. */
