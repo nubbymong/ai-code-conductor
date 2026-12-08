@@ -786,8 +786,21 @@ input[type="range"] {
    L19's mark, TabNeedsYouMark). A tab with an alert wears its mark there. A
    page tab has no colour of its own: it takes the accent. */
 .tab-strip { position: relative; z-index: 2; flex: none; display: flex; align-items: flex-end; height: 38px; padding: 0 8px 0 5px; background: var(--strip-surface); box-shadow: inset 0 1px 0 rgba(0,0,0,.3), inset 0 -1px 0 var(--border-subtle); user-select: none; }
-.tab-row { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: flex-end; gap: 3px; padding: 0 3px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+/* The tabs that do not fit (mockup v7 .tabs and .over): the strip scrolls,
+   by a plain wheel too, and has no bar; it fades at an end with more behind
+   it (TabBar.tsx measureTabRow), and the button at its end counts and lists
+   what is out of sight. The open tab is always brought into view. */
+@property --fl { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --fr { syntax: '<length>'; inherits: false; initial-value: 0px; }
+.tab-row {
+  position: relative; flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: flex-end; gap: 3px; padding: 0 3px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--fl), #000 calc(100% - var(--fr)), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 var(--fl), #000 calc(100% - var(--fr)), transparent);
+  transition: --fl var(--m) var(--m-ease), --fr var(--m) var(--m-ease);
+}
 .tab-row::-webkit-scrollbar { display: none; }
+.tab-row[data-fade-left] { --fl: 28px; }
+.tab-row[data-fade-right] { --fr: 28px; }
 .tab {
   --sc: 154 140 240;
   --lamp: 0; --a-on: .2; --l-off: .7;
@@ -799,7 +812,7 @@ input[type="range"] {
   box-shadow: inset 0 1px 0 rgba(255,255,255,.05), inset 0 -1px 0 var(--border-subtle), inset 0 -9px 9px -9px rgb(var(--shade) / calc(.55 * var(--shade-k))), 0 -3px 12px -7px rgb(var(--sc) / 0);
   transition: background-color var(--m-light) var(--m-ease), border-color var(--m-light) var(--m-ease), box-shadow var(--m-light) var(--m-ease), --lamp var(--m-light) var(--m-ease), --cut var(--m) var(--m-ease);
 }
-.tab[data-page] { --sc: var(--accent-rgb); }
+.tab:is([data-page], [data-ask]) { --sc: var(--accent-rgb); }
 /* Its light: from its dot, across the tab. */
 .tab::before {
   content: ''; position: absolute; inset: 0; z-index: 0; border-radius: 7px 7px 0 0; pointer-events: none;
@@ -845,8 +858,34 @@ input[type="range"] {
 .tab:hover > .tab-x { transition-delay: var(--m-rest); }
 .tab-x:hover { color: var(--status-danger); background-color: color-mix(in srgb, var(--status-danger) 20%, transparent); }
 .tab-x:focus-visible, .tab-main:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+/* Its count is grey while what is out of sight is well; amber, beating, when
+   one of them needs the user (.tab-toast-beat, an asking signal); red or
+   lime, with that alert's mark, when one carries an alert. */
+.tab-over { position: relative; flex: none; align-self: center; display: inline-flex; align-items: center; gap: 3px; height: 24px; margin-left: 6px; padding: 0 5px 0 4px; border-radius: 7px; border: 1px solid var(--tab-line); background-color: var(--tab-surface); color: var(--text-secondary); box-shadow: inset 0 1px 0 rgba(255,255,255,.05); transition: background-color var(--m) var(--m-ease), color var(--m) var(--m-ease), opacity var(--m) var(--m-ease), visibility 0s linear 0s; }
+.tab-over:hover, .tab-over[aria-expanded="true"] { background-color: var(--tab-surface-hover); color: var(--text-primary); }
+.tab-over[data-off] { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--m) var(--m-ease), visibility 0s linear var(--m); }
+.tab-over:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tab-over-n { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 18px; height: 16px; padding: 0 5px; border-radius: 999px; font-size: 10px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-secondary); background-color: color-mix(in srgb, var(--text-primary) 9%, transparent); transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
+.tab-over-i { flex: none; display: block; width: 9px; height: 9px; }
+.tab-over[data-attention="true"] .tab-over-n { color: var(--need-ink); background-color: var(--need-fill); }
+.tab-over:is([data-alert="error"], [data-alert="gaveup"], [data-alert="disconnected"]) .tab-over-n { color: var(--surface-panel); background-color: var(--status-danger); }
+.tab-over[data-alert="retry"] .tab-over-n { color: var(--surface-panel); background-color: var(--state-retry); }
+.tab-over-ch { flex: none; display: block; width: 12px; height: 12px; transition: transform var(--m) var(--m-ease); }
+.tab-over[aria-expanded="true"] .tab-over-ch { transform: rotate(180deg); }
+/* The list of them: each row its dot (or its page's icon), its name, and the
+   mark its tab wears for needs you or an alert. */
+.tab-over-menu { position: fixed; z-index: 50; min-width: 168px; max-width: 280px; max-height: 60vh; overflow-y: auto; padding: 4px; border-radius: 9px; border: 1px solid var(--border-strong); background: var(--surface-overlay); box-shadow: 0 14px 30px -12px rgba(0,0,0,.75), var(--highlight-inset); }
+.tab-over-mi { --sc: var(--accent-rgb); display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 9px 0 10px; border-radius: 6px; text-align: left; font-size: 12px; line-height: 16px; color: var(--text-primary); }
+.tab-over-mi:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--text-primary) 8%, transparent); outline: 0; }
+.tab-over-mi .tab-dot { background-color: rgb(var(--sc)); opacity: 1; box-shadow: none; }
+.tab-over-nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab-over-need { flex: none; display: block; width: 7px; height: 7px; border-radius: 50%; background-color: var(--need-fill); box-shadow: 0 0 0 3px rgb(var(--amber-rgb) / .14); }
+.tab-over-al { flex: none; display: grid; place-items: center; width: 12px; height: 12px; color: var(--status-danger); }
+.tab-over-al[data-state="retry"] { color: var(--state-retry); }
+.tab-over-al svg { display: block; width: 11px; height: 11px; }
 @media (prefers-contrast: more) {
-  .tab { border-color: var(--border-strong); --a-on: .34; --l-off: .9; }
+  .tab, .tab-over { border-color: var(--border-strong); }
+  .tab { --a-on: .34; --l-off: .9; }
 }
 
 /* ---------- the title-bar caps (TitleBar.tsx, ConductorHealthPill.tsx,

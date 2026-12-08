@@ -339,6 +339,26 @@ describe('the tab headers clear theirs too (planning #567, mockup v7\'s tab laye
     }
     expect(rows).toEqual([])
   })
+
+  it('the count of the tabs out of sight reads at 4.5:1: grey, amber for needs you, red or lime for an alert (review finding 1)', () => {
+    const rows: string[] = []
+    for (const t of BOTH) {
+      for (const under of ['--tab-surface', '--tab-surface-hover']) {
+        const base = surface(t, under)
+        const cases: [string, string, Rgb][] = [
+          ['at rest', ruleValue('.tab-over-n', 'color'), solid(t, ruleValue('.tab-over-n', 'background-color'), base)],
+          ['needs you', ruleValue('.tab-over[data-attention="true"] .tab-over-n', 'color'), solid(t, ruleValue('.tab-over[data-attention="true"] .tab-over-n', 'background-color'), base)],
+          ['an alert', ruleValue('.tab-over:is([data-alert="error"], [data-alert="gaveup"], [data-alert="disconnected"]) .tab-over-n', 'color'), solid(t, ruleValue('.tab-over:is([data-alert="error"], [data-alert="gaveup"], [data-alert="disconnected"]) .tab-over-n', 'background-color'), base)],
+          ['a retry', ruleValue('.tab-over[data-alert="retry"] .tab-over-n', 'color'), solid(t, ruleValue('.tab-over[data-alert="retry"] .tab-over-n', 'background-color'), base)],
+        ]
+        for (const [what, ink, bg] of cases) {
+          const r = contrast(solid(t, ink, bg), bg)
+          if (r < TEXT) rows.push(`${t} ${what} on ${under}: ${r.toFixed(2)}`)
+        }
+      }
+    }
+    expect(rows).toEqual([])
+  })
 })
 
 describe('the title-bar caps clear theirs (planning #567, mockup v7\'s title bar)', () => {
