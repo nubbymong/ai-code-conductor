@@ -101,7 +101,9 @@ export function getMachinesSource(): MachinesSource {
 }
 
 function failedStatus(detail: string): MachineStatus {
-  return { id: 'this-computer', name: 'This computer', helper: { state: 'failed', detail }, sessions: [] }
+  // 2.1.3-beta.32 (plan D57): its code beside it (refused, no-answer), as the doors' other answers carry.
+  const code = own(detail)
+  return { id: 'this-computer', name: 'This computer', helper: { state: 'failed', detail, ...(code ? { detailCode: code } : {}) }, sessions: [] }
 }
 
 /** Run one call to the source; a throw or a silence past `ms` gives `onFail()`.

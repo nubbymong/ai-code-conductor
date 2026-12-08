@@ -97,6 +97,15 @@ export const MACHINE_REASON_CODES = Object.freeze([
   // 2.1.3-beta.32 lane L5 (plan D39, D57): a machine no longer on the list, and a name Rename did not take.
   'machine-not-listed',
   'name-refused',
+  // 2.1.3-beta.32 lane L5's fix round (D57): the Add flow's and an action's
+  // known sentences that had no code: a machine busy with an Add or another
+  // action, a saved config that is not there, a build with no helper for the
+  // system the question was for, and a question that expired.
+  'being-added',
+  'machine-busy',
+  'config-not-found',
+  'no-system-helper',
+  'question-expired',
 ] as const)
 
 export type MachineReasonCode = (typeof MACHINE_REASON_CODES)[number]
@@ -224,6 +233,20 @@ export const MACHINE_REASON_WORDS: Readonly<Record<MachineReasonCode, MachineRea
   // <problem>.' (D39), whose problem follows as data.
   'machine-not-listed': { place: 'action', line: 'Not on the list' },
   'name-refused': { place: 'action', line: 'Name not taken', withData: true },
+  // Lane L5's fix round (D57). 'That machine is being added already.' (Add
+  // and Connect while an Add of that user and address runs).
+  'being-added': { place: 'add', line: 'Being added' },
+  // 'That machine is busy with another action.' (Check while another runs).
+  'machine-busy': { place: 'action', line: 'Busy with another action' },
+  // 'That saved config is not an SSH config this computer has.' (the Add
+  // list's question for a config since deleted or changed).
+  'config-not-found': { place: 'add', state: 'Not available', line: 'Saved config not found' },
+  // 'This build of the app carries no session helper for a Windows machine'
+  // or 'for a Linux machine or a Mac' (the question for one system only).
+  'no-system-helper': { place: 'add', state: 'Not available', line: 'No helper for that system in this build' },
+  // MACHINE_TEXT.noConsent: the question was not answered within its ten
+  // minutes, so nothing was sent; Add asks it again.
+  'question-expired': { place: 'add', line: 'Question expired', action: 'Add again' },
 })
 
 /** A machine's notes whose field alone names its code: the field's presence

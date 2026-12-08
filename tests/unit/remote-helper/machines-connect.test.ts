@@ -337,3 +337,35 @@ describe('the machine\'s own sign-in (D41, D56)', () => {
     expect(read({ signIn: 1, hostKeys: 'x' }).did).toBe('d'.repeat(32))
   })
 })
+
+// 2.1.3-beta.32 lane L5's fix round (review MINOR; plan D40, planning #540
+// owner comment of 8 Dec): the Add list by machine, which main gives the page.
+describe('the Add list by machine (D40)', () => {
+  it('one entry per user, address and port, every saved SSH config that reaches it as its second part, and the machine added there', async () => {
+    const ssh = new FakeSsh(host({ name: 'studio' }))
+    const m = machines(ssh)
+    const first = await m.connect(REQ)
+    if (!first.ok || first.kind !== 'new') throw new Error('not new')
+    expect((await m.add(first.ask.token)).ok).toBe(true)
+    const did = m.list()[0].did
+    const configs = [
+      { id: 'cfg-a', label: 'Notes', sessionType: 'ssh', sshConfig: { host: 'studio.lan', port: 22, username: 'dev' } },
+      { id: 'cfg-b', label: 'Builds', sessionType: 'ssh', active: false, sshConfig: { host: 'studio.lan', port: 22, username: 'dev', hasPassword: true } },
+      { id: 'cfg-c', label: '', sessionType: 'ssh', sshConfig: { host: 'other.lan', port: 2222, username: 'ops' } },
+      { id: 'cfg-d', label: 'Bad', sessionType: 'ssh', sshConfig: { host: '-oProxyCommand=x', port: 22, username: 'dev' } },
+      { id: 'cfg-e', label: 'Local', sessionType: 'local' },
+      { id: 'cfg-f', label: 'Other user', sessionType: 'ssh', sshConfig: { host: 'studio.lan', port: 22, username: 'root' } },
+    ]
+    expect(m.addMachines(configs)).toEqual([
+      { target: 'dev@studio.lan:22', host: 'studio.lan', user: 'dev', port: 22, configs: [{ configId: 'cfg-a', label: 'Notes' }, { configId: 'cfg-b', label: 'Builds' }], did },
+      { target: 'ops@other.lan:2222', host: 'other.lan', user: 'ops', port: 2222, configs: [{ configId: 'cfg-c', label: 'ops@other.lan' }] },
+      { target: 'root@studio.lan:22', host: 'studio.lan', user: 'root', port: 22, configs: [{ configId: 'cfg-f', label: 'Other user' }] },
+    ])
+    expect(m.addMachines(null)).toEqual([])
+    expect(m.addMachines('x')).toEqual([])
+    // Reading it reaches no machine.
+    ssh.calls.length = 0
+    m.addMachines(configs)
+    expect(ssh.calls).toHaveLength(0)
+  })
+})

@@ -238,7 +238,7 @@ describe('remote machines: the Add list', () => {
     const m = machines(ssh)
     expect(m.candidates(config('windows'))[0]).toEqual({ configId: 'cfg-host', label: 'Host', target: 'dev@host.lan:22', addable: true })
     expect(m.candidates(config('unix'))[0]).toEqual({ configId: 'cfg-host', label: 'Host', target: 'dev@host.lan:22', addable: true })
-    expect(await m.prepare(config('windows'), 'cfg-host')).toEqual({ ok: false, message: 'This build of the app carries no session helper for a Windows machine, so its remote OS set to Windows cannot be added from it.' })
+    expect(await m.prepare(config('windows'), 'cfg-host')).toEqual({ ok: false, message: 'This build of the app carries no session helper for a Windows machine, so its remote OS set to Windows cannot be added from it.', messageCode: 'no-system-helper' })
     expect(ssh.calls).toEqual([])
     expect((await m.prepare(config('unix'), 'cfg-host')).ok).toBe(true)
   })
@@ -607,8 +607,9 @@ describe('remote machines: nothing is uploaded without a yes', () => {
   it('Add with no token, a made-up token or a used token starts no ssh at all', async () => {
     const ssh = new FakeSsh(linuxHost())
     const m = machines(ssh)
-    expect(await m.add(undefined)).toEqual({ ok: false, message: MACHINE_TEXT.noConsent })
-    expect(await m.add('f'.repeat(32))).toEqual({ ok: false, message: MACHINE_TEXT.noConsent })
+    // 2.1.3-beta.32 (plan D57): with its code, Question expired.
+    expect(await m.add(undefined)).toEqual({ ok: false, message: MACHINE_TEXT.noConsent, messageCode: 'question-expired' })
+    expect(await m.add('f'.repeat(32))).toEqual({ ok: false, message: MACHINE_TEXT.noConsent, messageCode: 'question-expired' })
     const q = await m.prepare(CONFIGS, 'cfg-key')
     expect(q.ok).toBe(true)
     // The question names the file's size and hash and where it goes (the
@@ -624,7 +625,7 @@ describe('remote machines: nothing is uploaded without a yes', () => {
     await m.add(q.token)
     const n = ssh.calls.length
     expect(n).toBeGreaterThan(0)
-    expect(await m.add(q.token)).toEqual({ ok: false, message: MACHINE_TEXT.noConsent })
+    expect(await m.add(q.token)).toEqual({ ok: false, message: MACHINE_TEXT.noConsent, messageCode: 'question-expired' })
     expect(ssh.calls).toHaveLength(n)
   })
 
@@ -659,7 +660,7 @@ describe('remote machines: Add', () => {
     // Every exec of the machine names the same device id and this install's id.
     const did = rec.did
     expect(ssh.calls.every((c) => c.values[1] === did && c.values[2] === m.installId())).toBe(true)
-    expect(m.candidates(CONFIGS)[0]).toMatchObject({ addable: false, why: 'Added already.' })
+    expect(m.candidates(CONFIGS)[0]).toMatchObject({ addable: false, why: 'Added already.', whyCode: 'added-already' })
   })
 
   it('a hash that is not the manifest\'s stops the Add: the upload is removed, then the folder the Add made, and nothing is kept', async () => {
@@ -1649,7 +1650,7 @@ describe('remote machines: a backslash user name and an ssh of 10.6 or later (2.
     expect((await machines(old).prepare(CORP, 'cfg-corp')).ok).toBe(true)
     const ssh = new FakeSsh(linuxHost())
     ssh.version = async () => [10, 6]
-    expect(await machines(ssh).prepare(CORP, 'cfg-corp')).toEqual({ ok: false, message: `It cannot be added: ${USER_BACKSLASH_REFUSED}.` })
+    expect(await machines(ssh).prepare(CORP, 'cfg-corp')).toEqual({ ok: false, message: `It cannot be added: ${USER_BACKSLASH_REFUSED}.`, messageCode: 'target-refused', messageData: USER_BACKSLASH_REFUSED.replace(/\.$/, '') })
     expect(ssh.calls).toEqual([])
   })
 

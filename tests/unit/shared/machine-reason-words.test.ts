@@ -87,6 +87,13 @@ const PLAN: Record<MachineReasonCode, { text: string; state?: string; action?: s
   // listed, and a name Rename did not take (D39).
   'machine-not-listed': { text: 'Not on the list' },
   'name-refused': { text: 'Name not taken' },
+  // Lane L5's fix round (D57): the Add flow's and an action's known sentences
+  // that had no code.
+  'being-added': { text: 'Being added' },
+  'machine-busy': { text: 'Busy with another action' },
+  'config-not-found': { state: 'Not available', text: 'Saved config not found' },
+  'no-system-helper': { state: 'Not available', text: 'No helper for that system in this build' },
+  'question-expired': { text: 'Question expired', action: 'Add again' },
 }
 
 /** Which code fills each slot the contract opened, so no slot is left with
@@ -97,6 +104,10 @@ const SLOTS: Record<string, MachineReasonCode[]> = {
   'RemoteConsentAsk.againCode': ['other-system'],
   'RemoteConsent refusal messageCode': ['remote-not-available', 'target-refused', 'password-not-usable', 'added-already'],
   'RemoteMachineSessions whyCode': ['sessions-not-listed'],
+  // Lane L5's fix round (D57): the list's state above the machines, and a card's last Check and SSH Persistent row.
+  'RemoteMachinesState.bundledCode': ['remote-not-available', 'remote-state-unread', 'no-host-helper', 'changed-host-helper'],
+  'RemoteMachineView.lastCheckCode': ['other-helper'],
+  'RemoteMachineView.persistentCode': ['persistent-off', 'persistent-kept', 'persistent-usual-path', 'persistent-unknown'],
   'ThisComputerToolsAnswer.code': ['tools-not-read'],
 }
 
@@ -132,7 +143,7 @@ describe('D57: every reason code has its line', () => {
     }
     expect(MACHINE_REASON_WORDS['tools-not-read'].line).toBe(MACHINE_WORDS.notRead)
     expect(MACHINE_REASON_WORDS['tools-not-read'].place).toBe('tools')
-    for (const c of ['added-already', 'target-refused', 'password-not-usable', 'password-no-store', 'other-system'] as const) {
+    for (const c of ['added-already', 'target-refused', 'password-not-usable', 'password-no-store', 'other-system', 'being-added', 'config-not-found', 'no-system-helper', 'question-expired'] as const) {
       expect(MACHINE_REASON_WORDS[c].place, c).toBe('add')
     }
   })

@@ -37,7 +37,7 @@ import { peekSessionState, readDetachedRemotesRegistry } from '../session-state'
 import { forgetMachineSessions } from '../session-accounts'
 import { MACHINE_TEXT, RemoteMachines, fileStore, machineTextCode, readBuildHelpers } from '../remote-helper/machines'
 import { reasonDataText, type MachineReasonCode } from '../../shared/machine-reason-words'
-import { HOST_HELPER_ROWS, bundledHostHelperPaths, hostHelperRow, hostHelperRowById, manifestSha256ForHost, type HostPair } from '../remote-helper/manifest'
+import { CHANGED_HOST_HELPER, HOST_HELPER_ROWS, NO_HOST_HELPER, bundledHostHelperPaths, hostHelperRow, hostHelperRowById, manifestSha256ForHost, type HostPair } from '../remote-helper/manifest'
 import { EXEC_TIMEOUT_MS, nodeSshRunner, sshEnv } from '../remote-helper/ssh-exec'
 import { AskpassBroker, machineThenConfigsPassword, sshConfigReader, windowsShortPath } from '../remote-helper/askpass'
 import { SignInDialogs } from '../remote-helper/sign-in-dialog'
@@ -119,24 +119,74 @@ export const REMOTE_NOT_AVAILABLE = 'Remote sessions through the session helper 
  *  offers no Add, and says so. */
 export const REMOTE_STATE_UNREAD = 'The list of other machines did not load. Nothing on it was changed; the app\'s log says why.'
 const NOT_LISTED = 'That machine is not on this computer\'s list.'
+/** 2.1.3-beta.32 lane L5's fix round (plan D57): each door's refusal of a
+ *  request it does not take, as a sentence of its own, so each has its code. */
+const NOT_A_CONFIG = 'That is not a saved config this computer has.'
+const NOT_ASKED = 'Nothing was sent: the question was not answered.'
+const NOT_A_SESSION = 'That is not a session the helper keeps.'
+const NOT_A_TAB = 'That is not a tab of this app.'
+const NOT_ACCOUNTS = 'Those are not accounts of this computer.'
+const NOT_AN_ACCOUNT = 'That is not an account of this computer.'
+const NOT_ASKED_SIGN_OUT = 'That sign-out was not asked for as the app asks it.'
 
 /** 2.1.3-beta.32 (plan D57): the short code beside each sentence this file
- *  sends, whose line the page draws (machine-reason-words.ts). */
+ *  sends, and the two of the build's helper files (manifest.ts) the list and
+ *  an Add say, whose line the page draws (machine-reason-words.ts). */
 export const REMOTE_SENTENCE_CODES: Readonly<Record<string, MachineReasonCode>> = Object.freeze({
   [REMOTE_NOT_AVAILABLE]: 'remote-not-available',
   [REMOTE_STATE_UNREAD]: 'remote-state-unread',
   [NOT_LISTED]: 'machine-not-listed',
   [MACHINES_NOT_APP]: 'refused',
   [MACHINES_NO_ANSWER]: 'no-answer',
+  [NO_HOST_HELPER]: 'no-host-helper',
+  [CHANGED_HOST_HELPER]: 'changed-host-helper',
+  [NOT_A_CONFIG]: 'config-not-found',
+  [NOT_ASKED]: 'refused',
+  [NOT_A_SESSION]: 'refused',
+  [NOT_A_TAB]: 'refused',
+  [NOT_ACCOUNTS]: 'refused',
+  [NOT_AN_ACCOUNT]: 'refused',
+  [NOT_ASKED_SIGN_OUT]: 'refused',
 })
 
-/** An action's answer with its code beside its sentence, where it has none and one is known (plan D57). */
+/** The code beside one of main's sentences, and the part of it that is data
+ *  (plan D57): this file's and the build's own (REMOTE_SENTENCE_CODES), then
+ *  the machine list's (machineTextCode). Null for any other text. */
+export function remoteTextCode(message: string): { code: MachineReasonCode; data?: string } | null {
+  if (Object.prototype.hasOwnProperty.call(REMOTE_SENTENCE_CODES, message)) return { code: REMOTE_SENTENCE_CODES[message] }
+  return machineTextCode(message)
+}
+
+/** The code and data fields beside a message (plan D57, A16): its code where
+ *  it has one, with the data after its line; else the whole message as data.
+ *  Data crosses bounded and on one line either way (reasonDataText:
+ *  MACHINE_REASON_DATA_MAX), as the page draws it; `message` stays as main
+ *  wrote it, for the log and for older readers. */
+function codedFields(message: string, code?: MachineReasonCode, data?: string): { messageCode?: MachineReasonCode; messageData?: string } {
+  if (code) return { messageCode: code, ...(data !== undefined ? { messageData: reasonDataText(data) } : {}) }
+  const t = remoteTextCode(message)
+  if (t) return { messageCode: t.code, ...(t.data !== undefined ? { messageData: reasonDataText(t.data) } : {}) }
+  return { messageData: reasonDataText(message) }
+}
+
+/** An action's answer with its code beside its sentence (plan D57), or its sentence as bounded data. */
 export function codedRemote(r: RemoteActionResult): RemoteActionResult {
-  if (r.messageCode || !r.message) return r
-  if (Object.prototype.hasOwnProperty.call(REMOTE_SENTENCE_CODES, r.message)) return { ...r, messageCode: REMOTE_SENTENCE_CODES[r.message] }
-  const t = machineTextCode(r.message)
-  // A code's data crosses bounded, as the page draws it (D57: one line, MACHINE_REASON_DATA_MAX).
-  return t ? { ...r, messageCode: t.code, ...(t.data !== undefined ? { messageData: reasonDataText(t.data) } : {}) } : r
+  if (!r.message) return r
+  return { ...r, ...codedFields(r.message, r.messageCode, r.messageData) }
+}
+/** The install question's refusal likewise. */
+export function codedConsent(r: RemoteConsent): RemoteConsent {
+  if (r.ok || !r.message) return r
+  return { ...r, ...codedFields(r.message, r.messageCode, r.messageData) }
+}
+/** Connect's refusal likewise. */
+export function codedConnect(r: RemoteConnectAnswer): RemoteConnectAnswer {
+  if (r.ok || !r.message) return r
+  return { ...r, ...codedFields(r.message, r.messageCode, r.messageData) }
+}
+/** The code beside the list's state above the machines (`bundled.why`). */
+function bundledCodeOf(why: string): MachineReasonCode | undefined {
+  return remoteTextCode(why)?.code
 }
 /** A helper session id, as End takes it. */
 const HELPER_SID_RE = /^rm[0-9a-f]{30}$/
@@ -325,7 +375,8 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
 
   ipcMain.handle(IPC.MACHINES_REMOTE_STATE, async (event): Promise<RemoteMachinesState> => {
     const switchOn = savedSettings()?.[REMOTE_SESSIONS_SETTING] === true
-    const none: RemoteMachinesState = { available: false, switchOn, bundled: { ok: false, why: REMOTE_NOT_AVAILABLE }, machines: [], candidates: [] }
+    // 2.1.3-beta.32 (plan D57): each state above the list with its code.
+    const none: RemoteMachinesState = { available: false, switchOn, bundled: { ok: false, why: REMOTE_NOT_AVAILABLE }, bundledCode: 'remote-not-available', machines: [], candidates: [] }
     if (!trusted(event)) { logWarn('[machines] remote state refused: not the app window'); return none }
     const m = machines
     if (!m) return none
@@ -335,41 +386,48 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
         const row = hostHelperRow(host.os, host.arch)
         return b.ok && row ? (b.helpers.find((h) => h.id === row.id)?.sha256 ?? null) : null
       }
+      const configs = readConfig('configs')
+      const bundledCode = b.ok ? undefined : bundledCodeOf(b.why)
       return {
         available: true,
         switchOn,
         bundled: b.ok
           ? { ok: true, version: b.helpers[0].version, files: b.helpers.map((h) => ({ id: h.id, name: hostHelperRowById(h.id)?.name ?? h.id, size: h.size, sha12: h.sha256.slice(0, 12) })) }
           : { ok: false, why: b.why },
+        ...(bundledCode ? { bundledCode } : {}),
         machines: m.views(shaFor),
-        candidates: m.candidates(readConfig('configs')),
+        candidates: m.candidates(configs),
+        // 2.1.3-beta.32 (plan D40; planning #540, #551): the Add list by machine.
+        addMachines: m.addMachines(configs),
       }
-    }, (): RemoteMachinesState => ({ available: true, switchOn, bundled: { ok: false, why: REMOTE_STATE_UNREAD }, machines: [], candidates: [] }))
+    }, (): RemoteMachinesState => ({ available: true, switchOn, bundled: { ok: false, why: REMOTE_STATE_UNREAD }, bundledCode: 'remote-state-unread', machines: [], candidates: [] }))
   })
 
   ipcMain.handle(IPC.MACHINES_REMOTE_PREPARE, async (event, configId: unknown): Promise<RemoteConsent> => {
-    if (!trusted(event)) { logWarn('[machines] remote add refused: not the app window'); return { ok: false, message: MACHINES_NOT_APP } }
+    // 2.1.3-beta.32 (plan D57): every refusal with its code, or bounded as data.
+    if (!trusted(event)) { logWarn('[machines] remote add refused: not the app window'); return codedConsent({ ok: false, message: MACHINES_NOT_APP }) }
     const m = machines
-    if (!m) return { ok: false, message: REMOTE_NOT_AVAILABLE }
-    if (typeof configId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(configId)) return { ok: false, message: 'That is not a saved config this computer has.' }
-    return answer('remote prepare', REMOTE_STATE_TIMEOUT_MS, () => m.prepare(readConfig('configs'), configId), (): RemoteConsent => ({ ok: false, message: MACHINES_NO_ANSWER }))
+    if (!m) return codedConsent({ ok: false, message: REMOTE_NOT_AVAILABLE })
+    if (typeof configId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(configId)) return codedConsent({ ok: false, message: NOT_A_CONFIG })
+    return codedConsent(await answer('remote prepare', REMOTE_STATE_TIMEOUT_MS, () => m.prepare(readConfig('configs'), configId), (): RemoteConsent => ({ ok: false, message: MACHINES_NO_ANSWER })))
   })
 
   // 2.1.3-beta.32 (plan D38, D40, D41; planning #551): Connect, Add by the
   // machine itself. Four fields only, never a credential (plan A8, A9): with
   // Password, the password reaches main through the sign-in question alone.
   ipcMain.handle(IPC.MACHINES_REMOTE_CONNECT, async (event, req: unknown): Promise<RemoteConnectAnswer> => {
-    if (!trusted(event)) { logWarn('[machines] remote connect refused: not the app window'); return { ok: false, message: MACHINES_NOT_APP } }
+    // 2.1.3-beta.32 (plan D57): every refusal with its code, or bounded as data.
+    if (!trusted(event)) { logWarn('[machines] remote connect refused: not the app window'); return codedConnect({ ok: false, message: MACHINES_NOT_APP }) }
     const m = machines
-    if (!m) return { ok: false, message: REMOTE_NOT_AVAILABLE, messageCode: 'remote-not-available' }
-    return answer('remote connect', REMOTE_ACTION_TIMEOUT_MS, () => m.connect(req), (): RemoteConnectAnswer => ({ ok: false, message: MACHINES_NO_ANSWER }))
+    if (!m) return codedConnect({ ok: false, message: REMOTE_NOT_AVAILABLE })
+    return codedConnect(await answer('remote connect', REMOTE_ACTION_TIMEOUT_MS, () => m.connect(req), (): RemoteConnectAnswer => ({ ok: false, message: MACHINES_NO_ANSWER })))
   })
 
   ipcMain.handle(IPC.MACHINES_REMOTE_ADD, async (event, token: unknown): Promise<RemoteActionResult> => {
     if (!trusted(event)) { logWarn('[machines] remote add refused: not the app window'); return refuse(MACHINES_NOT_APP) }
     const m = machines
     if (!m) return refuse(REMOTE_NOT_AVAILABLE)
-    if (typeof token !== 'string' || !REMOTE_TOKEN_RE.test(token)) return refuse('Nothing was sent: the question was not answered.')
+    if (typeof token !== 'string' || !REMOTE_TOKEN_RE.test(token)) return refuse(NOT_ASKED)
     return codedRemote(await answer('remote add', REMOTE_ACTION_TIMEOUT_MS, () => m.add(token), () => refuse(MACHINES_NO_ANSWER)))
   })
 
@@ -415,7 +473,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     const r = (req && typeof req === 'object' ? req : {}) as Record<string, unknown>
     if (typeof r.did !== 'string' || !REMOTE_DID_RE.test(r.did)) return no(NOT_LISTED)
     const ids = r.profileIds
-    if (!Array.isArray(ids) || ids.length === 0 || ids.length > 64 || !ids.every((id) => isValidProfileId(id))) return no('Those are not accounts of this computer.')
+    if (!Array.isArray(ids) || ids.length === 0 || ids.length > 64 || !ids.every((id) => isValidProfileId(id))) return no(NOT_ACCOUNTS)
     const ask = { did: r.did, profileIds: ids as string[] }
     return answer('remote adopt', REMOTE_ACTION_TIMEOUT_MS, () => adoptRemoteAccounts(ask), () => no(MACHINES_NO_ANSWER))
   })
@@ -425,8 +483,8 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     if (!machines) return refuse(REMOTE_NOT_AVAILABLE)
     const r = (req && typeof req === 'object' ? req : {}) as Record<string, unknown>
     if (typeof r.did !== 'string' || !REMOTE_DID_RE.test(r.did)) return refuse(NOT_LISTED)
-    if (!isValidProfileId(r.profileId)) return refuse('That is not an account of this computer.')
-    if (r.confirmMachineOwn !== undefined && typeof r.confirmMachineOwn !== 'boolean') return refuse('That sign-out was not asked for as the app asks it.')
+    if (!isValidProfileId(r.profileId)) return refuse(NOT_AN_ACCOUNT)
+    if (r.confirmMachineOwn !== undefined && typeof r.confirmMachineOwn !== 'boolean') return refuse(NOT_ASKED_SIGN_OUT)
     const ask = { did: r.did, profileId: r.profileId, ...(r.confirmMachineOwn === true ? { confirmMachineOwn: true } : {}) }
     return answer('remote sign-out', REMOTE_SIGN_OUT_TIMEOUT_MS, () => signOutRemoteAccount(ask), () => refuse(MACHINES_NO_ANSWER))
   })
@@ -448,8 +506,9 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     if (!trusted(event)) { logWarn('[machines] remote end refused: not the app window'); return refuse(MACHINES_NOT_APP) }
     if (!machines) return refuse(REMOTE_NOT_AVAILABLE)
     if (typeof did !== 'string' || !REMOTE_DID_RE.test(did)) return refuse(NOT_LISTED)
-    if (typeof sid !== 'string' || !HELPER_SID_RE.test(sid)) return refuse('That is not a session the helper keeps.')
-    return answer('remote end', REMOTE_STATE_TIMEOUT_MS * 6, () => endRemoteSession(did, sid), () => refuse(MACHINES_NO_ANSWER))
+    if (typeof sid !== 'string' || !HELPER_SID_RE.test(sid)) return refuse(NOT_A_SESSION)
+    // 2.1.3-beta.32 (plan D57): its answer with its code, or bounded as data.
+    return codedRemote(await answer('remote end', REMOTE_STATE_TIMEOUT_MS * 6, () => endRemoteSession(did, sid), () => refuse(MACHINES_NO_ANSWER)))
   })
 
   // End of a tab's own kept session (the close question's End, or Remove of a
@@ -457,9 +516,9 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
   ipcMain.handle(IPC.MACHINES_REMOTE_END_TAB, async (event, sessionId: unknown, did: unknown): Promise<RemoteActionResult> => {
     if (!trusted(event)) { logWarn('[machines] remote end refused: not the app window'); return refuse(MACHINES_NOT_APP) }
     if (!machines) return refuse(REMOTE_NOT_AVAILABLE)
-    if (typeof sessionId !== 'string' || !APP_SESSION_ID_RE.test(sessionId)) return refuse('That is not a tab of this app.')
+    if (typeof sessionId !== 'string' || !APP_SESSION_ID_RE.test(sessionId)) return refuse(NOT_A_TAB)
     if (did !== undefined && (typeof did !== 'string' || !REMOTE_DID_RE.test(did))) return refuse(NOT_LISTED)
-    return answer('remote end', REMOTE_STATE_TIMEOUT_MS * 6, () => endRemoteTab(sessionId, did as string | undefined), () => refuse(MACHINES_NO_ANSWER))
+    return codedRemote(await answer('remote end', REMOTE_STATE_TIMEOUT_MS * 6, () => endRemoteTab(sessionId, did as string | undefined), () => refuse(MACHINES_NO_ANSWER)))
   })
 
   // planning #498 (Restart Claude Code, or Codex, on its machine): the tab's
@@ -468,8 +527,8 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
   ipcMain.handle(IPC.MACHINES_REMOTE_RESTART_PROGRAM, async (event, sessionId: unknown): Promise<RemoteActionResult> => {
     if (!trusted(event)) { logWarn('[machines] remote restart refused: not the app window'); return refuse(MACHINES_NOT_APP) }
     if (!machines) return refuse(REMOTE_NOT_AVAILABLE)
-    if (typeof sessionId !== 'string' || !APP_SESSION_ID_RE.test(sessionId)) return refuse('That is not a tab of this app.')
-    return restartRemoteProgram(sessionId)
+    if (typeof sessionId !== 'string' || !APP_SESSION_ID_RE.test(sessionId)) return refuse(NOT_A_TAB)
+    return codedRemote(restartRemoteProgram(sessionId))
   })
 
   ipcMain.handle(IPC.MACHINES_REMOTE_REMOVE, async (event, did: unknown, opts: unknown): Promise<RemoteActionResult> => {

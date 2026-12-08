@@ -142,7 +142,8 @@ describe('registerMachinesHandlers', () => {
   it('adds this computer\'s system to a helper that did not answer too, and a read of it that throws adds nothing', async () => {
     register(() => fakeSource({ status: vi.fn(async () => { throw new Error('gone') }) }))
     const failed = (await call(IPC.MACHINES_STATUS)) as MachineStatus
-    expect(failed.helper).toEqual({ state: 'failed', detail: MACHINES_NO_ANSWER })
+    // 2.1.3-beta.32 (plan D57): with its code, a status that did not answer.
+    expect(failed.helper).toEqual({ state: 'failed', detail: MACHINES_NO_ANSWER, detailCode: 'no-answer' })
     expect(failed.system).toEqual(SYSTEM)
     thisComputer.read.mockImplementation(() => { throw new Error('EACCES') })
     register(() => fakeSource())
@@ -161,7 +162,7 @@ describe('registerMachinesHandlers', () => {
     const boom = () => Promise.reject(new Error('pipe closed'))
     register(() => fakeSource({ status: boom, runSelfTest: boom, endSession: boom, reattach: boom }))
     const s = (await call(IPC.MACHINES_STATUS)) as MachineStatus
-    expect(s.helper).toEqual({ state: 'failed', detail: MACHINES_NO_ANSWER })
+    expect(s.helper).toEqual({ state: 'failed', detail: MACHINES_NO_ANSWER, detailCode: 'no-answer' })
     expect(s.sessions).toEqual([])
     const t = await call(IPC.MACHINES_SELF_TEST)
     expect(t.ok).toBe(false)
@@ -179,7 +180,7 @@ describe('registerMachinesHandlers', () => {
 
     // Each door: still waiting one millisecond short of its own limit, answered at it.
     const doors: Array<[string, unknown[], number, (answer: any) => unknown, unknown]> = [
-      [IPC.MACHINES_STATUS, [], MACHINES_STATUS_TIMEOUT_MS, (a) => a.helper, { state: 'failed', detail: MACHINES_NO_ANSWER }],
+      [IPC.MACHINES_STATUS, [], MACHINES_STATUS_TIMEOUT_MS, (a) => a.helper, { state: 'failed', detail: MACHINES_NO_ANSWER, detailCode: 'no-answer' }],
       [IPC.MACHINES_END_SESSION, [HELD], MACHINES_ACTION_TIMEOUT_MS, (a) => a, { ok: false, message: MACHINES_NO_ANSWER, messageCode: 'no-answer' }],
       [IPC.MACHINES_REATTACH, [HELD], MACHINES_ACTION_TIMEOUT_MS, (a) => a, { ok: false, message: MACHINES_NO_ANSWER, messageCode: 'no-answer' }],
       [IPC.MACHINES_SELF_TEST, [], MACHINES_SELF_TEST_TIMEOUT_MS, (a) => a.detail, MACHINES_NO_ANSWER],
@@ -254,6 +255,7 @@ describe('who may ask', () => {
     ]
     for (const stranger of strangers) {
       expect(((await handlers.get(IPC.MACHINES_STATUS)!(stranger)) as MachineStatus).helper.detail).toBe(MACHINES_NOT_APP)
+      expect(((await handlers.get(IPC.MACHINES_STATUS)!(stranger)) as MachineStatus).helper.detailCode).toBe('refused')
       // Nothing of this computer goes to a caller that is not the app's window.
       expect(((await handlers.get(IPC.MACHINES_STATUS)!(stranger)) as MachineStatus).system).toBeUndefined()
       expect((await handlers.get(IPC.MACHINES_SELF_TEST)!(stranger)).detail).toBe(MACHINES_NOT_APP)

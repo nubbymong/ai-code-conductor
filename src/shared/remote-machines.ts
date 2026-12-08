@@ -151,7 +151,9 @@ export interface RemoteMachineView {
    *  line the page draws (machine-reason-words.ts); absent where the reason
    *  has none (the page then draws the detail as data). */
   lastCheckCode?: MachineReasonCode
-  /** The part of `lastCheck.detail` that is data, after the code's line. */
+  /** The part of `lastCheck.detail` that is data, after the code's line; with
+   *  no code, a failed Check's whole detail as data. Bounded to one line
+   *  (reasonDataText). */
   lastCheckData?: string
   /** 2.1.3-beta.32 (plan D39, D43; planning #551): the machine's own name, as
    *  its last passing Check read it (hostname, ComputerName or
@@ -300,6 +302,9 @@ export interface RemoteAddCandidate {
   why?: string
   /** 2.1.3-beta.32 (plan D57): the short code beside `why`. */
   whyCode?: MachineReasonCode
+  /** The part of `why` that is data, after the code's line (a target's or a
+   *  password's problem), bounded to one line (reasonDataText). */
+  whyData?: string
 }
 
 /** Everything the Machines page shows of remote machines. */
@@ -348,7 +353,7 @@ export interface RemoteConsentAsk {
 /** The question, or why it cannot be asked. 2.1.3-beta.32 (plan D57): a
  *  refusal's optional `messageCode` is the short code beside `message`
  *  ('remote-not-available', an Add list code), with `messageData` the part
- *  that is data. */
+ *  that is data (with no code, the whole message), bounded to one line. */
 export type RemoteConsent = RemoteConsentAsk | { ok: false; message: string; messageCode?: MachineReasonCode; messageData?: string }
 
 /** 2.1.3-beta.20 section 3.1.8: Remove's options. Remove signs out each
@@ -376,7 +381,9 @@ export interface RemoteActionResult {
   /** 2.1.3-beta.32 (plan D57): the short code beside `message`; absent where
    *  the reason has none (the page then draws the message as data). */
   messageCode?: MachineReasonCode
-  /** The part of `message` that is data, after the code's line. */
+  /** The part of `message` that is data, after the code's line; with no code,
+   *  the whole message as data (an ssh error, another machine's output).
+   *  Bounded to one line either way (reasonDataText, plan D57, A16). */
   messageData?: string
   /** 2.1.3-beta.32 (plan D39): an Add that worked names the machine it added,
    *  so the page can rename it at once. */

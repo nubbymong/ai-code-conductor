@@ -203,7 +203,8 @@ describe("a machine's listing", () => {
 
   it('a machine that could not be listed removes nothing', () => {
     save([], [])
-    expect(machineSessions(DID, { ok: false, why: 'could not be reached' })).toEqual({ did: DID, ok: false, why: 'could not be reached' })
+    // 2.1.3-beta.32 (plan D57): with the Sessions row's code, and the cause as data.
+    expect(machineSessions(DID, { ok: false, why: 'could not be reached' })).toEqual({ did: DID, ok: false, why: 'could not be reached', whyCode: 'sessions-not-listed', whyData: 'could not be reached' })
     expect(entry('t1')).toBeDefined()
   })
 

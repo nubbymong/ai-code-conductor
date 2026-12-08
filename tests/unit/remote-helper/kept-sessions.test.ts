@@ -639,7 +639,8 @@ describe('list mode on the machines: the Machines rows and a left-running entry\
     ]
     for (const [name, answer, why] of cases) {
       ssh.host = { answer: (c) => (c.script === 'list' ? answer(c) : { code: 1 }) }
-      expect(await listRemoteSessions(), name).toEqual([{ did: MACHINE.did, ok: false, why }])
+      // 2.1.3-beta.32 (plan D57): the Sessions row's code, with the reason as data (one line, no full stop at its end).
+      expect(await listRemoteSessions(), name).toEqual([{ did: MACHINE.did, ok: false, why, whyCode: 'sessions-not-listed', whyData: why }])
     }
   })
 

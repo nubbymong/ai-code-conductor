@@ -450,8 +450,10 @@ describe('C12 and S4: the question is for one system, and asked again for the ot
     expect(done.ok).toBe(false)
     expect(done.message).toBe(askAgainText('render-box', 'Windows'))
     expect(done.message).toBe('render-box is a Windows machine, so different files go there. Nothing was installed yet.')
+    // 2.1.3-beta.32 (plan D57): its code beside it, on the answer and on the question asked again.
+    expect(done.messageCode).toBe('other-system')
     expect(done.again).toMatchObject({
-      ok: true, system: 'windows', target: 'dev@render.lan:22', lead: [...WINDOWS_CONSENT_LEAD], again: done.message,
+      ok: true, system: 'windows', target: 'dev@render.lan:22', lead: [...WINDOWS_CONSENT_LEAD], again: done.message, againCode: 'other-system',
       seen: { kind: 'windows', os: 'Windows 11 24H2', arch: 'x86-64' },
       details: ['The session helper for Windows x86-64 (0.0 MB), and its two console files, conpty.dll and OpenConsole.exe.', 'The folder is under AppData\\Local there.', expect.any(String), `SHA-256 ${WIN_X64.sha256.slice(0, 12)} (Windows x86-64)`],
     })
@@ -825,6 +827,8 @@ describe('L5.6: the route and the card, by the job reading and the ssh shell', (
         store.value = { v: 1, installId: 'f'.repeat(32), machines: [record({ outerShell: shell, ...(job ? { jobReading: job } : {}) })] }
         const view = machines(new Ssh(windowsHost()), store).views(() => SHA_)[0]
         expect(view).toMatchObject({ kind: 'windows', shell: NAMES[shell], persistentNote: note, persistentTone: tone })
+        // 2.1.3-beta.32 (plan D57): the SSH Persistent row's code: Kept, or Off.
+        expect(view.persistentCode).toBe(tone === 'none' ? 'persistent-kept' : 'persistent-off')
         // Only the not-kept line carries the rest.
         if (tone === 'warn') expect(view.persistentMore).toBe(WINDOWS_NOT_KEPT_MORE)
         else expect(view).not.toHaveProperty('persistentMore')

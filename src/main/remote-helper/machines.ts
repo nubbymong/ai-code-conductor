@@ -78,10 +78,10 @@ import { hostHelperOs, hostPathIsAbsolute, isHostFlavour, isWindowsJobReading, i
 import { hexText, readProbeRelease, readRecordRelease } from './os-release'
 import { REMOTE_TOOLS_TIMEOUT_MS, readStoredTools, readToolsLine, toolsSystemOf } from '../machine-tools'
 import type { MachineToolsReading } from '../../shared/machine-tools'
-import { reasonDataText, type MachineReasonCode } from '../../shared/machine-reason-words'
+import { persistentReasonCode, reasonDataText, type MachineReasonCode } from '../../shared/machine-reason-words'
 import { PASSWORD_SIGN_IN_ABSENT, type SavedPasswordRead } from './askpass'
 import { archName, boardName, machineKind, systemName, type HostRelease } from '../../shared/machine-kinds'
-import type { RemoteActionResult, RemoteAddCandidate, RemoteConnectAnswer, RemoteConnectSeen, RemoteConsent, RemoteConsentAsk, RemoteMachineView, RemoteRemoveOptions, RemoteSignInKind } from '../../shared/remote-machines'
+import type { RemoteActionResult, RemoteAddCandidate, RemoteAddMachine, RemoteConnectAnswer, RemoteConnectSeen, RemoteConsent, RemoteConsentAsk, RemoteMachineView, RemoteRemoveOptions, RemoteSignInKind } from '../../shared/remote-machines'
 import { REMOTE_ADDRESS_MAX, REMOTE_MACHINE_NAME_MAX, REMOTE_NO_CLAUDE_NOTE, REMOTE_PORT_MAX, REMOTE_NO_CLAUDE_NOTE_WINDOWS, REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE, REMOTE_WSL_NOTE, WINDOWS_CONSENT_LEAD, WINDOWS_REMOTE_OS_SET, remoteAiccFolder, windowsShellName } from '../../shared/remote-machines'
 import type { ScriptHost } from './host-scripts'
 import { WINDOWS_HELPER_FILES, windowsLaunchHash, windowsUploadLines } from './scripts-windows'
@@ -345,11 +345,14 @@ export function persistentNote(m: Pick<RemoteMachineRecord, 'logind' | 'user' | 
 
 /** A card's persistent line, its tone and (the not-kept Windows line) its
  *  rest, as views() gives them; nothing where the card has no line. */
-function persistentFields(m: Pick<RemoteMachineRecord, 'logind' | 'user' | 'os' | 'jobReading'>): Pick<RemoteMachineView, 'persistentNote' | 'persistentTone' | 'persistentMore'> {
+function persistentFields(m: Pick<RemoteMachineRecord, 'logind' | 'user' | 'os' | 'jobReading'>): Pick<RemoteMachineView, 'persistentNote' | 'persistentTone' | 'persistentMore' | 'persistentCode'> {
   const note = persistentNote(m)
   if (!note) return {}
-  if (note === WINDOWS_KEPT_NOTE) return { persistentNote: note, persistentTone: 'none' }
-  return { persistentNote: note, persistentTone: 'warn', ...(note === WINDOWS_NOT_KEPT_NOTE ? { persistentMore: WINDOWS_NOT_KEPT_MORE } : {}) }
+  // 2.1.3-beta.32 (plan D57): the SSH Persistent row's code, from the same reading as the note.
+  const code = persistentReasonCode(m.os === WINDOWS_SYSTEM, logoutCleanUp(m))
+  const coded = code ? { persistentCode: code } : {}
+  if (note === WINDOWS_KEPT_NOTE) return { persistentNote: note, persistentTone: 'none', ...coded }
+  return { persistentNote: note, persistentTone: 'warn', ...(note === WINDOWS_NOT_KEPT_NOTE ? { persistentMore: WINDOWS_NOT_KEPT_MORE } : {}), ...coded }
 }
 
 /** 2.1.3-beta.29 (plan decision D7): whether a machine's row of the host
@@ -812,6 +815,15 @@ export const MACHINE_TEXT = {
   connectRefused: (why: string) => `It cannot be added: ${why}.`,
   passwordNoStore: 'A password cannot be kept on this computer: its credential store is not available.',
   passwordNotUsable: (why: string) => `It signs in with a password, which the session helper cannot use from this app now: ${why}.`,
+  // 2.1.3-beta.32 lane L5's fix round (plan D57): the Add flow's and an
+  // action's sentences, each with its code (MACHINE_TEXT_CODES).
+  addedAlready: 'Added already.',
+  addedUseCheck: 'That machine is added already. Use Check.',
+  beingAdded: 'That machine is being added already.',
+  busy: 'That machine is busy with another action.',
+  configNotFound: 'That saved config is not an SSH config this computer has.',
+  noWindowsHelper: 'This build of the app carries no session helper for a Windows machine, so its remote OS set to Windows cannot be added from it.',
+  noPosixHelper: 'This build of the app carries no session helper for a Linux machine or a Mac.',
   // 2.1.3-beta.30 (screen S5): Remove on a Windows machine with a file in use in its folder there.
   removeInUse: (host: string) => `Not everything was removed from ${host}: a file in the helper's folder there is in use. Close what is using it, or wait a moment, then press Remove again.`,
   // 2.1.3-beta.29 (plan section 5.1): a host whose two answers select no row
@@ -822,6 +834,8 @@ export const MACHINE_TEXT = {
   // as a name may hold a comma ("Mac, Apple silicon").
   noArchHelper: (name: string) => `This build of the app carries no session helper for this kind of machine (${name}), so nothing was installed on it.`,
   changed: 'The app\'s session helper changed after the question was asked, so nothing was sent. Press Add again.',
+  // The app's helper file changed while an Add or a Check read it to send it.
+  readChanged: 'The app\'s session helper changed while it was being read. Try again.',
   noHashTool: 'The machine has no sha256sum, shasum or openssl, so the helper file cannot be checked there. Nothing was left on it.',
   hashMismatch: (hex: string) => `The file on the machine did not match the installer's (SHA-256 ${hex.slice(0, 12)}), so it was removed and nothing was left on it.`,
   inUse: (n: number) => `${n === 1 ? 'A tab runs' : `${n} tabs run`} through the session helper on this machine. Close ${n === 1 ? 'it' : 'them'} first.`,
@@ -852,16 +866,24 @@ export const MACHINE_TEXT = {
  * L10 words them; the CONTEXT.d fragment lists them).
  */
 export const MACHINE_TEXT_CODES: Readonly<Record<keyof typeof MACHINE_TEXT, MachineReasonCode | null>> = Object.freeze({
-  noConsent: null,
+  noConsent: 'question-expired',
   notFound: 'machine-not-listed',
   nameRefused: 'name-refused',
   connectRefused: 'target-refused',
   passwordNoStore: 'password-no-store',
   passwordNotUsable: 'password-not-usable',
+  addedAlready: 'added-already',
+  addedUseCheck: 'added-already',
+  beingAdded: 'being-added',
+  busy: 'machine-busy',
+  configNotFound: 'config-not-found',
+  noWindowsHelper: 'no-system-helper',
+  noPosixHelper: 'no-system-helper',
   removeInUse: null,
   noRow: null,
   noArchHelper: null,
   changed: null,
+  readChanged: null,
   noHashTool: null,
   hashMismatch: null,
   inUse: null,
@@ -1377,11 +1399,16 @@ export class RemoteMachines {
       const want = bundledSha256(m)
       const other = want !== null && m.helper.sha256 !== want
       const lastCheck = other ? { at: m.check.at, ok: false, detail: REMOTE_OTHER_HELPER } : m.check
+      // 2.1.3-beta.32 (plan D57): another helper's Needs Check is its code's
+      // line; a failed Check's detail (an ssh error, the machine's own words)
+      // crosses as data, bounded to one line.
+      const checkReason = other ? { lastCheckCode: 'other-helper' as const }
+        : !lastCheck.ok && lastCheck.detail ? { lastCheckData: reasonDataText(lastCheck.detail) } : {}
       // 2.1.3-beta.23 (aicc_planning#464): its mark, its system by name and
       // version, its board, and when it last answered, as its record keeps them.
       const board = m.release?.board ? boardName(m.release.board) : ''
       return {
-        did: m.did, label: m.label, name: machineName(m), target: `${m.user}@${m.host}:${m.port}`, checked: lastCheck.ok, lastCheck,
+        did: m.did, label: m.label, name: machineName(m), target: `${m.user}@${m.host}:${m.port}`, checked: lastCheck.ok, lastCheck, ...checkReason,
         // 2.1.3-beta.32 (plan D39, D43): its own name, and whether the user named it.
         ...(m.hostName ? { hostName: m.hostName } : {}),
         ...(m.customName ? { customName: true } : {}),
@@ -1434,14 +1461,48 @@ export class RemoteMachines {
       // app's askpass, where the app can run it now (askpass.ts).
       // A target that breaks its patterns has its own reason first.
       const password = s.hasPassword === true && !problem ? this.passwordProblem(target as SshTarget) : null
-      const why = problem ? `It cannot be added: ${problem}.`
-        : password !== null ? `It signs in with a password, which the session helper cannot use from this app now: ${password}.`
+      // 2.1.3-beta.32 (plan D57): each reason with its code, and its problem as data.
+      const why: Pick<RemoteAddCandidate, 'why' | 'whyCode' | 'whyData'> | null = problem ? { why: MACHINE_TEXT.connectRefused(problem), whyCode: 'target-refused', whyData: reasonDataText(problem) }
+        : password !== null ? { why: MACHINE_TEXT.passwordNotUsable(password), whyCode: 'password-not-usable', whyData: reasonDataText(password) }
           // 2.1.3-beta.30 (plan step L5.4): a config whose remote OS is Windows is added as any other.
-          : added.some((m) => m.host === s.host && m.port === s.port && m.user === s.username) ? 'Added already.'
-            : undefined
-      out.push({ configId: c.id, label, target: shown, addable: !why, ...(why ? { why } : {}) })
+          : added.some((m) => m.host === s.host && m.port === s.port && m.user === s.username) ? { why: MACHINE_TEXT.addedAlready, whyCode: 'added-already' }
+            : null
+      out.push({ configId: c.id, label, target: shown, addable: !why, ...(why ?? {}) })
     }
     return out
+  }
+
+  /**
+   * 2.1.3-beta.32 (plan D40; planning #540, #551): the Add list by machine.
+   * One entry per user, address and port the saved SSH configs reach, never
+   * one per config: every saved SSH config is read, inactive ones included,
+   * and each is listed under its machine as the entry's quiet second part,
+   * in the configs' own order. The machine added already at that user,
+   * address and port gives its id (`did`), for Open. Only a target that
+   * passes Add's patterns (targetProblem) makes an entry, as picking one
+   * fills Connect's form in, and Connect checks it again.
+   */
+  addMachines(configs: unknown): RemoteAddMachine[] {
+    if (!Array.isArray(configs)) return []
+    const added = this.list()
+    const out = new Map<string, RemoteAddMachine>()
+    for (const c of configs as SavedConfigLike[]) {
+      if (!c || c.sessionType !== 'ssh' || !c.sshConfig || typeof c.id !== 'string') continue
+      const s = c.sshConfig
+      if (targetProblem({ host: s.host, port: s.port, user: s.username }) !== null) continue
+      const host = s.host as string
+      const port = s.port as number
+      const user = s.username as string
+      const target = `${user}@${host}:${port}`
+      let entry = out.get(target)
+      if (!entry) {
+        const m = added.find((x) => x.host === host && x.port === port && x.user === user)
+        entry = { target, host, user, port, configs: [], ...(m ? { did: m.did } : {}) }
+        out.set(target, entry)
+      }
+      entry.configs.push({ configId: c.id, label: typeof c.label === 'string' && c.label ? c.label.slice(0, 200) : `${user}@${host}` })
+    }
+    return [...out.values()]
   }
 
   /** 2.1.3-beta.26 (planning #487): why a config that keeps a password cannot
@@ -1457,9 +1518,11 @@ export class RemoteMachines {
   /** Step 1: the question, with a one-time token. Nothing reaches the machine. */
   async prepare(configs: unknown, configId: string): Promise<RemoteConsent> {
     const cand = this.candidates(configs).find((c) => c.configId === configId)
-    if (!cand) return { ok: false, message: 'That saved config is not an SSH config this computer has.' }
-    if (!cand.addable) return { ok: false, message: cand.why ?? 'It cannot be added.' }
+    if (!cand) return { ok: false, message: MACHINE_TEXT.configNotFound, messageCode: 'config-not-found' }
+    // 2.1.3-beta.32 (plan D57): the Add list's own code and data beside its reason.
+    if (!cand.addable) return { ok: false, message: cand.why ?? 'It cannot be added.', ...(cand.whyCode ? { messageCode: cand.whyCode } : {}), ...(cand.whyData !== undefined ? { messageData: cand.whyData } : {}) }
     const b = await this.deps.bundled()
+    // Its code (no-host-helper, changed-host-helper) is set at the door (remote-machines-handlers.ts codedConsent).
     if (!b.ok) return { ok: false, message: b.why }
     const s = (configs as SavedConfigLike[]).find((c) => c && c.id === configId)!.sshConfig!
     const target: SshTarget = { host: s.host as string, port: s.port as number, user: s.username as string }
@@ -1468,14 +1531,14 @@ export class RemoteMachines {
     // sshUserProblem: an apostrophe, a backtick, & ( ) { } on every ssh; a
     // backslash and $ from OpenSSH 10.6); the question is not asked then.
     const userProblem = sshUserProblem(target.user, await this.deps.runner.version())
-    if (userProblem) return { ok: false, message: `It cannot be added: ${userProblem}.` }
+    if (userProblem) return { ok: false, message: MACHINE_TEXT.connectRefused(userProblem), messageCode: 'target-refused', messageData: reasonDataText(userProblem) }
     // 2.1.3-beta.30 (plan C12): the question is for the system the config
     // names (its remote OS set to Windows, or not), and names only that
     // system's files; a machine that turns out to be the other system is
     // asked again before anything is sent (add).
     const system = firstProbe(s.remoteOs)
     const helpers = b.helpers.filter((h) => isWindowsHelper(h) === (system === 'windows'))
-    if (helpers.length === 0) return { ok: false, message: system === 'windows' ? 'This build of the app carries no session helper for a Windows machine, so its remote OS set to Windows cannot be added from it.' : 'This build of the app carries no session helper for a Linux machine or a Mac.' }
+    if (helpers.length === 0) return { ok: false, message: system === 'windows' ? MACHINE_TEXT.noWindowsHelper : MACHINE_TEXT.noPosixHelper, messageCode: 'no-system-helper' }
     for (const [k, p] of this.pending) if (p.expires <= this.now()) this.pending.delete(k)
     const token = this.rand()
     // 2.1.3-beta.32 (plan D39; planning #551): the machine is named
@@ -1499,6 +1562,8 @@ export class RemoteMachines {
       seen: { kind: machineKind(again.os, again.release), os: systemName(again.os, again.release), arch: archName(again.arch) },
       // 2.1.3-beta.32 (plan D39): by the machine's own name once its probe read one.
       again: askAgainText(again.hostName ?? p.label, again.os),
+      // 2.1.3-beta.32 (plan D57): its code; the question's `seen` names the system.
+      againCode: 'other-system',
     }
   }
 
@@ -1506,10 +1571,10 @@ export class RemoteMachines {
   async add(token: unknown): Promise<RemoteActionResult> {
     const p = typeof token === 'string' && REMOTE_TOKEN_RE.test(token) ? this.pending.get(token) : undefined
     if (typeof token === 'string') this.pending.delete(token)
-    if (!p || p.expires <= this.now()) return { ok: false, message: MACHINE_TEXT.noConsent }
+    if (!p || p.expires <= this.now()) return { ok: false, message: MACHINE_TEXT.noConsent, messageCode: 'question-expired' }
     const key = `${p.target.user}@${p.target.host}:${p.target.port}`
-    if (this.busy.has(key)) return { ok: false, message: 'That machine is being added already.' }
-    if (this.findByTarget({ host: p.target.host, port: p.target.port, username: p.target.user })) return { ok: false, message: 'That machine is added already. Use Check.' }
+    if (this.busy.has(key)) return { ok: false, message: MACHINE_TEXT.beingAdded, messageCode: 'being-added' }
+    if (this.findByTarget({ host: p.target.host, port: p.target.port, username: p.target.user })) return { ok: false, message: MACHINE_TEXT.addedUseCheck, messageCode: 'added-already' }
     // The user's own press: a saved password the machine refused earlier this run is tried again (askpass.ts).
     this.deps.runner.signIn?.retry(p.target)
     this.busy.add(key)
@@ -1530,7 +1595,7 @@ export class RemoteMachines {
       if (!made.ok && made.again) {
         const ask = this.askAgain(p, made.again)
         this.deps.log(`[remote-helper] ${key} is ${made.again.os}, not the system its question was for; asked again`)
-        return { ok: false, message: ask.again ?? '', again: ask }
+        return { ok: false, message: ask.again ?? '', messageCode: 'other-system', again: ask }
       }
       // Its sentence only: what the probe read stays here (an Add that did not pass keeps no record).
       if (!made.ok) return { ok: false, message: made.message }
@@ -1561,7 +1626,7 @@ export class RemoteMachines {
     const m = typeof did === 'string' && DID_RE.test(did) ? this.get(did) : undefined
     if (!m) return { ok: false, message: MACHINE_TEXT.notFound }
     const key = `${m.user}@${m.host}:${m.port}`
-    if (this.busy.has(key)) return { ok: false, message: 'That machine is busy with another action.' }
+    if (this.busy.has(key)) return { ok: false, message: MACHINE_TEXT.busy, messageCode: 'machine-busy' }
     // The user's own press: a saved password the machine refused earlier this run is tried again (askpass.ts).
     this.deps.runner.signIn?.retry({ host: m.host, port: m.port, user: m.user })
     this.busy.add(key)
@@ -1613,7 +1678,7 @@ export class RemoteMachines {
     const n = (name as string).trim()
     const f = this.load()
     const cur = f.machines.find((x) => x.did === m.did)
-    if (!cur) return { ok: false, message: MACHINE_TEXT.notFound }
+    if (!cur) return { ok: false, message: MACHINE_TEXT.notFound, messageCode: 'machine-not-listed' }
     const named = n ? withNameOf(cur, { label: n, hostName: cur.hostName, customName: true }) : withNameOf(cur, { label: ownName(cur), hostName: cur.hostName })
     f.machines = f.machines.map((x) => (x.did === m.did ? named : x))
     this.save(f)
@@ -1728,7 +1793,7 @@ export class RemoteMachines {
     const { host, user, port, signIn } = r
     if (typeof host !== 'string' || host.length > REMOTE_ADDRESS_MAX || typeof user !== 'string' || typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > REMOTE_PORT_MAX || (signIn !== 'key' && signIn !== 'password')) {
       const why = 'that is not an address, a user, a port and a sign-in the app takes'
-      return { ok: false, message: MACHINE_TEXT.connectRefused(why), messageCode: 'target-refused', messageData: why }
+      return { ok: false, message: MACHINE_TEXT.connectRefused(why), messageCode: 'target-refused', messageData: reasonDataText(why) }
     }
     const problem = targetProblem({ host, port, user })
     if (problem) return { ok: false, message: MACHINE_TEXT.connectRefused(problem), messageCode: 'target-refused', messageData: reasonDataText(problem) }
@@ -1736,27 +1801,29 @@ export class RemoteMachines {
     const before = this.findByTarget({ host, port, username: user })
     if (before) return { ok: true, kind: 'existing', existing: { did: before.did, name: machineName(before) } }
     const userProblem = sshUserProblem(user, await this.deps.runner.version())
-    if (userProblem) return { ok: false, message: MACHINE_TEXT.connectRefused(userProblem), messageCode: 'target-refused', messageData: userProblem }
+    if (userProblem) return { ok: false, message: MACHINE_TEXT.connectRefused(userProblem), messageCode: 'target-refused', messageData: reasonDataText(userProblem) }
     if (signIn === 'password') {
       const sign = this.deps.runner.signIn
       let why: string | null = sign ? null : PASSWORD_SIGN_IN_ABSENT
       if (sign) { try { why = sign.problem() } catch (err) { why = (err as Error).message } }
-      if (why) return { ok: false, message: MACHINE_TEXT.passwordNotUsable(why), messageCode: 'password-not-usable', messageData: why }
+      if (why) return { ok: false, message: MACHINE_TEXT.passwordNotUsable(why), messageCode: 'password-not-usable', messageData: reasonDataText(why) }
       let store = false
       try { store = this.deps.machinePassword?.available() === true } catch { store = false }
       if (!store) return { ok: false, message: MACHINE_TEXT.passwordNoStore, messageCode: 'password-no-store' }
     }
     const b = await this.deps.bundled()
+    // Its code (no-host-helper, changed-host-helper) is set at the door (remote-machines-handlers.ts codedConnect).
     if (!b.ok) return { ok: false, message: b.why }
     const key = `${user}@${host}:${port}`
-    if (this.busy.has(key)) return { ok: false, message: 'That machine is being added already.' }
+    if (this.busy.has(key)) return { ok: false, message: MACHINE_TEXT.beingAdded, messageCode: 'being-added' }
     // The user's own press: its ssh may ask them (askpass.ts asking).
     this.deps.runner.signIn?.retry(target)
     this.busy.add(key)
     try {
       const did = this.rand()
       const made = await this.provision({ did, target, label: `${user}@${host}`, helpers: b.helpers, first: true, look: true, addedAt: this.now() })
-      if (made.ok || !made.looked || !made.again) return { ok: false, message: made.ok ? MACHINE_TEXT.noConsent : made.message }
+      // A refusal from the look (an ssh error, another machine's answer) crosses as data, bounded at the door.
+      if (made.ok || !made.looked || !made.again) return made.ok ? { ok: false, message: MACHINE_TEXT.noConsent, messageCode: 'question-expired' } : { ok: false, message: made.message }
       const look = made.again
       const seen: RemoteConnectSeen = { target: key, ...(look.hostName ? { hostName: look.hostName } : {}), kind: machineKind(look.os, look.release), os: systemName(look.os, look.release), arch: archName(look.arch) }
       // D40, after contact: the same host key and the same user.
@@ -1990,7 +2057,7 @@ export class RemoteMachines {
             if (i > 0) await this.discard(target, did, install, staged, host)
             return fail(message, a.first)
           }
-          if (bytes.length !== f.size) return gone('The app\'s session helper changed while it was being read. Try again.')
+          if (bytes.length !== f.size) return gone(MACHINE_TEXT.readChanged)
           // Its file's own name, from its manifest path: the script puts a console file under conpty\ itself (scripts-windows.ts install).
           const up = await runScript(this.deps.runner, target, 'install', [nonce, did, install, String(f.size), f.part, staged], { stdin: windowsUploadLines(bytes), timeoutMs: 180_000, host })
           const uf = this.sshFailed(target.host, up)
@@ -2152,7 +2219,7 @@ export class RemoteMachines {
     if (!inPlace) {
       nonce = newNonce()
       const bytes = await (this.deps.readFile ?? fs.promises.readFile)(helper.file)
-      if (bytes.length !== helper.size) return no('The app\'s session helper changed while it was being read. Try again.')
+      if (bytes.length !== helper.size) return no(MACHINE_TEXT.readChanged)
       const up = await runScript(this.deps.runner, target, 'install', [nonce, did, install, String(helper.size)], { stdin: bytes, timeoutMs: 180_000 })
       const uf = this.sshFailed(target.host, up)
       if (uf) return fail(`${target.host} could not be reached: ${uf}.`, a.first)
