@@ -76,7 +76,8 @@ points. All eight are fixed here.
   the page's request handling over the real page, and the app root's three lines read as source,
   as sidebar-nav-usage-rule.test.tsx reads it).
 - Extended: accounts-page-data (the stale test above), settings-select-focus (its source pin of the
-  Group and links button now carries the title), machines-page (the bar's count and the row hover over Work, Old and Unread, and
+  Group and links button now carries the title), machines-nav (its source pin of the app root's
+  Machines page line now carries the request), machines-page (the bar's count and the row hover over Work, Old and Unread, and
   after Refresh), remote-machines-accounts (a not-signed-in account in use is listed and not
   counted), accounts-cards-page (the sign-in sentence on the card, its dot and the bar; the
   editor walked for sentences), accounts-line-parity (the SSO note's literals; the editor's hover
@@ -89,6 +90,14 @@ points. All eight are fixed here.
   root's three lines, the page not waiting for the list, acting on a request twice, opening a
   machine it does not hold, null not opening This computer, the hook repeating seq and not
   showing the page).
+
+### CI
+
+- Run 48183179893 on 34656f150 (ci.yml dispatched once, windows_tests on): red at attempt 1, on one
+  test, machines-nav's source pin of the App.tsx line, on both Windows part 2 jobs (windows-2025 and
+  windows-11-arm); the other 15 jobs were green. The pin matched the old Machines page line byte
+  for byte and this round changed that line. Fixed in 9a0da8509 and not re-run: the 44 tests that
+  read App.tsx and the 11 that read the other changed sources now pass on their own here.
 
 ### Security (ADR-009, #320)
 
