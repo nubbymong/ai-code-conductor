@@ -1,33 +1,175 @@
 import { create } from 'zustand'
+import { noteMs, TOAST_LEAVE_MS, type ToastHintPart, type ToastTone } from '../lib/tab-toast-words'
 
-// Transient, per-session paste feedback (Unit 5 W2). Alt+V is a global shortcut
-// with no button to flash, so a miss writes a short hint here; the CommandBar's
-// <PasteHint> renders it just above the toolbar and it auto-dismisses.
-// The bar also puts its own short notes here, e.g. a partner button pressed
-// while an SSH partner is still connecting (#86).
+// A tab's short notices (Unit 5 W2: Alt+V is a global shortcut with no button
+// to flash, so a miss writes a short note here). The bar puts its own notes
+// here too: a prompt button's answer, a send to many sessions (#399, #538),
+// a partner button pressed while an SSH partner is still connecting (#86).
+//
+// 2.1.3-beta.32 (planning #553, lane L19): what is here is drawn as the tab's
+// toast (components/TabToast.tsx), a lip that rises out of the top-left corner
+// of the tab's status line and takes no room, in place of the bar that sat in
+// the page between the status line and the command row and pushed the status
+// line up each time it came and went. One notice at a time in a tab: a newer
+// one takes its place. A notice with no time (one that needs an answer, or
+// Disconnected) is held: a notice with a time shown over it gives way to it
+// again when its time is up, as the approved mockup's expire() does.
 
-const HINT_MS = 3000
-
-interface PasteHintState {
-  hints: Record<string, string>
-  /** `ms` is how long it stays up (3 s by default). */
-  show: (sessionId: string, text: string, ms?: number) => void
-  clear: (sessionId: string) => void
+/** What a notice offers: one action, drawn as the first part of its capsule. */
+export interface ToastAction {
+  label: string
+  run: () => void
 }
 
-export const usePasteHintStore = create<PasteHintState>((set, get) => ({
-  hints: {},
-  show: (sessionId, text, ms = HINT_MS) => {
-    set((s) => ({ hints: { ...s.hints, [sessionId]: text } }))
-    setTimeout(() => {
-      // Only clear if THIS message is still showing — a newer hint resets the window.
-      if (get().hints[sessionId] === text) get().clear(sessionId)
-    }, ms)
-  },
-  clear: (sessionId) => set((s) => {
-    if (!(sessionId in s.hints)) return s
-    const hints = { ...s.hints }
-    delete hints[sessionId]
-    return { hints }
-  }),
-}))
+/** One notice of a tab. */
+export interface TabNotice {
+  /** This notice's own number: a newer notice never has an older one's. */
+  key: number
+  /** Its words (a state), or the sentence a giver of show() handed over. */
+  text: string
+  /** A short hint after a hairline. */
+  hint?: readonly ToastHintPart[]
+  tone: ToastTone
+  /** The mark in place of the tone's: Disconnected's. */
+  icon?: 'off'
+  action?: ToastAction
+  /** The line the More menu copies; a notice with none has no More menu. */
+  copy?: string
+  /** Dismiss is offered only once the line is copied (nothing else keeps it). */
+  dismissAfterCopy?: boolean
+  /** How long it stays up; null: until it is answered or resolved. */
+  ms: number | null
+  /** Handed over as a sentence (show()): the toast reads it by its words
+   *  (lib/tab-toast-words.ts wordsOfNote). */
+  raw?: boolean
+  /** The tab's run when it was raised (TabToast tabRunStamp): a Restart of
+   *  the tab resolves it. */
+  run?: string
+  /** What raised it ('prompt', 'broadcast', 'lost'): a newer notice from the
+   *  same giver, or its resolve(), takes the place of one that waits. */
+  origin?: string
+}
+
+/** A notice as it is given, before it has a number. */
+export type TabNoticeInput = Omit<TabNotice, 'key'>
+
+interface PasteHintState {
+  /** Each tab's notice on show, by its text (what a caller that checks its
+   *  note is still up reads: utils/imagePaste.ts clearHintWhenPromptSent). */
+  hints: Record<string, string>
+  /** Each tab's notice on show. */
+  notices: Record<string, TabNotice>
+  /** Each tab's notice that waits for an answer (it has no time). */
+  held: Record<string, TabNotice>
+  /** A note in a sentence, as before. `ms` is how long it stays up: by
+   *  default the approved mockup's 5 s (it was 3 s), and 7 s for "May
+   *  already be sent" (lib/tab-toast-words.ts noteMs). */
+  show: (sessionId: string, text: string, ms?: number) => void
+  /** A notice in the toast's own words. */
+  notify: (sessionId: string, notice: TabNoticeInput) => void
+  /** The notice on show goes; one that waits comes back in its place. A
+   *  notice that waits, cleared while it is on show, goes for good. */
+  clear: (sessionId: string) => void
+  /** Answered: the notice goes for good, the one on show and the one that
+   *  waits alike; `key` names one, and then only that one goes. */
+  dismiss: (sessionId: string, key?: number) => void
+  /** What `origin` raised is over (a prompt sent after all): its notice
+   *  goes, the one on show and the one that waits alike. */
+  resolve: (sessionId: string, origin: string) => void
+  /** The pointer is on the notice: its time stops. */
+  hold: (sessionId: string) => void
+  /** The pointer left it: a notice with a time goes TOAST_LEAVE_MS later. */
+  release: (sessionId: string) => void
+}
+
+let lastKey = 0
+const timers = new Map<string, ReturnType<typeof setTimeout>>()
+
+function stopTimer(sessionId: string): void {
+  const t = timers.get(sessionId)
+  if (t !== undefined) clearTimeout(t)
+  timers.delete(sessionId)
+}
+
+function without<T>(map: Record<string, T>, id: string): Record<string, T> {
+  if (!(id in map)) return map
+  const next = { ...map }
+  delete next[id]
+  return next
+}
+
+export const usePasteHintStore = create<PasteHintState>((set, get) => {
+  /** Its time is up: the one that waits comes back, or the toast goes. */
+  const expire = (sessionId: string, key: number) => {
+    timers.delete(sessionId)
+    const s = get()
+    if (s.notices[sessionId]?.key !== key) return
+    put(sessionId, s.held[sessionId])
+  }
+  const startTimer = (sessionId: string, key: number, ms: number) => {
+    timers.set(sessionId, setTimeout(() => expire(sessionId, key), ms))
+  }
+  /** Put `notice` on show in the tab (or nothing), with its time. */
+  const put = (sessionId: string, notice: TabNotice | undefined) => {
+    stopTimer(sessionId)
+    set((s) => notice
+      ? { notices: { ...s.notices, [sessionId]: notice }, hints: { ...s.hints, [sessionId]: notice.text } }
+      : { notices: without(s.notices, sessionId), hints: without(s.hints, sessionId) })
+    if (notice && notice.ms !== null) startTimer(sessionId, notice.key, notice.ms)
+  }
+  return {
+    hints: {},
+    notices: {},
+    held: {},
+    show: (sessionId, text, ms) => {
+      get().notify(sessionId, { text, tone: 'info', ms: ms ?? noteMs(text), raw: true })
+    },
+    notify: (sessionId, input) => {
+      lastKey += 1
+      const notice: TabNotice = { ...input, key: lastKey }
+      const held = get().held[sessionId]
+      if (notice.ms === null) set((s) => ({ held: { ...s.held, [sessionId]: notice } }))
+      // A newer word from the giver of the one that waits answers it.
+      else if (held && notice.origin !== undefined && held.origin === notice.origin) set((s) => ({ held: without(s.held, sessionId) }))
+      put(sessionId, notice)
+    },
+    clear: (sessionId) => {
+      const s = get()
+      const shown = s.notices[sessionId]
+      if (!shown) {
+        // A caller that set `hints` by hand (a test) still clears it.
+        if (sessionId in s.hints) set((st) => ({ hints: without(st.hints, sessionId) }))
+        return
+      }
+      const held = s.held[sessionId]
+      if (held && held.key === shown.key) {
+        set((st) => ({ held: without(st.held, sessionId) }))
+        put(sessionId, undefined)
+        return
+      }
+      put(sessionId, held)
+    },
+    dismiss: (sessionId, key) => {
+      const s = get()
+      const shown = s.notices[sessionId]
+      const held = s.held[sessionId]
+      const heldGoes = !!held && (key === undefined || held.key === key)
+      if (heldGoes) set((st) => ({ held: without(st.held, sessionId) }))
+      if (shown && (key === undefined || shown.key === key)) put(sessionId, heldGoes ? undefined : held)
+    },
+    resolve: (sessionId, origin) => {
+      const s = get()
+      const shown = s.notices[sessionId]
+      const held = s.held[sessionId]
+      if (held?.origin === origin) get().dismiss(sessionId, held.key)
+      if (shown && shown.key !== held?.key && shown.origin === origin) get().dismiss(sessionId, shown.key)
+    },
+    hold: (sessionId) => stopTimer(sessionId),
+    release: (sessionId) => {
+      const shown = get().notices[sessionId]
+      if (!shown || shown.ms === null) return
+      stopTimer(sessionId)
+      startTimer(sessionId, shown.key, TOAST_LEAVE_MS)
+    },
+  }
+})
