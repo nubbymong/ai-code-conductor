@@ -83,7 +83,9 @@ while the window is hidden or has no focus.
   never run, so F2 and F3 were unmeasured); see the follow-up below.
 - Security: no IPC channel, preload, main-process, PTY, credential or `webPreferences` change.
   ADR-009 does not apply; nothing for #320. The follow-up adds two steps to a dispatched job that
-  only reads (no secret, read-only permissions) and changes two unit tests; nothing for #320.
+  only reads (no secret, read-only permissions), gives two of that job's Playwright runs an
+  output folder of their own, raises the job's timeout for the two later checks' bounds and
+  changes two unit tests; nothing for #320.
 
 ### Follow-up: the motion step, F2 and F3
 
@@ -111,3 +113,30 @@ while the window is hidden or has no focus.
   cast, so the file's strict typecheck passes); it is still red when the chip carries
   `working-pill`.
 - F1 (CPU on the owner's PC) is not CI's to measure; it stays with the main session.
+
+### Review round of the follow-up (one Opus review, one fix round)
+
+- No step of the job may continue on error. The three run tests guarded `continue-on-error` with
+  a regex on the shell command, but the key belongs to the step, so they could not fire (the
+  Snap and Accounts pairs had it before). The `Step` type has the key, one test reads it on every
+  step, and the dead alternatives left the regexes. Red with `continue-on-error: true` on the
+  motion check, the motion run, the Accounts run or the Snap no-retry check (1 failed each).
+- Each `playwright test` run clears its output folder when it starts (Playwright 1.63,
+  `runner/index.js`, the "clear output" task; only the UI mode keeps it), and the config names
+  none, so each of the job's three runs cleared `test-results`, which is uploaded at the end:
+  on a red Snap or Accounts run its failure files never reached the artifact. The Snap run keeps
+  `test-results`; the Accounts and motion runs pass `--output` with a folder from their own env
+  (`accounts-page-results`, `window-motion-results`, inside the uploaded folder). A test reads
+  the three output folders and requires them to differ. Red against the old `ci.yml` and against
+  six mutants (the flag off either run, a folder outside the uploaded one, two runs on one
+  folder, the motion run on its readings folder, the variable unset).
+- The dispatch input's text and the job's header now name the motion check and what its runs
+  upload. The timeout moves by the sum: parts one and two alone are bound to about 38 minutes,
+  the Accounts check adds 2 (a hook and three tests at the config's 30 s) and the motion check
+  8.5 (its spec's 150, 180 and 180 s), so 45, 70 and 74.6 become 56, 81 and 86 (rounded up) for
+  no paste part, `probe` and `gate`. The test reads the motion spec's three bounds and computes
+  the figures from them. Raised for those two bounds, never to answer a red run; the whole job
+  took about 5 minutes in both dispatches.
+- Not changed, for the integration owner: the header's own sum for `probe` (45 + 2 + 2 x 14.5)
+  comes to 76, not the 70 it states, and the ledger's evidence text for the paste gate still says
+  75 (the figure of beta.22, true then).
