@@ -57,11 +57,13 @@ const DOT: Record<Tone, string> = {
   red: 'bg-red',
   grey: 'bg-overlay0',
 }
-const TXT: Record<Tone, string> = {
-  green: 'text-overlay1',
-  amber: 'text-yellow',
-  red: 'text-red',
-  grey: 'text-overlay0',
+/** planning #567 (mockup v7): a cap that is not well is tinted in its tone
+ *  and says its word in it (styles.css .cap-part[data-tone]). */
+const TONE: Record<Tone, string | undefined> = {
+  green: undefined,
+  amber: 'warn',
+  red: 'down',
+  grey: undefined,
 }
 
 interface Props {
@@ -88,22 +90,19 @@ export default function ConductorHealthPill({ open, onOpen }: Props) {
 
   return (
     <button
+      type="button"
       onClick={onOpen}
       data-conductor-pill
-      className={`titlebar-no-drag flex items-center gap-1 px-1.5 py-0.5 rounded border transition-colors focus-ring ${
-        open ? 'border-current bg-surface0/70' : 'border-surface0/60 bg-surface0/40'
-      }`}
+      className="cap titlebar-no-drag"
       title={w.tip}
       aria-expanded={open}
       aria-label="Services health and PTY integrity diagnostics"
     >
-      <span className={`w-1.5 h-1.5 rounded-full ${DOT[w.tone]}`} />
-      <span className={`text-[10px] font-medium leading-none ${TXT[w.tone]}`}>
-        Services
+      <span className="cap-part" data-tone={TONE[w.tone]}>
+        <span className={`cap-dot rounded-full ${DOT[w.tone]}`} />
+        <span>Services</span>
+        {w.word && <span className="cap-word">{w.word}</span>}
       </span>
-      {w.word && (
-        <span className={`text-[10px] font-semibold leading-none ${TXT[w.tone]}`}>{w.word}</span>
-      )}
     </button>
   )
 }

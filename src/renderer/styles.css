@@ -162,6 +162,7 @@
   --k-logo-dim: 18%;
   --k-effort-dim: 12%;
   --k-pill-end: 84%;
+  --k-tone-ink: 100%;
 
   /* Fast Mode bolt -- warm orange, echoes the CLI's fast-mode glyph colour.
      Only shown on a LIVE statusline fast_mode:true (see FastBolt / SessionRow). */
@@ -331,6 +332,9 @@
   --k-logo-dim: 10%;
   --k-effort-dim: 0%;
   --k-pill-end: 70%;
+  /* A title-bar cap's word in its tone: on the light theme's pale tint the
+     peach of a partial outage needs a step toward the text to read. */
+  --k-tone-ink: 72%;
 
   /* Fast Mode bolt -- darkened for contrast as a glyph on the light background. */
   --fast-mode: #c2570f;
@@ -843,6 +847,34 @@ input[type="range"] {
 .tab-x:focus-visible, .tab-main:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
 @media (prefers-contrast: more) {
   .tab { border-color: var(--border-strong); --a-on: .34; --l-off: .9; }
+}
+
+/* ---------- the title-bar caps (TitleBar.tsx, ConductorHealthPill.tsx,
+   sentinel/SentinelDot.tsx) ---------- */
+/* Each is one capsule of parts: a provider's cap starts with its logo in the
+   harness colour, then a part for each status it reads, a dot and a word. A
+   part that is not well is tinted in its tone and says how, in that tone.
+   The services and Sentinel caps open their panels. A cap has a base of its
+   own, the panel, so the bar's tint while a status page is not well cannot
+   move its contrast. */
+.cap { flex: none; display: inline-flex; align-items: stretch; gap: 1px; height: 18px; padding: 0; border: 0; border-radius: 999px; overflow: hidden; background-color: var(--surface-panel); font-size: 10px; line-height: 1; font-weight: 600; letter-spacing: .01em; white-space: nowrap; color: var(--text-secondary); }
+button.cap { cursor: pointer; }
+.cap-part { --tone: var(--status-success); display: inline-flex; align-items: center; gap: 5px; padding: 0 8px 0 7px; background-color: color-mix(in srgb, var(--text-primary) 8%, transparent); font-variant-numeric: tabular-nums; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease), box-shadow var(--m) var(--m-ease); }
+.cap-dot { flex: none; display: block; width: 6px; height: 6px; border-radius: 50%; }
+.cap-logo { display: inline-flex; align-items: center; justify-content: center; padding: 0 5px 0 6px; color: var(--h); background-color: color-mix(in oklab, var(--h) 20%, transparent); }
+.cap-logo svg { display: block; width: 10px; height: 10px; }
+.cap-word { color: color-mix(in oklab, var(--tone) var(--k-tone-ink), var(--text-primary)); }
+.cap-part[data-tone] { color: var(--text-primary); background-color: color-mix(in srgb, var(--tone) 16%, transparent); }
+.cap-part[data-tone="info"] { --tone: var(--status-info); }
+.cap-part[data-tone="warn"] { --tone: var(--status-warning); }
+.cap-part[data-tone="partial"] { --tone: var(--color-peach); }
+.cap-part[data-tone="down"] { --tone: var(--status-danger); }
+button.cap:hover .cap-part:not([data-tone]) { color: var(--text-primary); background-color: color-mix(in srgb, var(--text-primary) 14%, transparent); }
+button.cap:hover .cap-part[data-tone] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 55%, transparent); }
+button.cap[aria-expanded="true"] .cap-part { color: var(--text-primary); background-color: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--border-strong); }
+button.cap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-contrast: more), (forced-colors: active) {
+  .cap-part { box-shadow: inset 0 0 0 1px var(--border-strong); }
 }
 .meter-fill { height: 100%; border-radius: 9999px; transition: width 500ms ease, background-color 200ms ease; }
 .meter-neutral { background: var(--text-muted); }

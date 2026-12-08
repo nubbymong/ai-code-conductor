@@ -340,3 +340,62 @@ describe('the tab headers clear theirs too (planning #567, mockup v7\'s tab laye
     expect(rows).toEqual([])
   })
 })
+
+describe('the title-bar caps clear theirs (planning #567, mockup v7\'s title bar)', () => {
+  // A cap has a base of its own, the panel, so the bar's tint while a status
+  // page is not well (TitleBar.tsx) is not under its parts.
+  const base = (t: Theme): Rgb => hex(decl(t, '--surface-panel'))
+  const TONES: Record<string, string> = { info: '--status-info', warn: '--status-warning', partial: '--color-peach', down: '--status-danger' }
+
+  it('names each tone in the stylesheet, and draws a part on a wash of the text colour', () => {
+    for (const [tone, token] of Object.entries(TONES)) expect(ruleValue(`.cap-part[data-tone="${tone}"]`, '--tone')).toBe(`var(${token})`)
+    expect(ruleValue('.cap-part', 'background-color')).toBe('color-mix(in srgb, var(--text-primary) 8%, transparent)')
+    expect(ruleValue('.cap', 'background-color')).toBe('var(--surface-panel)')
+    // A part that is not well keeps its tint under the pointer; a ring says so.
+    expect(CSS).toMatch(/button\.cap:hover \.cap-part:not\(\[data-tone\]\) \{/)
+  })
+
+  it('a well part\'s word reads at 4.5:1, under the pointer and open too', () => {
+    const rows: string[] = []
+    for (const t of BOTH) {
+      const part = solid(t, ruleValue('.cap-part', 'background-color'), base(t))
+      const hover = solid(t, 'color-mix(in srgb, var(--text-primary) 14%, transparent)', base(t))
+      const open = hex(decl(t, '--surface-raised'))
+      for (const [what, ink, bg] of [['at rest', '--text-secondary', part], ['under the pointer', '--text-primary', hover], ['open', '--text-primary', open]] as const) {
+        const r = contrast(solid(t, decl(t, ink), bg), bg)
+        if (r < TEXT) rows.push(`${t} ${what}: ${ink} ${r.toFixed(2)}`)
+      }
+    }
+    expect(rows).toEqual([])
+  })
+
+  it('a part that is not well: its name, and its word in its tone, on its tint, and open', () => {
+    expect(ruleValue('.cap-part[data-tone]', 'background-color')).toBe('color-mix(in srgb, var(--tone) 16%, transparent)')
+    const rows: string[] = []
+    for (const t of BOTH) {
+      for (const [tone, token] of Object.entries(TONES)) {
+        const tint = solid(t, 'color-mix(in srgb, var(--tone) 16%, transparent)', base(t), { '--tone': `var(${token})` })
+        const word = ruleValue('.cap-word', 'color')
+        for (const [what, bg] of [['on its tint', tint], ['open', hex(decl(t, '--surface-raised'))]] as const) {
+          for (const [ink, value] of [['its name', 'var(--text-primary)'], ['its word', word]]) {
+            const r = contrast(solid(t, value, bg, { '--tone': `var(${token})` }), bg)
+            if (r < TEXT) rows.push(`${t} ${tone} ${what}: ${ink} ${r.toFixed(2)}`)
+          }
+        }
+      }
+    }
+    expect(rows).toEqual([])
+  })
+
+  it('each provider\'s logo reads at 3:1 on its own tint', () => {
+    const rows: string[] = []
+    for (const t of BOTH) {
+      for (const h of ['--color-peach', '--color-mauve']) {
+        const bg = solid(t, `color-mix(in oklab, var(${h}) 20%, transparent)`, base(t))
+        const r = contrast(solid(t, decl(t, h), bg), bg)
+        if (r < MARK) rows.push(`${t} ${h}: ${r.toFixed(2)}`)
+      }
+    }
+    expect(rows).toEqual([])
+  })
+})
