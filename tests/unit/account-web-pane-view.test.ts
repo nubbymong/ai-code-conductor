@@ -99,6 +99,7 @@ const {
   setAccountPaneVisible,
 } = await import('../../src/main/account-web/account-pane')
 const { webPartitionForProfile } = await import('../../src/shared/account-web-session')
+const { allowPartitionPermissions } = await import('../../src/main/account-web/partition-permissions')
 
 const BOUNDS = { x: 0, y: 0, width: 800, height: 600 }
 
@@ -138,6 +139,20 @@ describe('the account view', () => {
     const cb = vi.fn()
     ses.permissionRequestHandlers[0](null, 'media', cb)
     expect(cb).toHaveBeenCalledWith(false)
+    // …through the partition's ONE handler (plan 2.1.3-beta.32 L9,
+    // partition-permissions.ts): the sign-in link window's own grant holds
+    // through it, and this view is granted nothing…
+    const forget = allowPartitionPermissions(4242, () => true)
+    try {
+      const yes = vi.fn()
+      ses.permissionRequestHandlers[0]({ id: 4242 }, 'clipboard-sanitized-write', yes, { requestingUrl: 'https://platform.claude.com/x' })
+      expect(yes).toHaveBeenCalledWith(true)
+      const no = vi.fn()
+      ses.permissionRequestHandlers[0]({ id: 4243 }, 'clipboard-sanitized-write', no, { requestingUrl: 'https://claude.ai/' })
+      expect(no).toHaveBeenCalledWith(false)
+    } finally {
+      forget()
+    }
     // …but NO blanket permission-CHECK handler (that would kill claude.ai's
     // clipboard Copy, matching the artifacts window's posture, not the
     // throwaway partition's).

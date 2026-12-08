@@ -62,6 +62,7 @@ import { shell } from 'electron'
 import type { WebviewNavState } from '../../shared/browser-url'
 import { webSessionFromElectronCookies } from './cookie-harvest'
 import { blockPartitionDownloads, diagHost, subFrameNavAllowed, toChromeUserAgent } from './in-app-sign-in'
+import { denyPartitionPermissions } from './partition-permissions'
 import { clearCodexWebSession } from './codex-web-session'
 import { readAccountEmail, readServiceAccountEmail } from './account-email-read'
 import { claudeWebStoreIsNewer, getWebSession, NEWER_WEB_STORE_REASON, saveWebSession, removeWebSession } from './session-store'
@@ -813,8 +814,11 @@ function openPane(
     // Save-As. Shared with the sign-in window, so the shared session gets
     // exactly one listener; it logs the host only (a signed download URL
     // carries its credential in the query).
+    // The partition's one request handler (partition-permissions.ts): it
+    // denies every request, as before, but one the sign-in link window was
+    // granted for itself, which this view must not take away.
     try {
-      ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false))
+      denyPartitionPermissions(ses)
     } catch { /* harden best-effort; the webPreferences below still hold */ }
     blockPartitionDownloads(ses, 'account-pane')
 

@@ -79,7 +79,8 @@ import { sudoSecretFits, type LaunchSpec } from '../session-helper/protocol'
 import { isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
 import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
 import { accountAliasesOf, accountFolder, accountNamer, adoptAccountFolders, hostAccountsState, machineAccounts, ownsFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, type HostProfile } from './host-accounts'
-import { joinNames, namedAccounts, notHeldName, sentenceStart } from '../../shared/host-accounts'
+import { HOST_LAUNCHABLE_STATES, joinNames, namedAccounts, notHeldName, sentenceStart } from '../../shared/host-accounts'
+import { notifyRemoteSignInDone } from '../account-web/remote-sign-in-done'
 import { ACCOUNT_PROFILE_RE } from './scripts'
 import { listKept, machineSessions } from './kept'
 import type { HolderKind } from './scripts'
@@ -217,6 +218,13 @@ const openTabs = new Map<string, RemoteHelperPty>()
  *  terminal over, out of openTabs) still has no SSH flow. A marked tab that
  *  started nothing is here too (its note is its terminal). */
 const startedThroughHelper = new Map<string, IPty>()
+/** Plan 2.1.3-beta.32 (L9.3): each sign-in tab of a Claude account (the default
+ *  provider's), by app session id, to the account it signs in, until the tab is
+ *  closed; a Restart keeps it. A tab that has ended stays here (it is kept,
+ *  with its reason). Its close, with no other sign-in tab of the account left,
+ *  closes the account's sign-in window (account-web/sign-in-link.ts): nothing
+ *  that window shows can finish once the CLI that would take its code is gone. */
+const signInTabs = new Map<string, string>()
 /** 2.1.3-beta.19: each SSH tab's last path this run, by app session id,
  *  until the tab is closed: `kept` through the helper until it is ended (an
  *  SSH Persistent tab's), `clock` through it with the away clock, `today`
@@ -347,6 +355,7 @@ export function forgetRemoteHelperTab(sessionId: string, restart = false): void 
   startedThroughHelper.delete(sessionId)
   heldAs.delete(sessionId)
   if (restart) return
+  closedSignInTab(sessionId)
   lastPath.delete(sessionId)
   todayTabs.delete(sessionId)
   restoredTabs.delete(sessionId)
@@ -358,6 +367,19 @@ export function forgetRemoteHelperTab(sessionId: string, restart = false): void 
   statusModels.delete(sessionId)
   promptsSeen.delete(sessionId)
   programRestarts.delete(sessionId)
+}
+
+/** A sign-in tab was closed (not restarted): its account's sign-in window goes
+ *  too, unless another sign-in tab of that account is still there (it may be
+ *  the one the window shows, or a kept one a Restart starts again). A tab
+ *  that ended signed in closed the window at its end already; this is then a
+ *  close of nothing. */
+function closedSignInTab(sessionId: string): void {
+  const profileId = signInTabs.get(sessionId)
+  if (profileId === undefined) return
+  signInTabs.delete(sessionId)
+  for (const other of signInTabs.values()) if (other === profileId) return
+  notifyRemoteSignInDone(profileId)
 }
 
 /** planning #498: the tabs whose next start follows a Restart of their CLI
@@ -1478,6 +1500,9 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
   d.log(`[remote-helper] ${sessionId}: the sign-in of ${profileId} on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}) through the session helper, session ${pty.sid}${route.anchored ? ', held by a connection kept open for it' : ''}`)
   openTabs.set(sessionId, pty)
   startedThroughHelper.set(sessionId, pty)
+  // Only a default-provider (Claude) account has a sign-in window to close.
+  if (via.provider) signInTabs.delete(sessionId)
+  else signInTabs.set(sessionId, profileId)
   noteHeldAs(sessionId, { anchored: route.anchored })
   if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, remoteHelperFlowState(sessionId))
   let over = false
@@ -1487,17 +1512,28 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
     win.webContents.send(`pty:data:${sessionId}`, data)
   })
   let readAfter = false
-  pty.onExit(() => {
+  pty.onExit((e) => {
     over = true
     if (openTabs.get(sessionId) === pty) openTabs.delete(sessionId)
     if (readAfter) return
     readAfter = true
+    // Plan 2.1.3-beta.32 (D49): the code the helper there recorded for the
+    // sign-in program (-1: the link to it was lost) goes on the notice, so
+    // the renderer closes the tab only on 0 with the account read signed in.
+    const code = e?.exitCode
+    const exitCode = typeof code === 'number' && Number.isInteger(code) ? code : undefined
     // Its end reads the machine again (section 3.1.6), whatever ended it.
     void readMachineAccounts(accountsCtx(d), m, via).then((acc) => {
       const a = acc.accounts.find((x) => x.profileId === profileId)
       const state = a?.state ?? 'not-read'
-      d.log(`[remote-helper] ${sessionId}: after the sign-in of ${profileId} on ${m.host}, it reads ${state}`)
-      sendNotice(win, { kind: 'sign-in-ended', sessionId, did: m.did, profileId, state, ...(state === 'someone-else' && a?.facts?.identity ? { identity: a.facts.identity } : {}), ...(acc.provider ? { provider: acc.provider } : {}) })
+      d.log(`[remote-helper] ${sessionId}: after the sign-in of ${profileId} on ${m.host}${exitCode === undefined ? '' : ` (exit ${exitCode})`}, it reads ${state}`)
+      sendNotice(win, { kind: 'sign-in-ended', sessionId, did: m.did, profileId, state, ...(state === 'someone-else' && a?.facts?.identity ? { identity: a.facts.identity } : {}), ...(acc.provider ? { provider: acc.provider } : {}), ...(exitCode === undefined ? {} : { exitCode }) })
+      // Signed in, the end D49 closes the tab on: the account's sign-in
+      // window (a Claude account's: account-web/sign-in-link.ts) goes too.
+      // Only the default provider's accounts have one, and theirs is the
+      // read that names no provider (host-accounts.ts stateKey), as the
+      // notice above reads it: the registry's own mark, not a name check.
+      if (exitCode === 0 && !acc.provider && HOST_LAUNCHABLE_STATES.includes(state)) notifyRemoteSignInDone(profileId)
     })
   })
   const kill = pty.kill.bind(pty)

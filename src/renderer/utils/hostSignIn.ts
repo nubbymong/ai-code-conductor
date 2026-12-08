@@ -18,12 +18,17 @@ import { useConfigStore } from '../stores/configStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { goToSession } from '../lib/goToSession'
-import { hostAccountNamer, machineLabel, signInConfigFor, type HostMachineRef } from './hostAccounts'
+import { hostAccountNamer, hostLaunchable, machineLabel, signInConfigFor, type HostMachineRef } from './hostAccounts'
 import { useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { registryHostAccounts, registryHostNamer, signsInByRegistry } from './hostProviderAccounts'
 import type { ProviderId } from '../../shared/types'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
-import { NOT_HELD_ACCOUNT } from '../../shared/host-accounts'
+import { NOT_HELD_ACCOUNT, type HostSignInState } from '../../shared/host-accounts'
+import { PROFILE_ID_RE } from '../../shared/account-web-session'
+import { ACCOUNT_STATE_WORDS, type AccountMachineState } from '../../shared/account-state-words'
+import { closeSessionBatch } from './closeSessionBatch'
+import { reportSpawnEnd } from './spawnEndNotice'
+import { hasSpawned } from '../ptyTracker'
 
 /** The account's name as the app's lists name it (its profile's name, else
  *  its alias, else its email), over the stores. Phase 5 round 5 (R5-2): by
@@ -85,4 +90,98 @@ export function openHostSignInTab(machine: HostMachineRef, profileId: string, pr
   })
   goToSession(id)
   return { ok: true, sessionId: id }
+}
+
+/** The fields of a tab that decide whether it is a sign-in tab, and whose. */
+export interface SignInTabFields {
+  remoteAccountSignIn?: true
+  provider?: ProviderId
+  profileId?: string
+  providerAccountId?: string
+}
+
+/**
+ * Plan 2.1.3-beta.32 (L9.3): the Claude account a sign-in tab signs in (its
+ * profile id), or null for every other tab. A sign-in tab of a registry
+ * account (signsInByRegistry) is null too: its sign-in address is not on
+ * claude.ai, so it opens in the system browser as before.
+ */
+export function signInTabProfile(s: SignInTabFields | null | undefined): string | null {
+  if (!s || s.remoteAccountSignIn !== true || signsInByRegistry(s.provider)) return null
+  return typeof s.profileId === 'string' && PROFILE_ID_RE.test(s.profileId) ? s.profileId : null
+}
+
+/**
+ * Open a link a tab's terminal shows, past the terminal's one door
+ * (terminalLinks.ts openTerminalLink: https only). A sign-in tab's link goes
+ * to main's account door (accountWeb.openSignInLink): the CLI's sign-in
+ * address opens in that account's own window, on its own partition, so the
+ * browser's session for another account cannot take the sign-in (planning
+ * #550); main sends any other link to the system browser. Every other tab's
+ * link opens in the system browser. A door that fails, or answers that it
+ * did not open the link (a request it refused), sends it to the system
+ * browser instead, so a click is never silently lost.
+ */
+export function openHostTabLink(sessionId: string, href: string): void {
+  const api = window.electronAPI
+  const tab = useSessionStore.getState().sessions.find((s) => s.id === sessionId)
+  const profileId = signInTabProfile(tab)
+  const toAccount = api?.accountWeb?.openSignInLink
+  if (profileId && typeof toAccount === 'function') {
+    const toSystem = (): void => { void api.shell.openExternal(href) }
+    void Promise.resolve(toAccount(profileId, href)).then((r) => {
+      if (r?.ok === true) return
+      console.warn('[hostSignIn] the account\'s door did not open a sign-in tab\'s link; the system browser opens it')
+      toSystem()
+    }, toSystem)
+    return
+  }
+  void api?.shell?.openExternal(href)
+}
+
+/** How a sign-in tab ends (D49): it closes, or it stays with one reason line. */
+export type SignInTabEnd = { close: true } | { close: false; reason: string }
+
+/**
+ * PURE (plan 2.1.3-beta.32, D49): a sign-in tab closes itself, with its card,
+ * when its sign-in program ended with exit code 0 AND the machine then reads
+ * the account as signed in there. Any other end keeps it open, with the
+ * account's own word (account-state-words.ts, D54): "Not signed in", "Other
+ * account" (a sign-in as another account: never silent), "Not read". Decided
+ * on the code main recorded and the machine's reading, never on screen text.
+ */
+export function signInTabEnd(exitCode: number | undefined, state: HostSignInState): SignInTabEnd {
+  if (exitCode === 0 && hostLaunchable(state)) return { close: true }
+  const words = ACCOUNT_STATE_WORDS[state as AccountMachineState] ?? ACCOUNT_STATE_WORDS['not-read']
+  return { close: false, reason: words.label }
+}
+
+/**
+ * A sign-in tab's end, as main's sign-in-ended notice tells it (D49): close
+ * the tab and its card, or say its one reason line in its terminal, after
+ * the exit line. Only the sign-in tab the notice names, for the account it
+ * names; any other tab is never touched. 'none' when there is no such tab.
+ *
+ * Only the run that ended, too ('running': nothing is done). A Restart keeps
+ * the tab's id and starts its next run (its record's ptyExited cleared, a new
+ * spawn tracked) while main still reads the machine for the run it replaced,
+ * so that run's notice can come in over a live run. Main's own exit reaches
+ * the renderer before its notice (the notice waits on a read of the machine),
+ * so a run that really ended reads ptyExited here; one that will start again
+ * on its own keeps its spawn tracked (TerminalView markExited keepTracker).
+ * A live run is never told it ended (helper-pty.ts: a replaced run's view
+ * never hears the old run's exit).
+ */
+export function settleHostSignInTab(n: { sessionId: string; profileId: string; state: HostSignInState; exitCode?: number }): 'closed' | 'kept' | 'running' | 'none' {
+  const tab = useSessionStore.getState().sessions.find((s) => s.id === n.sessionId)
+  if (!tab || tab.remoteAccountSignIn !== true || (tab.profileId ?? tab.providerAccountId) !== n.profileId) return 'none'
+  if (tab.ptyExited !== true || hasSpawned(tab.id)) return 'running'
+  const end = signInTabEnd(n.exitCode, n.state)
+  if (end.close) {
+    closeSessionBatch([tab.id])
+    return 'closed'
+  }
+  // The terminal's own exit line, with the code, is already there.
+  reportSpawnEnd(tab.id, `\x1b[90m[${end.reason}]\x1b[0m`)
+  return 'kept'
 }

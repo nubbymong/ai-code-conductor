@@ -465,6 +465,11 @@ export const IPC = {
   ACCOUNT_WEB_CANCEL: 'accountWeb:cancel',
   ACCOUNT_WEB_SIGN_OUT: 'accountWeb:signOut',
   ACCOUNT_WEB_OPEN_ARTIFACTS: 'accountWeb:openArtifacts',
+  /** A link a sign-in tab's terminal shows (plan 2.1.3-beta.32, L9.3): the
+   *  CLI's sign-in address opens in the account's own window, on its own
+   *  partition; any other link in the system browser. https only
+   *  (main/account-web/sign-in-link.ts). */
+  ACCOUNT_WEB_OPEN_SIGN_IN_LINK: 'accountWeb:openSignInLink',
   ACCOUNT_WEB_SET_AUTH_METHOD: 'accountWeb:setAuthMethod',
   ACCOUNT_WEB_SET_AUTH_BROWSER: 'accountWeb:setAuthBrowser',
   ACCOUNT_WEB_SET_SIGN_IN_MODE: 'accountWeb:setSignInMode',

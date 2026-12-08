@@ -55,6 +55,7 @@ vi.mock('../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: vi.f
 
 const { openArtifacts, ARTIFACTS_URL } = await import('../../src/main/account-web/artifacts')
 const { webPartitionForProfile } = await import('../../src/shared/account-web-session')
+const { allowPartitionPermissions } = await import('../../src/main/account-web/partition-permissions')
 const { safeExternalHttpsHref } = await import('../../src/shared/safe-url')
 const { logError } = await import('../../src/main/debug-logger')
 
@@ -120,6 +121,24 @@ describe('the artifacts window', () => {
     const cb = vi.fn()
     permissionHandlers[0](null, 'media', cb)
     expect(cb).toHaveBeenCalledWith(false)
+  })
+
+  // Plan 2.1.3-beta.32 L9: the partition's ONE handler (partition-permissions.ts).
+  // Opened after the account's sign-in link window, this window must not take
+  // away that window's own grant (its code page's Copy), and grants itself none.
+  it('installs the partition\'s one handler: another window\'s grant holds, and this one is granted nothing', () => {
+    const forget = allowPartitionPermissions(4242, () => true)
+    try {
+      openArtifacts('profile-p3b')
+      const yes = vi.fn()
+      permissionHandlers[0]({ id: 4242 }, 'clipboard-sanitized-write', yes, { requestingUrl: 'https://platform.claude.com/x' })
+      expect(yes).toHaveBeenCalledWith(true)
+      const no = vi.fn()
+      permissionHandlers[0]({ id: 4243 }, 'clipboard-sanitized-write', no, { requestingUrl: 'https://claude.ai/' })
+      expect(no).toHaveBeenCalledWith(false)
+    } finally {
+      forget()
+    }
   })
 
   it('refuses a profile id that is not the expected shape, opening nothing', () => {

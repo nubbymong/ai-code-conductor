@@ -5,6 +5,7 @@ import type { ProviderId } from '../../shared/types'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 import { useSessionStore } from './sessionStore'
 import { hostElsewhere, hostLaunchable, machineLabel, type AdoptTab } from '../utils/hostAccounts'
+import { settleHostSignInTab } from '../utils/hostSignIn'
 
 /**
  * 2.1.3-beta.20 section 5 (Accounts across machines): each Linux machine's
@@ -371,7 +372,10 @@ export function noticeOfRefusal(sessionId: string, r: HostLaunchRefusal, label?:
  *  opens its notice (for a tab that is still open, and not a sign-in tab),
  *  carrying the conversation again when that start carried it or the tab is
  *  kept, and saying so when the account's folder there is another
- *  computer's; a sign-in tab's end lets the tab waiting on THAT tab go on. */
+ *  computer's; a sign-in tab's end lets the tab waiting on THAT tab go on,
+ *  then closes that sign-in tab or says why it stays (plan 2.1.3-beta.32,
+ *  D49: utils/hostSignIn.ts settleHostSignInTab), whether a tab waited or
+ *  not. */
 export function handleHostAccountNotice(n: HostAccountNotice): void {
   const store = useHostAccountsStore.getState()
   if (!n || typeof n !== 'object') return
@@ -395,7 +399,14 @@ export function handleHostAccountNotice(n: HostAccountNotice): void {
     if (notice) store.openNotice(notice)
     return
   }
-  if (n.kind === 'sign-in-ended') store.signInEnded(n.sessionId, n.did, n.profileId, hostLaunchable(n.state))
+  if (n.kind === 'sign-in-ended') {
+    // First the waiting tab's start is queued, as before: the close below
+    // must never find a wait the prune would then drop.
+    store.signInEnded(n.sessionId, n.did, n.profileId, hostLaunchable(n.state))
+    // Then the sign-in tab itself, outside signInEnded, whose early return
+    // (no tab waits) must not skip it.
+    settleHostSignInTab(n)
+  }
 }
 
 /** The app root listens once: each machine's read as it lands, each account
