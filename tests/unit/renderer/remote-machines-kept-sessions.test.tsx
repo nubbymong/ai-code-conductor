@@ -72,6 +72,33 @@ afterEach(() => {
 })
 
 describe('a machine\'s kept sessions', () => {
+  it('one on no account carries its connection as the mockup\'s pill: the link mark and SSH, in green, named SSH Persistent', async () => {
+    setUp()
+    await mount(page())
+    await openBar()
+    const pill = rowOf(SID_B)?.querySelector('[data-testid="machines-bar-running-connection"]') as HTMLElement
+    expect(pill.getAttribute('role')).toBe('img')
+    expect(pill.getAttribute('aria-label')).toBe('SSH Persistent')
+    expect(pill.getAttribute('title')).toBe('SSH Persistent')
+    expect(pill.dataset.conn).toBe('pssh')
+    expect(pill.querySelector('svg')).toBeTruthy()
+    expect(pill.textContent).toBe('SSH')
+    expect(pill.style.color).toBe('var(--color-green)')
+    expect(pill.className).toContain('rounded-full')
+  })
+
+  it('a plain SSH one: SSH in blue, no link mark; a terminal\'s words stand as they are', async () => {
+    const { ConnectionPill } = await import('../../../src/renderer/components/machines/BarParts')
+    await mount(<div><ConnectionPill words="SSH" testId="plain" /><ConnectionPill words="Terminal" testId="term" /></div>)
+    const plain = $('plain') as HTMLElement
+    expect(plain.getAttribute('aria-label')).toBe('SSH')
+    expect(plain.dataset.conn).toBe('ssh')
+    expect(plain.querySelector('svg')).toBeNull()
+    expect(plain.style.color).toBe('var(--color-blue)')
+    expect($('term')?.textContent).toBe('Terminal')
+    expect($('term')?.getAttribute('role')).toBeNull()
+  })
+
   it('on its card: a count and a chip each; solid for one a tab shows, an outline without', async () => {
     setUp()
     await mount(page())

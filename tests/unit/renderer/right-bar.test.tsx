@@ -142,7 +142,8 @@ describe('each mode\'s head', () => {
     expect(head.indexOf('right-bar-lead')).toBeLessThan(head.indexOf('right-bar-title'))
     expect(head.indexOf('right-bar-title')).toBeLessThan(head.indexOf('right-bar-state'))
     expect(q('right-bar-state')!.textContent).toBe('Reachable')
-    expect(q('right-bar-state')!.style.color).toBe('var(--text-muted)')
+    // R2 of the approved mockup v3: lavender over muted (.rb-state).
+    expect(q('right-bar-state')!.style.color).toBe('color-mix(in srgb, var(--color-lavender) 70%, var(--text-muted))')
     const buttons = [...container.querySelectorAll('header button')].map((b) => b.getAttribute('aria-label'))
     expect(buttons).toEqual(['Actions', 'Close'])
   })

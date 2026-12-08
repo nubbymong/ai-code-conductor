@@ -62,7 +62,7 @@ describe('each card, as the mockup v3 draws it', () => {
     expect(visible(within(card('legacy-box'), 'remote-machine-facts'))).toBe('Linux x86-64')
   })
 
-  it('one state word each, with when it last answered as its hover; Needs Check has its Check on the card', async () => {
+  it('one state word each, with when it last answered as its hover; Needs Check is its one Check pill in the state\'s place', async () => {
     install({ remote: remoteState(MACHINES) })
     await mount(page())
     const state = (name: string) => within(card(name), 'remote-machine-state')!
@@ -71,10 +71,16 @@ describe('each card, as the mockup v3 draws it', () => {
     expect(state('garage-pi').getAttribute('title')).toBe(`Seen ${seenText(T0 - HOUR, Date.now())}`)
     expect(visible(state('attic-server'))).toBe('Not reachable')
     expect(state('attic-server').getAttribute('title')).toBe('Seen 3 days ago')
-    expect(visible(state('legacy-box'))).toBe('Needs Check')
-    expect(state('legacy-box').getAttribute('title')).toBeNull()
+    // Needs Check (the mockup's machineState('check')): no dot and no word,
+    // the one warning-coloured Check pill, named for the state; the card's own
+    // name still says it.
+    expect(within(card('legacy-box'), 'remote-machine-state')).toBeNull()
+    const pill = within(card('legacy-box'), 'remote-machine-check')!
+    expect(visible(pill)).toBe('Check')
+    expect(pill.getAttribute('aria-label')).toBe('Needs Check: check it')
+    expect(pill.getAttribute('title')).toBeNull()
+    expect(card('legacy-box').getAttribute('aria-label')).toBe('legacy-box, Needs Check')
     expect(card('legacy-box').dataset.attention).toBe('true')
-    expect(within(card('legacy-box'), 'remote-machine-check')).toBeTruthy()
     expect(within(card('build-box'), 'remote-machine-check')).toBeNull()
     // The card says no sentence about why: the bar does, at its top.
     expect(card('attic-server').textContent).not.toContain('did not answer')
@@ -97,7 +103,8 @@ describe('a record from 2.1.3-beta.31 or the last stable', () => {
     const f = install({ remote: remoteState([old]) })
     await mount(page())
     expect(names()).toEqual(['Lab config'])
-    expect(visible($('remote-machine-state'))).toBe('Needs Check')
+    expect($('remote-machine')?.getAttribute('aria-label')).toBe('Lab config, Needs Check')
+    expect($('remote-machine-state')).toBeNull()
     f.remote.state.mockImplementation(async () => remoteState([checked]))
     await click($('remote-machine-check'))
     expect(f.remote.check).toHaveBeenCalledWith(old.did)
@@ -115,7 +122,7 @@ describe('a record from 2.1.3-beta.31 or the last stable', () => {
 })
 
 describe('the contexts', () => {
-  it('All, Reachable, Needs Check, Not reachable, each with its count; All is chosen first', async () => {
+  it('All, Reachable, Needs Check, Not reachable, each with its count above 0; All is chosen first', async () => {
     install({ remote: remoteState(MACHINES) })
     await mount(page())
     const tabs = [...$('machines-contexts')!.querySelectorAll('[role="tab"]')] as HTMLElement[]
@@ -141,7 +148,9 @@ describe('the contexts', () => {
   it('a context no machine is in: No machines match', async () => {
     install({ remote: remoteState(MACHINES.filter((m) => m.reachable && m.checked)) })
     await mount(page())
-    expect(visible($('machines-context-down-count'))).toBe('0')
+    // A context with none draws no count (the mockup's "Not reachable").
+    expect(visible($('machines-context-down'))).toBe('Not reachable')
+    expect($('machines-context-down-count')).toBeNull()
     await click($('machines-context-down'))
     expect(visible($('machines-no-match'))).toBe('No machines match')
     expect($('remote-machine-list')).toBeNull()

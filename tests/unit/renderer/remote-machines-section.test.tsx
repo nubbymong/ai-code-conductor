@@ -3,16 +3,17 @@
 // The Machines page's other machines (2.1.3-beta.32, lane L6; planning #540
 // and #551, the approved mockup "Accounts and Machines" v3): each machine a
 // tile, two to a row and one under 600 px of list; its state in a word
-// (Reachable, Needs Check with its Check, Not reachable, Checking); the
-// contexts in place of the filter bar, each with its count; its stamps; its
-// name renamed in place; and its bar (Needs Check, Name and Address,
-// Running, Accounts, Connection, Software with the Claude Code and Codex
-// versions and Last seen with Check; Remove in the head's menu, asked first).
+// (Reachable, Not reachable, Checking; Needs Check as its one Check pill);
+// the contexts in place of the filter bar, each with its count above 0; its
+// stamps; its name renamed in place; and its bar (Needs Check, Name and
+// Address, Running, VMs and containers as of its last Check, Accounts,
+// Connection, Software with the Claude Code and Codex versions and Last seen
+// with Check; Remove in the head's menu, asked first).
 // A record a beta.31 or stable build saved under a config's name shows the
 // host's name from its first Check on.
 //
 // PURE: the real page over a fake window.electronAPI.machines, no IPC.
-import React from 'react'
+import React, { act } from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { $, $$, click, fakeWidth, flush, install, key, machine, mount, pick, remoteState, rerender, tool, type, unmount, visible } from './machines-harness'
 
@@ -83,13 +84,15 @@ describe('the other machines\' cards', () => {
     expect(document.body.textContent).toContain('2 machines · 0 sessions running')
   })
 
-  it('each state in its word: Needs Check carries its own Check; Not reachable dims its mark; a Check that runs reads Checking', async () => {
+  it('each state in its word: Needs Check is its own Check pill; Not reachable dims its mark; a Check that runs reads Checking', async () => {
     let checked: () => void = () => {}
     const f = install({ remote: remoteState([ONE, CHECK, DOWN]) })
     f.remote.check.mockImplementation(() => new Promise((r) => { checked = () => r({ ok: true, message: '' }) }))
     await mount(page())
     expect(cards().map((c) => c.dataset.state)).toEqual(['reachable', 'check', 'down'])
-    expect(visible(inCard(CHECK.did, 'remote-machine-state'))).toBe('Needs Check')
+    expect(inCard(CHECK.did, 'remote-machine-state')).toBeNull()
+    expect(visible(inCard(CHECK.did, 'remote-machine-check'))).toBe('Check')
+    expect(card(CHECK.did)?.getAttribute('aria-label')).toBe('mini, Needs Check')
     expect(inCard(ONE.did, 'remote-machine-check')).toBeNull()
     expect(inCard(DOWN.did, 'remote-machine-check')).toBeNull()
     expect(card(DOWN.did)?.querySelector('[data-testid="machine-mark"]')?.getAttribute('data-dim')).toBe('true')
@@ -97,18 +100,20 @@ describe('the other machines\' cards', () => {
     await click(inCard(CHECK.did, 'remote-machine-check'))
     expect(f.remote.check).toHaveBeenCalledWith(CHECK.did)
     expect(visible(inCard(CHECK.did, 'remote-machine-state'))).toBe('Checking')
-    // The Check's own button does not open the bar.
-    expect($('machines-bar')).toBeNull()
+    // The Check's own button does not open its bar: the bar stays on This computer.
+    expect($('machines-bar-this')).toBeTruthy()
+    expect($('machines-bar-remote')).toBeNull()
     checked()
     await flush()
     expect(toastText()).toBe('Checked')
   })
 
-  it('the contexts: All, Reachable, Needs Check, Not reachable, each with its count; a context with none reads No machines match', async () => {
+  it('the contexts: All, Reachable, Needs Check, Not reachable, each with its count above 0; a context with none reads No machines match', async () => {
     install({ remote: remoteState([ONE, TWO, CHECK]) })
     await mount(page())
     const counts = ['all', 'reachable', 'check', 'down'].map((k) => visible($(`machines-context-${k}`)))
-    expect(counts).toEqual(['All 3', 'Reachable 2', 'Needs Check 1', 'Not reachable 0'])
+    expect(counts).toEqual(['All 3', 'Reachable 2', 'Needs Check 1', 'Not reachable'])
+    expect($('machines-context-down-count')).toBeNull()
     expect($('machines-context-all')?.getAttribute('aria-selected')).toBe('true')
     await click($('machines-context-check'))
     expect(cards().map((c) => c.dataset.did)).toEqual([CHECK.did])
@@ -159,7 +164,8 @@ describe('rename in place', () => {
     const field = inCard(ONE.did, 'remote-machine-name-input') as HTMLInputElement
     expect(document.activeElement).toBe(field)
     expect(field.value).toBe('build-box')
-    expect($('machines-bar')).toBeNull()
+    // The pencil does not open the machine's bar.
+    expect($('machines-bar-remote')).toBeNull()
     await type(field, 'ci runner')
     await key(field, 'Enter')
     expect(f.remote.rename).toHaveBeenCalledWith(ONE.did, 'ci runner')
@@ -182,16 +188,29 @@ describe('rename in place', () => {
     expect(visible(inCard(ONE.did, 'remote-machine-name'))).toBe('build-box')
   })
 
-  it('a rename main refuses toasts its reason', async () => {
+  it('a rename main refuses toasts its reason, and the card and the Name field show the machine\'s name again', async () => {
     const f = install({ remote: remoteState([ONE]) })
     f.remote.rename.mockImplementation(async () => ({ ok: false, message: 'x', messageCode: 'name-refused', messageData: 'too long' }))
     await mount(page())
+    // On the card: the refused name does not stay.
+    await click(inCard(ONE.did, 'remote-machine-rename'))
+    await type(inCard(ONE.did, 'remote-machine-name-input'), 'refused name')
+    await key(inCard(ONE.did, 'remote-machine-name-input'), 'Enter')
+    expect(f.remote.rename).toHaveBeenCalledWith(ONE.did, 'refused name')
+    expect(toastOk()).toBe('false')
+    expect(toastText()).toContain('too long')
+    expect(visible(inCard(ONE.did, 'remote-machine-name'))).toBe('build-box')
+    // In the bar: the field goes back to the name, and leaving it sends nothing again.
     await click($('remote-machine'))
     const field = $('machines-bar-name') as HTMLInputElement
     await type(field, 'x'.repeat(10))
     await key(field, 'Enter')
-    expect(toastOk()).toBe('false')
+    expect(f.remote.rename).toHaveBeenCalledTimes(2)
     expect(toastText()).toContain('too long')
+    expect(field.value).toBe('build-box')
+    await act(async () => { field.dispatchEvent(new FocusEvent('focusout', { bubbles: true })) })
+    await flush()
+    expect(f.remote.rename).toHaveBeenCalledTimes(2)
   })
 
   it('a record a beta.31 or stable build saved under a config\'s name shows its host\'s name once its first Check has run', async () => {
@@ -283,6 +302,27 @@ describe('another machine\'s bar', () => {
     expect(visible($('machines-bar-menu-remove-why'))).toBe('2 tabs open')
   })
 
+  it('a menu whose every item is refused still closes from the keyboard: it takes the focus, Escape shuts it and gives the focus back; Escape on the trigger shuts an open menu and not the bar', async () => {
+    install({ remote: remoteState([{ ...ONE, inUse: 2 }]) })
+    await mount(page())
+    await click(card(ONE.did))
+    const trigger = $('machines-bar-menu') as HTMLElement
+    await click(trigger)
+    expect(($('machines-bar-menu-remove') as HTMLButtonElement).disabled).toBe(true)
+    expect(document.activeElement).toBe($('machines-bar-menu-menu'))
+    await key(document.activeElement, 'Escape')
+    expect($('machines-bar-menu-menu')).toBeNull()
+    expect($('machines-bar')).toBeTruthy()
+    expect(document.activeElement).toBe(trigger)
+    await click(trigger)
+    await key(trigger, 'Escape')
+    expect($('machines-bar-menu-menu')).toBeNull()
+    expect($('machines-bar-remote')).toBeTruthy()
+    // With the menu shut, Escape is the bar's: it closes.
+    await key(trigger, 'Escape')
+    expect($('machines-bar')).toBeNull()
+  })
+
   it('renaming in the bar\'s Name field renames it on Enter, and Escape puts the name back', async () => {
     const f = install({ remote: remoteState([ONE]) })
     await mount(page())
@@ -296,6 +336,32 @@ describe('another machine\'s bar', () => {
     expect(f.remote.rename).toHaveBeenCalledWith(ONE.did, 'renamed')
   })
 
+  it('VMs and containers as of its last Check: its pips (Hyper-V counts its VMs and how many run), and Checked with the day when that was not today', async () => {
+    const yesterday = Date.now() - 26 * 60 * 60_000
+    install({ remote: remoteState([{ ...ONE, kind: 'windows', tools: { at: yesterday, tools: [tool({ tool: 'hyper-v', count: 6, runningCount: 2 }), tool({ tool: 'wsl', running: false })] } }]) })
+    await mount(page())
+    await click(card(ONE.did))
+    const pips = [...($('machines-bar-tool-hyper-v-pips')?.querySelectorAll('i') ?? [])].map((i) => i.dataset.on)
+    expect(pips).toEqual(['true', 'true', 'false', 'false', 'false', 'false'])
+    expect($('machines-bar-tool-hyper-v-pips')?.getAttribute('aria-label')).toBe('2 / 6')
+    expect(visible($('machines-bar-tool-wsl'))).toBe('WSL Not running')
+    expect(visible($('machines-bar-tools-age'))).toBe('Checked yesterday')
+    expect($('machines-bar-tools-age')?.querySelector('[data-copy="data"]')?.textContent).toBe('yesterday')
+  })
+
+  it('VMs and containers: a reading from today says no age; one its Check could not read says Not read; none installed says None found', async () => {
+    install({ remote: remoteState([{ ...ONE, tools: { at: Date.now() - 60_000, tools: [tool({ tool: 'docker' })] } }, { ...TWO, tools: undefined }, { ...DOWN, tools: { at: Date.now(), tools: [tool({ tool: 'podman', installed: false })] } }]) })
+    await mount(page())
+    await click(card(ONE.did))
+    expect(visible($('machines-bar-tools'))).toBe('VMs and containers Docker')
+    expect($('machines-bar-tool-docker-pips')).toBeTruthy()
+    expect($('machines-bar-tools-age')).toBeNull()
+    await click(card(TWO.did))
+    expect(visible($('machines-bar-tools'))).toBe('VMs and containers Not read')
+    await click(card(DOWN.did))
+    expect(visible($('machines-bar-tools'))).toBe('VMs and containers None found')
+  })
+
   it('a machine removed elsewhere closes its bar at the next read', async () => {
     const f = install({ remote: remoteState([ONE]) })
     await mount(page())
@@ -304,6 +370,80 @@ describe('another machine\'s bar', () => {
     await rerender(page(false))
     await rerender(page(true))
     expect($('machines-bar')).toBeNull()
+  })
+})
+
+describe('the page as it opens, and the card light (the mockup\'s v7 rule)', () => {
+  it('opens with This computer\'s bar showing and its card current; the other machines step back', async () => {
+    install({ remote: remoteState([ONE, CHECK, DOWN]) })
+    await mount(page())
+    expect($('machines-bar')?.dataset.mode).toBe('machine')
+    expect($('machines-bar-this')).toBeTruthy()
+    expect(visible($('machines-bar-title'))).toBe('This computer')
+    expect($('machines-this-card')?.getAttribute('aria-current')).toBe('true')
+    expect($('machines-this-card')?.dataset.lit).toBe('true')
+    // The others step back while a card is open: not one that needs you, nor one that does not answer.
+    expect(card(ONE.did)?.dataset.stepBack).toBe('true')
+    expect(card(CHECK.did)?.dataset.stepBack).toBe('false')
+    expect(card(DOWN.did)?.dataset.stepBack).toBe('false')
+    expect(inCard(ONE.did, 'remote-machine-head')?.className).toMatch(/opacity-\[\.72\]/)
+    expect(inCard(ONE.did, 'remote-machine-head')?.className).toMatch(/group-hover\/card:opacity-100/)
+    expect(card(ONE.did)?.querySelector('[data-testid="machine-mark"]')?.closest('[class*="opacity-[.72]"]')).toBeNull()
+  })
+
+  it('the open card is lit (its light down the left edge, the raised surface, the rim), the others off; a card that needs you wears the amber gradient', async () => {
+    install({ remote: remoteState([ONE, CHECK]) })
+    await mount(page())
+    await click(card(ONE.did))
+    const lit = card(ONE.did)!
+    expect(lit.dataset.lit).toBe('true')
+    expect(lit.style.background).toContain('linear-gradient(90deg, var(--text-secondary) 0, var(--text-secondary) 2.5px, transparent 3.5px) padding-box')
+    expect(lit.style.background).toContain('linear-gradient(var(--surface-raised), var(--surface-raised)) padding-box')
+    expect(lit.style.background).toContain('border-box')
+    expect(lit.style.background).not.toContain('--accent')
+    expect($('machines-this-card')?.dataset.lit).toBe('false')
+    expect($('machines-this-card')?.dataset.stepBack).toBe('true')
+    expect($('machines-this-card')?.style.background).toContain('var(--surface-panel)')
+    expect($('machines-this-card')?.style.background).not.toContain('status-warning')
+    expect(card(CHECK.did)?.style.background).toContain('at 100% 50%, color-mix(in srgb, var(--status-warning) 16%, transparent)')
+    expect(card(ONE.did)?.style.background).not.toContain('status-warning')
+  })
+
+  it('a tile with no tool there has no stamps row; one with a tool has it', async () => {
+    install({ remote: remoteState([ONE, { ...TWO, tools: { at: Date.now(), tools: [tool({ tool: 'docker' }), tool({ tool: 'podman', installed: false })] } }, { ...DOWN, tools: { at: Date.now(), tools: [tool({ tool: 'podman', installed: false })] } }]) })
+    await mount(page())
+    expect(inCard(ONE.did, 'remote-machine-tools')).toBeNull()
+    expect(inCard(DOWN.did, 'remote-machine-tools')).toBeNull()
+    expect(inCard(TWO.did, 'remote-machine-tools')).toBeTruthy()
+  })
+
+  it('colour where it carries meaning (R2): the state word in its tone, the stamp glyph sky (muted when off or down), the bar\'s state word lavender', async () => {
+    install({ remote: remoteState([{ ...ONE, tools: { at: Date.now(), tools: [tool({ tool: 'docker' }), tool({ tool: 'podman', running: false })] } }, { ...DOWN, tools: { at: Date.now(), tools: [tool({ tool: 'docker' })] } }]) })
+    await mount(page())
+    const word = (did: string) => inCard(did, 'remote-machine-state-word')!
+    expect(word(ONE.did).dataset.tone).toBe('green')
+    expect(word(ONE.did).style.color).toBe('color-mix(in srgb, var(--color-green) 78%, var(--text-primary))')
+    expect(word(DOWN.did).style.color).toBe('var(--color-red)')
+    expect(inCard(ONE.did, 'remote-machine-tools-docker-glyph')?.style.color).toBe('var(--color-sky)')
+    expect(inCard(ONE.did, 'remote-machine-tools-podman-glyph')?.style.color).toBe('var(--text-muted)')
+    expect(inCard(DOWN.did, 'remote-machine-tools-docker-glyph')?.style.color).toBe('var(--text-muted)')
+    expect($('machines-state-word')?.style.color).toBe('color-mix(in srgb, var(--color-green) 78%, var(--text-primary))')
+    await click(card(ONE.did))
+    expect($('machines-bar-state')?.style.color).toBe('color-mix(in srgb, var(--color-lavender) 70%, var(--text-muted))')
+  })
+
+  it('the harness mark (R1): a flat dark pill, fully round, 18 px, the logo alone in its colour on no tile', async () => {
+    install({ remote: remoteState([{ ...ONE, claudeVersion: '2.1.0' }]) })
+    await mount(page())
+    await click(card(ONE.did))
+    const pill = $('machines-bar-harness-claude')?.querySelector('[data-testid="machines-harness"]') as HTMLElement
+    expect(pill.getAttribute('aria-label')).toBe('Claude Code')
+    expect(pill.className).toMatch(/\brounded-full\b/)
+    expect(pill.className).toContain('w-[18px]')
+    expect(pill.className).toContain('h-[18px]')
+    expect(pill.className).toContain('[&>span]:bg-transparent')
+    expect(pill.style.background).toBe('color-mix(in srgb, var(--surface-sunken) 86%, var(--surface-panel))')
+    expect(pill.style.background).not.toContain('gradient')
   })
 })
 

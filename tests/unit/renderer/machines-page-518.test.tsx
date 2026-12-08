@@ -240,13 +240,17 @@ describe('section 3.4, the spots of the page', () => {
     expect(toastText()).toBe('Removed')
   })
 
-  it('"How remote tabs work" is no longer a link on the page: it sits in the section\'s menu as How it works', async () => {
+  it('"How remote tabs work" goes from the page: no link, no menu, none of its points (the Feature Guide\'s Machines card carries it, L10)', async () => {
+    const { REMOTE_ROUTE_POINTS } = await import('../../../src/shared/remote-machines')
     install({ remote: remoteState([ONE]) })
     await mount(page())
-    expect(document.body.textContent).not.toContain('How remote tabs work')
+    const text = document.body.textContent ?? ''
+    expect(text).not.toContain('How remote tabs work')
+    expect(text).not.toContain('How it works')
+    for (const p of REMOTE_ROUTE_POINTS) expect(text).not.toContain(p.slice(0, 40))
     expect($('remote-route-note')).toBeNull()
-    await click(await pick($('remote-machines-menu'), 'how'))
-    expect($('remote-route-note')?.dataset.copy).toBe('help')
+    expect($('remote-machines-menu')).toBeNull()
+    expect(document.querySelector('[data-copy="help"]')).toBeNull()
   })
 })
 

@@ -4,9 +4,10 @@
 // lane L6): no sentence anywhere. A state, then one to three words of
 // action. Two checks hold it:
 // - a walker over every text node the page draws, in each of its states:
-//   at most four words, or one reason line, and no full stop at its end.
-//   Names and numbers from data (marked data-copy="data") are left out, as
-//   is How it works (data-copy="help", behind its menu item).
+//   at most four words, or a reason line (one per section at most), and no
+//   full stop at its end. Names and numbers from data (marked
+//   data-copy="data") are left out; nothing else is (How remote tabs work is
+//   not on the page: the Feature Guide carries it).
 // - the reason-line rule: a line of the page's own (data-reason="code") is
 //   at most 60 characters with no full stop; a line of data from main
 //   (data-reason="data") is one line, cut with an ellipsis, its whole text
@@ -29,11 +30,22 @@ const { MACHINE_REASON_WORDS } = await import('../../../src/shared/machine-reaso
 const words = (t: string) => t.split(/\s+/).filter((x) => /\p{L}/u.test(x))
 const LONG = `ssh: connect to host lab.lan port 22: Connection timed out ${'x'.repeat(300)}.`
 
+/** The part of the page a reason line belongs to: a bar section, a card, a
+ *  question, a toast or a status. */
+const sectionOf = (el: Element) => el.closest('section, li, [role="group"], [role="status"]') ?? document.body
+
 /** Every text node on the page broken against the rule, with why. */
 function broken(): string[] {
   const out: string[] = []
+  // A reason line, one per section at most (plan section 5).
+  const lines = new Map<Element, number>()
+  for (const el of document.querySelectorAll('[data-reason-line]')) {
+    const at = sectionOf(el)
+    lines.set(at, (lines.get(at) ?? 0) + 1)
+  }
+  for (const [at, n] of lines) if (n > 1) out.push(`${n} reason lines in one section: ${(at.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 60)}`)
   for (const n of textNodes()) {
-    if (n.data || n.help) continue
+    if (n.data) continue
     if (n.reason === 'code') {
       if (n.text.length > 60) out.push(`code line over 60: ${n.text}`)
       if (n.text.endsWith('.')) out.push(`code line with a full stop: ${n.text}`)
@@ -109,9 +121,8 @@ describe('the walker: every text the page draws, in each state', () => {
     await click($('machines-bar-check'))
     expect(broken()).toEqual([])
     await click($$('remote-machine').find((c) => c.dataset.did === CHECK.did))
-    expect(broken()).toEqual([])
-    await click(await pick($('remote-machines-menu'), 'how'))
-    expect($('remote-route-note')).toBeTruthy()
+    // Its VMs and containers as of its last Check, and how old that is.
+    expect($('machines-bar-tools-age')).toBeTruthy()
     expect(broken()).toEqual([])
   })
 
@@ -160,6 +171,32 @@ describe('the walker: every text the page draws, in each state', () => {
     expect(broken()).toEqual(['over four words: The session helper is ready.', 'full stop: The session helper is ready.'])
     p.setAttribute('data-reason', 'data')
     expect(broken()).toEqual(['data line not cut to one line: The session helper is ready.', 'data line with no hover: The session helper is ready.', 'data line with a full stop: The session helper is ready.'])
+  })
+
+  it('goes red on two reason lines in one section, and on help text: nothing is left out but data', async () => {
+    install({ status: thisStatus({ state: 'failed', detailCode: 'helper-no-version' }) })
+    await mount(page())
+    expect(broken()).toEqual([])
+    const section = $('machines-bar-problem') as HTMLElement
+    const second = document.createElement('span')
+    second.setAttribute('data-reason-line', '')
+    const code = document.createElement('span')
+    code.setAttribute('data-reason', 'code')
+    code.textContent = 'No answer'
+    second.appendChild(code)
+    section.appendChild(second)
+    const red = broken()
+    expect(red).toHaveLength(1)
+    expect(red[0]).toMatch(/^2 reason lines in one section: The helper gave no version/)
+    second.remove()
+    const help = document.createElement('p')
+    help.setAttribute('data-copy', 'help')
+    help.textContent = 'A config that signs in by key or with its saved password runs through the helper.'
+    $('machines-list')?.appendChild(help)
+    expect(broken()).toEqual([
+      'over four words: A config that signs in by key or with its saved password runs through the helper.',
+      'full stop: A config that signs in by key or with its saved password runs through the helper.',
+    ])
   })
 })
 

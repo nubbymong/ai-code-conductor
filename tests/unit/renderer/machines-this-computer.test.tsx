@@ -98,8 +98,10 @@ describe('This computer\'s card', () => {
 
 // Planning #518 section 9 item 4, and the mockup v3: accounts live on the
 // Accounts page. The card shows how many as one count, which opens the
-// bar's Accounts (every account the app holds, as the Accounts page lists
-// them, a parked one included); never a row per account or its sign-in words.
+// bar's Accounts (the accounts signed in here or in use here, the owner's
+// rule of 8 Dec 2026; one whose sign-in was not read, as here, stays listed,
+// a parked one included: machines-page.test.tsx drops a signed-out one);
+// never a row per account or its sign-in words.
 describe('this computer\'s card: an accounts count, no account rows', () => {
   it('whatever accounts this computer has: the count only; no names, no sign-in words, no Manage', async () => {
     useAccountProfilesStore.setState({ profiles: [

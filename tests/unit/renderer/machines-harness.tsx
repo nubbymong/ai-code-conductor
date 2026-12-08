@@ -58,6 +58,8 @@ type Fn = ReturnType<typeof vi.fn>
 export interface Fakes {
   machines: Record<string, Fn | Record<string, Fn>> & { status: Fn; runSelfTest: Fn; endSession: Fn; reattach: Fn; tools: Fn }
   remote: Record<string, Fn>
+  /** accountProfiles.authInfo, present when the test gives it. */
+  authInfo?: Fn
 }
 
 /** The fake bridge: This computer's answers and the other machines' state. */
@@ -67,6 +69,9 @@ export function install(opts: {
   remote?: RemoteMachinesState | null
   sessions?: unknown
   accounts?: unknown
+  /** What accountProfiles.authInfo answers for this computer's own sign-ins
+   *  (each profile's ProfileAuthInfo); left out, the door is not there. */
+  authInfo?: unknown[] | (() => Promise<unknown[]>)
 } = {}): Fakes {
   const status = opts.status ?? thisStatus()
   const remote: Record<string, Fn> = {
@@ -91,8 +96,10 @@ export function install(opts: {
       : { ok: true, reading: { at: Date.now(), tools: opts.tools ?? [] } })),
     ...(opts.remote === null ? {} : { remote }),
   }
-  ;(window as any).electronAPI = { machines }
-  return { machines, remote } as unknown as Fakes
+  const given = opts.authInfo
+  const authInfo = given === undefined ? undefined : vi.fn(typeof given === 'function' ? given : async () => given)
+  ;(window as any).electronAPI = { machines, ...(authInfo ? { accountProfiles: { authInfo } } : {}) }
+  return { machines, remote, authInfo } as unknown as Fakes
 }
 
 let container: HTMLDivElement | null = null
@@ -179,10 +186,10 @@ export const visible = (el: Element | null | undefined): string => {
 }
 
 /** Every text the page draws, each with whether it is marked as data (a
- *  name or a number from the machine) or help (How it works), and the
- *  reason line it belongs to, if any. */
-export function textNodes(rootEl: Element = document.body): Array<{ text: string; data: boolean; help: boolean; reason: 'code' | 'data' | null; el: Element }> {
-  const out: Array<{ text: string; data: boolean; help: boolean; reason: 'code' | 'data' | null; el: Element }> = []
+ *  name or a number from the machine), and the reason line it belongs to,
+ *  if any. Nothing else is set apart: the page has no help text. */
+export function textNodes(rootEl: Element = document.body): Array<{ text: string; data: boolean; reason: 'code' | 'data' | null; el: Element }> {
+  const out: Array<{ text: string; data: boolean; reason: 'code' | 'data' | null; el: Element }> = []
   const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT)
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     const text = (n.textContent ?? '').replace(/\s+/g, ' ').trim()
@@ -193,7 +200,6 @@ export function textNodes(rootEl: Element = document.body): Array<{ text: string
     out.push({
       text,
       data: !!el.closest('[data-copy="data"]'),
-      help: !!el.closest('[data-copy="help"]'),
       reason: (reasonEl?.dataset.reason as 'code' | 'data' | undefined) ?? null,
       el,
     })

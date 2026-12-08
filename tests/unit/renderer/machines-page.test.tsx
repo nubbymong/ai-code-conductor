@@ -10,7 +10,7 @@
 //
 // PURE: the real page, a fake window.electronAPI.machines, no IPC.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import React from 'react'
+import React, { act } from 'react'
 import type { MachineStatus, SelfTestResult } from '../../../src/shared/machines'
 import { $, $$, click, flush, heldSession, install, key, mount, pick, rerender, thisStatus, tool, unmount, visible } from './machines-harness'
 
@@ -21,6 +21,7 @@ vi.mock('../../../src/renderer/utils/heldTerminalTab', () => ({ showHeldTerminal
 
 const { default: MachinesPage } = await import('../../../src/renderer/components/MachinesPage')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
+const { TOAST_MS, TOAST_FADE_MS } = await import('../../../src/renderer/components/machines/parts')
 
 const page = (active = true) => <MachinesPage active={active} />
 const openThisBar = () => click($('machines-this-card'))
@@ -218,6 +219,39 @@ describe('the reads stay true to what is on screen', () => {
     expect(f.machines.status).toHaveBeenCalledTimes(2)
   })
 
+  it('the toast fades out before it leaves: shown for its time, then faded for its fade, then gone', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    install()
+    await mount(page())
+    await openThisBar()
+    await click($('machines-run-self-test'))
+    const note = () => $('machines-toast')?.querySelector('p') as HTMLElement | null
+    expect(note()?.style.opacity).toBe('1')
+    const wait = async (ms: number) => { await act(async () => { vi.advanceTimersByTime(ms) }) }
+    await wait(TOAST_MS - 1)
+    expect(note()?.style.opacity).toBe('1')
+    await wait(1)
+    // Fading: still there, at no opacity, while its transition runs.
+    expect(note()?.style.opacity).toBe('0')
+    expect(toastText()).toBe('Self-test passed')
+    await wait(TOAST_FADE_MS - 1)
+    expect(note()).toBeTruthy()
+    await wait(1)
+    expect(note()).toBeNull()
+  })
+
+  it('the other machines\' heading reads as This computer\'s does: 14 px, in the primary text, its preview beside it at 11 px', async () => {
+    install()
+    await mount(page())
+    const title = $('remote-machines-title') as HTMLElement
+    expect(title.tagName).toBe('H2')
+    expect(title.className).toContain('text-[14px]')
+    expect(title.className).not.toMatch(/uppercase|text-\[10px\]|tracking-/)
+    expect(title.style.color).toBe('var(--text-primary)')
+    expect($('machines-this-name')?.className).toContain('text-[14px]')
+    expect($('remote-machines-preview')?.className).toContain('text-[11px]')
+  })
+
   it('leaving the page clears its toast', async () => {
     install()
     await mount(page())
@@ -343,6 +377,23 @@ describe('This computer\'s tools (stamps on the card, rows in the bar)', () => {
     expect(visible($('machines-bar-tool-podman'))).toBe('Podman 4 / 20')
   })
 
+  it('the bar reads Reading until the reading lands, then its rows fade in (plan 3.5), as the card\'s stamps do', async () => {
+    let answer: (r: unknown) => void = () => {}
+    const f = install()
+    f.machines.tools.mockImplementation(() => new Promise((r) => { answer = r }))
+    await mount(page())
+    await openThisBar()
+    const rows = $('machines-bar-tool') as HTMLElement
+    expect(rows.dataset.loaded).toBe('false')
+    expect(rows.className).toContain('min-h-6')
+    expect(visible($('machines-bar-tools'))).toBe('VMs and containers Reading')
+    answer({ ok: true, reading: { at: 1, tools: [tool({ tool: 'hyper-v' })] } })
+    await flush()
+    expect($('machines-bar-tool')?.dataset.loaded).toBe('true')
+    expect($('machines-bar-tool-reading')).toBeNull()
+    expect($('machines-bar-tool-hyper-v')?.className).toContain('pane-fade-in')
+  })
+
   it('a reading that found none installed says None found, not an empty heading (CI run 48151327346, the macOS screen)', async () => {
     install({ tools: [tool({ tool: 'docker', installed: false })] })
     await mount(page())
@@ -355,6 +406,45 @@ describe('This computer\'s tools (stamps on the card, rows in the bar)', () => {
 describe('This computer\'s accounts', () => {
   beforeEach(() => {
     useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'Work', accountEmail: '', active: true }, { id: 'p2', name: 'Spare', accountEmail: '', active: true }] as never })
+  })
+
+  it('only the accounts signed in here or in use here: one signed out with no session here is not listed or counted; one not read stays; Refresh reads them again', async () => {
+    const DAY = 24 * 60 * 60_000
+    useAccountProfilesStore.setState({ profiles: [
+      { id: 'p1', name: 'Work', accountEmail: '', active: true },
+      { id: 'p2', name: 'Spare', accountEmail: '', active: true },
+      { id: 'p3', name: 'Old', accountEmail: '', active: true },
+      { id: 'p4', name: 'Unread', accountEmail: '', active: true },
+    ] as never })
+    let p2 = { profileId: 'p2', credentialsMissing: true } as Record<string, unknown>
+    const f = install({
+      status: thisStatus({}, [heldSession({ kind: 'claude', accountId: 'p3', label: 'app' })]),
+      authInfo: async () => [
+        { profileId: 'p1', hasRefreshToken: true, refreshTokenExpiresAt: Date.now() + 30 * DAY },
+        p2,
+        // Signed out, but a session here runs on it: listed.
+        { profileId: 'p3', credentialsMissing: true },
+      ],
+    })
+    await mount(page())
+    expect(f.authInfo).toHaveBeenCalledWith({ quiet: true })
+    expect(visible($('machines-this-accounts'))).toBe('3 accounts')
+    await click($('machines-this-accounts'))
+    expect($$('machines-bar-accounts-name').map((n) => visible(n)).sort()).toEqual(['Old', 'Unread', 'Work'])
+    p2 = { profileId: 'p2', hasRefreshToken: true, refreshTokenExpiresAt: Date.now() + 30 * DAY }
+    await click($('machines-refresh'))
+    expect(f.authInfo).toHaveBeenCalledTimes(2)
+    expect(visible($('machines-this-accounts'))).toBe('4 accounts')
+  })
+
+  it('a build with no door for the sign-ins, or a read that fails, lists every account as before', async () => {
+    install({ status: thisStatus() })
+    await mount(page())
+    expect(visible($('machines-this-accounts'))).toBe('2 accounts')
+    unmount()
+    install({ status: thisStatus(), authInfo: async () => { throw new Error('x') } })
+    await mount(page())
+    expect(visible($('machines-this-accounts'))).toBe('2 accounts')
   })
 
   it('a count on the card that opens the bar on them; each row has Open in Accounts and never Sign out', async () => {

@@ -110,7 +110,8 @@ describe('the Add panel', () => {
 
   it('Connect that finds it added under another address says Already added as its name, with Open', async () => {
     const f = install({ remote: remoteState([ONE], { addMachines: ADD_LIST }) })
-    f.remote.connect.mockImplementation(async () => ({ ok: true, kind: 'existing', existing: { did: ONE.did, name: 'build-box' } }))
+    // Main's own form of the name (remote-helper/machines.ts machineName): "label (target)".
+    f.remote.connect.mockImplementation(async () => ({ ok: true, kind: 'existing', existing: { did: ONE.did, name: 'build-box (dev@build-box.lan:22)' } }))
     await mount(page())
     await openAdd()
     await fillIn('192.0.2.5', 'dev')
@@ -119,6 +120,22 @@ describe('the Add panel', () => {
     expect(visible($('machines-add-duplicate'))).toBe('Already added as build-box Open')
     expect($('machines-add-duplicate')?.querySelector('b')?.getAttribute('data-copy')).toBe('data')
     expect(f.remote.add).not.toHaveBeenCalled()
+  })
+
+  it('the name it says is the page\'s own for that machine (one renamed here reads its new name); one the list has not read yet, main\'s name less its address', async () => {
+    const renamed = { ...ONE, label: 'ci runner', customName: true }
+    const f = install({ remote: remoteState([renamed], { addMachines: ADD_LIST }) })
+    f.remote.connect.mockImplementation(async () => ({ ok: true, kind: 'existing', existing: { did: ONE.did, name: 'ci runner (dev@build-box.lan:22)' } }))
+    await mount(page())
+    await openAdd()
+    await fillIn('192.0.2.5', 'dev')
+    await click(submit())
+    expect(visible($('machines-add-duplicate'))).toBe('Already added as ci runner Open')
+    f.remote.connect.mockImplementation(async () => ({ ok: true, kind: 'existing', existing: { did: NEW_DID, name: 'lab-host (ops@lab-host.lan:2222)' } }))
+    await type(field('host'), '192.0.2.6')
+    await click(submit())
+    expect(visible($('machines-add-duplicate'))).toBe('Already added as lab-host Open')
+    expect(document.body.textContent).not.toContain('@lab-host.lan')
   })
 
   it('a Connect refused draws its one reason line, and the form stays', async () => {
@@ -228,6 +245,21 @@ describe('the two steps: connect, then install', () => {
     await click($('remote-consent-cancel'))
     expect($('machines-bar')).toBeNull()
     expect(f.remote.add).toHaveBeenCalledTimes(1)
+  })
+
+  it('an Install refused as added meanwhile (another window\'s Add) shows the duplicate\'s row, Already added with Open, and no reason line', async () => {
+    const f = install({ remote: remoteState([ONE]) })
+    await toStepTwo(f)
+    f.remote.add.mockImplementationOnce(async () => ({ ok: false, message: 'x', messageCode: 'added-already' }))
+    f.remote.state.mockImplementation(async () => remoteState([ONE, machine({ did: NEW_DID, label: 'lab-host', target: 'ops@lab-host.lan:2222' })]))
+    await click($('remote-consent-install'))
+    expect($('remote-consent')).toBeNull()
+    expect(visible($('machines-add-duplicate'))).toBe('Already added Open')
+    expect($('machines-add-reason')).toBeNull()
+    expect(submit().disabled).toBe(true)
+    await click($('machines-add-open'))
+    expect($('machines-bar')?.dataset.mode).toBe('machine')
+    expect(visible($('machines-bar-title'))).toBe('lab-host')
   })
 
   it('a change to the address after it answered starts over: the question goes, the dot reads Not answered yet', async () => {

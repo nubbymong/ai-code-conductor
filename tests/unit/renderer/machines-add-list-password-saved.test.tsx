@@ -35,7 +35,8 @@ function setUp() {
   return { remote: f.remote, credentials }
 }
 const fillNames = async (): Promise<string[]> => {
-  if (!$('machines-bar')) await click($('remote-add'))
+  // The bar opens on This computer by default: Add a machine takes it over.
+  if ($('machines-bar')?.dataset.mode !== 'add-machine') await click($('remote-add'))
   await click($('machines-add-fill'))
   const names = $$('machines-add-fill-item').map((i) => i.dataset.config ?? '')
   await click($('machines-add-fill'))
