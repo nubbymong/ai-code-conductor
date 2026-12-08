@@ -1,8 +1,9 @@
 import React from 'react'
 import { requestCloseSession } from '../stores/sshCloseStore'
-import { useSessionStore, type Session } from '../stores/sessionStore'
-import { usePasteHintStore } from '../stores/pasteHintStore'
+import { useSessionStore } from '../stores/sessionStore'
+import { usePasteHintStore, type TabNotice } from '../stores/pasteHintStore'
 import { tabRunStamp } from './TabToast'
+import { TOAST_WORDS } from '../lib/tab-toast-words'
 import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/identity-colors'
 import { useResolvedTheme } from '../hooks/useThemeController'
@@ -82,43 +83,73 @@ function TabCanvasQueueMark({ sessionId }: { sessionId: string }) {
 }
 
 /**
+ * Lane L19 recheck MINOR 2 (planning #553; the approved "Notices and dialogs"
+ * mockup v1, canvas 08b4724ed85379c60447085e, its marks()): a tab whose toast
+ * holds a notice that needs the user (tone needs, waiting for an answer: a
+ * prompt not sent, a send to many not delivered) wears the needs-you mark, so
+ * one that comes while another tab is on show is not left unseen. A notice of
+ * a run the tab has since restarted is over (TabToast tabRunStamp), so it
+ * marks nothing. A canvas decision keeps its own mark (CanvasDecisionTabMark).
+ */
+function needsYouOn(held: TabNotice | undefined, stamp: string): boolean {
+  return !!held && held.tone === 'needs' && (held.run === undefined || held.run === stamp)
+}
+
+/** The id of a tab's needs-you mark. The tab's button is described by it: a
+ *  button's own children are not read out, so a screen reader hears "Needs
+ *  you" with the tab's name only this way. */
+export function needsYouMarkId(sessionId: string): string {
+  return `tab-needs-you-${sessionId}`
+}
+
+/**
+ * The needs-you mark as the approved mockup draws it (its index.html: the
+ * tab's base rules :384-399, its v7 tab layer :777-801):
+ *  - the amber mark with its soft halo (:395, :801), in the close button's
+ *    place, which it gives to the close button under the pointer and while
+ *    the close button has the keyboard's focus ring (:398; styles.css
+ *    .tab-needs-you-mark);
+ *  - the tab itself lit while the mark is on, its own colour from its left
+ *    edge (:389, :783-785), but not the open tab (:800; styles.css
+ *    .tab-needs-you-glow);
+ *  - both beat as the toast's needs-you icon does (three beats, an asking
+ *    signal: styles.css .tab-toast-beat).
+ * Its words, "Needs you", are its label and title (needsYouMarkId).
+ */
+function TabNeedsYouMark({ sessionId, on, open, color }: { sessionId: string; on: boolean; open: boolean; color: string }) {
+  if (!on) return null
+  return (
+    <>
+      {!open && (
+        <span
+          aria-hidden
+          className="tab-needs-you-glow tab-toast-beat"
+          style={{ ['--tab-id' as string]: color }}
+          data-testid="tab-needs-you-glow"
+        />
+      )}
+      <span
+        id={needsYouMarkId(sessionId)}
+        role="img"
+        aria-label={TOAST_WORDS.needsYou}
+        title={TOAST_WORDS.needsYou}
+        className="tab-needs-you-mark tab-toast-beat absolute right-[10px] top-1/2 -mt-[3.5px] w-[7px] h-[7px] rounded-full pointer-events-none z-10"
+        style={{
+          background: 'var(--status-warning)',
+          boxShadow: '0 0 0 3px color-mix(in srgb, var(--status-warning) 20%, transparent), 0 0 9px 1px color-mix(in srgb, var(--status-warning) 50%, transparent)',
+        }}
+        data-testid="tab-needs-you-mark"
+      />
+    </>
+  )
+}
+
+/**
  * The glyph at the head of a session tab. Every session gets its identity dot;
  * the Ask Conductor session gets the app monogram instead, because it is the
  * app answering rather than one of your projects. Rendered from ONE helper so
  * the normal and inline-rename branches cannot drift apart.
  */
-/**
- * Lane L19 recheck MINOR 2 (planning #553; the approved "Notices and dialogs"
- * mockup v1, canvas 08b4724ed85379c60447085e, its marks()): a tab whose toast
- * holds a notice that needs the user (tone needs, waiting for an answer: a
- * prompt not sent, a send to many not delivered) wears the needs-you mark, so
- * one that comes while another tab is on show is not left unseen. The amber
- * mark with its soft halo, in the close button's place, which it gives back
- * under the pointer; it beats as the toast's needs-you icon does (three
- * beats, an asking signal: styles.css .tab-toast-beat). A notice of a run the
- * tab has since restarted is over (TabToast tabRunStamp), so it marks nothing.
- * A canvas decision keeps its own mark (CanvasDecisionTabMark).
- */
-function TabNeedsYouMark({ session }: { session: Session }) {
-  const stamp = tabRunStamp(session)
-  const on = usePasteHintStore((s) => {
-    const n = s.held[session.id]
-    return !!n && n.tone === 'needs' && (n.run === undefined || n.run === stamp)
-  })
-  if (!on) return null
-  return (
-    <span
-      aria-hidden
-      className="tab-toast-beat absolute right-[10px] top-1/2 -mt-[3.5px] w-[7px] h-[7px] rounded-full pointer-events-none z-10 group-hover:invisible"
-      style={{
-        background: 'var(--status-warning)',
-        boxShadow: '0 0 0 3px color-mix(in srgb, var(--status-warning) 15%, transparent), 0 0 9px 1px color-mix(in srgb, var(--status-warning) 40%, transparent)',
-      }}
-      data-testid="tab-needs-you-mark"
-    />
-  )
-}
-
 function TabGlyph({ kind, color }: { kind?: 'ask'; color: string }) {
   if (kind === 'ask') {
     return <BrandMark className="w-[13px] h-[13px] shrink-0 relative z-10" />
@@ -211,6 +242,8 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
   const renamingSessionId = useSessionStore((s) => s.renamingSessionId)
   const beginRename = useSessionStore((s) => s.beginRename)
   const renameSession = useSessionStore((s) => s.renameSession)
+  // Each tab's notice that waits for an answer (its needs-you mark).
+  const heldNotices = usePasteHintStore((s) => s.held)
   const theme = useResolvedTheme()
   const headerType = useRegionTypography('header')
 
@@ -263,14 +296,17 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
         // arguments load, or why a start left them out.
         const argMarks = isClaudeCodeTab(session) ? claudeTabArgMarks(session, window.electronPlatform) : null
         const tabTitle = [name, originLine, ...extraArgsTitleLines(argMarks)].join('\n')
+        const needsYou = needsYouOn(heldNotices[session.id], tabRunStamp(session))
 
         return (
           // Wrapper div carries `group` so hover-reveal on close button works.
           // The close button is a SIBLING of the tab button -- not a descendant --
           // so there are no nested interactive elements (invalid HTML).
+          // `session-tab-shell`: the needs-you mark gives the close button its
+          // place under the pointer and on its focus ring (styles.css).
           <div
             key={session.id}
-            className="group relative inline-flex items-center mt-1 mx-0.5 shrink-0"
+            className="session-tab-shell group relative inline-flex items-center mt-1 mx-0.5 shrink-0"
           >
             {isRenaming ? (
               // While renaming, the tab is a plain container (NOT a <button>) so
@@ -298,6 +334,7 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
                   setMenu({ id: session.id, x: e.clientX, y: e.clientY })
                 }}
                 aria-label={name}
+                aria-describedby={needsYou ? needsYouMarkId(session.id) : undefined}
                 title={tabTitle}
                 // An attention tab has the identity colour pulsing under its
                 // label, so the label is the primary text colour, not the muted
@@ -330,7 +367,7 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
                 {/* 2.1.3-beta.31 (planning #536, RC2): a canvas decision that
                     has not reached this session's agent. */}
                 <CanvasDecisionTabMark sessionId={session.id} />
-                <TabNeedsYouMark session={session} />
+                <TabNeedsYouMark sessionId={session.id} on={needsYou} open={isActive} color={color} />
               </button>
             )}
             {/* Close button is a sibling of the tab button, absolutely positioned
@@ -344,7 +381,10 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
               }}
               aria-label={`Close ${name}`}
               title={`Close ${name}`}
-              className="absolute right-1 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 hover:text-red transition-opacity cursor-pointer z-20 focus-ring rounded"
+              // Shown under the pointer and on its own focus ring (the
+              // keyboard reaches it), where the needs-you mark gives it its
+              // place (the approved mockup's .tab-x:focus-visible).
+              className="session-tab-close absolute right-1 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-red transition-opacity cursor-pointer z-20 focus-ring rounded"
             >
               &times;
             </button>

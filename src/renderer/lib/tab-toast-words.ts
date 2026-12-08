@@ -45,6 +45,8 @@ export const TOAST_WORDS = {
   menuLabel: 'Notice',
   /** A prompt button's prompt that Send again got through. */
   promptSent: 'Prompt sent',
+  /** The needs-you mark on a tab (TabBar TabNeedsYouMark): its label. */
+  needsYou: 'Needs you',
 } as const
 
 /** How long a notice stays, from the mockup's NOTES table. A notice that

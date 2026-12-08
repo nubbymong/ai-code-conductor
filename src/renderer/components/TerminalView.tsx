@@ -196,6 +196,10 @@ function raiseDisconnected(ptyId: string): void {
   })
 }
 
+/** The giver of a terminal's start notes: that terminal (a partner's are its
+ *  own, in its parent tab's toast). */
+const startNoteOrigin = (ptyId: string): string => `start:${ptyId}`
+
 /**
  * Lane L19 recheck MINOR 2 (planning #553: a tab's notice is the toast out of
  * its status line, never a bar above the terminal that moves it): a start's
@@ -204,13 +208,9 @@ function raiseDisconnected(ptyId: string): void {
  * state and a few words (lib/tab-toast-words.ts wordsOfNote), the sentence
  * on its title. Raised with the tab's run, so a Restart of the tab resolves
  * it; it waits behind another start note up (queue), and its time starts
- * once the tab is on show (untilSeen), as the bar it replaces stayed until
- * it was read.
+ * once the tab is on show and the sessions column is on screen (untilSeen),
+ * as the bar it replaces stayed until it was read.
  */
-/** The giver of a terminal's start notes: that terminal (a partner's are its
- *  own, in its parent tab's toast). */
-const startNoteOrigin = (ptyId: string): string => `start:${ptyId}`
-
 function sayStartNote(ptyId: string, sentence: string): void {
   const line = terminalNoteLine(sentence)
   if (!line) return

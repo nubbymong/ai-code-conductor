@@ -1585,6 +1585,22 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 @media (prefers-reduced-motion: reduce) {
   .tab-toast-beat { animation: none; }
 }
+/* The needs-you mark on a tab (TabBar TabNeedsYouMark), as the approved
+   mockup draws it (its index.html :384-399 and its v7 tab layer :777-801).
+   Under the pointer, and while the close button has the keyboard's focus
+   ring, the mark gives the close button its place (:398). While it is on, a
+   tab that is not the open one is lit in its own colour from its left edge
+   (:389, :783-785; the open tab is not, :800), at the mockup's brightest
+   (its 20%, 9%, 10% and 4% at 0.7), and that light beats with the mark
+   (.tab-toast-beat). */
+.session-tab-shell:hover .tab-needs-you-mark,
+.session-tab-shell:has(> .session-tab-close:focus-visible) .tab-needs-you-mark { visibility: hidden; }
+.tab-needs-you-glow {
+  position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+  background:
+    radial-gradient(ellipse 80% 210% at 15px 60%, color-mix(in srgb, var(--tab-id) 14%, transparent) 0%, color-mix(in srgb, var(--tab-id) 6.3%, transparent) 52%, transparent 100%),
+    linear-gradient(180deg, color-mix(in srgb, var(--tab-id) 7%, transparent), color-mix(in srgb, var(--tab-id) 2.8%, transparent));
+}
 /* More contrast, and forced colours: the lip's edges are plain lines, and the
    needs-you light gives way to them. */
 @media (prefers-contrast: more), (forced-colors: active) {

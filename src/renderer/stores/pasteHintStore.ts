@@ -53,8 +53,10 @@ export interface TabNotice {
    *  once a bar above the terminal. One given while another such note is up
    *  waits its turn behind it (queued), so each is seen. */
   queue?: boolean
-  /** Its time starts only once the tab's toast draws it (seen()): a note
-   *  given to a tab not on show waits there until the tab is looked at. */
+  /** Its time starts only once the tab's toast draws it on screen (seen()):
+   *  a note given to a tab not on show, or to the tab on show while a page
+   *  (Machines, Accounts, Settings) hides the sessions column, waits there
+   *  until the tab is looked at. */
   untilSeen?: boolean
 }
 

@@ -77,4 +77,7 @@ read-only permissions and no secret; the spec seeds its own isolated data folder
 - Changelog: "A new start's notes rise from the status line too, in a few words; a tab with a
   notice waiting for you wears an amber dot."
 - app-knowledge.ts: the quotes of "a note above the terminal" for a start's notes (restarted,
-  account carry, arguments left out, plan mode, usual SSH path) now read the tab's toast.
+  account carry, arguments left out, plan mode, usual SSH path) now read the tab's toast
+  (src/shared/app-knowledge.ts:29, :397, :475).
+- tips-library.ts: a Switch Account tip says "a note above the terminal says why"
+  (src/renderer/tips-library.ts:1357); the carry note is the tab's toast now.

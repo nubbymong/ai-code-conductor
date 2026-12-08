@@ -12,11 +12,21 @@
  * restarted; it goes when the notice is answered; it beats as the toast's
  * needs-you icon does, and gives the close button its place under the
  * pointer.
+ *
+ * Second recheck NIT 3, as the mockup's index.html draws it (:384-399, its v7
+ * tab layer :777-801): while the mark is on, a tab that is not the open one
+ * is lit in its own colour from its left edge; the mark keeps its soft halo
+ * (:801); it gives the close button its place on the close button's focus
+ * ring too, and the close button shows there; and it says "Needs you" (its
+ * label and title, and the tab button is described by it).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
+import fs from 'node:fs'
+import path from 'node:path'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
+import { resolveIdentityColor, bucketLegacyColorToKey } from '../../../src/shared/identity-colors'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -92,13 +102,74 @@ describe('a tab whose toast holds a notice that needs the user wears the needs-y
     expect(markOn('Docs')).toBeNull()
   })
 
-  it('the mockup\'s mark: amber, in the close button\'s place, which it gives back under the pointer; it beats as the toast\'s needs-you icon does', () => {
+  it('the mockup\'s mark: amber with its soft halo (:801), in the close button\'s place; it beats as the toast\'s needs-you icon does', () => {
     render()
     act(() => { st().notify('s1', { text: 'Prompt not sent', tone: 'needs', ms: null, origin: 'prompt' }) })
     const mark = markOn('API Refactor')!
-    expect(mark.getAttribute('aria-hidden')).toBe('true')
     expect(mark.style.background).toBe('var(--status-warning)')
+    expect(mark.getAttribute('style')).toContain('box-shadow: 0 0 0 3px color-mix(in srgb, var(--status-warning) 20%, transparent), 0 0 9px 1px color-mix(in srgb, var(--status-warning) 50%, transparent)')
     const classes = mark.className.split(/\s+/)
-    expect(classes).toEqual(expect.arrayContaining(['tab-toast-beat', 'absolute', 'right-[10px]', 'w-[7px]', 'h-[7px]', 'rounded-full', 'pointer-events-none', 'group-hover:invisible']))
+    expect(classes).toEqual(expect.arrayContaining(['tab-needs-you-mark', 'tab-toast-beat', 'absolute', 'right-[10px]', 'w-[7px]', 'h-[7px]', 'rounded-full', 'pointer-events-none']))
+  })
+})
+
+describe('the mark as the approved mockup draws it (second recheck NIT 3)', () => {
+  const CSS = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8').replace(/\r\n/g, '\n')
+  const glowOf = (label: string) => tab(label).querySelector('[data-testid="tab-needs-you-glow"]') as HTMLElement | null
+  const shellOf = (label: string) => tab(label).parentElement as HTMLElement
+  const closeOf = (label: string) => shellOf(label).querySelector(`button[aria-label="Close ${label}"]`) as HTMLElement
+
+  // Mutants: the glow never drawn; drawn on the open tab too; its rule gone.
+  it('while the mark is on, a tab that is not the open one is lit in its own colour from its left edge; the open tab is not, and no mark, no light', () => {
+    render()
+    expect(glowOf('Docs')).toBeNull()
+    act(() => { st().notify('s2', { text: 'Prompt not sent', tone: 'needs', ms: null, origin: 'prompt' }) })
+    const glow = glowOf('Docs')!
+    expect(glow).not.toBeNull()
+    expect(glow.getAttribute('aria-hidden')).toBe('true')
+    expect(glow.className.split(/\s+/)).toEqual(['tab-needs-you-glow', 'tab-toast-beat'])
+    expect(glow.style.getPropertyValue('--tab-id')).toBe(resolveIdentityColor(bucketLegacyColorToKey('#89b4fa'), 'dark'))
+    // The open tab wears the mark, not the light (the mockup's :800).
+    act(() => { st().notify('s1', { text: 'Not delivered to 2 sessions', tone: 'needs', ms: null, origin: 'broadcast' }) })
+    expect(markOn('API Refactor')).not.toBeNull()
+    expect(glowOf('API Refactor')).toBeNull()
+    act(() => { st().resolve('s2', 'prompt') })
+    expect(glowOf('Docs')).toBeNull()
+    expect(CSS).toContain([
+      '.tab-needs-you-glow {',
+      '  position: absolute; inset: 0; pointer-events: none; border-radius: inherit;',
+      '  background:',
+      '    radial-gradient(ellipse 80% 210% at 15px 60%, color-mix(in srgb, var(--tab-id) 14%, transparent) 0%, color-mix(in srgb, var(--tab-id) 6.3%, transparent) 52%, transparent 100%),',
+      '    linear-gradient(180deg, color-mix(in srgb, var(--tab-id) 7%, transparent), color-mix(in srgb, var(--tab-id) 2.8%, transparent));',
+      '}',
+    ].join('\n'))
+  })
+
+  // Mutants: the hover or the focus ring rule gone; the close button not
+  // shown on its own focus ring; the shell or the close button unnamed.
+  it('it gives the close button its place under the pointer and on the close button\'s focus ring, and the close button shows there', () => {
+    render()
+    act(() => { st().notify('s2', { text: 'Prompt not sent', tone: 'needs', ms: null, origin: 'prompt' }) })
+    expect(shellOf('Docs').classList.contains('session-tab-shell')).toBe(true)
+    const close = closeOf('Docs')
+    expect(close.className.split(/\s+/)).toEqual(expect.arrayContaining(['session-tab-close', 'opacity-0', 'group-hover:opacity-100', 'focus-visible:opacity-100']))
+    expect(markOn('Docs')!.classList.contains('tab-needs-you-mark')).toBe(true)
+    expect(CSS).toContain('.session-tab-shell:hover .tab-needs-you-mark,\n.session-tab-shell:has(> .session-tab-close:focus-visible) .tab-needs-you-mark { visibility: hidden; }')
+  })
+
+  // Mutants: the mark's words gone; the tab button not described by it.
+  it('it says "Needs you": its label and title, and the tab button is described by it while it is on', () => {
+    render()
+    expect(tab('Docs').hasAttribute('aria-describedby')).toBe(false)
+    act(() => { st().notify('s2', { text: 'Prompt not sent', tone: 'needs', ms: null, origin: 'prompt' }) })
+    const mark = markOn('Docs')!
+    expect(mark.getAttribute('role')).toBe('img')
+    expect(mark.getAttribute('aria-label')).toBe('Needs you')
+    expect(mark.getAttribute('title')).toBe('Needs you')
+    expect(mark.id).not.toBe('')
+    expect(tab('Docs').getAttribute('aria-describedby')).toBe(mark.id)
+    expect(document.getElementById(mark.id)).toBe(mark)
+    act(() => { st().resolve('s2', 'prompt') })
+    expect(tab('Docs').hasAttribute('aria-describedby')).toBe(false)
   })
 })

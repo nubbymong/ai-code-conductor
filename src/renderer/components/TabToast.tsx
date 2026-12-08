@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { createPortal } from 'react-dom'
 import { usePasteHintStore, type TabNotice } from '../stores/pasteHintStore'
 import { useSessionStore, type Session } from '../stores/sessionStore'
-import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
+import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 import { useCanvasDecisionNoticeStore, useCanvasDecisionNotices } from '../stores/canvasDecisionNoticeStore'
 import { injectAttentionStyles } from '../utils/injectAttentionStyles'
 import { DECISION_WORDS, TOAST_MS, TOAST_WORDS, decisionSent, decisionToastWords, hintText, wordsOfNote, type ToastHintPart, type ToastWords } from '../lib/tab-toast-words'
@@ -399,10 +399,14 @@ export function TabToast({ sessionId }: { sessionId: string }) {
   }, [stamp, sessionId, shown])
 
   // Lane L19 recheck MINOR 2: a start note's time starts once it is drawn
-  // here, in the tab on show (pasteHintStore untilSeen).
+  // here, in the tab on show (pasteHintStore untilSeen). Second recheck
+  // (MINOR 2): and only while the sessions column is on screen. App keeps it
+  // mounted with display: none while a page (Machines, Accounts, Settings)
+  // is shown (TabOnScreen), and a note drawn there is not seen.
+  const onScreen = useSurfaceOnScreen()
   useEffect(() => {
-    if (drawn && shown && drawn.key === shown.key) usePasteHintStore.getState().seen(sessionId, drawn.key)
-  }, [drawn, shown, sessionId])
+    if (onScreen && drawn && shown && drawn.key === shown.key) usePasteHintStore.getState().seen(sessionId, drawn.key)
+  }, [onScreen, drawn, shown, sessionId])
 
   // The notice on show changed.
   useEffect(() => {

@@ -33,7 +33,10 @@ vi.mock('../../../src/renderer/stores/sessionStore', async () => {
   const useSessionStore = make(() => ({ sessions: S.sessions }))
   return { useSessionStore }
 })
-vi.mock('../../../src/renderer/stores/paneOcclusionStore', () => ({ useMenuOccludesNativePanes: () => {} }))
+vi.mock('../../../src/renderer/stores/paneOcclusionStore', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/renderer/stores/paneOcclusionStore')>()),
+  useMenuOccludesNativePanes: () => {},
+}))
 
 const { TabToast, TOAST_HALF_MS, TOAST_MOTION_MS, tabRunStamp, shownTerminalOf } = await import('../../../src/renderer/components/TabToast')
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
@@ -43,6 +46,7 @@ const { PASTE_NOTES, PASTE_MAY_BE_SENT_NOTE, noteForPlatform } = await import('.
 const { _resetCanvasDecisionNoticesForTest, useCanvasDecisionNoticeStore } = await import('../../../src/renderer/stores/canvasDecisionNoticeStore')
 const { decisionNoticeText } = await import('../../../src/shared/canvas-decision-notice')
 const { broadcastNote, tallyBroadcast } = await import('../../../src/renderer/lib/commandBroadcast')
+const { TabOnScreen } = await import('../../../src/renderer/stores/paneOcclusionStore')
 
 /** A canvas review's line, as the app builds it (shared/canvas-marker-line.ts). */
 const LINE = 'Review R1 · 1 note · canvas abc123'
@@ -295,6 +299,26 @@ describe('the times', () => {
     expect(isOpen()).toBe(false)
     expect(st().notices.s1).toBeUndefined()
     expect(st().held.s1).toBeUndefined()
+  })
+
+  // Second recheck MINOR 2: App keeps the sessions column, and the tab's
+  // toast in it, mounted with display: none while a page is shown
+  // (TabOnScreen). Mutant: seen() whatever TabOnScreen says, so a start note
+  // given while the Machines page is up is gone before the user is back.
+  it('a start note drawn while a page hides the sessions column waits there; its time starts once the column is on screen', () => {
+    const inColumn = (shown: boolean) => act(() => {
+      root.render(React.createElement(TabOnScreen, { shown }, React.createElement(TabToast, { key: 's1', sessionId: 's1' })))
+    })
+    inColumn(false)
+    act(() => { st().notify('s1', { text: 'Helper lost session', tone: 'info', ms: 7000, queue: true, untilSeen: true }) })
+    expect(isOpen()).toBe(true)
+    tick(60_000)
+    expect(st().notices.s1?.text).toBe('Helper lost session')
+    inColumn(true)
+    tick(6999)
+    expect(st().notices.s1?.text).toBe('Helper lost session')
+    tick(1)
+    expect(st().notices.s1).toBeUndefined()
   })
 })
 
