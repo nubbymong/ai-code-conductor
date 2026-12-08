@@ -24,9 +24,38 @@ import {
   ALLOWED_LOOPS, ASKING_SIGNALS, PROGRESS_SIGNALS, TAILWIND_LOOPS, WINDOW_MOTION_ATTR,
   FRAME_FOCUS_RECHECK_MS, SETTLE_MS, readWindowMotion, startWindowMotion,
 } from '../../../src/renderer/lib/windowMotion'
+import { injectAttentionStyles } from '../../../src/renderer/utils/injectAttentionStyles'
 
-const STYLES = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8')
-const ONBOARDING = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/onboarding/onboarding.css'), 'utf8')
+const ROOT = path.resolve(__dirname, '../../..')
+const RENDERER = path.join(ROOT, 'src', 'renderer')
+const STYLES = fs.readFileSync(path.join(RENDERER, 'styles.css'), 'utf8')
+const INJECTED = 'src/renderer/utils/injectAttentionStyles.ts (its stylesheet)'
+
+/** Every stylesheet under src/renderer, by repo path. */
+function rendererSheets(dir: string = RENDERER, out: string[] = []): string[] {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name)
+    if (e.isDirectory()) rendererSheets(p, out)
+    else if (e.name.endsWith('.css')) out.push(path.relative(ROOT, p).split(path.sep).join('/'))
+  }
+  return out
+}
+
+/** The page's own copy of the stylesheet injectAttentionStyles writes. */
+function injectedStyle(): HTMLStyleElement {
+  injectAttentionStyles()
+  return document.getElementById('attention-pulse-styles') as HTMLStyleElement
+}
+
+/** Every other stylesheet the census reads, as the page has it now, each
+ *  looked at for a pause: the renderer's other files and the one written from
+ *  code. */
+function otherSheets(): Map<string, string> {
+  return new Map([
+    ...rendererSheets().filter((f) => f !== 'src/renderer/styles.css').map((f): [string, string] => [f, fs.readFileSync(path.join(ROOT, f), 'utf8')]),
+    [INJECTED, injectedStyle().textContent ?? ''],
+  ])
+}
 
 const stripComments = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, '')
 
@@ -50,7 +79,7 @@ const HIDDEN = "html[data-window-motion='hidden']"
 const UNFOCUSED = "html[data-window-motion='unfocused']"
 
 /** What is wrong with the two window rules in `css`. Empty is a pass. */
-function windowRuleProblems(css: string, others: string[] = [ONBOARDING]): string[] {
+function windowRuleProblems(css: string, others: Iterable<string> = otherSheets().values()): string[] {
   const problems: string[] = []
   const all = rules(css)
   const hidden = all.filter((r) => r.selectors.some((s) => s.startsWith(HIDDEN)))
@@ -139,6 +168,23 @@ describe('the two window rules in styles.css (#555, D15, D58)', () => {
 
   it('red: a pause written anywhere else (another sheet)', () => {
     expect(windowRuleProblems(STYLES, ['.x { animation-play-state: paused; }']).join('\n')).toMatch(/paused outside the hidden rule: \.x/)
+  })
+
+  it('the pause is looked for in every stylesheet the census reads, the injected one too', () => {
+    const want = [...rendererSheets().filter((f) => f !== 'src/renderer/styles.css'), INJECTED].sort()
+    expect([...otherSheets().keys()].sort()).toEqual(want)
+    expect(want).toEqual(expect.arrayContaining(['src/renderer/onboarding/onboarding.css', 'src/renderer/snap-overlay/snap-overlay.css', INJECTED]))
+    expect(otherSheets().get(INJECTED)).toMatch(/\.attention-pulse-bg/)
+    // Red: a pause in the sheet written from code, found by the plain check.
+    const style = injectedStyle()
+    const was = style.textContent
+    try {
+      style.textContent = `${was}\n.attention-pulse-bg { animation-play-state: paused; }`
+      expect(windowRuleProblems(STYLES).join('\n')).toMatch(/paused outside the hidden rule: \.attention-pulse-bg/)
+    } finally {
+      style.textContent = was
+    }
+    expect(windowRuleProblems(STYLES)).toEqual([])
   })
 
   it('each unfocused selector outranks the rule it stops: the same selector under the mark', () => {
