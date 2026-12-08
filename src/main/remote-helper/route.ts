@@ -405,7 +405,12 @@ export const HELPER_ONLY_STEP: Readonly<Record<keyof typeof ROUTE_WHY, string>> 
   notAdded: 'add its machine on the Machines page, then Restart',
   notChecked: 'press Check on the Machines page, then Restart',
   noHelper: 'use a machine whose system and architecture this build carries a session helper for',
-  oldHelper: 'press Check on the Machines page, then Restart',
+  // 2.1.3-beta.32 (lane L15 review, MINOR): no Check for the user to press.
+  // A helper-only tab waits for the app's own update of that file
+  // (index.ts) and is never given this reason (only an unmarked tab with
+  // the usual path is: RouteInput.otherHelperFailed); worded all the same
+  // as the step that mends it, Restart, which runs the update again.
+  oldHelper: 'Restart',
 }
 
 /** The step a marked tab's note names, by why the helper cannot take it. */
@@ -416,6 +421,11 @@ export const MARKED_STEP = {
   /** Its machine was removed since (2.1.3-beta.19 final-head review): no card
    *  is left to End it on, and no Check can mend it. */
   removed: 'close this tab and choose End, then open its config again',
+  /** 2.1.3-beta.32 (lane L15 review, MINOR): its machine's helper file is
+   *  not this build's, and the app updates it itself; Restart runs that
+   *  update again. A kept tab waits for the update (index.ts) and is never
+   *  given this step; it is worded for one all the same. */
+  restart: 'Restart',
 } as const
 
 /**
@@ -518,7 +528,7 @@ function routeOf(i: RouteInput): Route {
   // helper takes waits for the update (`otherHelper`). Only an update that
   // failed sends an unmarked tab the usual way, as before.
   // (routeSshTab marks it).
-  if (i.machine.helper.sha256 !== bundled && i.otherHelperFailed === true) return today('oldHelper', MARKED_STEP.check)
+  if (i.machine.helper.sha256 !== bundled && i.otherHelperFailed === true) return today('oldHelper', MARKED_STEP.restart)
   // The post-connect wrappers are the machine's shell's own (session.ts
   // POST_CONNECT_WRAPPER and POST_CONNECT_CLI_WRAPPER for the sh family; from
   // 2.1.3-beta.30, plan C7 and step L6.5, the cmd.exe and Windows PowerShell
