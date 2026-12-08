@@ -46,10 +46,19 @@
 //!   runs. A list read: running, counted. Refused with "permission denied"
 //!   (the sign-in may not use the engine): running, not counted. Any other
 //!   failure, or no answer in time: not running (a stopped or starting
-//!   engine can hang its tool, planning #535).
-//! - Podman (Linux): its tool found as Docker's, the same list. Podman needs
-//!   no engine, so a list that does not answer in time reads running, not
-//!   counted; a failure, not running.
+//!   engine can hang its tool, planning #535). On Linux a `docker` that is
+//!   Podman's wrapper (the podman-docker package's script, which ends in
+//!   `exec /usr/bin/podman "$@"`) is Podman's tool under Docker's name, not
+//!   Docker: it is passed over (`podman_wrapper`), and where no other
+//!   `docker` is found there is no Docker entry, Podman having its own.
+//! - Podman (Linux): its tool found as Docker's, the same list, run as
+//!   `podman --remote=false ps ...` (`PODMAN_ARGS`): it lists this machine's
+//!   own containers, and a connection that `containers.conf` (`[engine]
+//!   remote = true`, or a file `CONTAINERS_CONF` names) would send it
+//!   through is not followed. Podman 2.0 and later take the flag; an older
+//!   one (1.x, end of life) fails the list, which reads not running. Podman
+//!   needs no engine, so a list that does not answer in time reads running,
+//!   not counted; a failure, not running.
 //! - UTM (macOS): `UTM.app` in `/Applications` or in the home folder's
 //!   `Applications`. It runs when `/usr/bin/pgrep -x UTM` finds it. Name
 //!   only: asking UTM for its machines raises a macOS permission question,
@@ -62,7 +71,11 @@
 //!   `Get-VM` lists and those running (`HYPERV_SCRIPT`): a count out of
 //!   time, or refused (not in Hyper-V Administrators), reads running, not
 //!   counted. With no state from sc.exe, the read's own state is taken; with
-//!   neither: not running, not counted. It starts, stops or changes none.
+//!   neither: not running, not counted. Where sc.exe says running, the read,
+//!   taken after it, can still say `stopped` (the service stopped between
+//!   the two): not running, not counted; its `absent`, or no answer, leaves
+//!   sc.exe's running as it is: running, not counted. It starts, stops or
+//!   changes none.
 //! - WSL (Windows): the WSL package's `wsl.exe` in Program Files, else
 //!   System32's where the optional feature is on (`lxss\LxssManager.dll`);
 //!   never System32's alone, which only offers to install WSL. Its
@@ -86,13 +99,20 @@
 //! theirs), and the mode `MODE_LIMIT` in all. A program still running at its
 //! limit is ended, waited for at most `DRAIN_AT_LEAST`, and reads as not
 //! counted; one that ends has `DRAIN_AT_LEAST` at least for its output to
-//! arrive. So a probe ends within its time and `DRAIN_AT_LEAST`, and the
-//! mode within `MODE_LIMIT` and `DRAIN_AT_LEAST`. No probe elevates, asks
-//! for access, or starts, stops or changes a machine or a container. The
-//! helper itself writes no file and opens no connection; the programs it
-//! starts keep their own state (Podman its runtime folders, Windows
-//! PowerShell its module cache, and wsl.exe may start the WSL service, not a
-//! distribution).
+//! arrive. A program is looked at every `POLL`, so its limit is noticed up
+//! to one `POLL` late, and waiting for it to end is in `POLL`s too, up to one
+//! more. So a probe ends within its time, `DRAIN_AT_LEAST` and two `POLL`s,
+//! and the mode within `MODE_LIMIT`, `DRAIN_AT_LEAST` and two `POLL`s: 8.27
+//! seconds, about 8.3. That is the bound of the programs the mode starts. Its
+//! file checks (the stat of each `PATH` entry and of the home folder, the
+//! reads of Docker's config and its context records) have no time limit of
+//! their own: a hard-mounted network home that stops answering can hold the
+//! mode past it, so a reader of the mode sets its own timeout with margin.
+//! No probe elevates, asks for access, or starts, stops or changes a machine
+//! or a container. The helper itself writes no file and opens no connection;
+//! the programs it starts keep their own state (Podman its runtime folders,
+//! Windows PowerShell its module cache, and wsl.exe may start the WSL
+//! service, not a distribution).
 #![deny(unsafe_code)]
 
 use crate::json::Value;
@@ -137,6 +157,20 @@ const POLL: Duration = Duration::from_millis(10);
 /// The arguments that list each container's state, one word a line; Docker
 /// and Podman take the same.
 const LIST_STATES: [&str; 4] = ["ps", "--all", "--format", "{{.State}}"];
+/// Podman's arguments: the same list, with `--remote=false` before the
+/// command. Without it, a `containers.conf` that sets `remote = true` under
+/// `[engine]` (or a file `CONTAINERS_CONF` names) sends the list through its
+/// default connection, and another machine's containers are counted as this
+/// one's. Podman 2.0 and later take the flag; an older one fails the list,
+/// which reads not running (pub for the live tests).
+pub const PODMAN_ARGS: [&str; 5] = ["--remote=false", LIST_STATES[0], LIST_STATES[1], LIST_STATES[2], LIST_STATES[3]];
+/// The most of a `docker` file read to tell Podman's wrapper from Docker's own
+/// tool: the wrapper is a script of a few lines, Docker's tool a program of
+/// megabytes, which `Machine::read_file` gives none for, as it holds more
+/// than this.
+const MAX_WRAPPER_BYTES: usize = 4096;
+/// What a script that hands `docker` to Podman names.
+const PODMAN_NAME: &[u8] = b"podman";
 /// The longest state word taken.
 const MAX_STATE_WORD: usize = 32;
 /// Docker's own endpoint where none is named: its socket on macOS and
@@ -435,7 +469,9 @@ fn probe_command(program: &Path, args: &[&str]) -> Option<Command> {
 /// `program` started by `probe_command` and its output read on threads of
 /// its own; ended if it still runs at `limit`. Its output past
 /// `MAX_OUTPUT_BYTES` is read and dropped, and its standard error past
-/// `MAX_ERROR_BYTES`. It returns within `limit` and `DRAIN_AT_LEAST`.
+/// `MAX_ERROR_BYTES`. It returns within `limit`, `DRAIN_AT_LEAST` and two
+/// `POLL`s (its limit is noticed up to one `POLL` late, and waiting for it to
+/// end is in `POLL`s too).
 pub fn run_bounded(program: &Path, args: &[&str], limit: Duration) -> Ran {
     let Some(mut command) = probe_command(program, args) else { return Ran::NotStarted };
     let deadline = Instant::now() + limit;
@@ -472,9 +508,9 @@ pub fn run_bounded(program: &Path, args: &[&str], limit: Duration) -> Ran {
 }
 
 /// A program still running ended, then waited for no longer than
-/// `DRAIN_AT_LEAST`, so it is not left behind unwaited for (on macOS and
-/// Linux, a zombie). One the system cannot end at once (a read stuck in the
-/// kernel) is not waited for, so the time bound holds.
+/// `DRAIN_AT_LEAST` and one `POLL`, so it is not left behind unwaited for (on
+/// macOS and Linux, a zombie). One the system cannot end at once (a read
+/// stuck in the kernel) is not waited for, so the time bound holds.
 fn end_child(child: &mut Child) {
     let _ = child.kill();
     let until = Instant::now() + DRAIN_AT_LEAST;
@@ -614,15 +650,26 @@ fn fixed_places(system: System, name: &str, home: Option<&str>) -> Vec<String> {
     }
 }
 
+/// True when the file at `path` is Podman's wrapper under Docker's name (the
+/// podman-docker package's `docker`, a script that ends in `exec
+/// /usr/bin/podman "$@"`): what it holds, up to `MAX_WRAPPER_BYTES`, starts
+/// with `#!` and names podman. Docker's own tool is a program, far larger
+/// than that, so it is never one (pub for the live tests).
+pub fn podman_wrapper(machine: &dyn Machine, path: &str) -> bool {
+    machine.read_file(path, MAX_WRAPPER_BYTES).is_some_and(|text| text.starts_with(b"#!") && text.windows(PODMAN_NAME.len()).any(|part| part == PODMAN_NAME))
+}
+
 /// A command-line tool on macOS or Linux, by its full path: the first of its
 /// fixed places that is a program, else the first full `PATH` entry that
-/// holds it. None when it is not found.
+/// holds it. On Linux a `docker` that is Podman's wrapper is not Docker's
+/// tool and is passed over, the next one taken. None when it is not found.
 fn unix_program(machine: &dyn Machine, system: System, name: &str) -> Option<String> {
     let home = unix_home(machine);
     let fixed = fixed_places(system, name, home.as_deref());
     let path = machine.var("PATH").unwrap_or_default();
     let on_path = path.split(':').filter(|d| unix_full(d)).map(|d| format!("{}/{name}", d.trim_end_matches('/')));
-    fixed.into_iter().chain(on_path).find(|p| machine.is_program(p))
+    let docker_on_linux = system == System::Linux && name == "docker";
+    fixed.into_iter().chain(on_path).find(|p| machine.is_program(p) && !(docker_on_linux && podman_wrapper(machine, p)))
 }
 
 /// What an engine's list of its containers said.
@@ -818,9 +865,10 @@ fn docker(machine: &dyn Machine, system: System, tool: Tool, cli: &str, deadline
     Some(engine_entry(tool, read_listing(&ran)))
 }
 
-/// Podman, its command-line tool found at `cli`.
+/// Podman, its command-line tool found at `cli`: its own list, never through
+/// a remote connection (`PODMAN_ARGS`).
 fn podman(machine: &dyn Machine, cli: &str, deadline: Instant) -> Option<Entry> {
-    let ran = run_within(machine, cli, &LIST_STATES, PROBE_LIMIT, deadline);
+    let ran = run_within(machine, cli, &PODMAN_ARGS, PROBE_LIMIT, deadline);
     Some(engine_entry(Tool::Podman, read_listing(&ran)))
 }
 
@@ -944,8 +992,12 @@ fn hyper_v_read(ran: &Ran) -> HyperVRead {
 
 /// Hyper-V's entry from the service's state and the read's answer. sc.exe's
 /// state is taken where it has one: no such service, no entry; stopped, not
-/// running; running, running, and counted where the read counted. With
-/// none, the read's own state is taken; with neither, not running, not
+/// running; running, running, and counted where the read counted. The one
+/// exception is a read that says `stopped`: it was taken after sc.exe's
+/// answer, so it wins over sc.exe's running (the service stopped between the
+/// two), not running, not counted. A read of `absent`, or none, leaves
+/// sc.exe's running as it is: running, not counted. With no state from
+/// sc.exe, the read's own state is taken; with neither, not running, not
 /// counted.
 fn hyper_v_entry(service: Service, read: HyperVRead) -> Option<Entry> {
     let entry = |running: bool, counts: Option<Counts>| Some(Entry { tool: Tool::HyperV, running, counts });
@@ -1235,6 +1287,14 @@ mod tests {
     const PODMAN_LIST: &str = "running\r\nexited\r\n";
     const PODMAN_DOWN: &str = "Cannot connect to Podman. Please verify your connection to the Linux system using `podman system connection list`, or try `podman machine init` and `podman machine start` to manage a new Linux VM\nError: unable to connect to Podman socket: failed to connect: dial tcp 127.0.0.1:52013: connect: connection refused\n";
     const PODMAN_REFUSED: &str = "Error: creating runtime static files: mkdir /run/user/1000/libpod: permission denied\n";
+    /// The podman-docker package's `docker`, upstream Podman's script as the
+    /// package installs it: a script that hands every call to Podman.
+    const PODMAN_DOCKER_WRAPPER: &str = concat!(
+        "#!/bin/sh\n",
+        "[ -e /etc/containers/nodocker ] || \\\n",
+        "echo \"Emulate Docker CLI using podman. Create /etc/containers/nodocker to quiet msg.\" >&2\n",
+        "exec /usr/bin/podman \"$@\"\n"
+    );
     /// Docker's tool's arguments at the system's own socket, and at its own pipe.
     const DOCKER_ARGS: [&str; 6] = ["--host", DEFAULT_SOCKET, "ps", "--all", "--format", "{{.State}}"];
     const DESKTOP_ARGS: [&str; 6] = ["--host", DEFAULT_PIPE, "ps", "--all", "--format", "{{.State}}"];
@@ -1310,7 +1370,7 @@ mod tests {
     fn each_engine_reads_running_stopped_refused_absent_and_out_of_time() {
         let cases = [
             (System::Linux, Tool::Docker, "/usr/bin/docker", DOCKER_ARGS.to_vec(), DOCKER_LIST, DOCKER_DOWN, DOCKER_REFUSED),
-            (System::Linux, Tool::Podman, "/usr/bin/podman", LIST_STATES.to_vec(), PODMAN_LIST, PODMAN_DOWN, PODMAN_REFUSED),
+            (System::Linux, Tool::Podman, "/usr/bin/podman", PODMAN_ARGS.to_vec(), PODMAN_LIST, PODMAN_DOWN, PODMAN_REFUSED),
             (System::Macos, Tool::Docker, "/usr/local/bin/docker", DOCKER_ARGS.to_vec(), DOCKER_LIST, DOCKER_DOWN, DOCKER_REFUSED),
         ];
         for (system, tool, cli, args, list, down, refused) in cases {
@@ -1525,6 +1585,66 @@ mod tests {
         assert_eq!(mac.probe(Tool::Docker), Some(entry(Tool::Docker, true, Some((5, 2)))));
     }
 
+    /// Podman is listed by its own tool and never through a remote
+    /// connection: `--remote=false` comes first, before the command, so a
+    /// `containers.conf` that sets `remote = true` cannot send the list to
+    /// another machine and have its containers counted as this one's. The
+    /// plain list, which that file would redirect, is not what is asked.
+    #[test]
+    fn podman_is_listed_with_remote_off_so_no_connection_is_followed() {
+        const CLI: &str = "/usr/bin/podman";
+        const WANTED: [&str; 5] = ["--remote=false", "ps", "--all", "--format", "{{.State}}"];
+        assert_eq!(PODMAN_ARGS, WANTED);
+        let m = on(System::Linux).with_program(CLI).with_answer(CLI, &WANTED, ended(0, PODMAN_LIST, ""));
+        assert_eq!(m.probe(Tool::Podman), Some(entry(Tool::Podman, true, Some((2, 1)))));
+        assert_eq!(m.asked().len(), 1, "one run");
+        assert_eq!(m.asked()[0].args, WANTED.map(str::to_string), "the flag first, then the list");
+        // A machine that answers only the plain list is never asked it.
+        let plain = on(System::Linux).with_program(CLI).with_answer(CLI, &LIST_STATES, ended(0, PODMAN_LIST, ""));
+        assert_eq!(plain.probe(Tool::Podman), Some(entry(Tool::Podman, false, None)));
+        assert_eq!(plain.asked()[0].args, WANTED.map(str::to_string));
+    }
+
+    /// On Linux a `docker` that is Podman's wrapper (the podman-docker
+    /// package's script) is Podman's tool, not Docker's: listing it with
+    /// `--host` would switch Podman to a remote connection. It is passed
+    /// over; with no other `docker` there is no Docker entry, and Podman,
+    /// which has its own, is not counted twice. A script of another kind, a
+    /// file that is no script, and one past the read's bound stay Docker's.
+    #[test]
+    fn a_docker_that_is_podmans_wrapper_is_not_docker() {
+        const CLI: &str = "/usr/bin/docker";
+        const REAL: &str = "/usr/local/bin/docker";
+        const PODMAN_CLI: &str = "/usr/bin/podman";
+        let wrapped = || on(System::Linux).with_program(CLI).with_file(CLI, PODMAN_DOCKER_WRAPPER.as_bytes()).with_answer(CLI, &DOCKER_ARGS, ended(0, PODMAN_LIST, ""));
+
+        let alone = wrapped();
+        assert_eq!(alone.probe(Tool::Docker), None, "the wrapper is no Docker");
+        assert!(alone.asked().is_empty(), "nothing runs through the wrapper");
+
+        let with_podman = wrapped().with_program(PODMAN_CLI).with_answer(PODMAN_CLI, &PODMAN_ARGS, ended(0, PODMAN_LIST, ""));
+        assert_eq!(read(&with_podman, System::Linux), vec![entry(Tool::Podman, true, Some((2, 1)))], "Podman by its own entry only");
+
+        let both = wrapped().with_program(REAL).with_answer(REAL, &DOCKER_ARGS, ended(0, DOCKER_LIST, ""));
+        assert_eq!(both.probe(Tool::Docker), Some(entry(Tool::Docker, true, Some((5, 2)))), "a real Docker after the wrapper is found");
+        let asked = both.asked();
+        assert_eq!(asked.iter().map(|a| a.program.as_str()).collect::<Vec<_>>(), [REAL]);
+
+        let on_path = on(System::Linux).with_var("PATH", "/opt/pd/bin").with_program("/opt/pd/bin/docker").with_file("/opt/pd/bin/docker", PODMAN_DOCKER_WRAPPER.as_bytes());
+        assert_eq!(on_path.probe(Tool::Docker), None, "the wrapper on PATH");
+
+        let long = format!("#!/bin/sh\n# podman\n{}", "#".repeat(MAX_WRAPPER_BYTES));
+        let stays = [("a script of its own", "#!/bin/sh\nexec /opt/docker/bin/docker \"$@\"\n"), ("text that names podman and is no script", "podman\n"), ("a script past the bound", long.as_str())];
+        for (what, text) in stays {
+            let m = on(System::Linux).with_program(CLI).with_file(CLI, text.as_bytes()).with_answer(CLI, &DOCKER_ARGS, ended(0, DOCKER_LIST, ""));
+            assert_eq!(m.probe(Tool::Docker), Some(entry(Tool::Docker, true, Some((5, 2)))), "{what} stays Docker's");
+        }
+        // The check is Linux's: macOS's set has no Podman, and its `docker` is the one found.
+        const MAC_CLI: &str = "/usr/local/bin/docker";
+        let mac = on(System::Macos).with_program(MAC_CLI).with_file(MAC_CLI, PODMAN_DOCKER_WRAPPER.as_bytes()).with_answer(MAC_CLI, &DOCKER_ARGS, ended(0, DOCKER_LIST, ""));
+        assert_eq!(mac.probe(Tool::Docker), Some(entry(Tool::Docker, true, Some((5, 2)))));
+    }
+
     /// Every program a probe starts is started without `CLEARED_VARS`: no
     /// environment sends Docker's or Podman's tool to another machine, or
     /// gives ssh a program to ask with.
@@ -1574,7 +1694,7 @@ mod tests {
         assert_eq!(System::Linux.tools(), &[Tool::Docker, Tool::Podman]);
         assert_eq!(System::Macos.tools(), &[Tool::Utm, Tool::Docker]);
         assert_eq!(System::Other.tools(), &[] as &[Tool]);
-        let podman_on_macos = on(System::Macos).with_program("/usr/local/bin/podman").with_answer("/usr/local/bin/podman", &LIST_STATES, ended(0, PODMAN_LIST, ""));
+        let podman_on_macos = on(System::Macos).with_program("/usr/local/bin/podman").with_answer("/usr/local/bin/podman", &PODMAN_ARGS, ended(0, PODMAN_LIST, ""));
         assert_eq!(podman_on_macos.probe(Tool::Podman), None);
         let utm_on_linux = on(System::Linux).with_folder("/Applications/UTM.app");
         assert_eq!(utm_on_linux.probe(Tool::Utm), None);
@@ -1602,7 +1722,7 @@ mod tests {
         let m = on(System::Linux).with_program("/usr/bin/docker").with_answer("/usr/bin/docker", &DOCKER_ARGS, ended(0, DOCKER_LIST, ""));
         assert_eq!(probe(&m, System::Linux, Tool::Docker, Instant::now()), Some(entry(Tool::Docker, false, None)));
         assert!(m.asked().is_empty(), "nothing starts once the time is spent");
-        let podman = on(System::Linux).with_program("/usr/bin/podman").with_answer("/usr/bin/podman", &LIST_STATES, ended(0, PODMAN_LIST, ""));
+        let podman = on(System::Linux).with_program("/usr/bin/podman").with_answer("/usr/bin/podman", &PODMAN_ARGS, ended(0, PODMAN_LIST, ""));
         assert_eq!(probe(&podman, System::Linux, Tool::Podman, Instant::now()), Some(entry(Tool::Podman, false, None)), "nothing ran, so not seen running");
         assert!(podman.asked().is_empty());
         let near = Instant::now() + Duration::from_millis(500);
@@ -1620,7 +1740,7 @@ mod tests {
             .with_program("/usr/bin/docker")
             .with_program("/usr/bin/podman")
             .with_answer("/usr/bin/docker", &DOCKER_ARGS, ended(0, DOCKER_LIST, ""))
-            .with_answer("/usr/bin/podman", &LIST_STATES, ended(0, PODMAN_LIST, ""));
+            .with_answer("/usr/bin/podman", &PODMAN_ARGS, ended(0, PODMAN_LIST, ""));
         assert_eq!(read(&linux, System::Linux), vec![entry(Tool::Docker, true, Some((5, 2))), entry(Tool::Podman, true, Some((2, 1)))]);
         every_run_full_and_bounded(&linux, PROBE_LIMIT);
 
@@ -1705,9 +1825,12 @@ mod tests {
     /// With no state from sc.exe (refused, out of time, not started, an
     /// answer not understood) the read's own state is taken, and with
     /// neither, not running, not counted. A service whose program is there
-    /// is never left out for it.
+    /// is never left out for it. Where sc.exe says running, the read, taken
+    /// after it, can still say stopped (the service stopped between the two):
+    /// not running; its `absent`, or no answer, leaves sc.exe's running, not
+    /// counted.
     #[test]
-    fn hyper_v_takes_the_reads_state_where_sc_exe_gives_none() {
+    fn hyper_v_takes_the_reads_state_where_sc_exe_gives_none_and_a_stopped_read_over_its_running() {
         let at = |sc: Ran, read: Ran| windows().with_program(VMMS).with_program(POWERSHELL).with_answer(SC, &SC_QUERY, sc).with_answer(POWERSHELL, &HYPERV_ARGS, read);
         let off = Some(entry(Tool::HyperV, false, None));
         for sc in [ended(5, SC_REFUSED, ""), Ran::TimedOut, Ran::NotStarted, ended(0, "SERVICE_NAME: vmms\r\n", "")] {
@@ -1717,6 +1840,12 @@ mod tests {
             assert_eq!(at(sc.clone(), ended(0, "absent\r\n", "")).probe(Tool::HyperV), off, "{sc:?}: its program is there, so it stays");
             assert_eq!(at(sc.clone(), Ran::TimedOut).probe(Tool::HyperV), off, "{sc:?}: neither read");
         }
+        // sc.exe says running: the read, taken after it, still says stopped
+        // (the service stopped between the two): not running, not counted.
+        // Its `absent` leaves sc.exe's running, which saw the service.
+        let up = || ended(0, SC_RUNNING, "");
+        assert_eq!(at(up(), ended(0, "stopped\r\n", "")).probe(Tool::HyperV), off, "running by sc.exe, stopped by the read");
+        assert_eq!(at(up(), ended(0, "absent\r\n", "")).probe(Tool::HyperV), Some(entry(Tool::HyperV, true, None)), "running by sc.exe, absent by the read");
     }
 
     /// sc.exe's answer read by its state's number: the `STATE` line, or,

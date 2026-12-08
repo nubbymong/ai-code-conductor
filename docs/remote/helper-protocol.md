@@ -646,9 +646,17 @@ set. The line:
   environment, and its output read up to 1 MiB (past that, not counted).
   One still running at its limit is ended, waited for at most a quarter
   second (so it leaves no zombie), and reads as not read; one that ends has
-  a quarter second at least for its output to arrive. So a probe ends
-  within its time and a quarter second, and the mode within 8.25 seconds,
-  the helper's own start and print aside.
+  a quarter second at least for its output to arrive. A program is looked
+  at every 10 milliseconds, so its limit is noticed up to one look late, and
+  waiting for it to end is in looks too, up to one more. So a probe ends
+  within its time, a quarter second and two looks (0.27 seconds), and the
+  mode within 8.3 seconds (8 and 0.27, rounded up), the helper's own start
+  and print aside. That is the bound of the programs the mode starts, not of
+  its file checks: the stat of each `PATH` entry and of the home folder, and
+  the reads of Docker's config and its context records, have no time limit
+  of their own, so a hard-mounted network home that stops answering can hold
+  the mode past it. A reader of the mode sets its own timeout with margin
+  (plan lane L5).
 - No probe elevates, asks for access, or starts, stops or changes a machine
   or a container. The helper itself writes no file and opens no
   connection. The programs it starts keep their own state: Podman makes
@@ -668,6 +676,15 @@ set. The line:
   `--host`. An endpoint on another machine (TCP, ssh, another machine's
   pipe), or one that cannot be read: not running, not counted, and nothing
   is started, so nothing connects to it.
+- Docker on Linux, Podman's wrapper: a `docker` that is the podman-docker
+  package's script (what it holds, read up to 4096 bytes, starts with `#!`
+  and names `podman`; it ends in `exec /usr/bin/podman "$@"`) is Podman's
+  tool under Docker's name, and given `--host` it would switch Podman to a
+  remote connection. It is passed over, and the next `docker` found is
+  taken; with none, there is no Docker entry, Podman having its own, so the
+  same containers are not counted twice. Docker's own tool is a program of
+  megabytes, never read as a script. On macOS the `docker` found is taken as
+  it is.
 - Docker on Linux: where systemd's `docker.socket` is installed (it starts
   a stopped engine at the first connection to its socket), the engine's
   own socket (`/var/run/docker.sock`, `/run/docker.sock`) is listed only
@@ -680,11 +697,17 @@ set. The line:
   the engine): running, not counted. Any other failure, or no answer in
   time: not running, not counted; a stopped or starting engine can hang
   its tool (aicc_planning#535), so a slow list is taken as not running.
-- Podman (Linux): its tool found as Docker's, the same list, without
-  `CONTAINER_HOST` and `CONTAINER_CONNECTION`, so it lists this machine's
-  containers. Podman needs no engine: a list that does not answer in time
-  reads running, not counted; a refusal, running, not counted; any other
-  failure, not running.
+- Podman (Linux): its tool found as Docker's, the same list, run as
+  `podman --remote=false ps --all --format {{.State}}`, without
+  `CONTAINER_HOST` and `CONTAINER_CONNECTION`. The environment and
+  `--remote=false` together keep it from following a connection to another
+  machine: the flag overrides a `containers.conf` (`[engine] remote = true`,
+  or a file `CONTAINERS_CONF` names) that would send the list through its
+  default connection, so it lists this machine's containers only. Podman 2.0
+  and later take the flag; an older one (1.x, end of life) fails the list,
+  which reads not running. Podman needs no engine: a list that does not
+  answer in time reads running, not counted; a refusal, running, not
+  counted; any other failure, not running.
 - UTM (macOS): `UTM.app` in `/Applications` or in the home folder's
   `Applications`. It runs when `/usr/bin/pgrep -x UTM` finds it. Never
   counted: asking UTM for its machines raises a macOS permission question.
@@ -705,7 +728,11 @@ set. The line:
   running, counted. A list `Get-VM` refuses (the sign-in is not in Hyper-V
   Administrators), or a count that does not answer in time: running, not
   counted. Where sc.exe gives no state (refused, or not answering), the
-  read's own state is taken; with neither: not running, not counted.
+  read's own state is taken; with neither: not running, not counted. Where
+  sc.exe says running, the read, taken after it, can still say `stopped`
+  (the service stopped between the two): then not running, not counted. The
+  read's `absent`, or no answer, leaves sc.exe's running as it is: running,
+  not counted.
 - WSL (Windows): the WSL package's `wsl.exe` in Program Files, else
   System32's where the optional feature is on
   (`System32\lxss\LxssManager.dll`); never System32's alone, which only

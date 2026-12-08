@@ -375,3 +375,62 @@ fn docker_is_counted_at_an_endpoint_of_this_machine_only() {
 
     let _ = std::fs::remove_dir_all(&config);
 }
+
+/// On GitHub's Linux runners that hold Podman, its tool takes `--remote=false`
+/// and lists this machine's own containers: the list the mode runs
+/// (`PODMAN_ARGS`) ends with 0 (a Podman that does not know the flag would
+/// fail it), and the mode reads Podman as running. Only how it ended and how
+/// many bytes it printed are kept, never a name.
+#[cfg(target_os = "linux")]
+#[test]
+fn podman_takes_remote_off_and_lists_here_where_the_runner_holds_it() {
+    if !on_github() {
+        return;
+    }
+    let _alone = alone();
+    let Some(podman) = ["/usr/bin/podman", "/usr/local/bin/podman"].into_iter().find(|p| Path::new(p).is_file()) else {
+        reading(&format!("F10 podman --remote=false on {} ({}): none", std::env::consts::ARCH, runner()));
+        return;
+    };
+    let started = Instant::now();
+    let ran = run_bounded(Path::new(podman), &tools::PODMAN_ARGS, Duration::from_secs(30));
+    let said = match &ran {
+        Ran::Ended { code, out, .. } => format!("exit {code:?}, {} bytes", out.len()),
+        other => format!("{other:?}"),
+    };
+    reading(&format!("F10 podman --remote=false on {} ({}): {said}, in {} ms", std::env::consts::ARCH, runner(), started.elapsed().as_millis()));
+    assert!(matches!(ran, Ran::Ended { code: Some(0), .. }), "podman --remote=false ps: {said}");
+    let (out, _) = helper(&["tools"], &[]);
+    let line = checked_line(&out);
+    assert_eq!(reading_of(&line, "podman").map(|(running, _)| running), Some(true), "Podman is read as running: {line}");
+}
+
+/// Podman's wrapper under Docker's name is told from a script of another kind,
+/// from text that is no script and from a program, by the files themselves as
+/// this machine reads them: the podman-docker package's text, a script that
+/// hands `docker` to another program, a file that only names podman, the
+/// helper's own program (far larger than the read's bound) and a file that is
+/// not there.
+#[cfg(target_os = "linux")]
+#[test]
+fn podmans_wrapper_is_told_from_another_script_text_and_a_program_on_this_machine() {
+    let _alone = alone();
+    let dir = std::env::temp_dir().join(format!("aicc-tools-wrapper-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a folder");
+    let file = |name: &str, text: &str| {
+        let path = dir.join(name);
+        std::fs::write(&path, text).expect("a file");
+        path.to_str().expect("a Unicode path").to_string()
+    };
+    let wrapper = file("podman-docker", "#!/bin/sh\n[ -e /etc/containers/nodocker ] || \\\necho \"Emulate Docker CLI using podman. Create /etc/containers/nodocker to quiet msg.\" >&2\nexec /usr/bin/podman \"$@\"\n");
+    let own = file("own-script", "#!/bin/sh\nexec /opt/docker/bin/docker \"$@\"\n");
+    let plain = file("plain-text", "podman\n");
+    let missing = dir.join("no-such-file").to_str().expect("a Unicode path").to_string();
+    assert!(tools::podman_wrapper(&ThisMachine, &wrapper), "the package's script is Podman's wrapper");
+    assert!(!tools::podman_wrapper(&ThisMachine, &own), "a script that hands docker to another program is not");
+    assert!(!tools::podman_wrapper(&ThisMachine, &plain), "text that only names podman is not");
+    assert!(!tools::podman_wrapper(&ThisMachine, HELPER), "a program of megabytes is never read as a wrapper");
+    assert!(!tools::podman_wrapper(&ThisMachine, &missing), "a file that is not there is not");
+    reading(&format!("F10 podman wrapper on {} ({}): the package's script, another script, text, a program and none read apart", std::env::consts::ARCH, runner()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
