@@ -9,6 +9,7 @@ import { describe, it, expect } from 'vitest'
 import {
   HELPER_STATE_WORDS,
   MACHINE_ACTIONS,
+  MACHINE_ASSISTANT_REASON_CODES,
   MACHINE_CONTEXT_WORDS,
   MACHINE_NOTE_CODES,
   MACHINE_REASON_CODES,
@@ -139,6 +140,19 @@ describe('D57: every reason code has its line', () => {
       if (onRow) expect(Boolean(w.row) !== Boolean(w.eachAssistant), c).toBe(true)
       else expect(w.row === undefined && w.eachAssistant === undefined, c).toBe(true)
     }
+  })
+
+  it('an assistant\'s row is never drawn without its name: no name, no text', () => {
+    expect(MACHINE_ASSISTANT_REASON_CODES).toEqual(MACHINE_REASON_CODES.filter((c) => MACHINE_REASON_WORDS[c].eachAssistant === true))
+    expect(MACHINE_ASSISTANT_REASON_CODES).toEqual(['no-cli-build'])
+    const code: MachineReasonCode = 'no-cli-build'
+    expect(machineReasonText(code)).toBeNull()
+    expect(machineReasonText(code, '')).toBeNull()
+    expect(machineReasonText(code, '   ')).toBeNull()
+    expect(machineReasonText(code, 'Claude Code')).toBe('Claude Code: No build')
+    // A code with a row of its own, or none, ignores the name.
+    expect(machineReasonText('no-claude', 'Other')).toBe('Claude Code: Not found')
+    expect(machineReasonText('refused')).toBe('Refused')
   })
 
   it('the table is read-only to the last field: no reader can change another\'s words', () => {

@@ -249,12 +249,24 @@ export function isMachineReasonCode(x: unknown): x is MachineReasonCode {
   return typeof x === 'string' && (MACHINE_REASON_CODES as readonly string[]).includes(x)
 }
 
+/** The codes whose row is one per assistant (`eachAssistant`): their text
+ *  needs that assistant's name. */
+export const MACHINE_ASSISTANT_REASON_CODES = Object.freeze(['no-cli-build'] as const)
+export type MachineAssistantReasonCode = (typeof MACHINE_ASSISTANT_REASON_CODES)[number]
+
 /** The text a code's line shows: "<row>: <line>" on a row, the line alone
- *  elsewhere. An assistant's row takes that assistant's name. */
-export function machineReasonText(code: MachineReasonCode, assistant?: string): string {
+ *  elsewhere. An assistant's row takes that assistant's name, and is null
+ *  without one (blank included), so the page never draws a row that names no
+ *  assistant: a code that may be such a row types as string | null. */
+export function machineReasonText(code: Exclude<MachineReasonCode, MachineAssistantReasonCode>, assistant?: string): string
+export function machineReasonText(code: MachineReasonCode, assistant?: string): string | null
+export function machineReasonText(code: MachineReasonCode, assistant?: string): string | null {
   const w = MACHINE_REASON_WORDS[code]
-  const row = w.eachAssistant ? assistant : w.row
-  return row ? `${row}: ${w.line}` : w.line
+  if (w.eachAssistant) {
+    const name = typeof assistant === 'string' ? assistant.trim() : ''
+    return name ? `${name}: ${w.line}` : null
+  }
+  return w.row ? `${w.row}: ${w.line}` : w.line
 }
 
 /** The most characters a reason's data text keeps (reasonDataText). The page
