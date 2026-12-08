@@ -21,7 +21,7 @@ import {
   type StaleGlyphRepainter,
 } from './terminal/staleGlyphRepaint'
 import { useSessionStore } from '../stores/sessionStore'
-import { useRestartSession } from '../hooks/useRestartSession'
+import { useRestartSession, restartPartnerNow, restartSessionNow } from '../hooks/useRestartSession'
 import { persistLastUsedAccount, persistSessionProviderAccount } from '../session-persistence'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useAccountGateStore, GATE_CANCELLED } from '../stores/accountGateStore'
@@ -59,6 +59,8 @@ import { createGeometryResync, type GeometryResync } from './terminal/geometryRe
 import { createTmuxWheelScroll, registerTmuxWheelScroll, type TmuxWheelScroll } from './terminal/tmuxWheelScroll'
 import { useSettingsStore, DEFAULT_TERMINAL_SETTINGS, gpuRenderingEnabled } from '../stores/settingsStore'
 import { usePasteHintStore } from '../stores/pasteHintStore'
+import { tabRunStamp } from './TabToast'
+import { TOAST_WORDS } from '../lib/tab-toast-words'
 import { installInputDiagnostics, describeBytes } from '../utils/inputDiagnostics'
 import { ScrollToBottomButton } from './terminal'
 import { useStatuslineSubscription } from '../hooks/useStatuslineSubscription'
@@ -159,6 +161,38 @@ interface Props {
   /** Terminal-only launcher options (only meaningful when shellOnly). The secret
    *  VALUE is never carried here — main resolves it from the keychain at spawn. */
   terminalOptions?: TerminalOptions
+}
+
+/**
+ * planning #553 (2.1.3-beta.32, lane L19): a terminal (`ptyId`, a tab's or
+ * its partner's) lost again within a minute, so nothing started it again
+ * (utils/heldTerminalLost.ts): its tab's toast says Disconnected (tone error,
+ * the unplugged mark), with Reconnect, until it is answered or a Restart of
+ * the tab resolves it (its run, TabToast tabRunStamp). Reconnect is the tab's
+ * own Restart of that terminal, the start its first loss had: a partner's
+ * alone, a session's leaving a partner that runs running.
+ */
+function raiseDisconnected(ptyId: string, note: string): void {
+  const partnerOf = parentOfPartnerPtyId(ptyId)
+  const tabId = partnerOf ?? ptyId
+  const tab = useSessionStore.getState().getSession(tabId)
+  if (!tab) return
+  const reconnect = () => {
+    const live = useSessionStore.getState().getSession(tabId)
+    if (!live) return
+    if (partnerOf !== null) restartPartnerNow(live, undefined, { alone: true })
+    else restartSessionNow(live, undefined, { keepPartner: true })
+  }
+  usePasteHintStore.getState().notify(tabId, {
+    text: TOAST_WORDS.disconnected,
+    tone: 'error',
+    icon: 'off',
+    ms: null,
+    origin: 'lost',
+    run: tabRunStamp(tab),
+    copy: note,
+    action: { label: TOAST_WORDS.reconnect, run: reconnect },
+  })
 }
 
 export default function TerminalView({ sessionId, configId, cwd, shellOnly, elevated, ssh, isActive = true, legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, terminalOptions }: Props) {
@@ -2021,9 +2055,16 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // the spawn tracker stays for that Restart's own kill.
         if (lost?.restarting) { markExited(null, true); return }
         // aicc_planning#479: lost again within a minute, so nothing starts:
-        // the note above the terminal, which said it was started again, now
-        // says it was not and points to Restart, as the terminal's line does.
-        if (lost && !disposed) setSwitchNote(terminalNoteLine(lost.note))
+        // the note above the terminal said it was started again, so it goes.
+        // planning #553 (2.1.3-beta.32, lane L19): the tab's toast says
+        // Disconnected, with Reconnect (the tab's own Restart of this
+        // terminal, as the start after its first loss was), until a Restart
+        // of the tab resolves it; its Copy line is the words the terminal's
+        // last line says.
+        if (lost && !disposed) {
+          setSwitchNote(null)
+          raiseDisconnected(sessionId, lost.note)
+        }
         markExited(lost ? lost.line : processExitLine(exitCode))
       })
 

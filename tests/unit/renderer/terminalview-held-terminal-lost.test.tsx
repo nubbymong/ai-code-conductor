@@ -11,7 +11,11 @@
  * on Windows a new PTY's first frame clears a line written in the
  * terminal). Lost again within a minute, nothing starts, and that note says
  * so in place of the one that said it was started again (aicc_planning#479),
- * for a Terminal only tab and for a Claude Code session alike.
+ * for a Terminal only tab and for a Claude Code session alike. Since
+ * 2.1.3-beta.32 (planning #553, lane L19) it says so in the tab's toast, out
+ * of the status line: Disconnected, with Reconnect (the tab's own Restart of
+ * that terminal), and the note that said it was started again goes; the
+ * terminal's last line keeps the words, and so does the toast's Copy line.
  *
  * The harness is terminalview-replay-at-holder-size.test.tsx's: a mock
  * terminal that records its writes, the stores and the spawn tracker mocked,
@@ -138,10 +142,6 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
     gpuRenderingEnabled: () => false,
   }
 })
-vi.mock('../../../src/renderer/stores/pasteHintStore', () => {
-  const st = { show: () => {} }
-  return { usePasteHintStore: Object.assign((sel: any) => sel(st), { getState: () => st }) }
-})
 vi.mock('../../../src/renderer/utils/inputDiagnostics', () => ({ installInputDiagnostics: () => () => {}, describeBytes: () => '' }))
 vi.mock('../../../src/renderer/components/terminal', () => ({ ScrollToBottomButton: () => null }))
 vi.mock('../../../src/renderer/hooks/useStatuslineSubscription', () => ({ useStatuslineSubscription: () => {} }))
@@ -191,6 +191,9 @@ const microtasks = async () => { for (let i = 0; i < 6; i++) await Promise.resol
 
 const { default: TerminalView } = await import('../../../src/renderer/components/TerminalView')
 const { _resetLostTerminalsForTest, LOST_TERMINAL_NOTES, LOST_AGAIN_NOTES } = await import('../../../src/renderer/utils/heldTerminalLost')
+const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
+/** The tab's toast notice (planning #553). */
+const toast = () => usePasteHintStore.getState().notices['s-1']
 
 let container: HTMLDivElement
 let root: Root
@@ -228,6 +231,7 @@ beforeEach(() => {
   H.subs.exit = undefined
   H.subs.lost = undefined
   _resetLostTerminalsForTest()
+  usePasteHintStore.setState({ hints: {}, notices: {}, held: {} })
   H.sessionState.activeSessionId = 's-1'
   H.sessionState.sessions = [{ id: 's-1', label: 'shell', workingDirectory: 'C:/proj', color: '#89b4fa', sessionType: 'local', provider: 'claude', shellOnly: true }]
   container = document.createElement('div')
@@ -279,7 +283,7 @@ describe('a terminal view and a held terminal that could not be attached again (
     expect(H.calls.some((c) => c.includes(LOST_TERMINAL_NOTES.terminal))).toBe(false)
   })
 
-  it('a Terminal only tab lost again within a minute (aicc_planning#479): the note above it, which said it was started again, says it was not restarted and points to Restart, as the terminal\'s line does; nothing starts', async () => {
+  it('a Terminal only tab lost again within a minute (aicc_planning#479, planning #553): the note that said it was started again goes, the tab\'s toast says Disconnected with Reconnect, and the terminal\'s line says it was not restarted; nothing starts', async () => {
     await mounted()
     lostNotice('s-1')
     exitOf(-1)
@@ -293,11 +297,38 @@ describe('a terminal view and a held terminal that could not be attached again (
     exitOf(-1)
     await act(async () => { await microtasks() })
     expect(H.restartSessionNow).toHaveBeenCalledTimes(1)
-    expect(noteText()).toBe(LOST_AGAIN_NOTES.terminal)
-    expect(noteText()).not.toContain('started it again')
-    // The line in the terminal says the same words, in brackets.
+    expect(noteText()).toBeNull()
+    expect(toast()).toMatchObject({ text: 'Disconnected', tone: 'error', icon: 'off', ms: null, copy: LOST_AGAIN_NOTES.terminal })
+    expect(toast()!.action!.label).toBe('Reconnect')
+    // The line in the terminal says the words, in brackets.
     expect(exitLines().some((c) => c.includes(`[${LOST_AGAIN_NOTES.terminal}]`))).toBe(true)
     expect(H.spawned.has('s-1')).toBe(false)
+    // Reconnect is the tab's own Restart, leaving a partner that runs running.
+    act(() => { toast()!.action!.run() })
+    expect(H.restartSessionNow).toHaveBeenCalledTimes(2)
+    expect(H.restartSessionNow.mock.calls[1][0]).toMatchObject({ id: 's-1' })
+    expect(H.restartSessionNow.mock.calls[1][2]).toEqual({ keepPartner: true })
+    expect(H.restartPartnerNow).not.toHaveBeenCalled()
+  })
+
+  it('a partner terminal lost again within a minute: the toast is its tab\'s, and Reconnect restarts the partner alone', async () => {
+    await mounted({ shellOnly: true, sessionId: 's-1-partner' })
+    lostNotice('s-1-partner')
+    exitOf(-1)
+    await act(async () => { await microtasks() })
+    expect(H.restartPartnerNow).toHaveBeenCalledTimes(1)
+    H.spawned.clear()
+    await mounted({ shellOnly: true, sessionId: 's-1-partner' })
+    lostNotice('s-1-partner')
+    exitOf(-1)
+    await act(async () => { await microtasks() })
+    expect(H.restartPartnerNow).toHaveBeenCalledTimes(1)
+    expect(toast()).toMatchObject({ text: 'Disconnected', icon: 'off', copy: LOST_AGAIN_NOTES.terminal })
+    expect(usePasteHintStore.getState().notices['s-1-partner']).toBeUndefined()
+    act(() => { toast()!.action!.run() })
+    expect(H.restartPartnerNow).toHaveBeenCalledTimes(2)
+    expect(H.restartPartnerNow.mock.calls[1][2]).toEqual({ alone: true })
+    expect(H.restartSessionNow).not.toHaveBeenCalled()
   })
 
   it('a Claude Code session held by the helper lost again within a minute (aicc_planning#479): the note that said it was restarted and its conversation resumed says it was not restarted and points to Restart, and the line in the terminal says the same words, naming the session too', async () => {
@@ -320,8 +351,8 @@ describe('a terminal view and a held terminal that could not be attached again (
     exitOf(-1)
     await act(async () => { await microtasks() })
     expect(H.restartSessionNow).toHaveBeenCalledTimes(1)
-    expect(noteText()).toBe(LOST_AGAIN_NOTES.session)
-    expect(noteText()).not.toMatch(/restarted it|resumed/)
+    expect(noteText()).toBeNull()
+    expect(toast()).toMatchObject({ text: 'Disconnected', tone: 'error', icon: 'off', ms: null, copy: LOST_AGAIN_NOTES.session })
     expect(exitLines().some((c) => c.includes(`[${LOST_AGAIN_NOTES.session}]`))).toBe(true)
     expect(exitLines().some((c) => c.includes('lost this terminal'))).toBe(false)
     expect(H.spawned.has('s-1')).toBe(false)
