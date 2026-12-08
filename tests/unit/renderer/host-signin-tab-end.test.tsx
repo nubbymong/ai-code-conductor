@@ -366,6 +366,30 @@ describe('L9.3: where a tab\'s link opens', () => {
     expect(openExternal).toHaveBeenCalledExactlyOnceWith(SIGN_IN_HREF)
   })
 
+  it('a door that answers it did not open the link (a refused request) falls back too, never silently', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      openSignInLink.mockResolvedValueOnce({ ok: false, error: 'invalid request' })
+      useSessionStore.setState({ sessions: [signInTab({ profileId: 'profile-abc1' })] })
+      openHostTabLink('signin-1', SIGN_IN_HREF)
+      await settle()
+      expect(openExternal).toHaveBeenCalledExactlyOnceWith(SIGN_IN_HREF)
+      expect(warn).toHaveBeenCalledTimes(1)
+      // The address is never logged: its query carries one-time values.
+      expect(String(warn.mock.calls[0])).not.toContain('oauth')
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('a door that opened it: nothing else opens', async () => {
+    useSessionStore.setState({ sessions: [signInTab({ profileId: 'profile-abc1' })] })
+    openHostTabLink('signin-1', SIGN_IN_HREF)
+    await settle()
+    expect(openSignInLink).toHaveBeenCalledTimes(1)
+    expect(openExternal).not.toHaveBeenCalled()
+  })
+
   it('signInTabProfile: a Claude sign-in tab\'s profile id only', () => {
     expect(signInTabProfile(signInTab({ profileId: 'profile-abc1' }))).toBe('profile-abc1')
     expect(signInTabProfile(tab({ profileId: 'profile-abc1' }))).toBeNull()

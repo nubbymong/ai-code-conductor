@@ -118,7 +118,9 @@ export function signInTabProfile(s: SignInTabFields | null | undefined): string 
  * address opens in that account's own window, on its own partition, so the
  * browser's session for another account cannot take the sign-in (planning
  * #550); main sends any other link to the system browser. Every other tab's
- * link opens in the system browser.
+ * link opens in the system browser. A door that fails, or answers that it
+ * did not open the link (a request it refused), sends it to the system
+ * browser instead, so a click is never silently lost.
  */
 export function openHostTabLink(sessionId: string, href: string): void {
   const api = window.electronAPI
@@ -126,7 +128,12 @@ export function openHostTabLink(sessionId: string, href: string): void {
   const profileId = signInTabProfile(tab)
   const toAccount = api?.accountWeb?.openSignInLink
   if (profileId && typeof toAccount === 'function') {
-    void Promise.resolve(toAccount(profileId, href)).catch(() => { void api.shell.openExternal(href) })
+    const toSystem = (): void => { void api.shell.openExternal(href) }
+    void Promise.resolve(toAccount(profileId, href)).then((r) => {
+      if (r?.ok === true) return
+      console.warn('[hostSignIn] the account\'s door did not open a sign-in tab\'s link; the system browser opens it')
+      toSystem()
+    }, toSystem)
     return
   }
   void api?.shell?.openExternal(href)
