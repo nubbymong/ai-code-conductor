@@ -283,11 +283,11 @@ fn a_name_that_is_not_a_full_path_or_no_program_there_starts_nothing() {
 fn the_hyper_v_service_state_is_read_where_hyper_v_is() {
     let _alone = alone();
     let root = std::env::var("SystemRoot").expect("SystemRoot");
-    if !Path::new(&format!("{root}\System32\vmms.exe")).is_file() {
+    if !Path::new(&format!(r"{root}\System32\vmms.exe")).is_file() {
         reading(&format!("F9 vmms on {} ({}): no Hyper-V", std::env::consts::ARCH, runner()));
         return;
     }
-    let sc = format!("{root}\System32\sc.exe");
+    let sc = format!(r"{root}\System32\sc.exe");
     let said = match run_bounded(Path::new(&sc), &["query", "vmms"], Duration::from_secs(30)) {
         Ran::Ended { code, out, .. } => {
             let text = String::from_utf8_lossy(&out).into_owned();
