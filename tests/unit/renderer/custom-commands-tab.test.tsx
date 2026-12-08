@@ -16,7 +16,8 @@
  *   - Snap: while the folder holds pictures an earlier build kept, one line
  *     with their count and size and Clear (2.1.3-beta.32, planning #554:
  *     auto-delete went, the app keeps none now); the card is drawn on every
- *     system, with a state ("No pictures") where it has nothing else; and there is no Button
+ *     system, with a state where it has nothing else ("No pictures" on macOS and Linux;
+ *     "Not readable" on every system when the folder cannot be read); and there is no Button
  *     colour (2.1.3-beta.22: nothing drew the Snap button in it, so the
  *     control did nothing);
  *   - Commands: a plain searchable list -- what kind, where it runs, where it
@@ -349,15 +350,25 @@ describe('Snap card -- the pictures an earlier build kept, and no auto-delete (2
     expect(byTestId('settings-snap-pictures')).toBeNull()
   })
 
-  it('on Windows with no pictures, or a folder that could not be read, there is no line: the card holds the engine choice alone', async () => {
-    for (const answer of [{ ok: true, count: 0, bytes: 0 }, { ok: false, why: 'the folder could not be read (EACCES)' }]) {
-      PICTURES = answer
-      await reopen()
-      expect(byTestId('settings-snap-pictures')).toBeNull()
-      expect(byTestId('settings-snap-pictures-none')).toBeNull()
-      expect(byTestId('settings-snap-engine')).not.toBeNull()
-      expect(byTestId('settings-snap')).not.toBeNull()
-    }
+  it('on Windows with no pictures there is no line and no state: the card holds the engine choice alone', async () => {
+    PICTURES = { ok: true, count: 0, bytes: 0 }
+    await reopen()
+    expect(byTestId('settings-snap-pictures')).toBeNull()
+    expect(byTestId('settings-snap-pictures-none')).toBeNull()
+    expect(byTestId('settings-snap-engine')).not.toBeNull()
+    expect(byTestId('settings-snap')).not.toBeNull()
+  })
+
+  // A folder that cannot be read is said on every system, Windows included:
+  // the engine choice stays, with the state beside it. Mutant: the state
+  // limited to macOS and Linux (the Windows card says nothing).
+  it('on Windows a folder that could not be read shows "Not readable" beside the engine choice', async () => {
+    PICTURES = { ok: false, why: 'the folder could not be read (EACCES)' }
+    await reopen()
+    expect(byTestId('settings-snap-pictures')).toBeNull()
+    expect(must('settings-snap-pictures-none').textContent).toBe('Not readable')
+    expect(byTestId('settings-snap-engine')).not.toBeNull()
+    expect(must('settings-snap').textContent).toContain('Not readable')
   })
 
   // The Snap button's menu has "Screenshot settings…" on every system and opens

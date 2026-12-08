@@ -119,7 +119,8 @@ export default function ScreenshotButton({ sessionId }: Props) {
 
   // Right-click is the command bar's: Snap is a Core tool and gets the shared
   // Core menu (Screenshot settings… → Settings → Custom Commands, Hide this
-  // tool). Its colour / auto-delete live on that Settings page now (ADR-018 M4).
+  // tool). The Snap card on that Settings page shows the old pictures, with
+  // Clear (ADR-018 M4).
   return (
     <>
       <div className="relative">

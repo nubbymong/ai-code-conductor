@@ -98,7 +98,10 @@ export function CustomCommandsTab() {
     setClearing(false)
   }
   const picturesText = picturesStateText(pictures)
-  const noPicturesText = !isWindows && picturesText === null && pictures !== null ? (pictures.ok ? 'No pictures' : 'Not readable') : null
+  // The states: "Not readable" on every system (a folder that cannot be read
+  // is worth saying anywhere); "No pictures" off Windows only, since the
+  // Windows card holds the engine choice besides.
+  const noPicturesText = pictures === null ? null : !pictures.ok ? 'Not readable' : (!isWindows && picturesText === null ? 'No pictures' : null)
 
   // ---- 4. commands ------------------------------------------------------------------
   const { commands, sections, removeCommand, updateCommand } = useCommandStore()
