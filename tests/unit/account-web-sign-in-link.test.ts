@@ -1,0 +1,220 @@
+// Plan 2.1.3-beta.32, lane L9.3 (planning #550): the CLI's sign-in address,
+// shown in a sign-in tab, opens in that ACCOUNT'S OWN window, on its own
+// persistent partition, so the browser's session for another account never
+// takes the sign-in. Two accounts never share one. Any other link, and any
+// address that window cannot take now, opens in the system browser.
+//
+// Each test uses a DISTINCT profile id where a window is made: one window is
+// kept per account, so a reused id would return the kept one and record
+// nothing new.
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+const created: { opts: any; win: any }[] = []
+const openedExternal: string[] = []
+const permissionHandlers: any[] = []
+const clearing = new Set<string>()
+
+class FakeWindow {
+  webContents: any
+  loaded: string[] = []
+  shown = 0
+  private destroyed = false
+  private closedCb?: () => void
+  constructor(public opts: any) {
+    const handlers: Record<string, Function> = {}
+    const sessionEvents: Record<string, Function> = {}
+    this.webContents = {
+      handlers,
+      on: (ev: string, fn: Function) => { handlers[ev] = fn },
+      setWindowOpenHandler: (fn: Function) => { handlers.__open = fn },
+      session: {
+        events: sessionEvents,
+        ua: '',
+        getUserAgent: () => 'Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 (KHTML, like Gecko) claude-conductor/2.1.3 Chrome/140.0.0.0 Electron/43.0.0 Safari/537.36',
+        setUserAgent(ua: string) { this.ua = ua },
+        setPermissionRequestHandler: (fn: any) => permissionHandlers.push(fn),
+        on: (ev: string, fn: Function) => { sessionEvents[ev] = fn },
+      },
+    }
+    created.push({ opts, win: this })
+  }
+  show() { this.shown++ }
+  focus() {}
+  isDestroyed() { return this.destroyed }
+  close() { this.destroyed = true; this.closedCb?.() }
+  destroy() { this.destroyed = true; this.closedCb?.() }
+  on(ev: string, fn: () => void) { if (ev === 'closed') this.closedCb = fn }
+  async loadURL(u: string) { this.loaded.push(u) }
+}
+
+vi.mock('electron', () => ({
+  BrowserWindow: FakeWindow,
+  shell: { openExternal: async (u: string) => { openedExternal.push(u) } },
+  session: { fromPartition: vi.fn(() => ({ cookies: { set: vi.fn() }, clearStorageData: vi.fn() })) },
+}))
+vi.mock('../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: vi.fn() }))
+vi.mock('../../src/main/account-web/sign-in', () => ({
+  isClaudeWebClearing: (id: string) => clearing.has(id),
+  WEB_SESSION_CLEARING_REASON: "this account's web session is being cleared",
+}))
+
+const { openSignInLink, isClaudeSignInHref, closeSignInLinkWindow, signInLinkNavAllowed, _resetSignInLinkWindowsForTest } = await import('../../src/main/account-web/sign-in-link')
+const { webPartitionForProfile } = await import('../../src/shared/account-web-session')
+const { logInfo, logError } = await import('../../src/main/debug-logger')
+
+/** The CLI's sign-in address as fact F11 recorded it (its id masked). */
+const SIGN_IN = 'https://claude.ai/oauth/authorize?code=true&client_id=MASKED-CLIENT&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&state=MASKED-STATE'
+
+beforeEach(() => {
+  created.length = 0; openedExternal.length = 0; permissionHandlers.length = 0
+  clearing.clear()
+  _resetSignInLinkWindowsForTest()
+  vi.mocked(logInfo).mockClear()
+  vi.mocked(logError).mockClear()
+})
+
+const logLines = (): string[] => [...vi.mocked(logInfo).mock.calls, ...vi.mocked(logError).mock.calls].map((c) => c.map(String).join(' '))
+const settle = () => new Promise((r) => setTimeout(r, 0))
+
+describe('which address is the CLI\'s sign-in address', () => {
+  it('https://claude.ai/oauth/authorize, with its query', () => {
+    expect(isClaudeSignInHref(SIGN_IN)).toBe(true)
+    expect(isClaudeSignInHref('https://www.claude.ai/oauth/authorize?x=1')).toBe(true)
+    expect(isClaudeSignInHref('https://claude.ai./oauth/authorize/')).toBe(true)
+  })
+
+  it('nothing else: another scheme, host, port, user part or path', () => {
+    for (const bad of [
+      'http://claude.ai/oauth/authorize?x',
+      'https://claude.ai.example.org/oauth/authorize?x',
+      'https://example.org/oauth/authorize?x',
+      'https://evil.claude.ai.example.org/oauth/authorize',
+      'https://claude.ai:8443/oauth/authorize?x',
+      'https://user@claude.ai/oauth/authorize?x',
+      'https://claude.ai/oauth/authorize/more',
+      'https://claude.ai/login',
+      'https://claude.ai/',
+      'not a url',
+    ]) expect(isClaudeSignInHref(bad), bad).toBe(false)
+  })
+})
+
+describe('the sign-in address opens in its account\'s own window', () => {
+  it('on THAT account\'s partition, never another\'s, and never the system browser', async () => {
+    expect(openSignInLink('profile-la1', SIGN_IN, true)).toEqual({ ok: true, via: 'account' })
+    await settle()
+    expect(created).toHaveLength(1)
+    expect(created[0].opts.webPreferences.partition).toBe(webPartitionForProfile('profile-la1'))
+    expect(created[0].win.loaded).toEqual([SIGN_IN])
+    expect(openedExternal).toEqual([])
+  })
+
+  it('two accounts: two windows, two partitions', () => {
+    openSignInLink('profile-la2', SIGN_IN, true)
+    openSignInLink('profile-la3', SIGN_IN, true)
+    const parts = created.map((c) => c.opts.webPreferences.partition)
+    expect(parts).toEqual([webPartitionForProfile('profile-la2'), webPartitionForProfile('profile-la3')])
+    expect(parts[0]).not.toBe(parts[1])
+  })
+
+  it('the same account again: its one window loads the new address and comes forward', async () => {
+    openSignInLink('profile-la4', SIGN_IN, true)
+    openSignInLink('profile-la4', `${SIGN_IN}&again=1`, true)
+    await settle()
+    expect(created).toHaveLength(1)
+    expect(created[0].win.loaded).toEqual([SIGN_IN, `${SIGN_IN}&again=1`])
+    expect(created[0].win.shown).toBe(1)
+  })
+
+  it('is sandboxed, with no bridge into main', () => {
+    openSignInLink('profile-la5', SIGN_IN, true)
+    const wp = created[0].opts.webPreferences
+    expect(wp.sandbox).toBe(true)
+    expect(wp.contextIsolation).toBe(true)
+    expect(wp.nodeIntegration).toBe(false)
+    expect(wp.webviewTag).toBe(false)
+    expect(wp.preload).toBeUndefined()
+  })
+
+  it('denies every permission, blocks downloads, opens no window of its own, and follows https only', () => {
+    openSignInLink('profile-la6', SIGN_IN, true)
+    const { win } = created[0]
+    const cb = vi.fn()
+    permissionHandlers[0](null, 'clipboard-read', cb)
+    expect(cb).toHaveBeenCalledWith(false)
+    const dl = { preventDefault: vi.fn() }
+    win.webContents.session.events['will-download'](dl, { getURL: () => 'https://files.example/x.zip' })
+    expect(dl.preventDefault).toHaveBeenCalled()
+    expect(win.webContents.handlers.__open({ url: 'https://claude.ai/x' })).toEqual({ action: 'deny' })
+    for (const ev of ['will-navigate', 'will-redirect']) {
+      const ok = { preventDefault: vi.fn() }
+      win.webContents.handlers[ev](ok, 'https://claude.ai/oauth/code/callback?code=x')
+      expect(ok.preventDefault, ev).not.toHaveBeenCalled()
+      for (const bad of ['http://localhost:54545/callback?code=x', 'file:///C:/x', 'javascript:alert(1)']) {
+        const no = { preventDefault: vi.fn() }
+        win.webContents.handlers[ev](no, bad)
+        expect(no.preventDefault, `${ev} ${bad}`).toHaveBeenCalled()
+      }
+    }
+    expect(signInLinkNavAllowed('https://claude.ai/')).toBe(true)
+    expect(signInLinkNavAllowed('http://claude.ai/')).toBe(false)
+  })
+
+  it('shows claude.ai a plain Chrome user agent, as the in-app sign-in window does', () => {
+    openSignInLink('profile-la7', SIGN_IN, true)
+    const ua = created[0].win.webContents.session.ua as string
+    expect(ua).toContain('Chrome/')
+    expect(ua).not.toMatch(/Electron|claude-conductor/)
+  })
+
+  it('logs the host only: never the address\'s path or query', async () => {
+    openSignInLink('profile-la8', SIGN_IN, true)
+    await settle()
+    const lines = logLines()
+    expect(lines.length).toBeGreaterThan(0)
+    for (const l of lines) expect(l).not.toMatch(/oauth|authorize|MASKED|\?|client_id/)
+  })
+
+  it('a cleared account\'s window is destroyed; the next address makes a new one', () => {
+    openSignInLink('profile-la9', SIGN_IN, true)
+    closeSignInLinkWindow('profile-la9')
+    expect(created[0].win.isDestroyed()).toBe(true)
+    openSignInLink('profile-la9', SIGN_IN, true)
+    expect(created).toHaveLength(2)
+    expect(() => closeSignInLinkWindow('profile-none')).not.toThrow()
+  })
+})
+
+describe('everything else opens in the system browser', () => {
+  it('another link from a sign-in tab', () => {
+    expect(openSignInLink('profile-lb1', 'https://docs.example.org/setup', true)).toEqual({ ok: true, via: 'system' })
+    expect(created).toHaveLength(0)
+    expect(openedExternal).toEqual(['https://docs.example.org/setup'])
+  })
+
+  it('the sign-in address for an account this computer does not hold', () => {
+    expect(openSignInLink('profile-lb2', SIGN_IN, false)).toEqual({ ok: true, via: 'system' })
+    expect(created).toHaveLength(0)
+    expect(openedExternal).toEqual([SIGN_IN])
+  })
+
+  it('the sign-in address while its account\'s web session is being cleared', () => {
+    clearing.add('profile-lb3')
+    expect(openSignInLink('profile-lb3', SIGN_IN, true)).toEqual({ ok: true, via: 'system' })
+    expect(created).toHaveLength(0)
+    expect(openedExternal).toEqual([SIGN_IN])
+  })
+
+  it('an id that names no partition: never a window, the system browser', () => {
+    expect(openSignInLink('../profile-lb4', SIGN_IN, true)).toEqual({ ok: true, via: 'system' })
+    expect(created).toHaveLength(0)
+  })
+
+  it('a non-https address opens nowhere', () => {
+    for (const bad of ['http://claude.ai/oauth/authorize?x', 'file:///C:/x', 'javascript:alert(1)', '', 42]) {
+      expect(openSignInLink('profile-lb5', bad, true)).toEqual({ ok: false, error: 'not an https address' })
+    }
+    expect(created).toHaveLength(0)
+    expect(openedExternal).toEqual([])
+  })
+})

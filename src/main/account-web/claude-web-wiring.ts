@@ -3,9 +3,10 @@
  * session clears. One small function, so the wiring is tested by calling it
  * (tests/unit/main/claude-web-wiring.test.ts), not only by reading index.ts:
  *   - before any wipe of an account's partition (a sign-out, an account
- *     delete, an unfinished sign-in, the start sweep), its views and its
- *     artifacts window close, so nothing holding the session writes it back
- *     while it is wiped;
+ *     delete, an unfinished sign-in, the start sweep), its views, its
+ *     artifacts window and its sign-in window (sign-in-link.ts, plan
+ *     2.1.3-beta.32 L9.3) close, so nothing holding the session writes it
+ *     back while it is wiped;
  *   - at start, each account's web session that has no record is wiped
  *     (sign-in.ts sweepUnrecordedClaudeWebSessions): the record store is read
  *     once without side effects, and only a partition folder this instance's
@@ -20,6 +21,7 @@ import { app } from 'electron'
 import { listProfiles } from '../account-profiles'
 import { closeAccountPanesForProfile } from './account-pane'
 import { closeArtifacts } from './artifacts'
+import { closeSignInLinkWindow } from './sign-in-link'
 import { readClaudeWebRecordsForSweep } from './session-store'
 import { claudePartitionFolderExists, onClaudeWebSessionClosing, sweepUnrecordedClaudeWebSessions } from './sign-in'
 
@@ -45,6 +47,7 @@ function listedProfileIds(): string[] {
 export function wireClaudeWebSession(deps: ClaudeWebWiringDeps = {}): void {
   onClaudeWebSessionClosing((profileId) => closeAccountPanesForProfile(profileId))
   onClaudeWebSessionClosing(closeArtifacts)
+  onClaudeWebSessionClosing(closeSignInLinkWindow)
   let ids: string[] = []
   try {
     ids = (deps.profileIds ?? listedProfileIds)()

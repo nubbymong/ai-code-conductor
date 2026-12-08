@@ -2,7 +2,8 @@
 // their guarantees need (account-web/claude-web-wiring.ts). The function is
 // CALLED here with the modules it wires faked, so what it registers is
 // asserted by behaviour, not by text:
-//  - before a wipe, the account's views and its artifacts window close;
+//  - before a wipe, the account's views, its artifacts window and its sign-in
+//    window (plan 2.1.3-beta.32 L9.3) close;
 //  - at start, the listed accounts are swept once, over the record store read
 //    once, with partition folders looked for under this instance's own session
 //    data folder.
@@ -15,6 +16,7 @@ const W = vi.hoisted(() => ({
   closing: [] as Array<(profileId: string) => void>,
   panesClosed: [] as string[],
   artifactsClosed: [] as string[],
+  signInClosed: [] as string[],
   swept: [] as Array<{ ids: readonly string[]; records: unknown; partitionExists: (id: string) => boolean }>,
   recordsRead: 0,
   recordsThrow: false,
@@ -35,6 +37,9 @@ vi.mock('../../../src/main/account-web/account-pane', () => ({
 vi.mock('../../../src/main/account-web/artifacts', () => ({
   closeArtifacts: (id: string) => { W.artifactsClosed.push(id) },
 }))
+vi.mock('../../../src/main/account-web/sign-in-link', () => ({
+  closeSignInLinkWindow: (id: string) => { W.signInClosed.push(id) },
+}))
 vi.mock('../../../src/main/account-web/session-store', () => ({
   readClaudeWebRecordsForSweep: () => {
     W.recordsRead++
@@ -54,18 +59,19 @@ vi.mock('../../../src/main/account-web/sign-in', () => ({
 const { wireClaudeWebSession } = await import('../../../src/main/account-web/claude-web-wiring')
 
 beforeEach(() => {
-  W.closing.length = 0; W.panesClosed.length = 0; W.artifactsClosed.length = 0; W.swept.length = 0
+  W.closing.length = 0; W.panesClosed.length = 0; W.artifactsClosed.length = 0; W.signInClosed.length = 0; W.swept.length = 0
   W.recordsRead = 0; W.recordsThrow = false; W.profiles = [{ id: 'profile-aaa111' }, { id: 'profile-bbb222' }]; W.profilesThrow = false
   W.folderRoots.length = 0; W.sessionDataAsked = 0
 })
 
 describe('[host] the claude.ai web session start-up wiring', () => {
-  it("before a wipe, the account's views and its artifacts window close", () => {
+  it("before a wipe, the account's views, its artifacts window and its sign-in window close", () => {
     wireClaudeWebSession()
-    expect(W.closing).toHaveLength(2)
+    expect(W.closing).toHaveLength(3)
     for (const fn of W.closing) fn('profile-aaa111')
     expect(W.panesClosed).toEqual(['profile-aaa111'])
     expect(W.artifactsClosed).toEqual(['profile-aaa111'])
+    expect(W.signInClosed).toEqual(['profile-aaa111'])
   })
 
   it("at start, the listed accounts are swept once, over the record store read once, under this instance's own session data folder", () => {

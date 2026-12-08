@@ -535,6 +535,10 @@ export interface ElectronAPI {
     cancel: (profileId: string) => Promise<{ ok: true } | { ok: false; error: string }>
     signOut: (profileId: string) => Promise<{ ok: true } | { ok: false; error: string }>
     openArtifacts: (profileId: string) => Promise<{ ok: true } | { ok: false; error: string }>
+    /** Plan 2.1.3-beta.32 (L9.3): a link a sign-in tab's terminal shows. The
+     *  sign-in address opens in the account's own window; any other link in
+     *  the system browser. */
+    openSignInLink: (profileId: string, url: string) => Promise<{ ok: true; via: 'account' | 'system' } | { ok: false; error: string }>
     setAuthMethod: (args: { profileId: string; method: 'claudeai' | 'sso' | 'console' }) => Promise<{ ok: true } | { ok: false; error: string }>
     setAuthBrowser: (args: { profileId: string; browser: 'chrome' | 'edge' }) => Promise<{ ok: true } | { ok: false; error: string }>
     setSignInMode: (args: { profileId: string; mode: 'auto' | 'internal-pane' }) => Promise<{ ok: true } | { ok: false; error: string }>
