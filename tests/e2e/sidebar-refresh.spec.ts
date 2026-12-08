@@ -10,9 +10,14 @@
  * - sidebar-cards.png, v7's window frame (data-frame "p1"): the sidebar with
  *   a selected card, unselected ones (dimmer, a dimmer left line), one that
  *   needs the user (its amber lobe from the right) and one at work.
- * - sidebar-narrow.png, v7's "Sidebar widths" frame at 200 (data-frame
- *   "w200"): the sidebar at its narrowest, each harness pill given way, the
- *   one beside the longest account down to its logo.
+ * - sidebar-narrow.png, v7's "Harness and model" key ("As room shrinks")
+ *   on its "Sidebar widths" frames: the sidebar narrowed until the pill
+ *   beside the longest account is its logo alone, the account still there.
+ *   At the floor (200, data-frame "w200") the card gives up a row instead:
+ *   the account goes and the pill has the row again (v7 fitFor measures the
+ *   account only while it is shown), which is read, not shot. The first
+ *   dispatch of this spec expected the logo at the floor, and the app, as
+ *   v7, answered "full" there.
  * - tab-headers.png, v7's "Tab headers" frames (data-frame "tw" and "tn"):
  *   the open tab lit in its own colour, the needs-you mark, the others low.
  * - quick-start.png, v7's "Quick Start" frame (data-frame "q"): no label,
@@ -224,30 +229,67 @@ test.describe('The sidebar refresh, beside mockup v7 (planning #567)', () => {
     await aside().screenshot({ path: path.join(OUT, 'sidebar-cards.png'), animations: 'disabled' })
   })
 
-  test('a narrow sidebar: each harness pill gives way, the one beside the longest account to its logo (v7 frame w200)', async () => {
+  test('a narrow sidebar: the pill beside the longest account gives way to its logo, and at the floor the account goes (v7: Harness and model, as room shrinks; frame w200)', async () => {
     const before = await fits()
-    // The drag the edge takes (Sidebar.tsx startSidebarResize): its press on
-    // the edge, then the window's moves and release, 120px to the left. Sent
-    // as events, so nothing drawn over the edge can take them.
     const handle = page().getByTestId('sidebar-resize-handle')
     const box = (await handle.boundingBox())!
-    const x = box.x + box.width / 2
-    const y = 300
-    await handle.dispatchEvent('pointerdown', { clientX: x, clientY: y, button: 0, buttons: 1, pointerId: 1, isPrimary: true, bubbles: true })
-    await page().evaluate(({ x, y }) => {
-      for (const dx of [-40, -80, -120]) window.dispatchEvent(new PointerEvent('pointermove', { clientX: x + dx, clientY: y, buttons: 1, pointerId: 1, isPrimary: true, bubbles: true }))
-      window.dispatchEvent(new PointerEvent('pointerup', { clientX: x - 120, clientY: y, pointerId: 1, isPrimary: true, bubbles: true }))
-    }, { x, y })
-    // The floor (SIDEBAR_WIDTH_MIN, 200).
-    await expect.poll(() => aside().evaluate((el) => (el as HTMLElement).style.width), { timeout: 10_000 }).toBe('200px')
-    await expect.poll(async () => (await fits())[LONG], { timeout: 10_000, message: 'the pill beside the longest account is its logo alone' }).toBe('logo')
+    const at = { x: box.x + box.width / 2, y: 300 }
+    // The drag the edge takes (Sidebar.tsx startSidebarResize): its press on
+    // the edge, then the window's moves, one pixel at a time to the left,
+    // each given time to lay out and measure, until `stop` holds or `px` are
+    // gone, then its release. Sent as events, so nothing drawn over the edge
+    // can take them. Answers each change of the watched card's fit on the way.
+    const drag = (px: number, stop: 'logo' | null) => page().evaluate(async ({ id, x, y, px, stop }) => {
+      const edge = document.querySelector('[data-testid="sidebar-resize-handle"]')!
+      const side = edge.closest('aside') as HTMLElement
+      const fitOf = () => document.querySelector(`[data-session-id="${id}"] [data-testid="harness-pill"]`)?.getAttribute('data-fit') ?? null
+      // Two frames (the layout, the card's measure and its redraw) and a
+      // little more; never longer than half a second if frames are slow.
+      const settle = () => Promise.race([
+        new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30)))),
+        new Promise((r) => setTimeout(r, 500)),
+      ])
+      edge.dispatchEvent(new PointerEvent('pointerdown', { clientX: x, clientY: y, button: 0, buttons: 1, pointerId: 1, isPrimary: true, bubbles: true, cancelable: true }))
+      const seen: { width: string; fit: string | null }[] = []
+      let dx = 0
+      while (dx > -px) {
+        dx -= 1
+        window.dispatchEvent(new PointerEvent('pointermove', { clientX: x + dx, clientY: y, buttons: 1, pointerId: 1, isPrimary: true, bubbles: true }))
+        await settle()
+        const fit = fitOf()
+        if (seen.at(-1)?.fit !== fit) seen.push({ width: side.style.width, fit })
+        if (stop && fit === stop) break
+      }
+      window.dispatchEvent(new PointerEvent('pointerup', { clientX: x + dx, clientY: y, pointerId: 1, isPrimary: true, bubbles: true }))
+      await settle()
+      return { seen, width: side.style.width }
+    }, { id: LONG, ...at, px, stop })
+
+    // Narrowing: the account keeps the row first (up to 62% of it), so the
+    // pill beside the longest account lets go of its effort, its model's
+    // tail, then its model, down to its logo, while the account is still
+    // there (mockup v7 fitFor; Badges.tsx harnessFit).
+    const narrowing = await drag(56, 'logo')
+    record('narrow walk', narrowing)
+    expect(narrowing.seen.at(-1)?.fit, `the pill beside the longest account reaches its logo: ${JSON.stringify(narrowing)}`).toBe('logo')
+    await expect(card(LONG).locator('.cd-acct')).toBeVisible()
     await page().mouse.move(900, 400)
-    await page().waitForTimeout(800)
-    const after = await fits()
-    record('narrow', { before, after })
+    await page().waitForTimeout(600)
+    const narrow = await fits()
+    expect(narrow[LONG]).toBe('logo')
+    // No pill grew as the sidebar narrowed.
     const order = ['full', 'e0', 'm1', 'logo']
-    for (const t of TABS) expect(order.indexOf(after[t.id] ?? 'full'), `${t.id}: ${before[t.id]} -> ${after[t.id]}`).toBeGreaterThanOrEqual(order.indexOf(before[t.id] ?? 'full'))
+    for (const t of TABS) expect(order.indexOf(narrow[t.id] ?? 'full'), `${t.id}: ${before[t.id]} -> ${narrow[t.id]}`).toBeGreaterThanOrEqual(order.indexOf(before[t.id] ?? 'full'))
+    record('narrow', { before, narrow, width: narrowing.width })
     await aside().screenshot({ path: path.join(OUT, 'sidebar-narrow.png'), animations: 'disabled' })
+
+    // At the floor (SIDEBAR_WIDTH_MIN, 200) the card gives up a row: the
+    // account goes, and the machine sits beside the pill, which has the row
+    // again (styles.css @container card (width < 176px), as v7 draws it).
+    const floor = await drag(60, null)
+    expect(floor.width).toBe('200px')
+    await expect(card(LONG).locator('.cd-acct')).toBeHidden()
+    record('floor', { walk: floor, fits: await fits() })
     // Back to the default width for the shots after (the edge's double-click).
     await handle.dispatchEvent('dblclick')
     await expect.poll(() => aside().evaluate((el) => (el as HTMLElement).style.width), { timeout: 10_000 }).toBe('256px')
