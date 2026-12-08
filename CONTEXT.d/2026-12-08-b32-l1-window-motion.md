@@ -78,9 +78,36 @@ while the window is hidden or has no focus.
 
 ### Left to other lanes
 
-- The snap-e2e step that runs the new spec is the integration lane's to add (`ci.yml`, D8),
-  with its block in `tests/unit/scripts/snap-e2e-job.test.ts`; so facts F2 and F3 are not
-  measured on this lane's branch, and its two same-run mutants have not run. Neither L1 nor
-  #555's CI guard is done until that dispatch has run and its readings are read.
+- The snap-e2e step that runs the new spec was the integration lane's to add (`ci.yml`, D8).
+  The integration owner handed it back to this lane with the review's open MAJOR (the e2e had
+  never run, so F2 and F3 were unmeasured); see the follow-up below.
 - Security: no IPC channel, preload, main-process, PTY, credential or `webPreferences` change.
-  ADR-009 does not apply; nothing for #320.
+  ADR-009 does not apply; nothing for #320. The follow-up adds two steps to a dispatched job that
+  only reads (no secret, read-only permissions) and changes two unit tests; nothing for #320.
+
+### Follow-up: the motion step, F2 and F3
+
+- `ci.yml`'s snap-e2e job runs `tests/e2e/window-motion.spec.ts` after the Accounts layout
+  check, whatever the checks before it answered: retries off, one worker, and the no-retry check
+  on its own JSON report. Its readings go to `window-motion/` in the uploaded folder.
+  `snap-e2e-job.test.ts` holds both steps: red without them (3 of 24 failed) and against four
+  mutants of them (no `--retries=0`, no `MOTION_E2E_OUT`, no `!cancelled()`, the check reading
+  another report), green with them.
+- First run: dispatch 48067465336 at 0f21a673b (`windows_tests`, `snap_e2e`), attempt 1, every
+  job green. The spec passed both parts on its first run, so no spec or app file changed.
+- F2, frames: countable through the browser's tracing. With eight working tabs and nothing
+  changing the window drew 31 frames in 5 s (budget 60); with the working chip's loop put back,
+  320.
+- F2, the window's state on the runner: placed on the primary display (0,0, 1280 by 720) the
+  page reads shown and focused, with the focus emulation off. The window's own `focus()` gives
+  focus and its own `blur()` takes it (`unfocused`, still shown); the emulation alone does not
+  blur the page. No second window was needed.
+- F3: focused, eight working tabs, no mark: no endless animation of the app (and no cursor
+  blink); with the chip's loop put back, 8. Shown without focus: none.
+- Part 2: v1's single pause holds an entry at opacity 0 (control 1). Without focus an entering
+  chip reads opacity 1, and a starting tint 0.1, its rest tint, with no animation running. On
+  focus the tint pulses again and a pending meter whose sweeps had ended does not sweep.
+- The census test renders the working chip through React again (`createElement` with a typed
+  cast, so the file's strict typecheck passes); it is still red when the chip carries
+  `working-pill`.
+- F1 (CPU on the owner's PC) is not CI's to measure; it stays with the main session.
