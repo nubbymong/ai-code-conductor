@@ -19,8 +19,11 @@ import path from 'node:path'
 import { describe, it, expect } from 'vitest'
 import {
   TOAST_WORDS, PARTNER_NOT_TYPED, MISS_WORDS, wordsOfNote, hintText, missHint, sentTo, typedInto, sentAndTyped,
-  notDeliveredTo, sentWithout, someSentWithout, alreadySent, type MissCause, type ToastWords,
+  notDeliveredTo, sentWithout, someSentWithout, alreadySent, DECISION_HINTS, DECISION_WORDS, decisionName, decisionSent, decisionToastWords,
+  type MissCause, type ToastWords,
 } from '../../../src/renderer/lib/tab-toast-words'
+import { DECISION_FAILURE_REASONS, DECISION_WAITING_REASONS, decisionNoticeText } from '../../../src/shared/canvas-decision-notice'
+import { approvalMarkerLineFor, reviewMarkerLineFor } from '../../../src/shared/canvas-marker-line'
 import { PASTE_NOTES, PASTE_MAY_BE_SENT_NOTE, PASTE_MAY_BE_SENT_WHY, noteForPlatform, notPasted, type PasteNotPastedReason } from '../../../src/shared/clipboard-paste'
 import { CLAUDE_NOT_READY_WORDS } from '../../../src/shared/claude-screen'
 import { SNAP_NO_DESKTOP_TEXT } from '../../../src/shared/snap-engine'
@@ -174,6 +177,26 @@ describe('the toast\'s own words keep the rule (review NIT, fix round 1: TOAST_W
     }
     const all = Object.keys(MISS_WORDS) as MissCause[]
     expect(missHint(Object.fromEntries(all.map((c) => [c, 1])))).toBe(all.map((c) => `1 ${MISS_WORDS[c]}`).join(', '))
+  })
+
+  // Review MAJOR (fix round 1): a canvas decision not delivered is the
+  // toast ("Review 1 not delivered", "agent busy").
+  it('a canvas decision: every reason the record keeps has its words, at most three; the name is the line’s own', () => {
+    for (const r of [...DECISION_FAILURE_REASONS, ...DECISION_WAITING_REASONS]) {
+      expect(DECISION_HINTS[r], r).toBeDefined()
+      expect(wordCount(DECISION_HINTS[r])).toBeLessThanOrEqual(3)
+    }
+    for (const w of Object.values(DECISION_WORDS)) expectState({ text: w })
+    const review = reviewMarkerLineFor('R12', 2, 'abc123')
+    expect(decisionName(review)).toBe('Review 12')
+    expect(decisionSent(review)).toBe('Review 12 sent')
+    expect(decisionName(approvalMarkerLineFor('v3', 'abc123'))).toBe('Approval v3')
+    expect(decisionName('anything else')).toBe('Decision')
+    const failed = { key: 'abc123:R12', line: review, reason: 'busy-timeout', ended: false }
+    expect(decisionToastWords(failed)).toEqual({ text: 'Review 12 not delivered', hint: ['agent busy'], title: decisionNoticeText(failed), sendable: true })
+    expect(decisionToastWords({ ...failed, reason: 'usual-ssh' })).toBeNull()
+    expect(decisionToastWords({ ...failed, reason: 'a-word-not-known', ended: true })).toMatchObject({ hint: ['session ended'] })
+    expect(decisionToastWords({ ...failed, reason: undefined, ended: true })).toMatchObject({ hint: ['session ended'] })
   })
 
   it('the words the counts make: no full stop, a state, nothing over 60 characters', () => {

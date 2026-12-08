@@ -1,10 +1,12 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { usePasteHintStore, type TabNotice } from '../stores/pasteHintStore'
 import { useSessionStore, type Session } from '../stores/sessionStore'
 import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
+import { useCanvasDecisionNoticeStore, useCanvasDecisionNotices } from '../stores/canvasDecisionNoticeStore'
 import { injectAttentionStyles } from '../utils/injectAttentionStyles'
-import { TOAST_WORDS, hintText, wordsOfNote, type ToastHintPart, type ToastWords } from '../lib/tab-toast-words'
+import { DECISION_WORDS, TOAST_MS, TOAST_WORDS, decisionSent, decisionToastWords, hintText, wordsOfNote, type ToastHintPart, type ToastWords } from '../lib/tab-toast-words'
+import type { CanvasDecisionNotice } from '../../shared/canvas-decision-notice'
 
 /**
  * planning #553 (2.1.3-beta.32, lane L19): a tab's toast. The owner, 8 Dec
@@ -53,8 +55,82 @@ function motionOff(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
-function wordsOf(n: TabNotice): ToastWords {
-  return n.raw ? wordsOfNote(n.text) : { text: n.text, hint: n.hint }
+/** A notice as the lip draws it: one of the store's, or a canvas decision
+ *  that did not reach the agent (useDecisionNotice), which carries its
+ *  decision and its sentence for the title. */
+type DrawnNotice = TabNotice & { decision?: CanvasDecisionNotice; title?: string }
+
+function wordsOf(n: DrawnNotice): ToastWords {
+  if (n.raw) return wordsOfNote(n.text)
+  return { text: n.text, hint: n.hint, ...(n.title ? { title: n.title } : {}) }
+}
+
+/** Keys of decision notices: below zero, so never a store notice's. */
+let decisionKey = 0
+
+/** After a Send again or a Dismiss, the tab's decisions are read again (main
+ *  pushes a change too; this does not wait for it). */
+const rereadDecisions = (sessionId: string) => { void useCanvasDecisionNoticeStore.getState().refresh(sessionId) }
+
+/** Send again: main hands the record's own line to the typing (canvas:
+ *  decisionSendAgain). Taken: "Review 1 sent"; not: "Not sent again". */
+function sendDecisionAgain(sessionId: string, d: CanvasDecisionNotice): void {
+  const notSent = () => usePasteHintStore.getState().notify(sessionId, { text: DECISION_WORDS.notSentAgain, hint: [DECISION_WORDS.notSentAgainHint], tone: 'error', ms: TOAST_MS.paste, origin: 'decision' })
+  const send = window.electronAPI?.canvas?.decisionSendAgain
+  if (typeof send !== 'function') { notSent(); return }
+  void Promise.resolve().then(() => send({ sessionId, key: d.key })).then((res) => {
+    if (res?.sent) usePasteHintStore.getState().notify(sessionId, { text: decisionSent(d.line), tone: 'ok', ms: TOAST_MS.sent, origin: 'decision' })
+    else notSent()
+    rereadDecisions(sessionId)
+  }, notSent)
+}
+
+/** Dismiss, once the line is copied: the decision leaves the app's record
+ *  (canvas:decisionDismiss), so it is never typed later. One main cannot
+ *  claim now (on its way) stays: "Not dismissed". */
+function dismissDecision(sessionId: string, d: CanvasDecisionNotice): void {
+  const kept = () => usePasteHintStore.getState().notify(sessionId, { text: DECISION_WORDS.notDismissed, hint: [DECISION_WORDS.notDismissedHint], tone: 'error', ms: TOAST_MS.paste, origin: 'decision' })
+  const dismiss = window.electronAPI?.canvas?.decisionDismiss
+  if (typeof dismiss !== 'function') { kept(); return }
+  void Promise.resolve().then(() => dismiss({ sessionId, key: d.key })).then((res) => {
+    if (res?.dismissed !== true) kept()
+    rereadDecisions(sessionId)
+  }, kept)
+}
+
+/**
+ * Review MAJOR (fix round 1): the tab's canvas decision that did not reach
+ * its agent, as its toast (the approved mockup's "Review 1 not delivered",
+ * its reason, Send again, and More with Copy line and Dismiss after it),
+ * from main's decision record (stores/canvasDecisionNoticeStore). One that
+ * did not get through is drawn; one on its way is not (lib/tab-toast-words
+ * decisionToastWords). A notice of the store's, newer, is drawn over it, and
+ * it comes back when that one goes. The same notice object while its
+ * decision reads the same, so a read again of the record does not swap it.
+ */
+function useDecisionNotice(sessionId: string, list: readonly CanvasDecisionNotice[]): DrawnNotice | null {
+  const first = list.find((n) => decisionToastWords(n) !== null) ?? null
+  const sig = first ? JSON.stringify([first.key, first.line, first.reason ?? '', first.ended, first.offered === true]) : ''
+  const firstNow = useRef(first)
+  firstNow.current = first
+  return useMemo(() => {
+    const d = firstNow.current
+    const w = d ? decisionToastWords(d) : null
+    if (!d || !w) return null
+    return {
+      key: --decisionKey,
+      text: w.text,
+      ...(w.hint ? { hint: w.hint } : {}),
+      tone: 'needs',
+      ms: null,
+      origin: 'decision',
+      copy: d.line,
+      dismissAfterCopy: true,
+      decision: d,
+      title: w.title,
+      ...(w.sendable ? { action: { label: TOAST_WORDS.sendAgain, run: () => sendDecisionAgain(sessionId, d) } } : {}),
+    }
+  }, [sessionId, sig])
 }
 
 function Icon({ notice }: { notice: TabNotice }) {
@@ -196,9 +272,10 @@ export function TabToast({ sessionId }: { sessionId: string }) {
   // from the store below.
   const stamp = useSessionStore((s) => tabRunStamp(s.sessions.find((x) => x.id === sessionId)))
   const shown = usePasteHintStore((s) => s.notices[sessionId] ?? null)
-  const notice = shown && shown.run !== undefined && shown.run !== stamp ? null : shown
+  const decision = useDecisionNotice(sessionId, useCanvasDecisionNotices(sessionId))
+  const notice: DrawnNotice | null = (shown && shown.run !== undefined && shown.run !== stamp ? null : shown) ?? decision
   // What the lip shows: the notice on show, or the last one while it falls.
-  const [drawn, setDrawn] = useState<TabNotice | null>(notice)
+  const [drawn, setDrawn] = useState<DrawnNotice | null>(notice)
   const [open, setOpen] = useState(notice !== null)
   const [swap, setSwap] = useState(false)
   // A tab change: the notice already up is put in place, not risen.
@@ -404,7 +481,8 @@ export function TabToast({ sessionId }: { sessionId: string }) {
           onClose={closeMenu}
           onDismiss={() => {
             setMenuOpen(false)
-            usePasteHintStore.getState().dismiss(sessionId, drawn.key)
+            if (drawn.decision) dismissDecision(sessionId, drawn.decision)
+            else usePasteHintStore.getState().dismiss(sessionId, drawn.key)
             // The menu that held the focus is gone with the notice: the
             // keyboard goes back to the tab's terminal, never to the page.
             window.dispatchEvent(new CustomEvent('ccc:focus-terminal', { detail: { sessionId } }))

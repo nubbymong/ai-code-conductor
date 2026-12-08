@@ -40,6 +40,27 @@ const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHi
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { TOAST_MS, TOAST_WORDS, wordsOfNote, hintText, MAY_BE_SENT_MARK } = await import('../../../src/renderer/lib/tab-toast-words')
 const { PASTE_NOTES, PASTE_MAY_BE_SENT_NOTE, noteForPlatform } = await import('../../../src/shared/clipboard-paste')
+const { _resetCanvasDecisionNoticesForTest, useCanvasDecisionNoticeStore } = await import('../../../src/renderer/stores/canvasDecisionNoticeStore')
+const { decisionNoticeText } = await import('../../../src/shared/canvas-decision-notice')
+const { broadcastNote, tallyBroadcast } = await import('../../../src/renderer/lib/commandBroadcast')
+
+/** A canvas review's line, as the app builds it (shared/canvas-marker-line.ts). */
+const LINE = 'Review R1 · 1 note · canvas abc123'
+/** A decision main's record has not delivered: the prompt not ready in time. */
+const BUSY = { key: 'abc123:R1', line: LINE, reason: 'busy-timeout', ended: false }
+/** Main's canvas decision channels, as the preload gives them. */
+function canvasApi(list: unknown[], over: Record<string, unknown> = {}) {
+  const api = {
+    decisionNotices: vi.fn(async () => list),
+    decisionSendAgain: vi.fn(async () => ({ sent: true })),
+    decisionDismiss: vi.fn(async () => ({ dismissed: true })),
+    onDecisionNoticesChanged: vi.fn(),
+    ...over,
+  }
+  ;(window as any).electronAPI = { canvas: api }
+  return api
+}
+const settle = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve() })
 
 const ROOT = path.resolve(__dirname, '../../..')
 const read = (...p: string[]) => fs.readFileSync(path.join(ROOT, ...p), 'utf8')
@@ -64,6 +85,8 @@ beforeEach(() => {
   S.sessions = [{ id: 's1', createdAt: 1 }, { id: 's2', createdAt: 1 }]
   useSessionStore.setState({ sessions: S.sessions } as never)
   usePasteHintStore.setState({ hints: {}, notices: {}, held: {} })
+  _resetCanvasDecisionNoticesForTest()
+  delete (window as any).electronAPI
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -115,24 +138,30 @@ describe('the words of the approved mockup\'s NOTES table', () => {
     expect(toastEl().getAttribute('title')).toBe(PASTE_NOTES.busy)
   })
 
-  it.each(Object.entries(NOTES))('the toast draws "%s" as the mockup does', (key, n) => {
+  // Review MINOR (fix round 1): each row comes from the app's own giver, not
+  // from this table: main's two sentences; a canvas decision main's record
+  // has not delivered (the review row), and its Send again taken (the sent
+  // row); a send to eight sessions as the bar words it (broadcastNote, the
+  // bar's ok time). Disconnected's giver is TerminalView's, drawn through
+  // this toast in terminalview-held-terminal-lost.test.tsx; here it is given
+  // as that giver gives it, with no More (the mockup's row has none).
+  it.each(Object.entries(NOTES))('the toast draws "%s" as the mockup does', async (key, n) => {
+    if (key === 'review' || key === 'sent') canvasApi([BUSY])
     render()
+    await settle()
+    if (key === 'sent') await act(async () => { q('tab-toast-action')!.click(); for (let i = 0; i < 6; i++) await Promise.resolve() })
     act(() => {
-      // The two paste notes come from main as sentences, as in the app.
       if (key === 'paste') st().show('s1', PASTE_NOTES['not-available'])
       else if (key === 'maybe') st().show('s1', PASTE_MAY_BE_SENT_NOTE)
-      else {
-        st().notify('s1', {
-          text: n.text,
-          ...('hint' in n ? { hint: [n.hint] } : {}),
-          tone: n.tone,
-          ...('ico' in n ? { icon: n.ico } : {}),
-          ...('act' in n ? { action: { label: n.act, run: () => {} } } : {}),
-          ...('more' in n ? { copy: 'Review #1, 1 note, canvas_review R1', dismissAfterCopy: true } : {}),
-          ms: 'ms' in n ? n.ms : null,
-        })
-      }
+      else if (key === 'all') {
+        const note = broadcastNote(tallyBroadcast(Array.from({ length: 8 }, () => ({ outcome: 'sent' as const })), Array.from({ length: 8 }, (_, i) => `s${i}`)))!
+        st().notify('s1', { text: note.text, tone: note.tone, ms: TOAST_MS.sent, origin: 'broadcast' })
+      } else if (key === 'off') st().notify('s1', { text: TOAST_WORDS.disconnected, tone: 'error', icon: 'off', ms: null, origin: 'lost', action: { label: TOAST_WORDS.reconnect, run: () => {} } })
     })
+    if (key === 'sent') {
+      expect(st().notices.s1).toMatchObject({ ms: NOTES.sent.ms })
+      tick(TOAST_HALF_MS)
+    }
     expect(isOpen()).toBe(true)
     expect(text()).toBe(n.text)
     expect(hint()).toBe('hint' in n ? n.hint : null)
@@ -327,6 +356,115 @@ describe('announced, and on the keyboard', () => {
     // Review NIT (fix round 1): the menu that held the focus is gone, so the
     // keyboard goes back to the tab's terminal, never to the page.
     expect(focusAsked).toHaveBeenCalledWith('s1')
+  })
+})
+
+// Review MAJOR (fix round 1): the approved mockup's "Review 1 not delivered"
+// row is the canvas decision notice (planning #536). A decision main's record
+// has not delivered is the tab's toast: its reason in a few words, Send
+// again, and More with Copy line and Dismiss after it; the full sentence is
+// its title. One on its way needs nothing of the user and is not raised.
+describe('a canvas decision that did not reach the agent is the toast of its tab', () => {
+  it('drawn as the review row of the mockup, from the record of main', async () => {
+    const api = canvasApi([BUSY])
+    render()
+    await settle()
+    expect(api.decisionNotices).toHaveBeenCalledWith({ sessionId: 's1' })
+    expect(isOpen()).toBe(true)
+    expect(text()).toBe(NOTES.review.text)
+    expect(hint()).toBe(NOTES.review.hint)
+    expect(toastEl().getAttribute('data-tone')).toBe('needs')
+    expect(q('tab-toast-action')!.textContent).toBe('Send again')
+    expect(q('tab-toast-more')).not.toBeNull()
+    expect(q('tab-toast-light')).not.toBeNull()
+    expect(toastEl().getAttribute('title')).toBe(decisionNoticeText(BUSY))
+  })
+
+  it.each([
+    ['an approval, its session ended', { key: 'abc123:v3:approved', line: 'Approved v3 · canvas abc123', ended: true }, 'Approval v3 not delivered', 'session ended', true],
+    ['a reply that carries it open, with a failure reason', { ...BUSY, offered: true }, 'Review 1 not delivered', 'agent busy', false],
+    ['a line too tall', { ...BUSY, reason: 'too-tall' }, 'Review 1 not delivered', 'too tall', true],
+  ])('%s', async (_name, n, words, why, again) => {
+    canvasApi([n])
+    render()
+    await settle()
+    expect(text()).toBe(words)
+    expect(hint()).toBe(why)
+    expect(!!q('tab-toast-action')).toBe(again)
+  })
+
+  it.each([
+    ['on its way at the idle prompt', { ...BUSY, reason: 'usual-ssh' }],
+    ['with the session helper', { key: 'abc123:R1', line: LINE, ended: false, withHolder: true }],
+    ['offered, a reply open', { key: 'abc123:R1', line: LINE, ended: false, offered: true }],
+  ])('one %s is not raised', async (_name, n) => {
+    canvasApi([n])
+    render()
+    await settle()
+    expect(isOpen()).toBe(false)
+    expect(text()).toBeNull()
+  })
+
+  it('Send again: main hands it again; taken, "Review 1 sent"; not taken, "Not sent again"', async () => {
+    const api = canvasApi([BUSY])
+    render()
+    await settle()
+    await act(async () => { q('tab-toast-action')!.click(); for (let i = 0; i < 6; i++) await Promise.resolve() })
+    expect(api.decisionSendAgain).toHaveBeenCalledWith({ sessionId: 's1', key: BUSY.key })
+    expect(st().notices.s1).toMatchObject({ text: 'Review 1 sent', tone: 'ok', ms: 3200 })
+    // The sent note's time is up: the decision, still not delivered, is back.
+    tick(3200)
+    tick(TOAST_HALF_MS)
+    expect(text()).toBe('Review 1 not delivered')
+    api.decisionSendAgain.mockResolvedValueOnce({ sent: false })
+    await act(async () => { q('tab-toast-action')!.click(); for (let i = 0; i < 6; i++) await Promise.resolve() })
+    expect(st().notices.s1).toMatchObject({ text: 'Not sent again', hint: ['copy it'], tone: 'error' })
+  })
+
+  it('More: Copy line copies the line of the decision; Dismiss after it asks main; refused, "Not dismissed"', async () => {
+    const writeText = vi.fn(() => Promise.resolve())
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const api = canvasApi([BUSY], { decisionDismiss: vi.fn(async () => ({ dismissed: false })) })
+    render()
+    await settle()
+    act(() => { q('tab-toast-more')!.click() })
+    expect(q('tab-toast-dismiss')!.getAttribute('aria-disabled')).toBe('true')
+    await act(async () => { q('tab-toast-copy')!.click(); await Promise.resolve(); await Promise.resolve() })
+    expect(writeText).toHaveBeenCalledWith(LINE)
+    await act(async () => { q('tab-toast-dismiss')!.click(); for (let i = 0; i < 6; i++) await Promise.resolve() })
+    expect(api.decisionDismiss).toHaveBeenCalledWith({ sessionId: 's1', key: BUSY.key })
+    expect(st().notices.s1).toMatchObject({ text: 'Not dismissed', hint: ['on its way'], tone: 'error' })
+  })
+
+  it('Dismiss taken: the record no longer lists it, and the toast goes back into the line', async () => {
+    const writeText = vi.fn(() => Promise.resolve())
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const list: unknown[] = [BUSY]
+    const api = canvasApi(list, { decisionDismiss: vi.fn(async () => { list.length = 0; return { dismissed: true } }) })
+    render()
+    await settle()
+    act(() => { q('tab-toast-more')!.click() })
+    await act(async () => { q('tab-toast-copy')!.click(); await Promise.resolve(); await Promise.resolve() })
+    await act(async () => { q('tab-toast-dismiss')!.click(); for (let i = 0; i < 8; i++) await Promise.resolve() })
+    expect(api.decisionDismiss).toHaveBeenCalledTimes(1)
+    expect(st().notices.s1).toBeUndefined()
+    tick(TOAST_MOTION_MS)
+    expect(isOpen()).toBe(false)
+  })
+
+  it('a notice of the tab itself is drawn over it, and the decision comes back when that one goes; a read again of the same decision swaps nothing', async () => {
+    canvasApi([BUSY])
+    render()
+    await settle()
+    act(() => { st().show('s1', 'Nothing to paste') })
+    tick(TOAST_HALF_MS)
+    expect(text()).toBe('Nothing to paste')
+    tick(5000)
+    tick(TOAST_HALF_MS)
+    expect(text()).toBe('Review 1 not delivered')
+    await act(async () => { await useCanvasDecisionNoticeStore.getState().refresh('s1') })
+    expect(toastEl().hasAttribute('data-swap')).toBe(false)
+    expect(text()).toBe('Review 1 not delivered')
   })
 })
 

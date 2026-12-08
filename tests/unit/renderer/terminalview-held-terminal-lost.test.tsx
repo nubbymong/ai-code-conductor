@@ -192,8 +192,23 @@ const microtasks = async () => { for (let i = 0; i < 6; i++) await Promise.resol
 const { default: TerminalView } = await import('../../../src/renderer/components/TerminalView')
 const { _resetLostTerminalsForTest, LOST_TERMINAL_NOTES, LOST_AGAIN_NOTES } = await import('../../../src/renderer/utils/heldTerminalLost')
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
+const { TabToast } = await import('../../../src/renderer/components/TabToast')
 /** The tab's toast notice (planning #553). */
 const toast = () => usePasteHintStore.getState().notices['s-1']
+/** The tab's toast as it draws the notice: its words, its action, and
+ *  whether it has a More menu (review MINOR, fix round 1: the approved
+ *  mockup's Disconnected row has none). */
+function drawnToast(): { text: string | null; action: string | null; more: boolean } {
+  const strip = document.createElement('div')
+  document.body.appendChild(strip)
+  const r = createRoot(strip)
+  act(() => { r.render(React.createElement(TabToast, { sessionId: 's-1' })) })
+  const at = (id: string) => strip.querySelector(`[data-testid="${id}"]`)
+  const out = { text: at('tab-toast-text')?.textContent ?? null, action: at('tab-toast-action')?.textContent ?? null, more: !!at('tab-toast-more') }
+  act(() => { r.unmount() })
+  strip.remove()
+  return out
+}
 
 let container: HTMLDivElement
 let root: Root
@@ -298,8 +313,10 @@ describe('a terminal view and a held terminal that could not be attached again (
     await act(async () => { await microtasks() })
     expect(H.restartSessionNow).toHaveBeenCalledTimes(1)
     expect(noteText()).toBeNull()
-    expect(toast()).toMatchObject({ text: 'Disconnected', tone: 'error', icon: 'off', ms: null, copy: LOST_AGAIN_NOTES.terminal })
+    expect(toast()).toMatchObject({ text: 'Disconnected', tone: 'error', icon: 'off', ms: null })
+    expect(toast()!.copy).toBeUndefined()
     expect(toast()!.action!.label).toBe('Reconnect')
+    expect(drawnToast()).toEqual({ text: 'Disconnected', action: 'Reconnect', more: false })
     // The line in the terminal says the words, in brackets.
     expect(exitLines().some((c) => c.includes(`[${LOST_AGAIN_NOTES.terminal}]`))).toBe(true)
     expect(H.spawned.has('s-1')).toBe(false)
@@ -323,7 +340,8 @@ describe('a terminal view and a held terminal that could not be attached again (
     exitOf(-1)
     await act(async () => { await microtasks() })
     expect(H.restartPartnerNow).toHaveBeenCalledTimes(1)
-    expect(toast()).toMatchObject({ text: 'Disconnected', icon: 'off', copy: LOST_AGAIN_NOTES.terminal })
+    expect(toast()).toMatchObject({ text: 'Disconnected', icon: 'off' })
+    expect(toast()!.copy).toBeUndefined()
     expect(usePasteHintStore.getState().notices['s-1-partner']).toBeUndefined()
     act(() => { toast()!.action!.run() })
     expect(H.restartPartnerNow).toHaveBeenCalledTimes(2)
@@ -352,7 +370,8 @@ describe('a terminal view and a held terminal that could not be attached again (
     await act(async () => { await microtasks() })
     expect(H.restartSessionNow).toHaveBeenCalledTimes(1)
     expect(noteText()).toBeNull()
-    expect(toast()).toMatchObject({ text: 'Disconnected', tone: 'error', icon: 'off', ms: null, copy: LOST_AGAIN_NOTES.session })
+    expect(toast()).toMatchObject({ text: 'Disconnected', tone: 'error', icon: 'off', ms: null })
+    expect(drawnToast()).toEqual({ text: 'Disconnected', action: 'Reconnect', more: false })
     expect(exitLines().some((c) => c.includes(`[${LOST_AGAIN_NOTES.session}]`))).toBe(true)
     expect(exitLines().some((c) => c.includes('lost this terminal'))).toBe(false)
     expect(H.spawned.has('s-1')).toBe(false)

@@ -17,6 +17,8 @@
  * sentence the app gives, so a new one is caught there).
  */
 import { PASTE_NOTES } from '../../shared/clipboard-paste'
+import { decisionNoticeFailed, decisionNoticeSendable, decisionNoticeText, type CanvasDecisionNotice } from '../../shared/canvas-decision-notice'
+import { markerRefOf } from '../../shared/canvas-marker-line'
 
 /** A notice's tone: its icon's colour, and whether it waits for an answer. */
 export type ToastTone = 'info' | 'ok' | 'needs' | 'error'
@@ -232,4 +234,68 @@ export const PARTNER_NOT_TYPED = {
 export interface ToastWordsPlain {
   text: string
   hint: string
+}
+
+/**
+ * Review MAJOR (fix round 1): a canvas decision that did not reach the
+ * session's agent is the tab's toast, as the approved mockup's NOTES table
+ * draws it ("Review 1 not delivered", "agent busy", Send again, More).
+ * Each reason the app's record keeps (shared/canvas-decision-notice.ts), in
+ * at most three words. The full sentence (decisionNoticeText) is the title.
+ */
+export const DECISION_HINTS: Readonly<Record<string, string>> = {
+  // Did not get through (DECISION_FAILURE_REASONS).
+  'busy-timeout': 'agent busy',
+  'prompt-on-screen': 'question on screen',
+  'too-tall': 'too tall',
+  'not-drawn': 'check prompt',
+  'refused-text': 'text refused',
+  'queue-full': 'too many waiting',
+  'session-gone': 'session ended',
+  'app-restarted': 'app restarted',
+  // On its way (DECISION_WAITING_REASONS): never raised as a toast, but
+  // named here so a reason moved between the two lists keeps its words.
+  'usual-ssh': 'at idle prompt',
+  'gateway-off': 'at idle prompt',
+  'gateway-no-reply': 'at idle prompt',
+  'no-gateway-hooks': 'at idle prompt',
+  'restart-once': 'at idle prompt',
+  'holder-no-inbox': 'at idle prompt',
+  'holder-put-failed': 'at idle prompt',
+  composer: 'when session free',
+  'holder-unconfirmed': 'helper not answered',
+}
+
+/** "Review 1" for the line `Review R1 · 2 notes · canvas <id>`, "Approval
+ *  v3" for `Approved v3 · canvas <id>`, "Decision" for any other. */
+export function decisionName(line: string): string {
+  const ref = markerRefOf(line)
+  if (ref?.reviewId) return `Review ${ref.reviewId.slice(1)}`
+  if (ref?.versionId) return `Approval ${ref.versionId}`
+  return 'Decision'
+}
+
+/** "Review 1 sent": a Send again of it that main took. */
+export const decisionSent = (line: string): string => `${decisionName(line)} sent`
+/** Send again of a decision that main did not take; Dismiss it refused. */
+export const DECISION_WORDS = {
+  notSentAgain: 'Not sent again',
+  notSentAgainHint: 'copy it',
+  notDismissed: 'Not dismissed',
+  notDismissedHint: 'on its way',
+} as const
+
+/** A decision as the toast draws it, or null for one on its way: that needs
+ *  nothing of the user (the tab's mark says it waits, and the canvas says
+ *  why), and a toast with no time would sit over the terminal for a whole
+ *  turn. */
+export function decisionToastWords(n: CanvasDecisionNotice): (ToastWords & { title: string; sendable: boolean }) | null {
+  if (!decisionNoticeFailed(n)) return null
+  const why = n.reason !== undefined && Object.prototype.hasOwnProperty.call(DECISION_HINTS, n.reason) ? DECISION_HINTS[n.reason] : n.ended ? DECISION_HINTS['session-gone'] : undefined
+  return {
+    text: `${decisionName(n.line)} not delivered`,
+    ...(why ? { hint: [why] } : {}),
+    title: decisionNoticeText(n),
+    sendable: decisionNoticeSendable(n),
+  }
 }

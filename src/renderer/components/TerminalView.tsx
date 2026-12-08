@@ -170,9 +170,11 @@ interface Props {
  * the unplugged mark), with Reconnect, until it is answered or a Restart of
  * the tab resolves it (its run, TabToast tabRunStamp). Reconnect is the tab's
  * own Restart of that terminal, the start its first loss had: a partner's
- * alone, a session's leaving a partner that runs running.
+ * alone, a session's leaving a partner that runs running. No More menu, as
+ * the approved mockup draws it (review MINOR, fix round 1): the words of the
+ * loss are the line the terminal writes.
  */
-function raiseDisconnected(ptyId: string, note: string): void {
+function raiseDisconnected(ptyId: string): void {
   const partnerOf = parentOfPartnerPtyId(ptyId)
   const tabId = partnerOf ?? ptyId
   const tab = useSessionStore.getState().getSession(tabId)
@@ -190,7 +192,6 @@ function raiseDisconnected(ptyId: string, note: string): void {
     ms: null,
     origin: 'lost',
     run: tabRunStamp(tab),
-    copy: note,
     action: { label: TOAST_WORDS.reconnect, run: reconnect },
   })
 }
@@ -2063,7 +2064,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // last line says.
         if (lost && !disposed) {
           setSwitchNote(null)
-          raiseDisconnected(sessionId, lost.note)
+          raiseDisconnected(sessionId)
         }
         markExited(lost ? lost.line : processExitLine(exitCode))
       })
