@@ -24,6 +24,7 @@ import type { RemoteKeptSession } from '../../../shared/remote-machines'
 import { useDetachedRemotesStore } from '../../stores/detachedRemotesStore'
 import { useDetachedLivenessStore } from '../../stores/livenessStore'
 import { useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
+import { machineLabel } from '../../utils/hostAccounts'
 import { accountsBridge, historyKeyOf } from './accountsApi'
 
 /** How often the record and the held sessions are read again while the page is on screen. */
@@ -40,7 +41,8 @@ export interface AccountSessionsData {
   sessions: ReadonlyMap<string, readonly AccountRunningSession[]>
   /** Each account's kept history, keyed historyKeyOf. */
   history: Readonly<Record<string, AccountUsageHistory>>
-  /** The machines' names by id, for the bar's Running list. */
+  /** The machines' names by id, for the bar's Running list: each machine's
+   *  own name (machineLabel), never a session's or a saved config's. */
   machineNames: Readonly<Record<string, string>>
 }
 
@@ -72,7 +74,7 @@ async function readMachineNames(): Promise<Record<string, string> | null> {
   try {
     const st = await window.electronAPI?.machines?.remote?.state?.()
     if (!st || !Array.isArray(st.machines)) return null
-    return Object.fromEntries(st.machines.map((m) => [m.did, m.name || m.label]))
+    return Object.fromEntries(st.machines.map((m) => [m.did, machineLabel(m)]))
   } catch { return null }
 }
 

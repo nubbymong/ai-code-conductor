@@ -32,26 +32,38 @@ import { FormRow, MUTED, TextButton } from './usage-parts'
 import { LineButton, titleWhenCut } from '../rows/RowParts'
 import { claudeWebState, codexWebState, endDate, shortDate, signInDateLine, type CellText, type CellTone, type LedgerItem } from './ledger'
 import type { AccountKey, AccountsPageActions, AccountsPageData, ActionResult } from './model'
+import {
+  BEING_RETIRED, KEEP_ACCOUNT, KEEP_ACCOUNT_TITLE, OLD_SIGN_IN_LEFT, OPENS_IN_PANE, OPENS_IN_PANE_TITLE, OTHER_ACCOUNT_WORD, SIGN_IN_VIA_CLI,
+  WEB_COLLECTING, WEB_COLLECTING_TITLE, WEB_OPENING, WEB_OPENING_TITLE, WEB_SIGNING_IN_TITLE, WEB_WAITING, WEB_WAITING_TITLE, otherAccountTitle,
+} from './words'
 
-/** A claude.ai sign-in in flight, in words, by the phase main reports. */
+/** A claude.ai sign-in in flight, by the phase main reports: a state's few
+ *  words (review F3), and its whole sentence for the hover. */
 export function webSignInPhaseText(phase: string): string {
-  if (phase === 'awaiting-user') return 'Waiting for you to finish signing in, in the sign-in window that just opened…'
-  if (phase === 'harvesting') return 'Signed in. Collecting the session…'
-  return 'Opening the sign-in window…'
+  if (phase === 'awaiting-user') return WEB_WAITING
+  if (phase === 'harvesting') return WEB_COLLECTING
+  return WEB_OPENING
+}
+export function webSignInPhaseTitle(phase: string): string {
+  if (phase === 'awaiting-user') return WEB_WAITING_TITLE
+  if (phase === 'harvesting') return WEB_COLLECTING_TITLE
+  return WEB_OPENING_TITLE
 }
 
-/** A chatgpt.com sign-in in flight. */
-export const CODEX_WEB_SIGNING_IN = 'Finish the sign-in in its window. It closes by itself once you are signed in.'
+/** A chatgpt.com sign-in in flight (its sentence is the hover). */
+export const CODEX_WEB_SIGNING_IN = WEB_WAITING
 
 /** A claude.ai Sign in on another line while one runs (main runs one at a time). */
 export const WEB_SIGN_IN_WAITS = 'Another sign-in is in progress'
 
 /** Under a claude.ai row whose account chose the in-app pane before the
  *  choice was one for every account (#439), while Settings has none. */
-export const LEGACY_PANE_NOTE = 'Opens in the in-app browser pane (a choice saved before; Settings, Accounts sets it for every account)'
+export const LEGACY_PANE_NOTE = OPENS_IN_PANE
 
 /** Who a web session is signed in as, and since when, in the page's one date
- *  grammar; an expired one says who it was. Null when no email is recorded. */
+ *  grammar; an expired one says who it was. Null when no email is recorded.
+ *  2.1.3-beta.32 (the approved "Accounts page" mockup v1, planning #565):
+ *  the row draws the email alone, and this is its tooltip. */
 export function webSignedInAs(email: string | null | undefined, state: 'active' | 'expired', acquiredAt: number | undefined, now: number): string | null {
   const who = typeof email === 'string' ? email.trim() : ''
   if (!who) return null
@@ -70,8 +82,13 @@ export function organisationShown(org: string | undefined, emails: ReadonlyArray
   return emails.some((e) => !!e && lower.includes(e.trim().toLowerCase())) ? null : name
 }
 
-/** What each SSO browser needs, beside the choice. */
+/** What each SSO browser needs, beside the choice: a state in three words
+ *  (planning #565), the sentence its hover. */
 export const AUTH_BROWSER_NOTE: Readonly<Record<AuthBrowser, string>> = {
+  edge: 'No extension needed',
+  chrome: 'Needs SSO extension',
+}
+export const AUTH_BROWSER_NOTE_TITLE: Readonly<Record<AuthBrowser, string>> = {
   edge: 'Handles SSO without an extension',
   chrome: 'Needs your policy’s SSO extension',
 }
@@ -136,8 +153,10 @@ function ProfileCliLayer({ item, data, actions, providerName, signIn, blocked, p
   // does this layer say it, in the same grammar.
   const dateShown = hasExpiry && signIn.text === endDate(expiry, now).text
   const dateLine = hasExpiry && !dateShown && !blocked ? signInDateLine(expiry, now) : null
+  // Signed in on another account than its label's: the state, the two
+  // emails its hover (planning #565, review F3).
   const mismatch = item.auth?.identityMismatch && !blocked
-    ? `Labelled ${item.auth.accountEmail} but signed in as ${item.auth.oauthEmail}.`
+    ? otherAccountTitle(item.auth.accountEmail, item.auth.oauthEmail)
     : null
   const organisation = organisationShown(item.auth?.organizationName, [item.auth?.oauthEmail, item.auth?.accountEmail, item.profile?.accountEmail])
   return (
@@ -180,7 +199,7 @@ function ProfileCliLayer({ item, data, actions, providerName, signIn, blocked, p
                   >
                     {AUTH_BROWSERS.map((b) => <option key={b} value={b}>{AUTH_BROWSER_LABELS[b]}</option>)}
                   </select>
-                  <span className="basis-full min-w-0" style={{ color: MUTED }} data-testid="accounts-auth-browser-note">{noBreakHyphens(AUTH_BROWSER_NOTE[browser])}</span>
+                  <span className="basis-full min-w-0" style={{ color: MUTED }} title={AUTH_BROWSER_NOTE_TITLE[browser]} data-testid="accounts-auth-browser-note">{noBreakHyphens(AUTH_BROWSER_NOTE[browser])}</span>
                 </>
               )}
             </span>
@@ -200,14 +219,15 @@ function ProfileCliLayer({ item, data, actions, providerName, signIn, blocked, p
         </FormRow>
       )}
       {dateLine && <FormRow label=""><span style={{ color: TONE_COLOUR[dateLine.tone] }} data-testid="accounts-sign-in-date">{noBreakHyphens(dateLine.text)}</span></FormRow>}
-      {mismatch && <FormRow label=""><span style={{ color: MUTED }} data-testid="accounts-mismatch">{mismatch}</span></FormRow>}
+      {mismatch && <NoteRow testId="accounts-mismatch" title={mismatch}>{OTHER_ACCOUNT_WORD}</NoteRow>}
     </>
   )
 }
 
-/** A quiet line under a layer; a sentence never breaks inside "sign-in". */
-function NoteRow({ children, testId }: { children: string; testId: string }) {
-  return <FormRow label=""><span className="min-w-0" style={{ color: MUTED }} data-testid={testId}>{noBreakHyphens(children)}</span></FormRow>
+/** A quiet line under a layer: a state in a word or two, the sentence it
+ *  stands for its hover (planning #565); it never breaks inside "sign-in". */
+function NoteRow({ children, testId, title }: { children: string; testId: string; title?: string }) {
+  return <FormRow label=""><span className="min-w-0" style={{ color: MUTED }} title={title} data-testid={testId}>{noBreakHyphens(children)}</span></FormRow>
 }
 
 /** A registry account's sign-in, with what its Settings row said of it. */
@@ -230,16 +250,18 @@ function RegistryCliLayer({ item, data, actions, providerName, blocked, busy, on
         {a.signingIn && <span className="whitespace-nowrap" style={{ color: MUTED }} data-testid="accounts-signing-in">Signing in now</span>}
         {!blocked && canOfferSignInAgain(a) && <LineButton onClick={() => onSignInAgain(key)} disabled={busy} testId="accounts-sign-in-again">Sign in again</LineButton>}
         {provider && canOfferCheckSignIn(a, provider) && <TextButton onClick={() => run(() => actions.checkSignIn(key))} disabled={busy} testId="accounts-check-sign-in">Check sign-in</TextButton>}
-        {held && manageable && <LineButton onClick={() => run(() => actions.reconcileSignIn(key))} disabled={busy} testId="accounts-reconcile">This is still my account</LineButton>}
+        {held && manageable && <LineButton onClick={() => run(() => actions.reconcileSignIn(key))} disabled={busy} title={KEEP_ACCOUNT_TITLE} testId="accounts-reconcile">{KEEP_ACCOUNT}</LineButton>}
       </FormRow>
-      {hint && <NoteRow testId="accounts-external-hint">{hint}</NoteRow>}
+      {/* Review F3 (second round): a state in a word or two; the store's
+          sentence, which says what to do, is its hover. */}
+      {hint && <NoteRow testId="accounts-external-hint" title={hint}>{SIGN_IN_VIA_CLI}</NoteRow>}
       {retiring && (
         <FormRow label="">
-          <span className="min-w-0" style={{ color: MUTED }} data-testid="accounts-external-retiring">{noBreakHyphens(retiring)}</span>
+          <span className="min-w-0" style={{ color: MUTED }} title={retiring} data-testid="accounts-external-retiring">{BEING_RETIRED}</span>
           <LineButton onClick={() => actions.addAccount(a.providerId)} testId="accounts-external-retiring-add">{`Add ${providerName} account`}</LineButton>
         </FormRow>
       )}
-      {leftOver && <NoteRow testId="accounts-old-sign-in">{leftOver}</NoteRow>}
+      {leftOver && <NoteRow testId="accounts-old-sign-in" title={leftOver}>{OLD_SIGN_IN_LEFT}</NoteRow>}
     </>
   )
 }
@@ -267,9 +289,10 @@ export function WebLayer({ item, data, actions, busy, run }: SignInLayersProps) 
   if (inFlight) {
     return (
       <FormRow label={site} testId="accounts-layer-web">
-        <span className="min-w-0" role="status" data-testid="accounts-web-signing-in">{profile ? webSignInPhaseText(run1!.phase) : CODEX_WEB_SIGNING_IN}</span>
+        <span className="min-w-0" role="status" title={profile ? webSignInPhaseTitle(run1!.phase) : WEB_SIGNING_IN_TITLE} data-testid="accounts-web-signing-in">{profile ? webSignInPhaseText(run1!.phase) : CODEX_WEB_SIGNING_IN}</span>
         <LineButton onClick={() => actions.webCancel(key)} testId="accounts-web-cancel">Cancel</LineButton>
-        {run1?.notice && <span className="basis-full min-w-0" style={{ color: MUTED }} data-testid="accounts-web-notice">{run1.notice}</span>}
+        {/* Main's own words: data (D57), one cut line, whole in its hover. */}
+        {run1?.notice && <span className="basis-full min-w-0 truncate" style={{ color: MUTED }} title={run1.notice} data-reason="" data-testid="accounts-web-notice">{run1.notice}</span>}
       </FormRow>
     )
   }
@@ -281,14 +304,16 @@ export function WebLayer({ item, data, actions, busy, run }: SignInLayersProps) 
   return (
     <>
     <FormRow label={site} testId="accounts-layer-web">
-      {/* In the row's own colour while signed in; an expired one, quieter. */}
-      {signedInAs && <span className="basis-full min-w-0 truncate" style={state === 'expired' ? { color: MUTED } : undefined} onMouseEnter={titleWhenCut(signedInAs)} data-testid="accounts-web-email">{signedInAs}</span>}
+      {/* The email, in the row's own colour while signed in; an expired one,
+          quieter. Who and since when is its tooltip. */}
+      {signedInAs && <span className="basis-full min-w-0 truncate" style={state === 'expired' ? { color: MUTED } : undefined} title={signedInAs} data-testid="accounts-web-email">{session?.accountEmail?.trim()}</span>}
       {state === 'unavailable'
         ? (
           // A record store a newer version of the app wrote: no sign-in here,
           // and Sign out still clears it.
           <>
-            <span className="min-w-0" style={{ color: MUTED }}>{view?.unavailable}</span>
+            {/* Main's reason: data (D57), one cut line, whole in its hover. */}
+            <span className="min-w-0 truncate" style={{ color: MUTED }} title={view?.unavailable} data-reason="" data-testid="accounts-web-unavailable">{view?.unavailable}</span>
             {signOut}
           </>
         )
@@ -302,7 +327,7 @@ export function WebLayer({ item, data, actions, busy, run }: SignInLayersProps) 
           </>
         )}
     </FormRow>
-    {legacyPane && <NoteRow testId="accounts-web-legacy-pane">{LEGACY_PANE_NOTE}</NoteRow>}
+    {legacyPane && <NoteRow testId="accounts-web-legacy-pane" title={OPENS_IN_PANE_TITLE}>{LEGACY_PANE_NOTE}</NoteRow>}
     </>
   )
 }

@@ -18,7 +18,11 @@
 // runs, its phase every second (what the line says, with Cancel); each Codex
 // account's chatgpt.com session (the codexWeb store); the tabs running on
 // each account, and Settings' reconcile of a profile whose sign-in finished
-// after its add-account poll gave up. Nothing here reads a machine.
+// after its add-account poll gave up. Nothing here reads a machine itself:
+// 2.1.3-beta.32 (#540) the bar's Machines row takes the machines and their
+// last reads the app already holds (hostAccountsStore, read again when the
+// page is shown: main answers from what it holds, no exec), and the sign-in
+// tabs open now.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ProfileAuthInfo } from '../../../shared/account-auth'
 import type { AccountProfile } from '../../../shared/account-types'
@@ -31,11 +35,14 @@ import { useSettingsStore } from '../../stores/settingsStore'
 import { useSessionStore } from '../../stores/sessionStore'
 import { useAccountProfilesStore } from '../../stores/accountProfilesStore'
 import { useCodexWebStore } from '../../stores/codexWebStore'
+import { useHostAccountsStore } from '../../stores/hostAccountsStore'
 import { useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
 import {
   claudeSessionsOnProfile, managedListProviders, providerView, selectProviderAccounts, sessionTitle, useProviderAccountsStore,
 } from '../../stores/providerAccountsStore'
 import { sessionProviderAccount } from '../../utils/accountChip'
+import { sessionMachine } from '../../utils/hostAccounts'
+import type { AccountMachinesData } from './machineRows'
 import { PROFILES_PROVIDER } from './ledger'
 import { accountContextOf, accountViewsOf } from '../../../shared/account-views'
 import { useAccountSessions, type AccountTab } from './useAccountSessions'
@@ -452,6 +459,23 @@ export function useAccountsPageData(): AccountsPageSource {
   }, [profiles, sessions, snapshot])
   const merged = useAccountSessions(tabs)
 
+  // 2.1.3-beta.32 (#540): the machines, their last reads and the sign-in tabs
+  // open now, for the bar's Machines row; read again each time it is shown.
+  const hostMachines = useHostAccountsStore((s) => s.machines)
+  const hostReads = useHostAccountsStore((s) => s.byProvider)
+  const hostSwitchOn = useHostAccountsStore((s) => s.switchOn)
+  useEffect(() => { if (onScreen) void useHostAccountsStore.getState().load({ force: true }) }, [onScreen])
+  const machines = useMemo((): AccountMachinesData => {
+    const signingIn: AccountMachinesData['signingIn'][number][] = []
+    for (const s of sessions) {
+      if (!s.remoteAccountSignIn || s.ptyExited) continue
+      const m = sessionMachine(s, hostMachines)
+      const accountId = s.providerAccountId ?? s.profileId
+      if (m && accountId) signingIn.push({ did: m.did, providerId: s.provider ?? PROFILES_PROVIDER, accountId })
+    }
+    return { machines: hostMachines, reads: hostReads, switchOn: hostSwitchOn, signingIn }
+  }, [sessions, hostMachines, hostReads, hostSwitchOn])
+
   const refreshWeb = useCallback(async (key: AccountKey) => {
     if (key.source === 'profile') await readProfileWeb(key.id)
     else await useCodexWebStore.getState().refresh(key.id)
@@ -490,6 +514,7 @@ export function useAccountsPageData(): AccountsPageSource {
     sessions: merged.sessions,
     history: merged.history,
     machineNames: merged.machineNames,
+    machines,
     views: accountViews,
     context,
   }

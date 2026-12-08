@@ -7,7 +7,9 @@
 // list shows what the rules match as they are built (the page reads the
 // draft through onDraft), and the count of matching accounts sits beside
 // "Add rule". "Delete view" stands at the far end of the actions, away from
-// "Save view".
+// "Save view". 2.1.3-beta.32 (the approved "Accounts page" mockup v1,
+// planning #565): no sentence; the rules' "All must hold" aside and the
+// "No rules" line went (the count beside Add rule says what matches).
 import React, { useEffect, useLayoutEffect, useState } from 'react'
 import {
   ACCOUNT_VIEW_NAME_MAX, ACCOUNT_VIEW_RULES_MAX, EXPIRES_WITHIN_DAYS_MAX, type AccountView as SavedView, type AccountViewRule,
@@ -18,6 +20,7 @@ import { PROVIDER_NAMES } from '../../../provider-names'
 import { RightBarSection } from '../../RightBar'
 import { FORM_LABEL_TRACK } from '../layout'
 import { MUTED } from '../usage-parts'
+import { NAME_PLACEHOLDER, VIEW_NOT_DELETED, VIEW_NOT_SAVED } from '../words'
 
 type Kind = AccountViewRule['kind']
 
@@ -163,7 +166,7 @@ export function ViewEditor({ view, saved, providers, count, onDraft, onName, onS
     setBusy(true)
     setError(null)
     void onSave({ id: view.id, name: trimmed, rules })
-      .then((why) => { if (why) setError(why) }, () => setError('The view was not saved. Try again.'))
+      .then((why) => { if (why) setError(why) }, () => setError(VIEW_NOT_SAVED))
       .finally(() => setBusy(false))
   }
 
@@ -177,7 +180,7 @@ export function ViewEditor({ view, saved, providers, count, onDraft, onName, onS
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save() } }}
             maxLength={ACCOUNT_VIEW_NAME_MAX}
-            placeholder="A name for this view"
+            placeholder={NAME_PLACEHOLDER}
             autoFocus
             className="w-full h-7 px-2 rounded-[6px] border text-[12.5px] focus-ring-strong"
             style={{ background: 'var(--surface-stage)', borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
@@ -185,9 +188,8 @@ export function ViewEditor({ view, saved, providers, count, onDraft, onName, onS
           />
         </label>
       </RightBarSection>
-      <RightBarSection heading="Rules" aside="All must hold" testId="accounts-view-rules">
+      <RightBarSection heading="Rules" testId="accounts-view-rules">
         <div className="flex flex-col gap-2">
-          {rules.length === 0 && <p className="text-[12px] leading-5" style={{ color: MUTED }}>No rules: every account matches.</p>}
           {rules.map((r, i) => (
             <RuleRow
               key={i}
@@ -224,7 +226,7 @@ export function ViewEditor({ view, saved, providers, count, onDraft, onName, onS
                 setBusy(true)
                 setError(null)
                 void onDelete(view.id)
-                  .then((why) => { if (why) setError(why) }, () => setError('The view was not deleted. Try again.'))
+                  .then((why) => { if (why) setError(why) }, () => setError(VIEW_NOT_DELETED))
                   .finally(() => setBusy(false))
               }}
               disabled={busy}

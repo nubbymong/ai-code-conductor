@@ -20,17 +20,23 @@
 // row of its label, its dot, "N% used" and the hours to its reset, one big
 // number rounded up (the exact day and time its tooltip). The line keeps one
 // figure: the dot and "N% used" of its worst account-wide window, or a word
-// or two in place of one.
+// or two in place of one. 2.1.3-beta.32 (the approved "Accounts page"
+// mockup v1, planning #565): the Usage read row is the Usage heading's aside
+// ("Live · 2 min ago", "Last reading 4 min ago"), where the figure is from
+// and its notes its tooltip; a rate limit is a row of its own; and in place
+// of the windows, a word or two, the reason as the tooltip.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { ledgerItems, type LedgerItem } from '../../../src/renderer/components/accounts/ledger'
 import {
-  UsageCell, usageMoreRows, shownBuckets, keptWindowAges, creditsCount, INACTIVE_USAGE_LINE, resetDayTime, resetText, resetTitle, type UsageCellProps,
-  hoursToReset, lineFigure, LineFigureCell,
+  UsageCell, usageMoreRows, usageAside, shownBuckets, keptWindowAges, creditsCount, resetDayTime, resetText, resetTitle, type UsageCellProps,
+  hoursToReset, lineFigure,
 } from '../../../src/renderer/components/accounts/UsageCell'
-import { FormRow, NO_READING_LINE, NO_SESSION_YET_LINE, PER_TOKEN_LINE, codexCreditsText, creditsText } from '../../../src/renderer/components/accounts/usage-parts'
+import { INACTIVE_USAGE_LINE } from '../../../src/renderer/components/accounts/words'
+import { AccountCard } from '../../../src/renderer/components/accounts/AccountCard'
+import { FormRow, MUTED, NO_READING_LINE, NO_SESSION_YET_LINE, PER_TOKEN_LINE, codexCreditsText, creditsText } from '../../../src/renderer/components/accounts/usage-parts'
 import { titleWhenCut } from '../../../src/renderer/components/rows/RowParts'
 import { DAY, HOUR, MIN, NOW, DEC, on, model, ownerSeed, troubleSeed, pid, rid, type Seed } from './fixtures/accounts-page-seeds'
 
@@ -63,7 +69,7 @@ function draw(p: UsageCellProps) {
     </div>,
   ))
 }
-const all = (id: string) => [...container.querySelectorAll(`[data-testid="${id}"]`)] as HTMLElement[]
+const all = (id: string, root: ParentNode = container) => [...root.querySelectorAll(`[data-testid="${id}"]`)] as HTMLElement[]
 const one = (id: string) => container.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
 const labels = () => all('accounts-window-label').map((e) => e.textContent)
 // The pointer rests on an element whose text is (or is not) cut: jsdom has no
@@ -210,106 +216,71 @@ describe('the Resets column', () => {
 
 })
 
-describe('the quiet notes: none on the closed line, every one on the open part\'s Usage read row (#517)', () => {
+describe('the Usage heading\'s aside and the bar\'s rows (#517; the Usage read row merged into the heading, 2.1.3-beta.32)', () => {
   const inLine = (id: string) => one('accounts-usage')!.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
   const inMore = (id: string) => one('more')!.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
+  const labelsOfMore = () => [...one('more')!.querySelectorAll('[data-testid="accounts-form-label"]')].map((e) => e.textContent)
 
-  it('a rate limit counts down quietly on the open line only (it never stops a session starting)', () => {
-    draw(props(itemOf(ownerSeed(), 'Hobby')))
+  it('a rate limit counts down on a row of its own in the bar, quietly a status (it never stops a session starting)', () => {
+    const p = props(itemOf(ownerSeed(), 'Hobby'))
+    draw(p)
     expect(inLine('accounts-rate-limited')).toBeNull()
+    expect(labelsOfMore()).toContain('Rate limited')
     const l = inMore('accounts-rate-limited')!
-    expect(l.textContent).toBe('Rate limited · next check in 9:32')
-    // After its source line ("Updated 11 min ago"): quiet.
-    expect(inMore('accounts-source')!.textContent).toBe('Updated 11 min ago')
-    expect(l.style.color).toBe('var(--text-muted)')
-    expect(l.className).toContain('text-[11px]')
+    expect(l.textContent).toBe('Next check in 9:32')
     // The words are a status; the ticking time is not announced.
     expect(l.getAttribute('role')).toBe('status')
     expect(l.querySelector('[data-testid="accounts-rate-limited-countdown"]')!.getAttribute('aria-live')).toBe('off')
+    // Where the figure is from is the heading's tooltip.
+    expect(usageAside(p)).toEqual({ text: 'Last reading 11 min ago', title: 'Updated 11 min ago', live: false })
     // A fresh reading: no "~".
     expect(all('accounts-used').map((e) => e.textContent)).toEqual(['42% used', '27% used'])
   })
 
-  it('in use and waiting for its session\'s first report: its figures marked "~"; the open line says so, with the last reading\'s age', () => {
-    draw(props(itemOf(troubleSeed(), 'Work')))
+  it('in use and waiting for its session\'s first report: its figures marked "~"; the heading says its last reading, its tooltip that it waits', () => {
+    const p = props(itemOf(troubleSeed(), 'Work'))
+    draw(p)
     expect(all('accounts-used').length).toBeGreaterThan(0)
     for (const e of all('accounts-used')) expect(e.textContent).toMatch(/^~\d+% used$/)
     expect(inLine('accounts-note')).toBeNull()
-    expect(inMore('accounts-note')!.textContent).toBe('Waiting for its session’s first reading · last reading 14 min ago')
-    expect(inMore('accounts-source')).toBeNull()
-    expect(inMore('accounts-note')!.className).toBe('block truncate')
-    // With no source line the sentence is the row's value, a plain truncating
-    // span: it takes its whole words as a title while it is cut (as the same
-    // sentence drawn as a quiet line does), and none while it fits.
-    const note = inMore('accounts-note')!
-    expect(note.getAttribute('title')).toBeNull()
-    hoverCut(note, 300, 120)
-    expect(note.getAttribute('title')).toBe('Waiting for its session’s first reading · last reading 14 min ago')
-    hoverCut(note, 120, 120)
-    expect(note.getAttribute('title')).toBeNull()
+    expect(one('more')!.textContent).not.toContain('Waiting')
+    expect(usageAside(p)).toEqual({ text: 'Last reading 14 min ago', title: 'Waiting for its session’s first reading · last reading 14 min ago', live: false })
   })
 
-  it('a rate limit with no source line before it is the row\'s value, in the row\'s own style', () => {
+  it('a rate limit with no reading before it: the same row', () => {
     const s = ownerSeed()
     const hobby = s.profiles.usage[pid('h0bby')]
     const failed: Seed = { ...s, profiles: { ...s.profiles, usage: { ...s.profiles.usage, [pid('h0bby')]: { ...hobby, status: 'error', detail: 'timeout', buckets: [] } } } }
     draw(props(itemOf(failed, 'Hobby')))
-    expect(inMore('accounts-source')).toBeNull()
-    const l = inMore('accounts-rate-limited')!
-    expect(l.textContent).toBe('Rate limited · next check in 9:32')
-    expect(l.className).toContain('text-[12px]')
-    expect(l.className).not.toContain('text-[11px]')
-    expect(l.style.color).toBe('')
+    expect(inMore('accounts-rate-limited')!.textContent).toBe('Next check in 9:32')
+    expect(inMore('accounts-rate-limited')!.className).toContain('text-[12px]')
   })
 
-  // The readings hold block paragraphs (a quiet note, the rate limit), and a
-  // paragraph is not phrasing content: its container is a div, never a span.
-  it('the Usage read row\'s readings sit in a div, so no paragraph is inside a span', () => {
-    const s = ownerSeed()
-    const hobby = s.profiles.usage[pid('h0bby')]
-    const failed: Seed = { ...s, profiles: { ...s.profiles, usage: { ...s.profiles.usage, [pid('h0bby')]: { ...hobby, status: 'error', detail: 'timeout', buckets: [] } } } }
-    for (const seed of [s, failed]) {
-      draw(props(itemOf(seed, 'Hobby')))
-      const row = one('accounts-readings-row')!
-      const para = inMore('accounts-rate-limited')!
-      expect(para.tagName).toBe('P')
-      expect(row.contains(para)).toBe(true)
-      // The paragraph's nearest ancestor inside the row's value box is the
-      // readings container, and it is a div.
-      expect(para.parentElement!.tagName).toBe('DIV')
-      for (const p of one('more')!.querySelectorAll('p')) expect(p.closest('span'), p.textContent ?? '').toBeNull()
-    }
-  })
-
-  it('the open line is "Usage read", after Credits', () => {
+  it('no Usage read row: Credits, and nothing that says where the figure is from', () => {
     draw(props(itemOf(ownerSeed(), 'Work')))
-    const labelsOf = [...one('more')!.querySelectorAll('[data-testid="accounts-form-label"]')].map((e) => e.textContent)
-    expect(labelsOf.slice(0, 2)).toEqual(['Credits', 'Usage read'])
-    expect(labelsOf).not.toContain('Readings')
+    expect(labelsOfMore()).toEqual(['Credits'])
+    expect(one('accounts-readings-row')).toBeNull()
+    expect(one('accounts-source')).toBeNull()
   })
 
-  it('open: the line shows no note; the Readings row says where the figure is from and the age of a window kept from an older reading', () => {
-    draw(props(itemOf(ownerSeed(), 'Work')))
+  it('live from its open session: "Live · N ago"; the tooltip says so, and the age of a window kept from an older reading', () => {
+    const p = props(itemOf(ownerSeed(), 'Work'))
+    draw(p)
     expect(one('accounts-usage')!.querySelector('[data-testid="accounts-note"]')).toBeNull()
-    expect(one('accounts-source')!.textContent).toBe('Live from its open session')
-    expect(one('accounts-window-age')!.textContent).toBe('Sonnet as of 3 h ago')
-    // The ages are cut at the end of a narrow value box: their whole words
-    // as a title while cut, none while they fit.
-    const age = one('accounts-window-age')!
-    expect(age.getAttribute('title')).toBeNull()
-    hoverCut(age, 260, 90)
-    expect(age.getAttribute('title')).toBe('Sonnet as of 3 h ago')
-    hoverCut(age, 90, 90)
-    expect(age.getAttribute('title')).toBeNull()
+    const aside = usageAside(p)!
+    expect(aside.live).toBe(true)
+    expect(aside.text).toMatch(/^Live · /)
+    expect(aside.title).toBe('Live from its open session · Sonnet as of 3 h ago')
     expect(keptWindowAges(ownerSeed().profiles.usage[pid('w0rk')].buckets, NOW)).toEqual(['Sonnet as of 3 h ago'])
   })
 
   it('the credits row: a profile\'s money with its own age; a registry account\'s count', () => {
     draw(props(itemOf(ownerSeed(), 'Work')))
     expect(one('accounts-credits-row')!.textContent).toBe(`Credits${money(37.6, 'USD')} left · as of 12 min ago`)
-    draw(props(itemOf(ownerSeed(), 'Build')))
+    const build = props(itemOf(ownerSeed(), 'Build'))
+    draw(build)
     expect(one('accounts-credits')!.textContent).toBe(`Credits${count(412)}`)
-    expect(one('accounts-source')!.textContent).toBe('Updated just now, from its open session')
+    expect(usageAside(build)).toEqual({ text: 'Live · just now', title: 'Updated just now, from its open session', live: true })
     expect(creditsCount('1,250 credits')).toBe('1,250')
     expect(creditsCount('Unlimited')).toBe('Unlimited')
   })
@@ -343,46 +314,38 @@ describe('titleWhenCut: a tooltip only while the text is cut', () => {
 
   it('a form label on the page: no title at rest; hovered while cut, its words', () => {
     draw(props(itemOf(ownerSeed(), 'Work')))
-    const label = [...one('more')!.querySelectorAll<HTMLElement>('[data-testid="accounts-form-label"]')].find((e) => e.textContent === 'Usage read')!
+    const label = [...one('more')!.querySelectorAll<HTMLElement>('[data-testid="accounts-form-label"]')].find((e) => e.textContent === 'Credits')!
     expect(label.getAttribute('title')).toBeNull()
     Object.defineProperty(label, 'scrollWidth', { configurable: true, value: 200 })
     Object.defineProperty(label, 'clientWidth', { configurable: true, value: 90 })
     act(() => { label.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body })) })
-    expect(label.getAttribute('title')).toBe('Usage read')
+    expect(label.getAttribute('title')).toBe('Credits')
   })
 
-  it('the line in place of meters, and the age of a last reading: hovered while cut, their words (no line toggle covers them now)', () => {
-    const cut = (el: HTMLElement) => {
-      Object.defineProperty(el, 'scrollHeight', { configurable: true, value: 60 })
-      Object.defineProperty(el, 'clientHeight', { configurable: true, value: 40 })
-      act(() => { el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body })) })
-    }
+  it('the words in place of the windows: a word or two, and the reason always its tooltip', () => {
     draw(props(itemOf(ownerSeed(), 'Teaching')))
     const instead = one('accounts-parked')!
-    expect(instead.getAttribute('title')).toBeNull()
-    cut(instead)
-    expect(instead.getAttribute('title')).toBe(instead.textContent)
-    draw(props(itemOf(ownerSeed(), 'Client C'), { onSignInAgain: vi.fn() }))
-    const age = one('accounts-signin-action')!.querySelector('span')!
-    expect(age.textContent).toMatch(/^Last reading /)
-    cut(age)
-    expect(age.getAttribute('title')).toBe(age.textContent)
+    expect(instead.textContent).toBe('Not read')
+    expect(instead.getAttribute('title')).toBe(INACTIVE_USAGE_LINE)
   })
 })
 
 describe('in place of meters', () => {
-  it('an inactive account: one line saying it is not read, never a meter, and no Make active of its own (the Active switch is the control)', () => {
+  it('an inactive account: "Not read", never a meter, and no Make active of its own (the Active switch is the control)', () => {
     draw(props(itemOf(ownerSeed(), 'Teaching')))
-    expect(one('accounts-parked')!.textContent).toBe(INACTIVE_USAGE_LINE)
+    expect(one('accounts-parked')!.textContent).toBe('Not read')
+    expect(one('accounts-parked')!.title).toBe(INACTIVE_USAGE_LINE)
     expect(one('accounts-meters')).toBeNull()
     expect(one('accounts-make-active')).toBeNull()
   })
 
-  it('an account that must sign in again: the one button, with its problem, and how old its last reading is', () => {
+  it('an account that must sign in again: the one button, with its problem; how old its last reading is, the heading\'s', () => {
     const onSignInAgain = vi.fn()
-    draw(props(itemOf(ownerSeed(), 'Client C'), { onSignInAgain }))
+    const p = props(itemOf(ownerSeed(), 'Client C'), { onSignInAgain })
+    draw(p)
     const a = one('accounts-signin-action')!
-    expect(a.textContent).toBe('Sign in againLast reading 5 days ago')
+    expect(a.textContent).toBe('Sign in again')
+    expect(usageAside(p)?.text).toBe('Last reading 5 days ago')
     act(() => a.querySelector('button')!.click())
     expect(onSignInAgain).toHaveBeenCalledWith({ providerId: 'claude', id: pid('cl1entc'), source: 'profile' }, null)
   })
@@ -390,28 +353,53 @@ describe('in place of meters', () => {
   it('a duplicate signs in as its own account, and the open part says what its reason does not', () => {
     const onSignInAgain = vi.fn()
     draw(props(itemOf(troubleSeed(), 'Studio'), { onSignInAgain }))
-    act(() => one('accounts-signin-action')!.querySelector('button')!.click())
+    // Review F3 (second round): its button in the one to three words every
+    // other sign-in's says; what it does for a duplicate is its hover.
+    const button = one('accounts-signin-action')!.querySelector('button')!
+    expect(button.textContent).toBe('Sign in again')
+    expect(button.title).toBe('Sign in as its own account')
+    act(() => button.click())
     expect(onSignInAgain).toHaveBeenCalledWith({ providerId: 'claude', id: pid('stud10'), source: 'profile' }, { kind: 'duplicate', account: 'w***@example.com', profileIds: [pid('w0rk')] })
-    expect(one('accounts-signin-note')!.textContent).toContain('w***@example.com')
+    // In a word or two on its Sign-in row; what the reason does not say, the tooltip.
+    expect(one('accounts-signin-note')!.textContent).toBe('Same account')
+    expect(one('accounts-signin-note')!.title).toContain('w***@example.com')
   })
 
   it('no reading yet, and a read that failed with its reason', () => {
     draw(props(itemOf(troubleSeed(), 'Lab')))
-    expect(one('accounts-no-reading')!.textContent).toBe(NO_READING_LINE)
+    expect(one('accounts-no-reading')!.textContent).toBe('No reading')
+    expect(one('accounts-no-reading')!.title).toBe(NO_READING_LINE)
     draw(props(itemOf(troubleSeed(), 'Client D')))
-    expect(one('accounts-unavailable')!.textContent).toBe('Couldn’t load usage (HTTP 503).')
+    expect(one('accounts-unavailable')!.textContent).toBe('Unavailable')
+    expect(one('accounts-unavailable')!.title).toBe('Couldn’t load usage (HTTP 503).')
   })
 
   it('a registry account billed per token, one with no session yet, and one signed out', () => {
     draw(props(itemOf(troubleSeed(), 'Metered')))
-    expect(container.textContent).toContain(PER_TOKEN_LINE)
+    expect(one('accounts-usage')!.textContent).toBe('Per token')
+    expect(one('accounts-usage')!.querySelector(`[title="${PER_TOKEN_LINE}"]`)).not.toBeNull()
     draw(props(itemOf(troubleSeed(), 'Fresh')))
-    expect(container.textContent).toContain(NO_SESSION_YET_LINE)
+    expect(one('accounts-usage')!.textContent).toBe('No session')
+    expect(one('accounts-usage')!.querySelector(`[title="${NO_SESSION_YET_LINE}"]`)).not.toBeNull()
     const onSignInAgain = vi.fn()
-    draw(props(itemOf(troubleSeed(), 'Build'), { onSignInAgain }))
-    expect(one('accounts-signin-action')!.textContent).toBe('Sign in againLast reading 2 days ago')
+    const build = props(itemOf(troubleSeed(), 'Build'), { onSignInAgain })
+    draw(build)
+    expect(one('accounts-signin-action')!.textContent).toBe('Sign in again')
+    expect(usageAside(build)?.text).toBe('Last reading 2 days ago')
     act(() => one('accounts-signin-action')!.querySelector('button')!.click())
     expect(onSignInAgain).toHaveBeenCalledWith({ providerId: 'codex', id: rid(1), source: 'registry' })
+  })
+
+  // Review F2c (second round): the button opens Sign in again, which main
+  // refuses for this computer's own sign-in and for a blocked account.
+  it('a registry account the app may not sign in again (this computer’s own sign-in, or one its provider blocked): "Signed out", and no button', () => {
+    const build = itemOf(troubleSeed(), 'Build')
+    for (const over of [{ external: true, unverified: true }, { operationalState: 'blocked' as const }, { lifecycle: 'archived' as const }]) {
+      draw(props({ ...build, registry: { ...build.registry!, ...over } }))
+      expect(one('accounts-signin-action')).toBeNull()
+      expect(one('accounts-signed-out')!.textContent).toBe('Signed out')
+      expect(container.querySelector('button')).toBeNull()
+    }
   })
 
   it('the first drawing, before a line\'s reading: the meters\' placeholder, never "couldn\'t load"', () => {
@@ -422,9 +410,9 @@ describe('in place of meters', () => {
     expect(one('accounts-unavailable')).toBeNull()
   })
 
-  it('an account the background check read a while ago keeps "Updated <age>" as its source', () => {
-    draw(props(itemOf(ownerSeed(), 'Research')))
-    expect(one('accounts-source')!.textContent).toBe('Updated 6 min ago')
+  it('an account the background check read a while ago keeps "Updated <age>" as its source, the heading\'s tooltip', () => {
+    const p = props(itemOf(ownerSeed(), 'Research'))
+    expect(usageAside(p)).toEqual({ text: 'Last reading 6 min ago', title: 'Updated 6 min ago', live: false })
     expect(HOUR).toBeGreaterThan(0)
   })
 })
@@ -498,7 +486,7 @@ describe('the Credits row (P3.14, carried over)', () => {
   })
 })
 
-describe('the right bar windows: dot, "N% used", hours to the reset (#534 point 6)', () => {
+describe('the right bar windows: a one-rail mark, "N% used", hours to the reset under "Resets in" (#534 point 6; mockup v1, review F2)', () => {
   const iso = (ms: number) => new Date(ms).toISOString()
 
   it('the hours to a reset are one whole number, rounded up; none once it has passed or cannot be read', () => {
@@ -509,10 +497,16 @@ describe('the right bar windows: dot, "N% used", hours to the reset (#534 point 
     expect(hoursToReset({ resetsAt: 'not a time' }, NOW)).toBeNull()
   })
 
-  it('each window: its label, a dot, "N% used", and the hours, with the exact time as the tooltip and the words for a screen reader', () => {
+  it('each window: its label, a one-rail mark, "N% used", and the hours, with the exact time as the tooltip and the words for a screen reader', () => {
     draw(props(itemOf(ownerSeed(), 'Studio')))
     expect(labels()).toEqual(['5h', 'Weekly', 'Opus'])
-    expect(all('account-usage-dot')).toHaveLength(3)
+    // The mockup's head row over the hours, and no dot: each window's mark
+    // is one rail at its share.
+    expect(one('accounts-windows-head')?.textContent).toBe('Resets in')
+    expect(all('account-usage-dot')).toHaveLength(0)
+    const marks = all('accounts-window-meter')
+    expect(marks.map((m) => all('accounts-meter-rail', m).map((r) => r.dataset.used))).toEqual([['16'], ['29'], ['33']])
+    expect(marks.map((m) => m.getAttribute('aria-label'))).toEqual(['5h 16% used', 'Weekly 29% used', 'Opus 33% used'])
     expect(all('accounts-used').map((e) => e.textContent)).toEqual(['16% used', '29% used', '33% used'])
     // 5h: 17:25 from 14:18 is 3 h 7 m, so 4; the week: 8 Dec 11:00, 117 h.
     expect(all('accounts-reset-hours').map((e) => e.textContent)).toEqual(['4', '117', '117'])
@@ -522,11 +516,31 @@ describe('the right bar windows: dot, "N% used", hours to the reset (#534 point 
     expect(reset.style.color).toBe('var(--text-primary)')
   })
 
-  it('a used-up window says when it is back, in red; a window past its reset reads 0% used and "reset"', () => {
+  // Review F4 (second round): beta.31 drew a per-model window's label small
+  // and quiet (#564: a per-model window is always secondary); the mockup
+  // draws no model row, so that stays.
+  it('a per-model window’s label is the small, quiet one; the account-wide windows keep theirs', () => {
+    draw(props(itemOf(ownerSeed(), 'Studio')))
+    const [five, week, opus] = all('accounts-window-label')
+    expect([five.textContent, week.textContent, opus.textContent]).toEqual(['5h', 'Weekly', 'Opus'])
+    expect(opus.className.split(/\s+/)).toContain('text-[11px]')
+    expect(opus.style.color).toBe(MUTED)
+    expect(opus.dataset.model).toBe('true')
+    for (const l of [five, week]) {
+      expect(l.className.split(/\s+/), l.textContent!).toContain('text-[12px]')
+      expect(l.style.color, l.textContent!).not.toBe(MUTED)
+      expect(l.dataset.model, l.textContent!).toBe('false')
+    }
+  })
+
+  it('a used-up window says when it is back (its rail red, its hours not: the mockup’s final rule); a window past its reset reads 0% used and "reset"', () => {
     draw(props(itemOf(ownerSeed(), 'Client A')))
     const back = all('accounts-reset')[0]
     expect(back.getAttribute('aria-label')).toBe('back in 5 hours')
-    expect(back.style.color).toBe('var(--status-danger)')
+    expect(back.dataset.back).toBe('true')
+    expect(back.style.color).toBe('var(--text-primary)')
+    expect(all('accounts-meter-rail', all('accounts-window-meter')[0])[0].hasAttribute('data-out')).toBe(true)
+    expect(all('accounts-meter-rail', all('accounts-window-meter')[1])[0].hasAttribute('data-out')).toBe(false)
     draw(props(itemOf(ownerSeed(), 'Family')))
     expect(all('accounts-used')[0].textContent).toMatch(/^~?0% used$/)
     expect(all('accounts-reset')[0].textContent).toBe('reset')
@@ -548,14 +562,22 @@ describe('the line figure: one per account (#534 point 4)', () => {
     expect(figure('Client C')).toMatchObject({ kind: 'none', text: 'Signed out' })
   })
 
-  it('draws the dot and the figure, or the word with its sentence as the tooltip', () => {
-    act(() => root.render(<LineFigureCell figure={figure('Lab')} />))
+  // Review F6: the card's figure (AccountCard's CardFigure), as the page
+  // draws it; beta.31's line cell is gone.
+  const card = (item: LedgerItem) => (
+    <AccountCard item={item} now={NOW} today="2026-12-03" theme="dark" reading={false} selected={false} nameOf={() => 'Work'} onOpen={vi.fn()} onMenu={vi.fn()} onSignIn={vi.fn()} />
+  )
+  it('a card draws the usage mark and the figure, or the word with its sentence as the tooltip', () => {
+    act(() => root.render(card(itemOf(ownerSeed(), 'Lab'))))
     expect(one('accounts-used')?.textContent).toBe('59% used')
-    expect(all('account-usage-dot')).toHaveLength(1)
-    act(() => root.render(<LineFigureCell figure={{ kind: 'none', text: 'Unavailable', why: 'Couldn’t load this account’s usage.', unavailable: true }} />))
+    expect(all('account-usage-dot')).toHaveLength(0)
+    expect(all('accounts-meter')).toHaveLength(1)
+    act(() => root.render(card(itemOf(troubleSeed(), 'Client D'))))
     expect(one('accounts-unavailable')?.textContent).toBe('Unavailable')
-    expect(one('accounts-unavailable')?.getAttribute('title')).toBe('Couldn’t load this account’s usage.')
-    act(() => root.render(<LineFigureCell figure={{ kind: 'inactive' }} />))
+    expect(one('accounts-unavailable')?.getAttribute('title')).toBe('Couldn’t load usage (HTTP 503).')
+    expect(all('accounts-meter')).toHaveLength(0)
+    act(() => root.render(card(itemOf(ownerSeed(), 'Teaching'))))
     expect(one('accounts-line-inactive')?.textContent).toBe('Inactive')
+    expect(all('accounts-meter')).toHaveLength(0)
   })
 })

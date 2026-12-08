@@ -25,6 +25,7 @@ import {
 import { PROVIDER_NAMES } from '../../provider-names'
 import type { AccountKey, AccountsPageData } from './model'
 import { historyKeyOf } from './accountsApi'
+import { CANNOT_CHECK_HERE, NEEDS_ATTENTION } from './words'
 
 /** The provider whose accounts are the app's own profiles (profiles.json):
  *  Claude Code's. Every other provider's accounts are the registry's. */
@@ -43,6 +44,9 @@ export interface CellText {
   text: string
   tone: CellTone
   sub?: string
+  /** The sentence the text stands for, where the text cuts it to a state
+   *  (planning #565): its hover. */
+  title?: string
 }
 
 // --- Dates ---
@@ -90,15 +94,6 @@ export function signInDateLine(expiry: number, now: number): { text: string; ton
   return { text, tone: LEVEL_TONE[d.level] }
 }
 
-/** The menu's "Sign in again now" line on this page: the date it moves on,
- *  in the page's own grammar (never a day count). */
-export function signInNowLine(expiry: number | undefined, now: number): string {
-  const known = typeof expiry === 'number' && Number.isFinite(expiry) && expiry > now
-  return known
-    ? `Resets the sign-in date (now ${shortDate(expiry, now)}). Opens a terminal for this account.`
-    : 'Resets the sign-in date. Opens a terminal for this account.'
-}
-
 // --- One line per account ---
 
 /** One account as the ledger draws it. */
@@ -125,8 +120,9 @@ export interface LedgerItem {
   roles: string[]
   /** The other live accounts on its identity, as "Linked with" names them. */
   linked: LinkedAccount[]
-  /** Why it cannot run code reviews, as the details bar says it; null when
-   *  nothing stops it. */
+  /** Why it cannot run code reviews: the hover of the details bar's
+   *  Reviews row, which says "Cannot run reviews"; null when nothing stops
+   *  it. */
   reviews: string | null
   /** Its launches are confirmed each time (this computer's own sign-in, or
    *  an unverified one): why, as a clause; null otherwise. */
@@ -373,8 +369,20 @@ export function claudeSignInCell(auth: ProfileAuthInfo | undefined, row: Account
  *  fact, one tone, and this cell is the only place the row says it. */
 export function codexSignInCell(account: AccountView, blocked = false): CellText {
   const s = accountState(account)
-  if (blocked && s.tone !== 'ok') return { text: s.text, tone: 'danger' }
-  return { text: s.text, tone: s.tone === 'ok' ? 'plain' : s.tone === 'warn' ? 'warning' : 'muted' }
+  const text = registrySignInWords(account, s.text)
+  const title = text === s.text ? {} : { title: s.text }
+  if (blocked && s.tone !== 'ok') return { text, tone: 'danger', ...title }
+  return { text, tone: s.tone === 'ok' ? 'plain' : s.tone === 'warn' ? 'warning' : 'muted', ...title }
+}
+
+/** The store's state (accountState) in a word or two (planning #565, review
+ *  F3): a blocked account, or one whose old sign-in is still there, "Needs
+ *  attention"; one this computer cannot check, "Can't check here". Any other
+ *  state is already a word or two. The store's sentence is the hover. */
+function registrySignInWords(account: Pick<AccountView, 'operationalState' | 'oldSignInLeft' | 'lastKnownAuthState'>, text: string): string {
+  if (account.operationalState === 'blocked' || account.oldSignInLeft) return NEEDS_ATTENTION
+  if (account.lastKnownAuthState === 'unsupported') return CANNOT_CHECK_HERE
+  return text
 }
 
 /** A web session's end. It only affects artifacts and never stops a session
@@ -418,16 +426,6 @@ export function codexWebState(view: CodexWebSessionView | undefined): WebState {
   return view.status
 }
 
-// --- Other machines ---
-
-/** What an account's details bar says of its sessions on other machines: the
- *  provider signs in there, on that machine, the first time a tab opens
- *  there. One sentence, the same for every provider, named by the provider's
- *  own name. (Lending this computer's sign-in comes with #443.) */
-export function otherMachinesLine(providerName: string): string {
-  return `${providerName} signs in on the machine the first time a tab opens there, and the sign-in stays on that machine.`
-}
-
 /** The page foot's line ("2 archived, 1 unfinished setup."): the archived
  *  registry accounts (Codex's) and unfinished setups, which Settings,
  *  Accounts still manages. Null when there are none. */
@@ -448,6 +446,24 @@ export function leftoversLine(snapshot: AccountsSnapshot | null): string | null 
 export function signInCellOf(item: LedgerItem, now: number, nameOf: (profileId: string) => string | undefined): CellText {
   if (item.source === 'profile') return claudeSignInCell(item.auth, item.row, now, nameOf)
   return item.registry ? codexSignInCell(item.registry, item.entry.state === 'sign-in') : { text: 'Not read yet', tone: 'muted' }
+}
+
+/** The account is signed in on this computer as itself (#540, the bar's
+ *  Machines count): a sign-in that has not run out, that its provider has
+ *  not blocked, on the account it is labelled with, and not shared with
+ *  another profile. Amber "Ends in 5 days" and red "Ends tomorrow" still
+ *  count; "Same as Work", "Wrong account", "Expired 7 Dec" and "Not signed
+ *  in" do not. */
+export function signedInHere(item: LedgerItem, now: number): boolean {
+  if (item.entry.state === 'sign-in') return false
+  if (item.source !== 'profile') return !!item.registry && codexSignInCell(item.registry).tone === 'plain'
+  const auth = item.auth
+  if (!auth || auth.credentialsMissing || auth.hasRefreshToken === false || auth.identityMismatch) return false
+  if ((auth.duplicateOfProfileIds?.length ?? 0) > 0) return false
+  const row = item.row
+  if (row?.status === 'needs-login' || row?.detail === USAGE_DETAIL_DUPLICATE || row?.detail === USAGE_DETAIL_WRONG_ACCOUNT) return false
+  const expiry = auth.refreshTokenExpiresAt
+  return !(typeof expiry === 'number' && Number.isFinite(expiry) && expiry > 0 && expiry <= now)
 }
 
 /** A line's web session, as the bar's Web session row says it (#534). */

@@ -1,14 +1,16 @@
 // The Accounts page (nubbymong/aicc_planning#499), as the dashboard of
-// 2.1.3-beta.31 (#534, the approved v3 design, plan 3.1): three focus areas.
+// 2.1.3-beta.31 (#534, the approved v3 design, plan 3.1) with the approved
+// "Accounts page" mockup v1 of 2.1.3-beta.32 (canvas 583a78fb501131b78882fb78):
+// two focus areas. beta.31's overview tiles are gone, and nothing takes
+// their place.
 //
-//  - The overview (Overview.tsx): one tile per provider the page has on, "N
-//    available now" and a column per account. Pressing a tile is the
-//    provider context.
 //  - The list: the contexts (Contexts.tsx: Availability with "Hide in use",
-//    All, the saved views, New view) over one line per account
-//    (AccountLine.tsx), in the Account usage page's groups: In use,
-//    Available, Not usable now. Within a group the order is the room order.
-//    Lines take their places once the readings have settled (arrangeCards),
+//    All, the saved views, New view) over one card per account
+//    (AccountCard.tsx), two to a row (one under CARD_TWO_COLUMNS_MIN_PX of
+//    list), in the Account usage page's groups: In use, Available, Not
+//    usable now, each headed by its title and its count alone. Within a
+//    group the order is the weekly order (cards.ts weeklyOrder, #564).
+//    Cards take their places once the readings have settled (arrangeCards),
 //    so nothing moves under the pointer while they arrive.
 //  - The right bar (components/RightBar.tsx), in its three modes: an
 //    account's details (bar/AccountDetails.tsx), add account
@@ -19,9 +21,9 @@
 //    entrance plays once per opening.
 //
 // Every count reads the band of the merged in-use (ledger.ts
-// withDashboard): the line's pill, the band, the tile, Availability and
-// "Hide in use" agree. A change made in the bar shows on the line at once
-// (edits), before main answers; a refusal undoes it.
+// withDashboard): the card's pill, the band, Availability and "Hide in use"
+// agree. A change made in the bar shows on the card at once (edits), before
+// main answers; a refusal undoes it.
 //
 // No paragraph of explanation (owner, 2026-12-08: "It reads like a word
 // document not a dashboard"): what an account is, what is shared and why a
@@ -45,23 +47,24 @@ import { arrangeCards, type UsageBand, type UsageGridEntry } from '../../utils/a
 import { managedListProviders } from '../../stores/providerAccountsStore'
 import { useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
 import {
-  CLAUDE_OFF_USAGE_LINE, COUNTDOWN_TICK_MS, MUTED, RATE_LIMITED_PAGE_LEAD, RateLimitedLine,
+  CLAUDE_OFF_USAGE_LINE, COUNTDOWN_TICK_MS, MUTED, RateLimitedLine,
 } from './usage-parts'
 import { LineButton, ListHeading } from '../rows/RowParts'
-import { ROW_RULE, STRIP_CONTROL_HEIGHT } from '../rows/layout'
+import { STRIP_CONTROL_HEIGHT } from '../rows/layout'
 import { PROFILES_PROVIDER, leftoversLine, ledgerItems, nameOfProfile, type LedgerItem } from './ledger'
 import { ConflictBanner } from './ConflictBanner'
-import { ACCOUNT_GUTTER, COLUMNS_ROW_PX, LEDGER_INSET, LINE_PX, LINE_TRACKS } from './layout'
+import { ACCOUNTS_CONTAINER, CARD_GRID, CARD_PAD, GROUP_HEADING_GUTTER } from './layout'
 import type { AccountsPageActions, AccountsPageData } from './model'
-import { AccountLine } from './AccountLine'
+import { AccountCard } from './AccountCard'
+import { weeklyOrder } from './cards'
 import { Contexts } from './Contexts'
-import { contextShows, contextView, newViewId, tileStats } from './dashboard'
+import { contextShows, newViewId } from './dashboard'
 import { LineMenu, type LineMenuItem } from './LineMenu'
 import { RowMenu, type MenuItem } from '../ui/RowMenu'
-import { Overview } from './Overview'
 import { AccountDetails, accountAbilities, type AccountDetailsSlots, type LineEdit } from './bar/AccountDetails'
 import { AddAccount } from './bar/AddAccount'
 import { ViewEditor } from './bar/ViewEditor'
+import { CLAUDE_CODE_OFF, DID_NOT_WORK, NOT_LOADED, NO_ACCOUNTS, RATE_LIMITED_PAGE_LEAD, RATE_LIMITED_PAGE_TITLE } from './words'
 
 /** How often ages tick while the page is on screen. */
 const AGE_TICK_MS = 30_000
@@ -82,15 +85,13 @@ export function resetAccountsPageMemory(): void {
   memory.basis = null
 }
 
-/** A line's place before the first reading: one shimmer line. */
-function PendingLine() {
+/** A card's place before the first reading: one shimmer card, the shape
+ *  and height of a card. */
+function PendingCard() {
   return (
-    <div className={`grid ${LINE_TRACKS} items-center gap-x-3 -mx-3 px-3`} style={{ height: LINE_PX, borderBottom: `1px solid ${ROW_RULE}` }} aria-hidden="true" data-testid="accounts-pending-row">
+    <div className={`grid grid-rows-[20px_28px] gap-y-2.5 items-center ${CARD_PAD} rounded-[10px] border`} style={{ borderColor: 'var(--border-subtle)', background: 'var(--surface-panel)' }} aria-hidden="true" data-testid="accounts-pending-row">
       <span className="statusline-pending-track bg-surface1 rounded h-2.5 w-40" />
-      <span />
-      <span className="statusline-pending-track bg-surface1 rounded h-2.5" />
-      <span className="statusline-pending-track bg-surface1 rounded h-2.5 w-16" />
-      <span />
+      <span className="statusline-pending-track bg-surface1 rounded h-2.5 w-24" />
     </div>
   )
 }
@@ -181,17 +182,17 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   const [chosenContext, setContextState] = useState<AccountContext>(data.context ?? DEFAULT_ACCOUNT_CONTEXT)
   const savedContext = JSON.stringify(data.context ?? DEFAULT_ACCOUNT_CONTEXT)
   useEffect(() => { setContextState(JSON.parse(savedContext) as AccountContext) }, [savedContext])
-  // The overview: one tile per provider the page has on.
-  const registryOn = new Set(data.registry.on ? managedListProviders(snapshot).map((p) => p.providerId) : [])
-  // A tile per provider that is on: Claude Code's while its profiles are,
+  // The providers the page has on: Claude Code's while its profiles are,
   // every other's while the registry lists it.
+  const registryOn = new Set(data.registry.on ? managedListProviders(snapshot).map((p) => p.providerId) : [])
   const onNow = new Set<ProviderId>(registryOn)
   onNow.delete(PROFILES_PROVIDER)
   if (data.profiles.on) onNow.add(PROFILES_PROVIDER)
-  const tileProviders = PROVIDER_IDS.filter((p) => onNow.has(p))
-  // A saved provider that is not on now: every line shows, and the choice is
-  // kept for when it is back.
-  const context: AccountContext = chosenContext.providerId && !tileProviders.includes(chosenContext.providerId)
+  const providersOn = PROVIDER_IDS.filter((p) => onNow.has(p))
+  // A saved provider context (beta.31's tile press; its token still clears
+  // it) that is not on now: every card shows, and the choice is kept for
+  // when it is back.
+  const context: AccountContext = chosenContext.providerId && !providersOn.includes(chosenContext.providerId)
     ? (({ providerId: _p, ...rest }) => rest)(chosenContext)
     : chosenContext
   const setContext = (next: AccountContext) => {
@@ -268,12 +269,15 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
     entries.filter((e) => visibleKeys.has(e.key)),
     basis ? basis.filter((e) => visibleKeys.has(e.key)) : null,
   )
+  // Within a group, the weekly order (#564), ties in the list's own order;
+  // an account added while the page is open still leads its group.
+  const listIndex = new Map(entries.map((e, i) => [e.key, i]))
   const bands: UsageBand[] = arrangement.bands.map((b) => {
-    const top = b.entries.filter((e) => fresh.includes(e.key))
-    return top.length ? { ...b, entries: [...top, ...b.entries.filter((e) => !fresh.includes(e.key))] } : b
+    const ordered = weeklyOrder([...b.entries].sort((x, y) => (listIndex.get(x.key) ?? 0) - (listIndex.get(y.key) ?? 0)))
+    const top = ordered.filter((e) => fresh.includes(e.key))
+    return { ...b, entries: [...top, ...ordered.filter((e) => !fresh.includes(e.key))] }
   })
 
-  const tiles = tileProviders.map((p) => tileStats(items, p))
   const canAdd: ProviderId[] = [
     ...(data.profiles.on && data.platform !== 'darwin' ? [PROFILES_PROVIDER] : []),
     ...(data.registry.on ? managedListProviders(snapshot).filter((p) => p.enabled).map((p) => p.providerId) : []),
@@ -306,7 +310,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
         label: next ? 'Make active' : 'Make inactive',
         onSelect: () => {
           setNotice(null)
-          void actions.setActive(k, next).then((r) => { if (!r.ok) setNotice(r.message) }, () => setNotice('That did not work; try again.'))
+          void actions.setActive(k, next).then((r) => { if (!r.ok) setNotice(r.message) }, () => setNotice(DID_NOT_WORK))
         },
       })
     }
@@ -390,7 +394,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
       ? (shownItem ? <AccountDetails key="details" item={shownItem} data={data} now={now} theme={theme} actions={actions} nameOf={nameOf} onMenuItems={onMenuItems} onEdited={onEdited} focusName={bar.focusName} slots={slots} /> : null)
       : bar.mode === 'add'
         ? <AddAccount providers={canAdd} initialProvider={context.providerId} items={items} now={now} theme={theme} onAdd={async (p, choice) => { const why = await actions.addWith(p, choice); if (!why) closeBar(); return why }} onAccent={setAddAccent} />
-        : <ViewEditor view={bar.view} saved={bar.saved} providers={tileProviders} count={(rules) => countMatching(providerScoped.map((i) => i.subject), { rules: [...rules] }, today)} onDraft={onDraft} onName={setViewName} onSave={saveView} onDelete={deleteView} onClose={closeBar} />
+        : <ViewEditor view={bar.view} saved={bar.saved} providers={providersOn} count={(rules) => countMatching(providerScoped.map((i) => i.subject), { rules: [...rules] }, today)} onDraft={onDraft} onName={setViewName} onSave={saveView} onDelete={deleteView} onClose={closeBar} />
 
   const empty = settled && items.length === 0 && !data.profiles.loadError
   const pendingRows = data.profiles.on && list === null && !data.profiles.loadError ? 2 : 0
@@ -413,11 +417,11 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
       {addButton}
     </span>
   )
-  const lineOf = (e: UsageGridEntry) => {
+  const cardOf = (e: UsageGridEntry) => {
     const item = byKey.get(e.key)
     if (!item) return null
     return (
-      <AccountLine
+      <AccountCard
         key={item.key}
         item={item}
         now={now}
@@ -428,10 +432,10 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
         nameOf={nameOf}
         onOpen={openDetails}
         onMenu={(key, at) => setMenu({ key, at })}
+        onSignIn={actions.signInAgain}
       />
     )
   }
-  const shownView = contextView(context, views)
   const pageContext = items.length > 0 ? `${items.length} account${items.length === 1 ? '' : 's'}` : undefined
 
   return (
@@ -440,11 +444,11 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
         <div ref={listRef} className="flex-1 min-w-0 overflow-y-auto" data-testid="accounts-scroll">
           <div className="px-6 pt-3 pb-8 min-w-0 flex flex-col gap-3" data-testid="accounts-body">
             {!data.profiles.on && (
-              <p className="text-[12px] leading-5" style={{ color: MUTED }} data-testid="accounts-claude-off">{CLAUDE_OFF_USAGE_LINE}</p>
+              <p className="text-[12px] leading-5" style={{ color: MUTED }} title={CLAUDE_OFF_USAGE_LINE} data-testid="accounts-claude-off">{CLAUDE_CODE_OFF}</p>
             )}
             {data.profiles.loadError && (
               <div className="flex items-center gap-3" role="alert" data-testid="accounts-load-error">
-                <p className="text-[12px] leading-5" style={{ color: 'var(--status-danger)' }}>{`Could not load your accounts. ${data.profiles.loadError}`}</p>
+                <p className="text-[12px] leading-5 truncate" style={{ color: 'var(--status-danger)' }} title={data.profiles.loadError} data-reason="">{NOT_LOADED}</p>
                 <LineButton onClick={actions.reload}>Try again</LineButton>
               </div>
             )}
@@ -454,14 +458,12 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
             {empty && (
               <div className="flex flex-col items-center text-center gap-2 py-20" data-testid="accounts-empty">
                 <span style={{ color: MUTED }}>{peopleIcon}</span>
-                <p className="text-[13px] leading-5 font-medium" style={{ color: 'var(--text-primary)' }}>No accounts yet</p>
-                <p className="text-[12px] leading-5" style={{ color: MUTED }}>Add an account to see its usage and sign-ins here.</p>
+                <p className="text-[13px] leading-5 font-medium" style={{ color: 'var(--text-primary)' }}>{NO_ACCOUNTS}</p>
                 {addButton && <div className="pt-2">{addButton}</div>}
               </div>
             )}
             {(items.length > 0 || pendingRows > 0) && (
               <>
-                <Overview tiles={tiles} pressed={context.providerId} onPress={(p) => setContext({ ...context, providerId: p })} />
                 <Contexts
                   context={context}
                   views={views}
@@ -473,36 +475,24 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
                 {notice && (
                   <p className="text-[12px] leading-5" style={{ color: 'var(--status-danger)' }} role="alert" data-testid="accounts-notice">{notice}</p>
                 )}
-                {pausedUntil !== null && <RateLimitedLine lead={RATE_LIMITED_PAGE_LEAD} until={pausedUntil} now={now} testId="accounts-rate-limited-page" />}
-                <div>
-                  <div
-                    className={`sticky top-0 z-[2] ${LEDGER_INSET} grid ${LINE_TRACKS} gap-x-3 items-center border-b text-[11px] leading-5`}
-                    style={{ height: COLUMNS_ROW_PX, background: 'var(--surface-stage)', borderColor: 'var(--border-subtle)', color: MUTED }}
-                    role="presentation"
-                    data-testid="accounts-columns"
-                  >
-                    <span className={`${ACCOUNT_GUTTER} truncate`} data-testid="accounts-column-account">{shownView ? shownView.name : 'Account'}</span>
-                    <span className="text-center" data-testid="accounts-column-sessions">Sessions</span>
-                    <span data-testid="accounts-column-spark">Last 7 days</span>
-                    <span data-testid="accounts-column-usage">Usage</span>
-                    <span className="text-center" data-testid="accounts-column-sign-in">Sign-in</span>
-                  </div>
+                {pausedUntil !== null && <div title={RATE_LIMITED_PAGE_TITLE}><RateLimitedLine lead={RATE_LIMITED_PAGE_LEAD} until={pausedUntil} now={now} testId="accounts-rate-limited-page" /></div>}
+                <div className={ACCOUNTS_CONTAINER} data-testid="accounts-list">
                   {bands.map((band) => (
                     <section key={band.id} aria-label={band.title} data-testid={`accounts-band-${band.id}`}>
-                      <ListHeading gutter={ACCOUNT_GUTTER} title={band.title} count={band.entries.length} note={band.note} testId={`accounts-band-heading-${band.id}`} titleTestId="accounts-band-title" countTestId="accounts-band-count" />
-                      <div className={`${LEDGER_INSET} border-t`} style={{ borderColor: ROW_RULE }} data-testid="accounts-band-rows">
-                        {band.entries.map((e) => lineOf(e))}
+                      <ListHeading gutter={GROUP_HEADING_GUTTER} title={band.title} count={band.entries.length} testId={`accounts-band-heading-${band.id}`} titleTestId="accounts-band-title" countTestId="accounts-band-count" />
+                      <div className={CARD_GRID} data-testid="accounts-band-rows">
+                        {band.entries.map((e) => cardOf(e))}
                       </div>
                     </section>
                   ))}
                   {(arrangement.unplaced.length > 0 || pendingRows > 0) && (
-                    <div className={`${LEDGER_INSET} mt-2 border-t`} style={{ borderColor: ROW_RULE }} data-testid="accounts-unplaced">
-                      {arrangement.unplaced.map((e) => lineOf(e))}
-                      {Array.from({ length: pendingRows }, (_, i) => <PendingLine key={`p-${i}`} />)}
+                    <div className={`${CARD_GRID} mt-2`} data-testid="accounts-unplaced">
+                      {arrangement.unplaced.map((e) => cardOf(e))}
+                      {Array.from({ length: pendingRows }, (_, i) => <PendingCard key={`p-${i}`} />)}
                     </div>
                   )}
                   {settled && visible.length === 0 && items.length > 0 && (
-                    <p className={`py-4 ${ACCOUNT_GUTTER} text-[12px] leading-5`} style={{ color: MUTED }} data-testid="accounts-context-empty">No account matches.</p>
+                    <p className={`py-4 ${GROUP_HEADING_GUTTER} text-[12px] leading-5`} style={{ color: MUTED }} data-testid="accounts-context-empty">No account matches</p>
                   )}
                 </div>
               </>

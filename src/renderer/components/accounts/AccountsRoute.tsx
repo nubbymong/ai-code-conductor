@@ -16,6 +16,10 @@ export interface AccountsRouteProps {
   /** Show the sessions view: a sign-in tab was opened there. */
   onNavigateToSessions: () => void
   onOpenTokenomics: () => void
+  /** Show a machine on the Machines page (null: This computer): the
+   *  account's Machines row names each machine with Open. Absent, the names
+   *  are plain text (#540: never an Open that does nothing). */
+  onOpenMachine?: (did: string | null) => void
 }
 
 /** The two dialogs a registry account's actions open (Add account, Sign
@@ -59,10 +63,13 @@ export function AccountsDialogs({ dialog, closeDialog, openDialog }: {
   return null
 }
 
-export function AccountsRoute({ onClose, onNavigateToSessions, onOpenTokenomics }: AccountsRouteProps) {
+export function AccountsRoute({ onClose, onNavigateToSessions, onOpenTokenomics, onOpenMachine }: AccountsRouteProps) {
   const theme = useResolvedTheme()
   const source = useAccountsPageData()
-  const nav = useMemo<AccountsNavigation>(() => ({ toSessions: onNavigateToSessions, toTokenomics: onOpenTokenomics }), [onNavigateToSessions, onOpenTokenomics])
+  const nav = useMemo<AccountsNavigation>(
+    () => ({ toSessions: onNavigateToSessions, toTokenomics: onOpenTokenomics, ...(onOpenMachine ? { toMachine: onOpenMachine } : {}) }),
+    [onNavigateToSessions, onOpenTokenomics, onOpenMachine],
+  )
   const { actions, dialog, closeDialog, openDialog } = useAccountsPageActions(source, nav)
   return (
     <>
