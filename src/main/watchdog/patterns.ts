@@ -946,13 +946,17 @@ export function hasClaudeInputChrome(text: string): boolean {
 // none). The block ends at the first row that is neither: the mode footer
 // ("⏸ manual mode on ...") sits between it and the status line, so a status line
 // of the user's own that opens with a circle and holds a minute count ("  ● feat
-// · last commit 12m ago") is never read. A run that starts right under the rule
+// · last commit 12m ago") is not read. A run that starts right under the rule
 // has no footer between it and the box, which is where the status line sits, so
 // it is not read either (recorded: the rule, the status line, the footer, a blank
-// row, then the block). The spinner rows ("✶ Nesting… (running Stop hook · 0s ·
-// ↓ 2 tokens)", "✻ Crunched for 2m 31s", and a plain "* Nesting…") sit ABOVE the
-// box and open with another glyph, so they never count: the main turn's own
-// spinner is not a sub-flow.
+// row, then the block). The block opens with a blank row, as every recorded
+// screen draws it: a run that opens with a circle row right under any other row
+// is the last line of a status line of two or more lines (with no footer drawn),
+// so it is not read. Best effort: a layout nobody recorded can still read a row
+// that is not a task's, and only ever for the card's working mark. The spinner
+// rows ("✶ Nesting… (running Stop hook · 0s · ↓ 2 tokens)", "✻ Crunched for 2m
+// 31s", and a plain "* Nesting…") sit ABOVE the box and open with another glyph,
+// so they never count: the main turn's own spinner is not a sub-flow.
 //
 // A13 (#320): screen text decides here, so a program that prints look-alike
 // rows below a rule keeps a card awake. Cosmetic only: this flag never types,
@@ -1001,7 +1005,10 @@ export function readSubflowRows(text: string): SubflowRow[] {
   // The task block: up from the bottom while a row is blank or a circle row.
   let top = tail.length
   while (top > rule + 1 && (tail[top - 1].trim() === '' || SUBFLOW_ROW.test(tail[top - 1].slice(0, MAX_SUBFLOW_ROW_CHARS)))) top--
-  if (top === rule + 1) return [] // nothing between the box and the block: the status line's place
+  // Nothing between the box and the block is the status line's place; and the block
+  // opens with a blank row (footer, blank row, block), so a circle row right under a
+  // row that is no circle row and no blank one ends a status line of several lines.
+  if (top === rule + 1 || (top < tail.length && tail[top].trim() !== '')) return []
   const rows: SubflowRow[] = []
   for (let i = top; i < tail.length && rows.length < MAX_SUBFLOW_ROWS; i++) {
     const line = tail[i].slice(0, MAX_SUBFLOW_ROW_CHARS)

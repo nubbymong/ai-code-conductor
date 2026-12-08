@@ -172,9 +172,40 @@ export function openTerminalLink(uri: string, opener: TerminalLinkOpener): boole
   return true
 }
 
+/** One cell of a buffer row, as xterm's own cell (IBufferCell) reads. */
+export interface LinkTextCell {
+  getChars(): string
+  /** 0 for the cell after a wide character's first. */
+  getWidth(): number
+  /** Not 0 when the cell is drawn as nothing (the hidden attribute, SGR 8). */
+  isInvisible(): number
+}
+
+/** One row of the buffer a marked link's text is read from. */
+export interface LinkTextLine {
+  isWrapped: boolean
+  readonly length: number
+  getCell(x: number): LinkTextCell | undefined
+}
+
 /** The part of xterm's buffer a marked link's text is read from. */
 export interface LinkTextBuffer {
-  getLine(y: number): { isWrapped: boolean; translateToString(trimRight?: boolean, startColumn?: number, endColumn?: number): string } | undefined
+  getLine(y: number): LinkTextLine | undefined
+}
+
+/** A row's cells from column `from` up to (not including) `to`, as the eye
+ *  reads them: a cell drawn as nothing (SGR 8) is a space, an empty cell is a
+ *  space, the second cell of a wide character is skipped. */
+function rowText(line: LinkTextLine, from: number, to: number): string {
+  let out = ''
+  const end = Math.min(to, line.length)
+  for (let x = Math.max(0, from); x < end; x++) {
+    const cell = line.getCell(x)
+    if (!cell) break
+    if (cell.getWidth() === 0) continue
+    out += cell.isInvisible() ? ' ' : cell.getChars() || ' '
+  }
+  return out
 }
 
 /**
@@ -183,20 +214,27 @@ export interface LinkTextBuffer {
  * each with the whole target), so a row's own cells can be a piece of the
  * address. Where the range meets a row edge that xterm wrapped, the run of
  * non-space characters on the other side of the edge is joined on, row by
- * row, and never past a space: the address's own end. A cell drawn as
- * nothing (the hidden attribute, SGR 8) is read as the character it holds,
- * not as a space: markedLinkMisleads reads a host beside it, so a hidden
- * suffix cannot take the host out of the text.
+ * row, and never past a space: the address's own end. The text is read as the
+ * eye sees it: a cell drawn as nothing (the hidden attribute, SGR 8) is read
+ * as a space, in the range and in the rows joined on, so characters the
+ * program hides are no part of the label, and a hidden prefix or suffix
+ * neither joins a word to the host beside it nor stands in for one. Best
+ * effort: it reads what the buffer holds with that attribute applied, and its
+ * known gaps are tracked privately (#320).
  */
 export function markedLinkShownText(buffer: LinkTextBuffer, range: IBufferRange, cols: number): string {
   const y = range.start.y - 1
   const line = buffer.getLine(y)
   if (!line) return ''
-  let shown = line.translateToString(false, Math.max(0, range.start.x - 1), Math.max(0, range.end.x))
+  const read = (row: number): string => {
+    const l = buffer.getLine(row)
+    return l ? rowText(l, 0, cols) : ''
+  }
+  let shown = rowText(line, Math.max(0, range.start.x - 1), Math.max(0, range.end.x))
   // Back: the range starts the row, and this row continues the one above it.
   if (range.start.x <= 1) {
     for (let row = y; buffer.getLine(row)?.isWrapped && row > 0; row--) {
-      const above = buffer.getLine(row - 1)?.translateToString(false, 0, cols) ?? ''
+      const above = read(row - 1)
       const tail = /\S*$/.exec(above)?.[0] ?? ''
       shown = tail + shown
       if (tail.length < above.length) break
@@ -205,7 +243,7 @@ export function markedLinkShownText(buffer: LinkTextBuffer, range: IBufferRange,
   // On: the range ends the row, and the row below continues it.
   if (range.end.x >= cols) {
     for (let row = y + 1; buffer.getLine(row)?.isWrapped; row++) {
-      const below = buffer.getLine(row)?.translateToString(false, 0, cols) ?? ''
+      const below = read(row)
       const head = /^\S*/.exec(below)?.[0] ?? ''
       shown += head
       if (head.length < below.length) break
@@ -278,7 +316,7 @@ function trimHyphens(label: string): string {
 /** Every dotted host a word holds, WHEREVER it sits in it: a run of the
  *  characters an address is written with (letters, digits, dots, hyphens),
  *  cut at any other character (an underscore, a tilde, an at sign, a letter
- *  outside ASCII, a character the terminal draws as nothing), read as
+ *  outside ASCII, an object-replacement character), read as
  *  BARE_ADDRESS reads a host. Lower case. It fails closed where bareHostOf
  *  does not look: `claude.ai_` is no bare address as a whole word, and the
  *  host is in it all the same. Linear in the word (no nested backtracking). */
@@ -318,6 +356,24 @@ function bareHostOf(word: string): string | null {
   return host !== null && DOTTED_HOST.test(host) ? host : null
 }
 
+/** The part of a word before the last at sign of its authority (the text up to
+ *  the first slash, question mark, hash or backslash), or ''. The browser reads
+ *  it as a user name and password and goes to the host after it; for a word
+ *  with a character outside ASCII (bareHostOf's parse) that host is all that is
+ *  kept, so a host written there (`a.b@` + a non-ASCII host) is read here. A
+ *  bare ASCII address has no at sign in its authority. */
+function userinfoOf(word: string): string {
+  const authority = word.slice(0, word.search(/[/?#\\]|$/))
+  const at = authority.lastIndexOf('@')
+  return at > 0 ? authority.slice(0, at) : ''
+}
+
+/** A string as the eye reads the characters drawn as a full stop, a slash or a
+ *  colon (the look-alikes NFKC leaves alone). */
+function mapLookalikes(s: string): string {
+  return s.replace(DOT_LOOKALIKES, '.').replace(SLASH_LOOKALIKES, '/').replace(COLON_LOOKALIKES, ':')
+}
+
 /**
  * PURE: does a marked link's text show one web address while its target is
  * another (A10)? Then it is not opened. Text that shows no address (a label,
@@ -335,30 +391,36 @@ function bareHostOf(word: string): string | null {
  *   - A word that is no bare address as a whole but HOLDS a host (a run of
  *     address characters cut at any other character: `claude.ai_`,
  *     `claude.ai~`, `claude.ai@x`, `x_claude.ai`) is read the same way, each
- *     host in it against the target's. A character the terminal draws as
- *     nothing (its hidden attribute) is in the text all the same, so it
- *     cannot hide the host beside it.
- * The text is read as the eye reads it, before either rule: look-alike forms
- * folded (NFKC: a fullwidth or one-dot-leader full stop is a `.`, a fullwidth
- * colon or slash is one), the characters the eye cannot see (Unicode
- * category Cf: zero-width space and joiners, soft hyphen, word joiner,
- * byte-order mark, bidi marks) taken out, else `claude.ai` plus one of them
- * would match neither rule and open, and the letters and symbols drawn as a
- * full stop, slash or colon that NFKC leaves alone (DOT_LOOKALIKES and the
- * two after it) turned into it. A word with a character outside ASCII
- * (another script's letter that looks like a Latin one) is read as the
- * browser reads it: it is a host when it parses as a dotted one (punycode),
- * and that host is the one compared. Not read: a look-alike dot, slash or
- * colon that is in none of those lists.
+ *     host in it against the target's. So is the part before the last at
+ *     sign of a word with a character outside ASCII, which the browser's
+ *     parse of the word drops as a user name (`claude.ai@` + a non-ASCII
+ *     host); the rest of such a word is read as a whole, so an honest name
+ *     with a non-ASCII letter (a `b`, a u-umlaut, `cher.de`) is no host in
+ *     pieces.
+ * The text is read as the eye reads it, before either rule: the cells the
+ * terminal draws as nothing (the hidden attribute, SGR 8) are spaces
+ * (markedLinkShownText); look-alike forms folded (NFKC: a fullwidth or
+ * one-dot-leader full stop is a `.`, a fullwidth colon or slash is one); the
+ * characters the eye cannot see (Unicode category Cf: zero-width space and
+ * joiners, soft hyphen, word joiner, byte-order mark, bidi marks) taken out,
+ * else `claude.ai` plus one of them would match neither rule and open; and
+ * the letters and symbols drawn as a full stop, slash or colon that NFKC
+ * leaves alone (DOT_LOOKALIKES and the two after it) turned into it. A word
+ * with a character outside ASCII (another script's letter that looks like a
+ * Latin one) is read as the browser reads it: it is a host when it parses as
+ * a dotted one (punycode), and that host is the one compared. The target is
+ * read the same way for an address with a scheme: its escapes decoded and its
+ * look-alikes mapped, so a label that shows exactly what the target holds is
+ * honest.
+ *
+ * Best effort. It reads the text of the link's own cells as the buffer holds
+ * it, with the attribute above applied, and it fails closed where it can; it
+ * is not a proof that a label shows what its target is, and its known gaps
+ * are tracked privately (#320). The hover and "Copy link address" always give
+ * the real target.
  */
 export function markedLinkMisleads(shown: string, target: string): boolean {
-  const text = String(shown ?? '')
-    .replace(/\p{Cf}/gu, '')
-    .normalize('NFKC')
-    .replace(DOT_LOOKALIKES, '.')
-    .replace(SLASH_LOOKALIKES, '/')
-    .replace(COLON_LOOKALIKES, ':')
-    .trim()
+  const text = mapLookalikes(String(shown ?? '').replace(/\p{Cf}/gu, '').normalize('NFKC')).trim()
   if (!text) return false
   const targetHost = hostOf(target)
   if (!targetHost) return true
@@ -367,9 +429,15 @@ export function markedLinkMisleads(shown: string, target: string): boolean {
   // `claude.ai_` before `https://...` is not skipped with it. One pass.
   const schemed: string[] = []
   const rest = text.includes('://') ? text.replace(SCHEMED, (t) => { schemed.push(t.replace(TRAILING_MARKS, '')); return ' ' }) : text
+  // The target as the browser shows it: its escapes decoded (a label of
+  // `/wiki/<kanji>` is honest over the same path percent-encoded), and read
+  // as the token was, a look-alike dot, slash or colon as the one it looks like.
+  let decoded = target
+  try { decoded = decodeURI(target) } catch { /* not valid: the raw target only */ }
+  const targetRead = mapLookalikes(decoded)
   for (const token of schemed) {
     if (hostOf(token) !== targetHost) return true
-    let same = target.startsWith(token)
+    let same = target.startsWith(token) || targetRead.startsWith(token)
     if (!same) {
       try { same = new URL(token).href === new URL(target).href } catch { same = false }
     }
@@ -377,11 +445,8 @@ export function markedLinkMisleads(shown: string, target: string): boolean {
   }
   const noWww = (h: string) => h.toLowerCase().replace(/^www\./, '')
   const isFileName = (h: string) => FILE_TYPES.has(h.slice(h.lastIndexOf('.') + 1))
-  // The target's path as the browser shows it too: a label of `/wiki/<kanji>`
-  // is honest over the same path percent-encoded.
   const targetLower = target.toLowerCase()
-  let targetDecoded = targetLower
-  try { targetDecoded = decodeURI(target).toLowerCase() } catch { /* not valid: the raw target only */ }
+  const targetDecoded = decoded.toLowerCase()
   for (const raw of rest.split(/\s+/)) {
     const word = raw.replace(LEADING_MARKS, '').replace(TRAILING_MARKS, '')
     const host = bareHostOf(word)
@@ -391,6 +456,11 @@ export function markedLinkMisleads(shown: string, target: string): boolean {
         if (noWww(inner) !== noWww(targetHost)) return true
       }
       continue
+    }
+    // The browser's parse of a word with a character outside ASCII drops its
+    // user name and password, so a host written there is read here.
+    for (const inner of hostsWithin(userinfoOf(word))) {
+      if (!isFileName(inner) && noWww(inner) !== noWww(targetHost)) return true
     }
     if (isFileName(host)) continue
     if (noWww(host) !== noWww(targetHost)) return true

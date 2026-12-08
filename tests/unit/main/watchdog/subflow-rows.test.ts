@@ -194,6 +194,43 @@ describe('readSubflowRows: the task block, not the whole region under the box', 
     rows.push('  ◯ queued  ▱▱▱  0/1', '  ◯ later  ▱▱▱  0/1 · 9s · ↓ 1 tokens')
     expect(readSubflowRows(rows.join('\n')).map((r) => r.time)).toEqual(['0s', '9s'])
   })
+
+  // The L9c recheck's NIT (lane L13): a status line of two lines or more whose
+  // later line opens with a circle and holds a minute count, and no mode
+  // footer drawn under it. The walk up from the bottom goes through that row
+  // and stops at the line above it, so the run is not at the rule; but it does
+  // not open with a blank row either, as every recorded screen's block does
+  // (footer, blank row, block). Not a block.
+  describe('a status line of several lines with no footer under it', () => {
+    /** The 'ready' screen cut at its status line: two status lines, then `under`. */
+    function twoLines(under: string[]): string {
+      const rows = screen('ready').split('\n')
+      rows.splice(rows.findIndex((r) => r.includes('b32-status')), 2, '  repo main', statusRow, ...under)
+      return rows.join('\n')
+    }
+
+    it('reads no row, with nothing under it or with blank rows under it', () => {
+      expect(readSubflowRows(twoLines([]))).toEqual([])
+      expect(readSubflowRows(twoLines(['']))).toEqual([])
+      expect(readSubflowRows(twoLines(['', '', '']))).toEqual([])
+    })
+
+    it('reads no row when a second circle row follows it', () => {
+      expect(readSubflowRows(twoLines(['  ● wip · 3m ago']))).toEqual([])
+    })
+
+    it('with the mode footer, a blank row and a task under it, only the task is read', () => {
+      const rows = readSubflowRows(twoLines(['  ⏸ manual mode on · ← for agents', '', '  ◯ b32-capture  ▱▱▱▱▱  0/1 · 7s · ↓ 11 tokens']))
+      expect(rows.map((r) => r.time)).toEqual(['7s'])
+      expect(rows[0].key).toContain('b32-capture')
+    })
+
+    it('a task row straight under the footer, no blank row between: not read (an unrecorded layout reads fewer rows)', () => {
+      const rows = screen('ready').split('\n')
+      rows.push('  ◯ task  ▱▱▱  0/1 · 5s · ↓ 1 tokens')
+      expect(readSubflowRows(rows.join('\n'))).toEqual([])
+    })
+  })
 })
 
 describe('readSubflowRows: the row key keeps the name\'s digits and masks the moving fields', () => {

@@ -114,6 +114,19 @@ describe('a marked link whose text shows another web address is not opened (A10)
     // A look-alike slash or colon makes the path and the scheme read as drawn.
     ['claude.ai\u2215settings', SIGN_IN],
     ['https\u2236//claude.ai/settings', SIGN_IN],
+    // The L9c recheck's MINOR 2: the browser's parse of a word with a
+    // character outside ASCII drops the user name, so the host before the at
+    // sign is read on its own (its ASCII twin, claude.ai@example.net, is above).
+    ['claude.ai@\u00E9vil.example', 'https://\u00E9vil.example/'],
+    ['claude.ai@\u00E9vil.example', 'https://xn--vil-9la.example/'],
+    ['Sign in at claude.ai@\u00E9vil.example', 'https://\u00E9vil.example/'],
+    ['claude.ai:x@\u00E9vil.example/login', 'https://\u00E9vil.example/login'],
+    // The user name is everything before the LAST at sign.
+    ['x@claude.ai@\u00E9vil.example', 'https://\u00E9vil.example/'],
+    // The L9c recheck's NIT 3, bounded: a label that shows another path than
+    // the one the target holds still misleads, look-alike or not.
+    ['https://example.org/a\u00B7b', 'https://example.org/a%C2%B7c'],
+    ['https://example.org/a\u2215b', 'https://example.org/a%E2%88%95c'],
   ]
   // Each look-alike of the lists, alone: `claude` + it + `ai` is the address
   // the reader sees, over another host. The first is a letter, the rest are
@@ -204,6 +217,19 @@ describe('a marked link whose text shows another web address is not opened (A10)
     // over the same path percent-encoded (the schemed form already was).
     ['ja.wikipedia.org/wiki/\u6771\u4EAC', 'https://ja.wikipedia.org/wiki/%E6%9D%B1%E4%BA%AC'],
     ['https://ja.wikipedia.org/wiki/\u6771\u4EAC', 'https://ja.wikipedia.org/wiki/%E6%9D%B1%E4%BA%AC'],
+    // The L9c recheck's NIT 3: a label that shows exactly what the target
+    // holds is honest, its dot, slash or colon drawn as a look-alike or not.
+    ['https://example.org/a\u00B7b', 'https://example.org/a%C2%B7b'],
+    ['https://example.org/a\u2215b', 'https://example.org/a%E2%88%95b'],
+    ['https://example.org/a\u2236b', 'https://example.org/a%E2%88%B6b'],
+    // The L9c recheck's MINOR 2, bounded: an honest name with a character
+    // outside ASCII is no host in pieces, and an at sign in its path is no
+    // user name.
+    ['b\u00FCcher.de', 'https://xn--bcher-kva.de/'],
+    ['b\u00FCcher.de', 'https://b\u00FCcher.de/'],
+    ['Sign in at b\u00FCcher.de', 'https://b\u00FCcher.de/'],
+    ['user@b\u00FCcher.de', 'https://b\u00FCcher.de/'],
+    ['b\u00FCcher.de/x@claude.ai', 'https://xn--bcher-kva.de/x@claude.ai'],
     // The same hidden or stray characters beside an address that IS the
     // target's: honest, the host is the one the target goes to.
     ['claude.ai_', SIGN_IN],
@@ -260,8 +286,10 @@ describe('a marked link whose text shows another web address is not opened (A10)
   })
 })
 
-/** A buffer of fixed rows, each `cols` wide, with xterm's wrapped flags. */
-function buffer(rows: Array<{ text: string; wrapped?: boolean }>, cols: number): LinkTextBuffer {
+/** A buffer of fixed rows, each `cols` wide, with xterm's wrapped flags. A
+ *  row's `hidden` columns (from, up to) are cells drawn as nothing (SGR 8):
+ *  their characters stay in the cells, as xterm keeps them. */
+function buffer(rows: Array<{ text: string; wrapped?: boolean; hidden?: Array<[number, number]> }>, cols: number): LinkTextBuffer {
   return {
     getLine: (y) => {
       const r = rows[y]
@@ -269,9 +297,11 @@ function buffer(rows: Array<{ text: string; wrapped?: boolean }>, cols: number):
       const padded = r.text.padEnd(cols, ' ')
       return {
         isWrapped: r.wrapped === true,
-        translateToString: (trimRight?: boolean, start = 0, end = cols) => {
-          const s = padded.slice(start, end)
-          return trimRight ? s.replace(/\s+$/, '') : s
+        length: cols,
+        getCell: (x) => x < 0 || x >= cols ? undefined : {
+          getChars: () => (padded[x] === ' ' ? '' : padded[x]),
+          getWidth: () => 1,
+          isInvisible: () => ((r.hidden ?? []).some(([from, to]) => x >= from && x < to) ? 1 : 0),
         },
       }
     },
@@ -315,6 +345,72 @@ describe('the text a marked link shows: wrapped rows joined, never past the addr
     const r: IBufferRange = { start: { x: 1, y: 2 }, end: { x: 3, y: 2 } }
     const b = buffer([{ text: 'see https://claude.a' }, { text: 'i/x', wrapped: true }], cols)
     expect(markedLinkShownText(b, r, cols)).toBe('https://claude.ai/x')
+  })
+
+  // The L9c recheck's MINOR 1: a cell drawn as nothing (SGR 8) is a space to
+  // the eye, so what it holds is no part of the label, whether it sits in the
+  // link's range or in a row joined on. Each row below is red when its own
+  // reading is taken out (the range, the row above, the row below).
+  it('a hidden suffix in the range reads as spaces: the label is the visible part', () => {
+    const cols = 40
+    const b = buffer([{ text: 'claude.ai.evil.example', hidden: [[9, 22]] }], cols)
+    const r: IBufferRange = { start: { x: 1, y: 1 }, end: { x: 22, y: 1 } }
+    expect(markedLinkShownText(b, r, cols)).toBe('claude.ai'.padEnd(22, ' '))
+    expect(markedLinkMisleads(markedLinkShownText(b, r, cols), 'https://claude.ai.evil.example/')).toBe(true)
+  })
+
+  it('a hidden prefix in the range reads as spaces too', () => {
+    const cols = 40
+    const b = buffer([{ text: 'evil.example/claude.ai', hidden: [[0, 13]] }], cols)
+    const r: IBufferRange = { start: { x: 1, y: 1 }, end: { x: 22, y: 1 } }
+    expect(markedLinkShownText(b, r, cols)).toBe('             claude.ai')
+    expect(markedLinkMisleads(markedLinkShownText(b, r, cols), 'https://evil.example/claude.ai')).toBe(true)
+  })
+
+  it('hidden cells at the head of the row below are no part of the address joined on', () => {
+    const cols = 20
+    const b = buffer([{ text: 'Sign in at claude.ai' }, { text: '.evil.example', wrapped: true, hidden: [[0, 13]] }], cols)
+    const r: IBufferRange = { start: { x: 12, y: 1 }, end: { x: 20, y: 1 } }
+    expect(markedLinkShownText(b, r, cols)).toBe('claude.ai')
+  })
+
+  it('hidden cells at the tail of the row above are no part of the address joined back', () => {
+    const cols = 20
+    const b = buffer([{ text: 'Visit: evil.example/', hidden: [[7, 20]] }, { text: 'claude.ai', wrapped: true }], cols)
+    const r: IBufferRange = { start: { x: 1, y: 2 }, end: { x: 9, y: 2 } }
+    expect(markedLinkShownText(b, r, cols)).toBe('claude.ai')
+  })
+
+  it('visible cells join as before, and a hidden cell inside a word cuts it', () => {
+    const cols = 20
+    const b = buffer([{ text: 'Sign in at claude.ai' }, { text: '/login and', wrapped: true }], cols)
+    expect(markedLinkShownText(b, { start: { x: 12, y: 1 }, end: { x: 20, y: 1 } }, cols)).toBe('claude.ai/login')
+    const cut = buffer([{ text: 'claude.ai', hidden: [[3, 4]] }], cols)
+    expect(markedLinkShownText(cut, { start: { x: 1, y: 1 }, end: { x: 9, y: 1 } }, cols)).toBe('cla de.ai')
+  })
+
+  it('the second cell of a wide character is skipped, an empty cell is a space', () => {
+    const wide: LinkTextBuffer = {
+      getLine: () => ({
+        isWrapped: false,
+        length: 5,
+        getCell: (x) => [
+          { getChars: () => 'a', getWidth: () => 1, isInvisible: () => 0 },
+          { getChars: () => '\u754C', getWidth: () => 2, isInvisible: () => 0 },
+          { getChars: () => '', getWidth: () => 0, isInvisible: () => 0 },
+          { getChars: () => '', getWidth: () => 1, isInvisible: () => 0 },
+          { getChars: () => 'b', getWidth: () => 1, isInvisible: () => 0 },
+        ][x],
+      }),
+    }
+    expect(markedLinkShownText(wide, { start: { x: 1, y: 1 }, end: { x: 5, y: 1 } }, 5)).toBe('a\u754C b')
+  })
+
+  it('honest: hidden cells after the target\'s own host leave it whole', () => {
+    const cols = 40
+    const b = buffer([{ text: 'claude.ai_', hidden: [[9, 10]] }], cols)
+    const r: IBufferRange = { start: { x: 1, y: 1 }, end: { x: 10, y: 1 } }
+    expect(markedLinkMisleads(markedLinkShownText(b, r, cols), SIGN_IN)).toBe(false)
   })
 
   it('a deceptive address over two rows is read whole, so its second row misleads too', () => {
