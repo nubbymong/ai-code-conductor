@@ -15,6 +15,7 @@ import {
   resumedAfterLimit,
   hasActiveMonitors,
   hasClaudeInputChrome,
+  contentTailRange,
 } from '../../../../src/main/watchdog/patterns'
 import * as S from '../../shared/claude-screens'
 
@@ -1021,5 +1022,63 @@ describe('a tab started with --agent: the input box\'s named top border (lane L1
     const titled = texts(S.TITLED_RULE_ABOVE_PICKER).find((r) => / Select model /.test(r))
     expect(titled).toMatch(/^─+ Select model ─+$/)
     expect(detectOverload([`❯ task`, ERR, titled as string, '❯ continue', OK, ...box()].join('\n'), OVERLOAD_PATTERNS)).toBe(false)
+  })
+})
+
+// Lane L16g, found on the way: the chrome walk. The Watchdog measures its windows
+// in content rows, stripping the furniture under the last of them (contentTailRange),
+// and trusts the /usage-credits companion only with nothing but furniture under it.
+// A plain top rule is furniture; the named one was not, so on a tab started with
+// --agent the window ended at the input box's top border, and a task list under a
+// live banner pushed the banner (or the working footer) out of the window.
+describe('a tab started with --agent: the named top border is furniture, as a plain one is (lane L16g)', () => {
+  const texts = (rows: readonly { text: string }[]): string[] => rows.map((r) => r.text)
+  const READY = texts(S.READY_AGENT_NAME_IN_TOP_BORDER)
+  const AT = READY.findIndex((r) => r.startsWith('❯'))
+  const NAMED_TOP = READY[AT - 1]
+  const BOTTOM = READY[AT + 1]
+  const AUTO = READY[AT + 2]
+  const box = (top = NAMED_TOP): string[] => [top, '❯ ', BOTTOM, AUTO]
+  const BANNER = "You've hit your session limit · resets 3pm (UTC)"
+  const TASKS = [
+    '  12 tasks (2 done, 1 in progress, 9 open)',
+    ...Array.from({ length: 9 }, (_, i) => `  □ task ${i + 1}`),
+    '   … +2 completed',
+    '  new task? /clear to save 300k tokens',
+  ]
+
+  it('the window over the fixture ends where it ends with a plain top border', () => {
+    const plain = [...READY.slice(0, AT - 1), BOTTOM, ...READY.slice(AT)]
+    expect(contentTailRange(plain, 12).end).toBe(AT - 3)
+    expect(contentTailRange(READY, 12).end).toBe(AT - 3)
+  })
+
+  it('a live limit banner behind a task list taller than the window is still found', () => {
+    expect(isRateLimited([BANNER, ...TASKS, ...box(BOTTOM)].join('\n'), [], TAIL)).toBe(true)
+    expect(isRateLimited([BANNER, ...TASKS, ...box()].join('\n'), [], TAIL)).toBe(true)
+  })
+
+  it('the working footer behind the same task list is still read', () => {
+    expect(isWorking(['✻ Cogitating… (12s · esc to interrupt)', ...TASKS, '', ...box()].join('\n'))).toBe(true)
+  })
+
+  it('the /usage-credits companion with only the box and its footer under it is trusted', () => {
+    // A notice in words the limit patterns do not know: only the backstop reads it.
+    const pane = ['Session paused · resets 3pm (UTC)', "  /usage-credits to finish what you're working on.", '', ...box()].join('\n')
+    expect(isRateLimited(pane, [], TAIL)).toBe(true)
+  })
+
+  // The negative cases: only the TOP border, right above the prompt row, is furniture.
+  it('a name in the BOTTOM border is not furniture: the window ends at it, as before', () => {
+    const rows = texts(S.AGENT_NAME_IN_BOTTOM_BORDER)
+    const at = rows.findIndex((r) => r.startsWith('❯'))
+    expect(rows[at + 1]).toBe(NAMED_TOP)
+    expect(contentTailRange(rows, 12).end).toBe(at + 2)
+  })
+
+  it('a row of that shape with no prompt row under it is output: a stale banner above the work stays out', () => {
+    const work = Array<string>(11).fill('● unrelated work')
+    const pane = [BANNER, ...work, NAMED_TOP, '', ...box(BOTTOM)].join('\n')
+    expect(isRateLimited(pane, [], TAIL)).toBe(false)
   })
 })

@@ -111,6 +111,15 @@ const CHROME_LINE: RegExp[] = [
 // A live working footer ("✻ Cogitating… (esc to interrupt)") matches the spinner glyph
 // pattern above, so it must be excluded explicitly — it is live content, never furniture.
 const isChromeLine = (l: string): boolean => !isWorkingLine(l) && CHROME_LINE.some((r) => r.test(l))
+// 2.1.3-beta.31 lane L16g (aicc_planning #544 part 2): the input box's top border that
+// names the session's agent (Claude Code 2.1.332 started with --agent; the screen
+// reading's own rule, TOP_BORDER_ROW_RE) is furniture as a plain rule is, but only as
+// the box's top: right above the prompt row (LIVE_PROMPT_ROW). A row of that shape
+// anywhere else, a name in the bottom border included, is content as before. Until
+// then the window on such a tab ended at the box's top border, and a task list under
+// a live banner or the working footer pushed it out of the window.
+const isChromeRow = (lines: readonly string[], i: number): boolean =>
+  isChromeLine(lines[i]) || (TOP_BORDER_ROW_RE.test(lines[i]) && i + 1 < lines.length && LIVE_PROMPT_ROW.test(lines[i + 1]))
 
 export interface LineRange {
   start: number
@@ -126,7 +135,7 @@ export interface LineRange {
 // past a tall widget is stale scrollback, not a live error.
 export function contentTailRange(lines: string[], n: number, maxRaw = Infinity): LineRange {
   let end = lines.length
-  while (end > 0 && isChromeLine(lines[end - 1])) end--
+  while (end > 0 && isChromeRow(lines, end - 1)) end--
   const start = Math.max(0, end - n, lines.length - maxRaw)
   return { start, end }
 }
@@ -305,7 +314,7 @@ export function isRateLimited(text: string, customPatterns: Array<string | RegEx
     // "usage limit" LIMIT match but no reset time, and would otherwise false-fire a retry.
     if (
       companionIdx !== -1 &&
-      all.slice(companionIdx + 1).every(isChromeLine) &&
+      all.slice(companionIdx + 1).every((_, k) => isChromeRow(all, companionIdx + 1 + k)) &&
       hasNearbyMatch(all, companionIdx, RESET_PATTERNS, fullMask)
     ) {
       return true
