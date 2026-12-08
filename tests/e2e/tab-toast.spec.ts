@@ -9,145 +9,149 @@
  *
  * jsdom lays nothing out (tests/unit/renderer/tab-toast.test.tsx pins the
  * structure and the stylesheet's rules), so this measures it here, in the
- * real app with its real stylesheet, with a probe built from the classes the
- * toast and the strip draw with (as session-strip-1280.spec.ts does): the
- * terminal, the toast's anchor, the strip (STRIP_CLASS) and the command row,
- * in a column as App draws them. The terminal, the strip and the command row
- * are measured before a toast, while it is up and after it went: none of
- * them moves. The old in-flow bar (PasteHint at b8abe4691, between the strip
- * and the command row) is measured first in the same column and must move
- * the strip, so a pass can never come from a measurement that cannot fail.
+ * built app with its real stylesheet, on the REAL toast (components/
+ * TabToast.tsx) raised by real notices (recheck MAJOR 1):
  *
- * It also saves the shots the review compares with the mockup's states: an
- * info toast ("Image paste not available here"), Disconnected with Reconnect
- * and no More (as the mockup draws it), and a canvas decision not delivered
- * with Send again, More and the needs-you icon's beat, to TAB_TOAST_E2E_OUT
- * (default test-results/tab-toast).
+ * - Two Claude Code tabs are restored from a seeded session list, each on a
+ *   stand-in for the CLI first on the app's PATH (as window-motion.spec.ts
+ *   does), so the column App draws is the real one: the tab's terminal, the
+ *   toast's anchor, the status line (STRIP_CLASS) and the command row.
+ * - The old in-flow bar (PasteHint at b8abe4691, the first row of the command
+ *   bar) is put into that real command bar first, and must move the strip
+ *   and shorten the terminal, so a pass can never come from a measurement
+ *   that cannot fail. It is taken out again before the toast is raised.
+ * - An info toast: a right-click into the terminal with an empty clipboard
+ *   pastes nothing, and the terminal says so ("Nothing to paste", "no text
+ *   copied"), through the right-click's paste or its menu's Paste. The
+ *   terminal, the strip and the command row are measured before it, while it
+ *   is up and after it went (its own 5 s): none of them moves.
+ * - A canvas decision not delivered: the app's decision record is seeded
+ *   with a review for the second tab, which the app's start reads back as
+ *   not delivered (the app restarted); shown, that tab's toast says "Review 1
+ *   not delivered" with Send again and More, and its needs-you icon beats.
+ *   Its column is measured against the first tab's.
+ * - Motion off: the same info toast is in place at once, no rise.
  *
- * Review fix round 1: no Browser pane case here. A native pane (a
- * WebContentsView) is not in the page's DOM and not in its screenshots, so
- * nothing here can see it paint over the toast; what it is told is pinned
- * where it is decided, the bounds sent to main while a toast is up
- * (tests/unit/renderer/webview-pane-toast-band.test.tsx). This spec is not
- * in CI yet: .github/workflows/ci.yml is lane L11's file, and the wiring is
- * handed over to it (the lane's fragment, CONTEXT.d).
+ * Disconnected cannot be raised by a real notice here: it needs a terminal
+ * held by the session helper that is lost twice within a minute, which this
+ * runner has no helper for. Its shot is drawn by a probe from the classes the
+ * toast draws with, over the app (terminalview-held-terminal-lost.test.tsx
+ * draws its giver through the real toast).
+ *
+ * Each measurement is printed as one `[tab-toast]` line and kept in
+ * tab-toast-readings.json; the shots tab-toast-info.png, tab-toast-review.png
+ * and tab-toast-disconnected.png go to TAB_TOAST_E2E_OUT (default
+ * test-results/tab-toast). A native pane (a WebContentsView) is not in the
+ * page's DOM or its shots, so what it is told is pinned where it is decided
+ * (tests/unit/renderer/webview-pane-toast-band.test.tsx).
+ *
+ * It runs on CI as a step of the dispatched Snap e2e job (ci.yml, the Windows
+ * runner); no pull request or push runs it.
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { test, expect } from '@playwright/test'
-import { launchIsolatedApp, closeIsolatedApp, IsolatedApp } from './helpers/electron-app'
+import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
 import { STRIP_CLASS } from '../../src/renderer/components/session-strip-layout'
 
 const OUT = process.env.TAB_TOAST_E2E_OUT ?? path.resolve(__dirname, '../../test-results/tab-toast')
 /** The toast's rise and fall, and some to spare. */
 const SETTLE_MS = 400
+const TAB_1 = 'toast-e2e-1'
+const TAB_2 = 'toast-e2e-2'
+/** The seeded decision: review R1 of a canvas, for the second tab. */
+const CANVAS = 'toaste2ecanvas'
+const REVIEW_LINE = `Review R1 · 2 notes · canvas ${CANVAS}`
 
-let ctx: IsolatedApp
-let page: IsolatedApp['page']
+let ctx: IsolatedApp | undefined
+const readings: Record<string, unknown> = {}
 
-test.beforeAll(async () => {
+function record(key: string, value: unknown): void {
+  readings[key] = value
+  console.log(`[tab-toast] ${key} ${JSON.stringify(value)}`)
   fs.mkdirSync(OUT, { recursive: true })
-  ctx = await launchIsolatedApp()
-  page = ctx.page
-  await page.setViewportSize({ width: 1280, height: 768 }).catch(() => {})
-})
+  fs.writeFileSync(path.join(OUT, 'tab-toast-readings.json'), JSON.stringify(readings, null, 2))
+}
 
-test.afterAll(async () => {
-  await closeIsolatedApp(ctx)
-})
+// ── The stand-in for the CLI ────────────────────────────────────────────────
+
+function standInScript(): string {
+  return [
+    'const argv = process.argv.slice(2)',
+    "if (argv.includes('--version') || argv.includes('-v')) { process.stdout.write('2.1.332 (Claude Code)' + String.fromCharCode(10)); process.exit(0) }",
+    // A check the app runs through pipes (not a tab): answer nothing.
+    'if (!process.stdin.isTTY) process.exit(0)',
+    "process.stdout.write('Tab toast stand-in: ready' + String.fromCharCode(13, 10))",
+    'if (process.stdin.setRawMode) process.stdin.setRawMode(true)',
+    "process.stdin.setEncoding('utf8')",
+    "process.stdin.on('data', (c) => { if (c.includes(String.fromCharCode(3))) process.exit(0) })",
+    "process.stdin.on('end', () => process.exit(0))",
+    'setInterval(() => {}, 60000)',
+    '',
+  ].join('\n')
+}
+
+/** Writes the stand-in into `dir` behind npm's cmd shim; answers the folder
+ *  to put first on PATH. */
+function installStandIn(dir: string): string {
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, 'stand-in.js'), standInScript())
+  fs.writeFileSync(path.join(dir, 'claude.cmd'), [
+    '@ECHO off', 'GOTO start', ':find_dp0', 'SET dp0=%~dp0', 'EXIT /b', ':start', 'SETLOCAL', 'CALL :find_dp0',
+    `SET "_prog=${process.execPath}"`,
+    'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%stand-in.js" %*', '',
+  ].join('\r\n'))
+  return dir
+}
+
+/** Two Claude Code tabs to restore, the first one shown, and the decision
+ *  record holding one review for the second (main/index.ts reads it back at
+ *  its start: canvas/decision-inbox.ts load, ended, `app-restarted`). */
+function seed(dataDir: string): void {
+  const work = path.join(dataDir, 'work')
+  fs.mkdirSync(work, { recursive: true })
+  const sessions = [TAB_1, TAB_2].map((id, i) => ({
+    id, label: `Toast ${i + 1}`, workingDirectory: work, color: i === 0 ? '#89b4fa' : '#a6e3a1', sessionType: 'local', provider: 'claude',
+  }))
+  const config = path.join(dataDir, 'resources', 'CONFIG')
+  fs.mkdirSync(config, { recursive: true })
+  fs.writeFileSync(path.join(config, 'session-state.json'), JSON.stringify({ sessions, activeSessionId: TAB_1, savedAt: Date.now() }, null, 2))
+  const canvas = path.join(dataDir, 'resources', 'canvas')
+  fs.mkdirSync(canvas, { recursive: true })
+  fs.writeFileSync(path.join(canvas, 'decision-inbox.json'), JSON.stringify({
+    v: 1,
+    items: [{ key: `${CANVAS}:R1`, sessionId: TAB_2, line: REVIEW_LINE, canvasId: CANVAS, place: 'app', state: 'waiting', offers: 0 }],
+  }))
+}
+
+// ── Measuring the real column ───────────────────────────────────────────────
 
 type Box = { x: number; y: number; width: number; height: number }
 type Boxes = { term: Box; strip: Box; row: Box }
 
-interface Notice { tone: 'info' | 'ok' | 'needs' | 'error'; icon?: 'off'; text: string; hint?: string; act?: string; more?: boolean }
+const page = () => ctx!.page
+const toastOpen = () => page().locator('[data-testid="tab-toast"][data-open]')
 
-/** The probe: the column App draws below the tab row, with the toast as
- *  TabToast draws it (closed until `open`). */
-async function mountProbe(notice: Notice, strip: string): Promise<void> {
-  await page.evaluate(({ notice, strip }) => {
-    document.getElementById('tab-toast-probe')?.remove()
-    const col = document.createElement('div')
-    col.id = 'tab-toast-probe'
-    col.setAttribute('data-probe', 'col')
-    Object.assign(col.style, { position: 'fixed', left: '0', top: '0', width: '1024px', height: '360px', display: 'flex', flexDirection: 'column', zIndex: '2147483000', background: 'var(--surface-sunken)' })
-    const term = document.createElement('div')
-    term.setAttribute('data-probe', 'term')
-    Object.assign(term.style, { flex: '1 1 auto', minHeight: '0', background: 'var(--surface-sunken)', fontFamily: "'JetBrains Mono', monospace", fontSize: '13px', color: 'var(--text-secondary)', padding: '8px 12px' })
-    term.textContent = '> claude'
-    const anchor = document.createElement('div')
-    anchor.className = 'tab-toast-anchor'
-    anchor.setAttribute('data-probe', 'anchor')
-    const clip = document.createElement('div')
-    clip.className = 'tab-toast-clip'
-    const toast = document.createElement('div')
-    toast.className = 'tab-toast'
-    toast.setAttribute('role', 'status')
-    toast.setAttribute('data-tone', notice.tone)
-    toast.setAttribute('data-probe', 'toast')
-    const ns = 'http://www.w3.org/2000/svg'
-    const icon = document.createElementNS(ns, 'svg')
-    icon.setAttribute('class', notice.tone === 'needs' ? 'tab-toast-ico tab-toast-beat' : 'tab-toast-ico')
-    icon.setAttribute('fill', 'none')
-    icon.setAttribute('stroke', 'currentColor')
-    icon.setAttribute('stroke-linecap', 'round')
-    const paths: string[] = notice.icon === 'off' ? ['M1.5 12h5M17.5 12h5M9 9l6 6M15 9l-6 6'] : ['M8 7.4v3.6M8 5h.01']
-    icon.setAttribute('viewBox', notice.icon === 'off' ? '0 0 24 24' : '0 0 16 16')
-    icon.setAttribute('stroke-width', notice.icon === 'off' ? '2.5' : '1.5')
-    if (notice.icon !== 'off') { const c = document.createElementNS(ns, 'circle'); c.setAttribute('cx', '8'); c.setAttribute('cy', '8'); c.setAttribute('r', '6.4'); icon.appendChild(c) }
-    for (const d of paths) { const p = document.createElementNS(ns, 'path'); p.setAttribute('d', d); icon.appendChild(p) }
-    const inner = document.createElement('span')
-    inner.className = 'tab-toast-in'
-    const t = document.createElement('span')
-    t.className = 'tab-toast-t'
-    t.textContent = notice.text
-    inner.append(icon, t)
-    if (notice.hint) { const h = document.createElement('span'); h.className = 'tab-toast-h'; h.textContent = notice.hint; inner.appendChild(h) }
-    if (notice.act || notice.more) {
-      const cap = document.createElement('span')
-      cap.className = 'tab-toast-cap'
-      if (notice.act) { const b = document.createElement('button'); b.className = 'tab-toast-act'; b.textContent = notice.act; cap.appendChild(b) }
-      if (notice.more) {
-        const m = document.createElement('button')
-        m.className = 'tab-toast-more'
-        m.setAttribute('aria-label', 'More')
-        const dots = document.createElementNS(ns, 'svg')
-        dots.setAttribute('viewBox', '0 0 16 16')
-        dots.setAttribute('fill', 'currentColor')
-        for (const cx of ['3.2', '8', '12.8']) { const c = document.createElementNS(ns, 'circle'); c.setAttribute('cx', cx); c.setAttribute('cy', '8'); c.setAttribute('r', '1.4'); dots.appendChild(c) }
-        m.appendChild(dots)
-        cap.appendChild(m)
-      }
-      inner.appendChild(cap)
+/** The shown tab's terminal, its status line (the toast anchor's next
+ *  sibling, drawn with STRIP_CLASS) and the command row, as laid out now. */
+async function boxes(sessionId: string): Promise<Boxes> {
+  const got = await page().evaluate((id) => {
+    const box = (el: Element | null | undefined) => {
+      if (!el) return null
+      const r = el.getBoundingClientRect()
+      return { x: Math.round(r.x * 10) / 10, y: Math.round(r.y * 10) / 10, width: Math.round(r.width * 10) / 10, height: Math.round(r.height * 10) / 10 }
     }
-    toast.appendChild(inner)
-    clip.appendChild(toast)
-    anchor.appendChild(clip)
-    const band = document.createElement('div')
-    band.className = strip
-    band.setAttribute('data-probe', 'strip')
-    Object.assign(band.style, { background: 'var(--surface-raised)', color: 'var(--text-on-chrome)', borderColor: 'var(--border-subtle)' })
-    band.textContent = 'Opus 5.5   42%   5h 31%   Weekly 12%'
-    const row = document.createElement('div')
-    row.setAttribute('data-probe', 'row')
-    Object.assign(row.style, { height: '38px', flex: 'none', background: 'var(--surface-chrome)', borderTop: '1px solid var(--border-subtle)' })
-    col.append(term, anchor, band, row)
-    document.body.appendChild(col)
-  }, { notice, strip })
-  await page.waitForTimeout(100)
-}
-
-async function boxes(): Promise<Boxes> {
-  const of = async (name: string) => (await page.locator(`[data-probe="${name}"]`).boundingBox())!
-  return { term: await of('term'), strip: await of('strip'), row: await of('row') }
-}
-
-async function setOpen(open: boolean): Promise<void> {
-  await page.evaluate((open) => {
-    const toast = document.querySelector('[data-probe="toast"]')!
-    if (open) toast.setAttribute('data-open', '')
-    else toast.removeAttribute('data-open')
-  }, open)
-  await page.waitForTimeout(SETTLE_MS)
+    const anchor = document.querySelector('[data-testid="tab-toast-anchor"]')
+    return {
+      term: box(document.querySelector(`[data-terminal-session="${id}"]`)),
+      strip: box(anchor?.nextElementSibling),
+      stripClass: anchor?.nextElementSibling?.className ?? null,
+      row: box(document.querySelector('[data-testid="command-bar"]')),
+    }
+  }, sessionId)
+  expect(got.stripClass, 'the anchor sits right above the status line').toBe(STRIP_CLASS)
+  expect(got.term && got.strip && got.row, JSON.stringify(got)).toBeTruthy()
+  return { term: got.term!, strip: got.strip!, row: got.row! }
 }
 
 const same = (a: Boxes, b: Boxes) => {
@@ -156,85 +160,234 @@ const same = (a: Boxes, b: Boxes) => {
   }
 }
 
-test('the old in-flow bar moved the strip up: the measurement can fail', async () => {
-  await mountProbe({ tone: 'info', text: 'Image paste not available here' }, STRIP_CLASS)
-  const before = await boxes()
-  // PasteHint at b8abe4691: a row of its own in the page between the strip
-  // and the command row.
-  await page.evaluate(() => {
-    const bar = document.createElement('div')
-    bar.setAttribute('role', 'status')
-    Object.assign(bar.style, { padding: '4px 8px', fontSize: '11px', display: 'flex', alignItems: 'center', gap: '6px', borderTop: '1px solid var(--border-subtle)', background: 'var(--surface-chrome)' })
-    bar.textContent = 'Image paste into this session is not available yet.'
-    const row = document.querySelector('[data-probe="row"]')!
-    row.parentElement!.insertBefore(bar, row)
+/** The toast as laid out now. */
+async function toastBox(): Promise<Box> {
+  return (await page().locator('[data-testid="tab-toast"]').boundingBox())!
+}
+
+/** A shot of the column's foot: the terminal's last lines, the toast, the
+ *  status line and the command row. */
+async function shot(b: Boxes, file: string): Promise<void> {
+  const top = Math.max(0, b.strip.y - 140)
+  await page().screenshot({ path: path.join(OUT, file), clip: { x: b.strip.x, y: top, width: Math.min(b.strip.width, 900), height: b.row.y + b.row.height - top } })
+}
+
+async function showTab(id: string): Promise<void> {
+  await page().locator(`[data-session-id="${id}"]`).click()
+  await expect(page().locator(`[data-terminal-session="${id}"]`)).toBeVisible({ timeout: 15_000 })
+  await page().waitForTimeout(SETTLE_MS)
+}
+
+/** A real notice: a right-click into the terminal with an empty clipboard
+ *  pastes nothing, and the terminal says so (TerminalView's right-click
+ *  paste, or its menu's Paste where the right-click opens the menu). */
+async function raiseNothingToPaste(id: string): Promise<void> {
+  await ctx!.app.evaluate(({ clipboard }) => clipboard.clear())
+  await page().locator(`[data-terminal-session="${id}"]`).click({ button: 'right' })
+  // The menu's Paste item (TerminalContextMenu: "Paste" and its key).
+  const paste = page().locator('button').filter({ has: page().getByText('Paste', { exact: true }) })
+  await expect(toastOpen().or(paste).first()).toBeVisible({ timeout: 15_000 })
+  if (await toastOpen().count() === 0) await paste.first().click()
+  // The pointer off the terminal's foot: on the toast it would hold its time.
+  await page().mouse.move(5, 5)
+  await expect(toastOpen()).toHaveCount(1, { timeout: 15_000 })
+  await expect(page().getByTestId('tab-toast-text')).toHaveText('Nothing to paste')
+}
+
+test.describe('A tab\'s notice is its toast (planning #553)', () => {
+  test.describe.configure({ mode: 'serial' })
+  test.skip(process.platform !== 'win32', 'the dispatched Snap e2e job runs it on the Windows runner (the stand-in is a cmd shim)')
+
+  test.beforeAll(async () => {
+    test.setTimeout(150_000)
+    fs.mkdirSync(OUT, { recursive: true })
+    ctx = await launchIsolatedApp({
+      seedExtra: seed,
+      env: (dataDir) => {
+        const bin = installStandIn(path.join(dataDir, 'stand-in'))
+        return { PATH: [bin, process.env.PATH ?? ''].join(path.delimiter) }
+      },
+    })
+    // The window on the primary display, shown, so it is laid out and drawn.
+    const area = await ctx.app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
+    const win = await ctx.app.browserWindow(ctx.page)
+    await win.evaluate((w, b) => { w.setBounds(b); w.show() }, { x: area.x, y: area.y, width: Math.min(1280, area.width), height: Math.min(720, area.height) })
+    const prompt = ctx.page.getByRole('dialog', { name: /Resume previous sessions/i })
+    await expect(prompt).toBeVisible({ timeout: 30_000 })
+    await prompt.getByRole('button', { name: 'Resume' }).click()
+    await ctx.page.locator('[data-testid="panel-tab-running"]').click()
+    for (const id of [TAB_1, TAB_2]) await expect(ctx.page.locator(`[data-session-id="${id}"]`)).toHaveCount(1, { timeout: 45_000 })
+    // The first tab shown, started, with no notice up.
+    await showTab(TAB_1)
+    await expect(ctx.page.locator(`[data-terminal-session="${TAB_1}"] .xterm`)).toHaveCount(1, { timeout: 30_000 })
+    await ctx.page.waitForTimeout(3000)
+    await expect(toastOpen()).toHaveCount(0, { timeout: 15_000 })
   })
-  await page.waitForTimeout(100)
-  const withBar = await boxes()
-  expect(before.strip.y - withBar.strip.y).toBeGreaterThan(10)
-  expect(before.term.height - withBar.term.height).toBeGreaterThan(10)
-})
 
-test('a toast moves nothing: the terminal, the strip and the command row stay where they were', async () => {
-  await mountProbe({ tone: 'info', text: 'Image paste not available here' }, STRIP_CLASS)
-  const before = await boxes()
-  await setOpen(true)
-  const during = await boxes()
-  same(before, during)
-  // It rises out of the strip's top-left corner: its left edge is the
-  // strip's, its foot overlaps the strip's top edge by its border, and it
-  // stands one row (29 px) above it, over the terminal's foot.
-  const toast = (await page.locator('[data-probe="toast"]').boundingBox())!
-  expect(Math.abs(toast.x - during.strip.x)).toBeLessThan(0.5)
-  expect(Math.abs(toast.y + toast.height - (during.strip.y + 1))).toBeLessThan(0.5)
-  expect(Math.abs(toast.height - 29)).toBeLessThan(0.5)
-  expect(toast.width).toBeLessThan(during.strip.width / 2)
-  expect(await page.locator('[data-probe="toast"]').evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
-  await page.locator('[data-probe="col"]').screenshot({ path: path.join(OUT, 'tab-toast-info.png') })
-  await setOpen(false)
-  same(before, await boxes())
-  // Back in the line: nothing of it shows above the strip.
-  expect(await page.locator('[data-probe="toast"]').evaluate((el) => getComputedStyle(el).visibility)).toBe('hidden')
-})
-
-test('Disconnected with Reconnect: the same lip, its action alone in the capsule (no More, as the mockup draws it); nothing moves', async () => {
-  await mountProbe({ tone: 'error', icon: 'off', text: 'Disconnected', act: 'Reconnect' }, STRIP_CLASS)
-  const before = await boxes()
-  await setOpen(true)
-  same(before, await boxes())
-  const cap = (await page.locator('.tab-toast-cap').boundingBox())!
-  const toast = (await page.locator('[data-probe="toast"]').boundingBox())!
-  expect(cap.x + cap.width).toBeLessThanOrEqual(toast.x + toast.width)
-  expect(Math.abs(cap.height - 20)).toBeLessThan(0.5)
-  expect(await page.locator('.tab-toast-more').count()).toBe(0)
-  await page.locator('[data-probe="col"]').screenshot({ path: path.join(OUT, 'tab-toast-disconnected.png') })
-})
-
-test('a canvas decision not delivered: Send again and More in one capsule, the needs-you icon beats; nothing moves', async () => {
-  await mountProbe({ tone: 'needs', text: 'Review 1 not delivered', hint: 'agent busy', act: 'Send again', more: true }, STRIP_CLASS)
-  const before = await boxes()
-  await setOpen(true)
-  same(before, await boxes())
-  const cap = (await page.locator('.tab-toast-cap').boundingBox())!
-  const toast = (await page.locator('[data-probe="toast"]').boundingBox())!
-  expect(cap.x + cap.width).toBeLessThanOrEqual(toast.x + toast.width)
-  expect(await page.locator('.tab-toast-more').count()).toBe(1)
-  const beat = await page.locator('[data-probe="toast"] .tab-toast-ico').evaluate((el) => {
-    const s = getComputedStyle(el)
-    return { name: s.animationName, count: s.animationIterationCount }
+  test.afterAll(async () => {
+    await closeIsolatedApp(ctx)
+    ctx = undefined
   })
-  expect(beat).toEqual({ name: 'tab-toast-beat', count: '3' })
-  await page.locator('[data-probe="col"]').screenshot({ path: path.join(OUT, 'tab-toast-review.png') })
-})
 
-test('motion off: no rise, it is in place at once', async () => {
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  try {
-    await mountProbe({ tone: 'info', text: 'Image paste not available here' }, STRIP_CLASS)
-    const toast = page.locator('[data-probe="toast"]')
-    expect(await toast.evaluate((el) => getComputedStyle(el).transform)).toBe('none')
-    expect(await toast.evaluate((el) => getComputedStyle(el).transitionDuration.split(',').every((d) => parseFloat(d) === 0))).toBe(true)
-  } finally {
-    await page.emulateMedia({ reducedMotion: 'no-preference' })
-  }
+  test('the old in-flow bar, put into the real command bar, moved the strip up: the measurement can fail', async () => {
+    const before = await boxes(TAB_1)
+    // PasteHint at b8abe4691: the command bar's first row, a row of its own
+    // between the status line and the command row.
+    await page().evaluate(() => {
+      const bar = document.createElement('div')
+      bar.id = 'tab-toast-old-bar'
+      bar.setAttribute('role', 'status')
+      Object.assign(bar.style, { padding: '4px 8px', fontSize: '11px', display: 'flex', alignItems: 'center', gap: '6px', borderTop: '1px solid var(--border-subtle)', background: 'var(--surface-chrome)' })
+      bar.textContent = 'Image paste into this session is not available yet.'
+      const row = document.querySelector('[data-testid="command-bar"]')!
+      row.insertBefore(bar, row.firstChild)
+    })
+    await page().waitForTimeout(150)
+    const withBar = await boxes(TAB_1)
+    await page().evaluate(() => document.getElementById('tab-toast-old-bar')?.remove())
+    await page().waitForTimeout(150)
+    record('old-bar', { before, withBar, stripUp: Math.round((before.strip.y - withBar.strip.y) * 10) / 10, termShorter: Math.round((before.term.height - withBar.term.height) * 10) / 10 })
+    expect(before.strip.y - withBar.strip.y).toBeGreaterThan(10)
+    expect(before.term.height - withBar.term.height).toBeGreaterThan(10)
+    same(before, await boxes(TAB_1))
+  })
+
+  test('a real toast moves nothing: the terminal, the strip and the command row stay where they were, before, during and after', async () => {
+    test.setTimeout(60_000)
+    const before = await boxes(TAB_1)
+    await raiseNothingToPaste(TAB_1)
+    await expect(page().locator('[data-testid="tab-toast"] .tab-toast-h')).toHaveText('no text copied')
+    await page().waitForTimeout(SETTLE_MS)
+    const during = await boxes(TAB_1)
+    const toast = await toastBox()
+    record('info', { before, during, toast })
+    same(before, during)
+    // It rises out of the strip's top-left corner: its left edge is the
+    // strip's, its foot overlaps the strip's top edge by its border, and it
+    // stands one row (29 px) above it, over the terminal's foot.
+    expect(Math.abs(toast.x - during.strip.x)).toBeLessThan(0.5)
+    expect(Math.abs(toast.y + toast.height - (during.strip.y + 1))).toBeLessThan(0.5)
+    expect(Math.abs(toast.height - 29)).toBeLessThan(0.5)
+    expect(toast.width).toBeLessThan(during.strip.width / 2)
+    expect(await page().locator('[data-testid="tab-toast"]').evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
+    await shot(during, 'tab-toast-info.png')
+    // Its own time (5 s), then back into the line.
+    await expect(toastOpen()).toHaveCount(0, { timeout: 15_000 })
+    await page().waitForTimeout(SETTLE_MS)
+    const after = await boxes(TAB_1)
+    record('info-after', { after })
+    same(before, after)
+    expect(await page().locator('[data-testid="tab-toast"]').evaluate((el) => getComputedStyle(el).visibility)).toBe('hidden')
+  })
+
+  test('motion off: the real toast is in place at once, no rise', async () => {
+    test.setTimeout(60_000)
+    await page().emulateMedia({ reducedMotion: 'reduce' })
+    try {
+      const before = await boxes(TAB_1)
+      await raiseNothingToPaste(TAB_1)
+      const toast = page().locator('[data-testid="tab-toast"]')
+      const motion = await toast.evaluate((el) => {
+        const s = getComputedStyle(el)
+        return { transform: s.transform, durations: s.transitionDuration }
+      })
+      record('motion-off', motion)
+      expect(motion.transform).toBe('none')
+      expect(motion.durations.split(',').every((d) => parseFloat(d) === 0)).toBe(true)
+      same(before, await boxes(TAB_1))
+      await expect(toastOpen()).toHaveCount(0, { timeout: 15_000 })
+    } finally {
+      await page().emulateMedia({ reducedMotion: 'no-preference' })
+    }
+  })
+
+  test('a canvas decision not delivered: the second tab\'s real toast, Send again and More in one capsule, the needs-you icon beats; its column is the first tab\'s', async () => {
+    const first = await boxes(TAB_1)
+    await showTab(TAB_2)
+    await expect(toastOpen()).toHaveCount(1, { timeout: 15_000 })
+    await expect(page().getByTestId('tab-toast-text')).toHaveText('Review 1 not delivered')
+    await expect(page().locator('[data-testid="tab-toast"] .tab-toast-h')).toHaveText('app restarted')
+    await expect(page().getByTestId('tab-toast-action')).toHaveText('Send again')
+    await expect(page().getByTestId('tab-toast-more')).toHaveCount(1)
+    await page().waitForTimeout(SETTLE_MS)
+    const during = await boxes(TAB_2)
+    const toast = await toastBox()
+    const cap = (await page().getByTestId('tab-toast-actions').boundingBox())!
+    const beat = await page().locator('[data-testid="tab-toast"] .tab-toast-ico').evaluate((el) => {
+      const s = getComputedStyle(el)
+      return { beats: el.classList.contains('tab-toast-beat'), name: s.animationName, count: s.animationIterationCount, window: document.documentElement.getAttribute('data-window-motion') }
+    })
+    record('review', { first, during, toast, cap, beat })
+    // The same column as the first tab's: the status line and the command
+    // row where they were, the terminal ending where it ended.
+    for (const k of ['strip', 'row'] as const) {
+      for (const d of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(first[k][d] - during[k][d]), `${k}.${d}`).toBeLessThan(0.5)
+    }
+    expect(Math.abs(first.term.y + first.term.height - (during.term.y + during.term.height))).toBeLessThan(0.5)
+    expect(cap.x + cap.width).toBeLessThanOrEqual(toast.x + toast.width)
+    expect(Math.abs(cap.height - 20)).toBeLessThan(0.5)
+    expect(Math.abs(toast.y + toast.height - (during.strip.y + 1))).toBeLessThan(0.5)
+    // It beats three times; a window without focus stills it (styles.css,
+    // the window's unfocused rule), so that is read too.
+    expect(beat.beats).toBe(true)
+    expect({ name: beat.name, count: beat.count }).toEqual(beat.window === 'unfocused' ? { name: 'none', count: '1' } : { name: 'tab-toast-beat', count: '3' })
+    await shot(during, 'tab-toast-review.png')
+  })
+
+  test('Disconnected with Reconnect (drawn by a probe: no helper here to lose a terminal): the same lip, its action alone in the capsule, no More', async () => {
+    const b = await boxes(TAB_2)
+    // Over the real column, at the real anchor's place: a toast drawn with
+    // the classes TabToast draws Disconnected with.
+    await page().evaluate((strip) => {
+      const anchor = document.createElement('div')
+      anchor.className = 'tab-toast-anchor'
+      anchor.id = 'tab-toast-probe'
+      Object.assign(anchor.style, { position: 'fixed', left: `${strip.x}px`, top: `${strip.y}px`, width: `${strip.width}px`, zIndex: '2147483000' })
+      const clip = document.createElement('div')
+      clip.className = 'tab-toast-clip'
+      const toast = document.createElement('div')
+      toast.className = 'tab-toast'
+      toast.setAttribute('data-tone', 'error')
+      toast.setAttribute('data-open', '')
+      toast.setAttribute('data-probe', 'toast')
+      const ns = 'http://www.w3.org/2000/svg'
+      const icon = document.createElementNS(ns, 'svg')
+      icon.setAttribute('class', 'tab-toast-ico')
+      icon.setAttribute('viewBox', '0 0 24 24')
+      icon.setAttribute('fill', 'none')
+      icon.setAttribute('stroke', 'currentColor')
+      icon.setAttribute('stroke-width', '2.5')
+      icon.setAttribute('stroke-linecap', 'round')
+      const p = document.createElementNS(ns, 'path')
+      p.setAttribute('d', 'M1.5 12h5M17.5 12h5M9 9l6 6M15 9l-6 6')
+      icon.appendChild(p)
+      const inner = document.createElement('span')
+      inner.className = 'tab-toast-in'
+      const t = document.createElement('span')
+      t.className = 'tab-toast-t'
+      t.textContent = 'Disconnected'
+      const cap = document.createElement('span')
+      cap.className = 'tab-toast-cap'
+      const act = document.createElement('button')
+      act.className = 'tab-toast-act'
+      act.textContent = 'Reconnect'
+      cap.appendChild(act)
+      inner.append(icon, t, cap)
+      toast.appendChild(inner)
+      clip.appendChild(toast)
+      anchor.appendChild(clip)
+      document.body.appendChild(anchor)
+    }, b.strip)
+    await page().waitForTimeout(SETTLE_MS)
+    const probe = page().locator('[data-probe="toast"]')
+    const toast = (await probe.boundingBox())!
+    const cap = (await probe.locator('.tab-toast-cap').boundingBox())!
+    record('disconnected-probe', { toast, cap })
+    expect(cap.x + cap.width).toBeLessThanOrEqual(toast.x + toast.width)
+    expect(Math.abs(cap.height - 20)).toBeLessThan(0.5)
+    expect(await probe.locator('.tab-toast-more').count()).toBe(0)
+    await page().locator('[data-testid="tab-toast"]').evaluate((el) => { el.style.visibility = 'hidden' })
+    await shot(b, 'tab-toast-disconnected.png')
+    await page().evaluate(() => document.getElementById('tab-toast-probe')?.remove())
+  })
 })
