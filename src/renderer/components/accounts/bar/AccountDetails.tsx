@@ -49,7 +49,9 @@ import type { AccountsPageActions, AccountsPageData, ActionResult, HoldingTab, M
 import { CliLayer, TONE_COLOUR, WebLayer, type SignInLayersProps } from '../SignInLayers'
 import { FormRow, MUTED, PlanPill } from '../usage-parts'
 import { UsageCell, usageAside, usageMoreRows } from '../UsageCell'
-import { ALWAYS_ACTIVE, DID_NOT_WORK, DROPS_TO_FREE, DROPS_TO_FREE_LABEL, NAME_PLACEHOLDER, NONE, THROWAWAY_ACCOUNT, THIS_COMPUTER } from '../words'
+import {
+  ALWAYS_ACTIVE, DID_NOT_WORK, DROPS_TO_FREE, DROPS_TO_FREE_LABEL, IN_USE_BY, inUseTitle, NAME_PLACEHOLDER, NONE, removeAsk, THROWAWAY_ACCOUNT, THIS_COMPUTER,
+} from '../words'
 import { MachinesRow } from './MachinesRow'
 
 /** What the bar changed, for the line to show before main answers. */
@@ -64,6 +66,9 @@ export interface LineEdit {
 /** A change's answer, shown in the section whose control made it. */
 export interface LineMessage {
   text: string
+  /** The whole sentence, as the line's hover, where `text` is a state's
+   *  few words (review F3). */
+  title?: string
   /** A refusal or failure (red), or a quiet answer (a check's result). */
   tone: 'danger' | 'muted'
   where: 'account' | 'sign-in'
@@ -137,12 +142,13 @@ function MessageLine({ message, onGoTo }: { message: LineMessage; onGoTo: (sessi
       className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0 py-1 text-[12px] leading-5"
       data-testid="accounts-row-message"
     >
-      <span className="basis-full" style={{ color: colour }} data-testid="accounts-row-message-text">{noBreakHyphens(message.text)}</span>
+      <span className="basis-full min-w-0 truncate" style={{ color: colour }} title={message.title ?? message.text} data-testid="accounts-row-message-text">{noBreakHyphens(message.text)}</span>
       {message.sessions?.map((s) => (
         <LineButton key={s.id} onClick={() => onGoTo(s.id)} testId={`accounts-go-to-${s.id}`}>{`Go to ${s.title}`}</LineButton>
       ))}
       {!!message.more && <span style={{ color: colour }} data-testid="accounts-row-message-more">{`and ${message.more} more`}</span>}
-      {message.detail && <span className="basis-full" style={{ color: colour }} data-testid="accounts-row-message-detail">{noBreakHyphens(message.detail)}</span>}
+      {/* Main's own words: data (D57), one cut line, whole in its hover. */}
+      {message.detail && <span className="basis-full min-w-0 truncate" style={{ color: colour }} title={message.detail} data-reason="" data-testid="accounts-row-message-detail">{noBreakHyphens(message.detail)}</span>}
     </div>
   )
 }
@@ -237,11 +243,11 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
       const checked = r.checked && reg
         ? { checked: { answer: r.checked, authState: reg.lastKnownAuthState, operationalState: reg.operationalState, lifecycle: reg.lifecycle } }
         : {}
-      setMessage(r.note ? { text: r.note, tone: 'muted', where, ...checked } : null)
+      setMessage(r.note ? { text: r.note, ...(r.title ? { title: r.title } : {}), tone: 'muted', where, ...checked } : null)
       return
     }
     if (verb && r.sessions?.length) {
-      setMessage({ text: `${item.name} can’t be ${verb} while these use it:`, tone: 'danger', where, sessions: r.sessions, ...(r.more ? { more: r.more } : {}), ...(r.messageToo ? { detail: r.message } : {}) })
+      setMessage({ text: IN_USE_BY, title: inUseTitle(item.name, verb), tone: 'danger', where, sessions: r.sessions, ...(r.more ? { more: r.more } : {}), ...(r.messageToo ? { detail: r.message } : {}) })
     } else setMessage({ text: r.message, tone: 'danger', where })
   }
   const run = (where: LineMessage['where'], verb?: string) => (op: () => Promise<ActionResult>) => {
@@ -308,7 +314,7 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
         label: 'Remove',
         separated: items.length > 0,
         onSelect: () => {
-          if (!window.confirm('Remove this account from AI Code Conductor? Your Claude login is not affected.')) return
+          if (!window.confirm(removeAsk(item.name))) return
           run('account', 'removed')(() => actions.remove(key))
         },
       })

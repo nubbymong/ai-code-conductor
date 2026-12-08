@@ -151,9 +151,10 @@ export interface HoldingTab {
  *  `messageToo`: main's words say more than the tabs do, so they are said
  *  as well (a removal that cleared the account's claude.ai sign-in first).
  *  `checked`: Check sign-in's answer, so the line can drop its note once the
- *  account's record moves on from it. */
+ *  account's record moves on from it. `title`: the note's whole sentence,
+ *  as its hover, where the note is a state's few words (review F3). */
 export type ActionResult =
-  | { ok: true; note?: string; checked?: KnownAuthState }
+  | { ok: true; note?: string; title?: string; checked?: KnownAuthState }
   | { ok: false; message: string; sessions?: readonly HoldingTab[]; more?: number; messageToo?: boolean }
 
 /** What the page asks for. The live page calls the app's bridge and stores
@@ -185,7 +186,9 @@ export interface AccountsPageActions {
    *  none entered), or the mark cleared. Null, or main's reason. */
   setThrowaway(key: AccountKey, throwaway: boolean, until?: string): Promise<string | null>
   /** The bar's add mode: a new account of `providerId` with its name, colour
-   *  and throwaway mark, then its sign-in. Null, or why it was not added. */
+   *  and throwaway mark, then its sign-in. Null, or why it was not added:
+   *  the reason the system gave, which the panel draws as data after its
+   *  own "Not added". */
   addWith(providerId: ProviderId, choice: AddChoice): Promise<string | null>
   /** A profile: a new profile and its sign-in tab (useAddAccount). A registry
    *  provider: AddProviderAccountDialog. */

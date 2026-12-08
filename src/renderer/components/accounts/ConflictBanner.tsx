@@ -10,6 +10,7 @@ import { PROVIDER_NAMES } from '../../provider-names'
 import { ColourChip, LineButton } from '../rows/RowParts'
 import { TONE_COLOUR } from './SignInLayers'
 import type { ActionResult } from './model'
+import { DID_NOT_WORK } from './words'
 
 export function ConflictBanner({ conflict, snapshot, theme, onResolve }: {
   conflict: IdentityConflictView
@@ -23,7 +24,7 @@ export function ConflictBanner({ conflict, snapshot, theme, onResolve }: {
   const resolve = async (keep: 'registry' | 'legacy') => {
     setBusy(true)
     setError(null)
-    const r = await onResolve(conflict, keep).catch((): ActionResult => ({ ok: false, message: 'That did not work; try again.' }))
+    const r = await onResolve(conflict, keep).catch((): ActionResult => ({ ok: false, message: DID_NOT_WORK }))
     setBusy(false)
     if (!r.ok) setError(r.message)
   }

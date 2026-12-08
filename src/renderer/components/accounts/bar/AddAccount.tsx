@@ -146,7 +146,14 @@ export function AddAccount({ providers, initialProvider, items, now, theme, onAd
             <DateField value={until} onChange={setUntil} label={DROPS_TO_FREE_LABEL} now={() => new Date(now)} testId="accounts-add-throwaway-date" />
           </FormRow>
         )}
-        {error && <p className="text-[12px] leading-5" style={{ color: 'var(--status-danger)' }} role="alert" data-testid="accounts-add-error">{error}</p>}
+        {/* "Not added", then the reason the system gave as data (D57): one
+            cut line, whole in its hover. */}
+        {error && (
+          <div className="flex flex-col min-w-0 text-[12px] leading-5" style={{ color: 'var(--status-danger)' }} role="alert" data-testid="accounts-add-error">
+            <span>{NOT_ADDED}</span>
+            {error !== NOT_ADDED && <span className="truncate min-w-0" title={error} data-reason="" data-testid="accounts-add-error-reason">{error}</span>}
+          </div>
+        )}
         <div className="flex justify-end gap-2 pt-1">
           <button
             type="button"

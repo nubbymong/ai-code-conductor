@@ -35,7 +35,10 @@ import { firstUnusedColour } from './dashboard'
 import type { AccountsPageSource } from './useAccountsPageData'
 import { PROFILES_PROVIDER } from './ledger'
 import type { AccountKey, AccountsPageActions, ActionResult, AddChoice, HoldingTab } from './model'
-import { noSshConfigFor } from './words'
+import {
+  DID_NOT_WORK, maxViews, NOT_ADDED, NO_COLOUR_YET, NO_NAME_YET, NO_THROWAWAY_HERE, noSshConfigFor, notAddedBecause, NOT_REMOVED, PANE_OPENED, PANE_OPENED_TITLE,
+  SIGN_IN_FAILED, VIEW_NOT_DELETED, VIEW_NOT_SAVED, WINDOW_OPENED, WINDOW_OPENED_TITLE,
+} from './words'
 
 /** What the route draws over the page: a registry provider's Add account, or
  *  a registry account's Sign in again. */
@@ -53,10 +56,11 @@ export interface AccountsNavigation {
   toMachine?: (did: string | null) => void
 }
 
-/** What a profile's sign-in in an in-app pane says once it has opened there. */
-export const PANE_SIGN_IN_NOTE = 'The sign-in opened in that session’s browser pane: sign in there once, and this line updates itself.'
+/** What a profile's sign-in in an in-app pane says once it has opened
+ *  there (review F3: a state, its sentence the hover). */
+export const PANE_SIGN_IN_NOTE = PANE_OPENED
 /** The window was used because no session could host the pane. */
-export const PANE_FALLBACK_NOTE = 'No session is open to host the browser pane, so the sign-in window was used instead.'
+export const PANE_FALLBACK_NOTE = WINDOW_OPENED
 
 const OK: ActionResult = { ok: true }
 const failed = (message: string): ActionResult => ({ ok: false, message })
@@ -157,7 +161,7 @@ async function mirrorColour(email: string | null | undefined, colourKey: Identit
 /** An account's throwaway mark, written through main. Null, or its reason. */
 async function writeThrowaway(key: Pick<AccountKey, 'source' | 'id'>, on: boolean, until?: string): Promise<string | null> {
   const api = accountsBridge()
-  if (!api) return 'This build cannot keep a throwaway mark.'
+  if (!api) return NO_THROWAWAY_HERE
   const r = await api.setThrowaway(on
     ? { source: key.source, id: key.id, throwaway: true, ...(until ? { throwawayUntil: until } : {}) }
     : { source: key.source, id: key.id, throwaway: false })
@@ -202,7 +206,7 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
       reload()
     }
     const guard = async (op: () => Promise<ActionResult>): Promise<ActionResult> => {
-      try { return await op() } catch { return failed('That did not work; try again.') }
+      try { return await op() } catch { return failed(DID_NOT_WORK) }
     }
 
     return {
@@ -211,15 +215,15 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
       saveView: async (view: SavedView) => {
         const views = src().data.views ?? []
         const at = views.findIndex((v) => v.id === view.id)
-        if (at < 0 && views.length >= ACCOUNT_VIEWS_MAX) return `No more than ${ACCOUNT_VIEWS_MAX} views can be saved.`
+        if (at < 0 && views.length >= ACCOUNT_VIEWS_MAX) return maxViews(ACCOUNT_VIEWS_MAX)
         const next = at < 0 ? [...views, view] : views.map((v, i) => (i === at ? view : v))
-        try { await useSettingsStore.getState().updateSettings({ accountViews: next }) } catch { return 'The view was not saved. Try again.' }
+        try { await useSettingsStore.getState().updateSettings({ accountViews: next }) } catch { return VIEW_NOT_SAVED }
         return null
       },
 
       deleteView: async (id) => {
         const views = src().data.views ?? []
-        try { await useSettingsStore.getState().updateSettings({ accountViews: views.filter((v) => v.id !== id) }) } catch { return 'The view was not deleted. Try again.' }
+        try { await useSettingsStore.getState().updateSettings({ accountViews: views.filter((v) => v.id !== id) }) } catch { return VIEW_NOT_DELETED }
         return null
       },
 
@@ -230,7 +234,7 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
           if (key.source === 'profile') await listChanged()
           else await useProviderAccountsStore.getState().hydrate()
           return null
-        } catch { return 'That did not work; try again.' }
+        } catch { return DID_NOT_WORK }
       },
 
       addWith: async (providerId, choice) => {
@@ -258,7 +262,9 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
         try {
           id = (await addProfile(choice.nameIsDefault ? undefined : choice.name)).profile.id
         } catch (err) {
-          return `The account was not added. ${formatSpawnError(err)}`
+          // The reason the system gave, which the panel draws as data
+          // after its own "Not added".
+          return formatSpawnError(err) || NOT_ADDED
         }
         pendingColours.set(id, choice.colourKey)
         if (choice.throwaway) await writeThrowaway({ source: 'profile', id }, true, choice.until).catch(() => null)
@@ -275,7 +281,7 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
           try {
             await addProfile()
           } catch (err) {
-            window.alert(`The account was not added. ${formatSpawnError(err)}`)
+            window.alert(notAddedBecause(formatSpawnError(err)))
             return
           }
           navRef.current.toSessions()
@@ -297,7 +303,7 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
         if (key.source === 'profile') {
           const res = await window.electronAPI.accountProfiles.setActive(key.id, active)
           if (res && res.ok === false) {
-            const message = res.error || 'That did not work.'
+            const message = res.error || DID_NOT_WORK
             return res.code === 'in-use' ? refusedFor(message, holders(res.sessions)) : failed(message)
           }
           await listChanged()
@@ -318,10 +324,10 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
           if (key.source === 'profile') await useAccountProfilesStore.getState().hydrate()
           return null
         }
-        if (key.source === 'registry') return 'This account has no name to change yet.'
+        if (key.source === 'registry') return NO_NAME_YET
         const res = await window.electronAPI.accountProfiles.rename(key.id, name)
         // Nothing changed on a refusal: the editor shows main's reason.
-        if (res && res.ok === false) return res.error || 'That did not work.'
+        if (res && res.ok === false) return res.error || DID_NOT_WORK
         await listChanged()
         return null
       },
@@ -336,7 +342,7 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
           if (key.source === 'profile') await mirrorColour(profileOf(key.id)?.accountEmail, colourKey)
           return null
         }
-        if (key.source === 'registry') return 'This account has no colour to change yet.'
+        if (key.source === 'registry') return NO_COLOUR_YET
         const email = profileOf(key.id)?.accountEmail
         // No email yet (its sign-in is not done): kept until it has one.
         if (!email) { pendingColours.set(key.id, colourKey); return null }
@@ -368,7 +374,7 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
         if (key.source === 'profile') {
           const res = await window.electronAPI.accountProfiles.delete(key.id)
           if (!res?.ok) {
-            const message = res?.error || 'Could not remove this account. Please try again.'
+            const message = res?.error || NOT_REMOVED
             // After its claude.ai sign-in was cleared, main's words say what
             // did happen, so they stay beside the tabs.
             return res?.code === 'in-use' || res?.code === 'in-use-cleared'
@@ -425,7 +431,7 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
           const host = paneHostSession()
           if (host) {
             window.dispatchEvent(new CustomEvent('app:openAccountPane', { detail: { sessionId: host, profileId: key.id } }))
-            return { ok: true, note: PANE_SIGN_IN_NOTE }
+            return { ok: true, note: PANE_SIGN_IN_NOTE, title: PANE_OPENED_TITLE }
           }
           note = PANE_FALLBACK_NOTE
         }
@@ -437,9 +443,10 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
         try { r = await window.electronAPI.accountWeb.signIn(key.id) } finally { src().clearWebSignIn(key.id) }
         await refreshWeb(key)
         if (!r.ok) return failed(r.error)
-        if (r.state?.phase === 'failed') return failed(r.state.error ?? 'Sign-in failed.')
+        if (r.state?.phase === 'failed') return failed(r.state.error ?? SIGN_IN_FAILED)
         const notice = typeof r.state?.notice === 'string' && r.state.notice ? r.state.notice : note
-        return notice ? { ok: true, note: notice } : OK
+        if (!notice) return OK
+        return notice === PANE_FALLBACK_NOTE ? { ok: true, note: notice, title: WINDOW_OPENED_TITLE } : { ok: true, note: notice }
       }),
 
       webCancel: (key) => {

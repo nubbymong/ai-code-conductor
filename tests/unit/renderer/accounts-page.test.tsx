@@ -330,7 +330,7 @@ describe('the saved view editor (#534 point 3)', () => {
 
   it('a view that could not be deleted: its reason in the editor, which stays open on it', async () => {
     const view: SavedView = { id: 'v-2', name: 'Throwaways', rules: [{ kind: 'throwaway', is: true }] }
-    const actions = fakeActions({ deleteView: vi.fn(async () => 'The view was not deleted. Try again.') })
+    const actions = fakeActions({ deleteView: vi.fn(async () => 'Not deleted') })
     await draw(seed({ views: [view], context: { kind: 'view', viewId: 'v-2' } }), actions)
     await click(one('accounts-context-view-v-2'))
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
@@ -339,7 +339,7 @@ describe('the saved view editor (#534 point 3)', () => {
       await act(async () => { await Promise.resolve() })
     } finally { confirm.mockRestore() }
     expect(actions.deleteView).toHaveBeenCalledWith('v-2')
-    expect(one('accounts-view-error')?.textContent).toBe('The view was not deleted. Try again.')
+    expect(one('accounts-view-error')?.textContent).toBe('Not deleted')
     expect(one('accounts-bar-host')?.dataset.mode).toBe('view')
     expect(actions.setContext).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'availability' }))
   })

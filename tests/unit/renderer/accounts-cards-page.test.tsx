@@ -36,7 +36,7 @@ import type { RemoteMachineView } from '../../../src/shared/remote-machines'
 import { PROVIDER_NAMES } from '../../../src/renderer/provider-names'
 import { TabOnScreen } from '../../../src/renderer/stores/paneOcclusionStore'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
-import { DAY, DEC, HOUR, MIN, NOW, on, ownerSeed, pid, profileKey, registryKey, session, weekly, type Seed } from './fixtures/accounts-page-seeds'
+import { DAY, DEC, HOUR, MIN, NOW, on, ownerSeed, pid, profileKey, registryKey, rid, session, weekly, type Seed } from './fixtures/accounts-page-seeds'
 import { sentencesIn, wordsOf } from './no-sentence-harness'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -562,6 +562,28 @@ describe('no sentence on the page or in the bar (planning #565)', () => {
       const bar = one('accounts-bar')!
       expect(sentencesIn(bar, dataOf(t)), key).toEqual([])
     }
+  })
+
+  it('a web sign-in in flight, at each phase, with the notice main gave as data; and the answer once it opened in a pane, its sentence the hover', async () => {
+    const s = seed()
+    const notice = 'No session is open, so the sign-in window is used.'
+    for (const phase of ['launching', 'awaiting-user', 'harvesting'] as const) {
+      await draw({ ...s, initialOpen: WORK, profiles: { ...s.profiles, webSignIn: { profileId: pid('w0rk'), phase, notice } } })
+      expect(one('accounts-web-signing-in')?.textContent, phase).toBeTruthy()
+      expect(one('accounts-web-notice')?.textContent).toBe(notice)
+      expect(sentencesIn(one('accounts-bar')!, dataOf(s)), phase).toEqual([])
+    }
+    await draw({ ...s, initialOpen: BUILD, registry: { ...s.registry, webSigningIn: rid(1) } })
+    await click(card(BUILD))
+    expect(one('accounts-web-signing-in')?.textContent).toBe('Signing in')
+    expect(sentencesIn(one('accounts-bar')!, dataOf(s))).toEqual([])
+    const title = 'The sign-in opened in that session’s browser pane: sign in there once, and this line updates itself.'
+    await draw({ ...s, initialOpen: RESEARCH }, fakeActions({ webSignIn: vi.fn(async () => ({ ok: true as const, note: 'Opened in pane', title })) }))
+    await click(card(RESEARCH))
+    await click(one('accounts-web-sign-in'))
+    expect(one('accounts-row-message-text')?.textContent).toBe('Opened in pane')
+    expect(one('accounts-row-message-text')?.title).toBe(title)
+    expect(sentencesIn(one('accounts-bar')!, dataOf(s))).toEqual([])
   })
 
   it('Add account and a new view', async () => {

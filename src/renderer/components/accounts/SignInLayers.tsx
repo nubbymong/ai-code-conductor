@@ -32,23 +32,33 @@ import { FormRow, MUTED, TextButton } from './usage-parts'
 import { LineButton, titleWhenCut } from '../rows/RowParts'
 import { claudeWebState, codexWebState, endDate, shortDate, signInDateLine, type CellText, type CellTone, type LedgerItem } from './ledger'
 import type { AccountKey, AccountsPageActions, AccountsPageData, ActionResult } from './model'
+import {
+  KEEP_ACCOUNT, KEEP_ACCOUNT_TITLE, OPENS_IN_PANE, OPENS_IN_PANE_TITLE, WEB_COLLECTING, WEB_COLLECTING_TITLE, WEB_OPENING, WEB_OPENING_TITLE,
+  WEB_SIGNING_IN_TITLE, WEB_WAITING, WEB_WAITING_TITLE,
+} from './words'
 
-/** A claude.ai sign-in in flight, in words, by the phase main reports. */
+/** A claude.ai sign-in in flight, by the phase main reports: a state's few
+ *  words (review F3), and its whole sentence for the hover. */
 export function webSignInPhaseText(phase: string): string {
-  if (phase === 'awaiting-user') return 'Waiting for you to finish signing in, in the sign-in window that just opened…'
-  if (phase === 'harvesting') return 'Signed in. Collecting the session…'
-  return 'Opening the sign-in window…'
+  if (phase === 'awaiting-user') return WEB_WAITING
+  if (phase === 'harvesting') return WEB_COLLECTING
+  return WEB_OPENING
+}
+export function webSignInPhaseTitle(phase: string): string {
+  if (phase === 'awaiting-user') return WEB_WAITING_TITLE
+  if (phase === 'harvesting') return WEB_COLLECTING_TITLE
+  return WEB_OPENING_TITLE
 }
 
-/** A chatgpt.com sign-in in flight. */
-export const CODEX_WEB_SIGNING_IN = 'Finish the sign-in in its window. It closes by itself once you are signed in.'
+/** A chatgpt.com sign-in in flight (its sentence is the hover). */
+export const CODEX_WEB_SIGNING_IN = WEB_WAITING
 
 /** A claude.ai Sign in on another line while one runs (main runs one at a time). */
 export const WEB_SIGN_IN_WAITS = 'Another sign-in is in progress'
 
 /** Under a claude.ai row whose account chose the in-app pane before the
  *  choice was one for every account (#439), while Settings has none. */
-export const LEGACY_PANE_NOTE = 'Opens in the in-app browser pane (a choice saved before; Settings, Accounts sets it for every account)'
+export const LEGACY_PANE_NOTE = OPENS_IN_PANE
 
 /** Who a web session is signed in as, and since when, in the page's one date
  *  grammar; an expired one says who it was. Null when no email is recorded.
@@ -208,8 +218,8 @@ function ProfileCliLayer({ item, data, actions, providerName, signIn, blocked, p
 }
 
 /** A quiet line under a layer; a sentence never breaks inside "sign-in". */
-function NoteRow({ children, testId }: { children: string; testId: string }) {
-  return <FormRow label=""><span className="min-w-0" style={{ color: MUTED }} data-testid={testId}>{noBreakHyphens(children)}</span></FormRow>
+function NoteRow({ children, testId, title }: { children: string; testId: string; title?: string }) {
+  return <FormRow label=""><span className="min-w-0" style={{ color: MUTED }} title={title} data-testid={testId}>{noBreakHyphens(children)}</span></FormRow>
 }
 
 /** A registry account's sign-in, with what its Settings row said of it. */
@@ -232,7 +242,7 @@ function RegistryCliLayer({ item, data, actions, providerName, blocked, busy, on
         {a.signingIn && <span className="whitespace-nowrap" style={{ color: MUTED }} data-testid="accounts-signing-in">Signing in now</span>}
         {!blocked && canOfferSignInAgain(a) && <LineButton onClick={() => onSignInAgain(key)} disabled={busy} testId="accounts-sign-in-again">Sign in again</LineButton>}
         {provider && canOfferCheckSignIn(a, provider) && <TextButton onClick={() => run(() => actions.checkSignIn(key))} disabled={busy} testId="accounts-check-sign-in">Check sign-in</TextButton>}
-        {held && manageable && <LineButton onClick={() => run(() => actions.reconcileSignIn(key))} disabled={busy} testId="accounts-reconcile">This is still my account</LineButton>}
+        {held && manageable && <LineButton onClick={() => run(() => actions.reconcileSignIn(key))} disabled={busy} title={KEEP_ACCOUNT_TITLE} testId="accounts-reconcile">{KEEP_ACCOUNT}</LineButton>}
       </FormRow>
       {hint && <NoteRow testId="accounts-external-hint">{hint}</NoteRow>}
       {retiring && (
@@ -269,9 +279,10 @@ export function WebLayer({ item, data, actions, busy, run }: SignInLayersProps) 
   if (inFlight) {
     return (
       <FormRow label={site} testId="accounts-layer-web">
-        <span className="min-w-0" role="status" data-testid="accounts-web-signing-in">{profile ? webSignInPhaseText(run1!.phase) : CODEX_WEB_SIGNING_IN}</span>
+        <span className="min-w-0" role="status" title={profile ? webSignInPhaseTitle(run1!.phase) : WEB_SIGNING_IN_TITLE} data-testid="accounts-web-signing-in">{profile ? webSignInPhaseText(run1!.phase) : CODEX_WEB_SIGNING_IN}</span>
         <LineButton onClick={() => actions.webCancel(key)} testId="accounts-web-cancel">Cancel</LineButton>
-        {run1?.notice && <span className="basis-full min-w-0" style={{ color: MUTED }} data-testid="accounts-web-notice">{run1.notice}</span>}
+        {/* Main's own words: data (D57), one cut line, whole in its hover. */}
+        {run1?.notice && <span className="basis-full min-w-0 truncate" style={{ color: MUTED }} title={run1.notice} data-reason="" data-testid="accounts-web-notice">{run1.notice}</span>}
       </FormRow>
     )
   }
@@ -305,7 +316,7 @@ export function WebLayer({ item, data, actions, busy, run }: SignInLayersProps) 
           </>
         )}
     </FormRow>
-    {legacyPane && <NoteRow testId="accounts-web-legacy-pane">{LEGACY_PANE_NOTE}</NoteRow>}
+    {legacyPane && <NoteRow testId="accounts-web-legacy-pane" title={OPENS_IN_PANE_TITLE}>{LEGACY_PANE_NOTE}</NoteRow>}
     </>
   )
 }

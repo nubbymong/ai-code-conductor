@@ -88,3 +88,68 @@ export const CLAUDE_CODE_OFF = 'Claude Code off'
 export const NOT_LOADED = 'Accounts not loaded'
 /** A name field's placeholder. */
 export const NAME_PLACEHOLDER = 'Name'
+
+// Review F3 (lane L7 fix round): the answers and the in-flight states the
+// page drew as sentences, each cut to a state and one to three words. The
+// whole sentence, where it says more, is the line's hover.
+
+/** Saved views are capped: "10 views at most". */
+export function maxViews(n: number): string {
+  return `${n} views at most`
+}
+/** A failed add's line, before the reason the system gave (drawn as data). */
+export function notAddedBecause(reason: string): string {
+  return reason ? `${NOT_ADDED}: ${reason}` : NOT_ADDED
+}
+/** Remove's failure with no reason of its own. */
+export const NOT_REMOVED = 'Not removed'
+/** The throwaway mark cannot be written by this build. */
+export const NO_THROWAWAY_HERE = 'Not supported here'
+/** An account with no identity yet: nothing to rename or recolour. */
+export const NO_NAME_YET = 'No name yet'
+export const NO_COLOUR_YET = 'No colour yet'
+/** A web sign-in that ended with no reason of its own. */
+export const SIGN_IN_FAILED = 'Sign-in failed'
+/** A change refused while tabs use the account; each tab follows, with Go to. */
+export const IN_USE_BY = 'In use by'
+/** Its hover: "Work can't be made inactive while these use it". */
+export function inUseTitle(name: string, verb: string): string {
+  return `${name} can’t be ${verb} while these use it`
+}
+/** Remove's question (the browser's own confirm). */
+export function removeAsk(name: string): string {
+  return `Remove ${name}?`
+}
+
+/** A claude.ai sign-in opened in a session's browser pane, or in the window
+ *  because no session could host the pane. */
+export const PANE_OPENED = 'Opened in pane'
+export const PANE_OPENED_TITLE = 'The sign-in opened in that session’s browser pane: sign in there once, and this line updates itself.'
+export const WINDOW_OPENED = 'Opened in window'
+export const WINDOW_OPENED_TITLE = 'No session is open to host the browser pane, so the sign-in window was used instead.'
+/** A claude.ai sign-in in flight, by the phase main reports, and its hover. */
+export const WEB_OPENING = 'Opening window'
+export const WEB_OPENING_TITLE = 'Opening the sign-in window'
+export const WEB_WAITING = 'Signing in'
+export const WEB_WAITING_TITLE = 'Finish signing in, in the sign-in window that just opened'
+export const WEB_COLLECTING = 'Collecting session'
+export const WEB_COLLECTING_TITLE = 'Signed in. Collecting the session'
+/** A chatgpt.com sign-in in flight: its hover. */
+export const WEB_SIGNING_IN_TITLE = 'Finish the sign-in in its window. It closes by itself once you are signed in.'
+/** An account's own pane choice from before #439, and its hover. */
+export const OPENS_IN_PANE = 'Opens in pane'
+export const OPENS_IN_PANE_TITLE = 'Opens in the in-app browser pane (a choice saved before; Settings, Accounts sets it for every account)'
+/** A blocked account's way back: its button, and the button's hover. */
+export const KEEP_ACCOUNT = 'Still my account'
+export const KEEP_ACCOUNT_TITLE = 'This is still my account'
+
+/** The yes before signing out of, or archiving, this computer's own sign-in
+ *  of a provider: its one line, and the whole reason as the line's hover. */
+export const ACK_SIGN_OUT_LINE = 'Signs out other apps'
+export function ackSignOutTitle(provider: string): string {
+  return `This sign-in is shared with other apps on this computer, including the ${provider} CLI itself. Signing out here signs them out too.`
+}
+export const ACK_ARCHIVE_LINE = 'Cannot be restored'
+export function ackArchiveTitle(provider: string): string {
+  return `Archiving is final: this account cannot be restored, because this app no longer uses the ${provider} sign-in already on this computer. Archiving only forgets that sign-in in this app: it is shared with other apps on this computer, including the ${provider} CLI, and it stays signed in for them.`
+}
