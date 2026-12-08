@@ -1805,7 +1805,9 @@ from 2.1.3-beta.24 (and on Linux from 2.1.3-beta.25,
 and from 2.1.3-beta.26 the same with `sudo` last (sudo asks, below)
 (and on Windows from 2.1.3-beta.30 with `clipboard` where Linux has
 `wayland`, before `sudo`), and from 2.1.3-beta.31 the same with `inbox`
-after `sudo`, last (the session's inbox, below),
+after `sudo` (the session's inbox, below), and from helper 0.3.0
+(2.1.3-beta.32) the same with `health` after `inbox`, last (the holder's
+report, below),
 `session.state` is `new` before a launch and `live`
 after. `app` is only offered: it says the holder takes `appPid` in a
 launch and in an attach (below), and an ack of it allows nothing more.
@@ -1821,7 +1823,8 @@ events, `mcp` the tool streams, `away`, beside `mcp`, kept tool streams,
 `screen` the screen reads and `title`, beside `screen`, the title in them, and
 `status` the status line, and `paste` the session's pictures, and `sudo`,
 beside `local`, the sudo asks passed to the app, or, without `local`, an
-asker's own, and `inbox`, beside `local`, the session's inbox (all below). A
+asker's own, and `inbox`, beside `local`, the session's inbox, and `health`,
+with or without `local`, the holder's report (all below). A
 first frame that is raw, or JSON off channel 0, gets `bad-frame`; another type
 `unknown-type`, another version `proto-mismatch`, anything else `bad-field`;
 then the holder closes the connection. With no `hello.ack` in 10 s it sends
@@ -1883,6 +1886,7 @@ the last column of section 8's table):
 | `inbox.state` | none | from 2.1.3-beta.31, `inbox`: `{items}`, no `re`, from the holder's hook pump to the attached connection that acked `inbox`, after an item was handed or came back from an offer |
 | `inbox.printed` | none | from 2.1.3-beta.31, `inbox`: `{keys}`, 1 to 32 keys, none twice, no id, from a connection that acked `inbox` (the hook mode's): each key offered on that connection is handed; a refusal (`bad-field`) has no `re` |
 | `file.put` | `file.stored` `{re, sha256}` | `{id, name, size, sha256}`, then the picture's bytes on the paste channel; only on a connection that acked `paste`, and only the attached connection, else `not-connected`; one at a time per session, else `busy`; before a launch, or while the session is ending, `not-found` (the session's pictures, below) |
+| `health.read` | `health.report` `{re, version, up, started, held, cpu, mem, errors, history}` | from helper 0.3.0, `health` (the holder's report, below): `{id}`; on any connection that acked `health`, with or without `local`, attached or not, before a launch and after; read-only |
 
 Ids are even, as in section 9, and at most 2^53 - 1. Every message has exactly
 its fields; `code` is present only once the program has exited. The tool
@@ -3145,3 +3149,68 @@ tests: the store's own in `helper/src/inbox.rs`, the launch member in
 `helper/src/request.rs`, the capability and the reply in
 `helper/src/serve.rs`, and `helper/tests/hooks.rs`; the app's side of the
 shapes: `src/main/session-helper/protocol.ts`.
+
+**The holder's report (capability `health`, from helper 0.3.0, plan
+2.1.3-beta.32 lane L17 step L17.1, planning #552).** A holder says how it is
+doing itself, for the app's Services overlay. It offers `health` last in its
+hello, on every system. A connection that acks it, with `local` or without,
+may send `health.read` `{t, id}` at any time after its ack, before a launch
+and after it, attached or not; the holder answers at once with one
+`health.report`. The read has exactly those two fields, each once, and an
+even id; anything else is `bad-field` (with `re` when the id reads), which
+counts toward the connection's budget, and the connection goes on. A
+connection that did not ack `health` gets `unknown-type` and a close, as for
+any type it does not allow. A holder from before 0.3.0 does not offer
+`health` and answers the read the same way: an app that sends it only to a
+holder whose hello offers it sees no change, and one that sends it anyway
+loses that connection and reads it as no report. Asking changes nothing in
+the session (no offset, attach, size, away clock or record), and nothing is
+run, opened or written for it.
+
+The report's fields, in this order, each always present:
+
+| Field | What it holds |
+| --- | --- |
+| `t`, `re` | `health.report`, and the read's id |
+| `version` | the helper's version, at most 64 characters: the build's own constant |
+| `up` | whole seconds since the holder started, by the monotonic clock |
+| `started` | when the holder started, in milliseconds since 1970 (UTC): its record's `started` |
+| `held` | 1 while the holder holds a launched session that is not ending; else 0 (nothing launched yet, or the session is ending). One holder holds one session, so the app adds a machine's holders up |
+| `cpu` | the share of one CPU core the holder process used over its last sample window, in hundredths of a percent (`100` is 1 %), at most 1,000,000 (100 cores' worth; more is sent as that): the newest sample's, or before the first sample the share since the holder started; `null` when the system did not give it |
+| `mem` | the holder process's resident memory now, in bytes; `null` when the system did not give it |
+| `errors` | the `error` messages the holder has sent on any of its connections since its last report (since its start, for the first), whatever their code. Each report starts the count again from 0, whichever connection asked |
+| `history` | `{cpu, mem}`: two arrays of the same length, one entry per sample, oldest first, at most 30 (the last half hour); each entry as `cpu` and `mem` above, or `null` for a sample the system did not give |
+
+Every number is a whole number from 0 to 2^53 - 1 (a larger one is sent as
+that). The whole report is at most 4096 bytes as compact JSON; the largest
+possible is 1,019 bytes. For example:
+
+```
+{"t":"health.report","re":2,"version":"0.3.0","up":185,"started":1765190000000,"held":1,"cpu":7,"mem":4329472,"errors":1,"history":{"cpu":[12,null,7],"mem":[4321280,null,4325376]}}
+```
+
+- **What is measured.** The holder process alone: not the program it
+  launched, and not the other holders on the machine. It measures itself
+  without starting a program. Its CPU time: `getrusage` for the process on
+  macOS and Linux (user and system time, every thread, not its children),
+  `GetProcessTimes` on Windows (kernel and user). Its resident memory:
+  `VmRSS` in `/proc/self/status` on Linux (read up to 64 KiB), the task
+  information `proc_pidinfo` gives about itself on macOS, and its working set
+  from `K32GetProcessMemoryInfo` on Windows.
+- **The samples.** The holder's clock thread takes one a minute (every second
+  in a build with debug assertions, the one the tests run, so they see
+  samples come): the share of one core used since the last CPU time read, and
+  the memory then. A reading the system did not give is a sample of `null`s,
+  and the next window runs from the last CPU time that was read. A report
+  reads the memory once more and nothing else.
+- **What is not in it.** No name, path or text from the machine: every value
+  is a number the holder measured of itself, or the helper's own version. A
+  holder is not told why the app started it, so the report has no start
+  reason.
+
+Code: `helper/src/health.rs`, `helper/src/serve.rs`; tests: the recorded
+cases in `helper/src/health.rs`, the capability in `helper/src/serve.rs`,
+and `helper/tests/health.rs` on each Helper runner. The app's contract:
+`src/shared/helper-status.ts`, held to the helper's constants and this
+section by `tests/unit/scripts/helper-status-line.test.ts`. The app's side,
+which asks and shows, is step L17.2.
