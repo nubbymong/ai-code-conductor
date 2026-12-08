@@ -18,9 +18,9 @@ const logInfo = vi.hoisted(() => vi.fn())
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo, logWarn: logInfo, logError: logInfo, logDebug: logInfo }))
 
 import {
-  POWERSHELL_PATH_UNKNOWN, PROFILE_NOT_READ_YET, PROFILE_READ_FAILED, PROFILE_READ_TIMED_OUT, PROFILE_READING_MAX_AGE_MS, PROFILE_RETRY_AFTER_FAILURE_MS,
+  POWERSHELL_PATH_UNKNOWN, PROFILE_FIRST_READ_WAIT_MS, PROFILE_NOT_READ_YET, PROFILE_READ_FAILED, PROFILE_READ_TIMED_OUT, PROFILE_READ_TIMEOUT_MS, PROFILE_READING_MAX_AGE_MS, PROFILE_RETRY_AFTER_FAILURE_MS,
   _configureLoginEnvForTest, _profileReadSettledForTest, _setProfileReadingForTest,
-  captureProfileEnvironment, parseProfileEnvironment, powerShellProfileFiles, profileCaptureCommand, profileChanges, profileForLaunch,
+  awaitProfileRead, captureProfileEnvironment, parseProfileEnvironment, powerShellProfileFiles, profileCaptureCommand, profileChanges, profileForLaunch, profileReadPending,
   withProfileDifference, type ProfileCapture, type ProfileFileLook, type ProfileReading,
 } from '../../../src/main/login-env'
 
@@ -310,6 +310,104 @@ describe('when the profile is read', () => {
     release({ ok: false, why: PROFILE_READ_FAILED })
     await _profileReadSettledForTest()
     expect(w.capture).toHaveBeenCalledTimes(1)
+  })
+
+  // Review round 1 (MINOR 1): a tab restored at the app's start asks within a
+  // second or two of it, while the first reading still runs. The wait is a
+  // caller's (the PTY handler holds a local Claude Code launch as it does for
+  // the look for Claude Code): without it that start has no reading and goes
+  // through PowerShell for the tab's whole life.
+  describe('the first reading, waited for', () => {
+    const OK_CAPTURE = async (): Promise<ProfileCapture> => ({ ok: true, startedWith: { Path: 'C:\\Windows' }, after: parseProfileEnvironment(block({ Path: 'D:\\tools;C:\\Windows' }), NONCE)! })
+    const FILE = { [USER_PROFILE]: { kind: 'file', size: 10, mtimeMs: 1 } } as Record<string, ProfileFileLook>
+    /** The microtasks a settled promise needs to be seen by a waiting one. */
+    const flush = async (): Promise<void> => { for (let i = 0; i < 5; i++) await Promise.resolve() }
+
+    it('under way: pending, and a wait ends with the reading, after which a start has it', async () => {
+      let release!: (c: ProfileCapture) => void
+      const w = world({ files: FILE, capture: () => new Promise<ProfileCapture>((r) => { release = r }) })
+      expect(profileReadPending()).toBe(false)
+      expect(profileForLaunch()).toEqual({ ok: false, why: PROFILE_NOT_READ_YET })
+      await vi.waitFor(() => expect(w.capture).toHaveBeenCalledTimes(1))
+      expect(profileReadPending()).toBe(true)
+      let ended = false
+      const waited = awaitProfileRead().then(() => { ended = true })
+      await flush()
+      expect(ended).toBe(false)
+      release(await OK_CAPTURE())
+      await waited
+      expect(profileReadPending()).toBe(false)
+      expect(profileForLaunch()).toMatchObject({ ok: true })
+      expect(w.capture).toHaveBeenCalledTimes(1)
+    })
+
+    it('a reading that fails ends the wait too, and the start goes through PowerShell with the reason', async () => {
+      let release!: (c: ProfileCapture) => void
+      world({ files: FILE, capture: () => new Promise<ProfileCapture>((r) => { release = r }) })
+      profileForLaunch()
+      await vi.waitFor(() => expect(release).toBeDefined())
+      const waited = awaitProfileRead()
+      release({ ok: false, why: PROFILE_READ_TIMED_OUT })
+      await waited
+      expect(profileReadPending()).toBe(false)
+      expect(profileForLaunch()).toEqual({ ok: false, why: PROFILE_READ_TIMED_OUT })
+    })
+
+    it('bounded: a reading that does not end lets the wait go, and that start goes through PowerShell', async () => {
+      const w = world({ files: FILE, capture: () => new Promise<ProfileCapture>(() => {}) })
+      profileForLaunch()
+      await vi.waitFor(() => expect(w.capture).toHaveBeenCalledTimes(1))
+      const began = Date.now()
+      await awaitProfileRead(40)
+      expect(Date.now() - began).toBeGreaterThanOrEqual(30)
+      expect(profileReadPending()).toBe(true)
+      expect(profileForLaunch()).toEqual({ ok: false, why: PROFILE_NOT_READ_YET })
+      // The default bound is the reading's own, and the look before it.
+      expect(PROFILE_FIRST_READ_WAIT_MS).toBe(PROFILE_READ_TIMEOUT_MS + 2_000)
+    })
+
+    it('nothing to wait for: no reading begun, none needed (no profile file), a reading in hand, a failure, not Windows, switched off', async () => {
+      const ends = async (): Promise<boolean> => { let done = false; void awaitProfileRead(5_000).then(() => { done = true }); await flush(); return done }
+      // Nothing set up, nothing begun.
+      _configureLoginEnvForTest(null)
+      expect(profileReadPending()).toBe(false)
+      expect(await ends()).toBe(true)
+      // No profile file: the look ends it, nothing is run.
+      let w = world()
+      profileForLaunch()
+      await _profileReadSettledForTest()
+      expect(w.capture).not.toHaveBeenCalled()
+      expect(profileReadPending()).toBe(false)
+      expect(await ends()).toBe(true)
+      // A reading in hand, and a background one running over it: a start uses the one in hand.
+      let release!: (c: ProfileCapture) => void
+      let again = false
+      w = world({ files: FILE, capture: () => (again ? new Promise<ProfileCapture>((r) => { release = r }) : OK_CAPTURE()) })
+      profileForLaunch()
+      await _profileReadSettledForTest()
+      again = true
+      w.files[USER_PROFILE] = { kind: 'file', size: 11, mtimeMs: 1 }
+      expect(profileForLaunch()).toMatchObject({ ok: true })
+      await vi.waitFor(() => expect(release).toBeDefined())
+      expect(profileReadPending()).toBe(false)
+      expect(await ends()).toBe(true)
+      release(await OK_CAPTURE())
+      await _profileReadSettledForTest()
+      // A failure.
+      w = world({ files: FILE, capture: async () => ({ ok: false, why: PROFILE_READ_FAILED }) })
+      profileForLaunch()
+      await _profileReadSettledForTest()
+      expect(profileReadPending()).toBe(false)
+      expect(await ends()).toBe(true)
+      // Not Windows, and switched off: nothing runs, so nothing is waited for.
+      _configureLoginEnvForTest({ platform: 'linux', look: async () => ({ kind: 'file', size: 1, mtimeMs: 1 }) })
+      profileForLaunch()
+      expect(profileReadPending()).toBe(false)
+      _configureLoginEnvForTest({ allowed: () => false, look: async () => ({ kind: 'file', size: 1, mtimeMs: 1 }) })
+      profileForLaunch()
+      expect(profileReadPending()).toBe(false)
+      expect(await ends()).toBe(true)
+    })
   })
 
   it('the test seam sets a reading, no profile, or a failure for a start', () => {

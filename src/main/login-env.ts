@@ -23,7 +23,9 @@
 //  - A reading that does not come in ten seconds (D27), or any start while
 //    none is in hand, goes through PowerShell as before: that PowerShell runs
 //    the profile itself, so the session gets the same environment. The
-//    reason goes to the log, not to the screen.
+//    reason goes to the log, not to the screen. A caller that can wait waits
+//    for the first reading first (profileReadPending, awaitProfileRead), so a
+//    tab restored at the app's start is not left on PowerShell for its life.
 //
 // Windows PowerShell starts by its full path in the system folder
 // (login-shell.ts WINDOWS_POWERSHELL, systemTool), with no shell, off the event
@@ -516,6 +518,42 @@ export function profileForLaunch(): ProfileForLaunch {
   if (s.kind === 'no-profile') return { ok: true, reading: null }
   if (s.kind === 'failed') return { ok: false, why: s.why }
   return { ok: false, why: PROFILE_NOT_READ_YET }
+}
+
+/** The longest a caller waits for the first reading (awaitProfileRead): the
+ *  reading's own bound (PROFILE_READ_TIMEOUT_MS) and the files' look before it.
+ *  Past it the start goes through PowerShell, as D27 says of a reading that
+ *  cannot be made in ten seconds. */
+export const PROFILE_FIRST_READ_WAIT_MS = PROFILE_READ_TIMEOUT_MS + 2_000
+
+/**
+ * Whether the FIRST reading is under way: nothing is known yet (no reading, no
+ * answer that there is no profile file, no failure) and one runs. A start
+ * asked for now would go through PowerShell for the tab's whole life
+ * (PROFILE_NOT_READ_YET), where a start that waits for this reading, at most
+ * PROFILE_FIRST_READ_WAIT_MS, starts directly: a tab restored at the app's
+ * start asks within a second or two of it. A reading again in the background
+ * (a changed file, a reading older than ten minutes) is not this: a start
+ * uses the reading in hand meanwhile. False off Windows, with nothing set up,
+ * and while Claude Code is switched off (nothing runs then).
+ */
+export function profileReadPending(): boolean {
+  return deps !== null && deps.platform === 'win32' && state.kind === 'unknown' && running !== null
+}
+
+/**
+ * Resolves when the first reading has ended (profileReadPending is false), or
+ * after `waitMs`, whichever comes first; at once when none is under way. Never
+ * rejects. What it waits for is the answer a start reads (profileForLaunch).
+ */
+export function awaitProfileRead(waitMs: number = PROFILE_FIRST_READ_WAIT_MS): Promise<void> {
+  const reading = running
+  if (!profileReadPending() || reading === null) return Promise.resolve()
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(() => resolve(), waitMs)
+    ;(timer as { unref?: () => void }).unref?.()
+    void reading.then(() => { clearTimeout(timer); resolve() })
+  })
 }
 
 /** Main, once at start (src/main/index.ts): on Windows, look at the profile
