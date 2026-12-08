@@ -782,6 +782,7 @@ html[data-window-motion='unfocused'] .ob-root .sv-wd-dot,
 html[data-window-motion='unfocused'] .ob-root .sv-caret,
 html[data-window-motion='unfocused'] .attention-pulse-bg,
 html[data-window-motion='unfocused'] .footer-update-pulse,
+html[data-window-motion='unfocused'] .tab-toast-beat,
 html[data-window-motion='unfocused'] .browser-page-waiting {
   animation: none;
 }
@@ -1569,6 +1570,20 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 @media (prefers-reduced-motion: reduce) {
   .tab-toast, .tab-toast[data-open], .tab-toast-in, .tab-toast-act, .tab-toast-more { transition: none; }
   .tab-toast { transform: none; }
+}
+/* Needs you: its icon beats too, as the approved mockup's does (review NIT,
+   fix round 1): three beats, then it rests at its own style. It asks for the
+   user, so it is an asking signal (lib/windowMotion.ts ASKING_SIGNALS): it
+   rests while the window has no focus and beats again when it comes back. */
+@keyframes tab-toast-beat {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.55; }
+}
+.tab-toast-beat {
+  animation: tab-toast-beat 2s ease-in-out 3;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-toast-beat { animation: none; }
 }
 /* More contrast, and forced colours: the lip's edges are plain lines, and the
    needs-you light gives way to them. */

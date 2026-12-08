@@ -134,7 +134,8 @@ function useDecisionNotice(sessionId: string, list: readonly CanvasDecisionNotic
 }
 
 function Icon({ notice }: { notice: TabNotice }) {
-  const common = { className: 'tab-toast-ico', 'aria-hidden': true, 'data-testid': 'tab-toast-icon' } as const
+  // Needs you: the icon beats, three times (styles.css .tab-toast-beat).
+  const common = { className: notice.tone === 'needs' ? 'tab-toast-ico tab-toast-beat' : 'tab-toast-ico', 'aria-hidden': true, 'data-testid': 'tab-toast-icon' } as const
   if (notice.icon === 'off') {
     return (
       <svg {...common} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" data-icon="off">

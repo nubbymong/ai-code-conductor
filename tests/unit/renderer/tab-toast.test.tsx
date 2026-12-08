@@ -487,12 +487,21 @@ describe('motion', () => {
     expect(block).toMatch(/^@media \(prefers-reduced-motion: reduce\) \{\n  \.tab-toast, \.tab-toast\[data-open\], \.tab-toast-in, \.tab-toast-act, \.tab-toast-more \{ transition: none; \}\n  \.tab-toast \{ transform: none; \}\n\}/)
     // Forced colours: plain edges, and the light gives way to them.
     expect(css).toContain('@media (prefers-contrast: more), (forced-colors: active) {\n  .tab-toast { border-color: var(--border-strong); }\n  .tab-toast-lit { background: none; }\n}')
-    // No animation of its own: the only one is .attention-pulse-bg's.
-    const toastRules = css.slice(css.indexOf('.tab-toast-anchor {'))
-    expect(toastRules).not.toMatch(/animation|@keyframes|infinite/)
+    // Its one animation of its own is the needs-you icon's beat (review NIT,
+    // fix round 1): three beats, none with motion off, and an asking signal
+    // (the motion census holds its count and the window rules); the light
+    // is .attention-pulse-bg's.
+    const toastRules = css.slice(css.indexOf('.tab-toast-anchor {'), css.indexOf('/* More contrast, and forced colours: the lip'))
+    expect(toastRules.match(/animation:[^;]*;/g)).toEqual(['animation: tab-toast-beat 2s ease-in-out 3;', 'animation: none;'])
+    expect(toastRules).not.toMatch(/infinite/)
+    expect(css).toContain('@media (prefers-reduced-motion: reduce) {\n  .tab-toast-beat { animation: none; }\n}')
     render()
     act(() => { st().notify('s1', { text: 'Review 1 not delivered', tone: 'needs', ms: null }) })
     expect(q('tab-toast-light')!.className).toContain('attention-pulse-bg')
+    expect(q('tab-toast-icon')!.getAttribute('class')).toBe('tab-toast-ico tab-toast-beat')
+    act(() => { st().notify('s1', { text: 'Nothing to paste', tone: 'info', ms: 5000 }) })
+    tick(TOAST_HALF_MS)
+    expect(q('tab-toast-icon')!.getAttribute('class')).toBe('tab-toast-ico')
   })
 
   it('a tab change puts the other tab\'s notice in place, with no rise', () => {
