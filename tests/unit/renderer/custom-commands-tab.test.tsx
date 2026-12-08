@@ -13,10 +13,11 @@
  *   - Core tools: every hidden tool comes back from here -- per-session hides
  *     name the live session, a dead session is "a closed session", and the
  *     Logs row points at the General privacy toggle;
- *   - Snap: auto-delete moved here from Snap's right-click (M4) and still
- *     writes the magicButton store; the days field is clamped 1..365; and
- *     there is no Button colour (2.1.3-beta.22: nothing drew the Snap button
- *     in it, so the control did nothing);
+ *   - Snap: while the folder holds pictures an earlier build kept, one line
+ *     with their count and size and Clear (2.1.3-beta.32, planning #554:
+ *     auto-delete went, the app keeps none now); and there is no Button
+ *     colour (2.1.3-beta.22: nothing drew the Snap button in it, so the
+ *     control did nothing);
  *   - Commands: a plain searchable list -- what kind, where it runs, where it
  *     shows -- with Edit (re-uses CommandDialog, the secret goes to the
  *     keychain) and Delete (a ConfirmCard that says what Global costs); and
@@ -108,9 +109,13 @@ vi.mock('../../../src/renderer/components/CommandDialog', () => ({
 // The REAL commandBarStore and magicButtonStore; their persistence goes through this mock.
 vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn(), saveConfigDebounced: vi.fn() }))
 
+// --- the Snap card's pictures line (2.1.3-beta.32): what main's summary
+// answers, mutable per test; Clear is counted.
+let PICTURES: Record<string, unknown> = { ok: true, count: 0, bytes: 0 }
 ;(globalThis as any).window.electronAPI = {
   ...(globalThis as any).window?.electronAPI,
   credentials: { save: vi.fn(), delete: vi.fn() },
+  pictures: { summary: vi.fn(async () => PICTURES), clear: vi.fn(async () => ({ ok: true, removed: 0, bytes: 0, left: 0 })) },
 }
 
 const { CustomCommandsTab } = await import('../../../src/renderer/components/settings/CustomCommandsTab')
@@ -121,6 +126,12 @@ let container: HTMLDivElement
 let root: Root
 
 const render = () => { act(() => { root.render(React.createElement(CustomCommandsTab)) }) }
+/** Render, then let the pictures line's summary arrive. */
+const renderReady = async () => { render(); await act(async () => {}) }
+/** The page opened afresh (Settings left and opened again): it reads the folder again. */
+const reopen = async () => { act(() => { root.unmount() }); root = createRoot(container); await renderReady() }
+const setPlatform = (p: string | undefined) => { (window as unknown as { electronPlatform?: string }).electronPlatform = p }
+const pictures = () => (globalThis as any).window.electronAPI.pictures as { summary: ReturnType<typeof vi.fn>; clear: ReturnType<typeof vi.fn> }
 const byTestId = (id: string, within: ParentNode = container) => within.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 const allByTestId = (id: string, within: ParentNode = container) => Array.from(within.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`))
 const must = (id: string, within: ParentNode = container): HTMLElement => {
@@ -159,7 +170,12 @@ beforeEach(() => {
   credentials().delete.mockClear()
   delete (globalThis as any).__cccDialogProps
   useCommandBarStore.setState({ state: coerceCommandBarUi({}), isLoaded: true })
-  useMagicButtonStore.setState({ settings: { autoDeleteDays: null }, isLoaded: true })
+  useMagicButtonStore.setState({ settings: {}, isLoaded: true })
+  // Windows, so the Snap card is drawn with no pictures in the folder too.
+  setPlatform('win32')
+  PICTURES = { ok: true, count: 0, bytes: 0 }
+  pictures().summary.mockClear()
+  pictures().clear.mockClear()
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -168,6 +184,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
+  setPlatform(undefined)
 })
 
 describe('the page is the four cards the owner kept, and nothing the owner cut', () => {
@@ -281,47 +298,70 @@ describe('Core tools card -- where hidden tools come back', () => {
   })
 })
 
-describe('Snap card -- auto-delete, moved here from the right-click (M4)', () => {
+describe('Snap card -- the pictures an earlier build kept, and no auto-delete (2.1.3-beta.32, planning #554)', () => {
   // Mutation to prove this can fail: put the Button colour swatches back in
   // the Snap card. Nothing draws the Snap button in that colour (the button's
   // only read of it went with the path route, aicc_planning#459, and it was
   // ignored there), so the control would do nothing.
-  it('has no Button colour: nothing draws the Snap button in one', () => {
-    render()
+  it('has no Button colour: nothing draws the Snap button in one', async () => {
+    await renderReady()
     const card = must('settings-snap')
     expect(card.querySelector('[data-testid="settings-snap-colours"]')).toBeNull()
     expect(card.textContent).not.toMatch(/colour/i)
     expect(card.querySelectorAll('button[aria-label^="Colour "]')).toHaveLength(0)
   })
 
-  it('the auto-delete toggle flips autoDeleteDays between null and 7; the days field is disabled while null', () => {
-    render()
-    const days = () => must('settings-snap-days') as HTMLInputElement
-    expect(toggleLabelled('Delete screenshots automatically')!.getAttribute('aria-pressed')).toBe('false')
-    expect(days().disabled).toBe(true)
-    click(toggleLabelled('Delete screenshots automatically'))
-    expect(useMagicButtonStore.getState().settings.autoDeleteDays).toBe(7)
-    expect(toggleLabelled('Delete screenshots automatically')!.getAttribute('aria-pressed')).toBe('true')
-    expect(days().disabled).toBe(false)
-    expect(days().value).toBe('7')
-    click(toggleLabelled('Delete screenshots automatically'))
-    expect(useMagicButtonStore.getState().settings.autoDeleteDays).toBeNull()
-    expect(days().disabled).toBe(true)
+  // Plan D17: auto-delete went (the app keeps no picture). Mutant: the
+  // toggle or the days field put back.
+  it('has no auto-delete: no toggle, no days field, and no sentence under the title', async () => {
+    await renderReady()
+    const card = must('settings-snap')
+    expect(toggleLabelled('Delete screenshots automatically')).toBeNull()
+    expect(byTestId('settings-snap-days')).toBeNull()
+    expect(card.textContent).not.toMatch(/delete|days|right-click/i)
+    expect(card.querySelector('h3 + p')).toBeNull()
   })
 
-  it('typing a number of days writes it, clamped to 1..365 (0 becomes 1, 999 becomes 365)', () => {
-    useMagicButtonStore.setState({ settings: { autoDeleteDays: 7 } })
-    render()
-    const days = () => must('settings-snap-days') as HTMLInputElement
-    expect(days().disabled).toBe(false)
-    typeInto(days(), '30')
-    expect(useMagicButtonStore.getState().settings.autoDeleteDays).toBe(30)
-    expect(days().value).toBe('30')
-    typeInto(days(), '0')
-    expect(useMagicButtonStore.getState().settings.autoDeleteDays).toBe(1)
-    typeInto(days(), '999')
-    expect(useMagicButtonStore.getState().settings.autoDeleteDays).toBe(365)
-    expect(days().value).toBe('365')
+  // Plan D18, L2.5: one line while the folder holds pictures: the state (a
+  // count and a size) and one action, Clear. No sentence. Mutants: a
+  // sentence on the line; the line shown with none.
+  it('while the folder holds pictures: one line, the count and the size, and Clear; nothing else', async () => {
+    PICTURES = { ok: true, count: 3255, bytes: 160 * 1024 * 1024, oldest: 1 }
+    await renderReady()
+    const line = must('settings-snap-pictures')
+    expect(must('settings-snap-pictures-state').textContent).toBe('3,255 pictures · 160 MB')
+    expect(must('settings-snap-pictures-clear').textContent).toBe('Clear')
+    expect(line.textContent).toBe('3,255 pictures · 160 MBClear')
+    expect(pictures().summary).toHaveBeenCalledTimes(1)
+    expect(pictures().clear).not.toHaveBeenCalled()
+  })
+
+  it('Clear asks main once, then reads the folder again: the line goes when none are left', async () => {
+    PICTURES = { ok: true, count: 1, bytes: 2048, oldest: 1 }
+    await renderReady()
+    expect(must('settings-snap-pictures-state').textContent).toBe('1 picture · 2 KB')
+    PICTURES = { ok: true, count: 0, bytes: 0 }
+    click(must('settings-snap-pictures-clear'))
+    await act(async () => {})
+    expect(pictures().clear).toHaveBeenCalledTimes(1)
+    expect(pictures().summary).toHaveBeenCalledTimes(2)
+    expect(byTestId('settings-snap-pictures')).toBeNull()
+  })
+
+  it('with no pictures, or a folder that could not be read, there is no line; with neither the line nor the Windows choice there is no card', async () => {
+    for (const answer of [{ ok: true, count: 0, bytes: 0 }, { ok: false, why: 'the folder could not be read (EACCES)' }]) {
+      PICTURES = answer
+      await reopen()
+      expect(byTestId('settings-snap-pictures')).toBeNull()
+      expect(byTestId('settings-snap')).not.toBeNull()
+    }
+    setPlatform('darwin')
+    PICTURES = { ok: true, count: 0, bytes: 0 }
+    await reopen()
+    expect(byTestId('settings-snap')).toBeNull()
+    PICTURES = { ok: true, count: 2, bytes: 4096, oldest: 1 }
+    await reopen()
+    expect(must('settings-snap-pictures-state').textContent).toBe('2 pictures · 4 KB')
   })
 })
 

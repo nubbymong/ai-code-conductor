@@ -712,7 +712,6 @@ export interface ElectronAPI {
     captureRectangle: (sessionId: string) => Promise<SnapPasteAnswer | { notCaptured: 'no-desktop' } | null>
     captureWindow: (sourceId: string, sessionId: string) => Promise<SnapPasteAnswer | null>
     listWindows: () => Promise<Array<{ id: string; name: string; thumbnail: string }>>
-    cleanup: (maxAgeDays: number) => Promise<number>
   }
   /** 2.1.3-beta.32 (plan D17, D18; planning #554): the pictures folder the app kept before this beta. */
   pictures: {
@@ -1490,7 +1489,6 @@ const electronAPI: ElectronAPI = {
     captureRectangle: (sessionId: string) => ipcRenderer.invoke(IPC.SCREENSHOT_CAPTURE_RECTANGLE, sessionId),
     captureWindow: (sourceId: string, sessionId: string) => ipcRenderer.invoke(IPC.SCREENSHOT_CAPTURE_WINDOW, sourceId, sessionId),
     listWindows: () => ipcRenderer.invoke(IPC.SCREENSHOT_LIST_WINDOWS),
-    cleanup: (maxAgeDays: number) => ipcRenderer.invoke(IPC.SCREENSHOT_CLEANUP, maxAgeDays)
   },
   pictures: {
     summary: (): Promise<import('../shared/pictures').PicturesSummaryAnswer> => ipcRenderer.invoke(IPC.PICTURES_SUMMARY),

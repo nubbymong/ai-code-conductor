@@ -69,7 +69,6 @@ import { MultiSpawnStartupPage } from './components/MultiSpawnStartupPage'
 import { decideMultiSpawnIntro, markMultiSpawnIntroSeen } from './onboarding/multi-spawn-intro-gate'
 import { useCommandBarStore } from './stores/commandBarStore'
 import { useCommandStore } from './stores/commandStore'
-import { useMagicButtonStore } from './stores/magicButtonStore'
 import { useAppMetaStore } from './stores/appMetaStore'
 import { useConfigWriteLockStore } from './stores/configWriteLockStore'
 import { useSettingsStore } from './stores/settingsStore'
@@ -820,11 +819,6 @@ export default function App() {
       useProviderAccountsStore.getState().hydrate().catch((err) => console.warn('[provider-accounts] hydrate failed:', err))
       useRegistryStore.getState().hydrate().catch((err) => console.warn('[registry] hydrate failed:', err))
       useSentinelStore.getState().hydrate().catch((err) => console.warn('[sentinel] hydrate failed:', err))
-
-      const magicSettings = useMagicButtonStore.getState().settings
-      if (magicSettings.autoDeleteDays != null && magicSettings.autoDeleteDays > 0) {
-        window.electronAPI.screenshot.cleanup(magicSettings.autoDeleteDays)
-      }
 
       // NOTE (v2): the legacy first-run auto-popups — the 800ms machine-name
       // prompt, and the 500ms What's-New / training-tour arm — are intentionally

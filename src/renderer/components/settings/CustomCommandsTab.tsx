@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { useCommandStore, type CustomCommand } from '../../stores/commandStore'
 import { useCommandBarStore, CORE_TOOL_IDS, type CoreToolId } from '../../stores/commandBarStore'
 import { useSessionStore } from '../../stores/sessionStore'
@@ -11,6 +11,7 @@ import { CommandChip } from '../command-bar/chips'
 import { ConfirmCard } from '../command-bar/menus'
 import { commandSecretKey } from '../../../shared/command-secret'
 import { savedSnapEngine, SNAP_ENGINE_DEFAULT_WINDOWS } from '../../../shared/snap-engine'
+import { picturesStateText, type PicturesSummaryAnswer } from '../../../shared/pictures'
 import { Toggle } from '../SettingsPage'
 import CommandDialog from '../CommandDialog'
 
@@ -19,8 +20,11 @@ import CommandDialog from '../CommandDialog'
  * "useful, not Nth-degree optionality". Four cards and nothing else:
  *   1. Command bar  -- one row / two rows then fold; show the command bar
  *   2. Core tools   -- where hidden tools come back (Logs notes the privacy toggle)
- *   3. Snap         -- auto-delete, moved here from Snap's right-click; on
- *                      Windows, which Snap takes the picture (New / Previous).
+ *   3. Snap         -- the pictures an earlier build kept, while there are
+ *                      some: their count and size, and Clear (2.1.3-beta.32,
+ *                      planning #554: auto-delete went, the app keeps none
+ *                      now); on Windows, which Snap takes the picture (New /
+ *                      Previous). The card is not drawn when it has neither.
  *                      (Its button colour went in 2.1.3-beta.22: the Snap
  *                      button had long stopped being drawn in it.)
  *   4. Commands     -- a plain searchable list: Edit / Delete, "Needs review" filter;
@@ -74,6 +78,22 @@ export function CustomCommandsTab() {
   // (src/shared/snap-engine.ts). macOS and Linux have the previous Snap only.
   const isWindows = (window as unknown as { electronPlatform?: string }).electronPlatform === 'win32'
   const snapEngine = savedSnapEngine(snap.snapEngineWindows) ?? SNAP_ENGINE_DEFAULT_WINDOWS
+  // 2.1.3-beta.32 (plan D17, D18; planning #554): the pictures an earlier
+  // build kept in the shared screenshots folder. One line while there are
+  // some: their count and size, and Clear. Nothing goes without the press.
+  const [pictures, setPictures] = useState<PicturesSummaryAnswer | null>(null)
+  const [clearing, setClearing] = useState(false)
+  const readPictures = useCallback(async () => {
+    try { setPictures(await window.electronAPI.pictures.summary()) } catch { setPictures(null) }
+  }, [])
+  useEffect(() => { void readPictures() }, [readPictures])
+  const clearPictures = async () => {
+    setClearing(true)
+    try { await window.electronAPI.pictures.clear() } catch { /* the line reads the folder again below */ }
+    await readPictures()
+    setClearing(false)
+  }
+  const picturesText = picturesStateText(pictures)
 
   // ---- 4. commands ------------------------------------------------------------------
   const { commands, sections, removeCommand, updateCommand } = useCommandStore()
@@ -142,23 +162,23 @@ export function CustomCommandsTab() {
         </div>
       </Card>
 
-      <Card title="Snap" sub="Moved here from Snap's right-click; that right-click now comes here — one editor for these keys." testId="settings-snap">
+      {(picturesText !== null || isWindows) && (
+      <Card title="Snap" testId="settings-snap">
         <div className="space-y-3">
-          <div className="flex items-center gap-3">
-            <Toggle on={snap.autoDeleteDays != null} onClick={() => updateSnap({ autoDeleteDays: snap.autoDeleteDays == null ? 7 : null })} label="Delete screenshots automatically" />
-            <div className="text-sm text-text">Delete screenshots after</div>
-            <input
-              type="number"
-              value={snap.autoDeleteDays ?? 7}
-              disabled={snap.autoDeleteDays == null}
-              onChange={(e) => updateSnap({ autoDeleteDays: Math.min(365, Math.max(1, parseInt(e.target.value) || 1)) })}
-              className="w-16 px-2 py-1 bg-surface0 text-text text-sm rounded border border-surface1 outline-none focus:border-blue disabled:opacity-40"
-              min={1}
-              max={365}
-              data-testid="settings-snap-days"
-            />
-            <span className="text-xs text-overlay1">days</span>
-          </div>
+          {picturesText !== null && (
+            <div className="flex items-center gap-3" data-testid="settings-snap-pictures">
+              <span className="text-sm text-text tabular-nums" data-testid="settings-snap-pictures-state">{picturesText}</span>
+              <button
+                type="button"
+                onClick={() => { void clearPictures() }}
+                disabled={clearing}
+                className="text-[11px] text-blue hover:text-blue/80 disabled:opacity-40 shrink-0"
+                data-testid="settings-snap-pictures-clear"
+              >
+                Clear
+              </button>
+            </div>
+          )}
           {isWindows && (
             <div data-testid="settings-snap-engine">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1" role="radiogroup" aria-label="Snap on Windows">
@@ -175,6 +195,7 @@ export function CustomCommandsTab() {
           )}
         </div>
       </Card>
+      )}
 
       <Card title="Commands" sub="Every button across every config. Right-click on the bar edits one; this is where you find many." testId="settings-commands">
         <div className="mb-3" data-testid="settings-prompt-buttons">

@@ -186,7 +186,6 @@ export const IPC = {
   SCREENSHOT_CAPTURE_RECTANGLE: 'screenshot:captureRectangle',
   SCREENSHOT_CAPTURE_WINDOW: 'screenshot:captureWindow',
   SCREENSHOT_LIST_WINDOWS: 'screenshot:listWindows',
-  SCREENSHOT_CLEANUP: 'screenshot:cleanup',
   // Snap's own overlay (src/main/snap/overlay.ts), its page only: the page asks
   // for its display's picture once (invoke), then answers once (send). Spelled
   // out again in src/preload/snap-overlay.ts, a sandboxed preload that may not
@@ -195,7 +194,8 @@ export const IPC = {
   SNAP_OVERLAY_ANSWER: 'snapOverlay:answer',
   // 2.1.3-beta.32 (plan D17, D18, lane L0; planning #554): the pictures folder the app kept before this
   // beta, for the one Settings line: its count, size and oldest date, and Clear. Shapes in
-  // shared/pictures.ts; the handlers come with lane L2.
+  // shared/pictures.ts; served in ipc/screenshot-handlers.ts (lane L2), which also removed the
+  // renderer's start-up clean-up channel: the sweep runs in main (pictures-sweep.ts).
   PICTURES_SUMMARY: 'pictures:summary', // -> PicturesSummaryAnswer
   PICTURES_CLEAR: 'pictures:clear',     // -> PicturesClearResult
 
