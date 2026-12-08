@@ -22,9 +22,9 @@ that claimed more than the rule did is corrected.
     (hyphens at a label's ends cut off, the last label letters first), and every host in it is
     compared with the target's. The file-type names (`.json`, `.js`) are still no host. The scan is
     linear in the word (labels are tested one by one, no nested backtracking); a 100,000-character
-    label is read at once in the tests. A hidden cell is read as the character it holds, not as a
-    space (the recheck's option of reading invisible cells as spaces was not taken: the character
-    is in the text, so the host beside it fails closed).
+    label is read at once in the tests. This round read a hidden cell as the character it holds;
+    that was replaced by the next round (lane L9cn,
+    2026-12-08-b32-l9cn-recheck-fixes.md): a cell drawn as nothing is read as a space.
   - The same hole around an address with a scheme. A word holding `://` was skipped whole, so
     `claude.ai_https://example.org/` over `https://example.org/` opened. Each address with a scheme
     is now taken out of the text once (one pass, only when the text holds `://`), and what stands
@@ -64,8 +64,9 @@ that claimed more than the rule did is corrected.
 
 - A10, links. What a remote machine's output can make the app open is unchanged: a marked link,
   https only, on a plain left click, never from a right click, and only when no word of its text
-  reads as another web address. The rule reads, in this order: the text with the characters the
-  eye cannot see (category Cf) taken out and NFKC applied; the dot, slash and colon look-alikes
+  reads as another web address. The rule reads, in this order: the text with the cells drawn as
+  nothing (SGR 8) read as spaces (lane L9cn), the characters the eye cannot see (category Cf)
+  taken out and NFKC applied; the dot, slash and colon look-alikes
   above turned into the character they look like; each address with a scheme, which must be the
   target itself or its start on the target's own host; then every word, either as a whole bare
   address (host, port, path; a word with a character outside ASCII by the browser's own parse,
@@ -74,15 +75,11 @@ that claimed more than the rule did is corrected.
   not parse to a target. It fails closed, and an honest label can be refused where its words
   read as a host (`README.md`, and now a name written with a middle dot such as `col` + U+00B7
   + `legi`).
-- Still NOT read, so a label that shows an address the reader sees can still open over another
-  target in these three cases. (1) A dot, slash or colon look-alike that is in none of the lists:
-  U+30FB (the katakana middle dot, which is the ordinary separator of Japanese words, so listing
-  it would refuse honest Japanese labels), its halfwidth form, U+2E33 and U+1427 are known
-  examples, and there may be others. (2) A bare address with no scheme whose host has no dot or
-  ends in digits: `localhost:3000`, `192.0.2.1`. The schemed form is read (its host is compared
-  whatever it is). (3) What is not in the link's own cells: the rule reads the cells of the link's
-  range and the rows xterm wrapped round it, not text a program draws next to or over the link.
-  In every case the hover and "Copy link address" give the real target.
+- The check is best effort, not a proof that a label shows what its target is. It reads the text
+  of the link's own cells (and the rows xterm wrapped round them) and fails closed where it can.
+  Its known gaps are tracked privately (#320); this fragment no longer lists them, because the
+  list it gave said "these three cases" and claimed more than the code does. The hover and
+  "Copy link address" always give the real target.
 - No other security-sensitive path is touched: no IPC, preload, main-process handler or
   credential code changed. The one source file is renderer code.
 
@@ -120,8 +117,8 @@ eight-or-more form widened, 1 (row 3); both, 3.
 ### Open points
 
 - The recheck's optional change, reading invisible cells as spaces in `markedLinkShownText`, was
-  not taken (see above): it would need the buffer's cell attributes, and the text with the host
-  in it already fails closed.
+  not taken in this round and is taken in lane L9cn (its fragment): the text with the host in it
+  did not fail closed for a hidden prefix or a hidden suffix that extends the host.
 - The README of this folder says never to edit another entry's fragment. Two were edited in
   place because the findings name them as the place a reader (lane L10) or a later review would
   read the wrong sentence.

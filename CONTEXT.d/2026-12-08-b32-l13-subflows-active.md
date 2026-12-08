@@ -30,9 +30,14 @@ the status line, the mode footer, a blank row, then the block: "main" (when it i
 and one row per task. The block is the run of blank rows and circle rows at the pane's
 bottom; the first row that is neither (the footer) ends it, and only rows in it that
 hold a time are read. So a status line of the user's own that opens with a circle and
-holds a minute count (a circle, "feat/login", "last commit 12m ago") is never read as a
+holds a minute count (a circle, "feat/login", "last commit 12m ago") is not read as a
 task row. A run that starts right under the rule, with nothing between the box and the
-block, is the status line's place and is not read either. A row's key keeps the digits
+block, is the status line's place and is not read either. The block opens with a blank
+row, as every recorded screen draws it (footer, blank row, block): a run that opens
+with a circle row right under any other row is the last line of a status line of two
+lines or more with no footer under it, and is not read (lane L9cn; before, the probe of
+the rule, a line "repo main", a line that opens with a circle and holds "12m ago", and
+nothing under it, read one row with the time "12m"). A row's key keeps the digits
 of its name and masks its time, its progress count, its token count and its bar; rows
 that read the same share a key and are told apart by their times, each time at the last
 scan used once.
@@ -182,9 +187,13 @@ red with either entry out.
 - A row of an unrecorded shape (a glyph other than the two circles, a time written
   another way) is not read, and the session reads as before. So is a layout of an
   unrecorded shape: the block is read only when something (the mode footer, or the
-  status line) sits between the box's bottom rule and it. A row between task rows that
-  is not a circle row (a "+3 more" line, say) ends the block there, and only the rows
-  under that row are read.
+  status line) sits between the box's bottom rule and it, and only when it opens with a
+  blank row; a task row straight under the footer, with no blank row between, is not
+  read (it reads fewer rows, as the session did before the flag). A row between task
+  rows that is not a circle row (a "+3 more" line, say) ends the block there, and only
+  the rows under that row are read. Best effort, not a proof: a layout nobody recorded
+  that draws a blank row before a circle row that holds a time can still read a row that
+  is not a task's, and only for the card's working mark (cosmetic, A13).
 - Rows already on screen when the Watchdog starts count as appearing, so a session can
   read as active for up to 120 s after an app restart (a finished workflow's frozen row
   included). Cosmetic.
