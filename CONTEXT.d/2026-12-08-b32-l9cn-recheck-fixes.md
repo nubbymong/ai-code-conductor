@@ -81,7 +81,11 @@ encoded targets) and MINOR 2 (an internationalised name with a user name, at the
 form and in punycode, an at sign in the path). `tests/unit/main/watchdog/subflow-rows.test.ts`:
 four rows for NIT 4 (nothing, blank rows or a second circle row under the two-line status line;
 the footer, a blank row and a task under it still read; a task straight under the footer not
-read).
+read). `tests/unit/renderer/terminalview-marked-links.test.tsx`: its fake buffer now holds cells
+(the first CI dispatch of this lane, run 48166422421 on 14701a832, was red on its one test of a
+misleading link, in the two Windows legs of part 2: the old fake had no cells, so the text read
+as empty and the link opened. The lane's own test run had not included that file; the repo-wide
+search for users of the marked-link handler found it).
 
 Red without the change, measured two ways, logged in the lane's scratch folder. Against the lane
 base's `terminalLinks.ts` with these two test files: 27 of 181 red. Of those, 14 are the new
