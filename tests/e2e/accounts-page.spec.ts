@@ -22,7 +22,9 @@
  *  2. The list at each width from 400 to 1200 px in 20 px steps, and on both
  *     sides of each edge: one card to a row under CARD_TWO_COLUMNS_MIN_PX,
  *     two from it; no spark and tighter cards up to CARD_TIGHT_MAX_PX, the
- *     spark back from there, never past SPARK_MAX_PX; nothing cut or
+ *     spark's slot back from there, as wide as the card leaves it (none in
+ *     a card with no room to spare, as the mockup's spark gives way) and
+ *     never past SPARK_MAX_PX, and drawn on a 900 px list; nothing cut or
  *     sideways. A wrong edge shows one pixel either side of it, so a pass
  *     cannot come from a measure that never sees a difference.
  *  3. The Machines row's count opens its list (This computer, signed in),
@@ -112,8 +114,8 @@ interface Reading {
   /** Per group with cards: how many, the columns and rows they sit in, and
    *  each card's height. */
   bands: { cards: number; columns: number; rows: number; heights: number[] }[]
-  /** Each card's spark, px wide (0: gone). */
-  sparks: number[]
+  /** Each card's spark slot: whether it is laid out at all, and how wide. */
+  sparks: { shown: boolean; width: number }[]
   /** How far the most cut figure or reset is cut, px. */
   figureCut: number
   /** How far a card's figures row runs past its own edge. */
@@ -168,7 +170,7 @@ async function measure(opts: { windowPx?: number; listPx?: number }): Promise<Re
     return {
       list: list.getBoundingClientRect().width,
       bands,
-      sparks: q('accounts-card-spark').map((s) => s.getBoundingClientRect().width),
+      sparks: q('accounts-card-spark').map((s) => ({ shown: getComputedStyle(s).display !== 'none', width: s.getBoundingClientRect().width })),
       figureCut: cutBy([...figures.flatMap((f) => ellipsed(f)), ...q('accounts-card-reset'), ...q('accounts-used')]),
       rowSpill: Math.max(0, ...figures.map((f) => f.scrollWidth - f.clientWidth)),
       formRows: [...bar.querySelectorAll<HTMLElement>('[data-form-row]')].map((r) => r.getBoundingClientRect().height),
@@ -191,11 +193,11 @@ function expectCards(r: Reading, at: string): void {
     expect(b.rows, at).toBe(Math.ceil(b.cards / b.columns))
     for (const h of b.heights) expect(Math.abs(h - height), `${at}: a ${h} px card`).toBeLessThanOrEqual(0.5)
   }
-  for (const w of r.sparks) {
-    if (tight(r.list)) expect(w, `${at}: a ${w} px spark in the tight band`).toBe(0)
+  for (const s of r.sparks) {
+    if (tight(r.list)) expect(s.shown, `${at}: a spark in the tight band`).toBe(false)
     else {
-      expect(w, `${at}: no spark`).toBeGreaterThan(0)
-      expect(w, `${at}: a ${w} px spark`).toBeLessThanOrEqual(SPARK_MAX_PX + 0.5)
+      expect(s.shown, `${at}: the spark's slot gone`).toBe(true)
+      expect(s.width, `${at}: a ${s.width} px spark`).toBeLessThanOrEqual(SPARK_MAX_PX + 0.5)
     }
   }
   expect(r.figureCut, `${at}: a figure or reset cut`).toBeLessThanOrEqual(0)
@@ -261,10 +263,10 @@ test.describe('the Accounts page\'s cards (aicc_planning#534, #540)', () => {
     expect(Math.max(...one.bands.map((b) => b.columns))).toBe(1)
     const tightTwo = await measure({ listPx: 560 })
     expect(Math.max(...tightTwo.bands.map((b) => b.columns))).toBe(2)
-    expect(Math.max(...tightTwo.sparks)).toBe(0)
+    expect(tightTwo.sparks.some((s) => s.shown)).toBe(false)
     const wide = await measure({ listPx: 900 })
     expect(Math.max(...wide.bands.map((b) => b.columns))).toBe(2)
-    expect(Math.min(...wide.sparks)).toBeGreaterThan(0)
+    expect(Math.min(...wide.sparks.map((s) => s.width))).toBeGreaterThan(0)
   })
 
   test('the Machines count opens its list; a card\'s reset is one number of hours; a cut name carries itself as its tooltip', async () => {
