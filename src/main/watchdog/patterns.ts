@@ -892,3 +892,130 @@ export function hasClaudeInputChrome(text: string): boolean {
   const last = nonBlank[nonBlank.length - 1] ?? ''
   return CLAUDE_FOOTER_SIGNALS.some((r) => r.test(last))
 }
+
+// --- Background task rows: sub-flows keep a session awake (2.1.3-beta.32 D52, aicc_planning #562) ---
+// Claude Code lists a session's background agents and workflows under its input
+// box, below the status line and the mode footer (Claude Code 2.1.332, recorded
+// by the beta.32 capture run, fact F14: tests/fixtures/b32-capture/linux-x64/
+// f13-claude-120.json):
+//
+//     ──────────────────────────────
+//     ❯
+//     ──────────────────────────────
+//       <status line>
+//       ⏸ manual mode on · ← for agents · ↓ to manage
+//
+//       ● main
+//       ◯ general-purpose  capture agent            2m 30s · ↓ 10 tokens
+//       ◯ b32-capture  ▱▱▱▱▱▱▱▱▱▱  0/1 · 2m10s · ↓ 11 tokens
+//
+// Each row's time counts up while its task runs. Measured: redrawn every second
+// under the hour, written "Ns", "Nm Ns" (an agent) or "NmNs" (a workflow). Past
+// the hour (the owner's screenshot: "1/2 · 2h17m · ↓ 657.1k tokens") it changes
+// once a minute; that format was not recorded.
+//
+// The rows read: below the input box's bottom rule (the last rule row in the
+// pane's last SUBFLOW_TAIL_LINES rows), indented, opening with ◯ (a task) or ●
+// (the row being viewed), and holding a time. "● main" holds none. The spinner
+// rows ("✶ Nesting… (running Stop hook · 0s · ↓ 2 tokens)", "✻ Crunched for
+// 2m 31s", and a plain "* Nesting…") sit ABOVE the box and open with another
+// glyph, so they never count: the main turn's own spinner is not a sub-flow.
+//
+// A13 (#320): screen text decides here, so a program that prints look-alike
+// rows below a rule keeps a card awake. Cosmetic only: this flag never types,
+// retries or reads anything else. The read is bounded: SUBFLOW_TAIL_LINES rows
+// looked at, MAX_SUBFLOW_ROWS rows kept, each row cut to MAX_SUBFLOW_ROW_CHARS
+// and each time text to MAX_SUBFLOW_TIME_CHARS.
+
+/** How long after the last time change (or a row appearing) the flag holds:
+ *  one minute (a row past the hour changes once a minute), plus 30 s (the
+ *  Watchdog's longest scan interval), plus 30 s for a scan that runs late. */
+export const SUBFLOW_WINDOW_MS = 120_000
+/** Rows from the pane's bottom searched for the box's bottom rule and the rows under it. */
+export const SUBFLOW_TAIL_LINES = 30
+/** Rows kept per read; more on screen are not read. */
+export const MAX_SUBFLOW_ROWS = 16
+/** A row is read only this far: no real terminal row is longer (MAX_PANE_COLS). */
+export const MAX_SUBFLOW_ROW_CHARS = 1000
+/** A row's time text is kept only this long. */
+export const MAX_SUBFLOW_TIME_CHARS = 32
+/** A row's key is kept only this long. */
+const MAX_SUBFLOW_KEY_CHARS = 160
+
+const SUBFLOW_ROW = /^\s{1,8}[◯●]\s+\S/
+/** An elapsed time: "0s", "2m 30s", "2m10s", "2h17m", "1d 3h". Not "1:46 PM",
+ *  "657.1k" or "10 tokens": a unit letter must follow the digits, and no word
+ *  character after it. */
+const SUBFLOW_TIME = /(?<![\w./:])\d{1,5}[dhms](?:\s?\d{1,5}[hms])*(?!\w)/g
+
+export interface SubflowRow {
+  /** The row with its times, numbers and bar glyphs masked and its spaces
+   *  collapsed, so it stays the same row while its time, token count and bar
+   *  move (a second row of the same shape gets "#2", and so on). */
+  key: string
+  /** The row's time text(s), joined by a space. */
+  time: string
+}
+
+/** The background task rows under the input box, as one read of the pane sees
+ *  them (pure). [] when there is no rule row in the pane's last rows. */
+export function readSubflowRows(text: string): SubflowRow[] {
+  const all = stripAnsi(text).split('\n')
+  const tail = all.slice(Math.max(0, all.length - SUBFLOW_TAIL_LINES))
+  let rule = -1
+  for (let i = tail.length - 1; i >= 0; i--) {
+    if (RULE_ROW.test(tail[i])) { rule = i; break }
+  }
+  if (rule < 0) return []
+  const rows: SubflowRow[] = []
+  const shapes = new Map<string, number>()
+  for (let i = rule + 1; i < tail.length && rows.length < MAX_SUBFLOW_ROWS; i++) {
+    const line = tail[i].slice(0, MAX_SUBFLOW_ROW_CHARS)
+    if (!SUBFLOW_ROW.test(line)) continue
+    const times = line.match(SUBFLOW_TIME)
+    if (!times) continue
+    const shape = line
+      .replace(SUBFLOW_TIME, '#')
+      .replace(/\d+(?:[.,]\d+)*[kKmMbB]?/g, 'N')
+      .replace(/[\u2580-\u25ff]+/g, '=')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, MAX_SUBFLOW_KEY_CHARS)
+    const n = (shapes.get(shape) ?? 0) + 1
+    shapes.set(shape, n)
+    rows.push({ key: n === 1 ? shape : `${shape}#${n}`, time: times.join(' ').slice(0, MAX_SUBFLOW_TIME_CHARS) })
+  }
+  return rows
+}
+
+/** What the Watchdog keeps per session between its scans. */
+export interface SubflowTrack {
+  /** Each row's time text at the last scan, by row key. */
+  times: ReadonlyMap<string, string>
+  /** now() of the scan that last saw a time change or a row appear; null: never. */
+  changedAt: number | null
+  /** The flag: rows on screen, and changedAt within the window. */
+  active: boolean
+}
+
+export const NO_SUBFLOWS: SubflowTrack = { times: new Map(), changedAt: null, active: false }
+
+/** One scan's step (pure): rows that appear count as a change, as does a row
+ *  whose time text differs from the last scan's. The flag is true while rows
+ *  are on screen and the last change is no more than `windowMs` old. */
+export function nextSubflowTrack(
+  prev: SubflowTrack,
+  rows: readonly SubflowRow[],
+  now: number,
+  windowMs = SUBFLOW_WINDOW_MS,
+): SubflowTrack {
+  const times = new Map<string, string>()
+  let changed = false
+  for (const r of rows) {
+    times.set(r.key, r.time)
+    if (prev.times.get(r.key) !== r.time) changed = true
+  }
+  const changedAt = changed ? now : prev.changedAt
+  const active = rows.length > 0 && changedAt !== null && now - changedAt <= windowMs
+  return { times, changedAt, active }
+}
