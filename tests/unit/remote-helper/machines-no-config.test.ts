@@ -205,7 +205,7 @@ describe('upgraders: what beta.31 and the last stable saved loads, checks and si
   }
   /** An SSH config as the last stable (2.1.2) and beta.31 saved it, its password under its own id. */
   const CONFIG = { id: 'cfgStudio', label: 'Studio', sessionType: 'ssh', sshConfig: { host: 'studio.lan', port: PORT, username: 'dev', remotePath: '~/work', hasPassword: true } }
-  const configPassword = (id: string) => (id === CONFIG.id ? { password: 'config-pw' } : { missing: true })
+  const configPassword = (id: string): SavedPasswordRead => (id === CONFIG.id ? { password: 'config-pw' } : { missing: true })
 
   it('a beta.31 machine and its config: it loads under its name, its Check passes, and the config\'s password signs it in', async () => {
     const ssh = new FakeSsh(host())
