@@ -18,7 +18,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { ipcMain } from 'electron'
+import { dialog, ipcMain } from 'electron'
 import { IPC } from '../../../src/shared/ipc-channels'
 import { REMOTE_OTHER_HELPER, type RemoteActionResult, type RemoteMachinesState } from '../../../src/shared/remote-machines'
 import { MACHINES_NO_ANSWER } from '../../../src/shared/machines'
@@ -121,7 +121,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('registerRemoteMachinesHandlers', () => {
-  it('registers exactly the fifteen machines:remote:* channels (2.1.3-beta.32: Rename and Connect; 2.1.3-beta.19 section 1.2: the kept sessions, End of one, End of a tab\'s own; 2.1.3-beta.20 section 3: the accounts and a sign-out; 2.1.3-beta.26, planning #487: a sign-in answer; planning #498: a restart of a CLI on its machine)', () => {
+  it('registers exactly the sixteen machines:remote:* channels (2.1.3-beta.32: Rename and Connect, and step L5.5\'s Browse for a key file; 2.1.3-beta.19 section 1.2: the kept sessions, End of one, End of a tab\'s own; 2.1.3-beta.20 section 3: the accounts and a sign-out; 2.1.3-beta.26, planning #487: a sign-in answer; planning #498: a restart of a CLI on its machine)', () => {
     register()
     expect([...handlers.keys()].sort()).toEqual([
       IPC.MACHINES_REMOTE_STATE, IPC.MACHINES_REMOTE_PREPARE, IPC.MACHINES_REMOTE_ADD, IPC.MACHINES_REMOTE_CHECK, IPC.MACHINES_REMOTE_REMOVE,
@@ -130,6 +130,8 @@ describe('registerRemoteMachinesHandlers', () => {
       IPC.REMOTE_SIGN_IN_ANSWER, IPC.MACHINES_REMOTE_RESTART_PROGRAM,
       // 2.1.3-beta.32 (planning #551): Rename.
       IPC.MACHINES_REMOTE_RENAME, IPC.MACHINES_REMOTE_CONNECT,
+      // 2.1.3-beta.32 step L5.5 (planning #551): Browse for the Add panel's key file.
+      IPC.MACHINES_REMOTE_PICK_KEY_FILE,
     ].sort())
     expect([...handlers.keys()].every((c) => c.startsWith('machines:remote:'))).toBe(true)
   })
@@ -258,6 +260,45 @@ describe('every system', () => {
     // A request the list refuses before contact starts no ssh either.
     expect(await call(IPC.MACHINES_REMOTE_CONNECT, { host: 'build lan', user: 'dev', port: 22, signIn: 'key' })).toMatchObject({ ok: false, messageCode: 'target-refused' })
     expect(connect).toHaveBeenCalledTimes(1)
+    expect(ssh.calls).toHaveLength(0)
+  })
+
+  // 2.1.3-beta.32 step L5.5 (planning #551): Connect gets the saved configs,
+  // read here, for Fill from config's saved password (machines.ts
+  // configKeepsPassword); the request goes on as it came.
+  it('Connect from the app window takes the request and the saved configs to the list', async () => {
+    register()
+    const connect = vi.spyOn(RemoteMachines.prototype, 'connect').mockResolvedValue({ ok: false, message: 'x' })
+    const req = { host: 'pi.lan', user: 'pi', port: 22, signIn: 'password', fromConfig: 'cfg-key' }
+    await call(IPC.MACHINES_REMOTE_CONNECT, req)
+    expect(connect.mock.calls).toEqual([[req, CONFIGS]])
+  })
+
+  // 2.1.3-beta.32 step L5.5 (planning #551): Browse for the Add panel's key
+  // file. The system's picker over the app window, from the app window only;
+  // the answer is the path or null, and the file is never opened here.
+  it('Browse for a key file: the system picker over the app window, from the app window only; the path picked, or null', async () => {
+    register()
+    const pick = handlers.get(IPC.MACHINES_REMOTE_PICK_KEY_FILE)!
+    const KEY = `C:\\Users\\Zo${String.fromCodePoint(0xeb)} O'Brien\\.ssh\\id ed25519`
+    const open = vi.mocked(dialog.showOpenDialog)
+    open.mockReset()
+    for (const stranger of strangers) expect(await pick(stranger)).toBeNull()
+    expect(open).not.toHaveBeenCalled()
+    open.mockResolvedValue({ canceled: false, filePaths: [KEY] } as never)
+    expect(await pick(appEvent)).toBe(KEY)
+    expect(open).toHaveBeenCalledTimes(1)
+    const [over, options] = open.mock.calls[0] as unknown as [unknown, { properties: string[]; defaultPath: string; title: string }]
+    expect(over).toBe(win)
+    expect(options.properties).toEqual(['openFile', 'showHiddenFiles', 'dontAddToRecent'])
+    expect(options.defaultPath.endsWith('.ssh')).toBe(true)
+    expect(options.title).toBe('Key file')
+    open.mockResolvedValue({ canceled: true, filePaths: [] } as never)
+    expect(await pick(appEvent)).toBeNull()
+    open.mockResolvedValue({ canceled: false, filePaths: [] } as never)
+    expect(await pick(appEvent)).toBeNull()
+    open.mockRejectedValue(new Error('no picker'))
+    expect(await pick(appEvent)).toBeNull()
     expect(ssh.calls).toHaveLength(0)
   })
 

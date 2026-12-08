@@ -95,13 +95,17 @@ const PLAN: Record<MachineReasonCode, { text: string; state?: string; action?: s
   'config-not-found': { state: 'Not available', text: 'Saved config not found' },
   'no-system-helper': { state: 'Not available', text: 'No helper for that system in this build' },
   'question-expired': { text: 'Question expired', action: 'Add again' },
+  // 2.1.3-beta.32 step L5.5 (the approved mockup's Add panel): a key file
+  // path, or a password typed there, that Connect does not take.
+  'key-file-refused': { text: 'Key file not taken' },
+  'password-refused': { text: 'Password not taken' },
 }
 
 /** Which code fills each slot the contract opened, so no slot is left with
  *  nothing to carry. */
 const SLOTS: Record<string, MachineReasonCode[]> = {
   'RemoteAddCandidate.whyCode': ['added-already', 'target-refused', 'password-not-usable'],
-  'RemoteConnectAnswer.messageCode': ['added-already', 'target-refused', 'password-not-usable', 'password-no-store'],
+  'RemoteConnectAnswer.messageCode': ['added-already', 'target-refused', 'password-not-usable', 'password-no-store', 'key-file-refused', 'password-refused'],
   'RemoteConsentAsk.againCode': ['other-system'],
   'RemoteConsent refusal messageCode': ['remote-not-available', 'target-refused', 'password-not-usable', 'added-already'],
   'RemoteMachineSessions whyCode': ['sessions-not-listed'],
@@ -134,7 +138,8 @@ describe('D57: every reason code has its line', () => {
 
   it('a code whose line is followed by data says so: Not set up, a failed self-test, and the Add list\'s two refusals', () => {
     const withData = MACHINE_REASON_CODES.filter((c) => MACHINE_REASON_WORDS[c].withData === true)
-    expect(withData.sort()).toEqual(['helper-not-set-up', 'name-refused', 'password-not-usable', 'self-test-failed', 'target-refused'])
+    // Step L5.5: and Connect's key file and password refusals, whose why follows (never the password).
+    expect(withData.sort()).toEqual(['helper-not-set-up', 'key-file-refused', 'name-refused', 'password-not-usable', 'password-refused', 'self-test-failed', 'target-refused'])
   })
 
   it('every slot the contract opened beside a text has a code to carry', () => {
@@ -144,7 +149,7 @@ describe('D57: every reason code has its line', () => {
     }
     expect(MACHINE_REASON_WORDS['tools-not-read'].line).toBe(MACHINE_WORDS.notRead)
     expect(MACHINE_REASON_WORDS['tools-not-read'].place).toBe('tools')
-    for (const c of ['added-already', 'target-refused', 'password-not-usable', 'password-no-store', 'other-system', 'being-added', 'config-not-found', 'no-system-helper', 'question-expired'] as const) {
+    for (const c of ['added-already', 'target-refused', 'password-not-usable', 'password-no-store', 'other-system', 'being-added', 'config-not-found', 'no-system-helper', 'question-expired', 'key-file-refused', 'password-refused'] as const) {
       expect(MACHINE_REASON_WORDS[c].place, c).toBe('add')
     }
   })

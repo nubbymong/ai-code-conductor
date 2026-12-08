@@ -70,7 +70,7 @@ import { CLI_READ_MAX, DID_RE, HOST_KEY_TYPES, INSTALL_ID_RE, SWEEP_SESSIONS_MAX
 import { isCodexModelId, type InstalledCodexModels } from '../../shared/model-registry'
 import type { ProviderRemoteReview } from '../providers/core'
 import {
-  SSH_NOT_CONNECTED, afterHashLine, isFinalSshFailure, localSshEnd, newNonce, notStartedLogLine, readHashLine, readScriptLines, readScriptResult, runScript, sshBeforeSessionLine, sshConnectionLine, sshEndUnexplained, sshFailure, sshUserProblem, targetProblem,
+  SSH_NOT_CONNECTED, afterHashLine, isFinalSshFailure, keyFileProblem, localSshEnd, newNonce, notStartedLogLine, readHashLine, readScriptLines, readScriptResult, runScript, sshBeforeSessionLine, sshConnectionLine, sshEndUnexplained, sshFailure, sshUserProblem, targetProblem,
   type ExecResult, type ScriptResult, type SshRunner, type SshTarget,
 } from './ssh-exec'
 import { HOST_HELPER_ROWS, hostHelperRow, hostHelperRowById, readBundledHostHelpers, type BundledHostHelper, type HostPair, type HostRowId, type HostSystem } from './manifest'
@@ -79,7 +79,8 @@ import { hexText, readProbeRelease, readRecordRelease } from './os-release'
 import { REMOTE_TOOLS_TIMEOUT_MS, readStoredTools, readToolsLine, toolsSystemOf } from '../machine-tools'
 import type { MachineToolsReading } from '../../shared/machine-tools'
 import { persistentReasonCode, reasonDataText, type MachineReasonCode } from '../../shared/machine-reason-words'
-import { PASSWORD_SIGN_IN_ABSENT, type SavedPasswordRead } from './askpass'
+import { PASSWORD_SIGN_IN_ABSENT, type SavedPasswordRead, type SshSignIn } from './askpass'
+import { signInAnswerProblem } from '../../shared/remote-sign-in'
 import { archName, boardName, machineKind, systemName, type HostRelease } from '../../shared/machine-kinds'
 import type { RemoteActionResult, RemoteAddCandidate, RemoteAddMachine, RemoteConnectAnswer, RemoteConnectSeen, RemoteConsent, RemoteConsentAsk, RemoteMachineView, RemoteRemoveOptions, RemoteSignInKind } from '../../shared/remote-machines'
 import { REMOTE_ADDRESS_MAX, REMOTE_MACHINE_NAME_MAX, REMOTE_NO_CLAUDE_NOTE, REMOTE_PORT_MAX, REMOTE_NO_CLAUDE_NOTE_WINDOWS, REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE, REMOTE_WSL_NOTE, WINDOWS_CONSENT_LEAD, WINDOWS_REMOTE_OS_SET, remoteAiccFolder, windowsShellName } from '../../shared/remote-machines'
@@ -112,10 +113,19 @@ export interface RemoteMachineRecord {
    *  HOST_KEYS_MAX: how Connect tells this machine at another address. The
    *  machine's own claim, not the key ssh checked. Absent until read. */
   hostKeys?: string[]
-  /** 2.1.3-beta.32 (plan D41, D56): how a machine added by Connect signs in.
-   *  `password`: kept in the credential store under its id (never here).
-   *  Absent: added from a saved config, and signs in as that config does. */
+  /** 2.1.3-beta.32 (plan D41, D56): how a machine added by Connect signs in,
+   *  as its first contact did (step L5.5: a password, typed or a saved
+   *  config's, or none). `password`: one typed at Connect is kept in the
+   *  credential store under its id (never here); a saved config's stays the
+   *  config's, read from the store at each ssh. Absent: added from a saved
+   *  config, and signs in as that config does. */
   signIn?: RemoteSignInKind
+  /** 2.1.3-beta.32 (step L5.5; planning #551): the key file it was added with,
+   *  a path on this computer (ssh-exec.ts keyFileProblem): every ssh to it is
+   *  given `-i <path>` and `IdentitiesOnly=yes` (keyFileFor). A path, not a
+   *  secret; the app never opens or reads the file. Absent (every record
+   *  before this step): the user's own keys and agent. */
+  keyFile?: string
   /** 2.1.3-beta.32 (plan D34; planning #535): its tools reading, as its last
    *  Check that passed read it (the helper's `tools` mode). Absent where its
    *  helper has no such mode, or the mode failed (the Check still passed). */
@@ -537,11 +547,17 @@ export function readHostKeys(values: ReadonlyMap<string, string>): string[] {
   return out
 }
 
-/** A record's host keys and sign-in, read strictly: either drops alone when off. */
-function readConnectFields(r: Record<string, unknown>): Pick<RemoteMachineRecord, 'hostKeys' | 'signIn'> {
+/** A record's host keys, sign-in and key file, read strictly: each drops alone
+ *  when off. A key file that breaks its rule (keyFileProblem) reads as none:
+ *  the user's own keys and agent, as a record from before step L5.5. */
+function readConnectFields(r: Record<string, unknown>): Pick<RemoteMachineRecord, 'hostKeys' | 'signIn' | 'keyFile'> {
   const k = r.hostKeys
   const keys = Array.isArray(k) && k.length > 0 && k.length <= HOST_KEYS_MAX && k.every((x) => typeof x === 'string' && FINGERPRINT_RE.test(x)) ? [...new Set(k as string[])] : null
-  return { ...(keys ? { hostKeys: keys } : {}), ...(r.signIn === 'key' || r.signIn === 'password' ? { signIn: r.signIn } : {}) }
+  return {
+    ...(keys ? { hostKeys: keys } : {}),
+    ...(r.signIn === 'key' || r.signIn === 'password' ? { signIn: r.signIn } : {}),
+    ...(typeof r.keyFile === 'string' && keyFileProblem(r.keyFile) === null ? { keyFile: r.keyFile } : {}),
+  }
 }
 
 /** One record, read strictly; null when any field is off. */
@@ -796,6 +812,35 @@ export interface SavedConfigLike {
   }
 }
 
+/** A saved config's id, as Connect's `fromConfig` takes it (the prepare door's shape). */
+const CONFIG_ID_RE = /^[A-Za-z0-9_-]{1,128}$/
+
+/**
+ * 2.1.3-beta.32 (step L5.5; planning #551): whether saved config `id` is an
+ * SSH config of this computer that keeps a password for exactly `target`:
+ * its address, user and port (22 where it names none, as the askpass reads
+ * it, askpass.ts savedPasswordFor). Only then may Connect's first contact
+ * take a saved password (ownPassword), which the askpass releases to this
+ * target alone; the password itself is read from the credential store at
+ * the ssh, never here.
+ */
+export function configKeepsPassword(configs: unknown, id: string, target: SshTarget): boolean {
+  if (!Array.isArray(configs)) return false
+  const c = (configs as SavedConfigLike[]).find((x) => !!x && x.id === id)
+  const s = c && c.sessionType === 'ssh' ? c.sshConfig : undefined
+  return !!s && s.hasPassword === true && s.host === target.host && (s.port ?? 22) === target.port && s.username === target.user
+}
+
+/** How the last ssh to `target` that its machine let in signed in, as the
+ *  askpass saw it (SshSignIn.signedInBy), or null where it cannot say. */
+function signedInByOf(sign: SshSignIn | undefined, target: SshTarget): RemoteSignInKind | null {
+  if (!sign?.signedInBy) return null
+  try {
+    const by = sign.signedInBy(target)
+    return by === 'key' || by === 'password' ? by : null
+  } catch { return null }
+}
+
 /** A Check's sentence for a machine where neither CLI was found (2.1.3-beta.25
  *  phase 2), exported so a live test compares against it (2.1.3-beta.29, plan
  *  steps L4.4 and L5.10). A machine of a host table row with no vendor CLI
@@ -815,6 +860,10 @@ export const MACHINE_TEXT = {
   connectRefused: (why: string) => `It cannot be added: ${why}.`,
   passwordNoStore: 'A password cannot be kept on this computer: its credential store is not available.',
   passwordNotUsable: (why: string) => `It signs in with a password, which the session helper cannot use from this app now: ${why}.`,
+  // 2.1.3-beta.32 step L5.5: what Connect does not take from the Add panel,
+  // and why (never the password itself).
+  keyFileRefused: (why: string) => `That key file cannot be given to ssh: ${why}.`,
+  passwordRefused: (why: string) => `That password cannot be given to ssh: ${why}.`,
   // 2.1.3-beta.32 lane L5's fix round (plan D57): the Add flow's and an
   // action's sentences, each with its code (MACHINE_TEXT_CODES).
   addedAlready: 'Added already.',
@@ -872,6 +921,8 @@ export const MACHINE_TEXT_CODES: Readonly<Record<keyof typeof MACHINE_TEXT, Mach
   connectRefused: 'target-refused',
   passwordNoStore: 'password-no-store',
   passwordNotUsable: 'password-not-usable',
+  keyFileRefused: 'key-file-refused',
+  passwordRefused: 'password-refused',
   addedAlready: 'added-already',
   addedUseCheck: 'added-already',
   beingAdded: 'being-added',
@@ -1218,6 +1269,9 @@ interface Pending {
   did?: string
   signIn?: RemoteSignInKind
   password?: string
+  /** 2.1.3-beta.32 (step L5.5): the key file Connect was given, which Add's
+   *  ssh takes (keyFileFor) and the record keeps. */
+  keyFile?: string
 }
 
 /** 2.1.3-beta.32 lane L5's recheck (NIT): an Add list entry as candidates()
@@ -1332,10 +1386,10 @@ export function helperHasTools(version: string): boolean {
 }
 
 /** 2.1.3-beta.32 (plan D40, D41): what a Check keeps of the record as it is
- *  now, past what the probe made: how it signs in, and its host keys where
- *  this Check read none. */
+ *  now, past what the probe made: how it signs in, its key file (step
+ *  L5.5), and its host keys where this Check read none. */
 function withConnectOf(rec: RemoteMachineRecord, cur: RemoteMachineRecord): RemoteMachineRecord {
-  return { ...rec, ...(cur.signIn ? { signIn: cur.signIn } : {}), ...(!rec.hostKeys && cur.hostKeys ? { hostKeys: cur.hostKeys } : {}) }
+  return { ...rec, ...(cur.signIn ? { signIn: cur.signIn } : {}), ...(cur.keyFile ? { keyFile: cur.keyFile } : {}), ...(!rec.hostKeys && cur.hostKeys ? { hostKeys: cur.hostKeys } : {}) }
 }
 
 export class RemoteMachines {
@@ -1349,6 +1403,9 @@ export class RemoteMachines {
   /** 2.1.3-beta.32 (plan D41): the password typed at Connect, by
    *  `user@host:port`, while that machine's Add runs (machinePasswordFor). */
   private readonly adding = new Map<string, string>()
+  /** 2.1.3-beta.32 (step L5.5): the key file given at Connect, by
+   *  `user@host:port`, while that machine's Connect and Add run (keyFileFor). */
+  private readonly keyFiles = new Map<string, string>()
 
   constructor(private readonly deps: MachinesDeps) {}
 
@@ -1591,7 +1648,7 @@ export class RemoteMachines {
    *  one-time token for the files of the machine's own row alone. */
   private askAgain(p: Pending, again: NonNullable<ProvisionRefused['again']>): RemoteConsentAsk {
     const token = this.rand()
-    this.hold(token, { target: p.target, label: p.label, offered: hashesOf([again.helper]), ownPassword: p.ownPassword, system: again.system, ...(p.did ? { did: p.did } : {}), ...(p.signIn ? { signIn: p.signIn } : {}), ...(p.password ? { password: p.password } : {}) })
+    this.hold(token, { target: p.target, label: p.label, offered: hashesOf([again.helper]), ownPassword: p.ownPassword, system: again.system, ...(p.did ? { did: p.did } : {}), ...(p.signIn ? { signIn: p.signIn } : {}), ...(p.password ? { password: p.password } : {}), ...(p.keyFile ? { keyFile: p.keyFile } : {}) })
     return {
       ok: true, token, target: `${p.target.user}@${p.target.host}:${p.target.port}`,
       details: consentDetails([again.helper], again.system, true),
@@ -1618,6 +1675,8 @@ export class RemoteMachines {
     // 2.1.3-beta.32 (plan D41): the password typed at Connect signs in this
     // Add's ssh (machinePasswordFor), for this Add only.
     if (p.password) this.adding.set(key, p.password)
+    // Step L5.5: and the key file given at Connect (keyFileFor).
+    if (p.keyFile) this.keyFiles.set(key, p.keyFile)
     try {
       const b = await this.deps.bundled()
       if (!b.ok) return { ok: false, message: b.why }
@@ -1638,9 +1697,13 @@ export class RemoteMachines {
       if (!made.ok) return { ok: false, message: made.message }
       // 2.1.3-beta.32 (plan D39): named after the machine itself, else `user@host`.
       const named = namedRecord(made.record, null)
-      // 2.1.3-beta.32 (plan D41, D56): a machine from Connect signs in as the
-      // user chose; its password goes into the credential store under its id.
-      const added: RemoteMachineRecord = p.signIn ? { ...named, signIn: p.signIn } : named
+      // 2.1.3-beta.32 (plan D41, D56): a machine from Connect signs in as its
+      // first contact did; a password typed there goes into the credential
+      // store under its id. Step L5.5: the record says the sign-in that let
+      // this Add in, as the askpass saw it (a saved config's password is a
+      // password, never "key"), else Connect's; and it keeps the key file.
+      const method = signedInByOf(this.deps.runner.signIn, p.target) ?? p.signIn
+      const added: RemoteMachineRecord = { ...named, ...(method ? { signIn: method } : {}), ...(p.keyFile ? { keyFile: p.keyFile } : {}) }
       if (p.password) {
         let kept = false
         try { kept = this.deps.machinePassword?.save(did, p.password) === true } catch { kept = false }
@@ -1655,6 +1718,7 @@ export class RemoteMachines {
     } finally {
       this.busy.delete(key)
       this.adding.delete(key)
+      this.keyFiles.delete(key)
     }
   }
 
@@ -1811,6 +1875,21 @@ export class RemoteMachines {
   }
 
   /**
+   * 2.1.3-beta.32 (step L5.5; planning #551): the key file every ssh to
+   * `target` is given (the runner's keyFile, remote-machines-handlers.ts):
+   * the one given at Connect while that machine's Connect and Add run, else
+   * the record's of the machine added at `target`. Null: the user's own keys
+   * and agent (a machine added without one, every record before this step,
+   * a target no machine is added at). Only the path: nothing here opens or
+   * reads the file.
+   */
+  keyFileFor(target: SshTarget): string | null {
+    const given = this.keyFiles.get(`${target.user}@${target.host}:${target.port}`)
+    if (given) return given
+    return this.findByTarget({ host: target.host, port: target.port, username: target.user })?.keyFile ?? null
+  }
+
+  /**
    * 2.1.3-beta.32 (plan D38, D40, D41; planning #551): Connect, Add by the
    * machine itself. The address, user, port and sign-in, checked by the
    * patterns Add uses (targetProblem, sshUserProblem); a machine added
@@ -1819,19 +1898,39 @@ export class RemoteMachines {
    * is kept), and the probe alone: nothing is written there. A machine whose
    * probe reads a host key of a machine added already, with the same user,
    * answers as that one (D40, after contact). Else what it read, and the
-   * install question on a one-time token that Add takes as today. With
-   * Password, the password is never part of the request: the user types it
-   * in the sign-in question when ssh asks (askpass.ts), and Add keeps it in
-   * the credential store under the machine's id; where that store is not
-   * available, Password is refused before contact (D56).
+   * install question on a one-time token that Add takes as today. Where the
+   * credential store is not available, Password is refused before contact
+   * (D56).
+   *
+   * Step L5.5 (the approved mockup's Add panel; planning #551). Key may name a
+   * key file (`keyFile`, keyFileProblem): Connect's ssh and Add's are given
+   * it (keyFileFor), and the record keeps it for every later one; nothing
+   * here opens or reads it. Password may carry the password typed in the
+   * panel (`password`, signInAnswerProblem): it goes to the askpass as the
+   * user's own answer for this machine (SshSignIn.give), so ssh's password
+   * prompt takes it with no question, and Add keeps it in the credential
+   * store under the machine's id; it is never logged nor answered back. With
+   * none typed and the form filled from a saved config that keeps a password
+   * for exactly this user, address and port (`fromConfig`, `configs`), the
+   * first contact takes that saved password, as an Add from that config
+   * always did (ownPassword: only on a host key already known); with neither,
+   * ssh's question comes up as before. The record says how the look signed
+   * in (SshSignIn.signedInBy): a password, typed or saved, or none.
    */
-  async connect(req: unknown): Promise<RemoteConnectAnswer> {
+  async connect(req: unknown, configs?: unknown): Promise<RemoteConnectAnswer> {
     const r = req && typeof req === 'object' ? (req as Record<string, unknown>) : {}
-    const { host, user, port, signIn } = r
-    if (typeof host !== 'string' || host.length > REMOTE_ADDRESS_MAX || typeof user !== 'string' || typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > REMOTE_PORT_MAX || (signIn !== 'key' && signIn !== 'password')) {
+    const { host, user, port, signIn, keyFile, password, fromConfig } = r
+    if (typeof host !== 'string' || host.length > REMOTE_ADDRESS_MAX || typeof user !== 'string' || typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > REMOTE_PORT_MAX || (signIn !== 'key' && signIn !== 'password')
+      || (fromConfig !== undefined && (typeof fromConfig !== 'string' || !CONFIG_ID_RE.test(fromConfig)))
+      || (keyFile !== undefined && signIn !== 'key') || (password !== undefined && signIn !== 'password')) {
       const why = 'that is not an address, a user, a port and a sign-in the app takes'
       return { ok: false, message: MACHINE_TEXT.connectRefused(why), messageCode: 'target-refused', messageData: reasonDataText(why) }
     }
+    // Step L5.5: the panel's key file and password, each by its own rule, before contact.
+    const keyProblem = keyFile !== undefined ? keyFileProblem(keyFile) : null
+    if (keyProblem) return { ok: false, message: MACHINE_TEXT.keyFileRefused(keyProblem), messageCode: 'key-file-refused', messageData: reasonDataText(keyProblem) }
+    const passwordProblem = password !== undefined ? signInAnswerProblem(password) : null
+    if (passwordProblem) return { ok: false, message: MACHINE_TEXT.passwordRefused(passwordProblem), messageCode: 'password-refused', messageData: reasonDataText(passwordProblem) }
     const problem = targetProblem({ host, port, user })
     if (problem) return { ok: false, message: MACHINE_TEXT.connectRefused(problem), messageCode: 'target-refused', messageData: reasonDataText(problem) }
     const target: SshTarget = { host, port, user }
@@ -1854,11 +1953,19 @@ export class RemoteMachines {
     const key = `${user}@${host}:${port}`
     if (this.busy.has(key)) return { ok: false, message: MACHINE_TEXT.beingAdded, messageCode: 'being-added' }
     // The user's own press: its ssh may ask them (askpass.ts asking).
-    this.deps.runner.signIn?.retry(target)
+    const sign = this.deps.runner.signIn
+    sign?.retry(target)
+    // Step L5.5: the password typed in the panel answers ssh's prompt as the
+    // user's own (no question); none typed, the filled config's saved one
+    // where it keeps one for exactly this machine (only on a known host key).
+    let given = false
+    if (typeof password === 'string') { try { given = sign?.give?.(target, password) === true } catch { given = false } }
+    const ownPassword = signIn === 'password' && !given && typeof fromConfig === 'string' && configKeepsPassword(configs, fromConfig, target)
     this.busy.add(key)
+    if (typeof keyFile === 'string') this.keyFiles.set(key, keyFile)
     try {
       const did = this.rand()
-      const made = await this.provision({ did, target, label: `${user}@${host}`, helpers: b.helpers, first: true, look: true, addedAt: this.now() })
+      const made = await this.provision({ did, target, label: `${user}@${host}`, helpers: b.helpers, first: true, look: true, addedAt: this.now(), ...(ownPassword ? { ownPassword: true } : {}) })
       // A refusal from the look (an ssh error, another machine's answer) crosses as data, bounded at the door.
       if (made.ok || !made.looked || !made.again) return made.ok ? { ok: false, message: MACHINE_TEXT.noConsent, messageCode: 'question-expired' } : { ok: false, message: made.message }
       const look = made.again
@@ -1870,14 +1977,21 @@ export class RemoteMachines {
         this.deps.log(`[remote-helper] ${key}: its host key is that of ${same.user}@${same.host}:${same.port} (${same.did.slice(0, 8)}), added already`)
         return { ok: true, kind: 'existing', existing: { did: same.did, name: machineName(same) }, seen }
       }
-      // The password the user typed for this look, if ssh asked for one; a
-      // machine that let them in without one signs in by key.
+      // The password the user typed for this look (in the panel, or in ssh's
+      // question), if they chose Password.
       let typed: string | null = null
-      if (signIn === 'password') { try { typed = this.deps.runner.signIn?.typed?.(target) ?? null } catch { typed = null } }
+      if (signIn === 'password') { try { typed = sign?.typed?.(target) ?? null } catch { typed = null } }
+      // Step L5.5: the sign-in that let the look in, as the askpass saw it
+      // (signedInBy): a password, typed or a saved config's, or none. A
+      // sign-in with no such reading keeps the rule before it: what was
+      // typed, else none.
+      const method: RemoteSignInKind = signedInByOf(sign, target) ?? (typed ? 'password' : 'key')
+      // Only a password that let the look in is kept, and only one the user chose Password for.
+      const keep = method === 'password' ? typed : null
       const token = this.rand()
       this.hold(token, {
         target, label: look.hostName ?? `${user}@${host}`, offered: hashesOf([look.helper]),
-        ownPassword: false, system: look.system, did, signIn: typed ? 'password' : 'key', ...(typed ? { password: typed } : {}),
+        ownPassword, system: look.system, did, signIn: method, ...(keep ? { password: keep } : {}), ...(typeof keyFile === 'string' ? { keyFile } : {}),
       })
       this.deps.log(`[remote-helper] ${key}: connected (${look.os} ${look.arch}); asked to install`)
       const ask: RemoteConsentAsk = {
@@ -1888,6 +2002,7 @@ export class RemoteMachines {
       return { ok: true, kind: 'new', seen, ask }
     } finally {
       this.busy.delete(key)
+      this.keyFiles.delete(key)
     }
   }
 

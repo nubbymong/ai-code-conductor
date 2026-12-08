@@ -1,4 +1,4 @@
-import { app, ipcMain, nativeTheme } from 'electron'
+import { app, dialog, ipcMain, nativeTheme } from 'electron'
 import type { BrowserWindow } from 'electron'
 import { execFile } from 'child_process'
 import { readFileSync } from 'fs'
@@ -277,7 +277,11 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       log: logInfo,
     })
     void signIn.warm().catch(() => { /* problem() says why */ })
-    const runner = nodeSshRunner(() => sshProgram(), undefined, signIn)
+    // 2.1.3-beta.32 (step L5.5; planning #551): every ssh to a machine added
+    // with a key file of its own is given it (-i and IdentitiesOnly), read
+    // from its record by user, address and port at each ssh: only the path,
+    // never the file.
+    const runner = nodeSshRunner(() => sshProgram(), undefined, signIn, (t) => machines?.keyFileFor(t) ?? null)
     // The local ssh's version for the route's first tab, read only while the switch is on.
     // Asked after this returns, and never able to fail the doors' registration.
     if (savedSettings()?.[REMOTE_SESSIONS_SETTING] === true) void Promise.resolve().then(() => runner.version()).then((v) => signIn.noteVersion(v), () => { /* read again at the first exec */ })
@@ -413,14 +417,40 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
   })
 
   // 2.1.3-beta.32 (plan D38, D40, D41; planning #551): Connect, Add by the
-  // machine itself. Four fields only, never a credential (plan A8, A9): with
-  // Password, the password reaches main through the sign-in question alone.
+  // machine itself, from the app window only. Step L5.5 (plan A8, A9): the
+  // Add panel's key file path and the password typed there cross too, each
+  // checked by its own rule in RemoteMachines.connect; the password goes to
+  // the askpass and the credential store only, never to a log line or an
+  // answer. The saved configs are read here for Fill from config's
+  // (`fromConfig`) saved password, which is read from the store at the ssh.
   ipcMain.handle(IPC.MACHINES_REMOTE_CONNECT, async (event, req: unknown): Promise<RemoteConnectAnswer> => {
     // 2.1.3-beta.32 (plan D57): every refusal with its code, or bounded as data.
     if (!trusted(event)) { logWarn('[machines] remote connect refused: not the app window'); return codedConnect({ ok: false, message: MACHINES_NOT_APP }) }
     const m = machines
     if (!m) return codedConnect({ ok: false, message: REMOTE_NOT_AVAILABLE })
-    return codedConnect(await answer('remote connect', REMOTE_ACTION_TIMEOUT_MS, () => m.connect(req), (): RemoteConnectAnswer => ({ ok: false, message: MACHINES_NO_ANSWER })))
+    return codedConnect(await answer('remote connect', REMOTE_ACTION_TIMEOUT_MS, () => m.connect(req, readConfig('configs')), (): RemoteConnectAnswer => ({ ok: false, message: MACHINES_NO_ANSWER })))
+  })
+
+  // 2.1.3-beta.32 (step L5.5; planning #551): Browse for the Add panel's key
+  // file, from the app window only. The system's own file picker, over the
+  // app window, opening in ~/.ssh with hidden files shown; the answer is the
+  // path picked, or null. The app never opens or reads the file: Connect
+  // checks the path's text (keyFileProblem) and gives it to ssh.
+  ipcMain.handle(IPC.MACHINES_REMOTE_PICK_KEY_FILE, async (event): Promise<string | null> => {
+    if (!trusted(event)) { logWarn('[machines] key file pick refused: not the app window'); return null }
+    const win = getWindow()
+    if (!win || win.isDestroyed()) return null
+    try {
+      const picked = await dialog.showOpenDialog(win, {
+        title: 'Key file',
+        defaultPath: path.join(app.getPath('home'), '.ssh'),
+        properties: ['openFile', 'showHiddenFiles', 'dontAddToRecent'],
+      })
+      return picked.canceled || picked.filePaths.length === 0 ? null : picked.filePaths[0]
+    } catch (err) {
+      logWarn(`[machines] key file pick failed: ${err instanceof Error ? err.message : String(err)}`)
+      return null
+    }
   })
 
   ipcMain.handle(IPC.MACHINES_REMOTE_ADD, async (event, token: unknown): Promise<RemoteActionResult> => {

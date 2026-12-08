@@ -267,8 +267,9 @@ describe('the machine\'s own sign-in (D41, D56)', () => {
     const store = memoryStore()
     const m = machines(ssh, store, pw)
     const target: SshTarget = { host: 'node.lan', port: 22, user: 'dev' }
-    // A password in the request is never read: it travels only through the sign-in question.
-    const a = await m.connect({ ...REQ, signIn: 'password', password: 'from-the-request' })
+    // None typed in the Add panel: the user types it in ssh's own question
+    // (step L5.5's panel field is machine-key-file.test.ts's).
+    const a = await m.connect({ ...REQ, signIn: 'password' })
     if (!a.ok || a.kind !== 'new') throw new Error(JSON.stringify(a))
     expect(m.machinePasswordFor(target)).toBeNull()
     let during: SavedPasswordRead = null
@@ -282,7 +283,6 @@ describe('the machine\'s own sign-in (D41, D56)', () => {
     expect([...pw.kept]).toEqual([[did, 'typed-pw']])
     expect(m.list()[0].signIn).toBe('password')
     expect(JSON.stringify(store.value)).not.toContain('typed-pw')
-    expect(JSON.stringify(store.value)).not.toContain('from-the-request')
     expect(logs.join('\n')).not.toContain('typed-pw')
     // Later ssh to it read the store.
     expect(m.machinePasswordFor(target)).toEqual({ password: 'typed-pw' })

@@ -930,6 +930,9 @@ export interface ElectronAPI {
       /** 2.1.3-beta.32 (plan D38, D40; planning #551): Add by the machine itself, step one. A read-only look:
        *  its system, its own name, or the machine already added; then Add takes the question's token. */
       connect: (req: import('../../shared/remote-machines').RemoteConnectRequest) => Promise<import('../../shared/remote-machines').RemoteConnectAnswer>
+      /** 2.1.3-beta.32 (step L5.5): Browse for the Add panel's key file: the path picked, or null. The
+       *  app never opens or reads the file. */
+      pickKeyFile: () => Promise<string | null>
       /** 2.1.3-beta.32 (plan D39): rename in place; '' returns to the host's own name. */
       rename: (did: string, name: string) => Promise<import('../../shared/remote-machines').RemoteActionResult>
     }

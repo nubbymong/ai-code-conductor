@@ -22,7 +22,7 @@ import { PassThrough, type Duplex } from 'stream'
 import type { ChildProcess } from 'child_process'
 import { scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
 import { HELPER_FOLDER_RE, SID_RE } from '../../../src/main/session-helper/protocol'
-import type { SshRunner } from '../../../src/main/remote-helper/ssh-exec'
+import type { SshRunner, SshTarget } from '../../../src/main/remote-helper/ssh-exec'
 import type { SshSignIn } from '../../../src/main/remote-helper/askpass'
 
 export interface ExecCall {
@@ -124,6 +124,8 @@ export class FakeSsh implements SshRunner {
   version: () => Promise<[number, number] | null> = async () => [9, 5]
   /** 2.1.3-beta.26 (planning #487): a test's password sign-in; none by default (key sign-in only). */
   signIn?: SshSignIn
+  /** 2.1.3-beta.32 (step L5.5): a test's key file for each target (the runner's keyFile); none by default. */
+  keyFile?: (target: SshTarget) => string | null
   constructor(public host: FakeHost) {}
   sshPath(): string { return 'C:\\Windows\\System32\\OpenSSH\\ssh.exe' }
   env(): Record<string, string> { return { PATH: 'C:\\Windows' } }

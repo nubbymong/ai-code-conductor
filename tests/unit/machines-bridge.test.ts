@@ -81,8 +81,8 @@ describe('Machines preload bridge', () => {
     // accounts after each read, and a helper tab's account notice.
     // 2.1.3-beta.26 (planning #487): the sign-in dialog's question (a push) and its answer.
     // planning #498: a restart of a tab's CLI on its machine (asked).
-    // 2.1.3-beta.32 (plan D38, D39, lane L0): Connect and rename (asked).
-    expect(Object.keys(api.machines.remote).sort()).toEqual(['accountSignOut', 'accounts', 'accountsAdopt', 'add', 'check', 'connect', 'endSession', 'endTab', 'onAccountNotice', 'onAccountsChanged', 'onSignInAsk', 'prepare', 'remove', 'rename', 'restartProgram', 'sessions', 'signInAnswer', 'state'])
+    // 2.1.3-beta.32 (plan D38, D39, lane L0): Connect and rename (asked); step L5.5: Browse for a key file (asked).
+    expect(Object.keys(api.machines.remote).sort()).toEqual(['accountSignOut', 'accounts', 'accountsAdopt', 'add', 'check', 'connect', 'endSession', 'endTab', 'onAccountNotice', 'onAccountsChanged', 'onSignInAsk', 'pickKeyFile', 'prepare', 'remove', 'rename', 'restartProgram', 'sessions', 'signInAnswer', 'state'])
   })
 
   it('2.1.3-beta.26 (planning #487): the sign-in question listens on its own channel, and the answer goes to its own with what it is given', async () => {
