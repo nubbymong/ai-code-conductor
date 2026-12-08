@@ -226,6 +226,17 @@ describe('smart copy from F15: what stays as it is', () => {
     }
   })
 
+  it('what the CLI drew is never joined: the prompt box\'s rule and the row under it (rows 36-39 at 80 columns)', async () => {
+    // Row 38 is a rule of 80 cells, row 39 starts at the indent.
+    const r = await replay(CLAUDE_80)
+    expect(r.screen[38].trimEnd()).toHaveLength(80)
+    expect(r.screen[39].startsWith('  ⏵')).toBe(true)
+    select(r, [36, 0], rowEnd(r, 39))
+    const raw = r.term.getSelection()
+    expect(raw.split('\n')).toHaveLength(4)
+    expect(copySelection(r.term, CLAUDE_CODE_WRAP)).toBe(raw)
+  })
+
   it('a long row followed by rows with no continuation indent stays apart: the rule under the reply and the prompt row', async () => {
     // Row 35 ends at column 78, row 36 is the rule (80 cells, no indent),
     // row 37 the prompt. Each next row's first word would not have fitted.
@@ -313,6 +324,15 @@ describe('where the joined rows meet', () => {
     expect(smartCopy([row(`  ${'a'.repeat(70)} src/`), row('  components/x')], 80, CLAUDE_CODE_WRAP)).toBe(`  ${'a'.repeat(70)} src/ components/x`)
   })
 
+  it('for a CLI that breaks after a mark, a word is cut at the width only when its piece is longer than a row has room for', () => {
+    // The row ends at column 80 with `bbb…`, the piece after `aaa…-`: 17
+    // cells, and the next row's first piece 12. A piece of 29 cells fits a
+    // row, so the CLI broke at the space after it, not inside it.
+    const r1 = `  ${'x'.repeat(9)} ${'a'.repeat(50)}-${'b'.repeat(17)}`
+    expect(r1).toHaveLength(80)
+    expect(smartCopy([row(r1), row('  cccccccccccc rest')], 80, SECOND_CLI_WRAP)).toBe(`${r1} cccccccccccc rest`)
+  })
+
   it('trailing spaces of the first row and the indent of the next are dropped; a selection ending inside the indent adds nothing', () => {
     const r1 = `  ${'w '.repeat(36)}word `
     expect(smartCopy([row(r1), row('  more')], 80, CLAUDE_CODE_WRAP)).toBe(`${r1.trimEnd()} more`)
@@ -323,6 +343,109 @@ describe('where the joined rows meet', () => {
     const rows = [row('x'.repeat(80)), row('  y', 80, true), row('  z')]
     expect(smartCopy(rows, 80, CLAUDE_CODE_WRAP)).toBe(`${'x'.repeat(80)}  y\n  z`)
     expect(smartCopy(rows, 80, undefined)).toBe(`${'x'.repeat(80)}  y\n  z`)
+  })
+})
+
+describe('a cut after a mark needs condition 1 too (A14)', () => {
+  // Two lines of a code block, the first ending in a mark: each would have
+  // fitted, so the CLI did not cut them. Joined, `rm -rf dist/npm run build`
+  // would also delete ./run and ./build.
+  const blocks: Array<[string, string]> = [
+    ['  rm -rf dist/', '  npm run build'],
+    ['  cp -r src/ backup/', '  echo done'],
+    ['  mkdir -p ~/projects/new-app/', '  cd ~/projects/new-app'],
+    ['  git checkout -b fix-', '  git push'],
+  ]
+  for (const [a, b] of blocks) {
+    it(`"${a.trim()}" then "${b.trim()}" stay two lines, at 80 and 120 columns, both CLIs`, () => {
+      for (const cols of [80, 120]) {
+        for (const wrap of [SECOND_CLI_WRAP, CLAUDE_CODE_WRAP]) {
+          expect(smartCopy([row(a, cols), row(b, cols)], cols, wrap)).toBe(`${a}\n${b}`)
+        }
+      }
+    })
+  }
+
+  it('a cut after a mark joins only when the next piece would not have fitted with no space: one cell less and it stays', () => {
+    // `abc` after a mark at column 77 ends at 80: it would have fitted, so the
+    // row was not cut there. After a space it would not (81): a break at the
+    // space, joined with one.
+    const r1 = `  ${'a'.repeat(69)} dist/`
+    expect(r1).toHaveLength(77)
+    expect(smartCopy([row(r1), row('  abc d')], 80, SECOND_CLI_WRAP)).toBe(`${r1} abc d`)
+    // One cell further on, `abc` could not have fitted: the cut, joined tight.
+    const r2 = `  ${'a'.repeat(69)} distx/`
+    expect(r2).toHaveLength(78)
+    expect(smartCopy([row(r2), row('  abc d')], 80, SECOND_CLI_WRAP)).toBe(`${r2}abc d`)
+  })
+
+  it('a cut after a mark goes on with a letter or a digit: a next row that starts with another character was a break at a space', () => {
+    const r1 = `  ${'a'.repeat(71)} dist/`
+    expect(r1).toHaveLength(79)
+    expect(smartCopy([row(r1), row('  ./build && npm test')], 80, SECOND_CLI_WRAP)).toBe(`${r1} ./build && npm test`)
+  })
+
+  it('for a CLI that breaks after a mark, condition 1 counts the next row\'s first piece: a path whose first piece would have fitted stays a line of its own', () => {
+    const r1 = `  ${'x'.repeat(68)}`
+    const r2 = '  src/renderer/components/TerminalView.tsx'
+    // `src/` would have fitted after r1 (70 + 1 + 4 = 75): not a wrap.
+    expect(smartCopy([row(r1), row(r2)], 80, SECOND_CLI_WRAP)).toBe(`${r1}\n${r2}`)
+    // A CLI that moves whole words would not have fitted the 40 cells.
+    expect(smartCopy([row(r1), row(r2)], 80, CLAUDE_CODE_WRAP)).toBe(`${r1} ${r2.slice(2)}`)
+  })
+})
+
+describe('what the CLI drew is never joined', () => {
+  it('a table\'s rows, each filled to the width', () => {
+    const rows = [`  ┌${'─'.repeat(76)}┐`, `  │ a${' '.repeat(74)}│`, `  ├${'─'.repeat(76)}┤`, `  │ b${' '.repeat(74)}│`]
+    for (const line of rows) expect(line).toHaveLength(80)
+    for (const wrap of [CLAUDE_CODE_WRAP, SECOND_CLI_WRAP]) {
+      expect(smartCopy(rows.map((l) => row(l)), 80, wrap)).toBe(rows.join('\n'))
+    }
+  })
+
+  it('a row filled to the width, then a tool result\'s corner at the indent', () => {
+    const r1 = `  ${'word '.repeat(15)}end`
+    expect(r1).toHaveLength(80)
+    expect(smartCopy([row(r1), row('  └ ran 3 tests')], 80, SECOND_CLI_WRAP)).toBe(`${r1}\n  └ ran 3 tests`)
+    expect(smartCopy([row(r1), row('  ⎿  Read 10 lines')], 80, CLAUDE_CODE_WRAP)).toBe(`${r1}\n  ⎿  Read 10 lines`)
+  })
+})
+
+describe('what the screen cannot tell, pinned so a change to it is seen', () => {
+  it('a code block\'s line that ends near the edge joins the next line at any width, not only at 80 columns', () => {
+    // A first line of 118 cells at 120 columns, and `Write-Output` (12) or
+    // its piece `Write-` (6) would not have fitted after it.
+    const at120 = `  ${'Get-Item x | '.repeat(8)}Format-Table`
+    expect(at120).toHaveLength(118)
+    expect(smartCopy([row(at120, 120), row('  Write-Output b32', 120)], 120, CLAUDE_CODE_WRAP)).toBe(`${at120} Write-Output b32`)
+    expect(smartCopy([row(at120, 120), row('  Write-Output b32', 120)], 120, SECOND_CLI_WRAP)).toBe(`${at120} Write-Output b32`)
+  })
+
+  it('for a CLI that breaks after a mark, a break at the space after a word that ends in a mark joins with no space', () => {
+    // `rsync -av src/ dest/`, broken at the space after `src/`, draws the same
+    // rows as one word `src/dest/` cut after its `/`.
+    const r1 = `  rsync -av ${'n'.repeat(60)} src/`
+    expect(r1).toHaveLength(77)
+    expect(smartCopy([row(r1), row('  dest/')], 80, SECOND_CLI_WRAP)).toBe(`${r1}dest/`)
+  })
+
+  it('a word exactly as long as a row has room for joins the next row\'s first word with no space', () => {
+    const r1 = `  ${'a'.repeat(78)}`
+    for (const wrap of [CLAUDE_CODE_WRAP, SECOND_CLI_WRAP]) {
+      expect(smartCopy([row(r1), row('  next word')], 80, wrap)).toBe(`${r1}next word`)
+    }
+  })
+})
+
+describe('the joins F15 needs still hold under condition 1 for a cut after a mark', () => {
+  it('the second CLI\'s `!` row 24 at 80 columns (79 + `components/` 11) and its token\'s first row (11 + 78, 11 + 118)', () => {
+    expect(smartCopy([row(`  ${'a'.repeat(63)} src/renderer/`), row('  components/TerminalView.tsx x')], 80, SECOND_CLI_WRAP))
+      .toBe(`  ${'a'.repeat(63)} src/renderer/components/TerminalView.tsx x`)
+    const t80 = 'abcdefghij0123456789'.repeat(4).slice(0, 78)
+    expect(smartCopy([row('  b32token-'), row(`  ${t80}`)], 80, SECOND_CLI_WRAP)).toBe(`  b32token-${t80}`)
+    const t120 = 'abcdefghij0123456789'.repeat(6).slice(0, 118)
+    expect(smartCopy([row('  b32token-', 120), row(`  ${t120}`, 120)], 120, SECOND_CLI_WRAP)).toBe(`  b32token-${t120}`)
   })
 })
 

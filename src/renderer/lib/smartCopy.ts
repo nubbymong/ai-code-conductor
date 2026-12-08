@@ -12,28 +12,40 @@
  * `smartCopy` is the pure part: the selected rows, the terminal's width and
  * the tab's CLI's row of the table (`TuiWrap`; TerminalView keys the rows by
  * provider) in, the copied text out. Two rows are joined only when BOTH hold:
- *  1. the next row's first word could not have fitted on the row before it,
- *     inside the CLI's wrap width (the terminal's width less its right
- *     margin). For a CLI that breaks after a mark, a row that ends in a mark
- *     counts as filled;
+ *  1. what the CLI moves to a row whole could not have fitted on the row
+ *     before it, inside the CLI's wrap width (the terminal's width less its
+ *     right margin). That is the next row's first word; for a CLI that breaks
+ *     after a mark (F15: the second CLI), its first piece, up to and including
+ *     its first mark after a letter or a digit. After a space it needed one
+ *     cell more; right after a mark (a row that ends in a mark after a letter
+ *     or a digit, and a next row that starts with one) none;
  *  2. the next row starts with the CLI's continuation indent: exactly that
  *     many spaces, then a character.
  * The indent is dropped. A space goes between the two unless the CLI broke
- * inside a word: after a mark, or at the wrap width in a word longer than a
- * row has room for. F15 is why "filled to the width" alone is not enough:
- * Claude Code's row 11 at 80 columns ends at column 80 with `-Filter`, and
- * `b32.log` starts the next row; only the long token is cut at the width,
+ * inside a word: after a mark, or at the wrap width in a word (a piece) longer
+ * than a row has room for. F15 is why "filled to the width" alone is not
+ * enough: Claude Code's row 11 at 80 columns ends at column 80 with `-Filter`,
+ * and `b32.log` starts the next row; only the long token is cut at the width,
  * and it is longer than a row.
  *
- * A tab with no row (Terminal only) gets no join: xterm's own text. A blank
- * row, a row that ends short, the lines of a code block and a line that only
- * starts with a long word stay as they are.
+ * Never joined: a row the CLI drew rather than wrote (a rule, a box, a
+ * table's borders, a tool result's corner) on either side. A tab with no row
+ * (Terminal only) gets no join: xterm's own text. A blank row, a row that ends
+ * short, and a line that only starts with a long word stay as they are.
  *
- * What the screen cannot tell: a line that ends within one word of the width,
- * followed by a line of its own that starts at the indent with a word too long
- * for that gap, draws the same rows as one line wrapped. F15's code block at
- * 80 columns is that case (its `-AutoSize` row ends at column 76, and
- * `Write-Output` starts its second line): those two lines join.
+ * What the screen cannot tell (each pinned in smart-copy.test.ts):
+ *  - a line that ends near the width, followed by a line of its own that
+ *    starts at the indent with a word too long for the gap left, draws the
+ *    same rows as one line wrapped, at any width. In a reply every line sits
+ *    at the indent, a code block's included, so those two lines join. F15's
+ *    code block at 80 columns is that case (its `-AutoSize` row ends at column
+ *    76, and `Write-Output` starts its second line);
+ *  - for a CLI that breaks after a mark, a break at the space after a word
+ *    that ends in a mark (`src/ dest/`) draws the same rows as a cut after the
+ *    mark inside one word: it joins with no space;
+ *  - a word exactly as long as a row has room for, filling a row from the
+ *    indent, draws the same rows as a longer word cut at the width: the next
+ *    row's first word joins it with no space.
  *
  * "Copy one line" (`oneLine`) is the user's own choice: every selected line
  * trimmed, joined with single spaces, whatever the table says.
@@ -61,7 +73,11 @@ export const SECOND_CLI_WRAP: TuiWrap = Object.freeze({ margin: 0, indent: 2, br
 /** The marks F15 saw the second CLI break after. */
 const MARKS: ReadonlySet<string> = new Set(['-', '/'])
 const WORD_CHAR = /[\p{L}\p{N}]/u
-const NBSP = / /g
+/** What a CLI draws rather than writes: box drawing and block elements (a
+ *  rule, a prompt's box, a table's borders) and Claude Code's tool-result
+ *  corner. Never a line's text, so never joined. */
+const DRAWING = /[\u23bf\u2500-\u259f]/u
+const NBSP = /\u00a0/g
 
 /** One selected row of the terminal. */
 export interface CopyRow {
@@ -83,11 +99,35 @@ interface Measure {
   readonly indent: number
   /** Cells of the row's first word, after the indent. */
   readonly first: number
+  /** Cells of the row's first piece: its first word up to and including the
+   *  first mark after a letter or a digit. */
+  readonly firstPiece: number
   /** Cells of the row's last word. */
   readonly last: number
+  /** Cells of the row's last piece: its last word from just after the last
+   *  mark after a letter or a digit that is not the row's last cell. */
+  readonly lastPiece: number
   /** The row ends in a mark right after a letter or a digit: where a CLI that
    *  breaks after a mark cuts a word. */
   readonly endsInMark: boolean
+  /** The row's first character after the indent is a letter or a digit:
+   *  where a cut after a mark goes on. */
+  readonly startsWithWord: boolean
+  /** The row's last character, or its first, is drawing. */
+  readonly drawnEnd: boolean
+  readonly drawnStart: boolean
+}
+
+/** The character before cell `i`, past the second cells of wide ones. */
+function charBefore(cells: readonly string[], i: number): string | undefined {
+  let j = i - 1
+  while (j >= 0 && cells[j] === '') j--
+  return j >= 0 ? cells[j] : undefined
+}
+
+/** Cell `i` is a mark right after a letter or a digit. */
+function markAt(cells: readonly string[], i: number): boolean {
+  return MARKS.has(cells[i]) && WORD_CHAR.test(charBefore(cells, i) ?? ' ')
 }
 
 function measure(cells: readonly string[]): Measure {
@@ -97,11 +137,24 @@ function measure(cells: readonly string[]): Measure {
   while (indent < end && cells[indent] === ' ') indent++
   let first = 0
   while (indent + first < end && cells[indent + first] !== ' ') first++
+  let firstPiece = 0
+  while (firstPiece < first) {
+    firstPiece++
+    if (markAt(cells, indent + firstPiece - 1)) break
+  }
   let last = 0
   while (end - last > indent && cells[end - last - 1] !== ' ') last++
-  const before = cells[end - 2] === '' ? cells[end - 3] : cells[end - 2]
-  const endsInMark = end >= 2 && MARKS.has(cells[end - 1]) && before !== undefined && WORD_CHAR.test(before)
-  return { end, indent, first, last, endsInMark }
+  let lastPiece = 0
+  while (lastPiece < last && !(lastPiece > 0 && markAt(cells, end - lastPiece - 1))) lastPiece++
+  const lastChar = end === 0 ? undefined : cells[end - 1] === '' ? charBefore(cells, end - 1) : cells[end - 1]
+  const firstChar = cells[indent]
+  return {
+    end, indent, first, firstPiece, last, lastPiece,
+    endsInMark: end > 0 && markAt(cells, end - 1),
+    startsWithWord: end > 0 && WORD_CHAR.test(firstChar),
+    drawnEnd: lastChar !== undefined && DRAWING.test(lastChar),
+    drawnStart: end > 0 && DRAWING.test(firstChar),
+  }
 }
 
 /** How the next row goes on from the row before it: joined with a space,
@@ -112,14 +165,19 @@ function joinOf(prev: Measure, next: Measure, wrapWidth: number, wrap: TuiWrap):
   if (prev.end === 0 || next.end === 0) return null
   // Condition 2: the CLI's continuation indent, exactly.
   if (next.indent !== wrap.indent) return null
-  const cutAfterMark = wrap.breaksAfterMark && prev.endsInMark
-  const filled = cutAfterMark || prev.end >= wrapWidth
-  // Condition 1: the next row's first word could not have fitted.
-  if (!filled && prev.end + 1 + next.first <= wrapWidth) return null
-  if (cutAfterMark) return 'tight'
+  // A rule, a box or a table the CLI drew is not a line it wrapped.
+  if (prev.drawnEnd || next.drawnStart) return null
+  // What the CLI moves to the next row whole: a word, or a piece of one.
+  const first = wrap.breaksAfterMark ? next.firstPiece : next.first
+  const last = wrap.breaksAfterMark ? prev.lastPiece : prev.last
+  // Condition 1 for a cut right after a mark: the piece could not have fitted
+  // with no space before it.
+  if (wrap.breaksAfterMark && prev.endsInMark && next.startsWithWord && prev.end + first > wrapWidth) return 'tight'
+  // Condition 1 for a break at a space: not with the space either.
+  if (prev.end + 1 + first <= wrapWidth) return null
   // A word is cut at the width only when it is longer than a row has room
   // for; a word that merely ended there keeps the space after it.
-  if (prev.end >= wrapWidth && prev.last + next.first > wrapWidth - wrap.indent) return 'tight'
+  if (prev.end >= wrapWidth && last + first > wrapWidth - wrap.indent) return 'tight'
   return 'space'
 }
 
