@@ -23,7 +23,7 @@ import { usePasteHintStore } from '../stores/pasteHintStore'
 import { useSessionStore } from '../stores/sessionStore'
 import { hasSpawned } from '../ptyTracker'
 import { PARTNER_PTY_SUFFIX } from '../../shared/multi-spawn-rule'
-import { PASTE_SENTENCE, type PasteKeyResult, type SnapItem } from '../../shared/clipboard-paste'
+import { PASTE_SENTENCE, type PasteKeyResult, type PasteNotPastedReason, type SnapItem } from '../../shared/clipboard-paste'
 import { sendFetchRequestFor } from './imageTransfer'
 import type { Session } from '../stores/sessionStore'
 
@@ -61,13 +61,50 @@ export function terminalTakesImagePaste(session: PasteSession | undefined, opts:
   return true
 }
 
+/** 2.1.3-beta.31 (lane L7f, planning #536): the hints about a picture that
+ *  may be at the session's prompt (not seen there, it may already be there or
+ *  sent, or it is there unsent), which the prompt being sent makes stale. */
+const PROMPT_PICTURE_HINTS: ReadonlySet<PasteNotPastedReason> = new Set<PasteNotPastedReason>(['no-placeholder', 'sentence-not-sent'])
+
+/**
+ * 2.1.3-beta.31 (lane L7f, planning #536; the owner's report of 2026-12-08):
+ * the paste hint `note`, just shown for `sessionId`, goes as soon as the
+ * session's prompt is sent: its main agent's UserPromptSubmit hook event (an
+ * agent's, with an agent id, is not the user's prompt), while `note` is still
+ * the hint shown. The watch ends when the hint goes, by its own timer or a
+ * newer hint. With no hook feed (the hooks switch off) the hint keeps its few
+ * seconds, as before.
+ */
+export function clearHintWhenPromptSent(sessionId: string, note: string): void {
+  const hooks = window.electronAPI?.hooks
+  if (typeof hooks?.onEvent !== 'function') return
+  if (usePasteHintStore.getState().hints[sessionId] !== note) return
+  let done = false
+  let offEvents: (() => void) | undefined
+  const offHint = usePasteHintStore.subscribe((s) => { if (s.hints[sessionId] !== note) stop() })
+  function stop(): void {
+    if (done) return
+    done = true
+    offHint()
+    offEvents?.()
+  }
+  offEvents = hooks.onEvent((e) => {
+    if (done || !e || e.sessionId !== sessionId || e.event !== 'UserPromptSubmit') return
+    if (typeof e.agentId === 'string' && e.agentId !== '') return
+    if (usePasteHintStore.getState().hints[sessionId] === note) usePasteHintStore.getState().clear(sessionId)
+    stop()
+  })
+}
+
 /**
  * Main's answer to a press (or to Snap's capture) applied: the hint line for
  * what was not pasted; today's fetch request for a tab on the old SSH path,
  * with `sentence`. (The path route's answer, behind the test switch, went in
  * 2.1.3-beta.22: aicc_planning#459.) `textChord`: the press was Ctrl+V with
  * no text, whose "nothing to paste" the caller shows itself. Returns whether
- * the press found nothing to paste.
+ * the press found nothing to paste. 2.1.3-beta.31 (lane L7f): a hint about a
+ * picture that may be at the prompt goes once that prompt is sent
+ * (clearHintWhenPromptSent).
  */
 export function applyPasteResult(sessionId: string, result: PasteKeyResult, how: { focused: boolean; textChord: boolean; sentence: string }): boolean {
   switch (result.outcome) {
@@ -77,6 +114,7 @@ export function applyPasteResult(sessionId: string, result: PasteKeyResult, how:
     case 'not-pasted':
       if (how.textChord && result.reason === 'no-picture') return true
       usePasteHintStore.getState().show(sessionId, result.note)
+      if (PROMPT_PICTURE_HINTS.has(result.reason)) clearHintWhenPromptSent(sessionId, result.note)
       return false
     case 'fetch':
       sendFetchRequestFor(sessionId, result.filename, how.sentence)
