@@ -1984,6 +1984,27 @@ jobs:
           REPORT: ${{ runner.temp }}/snap-e2e/accounts-page-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
+      # nubbymong/aicc_planning#555 (plan 2.1.3-beta.32, L1.5; facts F2 and
+      # F3): the window's motion in the same built app, eight working tabs on
+      # a CLI stand-in, part 1 focused and part 2 shown without focus, each
+      # with its mutant in the same run, whatever the checks above answered.
+      # Same rules: retries off, and a retried or flaky test fails the job.
+      # Its readings go into the folder that is uploaded.
+      - name: Run the window motion check
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/window-motion-report.json
+          MOTION_E2E_OUT: ${{ runner.temp }}/snap-e2e/window-motion
+        run: npx playwright test tests/e2e/window-motion.spec.ts --retries=0 --workers=1 --reporter=list,json
+
+      - name: Fail a motion run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/snap-e2e/window-motion-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
       - name: Upload the readings and the report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
