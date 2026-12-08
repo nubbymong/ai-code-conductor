@@ -75,19 +75,73 @@ points the pre-stable round may take:
   same shape as before at a longer name. The rule stays linear in the row's length (no nested
   quantifier), and a test reads a 100,000-character row at once.
 
+### Review round (one Opus review of the lane, every finding answered)
+
+- run-screen.ts promptNotUp: the log line for a reading that never came said "no answer from the
+  session's view" also when a held tab's holder screen was the one that could not be read. It
+  now says "no reading of its holder's screen" for a held tab, and keeps the view's words for
+  the view. Test: a held tab whose holder's screen throws (red with the held flag forced off).
+- Tests for the doors the hand-over names: the status strip's Compact, model and effort
+  (typeAtClaudePrompt) at the owner's screen, typed at the empty prompt and held back, with
+  their own words, at one holding text (red with the 80-character bound put back). Until
+  now canvas markers, the paste's reading and the Watchdog were pinned; the strip was not.
+- Mutants, each file restored by byte check: the held flag forced off, 1 of 25 red in
+  claude-prompt-border-name.test.ts (the holder log); the 80-character bound put back, 10 of 25
+  red (the 9 of before and the strip).
+- The same reader is also behind the Switch account note's end check (SwitchAccountChoice.tsx,
+  claudeWentOn): on a tab named past 80 characters it never saw Claude Code go on.
+
+### Hand-over to L10 (the orchestrator's surfaces; not this lane's files)
+
+- Known issues and workarounds (app-knowledge.ts), for beta.31: "On 2.1.3-beta.31, a Claude Code
+  tab whose name is longer than 80 characters reads as having no prompt box. Every command bar
+  prompt button and Announce is refused there (the command bar says a question is on the
+  screen), canvas notes wait and are dropped after two minutes, the status strip's Compact,
+  Model and Effort type nothing, and a pasted picture is reported as not shown. Workaround:
+  give the session a name under 80 characters with /rename, or type the prompt yourself."
+- Feature Guide, the paragraph on prompt buttons (app-knowledge.ts, "On Claude Code it goes in
+  only while Claude Code's prompt box is on the screen"): it says the command bar speaks only
+  when Claude Code shows a question. Since beta.32 it names what it read, in a few words: Not
+  sent: question on screen; Not sent: prompt not found; Not sent: vim mode; Not sent: scrolled
+  back.
+- Changelog: "A Claude Code tab with a long name (over 80 characters) works again with the
+  command bar's prompt buttons, Announce, canvas notes, the status strip's Compact, Model and
+  Effort and a pasted picture, and a prompt that is not sent says why in a few words."
+- One more sentence, in the same pass as the #565 words: the note on a sent prompt in
+  CommandBar.tsx (promptButtonNote) is still "The prompt was sent without N characters the
+  session could not take (an emoji, say)." app-knowledge.ts quotes it word for word and
+  app-knowledge.test.ts:2566 and :2567 tie the two, so the bar, the quote and the test change in
+  one commit (a state, for example "Sent without 1 character"); Announce's note in
+  commandBroadcast.ts says the same thing in its own words.
+- app-knowledge.test.ts:2605 is a one-line edit of this lane in a file L10 also works in (it
+  pinned the bar's old not-drawn words): expect a merge conflict there.
+
+### Not in this lane's files (routed, with the change)
+
+- src/renderer/lib/commandBroadcast.ts:233 and :286: Announce's note counts every
+  `prompt-on-screen` answer as "busy or ended". That covers a question on the screen and, since
+  this lane, a prompt not found, vim mode and scrolled back, so it names a cause that was not
+  read (the fault #568 fixes for the single press). Change: tally an answer with a why word
+  (claudeNotReadyWhyOf on the answer's why) apart from busy and ended, in the same few words
+  ("1 question on screen", "1 prompt not found"), and pin it in command-broadcast.test.ts.
+- src/renderer/lib/askConductor.ts:222-223: the not-delivered map keeps the long sentences. The
+  cause named there is right (Codex reads a question); the words are #565's, in the Ask Conductor
+  pre-stable review (#548).
+
 ### Open points
 
-- For L10 (the orchestrator's surfaces), a known-issues sentence for beta.31: "On 2.1.3-beta.31,
-  a Claude Code tab whose name is longer than 80 characters refuses every command bar prompt
-  button and Announce, and the command bar says a question is on the screen. Workaround: give
-  the session a name under 80 characters with /rename, or type the prompt." And a changelog
-  line: "A command bar prompt button and Announce work again on a Claude Code tab with a long
-  name, and a prompt that is not sent says why in a few words."
-- Not in this lane's files: src/renderer/lib/askConductor.ts:223 keeps the long sentence for
-  Ask Conductor (there the reason is a question read on the screen, so the cause is right; the
-  sentence is #565's). commandBroadcast.ts counts a `prompt-on-screen` session as "busy or
-  ended" in Announce's note. tests/unit/renderer/paste-hint-tone.test.tsx:33 keeps the bar's
-  old session-gone sentence as a sample note (it still warns).
-- Not measured: what Claude Code draws when a name is too long for the row. A name cut with an
-  ellipsis reads as any other name; a border with fewer than eight rules before the name does
-  not read, as before.
+- Not measured, and not measurable from this lane (it would need Claude Code run on a machine,
+  and the live check that does it, tests/live/remote-extra-args.live.ts, is not this lane's
+  file): the owner's screen is three guesses (the width, 160 columns; the middle of the
+  footer row; the agent's row drawn two columns in), and what Claude Code draws when a name is
+  too long for the row. A 108-character name keeps the border's eight-rule run only from 119
+  columns on; below that, or with the agent's row at column 0, the owner's tab is still
+  refused, and the bar now says "Not sent: prompt not found", not a question. To measure
+  before the cut, on the remote helper e2e job (it already records agent-first-screen at 120
+  columns, one trailing rule, the name after 103 rules): start the session with the owner's
+  108-character name, record the top border at 120 and at 100 columns and a screen with one
+  background agent's row, pin the rows in tests/unit/shared/claude-screens.ts, and if fewer
+  than eight rules are drawn before a long or a cut name, take the measured shape into
+  TOP_BORDER_ROW_RE.
+- A name cut with an ellipsis reads as any other name; a border with fewer than eight rules
+  before the name does not read, as before.
