@@ -10,8 +10,9 @@
  * the Watchdog's send gate is tested against), in short:
  *  - the prompt is a box drawn with only its top and bottom borders, two rows
  *    of U+2500 (the top one may end in the session's agent's name: 2.1.332
- *    with --agent; or in the session's own name, at any length the row
- *    holds: TOP_BORDER_ROW_RE), and between them the prompt row: the
+ *    with --agent; or in the session's own name, at any length, cut with
+ *    an ellipsis when longer than the row: TOP_BORDER_ROW_RE), and between
+ *    them the prompt row: the
  *    pointer (U+276F, or ">"
  *    where Claude Code takes the terminal not to support Unicode, as in a
  *    Windows console outside Windows Terminal), a no-break space (U+00A0),
@@ -130,6 +131,14 @@ const BORDER_ROW_RE = new RegExp(`^ {0,2}${RULE}{8,} *$`)
  *  tab named past that (the owner's, 108 characters) read as no prompt box,
  *  and every prompt button and Announce on it was refused. */
 const BORDER_NAME = `[^\\s${RULE}](?:[^${RULE}]*[^\\s${RULE}])?`
+const ELLIPSIS = String.fromCharCode(0x2026)
+/** A name longer than the row, as Claude Code 2.1.332 draws it (planning
+ *  #568, 2.1.3-beta.32 lane L18b, measured on the remote helper e2e job's
+ *  linux-x64 leg, capture run 48125486280: a session name of 200 characters
+ *  set with --name and with /rename): cut at the row's end, its last
+ *  character the ellipsis (U+2026). At 80 columns 76 characters of it then
+ *  the ellipsis; at 120, 116 and the ellipsis. No space at its start. */
+const CUT_NAME = `[^\\s${RULE}][^${RULE}]*${ELLIPSIS}`
 /**
  * The prompt box's top border: a plain border, or (aicc_planning #544 part
  * 2, 2.1.3-beta.31 lane L16) one that carries a name at its right end, as
@@ -141,11 +150,22 @@ const BORDER_NAME = `[^\\s${RULE}](?:[^${RULE}]*[^\\s${RULE}])?`
  * buttons, Announce and canvas markers were all held back. Only at the right
  * end: a title set in the middle of a rule (a long run after it) is not the
  * top border, and the bottom border stays plain. The session's name sits in
- * the same place (planning #568), at any length the row holds (BORDER_NAME);
- * the shape around it is unchanged, so a run of fewer than eight U+2500
- * before it, or more than three after it, is still not the top border.
+ * the same place (planning #568), at any length the row holds (BORDER_NAME).
+ *
+ * Claude Code fills the row: the run before the name is the row's width
+ * less the name and three cells (a space, a space, one rule). So a name
+ * near the row's width leaves a run of fewer than eight (the owner's
+ * screen, planning #568, 2026-12-08: four), and a name longer than the row
+ * leaves none: the row starts with the space, the name is cut with an
+ * ellipsis (CUT_NAME), then a space and one rule (lane L18b, capture run
+ * 48125486280, 2.1.332 at 80 and 120 columns, the same with --name and with
+ * /rename). Those two shapes are read as drawn and no wider: at the row's
+ * start (never drawn further in), exactly one rule after the name, and with
+ * no rule before it only a cut name (its ellipsis last). More than three
+ * rules after a name, a rule inside it, or a long run after it (a title set
+ * in the middle of a rule) is still not the top border.
  */
-export const TOP_BORDER_ROW_RE = new RegExp(`^ {0,2}${RULE}{8,}(?: ${BORDER_NAME} ${RULE}{1,3})? *$`)
+export const TOP_BORDER_ROW_RE = new RegExp(`^(?: {0,2}${RULE}{8,}(?: ${BORDER_NAME} ${RULE}{1,3})?|${RULE}{1,7} ${BORDER_NAME} ${RULE}| ${CUT_NAME} ${RULE}) *$`)
 /** The most rows the prompt's text may wrap onto. */
 const MAX_PROMPT_ROWS = 24
 /** The most rows under the prompt box: its footer (the mode, the shortcuts

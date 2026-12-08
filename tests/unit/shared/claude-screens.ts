@@ -678,3 +678,46 @@ export const OWNER_LONG_NAME_TYPED: Row[] = [
 export const namedBorderScreen = (name: string, width: number, top = namedTopBorder(name, width)): Row[] => [
   ...AGENT_WELCOME, plain(top), plain(POINTER), rule(width), AUTO_MODE_ROW, ...blank(6),
 ]
+
+// planning #568, 2.1.3-beta.32 lane L18b: a session name LONGER than the row,
+// as Claude Code 2.1.332 drew it on the remote helper e2e job's linux-x64 leg
+// (capture run 48125486280: a name of 200 characters set with --name and with
+// /rename, at 80 and 120 columns; the recordings are in
+// tests/fixtures/b32-capture/linux-x64-border-name/). The row is as wide as
+// the screen and has no rule before the name: a space, the name's first
+// `width - 4` characters, an ellipsis, a space, one rule.
+
+/** The top border with a name longer than the row, as measured. */
+export const cutTopBorder = (name: string, width: number): string => ` ${name.slice(0, width - 4)}${ELLIPSIS} ${H}`
+
+// The owner's footer, as the owner's beta.31 screenshot shows it (planning
+// #568, 2026-12-08 about 16:55): the auto mode row with seven background tasks,
+// a blank row, three background agents' rows. Each drawn two columns in, and
+// an agent's progress bar as 20 cells of U+25B1 with two spaces round it, as
+// 2.1.332 drew a workflow agent's row at 0/1 (capture run 48072645785, the F13
+// recording, its workflow-main-ended mark: two spaces, U+25EF, " b32-capture",
+// two spaces, the bar, two spaces, then "0/1", a middle dot, "0s", a middle
+// dot, a down arrow and "11 tokens"). The owner's rows start with U+25CB, as
+// the report gives them.
+
+/** The owner's footer row. */
+export const OWNER_FOOTER_ROW = `  ${MODE} auto mode on ${DOT} 7 background tasks ${DOT} ${ARROW_DOWN} to manage`
+/** One of the owner's three background agents' rows. */
+export const OWNER_AGENT_ROW = `  ${RING} stage-3-2-task  ${'\u25b1'.repeat(20)}  0/1 ${DOT} 30m39s ${DOT} ${ARROW_DOWN} 89.7k tokens`
+
+/** A prompt box whose top border is `top`, `width` columns, with `typed` at
+ *  the prompt (empty: the bare pointer), under the owner's footer. */
+export const ownerFooterScreen = (top: string, width: number, typed = ''): Row[] => [
+  plain(`${POINTER} read the handover and carry on`),
+  plain(''),
+  plain(`${BULLET} Read the handover. Seven tasks are running in the background.`),
+  plain(''),
+  plain(top),
+  plain(typed === '' ? POINTER : `${POINTER}${NB}${typed}`),
+  rule(width),
+  plain(OWNER_FOOTER_ROW),
+  plain(''),
+  plain(OWNER_AGENT_ROW),
+  plain(OWNER_AGENT_ROW),
+  plain(OWNER_AGENT_ROW),
+]
