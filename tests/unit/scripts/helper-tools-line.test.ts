@@ -68,6 +68,7 @@ describe('the helper\'s tools line and the app\'s contract name the same things'
 
   it('each system\'s set, in its order (D31); another system looks for nothing', () => {
     const s = sets()
+    expect(s.Windows).toEqual([...MACHINE_TOOLS_BY_SYSTEM.windows])
     expect(s.Linux).toEqual([...MACHINE_TOOLS_BY_SYSTEM.linux])
     expect(s.Macos).toEqual([...MACHINE_TOOLS_BY_SYSTEM.macos])
     expect(s.Other).toEqual([])
