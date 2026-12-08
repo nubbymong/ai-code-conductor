@@ -14,13 +14,20 @@
  *    tool first fetches it (markPictureFetched) or 10 minutes after it was
  *    written, whichever comes first. Only names on that list are ever deleted
  *    this way.
- * 2. THE SWEEP (D22). At start and every hour, the files of the folder itself
- *    (never a sub-folder, never through a link) whose name carries the mark
- *    this build puts on every name it writes (shared/pictures.ts
- *    TEMP_PICTURE_MARK), written since this build was made, and older than
- *    the 10 minutes above: a fetch file an earlier run of the app could not
- *    delete because it ended first. A picture an earlier build kept carries no
- *    mark and is never swept, whatever its date.
+ * 2. THE SWEEP (D22). At start, 10 minutes after start, and every hour, the
+ *    files of the folder itself (never a sub-folder, never through a link)
+ *    whose name carries the mark a build with this change puts on every name
+ *    it writes (shared/pictures.ts TEMP_PICTURE_MARK), dated on or after the
+ *    day the mark came in (TEMP_PICTURE_SINCE_MS), and older than the 10
+ *    minutes above: a fetch file an earlier run of the app could not delete
+ *    because it ended first. That earlier run may have been an OLDER build
+ *    (an update restarts the app), so the date is a fixed one and not this
+ *    build's own. A picture an earlier build kept carries no mark and is
+ *    never swept, whatever its date. The 10-minute pass is for a file that was
+ *    younger than that when this run started.
+ * 2b. THE QUIT (D21). The old SSH path's tunnel to the fetch tool ends with
+ *    the app, so a fetch file still waiting then can never be fetched:
+ *    removePendingFetchPictures deletes them all as the app quits.
  * 3. THE SUMMARY (D18): the app's pictures in the folder (the three name
  *    prefixes), their count, their size and the oldest one's date.
  * 4. CLEAR (D17, D18): those pictures removed, on the user's press only.
@@ -35,7 +42,7 @@ import { randomBytes } from 'crypto'
 import { getResourcesDirectory } from './data-paths'
 import { logInfo, logWarn } from './debug-logger'
 import {
-  isAppPictureName, isTempPictureName, tempPictureName,
+  isAppPictureName, isTempPictureName, tempPictureName, TEMP_PICTURE_SINCE_MS,
   type PicturesClearResult, type PicturesSummaryAnswer,
 } from '../shared/pictures'
 
@@ -128,7 +135,27 @@ export function markPictureFetched(name: string, now: number = Date.now()): void
   arm(name, entry, Math.min(FETCHED_PICTURE_MS, left))
 }
 
-/** Whether `name` is a fetch file main wrote and has not deleted yet. */
+/**
+ * The app is quitting: the fetch tool's connection ends with it, so every
+ * fetch file main wrote and has not deleted yet can never be fetched. Delete
+ * them all now (only names on the list, as everywhere), and forget the list.
+ * Answers how many were removed. Never throws.
+ */
+export function removePendingFetchPictures(): number {
+  let removed = 0
+  for (const [name, entry] of [...fetchFiles]) {
+    if (entry.timer) clearTimeout(entry.timer)
+    fetchFiles.delete(name)
+    try {
+      fs.unlinkSync(entry.file)
+      removed++
+    } catch { /* gone already, or the next start's sweep takes it */ }
+  }
+  return removed
+}
+
+/** Test seam (no production caller): whether `name` is a fetch file main
+ *  wrote and has not deleted yet. */
 export function isPendingFetchPicture(name: string): boolean {
   return fetchFiles.has(name)
 }
@@ -172,32 +199,22 @@ function plainFiles(folder: string, keep: (name: string) => boolean): PictureEnt
 // 2. The sweep (D22)
 // ---------------------------------------------------------------------------
 
-/** electron-vite's define (electron.vite.config.ts): when this build was made. */
-declare const __BUILD_TIME__: string
-
-/** When this build was made (ms), or null when the run does not know it (a
- *  test). The sweep takes nothing written before it. */
-export function buildStamp(): number | null {
-  let raw: unknown
-  try { raw = typeof __BUILD_TIME__ === 'string' ? __BUILD_TIME__ : undefined } catch { raw = undefined }
-  const at = typeof raw === 'string' ? Date.parse(raw) : NaN
-  return Number.isFinite(at) ? at : null
-}
-
 /**
  * One pass of the sweep over `folder`: each plain file directly in it whose
- * name carries this build's mark, written at or after `stamp` (this build's
- * own time) and at least TEMP_PICTURE_MAX_MS before `now`. Answers how many
- * it removed. A null stamp sweeps nothing. Never throws.
+ * name carries the mark, dated at or after `since` (TEMP_PICTURE_SINCE_MS in
+ * the app) and at least TEMP_PICTURE_MAX_MS before `now`. Answers how many it
+ * removed. A `since` that is not a number sweeps nothing. Never throws.
  */
-export function sweepPictures(folder: string, now: number, stamp: number | null): number {
-  if (stamp === null || !Number.isFinite(stamp)) return 0
+export function sweepPictures(folder: string, now: number, since: number): number {
+  if (!Number.isFinite(since)) return 0
   let removed = 0
   try {
     for (const f of plainFiles(folder, isTempPictureName)) {
-      if (f.mtimeMs < stamp || now - f.mtimeMs < TEMP_PICTURE_MAX_MS) continue
+      if (f.mtimeMs < since || now - f.mtimeMs < TEMP_PICTURE_MAX_MS) continue
       try {
         fs.unlinkSync(f.file)
+        const entry = fetchFiles.get(f.name)
+        if (entry?.timer) clearTimeout(entry.timer)
         fetchFiles.delete(f.name)
         removed++
       } catch { /* the next pass */ }
@@ -209,25 +226,32 @@ export function sweepPictures(folder: string, now: number, stamp: number | null)
 }
 
 let sweepTimer: ReturnType<typeof setInterval> | null = null
+let followUpTimer: ReturnType<typeof setTimeout> | null = null
 
 /**
- * The sweep in main (L2.4): once now and every hour, on the folder as it is
- * at each pass. Started once at the app's start (src/main/index.ts); a second
- * call starts nothing more. Answers a stop for tests.
+ * The sweep in main (L2.4): once now, once more 10 minutes after the start
+ * (for a fetch file the previous run left that was still younger than 10
+ * minutes), then every hour, on the folder as it is at each pass. Started
+ * once at the app's start (src/main/index.ts); a second call starts nothing
+ * more. Answers a stop for tests.
  */
 export function startPicturesSweep(): () => void {
   const pass = (): void => {
-    const removed = sweepPictures(picturesFolder(), Date.now(), buildStamp())
+    const removed = sweepPictures(picturesFolder(), Date.now(), TEMP_PICTURE_SINCE_MS)
     if (removed > 0) logInfo(`[pictures] the sweep removed ${removed} fetch file${removed === 1 ? '' : 's'} an earlier run left`)
   }
   if (!sweepTimer) {
     try { pass() } catch { /* the next pass */ }
+    followUpTimer = setTimeout(() => { followUpTimer = null; try { pass() } catch { /* the next pass */ } }, TEMP_PICTURE_MAX_MS + 1_000)
+    followUpTimer.unref?.()
     sweepTimer = setInterval(() => { try { pass() } catch { /* the next pass */ } }, PICTURES_SWEEP_EVERY_MS)
     sweepTimer.unref?.()
   }
   return () => {
     if (sweepTimer) clearInterval(sweepTimer)
+    if (followUpTimer) clearTimeout(followUpTimer)
     sweepTimer = null
+    followUpTimer = null
   }
 }
 

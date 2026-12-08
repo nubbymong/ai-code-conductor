@@ -9,18 +9,24 @@
  *  - D21, the fetch files: a file main wrote goes 60 seconds after its first
  *    fetch, or 10 minutes after it was written, whichever is sooner; a fetch
  *    of a name main did not write deletes nothing, ever.
- *  - D22, the sweep: only marked files written since this build was made and
- *    older than 10 minutes, directly in the folder; a file older than the
- *    build's stamp is left, marked or not. (Never through a link:
- *    pictures-sweep-links.test.ts, which plants links.)
+ *  - D22, the sweep: only marked files dated on or after the day the mark came
+ *    in and older than 10 minutes, directly in the folder. The date is a fixed
+ *    one, not the running build's own time: a fetch file the previous run left
+ *    when an update restarted the app was written by an OLDER build, and is
+ *    taken. The sweep runs at start, again 10 minutes after it, and every
+ *    hour; and the quit removes every fetch file still waiting. (Never through
+ *    a link: pictures-sweep-links.test.ts, which plants links.)
  *  - D18, the summary: the count, the size and the oldest, of the three
  *    prefixes directly in the folder.
  *  - D17, Clear: the three prefixes directly in the folder and nothing else.
  *
  * Mutants this must catch (each red here, see the lane's journal): the
  * 60-second rule dropped (the 10-minute timer alone); a fetch of an unlisted
- * name deleting it; the sweep without the stamp, or without the mark; Clear
- * taking every file in the folder; the summary counting a sub-folder's files.
+ * name deleting it; the sweep without the date, or without the mark; the
+ * sweep's date put back to the running build's own time (a file an older
+ * build wrote is then left for good); the sweep's 10-minute follow-up pass
+ * dropped; the quit hook dropped or taking an unlisted name; Clear taking
+ * every file in the folder; the summary counting a sub-folder's files.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as fs from 'fs'
@@ -176,20 +182,20 @@ describe('D21: a fetch file goes 60 seconds after its first fetch, or 10 minutes
   })
 })
 
-describe('D22: the sweep takes only this build\'s marked files older than 10 minutes, directly in the folder', () => {
-  const STAMP = 1_800_000_000_000
-  const NOW = STAMP + 5 * 3_600_000
+describe('D22: the sweep takes only marked files dated since the mark came in and older than 10 minutes, directly in the folder', () => {
+  const SINCE = names.TEMP_PICTURE_SINCE_MS
+  const NOW = SINCE + 5 * 3_600_000
   const OLD = NOW - sweep.TEMP_PICTURE_MAX_MS - 1
 
-  it('takes a marked file written since the build and older than 10 minutes; leaves every other file', () => {
+  it('takes a marked file dated since the mark came in and older than 10 minutes; leaves every other file', () => {
     put('screenshot-1800000000000-aaaa0001-temp.jpg', OLD)
-    put('clipboard-1800000000000-aaaa0002-temp.png', STAMP)
-    // Marked, but older than this build's stamp: left (a file this build did not write).
-    put('screenshot-1700000000000-aaaa0003-temp.jpg', STAMP - 1)
-    // Marked and this build's, but younger than 10 minutes: its own timer's.
+    put('clipboard-1800000000000-aaaa0002-temp.png', SINCE)
+    // Marked, but dated before the mark came in: left (no build wrote it).
+    put('screenshot-1700000000000-aaaa0003-temp.jpg', SINCE - 1)
+    // Marked and in date, but younger than 10 minutes: its own timer's.
     put('clipboard-1800000000000-aaaa0004-temp.jpg', NOW - sweep.TEMP_PICTURE_MAX_MS + 1000)
     // Earlier builds' pictures, whatever their date: left for the user's Clear.
-    put('screenshot-2026-11-28-101500.jpg', STAMP - 86_400_000)
+    put('screenshot-2026-11-28-101500.jpg', SINCE - 86_400_000)
     put('vision-1800000000000.jpg', OLD)
     put('clipboard-1800000000000.jpg', OLD)
     // Not the app's at all.
@@ -198,7 +204,7 @@ describe('D22: the sweep takes only this build\'s marked files older than 10 min
     // In a sub-folder: never.
     put('screenshot-1800000000000-aaaa0005-temp.jpg', OLD, 10, path.join(FOLDER, 'sub'))
 
-    expect(sweep.sweepPictures(FOLDER, NOW, STAMP)).toBe(2)
+    expect(sweep.sweepPictures(FOLDER, NOW, SINCE)).toBe(2)
     expect(listing()).toEqual([
       'catalogue.json',
       'clipboard-1800000000000-aaaa0004-temp.jpg',
@@ -212,29 +218,119 @@ describe('D22: the sweep takes only this build\'s marked files older than 10 min
     expect(listing(path.join(FOLDER, 'sub'))).toEqual(['screenshot-1800000000000-aaaa0005-temp.jpg'])
   })
 
-  it('with no build stamp (a run that does not know it) sweeps nothing', () => {
+  it('a listed fetch file it takes also loses its timer, as Clear does', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    vi.setSystemTime(SINCE)
+    const file = sweep.writeTempPicture('screenshot', Buffer.from('a'), '.jpg')
+    expect(vi.getTimerCount()).toBe(1)
+    fs.utimesSync(file, SINCE / 1000, SINCE / 1000)
+    expect(sweep.sweepPictures(FOLDER, NOW, SINCE)).toBe(1)
+    expect(fs.existsSync(file)).toBe(false)
+    expect(sweep.isPendingFetchPicture(path.basename(file))).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a date that is not a number sweeps nothing', () => {
     put('screenshot-1800000000000-aaaa0001-temp.jpg', OLD)
-    expect(sweep.sweepPictures(FOLDER, NOW, null)).toBe(0)
+    expect(sweep.sweepPictures(FOLDER, NOW, Number.NaN)).toBe(0)
     expect(listing()).toEqual(['screenshot-1800000000000-aaaa0001-temp.jpg'])
-    expect(sweep.buildStamp()).toBeNull()
   })
 
   it('a missing folder: nothing, and no throw', () => {
-    expect(sweep.sweepPictures(path.join(FOLDER, 'not-there'), NOW, STAMP)).toBe(0)
+    expect(sweep.sweepPictures(path.join(FOLDER, 'not-there'), NOW, SINCE)).toBe(0)
+  })
+
+  it('the mark came in on 2026-12-08, before any build that writes it', () => {
+    expect(SINCE).toBe(Date.UTC(2026, 11, 8))
   })
 
   // Never through a link: pictures-sweep-links.test.ts (it plants links, so it
   // runs in CI and on the test VM only).
 
-  it('the sweep in main starts once: one pass now, then one an hour; a second start adds nothing', () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  it('the sweep in main starts once: a pass now, one 10 minutes after, then one an hour; a second start adds nothing', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
     const stop = sweep.startPicturesSweep()
-    expect(vi.getTimerCount()).toBe(1)
+    expect(vi.getTimerCount()).toBe(2)
     const again = sweep.startPicturesSweep()
-    expect(vi.getTimerCount()).toBe(1)
+    expect(vi.getTimerCount()).toBe(2)
     stop()
     again()
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  describe('in main, on the app\'s own folder', () => {
+    const T0 = Date.now()
+    const MIN = 60_000
+    let stop: (() => void) | null = null
+    afterEach(() => { stop?.(); stop = null })
+
+    it('takes at start a marked file an OLDER build left (older than the running build), and leaves a younger one and an unmarked one', () => {
+      // 11 minutes old: written by the previous run, which ended with an update restart.
+      const left = put('clipboard-1800000000000-aaaa0001-temp.jpg', T0 - 11 * MIN)
+      const young = put('clipboard-1800000000000-aaaa0002-temp.jpg', T0 - 2 * MIN)
+      const unmarked = put('vision-1800000000000.jpg', T0 - 11 * MIN)
+      stop = sweep.startPicturesSweep()
+      expect(fs.existsSync(left)).toBe(false)
+      expect(fs.existsSync(young)).toBe(true)
+      expect(fs.existsSync(unmarked)).toBe(true)
+    })
+
+    it('a marked file younger than 10 minutes at start goes at the follow-up pass 10 minutes later, not at the first one; the hourly pass takes a later one', () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+      vi.setSystemTime(T0)
+      const young = put('clipboard-1800000000000-aaaa0003-temp.jpg', T0 - 5 * MIN)
+      stop = sweep.startPicturesSweep()
+      expect(fs.existsSync(young)).toBe(true)
+      vi.advanceTimersByTime(sweep.TEMP_PICTURE_MAX_MS - 1_000)
+      expect(fs.existsSync(young)).toBe(true)
+      vi.advanceTimersByTime(2_001)
+      expect(fs.existsSync(young)).toBe(false)
+      // A file that appears later and ages past 10 minutes goes at the next hourly pass.
+      const later = put('screenshot-1800000000000-aaaa0004-temp.jpg', T0 + 30 * MIN)
+      vi.advanceTimersByTime(sweep.PICTURES_SWEEP_EVERY_MS)
+      expect(fs.existsSync(later)).toBe(false)
+    })
+  })
+})
+
+describe('D21: the quit removes every fetch file still waiting', () => {
+  it('deletes each name main wrote and has not deleted, and forgets them with their timers; an unlisted name is never touched', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    vi.setSystemTime(1_800_000_000_000)
+    const a = sweep.writeTempPicture('screenshot', Buffer.from('a'), '.jpg')
+    const b = sweep.writeTempPicture('clipboard', Buffer.from('b'), '.jpg')
+    sweep.markPictureFetched(path.basename(b))
+    // Written by an earlier run of this build, or only named like one: not on the list.
+    const earlierRun = put('clipboard-1800000000000-deadbeef-temp.jpg', 1_800_000_000_000 - 120_000)
+    const kept = put('screenshot-2026-11-28-101500.jpg', 1_700_000_000_000)
+    expect(vi.getTimerCount()).toBe(2)
+    expect(sweep.removePendingFetchPictures()).toBe(2)
+    expect(fs.existsSync(a)).toBe(false)
+    expect(fs.existsSync(b)).toBe(false)
+    expect(fs.existsSync(earlierRun)).toBe(true)
+    expect(fs.existsSync(kept)).toBe(true)
+    expect(sweep.isPendingFetchPicture(path.basename(a))).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
+    // Nothing left to remove; and a name already gone is no error.
+    expect(sweep.removePendingFetchPictures()).toBe(0)
+  })
+
+  it('a file already gone does not stop the others', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    vi.setSystemTime(1_800_000_000_000)
+    const a = sweep.writeTempPicture('screenshot', Buffer.from('a'), '.jpg')
+    vi.setSystemTime(1_800_000_000_001)
+    const b = sweep.writeTempPicture('screenshot', Buffer.from('b'), '.jpg')
+    fs.rmSync(a)
+    expect(sweep.removePendingFetchPictures()).toBe(1)
+    expect(fs.existsSync(b)).toBe(false)
+  })
+
+  it('the app\'s quit teardown calls it, after the fetch tool\'s server is stopped', () => {
+    const text = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'src', 'main', 'index.ts'), 'utf8')
+    const teardown = text.slice(text.indexOf('quitTeardown = () => {'))
+    expect(teardown).toContain('removePendingFetchPictures()')
+    expect(teardown.indexOf('stopConductorMcpServer()')).toBeLessThan(teardown.indexOf('removePendingFetchPictures()'))
   })
 })
 

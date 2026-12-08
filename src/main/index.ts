@@ -59,7 +59,7 @@ import { devSessionDataDir, onResourcesDirectoryChanged } from './data-paths'
 import { fullLocalAppData } from './dev-data-root'
 import { ensureHelpWorkspace } from './help-workspace'
 import { registerScreenshotHandlers } from './ipc/screenshot-handlers'
-import { startPicturesSweep } from './pictures-sweep'
+import { startPicturesSweep, removePendingFetchPictures } from './pictures-sweep'
 import { registerDiagnosticsHandlers } from './ipc/diagnostics-handlers'
 import { registerWebviewHandlers } from './ipc/webview-handlers'
 import { closeAllWebviews } from './webview-manager'
@@ -1436,6 +1436,9 @@ try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
     // + idempotent — call it directly so the headless Chrome tree dies on quit.
     killSpawnedBrowser()
     stopConductorMcpServer()
+    // #554 (D21): the fetch tool's connection ends with the app, so a fetch
+    // file still waiting can never be fetched. Delete them now.
+    try { removePendingFetchPictures() } catch { /* none pending */ }
     killAllAgents()
     // The first-run Claude Code setup terminal is main's own, outside
     // pty-manager, so killAllPty does not reach it. Only the setup screen's

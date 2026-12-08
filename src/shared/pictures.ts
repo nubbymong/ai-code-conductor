@@ -61,6 +61,18 @@ export function isAppPictureName(name: string): boolean {
  */
 export const TEMP_PICTURE_MARK = '-temp'
 
+/**
+ * The earliest time a marked name can have been written: the day the mark
+ * came in (2026-12-08, as ms since the epoch). The sweep (D22) takes nothing
+ * dated before it. It is a fixed date and not the time the running build was
+ * made: a fetch file the previous run left when an update restarted the app
+ * was written by an OLDER build than the one now running, and a per-build
+ * stamp would leave it for good. The mark alone already says "a build with
+ * the mark wrote this"; this date only keeps a sweep from reading a marked
+ * name's date as older than any build that could have written it.
+ */
+export const TEMP_PICTURE_SINCE_MS = Date.UTC(2026, 11, 8)
+
 /** A name for a picture this build writes: its prefix, the time it was
  *  written, a random tag, the mark and the extension (`.jpg`, or a copied
  *  file's own). */
