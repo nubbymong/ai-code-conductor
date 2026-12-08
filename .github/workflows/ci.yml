@@ -1818,6 +1818,12 @@ jobs:
   # (scripts/ci/playwright-no-retry.mjs). A red run is answered by its cause,
   # never by a retry, a longer timer or a looser bound.
   #
+  # Each `playwright test` run clears its output folder when it starts
+  # (test-results unless --output names another), so the Snap run keeps
+  # test-results and the Accounts and motion runs each write theirs under the
+  # uploaded folder: a later run never deletes the failure files of an
+  # earlier one before the upload takes them.
+  #
   # It runs ONLY on a dispatch that names it (`snap_e2e`), never on a pull
   # request or a push. It is section evidence, like a test-machine line: it is
   # not one of the checks a PR waits for, not in release.yml and not read by
@@ -1975,7 +1981,8 @@ jobs:
         shell: bash
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/accounts-page-report.json
-        run: npx playwright test tests/e2e/accounts-page.spec.ts --retries=0 --workers=1 --reporter=list,json
+          ACCOUNTS_RESULTS: ${{ runner.temp }}/snap-e2e/accounts-page-results
+        run: npx playwright test tests/e2e/accounts-page.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$ACCOUNTS_RESULTS"
 
       - name: Fail a layout run Playwright retried or reported flaky
         if: ${{ !cancelled() }}
@@ -1996,7 +2003,8 @@ jobs:
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/window-motion-report.json
           MOTION_E2E_OUT: ${{ runner.temp }}/snap-e2e/window-motion
-        run: npx playwright test tests/e2e/window-motion.spec.ts --retries=0 --workers=1 --reporter=list,json
+          MOTION_RESULTS: ${{ runner.temp }}/snap-e2e/window-motion-results
+        run: npx playwright test tests/e2e/window-motion.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$MOTION_RESULTS"
 
       - name: Fail a motion run Playwright retried or reported flaky
         if: ${{ !cancelled() }}

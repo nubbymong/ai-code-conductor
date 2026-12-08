@@ -338,3 +338,50 @@ describe('ci.yml: the Snap e2e dispatch also runs the window motion spec', () =>
     expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
   })
 })
+
+// nubbymong/aicc_planning#555 (review of the motion step): every `playwright
+// test` run clears its output folder when it starts, test-results unless
+// --output names another (Playwright 1.63, runner/tasks: "clear output"), and
+// the job uploads test-results at its end. A run that shares a folder with
+// an earlier one therefore deletes that run's own failure files (its error
+// context and attachments) before they are uploaded. So the Snap run keeps
+// test-results, and each run after it writes its own folder inside the
+// uploaded one.
+describe('ci.yml: the Snap e2e job\'s Playwright runs do not clear each other\'s files', () => {
+  const RUNS = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check']
+  // The folder a run writes its Playwright files to: its --output, read
+  // through the step's env (a shell line may not hold an expression), or the
+  // default.
+  const outputOf = (name: string): string => {
+    const run = step(name)
+    const cmd = String(run.run).trim()
+    const flags = cmd.match(/--output\b/g) ?? []
+    if (flags.length === 0) return 'test-results'
+    expect(flags, `${name}: --output more than once`).toHaveLength(1)
+    const m = / --output "\$([A-Z][A-Z_]*)"$/.exec(cmd)
+    expect(m, `${name}: --output is not the last flag, as a quoted env variable: ${cmd}`).not.toBeNull()
+    const dir = String(run.env?.[m![1]] ?? '')
+    expect(dir, `${name}: ${m![1]} is not set in the step's env`).not.toBe('')
+    return dir
+  }
+
+  it('gives no two runs one output folder, and each run after the Snap run its own folder inside the uploaded one', () => {
+    const snapOut = String(step(RUNS[0]).env?.SNAP_E2E_OUT)
+    const dirs = RUNS.map(outputOf)
+    expect(new Set(dirs).size, JSON.stringify(dirs)).toBe(RUNS.length)
+    expect(dirs[0], 'the Snap run keeps the default folder').toBe('test-results')
+    for (const [i, dir] of dirs.entries()) {
+      if (i > 0) expect(dir.startsWith(`${snapOut}/`), `${RUNS[i]}: ${dir}`).toBe(true)
+      expect(dir, RUNS[i]).not.toBe(snapOut)
+    }
+    // Not the folder the motion spec writes its own readings to, and neither inside the other.
+    expect(dirs).not.toContain(String(step(RUNS[2]).env?.MOTION_E2E_OUT))
+    expect(dirs[1].startsWith(`${dirs[2]}/`) || dirs[2].startsWith(`${dirs[1]}/`)).toBe(false)
+  })
+
+  it('still uploads the folder the Snap run writes to by default, and the uploaded folder holds the others', () => {
+    const upload = String(step('Upload the readings').with?.path)
+    expect(upload).toContain('test-results')
+    expect(upload).toContain(String(step(RUNS[0]).env?.SNAP_E2E_OUT))
+  })
+})
