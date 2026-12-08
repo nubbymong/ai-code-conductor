@@ -1,7 +1,8 @@
 // The shared right bar (2.1.3-beta.31, nubbymong/aicc_planning#534, lane L14;
 // the approved v3 mockup). One shell for a page's "click for more" bar: the
 // Accounts page opens it in three modes (an account's details, add account,
-// a saved view's editor), and the Machines page takes it next.
+// a saved view's editor), and the Machines page in two more (2.1.3-beta.32,
+// lane L6, the approved mockup v3: a machine's bar, and Add a machine).
 //
 // Built from the GitHub panel's shell (github/GitHubPanel.tsx: the raised
 // surface, the hairline on its left, the raised shadow, the identity colour
@@ -25,14 +26,17 @@ import { DismissButton } from './ui/DismissButton'
 /** The bar's one width, in px: the canvas review panel's. */
 export const RIGHT_BAR_WIDTH = 352
 
-/** The bar's three modes on the Accounts page. Each has its own lead mark in
- *  the head and its own words for the bar and for its close button. */
-export type RightBarMode = 'details' | 'add' | 'view'
+/** The bar's modes: three on the Accounts page, two on the Machines page.
+ *  Each has its own lead mark in the head and its own words for the bar and
+ *  for its close button. */
+export type RightBarMode = 'details' | 'add' | 'view' | 'machine' | 'add-machine'
 
 const MODE_WORDS: Readonly<Record<RightBarMode, { label: string; close: string }>> = {
   details: { label: 'Details', close: 'Close details' },
   add: { label: 'Add account', close: 'Close' },
   view: { label: 'View', close: 'Close' },
+  machine: { label: 'Machine', close: 'Close' },
+  'add-machine': { label: 'Add a machine', close: 'Close' },
 }
 
 export interface RightBarProps {
@@ -45,6 +49,10 @@ export interface RightBarProps {
   accent?: string
   /** The head's own controls, before the close button (the details' "..."). */
   actions?: React.ReactNode
+  /** A machine's bar: its state's dot, in place of the chip before the title. */
+  lead?: React.ReactNode
+  /** A machine's bar: its state's word, quiet, after the title. */
+  stateWord?: string
   onClose: () => void
   /** The bar's accessible name; the mode's word when left out. */
   label?: string
@@ -65,7 +73,7 @@ function ViewMark() {
   )
 }
 
-export function RightBar({ mode, title, accent, actions, onClose, label, closeLabel, testId = 'right-bar', children }: RightBarProps) {
+export function RightBar({ mode, title, accent, actions, lead, stateWord, onClose, label, closeLabel, testId = 'right-bar', children }: RightBarProps) {
   const words = MODE_WORDS[mode]
   const rail = mode === 'view' || !accent ? 'transparent' : accent
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -95,6 +103,8 @@ export function RightBar({ mode, title, accent, actions, onClose, label, closeLa
       >
         {mode === 'view' ? (
           <ViewMark />
+        ) : lead ? (
+          <span className="flex shrink-0 mr-[5px]" data-testid={`${testId}-lead`}>{lead}</span>
         ) : accent ? (
           <span className="inline-block w-2.5 h-2.5 rounded-[3px] shrink-0" style={{ background: accent }} aria-hidden data-testid={`${testId}-chip`} />
         ) : null}
@@ -106,6 +116,9 @@ export function RightBar({ mode, title, accent, actions, onClose, label, closeLa
         >
           {title}
         </span>
+        {stateWord && (
+          <span className="shrink-0 text-[11px] leading-5 whitespace-nowrap" style={{ color: 'var(--text-muted)' }} data-testid={`${testId}-state`}>{stateWord}</span>
+        )}
         <span className="flex-1" />
         {actions}
         <DismissButton onClick={onClose} label={closeLabel ?? words.close} data-testid={`${testId}-close`} />
