@@ -129,7 +129,10 @@
  *      whichever way, each of the app's options a single argument); a
  *      SessionStart hook (held with its hooks through the holder: run, and its
  *      event reaching the app; otherwise the hooks gateway's http hook, which
- *      the fake CLI is given and does not send); and the time from the press
+ *      the fake CLI is given and does not send, so the row posts what Claude
+ *      Code does with it: a SessionStart to the URL, with the headers, in the
+ *      run's own --settings file, and the event must reach the tab's feed in
+ *      the app; that Claude Code itself sends it is Claude Code's); and the time from the press
  *      to the run's first ready screen (F5, the median of five each way).
  *      The app's screens no longer give agent templates (#443 retired them),
  *      so F6's templates are proved by claude-direct-launch*.test.ts (the
@@ -2081,6 +2084,38 @@ async function directHookArrived(page: Page, id: string, since: number, ms: numb
   }
 }
 
+/**
+ * What Claude Code does with the http hook its settings give it for SessionStart: POST the event to that entry's URL
+ * with that entry's headers. The fake CLI sends none, so for a tab whose hooks are the hooks gateway's this does it
+ * from the run's OWN --settings file (read while the tab is open: closing it removes the file), and the app's gateway
+ * is what answers: the URL, the session's token and its route are the ones the run was given, so what is proved is
+ * that the hook the app gave a direct start is one its own gateway takes for that tab. (That Claude Code itself sends
+ * it is Claude Code's.) Never printed: the file holds the session's token. The gateway's status as text, or why not posted.
+ */
+async function directPostHttpHook(runArgs: unknown, runSession: string): Promise<string> {
+  const a = Array.isArray(runArgs) ? runArgs.map(String) : []
+  const at = a.indexOf('--settings')
+  if (at < 0 || !a[at + 1]) return 'the run was given no --settings'
+  let settings: { hooks?: { SessionStart?: Array<{ hooks?: Array<{ type?: unknown; url?: unknown; headers?: unknown }> }> } }
+  try { settings = JSON.parse(fs.readFileSync(a[at + 1], 'utf8')) } catch { return 'its --settings file could not be read' }
+  const entries = (Array.isArray(settings?.hooks?.SessionStart) ? settings.hooks!.SessionStart! : []).flatMap((g) => (Array.isArray(g?.hooks) ? g.hooks! : []))
+  const http = entries.find((h) => h?.type === 'http' && typeof h.url === 'string')
+  if (!http) return 'its --settings holds no http SessionStart hook'
+  const headers: Record<string, string> = {}
+  for (const [k, v] of Object.entries((http.headers && typeof http.headers === 'object' ? http.headers : {}) as Record<string, unknown>)) if (typeof v === 'string') headers[k] = v
+  try {
+    const res = await fetch(String(http.url), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...headers },
+      body: JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup', session_id: runSession, cwd: directFolder }),
+      signal: AbortSignal.timeout(10_000),
+    })
+    return String(res.status)
+  } catch (e) {
+    return `the post failed: ${(e as Error)?.name ?? 'error'}`
+  }
+}
+
 /** Main's [login-env] line, said once at its start: on its console when this spec listened in time, else in its log file
  *  (<data dir>/debug/app.log, as the snap spec reads it); null when neither has it within `ms`. */
 async function directProfileLine(dataDir: string, ms: number): Promise<string | null> {
@@ -2121,11 +2156,13 @@ const directOptions = (args: unknown): string[] => {
 type DirectStart = {
   i: number; want: 'direct' | 'powershell'; way: string | null; why: string | null; pid: number | null; args: string[]; cwd: string | null
   startMs: number | null; firstScreenMs: number | null; above: string[] | null; powershellAbove: boolean | null; hookArrived: boolean; hookAs: string | null
+  /** A hook the fake CLI is given and does not send: what the app's gateway answered to the same POST made from the run's --settings (directPostHttpHook), else null. */
+  hookPosted: string | null
   settingsRead: number | null; settingsErrors: string[]
 }
 
 /** One start of tab `id`, pressed at `pressed` (main's lines from `from` on): which way main says it went, the fake CLI's run, what is above it, its hook, and its times.
- *  `holderHooks`: its hooks go through the session helper's holder, as commands the fake CLI runs; otherwise they are the hooks gateway's (http), which the fake CLI is given and does not send. */
+ *  `holderHooks`: its hooks go through the session helper's holder, as commands the fake CLI runs; otherwise they are the hooks gateway's (http), which the fake CLI is given and does not send, so the same POST is made from the run's own --settings (directPostHttpHook). */
 async function directStartOf(page: Page, id: string, i: number, from: number, pressed: number, want: DirectStart['want'], holderHooks: boolean): Promise<DirectStart> {
   const wayRe = new RegExp(`\\[pty-manager\\] Claude ${escape(id)} starts (directly, with no PowerShell under the tab|through PowerShell: (.*))$`)
   const way = await directLine(wayRe, from, 30_000)
@@ -2142,8 +2179,11 @@ async function directStartOf(page: Page, id: string, i: number, from: number, pr
     hook = directRecords().find((r) => (r.t === 'hook' || r.t === 'hook-skipped') && r.pid === rec!.pid && r.event === 'SessionStart')
     if (!hook) await sleep(100)
   }
-  // The event reaching the app: only a hook the fake CLI runs sends one.
-  const hookArrived = holderHooks ? await directHookArrived(page, id, pressed, 30_000) : false
+  // The event reaching the app. A hook the fake CLI runs (the holder's) sends one. The gateway's http hook it does not send: the POST Claude Code
+  // would make is made from the run's own --settings, and the event must reach the tab's feed in the app.
+  const postedAt = Date.now()
+  const hookPosted = !holderHooks && rec ? await directPostHttpHook(rec.args, rec.session) : null
+  const hookArrived = holderHooks ? await directHookArrived(page, id, pressed, 30_000) : hookPosted === '200' ? await directHookArrived(page, id, postedAt, 15_000) : false
   return {
     i, want,
     way: way ? (way[1].startsWith('directly') ? 'direct' : 'powershell') : null,
@@ -2157,6 +2197,7 @@ async function directStartOf(page: Page, id: string, i: number, from: number, pr
     powershellAbove: above === null ? null : above.includes('powershell.exe'),
     hookArrived,
     hookAs: hook ? (hook.t === 'hook' ? `ran ${String(hook.code)}` : `given ${String(hook.type)}`) : null,
+    hookPosted,
     // The --settings files the run read at its start, and what it could not read.
     settingsRead: typeof rec?.settings === 'number' ? rec.settings : null,
     settingsErrors: Array.isArray(rec?.settingsErrors) ? rec!.settingsErrors.map(String) : [],
@@ -2250,7 +2291,7 @@ async function directPhase(held: boolean): Promise<void> {
     profile: reading.profile,
     hooks: reading.hooks,
     // Each start: d (direct) or p (PowerShell) as main said, then what was above the run up to the app (F4), the press to its first screen (F5), its SessionStart hook as the fake CLI met it, and +app when the event reached the app.
-    starts: starts.map((s) => `${s.i}:${s.way === 'direct' ? 'd' : s.way === 'powershell' ? 'p' : '?'}:[${(s.above ?? ['?']).join('>')}]:${s.firstScreenMs ?? '?'}ms:${s.hookAs ?? 'no hook'}${s.hookArrived ? '+app' : ''}`).join(' '),
+    starts: starts.map((s) => `${s.i}:${s.way === 'direct' ? 'd' : s.way === 'powershell' ? 'p' : '?'}:[${(s.above ?? ['?']).join('>')}]:${s.firstScreenMs ?? '?'}ms:${s.hookAs ?? 'no hook'}${s.hookPosted !== null ? `(post ${s.hookPosted})` : ''}${s.hookArrived ? '+app' : ''}`).join(' '),
     firstStartWhy: starts[0].why,
     // F5: the median time from the press to the first screen, five restarts each way.
     firstScreenMedianMs: { direct: directMedian(directOnes.map((s) => s.firstScreenMs)), powershell: directMedian(viaShell.map((s) => s.firstScreenMs)) },
@@ -2270,9 +2311,14 @@ async function directPhase(held: boolean): Promise<void> {
     const as = s.i === 0 ? 'the launch' : `restart ${s.i}`
     expect(s.pid, `${phase}, ${as}: no run of the fake CLI started`).not.toBeNull()
     expect(s.firstScreenMs, `${phase}, ${as}: the fake CLI's ready prompt did not show`).not.toBeNull()
-    // Its SessionStart hook: the holder's, run and its event at the app; or the hooks gateway's, given to the run (the fake CLI sends no http hook).
+    // Its SessionStart hook: the holder's, run and its event at the app; or the hooks gateway's, given to the run (the fake CLI sends no http hook),
+    // and a SessionStart posted to the URL, with the headers, in the run's own --settings taken by the app's gateway into the tab's feed.
     if (holderHooks) expect(s.hookArrived, `${phase}, ${as}: no SessionStart hook event reached the app through its holder (${s.hookAs ?? 'no hook'})`).toBe(true)
-    else expect(s.hookAs, `${phase}, ${as}: the run was not given the hooks gateway's SessionStart hook`).toBe('given http')
+    else {
+      expect(s.hookAs, `${phase}, ${as}: the run was not given the hooks gateway's SessionStart hook`).toBe('given http')
+      expect(s.hookPosted, `${phase}, ${as}: the hooks gateway did not take the SessionStart posted from the run's --settings (${s.hookPosted ?? 'not posted'})`).toBe('200')
+      expect(s.hookArrived, `${phase}, ${as}: the SessionStart the gateway took did not reach the tab's feed in the app`).toBe(true)
+    }
     expect(s.cwd?.toLowerCase(), `${phase}, ${as}: the run's folder`).toBe(directFolder.toLowerCase())
     expect(s.args, `${phase}, ${as}: the run's own argument list differs from the launch's`).toEqual(starts[0].args)
     // Its --settings, one argument naming a file it read at its start.
