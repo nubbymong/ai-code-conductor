@@ -37,7 +37,10 @@ The scope preferred (a), a read that does not switch the tab to live, over (b), 
 tab only while the prompt can appear. (a) was built. (b) would have had to guess when the prompt
 can appear (it also comes up on a plain restart of a resumed conversation, and on a resume from
 inside Claude Code), and while it polled it would still have made the tab live. The cost of (a) is
-the screen being up to 1 s old, paid for by the 2 s hidden read.
+the screen being up to 1 s old, paid for by the 2 s hidden read. One read of a screen took 0.24 ms
+at 120 x 40 and 0.72 ms at 200 x 60 (the read's loop on a headless xterm in Node, 500 reads each,
+on this PC; not measured in the app), so seven hidden tabs read every 2 s instead of 3 s cost
+roughly 0.3 to 0.8 ms more per second. Not measured: the renderer profile with the fix.
 
 ### Tests
 
