@@ -137,7 +137,7 @@ const BORDER_NAME = `[^\\s${RULE}](?:[^${RULE}]{0,78}[^\\s${RULE}])?`
  * end: a title set in the middle of a rule (a long run after it) is not the
  * top border, and the bottom border stays plain.
  */
-export const TOP_BORDER_ROW_RE =new RegExp(`^ {0,2}${RULE}{8,}(?: ${BORDER_NAME} ${RULE}{1,3})? *$`)
+export const TOP_BORDER_ROW_RE = new RegExp(`^ {0,2}${RULE}{8,}(?: ${BORDER_NAME} ${RULE}{1,3})? *$`)
 /** The most rows the prompt's text may wrap onto. */
 const MAX_PROMPT_ROWS = 24
 /** The most rows under the prompt box: its footer (the mode, the shortcuts
