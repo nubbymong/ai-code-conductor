@@ -25,14 +25,27 @@ an elapsed time that counts up ("0s", "2m 30s", "2m10s", "2h17m").
 - Remote tabs (SSH, and tabs through the session helper) feed the same Watchdog, so the
   rule serves them too. `ui-detection.ts` is not touched.
 
+Which rows are read (the task block). The recorded layout under the box's bottom rule is
+the status line, the mode footer, a blank row, then the block: "main" (when it is drawn)
+and one row per task. The block is the run of blank rows and circle rows at the pane's
+bottom; the first row that is neither (the footer) ends it, and only rows in it that
+hold a time are read. So a status line of the user's own that opens with a circle and
+holds a minute count (a circle, "feat/login", "last commit 12m ago") is never read as a
+task row. A run that starts right under the rule, with nothing between the box and the
+block, is the status line's place and is not read either. A row's key keeps the digits
+of its name and masks its time, its progress count, its token count and its bar; rows
+that read the same share a key and are told apart by their times, each time at the last
+scan used once.
+
 ### What changed
 
-- `src/main/watchdog/patterns.ts`: `readSubflowRows` (the rows below the input box's
-  bottom rule, in the pane's last 30 rows; at most 16 kept, a row read to 1000
+- `src/main/watchdog/patterns.ts`: `readSubflowRows` (the task block under the input
+  box's bottom rule, in the pane's last 30 rows; at most 16 kept, a row read to 1000
   characters, a time text kept to 32) and `nextSubflowTrack` (one scan's step), pure.
 - `src/main/watchdog/watchdog-manager.ts`: `evaluateSubflows` at every scan, guarded on
-  its own; one push per pass; `claudePane` holds the one provider check the monitors
-  read had, so both reads share it (no new name check for the ratchet).
+  its own, reading the screen's rows plus the 30 rows the reader looks at (not the whole
+  200-row window); one push per pass; `claudePane` holds the one provider check the
+  monitors read had, so both reads share it (no new name check for the ratchet).
 - `src/shared/service-health.ts`: `hasSubflows` on the session's monitor row.
 - `src/renderer/stores/sleepStore.ts`: the moon skips a flagged session.
 - `src/renderer/stores/activeStore.ts`: `subflowIds` from the health push, seeded once
@@ -42,6 +55,34 @@ an elapsed time that counts up ("0s", "2m 30s", "2m10s", "2h17m").
 
 No new text on any screen.
 
+### What the flag changes at the default silence window
+
+Be exact about this, because the first handover lines claimed more. A row whose time
+changes is PTY output, and the Watchdog resets its idle clock on any output outside the
+activation grace (`feedData`). At the default window (120 s):
+
+- A session whose rows are redrawn (every second under the hour, once a minute past it)
+  is never silent, so it gets no moon with the flag or without it.
+- A session whose rows stop being redrawn loses the flag 120 s after the last change,
+  which is when silence sets; the moon comes then, as before.
+- So the visible gain at the default window is the card's working mark, held between
+  once-a-minute redraws (its own rule needs output in the last 2.5 s).
+- The sleep skip decides the outcome only when the silence window is set shorter than
+  the rows' redraw gap (tested: a 30 s window with a row that changes once a minute), or
+  when a redraw lands inside the activation grace (a click or a resize repaint).
+
+The moons the owner reported in #562 (a session at 29m, one at 3h) are therefore not
+explained by this rule. If the rows were redrawn on that machine, the sessions could not
+have gone silent at the default window. Either the silence window there is shorter, or
+Claude Code did not redraw the rows while the main turn was idle, or those sessions
+showed no rows. Plan 3.9 names this contradiction ("should keep a session inside the
+120-second silence window, yet the owner saw moons"); F14 shows the rows are redrawn
+every second under the hour in the recorded run, and this lane cannot settle the rest.
+Owner check after the update, with the Watchdog on: one session with a sub-flow running
+under the hour and one past it, the main turn ended. The card should keep its working
+mark, and show no moon. If a moon still comes, the rows are not redrawn there; the
+fallback is the sub-flows' hook events (plan 3.9), which this lane does not build.
+
 ### Fact F14, as this lane uses it
 
 From the capture run's frames (`tests/fixtures/b32-capture/linux-x64/f13-claude-120.json`,
@@ -50,13 +91,17 @@ time is under the hour, while the main turn is idle; the spinner rows (opening w
 U+2736 or U+273B, or a plain "*") sit above the box. Replayed through the Watchdog at
 their recorded times on a fake clock, the flag is set at the first scan after a row
 appears, holds while the agent and the workflow run, drops at the first scan after the
-agent's row goes, and drops within one scan of 120 s after the finished workflow's row
-stopped changing.
+agent's row goes at the 5 s scan (at the 30 s scan the 16 s gap between the agent's row
+and the workflow's falls between two scans and is not seen), and drops within one scan
+of 120 s after the finished workflow's row stopped changing.
 
 F14's fourth question, what one read of the rows costs: one timing line in the unit run,
 `B32 F14 one read of the rows: <n> ms per session per scan`, printed by
-`tests/unit/main/watchdog/watchdog-subflows.test.ts`. On the lane's PC it read 0.479 ms
-(200 scans of one session, the pane's last 200 rows read and its rows parsed).
+`tests/unit/main/watchdog/watchdog-subflows.test.ts`. The first build read the whole
+200-row window and measured 0.479 ms on the lane's PC (CI: 0.555 and 0.740 ms); the scan
+now reads the screen's rows plus 30, and the same line reads 0.22 to 0.27 ms on the PC
+(200 scans of one session). The CI figures of the narrower read are in the log of the
+lane's final CI run, not recorded here.
 
 Not measured: the per-minute format past the hour. No recorded row passed 2m 31s, so
 how often such a row redraws is inferred. The tests draw the owner's row ("1/2 - 2h17m -
@@ -67,21 +112,40 @@ half the 30 s scans and most of the 5 s ones.
 ### Tests
 
 - `tests/unit/main/watchdog/subflow-rows.test.ts`: the captured screens, spinner chrome
-  and look-alikes, time shapes, the bounds, the flag's steps, the owner's row at both
-  scan intervals and three phases.
+  and look-alikes, a status line shaped as a task row, the task block's ends, time
+  shapes, the bounds, the row key (digits kept, moving fields masked), the chrome walk
+  and the reader agreeing on what a task row is, the flag's steps, rows that share a key,
+  the owner's row at both scan intervals and three phases.
 - `tests/unit/main/watchdog/watchdog-subflows.test.ts`: the captured frames at both scan
   intervals, the owner's row for ten minutes with one push, rows that stop or go, the
   read while not silent, one push per flip, the sleep store skipping a flagged session
-  with a 30 s silence window, spinner chrome, the timing line.
+  with a 30 s silence window, spinner chrome, a status line shaped as a task row for an
+  hour (no flag, no push) and beside a frozen task row (the flag drops 120 s after its
+  last change), a Claude Code tab over SSH and one through the session helper, what a
+  scan reads of the pane, the timing line.
+- The remote-tab test of the other CLI under `tests/unit/main/watchdog/` (the file that
+  already covers that CLI's tab through the session helper): its tab carries no flag
+  with the same pane that flags a Claude Code tab (the provider check).
 - `tests/unit/renderer/subflows-awake.test.tsx`: the sleep store, the active store's
   push and seed, the card's working mark and what outranks it.
 
-Red before: on the lane base the three files fail 56 of 60 (the 4 that pass are the
-"no flag" controls). Each of 19 mutants turns at least one test red: the v1 rule, the
-read only while silent, an appearing row not a change, no push on a flip, a push at
-every scan, sleep not skipping, the card line reverted, any glyph opening a row, no
-bottom-rule anchor, each bound removed, a strict window, rows gone keeping the flag, the
-store taking no push, the read skipped, and the three chrome mutants below.
+Red before, measured on the lane tip against the lane base's six source files
+(`627cf4870`): the four test files above hold 107 tests and 90 fail (subflow-rows 64,
+watchdog-subflows 16, subflows-awake 8, the provider-check case 1); the 17 that pass are
+the "no flag" controls. The first round's figure (56 of 60) counted only the three files
+as they stood before the chrome fix's tests. The review round's new tests, against the
+first round's source: 13 fail of the 95 in the three Watchdog files (the provider-check
+case and the pin of a narrow window's lower bound pass there, and are red under their
+own mutants). Each of 19 mutants of the first round turned at least one test red (the v1
+rule, the read only while silent, an appearing row not a change, no push on a flip, a
+push at every scan, sleep not skipping, the card line reverted, any glyph opening a row,
+no bottom-rule anchor, each bound removed, a strict window, rows gone keeping the flag,
+the store taking no push, the read skipped, and three chrome mutants). Each of 11 more
+turns one or more red: every row under the rule read, a block right under the rule read,
+the block running only through rows with a time, the key masking every number, times
+compared as a set, a row compared with the first time of its key only, a scan reading
+the whole window, the provider check removed, the chrome entry consuming the first
+character, a Claude Code tab over SSH not watched, a scan reading only 30 raw rows.
 
 ### A pre-existing bug, fixed: the task list hid a live limit banner
 
@@ -91,9 +155,12 @@ content row, and the task list sits under the box. With three task rows and a st
 line (four without one) a live session-limit banner right above the box fell out of the
 window, and the retry never fired. The main row and the task rows are now chrome
 (`patterns.ts`, `TASK_LIST_MAIN_ROW` and `TASK_LIST_ROW`), anchored to the indent, the
-circle glyph and, for a task, its time. A flush-left "Agent ... finished" row stays
-content, and a stale banner behind later work stays out. Tested on the captured screen
-with 0 to 16 task rows, with and without a status line; red with either entry out.
+circle glyph and, for a task, its time. The chrome entry and the reader share one row
+shape (`SUBFLOW_ROW`, which looks at the row's text and does not consume it), so a row
+whose time opens its text (a circle, then "5s task") is furniture too. A flush-left
+"Agent ... finished" row stays content, and a stale banner behind later work stays out.
+Tested on the captured screen with 0 to 16 task rows, with and without a status line;
+red with either entry out.
 
 ### ADR-009 note for #320
 
@@ -113,4 +180,13 @@ with 0 to 16 task rows, with and without a status line; red with either entry ou
 - The flag rides the Watchdog, as the moon does: with the Watchdog off (its default)
   neither changes, and the working mark is the 2.5 s output rule alone.
 - A row of an unrecorded shape (a glyph other than the two circles, a time written
-  another way) is not read, and the session reads as before.
+  another way) is not read, and the session reads as before. So is a layout of an
+  unrecorded shape: the block is read only when something (the mode footer, or the
+  status line) sits between the box's bottom rule and it. A row between task rows that
+  is not a circle row (a "+3 more" line, say) ends the block there, and only the rows
+  under that row are read.
+- Rows already on screen when the Watchdog starts count as appearing, so a session can
+  read as active for up to 120 s after an app restart (a finished workflow's frozen row
+  included). Cosmetic.
+- The read of the rows is Claude Code's alone (`claudePane`); the other CLI's sessions
+  get no flag.
