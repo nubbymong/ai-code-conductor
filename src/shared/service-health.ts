@@ -93,6 +93,13 @@ export interface WatchdogSessionMonitor {
    *  triggers BY DESIGN, so the sleep indicator skips it (RC8). Computed only
    *  for silent sessions — the only ones the moon consults. */
   hasMonitors?: boolean
+  /** 2.1.3-beta.32 D52 (aicc_planning #562): true while Claude Code lists
+   *  background tasks (sub-agents, workflows) under the session's prompt and
+   *  the time on one of them changed, or a row appeared, within the last
+   *  120 s, as the Watchdog's scans read them. Read at every scan, silent or
+   *  not. The sleep indicator skips such a session, and its card's working
+   *  mark holds. */
+  hasSubflows?: boolean
 }
 
 /** Snapshot of the whole watchdog subsystem for the services view (#235). */
