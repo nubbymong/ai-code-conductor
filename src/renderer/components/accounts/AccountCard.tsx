@@ -8,30 +8,36 @@
 //    only when there is no name), a throwaway's days left from 7 days out,
 //    and the sessions running on it ("1 session", merged from every place
 //    the app knows of);
-//  - the usage dot with its one figure (#564: the WEEKLY window's share used;
-//    the 5h window's only while it is used up and the week is not, the
+//  - the usage mark (two rails, the 5h window over the week: the mockup's
+//    `.um`, review F2) with its one figure (#564: the WEEKLY window's share
+//    used; the 5h window's only while it is used up and the week is not, the
 //    blocker; never a per-model window while an account-wide one is there),
 //    the reset of that window as ONE big number of hours rounded up ("Resets
 //    100 h"; "Reset 22h ago" once it has passed), the spark, and the sign-in
-//    dot. Each carries its own word now the column headings are gone.
+//    dot, or, once the sign-in has ended, a "sign in" button in its place.
+//    Each carries its own word now the column headings are gone. The name
+//    is followed by its role (Primary, or a provider's Default).
 //
 // A click opens the account's details in the right bar; a right-click, the
 // ContextMenu key or Shift+F10 opens LineMenu (the page draws it).
 import type { IdentityColorKey } from '../../../shared/identity-colors'
 import { resolveIdentityColor } from '../../../shared/identity-colors'
-import { NoReadingDot, PendingDot, RAG_WORD, UsageDot, DOT_SIZE } from '../usage-dots'
+import { NoReadingDot, PendingDot, DOT_SIZE } from '../usage-dots'
 import { ProviderMark } from '../sidebar/Badges'
 import { ColourChip, titleWhenCut } from '../rows/RowParts'
 import { PROVIDER_NAMES } from '../../provider-names'
 import type { ProviderId } from '../../../shared/providers'
-import { cardUsage, type CardReset } from './cards'
+import { usageSignInProblem, type UsageSignInProblem } from '../../../shared/usage-types'
+import { cardRole, cardUsage, needsSignIn, type CardMeter, type CardReset } from './cards'
 import { throwawayMark } from './dashboard'
 import { CARD_FIGURE_WORD, CARD_PAD, CARD_SPARK, CARD_TRACKS } from './layout'
 import { signInCellOf, type CellText, type LedgerItem } from './ledger'
+import type { AccountKey } from './model'
 import { Spark } from './Spark'
 import { usedText, type LineFigure } from './UsageCell'
 import { MUTED } from './usage-parts'
-import { CARD_RESETS, CARD_SIGN_IN, HOURS_UNIT, sessionsWord } from './words'
+import { UsageMeter } from './UsageMeter'
+import { CARD_RESETS, CARD_SIGN_IN, CARD_SIGN_IN_NOW, HOURS_UNIT, INACTIVE_WORD, cardLabel, sessionsWord } from './words'
 
 const SIGN_IN_DOT: Readonly<Record<CellText['tone'], string | null>> = {
   plain: 'var(--color-green)',
@@ -68,13 +74,13 @@ export function SignInDot({ cell, testId = 'accounts-signin-dot' }: { cell: Cell
  *  harness's colour is decided); the mark's tinted tile is cleared, so the
  *  pill stays flat. */
 export const HARNESS_PILL_BACKGROUND = 'color-mix(in srgb, var(--surface-sunken) 86%, var(--surface-panel))'
-export function HarnessPill({ providerId }: { providerId: ProviderId }) {
+export function HarnessPill({ providerId, decorative = false }: { providerId: ProviderId; decorative?: boolean }) {
   const name = PROVIDER_NAMES[providerId]
+  // Beside its own name (the Add panel's provider buttons): a picture only.
+  const named = decorative ? { 'aria-hidden': true as const } : { role: 'img', 'aria-label': name, title: name }
   return (
     <span
-      role="img"
-      aria-label={name}
-      title={name}
+      {...named}
       className="inline-flex items-center justify-center shrink-0 rounded-full w-[18px] h-[18px] [&>span]:bg-transparent"
       style={{ background: HARNESS_PILL_BACKGROUND, boxShadow: 'inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 8%, transparent)' }}
       data-testid="accounts-harness"
@@ -85,10 +91,12 @@ export function HarnessPill({ providerId }: { providerId: ProviderId }) {
   )
 }
 
-/** The figure a card shows: the dot, then one big number and its unit. */
-function CardFigure({ figure }: { figure: LineFigure }) {
+/** The figure a card shows: the usage mark, then one big number and its
+ *  unit (the mockup's `.ause`); what stands in for a figure where there is
+ *  none. */
+export function CardFigure({ figure, meter }: { figure: LineFigure; meter: CardMeter | null }) {
   if (figure.kind === 'inactive') {
-    return <span className="text-[12px] leading-7 truncate" style={{ color: MUTED }} data-testid="accounts-line-inactive">Inactive</span>
+    return <span className="text-[12px] leading-7 truncate" style={{ color: MUTED }} data-testid="accounts-line-inactive">{INACTIVE_WORD}</span>
   }
   if (figure.kind === 'pending') return <span className="flex items-center gap-2" data-testid="accounts-meters-pending"><PendingDot /></span>
   if (figure.kind === 'none') {
@@ -99,11 +107,11 @@ function CardFigure({ figure }: { figure: LineFigure }) {
       </span>
     )
   }
-  const words = usedText(figure.used, figure.approx)
+  const label = meter?.label ?? `${figure.label} ${usedText(figure.used, figure.approx)}`
   return (
-    <span className="flex items-center gap-2 min-w-0" title={`${figure.label} ${words}`} data-testid="accounts-line-figure">
-      <UsageDot rag={figure.rag} title={`${figure.label}: ${words}`} label={`${figure.label} ${RAG_WORD[figure.rag]}`} />
-      <span className="whitespace-nowrap tabular-nums leading-7" data-testid="accounts-used">
+    <span className="flex items-center gap-2 min-w-0" title={label} data-testid="accounts-line-figure">
+      <UsageMeter rails={meter ? [meter.five, meter.week] : [0, figure.used]} label={label} />
+      <span className="whitespace-nowrap tabular-nums leading-7 shrink-0" data-testid="accounts-used">
         <span className="text-[18px] font-semibold tracking-[-0.02em]" style={{ color: 'var(--text-primary)' }} data-testid="accounts-used-number">{`${figure.approx ? '~' : ''}${figure.used}`}</span>
         <span className="ml-[3px] text-[11px]" style={{ color: MUTED }}>%<span className={CARD_FIGURE_WORD}> used</span></span>
       </span>
@@ -141,20 +149,25 @@ export interface AccountCardProps {
   nameOf: (profileId: string) => string | undefined
   onOpen: (key: string) => void
   onMenu: (key: string, at: { x: number; y: number }) => void
+  /** The card's "sign in" button (a sign-in that has ended): today's Sign in
+   *  again, with the reading's own problem where it names one. */
+  onSignIn: (key: AccountKey, problem?: UsageSignInProblem | null) => void
 }
 
-export function AccountCard({ item, now, today, theme, reading, selected, nameOf, onOpen, onMenu }: AccountCardProps) {
-  const { figure, reset } = cardUsage(item, now, reading)
+export function AccountCard({ item, now, today, theme, reading, selected, nameOf, onOpen, onMenu, onSignIn }: AccountCardProps) {
+  const { figure, reset, meter } = cardUsage(item, now, reading)
   const mark = throwawayMark(item, today)
   const count = item.sessions.length
   const colour = resolveIdentityColor(item.colourKey as IdentityColorKey, theme)
   const signIn = signInCellOf(item, now, nameOf)
+  const role = cardRole(item)
+  const signInNow = needsSignIn(item, now)
   return (
     <div
       role="button"
       tabIndex={0}
       aria-pressed={selected}
-      aria-label={`${item.name}: open details`}
+      aria-label={cardLabel(item.name, role)}
       onClick={() => onOpen(item.key)}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(item.key) }
@@ -188,6 +201,7 @@ export function AccountCard({ item, now, today, theme, reading, selected, nameOf
         >
           {item.name}
         </span>
+        {role && <span className="shrink-0 text-[12px] leading-5" style={{ color: 'var(--text-muted)' }} data-testid="accounts-card-role">{role}</span>}
         {mark && (
           <span
             className="text-[11px] leading-4 tabular-nums whitespace-nowrap shrink-0"
@@ -213,14 +227,31 @@ export function AccountCard({ item, now, today, theme, reading, selected, nameOf
         )}
       </span>
       <span className={`grid ${CARD_TRACKS} gap-x-2.5 items-center min-w-0`} data-testid="accounts-card-figures">
-        <span className="flex min-w-0"><CardFigure figure={figure} /></span>
+        <span className="flex min-w-0"><CardFigure figure={figure} meter={meter} /></span>
         <CardResetCell reset={reset} />
         <span className={`block min-w-0 w-full max-w-[196px] justify-self-end overflow-hidden ${CARD_SPARK}`} data-testid="accounts-card-spark">
           <Spark history={item.history} today={today} rag={figure.kind === 'figure' ? figure.rag : null} />
         </span>
-        <span className="inline-flex items-center gap-1.5 justify-self-end" data-testid="accounts-card-sign-in">
-          <span className="text-[11px] leading-4 whitespace-nowrap" style={{ color: MUTED }}>{CARD_SIGN_IN}</span>
-          <SignInDot cell={signIn} />
+        <span className="inline-flex items-center gap-1.5 justify-self-end" title={`${CARD_SIGN_IN}: ${signIn.text}`} data-testid="accounts-card-sign-in" data-need={signInNow ? 'true' : 'false'}>
+          {signInNow
+            ? (
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); onSignIn(item.account, usageSignInProblem(item.row?.signInProblem)) }}
+                onKeyDown={(e) => e.stopPropagation()}
+                className="h-[18px] px-2 rounded-full inline-flex items-center text-[10px] font-bold whitespace-nowrap focus-ring"
+                style={{ color: 'var(--surface-chrome)', background: 'var(--status-warning)' }}
+                data-testid="accounts-card-sign-in-now"
+              >
+                {CARD_SIGN_IN_NOW}
+              </button>
+            )
+            : (
+              <>
+                <span className="text-[11px] leading-4 whitespace-nowrap" style={{ color: MUTED }}>{CARD_SIGN_IN}</span>
+                <SignInDot cell={signIn} />
+              </>
+            )}
         </span>
       </span>
     </div>

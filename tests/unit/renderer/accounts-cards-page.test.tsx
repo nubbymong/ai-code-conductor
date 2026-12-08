@@ -205,26 +205,26 @@ describe('change 2: cards, two to a row; no column header row', () => {
       const grid = one('accounts-band-rows', one(`accounts-band-${id}`)!)
       expect(hasAll(grid, CARD_GRID), id).toBe(true)
       expect(classes(grid)).toContain('grid-cols-2')
-      expect(classes(grid)).toContain('@max-[550px]/accts:grid-cols-1')
+      expect(classes(grid)).toContain('@max-[570px]/accts:grid-cols-1')
       // Every card sits in its group's grid, nothing between.
       expect(Array.from(grid!.children).every((c) => (c as HTMLElement).dataset.testid === 'accounts-row'), id).toBe(true)
     }
   })
 
-  it('under 600 px a card keeps its figures on tighter padding and gives up its spark; every card is the same two rows', async () => {
+  it('under 610 px a card keeps its figures on tighter padding and gives up its spark; every card is the same two rows', async () => {
     await draw(seed())
     for (const c of cards()) {
       expect(hasAll(c, CARD_PAD)).toBe(true)
       expect(classes(c)).toContain('grid-rows-[20px_28px]')
-      expect(classes(c)).toContain('@min-[550px]/accts:@max-[600px]/accts:px-3.5')
+      expect(classes(c)).toContain('@min-[570px]/accts:@max-[610px]/accts:px-3.5')
       expect(hasAll(one('accounts-card-figures', c), CARD_TRACKS)).toBe(true)
       expect(hasAll(one('accounts-card-spark', c), CARD_SPARK)).toBe(true)
-      expect(classes(one('accounts-card-spark', c))).toContain('@min-[550px]/accts:@max-[600px]/accts:hidden')
+      expect(classes(one('accounts-card-spark', c))).toContain('@min-[570px]/accts:@max-[610px]/accts:hidden')
       expect(Array.from(c.children).map((x) => (x as HTMLElement).dataset.testid)).toEqual(['accounts-card-head', 'accounts-card-figures'])
     }
   })
 
-  it('the keyboard reads two columns row by row: each card one tab stop, in the group\'s order, nothing reordered by its styles', async () => {
+  it('the keyboard reads two columns row by row: each card one tab stop (and its "sign in" button, the one control a card holds), in the group\'s order, nothing reordered by its styles', async () => {
     await draw(seed())
     for (const id of bandIds()) {
       const grid = one('accounts-band-rows', one(`accounts-band-${id}`)!)!
@@ -235,7 +235,10 @@ describe('change 2: cards, two to a row; no column header row', () => {
       for (const c of inGrid) {
         expect(c.tabIndex).toBe(0)
         expect(classes(c).some((k) => /^order-|:order-/.test(k))).toBe(false)
-        expect(c.querySelectorAll('[tabindex]:not([tabindex="-1"]), button, a, input')).toHaveLength(0)
+        // The mockup's "sign in" button on a card whose sign-in has ended
+        // (review F2) is the one control a card holds.
+        const controls = Array.from(c.querySelectorAll<HTMLElement>('[tabindex]:not([tabindex="-1"]), button, a, input'))
+        expect(controls.filter((x) => x.dataset.testid !== 'accounts-card-sign-in-now')).toHaveLength(0)
       }
       expect(inGrid.map((c) => c.dataset.accountKey)).toEqual(bandKeys(id))
     }
@@ -594,5 +597,84 @@ describe('no sentence on the page or in the bar (planning #565)', () => {
     expect(sentencesIn(one('accounts-bar')!, dataOf(s))).toEqual([])
     await click(one('accounts-new-view'))
     expect(sentencesIn(one('accounts-bar')!, dataOf(s))).toEqual([])
+  })
+})
+
+// Review F2 (lane L7 fix round): what the approved mockup v1 draws, built as
+// it draws it (plan D4: the mockup wins).
+describe('the mockup\u2019s pieces: the usage mark, the role, the sign-in button, the Add panel\u2019s providers', () => {
+  const rails = (el: Element) => all('accounts-meter-rail', el).map((r) => [Number(r.dataset.used), r.hasAttribute('data-out')])
+
+  it('a card\u2019s figure starts with the usage mark: the 5h window\u2019s share over the week\u2019s, red from 90, named for every window; no dot', async () => {
+    await draw(seed())
+    const lab = card(profileKey('l4b'))!
+    const mark = one('accounts-meter', lab)!
+    // Lab: 5h 23%, Weekly 59%, Opus 92%.
+    expect(rails(mark)).toEqual([[23, false], [59, false]])
+    expect(mark.getAttribute('aria-label')).toBe('5h 23% used · Weekly 59% used · Opus 92% used')
+    expect(one('accounts-line-figure', lab)!.title).toBe('5h 23% used · Weekly 59% used · Opus 92% used')
+    expect(all('account-usage-dot', lab)).toHaveLength(0)
+    // Client A: its 5h window used up (the blocker), so its top rail is red.
+    expect(rails(one('accounts-meter', card(CLIENT_A)!)!)).toEqual([[100, true], [45, false]])
+    // Research reports only a week: an empty top rail.
+    expect(rails(one('accounts-meter', card(RESEARCH)!)!)).toEqual([[0, false], [3, false]])
+  })
+
+  it('the role beside the name: Primary, or a provider\u2019s Default, and in the card\u2019s name; no other role', async () => {
+    await draw(seed())
+    const role = (key: string) => one('accounts-card-role', card(key)!)?.textContent ?? null
+    expect(role(WORK)).toBe('Primary')
+    expect(card(WORK)!.getAttribute('aria-label')).toBe('Work, Primary: open details')
+    expect(role(BUILD)).toBe('Default')
+    expect(role(RESEARCH)).toBeNull()
+    expect(card(RESEARCH)!.getAttribute('aria-label')).toBe('Research: open details')
+  })
+
+  it('a sign-in that has ended: a "sign in" button in place of the dot, which signs in without opening the card; one ending soon keeps its dot', async () => {
+    const s = seed()
+    // Research's sign-in ended an hour ago (its last reading is still there);
+    // Teaching's too, but it is inactive.
+    const auth = {
+      ...s.profiles.auth,
+      [RESEARCH_ID]: { ...s.profiles.auth[RESEARCH_ID], refreshTokenExpiresAt: NOW - HOUR },
+      [pid('t3ach')]: { ...s.profiles.auth[pid('t3ach')], refreshTokenExpiresAt: NOW - HOUR },
+    }
+    const actions = fakeActions()
+    await draw({ ...s, profiles: { ...s.profiles, auth } }, actions)
+    for (const key of [RESEARCH, profileKey('cl1entc')]) {
+      const cell = one('accounts-card-sign-in', card(key)!)!
+      expect(cell.dataset.need, key).toBe('true')
+      expect(one('accounts-card-sign-in-now', cell)?.textContent, key).toBe('sign in')
+      expect(one('accounts-signin-dot', cell), key).toBeNull()
+      expect(cell.title, key).toMatch(/^Sign-in: /)
+    }
+    await click(one('accounts-card-sign-in-now', card(RESEARCH)!))
+    expect(actions.signInAgain).toHaveBeenCalledWith({ providerId: 'claude', id: RESEARCH_ID, source: 'profile' }, null)
+    expect(one('accounts-bar')?.dataset.mode ?? null).not.toBe('details')
+    expect(card(RESEARCH)!.dataset.selected).toBe('false')
+    // Inactive, and one that is fine: the word and the dot.
+    for (const key of [profileKey('t3ach'), WORK, FAMILY]) {
+      const cell = one('accounts-card-sign-in', card(key)!)!
+      expect(cell.dataset.need, key).toBe('false')
+      expect(one('accounts-signin-dot', cell), key).not.toBeNull()
+    }
+  })
+
+  it('Add account: each provider\u2019s button carries its harness pill\u2019s logo, then its name; the one chosen raised', async () => {
+    await draw(seed())
+    await click(one('accounts-add'))
+    const buttons = Array.from(document.querySelectorAll<HTMLElement>('button[data-testid^="accounts-add-provider-"]'))
+    expect(buttons.length).toBe(2)
+    for (const b of buttons) {
+      const pill = one('accounts-harness', b)!
+      expect(pill.getAttribute('aria-hidden')).toBe('true')
+      expect(pill.dataset.provider).toBe(b.dataset.testid!.replace('accounts-add-provider-', ''))
+      expect(b.textContent).toBe(PROVIDER_NAMES[pill.dataset.provider as keyof typeof PROVIDER_NAMES])
+    }
+    const chosen = buttons.find((b) => b.getAttribute('aria-checked') === 'true')!
+    const other = buttons.find((b) => b.getAttribute('aria-checked') === 'false')!
+    expect(chosen.style.background).toBe('var(--surface-overlay)')
+    expect(other.style.background).toBe('var(--surface-sunken)')
+    expect(one('accounts-add-provider-pill', other)!.style.opacity).toBe('0.6')
   })
 })

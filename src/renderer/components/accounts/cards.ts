@@ -15,8 +15,8 @@ import type { UsageBucket } from '../../../shared/usage-types'
 import { mainWindow, stateRank, usedNow, type UsageGridEntry } from '../../utils/accountUsageGrid'
 import { ragFor } from '../usage-dots'
 import type { LedgerItem } from './ledger'
-import { agoText, hoursToReset, lineFigure, readingBuckets, resetTitle, shownBuckets, type LineFigure } from './UsageCell'
-import { resetAgo } from './words'
+import { agoText, hoursToReset, lineFigure, readingBuckets, resetTitle, shownBuckets, usedText, type LineFigure } from './UsageCell'
+import { CARD_ROLE_WORDS, resetAgo } from './words'
 
 /** The share a card is judged by (#564): its week used, else, for a reading
  *  with no weekly window, its 5h window's. Null with neither. */
@@ -69,12 +69,25 @@ export type CardReset =
   | { kind: 'hours'; hours: number; back: boolean; title: string }
   | { kind: 'past'; text: string; title: string }
 
+/** A card's usage mark (the mockup's `.um`, review F2): two rails, the 5h
+ *  window's share over the week's. `five`: 0 with no 5h window. `week`:
+ *  the weekly window's share, or, with none, the judged window's. `label`:
+ *  every window the reading reports ("5h 3% used · Weekly 76% used · Fable
+ *  100% used"), the mark's name and its figure's hover. */
+export interface CardMeter {
+  five: number
+  week: number
+  label: string
+}
+
 /** What a card shows: its figure, and the reset of the window it is of. */
 export interface CardUsage {
   figure: LineFigure
   /** The window the figure is of; null where the card shows no figure. */
   window: UsageBucket | null
   reset: CardReset | null
+  /** The usage mark beside the figure; null where the card shows no figure. */
+  meter: CardMeter | null
 }
 
 export function cardReset(window: Pick<UsageBucket, 'resetsAt' | 'percent'>, now: number): CardReset | null {
@@ -92,14 +105,50 @@ export function cardReset(window: Pick<UsageBucket, 'resetsAt' | 'percent'>, now
  *  signed out, off, before the first reading, no reading). */
 export function cardUsage(item: LedgerItem, now: number, reading: boolean): CardUsage {
   const base = lineFigure(item, now, reading)
-  if (base.kind !== 'figure') return { figure: base, window: null, reset: null }
+  if (base.kind !== 'figure') return { figure: base, window: null, reset: null, meter: null }
   const buckets = readingBuckets(item)
   const window = buckets ? judgedWindow(buckets, now) : null
-  if (!window) return { figure: base, window: null, reset: null }
+  if (!window) return { figure: base, window: null, reset: null, meter: null }
   const used = usedNow(window, now)
   return {
     figure: { kind: 'figure', used, approx: base.approx, rag: ragFor(used), label: window.label },
     window,
     reset: cardReset(window, now),
+    meter: cardMeter(buckets!, window, now, base.approx),
   }
+}
+
+/** The card's usage mark from its reading (#564's judged window stands in
+ *  for a week the reading does not report). */
+export function cardMeter(buckets: readonly UsageBucket[], judged: UsageBucket, now: number, approx: boolean): CardMeter {
+  const five = mainWindow(buckets, 'session')
+  const week = mainWindow(buckets, 'weekly')
+  const share = (b: UsageBucket | null | undefined) => (b && Number.isFinite(b.percent) ? usedNow(b, now) : null)
+  return {
+    five: share(five) ?? 0,
+    week: share(week) ?? usedNow(judged, now),
+    label: shownBuckets(buckets, now, true).map((b) => `${b.label} ${usedText(usedNow(b, now), approx)}`).join(' · '),
+  }
+}
+
+/** The role a card names beside the account's name (the mockup: Primary, or
+ *  the provider's Default); the bar's Roles row says every role. */
+export function cardRole(item: Pick<LedgerItem, 'roles'>): string | null {
+  return item.roles.find((r) => CARD_ROLE_WORDS.includes(r)) ?? null
+}
+
+/** The card's sign-in is a "sign in" button in place of its dot (the mockup:
+ *  a sign-in that has ended): the account waits on a sign-in (the "To sign
+ *  in" group), or a Claude Code profile's own sign-in here is missing,
+ *  incomplete or past its end. Never for an inactive or switched-off
+ *  account, and never for one that only ends soon (its dot says that). */
+export function needsSignIn(item: Pick<LedgerItem, 'entry' | 'source' | 'auth'>, now: number): boolean {
+  const state = item.entry.state
+  if (state === 'sign-in') return true
+  if (state === 'parked' || state === 'off' || item.source !== 'profile') return false
+  const auth = item.auth
+  if (!auth) return false
+  if (auth.credentialsMissing || auth.hasRefreshToken === false) return true
+  const end = auth.refreshTokenExpiresAt
+  return typeof end === 'number' && Number.isFinite(end) && end > 0 && end <= now
 }

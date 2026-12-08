@@ -261,7 +261,7 @@ test.describe('the Accounts page\'s cards (aicc_planning#534, #540)', () => {
     // two with it.
     const one = await measure({ listPx: 480 })
     expect(Math.max(...one.bands.map((b) => b.columns))).toBe(1)
-    const tightTwo = await measure({ listPx: 560 })
+    const tightTwo = await measure({ listPx: 590 })
     expect(Math.max(...tightTwo.bands.map((b) => b.columns))).toBe(2)
     expect(tightTwo.sparks.some((s) => s.shown)).toBe(false)
     const wide = await measure({ listPx: 900 })

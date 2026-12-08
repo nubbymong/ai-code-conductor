@@ -47,7 +47,7 @@ import { arrangeCards, type UsageBand, type UsageGridEntry } from '../../utils/a
 import { managedListProviders } from '../../stores/providerAccountsStore'
 import { useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
 import {
-  CLAUDE_OFF_USAGE_LINE, COUNTDOWN_TICK_MS, MUTED, RATE_LIMITED_PAGE_LEAD, RATE_LIMITED_PAGE_TITLE, RateLimitedLine,
+  CLAUDE_OFF_USAGE_LINE, COUNTDOWN_TICK_MS, MUTED, RateLimitedLine,
 } from './usage-parts'
 import { LineButton, ListHeading } from '../rows/RowParts'
 import { STRIP_CONTROL_HEIGHT } from '../rows/layout'
@@ -64,7 +64,7 @@ import { RowMenu, type MenuItem } from '../ui/RowMenu'
 import { AccountDetails, accountAbilities, type AccountDetailsSlots, type LineEdit } from './bar/AccountDetails'
 import { AddAccount } from './bar/AddAccount'
 import { ViewEditor } from './bar/ViewEditor'
-import { CLAUDE_CODE_OFF, DID_NOT_WORK, NOT_LOADED, NO_ACCOUNTS } from './words'
+import { CLAUDE_CODE_OFF, DID_NOT_WORK, NOT_LOADED, NO_ACCOUNTS, RATE_LIMITED_PAGE_LEAD, RATE_LIMITED_PAGE_TITLE } from './words'
 
 /** How often ages tick while the page is on screen. */
 const AGE_TICK_MS = 30_000
@@ -432,6 +432,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
         nameOf={nameOf}
         onOpen={openDetails}
         onMenu={(key, at) => setMenu({ key, at })}
+        onSignIn={actions.signInAgain}
       />
     )
   }

@@ -17,10 +17,13 @@
 //  - the card's height is its two rows, their gap, its padding and border;
 //  - the right bar's row labels in their track (FORM_LABEL_TRACK), whole (a
 //    label is cut rather than wrapped, so a long one would lose its end);
-//  - the right bar's window rows (WINDOW_COLS): every "N% used" in the
-//    figure track, and every hours-to-reset a weekly window can show (one
-//    big number to 168, and "h") in the hours track, whole with 2 px to
-//    spare. A window's label is the track that gives way: Codex's long
+//  - the right bar's window rows (WINDOW_COLS, the mockup's `.win`): the
+//    one-rail mark and every "N% used" in the middle track (WINDOW_USED_COLS),
+//    and every hours-to-reset a weekly window can show (one big number to
+//    168, and "h") in the hours track, whole with 2 px to spare.
+// Review F2 (lane L7 fix round): a card's figure starts with the usage mark
+// (METER_MIN_PX at its tightest) in place of beta.31's dot, and a sign-in
+// that has ended is a "sign in" button in place of the word and its dot. A window's label is the track that gives way: Codex's long
 //    per-model names are cut there, never the figure.
 // A longer phrase, a narrower track or another font makes this fail.
 //
@@ -31,20 +34,23 @@ import { fontWidths } from '../../helpers/font-advance'
 import { usedText } from '../../../src/renderer/components/accounts/UsageCell'
 import {
   CARD_FIGURE_WORD_MIN_PX, CARD_GAP_PX, CARD_HEIGHT_PX, CARD_HEIGHT_TIGHT_PX, CARD_TIGHT_MAX_PX, CARD_TRACKS, CARD_TWO_COLUMNS_MIN_PX,
-  FORM_LABEL_TRACK, WINDOW_COLS,
+  FORM_LABEL_TRACK, METER_MIN_PX, WINDOW_COLS, WINDOW_USED_COLS,
 } from '../../../src/renderer/components/accounts/layout'
-import { CARD_RESETS, CARD_SIGN_IN, DROPS_TO_FREE, HOURS_UNIT, MACHINES, resetAgo } from '../../../src/renderer/components/accounts/words'
+import { CARD_RESETS, CARD_SIGN_IN, CARD_SIGN_IN_NOW, DROPS_TO_FREE, HOURS_UNIT, MACHINES, USED_UNIT, resetAgo } from '../../../src/renderer/components/accounts/words'
 import { DOT_SIZE } from '../../../src/renderer/components/usage-dots'
 
 const INTER = path.resolve(__dirname, '../../../src/renderer/assets/fonts/Inter[wght].woff2')
 const font = fontWidths(INTER)
 
-/** WINDOW_COLS read back: the label's floor, the dot, the figure, the hours. */
+/** WINDOW_COLS read back: the label's floor, the mark and figure, the
+ *  hours; WINDOW_USED_COLS: the mark's own track inside the middle one. */
 const tracks = (() => {
-  const m = /^grid-cols-\[minmax\(0,1fr\)_(\d+)px_(\d+)px_(\d+)px\]$/.exec(WINDOW_COLS)
+  const m = /^grid-cols-\[minmax\(0,1fr\)_(\d+)px_(\d+)px\]$/.exec(WINDOW_COLS)
   if (!m) throw new Error(`WINDOW_COLS has a shape this test does not read: ${WINDOW_COLS}`)
-  const [dot, figure, hours] = m.slice(1).map(Number)
-  return { dot, figure, hours }
+  const u = /^grid-cols-\[(\d+)px_minmax\(0,1fr\)\]$/.exec(WINDOW_USED_COLS)
+  if (!u) throw new Error(`WINDOW_USED_COLS has a shape this test does not read: ${WINDOW_USED_COLS}`)
+  const [used, hours] = m.slice(1).map(Number)
+  return { used, hours, meter: Number(u[1]) }
 })()
 
 /** CARD_TRACKS read back: the figure's floor and ceiling and the reset's
@@ -65,11 +71,12 @@ const TRACK_GAP = 10
 const LABEL_GAP = 6
 const UNIT_GAP = 3
 
-/** A card's figure: the dot, the big number, "%", and " used" when shown. */
+/** A card's figure: the usage mark at its narrowest, the big number, "%",
+ *  and " used" when shown. */
 function figureWidth(word: boolean): number {
   let widest = 0
   for (let n = 0; n <= 100; n++) for (const approx of [false, true]) widest = Math.max(widest, font.width(`${approx ? '~' : ''}${n}`, 18, true, 600))
-  return DOT_SIZE + DOT_GAP + widest + UNIT_GAP + font.width(word ? '% used' : '%', 11, false, 400)
+  return METER_MIN_PX + DOT_GAP + widest + UNIT_GAP + font.width(word ? '% used' : '%', 11, false, 400)
 }
 /** The words a card shows in place of a figure, after its hollow dot. */
 const INSTEAD = ['No reading', 'Signed out', 'Off', 'No limits', 'Waiting', 'Unavailable', 'No session', 'Per token']
@@ -86,7 +93,8 @@ function resetWidth(): number {
   const past = Math.max(...['59m ago', '23h ago', '99d ago', 'just now'].map((a) => font.width(resetAgo(a), 11, false, 400)))
   return Math.max(hours, past)
 }
-const SIGN_IN_WIDTH = font.width(CARD_SIGN_IN, 11, false, 400) + LABEL_GAP + DOT_SIZE
+/** "Sign-in" and its dot, or the "sign in" button (10 px bold, 8 px each side). */
+const SIGN_IN_WIDTH = Math.max(font.width(CARD_SIGN_IN, 11, false, 400) + LABEL_GAP + DOT_SIZE, font.width(CARD_SIGN_IN_NOW, 10, false, 700) + 16)
 
 /** A card's content width on a list `list` px wide: two to a row, a 1 px
  *  border and its padding each side (14 px in the tight band, else 16). */
@@ -145,10 +153,12 @@ describe('the right bar\'s row labels', () => {
 })
 
 describe('the right bar\'s window rows', () => {
-  it('every "N% used" fits the figure track, and the dot its own', () => {
-    const widest = Math.max(...FIGURES.map((v) => font.width(v, 12, true, 400)))
-    expect(widest + 2).toBeLessThanOrEqual(tracks.figure)
-    expect(DOT_SIZE).toBeLessThanOrEqual(tracks.dot)
+  it('the mark and every "N% used" fit the middle track: its own 30 px for the mark, 8 px, the number (15 px) and "% used" (11 px)', () => {
+    let widest = 0
+    for (let n = 0; n <= 100; n++) for (const approx of [false, true]) widest = Math.max(widest, font.width(`${approx ? '~' : ''}${n}`, 15, true, 500))
+    const need = tracks.meter + DOT_GAP + widest + 2 + font.width(USED_UNIT, 11, false, 400)
+    for (const t of [USED_UNIT, '~']) expect(font.missing(t), t).toEqual([])
+    expect(need + 2, `need ${need.toFixed(1)} px of ${tracks.used}`).toBeLessThanOrEqual(tracks.used)
   })
 
   it('every hours-to-reset of a weekly window fits the hours track: one big number and "h"', () => {

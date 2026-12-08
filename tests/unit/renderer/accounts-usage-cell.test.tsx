@@ -31,9 +31,11 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { ledgerItems, type LedgerItem } from '../../../src/renderer/components/accounts/ledger'
 import {
-  UsageCell, usageMoreRows, usageAside, shownBuckets, keptWindowAges, creditsCount, INACTIVE_USAGE_LINE, resetDayTime, resetText, resetTitle, type UsageCellProps,
-  hoursToReset, lineFigure, LineFigureCell,
+  UsageCell, usageMoreRows, usageAside, shownBuckets, keptWindowAges, creditsCount, resetDayTime, resetText, resetTitle, type UsageCellProps,
+  hoursToReset, lineFigure,
 } from '../../../src/renderer/components/accounts/UsageCell'
+import { INACTIVE_USAGE_LINE } from '../../../src/renderer/components/accounts/words'
+import { AccountCard } from '../../../src/renderer/components/accounts/AccountCard'
 import { FormRow, NO_READING_LINE, NO_SESSION_YET_LINE, PER_TOKEN_LINE, codexCreditsText, creditsText } from '../../../src/renderer/components/accounts/usage-parts'
 import { titleWhenCut } from '../../../src/renderer/components/rows/RowParts'
 import { DAY, HOUR, MIN, NOW, DEC, on, model, ownerSeed, troubleSeed, pid, rid, type Seed } from './fixtures/accounts-page-seeds'
@@ -67,7 +69,7 @@ function draw(p: UsageCellProps) {
     </div>,
   ))
 }
-const all = (id: string) => [...container.querySelectorAll(`[data-testid="${id}"]`)] as HTMLElement[]
+const all = (id: string, root: ParentNode = container) => [...root.querySelectorAll(`[data-testid="${id}"]`)] as HTMLElement[]
 const one = (id: string) => container.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
 const labels = () => all('accounts-window-label').map((e) => e.textContent)
 // The pointer rests on an element whose text is (or is not) cut: jsdom has no
@@ -467,7 +469,7 @@ describe('the Credits row (P3.14, carried over)', () => {
   })
 })
 
-describe('the right bar windows: dot, "N% used", hours to the reset (#534 point 6)', () => {
+describe('the right bar windows: a one-rail mark, "N% used", hours to the reset under "Resets in" (#534 point 6; mockup v1, review F2)', () => {
   const iso = (ms: number) => new Date(ms).toISOString()
 
   it('the hours to a reset are one whole number, rounded up; none once it has passed or cannot be read', () => {
@@ -478,10 +480,16 @@ describe('the right bar windows: dot, "N% used", hours to the reset (#534 point 
     expect(hoursToReset({ resetsAt: 'not a time' }, NOW)).toBeNull()
   })
 
-  it('each window: its label, a dot, "N% used", and the hours, with the exact time as the tooltip and the words for a screen reader', () => {
+  it('each window: its label, a one-rail mark, "N% used", and the hours, with the exact time as the tooltip and the words for a screen reader', () => {
     draw(props(itemOf(ownerSeed(), 'Studio')))
     expect(labels()).toEqual(['5h', 'Weekly', 'Opus'])
-    expect(all('account-usage-dot')).toHaveLength(3)
+    // The mockup's head row over the hours, and no dot: each window's mark
+    // is one rail at its share.
+    expect(one('accounts-windows-head')?.textContent).toBe('Resets in')
+    expect(all('account-usage-dot')).toHaveLength(0)
+    const marks = all('accounts-window-meter')
+    expect(marks.map((m) => all('accounts-meter-rail', m).map((r) => r.dataset.used))).toEqual([['16'], ['29'], ['33']])
+    expect(marks.map((m) => m.getAttribute('aria-label'))).toEqual(['5h 16% used', 'Weekly 29% used', 'Opus 33% used'])
     expect(all('accounts-used').map((e) => e.textContent)).toEqual(['16% used', '29% used', '33% used'])
     // 5h: 17:25 from 14:18 is 3 h 7 m, so 4; the week: 8 Dec 11:00, 117 h.
     expect(all('accounts-reset-hours').map((e) => e.textContent)).toEqual(['4', '117', '117'])
@@ -491,11 +499,14 @@ describe('the right bar windows: dot, "N% used", hours to the reset (#534 point 
     expect(reset.style.color).toBe('var(--text-primary)')
   })
 
-  it('a used-up window says when it is back, in red; a window past its reset reads 0% used and "reset"', () => {
+  it('a used-up window says when it is back (its rail red, its hours not: the mockup’s final rule); a window past its reset reads 0% used and "reset"', () => {
     draw(props(itemOf(ownerSeed(), 'Client A')))
     const back = all('accounts-reset')[0]
     expect(back.getAttribute('aria-label')).toBe('back in 5 hours')
-    expect(back.style.color).toBe('var(--status-danger)')
+    expect(back.dataset.back).toBe('true')
+    expect(back.style.color).toBe('var(--text-primary)')
+    expect(all('accounts-meter-rail', all('accounts-window-meter')[0])[0].hasAttribute('data-out')).toBe(true)
+    expect(all('accounts-meter-rail', all('accounts-window-meter')[1])[0].hasAttribute('data-out')).toBe(false)
     draw(props(itemOf(ownerSeed(), 'Family')))
     expect(all('accounts-used')[0].textContent).toMatch(/^~?0% used$/)
     expect(all('accounts-reset')[0].textContent).toBe('reset')
@@ -517,14 +528,22 @@ describe('the line figure: one per account (#534 point 4)', () => {
     expect(figure('Client C')).toMatchObject({ kind: 'none', text: 'Signed out' })
   })
 
-  it('draws the dot and the figure, or the word with its sentence as the tooltip', () => {
-    act(() => root.render(<LineFigureCell figure={figure('Lab')} />))
+  // Review F6: the card's figure (AccountCard's CardFigure), as the page
+  // draws it; beta.31's line cell is gone.
+  const card = (item: LedgerItem) => (
+    <AccountCard item={item} now={NOW} today="2026-12-03" theme="dark" reading={false} selected={false} nameOf={() => 'Work'} onOpen={vi.fn()} onMenu={vi.fn()} onSignIn={vi.fn()} />
+  )
+  it('a card draws the usage mark and the figure, or the word with its sentence as the tooltip', () => {
+    act(() => root.render(card(itemOf(ownerSeed(), 'Lab'))))
     expect(one('accounts-used')?.textContent).toBe('59% used')
-    expect(all('account-usage-dot')).toHaveLength(1)
-    act(() => root.render(<LineFigureCell figure={{ kind: 'none', text: 'Unavailable', why: 'Couldn’t load this account’s usage.', unavailable: true }} />))
+    expect(all('account-usage-dot')).toHaveLength(0)
+    expect(all('accounts-meter')).toHaveLength(1)
+    act(() => root.render(card(itemOf(troubleSeed(), 'Client D'))))
     expect(one('accounts-unavailable')?.textContent).toBe('Unavailable')
-    expect(one('accounts-unavailable')?.getAttribute('title')).toBe('Couldn’t load this account’s usage.')
-    act(() => root.render(<LineFigureCell figure={{ kind: 'inactive' }} />))
+    expect(one('accounts-unavailable')?.getAttribute('title')).toBe('Couldn’t load usage (HTTP 503).')
+    expect(all('accounts-meter')).toHaveLength(0)
+    act(() => root.render(card(itemOf(ownerSeed(), 'Teaching'))))
     expect(one('accounts-line-inactive')?.textContent).toBe('Inactive')
+    expect(all('accounts-meter')).toHaveLength(0)
   })
 })

@@ -19,6 +19,16 @@ export function resetAgo(ago: string): string {
 }
 /** A card's sign-in label, beside its dot. */
 export const CARD_SIGN_IN = 'Sign-in'
+/** A card whose sign-in has ended: its button in place of the dot (the
+ *  mockup's lower-case pill). */
+export const CARD_SIGN_IN_NOW = 'sign in'
+/** The roles a card names beside the account's name (the mockup: Primary,
+ *  and a provider's Default); every role is in the bar's Roles row. */
+export const CARD_ROLE_WORDS: readonly string[] = ['Primary', 'Default']
+/** A card's accessible name: "Work, Primary: open details". */
+export function cardLabel(name: string, role: string | null): string {
+  return `${name}${role ? `, ${role}` : ''}: open details`
+}
 /** A card's sessions pill: "1 session", "3 sessions". */
 export function sessionsWord(n: number): string {
   return `${n} ${n === 1 ? 'session' : 'sessions'}`
@@ -36,6 +46,12 @@ export function lastReadingAgo(ago: string): string {
 }
 /** A list with nothing in it (Running, Links, Machines). */
 export const NONE = 'None'
+/** The bar's window rows: the head over the hours. */
+export const RESETS_IN = 'Resets in'
+/** A window's figure in the bar, after its number. */
+export const USED_UNIT = '% used'
+/** A window past its reset, in place of its hours. */
+export const RESET_WORD = 'reset'
 
 /** The Throwaway tick, in the bar and in the Add account panel. */
 export const THROWAWAY_ACCOUNT = 'Throwaway account'
@@ -153,3 +169,39 @@ export const ACK_ARCHIVE_LINE = 'Cannot be restored'
 export function ackArchiveTitle(provider: string): string {
   return `Archiving is final: this account cannot be restored, because this app no longer uses the ${provider} sign-in already on this computer. Archiving only forgets that sign-in in this app: it is shared with other apps on this computer, including the ${provider} CLI, and it stays signed in for them.`
 }
+
+// Review F7 (lane L7 fix round): the usage words the cards and the bar
+// drew from their own files, here with the rest.
+
+/** In place of a figure: why there is none, in a word or two (the reason is
+ *  the hover). */
+export const INACTIVE_WORD = 'Inactive'
+export const FIGURE_OFF = 'Off'
+export const FIGURE_SIGNED_OUT = 'Signed out'
+export const FIGURE_NO_READING = 'No reading'
+export const FIGURE_NO_LIMITS = 'No limits'
+export const FIGURE_WAITING = 'Waiting'
+export const FIGURE_UNAVAILABLE = 'Unavailable'
+export const FIGURE_NO_SESSION = 'No session'
+export const FIGURE_PER_TOKEN = 'Per token'
+/** Their hovers. */
+export const NO_LIMITS_WHY = 'No usage limits reported.'
+export const OFF_WHY = 'Claude Code is off: nothing is read for this account.'
+export function unavailableWhy(detail: string): string {
+  return `Couldn’t load usage (${detail}).`
+}
+/** An inactive account's usage in the bar: it is not read. The bar's Active
+ *  switch, just above, is the one control that changes it. The sentence is
+ *  the hover. */
+export const INACTIVE_USAGE_WORD = 'Not read'
+export const INACTIVE_USAGE_LINE = 'Inactive: not read.'
+/** The rate-limited row's words before its countdown. */
+export const NEXT_CHECK_LEAD = 'Next check in'
+/** A duplicate's Sign-in row, and a sign-in on another account than its
+ *  label's: the note is the hover. */
+export const SAME_ACCOUNT_WORD = 'Same account'
+export const OTHER_ACCOUNT_WORD = 'Other account'
+/** The page's line while the background check is rate limited: its lead
+ *  before the countdown, and its hover. */
+export const RATE_LIMITED_PAGE_LEAD = 'Rate limited · retries in'
+export const RATE_LIMITED_PAGE_TITLE = 'Background check rate limited'

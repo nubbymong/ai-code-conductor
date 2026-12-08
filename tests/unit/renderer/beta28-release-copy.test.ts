@@ -200,14 +200,19 @@ describe('the 2.1.3-beta.28 changelog entry', () => {
     expect(read('src/renderer/components/accounts/UsageCell.tsx')).not.toContain("label: 'Usage read'")
     expect(read('src/renderer/components/accounts/UsageCell.tsx')).toContain('export function usageAside(')
     expect(read('src/renderer/components/accounts/UsageCell.tsx')).toContain("`${approx ? '~' : ''}${used}% used`")
-    expect(read('src/renderer/components/accounts/usage-parts.tsx')).toContain('A figure marked ~ is an estimate from an older reading.')
+    // How readings work (RENEWAL_BODY) was drawn nowhere once beta.31 took its
+    // panel away, and lane L7's review (F6) removed it; what ~ means is the
+    // estimate's own words, the Usage heading's tooltip (estimateLine).
+    expect(read('src/renderer/components/accounts/usage-parts.tsx')).not.toContain('RENEWAL_BODY')
+    expect(read('src/renderer/components/accounts/usage-parts.tsx')).toContain("`Last reading ${ago} · estimate`")
 
     const limited = line('When Anthropic\'s rate limit makes the app\'s background check wait')
     expect(limited).toContain('the Usage heading now says so once for the page: Background check rate limited, with a countdown to when it retries. An open line says Rate limited and the countdown on its Usage read row.')
     // 2.1.3-beta.32 (planning #565, no sentence): the page says the state, and
     // whose check waits is its tooltip. The beta.28 entry stays as it shipped.
-    expect(read('src/renderer/components/accounts/usage-parts.tsx')).toContain("export const RATE_LIMITED_PAGE_LEAD = 'Rate limited · retries in'")
-    expect(read('src/renderer/components/accounts/usage-parts.tsx')).toContain("export const RATE_LIMITED_PAGE_TITLE = 'Background check rate limited'")
+    // Lane L7's review (F7): the page's words live in words.ts.
+    expect(read('src/renderer/components/accounts/words.ts')).toContain("export const RATE_LIMITED_PAGE_LEAD = 'Rate limited · retries in'")
+    expect(read('src/renderer/components/accounts/words.ts')).toContain("export const RATE_LIMITED_PAGE_TITLE = 'Background check rate limited'")
     expect(read('src/renderer/components/accounts/usage-parts.tsx')).toContain("export const RATE_LIMITED_LEAD = 'Rate limited · next check in'")
 
     const isolation = line('What account isolation changed for your sessions is now said once')

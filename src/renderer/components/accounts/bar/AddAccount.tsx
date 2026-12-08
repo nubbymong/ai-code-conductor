@@ -15,6 +15,7 @@ import type { ProviderId } from '../../../../shared/providers'
 import { PROVIDER_NAMES } from '../../../provider-names'
 import { DateField } from '../../DateField'
 import { RightBarSection } from '../../RightBar'
+import { HarnessPill } from '../AccountCard'
 import { firstUnusedColour } from '../dashboard'
 import { FORM_LABEL_TRACK } from '../layout'
 import type { LedgerItem } from '../ledger'
@@ -81,20 +82,30 @@ export function AddAccount({ providers, initialProvider, items, now, theme, onAd
           <div className={`grid ${FORM_LABEL_TRACK} gap-x-3 items-center`}>
             <span className="text-[11px]" style={{ color: MUTED }}>Provider</span>
             <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Provider">
-              {providers.map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  role="radio"
-                  aria-checked={p === providerId}
-                  onClick={() => setProviderId(p)}
-                  className="h-7 px-2.5 rounded-[7px] border text-[12px] focus-ring"
-                  style={{ borderColor: p === providerId ? 'var(--brand)' : 'var(--border-subtle)', color: p === providerId ? 'var(--text-primary)' : 'var(--text-secondary)' }}
-                  data-testid={`accounts-add-provider-${p}`}
-                >
-                  {PROVIDER_NAMES[p] ?? p}
-                </button>
-              ))}
+              {/* The mockup's provider buttons (`.segc`, review F2): the
+                  harness pill's logo, then the name; the one chosen raised. */}
+              {providers.map((p) => {
+                const on = p === providerId
+                return (
+                  <button
+                    key={p}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    onClick={() => setProviderId(p)}
+                    className="inline-flex items-center gap-[7px] h-7 pl-2 pr-2.5 rounded-[7px] border text-[12px] font-semibold whitespace-nowrap focus-ring [&>span]:pointer-events-none"
+                    style={{
+                      borderColor: 'var(--border-subtle)',
+                      background: on ? 'var(--surface-overlay)' : 'var(--surface-sunken)',
+                      color: on ? 'var(--text-primary)' : 'var(--text-muted)',
+                    }}
+                    data-testid={`accounts-add-provider-${p}`}
+                  >
+                    <span className="inline-flex" style={{ opacity: on ? 1 : 0.6 }} data-testid="accounts-add-provider-pill"><HarnessPill providerId={p} decorative /></span>
+                    {PROVIDER_NAMES[p] ?? p}
+                  </button>
+                )
+              })}
             </div>
           </div>
         )}

@@ -12,7 +12,7 @@
 // PURE: the functions over hand-made entries and buckets, and the owner's
 // seed (tests/unit/renderer/fixtures/accounts-page-seeds.ts).
 import { describe, it, expect } from 'vitest'
-import { cardReset, cardUsage, judgedUsed, judgedWindow, weeklyOrder } from '../../../src/renderer/components/accounts/cards'
+import { cardReset, cardRole, cardUsage, judgedUsed, judgedWindow, needsSignIn, weeklyOrder } from '../../../src/renderer/components/accounts/cards'
 import { ledgerItems } from '../../../src/renderer/components/accounts/ledger'
 import { sortEntries, type UsageGridEntry } from '../../../src/renderer/utils/accountUsageGrid'
 import type { UsageBucket } from '../../../src/shared/usage-types'
@@ -135,5 +135,43 @@ describe('a card\'s figure and reset over the owner\'s seed', () => {
       expect(u.figure.kind, name).not.toBe('figure')
       expect(u.reset, name).toBeNull()
     }
+  })
+})
+
+// Review F2 (lane L7 fix round): the mockup's usage mark, its role word and
+// its "sign in" button, as cards.ts decides them.
+describe('the mockup\u2019s mark, role and sign-in, over the owner\u2019s seed', () => {
+  const items = () => {
+    const { initialOpen: _o, reloadProfiles: _r, ...data } = ownerSeed()
+    return ledgerItems({ ...data, now: NOW })
+  }
+  const itemOf = (name: string) => items().find((i) => i.name === name)!
+
+  it('the mark: the 5h window\u2019s share over the week\u2019s, every window named; none where there is no figure', () => {
+    expect(cardUsage(itemOf('Lab'), NOW, false).meter).toEqual({ five: 23, week: 59, label: '5h 23% used · Weekly 59% used · Opus 92% used' })
+    expect(cardUsage(itemOf('Client A'), NOW, false).meter).toMatchObject({ five: 100, week: 45 })
+    for (const name of ['Teaching', 'Client C']) expect(cardUsage(itemOf(name), NOW, false).meter, name).toBeNull()
+  })
+
+  it('the role: Primary or Default, the first the account holds; no other role is a card\u2019s', () => {
+    expect(cardRole({ roles: ['Primary'] })).toBe('Primary')
+    expect(cardRole({ roles: ['Setup incomplete', 'Default'] })).toBe('Default')
+    expect(cardRole({ roles: ['Reviewer', 'Setup incomplete'] })).toBeNull()
+    expect(cardRole({ roles: [] })).toBeNull()
+  })
+
+  it('sign in: an entry to sign in, or a sign-in that has ended, is gone or cannot renew; never an inactive account or one the app does not hold', () => {
+    const work = itemOf('Work')
+    const at = (auth: Partial<NonNullable<typeof work.auth>>) => ({ ...work, auth: { ...work.auth!, ...auth } })
+    expect(needsSignIn(work, NOW)).toBe(false)
+    // Ends tomorrow: still fine (the dot says so).
+    expect(needsSignIn(at({ refreshTokenExpiresAt: NOW + DAY }), NOW)).toBe(false)
+    expect(needsSignIn(at({ refreshTokenExpiresAt: NOW }), NOW)).toBe(true)
+    expect(needsSignIn(at({ credentialsMissing: true }), NOW)).toBe(true)
+    expect(needsSignIn(at({ hasRefreshToken: false }), NOW)).toBe(true)
+    expect(needsSignIn({ ...work, entry: { ...work.entry, state: 'sign-in' } }, NOW)).toBe(true)
+    expect(needsSignIn({ ...at({ credentialsMissing: true }), entry: { ...work.entry, state: 'parked' } }, NOW)).toBe(false)
+    expect(needsSignIn({ ...at({ credentialsMissing: true }), source: 'registry' as const }, NOW)).toBe(false)
+    expect(needsSignIn(itemOf('Client C'), NOW)).toBe(true)
   })
 })
