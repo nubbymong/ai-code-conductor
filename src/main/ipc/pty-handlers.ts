@@ -48,13 +48,15 @@ import {
   PERMISSION_MODES,
   EXTRA_ARGS_MAX,
   EXTRA_ARGS_CHARSET_RE,
-  extraArgsRefineOk,
+  extraArgsBaseProblem,
+  claudeExtraArgsProblem,
   codexExtraArgsProblem,
   CODEX_MODEL_MAX,
   CODEX_MODEL_RE,
   CODEX_EFFORTS,
   CODEX_PRESETS,
 } from '../sanitize-restored-spawn-options'
+import { claudeLaunchHostOf, LEFT_OUT_LEAD } from '../../shared/extra-args-marks'
 import { startProfileStepsPending, startProfileStepsSettled } from '../account-profiles'
 import { scriptFoldersPending, awaitScriptFolders } from '../script-folders'
 import { claudeStartLookupPending, awaitClaudeStartLookup } from '../claude-start-lookup'
@@ -495,17 +497,21 @@ export const spawnOptionsSchema = z.object({
   // already excluded), dropping `[` and `]` removes pathname expansion from
   // this hatch entirely. A literal bracket in a path is the cost; nothing in
   // an ordinary flag or path needs one.
-  // Cap, charset and refine are shared with the fail-open sanitizer (see the
+  // Cap, charset and rule are shared with the fail-open sanitizer (see the
   // permissionMode note above) — the collapse/trailing-backslash analysis
   // stays here, the values live in src/shared/extra-args.ts (re-exported by
   // sanitize-restored-spawn-options.ts), which the session dialog reads too.
+  // aicc_planning #544 part 2, review fix round (NIT): the words' rule (the
+  // backslash-collapsed match above, and everything else the table refuses)
+  // is the object's check below, which also sees the launch's permission
+  // mode and machine, so each refusal is ONE issue with its own reason; the
+  // field keeps the cap, the charset and the trailing backslash.
   extraArgs: z.string().max(EXTRA_ARGS_MAX).regex(EXTRA_ARGS_CHARSET_RE).refine(
-    // Collapse backslashes before matching -- see the note above. Also reject a
-    // trailing backslash outright: it turns the SSH launch line into a shell
-    // line continuation, which hangs the session on a `>` prompt waiting for
-    // input that never comes.
-    (v) => extraArgsRefineOk(v),
-    { message: 'extraArgs must not include an option the app sets (or one that changes the conversation, where or how it runs, its permission mode or the settings it reads; the session dialog says each option\'s own reason), an option name that is not letters, digits and hyphens (such as --_x), a short option that is not a single letter (such as -dv), a word that starts with @, a word Claude reads as a command or as a server address, or a word that starts or ends with a comma, nor end in a backslash; a channel (server:<name> or plugin:<name>@<marketplace>) is taken only right after --channels or --dangerously-load-development-channels, spelled exactly, and each of those needs at least one' },
+    // Reject a trailing backslash outright: it turns the SSH launch line into
+    // a shell line continuation, which hangs the session on a `>` prompt
+    // waiting for input that never comes.
+    (v) => !v.endsWith('\\'),
+    { message: 'extraArgs must not end in a backslash' },
   ).optional(),
   disableAutoMemory: z.boolean().optional(),
   enableCodexReview: z.boolean().optional(),
@@ -564,6 +570,18 @@ export const spawnOptionsSchema = z.object({
       message: 'codexOptions required when provider is "codex"',
       path: ['codexOptions'],
     })
+  }
+  // aicc_planning #544 part 2: the words' rule, against the kind of machine
+  // the launch runs on (a drive path is a folder of the session's own on a Mac or Linux
+  // machine: the request's remote OS here is the resolved one, as the spawn
+  // handler lays it over a copy for this check; this computer's own for a
+  // local launch). The same rule the dialog and the sanitizer apply. Only
+  // once the field's own checks passed (cap, charset, trailing backslash), so
+  // a refusal is one issue, with its own reason (review fix round, NIT).
+  if (opts && typeof opts.extraArgs === 'string' && extraArgsBaseProblem(opts.extraArgs) === null) {
+    const host = claudeLaunchHostOf(opts.ssh, process.platform, [])
+    const problem = claudeExtraArgsProblem(opts.extraArgs, { host })
+    if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, message: `extraArgs are refused: ${problem}`, path: ['extraArgs'] })
   }
   if (opts && opts.provider !== 'codex' && (opts.providerAccountId !== undefined || opts.acknowledgeRealmOnly !== undefined)) {
     ctx.addIssue({
@@ -881,6 +899,29 @@ function promptButtonMode(): PromptButtonMode {
   }
 }
 
+/** One pty:spawn call's own record: the one-at-a-time gate's ticket and
+ *  whether the call reached pty-manager's spawn (P3.13), and the note for a
+ *  Claude Code session's saved extra CLI arguments a start left out
+ *  (aicc_planning #544 part 2, S34). */
+interface SpawnClaim { ticket?: ConfigLaunchTicket; spawnCalled?: boolean; extraArgsLeftOut?: string }
+
+/**
+ * aicc_planning #544 part 2 (S34; review fix round, MAJOR): a start that left
+ * a session's saved extra CLI arguments out (the restore step drops what the
+ * rule refuses, on every spawn; `extraArgs` is the Claude Code field) says so
+ * in its answer, with the rule's own reason after LEFT_OUT_LEAD, for a Claude
+ * Code tab to show once in the launch-note place above its terminal (the
+ * owner's rule: a fallback says why on screen, not only in the log). Only an
+ * answer that started something carries it: one that started nothing says
+ * its own refusal.
+ */
+export function withExtraArgsLeftOut<R>(result: R, note: string | undefined): R | { started: true; extraArgsLeftOut: string } {
+  if (!note) return result
+  if (result === undefined || result === null) return { started: true as const, extraArgsLeftOut: note }
+  if (typeof result === 'object' && (result as { started?: unknown }).started === true) return { ...(result as object), extraArgsLeftOut: note } as R
+  return result
+}
+
 export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void {
   // 2.1.3-beta.9 (planning #310, item 5): on Windows, ssh.exe is looked for
   // off the event loop from here on: now, every SSH_PROGRAM_RECHECK_MS, after
@@ -972,7 +1013,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   // registered below discards the ticket when the call ends, so a spawn that
   // throws or returns early leaves nothing pending, unless pty-manager already
   // holds the session (see there).
-  const spawnSession = async (sessionId: string, claim: { ticket?: ConfigLaunchTicket; spawnCalled?: boolean }, options?: {
+  const spawnSession = async (sessionId: string, claim: SpawnClaim, options?: {
     cwd?: string
     cols?: number
     rows?: number
@@ -1029,10 +1070,6 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
      *  the renderer sent and built below from the accounts service. */
     codexLaunch?: CodexLaunch
   }) => {
-    // #397 Group 5: repair persisted fields fail-open BEFORE the strict parse, so a
-    // corrupt session-state.json cannot abort the whole spawn (the session never
-    // launched). Dropped/floored values never reach the shell; the rest still parses.
-    options = sanitizeRestoredSpawnOptions(options, logInfo)
     // 2.1.3-beta.31 (plan step L10.2, planning #543; decision D11): the
     // remote OS of an SSH spawn is its config's own Windows, else Windows
     // where its machine was added as a Windows machine, else the config's
@@ -1045,8 +1082,24 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // the request's own value, so the resolved one is laid over a copy of
     // the request for that check. The request itself goes on as sent: the
     // one-at-a-time rule below compares a partner terminal's block with the
-    // one its session was started with, as the renderer sent both.
+    // one its session was started with, as the renderer sent both. Read
+    // before the repair below (which never touches `ssh`, and keeps its
+    // object), as the extra CLI arguments' rule reads the machine too.
     const doorSsh = options?.ssh ? withResolvedRemoteOs(options.ssh, systemsNow()) : undefined
+    // #397 Group 5: repair persisted fields fail-open BEFORE the strict parse, so a
+    // corrupt session-state.json cannot abort the whole spawn (the session never
+    // launched). Dropped/floored values never reach the shell; the rest still parses.
+    // aicc_planning #544 part 2, review fix round: the extra CLI arguments are
+    // read against the kind of machine the launch runs on (the resolved remote
+    // OS, or this computer's), and a start that leaves them out says why (S34;
+    // the handler below adds it to the answer). `extraArgs` is the Claude Code
+    // field, so only a Claude Code tab shows it; a Terminal only tab never
+    // runs it, so it is not said there.
+    const runsAgent = options?.shellOnly !== true
+    options = sanitizeRestoredSpawnOptions(options, logInfo, {
+      host: claudeLaunchHostOf(doorSsh, process.platform, []),
+      extraArgsLeftOut: (why) => { if (runsAgent) claim.extraArgsLeftOut = `${LEFT_OUT_LEAD} ${why}` },
+    })
     try {
       sessionIdSchema.parse(sessionId)
       spawnOptionsSchema.parse(doorSsh !== options?.ssh ? { ...options, ssh: doorSsh } : options)
@@ -1653,9 +1706,12 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   }
 
   ipcMain.handle('pty:spawn', async (_event, sessionId: string, options?: Parameters<typeof spawnSession>[2]) => {
-    const claim: { ticket?: ConfigLaunchTicket; spawnCalled?: boolean } = {}
+    const claim: SpawnClaim = {}
     try {
-      return await spawnSession(sessionId, claim, options)
+      // aicc_planning #544 part 2 (S34): only a spawn pty-manager took says
+      // its saved arguments were left out.
+      const result = await spawnSession(sessionId, claim, options)
+      return withExtraArgsLeftOut(result, claim.spawnCalled ? claim.extraArgsLeftOut : undefined)
     } finally {
       // P3.13 (round 3): a ticket still pending now belongs to a spawn that
       // pty-manager did not take (it threw, or returned early). Forget it. A

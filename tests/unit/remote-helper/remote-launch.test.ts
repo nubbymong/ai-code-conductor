@@ -41,6 +41,7 @@ import type { LaunchSpec } from '../../../src/main/session-helper/protocol'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh } from './fake-ssh'
+import { CLAUDE_ARG_TABLE, claudeExtraArgsProblem } from '../../../src/shared/extra-args'
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
@@ -449,4 +450,56 @@ describe('a channel on a Windows host\'s session helper launch', () => {
     const start = windowsProgramStart(WINDOWS, 'C:\\Users\\ops\\AppData\\Roaming\\npm\\claude.cmd', typed)
     expect(start.line!.endsWith(`${typed.map((w) => ` "${w}"`).join('')}"`), start.line).toBe(true)
   })
+})
+
+// aicc_planning #544 part 2 (2.1.3-beta.31, lane L16.2): each option the
+// extra CLI arguments table allows (src/shared/extra-args.ts), taken by the
+// rule, as the session helper's launch carries it: one argument of Claude
+// Code's, byte for byte, after the app's own, on a POSIX host (argv, on a
+// reconnect too) and on a Windows host (an .exe's argument list; an npm
+// shim's cmd.exe line in double quotes, holding no " or %).
+describe('each allowed option on the session helper\'s launch', () => {
+  const ALLOWED: Array<[string, string]> = [
+    // [macOS and Linux host form, Windows host form]
+    ['--mcp-config=/home/dev/mcp/extra.json', '--mcp-config=C:\\mcp\\extra.json'],
+    ['--strict-mcp-config', '--strict-mcp-config'],
+    ['--plugin-dir=/home/dev/plugins/mine', '--plugin-dir=C:\\plugins\\mine'],
+    ['--plugin-dir-no-mcp=/opt/plugins/mine', '--plugin-dir-no-mcp=D:/plugins/mine'],
+    ['--agent=reviewer', '--agent=reviewer'],
+    ['--teammate-mode=in-process', '--teammate-mode=in-process'],
+    ['--allow-dangerously-skip-permissions', '--allow-dangerously-skip-permissions'],
+  ]
+  const WINDOWS: RemoteMachineRecord = {
+    ...MACHINE, host: 'win.lan', user: 'ops', label: 'Win', os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\ops',
+    shell: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', shellIsSh: false, claudePath: 'C:\\Users\\ops\\.local\\bin\\claude.exe',
+    path: '', lang: null, flavour: 'windows', outerShell: 'cmd', systemRoot: 'C:\\Windows', jobReading: 'left',
+  } as RemoteMachineRecord
+  const sid = remoteSessionId('tab-allowed')
+  it('the list is every allowed row of the table', () => {
+    const names = ALLOWED.map(([w]) => w.replace(/=.*$/, '').slice(2)).sort()
+    expect(names).toEqual(CLAUDE_ARG_TABLE.filter((r) => r.decision === 'allow').flatMap((r) => r.names).sort())
+  })
+  for (const [posix, win] of ALLOWED) {
+    const posixTyped = ['--verbose', posix]
+    const winTyped = ['--verbose', win]
+    it(`${posix}: taken by the rule, in either form`, () => {
+      expect(claudeExtraArgsProblem(posixTyped.join(' '))).toBeNull()
+      expect(claudeExtraArgsProblem(winTyped.join(' '))).toBeNull()
+    })
+    it(`POSIX host: the CLI's arguments and the launch's argv end with ${posix}, on a reconnect too`, () => {
+      const args = claudeRemoteLaunch.launch({ reconnect: false, cwd: '/home/dev', settings: null, tools: true, extraArgs: posixTyped.join(' ') }, MACHINE, remoteHelperCommands(MACHINE, 'rmx0123456789'), []).args
+      expect(args.slice(-2)).toEqual(posixTyped)
+      expect(args.indexOf('--mcp-config')).toBeLessThan(args.length - 2)
+      for (const reconnect of [false, true]) {
+        const spec = remoteLaunchOf(claudeRemoteLaunch, MACHINE, { ssh: { ...SSH_TAB, reconnect }, extraArgs: posixTyped.join(' ') }, null, () => true, sid, 100, 30, true).spec
+        expect(spec.argv.slice(-2)).toEqual(posixTyped)
+      }
+    })
+    it(`Windows host: ${win} as an .exe's argument, and in double quotes on an npm shim's line`, () => {
+      expect(windowsProgramStart(WINDOWS, 'C:\\Users\\ops\\.local\\bin\\claude.exe', winTyped)).toEqual({ argv: ['C:\\Users\\ops\\.local\\bin\\claude.exe', ...winTyped] })
+      const start = windowsProgramStart(WINDOWS, 'C:\\Users\\ops\\AppData\\Roaming\\npm\\claude.cmd', winTyped)
+      expect(start.line!.endsWith(`${winTyped.map((w) => ` "${w}"`).join('')}"`), start.line).toBe(true)
+      expect(win).not.toMatch(/["%]/)
+    })
+  }
 })

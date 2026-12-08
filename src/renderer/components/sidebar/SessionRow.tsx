@@ -14,6 +14,8 @@ import { useAccountProfilesStore } from '../../stores/accountProfilesStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { resolveAccountNameByEmail } from '../../../shared/account-chip-color'
 import { useProviderAccountChip, useEmailChipColourKey } from '../../hooks/useAccountChip'
+import { claudeTabArgMarks, extraArgsMark, type ExtraArgsMarks } from '../../../shared/extra-args-marks'
+import { isClaudeCodeTab } from '../../hooks/useSwitchAccount'
 
 interface SessionRowProps {
   session: Session
@@ -68,6 +70,32 @@ function meterClass(pct: number): string {
   return 'meter-neutral'
 }
 
+/** aicc_planning #544 part 2 (S31, S34; lane L16.3): the tab's extra CLI
+ *  arguments mark (TabBar's ExtraArgsTabMark), on the row: the inbound arrow
+ *  of a session that loads a channel, or the slashed circle of saved
+ *  arguments a start left out, each saying why. In the secondary text
+ *  colour, not the muted one: an attention card's pulse leaves only its
+ *  .meta and ordinal readable in muted text (token-contrast.test.ts). */
+function ExtraArgsRowMark({ marks }: { marks: ExtraArgsMarks | null }) {
+  const mark = extraArgsMark(marks)
+  if (!mark) return null
+  return (
+    <span className="shrink-0 inline-flex text-[var(--text-secondary)]" title={mark.label} aria-label={mark.label} role="img" data-testid={`session-row-extra-args-mark-${mark.kind}`}>
+      {mark.kind === 'left-out' ? (
+        <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+          <circle cx="8" cy="8" r="6" />
+          <path d="M3.8 12.2 12.2 3.8" />
+        </svg>
+      ) : (
+        <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M8 1.5v8M4.8 6.5 8 9.7l3.2-3.2" />
+          <path d="M2 10.5v3.5h12v-3.5" />
+        </svg>
+      )}
+    </span>
+  )
+}
+
 export default function SessionRow({ session, isActive, needsAttention, isRenaming, renameValue, renameRef, onRenameChange, onRenameFinish, onRenameCancel, onClick, onContextMenu, isSelected, isFocused, ordinal, draggable, onDragStart, onDragOver, onDragLeave, onDrop, onDragEnd, dropLine }: SessionRowProps) {
   const theme = useResolvedTheme()
   const identity = resolveIdentityColor(session.identityColorKey ?? bucketLegacyColorToKey(session.color), theme)
@@ -119,6 +147,8 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
   // smoke: ATTENTION, SSH, the working mark, the type mark and XHIGH left
   // "S18 Ubuntu A" as "S..").
   const shownName = session.customName?.trim() || session.label
+  // aicc_planning #544 part 2 (S31, S34): the tab's extra CLI arguments mark.
+  const argMarks = isClaudeCodeTab(session) ? claudeTabArgMarks(session, window.electronPlatform) : null
   const nameFloorCh = Math.min(10, Array.from(shownName).length + 1)
   const providerLabel = session.shellOnly ? 'shell' : (session.provider ?? 'claude')
   const metaLine = `${session.modelName ?? session.model ?? ''}${providerLabel ? ` · ${providerLabel}` : ''}`.trim()
@@ -242,6 +272,9 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
             #{ordinal}
           </span>
         )}
+        {/* aicc_planning #544 part 2 (S31, S34): the tab's channel mark, or
+            its note that a start left the saved arguments out, here too. */}
+        <ExtraArgsRowMark marks={argMarks} />
       </span>
 
       {/* Line 1, col 3: status pill only. The account colour dot lives on line 3

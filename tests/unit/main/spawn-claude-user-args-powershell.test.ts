@@ -123,6 +123,18 @@ describe.runIf(onWindows)('Windows PowerShell 5.1 hands Claude Code the extra ar
     expect(runInPowerShell(values)).toEqual(values.map((v) => v.split(' ')))
   }, 120_000)
 
+  // aicc_planning #544 part 2 (2.1.3-beta.31, lane L16.2): each option the
+  // table allows (src/shared/extra-args.ts), in the form a Windows machine
+  // takes it (a drive path, with either slash): each reaches the program as
+  // written, one argument.
+  it('each option the table allows reaches the program as written', () => {
+    const allowed = ['--verbose --mcp-config=C:\\mcp\\extra.json', '--strict-mcp-config',
+      '--plugin-dir=C:\\plugins\\mine', '--plugin-dir-no-mcp=D:/plugins/mine -d', '--agent=reviewer', '--teammate-mode=in-process',
+      '--allow-dangerously-skip-permissions']
+    for (const v of allowed) expect(claudeExtraArgsProblem(v), v).toBeNull()
+    expect(runInPowerShell(allowed)).toEqual(allowed.map((v) => v.split(' ')))
+  }, 120_000)
+
   it('a word the rule refuses for its comma would still reach the program as written, one argument', () => {
     const values = [',--resume', ',--permission-mode=bypassPermissions', 'x, .', ',,-p']
     for (const v of values) expect(claudeExtraArgsProblem(v), v).not.toBeNull()

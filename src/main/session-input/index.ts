@@ -131,6 +131,15 @@ export interface SessionInputPorts {
   isAskSession: (sessionId: string) => boolean
 }
 
+/** aicc_planning #544 part 2 (L16.4): a run screen that can say whether its
+ *  CLI's prompt is up to take typed text, and if not the answer that says
+ *  why (null when up; the Claude Code package's, from 2.1.3-beta.31). Not yet
+ *  a member of SessionRunScreen (providers/types.ts, a file no beta.31 lane
+ *  that reaches it owns): read where a run screen has it, by its shape, never
+ *  by a provider's name. Declared once, here, where it is read; the Claude
+ *  Code package's run screen gives it (providers/claude/run-screen.ts). */
+export type PromptRefusalReader = { promptRefusal?: (sessionId: string, typing: RunScreenTyping) => Promise<PromptButtonResult | null> }
+
 let ports: SessionInputPorts | null = null
 
 /** The PTY manager's registration, once, when it loads. A second one throws
@@ -391,6 +400,14 @@ async function typePrompt(sessionId: string, text: string, mode: PromptButtonMod
     if (mode === 'send') {
       return await screen.prompt(sessionId, text, { readyWaitMs: PROMPT_CODEX_READY_WAIT_MS, maxCodePoints: PROMPT_CODEX_MAX_CODE_POINTS, enterDelayMs: PROMPT_ENTER_DELAY_MS }, typing)
     }
+    // aicc_planning #544 part 2 (L16.4): a run screen that can say whether
+    // its CLI's prompt is up is asked first, so the text is never typed into
+    // a question or a picker in its place, where a typed digit or y chooses
+    // an option (Claude Code's development channels warning, a permission
+    // question). A run screen without that reading types as before.
+    const promptRefusal = (screen as SessionRunScreen & PromptRefusalReader).promptRefusal
+    const refusal = typeof promptRefusal === 'function' ? await promptRefusal(sessionId, typing) : null
+    if (refusal) return refusal
     const data = `${typing.leave}${text}`
     typing.write(data)
     await textSettled(data)
@@ -414,7 +431,10 @@ function promptOutcomeWords(result: PromptButtonResult): string {
  * agent in a session's main pane, by one rule for every session, on this
  * computer and over SSH. `mode` is the user's setting, which main reads.
  *
- * - Type: the text through the write port (writePty: its 256-byte slices and
+ * - Type: only where the run screen says its CLI's prompt is up, when it can
+ *   (since 2.1.3-beta.31, L16.4: Claude Code's; otherwise nothing is typed and
+ *   the answer is not sent, `prompt-on-screen`), the text through the write
+ *   port (writePty: its 256-byte slices and
  *   its launch-pending buffer still apply), after the tmux leave key for an
  *   SSH Persistent session as the Watchdog's retry does, and no Enter.
  * - Send, a Claude Code session (on this computer, held by the session

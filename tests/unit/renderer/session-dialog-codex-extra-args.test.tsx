@@ -36,6 +36,8 @@ vi.mock('../../../src/renderer/stores/configStore', () => ({
 import SessionDialog from '../../../src/renderer/components/SessionDialog'
 import { useProviderAccountsStore } from '../../../src/renderer/stores/providerAccountsStore'
 import { snapshot } from './accounts-snapshot-harness'
+import { claudeExtraArgsProblem } from '../../../src/shared/extra-args'
+import { BYPASS_IN_CYCLE_WARNING, CHANNEL_WARNING, DEVELOPMENT_CHANNEL_WARNING } from '../../../src/shared/extra-args-marks'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
 
 let container: HTMLDivElement
@@ -169,16 +171,26 @@ describe('Claude Code\'s field is the same field', () => {
     const f = field()
     act(() => { f.help.click() })
     const hint = f.box.querySelector('p')!.textContent!
-    expect(hint).toMatch(/^Advanced\. Added to the claude command after the app's own options\. /)
+    expect(hint).toMatch(/^Advanced\. Added to the claude command after the app's own options; start with an option\. /)
     expect(hint).not.toMatch(/one argument/i)
-    for (const flag of ['--model', '--settings', '--agent and --agents', '--plugin-dir', '--resume', '--session-id', '--bare', '--safe-mode']) expect(hint).toContain(flag)
-    expect(hint).toMatch(/where or how it runs, its permission mode or the settings it reads/)
+    // aicc_planning #544 part 2 (S33): what is taken, each value after an = sign.
+    expect(hint).toMatch(/Taken, each value after an = sign: --mcp-config and --plugin-dir \(a full path\), --strict-mcp-config, --agent=<name>, --teammate-mode=in-process and --allow-dangerously-skip-permissions, and channels right after --channels or --dangerously-load-development-channels, each as server:<name> or plugin:<name>@<marketplace>\./)
+    // What is refused, and that each refusal says its own reason, naming the app's control.
+    expect(hint).toMatch(/Refused, each with its own reason under the field: an option the app sets from its own control \(--model is Starting model, --permission-mode is Permission mode, --resume is the resume list\)/)
+    for (const flag of ['--print', '--cloud', '--init', '--fork-session', '--settings', '--setting-sources', '--restricted', '--worktree', '--bare', '--safe-mode']) expect(hint).toContain(flag)
+    // Review fix round 2: --setting-sources and --restricted are refused again, and the hint says so.
+    expect(hint).toMatch(/--settings, --setting-sources, --restricted, --worktree, --bare and --safe-mode\./)
     expect(hint).toContain('mcp (or /logout)')
     expect(hint).toContain('an address (name://)')
-    expect(hint).toMatch(/--add-dir=docs, and an option's value after an = sign/)
+    expect(hint).toMatch(/give a folder as --add-dir=docs\.$/)
     expect(hint).not.toMatch(/exactly as typed/)
-    // aicc_planning #544: where a channel goes.
-    expect(hint).toMatch(/Channels are taken right after --channels or --dangerously-load-development-channels, each as server:<name> or plugin:<name>@<marketplace>\.$/)
+    // Each option the hint says is taken, the rule takes; each it says is refused, the rule refuses.
+    for (const v of ['--mcp-config=/m.json', '--plugin-dir=/p', '--strict-mcp-config', '--agent=x', '--teammate-mode=in-process', '--allow-dangerously-skip-permissions']) {
+      expect(claudeExtraArgsProblem(v), v).toBeNull()
+    }
+    for (const v of ['--model', '--permission-mode', '--resume', '--print', '--cloud', '--init', '--fork-session', '--settings', '--setting-sources=user', '--restricted', '--worktree', '--bare', '--safe-mode']) {
+      expect(claudeExtraArgsProblem(v), v).not.toBeNull()
+    }
   })
 
   // Fixer 10 (gate 3 quality nit 1): the label names its input, in both
@@ -213,7 +225,7 @@ describe('a refused value is said under the field, and Save waits (round 1, B2)'
     expect(status.textContent).toBe('')
     setInput(f.input, '--search --model=gpt-5')
     expect(container.querySelector('[data-testid="session-dialog-validation"]')).toBe(status)
-    expect(inline()?.textContent).toMatch(/Extra CLI arguments: "--model=gpt-5" is set by the app/)
+    expect(inline()?.textContent).toBe(`Extra CLI arguments: "--model=gpt-5" sets the model; the app sets it from the config's Model`)
     // Gate 3 (quality item 7): the message is tied to the input (invalid, and
     // described by it), so a screen reader says it with the field; the
     // footer's status line, always in the page, is the one announcer.
@@ -290,7 +302,7 @@ describe('a refused value is said under the field, and Save waits (round 1, B2)'
     const onConfirm = render({ initial: { id: 'c6', provider: 'claude', sessionType: 'local', label: 'x', workingDirectory: 'C:\\proj', color: '' } })
     const f = field()
     setInput(f.input, '--dangerously-skip-permissions')
-    expect(inline()?.textContent).toBe('Extra CLI arguments: "--dangerously-skip-permissions" changes the permission mode, or what Claude Code may do without asking; the app sets it from Permission mode')
+    expect(inline()?.textContent).toBe('Extra CLI arguments: "--dangerously-skip-permissions" lets Claude Code do anything without asking; the app does that from Permission mode, as Bypass')
     expect(saveButton().disabled).toBe(true)
     setInput(f.input, '--dangerously-load-development-channels server:agent-orchestration')
     expect(inline()).toBeNull()
@@ -315,5 +327,91 @@ describe('a refused value is said under the field, and Save waits (round 1, B2)'
     setInput(field().input, 'server:agent-orchestration')
     expect(inline()?.textContent).toMatch(/^Extra CLI arguments: "server:agent-orchestration": a word that starts with an address .*; a channel goes right after --channels or --dangerously-load-development-channels$/)
     expect(saveButton().disabled).toBe(true)
+  })
+})
+
+// aicc_planning #544 part 2 (S32, S33; lane L16.3): an accepted option that
+// lets something other than the user put text into the session, or lets
+// Claude Code act without asking, says so under the field in the Bypass
+// hint's tone; the rule reads the config's own Permission mode.
+const warnings = () => Array.from(container.querySelectorAll('[data-testid="extra-args-warning"]')).map((p) => p.textContent)
+function permissionSelect(): HTMLSelectElement {
+  const label = Array.from(container.querySelectorAll('label')).find((l) => l.textContent === 'Permission mode')!
+  return label.parentElement!.querySelector('select') as HTMLSelectElement
+}
+function choose(el: HTMLSelectElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!
+  act(() => { setter.call(el, value); el.dispatchEvent(new Event('change', { bubbles: true })) })
+}
+
+describe('the warning line under the field (S32)', () => {
+  const claude = () => render({ initial: { id: 'w1', provider: 'claude', sessionType: 'local', label: 'x', workingDirectory: 'C:\\proj', color: '' } })
+  it('a channel says what a channel can do; the development option says Claude Code asks first, in the Bypass hint\'s tone', () => {
+    claude()
+    expect(warnings()).toEqual([])
+    setInput(field().input, '--channels plugin:telegram@claude-plugins-official')
+    expect(warnings()).toEqual([CHANNEL_WARNING])
+    setInput(field().input, '--dangerously-load-development-channels server:agent-orchestration')
+    expect(warnings()).toEqual([CHANNEL_WARNING, DEVELOPMENT_CHANNEL_WARNING])
+    const line = container.querySelector('[data-testid="extra-args-warning"]')!
+    expect(line.className).toContain('text-[var(--status-danger)]')
+    expect(inline()).toBeNull()
+    expect(saveButton().disabled).toBe(false)
+  })
+  it('--allow-dangerously-skip-permissions says Shift+Tab can reach Bypass', () => {
+    claude()
+    setInput(field().input, '--allow-dangerously-skip-permissions')
+    expect(warnings()).toEqual([BYPASS_IN_CYCLE_WARNING])
+  })
+  it('an accepted option that widens nothing says nothing; a refused value shows its reason, not a warning', () => {
+    claude()
+    setInput(field().input, '--agent=reviewer --strict-mcp-config --mcp-config=C:\\tools\\mcp.json')
+    expect(warnings()).toEqual([])
+    expect(inline()?.textContent ?? null).toBeNull()
+    setInput(field().input, '--channels plugin:a@b --model=x')
+    expect(warnings()).toEqual([])
+    expect(inline()).not.toBeNull()
+  })
+  // Review fix round 2: --restricted and --setting-sources are refused again
+  // (the app's settings file would still carry what they name), under the
+  // field with their own reason, in every permission mode, and Save waits.
+  it('--restricted and --setting-sources are refused under the field with their own reason, whatever the permission mode, and Save waits', () => {
+    claude()
+    for (const v of ['--restricted', '--setting-sources=project']) {
+      setInput(field().input, v)
+      for (const mode of ['plan', 'bypassPermissions']) {
+        choose(permissionSelect(), mode)
+        expect(inline()?.textContent, `${v} ${mode}`).toBe(`Extra CLI arguments: ${claudeExtraArgsProblem(v)}`)
+        expect(inline()?.textContent).toMatch(/carries your user settings and the hooks of all three/)
+        expect(warnings()).toEqual([])
+        expect(saveButton().disabled).toBe(true)
+      }
+    }
+  })
+})
+
+// Review fix round (MINOR): a path value is held to the machine the launch
+// reads it on, as the door holds it: this computer's own for a local config.
+describe('a drive path is held to the machine the session runs on', () => {
+  const claude = () => render({ initial: { id: 'w1', provider: 'claude', sessionType: 'local', label: 'x', workingDirectory: '/home/me/proj', color: '' } })
+  it('on a Mac or Linux computer: refused under the field with its reason, and Save waits; on Windows, taken', () => {
+    const w = window as unknown as { electronPlatform?: string }
+    try {
+      w.electronPlatform = 'linux'
+      claude()
+      setInput(field().input, '--mcp-config=C:\\tools\\mcp.json')
+      expect(inline()?.textContent).toBe(`Extra CLI arguments: ${claudeExtraArgsProblem('--mcp-config=C:\\tools\\mcp.json', { host: 'posix' })}`)
+      expect(inline()?.textContent).toMatch(/is a Windows drive path, and this session runs on a Mac or Linux machine/)
+      expect(saveButton().disabled).toBe(true)
+      setInput(field().input, '--mcp-config=/home/me/mcp.json')
+      expect(inline()).toBeNull()
+    } finally {
+      w.electronPlatform = 'win32'
+    }
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    claude()
+    setInput(field().input, '--mcp-config=C:\\tools\\mcp.json')
+    expect(inline()).toBeNull()
   })
 })

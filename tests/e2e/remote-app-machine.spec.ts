@@ -73,6 +73,12 @@
  *      first for a Linux machine or a Mac, which needs a Linux row's file
  *      (every package carries every row). That Add, asked again for Windows,
  *      runs in tests/live/remote-windows-host.live.ts on both Windows legs.
+ *   E16 (2.1.3-beta.31, aicc_planning #544 part 2, lane L16.6; after E15,
+ *      while the machine E1 added is there) A config whose extra CLI
+ *      arguments are the owner's form, `--dangerously-load-development-channels
+ *      server:<name>`: its tab starts through the session helper, the fake
+ *      CLI got the two words last, one argument each, and the tab wears the
+ *      channel mark whose tooltip names the channel.
  *   The RC1 reproduction row (2.1.3-beta.31, planning #536, lane L7r; its own
  *      describe, last, with an app of its own) The row E15's entry says was
  *      not built: the fake CLI now has a Claude Code mode
@@ -288,6 +294,10 @@ const PASSWORD = { id: 'cfgE2eAppPassword', label: 'E2E password' }
 const AMPERSAND = { id: 'cfgE2eAppAmpersand', label: 'E2E ampersand folder' }
 /** E9 (lane L7 part 2g, Windows): a Terminal only config on the key port, opened once the machine is removed (the usual SSH path). */
 const USUAL = { id: 'cfgE2eAppUsual', label: 'E2E usual path' }
+/** E16 (2.1.3-beta.31, aicc_planning #544 part 2, lane L16.6): a Claude Code config whose extra CLI
+ *  arguments are the owner's form, a development channel. */
+const CHANNEL = { id: 'cfgE2eAppChannel', label: 'E2E channel' }
+const CHANNEL_WORDS = ['--dangerously-load-development-channels', 'server:aicc-e2e-channel'] as const
 /** E13 (planning #543): the label of the config made in the New Session dialog (its id is the app's). */
 const DIALOG_LABEL = 'E2E dialog drive path'
 /** E13, Windows: the folder that config names, a drive path under the account's profile folder (a name
@@ -568,6 +578,8 @@ function seed(dir: string): void {
     { ...base, id: AMPERSAND.id, label: AMPERSAND.label, shellOnly: true, sshConfig: ssh(hosts.port, { detachable: false, remotePath: `${remoteFolder()}&x` }) },
     // E9 (lane L7 part 2g): a Terminal only tab on the key port, the machine's account.
     { ...base, id: USUAL.id, label: USUAL.label, shellOnly: true, sshConfig: ssh(hosts.port, { detachable: false }) },
+    // E16 (lane L16.6): SSH (detachable off), its extra CLI arguments a development channel.
+    { ...base, id: CHANNEL.id, label: CHANNEL.label, sshConfig: ssh(hosts.port, { detachable: false }), claudeOptions: { extraArgs: CHANNEL_WORDS.join(' ') } },
   ]
   // Linux, macOS and Windows: a Terminal only config on the password-only sshd, its password saved by the app (below).
   if (SAVED_PASSWORD_CASE) configs.push({ ...base, id: PASSWORD.id, label: PASSWORD.label, shellOnly: true, sshConfig: ssh(Number(passwordPort), { username: passwordUser, detachable: false, hasPassword: true }) })
@@ -1175,6 +1187,38 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     const dismissed = await page.evaluate(async ([s, k]) => (window as unknown as { electronAPI: { canvas: { decisionDismiss: (a: unknown) => Promise<{ dismissed: boolean }> } } }).electronAPI.canvas.decisionDismiss({ sessionId: s, key: k }), [id, notices[0].key] as const)
     expect(dismissed).toEqual({ dismissed: true })
     expect(await api(id)).toEqual([])
+  })
+
+  // E16 (2.1.3-beta.31, aicc_planning #544 part 2, lane L16.6; after E15, while the machine E1 added
+  // is there): the owner's form, `--dangerously-load-development-channels server:<name>`, in a
+  // config's extra CLI arguments. The saved config passes the spawn's door, its tab starts through
+  // the session helper, the program gets the two words last, as typed, one argument each (the fake
+  // CLI's argv, in hex, so where an argument ends shows on every system), and the tab wears the
+  // channel mark whose tooltip names the channel. Real Claude Code's warning on that start is
+  // tests/live/remote-extra-args.live.ts.
+  test('E16: a config whose extra arguments load a development channel starts through the session helper; the program gets the words as typed, one argument each, and the tab wears the channel mark', async () => {
+    test.setTimeout(180_000)
+    const page = pageOf()
+    const from = mainLines.length
+    const id = await launchConfig(page, CHANNEL.label)
+    const route = await routeOf(id, from)
+    note('E16-route', route.line)
+    await shows(page, id, 'FAKE-CLI READY', 'E16-banner', 60_000)
+    await type(page, id, 'argv\r')
+    const hexOf = (s: string): string => Buffer.from(s, 'utf8').toString('hex')
+    const last = `,${CHANNEL_WORDS.map(hexOf).join(',')}`
+    // The argv line wraps over several rows at the terminal's width: read with the rows joined.
+    const joined = async (): Promise<string> => (await screenOf(page, id)).split('\n').join('')
+    await expect.poll(joined, { timeout: 30_000, message: 'E16: no argv line ending in the two words' }).toMatch(new RegExp(`argv \\d+: [0-9a-f,]*${last}`))
+    const argv = /argv (\d+): ([0-9a-f,]+)/.exec(await joined())
+    note('E16-argv-count', argv ? Number(argv[1]) : null)
+    expect(argv, 'no argv line').not.toBeNull()
+    // The two words are the program's last arguments, one each, as typed.
+    expect(argv![2].split(',').slice(-2), 'the two words are not the program\'s last arguments').toEqual(CHANNEL_WORDS.map(hexOf))
+    const mark = page.locator('[data-testid="tab-extra-args-mark-channel"]').first()
+    await expect(mark, 'the tab wears no channel mark').toBeVisible({ timeout: 10_000 })
+    expect(await mark.getAttribute('aria-label')).toContain(`Channels: ${CHANNEL_WORDS[1]} (development)`)
+    await closeTab(page, CHANNEL.label, false)
   })
 
   if (IS_WIN) {

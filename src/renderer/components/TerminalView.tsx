@@ -1444,6 +1444,17 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 if (!nothingStarted && restartedNote) setSwitchNote(terminalNoteLine(restartedNote))
                 const carried = !nothingStarted && result && typeof result === 'object' && 'carry' in result ? result.carry : undefined
                 if (carried) setSwitchNote(terminalNoteLine(carryNote(carried, launchAccountName(account.providerAccountId))))
+                // aicc_planning #544 part 2 (S34): a start that left the
+                // session's saved extra CLI arguments out says so once, in the
+                // same place, in main's words (the lead and the rule's own
+                // reason): on every machine, a drive path left out on a Mac
+                // or Linux machine included, which the tab's mark cannot see
+                // when the config does not name the machine's kind. The
+                // owner's rule: a fallback says why on screen, not only in the
+                // log. Beside another note of this start, both are said.
+                const leftOut = !nothingStarted && result && typeof result === 'object' && 'extraArgsLeftOut' in result && typeof result.extraArgsLeftOut === 'string'
+                  ? terminalNoteLine(result.extraArgsLeftOut) : ''
+                if (leftOut) setSwitchNote((said) => (said ? terminalNoteLine(`${said} ${leftOut}`) : leftOut))
                 // Settled with a PTY: an exit held meanwhile was the replaced
                 // run's, and is dropped. Main starting nothing (a preparation
                 // closed or swept meanwhile) ends the start here instead.

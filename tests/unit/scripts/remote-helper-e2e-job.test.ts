@@ -726,6 +726,34 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(live).toContain('checkTarget(target.host, ')
   })
 
+  // planning #544 part 2 (2.1.3-beta.31, lane L16.6, review recheck): the
+  // extra arguments check, by its own file, on the Linux legs after the
+  // restart check and its verdict, with its own verdict. The sweeps below (a
+  // verdict after every vitest step, a summary row per report) do not see
+  // both steps and the row taken out together; this does.
+  it('then runs the extra arguments check: the real Claude Code the job installed, its own live file, retries off, its own report that must show a pass, after the restart check\'s verdict', () => {
+    const at = (start: string) => names().findIndex((n) => n.startsWith(start))
+    const run = step('Run the extra arguments check on the machine')
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith('npx vitest run --config vitest.live.config.ts tests/live/remote-extra-args.live.ts '), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retry=0')
+    expect(cmd.match(/--retry\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--passWithNoTests|\|\||continue-on-error/)
+    expect(cmd).toContain('--outputFile.json="$REMOTE_HELPER_OUT/vitest-extra-args.json"')
+    expect(run.if).toBe('${{ !cancelled() }}')
+    expect(run.env?.REMOTE_EXTRA_ARGS_CLAUDE).toBe('${{ steps.claudebin.outputs.bin }}')
+    expect(run.env?.REMOTE_HELPER_BIN).toBe(BIN)
+    expect(run.env?.REMOTE_HELPER_MANIFEST).toBe(DEV_MANIFEST)
+    const check = step('Fail the extra arguments check when no test ran')
+    expect(String(check.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe('${{ runner.temp }}/remote-helper-e2e/vitest-extra-args.json')
+    expect(at('Run the extra arguments check on the machine')).toBeGreaterThan(at('Fail the restart check when no test ran'))
+    expect(at('Fail the extra arguments check when no test ran')).toBeGreaterThan(at('Run the extra arguments check on the machine'))
+    const live = read('tests/live/remote-extra-args.live.ts')
+    for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_EXTRA_ARGS_CLAUDE']) expect(live).toContain(v)
+  })
+
   // 2.1.3-beta.26 (planning #487): password sign-in through the session
   // helper, against a second sshd that takes a password and no key, after
   // the paste check and its verdict, before the upload.

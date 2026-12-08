@@ -21,6 +21,7 @@ import { logInfo } from '../../debug-logger'
 import { queueClaudeMarkerLine, askClaudePrompt, type ClaudeMarkerEnter, type ClaudeMarkerReader } from '../../canvas/claude-marker-typing'
 import type { ClaudeMarkerAnswer } from '../../../shared/types'
 import { PROMPT_ENTER_DELAY_MS, REPEAT_WINDOW_MS } from '../../session-input/enter-delay'
+import type { PromptRefusalReader } from '../../session-input'
 import { randomId } from '../../../shared/id'
 import { readsHookReplyBy } from '../../canvas/decision-inbox'
 
@@ -67,15 +68,82 @@ function retryClaudeLine(sessionId: string, text: string, opts: { enterDelayMs: 
   }).catch(() => { /* the session is gone */ })
 }
 
+/** How many times a prompt button reads Claude Code's prompt before it gives
+ *  up (claudePromptRefusal), and how far apart: a hidden tab's view answers
+ *  no screen while a batch of its output is still being parsed, and tmux's
+ *  scrollback view takes a moment to close after its leave key. */
+export const CLAUDE_PROMPT_READS = 5
+export const CLAUDE_PROMPT_READ_GAP_MS = 200
+
+const PROMPT_ON_SCREEN: PromptButtonResult = { outcome: 'not-sent', reason: 'prompt-on-screen' }
+const PROMPT_GONE: PromptButtonResult = { outcome: 'not-sent', reason: 'session-gone' }
+
+/** One reading of the prompt for a prompt button: up, or the why word of a
+ *  screen that is not (no-rows when there is no screen to read); null when
+ *  nothing answered (no window, or no answer in CLAUDE_MARKER_ANSWER_MS). */
+async function readPromptOnce(sessionId: string, typing: RunScreenTyping): Promise<{ up: boolean; why: ClaudeNotReadyWhy | null } | null> {
+  if (typing.heldScreen) {
+    try {
+      const r = readClaudeScreenWhy((await typing.heldScreen()).lines)
+      return { up: r.screen === 'ready' || r.screen === 'busy', why: r.why }
+    } catch { return null }
+  }
+  const answer = await askClaudePrompt(sessionId, 'read', '', `prompt-${randomId()}`)
+  if (!answer) return null
+  return { up: answer.ok, why: answer.ok ? null : claudeWhyOfTag(answer.reason)?.why ?? null }
+}
+
+/**
+ * aicc_planning #544 part 2 (2.1.3-beta.31, lane L16.4): null when Claude
+ * Code's prompt box is up to take a prompt button's text or an Announce,
+ * else the answer that says why nothing was typed. Read on the tab's
+ * holder's screen when the door hands it (`typing.heldScreen`), else on its
+ * terminal view through the renderer (askClaudePrompt's 'read', the clipboard
+ * paste's reading). Up is the prompt box drawn, ready or with a turn running
+ * (Claude Code queues what is sent then). Not up: a question or a picker in
+ * its place (a permission question, the folder trust question, the
+ * development channels warning Claude Code shows before a session that loads
+ * --dangerously-load-development-channels, whose options a typed digit, y or
+ * Enter can choose), no prompt box, or no reading at all: `prompt-on-screen`,
+ * and nothing is typed. A view with no screen yet is read again, up to
+ * CLAUDE_PROMPT_READS times CLAUDE_PROMPT_READ_GAP_MS apart; so is tmux's
+ * scrollback view on a tab whose leave key closes it, after that key (the
+ * view hides what is under it, so it is closed and read first, rather than
+ * typed through as the Watchdog's retry is). A run that ended or restarted
+ * meanwhile answers `session-gone`. Until 2.1.3-beta.31 a prompt button's
+ * text and its Enter were typed with no reading at all.
+ */
+export async function claudePromptRefusal(sessionId: string, typing: RunScreenTyping): Promise<PromptButtonResult | null> {
+  let left = false
+  for (let i = 0; i < CLAUDE_PROMPT_READS; i++) {
+    if (i > 0) await new Promise<void>((resolve) => { setTimeout(resolve, CLAUDE_PROMPT_READ_GAP_MS) })
+    if (!typing.live()) return PROMPT_GONE
+    const r = await readPromptOnce(sessionId, typing)
+    if (!typing.live()) return PROMPT_GONE
+    if (!r) return PROMPT_ON_SCREEN
+    if (r.up) return null
+    if (r.why === 'scrolled-back' && typing.leave !== '') {
+      if (!left) { typing.write(typing.leave); left = true }
+      continue
+    }
+    if (r.why !== 'no-rows') return PROMPT_ON_SCREEN
+  }
+  return PROMPT_ON_SCREEN
+}
+
 /**
  * A command bar prompt button's Send (#333): the text, then Enter as its own
  * write `enterDelayMs` after the text's last slice went, and only while the
  * run is still the one the text went to; on an SSH Persistent session the
  * Enter's write starts with the leave key too. The Enter never rides in the
  * text's write: #333 reports a session on this computer where such a write
- * was typed and not sent.
+ * was typed and not sent. Since 2.1.3-beta.31 (L16.4) only while Claude
+ * Code's prompt box is up (claudePromptRefusal); otherwise nothing is typed
+ * and the answer says why.
  */
-async function sendClaudePrompt(text: string, opts: { enterDelayMs: number }, typing: RunScreenTyping): Promise<PromptButtonResult> {
+async function sendClaudePrompt(sessionId: string, text: string, opts: { enterDelayMs: number }, typing: RunScreenTyping): Promise<PromptButtonResult> {
+  const refusal = await claudePromptRefusal(sessionId, typing)
+  if (refusal) return refusal
   const data = `${typing.leave}${text}`
   typing.write(data)
   await typing.settled(data, opts.enterDelayMs)
@@ -353,15 +421,23 @@ async function claudeClipboard(sessionId: string, key: string, sentence: string 
 
 const realSleep = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms) })
 
-/** The Claude Code package's run screen (SessionProvider.runScreen). */
-export const CLAUDE_RUN_SCREEN: SessionRunScreen = {
+/** The Claude Code package's run screen (SessionProvider.runScreen), with
+ *  aicc_planning #544 part 2's (L16.4) reading of whether its prompt is up
+ *  to take typed text: the shape session-input reads (PromptRefusalReader,
+ *  declared there once), given here. */
+export const CLAUDE_RUN_SCREEN: SessionRunScreen & Required<PromptRefusalReader> = {
   open: () => {},
   feed: () => {},
   resize: () => {},
   close: (sessionId) => { lastRetry.delete(sessionId) },
   has: () => false,
   retry: (sessionId, text, opts, typing) => retryClaudeLine(sessionId, text, opts, typing),
-  prompt: (_sessionId, text, opts, typing) => sendClaudePrompt(text, opts, typing),
+  prompt: (sessionId, text, opts, typing) => sendClaudePrompt(sessionId, text, opts, typing),
+  // aicc_planning #544 part 2 (L16.4): the door's "Type it only" reads the
+  // prompt the same way before it types (session-input typePrompt). Not yet
+  // a member of SessionRunScreen (providers/types.ts): read where a run
+  // screen has it.
+  promptRefusal: (sessionId: string, typing: RunScreenTyping) => claudePromptRefusal(sessionId, typing),
   marker: (sessionId, line, opts, typing) => holdClaudeMarker(sessionId, line, opts.canvasId, typing),
   // A held session's placeholder on its holder's screen (2.1.3-beta.21; every
   // held tab's from 2.1.3-beta.31), else on its terminal view.

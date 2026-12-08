@@ -6,7 +6,7 @@
  * reader does not recognise reads as not ready.
  */
 import { describe, it, expect } from 'vitest'
-import { readClaudeScreen } from '../../../src/shared/claude-screen'
+import { readClaudeScreen, readClaudeScreenWhy } from '../../../src/shared/claude-screen'
 import * as S from './claude-screens'
 
 describe("Claude Code's ready prompt", () => {
@@ -72,6 +72,17 @@ describe("Claude Code's ready prompt", () => {
 
   it("reads text that starts on the prompt's second row as text, the first row holding only the pointer", () => {
     expect(readClaudeScreen(S.TYPED_FROM_SECOND_ROW)).toEqual({ screen: 'ready', text: 'then fix the parser' })
+  })
+
+  // aicc_planning #544 part 2 (2.1.3-beta.31, lane L16, review recheck):
+  // Claude Code 2.1.332 started with --agent draws the agent's name at the
+  // right end of the prompt box's top border (the fixture is the screen the
+  // remote helper e2e job's linux-x64 leg read, row for row). It read as no
+  // prompt box, so the app typed nothing into such a session.
+  it("reads the prompt of a session started with --agent, the agent's name in the box's top border, as ready, empty or holding text", () => {
+    expect(readClaudeScreen(S.READY_AGENT_NAME_IN_TOP_BORDER)).toEqual({ screen: 'ready', text: '' })
+    expect(readClaudeScreenWhy(S.READY_AGENT_NAME_IN_TOP_BORDER)).toMatchObject({ screen: 'ready', why: null, footerRows: 1 })
+    expect(readClaudeScreen(S.TYPED_AGENT_NAME_IN_TOP_BORDER)).toEqual({ screen: 'ready', text: 'summarise the diff' })
   })
 })
 
@@ -157,6 +168,12 @@ describe('screens that are not the ready prompt', () => {
     expect(readClaudeScreen(S.SCROLLED_BACK_UNDER_STATUS_BAR)).toEqual({ screen: 'scrolled-back', text: '' })
   })
 
+  it("reads a name in the bottom border, or a title in the middle of a rule above a picker, as no prompt box", () => {
+    // Only the top border carries a name, and only at its right end.
+    expect(readClaudeScreenWhy(S.AGENT_NAME_IN_BOTTOM_BORDER)).toMatchObject({ screen: 'no-prompt', why: 'no-prompt-box' })
+    expect(readClaudeScreenWhy(S.TITLED_RULE_ABOVE_PICKER)).toMatchObject({ screen: 'no-prompt', why: 'no-prompt-box' })
+  })
+
   it('reads no screen as no prompt', () => {
     expect(readClaudeScreen(null).screen).toBe('no-prompt')
     expect(readClaudeScreen(undefined).screen).toBe('no-prompt')
@@ -168,7 +185,7 @@ describe('only the ready, empty prompt is ready and empty', () => {
   const READY_EMPTY = new Set([
     'READY', 'READY_NEW', 'READY_ASCII', 'READY_UNDER_QUESTION_PROSE', 'READY_SUGGESTION', 'READY_SUGGESTION_WRAPPED', 'READY_SUGGESTION_UNFOCUSED', 'READY_TALL_FOOTER',
     'READY_UNDER_ERROR_ADVICE', 'READY_UNDER_ERROR_ADVICE_NARROW', 'READY_UNDER_RETRY_OUTPUT',
-    'READY_VIM_INSERT', 'READY_UNDER_TMUX_STATUS_BAR',
+    'READY_VIM_INSERT', 'READY_UNDER_TMUX_STATUS_BAR', 'READY_AGENT_NAME_IN_TOP_BORDER',
   ])
   const screens = Object.entries(S).filter(([, v]) => Array.isArray(v)) as Array<[string, S.Row[]]>
 

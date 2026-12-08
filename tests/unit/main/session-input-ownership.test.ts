@@ -218,6 +218,8 @@ const ALLOWED: Record<string, Record<string, Allowed>> = {
   'src/main/providers/claude/run-screen.ts': {
     retryClaudeLine: { count: 2, why: "the Watchdog's retry into a Claude Code session: the line, then Enter as its own write, each after the leave key on an SSH Persistent session (a tab through the session helper since the 2.1.3-beta.18 fix round, every tab since PR 763 fix round 9; until then the line and Enter in one write, the bytes submitLine typed)", until: 'S13 (once main reads a Claude Code screen)' },
     sendClaudePrompt: { count: 2, why: "a prompt button's Send into a Claude Code session: the text, then Enter as its own write", until: 'S13 (once main reads a Claude Code screen)' },
+    // 2.1.3-beta.31 (aicc_planning #544 part 2, lane L16.4): new, not moved.
+    claudePromptRefusal: { count: 1, why: "a prompt button's reading of Claude Code's prompt before it types: on an SSH Persistent tab whose view is tmux's scrollback, the leave key alone, once, so the screen under the view is read before anything else is typed", until: 'stays' },
     // (pasteClaudeImage, the X1.2 image path paste, went with the path route
     // in 2.1.3-beta.22 as this list said it would: aicc_planning#459.)
     // 2.1.3-beta.21 (ADR-032, plan phase 2, 2.1.3): new, not moved.
