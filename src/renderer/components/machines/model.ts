@@ -74,7 +74,7 @@ export function inContext(m: Pick<RemoteMachineView, 'reachable' | 'checked'>, c
   return ctx === 'all' || remoteState(m) === ctx
 }
 
-/** Each context's count; a context shows its count only above 0. */
+/** Each context's count (the contexts row draws a count only above 0). */
 export function contextCounts(machines: ReadonlyArray<Pick<RemoteMachineView, 'reachable' | 'checked'>>): Record<MachineContext, number> {
   const out: Record<MachineContext, number> = { all: machines.length, reachable: 0, check: 0, down: 0 }
   for (const m of machines) out[remoteState(m) as Exclude<RemoteState, 'checking'>] += 1
@@ -154,20 +154,40 @@ export function remoteAccountRows(
   return out
 }
 
-/** This computer's accounts: every account the app holds, in its own order,
- *  with the sessions on each here. No Sign out on This computer. */
-export function localAccountRows(held: ReadonlyArray<{ provider: ProviderId; id: string; name: string; colour?: string }>, inUseOf: (provider: ProviderId, id: string) => number): AccountRow[] {
-  return held.map((a) => ({
-    key: `${a.provider}:${a.id}`,
-    provider: a.provider,
-    id: a.id,
-    name: a.name,
-    ...(a.colour ? { colour: a.colour } : {}),
-    state: null,
-    role: null,
-    inUse: inUseOf(a.provider, a.id),
-    signOut: false,
-  }))
+/** This computer's accounts (owner, 8 Dec 2026: only the accounts signed in
+ *  or in use there): each account the app holds that is signed in here, or
+ *  that a session here runs on, in the app's own order, with the sessions on
+ *  each. One whose sign-in is not known (`signedIn` null: not read yet, or not
+ *  readable) stays listed. No Sign out on This computer. */
+export function localAccountRows(
+  held: ReadonlyArray<{ provider: ProviderId; id: string; name: string; colour?: string }>,
+  inUseOf: (provider: ProviderId, id: string) => number,
+  signedIn: (provider: ProviderId, id: string) => boolean | null = () => null,
+): AccountRow[] {
+  const out: AccountRow[] = []
+  for (const a of held) {
+    const inUse = inUseOf(a.provider, a.id)
+    if (inUse === 0 && signedIn(a.provider, a.id) === false) continue
+    out.push({
+      key: `${a.provider}:${a.id}`,
+      provider: a.provider,
+      id: a.id,
+      name: a.name,
+      ...(a.colour ? { colour: a.colour } : {}),
+      state: null,
+      role: null,
+      inUse,
+      signOut: false,
+    })
+  }
+  return out
+}
+
+/** A reading's time is not today (the bar then says how old it is). */
+export function notToday(at: number, now: number): boolean {
+  const d = new Date(at)
+  if (!Number.isFinite(d.getTime())) return true
+  return d.toDateString() !== new Date(now).toDateString()
 }
 
 /** One held session is the tab `tabId` names (a held terminal's or an agent

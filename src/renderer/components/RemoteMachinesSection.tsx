@@ -1,7 +1,7 @@
 // The Machines page's "Other machines" (2.1.3-beta.32, lane L6; planning
 // #540 and the approved mockup "Accounts and Machines" v3, canvas 0ea53e5e):
-// the section's title, Add a machine and its menu (How it works), the
-// contexts with their counts, then each machine as a tile, two to a row (one
+// the section's title and Add a machine, the contexts with their counts
+// (each count only above 0), then each machine as a tile, two to a row (one
 // under 600 px of list). A machine's name is the machine's own (its host's
 // name, from its first Check on) unless one was written for it (D39, #551).
 //
@@ -9,14 +9,13 @@
 // (Claude Code and Codex, each its version or its reason), the rows of its
 // Connection section, and why it needs a Check. The page's reads and actions
 // are machines/useRemoteMachines.ts; its parts are under machines/.
-import React, { useEffect, useRef, useState } from 'react'
+import React from 'react'
 import { MACHINE_ACTIONS, MACHINE_REASON_WORDS, MACHINE_WORDS, type MachineReasonCode } from '../../shared/machine-reason-words'
-import { REMOTE_ROUTE_POINTS, type RemoteMachineSessions, type RemoteMachineView, type RemoteMachinesState } from '../../shared/remote-machines'
+import type { RemoteMachineSessions, RemoteMachineView, RemoteMachinesState } from '../../shared/remote-machines'
 import type { ProviderId } from '../../shared/providers'
 import { PROVIDER_NAMES } from '../provider-names'
 import { LineButton } from './rows/RowParts'
 import { RemoteCard } from './machines/Cards'
-import { MachineMenu } from './machines/MachineMenu'
 import type { ConnectionRow, HarnessRow, Reason } from './machines/Bars'
 import { MACHINE_CONTEXTS, type MachineContext, type RemoteState, type RunningRow, contextCounts, inContext } from './machines/model'
 import { MOTION, ReasonLine } from './machines/parts'
@@ -66,37 +65,16 @@ export interface OtherMachine {
   accounts: number
 }
 
-/** How remote tabs work: the menu's one item, its points in a panel under
- *  the contexts row until it is closed. */
-function HowItWorks({ onClose }: { onClose: () => void }) {
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => { ref.current?.focus() }, [])
-  return (
-    <div
-      ref={ref}
-      tabIndex={-1}
-      role="region"
-      aria-label={W.howItWorks}
-      onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose() } }}
-      className="relative mb-3 px-3 py-2.5 rounded-[10px] border text-[11.5px] leading-4 outline-none"
-      style={{ background: 'var(--surface-overlay)', borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}
-      data-copy="help"
-      data-testid="remote-route-note"
-    >
-      <ul className="list-disc pl-4 pr-6 space-y-1">{REMOTE_ROUTE_POINTS.map((p) => <li key={p}>{p}</li>)}</ul>
-      <button type="button" aria-label={W.close} onClick={onClose} className="absolute top-2 right-2 w-5 h-5 inline-flex items-center justify-center rounded focus-ring" style={{ color: 'var(--text-muted)' }} data-testid="remote-route-note-close">
-        <svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden><path d="M2 2l6 6M8 2l-6 6" /></svg>
-      </button>
-    </div>
-  )
-}
-
-/** The section's title row: Other machines, preview, Add a machine, its menu. */
-function Head({ adding, canAdd, onAdd, onHow }: { adding: boolean; canAdd: boolean; onAdd: () => void; onHow: () => void }) {
+/** The section's title row: Other machines, preview, Add a machine. The
+ *  title is the mockup's (14 px, 500, the primary colour; preview 11 px):
+ *  the owner's 10 px rule (note a3) is for the sidebar's group names. How
+ *  remote tabs work is not on the page (plan section 3.4: the Feature
+ *  Guide's Machines card carries it, lane L10). */
+function Head({ adding, canAdd, onAdd }: { adding: boolean; canAdd: boolean; onAdd: () => void }) {
   return (
     <div className="flex items-center gap-2 min-h-7 flex-wrap">
-      <h2 className="m-0 text-[10px] leading-4 font-bold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }} data-testid="remote-machines-title">{W.otherMachines}</h2>
-      <span className="text-[10px] leading-4" style={{ color: 'var(--text-muted)' }} data-testid="remote-machines-preview">{W.preview}</span>
+      <h2 className="m-0 text-[14px] leading-5 font-medium" style={{ color: 'var(--text-primary)' }} data-testid="remote-machines-title">{W.otherMachines}</h2>
+      <span className="text-[11px] leading-5" style={{ color: 'var(--text-muted)' }} data-testid="remote-machines-preview">{W.preview}</span>
       <span className="flex-1" />
       <button
         type="button"
@@ -111,14 +89,11 @@ function Head({ adding, canAdd, onAdd, onHow }: { adding: boolean; canAdd: boole
       >
         {MACHINE_ACTIONS.addMachine}
       </button>
-      <span className="-ml-0.5 flex">
-        <MachineMenu items={[{ key: 'how', label: W.howItWorks, onSelect: onHow }]} label={`${W.otherMachines}: ${W.actions}`} testId="remote-machines-menu" />
-      </span>
     </div>
   )
 }
 
-export function OtherMachines({ state, readFailed, machines, context, onContext, oneColumn, current, adding, now, onOpen, onOpenAccounts, onCheck, onRename, onAdd, onTurnOn, onRefresh }: {
+export function OtherMachines({ state, readFailed, machines, context, onContext, oneColumn, current, lit = false, adding, now, onOpen, onOpenAccounts, onCheck, onRename, onAdd, onTurnOn, onRefresh }: {
   state: RemoteMachinesState | null
   readFailed: boolean
   machines: readonly OtherMachine[]
@@ -127,30 +102,30 @@ export function OtherMachines({ state, readFailed, machines, context, onContext,
   oneColumn: boolean
   /** The machine whose bar is open. */
   current: string | null
+  /** A card is open (this computer's or one of these): the others step back. */
+  lit?: boolean
   /** The Add panel is open. */
   adding: boolean
   now: number
   onOpen: (did: string) => void
   onOpenAccounts: (did: string) => void
   onCheck: (did: string) => void
-  onRename: (did: string, name: string) => void
+  /** Renames it; false when main refused (the card puts the name back). */
+  onRename: (did: string, name: string) => Promise<boolean>
   onAdd: () => void
   onTurnOn: () => void
   onRefresh: () => void
 }) {
-  const [how, setHow] = useState(false)
-  const toggleHow = () => setHow((h) => !h)
   if (!state) {
     if (!readFailed) return null
     return (
       <section className="mt-6" aria-label={W.otherMachines} data-testid="remote-machines">
-        <Head adding={adding} onAdd={onAdd} canAdd={false} onHow={toggleHow} />
+        <Head adding={adding} onAdd={onAdd} canAdd={false} />
         <div className="flex items-center gap-2 min-h-7" data-testid="remote-not-read">
           <span className="text-[12px] leading-5" style={{ color: 'var(--text-secondary)' }}>{MACHINE_WORDS.notRead}</span>
           <ReasonLine code="remote-state-unread" bare />
           <LineButton onClick={onRefresh} testId="remote-refresh">{MACHINE_ACTIONS.refresh}</LineButton>
         </div>
-        {how && <HowItWorks onClose={() => setHow(false)} />}
       </section>
     )
   }
@@ -164,7 +139,7 @@ export function OtherMachines({ state, readFailed, machines, context, onContext,
   const listed = state.available && state.machines.length > 0
   return (
     <section className="mt-6" aria-label={W.otherMachines} data-testid="remote-machines" data-cols={oneColumn ? '1' : '2'}>
-      <Head adding={adding} onAdd={onAdd} canAdd={!notAvailable && state.switchOn} onHow={toggleHow} />
+      <Head adding={adding} onAdd={onAdd} canAdd={!notAvailable && state.switchOn} />
       {notAvailable && (
         <div className="flex items-center gap-2 min-h-7" data-testid="remote-not-available">
           <span className="text-[12px] leading-5" style={{ color: 'var(--text-secondary)' }}>{(state.bundledCode && MACHINE_REASON_WORDS[state.bundledCode].state) || MACHINE_WORDS.notAvailable}</span>
@@ -201,13 +176,12 @@ export function OtherMachines({ state, readFailed, machines, context, onContext,
                 data-testid={`machines-context-${c.key}`}
               >
                 {c.word}
-                <span className="text-[10.5px] tabular-nums" style={{ color: 'var(--text-muted)' }} data-copy="data" data-testid={`machines-context-${c.key}-count`}>{counts[c.key]}</span>
+                {counts[c.key] > 0 && <span className="text-[10.5px] tabular-nums" style={{ color: 'var(--text-muted)' }} data-copy="data" data-testid={`machines-context-${c.key}-count`}>{counts[c.key]}</span>}
               </button>
             ))}
           </div>
         </div>
       )}
-      {how && <HowItWorks onClose={() => setHow(false)} />}
       {listed && (shown.length === 0
         ? <p role="status" className="pt-5 pb-2.5 text-center text-[12px]" style={{ color: 'var(--text-muted)' }} data-testid="machines-no-match">{W.noMatch}</p>
         : (
@@ -223,6 +197,9 @@ export function OtherMachines({ state, readFailed, machines, context, onContext,
                   m={x.m}
                   state={x.state}
                   current={current === x.m.did}
+                  // The others step back while a card is open; not one that
+                  // needs you, or does not answer (the mockup's v7 rule).
+                  stepBack={lit && current !== x.m.did && x.state !== 'check' && x.state !== 'down'}
                   rows={x.rows}
                   accounts={x.accounts}
                   oneColumn={oneColumn}

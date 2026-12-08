@@ -5,15 +5,20 @@
 // bar on its accounts. Another machine's name is renamed in place: a pencil
 // on hover, then the field in the name's place (Enter keeps it, Escape puts
 // it back, leaving the field keeps it; an empty name returns to the
-// machine's own).
+// machine's own; a name main refuses goes back to the machine's name).
+//
+// The card light is the mockup's v7 rule: the card the bar is open on is
+// lit, the others step back (not one that needs you, or does not answer),
+// and a machine that needs a Check wears the low amber gradient and its one
+// Check pill in place of its state.
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MachineKind } from '../../../shared/machine-kinds'
 import type { MachineToolStamp } from '../../../shared/machine-tools'
 import type { MachineReasonCode } from '../../../shared/machine-reason-words'
-import { MACHINE_ACTIONS, MACHINE_WORDS, checkedLine, seenLine } from '../../../shared/machine-reason-words'
+import { MACHINE_ACTIONS, MACHINE_STATE_WORDS, MACHINE_WORDS, checkedLine, seenLine } from '../../../shared/machine-reason-words'
 import { REMOTE_MACHINE_NAME_MAX, type RemoteMachineView } from '../../../shared/remote-machines'
 import { MachineMark } from '../MachineMark'
-import { CARD_TEXT_EDGE, Fact, Facts, MACHINE_CARD_CLASS, machineCardStyle } from '../MachineRows'
+import { CARD_TEXT_EDGE, Fact, Facts, MACHINE_CARD_CLASS, machineCardStyle, stepBackClass } from '../MachineRows'
 import { seenText } from '../../utils/machineList'
 import { machineLabel } from '../../utils/hostAccounts'
 import type { DotTone, RemoteState, RunningRow } from './model'
@@ -70,13 +75,18 @@ function Sessions({ rows, testId, reverse = false }: { rows: readonly RunningRow
   )
 }
 
-export function ThisComputerCard({ kind, systemName, arch, tone, word, current, rows, accounts, tools, toolsFailed, onOpen, onOpenAccounts }: {
+/** How a card's parts step back and come forward. */
+const STEP = `opacity ${MOTION}`
+
+export function ThisComputerCard({ kind, systemName, arch, tone, word, current, stepBack = false, rows, accounts, tools, toolsFailed, onOpen, onOpenAccounts }: {
   kind: MachineKind
   systemName: string
   arch?: string
   tone: DotTone
   word: string
   current: boolean
+  /** Another card is open: this one steps back. */
+  stepBack?: boolean
   rows: readonly RunningRow[]
   accounts: number
   tools: readonly MachineToolStamp[] | null
@@ -90,12 +100,14 @@ export function ThisComputerCard({ kind, systemName, arch, tone, word, current, 
         {...cardHandlers(onOpen)}
         aria-current={current}
         aria-label={`${W.thisComputer}, ${word}`}
-        className={`${MACHINE_CARD_CLASS} cursor-pointer focus-ring`}
+        className={`${MACHINE_CARD_CLASS} group/card cursor-pointer focus-ring`}
         style={{ ...machineCardStyle(current), transition: `border-color ${MOTION}, box-shadow ${MOTION}` }}
         data-testid="machines-this-card"
+        data-lit={current ? 'true' : 'false'}
+        data-step-back={stepBack ? 'true' : 'false'}
       >
         <MachineMark kind={kind} />
-        <div className={`${CARD_TEXT_EDGE} min-w-0`}>
+        <div className={`${CARD_TEXT_EDGE} min-w-0 ${stepBackClass(stepBack)}`} style={{ transition: STEP }}>
           <div className="flex items-center gap-2 min-h-5">
             <h2 className="m-0 min-w-0 truncate text-[14px] leading-5 font-medium" style={{ color: 'var(--text-primary)' }} data-testid="machines-this-name">{W.thisComputer}</h2>
             <StateTag tone={tone} word={word} testId="machines-state" />
@@ -154,10 +166,12 @@ function NameField({ initial, fallback, onDone }: { initial: string; fallback: s
   )
 }
 
-export function RemoteCard({ m, state, current, rows, accounts, oneColumn, now, onOpen, onOpenAccounts, onCheck, onRename }: {
+export function RemoteCard({ m, state, current, stepBack = false, rows, accounts, oneColumn, now, onOpen, onOpenAccounts, onCheck, onRename }: {
   m: RemoteMachineView
   state: RemoteState
   current: boolean
+  /** Another card is open: this one steps back. */
+  stepBack?: boolean
   rows: readonly RunningRow[]
   accounts: number
   oneColumn: boolean
@@ -165,8 +179,9 @@ export function RemoteCard({ m, state, current, rows, accounts, oneColumn, now, 
   onOpen: () => void
   onOpenAccounts: () => void
   onCheck: () => void
-  /** A new name ('' returns to the machine's own); the card shows it at once. */
-  onRename: (name: string) => void
+  /** A new name ('' returns to the machine's own); the card shows it at once,
+   *  and the machine's name again if main refuses it (false). */
+  onRename: (name: string) => Promise<boolean>
 }) {
   const [renaming, setRenaming] = useState(false)
   // The new name shows at once; the next read of the list confirms it.
@@ -178,8 +193,10 @@ export function RemoteCard({ m, state, current, rows, accounts, oneColumn, now, 
   const tools = m.tools?.tools ?? []
   const facts = [m.os, m.arch, m.board].filter((x): x is string => typeof x === 'string' && x.trim() !== '')
   const down = state === 'down'
+  const attention = state === 'check'
+  const step = stepBackClass(stepBack)
   const head = (
-    <div className={`${CARD_TEXT_EDGE} min-w-0 self-start`} style={oneColumn ? { gridArea: '1 / 1' } : { gridRow: 1 }} data-testid="remote-machine-head">
+    <div className={`${CARD_TEXT_EDGE} min-w-0 self-start ${step}`} style={{ ...(oneColumn ? { gridArea: '1 / 1' } : { gridRow: 1 }), transition: STEP }} data-testid="remote-machine-head">
       <div className="flex items-center gap-2 min-h-5 min-w-0">
         <span className="inline-flex items-center gap-0.5 min-w-0 group/name">
           {renaming
@@ -187,7 +204,7 @@ export function RemoteCard({ m, state, current, rows, accounts, oneColumn, now, 
                 setRenaming(false)
                 if (n === null || n === name) return
                 setWritten(n || m.hostName || null)
-                onRename(n)
+                void onRename(n).then((ok) => { if (!ok) setWritten(null) })
               }} />
             : <span className="min-w-0 truncate text-[14px] leading-5 font-medium" style={{ color: down ? 'var(--text-muted)' : 'var(--text-primary)', transition: `color ${MOTION}` }} title={name} data-copy="data" data-testid="remote-machine-name">{name}</span>}
           {!renaming && (
@@ -207,20 +224,24 @@ export function RemoteCard({ m, state, current, rows, accounts, oneColumn, now, 
             </button>
           )}
         </span>
-        <StateTag tone={REMOTE_STATE_TONES[state]} word={word} title={seen} testId="remote-machine-state" />
-        {state === 'check' && (
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); onCheck() }}
-            onKeyDown={(e) => e.stopPropagation()}
-            aria-label={`${MACHINE_ACTIONS.check} ${name}`}
-            className="inline-flex items-center shrink-0 h-[18px] px-2 rounded-full text-[10px] leading-none font-bold focus-ring"
-            style={{ color: 'var(--surface-chrome)', background: 'var(--status-warning)' }}
-            data-testid="remote-machine-check"
-          >
-            {MACHINE_ACTIONS.check}
-          </button>
-        )}
+        {attention
+          // Needs Check: the one Check pill in the state's place (the mockup's
+          // machineState('check')); the card's own name still says the state.
+          ? (
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); onCheck() }}
+                onKeyDown={(e) => e.stopPropagation()}
+                aria-label={`${MACHINE_STATE_WORDS.needsCheck}: ${W.checkIt}`}
+                title={seen}
+                className="inline-flex items-center shrink-0 h-[18px] ml-[2px] px-2 rounded-full text-[10px] leading-none font-bold focus-ring"
+                style={{ color: 'var(--surface-chrome)', background: 'var(--status-warning)' }}
+                data-testid="remote-machine-check"
+              >
+                {MACHINE_ACTIONS.check}
+              </button>
+            )
+          : <StateTag tone={REMOTE_STATE_TONES[state]} word={word} title={seen} testId="remote-machine-state" />}
       </div>
       {facts.length > 0 && (
         <Facts testId="remote-machine-facts">
@@ -236,7 +257,7 @@ export function RemoteCard({ m, state, current, rows, accounts, oneColumn, now, 
       aria-label={`${name}, ${word}`}
       className={`${MACHINE_CARD_CLASS} group/card cursor-pointer focus-ring list-none`}
       style={{
-        ...machineCardStyle(current),
+        ...machineCardStyle(current, attention),
         display: 'grid',
         ...(oneColumn
           ? { gridTemplateColumns: 'minmax(0, 1fr) auto', gridTemplateRows: 'auto auto', columnGap: 8 }
@@ -248,17 +269,23 @@ export function RemoteCard({ m, state, current, rows, accounts, oneColumn, now, 
       data-layout={oneColumn ? 'row' : 'tile'}
       data-did={m.did}
       data-state={state}
-      data-attention={state === 'check' ? 'true' : undefined}
+      data-attention={attention ? 'true' : undefined}
+      data-lit={current ? 'true' : 'false'}
+      data-step-back={stepBack ? 'true' : 'false'}
     >
       <MachineMark kind={m.kind} dim={down} />
       {head}
-      <div className={`${CARD_TEXT_EDGE} mt-3 min-w-0 self-start`} style={oneColumn ? { gridArea: '2 / 1 / 3 / 3' } : { gridRow: 2 }}>
-        <Stamps tools={tools} title={m.tools ? checkedLine(seenText(m.tools.at, now)) : undefined} testId="remote-machine-tools" />
-      </div>
+      {/* The stamps row only where a tool is there: a tile with none has no
+          empty row (This computer's keeps its row while its reading runs). */}
+      {tools.some((t) => t.installed) && (
+        <div className={`${CARD_TEXT_EDGE} mt-3 min-w-0 self-start ${step}`} style={{ ...(oneColumn ? { gridArea: '2 / 1 / 3 / 3' } : { gridRow: 2 }), transition: STEP }}>
+          <Stamps tools={tools} title={m.tools ? checkedLine(seenText(m.tools.at, now)) : undefined} down={down} testId="remote-machine-tools" />
+        </div>
+      )}
       {(rows.length > 0 || accounts > 0) && (
         <div
-          className={`flex items-center gap-3 min-w-0 self-start ${oneColumn ? '' : `${CARD_TEXT_EDGE} pt-3`}`}
-          style={oneColumn ? { gridArea: '1 / 2' } : { gridRow: 3 }}
+          className={`flex items-center gap-3 min-w-0 self-start ${oneColumn ? '' : `${CARD_TEXT_EDGE} pt-3`} ${step}`}
+          style={{ ...(oneColumn ? { gridArea: '1 / 2' } : { gridRow: 3 }), transition: STEP }}
           data-testid="remote-machine-foot"
         >
           <Sessions rows={rows} testId="remote-machine-sessions" reverse={oneColumn} />

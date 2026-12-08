@@ -15,7 +15,6 @@ export const MACHINES_PAGE_WORDS = Object.freeze({
   thisComputer: 'This computer',
   otherMachines: 'Other machines',
   preview: 'preview',
-  howItWorks: 'How it works',
   // A remote machine while a Check runs on it.
   checking: 'Checking',
   noMatch: 'No machines match',
@@ -43,6 +42,8 @@ export const MACHINES_PAGE_WORDS = Object.freeze({
   partnerTerminal: 'Partner terminal',
   ssh: 'SSH',
   sshPersistent: 'SSH Persistent',
+  // A card's Check pill while it needs one, for assistive technology.
+  checkIt: 'check it',
   // An account's row.
   openInAccounts: 'Open in Accounts',
   inUse: 'in use',
@@ -69,7 +70,6 @@ export const MACHINES_PAGE_WORDS = Object.freeze({
   install: 'Install',
   details: 'Details',
   open: 'Open',
-  close: 'Close',
   rename: 'Rename',
   actions: 'Actions',
 } as const)

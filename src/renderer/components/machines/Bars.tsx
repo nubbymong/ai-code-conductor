@@ -2,12 +2,13 @@
 // approved mockup v3's "this-computer" and remote panels): This computer's
 // (its helper's state when it is not Ready, Running, VMs and containers,
 // Accounts, Software) and another machine's (Needs Check when it does, its
-// name and address, Running, Accounts, Connection, Software with Last seen
-// and Check; Remove in the head's menu, asked first).
+// name and address, Running, VMs and containers as of its last Check (plan
+// 3.4, D34: "Checked <day>" when that was not today), Accounts, Connection,
+// Software with Last seen and Check; Remove in the head's menu, asked first).
 import React, { useEffect, useState } from 'react'
 import type { MachineReasonCode } from '../../../shared/machine-reason-words'
-import { MACHINE_ACTIONS, MACHINE_REASON_WORDS, MACHINE_WORDS, accountsSignedInLine, lastCheckLine } from '../../../shared/machine-reason-words'
-import type { MachineToolStamp } from '../../../shared/machine-tools'
+import { MACHINE_ACTIONS, MACHINE_REASON_WORDS, MACHINE_WORDS, accountsSignedInLine, checkedLine, lastCheckLine } from '../../../shared/machine-reason-words'
+import type { MachineToolStamp, MachineToolsReading } from '../../../shared/machine-tools'
 import type { SelfTestResult } from '../../../shared/machines'
 import type { ProviderId } from '../../../shared/providers'
 import { REMOTE_MACHINE_NAME_MAX } from '../../../shared/remote-machines'
@@ -68,7 +69,8 @@ export function ThisComputerBar({ problem, onRefresh, onOpenSettings, rows, empt
       )}
       <RunningSection machine={W.thisComputer} rows={rows} empty={empty} busy={busy} headingRef={headingRef} testId="machines-bar-running" />
       <RightBarSection heading={W.vmsAndContainers} testId="machines-bar-tools">
-        <ToolRows tools={tools} failed={toolsFailed} none={W.noTools} testId="machines-bar-tool" />
+        {/* Read after the page (plan 3.5): Reading until it lands, then its rows fade in. */}
+        <ToolRows tools={tools} failed={toolsFailed} none={W.noTools} pending={MACHINE_WORDS.reading} testId="machines-bar-tool" />
       </RightBarSection>
       <AccountsSection machine={W.thisComputer} {...accounts} busy={busy} testId="machines-bar-accounts" />
       <RightBarSection heading={W.software} testId="machines-bar-software">
@@ -114,12 +116,17 @@ export interface HarnessRow { provider: ProviderId; version?: string; code?: Mac
 /** One row of a machine's Connection section: a code's "<row>: <line>". */
 export interface ConnectionRow { code: MachineReasonCode; title?: string; warn?: boolean }
 
-export function RemoteBar({ name, address, needsCheck, rows, busy, checking, accounts, onSignOut, connection, helperVersion, harnesses, lastSeen, tone, stateWord, onCheck, onRename, removing, signedIn, onRemoveConfirm, onRemoveKeep }: {
+export function RemoteBar({ name, address, needsCheck, rows, tools, toolsAge, busy, checking, accounts, onSignOut, connection, helperVersion, harnesses, lastSeen, tone, stateWord, onCheck, onRename, removing, signedIn, onRemoveConfirm, onRemoveKeep }: {
   name: string
   address: string
   /** Why it needs a Check, or did not answer: its reason. */
   needsCheck: Reason | null
   rows: readonly BarSession[]
+  /** Its VMs and containers as of its last Check; undefined when that Check
+   *  read none (a helper without the tools mode, or a mode that failed). */
+  tools: MachineToolsReading | undefined
+  /** How old that reading is, when it is not from today ("yesterday"). */
+  toolsAge: string | null
   busy: boolean
   checking: boolean
   accounts: BarAccounts
@@ -131,7 +138,8 @@ export function RemoteBar({ name, address, needsCheck, rows, busy, checking, acc
   tone: DotTone
   stateWord: string
   onCheck: () => void
-  onRename: (name: string) => void
+  /** Renames it; false when main refused (the field puts the name back). */
+  onRename: (name: string) => Promise<boolean>
   /** Remove asked: 'ask' (the question), 'not-answering' (asked again), or null. */
   removing: 'ask' | 'not-answering' | null
   /** The accounts Remove signs out there first (its question names how many). */
@@ -144,7 +152,9 @@ export function RemoteBar({ name, address, needsCheck, rows, busy, checking, acc
   const commit = () => {
     const n = draft.trim()
     if (n === name) return
-    onRename(n)
+    // A name main refuses goes back to the machine's name, so the next blur
+    // does not send it again.
+    void onRename(n).then((ok) => { if (!ok) setDraft(name) })
   }
   return (
     <div data-testid="machines-bar-remote">
@@ -198,6 +208,11 @@ export function RemoteBar({ name, address, needsCheck, rows, busy, checking, acc
         </FormRow>
       </RightBarSection>
       <RunningSection machine={name} rows={rows} empty={MACHINE_WORDS.noSessions} busy={busy} testId="machines-bar-running" />
+      <RightBarSection heading={W.vmsAndContainers} aside={tools && toolsAge ? <span data-testid="machines-bar-tools-age">{checkedLine('').trim()} <span data-copy="data">{toolsAge}</span></span> : undefined} testId="machines-bar-tools">
+        {tools
+          ? <ToolRows tools={tools.tools} none={W.noTools} testId="machines-bar-tool" />
+          : <p className="text-[12px] leading-5 min-h-6" style={{ color: 'var(--text-muted)' }} data-testid="machines-bar-tool-not-read">{MACHINE_WORDS.notRead}</p>}
+      </RightBarSection>
       <AccountsSection machine={name} {...accounts} onSignOut={onSignOut} busy={busy} testId="machines-bar-accounts" />
       {connection.length > 0 && (
         <RightBarSection heading={W.connection} testId="machines-bar-connection">

@@ -24,11 +24,50 @@ import type { AccountsPageData } from './accounts/model'
  *  padding, its own stacking context for the mark behind its text. */
 export const MACHINE_CARD_CLASS = 'relative isolate block min-w-0 p-4 rounded-[10px]'
 
-/** The card's fill and border; the card the bar is open on wears the accent. */
-export function machineCardStyle(current = false): React.CSSProperties {
-  return current
-    ? { background: 'var(--surface-panel)', border: '1px solid color-mix(in srgb, var(--accent) 60%, transparent)', boxShadow: 'var(--highlight-inset), 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent)' }
-    : { background: 'var(--surface-panel)', border: '1px solid var(--border-subtle)', boxShadow: 'var(--highlight-inset)' }
+/** A machine's light (the mockup's v7 --lamp): a machine has no colour of
+ *  its own, so its light is the neutral one. */
+export const MACHINE_LAMP = 'var(--text-secondary)'
+const lamp = (pct: number, over = 'transparent') => `color-mix(in srgb, ${MACHINE_LAMP} ${pct}%, ${over})`
+
+/** Needs you (the mockup's v7 rule): a low amber gradient from the card's
+ *  right edge, never a lit outline; still, so calm under reduced motion. */
+const NEEDS_YOU_GLOW = 'radial-gradient(ellipse min(50%, 300px) 150% at 100% 50%, color-mix(in srgb, var(--status-warning) 16%, transparent) 0%, color-mix(in srgb, var(--status-warning) 6%, transparent) 46%, transparent 100%) padding-box'
+
+/** The card's fill and border (the mockup's v7 card light). The card the bar
+ *  is open on is lit: its light's line down the left edge, a soft spill of
+ *  it over the raised surface, and its rim fading along the border. Every
+ *  other card is off: the panel's surface and its hairline. A card that
+ *  needs you (Needs Check) adds the amber gradient from its right edge. */
+export function machineCardStyle(current = false, attention = false): React.CSSProperties {
+  const glow = attention ? [NEEDS_YOU_GLOW] : []
+  if (current) {
+    return {
+      border: '1px solid transparent',
+      background: [
+        ...glow,
+        `linear-gradient(90deg, ${MACHINE_LAMP} 0, ${MACHINE_LAMP} 2.5px, transparent 3.5px) padding-box`,
+        `radial-gradient(ellipse 220px 135% at 0% 50%, ${lamp(23)} 0%, ${lamp(10)} 46%, transparent 100%) padding-box`,
+        `linear-gradient(90deg, ${lamp(18)} 0, ${lamp(6)} 141px, transparent 312px) padding-box`,
+        'linear-gradient(var(--surface-raised), var(--surface-raised)) padding-box',
+        `linear-gradient(90deg, ${lamp(95, 'var(--border-strong)')} 0, ${lamp(42, 'var(--border-strong)')} 78px, ${lamp(10, 'var(--border-strong)')} 174px, var(--border-strong) 260px) border-box`,
+      ].join(', '),
+      backgroundRepeat: 'no-repeat',
+      boxShadow: 'var(--highlight-inset), 0 8px 16px -8px rgba(0,0,0,.7)',
+    }
+  }
+  return {
+    border: '1px solid var(--border-subtle)',
+    background: [...glow, 'linear-gradient(var(--surface-panel), var(--surface-panel)) padding-box'].join(', '),
+    backgroundRepeat: 'no-repeat',
+    boxShadow: 'var(--highlight-inset)',
+  }
+}
+
+/** While one card is open the others step back (the mockup's v7 rule): their
+ *  words and parts, not their mark, at .72, full again under the pointer or
+ *  the focus. A card that needs you, or does not answer, never steps back. */
+export function stepBackClass(stepBack: boolean): string {
+  return stepBack ? 'opacity-[.72] group-hover/card:opacity-100 group-focus-within/card:opacity-100' : ''
 }
 
 /** The card's text edge: 56 px in, past the mark. */

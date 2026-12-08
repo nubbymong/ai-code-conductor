@@ -11,6 +11,11 @@
 // name, with Open), or why it could not. Then the install question, with
 // Install; nothing is written there before it. An Add that worked renames
 // the machine to the name typed, where it differs from the machine's own.
+//
+// The duplicate (L0.1): Connect's answer reads "Already added as <name>",
+// the machine's own name as the page names it (never main's "label (target)"
+// form); the fill list's and the install refusal's read "Already added"
+// alone. Each has Open.
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { RemoteConnectAnswer, RemoteConnectRequest, RemoteConsentAsk, RemoteConnectSeen, RemoteSignInKind } from '../../../shared/remote-machines'
@@ -109,12 +114,21 @@ function FillMenu({ items, onPick }: { items: readonly FillItem[]; onPick: (item
 /** Where Add stands. */
 type Step = 'form' | 'connecting' | 'asking' | 'installing'
 
-export function AddMachinePanel({ fill, passwordConfigs, addedAt, onConnect, onInstall, onRename, onOpen, onAdded, onCancel }: {
+/** Main's name for a machine with its address after it ("build-box
+ *  (dev@build-box.lan:22)", remote-helper/machines.ts machineName), less the
+ *  address: the name alone. */
+export function bareMachineName(name: string): string {
+  return name.replace(/\s*\([^()]*@[^()]*\)\s*$/, '').trim() || name
+}
+
+export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConnect, onInstall, onRename, onOpen, onAdded, onCancel }: {
   fill: readonly FillItem[]
   /** Saved configs that sign in with a saved password. */
   passwordConfigs: ReadonlySet<string>
   /** The machine added already at this user, address and port. */
   addedAt: (host: string, user: string, port: number) => string | undefined
+  /** An added machine's name as the page names it (machineLabel). */
+  nameOf: (did: string) => string | undefined
   onConnect: (req: RemoteConnectRequest) => Promise<RemoteConnectAnswer | null>
   onInstall: (token: string) => Promise<RemoteResult>
   onRename: (did: string, name: string) => Promise<RemoteResult>
@@ -137,11 +151,19 @@ export function AddMachinePanel({ fill, passwordConfigs, addedAt, onConnect, onI
   const [details, setDetails] = useState(false)
   const mounted = useRef(true)
   useEffect(() => () => { mounted.current = false }, [])
+  // The page's names as they are now, for an answer that lands after a read.
+  const latest = useRef({ nameOf })
+  latest.current = { nameOf }
 
   const portN = Number(port)
   const portOk = Number.isInteger(portN) && portN >= 1 && portN <= REMOTE_PORT_MAX
   const known = useMemo(() => (host.trim() && user.trim() && portOk ? addedAt(host, user, portN) : undefined), [host, user, portN, portOk, addedAt])
   const shownDup = dup ?? (known ? { did: known } : null)
+  // Added meanwhile (another window, another Add), so Install was refused:
+  // once the list read after the refusal names the machine, its duplicate's
+  // row ("Already added", Open) says it, in place of the reason line. The
+  // list lands in a render after the answer, so this is the render's to say.
+  const shownReason = reason?.code === 'added-already' && shownDup ? null : reason
   const ready = host.trim() !== '' && user.trim() !== '' && portOk && !shownDup && step === 'form'
   const target = host.trim() && user.trim() ? targetOf(host.trim(), user.trim(), portOk ? portN : 22) : ''
 
@@ -168,7 +190,7 @@ export function AddMachinePanel({ fill, passwordConfigs, addedAt, onConnect, onI
     if (!r.ok) { setReason(r.messageCode ? { code: r.messageCode, data: r.messageData } : { text: r.message }); setStep('form'); return }
     if (r.kind === 'existing') {
       setSeen(r.seen ?? null)
-      setDup({ did: r.existing.did, name: r.existing.name })
+      setDup({ did: r.existing.did, name: latest.current.nameOf(r.existing.did) ?? bareMachineName(r.existing.name) })
       setStep('form')
       return
     }
@@ -250,10 +272,10 @@ export function AddMachinePanel({ fill, passwordConfigs, addedAt, onConnect, onI
             </span>
           </div>
         )}
-        {reason && (
+        {shownReason && (
           <div className="flex items-center gap-2 min-h-7 mt-2" data-testid="machines-add-reason">
-            <ReasonLine code={reason.code} data={reason.data} fallback={reason.text} tone="danger" />
-            {reason.code === 'question-expired' && (
+            <ReasonLine code={shownReason.code} data={shownReason.data} fallback={shownReason.text} tone="danger" />
+            {shownReason.code === 'question-expired' && (
               <span className="ml-auto"><DialogButton onClick={() => { setReason(null); void add() }} testId="machines-add-again">{MACHINE_REASON_WORDS['question-expired'].action}</DialogButton></span>
             )}
           </div>

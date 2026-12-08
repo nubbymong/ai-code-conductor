@@ -8,7 +8,11 @@
 // The owner's rule (8 Dec 2026, #565): no sentence on the page. A state,
 // then one to three words of action. Sign in and Adopt live on the Accounts
 // page and in Switch Account, not here; Sign out stays on another machine's
-// account rows, never on This computer's.
+// account rows, never on This computer's. Each machine lists only the
+// accounts signed in or in use there, This computer's included (#540).
+//
+// The bar opens on the pressed card, and on This computer by default (plan
+// 3.4; the mockup's first state).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import PageFrame from './PageFrame'
 import type { HeldSession } from '../../shared/machines'
@@ -28,12 +32,13 @@ import { RemoteBar, ThisComputerBar } from './machines/Bars'
 import { ONE_COLUMN_BELOW, ThisComputerCard, useListWidth } from './machines/Cards'
 import { MachineMenu } from './machines/MachineMenu'
 import {
-  HELPER_STATE_TONES, REMOTE_STATE_TONES, helperStateWord, REMOTE_STATE_WORDS, addedAt, addressText, fillItems, localAccountRows, remoteAccountRows, remoteState,
+  HELPER_STATE_TONES, REMOTE_STATE_TONES, helperStateWord, REMOTE_STATE_WORDS, addedAt, addressText, fillItems, localAccountRows, notToday, remoteAccountRows, remoteState,
   type AccountRow, type DotTone, type MachineContext,
 } from './machines/model'
 import { Dot, PageToast, type Toast } from './machines/parts'
 import { useRemoteMachines, type RemoteResult } from './machines/useRemoteMachines'
 import { useThisComputer, type LocalResult } from './machines/useThisComputer'
+import { useLocalSignIns } from './machines/useLocalSignIns'
 import { ENDED, MACHINES_PAGE_WORDS as W, machinesScopeText, tabsOpenText } from './machines/words'
 import { useSessionStore, type Session } from '../stores/sessionStore'
 import { useConfigStore } from '../stores/configStore'
@@ -101,7 +106,8 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
   const hostByProvider = useHostAccountsStore((s) => s.byProvider)
   const snapshot = useProviderAccountsStore((s) => s.snapshot)
   const profiles = useAccountProfilesStore((s) => s.profiles)
-  const [bar, setBar] = useState<Bar | null>(null)
+  const signIns = useLocalSignIns(active, PROFILE_PROVIDER, snapshot)
+  const [bar, setBar] = useState<Bar | null>({ kind: 'this' })
   const [accountsOpen, setAccountsOpen] = useState(false)
   const [context, setContext] = useState<MachineContext>('all')
   const [toast, setToast] = useState<Toast | null>(null)
@@ -174,7 +180,7 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
     }),
   ]
   const inUseHere = (key: string, rows: readonly BarSession[]) => rows.filter((r) => r.accountKey === key).length
-  const localAccounts = localAccountRows(ledger, (p, id) => inUseHere(`${p}:${id}`, thisRows))
+  const localAccounts = localAccountRows(ledger, (p, id) => inUseHere(`${p}:${id}`, thisRows), signIns.signedIn)
 
   async function onReattachHeld(h: HeldSession) {
     const r = await local.reattach(h)
@@ -296,8 +302,10 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
   async function onCheck(did: string) {
     say(await remote.check(did), MACHINE_WORDS.done.check)
   }
-  async function onRename(did: string, name: string) {
-    say(await remote.rename(did, name), MACHINE_WORDS.done.rename)
+  async function onRename(did: string, name: string): Promise<boolean> {
+    const r = await remote.rename(did, name)
+    say(r, MACHINE_WORDS.done.rename)
+    return r.ok
   }
   async function onRemove(did: string) {
     const forget = removing === 'not-answering'
@@ -317,7 +325,7 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
   const working = local.busy !== null || remote.busy
   const refreshButton = (
     <span className={`${STRIP_CONTROL_HEIGHT} flex items-center`} data-testid="page-strip-controls">
-      <LineButton onClick={() => { void Promise.all([local.refresh(), remote.refresh()]) }} disabled={working} aria-label={MACHINE_ACTIONS.refresh} testId="machines-refresh">
+      <LineButton onClick={() => { void Promise.all([local.refresh(), remote.refresh(), signIns.refresh()]) }} disabled={working} aria-label={MACHINE_ACTIONS.refresh} testId="machines-refresh">
         {MACHINE_ACTIONS.refresh}
       </LineButton>
     </span>
@@ -325,6 +333,8 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
 
   // ---- The bar ---------------------------------------------------------------
   const shownRemote = bar?.kind === 'remote' ? others.find((o) => o.m.did === bar.did) : undefined
+  // A card is open: the others step back (the mockup's v7 rule).
+  const lit = bar?.kind === 'this' || shownRemote !== undefined
   useEffect(() => {
     // A machine removed elsewhere (or not read yet again) closes its bar.
     if (bar?.kind === 'remote' && state && !state.machines.some((m) => m.did === bar.did)) setBar(null)
@@ -404,6 +414,8 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
           address={addressText(m.target)}
           needsCheck={needsCheckOf(m, st, m.lastSeen !== undefined ? seenText(m.lastSeen, remote.now) : null)}
           rows={rows}
+          tools={m.tools}
+          toolsAge={m.tools && notToday(m.tools.at, remote.now) ? seenText(m.tools.at, remote.now) : null}
           busy={working}
           checking={st === 'checking'}
           accounts={{
@@ -421,7 +433,7 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
           tone={REMOTE_STATE_TONES[st]}
           stateWord={REMOTE_STATE_WORDS[st]}
           onCheck={() => { void onCheck(m.did) }}
-          onRename={(n) => { void onRename(m.did, n) }}
+          onRename={(n) => onRename(m.did, n)}
           removing={removing}
           signedIn={accountRows.filter((a) => a.signOut).length}
           onRemoveConfirm={() => { void onRemove(m.did) }}
@@ -437,6 +449,7 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
           fill={fillItems(state.addMachines, openConfigIds)}
           passwordConfigs={new Set(configs.filter((c) => c.sshConfig?.hasPassword).map((c) => c.id))}
           addedAt={(host, user, port) => addedAt(state.machines, host, user, port)}
+          nameOf={(did) => { const m = state.machines.find((x) => x.did === did); return m ? machineLabel(m) : undefined }}
           onConnect={remote.connect}
           onInstall={remote.install}
           onRename={remote.rename}
@@ -475,6 +488,7 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
             tone={thisTone}
             word={thisWord}
             current={bar?.kind === 'this'}
+            stepBack={lit && bar?.kind !== 'this'}
             rows={thisRows}
             accounts={localAccounts.length}
             tools={local.tools}
@@ -491,12 +505,13 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
               onContext={setContext}
               oneColumn={oneColumn}
               current={bar?.kind === 'remote' ? bar.did : null}
+              lit={lit}
               adding={bar?.kind === 'add'}
               now={remote.now}
               onOpen={(did) => openBar({ kind: 'remote', did })}
               onOpenAccounts={(did) => openBar({ kind: 'remote', did }, true)}
               onCheck={(did) => { void onCheck(did) }}
-              onRename={(did, n) => { void onRename(did, n) }}
+              onRename={onRename}
               onAdd={() => (bar?.kind === 'add' ? closeBar() : openBar({ kind: 'add' }))}
               onTurnOn={() => { void remote.turnOn() }}
               onRefresh={() => { void remote.refresh() }}
