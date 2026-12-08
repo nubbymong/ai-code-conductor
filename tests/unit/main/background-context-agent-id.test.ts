@@ -51,7 +51,7 @@ describe('background-context — the event names its agent (agent_id)', () => {
     expect(isBackgroundContext('s1', MAIN, { payload: null })).toBe(false)
   })
 
-  it('keeps no state: the next event that names no agent is the main session\'s', () => {
+  it('the next event that names no agent is the main session\'s', () => {
     noteSessionStart('s1', MAIN)
     expect(isBackgroundContext('s1', MAIN, AGENT)).toBe(true)
     expect(isBackgroundContext('s1', MAIN, { payload: {} })).toBe(false)
@@ -78,8 +78,9 @@ describe('background-context — the event names its agent (agent_id)', () => {
 
 // The lag the first review of lane L12 found: a SubagentStart that lands after
 // the main turn's Stop, or an agent's own spawn call, held back the main
-// session's own events for as long as the agent ran. Once a session has shown
-// that its Claude Code names its agents, the event itself says who fired it.
+// session's own events for as long as the agent ran. Once an agent's own tool
+// event has shown that its Claude Code names the events its agents fire, the
+// event itself says who fired it.
 describe('background-context — a session whose Claude Code names its agents', () => {
   it('a started agent no longer holds back an event that names none, on the hooks path', () => {
     noteSessionStart('s1', MAIN)
@@ -98,16 +99,26 @@ describe('background-context — a session whose Claude Code names its agents', 
     expect(isBackgroundContext('s1', MAIN)).toBe(false)
   })
 
-  it('a SubagentStart that names its agent is enough to tell', () => {
+  // F13 measured `agent_id` on every event an agent fires, on one Claude Code
+  // only. A Claude Code that names its agent on SubagentStart and not on the
+  // agent's tool events is not ruled out, so a SubagentStart tells nothing: only
+  // an agent-named event of the kind the count would otherwise hold sets the
+  // mark (noteSubagentStart takes the session alone). The same case through the
+  // effort tracker, with the SubagentStart as the gateway builds it, is in
+  // effort-main-session-only.test.ts.
+  it('a SubagentStart alone tells nothing: the count holds an event that names no agent until an agent\'s own event names it', () => {
     noteSessionStart('s1', MAIN)
-    noteSubagentStart('s1', AGENT)
+    noteSubagentStart('s1')
+    expect(isBackgroundContext('s1', MAIN, NONE)).toBe(true)
+    expect(isBackgroundContext('s1', MAIN)).toBe(true)
+    expect(isBackgroundContext('s1', MAIN, AGENT)).toBe(true)
     expect(isBackgroundContext('s1', MAIN, NONE)).toBe(false)
     expect(isBackgroundContext('s1', MAIN)).toBe(true)
   })
 
-  it('a SubagentStart that names no agent still counts as before', () => {
+  it('a started agent counts as before until it stops', () => {
     noteSessionStart('s1', MAIN)
-    noteSubagentStart('s1', NONE)
+    noteSubagentStart('s1')
     expect(isBackgroundContext('s1', MAIN, NONE)).toBe(true)
     noteSubagentStop('s1')
     expect(isBackgroundContext('s1', MAIN, NONE)).toBe(false)

@@ -244,8 +244,19 @@ describe('an agent running on after the main turn ended holds nothing back (firs
     expect(replay([mainEventAt('medium')]).map((t) => [t.path, t.effort])).toEqual([['hooks', 'medium']])
   })
 
-  it('also when that workflow is the first agent the session has run', () => {
+  // F13 shows `agent_id` on a SubagentStart and on every tool event an agent fires.
+  // It does not show that the first means the second does, so a SubagentStart
+  // alone tells nothing: the count holds the main session's event until an
+  // agent's own event names its agent (line 17 here, 36 ms after the start).
+  it('a SubagentStart that names its agent, with no tool event of the agent yet, still lets the count hold the main session\'s event', () => {
     replay([hookLine(1), ...hookLines(12, 16)])
+    expect(hookLine(16).body.agent_id).toBeTruthy()
+    expect(replay([mainEventAt('medium')])).toEqual([])
+  })
+
+  it('also when that workflow is the first agent the session has run, once its first tool event has come', () => {
+    replay([hookLine(1), ...hookLines(12, 16)])
+    expect(replay([hookLine(17)])).toEqual([])
     expect(replay([mainEventAt('medium')]).map((t) => [t.path, t.effort])).toEqual([['hooks', 'medium']])
   })
 

@@ -18,17 +18,25 @@
 //      `agent_id` counts: `agent_type` is also set on the main thread of a
 //      session started with `--agent`, which would then never show its own
 //      effort. An event with no `agent_id` (an older Claude Code) is decided
-//      by 1-3 exactly as before.
-//      Once a session has shown an `agent_id`, its Claude Code names its
-//      agents, and on the hooks path (an event that carries its fields) that
-//      settles two things the old rules got wrong while an agent runs on past
-//      the main turn: an event that names no agent is the main session's own,
-//      so the started-agent count (2) no longer holds it back (a SubagentStart
-//      written after the main Stop held every later main event until the agent
-//      stopped, minutes in the capture); and an agent's own spawn call opens
-//      and closes no bracket (1), since the main thread is not waiting on it
-//      and its closing call could close the main thread's own. The status line
-//      input has no agent field, so that path keeps the started-agent count.
+//      by 1-3 exactly as before, until an agent's own event has named its agent
+//      in that session (next paragraph).
+//      Once an agent's own tool event has shown an `agent_id`, the session's
+//      Claude Code names the events its agents fire, and on the hooks path (an
+//      event that carries its fields) that settles two things the old rules
+//      got wrong while an agent runs on past the main turn: an event that
+//      names no agent is the main session's own, so the started-agent count
+//      (2) no longer holds it back (a SubagentStart written after the main Stop
+//      held every later main event until the agent stopped, minutes in the
+//      capture); and an agent's own spawn call opens and closes no bracket (1),
+//      since the main thread is not waiting on it and its closing call could
+//      close the main thread's own. The mark that says so comes from such an
+//      event only (the kind the count would otherwise hold), never from a
+//      SubagentStart: F13 shows `agent_id` on every event an agent fires, on
+//      one Claude Code, and not that a SubagentStart naming its agent means
+//      the agent's tool events name it too. Until one has, the count holds the
+//      main session's events as before (36 ms after the start in F13). The
+//      status line input has no agent field, so that path keeps the
+//      started-agent count.
 //   1. Spawn-tool bracket — a subagent or a dynamic workflow is launched by a
 //      tool call on the MAIN conversation (Task/Agent for subagents, Workflow
 //      for dynamic workflows). That tool's PreToolUse fires on the main
@@ -62,7 +70,8 @@ const depthBySession = new Map<string, number>()
 // PostToolUse yet). A COUNT, not a flag, so nested/parallel spawns balance.
 const toolDepthBySession = new Map<string, number>()
 const mainTranscriptBySession = new Map<string, string>()
-// Sessions whose Claude Code has shown an `agent_id` on a hook event (signal 0).
+// Sessions where an agent's own tool event (not its SubagentStart) has shown an
+// `agent_id` (signal 0): their Claude Code names the events its agents fire.
 const namesAgentsBySession = new Set<string>()
 
 /** Who fired an event, as far as it says: a hook event (HookEvent) as the
@@ -78,7 +87,8 @@ export interface EventOrigin {
 const named = (v: unknown): boolean => typeof v === 'string' && v !== ''
 
 /** The event names the agent that fired it. Reads `agent_id` only (see the
- *  header for why not `agent_type`). Keeps no state. */
+ *  header for why not `agent_type`). Keeps no state; `readOrigin` is the one
+ *  that records. */
 function firedByAgent(origin: EventOrigin | undefined): boolean {
   if (!origin) return false
   if (named(origin.agentId)) return true
@@ -86,8 +96,11 @@ function firedByAgent(origin: EventOrigin | undefined): boolean {
   return !!p && typeof p === 'object' && named((p as { agent_id?: unknown }).agent_id)
 }
 
-/** Reads an event's origin: one that names an agent shows that this session's
- *  Claude Code names its agents. Returns whether the event was fired by an agent. */
+/** Reads the origin of an event the started-agent count would otherwise hold
+ *  (an agent's tool event, or its spawn call): one that names an agent shows
+ *  that this session's Claude Code names the events its agents fire. Not for a
+ *  SubagentStart, which shows nothing of the kind (see the header). Returns
+ *  whether the event was fired by an agent. */
 function readOrigin(sessionId: string, origin: EventOrigin | undefined): boolean {
   if (!firedByAgent(origin)) return false
   namesAgentsBySession.add(sessionId)
@@ -98,7 +111,8 @@ function readOrigin(sessionId: string, origin: EventOrigin | undefined): boolean
  *  re-fires SessionStart on /clear and compaction, so the anchor tracks the
  *  live main transcript rather than going stale. It also forgets that the
  *  session's Claude Code named its agents, so a restarted tab on an older
- *  Claude Code goes back to the started-agent count until an agent names itself. */
+ *  Claude Code goes back to the started-agent count until an agent's own event
+ *  names it. */
 export function noteSessionStart(sessionId: string, transcriptPath?: string): void {
   if (!sessionId) return
   depthBySession.delete(sessionId)
@@ -107,11 +121,11 @@ export function noteSessionStart(sessionId: string, transcriptPath?: string): vo
   if (transcriptPath) mainTranscriptBySession.set(sessionId, transcriptPath)
 }
 
-/** A subagent / workflow agent started (SubagentStart). `origin` is the event,
- *  when it has fields: one that names its agent shows the session names them. */
-export function noteSubagentStart(sessionId: string, origin?: EventOrigin): void {
+/** A subagent / workflow agent started (SubagentStart). Takes the session
+ *  alone: a SubagentStart that names its agent does not set the session's mark
+ *  (see the header). */
+export function noteSubagentStart(sessionId: string): void {
   if (!sessionId) return
-  readOrigin(sessionId, origin)
   depthBySession.set(sessionId, (depthBySession.get(sessionId) ?? 0) + 1)
 }
 
@@ -145,8 +159,8 @@ export function noteBackgroundToolStop(sessionId: string, origin?: EventOrigin):
 
 /** Turn end (Stop): clear any dangling depth so a missed SubagentStop /
  *  PostToolUse can't freeze the pills into the next turn. Keeps the transcript
- *  anchor, and keeps that the session names its agents (an agent can outlive
- *  the turn). */
+ *  anchor, and keeps that the session's agents name their events (an agent can
+ *  outlive the turn). */
 export function noteTurnEnd(sessionId: string): void {
   if (!sessionId) return
   depthBySession.delete(sessionId)
