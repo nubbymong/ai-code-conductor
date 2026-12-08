@@ -27,10 +27,10 @@
  *   is up and after it went (its own 5 s): none of them moves.
  * - A canvas decision not delivered: the app's decision record is seeded
  *   with a review for the second tab, which the app's start reads back as
- *   not delivered ("app restarted"; once the tab's new run starts, main
- *   reads it as its last session's, "session ended": spawnPty's kill ends
- *   the old one, canvas-marker-delivery.ts forgetCanvasMarkers). Shown, that
- *   tab's toast says "Review 1 not delivered" with Send again and More, and
+ *   not delivered ("app restarted"). It keeps that reason once the tab's new
+ *   run starts: spawnPty's kill ends no session of this run
+ *   (canvas/decision-inbox.ts sessionEnded). Shown, that tab's toast says
+ *   "Review 1 not delivered" with "app restarted", Send again and More, and
  *   its needs-you icon beats. Its column is measured against the first tab's.
  * - Motion off: the same info toast is in place at once, no rise.
  *
@@ -308,10 +308,10 @@ test.describe('A tab\'s notice is its toast (planning #553)', () => {
     await showTab(TAB_2)
     await expect(toastOpen()).toHaveCount(1, { timeout: 15_000 })
     await expect(page().getByTestId('tab-toast-text')).toHaveText('Review 1 not delivered')
-    // The record's reason in a few words: the app restarted, or, once the
-    // tab's new run has started, its last session ended (first dispatch,
-    // run 48140387347: "session ended").
-    await expect(page().locator('[data-testid="tab-toast"] .tab-toast-h')).toHaveText(/^(app restarted|session ended)$/)
+    // The record's reason in a few words: the app restarted, and it stays
+    // so once the tab's new run has started (the tab is live: "session
+    // ended" would be false there; decision-inbox.ts sessionEnded).
+    await expect(page().locator('[data-testid="tab-toast"] .tab-toast-h')).toHaveText('app restarted')
     record('review-hint', await page().locator('[data-testid="tab-toast"] .tab-toast-h').textContent())
     await expect(page().getByTestId('tab-toast-action')).toHaveText('Send again')
     await expect(page().getByTestId('tab-toast-more')).toHaveCount(1)
