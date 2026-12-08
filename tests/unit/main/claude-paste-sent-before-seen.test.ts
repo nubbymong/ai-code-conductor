@@ -18,19 +18,27 @@
 //    placeholder, became the start): the count falls below the start. With
 //    no word from the hook, the hint says the picture may already be at the
 //    prompt or sent, and to check for [Image #N]; it never says the session
-//    did not show it. So does a sent prompt whose text the hook feed cut.
+//    did not show it. So does any prompt the session's main agent sent after
+//    the key whose hook text holds no placeholder (not known to carry one:
+//    review round 1, finding 3) or was cut.
+//  - Review round 1: the hook's placeholder is the new picture only when the
+//    sent prompt holds MORE of them than the start (an old picture at the
+//    prompt is not it, finding 1); a start read late, with a picture on it
+//    and no rise, says "may" too (finding 2); a prompt that reached main
+//    before the key is not this paste's (finding 5).
 //  - A prompt the app could not read for what was under it (a running
 //    turn's footer) says the same, with why; a question up keeps "did not
 //    show it" (the question took the key). The helper route's own line says
 //    it for a tab through the session helper on another machine.
 //  - Kept: no word from the hook and a prompt read the same all through is a
-//    picture the session did not show; another session's prompt, an agent's,
-//    or a prompt with no placeholder changes nothing.
+//    picture the session did not show; another session's prompt or an
+//    agent's changes nothing.
 // Red on 3ce896323: each case of the owner's answered { outcome:
 // 'no-placeholder' } after the 10 s wait, with the "did not show it" line.
 // Mutants this must catch: any UserPromptSubmit taken (an agent's or another
-// session's); a fall below the start not counted; the "may" line given to a
-// question up.
+// session's, or one from before the key); a fall below the start not counted;
+// the hook's placeholder taken without comparing it with the start; a late
+// start not counted; the "may" line given to a question up.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
@@ -38,6 +46,8 @@ const h = vi.hoisted(() => ({
   /** The renderer's 'read' of each tab: its counts, one per read, the last kept; -1 reads as no prompt. */
   counts: new Map<string, number[]>(),
   asks: [] as string[],
+  /** Called on each 'read' of a tab, before it answers (a test fires a hook event inside the read before the key). */
+  onAsk: null as ((sessionId: string) => void) | null,
 }))
 
 vi.mock('../../../src/main/remote-helper', () => ({ isRemoteHelperTab: () => false, remoteTabScreen: () => undefined }))
@@ -45,6 +55,7 @@ vi.mock('../../../src/main/canvas/claude-marker-typing', () => ({
   queueClaudeMarkerLine: vi.fn(),
   askClaudePrompt: vi.fn(async (sessionId: string) => {
     h.asks.push(sessionId)
+    h.onAsk?.(sessionId)
     const q = h.counts.get(sessionId) ?? []
     const images = q.length > 1 ? q.shift()! : q[0]
     return images === undefined ? null : images < 0 ? { requestId: 'r', ok: false } : { requestId: 'r', ok: true, images }
@@ -155,7 +166,7 @@ afterAll(() => {
 beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(1_000_000)
-  h.infos = []; h.counts.clear(); h.asks = []
+  h.infos = []; h.counts.clear(); h.asks = []; h.onAsk = null
 })
 afterEach(() => { vi.useRealTimers() })
 
@@ -225,20 +236,148 @@ describe('the owner\'s case: the user sent the picture before the app read it (l
     expect(await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
   })
 
-  it('a sent prompt whose text the hook feed cut (or a holder\'s hook mode cut), with no placeholder in what is left: it may have gone with the picture', async () => {
+  // Review round 1, finding 3: the real UserPromptSubmit `prompt` is not
+  // known to keep the "[Image #N]" text (the only model of it in the repo is
+  // the fake CLI's). So the paste never leans on it: any prompt the session's
+  // main agent sends after the key, whatever its hook text holds (a text with
+  // no placeholder, one the feed cut, a stub with no text), says the picture
+  // may have gone with it. If the placeholder is carried, the answer is the
+  // placeholder above; if not, the honest line, never "did not show it".
+  it('a prompt sent after the key whose hook text holds no placeholder (the hook may not carry it, or its text was cut): the picture may have gone with it, so the hint says so', async () => {
     const { id, run } = tab(new FakeRun())
     h.counts.set(id, [0])
     const { paste } = await started(run, input.pasteFromClipboard(id, CTRL_V, null))
     await vi.advanceTimersByTimeAsync(300)
-    promptSent(id, `${'x'.repeat(2048)}${String.fromCharCode(0x2026)}[truncated]`)
-    expect(await settle(paste)).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
-    expect(h.infos).toContain(`[clipboard-paste] ${id}: no new placeholder seen on its terminal view, and the prompt may have been sent after the key: a prompt went whose text the hook feed did not carry whole`)
-    const b = tab(new FakeRun())
-    h.counts.set(b.id, [0])
-    const { paste: pasteB } = await started(b.run, input.pasteFromClipboard(b.id, CTRL_V, null))
+    promptSent(id, 'what does this screen say?')
+    const result = await settle(paste)
+    expect(result).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
+    expect(run.writes).toEqual([CTRL_V])
+    expect(fromDoor(result as never)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: clip.PASTE_MAY_BE_SENT_NOTE })
+    expect(h.infos).toContain(`[clipboard-paste] ${id}: no new placeholder seen on its terminal view, and the prompt may have been sent after the key: the session sent a prompt after the key`)
+    expect(h.infos.join('\n')).not.toContain('what does this screen say')
+  })
+
+  it('a cut text (the feed\'s cut at a long string, a holder\'s hook mode cut, a stub with no text) is the same: a prompt went', async () => {
+    const cuts: Array<[unknown, { cut?: boolean }]> = [
+      [`${'x'.repeat(2048)}${String.fromCharCode(0x2026)}[truncated]`, {}],
+      ['short', { cut: true }],
+      [undefined, {}],
+    ]
+    for (const [prompt, extra] of cuts) {
+      const t = tab(new FakeRun())
+      h.counts.set(t.id, [0])
+      const { paste } = await started(t.run, input.pasteFromClipboard(t.id, CTRL_V, null))
+      await vi.advanceTimersByTimeAsync(300)
+      promptSent(t.id, prompt, extra)
+      expect(await settle(paste), String(extra.cut)).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
+    }
+  })
+
+  it('on a tab the session helper holds, a prompt sent after the key with no placeholder in its hook text: the same, read on its holder\'s screen', async () => {
+    const { id, run } = tab(new FakeHeldRun([holder(0)]))
+    const { paste } = await started(run, input.pasteFromClipboard(id, CTRL_V, null))
     await vi.advanceTimersByTimeAsync(300)
-    promptSent(b.id, 'short', { cut: true })
-    expect(await settle(pasteB)).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
+    promptSent(id, 'a question about the screen')
+    expect(await settle(paste)).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
+    expect(h.infos).toContain(`[clipboard-paste] ${id}: no new placeholder seen on its holder's screen, and the prompt may have been sent after the key: the session sent a prompt after the key`)
+  })
+})
+
+// Review round 1, finding 1: a placeholder in the sent prompt is the new
+// picture only when the prompt held MORE of them than the paste started from.
+describe('an earlier picture at the prompt is not taken for the new one (lane L7f, review round 1)', () => {
+  it('on this computer: one picture at the prompt before the key, the new paste fails, the prompt is sent with the old placeholder: not taken as shown', async () => {
+    const { id, run } = tab(new FakeRun())
+    h.counts.set(id, [1, 1, 1, 0])
+    const { paste } = await started(run, input.pasteFromClipboard(id, CTRL_V, null))
+    await vi.advanceTimersByTimeAsync(250)
+    promptSent(id, '[Image #1] and my words')
+    const result = await settle(paste)
+    expect(result).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
+    expect(run.writes).toEqual([CTRL_V])
+    expect(fromDoor(result as never)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: clip.PASTE_MAY_BE_SENT_NOTE })
+    expect(h.infos).toContain(`[clipboard-paste] ${id}: no new placeholder seen on its terminal view, and the prompt may have been sent after the key: its pictures went from 1 to 0; the session sent a prompt after the key`)
+  })
+
+  it('on a tab the session helper holds: the same, read on its holder\'s screen', async () => {
+    const { id, run } = tab(new FakeHeldRun([holder(1), holder(1), holder(1), holder(0)]))
+    const { paste } = await started(run, input.pasteFromClipboard(id, CTRL_V, null))
+    await vi.advanceTimersByTimeAsync(250)
+    promptSent(id, '[Image #1] and my words')
+    expect(await settle(paste)).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
+  })
+
+  it('a press from outside the terminal (a sentence) with the same: no sentence typed, and the hint says it may be sent', async () => {
+    const { id, run } = tab(new FakeRun())
+    h.counts.set(id, [1, 1, 1, 0])
+    const { paste } = await started(run, input.pasteFromClipboard(id, CTRL_V, SENTENCE))
+    await vi.advanceTimersByTimeAsync(250)
+    promptSent(id, '[Image #1] and my words')
+    expect(await settle(paste)).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
+    expect(run.writes).toEqual([CTRL_V])
+  })
+
+  it('the new picture sent with the old one (two placeholders over a start of one): the placeholder, at once', async () => {
+    const { id, run } = tab(new FakeRun())
+    h.counts.set(id, [1])
+    const t0 = Date.now()
+    const { paste } = await started(run, input.pasteFromClipboard(id, CTRL_V, null))
+    await vi.advanceTimersByTimeAsync(250)
+    promptSent(id, '[Image #1] [Image #2] compare these')
+    expect(await settle(paste)).toEqual({ outcome: 'placeholder' })
+    expect(Date.now() - t0).toBeLessThan(input.CLIPBOARD_PLACEHOLDER_WAIT_MS)
+    expect(run.writes).toEqual([CTRL_V])
+  })
+
+  it('a prompt the hook sent BEFORE the key (it reached main during the reading before the key) is not this paste\'s', async () => {
+    const { id, run } = tab(new FakeRun())
+    h.counts.set(id, [0])
+    let fired = false
+    h.onAsk = (sessionId) => {
+      if (fired) return
+      fired = true
+      promptSent(sessionId, '[Image #1] sent before the key')
+      // The reading takes a moment: the key goes after the hook's word.
+      vi.setSystemTime(Date.now() + 5)
+    }
+    const result = await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)
+    expect(result).toEqual({ outcome: 'no-placeholder' })
+    expect(fromDoor(result as never)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: NOT_SHOWN })
+  })
+})
+
+// Review round 1, finding 2: the first reading after the key is the start
+// when the reading before it failed, and it may already hold the new picture
+// (or an old one): nothing can tell them apart, so the hint says "may".
+describe('the start read late (lane L7f, review round 1)', () => {
+  it('on this computer: the reading before the key fails, then the prompt shows one picture and keeps showing it: it may already be there, never "did not show it"', async () => {
+    const { id, run } = tab(new FakeRun())
+    h.counts.set(id, [-1, 1, 1, 1])
+    const result = await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)
+    expect(result).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
+    expect(fromDoor(result as never)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: clip.PASTE_MAY_BE_SENT_NOTE })
+    expect(h.infos).toContain(`[clipboard-paste] ${id}: no new placeholder seen on its terminal view, and the prompt may have been sent after the key: the first reading after the key already showed 1 picture`)
+  })
+
+  it('on a tab the session helper holds: the same, read on its holder\'s screen', async () => {
+    const { id, run } = tab(new FakeHeldRun([new Error('read failed'), holder(2), holder(2), holder(2)]))
+    const result = await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)
+    expect(result).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
+    expect(h.infos).toContain(`[clipboard-paste] ${id}: no new placeholder seen on its holder's screen, and the prompt may have been sent after the key: the first reading after the key already showed 2 pictures`)
+  })
+
+  it('the reading before the key fails, then an empty prompt all through: nothing was shown, today\'s line', async () => {
+    const { id, run } = tab(new FakeRun())
+    h.counts.set(id, [-1, 0, 0])
+    const result = await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)
+    expect(result).toEqual({ outcome: 'no-placeholder' })
+    expect(fromDoor(result as never)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: NOT_SHOWN })
+  })
+
+  it('the reading before the key fails, the first after it is empty, a picture comes later: the placeholder, as before', async () => {
+    const { id, run } = tab(new FakeRun())
+    h.counts.set(id, [-1, 0, 0, 1])
+    expect(await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)).toEqual({ outcome: 'placeholder' })
   })
 })
 
@@ -251,14 +390,15 @@ describe('what stays as it was', () => {
     expect(fromDoor(result as never)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: NOT_SHOWN })
   })
 
-  it('another session\'s prompt, an agent\'s, and a prompt with no placeholder change nothing', async () => {
+  it('another session\'s prompt and an agent\'s change nothing, with a placeholder or without one', async () => {
     const { id, run } = tab(new FakeRun())
     h.counts.set(id, [0])
     const { paste } = await started(run, input.pasteFromClipboard(id, CTRL_V, null))
     await vi.advanceTimersByTimeAsync(300)
     promptSent('someone-else', '[Image #1]')
+    promptSent('someone-else', 'a prompt with no picture in it')
     promptSent(id, '[Image #1] from an agent', { agentId: 'agent-7' })
-    promptSent(id, 'a prompt with no picture in it')
+    promptSent(id, 'a prompt with no picture in it, from an agent', { agentId: 'agent-7' })
     expect(await settle(paste)).toEqual({ outcome: 'no-placeholder' })
   })
 
