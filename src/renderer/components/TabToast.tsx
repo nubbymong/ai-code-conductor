@@ -213,8 +213,10 @@ export function TabToast({ sessionId }: { sessionId: string }) {
   // What the effects below read as it is now, not as it was at their render.
   const drawnNow = useRef(drawn)
   const openNow = useRef(open)
+  const menuOpenNow = useRef(menuOpen)
   drawnNow.current = drawn
   openNow.current = open
+  menuOpenNow.current = menuOpen
   const timers = useRef<Set<ReturnType<typeof setTimeout>>>(new Set())
 
   const later = useCallback((fn: () => void, ms: number) => {
@@ -227,7 +229,14 @@ export function TabToast({ sessionId }: { sessionId: string }) {
   }, [])
 
   useEffect(() => { injectAttentionStyles() }, [])
-  useEffect(() => () => stopAll(), [stopAll])
+  useEffect(() => () => {
+    stopAll()
+    // A keyboard tab change (Ctrl+Tab, Ctrl+1-9) unmounts the toast with the
+    // pointer still on it, or its menu still open, and no pointerleave comes:
+    // the notice's time, stopped by hold(), goes on from here, so it never
+    // stays in its tab for good.
+    if (hovered.current || menuOpenNow.current) usePasteHintStore.getState().release(sessionId)
+  }, [stopAll, sessionId])
 
   // A tab change: transitions come back two frames after the notice is in place.
   useEffect(() => {
@@ -392,7 +401,13 @@ export function TabToast({ sessionId }: { sessionId: string }) {
           notice={drawn}
           trigger={moreRef.current}
           onClose={closeMenu}
-          onDismiss={() => { setMenuOpen(false); usePasteHintStore.getState().dismiss(sessionId, drawn.key) }}
+          onDismiss={() => {
+            setMenuOpen(false)
+            usePasteHintStore.getState().dismiss(sessionId, drawn.key)
+            // The menu that held the focus is gone with the notice: the
+            // keyboard goes back to the tab's terminal, never to the page.
+            window.dispatchEvent(new CustomEvent('ccc:focus-terminal', { detail: { sessionId } }))
+          }}
         />
       )}
     </div>

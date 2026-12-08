@@ -208,6 +208,25 @@ describe('the times', () => {
     expect(isOpen()).toBe(false)
   })
 
+  // Review MINOR (fix round 1): a keyboard tab change unmounts the toast with
+  // the pointer still on it, and no pointerleave comes. The notice's time
+  // must go on, or it stays in that tab for good.
+  it.each([
+    ['the pointer on it', () => { act(() => { toastEl().dispatchEvent(new MouseEvent('pointerover', { bubbles: true })) }) }],
+    ['its menu open', () => { act(() => { q<HTMLButtonElement>('tab-toast-more')!.click() }) }],
+  ])('a tab change with %s: its time goes on, and it goes 2.2 s later', (_name, holdIt) => {
+    render()
+    act(() => { st().notify('s1', { text: 'Image paste not available here', tone: 'info', ms: TOAST_MS.paste, copy: 'line' }) })
+    holdIt()
+    tick(60_000)
+    expect(st().notices.s1).toBeDefined()
+    act(() => { root.render(React.createElement('div')) })
+    tick(2199)
+    expect(st().notices.s1).toBeDefined()
+    tick(1)
+    expect(st().notices.s1).toBeUndefined()
+  })
+
   it.each([
     ['needs', { text: 'Review 1 not delivered', hint: ['1 busy'], tone: 'needs' as const, ms: null }],
     ['Disconnected', { text: 'Disconnected', tone: 'error' as const, icon: 'off' as const, ms: null, action: { label: 'Reconnect', run: () => {} } }],
@@ -287,9 +306,16 @@ describe('announced, and on the keyboard', () => {
     act(() => { more.click() })
     // Copied again for this opening: the gate is per notice's menu.
     await act(async () => { q('tab-toast-copy')!.click(); await Promise.resolve(); await Promise.resolve() })
+    const focusAsked = vi.fn()
+    const onFocus = (e: Event) => focusAsked((e as CustomEvent<{ sessionId?: string }>).detail?.sessionId)
+    window.addEventListener('ccc:focus-terminal', onFocus)
     act(() => { q('tab-toast-dismiss')!.click() })
+    window.removeEventListener('ccc:focus-terminal', onFocus)
     expect(st().notices.s1).toBeUndefined()
     expect(st().held.s1).toBeUndefined()
+    // Review NIT (fix round 1): the menu that held the focus is gone, so the
+    // keyboard goes back to the tab's terminal, never to the page.
+    expect(focusAsked).toHaveBeenCalledWith('s1')
   })
 })
 
