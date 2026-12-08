@@ -20,6 +20,7 @@ import { MACHINE_REASON_WORDS } from '../../shared/machine-reason-words'
 import { parentOfPartnerPtyId } from '../../shared/multi-spawn-rule'
 import { restartPartnerNow, restartSessionNow } from '../hooks/useRestartSession'
 import { usePasteHintStore } from '../stores/pasteHintStore'
+import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { useSessionStore, type Session } from '../stores/sessionStore'
 import { useTabLinkStore } from '../stores/tabLinkStore'
 import { tabRunStamp } from '../components/TabToast'
@@ -94,13 +95,17 @@ export function helperUpdateNotice(n: HelperUpdateNotice, deps: HelperUpdateDeps
   }
   // `updated` (re-attach, said by nothing more) or `usual-path` (its own note says why).
   toast.resolve(tabId, HELPER_UPDATE_ORIGIN)
+  // Lane L15 review (NIT): the machine's record changed (this build's helper,
+  // its Check's reading), so the machines every surface names are read again.
+  if (n.state === 'updated') void Promise.resolve().then(() => useHostAccountsStore.getState().load({ force: true })).catch(() => {})
   link.set(n.sessionId, 'attaching')
   if (!startAgain(n.sessionId, deps)) link.set(n.sessionId, null)
 }
 
 let listening = false
 
-/** Main's words on helper updates, heard once for the app (App mounts it). */
+/** Main's words on helper updates, heard once for the app (the first
+ *  TerminalView sets it up, as it does the lost-terminal listener). */
 export function listenForHelperUpdates(api: { onHelperUpdate?: (cb: (n: HelperUpdateNotice) => void) => () => void } | undefined = window.electronAPI?.machines?.remote): void {
   if (listening || typeof api?.onHelperUpdate !== 'function') return
   listening = true

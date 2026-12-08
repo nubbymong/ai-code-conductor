@@ -24,11 +24,23 @@ export const REATTACH_GONE_ORIGIN = 'reattach-gone'
 export const REATTACH_GONE_MS = 8000
 
 /** Each tab told, by its run: the flag stays on the tab (the close dialog
- *  reads it: closeDialogText sshKeepsRunning) until it starts again. */
+ *  reads it: closeDialogText sshKeepsRunning) until it starts again. A tab
+ *  closed since is forgotten (forgetClosed), so it holds only open tabs. */
 const told = new Set<string>()
+
+/** The told runs of tabs no longer open, dropped. */
+function forgetClosed(isOpen: (id: string) => boolean): void {
+  for (const key of told) if (!isOpen(key.slice(0, key.lastIndexOf('|')))) told.delete(key)
+}
+
+/** How many tab runs are held as told (tests). */
+export function reattachGoneToldCount(): number {
+  return told.size
+}
 
 export function sayReattachGone(sessionId: string): boolean {
   const store = useSessionStore.getState()
+  forgetClosed((id) => store.getSession(id) !== undefined)
   const session = store.getSession(sessionId)
   if (!session?.sshRemoteReattachGone) return false
   const key = `${sessionId}|${tabRunStamp(session)}`

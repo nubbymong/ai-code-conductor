@@ -15,7 +15,13 @@
  * - Update and restart (with its version) and Close the app: running and
  *   kept counts, a chip per tab or counts when many, Close all, Cancel and
  *   Keep running (focused);
- * - a re-attach whose session was gone: the tab's toast, Start new.
+ * - a re-attach whose session was gone: the tab's toast, Start new;
+ * - the review round (lane L15 review): each chip is the mockup's (harness
+ *   logo, the session's name, the machine's own name from its record, never
+ *   the config's; a kept one lit in the session's colour with the kept mark,
+ *   two abreast, 540 px; a Terminal only tab's harness is Terminal), counts
+ *   as logos and numbers; a start that re-attaches holds the screen back,
+ *   and the app's own Restart of a lost terminal reads Restarting.
  */
 import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -37,10 +43,11 @@ vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({
 const h = React.createElement
 const { helperUpdateNotice, HELPER_UPDATE_WORDS, HELPER_UPDATE_ORIGIN } = await import('../../../src/renderer/utils/helperUpdate')
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
-const { useTabLinkStore, heldBackStyle, HELD_BACK } = await import('../../../src/renderer/stores/tabLinkStore')
+const { useTabLinkStore, heldBackStyle, HELD_BACK, linkAtStart } = await import('../../../src/renderer/stores/tabLinkStore')
+const { useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { default: KeepRunningDialog, KEEP_RUNNING_WORDS, CHIPS_MAX } = await import('../../../src/renderer/components/KeepRunningDialog')
-const { sayReattachGone, REATTACH_GONE_WORDS } = await import('../../../src/renderer/components/ReattachGoneToast')
+const { sayReattachGone, REATTACH_GONE_WORDS, reattachGoneToldCount } = await import('../../../src/renderer/components/ReattachGoneToast')
 const { PARTNER_PTY_SUFFIX } = await import('../../../src/shared/multi-spawn-rule')
 
 const ROOT = path.resolve(__dirname, '../../..')
@@ -111,6 +118,17 @@ describe('main\'s word on a tab\'s helper update', () => {
     expect(useTabLinkStore.getState().links['tab-1']).toBe('attaching')
   })
 
+  it('updated: the machines every surface names are read again (the record changed), once', async () => {
+    const load = vi.fn(async () => {})
+    const was = useHostAccountsStore.getState().load
+    useHostAccountsStore.setState({ load } as never)
+    helperUpdateNotice({ sessionId: 'tab-1', state: 'updated' }, deps())
+    helperUpdateNotice({ sessionId: 'tab-1', state: 'usual-path' }, deps())
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(load.mock.calls).toEqual([[{ force: true }]])
+    useHostAccountsStore.setState({ load: was } as never)
+  })
+
   it('updated, with the app\'s own Restart: the manual Restart path, keeping the partner', () => {
     useSessionStore.setState({ sessions: [TAB] } as never)
     helperUpdateNotice({ sessionId: 'tab-1', state: 'updated' })
@@ -178,18 +196,40 @@ describe('the held-back screen (the mockup\'s re-attaching)', () => {
     expect(tv).toMatch(/onData\(sessionId, \(\) => \{[\s\S]{0,120}useTabLinkStore\.getState\(\)\.set\(sessionId, null\)/)
     expect(tv).toMatch(/listenForHelperUpdates\(\)/)
   })
+
+  it('a start that attaches to a kept session holds the screen back; one already attaching or restarting stays so; any other start is live', () => {
+    expect(linkAtStart(undefined, true)).toBe('attaching')
+    expect(linkAtStart('off', true)).toBe('attaching')
+    expect(linkAtStart(undefined, false)).toBeNull()
+    expect(linkAtStart('off', false)).toBeNull()
+    expect(linkAtStart('attaching', false)).toBe('attaching')
+    expect(linkAtStart('restarting', true)).toBe('restarting')
+  })
+
+  it('the terminal view sets it at each start (a tab the helper keeps, or a reconnect), clears it when nothing started, and the app\'s own Restart of a lost terminal reads Restarting', () => {
+    const tv = src('src/renderer/components/TerminalView.tsx')
+    expect(tv).toMatch(/const reattaches = !!ssh && !shellOnly && \(session\?\.remoteVia === 'helper' \|\| sshWithReconnect\?\.reconnect === true\)\n\s*useTabLinkStore\.getState\(\)\.set\(sessionId, linkAtStart\(useTabLinkStore\.getState\(\)\.links\[sessionId\], reattaches\)\)\n\s*exitHold\.begin\(\)/)
+    expect(tv).toMatch(/if \(nothingStarted\) useTabLinkStore\.getState\(\)\.set\(sessionId, null\)/)
+    expect(tv).toMatch(/if \(lost\?\.restarting\) \{ useTabLinkStore\.getState\(\)\.set\(sessionId, 'restarting'\); markExited\(null, true\); return \}/)
+  })
 })
 
 describe('Update and restart, and Close the app (the mockup\'s dialogs)', () => {
+  // A config named for its session ("Voice Harness"), on a machine whose own
+  // name (its record's, as every surface reads it) is rocky-box.
+  const MACHINES = [{ did: 'd'.repeat(32), name: 'rocky-box (ops@rocky.lan:22)', target: 'ops@rocky.lan:22', label: 'rocky-box' }]
   const tabs = [
-    { id: 'a', sessionType: 'local', provider: 'claude' },
-    { id: 'b', sessionType: 'ssh', provider: 'claude', machineName: 'Rocky', sshConfig: { host: 'rocky.lan', detachable: true }, remoteVia: 'helper' },
+    { id: 'a', sessionType: 'local', provider: 'claude', label: 'App Dev', identityColorKey: 'mauve' },
+    { id: 'b', sessionType: 'ssh', provider: 'claude', label: 'Voice Harness', customName: 'Voice', machineName: 'Voice Harness', identityColorKey: 'pink', remoteDid: 'd'.repeat(32), sshConfig: { host: 'rocky.lan', port: 22, username: 'ops', detachable: true }, remoteVia: 'helper' },
   ] as never[]
+  beforeEach(() => { useHostAccountsStore.setState({ machines: MACHINES, loaded: true } as never) })
+  afterEach(() => { useHostAccountsStore.setState({ machines: [], loaded: false } as never) })
   const render = (mode: 'close' | 'update', list = tabs) => {
     const on = { keep: vi.fn(), all: vi.fn(), cancel: vi.fn() }
     act(() => root.render(h(KeepRunningDialog, { mode, tabs: list, onKeepRunning: on.keep, onCloseAll: on.all, onCancel: on.cancel })))
     return on
   }
+  const chipsOf = () => [...container.querySelectorAll('[data-testid="keep-running-chip"]')] as HTMLElement[]
 
   it('Close the app: its title, running and kept, a chip per tab, and Close all, Cancel, Keep running (focused)', async () => {
     const on = render('close')
@@ -197,7 +237,7 @@ describe('Update and restart, and Close the app (the mockup\'s dialogs)', () => 
     expect(container.querySelector('h2')?.textContent).toBe('Close the app')
     expect(container.querySelector('[data-testid="keep-running-summary"]')?.textContent).toBe('2 running1 kept')
     const chips = [...container.querySelectorAll('[role="listitem"]')].map((c) => c.getAttribute('aria-label'))
-    expect(chips).toEqual(['Claude Code, Local', 'Claude Code, Rocky, kept'])
+    expect(chips).toEqual(['App Dev, Claude Code, Local', 'Voice, Claude Code, rocky-box, kept'])
     const buttons = [...container.querySelectorAll('button')].map((b) => b.textContent)
     expect(buttons).toEqual(['Close all', 'Cancel', 'Keep running'])
     // CloseDialog's test ids, which the real-app checks press (tests/e2e/remote-app-machine.spec.ts E4).
@@ -211,22 +251,79 @@ describe('Update and restart, and Close the app (the mockup\'s dialogs)', () => 
     expect(sentenceProblems(textsOf(container))).toEqual([])
   })
 
-  it('Update and restart: its title with the version it installs', async () => {
+  it('Update and restart: its title, and the version it installs on its right', async () => {
     ;(window as any).electronAPI = { update: { getVersion: async () => '2.1.3-beta.33', sessionsKept: async () => ({ agents: 1, terminals: 0 }) } }
     render('update')
     await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve() })
-    expect(container.querySelector('h2')?.textContent).toBe('Update and restart2.1.3-beta.33')
+    expect(container.querySelector('h2')?.textContent).toBe('Update and restart')
+    expect(container.querySelector('[data-testid="keep-running-version"]')?.textContent).toBe('2.1.3-beta.33')
     expect(container.querySelector('[data-testid="keep-running-summary"]')?.textContent).toBe('2 running2 kept')
-    expect([...container.querySelectorAll('[role="listitem"]')].map((c) => c.getAttribute('aria-label'))).toEqual(['Claude Code, Local, kept', 'Claude Code, Rocky, kept'])
+    expect([...container.querySelectorAll('[role="listitem"]')].map((c) => c.getAttribute('aria-label'))).toEqual(['App Dev, Claude Code, Local, kept', 'Voice, Claude Code, rocky-box, kept'])
     expect(sentenceProblems(textsOf(container))).toEqual([])
     delete (window as any).electronAPI
   })
 
-  it('many tabs: counts by assistant and by machine', async () => {
-    const many = Array.from({ length: CHIPS_MAX + 4 }, (_, i) => ({ id: `t${i}`, sessionType: 'local', provider: 'claude' })) as never[]
+  it('each chip is the mockup\'s: the harness logo, the session\'s name, the machine\'s own name (never the config\'s), the kept mark; a kept one lit in its own colour; two abreast at 540 px', async () => {
+    render('close')
+    await act(async () => { await Promise.resolve() })
+    const [local, remote] = chipsOf()
+    expect(local.querySelector('[data-testid="keep-running-chip-name"]')?.textContent).toBe('App Dev')
+    expect(local.querySelector('[data-testid="keep-running-chip-machine"]')?.textContent).toBe('Local')
+    expect(remote.querySelector('[data-testid="keep-running-chip-name"]')?.textContent).toBe('Voice')
+    expect(remote.querySelector('[data-testid="keep-running-chip-machine"]')?.textContent).toBe('rocky-box')
+    expect(container.textContent).not.toContain('Voice Harness')
+    expect(container.textContent).not.toContain('rocky.lan')
+    // The harness as its logo (the provider mark), its name only as a label.
+    expect(remote.querySelector('[data-harness="claude"] [data-testid="provider-mark-claude"]')).not.toBeNull()
+    expect(remote.querySelector('[data-harness="claude"]')?.getAttribute('aria-label')).toBe('Claude Code')
+    expect(remote.textContent).not.toContain('Claude Code')
+    // Kept: the mark, lit in the session's own colour; the other is off.
+    expect(remote.querySelector('[data-testid="keep-running-chip-kept"]')).not.toBeNull()
+    expect(local.querySelector('[data-testid="keep-running-chip-kept"]')).toBeNull()
+    expect(remote.hasAttribute('data-lit')).toBe(true)
+    expect(local.hasAttribute('data-lit')).toBe(false)
+    expect(remote.style.getPropertyValue('--own')).not.toBe('')
+    expect(remote.style.getPropertyValue('--own')).not.toBe(local.style.getPropertyValue('--own'))
+    // The kept capsule is the mockup's green.
+    expect((container.querySelector('[data-testid="keep-running-kept"]') as HTMLElement).style.color).toBe('var(--status-success)')
+    // Two abreast in a 540 px dialog.
+    expect(container.querySelector('[data-testid="keep-running-chips"]')?.className).toMatch(/\bgrid-cols-2\b/)
+    expect(container.querySelector('[role="dialog"]')?.className).toMatch(/w-\[540px\]/)
+    // Under Close all every light goes off.
+    act(() => { (container.querySelector('[data-testid="close-dialog-discard"]') as HTMLButtonElement).dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+    expect(chipsOf().some((c) => c.hasAttribute('data-lit'))).toBe(false)
+    expect(sentenceProblems(textsOf(container))).toEqual([])
+  })
+
+  it('a machine not added is named by the address its config reaches, and a Terminal only tab\'s harness is Terminal', async () => {
+    useHostAccountsStore.setState({ machines: [] } as never)
+    const list = [
+      { id: 'x', sessionType: 'ssh', provider: 'claude', label: 'Lab', machineName: 'Lab config', sshConfig: { host: 'lab.example', port: 22, username: 'me' } },
+      { id: 'y', sessionType: 'local', shellOnly: true, label: 'Shell' },
+    ] as never[]
+    render('close', list)
+    await act(async () => { await Promise.resolve() })
+    const [ssh, shell] = chipsOf()
+    expect(ssh.querySelector('[data-testid="keep-running-chip-machine"]')?.textContent).toBe('lab.example')
+    expect(shell.querySelector('[data-harness="terminal"]')?.getAttribute('aria-label')).toBe('Terminal')
+    expect(shell.querySelector('[data-testid="harness-mark-terminal"]')).not.toBeNull()
+    expect(shell.getAttribute('aria-label')).toBe('Shell, Terminal, Local')
+  })
+
+  it('many tabs: counts by harness (its logo and a number) and by machine', async () => {
+    const many = [
+      ...Array.from({ length: CHIPS_MAX + 2 }, (_, i) => ({ id: `t${i}`, sessionType: 'local', provider: 'claude', label: `T${i}` })),
+      { id: 'sh', sessionType: 'local', shellOnly: true, label: 'Shell' },
+      { id: 'r', sessionType: 'ssh', provider: 'claude', label: 'R', remoteDid: 'd'.repeat(32), sshConfig: { host: 'rocky.lan', port: 22, username: 'ops' } },
+    ] as never[]
     render('close', many)
     await act(async () => { await Promise.resolve() })
-    expect([...container.querySelectorAll('[role="listitem"]')].map((c) => c.textContent)).toEqual([`Claude Code, ${CHIPS_MAX + 4}`, `Local, ${CHIPS_MAX + 4}`])
+    expect(chipsOf()).toHaveLength(0)
+    const items = [...container.querySelectorAll('[data-testid="keep-running-counts"] > [role="listitem"]')] as HTMLElement[]
+    expect(items.map((c) => c.querySelector('[role="img"]')?.getAttribute('aria-label') ?? c.getAttribute('title'))).toEqual([`Claude Code, ${CHIPS_MAX + 3}`, 'Terminal, 1', `Local, ${CHIPS_MAX + 3}`, 'rocky-box, 1'])
+    // A harness count is its logo and a number, no word.
+    expect(items[0].textContent).toBe(`${CHIPS_MAX + 3}`)
+    expect(items[0].querySelector('[data-testid="provider-mark-claude"]')).not.toBeNull()
     expect(sentenceProblems(textsOf(container))).toEqual([])
   })
 
@@ -251,6 +348,23 @@ describe('a re-attach whose session was gone: the tab\'s toast', () => {
     const app = src('src/renderer/App.tsx')
     expect(app).toMatch(/<ReattachGoneToast sessionId=\{session\.id\} \/>/)
     expect(app).not.toMatch(/SshReattachGoneNotice/)
+    useSessionStore.setState({ sessions: [] } as never)
+  })
+})
+
+describe('a re-attach whose session was gone: the told runs of closed tabs are dropped', () => {
+  it('a closed tab is forgotten at the next say, so the set holds only open tabs', () => {
+    const one = { ...(TAB as object), id: 'gone-1', sshRemoteReattachGone: true }
+    const two = { ...(TAB as object), id: 'gone-2', sshRemoteReattachGone: true }
+    useSessionStore.setState({ sessions: [one, two] } as never)
+    expect(sayReattachGone('gone-1')).toBe(true)
+    expect(sayReattachGone('gone-2')).toBe(true)
+    // Only these two tabs are open: every earlier run is dropped.
+    expect(reattachGoneToldCount()).toBe(2)
+    useSessionStore.setState({ sessions: [two] } as never)
+    // gone-2 was told already (said once per run); gone-1 closed, and its run is dropped.
+    expect(sayReattachGone('gone-2')).toBe(false)
+    expect(reattachGoneToldCount()).toBe(1)
     useSessionStore.setState({ sessions: [] } as never)
   })
 })

@@ -35,7 +35,7 @@ import { remoteSpawnAccount } from '../utils/hostProviderAccounts'
 import { listenForSpawnEnd, reportSpawnEnd } from '../utils/spawnEndNotice'
 import { forgetLostExit, listenForLostTerminals, takeLostExit, takeLostTerminalNote } from '../utils/heldTerminalLost'
 import { listenForHelperUpdates } from '../utils/helperUpdate'
-import { heldBackStyle, useTabLinkStore } from '../stores/tabLinkStore'
+import { heldBackStyle, linkAtStart, useTabLinkStore } from '../stores/tabLinkStore'
 import { carryNote, terminalNoteLine } from '../utils/launchNote'
 import { signInBannerText, signInTabStartsClaude } from '../utils/signInBanner'
 import { sessionProviderAccount } from '../utils/accountChip'
@@ -1502,6 +1502,14 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             // session record of its own), which the session helper may carry.
             // The app's own sign-in and install or update tabs are not.
             const plainTerminal = shellOnly === true && !ssh && !session?.needsLogin && !session?.transient
+            // 2.1.3-beta.32 (lane L15 review, MAJOR; the approved "Notices and
+            // dialogs" mockup v1, its re-attaching): a start that attaches to
+            // a kept session (a tab the session helper keeps, restored after
+            // an app update or a quit, or one reconnecting) holds its last
+            // screen back, saying nothing, until its first output; a Restart
+            // the app runs itself stays Restarting (stores/tabLinkStore.ts).
+            const reattaches = !!ssh && !shellOnly && (session?.remoteVia === 'helper' || sshWithReconnect?.reconnect === true)
+            useTabLinkStore.getState().set(sessionId, linkAtStart(useTabLinkStore.getState().links[sessionId], reattaches))
             exitHold.begin()
             window.electronAPI.pty
               .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), ...(localAccountSignIn ? { localAccountSignIn } : {}), elevated, terminalOptions, configId, configLabel, useResumePicker, ...(freshConversation ? { freshConversation: true } : {}), legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, isAsk: session?.kind === 'ask', ...account })
@@ -1535,6 +1543,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                   if (nothingStarted) endSpawnElsewhere(spawnToken, `\r\n\x1b[90m${endText}\x1b[0m`)
                   return
                 }
+                // Lane L15: a start that started nothing attaches to nothing;
+                // its screen is not held back for an output that never comes.
+                if (nothingStarted) useTabLinkStore.getState().set(sessionId, null)
                 // P3.6 (row 22): a respawn on another account (a Switch
                 // account) whose conversation did not come along whole says
                 // so once: main's reason, and what the launch did
@@ -2127,7 +2138,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         if (!exitHold.exit(exitCode)) return
         // Starting again on its own: no line (its new view shows a note), and
         // the spawn tracker stays for that Restart's own kill.
-        if (lost?.restarting) { markExited(null, true); return }
+        // Lane L15 review (MAJOR; the mockup's Restarting): the app starts it
+        // again itself, so its screen is held back further until the new
+        // start's first output (stores/tabLinkStore.ts linkAtStart keeps it).
+        if (lost?.restarting) { useTabLinkStore.getState().set(sessionId, 'restarting'); markExited(null, true); return }
         // aicc_planning#479: lost again within a minute, so nothing starts:
         // the note above the terminal said it was started again, so it goes.
         // planning #553 (2.1.3-beta.32, lane L19): the tab's toast says
