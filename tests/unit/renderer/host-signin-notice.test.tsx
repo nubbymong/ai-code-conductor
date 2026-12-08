@@ -199,8 +199,23 @@ describe('the not-signed-in notice before a helper launch (frame 2)', () => {
     expect(useHostAccountsStore.getState().waiting).toEqual([])
   })
 
-  it('no saved SSH config reaches the machine: says why, opens no tab', async () => {
+  // 2.1.3-beta.32 (plan D41, planning #551): a machine is added by its
+  // address, so it may have no saved config. With none that serves, the tab
+  // starts from the machine's own record (its user, address and port, the
+  // user's keys). One that signs in with its saved password has none made:
+  // the notice says why, and opens no tab.
+  it('no saved SSH config reaches the machine: the tab starts from its record; one that signs in with its password says why, opens no tab', async () => {
     useConfigStore.setState({ configs: [] })
+    await mount(<HostSignInNotice />)
+    await push(refused('tab-1', 'not-signed-in'))
+    await click(byTest('host-signin-here'))
+    expect(byTest('host-signin-problem')).toBeNull()
+    expect(useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)?.sshConfig).toMatchObject({ host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~' })
+  })
+
+  it('no saved SSH config reaches a machine that signs in with its saved password: says why, opens no tab', async () => {
+    useConfigStore.setState({ configs: [] })
+    useHostAccountsStore.getState().setMachines({ ...STATE, machines: [{ ...ROCKY, signIn: 'password' }] })
     await mount(<HostSignInNotice />)
     await push(refused('tab-1', 'not-signed-in'))
     await click(byTest('host-signin-here'))
