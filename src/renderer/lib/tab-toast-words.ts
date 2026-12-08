@@ -59,6 +59,10 @@ export const TOAST_LEAVE_MS = 2200
 export const characters = (n: number): string => `${n} character${n === 1 ? '' : 's'}`
 const sessionsWord = (n: number): string => `${n} session${n === 1 ? '' : 's'}`
 
+/** A prompt sent without characters its session's prompt could not take
+ *  (an emoji, say), as a state (lane L18's hand-over, planning #565). */
+export const sentWithout = (n: number): string => `Sent without ${characters(n)}`
+
 /** Every session picked got the text. */
 export const sentTo = (n: number): string => `Sent to ${sessionsWord(n)}`
 /** Every session picked got it typed and left in its prompt (Type it only). */

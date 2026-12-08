@@ -44,7 +44,7 @@ import { usePasteHintStore } from '../stores/pasteHintStore'
 import type { PromptButtonResult, SubmitNotDeliveredReason } from '../../shared/types'
 import { claudeNotReadyWhyOf, type ClaudeNotReadyWhy } from '../../shared/claude-screen'
 import { broadcastTargets, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, tallyBroadcast, announcementText, leftOutOf, missedCount, type BroadcastTally } from '../lib/commandBroadcast'
-import { PARTNER_NOT_TYPED, TOAST_MS, TOAST_WORDS, characters, deliveredAgain } from '../lib/tab-toast-words'
+import { PARTNER_NOT_TYPED, TOAST_MS, TOAST_WORDS, deliveredAgain, sentWithout } from '../lib/tab-toast-words'
 import { tabRunStamp } from './TabToast'
 import BroadcastChooser from './command-bar/BroadcastChooser'
 
@@ -99,7 +99,8 @@ const CLAUDE_PROMPT_NOT_UP: Record<ClaudeNotReadyWhy, string> = {
 
 /** The bar's note for a prompt button's answer, or null when there is nothing
  *  to say. aicc_planning#538 (plan D24): a prompt sent without characters the
- *  session's prompt could not take says how many. A typed answer says
+ *  session's prompt could not take says how many, as a state (lane L18's
+ *  hand-over, planning #565: "Sent without 1 character"). A typed answer says
  *  nothing: since 2.1.3-beta.31 only "Type it only" gives one (lane L11
  *  removed the note for a text left unsent in the prompt, which no prompt
  *  door gives any more: the answer type still allows its reason). */
@@ -110,7 +111,7 @@ function promptButtonNote(result: PromptButtonResult): string | null {
     return why ? CLAUDE_PROMPT_NOT_UP[why] : PROMPT_NOT_SENT[result.reason] ?? PROMPT_NOT_SENT['session-gone']
   }
   const leftOut = leftOutOf(result)
-  if (leftOut > 0) return `The prompt was sent without ${characters(leftOut)} the session could not take (an emoji, say).`
+  if (leftOut > 0) return sentWithout(leftOut)
   return null
 }
 
