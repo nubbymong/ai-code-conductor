@@ -27,8 +27,10 @@ judgement" to the build. Claude Code only (D23); macOS and Linux unchanged (D29)
 - Settings > General > Terminal, "Start in PowerShell" (D28): off by default, Windows only,
   `startClaudeInPowerShell` in `settingsStore.ts`, read by main at each start.
 - `login-shell.ts` names Windows PowerShell's system path once (`WINDOWS_POWERSHELL`);
-  `spawn-claude-command.ts` exports `pickerNodeFor` and `powerShellWords` for the builder
-  (shared refusals only, no behaviour change).
+  `spawn-claude-command.ts` exports `pickerNodeFor` and `powerShellWords` for the builder.
+  `pickerNodeFor` takes `direct`: a direct start runs the resume list on a `node.exe` in a
+  folder holding `[` or `]`, which only PowerShell's `&` reads as a pattern; the PowerShell
+  line keeps its refusal of such a path, unchanged.
 - `tests/unit/main/spawn-site-inventory.json` reviews login-env.ts's two process starts
   (PowerShell and taskkill, both by their system paths); the session-helper spawn pin names
   the one Claude Code spawn both ways go through.
@@ -52,10 +54,19 @@ judgement" to the build. Claude Code only (D23); macOS and Linux unchanged (D29)
   app's home has none): the profile is read, since only PowerShell then knows which profile
   it runs. Every state of the reading says one `[login-env]` line.
 - In the e2e rows a tab not held gets the hooks gateway's http hooks, which the fake CLI is
-  given and does not send; its event reaching the app is checked where the hooks go through
-  the session helper's holder.
-- A tab restored at the app's start can come before the profile is read: it starts through
-  PowerShell and the log says so; its next start is direct.
+  given and does not send. The row posts a SessionStart itself, to the URL with the headers
+  in the run's own `--settings` file (what Claude Code does with an http hook), and requires
+  the app's gateway to take it into the tab's feed, on every start. The app's side of the
+  delivery is proved for a tab not held and for a held tab whose hooks go through the
+  holder (its own run of the hook). That the real Claude Code sends the event is Claude
+  Code's: no row here runs it.
+- A tab restored at the app's start can come before the first reading ends. `login-env.ts`
+  has the wait for it (`profileReadPending`, `awaitProfileRead`, bounded by the reading's
+  own 10 seconds). The hold that uses it is one handler line in
+  `src/main/ipc/pty-handlers.ts`, as for the look for Claude Code, and that file is not on
+  this lane's list; the ready patch is for the integrator (see review round 1, finding 1).
+  Until it is added, such a tab starts through PowerShell, the log says so, and the tab
+  keeps it until it is restarted once.
 - The app's screens no longer give agent templates (#443), so the e2e rows cannot. The
   direct route's templates (one `--agents` argument) are proved by the unit tests and by
   the CI-only test with the real readers.
@@ -64,8 +75,10 @@ judgement" to the build. Claude Code only (D23); macOS and Linux unchanged (D29)
 
 ### Tests
 
-Unit: the profile capture and difference (`login-env.test.ts`), the builder on every route
-read back by both Windows splitting rules (`claude-direct-launch.test.ts`), the held path's
+Unit: the profile capture and difference, and the wait for the first reading
+(`login-env.test.ts`), the builder on every route
+read back by both Windows splitting rules (`claude-direct-launch.test.ts`), the resume list
+on a `node.exe` in a folder with brackets (`claude-direct-launch-node-path.test.ts`), the held path's
 launch frame (`claude-direct-launch-held.test.ts`), the wiring through the real spawnPty on
 Windows (`pty-claude-direct-start.test.ts`), the switch (`start-in-powershell-setting.test.ts`).
 CI only (host quarantine): the real Windows PowerShell 5.1 capture, fact F8
@@ -73,6 +86,37 @@ CI only (host quarantine): the real Windows PowerShell 5.1 capture, fact F8
 line (`claude-direct-launch-windows.test.ts`). The app machine check on windows-x64 gains the
 direct start rows, facts F4 to F6 (`tests/e2e/remote-app-machine.spec.ts`, DIRECT-START lines).
 F7 is read on the owner's PC after the update: the `[login-env]` count line.
+
+### Review round 1 (an independent review, seven findings, all answered)
+
+1. A start while the first reading is still running goes through PowerShell and keeps it for
+   the tab's life (MINOR). Real: a tab restored at the app's start asks within a second or two
+   of it. The fix is a hold in `src/main/ipc/pty-handlers.ts`, as for the look for Claude
+   Code, and that file is not on this lane's list, so the lane built what it can: the wait
+   itself, in `login-env.ts` (`profileReadPending`, `awaitProfileRead`, one reading's own
+   bound), with tests that each fail without it. The handler lines are a ready patch for the
+   integrator (one import, one condition, one hold; it applies cleanly). Until they are in: a tab restored before the
+   reading ends keeps PowerShell until restarted once. Plan section 13's matrix row, and the
+   known issue for L10: "A Claude Code tab restored when the app starts can keep PowerShell
+   until it is restarted."
+2. A tab not held: the hook was only proved to be given (MINOR). The row now posts the
+   SessionStart itself, from the run's own `--settings` file, and the app's gateway must take
+   it into the tab's feed, on every start. The fake CLI (`helper/`, lane L4) is untouched; that
+   the real Claude Code sends the event stays Claude Code's.
+3. `ClaudeDirectLaunch.runs` was set and never read (NIT): removed, with its two test
+   assertions (the program and `CCC_CLAUDE_BIN` say the same).
+4. The two places the capture differs from the tab's own PowerShell (NIT): named in the A2
+   note below and in L10's known-issue sentence.
+5. A `node.exe` in a folder holding `[` or `]` skipped the resume list on a direct start for
+   a reason that is PowerShell's (NIT, there before this lane): `pickerNodeFor` takes
+   `direct`, the builder says it, the PowerShell line keeps its refusal
+   (`claude-direct-launch-node-path.test.ts`, three mutants).
+6. A2's "a profile that prints the markers" (NIT): named, with the forged block after the
+   real one.
+7. `installer-nsis-behaviour.test.ts:1649` (the stand-in's child pid wait) and its knock-on
+   at `:1774` failed once on windows-11-arm (NIT, not this lane's file): routed to the
+   integrator. It waits on a real child process starting inside a fixed time, which a loaded
+   runner can miss; it passed in the other runs.
 
 ### ADR-009 note for #320 (the pre-stable adversarial round)
 
@@ -88,3 +132,16 @@ F7 is read on the owner's PC after the update: the `[login-env]` count line.
   in memory, never logged or sent to the window; what the difference may set (what a
   profile can set today through PowerShell, the app's own names excepted); and the switch
   turned on by an imported config, which only brings back the PowerShell start.
+  - A profile that prints the markers, including after the real block. It can read the
+    one-time number from its own command line and print a forged block later (from a
+    `PowerShell.Exiting` handler, say), and the last block with the right number is the one
+    read. The effect is nothing a profile could not do by setting the variables itself, but
+    the attackers should try it, and a block before the real one, and two blocks.
+  - Two places the capture differs from the tab's own PowerShell, which the switch works
+    around: (1) a profile that returns early when it runs non-interactively (a speed guard
+    that looks for `-NonInteractive` on its command line) gives a difference of 0, where the
+    interactive tab would have had its setup; (2) a profile that builds a value from `$HOME`
+    or `$env:USERPROFILE` sees the real home in the capture, where an account's tab would
+    have seen the account's home (the app's own names still win over the profile's, so the
+    account's `USERPROFILE` and `HOME` are never replaced; only a value the profile derived
+    from them differs).
