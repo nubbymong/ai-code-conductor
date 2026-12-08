@@ -444,6 +444,30 @@ describe('the renderer\'s signals (#555, D12 to D14)', () => {
     expect(seconds * runsOf('animation', anim)).toBeLessThanOrEqual(11)
   })
 
+  it('the pending meter fades onto its rest glow when its sweeps end, never a cut', () => {
+    const anim = ownRule(styles, '.statusline-pending-track::after').get('animation') ?? ''
+    const parts = anim.split(',').map((p) => p.trim())
+    expect(parts, anim).toHaveLength(2)
+    const times = (part: string): number[] => [...part.matchAll(/(\d+(?:\.\d+)?)(ms|s)\b/g)].map((m) => Number(m[1]) / (m[2] === 'ms' ? 1000 : 1))
+    const [sweep, settle] = parts
+    const sweepEnds = times(sweep)[0] * runsOf('animation', sweep)
+    const [settleFor, settleDelay] = times(settle)
+    // It starts as the sweeps end, runs once and briefly, and fills nothing.
+    expect(settleDelay).toBeCloseTo(sweepEnds, 3)
+    expect(runsOf('animation', settle)).toBe(1)
+    expect(settleFor).toBeGreaterThan(0)
+    expect(settleFor).toBeLessThanOrEqual(0.4)
+    expect(settle).not.toMatch(/\b(forwards|both|backwards)\b/)
+    // From no glow onto the overlay's own style: its last frame is the rest.
+    const name = settle.split(/\s+/)[0]
+    const frames = readSheet('styles.css', styles).keyframes.get(name) ?? ''
+    expect(frames, name).not.toBe('')
+    expect(frameAt(frames, '0%').get('opacity')).toBe('0')
+    const last = frameAt(frames, '100%').get('opacity')
+    if (last !== undefined) expect(last).toBe(ownRule(styles, '.statusline-pending-track::after').get('opacity'))
+    expect(frameAt(frames, '0%').has('transform')).toBe(false)
+  })
+
   it('every asking signal runs 6 seconds at most (D58)', () => {
     for (const sel of Object.keys(ASKING_SIGNALS)) {
       const anim = ownRule(sheetOf(sel), sel).get('animation') ?? ''

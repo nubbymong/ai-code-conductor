@@ -598,11 +598,18 @@ input[type="range"] {
    overlay's own style, the faint glow across the whole track that reduced
    motion shows, so the sweep ends on it and holds it. The sweep is that glow
    squeezed to half its width and carried across: the squeeze and the move are
-   one transform, so no layout runs while it plays. It reports progress, so a
-   change of focus never starts it again (D58: not in the window rules). */
+   one transform, so no layout runs while it plays. When the last sweep ends
+   off the track, the glow fades in over 300ms (a second animation, delayed by
+   the sweeps' 9.6s, with no fill), so the rest state arrives gently and never
+   as a cut. It reports progress, so a change of focus never starts it again
+   (D58: not in the window rules). */
 @keyframes statusline-pending-sweep {
   0%   { transform: translateX(-75%) scaleX(0.5); opacity: 1; }
   100% { transform: translateX(75%) scaleX(0.5); opacity: 1; }
+}
+/* From no glow onto the overlay's own opacity (no `to`: the rest is its own). */
+@keyframes statusline-pending-settle {
+  from { opacity: 0; }
 }
 .statusline-pending-track {
   position: relative;
@@ -619,7 +626,7 @@ input[type="range"] {
     color-mix(in srgb, var(--text-muted) 45%, transparent),
     transparent
   );
-  animation: statusline-pending-sweep 1.6s ease-in-out 6;
+  animation: statusline-pending-sweep 1.6s ease-in-out 6, statusline-pending-settle 300ms ease-out 9.6s;
 }
 @media (prefers-reduced-motion: reduce) {
   .statusline-pending-track::after { animation: none; }
