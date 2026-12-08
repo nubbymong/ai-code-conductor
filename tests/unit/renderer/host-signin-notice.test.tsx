@@ -202,9 +202,9 @@ describe('the not-signed-in notice before a helper launch (frame 2)', () => {
   // 2.1.3-beta.32 (plan D41, planning #551): a machine is added by its
   // address, so it may have no saved config. With none that serves, the tab
   // starts from the machine's own record (its user, address and port, the
-  // user's keys). One that signs in with its saved password has none made:
-  // the notice says why, and opens no tab.
-  it('no saved SSH config reaches the machine: the tab starts from its record; one that signs in with its password says why, opens no tab', async () => {
+  // user's keys). Step L5.5: so does one that signs in with its saved
+  // password (main's askpass gives its ssh the password kept under its id).
+  it('no saved SSH config reaches the machine: the tab starts from its record', async () => {
     useConfigStore.setState({ configs: [] })
     await mount(<HostSignInNotice />)
     await push(refused('tab-1', 'not-signed-in'))
@@ -213,14 +213,21 @@ describe('the not-signed-in notice before a helper launch (frame 2)', () => {
     expect(useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)?.sshConfig).toMatchObject({ host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~' })
   })
 
-  it('no saved SSH config reaches a machine that signs in with its saved password: says why, opens no tab', async () => {
+  // 2.1.3-beta.32 step L5.5 (planning #551): a machine that signs in with
+  // its saved password has a sign-in config too: the tab starts from its
+  // record, carrying no password and naming no saved config; main's askpass
+  // gives its ssh the password kept under the machine's id.
+  it('no saved SSH config reaches a machine that signs in with its saved password: the tab starts from its record too, with no password in it', async () => {
     useConfigStore.setState({ configs: [] })
     useHostAccountsStore.getState().setMachines({ ...STATE, machines: [{ ...ROCKY, signIn: 'password' }] })
     await mount(<HostSignInNotice />)
     await push(refused('tab-1', 'not-signed-in'))
     await click(byTest('host-signin-here'))
-    expect(byTest('host-signin-problem')?.textContent).toMatch(/^No saved SSH config that the session helper can use reaches Rocky/)
-    expect(useSessionStore.getState().sessions.some((s) => s.remoteAccountSignIn)).toBe(false)
+    expect(byTest('host-signin-problem')).toBeNull()
+    const tab = useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)
+    expect(tab?.sshConfig).toMatchObject({ host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~' })
+    expect(tab?.sshConfig?.hasPassword).toBeUndefined()
+    expect(tab?.configId).toBeUndefined()
   })
 
   it('Use this account starts the tab on the other account (a new tab: a new conversation); Cancel starts nothing', async () => {
