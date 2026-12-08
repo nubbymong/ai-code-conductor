@@ -142,3 +142,36 @@ export function deleteCredential(configId: string): boolean {
   delete creds[configId]
   return saveAllCredentials(creds)
 }
+
+/**
+ * 2.1.3-beta.32 (plan D41, D56; planning #551): a machine's own password, for
+ * a machine added by Connect with Password. Kept in the same encrypted file
+ * under `machine:<its id>`, a key the renderer's credential door never takes
+ * (credential-key.ts: a colon is not in its shape), so only main reads,
+ * writes or removes it. The machine's address, user and port never change in
+ * its record, so the entry cannot be sent to another machine.
+ */
+const MACHINE_CREDENTIAL_DID_RE = /^[0-9a-f]{32}$/
+export function machineCredentialKey(did: string): string | null {
+  return MACHINE_CREDENTIAL_DID_RE.test(did) ? `machine:${did}` : null
+}
+
+/** Whether a machine's password can be kept now: encryption is available and the file reads. */
+export function machineCredentialStoreAvailable(): boolean {
+  try { return safeStorage.isEncryptionAvailable() && readCredentialsFile() !== null } catch { return false }
+}
+
+export function readMachineCredential(did: string): CredentialRead {
+  const key = machineCredentialKey(did)
+  return key ? readCredential(key) : { missing: true }
+}
+
+export function saveMachineCredential(did: string, password: string): boolean {
+  const key = machineCredentialKey(did)
+  return key !== null && password !== '' && saveCredential(key, password)
+}
+
+export function deleteMachineCredential(did: string): boolean {
+  const key = machineCredentialKey(did)
+  return key === null || deleteCredential(key)
+}
