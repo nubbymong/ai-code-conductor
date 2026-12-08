@@ -18,8 +18,9 @@ import { openSnapOverlays } from './overlay'
 import type { Picture } from './bmp'
 
 /** One press of the new Snap, with the app's own overlay (overlay.ts, ADR-030
- *  D4). `save` is today's cap and JPEG into the screenshots folder. */
-export function snapOnWindows(save: (picture: Picture) => string): Promise<SnapOutcome> {
+ *  D4). `keep` is today's cap, kept in memory (no file since 2.1.3-beta.32,
+ *  planning #554); it answers the picture's key. */
+export function snapOnWindows(keep: (picture: Picture) => string): Promise<SnapOutcome> {
   const parent = () => path.join(app.getPath('userData'), CAPTURE_PARENT)
   return snapWithHelper<NativeImage>({
     helperPath: () => snapHelperPath({
@@ -48,7 +49,7 @@ export function snapOnWindows(save: (picture: Picture) => string): Promise<SnapO
     })),
     toImage: (picture, scale) => nativeImage.createFromBitmap(picture.bgra, { width: picture.width, height: picture.height, scaleFactor: scale }),
     openOverlays: (displays) => openSnapOverlays(displays),
-    save,
+    keep,
     log: (line) => logInfo(line),
   })
 }

@@ -11,12 +11,13 @@
  *   3. the overlay is opened on every display with its picture, and answers a
  *      rectangle in DIP inside one display, that display whole, or nothing;
  *   4. the answer is cut from that display's picture at its physical pixels
- *      and saved by the caller (today's 1920 cap and JPEG).
+ *      and kept by the caller, in memory (today's 1920 cap; since
+ *      2.1.3-beta.32, planning #554, no file).
  *
  * Exit 3 (no desktop to capture: an SSH session, a service, a locked screen or
  * an elevation prompt) captures nothing. Anything else that goes wrong (exit
  * 1, 2 or 4, a start that fails, no answer in time, a line or a picture it
- * cannot read, a display it cannot match, an overlay that fails, a save that
+ * cannot read, a display it cannot match, an overlay that fails, a keep that
  * fails) hands the press to the previous Snap. Each press logs one line: the
  * engine, the helper's time, each display's size and scale, and what came of
  * it (a rectangle, the whole screen, cancelled, nothing, or why the previous
@@ -60,7 +61,7 @@ export type OverlayAnswer = { id: number; rect: Rect } | { id: number; whole: tr
 export type OpenOverlays<Img> = (displays: OverlayDisplay<Img>[]) => Promise<OverlayAnswer>
 
 export type SnapOutcome =
-  | { kind: 'saved'; file: string }
+  | { kind: 'kept'; key: string }
   | { kind: 'cancelled' }
   | { kind: 'no-desktop' }
   | { kind: 'previous'; why: string }
@@ -80,8 +81,9 @@ export interface SnapPorts<Img> {
   /** The picture as the overlay shows it, at the display's scale. */
   toImage: (picture: Picture, scale: number) => Img
   openOverlays: OpenOverlays<Img>
-  /** Save the answer (today's cap and JPEG); returns its file. */
-  save: (picture: Picture) => string
+  /** Keep the answer in memory (today's cap); returns its key, which names
+   *  no file. */
+  keep: (picture: Picture) => string
   log: (line: string) => void
 }
 
@@ -191,12 +193,12 @@ export async function snapWithHelper<Img>(p: SnapPorts<Img>): Promise<SnapOutcom
     } else {
       return previous('an answer from the overlay it cannot read')
     }
-    let file: string
-    try { file = p.save(cut) } catch (err) {
-      return previous(`the picture could not be saved (${err instanceof Error ? err.name : 'error'})`)
+    let key: string
+    try { key = p.keep(cut) } catch (err) {
+      return previous(`the picture could not be kept (${err instanceof Error ? err.name : 'error'})`)
     }
     p.log(`[snap] new engine: ${'rect' in answer ? 'a rectangle' : 'the whole screen'} of display ${chosen.i + 1}, ${cut.width}x${cut.height}${ran}`)
-    return { kind: 'saved', file }
+    return { kind: 'kept', key }
   } catch (err) {
     return previous(`an error (${err instanceof Error ? err.name : 'error'})`)
   } finally {

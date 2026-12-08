@@ -773,7 +773,6 @@ export interface ElectronAPI {
     captureRectangle: (sessionId: string) => Promise<SnapPasteAnswer | { notCaptured: 'no-desktop' } | null>
     captureWindow: (sourceId: string, sessionId: string) => Promise<SnapPasteAnswer | null>
     listWindows: () => Promise<Array<{ id: string; name: string; thumbnail: string }>>
-    cleanup: (maxAgeDays: number) => Promise<number>
   }
   /** 2.1.3-beta.32 (plan D17, D18; planning #554): the pictures folder the app kept before this beta. */
   pictures: {

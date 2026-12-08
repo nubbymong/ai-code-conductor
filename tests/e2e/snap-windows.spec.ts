@@ -392,7 +392,7 @@ function runHelper(args: string[]): Promise<{ code: number; stdout: string; stde
 
 const magicButtons = (dataDir: string) => path.join(dataDir, 'resources', 'CONFIG', 'magic-buttons.json')
 const chooseSnap = (dataDir: string, engine: 'new' | 'previous') =>
-  fs.writeFileSync(magicButtons(dataDir), JSON.stringify({ autoDeleteDays: null, snapEngineWindows: engine }, null, 2))
+  fs.writeFileSync(magicButtons(dataDir), JSON.stringify({ snapEngineWindows: engine }, null, 2))
 
 /** The screenshots folder (getResourcesDirectory()/screenshots) and its JPEGs. */
 const shotsDir = () => path.join(ctx!.dataDir, 'resources', 'screenshots')
@@ -980,6 +980,8 @@ test.describe('Snap on Windows', () => {
       env: (dataDir) => ({
         PATH: pathWith(installStandInClaude(standInDir(dataDir))),
         CCC_E2E_SNAP_HELPER: HELPER,
+        // 2.1.3-beta.32 (planning #554): a Snap writes no file; this CI test switch has it also write the one these checks read.
+        CCC_E2E_SNAP_FILE: '1',
         ...coldPowerShellEnv(dataDir),
       }),
     })
@@ -1157,7 +1159,7 @@ test.describe('Snap on Windows', () => {
   test('D5 DEFAULT: with no choice saved, a press uses the new Snap', async () => {
     test.setTimeout(PRESS_TEST_MS)
     const { dataDir } = ctx!
-    fs.writeFileSync(magicButtons(dataDir), JSON.stringify({ autoDeleteDays: null }, null, 2))
+    fs.writeFileSync(magicButtons(dataDir), JSON.stringify({}, null, 2))
     try {
       const before = jpegs()
       const { overlay, from } = await pressNew()
@@ -1531,6 +1533,8 @@ test.describe('Snap into a Codex tab on Windows while Codex shows its warning co
         // "Sign-in already on this computer": an empty folder of the spec's.
         CODEX_HOME: (() => { const d = path.join(dataDir, 'codex-home'); fs.mkdirSync(d, { recursive: true }); return d })(),
         CCC_E2E_SNAP_HELPER: HELPER,
+        // 2.1.3-beta.32 (planning #554): a Snap writes no file; this CI test switch has it also write the one these checks read.
+        CCC_E2E_SNAP_FILE: '1',
         ...DEAD_PROXY,
         ...coldPowerShellEnv(dataDir),
       }),
@@ -1874,6 +1878,8 @@ async function launchCodexPasteApp(name: string): Promise<{ port: number; standI
       PATH: [CODEX_PREFIX, ...pathWithoutCodex(process.env.PATH ?? '')].join(path.delimiter),
       CODEX_HOME: (() => { const d = path.join(dataDir, 'codex-home'); fs.mkdirSync(d, { recursive: true }); return d })(),
       CCC_E2E_SNAP_HELPER: HELPER,
+      // 2.1.3-beta.32 (planning #554): a Snap writes no file; this CI test switch has it also write the one these checks read.
+      CCC_E2E_SNAP_FILE: '1',
       ...DEAD_PROXY,
       ...coldPowerShellEnv(dataDir),
     }),
@@ -1947,6 +1953,8 @@ async function launchClaudePasteApp(name: string): Promise<{ standIn: StandIn; p
       DISABLE_ERROR_REPORTING: '1',
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
       CCC_E2E_SNAP_HELPER: HELPER,
+      // 2.1.3-beta.32 (planning #554): a Snap writes no file; this CI test switch has it also write the one these checks read.
+      CCC_E2E_SNAP_FILE: '1',
       ...DEAD_PROXY,
       // No coldPowerShellEnv: the runner's own, warmed cache (see the header).
     }),

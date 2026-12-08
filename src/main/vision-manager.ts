@@ -22,7 +22,6 @@ import * as path from 'path'
 import * as os from 'os'
 import { spawn, execFile } from 'child_process'
 import { app, BrowserWindow, nativeImage } from 'electron'
-import { getResourcesDirectory } from './ipc/setup-handlers'
 import { logInfo, logError } from './debug-logger'
 import { getConductorMcpPort } from './conductor-mcp-server'
 import { getBrowserPaths } from './browser-paths'
@@ -63,7 +62,9 @@ export interface VisionResult {
   ok: boolean
   data?: any
   error?: string
-  path?: string
+  /** `screenshot`'s picture, held in memory and never written to a file
+   *  (2.1.3-beta.32, planning #554): its JPEG bytes as base64. */
+  image?: { base64: string; mimeType: 'image/jpeg' }
 }
 
 // === Singleton state ===
@@ -387,11 +388,12 @@ export class VisionManager {
         }
 
         case 'screenshot': {
+          // 2.1.3-beta.32 (planning #554): the picture is returned from
+          // memory and written nowhere. Until this beta each one was saved in
+          // the shared screenshots folder and kept for good, and the tool read
+          // it back from there. A session that wants a copy asks for one
+          // (vision_screenshot's saveTo, src/main/picture-save.ts).
           const { data } = await client.Page.captureScreenshot({ format: 'jpeg', quality: 75 })
-          const screenshotsDir = path.join(getResourcesDirectory(), 'screenshots')
-          if (!fs.existsSync(screenshotsDir)) fs.mkdirSync(screenshotsDir, { recursive: true })
-          const filename = `vision-${Date.now()}.jpg`
-          const filePath = path.join(screenshotsDir, filename)
           const MAX_WIDTH = 1280
           const rawBuffer = Buffer.from(data, 'base64')
           const img = nativeImage.createFromBuffer(rawBuffer)
@@ -399,12 +401,10 @@ export class VisionManager {
           if (size.width > MAX_WIDTH) {
             const scale = MAX_WIDTH / size.width
             const resized = img.resize({ width: MAX_WIDTH, height: Math.round(size.height * scale) })
-            fs.writeFileSync(filePath, resized.toJPEG(75))
             logInfo(`[vision] Screenshot downscaled ${size.width}x${size.height} -> ${MAX_WIDTH}x${Math.round(size.height * scale)}`)
-          } else {
-            fs.writeFileSync(filePath, rawBuffer)
+            return { ok: true, image: { base64: resized.toJPEG(75).toString('base64'), mimeType: 'image/jpeg' } }
           }
-          return { ok: true, path: filePath }
+          return { ok: true, image: { base64: rawBuffer.toString('base64'), mimeType: 'image/jpeg' } }
         }
 
         case 'navigate': {

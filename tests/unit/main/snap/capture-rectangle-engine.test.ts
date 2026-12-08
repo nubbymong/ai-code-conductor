@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 /**
  * captureRectangle with the new Snap (plan 2.1.3-beta.16 A1,
- * aicc_planning#401): the new engine runs first; a picture it saved is the
- * answer; Escape and exit 3 answer nothing; anything it hands on (or a throw)
+ * aicc_planning#401): the new engine runs first; the key of a picture it kept
+ * (in memory, since 2.1.3-beta.32) is the answer; Escape and exit 3 answer nothing; anything it hands on (or a throw)
  * starts the previous Snap, electron-screenshots, for that same press. The
  * package is a stand-in that counts its starts and answers Cancel.
  * Not checked here: the engine's own steps (engine.test.ts).
@@ -33,7 +33,6 @@ vi.mock('electron-screenshots', () => ({
   },
 }))
 vi.mock('../../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => '/mock/resources' }))
-vi.mock('../../../../src/main/clipboard-file', () => ({ isReapableImageFile: () => false }))
 vi.mock('../../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: (l: string) => { lib.warns.push(l) }, logError: vi.fn() }))
 
 const { captureRectangle } = await import('../../../../src/main/screenshot-capture')
@@ -54,9 +53,9 @@ beforeEach(() => {
 })
 
 describe('captureRectangle with the new Snap', () => {
-  it('a picture the new Snap saved is the answer, and the package never starts', async () => {
-    const e = engine({ kind: 'saved', file: '/mock/resources/screenshots/screenshot-1.jpg' })
-    expect(await captureRectangle(win, windows, e)).toBe('/mock/resources/screenshots/screenshot-1.jpg')
+  it('the key of a picture the new Snap kept is the answer, and the package never starts', async () => {
+    const e = engine({ kind: 'kept', key: 'snap-key-1' })
+    expect(await captureRectangle(win, windows, e)).toBe('snap-key-1')
     expect(e).toHaveBeenCalledTimes(1)
     expect(lib.startCalls).toBe(0)
   })
