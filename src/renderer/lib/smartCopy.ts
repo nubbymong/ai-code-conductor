@@ -16,9 +16,10 @@
  *     before it, inside the CLI's wrap width (the terminal's width less its
  *     right margin). That is the next row's first word; for a CLI that breaks
  *     after a mark (F15: the second CLI), its first piece, up to and including
- *     its first mark after a letter or a digit. After a space it needed one
- *     cell more; right after a mark (a row that ends in a mark after a letter
- *     or a digit, and a next row that starts with one) none;
+ *     the first mark it can cut after (below, at NO_CUT_AFTER_SLASH). After a
+ *     space it needed one cell more; right after a mark (a row that ends in a
+ *     mark the CLI can cut after, and a next row whose first character that
+ *     cut can go on with) none;
  *  2. the next row starts with the CLI's continuation indent: exactly that
  *     many spaces, then a character.
  * The indent is dropped. A space goes between the two unless the CLI broke
@@ -41,14 +42,16 @@
  *    code block at 80 columns is that case (its `-AutoSize` row ends at column
  *    76, and `Write-Output` starts its second line);
  *  - for a CLI that breaks after a mark, a break at the space after a word
- *    that ends in a mark (`src/ dest/`) draws the same rows as a cut after the
- *    mark inside one word: it joins with no space;
+ *    that ends in a mark (`src/ dest/`, `./ dist`) draws the same rows as a
+ *    cut after the mark inside one word: it joins with no space;
  *  - a word exactly as long as a row has room for, filling a row from the
  *    indent, draws the same rows as a longer word cut at the width: the next
  *    row's first word joins it with no space.
  *
  * "Copy one line" (`oneLine`) is the user's own choice: every selected line
- * trimmed, joined with single spaces, whatever the table says.
+ * trimmed, joined with single spaces, whatever the table says. "Copy as
+ * shown" (`copySelectionAsShown`) is the other: xterm's own text, as every
+ * copy was before smart copy, for what the screen cannot tell.
  */
 
 /** How one CLI breaks a long line of its own (fact F15). */
@@ -70,9 +73,20 @@ export const CLAUDE_CODE_WRAP: TuiWrap = Object.freeze({ margin: 0, indent: 2, b
  *  row after its `-` at column 11. */
 export const SECOND_CLI_WRAP: TuiWrap = Object.freeze({ margin: 0, indent: 2, breaksAfterMark: true })
 
-/** The marks F15 saw the second CLI break after. */
-const MARKS: ReadonlySet<string> = new Set(['-', '/'])
+/*
+ * Where the second CLI cuts inside a word. F15 saw it cut after `-` and `/`;
+ * the rule is its line breaker's. Its pinned version wraps with textwrap
+ * 0.16.2: first fit, the Unicode line-break rules (UAX #14, textwrap's default
+ * word separator) and the hyphen splitter. textwrap drops UAX #14's breaks
+ * after `-` and splits at a `-` only between two letters or digits. A break
+ * after `/` (UAX #14's class SY) does not depend on what comes before it, a
+ * space included (LB13 forbids a break between a space and `/`, so a row can
+ * end in ` /` only after a cut, or at a space after it). It is blocked only
+ * before a digit (LB25, SY x NU), before `. , : ; ! ? ) ] }` and `/` (LB13),
+ * before a quote (LB19), and before `-` or `|` (LB21).
+ */
 const WORD_CHAR = /[\p{L}\p{N}]/u
+const NO_CUT_AFTER_SLASH = /[\p{Nd}.,:;!?)\]}\/"'\p{Pi}\p{Pf}|-]/u
 /** What a CLI draws rather than writes: box drawing and block elements (a
  *  rule, a prompt's box, a table's borders) and Claude Code's tool-result
  *  corner. Never a line's text, so never joined. */
@@ -100,19 +114,19 @@ interface Measure {
   /** Cells of the row's first word, after the indent. */
   readonly first: number
   /** Cells of the row's first piece: its first word up to and including the
-   *  first mark after a letter or a digit. */
+   *  first mark the CLI can cut after (`cutAt`). */
   readonly firstPiece: number
   /** Cells of the row's last word. */
   readonly last: number
   /** Cells of the row's last piece: its last word from just after the last
-   *  mark after a letter or a digit that is not the row's last cell. */
+   *  mark the CLI can cut after, inside the row. */
   readonly lastPiece: number
-  /** The row ends in a mark right after a letter or a digit: where a CLI that
-   *  breaks after a mark cuts a word. */
-  readonly endsInMark: boolean
-  /** The row's first character after the indent is a letter or a digit:
-   *  where a cut after a mark goes on. */
-  readonly startsWithWord: boolean
+  /** The row's last character, when it is a mark the CLI can cut after as far
+   *  as the row shows (`markEnds`): whether it did depends on the next row's
+   *  first character (`goesOn`). */
+  readonly lastMark: string | undefined
+  /** The row's first character after the indent. */
+  readonly firstChar: string | undefined
   /** The row's last character, or its first, is drawing. */
   readonly drawnEnd: boolean
   readonly drawnStart: boolean
@@ -125,9 +139,31 @@ function charBefore(cells: readonly string[], i: number): string | undefined {
   return j >= 0 ? cells[j] : undefined
 }
 
-/** Cell `i` is a mark right after a letter or a digit. */
-function markAt(cells: readonly string[], i: number): boolean {
-  return MARKS.has(cells[i]) && WORD_CHAR.test(charBefore(cells, i) ?? ' ')
+/** The character after cell `i`. */
+function charAfter(cells: readonly string[], i: number): string | undefined {
+  let j = i + 1
+  while (j < cells.length && cells[j] === '') j++
+  return j < cells.length ? cells[j] : undefined
+}
+
+/** Cell `i` is a mark the second CLI can cut after, as far as what comes
+ *  before it says: `-` right after a letter or a digit, `/` after anything. */
+function markEnds(cells: readonly string[], i: number): boolean {
+  if (cells[i] === '/') return true
+  return cells[i] === '-' && WORD_CHAR.test(charBefore(cells, i) ?? ' ')
+}
+
+/** A cut after `mark` can go on with `next`: for `-`, a letter or a digit;
+ *  for `/`, any character but a space and those UAX #14 keeps on the row. */
+function goesOn(mark: string, next: string | undefined): boolean {
+  if (next === undefined || next === ' ' || next === '') return false
+  return mark === '-' ? WORD_CHAR.test(next) : !NO_CUT_AFTER_SLASH.test(next)
+}
+
+/** The second CLI can cut right after cell `i`, the cell after it in the
+ *  same row: one test for the first piece, the last piece and the join. */
+function cutAt(cells: readonly string[], i: number): boolean {
+  return markEnds(cells, i) && goesOn(cells[i], charAfter(cells, i))
 }
 
 function measure(cells: readonly string[]): Measure {
@@ -140,20 +176,20 @@ function measure(cells: readonly string[]): Measure {
   let firstPiece = 0
   while (firstPiece < first) {
     firstPiece++
-    if (markAt(cells, indent + firstPiece - 1)) break
+    if (cutAt(cells, indent + firstPiece - 1)) break
   }
   let last = 0
   while (end - last > indent && cells[end - last - 1] !== ' ') last++
   let lastPiece = 0
-  while (lastPiece < last && !(lastPiece > 0 && markAt(cells, end - lastPiece - 1))) lastPiece++
+  while (lastPiece < last && !(lastPiece > 0 && cutAt(cells, end - lastPiece - 1))) lastPiece++
   const lastChar = end === 0 ? undefined : cells[end - 1] === '' ? charBefore(cells, end - 1) : cells[end - 1]
-  const firstChar = cells[indent]
+  const firstChar = end === 0 ? undefined : cells[indent]
   return {
     end, indent, first, firstPiece, last, lastPiece,
-    endsInMark: end > 0 && markAt(cells, end - 1),
-    startsWithWord: end > 0 && WORD_CHAR.test(firstChar),
+    lastMark: end > 0 && markEnds(cells, end - 1) ? cells[end - 1] : undefined,
+    firstChar,
     drawnEnd: lastChar !== undefined && DRAWING.test(lastChar),
-    drawnStart: end > 0 && DRAWING.test(firstChar),
+    drawnStart: firstChar !== undefined && DRAWING.test(firstChar),
   }
 }
 
@@ -172,7 +208,7 @@ function joinOf(prev: Measure, next: Measure, wrapWidth: number, wrap: TuiWrap):
   const last = wrap.breaksAfterMark ? prev.lastPiece : prev.last
   // Condition 1 for a cut right after a mark: the piece could not have fitted
   // with no space before it.
-  if (wrap.breaksAfterMark && prev.endsInMark && next.startsWithWord && prev.end + first > wrapWidth) return 'tight'
+  if (wrap.breaksAfterMark && prev.lastMark !== undefined && goesOn(prev.lastMark, next.firstChar) && prev.end + first > wrapWidth) return 'tight'
   // Condition 1 for a break at a space: not with the space either.
   if (prev.end + 1 + first <= wrapWidth) return null
   // A word is cut at the width only when it is longer than a row has room
@@ -290,4 +326,10 @@ export function copySelection(term: CopyTerminal, wrap: TuiWrap | undefined): st
 /** "Copy one line" from the terminal's selection. */
 export function copySelectionOneLine(term: Pick<CopyTerminal, 'getSelection'>): string {
   return oneLine(term.getSelection())
+}
+
+/** "Copy as shown": the terminal's selection exactly as xterm copies it, its
+ *  rows and its line break, as every copy path did before smart copy. */
+export function copySelectionAsShown(term: Pick<CopyTerminal, 'getSelection'>): string {
+  return term.getSelection()
 }

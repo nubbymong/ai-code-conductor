@@ -73,7 +73,7 @@ import { useCursorLayerVisibility } from '../hooks/useCursorLayerVisibility'
 import { noteActivityGrace } from '../stores/activeStore'
 import type { ProviderId, CodexOptions, TerminalOptions } from '../../shared/types'
 import { spawnRefusalOf, refusedTabText, DEFAULT_PROVIDER_ID } from '../../shared/providers'
-import { copySelection, copySelectionOneLine, CLAUDE_CODE_WRAP, SECOND_CLI_WRAP, type TuiWrap } from '../lib/smartCopy'
+import { copySelection, copySelectionOneLine, copySelectionAsShown, CLAUDE_CODE_WRAP, SECOND_CLI_WRAP, type TuiWrap } from '../lib/smartCopy'
 import { parentOfPartnerPtyId } from '../../shared/multi-spawn-rule'
 import { SSH_THROUGH_HELPER } from '../../shared/remote-machines'
 import { reportImagePaste, terminalTakesImagePaste } from '../utils/imagePaste'
@@ -894,6 +894,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // 1 (off) in dark mode, where Claude's colours already contrast well, so
         // dark rendering is unchanged. Kept in lockstep on theme flips below.
         minimumContrastRatio: document.documentElement.getAttribute('data-theme') === 'light' ? 4.5 : 1,
+        // macOS: Option+drag selects over a program tracking the mouse, as
+        // Shift+drag does elsewhere (TerminalContextMenu names the key).
+        macOptionClickForcesSelection: true,
       })
       // aicc_planning#394: a local Codex session runs on the console host the
       // app ships (main's bundled-conpty.ts), not the one built into Windows.
@@ -2376,8 +2379,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     setCtxMenu(null)
     terminalRef.current?.focus()
   }
-  // Copy (smart, D53) and "Copy one line" differ only in how they read the
-  // selection.
+  // Copy (smart, D53), "Copy one line" and "Copy as shown" differ only in how
+  // they read the selection.
   const ctxMenuCopyWith = async (read: (term: Terminal) => string) => {
     const t = terminalRef.current
     const sel = t ? read(t) : ''
@@ -2397,6 +2400,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   }
   const ctxMenuCopy = () => ctxMenuCopyWith((t) => copySelection(t, copyWrapOf(shellOnly, provider)))
   const ctxMenuCopyOneLine = () => ctxMenuCopyWith(copySelectionOneLine)
+  // xterm's own text, for what smart copy cannot tell apart; only where smart
+  // copy joins rows (a Terminal only tab already copies as shown).
+  const ctxMenuCopyAsShown = copyWrapOf(shellOnly, provider) ? () => ctxMenuCopyWith(copySelectionAsShown) : undefined
   const ctxMenuPaste = async () => {
     setCtxMenu(null)
     const text = await readClipboardText()
@@ -2489,6 +2495,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           onCopyLink={ctxMenuCopyLink}
           onCopy={ctxMenuCopy}
           onCopyOneLine={ctxMenuCopyOneLine}
+          onCopyAsShown={ctxMenuCopyAsShown}
           onPaste={ctxMenuPaste}
           onRepaint={() => {
             requestResync(sessionId)

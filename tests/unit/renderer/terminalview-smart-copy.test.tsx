@@ -10,7 +10,8 @@
  *
  * The three paths: the copy shortcut (terminalKeybindings' getSelection), a
  * right-click with a selection, and the menu's Copy. A tab that runs no CLI
- * (Terminal only) hands no row.
+ * (Terminal only) hands no row. "Copy as shown" (xterm's own text) is offered
+ * only in a tab with a row, and copies exactly what the stand-in xterm holds.
  */
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -274,6 +275,11 @@ describe('TerminalView: every copy path copies through smart copy with the tab\'
     ['a Terminal only tab: no row, xterm\'s own text', { shellOnly: true }, 'none'],
   ]
 
+  it('xterm is told to force a selection with Option on macOS, as Shift does elsewhere (the menu names the key)', async () => {
+    const term = await mount({ provider: DEFAULT_PROVIDER_ID })
+    expect(term.options.macOptionClickForcesSelection).toBe(true)
+  })
+
   it('there is one provider besides the default one: the second CLI\'s, whose tab is tried below', () => {
     expect(SECOND_PROVIDER).toBeTypeOf('string')
     expect(PROVIDER_IDS).toHaveLength(2)
@@ -310,6 +316,22 @@ describe('TerminalView: every copy path copies through smart copy with the tab\'
       await act(async () => { await H.seen.menu.onCopyOneLine() })
       expect(written).toEqual([`smart[${row}]:SEL`, 'one-line:SEL'])
       expect(term.cleared).toBeGreaterThanOrEqual(2)
+    })
+
+    // "Copy as shown": xterm's own text, only in a tab smart copy joins rows
+    // in (a Terminal only tab already copies as shown).
+    it(`${name}: the menu's Copy as shown${row === 'none' ? ' is not offered' : ' copies xterm\'s own text'}`, async () => {
+      const term = await mount(props)
+      await rightClick(term)
+      expect(H.seen.menu).not.toBeNull()
+      if (row === 'none') {
+        expect(H.seen.menu.onCopyAsShown).toBeUndefined()
+        return
+      }
+      H.state.selection = 'SEL'
+      await act(async () => { await H.seen.menu.onCopyAsShown() })
+      expect(written).toEqual(['SEL'])
+      expect(term.cleared).toBe(1)
     })
   }
 })

@@ -21,6 +21,9 @@ interface Props {
   /** Plan 2.1.3-beta.32 D53 (planning #563): "Copy one line", every selected
    *  line joined with single spaces, for a copy smart copy gets wrong. */
   onCopyOneLine?: () => void
+  /** "Copy as shown", xterm's own text as copy gave it before smart copy;
+   *  given only in a tab smart copy joins rows in. */
+  onCopyAsShown?: () => void
   onPaste: () => void
   /** Repaint + geometry re-sync (#503) — the rescue for a pane something wrote
    *  over (an ssh host-key prompt, a console-attached tool). */
@@ -28,9 +31,13 @@ interface Props {
   onClose: () => void
 }
 
-export default function TerminalContextMenu({ x, y, hasSelection, linkUri, onCopyLink, onCopy, onCopyOneLine, onPaste, onRepaint, onClose }: Props) {
+export default function TerminalContextMenu({ x, y, hasSelection, linkUri, onCopyLink, onCopy, onCopyOneLine, onCopyAsShown, onPaste, onRepaint, onClose }: Props) {
   const menuRef = useRef<HTMLDivElement>(null)
   useMenuOccludesNativePanes()
+  // The key that makes a drag select over a program tracking the mouse: xterm
+  // forces a selection with Shift, and on macOS with Option instead
+  // (TerminalView sets macOptionClickForcesSelection).
+  const forceKey = window.electronPlatform === 'darwin' ? 'Option' : 'Shift'
 
   // Clamp into the viewport after first paint (below-right of the pointer when
   // it fits; flipped/pinned otherwise). Rendered transparent until positioned.
@@ -107,16 +114,21 @@ export default function TerminalContextMenu({ x, y, hasSelection, linkUri, onCop
             <span>Copy one line</span>
           </button>
         )}
+        {onCopyAsShown && (
+          <button type="button" className={itemClass} onClick={onCopyAsShown} disabled={!hasSelection} data-testid="terminal-ctx-copy-as-shown">
+            <span>Copy as shown</span>
+          </button>
+        )}
         {/* #565: a state and the key, the sentence on hover. */}
         {!hasSelection && (
           <div
             className="flex items-center justify-between gap-6 px-3 pb-1.5 pt-0.5 text-[10px] leading-snug"
             style={{ color: 'var(--text-muted)' }}
-            title="Select text to copy. If the app is tracking the mouse (full-screen apps like Claude Code's login), hold Shift while dragging."
+            title={`Select text to copy. If the app is tracking the mouse (full-screen apps like Claude Code's login), hold ${forceKey} while dragging.`}
             data-testid="terminal-ctx-no-selection"
           >
             <span>Nothing selected</span>
-            <span>Shift+drag</span>
+            <span>{forceKey}+drag</span>
           </div>
         )}
         <button type="button" className={itemClass} onClick={onPaste}>

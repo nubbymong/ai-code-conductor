@@ -105,6 +105,62 @@ describe('TerminalContextMenu', () => {
     r.unmount()
   })
 
+  // "Copy as shown" (orchestrator's decision for #563, pending the owner's
+  // review): xterm's own text, right after "Copy one line", only with a
+  // selection, and only where TerminalView hands it a handler.
+  it('"Copy as shown" sits right after "Copy one line", fires only its own handler, and only with a selection', () => {
+    const onCopy = vi.fn()
+    const onCopyOneLine = vi.fn()
+    const onCopyAsShown = vi.fn()
+    const r = renderMenu({ hasSelection: true, onCopy, onCopyOneLine, onCopyAsShown })
+    const item = r.container.querySelector('[data-testid="terminal-ctx-copy-as-shown"]') as HTMLButtonElement
+    expect(item.textContent).toBe('Copy as shown')
+    const labels = Array.from(r.container.querySelectorAll('button')).map((b) => b.querySelector('span')?.textContent)
+    expect(labels.indexOf('Copy as shown')).toBe(labels.indexOf('Copy one line') + 1)
+    expect(item.disabled).toBe(false)
+    act(() => { item.click() })
+    expect(onCopyAsShown).toHaveBeenCalledTimes(1)
+    expect(onCopy).not.toHaveBeenCalled()
+    expect(onCopyOneLine).not.toHaveBeenCalled()
+    r.unmount()
+
+    const none = vi.fn()
+    const off = renderMenu({ hasSelection: false, onCopyOneLine: noop, onCopyAsShown: none })
+    const disabled = off.container.querySelector('[data-testid="terminal-ctx-copy-as-shown"]') as HTMLButtonElement
+    expect(disabled.disabled).toBe(true)
+    act(() => { disabled.click() })
+    expect(none).not.toHaveBeenCalled()
+    off.unmount()
+  })
+
+  it('shows no "Copy as shown" when no handler is given (a Terminal only tab)', () => {
+    const r = renderMenu({ hasSelection: true, onCopyOneLine: noop })
+    expect(r.container.textContent).not.toContain('Copy as shown')
+    r.unmount()
+  })
+
+  // xterm forces a selection over a program tracking the mouse with Shift,
+  // and on macOS with Option (TerminalView sets macOptionClickForcesSelection).
+  const platforms: Array<[string, string]> = [['win32', 'Shift'], ['linux', 'Shift'], ['darwin', 'Option']]
+  for (const [platform, key] of platforms) {
+    it(`with nothing selected, names ${key}+drag on ${platform}, the sentence on hover to match`, () => {
+      const w = window as unknown as { electronPlatform?: string }
+      const was = w.electronPlatform
+      w.electronPlatform = platform
+      try {
+        const r = renderMenu({ hasSelection: false })
+        const state = r.container.querySelector('[data-testid="terminal-ctx-no-selection"]') as HTMLElement
+        expect(Array.from(state.querySelectorAll('span')).map((s) => s.textContent)).toEqual(['Nothing selected', `${key}+drag`])
+        expect(state.title).toContain(`hold ${key} while dragging`)
+        expect(state.title).not.toContain(`hold ${key === 'Shift' ? 'Option' : 'Shift'}`)
+        r.unmount()
+      } finally {
+        if (was === undefined) delete w.electronPlatform
+        else w.electronPlatform = was
+      }
+    })
+  }
+
   it('fires onPaste only from an explicit Paste click', () => {
     const onPaste = vi.fn()
     const r = renderMenu({ onPaste })

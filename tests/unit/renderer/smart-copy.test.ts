@@ -24,7 +24,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { Terminal } from '@xterm/xterm'
 import {
-  smartCopy, oneLine, copySelection, copySelectionOneLine, selectedRows,
+  smartCopy, oneLine, copySelection, copySelectionOneLine, copySelectionAsShown, selectedRows,
   CLAUDE_CODE_WRAP, SECOND_CLI_WRAP, type CopyCell, type CopyRow, type CopyTerminal, type TuiWrap,
 } from '../../../src/renderer/lib/smartCopy'
 
@@ -281,6 +281,23 @@ describe('"Copy one line": every selected line, trimmed, joined with single spac
   })
 })
 
+describe('"Copy as shown": xterm\'s own text, as every copy was before smart copy', () => {
+  it('gives the 80-column code block as its four rows, where smart copy joins its two lines', async () => {
+    for (const [file, wrap] of [[CLAUDE_80, CLAUDE_CODE_WRAP], [SECOND_80, SECOND_CLI_WRAP]] as const) {
+      const r = await replay(file)
+      select(r, [16, 0], rowEnd(r, 19))
+      const shown = copySelectionAsShown(r.term)
+      expect(shown).toBe(r.screen.slice(16, 20).join('\n'))
+      expect(shown).toBe(r.term.getSelection())
+      expect(copySelection(r.term, wrap)).toBe(`  ${BLOCK} ${BLOCK_TWO}`)
+    }
+  })
+
+  it('keeps xterm\'s line break (\\r\\n on Windows)', () => {
+    expect(copySelectionAsShown({ getSelection: () => '  a\r\n  b' })).toBe('  a\r\n  b')
+  })
+})
+
 describe('D53\'s two conditions, each needed', () => {
   it('condition 1: a short row followed by a row at the indent whose first word would have fitted stays apart', () => {
     const rows = [row('  Or from the prompt: run the command below, then the second one.'), row('  next')]
@@ -379,7 +396,7 @@ describe('a cut after a mark needs condition 1 too (A14)', () => {
     expect(smartCopy([row(r2), row('  abc d')], 80, SECOND_CLI_WRAP)).toBe(`${r2}abc d`)
   })
 
-  it('a cut after a mark goes on with a letter or a digit: a next row that starts with another character was a break at a space', () => {
+  it('a cut after `/` never goes on with `.`: a next row that starts with one was a break at a space', () => {
     const r1 = `  ${'a'.repeat(71)} dist/`
     expect(r1).toHaveLength(79)
     expect(smartCopy([row(r1), row('  ./build && npm test')], 80, SECOND_CLI_WRAP)).toBe(`${r1} ./build && npm test`)
@@ -392,6 +409,84 @@ describe('a cut after a mark needs condition 1 too (A14)', () => {
     expect(smartCopy([row(r1), row(r2)], 80, SECOND_CLI_WRAP)).toBe(`${r1}\n${r2}`)
     // A CLI that moves whole words would not have fitted the 40 cells.
     expect(smartCopy([row(r1), row(r2)], 80, CLAUDE_CODE_WRAP)).toBe(`${r1} ${r2.slice(2)}`)
+  })
+})
+
+describe('the second CLI cuts after `/` as its line breaker does (UAX #14), whatever comes before the `/`', () => {
+  /** A row of `cells` cells ending in `tail`. At 79, no piece of two cells
+   *  or more fits after it, with a space or without; at 80, none at all. */
+  const filled = (tail: string, cells: number) => {
+    const r = `  ${'x'.repeat(cells - 3 - tail.length)} ${tail}`
+    expect(r).toHaveLength(cells)
+    return r
+  }
+  const at79 = (tail: string) => filled(tail, 79)
+
+  // Each was joined WITH a space before: `rm -rf ./ dist/cache` deletes the
+  // working folder.
+  const tight: Array<[string, string]> = [
+    ['rm -rf ./', 'dist/cache && echo ok'],
+    ['cp -r ../', 'build/out dist'],
+    ['rm -rf ~/', 'projects/old'],
+    ['ls node_modules/', '@types/node'],
+    ['ls src/', '__tests__/x'],
+    // UAX #14 never breaks between a space and `/` (LB13), so a row that
+    // ends in ` /` was cut after it: `rm -rf / tmp/cache` would delete `/`.
+    ['rm -rf /', 'tmp/cache'],
+  ]
+  for (const [tail, next] of tight) {
+    it(`"${tail}" then "${next}" join with no space where its piece could not have fitted`, () => {
+      const r1 = at79(tail)
+      expect(smartCopy([row(r1), row(`  ${next}`)], 80, SECOND_CLI_WRAP)).toBe(`${r1}${next}`)
+    })
+  }
+
+  it('the same cut stays two lines where the next piece would have fitted (`./` then `dist/`: 70 + 1 + 5)', () => {
+    const r1 = `  ${'x'.repeat(58)} rm -rf ./`
+    expect(r1).toHaveLength(70)
+    expect(smartCopy([row(r1), row('  dist/cache')], 80, SECOND_CLI_WRAP)).toBe(`${r1}\n  dist/cache`)
+  })
+
+  // The line breaker never cuts after `/` before a digit (LB25), before
+  // . , : ; ! ? ) ] } or `/` (LB13), before a quote (LB19), or before `-` or
+  // `|` (LB21); nor after `-` unless a letter or a digit follows. Each of
+  // these was a break at a space. Each row is filled to the width, so even a
+  // piece of one cell (`|`) could not have fitted after it.
+  const spaced: Array<[string, string]> = [
+    ['tail -f logs/', '2026/12/build.log'],
+    ['cp .env.example ./', '.env'],
+    ['cat out/', '| grep error'],
+    ['echo src/', '"done"'],
+    ['find ./', '-name x'],
+    ['git switch -c fix-', '(see notes)'],
+  ]
+  for (const [tail, next] of spaced) {
+    it(`"${tail}" then "${next}" join with a space`, () => {
+      const r1 = filled(tail, 80)
+      expect(smartCopy([row(r1), row(`  ${next}`)], 80, SECOND_CLI_WRAP)).toBe(`${r1} ${next}`)
+    })
+  }
+
+  it('condition 1 counts the piece up to the first `/` the CLI can cut after: a short row and `./build.sh`, whose `./` would have fitted, stay two lines', () => {
+    const r1 = `  ${'x'.repeat(64)} make all`
+    expect(r1).toHaveLength(75)
+    // 75 + 1 + 2 (`./`) fits; the whole word (10) would not have.
+    expect(smartCopy([row(r1), row('  ./build.sh --release')], 80, SECOND_CLI_WRAP)).toBe(`${r1}\n  ./build.sh --release`)
+  })
+
+  it('condition 1 counts the piece on past a `/` the CLI cannot cut after: `2026/12/` (8) did not fit after a row of 73', () => {
+    const r1 = `  ${'x'.repeat(63)} tail -f`
+    expect(r1).toHaveLength(73)
+    // 73 + 1 + 8 > 80: a wrap at the space. `2026/` alone (5) would have fitted.
+    expect(smartCopy([row(r1), row('  2026/12/build.log')], 80, SECOND_CLI_WRAP)).toBe(`${r1} 2026/12/build.log`)
+  })
+
+  it('the cut at the width counts the piece across the row\'s end with no cut before a digit: `aaa/2bbb` and `ccc` make one piece longer than a row', () => {
+    // The last word is 68 cells with no cut in it (`/` before `2`), the next
+    // row's first word 12: 80 cells, more than a row's 78. Cut at the width.
+    const r1 = `  ${'x'.repeat(9)} ${'a'.repeat(30)}/2${'b'.repeat(36)}`
+    expect(r1).toHaveLength(80)
+    expect(smartCopy([row(r1), row('  cccccccccccc rest')], 80, SECOND_CLI_WRAP)).toBe(`${r1}cccccccccccc rest`)
   })
 })
 
