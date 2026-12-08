@@ -39,6 +39,7 @@ import { Dot, PageToast, type Toast } from './machines/parts'
 import { useRemoteMachines, type RemoteResult } from './machines/useRemoteMachines'
 import { useThisComputer, type LocalResult } from './machines/useThisComputer'
 import { useLocalSignIns } from './machines/useLocalSignIns'
+import type { MachineFocus } from './machines/useMachineFocus'
 import { ENDED, MACHINES_PAGE_WORDS as W, machinesScopeText, tabsOpenText } from './machines/words'
 import { useSessionStore, type Session } from '../stores/sessionStore'
 import { useConfigStore } from '../stores/configStore'
@@ -94,7 +95,14 @@ function liveTab(s: Session): boolean {
   return !s.ptyExited && !s.transient && !s.remoteAccountSignIn
 }
 
-export default function MachinesPage({ active = true }: { active?: boolean }) {
+export default function MachinesPage({ active = true, focusMachine }: {
+  active?: boolean
+  /** Show one machine's bar (the Accounts page's Machines row): its card
+   *  selected and its bar open, as a press on the card does; null is This
+   *  computer, a machine the page does not hold opens nothing. Each request
+   *  is acted on once (its `seq`), as soon as the list is read. */
+  focusMachine?: MachineFocus
+}) {
   const local = useThisComputer(active)
   const remote = useRemoteMachines(active)
   const ledger = useLedgerAccounts()
@@ -298,6 +306,21 @@ export default function MachinesPage({ active = true }: { active?: boolean }) {
     setAccountsOpen(accounts)
   }
   const closeBar = () => setBar(null)
+
+  const focused = useRef<number | null>(null)
+  useEffect(() => {
+    if (!focusMachine || focused.current === focusMachine.seq) return
+    const { did } = focusMachine
+    if (did !== null) {
+      // The list is still being read: wait for it, so a machine not held is told from one not loaded yet.
+      if (!state && remote.door && !remote.readFailed) return
+      focused.current = focusMachine.seq
+      if (machines.some((m) => m.did === did)) openBar({ kind: 'remote', did })
+      return
+    }
+    focused.current = focusMachine.seq
+    openBar({ kind: 'this' })
+  }, [focusMachine, state, remote.door, remote.readFailed])
 
   async function onCheck(did: string) {
     say(await remote.check(did), MACHINE_WORDS.done.check)

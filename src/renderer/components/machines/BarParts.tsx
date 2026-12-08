@@ -6,7 +6,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { MACHINE_ACTIONS } from '../../../shared/machine-reason-words'
 import { RightBarSection } from '../RightBar'
-import type { AccountRow, RunningRow } from './model'
+import { signedInRows, type AccountRow, type RunningRow } from './model'
 import { MachineMenu, type MachineMenuItem } from './MachineMenu'
 import { Chip, HarnessMark, InUsePill, MOTION, RowName, Tray, TrayRow } from './parts'
 import { MACHINES_PAGE_WORDS as W, inUseLabel, signedInCountText } from './words'
@@ -206,7 +206,7 @@ export function AccountsSection({ machine, rows, open, onToggle, onOpenAccounts,
             <path d="M3.5 1.5L7 5 3.5 8.5" />
           </svg>
           <span>{W.accounts}</span>
-          <span className="text-[11px] font-normal tabular-nums" style={{ color: 'var(--text-muted)' }} data-testid={`${testId}-count`}>{signedInCountText(rows.length)}</span>
+          <span className="text-[11px] font-normal tabular-nums" style={{ color: 'var(--text-muted)' }} data-testid={`${testId}-count`}>{signedInCountText(signedInRows(rows))}</span>
         </button>
         <span className="ml-auto flex">
           <MachineMenu items={[{ key: 'open-accounts', label: MACHINE_ACTIONS.openAccounts, onSelect: onOpenAccounts }]} label={`${W.accounts}: ${W.actions}`} testId={`${testId}-menu`} />
@@ -236,7 +236,7 @@ export function AccountsSection({ machine, rows, open, onToggle, onOpenAccounts,
                   <Chip colour={a.colour} />
                   <RowName text={a.name} testId={`${testId}-name`} />
                   {a.role && <span className="shrink-0 text-[11px] leading-[18px]" style={{ color: 'var(--text-muted)' }} data-testid={`${testId}-role`}>{a.role}</span>}
-                  <span className="ml-auto flex items-center gap-1.5 shrink-0" title={a.inUse > 0 ? undefined : W.signedIn} data-testid={`${testId}-end`}>
+                  <span className="ml-auto flex items-center gap-1.5 shrink-0" title={a.inUse > 0 || a.signedIn !== true ? undefined : W.signedIn} data-testid={`${testId}-end`}>
                     {a.inUse > 0 && <InUsePill n={a.inUse} label={inUseLabel(a.inUse)} testId={`${testId}-in-use`} />}
                   </span>
                   <MachineMenu items={items} label={`${a.name}: ${W.actions}`} testId={`${testId}-row-menu`} />

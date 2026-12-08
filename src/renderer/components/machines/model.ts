@@ -120,6 +120,11 @@ export interface AccountRow {
   inUse: number
   /** Sign out is offered (another machine only, D54's machines action). */
   signOut: boolean
+  /** Is it signed in there, as the page judged it: true, false (listed only
+   *  because a session there runs on it), or null where that is not known
+   *  (not read yet, or not readable). The bar counts every row but a false one
+   *  as signed in, and says "Signed in" only on a true one. */
+  signedIn: boolean | null
 }
 
 /** The accounts a machine lists (owner, 8 Dec 2026: only the accounts
@@ -149,6 +154,7 @@ export function remoteAccountRows(
       role: words.word !== null && state !== 'signed-in-here' ? words.word : null,
       inUse,
       signOut: words.action === 'sign-out',
+      signedIn: words.action === 'sign-out' ? true : state === 'not-read' ? null : false,
     })
   }
   return out
@@ -158,7 +164,9 @@ export function remoteAccountRows(
  *  or in use there): each account the app holds that is signed in here, or
  *  that a session here runs on, in the app's own order, with the sessions on
  *  each. One whose sign-in is not known (`signedIn` null: not read yet, or not
- *  readable) stays listed. No Sign out on This computer. */
+ *  readable) stays listed. Each row carries the sign-in it was judged on, so
+ *  the bar counts only the rows not known signed out. No Sign out on This
+ *  computer. */
 export function localAccountRows(
   held: ReadonlyArray<{ provider: ProviderId; id: string; name: string; colour?: string }>,
   inUseOf: (provider: ProviderId, id: string) => number,
@@ -167,7 +175,8 @@ export function localAccountRows(
   const out: AccountRow[] = []
   for (const a of held) {
     const inUse = inUseOf(a.provider, a.id)
-    if (inUse === 0 && signedIn(a.provider, a.id) === false) continue
+    const here = signedIn(a.provider, a.id)
+    if (inUse === 0 && here === false) continue
     out.push({
       key: `${a.provider}:${a.id}`,
       provider: a.provider,
@@ -178,9 +187,17 @@ export function localAccountRows(
       role: null,
       inUse,
       signOut: false,
+      signedIn: here,
     })
   }
   return out
+}
+
+/** The bar's "N signed in": every listed row but one known signed out (a
+ *  row listed only because a session there runs on it). An account not known
+ *  either way is counted, as it is listed. */
+export function signedInRows(rows: readonly Pick<AccountRow, 'signedIn'>[]): number {
+  return rows.filter((r) => r.signedIn !== false).length
 }
 
 /** A reading's time is not today (the bar then says how old it is). */
