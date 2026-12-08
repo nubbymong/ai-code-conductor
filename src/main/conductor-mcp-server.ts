@@ -51,7 +51,7 @@ import { registerCodexReviewTool, registerClaudeReviewTool, registerRemoteCodexR
 import { forgetRemoteReviewSession, remoteReviewTarget } from './remote-helper/review-sessions'
 import { getAccountsService } from './provider-accounts'
 import { registerCanvasTools } from './canvas-mcp-tool'
-import { canvasRootsForSession, canvasRootRefusalFor, getAgentCanvasStateForSession, getCanvasStateForSession, getLastCompletedCanvasStateForSession, getOwnCanvasStateById, renderVersion, reopenVersionForReview, resolveInsideCanvasRoot, setVersionVerdict } from './canvas/canvas-store'
+import { canvasRootCheck, canvasRootsForSession, canvasRootRefusalFor, getAgentCanvasStateForSession, getCanvasStateForSession, getLastCompletedCanvasStateForSession, getOwnCanvasStateById, renderVersion, reopenVersionForReview, resolveInsideCanvasRoot, setVersionVerdict } from './canvas/canvas-store'
 import { completeCanvasGuarded } from './canvas/canvas-completion'
 import { pullDecisions } from './canvas/decision-inbox'
 import {
@@ -66,6 +66,9 @@ import { requestCanvasSnapshot } from './canvas/canvas-snapshot-broker'
 import { readAttachmentChecked, readImageFileChecked } from './canvas/canvas-evidence'
 import { canvasConfigNameForSession } from './canvas/canvas-session-link'
 import { readCheckedFile } from './utils/safe-file-read'
+import { markPictureFetched } from './pictures-sweep'
+import { checkSaveTo, realSaveToDisk, writeSaveTo, type SaveToDisk, type SaveToSession } from './picture-save'
+import { allSessionMeta } from './session-registry'
 
 /** P7.7.10: Parse the `cccSessionId` query string from the SSE request URL.
  *  The per-session --mcp-config writer bakes the CCC session id into the
@@ -835,11 +838,87 @@ function visionUnavailable() {
 }
 
 /**
+ * 2.1.3-beta.32 (planning #554, plan D19, D20): what vision_screenshot's
+ * `saveTo` needs of main: the bound session as main knows it, the disk, and
+ * a PNG encoder. The app's real ones by default; a test hands fakes.
+ */
+export interface VisionSaveToDeps {
+  session(sessionId: string | null): Promise<SaveToSession>
+  disk: SaveToDisk
+  toPng(jpeg: Buffer): Promise<Buffer>
+}
+
+/** A session's own folders, as the Agent Canvas serves them: its project
+ *  folder and its live worktree (real paths). */
+function sessionFolders(sessionId: string): string[] {
+  const r = canvasRootsForSession(sessionId)
+  return [r.project, r.worktree].filter((f): f is string => typeof f === 'string' && f.length > 0)
+}
+
+/** The bound session as main knows it, for `saveTo`: where its CLI runs (the
+ *  paste module's own reading, src/main/ipc/paste-handlers.ts sessionWhere,
+ *  loaded at the call: it reaches the PTY manager, which loads this file),
+ *  its own folders, every other session's, and the temp folder. */
+async function realSaveToSession(sessionId: string | null): Promise<SaveToSession> {
+  if (!sessionId) return { sessionId: null, where: 'gone', ownFolders: [], otherFolders: [], tempFolder: null }
+  let where: SaveToSession['where'] = 'gone'
+  try {
+    const { sessionWhere } = await import('./ipc/paste-handlers')
+    const w = sessionWhere(sessionId)
+    where = w === 'local' ? 'local' : w === null ? 'gone' : 'remote'
+  } catch { where = 'gone' }
+  const otherFolders = allSessionMeta().map((m) => m.id).filter((id) => id !== sessionId).flatMap(sessionFolders)
+  let tempFolder: string | null = null
+  try { tempFolder = fs.realpathSync.native(os.tmpdir()) } catch { tempFolder = null }
+  return { sessionId, where, ownFolders: sessionFolders(sessionId), otherFolders, tempFolder }
+}
+
+const realVisionSaveToDeps = (): VisionSaveToDeps => ({
+  session: realSaveToSession,
+  disk: realSaveToDisk((sessionId, folder) => canvasRootCheck(sessionId, folder).refusal),
+  toPng: async (jpeg) => (await import('electron')).nativeImage.createFromBuffer(jpeg).toPNG(),
+})
+
+/**
+ * vision_screenshot's answer (2.1.3-beta.32, planning #554): the picture
+ * inline, from memory; nothing is kept. With `saveTo`, a copy is written
+ * where the bound session asked, if src/main/picture-save.ts's rule allows
+ * it, and a line after the picture names the file written, or says why it
+ * was not. A refused copy still returns the picture.
+ */
+export async function visionScreenshotResult(result: VisionResult, saveTo: unknown, boundSessionId: string | null, deps: VisionSaveToDeps = realVisionSaveToDeps()) {
+  if (!result.ok || !result.image || typeof result.image.base64 !== 'string' || result.image.base64.length === 0) {
+    return resultToMcpContent(result.ok ? { ok: false, error: 'The screenshot returned no picture.' } : result)
+  }
+  const picture = { type: 'image' as const, data: result.image.base64, mimeType: result.image.mimeType }
+  if (saveTo === undefined || saveTo === null || saveTo === '') return { content: [picture] }
+  let saved: { saved: string } | { saved: false; why: string }
+  try {
+    const checked = checkSaveTo(saveTo, await deps.session(boundSessionId), deps.disk)
+    if (!checked.ok) {
+      saved = { saved: false, why: checked.line }
+    } else {
+      const jpeg = Buffer.from(result.image.base64, 'base64')
+      const bytes = checked.format === 'png' ? await deps.toPng(jpeg) : jpeg
+      const written = writeSaveTo(checked, bytes, deps.disk)
+      saved = written.ok ? { saved: written.file } : { saved: false, why: written.line }
+    }
+  } catch {
+    saved = { saved: false, why: 'not saved: the file could not be written' }
+  }
+  return { content: [picture, { type: 'text' as const, text: JSON.stringify(saved) }] }
+}
+
+/**
  * Read an image file from the host's screenshots directory and return it as
  * inline MCP image content. Sandboxed: filename must not contain path separators
  * or '..' segments to prevent escaping the screenshots dir.
+ *
+ * 2.1.3-beta.32 (planning #554, plan D21): a read of a fetch file main wrote
+ * for the old SSH path marks it fetched, and it goes 60 seconds later
+ * (src/main/pictures-sweep.ts). A file main did not write is never deleted.
  */
-function imageFileToMcpContent(filename: string) {
+export function imageFileToMcpContent(filename: string) {
   // Reject anything that isn't a plain filename in the screenshots dir
   if (!filename || filename.includes('/') || filename.includes('\\') || filename.includes('..')) {
     return {
@@ -867,6 +946,7 @@ function imageFileToMcpContent(filename: string) {
     }
     const buffer = fs.readFileSync(resolved)
     const mimeType = mimeForImage(filename)
+    markPictureFetched(filename)
     return {
       content: [{
         type: 'image' as const,
@@ -1054,7 +1134,7 @@ export async function startMcpServer(
     // SSH sessions reach the MCP server via the existing reverse tunnel.
     if (toolOn('hostTransfer')) server.tool(
       'fetch_host_screenshot',
-      'Fetch an image file from the Conductor host\'s screenshots directory and return it as inline image content. The Conductor app saves image pastes and Snap captures here so they can be viewed by Claude regardless of session type (local or SSH). Use the filename the user references (e.g. "clipboard-1234.jpg" or "screenshot-2026-04-08-...jpg").',
+      'Fetch an image file from the Conductor host\'s screenshots directory and return it as inline image content. For a session on the usual SSH path the Conductor app saves an image paste or a Snap here for a short time, then deletes it once fetched. Use the filename the user references (e.g. "clipboard-1234-temp.jpg").',
       {
         filename: z.string().describe('Bare filename (no path separators) of an image in the Conductor screenshots directory')
       },
@@ -1079,15 +1159,16 @@ export async function startMcpServer(
     })
 
     // -- Screenshot --
-    // Returns inline image content directly (no separate Read tool call needed).
-    server.tool('vision_screenshot', 'Capture a screenshot of the current browser page and return it as inline image content. No need to call Read afterwards — the image is included in the response.', {}, async () => {
+    // Returns inline image content directly (no separate Read tool call
+    // needed). Since 2.1.3-beta.32 (planning #554) the picture comes from
+    // memory and nothing is kept, unless the session asks for a copy (saveTo).
+    server.tool('vision_screenshot', 'Capture a screenshot of the current browser page and return it as inline image content. No need to call Read afterwards — the image is included in the response. Nothing is kept unless you pass saveTo.', {
+      saveTo: z.string().optional().describe('Optional absolute path of a new .jpg or .png file to keep a copy in: inside this session\'s project folder, its worktree, or the temp folder. A session on this computer only.')
+    }, async ({ saveTo }: { saveTo?: string }) => {
       const vm = getVisionManager()
       if (!vm) return visionUnavailable()
       const result = await vm.executeCommand({ command: 'screenshot', args: [], sessionId: boundSessionId ?? undefined })
-      if (!result.ok || !result.path) return resultToMcpContent(result)
-      // Extract bare filename and return as inline image
-      const filename = path.basename(result.path)
-      return imageFileToMcpContent(filename)
+      return visionScreenshotResult(result, saveTo, boundSessionId)
     })
 
     // -- Navigate --
