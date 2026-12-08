@@ -34,8 +34,8 @@ import { accountsBridge } from './accountsApi'
 import { firstUnusedColour } from './dashboard'
 import type { AccountsPageSource } from './useAccountsPageData'
 import { PROFILES_PROVIDER } from './ledger'
-import { OPEN_MACHINES_EVENT } from './machineRows'
 import type { AccountKey, AccountsPageActions, ActionResult, AddChoice, HoldingTab } from './model'
+import { noSshConfigFor } from './words'
 
 /** What the route draws over the page: a registry provider's Add account, or
  *  a registry account's Sign in again. */
@@ -47,6 +47,10 @@ export interface AccountsNavigation {
   /** Show the sessions view (a sign-in tab was opened there). */
   toSessions: () => void
   toTokenomics: () => void
+  /** Show a machine on the Machines page (null: This computer). Absent
+   *  where the app gives the page no way to: no machine's name is then a
+   *  button (actions.openMachine is absent too). */
+  toMachine?: (did: string | null) => void
 }
 
 /** What a profile's sign-in in an in-app pane says once it has opened there. */
@@ -177,6 +181,9 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
   // different account opens Add account to name it, then closes itself,
   // and that must not close Add account too.
   const closeDialog = useCallback((which?: AccountsDialog) => setDialog((cur) => (which === undefined || cur === which ? null : cur)), [])
+  // Whether the app can show a machine: decides whether the actions carry
+  // openMachine at all, so the page never draws an Open that does nothing.
+  const canOpenMachine = !!nav.toMachine
 
   const actions = useMemo<AccountsPageActions>(() => {
     const snapshot = () => useProviderAccountsStore.getState().snapshot
@@ -472,16 +479,18 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
         const m = useHostAccountsStore.getState().machines.find((x) => x.did === did)
         if (!m) return null
         const r = key.source === 'profile' ? openHostSignInTab(m, key.id) : openHostSignInTab(m, key.id, key.providerId)
-        return r.ok ? null : r.why
+        // Its one refusal: no saved SSH config reaches the machine (D57: the
+        // code's short line; the whole reason is its hover).
+        return r.ok ? null : { text: noSshConfigFor(machineLabel(m)), title: r.why }
       },
       adoptOnMachine: (key, did) => {
         const m = useHostAccountsStore.getState().machines.find((x) => x.did === did)
         if (!m) return
         useHostAccountsStore.getState().askAdopt({ did: m.did, machineName: machineLabel(m), profileIds: [key.id] })
       },
-      openMachine: (did) => { window.dispatchEvent(new CustomEvent(OPEN_MACHINES_EVENT, { detail: { did } })) },
+      ...(canOpenMachine ? { openMachine: (did: string | null) => { navRef.current.toMachine?.(did) } } : {}),
     }
-  }, [addProfile, reauth])
+  }, [addProfile, reauth, canOpenMachine])
 
   // The bar's choices reach the account a provider's own sign-in added.
   const snap = useProviderAccountsStore((s) => s.snapshot)

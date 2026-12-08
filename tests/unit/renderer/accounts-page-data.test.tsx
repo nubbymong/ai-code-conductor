@@ -160,8 +160,8 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-interface Nav { onClose?: () => void; onNavigateToSessions?: () => void; onOpenTokenomics?: () => void }
-const route = (n: Nav = {}) => <AccountsRoute onClose={n.onClose ?? (() => {})} onNavigateToSessions={n.onNavigateToSessions ?? (() => {})} onOpenTokenomics={n.onOpenTokenomics ?? (() => {})} />
+interface Nav { onClose?: () => void; onNavigateToSessions?: () => void; onOpenTokenomics?: () => void; onOpenMachine?: (did: string | null) => void }
+const route = (n: Nav = {}) => <AccountsRoute onClose={n.onClose ?? (() => {})} onNavigateToSessions={n.onNavigateToSessions ?? (() => {})} onOpenTokenomics={n.onOpenTokenomics ?? (() => {})} {...(n.onOpenMachine ? { onOpenMachine: n.onOpenMachine } : {})} />
 async function mount(n: Nav = {}) {
   await act(async () => { root.render(route(n)) })
   await flush()
@@ -1267,9 +1267,9 @@ describe('the bar\'s Machines row with the real stores (#540, D37, D54)', () => 
     useSessionStore.setState({ sessions: [] } as never)
   })
 
-  async function open() {
+  async function open(n: Nav = {}) {
     list.mockResolvedValue([profile('a')])
-    await act(async () => { root.render(<>{route()}<HostSignInNotice /></>) })
+    await act(async () => { root.render(<>{route(n)}<HostSignInNotice /></>) })
     await flush()
     latest().emit(usage('a', 10, 20)); latest().done()
     await flush(); await flush()
@@ -1301,13 +1301,16 @@ describe('the bar\'s Machines row with the real stores (#540, D37, D54)', () => 
     expect(remote.accountsAdopt).not.toHaveBeenCalled()
   })
 
-  it('Sign in on a machine with no saved SSH config: why, under the row, as data; with one: the sign-in tab, and the row says Signing in', async () => {
+  it('Sign in on a machine with no saved SSH config: one short line under the row (D57), the whole reason its hover; with one: the sign-in tab, and the row says Signing in', async () => {
     await open()
     await click(one('accounts-machines-menu'))
     await click(item(`accounts-machines-menu-sign-in-${STUDIO}`))
     const notice = one('accounts-machines-notice')!
-    expect(notice.hasAttribute('data-reason')).toBe(true)
-    expect(notice.textContent).toContain('Studio box')
+    expect(notice.textContent).toBe('No SSH config for Studio box')
+    expect(notice.textContent!.length).toBeLessThanOrEqual(60)
+    expect(notice.textContent!.endsWith('.')).toBe(false)
+    expect(notice.title).toMatch(/^No saved SSH config .*Studio box/)
+    expect(notice.hasAttribute('data-reason')).toBe(false)
     expect(useSessionStore.getState().sessions).toHaveLength(0)
 
     configStore.useConfigStore.setState({ configs: [{ id: 'cfg-studio', label: 'Studio box', workingDirectory: '', color: '#fff', sessionType: 'ssh', sshConfig: { host: 'studio-box.example', port: 22, username: 'dev', remotePath: '~' } }] } as never)
@@ -1322,5 +1325,27 @@ describe('the bar\'s Machines row with the real stores (#540, D37, D54)', () => 
     const rows = all('accounts-machine-row')
     expect(rows.map((r) => [one('accounts-machine-name', r)?.textContent, one('accounts-machine-end', r)?.textContent])).toContainEqual(['Studio box', 'Signing in'])
     expect(item(`accounts-machines-menu-sign-in-${STUDIO}`)).toBeNull()
+  })
+
+  it('Open on a machine reaches onOpenMachine, the way the app shows the Machines page, with that machine; without one, no name is a button', async () => {
+    remote.accounts.mockResolvedValue({
+      machines: [{ did: STUDIO, readAt: 1, ok: true, own: null, others: [], accounts: [{ profileId: 'a', state: 'signed-in-here', facts: null, folder: true }] }],
+    })
+    const toMachine = vi.fn()
+    await open({ onOpenMachine: toMachine })
+    expect(one('accounts-machines-count')?.textContent).toBe('1 signed in')
+    await click(one('accounts-machines-toggle'))
+    const studio = all('accounts-machine-row').find((r) => r.dataset.did === STUDIO)!
+    await click(one('accounts-machine-open', studio))
+    expect(toMachine).toHaveBeenCalledTimes(1)
+    expect(toMachine).toHaveBeenLastCalledWith(STUDIO)
+
+    // The same page with no way to show a machine: the names are plain text.
+    act(() => root.unmount())
+    root = createRoot(container)
+    await open()
+    await click(one('accounts-machines-toggle'))
+    expect(all('accounts-machine-row').map((r) => one('accounts-machine-name', r)?.textContent)).toContain('Studio box')
+    expect(all('accounts-machine-open')).toHaveLength(0)
   })
 })

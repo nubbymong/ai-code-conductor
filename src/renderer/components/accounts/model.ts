@@ -239,12 +239,23 @@ export interface AccountsPageActions {
   reload(): void
   /** 2.1.3-beta.32 (#540, D37): open the account's sign-in tab on a machine
    *  (utils/hostSignIn.ts openHostSignInTab, today's sign-in tab). Null, or
-   *  why no tab could open. */
-  signInOnMachine(key: AccountKey, did: string): string | null
+   *  why no tab could open: its short line (D57), and the whole reason as
+   *  the line's hover. */
+  signInOnMachine(key: AccountKey, did: string): MachineRefusal | null
   /** D54: adopt the account's folder an earlier install left on a machine.
    *  The page only asks the store (askAdopt); the app root's host
    *  (HostSignInNotice) asks the question and runs it. */
   adoptOnMachine(key: AccountKey, did: string): void
-  /** Open a machine on the Machines page (null: This computer). */
-  openMachine(did: string | null): void
+  /** Open a machine on the Machines page (null: This computer). Absent
+   *  where the app gives the page no way to (AccountsRoute's
+   *  onOpenMachine): the Machines row's names are then plain text, never a
+   *  button that does nothing. */
+  openMachine?(did: string | null): void
+}
+
+/** Why a sign-in tab could not open on a machine (D57): one short line from
+ *  the words file, and the whole reason as its hover. */
+export interface MachineRefusal {
+  text: string
+  title: string
 }

@@ -377,8 +377,9 @@ describe('change 7: the Machines row (#540, D37, D54)', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
     const rows = all('accounts-machine-row')
     // This computer (signed in here), then the one machine it is signed in
-    // on, by the machine's label, never its saved config's name.
-    expect(rows.map((r) => one('accounts-machine-name', r)?.textContent)).toEqual(['This computer', 'Build box'])
+    // on, by the machine's label, never its saved config's name; then the
+    // machine whose folder the app on another computer uses (not counted).
+    expect(rows.map((r) => one('accounts-machine-name', r)?.textContent)).toEqual(['This computer', 'Build box', 'Lab box'])
     expect(document.body.textContent).not.toContain('Old config')
     expect(one('accounts-machine-end', rows[1])?.textContent).toBe('Signed in')
     await click(one('accounts-machine-open', rows[1]))
@@ -424,24 +425,60 @@ describe('change 7: the Machines row (#540, D37, D54)', () => {
     expect(actions.signInOnMachine).not.toHaveBeenCalled()
   })
 
-  it('D54, used by the app on another computer, or not read: no action, and not in the list', async () => {
+  it('D54, used by the app on another computer, or not read: no action; used elsewhere is a row that says so, its reason the hover, never counted', async () => {
     await draw(seed({ machines: machinesData() }))
     await click(card(RESEARCH))
     await openMachinesMenu()
     const items = Array.from(document.body.querySelectorAll('[data-testid^="accounts-machines-menu-"]')).map((e) => e.getAttribute('data-testid'))
     expect(items.filter((t) => t !== 'accounts-machines-menu-menu')).toEqual([`accounts-machines-menu-sign-in-${NOT_SIGNED}`, `accounts-machines-menu-sign-in-${OTHER}`, `accounts-machines-menu-adopt-${EARLIER}`])
     expect(items.some((t) => t!.endsWith(ELSEWHERE) || t!.endsWith(UNREAD))).toBe(false)
+    expect(one('accounts-machines-count')?.textContent).toBe('2 signed in')
+    await click(one('accounts-machines-toggle'))
+    const lab = all('accounts-machine-row').find((r) => r.dataset.did === ELSEWHERE)!
+    expect(lab.dataset.kind).toBe('elsewhere')
+    expect(one('accounts-machine-name', lab)?.textContent).toBe('Lab box')
+    const end = one('accounts-machine-end', lab)!
+    expect(end.textContent).toBe('Used elsewhere')
+    expect(end.title).toBe('Used by the app on another computer')
+    expect(all('accounts-machine-row').some((r) => r.dataset.did === UNREAD)).toBe(false)
   })
 
-  it('a machine refusing the sign-in tab: its reason under the row, as data', async () => {
-    const why = 'No saved SSH config reaches Studio box.'
-    await draw(seed({ machines: machinesData() }), fakeActions({ signInOnMachine: vi.fn(() => why) }))
+  it('a machine refusing the sign-in tab: one short line under the row, the whole reason its hover', async () => {
+    const why = 'No saved SSH config that the session helper can use reaches Studio box, so no sign-in tab can open there. Save one for it (no container), then try again.'
+    await draw(seed({ machines: machinesData() }), fakeActions({ signInOnMachine: vi.fn(() => ({ text: 'No SSH config for Studio box', title: why })) }))
     await click(card(RESEARCH))
     await openMachinesMenu()
     await click(menuItem('sign-in', NOT_SIGNED))
     const notice = one('accounts-machines-notice')!
-    expect(notice.textContent).toBe(why)
-    expect(notice.hasAttribute('data-reason')).toBe(true)
+    expect(notice.textContent).toBe('No SSH config for Studio box')
+    expect(notice.title).toBe(why)
+    expect(notice.hasAttribute('data-reason')).toBe(false)
+    expect(sentencesIn(one('accounts-bar')!, dataOf(seed()))).toEqual([])
+  })
+
+  it('Open on a machine only where the app can show it: no openMachine, each name is plain text and no button does nothing', async () => {
+    const { openMachine: _gone, ...rest } = fakeActions()
+    await draw(seed({ machines: machinesData() }), rest as AccountsPageActions)
+    await click(card(RESEARCH))
+    await click(one('accounts-machines-toggle'))
+    const rows = all('accounts-machine-row')
+    expect(rows.map((r) => one('accounts-machine-name', r)?.textContent)).toEqual(['This computer', 'Build box', 'Lab box'])
+    expect(all('accounts-machine-open')).toHaveLength(0)
+    for (const r of rows) expect(r.querySelectorAll('button')).toHaveLength(0)
+  })
+
+  it('the count is the machines it is signed in on as itself: a sign-in here shared with another profile is a row, never the count', async () => {
+    const s = seed({ machines: machinesData() })
+    const auth = { ...s.profiles.auth, [RESEARCH_ID]: { ...s.profiles.auth[RESEARCH_ID], duplicateOfProfileIds: [pid('w0rk')] } }
+    const sessions = new Map<string, AccountRunningSession[]>([[RESEARCH, [{ key: 'r#0', sessionId: 'r#0', providerId: 'claude', accountId: RESEARCH_ID, title: 'notes', from: 'tab' }]]])
+    await draw({ ...s, profiles: { ...s.profiles, auth }, sessions })
+    await click(card(RESEARCH))
+    // Its sign-in here reads "Same as Work" (amber): This computer is a row
+    // for its session, and only Build box counts.
+    expect(one('accounts-machines-count')?.textContent).toBe('1 signed in')
+    await click(one('accounts-machines-toggle'))
+    const here = all('accounts-machine-row').find((r) => r.dataset.kind === 'here')!
+    expect(one('accounts-machine-end', here)?.textContent).toBe('1 session')
   })
 
   it('a sign-in tab open there: "Signing in" on its row, the list open by itself, and not in the count', async () => {
@@ -449,7 +486,7 @@ describe('change 7: the Machines row (#540, D37, D54)', () => {
     await click(card(RESEARCH))
     expect(one('accounts-machines-count')?.textContent).toBe('2 signed in')
     const rows = all('accounts-machine-row')
-    expect(rows.map((r) => [one('accounts-machine-name', r)?.textContent, one('accounts-machine-end', r)?.textContent])).toEqual([['This computer', expect.any(String)], ['Build box', 'Signed in'], ['Studio box', 'Signing in']])
+    expect(rows.map((r) => [one('accounts-machine-name', r)?.textContent, one('accounts-machine-end', r)?.textContent])).toEqual([['This computer', expect.any(String)], ['Build box', 'Signed in'], ['Studio box', 'Signing in'], ['Lab box', 'Used elsewhere']])
     expect(menuItem('sign-in', NOT_SIGNED)).toBeNull()
   })
 

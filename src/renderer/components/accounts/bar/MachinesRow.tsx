@@ -2,10 +2,12 @@
 // nubbymong/aicc_planning#540, plan D37 and D54; the approved "Accounts
 // page" mockup v1, as the Machines page draws its accounts count): the
 // count of machines the account is signed in on, a button that opens their
-// list (each machine by its own name, with Open), and beside it the menu
-// that signs the account in on another machine, by D54's table
-// (machineRows.ts). Sign in opens today's sign-in tab there; Adopt asks the
-// store, and the app root's host asks the question and runs it.
+// list (each machine by its own name), and beside it the menu that signs
+// the account in on another machine, by D54's table (machineRows.ts). Sign
+// in opens today's sign-in tab there; Adopt asks the store, and the app
+// root's host asks the question and runs it. A machine's name is its Open
+// only where the app can show that machine (onOpen): never a button that
+// does nothing.
 import React, { useEffect, useId, useState } from 'react'
 import { RowMenu } from '../../ui/RowMenu'
 import { FormRow, MUTED } from '../usage-parts'
@@ -20,7 +22,9 @@ export interface MachinesRowProps {
   switchOn: boolean
   onSignIn: (did: string) => void
   onAdopt: (did: string) => void
-  onOpen: (did: string | null) => void
+  /** Show the machine on the Machines page (null: This computer). Absent
+   *  where the app cannot: each name is then plain text. */
+  onOpen?: (did: string | null) => void
   /** A control beside the count (Lend, #443, fills it later). */
   control?: React.ReactNode
 }
@@ -78,14 +82,14 @@ export function MachinesRow({ accountKey, machines, switchOn, onSignIn, onAdopt,
         <div role="list" id={listId} className="flex flex-col mt-0.5 mb-1 pl-[100px] min-w-0" data-testid="accounts-machines-list">
           {rows.map((r) => (
             <div key={r.did ?? 'here'} role="listitem" className="flex items-center gap-2 min-h-7 text-[12px] leading-5 min-w-0" data-testid="accounts-machine-row" data-did={r.did ?? ''} data-kind={r.kind}>
-              {r.kind === 'signing-in'
+              {r.kind === 'signing-in' || !onOpen
                 ? <span className="truncate min-w-0" style={{ color: 'var(--text-primary)' }} data-testid="accounts-machine-name">{r.name}</span>
                 : (
                   <button type="button" onClick={() => onOpen(r.did)} title={OPEN_MACHINE_TITLE} className="truncate min-w-0 text-left rounded hover:underline focus-ring" style={{ color: 'var(--text-primary)' }} data-testid="accounts-machine-open">
                     <span data-testid="accounts-machine-name">{r.name}</span>
                   </button>
                 )}
-              <span className="ml-auto shrink-0 tabular-nums" style={{ color: MUTED }} data-testid="accounts-machine-end">{r.end}</span>
+              <span className="ml-auto shrink-0 tabular-nums" style={{ color: MUTED }} title={r.reason} data-testid="accounts-machine-end">{r.end}</span>
             </div>
           ))}
         </div>

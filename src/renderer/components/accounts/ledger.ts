@@ -431,6 +431,24 @@ export function signInCellOf(item: LedgerItem, now: number, nameOf: (profileId: 
   return item.registry ? codexSignInCell(item.registry, item.entry.state === 'sign-in') : { text: 'Not read yet', tone: 'muted' }
 }
 
+/** The account is signed in on this computer as itself (#540, the bar's
+ *  Machines count): a sign-in that has not run out, that its provider has
+ *  not blocked, on the account it is labelled with, and not shared with
+ *  another profile. Amber "Ends in 5 days" and red "Ends tomorrow" still
+ *  count; "Same as Work", "Wrong account", "Expired 7 Dec" and "Not signed
+ *  in" do not. */
+export function signedInHere(item: LedgerItem, now: number): boolean {
+  if (item.entry.state === 'sign-in') return false
+  if (item.source !== 'profile') return !!item.registry && codexSignInCell(item.registry).tone === 'plain'
+  const auth = item.auth
+  if (!auth || auth.credentialsMissing || auth.hasRefreshToken === false || auth.identityMismatch) return false
+  if ((auth.duplicateOfProfileIds?.length ?? 0) > 0) return false
+  const row = item.row
+  if (row?.status === 'needs-login' || row?.detail === USAGE_DETAIL_DUPLICATE || row?.detail === USAGE_DETAIL_WRONG_ACCOUNT) return false
+  const expiry = auth.refreshTokenExpiresAt
+  return !(typeof expiry === 'number' && Number.isFinite(expiry) && expiry > 0 && expiry <= now)
+}
+
 /** A line's web session, as the bar's Web session row says it (#534). */
 export function webCellOf(item: LedgerItem, d: Pick<AccountsPageData, 'profiles' | 'registry'>, now: number): CellText {
   if (item.source === 'profile') return claudeWebCell(d.profiles.web[item.account.id], (d.profiles.webUnread ?? []).includes(item.account.id), now)

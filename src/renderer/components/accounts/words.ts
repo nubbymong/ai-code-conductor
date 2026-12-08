@@ -66,6 +66,11 @@ export const SIGNING_IN = 'Signing in'
 export const OPEN_MACHINE_TITLE = 'Open this machine'
 /** This computer, as a machine row names it. */
 export const THIS_COMPUTER = 'This computer'
+/** Sign in on a machine refused (D57: the short line; the whole reason is
+ *  its hover): no saved SSH config reaches the machine. */
+export function noSshConfigFor(machine: string): string {
+  return `No SSH config for ${machine}`
+}
 
 /** A change that failed with no reason of its own. */
 export const DID_NOT_WORK = 'Did not work'

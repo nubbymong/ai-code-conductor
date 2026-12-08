@@ -43,9 +43,9 @@ import type { MenuItem } from '../../ui/RowMenu'
 import { SignInDot } from '../AccountCard'
 import { ExternalAckDialog, type ExternalAck } from '../ExternalAckDialog'
 import { FORM_LABEL_TRACK } from '../layout'
-import { signInCellOf, webCellOf, type LedgerItem } from '../ledger'
+import { signedInHere, signInCellOf, webCellOf, type LedgerItem } from '../ledger'
 import { accountMachines } from '../machineRows'
-import type { AccountsPageActions, AccountsPageData, ActionResult, HoldingTab } from '../model'
+import type { AccountsPageActions, AccountsPageData, ActionResult, HoldingTab, MachineRefusal } from '../model'
 import { CliLayer, TONE_COLOUR, WebLayer, type SignInLayersProps } from '../SignInLayers'
 import { FormRow, MUTED, PlanPill } from '../usage-parts'
 import { UsageCell, usageAside, usageMoreRows } from '../UsageCell'
@@ -341,16 +341,16 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
   const usageProps = { item, now, reading: !!data.reading, nameOf, onSignInAgain: actions.signInAgain }
   const aside = usageAside(usageProps)
   // #540, D37, D54: the machines it is signed in on or used on, and the
-  // machines it may be signed in on from here. This computer is one of them
-  // while its own sign-in here holds (a green or amber sign-in dot).
+  // machines it may be signed in on from here. This computer counts while
+  // the account is signed in here as itself (ledger.ts signedInHere).
   const machines = accountMachines({
     providerId: item.providerId,
     accountId: item.account.id,
     sessions: item.sessions,
-    here: { signedIn: signIn.tone === 'plain' || signIn.tone === 'warning', words: signIn.text },
+    here: { signedIn: signedInHere(item, now), words: signIn.text },
     data: data.machines,
   })
-  const [machineNotice, setMachineNotice] = useState<string | null>(null)
+  const [machineNotice, setMachineNotice] = useState<MachineRefusal | null>(null)
   useEffect(() => { setMachineNotice(null) }, [item.key])
   const email = item.email || item.profile?.accountEmail || null
   // The identity editor's button: its group, and the accounts linked to it.
@@ -477,12 +477,12 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
             switchOn={data.machines?.switchOn ?? false}
             onSignIn={(did) => { setMachineNotice(actions.signInOnMachine(key, did)) }}
             onAdopt={(did) => { setMachineNotice(null); actions.adoptOnMachine(key, did) }}
-            onOpen={actions.openMachine}
+            {...(actions.openMachine ? { onOpen: actions.openMachine } : {})}
             control={slots?.otherMachinesControl?.(item)}
           />
         </div>
         {machineNotice && (
-          <p role="alert" className="py-1 text-[12px] leading-5 truncate" style={{ color: TONE_COLOUR.danger }} title={machineNotice} data-reason="" data-testid="accounts-machines-notice">{machineNotice}</p>
+          <p role="alert" className="py-1 text-[12px] leading-5 truncate" style={{ color: TONE_COLOUR.danger }} title={machineNotice.title} data-testid="accounts-machines-notice">{machineNotice.text}</p>
         )}
         {shown?.where === 'sign-in' && <MessageLine message={shown} onGoTo={actions.goToSession} />}
       </RightBarSection>
