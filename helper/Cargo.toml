@@ -69,7 +69,10 @@ libc = "=0.2.172"
 # picture is put on a Windows host's clipboard (hostclip.rs):
 # System_DataExchange opens and writes the clipboard, System_Memory makes
 # the global memory it takes, and UI_WindowsAndMessaging makes the
-# message-only window that owns what is written.
+# message-only window that owns what is written. From helper 0.3.0
+# (2.1.3-beta.32, plan lane L17) the holder reads its own working set for its
+# report (health.rs): System_ProcessStatus gives K32GetProcessMemoryInfo, which
+# is in kernel32, so the program imports no other DLL for it.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "=0.59.0", default-features = false, features = [
   "Win32_Foundation",
@@ -87,6 +90,7 @@ windows-sys = { version = "=0.59.0", default-features = false, features = [
   "Win32_System_LibraryLoader",
   "Win32_System_Memory",
   "Win32_System_Pipes",
+  "Win32_System_ProcessStatus",
   "Win32_System_StationsAndDesktops",
   "Win32_System_SystemInformation",
   "Win32_System_Threading",

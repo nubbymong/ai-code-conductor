@@ -809,9 +809,10 @@ fn a_hook_run_against_a_holder_that_never_answers_ends_by_its_deadline() {
     assert_eq!(hello::parse_ack(&ack), Some((1, ["core", "local", "hooks", "inbox"].iter().map(|c| c.to_string()).collect::<Vec<String>>())), "{}", ack.to_json());
 
     // A holder from before the inbox (2.1.3-beta.8 to beta.30): no `inbox`
-    // in its hello, and the ack is the three.
+    // in its hello (nor `health`, which came after it), and the ack is the
+    // three.
     let sid = "hooks-mute-0003";
-    let before: Vec<&str> = HOLDER_CAPS.iter().copied().filter(|c| *c != "inbox").collect();
+    let before: Vec<&str> = HOLDER_CAPS.iter().copied().filter(|c| *c != "inbox" && *c != "health").collect();
     let read = stand_in(&store_dir, sid, Some(&before[..]));
     let ran = hook_to(&store_dir, sid, input.as_bytes());
     assert!(ran.quiet() && ran.took < HOOK_BOUND, "{}", ran.say());
