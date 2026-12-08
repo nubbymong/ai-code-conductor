@@ -77,7 +77,8 @@ const PLAN: Record<MachineReasonCode, { text: string; state?: string; action?: s
   'helper-update-failed': { text: 'Helper update failed', action: 'Retry' },
   // The slots the contract opened beside a text (L0 review, NIT): the Add
   // list and Connect, the question asked again, This computer's tools row.
-  'added-already': { text: 'Added already', action: 'Open' },
+  // L0.1 (D4): the mockup's word order, "Already added" (Connect's duplicate).
+  'added-already': { text: 'Already added', action: 'Open' },
   'target-refused': { state: 'Not available', text: 'Address, user or port refused' },
   'password-not-usable': { state: 'Not available', text: 'Password sign-in not usable here' },
   'password-no-store': { state: 'Not available', text: 'Password needs a credential store' },
@@ -103,7 +104,7 @@ describe('D57: every reason code has its line', () => {
     expect(Object.keys(MACHINE_REASON_WORDS).sort()).toEqual([...MACHINE_REASON_CODES].sort())
   })
 
-  it.each(Object.entries(PLAN))('%s draws the plan\'s words', (code, want) => {
+  it.each(Object.entries(PLAN))('%s draws the plan\'s words, the approved mockup\'s where they differ', (code, want) => {
     const c = code as MachineReasonCode
     const w = MACHINE_REASON_WORDS[c]
     expect(machineReasonText(c, 'Assistant')).toBe(want.text)
@@ -230,7 +231,6 @@ describe('the owner\'s UI text rule', () => {
     // spot as the Software row "Last seen" and its time, with Check, where the
     // plan wrote "Last Check 08:15". The mockup's words win.
     expect(lastCheckLine('08:15')).toBe('Last seen 08:15')
-    expect(lastCheckLine('08:15')).not.toMatch(/Last Check/)
     expect(checkedLine('yesterday')).toBe('Checked yesterday')
     expect(seenLine('3 Dec')).toBe('Seen 3 Dec')
     expect(accountsSignedInLine(2)).toBe('2 accounts signed in')

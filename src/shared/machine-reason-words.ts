@@ -199,8 +199,11 @@ export const MACHINE_REASON_WORDS: Readonly<Record<MachineReasonCode, MachineRea
   'helper-updating': { place: 'helper-update', line: 'Updating helper' },
   'helper-update-failed': { place: 'helper-update', line: 'Helper update failed', action: 'Retry' },
   // Adding a machine. 'Added already.' (candidates), and Connect's duplicate
-  // (D40), which offers Open on the machine already added.
-  'added-already': { place: 'add', line: 'Added already', action: 'Open' },
+  // (D40), which offers Open on the machine already added. Step L0.1 (D4): the
+  // approved mockup draws Connect's duplicate "Already added as <name>", Open.
+  // The line keeps to the words all four slots can carry; Connect's slot adds
+  // " as <name>" from RemoteConnectAnswer.existing.name.
+  'added-already': { place: 'add', line: 'Already added', action: 'Open' },
   // 'It cannot be added: <targetProblem>.' (candidates), and Connect's own
   // check of the same patterns: the problem follows as data.
   'target-refused': { place: 'add', state: 'Not available', line: 'Address, user or port refused', withData: true },
