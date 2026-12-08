@@ -24,7 +24,7 @@ import { TEST_JOB_RE } from '../../../scripts/release-gate.mjs'
 
 const ROOT = resolve(__dirname, '../../..')
 const read = (p: string) => readFileSync(resolve(ROOT, p), 'utf-8').replace(/\r\n/g, '\n')
-type Step = { name?: string; if?: unknown; uses?: string; run?: string; shell?: string; env?: Record<string, unknown>; with?: Record<string, unknown>; 'working-directory'?: string }
+type Step = { name?: string; if?: unknown; uses?: string; run?: string; shell?: string; env?: Record<string, unknown>; with?: Record<string, unknown>; 'working-directory'?: string; 'continue-on-error'?: unknown }
 type Job = { name?: string; if?: unknown; needs?: unknown; 'runs-on'?: string; env?: Record<string, unknown>; steps: Step[]; strategy?: { matrix: Record<string, unknown> }; permissions?: Record<string, string>; 'continue-on-error'?: unknown; 'timeout-minutes'?: number }
 type Input = { type?: string; default?: unknown; required?: boolean }
 const ci = yaml.load(read('.github/workflows/ci.yml')) as { on: { pull_request: { types: string[] }; workflow_dispatch: { inputs: Record<string, Input> } }; jobs: Record<string, Job> }
@@ -129,6 +129,13 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect(JSON.stringify(job.env ?? {})).not.toContain('runner.')
   })
 
+  // continue-on-error is a key of the step, never text of its command: a
+  // red or retried Playwright run, or the step that fails the job on one,
+  // with that key set leaves the job green (aicc_planning#555 review).
+  it('has no step that continues on error, so a red check or a red no-retry check fails the job', () => {
+    for (const s of job.steps) expect(s['continue-on-error'], String(s.name ?? s.uses)).toBeUndefined()
+  })
+
   it('builds the helper in release with the lock file and checks its imports, installs as the Windows test jobs do, and builds the app, before Playwright runs', () => {
     const build = step('Build the helper')
     expect(build.run).toBe('cargo build --locked --release --bin aicc-helper')
@@ -151,7 +158,7 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect(cmd.split(/\s+/)).toContain('--retries=0')
     expect(cmd.split(/\s+/)).toContain('--workers=1')
     expect(cmd.match(/--retries\b/g)).toHaveLength(1)
-    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\||continue-on-error/)
+    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\|/)
     // The JSON report the next step reads is written where it reads it.
     expect(cmd).toMatch(/--reporter=\S*\bjson\b/)
     expect(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).toBe(step('Fail a run Playwright retried').env?.REPORT)
@@ -262,7 +269,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the Accounts page layout spec'
     expect(cmd.split(/\s+/)).toContain('--retries=0')
     expect(cmd.split(/\s+/)).toContain('--workers=1')
     expect(cmd.match(/--retries\b/g)).toHaveLength(1)
-    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\||continue-on-error/)
+    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\|/)
     expect(cmd).toMatch(/--reporter=\S*\bjson\b/)
     expect(run.if).toBe('${{ !cancelled() }}')
     expect(names().indexOf('Build the app')).toBeLessThan(names().indexOf('Run the Accounts page layout check'))
@@ -301,7 +308,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the window motion spec', () =>
     expect(cmd.split(/\s+/)).toContain('--retries=0')
     expect(cmd.split(/\s+/)).toContain('--workers=1')
     expect(cmd.match(/--retries\b/g)).toHaveLength(1)
-    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\||continue-on-error/)
+    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\|/)
     expect(cmd).toMatch(/--reporter=\S*\bjson\b/)
     expect(run.shell).toBe('bash')
     expect(run.if).toBe('${{ !cancelled() }}')
