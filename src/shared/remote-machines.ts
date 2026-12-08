@@ -4,6 +4,8 @@
  * Nothing here names a path on this computer, a process id or a credential.
  */
 import type { MachineKind } from './machine-kinds'
+import type { MachineReasonCode } from './machine-reason-words'
+import type { MachineToolsReading } from './machine-tools'
 
 /** The setting (Settings, General, under Terminal; Windows; off unless saved true). */
 export const REMOTE_SESSIONS_SETTING = 'remoteSessionsThroughHelper'
@@ -145,6 +147,28 @@ export interface RemoteMachineView {
   checked: boolean
   /** When it was last checked (ms since the epoch), and what that said. */
   lastCheck: { at: number; ok: boolean; detail?: string }
+  /** 2.1.3-beta.32 (plan D57): the short code beside `lastCheck.detail`, whose
+   *  line the page draws (machine-reason-words.ts); absent where the reason
+   *  has none (the page then draws the detail as data). */
+  lastCheckCode?: MachineReasonCode
+  /** The part of `lastCheck.detail` that is data, after the code's line. */
+  lastCheckData?: string
+  /** 2.1.3-beta.32 (plan D39, D43; planning #551): the machine's own name, as
+   *  its last passing Check read it (hostname, ComputerName or
+   *  LocalHostName): one line, no control characters, at most
+   *  REMOTE_MACHINE_NAME_MAX. Absent until a Check of this build reads it. */
+  hostName?: string
+  /** 2.1.3-beta.32 (plan D39): the user named it (rename). A Check never
+   *  replaces a name the user set; absent or false: the shown name follows
+   *  the host's own name. */
+  customName?: boolean
+  /** 2.1.3-beta.32 (plan D41; planning #551): how the machine signs in.
+   *  Absent on a machine added from a saved config before this beta. */
+  signIn?: RemoteSignInKind
+  /** 2.1.3-beta.32 (plan D34; planning #535): its tools reading, as old as
+   *  its last Check. Absent where its helper has no tools mode or the mode
+   *  failed (its Check still passes). */
+  tools?: MachineToolsReading
   helperVersion: string
   /** planning #498: the version of Claude Code, and of Codex, its last Check
    *  found there (the CLI a tab there runs); absent where that Check found
@@ -161,6 +185,8 @@ export interface RemoteMachineView {
    *  last check did not read logind); absent where they are kept until
    *  ended. */
   persistentNote?: string
+  /** 2.1.3-beta.32 (plan D57): the short code beside `persistentNote`. */
+  persistentCode?: MachineReasonCode
   /** 2.1.3-beta.30 (screen S3): how the card shows persistentNote: `warn`
    *  for a line that says they are not kept, or keep the usual path; `none`
    *  (muted) for a Windows machine's line that says they are kept. Present
@@ -246,6 +272,10 @@ export interface RemoteKeptSession {
   /** 2.1.3-beta.31 (#534): its tab's title, from the same record. Missing
    *  when the record names none. */
   title?: string
+  /** 2.1.3-beta.32 (plan section 3.4; planning #540): when the helper started
+   *  it (ms since the epoch), from the holder's own record. Missing where
+   *  the record gives none. */
+  startedAt?: number
 }
 
 /** One machine's sessions, from one list exec, or why they were not read. */
@@ -266,6 +296,8 @@ export interface RemoteAddCandidate {
   addable: boolean
   /** Why it cannot be, when it cannot. */
   why?: string
+  /** 2.1.3-beta.32 (plan D57): the short code beside `why`. */
+  whyCode?: MachineReasonCode
 }
 
 /** Everything the Machines page shows of remote machines. */
@@ -279,6 +311,13 @@ export interface RemoteMachinesState {
   bundled: { ok: true; version: string; files: Array<{ id: string; name: string; size: number; sha12: string }> } | { ok: false; why: string }
   machines: RemoteMachineView[]
   candidates: RemoteAddCandidate[]
+  /** 2.1.3-beta.32 (plan D57): the short code beside `bundled.why` (the list's
+   *  state above the machines). */
+  bundledCode?: MachineReasonCode
+  /** 2.1.3-beta.32 (plan D40; planning #540, #551): the Add list by machine,
+   *  one entry per user and address, each with the saved configs that reach
+   *  it as its quiet second part. Absent until main gives it. */
+  addMachines?: RemoteAddMachine[]
 }
 
 /** The question asked before anything goes to a machine, or why it cannot be
@@ -301,6 +340,8 @@ export interface RemoteConsentAsk {
   systemNote?: string
   seen?: { kind: MachineKind; os: string; arch: string }
   again?: string
+  /** 2.1.3-beta.32 (plan D57): the short code beside `again`. */
+  againCode?: MachineReasonCode
 }
 export type RemoteConsent = RemoteConsentAsk | { ok: false; message: string }
 
@@ -326,6 +367,14 @@ export interface RemoteActionResult {
    *  system its question was for: nothing was sent, and this is the question
    *  asked again, which the card being added shows in place of the first. */
   again?: RemoteConsentAsk
+  /** 2.1.3-beta.32 (plan D57): the short code beside `message`; absent where
+   *  the reason has none (the page then draws the message as data). */
+  messageCode?: MachineReasonCode
+  /** The part of `message` that is data, after the code's line. */
+  messageData?: string
+  /** 2.1.3-beta.32 (plan D39): an Add that worked names the machine it added,
+   *  so the page can rename it at once. */
+  did?: string
 }
 
 /** What main sends the SSH flow overlay when a tab starts through the session
@@ -338,3 +387,79 @@ export const SSH_THROUGH_HELPER = 'through-helper'
 export const REMOTE_DID_RE = /^[0-9a-f]{32}$/
 /** A consent token, as Add takes it. */
 export const REMOTE_TOKEN_RE = /^[0-9a-f]{32}$/
+
+/** 2.1.3-beta.32 (plan D41; planning #551): how a machine signs in. `key`: the
+ *  user's own ssh keys and agent, as every saved config signs in today (no
+ *  key file of its own). `password`: kept in the app's credential store under
+ *  the machine's id, never in its record; refused where the store is not
+ *  available (D56). */
+export type RemoteSignInKind = 'key' | 'password'
+
+/** The longest name a machine may have, its own or the user's (D39; the
+ *  probe's host name is cut to it). */
+export const REMOTE_MACHINE_NAME_MAX = 80
+/** The longest address Connect takes: a host name or an IP address. */
+export const REMOTE_ADDRESS_MAX = 253
+/** The ssh port Connect takes, 1 to this. */
+export const REMOTE_PORT_MAX = 65535
+
+/**
+ * 2.1.3-beta.32 (plan D38, D41; planning #551): Connect, the first of Add's two
+ * steps. The machine itself: its address, the user (remote-names.ts
+ * REMOTE_USER_MAX), the port and how it signs in. Main checks them by the
+ * patterns Add uses today, makes the first connection, and runs one read-only
+ * look; nothing is written there before the user's yes to the install
+ * question.
+ */
+export interface RemoteConnectRequest {
+  /** A host name or an IP address, at most REMOTE_ADDRESS_MAX characters. */
+  host: string
+  user: string
+  /** 1 to REMOTE_PORT_MAX. */
+  port: number
+  signIn: RemoteSignInKind
+  /** `password` only: the password the user typed, at most
+   *  REMOTE_SIGN_IN_ANSWER_MAX bytes (remote-sign-in.ts). Absent: the app's
+   *  sign-in question asks for it when ssh does. */
+  password?: string
+}
+
+/** What a Connect read of the machine (D38): its system, and its own name. */
+export interface RemoteConnectSeen {
+  /** `user@host:port`. */
+  target: string
+  /** The machine's own name: one line, no control characters, at most
+   *  REMOTE_MACHINE_NAME_MAX. Absent where it named none. The question always
+   *  shows the user and address beside it. */
+  hostName?: string
+  kind: MachineKind
+  os: string
+  arch: string
+}
+
+/**
+ * Connect's answer. A machine not added yet: what it read, and the install
+ * question on its one-time token, which Add takes as today. A machine already
+ * added (D40: the same user, address and port before contact; the same host
+ * key and user after it): that machine, for Open, and what was read if
+ * contact was made. Or why it could not connect.
+ */
+export type RemoteConnectAnswer =
+  | { ok: true; seen: RemoteConnectSeen; ask: RemoteConsentAsk }
+  | { ok: true; existing: { did: string; name: string }; seen?: RemoteConnectSeen }
+  | { ok: false; message: string; messageCode?: MachineReasonCode; messageData?: string }
+
+/** 2.1.3-beta.32 (plan D40; planning #540, #551): one entry of the Add list,
+ *  one per user and address, never one per saved config. */
+export interface RemoteAddMachine {
+  /** `user@host:port`. */
+  target: string
+  host: string
+  user: string
+  port: number
+  /** The saved SSH configs that reach it, inactive ones included, by id and
+   *  name. Picking one only fills the form in. */
+  configs: Array<{ configId: string; label: string }>
+  /** The added machine at that user and address, if it is added already. */
+  did?: string
+}
