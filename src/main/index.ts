@@ -59,6 +59,7 @@ import { devSessionDataDir, onResourcesDirectoryChanged } from './data-paths'
 import { fullLocalAppData } from './dev-data-root'
 import { ensureHelpWorkspace } from './help-workspace'
 import { registerScreenshotHandlers } from './ipc/screenshot-handlers'
+import { startPicturesSweep } from './pictures-sweep'
 import { registerDiagnosticsHandlers } from './ipc/diagnostics-handlers'
 import { registerWebviewHandlers } from './ipc/webview-handlers'
 import { closeAllWebviews } from './webview-manager'
@@ -907,6 +908,7 @@ if (!gotTheLock) {
       try { const r = syncPrimaryCredentialsWithGlobal(); if (r !== 'none') logInfo(`[profiles] primary<->global credential sync at launch: ${r}`) } catch (e) { logInfo(`[profiles] credential sync skipped: ${e}`) }
     }).catch((e) => logInfo(`[profiles] start profile steps failed: ${e}`))
     registerScreenshotHandlers(getWindow)
+    startPicturesSweep() // #554: the pictures folder's sweep, at start and every hour (D21, D22)
     registerDiagnosticsHandlers(getWindow)
     registerWebviewHandlers(getWindow)
     registerInsightsHandlers(getWindow)

@@ -1,0 +1,281 @@
+/**
+ * The pictures folder in main (2.1.3-beta.32, plan v3.3 D17, D18, D21, D22,
+ * section 3.2 L2.2, L2.4 and L2.5; planning #554).
+ *
+ * `<resources folder>/screenshots` held every Snap, every paste on the old
+ * SSH path and every vision screenshot an earlier build took, kept for good.
+ * From this build the app keeps none. Four things live here:
+ *
+ * 1. THE FETCH FILES (D21). The one file the app still writes there is the
+ *    old SSH path's: a tab on that path gets the picture by the host fetch
+ *    tool (fetch_host_screenshot), which reads it from this folder by name.
+ *    Main writes it (writeTempPicture, or noteTempPicture for a copied image
+ *    file), keeps its name on a list, and deletes it 60 seconds after the
+ *    tool first fetches it (markPictureFetched) or 10 minutes after it was
+ *    written, whichever comes first. Only names on that list are ever deleted
+ *    this way.
+ * 2. THE SWEEP (D22). At start and every hour, the files of the folder itself
+ *    (never a sub-folder, never through a link) whose name carries the mark
+ *    this build puts on every name it writes (shared/pictures.ts
+ *    TEMP_PICTURE_MARK), written since this build was made, and older than
+ *    the 10 minutes above: a fetch file an earlier run of the app could not
+ *    delete because it ended first. A picture an earlier build kept carries no
+ *    mark and is never swept, whatever its date.
+ * 3. THE SUMMARY (D18): the app's pictures in the folder (the three name
+ *    prefixes), their count, their size and the oldest one's date.
+ * 4. CLEAR (D17, D18): those pictures removed, on the user's press only.
+ *
+ * Nothing here follows a link: a name is taken only when the folder's own
+ * entry for it is a plain file, and removing a link would remove the link.
+ * No log line names a picture or a path; the lines carry counts.
+ */
+import * as fs from 'fs'
+import * as path from 'path'
+import { randomBytes } from 'crypto'
+import { getResourcesDirectory } from './data-paths'
+import { logInfo, logWarn } from './debug-logger'
+import {
+  isAppPictureName, isTempPictureName, tempPictureName,
+  type PicturesClearResult, type PicturesSummaryAnswer,
+} from '../shared/pictures'
+
+/** D21: a fetch file goes this long after the tool first fetches it... */
+export const FETCHED_PICTURE_MS = 60_000
+/** ...or this long after it was written, whichever comes first. The sweep
+ *  leaves a marked file younger than this to its own timer. */
+export const TEMP_PICTURE_MAX_MS = 10 * 60_000
+/** The sweep's period (L2.4). */
+export const PICTURES_SWEEP_EVERY_MS = 60 * 60_000
+
+/** The folder, `<resources folder>/screenshots`. */
+export function picturesFolder(): string {
+  return path.join(getResourcesDirectory(), 'screenshots')
+}
+
+// ---------------------------------------------------------------------------
+// 1. The fetch files (D21)
+// ---------------------------------------------------------------------------
+
+interface FetchFile {
+  file: string
+  writtenAt: number
+  fetchedAt: number | null
+  timer: ReturnType<typeof setTimeout> | null
+}
+
+/** The fetch files main wrote, by bare name. Only these are ever deleted
+ *  by a fetch or by their time. */
+const fetchFiles = new Map<string, FetchFile>()
+
+function arm(name: string, entry: FetchFile, inMs: number): void {
+  if (entry.timer) clearTimeout(entry.timer)
+  entry.timer = setTimeout(() => removeFetchFile(name), Math.max(0, inMs))
+  entry.timer.unref?.()
+}
+
+/** Delete one fetch file main wrote, and forget it. A name not on the list
+ *  is never touched. */
+function removeFetchFile(name: string): void {
+  const entry = fetchFiles.get(name)
+  if (!entry) return
+  fetchFiles.delete(name)
+  if (entry.timer) clearTimeout(entry.timer)
+  try {
+    fs.unlinkSync(entry.file)
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | null)?.code
+    if (code !== 'ENOENT') logWarn(`[pictures] a fetch file could not be deleted (${code ?? 'error'}); the sweep takes it later`)
+  }
+}
+
+/** Put a file main just wrote in the folder on the fetch list, with its
+ *  10-minute timer. */
+export function noteTempPicture(file: string, now: number = Date.now()): void {
+  const name = path.basename(file)
+  if (!isTempPictureName(name)) return
+  const entry: FetchFile = { file, writtenAt: now, fetchedAt: null, timer: null }
+  fetchFiles.set(name, entry)
+  arm(name, entry, TEMP_PICTURE_MAX_MS)
+}
+
+/**
+ * Write a picture this build needs as a file (the old SSH path's fetch file,
+ * or a Snap under the CI test switch) into the folder, under a marked name
+ * of its own, readable by this user only, never over an existing file; put
+ * it on the fetch list; answer its full path. Throws when it cannot be
+ * written (the caller answers nothing to paste).
+ */
+export function writeTempPicture(kind: 'screenshot' | 'clipboard', bytes: Buffer, ext: string, folder: string = picturesFolder()): string {
+  fs.mkdirSync(folder, { recursive: true })
+  const now = Date.now()
+  const file = path.join(folder, tempPictureName(kind, ext, now, randomBytes(4).toString('hex')))
+  fs.writeFileSync(file, bytes, { flag: 'wx', mode: 0o600 })
+  noteTempPicture(file, now)
+  return file
+}
+
+/**
+ * The host fetch tool read `name` (a bare name in the folder). A fetch file
+ * main wrote then goes 60 seconds after this first fetch, or at its
+ * 10-minute mark if that is sooner; a second fetch moves nothing. A name not
+ * on the list (a picture an earlier build kept) is left as it is.
+ */
+export function markPictureFetched(name: string, now: number = Date.now()): void {
+  const entry = typeof name === 'string' ? fetchFiles.get(name) : undefined
+  if (!entry || entry.fetchedAt !== null) return
+  entry.fetchedAt = now
+  const left = entry.writtenAt + TEMP_PICTURE_MAX_MS - now
+  arm(name, entry, Math.min(FETCHED_PICTURE_MS, left))
+}
+
+/** Whether `name` is a fetch file main wrote and has not deleted yet. */
+export function isPendingFetchPicture(name: string): boolean {
+  return fetchFiles.has(name)
+}
+
+/** Test seam: forget the list and its timers. */
+export function _resetFetchPicturesForTest(): void {
+  for (const entry of fetchFiles.values()) if (entry.timer) clearTimeout(entry.timer)
+  fetchFiles.clear()
+}
+
+// ---------------------------------------------------------------------------
+// The folder's own entries, never through a link
+// ---------------------------------------------------------------------------
+
+interface PictureEntry { name: string; file: string; size: number; mtimeMs: number }
+
+/** The plain files directly in `folder` that `keep` takes, each read without
+ *  following a link. A missing folder holds none. */
+function plainFiles(folder: string, keep: (name: string) => boolean): PictureEntry[] {
+  let entries: fs.Dirent[]
+  try {
+    entries = fs.readdirSync(folder, { withFileTypes: true })
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') return []
+    throw err
+  }
+  const out: PictureEntry[] = []
+  for (const e of entries) {
+    if (!e.isFile() || !keep(e.name)) continue
+    const file = path.join(folder, e.name)
+    try {
+      const st = fs.lstatSync(file)
+      if (!st.isFile()) continue
+      out.push({ name: e.name, file, size: st.size, mtimeMs: st.mtimeMs })
+    } catch { /* gone meanwhile */ }
+  }
+  return out
+}
+
+// ---------------------------------------------------------------------------
+// 2. The sweep (D22)
+// ---------------------------------------------------------------------------
+
+/** electron-vite's define (electron.vite.config.ts): when this build was made. */
+declare const __BUILD_TIME__: string
+
+/** When this build was made (ms), or null when the run does not know it (a
+ *  test). The sweep takes nothing written before it. */
+export function buildStamp(): number | null {
+  let raw: unknown
+  try { raw = typeof __BUILD_TIME__ === 'string' ? __BUILD_TIME__ : undefined } catch { raw = undefined }
+  const at = typeof raw === 'string' ? Date.parse(raw) : NaN
+  return Number.isFinite(at) ? at : null
+}
+
+/**
+ * One pass of the sweep over `folder`: each plain file directly in it whose
+ * name carries this build's mark, written at or after `stamp` (this build's
+ * own time) and at least TEMP_PICTURE_MAX_MS before `now`. Answers how many
+ * it removed. A null stamp sweeps nothing. Never throws.
+ */
+export function sweepPictures(folder: string, now: number, stamp: number | null): number {
+  if (stamp === null || !Number.isFinite(stamp)) return 0
+  let removed = 0
+  try {
+    for (const f of plainFiles(folder, isTempPictureName)) {
+      if (f.mtimeMs < stamp || now - f.mtimeMs < TEMP_PICTURE_MAX_MS) continue
+      try {
+        fs.unlinkSync(f.file)
+        fetchFiles.delete(f.name)
+        removed++
+      } catch { /* the next pass */ }
+    }
+  } catch (err) {
+    logWarn(`[pictures] the sweep could not read the folder (${(err as NodeJS.ErrnoException | null)?.code ?? 'error'})`)
+  }
+  return removed
+}
+
+let sweepTimer: ReturnType<typeof setInterval> | null = null
+
+/**
+ * The sweep in main (L2.4): once now and every hour, on the folder as it is
+ * at each pass. Started once at the app's start (src/main/index.ts); a second
+ * call starts nothing more. Answers a stop for tests.
+ */
+export function startPicturesSweep(): () => void {
+  const pass = (): void => {
+    const removed = sweepPictures(picturesFolder(), Date.now(), buildStamp())
+    if (removed > 0) logInfo(`[pictures] the sweep removed ${removed} fetch file${removed === 1 ? '' : 's'} an earlier run left`)
+  }
+  if (!sweepTimer) {
+    try { pass() } catch { /* the next pass */ }
+    sweepTimer = setInterval(() => { try { pass() } catch { /* the next pass */ } }, PICTURES_SWEEP_EVERY_MS)
+    sweepTimer.unref?.()
+  }
+  return () => {
+    if (sweepTimer) clearInterval(sweepTimer)
+    sweepTimer = null
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 3 and 4. The summary and Clear (D17, D18)
+// ---------------------------------------------------------------------------
+
+/** The app's pictures in `folder` (the three prefixes, directly in it):
+ *  their count, size and the oldest one's date. */
+export function summarizePictures(folder: string = picturesFolder()): PicturesSummaryAnswer {
+  try {
+    const files = plainFiles(folder, isAppPictureName)
+    let bytes = 0
+    let oldest: number | undefined
+    for (const f of files) {
+      bytes += f.size
+      if (oldest === undefined || f.mtimeMs < oldest) oldest = f.mtimeMs
+    }
+    return oldest === undefined ? { ok: true, count: 0, bytes: 0 } : { ok: true, count: files.length, bytes, oldest: Math.trunc(oldest) }
+  } catch (err) {
+    return { ok: false, why: `the folder could not be read (${(err as NodeJS.ErrnoException | null)?.code ?? 'error'})` }
+  }
+}
+
+/** Clear (on the user's press only): every app picture directly in `folder`
+ *  removed; how many went, the bytes freed, and how many could not go. */
+export function clearPictures(folder: string = picturesFolder()): PicturesClearResult {
+  let files: PictureEntry[]
+  try {
+    files = plainFiles(folder, isAppPictureName)
+  } catch (err) {
+    return { ok: false, why: `the folder could not be read (${(err as NodeJS.ErrnoException | null)?.code ?? 'error'})` }
+  }
+  let removed = 0
+  let bytes = 0
+  let left = 0
+  for (const f of files) {
+    try {
+      fs.unlinkSync(f.file)
+      const entry = fetchFiles.get(f.name)
+      if (entry?.timer) clearTimeout(entry.timer)
+      fetchFiles.delete(f.name)
+      removed++
+      bytes += f.size
+    } catch {
+      left++
+    }
+  }
+  logInfo(`[pictures] Clear removed ${removed} picture${removed === 1 ? '' : 's'}${left ? `; ${left} could not be removed` : ''}`)
+  return { ok: true, removed, bytes, left }
+}
