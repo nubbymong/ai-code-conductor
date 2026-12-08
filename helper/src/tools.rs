@@ -36,11 +36,29 @@
 //!   `Applications`. It runs when `/usr/bin/pgrep -x UTM` finds it. Name
 //!   only: asking UTM for its machines raises a macOS permission question,
 //!   so its counts are never read.
+//! - Hyper-V (Windows): `vmms.exe` in System32, which only the Hyper-V role
+//!   installs. Found, Windows PowerShell, by its System32 path with no
+//!   profile, reads the `vmms` service's state and counts the machines
+//!   `Get-VM` lists and those running (`HYPERV_SCRIPT`, within
+//!   `HYPERV_LIMIT`). It starts, stops or changes none. A sign-in `Get-VM`
+//!   refuses (not in Hyper-V Administrators): running, not counted.
+//! - WSL (Windows): the WSL package's `wsl.exe` in Program Files, else
+//!   System32's where the optional feature is on (`lxss\LxssManager.dll`);
+//!   never System32's alone, which only offers to install WSL. Its
+//!   `--list --quiet` and `--list --running --quiet` give one name a line,
+//!   counted here and never sent; Docker Desktop's own two distributions are
+//!   left out. A line that is not a name is wsl.exe's own message, in the
+//!   user's language, so a list with no name in it is none.
+//! - Docker Desktop (Windows): `Docker Desktop.exe` in Program Files'
+//!   `Docker\Docker`; its own `resources\bin\docker.exe` lists the states as
+//!   Docker's does above.
 //!
-//! Every program is started only by a full path, from a fixed place or a
-//! full `PATH` entry, with no shell between, its standard input closed and
-//! a time bound (`run_bounded`): `PROBE_LIMIT` each, the mode `MODE_LIMIT` in
-//! all. One that runs out of time is ended and reads as not counted. No
+//! Windows' folders are read from `SystemRoot` and `ProgramFiles`, each only
+//! when it is a full path from a drive, with no quote and no control
+//! character. Every program is started only by a full path, from a fixed
+//! place or a full `PATH` entry, with no shell between, its standard input
+//! closed and a time bound (`run_bounded`): `PROBE_LIMIT` each (the Hyper-V
+//! read `HYPERV_LIMIT`), the mode `MODE_LIMIT` in all. One that runs out of time is ended and reads as not counted. No
 //! probe elevates, asks for access, or starts, stops or changes a machine
 //! or a container. The mode writes no file and opens no connection.
 #![deny(unsafe_code)]
@@ -83,6 +101,35 @@ const DRAIN_AT_LEAST: Duration = Duration::from_millis(250);
 const LIST_STATES: [&str; 4] = ["ps", "--all", "--format", "{{.State}}"];
 /// The longest state word taken.
 const MAX_STATE_WORD: usize = 32;
+/// How long the Hyper-V read may run (plan D33): Windows PowerShell's start
+/// and its Hyper-V module's load are in it.
+pub const HYPERV_LIMIT: Duration = Duration::from_secs(5);
+/// The Hyper-V read, for Windows PowerShell: the `vmms` service's state, then
+/// how many machines `Get-VM` lists and how many of them run, as one line:
+/// `absent`, `stopped`, `running` (the list refused) or `running <all>
+/// <running>`. It only reads: no verb that starts, stops or changes a
+/// machine. It has no double quote, so it reaches PowerShell as one argument
+/// unchanged.
+const HYPERV_SCRIPT: &str = concat!(
+    "$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$WarningPreference='SilentlyContinue';",
+    "try{$s=Get-Service -Name vmms}catch{'absent';exit 0};",
+    "if($s.Status -ne 'Running'){'stopped';exit 0};",
+    "try{$v=@(Get-VM)}catch{'running';exit 0};",
+    "$r=@($v|Where-Object{[string]$_.State -like 'Running*'}).Count;",
+    "'running '+$v.Count+' '+$r"
+);
+/// Windows PowerShell's arguments for the read: no banner, no profile, no
+/// prompt.
+const HYPERV_ARGS: [&str; 5] = ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", HYPERV_SCRIPT];
+/// wsl.exe's lists: every distribution, then those running; one name a line.
+const WSL_LIST: [&str; 2] = ["--list", "--quiet"];
+const WSL_RUNNING: [&str; 3] = ["--list", "--running", "--quiet"];
+/// Docker Desktop's own distributions: its engine's, not the user's.
+const WSL_OF_DOCKER_DESKTOP: [&str; 2] = ["docker-desktop", "docker-desktop-data"];
+/// The longest distribution name taken.
+const MAX_NAME: usize = 64;
+/// A byte order mark, dropped from the start of wsl.exe's output.
+const BOM: char = '\u{feff}';
 
 /// A tool of plan D31's first set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,11 +184,10 @@ impl System {
     }
 
     /// The tools its probes look for, in the line's order (plan D31; the
-    /// app's `MACHINE_TOOLS_BY_SYSTEM`). Windows' probes come with plan step
-    /// L4.2.
+    /// app's `MACHINE_TOOLS_BY_SYSTEM`).
     pub fn tools(self) -> &'static [Tool] {
         match self {
-            System::Windows => &[],
+            System::Windows => &[Tool::HyperV, Tool::Wsl, Tool::DockerDesktop],
             System::Linux => &[Tool::Docker, Tool::Podman],
             System::Macos => &[Tool::Utm, Tool::Docker],
             System::Other => &[],
@@ -381,7 +427,9 @@ pub fn probe(machine: &dyn Machine, system: System, tool: Tool, deadline: Instan
         Tool::Docker => engine(machine, tool, &unix_program(machine, system, "docker")?, deadline),
         Tool::Podman => engine(machine, tool, &unix_program(machine, system, "podman")?, deadline),
         Tool::Utm => utm(machine, deadline),
-        Tool::HyperV | Tool::Wsl | Tool::DockerDesktop => None,
+        Tool::HyperV => hyper_v(machine, deadline),
+        Tool::Wsl => wsl(machine, deadline),
+        Tool::DockerDesktop => docker_desktop(machine, deadline),
     }
 }
 
@@ -505,6 +553,145 @@ fn utm(machine: &dyn Machine, deadline: Instant) -> Option<Entry> {
     let ran = run_within(machine, "/usr/bin/pgrep", &["-x", "UTM"], PROBE_LIMIT, deadline);
     let running = matches!(ran, Ran::Ended { code: Some(0), .. });
     Some(Entry { tool: Tool::Utm, running, counts: None })
+}
+
+/// A Windows folder from the environment variable `name` (`SystemRoot`,
+/// `ProgramFiles`): a full path from a drive, with no quote and no control
+/// character, its trailing separators trimmed. None otherwise, and then
+/// nothing under it is looked for.
+fn windows_folder(machine: &dyn Machine, name: &str) -> Option<String> {
+    let value = machine.var(name)?;
+    if !crate::start::drive_absolute(&value) || value.contains('"') || value.chars().any(char::is_control) {
+        return None;
+    }
+    Some(value.trim_end_matches(['\\', '/']).to_string())
+}
+
+/// Hyper-V on Windows: found by its service's program; its state and its
+/// counts read by Windows PowerShell within `HYPERV_LIMIT`.
+fn hyper_v(machine: &dyn Machine, deadline: Instant) -> Option<Entry> {
+    let root = windows_folder(machine, "SystemRoot")?;
+    if !machine.is_file(&format!("{root}\\System32\\vmms.exe")) {
+        return None;
+    }
+    let shell = format!("{root}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
+    if !machine.is_program(&shell) {
+        return Some(Entry { tool: Tool::HyperV, running: false, counts: None });
+    }
+    hyper_v_entry(&run_within(machine, &shell, &HYPERV_ARGS, HYPERV_LIMIT, deadline))
+}
+
+/// Hyper-V's entry from what the read printed: its last line that is not
+/// blank, one of the script's four answers. `absent`: no entry. Anything
+/// else, or no answer in time: installed, not running, not counted.
+fn hyper_v_entry(ran: &Ran) -> Option<Entry> {
+    let not_read = Some(Entry { tool: Tool::HyperV, running: false, counts: None });
+    let Ran::Ended { code: Some(0), out, cut: false, .. } = ran else { return not_read };
+    let Ok(text) = std::str::from_utf8(out) else { return not_read };
+    let last = text.lines().map(str::trim).rev().find(|l| !l.is_empty()).unwrap_or("");
+    match last.split(' ').collect::<Vec<&str>>().as_slice() {
+        ["absent"] => None,
+        ["stopped"] => not_read,
+        ["running"] => Some(Entry { tool: Tool::HyperV, running: true, counts: None }),
+        ["running", all, up] => {
+            let counts = number(all).zip(number(up)).and_then(|(all, up)| Counts::new(all, up));
+            Some(Entry { tool: Tool::HyperV, running: true, counts })
+        }
+        _ => not_read,
+    }
+}
+
+/// A count as the Hyper-V read prints it: digits only, at most `MAX_COUNT`.
+fn number(text: &str) -> Option<u64> {
+    if text.is_empty() || text.len() > 6 || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse::<u64>().ok().filter(|n| *n <= MAX_COUNT)
+}
+
+/// WSL's own program on Windows: the WSL package's, else System32's where
+/// the optional feature is on. Never System32's alone: without WSL it only
+/// offers to install it.
+fn wsl_program(machine: &dyn Machine) -> Option<String> {
+    if let Some(files) = windows_folder(machine, "ProgramFiles") {
+        let package = format!("{files}\\WSL\\wsl.exe");
+        if machine.is_program(&package) {
+            return Some(package);
+        }
+    }
+    let root = windows_folder(machine, "SystemRoot")?;
+    let inbox = format!("{root}\\System32\\wsl.exe");
+    (machine.is_file(&format!("{root}\\System32\\lxss\\LxssManager.dll")) && machine.is_program(&inbox)).then_some(inbox)
+}
+
+/// WSL on Windows: its distributions, and how many of them run. A running
+/// name not in the full list is not counted, so running is never more.
+fn wsl(machine: &dyn Machine, deadline: Instant) -> Option<Entry> {
+    let program = wsl_program(machine)?;
+    let not_read = Some(Entry { tool: Tool::Wsl, running: false, counts: None });
+    let Some(all) = wsl_names(&run_within(machine, &program, &WSL_LIST, PROBE_LIMIT, deadline)) else { return not_read };
+    let Some(up) = wsl_names(&run_within(machine, &program, &WSL_RUNNING, PROBE_LIMIT, deadline)) else { return not_read };
+    let running = up.iter().filter(|name| all.contains(name)).count() as u64;
+    Some(Entry { tool: Tool::Wsl, running: running > 0, counts: Counts::new(all.len() as u64, running) })
+}
+
+/// The distributions' names in what a `wsl.exe --list` gave, read here and
+/// never sent: each line that is a name, Docker Desktop's own left out. A
+/// line that is not a name is wsl.exe's message, in the user's language
+/// (it ends with a failure where there is no distribution, or none
+/// running), so a list with no name in it is none. None when the list could
+/// not be read: no answer in time, too long, not text, or a refusal.
+fn wsl_names(ran: &Ran) -> Option<Vec<String>> {
+    let Ran::Ended { out, err, cut: false, .. } = ran else { return None };
+    let text = wsl_text(out)?;
+    if says_not_allowed(text.as_bytes()) || says_not_allowed(err) {
+        return None;
+    }
+    let mut names: Vec<String> = text
+        .lines()
+        .map(|line| line.trim_matches(|c: char| c.is_whitespace() || c == '\0'))
+        .filter(|line| is_wsl_name(line) && !WSL_OF_DOCKER_DESKTOP.contains(line))
+        .map(str::to_string)
+        .collect();
+    names.sort();
+    names.dedup();
+    ((names.len() as u64) <= MAX_COUNT).then_some(names)
+}
+
+/// A WSL distribution's name: letters, digits, dot, underscore and hyphen.
+fn is_wsl_name(line: &str) -> bool {
+    !line.is_empty() && line.len() <= MAX_NAME && line.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+/// wsl.exe's output as text: UTF-16LE, as it writes by default (a NUL byte
+/// shows it; UTF-8 has none), else UTF-8; a byte order mark dropped. None
+/// when it is neither.
+fn wsl_text(out: &[u8]) -> Option<String> {
+    let text = if out.contains(&0) {
+        if out.len() % 2 != 0 {
+            return None;
+        }
+        let units: Vec<u16> = out.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
+        String::from_utf16(&units).ok()?
+    } else {
+        String::from_utf8(out.to_vec()).ok()?
+    };
+    Some(text.trim_start_matches(BOM).to_string())
+}
+
+/// Docker Desktop on Windows: its program in Program Files, and its own
+/// command-line tool listing the states as Docker's does. Installed without
+/// that tool: not running, not counted.
+fn docker_desktop(machine: &dyn Machine, deadline: Instant) -> Option<Entry> {
+    let folder = format!("{}\\Docker\\Docker", windows_folder(machine, "ProgramFiles")?);
+    if !machine.is_file(&format!("{folder}\\Docker Desktop.exe")) {
+        return None;
+    }
+    let cli = format!("{folder}\\resources\\bin\\docker.exe");
+    if !machine.is_program(&cli) {
+        return Some(Entry { tool: Tool::DockerDesktop, running: false, counts: None });
+    }
+    engine(machine, Tool::DockerDesktop, &cli, deadline)
 }
 
 /// The tools line, version 1, without its line end: the fixed fields only,
@@ -650,6 +837,41 @@ mod tests {
     const PODMAN_DOWN: &str = "Cannot connect to Podman. Please verify your connection to the Linux system using `podman system connection list`, or try `podman machine init` and `podman machine start` to manage a new Linux VM\nError: unable to connect to Podman socket: failed to connect: dial tcp 127.0.0.1:52013: connect: connection refused\n";
     const PODMAN_REFUSED: &str = "Error: creating runtime static files: mkdir /run/user/1000/libpod: permission denied\n";
 
+    // A Windows machine's places, as its SystemRoot and ProgramFiles give them.
+    const ROOT: &str = "C:\\Windows";
+    const FILES: &str = "C:\\Program Files";
+    const VMMS: &str = "C:\\Windows\\System32\\vmms.exe";
+    const POWERSHELL: &str = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+    const WSL_PACKAGE: &str = "C:\\Program Files\\WSL\\wsl.exe";
+    const WSL_INBOX: &str = "C:\\Windows\\System32\\wsl.exe";
+    const LXSS: &str = "C:\\Windows\\System32\\lxss\\LxssManager.dll";
+    const DESKTOP: &str = "C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe";
+    const DESKTOP_CLI: &str = "C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker.exe";
+
+    // Recorded outputs: the Hyper-V read's, wsl.exe's and Docker Desktop's.
+    const HYPERV_COUNTED: &str = "running 6 2\r\n";
+    const WSL_ALL: &str = "Ubuntu-24.04\r\ndocker-desktop\r\nDebian\r\ndocker-desktop-data\r\n";
+    const WSL_UP: &str = "Ubuntu-24.04\r\ndocker-desktop\r\n";
+    const WSL_NONE: &str = "Windows Subsystem for Linux has no installed distributions.\r\nYou can resolve this by installing a distribution with the instructions below:\r\n\r\nUse 'wsl.exe --list --online' to list available distributions\r\nand 'wsl.exe --install <Distro>' to install.\r\n";
+    const WSL_NONE_UP: &str = "There are no running distributions.\r\n";
+    const WSL_REFUSED: &str = "Access is denied.\r\nError code: Wsl/Service/E_ACCESSDENIED\r\n";
+    const DESKTOP_DOWN: &str = "error during connect: Get \"http://%2F%2F.%2Fpipe%2FdockerDesktopLinuxEngine/v1.47/containers/json?all=1\": open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified.\n";
+    const DESKTOP_REFUSED: &str = "error during connect: Get \"http://%2F%2F.%2Fpipe%2FdockerDesktopLinuxEngine/v1.47/containers/json?all=1\": open //./pipe/dockerDesktopLinuxEngine: Access is denied.\n";
+
+    /// A Windows machine with its two folders set.
+    fn windows() -> Recorded {
+        Recorded::on(System::Windows).with_var("SystemRoot", ROOT).with_var("ProgramFiles", FILES)
+    }
+
+    /// Text as wsl.exe writes it by default: UTF-16LE.
+    fn utf16(text: &str) -> Vec<u8> {
+        text.encode_utf16().flat_map(u16::to_le_bytes).collect()
+    }
+
+    fn ended_bytes(code: i32, out: Vec<u8>) -> Ran {
+        Ran::Ended { code: Some(code), out, err: Vec::new(), cut: false }
+    }
+
     /// Docker and Podman on Linux and Docker on macOS, each in the five
     /// cases of plan section 5: present and running, present and stopped,
     /// not allowed to list, absent, and no answer in its time.
@@ -779,6 +1001,7 @@ mod tests {
     /// A tool is probed only on a system whose set has it (plan D31).
     #[test]
     fn each_system_probes_its_own_set_only() {
+        assert_eq!(System::Windows.tools(), &[Tool::HyperV, Tool::Wsl, Tool::DockerDesktop]);
         assert_eq!(System::Linux.tools(), &[Tool::Docker, Tool::Podman]);
         assert_eq!(System::Macos.tools(), &[Tool::Utm, Tool::Docker]);
         assert_eq!(System::Other.tools(), &[] as &[Tool]);
@@ -787,6 +1010,16 @@ mod tests {
         let utm_on_linux = Recorded::on(System::Linux).with_folder("/Applications/UTM.app");
         assert_eq!(utm_on_linux.probe(Tool::Utm), None);
         assert!(podman_on_macos.asked().is_empty() && utm_on_linux.asked().is_empty());
+        // Windows' tools on Linux, and Docker's own engine on Windows: not looked for.
+        let hyper_v_on_linux = Recorded::on(System::Linux)
+            .with_var("SystemRoot", ROOT)
+            .with_program(VMMS)
+            .with_program(POWERSHELL)
+            .with_answer(POWERSHELL, &HYPERV_ARGS, ended(0, HYPERV_COUNTED, ""));
+        assert_eq!(hyper_v_on_linux.probe(Tool::HyperV), None);
+        let docker_on_windows = windows().with_var("PATH", "C:\\Program Files\\Docker").with_program("C:\\Program Files\\Docker/docker");
+        assert_eq!(docker_on_windows.probe(Tool::Docker), None);
+        assert!(hyper_v_on_linux.asked().is_empty() && docker_on_windows.asked().is_empty());
         let ids: Vec<&str> = Tool::ALL.iter().map(|t| t.id()).collect();
         assert_eq!(ids, ["hyper-v", "wsl", "docker-desktop", "docker", "podman", "utm"]);
     }
@@ -823,6 +1056,203 @@ mod tests {
         let timed = probe_timed(&linux, System::Linux);
         assert_eq!(timed.iter().map(|p| p.tool).collect::<Vec<_>>(), [Tool::Docker, Tool::Podman]);
         assert!(timed.iter().all(|p| p.took <= MODE_LIMIT));
+
+        let win = windows()
+            .with_program(VMMS)
+            .with_program(POWERSHELL)
+            .with_answer(POWERSHELL, &HYPERV_ARGS, ended(0, HYPERV_COUNTED, ""))
+            .with_program(WSL_PACKAGE)
+            .with_answer(WSL_PACKAGE, &WSL_LIST, ended_bytes(0, utf16(WSL_ALL)))
+            .with_answer(WSL_PACKAGE, &WSL_RUNNING, ended_bytes(0, utf16(WSL_UP)))
+            .with_program(DESKTOP)
+            .with_program(DESKTOP_CLI)
+            .with_answer(DESKTOP_CLI, &LIST_STATES, ended(1, "", DESKTOP_DOWN));
+        let read_on_windows = read(&win, System::Windows);
+        assert_eq!(read_on_windows, vec![entry(Tool::HyperV, true, Some((6, 2))), entry(Tool::Wsl, true, Some((2, 1))), entry(Tool::DockerDesktop, false, None)]);
+        every_run_full_and_bounded(&win, HYPERV_LIMIT);
+        for a in win.asked() {
+            assert!(a.program == POWERSHELL || a.limit <= PROBE_LIMIT, "{} ran with {:?}", a.program, a.limit);
+        }
+        let l = line(&read_on_windows);
+        assert!(only_fixed_fields(&l), "{l}");
+        assert!(!l.contains("Ubuntu") && !l.contains("Debian"), "{l}");
+        assert_eq!(read(&windows(), System::Windows), Vec::<Entry>::new());
+    }
+
+    /// Hyper-V in the five cases of plan section 5, from the read's recorded
+    /// answers; the read run by Windows PowerShell's full path, with no
+    /// profile, within its own time.
+    #[test]
+    fn hyper_v_reads_running_stopped_refused_absent_and_out_of_time() {
+        let at = |ran: Ran| windows().with_program(VMMS).with_program(POWERSHELL).with_answer(POWERSHELL, &HYPERV_ARGS, ran);
+        let off = Some(entry(Tool::HyperV, false, None));
+
+        let counted = at(ended(0, HYPERV_COUNTED, ""));
+        assert_eq!(counted.probe(Tool::HyperV), Some(entry(Tool::HyperV, true, Some((6, 2)))));
+        let asked = counted.asked();
+        assert_eq!(asked.len(), 1);
+        assert_eq!(asked[0].program, POWERSHELL);
+        assert_eq!(asked[0].args[..4], ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"]);
+        assert_eq!(asked[0].limit, HYPERV_LIMIT);
+        every_run_full_and_bounded(&counted, HYPERV_LIMIT);
+
+        assert_eq!(at(ended(0, "running 0 0\r\n", "")).probe(Tool::HyperV), Some(entry(Tool::HyperV, true, Some((0, 0)))), "no machines");
+        assert_eq!(at(ended(0, "WARNING: a module note\r\nrunning 6 2\r\n\r\n", "")).probe(Tool::HyperV), Some(entry(Tool::HyperV, true, Some((6, 2)))), "the last line read");
+        assert_eq!(at(ended(0, "running\r\n", "")).probe(Tool::HyperV), Some(entry(Tool::HyperV, true, None)), "not allowed to list");
+        assert_eq!(at(ended(0, "stopped\r\n", "")).probe(Tool::HyperV), off, "stopped");
+        assert_eq!(at(ended(0, "absent\r\n", "")).probe(Tool::HyperV), None, "no service");
+        assert_eq!(at(Ran::TimedOut).probe(Tool::HyperV), off, "out of time");
+        assert_eq!(at(Ran::NotStarted).probe(Tool::HyperV), off, "not started");
+        assert_eq!(at(ended(1, "running 6 2\r\n", "")).probe(Tool::HyperV), off, "a failure");
+
+        let absent = windows().with_program(POWERSHELL).with_answer(POWERSHELL, &HYPERV_ARGS, ended(0, HYPERV_COUNTED, ""));
+        assert_eq!(absent.probe(Tool::HyperV), None, "absent");
+        assert!(absent.asked().is_empty(), "nothing runs where Hyper-V is not");
+        let no_shell = windows().with_program(VMMS);
+        assert_eq!(no_shell.probe(Tool::HyperV), off, "installed, no Windows PowerShell");
+        assert!(no_shell.asked().is_empty());
+    }
+
+    /// A Hyper-V answer out of its form or its bounds is not counted, and no
+    /// word of it reaches the line.
+    #[test]
+    fn a_hyper_v_answer_out_of_form_or_bounds_is_not_counted_and_never_copied() {
+        let at = |out: &str| windows().with_program(VMMS).with_program(POWERSHELL).with_answer(POWERSHELL, &HYPERV_ARGS, ended(0, out, ""));
+        for out in ["running 200000 1", "running 2 3", "running -1 0", "running +6 2", "running 6", "running 6 2 my-vm", "running  6 2", "my-vm Running", "Running 6 2", ""] {
+            let got = at(out).probe(Tool::HyperV).expect("installed");
+            assert_eq!(got.counts, None, "{out:?}");
+            assert!(!line(&[got]).contains("my-vm"), "{out:?}");
+        }
+        assert_eq!(number("100000"), Some(MAX_COUNT));
+        assert_eq!(number("100001"), None);
+        assert_eq!(number("0"), Some(0));
+    }
+
+    /// The read only reads: no verb that changes a machine, and no double
+    /// quote, so Windows' command line gives it to PowerShell whole.
+    #[test]
+    fn the_hyper_v_read_changes_nothing_and_reaches_powershell_whole() {
+        let script = HYPERV_SCRIPT.to_ascii_lowercase();
+        for verb in ["start-", "stop-", "set-", "remove-", "save-", "suspend-", "resume-", "restart-", "checkpoint-", "new-", "import-", "invoke-", "enable-", "disable-", "add-", "move-", "export-", "rename-", "connect-", "repair-", "update-"] {
+            assert!(!script.contains(verb), "{verb}");
+        }
+        assert!(!HYPERV_SCRIPT.contains('"'));
+        assert!(HYPERV_SCRIPT.contains("Get-Service -Name vmms") && HYPERV_SCRIPT.contains("@(Get-VM)"));
+        assert_eq!(HYPERV_ARGS[4], HYPERV_SCRIPT);
+        // The check can fail.
+        assert!("stop-vm".contains("stop-") && "x\"y".contains('"'));
+    }
+
+    /// WSL in the five cases of plan section 5, from wsl.exe's recorded
+    /// output: its distributions counted, Docker Desktop's left out, its
+    /// message read as none, and no name in the line.
+    #[test]
+    fn wsl_reads_running_stopped_refused_absent_and_out_of_time() {
+        let at = |all: Ran, up: Ran| windows().with_program(WSL_PACKAGE).with_answer(WSL_PACKAGE, &WSL_LIST, all).with_answer(WSL_PACKAGE, &WSL_RUNNING, up);
+        let listed = |text: &str| ended_bytes(0, utf16(text));
+        let off = Some(entry(Tool::Wsl, false, None));
+
+        let running = at(listed(WSL_ALL), listed(WSL_UP));
+        let got = running.probe(Tool::Wsl);
+        assert_eq!(got, Some(entry(Tool::Wsl, true, Some((2, 1)))));
+        assert_eq!(running.asked().iter().map(|a| a.args.join(" ")).collect::<Vec<_>>(), ["--list --quiet", "--list --running --quiet"]);
+        every_run_full_and_bounded(&running, PROBE_LIMIT);
+        let l = line(&[got.expect("an entry")]);
+        assert!(!l.contains("Ubuntu") && !l.contains("Debian") && !l.contains("docker-desktop"), "{l}");
+
+        assert_eq!(at(listed(WSL_ALL), ended_bytes(-1, utf16(WSL_NONE_UP))).probe(Tool::Wsl), Some(entry(Tool::Wsl, false, Some((2, 0)))), "stopped");
+        assert_eq!(at(listed(WSL_ALL), listed(WSL_NONE_UP)).probe(Tool::Wsl), Some(entry(Tool::Wsl, false, Some((2, 0)))), "stopped, its message ending in success");
+        assert_eq!(at(ended_bytes(-1, utf16(WSL_NONE)), ended_bytes(-1, utf16(WSL_NONE_UP))).probe(Tool::Wsl), Some(entry(Tool::Wsl, false, Some((0, 0)))), "no distribution");
+        assert_eq!(at(ended_bytes(-1, utf16(WSL_REFUSED)), listed(WSL_UP)).probe(Tool::Wsl), off, "not allowed to list");
+        assert_eq!(at(Ran::TimedOut, listed(WSL_UP)).probe(Tool::Wsl), off, "out of time");
+        assert_eq!(at(listed(WSL_ALL), Ran::TimedOut).probe(Tool::Wsl), off, "out of time, the running list");
+
+        // UTF-8 (WSL_UTF8 set) and a byte order mark read the same.
+        assert_eq!(at(ended(0, WSL_ALL, ""), ended(0, WSL_UP, "")).probe(Tool::Wsl), Some(entry(Tool::Wsl, true, Some((2, 1)))));
+        let marked = [vec![0xff, 0xfe], utf16(WSL_ALL)].concat();
+        assert_eq!(at(ended_bytes(0, marked), listed(WSL_UP)).probe(Tool::Wsl), Some(entry(Tool::Wsl, true, Some((2, 1)))));
+        // A running name not in the list, or twice, is not counted.
+        assert_eq!(at(listed("Debian\r\n"), listed("Debian\r\nDebian\r\nUbuntu\r\n")).probe(Tool::Wsl), Some(entry(Tool::Wsl, true, Some((1, 1)))));
+        // Output that is not text, or is cut: not counted.
+        assert_eq!(at(ended_bytes(0, vec![b'U', 0, 0x00, 0xd8]), listed(WSL_UP)).probe(Tool::Wsl), off, "a lone surrogate");
+        assert_eq!(at(ended_bytes(0, vec![b'U', 0, b'b']), listed(WSL_UP)).probe(Tool::Wsl), off, "an odd length");
+        let cut = Ran::Ended { code: Some(0), out: utf16(WSL_ALL), err: Vec::new(), cut: true };
+        assert_eq!(at(cut, listed(WSL_UP)).probe(Tool::Wsl), off, "cut");
+
+        let absent = windows().with_answer(WSL_PACKAGE, &WSL_LIST, listed(WSL_ALL));
+        assert_eq!(absent.probe(Tool::Wsl), None, "absent");
+        assert!(absent.asked().is_empty());
+    }
+
+    /// The WSL package's program first, then the optional feature's; never
+    /// System32's alone, which only offers to install WSL.
+    #[test]
+    fn wsl_is_its_packages_program_or_the_features_never_the_stub_alone() {
+        let both = windows().with_program(WSL_PACKAGE).with_program(WSL_INBOX).with_program(LXSS);
+        assert_eq!(wsl_program(&both).as_deref(), Some(WSL_PACKAGE));
+        let feature = windows().with_program(WSL_INBOX).with_program(LXSS);
+        assert_eq!(wsl_program(&feature).as_deref(), Some(WSL_INBOX));
+        let stub = windows().with_program(WSL_INBOX).with_answer(WSL_INBOX, &WSL_LIST, ended(0, WSL_ALL, ""));
+        assert_eq!(stub.probe(Tool::Wsl), None);
+        assert!(stub.asked().is_empty(), "the stub never runs");
+    }
+
+    #[test]
+    fn wsl_names_are_names_only() {
+        for name in ["Ubuntu", "Ubuntu-24.04", "my_distro.2"] {
+            assert!(is_wsl_name(name), "{name}");
+        }
+        let long = "a".repeat(MAX_NAME + 1);
+        for line in ["", "Ubuntu (Default)", "Windows Subsystem for Linux has no installed distributions.", "below:", "<Distro>", long.as_str()] {
+            assert!(!is_wsl_name(line), "{line}");
+        }
+    }
+
+    /// Docker Desktop in the five cases of plan section 5: its own tool's
+    /// list, as Docker's.
+    #[test]
+    fn docker_desktop_reads_running_stopped_refused_absent_and_out_of_time() {
+        let at = |ran: Ran| windows().with_program(DESKTOP).with_program(DESKTOP_CLI).with_answer(DESKTOP_CLI, &LIST_STATES, ran);
+        let off = Some(entry(Tool::DockerDesktop, false, None));
+
+        let running = at(ended(0, DOCKER_LIST, ""));
+        assert_eq!(running.probe(Tool::DockerDesktop), Some(entry(Tool::DockerDesktop, true, Some((5, 2)))));
+        assert_eq!(running.asked().len(), 1);
+        every_run_full_and_bounded(&running, PROBE_LIMIT);
+        assert_eq!(at(ended(1, "", DESKTOP_DOWN)).probe(Tool::DockerDesktop), off, "stopped");
+        assert_eq!(at(ended(1, "", DESKTOP_REFUSED)).probe(Tool::DockerDesktop), Some(entry(Tool::DockerDesktop, true, None)), "not allowed to list");
+        assert_eq!(at(Ran::TimedOut).probe(Tool::DockerDesktop), off, "out of time");
+
+        let no_cli = windows().with_program(DESKTOP);
+        assert_eq!(no_cli.probe(Tool::DockerDesktop), off, "installed, its tool missing");
+        assert!(no_cli.asked().is_empty());
+        // Docker's tool alone, as Docker's own engine leaves it, is not Docker Desktop.
+        let absent = windows().with_program(DESKTOP_CLI).with_answer(DESKTOP_CLI, &LIST_STATES, ended(0, DOCKER_LIST, ""));
+        assert_eq!(absent.probe(Tool::DockerDesktop), None, "absent");
+        assert!(absent.asked().is_empty());
+    }
+
+    /// Windows' folders: a full path from a drive only, with no quote and no
+    /// control character; with none, nothing under it is looked for.
+    #[test]
+    fn windows_folders_are_full_paths_from_a_drive_only() {
+        let with = |value: &str| Recorded::on(System::Windows).with_var("SystemRoot", value);
+        assert_eq!(windows_folder(&with("C:\\Windows\\"), "SystemRoot").as_deref(), Some("C:\\Windows"));
+        assert_eq!(windows_folder(&with("D:/Windows"), "SystemRoot").as_deref(), Some("D:/Windows"));
+        for bad in ["Windows", "\\Windows", "\\\\server\\share\\Windows", "C:Windows", "C:\\Win\"dows", "C:\\Win\ndows", ""] {
+            assert_eq!(windows_folder(&with(bad), "SystemRoot"), None, "{bad:?}");
+        }
+        assert_eq!(windows_folder(&Recorded::on(System::Windows), "SystemRoot"), None);
+
+        let relative = Recorded::on(System::Windows)
+            .with_var("SystemRoot", "Windows")
+            .with_var("ProgramFiles", "Program Files")
+            .with_program("Windows\\System32\\vmms.exe")
+            .with_program("Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe")
+            .with_program("Program Files\\WSL\\wsl.exe")
+            .with_program("Program Files\\Docker\\Docker\\Docker Desktop.exe");
+        assert_eq!(read(&relative, System::Windows), Vec::<Entry>::new());
+        assert!(relative.asked().is_empty());
     }
 
     /// The fields of a parsed line, and of each of its entries.
