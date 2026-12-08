@@ -10,12 +10,13 @@
  * the Watchdog's send gate is tested against), in short:
  *  - the prompt is a box drawn with only its top and bottom borders, two rows
  *    of U+2500 (the top one may end in the session's agent's name: 2.1.332
- *    with --agent; or in the session's own name, at any length the row
- *    holds: TOP_BORDER_ROW_RE), and between them the prompt row: the
- *    pointer (U+276F, or ">"
- *    where Claude Code takes the terminal not to support Unicode, as in a
- *    Windows console outside Windows Terminal), a no-break space (U+00A0),
- *    then what is typed;
+ *    with --agent; or in the session's own name, at any length, the run of
+ *    rules before it shorter as the name nears the row's width and the name
+ *    cut with an ellipsis when it does not fit: TOP_BORDER_ROW_RE), and
+ *    between them the prompt row: the pointer (U+276F, or ">" where Claude
+ *    Code takes the terminal not to support Unicode, as in a Windows console
+ *    outside Windows Terminal), a no-break space (U+00A0), then what is
+ *    typed;
  *  - the pointer is drawn dim while a turn runs (its colour follows Claude
  *    Code's loading state), and plain at the prompt that takes keys;
  *  - an empty prompt holds nothing after the pointer, or a dim placeholder (a
@@ -141,11 +142,25 @@ const BORDER_NAME = `[^\\s${RULE}](?:[^${RULE}]*[^\\s${RULE}])?`
  * buttons, Announce and canvas markers were all held back. Only at the right
  * end: a title set in the middle of a rule (a long run after it) is not the
  * top border, and the bottom border stays plain. The session's name sits in
- * the same place (planning #568), at any length the row holds (BORDER_NAME);
- * the shape around it is unchanged, so a run of fewer than eight U+2500
- * before it, or more than three after it, is still not the top border.
+ * the same place (planning #568), at any length the row holds (BORDER_NAME).
+ *
+ * Claude Code fills the row (planning #568, 2.1.3-beta.32 lane L18b; 2.1.332
+ * on the same leg at 80 and 120 columns, capture runs 48125486280 and
+ * 48139820044, names set with --name and with /rename): the run before a
+ * name of n characters on a row of w columns is w - n - 3 (a space, the
+ * name, a space, one rule). So a name of w - 11 leaves eight, w - 10 to
+ * w - 4 leave seven down to one, and w - 3 leaves none: the row is a space,
+ * the whole name, a space and one rule. A longer name does not fit and is
+ * cut: a space, its first w - 4 characters, an ellipsis (U+2026), a space
+ * and one rule, the same shape with the ellipsis as the name's last
+ * character. Each length from w - 2 to w - 11 was recorded at both widths.
+ * A run of fewer than eight is read as drawn and no wider: at the row's
+ * start (never drawn further in), one space before the name, and exactly
+ * one rule after it. More than three rules after a name, a rule inside it,
+ * no rule after it, or a long run after it (a title set in the middle of a
+ * rule) is still not the top border.
  */
-export const TOP_BORDER_ROW_RE = new RegExp(`^ {0,2}${RULE}{8,}(?: ${BORDER_NAME} ${RULE}{1,3})? *$`)
+export const TOP_BORDER_ROW_RE = new RegExp(`^(?: {0,2}${RULE}{8,}(?: ${BORDER_NAME} ${RULE}{1,3})?|${RULE}{0,7} ${BORDER_NAME} ${RULE}) *$`)
 /** The most rows the prompt's text may wrap onto. */
 const MAX_PROMPT_ROWS = 24
 /** The most rows under the prompt box: its footer (the mode, the shortcuts
