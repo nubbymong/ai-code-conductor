@@ -225,10 +225,17 @@ function hostOf(href: string): string | null {
 const BARE_ADDRESS = /^(?:www\.)?((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9])\.?(?::\d{1,5})?(?:[/?#]\S*)?$/i
 /** A token with a scheme: `https://...`, `http://...`, `ftp://...`. */
 const SCHEMED = /[a-z][a-z0-9+.-]*:\/\/\S+/gi
-/** Marks a sentence puts after an address, never part of it. */
-const TRAILING_MARKS = /[)\]}>,.;:!?'"]+$/
+/** Marks a sentence puts after an address, never part of it: the ASCII ones,
+ *  curly quotes and guillemets, CJK brackets, the ideographic comma and full
+ *  stop. */
+const TRAILING_MARKS = /[)\]}>,.;:!?'"\u2019\u201D\u00BB\u203A\u300D\u300F\u3011\u3009\u300B\u3015\u3001\u3002]+$/
 /** Marks a sentence puts before an address, never part of it. */
-const LEADING_MARKS = /^[([{<'"]+/
+const LEADING_MARKS = /^[([{<'"\u2018\u201C\u00AB\u2039\u300C\u300E\u3010\u3008\u300A\u3014]+/
+/** A character outside ASCII. */
+const NON_ASCII = /[^\x00-\x7f]/
+/** A host as the browser spells it (punycode for a non-ASCII one): two labels
+ *  or more, letters first in the last, as BARE_ADDRESS reads a host. */
+const DOTTED_HOST = /^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*[a-z0-9]$/
 /**
  * Last labels that are file types and no web domain's (no such top-level
  * domain exists), so a dotted name ending in one is a file or a product name
@@ -237,6 +244,21 @@ const LEADING_MARKS = /^[([{<'"]+/
  * `.zip` are real domains, so a name ending in one still reads as a host.
  */
 const FILE_TYPES = new Set(['js', 'mjs', 'cjs', 'jsx', 'ts', 'mts', 'cts', 'tsx', 'json', 'txt', 'html', 'htm', 'css', 'scss', 'yml', 'yaml', 'toml'])
+
+/** The host a word of a label shows, lower case, or null when it shows none.
+ *  An ASCII word is a host when it reads as a bare address (BARE_ADDRESS). A
+ *  word with a character outside ASCII is one when the browser's own parse of
+ *  it (`https://` + the word) gives a dotted host, in the form the browser
+ *  goes to (punycode), so `claude.ai` with a Cyrillic first letter
+ *  (U+0441) is `xn--laude-0ye.ai`; a target's host is compared in that form
+ *  too. */
+function bareHostOf(word: string): string | null {
+  const bare = BARE_ADDRESS.exec(word)
+  if (bare) return bare[1].toLowerCase()
+  if (!NON_ASCII.test(word)) return null
+  const host = hostOf(`https://${word}`)
+  return host !== null && DOTTED_HOST.test(host) ? host : null
+}
 
 /**
  * PURE: does a marked link's text show one web address while its target is
@@ -252,9 +274,18 @@ const FILE_TYPES = new Set(['js', 'mjs', 'cjs', 'jsx', 'ts', 'mts', 'cts', 'tsx'
  *     is not opened, even where the target's path holds it. Only a name whose
  *     last part is a file type no domain has (FILE_TYPES: `Node.js`) is not
  *     taken for one.
+ * The text is read as the eye reads it, before either rule: look-alike forms
+ * folded (NFKC: a fullwidth or one-dot-leader full stop is a `.`, a fullwidth
+ * colon or slash is one), and the characters the eye cannot see (Unicode
+ * category Cf: zero-width space and joiners, soft hyphen, word joiner,
+ * byte-order mark, bidi marks) taken out, else `claude.ai` plus one of them
+ * would match neither rule and open. A word with a character outside ASCII
+ * (another script's letter that looks like a Latin one, an ideographic full
+ * stop) is read as the browser reads it: it is a host when it parses as a
+ * dotted one (punycode), and that host is the one compared.
  */
 export function markedLinkMisleads(shown: string, target: string): boolean {
-  const text = String(shown ?? '').trim()
+  const text = String(shown ?? '').replace(/\p{Cf}/gu, '').normalize('NFKC').trim()
   if (!text) return false
   const targetHost = hostOf(target)
   if (!targetHost) return true
@@ -272,9 +303,8 @@ export function markedLinkMisleads(shown: string, target: string): boolean {
     // A word with a scheme was read above.
     if (raw.includes('://')) continue
     const word = raw.replace(LEADING_MARKS, '').replace(TRAILING_MARKS, '')
-    const bare = BARE_ADDRESS.exec(word)
-    if (!bare) continue
-    const host = bare[1].toLowerCase()
+    const host = bareHostOf(word)
+    if (host === null) continue
     if (FILE_TYPES.has(host.slice(host.lastIndexOf('.') + 1))) continue
     if (noWww(host) !== noWww(targetHost)) return true
     const at = word.search(/[/?#]/)

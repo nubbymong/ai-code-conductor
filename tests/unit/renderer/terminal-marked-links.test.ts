@@ -65,9 +65,33 @@ describe('a marked link whose text shows another web address is not opened (A10)
     ['https://claude.ai/oauth/authorize?x or example.net', 'https://claude.ai/oauth/authorize?x'],
     // `.sh` is a real domain (unlike `.js`), so it still reads as a host.
     ['Docs at bun.sh', 'https://example.org/'],
+    // The recheck's MINOR 1: a character the eye does not see, or one that
+    // only looks like the one an address has, is read as the address it shows.
+    // Invisible (Unicode category Cf: zero-width space, soft hyphen, word joiner).
+    ['claude.ai\u200B', 'https://example.org/'],
+    ['\u200Bclaude.ai', 'https://example.org/'],
+    ['claude.ai\u00AD', 'https://example.org/'],
+    ['claude.ai\u2060', 'https://example.org/'],
+    ['https\u200B://claude.ai/login', 'https://example.org/'],
+    ['Sign in at claude.ai\u200B', 'https://example.org/'],
+    // Another letter for one of the address's (a Cyrillic es is no Latin c):
+    // the browser goes to the host that spells, so that is the host compared.
+    ['\u0441laude.ai', 'https://example.org/'],
+    ['\u0441laude.ai/login', 'https://example.org/'],
+    // A full stop, or a colon or slash, written as its look-alike.
+    ['claude\u2024ai', 'https://example.org/'],
+    ['claude\uFF0Eai', 'https://example.org/'],
+    ['claude\u3002ai', 'https://example.org/'],
+    ['https\uFF1A//claude.ai/login', 'https://example.org/'],
+    ['claude.ai\uFF0Flogin', 'https://example.org/'],
+    // A quote or bracket around the address is no part of it.
+    ['\u201Cclaude.ai\u201D', 'https://example.org/'],
+    ['\u300Cclaude.ai\u300D', 'https://example.org/'],
   ]
+  /** A label as its test is named: what is not plain ASCII shown as its escape. */
+  const named = (s: string) => s.replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`)
   for (const [shown, target] of misleads) {
-    it(`"${shown}" over ${target} misleads`, () => {
+    it(`"${named(shown)}" over ${target} misleads`, () => {
       expect(markedLinkMisleads(shown, target)).toBe(true)
     })
   }
@@ -95,9 +119,21 @@ describe('a marked link whose text shows another web address is not opened (A10)
     ['#123', 'https://example.org/repo/pull/123'],
     ['src/app/main', 'https://example.org/repo/tree/main/src/app/main'],
     ['', SIGN_IN],
+    // The same look-alike rules, honest: the text IS the target's host.
+    ['claude.ai\u200B', SIGN_IN],
+    ['https\u200B://claude.ai/oauth/authorize?x-abcdefghijklmnopqrstuvw_xyzabcdefghijklm_nopq', SIGN_IN],
+    ['claude\uFF0Eai', SIGN_IN],
+    ['\u201Cclaude.ai\u201D', SIGN_IN],
+    ['\u300Cclaude.ai\u300D', SIGN_IN],
+    ['\u0441laude.ai', 'https://xn--laude-0ye.ai/'],
+    // Words outside ASCII that are no address stay words.
+    ['Caf\u00E9 menu', 'https://example.org/'],
+    ['\u30ED\u30B0\u30A4\u30F3', 'https://example.org/'],
+    ['\u30ED\u30B0\u30A4\u30F3\u3002', 'https://example.org/'],
+    ['\u30D5\u30A1\u30A4\u30EB.json', 'https://example.org/repo/blob/main/x.json'],
   ]
   for (const [shown, target] of honest) {
-    it(`"${shown || '(no text)'}" over ${target} does not mislead`, () => {
+    it(`"${named(shown) || '(no text)'}" over ${target} does not mislead`, () => {
       expect(markedLinkMisleads(shown, target)).toBe(false)
     })
   }

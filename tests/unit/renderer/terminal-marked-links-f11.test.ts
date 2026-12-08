@@ -157,6 +157,29 @@ describe('a marked link whose text is another address, clicked in the real termi
     const r = await clicks([marked(SHOWN)], 120, [{ row: 1, col: 5 }])
     expect(r.opened).toEqual([[SHOWN]])
   })
+
+  // The recheck's MINOR 1, through the real buffer: a zero-width character
+  // stays in the link's cell text (the label looks like the address), a
+  // Cyrillic letter is a letter. The label is written as the program sends it.
+  const labelled = (label: string, target: string) => `Visit:\r\n\x1b]8;;${target}\x07${label}\x1b]8;;\x07\r\n`
+  for (const [what, label] of [
+    ['a zero-width space after the host', 'claude.ai\u200B'],
+    ['a zero-width space inside the scheme', 'https\u200B://claude.ai/login'],
+    ['a Cyrillic first letter', '\u0441laude.ai'],
+    ['a fullwidth full stop', 'claude\uFF0Eai'],
+  ] as const) {
+    it(`${what}: opens nothing`, async () => {
+      const r = await clicks([labelled(label, 'https://example.org/steal')], 120, [{ row: 1, col: 3 }])
+      expect(r.opened).toEqual([[]])
+      expect(r.asked).toEqual([])
+      expect(r.windowOpened).toBe(0)
+    })
+  }
+
+  it('a zero-width space after the target\'s own host still opens (an honest label)', async () => {
+    const r = await clicks([labelled('claude.ai\u200B', SHOWN)], 120, [{ row: 1, col: 3 }])
+    expect(r.opened).toEqual([[SHOWN]])
+  })
 })
 
 describe('hovering the marked sign-in address in a Claude tab', () => {
