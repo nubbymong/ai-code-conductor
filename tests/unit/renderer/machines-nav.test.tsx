@@ -71,9 +71,10 @@ describe('Machines in the nav rail', () => {
   it('the app renders the page for the machines view and tells it when its tab is the one showing', () => {
     // jsdom cannot mount the whole app; pin the one line that wires the page in. Without
     // the page the tab is empty; without `active` (it defaults to true) the page would
-    // stop reading again when its tab comes back to the front.
+    // stop reading again when its tab comes back to the front; without `focusMachine` the
+    // Accounts page's Open on a machine would show nothing (machines-focus.test.tsx).
     const app = readFileSync(resolve(__dirname, '../../../src/renderer/App.tsx'), 'utf8').replace(/\r\n/g, '\n')
-    expect(app).toMatch(/if \(v === 'machines'\) return <MachinesPage active=\{view === 'machines'\} \/>/)
+    expect(app).toMatch(/if \(v === 'machines'\) return <MachinesPage active=\{view === 'machines'\} focusMachine=\{machineFocus\.focus\} \/>/)
     expect(app).toMatch(/import MachinesPage from '\.\/components\/MachinesPage'/)
   })
 })
