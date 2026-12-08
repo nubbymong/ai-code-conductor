@@ -35,10 +35,15 @@ judgement" to the build. Claude Code only (D23); macOS and Linux unchanged (D29)
 
 ### Decisions taken inside the lane
 
-- The app's own names win over the profile's on a direct start (CCC_ names, the home and
-  Claude config names, NoDefaultCurrentDirectoryInExePath, and any name the launch set or
-  removed). Through PowerShell the profile ran after them and could change them.
-  PSModulePath is not carried. PATH keeps the profile's folders around the start's own, then
+- The app's own names win over the profile's on a direct start: CCC_ names,
+  CLAUDE_CONFIG_DIR (an account's start removes it; a profile cannot add it back),
+  NoDefaultCurrentDirectoryInExePath, and any name the launch set or removed, an account's
+  home and realm names among them. Through PowerShell the profile ran after them and could
+  change them. A name the app left as it found it is the user's, and the profile's value
+  applies, as through PowerShell. The first CI run's managed-launch guard refused the home
+  names spelled out in login-env.ts; they are the app's through the launch setting them, so
+  the list no longer names them. PSModulePath and the processor architecture PowerShell is
+  given (F8: an Arm runner gives it its own) are PowerShell's, never carried. PATH keeps the profile's folders around the start's own, then
   the fully qualified lookup rule is applied again. Ask Conductor's git rule is applied again
   after the difference.
 - A Claude Code path holding `[` or `]` is still refused on the PowerShell route (the

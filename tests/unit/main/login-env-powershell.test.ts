@@ -56,8 +56,12 @@ describe.skipIf(!onWindows)('the profile capture on real Windows PowerShell 5.1'
     const pathKey = Object.keys(env).find((k) => k.toUpperCase() === 'PATH')!
     expect(byName.get('PATH')).toBe(`${PREFIX};${env[pathKey as keyof typeof env]}`)
     const others = changes.filter((c) => !['CCC_T_MULTI', 'CCC_T_GONE', 'PATH'].includes(c.upper)).map((c) => c.name)
-    // What Windows PowerShell changes by itself besides PSModulePath (left out
-    // of every difference): reported, not assumed.
+    // What Windows PowerShell changes by itself besides PSModulePath and its
+    // processor architecture (left out of every difference): reported, not
+    // assumed. This start's environment is the test's small one, so names
+    // Node itself adds to a child's (USERNAME, USERDOMAIN, LOGONSERVER) show
+    // here; the app passes its own whole environment, which has them.
+    expect(changes.map((c) => c.upper)).not.toContain('PROCESSOR_ARCHITECTURE')
     console.log(`F8 script: stdout ${Buffer.byteLength(r.stdout)} bytes, ${after!.size} variables in the block, ${changes.length} changed, besides the script's own: ${others.length} [${others.join(', ')}]`)
   }, 90_000)
 
@@ -67,6 +71,10 @@ describe.skipIf(!onWindows)('the profile capture on real Windows PowerShell 5.1'
     expect(got.ok, got.ok ? '' : got.why).toBe(true)
     if (!got.ok) return
     const changes = profileChanges(got.startedWith, got.after)
+    // The processor architecture an Arm runner gives PowerShell is never the
+    // profile's (the first run's F8 line on windows-11-arm listed it).
+    expect(changes.map((c) => c.upper)).not.toContain('PROCESSOR_ARCHITECTURE')
+    console.log(`F8 runner, PowerShell's architecture: ${got.after.get('PROCESSOR_ARCHITECTURE')?.value ?? 'none'}; started with: ${got.startedWith.PROCESSOR_ARCHITECTURE ?? 'none'}`)
     const documents = spawnSync(POWERSHELL, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', "[Environment]::GetFolderPath('MyDocuments')"], { env, encoding: 'utf8', timeout: 60_000, windowsHide: true }).stdout.trim()
     const files = [path.join(path.dirname(POWERSHELL), 'profile.ps1'), path.join(path.dirname(POWERSHELL), 'Microsoft.PowerShell_profile.ps1'), path.join(documents, 'WindowsPowerShell', 'profile.ps1'), path.join(documents, 'WindowsPowerShell', 'Microsoft.PowerShell_profile.ps1')]
     console.log(`F8 runner: ${files.filter((f) => fs.existsSync(f)).length} profile files, ${got.after.size} variables in the block, ${changes.length} changed [${changes.map((c) => c.name).join(', ')}]`)

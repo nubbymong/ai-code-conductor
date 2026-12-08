@@ -90,9 +90,9 @@ describe('reading the output back', () => {
     for (const body of bad) expect(parseProfileEnvironment(`__CCC_ENV_BEGIN_${NONCE}__${body}__CCC_ENV_END_${NONCE}__`, NONCE), body).toBeNull()
   })
 
-  it('the difference: set, added and removed names, case-insensitively; drive folders and PSModulePath left out', () => {
-    const before = { Path: 'C:\\a', KEEP: 'same', GONE: 'x', Changed: 'old', '=C:': 'C:\\', PSModulePath: 'm1' }
-    const after = parseProfileEnvironment(block({ PATH: 'C:\\pre;C:\\a', KEEP: 'same', CHANGED: 'new', ADDED: SECRET, '=D:': 'D:\\', PSModulePath: 'm2' }), NONCE)!
+  it('the difference: set, added and removed names, case-insensitively; drive folders, PSModulePath and PowerShell\'s own processor architecture left out', () => {
+    const before = { Path: 'C:\\a', KEEP: 'same', GONE: 'x', Changed: 'old', '=C:': 'C:\\', PSModulePath: 'm1', PROCESSOR_ARCHITECTURE: 'AMD64' }
+    const after = parseProfileEnvironment(block({ PATH: 'C:\\pre;C:\\a', KEEP: 'same', CHANGED: 'new', ADDED: SECRET, '=D:': 'D:\\', PSModulePath: 'm2', PROCESSOR_ARCHITECTURE: 'ARM64' }), NONCE)!
     const changes = profileChanges(before, after)
     expect(changes).toEqual(expect.arrayContaining([
       { upper: 'PATH', name: 'PATH', value: 'C:\\pre;C:\\a' },
@@ -110,18 +110,21 @@ const ch = (name: string, value: string | null) => ({ upper: name.toUpperCase(),
 describe('applying it to a direct start', () => {
   const source = { Path: 'C:\\Windows', SystemRoot: 'C:\\Windows', USERPROFILE: 'C:\\Users\\someone', HTTPS_PROXY: 'http://old', LANG: 'C' }
 
-  it('the profile\'s names are applied; the app\'s own names win (CCC_, the home, Claude Code\'s folder, any the launch set or removed)', () => {
+  it('the profile\'s names are applied; the app\'s own names win (CCC_, Claude Code\'s folder, the account\'s home and any other name the launch set or removed)', () => {
     const launch = { ...source, USERPROFILE: 'C:\\profiles\\acct', CLAUDE_MULTI_SESSION_ID: 'tab1', CCC_ASK_PROMPT: 'q', CLAUDE_CONFIG_DIR: 'C:\\profiles\\acct\\.claude' }
     delete (launch as Record<string, string>).LANG
     const r = reading([
-      ch('HTTPS_PROXY', 'http://proxy'), ch('NEWVAR', SECRET), ch('USERPROFILE', 'C:\\elsewhere'), ch('HOME', 'C:\\h'), ch('CCC_AGENTS', 'x'),
+      ch('HTTPS_PROXY', 'http://proxy'), ch('NEWVAR', SECRET), ch('UserProfile', 'C:\\elsewhere'), ch('HOME', 'C:\\h'), ch('CCC_AGENTS', 'x'),
       ch('CLAUDE_MULTI_SESSION_ID', 'other'), ch('Claude_Config_Dir', 'C:\\x'), ch('LANG', 'en'), ch('NoDefaultCurrentDirectoryInExePath', null),
     ])
     const out = withProfileDifference(launch, source, r)
     expect(out.HTTPS_PROXY).toBe('http://proxy')
     expect(out.NEWVAR).toBe(SECRET)
+    // The account's home: the launch set it, so it is the app's, in one spelling.
     expect(out.USERPROFILE).toBe('C:\\profiles\\acct')
-    expect(out.HOME).toBeUndefined()
+    expect(Object.keys(out).filter((k) => k.toUpperCase() === 'USERPROFILE')).toEqual(['USERPROFILE'])
+    // Not Claude Code's home on Windows, and not set by the launch: the user's, as through PowerShell.
+    expect(out.HOME).toBe('C:\\h')
     expect(out.CCC_AGENTS).toBeUndefined()
     expect(out.CCC_ASK_PROMPT).toBe('q')
     expect(out.CLAUDE_MULTI_SESSION_ID).toBe('tab1')
@@ -129,6 +132,12 @@ describe('applying it to a direct start', () => {
     expect(Object.keys(out).filter((k) => k.toUpperCase() === 'CLAUDE_CONFIG_DIR')).toEqual(['CLAUDE_CONFIG_DIR'])
     expect(out.LANG).toBeUndefined() // the launch removed it: it stays removed
     expect(out.NoDefaultCurrentDirectoryInExePath).toBe('1')
+  })
+
+  it('a tab the app gave no home of its own: the profile\'s home applies as through PowerShell; Claude Code\'s folder added anew never does', () => {
+    const out = withProfileDifference({ ...source }, source, reading([ch('USERPROFILE', 'C:\\elsewhere'), ch('CLAUDE_CONFIG_DIR', 'C:\\x')]))
+    expect(out.USERPROFILE).toBe('C:\\elsewhere')
+    expect(Object.keys(out).some((k) => k.toUpperCase() === 'CLAUDE_CONFIG_DIR')).toBe(false)
   })
 
   it('a removal by the profile removes the name, in any spelling', () => {

@@ -61,17 +61,20 @@ export const PROFILE_READ_TIMED_OUT = 'the PowerShell profile could not be read 
 export const PROFILE_READ_FAILED = 'the PowerShell profile could not be read'
 export const PROFILE_FOLDER_UNKNOWN = 'the Documents folder, which holds the PowerShell profile, is not known'
 
-/** Names Windows PowerShell sets for itself at its start, whatever the
- *  profile does: never part of the profile's difference. */
-const POWERSHELL_OWN_NAMES: ReadonlySet<string> = new Set(['PSMODULEPATH'])
+/** Names Windows PowerShell has for itself at its start, whatever the
+ *  profile does: its module path, and the processor architecture Windows
+ *  gives the process (on an Arm computer it differs from an emulated app's,
+ *  fact F8). Never part of the profile's difference. */
+const POWERSHELL_OWN_NAMES: ReadonlySet<string> = new Set(['PSMODULEPATH', 'PROCESSOR_ARCHITECTURE'])
 
-/** Names a direct start never takes from the profile, whatever their values:
- *  the account's home (the tab's own, withProfileHome), Claude Code's own
- *  folder, and the program lookup rule the launch sets. Every CCC_ name is the
- *  app's too (appOwnsName). */
-const APP_OWNED_NAMES: ReadonlySet<string> = new Set([
-  'USERPROFILE', 'HOME', 'HOMEDRIVE', 'HOMEPATH', 'CLAUDE_CONFIG_DIR', 'NODEFAULTCURRENTDIRECTORYINEXEPATH',
-])
+/** Names a direct start never takes from the profile, whatever the launch did
+ *  with them: Claude Code's own folder (an account's start removes it, and a
+ *  removal is only seen when this process had one, so a profile adding it
+ *  anew is refused here), and the program lookup rule the launch sets. Every
+ *  CCC_ name is the app's too, and so is any name the launch set or removed:
+ *  an account's home among them (withProfileHome sets it), so it is not
+ *  named here (appOwnsName). */
+const APP_OWNED_NAMES: ReadonlySet<string> = new Set(['CLAUDE_CONFIG_DIR', 'NODEFAULTCURRENTDIRECTORYINEXEPATH'])
 
 /** One variable the profile changed: set to `value`, or removed (null). */
 export interface ProfileChange {
@@ -206,10 +209,13 @@ export function profileChanges(before: Readonly<Record<string, string | undefine
 
 /**
  * Whether variable `upper` is the app's for this start, so the profile's
- * value is not applied: every CCC_ name, the account's home and Claude Code's
- * own folder (APP_OWNED_NAMES), and any variable the launch set to another
- * value than `source` gives it, or removed. PATH is never asked here
- * (withProfileDifference treats it on its own).
+ * value is not applied: every CCC_ name, Claude Code's own folder and the
+ * lookup rule (APP_OWNED_NAMES), and any variable the launch set to another
+ * value than `source` gives it, or removed (an account's home and its realm
+ * names, which the account's start sets). A name the app left as this process
+ * has it is the user's, and the profile's value applies, as through
+ * PowerShell. PATH is never asked here (withProfileDifference treats it on
+ * its own).
  */
 function appOwnsName(upper: string, launch: Map<string, { value: string }>, source: Map<string, { value: string }>): boolean {
   if (upper.startsWith('CCC_') || APP_OWNED_NAMES.has(upper)) return true
