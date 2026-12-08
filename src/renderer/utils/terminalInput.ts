@@ -1,3 +1,5 @@
+import { TOP_BORDER_ROW_RE } from '../../shared/claude-screen'
+
 // Detects xterm onData payloads that are terminal CONTROL REPORTS only (focus
 // in/out, cursor-position report, mouse report) -- NOT genuine user input.
 // Fixes #406: the attention-ack must not reset when the user merely focuses or
@@ -155,6 +157,14 @@ export function isMouseTracking(term: { modes?: { mouseTrackingMode?: string } }
 // INPUT_AREA_SCAN_ROWS of the cursor. A border on one side only (a rule a command
 // printed above a shell prompt) is not a box, so a plain shell's input area is
 // its cursor's row alone.
+//
+// 2.1.3-beta.31 lane L16g (aicc_planning #544 part 2): started with --agent,
+// Claude Code 2.1.332 draws the agent's name at the right end of the box's TOP
+// border. The border above the cursor is therefore also read by the screen
+// reading's own top-border rule (isInputTopBorderRow); the border below it is
+// read as before, so a name there is no border. Until then, on such a tab only
+// the cursor's row was the input, or, with a rule in an answer within reach
+// above, the input area reached up over the answer.
 
 /** How far from the cursor, each way, a border of the input box is looked for. */
 export const INPUT_AREA_SCAN_ROWS = 12
@@ -171,6 +181,14 @@ export function isInputBorderRow(text: string | undefined): boolean {
   return text !== undefined && INPUT_BORDER_ROW.test(text.trim())
 }
 
+/** The TOP border of the box: a border row, or Claude Code's prompt box top
+ *  border that names the session's agent, by the screen reading's own rule
+ *  (src/shared/claude-screen.ts TOP_BORDER_ROW_RE), read on the row as the
+ *  buffer gives it. Only the top border may carry the name. */
+function isInputTopBorderRow(text: string | undefined): boolean {
+  return isInputBorderRow(text) || (text !== undefined && TOP_BORDER_ROW_RE.test(text))
+}
+
 /** A buffer row's text, or undefined past either end of the buffer. */
 export type BufferRowReader = (row: number) => string | undefined
 
@@ -181,11 +199,12 @@ export function isClickOnInputArea(clickRow: number | null, cursorRow: number, r
   if (clickRow === null) return false
   if (clickRow === cursorRow) return true
   const nearestBorder = (step: -1 | 1): number | null => {
+    const isBorder = step === -1 ? isInputTopBorderRow : isInputBorderRow
     for (let i = 1; i <= INPUT_AREA_SCAN_ROWS; i++) {
       const row = cursorRow + step * i
       const text = readRow(row)
       if (text === undefined) return null
-      if (isInputBorderRow(text)) return row
+      if (isBorder(text)) return row
     }
     return null
   }

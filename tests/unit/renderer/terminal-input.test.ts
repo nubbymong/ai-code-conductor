@@ -17,6 +17,7 @@ import {
   shouldHandleTerminalPaste,
   isOrdinaryEditable,
 } from '../../../src/renderer/utils/terminalInput'
+import * as S from '../shared/claude-screens'
 
 describe('isControlReportOnly', () => {
   it('treats focus in/out reports as control-only (not input)', () => {
@@ -353,6 +354,82 @@ describe('isClickOnInputArea (aicc_planning#497: where a blind right-click paste
     expect(isClickOnInputArea(null, 8, reader(CLAUDE))).toBe(false)
     // Not even with the box starting on the buffer's first row (null is not row 0).
     expect(isClickOnInputArea(null, 1, reader([RULE, `${POINTER} hi`, RULE]))).toBe(false)
+  })
+})
+
+// 2.1.3-beta.31 lane L16g (aicc_planning #544 part 2): a tab started with
+// --agent. Claude Code 2.1.332 then draws the agent's name at the right end of
+// its prompt box's TOP border ("──── aicc-e2e-agent ─"); the bottom border
+// stays plain. The screens are lane L16's fixtures, one source with the screen
+// reading's own tests (tests/unit/shared/claude-screens.ts): the real rows of
+// the remote helper e2e job's linux-x64 leg, run 47954513018.
+describe('isClickOnInputArea on a tab started with --agent (the named top border, lane L16g)', () => {
+  const texts = (rows: readonly { text: string }[]): string[] => rows.map((r) => r.text)
+  const promptRowOf = (rows: readonly string[]): number => rows.findIndex((r) => r.startsWith(POINTER))
+  const READY = texts(S.READY_AGENT_NAME_IN_TOP_BORDER)
+  const TYPED = texts(S.TYPED_AGENT_NAME_IN_TOP_BORDER)
+  const AT = promptRowOf(READY)
+  const NAMED_TOP = READY[AT - 1]
+
+  it('the fixture\'s top border is the named one, which the plain border test does not take', () => {
+    expect(NAMED_TOP).toMatch(/^─{103} aicc-e2e-agent ─$/)
+    expect(isInputBorderRow(NAMED_TOP)).toBe(false)
+    expect(isInputBorderRow(READY[AT + 1])).toBe(true)
+    expect(promptRowOf(TYPED)).toBe(AT)
+  })
+
+  it('the box under the named top border is the input area: both borders and the prompt row paste', () => {
+    for (const row of [AT - 1, AT, AT + 1]) expect(isClickOnInputArea(row, AT, reader(READY)), `row ${row}`).toBe(true)
+    // With a draft at the prompt too.
+    for (const row of [AT - 1, AT, AT + 1]) expect(isClickOnInputArea(row, AT, reader(TYPED)), `row ${row}`).toBe(true)
+  })
+
+  it('rows outside the box stay off it: the welcome above, the footer below', () => {
+    for (const row of [0, 1, 2, 3, AT - 2]) expect(isClickOnInputArea(row, AT, reader(READY)), `row ${row}`).toBe(false)
+    for (const row of [AT + 2, AT + 3]) expect(isClickOnInputArea(row, AT, reader(READY)), `row ${row}`).toBe(false)
+  })
+
+  it('a rule in an answer above the box does not stretch the input area over the answer', () => {
+    // Without the named top border read as the box's top, the search went on
+    // up to the answer's rule, and a right-click on the answer pasted.
+    const rows = [...READY.slice(0, AT - 1), RULE, 'an answer under a rule', '', ...READY.slice(AT - 1)]
+    const at = promptRowOf(rows)
+    for (const row of [at - 4, at - 3, at - 2]) expect(isClickOnInputArea(row, at, reader(rows)), `row ${row}`).toBe(false)
+    expect(isClickOnInputArea(at - 1, at, reader(rows))).toBe(true)
+  })
+
+  it('through the terminal wiring: a classic right-click on the named top border pastes', () => {
+    const term = {
+      getSelection: () => '',
+      modes: { mouseTrackingMode: 'none', bracketedPasteMode: true },
+      buffer: {
+        active: {
+          baseY: 0,
+          cursorY: AT,
+          length: READY.length,
+          getLine: (y: number) => (y >= 0 && y < READY.length ? { translateToString: () => READY[y] } : undefined),
+        },
+      },
+    }
+    expect(resolveContextMenuIntent(term, true, AT - 1).action).toBe('paste')
+    expect(resolveContextMenuIntent(term, true, AT - 2).action).toBe('menu')
+  })
+
+  // The negative cases: the name is read only in the TOP border.
+  it('a name in the BOTTOM border is not a box: only the cursor row pastes', () => {
+    const rows = texts(S.AGENT_NAME_IN_BOTTOM_BORDER)
+    const at = promptRowOf(rows)
+    expect(rows[at + 1]).toBe(NAMED_TOP)
+    expect(isClickOnInputArea(at, at, reader(rows))).toBe(true)
+    for (const row of [at - 1, at + 1, at + 2]) expect(isClickOnInputArea(row, at, reader(rows)), `row ${row}`).toBe(false)
+  })
+
+  it('a title set in the middle of a rule, above a picker, is no top border', () => {
+    const rows = texts(S.TITLED_RULE_ABOVE_PICKER)
+    const at = rows.findIndex((r) => r.startsWith(`${POINTER} 1.`))
+    expect(rows[at - 1]).toMatch(/^─+ Select model ─+$/)
+    expect(isClickOnInputArea(at, at, reader(rows))).toBe(true)
+    for (const row of [at - 1, at + 1, at + 2]) expect(isClickOnInputArea(row, at, reader(rows)), `row ${row}`).toBe(false)
   })
 })
 
