@@ -16,15 +16,19 @@
  * tests/unit/main/claude-prompt-border-name.test.ts. Red with the 80-character
  * bound put back: every case that reads a name past 80 characters.
  *
- * Lane L18b: a name LONGER than the row, as Claude Code 2.1.332 drew it on CI
- * (capture run 48125486280, the recordings in
- * tests/fixtures/b32-capture/linux-x64-border-name/, read through
- * tests/integration/b32-capture-border.ts as the app reads the screen): no rule
- * before the name, the name cut with an ellipsis, a space, one rule. Those
- * screens, the owner's footer under that border and under the four rules the
- * owner's screen showed, a run of one to seven rules, and the rows that must
- * still not read as the border at that name. Red with L18's rule put back:
- * every recorded screen and every run of fewer than eight rules.
+ * Lane L18b: a name near or past the row's width, as Claude Code 2.1.332 drew
+ * it on CI, read through tests/integration/b32-capture-border.ts as the app
+ * reads the screen: capture run 48125486280, a name of 200 characters
+ * (tests/fixtures/b32-capture/linux-x64-border-name/), and capture run
+ * 48139820044, names of cols - 2 to cols - 11 characters
+ * (tests/fixtures/b32-capture/linux-x64-border-fit/), at 80 and 120 columns.
+ * Claude Code fills the row: cols - length - 3 rules before the name, down to
+ * none at cols - 3 (a space, the whole name, a space, one rule); a longer name
+ * is cut (a space, its first cols - 4 characters, an ellipsis, a space, one
+ * rule). Those screens, the owner's footer under them, and the rows that must
+ * still not read as the border, after a short run and after none. Red with
+ * L18's rule put back: every recorded row with fewer than eight rules before
+ * the name.
  */
 import { describe, it, expect } from 'vitest'
 import * as fs from 'fs'
@@ -104,11 +108,15 @@ describe('a name of any length the row holds', () => {
     ['the row\'s full width on 120 columns (109 characters)', 109, 120],
     ['a name of one character', 1, WIDE],
     // Lane L18b: a name near the row's width leaves fewer than eight rules
-    // before it (Claude Code fills the row; the owner's screen showed four).
+    // before it, and none at the row's width less three (Claude Code fills the
+    // row: capture run 48139820044 drew each of these at 80 and 120 columns;
+    // the owner's screen showed four).
     [`seven rules before it (${WIDE - 10} characters on ${WIDE} columns)`, WIDE - 10, WIDE],
     ['four rules before it, as the owner\'s screen showed (113 characters on 120 columns)', 113, 120],
     ['four rules before it on 80 columns (73 characters)', 73, 80],
     ['one rule before it (116 characters on 120 columns)', 116, 120],
+    ['no rule before it, the whole name (117 characters on 120 columns)', 117, 120],
+    ['no rule before it, the whole name (77 characters on 80 columns)', 77, 80],
   ]
   for (const [what, n, width] of cases) {
     it(`${what}: the top border, and the ready prompt under it`, () => {
@@ -185,12 +193,18 @@ describe('every other reader of the rule takes the long name too', () => {
   })
 })
 
-// Lane L18b: the capture run's recordings of a name longer than the row.
+// Lane L18b: the capture runs' recordings of names near and past the row's
+// width (the long name in linux-x64-border-name/, the names that fit or only
+// just do not in linux-x64-border-fit/).
 const req = createRequire(__filename)
-const cap = req('../../../scripts/ci/b32-capture.cjs') as { LONG_NAME: string; BORDER_TYPED: string }
-const FIXTURES = path.join(__dirname, '../../fixtures/b32-capture/linux-x64-border-name')
-const recording = (name: string): Recording => JSON.parse(fs.readFileSync(path.join(FIXTURES, `${name}.json`), 'utf8')) as Recording
+const cap = req('../../../scripts/ci/b32-capture.cjs') as { LONG_NAME: string; BORDER_TYPED: string; FIT_SHORTFALLS: readonly number[]; fitName: (n: number) => string }
+const FIXTURES = path.join(__dirname, '../../fixtures/b32-capture')
+const recording = (name: string): Recording =>
+  JSON.parse(fs.readFileSync(path.join(FIXTURES, name.startsWith('border-fit-') ? 'linux-x64-border-fit' : 'linux-x64-border-name', `${name}.json`), 'utf8')) as Recording
 const RECORDINGS = ['border-name-claude-80', 'border-name-claude-120', 'border-rename-claude-80', 'border-rename-claude-120']
+/** The names that fit the row or only just do not: `cols - k` characters for
+ *  each k of the driver's FIT_SHORTFALLS, at 80 and 120 columns. */
+const FIT = [80, 120].flatMap((cols) => cap.FIT_SHORTFALLS.map((k) => ({ cols, k, file: `border-fit-${cols - k}-claude-${cols}`, name: cap.fitName(cols - k) })))
 const ELLIPSIS = '…'
 
 describe('a session name longer than the row, as Claude Code 2.1.332 drew it (capture run 48125486280, lane L18b)', () => {
@@ -235,6 +249,44 @@ describe('a session name longer than the row, as Claude Code 2.1.332 drew it (ca
   })
 })
 
+describe('names that fit the row or only just do not, as Claude Code 2.1.332 drew them (capture run 48139820044, lane L18b\'s review)', () => {
+  it('the names: cols - 2 to cols - 11 characters at 80 and 120 columns, each ending in its own length, no space at either end; one recording each', () => {
+    expect([...cap.FIT_SHORTFALLS]).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+    for (const f of FIT) {
+      expect(f.name, f.file).toHaveLength(f.cols - f.k)
+      expect(f.name.trim(), f.file).toBe(f.name)
+      expect(f.name.endsWith(` L${String(f.cols - f.k).padStart(3, '0')}`), f.file).toBe(true)
+      expect(cap.LONG_NAME.startsWith(f.name.slice(0, -6)), f.file).toBe(true)
+    }
+    const kept = fs.readdirSync(path.join(FIXTURES, 'linux-x64-border-fit')).filter((n) => n.startsWith('border-fit-')).sort()
+    expect(kept).toEqual(FIT.map((f) => `${f.file}.json`).sort())
+  })
+
+  for (const f of FIT) {
+    const shape = f.k === 2 ? 'one cell too long: no rule, the name cut with an ellipsis' : f.k === 3 ? 'no rule before the whole name' : `${f.k - 3} rule(s) before the whole name`
+    for (const mark of ['ready-empty', 'ready-typed']) {
+      it(`${f.file}, ${mark}: ${shape}, a space, one rule; the prompt box ready under it`, async () => {
+        const rec = recording(f.file)
+        expect(rec.reached).toBe(true)
+        expect(rec.cols).toBe(f.cols)
+        const screen = (await screenAtMark(rec, mark))!
+        // The replay is the screen the driver kept at that mark.
+        expect(screen.rows.map((r) => r.text)).toEqual(screen.kept.map((r) => r.replace(/\s+$/, '')))
+        const top = topBorderOf(screen)!
+        expect(top.text).toBe(f.k === 2 ? ` ${f.name.slice(0, f.cols - 4)}${ELLIPSIS} ${H}` : `${H.repeat(f.k - 3)} ${f.name} ${H}`)
+        expect(top.text).toBe(S.drawnTopBorder(f.name, f.cols))
+        expect(top.cells.map((c) => c.ch).join('')).toBe(top.text)
+        expect(top.cells).toHaveLength(f.cols)
+        expect(top.cells.every((c) => c.width === 1)).toBe(true)
+        expect({ leading: top.leadingRules, trailing: top.trailingRules }).toEqual({ leading: Math.max(f.k - 3, 0), trailing: 1 })
+        expect(TOP_BORDER_ROW_RE.test(top.text)).toBe(true)
+        expect(screen.rows[top.at + 2].text).toBe(H.repeat(f.cols))
+        expect(readClaudeScreenWhy(screen.rows)).toMatchObject({ screen: 'ready', text: mark === 'ready-empty' ? '' : cap.BORDER_TYPED, why: null })
+      })
+    }
+  }
+})
+
 describe('the owner\'s footer under a long name (planning #568, the beta.31 screenshot of 2026-12-08)', () => {
   /** A name of `n` characters that starts as the owner's did. */
   const ownerName = (n: number): string => `Read the "HANDOVER 09:29 UTC Tue 8 Dec" and resume from it ${'x'.repeat(200)}`.slice(0, n)
@@ -243,6 +295,9 @@ describe('the owner\'s footer under a long name (planning #568, the beta.31 scre
     ['the measured border (the 80-column recording, as drawn)', async () => topBorderOf((await screenAtMark(recording('border-rename-claude-80'), 'ready-typed'))!)!.text, 80],
     ['the owner\'s name longer than the row, in the measured shape', async () => S.cutTopBorder(ownerName(160), 120), 120],
     ['four rules before the owner\'s name, as the screenshot shows', async () => `${H.repeat(4)} ${ownerName(113)} ${H}`, 120],
+    ['four rules before a name, as recorded (border-fit-113-claude-120, as drawn)', async () => topBorderOf((await screenAtMark(recording('border-fit-113-claude-120'), 'ready-typed'))!)!.text, 120],
+    ['no rule before a whole name, as recorded (border-fit-77-claude-80, as drawn)', async () => topBorderOf((await screenAtMark(recording('border-fit-77-claude-80'), 'ready-typed'))!)!.text, 80],
+    ['no rule before the owner\'s whole name (117 characters), in the measured shape', async () => S.drawnTopBorder(ownerName(117), 120), 120],
   ]
   for (const [what, topOf, width] of cases) {
     for (const typed of ['', S.OWNER_PROMPT_TEXT]) {
@@ -263,10 +318,32 @@ describe('the owner\'s footer under a long name (planning #568, the beta.31 scre
   }
 })
 
-describe('the border keeps its own shape at a name longer than the row (lane L18b)', () => {
+describe('rows L18b first refused that Claude Code draws (capture run 48139820044)', () => {
+  const name = cap.LONG_NAME
+  const W = 120
+  const theBorder = (what: string, top: string): void => {
+    it(`${what}: the top border, and the ready prompt under it`, () => {
+      expect(TOP_BORDER_ROW_RE.test(top)).toBe(true)
+      expect(readClaudeScreenWhy(S.namedBorderScreen(name, W, top))).toMatchObject({ screen: 'ready', text: '', why: null })
+    })
+  }
+  // A name of the row's width less three, drawn whole: border-fit-117-claude-120.
+  theBorder('no rule before a whole name of the row\'s width less three (no ellipsis)', ` ${name.slice(0, W - 3)} ${H}`)
+  // A name may hold an ellipsis of its own; drawn whole, it is the same shape.
+  theBorder('no rule before a whole name that holds an ellipsis inside it', ` ${name.slice(0, 50)}${ELLIPSIS} ${name.slice(50, 113)} ${H}`)
+})
+
+describe('the border keeps its own shape at a name near or past the row\'s width (lane L18b)', () => {
   const name = cap.LONG_NAME
   const W = 120
   const cut = `${name.slice(0, W - 4)}${ELLIPSIS}`
+  /** A piece of the name, with no space at either end (a space there would
+   *  make some rows below the drawn shape after all). */
+  const piece = (from: number, to: number): string => {
+    const s = name.slice(from, to)
+    if (s.trim() !== s) throw new Error(`the piece ${from} to ${to} has a space at an end`)
+    return s
+  }
   const notTheBorder = (what: string, top: string): void => {
     it(`${what}: not the top border, so no prompt box`, () => {
       expect(TOP_BORDER_ROW_RE.test(top)).toBe(false)
@@ -274,20 +351,27 @@ describe('the border keeps its own shape at a name longer than the row (lane L18
     })
   }
   notTheBorder('a long rule in the conversation with the cut name in its middle', `${H.repeat(30)} ${cut} ${H.repeat(30)}`)
-  notTheBorder('a long rule followed by prose (the name), no rule after it', `${H.repeat(40)} ${name.slice(0, 60)}`)
+  notTheBorder('a long rule followed by prose (the name), no rule after it', `${H.repeat(40)} ${piece(0, 60)}`)
   notTheBorder('a markdown table\'s border', `├${H.repeat(58)}┼${H.repeat(59)}┤`)
   notTheBorder('a markdown table\'s row holding the cut name', `│ ${cut.slice(2)} │`)
   notTheBorder('a picker\'s frame with the cut name as its title', `╭${H} ${cut.slice(4)} ${H}╮`)
   notTheBorder('a picker\'s frame with no title', `╭${H.repeat(W - 2)}╮`)
-  notTheBorder('no rule before a name that is not cut (no ellipsis at its end): a row of prose that ends in a rule', ` ${name.slice(0, W - 3)} ${H}`)
-  notTheBorder('the ellipsis inside the name, not at its end', ` ${name.slice(0, 50)}${ELLIPSIS} ${name.slice(50, 113)} ${H}`)
   notTheBorder('a cut name with two rules after it', ` ${cut.slice(1)} ${H}${H}`)
   notTheBorder('a cut name with no space before the rule', ` ${cut}${H}`)
   notTheBorder('a cut name at the row\'s first column (no space before it)', `${cut} ${H}`)
   notTheBorder('a cut name drawn two columns in', `  ${cut.slice(1)} ${H}`)
-  notTheBorder('a rule inside a cut name', ` ${name.slice(0, 50)} ${H} ${name.slice(52, 113)}${ELLIPSIS} ${H}`)
-  notTheBorder('four rules before the name, drawn two columns in', `  ${H.repeat(4)} ${name.slice(0, W - 9)} ${H}`)
-  notTheBorder('four rules before the name, two rules after it', `${H.repeat(4)} ${name.slice(0, W - 8)} ${H}${H}`)
+  notTheBorder('a rule inside a cut name', ` ${piece(0, 50)} ${H} ${piece(52, 113)}${ELLIPSIS} ${H}`)
+  notTheBorder('four rules before the name, drawn two columns in', `  ${H.repeat(4)} ${piece(0, W - 9)} ${H}`)
+  notTheBorder('four rules before the name, two rules after it', `${H.repeat(4)} ${piece(0, W - 8)} ${H}${H}`)
+  // Lane L18b's review: each edge of the short run's shape, and of no run.
+  notTheBorder('a short run followed by prose, no rule after it', `${H.repeat(4)} ${piece(0, 60)}`)
+  notTheBorder('prose drawn one column in, no rule after it', ` ${piece(0, 60)}`)
+  notTheBorder('two spaces between a short run and the name', `${H.repeat(4)}  ${piece(0, W - 9)} ${H}`)
+  notTheBorder('two spaces before a whole name with no rule before it', `  ${piece(0, W - 4)} ${H}`)
+  notTheBorder('a rule inside the name after a short run', `${H.repeat(4)} ${piece(0, 50)} ${H} ${piece(52, 100)} ${H}`)
+  notTheBorder('a rule inside a whole name with no rule before it', ` ${piece(0, 50)} ${H} ${piece(52, 100)} ${H}`)
+  notTheBorder('no space between the name and the rule after a short run', `${H.repeat(4)} ${piece(0, W - 7)}${H}`)
+  notTheBorder('no space between a whole name and the rule, no rule before it', ` ${piece(0, W - 3)}${H}`)
 
   it('the measured top border as the BOTTOM border is still no prompt box', () => {
     const screen = S.namedBorderScreen(name, W, H.repeat(W))
@@ -296,7 +380,7 @@ describe('the border keeps its own shape at a name longer than the row (lane L18
     expect(readClaudeScreenWhy(swapped)).toMatchObject({ screen: 'no-prompt', why: 'no-prompt-box' })
   })
 
-  it('a row past any terminal\'s width, a space and no ellipsis or rule at its end, is read at once (no runaway backtracking)', () => {
+  it('a row past any terminal\'s width, with no rule at its end, is read at once (no runaway backtracking)', () => {
     for (const row of [` ${'a '.repeat(50_000)}b`, `${H.repeat(4)} ${'a '.repeat(50_000)}b`, ` ${'a… '.repeat(30_000)}b`]) {
       const t0 = performance.now()
       expect(TOP_BORDER_ROW_RE.test(row)).toBe(false)
