@@ -25,6 +25,16 @@ do not leave them as issues) covers the installer test.
     (`restoredTabsNotStarted`: an id leaves at its first `pty:spawn` and at `pty:kill`; at
     most 1000 ids, the oldest dropped first). A new tab, a Restart, a terminal-only tab and a
     sign-in tab are never held for the reading.
+  - Review round 2 (one MINOR, two NITs): a tab a session the update kept waits for
+    (`keptForItsTab`, `kept-launches.ts`) is not held: its start takes that session over
+    (`takeOverKeptLaunch`) and makes no PowerShell decision, so the reading is never used and
+    the wait would have been for nothing, on the very start after an update that beta.32's
+    automatic re-attach (L15) makes. It is asked at the decision and again once the look for
+    Claude Code has answered. A take-over that does not happen (the kept session ended
+    meanwhile) is the ordinary start, through PowerShell, as at the base. A Claude Code not
+    known yet is held only while a look for it is pending (`holdForClaudeLookup`): with none
+    under way there is nothing to wait for before the rule can be asked, and the start was a
+    prepared spawn for nothing.
 - `tests/unit/main/pty-spawn-waits-for-profile-read.test.ts` (new, beside
   `pty-spawn-waits-for-spawn-folders.test.ts`): the real `pty:spawn`, `pty:kill` and
   `pty:tabsRestored` handlers, the real reading (its world faked through its test seam, no
@@ -34,7 +44,10 @@ do not leave them as issues) covers the installer test.
   starts (through PowerShell, the log line says "still pending"); not known yet, then
   `claude.cmd` (no wait) or `claude.exe` (waits); not held with the switch on, for
   `claude.cmd`, for a new tab, a Restart and a start after a close, for a terminal-only tab
-  and a sign-in tab, and with no first reading under way.
+  and a sign-in tab, and with no first reading under way. Round 2 adds four cases (fourteen
+  in all): a tab a kept session waits for, at the decision; a kept session that comes while
+  the look for Claude Code runs; a Claude Code not known with no look under way; and a
+  second start of a restored tab with no close between (the mark goes at the first start).
 - `tests/unit/main/installer-nsis-behaviour.test.ts` (review NIT 7, the flaky `:1649` and
   its knock-on at `:1774`, once in 5 runs on windows-11-arm, run 48069432680): the
   stand-in's child pid wait had `waitFor`'s 5 s. It now ends the moment the pid file holds a
@@ -60,14 +73,19 @@ do not leave them as issues) covers the installer test.
 - The Claude Code it asks about is the answer the launch reads (`recentClaudeOnWindows`):
   nothing is walked. When that answer is the PowerShell profile's and no longer current, its
   question starts in the background, as the launch's own read starts it a moment later.
-- The other pid-file wait in the installer test (`:4251` at the base, the respawned copy's
-  pid, also 5 s) is left: it runs after the app check, which has already seen that copy
-  running, and it has not failed. Named here in case it ever does.
+- Two places in the installer test are left as they were, on purpose. (a) The other pid-file
+  wait (`:4251` at the base, the respawned copy's pid, also 5 s): it runs after the app check,
+  which has already seen that copy running, and it has not failed. Named here in case it
+  ever does. (b) The `pause(500)` after a stand-in that starts no child (about `:1710`): the
+  stand-in's pid is known from `spawn`, and the `isAlive` assertion that follows checks a
+  process the test itself started; it waits on no file, so a fixed time is not a guess about
+  a loaded runner there.
 
 ### Tests
 
-- New test 10/10; with `pty-spawn-waits-for-spawn-folders.test.ts` and `login-env.test.ts`
-  48/48. Every test file that imports `ipc/pty-handlers` (61 files, 1571 tests) green. The
+- New test 14/14 (ten at the first round, four more in round 2); with
+  `pty-spawn-waits-for-spawn-folders.test.ts` and `login-env.test.ts` 52/52. Every other test
+  file that imports `ipc/pty-handlers` (61 files, 1571 tests) green after round 2 as well. The
   `pr-numbers` tests and the cap check 113/113. Typecheck clean.
 - Mutants, each run and each red, then restored byte for byte: the patch as it came
   (unnarrowed) 4 red (switch on, `claude.cmd`, new tab and Restart, not known then
@@ -75,8 +93,15 @@ do not leave them as issues) covers the installer test.
   again after the look 1 red; deciding on `localClaudeLaunch` 1 red (the sign-in tab); no
   wait pushed 4 red; the hold decided false 4 red; a longer bound 1 red; the hold without a
   prepared spawn 2 red (the held case, and the close). The cap at 7463: the cap check red.
+- Round 2 mutants, each red on exactly its case, then restored byte for byte: no
+  `keptForItsTab` at the decision 1 red (the kept tab at the decision); none in the rule asked
+  again after the look 1 red (the kept session that comes during the look); neither 2 red; an
+  unknown answer always held (`!== false`) 1 red (no look under way); the restored mark taken
+  by `.has` instead of `.delete` 1 red (the second start with no close between). The
+  first-round mutants whose text still exists (no hold pushed 4 red, no prepared spawn 2 red, a
+  longer bound 1 red) are red again.
 - The installer test cannot run on this PC (host quarantine): parsed and type-checked here,
-  run by CI (the lane's one dispatch).
+  run by CI (the lane's dispatches).
 
 ### For L10
 
@@ -98,4 +123,6 @@ profile sets up? Turn on Start in PowerShell." stays.
 - The restored list comes from `pty:tabsRestored`: the app's own window only, at most 1000
   ids a message and 1000 kept. A renderer that names any id as restored can only make that
   id's first start wait for the first reading, once per app start, at most 12 s.
+- Whether a session is kept for a tab (`keptForItsTab`) is main's own state, from the session
+  helper's list of kept sessions, never from the renderer. It can only make a start NOT wait.
 - What the reading then gives a direct start is A2, unchanged (L3's note).
