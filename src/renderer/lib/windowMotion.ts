@@ -49,7 +49,10 @@ export const ALLOWED_LOOPS: Readonly<Record<string, string>> = {
 
 /** Tailwind's endless utilities. Each use is a spinner or a dot shown while an
  *  operation the user started runs, or while a page the user opened loads;
- *  the census test lists every use by file. */
+ *  the census test lists every use by file. Only the plain class: the rule's
+ *  selectors match no variant (`motion-safe:animate-spin`), no important mark
+ *  and no other animate utility (bounce, an arbitrary or a custom one), so
+ *  the census fails on each of those. */
 export const TAILWIND_LOOPS: readonly string[] = ['.animate-pulse', '.animate-ping', '.animate-spin']
 
 /** Signals that ask for the user, with their pulse count: they pulse when they

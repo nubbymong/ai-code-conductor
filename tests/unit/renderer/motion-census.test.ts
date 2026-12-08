@@ -21,7 +21,6 @@
 import { describe, it, expect, beforeAll } from 'vitest'
 import fs from 'fs'
 import path from 'path'
-import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import {
   ALLOWED_LOOPS, ASKING_SIGNALS, PROGRESS_SIGNALS, TAILWIND_LOOPS,
@@ -179,12 +178,27 @@ export function censusFindings(files: SourceFiles, injected: string): string[] {
       }
     }
   }
-  // A class in a class list; `.animate-pulse` (a selector in a string) is not a use.
-  const tailwind = /(?<![.\w-])animate-(?:pulse|ping|spin|bounce|\[[^\]]*\])/g
+  // Each Tailwind animate utility in a class list, with what is written right
+  // before and after it; `.animate-pulse` (a selector in a string) is not one.
+  // A use counts only as the plain class the `unfocused` rule names: a
+  // variant (`motion-safe:`), an important mark, and any other animate
+  // utility (bounce, an arbitrary or a custom one) are classes its selectors
+  // do not match. `animate-none` is no loop, with or without a variant.
+  const tailwind = /(?<![.\w-])animate-(\[[^\]]*\]|\([^)]*\)|[\w-]+)(!?)/g
+  const plain = new Set(TAILWIND_LOOPS.map((s) => s.slice('.animate-'.length)))
   for (const [file, src] of files) {
     if (!/\.(ts|tsx)$/.test(file)) continue
     const code = stripJsComments(src)
-    const uses = code.match(tailwind)?.length ?? 0
+    let uses = 0
+    for (const m of code.matchAll(tailwind)) {
+      if (m[1] === 'none') continue
+      const at = m.index ?? 0
+      const variant = /(?:^|[\s'"`{(])((?:[^\s'"`{}()]*:)?!?)$/.exec(code.slice(Math.max(0, at - 80), at))?.[1] ?? ''
+      const whole = `${variant}${m[0]}`
+      if (variant !== '' || m[2] === '!') found.push(`${file}: ${whole}: a variant or an important mark; the window rules name only the plain ${TAILWIND_LOOPS.join(', ')}`)
+      else if (!plain.has(m[1])) found.push(`${file}: ${whole}: the window rules name only ${TAILWIND_LOOPS.join(', ')}; set it in a stylesheet by a class`)
+      else uses++
+    }
     const allowed = TAILWIND_USES[file] ?? 0
     if (uses !== allowed) found.push(`${file}: ${uses} use(s) of Tailwind's endless utilities; the list says ${allowed}`)
     const inline = [
@@ -253,6 +267,30 @@ describe('the motion census (#555, L1.4)', () => {
     const out = censusFindings(withFile('src/renderer/styles.css', mutant), injected).join('\n')
     expect(out).toMatch(/\.e2e-new-signal repeats 4 times and is in no list/)
     expect(out).toMatch(/\.footer-update-pulse repeats 5 times; the list says 3/)
+  })
+
+  it('red: a Tailwind animate utility the unfocused rule does not reach, in a listed file at its listed count', () => {
+    // Each keeps WebviewPane.tsx at its one listed use, so a count alone passes
+    // it; none is matched by `.animate-pulse`, `.animate-ping` or `.animate-spin`.
+    const file = 'src/renderer/components/WebviewPane.tsx'
+    const src = files.get(file) ?? ''
+    expect(src.match(/(?<![.\w-])animate-pulse\b/g)).toHaveLength(1)
+    for (const [use, why] of [
+      ['motion-safe:animate-pulse', /WebviewPane\.tsx: motion-safe:animate-pulse: a variant or an important mark/],
+      ['hover:animate-pulse', /WebviewPane\.tsx: hover:animate-pulse: a variant or an important mark/],
+      ['animate-pulse!', /WebviewPane\.tsx: animate-pulse!: a variant or an important mark/],
+      ['!animate-pulse', /WebviewPane\.tsx: !animate-pulse: a variant or an important mark/],
+      ['animate-bounce', /WebviewPane\.tsx: animate-bounce: the window rules name only/],
+      ['animate-[wiggle_1s_ease-in-out_infinite]', /WebviewPane\.tsx: animate-\[wiggle_1s_ease-in-out_infinite\]: the window rules name only/],
+      ['animate-(--my-loop)', /WebviewPane\.tsx: animate-\(--my-loop\): the window rules name only/],
+    ] as const) {
+      const mutant = src.replace(/(?<![.\w-])animate-pulse\b/, use)
+      expect(mutant, use).toContain(use)
+      expect(censusFindings(withFile(file, mutant), injected).join('\n'), use).toMatch(why)
+    }
+    // Not a loop: `animate-none`, with or without a variant.
+    const still = src.replace(/(?<![.\w-])animate-pulse\b/, 'animate-pulse motion-reduce:animate-none')
+    expect(censusFindings(withFile(file, still), injected)).toEqual([])
   })
 
   it('red: a Tailwind endless utility in a file the list does not name (the Live dot as it was)', () => {
@@ -345,7 +383,7 @@ const sheetOf = (selector: string): string => (selector === '.attention-pulse-bg
 
 describe('the renderer\'s signals (#555, D12 to D14)', () => {
   it('working is still: the chip carries no animated class, and the context bar\'s sweep and the chip\'s pulse are gone', () => {
-    const html = renderToStaticMarkup(createElement(WorkingBadge, { agent: 'Claude' }))
+    const html = renderToStaticMarkup(WorkingBadge({ agent: 'Claude' }))
     const classes = (/class="([^"]*)"/.exec(html)?.[1] ?? '').split(/\s+/)
     const animated = new Set(readSheet('styles.css', styles).decls
       .filter((d) => runsOf(d.prop, d.value) > 0)
