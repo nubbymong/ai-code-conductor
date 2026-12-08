@@ -10,7 +10,8 @@
  * the Watchdog's send gate is tested against), in short:
  *  - the prompt is a box drawn with only its top and bottom borders, two rows
  *    of U+2500 (the top one may end in the session's agent's name: 2.1.332
- *    with --agent, TOP_BORDER_ROW_RE), and between them the prompt row: the
+ *    with --agent; or in the session's own name, at any length the row
+ *    holds: TOP_BORDER_ROW_RE), and between them the prompt row: the
  *    pointer (U+276F, or ">"
  *    where Claude Code takes the terminal not to support Unicode, as in a
  *    Windows console outside Windows Terminal), a no-break space (U+00A0),
@@ -123,8 +124,12 @@ const POINTER_RE = new RegExp(`[${POINTER}>]`)
  *  border is always this. */
 const BORDER_ROW_RE = new RegExp(`^ {0,2}${RULE}{8,} *$`)
 /** A name in the prompt box's top border: no U+2500 in it, and no space at
- *  either end. */
-const BORDER_NAME = `[^\\s${RULE}](?:[^${RULE}]{0,78}[^\\s${RULE}])?`
+ *  either end. Any length the row holds (planning #568, 2.1.3-beta.32 lane
+ *  L18): the row is the bound, not a count. Until then it was at most 80
+ *  characters, and Claude Code draws the session's own name there too, so a
+ *  tab named past that (the owner's, 108 characters) read as no prompt box,
+ *  and every prompt button and Announce on it was refused. */
+const BORDER_NAME = `[^\\s${RULE}](?:[^${RULE}]*[^\\s${RULE}])?`
 /**
  * The prompt box's top border: a plain border, or (aicc_planning #544 part
  * 2, 2.1.3-beta.31 lane L16) one that carries a name at its right end, as
@@ -135,7 +140,10 @@ const BORDER_NAME = `[^\\s${RULE}](?:[^${RULE}]{0,78}[^\\s${RULE}])?`
  * screen). Until then such a tab read as no prompt box, so its prompt
  * buttons, Announce and canvas markers were all held back. Only at the right
  * end: a title set in the middle of a rule (a long run after it) is not the
- * top border, and the bottom border stays plain.
+ * top border, and the bottom border stays plain. The session's name sits in
+ * the same place (planning #568), at any length the row holds (BORDER_NAME);
+ * the shape around it is unchanged, so a run of fewer than eight U+2500
+ * before it, or more than three after it, is still not the top border.
  */
 export const TOP_BORDER_ROW_RE = new RegExp(`^ {0,2}${RULE}{8,}(?: ${BORDER_NAME} ${RULE}{1,3})? *$`)
 /** The most rows the prompt's text may wrap onto. */
@@ -357,6 +365,13 @@ export function claudeWhyOfTag(text: unknown): ClaudeWhyTagged | null {
   const m = WHY_TAG_RE.exec(text)
   if (!m || !(CLAUDE_NOT_READY_WHYS as readonly string[]).includes(m[1])) return null
   return { why: m[1] as ClaudeNotReadyWhy, rows: Number(m[2]), footerRows: Number(m[3]) }
+}
+
+/** A why word handed over as a value (planning #568: the one a prompt
+ *  button's refusal carries to the renderer), or null for anything that is
+ *  not a word CLAUDE_NOT_READY_WHYS lists. */
+export function claudeNotReadyWhyOf(value: unknown): ClaudeNotReadyWhy | null {
+  return typeof value === 'string' && (CLAUDE_NOT_READY_WHYS as readonly string[]).includes(value) ? value as ClaudeNotReadyWhy : null
 }
 
 /** 2.1.3-beta.31 (plan S28): why a pasted picture was not seen, in plain

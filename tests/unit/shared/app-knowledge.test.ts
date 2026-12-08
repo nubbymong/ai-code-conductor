@@ -2600,8 +2600,9 @@ describe('the 2.1.3-beta.10 sweep', () => {
     expect(para).toContain("A Watchdog retry message that starts with / is left in Codex's prompt the same way, with no note.")
     expect(para).not.toContain('The same goes for a Watchdog retry message')
     expect(para).toContain('Workaround: press Enter in the session to send it.')
-    // The command bar's own words for that case.
-    expect(src('renderer', 'components', 'CommandBar.tsx')).toContain("If it is still there, send it or clear it in the session.")
+    // The command bar's own words for that case (a state and an action since
+    // 2.1.3-beta.32, planning #568 and #565).
+    expect(src('renderer', 'components', 'CommandBar.tsx')).toContain("'not-drawn': 'Not sent: check the prompt',")
   })
 
   it('the Watchdog section says a Codex retry is not typed once its limit has cleared (#746)', () => {

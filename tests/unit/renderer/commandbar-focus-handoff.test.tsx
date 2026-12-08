@@ -167,25 +167,64 @@ describe('a prompt button is typed by main (#333)', () => {
     expect(note()).toBeUndefined()
   })
 
+  // planning #568 (2.1.3-beta.32, lane L18) and the owner's rule of #565: a
+  // state and a few words, no explanatory sentence.
   it.each([
-    ['busy-timeout', 'The prompt was not sent: Codex was still working, and its prompt did not come free in time.'],
-    ['prompt-on-screen', 'The prompt was not sent: the assistant was showing a question of its own (such as folder trust, an approval, or a warning it shows when it starts), so nothing was typed. Answer it in the session first.'],
-    ['session-gone', 'The prompt was not sent: the session was not running, or it ended or restarted before it could be sent.'],
-    ['refused-text', 'The prompt was not sent: it is empty, too long for the app to type in one press, or it holds a control character (an escape, say) that the app does not type.'],
+    ['busy-timeout', 'Not sent: session busy'],
+    ['prompt-on-screen', 'Not sent: question on screen'],
+    ['too-tall', 'Not sent: text too tall'],
+    ['not-drawn', 'Not sent: check the prompt'],
+    ['session-gone', 'Not sent: session not running'],
+    ['refused-text', 'Not sent: text refused'],
   ])('not sent (%s): the bar\'s note says why', async (reason, words) => {
     SUBMIT_ANSWER = { outcome: 'not-sent', reason }
     COMMANDS = [PROMPT]
     await press()
     expect(note()).toBe(words)
+    // A state, a colon, then one to three words: one line, no sentence.
+    expect(note()).toMatch(/^Not sent: \S+(?: \S+){0,2}$/)
   })
 
-  it('a Claude Code tab held back by a question of its own (2.1.3-beta.31, #544 L16.4: the development channels warning): the note names no assistant and says nothing was typed', async () => {
+  it('a Claude Code tab held back by a question of its own (2.1.3-beta.31, #544 L16.4: the development channels warning): the note says a question is on the screen and names no assistant', async () => {
     SESSIONS = [{ ...ONE_SESSION[0], provider: 'claude' }]
     SUBMIT_ANSWER = { outcome: 'not-sent', reason: 'prompt-on-screen' }
     COMMANDS = [PROMPT]
     await press()
-    expect(note()).toBe('The prompt was not sent: the assistant was showing a question of its own (such as folder trust, an approval, or a warning it shows when it starts), so nothing was typed. Answer it in the session first.')
-    expect(note()).not.toMatch(/codex/i)
+    expect(note()).toBe('Not sent: question on screen')
+    expect(note()).not.toMatch(/codex|claude/i)
+  })
+
+  // planning #568: the owner's beta.31 report. A Claude Code tab whose prompt
+  // box was up read as no prompt box (its name in the box's top border was past
+  // 80 characters), and the bar said a question was on the screen. Main's
+  // answer now carries the why word of what was read beside the reason, and
+  // the bar names that, never a question that was not read.
+  it.each([
+    ['blocking-words', 'Not sent: question on screen'],
+    ['blocking-row', 'Not sent: question on screen'],
+    ['no-prompt-box', 'Not sent: prompt not found'],
+    ['footer-too-tall', 'Not sent: prompt not found'],
+    ['not-footer-row', 'Not sent: prompt not found'],
+    ['no-rows', 'Not sent: prompt not found'],
+    ['vim-mode', 'Not sent: vim mode'],
+    ['scrolled-back', 'Not sent: scrolled back'],
+  ])('a Claude Code tab\'s refusal read as %s: the note names what was read', async (why, words) => {
+    SESSIONS = [{ ...ONE_SESSION[0], provider: 'claude' }]
+    SUBMIT_ANSWER = { outcome: 'not-sent', reason: 'prompt-on-screen', why }
+    COMMANDS = [PROMPT]
+    await press()
+    expect(note()).toBe(words)
+  })
+
+  it.each([
+    ['a why word beside another reason', { outcome: 'not-sent', reason: 'session-gone', why: 'vim-mode' }, 'Not sent: session not running'],
+    ['a value that is not a why word', { outcome: 'not-sent', reason: 'prompt-on-screen', why: 'a question, honestly' }, 'Not sent: question on screen'],
+    ['a why word that is not a string', { outcome: 'not-sent', reason: 'prompt-on-screen', why: ['vim-mode'] }, 'Not sent: question on screen'],
+  ])('%s is not read: the reason\'s own words', async (_what, answer, words) => {
+    SUBMIT_ANSWER = answer
+    COMMANDS = [PROMPT]
+    await press()
+    expect(note()).toBe(words)
   })
 
   it.each([
@@ -203,7 +242,7 @@ describe('a prompt button is typed by main (#333)', () => {
     SUBMIT_FAILS = true
     COMMANDS = [PROMPT]
     await press()
-    expect(note()).toBe('The prompt was not sent: the session was not running, or it ended or restarted before it could be sent.')
+    expect(note()).toBe('Not sent: session not running')
     expect(ptyWrite).not.toHaveBeenCalled()
   })
 

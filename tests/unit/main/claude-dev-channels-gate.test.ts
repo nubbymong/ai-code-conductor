@@ -235,7 +235,7 @@ describe('a prompt button, Send and Type it only, through the door', () => {
       windowUp = false
       const answer = input.submitPrompt(id, 'hello', mode)
       await vi.advanceTimersByTimeAsync(5_000)
-      expect(await answer).toEqual({ outcome: 'not-sent', reason: 'prompt-on-screen' })
+      expect(await answer).toEqual({ outcome: 'not-sent', reason: 'prompt-on-screen', why: 'no-rows' })
       expect(run.writes).toEqual([])
     })
     it(`${mode}, a hidden view with no screen yet: read again, then typed`, async () => {
@@ -253,7 +253,7 @@ describe('a prompt button, Send and Type it only, through the door', () => {
       const t0 = Date.now()
       const answer = input.submitPrompt(id, 'hello there', mode)
       await vi.advanceTimersByTimeAsync(5_000)
-      expect(await answer).toEqual({ outcome: 'not-sent', reason: 'prompt-on-screen' })
+      expect(await answer).toEqual({ outcome: 'not-sent', reason: 'prompt-on-screen', why: 'no-rows' })
       expect(run.writes).toEqual([])
       expect(Date.now() - t0).toBeGreaterThanOrEqual((CLAUDE_PROMPT_READS - 1) * CLAUDE_PROMPT_READ_GAP_MS)
     })
@@ -286,7 +286,7 @@ describe('a prompt button, Send and Type it only, through the door', () => {
       const run = startRun(id, S.SCROLLED_BACK)
       const answer = input.submitPrompt(id, 'carry on', mode)
       await vi.advanceTimersByTimeAsync(5_000)
-      expect(await answer).toEqual({ outcome: 'not-sent', reason: 'prompt-on-screen' })
+      expect(await answer).toEqual({ outcome: 'not-sent', reason: 'prompt-on-screen', why: 'scrolled-back' })
       expect(run.writes).toEqual([])
     })
     it(`${mode}, the run restarted while the prompt was read: session-gone, nothing typed`, async () => {
