@@ -173,10 +173,11 @@
 //! acked `health`, with or without `local`, may ask how the holder process
 //! itself is doing (`health.read`, answered `health.report`): its version,
 //! how long it has run, whether it holds a launched session, its own CPU
-//! share and memory, the `error` messages it has sent since the last report,
-//! and its last half hour of one-minute samples. The clock thread takes the
+//! share and memory, the `error` messages it has sent since it started, and
+//! its last half hour of one-minute samples. The clock thread takes the
 //! samples. It is read-only: no offset, attach, size or session state
-//! changes, and nothing is run, opened or written for it.
+//! changes, not even the count of errors it reports, and nothing is run,
+//! opened or written for it.
 //!
 //! Locks: a connection's stream gate (`Conn::live`) first (the attached
 //! connection's before a relay's, which guards that relay's tool messages),
@@ -508,9 +509,9 @@ struct Conn {
     /// planning #536): while it is attached to the terminal of a session
     /// whose launch asked for the inbox, it may send the inbox frames.
     inbox: AtomicBool,
-    /// The holder's count of `error` messages sent since its last report
+    /// The holder's count of `error` messages sent since it started
     /// (`health.rs`, from helper 0.3.0): one more for each this connection
-    /// is sent.
+    /// is sent. A report reads it and never changes it.
     errors: Arc<AtomicU64>,
 }
 

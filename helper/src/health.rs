@@ -6,17 +6,20 @@
 //! A connection that acked `health` may ask, `health.read` `{t, id}`, and is
 //! answered with one `health.report` of fixed fields (`REPORT_FIELDS`) and
 //! bounded size (`MAX_REPORT_BYTES`): the helper's version, how long the
-//! holder has run (`up`, whole seconds of the monotonic clock) and when it
+//! holder has run (`up`, whole seconds from `started` to the holder's own
+//! wall clock now, so a time the machine slept is counted) and when it
 //! started (`started`, the record's milliseconds since 1970), whether it
 //! holds a launched session (`held`, 0 or 1), the share of one CPU core it
 //! used over its last sample window (`cpu`, hundredths of a percent, at most
 //! `MAX_CPU`), its resident memory now (`mem`, bytes), the `error` messages
-//! it has sent on any connection since the last report (`errors`), and its
-//! last `HISTORY` one-minute samples of both (`history`). Every figure is a
+//! it has sent on any connection since it started (`errors`; a read never
+//! changes it, so any number of readers see the same count), and its last
+//! `HISTORY` one-minute samples of both (`history`). Every figure is a
 //! number the holder measured of itself: no name, path or text from the
 //! machine is in the report, and the version is the helper's own constant.
 //! The holder does not know why the app started it, so the report has no
-//! start reason.
+//! start reason. `up` is a figure shown, never one the holder decides by;
+//! its clocks for decisions stay monotonic (`serve.rs`).
 //!
 //! It measures without starting a program: the process's CPU time by
 //! `getrusage` on macOS and Linux, its resident memory by `/proc/self/status`
@@ -308,7 +311,8 @@ struct Samples {
 }
 
 /// The holder's meter: its start, its samples, and the count of `error`
-/// messages sent since the last report, which every connection adds to.
+/// messages sent since the holder started, which every connection adds to
+/// and no read ever changes.
 pub struct Meter {
     start: Instant,
     started_ms: u64,
@@ -372,16 +376,21 @@ impl Meter {
     }
 
     /// The report answering `re`, now, for a holder that holds a launched
-    /// session (`held`) or not. The count of errors starts again from 0.
+    /// session (`held`) or not. It changes nothing: the count of errors is
+    /// read, not taken.
     pub fn report(&self, re: u64, held: bool) -> Value {
-        self.report_at(re, held, Instant::now(), own_usage())
+        self.report_at(re, held, Instant::now(), crate::store::now_ms(), own_usage())
     }
 
-    /// The report answering `re` at `now`, with the reading `usage`: `cpu`
-    /// is the newest sample's, or before the first the share since the start;
-    /// `mem` is the reading's.
-    pub fn report_at(&self, re: u64, held: bool, now: Instant, usage: Usage) -> Value {
-        let errors = self.errors.swap(0, Ordering::SeqCst);
+    /// The report answering `re` at `now` on the monotonic clock and `now_ms`
+    /// on the wall clock (milliseconds since 1970), with the reading `usage`:
+    /// `up` is the whole seconds from `started` to `now_ms` (0 if the wall
+    /// clock was set back before it), which counts a time the machine slept;
+    /// `cpu` is the newest sample's, or before the first the share since the
+    /// start (a window on the monotonic clock, as the process's CPU time does
+    /// not run while the machine sleeps); `mem` is the reading's.
+    pub fn report_at(&self, re: u64, held: bool, now: Instant, now_ms: u64, usage: Usage) -> Value {
+        let errors = self.errors.load(Ordering::SeqCst);
         let (cpu, history) = {
             let s = lock(&self.samples);
             let cpu = match s.ring.back() {
@@ -397,7 +406,7 @@ impl Meter {
             re,
             &Figures {
                 version: crate::VERSION,
-                up: now.saturating_duration_since(self.start).as_secs(),
+                up: now_ms.saturating_sub(self.started_ms) / 1000,
                 started: self.started_ms,
                 held,
                 cpu,
@@ -536,11 +545,15 @@ mod tests {
     fn samples_are_taken_from_recorded_readings_and_the_ring_keeps_the_last_thirty() {
         let t0 = Instant::now();
         let minute = Duration::from_secs(60);
-        let m = Meter::starting_at(t0, 1_765_190_000_000, Some(1_000));
+        let started = 1_765_190_000_000u64;
+        // The wall clock `secs` seconds after the start, as an awake machine
+        // reads it.
+        let wall = |secs: u64| started + secs * 1000;
+        let m = Meter::starting_at(t0, started, Some(1_000));
         assert!(!m.due(t0));
         assert!(m.due(t0 + SAMPLE_EVERY));
         // Before any sample: the share since the start (6 ms over 30 s, 0.02 %).
-        let v = m.report_at(2, false, t0 + Duration::from_secs(30), Usage { cpu_us: Some(7_000), rss: Some(5_000_000) });
+        let v = m.report_at(2, false, t0 + Duration::from_secs(30), wall(30), Usage { cpu_us: Some(7_000), rss: Some(5_000_000) });
         assert_eq!(v.get("cpu").and_then(Value::as_u64), Some(2));
         assert_eq!(v.get("up").and_then(Value::as_u64), Some(30));
         assert_eq!(v.get("mem").and_then(Value::as_u64), Some(5_000_000));
@@ -550,7 +563,7 @@ mod tests {
         // from the last CPU time read (two minutes, 1.2 s: one percent).
         m.sample(t0 + 2 * minute, Usage { cpu_us: None, rss: None });
         m.sample(t0 + 3 * minute, Usage { cpu_us: Some(1_801_000), rss: Some(5_200_000) });
-        let v = m.report_at(4, true, t0 + 3 * minute + Duration::from_secs(5), Usage { cpu_us: Some(1_900_000), rss: Some(5_300_000) });
+        let v = m.report_at(4, true, t0 + 3 * minute + Duration::from_secs(5), wall(185), Usage { cpu_us: Some(1_900_000), rss: Some(5_300_000) });
         assert_eq!(
             v.to_json(),
             format!(r#"{{"t":"health.report","re":4,"version":"{}","up":185,"started":1765190000000,"held":1,"cpu":100,"mem":5300000,"errors":0,"history":{{"cpu":[100,null,100],"mem":[5100000,null,5200000]}}}}"#, crate::VERSION)
@@ -559,7 +572,7 @@ mod tests {
         for i in 4..44u64 {
             m.sample(t0 + Duration::from_secs(60 * i), Usage { cpu_us: Some(1_801_000 + (i - 3) * 6_000), rss: Some(i) });
         }
-        let v = m.report_at(6, true, t0 + Duration::from_secs(60 * 44), Usage::default());
+        let v = m.report_at(6, true, t0 + Duration::from_secs(60 * 44), wall(60 * 44), Usage::default());
         let mem: Vec<u64> = v.get("history").and_then(|h| h.get("mem")).and_then(Value::as_array).unwrap().iter().map(|x| x.as_u64().unwrap()).collect();
         assert_eq!(mem, (14..44).collect::<Vec<u64>>());
         let cpu = v.get("history").and_then(|h| h.get("cpu")).and_then(Value::as_array).unwrap();
@@ -571,20 +584,59 @@ mod tests {
         assert_eq!(v.get("mem"), Some(&Value::Null));
     }
 
+    /// The count is of every `error` since the holder started, and a read
+    /// does not change it: any number of readers see the same count, and a
+    /// report whose reply is lost takes nothing with it.
     #[test]
-    fn the_count_of_errors_is_since_the_last_report() {
+    fn the_count_of_errors_is_since_the_holder_started_and_a_read_does_not_change_it() {
         let t0 = Instant::now();
         let m = Meter::starting_at(t0, 1, None);
         let count = m.errors();
-        count.fetch_add(3, Ordering::SeqCst);
         let errors = |v: &Value| v.get("errors").and_then(Value::as_u64);
-        let v = m.report_at(2, false, t0, Usage::default());
+        assert_eq!(errors(&m.report_at(2, false, t0, 1, Usage::default())), Some(0));
+        count.fetch_add(3, Ordering::SeqCst);
+        let v = m.report_at(4, false, t0, 1, Usage::default());
         assert_eq!(errors(&v), Some(3));
         // No reading at the start and none now: no share, not a zero.
         assert_eq!(v.get("cpu"), Some(&Value::Null));
-        assert_eq!(errors(&m.report_at(4, false, t0, Usage::default())), Some(0));
+        // Read again, and again (two readers, or a reply that was lost): the
+        // same count, never a part of it.
+        for id in [6, 8, 10] {
+            assert_eq!(errors(&m.report_at(id, false, t0, 1, Usage::default())), Some(3), "read {id}");
+        }
+        assert_eq!(errors(&m.report(12, false)), Some(3));
+        // One more error is one more in every later read.
         count.fetch_add(1, Ordering::SeqCst);
-        assert_eq!(errors(&m.report_at(6, false, t0, Usage::default())), Some(1));
+        assert_eq!(errors(&m.report_at(14, false, t0, 1, Usage::default())), Some(4));
+        assert_eq!(errors(&m.report_at(16, false, t0, 1, Usage::default())), Some(4));
+    }
+
+    /// `up` is the wall clock's seconds from `started`: a machine that slept
+    /// (the monotonic clock stopped on macOS and Linux) is still up that long,
+    /// and a wall clock set back before the start gives 0, never a wrap.
+    #[test]
+    fn the_uptime_is_the_wall_clocks_seconds_from_the_start_and_counts_a_sleep() {
+        let t0 = Instant::now();
+        let started = 1_765_190_000_000u64;
+        let m = Meter::starting_at(t0, started, None);
+        let up = |v: &Value| v.get("up").and_then(Value::as_u64);
+        // Awake: both clocks agree, whole seconds rounded down.
+        assert_eq!(up(&m.report_at(2, false, t0, started, Usage::default())), Some(0));
+        assert_eq!(up(&m.report_at(4, false, t0 + Duration::from_secs(185), started + 185_999, Usage::default())), Some(185));
+        // Slept for an hour: the monotonic clock moved a minute, the wall
+        // clock an hour and a minute.
+        assert_eq!(up(&m.report_at(6, false, t0 + Duration::from_secs(60), started + 3_660_000, Usage::default())), Some(3_660));
+        // A day and a half, as the overlay shows it ("Up 1d 12h").
+        assert_eq!(up(&m.report_at(8, false, t0, started + 129_600_000, Usage::default())), Some(129_600));
+        // The wall clock set back before the start: 0.
+        assert_eq!(up(&m.report_at(10, false, t0 + Duration::from_secs(60), started - 5_000, Usage::default())), Some(0));
+        assert_eq!(up(&m.report_at(12, false, t0, 0, Usage::default())), Some(0));
+        // The share since the start is of the monotonic window, not of `up`:
+        // 300 ms of CPU in the minute the process was awake is 0.5 %, however
+        // long the machine slept.
+        let m = Meter::starting_at(t0, started, Some(0));
+        let v = m.report_at(2, false, t0 + Duration::from_secs(60), started + 3_660_000, Usage { cpu_us: Some(300_000), rss: None });
+        assert_eq!((v.get("cpu").and_then(Value::as_u64), up(&v)), (Some(50), Some(3_660)));
     }
 
     /// This process, read the way a holder reads itself: CPU time that only
