@@ -38,12 +38,15 @@ we fix them". An independent recheck of the lane found one MINOR and one NIT; bo
 - A10, links. What a remote machine's output can still make the app open is unchanged: a marked
   link, https only, on a plain left click, never from a right click, and only when no word of its
   text reads as another web address. The text is now normalised (NFKC, no format characters) before
-  it is read, and a word outside ASCII is read by the browser's own parse, so a label cannot show an
-  address the reader sees and the rule does not. Fails closed: a label word that parses as a host
-  but is not the target's is refused, and a text that does not parse to a target is refused. Still
-  not read: punctuation look-alikes that neither NFKC nor the browser's host mapping turn into a
-  scheme or a dot (a division slash for a slash, say); such a label is no address to the browser
-  either, and the hover and "Copy link address" still give the real target.
+  it is read, and a word outside ASCII is read by the browser's own parse. This round's rule still
+  let two kinds of label past, found by the next recheck (lane L9b) and fixed in
+  2026-12-08-b32-l9bn-recheck-fixes.md: a host inside a word that is no bare address as a
+  whole ('claude.ai' with a hidden or underscore suffix), and a letter or symbol drawn as a full
+  stop that neither NFKC nor the browser's host mapping turns into one. It is NOT true of this
+  round alone that a label cannot show an address the reader sees and the rule does not; the
+  statement of what is still not read is in that fragment. Fails closed: a label word that parses
+  as a host but is not the target's is refused, and a text that does not parse to a target is
+  refused. The hover and "Copy link address" still give the real target.
 - The window's close touches only the account the sign-in tab's own start named (the spawn's
   account option, which must match the account-folder id pattern, as the sign-in itself requires),
   closes that account's one window (the call is idempotent), and only when that tab is closed with

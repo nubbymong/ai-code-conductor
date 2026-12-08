@@ -133,10 +133,18 @@ three 100,000-character rows are read at once in the tests.
 ### Hand-over to L10 (the orchestrator's surfaces; not this lane's files)
 
 - The beta.31 known-issues entry L18 handed over ("a Claude Code tab whose name is longer than
-  80 characters"): the workaround holds, but the length that breaks it is not 80: it is any
-  name longer than the row less eleven characters. Suggested words: "On 2.1.3-beta.31, a Claude
-  Code tab whose name is long reads as having no prompt box. ... Workaround: give the session
-  a short name with /rename, or type the prompt yourself."
+  80 characters"): the workaround holds, but 80 is only half the length that breaks it. On
+  beta.31 a Claude Code tab's prompt box is refused when its session name is longer than 80
+  characters, or longer than the row less 11 characters, whichever is shorter: 69 at 80
+  columns, 80 at 120 columns and at any width from 91 up. (Its rule, at 201610e8d:
+  src/shared/claude-screen.ts:127 and :140, takes a name of at most 80 characters, BORDER_NAME's
+  `{0,78}` between its two end characters, after a run of eight or more rules, and the run is
+  the row less the name less 3, so the name is at most the row less 11.) So on a 120-column tab
+  a name of 81 to 109 characters is refused, not fine: the owner's 108-character name on 160
+  columns is under 149 = cols - 11, and beta.31 still refused it because of the 80 cap.
+  Suggested words, unchanged: "On 2.1.3-beta.31, a Claude Code tab whose name is long reads as
+  having no prompt box. ... Workaround: give the session a short name with /rename, or type
+  the prompt yourself."
 - The changelog line from L18 covers this lane too: a long name now also means a name near or
   past the row's width, as Claude Code draws it.
 
