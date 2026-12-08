@@ -58,7 +58,7 @@ vi.mock('../../src/main/account-web/sign-in', () => ({
   WEB_SESSION_CLEARING_REASON: "this account's web session is being cleared",
 }))
 
-const { openSignInLink, isClaudeSignInHref, closeSignInLinkWindow, signInLinkNavAllowed, _resetSignInLinkWindowsForTest } = await import('../../src/main/account-web/sign-in-link')
+const { openSignInLink, isClaudeSignInHref, closeSignInLinkWindow, signInLinkNavAllowed, signInLinkFitsAccountWindow, _resetSignInLinkWindowsForTest } = await import('../../src/main/account-web/sign-in-link')
 const { webPartitionForProfile } = await import('../../src/shared/account-web-session')
 const { onRemoteSignInDone, notifyRemoteSignInDone, _resetRemoteSignInDoneForTest } = await import('../../src/main/account-web/remote-sign-in-done')
 const { logInfo, logError } = await import('../../src/main/debug-logger')
@@ -215,6 +215,21 @@ describe('everything else opens in the system browser', () => {
     expect(openSignInLink('profile-lb1', 'https://docs.example.org/setup', { known: true })).toEqual({ ok: true, via: 'system' })
     expect(created).toHaveLength(0)
     expect(openedExternal).toEqual(['https://docs.example.org/setup'])
+  })
+
+  // The fixer round's MINOR 5: an embedded window cannot finish a managed
+  // workstation's SSO (#209/#216), so an SSO account's address goes where its
+  // claude.ai sign-in goes, the user's own browser.
+  it('the sign-in address of an account that signs in with SSO; every other method gets its window', () => {
+    expect(openSignInLink('profile-lb6', SIGN_IN, { known: true, method: 'sso' })).toEqual({ ok: true, via: 'system' })
+    expect(created).toHaveLength(0)
+    expect(openedExternal).toEqual([SIGN_IN])
+    expect(logLines().some((l) => l.includes('signs in with SSO'))).toBe(true)
+    expect(openSignInLink('profile-lb7', SIGN_IN, { known: true, method: 'claudeai' })).toEqual({ ok: true, via: 'account' })
+    expect(openSignInLink('profile-lb8', SIGN_IN, { known: true, method: 'console' })).toEqual({ ok: true, via: 'account' })
+    expect(created).toHaveLength(2)
+    expect(signInLinkFitsAccountWindow('sso')).toBe(false)
+    for (const m of ['claudeai', 'console', undefined] as const) expect(signInLinkFitsAccountWindow(m), String(m)).toBe(true)
   })
 
   it('the sign-in address for an account this computer does not hold', () => {

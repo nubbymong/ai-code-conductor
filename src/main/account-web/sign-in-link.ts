@@ -16,9 +16,10 @@
  * for a sign-in that no other account's session can take over. The CLI's
  * code-paste step works as in any browser: the page that shows the code is
  * https, and the user copies it into the tab. Only that address takes this
- * window: any other link, and an address the window cannot take now (an
- * account this computer does not hold, a session being cleared), goes to the
- * system browser, as before.
+ * window: any other link, an SSO account's address (an embedded window cannot
+ * finish a managed workstation's SSO: signInLinkFitsAccountWindow), and an
+ * address the window cannot take now (an account this computer does not
+ * hold, a session being cleared), goes to the system browser, as before.
  *
  * SECURITY NOTES (this window rides a credential partition):
  *   - Only an address on claude.ai (https, its default port) whose path is
@@ -47,7 +48,7 @@
 
 import { BrowserWindow, shell } from 'electron'
 import { logError, logInfo } from '../debug-logger'
-import { webPartitionForProfile } from '../../shared/account-web-session'
+import { webPartitionForProfile, type CliAuthMethod } from '../../shared/account-web-session'
 import { safeExternalHttpsHref } from '../../shared/safe-url'
 import { blockPartitionDownloads, diagHost, toChromeUserAgent } from './in-app-sign-in'
 import { isClaudeWebClearing, WEB_SESSION_CLEARING_REASON } from './sign-in'
@@ -179,21 +180,42 @@ export interface SignInLinkOptions {
   known: boolean
   /** The app's window, the account window's parent (openSignInLinkWindow). */
   parent?: BrowserWindow
+  /** The account's sign-in method (session-store getAuthMethod; absent: the
+   *  default, a Claude subscription). See signInLinkFitsAccountWindow. */
+  method?: CliAuthMethod
+}
+
+/**
+ * PURE: may the sign-in address of an account that signs in with `method`
+ * open in the account's own window? Not for SSO: an embedded window loads no
+ * browser extension and has no OS identity, so a managed workstation's SSO
+ * login cannot finish there (browser-launch.ts, #209/#216), which is why the
+ * app's own claude.ai sign-in sends an SSO account to the user's browser
+ * (sign-in.ts, its ROUTE). Its address opens in the system browser, as it did
+ * before L9.3.
+ */
+export function signInLinkFitsAccountWindow(method: CliAuthMethod | undefined): boolean {
+  return method !== 'sso'
 }
 
 /**
  * A link a sign-in tab's terminal shows (ACCOUNT_WEB_OPEN_SIGN_IN_LINK). https
  * only. The CLI's sign-in address, for an account this computer holds
- * (`known`), opens in that account's own window; any other link, and an
- * address that window cannot take now, opens in the system browser.
+ * (`known`) that does not sign in with SSO, opens in that account's own
+ * window; any other link, an SSO account's address, and an address that
+ * window cannot take now, open in the system browser.
  */
 export function openSignInLink(profileId: string, url: unknown, opts: SignInLinkOptions): SignInLinkResult {
   const href = safeExternalHttpsHref(url)
   if (!href) return { ok: false, error: 'not an https address' }
   if (opts.known && isClaudeSignInHref(href)) {
-    const r = openSignInLinkWindow(profileId, href, opts.parent)
-    if (r.ok) return { ok: true, via: 'account' }
-    logInfo(`[account-web] the sign-in address of ${profileId} went to the system browser: its own window did not open (${r.error})`)
+    if (!signInLinkFitsAccountWindow(opts.method)) {
+      logInfo(`[account-web] the sign-in address of ${profileId} went to the system browser: its account signs in with SSO`)
+    } else {
+      const r = openSignInLinkWindow(profileId, href, opts.parent)
+      if (r.ok) return { ok: true, via: 'account' }
+      logInfo(`[account-web] the sign-in address of ${profileId} went to the system browser: its own window did not open (${r.error})`)
+    }
   }
   void Promise.resolve(shell.openExternal(href)).catch((err) => {
     logError(`[account-web] the system browser did not take ${diagHost(href)} (${loadErrorCode(err)})`)

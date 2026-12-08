@@ -288,11 +288,14 @@ export function registerAccountWebHandlers(getWindow: () => BrowserWindow | null
   // (#439: an unknown id would mint a partition nothing owns). The address
   // is never logged: its query carries one-time values and the e-mail. The
   // account's window is the app window's child, as the artifacts window is.
+  // The account's own sign-in method goes with it (the store is the one
+  // authority on it): an SSO account's address opens in the system browser.
   ipcMain.handle(IPC.ACCOUNT_WEB_OPEN_SIGN_IN_LINK, async (e, args: unknown) => {
     if (!trusted(e)) return refused('openSignInLink')
     try {
       const { profileId, url } = z.object({ profileId: profileIdSchema, url: z.string().min(1).max(8192) }).parse(args)
-      return openSignInLink(profileId, url, { known: isKnownProfile(profileId), parent: getWindow() ?? undefined })
+      const known = isKnownProfile(profileId)
+      return openSignInLink(profileId, url, { known, parent: getWindow() ?? undefined, ...(known ? { method: getAuthMethod(profileId) } : {}) })
     } catch {
       // Not the error's text: a parse error can quote the request.
       logError('[account-web] openSignInLink: refused a request that did not parse')

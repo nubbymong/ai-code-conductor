@@ -242,6 +242,18 @@ describe('openSignInLink tells main whether the account is held here', () => {
     expect(opts.parent).toBe(win)
     expect(opts.parent).not.toBe(elsewhere)
   })
+
+  // The fixer round's MINOR 5: the account's own sign-in method, from the
+  // store, decides between its window and the system browser (SSO).
+  it('hands main the held account\'s sign-in method from the store; an account not held reads none', async () => {
+    acted.getAuthMethod.mockReturnValueOnce('sso')
+    await ask(PROFILE, 'https://claude.ai/oauth/authorize?x')
+    await ask('profile-other1', 'https://claude.ai/oauth/authorize?x')
+    const calls = acted.openSignInLink.mock.calls as unknown as Array<[string, string, { method?: string }]>
+    expect(calls[0][2].method).toBe('sso')
+    expect(acted.getAuthMethod).toHaveBeenCalledExactlyOnceWith(PROFILE)
+    expect(calls[1][2]).not.toHaveProperty('method')
+  })
 })
 
 describe('the handlers are wired to the app window', () => {
