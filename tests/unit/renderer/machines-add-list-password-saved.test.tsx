@@ -1,103 +1,95 @@
 // @vitest-environment jsdom
 //
-// 2.1.3-beta.30 (lane L8 part 2, item F): the Machines page in front reads its
-// Add list again when a config's password is saved from this window (the
-// config editor beside it), without leaving the page, so a machine whose
-// config keeps a password and had none saved becomes addable there and then.
-// A page that is not in front reads nothing then (it reads its list when it is
+// 2.1.3-beta.30 (lane L8 part 2, item F), kept by 2.1.3-beta.32 (lane L6,
+// the Add panel of the approved mockup v3): the Machines page in front reads
+// its machine list again when a config's password is saved from this window
+// (the config editor beside it), without leaving the page, so a machine
+// whose config keeps a password, and had none saved, shows in Add's "Fill
+// from config" there and then, signing in with its saved password. A page
+// that is not in front reads nothing then (it reads its list when it is
 // opened), and a save that did not store reads nothing.
 //
-// PURE: the real section and the real save door (utils/passwordSaved.ts), a
+// PURE: the real page and the real save door (utils/passwordSaved.ts), a
 // fake window.electronAPI, no IPC.
 import React from 'react'
-import { describe, it, expect, afterEach, vi } from 'vitest'
-import { createRoot, type Root } from 'react-dom/client'
-import { act } from 'react'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import type { RemoteMachinesState } from '../../../src/shared/remote-machines'
 import { saveConfigPassword } from '../../../src/renderer/utils/passwordSaved'
+import { $, $$, click, flush, install, mount, remoteState, rerender, unmount, visible } from './machines-harness'
 
-;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+const { default: MachinesPage } = await import('../../../src/renderer/components/MachinesPage')
+const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
 
-const { default: RemoteMachinesSection } = await import('../../../src/renderer/components/RemoteMachinesSection')
-
-const NOT_SAVED = 'It signs in with a password, which the session helper cannot use from this app now: no password is saved for it on this computer; save one in the config.'
-const state = (saved: boolean): RemoteMachinesState => ({
-  available: true,
-  switchOn: true,
-  bundled: { ok: true, version: '0.1.0', files: [{ arch: 'x86_64', size: 3_000_000, sha12: 'abcdef012345' }] },
-  machines: [],
-  candidates: [
-    { configId: 'cfg-key', label: 'Rocky', target: 'dev@rocky.lan:22', addable: true },
-    saved
-      ? { configId: 'cfg-pass', label: 'Pi', target: 'pi@pi.lan:22', addable: true }
-      : { configId: 'cfg-pass', label: 'Pi', target: 'pi@pi.lan:22', addable: false, why: NOT_SAVED },
-  ],
-})
-
-let container: HTMLDivElement
-let root: Root
+const KEY = { target: 'dev@build-box.lan:22', host: 'build-box.lan', user: 'dev', port: 22, configs: [{ configId: 'cfg-key', label: 'Build box' }] }
+const PASS = { target: 'pi@garden-pi.lan:22', host: 'garden-pi.lan', user: 'pi', port: 22, configs: [{ configId: 'cfg-pass', label: 'Garden Pi' }] }
 const store = { saved: false, stores: true }
-function install() {
+const state = (): RemoteMachinesState => remoteState([], { addMachines: store.saved ? [KEY, PASS] : [KEY] })
+
+function setUp() {
   store.saved = false
   store.stores = true
-  const remote = { state: vi.fn(async () => state(store.saved)) }
+  const f = install({ remote: state() })
+  f.remote.state.mockImplementation(async () => state())
   const credentials = { save: vi.fn(async () => { if (store.stores) store.saved = true; return store.stores }) }
-  ;(window as any).electronAPI = { machines: { remote }, credentials }
-  return { remote, credentials }
+  ;(window as any).electronAPI.credentials = credentials
+  return { remote: f.remote, credentials }
 }
-async function settle(): Promise<void> {
-  for (let i = 0; i < 5; i++) await act(async () => { await Promise.resolve() })
+const fillNames = async (): Promise<string[]> => {
+  if (!$('machines-bar')) await click($('remote-add'))
+  await click($('machines-add-fill'))
+  const names = $$('machines-add-fill-item').map((i) => i.dataset.config ?? '')
+  await click($('machines-add-fill'))
+  return names
 }
-async function mount(active: boolean): Promise<void> {
-  container = document.createElement('div')
-  document.body.appendChild(container)
-  root = createRoot(container)
-  await act(async () => { root.render(<RemoteMachinesSection active={active} />) })
-  await settle()
-}
-const piOption = () => container.querySelector('option[value="cfg-pass"]') as HTMLOptionElement | null
 
+beforeEach(() => {
+  useConfigStore.setState({ configs: [
+    { id: 'cfg-key', label: 'Build box', workingDirectory: '', color: '#fff', sessionType: 'ssh', sshConfig: { host: 'build-box.lan', port: 22, username: 'dev', remotePath: '~' } },
+    { id: 'cfg-pass', label: 'Garden Pi', workingDirectory: '', color: '#fff', sessionType: 'ssh', sshConfig: { host: 'garden-pi.lan', port: 22, username: 'pi', remotePath: '~', hasPassword: true } },
+  ] as never })
+})
 afterEach(() => {
-  act(() => root?.unmount())
-  container?.remove()
-  delete (window as any).electronAPI
+  unmount()
+  useConfigStore.setState({ configs: [] })
 })
 
-describe('the Add list after a password is saved', () => {
-  it('the page in front reads its Add list again once the password is stored, and the machine becomes addable there', async () => {
-    const { remote, credentials } = install()
-    await mount(true)
-    expect(piOption()?.disabled).toBe(true)
-    expect(piOption()?.textContent).toContain('no password is saved for it on this computer; save one in the config')
+describe('the machine list after a password is saved', () => {
+  it('the page in front reads its list again once the password is stored, and the machine shows in Fill from config, signing in with its password', async () => {
+    const { remote, credentials } = setUp()
+    await mount(<MachinesPage active />)
+    expect(await fillNames()).toEqual(['cfg-key'])
     const before = remote.state.mock.calls.length
-    await act(async () => { expect(await saveConfigPassword('cfg-pass', 'a saved password 1')).toBe(true) })
-    await settle()
+    expect(await saveConfigPassword('cfg-pass', 'a saved password 1')).toBe(true)
+    await flush()
     expect(credentials.save).toHaveBeenCalledWith('cfg-pass', 'a saved password 1')
     expect(remote.state.mock.calls.length).toBe(before + 1)
-    expect(piOption()?.disabled).toBe(false)
+    expect(await fillNames()).toEqual(['cfg-key', 'cfg-pass'])
+    await click($('machines-add-fill'))
+    await click($$('machines-add-fill-item')[1])
+    expect($('machines-add-sign-in-password')?.getAttribute('aria-pressed')).toBe('true')
+    expect(visible($('machines-add-address'))).toContain('pi@garden-pi.lan')
   })
 
   it('a save that did not store reads nothing again', async () => {
-    const { remote } = install()
-    await mount(true)
+    const { remote } = setUp()
+    await mount(<MachinesPage active />)
     store.stores = false
     const before = remote.state.mock.calls.length
-    await act(async () => { expect(await saveConfigPassword('cfg-pass', 'a saved password 1')).toBe(false) })
-    await settle()
+    expect(await saveConfigPassword('cfg-pass', 'a saved password 1')).toBe(false)
+    await flush()
     expect(remote.state.mock.calls.length).toBe(before)
-    expect(piOption()?.disabled).toBe(true)
+    expect(await fillNames()).toEqual(['cfg-key'])
   })
 
   it('a page that is not in front reads nothing then; it reads its list when it is opened', async () => {
-    const { remote } = install()
-    await mount(false)
+    const { remote } = setUp()
+    await mount(<MachinesPage active={false} />)
     const before = remote.state.mock.calls.length
-    await act(async () => { await saveConfigPassword('cfg-pass', 'a saved password 1') })
-    await settle()
+    await saveConfigPassword('cfg-pass', 'a saved password 1')
+    await flush()
     expect(remote.state.mock.calls.length).toBe(before)
-    await act(async () => { root.render(<RemoteMachinesSection active />) })
-    await settle()
+    await rerender(<MachinesPage active />)
     expect(remote.state.mock.calls.length).toBe(before + 1)
-    expect(piOption()?.disabled).toBe(false)
+    expect(await fillNames()).toEqual(['cfg-key', 'cfg-pass'])
   })
 })
