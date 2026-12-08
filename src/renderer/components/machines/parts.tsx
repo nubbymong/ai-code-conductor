@@ -6,8 +6,9 @@
 // Text from data (a machine's or a session's name, a version, a time, a
 // count) is marked `data-copy="data"`, and a reason's line `data-reason`
 // ("code": one of the shared table's lines; "data": text the app cannot know
-// in advance, held to one line with its whole text in the hover). The page's
-// own words are everything else (tests/unit/renderer/machines-copy.test.tsx
+// in advance, held to one line with its whole text in the hover); a reason's
+// whole line is `data-reason-line`, one per section at most. The page's own
+// words are everything else (tests/unit/renderer/machines-words.test.tsx
 // walks them).
 import React, { useEffect, useState } from 'react'
 import type { MachineReasonCode } from '../../../shared/machine-reason-words'
@@ -45,12 +46,22 @@ export function Dot({ tone, label, title, testId }: { tone: DotTone; label: stri
   )
 }
 
+/** A state's word in its tone's colour (the mockup's R2 rule, colour where it
+ *  carries meaning): green, yellow or red with its dot; the secondary text's
+ *  while it is not known. */
+export const STATE_WORD_COLOURS: Readonly<Record<DotTone, string>> = Object.freeze({
+  green: 'color-mix(in srgb, var(--color-green) 78%, var(--text-primary))',
+  amber: 'var(--color-yellow)',
+  red: 'var(--color-red)',
+  none: 'var(--text-secondary)',
+})
+
 /** A state: its dot, then its word. */
 export function StateTag({ tone, word, title, testId }: { tone: DotTone; word: string; title?: string; testId?: string }) {
   return (
     <span className="inline-flex items-center gap-1.5 shrink-0 ml-1 text-[12px] leading-5 whitespace-nowrap" style={{ color: 'var(--text-secondary)' }} title={title} data-testid={testId}>
       <Dot tone={tone} label={word} />
-      <span data-testid={testId ? `${testId}-word` : undefined}>{word}</span>
+      <span style={{ color: STATE_WORD_COLOURS[tone], transition: `color ${MOTION}` }} data-tone={tone} data-testid={testId ? `${testId}-word` : undefined}>{word}</span>
     </span>
   )
 }
@@ -112,7 +123,8 @@ export function AccountsCount({ text, label, onClick, testId }: { text: string; 
 }
 
 /** A tool's glyph: two windows for a VM host, a crate for a container
- *  engine, a prompt for WSL. One colour, the muted text's. */
+ *  engine, a prompt for WSL. One colour, its holder's (a stamp's sky, a bar
+ *  row's muted text). */
 export function ToolGlyph({ tool }: { tool: MachineToolStamp['tool'] }) {
   if (tool === 'wsl') {
     return (
@@ -139,11 +151,13 @@ export function ToolGlyph({ tool }: { tool: MachineToolStamp['tool'] }) {
  *  The row keeps its height while the reading is on its way, so the stamps
  *  land without moving anything; a reading that failed reads its line.
  *  With `pending` (This computer's, read after the page: plan 3.5) the row
- *  reads that word until the reading lands, then the stamps fade in. */
-export function Stamps({ tools, failed, title, pending, testId }: { tools: readonly MachineToolStamp[] | null; failed?: MachineReasonCode | null; /** How old the reading is ("Checked yesterday"). */ title?: string; pending?: string; testId?: string }) {
+ *  reads that word until the reading lands, then the stamps fade in. A
+ *  stamp's glyph is sky (the mockup's R2 rule), muted while its tool is not
+ *  running or its machine does not answer (`down`). */
+export function Stamps({ tools, failed, title, pending, down = false, testId }: { tools: readonly MachineToolStamp[] | null; failed?: MachineReasonCode | null; /** How old the reading is ("Checked yesterday"). */ title?: string; pending?: string; down?: boolean; testId?: string }) {
   return (
     <div className="flex flex-wrap gap-2 min-h-6 min-w-0" title={title} data-testid={testId} data-loaded={tools !== null || failed ? 'true' : 'false'}>
-      {failed && <span className="text-[12px] leading-6" style={{ color: 'var(--text-muted)' }} data-reason="code" data-testid={testId ? `${testId}-not-read` : undefined}>{machineReasonText(failed)}</span>}
+      {failed && <span className="text-[12px] leading-6" style={{ color: 'var(--text-muted)' }} data-reason="code" data-reason-line="" data-testid={testId ? `${testId}-not-read` : undefined}>{machineReasonText(failed)}</span>}
       {tools === null && !failed && pending && <span className="text-[12px] leading-6" style={{ color: 'var(--text-muted)' }} data-testid={testId ? `${testId}-reading` : undefined}>{pending}</span>}
       {tools?.filter((t) => t.installed).map((t) => (
         <span
@@ -160,7 +174,7 @@ export function Stamps({ tools, failed, title, pending, testId }: { tools: reado
           data-off={toolOff(t) ? 'true' : 'false'}
           data-testid={testId ? `${testId}-${t.tool}` : undefined}
         >
-          <span className="flex" style={{ color: 'var(--text-muted)' }}><ToolGlyph tool={t.tool} /></span>
+          <span className="flex" style={{ color: toolOff(t) || down ? 'var(--text-muted)' : 'var(--color-sky)', transition: `color ${MOTION}` }} data-testid={testId ? `${testId}-${t.tool}-glyph` : undefined}><ToolGlyph tool={t.tool} /></span>
           <span className="font-medium" style={{ color: toolOff(t) ? 'var(--text-muted)' : undefined }}>{toolName(t)}</span>
         </span>
       ))}
@@ -168,22 +182,31 @@ export function Stamps({ tools, failed, title, pending, testId }: { tools: reado
   )
 }
 
-/** The bar's tool rows: glyph, name, then Not running, Not visible or its
- *  pips (the count past PIPS_MAX). */
-/** VMs and containers: a row per installed tool; `none` when the reading
- *  found none installed (a heading with nothing under it reads as broken). */
-export function ToolRows({ tools, failed, none, testId }: { tools: readonly MachineToolStamp[] | null; failed?: MachineReasonCode | null; none?: string; testId?: string }) {
-  if (failed) return <p className="text-[12px] leading-5" style={{ color: 'var(--text-muted)' }} data-reason="code" data-testid={testId ? `${testId}-not-read` : undefined}>{machineReasonText(failed)}</p>
-  if (tools === null) return <div className="min-h-6" data-testid={testId} />
+/** VMs and containers in the bar: a row per installed tool (glyph, name,
+ *  then Not running, Not visible or its pips; the count past PIPS_MAX);
+ *  `none` when the reading found none installed (a heading with nothing under
+ *  it reads as broken). With `pending` (This computer's, read after the page:
+ *  plan 3.5) the section reads that word until the reading lands, then its
+ *  rows fade in. */
+export function ToolRows({ tools, failed, none, pending, testId }: { tools: readonly MachineToolStamp[] | null; failed?: MachineReasonCode | null; none?: string; pending?: string; testId?: string }) {
+  if (failed) return <p className="text-[12px] leading-5 min-h-6" style={{ color: 'var(--text-muted)' }} data-reason="code" data-reason-line="" data-testid={testId ? `${testId}-not-read` : undefined}>{machineReasonText(failed)}</p>
+  if (tools === null) {
+    return (
+      <div className="min-h-6" data-testid={testId} data-loaded="false">
+        {pending && <p className="text-[12px] leading-6" style={{ color: 'var(--text-muted)' }} data-testid={testId ? `${testId}-reading` : undefined}>{pending}</p>}
+      </div>
+    )
+  }
   const shown = tools.filter((t) => t.installed)
-  if (shown.length === 0 && none) return <p className="text-[12px] leading-5 min-h-6" style={{ color: 'var(--text-muted)' }} data-testid={testId ? `${testId}-none` : undefined}>{none}</p>
+  const fade = pending ? ' pane-fade-in' : ''
+  if (shown.length === 0 && none) return <p className={`text-[12px] leading-5 min-h-6${fade}`} style={{ color: 'var(--text-muted)' }} data-testid={testId ? `${testId}-none` : undefined}>{none}</p>
   return (
-    <div className="flex flex-col gap-1" data-testid={testId}>
+    <div className="flex flex-col gap-1" data-testid={testId} data-loaded="true">
       {shown.map((t) => {
         const word = toolRowWord(t)
         const pips = word === null ? toolPips(t) : null
         return (
-          <div key={t.tool} className="grid grid-cols-[14px_minmax(0,1fr)_auto] gap-x-2 items-center min-h-6" data-testid={testId ? `${testId}-${t.tool}` : undefined}>
+          <div key={t.tool} className={`grid grid-cols-[14px_minmax(0,1fr)_auto] gap-x-2 items-center min-h-6${fade}`} data-testid={testId ? `${testId}-${t.tool}` : undefined}>
             <span className="flex" style={{ color: 'var(--text-muted)' }}><ToolGlyph tool={t.tool} /></span>
             <span className="text-[12.5px] leading-5 font-medium" style={{ color: 'var(--text-primary)' }}>{toolName(t)}</span>
             {word !== null && <span className="text-[12px] leading-5" style={{ color: 'var(--text-muted)' }}>{word}</span>}
@@ -256,11 +279,26 @@ export function Chip({ colour, off, label, title, testId }: { colour?: string; o
   )
 }
 
-/** The harness mark: the provider's logo, coloured, on its flat tile. */
+/** The harness pill's flat dark fill (the mockup's --v7-pill-dark). */
+export const HARNESS_PILL_BACKGROUND = 'color-mix(in srgb, var(--surface-sunken) 86%, var(--surface-panel))'
+
+/** The harness mark (the owner's R1 rule, every page; the mockup's .mpill
+ *  with its logo alone): a flat dark pill, fully round, 18 px, no gradient,
+ *  the logo itself in the harness's colour. The colour is the provider mark's
+ *  own (sidebar/Badges.tsx ProviderMark, the one place a harness's colour is
+ *  decided); the mark's tinted tile is cleared, so the pill stays flat. */
 export function HarnessMark({ provider }: { provider: ProviderId }) {
   const name = PROVIDER_NAMES[provider] ?? String(provider)
   return (
-    <span role="img" aria-label={name} title={name} className="inline-flex shrink-0" data-provider={provider}>
+    <span
+      role="img"
+      aria-label={name}
+      title={name}
+      className="inline-flex items-center justify-center shrink-0 w-[18px] h-[18px] rounded-full [&>span]:bg-transparent"
+      style={{ background: HARNESS_PILL_BACKGROUND }}
+      data-provider={provider}
+      data-testid="machines-harness"
+    >
       <ProviderMark providerId={provider} size={16} />
     </span>
   )
@@ -313,7 +351,7 @@ export function ReasonLine({ code, data, fallback, tone = 'muted', bare = false,
   if (line === null && shown === '') return null
   const color = tone === 'danger' ? 'var(--status-danger)' : tone === 'secondary' ? 'var(--text-secondary)' : 'var(--text-muted)'
   return (
-    <span className="flex items-center gap-1.5 min-w-0 text-[12px] leading-5" style={{ color }} data-testid={testId}>
+    <span className="flex items-center gap-1.5 min-w-0 text-[12px] leading-5" style={{ color }} data-reason-line="" data-testid={testId}>
       {line !== null && <span className="shrink-0" data-reason="code">{line}</span>}
       {shown !== '' && <span className="min-w-0 truncate" title={String(raw).replace(/\s+/g, ' ').trim()} data-reason="data">{shown}</span>}
     </span>
@@ -322,18 +360,24 @@ export function ReasonLine({ code, data, fallback, tone = 'muted', bare = false,
 
 /** One toast at a time, from the page's foot at the left (the status line's
  *  top left), over the page: role=status, so it is read out. It goes by
- *  itself after a few seconds. */
+ *  itself after a few seconds: it fades out first, then leaves. */
 export interface Toast { id: number; ok: boolean; text: string; code?: MachineReasonCode; data?: string; name?: string }
 
 export const TOAST_MS = 4000
+/** How long its exit fade runs before it leaves (MOTION's 220 ms, and a little). */
+export const TOAST_FADE_MS = 240
 
 export function PageToast({ toast, onGone, testId = 'machines-toast' }: { toast: Toast | null; onGone: () => void; testId?: string }) {
   const [shown, setShown] = useState(false)
   useEffect(() => {
     if (!toast) { setShown(false); return }
     setShown(true)
-    const t = setTimeout(() => { setShown(false); onGone() }, TOAST_MS)
-    return () => clearTimeout(t)
+    let leave: ReturnType<typeof setTimeout> | undefined
+    const fade = setTimeout(() => {
+      setShown(false)
+      leave = setTimeout(onGone, TOAST_FADE_MS)
+    }, TOAST_MS)
+    return () => { clearTimeout(fade); if (leave !== undefined) clearTimeout(leave) }
   }, [toast, onGone])
   return (
     <div role="status" aria-live="polite" className="pointer-events-none absolute left-3 bottom-3 z-[5] max-w-[420px]" data-testid={testId}>

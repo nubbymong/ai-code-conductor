@@ -41,7 +41,7 @@ export function Question({ action, name, confirm, onConfirm, onKeep, line, more,
       data-testid={testId}
     >
       {line
-        ? <span className="min-w-0 text-[12px] leading-5" style={{ color: 'var(--text-primary)' }} data-reason="code" data-testid={testId ? `${testId}-line` : undefined}>{line}</span>
+        ? <span className="min-w-0 text-[12px] leading-5" style={{ color: 'var(--text-primary)' }} data-reason="code" data-reason-line="" data-testid={testId ? `${testId}-line` : undefined}>{line}</span>
         : (
             <span className="flex flex-col min-w-0">
               <span className="min-w-0 truncate text-[12px] leading-5" style={{ color: 'var(--text-primary)' }} data-testid={testId ? `${testId}-text` : undefined}>
@@ -71,6 +71,37 @@ export function Question({ action, name, confirm, onConfirm, onKeep, line, more,
         {MACHINE_ACTIONS.keepIt}
       </button>
     </div>
+  )
+}
+
+/** A session on no account: its connection's pill. SSH Persistent and SSH
+ *  read as the mockup's .cpill (the link mark and "SSH", in green, for SSH
+ *  Persistent; "SSH" in blue), the whole words as the pill's name and hover;
+ *  a terminal's words stand as they are. */
+export function ConnectionPill({ words, testId }: { words: string; testId?: string }) {
+  if (words === W.sshPersistent || words === W.ssh) {
+    const kept = words === W.sshPersistent
+    return (
+      <span
+        role="img"
+        aria-label={words}
+        title={words}
+        className="inline-flex items-center gap-[3px] h-[18px] pl-[7px] pr-[6px] rounded-full text-[8.5px] leading-none font-bold tracking-[.06em] shrink-0"
+        style={{ color: kept ? 'var(--color-green)' : 'var(--color-blue)', background: 'color-mix(in srgb, var(--text-primary) 8%, transparent)' }}
+        data-conn={kept ? 'pssh' : 'ssh'}
+        data-testid={testId}
+      >
+        {kept && (
+          <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+          </svg>
+        )}
+        <span aria-hidden>{W.ssh}</span>
+      </span>
+    )
+  }
+  return (
+    <span className="inline-flex items-center h-[18px] px-[7px] rounded-full text-[10px] font-semibold shrink-0" style={{ color: 'var(--text-secondary)', background: 'var(--surface-overlay)' }} data-testid={testId}>{words}</span>
   )
 }
 
@@ -119,9 +150,7 @@ export function RunningSection({ machine, rows, empty, busy, headingRef, testId 
                       <span className="flex items-center gap-[5px] min-w-0 ml-auto overflow-hidden whitespace-nowrap">
                         <Chip colour={r.account?.colour} off={!r.inTab} label={r.word || tabWord} title={r.word || tabWord} testId={`${testId}-chip`} />
                         {r.account && <span className="min-w-0 truncate text-[12px] leading-[18px]" style={{ color: 'var(--text-muted)' }} title={r.account.name} data-copy="data" data-testid={`${testId}-account`}>{r.account.name}</span>}
-                        {!r.account && r.connection && (
-                          <span className="inline-flex items-center h-[18px] px-[7px] rounded-full text-[10px] font-semibold shrink-0" style={{ color: 'var(--text-secondary)', background: 'var(--surface-overlay)' }} data-testid={`${testId}-connection`}>{r.connection}</span>
-                        )}
+                        {!r.account && r.connection && <ConnectionPill words={r.connection} testId={`${testId}-connection`} />}
                       </span>
                       <span ref={(el) => { triggers.current.set(r.key, el) }} className="flex shrink-0">
                         <MachineMenu items={items} label={`${r.name}: ${W.actions}`} testId={`${testId}-menu`} />
