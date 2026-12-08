@@ -148,8 +148,11 @@ export function withNotSeenWhy(note: string, why: string | undefined): string {
  *  below the count it started from (a prompt sent reads empty), the
  *  session's UserPromptSubmit hook sent a prompt after the key (its text is
  *  not known to carry the placeholder), or the count it started from, read
- *  only after the key, already held a picture that may be the new one. A
- *  plain word, as the door's `why` is (providers/types.ts
+ *  only after the key, already held a picture that may be the new one, or
+ *  the prompt could not be read for part of the wait after the key (a turn's
+ *  output under it, a failed read, never a question up) and was read again
+ *  before the wait ended with no new picture, so a send inside that blind
+ *  run was not seen. A plain word, as the door's `why` is (providers/types.ts
  *  RunScreenClipboardResult); not one of the screen's why words. */
 export const PASTE_MAY_BE_SENT_WHY = 'may-be-sent'
 
@@ -165,6 +168,15 @@ export const PASTE_MAY_BE_SENT_NOTE = 'The picture is on the clipboard, and it m
  *  Every other why word is a prompt the app could not see, where the picture
  *  may be. */
 const KEY_TAKEN_WHYS: ReadonlySet<string> = new Set<ClaudeNotReadyWhy>(['blocking-words', 'blocking-row'])
+
+/** 2.1.3-beta.31 (lane L7f, review round 2, finding 1): whether a reading's
+ *  why word says the key went to a question or a picker (so the picture was
+ *  not shown at the prompt). An unknown word, or none, is not: that reading
+ *  simply could not see the prompt, where the picture may be (the paste's
+ *  watch counts such a reading as blind). */
+export function pasteKeyTakenWhy(why: string | undefined): boolean {
+  return why !== undefined && KEY_TAKEN_WHYS.has(why)
+}
 
 /**
  * 2.1.3-beta.31 (lane L7f): the hint line for a paste whose door answered
@@ -182,7 +194,7 @@ const KEY_TAKEN_WHYS: ReadonlySet<string> = new Set<ClaudeNotReadyWhy>(['blockin
 export function notSeenNote(notShown: string, maySent: string, why: string | undefined): string {
   if (why === PASTE_MAY_BE_SENT_WHY) return maySent
   if (!why || !Object.prototype.hasOwnProperty.call(CLAUDE_NOT_READY_WORDS, why)) return notShown
-  return withNotSeenWhy(KEY_TAKEN_WHYS.has(why) ? notShown : maySent, why)
+  return withNotSeenWhy(pasteKeyTakenWhy(why) ? notShown : maySent, why)
 }
 
 /** A result that pasted nothing, with its hint line; for a picture not

@@ -33,12 +33,23 @@
 //  - Kept: no word from the hook and a prompt read the same all through is a
 //    picture the session did not show; another session's prompt or an
 //    agent's changes nothing.
+//  - Review round 2 (finding 1): readings that fail after the key (a running
+//    turn's output under the prompt, a failed read, the hooks switched off or
+//    their word late), then a good reading with no picture above the start,
+//    say "may" too: the send redraws the screen, so the prompt it left could
+//    not be seen either. A question that comes and goes keeps today's line
+//    (the question took the key). Finding 2: an old picture at the prompt,
+//    read before the key, still there after it, and no hook, is the plain
+//    "did not show it" (the old placeholder is not the new picture).
 // Red on 3ce896323: each case of the owner's answered { outcome:
 // 'no-placeholder' } after the 10 s wait, with the "did not show it" line.
 // Mutants this must catch: any UserPromptSubmit taken (an agent's or another
 // session's, or one from before the key); a fall below the start not counted;
 // the hook's placeholder taken without comparing it with the start; a late
-// start not counted; the "may" line given to a question up.
+// start not counted; the "may" line given to a question up; a blind run not
+// counted (a failed read, an untagged read, a reading with output under the
+// prompt) or counted for a question up; the start taken as late when it was
+// read before the key.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
@@ -58,6 +69,9 @@ vi.mock('../../../src/main/canvas/claude-marker-typing', () => ({
     h.onAsk?.(sessionId)
     const q = h.counts.get(sessionId) ?? []
     const images = q.length > 1 ? q.shift()! : q[0]
+    // -1: an answer with no why (an untagged refusal); -2: a question up, as
+    // the renderer answers it (shared/claude-screen.ts claudeWhyTag).
+    if (images === -2) return { requestId: 'r', ok: false, reason: 'Claude Code is not at its prompt, so nothing was sent. (why: blocking-words (6 rows read, 2 under the prompt box))' }
     return images === undefined ? null : images < 0 ? { requestId: 'r', ok: false } : { requestId: 'r', ok: true, images }
   }),
 }))
@@ -76,6 +90,7 @@ const input = await import('../../../src/main/session-input')
 const { fromDoor } = await import('../../../src/main/paste/door-result')
 const { hookEvent } = await import('../../../src/main/session-signals/hooks')
 const clip = await import('../../../src/shared/clipboard-paste')
+const { readClaudeScreenWhy } = await import('../../../src/shared/claude-screen')
 const route = await import('../../../src/main/paste/helper-route')
 
 /** The real timer, for waiting on the paste's own start (taken before any test fakes it). */
@@ -89,6 +104,10 @@ const holder = (n: number) => ({
   cols: 100, rows: 6, cut: false, title: '',
   lines: [row('Claude Code'), row(H.repeat(100)), row(`${POINTER} ${images(n)}`.trimEnd()), row(H.repeat(100)), row('  ? for shortcuts'), row('')],
 })
+/** Claude Code's prompt on a holder's screen with a turn's output under the box, not two columns in: the reading finds no prompt (not-footer-row). */
+const outputUnder = (n: number) => ({ ...holder(n), lines: [...holder(n).lines.slice(0, 4), row('Reading src/app.ts'), row('')] })
+/** A question up on a holder's screen: no prompt box (blocking-words). */
+const question = { cols: 100, rows: 4, cut: false, title: '', lines: [row('Do you want to proceed?'), row(`${POINTER} 1. Yes`), row('  2. No'), row('Esc to cancel')] }
 const NOT_SHOWN = 'The picture is on the clipboard, but the session did not show it. Press Alt+V in the session to paste it.'
 const CTRL_V = String.fromCharCode(0x16)
 const SENTENCE = 'I just pasted an image, please view it.'
@@ -381,6 +400,83 @@ describe('the start read late (lane L7f, review round 1)', () => {
   })
 })
 
+// Review round 2, finding 1: the prompt was sent while the app could not read
+// it (a turn's output under the prompt, a failed read, the hook not come or
+// late: the gateway holds a UserPromptSubmit for up to 1.5 s before the app
+// hears it), so no reading, no fall and no hook word said so. The blind run
+// ends and the prompt reads empty or as it began: the send is not seen.
+describe('the prompt could not be read for part of the wait (lane L7f, review round 2)', () => {
+  const BLIND_LOG = 'and the prompt may have been sent after the key: the prompt could not be read for part of the wait'
+
+  it('on this computer: a run of failed readings after the key, then a good one at the start count, no hook: it may already be sent, never "did not show it"', async () => {
+    const { id, run } = tab(new FakeRun())
+    h.counts.set(id, [0, -1, -1, -1, 0])
+    const result = await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)
+    expect(result).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
+    expect(run.writes).toEqual([CTRL_V])
+    expect(fromDoor(result as never)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: clip.PASTE_MAY_BE_SENT_NOTE })
+    expect(h.infos).toContain(`[clipboard-paste] ${id}: no new placeholder seen on its terminal view, ${BLIND_LOG}`)
+  })
+
+  it('on a tab the session helper holds: failed reads after the key, then the prompt at the start count: the same, read on its holder\'s screen', async () => {
+    const { id, run } = tab(new FakeHeldRun([holder(0), new Error('read failed'), new Error('read failed'), new Error('read failed'), holder(0)]))
+    const result = await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)
+    expect(result).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
+    expect(run.writes).toEqual([CTRL_V])
+    expect(fromDoor(result as never)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: clip.PASTE_MAY_BE_SENT_NOTE })
+    expect(h.infos).toContain(`[clipboard-paste] ${id}: no new placeholder seen on its holder's screen, ${BLIND_LOG}`)
+  })
+
+  it('a turn\'s output under the prompt (a reading that finds no prompt box, with its why), then the prompt again: the same', async () => {
+    expect(readClaudeScreenWhy(outputUnder(0).lines)).toMatchObject({ screen: 'no-prompt', why: 'not-footer-row' })
+    const { id, run } = tab(new FakeHeldRun([holder(0), outputUnder(0), outputUnder(0), outputUnder(0), holder(0)]))
+    const result = await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)
+    expect(result).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
+    expect(h.infos).toContain(`[clipboard-paste] ${id}: no new placeholder seen on its holder's screen, ${BLIND_LOG}`)
+  })
+
+  it('a press from outside the terminal (a sentence) with the same: no sentence typed, and the hint says it may be sent', async () => {
+    const { id, run } = tab(new FakeRun())
+    h.counts.set(id, [0, -1, -1, -1, 0])
+    expect(await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, SENTENCE))).paste)).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
+    expect(run.writes).toEqual([CTRL_V])
+  })
+
+  it('the reading before the key fails too, then failed readings after it, then an empty prompt: the start is that empty prompt, and it may be sent', async () => {
+    const { id, run } = tab(new FakeRun())
+    h.counts.set(id, [-1, -1, -1, 0])
+    expect(await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
+  })
+
+  it('a question that comes and goes keeps the plain line: the question took the key, the picture was not shown there (this computer)', async () => {
+    const { id, run } = tab(new FakeRun())
+    h.counts.set(id, [0, -2, -2, -2, 0])
+    const result = await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)
+    expect(result).toEqual({ outcome: 'no-placeholder' })
+    expect(fromDoor(result as never)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: NOT_SHOWN })
+  })
+
+  it('a question that comes and goes keeps the plain line, read on a holder\'s screen', async () => {
+    const { id, run } = tab(new FakeHeldRun([holder(0), question, question, question, holder(0)]))
+    const result = await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)
+    expect(result).toEqual({ outcome: 'no-placeholder' })
+    expect(fromDoor(result as never)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: NOT_SHOWN })
+  })
+
+  it('a picture that shows after a blind run is the placeholder, as before', async () => {
+    const { id, run } = tab(new FakeRun())
+    h.counts.set(id, [0, -1, -1, 1])
+    expect(await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)).toEqual({ outcome: 'placeholder' })
+    const held = tab(new FakeHeldRun([holder(0), new Error('read failed'), new Error('read failed'), holder(1)]))
+    expect(await settle((await started(held.run, input.pasteFromClipboard(held.id, CTRL_V, null))).paste)).toEqual({ outcome: 'placeholder' })
+  })
+
+  it('a wait that ends on a reading that finds no prompt keeps that reading\'s own words, as before', async () => {
+    const { id, run } = tab(new FakeHeldRun([holder(0), holder(0), outputUnder(0)]))
+    expect(await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)).toEqual({ outcome: 'no-placeholder', why: 'not-footer-row' })
+  })
+})
+
 describe('what stays as it was', () => {
   it('no word from the hook and a prompt read the same all through: the session did not show it, today\'s line', async () => {
     const { id, run } = tab(new FakeRun())
@@ -388,6 +484,29 @@ describe('what stays as it was', () => {
     const result = await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)
     expect(result).toEqual({ outcome: 'no-placeholder' })
     expect(fromDoor(result as never)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: NOT_SHOWN })
+  })
+
+  // Review round 2, finding 2: an old picture at the prompt that the reading
+  // BEFORE the key saw is the start. It staying there is not a picture that
+  // may be new, so the line stays plain; only a start read after the key
+  // (a failed reading before it) may be the new picture.
+  it('an old picture at the prompt, read before the key, still there after it, no hook: the session did not show the new one, today\'s line (this computer)', async () => {
+    const { id, run } = tab(new FakeRun())
+    h.counts.set(id, [1])
+    const result = await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)
+    expect(result).toEqual({ outcome: 'no-placeholder' })
+    expect(run.writes).toEqual([CTRL_V])
+    expect(fromDoor(result as never)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: NOT_SHOWN })
+    expect(h.infos.filter((m) => m.includes('may have been sent'))).toEqual([])
+  })
+
+  it('an old picture at the prompt, read before the key, still there after it, no hook: today\'s line, read on a holder\'s screen', async () => {
+    const { id, run } = tab(new FakeHeldRun([holder(1)]))
+    const result = await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)
+    expect(result).toEqual({ outcome: 'no-placeholder' })
+    expect(run.writes).toEqual([CTRL_V])
+    expect(fromDoor(result as never)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: NOT_SHOWN })
+    expect(h.infos.filter((m) => m.includes('may have been sent'))).toEqual([])
   })
 
   it('another session\'s prompt and an agent\'s change nothing, with a placeholder or without one', async () => {
@@ -430,6 +549,14 @@ describe('the hint\'s words for a prompt the app could not read', () => {
     for (const why of ['blocking-words', 'blocking-row']) {
       expect((fromDoor({ outcome: 'no-placeholder', why }) as { note: string }).note, why).toBe(`${NOT_SHOWN} The app could not see it because the session was asking a question.`)
     }
+  })
+
+  it('the why words that mean a question or a picker took the key are exactly blocking-words and blocking-row; none or any other is a prompt that could not be seen', () => {
+    expect(clip.pasteKeyTakenWhy('blocking-words')).toBe(true)
+    expect(clip.pasteKeyTakenWhy('blocking-row')).toBe(true)
+    expect(clip.pasteKeyTakenWhy(undefined)).toBe(false)
+    expect(clip.pasteKeyTakenWhy('')).toBe(false)
+    for (const why of ['no-rows', 'scrolled-back', 'no-prompt-box', 'footer-too-tall', 'not-footer-row', 'vim-mode', 'busy', 'text-at-prompt', 'made-up']) expect(clip.pasteKeyTakenWhy(why), why).toBe(false)
   })
 
   it('the door\'s word is the one the hint\'s words know; the Mac names the key Option+V in the new line too', () => {

@@ -23,7 +23,7 @@ import type { ClaudeMarkerAnswer } from '../../../shared/types'
 import { PROMPT_ENTER_DELAY_MS, REPEAT_WINDOW_MS } from '../../session-input/enter-delay'
 import { randomId } from '../../../shared/id'
 import { readsHookReplyBy } from '../../canvas/decision-inbox'
-import { PASTE_MAY_BE_SENT_WHY } from '../../../shared/clipboard-paste'
+import { PASTE_MAY_BE_SENT_WHY, pasteKeyTakenWhy } from '../../../shared/clipboard-paste'
 import type { HookEvent } from '../../../shared/hook-types'
 
 /** Each session's last retry, for the repeat window (REPEAT_WINDOW_MS, the
@@ -239,10 +239,13 @@ export interface ClaudePromptsSent {
  *  line: the prompt's pictures falling below the count it started from
  *  (`fell`: the start and the lowest read), the start read after the key
  *  (`late`: that count), the prompts the session sent after the key (`sent`),
- *  and whether the hook's word decided the answer (`byHook`). */
+ *  a reading after the key that could not find the prompt for any reason but
+ *  a question up (`blind`), and whether the hook's word decided the answer
+ *  (`byHook`). */
 export interface ClaudePasteSeen {
   fell?: { from: number; to: number }
   late?: number
+  blind?: boolean
   sent?: ClaudePromptsSent
   byHook?: boolean
 }
@@ -298,7 +301,16 @@ export interface ClaudePasteNotSeen {
  *    after the key whatever its hook text held (the hook is not known to
  *    carry the placeholder, or its text was cut); the start was read only
  *    after the key and already held a picture, and none rose (that picture
- *    may be the new one: nothing tells them apart).
+ *    may be the new one: nothing tells them apart); a reading after the key
+ *    could not find the prompt (output under it while a turn runs, a read
+ *    that failed, the hooks switched off or their word late: the send
+ *    redraws the screen, so the prompt it left was not seen either) and the
+ *    last reading found it with no picture above the start (review round 2,
+ *    finding 1). A reading that found a question or a picker (the screen's
+ *    blocking why words) is not blind: that one took the key, and a question
+ *    that comes and goes keeps the plain line. A reading with no why (an
+ *    untagged answer) counts as blind. A wait that ends on a reading that
+ *    still finds no prompt keeps its own words, as before.
  *  - Otherwise as before. The user's own Enter, which says it sooner, is not
  *    read here: main reads it nowhere this package reaches.
  */
@@ -314,16 +326,22 @@ export async function pasteClaudeClipboard(key: string, sentence: string | null,
   let low: number | null = null
   /** The start's count, when it was taken from the first reading after the key. */
   let late: number | null = null
+  /** A reading after the key could not find the prompt, and not because a
+   *  question or a picker had taken the key. */
+  let blind = false
+  /** The last reading found the prompt. */
+  let lastFound = false
   for (;;) {
     await deps.sleep(CLAUDE_PLACEHOLDER_POLL_MS)
     if (!typing.live()) return { outcome: 'session-gone' }
     let shown: number | null = null
     try { shown = await deps.placeholders() } catch { shown = null }
+    lastFound = shown !== null
     if (shown !== null) {
       if (before === null) { before = shown; late = shown }
       else if (shown > before) break
       else if (shown < before && (low === null || shown < low)) low = shown
-    }
+    } else if (!pasteKeyTakenWhy(deps.notSeen?.()?.why)) blind = true
     const sent = deps.sentSince?.(keyAt)
     if (sent && sent.images > (before ?? 0)) {
       if (deps.seen) { deps.seen.sent = sent; deps.seen.byHook = true }
@@ -335,8 +353,9 @@ export async function pasteClaudeClipboard(key: string, sentence: string | null,
         if (before !== null && low !== null) deps.seen.fell = { from: before, to: low }
         if (lateCount > 0) deps.seen.late = lateCount
         if (sent) deps.seen.sent = sent
+        if (blind) deps.seen.blind = true
       }
-      if (low !== null || sent || lateCount > 0) return { outcome: 'no-placeholder', why: PASTE_MAY_BE_SENT_WHY }
+      if (low !== null || sent || lateCount > 0 || (blind && lastFound)) return { outcome: 'no-placeholder', why: PASTE_MAY_BE_SENT_WHY }
       const notSeen = deps.notSeen?.()
       return notSeen ? { outcome: 'no-placeholder', why: notSeen.why } : { outcome: 'no-placeholder' }
     }
@@ -418,14 +437,16 @@ function logNotSeen(sessionId: string, held: boolean, notSeen: ClaudePasteNotSee
 /** 2.1.3-beta.31 (lane L7f): the log line of a paste whose prompt may have
  *  been sent after its key (counts and words only, never the prompt's text):
  *  each of the reasons it saw (a fall in the prompt's pictures, prompts the
- *  session sent after the key), or, with neither, the start read after the
- *  key that already held a picture. */
+ *  session sent after the key), the start read after the key that already
+ *  held a picture (when neither of those), and a part of the wait in which
+ *  the prompt could not be read. */
 function logMaySent(sessionId: string, held: boolean, seen: ClaudePasteSeen): void {
   const where = held ? 'its holder\'s screen' : 'its terminal view'
   const parts: string[] = []
   if (seen.fell) parts.push(`its pictures went from ${seen.fell.from} to ${seen.fell.to}`)
   if (seen.sent) parts.push(seen.sent.prompts === 1 ? 'the session sent a prompt after the key' : `the session sent ${seen.sent.prompts} prompts after the key`)
-  if (parts.length === 0 && seen.late) parts.push(`the first reading after the key already showed ${seen.late} ${seen.late === 1 ? 'picture' : 'pictures'}`)
+  if (!seen.fell && !seen.sent && seen.late) parts.push(`the first reading after the key already showed ${seen.late} ${seen.late === 1 ? 'picture' : 'pictures'}`)
+  if (seen.blind) parts.push('the prompt could not be read for part of the wait')
   const what = parts.join('; ')
   logInfo(`[clipboard-paste] ${sessionId}: no new placeholder seen on ${where}, and the prompt may have been sent after the key: ${what}`)
 }
