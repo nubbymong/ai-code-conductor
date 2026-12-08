@@ -214,17 +214,40 @@ describe('why an account cannot run code reviews', () => {
 })
 
 describe("a Claude Code account's isolation notice", () => {
-  it('asks for that account\'s own launch reports and shows a finding under its line', async () => {
-    managedLaunchReports.mockImplementation(async (id: string) => (id === pid('w0rk')
-      ? [{ kind: 'session', at: NOW, preflight: { findings: [{ id: 'cli-version-unverified', severity: 'warning', title: 'Claude Code version not checked', detail: 'The app could not read its version.' }] } }]
-      : []))
-    await draw(ownerSeed())
+  const unchecked = [{ kind: 'session', at: NOW, preflight: { findings: [{ id: 'project-settings-not-scanned', severity: 'warning', title: 'This session started without its project settings files being checked', detail: 'The folder is on a network path.', action: 'Check those two files yourself.' }] } }]
+  const anyNotice = (r: ParentNode) => r.querySelector('[data-testid^="account-isolation-notice-"]')
+
+  it('is one line in the account\'s details, under Running, and never under its line in the list', async () => {
+    managedLaunchReports.mockImplementation(async (id: string) => (id === pid('w0rk') ? unchecked : []))
+    await draw({ ...ownerSeed(), initialOpen: profileKey('w0rk') })
     expect(managedLaunchReports).toHaveBeenCalledWith(pid('w0rk'))
-    // Under the line (the list keeps it there, so a finding shows with the bar closed).
-    const notice = one(`account-isolation-notice-${pid('w0rk')}`, container.querySelector(`[data-testid="accounts-row"][data-account-key="${profileKey('w0rk')}"]`)!.nextElementSibling as HTMLElement)
+    const notice = one(`account-isolation-notice-${pid('w0rk')}`, one('accounts-bar-running')!)
     expect(notice).not.toBeNull()
-    expect(one('isolation-finding-cli-version-unverified', notice!)!.textContent).toContain('Claude Code version not checked.')
-    expect(one(`account-isolation-notice-${pid('stud10')}`)).toBeNull()
+    expect(notice!.textContent).toBe('A session started unchecked: This session started without its project settings files being checked.')
+    // What to do, whole, in its tooltip.
+    expect(notice!.title).toBe('This session started without its project settings files being checked. The folder is on a network path. Check those two files yourself.')
+    // Nothing in the list: no slot under a line, and the bar's is the only one.
+    expect(one('accounts-isolation')).toBeNull()
+    expect(anyNotice(one('accounts-scroll')!)).toBeNull()
+    expect(all(`account-isolation-notice-${pid('w0rk')}`)).toHaveLength(1)
+  })
+
+  it('the bar moved to another account shows that account\'s own launch: nothing, for one that went ahead', async () => {
+    managedLaunchReports.mockImplementation(async (id: string) => (id === pid('w0rk') ? unchecked : []))
+    await draw({ ...ownerSeed(), initialOpen: profileKey('w0rk') })
+    expect(anyNotice(one('accounts-bar-running')!)).not.toBeNull()
+    await click(all('accounts-row').find((r) => r.dataset.accountKey === profileKey('stud10'))!)
+    expect(one('accounts-bar-running')!.closest('[data-testid="accounts-bar-host"]')).not.toBeNull()
+    expect(managedLaunchReports).toHaveBeenCalledWith(pid('stud10'))
+    expect(anyNotice(container)).toBeNull()
+  })
+
+  it('a launch that checked nothing (an info finding) draws no line at all', async () => {
+    managedLaunchReports.mockResolvedValue([{ kind: 'session', at: NOW, preflight: { findings: [{ id: 'settings-copy-not-evaluated', severity: 'info', title: 'This launch did not check the settings copy for this account', detail: 'It says nothing about that copy either way.' }] } }])
+    await draw({ ...ownerSeed(), initialOpen: profileKey('w0rk') })
+    expect(managedLaunchReports).toHaveBeenCalledWith(pid('w0rk'))
+    expect(anyNotice(container)).toBeNull()
+    expect(container.textContent).not.toContain('did not check the settings copy')
   })
 })
 

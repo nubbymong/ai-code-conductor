@@ -10,15 +10,17 @@
 // missing check or an unverifiable CLI loud.
 //
 // `blocked` (the launch did not start) and `warning` (it started with something
-// unchecked) are shown prominently, under the account's own line
-// (AccountIsolationNotice). The `info` ones (what the sanitiser removed from
-// the settings copy, what the ambient pass stripped) are recorded and
-// available on the same channel, but a panel that lists routine activity is a
-// panel people stop reading: they are said once for the whole page, behind
-// "What account isolation changed" at the Accounts page's foot
-// (AccountIsolationChanges, nubbymong/aicc_planning#517), each change under
-// the names of the accounts it is about. A line under one account read as
-// that account's, and the same change showed under every account it touched.
+// unchecked) carry what the user must do (`action`), and are shown as one line
+// in that account's details, in the Accounts page's right bar
+// (AccountIsolationNotice; 2.1.3-beta.31: the page carries no paragraph of
+// explanation, owner 2026-12-08). The `info` ones (what the sanitiser removed
+// from the settings copy, what the ambient pass stripped, a launch that did
+// not check the copy) have nothing to act on: they are recorded and available
+// on the same channel, and the page no longer shows them.
+// AccountIsolationChanges groups them by account for a page that would
+// (nubbymong/aicc_planning#517: one change once, under the names of the
+// accounts it is about; a line under one account read as that account's, and
+// the same change showed under every account it touched).
 import React, { useEffect, useRef, useState } from 'react'
 import type { PreflightFinding, ManagedLaunchReport } from '../../../shared/providers'
 import { joinNames } from '../../../shared/host-accounts'
@@ -71,13 +73,20 @@ function findingsOfSeverity(reports: readonly Report[], severity: PreflightFindi
   return [...seen.values()]
 }
 
-/** Under one account's line: a launch of that account that was refused, or
- *  that started with something unchecked. Nothing else, so a line whose
- *  launches went ahead is clean (#517: what isolation changed is the page's
- *  foot's, AccountIsolationChanges). */
+/** What the line says first: whether the session started. */
+export const ISOLATION_DID_NOT_START = 'A session did not start'
+export const ISOLATION_STARTED_UNCHECKED = 'A session started unchecked'
+
+/** In one account's details: its newest launch, when it was refused or
+ *  started with something unchecked, as ONE line (whether it started, and the
+ *  first finding's title; each finding whole, with what to do, in its
+ *  tooltip). Nothing else: a launch that went ahead says nothing, and neither
+ *  does an `info` finding, which has nothing to act on (#517). */
 export function AccountIsolationNotice({ profileId }: { profileId: string }) {
-  const [blocked, setBlocked] = useState<PreflightFinding[]>([])
-  const [warnings, setWarnings] = useState<PreflightFinding[]>([])
+  // The findings with the account they were read for. The details stay
+  // mounted when they move to another account, and a reading for the one
+  // they showed before is never drawn under the next (MAJOR 5, above).
+  const [read, setRead] = useState<{ profileId: string; blocked: PreflightFinding[]; warnings: PreflightFinding[] } | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -85,36 +94,31 @@ export function AccountIsolationNotice({ profileId }: { profileId: string }) {
       try {
         const reports = await window.electronAPI.accountProfiles?.managedLaunchReports?.(profileId)
         if (cancelled || !reports) return
-        setBlocked(findingsOfSeverity(reports, 'blocked'))
-        setWarnings(findingsOfSeverity(reports, 'warning'))
+        setRead({ profileId, blocked: findingsOfSeverity(reports, 'blocked'), warnings: findingsOfSeverity(reports, 'warning') })
       } catch { /* best-effort: a diagnostic that breaks the panel is worse than none */ }
     })()
     return () => { cancelled = true }
   }, [profileId])
 
-  const prominent = [...blocked, ...warnings]
+  if (!read || read.profileId !== profileId) return null
+  const prominent = [...read.blocked, ...read.warnings]
   if (prominent.length === 0) return null
+  // A refusal beside an unchecked check still reads as a refusal.
+  const lead = read.blocked.length > 0 ? ISOLATION_DID_NOT_START : ISOLATION_STARTED_UNCHECKED
+  const more = prominent.length - 1
+  const whole = prominent.map((f) => [`${f.title}.`, f.detail, f.action].filter(Boolean).join(' ')).join('\n\n')
 
   return (
-    <div data-testid={`account-isolation-notice-${profileId}`} className="mt-3 space-y-2">
-      <div
-        className="rounded-lg border py-2 px-3"
-        style={{ borderColor: 'var(--color-yellow)', backgroundColor: 'color-mix(in srgb, var(--color-yellow) 8%, transparent)' }}
-        role="status"
-      >
-        <p className="text-[11px] font-medium" style={{ color: 'var(--color-yellow)' }}>
-          {blocked.length > 0 ? 'A session for this account did not start' : 'A session for this account started with something unchecked'}
-        </p>
-        <ul className="mt-1 space-y-1.5">
-          {prominent.map((f) => (
-            <li key={f.id} data-testid={`isolation-finding-${f.id}`} className="text-[11px] text-overlay1 leading-relaxed">
-              <span className="text-subtext0">{f.title}.</span> {f.detail}
-              {f.action && <> <span className="text-subtext0">{f.action}</span></>}
-            </li>
-          ))}
-        </ul>
-      </div>
-    </div>
+    <p
+      role="status"
+      title={whole}
+      className="text-[12px] leading-5 mt-1.5"
+      style={{ color: 'var(--status-warning)' }}
+      data-testid={`account-isolation-notice-${profileId}`}
+      data-findings={prominent.map((f) => f.id).join(' ')}
+    >
+      {`${lead}: ${prominent[0].title}.${more > 0 ? ` And ${more} more.` : ''}`}
+    </p>
   )
 }
 
@@ -165,9 +169,10 @@ export function isolationChangeGroups(
 }
 
 /**
- * The Accounts page's foot: what account isolation changed for the
- * sessions of each Claude Code account (the info findings of its newest
- * launch), said once for the page behind one link. Each account's reports
+ * What account isolation changed for the sessions of each Claude Code
+ * account (the info findings of its newest launch), said once behind one
+ * link. It was the Accounts page's foot until 2.1.3-beta.31, which took the
+ * foot away; no page draws it now. Each account's reports
  * are asked for on their own, through the channel scoped to that account,
  * and one that fails leaves the others. Nothing at all when no account's
  * newest launch changed anything.

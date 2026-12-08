@@ -27,11 +27,21 @@
 // for the page, at its foot (AccountIsolationChanges), each change under the
 // names of the accounts it is about. Its grouping keeps rule 2: findings are
 // joined only when their id, title and detail are all the same, never by id.
+//
+// 2.1.3-beta.31 (owner, 2026-12-08: the Accounts page carries no paragraph of
+// explanation): the notice is ONE line in the account's details, in the right
+// bar, and only for what the user must act on (a refused or unchecked
+// launch); each finding whole, with its action, is the line's tooltip. The
+// page has no foot, so nothing draws AccountIsolationChanges now. Rule 2
+// gains a case: the details move between accounts with the line mounted, so
+// a reading is drawn only under the account it was read for.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
-import { AccountIsolationChanges, AccountIsolationNotice, ALL_CLAUDE_ACCOUNTS } from '../../../src/renderer/components/settings/AccountIsolationNotice'
+import {
+  AccountIsolationChanges, AccountIsolationNotice, ALL_CLAUDE_ACCOUNTS, ISOLATION_DID_NOT_START, ISOLATION_STARTED_UNCHECKED,
+} from '../../../src/renderer/components/settings/AccountIsolationNotice'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -77,7 +87,6 @@ async function mount(profileId = P1) {
 }
 
 const find = (id: string) => container.querySelector(`[data-testid="${id}"]`)
-const findAll = (id: string) => container.querySelectorAll(`[data-testid="${id}"]`)
 
 beforeEach(() => { vi.clearAllMocks() })
 afterEach(async () => {
@@ -85,7 +94,12 @@ afterEach(async () => {
   container?.remove()
 })
 
-describe('AccountIsolationNotice', () => {
+const notice = (profileId = P1) => find(`account-isolation-notice-${profileId}`) as HTMLElement | null
+/** The findings the line carries, by id, in its order. */
+const findingIds = (profileId = P1) => notice(profileId)?.dataset.findings?.split(' ') ?? []
+const drain = () => act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve() })
+
+describe('AccountIsolationNotice: one line in the account\'s details (2.1.3-beta.31)', () => {
   it("asks for ONE profile's reports, by id", async () => {
     // The scoping is done by the channel, not by filtering in the renderer, so
     // the absolute home path and another account's stripped key names never
@@ -98,22 +112,28 @@ describe('AccountIsolationNotice', () => {
   it('renders nothing when every recent launch was clean', async () => {
     mockApi([report(P1, 2, [])])
     await mount()
-    expect(find(`account-isolation-notice-${P1}`)).toBeNull()
+    expect(notice()).toBeNull()
   })
 
   it('renders nothing when the profile has no reports at all', async () => {
     mockApi([])
     await mount()
-    expect(find(`account-isolation-notice-${P1}`)).toBeNull()
+    expect(notice()).toBeNull()
   })
 
-  it("shows a blocked finding with its action, inside THIS profile's notice", async () => {
+  it('a blocked finding: ONE line that says the session did not start and names it; its detail and what to do are its tooltip', async () => {
     mockApi([report(P1, 2, [blocked('cli-below-floor')])])
     await mount()
-    expect(find(`account-isolation-notice-${P1}`)).not.toBeNull()
-    const row = find('isolation-finding-cli-below-floor')
-    expect(row).not.toBeNull()
-    expect(row!.textContent).toContain('A cli-below-floor')
+    const line = notice()!
+    expect(line).not.toBeNull()
+    // One line: a paragraph of text, no box, no list.
+    expect(line.tagName).toBe('P')
+    expect(line.childElementCount).toBe(0)
+    expect(container.querySelectorAll('ul, li')).toHaveLength(0)
+    expect(line.getAttribute('role')).toBe('status')
+    expect(line.textContent).toBe(`${ISOLATION_DID_NOT_START}: T cli-below-floor.`)
+    expect(line.getAttribute('title')).toBe('T cli-below-floor. D cli-below-floor A cli-below-floor')
+    expect(findingIds()).toEqual(['cli-below-floor'])
   })
 
   it('CLEARS once the newest launch for that profile is clean', async () => {
@@ -125,7 +145,7 @@ describe('AccountIsolationNotice', () => {
       report(P1, 1, [blocked('settings-copy-refused')]),
     ])
     await mount()
-    expect(find(`account-isolation-notice-${P1}`)).toBeNull()
+    expect(notice()).toBeNull()
   })
 
   it('reports the newest launch even when it was not a PTY session', async () => {
@@ -135,7 +155,7 @@ describe('AccountIsolationNotice', () => {
     // (adversarial review, MAJOR 9). The panel must not care which it was.
     mockApi([{ ...report(P1, 4, [blocked('cli-below-floor')]), sessionId: 'insights' }])
     await mount()
-    expect(find('isolation-finding-cli-below-floor')).not.toBeNull()
+    expect(findingIds()).toEqual(['cli-below-floor'])
   })
 
   it('ignores the app\'s OWN probe when picking the newest launch', async () => {
@@ -150,81 +170,116 @@ describe('AccountIsolationNotice', () => {
       { ...report(P1, 8, [blocked('cli-below-floor')]), sessionId: 's-real', kind: 'launch' },
     ])
     await mount()
-    expect(find('isolation-finding-cli-below-floor'), 'the probe displaced the real launch').not.toBeNull()
+    expect(findingIds(), 'the probe displaced the real launch').toEqual(['cli-below-floor'])
   })
 
   it('falls back to a probe when a profile has nothing else', async () => {
     // Showing nothing about a launch that did happen would be worse.
     mockApi([{ ...report(P1, 9, [blocked('cli-below-floor')]), sessionId: 'auth-status', kind: 'probe' }])
     await mount()
-    expect(find('isolation-finding-cli-below-floor')).not.toBeNull()
+    expect(findingIds()).toEqual(['cli-below-floor'])
   })
 
-  it('shows a WARNING as prominently as a refusal, under a heading that says the session STARTED unchecked', async () => {
+  it('shows a WARNING as a refusal is shown, saying the session STARTED unchecked', async () => {
     // A launch that went ahead with its project settings unchecked is not an
-    // `info`: a report that hid it behind the toggle read exactly like a
-    // project that carries nothing, which is the silence the third severity
-    // exists to end. `ok` is irrelevant here -- the preflight is `ok: true`,
-    // because nothing BLOCKED, and the notice must still appear.
+    // `info`: a report that hid it read exactly like a project that carries
+    // nothing, which is the silence the third severity exists to end. `ok` is
+    // irrelevant here -- the preflight is `ok: true`, because nothing
+    // BLOCKED, and the line must still appear.
     mockApi([report(P1, 2, [warning('project-settings-not-scanned')])])
     await mount()
-    const notice = find(`account-isolation-notice-${P1}`)
-    expect(notice, 'a warning-only report rendered nothing').not.toBeNull()
-    expect(find('isolation-finding-project-settings-not-scanned')).not.toBeNull()
-    // ...and it is NOT behind the info toggle.
+    const line = notice()
+    expect(line, 'a warning-only report rendered nothing').not.toBeNull()
+    expect(findingIds()).toEqual(['project-settings-not-scanned'])
     expect(find('isolation-info-toggle')).toBeNull()
-    expect(notice!.textContent).toContain('started with something unchecked')
-    expect(notice!.textContent).not.toContain('did not start')
+    expect(line!.textContent).toBe(`${ISOLATION_STARTED_UNCHECKED}: T project-settings-not-scanned.`)
+    expect(line!.textContent).not.toContain('did not start')
+    expect(line!.getAttribute('title')).toContain('A project-settings-not-scanned')
   })
 
   it('a BLOCKED finding says the session DID NOT START, even when a warning is beside it', async () => {
-    // The heading is chosen by the worst severity present, not by which came
+    // The lead is chosen by the worst severity present, not by which came
     // first: a refusal and an unchecked directory on one report must read as a
     // refusal, or the user is told the session started when it did not.
     mockApi([report(P1, 2, [warning('project-settings-not-scanned'), blocked('repository-settings-refused')])])
     await mount()
-    const notice = find(`account-isolation-notice-${P1}`)
-    expect(notice!.textContent).toContain('did not start')
-    expect(notice!.textContent).not.toContain('started with something unchecked')
-    expect(find('isolation-finding-repository-settings-refused')).not.toBeNull()
-    expect(find('isolation-finding-project-settings-not-scanned')).not.toBeNull()
+    const line = notice()!
+    expect(line.textContent).toBe(`${ISOLATION_DID_NOT_START}: T repository-settings-refused. And 1 more.`)
+    expect(line.textContent).not.toContain(ISOLATION_STARTED_UNCHECKED)
+    expect(findingIds()).toEqual(['repository-settings-refused', 'project-settings-not-scanned'])
+    // Each whole, with what to do, in the tooltip.
+    expect(line.getAttribute('title')!.split('\n\n')).toEqual([
+      'T repository-settings-refused. D repository-settings-refused A repository-settings-refused',
+      'T project-settings-not-scanned. D project-settings-not-scanned A project-settings-not-scanned',
+    ])
   })
 
-  it('shows one row per distinct finding id in the newest report', async () => {
+  it('names each distinct finding id in the newest report once', async () => {
     mockApi([report(P1, 3, [blocked('cli-below-floor'), blocked('cli-below-floor'), blocked('host-control-missing')])])
     await mount()
-    expect(findAll('isolation-finding-cli-below-floor')).toHaveLength(1)
-    expect(findAll('isolation-finding-host-control-missing')).toHaveLength(1)
+    expect(findingIds()).toEqual(['cli-below-floor', 'host-control-missing'])
+    expect(notice()!.textContent).toBe(`${ISOLATION_DID_NOT_START}: T cli-below-floor. And 1 more.`)
+    expect(notice()!.getAttribute('title')!.split('\n\n')).toHaveLength(2)
   })
 
-  it('an info-only report renders nothing under the line: what isolation changed is said at the foot (#517)', async () => {
-    // A line under one account read as that account's own, and the same
-    // change showed under every account it touched.
-    mockApi([report(P1, 2, [info('ambient-authority-stripped')])])
+  it('a launch that checked nothing says nothing: an info-only report draws no line (#517)', async () => {
+    // "This launch did not check the settings copy" has nothing to act on, and
+    // neither has what isolation removed: no line, and no text at all.
+    mockApi([report(P1, 2, [info('settings-copy-not-evaluated'), info('ambient-authority-stripped')])])
     await mount()
-    expect(find(`account-isolation-notice-${P1}`)).toBeNull()
+    expect(notice()).toBeNull()
     expect(find('isolation-info-toggle')).toBeNull()
     expect(container.textContent).toBe('')
   })
 
-  it('beside a refusal, an info finding stays off the line (#517)', async () => {
+  it('beside a refusal, an info finding stays off the line and out of its tooltip (#517)', async () => {
     mockApi([report(P1, 2, [blocked('cli-below-floor'), info('ambient-authority-stripped')])])
     await mount()
-    expect(find('isolation-finding-cli-below-floor')).not.toBeNull()
-    expect(find('isolation-finding-ambient-authority-stripped')).toBeNull()
+    expect(findingIds()).toEqual(['cli-below-floor'])
+    expect(notice()!.textContent).toBe(`${ISOLATION_DID_NOT_START}: T cli-below-floor.`)
+    expect(notice()!.getAttribute('title')).not.toContain('ambient-authority-stripped')
     expect(find('isolation-info-toggle')).toBeNull()
+  })
+
+  it('moved to another account, it never shows the first account\'s finding under the next, even before the next one\'s reports land', async () => {
+    // The details stay mounted when they move from one account to another,
+    // so the line does too: a finding of the account it showed before, drawn
+    // under the next until that one's reports arrive, would put one
+    // account's refusal under another's name (MAJOR 5).
+    const P2 = 'p2'
+    let landP2: (reports: unknown) => void = () => {}
+    ;(globalThis as any).window.electronAPI = {
+      accountProfiles: {
+        managedLaunchReports: vi.fn((profileId: string) => (profileId === P1
+          ? Promise.resolve([report(P1, 2, [blocked('cli-below-floor')])])
+          : new Promise((resolve) => { landP2 = resolve }))),
+      },
+    }
+    await mount(P1)
+    expect(findingIds(P1)).toEqual(['cli-below-floor'])
+    await act(async () => { root.render(createElement(AccountIsolationNotice, { profileId: P2 })) })
+    await drain()
+    expect(notice(P2)).toBeNull()
+    expect(container.textContent).toBe('')
+    await act(async () => { landP2([report(P2, 3, [])]) })
+    await drain()
+    expect(container.textContent).toBe('')
+    // Back on the first, its own line again.
+    await act(async () => { root.render(createElement(AccountIsolationNotice, { profileId: P1 })) })
+    await drain()
+    expect(findingIds(P1)).toEqual(['cli-below-floor'])
   })
 
   it('survives an IPC failure without breaking the Accounts panel', async () => {
     mockApi(undefined, { throws: true })
     await mount()
-    expect(find(`account-isolation-notice-${P1}`)).toBeNull()
+    expect(notice()).toBeNull()
   })
 
   it('survives a preload that does not expose the channel at all', async () => {
     mockApi(undefined, { absent: true })
     await mount()
-    expect(find(`account-isolation-notice-${P1}`)).toBeNull()
+    expect(notice()).toBeNull()
   })
 })
 

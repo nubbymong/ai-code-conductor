@@ -45,7 +45,7 @@ import { ROW_RULE, STRIP_CONTROL_HEIGHT } from '../rows/layout'
 import { PROFILES_PROVIDER, leftoversLine, ledgerItems, nameOfProfile, type LedgerItem } from './ledger'
 import { ConflictBanner } from './ConflictBanner'
 import { noBreakHyphens } from '../settings/accounts/accounts-ui'
-import { AccountIsolationChanges, AccountIsolationNotice } from '../settings/AccountIsolationNotice'
+import { AccountIsolationChanges } from '../settings/AccountIsolationNotice'
 import { ACCOUNT_GUTTER, COLUMNS_ROW_PX, LEDGER_INSET, LINE_PX, LINE_TRACKS } from './layout'
 import type { AccountsPageActions, AccountsPageData } from './model'
 import { AccountLine } from './AccountLine'
@@ -460,15 +460,9 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   const lineOf = (e: UsageGridEntry) => {
     const item = byKey.get(e.key)
     if (!item) return null
-    // Under a profile's line, whatever its last managed launch could not
-    // confirm for that account (a refused or unchecked launch; nothing when
-    // all is well, so the line keeps its one shape).
-    const isolation = item.source === 'profile' && data.profiles.on
-      ? <div className={`${ACCOUNT_GUTTER} [&:not(:empty)]:pb-3`} data-testid="accounts-isolation"><AccountIsolationNotice profileId={item.account.id} /></div>
-      : null
     return (
-      <React.Fragment key={item.key}>
       <AccountLine
+        key={item.key}
         item={item}
         now={now}
         today={today}
@@ -479,8 +473,6 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
         onOpen={openDetails}
         onMenu={(key, at) => setMenu({ key, at })}
       />
-      {isolation}
-      </React.Fragment>
     )
   }
   const shownView = contextView(context, views)
