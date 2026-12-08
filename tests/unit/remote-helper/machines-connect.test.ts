@@ -154,6 +154,19 @@ describe('Connect refuses before contact (D38)', () => {
     expect(await machines(ssh, memoryStore(), null).connect({ ...REQ, signIn: 'password' })).toMatchObject({ ok: false, messageCode: 'password-no-store' })
   })
 
+  // Lane L5's fix round (review NIT; plan D56): Key still connects and adds with no store.
+  it('Key where the credential store is not available, or there is none: it connects, Add passes, and nothing is kept', async () => {
+    for (const pw of [passwords(false), null]) {
+      const ssh = new FakeSsh(host({ name: 'node' }))
+      const m = machines(ssh, memoryStore(), pw)
+      const a = await m.connect(REQ)
+      if (!a.ok || a.kind !== 'new') throw new Error(JSON.stringify(a))
+      expect(await m.add(a.ask.token)).toMatchObject({ ok: true })
+      expect(m.list()[0].signIn).toBe('key')
+      if (pw) expect(pw.kept.size).toBe(0)
+    }
+  })
+
   it('Password where this run has no password sign-in: password-not-usable, with its reason, and no ssh', async () => {
     const ssh = new FakeSsh(host())
     const a = await machines(ssh).connect({ ...REQ, signIn: 'password' })
