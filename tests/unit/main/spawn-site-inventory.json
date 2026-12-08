@@ -218,6 +218,16 @@
    "how": "app-path",
    "reason": "Electron's utility process running the app's own bundled script (transcripts-worker.js beside this module)."
   },
+  "src/main/login-env.ts :: execFile(taskkill": {
+   "count": 1,
+   "how": "system-folder",
+   "reason": "taskkill.exe by its full path in the system folder (systemTool), stopping the PowerShell profile reading (planning #556) that did not answer in 10 seconds, with what its profile started, while that PowerShell is still running; with no plain system folder to name it from, none is started."
+  },
+  "src/main/login-env.ts :: spawn(start.file": {
+   "count": 1,
+   "how": "system-folder",
+   "reason": "Windows PowerShell by its full path in the system folder (systemTool, through windowsStartCommand), run once with the user's profile to print the environment it ends with (planning #556, captureProfileEnvironment): a fixed command of .NET calls only, -NonInteractive, no shell, in the home folder, PATH kept to fully qualified folders with NoDefaultCurrentDirectoryInExePath set; never run when no profile file exists; with no plain system folder to name it from, none is started."
+  },
   "src/main/login-shell.ts :: execFile(run.file": {
    "count": 1,
    "how": "not-windows",

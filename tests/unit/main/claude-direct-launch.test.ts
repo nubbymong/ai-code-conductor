@@ -22,8 +22,9 @@ vi.mock('../../../src/main/spawn-claude-command', async (importOriginal) => {
 
 import {
   CLAUDE_NOT_FULL_PATH, CLAUDE_NOT_NATIVE, DIRECT_COMMAND_LINE_LIMIT, START_IN_POWERSHELL_ON,
-  buildClaudeDirectLaunch, claudeStartWay, optionArguments, windowsArgument, type ClaudeDirectLaunchOptions,
+  buildClaudeDirectLaunch, claudeDirectStart, claudeShellLine, claudeStartWay, optionArguments, windowsArgument, type ClaudeDirectLaunchOptions,
 } from '../../../src/main/claude-direct-launch'
+import { AGENTS_ENV } from '../../../src/main/terminal-launch-line'
 import { AGENTS_LAUNCHER_ROOM, CLAUDE_BIN_ENV, CLAUDE_RESUME_LIST_SKIPPED_NO_NODE, buildClaudeLaunchCommand, quoteArgForShell } from '../../../src/main/spawn-claude-command'
 import { PROFILE_NOT_READ_YET, type ProfileReading } from '../../../src/main/login-env'
 
@@ -179,7 +180,61 @@ describe('which way a start goes', () => {
   })
 
   it('off Windows: nothing changes, and nothing is said', () => {
-    for (const platform of ['darwin', 'linux']) expect(claudeStartWay({ platform, claudeBin: '/usr/local/bin/claude', startInPowerShell: false, profile: ok })).toEqual({ direct: false, why: null })
+    for (const platform of ['darwin', 'linux']) expect(claudeStartWay({ platform, claudeBin: '/usr/local/bin/claude', startInPowerShell: false, profile: ok, sessionId: 'tab-1' })).toEqual({ direct: false, why: null })
+    expect(h.infos).toEqual([])
+  })
+
+  it('with the session named, one line says which way, and why, in a fixed sentence: never a path', () => {
+    claudeStartWay({ platform: 'win32', claudeBin: CLAUDE, startInPowerShell: false, profile: ok, sessionId: 'tab-1' })
+    claudeStartWay({ platform: 'win32', claudeBin: CLAUDE, startInPowerShell: true, profile: ok, sessionId: 'tab-2' })
+    claudeStartWay({ platform: 'win32', claudeBin: `${HOME}\\npm\\claude.cmd`, startInPowerShell: false, profile: ok, sessionId: 'tab-3' })
+    expect(h.infos).toEqual([
+      '[pty-manager] Claude tab-1 starts directly, with no PowerShell under the tab',
+      `[pty-manager] Claude tab-2 starts through PowerShell: ${START_IN_POWERSHELL_ON}`,
+      `[pty-manager] Claude tab-3 starts through PowerShell: ${CLAUDE_NOT_NATIVE}`,
+    ])
+  })
+})
+
+describe('the start pty-manager makes either way', () => {
+  const reading = (changes: ProfileReading['changes']): ProfileReading => ({ changes, startedPath: 'C:\\Windows\\System32', fingerprint: 'f', at: 0 })
+  const env = (): Record<string, string> => ({ Path: 'C:\\Windows\\System32', SystemRoot: 'C:\\Windows', CCC_ASK_PROMPT: 'why? ', ccc_claude_bin: 'C:\\old\\claude.exe' })
+
+  it('directly: the program and its exact line, the profile\'s difference applied, CCC_CLAUDE_BIN in one spelling, Ask Conductor\'s git rule last', () => {
+    h.node = NODE
+    const askGit = vi.fn((e: Record<string, string>) => { const out = { ...e }; delete out.L3T_TOOL_HOME; out.GIT_CEILING_DIRECTORIES = 'C:\\p'; return out })
+    const way = { direct: true as const, reading: reading([{ upper: 'L3T_TOOL_HOME', name: 'L3T_TOOL_HOME', value: 'C:\\tools' }, { upper: 'L3T_EDITOR', name: 'L3T_EDITOR', value: 'code' }]) }
+    const s = claudeDirectStart({ ...base({ useResumePicker: true, pickerScript: PICKER, agents: AGENTS }), way, env: env(), askGit })
+    const d = buildClaudeDirectLaunch(base({ useResumePicker: true, pickerScript: PICKER, agents: AGENTS }))
+    expect(s.file).toBe(NODE)
+    expect(s.args).toBe(d.line)
+    // The profile's value, then the git rule sees it (and may take it out).
+    expect(askGit.mock.calls[0][0].L3T_TOOL_HOME).toBe('C:\\tools')
+    expect(s.env.L3T_TOOL_HOME).toBeUndefined()
+    expect(s.env.L3T_EDITOR).toBe('code')
+    expect(s.env.GIT_CEILING_DIRECTORIES).toBe('C:\\p')
+    expect(Object.keys(s.env).filter((k) => k.toUpperCase() === CLAUDE_BIN_ENV)).toEqual([CLAUDE_BIN_ENV])
+    expect(s.env[CLAUDE_BIN_ENV]).toBe(CLAUDE)
+    // The templates' size, never their text.
+    expect(h.infos).toEqual([`[pty] Agents for tab-1: --agents on the command line (${JSON.stringify(AGENTS).length} characters)`])
+  })
+
+  it('directly, Ask Conductor: the question from the environment the session holds, after --', () => {
+    const s = claudeDirectStart({ ...base(), way: { direct: true, reading: null }, env: env(), askGit: null })
+    expect(PARSERS['the C runtime'](s.args as string).slice(-2)).toEqual(['--', 'why? '])
+  })
+
+  it('through the shell: buildClaudeLaunchCommand\'s line, the templates\' length and the question read off the environment the shell got', () => {
+    const npm = 'C:\\Users\\x\\AppData\\Roaming\\npm\\claude.cmd'
+    const opts = { platform: 'win32', cwd: 'C:\\p', claudeBin: npm, extraFlags: ' --effort high', agentsFlag: '', userArgs: '--verbose', useResumePicker: false, pickerScript: null, sessionId: 'tab-1' }
+    const withAgents = { ...env(), [AGENTS_ENV]: 'x'.repeat(40_000) }
+    expect(() => claudeShellLine({ ...opts, agentsFromEnv: true, env: withAgents })).toThrow()
+    expect(claudeShellLine({ ...opts, agentsFromEnv: false, env: { Path: 'C:\\x' } }))
+      .toBe(buildClaudeLaunchCommand({ ...opts, platform: 'win32', agentsFromEnv: false, askPrompt: false }))
+    expect(claudeShellLine({ ...opts, agentsFromEnv: false, env: { CCC_ASK_PROMPT: '' } }))
+      .toBe(buildClaudeLaunchCommand({ ...opts, platform: 'win32', agentsFromEnv: false, askPrompt: true }))
+    expect(claudeShellLine({ ...opts, platform: 'linux', claudeBin: '/usr/bin/claude', agentsFromEnv: false, env: {} }))
+      .toBe(buildClaudeLaunchCommand({ ...opts, platform: 'posix', claudeBin: '/usr/bin/claude', agentsFromEnv: false, askPrompt: false }))
   })
 })
 

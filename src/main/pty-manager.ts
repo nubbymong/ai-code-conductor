@@ -38,7 +38,7 @@ import { getCodexLogBinder } from './logging/codex-log-binder'
 import { claudeProjectDirName, UUID_RE, canonicalizeTranscriptPath } from './logging/transcript-discovery'
 import { captureResumeTarget, noteKillForResume, resumableTarget } from './restart-resume-target'
 import { resumeUnlessFresh, onFreshStart } from './fresh-conversation'
-import { buildClaudeLaunchCommand, claudeAgentsObject, claudeLaunchProgram, resolveResumeLaunch, recoverOrphanResumeLaunch, buildResumeTranscriptPath, quoteArgForShell, modelFlag, expandResumeTargetCwd } from './spawn-claude-command'
+import { claudeAgentsObject, claudeLaunchProgram, resolveResumeLaunch, recoverOrphanResumeLaunch, buildResumeTranscriptPath, quoteArgForShell, modelFlag, expandResumeTargetCwd } from './spawn-claude-command'
 import { ensureCompanionDir, nodeFsCompanionDeps } from './logging/companion-dir'
 import { forgetSessionName } from './logging/session-name-sidecar'
 import { logInfo, logDebug, logError, logWarn } from './debug-logger'
@@ -64,6 +64,7 @@ export { pickerGitPath, _setPickerGitLookupForTest } from './resume-picker-workt
 import { sshProgram } from './ssh-program'
 import { windowsPathFolderIsFullyQualified } from './providers/windows-path-names'
 import { isShFamilyShell, localSessionShell } from './login-shell'
+import { claudeDirectStart, claudeShellLine, claudeStartWay } from './claude-direct-launch'
 import { dispatchSSHStatuslineUpdate, cleanupStatusFile } from './statusline-watcher'
 import { forgetSession } from './background-context'
 import { getGateway } from './hooks'
@@ -6429,43 +6430,54 @@ function spawnPtyResolved(
       // Asked once: the launch line below starts the picker exactly when this
       // spawn's agent templates were written for it.
       const pickerScript = getResumePickerPath(!!options?.useResumePicker)
+      // Read the app settings ONCE for this spawn: the way it starts, and the
+      // settings, MCP and canvas-plugin blocks below, all key off them, and
+      // reading fresh per spawn is what lets a Settings toggle apply to the
+      // next session without an app restart.
+      const appSettings = readConfig<{ disableClaudeWorkflows?: boolean; statusLineEnabled?: boolean; startClaudeInPowerShell?: boolean }>('settings')
+      // #556: on Windows a native claude.exe starts directly, with no PowerShell under the tab (claude-direct-launch.ts).
+      const startWay = claudeStartWay({ platform: os.platform(), claudeBin: cmd, startInPowerShell: appSettings?.startClaudeInPowerShell === true, sessionId })
       // #513: a resume-list launch says if its script was ready (if not, the direct line runs); never its path.
-      logInfo(`[pty-manager] Launching Claude via shell in PTY: ${spawnCmd} -> ${cmd} cwd=${describePathForLog(claudeCwd)} (resumePicker=${!!options?.useResumePicker}${options?.useResumePicker ? `, pickerScript=${pickerScript ? 'ready' : 'not ready'}` : ''}, resume=${resumeUuid ?? 'none'})`)
+      logInfo(`[pty-manager] Launching Claude ${startWay.direct ? 'directly in PTY:' : `via shell in PTY: ${spawnCmd} ->`} ${cmd} cwd=${describePathForLog(claudeCwd)} (resumePicker=${!!options?.useResumePicker}${options?.useResumePicker ? `, pickerScript=${pickerScript ? 'ready' : 'not ready'}` : ''}, resume=${resumeUuid ?? 'none'})`)
       // This session's agent templates, as the one object keyed by name that
       // Claude Code's --agents takes; a set it would not take is refused here,
       // before anything starts (claudeAgentsObject). Windows: they ride the
       // session's environment, written for the program the launch line starts
       // (agentsEnvValue), and the line names the variable only, so Claude Code
       // gets the JSON whole. Elsewhere they stay on the line (agentsFlag
-      // below), single-quoted for the sh family.
+      // below), single-quoted for the sh family. A direct start (#556): one argument.
       const agentTemplates = options?.agentsConfig && options.agentsConfig.length > 0 ? claudeAgentsObject(options.agentsConfig) : null
-      if (agentTemplates && os.platform() === 'win32') {
+      if (agentTemplates && os.platform() === 'win32' && !startWay.direct) {
         finalSpawnEnv[AGENTS_ENV] = agentsEnvValue(agentTemplates, claudeLaunchProgram({
           claudeBin: cmd, useResumePicker: !!options?.useResumePicker, pickerScript, resumeUuid,
         }))
       }
 
-      claudeLaunchedAt = Date.now()
-      ptyProcess = spawnAgentPty({ sessionId, kind: 'claude' }, spawnCmd, spawnArgs, {
-        name: 'xterm-256color',
-        cols,
-        rows,
-        cwd: claudeCwd,
-        env: finalSpawnEnv,
-        useConpty: true
-      })
-      localStarted = ptyProcess
-      // ADR-009 round 1 (PR 4): where this run works, until it has ended.
-      noteAgentRunFolder(ptyProcess, sessionId, claudeCwd)
-
-      // 2.1.3-beta.19 section 2: its bindings, by Claude Code's lifecycle object.
-      provider.lifecycle?.bind({ sessionId, resolvedProfileId, claudeCwd, resolvedCwd, designatedWorktree }, lifecycleCore())
+      const startClaudePty = (file: string, args: string | string[], env: Record<string, string>): pty.IPty => {
+        claudeLaunchedAt = Date.now()
+        const started = spawnAgentPty({ sessionId, kind: 'claude' }, file, args, {
+          name: 'xterm-256color',
+          cols,
+          rows,
+          cwd: claudeCwd,
+          env,
+          useConpty: true
+        })
+        localStarted = started
+        // ADR-009 round 1 (PR 4): where this run works, until it has ended.
+        noteAgentRunFolder(started, sessionId, claudeCwd)
+        // 2.1.3-beta.19 section 2: its bindings, by Claude Code's lifecycle object.
+        provider.lifecycle?.bind({ sessionId, resolvedProfileId, claudeCwd, resolvedCwd, designatedWorktree }, lifecycleCore())
+        return started
+      }
+      // The shell now, its line typed below, as before; a direct start (#556) once its options are built.
+      const shellPty = startWay.direct ? null : startClaudePty(spawnCmd, spawnArgs, finalSpawnEnv)
 
       // Explicitly cd to the project directory, then launch Claude.
       // The cd is critical — it ensures Claude sees the correct project directory
       // regardless of PowerShell profile scripts or PTY cwd propagation issues.
       // The command string + cwd escaping is built by the pure
-      // buildClaudeLaunchCommand() helper below; it uses `claudeCwd` (the
+      // buildClaudeLaunchCommand() helper (claudeShellLine below); it uses `claudeCwd` (the
       // resume-target override when active, else resolvedCwd).
 
       // Build extra CLI flags (--effort, --settings). --name is deliberately
@@ -6495,13 +6507,7 @@ function spawnPtyResolved(
       // P7.7.2: seed a per-session settings file for hooks/statusLine
       // overrides. P7.7.3: also seed a per-session MCP config file
       // (--mcp-config), because claude.exe ignores mcpServers in --settings
-      // and reads it ONLY from --mcp-config or ~/.claude.json.
-      //
-      // Read the app settings ONCE for this spawn: the settings block, the MCP
-      // block and the canvas-plugin block below all key off them, and reading
-      // fresh per spawn is what lets a Settings toggle apply to the next
-      // session without an app restart.
-      const appSettings = readConfig<{ disableClaudeWorkflows?: boolean; statusLineEnabled?: boolean }>('settings')
+      // and reads it ONLY from --mcp-config or ~/.claude.json (appSettings: read once, above).
       // Built-in tools master (onboarding p6 / Settings): also gates the
       // canvas workflow plugin + pre-allowed canvas tools — without the
       // conductor MCP entry there is nothing for either to talk to. Read
@@ -6613,7 +6619,7 @@ function spawnPtyResolved(
       let agentsFlag = ''
       if (agentsFromEnv) {
         logInfo(`[pty] Agents for ${sessionId}: --agents ${agentsRef()} (${finalSpawnEnv[AGENTS_ENV].length} characters in the session environment)`)
-      } else if (agentTemplates) {
+      } else if (agentTemplates && !startWay.direct) {
         const agentsJson = JSON.stringify(agentTemplates)
         // Through the shared helper. Agent templates are free text a user
         // types (and JSON from the resources dir), so a curly apostrophe in a
@@ -6625,57 +6631,41 @@ function spawnPtyResolved(
         logInfo(`[pty] Agents flag for ${sessionId}: ${agentsFlag.slice(0, 200)}...`)
       }
 
-      // When useResumePicker is true, run the resume-picker script instead of
-      // Claude directly. The picker shows prior conversations and launches Claude
-      // with --resume or plain. Any claude flags we've already built up (notably
-      // --settings for hooks) must be forwarded through the picker so the child
-      // claude process sees them too.
-      //
-      // T8b: when an exact resume target resolved (resumeUuid set), the builder
-      // BYPASSES the picker and launches `claude --resume <uuid>` directly from
-      // claudeCwd (the conversation's real cwd). Otherwise the byte-identical
-      // golden behaviour (picker / direct) is preserved.
-      const escapedCmd = buildClaudeLaunchCommand({
-        platform: os.platform() === 'win32' ? 'win32' : 'posix',
-        cwd: claudeCwd,
-        claudeBin: cmd,
-        extraFlags,
-        agentsFlag,
-        agentsFromEnv,
-        // Its length only: the line is refused when the program it starts
-        // would be handed a longer command line than Windows allows.
-        agentsValueLength: agentsFromEnv ? finalSpawnEnv[AGENTS_ENV].length : undefined,
-        userArgs,
-        useResumePicker: !!options?.useResumePicker,
-        pickerScript,
-        resumeUuid,
-        // Boolean only: the question itself travels in the spawn env
-        // (CCC_ASK_PROMPT), never through the command string.
-        //
-        // Read off the ENV THIS SPAWN ACTUALLY GOT — `finalSpawnEnv` is the
-        // object handed to pty.spawn above — rather than re-deciding from the
-        // question. "Does the variable exist" and "does the line reference the
-        // variable" are the same question, so they must not be two answers that
-        // happen to agree: asked of the raw string, a question made only of
-        // control characters left the variable unset while the line still
-        // referenced it, and `"$CCC_ASK_PROMPT"` on POSIX is QUOTED — an unset
-        // variable expands to one EMPTY argument, not to none. That is
-        // `claude -- ""`, the blank opening prompt the env route exists to avoid.
-        askPrompt: finalSpawnEnv.CCC_ASK_PROMPT !== undefined,
-        // Named in the one log line a skipped resume list writes.
-        sessionId,
-      })
-      launchWriteScheduled = true
-      launchPendingSessions.add(sessionId)
-      setTimeout(() => {
-        // Liveness guard (see shell-only branch): the 300ms launch-write can race a kill / Restart / app-quit;
-        // writing to a dead/replaced PTY from this timer would crash main. Only write when our PTY is still registered.
-        if (ptySessions.get(sessionId)?.ptyProcess !== ptyProcess) { abandonLaunchHold(); return }
+      // The launch (claude-direct-launch.ts). #556, a direct start: Claude Code
+      // itself, once its options are built, with nothing typed and so nothing
+      // held (the end of spawnPty releases the input hold); a refusal before it
+      // started takes back what this launch set up for it, as the catch below
+      // does once a process started. Otherwise the line typed into the shell.
+      if (shellPty === null) {
         try {
-          ptyProcess.write(escapedCmd + '\r')
-          releaseLaunchHold()
-        } catch { abandonLaunchHold() /* session died mid-launch */ }
-      }, 300)
+          const direct = claudeDirectStart({
+            way: startWay, env: finalSpawnEnv, claudeBin: cmd, extraFlags, userArgs, agents: agentTemplates, sessionId,
+            useResumePicker: !!options?.useResumePicker, pickerScript, resumeUuid,
+            askGit: askCeiling ? (env) => askGitEnvironment(env, askCeiling, os.platform()) : null,
+          })
+          ptyProcess = startClaudePty(direct.file, direct.args, direct.env)
+        } catch (err) {
+          if (!localStarted) { dropGatewayToken(sessionId); removeFailedLaunchFiles(sessionId) }
+          throw err
+        }
+      } else {
+        ptyProcess = shellPty
+        const escapedCmd = claudeShellLine({
+          platform: os.platform(), cwd: claudeCwd, claudeBin: cmd, extraFlags, agentsFlag, agentsFromEnv, env: finalSpawnEnv,
+          userArgs, useResumePicker: !!options?.useResumePicker, pickerScript, resumeUuid, sessionId,
+        })
+        launchWriteScheduled = true
+        launchPendingSessions.add(sessionId)
+        setTimeout(() => {
+          // Liveness guard (see shell-only branch): the 300ms launch-write can race a kill / Restart / app-quit;
+          // writing to a dead/replaced PTY from this timer would crash main. Only write when our PTY is still registered.
+          if (ptySessions.get(sessionId)?.ptyProcess !== ptyProcess) { abandonLaunchHold(); return }
+          try {
+            ptyProcess.write(escapedCmd + '\r')
+            releaseLaunchHold()
+          } catch { abandonLaunchHold() /* session died mid-launch */ }
+        }, 300)
+      }
     }
 
     ptyProcess.onData((data) => {

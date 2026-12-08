@@ -34,11 +34,11 @@
 // never through cmd.exe. node-pty (and the session helper, manager.ts
 // nodePtyCommandLine) put the program's own path in front, quoted the same
 // way; the whole must fit Windows' 32766 characters.
-import { CLAUDE_BIN_ENV, CLAUDE_RESUME_LIST_SKIPPED_NO_NODE, FULLY_QUALIFIED_FOLDER_PATTERN, AGENTS_LAUNCHER_ROOM, agentsTooLongRefusal, pickerNodeFor, powerShellWords } from './spawn-claude-command'
+import { CLAUDE_BIN_ENV, CLAUDE_RESUME_LIST_SKIPPED_NO_NODE, FULLY_QUALIFIED_FOLDER_PATTERN, AGENTS_LAUNCHER_ROOM, agentsTooLongRefusal, buildClaudeLaunchCommand, pickerNodeFor, powerShellWords } from './spawn-claude-command'
 import { UUID_RE } from './logging/transcript-discovery'
-import { startsAsExe } from './terminal-launch-line'
+import { AGENTS_ENV, startsAsExe } from './terminal-launch-line'
 import { logInfo } from './debug-logger'
-import type { ProfileForLaunch, ProfileReading } from './login-env'
+import { profileForLaunch, withProfileDifference, type ProfileForLaunch, type ProfileReading } from './login-env'
 
 /** The longest command line Windows hands a program started directly. */
 export const DIRECT_COMMAND_LINE_LIMIT = 32_766
@@ -61,9 +61,19 @@ export type ClaudeStartWay = { direct: true; reading: ProfileReading | null } | 
  * Windows, with the switch off, for a native `.exe` named by its full path,
  * and with the profile's difference in hand; `profile` is asked last, only
  * when the rest allow it (asking it may start a new reading for the next
- * start, login-env.ts profileForLaunch).
+ * start, login-env.ts profileForLaunch). With `sessionId`, one log line says
+ * which way, and why, in a fixed sentence: never a value, never a path.
  */
-export function claudeStartWay(o: { platform: NodeJS.Platform | string; claudeBin: string; startInPowerShell: boolean; profile: () => ProfileForLaunch }): ClaudeStartWay {
+export function claudeStartWay(o: { platform: NodeJS.Platform | string; claudeBin: string; startInPowerShell: boolean; profile?: () => ProfileForLaunch; sessionId?: string }): ClaudeStartWay {
+  const way = startWayOf({ ...o, profile: o.profile ?? profileForLaunch })
+  if (o.sessionId !== undefined) {
+    if (way.direct) logInfo(`[pty-manager] Claude ${o.sessionId} starts directly, with no PowerShell under the tab`)
+    else if (way.why !== null) logInfo(`[pty-manager] Claude ${o.sessionId} starts through PowerShell: ${way.why}`)
+  }
+  return way
+}
+
+function startWayOf(o: { platform: NodeJS.Platform | string; claudeBin: string; startInPowerShell: boolean; profile: () => ProfileForLaunch }): ClaudeStartWay {
   if (o.platform !== 'win32') return { direct: false, why: null }
   if (o.startInPowerShell) return { direct: false, why: START_IN_POWERSHELL_ON }
   if (typeof o.claudeBin !== 'string' || !startsAsExe(o.claudeBin)) return { direct: false, why: CLAUDE_NOT_NATIVE }
@@ -212,4 +222,110 @@ export function buildClaudeDirectLaunch(o: ClaudeDirectLaunchOptions): ClaudeDir
     throw new Error(`${DIRECT_REFUSAL}: its command line would be about ${length} characters long, and Windows allows ${DIRECT_COMMAND_LINE_LIMIT} there.`)
   }
   return { file, args, line, ptyArgs: line === '' ? [] : line, env, runs }
+}
+
+/** What a direct start is built from in pty-manager's local Claude branch:
+ *  the way it goes, the environment this spawn gets there (finalSpawnEnv),
+ *  and the routes' options. */
+export interface ClaudeDirectStartInputs extends ClaudeDirectLaunchOptions {
+  /** claudeStartWay's answer for this start (the reading, when direct). */
+  way: ClaudeStartWay
+  sessionId: string
+  env: Record<string, string>
+  /** Ask Conductor's git rule (pty-manager askGitEnvironment), applied again
+   *  after the profile's difference; null for any other launch. */
+  askGit: ((env: Record<string, string>) => NodeJS.ProcessEnv) | null
+}
+
+/** The program a direct start's PTY starts, node-pty's arguments for it (the
+ *  exact command line), and its environment. */
+export interface ClaudeDirectStart {
+  file: string
+  args: string | string[]
+  env: Record<string, string>
+}
+
+/**
+ * A direct start (#556), from pty-manager's local Claude branch: Claude Code
+ * (or the resume list's node.exe) itself, with its exact command line
+ * (buildClaudeDirectLaunch), and the spawn's environment with the user's
+ * PowerShell profile's difference applied, the app's own names winning
+ * (withProfileDifference), the resume list's Claude Code named
+ * (CCC_CLAUDE_BIN, in any spelling the environment had replaced), and Ask
+ * Conductor's git rule applied again. The opening question goes as its own
+ * argument after `--`, as the session's environment holds it
+ * (CCC_ASK_PROMPT). Pure but for its log lines; THROWS, with the reason, for
+ * a launch refused before anything starts.
+ */
+export function claudeDirectStart(i: ClaudeDirectStartInputs): ClaudeDirectStart {
+  const direct = buildClaudeDirectLaunch({ ...i, askQuestion: i.env.CCC_ASK_PROMPT })
+  if (i.agents) logInfo(`[pty] Agents for ${i.sessionId}: --agents on the command line (${JSON.stringify(i.agents).length} characters)`)
+  let env: Record<string, string> = withProfileDifference(i.env, process.env, i.way.direct ? i.way.reading : null)
+  for (const [name, value] of Object.entries(direct.env)) {
+    for (const k of Object.keys(env)) if (k.toUpperCase() === name.toUpperCase()) delete env[k]
+    env[name] = value
+  }
+  if (i.askGit) env = i.askGit(env) as Record<string, string>
+  return { file: direct.file, args: direct.ptyArgs, env }
+}
+
+/**
+ * The launch line typed into the tab's shell 300 ms after it started
+ * (buildClaudeLaunchCommand, unchanged): every start off Windows, and on
+ * Windows every one that does not start directly (claudeStartWay).
+ *
+ * When useResumePicker is true, the line runs the resume-picker script
+ * instead of Claude directly. The picker shows prior conversations and
+ * launches Claude with --resume or plain. Any claude flags already built up
+ * (notably --settings for hooks) are forwarded through the picker so the
+ * child claude process sees them too. T8b: when an exact resume target
+ * resolved (resumeUuid set), the builder BYPASSES the picker and launches
+ * `claude --resume <uuid>` directly from the conversation's real cwd.
+ * Otherwise the byte-identical golden behaviour (picker / direct) is kept.
+ *
+ * agentsValueLength: its length only; the line is refused when the program
+ * it starts would be handed a longer command line than Windows allows.
+ *
+ * askPrompt: a boolean only; the question itself travels in the spawn env
+ * (CCC_ASK_PROMPT), never through the command string. Read off the ENV THIS
+ * SPAWN GOT rather than re-decided from the question. "Does the variable
+ * exist" and "does the line reference the variable" are the same question,
+ * so they must not be two answers that happen to agree: asked of the raw
+ * string, a question made only of control characters left the variable
+ * unset while the line still referenced it, and `"$CCC_ASK_PROMPT"` on POSIX
+ * is QUOTED: an unset variable expands to one EMPTY argument, not to none.
+ * That is `claude -- ""`, the blank opening prompt the env route exists to
+ * avoid.
+ */
+export function claudeShellLine(i: {
+  platform: NodeJS.Platform | string
+  cwd: string
+  claudeBin: string
+  extraFlags: string
+  agentsFlag: string
+  agentsFromEnv: boolean
+  /** The environment the shell got (pty-manager's finalSpawnEnv). */
+  env: Record<string, string>
+  userArgs?: string
+  useResumePicker: boolean
+  pickerScript: string | null
+  resumeUuid?: string
+  sessionId: string
+}): string {
+  return buildClaudeLaunchCommand({
+    platform: i.platform === 'win32' ? 'win32' : 'posix',
+    cwd: i.cwd,
+    claudeBin: i.claudeBin,
+    extraFlags: i.extraFlags,
+    agentsFlag: i.agentsFlag,
+    agentsFromEnv: i.agentsFromEnv,
+    agentsValueLength: i.agentsFromEnv ? i.env[AGENTS_ENV].length : undefined,
+    userArgs: i.userArgs,
+    useResumePicker: i.useResumePicker,
+    pickerScript: i.pickerScript,
+    resumeUuid: i.resumeUuid,
+    askPrompt: i.env.CCC_ASK_PROMPT !== undefined,
+    // Named in the one log line a skipped resume list writes.
+    sessionId: i.sessionId,
+  })
 }
