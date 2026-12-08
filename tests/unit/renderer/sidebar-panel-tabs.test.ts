@@ -227,13 +227,48 @@ describe('Sidebar panel tabs (two-mode left panel)', () => {
       expect(count.className.split(/\s+/)).toContain('shrink-0')
       const icon = tab.querySelector('svg') as SVGElement
       const iconCls = (icon.getAttribute('class') ?? '').split(/\s+/)
-      expect(iconCls).toContain('shrink-0')
-      const hide = iconCls.find((c) => /^@max-\[\d+(\.\d+)?rem\]\/panel-tabs:hidden$/.test(c))
-      expect(hide, `${id} icon hides below a rem width`).toBeTruthy()
-      // Below the same width the tab's padding and gap tighten, so the label
-      // keeps the room the icon gave up.
-      const at = hide!.slice(0, hide!.indexOf(':') + 1)
-      expect(cls, `${id} tab tightens below ${at}`).toEqual(expect.arrayContaining([`${at}px-0.5`, `${at}gap-1`]))
+      expect(iconCls).toEqual(expect.arrayContaining(['t-ico', 'shrink-0']))
+      expect(cls).toContain('t-seg')
+    }
+  })
+
+  // planning #567: the icon drops out, and the tab's padding and gaps
+  // tighten, below a rem width of the row, by the stylesheet's own rule (its
+  // .t-seg and .t-ico are outside any cascade layer and won over the utility
+  // classes that did it before: in the build, "Running" was cut beside its
+  // icon at a 229px sidebar). The width is the v7 tab's, worked out from the
+  // stylesheet: a view's border, padding, icon and gap, "Running" (2.99rem,
+  // measured on the test VM), the gap to its count and a two-digit count.
+  it('the icon gives way below the width the v7 tab needs, by the stylesheet\'s own rule (#315, planning #567)', () => {
+    const fs = require('node:fs') as typeof import('node:fs')
+    const path = require('node:path') as typeof import('node:path')
+    const css = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8').replace(/\r\n/g, '\n')
+    const m = /\n@container panel-tabs \(width < (\d+(?:\.\d+)?)rem\) \{\n([\s\S]*?)\n\}/.exec(css)
+    expect(m, 'a rem-width rule on the switch').not.toBeNull()
+    const [, rem, body] = m!
+    expect(body).toContain('.t-seg .t-ico { display: none; }')
+    expect(body).toContain('.t-seg { gap: 4px; padding: 0 3px; }')
+    expect(body).toContain('.t-l { gap: 4px; }')
+    const decl = (sel: string, prop: string): number => {
+      const at = css.indexOf(`\n${sel} {`)
+      const block = css.slice(at, css.indexOf('}', at))
+      const v = new RegExp(`[;{ ]${prop}: ([^;]+);`).exec(block)?.[1] ?? ''
+      return Number(/(\d+(?:\.\d+)?)px\s*$/.exec(v)?.[1] ?? NaN)
+    }
+    const border = 2
+    const padding = 2 * decl('.t-seg', 'padding')
+    const icon = decl('.t-seg .t-ico', 'width')
+    const gap = decl('.t-seg', 'gap')
+    const toCount = decl('.t-l', 'gap')
+    const twoDigits = 2 * decl('.t-n', 'padding') + 12
+    const word = 2.99 * 16
+    for (const v of [padding, icon, gap, toCount, twoDigits]) expect(Number.isFinite(v), String(v)).toBe(true)
+    const need = 2 * (border + padding + icon + gap + word + toCount + twoDigits) + decl('.t-switch', 'gap')
+    expect(Number(rem) * 16, `the row needs ${need.toFixed(1)}px for icon, word and count`).toBeGreaterThanOrEqual(need)
+    // No utility class narrows the tab any more: it would lose to the sheet.
+    render()
+    for (const id of ['saved', 'running'] as const) {
+      expect(tabs()[id]!.outerHTML).not.toMatch(/@max-\[[^\]]+\]\/panel-tabs:/)
     }
   })
 })

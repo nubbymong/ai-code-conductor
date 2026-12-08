@@ -64,6 +64,24 @@ included) and measures each surface. It found, and the lane fixed: the light ter
 3.40:1 (the word steps toward the text on light), and a resting tab count at 4.39:1 (its wash
 at 5%). The effort ramp before v7 is kept as a failing case so the check can be seen to fail.
 
+The built app was shot too (`tests/e2e/sidebar-refresh.spec.ts`, a step of the dispatched Snap
+e2e job: the cards, a narrow sidebar, the tabs, Quick Start, each beside its v7 frame). Its
+first runs found three things, all fixed here:
+
+- The spec met the Allow Multi Spawn page (a start with saved configs shows it once) in front
+  of the sidebar; its seed now marks it offered, as `remote-app-machine.spec.ts` does.
+- The spec expected the pill at its logo at the 200px floor; there the card gives up its
+  account row (v7 draws it so, and v7's fitFor measures the account only while it is shown),
+  so the pill has the row again. The logo is reached earlier, with the account still shown;
+  the spec now walks the edge a pixel at a time to that width and shoots there.
+- The narrow shot showed "Running" cut to "Runni..." beside its icon at a 229px sidebar. The
+  #315 narrowing (the icons go below a rem width of the switch) was utility classes, and the
+  stylesheet's own `.t-seg` and `.t-ico`, outside any cascade layer, won over them, so it never
+  ran; and the v7 view is wider than the one 13.75rem was measured for. It is now the sheet's
+  own `@container panel-tabs` rule at 14.25rem, worked out from the view's parts (the test
+  reads them from the sheet, and fails at 13.75rem). The same cascade had the refused Quick
+  Start control showing a pointer: its rule now says not-allowed itself.
+
 ### Not done here, and why
 
 - Lane L10 owns the words elsewhere (app-knowledge, tips, tour, changelog): handed over in the

@@ -212,7 +212,7 @@ describe('QuickStartPanel — the same rule, the same way out', () => {
     // (styles.css .q2-start:is(:disabled, [aria-disabled="true"])).
     expect(blocked.className.split(' ')).toEqual(expect.arrayContaining(['q2-start', 'cursor-not-allowed']))
     const css = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8')
-    expect(css).toContain('.q2-start:is(:disabled, [aria-disabled="true"]) { color: var(--text-muted); border-color: var(--border-subtle); }')
+    expect(css).toContain('.q2-start:is(:disabled, [aria-disabled="true"]) { color: var(--text-muted); border-color: var(--border-subtle); cursor: not-allowed; }')
     expect(blocked.title).toBe(flattenPopoverCopy(alreadyRunningLaunchCopy('Pi-Miner')))
     act(() => { blocked.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
     act(() => { blocked.click() })

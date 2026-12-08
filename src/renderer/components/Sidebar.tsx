@@ -96,11 +96,16 @@ interface Props {
  *  the VM measured shows both labels whole. Literal class names, so Tailwind's
  *  scanner sees them. */
 // planning #567 (the approved sidebar mockup v7): the switch's look is the
-// stylesheet's (styles.css .t-seg, raised while selected); these keep #315's
-// shrink: a tab may shrink below its content and its icon drops out below a
-// rem width of the row.
-const PANEL_TAB_ICON_CLASS = 't-ico shrink-0 @max-[13.75rem]/panel-tabs:hidden'
-const PANEL_TAB_CLASS = 't-seg min-w-0 @max-[13.75rem]/panel-tabs:px-0.5 @max-[13.75rem]/panel-tabs:gap-1 focus-ring'
+// stylesheet's (styles.css .t-seg, raised while selected), and so is #315's
+// narrowing: the icon goes and the padding and gaps tighten below a rem width
+// of the row (styles.css @container panel-tabs). The v7 tab is wider than the
+// one 13.75rem was measured for (a border, 6px padding, a gap to its count),
+// and the stylesheet's own .t-seg and .t-ico, outside any cascade layer, won
+// over the utility classes that did it here: in the build, at a 229px sidebar,
+// "Running" was cut to "Runni..." beside its icon (Snap e2e run 48174176942,
+// sidebar-narrow.png). A tab may still shrink below its content (min-w-0).
+const PANEL_TAB_ICON_CLASS = 't-ico shrink-0'
+const PANEL_TAB_CLASS = 't-seg min-w-0 focus-ring'
 
 /** planning #542: a dragleave into one of the row's own children is not a
  *  leave of the row (the pointer is still over it). */

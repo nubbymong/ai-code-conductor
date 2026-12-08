@@ -161,6 +161,14 @@ const fits = (): Promise<Record<string, string | null>> => page().evaluate((ids)
   return got
 }, TABS.map((t) => t.id))
 
+/** The Saved and Running views of the switch: is the word cut, is the icon
+ *  shown. (#315, planning #567: the icon gives way before a word is cut.) */
+const views = (): Promise<{ id: string; cut: boolean; icon: string }[]> => page().evaluate(() => (['saved', 'running'] as const).map((id) => {
+  const label = document.querySelector(`[data-testid="panel-tab-${id}-label"]`) as HTMLElement
+  const icon = document.querySelector(`[data-testid="panel-tab-${id}"] svg`) as SVGElement
+  return { id, cut: label.scrollWidth > label.clientWidth, icon: getComputedStyle(icon).display }
+}))
+
 test.describe('The sidebar refresh, beside mockup v7 (planning #567)', () => {
   test.describe.configure({ mode: 'serial' })
   test.skip(process.platform !== 'win32', 'the dispatched Snap e2e job runs it on the Windows runner (the stand-in is a cmd shim)')
@@ -280,7 +288,10 @@ test.describe('The sidebar refresh, beside mockup v7 (planning #567)', () => {
     // No pill grew as the sidebar narrowed.
     const order = ['full', 'e0', 'm1', 'logo']
     for (const t of TABS) expect(order.indexOf(narrow[t.id] ?? 'full'), `${t.id}: ${before[t.id]} -> ${narrow[t.id]}`).toBeGreaterThanOrEqual(order.indexOf(before[t.id] ?? 'full'))
-    record('narrow', { before, narrow, width: narrowing.width })
+    // Neither view's word is cut: the icons gave way first.
+    const narrowViews = await views()
+    expect(narrowViews.filter((v) => v.cut), JSON.stringify(narrowViews)).toEqual([])
+    record('narrow', { before, narrow, width: narrowing.width, views: narrowViews })
     await aside().screenshot({ path: path.join(OUT, 'sidebar-narrow.png'), animations: 'disabled' })
 
     // At the floor (SIDEBAR_WIDTH_MIN, 200) the card gives up a row: the
@@ -289,7 +300,9 @@ test.describe('The sidebar refresh, beside mockup v7 (planning #567)', () => {
     const floor = await drag(60, null)
     expect(floor.width).toBe('200px')
     await expect(card(LONG).locator('.cd-acct')).toBeHidden()
-    record('floor', { walk: floor, fits: await fits() })
+    const floorViews = await views()
+    expect(floorViews.filter((v) => v.cut), JSON.stringify(floorViews)).toEqual([])
+    record('floor', { walk: floor, fits: await fits(), views: floorViews })
     // Back to the default width for the shots after (the edge's double-click).
     await handle.dispatchEvent('dblclick')
     await expect.poll(() => aside().evaluate((el) => (el as HTMLElement).style.width), { timeout: 10_000 }).toBe('256px')
