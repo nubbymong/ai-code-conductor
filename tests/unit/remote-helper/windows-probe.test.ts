@@ -87,8 +87,9 @@ describe('the Windows probe (C1, C2, C3, C11)', () => {
     expect(WINDOWS_REQUIRED_NAMES).toEqual(['SystemRoot', 'windir', 'SystemDrive', 'ComSpec', 'PATHEXT', 'Path', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'ProgramData', 'ALLUSERSPROFILE', 'ProgramFiles', 'CommonProgramFiles', 'USERNAME', 'PROCESSOR_ARCHITECTURE', 'NUMBER_OF_PROCESSORS', 'OS'])
     const lines = probeText().split('\n')
     const outs = lines.filter((l) => l.startsWith('AiccOut ') || l.includes('{ AiccOut ') || l.includes('; AiccOut '))
-    // What each printed line carries: the env reads are SystemRoot and the architecture alone.
-    expect(outs.join('\n').match(/\$env:\w+/g)?.sort()).toEqual(['$env:APPDATA', '$env:PROCESSOR_ARCHITECTURE', '$env:Path', '$env:SystemRoot', '$env:USERPROFILE'])
+    // What each printed line carries: the env reads are SystemRoot, the architecture and
+    // (2.1.3-beta.32, planning #551) the machine's own name alone.
+    expect(outs.join('\n').match(/\$env:\w+/g)?.sort()).toEqual(['$env:APPDATA', '$env:COMPUTERNAME', '$env:PROCESSOR_ARCHITECTURE', '$env:Path', '$env:SystemRoot', '$env:USERPROFILE'])
     const lookup = lines.find((l) => l.includes('$env:Path'))!
     expect(lookup.match(/AiccOut [^;}]+/g)).toEqual(["AiccOut ('cli-' + $a) (AiccHex $f) "])
   })
@@ -104,7 +105,7 @@ describe('the Windows probe (C1, C2, C3, C11)', () => {
   })
 
   it('its text is pinned (a change to what the probe sends is a reviewed change)', () => {
-    expect(createHash('sha256').update(probeText(), 'utf8').digest('hex')).toBe('8d877c7b5541366b91ddc558a0586aeb8c7a45fd7759662c604e0ce3ed149c88')
+    expect(createHash('sha256').update(probeText(), 'utf8').digest('hex')).toBe('f94deee3a923ec2aa8879ffb2501c984af94427d146d7b4f8247b4eba839283e')
   })
 
   // Lane L6's second fix round: the profile folder is read by the

@@ -546,6 +546,21 @@ export const SYSTEM_READS: readonly string[] = [
   '[ "$(uname -s)" = Darwin ] && r macos-version "$(sw_vers -productVersion 2>/dev/null | head -c 64 | hx)"',
 ]
 
+/** 2.1.3-beta.32 (plan D39, D43; planning #551): the probe's read of the
+ *  machine's own name. A Mac's LocalHostName (`scutil`), else `hostname`,
+ *  else `uname -n` where there is no `hostname`: the first line of the first
+ *  that answers, its first 256 bytes, printed as hex (`hx`, SYSTEM_READS),
+ *  so nothing in it can end its line or reach `echo` as an escape. It only
+ *  reads. The app keeps it as text from another machine
+ *  (machines.ts readHostName): one line, no control character, at most
+ *  REMOTE_MACHINE_NAME_MAX characters. */
+export const HOST_NAME_READS: readonly string[] = [
+  'h=; [ "$(uname -s)" = Darwin ] && h=$(scutil --get LocalHostName </dev/null 2>/dev/null | head -n 1)',
+  '[ -n "$h" ] || h=$(hostname </dev/null 2>/dev/null | head -n 1)',
+  '[ -n "$h" ] || h=$(uname -n 2>/dev/null | head -n 1)',
+  'r host-name "$(printf "%s" "$h" | head -c 256 | hx)"',
+]
+
 /** 2.1.3-beta.30 (plan section 4.3 C4, step L5.2): the probe's two reads that
  *  tell WSL behind a Windows ssh server from a distribution's own ssh server
  *  (windows-probe.ts readPosixProbe): the kernel release, the first 256 bytes
@@ -725,7 +740,8 @@ const SPECS = {
    *  login shell started interactive (`-il`), P6's fallback (ADR-030), when
    *  that shell is of the sh family. From 2.1.3-beta.23 also its system for
    *  its card (SYSTEM_READS); from 2.1.3-beta.30 whether it is WSL behind a
-   *  Windows ssh server (WSL_READS). Writes nothing. A Windows machine has
+   *  Windows ssh server (WSL_READS); from 2.1.3-beta.32 its own name
+   *  (HOST_NAME_READS, planning #551). Writes nothing. A Windows machine has
    *  its own probe (scripts-windows.ts). */
   probe: {
     values: [],
@@ -735,6 +751,7 @@ const SPECS = {
       'r os "$(uname -s)"',
       'r arch "$(uname -m)"',
       ...SYSTEM_READS,
+      ...HOST_NAME_READS,
       ...WSL_READS,
       'r home "$HOME"',
       'r user "$(id -un)"',
