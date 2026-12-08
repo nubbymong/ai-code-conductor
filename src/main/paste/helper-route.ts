@@ -71,7 +71,7 @@
 // so the remote-helper-e2e job runs it under plain Node against a real host
 // (tests/live/remote-paste.live.ts).
 import type { NativeImage } from 'electron'
-import { notPasted, PASTE_SENTENCE, withNotSeenWhy, type PasteKeyPress, type PasteKeyResult, type PasteNotPastedReason } from '../../shared/clipboard-paste'
+import { notPasted, notSeenNote, PASTE_SENTENCE, type PasteKeyPress, type PasteKeyResult, type PasteNotPastedReason } from '../../shared/clipboard-paste'
 import type { ClipboardPasteDoorResult } from '../session-input'
 import type { PasteKey } from '../providers/types'
 import { PASTE_PICTURE_MAX } from '../session-helper/protocol'
@@ -131,6 +131,11 @@ export const HELPER_TOO_LARGE_NOTE = `Image too large to send to the session's m
 export const HELPER_NOT_CONNECTED_NOTE = 'This tab is not connected to its machine right now, so nothing was pasted. Try again once it is back.'
 export const HELPER_NOT_SENT_NOTE = 'The picture could not be sent to the session\'s machine, so nothing was pasted.'
 export const HELPER_NO_PLACEHOLDER_NOTE = 'The picture was sent to the session\'s machine, but the session did not show it. Press Alt+V in the session to paste it.'
+/** 2.1.3-beta.31 (lane L7f, planning #536): the route's line for a picture
+ *  the app cannot tell was not shown (its prompt may have been sent, or could
+ *  not be read; shared/clipboard-paste.ts notSeenNote), naming the session's
+ *  machine as this route's lines do. */
+export const HELPER_MAY_BE_SENT_NOTE = 'The picture is on the session\'s machine, and it may already be at the session\'s prompt or sent with it: check the prompt or the conversation for [Image #N]. If it is not there, press Alt+V in the session to paste it.'
 export const HELPER_NO_KEY_NOTE = 'The picture was sent to the session\'s machine. Press Claude Code\'s image paste key in the session to paste it.'
 export const HELPER_BUSY_NOTE = 'The session was busy, so nothing was pasted. Press Alt+V in the session to try again.'
 /** 2.1.3-beta.30 (lane L8 part 2, step L8.3): a Windows machine's holder
@@ -154,8 +159,10 @@ function fromHelperDoor(result: ClipboardPasteDoorResult, dataControl: boolean):
   const r = fromDoor(result)
   if (r.outcome !== 'not-pasted') return r
   switch (r.reason) {
-    // 2.1.3-beta.31 (plan S28): with why the holder's screen showed no prompt.
-    case 'no-placeholder': return noteOf('no-placeholder', dataControl ? HELPER_CODEX_NO_PLACEHOLDER_NOTE : withNotSeenWhy(HELPER_NO_PLACEHOLDER_NOTE, result.outcome === 'no-placeholder' ? result.why : undefined))
+    // 2.1.3-beta.31 (plan S28): with why the holder's screen showed no prompt;
+    // lane L7f: a prompt that may have been sent, or that could not be read,
+    // says the picture may already be there (notSeenNote).
+    case 'no-placeholder': return noteOf('no-placeholder', dataControl ? HELPER_CODEX_NO_PLACEHOLDER_NOTE : notSeenNote(HELPER_NO_PLACEHOLDER_NOTE, HELPER_MAY_BE_SENT_NOTE, result.outcome === 'no-placeholder' ? result.why : undefined))
     case 'no-key': return noteOf('no-key', HELPER_NO_KEY_NOTE)
     case 'busy': return noteOf('busy', HELPER_BUSY_NOTE)
     default: return r
