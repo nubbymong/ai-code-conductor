@@ -181,8 +181,9 @@ export function forgetSession(sessionId: string): void {
  *  tick or hook event) belongs to a sidechain rather than the anchored main
  *  transcript.
  *
- *  `origin` is given on the hooks path only. There, once the session has shown
- *  an `agent_id`, an event that names none is the main session's own, so the
+ *  `origin` is given on the hooks path only. There, once an agent's own tool
+ *  event (or its spawn call) has named its agent in this session (never a
+ *  SubagentStart), an event that names none is the main session's own, so the
  *  started-agent count does not hold it back; the open bracket and the
  *  transcript still do. The status path passes no `origin`: its input has no
  *  agent field, so it keeps all three. */
