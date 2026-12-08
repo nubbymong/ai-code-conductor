@@ -73,6 +73,11 @@ function ViewMark() {
   )
 }
 
+/** The state word beside the title: lavender over muted, as the approved
+ *  mockup v3's R2 draws it (.rb-state), so it reads as the machine's state
+ *  and not as a hint. */
+export const STATE_WORD_COLOUR = 'color-mix(in srgb, var(--color-lavender) 70%, var(--text-muted))'
+
 export function RightBar({ mode, title, accent, actions, lead, stateWord, onClose, label, closeLabel, testId = 'right-bar', children }: RightBarProps) {
   const words = MODE_WORDS[mode]
   const rail = mode === 'view' || !accent ? 'transparent' : accent
@@ -117,7 +122,7 @@ export function RightBar({ mode, title, accent, actions, lead, stateWord, onClos
           {title}
         </span>
         {stateWord && (
-          <span className="shrink-0 text-[11px] leading-5 whitespace-nowrap" style={{ color: 'var(--text-muted)' }} data-testid={`${testId}-state`}>{stateWord}</span>
+          <span className="shrink-0 text-[11px] leading-5 whitespace-nowrap" style={{ color: STATE_WORD_COLOUR }} data-testid={`${testId}-state`}>{stateWord}</span>
         )}
         <span className="flex-1" />
         {actions}
