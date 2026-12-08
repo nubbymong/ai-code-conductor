@@ -58,7 +58,8 @@ that claimed more than the rule did is corrected.
   one rule. No source change: the rule already refuses all three.
 - Lane L9n's fragment (edited in place): its ADR-009 note said a label cannot show an address the
   reader sees and the rule does not. That was not true. The note now says what that round fixed,
-  points here, and no longer lists what is not read; the list is below.
+  points here, and no longer lists what is not read; the check is best effort and its known gaps
+  are tracked privately (#320).
 
 ### ADR-009 notes for #320 (no adversarial pass in this beta)
 
