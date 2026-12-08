@@ -1,8 +1,9 @@
 # The beta.32 capture run's frames (plan 2.1.3-beta.32, lane L11 step L11.1)
 
 Raw terminal frames and logs from CI runs, kept so the facts F11, F13, F14
-and F15, and lane L18b's long session name, can be read again without running
-anything. No test reads a fact of F11 to F15 from them on its own.
+and F15, and lane L18b's session names in the prompt box's top border, can be
+read again without running anything. No test reads a fact of F11 to F15 from
+them on its own.
 `tests/unit/scripts/b32-capture-lib.test.ts` reads every file here, decoded,
 only to check that no sign-in value is left unmasked; lane L18b's recordings
 are read by `tests/unit/shared/claude-screen-border-name.test.ts`.
@@ -29,6 +30,14 @@ run 48125486280 (under `actions/runs/48125486280`), on commit
 `remote-helper-e2e-linux-x64` (16197679626), folder `_temp/remote-helper-e2e/b32-capture`. Only
 the files of that lane are kept here (see "The long session name" below); the run's other
 recordings are left in the artifact.
+
+`linux-x64-border-fit/` comes from the run after it, for lane L18b's review: run 48139820044
+(under `actions/runs/48139820044`), on commit `311c6bf1de2947efc8502e994ab042a442e4b2ad` of
+`fix/b32-l18b-long-border`, dispatched with `b32_capture=true` and `remote_helper_e2e=true`,
+green at its first attempt. Job `Remote helper e2e (linux-x64)` (job 147738100869), the same
+step, artifact `remote-helper-e2e-linux-x64` (16207940437), folder
+`_temp/remote-helper-e2e/b32-capture`. Only the `border-fit-*` recordings and that run's
+`capture-claude.json` are kept here (see "Names that fit the row" below).
 
 ## What each file is
 
@@ -67,13 +76,33 @@ recordings are left in the artifact.
   `ready-empty`, `ready-typed`. The answer row says `Session renamed to:` and the whole name.
 - `capture-claude.json`: that run's outcome for every recording, with `border` (one reading of
   the top border per mark, from the script's `borderReading`) and `lines` (the lines the step
-  printed for them).
+  printed for them). In this file the count `shownLength`, and "name drawn 77 of 200" (117 at
+  120 columns) in `lines`, count the ellipsis as one of the name's characters: 76 (116) of the
+  name are drawn, then the ellipsis. The script now reports `nameDrawn`, which leaves the
+  ellipsis out (`linux-x64-border-fit/capture-claude.json`).
 
 What they show, the same at both widths and both ways of naming: the top border row is as wide
 as the screen, starts with a space (no rule before the name), holds the first `cols - 4`
 characters of the name and then an ellipsis (U+2026), then a space and one rule.
 `tests/integration/b32-capture-border.ts` replays a recording to a mark as the app reads the
 screen, and `tests/unit/shared/claude-screen-border-name.test.ts` pins those rows.
+
+### Names that fit the row (`linux-x64-border-fit/`, lane L18b's review)
+
+- `border-fit-<length>-claude-<cols>.json`: Claude Code 2.1.332 started with `--name` and a
+  name of `<length>` characters, from `cols - 2` to `cols - 11` (78 to 69 at 80 columns, 118 to
+  109 at 120). Each name is the start of `LONG_NAME` and then ` L<length>` (`fitName` in the
+  script), so a row says which name it holds and whether its end was drawn. Marks: `ready-empty`
+  and `ready-typed`, as above.
+- `capture-claude.json`: that run's outcome for every recording (the four long-name runs again,
+  the same rows as `linux-x64-border-name/`), with `border` and `lines` as above.
+
+What they show, the same at both widths: Claude Code fills the row. The run of rules before the
+name is `cols - length - 3` (a space, the name, a space, one rule). So `cols - 11` leaves eight
+rules (lane L18's shape), `cols - 10` to `cols - 4` leave seven to one, and `cols - 3` leaves
+none: the row is a space, the whole name, a space and one rule, with no ellipsis. A name of
+`cols - 2` or more does not fit: a space, its first `cols - 4` characters, an ellipsis, a space
+and one rule, as with the 200-character name.
 
 A recording (format `b32-capture/1`) holds:
 
@@ -150,7 +179,7 @@ What these files cannot answer, so no lane should read it from them:
   each agent ran, each right after a main-session event, and each read the main session's
   effort (high) while the agent ran at low.
 - The second CLI's F11, F13 and F14: it was recorded for F15 only.
-- L18b: a name that fits the row with fewer than eight rules before it (from `cols - 10` to
-  `cols - 3` characters). Only a name longer than the row was recorded (no rule before it, cut
-  with an ellipsis); the owner's screen showed four rules before a name.
+- L18b: widths other than 80 and 120 columns, and a name with a character two cells wide (where
+  the name's length in characters and in cells differ). The rule `cols - length - 3` held at
+  every length recorded at both widths.
 - Any terminal but a Linux x64 runner's: no Windows or macOS frame is here.
