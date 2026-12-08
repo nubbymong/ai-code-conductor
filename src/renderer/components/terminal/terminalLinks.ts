@@ -183,7 +183,10 @@ export interface LinkTextBuffer {
  * each with the whole target), so a row's own cells can be a piece of the
  * address. Where the range meets a row edge that xterm wrapped, the run of
  * non-space characters on the other side of the edge is joined on, row by
- * row, and never past a space: the address's own end.
+ * row, and never past a space: the address's own end. A cell drawn as
+ * nothing (the hidden attribute, SGR 8) is read as the character it holds,
+ * not as a space: markedLinkMisleads reads a host beside it, so a hidden
+ * suffix cannot take the host out of the text.
  */
 export function markedLinkShownText(buffer: LinkTextBuffer, range: IBufferRange, cols: number): string {
   const y = range.start.y - 1
@@ -244,6 +247,61 @@ const DOTTED_HOST = /^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*[a-z0-9]$/
  * `.zip` are real domains, so a name ending in one still reads as a host.
  */
 const FILE_TYPES = new Set(['js', 'mjs', 'cjs', 'jsx', 'ts', 'mts', 'cts', 'tsx', 'json', 'txt', 'html', 'htm', 'css', 'scss', 'yml', 'yaml', 'toml'])
+/** Letters and symbols the eye reads as a full stop, a slash or a colon that
+ *  neither NFKC nor the browser's host mapping turns into one: Lisu letter
+ *  tone mya ti, middle dot, Greek ano teleia, hyphenation point, bullet and
+ *  dot operators, Syriac full stops, runic punctuation, word separator middle
+ *  dot (dots); division, fraction and big solidus (slashes); ratio, modifier
+ *  letter colon and triangular colon (colons). The Greek one reaches this
+ *  list as the middle dot (NFKC folds it first); it stays listed so a change
+ *  in that folding cannot drop it. Not in the lists, on purpose: the katakana
+ *  middle dot (U+30FB), the ordinary separator of Japanese words, which would
+ *  turn honest Japanese labels into hosts. */
+const DOT_LOOKALIKES = /[\uA4F8\u00B7\u0387\u2027\u2219\u22C5\u0701\u0702\u16EB\u2E31]/g
+const SLASH_LOOKALIKES = /[\u2215\u2044\u29F8]/g
+const COLON_LOOKALIKES = /[\u2236\uA789\u02D0]/g
+/** A label as a host writes a middle one (letters, digits, hyphens, none at
+ *  an end) and its last (letters first, as BARE_ADDRESS reads it). */
+const HOST_LABEL = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i
+const HOST_LAST_LABEL = /^[a-z][a-z0-9-]*[a-z0-9]$/i
+
+/** A label without the hyphens at its ends (a host has none; a hidden or
+ *  stray one beside an address must not hide it). Linear: no backtracking. */
+function trimHyphens(label: string): string {
+  let from = 0
+  let to = label.length
+  while (from < to && label[from] === '-') from++
+  while (to > from && label[to - 1] === '-') to--
+  return label.slice(from, to)
+}
+
+/** Every dotted host a word holds, WHEREVER it sits in it: a run of the
+ *  characters an address is written with (letters, digits, dots, hyphens),
+ *  cut at any other character (an underscore, a tilde, an at sign, a letter
+ *  outside ASCII, a character the terminal draws as nothing), read as
+ *  BARE_ADDRESS reads a host. Lower case. It fails closed where bareHostOf
+ *  does not look: `claude.ai_` is no bare address as a whole word, and the
+ *  host is in it all the same. Linear in the word (no nested backtracking). */
+function hostsWithin(word: string): string[] {
+  const hosts: string[] = []
+  for (const run of word.match(/[a-z0-9.-]+/gi) ?? []) {
+    const labels = run.split('.').map(trimHyphens)
+    let first = -1
+    let last = -1
+    const close = (): void => {
+      if (first >= 0 && last > first) hosts.push(labels.slice(first, last + 1).join('.').toLowerCase())
+      first = -1
+      last = -1
+    }
+    labels.forEach((label, i) => {
+      if (!HOST_LABEL.test(label)) { close(); return }
+      if (first < 0) first = i
+      if (HOST_LAST_LABEL.test(label)) last = i
+    })
+    close()
+  }
+  return hosts
+}
 
 /** The host a word of a label shows, lower case, or null when it shows none.
  *  An ASCII word is a host when it reads as a bare address (BARE_ADDRESS). A
@@ -274,22 +332,41 @@ function bareHostOf(word: string): string | null {
  *     is not opened, even where the target's path holds it. Only a name whose
  *     last part is a file type no domain has (FILE_TYPES: `Node.js`) is not
  *     taken for one.
+ *   - A word that is no bare address as a whole but HOLDS a host (a run of
+ *     address characters cut at any other character: `claude.ai_`,
+ *     `claude.ai~`, `claude.ai@x`, `x_claude.ai`) is read the same way, each
+ *     host in it against the target's. A character the terminal draws as
+ *     nothing (its hidden attribute) is in the text all the same, so it
+ *     cannot hide the host beside it.
  * The text is read as the eye reads it, before either rule: look-alike forms
  * folded (NFKC: a fullwidth or one-dot-leader full stop is a `.`, a fullwidth
- * colon or slash is one), and the characters the eye cannot see (Unicode
+ * colon or slash is one), the characters the eye cannot see (Unicode
  * category Cf: zero-width space and joiners, soft hyphen, word joiner,
  * byte-order mark, bidi marks) taken out, else `claude.ai` plus one of them
- * would match neither rule and open. A word with a character outside ASCII
- * (another script's letter that looks like a Latin one, an ideographic full
- * stop) is read as the browser reads it: it is a host when it parses as a
- * dotted one (punycode), and that host is the one compared.
+ * would match neither rule and open, and the letters and symbols drawn as a
+ * full stop, slash or colon that NFKC leaves alone (DOT_LOOKALIKES and the
+ * two after it) turned into it. A word with a character outside ASCII
+ * (another script's letter that looks like a Latin one) is read as the
+ * browser reads it: it is a host when it parses as a dotted one (punycode),
+ * and that host is the one compared. Not read: a look-alike dot, slash or
+ * colon that is in none of those lists.
  */
 export function markedLinkMisleads(shown: string, target: string): boolean {
-  const text = String(shown ?? '').replace(/\p{Cf}/gu, '').normalize('NFKC').trim()
+  const text = String(shown ?? '')
+    .replace(/\p{Cf}/gu, '')
+    .normalize('NFKC')
+    .replace(DOT_LOOKALIKES, '.')
+    .replace(SLASH_LOOKALIKES, '/')
+    .replace(COLON_LOOKALIKES, ':')
+    .trim()
   if (!text) return false
   const targetHost = hostOf(target)
   if (!targetHost) return true
-  const schemed = (text.match(SCHEMED) ?? []).map((t) => t.replace(TRAILING_MARKS, ''))
+  // Each address with a scheme, read here and taken out of the text for the
+  // words below: what stands round such a token is a word like any other, so
+  // `claude.ai_` before `https://...` is not skipped with it. One pass.
+  const schemed: string[] = []
+  const rest = text.includes('://') ? text.replace(SCHEMED, (t) => { schemed.push(t.replace(TRAILING_MARKS, '')); return ' ' }) : text
   for (const token of schemed) {
     if (hostOf(token) !== targetHost) return true
     let same = target.startsWith(token)
@@ -299,17 +376,27 @@ export function markedLinkMisleads(shown: string, target: string): boolean {
     if (!same) return true
   }
   const noWww = (h: string) => h.toLowerCase().replace(/^www\./, '')
-  for (const raw of text.split(/\s+/)) {
-    // A word with a scheme was read above.
-    if (raw.includes('://')) continue
+  const isFileName = (h: string) => FILE_TYPES.has(h.slice(h.lastIndexOf('.') + 1))
+  // The target's path as the browser shows it too: a label of `/wiki/<kanji>`
+  // is honest over the same path percent-encoded.
+  const targetLower = target.toLowerCase()
+  let targetDecoded = targetLower
+  try { targetDecoded = decodeURI(target).toLowerCase() } catch { /* not valid: the raw target only */ }
+  for (const raw of rest.split(/\s+/)) {
     const word = raw.replace(LEADING_MARKS, '').replace(TRAILING_MARKS, '')
     const host = bareHostOf(word)
-    if (host === null) continue
-    if (FILE_TYPES.has(host.slice(host.lastIndexOf('.') + 1))) continue
+    if (host === null) {
+      for (const inner of hostsWithin(word)) {
+        if (isFileName(inner)) continue
+        if (noWww(inner) !== noWww(targetHost)) return true
+      }
+      continue
+    }
+    if (isFileName(host)) continue
     if (noWww(host) !== noWww(targetHost)) return true
     const at = word.search(/[/?#]/)
-    const path = at >= 0 ? word.slice(at) : ''
-    if (path.length > 0 && !target.toLowerCase().includes(path.toLowerCase())) return true
+    const path = at >= 0 ? word.slice(at).toLowerCase() : ''
+    if (path.length > 0 && !targetLower.includes(path) && !targetDecoded.includes(path)) return true
   }
   return false
 }

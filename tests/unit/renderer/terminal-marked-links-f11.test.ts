@@ -180,6 +180,40 @@ describe('a marked link whose text is another address, clicked in the real termi
     const r = await clicks([labelled('claude.ai\u200B', SHOWN)], 120, [{ row: 1, col: 3 }])
     expect(r.opened).toEqual([[SHOWN]])
   })
+
+  // The L9b recheck's MINOR 1 (a), through the real buffer: cells the
+  // terminal draws as nothing (SGR 8, hidden) hold their characters all the
+  // same, so the label the reader sees (`claude.ai`) is `claude.ai@x` in the
+  // buffer, and the host in it is read.
+  const HIDE = '\x1b[8m'
+  const SHOW = '\x1b[28m'
+  it('hidden cells after the host (SGR 8): their text is in the row, and the link opens nothing', async () => {
+    const r = await clicks([labelled(`claude.ai${HIDE}@x${SHOW}`, 'https://example.org/steal')], 120, [{ row: 1, col: 3 }])
+    expect(r.rowText(1)).toBe('claude.ai@x')
+    expect(r.opened).toEqual([[]])
+    expect(r.asked).toEqual([])
+    expect(r.windowOpened).toBe(0)
+  })
+
+  it('hidden cells that are no address characters at all (an underscore, a tilde, a hyphen): opens nothing', async () => {
+    for (const hidden of ['_', '~', '-']) {
+      const r = await clicks([labelled(`claude.ai${HIDE}${hidden}${SHOW}`, 'https://example.org/steal')], 120, [{ row: 1, col: 3 }])
+      expect(r.opened, hidden).toEqual([[]])
+    }
+  })
+
+  it('hidden cells after the target\'s own host still open (an honest label)', async () => {
+    const r = await clicks([labelled(`claude.ai${HIDE}_${SHOW}`, SHOWN)], 120, [{ row: 1, col: 3 }])
+    expect(r.rowText(1)).toBe('claude.ai_')
+    expect(r.opened).toEqual([[SHOWN]])
+  })
+
+  it('a look-alike dot (U+A4F8, U+00B7) in the label: opens nothing', async () => {
+    for (const dot of ['\uA4F8', '\u00B7']) {
+      const r = await clicks([labelled(`claude${dot}ai`, 'https://example.org/steal')], 120, [{ row: 1, col: 3 }])
+      expect(r.opened, dot).toEqual([[]])
+    }
+  })
 })
 
 describe('hovering the marked sign-in address in a Claude tab', () => {
