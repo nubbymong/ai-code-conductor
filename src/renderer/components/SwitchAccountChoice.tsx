@@ -51,7 +51,19 @@ import { DialogBody, DialogButton, DialogFooter, DialogHeader, DialogOverlay, Di
  *  the prompt there is still found within ACCOUNT_PROMPT_FOUND_HIDDEN_MS. */
 export const ACCOUNT_PROMPT_POLL_MS = 1000
 export const ACCOUNT_PROMPT_FOUND_HIDDEN_MS = 3000
-export const ACCOUNT_PROMPT_POLL_HIDDEN_MS = ACCOUNT_PROMPT_FOUND_HIDDEN_MS - HIDDEN_OUTPUT_FLUSH_MS
+
+/** The hidden tab's read period: the found-within bound less the flush
+ *  interval its screen can lag by, and never below the front tab's period.
+ *  HIDDEN_OUTPUT_FLUSH_MS lives in hiddenOutputQueue.ts (#303): raised to
+ *  2000 or more, the plain difference would be 1000 or less, down to 0 or
+ *  negative, and a setInterval at that period reads every hidden Claude Code
+ *  tab almost continuously. The floor holds that cost at the front tab's; the
+ *  found-within bound then no longer holds (the test pins the pair, so a
+ *  change to the flush interval fails there, loudly). */
+export function accountPromptHiddenPollMs(foundMs: number, flushMs: number): number {
+  return Math.max(ACCOUNT_PROMPT_POLL_MS, foundMs - flushMs)
+}
+export const ACCOUNT_PROMPT_POLL_HIDDEN_MS = accountPromptHiddenPollMs(ACCOUNT_PROMPT_FOUND_HIDDEN_MS, HIDDEN_OUTPUT_FLUSH_MS)
 /** How long after the prompt was last seen an end of Claude Code still counts
  *  as an end there, when the reads since found neither the prompt nor Claude
  *  Code going on (its last frame, a blank screen, the shell): an answer of

@@ -195,7 +195,13 @@ const installRaf = () => {
 const flushRaf = () => { const q = rafQueue; rafQueue = []; q.forEach((cb) => cb(0)) }
 
 const { default: TerminalView } = await import('../../../src/renderer/components/TerminalView')
-const { SwitchAccountTabHost, ACCOUNT_PROMPT_POLL_MS } = await import('../../../src/renderer/components/SwitchAccountChoice')
+const {
+  SwitchAccountTabHost,
+  ACCOUNT_PROMPT_POLL_MS,
+  ACCOUNT_PROMPT_FOUND_HIDDEN_MS,
+  ACCOUNT_PROMPT_POLL_HIDDEN_MS,
+  accountPromptHiddenPollMs,
+} = await import('../../../src/renderer/components/SwitchAccountChoice')
 const { HIDDEN_OUTPUT_FLUSH_MS } = await import('../../../src/renderer/components/terminal/hiddenOutputQueue')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { useLaunchAckStore } = await import('../../../src/renderer/stores/launchAckStore')
@@ -342,6 +348,35 @@ describe('the tab in front keeps its 1 s read (L5r)', () => {
     expect(writes()).toEqual([PROMPT])
     advance(1000)
     expect(note()).not.toBeNull()
+  })
+})
+
+describe('the read period of a hidden tab has a floor (L5r)', () => {
+  // HIDDEN_OUTPUT_FLUSH_MS lives in hiddenOutputQueue.ts, owned by #303. The
+  // hidden period is the found-within bound less that interval: with no floor,
+  // a flush interval of 3000 or more gives a setInterval period of 0 or less,
+  // and every hidden Claude Code tab is read almost continuously.
+  it('is 2 s today: the 3 s bound less the 1 s a hidden screen can lag', () => {
+    expect(accountPromptHiddenPollMs(ACCOUNT_PROMPT_FOUND_HIDDEN_MS, HIDDEN_OUTPUT_FLUSH_MS)).toBe(2000)
+    expect(ACCOUNT_PROMPT_POLL_HIDDEN_MS).toBe(2000)
+  })
+
+  it.each([2000, 2500, 3000, 3500, 10000])('stays at the period of the front tab when the flush interval is %i ms', (flush) => {
+    expect(accountPromptHiddenPollMs(ACCOUNT_PROMPT_FOUND_HIDDEN_MS, flush)).toBe(ACCOUNT_PROMPT_POLL_MS)
+  })
+
+  it('is never below the period of the front tab, whatever the flush interval', () => {
+    for (let flush = 0; flush <= 20000; flush += 250) {
+      expect(accountPromptHiddenPollMs(ACCOUNT_PROMPT_FOUND_HIDDEN_MS, flush), `flush ${flush} ms`).toBeGreaterThanOrEqual(ACCOUNT_PROMPT_POLL_MS)
+    }
+  })
+
+  it('the pair keeps the 3 s found-within bound: a flush interval raised past 2000 ms fails here, to be reconsidered', () => {
+    expect(ACCOUNT_PROMPT_FOUND_HIDDEN_MS).toBe(FOUND_HIDDEN_BEFORE_MS)
+    expect(
+      ACCOUNT_PROMPT_POLL_HIDDEN_MS + HIDDEN_OUTPUT_FLUSH_MS,
+      'the prompt on a hidden tab is no longer found within the bound: the read period is at its floor, and the screen lags by the flush interval',
+    ).toBeLessThanOrEqual(ACCOUNT_PROMPT_FOUND_HIDDEN_MS)
   })
 })
 

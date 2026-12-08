@@ -97,8 +97,14 @@ let quietReads = 0
  * batch is not yet parsed (a screen half drawn). Every other read (the gates
  * a command or a marker is typed behind) is unchanged. Returns what `read`
  * returns.
+ *
+ * `read` must be synchronous: the quiet scope ends when it returns, so an
+ * async reader would call `prepareScreenRead` after the scope was over, as an
+ * ordinary read, and the batching would be lost without a sign. The signature
+ * refuses a `read` that returns a Promise (a type error, not a runtime one;
+ * pinned by quiet-screen-read-type.test.ts).
  */
-export function quietScreenRead<T>(read: () => T): T {
+export function quietScreenRead<T>(read: () => T extends PromiseLike<unknown> ? never : T): T {
   quietReads++
   try {
     return read()
