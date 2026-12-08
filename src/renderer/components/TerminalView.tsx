@@ -34,6 +34,8 @@ import { noteStartCarried } from '../stores/hostAccountsStore'
 import { remoteSpawnAccount } from '../utils/hostProviderAccounts'
 import { listenForSpawnEnd, reportSpawnEnd } from '../utils/spawnEndNotice'
 import { forgetLostExit, listenForLostTerminals, takeLostExit, takeLostTerminalNote } from '../utils/heldTerminalLost'
+import { listenForHelperUpdates } from '../utils/helperUpdate'
+import { heldBackStyle, useTabLinkStore } from '../stores/tabLinkStore'
 import { carryNote, terminalNoteLine } from '../utils/launchNote'
 import { signInBannerText, signInTabStartsClaude } from '../utils/signInBanner'
 import { sessionProviderAccount } from '../utils/accountChip'
@@ -237,6 +239,21 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   const attentionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const attentionAckedRef = useRef(false)
   const [isScrolledUp, setIsScrolledUp] = useState(false)
+  // 2.1.3-beta.32 (lane L15): this terminal's link while it is not live (re-attaching, restarting, off).
+  const link = useTabLinkStore((s) => s.links[sessionId])
+  const reducedMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  useEffect(() => {
+    // Its first output after it starts again is the attach: the screen fades back.
+    if (link !== 'attaching' && link !== 'restarting') return
+    const onData = window.electronAPI?.pty?.onData
+    if (typeof onData !== 'function') return
+    let off: (() => void) | undefined = onData(sessionId, () => {
+      off?.()
+      off = undefined
+      useTabLinkStore.getState().set(sessionId, null)
+    })
+    return () => { off?.() }
+  }, [link, sessionId])
   const isScrolledUpRef = useRef(false)
   /** Main refused this view's launch because its provider is off: an SSH
    *  tab then shows the reason in its terminal, not a "Connecting..." card
@@ -650,6 +667,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     // be attached again (each starts again on its own, utils/heldTerminalLost.ts),
     // set up by the first view, before any held terminal exists.
     listenForLostTerminals()
+    // 2.1.3-beta.32 (lane L15; planning #566): and the one for main's word on
+    // a tab's session helper update (utils/helperUpdate.ts).
+    listenForHelperUpdates()
 
     let term: Terminal | null = null
     let fitAddon: FitAddon | null = null
@@ -2431,7 +2451,12 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       <div
         ref={xtermContainerRef}
         className="flex-1 overflow-hidden"
+        data-link={link ?? 'live'}
         style={{
+          // 2.1.3-beta.32 (lane L15; the approved "Notices and dialogs"
+          // mockup v1): the screen held back while the tab re-attaches or
+          // restarts, faded back in on attach; no pulse (stores/tabLinkStore.ts).
+          ...heldBackStyle(link, reducedMotion),
           minHeight: 0,
           padding: '8px 10px 8px 18px',
           // content-box: FitAddon reads getComputedStyle(container).height,

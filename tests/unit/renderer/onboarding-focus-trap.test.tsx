@@ -298,7 +298,7 @@ describe('the app behind is inert while a covering surface shows', () => {
       // The wrapper closes right after the bottom bar's own wrapper.
       const after = APP.slice(bottom).split('\n').slice(1, 4).map((l) => l.trim())
       expect(after).toEqual(['</div>', '</div>', "{bootGate === 'training' && ("])
-      for (const dialog of ['<SshCloseDialog />', '<CloseDialog', '<HelloCodexHost', '<OnboardingHarness', '<CodexReconfirmPage', '<MultiSpawnStartupPage', '<CodexReplacePage']) {
+      for (const dialog of ['<SshCloseDialog />', '<KeepRunningDialog', '<HelloCodexHost', '<OnboardingHarness', '<CodexReconfirmPage', '<MultiSpawnStartupPage', '<CodexReplacePage']) {
         expect(APP.indexOf(dialog), `${dialog} is outside the inert part`).toBeLessThan(open)
       }
       expect(APP.match(/inert=\{/g)!.length, 'one inert site').toBe(1)

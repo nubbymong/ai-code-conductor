@@ -876,7 +876,7 @@ describe('Hello Codex: review round 1', () => {
     const host = app.indexOf('<HelloCodexHost')
     expect(host).toBeGreaterThan(0)
     expect(app.indexOf('<SshCloseDialog />')).toBeGreaterThan(host)
-    expect(app.indexOf('<CloseDialog')).toBeGreaterThan(host)
+    expect(app.indexOf('<KeepRunningDialog')).toBeGreaterThan(host)
 
     // Keys: with the close dialog open above it, Escape is the dialog's.
     const onClose = vi.fn()

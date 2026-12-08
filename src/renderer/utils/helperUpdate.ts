@@ -1,0 +1,113 @@
+/**
+ * 2.1.3-beta.32 (lane L15; planning #566, the automatic slice of #532): what
+ * the renderer does with main's word on a tab's session helper update (IPC
+ * REMOTE_HELPER_UPDATE; main's remote-helper/helper-update.ts).
+ *
+ * The owner: "if the helper needs upgrading it should happen seamlessly";
+ * "clicking check to repair it doesnt make sense - this should happen
+ * automatically". So: `updating` holds the tab's screen back and says the
+ * state, Updating helper, until the update ends (no time on it). `updated`:
+ * the tab starts again by its own Restart (the path a manual Check and
+ * Restart took), which attaches a kept session again, and nothing more is
+ * said while it does (the mockup). `failed`: Helper update failed, its one
+ * reason line (D57), and Retry, the tab's Restart, which runs the update
+ * again. `usual-path`: the tab starts again on the usual SSH path, whose own
+ * note says why. Heard whether or not a view of the tab listens.
+ */
+import type { HelperUpdateNotice } from '../../shared/helper-update'
+import { helperUpdateReason } from '../../shared/helper-update'
+import { MACHINE_REASON_WORDS } from '../../shared/machine-reason-words'
+import { parentOfPartnerPtyId } from '../../shared/multi-spawn-rule'
+import { restartPartnerNow, restartSessionNow } from '../hooks/useRestartSession'
+import { usePasteHintStore } from '../stores/pasteHintStore'
+import { useSessionStore, type Session } from '../stores/sessionStore'
+import { useTabLinkStore } from '../stores/tabLinkStore'
+import { tabRunStamp } from '../components/TabToast'
+
+/** The toast's words for an update: the D57 table's (Updating helper; Helper update failed, Retry). */
+export const HELPER_UPDATE_WORDS = Object.freeze({
+  updating: MACHINE_REASON_WORDS['helper-updating'].line,
+  failed: MACHINE_REASON_WORDS['helper-update-failed'].line,
+  retry: MACHINE_REASON_WORDS['helper-update-failed'].action ?? 'Retry',
+})
+
+/** The origin the update's toast carries: a newer word on it takes its place. */
+export const HELPER_UPDATE_ORIGIN = 'helper-update'
+
+export interface HelperUpdateDeps {
+  getSession: (id: string) => Session | undefined
+  /** The tab's own Restart of its session terminal, keeping its partner. */
+  restartSession: (session: Session) => boolean
+  /** The tab's own Restart of its partner terminal, alone. */
+  restartPartner: (session: Session) => boolean
+}
+
+function appDeps(): HelperUpdateDeps {
+  return {
+    getSession: (id) => useSessionStore.getState().getSession(id),
+    restartSession: (session) => restartSessionNow(session, undefined, { keepPartner: true }),
+    restartPartner: (session) => restartPartnerNow(session, undefined, { alone: true }),
+  }
+}
+
+/** Terminal `ptyId` (a tab's, or its partner's) starts again by its own Restart. */
+function startAgain(ptyId: string, deps: HelperUpdateDeps): boolean {
+  const parent = parentOfPartnerPtyId(ptyId)
+  const tab = deps.getSession(parent ?? ptyId)
+  if (!tab) return false
+  return parent ? deps.restartPartner(tab) : deps.restartSession(tab)
+}
+
+/** Main's word on terminal `n.sessionId`'s update, acted on. */
+export function helperUpdateNotice(n: HelperUpdateNotice, deps: HelperUpdateDeps = appDeps()): void {
+  const tabId = parentOfPartnerPtyId(n.sessionId) ?? n.sessionId
+  const tab = deps.getSession(tabId)
+  if (!tab) return
+  const toast = usePasteHintStore.getState()
+  const link = useTabLinkStore.getState()
+  if (n.state === 'updating') {
+    link.set(n.sessionId, 'attaching')
+    toast.notify(tabId, { text: HELPER_UPDATE_WORDS.updating, tone: 'info', ms: null, origin: HELPER_UPDATE_ORIGIN })
+    return
+  }
+  if (n.state === 'failed') {
+    link.set(n.sessionId, 'off')
+    const reason = helperUpdateReason(n)
+    toast.notify(tabId, {
+      text: HELPER_UPDATE_WORDS.failed,
+      ...(reason ? { hint: [reason] } : {}),
+      ...(n.data && n.data !== reason ? { copy: n.data } : {}),
+      tone: 'error',
+      ms: null,
+      origin: HELPER_UPDATE_ORIGIN,
+      run: tabRunStamp(tab),
+      action: {
+        label: HELPER_UPDATE_WORDS.retry,
+        run: () => {
+          usePasteHintStore.getState().resolve(tabId, HELPER_UPDATE_ORIGIN)
+          useTabLinkStore.getState().set(n.sessionId, 'attaching')
+          if (!startAgain(n.sessionId, deps)) useTabLinkStore.getState().set(n.sessionId, 'off')
+        },
+      },
+    })
+    return
+  }
+  // `updated` (re-attach, said by nothing more) or `usual-path` (its own note says why).
+  toast.resolve(tabId, HELPER_UPDATE_ORIGIN)
+  link.set(n.sessionId, 'attaching')
+  if (!startAgain(n.sessionId, deps)) link.set(n.sessionId, null)
+}
+
+let listening = false
+
+/** Main's words on helper updates, heard once for the app (App mounts it). */
+export function listenForHelperUpdates(api: { onHelperUpdate?: (cb: (n: HelperUpdateNotice) => void) => () => void } | undefined = window.electronAPI?.machines?.remote): void {
+  if (listening || typeof api?.onHelperUpdate !== 'function') return
+  listening = true
+  api.onHelperUpdate((n) => helperUpdateNotice(n))
+}
+
+/** Tests: listen again. */
+export function resetHelperUpdateListener(): void {
+  listening = false
+}
