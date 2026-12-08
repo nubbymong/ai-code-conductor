@@ -37,19 +37,39 @@ L5.5 (a key file) is not built: it waits for the mockup's approval.
   bound, one run at a time, an answer kept 60 s, Refresh runs it again
   (`src/main/machine-tools.ts`).
 - A kept session says when it started (`startedAt`, from the holder's own record).
-- Reasons (D57): a code beside every sentence main sends the Machines page (the session
-  helper's, the Machines doors', the remote doors', the remote list's). The status keeps
-  its joined sentence and adds each part: the code and its data, `outlivesApp: false`
-  inside the app's job, and `stillHolds` while the helper is off. A code's data crosses
-  bounded and on one line (reasonDataText). Two codes were missing and were added:
-  `machine-not-listed` and `name-refused`.
+- Reasons (D57): a code beside every sentence main sends the Machines page, and main fills
+  every slot the contract opened (fix round): This computer's status parts and a failed
+  status (`detailCode`); the list's state (`bundledCode`); a card's Needs Check by another
+  helper (`lastCheckCode`) and a failed Check's detail as data (`lastCheckData`); its SSH
+  Persistent row (`persistentCode`); the Add list (`whyCode`, `whyData`); the question
+  asked again (`againCode`); a machine whose sessions were not listed (`whyCode`); and
+  every refusal of prepare, Connect, Add, Check, End and Restart, busy and added-already
+  included (`messageCode`). The self-test while the helper is off reads
+  `self-test-not-available`. A code's data crosses bounded and on one line
+  (reasonDataText); a text with no code (an ssh error, another machine's output) crosses
+  whole as data, bounded the same way (`messageData`, `whyData`). Codes added to the
+  words file: `machine-not-listed`, `name-refused`, `being-added`, `machine-busy`,
+  `config-not-found`, `no-system-helper` and `question-expired`. The reason-codes test
+  builds each slot and goes red for a sentence written inline in a return.
+- The Add list by machine (D40; `addMachines` on the remote list): one entry per user,
+  address and port the saved SSH configs reach, inactive ones included, each config under
+  it in the configs' order, and the added machine's id for Open.
 - Live: `tests/live/remote-machine-tools.live.ts` (new) for the six host legs (F12 and
-  the tools reading). ci.yml is lane L11's (D8): the step that runs it is handed over.
+  the tools reading). It is NOT run in CI by this lane, so it is not tested yet: ci.yml is
+  lane L11's (D8), and the step that runs it is handed over to L11.
 
 ### Decisions taken inside the lane
 
-- The Windows probe reads no host key: its command is at its length bound (2900). A
-  Windows machine's duplicate is found by user, address and port only.
+- Known gap (D40): a Windows machine's host keys are not read, so its duplicate is found
+  by user, address and port only; the same Windows machine reached at another address is
+  offered as a new machine. The Windows probe is at its length bound (2860 of 2900), and
+  a separate read (`%ProgramData%\ssh\ssh_host_*_key.pub`) needs a new script in both
+  tables (scripts-windows.ts WINDOWS_SPECS satisfies `Partial<Record<ScriptName, ...>>`)
+  that only a real PowerShell on the CI Windows legs can prove. Left for a later 2.1.3
+  beta.
+- Merging alone: L5.1 (575841c3b, 2048cfd0f, 8e8103d8f) names a machine after itself,
+  which breaks the live review check's footer; 367cf7149 fixes it and applies straight on
+  L5.1 (the live file is untouched between them). It travels with L5.1.
 - A machine added from a config keeps no `signIn` field (as beta.31): it signs in from
   its config, as before.
 - A sentence a tab shows in its own terminal (a report's, the four in brackets) keeps no
@@ -65,7 +85,11 @@ No adversarial pass ran in this beta (owner rule). What the round should look at
   line within MACHINE_TOOLS_LINE_MAX; anything else gives no reading. No string from the
   line is kept or shown. This computer's run: the bundled file in the app's own folder,
   `execFile` with no shell, a fixed argument, a limited environment, output bounded, one
-  call from the app window only with a refresh flag as its one argument.
+  call from the app window only with a refresh flag as its one argument. On Windows the
+  default install is per user (NSIS, not per machine: `%LOCALAPPDATA%\Programs\...`), a
+  folder the user's own programs can write, and the tools run starts the bundled
+  `resources\helper\aicc-helper.exe` there with no hash check against the manifest. The
+  round should decide whether it checks the hash first.
 - A7: the machine's name is text from that machine. It is bounded (REMOTE_MACHINE_NAME_MAX,
   no control or format characters) and shown beside user@address:port in the question.
   A machine can name itself like another; the target beside it is what tells them apart.
@@ -74,12 +98,16 @@ No adversarial pass ran in this beta (owner rule). What the round should look at
   machine can only make itself look like a duplicate (and be offered Open); it never
   changes another record. Rename's bounds are the name's; nothing reaches the machine.
 - A9 and the askpass: the password never crosses the Connect channel. It is held in
-  memory only while its question is open (at most 10 minutes) and while its Add runs,
-  then kept in the credential store under `machine:<device id>`, a key the renderer's
+  memory only while its question is open and while its Add runs: a timer of its own
+  (unref'd) drops the question and its password at its expiry (CONSENT_TTL_MS, 10
+  minutes), with no later call needed; before the fix round it lasted until some later
+  Add, Connect or question purged it. Then it is kept in the credential store under `machine:<device id>`, a key the renderer's
   credential door refuses; it is never in the record, a log or an answer to the window.
   The askpass asks the machine's own password first, then the configs'; a store that does
   not read says so and does not fall back. Remove deletes it. Without the store, Password
   is refused; nothing keeps it anywhere else.
 - A16: a code picks a line from the app's own words file; a code's data and an uncoded
-  reason are text from a system error or another machine. Main bounds a code's data;
-  the page (lane L6) draws every such text as plain text on one line with its hover.
+  reason are text from a system error or another machine. Main bounds both (an uncoded
+  message crosses as its bounded `messageData` beside the message, which stays for the
+  log and older readers); the page (lane L6) draws every such text as plain text on one
+  line with its hover.
