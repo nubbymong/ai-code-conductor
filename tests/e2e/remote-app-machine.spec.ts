@@ -836,8 +836,11 @@ async function nextNotice(page: Page, what: string, ms = 180_000): Promise<{ ok:
 
 /** Add the machine of saved config `configId` on the Machines page, as a user does since 2.1.3-beta.32 (lane L6,
  *  planning #551): Add a machine opens the Add panel in the right bar, Fill from config fills its address, user, port and
- *  sign-in from the saved config, Add connects and reads the machine, then Install answers its question. Its device id. */
-async function addMachine(page: Page, configId: string, what: string): Promise<string> {
+ *  sign-in from the saved config, Add connects and reads the machine, then Install answers its question. Its device id.
+ *  With Password, Add's first contact takes no saved password (lane L5, plan D56: the askpass gives a machine's first
+ *  connection none it does not own), so ssh's question comes up in the app window and `password` is typed there, as a
+ *  user does; Add then keeps it under the new machine's id. */
+async function addMachine(page: Page, configId: string, what: string, password?: string): Promise<string> {
   await openPage(page, 'machines')
   const section = page.locator('[data-testid="remote-machines"]')
   await expect(section, 'the Machines page has no other-machines section: the remote machines deps were not plugged in').toBeVisible({ timeout: 20_000 })
@@ -860,6 +863,17 @@ async function addMachine(page: Page, configId: string, what: string): Promise<s
   await panel.locator('[data-testid="machines-add-submit"]').click()
   const consent = page.locator('[data-testid="remote-consent"]')
   const refused = panel.locator('[data-testid="machines-add-reason"], [data-testid="machines-add-duplicate"]')
+  if (password !== undefined) {
+    const signIn = page.locator('[data-testid="remote-sign-in"]')
+    await expect(consent.or(refused).or(signIn).first(), `${what}: Add said nothing and asked nothing within 120 s`).toBeVisible({ timeout: 120_000 })
+    const asked = (await signIn.count()) > 0
+    note(`${what}-sign-in-asked`, asked)
+    if (asked) {
+      await signIn.locator('[data-testid="remote-sign-in-value"]').fill(password)
+      await signIn.locator('[data-testid="remote-sign-in-send"]').click()
+      await expect(signIn).toHaveCount(0, { timeout: 10_000 })
+    }
+  }
   await expect(consent.or(refused).first(), `${what}: Add said nothing within 120 s`).toBeVisible({ timeout: 120_000 })
   if (await refused.count()) throw new Error(`${what}: Add did not ask to install: ${(await refused.first().innerText()).replace(/\s+/g, ' ')}`)
   note(`${what}-question`, (await consent.locator('[data-testid="remote-consent-text"]').innerText()).split('\n').filter((l) => l.trim()))
@@ -1620,7 +1634,8 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       if (IS_MAC) expect(next.mockKeychain, "Playwright's --use-mock-keychain is on the next start's command line").toBe(false)
       // A start's first page is the one it left in front; Add's page reads its list when it comes to the front.
       await openPage(page, 'insights')
-      const did = await addMachine(page, PASSWORD.id, 'password')
+      // Fill from config fills the address and Password; Add asks for the password itself (lane L5, D56).
+      const did = await addMachine(page, PASSWORD.id, 'password', password)
       expect(deviceFolderThere(passwordUser, did), 'the helper\'s folder is not on the machine after Add').toBe(true)
       await checkMachine(page, did, 'password')
       // 2.1.3-beta.32, lane L6: the Machines page's screens. The key machine is added beside this one for two cards
