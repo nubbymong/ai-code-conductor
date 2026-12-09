@@ -257,15 +257,17 @@ describe('the remote Restart menu while its tab restarts (lane V1 review, MINOR 
     expect(menu()).not.toBeNull()
   })
 
-  it('the one-click offer to restart the CLI on its machine takes no press while the tab restarts', () => {
+  it('the one-click offer to restart the CLI on its machine takes no press while the tab restarts: it is not drawn then, not a live-looking button that does nothing', () => {
     draw()
     expect(offer()).not.toBeNull()
     act(() => { offer()!.click() })
     expect(programRestart.calls).toBe(1)
     link('restarting')
-    act(() => { offer()!.click() })
+    expect(offer()).toBeNull()
+    expect(container.querySelector('[data-testid="remote-update-offer"]')).toBeNull()
     expect(programRestart.calls).toBe(1)
     link(null)
+    expect(offer()).not.toBeNull()
     act(() => { offer()!.click() })
     expect(programRestart.calls).toBe(2)
   })

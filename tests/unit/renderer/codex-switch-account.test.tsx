@@ -116,10 +116,11 @@ describe('the Switch account list for a Codex session', () => {
   })
 
   // 2.1.3-beta.33 (#550, D47; the owner's report of 2026-12-08, item 6): the
-  // strip's popup is the same list as the session menu's, so on a helper tab
-  // it draws no account's sign-in on the machine and no machine's name, and
-  // no earlier-install words, whatever the machine's read says.
-  it('on a helper tab the hint is the address and the state only: no machine name, no sign-in there, no earlier-install words', () => {
+  // session menu's list and the Switch Account dialog's list read each row's
+  // item.detail and item.state, so on a helper tab a row draws no account's
+  // sign-in on the machine and no machine's name, and no earlier-install
+  // words, whatever the machine's read says.
+  it('on a helper tab a row\'s item.detail is the address and its item.state the state only: no machine name, no sign-in there, no earlier-install words', () => {
     const profiles = [
       { id: 'p1', name: 'Main', accountEmail: 'main@x.com', createdAt: 0 },
       { id: 'p2', name: 'Second', accountEmail: 'second@x.com', createdAt: 0 },

@@ -35,7 +35,7 @@ import { remoteSpawnAccount } from '../utils/hostProviderAccounts'
 import { listenForSpawnEnd, reportSpawnEnd } from '../utils/spawnEndNotice'
 import { forgetLostExit, listenForLostTerminals, takeLostExit } from '../utils/heldTerminalLost'
 import { listenForHelperUpdates } from '../utils/helperUpdate'
-import { EARLY_OUTPUT_GRACE_MS, heldBackStyle, linkAtStart, useTabLinkStore } from '../stores/tabLinkStore'
+import { heldBackStyle, isStartAwaited, linkAtStart, noteOutputBeforeLanding, noteStartAnswered, noteStartIssued, useTabLinkStore } from '../stores/tabLinkStore'
 import { carryNote, terminalNoteLine } from '../utils/launchNote'
 import { signInBannerText, signInTabStartsClaude } from '../utils/signInBanner'
 import { sessionProviderAccount } from '../utils/accountChip'
@@ -259,21 +259,19 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   // running PTY, and pty:data has no spawn token, so a byte of the run it
   // ended that was already on its way would read as the new start's first
   // output and end Restarting at once. A Restarting tab therefore counts
-  // output only once this view's own start has come back (startLanded);
-  // output before that is held aside (outputBeforeLanding) and, should
-  // nothing else follow, settles the link alone a short while after
-  // (EARLY_OUTPUT_GRACE_MS) so the screen is never held back for good.
-  const startLanded = useRef(false)
-  const outputBeforeLanding = useRef(false)
-  const graceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useEffect(() => () => { if (graceTimer.current) clearTimeout(graceTimer.current) }, [])
+  // output only once its start has come back; output before that is set
+  // aside and, should nothing else follow, settles the link alone a short
+  // while after (EARLY_OUTPUT_GRACE_MS) so the screen is never held back for
+  // good. Which start is awaited is kept by tab (stores/tabLinkStore), not in
+  // this view: a view that mounts onto a start another view issued (a
+  // partner-terminal restart re-keys this one) reads the same answer.
   useEffect(() => {
     // Its first output after it starts again is the attach: the screen fades back.
     if (link !== 'attaching' && link !== 'restarting') return
     const onData = window.electronAPI?.pty?.onData
     if (typeof onData !== 'function') return
     let off: (() => void) | undefined = onData(sessionId, () => {
-      if (link === 'restarting' && !startLanded.current) { outputBeforeLanding.current = true; return }
+      if (link === 'restarting' && isStartAwaited(sessionId)) { noteOutputBeforeLanding(sessionId); return }
       off?.()
       off = undefined
       useTabLinkStore.getState().set(sessionId, null)
@@ -1540,8 +1538,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             const reattaches = !!ssh && !shellOnly && (session?.remoteVia === 'helper' || sshWithReconnect?.reconnect === true)
             useTabLinkStore.getState().set(sessionId, linkAtStart(useTabLinkStore.getState().links[sessionId], reattaches))
             exitHold.begin()
-            startLanded.current = false
-            outputBeforeLanding.current = false
+            noteStartIssued(sessionId, spawnToken)
             window.electronAPI.pty
               .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), ...(localAccountSignIn ? { localAccountSignIn } : {}), elevated, terminalOptions, configId, configLabel, useResumePicker, ...(freshConversation ? { freshConversation: true } : {}), legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, isAsk: session?.kind === 'ask', ...account })
               .then((result) => {
@@ -1570,22 +1567,18 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // without a Restart and its replacement adopted this very
                 // spawn -- does it report a start that ended with nothing.
                 if (disposed) {
-                  if (!nothingStarted && isCurrentSpawn(sessionId, spawnToken)) markLive()
-                  if (nothingStarted) endSpawnElsewhere(spawnToken, `\r\n\x1b[90m${endText}\x1b[0m`)
+                  // The view that took the session over (a Restart's, or a
+                  // partner-terminal restart's) reads whether this start has
+                  // come back from the tab's record, not from this view.
+                  if (!nothingStarted && isCurrentSpawn(sessionId, spawnToken)) { markLive(); noteStartAnswered(sessionId, spawnToken, true) }
+                  if (nothingStarted) { noteStartAnswered(sessionId, spawnToken, false); endSpawnElsewhere(spawnToken, `\r\n\x1b[90m${endText}\x1b[0m`) }
                   return
                 }
                 // Lane L15: a start that started nothing attaches to nothing;
                 // its screen is not held back for an output that never comes.
                 if (nothingStarted) useTabLinkStore.getState().set(sessionId, null)
-                else {
-                  // Lane V1 review (MINOR 1): from here this start's output counts.
-                  startLanded.current = true
-                  if (outputBeforeLanding.current && useTabLinkStore.getState().links[sessionId] === 'restarting') {
-                    graceTimer.current = setTimeout(() => {
-                      if (useTabLinkStore.getState().links[sessionId] === 'restarting') useTabLinkStore.getState().set(sessionId, null)
-                    }, EARLY_OUTPUT_GRACE_MS)
-                  }
-                }
+                // Lane V1 review (MINOR 1): from here this start's output counts.
+                else noteStartAnswered(sessionId, spawnToken, true)
                 // P3.6 (row 22): a respawn on another account (a Switch
                 // account) whose conversation did not come along whole says
                 // so once: main's reason, and what the launch did
@@ -1655,7 +1648,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 const codex = providerView(useProviderAccountsStore.getState().snapshot, 'codex')
                 const line = `\r\n\x1b[31m${describeLaunchFailure(err, { ...failure, version: codex?.version, compatibility: codex?.compatibility })}\x1b[0m`
                 // Same rule as above for a torn-down view.
-                if (disposed) { endSpawnElsewhere(spawnToken, line); return }
+                if (disposed) { noteStartAnswered(sessionId, spawnToken, false); endSpawnElsewhere(spawnToken, line); return }
                 console.error('[TerminalView] pty.spawn failed', err)
                 hiddenOutput?.flush()
                 // Lane L15, second review round (MINOR): this start's link was

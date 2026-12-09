@@ -247,7 +247,8 @@ describe('the Switch Account list of a Codex tab through the helper', () => {
     const items = switchAccountItems({ provider: 'codex', providerAccountId: WORK }, { profiles: [], aliases: undefined, snapshot: SNAPSHOT } as never, { machineName: 'Rocky', accounts: CODEX_READ })
     expect(items.map((i) => [i.value, i.active])).toEqual([[WORK, true], [SPARE, false]])
     // 2.1.3-beta.33 (#550): no account's sign-in on the machine, and so no
-    // machine's name, on a row (the strip's popup reads the hint).
+    // machine's name, on a row (the session menu and the dialog's list read
+    // item.detail and item.state).
     expect(items.some((i) => 'machine' in i)).toBe(false)
     expect(JSON.stringify(items)).not.toMatch(/Rocky|signed in on/i)
     expect(items.some((i) => i.value === 'acct-00000000000000a4')).toBe(false)

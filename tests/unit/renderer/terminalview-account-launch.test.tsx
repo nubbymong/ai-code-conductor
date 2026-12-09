@@ -1744,8 +1744,8 @@ describe('a launch its Restart marked to start a new conversation', () => {
 // 2.1.3-beta.33 (lane V1 review, MINOR 1): a Restart is pressed over a
 // running PTY and pty:data has no spawn token, so the ended run's last bytes
 // can reach the new view while the tab already reads Restarting. They must
-// not end it: Restarting ends on output that comes after this view's own
-// start came back (or, with nothing after, a short grace later).
+// not end it: Restarting ends on output that comes after the tab's start
+// came back (or, with nothing after, a short grace later).
 describe('Restarting ends on the new start\'s own output', () => {
   const fireData = async (data: string) => { await act(async () => { for (const cb of [...dataListeners]) cb(data) }) }
   const linkNow = () => useTabLinkStore.getState().links['s-1']
@@ -1810,6 +1810,72 @@ describe('Restarting ends on the new start\'s own output', () => {
     expect(linkNow()).toBe('restarting')
     await act(async () => { fireExit?.(1) })
     expect(linkNow()).toBeUndefined()
+  })
+
+  // Lane V1 recheck (MINOR 1): a view can mount onto a start it did not
+  // issue (a partner-terminal restart re-keys the main view while the main
+  // PTY lives on). It spawns nothing, so no answer of its own ever comes: it
+  // must read the start's answer from the tab's record, or Restarting never
+  // ends and the strip's Restart stays inert.
+  describe('a view that takes over a start it did not issue', () => {
+    const takeOver = async () => {
+      act(() => { useTabLinkStore.getState().set('s-1', null); useTabLinkStore.getState().set('s-1', 'restarting') })
+      mount(codexSession())
+      await settle()
+      expect(spawn).toHaveBeenCalledTimes(1)
+      // Another view (a re-keyed one) takes the session over; the PTY lives on.
+      mount(codexSession(), 'b')
+      await settle()
+      expect(spawn).toHaveBeenCalledTimes(1)
+    }
+
+    it('one that mounts onto a start already running ends Restarting on its first output', async () => {
+      H.spawned.add('s-1')
+      act(() => { useTabLinkStore.getState().set('s-1', null); useTabLinkStore.getState().set('s-1', 'restarting') })
+      mount(codexSession())
+      await settle()
+      expect(spawn).not.toHaveBeenCalled()
+      await fireData('the running CLI\'s frame')
+      expect(linkNow()).toBeUndefined()
+    })
+
+    it('one that takes over a start still on its way holds output until that start comes back, then ends on the next', async () => {
+      await takeOver()
+      await fireData('the ended run\'s last frame')
+      expect(linkNow()).toBe('restarting')
+      // The issuing view is gone: its answer still lands the start.
+      await act(async () => { settles[0].resolve({ started: true }) })
+      await settle()
+      expect(linkNow()).toBe('restarting')
+      await fireData('the new start\'s first frame')
+      expect(linkNow()).toBeUndefined()
+    })
+
+    it('with output only before that start came back, it settles a grace after, as the issuing view would have', async () => {
+      await takeOver()
+      await fireData('one frame, before the start came back')
+      vi.useFakeTimers()
+      try {
+        await act(async () => { settles[0].resolve({ started: true }) })
+        await settle()
+        expect(linkNow()).toBe('restarting')
+        await act(async () => { vi.advanceTimersByTime(EARLY_OUTPUT_GRACE_MS - 1) })
+        expect(linkNow()).toBe('restarting')
+        await act(async () => { vi.advanceTimersByTime(1) })
+        expect(linkNow()).toBeUndefined()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('a start that started nothing, answered to the gone view, is awaited no more: the next output ends Restarting, with no grace', async () => {
+      await takeOver()
+      await fireData('one frame, before the start came back')
+      await act(async () => { settles[0].resolve({ started: false }) })
+      await settle()
+      await fireData('a frame after')
+      expect(linkNow()).toBeUndefined()
+    })
   })
 
   it('a tab that is only re-attaching ends on its first output, before or after the start came back (a kept session\'s replay may be first)', async () => {

@@ -54,7 +54,11 @@ export function RemoteRestartControl({ session, machine, onNote, pillClass }: {
   }
   return (
     <>
-      {updateShown && (
+      {/* Not drawn while the tab restarts (lane V1 recheck, NIT): the press
+          would be refused, and a live-looking button that does nothing is
+          worse than none. It is back, with the notice still on screen, once
+          the tab is. */}
+      {updateShown && !restarting && (
         <button
           onClick={run}
           className={pillClass}
