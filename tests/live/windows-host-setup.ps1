@@ -123,7 +123,6 @@ $Sys32 = Join-Path $env:WINDIR 'System32'
 $OpenSshClient = Join-Path $Sys32 'OpenSSH'
 $Icacls = Join-Path $Sys32 'icacls.exe'
 $SshKeygen = Join-Path $OpenSshClient 'ssh-keygen.exe'
-$SshKeyscan = Join-Path $OpenSshClient 'ssh-keyscan.exe'
 $SshData = Join-Path $env:ProgramData 'ssh'
 $SidSystem = 'S-1-5-18'
 $SidAdmins = 'S-1-5-32-544'
@@ -424,11 +423,29 @@ Write-Reading 'F1-service' ([ordered]@{ status = "$($svc.Status)"; listening = $
 $sshHome = Join-Path $env:USERPROFILE '.ssh'
 $null = New-Item -ItemType Directory -Force -Path $sshHome
 $known = Join-Path $sshHome 'known_hosts'
+# The host key both ports present is the one the config's HostKey names. It is
+# read from that key's own .pub file, after sshd has answered on both ports
+# (the wait above, 20 s at most for each), and written as a scan writes it: the
+# bare address for port 22, [address]:port for another. A scan of the server
+# by the system's own client is not used: that client can be older than the
+# sshd put in (a pinned download, where the capability install did not
+# finish), and run 48195568386 ended there, with sshd answering on both ports
+# a moment before: choose_kex: unsupported KEX method
+# sntrup761x25519-sha512@openssh.com. No race: a client that cannot scan this
+# server, however long it waits.
+$hostKeyFile = Join-Path $SshData 'ssh_host_ed25519_key.pub'
+$hostKey = $null
+for ($i = 0; $i -lt 20 -and -not $hostKey; $i++) {
+  if (Test-Path -LiteralPath $hostKeyFile) {
+    $found = [regex]::Match([IO.File]::ReadAllText($hostKeyFile), '(?m)^(ssh-ed25519 [A-Za-z0-9+/=]+)')
+    if ($found.Success) { $hostKey = $found.Groups[1].Value }
+  }
+  if (-not $hostKey) { Start-Sleep -Milliseconds 500 }
+}
+if (-not $hostKey) { throw ('no ssh-ed25519 host key in ' + $hostKeyFile + ' with sshd answering on both ports') }
 foreach ($port in 22, 2223) {
-  $scan = Invoke-Checked $SshKeyscan @('-p', "$port", '-t', 'ed25519', '127.0.0.1')
-  $lines = @($scan.out -split "`n" | Where-Object { $_ -match 'ssh-ed25519' })
-  if ($lines.Count -eq 0) { throw "no host key read on port $port" }
-  [IO.File]::AppendAllText($known, (($lines -join "`n").Trim() + "`n"), $Utf8)
+  $address = if ($port -eq 22) { '127.0.0.1' } else { '[127.0.0.1]:' + $port }
+  [IO.File]::AppendAllText($known, ($address + ' ' + $hostKey + "`n"), $Utf8)
 }
 
 # ---------------------------------------------------------------- 4. the execution policy (F15)

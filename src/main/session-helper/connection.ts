@@ -102,6 +102,7 @@ import {
   type ScreenRows,
   type StatusFrame,
 } from './protocol'
+import { HELPER_STATUS_CAP, HELPER_STATUS_READ } from '../../shared/helper-status'
 
 /** A refusal or failure, with the protocol's code when the holder named one. */
 export class HolderError extends Error {
@@ -163,6 +164,12 @@ export interface ConnectionOptions {
    *  session whose provider reads a hook's reply (the manager's, and a helper
    *  tab's on another machine). */
   inbox?: boolean
+  /** 2.1.3-beta.32 (plan v3.3 lane L17 step L17.2, planning #552): the added
+   *  machine the holder runs on, its device id, for the Services overlay's
+   *  helper reports (src/main/helper-health.ts). Absent: a holder on this
+   *  computer. The remote driver gives it for every connection it opens
+   *  (remote-helper/session.ts connectOnce). */
+  machine?: string
   helloTimeoutMs?: number
   replyTimeoutMs?: number
   pingEveryMs?: number
@@ -374,6 +381,17 @@ export type HolderConnectionEvents = {
   close: []
 }
 
+/** 2.1.3-beta.32 (lane L17 step L17.2, planning #552): every connection
+ *  open now, from its hello's ack to its close, for the helper reports
+ *  (src/main/helper-health.ts), which ask on a connection the app already
+ *  has and open none of their own. */
+const openLinks = new Set<HolderConnection>()
+
+/** The connections open now, oldest first. */
+export function openHolderLinks(): HolderConnection[] {
+  return [...openLinks]
+}
+
 export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
   readonly hello: Hello
   /** True when this connection acked `hooks`: the holder offered it and the
@@ -405,6 +423,17 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
    *  inbox frames, is the holder's list reported, and do its hook events
    *  carry `spent`, `held` and `refused`. */
   readonly inbox: boolean
+  /** 2.1.3-beta.32 (lane L17 step L17.2, planning #552): true when the holder
+   *  offered `health` (helper 0.3.0): it is acked then, on every connection,
+   *  since it allows one read-only request and nothing else (section 15,
+   *  "The holder's report"). Only then may readHealth() ask. */
+  readonly health: boolean
+  /** The added machine the holder runs on (ConnectionOptions.machine); null
+   *  for a holder on this computer. */
+  readonly machine: string | null
+  /** The holder this connection reaches: its record's session and start,
+   *  which name one holder (section 15, the report's `errors`). */
+  readonly holder: { readonly session: string; readonly started: number }
   /** A picture is being sent on this connection now (one at a time). */
   private putting = false
   private readonly stream: Duplex
@@ -454,12 +483,20 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     this.paste = opts.paste === true && hello.caps.includes(PASTE_CAP)
     this.sudo = opts.sudo === true && hello.caps.includes(SUDO_CAP)
     this.inbox = opts.inbox === true && hello.caps.includes(INBOX_CAP)
+    this.health = hello.caps.includes(HELPER_STATUS_CAP)
+    this.machine = typeof opts.machine === 'string' && opts.machine !== '' ? opts.machine : null
+    this.holder = { session: opts.record.session, started: opts.record.started }
     this.replyTimeoutMs = opts.replyTimeoutMs ?? REPLY_TIMEOUT_MS
     stream.on('data', (chunk: Buffer) => this.onBytes(chunk))
     stream.on('close', () => this.shut())
     stream.on('end', () => this.shut())
     stream.on('error', () => this.shut())
-    stream.write(encodeJsonFrame(helloAck(this.hooks, this.mcp, this.screen, this.title, this.status, this.paste, this.sudo, this.inbox)))
+    const ack = helloAck(this.hooks, this.mcp, this.screen, this.title, this.status, this.paste, this.sudo, this.inbox)
+    // `health` last, and only where the holder offered it (an older holder
+    // offers none, and its ack is as before).
+    if (this.health) ack.caps.push(HELPER_STATUS_CAP)
+    stream.write(encodeJsonFrame(ack))
+    openLinks.add(this)
     if (rest.length > 0) this.onBytes(rest)
     stream.resume()
     const every = opts.pingEveryMs ?? PING_EVERY_MS
@@ -611,6 +648,23 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     await this.request({ t: 'screen.read' }, (m, size) => { screen = readScreenRows(m, size, this.title) })
     if (!screen) throw new HolderError('bad-frame', 'the holder answered screen.read with a reply that does not read')
     return screen
+  }
+
+  /**
+   * 2.1.3-beta.32 (lane L17 step L17.2, planning #552; section 15, "The
+   * holder's report"): one `health.read`, on a connection that acked
+   * `health`. Resolves the holder's reply as it came and its size in bytes,
+   * unread: the caller reads it strictly (src/main/helper-health.ts
+   * readHealthReport), so nothing of it is trusted here. Rejects on a
+   * connection that did not ack `health` (nothing is sent: an older holder
+   * would answer `unknown-type` and close the connection), and as request()
+   * rejects. Asking changes nothing in the session.
+   */
+  async readHealth(): Promise<{ reply: Json; size: number }> {
+    if (!this.health) throw new HolderError('unknown-type', 'this connection did not ack health')
+    let size = 0
+    const reply = await this.request({ t: HELPER_STATUS_READ }, (_m, s) => { size = s })
+    return { reply, size }
   }
 
   /**
@@ -1006,6 +1060,7 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
   private shut(): void {
     if (this.closed) return
     this.closed = true
+    openLinks.delete(this)
     if (this.pinger) clearInterval(this.pinger)
     if (this.ping) clearTimeout(this.ping.timer)
     if (this.resendTimer !== undefined) clearTimeout(this.resendTimer)

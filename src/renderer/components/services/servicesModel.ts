@@ -1,0 +1,521 @@
+/**
+ * 2.1.3-beta.32 (plan v3.3 lane L17 step L17.2, planning #552): what the
+ * Services overlay draws, worked out from what it reads. Pure: no DOM, no
+ * clock (each caller passes the times it has).
+ *
+ * The approved mockup is Services v3 (canvas 3a630ec365a28249cda4d8c6, review
+ * R3; R1 and R2 notes): a Simple view with one line per service and one card
+ * per machine's session helper, and an Advanced switch that opens every item
+ * and adds a column with PTY integrity, the Watchdog's list and the event
+ * log. Every state is one word, every action one to three words (planning
+ * #565); a reason line is data (the words main or the system gave) or one of
+ * D57's lines (src/shared/machine-reason-words.ts).
+ */
+import { SERVICE_ID, HELPER_HEALTH_RECONNECT_MS, HELPER_HEALTH_THIS_COMPUTER } from '../../../shared/service-health'
+import type {
+  HelperHealthEvent, HelperHealthMachine, HelperHealthSnapshot, ServiceHealth, ServiceId, ServiceLogEntry,
+} from '../../../shared/service-health'
+import type { HelperState, MachineStatus } from '../../../shared/machines'
+import type { RemoteMachineView } from '../../../shared/remote-machines'
+import type { MachineKind } from '../../../shared/machine-kinds'
+import { lastCheckLine, machineReasonText, reasonDataText } from '../../../shared/machine-reason-words'
+import { sessionMachine } from '../../utils/hostAccounts'
+
+/** How an item stands, as its pill colours it: running, on its way, needs
+ *  you, or off on purpose. */
+export type ItemTone = 'ok' | 'busy' | 'needs' | 'off'
+
+export interface ItemState { tone: ItemTone; word: string }
+
+// ── Numbers ────────────────────────────────────────────────────────────────
+
+/** A length of time in seconds, in its two largest units: "45s", "12m",
+ *  "7h 45m", "1d 15h". */
+export function spanText(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds))
+  if (s < 60) return `${s}s`
+  if (s < 3600) return `${Math.floor(s / 60)}m`
+  if (s < 86400) {
+    const m = Math.floor((s % 3600) / 60)
+    return m ? `${Math.floor(s / 3600)}h ${m}m` : `${Math.floor(s / 3600)}h`
+  }
+  const h = Math.floor((s % 86400) / 3600)
+  return h ? `${Math.floor(s / 86400)}d ${h}h` : `${Math.floor(s / 86400)}d`
+}
+
+/** CPU from the report (hundredths of a percent of one core): "0.3%". */
+export function cpuText(hundredths: number): string {
+  return `${(hundredths / 100).toFixed(1)}%`
+}
+
+/** Memory in bytes: "76 MB", "1.2 GB". */
+export function memText(bytes: number): string {
+  const mb = bytes / (1024 * 1024)
+  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`
+  return `${Math.max(0, Math.round(mb))} MB`
+}
+
+/** A count of bytes, short: "512", "21.7K", "48.2M". */
+export function bytesText(n: number): string {
+  if (!Number.isFinite(n) || n < 1000) return String(Math.max(0, Math.round(Number.isFinite(n) ? n : 0)))
+  if (n < 1e6) return `${(n / 1e3).toFixed(1)}K`
+  if (n < 1e9) return `${(n / 1e6).toFixed(1)}M`
+  return `${(n / 1e9).toFixed(1)}G`
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const two = (n: number) => String(n).padStart(2, '0')
+
+/** A time of day on this computer's clock: "14:06". */
+export function clockText(ms: number): string {
+  const d = new Date(ms)
+  return `${two(d.getHours())}:${two(d.getMinutes())}`
+}
+
+/** A day and a time: "6 Dec 23:10". */
+export function dateText(ms: number): string {
+  const d = new Date(ms)
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${clockText(ms)}`
+}
+
+// ── A service ──────────────────────────────────────────────────────────────
+
+/** A service's pill. A stopped hooks gateway is off in Settings; any other
+ *  stopped row is stopped. */
+export function serviceState(s: ServiceHealth): ItemState {
+  switch (s.state) {
+    case 'listening': return { tone: 'ok', word: 'running' }
+    case 'starting': return { tone: 'busy', word: 'starting' }
+    case 'restarting': return { tone: 'busy', word: 'restarting' }
+    case 'degraded': return { tone: 'needs', word: 'degraded' }
+    case 'crashed': return { tone: 'needs', word: 'down' }
+    case 'stopped': return { tone: 'off', word: s.id === SERVICE_ID.hooks ? 'off' : 'stopped' }
+    default: return { tone: 'busy', word: String(s.state) }
+  }
+}
+
+/** Whether a row can be restarted here, and, when not, why in a few words.
+ *  The MCP server lives inside the app, and a hooks gateway that fell back
+ *  into it is retried by a relaunch: both restart with the app. */
+export function restartOf(s: ServiceHealth): { enabled: boolean; why: string | null } {
+  if (s.state === 'stopped') return { enabled: false, why: s.id === SERVICE_ID.hooks ? 'Off in Settings' : 'Stopped' }
+  if (s.id === SERVICE_ID.hooks && s.host === 'in-process-fallback') return { enabled: false, why: 'Restarts with the app' }
+  if (s.id === SERVICE_ID.mcp) return { enabled: false, why: 'Restarts with the app' }
+  return { enabled: true, why: null }
+}
+
+type Counter = 'pid' | 'uptime' | 'inFlight' | 'restarts' | 'events' | 'trimmed' | 'throughput' | 'childStalls'
+const EVERY_COUNTER: readonly Counter[] = ['pid', 'uptime', 'inFlight', 'restarts', 'events', 'trimmed', 'throughput', 'childStalls']
+/** The counters each row keeps (unchanged from the panel before v3): a figure
+ *  nobody counts is never shown as a real zero. */
+const COUNTERS_KEPT: Record<ServiceId, readonly Counter[]> = {
+  hooks: EVERY_COUNTER,
+  logging: ['pid', 'uptime', 'inFlight', 'restarts', 'events', 'trimmed', 'throughput'],
+  tokenomics: ['pid', 'uptime', 'inFlight', 'restarts', 'events'],
+  watchdog: ['uptime', 'inFlight', 'events'],
+  mcp: [],
+  helper: [],
+}
+
+export interface Figure { k: string; v: string; title: string; hot?: boolean }
+
+/** A row's counters for its fold: what it keeps, then the main loop's stalls
+ *  (with the child's, where its child reports them), then its measured cost. */
+export function serviceFigures(s: ServiceHealth, now: number): Figure[] {
+  const kept = Object.prototype.hasOwnProperty.call(COUNTERS_KEPT, s.id) ? COUNTERS_KEPT[s.id as ServiceId] : EVERY_COUNTER
+  const own = s.host === 'in-process' || s.host === 'in-process-fallback' ? kept.filter((c) => c !== 'pid' && c !== 'childStalls') : kept
+  const out: Figure[] = []
+  if (own.length > 0) {
+    if (own.includes('pid')) out.push({ k: 'PID', v: s.pid != null ? String(s.pid) : '-', title: 'Process' })
+    if (own.includes('uptime')) out.push({ k: 'Up', v: s.startedAt ? spanText((now - s.startedAt) / 1000) : '-', title: 'Uptime' })
+    if (own.includes('inFlight')) out.push({ k: 'Flight', v: String(s.inFlight), title: s.id === SERVICE_ID.watchdog ? 'Sessions waiting out a retry' : 'In flight' })
+    if (own.includes('restarts')) out.push({ k: 'Restarts', v: String(s.restartCount), title: 'Restarts' })
+    if (own.includes('events')) out.push({ k: 'Events', v: String(s.eventsTotal), title: 'Events' })
+    if (own.includes('trimmed')) out.push({ k: 'Trimmed', v: String(s.dropsTotal), title: 'Older events trimmed' })
+    if (own.includes('throughput')) out.push({ k: 'Rate', v: `${s.throughputPerSec.toFixed(1)}/s`, title: 'Events a second' })
+    out.push(own.includes('childStalls')
+      ? { k: 'Jank', v: `${s.mainLoopStallsLastMin}/${s.childLoopStallsLastMin}`, title: 'Stalls in the last minute: app / child', hot: s.mainLoopStallsLastMin + s.childLoopStallsLastMin > 0 }
+      : { k: 'Jank', v: String(s.mainLoopStallsLastMin), title: 'Stalls in the last minute: app', hot: s.mainLoopStallsLastMin > 0 })
+  }
+  const m = s.measured
+  if (m) {
+    const cells: Figure[] = []
+    if (typeof m.cpuPercent === 'number' && Number.isFinite(m.cpuPercent)) cells.push({ k: 'CPU', v: `${m.cpuPercent.toFixed(1)}%`, title: 'Measured CPU' })
+    if (typeof m.filesTouchedLastScan === 'number' && Number.isFinite(m.filesTouchedLastScan)) cells.push({ k: 'Files', v: String(m.filesTouchedLastScan), title: 'Files the last scan touched' })
+    if (cells.length > 0 && typeof m.sampledAt === 'number' && Number.isFinite(m.sampledAt) && m.sampledAt > 0) {
+      cells.push({ k: 'Measured', v: spanText((now - m.sampledAt) / 1000), title: 'Since it was measured' })
+    }
+    out.push(...cells)
+  }
+  return out
+}
+
+/** The reason a service needs you, as main gave it: one line, data. */
+export function serviceReason(s: ServiceHealth): string | null {
+  const t = serviceState(s)
+  if (t.tone !== 'needs') return null
+  return s.lastError ? reasonDataText(s.lastError.message) : null
+}
+
+// ── A machine's session helper ─────────────────────────────────────────────
+
+/** The figures a card shows from its machine's last report. */
+export interface HelperFigures {
+  cpu: string | null
+  mem: string | null
+  up: string | null
+  errors: number
+  /** How long ago the report was read: "12s". */
+  age: string | null
+  started: string | null
+  history: { cpu: Array<number | null>; mem: Array<number | null> }
+}
+
+export interface HelperCardModel {
+  /** HELPER_HEALTH_THIS_COMPUTER, or the machine's device id. */
+  key: string
+  name: string
+  kind: MachineKind
+  remote: boolean
+  state: ItemState
+  /** "Windows 11 · x86-64 · helper 0.3.0". */
+  system: string
+  /** Its sessions: those its answered holders hold, and one for each holder
+   *  that gave no report (each holder holds one); with no holder link, the
+   *  tabs the app has open there. */
+  sessions: number
+  /** Its holders' figures, from those that answered; null when none did:
+   *  "No report" where a helper runs. */
+  report: HelperFigures | null
+  /** Of its holders, those that gave no report (a helper before 0.3.0, a
+   *  silent one): the figures are theirs without these, so the card marks
+   *  them beside the figures. */
+  unreported: number
+  /** A helper runs there (the app has a connection to one of its holders). */
+  running: boolean
+  /** The machine was reachable at its last Check (an added machine only). */
+  reachable: boolean
+  /** Why it needs you, in one line (D57's line, then its data). */
+  reason: string | null
+  /** The one action that may fix it, while it needs you: This computer's
+   *  Start (its self-test, which brings a failed helper back; never for a
+   *  helper that is not installed, which no self-test mends), a machine's
+   *  Reconnect (its Check, which reaches it again). */
+  action: HelperAction | null
+  /** The action its menu leads with (v3 leads with the state's action for any
+   *  state that is not ok): `action` while it needs you, and while it is on
+   *  its way: This computer's Start as it starts, a machine's Reconnect as it
+   *  reconnects. Otherwise null, and the menu leads with Check now. */
+  lead: HelperAction | null
+  dim: boolean
+}
+
+/** The machines' list is read every this many of the overlay's reads while
+ *  it is open (about every 30 s): each of its reads checks the app's bundled
+ *  helpers' files (remote-machines-handlers.ts readBuildHelpers), and what
+ *  goes stale between (a tab opened or closed) the 10 s reports' links show. */
+export const SERVICES_MACHINES_EVERY_READS = 3
+
+export type HelperAction = 'start' | 'reconnect'
+/** Each action as v3 writes it, and the note when it is done or not. */
+export const HELPER_ACTION: Readonly<Record<HelperAction, { label: string; done: string; failed: string }>> = {
+  start: { label: 'Start', done: 'Started', failed: 'Not started' },
+  reconnect: { label: 'Reconnect', done: 'Reconnected', failed: 'Not reconnected' },
+}
+
+/** The platform's kind, where This computer's system was not read. */
+const PLATFORM_KIND: Readonly<Record<string, MachineKind>> = { win32: 'windows', darwin: 'macos', linux: 'linux' }
+const KIND_NAME: Readonly<Record<MachineKind, string>> = {
+  windows: 'Windows', macos: 'macOS', ubuntu: 'Ubuntu', rocky: 'Rocky Linux', debian: 'Debian', fedora: 'Fedora', pi: 'Raspberry Pi', linux: 'Linux', unknown: '',
+}
+
+function versionText(v: [number, number, number] | null | undefined): string | null {
+  return v ? `${v[0]}.${v[1]}.${v[2]}` : null
+}
+
+function figuresOf(m: HelperHealthMachine | undefined, capturedAt: number): HelperFigures | null {
+  if (!m || m.answered === 0) return null
+  return {
+    cpu: m.cpu !== null ? cpuText(m.cpu) : null,
+    mem: m.mem !== null ? memText(m.mem) : null,
+    up: m.up !== null ? spanText(m.up) : null,
+    errors: m.errors,
+    age: m.readAt !== null ? spanText((capturedAt - m.readAt) / 1000) : null,
+    started: m.started !== null ? dateText(m.started) : null,
+    history: m.history,
+  }
+}
+
+/** The name an added machine shows: the user's name for it, else its own
+ *  host name, else the name it was added by (the Machines page's rule). One
+ *  line, at most 64 characters; the card cuts it to its width. */
+export function machineName(v: Pick<RemoteMachineView, 'label' | 'hostName' | 'customName'>): string {
+  const raw = v.customName ? v.label : (v.hostName ?? v.label)
+  const one = String(raw ?? '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ').replace(/\s+/g, ' ').trim()
+  return [...one].slice(0, 64).join('')
+}
+
+function joinReason(parts: Array<string | null | undefined>): string | null {
+  const kept = parts.map((p) => (typeof p === 'string' ? p.trim() : '')).filter((p) => p.length > 0)
+  return kept.length > 0 ? kept.join(', ') : null
+}
+
+export interface HelperCardsInput {
+  helpers: HelperHealthSnapshot | null
+  status: MachineStatus | null
+  machines: readonly RemoteMachineView[]
+  /** When the panel first read each added machine (its device id) with tabs
+   *  open and no link to its helper (waitStarts): a tab that has never linked
+   *  counts its wait from there, not from an old Check or the app's start. */
+  waitingSince?: ReadonlyMap<string, number>
+  /** Each added machine's tabs still open in the app that have ended
+   *  (endedTabsByMachine), by its device id: a link that was given up on
+   *  leaves its tab so, and the machine reads lost while one is there. */
+  endedTabs?: ReadonlyMap<string, number>
+  /** The registry's Session helper row: live (main pushes it at each change
+   *  of the helper), so This computer's state follows it; the status adds
+   *  the reason, the system and the version. */
+  helperRow?: ServiceHealth
+  platform?: string
+}
+
+/** This computer's helper state from its live row, where there is one; a
+ *  row that is down says not installed where the status does, else failed. */
+function liveHelperState(row: ServiceHealth | undefined, status: MachineStatus | null): HelperState | null {
+  if (!row) return status?.helper.state ?? null
+  switch (row.state) {
+    case 'listening': return 'ready'
+    case 'starting':
+    case 'restarting': return 'starting'
+    case 'stopped': return 'off'
+    default: return status?.helper.state === 'not-installed' ? 'not-installed' : 'failed'
+  }
+}
+
+/** When an added machine last answered: its last Check's answer, else the Check's time. */
+function seenOf(v: RemoteMachineView): number {
+  return typeof v.lastSeen === 'number' && v.lastSeen > 0 ? v.lastSeen : (v.lastCheck?.at ?? 0)
+}
+
+/** When the panel first read each machine with tabs open and no link to its
+ *  helper: `prev` as it stood, carried while the machine stays so, the
+ *  reading's own time (the snapshot's) where it has just become so, and gone
+ *  where a link is open or no tab is. Pure: the panel keeps the result for
+ *  its next read. */
+export function waitStarts(prev: ReadonlyMap<string, number>, snap: HelperHealthSnapshot | null, machines: readonly RemoteMachineView[]): Map<string, number> {
+  if (!snap) return new Map(prev)
+  const holders = new Map(snap.machines.map((m) => [m.id, m.holders] as const))
+  const out = new Map<string, number>()
+  for (const v of machines) {
+    if (v.inUse > 0 && (holders.get(v.did) ?? 0) === 0) out.set(v.did, prev.get(v.did) ?? snap.capturedAt)
+  }
+  return out
+}
+
+/** What endedTabsByMachine reads of a tab in the session store. */
+export interface EndedTabSession {
+  sessionType?: string
+  ptyExited?: boolean
+  neverStarted?: boolean
+  remoteDid?: string
+  sshConfig?: { host: string; port: number; username: string }
+}
+
+/** Each added machine's tabs still open in the app whose process has ended
+ *  (a link given up on ends its tab; so does a CLI that finished), by the
+ *  machine's device id. A tab that never started is not one. */
+export function endedTabsByMachine(sessions: readonly EndedTabSession[], machines: readonly RemoteMachineView[]): Map<string, number> {
+  const out = new Map<string, number>()
+  for (const s of sessions) {
+    if (s.sessionType !== 'ssh' || s.ptyExited !== true || s.neverStarted === true) continue
+    const m = sessionMachine(s, machines)
+    if (m) out.set(m.did, (out.get(m.did) ?? 0) + 1)
+  }
+  return out
+}
+
+/** This computer first, then each added machine in the Machines page's order. */
+export function helperCards(input: HelperCardsInput): HelperCardModel[] {
+  const snap = input.helpers
+  const at = snap?.capturedAt ?? 0
+  const byId = new Map((snap?.machines ?? []).map((m) => [m.id, m] as const))
+
+  // This computer.
+  const local = byId.get(HELPER_HEALTH_THIS_COMPUTER)
+  const status = input.status
+  const kind: MachineKind = status?.system?.kind ?? PLATFORM_KIND[input.platform ?? ''] ?? 'unknown'
+  const localVersion = versionText(local?.version) ?? (status?.helper.version ? reasonDataText(status.helper.version) : null)
+  const live = liveHelperState(input.helperRow, status)
+  let localState: ItemState
+  switch (live) {
+    case 'ready': localState = { tone: 'ok', word: 'healthy' }; break
+    case 'starting': localState = { tone: 'busy', word: 'starting' }; break
+    case 'failed': localState = { tone: 'needs', word: 'failed' }; break
+    case 'not-installed': localState = { tone: 'needs', word: 'not installed' }; break
+    case 'off': localState = { tone: 'off', word: 'off' }; break
+    default: localState = { tone: 'busy', word: 'reading' }
+  }
+  // The reason: the status's code and data where the status says the same;
+  // else (the row moved first) the row's own last error, as data.
+  const statusSays = status?.helper.state === live
+  const localReason = localState.tone === 'needs'
+    ? (statusSays
+      ? joinReason([
+        status?.helper.detailCode ? machineReasonText(status.helper.detailCode) : null,
+        status?.helper.detailData !== undefined ? reasonDataText(status.helper.detailData) : (!status?.helper.detailCode && status?.helper.detail ? reasonDataText(status.helper.detail) : null),
+      ])
+      : joinReason([input.helperRow?.lastError ? reasonDataText(input.helperRow.lastError.message) : null]))
+    : null
+  const cards: HelperCardModel[] = [{
+    key: HELPER_HEALTH_THIS_COMPUTER,
+    name: 'This computer',
+    kind,
+    remote: false,
+    state: localState,
+    system: [status?.system?.name ? reasonDataText(status.system.name) : KIND_NAME[kind], status?.system?.arch ? reasonDataText(status.system.arch) : null, localVersion ? `helper ${localVersion}` : null].filter((x) => !!x).join(' · '),
+    sessions: local ? local.held + (local.holders - local.answered) : 0,
+    report: figuresOf(local, at),
+    unreported: local && local.answered > 0 ? local.holders - local.answered : 0,
+    running: !!local && local.holders > 0,
+    reachable: true,
+    reason: localReason,
+    // Start is the self-test, which brings a failed helper back; with no
+    // helper program installed it can only end "Not started".
+    action: live === 'failed' ? 'start' : null,
+    lead: live === 'failed' || live === 'starting' ? 'start' : null,
+    dim: false,
+  }]
+
+  for (const v of input.machines) {
+    const m = byId.get(v.did)
+    const holders = m?.holders ?? 0
+    // When it was last known to answer: its last link, or its last Check's
+    // answer. The app's own start is no sighting of it, so never this.
+    const seen = Math.max(m?.linkedAt ?? 0, seenOf(v))
+    const noLink = snap !== null && v.reachable && v.checked && holders === 0
+    // Its tabs go through its helper and the app holds no link to any of its
+    // holders now (read once the reports are): reconnecting for a while after
+    // the latest of its last sighting, the reading's start and when the panel
+    // first read the tabs with no link, then unreachable.
+    const waiting = noLink && v.inUse > 0
+    // A tab gave up its link there (main's note; none has opened since) and
+    // no Check has answered after it, and that tab is still open here,
+    // ended: unreachable until a link opens, a Check answers or the tab is
+    // closed. A tab that is starting again (inUse) is the wait above.
+    const gaveUp = noLink && !waiting && typeof m?.lostAt === 'number' && seenOf(v) <= m.lostAt && (input.endedTabs?.get(v.did) ?? 0) > 0
+    const lost = waiting || gaveUp
+    const waitFrom = Math.max(seen, snap?.since ?? 0, input.waitingSince?.get(v.did) ?? 0)
+    const state: ItemState = !v.reachable ? { tone: 'needs', word: 'unreachable' }
+      : !v.checked ? { tone: 'needs', word: 'needs check' }
+      : waiting ? (at - waitFrom < HELPER_HEALTH_RECONNECT_MS ? { tone: 'busy', word: 'reconnecting' } : { tone: 'needs', word: 'unreachable' })
+      : gaveUp ? { tone: 'needs', word: 'unreachable' }
+      : { tone: 'ok', word: 'healthy' }
+    const reason = state.tone === 'needs'
+      ? joinReason([
+        seen > 0 ? lastCheckLine(clockText(seen)) : null,
+        // A lost link has no Check reason: the last Check passed.
+        !lost && v.lastCheckCode ? machineReasonText(v.lastCheckCode) : null,
+        !lost && v.lastCheckData !== undefined ? reasonDataText(v.lastCheckData) : null,
+      ])
+      : null
+    const version = versionText(m?.version) ?? (v.helperVersion ? reasonDataText(v.helperVersion) : null)
+    cards.push({
+      key: v.did,
+      name: machineName(v),
+      kind: v.kind,
+      remote: true,
+      state,
+      system: [reasonDataText(v.os), reasonDataText(v.arch), version ? `helper ${version}` : null].filter((x) => !!x).join(' · '),
+      sessions: m && holders > 0 ? m.held + (holders - m.answered) : Math.max(0, v.inUse),
+      report: figuresOf(m, at),
+      unreported: m && m.answered > 0 ? holders - m.answered : 0,
+      running: holders > 0,
+      reachable: v.reachable,
+      reason,
+      action: state.tone === 'needs' ? 'reconnect' : null,
+      lead: state.tone === 'needs' || state.word === 'reconnecting' ? 'reconnect' : null,
+      dim: state.word === 'unreachable',
+    })
+  }
+  return cards
+}
+
+// ── The history chart ──────────────────────────────────────────────────────
+
+/** The chart's drawing box, and how many samples it holds (a half hour, one a minute). */
+export const SPARK_W = 120
+export const SPARK_H = 16
+export const SPARK_SLOTS = 30
+
+/** A half hour of samples as two paths in a 120 by 16 box: the line through
+ *  each run of samples, and the area under it. The newest is at the right
+ *  edge, each sample a minute left of the next; a missing sample breaks the
+ *  line. The highest sample reaches near the top. */
+export function sparkPaths(values: ReadonlyArray<number | null>): { line: string; area: string } {
+  const list = values.slice(-SPARK_SLOTS)
+  const max = Math.max(0, ...list.filter((v): v is number => typeof v === 'number'))
+  const step = SPARK_W / (SPARK_SLOTS - 1)
+  const x = (i: number) => SPARK_W - (list.length - 1 - i) * step
+  const y = (v: number) => (SPARK_H - 1) - (max > 0 ? (v / max) * (SPARK_H - 3) : 0)
+  const f = (n: number) => String(Math.round(n * 10) / 10)
+  let line = ''
+  let area = ''
+  let run: Array<[number, number]> = []
+  const close = () => {
+    if (run.length === 0) return
+    line += run.map(([px, py], j) => `${j === 0 ? 'M' : 'L'}${f(px)} ${f(py)}`).join('')
+    area += `M${f(run[0][0])} ${SPARK_H}${run.map(([px, py]) => `L${f(px)} ${f(py)}`).join('')}L${f(run[run.length - 1][0])} ${SPARK_H}Z`
+    run = []
+  }
+  list.forEach((v, i) => {
+    if (typeof v === 'number') run.push([x(i), y(v)])
+    else close()
+  })
+  close()
+  return { line, area }
+}
+
+// ── The event log ──────────────────────────────────────────────────────────
+
+export interface LogLine {
+  ts: number
+  /** The item it belongs to: 'svc:<id>' or 'helper:<machine>'. */
+  item: string
+  level: 'info' | 'warn' | 'error'
+  code: string
+  message: string
+}
+
+/** The item key of a service and of a machine's helper. */
+export const serviceKey = (id: string) => `svc:${id}`
+export const helperKey = (machine: string) => `helper:${machine}`
+
+function heldText(n: number): string {
+  return n === 1 ? '1 session held' : `${n} sessions held`
+}
+
+/** The registry's log and the helpers' events as one list, newest first. A
+ *  helper event names its machine by the card's own name; one whose machine
+ *  has no card is left out. The Session helper row's lines belong to This
+ *  computer's card. */
+export function logLines(log: readonly ServiceLogEntry[], events: readonly HelperHealthEvent[], names: ReadonlyMap<string, string>): LogLine[] {
+  const out: LogLine[] = []
+  for (const e of log) {
+    out.push({
+      ts: e.ts,
+      item: e.serviceId === SERVICE_ID.helper ? helperKey(HELPER_HEALTH_THIS_COMPUTER) : serviceKey(e.serviceId),
+      level: e.level === 'warn' || e.level === 'error' ? e.level : 'info',
+      code: reasonDataText(e.code),
+      message: reasonDataText(e.message),
+    })
+  }
+  for (const e of events) {
+    const name = names.get(e.machine)
+    if (!name) continue
+    const message = e.kind === 'first-report' ? `${name}: first report, ${heldText(e.held)}`
+      : e.kind === 'report-back' ? `${name}: report back, ${heldText(e.held)}`
+      : `${name}: no report`
+    out.push({ ts: e.ts, item: helperKey(e.machine), level: e.kind === 'no-report' ? 'warn' : 'info', code: 'helper-report', message })
+  }
+  return out.sort((a, b) => b.ts - a.ts)
+}
