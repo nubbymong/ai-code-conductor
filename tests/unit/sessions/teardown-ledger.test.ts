@@ -13,8 +13,10 @@
  * A fact the reader cannot answer fails: a keyed fact (a process, a lease, a
  * conversation) asked with no key, a missing list or an empty one, answers null,
  * and a tab that cannot hold such a fact says why (Keys.cannot). Five facts are
- * checked against the public answers too, and the PTY integrity count's reset or
- * end.
+ * checked against an independent signal: isSessionWritable,
+ * isSessionLiveOrStarting and getActivePtySessionIds against the PTY map, the
+ * registry's live mark against the calls that set it, and the PTY integrity
+ * count's reset or end.
  *
  * Tab kinds (11): this computer through node-pty (terminal, Claude Code, the
  * second provider), the same three through the session helper on this
@@ -58,6 +60,8 @@ const h = vi.hoisted(() => {
     tabCalls: [] as string[],
     execs: [] as string[],
     otherChildren: [] as string[],
+    /** The registry's live mark as its callers set it, id to alive (an independent signal for the live fact). */
+    marks: new Map<string, boolean>(),
     make: (file: string, args: string[]): StandIn => {
       const dataCbs: Array<(d: string) => void> = []
       const exitCbs: Array<(e: { exitCode: number }) => void> = []
@@ -210,13 +214,14 @@ vi.mock('../../../src/main/sessions/launch-bindings', async (importOriginal) => 
   }
   return wrapped
 })
-// The registry is real (the live mark and the meta entry are read as state); its two releases are recorded too.
+// The registry is real (the live mark and the meta entry are read as state); its calls are recorded too (the journal, and the live mark's own).
 vi.mock('../../../src/main/session-registry', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/main/session-registry')>()
   return {
     ...real,
     clearSessionMeta: (id: string) => { h.journal.push('clearSessionMeta'); return real.clearSessionMeta(id) },
-    markPtySessionGone: (id: string) => { h.journal.push('markPtySessionGone'); return real.markPtySessionGone(id) },
+    markPtySessionAlive: (id: string) => { h.marks.set(id, true); return real.markPtySessionAlive(id) },
+    markPtySessionGone: (id: string) => { h.journal.push('markPtySessionGone'); h.marks.set(id, false); return real.markPtySessionGone(id) },
   }
 })
 // T1's two calls a sweep must never make, recorded (P7 leave-alone rows).
@@ -233,7 +238,6 @@ const pm = await import('../../../src/main/pty-manager')
 const { spawnPty, killAllPty, gracefulExitAllPty, beginSpawnPreparation, writePty, getSshFlow, isSessionWritable, isSessionLiveOrStarting, getActivePtySessionIds } = pm
 const { sessionStoresForTest, sessionRunForTest, lifecycleCore, SESSION_STORE_NAMES } = await import('../../../src/main/sessions/launch-bindings')
 type Fact = keyof typeof SESSION_STORE_NAMES
-const { isPtySessionLive } = await import('../../../src/main/session-registry')
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
 const { setSessionHelper } = await import('../../../src/main/session-helper/manager')
 const { composeProviders } = await import('../../../src/main/providers/compose')
@@ -350,11 +354,11 @@ function snap(id: string, keys: Keys): Snap {
     s[f] = raw[f]
     if (raw[f]) seenHeld.add(f)
   }
-  // The public answers agree with the stores they read.
+  // The public answers agree with the stores they read, and the live mark with the calls that set it.
   expect(isSessionWritable(id), 'isSessionWritable').toBe(s.ptySessions)
   expect(isSessionLiveOrStarting(id), 'isSessionLiveOrStarting').toBe(s.ptySessions === true || s.refreshWaitSpawns === true)
   expect(getActivePtySessionIds().includes(id), 'getActivePtySessionIds').toBe(s.ptySessions)
-  expect(isPtySessionLive(id), 'isPtySessionLive').toBe(s.livePtySessions)
+  expect(h.marks.get(id) === true, 'the live mark against the calls that set it (the reader answers isPtySessionLive)').toBe(s.livePtySessions)
   return s
 }
 
