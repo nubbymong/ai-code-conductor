@@ -49,7 +49,9 @@ What each row does, on the tab's machine (local and remote tabs alike):
   press goes the switch's own route, "Not read" as the hover;
 - the switch refuses it (inactive, needs attention), or its folder there is the app's on
   another computer or carries an earlier install's mark: drawn, nothing to press, one reason
-  line as the hover ("Used by the app on another computer" for both folder cases: no Adopt).
+  line as the hover (D54's "Used by the app on another computer" for a folder known to be the
+  app's on another computer; "Used by another install" for one that carries an earlier install's
+  mark, which the review round changed from the first build's single line: no Adopt either way).
 
 From the not-signed-in notice the dialog keeps the notice's answers: the notice's own account
 keeps Sign in (the tab then waits for that sign-in tab and starts or switches as before, and
@@ -68,7 +70,8 @@ made up; each case draws as the Accounts page does:
 | Sign-ins here not read yet | Rows a press switches as before ("Not read"); no Sign in until the read answers |
 | Machine not read (no read, or one that failed) | Every account drawn, "Not read" as the hover, no Sign in; the menu has only "Other accounts..." |
 
-Rounds: one build round (this lane). No review round yet.
+Rounds: one build round, then one review fix round (CONTEXT.d/2026-12-09-b33-l8-switch-account-fix-round.md,
+which changes the In use, Sign in, reason line and carry question's dot points below).
 
 Runs (local, on this tip's code): typecheck exit 0. Every touched test and every test that
 imports a changed file (21 files, 652 tests) green, with the provider-name ratchet; the WP1
@@ -90,13 +93,13 @@ Open points:
   50; the pill and the page's dot would disagree there, so the app's rule stands unless the
   owner says otherwise.
 - In use is the page's merge. A tab on another machine counts for its account once the app's
-  session record names it (as on the page); the kept sessions of each machine, which the page
-  also reads, are not read for a right-click (one exec per machine).
+  session record names it (as on the page); the sessions kept on each machine count from what
+  the page last read of them (the fix round), so only once the page has been shown this run.
 - The dialog stays over the sign-in tab it opened, as the mockup draws it (the row reads Signing
   in); Close reaches that tab. A click on the backdrop does not close it (the app's dialogs
   never close on a click).
-- The carry question's dot is drawn for a Claude Code profile it can name uniquely; otherwise the
-  title names the account without a dot.
+- The carry question's dot is looked up by the account's id (the fix round); only the default
+  account, which has no profile, is named without a dot.
 - No IPC, preload or main file is touched: no ADR-009 note.
 
 beta.33 surface lines (for the release sweep, not added here):
