@@ -1,0 +1,350 @@
+// Performance harness: the beta.33 probes' arithmetic (scripts/perf, see README.md, "The beta.33
+// probes").
+//
+// Pure functions: what the counters (lib/page-probes.cjs), the Services PTY block, the browser's
+// tracing and the process-start trace recorded in, rates and tables out. Nothing here reads the
+// disk, so the unit suite runs it on any machine (tests/unit/scripts/perf-probes.test.ts).
+'use strict'
+
+const KB = 1024
+
+const finite = (v) => typeof v === 'number' && Number.isFinite(v)
+/** b - a for a counter, or null when either is missing or it went back (the page was reloaded,
+ *  so its counters began again). */
+function grew(a, b) {
+  if (!finite(a) || !finite(b) || b < a) return null
+  return b - a
+}
+const per = (count, seconds) => (count === null || !(seconds > 0) ? null : count / seconds)
+const meanOf = (values) => { const v = values.filter(finite); return v.length ? v.reduce((x, y) => x + y, 0) / v.length : null }
+
+/** The median of the finite values (the mean of the middle two of an even count), null with none. */
+function median(values) {
+  const v = (values || []).filter(finite).sort((a, b) => a - b)
+  if (!v.length) return null
+  const m = Math.floor(v.length / 2)
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2
+}
+
+/**
+ * The preload bridge's streams between two readings of the page's counters (readPageProbes):
+ * Services health pushes a minute, their mean size as JSON (KB) and KB a minute; status-line
+ * updates a second, in all and per session that sent one; terminal data calls and KB a second per
+ * session, the mean over the sessions counted at both ends. Null when either reading has no
+ * bridge, when the two are from different installs, or when no time passed.
+ */
+function bridgeRates(a, b) {
+  const A = a && a.bridge
+  const B = b && b.bridge
+  if (!A || !B || A.installedAt !== B.installedAt) return null
+  const seconds = (b.t - a.t) / 1000
+  if (!(seconds > 0)) return null
+  const pushes = grew(A.health.n, B.health.n)
+  const chars = grew(A.health.chars, B.health.chars)
+  const updates = grew(A.status.n, B.status.n)
+  const statusSessions = Object.keys(B.status.bySession || {}).filter((id) => id !== '?' && grew((A.status.bySession || {})[id] || 0, B.status.bySession[id]) > 0)
+  const sessions = Object.keys(B.data || {}).filter((id) => A.data && A.data[id])
+  const perSession = {}
+  for (const id of sessions) {
+    perSession[id] = { callsPerSec: per(grew(A.data[id].n, B.data[id].n), seconds), kbPerSec: per(grew(A.data[id].chars, B.data[id].chars), seconds * KB) }
+  }
+  return {
+    seconds,
+    servicesPushesPerMin: per(pushes, seconds / 60),
+    servicesKbPerPush: pushes > 0 && chars !== null ? chars / pushes / KB : null,
+    servicesKbPerMin: per(chars, (seconds / 60) * KB),
+    servicesMaxKb: finite(B.health.max) ? B.health.max / KB : null,
+    statusPerSec: per(updates, seconds),
+    statusSessions: statusSessions.length,
+    statusPerSessionPerSec: statusSessions.length && updates !== null ? updates / seconds / statusSessions.length : null,
+    dataSessions: sessions.length,
+    dataCallsPerSessionPerSec: meanOf(sessions.map((id) => perSession[id].callsPerSec)),
+    dataKbPerSessionPerSec: meanOf(sessions.map((id) => perSession[id].kbPerSec)),
+    perSession,
+  }
+}
+
+/**
+ * Main's PTY chunks between two readings of the Services PTY block (its `sessions`: sessionId,
+ * chunksFromPty, bytesFromPty), `seconds` apart: per session chunks and KB a second, and the mean
+ * over the sessions in both readings whose counts did not go back. Null with no such session.
+ */
+function mainChunkRates(ptyA, ptyB, seconds) {
+  if (!Array.isArray(ptyA) || !Array.isArray(ptyB) || !(seconds > 0)) return null
+  const before = new Map(ptyA.map((s) => [s && s.sessionId, s]))
+  const perSession = {}
+  for (const s of ptyB) {
+    const p = s && before.get(s.sessionId)
+    if (!p) continue
+    const chunks = grew(p.chunksFromPty, s.chunksFromPty)
+    if (chunks === null) continue
+    perSession[s.sessionId] = { chunksPerSec: chunks / seconds, kbPerSec: per(grew(p.bytesFromPty, s.bytesFromPty), seconds * KB) }
+  }
+  const ids = Object.keys(perSession)
+  if (!ids.length) return null
+  return {
+    sessions: ids.length,
+    chunksPerSessionPerSec: meanOf(ids.map((id) => perSession[id].chunksPerSec)),
+    kbPerSessionPerSec: meanOf(ids.map((id) => perSession[id].kbPerSec)),
+    perSession,
+  }
+}
+
+/** Renderer data calls per main chunk, over the sessions both counted (1 when every chunk main
+ *  read reached the renderer as one call). Null with none in common or no chunk. */
+function callsPerChunk(bridge, main) {
+  if (!bridge || !main) return null
+  let calls = 0
+  let chunks = 0
+  for (const [id, m] of Object.entries(main.perSession || {})) {
+    const r = (bridge.perSession || {})[id]
+    if (!r || !finite(r.callsPerSec) || !finite(m.chunksPerSec)) continue
+    calls += r.callsPerSec
+    chunks += m.chunksPerSec
+  }
+  return chunks > 0 ? calls / chunks : null
+}
+
+/** React between two readings of its counters: commits and fibers rendered a second, fibers per
+ *  commit, fibers mounted a second. Null when either reading has none or they went back. */
+function reactRates(a, b) {
+  const A = a && a.react
+  const B = b && b.react
+  if (!A || !B) return null
+  const seconds = (b.t - a.t) / 1000
+  const commits = grew(A.commits, B.commits)
+  const fibers = grew(A.fibers, B.fibers)
+  if (!(seconds > 0) || commits === null || fibers === null) return null
+  return {
+    commitsPerSec: commits / seconds,
+    fibersPerSec: fibers / seconds,
+    fibersPerCommit: commits > 0 ? fibers / commits : null,
+    mountsPerSec: per(grew(A.mounts, B.mounts), seconds),
+    walkErrors: grew(A.errors, B.errors),
+  }
+}
+
+/** Main's .claude.json reads between two snapshots whose `probe` is readMainProbe's: reads a
+ *  minute, KB and ms (the read alone) per read. Null without both, or across a reinstall. */
+function identityReadRates(a, b) {
+  const A = a && a.probe
+  const B = b && b.probe
+  if (!A || !B || A.installedAt !== B.installedAt) return null
+  const seconds = (b.t - a.t) / 1000
+  const reads = grew(A.claudeJson.reads, B.claudeJson.reads)
+  if (!(seconds > 0) || reads === null) return null
+  return {
+    readsPerMin: reads / (seconds / 60),
+    kbPerRead: reads > 0 ? grew(A.claudeJson.bytes, B.claudeJson.bytes) / reads / KB : null,
+    msPerRead: reads > 0 ? grew(A.claudeJson.ms, B.claudeJson.ms) / reads : null,
+    reads,
+  }
+}
+
+/** The frames a renderer drew in a trace (Chromium's JSON trace: an array, or { traceEvents }):
+ *  DrawFrame, BeginFrame and Commit events of process `pid`, as window-motion.spec.ts counts them. */
+function countFrames(trace, pid) {
+  const events = Array.isArray(trace) ? trace : (trace && trace.traceEvents) || []
+  const count = (name) => events.filter((e) => e && e.name === name && e.pid === pid).length
+  return { drawn: count('DrawFrame'), begun: count('BeginFrame'), committed: count('Commit') }
+}
+
+/** A process-start trace (watch-starts.ps1, JSON lines: a header, then { kind: 'start', t, pid,
+ *  ppid, name }); a byte order mark and lines that are not JSON are skipped. */
+function parseStartTrace(text) {
+  const out = { header: null, starts: [] }
+  for (const line of String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    if (!line.trim()) continue
+    let o
+    try { o = JSON.parse(line) } catch { continue }
+    if (o && o.kind === 'header') out.header = o
+    else if (o && o.kind === 'start' && finite(Number(o.pid))) out.starts.push({ t: Number(o.t), pid: Number(o.pid), ppid: Number(o.ppid), name: String(o.name || '') })
+  }
+  out.starts.sort((x, y) => x.t - y.t)
+  return out
+}
+
+/** The processes the app started in [from, to]: those whose parent is the app's main process or
+ *  one of them, taken in start order. By name, with their count. */
+function appChildren(starts, mainPid, from = -Infinity, to = Infinity) {
+  const tree = new Set([mainPid])
+  const names = {}
+  let total = 0
+  for (const s of starts || []) {
+    if (!(s.t >= from && s.t <= to) || !tree.has(s.ppid) || s.pid === mainPid) continue
+    tree.add(s.pid)
+    total++
+    const n = s.name.toLowerCase()
+    names[n] = (names[n] || 0) + 1
+  }
+  return { total, names }
+}
+
+/**
+ * One cold start: the time from the app's process start to its window shown, and what it started
+ * in its first `windowMs`. `shown` is main-inspector's poll ({ firstVisible: { now, up },
+ * lastHidden: { now, up } | null }); the start is the process-start trace's own record of the app's
+ * main process when it has one (wall clock), else main's uptime at the first visible poll. The
+ * resolution is the gap between the last poll that found no window shown and the first that did
+ * (null when the first poll already found it: then the time is an upper bound).
+ */
+function startFigures({ mainPid, launchedAt, trace, shown, windowMs = 20000 }) {
+  const starts = (trace && trace.starts) || []
+  const own = starts.find((s) => s.pid === mainPid)
+  const from = own ? own.t : launchedAt
+  const kids = appChildren(starts, mainPid, from, from + windowMs)
+  const first = shown && shown.firstVisible
+  const last = shown && shown.lastHidden
+  let shownMs = null
+  let source = null
+  if (first && own && finite(first.now)) { shownMs = first.now - own.t; source = 'trace' } else if (first && finite(first.up)) { shownMs = first.up; source = 'uptime' }
+  return {
+    shownMs,
+    source,
+    resolutionMs: first && last && finite(first.now) && finite(last.now) ? first.now - last.now : null,
+    regSpawns: kids.names['reg.exe'] || 0,
+    children: kids.total,
+    childNames: kids.names,
+    traceSource: trace && trace.header ? trace.header.source || null : null,
+  }
+}
+
+/** The starts together: median time to the window shown, median reg.exe spawns, and each start. */
+function startSummary(figures) {
+  const ok = (figures || []).filter(Boolean)
+  return {
+    starts: ok.length,
+    shownMsMedian: median(ok.map((f) => f.shownMs)),
+    regSpawnsMedian: median(ok.map((f) => f.regSpawns)),
+    childrenMedian: median(ok.map((f) => f.children)),
+    each: ok,
+  }
+}
+
+/**
+ * The figures the probes add up to for one window, as one flat object of named numbers (null
+ * where the window has no reading). w: a window record (run-matrix.cjs window-<tag>.json); extra:
+ * what the report has already worked out for it (cpu: { main, renderer, gpu, app } in % of one
+ * core, rendererPrivateMb, perf: perfMetricsDelta, profile: { mainBusyPct, mainJsMsPerSec,
+ * byServiceMsPerSec, functionsMsPerSec }).
+ */
+function windowFigures(w, extra = {}) {
+  const r = w && w.renderer
+  const start = r && r.start
+  const end = r && r.end
+  const seconds = start && end ? (end.t - start.t) / 1000 : null
+  const bridge = start && end ? bridgeRates(start.probes, end.probes) : null
+  const pty = (x) => (x && x.page && x.page.pty) || null
+  const main = mainChunkRates(pty(start), pty(end), seconds)
+  const react = start && end ? reactRates(start.probes, end.probes) : null
+  const ident = identityReadRates(w && w.mainStart, w && w.mainEnd)
+  const perf = extra.perf || null
+  const cpu = extra.cpu || {}
+  const prof = extra.profile || {}
+  const fn = prof.functionsMsPerSec || {}
+  const svc = prof.byServiceMsPerSec || {}
+  const pick = (o, k) => (o && finite(o[k]) ? o[k] : null)
+  return {
+    servicesPushesPerMin: pick(bridge, 'servicesPushesPerMin'),
+    servicesKbPerPush: pick(bridge, 'servicesKbPerPush'),
+    servicesKbPerMin: pick(bridge, 'servicesKbPerMin'),
+    statusPerSec: pick(bridge, 'statusPerSec'),
+    statusPerSessionPerSec: pick(bridge, 'statusPerSessionPerSec'),
+    dataCallsPerSessionPerSec: pick(bridge, 'dataCallsPerSessionPerSec'),
+    dataKbPerSessionPerSec: pick(bridge, 'dataKbPerSessionPerSec'),
+    mainChunksPerSessionPerSec: pick(main, 'chunksPerSessionPerSec'),
+    callsPerChunk: callsPerChunk(bridge, main),
+    reactCommitsPerSec: pick(react, 'commitsPerSec'),
+    reactFibersPerSec: pick(react, 'fibersPerSec'),
+    reactFibersPerCommit: pick(react, 'fibersPerCommit'),
+    scriptMsPerSec: perf && finite(perf.scriptBusyPct) ? perf.scriptBusyPct * 10 : null,
+    taskMsPerSec: perf && finite(perf.taskBusyPct) ? perf.taskBusyPct * 10 : null,
+    recalcStylesPerSec: pick(perf, 'recalcStylesPerSec'),
+    layoutsPerSec: pick(perf, 'layoutsPerSec'),
+    heapMb: pick(perf, 'heapMb'),
+    appCpu: pick(cpu, 'app'),
+    mainCpu: pick(cpu, 'main'),
+    rendererCpu: pick(cpu, 'renderer'),
+    gpuCpu: pick(cpu, 'gpu'),
+    rendererPrivateMb: finite(extra.rendererPrivateMb) ? extra.rendererPrivateMb : null,
+    mainJsMsPerSec: pick(prof, 'mainJsMsPerSec'),
+    mainCpuOutsideJs: finite(cpu.main) && finite(prof.mainBusyPct) ? cpu.main - prof.mainBusyPct : null,
+    identityPollMsPerSec: pick(svc, 'identity-poll'),
+    outputPathMsPerSec: pick(svc, 'pty-output'),
+    statuslineMsPerSec: pick(svc, 'statusline'),
+    servicesPublishMsPerSec: pick(fn, 'pushDiagnostics'),
+    identityParseMsPerSec: pick(fn, 'readEmailFromFile'),
+    identityReadsPerMin: pick(ident, 'readsPerMin'),
+    identityMsPerRead: pick(ident, 'msPerRead'),
+    identityKbPerRead: pick(ident, 'kbPerRead'),
+    framesIn5s: w && w.frames && finite(w.frames.drawn) ? w.frames.drawn : null,
+  }
+}
+
+/** The figures, in table order: key, label and decimals. Lower is better for every one of them
+ *  (callsPerChunk aside: it says how main's output reaches the renderer). */
+const FIGURES = Object.freeze([
+  ['appCpu', 'App CPU, % of one core (cycles)', 2],
+  ['mainCpu', 'Main process CPU %', 2],
+  ['rendererCpu', 'Renderer CPU %', 2],
+  ['gpuCpu', 'GPU process CPU %', 2],
+  ['framesIn5s', 'Frames drawn in 5 s (tracing)', 0],
+  ['mainJsMsPerSec', 'Main JS thread ms per second (CPU profile)', 1],
+  ['mainCpuOutsideJs', 'Main CPU outside its JS thread, % of one core', 2],
+  ['identityPollMsPerSec', 'Main: account identity poll, ms per second', 2],
+  ['identityParseMsPerSec', 'Main: readEmailFromFile (read + parse), ms per second', 2],
+  ['identityReadsPerMin', 'Main: .claude.json reads per minute', 1],
+  ['identityMsPerRead', 'Main: ms per .claude.json read (the read alone)', 2],
+  ['identityKbPerRead', 'Main: KB per .claude.json read', 0],
+  ['servicesPublishMsPerSec', 'Main: Services publish (pushDiagnostics), ms per second', 2],
+  ['outputPathMsPerSec', 'Main: terminal output path, ms per second', 2],
+  ['statuslineMsPerSec', 'Main: status line, ms per second', 2],
+  ['servicesPushesPerMin', 'Services pushes per minute (renderer)', 1],
+  ['servicesKbPerPush', 'Services push size, KB of JSON', 1],
+  ['servicesKbPerMin', 'Services KB per minute', 0],
+  ['statusPerSec', 'Status-line updates per second (all sessions)', 2],
+  ['statusPerSessionPerSec', 'Status-line updates per second per session', 2],
+  ['mainChunksPerSessionPerSec', 'PTY chunks per session per second (main)', 1],
+  ['dataCallsPerSessionPerSec', 'Terminal data calls per session per second (renderer)', 1],
+  ['dataKbPerSessionPerSec', 'Terminal data KB per session per second (renderer)', 2],
+  ['callsPerChunk', 'Renderer data calls per main PTY chunk', 2],
+  ['reactCommitsPerSec', 'React commits per second', 1],
+  ['reactFibersPerSec', 'React fibers rendered per second', 0],
+  ['reactFibersPerCommit', 'React fibers rendered per commit', 1],
+  ['scriptMsPerSec', 'Renderer script ms per second (ScriptDuration)', 1],
+  ['taskMsPerSec', 'Renderer task ms per second (TaskDuration)', 1],
+  ['recalcStylesPerSec', 'Style recalculations per second (RecalcStyleCount)', 1],
+  ['layoutsPerSec', 'Layouts per second (LayoutCount)', 1],
+  ['heapMb', 'Renderer JS heap, MB', 0],
+  ['rendererPrivateMb', 'Renderer private MB', 0],
+])
+
+/** before -> after as a change: the difference and the percent of before (null where either is
+ *  missing; no percent from a zero). */
+function change(before, after) {
+  if (!finite(before) || !finite(after)) return { diff: null, pct: null }
+  return { diff: after - before, pct: before !== 0 ? ((after - before) / Math.abs(before)) * 100 : null }
+}
+
+/**
+ * The before and after builds side by side: for each window tag both have (in the before's
+ * order), each figure either one has, as { tag, key, label, digits, before, after, diff, pct }.
+ * before and after: [{ tag, figures }]. Tags only one build has are listed apart.
+ */
+function compareRows(before, after) {
+  const A = new Map((before || []).map((c) => [c.tag, c.figures || {}]))
+  const B = new Map((after || []).map((c) => [c.tag, c.figures || {}]))
+  const tags = [...A.keys()].filter((t) => B.has(t))
+  const rows = []
+  for (const tag of tags) {
+    for (const [key, label, digits] of FIGURES) {
+      const b = A.get(tag)[key]
+      const a = B.get(tag)[key]
+      if (!finite(b) && !finite(a)) continue
+      rows.push({ tag, key, label, digits, before: finite(b) ? b : null, after: finite(a) ? a : null, ...change(b, a) })
+    }
+  }
+  return { rows, onlyBefore: [...A.keys()].filter((t) => !B.has(t)), onlyAfter: [...B.keys()].filter((t) => !A.has(t)) }
+}
+
+module.exports = { KB, grew, median, bridgeRates, mainChunkRates, callsPerChunk, reactRates, identityReadRates, countFrames, parseStartTrace, appChildren, startFigures, startSummary, windowFigures, FIGURES, change, compareRows }

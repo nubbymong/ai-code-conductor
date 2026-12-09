@@ -6,13 +6,18 @@
 // Reads only, except what a run needs: the reduced-motion A/B sets an emulated media feature for its
 // middle part and clears it after (CDP drops it anyway when the session detaches), `resume` presses the start-up prompt's Resume
 // button and `open` clicks each session card once, as a person would (a resumed tab starts its
-// terminal only when it is first opened).
+// terminal only when it is first opened). The beta.33 probes (README.md, "The beta.33 probes") add
+// counters to the page (lib/page-probes.cjs): `hook` reloads the page once, before Resume, with a
+// stand-in for the React DevTools hook registered to run first, and `bridge` adds a listener to each
+// preload stream it counts. A window may emulate the page's focus for its own session.
 //
 //   node cdp-sample.cjs window <seconds> <out.json>     Performance.getMetrics over one held session, plus the Services rows
 //   node cdp-sample.cjs profile <seconds> <out.cpuprofile>
 //   node cdp-sample.cjs ab <seconds> <out.json>         the same window three times: as is, prefers-reduced-motion: reduce, as is
 //   node cdp-sample.cjs resume [timeoutSec]             press Resume on the "Resume previous sessions?" prompt
 //   node cdp-sample.cjs open <n>                        open every resumed session once; wait for n terminals
+//   node cdp-sample.cjs hook                            the React hook stand-in, then a reload (before Resume)
+//   node cdp-sample.cjs bridge                          count the preload streams for every running session
 //   env CCC_STAGE_ROOT (the staging root the app was started on), CCC_PERF_PORT (default 9333)
 //
 // Run on its own, it first checks that the port is held by the app launch.js started on the staging
@@ -22,6 +27,7 @@
 const fs = require('fs')
 const http = require('http')
 const path = require('path')
+const PP = require('./lib/page-probes.cjs')
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -110,16 +116,24 @@ async function evaluate(cdp, expression) {
   return r.result ? r.result.value : undefined
 }
 
-/** The Services rows (pid, state, counts, the measured block) and what the window shows. */
+/** The Services rows (pid, state, counts, the measured block), main's PTY counts per session (the
+ *  snapshot's pty block), and what the window shows: terminals, the Running tab, visibility, focus and
+ *  the motion mark the page sets when hidden or unfocused (lib/windowMotion.ts). */
 const PAGE_STATE = `(async () => {
   let services = null
+  let pty = null
   try {
     const snap = await window.electronAPI.serviceHealth.get()
     services = (snap && snap.services || []).map((s) => ({ id: s.id, host: s.host, state: s.state, pid: s.pid, eventsTotal: s.eventsTotal, throughputPerSec: s.throughputPerSec, restartCount: s.restartCount, mainLoopStallsLastMin: s.mainLoopStallsLastMin, childLoopStallsLastMin: s.childLoopStallsLastMin, measured: s.measured || null, heldSessions: s.heldSessions }))
+    pty = snap && snap.pty && Array.isArray(snap.pty.sessions) ? snap.pty.sessions.map((p) => ({ sessionId: p.sessionId, bytesFromPty: p.bytesFromPty, chunksFromPty: p.chunksFromPty })) : null
   } catch (e) { services = { error: String(e && e.message || e) } }
   const running = document.querySelector('[data-testid="panel-tab-running"]')
-  return { services, terminals: document.querySelectorAll('.xterm').length, runningTab: running ? running.innerText.replace(/\\s+/g, ' ').trim() : null, visibility: document.visibilityState }
+  return { services, pty, terminals: document.querySelectorAll('.xterm').length, runningTab: running ? running.innerText.replace(/\\s+/g, ' ').trim() : null, visibility: document.visibilityState, focus: document.hasFocus(), motion: document.documentElement.getAttribute('data-window-motion') }
 })()`
+
+/** The beta.33 probes' counters in the page now (lib/page-probes.cjs readPageProbes; null parts
+ *  where they are not installed). */
+const READ_PROBES = PP.call(PP.readPageProbes, ['window'])
 
 async function pageState(cdp) { return evaluate(cdp, PAGE_STATE) }
 
@@ -127,17 +141,57 @@ async function pageState(cdp) { return evaluate(cdp, PAGE_STATE) }
  * One measured window on one held session: Performance.getMetrics at its
  * start and end (the renderer counts task time only while a session has the
  * Performance domain on, so both readings must come from the same session),
- * and the Services rows at both ends.
+ * the probes' counters and the Services rows at both ends. emulateFocus: the
+ * page takes itself to be focused for the window (this session only; a
+ * session-0 window never has the input focus).
  */
-async function measureWindow(seconds, p = port()) {
+async function measureWindow(seconds, p = port(), { emulateFocus = false } = {}) {
   return withPage(async (cdp) => {
+    if (emulateFocus) await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
     await cdp.send('Performance.enable', { timeDomain: 'timeTicks' })
-    const start = { t: Date.now(), metrics: (await cdp.send('Performance.getMetrics')).metrics, page: await pageState(cdp) }
+    const read = async () => ({ t: Date.now(), metrics: (await cdp.send('Performance.getMetrics')).metrics, probes: await evaluate(cdp, READ_PROBES).catch(() => null), page: await pageState(cdp) })
+    const start = await read()
     await sleep(seconds * 1000)
-    const end = { t: Date.now(), metrics: (await cdp.send('Performance.getMetrics')).metrics, page: await pageState(cdp) }
+    const end = await read()
     await cdp.send('Performance.disable').catch(() => {})
-    return { kind: 'renderer-window', seconds, start, end }
+    if (emulateFocus) await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: false }).catch(() => {})
+    return { kind: 'renderer-window', seconds, emulateFocus, start, end }
   }, p)
+}
+
+/**
+ * The React hook stand-in (lib/page-probes.cjs installReactProbe), registered to run before the
+ * page's own scripts, then the page reloaded once so React finds it as it starts. Done before
+ * Resume, while no session runs: the reloaded page shows the Resume prompt again. Returns whether
+ * the page loaded again and what the stand-in has counted (null when it is not there).
+ */
+async function installReactHook(timeoutSec = 60, p = port()) {
+  return withPage(async (cdp) => {
+    await cdp.send('Page.enable')
+    await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: PP.call(PP.installReactProbe, ['window']) })
+    const loaded = new Promise((resolve) => { cdp.on('Page.loadEventFired', () => resolve(true)); setTimeout(() => resolve(false), timeoutSec * 1000) })
+    await cdp.send('Page.reload', { ignoreCache: false })
+    const reloaded = await loaded
+    // React injects its renderer into the hook as it starts, and commits once it has rendered.
+    let react = null
+    for (let i = 0; i < 20; i++) {
+      react = await evaluate(cdp, 'window.__cccReact ? { ...window.__cccReact } : null').catch(() => null)
+      if (react && react.renderers > 0 && react.commits > 0) break
+      await sleep(500)
+    }
+    await cdp.send('Page.disable').catch(() => {})
+    return { reloaded, react }
+  }, p)
+}
+
+/** The bridge counters (lib/page-probes.cjs installBridgeProbe) for every session main's PTY block
+ *  lists now; again later adds the sessions it has not seen. */
+async function installBridge(p = port()) {
+  return withPage((cdp) => evaluate(cdp, `(async () => {
+    let ids = []
+    try { const s = await window.electronAPI.serviceHealth.get(); ids = ((s && s.pty && s.pty.sessions) || []).map((x) => x.sessionId) } catch {}
+    return ${PP.call(PP.installBridgeProbe, ['window', 'ids'])}
+  })()`), p)
 }
 
 /** A sampling CPU profile of the app window's renderer (1 ms interval). */
@@ -242,7 +296,7 @@ async function openAllSessions(expected, { stepMs = 1200, timeoutSec = 180 } = {
 /** The page's state now (a short connection). */
 async function state(p = port()) { return withPage((cdp) => pageState(cdp), p) }
 
-module.exports = { Cdp, getJson, appPage, evaluate, measureWindow, profile, reducedMotionAB, resume, openAllSessions, state, sleep }
+module.exports = { Cdp, getJson, appPage, evaluate, measureWindow, profile, reducedMotionAB, resume, openAllSessions, state, installReactHook, installBridge, sleep }
 
 if (require.main === module) {
   const [cmd, a1, a2] = process.argv.slice(2)
@@ -263,7 +317,9 @@ if (require.main === module) {
     resume: async () => console.log(JSON.stringify(await resume(Number(a1) || 90))),
     open: async () => console.log(JSON.stringify(await openAllSessions(Number(a1) || 1))),
     state: async () => console.log(JSON.stringify(await state(), null, 1)),
+    hook: async () => console.log(JSON.stringify(await installReactHook())),
+    bridge: async () => console.log(JSON.stringify(await installBridge())),
   }[cmd]
-  if (!run) { console.error('usage: node cdp-sample.cjs window|profile|ab <seconds> <out> | resume [timeoutSec] | open <n> | state'); process.exit(64) }
+  if (!run) { console.error('usage: node cdp-sample.cjs window|profile|ab <seconds> <out> | resume [timeoutSec] | open <n> | state | hook | bridge'); process.exit(64) }
   run().then(() => process.exit(0), (e) => { console.error(e && e.stack ? e.stack : e); process.exit(1) })
 }
