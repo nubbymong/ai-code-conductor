@@ -34,7 +34,7 @@ import { useRegistryStore } from '../stores/registryStore'
 import AiUsageChip from './github/AiUsageChip'
 import { RemoteRestartControl } from './RemoteRestartControl'
 import { RESTART_RAISED_STYLE, RestartWord, isRestarting, useIsRestarting } from './RestartWord'
-import { markRestarting } from '../stores/tabLinkStore'
+import { markRestarting, useTabLinkStore } from '../stores/tabLinkStore'
 import { typeIntoCodexComposer, codexOnAnotherMachine, typeCodexCommandOnMachine, codexPlanModeShown, type CodexTyping } from '../lib/codexComposer'
 import { codexModelOptions, codexEffortSupported } from '../codex-models'
 import { sessionViewKey } from '../utils/tabViewKeys'
@@ -327,6 +327,13 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   const codexReview = useCodexReviewUsage(codexReviewEligible ? sessionId : null)
   const { restart } = useRestartSession(session, false)
   const restarting = useIsRestarting(sessionId)
+  // 2.1.3-beta.33 (lane V3, from lane V1; the approved "Notices and dialogs"
+  // mockup v1): while the tab is not live (re-attaching, restarting, or its
+  // link off: stores/tabLinkStore.ts) the strip's account, telemetry and
+  // controls are held back to .4 (styles.css, [data-strip][data-link]) and
+  // take no press; Restart is raised while it restarts. Eased, and instant
+  // under reduced motion (--m-light).
+  const link = useTabLinkStore((s) => s.links[sessionId])
   const theme = useResolvedTheme()
   // Account identity resolved by LIVE email so a mid-session /login instantly
   // reflects the new account name/colour without a respawn. Selector form
@@ -475,6 +482,15 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   // 2; the mockup's Restart: a second press would end the CLI that is
   // starting).
   const onRestart = () => { if (isRestarting(sessionId)) return; if (restart()) markRestarting(sessionId) }
+  // While the tab is not live no control of the strip takes a press, by
+  // pointer or by key (lane V3, b3): a picker would write to a CLI that is
+  // not there yet. Restart too, while the tab re-attaches or its link is off:
+  // the tab's notice offers Retry, and the session menu keeps its Restart.
+  const holdWhileLinked = (e: React.SyntheticEvent) => {
+    if (!useTabLinkStore.getState().links[sessionId]) return
+    e.preventDefault()
+    e.stopPropagation()
+  }
   const restartHover = {
     onMouseEnter: (e: React.MouseEvent<HTMLButtonElement>) => { if (isRestarting(sessionId)) return; e.currentTarget.style.background = 'color-mix(in srgb, var(--status-danger) 14%, transparent)'; e.currentTarget.style.color = 'var(--status-danger)' },
     onMouseLeave: (e: React.MouseEvent<HTMLButtonElement>) => { if (isRestarting(sessionId)) return; e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-muted)' },
@@ -493,19 +509,24 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
       <div
         className={STRIP_CLASS}
         style={{ background: 'var(--surface-raised)', color: 'var(--text-on-chrome)', borderColor: 'var(--border-subtle)' }}
+        data-strip=""
+        data-link={link}
       >
         <div className="flex-1" aria-hidden />
-        <button
-          onClick={onRestart}
-          className={CONTROL_PILL}
-          style={restarting ? RESTART_RAISED_STYLE : { background: 'transparent', border: '1px solid transparent', color: 'var(--text-muted)' }}
-          {...restartHover}
-          aria-disabled={restarting || undefined}
-          title="Restart session"
-          data-testid="strip-restart"
-        >
-          <RestartWord key={sessionId} sessionId={sessionId} />
-        </button>
+        <div className="flex items-center shrink-0" data-strip-ctrl="" onClickCapture={holdWhileLinked}>
+          <button
+            onClick={onRestart}
+            className={CONTROL_PILL}
+            style={restarting ? RESTART_RAISED_STYLE : { background: 'transparent', border: '1px solid transparent', color: 'var(--text-muted)' }}
+            {...restartHover}
+            aria-disabled={restarting || !!link || undefined}
+            title="Restart session"
+            data-testid="strip-restart"
+            data-strip-restart=""
+          >
+            <RestartWord key={sessionId} sessionId={sessionId} />
+          </button>
+        </div>
       </div>
     )
   }
@@ -636,6 +657,8 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
     <div
       className={STRIP_CLASS}
       style={{ background: 'var(--surface-raised)', color: 'var(--text-on-chrome)', borderColor: 'var(--border-subtle)', ...statusType }}
+      data-strip=""
+      data-link={link}
     >
       {/* Account — ALWAYS the far-left item of the strip (owner UX, live testing
           2026-08-31). Rendered as the FIRST child, before the statusLineEnabled
@@ -651,7 +674,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
           Account dialog, as the session menu's "Other accounts..." does
           (switch-account/SwitchAccountDialog.tsx), not a list of its own. */}
       {canSwitchAccount ? (
-        <div className="shrink-0">
+        <div className="shrink-0" data-strip-acct="" onClickCapture={holdWhileLinked}>
           <button
             onClick={() => useSwitchDialogStore.getState().open(sessionId)}
             aria-haspopup="dialog"
@@ -682,6 +705,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
           style={{ color: 'var(--text-muted)' }}
           title={accountTitle}
           data-testid="account-chip"
+          data-strip-acct=""
         >
           <span
             className="w-1.5 h-1.5 rounded-full shrink-0"
@@ -703,7 +727,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
       {/* PR 763 fix round 10: the text row, then the meters after it, not at
           its end where its cut falls (session-strip-layout.ts says what gives
           way, and in what order). */}
-      <div className={STRIP_TELEMETRY_CLASS}>
+      <div className={STRIP_TELEMETRY_CLASS} data-strip-tele="">
       <div className={STRIP_MIDDLE_ROW_CLASS}>
         {/* Bug 6: for Claude the interactive Model pill (controls cluster, right)
             is the single home for the model + effort, so the read-only telemetry
@@ -900,7 +924,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
           2.1.3-beta.31 its Permissions and Model pills, moved here from the
           command row (aicc_planning#538 change 8). */}
       {hasControls && (
-        <div className={STRIP_CONTROLS_CLASS} data-testid="strip-controls">
+        <div className={STRIP_CONTROLS_CLASS} data-testid="strip-controls" data-strip-ctrl="" onClickCapture={holdWhileLinked}>
           {/* Account switch moved to the far-left of the strip (first child,
               above) so the account sits in one consistent place for every
               session type. The Model / Compact / Restart controls remain here. */}
@@ -1012,7 +1036,9 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
               the session helper has a Restart menu with Restart <CLI> on
               <machine>, offered in one click while its update notice shows. */}
           {helperTab.viaHelper ? (
-            <RemoteRestartControl session={session} machine={helperTab.host?.machineName ?? session.sshConfig?.host} onNote={setCommandNote} pillClass={CONTROL_PILL} />
+            <div className="flex items-center gap-1 shrink-0" data-strip-restart="">
+              <RemoteRestartControl session={session} machine={helperTab.host?.machineName ?? session.sshConfig?.host} onNote={setCommandNote} pillClass={CONTROL_PILL} />
+            </div>
           ) : (
           <button
             onClick={onRestart}
@@ -1023,9 +1049,10 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
               color: 'var(--text-muted)',
             }}
             {...restartHover}
-            aria-disabled={restarting || undefined}
+            aria-disabled={restarting || !!link || undefined}
             title="Restart session"
             data-testid="strip-restart"
+            data-strip-restart=""
           >
             <RestartWord key={sessionId} sessionId={sessionId} />
           </button>

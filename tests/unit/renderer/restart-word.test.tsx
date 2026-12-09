@@ -14,6 +14,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React, { createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -30,7 +32,8 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
   useSettingsStore.getState = () => settingsState
   return { useSettingsStore, DEFAULT_STATUS_LINE: { font: 'sans', fontSize: 11 } }
 })
-vi.mock('../../../src/renderer/stores/accountProfilesStore', () => ({ useAccountProfilesStore: (sel: any) => sel({ profiles: [] }) }))
+const profilesState: { profiles: any[] } = vi.hoisted(() => ({ profiles: [] }))
+vi.mock('../../../src/renderer/stores/accountProfilesStore', () => ({ useAccountProfilesStore: (sel: any) => sel(profilesState) }))
 vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({
   useRestartSession: () => ({ restart: () => { restartState.calls++; return restartState.result } }),
 }))
@@ -47,6 +50,7 @@ const { default: SessionStatusStrip } = await import('../../../src/renderer/comp
 const { RemoteRestartControl } = await import('../../../src/renderer/components/RemoteRestartControl')
 const { RestartWord, restartWord, RESTART_RAISED_STYLE } = await import('../../../src/renderer/components/RestartWord')
 const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
+const { useSwitchDialogStore } = await import('../../../src/renderer/components/switch-account/SwitchAccountDialog')
 
 let container: HTMLDivElement
 let root: Root
@@ -60,6 +64,7 @@ beforeEach(() => {
   settingsState.settings = { statusLine: { font: 'sans', fontSize: 11 }, theme: 'dark', accountAliases: {}, accountColourOverrides: {} }
   restartState.result = true
   restartState.calls = 0
+  profilesState.profiles = []
   programRestart.calls = 0
   useTabLinkStore.setState({ links: {} })
   container = document.createElement('div')
@@ -179,16 +184,42 @@ describe('the status line\'s Restart reads Restarting while its tab restarts', (
     expect(restartState.calls).toBe(2)
   })
 
-  it('re-attaching and a link that is off leave Restart a plain button that takes a press (it is the way out of a link that does not come back)', () => {
+  // 2.1.3-beta.33 (lane V3, b3; the approved "Notices and dialogs" mockup
+  // v1: .view[data-link] .s-ctrl > .cpill, pointer-events none): while the tab
+  // re-attaches or its link is off, Restart is held back with the other
+  // controls and takes no press (it took one before, lane V1). The ways out
+  // stay: a link that is off has its notice's Retry (utils/helperUpdate.ts),
+  // and the session menu keeps its Restart.
+  it('re-attaching and a link that is off hold Restart back: it takes no press, and says so to a reader', () => {
     strip()
     link('attaching')
-    expect(button().hasAttribute('aria-disabled')).toBe(false)
+    expect(button().getAttribute('aria-disabled')).toBe('true')
     expect(button().style.color).toBe('var(--text-muted)')
     act(() => { button().click() })
-    expect(restartState.calls).toBe(1)
+    expect(restartState.calls).toBe(0)
     link('off')
+    expect(button().getAttribute('aria-disabled')).toBe('true')
     act(() => { button().click() })
-    expect(restartState.calls).toBe(2)
+    expect(restartState.calls).toBe(0)
+    // Live again: it takes a press.
+    link(null)
+    expect(button().hasAttribute('aria-disabled')).toBe(false)
+    act(() => { button().click() })
+    expect(restartState.calls).toBe(1)
+  })
+
+  it('a terminal-only tab\'s Restart is held back the same while its tab re-attaches or is off', () => {
+    sessionState.sessions = [{ id: 's1', shellOnly: true, createdAt: 1 }]
+    strip()
+    for (const state of ['attaching', 'off'] as const) {
+      link(state)
+      expect(button().getAttribute('aria-disabled'), state).toBe('true')
+      act(() => { button().click() })
+      expect(restartState.calls, state).toBe(0)
+    }
+    link(null)
+    act(() => { button().click() })
+    expect(restartState.calls).toBe(1)
   })
 
   it('a terminal-only tab\'s Restart is raised and inert while it restarts too', () => {
@@ -280,5 +311,82 @@ describe('RestartWord on its own', () => {
     expect(container.textContent).toBe('Restart')
     act(() => { useTabLinkStore.getState().set('s2', 'restarting') })
     expect(container.textContent).toBe('Restarting')
+  })
+})
+
+// 2.1.3-beta.33 (lane V3, b3, from lane V1; the approved "Notices and dialogs"
+// mockup v1: .view[data-link] :is(.s-tele, .s-acct) > * and .s-ctrl > .cpill):
+// while the tab is not live (re-attaching, restarting, or its link off) the
+// strip's account, telemetry and controls are held back to .4 and the
+// controls take no press; Restart is raised again while it restarts. Eased,
+// and instant under reduced motion.
+describe('the strip is held back while its tab is not live (lane V3, b3)', () => {
+  const root_ = () => container.querySelector('[data-strip]') as HTMLElement
+  const model = () => Array.from(container.querySelectorAll('button')).find((b) => b.getAttribute('title') === 'Model') as HTMLButtonElement
+  const picker = () => container.querySelector('.fixed.inset-0')
+  beforeEach(() => {
+    sessionState.sessions = [{ id: 's1', provider: 'claude', sessionType: 'local', contextPercent: 10, createdAt: 1, accountEmail: 'main@work.example' }]
+    settingsState.settings = { ...settingsState.settings, statusLine: { font: 'sans', fontSize: 11, showAccount: true } }
+  })
+
+  it('marks the account, the telemetry and the controls, each a child of the strip, and the strip with its link', () => {
+    strip()
+    const r = root_()
+    expect(r.hasAttribute('data-link')).toBe(false)
+    for (const sel of ['[data-strip-acct]', '[data-strip-tele]', '[data-strip-ctrl]']) {
+      const el = container.querySelector(sel) as HTMLElement
+      expect(el, sel).not.toBeNull()
+      expect(el.parentElement, sel).toBe(r)
+    }
+    for (const state of ['attaching', 'restarting', 'off'] as const) {
+      link(state)
+      expect(root_().getAttribute('data-link')).toBe(state)
+    }
+    link(null)
+    expect(root_().hasAttribute('data-link')).toBe(false)
+  })
+
+  it('a control takes no press while the tab re-attaches, restarts or is off, and takes one once it is live', () => {
+    strip()
+    for (const state of ['attaching', 'restarting', 'off'] as const) {
+      link(state)
+      act(() => { model().click() })
+      expect(picker(), state).toBeNull()
+    }
+    link(null)
+    act(() => { model().click() })
+    expect(picker()).not.toBeNull()
+  })
+
+  it('the Switch account pill opens nothing while the tab is not live (a switch respawns the CLI), and opens the dialog once it is', () => {
+    profilesState.profiles = [{ id: 'p1', name: 'Main', isPrimary: true, accountEmail: 'main@work.example' }, { id: 'p2', name: 'Second', accountEmail: 'second@work.example' }]
+    useSwitchDialogStore.setState({ sessionId: null } as never)
+    strip()
+    const pill = container.querySelector('[data-testid="strip-account-pill"]') as HTMLButtonElement
+    expect(pill.parentElement!.hasAttribute('data-strip-acct')).toBe(true)
+    for (const state of ['attaching', 'restarting', 'off'] as const) {
+      link(state)
+      act(() => { pill.click() })
+      expect((useSwitchDialogStore.getState() as any).sessionId ?? null, state).toBeNull()
+    }
+    link(null)
+    act(() => { pill.click() })
+    expect((useSwitchDialogStore.getState() as any).sessionId).toBe('s1')
+    act(() => { useSwitchDialogStore.setState({ sessionId: null } as never) })
+  })
+
+  it('the stylesheet holds them back to .4, eased, the controls without a press, Restart raised while it restarts', () => {
+    const css = readFileSync(resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8').replace(/\r\n/g, '\n')
+    expect(css).toContain('[data-strip][data-link] > :is([data-strip-acct], [data-strip-tele]) { opacity: .4; }')
+    expect(css).toContain('[data-strip][data-link] [data-strip-ctrl] > * { opacity: .4; pointer-events: none; }')
+    expect(css).toContain('[data-strip][data-link="restarting"] [data-strip-ctrl] > [data-strip-restart] { opacity: 1; }')
+    expect(css).toContain('[data-strip] > :is([data-strip-acct], [data-strip-tele]) { transition: opacity var(--m-light) var(--m-ease); }')
+    expect(css).toMatch(/\[data-strip-ctrl\] > \* \{ transition: [^}]*opacity var\(--m-light\) var\(--m-ease\)/)
+    // Instant under reduced motion: the light's duration is 0 there.
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*:root \{[^}]*--m-light: 0ms/)
+    // Restart, in either place, is the one the raise rule names.
+    strip()
+    expect(button().hasAttribute('data-strip-restart')).toBe(true)
+    expect(button().parentElement!.hasAttribute('data-strip-ctrl')).toBe(true)
   })
 })
