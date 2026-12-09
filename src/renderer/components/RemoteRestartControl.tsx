@@ -4,7 +4,7 @@ import { useRestartSession } from '../hooks/useRestartSession'
 import { RowMenu } from './ui/RowMenu'
 import { readSessionScreen } from './terminal/screenRegistry'
 import { RestartWord, isRestarting, useIsRestarting } from './RestartWord'
-import { markRestarting } from '../stores/tabLinkStore'
+import { markRestarting, useTabLinkStore } from '../stores/tabLinkStore'
 import {
   REMOTE_RESTART_TITLE,
   restartProgramLabel,
@@ -37,6 +37,10 @@ export function RemoteRestartControl({ session, machine, onNote, pillClass }: {
 }) {
   const { restart } = useRestartSession(session, false)
   const restarting = useIsRestarting(session.id)
+  // While the tab is not live (re-attaching, or its link off) the strip holds
+  // its controls back and takes no press (SessionStatusStrip.tsx); the menu
+  // says so to assistive technology too, as the plain Restart does.
+  const linked = !!useTabLinkStore((s) => s.links[session.id])
   const [updateShown, setUpdateShown] = useState(false)
   const provider = session.provider
   useEffect(() => {
@@ -75,6 +79,7 @@ export function RemoteRestartControl({ session, machine, onNote, pillClass }: {
         itemTestId={(key) => `remote-restart-${key}`}
         width={280}
         held={restarting}
+        inert={linked && !restarting}
         trigger={<><RestartWord key={session.id} sessionId={session.id} /><span aria-hidden className="inline-block w-0 h-0 ml-1" style={{ borderLeft: '4px solid transparent', borderRight: '4px solid transparent', borderTop: '5px solid var(--text-muted)' }} /></>}
         items={[
           // 2.1.3-beta.33 (lane V1): the tab's Restart reads Restarting on

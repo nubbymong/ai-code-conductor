@@ -302,6 +302,30 @@ describe('the remote Restart menu while its tab restarts (lane V1 review, MINOR 
     act(() => { offer()!.click() })
     expect(programRestart.calls).toBe(2)
   })
+
+  // The review round of lane V3 (NIT 12): re-attaching or off, the strip
+  // dims the menu's trigger and takes no press, and the plain Restart says
+  // so with aria-disabled; this trigger said nothing. It is held back, not
+  // raised: the raised look is Restarting's alone.
+  it('re-attaching and off: the trigger says it takes no press, opens nothing, closes the menu it had open, and is not raised', () => {
+    for (const state of ['attaching', 'off'] as const) {
+      link(null)
+      draw()
+      act(() => { trigger().click() })
+      expect(menu()).not.toBeNull()
+      link(state)
+      expect(menu(), state).toBeNull()
+      expect(trigger().getAttribute('aria-disabled'), state).toBe('true')
+      expect(trigger().textContent, state).toBe('Restart')
+      expect(trigger().style.borderColor, state).not.toBe('var(--border-subtle)')
+      act(() => { trigger().click() })
+      expect(menu(), state).toBeNull()
+    }
+    link(null)
+    expect(trigger().hasAttribute('aria-disabled')).toBe(false)
+    act(() => { trigger().click() })
+    expect(menu()).not.toBeNull()
+  })
 })
 
 describe('RestartWord on its own', () => {
