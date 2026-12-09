@@ -87,6 +87,19 @@ function buttonByText(text: string): HTMLButtonElement | undefined {
 }
 
 describe('BottomBar -- slim runtime footer', () => {
+  // 2.1.3-beta.33 (lane V3; the Fable review of beta.32, finding 15): the bar
+  // is one fixed height. It grew to fit a wrapped second row of accounts
+  // (min-h-7), which took ~33px from the terminal on a narrow window; the
+  // accounts are one row now, what does not fit behind "+N".
+  it('is one fixed height, never a minimum that grows with its content', async () => {
+    await render()
+    const bar = container.querySelector('[data-testid="bottom-bar"]') as HTMLElement
+    const classes = bar.className.split(/\s+/)
+    expect(classes).toContain('h-7')
+    expect(classes).toContain('shrink-0')
+    expect(classes.filter((c) => /^(min-h|py|pt|pb)-/.test(c))).toEqual([])
+  })
+
   it('renders version + CLI affordance + a status dot', async () => {
     await render()
     expect(container.textContent).toContain('9.9.9-test')

@@ -176,11 +176,6 @@
 
   --shadow-panel: 7px 0 18px -6px rgba(0,0,0,.55);
   --shadow-raised: -10px 0 24px rgba(0,0,0,.5);
-  /* Soft, centred drop shadow for small floating chips (e.g. the GitHub FAB).
-     The big directional --shadow-raised is for the tall side panel; on a ~30px
-     button it smears a dark halo over the terminal that reads as "cut-out"
-     content rather than a hovering element. */
-  --shadow-fab: 0 3px 10px rgba(0,0,0,.4);
   --highlight-inset: inset 0 1px 0 rgba(255,255,255,.04);
 
   /* Onboarding harness — the AI Code Conductor brand blue (NOT the app teal);
@@ -950,24 +945,103 @@ input[type="range"] {
    harness colour, then a part for each status it reads, a dot and a word. A
    part that is not well is tinted in its tone and says how, in that tone.
    The services and Sentinel caps open their panels. A cap has a base of its
-   own, the panel, so the bar's tint while a status page is not well cannot
-   move its contrast. */
-.cap { flex: none; display: inline-flex; align-items: stretch; gap: 1px; height: 18px; padding: 0; border: 0; border-radius: 999px; overflow: hidden; background-color: var(--surface-panel); font-size: 10px; line-height: 1; font-weight: 600; letter-spacing: .01em; white-space: nowrap; color: var(--text-secondary); }
-button.cap { cursor: pointer; }
-.cap-part { --tone: var(--status-success); display: inline-flex; align-items: center; gap: 5px; padding: 0 8px 0 7px; background-color: color-mix(in srgb, var(--text-primary) 8%, transparent); font-variant-numeric: tabular-nums; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease), box-shadow var(--m) var(--m-ease); }
+   own, the panel, so whatever is under it cannot move its contrast.
+   As the approved mockup v8 caps them (.jg, .jg-part), a group is at most
+   560 px and a part 280 px, so a long machine or account name ends in an
+   ellipsis instead of pushing the groups after it out of the header. */
+.cap { flex: none; display: inline-flex; align-items: stretch; gap: 1px; height: 18px; max-width: 560px; padding: 0; border: 0; border-radius: 999px; overflow: hidden; background-color: var(--surface-panel); font-size: 10px; line-height: 1; font-weight: 600; letter-spacing: .01em; white-space: nowrap; color: var(--text-secondary); }
+.cap-part { --tone: var(--status-success); display: inline-flex; align-items: center; gap: 5px; max-width: 280px; padding: 0 8px 0 7px; background-color: color-mix(in srgb, var(--text-primary) 8%, transparent); font-variant-numeric: tabular-nums;
+  transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease), box-shadow var(--m) var(--m-ease), max-width var(--m) var(--m-ease), padding var(--m) var(--m-ease), margin var(--m) var(--m-ease), opacity var(--m) var(--m-ease); }
+/* A part that is there only while it has something to say (the API, as v8's
+   .jg-part[data-gone]): it eases shut, and open again, in its place. */
+.cap-part[data-gone] { max-width: 0; margin-left: -1px; padding: 0; overflow: hidden; opacity: 0; pointer-events: none; }
 .cap-dot { flex: none; display: block; width: 6px; height: 6px; border-radius: 50%; }
 .cap-logo { display: inline-flex; align-items: center; justify-content: center; padding: 0 5px 0 6px; color: var(--h); background-color: color-mix(in oklab, var(--h) 20%, transparent); }
 .cap-logo svg { display: block; width: 10px; height: 10px; }
-.cap-word { color: color-mix(in oklab, var(--tone) var(--k-tone-ink), var(--text-primary)); }
+/* A state's one word (ui/Cap.tsx CapWord, v8's .jg-word): always there, shut
+   until the part has a word, then it eases open beside the name, and shut
+   again with its last word when the part is fine. Shut, its margin takes
+   back the gap before it, so the part is as wide as it was. */
+.cap-word { max-width: 0; margin-left: -5px; overflow: hidden; opacity: 0; color: color-mix(in oklab, var(--tone) var(--k-tone-ink), var(--text-primary));
+  transition: max-width var(--m) var(--m-ease), margin var(--m) var(--m-ease), opacity var(--m) var(--m-ease), color var(--m) var(--m-ease); }
+.cap-word[data-on] { max-width: 72px; margin-left: 0; opacity: 1; }
 .cap-part[data-tone] { color: var(--text-primary); background-color: color-mix(in srgb, var(--tone) 16%, transparent); }
 .cap-part[data-tone="info"] { --tone: var(--status-info); }
 .cap-part[data-tone="warn"] { --tone: var(--status-warning); }
 .cap-part[data-tone="partial"] { --tone: var(--color-peach); }
 .cap-part[data-tone="down"] { --tone: var(--status-danger); }
-button.cap:hover .cap-part:not([data-tone]) { color: var(--text-primary); background-color: color-mix(in srgb, var(--text-primary) 14%, transparent); }
-button.cap:hover .cap-part[data-tone] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 55%, transparent); }
-button.cap[aria-expanded="true"] .cap-part { color: var(--text-primary); background-color: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--border-strong); }
-button.cap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* 2.1.3-beta.33 (lane V3; the approved "Sidebar and title bar" mockup v8, its
+   joined group, canvas 5b62f2d2c19a90a247b94b0e): one capsule for every status
+   in the title bar and the tab header, led by a logo. A part that opens
+   something is a button of its own (Services, Sentinel, the account, GitHub);
+   its state is its dot (data-s), the state that is not fine one word in its
+   tone, and a part that needs the user one action (.cap-act). */
+.cap-logo[data-brand="aicc"] { --h: var(--brand); }
+.cap-logo[data-brand="aicc"] svg { width: 11px; height: 11px; }
+.cap-logo[data-brand="github"] { color: color-mix(in srgb, var(--text-primary) 86%, transparent); background-color: color-mix(in srgb, var(--text-primary) 15%, transparent); }
+.cap-logo[data-conn="ssh"] { --h: var(--color-blue); }
+.cap-logo[data-conn="pssh"] { --h: var(--color-green); }
+.cap-logo[data-conn="box"] { --h: var(--color-teal); }
+.cap-logo[data-conn] { gap: 3px; font-size: 8.5px; font-weight: 700; letter-spacing: .06em; }
+.cap-logo[data-conn]:not([data-conn="box"]) svg { width: 9px; height: 9px; }
+button.cap-part { margin: 0; border: 0; color: inherit; font: inherit; letter-spacing: inherit; line-height: 1; cursor: pointer; }
+button.cap-part:hover:not([data-tone]) { color: var(--text-primary); background-color: color-mix(in srgb, var(--text-primary) 14%, transparent); }
+button.cap-part[data-tone]:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 55%, transparent); }
+button.cap-part:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(--text-primary); background-color: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--border-strong); }
+:is(button.cap-part, .cap-act, .cap-mini):focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: -2px; }
+.cap-dot { transition: background-color var(--m) var(--m-ease), box-shadow var(--m) var(--m-ease); }
+.cap-part[data-s="ok"] .cap-dot { background-color: var(--status-success); }
+.cap-part[data-s="warn"] .cap-dot { background-color: var(--status-warning); }
+.cap-part[data-s="down"] .cap-dot { background-color: var(--status-danger); }
+.cap-part[data-s="off"] .cap-dot { background-color: transparent; box-shadow: inset 0 0 0 1.5px var(--color-overlay0); }
+.cap-part[data-s="off"] > span:not(.cap-dot, .cap-word) { opacity: .62; }
+/* Not known yet: the grey dot breathes while the part is read (v8's
+   jg-wait), a few times and then still, as the app's other progress signals
+   do (lib/windowMotion.ts PROGRESS_SIGNALS); none under reduced motion. */
+.cap-part[data-s="wait"] .cap-dot { background-color: var(--color-overlay0); animation: cap-wait 1.6s ease-in-out 4; }
+@keyframes cap-wait { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+/* A helper that needs the user (the title bar's Services, as Services v3 and
+   v8 draw it): the amber dot alone, untinted, and it beats, as every
+   needs-you signal does: three beats, then still; it beats again when the
+   window has focus back (lib/windowMotion.ts ASKING_SIGNALS); none under
+   reduced motion. */
+.cap-part[data-needs] .cap-dot { animation: cap-needs-beat 2s ease-in-out 3; }
+@keyframes cap-needs-beat { 0%, 100% { opacity: 1; } 50% { opacity: .62; } }
+.cap-part .cap-dot.cap-acct { background-color: var(--acct); box-shadow: none; }
+.cap-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* A word that is only quiet (not connected, signed out, detected). */
+.cap-part[data-say]:not([data-tone]) > .cap-word { color: var(--text-muted); }
+.cap-act { flex: none; align-self: center; height: 14px; margin: 0 -4px 0 2px; padding: 0 6px; border: 0; border-radius: 999px; font: inherit; font-size: 9.5px; line-height: 14px; font-weight: 600; color: var(--brand); background: color-mix(in srgb, var(--brand) 20%, transparent); cursor: pointer; overflow: hidden; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease);
+  animation: cap-act-in var(--m) var(--m-ease); }
+/* The action eases in beside the word as its part comes to need the user
+   (one run; --m is 0ms under reduced motion, so it is there at once). */
+@keyframes cap-act-in { from { max-width: 0; padding: 0; margin-left: -5px; opacity: 0; } to { max-width: 80px; opacity: 1; } }
+.cap-act:hover { color: var(--text-on-brand); background: var(--brand); }
+.cap-mini { flex: none; display: grid; place-items: center; width: 14px; height: 14px; margin: 0 -4px 0 0; padding: 0; border: 0; border-radius: 50%; color: var(--text-secondary); background: transparent; cursor: pointer; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease), opacity var(--m) var(--m-ease); }
+.cap-mini svg { display: block; width: 9px; height: 9px; }
+.cap-mini:is(:hover, [aria-expanded="true"]) { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 13%, transparent); }
+.cap-mini:disabled { opacity: .4; cursor: default; }
+.cap-skel { display: block; width: 58px; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--text-primary) 15%, transparent); }
+@media (prefers-reduced-motion: reduce) {
+  .cap-part[data-s="wait"] .cap-dot { animation: none; }
+  .cap-part[data-needs] .cap-dot { animation: none; }
+}
+/* The tab header's groups (SessionHeader.tsx): one row that never wraps and
+   never moves the terminal; the path gives way first, then the name. */
+.head-groups { flex: none; display: flex; align-items: center; gap: 8px; }
+
+/* The session status line while its tab is not live (2.1.3-beta.33, lane V3
+   from lane V1; the approved "Notices and dialogs" mockup v1: .view[data-link]
+   .s-tele, .s-acct, .s-ctrl): re-attaching, restarting or its link off, the
+   account, the telemetry and the controls are held back to .4 and the controls
+   take no press (SessionStatusStrip.tsx also refuses the press); Restart is
+   raised again while it restarts. Eased in and out, and instant under reduced
+   motion (--m-light is 0ms there). The controls keep their own colour fades. */
+[data-strip] > :is([data-strip-acct], [data-strip-tele]) { transition: opacity var(--m-light) var(--m-ease); }
+[data-strip][data-link] > :is([data-strip-acct], [data-strip-tele]) { opacity: .4; }
+[data-strip-ctrl] > * { transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease, opacity var(--m-light) var(--m-ease); }
+[data-strip][data-link] [data-strip-ctrl] > * { opacity: .4; pointer-events: none; }
+[data-strip][data-link="restarting"] [data-strip-ctrl] > [data-strip-restart] { opacity: 1; }
 @media (prefers-contrast: more), (forced-colors: active) {
   .cap-part { box-shadow: inset 0 0 0 1px var(--border-strong); }
 }
@@ -1247,25 +1321,9 @@ button.cap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px
   .account-overflow-pop { animation: none; }
 }
 
-/* Collapsed GitHub panel: floating logo FAB (both the not-configured and
-   the user-collapsed states). It overlays the terminal's top-right corner
-   instead of a thin vertical rail. Muted at rest, warming to the mauve
-   accent on hover so the octocat reads as an interactive GitHub affordance
-   rather than a dead glyph. Mauve is defined in both light and dark themes
-   and stays legible against the raised-surface FAB in each. Smooth 180ms
-   colour + background fade keeps it from feeling abrupt. */
-.gh-fab {
-  color: var(--color-overlay0);
-  transition: color 180ms ease, background-color 180ms ease;
-}
-.gh-fab:hover {
-  color: var(--color-mauve);
-  background-color: var(--surface-overlay) !important;
-}
-
-/* GitHub panel + FAB appear animations. The panel/FAB swap is otherwise an
-   instant mount; these soften the entrance so toggling Ctrl+/ or enabling a
-   session's integration reads as a deliberate slide rather than a flash.
+/* The GitHub panel's appear animation. Its mount is otherwise instant; this
+   softens the entrance so toggling it (its header part, Ctrl+/) or enabling
+   a session's integration reads as a deliberate slide rather than a flash.
    React unmounts the outgoing element immediately, so this is an APPEAR-only
    treatment (no exit animation). Respects prefers-reduced-motion -- no
    animation when reduced, mirroring footer-update-pulse above. */
@@ -1276,16 +1334,8 @@ button.cap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px
 .gh-panel-in {
   animation: gh-panel-in 200ms ease-out;
 }
-@keyframes gh-fab-in {
-  from { opacity: 0; transform: scale(0.85); }
-  to   { opacity: 1; transform: scale(1); }
-}
-.gh-fab-in {
-  animation: gh-fab-in 200ms ease-out;
-}
 @media (prefers-reduced-motion: reduce) {
-  .gh-panel-in,
-  .gh-fab-in { animation: none; }
+  .gh-panel-in { animation: none; }
 }
 
 /* Permission tray cards: slide up + fade on mount so a new card surfacing in
@@ -1383,6 +1433,7 @@ html[data-window-motion='unfocused'] .ob-root .sv-caret,
 html[data-window-motion='unfocused'] .attention-pulse-bg,
 html[data-window-motion='unfocused'] .footer-update-pulse,
 html[data-window-motion='unfocused'] .tab-toast-beat,
+html[data-window-motion='unfocused'] .cap-part[data-needs] .cap-dot,
 html[data-window-motion='unfocused'] .browser-page-waiting {
   animation: none;
 }

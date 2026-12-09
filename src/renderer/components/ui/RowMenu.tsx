@@ -29,7 +29,7 @@ const MENU_MIN_WIDTH = 188
  * it is open; scrolling or resizing closes it rather than leaving it
  * floating away from its row.
  */
-export function RowMenu({ items, label, testId, itemTestId, disabled, held, trigger, width }: {
+export function RowMenu({ items, label, testId, itemTestId, disabled, held, inert, trigger, width, triggerClass, title }: {
   items: MenuItem[]
   /** Names both the trigger and the menu for assistive technology. */
   label: string
@@ -40,12 +40,21 @@ export function RowMenu({ items, label, testId, itemTestId, disabled, held, trig
   /** The trigger is raised, not dimmed, and takes no press: what it stands
    *  for is under way (the status line's Restart, while its tab restarts). */
   held?: boolean
+  /** The trigger takes no press and says so (aria-disabled), with its own
+   *  look: the status line's Restart menu while its tab is re-attaching or
+   *  its link is off, which the strip holds back (2.1.3-beta.33). */
+  inert?: boolean
   /** A labelled trigger ("Restart" and a caret) in place of the "...". The
    *  menu, its placement and its keyboard handling are the same. */
   trigger?: React.ReactNode
   /** A fixed menu width in px, so items with a `detail` wrap rather than
    *  widen the menu. Absent: as wide as its longest label. */
   width?: number
+  /** A trigger drawn by its own class (a small control inside a joined
+   *  group's part, styles.css .cap-mini), with none of the row's chrome. */
+  triggerClass?: string
+  /** The trigger's hover. */
+  title?: string
 }) {
   const [open, setOpen] = useState(false)
   // While open, the native panes (browser, artifacts) step aside: they paint above HTML.
@@ -62,8 +71,8 @@ export function RowMenu({ items, label, testId, itemTestId, disabled, held, trig
     if (refocus) triggerRef.current?.focus()
   }, [])
 
-  // A trigger that becomes held closes the menu it opened.
-  useEffect(() => { if (held) close(false) }, [held, close])
+  // A trigger that becomes held, or inert, closes the menu it opened.
+  useEffect(() => { if (held || inert) close(false) }, [held, inert, close])
 
   // Place it from the trigger once it has rendered (its height decides
   // whether it fits below). Measured while hidden; shown by the placement.
@@ -128,21 +137,23 @@ export function RowMenu({ items, label, testId, itemTestId, disabled, held, trig
   }
 
   if (items.length === 0) return <span className="w-7 shrink-0" aria-hidden />
+  const Wrap = triggerClass ? 'span' : 'div'
   return (
-    <div className="relative shrink-0">
+    <Wrap className={triggerClass ? 'relative inline-flex shrink-0' : 'relative shrink-0'}>
       <button
         ref={triggerRef}
         type="button"
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-disabled={held || undefined}
+        aria-disabled={held || inert || undefined}
         disabled={disabled}
-        onClick={() => { if (held) return; if (open) close(false); else setOpen(true) }}
-        className={trigger
+        title={title}
+        onClick={() => { if (held || inert) return; if (open) close(false); else setOpen(true) }}
+        className={triggerClass ?? (trigger
           ? 'h-6 px-2 rounded-[6px] border inline-flex items-center gap-1.5 text-[11.5px] font-medium whitespace-nowrap focus-ring transition-colors disabled:opacity-40'
-          : 'w-7 h-6 rounded-[6px] border inline-flex items-center justify-center text-xs font-bold tracking-[1px] focus-ring disabled:opacity-40'}
-        style={trigger
+          : 'w-7 h-6 rounded-[6px] border inline-flex items-center justify-center text-xs font-bold tracking-[1px] focus-ring disabled:opacity-40')}
+        style={triggerClass ? undefined : trigger
           ? held
             ? {
                 borderColor: 'var(--border-subtle)',
@@ -210,6 +221,6 @@ export function RowMenu({ items, label, testId, itemTestId, disabled, held, trig
         </div>,
         document.body,
       )}
-    </div>
+    </Wrap>
   )
 }

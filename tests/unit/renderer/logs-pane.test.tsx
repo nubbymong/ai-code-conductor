@@ -70,8 +70,11 @@ describe('LogsPane chrome and the GitHub button (P3.16a, U1)', () => {
   // 32px wide from 8px in) whenever the GitHub rail is collapsed or not set up.
   // The chrome's Close sits at the same corner, so the chrome keeps pr-12
   // (48px = 8 + 32 + 8) clear there, as the partner strip and the switch note
-  // do. jsdom cannot hit-test, so both halves of the rule are pinned.
-  it('keeps the floating GitHub button\'s corner clear, so Close is never under it', async () => {
+  // do. jsdom cannot hit-test, so both halves of the rule were pinned.
+  // 2.1.3-beta.33 (lane V3; the approved mockup v8): the floating button is
+  // gone (GitHub is a group in the tab header now), so nothing covers Close;
+  // the chrome keeps its corner clear all the same.
+  it('keeps its corner clear, and no floating GitHub button sits over Close any more', async () => {
     const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
     const chrome = container.querySelector('[data-testid="logs-pane-chrome"]') as HTMLElement
     expect(chrome, 'the pane chrome').toBeTruthy()
@@ -82,15 +85,7 @@ describe('LogsPane chrome and the GitHub button (P3.16a, U1)', () => {
     expect(close, 'the Close button is in the chrome').toBeTruthy()
     cleanup()
     const gh = readFileSync(resolve(__dirname, '../../../src/renderer/components/github/GitHubPanel.tsx'), 'utf8')
-    const fabs = [...gh.matchAll(/<button\s+data-testid="gh-fab"([\s\S]*?)<\/button>/g)].map((m) => m[1])
-    expect(fabs.length).toBeGreaterThan(0)
-    for (const fab of fabs) {
-      const fabClasses = (/className="(gh-fab [^"]*)"/.exec(fab)?.[1] ?? '').split(/\s+/)
-      expect(fabClasses).toEqual(expect.arrayContaining(['absolute', 'top-2', 'right-2', 'p-1.5']))
-      expect(fabClasses.filter((c) => /^(w|min-w|px|pl|pr)-/.test(c))).toEqual([])
-      expect(fab.match(/<svg\b[\s\S]*?<\/svg>/g) ?? []).toHaveLength(1)
-      expect(fab).toMatch(/<svg width="18" height="18"/)
-    }
+    expect(gh).not.toMatch(/gh-fab|absolute top-2 right-2/)
   })
 })
 

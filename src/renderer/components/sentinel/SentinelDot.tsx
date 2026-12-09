@@ -4,6 +4,7 @@ import { useSettingsStore } from '../../stores/settingsStore'
 import type { SentinelStateSnapshot } from '../../../shared/sentinel-types'
 import { findingReachesUser, type ReachabilityContext } from '../../../shared/sentinel-reachability'
 import { isSentinelEnabled } from '../../../shared/sentinel-enabled'
+import { CapWord } from '../ui/Cap'
 
 // ── Pure helper (exported for unit tests) ────────────────────────────────────
 
@@ -58,11 +59,23 @@ export default function SentinelDot() {
 
   const state = deriveDotState(sentinelEnabled, snap)
 
-  if (state === 'hidden') return null
+  // 2.1.3-beta.33 (lane V3; the approved mockup v8's title bar): Sentinel is
+  // the last part of the AI Code Conductor group, so it stays in its place
+  // when it is switched off: its dot a ring, nothing to press. Until its first
+  // reading it is its grey dot alone.
+  if (state === 'hidden') {
+    const off = !sentinelEnabled
+    return (
+      <span className="cap-part" data-s={off ? 'off' : 'wait'} title={off ? SENTINEL_OFF_TIP : 'Sentinel'} data-testid="sentinel-cap" data-state={off ? 'off' : 'wait'}>
+        <span className="cap-dot" aria-hidden />
+        <span>Sentinel</span>
+      </span>
+    )
+  }
 
-  // Calm grey for 'ok', 'reviewed' (findings exist but none reach the user) and
-  // 'incomplete'. Amber/red are reserved for findings that would actually
-  // affect this setup.
+  // Green when no issue is found (the mockup's dot); calm grey for
+  // 'reviewed' (findings exist but none reach the user) and 'incomplete'.
+  // Amber/red are reserved for findings that would actually affect this setup.
   const dotColor =
     state === 'analyzing'
       ? 'bg-yellow animate-pulse'
@@ -70,28 +83,34 @@ export default function SentinelDot() {
       ? 'bg-red'
       : state === 'findings'
       ? 'bg-yellow'
-      : 'bg-overlay0' // ok + reviewed + incomplete
+      : state === 'ok'
+      ? 'bg-green'
+      : 'bg-overlay0' // reviewed + incomplete
 
   const tooltip = dotTooltip(state, snap)
 
   return (
-    // planning #567 (the approved sidebar mockup v7's title bar): a cap,
-    // as the services and status caps are; while it analyses, or a change
-    // reaches the user's setup, it is tinted in its tone.
+    // planning #567, then 2.1.3-beta.33 lane V3 (the approved mockup v8):
+    // a part of the title bar's AI Code Conductor group, after Services;
+    // while it analyses, or a change reaches the user's setup, it is tinted
+    // in its tone.
     <button
       type="button"
       onClick={() => setPanelOpen(true)}
       title={tooltip}
-      className="cap"
+      className="cap-part"
+      data-tone={state === 'analyzing' ? 'warn' : state === 'high' ? 'down' : undefined}
       data-testid="sentinel-cap"
+      data-state={state}
     >
-      <span className="cap-part" data-tone={state === 'analyzing' ? 'warn' : state === 'high' ? 'down' : undefined}>
-        <span className={`cap-dot ${dotColor}`} />
-        {/* Persistent label (spec §6 discoverability): an unlabelled 8px dot was
-            invisible as a brand-new feature. States/colours/click unchanged. */}
-        <span>Sentinel</span>
-        {state === 'analyzing' && <span className="cap-word">analyzing…</span>}
-      </span>
+      <span className={`cap-dot ${dotColor}`} />
+      {/* Persistent label (spec §6 discoverability): an unlabelled 8px dot was
+          invisible as a brand-new feature. States/colours/click unchanged. */}
+      <span>Sentinel</span>
+      <CapWord word={state === 'analyzing' ? 'analyzing…' : null} />
     </button>
   )
 }
+
+/** The part's hover while Sentinel is switched off (the mockup's words). */
+export const SENTINEL_OFF_TIP = 'Sentinel: off'

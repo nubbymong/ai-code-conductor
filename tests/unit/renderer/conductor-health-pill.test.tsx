@@ -122,6 +122,9 @@ describe('ConductorHealthPill', () => {
     const dot = r.container.querySelector('span.rounded-full') as HTMLElement
     expect(dot.className).toContain('bg-yellow')
     expect(r.container.textContent).toContain('Fallback')
+    // Its hover says the same state as its word (the review round, NIT 9:
+    // it read "Services: degraded" beside the word Fallback).
+    expect(r.container.querySelector('button')?.getAttribute('title')).toBe('Services: fallback')
   })
 
   it('shows amber + "Degraded" for a degraded row on its own host', async () => {
@@ -172,8 +175,8 @@ describe('ConductorHealthPill', () => {
     const dot = r.container.querySelector('span.rounded-full') as HTMLElement
     expect(dot.className).toContain('bg-green')
     expect(r.container.textContent).toBe('Services')
-    // The tooltip is the running row's, not "off".
-    expect(r.container.querySelector('button')?.getAttribute('title')).toMatch(/^hooks service: utility-process listening/)
+    // The tooltip is the state in words (lane V3, finding 21), not "off".
+    expect(r.container.querySelector('button')?.getAttribute('title')).toBe('Services: all running')
   })
 
   it('a switched-off row listed first does not hide one that is starting, degraded or down', async () => {
@@ -193,14 +196,14 @@ describe('ConductorHealthPill', () => {
     expect(r.container.textContent).toContain('Down')
   })
 
-  it('is grey and says the first row is off only when every row is stopped', async () => {
+  it('is grey and says the services are off only when every row is stopped', async () => {
     mockApi(mkRows(['hooks', 'stopped'], ['logging', 'stopped']))
     const r = await renderPill({ open: false, onOpen: () => {} })
     unmount = r.unmount
     const dot = r.container.querySelector('span.rounded-full') as HTMLElement
     expect(dot.className).toContain('bg-overlay0')
     expect(r.container.textContent).toBe('Services')
-    expect(r.container.querySelector('button')?.getAttribute('title')).toBe('hooks service: off')
+    expect(r.container.querySelector('button')?.getAttribute('title')).toBe('Services: off')
   })
 
   it('shows neutral grey and no state word when stopped (hooks off)', async () => {
@@ -263,7 +266,8 @@ describe('ConductorHealthPill', () => {
 
 // --- a helper that needs the user (2.1.3-beta.32, round F5n, planning #552) ---
 //
-// Services v3 draws the cap amber when anything in the overlay needs the user.
+// Services v3 draws the dot amber, beating, when anything in the overlay needs
+// the user (2.1.3-beta.33 lane V3: the dot alone, never a tint).
 // The cap reads the helper cards from servicesModel (the overlay's own rule for
 // each state), through the same reads the overlay takes; it says no word for
 // this (v3 draws the dot alone) and names the card and its state in the tip.
@@ -338,10 +342,15 @@ describe('ConductorHealthPill: a helper that needs the user', () => {
     expect(dotOf(r.container)).toContain('bg-green')
     expect(partOf(r.container).hasAttribute('data-tone')).toBe(false)
     expect(r.container.textContent).toBe('Services')
-    expect(titleOf(r.container)).toMatch(/^hooks service: utility-process listening/)
+    expect(titleOf(r.container)).toBe('Services: all running')
   })
 
-  it('goes amber with one helper card in its needs state: no word, the card and its state in the tip', async () => {
+  // The review round of lane V3 (MAJOR 1): Services v3 (services/index.html
+  // .svc-chip[data-needs] .tb-dot) and the approved mockup v8 (its Helper
+  // state takes the tone away and sets data-needs) draw a helper that needs
+  // the user as the amber DOT alone, beating: no tint and no word. The build
+  // tinted the whole part, the state in the owner's beta.32 screenshot.
+  it('goes amber with one helper card in its needs state: the dot alone, beating; no tint, no word; the tip says it needs you', async () => {
     mockHelperApi(mkRows(['hooks', 'listening'], HELPER_ROW('listening')), [
       added({ did: 'dev-lab-pi-0001', hostName: 'lab-pi' }),
       added({ did: 'dev-gone-0003', hostName: 'far-box', reachable: false }),
@@ -349,20 +358,45 @@ describe('ConductorHealthPill: a helper that needs the user', () => {
     const r = await renderPill({ open: false, onOpen: () => {} })
     unmount = r.unmount
     expect(dotOf(r.container)).toContain('bg-yellow')
-    expect(partOf(r.container).getAttribute('data-tone')).toBe('warn')
+    expect(partOf(r.container).hasAttribute('data-tone')).toBe(false)
+    expect(partOf(r.container).hasAttribute('data-needs')).toBe(true)
+    expect(r.container.querySelector('.cap-word[data-on]')).toBeNull()
     expect(r.container.textContent).toBe('Services')
-    expect(titleOf(r.container)).toBe('far-box: unreachable')
+    expect(titleOf(r.container)).toBe('Services: needs you')
   })
 
-  it('a machine that was never checked needs the user too, and the tip names each card that does', async () => {
+  it('the needs-you beat is on the dot: an asking signal, three beats then still, again when the window has focus back; none under reduced motion', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { resolve } = await import('node:path')
+    const { ASKING_SIGNALS } = await import('../../../src/renderer/lib/windowMotion')
+    const css = readFileSync(resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8')
+    const sel = '.cap-part[data-needs] .cap-dot'
+    expect(css).toContain(`${sel} { animation: cap-needs-beat 2s ease-in-out 3; }`)
+    expect(ASKING_SIGNALS[sel]).toBe(3)
+    expect(css).toContain(`html[data-window-motion='unfocused'] ${sel},`)
+    const reduced = /@media \(prefers-reduced-motion: reduce\) \{\s*\.cap-part\[data-s="wait"\] \.cap-dot \{ animation: none; \}\s*(\.cap-part\[data-needs\] \.cap-dot \{ animation: none; \})/.exec(css)
+    expect(reduced?.[1]).toBeTruthy()
+    // Nothing tints a part that needs the user: the tint is the services' own words.
+    expect(css).not.toMatch(/\.cap-part\[data-needs\][^{]*\{[^}]*background-color: color-mix/)
+  })
+
+  it('a service that is amber on its own is tinted and says its word: that is not the needs-you state', async () => {
+    mockHelperApi(mkRows(['hooks', 'starting'], HELPER_ROW('listening')), [added({ did: 'dev-gone-0003', hostName: 'far-box', reachable: false })], [])
+    const r = await renderPill({ open: false, onOpen: () => {} })
+    unmount = r.unmount
+    expect(partOf(r.container).getAttribute('data-tone')).toBe('warn')
+    expect(partOf(r.container).hasAttribute('data-needs')).toBe(false)
+    expect(r.container.querySelector('.cap-word[data-on]')?.textContent).toBe('Starting')
+  })
+
+  it('a machine that was never checked needs the user too, on its own', async () => {
     mockHelperApi(mkRows(['hooks', 'listening'], HELPER_ROW('listening')), [
       added({ did: 'dev-new-0005', hostName: 'new-box', checked: false }),
-      added({ did: 'dev-gone-0003', hostName: 'far-box', reachable: false }),
     ], [])
     const r = await renderPill({ open: false, onOpen: () => {} })
     unmount = r.unmount
     expect(dotOf(r.container)).toContain('bg-yellow')
-    expect(titleOf(r.container)).toBe('new-box: needs check, far-box: unreachable')
+    expect(titleOf(r.container)).toBe('Services: needs you')
   })
 
   it('a machine whose tab gave up its link needs the user, as the overlay reads it, until that tab is closed', async () => {
@@ -373,7 +407,7 @@ describe('ConductorHealthPill: a helper that needs the user', () => {
     mockHelperApi(mkRows(['hooks', 'listening'], HELPER_ROW('listening')), [box], [], [gaveUp])
     let r = await renderPill({ open: false, onOpen: () => {} })
     expect(dotOf(r.container)).toContain('bg-yellow')
-    expect(titleOf(r.container)).toBe('box-a: unreachable')
+    expect(titleOf(r.container)).toBe('Services: needs you')
     r.unmount()
     // Its tab is closed: nothing wants a link there.
     useSessionStore.setState({ sessions: [] })
@@ -389,7 +423,7 @@ describe('ConductorHealthPill: a helper that needs the user', () => {
     const r = await renderPill({ open: false, onOpen: () => {} })
     unmount = r.unmount
     expect(dotOf(r.container)).toContain('bg-green')
-    expect(titleOf(r.container)).toMatch(/^hooks service: utility-process listening/)
+    expect(titleOf(r.container)).toBe('Services: all running')
   })
 
   it('a helper on its way (reconnecting) does not turn it amber', async () => {
@@ -406,7 +440,7 @@ describe('ConductorHealthPill: a helper that needs the user', () => {
     unmount = r.unmount
     expect(dotOf(r.container)).toContain('bg-red')
     expect(r.container.textContent).toContain('Down')
-    expect(titleOf(r.container)).toMatch(/^hooks service: utility-process crashed/)
+    expect(titleOf(r.container)).toBe('Services: down')
   })
 
   it('a service that is amber on its own keeps its word and its tip', async () => {
@@ -415,7 +449,7 @@ describe('ConductorHealthPill: a helper that needs the user', () => {
     unmount = r.unmount
     expect(dotOf(r.container)).toContain('bg-yellow')
     expect(r.container.textContent).toContain('Degraded')
-    expect(titleOf(r.container)).toMatch(/^hooks service: utility-process degraded/)
+    expect(titleOf(r.container)).toBe('Services: degraded')
   })
 
   it('every service switched off (grey) beside a helper that needs the user: amber', async () => {
@@ -423,7 +457,7 @@ describe('ConductorHealthPill: a helper that needs the user', () => {
     const r = await renderPill({ open: false, onOpen: () => {} })
     unmount = r.unmount
     expect(dotOf(r.container)).toContain('bg-yellow')
-    expect(titleOf(r.container)).toBe('far-box: unreachable')
+    expect(titleOf(r.container)).toBe('Services: needs you')
   })
 
   it('says nothing of a helper before the services are read (a start-up read cannot colour it alone)', async () => {
@@ -452,7 +486,7 @@ describe('ConductorHealthPill: a helper that needs the user', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(1) })
     expect(counts()).toEqual([4, 4, 2])
     expect(dotOf(r.container)).toContain('bg-yellow')
-    expect(titleOf(r.container)).toBe('lab-pi: unreachable')
+    expect(titleOf(r.container)).toBe('Services: needs you')
   })
 
   it('shutting the overlay reads it all at once, so the dot is fresh the moment the user has looked', async () => {
@@ -486,4 +520,33 @@ describe('ConductorHealthPill: a helper that needs the user', () => {
     unmount = r.unmount
     expect(dotOf(r.container)).toContain('bg-green')
   })
+})
+
+// 2.1.3-beta.33 (lane V3; the Fable review of beta.32, finding 21): the
+// pill's hover was a service's internal row ("hooks service: utility-process
+// listening ..."). It is the state in words now, one of a closed set, and
+// never names a process, a host or a machine.
+describe('ConductorHealthPill: its hover is the state in words (finding 21)', () => {
+  let unmount: () => void
+  afterEach(() => { unmount?.(); vi.clearAllMocks(); useSessionStore.setState({ sessions: [] }) })
+
+  const WORDS = /^Services: (all running|needs you|off|unknown|starting|restarting|degraded|fallback|down)$/i
+  const cases: Array<[string, () => void, string]> = [
+    ['running', () => mockApi(mkRows(['hooks', 'listening'], ['mcp', 'listening'])), 'Services: all running'],
+    ['degraded', () => mockApi(mkRows(['hooks', 'listening'], ['logging', 'degraded'])), 'Services: degraded'],
+    ['down', () => mockApi(mkRows(['hooks', 'crashed'])), 'Services: down'],
+    ['all off', () => mockApi(mkRows(['hooks', 'stopped'], ['logging', 'stopped'])), 'Services: off'],
+    ['a helper that needs you', () => mockHelperApi(mkRows(['hooks', 'listening'], HELPER_ROW('listening')), [added({ did: 'dev-gone-0003', hostName: 'far-box', reachable: false })], []), 'Services: needs you'],
+  ]
+  for (const [name, arrange, want] of cases) {
+    it(`${name}: "${want}"`, async () => {
+      arrange()
+      const r = await renderPill({ open: false, onOpen: () => {} })
+      unmount = r.unmount
+      const tip = titleOf(r.container) ?? ''
+      expect(tip).toBe(want)
+      expect(tip).toMatch(WORDS)
+      expect(tip).not.toMatch(/service:|utility-process|far-box|hooks/i)
+    })
+  }
 })

@@ -362,8 +362,8 @@ describe('the tab headers clear theirs too (planning #567, mockup v7\'s tab laye
 })
 
 describe('the title-bar caps clear theirs (planning #567, mockup v7\'s title bar)', () => {
-  // A cap has a base of its own, the panel, so the bar's tint while a status
-  // page is not well (TitleBar.tsx) is not under its parts.
+  // A cap has a base of its own, the panel, so whatever is under it is not
+  // under its parts (the title bar is the panel itself since 2.1.3-beta.33).
   const base = (t: Theme): Rgb => hex(decl(t, '--surface-panel'))
   const TONES: Record<string, string> = { info: '--status-info', warn: '--status-warning', partial: '--color-peach', down: '--status-danger' }
 
@@ -372,7 +372,8 @@ describe('the title-bar caps clear theirs (planning #567, mockup v7\'s title bar
     expect(ruleValue('.cap-part', 'background-color')).toBe('color-mix(in srgb, var(--text-primary) 8%, transparent)')
     expect(ruleValue('.cap', 'background-color')).toBe('var(--surface-panel)')
     // A part that is not well keeps its tint under the pointer; a ring says so.
-    expect(CSS).toMatch(/button\.cap:hover \.cap-part:not\(\[data-tone\]\) \{/)
+    // Since lane V3 (mockup v8) the part is the button: its own hover.
+    expect(CSS).toMatch(/button\.cap-part:hover:not\(\[data-tone\]\) \{/)
   })
 
   it('a well part\'s word reads at 4.5:1, under the pointer and open too', () => {

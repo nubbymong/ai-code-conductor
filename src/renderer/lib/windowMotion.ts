@@ -71,6 +71,9 @@ export const ASKING_SIGNALS: Readonly<Record<string, number>> = {
   '.browser-page-waiting': 3,
   // planning #553 (lane L19): the needs-you icon of a tab's toast.
   '.tab-toast-beat': 3,
+  // 2.1.3-beta.33 (lane V3): the title bar's Services dot while a session
+  // helper needs the user (Services v3 and mockup v8: the amber dot alone).
+  '.cap-part[data-needs] .cap-dot': 3,
 }
 
 /** Signals that report progress, with their run count: they run once each
@@ -80,6 +83,9 @@ export const PROGRESS_SIGNALS: Readonly<Record<string, number>> = {
   '.insights-pulse-dot': 3,
   '.statusline-pending-track::after': 6,
   '.browser-loading-pulse': 3,
+  // 2.1.3-beta.33 (lane V3): the grey dot of a title-bar or tab-header part
+  // while its state is read (mockup v8's wait dot).
+  '.cap-part[data-s="wait"] .cap-dot': 4,
 }
 
 /** The state the page is in now. */
