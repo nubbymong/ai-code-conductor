@@ -920,6 +920,19 @@ describe('the order of a teardown: the first release of each named call, as on t
   })
 })
 
+describe('the ratchet: pty-manager.ts\'s module-level maps and sets may only fall', () => {
+  // 38 on the base (4862cdfa9), as the plan counted before S1: S1 moved no store.
+  const RATCHET = 38
+  const source = fs.readFileSync(path.join(process.cwd(), 'src', 'main', 'pty-manager.ts'), 'utf8')
+  const stores = [...source.matchAll(/^(?:export )?(?:const|let) ([A-Za-z_][A-Za-z0-9_]*)(?:: [^=]+)? = new (?:Map|Set|WeakMap|WeakSet)\b/gm)].map((m) => m[1])
+
+  it(`at most ${RATCHET}, and every one is a fact of the ledger (a store moved out lowers the number here, in the same change)`, () => {
+    expect(stores.length).toBeLessThanOrEqual(RATCHET)
+    const read = new Set(Object.values(SESSION_STORE_NAMES).filter((n) => !n.startsWith('session-registry ')))
+    expect([...stores].sort()).toEqual([...read].sort())
+  })
+})
+
 describe('the acquisition guard', () => {
   it('every fact was held at some point of some ending, or is listed with why it cannot be', () => {
     for (const f of FACTS) {
