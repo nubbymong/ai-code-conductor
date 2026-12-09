@@ -37,13 +37,28 @@ const buttonByText = (container: HTMLElement, label: string) =>
 const mkSessions = (n: number) =>
   Array.from({ length: n }, (_, i) => ({ id: `s${i}`, label: `Config ${i}` }))
 
-describe('ResumeSessionsPrompt: whose conversations stay resumable, by provider', () => {
+// 2.1.3-beta.33 (lane V1, the Fable review of the released beta.32, finding
+// 12; the owner's no-sentence rule, planning #565): the note is no line on
+// the card any more; it is the "Don't open" button's hover.
+describe("ResumeSessionsPrompt: whose conversations stay resumable, by provider (Don't open's hover)", () => {
   const note = (sessions: Array<{ id: string; label: string; provider?: string; shellOnly?: boolean }>) => {
     const { container, unmount } = renderComponent(<ResumeSessionsPrompt sessions={sessions} onResume={() => {}} onDontOpen={() => {}} />)
-    const text = container.querySelector('[data-testid="resume-sessions-note"]')!.textContent
+    const button = container.querySelector('[data-testid="resume-sessions-dont-open"]')!
+    expect(button.textContent).toBe("Don't open")
+    const text = button.getAttribute('title')
     unmount()
     return text
   }
+
+  it('the card says no sentence: the note is not drawn, only its hover holds it', () => {
+    const { container, unmount } = renderComponent(<ResumeSessionsPrompt sessions={[{ id: 'a', label: 'Web App' }]} onResume={() => {}} onDontOpen={() => {}} />)
+    expect(container.querySelector('[data-testid="resume-sessions-note"]')).toBeNull()
+    expect(container.textContent).not.toContain('Saved from your last run')
+    expect(container.textContent).not.toContain('discards these cards')
+    expect(container.textContent).toContain("Don't open")
+    expect(container.textContent).toContain('Resume')
+    unmount()
+  })
 
   it('Codex sessions only: Codex conversations, resumable from inside Codex; Claude is not named', () => {
     const t = note([{ id: 'a', label: 'Codex Lab', provider: 'codex' }])

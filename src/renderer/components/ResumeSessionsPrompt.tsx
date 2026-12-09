@@ -3,7 +3,10 @@ import { DialogButton } from './ui/Dialog'
 import { launchBlockedTabText, launchBlockedTag, useLaunchGateSettings, type LaunchGateConfig } from '../hooks/useLaunchConfig'
 
 /** Who keeps the conversations of these sessions resumable, by provider (a
- *  session with none is Claude; a terminal-only one has no conversation). */
+ *  session with none is Claude; a terminal-only one has no conversation).
+ *  2.1.3-beta.33 (lane V1, the Fable review of the released beta.32, finding
+ *  12; the owner's no-sentence rule, planning #565): the "Don't open"
+ *  button's hover, no longer a line on the card. */
 function resumeKeepsNote(sessions: ReadonlyArray<{ provider?: string; shellOnly?: boolean }>): string {
   const withAgent = sessions.filter((s) => !s.shellOnly)
   const claude = withAgent.some((s) => (s.provider ?? 'claude') === 'claude')
@@ -22,7 +25,7 @@ function resumeKeepsNote(sessions: ReadonlyArray<{ provider?: string; shellOnly?
  * Props-driven — App owns the pending saved state and decides what each choice
  * does (Resume applies the restore; Don't open discards the saved cards; the
  * underlying conversations remain resumable from inside their own CLI, which
- * the note names by provider: resumeKeepsNote). Every saved session is
+ * Don't open's hover names by provider: resumeKeepsNote). Every saved session is
  * restored; one whose provider cannot launch now (the launch rule) wears the
  * launch surfaces' own tag (launchBlockedTag), titled with what its tab will
  * read, since it reopens as Not started.
@@ -123,10 +126,6 @@ export default function ResumeSessionsPrompt({
         )}
       </div>
 
-      <p className="mb-2 text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }} data-testid="resume-sessions-note">
-        {resumeKeepsNote(sessions)}
-      </p>
-
       {/* Named list so the user recognizes which windows will reopen. */}
       <ul
         className="mb-3 max-h-44 overflow-y-auto rounded-lg"
@@ -168,7 +167,7 @@ export default function ResumeSessionsPrompt({
       </ul>
 
       <div className="flex items-center justify-end gap-2">
-        <DialogButton size="md" onClick={onDontOpen}>
+        <DialogButton size="md" onClick={onDontOpen} title={resumeKeepsNote(sessions)} testId="resume-sessions-dont-open">
           Don&apos;t open
         </DialogButton>
         <DialogButton size="md" variant="primary" onClick={onResume}>
