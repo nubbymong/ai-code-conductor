@@ -60,12 +60,26 @@ Nothing was run against the app here: the matrix runs on the VM, after this land
   any caller, plus the poll's recheck. The poll alone is `recheckSessionIdentityAsync`'s inclusive
   time, a figure of its own.
 - A React fiber walk that threw voids that window's fiber figures, and the count is shown.
-- A cold start checks, before its first attach to main's inspector, that the launch record is this
-  start's and that its process holds the inspector port (`lib/guard.cjs checkStartingApp`).
-- That check runs two PowerShell queries before the first attach, so a window that shows inside
-  them is already shown at the first poll. Such a start now has no time, only a bound
-  (`shownByMs`), is counted (`shownUnmeasured`) and is left out of the median, so a slow check
-  never reads as a slow start.
+- A start whose first poll already finds the window shown has no time, only a bound
+  (`shownByMs`), is counted (`shownUnmeasured`) and is left out of the median, so a late first
+  poll never reads as a slow start.
+
+### Recheck round (one independent recheck, both findings fixed)
+
+- The review round had moved a cold start's app check before its first attach to main's
+  inspector. That check is two PowerShell queries (the recorded process, then the port's owner),
+  timed at 4.2 s per start on a desktop, longer than a warm start takes to show its window, so
+  nearly every start would have been a bound with no time, and the rest would have been timed with
+  two PowerShell processes and a WMI query on the VM's CPUs. Now `run-matrix.cjs coldStart`
+  attaches as soon as the inspector answers and checks the app on both ports straight after the
+  window shows (`checkStagedApp`, as before the review round); `checkStartingApp` is gone. This is
+  the one attach checked after it is made, an exception the README states with its cost: both
+  ports were seen free before the start, launch.js has just started the app, and each poll only
+  reads main's clock, uptime and whether a window is visible (a test pins that expression).
+- "Focus emulation held" meant only that the hold started without an error. It is now yes only
+  when the page still read focused as the hold was let go, else no (failed), no (lost) or no (not
+  read); `compare.md` also flags a window whose hold did not hold in either build, which a
+  before and after that lost it the same way would otherwise hide.
 
 ### Open points
 
@@ -74,9 +88,8 @@ Nothing was run against the app here: the matrix runs on the VM, after this land
 - The focus hold rests on Chromium keeping the emulation while the session that set it is open,
   and on other sessions that never set it leaving it alone. This is not yet watched on the VM; the
   per-window focus table shows whether it held.
-- How often the check before the first attach outlasts the window's showing is not known until the
-  VM runs; the cold-starts table counts those starts. If most of them are, the check needs to move
-  earlier (the recorded process can be checked before the inspector answers).
+- How often main's inspector answers only after the window shows is not known until the VM runs;
+  the cold-starts table counts those starts.
 - Not built: a first-of-the-day cold start, a start under `--inspect-brk`, and the close-20-tabs
   step.
 - The probes cost something (one more listener per counted stream, a JSON copy of each Services
@@ -90,4 +103,6 @@ No security-sensitive path is touched: no IPC handler, preload, Electron webPref
 credential or updater code, and no runtime dependency. The harness's own reach is unchanged (the
 installed app on the test VM, on a staging root). The new main-side probe wraps fs.readFileSync
 inside that test app for one run and only counts; the profile rewrite refuses any path outside the
-staging root.
+staging root. The cold start's polls of main's inspector now run before the app check, not after
+it: read-only, on the test VM, with both ports seen free first and the check straight after. No
+ADR-009 path is touched, so nothing is added to the aicc_planning #320 list.
