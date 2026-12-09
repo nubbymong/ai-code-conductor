@@ -96,6 +96,11 @@ on Windows, and the credential store and SSH sign-in for a machine added by its 
   signing an account in from the machine's card (now the Machines row on the Accounts page),
   and twice the card saying whether SSH Persistent tabs are kept (now the bar's Connection).
   `REMOTE_ROUTE_POINTS` says the same of the card but is drawn nowhere.
+- `MACHINE_TEXT.earlierKept` and `earlierRemoved` (`src/main/remote-helper/machines.ts`, :852-853)
+  are no longer drawn: a successful Check says Checked (MachinesPage.tsx `onCheck`). Their words
+  ("a Check after that session ends removes them") predate L15's sweep after a session ends.
+  `tests/live/remote-helper-device.live.ts` (:1884) and `tests/unit/remote-helper/machines.test.ts`
+  (:1147) pin them; they are for the owning lane.
 - `src/renderer/components/CloseDialog.tsx` is no longer drawn; a test still pins it.
 - `tests/live/remote-machine-tools.live.ts` (lane L5) is not run in CI yet.
 - Pass 2: the sentences for L5.5, L17b, L8 and F4 once they merge.

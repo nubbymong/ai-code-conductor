@@ -36,9 +36,11 @@ MAJOR, six MINOR and five NIT findings. All twelve are fixed here; none was judg
 - NIT, the VMs and containers known issue: Refresh, and if it still reads Not read, reinstall the
   app. The tools reading answers the same Not read for a missing file and a failed run
   (main/machine-tools.ts), so the user cannot tell them apart.
-- NIT, the three dots: only a prompt or announcement not sent and a canvas decision have them
-  (TabToast.tsx draws them where a notice has a line to copy). The changelog line, the Feature
-  Guide and the toast tip say so; the Feature Guide adds that Dismiss waits for Copy line on a
+- NIT, the three dots: a prompt or announcement not sent and a canvas decision have them, and
+  so does Helper update failed when it carries the machine's own words (TabToast.tsx draws
+  them where a notice has a line to copy; helperUpdate.ts sets one when the data differs from
+  the reason line). The changelog line, the Feature Guide and the toast tip name the first two
+  (the third is left out of them); the Feature Guide adds that Dismiss waits for Copy line on a
   canvas decision and an announcement (CommandBar.tsx keepCopy).
 - NIT, card against bar: the logind and Mac known issues, the WSL line, a tip's CLI versions and
   the Settings card's SSH Persistent clause name the bar's Connection or Software.
