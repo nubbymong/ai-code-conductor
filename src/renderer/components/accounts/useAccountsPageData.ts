@@ -27,7 +27,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ProfileAuthInfo } from '../../../shared/account-auth'
 import type { AccountProfile } from '../../../shared/account-types'
 import { isWebSessionAccountId, isWebSignInMode, type AccountWebSession, type AuthBrowser, type CliAuthMethod, type WebSignInMode } from '../../../shared/account-web-session'
-import type { ProviderAccountUsageView, ProviderId } from '../../../shared/providers'
+import type { AccountsSnapshot, ProviderAccountUsageView, ProviderId } from '../../../shared/providers'
 import type { AccountUsage } from '../../../shared/usage-types'
 import { useClaudeOff } from '../../lib/claudeOff'
 import { usesCodex } from '../../onboarding/provider-choice'
@@ -39,6 +39,7 @@ import { useHostAccountsStore } from '../../stores/hostAccountsStore'
 import { useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
 import {
   claudeSessionsOnProfile, managedListProviders, providerView, selectProviderAccounts, sessionTitle, useProviderAccountsStore,
+  type AccountSessionFacts,
 } from '../../stores/providerAccountsStore'
 import { sessionProviderAccount } from '../../utils/accountChip'
 import { sessionMachine } from '../../utils/hostAccounts'
@@ -92,6 +93,55 @@ const memory: PageMemory = empty()
 export function forgetAccountsPageData(): void {
   Object.assign(memory, empty())
 }
+
+/** 2.1.3-beta.33 (#550): what the page last showed, read only, for the
+ *  Switch Account menu and dialog, which list the same figures without a
+ *  reading of their own. Empty until the page has been shown this run. */
+export type AccountsPageShown = Readonly<Pick<PageMemory, 'profiles' | 'auth' | 'usage' | 'lastOkAt' | 'views'>>
+export function accountsPageShown(): AccountsPageShown {
+  return { profiles: memory.profiles, auth: memory.auth, usage: memory.usage, lastOkAt: memory.lastOkAt, views: memory.views }
+}
+
+/** The tabs running on each account now: by title, and as the merge's tab
+ *  source (useAccountSessions), with their ids. 2.1.3-beta.33 (#550): the
+ *  page's own rule, exported so the Switch Account list counts In use as
+ *  the page does. */
+export function accountTabs(
+  profiles: readonly AccountProfile[] | null,
+  sessions: readonly AccountTabSession[],
+  snapshot: AccountsSnapshot | null,
+): { running: Record<string, string[]>; tabs: AccountTab[] } {
+  const out: Record<string, string[]> = {}
+  const list: AccountTab[] = []
+  const primaryId = (profiles ?? []).find((p) => p.isPrimary)?.id
+  for (const p of profiles ?? []) {
+    const on = claudeSessionsOnProfile(sessions, p.id, primaryId)
+    if (on.length) out[`${PROFILES_PROVIDER}:${p.id}`] = on.map(sessionTitle)
+    for (const s of on) list.push({ sessionId: s.id, providerId: PROFILES_PROVIDER, accountId: p.id, title: sessionTitle(s) })
+  }
+  const registry = new Set(managedListProviders(snapshot).map((p) => p.providerId))
+  for (const s of sessions) {
+    if (s.shellOnly || s.ptyExited || s.neverStarted) continue
+    const a = sessionProviderAccount(s, snapshot)
+    if (!a || !registry.has(a.providerId)) continue
+    const key = `${a.providerId}:${a.id}`
+    ;(out[key] ??= []).push(sessionTitle(s))
+    list.push({ sessionId: s.id, providerId: a.providerId, accountId: a.id, title: sessionTitle(s) })
+  }
+  // Every other live tab (an SSH tab: the page names accounts for This
+  // computer's tabs only), with no account: the merge takes the one the
+  // app's record names for it (useAccountSessions tabsWithRecord), so an
+  // account used over SSH has its pill, its band and its Running line.
+  const listed = new Set(list.map((t) => t.sessionId))
+  for (const s of sessions) {
+    if (s.shellOnly || s.ptyExited || s.neverStarted || listed.has(s.id)) continue
+    list.push({ sessionId: s.id, providerId: s.provider ?? PROFILES_PROVIDER, accountId: '', title: sessionTitle(s) })
+  }
+  return { running: out, tabs: list }
+}
+
+/** A tab as accountTabs reads it. */
+type AccountTabSession = AccountSessionFacts & { providerAccountId?: string; sessionType?: 'local' | 'ssh' }
 
 const withId = (set: ReadonlySet<string>, id: string): Set<string> => new Set(set).add(id)
 
@@ -428,35 +478,7 @@ export function useAccountsPageData(): AccountsPageSource {
 
   // The tabs running on each account now: by title, and (2.1.3-beta.31,
   // #534) as the merge's tab source, with their ids.
-  const { running, tabs } = useMemo(() => {
-    const out: Record<string, string[]> = {}
-    const list: AccountTab[] = []
-    const primaryId = (profiles ?? []).find((p) => p.isPrimary)?.id
-    for (const p of profiles ?? []) {
-      const on = claudeSessionsOnProfile(sessions, p.id, primaryId)
-      if (on.length) out[`${PROFILES_PROVIDER}:${p.id}`] = on.map(sessionTitle)
-      for (const s of on) list.push({ sessionId: s.id, providerId: PROFILES_PROVIDER, accountId: p.id, title: sessionTitle(s) })
-    }
-    const registry = new Set(managedListProviders(snapshot).map((p) => p.providerId))
-    for (const s of sessions) {
-      if (s.shellOnly || s.ptyExited || s.neverStarted) continue
-      const a = sessionProviderAccount(s, snapshot)
-      if (!a || !registry.has(a.providerId)) continue
-      const key = `${a.providerId}:${a.id}`
-      ;(out[key] ??= []).push(sessionTitle(s))
-      list.push({ sessionId: s.id, providerId: a.providerId, accountId: a.id, title: sessionTitle(s) })
-    }
-    // Every other live tab (an SSH tab: the page names accounts for This
-    // computer's tabs only), with no account: the merge takes the one the
-    // app's record names for it (useAccountSessions tabsWithRecord), so an
-    // account used over SSH has its pill, its band and its Running line.
-    const listed = new Set(list.map((t) => t.sessionId))
-    for (const s of sessions) {
-      if (s.shellOnly || s.ptyExited || s.neverStarted || listed.has(s.id)) continue
-      list.push({ sessionId: s.id, providerId: s.provider ?? PROFILES_PROVIDER, accountId: '', title: sessionTitle(s) })
-    }
-    return { running: out, tabs: list }
-  }, [profiles, sessions, snapshot])
+  const { running, tabs } = useMemo(() => accountTabs(profiles, sessions, snapshot), [profiles, sessions, snapshot])
   const merged = useAccountSessions(tabs)
 
   // 2.1.3-beta.32 (#540): the machines, their last reads and the sign-in tabs

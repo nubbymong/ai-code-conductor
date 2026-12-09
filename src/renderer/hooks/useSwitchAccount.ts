@@ -66,6 +66,10 @@ export interface SwitchChoiceRequest {
   /** The account the tab is on, and the one it would switch to, by name. */
   fromName: string
   toName: string
+  /** The account it would switch to, by its profile id (undefined: the
+   *  default account): the question's dot is looked up by it, since two
+   *  accounts can share a name. */
+  toId?: string
   proceed: (carry: boolean) => void
 }
 
@@ -248,7 +252,7 @@ export function useSwitchAccount(
       // Code's prompt.
       const from = session.profileId
       const ask = (proceed: (carry: boolean) => void): void => {
-        useSwitchChoiceStore.getState().ask({ sessionId, fromName: claudeAccountName(from), toName: claudeAccountName(newProfileId), proceed })
+        useSwitchChoiceStore.getState().ask({ sessionId, fromName: claudeAccountName(from), toName: claudeAccountName(newProfileId), toId: newProfileId, proceed })
       }
       if (session.sshConfig) {
         const run = (carry: boolean): void => {

@@ -10,6 +10,7 @@
 // What a machine is called is never a word here: every place that names one
 // takes the machine's own name (utils/hostAccounts.ts machineLabel), never
 // a session's or a saved config's.
+import { ACCOUNT_ACTION_WORDS, ACCOUNT_STATE_WORDS } from '../../../shared/account-state-words'
 
 /** A card's reset label, over its one big number of hours ("Resets 100 h"). */
 export const CARD_RESETS = 'Resets'
@@ -198,7 +199,7 @@ export function unavailableWhy(detail: string): string {
 /** An inactive account's usage in the bar: it is not read. The bar's Active
  *  switch, just above, is the one control that changes it. The sentence is
  *  the hover. */
-export const INACTIVE_USAGE_WORD = 'Not read'
+export const INACTIVE_USAGE_WORD = ACCOUNT_STATE_WORDS['not-read'].label
 export const INACTIVE_USAGE_LINE = 'Inactive: not read.'
 /** The rate-limited row's words before its countdown. */
 export const NEXT_CHECK_LEAD = 'Next check in'
@@ -257,3 +258,52 @@ export function checkedWords(state: string): string {
  *  before the countdown, and its hover. */
 export const RATE_LIMITED_PAGE_LEAD = 'Rate limited · retries in'
 export const RATE_LIMITED_PAGE_TITLE = 'Background check rate limited'
+
+// 2.1.3-beta.33 (nubbymong/aicc_planning#550; the approved "Switch Account
+// menu and dialog" mockup v3, canvas 3cf08e6dd503d4b516a60166): the words of
+// the session menu's Switch account list, the dialog behind "Other
+// accounts..." and the question before a switch carries a conversation.
+// Each account reads as the cards do: its name, its share used of the window
+// it is judged by (#564) and the hours to that window's reset (CARD_RESETS'
+// rule: one number, rounded up). No state words, no sentence: a hover holds
+// the one reason line where a row offers nothing.
+
+/** The menu item that opens the list, and the dialog's title. */
+export const SWITCH_ACCOUNT = 'Switch account'
+/** The two groups, the accounts not in use first. */
+export const NOT_IN_USE = 'Not in use'
+export const IN_USE = 'In use'
+/** The menu's last item: the dialog with every account. */
+export const OTHER_ACCOUNTS = `Other accounts${String.fromCharCode(0x2026)}`
+/** A row's action where the account is not signed in on the tab's machine,
+ *  and its state while the sign-in tab runs (SIGNING_IN). D54's one table
+ *  holds the word. */
+export const SIGN_IN = ACCOUNT_ACTION_WORDS['sign-in']
+/** The dialog's one way out. */
+export const CLOSE = 'Close'
+/** In place of a share or of the hours, where there is none. */
+export const NO_FIGURE = '-'
+/** The pill's figure: "20%", "~20%" for an estimate. */
+export function sharePill(used: number, approx: boolean): string {
+  return `${approx ? '~' : ''}${used}%`
+}
+/** The pill's hover: "Weekly 20% used". */
+export function shareTitle(label: string, used: number, approx: boolean): string {
+  return `${label} ${approx ? '~' : ''}${used}% used`
+}
+/** A row with no action: why, as its hover (D54's words, from its one table). */
+export const NOT_READ = ACCOUNT_STATE_WORDS['not-read'].label
+/** A row whose folder on the tab's machine carries another install's mark
+ *  (it may be this computer's own from an earlier install, which the app
+ *  cannot tell), so there is no sign-in from here: a line that is true
+ *  either way. The owner's rule of 2026-12-09: no earlier-install or
+ *  migration word is drawn here (adoption is part of the first install).
+ *  A folder known to be the app's on another computer keeps D54's own line. */
+export const USED_BY_ANOTHER_INSTALL = 'Used by another install'
+/** The question before a switch of a tab on a conversation (D48): its
+ *  title, "Switch to Work?", with the account drawn with its dot, and its
+ *  three actions. */
+export const SWITCH_TO = 'Switch to'
+export const CARRY_CONVERSATION = 'Carry conversation'
+export const NEW_CONVERSATION = 'New conversation'
+export const CANCEL = 'Cancel'
