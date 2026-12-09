@@ -41,21 +41,6 @@ interface ServiceStatusPayload {
   worst: string
 }
 
-const SEVERITY: Record<string, number> = {
-  operational: 0,
-  under_maintenance: 1,
-  degraded_performance: 2,
-  partial_outage: 3,
-  major_outage: 4,
-}
-
-/** The highest-severity status among the pills shown. */
-function worstOf(statuses: (string | undefined)[]): string {
-  let worst = 'operational'
-  for (const s of statuses) if (s && (SEVERITY[s] ?? 0) > (SEVERITY[worst] ?? 0)) worst = s
-  return worst
-}
-
 const STATUS_COLORS: Record<string, string> = {
   operational: 'bg-green',
   under_maintenance: 'bg-blue',
@@ -87,19 +72,6 @@ const STATUS_LONG_LABELS: Record<string, string> = {
   degraded_performance: 'Degraded Performance',
   partial_outage: 'Partial Outage',
   major_outage: 'Major Outage',
-}
-
-// The bar's degraded-state tint. Each is a full CSS colour VALUE — a token
-// reference, never a bare hex — because it goes into color-mix() below. It used
-// to be hex with an alpha suffix appended (`${hex}18`); when the hex became a
-// var() token that suffix made the whole background declaration invalid, and
-// the bar silently fell to transparent for every non-green status from June
-// until #275. partial_outage takes the same warm peach as its chip dot rather
-// than the brand blue it had drifted to.
-const STATUS_GRADIENT_COLORS: Record<string, string> = {
-  degraded_performance: 'var(--status-warning)',
-  partial_outage: 'var(--color-peach)',
-  major_outage: 'var(--status-danger)',
 }
 
 function formatRelative(iso: string): string {
@@ -193,10 +165,6 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   const codexOn = useSettingsStore((s) => usesCodex(s.settings))
   const claudeReadAt = claudeOn ? serviceStatus?.claudeReadAt ?? null : null
   const codexReadAt = codexOn ? serviceStatus?.codexReadAt ?? null : null
-  const claudeShown = [serviceStatus?.claudeCode, serviceStatus?.claudeAi, serviceStatus?.api]
-  const codexShown = [serviceStatus?.codexCli, serviceStatus?.codexApi]
-  const worst = worstOf([...(claudeReadAt ? claudeShown : []), ...(codexReadAt ? codexShown : [])].map((c) => c?.status))
-  const gradientColor = STATUS_GRADIENT_COLORS[worst]
   const apiStatus = serviceStatus?.api?.status
   const codexApiStatus = serviceStatus?.codexApi?.status
   const tooltipOf = (lines: [string, ComponentStatus | null | undefined][], readAt: string): string => [
@@ -216,15 +184,14 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
       className="titlebar-drag flex items-center h-10 px-3 shrink-0 relative"
       style={{
         ...(isMac ? { paddingLeft: 84 } : {}),
-        ...(gradientColor ? {
-          background: `linear-gradient(90deg, var(--surface-panel) 0%, color-mix(in srgb, ${gradientColor} 9%, var(--surface-panel)) 30%, color-mix(in srgb, ${gradientColor} 15%, var(--surface-panel)) 50%, color-mix(in srgb, ${gradientColor} 9%, var(--surface-panel)) 70%, var(--surface-panel) 100%)`,
-          color: 'var(--text-on-chrome)',
-        } : {
-          background: 'var(--surface-panel)',
-          color: 'var(--text-on-chrome)',
-        }),
+        // One surface in every state (2.1.3-beta.33, lane V3; the approved
+        // mockup v8 draws no tint of the bar, an outage included): a status
+        // page that is not well is said by its own part, tinted, with its
+        // word (the API part eases in for it).
+        background: 'var(--surface-panel)',
+        color: 'var(--text-on-chrome)',
         // DEV instance accent: an unmistakable amber underline so a dev window is
-        // obvious next to a prod window. Composes with the status gradient above.
+        // obvious next to a prod window.
         ...(isDev ? { boxShadow: 'inset 0 -2px 0 var(--status-warning)' } : {}),
       }}
     >

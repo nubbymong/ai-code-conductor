@@ -4,8 +4,9 @@
 // only while that provider is on. Claude Code's are the two it always had
 // (Code and Claude.ai, with API only when it is not operational); Codex gets
 // one pill from OpenAI's status page, with Codex API only when it is not
-// operational, the same way. A provider that is off has no pill and does not
-// tint the bar, even from a reading taken before it was turned off.
+// operational, the same way. A provider that is off has no pill, even from a
+// reading taken before it was turned off. The bar itself is never tinted
+// (2.1.3-beta.33 lane V3; the approved mockup v8): a part says it.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -109,11 +110,11 @@ describe('title-bar provider status pills', () => {
     expect(bg()).not.toContain('color-mix')
   })
 
-  it('Codex API not operational: its own pill appears, as Claude\'s API pill does, and the bar is tinted', async () => {
+  it('Codex API not operational: its own pill appears, as Claude\'s API pill does; the bar stays one surface', async () => {
     settings = { claudeEnabled: false, codexEnabled: true }
     await render(payload({ claude: false, codex: true, codexApiStatus: 'partial_outage' }))
     expect(pills()).toEqual(['Codex', 'Codex API'])
-    expect(bg()).toContain('color-mix')
+    expect(bg()).toBe('var(--surface-panel)')
   })
 
   it('a Codex outage is shown on its pill', async () => {

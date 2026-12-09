@@ -362,8 +362,8 @@ describe('the tab headers clear theirs too (planning #567, mockup v7\'s tab laye
 })
 
 describe('the title-bar caps clear theirs (planning #567, mockup v7\'s title bar)', () => {
-  // A cap has a base of its own, the panel, so the bar's tint while a status
-  // page is not well (TitleBar.tsx) is not under its parts.
+  // A cap has a base of its own, the panel, so whatever is under it is not
+  // under its parts (the title bar is the panel itself since 2.1.3-beta.33).
   const base = (t: Theme): Rgb => hex(decl(t, '--surface-panel'))
   const TONES: Record<string, string> = { info: '--status-info', warn: '--status-warning', partial: '--color-peach', down: '--status-danger' }
 
