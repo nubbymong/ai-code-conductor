@@ -7002,7 +7002,7 @@ setLaunchBindingPorts({
   notIndexedSessions, codexContextRollouts, keptCodexConversations, lastCodexHookRollout, claudeTranscripts, claudeFolders, codexFolders,
   noteGatewayToken, dropGatewayToken, forgetCodexHooks, keepCodexConversation, markCodexConversationUncertain, clearCodexDoubtFromHook,
   noteCodexContextRollout, endSessionNotIndexed, noteCodexFolder, savedConfigLoggingOff, noteClaudeFolder, noteClaudeTranscript, markSessionNotIndexed, noteAgentRunFolder, codexRunWriters,
-  closeCodexRunScreen: (sessionId) => closeRunScreens(sessionId),
+  closeCodexRunScreen: (sessionId) => closeRunScreens(sessionId), ledgerStores: { sshNonceBySession, sshEntryNonceBySession, pendingWrites, launchPendingSessions, sshFlows, shellOnlyProfileHolds, refreshWaitSpawns, windowClosersOnExit, codexHooksHeard, codexResumedById, codexRefusedHookLogged, agentRunFolders, uncertainCodexConversations, endingCodexRuns, lastResumeTarget, sshTargetBySession, endDispatchedBySession, sshSetupTargetBySession, sshTmuxWrappedBySession, sshOscBuffers, recentWrites, get restartKills() { return restartKills } }, // beta.33 S2.1.1: the teardown ledger's reader only (launch-bindings.ts sessionStoresForTest)
 })
 /** 2.1.3-beta.19 section 2: what a provider's local launch group is handed
  *  (SessionProvider.localLaunch): its lifecycle core (the launch bindings'),
