@@ -9,9 +9,10 @@
  * before every run; load-sidecar.cjs's options and transcript lines. And the
  * order a phase runs in (the focused window's focus emulation held from
  * before its focus change to after its frames, on a session of its own that
- * no window session switches off).
+ * no window session switches off), and a cold start's check of the inspector
+ * port before its first attach.
  *
- * Pure functions and stand-ins (the CDP sessions), except
+ * Pure functions and stand-ins (the CDP sessions, the inspector's list), except
  * one case that sets a staging layout up in its own temp folder (removed
  * after): nothing is started or connected to, and nothing outside that folder
  * is written.
@@ -352,6 +353,7 @@ const Cs = req('./cdp-sample.cjs') as {
   holdFocus: (p: number, o: { open: () => Promise<unknown>; settleMs?: number }) => Promise<{ page: Rec; release: () => Promise<Rec> }>
   measureWindow: (seconds: number, p: number, o: { open: () => Promise<unknown> }) => Promise<Rec>
 }
+const Mi = req('./main-inspector.cjs') as { waitShown: (o: Rec, p: number) => Promise<Rec> }
 
 describe("a phase's order: the focused window holds the page's focus through its frames", () => {
   /** Stand-in steps: each records itself, and whether the focus hold was on as it ran. */
@@ -445,5 +447,32 @@ describe("the focus hold's own session, and a window's", () => {
     expect(w.kind).toBe('renderer-window')
     expect(s.sent.filter((m) => m.startsWith('Emulation.'))).toEqual([])
     expect(s.sent.at(-1)).toBe('close')
+  })
+})
+
+describe("a cold start's first attach to main", () => {
+  it('checks the inspector port before it attaches, asks again while the check says not yet, and attaches once it says yes', async () => {
+    const said: string[] = []
+    let asked = 0
+    const deps = {
+      getJson: async () => [{ webSocketDebuggerUrl: 'ws://127.0.0.1:1/main' }],
+      connect: async () => {
+        said.push('attach')
+        let n = 0
+        return { send: async () => { n++; said.push('poll'); return { result: { value: { now: 1000 + n * 50, up: 400 + n * 50, visible: n >= 3 } } } }, close: () => { said.push('close') } }
+      },
+    }
+    const beforeAttach = async () => { asked++; said.push(`check ${asked}`); return asked >= 3 }
+    const r = await Mi.waitShown({ timeoutMs: 5000, pollMs: 1, beforeAttach, deps }, 0)
+    expect(said).toEqual(['check 1', 'check 2', 'check 3', 'attach', 'poll', 'poll', 'poll', 'close'])
+    expect(r).toMatchObject({ firstVisible: { now: 1150, up: 550 }, lastHidden: { now: 1100, up: 500 }, attachedUp: 450 })
+  })
+
+  it('attaches to nothing when the check refuses the process on the port', async () => {
+    const said: string[] = []
+    const deps = { getJson: async () => [{ webSocketDebuggerUrl: 'ws://127.0.0.1:1/main' }], connect: async () => { said.push('attach'); return { send: async () => ({}), close: () => undefined } } }
+    const beforeAttach = async () => { throw new Error('port 9229 is not held by the app launch.js started (pid 4242; held by pid 5555)') }
+    await expect(Mi.waitShown({ timeoutMs: 5000, pollMs: 1, beforeAttach, deps }, 0)).rejects.toThrow(/not held by the app launch.js started/)
+    expect(said).toEqual([])
   })
 })

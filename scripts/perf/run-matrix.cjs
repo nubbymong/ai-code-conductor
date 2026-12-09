@@ -610,9 +610,10 @@ async function setFocus(want) {
 
 /**
  * The cold starts: each starts the app with the process-start watcher listening (watch-starts.ps1),
- * polls main until its window shows (main-inspector.cjs waitShown), keeps the watcher's trace of
- * the first START_WINDOW_SEC, then stops the app and waits for a clean machine. No session is
- * resumed: the start alone is measured. lib/probes.cjs turns each trace into its figures.
+ * polls main until its window shows (main-inspector.cjs waitShown, after checking that the process
+ * on the inspector port is the one launch.js just started), keeps the watcher's trace of the first
+ * START_WINDOW_SEC, then stops the app and waits for a clean machine. No session is resumed: the
+ * start alone is measured. lib/probes.cjs turns each trace into its figures.
  */
 async function doStarts(run, stage) {
   log(`== run ${run.id}: ${run.starts} cold starts at N=${run.n}`)
@@ -637,7 +638,14 @@ async function doStarts(run, stage) {
       if (!armed) throw new Error('the process-start watcher did not start listening')
       one.launchedAt = Date.now()
       const starter = startChild(process.execPath, [path.join(STAGE_DIR, 'launch.js'), 'start', '--port', String(PORT)], 'launch', { killAfterMs: 180000 })
-      one.shown = await mainInspector.waitShown({ timeoutMs: 90000, pollMs: 50 }, INSPECT)
+      // Checked before the first attach, as every other attach is: this start's record, its
+      // process, and that process holding the inspector port (its debug port may not be up yet).
+      const beforeAttach = () => {
+        let r
+        try { r = S.readLaunchRecord(stage) } catch { return false }
+        return G.checkStartingApp(S, r, INSPECT, one.launchedAt) !== null
+      }
+      one.shown = await mainInspector.waitShown({ timeoutMs: 90000, pollMs: 50, beforeAttach }, INSPECT)
       one.launchExit = await starter.done
       rec = S.readLaunchRecord(stage)
       if (Date.parse(rec.startedAt) < since - 2000) throw new Error('launch.js recorded no new start')

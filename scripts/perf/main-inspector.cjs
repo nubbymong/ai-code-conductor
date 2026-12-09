@@ -146,20 +146,30 @@ async function focus(action, p = port()) {
  * reads main's uptime and the wall clock; the answer has the last poll that found no window shown
  * and the first that found one (lib/probes.cjs startFigures), or { timedOut } with the last poll.
  * The inspector may not answer at first (main has not opened it yet): it is tried again until it
- * does.
+ * does. beforeAttach (async, optional) runs once the inspector answers and before the first attach:
+ * the port's owner is checked there (run-matrix.cjs: lib/guard.cjs checkStartingApp), falsy means
+ * not yet (asked again on the next poll), a throw ends the wait with that error; once it has said
+ * yes it is not asked again. deps: the unit suite's stand-ins for getJson and Cdp.connect.
  */
-async function waitShown({ timeoutMs = 60000, pollMs = 50 } = {}, p = port()) {
+async function waitShown({ timeoutMs = 60000, pollMs = 50, beforeAttach = null, deps = {} } = {}, p = port()) {
+  const list = deps.getJson || getJson
+  const connect = deps.connect || ((url, ms) => Cdp.connect(url, ms))
   const until = Date.now() + timeoutMs
   let lastHidden = null
   let attachedUp = null
+  let cleared = !beforeAttach
   while (Date.now() < until) {
-    let list = null
-    try { list = await getJson(`http://127.0.0.1:${p}/json/list`, 1000) } catch { await sleep(pollMs); continue }
-    const target = (list || []).find((t) => t.webSocketDebuggerUrl)
+    let targets = null
+    try { targets = await list(`http://127.0.0.1:${p}/json/list`, 1000) } catch { await sleep(pollMs); continue }
+    const target = (targets || []).find((t) => t.webSocketDebuggerUrl)
     if (!target) { await sleep(pollMs); continue }
+    if (!cleared) {
+      cleared = !!(await beforeAttach())
+      if (!cleared) { await sleep(pollMs); continue }
+    }
     let cdp = null
     try {
-      cdp = await Cdp.connect(target.webSocketDebuggerUrl, 2000)
+      cdp = await connect(target.webSocketDebuggerUrl, 2000)
       while (Date.now() < until) {
         const r = await mainEval(cdp, "const { BrowserWindow } = require('electron'); return { now: Date.now(), up: process.uptime() * 1000, visible: BrowserWindow.getAllWindows().some((w) => w.isVisible()) }")
         if (attachedUp === null) attachedUp = r.up
