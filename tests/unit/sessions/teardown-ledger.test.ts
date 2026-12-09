@@ -35,6 +35,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { parse } from '@babel/parser'
 
 interface StandIn {
   file: string; args: string[]; writes: string[]; kills: number
@@ -988,11 +989,44 @@ describe('the order of a teardown: the first release of each named call, as on t
   })
 })
 
+/** The names of a source text's top-level \`const|let|var x = new Map|Set|WeakMap|WeakSet(...)\`, from its syntax tree: a type annotation that holds an '=', a \`new\` on the next line, a cast or an \`export\` are all counted. */
+function moduleStores(text: string): string[] {
+  type Node = { type: string; [k: string]: unknown }
+  const unwrap = (e: Node): Node => (['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'ParenthesizedExpression', 'TSTypeAssertion'].includes(e.type) ? unwrap(e.expression as Node) : e)
+  const out: string[] = []
+  for (const top of parse(text, { sourceType: 'module', plugins: ['typescript'] }).program.body as unknown as Node[]) {
+    const decl = top.type === 'ExportNamedDeclaration' ? (top.declaration as Node | null) : top
+    if (decl?.type !== 'VariableDeclaration') continue
+    for (const d of decl.declarations as Array<{ id: Node; init: Node | null }>) {
+      const init = d.init && unwrap(d.init)
+      const callee = init?.type === 'NewExpression' ? (init.callee as Node) : null
+      if (callee?.type === 'Identifier' && ['Map', 'Set', 'WeakMap', 'WeakSet'].includes(callee.name as string) && d.id.type === 'Identifier') out.push(d.id.name as string)
+    }
+  }
+  return out
+}
+
 describe('the ratchet: pty-manager.ts\'s module-level maps and sets may only fall', () => {
   // 38 on the base (4862cdfa9), as the plan counted before S1: S1 moved no store.
   const RATCHET = 38
   const source = fs.readFileSync(path.join(process.cwd(), 'src', 'main', 'pty-manager.ts'), 'utf8')
-  const stores = [...source.matchAll(/^(?:export )?(?:const|let) ([A-Za-z_][A-Za-z0-9_]*)(?:: [^=]+)? = new (?:Map|Set|WeakMap|WeakSet)\b/gm)].map((m) => m[1])
+  const stores = moduleStores(source)
+
+  it('the counter sees the shapes a line pattern misses, and not what is not a module-level store', () => {
+    const sample = [
+      'const plain = new Map<string, number>()',
+      'export const typed: Map<string, () => void> = new Map()',
+      'let split = new Set<string>(',
+      ')',
+      'const next = new',
+      '  WeakMap<object, string>()',
+      'const cast = new WeakSet<object>() as WeakSet<object>',
+      'function inner() { const nested = new Map() }',
+      'const notAStore = [1].map(() => new Map())',
+      'const other = new Date()',
+    ].join('\n')
+    expect(moduleStores(sample)).toEqual(['plain', 'typed', 'split', 'next', 'cast'])
+  })
 
   it(`at most ${RATCHET}, and every one is a fact of the ledger (a store moved out lowers the number here, in the same change)`, () => {
     expect(stores.length).toBeLessThanOrEqual(RATCHET)
