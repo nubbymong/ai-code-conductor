@@ -1,5 +1,7 @@
 import { useEffect } from 'react'
 import { useSessionStore } from '../stores/sessionStore'
+import { useConfigStore } from '../stores/configStore'
+import { sidebarSessionOrder } from '../lib/sessionOrder'
 import { useSettingsStore } from '../stores/settingsStore'
 import { requestCloseSession } from '../stores/sshCloseStore'
 import { matchesShortcut, matchesImagePasteShortcut, DEFAULT_SHORTCUTS } from '../utils/shortcuts'
@@ -65,8 +67,10 @@ export function useKeyboardShortcuts(
     // One ordered tab list: sessions first (their order), then the open page
     // tabs (open order) — the same order the TabBar renders.
     type Tab = { kind: 'session'; id: string } | { kind: 'page'; view: ViewType }
+    // The strip's own order: its session tabs follow the sidebar's order
+    // (lane V3, lib/sessionOrder.ts), so Ctrl+1 is the first tab drawn.
     const buildTabs = (): Tab[] => [
-      ...useSessionStore.getState().sessions.map((s) => ({ kind: 'session' as const, id: s.id })),
+      ...sidebarSessionOrder(useSessionStore.getState().sessions, useConfigStore.getState()).map((s) => ({ kind: 'session' as const, id: s.id })),
       ...openPageTabs.map((v) => ({ kind: 'page' as const, view: v })),
     ]
     const activateTab = (t: Tab) => {

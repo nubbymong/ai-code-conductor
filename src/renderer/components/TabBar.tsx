@@ -21,6 +21,8 @@ import { isAsleep, useSleepStore } from '../stores/sleepStore'
 import { CARD_STATE_SAY, CardGlyph, rgbChannels, type CardGlyphName, type CardState } from './sidebar/Badges'
 import { cardStateOf } from './sidebar/cardState'
 import { useTabLinkStore } from '../stores/tabLinkStore'
+import { useConfigStore } from '../stores/configStore'
+import { sidebarSessionOrder } from '../lib/sessionOrder'
 
 /** The session's display name: user-assigned work name, else the config label. */
 function displayNameOf(s: { customName?: string; label: string }): string {
@@ -332,6 +334,15 @@ interface TabBarProps {
 
 export default function TabBar({ activeView, openPageTabs, onActivateSession, onActivatePage, onClosePage }: TabBarProps) {
   const { sessions, activeSessionId } = useSessionStore()
+  // The tabs in the sidebar's order (lane V3, lib/sessionOrder.ts): its top to
+  // bottom is this strip's left to right, live as sessions move or regroup.
+  const configs = useConfigStore((s) => s.configs)
+  const groups = useConfigStore((s) => s.groups)
+  const sections = useConfigStore((s) => s.sections)
+  const orderedSessions = React.useMemo(
+    () => sidebarSessionOrder(sessions, { configs, groups, sections }),
+    [sessions, configs, groups, sections],
+  )
   const renamingSessionId = useSessionStore((s) => s.renamingSessionId)
   const beginRename = useSessionStore((s) => s.beginRename)
   const renameSession = useSessionStore((s) => s.renameSession)
@@ -471,7 +482,7 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
         }}
         data-testid="tab-row"
       >
-      {sessions.map((session) => {
+      {orderedSessions.map((session) => {
         const needsAttention = session.needsAttention && !(activeSessionId === session.id && activeView === 'sessions')
         const isActive = activeSessionId === session.id && activeView === 'sessions'
         const color = resolveIdentityColor(session.identityColorKey ?? bucketLegacyColorToKey(session.color), theme)
