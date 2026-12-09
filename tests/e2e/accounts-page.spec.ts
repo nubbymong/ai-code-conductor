@@ -1,7 +1,7 @@
 /**
  * The Accounts page's cards (2.1.3-beta.33 lane V2, the approved "Accounts
  * page" mockup v2, canvas ba7f756cc922d4c5915f4098; first beta.32's v1,
- * nubbymong/aicc_planning#534 and #540), measured on the real page in the
+ * planning #534 and #540), measured on the real page in the
  * built app with its real stylesheet.
  *
  * jsdom lays nothing out: the unit tests pin that the page draws with the

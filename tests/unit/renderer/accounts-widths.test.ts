@@ -1,6 +1,6 @@
 // The Accounts page's width budget (2.1.3-beta.33 lane V2, the approved
 // "Accounts page" mockup v2, canvas ba7f756cc922d4c5915f4098: one card
-// width, CARD_WIDTH_PX; first beta.32's mockup v1, nubbymong/aicc_planning
+// width, CARD_WIDTH_PX; first beta.32's mockup v1, planning
 // #534; first planning #518's Resets column), measured in the font the page
 // draws in.
 //
@@ -23,8 +23,8 @@
 //    label track is the form's, the pie and every "N%" fit the middle track
 //    of the bar, and every hours-to-reset a weekly window can show (one big
 //    number to 168, and "h") fits the hours track, whole with 2 px to spare.
-// A window's label is the track that gives way: long per-model names are
-// cut there, never the figure.
+// A window's label is the track that gives way: Codex's long per-model
+// names are cut there, never the figure.
 // A longer phrase, a narrower track or another font makes this fail.
 //
 // PURE: the page's real formatters and constants, and the font file.
