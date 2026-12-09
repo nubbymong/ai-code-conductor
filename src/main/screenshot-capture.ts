@@ -7,6 +7,7 @@ import { randomBytes } from 'crypto'
 import type Screenshots from 'electron-screenshots'
 
 import { picturesFolder } from './pictures-sweep'
+import { givePreviousSnapItsBuffer } from './previous-snap-buffer'
 import { logInfo, logWarn } from './debug-logger'
 import { screenCaptureAllowed, type ScreenPermissionDeps } from './screenshot-permission'
 import type { SnapNotCaptured } from '../shared/snap-engine'
@@ -251,6 +252,9 @@ async function getScreenshotsInstance(): Promise<Screenshots> {
         operation_rectangle_title: 'Rectangle',
       },
     })
+    // Electron 45 runs the package's sandboxed preload without Buffer, which
+    // its OK and Save call (previous-snap-buffer.ts).
+    givePreviousSnapItsBuffer(screenshotsInstance.$view?.webContents)
   }
   return screenshotsInstance
 }
