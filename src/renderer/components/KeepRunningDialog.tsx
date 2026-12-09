@@ -43,6 +43,11 @@ export type KeepRunningTab = CloseDialogTab & {
   sshConfig?: { detachable?: boolean; host?: string; port?: number; username?: string }
 }
 
+/** The footer's buttons take their look from styles.css (.kr-btn, the
+ *  approved mockup's .btn), not from a DialogButton variant: the variant's
+ *  own colours are left out so the stylesheet's, and its hover, apply. */
+const KR_BUTTON: React.CSSProperties = { background: undefined, color: undefined, border: undefined }
+
 export const KEEP_RUNNING_WORDS = Object.freeze({
   update: 'Update and restart',
   close: 'Close the app',
@@ -302,9 +307,15 @@ export default function KeepRunningDialog({ mode, tabs, onKeepRunning, onCloseAl
             )}
           </div>
         </DialogBody>
-        <DialogFooter plain left={<DialogButton variant={closingAll ? 'danger' : 'ghost'} onClick={onCloseAll} onMouseEnter={() => setClosingAll(true)} onMouseLeave={() => setClosingAll(false)} onFocus={() => setClosingAll(true)} onBlur={() => setClosingAll(false)} testId="close-dialog-discard">{KEEP_RUNNING_WORDS.closeAll}</DialogButton>}>
-          <DialogButton variant="ghost" onClick={onCancel} testId="close-dialog-cancel">{KEEP_RUNNING_WORDS.cancel}</DialogButton>
-          <DialogButton variant="primary" onClick={onKeepRunning} testId="close-dialog-save" autoFocus>{KEEP_RUNNING_WORDS.keepRunning}</DialogButton>
+        {/* 2.1.3-beta.33 (lane V1, the Fable review of the released beta.32,
+            finding 22; the approved "Notices and dialogs" mockup v1, its .btn
+            and .btn--go): Close all and Cancel are bordered buttons, Keep
+            running an outlined one in the brand colour (styles.css
+            .kr-btn); Close all takes the danger tint while it is pointed at
+            or has the keyboard. */}
+        <DialogFooter plain left={<DialogButton className="kr-btn" style={KR_BUTTON} data-danger={closingAll ? '' : undefined} onClick={onCloseAll} onMouseEnter={() => setClosingAll(true)} onMouseLeave={() => setClosingAll(false)} onFocus={() => setClosingAll(true)} onBlur={() => setClosingAll(false)} testId="close-dialog-discard">{KEEP_RUNNING_WORDS.closeAll}</DialogButton>}>
+          <DialogButton className="kr-btn" style={KR_BUTTON} onClick={onCancel} testId="close-dialog-cancel">{KEEP_RUNNING_WORDS.cancel}</DialogButton>
+          <DialogButton className="kr-btn kr-btn--go" style={KR_BUTTON} onClick={onKeepRunning} testId="close-dialog-save" autoFocus>{KEEP_RUNNING_WORDS.keepRunning}</DialogButton>
         </DialogFooter>
       </DialogPanel>
     </DialogOverlay>

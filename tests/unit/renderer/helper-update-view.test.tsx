@@ -258,6 +258,50 @@ describe('Update and restart, and Close the app (the mockup\'s dialogs)', () => 
     expect(sentenceProblems(textsOf(container))).toEqual([])
   })
 
+  // 2.1.3-beta.33 (lane V1, the Fable review of the released beta.32,
+  // finding 22; the approved "Notices and dialogs" mockup v1, its .btn and
+  // .btn--go): Close all and Cancel are bordered buttons and Keep running an
+  // outlined one in the brand colour, not bare text and a filled button;
+  // Close all takes the danger tint while pointed at or focused.
+  it('Close the app: its footer is two bordered buttons and an outlined Keep running; Close all goes danger under the pointer or the keyboard', async () => {
+    render('close')
+    await act(async () => { await Promise.resolve() })
+    const btn = (id: string) => container.querySelector(`[data-testid="${id}"]`) as HTMLButtonElement
+    const [all, cancel, keep] = ['close-dialog-discard', 'close-dialog-cancel', 'close-dialog-save'].map(btn)
+    for (const b of [all, cancel, keep]) {
+      expect(b.classList.contains('kr-btn'), b.textContent!).toBe(true)
+      // No variant colour of its own over the stylesheet's (a filled brand
+      // button, or bare text).
+      expect(b.style.background, b.textContent!).toBe('')
+      expect(b.style.backgroundColor, b.textContent!).toBe('')
+      expect(b.style.color, b.textContent!).toBe('')
+      expect(b.style.border, b.textContent!).toBe('')
+    }
+    expect(keep.classList.contains('kr-btn--go')).toBe(true)
+    expect(all.classList.contains('kr-btn--go')).toBe(false)
+    expect(cancel.classList.contains('kr-btn--go')).toBe(false)
+    expect(all.hasAttribute('data-danger')).toBe(false)
+    act(() => { all.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+    expect(all.hasAttribute('data-danger')).toBe(true)
+    act(() => { all.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })) })
+    expect(all.hasAttribute('data-danger')).toBe(false)
+    act(() => { all.focus() })
+    expect(all.hasAttribute('data-danger')).toBe(true)
+    act(() => { keep.focus() })
+    expect(all.hasAttribute('data-danger')).toBe(false)
+    // The look, as the mockup's: a border, a 6% fill; Keep running's brand
+    // text, border at 46% and fill at 16%; the danger tint at 14%.
+    const css = src('src/renderer/styles.css')
+    const rule = (sel: string) => { const at = css.indexOf(`${sel} {`); expect(at, sel).toBeGreaterThan(-1); return css.slice(at, css.indexOf('}', at)) }
+    expect(rule('.kr-btn')).toContain('border: 1px solid var(--border-strong)')
+    expect(rule('.kr-btn')).toContain('color-mix(in srgb, var(--text-primary) 6%, var(--surface-raised))')
+    expect(rule('.kr-btn--go')).toContain('color: var(--brand)')
+    expect(rule('.kr-btn--go')).toContain('border-color: color-mix(in srgb, var(--brand) 46%, var(--surface-raised))')
+    expect(rule('.kr-btn--go')).toContain('background-color: color-mix(in srgb, var(--brand) 16%, var(--surface-raised))')
+    expect(rule('.kr-btn[data-danger]')).toContain('color: var(--status-danger)')
+    expect(rule('.kr-btn[data-danger]')).toContain('color-mix(in srgb, var(--status-danger) 14%, var(--surface-raised))')
+  })
+
   it('Update and restart: its title, and the version it installs on its right', async () => {
     ;(window as any).electronAPI = { update: { getVersion: async () => '2.1.3-beta.33', sessionsKept: async () => ({ agents: 1, terminals: 0 }) } }
     render('update')
