@@ -227,6 +227,17 @@ export const HELPER_HEALTH_ASK_TIMEOUT_MS = 3_000
 export const HELPER_HEALTH_WATCH_MS = 15_000
 /** The most events the snapshot carries, newest last. */
 export const HELPER_HEALTH_EVENTS_MAX = 50
+/** How often the overlay reads while it is open: a little past
+ *  HELPER_HEALTH_OPEN_EVERY_MS, so a read that lands a few ms early on the
+ *  timer still finds each holder due (and the report at most ~10 s old),
+ *  while main's bound of one ask per holder every 10 s holds exactly. Well
+ *  under HELPER_HEALTH_WATCH_MS, so the overlay stays counted as open. */
+export const HELPER_HEALTH_READ_EVERY_MS = HELPER_HEALTH_OPEN_EVERY_MS + 500
+/** A machine whose tabs go through its helper but whose holders the app has
+ *  no connection to reads "reconnecting" this long after the app last had
+ *  one (or last heard from it), then "unreachable": a tab tries again for
+ *  about 95 s (remote-helper/session.ts RECONNECT_DELAYS_MS). */
+export const HELPER_HEALTH_RECONNECT_MS = 120_000
 
 export interface HelperHealthMachine {
   /** HELPER_HEALTH_THIS_COMPUTER, or an added machine's device id. */
@@ -250,7 +261,9 @@ export interface HelperHealthMachine {
   /** When that holder started (ms since 1970, its machine's clock); null with no answer. */
   started: number | null
   /** `error` messages the holders sent since each one's previous report read
-   *  (since it started, at its first), added up. */
+   *  (since it started, at its first), added up. A holder whose connection
+   *  closed and opened again is the same holder: its count goes on from the
+   *  report read before the close. */
   errors: number
   /** The helper's version from the newest report, [major, minor, patch];
    *  null when none read or it was not three numbers. */
@@ -260,6 +273,10 @@ export interface HelperHealthMachine {
   /** The last half hour, one entry a minute, oldest first: each the sum of
    *  the holders' samples at that place from the newest; null where none gave one. */
   history: { cpu: Array<number | null>; mem: Array<number | null> }
+  /** When the app last had a connection open to one of its holders (this
+   *  computer's clock, ms); null when it has had none this run. With
+   *  `holders` 0, the machine's links have all gone since then. */
+  linkedAt: number | null
 }
 
 export interface HelperHealthEvent {
@@ -275,7 +292,11 @@ export interface HelperHealthEvent {
 
 export interface HelperHealthSnapshot {
   capturedAt: number
-  /** This computer first, then each added machine the app has a holder connection to. */
+  /** When main began reading the helpers (this computer's clock, ms): a
+   *  machine whose tabs have had no link since counts its wait from here. */
+  since: number
+  /** This computer first, then each added machine the app has a holder
+   *  connection to now, or had one to earlier this run (with `holders` 0). */
   machines: HelperHealthMachine[]
   events: HelperHealthEvent[]
 }

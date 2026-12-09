@@ -14,7 +14,7 @@
 //    figures only, no text from any machine.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import {
-  HelperHealthCollector, addHistories, readHealthReport, versionOf, type HolderLink,
+  HELPER_HEALTH_GONE_KEEP_MS, HELPER_HEALTH_GONE_MAX, HelperHealthCollector, addHistories, readHealthReport, versionOf, type HolderLink,
 } from '../../../src/main/helper-health'
 import {
   HELPER_STATUS_CPU_MAX, HELPER_STATUS_FIELDS, HELPER_STATUS_HISTORY_MAX, HELPER_STATUS_NUMBER_MAX, HELPER_STATUS_REPORT_MAX_BYTES,
@@ -299,7 +299,7 @@ describe('no report, never an error', () => {
 
   it('this computer is always there, with no holders when none runs', async () => {
     const s = await collector([]).read(true)
-    expect(s.machines).toEqual([expect.objectContaining({ id: HELPER_HEALTH_THIS_COMPUTER, holders: 0, answered: 0, older: 0, held: 0, cpu: null, mem: null, up: null, started: null, errors: 0, version: null, readAt: null, history: { cpu: [], mem: [] } })])
+    expect(s.machines).toEqual([expect.objectContaining({ id: HELPER_HEALTH_THIS_COMPUTER, holders: 0, answered: 0, older: 0, held: 0, cpu: null, mem: null, up: null, started: null, errors: 0, version: null, readAt: null, history: { cpu: [], mem: [] }, linkedAt: null })])
   })
 })
 
@@ -315,7 +315,7 @@ describe('a machine is its holders added up', () => {
     expect(s.machines.map((m) => m.id)).toEqual([HELPER_HEALTH_THIS_COMPUTER, 'dev-a', 'dev-b'])
     expect(machine(s, HELPER_HEALTH_THIS_COMPUTER)).toEqual({
       id: HELPER_HEALTH_THIS_COMPUTER, holders: 2, answered: 2, older: 0, held: 2, cpu: 10, mem: 4000, up: 900, started: 200, errors: 2,
-      version: [0, 3, 0], readAt: now, history: { cpu: [1, 2, 8], mem: [10, 20, 70] },
+      version: [0, 3, 0], readAt: now, history: { cpu: [1, 2, 8], mem: [10, 20, 70] }, linkedAt: now,
     })
     expect(machine(s, 'dev-b')).toMatchObject({ holders: 1, answered: 1, held: 0, version: [0, 3, 1], up: 7, started: 300 })
     expect(machine(s, 'dev-a')).toMatchObject({ holders: 1, answered: 0, older: 1 })
@@ -372,7 +372,8 @@ describe('the window gets typed figures only', () => {
     walk(s)
     expect(new Set(strings)).toEqual(new Set([HELPER_HEALTH_THIS_COMPUTER, 'dev-a', 'first-report']))
     expect(machine(s, HELPER_HEALTH_THIS_COMPUTER)).toMatchObject({ answered: 1, version: null })
-    expect(Object.keys(machine(s, 'dev-a')).sort()).toEqual(['answered', 'cpu', 'errors', 'held', 'history', 'holders', 'id', 'mem', 'older', 'readAt', 'started', 'up', 'version'])
+    expect(Object.keys(machine(s, 'dev-a')).sort()).toEqual(['answered', 'cpu', 'errors', 'held', 'history', 'holders', 'id', 'linkedAt', 'mem', 'older', 'readAt', 'started', 'up', 'version'])
+    expect(Object.keys(s).sort()).toEqual(['capturedAt', 'events', 'machines', 'since'])
   })
 })
 
@@ -389,5 +390,119 @@ describe('events', () => {
     await pass(HELPER_HEALTH_OPEN_EVERY_MS)
     const s = await c.read(true)
     expect(s.events.map((e) => [e.machine, e.kind, e.held])).toEqual([['dev-a', 'first-report', 1], ['dev-a', 'no-report', 0], ['dev-a', 'report-back', 1]])
+  })
+})
+
+describe('a holder whose connection drops and comes back is the same holder (review round 1)', () => {
+  it('its errors go on from the report read before the drop: the whole count is not shown again', async () => {
+    const first = link('dev-a', 'h1', 7, { answer: ok(report({ errors: 4 })) })
+    const links = [first]
+    const c = collector(links)
+    expect(machine(await c.read(true), 'dev-a').errors).toBe(4)
+    // The tab's connection drops: the holder has no link now.
+    first.closed = true
+    await pass(HELPER_HEALTH_OPEN_EVERY_MS)
+    expect(machine(await c.read(true), 'dev-a')).toMatchObject({ holders: 0, answered: 0, errors: 0 })
+    // It comes back to the same holder (same session, same start), no new errors.
+    const again = link('dev-a', 'h1', 7, { answer: ok(report({ errors: 4 })) })
+    links.push(again)
+    await pass(HELPER_HEALTH_OPEN_EVERY_MS)
+    expect(machine(await c.read(true), 'dev-a')).toMatchObject({ holders: 1, answered: 1, errors: 0 })
+    // And a new error after it counts as one.
+    again.answer = ok(report({ errors: 5 }))
+    await pass(HELPER_HEALTH_OPEN_EVERY_MS)
+    expect(machine(await c.read(true), 'dev-a').errors).toBe(1)
+  })
+
+  it('it is not asked again sooner than its cadence on its new connection', async () => {
+    const first = link(null, 'h1', 7)
+    const links = [first]
+    const c = collector(links)
+    await c.read(true)
+    expect(first.asks).toBe(1)
+    first.closed = true
+    await c.read(true)
+    const again = link(null, 'h1', 7)
+    links.push(again)
+    await pass(1000)
+    await c.read(true)
+    expect(again.asks).toBe(0)
+    await pass(HELPER_HEALTH_OPEN_EVERY_MS - 1000)
+    await c.read(true)
+    expect(again.asks).toBe(1)
+  })
+
+  it('what it keeps of a gone holder is bounded: gone after 30 minutes, and at most 256 holders', async () => {
+    const first = link(null, 'h1', 7, { answer: ok(report({ errors: 4 })) })
+    const links = [first]
+    const c = collector(links)
+    await c.read(true)
+    first.closed = true
+    await c.read(true)
+    await pass(HELPER_HEALTH_GONE_KEEP_MS + 1)
+    await c.read(true)
+    // Past the keep: a holder that comes back reads its whole count, as a new one does.
+    links.push(link(null, 'h1', 7, { answer: ok(report({ errors: 4 })) }))
+    expect(machine(await c.read(true), HELPER_HEALTH_THIS_COMPUTER).errors).toBe(4)
+    // The count of gone holders kept never passes the bound.
+    const many = Array.from({ length: HELPER_HEALTH_GONE_MAX + 20 }, (_, i) => link(null, `g${i}`, i, { answer: ok(report({ errors: 2 })) }))
+    links.push(...many)
+    await pass(HELPER_HEALTH_OPEN_EVERY_MS)
+    await c.read(true)
+    for (const l of many) l.closed = true
+    await c.read(true)
+    expect((c as unknown as { gone: Map<string, unknown> }).gone.size).toBeLessThanOrEqual(HELPER_HEALTH_GONE_MAX)
+    // The oldest went first: the last one gone is still kept, and comes back counting from 2.
+    const last = many[many.length - 1]
+    links.push(link(null, last.holder.session, last.holder.started, { answer: ok(report({ errors: 2 })) }))
+    await pass(HELPER_HEALTH_OPEN_EVERY_MS)
+    const s = await c.read(true)
+    expect(machine(s, HELPER_HEALTH_THIS_COMPUTER)).toMatchObject({ answered: 2, errors: 0 })
+  })
+})
+
+describe('a machine whose links have all gone (review round 1)', () => {
+  it('stays listed with no holders, and the time the app last had a link to it', async () => {
+    const l = link('dev-a', 'h1', 1)
+    const c = collector([l])
+    const t0 = now
+    expect(machine(await c.read(true), 'dev-a')).toMatchObject({ holders: 1, linkedAt: t0 })
+    // Seen open by a later pass (any read or snapshot), then the link drops.
+    await pass(5_000)
+    c.snapshot()
+    l.closed = true
+    await pass(30_000)
+    const s = await c.read(true)
+    expect(machine(s, 'dev-a')).toMatchObject({ holders: 0, answered: 0, held: 0, cpu: null, linkedAt: t0 + 5_000 })
+    expect(s.since).toBe(t0)
+    // No event for a machine with no holder: its tabs closed, or their links dropped.
+    expect(s.events.map((e) => e.kind)).toEqual(['first-report'])
+  })
+})
+
+describe('the overlay\'s first read answers what is held at once (review round 1)', () => {
+  it('read(true, false) answers the held report without waiting, and the ask it started is taken by the next read', async () => {
+    let settle!: (v: { reply: unknown; size: number }) => void
+    const l = link(null, 'h1', 1, { answer: ok(report({ held: 1, cpu: 11 })) })
+    const c = collector([l])
+    await c.sweep()
+    expect(machine(c.snapshot(), HELPER_HEALTH_THIS_COMPUTER)).toMatchObject({ answered: 1, cpu: 11 })
+    l.answer = () => new Promise((r) => { settle = r })
+    await pass(HELPER_HEALTH_CLOSED_EVERY_MS)
+    let held: HelperHealthSnapshot | null = null
+    void c.read(true, false).then((s) => { held = s })
+    await pass(0)
+    // Answered at once, the ask still on its way: the report held from the last pass.
+    expect(held).not.toBeNull()
+    expect(machine(held!, HELPER_HEALTH_THIS_COMPUTER)).toMatchObject({ answered: 1, cpu: 11 })
+    expect(l.asks).toBe(2)
+    let fresh: HelperHealthSnapshot | null = null
+    void c.read(true).then((s) => { fresh = s })
+    await pass(0)
+    expect(fresh).toBeNull()
+    expect(l.asks).toBe(2)
+    settle({ reply: report({ cpu: 22 }), size: sizeOf(report({ cpu: 22 })) })
+    await pass(0)
+    expect(machine(fresh!, HELPER_HEALTH_THIS_COMPUTER)).toMatchObject({ answered: 1, cpu: 22 })
   })
 })

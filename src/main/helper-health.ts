@@ -8,8 +8,9 @@
  * holder's report"; the contract in src/shared/helper-status.ts). This file
  * asks each holder the app has a connection to now, on that connection
  * (session-helper/connection.ts openHolderLinks), and keeps each holder's
- * last report and the time it was read. Nothing else is kept: the report
- * carries its own half hour of samples.
+ * last report and the time it was read; past a connection, only a gone
+ * holder's last error count and the time each machine last had a link.
+ * Nothing else is kept: the report carries its own half hour of samples.
  *
  * Bounds, each held by tests/unit/main/helper-health.test.ts:
  *  - at most one ask in flight per holder: a holder still answering is not
@@ -24,6 +25,10 @@
  *    report, never as an error;
  *  - every field is read against the contract's bounds (readHealthReport),
  *    and a report out of any bound is dropped whole;
+ *  - what it keeps past a connection is bounded: a gone holder's last error
+ *    count for HELPER_HEALTH_GONE_KEEP_MS (at most HELPER_HEALTH_GONE_MAX of
+ *    them), and the time each machine last had a link (at most
+ *    HELPER_HEALTH_MACHINES_MAX machines);
  *  - the window gets typed figures only, a machine by its id: no name, path
  *    or text from any machine, and the version as three numbers.
  *
@@ -125,9 +130,18 @@ export function versionOf(v: string): [number, number, number] | null {
   return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null
 }
 
+/** How long a holder whose connections all closed keeps its last error
+ *  count and the time it was last asked, and how many such holders are kept:
+ *  a tab's connection that comes back to the same holder takes its errors
+ *  from that count, so a dropped connection does not show the holder's
+ *  whole count again, and it is not asked sooner than its cadence allows. */
+export const HELPER_HEALTH_GONE_KEEP_MS = 30 * 60_000
+export const HELPER_HEALTH_GONE_MAX = 256
+/** The most machines whose last link time is kept. */
+export const HELPER_HEALTH_MACHINES_MAX = 256
+
 /** One holder as the collector keeps it. */
 interface HolderState {
-  key: string
   machine: string
   link: HolderLink
   /** An ask on its way: its answer, or its timeout, settles it. */
@@ -174,16 +188,22 @@ export function addHistories(lists: ReadonlyArray<ReadonlyArray<number | null>>)
 
 export class HelperHealthCollector {
   private readonly holders = new Map<string, HolderState>()
+  /** A gone holder's last error count and last ask, by its key, and when it went. */
+  private readonly gone = new Map<string, { lastErrors: number | null; askedAt: number | null; at: number }>()
+  /** When each machine last had a link open (HELPER_HEALTH_THIS_COMPUTER or a device id). */
+  private readonly linked = new Map<string, number>()
   private readonly hadReport = new Map<string, boolean>()
   private events: HelperHealthEvent[] = []
   private watchedAt = Number.NEGATIVE_INFINITY
   private timer: ReturnType<typeof setTimeout> | undefined
   private readonly now: () => number
   private readonly log: (line: string) => void
+  private readonly since: number
 
   constructor(private readonly o: HelperHealthOptions) {
     this.now = o.now ?? (() => Date.now())
     this.log = o.log ?? (() => { /* none */ })
+    this.since = this.now()
   }
 
   /** The overlay is open: it read within HELPER_HEALTH_WATCH_MS. */
@@ -193,9 +213,16 @@ export class HelperHealthCollector {
 
   /** The overlay's read: `watching` while it is open. Asks each holder that is
    *  due, waits for those asks (each HELPER_HEALTH_ASK_TIMEOUT_MS at most),
-   *  then answers the figures. */
-  async read(watching: boolean): Promise<HelperHealthSnapshot> {
+   *  then answers the figures. With `wait` false it answers the figures held
+   *  now at once (each holder's last report, from the background pass), and
+   *  the asks it started go on: the overlay draws those while it waits for
+   *  the next read. */
+  async read(watching: boolean, wait = true): Promise<HelperHealthSnapshot> {
     if (watching) this.watchedAt = this.now()
+    if (!wait) {
+      void this.sweep().catch((err: unknown) => this.log(`[helper-health] a pass failed: ${err instanceof Error ? err.message : String(err)}`))
+      return this.snapshot()
+    }
     await this.sweep()
     return this.snapshot()
   }
@@ -204,6 +231,7 @@ export class HelperHealthCollector {
    *  holder, on its newest connection that acked `health` (else its newest);
    *  a holder with no connection left goes. */
   private refresh(): void {
+    const now = this.now()
     const seen = new Map<string, HolderLink>()
     for (const link of this.o.links()) {
       if (link.isClosed) continue
@@ -211,12 +239,29 @@ export class HelperHealthCollector {
       const had = seen.get(key)
       if (!had || link.health || !had.health) seen.set(key, link)
     }
-    for (const key of [...this.holders.keys()]) if (!seen.has(key)) this.holders.delete(key)
-    for (const [key, link] of seen) {
-      const h = this.holders.get(key)
-      if (h) h.link = link
-      else this.holders.set(key, { key, machine: link.machine ?? HELPER_HEALTH_THIS_COMPUTER, link, inFlight: false, waiting: null, askedAt: null, report: null, readAt: null, lastErrors: null, errorsSince: 0 })
+    for (const [key, h] of [...this.holders]) {
+      if (seen.has(key)) continue
+      this.holders.delete(key)
+      if (h.lastErrors !== null || h.askedAt !== null) {
+        this.gone.delete(key)
+        this.gone.set(key, { lastErrors: h.lastErrors, askedAt: h.askedAt, at: now })
+      }
     }
+    for (const [key, g] of [...this.gone]) if (now - g.at > HELPER_HEALTH_GONE_KEEP_MS) this.gone.delete(key)
+    while (this.gone.size > HELPER_HEALTH_GONE_MAX) this.gone.delete(this.gone.keys().next().value as string)
+    for (const [key, link] of seen) {
+      const machine = link.machine ?? HELPER_HEALTH_THIS_COMPUTER
+      this.linked.delete(machine)
+      this.linked.set(machine, now)
+      const h = this.holders.get(key)
+      if (h) { h.link = link; continue }
+      // The same holder back on a new connection: its errors go on from its
+      // last report, and its cadence from its last ask.
+      const back = this.gone.get(key)
+      this.gone.delete(key)
+      this.holders.set(key, { machine, link, inFlight: false, waiting: null, askedAt: back?.askedAt ?? null, report: null, readAt: null, lastErrors: back?.lastErrors ?? null, errorsSince: 0 })
+    }
+    while (this.linked.size > HELPER_HEALTH_MACHINES_MAX) this.linked.delete(this.linked.keys().next().value as string)
   }
 
   /** Asks every holder that is due and has no ask on its way; resolves once
@@ -307,6 +352,8 @@ export class HelperHealthCollector {
 
   private machines(): HelperHealthMachine[] {
     const by = new Map<string, HolderState[]>([[HELPER_HEALTH_THIS_COMPUTER, []]])
+    // A machine linked earlier this run, with no link now: listed with no holders.
+    for (const id of this.linked.keys()) if (!by.has(id)) by.set(id, [])
     for (const h of this.holders.values()) {
       const list = by.get(h.machine)
       if (list) list.push(h)
@@ -341,6 +388,7 @@ export class HelperHealthCollector {
         version: newest?.report ? versionOf(newest.report.version) : null,
         readAt: newest ? newest.readAt : null,
         history: { cpu: addHistories(reports.map((r) => r.history.cpu)), mem: addHistories(reports.map((r) => r.history.mem)) },
+        linkedAt: this.linked.get(id) ?? null,
       }
     })
   }
@@ -348,7 +396,7 @@ export class HelperHealthCollector {
   /** The figures as they stand: this computer first, then each machine. */
   snapshot(): HelperHealthSnapshot {
     this.refresh()
-    return { capturedAt: this.now(), machines: this.machines(), events: [...this.events] }
+    return { capturedAt: this.now(), since: this.since, machines: this.machines(), events: [...this.events] }
   }
 
   /** Asks in the background at the closed cadence (or the open one while the
