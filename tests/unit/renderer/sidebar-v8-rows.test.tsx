@@ -253,6 +253,12 @@ describe('the session card names its model from the first draw (finding 23)', ()
     expect(pill.getAttribute('aria-label') ?? pill.getAttribute('title') ?? '').not.toMatch(/\bfable\b/)
   })
 
+  it('only a Claude Code session\'s model is named from the registry: the other harness\'s reading is drawn as it came', async () => {
+    const { PROVIDER_IDS } = await import('../../../src/shared/providers/ids')
+    const other = PROVIDER_IDS.find((id) => id !== 'claude')!
+    expect((await draw({ provider: other, model: 'gpt-5.5-mini', modelName: undefined })).model).toBe('gpt-5.5-mini')
+  })
+
   it('the status line\'s own name passes through; "default" names no model and the pill is the logo alone', async () => {
     expect((await draw({ model: 'fable', modelName: 'Opus 4.8' })).model).toBe('Opus 4.8')
     const bare = await draw({ model: 'default', modelName: undefined })

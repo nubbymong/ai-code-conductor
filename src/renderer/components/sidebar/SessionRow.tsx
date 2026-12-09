@@ -129,7 +129,8 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
   // isAsleep; the graceTick subscription re-derives when a dismiss grace
   // window expires without any other store change.
   const provider = session.provider ?? 'claude'
-  const isAgentSession = !session.shellOnly && (provider === 'claude' || provider === 'codex')
+  const isClaude = provider === 'claude'
+  const isAgentSession = !session.shellOnly && (isClaude || provider === 'codex')
   const silentSince = useSleepStore((s) => s.silentSince[session.id])
   const dismissedAt = useSleepStore((s) => s.attentionDismissedAt[session.id])
   useSleepStore((s) => s.graceTick)
@@ -219,7 +220,7 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
   // started with; "default" names no model, and the pill is its logo alone.
   const registry = useRegistryStore((s) => s.registry)
   const reading = session.modelName ?? session.model ?? undefined
-  const named = reading && harness === 'claude' ? shortModelName(reading, registry) : reading
+  const named = reading && isClaude && !session.shellOnly ? shortModelName(reading, registry) : reading
   const model = named && named !== 'default' ? named : undefined
   const effort = session.effortLive && session.effortLevel ? session.effortLevel : undefined
   const fast = session.fastMode === true
