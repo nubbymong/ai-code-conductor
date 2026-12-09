@@ -228,6 +228,10 @@ const { composeProviders } = await import('../../../src/main/providers/compose')
 const { registerProviderPackage, tryGetProviderPackage, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
 const { PROVIDER_IDS, DEFAULT_PROVIDER_ID } = await import('../../../src/shared/providers')
 const { logInfo } = await import('../../../src/main/debug-logger')
+const { setRemoteHelperDeps } = await import('../../../src/main/remote-helper')
+const { remoteSessionId } = await import('../../../src/main/remote-helper/session')
+const { FakeSsh, result } = await import('../remote-helper/fake-ssh')
+const { FakeHolder } = await import('../main/session-helper-fake-holder')
 const { entrySentinel } = await import('../../../src/shared/container-command')
 
 /** The second provider's id, and a name pty-manager.ts spells with its word. */
@@ -749,6 +753,74 @@ describe('the teardown ledger: legacy SSH', () => {
   cells(sshKinds(), 6)
 })
 
+/** A tab through the session helper on another machine: the real remote launch over a fake ssh, held by a fake holder. */
+const SHA = 'a'.repeat(64)
+const MACHINE = {
+  did: '0123456789abcdef0123456789abcdef', host: 'linux-box.example', port: 22, user: 'ops', label: 'Linux box', addedAt: 1,
+  os: 'Linux', arch: 'x86_64', home: '/home/ops', shell: '/bin/bash', shellIsSh: true, claudePath: '/usr/local/bin/claude',
+  path: '/usr/local/bin:/usr/bin:/bin', lang: null, helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+  logind: { kill: 'no', exclude: 'root', linger: 'no' },
+  [SECOND]: { path: '/home/ops/.local/bin/agent', version: '0.157.1' },
+}
+const SSH_TAB = { host: 'linux-box.example', port: 22, username: 'ops', remotePath: '~', detachable: false }
+let holder: InstanceType<typeof FakeHolder> | null = null
+let store = ''
+function plugInRemote(): void {
+  const ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
+  setRemoteHelperDeps({
+    platform: process.platform,
+    settings: () => ({ remoteSessionsThroughHelper: true }),
+    machines: { findByTarget: () => MACHINE, installId: () => 'f'.repeat(32) } as never,
+    runner: ssh,
+    bundledSha256: () => SHA,
+    systemPrefersDark: () => true,
+    log: () => {},
+    signals: { toolsServed: () => true, status: () => {}, event: () => {}, serve: () => false, ended: () => {} },
+  })
+  ssh.host = {
+    answer: (c) => {
+      if (c.script === 'hold') return { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder!.record(), endpoint: `/tmp/aicc-1000/${holder!.sid}-0123456789abcdef.sock` })}\n` }
+      if (c.script === 'reads' || c.script === 'files') return { stdout: result(c.values[0], {}) }
+      return { code: 1 }
+    },
+    bridge: () => holder!.connect(),
+  }
+}
+function remoteKinds(): Kind[] {
+  const kind = (name: string, extra: Record<string, unknown>): Kind => ({
+    name, family: 'helper-remote',
+    // Its own records are the session helper's (part 2's neighbours); here, its entry, its marks and a typed line.
+    holds: ['ptySessions', 'recentWrites', 'livePtySessions', 'sessionMeta'],
+    options: () => ({ ssh: SSH_TAB, cols: 100, rows: 30, ...extra }),
+    fresh(id) { holder = new FakeHolder(remoteSessionId(id), id, store) },
+    async start(id) {
+      this.fresh!(id)
+      const held = holder!
+      // Its end, once asked (a kill), is carried out only when the test reports the exit.
+      let open!: () => void
+      held.endGate = new Promise<void>((r) => { open = r })
+      spawnPty(win, id, this.options() as never)
+      await until(() => held.attached !== null && held.launch !== null)
+      writePty(id, 'hello\r')
+      return { keys: { runs: [], leases: [], conversations: [] }, exit: () => { open(); if (held.endsAsked === 0) held.exitChild(0) } }
+    },
+  })
+  return [kind('remote Claude Code', {}), kind('remote second provider', { provider: SECOND, [named('{w}Options')]: { model: 'stand-in-model', permissionsPreset: 'standard' } }), kind('remote terminal', { shellOnly: true })]
+}
+
+describe('the teardown ledger: through the session helper on another machine', () => {
+  beforeAll(() => { store = fs.mkdtempSync(path.join(h.root, 'holder-')); plugInRemote() })
+  afterAll(() => { setRemoteHelperDeps(null) })
+  afterEach(async () => {
+    killAllPty()
+    await new Promise((r) => setTimeout(r, 50))
+    h.runs.length = 0
+    expect(h.otherChildren).toEqual([])
+  })
+  remoteKinds().forEach((kind, k) => {
+    for (const ending of ENDINGS) it(`${kind.name}, ${ending}`, async () => { await drive(kind, 9 + k, ending) }, 20_000)
+  })
+})
 
 describe('the second provider\'s carry: a Switch account waits for the old run to end', () => {
   afterEach(endAll)
