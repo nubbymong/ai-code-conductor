@@ -8,16 +8,21 @@
  * holds its screen back, with nothing said, until its first output, when
  * the screen fades back in (no pulse). `restarting`: the app restarts it
  * itself (a terminal the session helper lost, started again: TerminalView),
- * and the screen is held back further. `off`: its helper update failed,
- * and only its notice says so. Absent: live.
+ * or the user pressed the status line's Restart (markRestarting), and the
+ * screen is held back further. `off`: its helper update failed, and only
+ * its notice says so. Absent: live.
  *
- * Not drawn here, for want of the files (lane L15's open point, for the lane
- * that owns them): the mockup's ring lamps on the tab, its header and its
- * card, the card pill's grey dots, and the one Restart button that reads
- * Restarting. Each reads `links[ptyId]` of this store.
+ * Drawn by each surface from `links[<tab id>]` (2.1.3-beta.33, lane V1, from
+ * the Fable review of the released beta.32): the lamp on the tab (TabBar,
+ * styles.css .tab[data-link]) and in its header (SessionHeader,
+ * headerLampStyle) is a ring, and the card's pill (sidebar/Badges.tsx
+ * CardStatePill) is the grey dots, each fading up to the solid lamp on
+ * attach; the status line's Restart (components/RestartWord.tsx) reads
+ * Restarting while the tab restarts.
  */
 import type { CSSProperties } from 'react'
 import { create } from 'zustand'
+import { LINK_WORDS } from '../lib/tab-toast-words'
 
 export type TabLinkState = 'attaching' | 'restarting' | 'off'
 
@@ -65,4 +70,39 @@ export function heldBackStyle(state: TabLinkState | undefined, reducedMotion: bo
     filter: look ? `saturate(${look.saturate})` : 'none',
     transition: reducedMotion ? 'none' : `opacity ${HELD_BACK.fadeMs}ms ease, filter ${HELD_BACK.fadeMs}ms ease`,
   }
+}
+
+/** What a reader hears of a tab whose link is `state`: its lamp's label,
+ *  and its card pill's after where the tab runs. */
+export function linkSay(state: TabLinkState): string {
+  return LINK_WORDS[state]
+}
+
+/** The header's lamp (SessionHeader): its own colour, solid while the tab is
+ *  live, and a ring of it while it is not (re-attaching, restarting, or its
+ *  link off), the one fading to the other with no pulse; with reduced
+ *  motion it changes at once. */
+export function headerLampStyle(state: TabLinkState | undefined, colour: string, reducedMotion: boolean): CSSProperties {
+  return {
+    backgroundColor: state ? 'transparent' : colour,
+    boxShadow: `inset 0 0 0 2px ${state ? `color-mix(in srgb, ${colour} 64%, transparent)` : 'transparent'}`,
+    transition: reducedMotion ? 'none' : `background-color ${HELD_BACK.fadeMs}ms ease, box-shadow ${HELD_BACK.fadeMs}ms ease`,
+  }
+}
+
+/** The header's line in the tab's colour, held back with its lamp while the
+ *  tab is not live (the mockup's .26), back on attach. */
+export function headerLineStyle(state: TabLinkState | undefined, reducedMotion: boolean): CSSProperties {
+  return {
+    opacity: state ? 0.26 : 1,
+    transition: reducedMotion ? 'none' : `opacity ${HELD_BACK.fadeMs}ms ease`,
+  }
+}
+
+/** The user pressed the status line's Restart and the tab restarts: its
+ *  link reads restarting until the new start's first output (TerminalView;
+ *  linkAtStart keeps it through the start), or until that start ends with
+ *  nothing started. */
+export function markRestarting(tabId: string): void {
+  useTabLinkStore.getState().set(tabId, 'restarting')
 }
