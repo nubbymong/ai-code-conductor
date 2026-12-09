@@ -1,21 +1,43 @@
 // fake-mode.js: the performance harness's switch for the fake Claude CLI
-// (scripts/perf/gen-sessions.cjs writes `mode`, idle or busy, into the
-// fake-stage.json beside fake-claude.js; seed.js copies this file there too).
-// fake-claude.js requires it only when that file holds a mode, so the README
-// pipeline never loads it.
+// (scripts/perf/gen-sessions.cjs writes `mode`, idle, busy or fill, into the
+// fake-stage.json beside fake-claude.js, and with --load its `load` knobs;
+// seed.js copies this file there too). fake-claude.js requires it only when
+// that file holds a mode, so the README pipeline never loads it.
+//
+// The load knobs (the beta.33 probes, scripts/perf/README.md): each is off
+// unless fake-stage.json's `load` sets it, so a CLI with no `load` runs
+// exactly as it did before them.
+//   statusPerSec         busy: the status file written this many times a
+//                        second, its duration and token figures changing on
+//                        every write
+//   chunksPerSec         busy: this many output chunks a second (chunkKind)
+//   profileJsonBytes     busy: the profile home's .claude.json rewritten at
+//   profileJsonEverySec  about this size every this many seconds
+//                        (profileJsonText), and only while that file is
+//   root                 inside this folder (the staging root)
+//   fillLines            fill: the lines printed once on entering the mode
 'use strict'
 
 const fs = require('fs')
+const path = require('path')
+
+/** The modes a harness CLI knows. */
+const MODES = Object.freeze(['idle', 'busy', 'fill'])
+/** The lines fill prints when no knob says otherwise. */
+const FILL_LINES = 10000
+/** The most chunks one tick of the busy loop writes when it is behind. */
+const MAX_CHUNKS_PER_TICK = 4
 
 /**
- * A reader of the mode in `file`: each call returns 'idle' or 'busy'. It
- * reads the file again only when its modification time or size changed, and
- * keeps the mode it last read when the file cannot be read or parsed (a write
- * caught half way), trying again on the next call. `initial` is the mode the
- * CLI started with. fsx (for the unit suite) stands in for fs.
+ * A reader of the mode in `file`: each call returns 'idle', 'busy' or
+ * 'fill'. It reads the file again only when its modification time or size
+ * changed, and keeps the mode it last read when the file cannot be read or
+ * parsed (a write caught half way), trying again on the next call. `initial`
+ * is the mode the CLI started with (busy when it is none of them). fsx (for
+ * the unit suite) stands in for fs.
  */
 function modeReader(file, initial = 'busy', fsx = fs) {
-  let mode = initial === 'idle' ? 'idle' : 'busy'
+  let mode = MODES.includes(initial) ? initial : 'busy'
   let stamp = null
   return () => {
     let st
@@ -24,11 +46,139 @@ function modeReader(file, initial = 'busy', fsx = fs) {
     if (now === stamp) return mode
     try {
       const m = JSON.parse(fsx.readFileSync(file, 'utf8')).mode
-      if (m === 'idle' || m === 'busy') mode = m
+      if (MODES.includes(m)) mode = m
       stamp = now
     } catch { /* half written: keep the last mode, read again next time */ }
     return mode
   }
 }
 
-module.exports = { modeReader }
+/**
+ * The load knobs from fake-stage.json's `load` (anything else: all off). A
+ * value outside its range is off (0), never clamped into the range: a typo
+ * must not load the VM differently from what the run records.
+ */
+function loadKnobs(raw) {
+  const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  const num = (v, min, max) => (typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max ? v : 0)
+  return Object.freeze({
+    statusPerSec: num(o.statusPerSec, 0.1, 20),
+    chunksPerSec: num(o.chunksPerSec, 1, 240),
+    profileJsonBytes: Math.round(num(o.profileJsonBytes, 1024, 64 * 1024 * 1024)),
+    profileJsonEverySec: num(o.profileJsonEverySec, 1, 3600),
+    root: typeof o.root === 'string' ? o.root : '',
+    fillLines: Math.round(num(o.fillLines, 1, 200000)) || FILL_LINES,
+  })
+}
+
+/** How many chunks are due now: `perSec` a second since the loop began
+ *  `elapsedMs` ago, less the `emitted` ones, at most `max` (a loop that fell
+ *  far behind does not burst). Never negative. */
+function chunksDue(elapsedMs, perSec, emitted, max = MAX_CHUNKS_PER_TICK) {
+  if (!(perSec > 0) || !(elapsedMs >= 0)) return 0
+  return Math.max(0, Math.min(max, Math.floor((elapsedMs * perSec) / 1000) - emitted))
+}
+
+/** What chunk `i` of the busy loop draws, in Claude Code's shapes: every
+ *  30th a tool call with its result lines, every 3rd a streamed line of the
+ *  reply above the bottom block, the rest the working line updated in place.
+ *  At 30 a second: 1 tool call, 9 lines and 20 spinner updates a second. */
+function chunkKind(i) {
+  if (i % 30 === 0) return 'tool'
+  if (i % 3 === 0) return 'text'
+  return 'spinner'
+}
+
+/** Whether `child` is inside the folder `root` (not the folder itself),
+ *  compared resolved and, on Windows, case-folded. An empty root holds
+ *  nothing. */
+function insideRoot(child, root, platform = process.platform) {
+  if (!root || !child) return false
+  const P = platform === 'win32' ? path.win32 : path.posix
+  const fold = (p) => (platform === 'win32' ? P.resolve(p).toLowerCase() : P.resolve(p))
+  const rel = P.relative(fold(root), fold(child))
+  return rel !== '' && !rel.startsWith('..') && !P.isAbsolute(rel)
+}
+
+/** The filler a rewritten .claude.json carries, under a key of its own so
+ *  nothing the app reads there (projects, oauthAccount) changes: made-up
+ *  entries shaped like a project's prompt history, at least `bytes` long as
+ *  JSON. Built once per size. */
+const fillerCache = new Map()
+function profileFiller(bytes) {
+  if (fillerCache.has(bytes)) return fillerCache.get(bytes)
+  const parts = []
+  let size = 2
+  for (let i = 0; size < bytes; i++) {
+    const n = String(i).padStart(5, '0')
+    const entry = JSON.stringify({
+      project: `C:\\perf-fill\\project-${n}`,
+      lastSessionId: `00000000-0000-4000-8000-0000000${n}`,
+      lastCost: (i % 97) / 10,
+      history: [
+        { display: `Synthetic prompt ${n}: read the module, then check the tests that cover it.`, pastedContents: {} },
+        { display: `Synthetic prompt ${n}b: keep the change small and say what moved.`, pastedContents: {} },
+      ],
+    })
+    parts.push(entry)
+    size += entry.length + 1
+  }
+  const text = '[' + parts.join(',') + ']'
+  fillerCache.set(bytes, text)
+  return text
+}
+
+/**
+ * What a rewrite of .claude.json writes: the file as it is now (`baseText`)
+ * with every key kept, `perfFillAt` set to `stamp` (so every rewrite changes
+ * the file) and `perfFill` to filler, about `bytes` in all. Null when the
+ * base is not a JSON object (missing, or caught half written): nothing is
+ * written then.
+ */
+function profileJsonText(baseText, bytes, stamp) {
+  let base
+  try { base = JSON.parse(baseText) } catch { return null }
+  if (!base || typeof base !== 'object' || Array.isArray(base)) return null
+  const rest = { ...base }
+  delete rest.perfFill
+  delete rest.perfFillAt
+  const head = JSON.stringify({ ...rest, perfFillAt: stamp })
+  const filler = profileFiller(Math.max(2, bytes - head.length - 12))
+  return head.slice(0, -1) + ',"perfFill":' + filler + '}'
+}
+
+/**
+ * The profile home's .claude.json rewriter: each call reads `file`, writes
+ * profileJsonText of it beside it and renames that over it. It writes only
+ * when `file` is inside `root` and already holds a JSON object; a write that
+ * fails (a reader holds the file) is dropped until the next call. Returns
+ * what it did: 'written', 'outside', 'no-base' or 'failed'. fsx stands in for
+ * fs and `now` for the clock.
+ */
+function profileJsonRewriter({ file, root, bytes, fsx = fs, now = () => Date.now(), platform = process.platform, pid = process.pid }) {
+  return () => {
+    if (!insideRoot(file, root, platform)) return 'outside'
+    let base
+    try { base = fsx.readFileSync(file, 'utf8') } catch { return 'no-base' }
+    const text = profileJsonText(base, bytes, now())
+    if (text === null) return 'no-base'
+    const tmp = `${file}.${pid}.perf-tmp`
+    try {
+      fsx.writeFileSync(tmp, text)
+      fsx.renameSync(tmp, file)
+      return 'written'
+    } catch {
+      try { fsx.unlinkSync(tmp) } catch { /* never written */ }
+      return 'failed'
+    }
+  }
+}
+
+/** Line `i` (from 1) of the fill: a numbered line of tool output, coloured
+ *  as Claude Code colours a result, about 90 characters on the screen. */
+function fillLine(i) {
+  const n = String(i).padStart(5, '0')
+  return `\x1b[2m${n}\x1b[0m \x1b[38;2;205;214;244msrc/perf/fill-${n}.ts: const value${n} = computeTheNextValue(previous, options) // filler\x1b[0m`
+}
+
+module.exports = { MODES, FILL_LINES, MAX_CHUNKS_PER_TICK, modeReader, loadKnobs, chunksDue, chunkKind, insideRoot, profileFiller, profileJsonText, profileJsonRewriter, fillLine }

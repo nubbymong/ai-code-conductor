@@ -36,6 +36,7 @@ const Gs = req('./gen-sessions.cjs') as {
   uuidFor: (i: number) => string
   writeJsonAtomic: (file: string, value: unknown, fsx?: unknown) => void
   generate: (argv: string[], stage: Record<string, string>) => string[]
+  parseLoadSpec: (spec: string, root: string) => Record<string, unknown>
 }
 const L = req('./load-sidecar.cjs') as {
   parseSidecarOptions: (argv: string[]) => { everyMs: number; seconds: number; exitOnStdinClose: boolean }
@@ -211,6 +212,44 @@ describe('the start state every run is put back to', () => {
     expect(() => Gs.generate(['--mode', 'asleep'], stage)).toThrow(/--mode is idle or busy/)
     expect(() => Gs.generate(['--off', 'watchdog'], stage)).toThrow(/--off is none, tokenomics, logging, hooks/)
     expect(() => Gs.generate(['--n', '0'], stage)).toThrow(/--n is a whole number from 1 to 60/)
+    expect(() => Gs.generate(['--load', 'chunks=1000'], stage)).toThrow(/--load: chunksPerSec 1000 is outside the range/)
+  })
+
+  it('writes the load knobs into fake-stage.json with the staging root, takes them out with --load off, and knows fill', () => {
+    Gs.generate(['--load', 'status=2,chunks=30,profile-mb=2.5,profile-every=10,fill=10000', '--mode', 'fill'], stage)
+    const fake = JSON.parse(readFileSync(join(stage.NPM_BIN, 'fake-stage.json'), 'utf8'))
+    expect(fake.load).toEqual({ statusPerSec: 2, chunksPerSec: 30, profileJsonBytes: 2_621_440, profileJsonEverySec: 10, fillLines: 10000, root })
+    expect(fake.mode).toBe('fill')
+    expect([fake.statusDir, fake.home]).toEqual(['S', 'H'])
+    Gs.generate(['--load', 'off'], stage)
+    expect('load' in JSON.parse(readFileSync(join(stage.NPM_BIN, 'fake-stage.json'), 'utf8'))).toBe(false)
+    expect(readdirSync(stage.NPM_BIN).filter((n) => n.endsWith('.tmp'))).toEqual([])
+  })
+})
+
+describe('the load spec (gen-sessions --load)', () => {
+  it('reads each key into the knob the fake CLI takes', () => {
+    expect(Gs.parseLoadSpec('status=2, chunks=30', 'R')).toEqual({ statusPerSec: 2, chunksPerSec: 30, root: 'R' })
+    expect(Gs.parseLoadSpec('profile-mb=3,profile-every=10', 'R')).toEqual({ profileJsonBytes: 3 * 1024 * 1024, profileJsonEverySec: 10, root: 'R' })
+    expect(Gs.parseLoadSpec('fill=250', '')).toEqual({ fillLines: 250, root: '' })
+  })
+
+  it.each([
+    ['', /names no knob/],
+    ['speed=2', /speed is not one of status, chunks, profile-mb, profile-every, fill/],
+    ['status', /status needs a number/],
+    ['status=fast', /status needs a number, not "fast"/],
+    ['status=0', /statusPerSec 0 is outside the range/],
+    ['chunks=241', /chunksPerSec 241 is outside the range/],
+    ['fill=0', /fillLines 0 is outside the range/],
+    ['profile-mb=2.5', /profile-mb and profile-every go together/],
+    ['profile-every=10', /profile-mb and profile-every go together/],
+  ])('refuses %j', (spec, message) => {
+    expect(() => Gs.parseLoadSpec(spec as string, 'R')).toThrow(message as RegExp)
+  })
+
+  it('refuses the profile rewrite without a staging root', () => {
+    expect(() => Gs.parseLoadSpec('profile-mb=2.5,profile-every=10', '')).toThrow(/needs the staging root/)
   })
 })
 
