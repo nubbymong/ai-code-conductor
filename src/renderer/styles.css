@@ -2195,3 +2195,16 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
   .tab-toast { border-color: var(--border-strong); }
   .tab-toast-lit { background: none; }
 }
+
+/* 2.1.3-beta.33 (lane V1; the approved "Notices and dialogs" mockup v1, its
+   Restart): the status line's Restart reads Restarting while its tab
+   restarts (components/RestartWord.tsx). The word fades in, and its box
+   eases to the new word's width, so the controls beside it slide rather
+   than jump; with reduced motion it changes at once (--m is 0ms there). */
+.restart-word { display: inline-block; vertical-align: top; overflow: hidden; white-space: nowrap; transition: width var(--m) var(--m-ease); }
+.restart-word-in { animation: restart-word-in var(--m) var(--m-ease); }
+@keyframes restart-word-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .restart-word { transition: none; }
+  .restart-word-in { animation: none; }
+}

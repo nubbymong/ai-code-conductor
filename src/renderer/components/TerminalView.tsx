@@ -852,8 +852,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     const settleOwnStart = (outcome: SpawnOutcome, line?: string | null) => {
       // Every start of this view's that ended with nothing started (main
       // refused it or started nothing, or its launch confirmation was
-      // declined): the tab is not a running session.
-      if (outcome === 'nothing-started') markNeverStarted()
+      // declined): the tab is not a running session. 2.1.3-beta.33 (lane V1):
+      // nor does it attach to one, so a screen held back for this start (a
+      // Restart pressed reads Restarting) comes back and shows why
+      // (stores/tabLinkStore.ts).
+      if (outcome === 'nothing-started') { markNeverStarted(); useTabLinkStore.getState().set(sessionId, null) }
       // aicc_planning#473: a process started, so a loss decided for the run
       // before it (whose exit reached no view) is over.
       if (outcome === 'started') forgetLostExit(sessionId)

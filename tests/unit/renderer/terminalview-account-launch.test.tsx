@@ -228,6 +228,7 @@ const { noteSwitchOrigin, switchOrigin, forgetSwitchOrigin } = await import('../
 const { markFreshConversation, takeFreshConversation } = await import('../../../src/renderer/utils/freshConversation')
 const { noteStartCarried, startedFresh } = await import('../../../src/renderer/stores/hostAccountsStore')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
+const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
 const { _resetRendererProviderRegistryForTest } = await import('../../../src/renderer/providers/core')
 
@@ -743,6 +744,26 @@ describe("a later launch on this computer's own sign-in asks first", () => {
     // Walk fix W3: a declined launch started nothing, so the tab is never
     // started and does not count as running.
     expect(H.updates.some((u) => u.patch.neverStarted === true)).toBe(true)
+  })
+
+  // 2.1.3-beta.33 (lane V1): a Restart pressed reads Restarting (the tab's
+  // link, stores/tabLinkStore.ts) until the new start's first output; one
+  // that started nothing (here, its launch declined) gives the screen back
+  // at once, so the tab is never left Restarting with its screen held back.
+  it('declined after a Restart: the tab no longer reads Restarting, its screen is not held back', async () => {
+    act(() => { useTabLinkStore.getState().set('s-1', 'restarting') })
+    try {
+      mount(codexSession({ providerAccountId: 'acc-local' }))
+      await settle()
+      // Still asking: the Restart stands.
+      expect(useTabLinkStore.getState().links['s-1']).toBe('restarting')
+      await answer(false)
+      await settle()
+      expect(spawn).not.toHaveBeenCalled()
+      expect(useTabLinkStore.getState().links['s-1']).toBeUndefined()
+    } finally {
+      act(() => { useTabLinkStore.getState().set('s-1', null) })
+    }
   })
 
   it("accepted: the spawn carries THIS launch's acknowledgement for that account", async () => {

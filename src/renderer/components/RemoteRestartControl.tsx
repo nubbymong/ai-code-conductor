@@ -3,6 +3,8 @@ import type { Session } from '../stores/sessionStore'
 import { useRestartSession } from '../hooks/useRestartSession'
 import { RowMenu } from './ui/RowMenu'
 import { readSessionScreen } from './terminal/screenRegistry'
+import { RestartWord } from './RestartWord'
+import { markRestarting } from '../stores/tabLinkStore'
 import {
   REMOTE_RESTART_TITLE,
   restartProgramLabel,
@@ -64,9 +66,11 @@ export function RemoteRestartControl({ session, machine, onNote, pillClass }: {
         testId="remote-restart"
         itemTestId={(key) => `remote-restart-${key}`}
         width={280}
-        trigger={<>Restart<span aria-hidden className="inline-block w-0 h-0 ml-1" style={{ borderLeft: '4px solid transparent', borderRight: '4px solid transparent', borderTop: '5px solid var(--text-muted)' }} /></>}
+        trigger={<><RestartWord key={session.id} sessionId={session.id} /><span aria-hidden className="inline-block w-0 h-0 ml-1" style={{ borderLeft: '4px solid transparent', borderRight: '4px solid transparent', borderTop: '5px solid var(--text-muted)' }} /></>}
         items={[
-          { key: 'tab', label: 'Restart', detail: REMOTE_RESTART_TITLE, onSelect: () => { restart() } },
+          // 2.1.3-beta.33 (lane V1): the tab's Restart reads Restarting on
+          // the trigger until the new start's first output (RestartWord).
+          { key: 'tab', label: 'Restart', detail: REMOTE_RESTART_TITLE, onSelect: () => { if (restart()) markRestarting(session.id) } },
           { key: 'program', label: restartProgramLabel(provider, machine), detail: restartProgramTitle(provider), onSelect: run },
         ]}
       />

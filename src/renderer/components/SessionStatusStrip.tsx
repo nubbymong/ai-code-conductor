@@ -34,6 +34,8 @@ import { resolvePickedModelId } from '../../shared/model-registry'
 import { useRegistryStore } from '../stores/registryStore'
 import AiUsageChip from './github/AiUsageChip'
 import { RemoteRestartControl } from './RemoteRestartControl'
+import { RestartWord } from './RestartWord'
+import { markRestarting } from '../stores/tabLinkStore'
 import { typeIntoCodexComposer, codexOnAnotherMachine, typeCodexCommandOnMachine, codexPlanModeShown, type CodexTyping } from '../lib/codexComposer'
 import { codexModelOptions, codexEffortSupported } from '../codex-models'
 import { sessionViewKey } from '../utils/tabViewKeys'
@@ -473,6 +475,12 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
     setOpenPicker(null)
   }
 
+  // 2.1.3-beta.33 (lane V1; the approved "Notices and dialogs" mockup v1, its
+  // Restart): a Restart that went restarts the tab's CLI, and its button
+  // reads Restarting until the new start's first output (RestartWord;
+  // stores/tabLinkStore.ts). One that was refused changes nothing.
+  const onRestart = () => { if (restart()) markRestarting(sessionId) }
+
   if (!session) return null
 
   // Terminal-only (shell) sessions get just a Restart control, in the same
@@ -489,14 +497,15 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
       >
         <div className="flex-1" aria-hidden />
         <button
-          onClick={() => restart()}
+          onClick={onRestart}
           className={CONTROL_PILL}
           style={{ background: 'transparent', border: '1px solid transparent', color: 'var(--text-muted)' }}
           onMouseEnter={(e) => { e.currentTarget.style.background = 'color-mix(in srgb, var(--status-danger) 14%, transparent)'; e.currentTarget.style.color = 'var(--status-danger)' }}
           onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-muted)' }}
           title="Restart session"
+          data-testid="strip-restart"
         >
-          Restart
+          <RestartWord key={sessionId} sessionId={sessionId} />
         </button>
       </div>
     )
@@ -1023,7 +1032,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
             <RemoteRestartControl session={session} machine={helperTab.host?.machineName ?? session.sshConfig?.host} onNote={setCommandNote} pillClass={CONTROL_PILL} />
           ) : (
           <button
-            onClick={() => restart()}
+            onClick={onRestart}
             className={CONTROL_PILL}
             style={{
               background: 'transparent',
@@ -1033,8 +1042,9 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
             onMouseEnter={(e) => { e.currentTarget.style.background = 'color-mix(in srgb, var(--status-danger) 14%, transparent)'; e.currentTarget.style.color = 'var(--status-danger)' }}
             onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-muted)' }}
             title="Restart session"
+            data-testid="strip-restart"
           >
-            Restart
+            <RestartWord key={sessionId} sessionId={sessionId} />
           </button>
           )}
         </div>
