@@ -2,12 +2,15 @@
 //
 // The approved "Accounts page" mockup v1 (2.1.3-beta.32,
 // nubbymong/aicc_planning#534 and #540, canvas 583a78fb501131b78882fb78),
+// and its v2 (2.1.3-beta.33 lane V2, canvas ba7f756cc922d4c5915f4098: one
+// card width in two left-aligned columns, the week as one pie, the 5h mark,
+// a card that answers the pointer, a round colour dot),
 // its eight changes to beta.31's page, each on the real page drawn from the
 // owner's seed (tests/unit/renderer/fixtures/accounts-page-seeds.ts) with
 // fake actions:
 //  1. no overview tiles and no graphs;
 //  2. cards, two to a row, and no column header row (the card grid in each
-//     group, its tight band under 600 px, the keyboard's reading order);
+//     group, v2's one card width, the keyboard's reading order);
 //  3. each card's reset as one big number of hours, rounded up; a past one
 //     "Reset 22h ago";
 //  4. beta.31's groups, each in the weekly order (#564), with a 5h window
@@ -29,13 +32,15 @@
 // lays nothing out, so here a card's classes are the layout's constants.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
+import fs from 'node:fs'
+import path from 'node:path'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { AccountsPage, resetAccountsPageMemory } from '../../../src/renderer/components/accounts/AccountsPage'
 import type { AccountsPageActions, AccountsPageData, ActionResult } from '../../../src/renderer/components/accounts/model'
 import type { AccountMachinesData } from '../../../src/renderer/components/accounts/machineRows'
-import { ACCOUNTS_CONTAINER, CARD_GRID, CARD_PAD, CARD_SPARK, CARD_TRACKS } from '../../../src/renderer/components/accounts/layout'
-import { machineCardStyle } from '../../../src/renderer/components/MachineRows'
+import { ACCOUNTS_PAGE_CONTAINER, CARD_GRID, CARD_PAD, CARD_ROWS, CARD_TRACKS } from '../../../src/renderer/components/accounts/layout'
+import { CARD_HOVER_CLASS, machineCardStyle } from '../../../src/renderer/components/MachineRows'
 import type { AccountRunningSession, AccountView as SavedView } from '../../../src/shared/account-views'
 import type { HostAccountSignIn, HostMachineAccounts } from '../../../src/shared/host-accounts'
 import type { RemoteMachineView } from '../../../src/shared/remote-machines'
@@ -222,29 +227,34 @@ describe('change 2: cards, two to a row; no column header row', () => {
     expect(document.body.textContent).not.toContain('Last 7 days')
   })
 
-  it('every group\'s cards are the card grid: two to a row, one under the list\'s two-column width; the list is the container', async () => {
+  it('every group\'s cards are the card grid: one 360 px column, two from 1136 px of PAGE, left aligned; the page is the container, so the bar never moves a card', async () => {
     await draw(seed())
-    expect(hasAll(one('accounts-list'), ACCOUNTS_CONTAINER)).toBe(true)
+    expect(hasAll(one('accounts-page'), ACCOUNTS_PAGE_CONTAINER)).toBe(true)
+    expect(classes(one('accounts-list')).some((k) => k.startsWith('@container'))).toBe(false)
     expect(bandIds()).toEqual(['in-use', 'free', 'not'])
     for (const id of bandIds()) {
       const grid = one('accounts-band-rows', one(`accounts-band-${id}`)!)
       expect(hasAll(grid, CARD_GRID), id).toBe(true)
-      expect(classes(grid)).toContain('grid-cols-2')
-      expect(classes(grid)).toContain('@max-[570px]/accts:grid-cols-1')
+      expect(classes(grid)).toContain('grid-cols-[360px]')
+      expect(classes(grid)).toContain('@min-[1136px]/apage:grid-cols-[repeat(2,360px)]')
+      expect(classes(grid)).toContain('justify-start')
+      expect(classes(grid).some((k) => /1fr|grid-cols-2$/.test(k)), id).toBe(false)
       // Every card sits in its group's grid, nothing between.
       expect(Array.from(grid!.children).every((c) => (c as HTMLElement).dataset.testid === 'accounts-row'), id).toBe(true)
     }
   })
 
-  it('under 610 px a card keeps its figures on tighter padding and gives up its spark; every card is the same two rows', async () => {
+  it('every card is the same two rows, the pie\'s row 30 px, on one padding; its figures are the week, the reset and the sign-in, and nothing else', async () => {
     await draw(seed())
     for (const c of cards()) {
       expect(hasAll(c, CARD_PAD)).toBe(true)
-      expect(classes(c)).toContain('grid-rows-[20px_28px]')
-      expect(classes(c)).toContain('@min-[570px]/accts:@max-[610px]/accts:px-3.5')
-      expect(hasAll(one('accounts-card-figures', c), CARD_TRACKS)).toBe(true)
-      expect(hasAll(one('accounts-card-spark', c), CARD_SPARK)).toBe(true)
-      expect(classes(one('accounts-card-spark', c))).toContain('@min-[570px]/accts:@max-[610px]/accts:hidden')
+      expect(hasAll(c, CARD_ROWS)).toBe(true)
+      expect(classes(c)).toContain('grid-rows-[20px_30px]')
+      expect(classes(c).some((k) => k.includes('/accts'))).toBe(false)
+      const figures = one('accounts-card-figures', c)!
+      expect(hasAll(figures, CARD_TRACKS)).toBe(true)
+      expect(figures.children).toHaveLength(3)
+      expect(one('accounts-card-spark', c)).toBeNull()
       expect(Array.from(c.children).map((x) => (x as HTMLElement).dataset.testid)).toEqual(['accounts-card-head', 'accounts-card-figures'])
     }
   })
@@ -281,10 +291,12 @@ describe('change 3: one big number of hours to the reset, rounded up; a past res
     expect(reset.title.length).toBeGreaterThan(0)
   })
 
-  it('a 5h window used up while the week is not: the card shows that window, and the hours until it is back', async () => {
+  it('a 5h window used up while the week is not: the card\'s pie stays the week, the small red "5h" mark says the blocker, and the hours are until it is back', async () => {
     await draw(seed())
     const c = card(CLIENT_A)!
-    expect(one('accounts-used', c)?.textContent).toBe('100% used')
+    expect(one('accounts-used', c)?.textContent).toBe('45%')
+    expect(one('accounts-card-5h', c)?.textContent).toBe('5h')
+    expect(one('accounts-card-5h', c)?.getAttribute('aria-label')).toBe('5h 100% used')
     const reset = one('accounts-card-reset', c)!
     expect(reset.dataset.kind).toBe('back')
     expect(one('accounts-card-reset-hours', reset)?.textContent).toBe(String(Math.ceil((on(DEC, 3, 18, 40) - NOW) / HOUR)))
@@ -295,7 +307,7 @@ describe('change 3: one big number of hours to the reset, rounded up; a past res
     const reset = one('accounts-card-reset', card(FAMILY)!)!
     expect(reset.dataset.kind).toBe('past')
     expect(reset.textContent).toBe('Reset 22h ago')
-    expect(one('accounts-used', card(FAMILY)!)?.textContent).toMatch(/^~?0% used$/)
+    expect(one('accounts-used', card(FAMILY)!)?.textContent).toMatch(/^~?0%$/)
   })
 })
 
@@ -353,6 +365,29 @@ describe('the card light, shared with the Machines cards (F3n finding 7)', () =>
       expect(pieces(c).background, c.dataset.accountKey).toContain('30%')
       expect(pieces(c).background, c.dataset.accountKey).not.toContain('--text-secondary')
     }
+  })
+
+  // Lane V2, review finding 3: a card answers the pointer (the mockups'
+  // .acard:hover and .mcard:hover): its surface lifts to the raised one at
+  // 36%, its outline firms, its colour's line goes from 30% to 60%, eased on
+  // the card's own 220 ms curve. jsdom has no :hover, so the class, the
+  // style's variables and the rule itself are read.
+  it('every card answers the pointer: the shared hover class, its surface, outline and edge read the variables the rule eases, and it sets no transition of its own', async () => {
+    await draw(seed())
+    for (const c of cards()) {
+      expect(classes(c), c.dataset.accountKey).toContain(CARD_HOVER_CLASS)
+      expect(c.style.transition, c.dataset.accountKey).toBe('')
+      expect(c.style.background, c.dataset.accountKey).toContain('var(--mc-edge, 30%)')
+      expect(c.style.background, c.dataset.accountKey).toContain('var(--mc-surface, var(--surface-panel))')
+      expect(c.style.border, c.dataset.accountKey).toContain('var(--mc-line, var(--border-subtle))')
+    }
+    const css = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8').replace(/\r\n/g, '\n')
+    expect(css).toContain("@property --mc-edge { syntax: '<percentage>'; inherits: false; initial-value: 30%; }")
+    expect(css).toContain("@property --mc-lift { syntax: '<percentage>'; inherits: false; initial-value: 0%; }")
+    expect(css).toContain('--mc-surface: color-mix(in srgb, var(--surface-raised) var(--mc-lift), var(--surface-panel));')
+    expect(css).toContain('.card-lift:hover { --mc-lift: 36%; --mc-edge: 60%; --mc-line: var(--card-line); }')
+    expect(css).toContain('transition: --mc-lift var(--m) var(--m-ease), --mc-edge var(--m) var(--m-ease), border-color var(--m) var(--m-ease), box-shadow var(--m) var(--m-ease);')
+    expect(CARD_HOVER_CLASS).toBe('card-lift')
   })
 
   // Round F4n finding 3: the style is the `background` shorthand alone. A
@@ -771,23 +806,56 @@ describe('no sentence on the page or in the bar (planning #565)', () => {
 })
 
 // Review F2 (lane L7 fix round): what the approved mockup v1 draws, built as
-// it draws it (plan D4: the mockup wins).
-describe('the mockup\u2019s pieces: the usage mark, the role, the sign-in button, the Add panel\u2019s providers', () => {
-  const rails = (el: Element) => all('accounts-meter-rail', el).map((r) => [Number(r.dataset.used), r.hasAttribute('data-out')])
+// it draws it (plan D4: the mockup wins); lane V2: the mockup v2's pie.
+describe('the mockup\u2019s pieces: the week\u2019s pie, the role, the sign-in button, the Add panel\u2019s providers', () => {
+  const pie = (el: Element) => { const p = one('accounts-card-pie', el)!; return [p.dataset.used, p.dataset.band] }
 
-  it('a card\u2019s figure starts with the usage mark: the 5h window\u2019s share over the week\u2019s, red from 90, named for every window; no dot', async () => {
+  it('a card\u2019s figure starts with one pie of the WEEK, in the one band rule\u2019s colour, then "N%"; the 5h mark only while the 5h window blocks; no rail, no dot', async () => {
     await draw(seed())
     const lab = card(profileKey('l4b'))!
-    const mark = one('accounts-meter', lab)!
-    // Lab: 5h 23%, Weekly 59%, Opus 92%.
-    expect(rails(mark)).toEqual([[23, false], [59, false]])
-    expect(mark.getAttribute('aria-label')).toBe('5h 23% used · Weekly 59% used · Opus 92% used')
-    expect(one('accounts-line-figure', lab)!.title).toBe('5h 23% used · Weekly 59% used · Opus 92% used')
+    // Lab: 5h 23%, Weekly 59% (amber from 50), Opus 92%.
+    expect(pie(lab)).toEqual(['59', 'amber'])
+    expect(one('accounts-card-pie', lab)!.getAttribute('aria-label')).toBe('Weekly 59% used')
+    expect(one('accounts-line-figure', lab)!.title).toBe('Weekly 59% used · Opus 92% used')
+    expect(one('accounts-used', lab)!.textContent).toBe('59%')
+    expect(one('accounts-card-5h', lab)).toBeNull()
     expect(all('account-usage-dot', lab)).toHaveLength(0)
-    // Client A: its 5h window used up (the blocker), so its top rail is red.
-    expect(rails(one('accounts-meter', card(CLIENT_A)!)!)).toEqual([[100, true], [45, false]])
-    // Research reports only a week: an empty top rail.
-    expect(rails(one('accounts-meter', card(RESEARCH)!)!)).toEqual([[0, false], [3, false]])
+    expect(all('accounts-meter-rail', lab)).toHaveLength(0)
+    // Client A: its 5h window used up (the blocker): the pie is its week, 45,
+    // green; the red mark after the figure.
+    expect(pie(card(CLIENT_A)!)).toEqual(['45', 'green'])
+    expect(one('accounts-card-5h', card(CLIENT_A)!)).not.toBeNull()
+    // Research reports only a week: 3, green. Teaching is inactive: a grey pie.
+    expect(pie(card(RESEARCH)!)).toEqual(['3', 'green'])
+    await click(one('accounts-context-all'))
+    expect(pie(card(profileKey('t3ach'))!)).toEqual(['0', 'none'])
+    // One pie on every card, whatever it says.
+    for (const c of cards()) expect(all('accounts-card-pie', c), c.dataset.accountKey).toHaveLength(1)
+  })
+
+  it('the pie is 30 px, a plate in its band\u2019s tint and a filled share from 12 o\u2019clock that eases when it changes', async () => {
+    await draw(seed())
+    const p = one('accounts-card-pie', card(profileKey('l4b'))!)!
+    expect([p.getAttribute('width'), p.getAttribute('height'), p.getAttribute('viewBox')]).toEqual(['30', '30', '0 0 32 32'])
+    expect(p.style.transform).toBe('rotate(-90deg)')
+    const used = p.querySelector('[data-part="used"]') as SVGElement
+    expect(used.style.strokeDasharray).toBe('59 100')
+    expect(used.style.stroke).toBe('var(--color-yellow)')
+    expect(used.style.transition).toContain('stroke-dasharray')
+    const plate = p.querySelector('[data-part="plate"]') as SVGElement
+    expect(plate.style.fill).toContain('var(--color-yellow) 16%')
+  })
+
+  it('the account\u2019s colour is a round 8 px dot, on the card and at the head of its bar', async () => {
+    await draw(seed())
+    for (const c of cards()) {
+      const chip = c.querySelector('[data-chip]')!
+      expect(classes(chip), c.dataset.accountKey).toEqual(expect.arrayContaining(['w-2', 'h-2', 'rounded-full']))
+      expect(classes(chip).some((k) => k.startsWith('rounded-[')), c.dataset.accountKey).toBe(false)
+    }
+    await click(card(WORK))
+    const head = one('accounts-bar-chip')!
+    expect(classes(head)).toEqual(expect.arrayContaining(['w-2', 'h-2', 'rounded-full']))
   })
 
   it('the role beside the name: Primary, or a provider\u2019s Default, and in the card\u2019s name; no other role', async () => {

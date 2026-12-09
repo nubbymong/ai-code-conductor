@@ -68,16 +68,28 @@ export function machineCardStyle(current = false, attention = false, light: stri
       boxShadow: 'var(--highlight-inset), 0 8px 16px -8px rgba(0,0,0,.7)',
     }
   }
+  // Off, the card answers the pointer (CARD_HOVER_CLASS, styles.css
+  // .card-lift): its surface lifts toward the raised one, its outline firms,
+  // and its colour's line goes from 30% to 60%. Each is a variable here that
+  // the class eases, with the card's own resting value as the fallback.
+  const edgeAt = `color-mix(in srgb, ${light} var(--mc-edge, 30%), transparent)`
   return {
-    border: '1px solid var(--border-subtle)',
+    border: '1px solid var(--mc-line, var(--border-subtle))',
     background: [
       ...glow,
-      ...(edge ? [`linear-gradient(90deg, ${lamp(30)} 0, ${lamp(30)} 2.5px, transparent 3.5px) padding-box`] : []),
-      'linear-gradient(var(--surface-panel), var(--surface-panel)) padding-box',
+      ...(edge ? [`linear-gradient(90deg, ${edgeAt} 0, ${edgeAt} 2.5px, transparent 3.5px) padding-box`] : []),
+      'linear-gradient(var(--mc-surface, var(--surface-panel)), var(--mc-surface, var(--surface-panel))) padding-box',
     ].join(', '),
     boxShadow: 'var(--highlight-inset)',
   }
 }
+
+/** The class every card drawn with machineCardStyle wears so it answers the
+ *  pointer (2.1.3-beta.33 lane V2; the approved mockups' `.mcard:hover`,
+ *  `.acard:hover`): styles.css .card-lift. It carries the card's
+ *  transitions too, on the app's state curve (--m, none under reduced
+ *  motion), so a card sets no transition of its own. */
+export const CARD_HOVER_CLASS = 'card-lift'
 
 /** While one card is open the others step back (the mockup's v7 rule): their
  *  words and parts, not their mark, at .72, full again under the pointer or

@@ -111,7 +111,7 @@ export function RightBar({ mode, title, accent, actions, lead, stateWord, onClos
         ) : lead ? (
           <span className="flex shrink-0 mr-[5px]" data-testid={`${testId}-lead`}>{lead}</span>
         ) : accent ? (
-          <span className="inline-block w-2.5 h-2.5 rounded-[3px] shrink-0" style={{ background: accent }} aria-hidden data-testid={`${testId}-chip`} />
+          <span className="inline-block w-2 h-2 rounded-full shrink-0" style={{ background: accent }} aria-hidden data-testid={`${testId}-chip`} />
         ) : null}
         <span
           className="min-w-0 truncate text-[13px] leading-5 font-semibold"

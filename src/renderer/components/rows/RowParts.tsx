@@ -144,9 +144,11 @@ export function ListHeading({ level: Tag = 'h2', gutter, title, count, note, tes
   )
 }
 
-/** An account's colour chip: 10 by 10 px, radius 3 px, in the colour
- *  resolveIdentityColor gives its colour key. `className` places it (the
- *  caller's own margins and alignment); the rest names it, or hides it. */
+/** An account's colour chip: a round 8 px dot (2.1.3-beta.33 lane V2, the
+ *  approved mockups' `.chip`; the Machines page's account chips are the same
+ *  dot), in the colour resolveIdentityColor gives its colour key.
+ *  `className` places it (the caller's own margins and alignment); the rest
+ *  names it, or hides it. */
 export function ColourChip({ colour, className = 'shrink-0', ...rest }: { colour: string; className?: string } & Pick<React.HTMLAttributes<HTMLSpanElement>, 'aria-hidden' | 'aria-label'>) {
-  return <span className={`inline-block w-2.5 h-2.5 rounded-[3px] ${className}`} style={{ background: colour }} {...rest} />
+  return <span className={`inline-block w-2 h-2 rounded-full ${className}`} style={{ background: colour }} data-chip="" {...rest} />
 }

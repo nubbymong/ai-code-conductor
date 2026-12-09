@@ -18,7 +18,7 @@ import type { MachineReasonCode } from '../../../shared/machine-reason-words'
 import { MACHINE_ACTIONS, MACHINE_STATE_WORDS, MACHINE_WORDS, checkedLine, seenLine } from '../../../shared/machine-reason-words'
 import { REMOTE_MACHINE_NAME_MAX, type RemoteMachineView } from '../../../shared/remote-machines'
 import { MachineMark } from '../MachineMark'
-import { CARD_TEXT_EDGE, Fact, Facts, MACHINE_CARD_CLASS, machineCardStyle, stepBackClass } from '../MachineRows'
+import { CARD_HOVER_CLASS, CARD_TEXT_EDGE, Fact, Facts, MACHINE_CARD_CLASS, machineCardStyle, stepBackClass } from '../MachineRows'
 import { seenText } from '../../utils/machineList'
 import { machineLabel } from '../../utils/hostAccounts'
 import type { DotTone, RemoteState, RunningRow } from './model'
@@ -100,8 +100,8 @@ export function ThisComputerCard({ kind, systemName, arch, tone, word, current, 
         {...cardHandlers(onOpen)}
         aria-current={current}
         aria-label={`${W.thisComputer}, ${word}`}
-        className={`${MACHINE_CARD_CLASS} group/card cursor-pointer focus-ring`}
-        style={{ ...machineCardStyle(current), transition: `border-color ${MOTION}, box-shadow ${MOTION}` }}
+        className={`${MACHINE_CARD_CLASS} ${CARD_HOVER_CLASS} group/card cursor-pointer focus-ring`}
+        style={machineCardStyle(current)}
         data-testid="machines-this-card"
         data-lit={current ? 'true' : 'false'}
         data-step-back={stepBack ? 'true' : 'false'}
@@ -255,7 +255,7 @@ export function RemoteCard({ m, state, current, stepBack = false, rows, accounts
       {...cardHandlers(onOpen)}
       aria-current={current}
       aria-label={`${name}, ${word}`}
-      className={`${MACHINE_CARD_CLASS} group/card cursor-pointer focus-ring list-none`}
+      className={`${MACHINE_CARD_CLASS} ${CARD_HOVER_CLASS} group/card cursor-pointer focus-ring list-none`}
       style={{
         ...machineCardStyle(current, attention),
         display: 'grid',
@@ -263,7 +263,6 @@ export function RemoteCard({ m, state, current, stepBack = false, rows, accounts
           ? { gridTemplateColumns: 'minmax(0, 1fr) auto', gridTemplateRows: 'auto auto', columnGap: 8 }
           : { gridTemplateRows: 'subgrid', gridRow: 'span 3' }),
         marginBottom: 10,
-        transition: `border-color ${MOTION}, box-shadow ${MOTION}`,
       }}
       data-testid="remote-machine"
       data-layout={oneColumn ? 'row' : 'tile'}

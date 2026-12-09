@@ -307,3 +307,11 @@ export const SWITCH_TO = 'Switch to'
 export const CARRY_CONVERSATION = 'Carry conversation'
 export const NEW_CONVERSATION = 'New conversation'
 export const CANCEL = 'Cancel'
+
+// 2.1.3-beta.33 lane V2 (the approved "Accounts page" mockup v2, canvas
+// ba7f756cc922d4c5915f4098): the words of a card's week and of its 5h mark.
+
+/** The unit after a card's big number ("53%"): v2 drops " used". */
+export const USED_PERCENT = '%'
+/** The 5h window's mark after the week's figure, while it blocks. */
+export const FIVE_HOUR_MARK = '5h'

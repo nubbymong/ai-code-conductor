@@ -24,7 +24,10 @@
 // mockup v1, planning #565): the Usage read row is the Usage heading's aside
 // ("Live · 2 min ago", "Last reading 4 min ago"), where the figure is from
 // and its notes its tooltip; a rate limit is a row of its own; and in place
-// of the windows, a word or two, the reason as the tooltip.
+// of the windows, a word or two, the reason as the tooltip. 2.1.3-beta.33
+// lane V2 (the approved mockup v2): each window is a pie in the one band
+// rule's colour and "N%", no rail; the 5h window has a row only while it
+// blocks; a card is the week's pie, "N%" and the small red "5h" mark.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -32,13 +35,13 @@ import { act } from 'react'
 import { ledgerItems, type LedgerItem } from '../../../src/renderer/components/accounts/ledger'
 import {
   UsageCell, usageMoreRows, usageAside, shownBuckets, keptWindowAges, creditsCount, resetDayTime, resetText, resetTitle, type UsageCellProps,
-  hoursToReset, lineFigure,
+  hoursToReset, lineFigure, noSessionYet,
 } from '../../../src/renderer/components/accounts/UsageCell'
 import { INACTIVE_USAGE_LINE } from '../../../src/renderer/components/accounts/words'
 import { AccountCard } from '../../../src/renderer/components/accounts/AccountCard'
-import { FormRow, MUTED, NO_READING_LINE, NO_SESSION_YET_LINE, PER_TOKEN_LINE, codexCreditsText, creditsText } from '../../../src/renderer/components/accounts/usage-parts'
+import { FormRow, MUTED, NO_READING_LINE, NO_SESSION_YET_LINE, PER_TOKEN_LINE, WAITING_FIRST_LINE, codexCreditsText, creditsText } from '../../../src/renderer/components/accounts/usage-parts'
 import { titleWhenCut } from '../../../src/renderer/components/rows/RowParts'
-import { DAY, HOUR, MIN, NOW, DEC, on, model, ownerSeed, troubleSeed, pid, rid, type Seed } from './fixtures/accounts-page-seeds'
+import { DAY, HOUR, MIN, NOW, DEC, on, model, ownerSeed, troubleSeed, pid, rid, weekly, type Seed } from './fixtures/accounts-page-seeds'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -87,9 +90,11 @@ const money = (n: number, currency: string) => new Intl.NumberFormat(undefined, 
 
 describe('the windows a line shows', () => {
 
-  it('open: every window', () => {
+  it('open: every window but the 5h one, which has a row only while it blocks (lane V2)', () => {
     draw(props(itemOf(ownerSeed(), 'Work')))
-    expect(labels()).toEqual(['5h', 'Weekly', 'Opus', 'Sonnet'])
+    expect(labels()).toEqual(['Weekly', 'Opus', 'Sonnet'])
+    draw(props(itemOf(ownerSeed(), 'Client A')))
+    expect(labels()).toEqual(['5h', 'Weekly'])
   })
 
 })
@@ -234,14 +239,14 @@ describe('the Usage heading\'s aside and the bar\'s rows (#517; the Usage read r
     // Where the figure is from is the heading's tooltip.
     expect(usageAside(p)).toEqual({ text: 'Last reading 11 min ago', title: 'Updated 11 min ago', live: false })
     // A fresh reading: no "~".
-    expect(all('accounts-used').map((e) => e.textContent)).toEqual(['42% used', '27% used'])
+    expect(all('accounts-used').map((e) => e.textContent)).toEqual(['27%'])
   })
 
   it('in use and waiting for its session\'s first report: its figures marked "~"; the heading says its last reading, its tooltip that it waits', () => {
     const p = props(itemOf(troubleSeed(), 'Work'))
     draw(p)
     expect(all('accounts-used').length).toBeGreaterThan(0)
-    for (const e of all('accounts-used')) expect(e.textContent).toMatch(/^~\d+% used$/)
+    for (const e of all('accounts-used')) expect(e.textContent).toMatch(/^~\d+%$/)
     expect(inLine('accounts-note')).toBeNull()
     expect(one('more')!.textContent).not.toContain('Waiting')
     expect(usageAside(p)).toEqual({ text: 'Last reading 14 min ago', title: 'Waiting for its session’s first reading · last reading 14 min ago', live: false })
@@ -390,6 +395,24 @@ describe('in place of meters', () => {
     expect(onSignInAgain).toHaveBeenCalledWith({ providerId: 'codex', id: rid(1), source: 'registry' })
   })
 
+  // Lane V2, review finding 5: an account with a session running on it and
+  // no reading yet waits for that session's first reading; it never says
+  // "No session".
+  it('a registry account with a session running and no reading yet: "No reading", on the card and in the bar, waiting for its first reading', () => {
+    const fresh = itemOf(troubleSeed(), 'Fresh')
+    const session = { id: 's1', name: 'Fresh tab', machine: 'This computer' } as unknown as LedgerItem['sessions'][number]
+    for (const running of [{ ...fresh, sessions: [session] }, { ...fresh, entry: { ...fresh.entry, inUse: true } }]) {
+      expect(noSessionYet(running)).toEqual({ kind: 'none', text: 'No reading', why: `${WAITING_FIRST_LINE}.` })
+      expect(lineFigure(running, NOW, false)).toMatchObject({ kind: 'none', text: 'No reading' })
+      draw(props(running))
+      expect(one('accounts-no-session-yet')!.textContent).toBe('No reading')
+      expect(one('accounts-no-session-yet')!.title).toBe(`${WAITING_FIRST_LINE}.`)
+      expect(container.textContent).not.toContain('No session')
+    }
+    // None running: still "No session".
+    expect(noSessionYet(fresh)).toMatchObject({ text: 'No session', why: NO_SESSION_YET_LINE })
+  })
+
   // Review F2c (second round): the button opens Sign in again, which main
   // refuses for this computer's own sign-in and for a blocked account.
   it('a registry account the app may not sign in again (this computer’s own sign-in, or one its provider blocked): "Signed out", and no button', () => {
@@ -486,7 +509,7 @@ describe('the Credits row (P3.14, carried over)', () => {
   })
 })
 
-describe('the right bar windows: a one-rail mark, "N% used", hours to the reset under "Resets in" (#534 point 6; mockup v1, review F2)', () => {
+describe('the right bar windows: a pie, "N%", hours to the reset under "Resets in" (#534 point 6; lane V2, the approved mockup v2)', () => {
   const iso = (ms: number) => new Date(ms).toISOString()
 
   it('the hours to a reset are one whole number, rounded up; none once it has passed or cannot be read', () => {
@@ -497,52 +520,49 @@ describe('the right bar windows: a one-rail mark, "N% used", hours to the reset 
     expect(hoursToReset({ resetsAt: 'not a time' }, NOW)).toBeNull()
   })
 
-  it('each window: its label, a one-rail mark, "N% used", and the hours, with the exact time as the tooltip and the words for a screen reader', () => {
+  it('each window: its label, a pie at its share in its band, "N%", and the hours, with the exact time as the tooltip and the words for a screen reader; no rail, no dot', () => {
     draw(props(itemOf(ownerSeed(), 'Studio')))
-    expect(labels()).toEqual(['5h', 'Weekly', 'Opus'])
-    // The mockup's head row over the hours, and no dot: each window's mark
-    // is one rail at its share.
+    // Studio's 5h window (16%) does not block: no row of its own.
+    expect(labels()).toEqual(['Weekly', 'Opus'])
     expect(one('accounts-windows-head')?.textContent).toBe('Resets in')
     expect(all('account-usage-dot')).toHaveLength(0)
-    const marks = all('accounts-window-meter')
-    expect(marks.map((m) => all('accounts-meter-rail', m).map((r) => r.dataset.used))).toEqual([['16'], ['29'], ['33']])
-    expect(marks.map((m) => m.getAttribute('aria-label'))).toEqual(['5h 16% used', 'Weekly 29% used', 'Opus 33% used'])
-    expect(all('accounts-used').map((e) => e.textContent)).toEqual(['16% used', '29% used', '33% used'])
-    // 5h: 17:25 from 14:18 is 3 h 7 m, so 4; the week: 8 Dec 11:00, 117 h.
-    expect(all('accounts-reset-hours').map((e) => e.textContent)).toEqual(['4', '117', '117'])
+    expect(all('accounts-meter-rail')).toHaveLength(0)
+    const pies = all('accounts-window-pie')
+    expect(pies.map((m) => m.dataset.used)).toEqual(['29', '33'])
+    expect(pies.map((m) => m.dataset.band)).toEqual(['green', 'green'])
+    expect(pies.map((m) => m.getAttribute('aria-label'))).toEqual(['Weekly 29% used', 'Opus 33% used'])
+    expect(all('accounts-used').map((e) => e.textContent)).toEqual(['29%', '33%'])
+    // The week: 8 Dec 11:00 from 3 Dec 14:18 is 116 h 42 m, so 117.
+    expect(all('accounts-reset-hours').map((e) => e.textContent)).toEqual(['117', '117'])
     const reset = all('accounts-reset')[0]
-    expect(reset.getAttribute('aria-label')).toBe('resets in 4 hours')
-    expect(reset.getAttribute('title')).toBe(resetTitle({ resetsAt: iso(on(DEC, 3, 17, 25)) } as never, NOW, false))
+    expect(reset.getAttribute('aria-label')).toBe('resets in 117 hours')
+    expect(reset.getAttribute('title')).toBe(resetTitle({ resetsAt: iso(on(DEC, 8, 11, 0)) } as never, NOW, false))
     expect(reset.style.color).toBe('var(--text-primary)')
   })
 
-  // Review F4 (second round): beta.31 drew a per-model window's label small
-  // and quiet (#564: a per-model window is always secondary); the mockup
-  // draws no model row, so that stays.
-  it('a per-model window’s label is the small, quiet one; the account-wide windows keep theirs', () => {
+  it('every window\'s label is the mockup\'s one style; a per-model window is still marked as one', () => {
     draw(props(itemOf(ownerSeed(), 'Studio')))
-    const [five, week, opus] = all('accounts-window-label')
-    expect([five.textContent, week.textContent, opus.textContent]).toEqual(['5h', 'Weekly', 'Opus'])
-    expect(opus.className.split(/\s+/)).toContain('text-[11px]')
-    expect(opus.style.color).toBe(MUTED)
-    expect(opus.dataset.model).toBe('true')
-    for (const l of [five, week]) {
+    const [week, opus] = all('accounts-window-label')
+    expect([week.textContent, opus.textContent]).toEqual(['Weekly', 'Opus'])
+    for (const l of [week, opus]) {
       expect(l.className.split(/\s+/), l.textContent!).toContain('text-[12px]')
-      expect(l.style.color, l.textContent!).not.toBe(MUTED)
-      expect(l.dataset.model, l.textContent!).toBe('false')
+      expect(l.style.color, l.textContent!).toBe('var(--text-secondary)')
     }
+    expect(opus.dataset.model).toBe('true')
+    expect(week.dataset.model).toBe('false')
   })
 
-  it('a used-up window says when it is back (its rail red, its hours not: the mockup’s final rule); a window past its reset reads 0% used and "reset"', () => {
+  it('a used-up 5h window says when it is back, its pie red, the week\'s in its own band; a window past its reset reads 0% and "reset"', () => {
     draw(props(itemOf(ownerSeed(), 'Client A')))
     const back = all('accounts-reset')[0]
     expect(back.getAttribute('aria-label')).toBe('back in 5 hours')
     expect(back.dataset.back).toBe('true')
     expect(back.style.color).toBe('var(--text-primary)')
-    expect(all('accounts-meter-rail', all('accounts-window-meter')[0])[0].hasAttribute('data-out')).toBe(true)
-    expect(all('accounts-meter-rail', all('accounts-window-meter')[1])[0].hasAttribute('data-out')).toBe(false)
-    draw(props(itemOf(ownerSeed(), 'Family')))
-    expect(all('accounts-used')[0].textContent).toMatch(/^~?0% used$/)
+    expect(all('accounts-window-pie').map((p) => [p.dataset.used, p.dataset.band])).toEqual([['100', 'red'], ['45', 'green']])
+    const family = itemOf(ownerSeed(), 'Family')
+    draw(props({ ...family, row: { ...family.row!, buckets: [weekly(18, NOW - 2 * HOUR)] } }))
+    expect(all('accounts-used')[0].textContent).toMatch(/^~?0%$/)
+    expect(all('accounts-window-pie')[0].dataset.used).toBe('0')
     expect(all('accounts-reset')[0].textContent).toBe('reset')
     expect(all('accounts-reset')[0].getAttribute('aria-label')).toMatch(/^reset /)
   })
@@ -568,17 +588,18 @@ describe('the line figure: one per account (#534 point 4)', () => {
   const card = (item: LedgerItem) => (
     <AccountCard item={item} now={NOW} today="2026-12-03" theme="dark" reading={false} selected={false} nameOf={() => 'Work'} onOpen={vi.fn()} onMenu={vi.fn()} onSignIn={vi.fn()} />
   )
-  it('a card draws the usage mark and the figure, or the word with its sentence as the tooltip', () => {
+  it('a card draws the week\'s pie and "N%", or a grey pie and the word with its sentence as the tooltip; never a rail or a spark', () => {
     act(() => root.render(card(itemOf(ownerSeed(), 'Lab'))))
-    expect(one('accounts-used')?.textContent).toBe('59% used')
+    expect(one('accounts-used')?.textContent).toBe('59%')
     expect(all('account-usage-dot')).toHaveLength(0)
-    expect(all('accounts-meter')).toHaveLength(1)
+    expect(all('accounts-card-pie').map((p) => [p.dataset.used, p.dataset.band])).toEqual([['59', 'amber']])
     act(() => root.render(card(itemOf(troubleSeed(), 'Client D'))))
     expect(one('accounts-unavailable')?.textContent).toBe('Unavailable')
     expect(one('accounts-unavailable')?.getAttribute('title')).toBe('Couldn’t load usage (HTTP 503).')
-    expect(all('accounts-meter')).toHaveLength(0)
+    expect(all('accounts-card-pie').map((p) => p.dataset.band)).toEqual(['none'])
     act(() => root.render(card(itemOf(ownerSeed(), 'Teaching'))))
     expect(one('accounts-line-inactive')?.textContent).toBe('Inactive')
-    expect(all('accounts-meter')).toHaveLength(0)
+    expect(all('accounts-card-pie').map((p) => p.dataset.band)).toEqual(['none'])
+    for (const gone of ['accounts-meter', 'accounts-meter-rail', 'accounts-card-spark', 'accounts-spark']) expect(all(gone), gone).toHaveLength(0)
   })
 })
