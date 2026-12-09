@@ -63,10 +63,13 @@ const line = (has: string): string => {
 }
 
 describe('the 2.1.3-beta.31 changelog entry', () => {
-  it('is the top entry, dated, with highlights and warnings, above beta.30', () => {
-    expect(changelog[0]).toBe(entry)
+  it('is dated, with highlights and warnings, above beta.30', () => {
+    // 2.1.3-beta.32 (lane L10): the beta.32 entry is on top now, with this
+    // one under it; this pins the order, not the place, and the newest
+    // beta's test pins the top entry.
+    expect(changelog.indexOf(entry)).toBeGreaterThan(0)
     expect(changelog.filter((e) => e.version === '2.1.3-beta.31')).toHaveLength(1)
-    expect(changelog[1]).toBe(previous)
+    expect(changelog[changelog.indexOf(entry) + 1]).toBe(previous)
     expect(entry.date).toBe('2026-12-07')
     expect(entry.highlights).toContain('The Accounts page is now a dashboard')
     expect(entry.highlights).toContain('Announce sends one message to every open session, canvas decisions are never dropped and say why they wait')
@@ -74,12 +77,12 @@ describe('the 2.1.3-beta.31 changelog entry', () => {
     for (const c of entry.changes) expect(['feature', 'fix', 'improvement']).toContain(c.type)
   })
 
-  it('is the version package.json and its lockfile carry, or the one before it until the cut bumps them', () => {
-    // Lane L11 writes the entry; lane L12's cut bumps package.json, and then
-    // only 2.1.3-beta.31 is right here. Tighten this at the cut.
+  it('was the version package.json and its lockfile carried, and the two still agree', () => {
+    // 2.1.3-beta.31 when it shipped; beta32-release-copy.test.ts pins the
+    // version from the 2.1.3-beta.32 cut.
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as { version: string }
     const lock = JSON.parse(readFileSync(resolve(ROOT, 'package-lock.json'), 'utf8')) as { version: string, packages: Record<string, { version?: string }> }
-    expect(['2.1.3-beta.30', '2.1.3-beta.31']).toContain(pkg.version)
+    expect(changelog.map((e) => e.version)).toContain(pkg.version)
     expect(lock.version).toBe(pkg.version)
     expect(lock.packages[''].version).toBe(pkg.version)
   })

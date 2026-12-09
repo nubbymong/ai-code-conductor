@@ -40,11 +40,12 @@ const warning = (start: string): string => warnings.find((w) => w.startsWith(sta
 
 describe('the 2.1.3-beta.30 changelog entry', () => {
   it('is dated, with highlights and warnings, above beta.29', () => {
-    // 2.1.3-beta.31 (lane L11): the beta.31 entry is the top one now, with
-    // this one under it; beta31-release-copy.test.ts pins the top entry.
-    expect(changelog[1]).toBe(entry)
+    // 2.1.3-beta.31 (lane L11): the beta.31 entry went on top, with this one
+    // under it. 2.1.3-beta.32 (lane L10): newer entries keep going on top, so
+    // this pins the order, not the place; the newest beta's test pins the top.
+    expect(changelog.indexOf(entry)).toBeGreaterThan(0)
     expect(changelog.filter((e) => e.version === '2.1.3-beta.30')).toHaveLength(1)
-    expect(changelog[2]).toBe(previous)
+    expect(changelog[changelog.indexOf(entry) + 1]).toBe(previous)
     expect(entry.date).toBe('2026-12-06')
     expect(entry.highlights).toContain('now run from the app on a Mac or a Linux computer as well as on Windows')
     expect(entry.highlights).toContain('the Machines page adds a Windows machine, x64 or Windows on Arm, beside Linux machines and Macs')
