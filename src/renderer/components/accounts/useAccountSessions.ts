@@ -46,16 +46,21 @@ export interface AccountSessionsData {
   machineNames: Readonly<Record<string, string>>
 }
 
-type Held = Pick<HeldSession, 'id' | 'kind' | 'label' | 'tabId' | 'accountId' | 'run'>
+export type Held = Pick<HeldSession, 'id' | 'kind' | 'label' | 'tabId' | 'accountId' | 'run'>
 type Kept = { did: string; sessions: ReadonlyArray<RemoteKeptSession> }
 
 const EMPTY_HELD: readonly Held[] = []
 
-async function readRecord(): Promise<SessionAccountEntry[] | null> {
+/** The app's own record of the sessions it started (accounts.sessions).
+ *  2.1.3-beta.33 (#550): exported, read by the Switch Account list as the
+ *  page reads it. */
+export async function readRecord(): Promise<SessionAccountEntry[] | null> {
   try { return (await accountsBridge()?.sessions()) ?? null } catch { return null }
 }
 
-async function readHeld(): Promise<Held[] | null> {
+/** The sessions the session helper holds on This computer (machines.status).
+ *  2.1.3-beta.33 (#550): exported, as readRecord. */
+export async function readHeld(): Promise<Held[] | null> {
   try {
     const st = await window.electronAPI?.machines?.status?.()
     return st && Array.isArray(st.sessions) ? st.sessions : null
