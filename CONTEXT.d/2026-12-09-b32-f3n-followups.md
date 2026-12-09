@@ -50,6 +50,14 @@ wording nit. All seven are fixed here.
 - A time-of-day flake found on the way and fixed (the owner's rule): the Machines test for
   "Checked yesterday" took 26 hours ago, which is two calendar days ago between 00:00 and 02:00
   local, so it failed in that window. It takes noon of the day before.
+  The same class showed in this round's first CI run (windows-2025 part 1): the Machines self-test
+  answer test took an hour ago, which is yesterday's date in the first hour after midnight, and the
+  page then gives the date with the time ("Passed Dec 8, 11:59 PM"), which `/^Passed \d/` does not match.
+  `machines-page-518.test.tsx` accepts the page's date-then-time form in either locale order for
+  the one-hour case, and pins the dated form on its own with a reading three days old. That first
+  run was the only failure in it; nothing else in it failed. Because the clock had passed the first
+  hour by the next run, its green says nothing about this fix; the regexes were checked against the
+  failing text itself.
 
 ### Tests
 
@@ -62,7 +70,7 @@ the Machines mark without `mark`; the shared pill without `data-harness`; the Ac
 its edge line; the others not stepping back; the neutral light on an account's card). New and
 changed pins: `tab-overflow`, `remote-machines-accounts`, `quick-start-panel`,
 `sidebar-panel-tabs`, `sidebar-card-contrast` (the track, the tray surfaces and the shared pill's
-logo at 3:1), `sidebar-card-states`, `remote-machines-section`, `accounts-cards-page`, and the new
+logo at 3:1), `sidebar-card-states`, `remote-machines-section`, `machines-page-518`, `accounts-cards-page`, and the new
 `harness-pill`.
 
 ### Open for the owner's ruling
