@@ -70,7 +70,12 @@ a refused Restart marked, Restart never marked (strip and remote menu), a start 
 nothing left Restarting, the account pill opening nothing, the resume note drawn again and its
 hover gone, the Announce hint and cap as sentences, the chooser's paragraph, its All hover and
 its empty-state sentence, an empty ConfirmCard body, and the Close footer's three buttons. CI:
-one dispatch on the lane's final tip, reported with the lane.
+the first dispatch (windows_tests) went red in Test part 4 of 4 on both Windows legs, one test:
+reattach-lamps.test.tsx sliced styles.css on '.tab {\n', and a Windows runner checks the file
+out with CRLF, so it read an empty rule. The test now reads the file with LF line endings and
+asserts the anchor before slicing (green on LF and on a CRLF copy, red under the two .tab
+mutants); a test that slices a source file on a newline has to do the same. A second dispatch
+ran on the fixed tip, reported with the lane; no job was re-run.
 
 Open points:
 
