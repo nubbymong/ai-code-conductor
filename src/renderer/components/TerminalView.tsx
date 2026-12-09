@@ -839,9 +839,14 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
      *  it is still the session's current spawn (a remount without a Restart:
      *  the view showing the session adopted this spawn). Tell that view, which
      *  says it and ends the session (utils/spawnEndNotice.ts); with no view
-     *  listening yet, record the end so the next view starts afresh. */
+     *  listening yet, record the end so the next view starts afresh.
+     *  2.1.3-beta.33 (lane V1 recheck, MINOR 1): the tab's link ends with it,
+     *  as settleOwnStart ends it for a view's own start that started nothing:
+     *  no process came of this start, so no output will ever end Restarting,
+     *  and the strip's Restart is inert while it reads so. */
     const endSpawnElsewhere = (token: number, line: string) => {
       if (!isCurrentSpawn(sessionId, token)) return
+      useTabLinkStore.getState().set(sessionId, null)
       markNeverStarted()
       if (reportSpawnEnd(sessionId, line)) return
       // Kept for the view that listens next (a hidden pane starts when it is

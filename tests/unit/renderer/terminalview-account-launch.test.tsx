@@ -1868,12 +1868,66 @@ describe('Restarting ends on the new start\'s own output', () => {
       }
     })
 
-    it('a start that started nothing, answered to the gone view, is awaited no more: the next output ends Restarting, with no grace', async () => {
+    // Lane V1 recheck round 2 (MINOR 1): a start that started nothing has no
+    // process to give output, so nothing could ever end Restarting: the answer
+    // itself gives the tab back (a frame that follows cannot come).
+    it('a start that started nothing, answered to the gone view, gives the tab back at once: no output will come to end Restarting', async () => {
       await takeOver()
       await fireData('one frame, before the start came back')
       await act(async () => { settles[0].resolve({ started: false }) })
       await settle()
-      await fireData('a frame after')
+      expect(linkNow()).toBeUndefined()
+      expect(spawn).toHaveBeenCalledTimes(1)
+      // The view that took over said why, as before.
+      expect(termLines()).toContain('[The launch was cancelled before the session started]')
+    })
+
+    it('a start that threw, answered to the gone view, gives the tab back at once too', async () => {
+      await takeOver()
+      await act(async () => { settles[0].reject(new Error('spawn exploded')) })
+      await settle()
+      expect(linkNow()).toBeUndefined()
+      expect(spawn).toHaveBeenCalledTimes(1)
+    })
+
+    it('with no view left to say it, a start that started nothing still gives the tab back', async () => {
+      act(() => { useTabLinkStore.getState().set('s-1', null); useTabLinkStore.getState().set('s-1', 'restarting') })
+      mount(codexSession())
+      await settle()
+      expect(spawn).toHaveBeenCalledTimes(1)
+      act(() => { root.unmount() })
+      root = createRoot(container)
+      await act(async () => { settles[0].resolve({ started: false }) })
+      await settle()
+      expect(linkNow()).toBeUndefined()
+      expect(spawn).toHaveBeenCalledTimes(1)
+    })
+
+    // The tab is given back only for the start it is waiting on: a start a
+    // Restart replaced answers nothing for the tab (isCurrentSpawn).
+    it('the answer of a start a Restart replaced gives nothing back: the new start is still awaited', async () => {
+      act(() => { useTabLinkStore.getState().set('s-1', null); useTabLinkStore.getState().set('s-1', 'restarting') })
+      mount(codexSession())
+      await settle()
+      await restartTo(codexSession(), 'b')
+      expect(spawn).toHaveBeenCalledTimes(2)
+      await act(async () => { settles[0].resolve({ started: false }) })
+      await settle()
+      expect(linkNow()).toBe('restarting')
+      await act(async () => { settles[1].resolve({ started: true }) })
+      await settle()
+      await fireData('the new start\'s first frame')
+      expect(linkNow()).toBeUndefined()
+    })
+
+    it('with no view left to say it, a start that threw still gives the tab back', async () => {
+      act(() => { useTabLinkStore.getState().set('s-1', null); useTabLinkStore.getState().set('s-1', 'restarting') })
+      mount(codexSession())
+      await settle()
+      act(() => { root.unmount() })
+      root = createRoot(container)
+      await act(async () => { settles[0].reject(new Error('spawn exploded')) })
+      await settle()
       expect(linkNow()).toBeUndefined()
     })
   })
