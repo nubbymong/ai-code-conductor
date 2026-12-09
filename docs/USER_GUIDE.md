@@ -41,7 +41,7 @@ instance of it. You can run many sessions from the same config.
 
 ## Working with sessions
 
-- **Switch** sessions from the tab bar, the sidebar's Active Sessions list, or
+- **Switch** sessions from the tab bar, the sidebar's Running tab, or
   `Ctrl+Tab` / `Ctrl+1`–`Ctrl+9`.
 - **Close** a session from its tab's ✕, the sidebar right-click menu, or
   `Ctrl+W`.
@@ -155,21 +155,21 @@ instance of it. You can run many sessions from the same config.
   jump host signs in by key as before.
 - **A Windows machine.** With the same preview on, the Machines page adds a
   Windows machine, x64 or Arm64, running Windows 10 version 1809, Windows
-  Server 2019 or later, with its OpenSSH server on. Add asks the question as
-  for a Linux machine or a Mac, since a saved SSH config cannot yet mark its
-  machine as Windows, and when the machine turns out to be Windows it asks
-  again, before anything is sent. Three files go into a
+  Server 2019 or later, with its OpenSSH server on. Add looks at the machine
+  first, writing nothing there, so it knows a Windows machine before it asks.
+  Three files go into a
   private folder in your account's local application data folder there (the
   session helper and its two console files, each checked by its SHA-256),
   put there with PowerShell commands, so nothing is typed into the machine's
   SSH shell: cmd.exe, Windows PowerShell, PowerShell 7 or Git Bash. Git for
-  Windows is not needed there. The card shows that shell, and whether SSH
-  Persistent tabs are kept there after a disconnect; where they are not, such
+  Windows is not needed there. The machine's bar shows that shell and, under
+  Connection, whether SSH Persistent tabs are kept there after a disconnect; where they are not, such
   a tab ends with its connection and carries on its conversation at its next
   start. A post-connect command runs first in that shell; the few cases the
   helper cannot run there (a container, a saved sudo password with a
   post-connect command, a cmd.exe command that holds %, among them) keep the
-  usual SSH path, and the tab says why and what to change. A session's folder
+  usual SSH path, and the tab's toast says so (point at it for why and what
+  to change). A session's folder
   on such a machine is a drive path, with backslashes or forward slashes, or
   a folder under your home folder there, as in ~/My Work. A config needs no
   setting for it: the app knows the machine is Windows from the machine you
@@ -191,8 +191,8 @@ instance of it. You can run many sessions from the same config.
   when you log out, the helper keeps it until you end it; a Mac has no logind,
   and the app reads it as such a machine, so an SSH Persistent tab on a Mac is
   kept until you end it. Where the machine's logind does
-  (KillUserProcesses), the machine's card says SSH Persistent tabs are not
-  kept (no re-attach), as do the tab's SSH pill and its config's SSH
+  (KillUserProcesses), the machine's bar says SSH Persistent tabs are not
+  kept there, under Connection (no re-attach), as do the tab's SSH pill and its config's SSH
   Persistent chip when you point at them: the tab's session ends when you
   close it, quit the app or lose the connection, and its next start carries
   on with the conversation it was on, by that conversation's own id, never
@@ -221,10 +221,85 @@ instance of it. You can run many sessions from the same config.
   *Update installed* and *restart to apply*, the strip offers that in one
   click. Codex says an update is available and asks for it to be installed
   first, which a restart does not do: install it on the machine, then choose
-  **Restart Codex**. The machine's card on the Machines page names the
-  versions of Claude Code and of Codex its last Check found there (press
-  Check after an update to see the new one); it only shows them, and nothing
-  on the card installs or updates either.
+  **Restart Codex**. The machine's bar on the Machines page names, under
+  **Software**, the versions of Claude Code and of Codex its last Check found
+  there (press Check after an update to see the new one); it only shows them,
+  and nothing on the page installs or updates either.
+
+### The Machines page
+
+The **Machines** page (on the left rail) shows every machine as a card:
+**This computer** full width on top, and the machines you added for remote
+sessions (a preview, off by default) two to a row below it. A card names the
+machine, says its state, shows a stamp for each tool it has (Hyper-V, WSL,
+Docker Desktop, Docker, Podman, UTM), and counts its sessions and its
+accounts; a machine that needs a Check wears a **Check** pill. **All**,
+**Reachable**, **Needs Check** and **Not reachable** choose which machines
+are listed.
+
+- **The bar.** Press a card for its bar on the right: **Running** (the
+  terminals and sessions there, with **Go to tab**, **Re-attach** and
+  **End**), **VMs and containers**, **Accounts**, **Connection** (for another
+  machine: whether SSH Persistent tabs are kept there) and **Software** (the
+  helper's version and self-test, and for another machine the Claude Code and
+  Codex versions its last Check found, and **Last seen**, with **Check**).
+  **Remove** is in the bar's menu, and asks first.
+- **VMs and containers.** Whether each tool runs, and how many VMs,
+  distributions or containers it has and runs. Only counts are read, never a
+  name, and nothing is started. This computer's are read when the page comes
+  to the front, another machine's at each Check. **Not visible** means the
+  tool is there but its counts could not be read.
+- **Names.** A machine is named after itself. Press the pencil on its card,
+  or change **Name** in its bar, to give it your own: **Enter** keeps it,
+  **Escape** puts the old one back, and an empty name gives the machine its
+  own name back.
+- **Adding a machine.** **Add a machine** takes the machine itself: its
+  address, user and port, **Key file** or **Saved password**, and a name, or
+  **Fill from config** from any saved SSH config, an inactive one included.
+  Add looks at the machine first and writes nothing there: a machine added
+  already reads **Already added as** its name, with **Open**; otherwise it
+  asks **Install helper on** the machine, with **Details**. With **Saved
+  password**, the app asks for the password the first time it connects and
+  keeps it in the app's credential store; where this computer has no
+  credential store the app can use, Saved password is refused, and **Key
+  file** still works. With **Key file**, the app reaches the machine with
+  your SSH keys.
+- **After an app update.** The helper on each machine you added updates
+  itself when a tab next starts there: the tab's screen is held back while
+  its status line says **Updating helper**, and a session the machine keeps
+  for an SSH Persistent tab runs on through it. If the update fails, the tab
+  says **Helper update failed**, with **Retry**. Until a tab starts there,
+  the machine reads **Needs Check**, and **Check** does the same install.
+- **Accounts on a machine.** An account signs in on a machine from the
+  **Accounts** page: open it, and choose **Sign in on** the machine in its
+  **Machines** row's menu. The tab that runs the sign-in closes itself once
+  it is done. A machine's bar lists the accounts signed in there, with
+  **Sign out**.
+
+### Notices, copying and pictures
+
+- **Notices.** A tab's notices rise as a toast out of the top-left of its
+  status line, so the terminal never moves: a paste hint, a prompt that was
+  not sent, a start's notes (**CLI arguments left out**, **Plan mode not
+  on**, **Conversation not carried**, **Usual SSH path**), **Disconnected**,
+  and a canvas decision that did not reach the agent. Point at one for the
+  whole sentence. One that needs you stays with its action (**Send again**,
+  **Reconnect**); the others go after a few seconds, and stay while the
+  pointer is on them. A prompt or announcement that was not sent, and a
+  canvas decision, have three dots with **Copy line**.
+- **Copying.** Copying from a Claude Code or Codex session joins a command
+  the CLI wrapped over several rows back into one line.
+  **Shift+right-click** a selection (on a Mac, **Shift+Ctrl+click** too) for
+  the terminal menu with the selection kept: **Copy one line** joins every
+  selected line with single spaces, and **Copy as shown** copies exactly
+  what is on screen.
+- **Pictures.** Snap and image paste keep no copy of the picture on disk.
+- **Claude Code on Windows.** A Claude Code tab starts without PowerShell
+  when Claude Code is the native install, and opens faster. What your
+  PowerShell profile sets in the environment still applies; for anything
+  else it sets up, turn on **Settings, General, Terminal, Start in
+  PowerShell** and restart the tab.
+
 
 ### Announce, and the order of the sidebar
 
@@ -244,7 +319,7 @@ instance of it. You can run many sessions from the same config.
 - A prompt button's text that holds a line break goes into Codex's prompt in
   one paste and is sent. On Windows, Codex drops a character it cannot take,
   such as an emoji, from that paste: the prompt is sent without it, and the
-  command bar says how many characters were left out.
+  tab's toast says how many characters were left out.
 - In the sidebar, **drag** a session card or a saved config to a new place in
   its own group or list, or give it the focus and press **Alt+Up** or
   **Alt+Down**. A row moves only inside the list it is in: to put a config in
@@ -296,8 +371,9 @@ field; other options, such as `--verbose`, `--add-dir=docs` or
   wear a small inbound-arrow mark: point at it for the channels it loads. A
   tab's tooltip also lists the options it takes that change what the session
   reads or may do. Saved arguments the rule refuses are left out when the
-  session starts: a note above the terminal says so, with the reason, and
-  the tab and its row wear a slashed circle that says why.
+  session starts: the tab's toast says **CLI arguments left out** (point at
+  it for the reason), and the tab and its row wear a slashed circle that
+  says why.
 - **Refused**, each with its own reason under the field. An option the app
   sets from a control of its own names that control (`--model` is
   **Starting model**, `--permission-mode` is **Permission mode**, `--resume`
@@ -311,7 +387,7 @@ field; other options, such as `--verbose`, `--add-dir=docs` or
 - A prompt button, **Type it only** and **Announce** go into a Claude Code
   session only while its prompt box is on the screen. While Claude Code asks
   a question of its own, such as that warning, nothing is typed, and the
-  command bar says why.
+  tab's toast says why.
 
 The Feature Guide's known issues say which of these were started with the
 real Claude Code, and on which machines.
@@ -355,17 +431,21 @@ is on screen, a note in the tab says what each answer does. If Claude Code
 ends at it, the tab offers **Start a new conversation**, and **Switch back**
 when the account it came from can still be used.
 
-**The Accounts page** (Accounts on the left rail) is a dashboard. A tile for
-each assistant counts its accounts available now; press one to list only that
-assistant's accounts. The list has one line per account, grouped **In use**,
-**Available** and **Not usable now**; **Availability** (with **Hide in use**),
-**All** and your own saved views (**New view**: a name and rules such as
-**Weekly left**, **Throwaway** or **Expires within**) choose what is listed.
-Click a line for its details in the right bar; right-click it (or press
-**Shift+F10**) for **Open details**, **Rename**, **Make active** or **Make
-inactive**, and **Mark as throwaway**. A **throwaway** account drops to the
-free plan on a day you enter in its details (the app cannot detect it): from 7
-days out its line counts the days left, and on the day it says **Free plan**.
+**The Accounts page** (Accounts on the left rail) shows every account as a
+card: its usage mark (the 5-hour window over the week), its figure, the hours
+to its reset as one number (**Resets 100 h**) and its sign-in. The cards are
+grouped **In use**, **Available** and **Not usable now**, each group in the
+order of the week; **Availability** (with **Hide in use**), **All** and your
+own saved views (**New view**: a name and rules such as **Weekly left**,
+**Throwaway** or **Expires within**) choose what is listed. Click a card for
+its details in the right bar, among them **Machines**, the machines it is
+signed in on; right-click it (or press **Shift+F10**) for **Open details**,
+**Rename**, **Make active** or **Make inactive**, and **Mark as throwaway**.
+A state that needs a sentence shows as a word or two, such as **Needs
+attention**; point at it for the sentence. A **throwaway** account drops to
+the free plan on a day you enter in its details (the app cannot detect it):
+from 7 days out its card counts the days left, and on the day it says **Free
+plan**.
 An account added with no name takes its assistant's name and the next number,
 and its details ask for a better one.
 
@@ -628,8 +708,8 @@ signed in a different way than before cannot be picked until you confirm it
   far left of a Codex session's status line, or **Switch Account** in its
   right-click menu, moves the running session to another Codex account: it
   restarts there and carries on in the same conversation, which CCC copies
-  into that account's folder. When the conversation cannot come along whole, a
-  note above the terminal says why.
+  into that account's folder. When the conversation cannot come along whole,
+  the tab's toast says **Conversation not carried**; point at it for why.
 - **Status line.** A Codex session's status line shows its account, model and
   effort, tokens, lines changed (counted from Codex's edits), duration (the
   conversation's running time, carried on across restarts) and its 5-hour and
@@ -653,7 +733,8 @@ signed in a different way than before cannot be picked until you confirm it
     conversations carried over (*Carrying your earlier conversations over...*;
     with a long history this can take a few minutes). A sign-in that fails or
     is cancelled leaves the account with the sign-in it had. Once the account
-    has moved, its line reads *Needs attention: the old sign-in is kept*: the
+    has moved, its sign-in reads **Needs attention** and its details say
+    **Old sign-in left**: the
     account works on its new sign-in and can still be picked for sessions, and
     the old one stays until CCC can remove it without signing out the new one;
     archiving the account removes it.
@@ -663,10 +744,10 @@ signed in a different way than before cannot be picked until you confirm it
     files than CCC carries over is refused with nothing changed: to keep them,
     sign out first, then sign in again, which signs in within the account's own
     folder.
-- **Needs attention: signed in a different way than before.** A check notices
+- **Needs attention** (signed in a different way than before). A check notices
   when an account is now signed in a different way than the one on record, for
   example with an API key where it had a ChatGPT sign-in. Nothing launches or
-  reviews on the account until you press **This is still my account**, which
+  reviews on the account until you press **Still my account**, which
   checks it again and records the new sign-in; that is the only way to clear
   it.
 - A signed-out *This computer's Codex* (only there if you chose **Use this
@@ -930,10 +1011,10 @@ not show it. The conversation itself stays in Claude Code's files.
 ### Codex usage
 
 The **Accounts** page (Accounts on the left rail) shows every account at once,
-Codex beside Claude Code, one line each, grouped In use, Available and Not
-usable now. Each line says how much of its fullest limit is used, with a dot
-that turns yellow from 70% and red from 90%, and its details show every
-limit with the time to its reset. Each Codex account shows its 5-hour and
+Codex beside Claude Code, one card each, grouped In use, Available and Not
+usable now, each group in the order of the week. Each card shows its usage
+and the hours to its reset, and its details show every limit with the time
+to its reset. Each Codex account shows its 5-hour and
 weekly allowance and its plan:
 
 - from an open session on the account, when there is one (**Updated**);

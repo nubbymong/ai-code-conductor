@@ -47,6 +47,9 @@ const CLAUDE_ONLY = [
   // 2.1.3-beta.31 (planning #533): the question Claude Code asks of a
   // conversation resumed on another account is Claude Code's own.
   'tip.switch-account-carry',
+  // 2.1.3-beta.32 (planning #555, lane L10): the direct start is for a
+  // Claude Code tab on Windows.
+  'tip.claude-direct-start',
 ]
 const CODEX_ONLY = [
   'tip.codex-sessions', 'tip.codex-accounts-reviewer', 'tip.codex-restart-pick', 'tip.codex-check-sign-in', 'tip.codex-chatgpt-sign-in',

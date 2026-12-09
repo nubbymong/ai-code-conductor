@@ -178,7 +178,8 @@ describe('the Machines tour step, the user guide and the README', () => {
   it('the Machines step says what a machine card and a session there now have', () => {
     const step = trainingSteps.find((s) => s.id === 'machines')!
     const text = flat(step.highlights.join(' '))
-    expect(text).toContain('A card also shows the Claude Code and Codex versions its last Check found.')
+    // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (planning #540, lane L6)
+    expect(text).toContain('Its bar also shows, under **Software**, the Claude Code and Codex versions its last Check found.')
     expect(text).toContain('**Restart Claude Code on** the machine (or **Restart Codex**)')
     expect(text).toContain('a key passphrase, or a password no config of the machine keeps, is asked for in a dialog')
     expect(text).not.toMatch(/—/)
