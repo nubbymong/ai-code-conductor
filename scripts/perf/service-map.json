@@ -54,8 +54,8 @@
       "within": ["^(?:SessionHelperManager|HolderConnection|HelperPty|FrameReader|initSessionHelper|sessionHelperServiceState)(?:\\$\\d+)?$"]
     },
     {
-      "id": "identity-poll",
-      "label": "Account identity poll (the 5 s stat of each session's .claude.json, its read and parse when it moved)",
+      "id": "identity",
+      "label": "Account identity (the 5 s poll's stat of each session's .claude.json, and every read and parse of a .claude.json, the poll's and any other caller's: the Accounts page, usage, start-up)",
       "within": ["^(?:recheckAllAsync|recheckAllAsyncInner|recheckSessionIdentityAsync|recheckSessionIdentity|recheckAll|followCredentialRotation|credentialRotationStamp|readEmailFromFile|readProfileAccountEmail|readCanonicalIdentityEmail|getDefaultAccountEmail)(?:\\$\\d+)?$"]
     },
     {

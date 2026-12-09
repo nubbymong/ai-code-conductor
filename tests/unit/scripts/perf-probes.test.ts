@@ -9,7 +9,8 @@
  * fs.readFileSync (only .claude.json reads, every other read untouched). Then the arithmetic over
  * recorded readings: rates, a counter that went back or was installed again read as no figure, the
  * frames of one renderer in a trace, the processes the app started in a cold start's first 20 s,
- * one window's figures, and the before and after builds side by side.
+ * one window's figures (no fiber figure while a walk threw), the page's focus through each window,
+ * and the before and after builds side by side.
  *
  * Pure functions and stand-ins only: nothing is started, read from or written to disk.
  */
@@ -242,6 +243,17 @@ describe('the rates from two readings', () => {
     expect(Q.reactRates(reading(0, null, null), reading(10_000, null, { commits: 2, fibers: 3 }))).toBeNull()
   })
 
+  it('gives no fiber figure when a walk threw in the window (its commit counted, its fibers not), keeping the commits', () => {
+    const r = Q.reactRates(reading(0, null, { commits: 10, fibers: 100, mounts: 5, errors: 0 }), reading(10_000, null, { commits: 110, fibers: 3000, mounts: 5, errors: 2 }))
+    expect([r.commitsPerSec, r.fibersPerSec, r.fibersPerCommit, r.mountsPerSec, r.walkErrors]).toEqual([10, null, null, null, 2])
+    // An error count that cannot be read (it went back) is no clean walk either.
+    expect(Q.reactRates(reading(0, null, { commits: 10, fibers: 100, mounts: 5, errors: 3 }), reading(10_000, null, { commits: 110, fibers: 3100, mounts: 5, errors: 1 })).fibersPerSec).toBeNull()
+    // And the window's figures show it: the walks that threw, and no fibers.
+    const w = { renderer: { start: { t: 0, probes: reading(0, null, { commits: 10, fibers: 100, mounts: 0, errors: 0 }) }, end: { t: 10_000, probes: reading(10_000, null, { commits: 110, fibers: 3000, mounts: 0, errors: 2 }) } } }
+    const f = Q.windowFigures(w, {})
+    expect([f.reactCommitsPerSec, f.reactFibersPerSec, f.reactFibersPerCommit, f.reactWalkErrors]).toEqual([10, null, null, 2])
+  })
+
   it("reads main's .claude.json reads a minute, KB and ms per read", () => {
     const snap = (t: number, reads: number, bytes: number, ms: number, installedAt = 7) => ({ t, probe: { installedAt, claudeJson: { reads, bytes, ms } } })
     const r = Q.identityReadRates(snap(0, 4, 4 * 2_621_440, 40), snap(120_000, 28, 28 * 2_621_440, 40 + 24 * 12.5))
@@ -316,13 +328,13 @@ describe("a window's figures, and the before and after builds side by side", () 
     const f = Q.windowFigures(window, {
       cpu: { app: 30, main: 6, renderer: 20, gpu: 4 },
       perf: { scriptBusyPct: 1.5, taskBusyPct: 3, recalcStylesPerSec: 12, layoutsPerSec: 4, heapMb: 80 },
-      profile: { mainBusyPct: 1.2, mainJsMsPerSec: 12, byServiceMsPerSec: { 'identity-poll': 0.8, 'pty-output': 2 }, functionsMsPerSec: { pushDiagnostics: 0.5, readEmailFromFile: 0.7 } },
+      profile: { mainBusyPct: 1.2, mainJsMsPerSec: 12, byServiceMsPerSec: { identity: 0.8, 'pty-output': 2 }, functionsMsPerSec: { pushDiagnostics: 0.5, readEmailFromFile: 0.7, recheckSessionIdentityAsync: 0.6 } },
       rendererPrivateMb: 400,
     })
     expect(f).toMatchObject({
       servicesPushesPerMin: 60, servicesKbPerPush: 40, statusPerSec: 1, mainChunksPerSessionPerSec: 30, dataCallsPerSessionPerSec: 30, callsPerChunk: 1,
-      reactCommitsPerSec: 10, reactFibersPerSec: 400, reactFibersPerCommit: 40, scriptMsPerSec: 15, taskMsPerSec: 30, recalcStylesPerSec: 12,
-      appCpu: 30, mainCpu: 6, rendererCpu: 20, gpuCpu: 4, mainJsMsPerSec: 12, identityPollMsPerSec: 0.8, outputPathMsPerSec: 2,
+      reactCommitsPerSec: 10, reactFibersPerSec: 400, reactFibersPerCommit: 40, reactWalkErrors: 0, scriptMsPerSec: 15, taskMsPerSec: 30, recalcStylesPerSec: 12,
+      appCpu: 30, mainCpu: 6, rendererCpu: 20, gpuCpu: 4, mainJsMsPerSec: 12, identityMsPerSec: 0.8, identityRecheckMsPerSec: 0.6, outputPathMsPerSec: 2,
       servicesPublishMsPerSec: 0.5, identityParseMsPerSec: 0.7, identityReadsPerMin: 6, identityMsPerRead: 5, identityKbPerRead: 2, framesIn5s: 41, rendererPrivateMb: 400,
     })
     expect(f.mainCpuOutsideJs).toBeCloseTo(4.8, 9)
@@ -333,6 +345,19 @@ describe("a window's figures, and the before and after builds side by side", () 
   it('leaves a figure out where the window has no reading, rather than reading it as zero', () => {
     const f = Q.windowFigures({ renderer: { start: { t: 0 }, end: { t: 60_000 } } }, {})
     expect(Object.values(f).every((v) => v === null)).toBe(true)
+  })
+
+  it("reads the page's focus through every window: its start and end, its frame trace, and the focused window's hold", () => {
+    const at = (focus: boolean, motion: string | null) => ({ focus, motion, visibility: 'visible' })
+    const plain = { renderer: { start: { t: 0, page: at(false, 'unfocused') }, end: { t: 60_000, page: at(false, 'unfocused') } } }
+    expect(Q.windowPageFocus(plain)).toEqual({ start: { focus: false, motion: 'unfocused' }, end: { focus: false, motion: 'unfocused' }, framesStart: null, framesEnd: null, held: null })
+    const focused = { ...plain, renderer: { start: { t: 0, page: at(true, null) }, end: { t: 60_000, page: at(true, null) } }, frames: { drawn: 290, pageAtStart: at(true, null), pageAtEnd: at(true, null) }, focusHold: { error: null, atHold: at(true, null), atRelease: at(true, null) } }
+    expect(Q.windowPageFocus(focused)).toEqual({ start: { focus: true, motion: null }, end: { focus: true, motion: null }, framesStart: { focus: true, motion: null }, framesEnd: { focus: true, motion: null }, held: true })
+    expect(Q.windowPageFocus({ ...focused, focusHold: { error: 'CDP: connect timed out' } }).held).toBe(false)
+    // A reading that failed is no reading.
+    expect(Q.windowPageFocus({ frames: { pageAtStart: { error: 'closed' } } }).framesStart).toBeNull()
+    expect(Q.windowPageFocus(undefined)).toEqual({ start: null, end: null, framesStart: null, framesEnd: null, held: null })
+    expect([Q.focusWord({ focus: true, motion: null }), Q.focusWord({ focus: false, motion: 'hidden' }), Q.focusWord(null)]).toEqual(['yes, no mark', 'no, hidden', '-'])
   })
 
   it('pairs each figure of each window both builds measured, with the change, and lists the windows only one has', () => {

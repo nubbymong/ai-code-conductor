@@ -36,8 +36,10 @@ const A = require('./lib/aggregate.cjs')
 const C = require('./lib/classify-process.cjs')
 const P = require('./lib/probes.cjs')
 
-/** The main-profile functions the probes read in every profile (inclusive ms per second). */
-const PROBE_FUNCTIONS = Object.freeze(['pushDiagnostics', 'readEmailFromFile'])
+/** The main-profile functions the probes read in every profile (inclusive ms per second): the
+ *  Services publish, every .claude.json read and parse, and the identity poll's own per-session
+ *  recheck (an async function: its frame is the one the read runs in once its stat resolves). */
+const PROBE_FUNCTIONS = Object.freeze(['pushDiagnostics', 'readEmailFromFile', 'recheckSessionIdentityAsync'])
 
 /** Which group a role's CPU adds to: the app's own processes (with the session helper and the
  *  vision browser it starts), the terminals the sessions run in (shell, console host, CLI and its
@@ -392,8 +394,7 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
   const serviceIds = (serviceMap.services || []).map((x) => x.id)
   for (const cell of json.windows) {
     const w = raw.get(cell.tag)
-    const r = w && w.renderer
-    cell.pageFocus = r && r.start && r.start.page ? { focus: r.start.page.focus, motion: r.start.page.motion } : null
+    cell.pageFocus = P.windowPageFocus(w)
     cell.probes = cellProbeFigures(w, cell, json.profiles.find((p) => p.tag === cell.tag), serviceIds)
   }
   return { record, json }
@@ -437,7 +438,7 @@ function renderFolder(record, json, serviceMap, { functions = [], pooledWith = n
   md.push('')
   md.push(`Measured ${new Date(record.started).toISOString().slice(0, 16).replace('T', ' ')} UTC on the Windows test VM: ${h.logicalCpus || '?'} logical CPUs, ${h.memMb || '?'} MB, ${h.os || '?'}. Harness at commit ${co.commit || '(not recorded)'}${co.changed ? ' with local changes' : ''}. The installed app ran in session 0 from SSH, on a README staging root, with the fake Claude CLI (scripts/readme-shots/stage/fake-claude.js).${json.aborted ? ` The run was cut short: ${json.aborted}.` : ''}`)
   md.push('')
-  md.push(`CPU is a percent of ONE core (100 = one core busy all the time; the VM has ${h.logicalCpus || '?'}), the mean over each window, summed over every process of the row. ${CPU_NOTE} The sampler reads every ${h.intervalSec || '?'} s; its cycle counter ran at ${h.cyclesPerSec ? f0(h.cyclesPerSec / 1e6) + ' million cycles per second' : '(not measured: an older sampler)'}${h.mhz ? ` (Windows reports ${h.mhz} MHz)` : ''}. Idle: the fake CLIs rest at their prompt. Busy: each redraws a spinner every 120 ms and writes its status file every 2 s, and one transcript line per session is appended every ${(record.options && record.options.sidecarMs) || '?'} ms.`)
+  md.push(`CPU is a percent of ONE core (100 = one core busy all the time; the VM has ${h.logicalCpus || '?'}), the mean over each window, summed over every process of the row. ${CPU_NOTE} The sampler reads every ${h.intervalSec || '?'} s; its cycle counter ran at ${h.cyclesPerSec ? f0(h.cyclesPerSec / 1e6) + ' million cycles per second' : '(not measured: an older sampler)'}${h.mhz ? ` (Windows reports ${h.mhz} MHz)` : ''}. Idle: the fake CLIs rest at their prompt. Busy: each redraws a spinner every 120 ms and writes its status file every 2 s${json.load ? ` (with the probes' load knobs, ${json.load}, at their rates instead: "The beta.33 probes" below)` : ''}, and one transcript line per session is appended every ${(record.options && record.options.sidecarMs) || '?'} ms.`)
   md.push('')
   md.push('Caveats: session 0 forces DOM terminals (`--dom-terminals`) and the VM has no GPU (software GL), so renderer and GPU figures are not comparable to a desktop with WebGL terminals. The fake CLI is not Claude Code (no hook events, its own output rate), so read the numbers as relative between windows, not absolute. Defender is on but the VM does not reproduce desktop file churn; I/O ops/s (read + write operations, which include pipe and socket I/O, not only files) is the proxy.')
   md.push('')
@@ -659,10 +660,23 @@ function renderProbes(json) {
     { label: 'Figure', align: 'left', get: (r) => r.label },
     ...cells.map((c) => ({ label: c.tag, get: (r) => figure(c.probes[r.key], r.digits) })),
   ], P.FIGURES.map(([key, label, digits]) => ({ key, label, digits }))))
-  const focusRows = cells.filter((c) => c.focus)
-  if (focusRows.length) {
+  if (cells.length) {
     md.push('')
-    md.push('Focus as the page reported it at each focus window\'s start: ' + focusRows.map((c) => `${c.tag} ${c.pageFocus ? `hasFocus ${c.pageFocus.focus}, motion mark ${c.pageFocus.motion || 'none'}` : 'not read'}`).join('; ') + '.')
+    md.push('### The page\'s focus in each window')
+    md.push('')
+    md.push('Whether the page had focus (`document.hasFocus()`), then its motion mark (`data-window-motion`: `unfocused` or `hidden` where the page pauses its always-on motion, since beta.32). The VM runs the app in session 0, where its window never has the input focus: a window that does not emulate focus is measured with the page unfocused, so its renderer and GPU figures are an unfocused window\'s, not the focused cost. Only the focused window emulates focus, held from its settle to the end of its frames.')
+    md.push('')
+    const pf = (c) => c.pageFocus || {}
+    md.push(A.markdownTable([
+      { label: 'Page focus', align: 'left', get: (r) => r.label },
+      ...cells.map((c) => ({ label: c.tag, get: (r) => r.get(pf(c)) })),
+    ], [
+      { label: 'At the window\'s start', get: (x) => P.focusWord(x.start) },
+      { label: 'At the window\'s end', get: (x) => P.focusWord(x.end) },
+      { label: 'As the frame trace started', get: (x) => P.focusWord(x.framesStart) },
+      { label: 'As the frame trace ended', get: (x) => P.focusWord(x.framesEnd) },
+      { label: 'Focus emulation held', get: (x) => (x.held === null || x.held === undefined ? '-' : x.held ? 'yes' : 'no (failed)') },
+    ]))
   }
   const setup = (json.probeSetup || []).filter((x) => !x.reactHook || x.reactHook.error || !x.reactHook.react || (x.mainProbe && x.mainProbe.error) || (x.bridge && x.bridge.error))
   if (setup.length) {
@@ -699,7 +713,13 @@ function compareFolders(before, after) {
       .map(([key, label, digits]) => ({ key, label, digits, before: sb ? sb[key] : null, after: sa ? sa[key] : null, ...P.change(sb ? sb[key] : null, sa ? sa[key] : null) }))
     : []
   const side = (j) => ({ dir: j.dir, label: j.label, version: (j.app && j.app.productVersion) || j.appVersion || null, load: j.load, starts: j.starts ? j.starts.starts : 0 })
-  return { before: side(before), after: side(after), windows, starts }
+  // The page's focus at each window's start and as its frames started, where the builds differ:
+  // a figure measured focused on one side and unfocused on the other does not compare.
+  const focusOf = (j) => new Map(j.windows.filter((c) => c.probes).map((c) => { const f = c.pageFocus || {}; return [c.tag, `${P.focusWord(f.start)}${f.framesStart ? `; frames ${P.focusWord(f.framesStart)}` : ''}`] }))
+  const fb = focusOf(before)
+  const fa = focusOf(after)
+  const focusDiffers = [...fb.keys()].filter((t) => fa.has(t) && fb.get(t) !== fa.get(t)).map((tag) => ({ tag, before: fb.get(tag), after: fa.get(tag) }))
+  return { before: side(before), after: side(after), windows, starts, focusDiffers }
 }
 
 /** compare.md: the side-by-side tables. */
@@ -711,6 +731,7 @@ function renderCompare(c) {
   const md = [`# The beta.33 probes: ${b} against ${a}`, '']
   md.push(`Before: ${path.basename(c.before.dir || '')} (load ${c.before.load || 'off'}). After: ${path.basename(c.after.dir || '')} (load ${c.after.load || 'off'}). Lower is better for every figure but "Renderer data calls per main PTY chunk", which says how main's output reaches the renderer. A change is read against the noise: run each build twice and give report.cjs both folders for the spread.`)
   if (c.before.load !== c.after.load) md.push('', `**The two runs had different fake CLI load (${c.before.load || 'off'} against ${c.after.load || 'off'}): their figures do not compare.**`)
+  if ((c.focusDiffers || []).length) md.push('', `**The page's focus (has focus, motion mark) differed between the builds: ${c.focusDiffers.map((f) => `${f.tag} before ${f.before}, after ${f.after}`).join('; ')}. Their renderer, GPU and frame figures there do not compare.**`)
   const tags = [...new Set(c.windows.rows.map((r) => r.tag))]
   for (const tag of tags) {
     md.push('', `## ${tag}`, '')

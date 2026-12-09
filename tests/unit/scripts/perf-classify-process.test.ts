@@ -313,7 +313,7 @@ describe('main-process attribution with the committed service map', () => {
     for (const id of ['hooks', 'logging', 'tokenomics', 'watchdog', 'mcp', 'session-helper']) expect(ids).toContain(id)
   })
 
-  it("puts the account identity poll (its recheck, and the read and parse of a .claude.json) on its own row, apart from the rest of Accounts", () => {
+  it("puts account identity (the poll's recheck, and every read and parse of a .claude.json, whoever calls it) on its own row, apart from the rest of Accounts", () => {
     const src = [
       '"use strict";',                                          // 0
       'function readEmailFromFile$1(filePath) {',               // 1: the bundle's rename of a shared name
@@ -345,10 +345,10 @@ describe('main-process attribution with the committed service map', () => {
     }
     const r = A.attributeProfile(p, SERVICE_MAP, { topOf: A.topLevelNamer({ 'chunks/accounts-X1.js': src }) })
     // The read (node:fs) and the parse (native) by their caller readEmailFromFile$1; the recheck by its own frame.
-    expect(r.byService['identity-poll']).toBeCloseTo(4, 6)
+    expect(r.byService.identity).toBeCloseTo(4, 6)
     expect(r.byService.accounts).toBeCloseTo(2, 6)
     const ids = (SERVICE_MAP.services as Array<{ id: string }>).map((s) => s.id)
-    expect(ids.indexOf('identity-poll')).toBeLessThan(ids.indexOf('accounts'))
+    expect(ids.indexOf('identity')).toBeLessThan(ids.indexOf('accounts'))
   })
 
   it('attributes nothing to a service when the bundle source is missing (names alone)', () => {

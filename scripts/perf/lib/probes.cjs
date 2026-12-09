@@ -106,7 +106,9 @@ function callsPerChunk(bridge, main) {
 }
 
 /** React between two readings of its counters: commits and fibers rendered a second, fibers per
- *  commit, fibers mounted a second. Null when either reading has none or they went back. */
+ *  commit, fibers mounted a second, and the walks that threw. Null when either reading has none or
+ *  they went back. A walk that threw counted its commit but none of its fibers, so with any (or
+ *  with the count unreadable) the fiber figures are no figure, never a low one. */
 function reactRates(a, b) {
   const A = a && a.react
   const B = b && b.react
@@ -115,12 +117,14 @@ function reactRates(a, b) {
   const commits = grew(A.commits, B.commits)
   const fibers = grew(A.fibers, B.fibers)
   if (!(seconds > 0) || commits === null || fibers === null) return null
+  const walkErrors = grew(A.errors, B.errors)
+  const whole = walkErrors === 0
   return {
     commitsPerSec: commits / seconds,
-    fibersPerSec: fibers / seconds,
-    fibersPerCommit: commits > 0 ? fibers / commits : null,
-    mountsPerSec: per(grew(A.mounts, B.mounts), seconds),
-    walkErrors: grew(A.errors, B.errors),
+    fibersPerSec: whole ? fibers / seconds : null,
+    fibersPerCommit: whole && commits > 0 ? fibers / commits : null,
+    mountsPerSec: whole ? per(grew(A.mounts, B.mounts), seconds) : null,
+    walkErrors,
   }
 }
 
@@ -257,6 +261,7 @@ function windowFigures(w, extra = {}) {
     reactCommitsPerSec: pick(react, 'commitsPerSec'),
     reactFibersPerSec: pick(react, 'fibersPerSec'),
     reactFibersPerCommit: pick(react, 'fibersPerCommit'),
+    reactWalkErrors: pick(react, 'walkErrors'),
     scriptMsPerSec: perf && finite(perf.scriptBusyPct) ? perf.scriptBusyPct * 10 : null,
     taskMsPerSec: perf && finite(perf.taskBusyPct) ? perf.taskBusyPct * 10 : null,
     recalcStylesPerSec: pick(perf, 'recalcStylesPerSec'),
@@ -269,7 +274,8 @@ function windowFigures(w, extra = {}) {
     rendererPrivateMb: finite(extra.rendererPrivateMb) ? extra.rendererPrivateMb : null,
     mainJsMsPerSec: pick(prof, 'mainJsMsPerSec'),
     mainCpuOutsideJs: finite(cpu.main) && finite(prof.mainBusyPct) ? cpu.main - prof.mainBusyPct : null,
-    identityPollMsPerSec: pick(svc, 'identity-poll'),
+    identityMsPerSec: pick(svc, 'identity'),
+    identityRecheckMsPerSec: pick(fn, 'recheckSessionIdentityAsync'),
     outputPathMsPerSec: pick(svc, 'pty-output'),
     statuslineMsPerSec: pick(svc, 'statusline'),
     servicesPublishMsPerSec: pick(fn, 'pushDiagnostics'),
@@ -281,6 +287,30 @@ function windowFigures(w, extra = {}) {
   }
 }
 
+/**
+ * The page's focus through one window, as its own code saw it (hasFocus and the motion mark,
+ * lib/windowMotion.ts; { focus, motion } or null where there is no reading): at the window's start
+ * and end, as its frame trace started and ended, and for the focused window whether the focus
+ * emulation was held (run-matrix.cjs runPhase; null for any other window). On the VM a page that
+ * does not emulate focus reads unfocused, and its figures are an unfocused window's.
+ */
+function windowPageFocus(w) {
+  const of = (x) => (x && typeof x.focus === 'boolean' ? { focus: x.focus, motion: x.motion || null } : null)
+  const r = (w && w.renderer) || {}
+  const f = (w && w.frames) || {}
+  const h = w && w.focusHold
+  return {
+    start: of(r.start && r.start.page),
+    end: of(r.end && r.end.page),
+    framesStart: of(f.pageAtStart),
+    framesEnd: of(f.pageAtEnd),
+    held: h ? !h.error : null,
+  }
+}
+
+/** A page focus reading as a table shows it: has focus (yes, no), then the motion mark. */
+const focusWord = (x) => (x ? `${x.focus ? 'yes' : 'no'}, ${x.motion || 'no mark'}` : '-')
+
 /** The figures, in table order: key, label and decimals. Lower is better for every one of them
  *  (callsPerChunk aside: it says how main's output reaches the renderer). */
 const FIGURES = Object.freeze([
@@ -291,8 +321,9 @@ const FIGURES = Object.freeze([
   ['framesIn5s', 'Frames drawn in 5 s (tracing)', 0],
   ['mainJsMsPerSec', 'Main JS thread ms per second (CPU profile)', 1],
   ['mainCpuOutsideJs', 'Main CPU outside its JS thread, % of one core', 2],
-  ['identityPollMsPerSec', 'Main: account identity poll, ms per second', 2],
-  ['identityParseMsPerSec', 'Main: readEmailFromFile (read + parse), ms per second', 2],
+  ['identityMsPerSec', 'Main: account identity, the 5 s poll and every .claude.json read (any caller), ms per second', 2],
+  ['identityRecheckMsPerSec', 'Main: the poll alone, recheckSessionIdentityAsync (stat, then read + parse when moved), ms per second', 2],
+  ['identityParseMsPerSec', 'Main: readEmailFromFile (read + parse, any caller), ms per second', 2],
   ['identityReadsPerMin', 'Main: .claude.json reads per minute', 1],
   ['identityMsPerRead', 'Main: ms per .claude.json read (the read alone)', 2],
   ['identityKbPerRead', 'Main: KB per .claude.json read', 0],
@@ -311,6 +342,7 @@ const FIGURES = Object.freeze([
   ['reactCommitsPerSec', 'React commits per second', 1],
   ['reactFibersPerSec', 'React fibers rendered per second', 0],
   ['reactFibersPerCommit', 'React fibers rendered per commit', 1],
+  ['reactWalkErrors', 'React fiber walks that threw (when any did, the fiber figures are no figure)', 0],
   ['scriptMsPerSec', 'Renderer script ms per second (ScriptDuration)', 1],
   ['taskMsPerSec', 'Renderer task ms per second (TaskDuration)', 1],
   ['recalcStylesPerSec', 'Style recalculations per second (RecalcStyleCount)', 1],
@@ -347,4 +379,4 @@ function compareRows(before, after) {
   return { rows, onlyBefore: [...A.keys()].filter((t) => !B.has(t)), onlyAfter: [...B.keys()].filter((t) => !A.has(t)) }
 }
 
-module.exports = { KB, grew, median, bridgeRates, mainChunkRates, callsPerChunk, reactRates, identityReadRates, countFrames, parseStartTrace, appChildren, startFigures, startSummary, windowFigures, FIGURES, change, compareRows }
+module.exports = { KB, grew, median, bridgeRates, mainChunkRates, callsPerChunk, reactRates, identityReadRates, countFrames, parseStartTrace, appChildren, startFigures, startSummary, windowFigures, windowPageFocus, focusWord, FIGURES, change, compareRows }

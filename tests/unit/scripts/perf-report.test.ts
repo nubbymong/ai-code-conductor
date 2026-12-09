@@ -9,8 +9,9 @@
  * together, and no verdict from fewer than three windows), the runs
  * that failed, the estimated Tokenomics sweeps, main's profile split and the
  * spread of a grid run twice; and the beta.33 probes: a window's figures from
- * its cell and profile, the probes table, a cold-starts run, and the before and
- * after builds side by side.
+ * its cell and profile, the probes table, the page's focus in every window, a
+ * cold-starts run, and the before and after builds side by side (flagged where
+ * their load or the page's focus differed).
  *
  * Pure functions on in-memory data: nothing is read, written or started.
  */
@@ -332,7 +333,7 @@ describe('a grid run twice', () => {
 })
 
 type ProbeJson = Record<string, any>
-type Compare = { before: Record<string, unknown>; after: Record<string, unknown>; windows: { rows: Array<Record<string, any>>; onlyBefore: string[]; onlyAfter: string[] }; starts: Array<Record<string, any>> }
+type Compare = { before: Record<string, unknown>; after: Record<string, unknown>; windows: { rows: Array<Record<string, any>>; onlyBefore: string[]; onlyAfter: string[] }; starts: Array<Record<string, any>>; focusDiffers: Array<{ tag: string; before: string; after: string }> }
 const RP = req('./report.cjs') as {
   profileRates: (p: Record<string, any> | null, serviceIds?: string[]) => Record<string, any>
   cellProbeFigures: (w: Record<string, any>, cell: Record<string, any>, profile: Record<string, any> | undefined, serviceIds?: string[]) => Record<string, number | null>
@@ -358,39 +359,45 @@ describe('the beta.33 probes in the report', () => {
   const profile = {
     tag: 'n8-busy',
     mainBusyPct: 4,
-    main: { totalMs: 60_000, idleMs: 57_600, byService: { 'identity-poll': 120, 'pty-output': 600 } },
-    probeFunctions: { totalMs: 60_000, byName: { pushDiagnostics: { selfMs: 10, inclusiveMs: 30 }, readEmailFromFile: { selfMs: 50, inclusiveMs: 90 } } },
+    main: { totalMs: 60_000, idleMs: 57_600, byService: { identity: 120, 'pty-output': 600 } },
+    probeFunctions: { totalMs: 60_000, byName: { pushDiagnostics: { selfMs: 10, inclusiveMs: 30 }, readEmailFromFile: { selfMs: 50, inclusiveMs: 90 }, recheckSessionIdentityAsync: { selfMs: 5, inclusiveMs: 72 } } },
   }
 
   it("turns a main profile into ms per second: the JS thread, each service (0 where it has none) and the probe functions", () => {
-    expect(RP.PROBE_FUNCTIONS).toEqual(['pushDiagnostics', 'readEmailFromFile'])
-    const r = RP.profileRates(profile, ['identity-poll', 'statusline'])
+    expect(RP.PROBE_FUNCTIONS).toEqual(['pushDiagnostics', 'readEmailFromFile', 'recheckSessionIdentityAsync'])
+    const r = RP.profileRates(profile, ['identity', 'statusline'])
     expect(r.mainJsMsPerSec).toBeCloseTo(40, 9)
-    expect(r.byServiceMsPerSec).toEqual({ 'identity-poll': 2, statusline: 0, 'pty-output': 10 })
-    expect(r.functionsMsPerSec).toEqual({ pushDiagnostics: 0.5, readEmailFromFile: 1.5 })
+    expect(r.byServiceMsPerSec).toEqual({ identity: 2, statusline: 0, 'pty-output': 10 })
+    expect(r.functionsMsPerSec).toEqual({ pushDiagnostics: 0.5, readEmailFromFile: 1.5, recheckSessionIdentityAsync: 1.2 })
     expect(RP.profileRates(null)).toEqual({})
     expect(RP.profileRates({ main: { totalMs: 0 } })).toEqual({})
   })
 
-  it("feeds a window's cell and profile into its figures: CPU from the cell, the identity poll from the profile", () => {
+  it("feeds a window's cell and profile into its figures: CPU from the cell, account identity and the poll from the profile", () => {
     const cell = {
       tag: 'n8-busy',
       roles: [role('main', 3, 'cycles'), { ...role('renderer', 20, 'cycles'), privateMb: 350 }, role('gpu', 5, 'cycles'), role('fake-claude', 9, 'cycles')],
       appCpu: {},
       renderer: { scriptBusyPct: 2, taskBusyPct: 4, recalcStylesPerSec: 30, layoutsPerSec: 6, heapMb: 90 },
     }
-    const f = RP.cellProbeFigures({ renderer: { start: { t: 0 }, end: { t: 60_000 } } }, cell, profile, ['identity-poll', 'statusline'])
+    const f = RP.cellProbeFigures({ renderer: { start: { t: 0 }, end: { t: 60_000 } } }, cell, profile, ['identity', 'statusline'])
     expect([f.appCpu, f.mainCpu, f.rendererCpu, f.gpuCpu, f.rendererPrivateMb]).toEqual([28, 3, 20, 5, 350])
     expect([f.scriptMsPerSec, f.taskMsPerSec, f.recalcStylesPerSec]).toEqual([20, 40, 30])
-    expect([f.identityPollMsPerSec, f.statuslineMsPerSec, f.outputPathMsPerSec, f.servicesPublishMsPerSec, f.identityParseMsPerSec]).toEqual([2, 0, 10, 0.5, 1.5])
+    expect([f.identityMsPerSec, f.identityRecheckMsPerSec, f.statuslineMsPerSec, f.outputPathMsPerSec, f.servicesPublishMsPerSec, f.identityParseMsPerSec]).toEqual([2, 1.2, 0, 10, 0.5, 1.5])
     expect(f.mainCpuOutsideJs).toBeCloseTo(-1, 9)
     // No profile at that window: its figures are missing, not zero.
-    expect(RP.cellProbeFigures({}, cell, undefined, ['identity-poll']).identityPollMsPerSec).toBeNull()
+    expect(RP.cellProbeFigures({}, cell, undefined, ['identity']).identityMsPerSec).toBeNull()
   })
 
-  const folder = (label: string, version: string, figures: Record<string, Record<string, number | null>>, starts: Record<string, any> | null, load = 'status=2,chunks=30'): ProbeJson => ({
+  const yes = { focus: true, motion: null }
+  const no = { focus: false, motion: 'unfocused' }
+  /** The page's focus in a window as the VM gives it: the focused window held focused through its frames, every other unfocused. */
+  const focusIn = (tag: string) => (tag.endsWith('-focused')
+    ? { start: yes, end: yes, framesStart: yes, framesEnd: yes, held: true }
+    : { start: no, end: no, framesStart: tag.endsWith('-unfocused') ? no : null, framesEnd: tag.endsWith('-unfocused') ? no : null, held: null })
+  const folder = (label: string, version: string, figures: Record<string, Record<string, number | null>>, starts: Record<string, any> | null, load = 'status=2,chunks=30', focus = focusIn): ProbeJson => ({
     dir: `/results/${label}`, label, app: { productVersion: version, exe: 'C:/x/AI Code Conductor.exe' }, appVersion: null, load, probes: true,
-    windows: Object.entries(figures).map(([tag, probes]) => ({ tag, focus: tag.endsWith('focused') ? 'focused' : null, pageFocus: { focus: true, motion: null }, probes })),
+    windows: Object.entries(figures).map(([tag, probes]) => ({ tag, focus: /-(un)?focused$/.test(tag) ? tag.replace(/^.*-/, '') : null, pageFocus: focus(tag), probes })),
     starts, probeSetup: [{ id: 'n8', reactHook: { reloaded: true, react: { commits: 3 } }, mainProbe: 1, bridge: { sessions: 8 } }, { id: 'n25', reactHook: { reloaded: false, react: null }, mainProbe: { error: 'inspector closed' }, bridge: null }],
   })
   const starts = (shown: number, reg: number) => ({ n: 8, starts: 2, shownMsMedian: shown, regSpawnsMedian: reg, childrenMedian: reg + 2, errors: [], each: [{ shownMs: shown, source: 'trace', resolutionMs: 50, regSpawns: reg, children: reg + 2, traceSource: 'Win32_ProcessStartTrace' }] })
@@ -402,10 +409,34 @@ describe('the beta.33 probes in the report', () => {
     expect(md).toMatch(/\| Services pushes per minute \(renderer\) \| 60\.0 \| - \|/)
     expect(md).toMatch(/\| App CPU, % of one core \(cycles\) \| 12\.35 \| - \|/)
     expect(md).toMatch(/\| Frames drawn in 5 s \(tracing\) \| - \| 300 \|/)
-    expect(md).toContain('n8-busy-focused hasFocus true')
     expect(md).toContain('n25: React hook absent after the reload, main inspector closed')
     expect(md).not.toContain('n8: ')
     expect(md).toMatch(/\| \*\*median\*\* \| 2400 \| - \| - \| 9 \| 11 \| - \|/)
+  })
+
+  it("shows the page's focus for every window, not only the focus windows, and says the plain windows ran unfocused on the VM", () => {
+    const md = RP.renderProbes(folder('before', '2.1.3-beta.32', { 'n8-idle': { appCpu: 9 }, 'n8-busy': { appCpu: 12 }, 'n8-busy-focused': { framesIn5s: 300 }, 'n8-busy-unfocused': { framesIn5s: 4 } }, null)).join('\n')
+    expect(md).toContain("### The page's focus in each window")
+    expect(md).toContain('a window that does not emulate focus is measured with the page unfocused')
+    expect(md).toMatch(/\| Page focus \| n8-idle \| n8-busy \| n8-busy-focused \| n8-busy-unfocused \|/)
+    expect(md).toMatch(/\| At the window's start \| no, unfocused \| no, unfocused \| yes, no mark \| no, unfocused \|/)
+    expect(md).toMatch(/\| At the window's end \| no, unfocused \| no, unfocused \| yes, no mark \| no, unfocused \|/)
+    expect(md).toMatch(/\| As the frame trace started \| - \| - \| yes, no mark \| no, unfocused \|/)
+    expect(md).toMatch(/\| As the frame trace ended \| - \| - \| yes, no mark \| no, unfocused \|/)
+    expect(md).toMatch(/\| Focus emulation held \| - \| - \| yes \| - \|/)
+  })
+
+  it("says where the page's focus differed between the builds, where their renderer and frame figures do not compare", () => {
+    const figs = { 'n8-busy': { appCpu: 10 }, 'n8-busy-focused': { framesIn5s: 300 } }
+    const before = folder('before', '2.1.3-beta.32', figs, null)
+    const same = RP.compareFolders(before, folder('after', '2.1.3-beta.33', figs, null))
+    expect(same.focusDiffers).toEqual([])
+    expect(RP.renderCompare(same).join('\n')).not.toContain('do not compare')
+    // The after build's hold failed: its focused window was measured unfocused.
+    const failed = (tag: string) => (tag.endsWith('-focused') ? { start: no, end: no, framesStart: no, framesEnd: no, held: false } : focusIn(tag))
+    const c = RP.compareFolders(before, folder('after', '2.1.3-beta.33', figs, null, 'status=2,chunks=30', failed))
+    expect(c.focusDiffers).toEqual([{ tag: 'n8-busy-focused', before: 'yes, no mark; frames yes, no mark', after: 'no, unfocused; frames no, unfocused' }])
+    expect(RP.renderCompare(c).join('\n')).toContain("**The page's focus (has focus, motion mark) differed between the builds: n8-busy-focused before yes, no mark; frames yes, no mark, after no, unfocused; frames no, unfocused. Their renderer, GPU and frame figures there do not compare.**")
   })
 
   it('sets the before and after builds side by side, with the change, and says when their load differs', () => {
