@@ -14,6 +14,15 @@
 //    is ended first and the tab starts on it with its conversation. Today's
 //    plain SSH tab never switches.
 //
+// 2.1.3-beta.33 (nubbymong/aicc_planning#550, the approved "Switch Account
+// menu and dialog" mockup v3): the notice is the Switch Account dialog, open
+// for the tab with the notice's answers kept. The notice's account carries
+// Sign in on its row (it then reads "Signing in"), an account signed in there
+// is one press (the notice's "Use this account"), and Close is its Cancel. No
+// sentence and no Adopt (owner, 2026-12-09: adoption is part of the first
+// install); the Adopt question itself, its words and its result stay, asked
+// from the Accounts bar and the Machines page (askAdopt).
+//
 // PURE: the real notice, stores and hook; a fake window.electronAPI; the
 // tab's Restart is a spy (useRestartSession is mocked), so nothing spawns.
 import React from 'react'
@@ -39,8 +48,10 @@ vi.mock('../../../src/renderer/session-persistence', async () => {
   }
 })
 
-const { default: HostSignInNotice, hostNoticeText } = await import('../../../src/renderer/components/HostSignInNotice')
-const { NAMELESS_ACCOUNT, NOT_HELD_ACCOUNT } = await import('../../../src/shared/host-accounts')
+const { default: HostSignInNotice } = await import('../../../src/renderer/components/HostSignInNotice')
+const { useSwitchDialogStore } = await import('../../../src/renderer/components/switch-account/SwitchAccountDialog')
+const { forgetSwitchListReads } = await import('../../../src/renderer/components/switch-account/useSwitchList')
+const { ACCOUNT_STATE_WORDS } = await import('../../../src/shared/account-state-words')
 const { useSwitchAccount, useSwitchChoiceStore, answerSwitchChoice, claudeSwitchBackTarget, forgetClaudeSwitchBack, switchHelperTabNoted } = await import('../../../src/renderer/hooks/useSwitchAccount')
 const { SwitchAccountTabHost } = await import('../../../src/renderer/components/SwitchAccountChoice')
 const { registerScreenReader } = await import('../../../src/renderer/components/terminal/screenRegistry')
@@ -63,6 +74,12 @@ const read = (p1: string, p2: string): HostMachineAccounts => ({
   ],
 })
 
+/** The machine's read, in the store and as main answers the dialog's re-read. */
+function there(r: HostMachineAccounts): void {
+  ;(window as any).electronAPI.machines.remote.accounts.mockResolvedValue({ machines: [r] })
+  useHostAccountsStore.getState().setAccounts({ machines: [r] })
+}
+
 let notify: ((n: HostAccountNotice) => void) | null = null
 let endTab: ReturnType<typeof vi.fn>
 let container: HTMLDivElement
@@ -83,7 +100,7 @@ async function mount(node: React.ReactNode): Promise<void> {
   await act(async () => { root.render(<>{node}</>) })
   await settle()
 }
-const dialog = () => document.querySelector('[data-testid="host-signin-notice"]')
+const dialog = () => document.querySelector('[data-testid="switch-account-dialog"]')
 const byTest = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
 async function click(el: Element | null) {
   expect(el, 'the control is there').not.toBeNull()
@@ -102,6 +119,8 @@ const refused = (sessionId: string, state: 'not-signed-in' | 'someone-else' | 'n
 beforeEach(() => {
   restartSpy.mockClear()
   resetHostAccountsStore()
+  useSwitchDialogStore.getState().close()
+  forgetSwitchListReads()
   useSwitchChoiceStore.getState().clear()
   // planning #533 (L5.4): where a tab was switched from is noted per tab id; none carries over between cases.
   for (const id of ['tab-1', 'tab-2', 'tab-3', 'tab-4']) forgetClaudeSwitchBack(id)
@@ -135,31 +154,32 @@ afterEach(() => {
 })
 
 describe('the not-signed-in notice before a helper launch (frame 2)', () => {
-  it('a launch that started nothing asks: Sign in on <machine>, another account signed in there, Cancel; no Lend', async () => {
+  it('a launch that started nothing opens the Switch Account dialog: the machine by its name, Sign in on the notice\'s account, the account signed in there to press, Close; no Lend, no sentence', async () => {
     await mount(<HostSignInNotice />)
     expect(dialog()).toBeNull()
     await push(refused('tab-1', 'not-signed-in'))
     expect(dialog()).not.toBeNull()
-    const text = dialog()!.textContent ?? ''
-    expect(text).toContain('Start session')
-    expect(text).toContain('Choose how web-app signs in on Rocky')
-    expect(byTest('host-signin-question')?.textContent).toBe('Personal is not signed in on Rocky.')
-    expect(byTest('host-signin-why')?.textContent).toBe('Rocky keeps its own sign-ins.')
-    expect(byTest('host-signin-here')?.textContent).toBe('Sign in on Rocky')
-    const options = [...(byTest('host-signin-other-select') as HTMLSelectElement).options].map((o) => o.textContent)
-    expect(options).toEqual([`Work ${String.fromCharCode(0xb7)} signed in on Rocky`])
-    expect(byTest('host-signin-use-other')?.textContent).toBe('Use this account')
-    expect(byTest('host-signin-cancel')?.textContent).toBe('Cancel')
-    // Lend from this computer is left out, not greyed (Q7).
-    expect(document.body.textContent).not.toMatch(/lend/i)
+    expect(byTest('switch-account-machine')?.textContent).toBe('Rocky')
+    // The tab's own account (the one refused): its tick, and Sign in.
+    expect(byTest('switch-row-p2')?.getAttribute('aria-current')).toBe('true')
+    expect(byTest('switch-row-p2-action')?.textContent).toBe('Sign in')
+    // Signed in there: one press.
+    expect(byTest('switch-row-p1')?.tagName).toBe('BUTTON')
+    expect(byTest('switch-row-p1')?.getAttribute('data-action')).toBe('switch')
+    expect(byTest('switch-row-p1-action')).toBeNull()
+    expect(byTest('switch-account-close')?.textContent).toBe('Close')
+    // Lend from this computer is left out, not greyed (Q7); no Adopt; no sentence.
+    expect(document.body.textContent).not.toMatch(/lend|adopt/i)
+    expect(dialog()!.querySelector('p')).toBeNull()
   })
 
-  it('signed in there as another account: says so; with no other account signed in there, no list', async () => {
+  it('signed in there as another account: Sign in, its one reason line as the hover; with no other account signed in there, nothing to press', async () => {
+    there(read('not-signed-in', 'someone-else'))
     await mount(<HostSignInNotice />)
     await push({ kind: 'launch-refused', sessionId: 'tab-1', refusal: { did: DID, machineName: 'Rocky (dev@rocky.lan:22)', profileId: 'p2', state: 'someone-else', identity: 'other@x.io', signedInThere: [], text: '' } })
-    expect(byTest('host-signin-question')?.textContent).toBe('Personal on Rocky is signed in as other@x.io, so that sign-in is not used.')
-    expect(byTest('host-signin-other')).toBeNull()
-    expect(byTest('host-signin-here')).not.toBeNull()
+    expect(byTest('switch-row-p2-action')?.textContent).toBe('Sign in')
+    expect(byTest('switch-row-p2-action')?.getAttribute('title')).toBe('Other account')
+    expect(dialog()!.querySelector('button[data-action="switch"]')).toBeNull()
   })
 
   it('asks nothing for a machine whose accounts could not be read, a sign-in tab, or a tab closed since', async () => {
@@ -171,11 +191,15 @@ describe('the not-signed-in notice before a helper launch (frame 2)', () => {
     expect(dialog()).toBeNull()
   })
 
-  it('Sign in on <machine> opens a sign-in tab on its saved config; once it ends signed in, the tab starts on that account', async () => {
+  it('Sign in opens a sign-in tab on its saved config, and the row reads Signing in; once it ends signed in, the tab starts on that account', async () => {
     await mount(<HostSignInNotice />)
     await push(refused('tab-1', 'not-signed-in'))
-    await click(byTest('host-signin-here'))
-    expect(dialog()).toBeNull()
+    await click(byTest('switch-row-p2-action'))
+    // The notice is answered; the dialog stays for the tab, its row "Signing in".
+    expect(useHostAccountsStore.getState().notices).toEqual([])
+    expect(dialog()).not.toBeNull()
+    expect(byTest('switch-row-p2-action')?.textContent).toBe('Signing in')
+    expect((byTest('switch-row-p2-action') as HTMLButtonElement).disabled).toBe(true)
     const signIn = useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)
     expect(signIn).toMatchObject({ label: 'Sign in on Rocky: Personal', sessionType: 'ssh', shellOnly: true, transient: true, provider: 'claude', profileId: 'p2' })
     expect(signIn?.sshConfig).toMatchObject({ host: 'rocky.lan', port: 22, username: 'dev', detachable: false })
@@ -192,7 +216,7 @@ describe('the not-signed-in notice before a helper launch (frame 2)', () => {
   it('a sign-in that ended not signed in (or as another account) starts nothing', async () => {
     await mount(<HostSignInNotice />)
     await push(refused('tab-1', 'not-signed-in'))
-    await click(byTest('host-signin-here'))
+    await click(byTest('switch-row-p2-action'))
     const signIn = useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)!
     await push({ kind: 'sign-in-ended', sessionId: signIn.id, did: DID, profileId: 'p2', state: 'someone-else', identity: 'other@x.io' })
     expect(restartSpy).not.toHaveBeenCalled()
@@ -208,8 +232,8 @@ describe('the not-signed-in notice before a helper launch (frame 2)', () => {
     useConfigStore.setState({ configs: [] })
     await mount(<HostSignInNotice />)
     await push(refused('tab-1', 'not-signed-in'))
-    await click(byTest('host-signin-here'))
-    expect(byTest('host-signin-problem')).toBeNull()
+    await click(byTest('switch-row-p2-action'))
+    expect(byTest('switch-account-problem')).toBeNull()
     expect(useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)?.sshConfig).toMatchObject({ host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~' })
   })
 
@@ -222,22 +246,22 @@ describe('the not-signed-in notice before a helper launch (frame 2)', () => {
     useHostAccountsStore.getState().setMachines({ ...STATE, machines: [{ ...ROCKY, signIn: 'password' }] })
     await mount(<HostSignInNotice />)
     await push(refused('tab-1', 'not-signed-in'))
-    await click(byTest('host-signin-here'))
-    expect(byTest('host-signin-problem')).toBeNull()
+    await click(byTest('switch-row-p2-action'))
+    expect(byTest('switch-account-problem')).toBeNull()
     const tab = useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)
     expect(tab?.sshConfig).toMatchObject({ host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~' })
     expect(tab?.sshConfig?.hasPassword).toBeUndefined()
     expect(tab?.configId).toBeUndefined()
   })
 
-  it('Use this account starts the tab on the other account (a new tab: a new conversation); Cancel starts nothing', async () => {
+  it('a press on an account signed in there starts the tab on it (a new tab: a new conversation); Close starts nothing', async () => {
     await mount(<HostSignInNotice />)
     await push(refused('tab-1', 'not-signed-in'))
-    await click(byTest('host-signin-cancel'))
+    await click(byTest('switch-account-close'))
     expect(dialog()).toBeNull()
     expect(restartSpy).not.toHaveBeenCalled()
     await push(refused('tab-1', 'not-signed-in'))
-    await click(byTest('host-signin-use-other'))
+    await click(byTest('switch-row-p1'))
     expect(dialog()).toBeNull()
     expect(restartSpy).toHaveBeenCalledWith({ profileId: 'p1' })
     expect(useSessionStore.getState().sessions.find((s) => s.id === 'tab-1')?.profileId).toBe('p1')
@@ -279,11 +303,12 @@ describe('Switch Account on a tab through the session helper (frame 3)', () => {
     await switchTo(kept, 'p2', 'carry')
     expect(dialog()).not.toBeNull()
     expect(dialog()!.textContent).toContain('Switch account')
-    expect(byTest('host-signin-question')?.textContent).toBe('Personal is not signed in on Rocky.')
+    expect(byTest('switch-row-p2-action')?.textContent).toBe('Sign in')
     expect(useHostAccountsStore.getState().notices[0]).toMatchObject({ kind: 'switch', carry: true })
     expect(useHostAccountsStore.getState().notices[0].newConversation).toBeUndefined()
-    // The other account offered is neither the one asked for nor the tab's own.
-    expect(byTest('host-signin-other')).toBeNull()
+    // The tab's own account has its tick; no other account is signed in there.
+    expect(byTest('switch-row-p1')?.getAttribute('aria-current')).toBe('true')
+    expect(dialog()!.querySelector('button[data-action="switch"]')).toBeNull()
     expect(restartSpy).not.toHaveBeenCalled()
     expect(endTab).not.toHaveBeenCalled()
     expect(useSessionStore.getState().sessions[0].profileId).toBe('p1')
@@ -294,7 +319,7 @@ describe('Switch Account on a tab through the session helper (frame 3)', () => {
   it('answered "Start a new conversation": the switch after the sign-in there starts a new one', async () => {
     await switchTo({ ...kept, sshReachedClaudeRunning: true }, 'p2', 'new')
     expect(useHostAccountsStore.getState().notices[0]).toMatchObject({ kind: 'switch', carry: false, newConversation: true })
-    await click(byTest('host-signin-here'))
+    await click(byTest('switch-row-p2-action'))
     expect(useHostAccountsStore.getState().waiting[0]).toMatchObject({ sessionId: 'tab-2', mode: 'switch', carry: false, newConversation: true })
     const signIn = useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)!.id
     useHostAccountsStore.getState().setAccounts({ machines: [read('signed-in-here', 'signed-in-here')] })
@@ -304,13 +329,13 @@ describe('Switch Account on a tab through the session helper (frame 3)', () => {
     expect(restartSpy).toHaveBeenCalledWith({ profileId: 'p2', sshReachedClaudeRunning: false }, { freshConversation: true })
   })
 
-  it('answered "Start a new conversation": Use this account starts a new one on that account', async () => {
+  it('answered "Start a new conversation": a press on another account signed in there starts a new one on it', async () => {
     useAccountProfilesStore.setState({ profiles: [...useAccountProfilesStore.getState().profiles, { id: 'p3', name: 'Spare', accountEmail: '', active: true } as never] })
     const there = { ...read('signed-in-here', 'not-signed-in'), accounts: [...read('signed-in-here', 'not-signed-in').accounts, { profileId: 'p3', state: 'signed-in-here' as never, facts: null, folder: true }] }
     ;(window as any).electronAPI.machines.remote.accounts.mockResolvedValue({ machines: [there] })
     useHostAccountsStore.getState().setAccounts({ machines: [there] })
     await switchTo(kept, 'p2', 'new')
-    await click(byTest('host-signin-use-other'))
+    await click(byTest('switch-row-p3'))
     expect(endTab).toHaveBeenCalledWith('tab-2', DID)
     expect(restartSpy).toHaveBeenCalledWith({ profileId: 'p3', sshReachedClaudeRunning: false }, { freshConversation: true })
   })
@@ -413,7 +438,7 @@ describe('the wait for a sign-in is the sign-in tab\'s own, and is dropped on ev
   async function signInFromNotice(): Promise<string> {
     await mount(<HostSignInNotice />)
     await push(refused('tab-1', 'not-signed-in'))
-    await click(byTest('host-signin-here'))
+    await click(byTest('switch-row-p2-action'))
     const id = useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)!.id
     expect(useHostAccountsStore.getState().waiting).toHaveLength(1)
     return id
@@ -436,20 +461,22 @@ describe('the wait for a sign-in is the sign-in tab\'s own, and is dropped on ev
     expect(useHostAccountsStore.getState().waiting).toHaveLength(1)
   })
 
-  it('a later notice for the tab, then Use this account: it starts once, on that account, and the sign-in\'s end starts nothing', async () => {
+  it('a later notice for the tab, then a press on another account: it starts once, on that account, and the sign-in\'s end starts nothing', async () => {
     const signIn = await signInFromNotice()
     await push(refused('tab-1', 'not-signed-in'))
     expect(useHostAccountsStore.getState().waiting).toEqual([])
-    await click(byTest('host-signin-use-other'))
+    // A new notice is a new question: its own account offers Sign in again.
+    expect(byTest('switch-row-p2-action')?.textContent).toBe('Sign in')
+    await click(byTest('switch-row-p1'))
     await push(ended(signIn))
     expect(restartSpy).toHaveBeenCalledTimes(1)
     expect(restartSpy).toHaveBeenCalledWith({ profileId: 'p1' })
   })
 
-  it('a later notice for the tab, then Cancel: the sign-in\'s end starts nothing', async () => {
+  it('a later notice for the tab, then Close: the sign-in\'s end starts nothing', async () => {
     const signIn = await signInFromNotice()
     await push(refused('tab-1', 'not-signed-in'))
-    await click(byTest('host-signin-cancel'))
+    await click(byTest('switch-account-close'))
     await push(ended(signIn))
     expect(restartSpy).not.toHaveBeenCalled()
   })
@@ -533,39 +560,40 @@ describe('the wait for a sign-in is the sign-in tab\'s own, and is dropped on ev
 })
 
 // R2-1 (round 2): main's refusal says the account's folder there carries
-// another install's mark and may be this computer's own (`adoptable`): the
-// notice says so in main's words and offers Adopt, which asks first.
+// another install's mark and may be this computer's own (`adoptable`).
+// 2.1.3-beta.33 (planning #550; owner, 2026-12-09: "We need to ensure the
+// users go through this on the first install we cant have adoption or
+// migration features popping up randomly later"): the dialog offers no Adopt
+// and no Sign in for such a folder. The Adopt question, its words and its
+// result are unchanged, asked from the Accounts bar and the Machines page.
 describe('a folder that may be this computer\'s own from an earlier install', () => {
   const adoptable = (): HostAccountNotice => ({
     kind: 'launch-refused', sessionId: 'tab-1',
     refusal: { did: DID, machineName: 'Rocky (dev@rocky.lan:22)', profileId: 'p2', state: 'not-signed-in', adoptable: true, signedInThere: ['p1'], text: '' },
   })
-  it('the notice says so and offers Adopt (no Sign in); another account and Cancel stay', async () => {
+  it('the dialog offers no Adopt and no Sign in for it, its one reason line as the hover; another account and Close stay', async () => {
     // The machine's read, as main sends it with such a refusal: every such folder is this computer's.
-    useHostAccountsStore.getState().setAccounts({ machines: [{ ...read('signed-in-here', 'not-signed-in'), elsewhere: ['p2'], mayBeEarlierInstall: true }] })
+    there({ ...read('signed-in-here', 'not-signed-in'), elsewhere: ['p2'], mayBeEarlierInstall: true })
     await mount(<HostSignInNotice />)
     await push(adoptable())
-    expect(byTest('host-signin-question')?.textContent).toBe('Personal\'s folder on Rocky carries another install\'s mark.')
-    expect(byTest('host-signin-why')?.textContent).toBe('It may be this computer\'s own from an earlier install of the app: if so, Adopt makes it this computer\'s again. If it is the app\'s on another computer, start this session on an account signed in there.')
-    expect(byTest('host-signin-here')).toBeNull()
-    expect(byTest('host-signin-use-other')).not.toBeNull()
-    await click(byTest('host-signin-adopt'))
-    // R4-1, R4-3 (round 4): the tab, the account it asked for, and why it asked.
-    expect(useHostAccountsStore.getState().adoptAsk).toEqual({ did: DID, machineName: 'Rocky', profileIds: ['p2'], tab: { label: 'web-app', profileId: 'p2', kind: 'launch' } })
-    expect(byTest('host-signin-question')).toBeNull()
+    expect(dialog()).not.toBeNull()
+    expect(byTest('switch-row-p2-action')).toBeNull()
+    expect(byTest('switch-row-p2')?.getAttribute('title')).toBe(ACCOUNT_STATE_WORDS['used-elsewhere'].reason)
+    expect(dialog()!.textContent).not.toMatch(/adopt|earlier install|migrat/i)
+    expect(byTest('switch-row-p1')?.getAttribute('data-action')).toBe('switch')
+    expect(byTest('switch-account-close')).not.toBeNull()
+    expect(useHostAccountsStore.getState().adoptAsk).toBeNull()
   })
 
-  // R3-1 (round 3): one rule for Adopt. Only some folders there with another
-  // install's mark are this computer's accounts' (the machine's read says
-  // mayBeEarlierInstall false): the notice offers no Adopt, even when a
-  // refusal is marked adoptable, and says the folder is another computer's.
-  it('only some such folders are this computer\'s: no Adopt; it says another computer\'s', async () => {
-    useHostAccountsStore.getState().setAccounts({ machines: [{ ...read('signed-in-here', 'not-signed-in'), elsewhere: ['p2', 'zz9'], mayBeEarlierInstall: false }] })
+  // R3-1 (round 3): only some folders there with another install's mark are
+  // this computer's accounts' (mayBeEarlierInstall false): the same row.
+  it('only some such folders are this computer\'s: no Adopt, no Sign in, the same reason line', async () => {
+    there({ ...read('signed-in-here', 'not-signed-in'), elsewhere: ['p2', 'zz9'], mayBeEarlierInstall: false })
     await mount(<HostSignInNotice />)
     await push(adoptable())
-    expect(byTest('host-signin-adopt')).toBeNull()
-    expect(byTest('host-signin-here')).toBeNull()
-    expect(byTest('host-signin-question')?.textContent).toBe('Personal\'s folder on Rocky is used by the app on another computer.')
+    expect(byTest('switch-row-p2-action')).toBeNull()
+    expect(byTest('switch-row-p2')?.getAttribute('title')).toBe(ACCOUNT_STATE_WORDS['used-elsewhere'].reason)
+    expect(dialog()!.textContent).not.toMatch(/adopt/i)
   })
 
   it('Adopt asks first, naming the accounts; Cancel runs nothing; Adopt runs it, says what it did, and reads the machines again', async () => {
@@ -611,62 +639,32 @@ describe('a folder that may be this computer\'s own from an earlier install', ()
     expect(byTest('host-signin-message')?.textContent).not.toContain('That account')
   })
 
-  // Final review round 3 (F3-1): the notice names an account by the one
-  // rule main's note in the same tab uses: "an account with no name", with a
-  // capital where it starts a sentence and no possessive for the app's own
-  // words. It said "That account" before. An account this computer does not
-  // hold gets words of its own (final review round 4, F4-1).
-  it('the notice: the app\'s words for an account take a capital where they start a sentence, and no possessive', () => {
-    const n = { kind: 'launch' as const, state: 'someone-else' as const, identity: 'other@x.io', machineName: 'Rocky', elsewhere: false, adoptable: false }
-    const t = hostNoticeText(n, NAMELESS_ACCOUNT)
-    expect(t.question).toBe('An account with no name on Rocky is signed in as other@x.io, so that sign-in is not used.')
-    expect(t.why).toBe('Rocky keeps its own sign-ins. Signing an account with no name in again there replaces that one.')
-    expect(hostNoticeText(n, 'Personal').why).toBe('Rocky keeps its own sign-ins. Signing Personal in again there replaces that one.')
-    expect(hostNoticeText({ ...n, state: 'not-signed-in', adoptable: true }, NAMELESS_ACCOUNT).question).toBe("The folder of an account with no name on Rocky carries another install's mark.")
-    expect(hostNoticeText({ ...n, state: 'not-signed-in', elsewhere: true }, 'Personal').question).toBe("Personal's folder on Rocky is used by the app on another computer.")
-    expect(hostNoticeText({ ...n, state: 'not-signed-in' }, NOT_HELD_ACCOUNT, false).question).toBe('This tab is on an account no longer on this computer.')
-  })
-
-  it('the notice for an account with no name: "An account with no name" starts the question, "an account with no name" sits mid-sentence', async () => {
+  // Final review round 3 (F3-1): an account with no name is named by the
+  // app's one rule, never "That account" and never its id.
+  it('an account with no name: its row names it by the app\'s words for it, never by its id', async () => {
     useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'Work', accountEmail: 'w@x.io', active: true } as never, { id: 'p2', name: '', accountEmail: '', active: true } as never] })
     await mount(<HostSignInNotice />)
     await push(refused('tab-1', 'someone-else'))
-    expect(byTest('host-signin-question')?.textContent).toMatch(/^An account with no name on Rocky is signed in as /)
-    expect(byTest('host-signin-why')?.textContent).toBe('Rocky keeps its own sign-ins. Signing an account with no name in again there replaces that one.')
+    const name = byTest('switch-row-p2')?.querySelector('[data-testid="switch-row-name"]')?.textContent ?? ''
+    expect(name).not.toBe('')
+    expect(name).not.toContain('p2')
     expect(dialog()?.textContent).not.toContain('That account')
   })
 
-  it('the notice for an account this computer does not hold names it so, and lists the others by name', async () => {
-    useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: '', accountEmail: '', active: true } as never] })
+  // Final review round 4 (F4-1): nothing signs in or adopts an account this
+  // computer does not hold from here: it has no row; the accounts it holds do.
+  it('the notice for an account this computer does not hold: no row, no Sign in, no Adopt; the others by name', async () => {
+    there({ ...read('signed-in-here', 'not-signed-in'), elsewhere: ['p7'], mayBeEarlierInstall: true })
     await mount(<HostSignInNotice />)
     const base = refused('tab-1', 'not-signed-in')
-    await push(base.kind === 'launch-refused' ? { ...base, refusal: { ...base.refusal, profileId: 'p7' } } : base)
-    // Final review round 4 (F4-1): nothing signs it in or adopts it from here.
-    expect(byTest('host-signin-question')?.textContent).toBe('This tab is on an account no longer on this computer.')
-    expect(byTest('host-signin-why')?.textContent).toBe('Start it on an account that is signed in on Rocky.')
-    expect(byTest('host-signin-here')).toBeNull()
-    expect(byTest('host-signin-adopt')).toBeNull()
-    const option = byTest('host-signin-other-select')?.querySelector('option')?.textContent ?? ''
-    expect(option).toMatch(/^An account with no name . signed in on Rocky/)
-  })
-
-  it('final review round 4 (F4-1): an adoptable refusal for an account this computer no longer holds offers no Adopt and no Sign in', async () => {
-    // As if the machine read said Adopt may apply (it never does for an account not held): the notice still offers none.
-    useHostAccountsStore.getState().setAccounts({ machines: [{ ...read('signed-in-here', 'not-signed-in'), elsewhere: ['p7'], mayBeEarlierInstall: true }] })
-    await mount(<HostSignInNotice />)
-    const base = refused('tab-1', 'not-signed-in')
+    await act(async () => { useSessionStore.getState().updateSession('tab-1', { profileId: 'p7' }) })
     await push(base.kind === 'launch-refused' ? { ...base, refusal: { ...base.refusal, profileId: 'p7', adoptable: true } as never } : base)
     expect(useHostAccountsStore.getState().notices[0]?.adoptable).toBe(true)
-    expect(byTest('host-signin-here')).toBeNull()
-    expect(byTest('host-signin-adopt')).toBeNull()
-    expect(byTest('host-signin-question')?.textContent).toBe('This tab is on an account no longer on this computer.')
-  })
-
-  it('final review round 4 (F4-1): the notice text for a switch to an account no longer on this computer', () => {
-    const n = { kind: 'switch' as const, state: 'not-signed-in' as const, machineName: 'Rocky', elsewhere: false, adoptable: false }
-    const t = hostNoticeText(n, NOT_HELD_ACCOUNT, false)
-    expect(t.question).toBe('That account is no longer on this computer.')
-    expect(t.why).toBe('Switch to an account that is signed in on Rocky.')
+    expect(dialog()).not.toBeNull()
+    expect(byTest('switch-row-p7')).toBeNull()
+    expect(dialog()!.textContent).not.toMatch(/adopt/i)
+    expect(byTest('switch-row-p1')?.getAttribute('data-action')).toBe('switch')
+    expect(byTest('switch-row-p1')?.querySelector('[data-testid="switch-row-name"]')?.textContent).toBe('Work')
   })
 
   it('from the notice, the result names the tab to Restart; nothing adopted: no Restart line', async () => {
@@ -687,7 +685,7 @@ describe('a folder that may be this computer\'s own from an earlier install', ()
   // R4-1 (round 4): Adopt from a Switch Account's notice. The switch did not
   // happen, so the tab still runs on its old account and a Restart starts it
   // there again: the result says to switch it again, never to Restart it.
-  it('from a switch\'s notice: the result says to switch the tab again, not to Restart it', async () => {
+  it('from a switch\'s notice: no Adopt there; asked for that tab elsewhere, the result says to switch the tab again, not to Restart it', async () => {
     const remote = (window as any).electronAPI.machines.remote
     const there = { ...read('signed-in-here', 'not-signed-in'), elsewhere: ['p2'], mayBeEarlierInstall: true }
     remote.accounts.mockResolvedValue({ machines: [there] })
@@ -701,9 +699,11 @@ describe('a folder that may be this computer\'s own from an earlier install', ()
     await act(async () => { answerSwitchChoice('carry') })
     await settle()
     expect(dialog()?.textContent).toContain('Switch account')
-    expect(byTest('host-signin-question')?.textContent).toBe('Personal\'s folder on Rocky carries another install\'s mark.')
-    await click(byTest('host-signin-adopt'))
-    expect(useHostAccountsStore.getState().adoptAsk).toEqual({ did: DID, machineName: 'Rocky', profileIds: ['p2'], tab: { label: 'web-app', profileId: 'p2', kind: 'switch' } })
+    expect(dialog()!.textContent).not.toMatch(/adopt/i)
+    expect(byTest('switch-row-p2-action')).toBeNull()
+    await click(byTest('switch-account-close'))
+    await act(async () => { useHostAccountsStore.getState().askAdopt({ did: DID, machineName: 'Rocky', profileIds: ['p2'], tab: { label: 'web-app', profileId: 'p2', kind: 'switch' } }) })
+    await settle()
     await click(byTest('host-adopt-run'))
     expect(remote.accountsAdopt).toHaveBeenCalledWith({ did: DID, profileIds: ['p2'] })
     expect(byTest('host-signin-message')?.textContent).toContain('Adopted Personal: its folder there is this computer\'s now. Switch web-app to Personal again to move it there.')
@@ -763,16 +763,16 @@ describe('a folder that may be this computer\'s own from an earlier install', ()
 // MINOR-3 (round 1): a refused start that carried the tab's conversation (a
 // Switch Account's) carries it again on the notice's two ways on.
 describe('a refused start that carried the conversation carries it again', () => {
-  it('Use this account, and the start after the sign-in, both continue the conversation', async () => {
+  it('a press on another account, and the start after the sign-in, both continue the conversation', async () => {
     await mount(<HostSignInNotice />)
     noteStartCarried('tab-1', true)
     await push(refused('tab-1', 'not-signed-in'))
-    await click(byTest('host-signin-use-other'))
+    await click(byTest('switch-row-p1'))
     expect(restartSpy).toHaveBeenLastCalledWith({ profileId: 'p1', carryConversation: true })
     useSessionStore.getState().updateSession('tab-1', { profileId: 'p2' })
     noteStartCarried('tab-1', true)
     await push(refused('tab-1', 'not-signed-in'))
-    await click(byTest('host-signin-here'))
+    await click(byTest('switch-row-p2-action'))
     const signIn = useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)!.id
     await push({ kind: 'sign-in-ended', sessionId: signIn, did: DID, profileId: 'p2', state: 'signed-in-here' })
     expect(restartSpy).toHaveBeenLastCalledWith({ profileId: 'p2', carryConversation: true })
@@ -784,33 +784,44 @@ describe('a refused start that carried the conversation carries it again', () =>
 
 // MINOR-4 (round 1): the notice and its message take the keyboard focus, and give it back.
 describe('focus', () => {
-  it('the notice starts on Cancel and gives focus back on close; the message starts on OK', async () => {
+  it('the dialog starts on the first account a press switches to and gives focus back on Close; the message starts on OK', async () => {
     const outside = document.createElement('button')
     document.body.appendChild(outside)
     outside.focus()
     await mount(<HostSignInNotice />)
     await push(refused('tab-1', 'not-signed-in'))
-    expect(document.activeElement).toBe(byTest('host-signin-cancel'))
-    await click(byTest('host-signin-cancel'))
+    expect(document.activeElement).toBe(byTest('switch-row-p1'))
+    await click(byTest('switch-account-close'))
     expect(document.activeElement).toBe(outside)
     await act(async () => { useHostAccountsStore.getState().showMessage({ title: 'Switch account', text: 'x' }) })
     await settle()
     expect(document.activeElement?.textContent).toBe('OK')
     outside.remove()
   })
+
+  it('nothing to press: it starts on Close; Escape is Close, and the tab waits for nothing', async () => {
+    there(read('not-signed-in', 'not-signed-in'))
+    await mount(<HostSignInNotice />)
+    await push(refused('tab-1', 'not-signed-in', []))
+    expect(document.activeElement).toBe(byTest('switch-account-close'))
+    await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    await settle()
+    expect(dialog()).toBeNull()
+    expect(useHostAccountsStore.getState().notices).toEqual([])
+    expect(restartSpy).not.toHaveBeenCalled()
+  })
 })
 
 // MINOR-2 (round 1): the account's folder there is the app on another computer's.
 describe('an account whose folder there is another computer\'s', () => {
-  it('the notice says so and offers no Sign in there; another account and Cancel stay', async () => {
-    useHostAccountsStore.getState().setAccounts({ machines: [{ ...read('signed-in-here', 'not-signed-in'), elsewhere: ['p2'] }] })
+  it('the dialog offers no Sign in for it, its one reason line as the hover; another account and Close stay', async () => {
+    there({ ...read('signed-in-here', 'not-signed-in'), elsewhere: ['p2'] })
     await mount(<HostSignInNotice />)
     await push(refused('tab-1', 'not-signed-in'))
-    expect(byTest('host-signin-question')?.textContent).toBe('Personal\'s folder on Rocky is used by the app on another computer.')
-    expect(byTest('host-signin-why')?.textContent).toBe('That computer signs it in and out there, so it cannot be signed in from here.')
-    expect(byTest('host-signin-here')).toBeNull()
-    expect(byTest('host-signin-use-other')).not.toBeNull()
-    expect(byTest('host-signin-cancel')).not.toBeNull()
+    expect(byTest('switch-row-p2-action')).toBeNull()
+    expect(byTest('switch-row-p2')?.getAttribute('title')).toBe(ACCOUNT_STATE_WORDS['used-elsewhere'].reason)
+    expect(byTest('switch-row-p1')?.getAttribute('data-action')).toBe('switch')
+    expect(byTest('switch-account-close')).not.toBeNull()
   })
 })
 
@@ -853,7 +864,7 @@ describe('Switch back after a carried switch that went through the notice (L5.4)
   }
   /** The sign-in the notice asked for ends signed in there: the waiting tab goes on. */
   async function signInThere(profileId: string): Promise<void> {
-    await click(byTest('host-signin-here'))
+    await click(byTest('switch-row-p2-action'))
     const signIn = useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)!.id
     useHostAccountsStore.getState().setAccounts({ machines: [read('signed-in-here', 'signed-in-here')] })
     await push({ kind: 'sign-in-ended', sessionId: signIn, did: DID, profileId, state: 'signed-in-here' })
@@ -880,13 +891,13 @@ describe('Switch back after a carried switch that went through the notice (L5.4)
     expect(live()?.profileId).toBe('p1')
   })
 
-  it('carry, Use this account: the end note offers Switch back there too', async () => {
+  it('carry, a press on another account: the end note offers Switch back there too', async () => {
     useAccountProfilesStore.setState({ profiles: [...useAccountProfilesStore.getState().profiles, { id: 'p3', name: 'Spare', accountEmail: '', active: true } as never] })
     const there = { ...read('signed-in-here', 'not-signed-in'), accounts: [...read('signed-in-here', 'not-signed-in').accounts, { profileId: 'p3', state: 'signed-in-here' as never, facts: null, folder: true }] }
     ;(window as any).electronAPI.machines.remote.accounts.mockResolvedValue({ machines: [there] })
     useHostAccountsStore.getState().setAccounts({ machines: [there] })
     await switchThroughNotice('p2', 'carry')
-    await click(byTest('host-signin-use-other'))
+    await click(byTest('switch-row-p3'))
     expect(restartSpy).toHaveBeenCalledWith({ profileId: 'p3', carryConversation: true })
     expect(claudeSwitchBackTarget(live())).toEqual({ from: 'p1' })
     await endAtPrompt()
@@ -906,7 +917,7 @@ describe('Switch back after a carried switch that went through the notice (L5.4)
 
   it('the notice itself notes nothing: Cancel, and a tab that is on that account some other way has no Switch back', async () => {
     await switchThroughNotice('p2', 'carry')
-    await click(byTest('host-signin-cancel'))
+    await click(byTest('switch-account-close'))
     expect(restartSpy).not.toHaveBeenCalled()
     expect(claudeSwitchBackTarget({ ...live()!, profileId: 'p2' })).toBeNull()
   })
@@ -914,7 +925,7 @@ describe('Switch back after a carried switch that went through the notice (L5.4)
   it('a start that carries nothing (a refused launch\'s other account on a new tab) notes nothing', async () => {
     await mount(<HostSignInNotice />)
     await push(refused('tab-1', 'not-signed-in'))
-    await click(byTest('host-signin-use-other'))
+    await click(byTest('switch-row-p1'))
     expect(restartSpy).toHaveBeenCalledWith({ profileId: 'p1' })
     expect(claudeSwitchBackTarget(useSessionStore.getState().getSession('tab-1'))).toBeNull()
   })
@@ -957,7 +968,7 @@ describe('a refused start that asked for a new conversation (L5.2)', () => {
     await push(refusedFor('tab-3'))
     expect(useHostAccountsStore.getState().notices[0]).toMatchObject({ kind: 'launch', carry: true })
     expect(useHostAccountsStore.getState().notices[0].newConversation).toBeUndefined()
-    await click(byTest('host-signin-cancel'))
+    await click(byTest('switch-account-close'))
     noteStartCarried('tab-3', false, true)
     expect(startedFresh('tab-3')).toBe(true)
     await push(refusedFor('tab-3'))
@@ -971,7 +982,7 @@ describe('a refused start that asked for a new conversation (L5.2)', () => {
     await mount(<HostSignInNotice />)
     noteStartCarried('tab-3', false, true)
     await push(refusedFor('tab-3'))
-    await click(byTest('host-signin-here'))
+    await click(byTest('switch-row-p2-action'))
     expect(useHostAccountsStore.getState().waiting[0]).toMatchObject({ sessionId: 'tab-3', mode: 'restart', newConversation: true })
     const signIn = useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)!.id
     await push({ kind: 'sign-in-ended', sessionId: signIn, did: DID, profileId: 'p2', state: 'signed-in-here' })
@@ -979,12 +990,12 @@ describe('a refused start that asked for a new conversation (L5.2)', () => {
     expect(restartSpy).toHaveBeenCalledWith({ profileId: 'p2', sshReachedClaudeRunning: false }, { freshConversation: true })
   })
 
-  it('Use this account: the tab starts on it as a new conversation too, and notes no Switch back', async () => {
+  it('a press on another account: the tab starts on it as a new conversation too, and notes no Switch back', async () => {
     useSessionStore.setState({ sessions: [kept3] })
     await mount(<HostSignInNotice />)
     noteStartCarried('tab-3', false, true)
     await push(refusedFor('tab-3'))
-    await click(byTest('host-signin-use-other'))
+    await click(byTest('switch-row-p1'))
     expect(endTab).toHaveBeenCalledWith('tab-3', DID)
     expect(restartSpy).toHaveBeenCalledWith({ profileId: 'p1', sshReachedClaudeRunning: false }, { freshConversation: true })
     expect(claudeSwitchBackTarget(useSessionStore.getState().getSession('tab-3'))).toBeNull()
@@ -999,5 +1010,28 @@ describe('a refused start that asked for a new conversation (L5.2)', () => {
     await push(refusedFor('tab-3'))
     expect(useHostAccountsStore.getState().notices[0]).toMatchObject({ kind: 'launch', carry: true })
     expect(useHostAccountsStore.getState().notices[0].newConversation).toBeUndefined()
+  })
+})
+
+// 2.1.3-beta.33 (planning #550): the dialog the session menu's "Other
+// accounts..." opened shares the host with the Adopt question and its
+// messages: it steps aside while one of those shows, and comes back after.
+describe('the Switch Account dialog the session menu asked for', () => {
+  it('steps aside while a message or the Adopt question shows, and comes back after', async () => {
+    await mount(<HostSignInNotice />)
+    await act(async () => { useSwitchDialogStore.getState().open('tab-1') })
+    await settle()
+    expect(dialog()).not.toBeNull()
+    await act(async () => { useHostAccountsStore.getState().showMessage({ title: 'Switch account', text: 'x' }) })
+    await settle()
+    expect(dialog()).toBeNull()
+    expect(byTest('host-signin-message')).not.toBeNull()
+    await click([...document.querySelectorAll('button')].find((b) => b.textContent === 'OK') ?? null)
+    expect(dialog()).not.toBeNull()
+    await act(async () => { useHostAccountsStore.getState().askAdopt({ did: DID, machineName: 'Rocky', profileIds: ['p2'] }) })
+    await settle()
+    expect(dialog()).toBeNull()
+    await click(byTest('host-adopt-cancel'))
+    expect(dialog()).not.toBeNull()
   })
 })

@@ -37,6 +37,7 @@ vi.mock('../../../src/renderer/session-persistence', async () => {
 })
 
 const { default: HostSignInNotice } = await import('../../../src/renderer/components/HostSignInNotice')
+const { useSwitchDialogStore } = await import('../../../src/renderer/components/switch-account/SwitchAccountDialog')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
@@ -105,6 +106,8 @@ function linesOf(id: string): { lines: Array<string | null>; stop: () => void } 
 beforeEach(() => {
   restartSpy.mockClear()
   resetHostAccountsStore()
+  // 2.1.3-beta.33 (#550): the Switch Account dialog stays after a Sign in; no case inherits it.
+  useSwitchDialogStore.getState().close()
   notify = null
   kill = vi.fn()
   openExternal = vi.fn(async () => {})
@@ -178,7 +181,7 @@ describe('D49, through the store\'s notice handler', () => {
   it('0 + signed in, a tab waiting: its start is queued, THEN the sign-in tab closes; the wait is not dropped', async () => {
     await mount(<HostSignInNotice />)
     await push({ kind: 'launch-refused', sessionId: 'tab-1', refusal: { did: DID, machineName: 'Rocky (dev@rocky.lan:22)', profileId: 'p2', state: 'not-signed-in', signedInThere: ['p1'], text: '' } })
-    await act(async () => { byTest('host-signin-here')!.click() })
+    await act(async () => { byTest('switch-row-p2-action')!.click() })
     await settle()
     const signIn = useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)!
     // Its run ends: its view marks it so at the exit, before main's notice.
@@ -222,7 +225,7 @@ describe('D49, through the store\'s notice handler', () => {
   it('a wrong-account sign-in says "Other account" at once, with a tab waiting too (never silent), and starts nothing', async () => {
     await mount(<HostSignInNotice />)
     await push({ kind: 'launch-refused', sessionId: 'tab-1', refusal: { did: DID, machineName: 'Rocky (dev@rocky.lan:22)', profileId: 'p2', state: 'not-signed-in', signedInThere: ['p1'], text: '' } })
-    await act(async () => { byTest('host-signin-here')!.click() })
+    await act(async () => { byTest('switch-row-p2-action')!.click() })
     await settle()
     const signIn = useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)!
     // Its run ends: its view marks it so at the exit, before main's notice.

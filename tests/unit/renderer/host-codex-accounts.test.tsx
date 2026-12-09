@@ -276,7 +276,9 @@ describe('Codex\'s own words on every surface where a Codex account signs in on 
     expect(document.body.textContent).not.toMatch(/Remote Control|device sign-in/)
   })
 
-  it('the not-signed-in notice of a Codex session: Codex\'s device sign-in and its code, no Remote Control', async () => {
+  // 2.1.3-beta.33 (planning #550): the notice is the Switch Account dialog,
+  // with no sentence; its Sign in runs Codex's own sign-in on that machine.
+  it('the not-signed-in notice of a Codex session: the Codex accounts, Sign in runs Codex\'s own sign-in there; no Remote Control, no Claude Code account', async () => {
     useHostAccountsStore.setState({ machines: [ROCKY as never] })
     useHostAccountsStore.getState().setAccounts({ machines: [CLAUDE_READ, CODEX_READ] })
     const tab = codexTab()
@@ -284,9 +286,16 @@ describe('Codex\'s own words on every surface where a Codex account signs in on 
     await mount(<HostSignInNotice />)
     await act(async () => { switchHelperTabAccount(tab as never, SPARE, vi.fn(() => true)) })
     await settle()
-    const hint = document.querySelector('[data-testid="host-signin-hint"]')?.textContent ?? ''
-    expect(hint).toMatch(/^Runs Codex's own device sign-in in a session on Rocky[^:]*: approve its code in a browser\. It stays signed in there\. The session moves to it once it is signed in\.$/)
-    expect(hint).not.toMatch(/Remote Control|Claude/)
+    const dialog = byId('switch-account-dialog')
+    expect(dialog).not.toBeNull()
+    expect(byId(`switch-row-${WORK}`)?.getAttribute('aria-current')).toBe('true')
+    expect(byId('switch-row-p1')).toBeNull()
+    expect(dialog!.textContent).not.toMatch(/Remote Control|Claude/)
+    await press(byId(`switch-row-${SPARE}-action`))
+    const signIn = useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)
+    expect(signIn).toMatchObject({ provider: 'codex', providerAccountId: SPARE })
+    expect(useHostAccountsStore.getState().waiting[0]).toMatchObject({ sessionId: 'tab-1', profileId: SPARE, mode: 'switch' })
+    expect(byId(`switch-row-${SPARE}-action`)?.textContent).toBe('Signing in')
   })
 
   // 2.1.3-beta.32 (lane L6, #565): Remove's question counts the accounts it

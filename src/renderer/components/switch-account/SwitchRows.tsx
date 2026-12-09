@@ -1,0 +1,87 @@
+// The parts of a Switch Account row the menu and the dialog share
+// (2.1.3-beta.33, nubbymong/aicc_planning#550, the approved mockup v3): the
+// account's dot, its name (cut with an ellipsis) and role, its share as a
+// pill in its band, and the hours to its reset as one number.
+import React from 'react'
+import { resolveIdentityColor } from '../../../shared/identity-colors'
+import { useResolvedTheme } from '../../hooks/useThemeController'
+import { HOURS_UNIT, IN_USE, NO_FIGURE, NOT_IN_USE, sharePill } from '../accounts/words'
+import type { SwitchBand, SwitchGroupId, SwitchRow } from './model'
+
+/** Each band's colour (the app's palette, as the usage dots draw it). */
+const BAND_COLOUR: Readonly<Record<SwitchBand, string>> = {
+  green: 'var(--color-green)',
+  amber: 'var(--color-yellow)',
+  red: 'var(--color-red)',
+  none: 'var(--text-muted)',
+}
+
+export const GROUP_WORDS: Readonly<Record<SwitchGroupId, string>> = { free: NOT_IN_USE, used: IN_USE }
+
+/** The account's colour, as its card draws it. */
+export function useRowColour(): (row: Pick<SwitchRow, 'colourKey'>) => string {
+  const theme = useResolvedTheme()
+  return (row) => resolveIdentityColor(row.colourKey, theme)
+}
+
+/** The tick on the account the tab runs on (hidden on every other row, so
+ *  the names line up). */
+export function RowTick({ on, colour }: { on: boolean; colour: string }) {
+  return (
+    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden
+      className="shrink-0 transition-opacity duration-150 motion-reduce:transition-none"
+      style={{ opacity: on ? 1 : 0, color: `color-mix(in srgb, ${colour} 78%, white)` }} data-tick={on ? 'on' : 'off'}>
+      <path d="M2.5 6.2l2.3 2.3 4.7-5" />
+    </svg>
+  )
+}
+
+export function RowDot({ colour }: { colour: string }) {
+  return <span aria-hidden className="shrink-0 rounded-full" style={{ width: 7, height: 7, background: colour }} />
+}
+
+/** The name, cut with an ellipsis, and its role beside it. */
+export function RowName({ row, strong }: { row: Pick<SwitchRow, 'name' | 'role'>; strong?: boolean }) {
+  return (
+    <span className="min-w-0 flex-1 flex items-baseline gap-1.5 overflow-hidden whitespace-nowrap" title={row.name}>
+      <span className="min-w-0 truncate text-xs font-semibold leading-[18px]" style={{ color: strong ? 'var(--text-primary)' : 'var(--text-secondary)' }} data-testid="switch-row-name">{row.name}</span>
+      {row.role && <span className="shrink-0 text-[10.5px] leading-4" style={{ color: 'var(--text-muted)' }} data-testid="switch-row-role">{row.role}</span>}
+    </span>
+  )
+}
+
+/** The share as a pill in its band: "20%", "~20%", or a dash with none. */
+export function SharePill({ row, testId }: { row: Pick<SwitchRow, 'used' | 'approx' | 'band' | 'usedTitle'>; testId?: string }) {
+  const c = BAND_COLOUR[row.band]
+  return (
+    <span
+      className="shrink-0 inline-flex items-center justify-center rounded-full text-[10px] font-semibold tabular-nums"
+      style={{ width: 48, height: 18, color: row.band === 'none' ? c : `color-mix(in srgb, ${c} 72%, #fff)`, background: `color-mix(in srgb, ${c} 16%, transparent)` }}
+      title={row.usedTitle}
+      data-band={row.band}
+      data-testid={testId}
+    >
+      {row.used === null ? NO_FIGURE : sharePill(row.used, row.approx)}
+    </span>
+  )
+}
+
+/** The hours to the reset, one number, rounded up ("100h"), a dash with none. */
+export function ResetHours({ row, testId }: { row: Pick<SwitchRow, 'hours' | 'hoursTitle'>; testId?: string }) {
+  return (
+    <span className="shrink-0 text-right tabular-nums whitespace-nowrap leading-4" style={{ width: 40 }} title={row.hoursTitle || undefined} data-testid={testId}>
+      {row.hours === null
+        ? <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{NO_FIGURE}</span>
+        : <><span className="text-[15px] font-medium" style={{ color: 'var(--text-primary)' }}>{row.hours}</span><span className="ml-0.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>{HOURS_UNIT}</span></>}
+    </span>
+  )
+}
+
+/** A group's name over its rows (10 px, as the app's group headers). */
+export function GroupHead({ id, testId, inset }: { id: SwitchGroupId; testId?: string; inset: string }) {
+  return (
+    <div className={`text-[10px] leading-4 tracking-[0.06em] whitespace-nowrap py-1 ${inset}`} style={{ color: 'var(--text-muted)' }} data-testid={testId} id={testId}>
+      {GROUP_WORDS[id]}
+    </div>
+  )
+}
