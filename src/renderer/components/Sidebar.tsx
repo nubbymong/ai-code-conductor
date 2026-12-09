@@ -1434,7 +1434,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
 
       {/* ── Saved tab: the launcher ── */}
       {panelTab === 'saved' && (
-      <div id="saved-tabpanel" role="tabpanel" aria-labelledby="panel-tab-saved" className="flex flex-col flex-1 min-h-0" data-testid="saved-tab">
+      <div id="saved-tabpanel" role="tabpanel" aria-labelledby="panel-tab-saved" className="views flex flex-col flex-1 min-h-0" data-testid="saved-tab">
         {/* The scrolling launcher list — sections, groups, loose configs. */}
         <div ref={savedListRef} className="slist slist--saved flex-1 min-h-0 overflow-y-auto px-2 pb-2" data-testid="saved-list">
         {configs.length === 0 && !showNewSectionInput && (
@@ -1678,7 +1678,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           Start — launch-only, collapsible — leads the tab; the old
           always-below PinnedConfigsPanel is what it replaces. ── */}
       {panelTab === 'running' && (
-      <div id="running-tabpanel" role="tabpanel" aria-labelledby="panel-tab-running" className="flex flex-col flex-1 min-h-0" data-testid="running-tab">
+      <div id="running-tabpanel" role="tabpanel" aria-labelledby="panel-tab-running" className="views flex flex-col flex-1 min-h-0" data-testid="running-tab">
       <QuickStartPanel
         configs={configs}
         running={runningCounts}

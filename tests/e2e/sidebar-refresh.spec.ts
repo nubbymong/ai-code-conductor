@@ -41,8 +41,9 @@
  *   search, there because the list is longer than the panel (a live
  *   measure), with its matches and the rows that do not match stepped back;
  *   and the compact view, turned on from the sidebar's right-click menu, in
- *   Saved and in Running. Twelve more saved configs are seeded so Saved is
- *   longer than the panel.
+ *   Saved and in Running. Twenty more saved configs, in one group, are
+ *   seeded so Saved is longer than the panel and has a group over its loose
+ *   rows.
  *
  * Four Claude Code tabs are restored from a seeded session list, each on a
  * stand-in for the CLI first on the app's PATH (as window-motion.spec.ts
@@ -75,8 +76,9 @@ const TABS = [
   { id: 'sidebar-e2e-3', label: 'Docs', key: 'indigo', config: undefined, model: 'Opus 5.5', effort: 'max', email: 'team-research-shared-seat-04@example.com' },
   { id: 'sidebar-e2e-4', label: 'Build', key: 'lavender', config: undefined, model: 'Haiku 4.5', effort: 'low', email: 'dev@example.com' },
 ] as const
-/** Saved configs seeded beside the three pins (2.1.3-beta.33 lane SB). */
-const SAVED_EXTRA = 12
+/** Saved configs seeded beside the three pins, in one group (2.1.3-beta.33 lane SB). */
+const SAVED_EXTRA = 20
+const SAVED_GROUP = { id: 'grp-services', name: 'Services' }
 const SHOWN = TABS[0].id
 const LONG = TABS[1].id
 const ASKING = TABS[2].id
@@ -151,14 +153,16 @@ function seed(dataDir: string): void {
     { id: 'qs-docs', label: 'Docs site', identityColorKey: 'rose' },
     { id: 'qs-term', label: 'Terminal', identityColorKey: 'periwinkle', shellOnly: true },
   ].map((p) => ({ workingDirectory: work, color: '', sessionType: 'local', provider: 'claude', pinned: true, ...p }))
-  // 2.1.3-beta.33 lane SB: twelve more, not pinned, so Saved is longer than
-  // the panel and brings its search (stand-in names).
-  const KEYS = ['peach', 'teal', 'sky', 'green', 'yellow', 'flamingo']
+  // 2.1.3-beta.33 lane SB: twenty more, not pinned, in one group, so Saved
+  // is longer than the panel and brings its search, and its loose rows sit
+  // under the Ungrouped header (stand-in names).
+  const KEYS = ['mauve', 'violet', 'lavender', 'orchid', 'plum', 'indigo']
   const more = Array.from({ length: SAVED_EXTRA }, (_, i) => ({
     id: `sv-${i + 1}`, label: `Service ${String(i + 1).padStart(2, '0')}`, identityColorKey: KEYS[i % KEYS.length],
-    workingDirectory: work, color: '', sessionType: 'local', provider: 'claude',
+    workingDirectory: work, color: '', sessionType: 'local', provider: 'claude', groupId: SAVED_GROUP.id,
   }))
   fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify([...pins, ...more], null, 2))
+  fs.writeFileSync(path.join(config, 'config-groups.json'), JSON.stringify([SAVED_GROUP], null, 2))
   // The Allow Multi Spawn page: a start that finds saved configs shows it
   // once over the whole app (its boot gate; the first run of this spec met
   // it in front of the sidebar). Marked as offered, as
@@ -448,12 +452,14 @@ test.describe('The sidebar refresh, beside mockup v7 (planning #567)', () => {
     await page().locator('[data-testid="panel-tab-saved"]').click()
     const rows = side().getByTestId('config-row')
     await expect(rows).toHaveCount(3 + SAVED_EXTRA, { timeout: 10_000 })
-    // The one header style: 10px on 16px, the name as typed.
-    const head = side().getByTestId('ungrouped-configs-header').locator('.grp-name')
-    await expect(head).toHaveText('Ungrouped')
-    await expect(head).toHaveCSS('font-size', '10px')
-    await expect(head).toHaveCSS('line-height', '16px')
-    await expect(head).toHaveCSS('text-transform', 'none')
+    // The one header style, the owner's group's and Ungrouped's: 10px on
+    // 16px, the name as typed.
+    const names = side().locator('.grp-name')
+    await expect(names.filter({ hasText: SAVED_GROUP.name })).toHaveCount(1)
+    await expect(side().getByTestId('ungrouped-configs-header').locator('.grp-name')).toHaveText('Ungrouped')
+    const heads = await names.evaluateAll((els) => els.map((el) => { const cs = getComputedStyle(el); return { text: el.textContent, size: cs.fontSize, line: cs.lineHeight, case: cs.textTransform } }))
+    expect(heads.length, JSON.stringify(heads)).toBeGreaterThanOrEqual(2)
+    for (const h of heads) expect({ size: h.size, line: h.line, case: h.case }, JSON.stringify(h)).toEqual({ size: '10px', line: '16px', case: 'none' })
     // A row is one line; App Dev runs twice, so its pill counts two.
     const app = side().locator('[data-config-id="qs-app"]')
     await expect(app).toHaveAttribute('data-state', 'running')
@@ -461,8 +467,9 @@ test.describe('The sidebar refresh, beside mockup v7 (planning #567)', () => {
     expect(Math.round((await rows.first().boundingBox())!.height)).toBe(32)
     // Ask is its name, no subtitle (review finding 11).
     const ask = side().locator('[data-ux-id="sidebar-ask-pill"]')
-    await expect(ask).toHaveText('Ask Conductor')
+    await expect(ask.locator('[data-ux-id="sidebar-ask-name"]')).toHaveText('Ask Conductor')
     await expect(ask).toHaveClass(/\bfcard\b/)
+    expect(await ask.textContent()).not.toContain('--')
     await page().mouse.move(900, 400)
     await page().waitForTimeout(600)
     record('saved', {

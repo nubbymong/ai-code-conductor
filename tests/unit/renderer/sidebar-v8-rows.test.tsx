@@ -97,6 +97,17 @@ describe('one drawing for one entry, in Saved and in Quick Start', () => {
     expect(container.querySelector('.cap-logo')!.getAttribute('data-conn')).toBe('ssh')
   })
 
+  it('a reason\'s last words are outside the part that gives way as the row narrows: Claude Code off keeps off', () => {
+    settings.claudeEnabled = false
+    try {
+      act(() => root.render(React.createElement(ConfigRow as any, { config: cfg('a'), onLaunch: noop, onContextMenu: noop })))
+      const why = container.querySelector('[data-testid="config-row-provider-off"]') as HTMLElement
+      expect(why.textContent).toBe('Claude Code off')
+      expect(why.querySelector('.q2-why-w')!.textContent).toBe('Claude Code ')
+      expect([...why.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent)).toEqual(['off'])
+    } finally { delete settings.claudeEnabled }
+  })
+
   it('the row is the button for the keys too: Enter and Space start it; a key on More is More\'s', () => {
     const onLaunch = vi.fn(); const onContextMenu = vi.fn()
     act(() => root.render(React.createElement(ConfigRow as any, { config: cfg('a'), onLaunch, onContextMenu })))
@@ -161,24 +172,45 @@ describe('the order the panel gives way as it narrows, 420px to 200px (mockup v8
     .map((m) => ({ px: Number(m[1]), body: m[2] }))
     .sort((a, b) => b.px - a.px)
 
-  it('a row: the name takes the ellipsis first; then SSH Persistent drops its word (236px); then plain SSH (180px); the machine\'s name is last', () => {
+  it('a row: the name takes the ellipsis first; a reason keeps its last words (300px); SSH Persistent drops its word (236px); then plain SSH, a running row\'s connection and an off row\'s pill go (180px); the machine\'s name is last', () => {
     const name = CSS.slice(CSS.indexOf('\n.q2-name {'), CSS.indexOf('}', CSS.indexOf('\n.q2-name {')))
     expect(name).toContain('flex: 0 10000000 auto')
     expect(name).toContain('text-overflow: ellipsis')
     const mach = CSS.slice(CSS.indexOf('\n.q2-mach {'), CSS.indexOf('}', CSS.indexOf('\n.q2-mach {')))
     expect(mach).toContain('flex: 0 1 auto')
     const steps = thresholds('q2row')
-    expect(steps.map((s) => s.px)).toEqual([236, 180])
-    expect(steps[0].body).toContain('.cap-logo[data-conn="pssh"] .conn-w { display: none; }')
-    expect(steps[0].body).not.toContain('data-conn="ssh"')
-    expect(steps[1].body).toContain('.cap-logo[data-conn="ssh"] .conn-w { display: none; }')
+    expect(steps.map((s) => s.px)).toEqual([300, 236, 180])
+    expect(steps[0].body).toContain('.q2-why .q2-why-w { display: none; }')
+    expect(steps[1].body).toContain('.q2-pill .cap-logo[data-conn="pssh"] .conn-w { display: none; }')
+    expect(steps[1].body).not.toContain('data-conn="ssh"')
+    expect(steps[2].body).toContain('.q2-pill .cap-logo[data-conn="ssh"] { display: none; }')
+    expect(steps[2].body).toContain('.q2-row[data-state="running"] .q2-pill .cap-logo { display: none; }')
+    for (const s of steps) expect(s.body, `${s.px}px`).not.toContain('q2-mach')
   })
 
-  it('the control row: with the search there and under 300px, New and Select give way to their icons; the switch\'s icons go under 12rem', () => {
+  it('at the panel\'s narrowest (its views under 232px) a row closes up, so the machine\'s name keeps its room', () => {
+    const views = thresholds('views')
+    expect(views.map((s) => s.px)).toEqual([232])
+    expect(views[0].body).toContain('.q2-row { padding: 0 8px; gap: 5px; }')
+    expect(views[0].body).toContain('.q2-name { min-width: 38px; }')
+    expect(CSS).toContain('\n.views { container: views / inline-size; }')
+  })
+
+  it('the control row: with the search there and under 300px, New and Select give way to their icons; under 196px New is its icon anyway; the switch\'s icons go under 12rem', () => {
     const top = thresholds('topbar')
-    expect(top.map((s) => s.px)).toEqual([300])
+    expect(top.map((s) => s.px)).toEqual([300, 196])
     expect(top[0].body).toContain('.side[data-search] .t-bar :is(.t-new-w, .t-btn--select:not([data-n]) .t-sel-w) { max-width: 0;')
+    expect(top[1].body).toContain('.t-bar .t-new-w { max-width: 0;')
+    expect(top[1].body).not.toContain('data-search')
     expect(CSS).toContain('@container panel-tabs (width < 12rem) {')
+  })
+
+  it('the foot: a tip is never cut, three lines under 250px, four and no bulb under 200px', () => {
+    const dock = thresholds('dock')
+    expect(dock.map((s) => s.px)).toEqual([250, 200])
+    expect(dock[0].body).toContain('-webkit-line-clamp: 3;')
+    expect(dock[1].body).toContain('-webkit-line-clamp: 4;')
+    expect(dock[1].body).toContain('.tip-ico { display: none; }')
   })
 
   it('the compact card: its bar\'s track shortens (244px), then goes and keeps its figure (188px)', () => {

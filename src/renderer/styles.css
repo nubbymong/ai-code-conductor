@@ -1125,6 +1125,11 @@ button.cap-part:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(-
   .side[data-search] .t-bar .t-btn--select[data-n] { padding: 0 9px 0 7px; }
   .side[data-search] .t-bar :is(.t-new-w, .t-btn--select:not([data-n]) .t-sel-w) { max-width: 0; margin-left: -5px; opacity: 0; }
 }
+/* At the panel's narrowest, New is its icon even with no search there. */
+@container topbar (width < 196px) {
+  .t-bar .t-new-w { max-width: 0; margin-left: -5px; opacity: 0; }
+  .t-bar .t-btn--new { padding: 0 6px; }
+}
 /* The names that match, under the field: the colour, the name with the typed
    part in bold, the machine (v8 .t-sug). */
 .t-sug { position: absolute; left: 8px; right: 8px; top: calc(100% - 3px); z-index: 30; display: flex; flex-direction: column; gap: 1px; padding: 4px; border-radius: 9px; border: 1px solid var(--border-strong); background: var(--surface-overlay); box-shadow: 0 16px 28px -10px rgba(0,0,0,.6), 0 4px 10px -4px rgba(0,0,0,.4), var(--highlight-inset); opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(-4px); transition: opacity var(--m) var(--m-ease), transform var(--m) var(--m-ease), visibility 0s linear var(--m); }
@@ -1330,16 +1335,31 @@ button.grp-tw:hover { color: var(--text-primary); }
 .q2-more:hover { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 20%, var(--card-surface-hover)); }
 .q2-row .cd-drop { left: 6px; right: 6px; }
 /* What a row gives up as the panel narrows, in this order: the name takes
-   the ellipsis; SSH Persistent keeps its link and drops its word; at the
-   narrowest plain SSH drops its word too. The machine's name is on the row at
-   every width the panel has; it is the last to shorten. */
+   the ellipsis; a reason keeps its last words (Codex off reads off); SSH
+   Persistent keeps its link and drops its word; at the narrowest plain SSH's
+   part goes, as does a running row's connection (its count stays) and an off
+   row's pill. The machine's name is on the row at every width the panel has;
+   it is the last to shorten. */
+@container q2row (width < 300px) {
+  .q2-why .q2-why-w { display: none; }
+}
 @container q2row (width < 236px) {
   .q2-pill .cap-logo[data-conn="pssh"] .conn-w { display: none; }
 }
 @container q2row (width < 180px) {
-  .q2-pill .cap-logo[data-conn="ssh"] .conn-w { display: none; }
-  .q2-row { gap: 5px; }
-  .q2-why .q2-why-w { display: none; }
+  .q2-pill .cap-logo[data-conn="ssh"] { display: none; }
+  .q2-row[data-state="running"] .q2-pill .cap-logo { display: none; }
+  .q2-row:is([data-conn="ssh"], [data-off]):not([data-state="running"]) .q2-pill { display: none; }
+}
+/* At the panel's narrowest a row closes up, so the machine's name keeps its
+   room (the two views' panels: Sidebar.tsx .views). */
+.views { container: views / inline-size; }
+@container views (width < 232px) {
+  .q2-row { padding: 0 8px; gap: 5px; }
+  .q2-name { min-width: 38px; }
+  .q2-pill .cap-logo { padding: 0 5px; }
+  .q2-row[data-off] .q2-why { padding: 0 4px; }
+  .q2-row[data-off]:not([data-conn="local"]) .q2-name { min-width: 36px; }
 }
 @media (prefers-contrast: more) {
   .q2-row { border-color: var(--border-strong); }
@@ -1392,6 +1412,10 @@ button.grp-tw:hover { color: var(--text-primary); }
    the panel opens at and narrower. */
 @container dock (width < 250px) {
   .tip-t { -webkit-line-clamp: 3; }
+}
+@container dock (width < 200px) {
+  .tip-t { -webkit-line-clamp: 4; }
+  .tip-ico { display: none; }
 }
 .side[data-density="compact"] .dock { gap: 3px; padding: 6px 8px; }
 .side[data-density="compact"] .fcard { padding: 3px 8px 3px 9px; border-radius: 8px; }

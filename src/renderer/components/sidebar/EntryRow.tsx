@@ -120,6 +120,12 @@ export default function EntryRow(p: EntryRowProps) {
         : undefined
   const connTestId = p.conn === 'pssh' ? 'ssh-persistent-badge' : p.conn === 'ssh' ? 'ssh-badge' : p.conn === 'box' ? 'ssh-container-badge' : undefined
   const pillSay = [connTitle, running ? runningCountLabel(p.runningCount) : undefined].filter(Boolean).join(', ')
+  // The reason's last words stay as the row narrows (styles.css .q2-why-w):
+  // "Claude Code off" reads "off", and one not set up "not set up".
+  const tag = p.blockedTag ?? ''
+  const tail = /(?:^|\s)((?:not set up|off))$/.exec(tag)
+  const tagLead = tail ? tag.slice(0, tag.length - tail[1].length) : ''
+  const tagTail = tail ? tail[1] : tag
 
   return (
     <div
@@ -213,7 +219,7 @@ export default function EntryRow(p: EntryRowProps) {
       <span className="q2-name">{config.label}</span>
       {off && (
         <span className="q2-why" data-why="off" title={p.blockedReason} data-testid={ids.why}>
-          <span className="q2-why-w">{p.blockedTag}</span>
+          <span className="q2-why-w">{tagLead}</span>{tagTail}
         </span>
       )}
       <span className="q2-end">
