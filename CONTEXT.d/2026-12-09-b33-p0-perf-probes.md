@@ -20,8 +20,9 @@ Nothing was run against the app here: the matrix runs on the VM, after this land
   arithmetic): Services pushes a minute and KB a push, status-line updates a second, terminal data
   calls and KB per session a second against main's PTY chunks, React commits and fibers a second
   (a stand-in for the React DevTools hook, put in with one page reload before Resume),
-  Performance.getMetrics deltas, main's `.claude.json` reads, the identity poll and the Services
-  publish in the main CPU profile (a new `identity-poll` row in `service-map.json`), renderer and
+  Performance.getMetrics deltas, main's `.claude.json` reads, account identity, the identity poll
+  alone and the Services publish in the main CPU profile (a new `identity` row in
+  `service-map.json`), renderer and
   GPU CPU focused and unfocused with frames in 5 s (contentTracing), and cold starts: process start
   to window shown and the processes (reg.exe) the app starts in its first 20 s
   (`watch-starts.ps1`).
@@ -36,13 +37,41 @@ Nothing was run against the app here: the matrix runs on the VM, after this land
 
 - The knobs went into `fake-claude.js`, the CLI the harness actually launches (claude.cmd in the
   staging NPM_BIN), not into the helper's Rust test CLI, which the harness never starts.
-- The B1 report's "Accounts" row loses the identity recheck to the new `identity-poll` row.
+- The B1 report's "Accounts" row loses the identity recheck to the new `identity` row.
 - `functionTimes` counts a name the bundle renamed with a `$N` suffix as the name.
+
+### Review round (one independent review, every finding fixed)
+
+- The focused window's frames were traced with the page unfocused, and its settle ran unfocused:
+  the focus emulation lived in the window's own CDP session and ended with it. Now
+  `cdp-sample.cjs holdFocus` keeps a session of its own with the emulation on, and
+  `run-matrix.cjs runPhase` holds it from before the focus change through the settle, the window
+  and the frame trace. The window's own session never touches the emulation (it is the page's: a
+  session that switched it off would end the hold). The page's focus and motion mark are recorded
+  as each frame trace starts and ends, and the hold's outcome goes in the window record.
+- Every CLI on a profile rewrote that profile's `.claude.json` on its own timer, so the file
+  changed once a period per session. Now the first CLI in each period of the clock writes it and
+  the rest leave it (the file's modification time is set to the write's start, so one CLI with a
+  late timer and a slow write still lands in the next period).
+- The report shows the page's focus and motion mark for every window, not only the focus windows
+  (on the VM the ordinary windows run with the page unfocused), and a before and after whose page
+  focus differed are flagged.
+- The `identity-poll` row is renamed `identity`: it holds every `.claude.json` read and parse from
+  any caller, plus the poll's recheck. The poll alone is `recheckSessionIdentityAsync`'s inclusive
+  time, a figure of its own.
+- A React fiber walk that threw voids that window's fiber figures, and the count is shown.
+- A cold start checks, before its first attach to main's inspector, that the launch record is this
+  start's and that its process holds the inspector port (`lib/guard.cjs checkStartingApp`).
 
 ### Open points
 
 - The page reload before Resume (for the React hook) is not yet watched on the VM; a run records
   when the Resume prompt does not come back.
+- The focus hold rests on Chromium keeping the emulation while the session that set it is open,
+  and on other sessions that never set it leaving it alone. This is not yet watched on the VM; the
+  per-window focus table shows whether it held.
+- The cold start's check before the first attach runs two PowerShell queries. A window that shows
+  inside that time has no last hidden poll, so its time to window shown has no poll resolution.
 - Not built: a first-of-the-day cold start, a start under `--inspect-brk`, and the close-20-tabs
   step.
 - The probes cost something (one more listener per counted stream, a JSON copy of each Services
