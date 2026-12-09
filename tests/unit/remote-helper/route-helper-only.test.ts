@@ -49,7 +49,8 @@ const REASONS: Array<[keyof typeof ROUTE_WHY, Partial<RouteInput>]> = [
   ['notAdded', { machine: undefined }],
   ['notChecked', { machine: { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } } }],
   ['noHelper', { bundledSha256: () => null }],
-  ['oldHelper', { machine: { ...MACHINE, helper: { ...MACHINE.helper, sha256: 'b'.repeat(64) } } }],
+  // 2.1.3-beta.32 (lane L15; planning #566): a reason only once the app's own update failed.
+  ['oldHelper', { machine: { ...MACHINE, helper: { ...MACHINE.helper, sha256: 'b'.repeat(64) } }, otherHelperFailed: true }],
   ['configUnderTmux', { ssh: PERSISTENT, standing: { ...NEW, configUnderTmux: true } }],
   // planning #489: logind on, or not read, is no reason any more (below); a record no Check of this build wrote is.
   ['cleanUpUnknown', { ssh: PERSISTENT, standing: NEW, machine: { ...MACHINE, logind: undefined } }],

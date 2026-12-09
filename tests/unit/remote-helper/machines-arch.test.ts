@@ -420,14 +420,15 @@ describe('Check, the cards and the routing use the entry of the machine\'s own a
     const f = store.value as { machines: RemoteMachineRecord[] }
     f.machines[0].helper = { ...f.machines[0].helper, sha256: X64_SHA }
     const [held] = m.list()
-    expect(route(held, both)).toEqual({ via: 'today', why: ROUTE_WHY.oldHelper })
+    // 2.1.3-beta.32 (lane L15; planning #566): the tab's start updates it (route otherHelper), with no Check pressed.
+    expect(route(held, both)).toEqual({ via: 'helper', machine: held, kind: 'away', otherHelper: true })
     expect(m.views(both)[0]).toMatchObject({ checked: false, lastCheck: { ok: false, detail: REMOTE_OTHER_HELPER } })
   })
 
   it('an x86_64 machine is compared with the x86-64 entry only', () => {
     const rec = { did: 'a'.repeat(32), host: 'arm.lan', port: 22, user: 'dev', label: 'x', addedAt: 1, os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/usr/bin/claude', path: '/usr/bin', lang: null, helper: { path: X64.path, version: '0.1.0', sha256: X64_SHA, folder: X64.folder }, check: { at: 1, ok: true } }
     expect(route(rec, bundledFor([X64, ARM]))).toEqual({ via: 'helper', machine: rec, kind: 'away' })
-    expect(route({ ...rec, helper: { ...rec.helper, sha256: ARM_SHA } }, bundledFor([X64, ARM]))).toEqual({ via: 'today', why: ROUTE_WHY.oldHelper })
+    expect(route({ ...rec, helper: { ...rec.helper, sha256: ARM_SHA } }, bundledFor([X64, ARM]))).toMatchObject({ via: 'helper', otherHelper: true })
     // A build with no helper for that architecture sends the tab the usual way.
     expect(route(rec, bundledFor([ARM]))).toEqual({ via: 'today', why: ROUTE_WHY.noHelper })
   })

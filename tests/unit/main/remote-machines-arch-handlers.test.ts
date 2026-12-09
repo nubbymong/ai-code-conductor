@@ -184,7 +184,8 @@ describe('a Mac Intel record is compared with its own row\'s entry, never the Li
     const [own] = machinesOf(sha(MAC))
     expect(route(own, bundledSha256)).toEqual({ via: 'helper', machine: own, kind: 'away' })
     const [linux] = machinesOf(sha(X64))
-    expect(route(linux, bundledSha256)).toEqual({ via: 'today', why: ROUTE_WHY.oldHelper })
+    // 2.1.3-beta.32 (lane L15; planning #566): another helper there is updated by the tab's start, not the usual path.
+    expect(route(linux, bundledSha256)).toEqual({ via: 'helper', machine: linux, kind: 'away', otherHelper: true })
   })
 
   it('a build with no Mac Intel file routes it as no helper, never as another helper or through the Linux x86-64 one', () => {

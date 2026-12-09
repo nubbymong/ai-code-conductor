@@ -33,7 +33,9 @@ import { markKeptByHelper, noteHelperHold } from '../utils/keptByHelper'
 import { noteStartCarried } from '../stores/hostAccountsStore'
 import { remoteSpawnAccount } from '../utils/hostProviderAccounts'
 import { listenForSpawnEnd, reportSpawnEnd } from '../utils/spawnEndNotice'
-import { forgetLostExit, listenForLostTerminals, takeLostExit, takeLostTerminalNote } from '../utils/heldTerminalLost'
+import { forgetLostExit, listenForLostTerminals, takeLostExit } from '../utils/heldTerminalLost'
+import { listenForHelperUpdates } from '../utils/helperUpdate'
+import { heldBackStyle, linkAtStart, useTabLinkStore } from '../stores/tabLinkStore'
 import { carryNote, terminalNoteLine } from '../utils/launchNote'
 import { signInBannerText, signInTabStartsClaude } from '../utils/signInBanner'
 import { sessionProviderAccount } from '../utils/accountChip'
@@ -173,9 +175,12 @@ interface Props {
  * own Restart of that terminal, the start its first loss had: a partner's
  * alone, a session's leaving a partner that runs running. No More menu, as
  * the approved mockup draws it (review MINOR, fix round 1): the words of the
- * loss are the line the terminal writes.
+ * loss are the line the terminal writes. Lane L15, second review round
+ * (planning #565): the toast is a state and one word of action, and the
+ * sentence of the loss (`sentence`, utils/heldTerminalLost.ts
+ * LOST_AGAIN_NOTES) is its hover.
  */
-function raiseDisconnected(ptyId: string): void {
+function raiseDisconnected(ptyId: string, sentence: string): void {
   const partnerOf = parentOfPartnerPtyId(ptyId)
   const tabId = partnerOf ?? ptyId
   const tab = useSessionStore.getState().getSession(tabId)
@@ -188,6 +193,7 @@ function raiseDisconnected(ptyId: string): void {
   }
   usePasteHintStore.getState().notify(tabId, {
     text: TOAST_WORDS.disconnected,
+    title: sentence,
     tone: 'error',
     icon: 'off',
     ms: null,
@@ -237,6 +243,21 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   const attentionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const attentionAckedRef = useRef(false)
   const [isScrolledUp, setIsScrolledUp] = useState(false)
+  // 2.1.3-beta.32 (lane L15): this terminal's link while it is not live (re-attaching, restarting, off).
+  const link = useTabLinkStore((s) => s.links[sessionId])
+  const reducedMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  useEffect(() => {
+    // Its first output after it starts again is the attach: the screen fades back.
+    if (link !== 'attaching' && link !== 'restarting') return
+    const onData = window.electronAPI?.pty?.onData
+    if (typeof onData !== 'function') return
+    let off: (() => void) | undefined = onData(sessionId, () => {
+      off?.()
+      off = undefined
+      useTabLinkStore.getState().set(sessionId, null)
+    })
+    return () => { off?.() }
+  }, [link, sessionId])
   const isScrolledUpRef = useRef(false)
   /** Main refused this view's launch because its provider is off: an SSH
    *  tab then shows the reason in its terminal, not a "Connecting..." card
@@ -650,6 +671,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     // be attached again (each starts again on its own, utils/heldTerminalLost.ts),
     // set up by the first view, before any held terminal exists.
     listenForLostTerminals()
+    // 2.1.3-beta.32 (lane L15; planning #566): and the one for main's word on
+    // a tab's session helper update (utils/helperUpdate.ts).
+    listenForHelperUpdates()
 
     let term: Terminal | null = null
     let fitAddon: FitAddon | null = null
@@ -1207,10 +1231,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         }
 
         if (!hasSpawned(sessionId) && !adoptedStartEnded) {
-          // aicc_planning#473: a terminal that started again on its own after
-          // its held terminal was lost says so once, above the terminal, when
-          // this start has started a process (below).
-          const restartedNote = takeLostTerminalNote(sessionId)
           // aicc_planning#423: shown and starting now (or asking which account
           // first): a session an update kept for this tab waits from here
           // within main's time limit.
@@ -1482,6 +1502,14 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             // session record of its own), which the session helper may carry.
             // The app's own sign-in and install or update tabs are not.
             const plainTerminal = shellOnly === true && !ssh && !session?.needsLogin && !session?.transient
+            // 2.1.3-beta.32 (lane L15 review, MAJOR; the approved "Notices and
+            // dialogs" mockup v1, its re-attaching): a start that attaches to
+            // a kept session (a tab the session helper keeps, restored after
+            // an app update or a quit, or one reconnecting) holds its last
+            // screen back, saying nothing, until its first output; a Restart
+            // the app runs itself stays Restarting (stores/tabLinkStore.ts).
+            const reattaches = !!ssh && !shellOnly && (session?.remoteVia === 'helper' || sshWithReconnect?.reconnect === true)
+            useTabLinkStore.getState().set(sessionId, linkAtStart(useTabLinkStore.getState().links[sessionId], reattaches))
             exitHold.begin()
             window.electronAPI.pty
               .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), ...(localAccountSignIn ? { localAccountSignIn } : {}), elevated, terminalOptions, configId, configLabel, useResumePicker, ...(freshConversation ? { freshConversation: true } : {}), legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, isAsk: session?.kind === 'ask', ...account })
@@ -1515,20 +1543,25 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                   if (nothingStarted) endSpawnElsewhere(spawnToken, `\r\n\x1b[90m${endText}\x1b[0m`)
                   return
                 }
+                // Lane L15: a start that started nothing attaches to nothing;
+                // its screen is not held back for an output that never comes.
+                if (nothingStarted) useTabLinkStore.getState().set(sessionId, null)
                 // P3.6 (row 22): a respawn on another account (a Switch
                 // account) whose conversation did not come along whole says
                 // so once: main's reason, and what the launch did
                 // (utils/launchNote). Outside the terminal, never in it (VM
                 // finding V1): on Windows a new PTY's first frame (ConPTY's)
                 // clears the screen, which erased a line written there.
-                // aicc_planning#473: the same for the note of a terminal that
-                // started again on its own after its held terminal was lost,
-                // once this start has started a process. Lane L19 recheck
-                // MINOR 2 (planning #553): in the tab's toast, no longer a
-                // bar above the terminal that moved it (sayStartNote).
-                let startNote = !nothingStarted && restartedNote ? terminalNoteLine(restartedNote) : ''
+                // Lane L19 recheck MINOR 2 (planning #553): in the tab's
+                // toast, no longer a bar above the terminal that moved it
+                // (sayStartNote). A terminal the app started again after the
+                // session helper lost it says nothing here (lane L15, second
+                // review round; the owner's rule of planning #565, and the
+                // approved mockup: until it has re-attached nothing is said,
+                // and its Restart reads Restarting): only one lost again
+                // within a minute speaks, as Disconnected (raiseDisconnected).
                 const carried = !nothingStarted && result && typeof result === 'object' && 'carry' in result ? result.carry : undefined
-                if (carried) startNote = terminalNoteLine(carryNote(carried, launchAccountName(account.providerAccountId)))
+                const startNote = carried ? terminalNoteLine(carryNote(carried, launchAccountName(account.providerAccountId))) : ''
                 // aicc_planning #544 part 2 (S34): a start that left the
                 // session's saved extra CLI arguments out says so once, in the
                 // same place, in main's words (the lead and the rule's own
@@ -1585,6 +1618,12 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 if (disposed) { endSpawnElsewhere(spawnToken, line); return }
                 console.error('[TerminalView] pty.spawn failed', err)
                 hiddenOutput?.flush()
+                // Lane L15, second review round (MINOR): this start's link was
+                // set before the spawn (attaching, or restarting after the
+                // app's own Restart), and only an output or a start that
+                // started nothing clears it; none comes of a spawn that threw,
+                // so the failure line would sit in a held-back screen.
+                useTabLinkStore.getState().set(sessionId, null)
                 writeAppLine(line)
                 markNeverStarted()
                 // No PTY came of this spawn: an exit held meanwhile ends the
@@ -2107,18 +2146,20 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         if (!exitHold.exit(exitCode)) return
         // Starting again on its own: no line (its new view shows a note), and
         // the spawn tracker stays for that Restart's own kill.
-        if (lost?.restarting) { markExited(null, true); return }
-        // aicc_planning#479: lost again within a minute, so nothing starts:
-        // the note above the terminal said it was started again, so it goes.
+        // Lane L15 review (MAJOR; the mockup's Restarting): the app starts it
+        // again itself, so its screen is held back further until the new
+        // start's first output (stores/tabLinkStore.ts linkAtStart keeps it).
+        if (lost?.restarting) { useTabLinkStore.getState().set(sessionId, 'restarting'); markExited(null, true); return }
+        // aicc_planning#479: lost again within a minute, so nothing starts.
         // planning #553 (2.1.3-beta.32, lane L19): the tab's toast says
         // Disconnected, with Reconnect (the tab's own Restart of this
         // terminal, as the start after its first loss was), until a Restart
         // of the tab resolves it; its Copy line is the words the terminal's
         // last line says.
         if (lost && !disposed) {
-          // The start note that said it was started again is over.
+          // The start notes of the run that ended are over.
           usePasteHintStore.getState().resolve(parentOfPartnerPtyId(sessionId) ?? sessionId, startNoteOrigin(sessionId))
-          raiseDisconnected(sessionId)
+          raiseDisconnected(sessionId, lost.note)
         }
         markExited(lost ? lost.line : processExitLine(exitCode))
       })
@@ -2431,7 +2472,12 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       <div
         ref={xtermContainerRef}
         className="flex-1 overflow-hidden"
+        data-link={link ?? 'live'}
         style={{
+          // 2.1.3-beta.32 (lane L15; the approved "Notices and dialogs"
+          // mockup v1): the screen held back while the tab re-attaches or
+          // restarts, faded back in on attach; no pulse (stores/tabLinkStore.ts).
+          ...heldBackStyle(link, reducedMotion),
           minHeight: 0,
           padding: '8px 10px 8px 18px',
           // content-box: FitAddon reads getComputedStyle(container).height,

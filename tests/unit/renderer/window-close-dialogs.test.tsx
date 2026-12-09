@@ -181,11 +181,11 @@ describe('the window-close layer', () => {
     expect(found).toEqual([])
   })
 
-  it('App: the Closing overlay is on it, and the close dialogs come after the covering surfaces, CloseDialog last', () => {
+  it('App: the Closing overlay is on it, and the close dialogs come after the covering surfaces, KeepRunningDialog (lane L15, in place of CloseDialog) last', () => {
     const app = src('src/renderer/App.tsx')
     expect(app).toMatch(/\{isClosing && \(\s*<DialogOverlay position="absolute" z=\{WINDOW_CLOSE_Z\}/)
     const sshAt = app.indexOf('<SshCloseDialog />')
-    const closeAt = app.indexOf('<CloseDialog')
+    const closeAt = app.indexOf('<KeepRunningDialog')
     for (const surface of ['<OnboardingHarness', '<HelloCodexHost']) {
       expect(app.indexOf(surface), `${surface} is rendered before the close dialogs`).toBeLessThan(sshAt)
     }

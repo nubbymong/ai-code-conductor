@@ -921,6 +921,8 @@ export interface ElectronAPI {
       onAccountsChanged: (cb: (m: import('../../shared/host-accounts').HostMachineAccounts) => void) => () => void
       /** A helper tab's account notice: it started nothing for its account, or a sign-in tab ended. */
       onAccountNotice: (cb: (n: import('../../shared/host-accounts').HostAccountNotice) => void) => () => void
+      /** 2.1.3-beta.32 (lane L15; planning #566): a tab's session helper update (Updating helper; done, so the tab starts again; failed). */
+      onHelperUpdate: (cb: (n: import('../../shared/helper-update').HelperUpdateNotice) => void) => () => void
       /** Round 2 (R1): Adopt, the user's own choice: folders that read as another install's, for this computer's accounts, made this computer's again. */
       accountsAdopt: (req: import('../../shared/host-accounts').HostAdoptRequest) => Promise<import('../../shared/host-accounts').HostAdoptResult>
       /** 2.1.3-beta.26 (planning #487): a key passphrase or a password the session helper's ssh asks the user for. */

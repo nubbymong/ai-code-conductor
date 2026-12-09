@@ -82,7 +82,20 @@ describe('Machines preload bridge', () => {
     // 2.1.3-beta.26 (planning #487): the sign-in dialog's question (a push) and its answer.
     // planning #498: a restart of a tab's CLI on its machine (asked).
     // 2.1.3-beta.32 (plan D38, D39, lane L0): Connect and rename (asked).
-    expect(Object.keys(api.machines.remote).sort()).toEqual(['accountSignOut', 'accounts', 'accountsAdopt', 'add', 'check', 'connect', 'endSession', 'endTab', 'onAccountNotice', 'onAccountsChanged', 'onSignInAsk', 'prepare', 'remove', 'rename', 'restartProgram', 'sessions', 'signInAnswer', 'state'])
+    // 2.1.3-beta.32 (lane L15; planning #566): a tab's helper update (a push).
+    expect(Object.keys(api.machines.remote).sort()).toEqual(['accountSignOut', 'accounts', 'accountsAdopt', 'add', 'check', 'connect', 'endSession', 'endTab', 'onAccountNotice', 'onAccountsChanged', 'onHelperUpdate', 'onSignInAsk', 'prepare', 'remove', 'rename', 'restartProgram', 'sessions', 'signInAnswer', 'state'])
+  })
+
+  it('2.1.3-beta.32 (lane L15; planning #566): a tab helper update listens on its own channel, and only a notice that reads is handed on', () => {
+    const cb = vi.fn()
+    api.machines.remote.onHelperUpdate(cb)
+    const call = el.ipcRenderer.on.mock.calls.find((c: unknown[]) => c[0] === IPC.REMOTE_HELPER_UPDATE)
+    expect(call).toBeDefined()
+    const handler = call![1] as (e: unknown, d: unknown) => void
+    handler({}, { sessionId: 't', state: 'updated' })
+    handler({}, { sessionId: 't', state: 'not-a-state' })
+    handler({}, 'x')
+    expect(cb.mock.calls).toEqual([[{ sessionId: 't', state: 'updated' }]])
   })
 
   it('2.1.3-beta.26 (planning #487): the sign-in question listens on its own channel, and the answer goes to its own with what it is given', async () => {

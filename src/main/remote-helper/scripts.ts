@@ -1105,8 +1105,11 @@ const SPECS = {
    *  the answer (SWEEP_EARLIER_HELPERS; per folder from 2.1.3-beta.24), then
    *  every session folder whose holder has no record goes, each named in the
    *  answer (SWEEP_GONE_FOLDERS; from 2.1.3-beta.25). Through the launcher.
-   *  Only a Check runs it: no other script removes a helper folder, and none
-   *  but a session's own end (`unsession`) and Remove removes a session
+   *  A Check runs it (the user's, or from 2.1.3-beta.32, lane L15, the
+   *  helper update a tab's start runs), and so does the end of a session on
+   *  a machine whose record says an earlier copy was kept for one
+   *  (machines.ts sweepEarlier): no other script removes a helper folder, and
+   *  none but a session's own end (`unsession`) and Remove removes a session
    *  folder. */
   sweep: {
     values: [FOLDER, HASH],

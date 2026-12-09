@@ -175,6 +175,15 @@ export interface HostActions {
   runsWith(pid: number, word: string): string
   /** runsWith's answer: null when the host gave none. */
   readRunsWith(out: string): boolean | null
+  /** Lane L15's fix round (run 48189873279): process `pid`'s start time as
+   *  the host keeps it (POSIX `ps -o lstart=`, Windows WMI's Win32_Process
+   *  CreationDate, which answers an administrator account only, as
+   *  runsWith): `PROC-START <time>`, or `PROC-NONE` when no such process
+   *  runs. A pid is given again once its process ends; a pid with its start
+   *  time names one process (HostProcess, sameProcess). */
+  startedAt(pid: number): string
+  /** startedAt's answer: the start time; `''` when no such process runs; null when the host gave none. */
+  readStartedAt(out: string): string | null
   /** Removes the run's folder and all in it. */
   removeRunFolder(dir: string): string
   /** Removes the file `name` from the home folder. */
@@ -193,6 +202,34 @@ export interface HostActions {
 /** A word for a POSIX shell, single-quoted. */
 const posixQuoted = (s: string) => `'${s.split("'").join(`'"'"'`)}'`
 
+/** startedAt's answer, on either system: its `PROC-START` line's time (never
+ *  empty: the line is read trimmed), `''` for `PROC-NONE`, null for neither
+ *  (a `PROC-START` line with no time is neither). */
+function readStartedAt(out: string): string | null {
+  const lines = out.split(/\r?\n/).map((l) => l.trim())
+  const at = lines.find((l) => l.startsWith('PROC-START '))
+  if (at !== undefined) return at.slice('PROC-START '.length).trim()
+  return lines.includes('PROC-NONE') ? '' : null
+}
+
+/** A process on the host, named by its pid AND its start time (startedAt):
+ *  a pid alone is given again once its process ends (lane L15's fix round,
+ *  run 48189873279: on windows-arm64 the CLI a Restart started had the
+ *  earlier CLI's pid, 11208, the earlier one already gone). */
+export interface HostProcess {
+  readonly pid: number
+  /** Its start time as startedAt read it: never empty. */
+  readonly start: string
+}
+
+/** Whether `a` and `b` are one process: the same pid and the same start
+ *  time. A process whose start time was not read is named by its pid alone,
+ *  which is refused, never compared. */
+export function sameProcess(a: HostProcess, b: HostProcess): boolean {
+  for (const p of [a, b]) if (!p.start) throw new Error(`process ${p.pid} has no start time: a pid alone does not name a process`)
+  return a.pid === b.pid && a.start === b.start
+}
+
 const POSIX_ACTIONS: HostActions = Object.freeze({
   quoted: posixQuoted,
   framed: (own: string, command: string) => `echo ${own}; ${command}`,
@@ -208,6 +245,8 @@ const POSIX_ACTIONS: HostActions = Object.freeze({
   homeFolder: 'printf %s "$HOME"',
   runsWith: (pid: number, word: string) => `if ps -o args= -p ${pidOf(pid)} 2>/dev/null | grep -qF -- ${posixQuoted(word)}; then echo PROC-RUNS; else echo PROC-GONE; fi`,
   readRunsWith: (out: string) => (out.includes('PROC-RUNS') ? true : out.includes('PROC-GONE') ? false : null),
+  startedAt: (pid: number) => `s=$(LC_ALL=C ps -o lstart= -p ${pidOf(pid)} 2>/dev/null); if [ -n "$s" ]; then echo "PROC-START $s"; else echo PROC-NONE; fi`,
+  readStartedAt,
   removeRunFolder: (dir: string) => `rm -rf -- ${posixQuoted(dir)}`,
   removeFromHome: (name: string) => `rm -f -- "$HOME/${plainName('the file\'s name', name)}"`,
   putFile: (file: string, mode: string, text: string) => Object.freeze({ command: POSIX_ACTIONS.writePrivateFile(file, mode), input: Buffer.from(text) }),
@@ -240,6 +279,11 @@ const WINDOWS_ACTIONS: HostActions = Object.freeze({
     `if ($r.Count -gt 0 -and ([string]$r[0]['CommandLine']).Contains(${psq(word)})) { [Console]::Out.WriteLine('PROC-RUNS') } else { [Console]::Out.WriteLine('PROC-GONE') }`,
   ),
   readRunsWith: POSIX_ACTIONS.readRunsWith,
+  startedAt: (pid: number) => linesOf(
+    `$st = ''; $r = @([Management.ManagementObjectSearcher]::new('SELECT CreationDate FROM Win32_Process WHERE ProcessId = ${pidOf(pid)}').Get()); if ($r.Count -gt 0) { $st = [string]$r[0]['CreationDate'] }`,
+    "if ($st -ne '') { [Console]::Out.WriteLine('PROC-START ' + $st) } else { [Console]::Out.WriteLine('PROC-NONE') }",
+  ),
+  readStartedAt,
   removeRunFolder: (dir: string) => `$d = ${psq(dir)}; if ([IO.Directory]::Exists($d)) { [IO.Directory]::Delete($d, $true) }`,
   removeFromHome: (name: string) => `$f = [IO.Path]::Combine(${PROFILE}, ${psq(plainName('the file\'s name', name))}); if ([IO.File]::Exists($f)) { [IO.File]::Delete($f) }`,
   putFile: (file: string, _mode: string, text: string) => Object.freeze({

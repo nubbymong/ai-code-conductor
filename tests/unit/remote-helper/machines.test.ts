@@ -917,8 +917,9 @@ describe('remote machines: Check', () => {
     expect(m.views(() => 'b'.repeat(64))[0]).toMatchObject({ checked: false, lastCheck: { at, ok: false, detail: REMOTE_OTHER_HELPER } })
     // A build with no Linux helper: nothing to compare with (the page says the build has none).
     expect(m.views(() => null)[0]).toMatchObject({ checked: true })
-    // The routing agrees: its tabs take the usual path until Check.
-    expect(routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }, shellOnly: false, machine: m.list()[0], bundledSha256: () => 'b'.repeat(64) })).toEqual({ via: 'today', why: ROUTE_WHY.oldHelper })
+    // 2.1.3-beta.32 (lane L15; planning #566): its tabs wait for the update a
+    // tab's start runs there (route otherHelper), no longer the usual path until Check.
+    expect(routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }, shellOnly: false, machine: m.list()[0], bundledSha256: () => 'b'.repeat(64) })).toMatchObject({ via: 'helper', otherHelper: true })
     // The compare is by the file's SHA-256: here the machine's helper and the
     // build's are both 0.1.0, so neither line may claim another version.
     expect(m.list()[0].helper.version).toBe('0.1.0')

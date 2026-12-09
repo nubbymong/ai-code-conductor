@@ -53,10 +53,10 @@ import { useMachineFocus } from './components/machines/useMachineFocus'
 import TipCard from './components/TipCard'
 import { useTipsStore, trackUsage, VIEW_FEATURE_IDS } from './stores/tipsStore'
 import ErrorBoundary from './components/ErrorBoundary'
-import CloseDialog from './components/CloseDialog'
+import KeepRunningDialog from './components/KeepRunningDialog'
 import SshCloseDialog from './components/SshCloseDialog'
 import SshEndNoticeDialog from './components/SshEndNoticeDialog'
-import SshReattachGoneNotice from './components/SshReattachGoneNotice'
+import ReattachGoneToast from './components/ReattachGoneToast'
 import { SwitchAccountTabHost } from './components/SwitchAccountChoice'
 import { useDetachedRemotesStore } from './stores/detachedRemotesStore'
 import { pingAllDetachedHosts } from './stores/hostReachability'
@@ -1253,7 +1253,7 @@ export default function App() {
                           (the flag is not a structural field the shell re-renders
                           on). The PaneFade is `relative`, so it parks top-right of
                           the pane like the flow overlay. */}
-                      {session.sessionType === 'ssh' && <SshReattachGoneNotice sessionId={session.id} />}
+                      {session.sessionType === 'ssh' && <ReattachGoneToast sessionId={session.id} />}
                       <SwitchAccountTabHost sessionId={session.id} shown={tabShown} />
                     </PaneFade>
                     {hasPartner && (
@@ -1638,14 +1638,18 @@ export default function App() {
 
         <SshCloseDialog />
         {closeDialog && (
-          <CloseDialog
+          // 2.1.3-beta.32 (lane L15; planning #566, #532's dialog uplift):
+          // the approved mockup's Update and restart, and Close the app.
+          // Keep running saves the sessions (Save sessions before), Close
+          // all closes them (Close sessions before).
+          <KeepRunningDialog
             mode={closeDialog}
             // aicc_planning#514: the tabs as the store holds them now. The
             // shell's own list skips changes that are not structural, such as
             // an SSH tab's run state; the dialog reads them once, when it opens.
             tabs={useSessionStore.getState().sessions}
-            onSaveAndClose={handleSaveAndClose}
-            onCloseWithoutSaving={handleCloseWithoutSaving}
+            onKeepRunning={handleSaveAndClose}
+            onCloseAll={handleCloseWithoutSaving}
             onCancel={() => { setCloseDialog(null); window.electronAPI.window.cancelClose() }}
           />
         )}
