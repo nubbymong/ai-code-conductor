@@ -10,8 +10,11 @@
  * was released must read false, one held before whose class was not must
  * still read true. A hole is an exception row carrying its id (HOLES): the
  * fact is asserted STILL held there, so the fix that closes it flips the row.
- * A fact the reader cannot answer fails. Five facts are checked against the
- * public answers too, and the PTY integrity count's reset or end.
+ * A fact the reader cannot answer fails: a keyed fact (a process, a lease, a
+ * conversation) asked with no key, a missing list or an empty one, answers null,
+ * and a tab that cannot hold such a fact says why (Keys.cannot). Five facts are
+ * checked against the public answers too, and the PTY integrity count's reset or
+ * end.
  *
  * Tab kinds (11): this computer through node-pty (terminal, Claude Code, the
  * second provider), the same three through the session helper on this
@@ -203,7 +206,7 @@ vi.mock('../../../src/main/sessions/launch-bindings', async (importOriginal) => 
   const real = await importOriginal<Record<string, unknown>>()
   const wrapped: Record<string, unknown> = {}
   for (const [name, v] of Object.entries(real)) {
-    wrapped[name] = typeof v === 'function' && name !== 'sessionStoresForTest' ? (...a: unknown[]) => { h.journal.push(name); return (v as (...x: unknown[]) => unknown)(...a) } : v
+    wrapped[name] = typeof v === 'function' && !name.endsWith('ForTest') ? (...a: unknown[]) => { h.journal.push(name); return (v as (...x: unknown[]) => unknown)(...a) } : v
   }
   return wrapped
 })
@@ -228,7 +231,7 @@ vi.mock('../../../src/main/sessions/kept-launches', async (importOriginal) => {
 
 const pm = await import('../../../src/main/pty-manager')
 const { spawnPty, killAllPty, gracefulExitAllPty, beginSpawnPreparation, writePty, getSshFlow, isSessionWritable, isSessionLiveOrStarting, getActivePtySessionIds } = pm
-const { sessionStoresForTest, SESSION_STORE_NAMES } = await import('../../../src/main/sessions/launch-bindings')
+const { sessionStoresForTest, sessionRunForTest, lifecycleCore, SESSION_STORE_NAMES } = await import('../../../src/main/sessions/launch-bindings')
 type Fact = keyof typeof SESSION_STORE_NAMES
 const { isPtySessionLive } = await import('../../../src/main/session-registry')
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
@@ -325,14 +328,27 @@ const holesSeen = new Set<Hole>()
 /** The named rows besides the ledger's own, each met at least once (the acquisition guard). */
 const rowsMet = new Set<string>()
 const ROWS = ['P7 keeps the SSH targets under a setup mark', 'the lease goes when its process does', 'carry: not ended while the old run ends', 'carry: ended after its exit', 'carry: ended after the grace', 'carry: the kept conversation survives the kill']
-const checked = { byState: new Set<Fact>(), cells: 0 }
+const checked = { byState: new Set<Fact>(), cells: 0, declared: new Set<string>() }
 
-interface Keys { runs: unknown[]; leases: unknown[]; conversations: string[] }
+interface Keys {
+  runs: unknown[]; leases: unknown[]; conversations: string[]
+  /** The keyed facts this tab can never hold, each with why: it has no key for them, so the reader answers null and the ledger reads them as not held. */
+  cannot: Partial<Record<Fact, string>>
+}
 function snap(id: string, keys: Keys): Snap {
-  const s = sessionStoresForTest(id, keys as never) as Snap
+  const raw = sessionStoresForTest(id, { runs: keys.runs, leases: keys.leases, conversations: keys.conversations } as never) as Snap
+  const s = {} as Snap
   for (const f of FACTS) {
-    expect(s[f], `the reader cannot answer ${f}`).not.toBeNull()
-    if (s[f]) seenHeld.add(f)
+    const why = keys.cannot[f]
+    if (why) {
+      expect(raw[f], `${f} is declared unholdable here (${why}), so it must have no key`).toBeNull()
+      checked.declared.add(`${f}: ${why}`)
+      s[f] = false
+      continue
+    }
+    expect(raw[f], `the reader cannot answer ${f}`).not.toBeNull()
+    s[f] = raw[f]
+    if (raw[f]) seenHeld.add(f)
   }
   // The public answers agree with the stores they read.
   expect(isSessionWritable(id), 'isSessionWritable').toBe(s.ptySessions)
@@ -439,7 +455,7 @@ function localKinds(family: 'node-pty' | 'helper-here'): Kind[] {
         const stand = lastRun()
         // Typed while its launch line is still held: buffered.
         writePty(id, 'ls\r')
-        return { keys: NO_KEYS(stand), exit: () => stand.exit(0) }
+        return { keys: RUN_KEYS(stand), exit: () => stand.exit(0) }
       },
     },
     {
@@ -454,7 +470,7 @@ function localKinds(family: 'node-pty' | 'helper-here'): Kind[] {
         writePty(id, 'hello\r')
         // Its hook names the conversation it is on.
         pm.routeHookTranscriptPath(id, path.join(os.homedir(), '.claude', 'projects', 'ledger-project', `${CLAUDE_RESUMED}.jsonl`), { attribute() {}, bind() {} })
-        return { keys: NO_KEYS(stand), exit: () => stand.exit(0) }
+        return { keys: RUN_KEYS(stand), exit: () => stand.exit(0) }
       },
     },
     {
@@ -473,7 +489,7 @@ function localKinds(family: 'node-pty' | 'helper-here'): Kind[] {
         heard(id, path.join(h.root, 'elsewhere', 'refused.jsonl'))
         heard(id, path.join(h.root, 'realm', 'sessions', 'taken.jsonl'))
         const held = (opts[named('{w}Launch')] as { lease: ReturnType<typeof lease> }).lease
-        return { keys: { runs: [stand.handle], leases: [held], conversations: [CLAIMED] }, exit: () => stand.exit(0), leaseReleases: () => held.releases }
+        return { keys: { runs: [stand.handle], leases: [held], conversations: [CLAIMED], cannot: {} }, exit: () => stand.exit(0), leaseReleases: () => held.releases }
       },
     },
   ]
@@ -486,7 +502,11 @@ let inLaunch = false
 const launching = async <T>(go: () => T | Promise<T>): Promise<T> => { inLaunch = true; try { return await go() } finally { inLaunch = false } }
 const SSH = { username: 'dev', host: 'box.example.com', port: 2222, remotePath: '~' }
 const CONTAINER = { type: 'container', engine: 'docker', container: 'ledger-test' }
-const NO_KEYS = (stand: StandIn): Keys => ({ runs: [stand.handle], leases: [], conversations: [] })
+const NO_LEASE = 'its launch takes no account lease: only the second provider\'s launch on this computer does'
+const NO_CLAIM = 'its watcher claims no conversation: only the second provider\'s launch on this computer does'
+const NOT_HERE = 'its launch runs on the other machine, which holds the lease and the claim (part 2: the neighbours)'
+/** A tab on this computer that is handed no lease and claims no conversation. */
+const RUN_KEYS = (stand: StandIn): Keys => ({ runs: [stand.handle], leases: [], conversations: [], cannot: { takenLeases: NO_LEASE, uncertainConversations: NO_CLAIM } })
 
 /** Legacy SSH (node-pty runs ssh): Claude Code set up inside a container on its host (its setup mark kept past a
  *  kill that is not a close), the same left running in tmux, and a terminal whose End was sent. */
@@ -509,7 +529,7 @@ function sshKinds(): Kind[] {
         vi.advanceTimersByTime(301)
         // A read that ends inside a sentinel's opening: held for the next.
         stand.feed('ok \x1b]9999;')
-        return { keys: NO_KEYS(stand), exit: () => stand.exit(0) }
+        return { keys: RUN_KEYS(stand), exit: () => stand.exit(0) }
       },
     },
     {
@@ -523,7 +543,7 @@ function sshKinds(): Kind[] {
         vi.advanceTimersByTime(300)
         stand.feed(`setup ok ${pm._getSshNonceForTest(id)} tmux=path\r\n`)
         vi.advanceTimersByTime(1800)
-        return { keys: NO_KEYS(stand), exit: () => stand.exit(0) }
+        return { keys: RUN_KEYS(stand), exit: () => stand.exit(0) }
       },
     },
     {
@@ -536,7 +556,7 @@ function sshKinds(): Kind[] {
         stand.feed('dev@host:~$ \x1b]9999;')
         // Its End was sent (the remote session ended over a second connection).
         void pm.endSshRemote(id)
-        return { keys: NO_KEYS(stand), exit: () => stand.exit(0) }
+        return { keys: RUN_KEYS(stand), exit: () => stand.exit(0) }
       },
     },
   ]
@@ -611,7 +631,7 @@ async function drive(kind: Kind, kindNo: number, ending: Ending): Promise<void> 
     case 'P3.1': {
       ipcKill(id, 'restart')
       const next = await launching(() => kind.start(id))
-      const both: Keys = { runs: [...keys.runs], leases: keys.leases, conversations: keys.conversations }
+      const both: Keys = { runs: [...keys.runs], leases: keys.leases, conversations: keys.conversations, cannot: keys.cannot }
       const nowKeys: Keys = { ...next.keys, leases: [...keys.leases, ...next.keys.leases] }
       const respawned = snap(id, nowKeys)
       expect(respawned.restartKills, 'the next spawn takes the Restart\'s mark').toBe(false)
@@ -811,7 +831,10 @@ function remoteKinds(): Kind[] {
       spawnPty(win, id, this.options() as never)
       await until(() => held.attached !== null && held.launch !== null)
       writePty(id, 'hello\r')
-      return { keys: { runs: [], leases: [], conversations: [] }, exit: () => { open(); if (held.endsAsked === 0) held.exitChild(0) } }
+      // The tab's process is the key of its process-keyed facts.
+      const proc = sessionRunForTest(id)
+      expect(proc, `${this.name}: the tab's process is registered`).toBeDefined()
+      return { keys: { runs: [proc], leases: [], conversations: [], cannot: { takenLeases: NOT_HERE, uncertainConversations: NOT_HERE } }, exit: () => { open(); if (held.endsAsked === 0) held.exitChild(0) } }
     },
   })
   return [kind('remote Claude Code', {}), kind('remote second provider', { provider: SECOND, [named('{w}Options')]: { model: 'stand-in-model', permissionsPreset: 'standard' } }), kind('remote terminal', { shellOnly: true })]
@@ -930,6 +953,24 @@ describe('the ratchet: pty-manager.ts\'s module-level maps and sets may only fal
     expect(stores.length).toBeLessThanOrEqual(RATCHET)
     const read = new Set(Object.values(SESSION_STORE_NAMES).filter((n) => !n.startsWith('session-registry ')))
     expect([...stores].sort()).toEqual([...read].sort())
+  })
+})
+
+describe('the reader', () => {
+  it('answers null for a keyed fact asked with no key: a missing list and an empty one alike', () => {
+    const keyed = ['takenLeases', 'windowClosersOnExit', 'uncertainConversations'] as const
+    for (const keys of [undefined, {}, { runs: [], leases: [], conversations: [] }]) {
+      const answer = sessionStoresForTest('ledger-absent', keys as never)
+      for (const f of keyed) expect(answer[f], `${f} over ${JSON.stringify(keys)}`).toBeNull()
+    }
+    // With a key it answers for real: nothing is held for a process, a lease or a conversation no session made.
+    const asked = sessionStoresForTest('ledger-absent', { runs: [{} as never], leases: [{} as never], conversations: ['none'] })
+    for (const f of keyed) expect(asked[f], `${f} over a key`).toBe(false)
+  })
+
+  it('is kept away from every provider: lifecycleCore carries none of its stores, nor the password-bearing SSH targets', () => {
+    const core = lifecycleCore() as unknown as Record<string, unknown>
+    for (const name of ['ledgerStores', 'sshTargetBySession', 'sshSetupTargetBySession']) expect(name in core, `lifecycleCore carries ${name}`).toBe(false)
   })
 })
 

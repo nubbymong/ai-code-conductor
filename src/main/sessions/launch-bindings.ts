@@ -158,8 +158,15 @@ export interface LaunchBindingPorts {
   ledgerStores: LedgerStores
 }
 
-/** The per-session stores of pty-manager.ts the ports above do not carry, each by its own name there (read only). */
-export type LedgerStores = Readonly<Record<string, ReadonlyMap<unknown, unknown> | ReadonlySet<unknown> | WeakMap<object, unknown>>>
+/** What the ledger asks of a store: whether it holds a key. A map, a set and a weak map all answer, and none can be written through this. */
+type Held = Pick<ReadonlySet<unknown>, 'has'>
+/** The per-session stores of pty-manager.ts the ports above do not carry, each by its own name there: these 22 and no other (a misspelt or a missing one does not compile). */
+export interface LedgerStores {
+  sshNonceBySession: Held; sshEntryNonceBySession: Held; pendingWrites: Held; launchPendingSessions: Held; sshFlows: Held; shellOnlyProfileHolds: Held
+  refreshWaitSpawns: Held; windowClosersOnExit: Held; codexHooksHeard: Held; codexResumedById: Held; codexRefusedHookLogged: Held
+  agentRunFolders: Pick<ReadonlyMap<unknown, { sessionId: string }>, 'values'>; uncertainCodexConversations: Held; endingCodexRuns: Held; lastResumeTarget: Held
+  sshTargetBySession: Held; endDispatchedBySession: Held; sshSetupTargetBySession: Held; sshTmuxWrappedBySession: Held; sshOscBuffers: Held; recentWrites: Held; restartKills: Held
+}
 
 let registered: LaunchBindingPorts | null = null
 
@@ -670,7 +677,9 @@ export function lifecycleCore(): LifecycleCore {
  * provider, so a store of the second provider's launch is answered under its
  * name with that provider's word dropped (SESSION_STORE_NAMES gives the real
  * one). A store keyed by a process, a lease or a conversation is answered over
- * the keys given, and null (cannot answer) when none were given.
+ * the keys given, and null (cannot answer) when none were given: a missing list
+ * and an empty one both. A caller that knows its tab cannot hold such a fact says
+ * so itself; nothing here reads "not held" by default.
  */
 export const SESSION_STORE_NAMES = {
   ptySessions: 'ptySessions', refreshWaitSpawns: 'refreshWaitSpawns', restartKills: 'restartKills', agentRunFolders: 'agentRunFolders',
@@ -692,11 +701,11 @@ export function sessionStoresForTest(sessionId: string, keys: { runs?: readonly 
   const { ledgerStores, ...ported } = ports()
   const stores: Record<string, unknown> = { ...ported, ...ledgerStores }
   const over = (keyed: readonly unknown[] | undefined, store: unknown): boolean | null =>
-    keyed && typeof (store as { has?: unknown } | undefined)?.has === 'function' ? keyed.some((k) => (store as { has(k: unknown): boolean }).has(k)) : null
+    keyed && keyed.length > 0 && typeof (store as { has?: unknown } | undefined)?.has === 'function' ? keyed.some((k) => (store as { has(k: unknown): boolean }).has(k)) : null
   const facts = {} as Record<SessionStoreFact, boolean | null>
   for (const [fact, name] of Object.entries(SESSION_STORE_NAMES) as Array<[SessionStoreFact, string]>) facts[fact] = over([sessionId], stores[name])
-  const runFolders = stores.agentRunFolders
-  facts.agentRunFolders = runFolders instanceof Map ? [...runFolders.values()].some((r: { sessionId?: unknown }) => r?.sessionId === sessionId) : null
+  const runFolders = ledgerStores.agentRunFolders
+  facts.agentRunFolders = typeof runFolders?.values === 'function' ? [...runFolders.values()].some((r) => r?.sessionId === sessionId) : null
   facts.takenLeases = over(keys.leases, stores.takenCodexLeases)
   facts.windowClosersOnExit = over(keys.runs, stores.windowClosersOnExit)
   facts.uncertainConversations = over(keys.conversations?.map((c) => c.toLowerCase()), stores.uncertainCodexConversations)
@@ -704,6 +713,8 @@ export function sessionStoresForTest(sessionId: string, keys: { runs?: readonly 
   facts.sessionMeta = getSessionMeta(sessionId) !== undefined
   return facts
 }
+/** The process now registered for `sessionId` (the key of the process-keyed facts), for a harness that never made it: a tab through the helper on another machine. */
+export function sessionRunForTest(sessionId: string): pty.IPty | undefined { return ports().ptySessions.get(sessionId)?.ptyProcess }
 
 /** Teardown, first part (cleanupSessionResources): what the session's
  *  provider's own launch holds goes, by its lifecycle object's unbind (a Codex
