@@ -49,7 +49,8 @@ import { ALREADY_ADDED_AS, INSTALL_ON, MACHINES_PAGE_WORDS as W } from './words'
 
 const FIELD = 'w-full h-8 px-2.5 rounded-[8px] border text-[12.5px] outline-none focus-ring'
 const FIELD_STYLE: React.CSSProperties = { borderColor: 'var(--border-strong)', background: 'var(--surface-base)', color: 'var(--text-primary)' }
-const EASE = '220ms cubic-bezier(0.2, 0, 0, 1)'
+/** The app's motion (styles.css --m, --m-ease): none under reduced motion. */
+const EASE = 'var(--m) var(--m-ease)'
 
 /** The mockup's bordered text button (`.tb`): Fill from config. Open, its
  *  fill is a shade up and its words the primary colour. */

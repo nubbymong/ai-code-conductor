@@ -602,4 +602,20 @@ describe('the line figure: one per account (#534 point 4)', () => {
     expect(all('accounts-card-pie').map((p) => p.dataset.band)).toEqual(['none'])
     for (const gone of ['accounts-meter', 'accounts-meter-rail', 'accounts-card-spark', 'accounts-spark']) expect(all(gone), gone).toHaveLength(0)
   })
+
+  // Lane V2 fix round, review finding 4: the pie and the card's words ease
+  // on the app's motion (styles.css --m, --m-ease), which reduced motion
+  // sets to none, as the card's hover lift does; never a fixed time.
+  it('the pie and the card\'s words ease on the app\'s motion, which reduced motion stills', () => {
+    act(() => root.render(card(itemOf(ownerSeed(), 'Lab'))))
+    const parts = [...(all('accounts-card-pie')[0]?.querySelectorAll<SVGElement>('circle') ?? [])]
+    expect(parts.map((c) => c.dataset.part)).toEqual(['plate', 'used'])
+    for (const c of parts) {
+      expect(c.style.transition, c.dataset.part).toContain('var(--m) var(--m-ease)')
+      expect(c.style.transition, c.dataset.part).not.toMatch(/\d+ms|cubic-bezier/)
+    }
+    for (const id of ['accounts-card-head', 'accounts-used', 'accounts-card-reset']) {
+      expect(one(id)?.style.transition, id).toBe('opacity var(--m) var(--m-ease)')
+    }
+  })
 })

@@ -140,8 +140,9 @@ export function CardFigure({ figure, week, fiveOut = false, step = '' }: { figur
   )
 }
 
-/** How a card's words step back and come forward. */
-const STEP_MOTION = 'opacity 220ms cubic-bezier(0.2, 0, 0, 1)'
+/** How a card's words step back and come forward: the app's motion
+ *  (styles.css --m, --m-ease), which reduced motion sets to none. */
+const STEP_MOTION = 'opacity var(--m) var(--m-ease)'
 
 /** A card's reset: "Resets", then one big number of hours and "h"; or, once
  *  it has passed, "Reset 22h ago". Empty where the card shows no figure. */
@@ -219,7 +220,7 @@ export function AccountCard({ item, now, today, theme, reading, selected, stepBa
       data-step-back={stepBack && !signInNow ? 'true' : 'false'}
       data-colour={item.colourKey}
     >
-      <span className={`flex items-center gap-2 min-w-0 ${step}`} style={{ transition: 'opacity 220ms cubic-bezier(0.2, 0, 0, 1)' }} data-testid="accounts-card-head">
+      <span className={`flex items-center gap-2 min-w-0 ${step}`} style={{ transition: STEP_MOTION }} data-testid="accounts-card-head">
         <AccountsHarnessMark providerId={item.providerId} />
         <ColourChip colour={colour} aria-hidden />
         <span

@@ -5,8 +5,9 @@
 // in the same colour's tint: the one band rule (usage-dots.tsx ragFor, the
 // Switch Account pill's states), grey with no share. A card draws one for
 // its week; each row of the right bar's Usage section one for its window. A
-// change of share or of band eases (MOTION, styles.css calms it under
-// reduced motion). It replaces v1's rails (UsageMeter) and the card's spark.
+// change of share or of band eases on the app's motion (styles.css --m and
+// --m-ease, which reduced motion sets to none). It replaces v1's rails
+// (UsageMeter) and the card's spark.
 import React from 'react'
 import { RAG_TOKEN, type RagState } from '../usage-dots'
 import { PIE_PX } from './layout'
@@ -17,7 +18,7 @@ export type PieBand = RagState | 'none'
 /** Each band's colour: the share's state, grey when not known. */
 export const PIE_COLOUR: Readonly<Record<PieBand, string>> = Object.freeze({ ...RAG_TOKEN, none: 'var(--text-muted)' })
 
-const EASE = '220ms cubic-bezier(0.2, 0, 0, 1)'
+const EASE = 'var(--m) var(--m-ease)'
 const tint = (c: string, pct: number) => `color-mix(in srgb, ${c} ${pct}%, transparent)`
 const clamp = (n: number) => (Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0)
 

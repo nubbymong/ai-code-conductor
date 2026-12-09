@@ -271,6 +271,15 @@ describe('finding 18: the Add panel as drawn', () => {
     expect(textButtonStyle(false).borderColor).toBe('var(--card-line)')
   })
 
+  it('Fill from config and the sign-in\'s parts ease on the app\'s motion, which reduced motion stills (review finding 4\'s rule)', async () => {
+    await openAdd()
+    for (const id of ['machines-add-fill', 'machines-add-sign-in-key', 'machines-add-sign-in-password']) {
+      const t = ($(id) as HTMLElement).style.transition
+      expect(t, id).toContain('var(--m) var(--m-ease)')
+      expect(t, id).not.toMatch(/\d+ms|cubic-bezier/)
+    }
+  })
+
   it('the sign-in\'s two parts each have the card line; the one not chosen is sunken and muted', async () => {
     await openAdd()
     const key = $('machines-add-sign-in-key') as HTMLElement
