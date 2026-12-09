@@ -279,6 +279,10 @@ describe('Update and restart, and Close the app (the mockup\'s dialogs)', () => 
       expect(b.style.color, b.textContent!).toBe('')
       expect(b.style.border, b.textContent!).toBe('')
     }
+    // No inline style at all (the look is the stylesheet's alone), and the
+    // dialog source draws no DialogButton whose colours it has to null out.
+    for (const b of [all, cancel, keep]) expect(b.hasAttribute('style'), b.textContent!).toBe(false)
+    expect(src('src/renderer/components/KeepRunningDialog.tsx')).not.toMatch(/<DialogButton|KR_BUTTON|background: undefined/)
     expect(keep.classList.contains('kr-btn--go')).toBe(true)
     expect(all.classList.contains('kr-btn--go')).toBe(false)
     expect(cancel.classList.contains('kr-btn--go')).toBe(false)

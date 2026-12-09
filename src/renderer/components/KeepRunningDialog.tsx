@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { DialogOverlay, DialogPanel, DialogHeader, DialogBody, DialogFooter, DialogButton, useDialogEscape, WINDOW_CLOSE_Z } from './ui/Dialog'
+import { DialogOverlay, DialogPanel, DialogHeader, DialogBody, DialogFooter, useDialogEscape, WINDOW_CLOSE_Z } from './ui/Dialog'
 import { ProviderMark } from './sidebar/Badges'
 import { TerminalMark } from './TerminalMark'
 import { useContainFocus } from '../onboarding/contain-focus'
@@ -43,10 +43,12 @@ export type KeepRunningTab = CloseDialogTab & {
   sshConfig?: { detachable?: boolean; host?: string; port?: number; username?: string }
 }
 
-/** The footer's buttons take their look from styles.css (.kr-btn, the
- *  approved mockup's .btn), not from a DialogButton variant: the variant's
- *  own colours are left out so the stylesheet's, and its hover, apply. */
-const KR_BUTTON: React.CSSProperties = { background: undefined, color: undefined, border: undefined }
+/** One of the footer's buttons. Its look is the stylesheet's alone (.kr-btn,
+ *  the approved mockup's .btn, with its hover), so it is a plain button and
+ *  not a DialogButton, whose variants write their own colours inline. */
+function KeepRunningButton({ testId, className = '', ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement> & { testId: string }) {
+  return <button type="button" className={`kr-btn inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors focus-ring h-7 text-xs ${className}`} data-testid={testId} {...rest} />
+}
 
 export const KEEP_RUNNING_WORDS = Object.freeze({
   update: 'Update and restart',
@@ -313,9 +315,9 @@ export default function KeepRunningDialog({ mode, tabs, onKeepRunning, onCloseAl
             running an outlined one in the brand colour (styles.css
             .kr-btn); Close all takes the danger tint while it is pointed at
             or has the keyboard. */}
-        <DialogFooter plain left={<DialogButton className="kr-btn" style={KR_BUTTON} data-danger={closingAll ? '' : undefined} onClick={onCloseAll} onMouseEnter={() => setClosingAll(true)} onMouseLeave={() => setClosingAll(false)} onFocus={() => setClosingAll(true)} onBlur={() => setClosingAll(false)} testId="close-dialog-discard">{KEEP_RUNNING_WORDS.closeAll}</DialogButton>}>
-          <DialogButton className="kr-btn" style={KR_BUTTON} onClick={onCancel} testId="close-dialog-cancel">{KEEP_RUNNING_WORDS.cancel}</DialogButton>
-          <DialogButton className="kr-btn kr-btn--go" style={KR_BUTTON} onClick={onKeepRunning} testId="close-dialog-save" autoFocus>{KEEP_RUNNING_WORDS.keepRunning}</DialogButton>
+        <DialogFooter plain left={<KeepRunningButton data-danger={closingAll ? '' : undefined} onClick={onCloseAll} onMouseEnter={() => setClosingAll(true)} onMouseLeave={() => setClosingAll(false)} onFocus={() => setClosingAll(true)} onBlur={() => setClosingAll(false)} testId="close-dialog-discard">{KEEP_RUNNING_WORDS.closeAll}</KeepRunningButton>}>
+          <KeepRunningButton onClick={onCancel} testId="close-dialog-cancel">{KEEP_RUNNING_WORDS.cancel}</KeepRunningButton>
+          <KeepRunningButton className="kr-btn--go" onClick={onKeepRunning} testId="close-dialog-save" autoFocus>{KEEP_RUNNING_WORDS.keepRunning}</KeepRunningButton>
         </DialogFooter>
       </DialogPanel>
     </DialogOverlay>
