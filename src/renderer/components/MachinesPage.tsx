@@ -151,7 +151,9 @@ export default function MachinesPage({ active = true, focusMachine }: {
   const status = local.status
   const helper = status?.helper
   const held: HeldSession[] = Array.isArray(status?.sessions) ? status.sessions : []
-  const heldTabs = new Set(held.map((h) => h.tabId).filter((x): x is string => !!x))
+  // The tabs a held row already shows. A partner terminal's row names the tab BESIDE it (its
+  // session's tab), which that row does not show: that tab keeps its own row below.
+  const heldTabs = new Set(held.filter((h) => h.kind !== 'partner').map((h) => h.tabId).filter((x): x is string => !!x))
   const thisRows: BarSession[] = [
     ...held.map((h): BarSession => {
       const agent = agentName(h.kind) !== null

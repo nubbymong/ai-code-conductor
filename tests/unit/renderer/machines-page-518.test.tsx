@@ -397,3 +397,46 @@ describe('the rows of This computer\'s Running list (planning #518)', () => {
     useSessionStore.setState({ sessions: [], activeSessionId: null })
   })
 })
+
+// Fix round 3 of lane L10 (the independent recheck): a partner terminal's held row names the tab BESIDE
+// it (its session's tab). The page used to hide every open tab a held row named, partner rows included,
+// so with the partner terminals through the helper on and the sessions preview off, an agent tab whose
+// partner terminal the helper holds had no row of its own and its account was not counted as in use.
+describe('a partner terminal the helper holds does not hide its session\'s tab', () => {
+  const tab = (over: Record<string, unknown>) => ({ sessionType: 'local', provider: 'claude', workingDirectory: '', status: 'idle', createdAt: 1, ...over }) as never
+
+  it('lists the agent tab and its partner terminal, and counts the tab\'s account as in use; a tab the helper itself holds keeps one row', async () => {
+    const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+    useAccountProfilesStore.setState({ profiles: [
+      { id: 'p1', name: 'Work', accountEmail: '', active: true },
+      { id: 'p2', name: 'Spare', accountEmail: '', active: true },
+    ] as never })
+    // tab-1: a Claude Code tab the helper does not hold, with its partner terminal held (named for the tab beside it).
+    // tab-2: a Claude Code tab the helper holds as a session, with its partner terminal held too.
+    useSessionStore.setState({ sessions: [tab({ id: 'tab-1', label: 'app', profileId: 'p1' }), tab({ id: 'tab-2', label: 'api', profileId: 'p2' })], activeSessionId: null })
+    install({
+      status: thisStatus({}, [
+        heldSession({ id: 'held-a', kind: 'partner', label: 'app, partner terminal', tabId: 'tab-1' }),
+        heldSession({ id: 'held-b', kind: 'claude', label: 'api', tabId: 'tab-2', accountId: 'p2' }),
+        heldSession({ id: 'held-c', kind: 'partner', label: 'api, partner terminal', tabId: 'tab-2' }),
+      ]),
+    })
+    try {
+      await mount(page())
+      await openThis()
+      expect($$('machines-bar-running-name').map((n) => visible(n))).toEqual(['app, partner terminal', 'api', 'api, partner terminal', 'app'])
+      expect($$('machines-bar-running-row').map((r) => r.dataset.key)).toEqual(['held:held-a', 'held:held-b', 'held:held-c', 'tab:tab-1'])
+      // The tab's own row names its account; a partner terminal's row names none.
+      const row = (key: string) => $$('machines-bar-running-row').find((r) => r.dataset.key === key)
+      expect(visible(row('tab:tab-1')?.querySelector('[data-testid="machines-bar-running-account"]'))).toBe('Work')
+      expect(row('held:held-a')?.querySelector('[data-testid="machines-bar-running-account"]')).toBeNull()
+      // Each account is in use on the one session that runs on it.
+      await click($('machines-this-accounts'))
+      const inUse = (key: string) => visible($$('machines-bar-accounts-row').find((r) => r.dataset.key === key)?.querySelector('[data-testid="machines-bar-accounts-in-use"]'))
+      expect(inUse('claude:p1')).toBe('1')
+      expect(inUse('claude:p2')).toBe('1')
+    } finally {
+      useSessionStore.setState({ sessions: [], activeSessionId: null })
+    }
+  })
+})
