@@ -27,8 +27,8 @@ two MINOR and two NIT findings. All four are fixed here; none was judged wrong.
   where each applies, and that a tab the helper does not hold has Go to tab only; End asks first.
 - NIT 4, the earlier-copy words (`MACHINE_TEXT.earlierKept` and `earlierRemoved`) are pinned by
   several unit tests in `tests/unit/remote-helper/machines.test.ts`, not one: the kept words at
-  :999, :1121 and :1147, the removed words at :999, :1013, :1132, :1158, :1192 and :1208 (plus
-  `tests/live/remote-helper-device.live.ts` :1884). The pass-1 fragment and the round 2 fragment
+  :999, :1121 and :1147, the removed words at :999, :1013, :1132, :1158, :1192, :1208 and :1241 (plus
+  `tests/live/remote-helper-device.live.ts` :1884 and :1928). The pass-1 fragment and the round 2 fragment
   said one test and cited :1147. Both are corrected in place; the owning lane changes every one of
   those pins with the words.
 
