@@ -48,6 +48,9 @@ interface SessionRowProps {
    *  this one: above it ('before') or below it ('after'). Only a drop that
    *  would move something draws it. */
   dropLine?: 'before' | 'after'
+  /** 2.1.3-beta.33 lane SB (mockup v8): the search dims a card that does not
+   *  match; nothing is taken out, so nothing moves. */
+  dim?: boolean
 }
 
 /** A session's colour, from its identity: the colour of its thin line, its
@@ -103,7 +106,7 @@ function meterClass(pct: number): string {
  * as an asking signal: lib/windowMotion.ts). The styles are styles.css's card
  * block; nothing here animates by itself.
  */
-export default function SessionRow({ session, isActive, needsAttention, isRenaming, renameValue, renameRef, onRenameChange, onRenameFinish, onRenameCancel, onClick, onContextMenu, isSelected, isFocused, ordinal, draggable, onDragStart, onDragOver, onDragLeave, onDrop, onDragEnd, dropLine }: SessionRowProps) {
+export default function SessionRow({ session, isActive, needsAttention, isRenaming, renameValue, renameRef, onRenameChange, onRenameFinish, onRenameCancel, onClick, onContextMenu, isSelected, isFocused, ordinal, draggable, onDragStart, onDragOver, onDragLeave, onDrop, onDragEnd, dropLine, dim }: SessionRowProps) {
   const theme = useResolvedTheme()
   const identity = identityOf(session, theme)
   // The share used, the one the status strip shows: the tokens over Claude
@@ -269,6 +272,7 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
       data-alert={alert ? 'true' : undefined}
       data-asleep={state === 'sleeping' ? 'true' : undefined}
       data-picked={isSelected && !isActive ? 'true' : undefined}
+      data-dim={dim ? '' : undefined}
     >
       {attention && (
         // Amber from the card's right edge, on a layer of its own: a lobe,

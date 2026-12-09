@@ -258,12 +258,14 @@ describe('Quick Start, as mockup v7 and the Accounts page v1 draw it (planning #
     render({ configs: [cfg('a'), cfg('b')] })
     const fold = container.querySelector('[data-testid="quick-start-header"]') as HTMLElement
     expect(fold.textContent).toBe('Quick Start2')
-    expect(fold.querySelector('[data-testid="quick-start-label"]')!.className).toBe('q2-label')
+    // 2.1.3-beta.33 lane SB (mockup v8): the label is the one group header's
+    // name (.grp-name: 10px on 16px, as typed; sidebar-v8-headers.test.tsx).
+    expect(fold.querySelector('[data-testid="quick-start-label"]')!.className).toBe('grp-name')
     expect(fold.querySelector('[data-testid="quick-start-count"]')!.textContent).toBe('2')
     const rule = (sel: string) => CSS.slice(CSS.indexOf(`\n${sel} {`), CSS.indexOf('}', CSS.indexOf(`\n${sel} {`)))
-    expect(rule('.q2-label')).toContain('font-size: 10px')
-    expect(rule('.q2-label')).toContain('line-height: 16px')
-    expect(rule('.q2-label')).toContain('letter-spacing: .06em')
+    expect(rule('.grp-name')).toContain('font-size: 10px')
+    expect(rule('.grp-name')).toContain('line-height: 16px')
+    expect(rule('.grp-name')).toContain('text-transform: none')
     // Amber is needs you's colour (mockup v7); the bolt is the text's (.qs-bolt).
     expect(rule('.q2-bolt')).toContain('color: var(--text-secondary)')
   })

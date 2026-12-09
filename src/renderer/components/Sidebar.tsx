@@ -67,6 +67,13 @@ import { injectAttentionStyles } from '../utils/injectAttentionStyles'
 import { closeSessionBatch } from '../utils/closeSessionBatch'
 import { saveConfigPassword } from '../utils/passwordSaved'
 import { writeSessionInput } from './terminal/tmuxWheelScroll'
+import SidebarSearch from './sidebar/SidebarSearch'
+import { matchesName, useListOverflow, type SearchItem } from './sidebar/listSearch'
+import { sidebarSessionOrder } from '../lib/sessionOrder'
+import { useResolvedTheme } from '../hooks/useThemeController'
+import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/identity-colors'
+import { useHostAccountsStore } from '../stores/hostAccountsStore'
+import { machineLabel, sessionMachine } from '../utils/hostAccounts'
 
 interface Props {
   currentView: ViewType
@@ -312,7 +319,16 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     selectPanelTab(tab)
     ;(tab === 'saved' ? savedTabRef : runningTabRef).current?.focus()
   }
-  const [configSearchQuery, setConfigSearchQuery] = useState('')
+  // 2.1.3-beta.33 lane SB (mockup v8): one search for the view that shows,
+  // in the control row. It dims what does not match (nothing moves) and is
+  // there only while the list overflows or something is typed.
+  const [searchQuery, setSearchQuery] = useState('')
+  const savedListRef = useRef<HTMLDivElement | null>(null)
+  const runningListRef = useRef<HTMLDivElement | null>(null)
+  // The entry the search went to: lit for a moment, as v8's [data-found].
+  const [foundConfigId, setFoundConfigId] = useState<string | null>(null)
+  const foundTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (foundTimer.current) clearTimeout(foundTimer.current) }, [])
   // Live-session counts per config: the row/Quick Start pills and the
   // delete guard read these; launch-all skips anything counted (bring-up).
   // `sessions` already excludes the Ask session.
@@ -349,8 +365,11 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // The menu's DOM unmounts with the Saved body (tab switch, rail collapse) —
   // both reachable keyboard-only, where no outside mousedown fires. Without
   // this the state latches and the menu reappears unrequested (#483 review).
+  // The New button is in both views (mockup v8): a change of view closes its
+  // menu, and clears the search, which belongs to the view that showed.
   useEffect(() => {
-    if (panelTab !== 'saved' || collapsed) setShowNewMenu(false)
+    setShowNewMenu(false)
+    setSearchQuery('')
   }, [panelTab, collapsed])
   // Read current collapse state inside the stable ([]) keydown effect below.
   const collapsedRef = useRef(collapsed)
@@ -744,20 +763,28 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     setSelectedSessionIds(new Set())
   }
 
-  // Config search filter
-  const matchesSearch = (config: TerminalConfig): boolean => {
-    if (!configSearchQuery) return true
-    const q = configSearchQuery.toLowerCase()
-    if (config.label.toLowerCase().includes(q)) return true
-    const group = config.groupId ? groups.find(g => g.id === config.groupId) : undefined
-    if (group?.name.toLowerCase().includes(q)) return true
-    const section = config.sectionId ? sections.find(s => s.id === config.sectionId) : undefined
-    if (section?.name.toLowerCase().includes(q)) return true
-    return false
+  // 2.1.3-beta.33 lane SB (mockup v8): the search is the control row's, for
+  // the view that shows. It is there only while that list holds more than the
+  // panel can show (a live measure of the list, never a count of its rows),
+  // or while something is typed; it dims what does not match, so nothing
+  // moves (it used to filter Saved's rows out).
+  const theme = useResolvedTheme()
+  const hostMachines = useHostAccountsStore((s) => s.machines)
+  const listOverflowing = useListOverflow(
+    () => (panelTab === 'saved' ? savedListRef.current : runningListRef.current),
+    `${panelTab}:${collapsed ? 1 : 0}`,
+  )
+  const searchOn = !collapsed && (listOverflowing || searchQuery !== '')
+  const dimmed = (name: string): boolean => !!searchQuery && !matchesName(name, searchQuery)
+  /** Where an entry or a session runs, as its card says it: "Local", or the
+   *  machine's own name (else its host). */
+  const machineNameOf = (x: { remoteDid?: string; sshConfig?: TerminalConfig['sshConfig'] }): string => {
+    if (!x.sshConfig) return 'Local'
+    const m = sessionMachine(x, hostMachines)
+    return m ? machineLabel(m) : x.sshConfig.host
   }
-
-  // Filter configs by search (used only in the overlay)
-  const filteredConfigs = configSearchQuery ? configs.filter(matchesSearch) : configs
+  const colourOf = (x: { identityColorKey?: TerminalConfig['identityColorKey']; color?: string }): string =>
+    resolveIdentityColor(x.identityColorKey ?? bucketLegacyColorToKey(x.color ?? ''), theme)
 
   // Organize configs by section -> group hierarchy
   const getConfigEffectiveSection = (config: TerminalConfig): string | undefined => {
@@ -773,10 +800,10 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       .filter((g) => g.sectionId === section.id)
       .map((group) => ({
         group,
-        configs: filteredConfigs.filter((c) => c.groupId === group.id)
+        configs: configs.filter((c) => c.groupId === group.id)
       }))
       .filter((g) => g.configs.length > 0)
-    const looseConfigs = filteredConfigs.filter(
+    const looseConfigs = configs.filter(
       (c) => !c.groupId && c.sectionId === section.id
     )
     return { section, groups: sectionGroups, looseConfigs }
@@ -786,11 +813,11 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     .filter((g) => !g.sectionId || !sections.some((s) => s.id === g.sectionId))
     .map((group) => ({
       group,
-      configs: filteredConfigs.filter((c) => c.groupId === group.id)
+      configs: configs.filter((c) => c.groupId === group.id)
     }))
     .filter((g) => g.configs.length > 0)
 
-  const unsectionedUngroupedConfigs = filteredConfigs.filter(
+  const unsectionedUngroupedConfigs = configs.filter(
     (c) => (!c.groupId || !groups.some((g) => g.id === c.groupId)) &&
            (!c.sectionId || !sections.some((s) => s.id === c.sectionId))
   )
@@ -895,6 +922,62 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // or one that was closed, has nothing to act on and nothing to draw (the
   // ring comes back with the card if its list is expanded again).
   const ringedSessionId = focusedSessionId !== null && visibleSessionIndex.has(focusedSessionId) ? focusedSessionId : null
+
+  // The search's names for the view that shows, in the order the view draws
+  // them: Saved's entries (sections, groups, then the loose ones), or the
+  // running sessions (lib/sessionOrder, the order the tabs follow too).
+  const savedDrawOrder: TerminalConfig[] = [
+    ...sectionData.flatMap(({ groups: sg, looseConfigs }) => [...sg.flatMap((g) => g.configs), ...looseConfigs]),
+    ...unsectionedGroups.flatMap((g) => g.configs),
+    ...unsectionedUngroupedConfigs,
+  ]
+  const searchItems: SearchItem[] = panelTab === 'saved'
+    ? savedDrawOrder.map((c) => ({ id: c.id, name: c.label, machine: machineNameOf(c), colour: colourOf(c) }))
+    : sidebarSessionOrder(sessions, { configs, groups, sections }).map((s) => ({
+        id: s.id, name: s.customName?.trim() || s.label, machine: machineNameOf(s), colour: colourOf(s),
+      }))
+  const reducedMotion = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  /** Bring an element of a list into view once the list has drawn it. */
+  const bringIntoView = (list: HTMLElement | null, selector: string, focus: boolean) => {
+    setTimeout(() => {
+      const el = list?.querySelector<HTMLElement>(selector)
+      if (!el) return
+      el.scrollIntoView?.({ block: 'center', behavior: reducedMotion ? 'auto' : 'smooth' })
+      if (focus) el.focus?.({ preventScroll: true })
+    }, 0)
+  }
+  /** The search goes to one: in Saved the entry comes into view, lit for a
+   *  moment, with the focus on it; in Running its session opens. A folded
+   *  list that holds it unfolds first. */
+  const goToSearchItem = (item: SearchItem) => {
+    if (panelTab === 'saved') {
+      const c = configs.find((x) => x.id === item.id)
+      if (!c) return
+      const g = c.groupId ? groups.find((x) => x.id === c.groupId) : undefined
+      if (g?.collapsed) toggleGroupCollapsed(g.id)
+      const secId = getConfigEffectiveSection(c)
+      const sec = secId ? sections.find((x) => x.id === secId) : undefined
+      if (sec?.collapsed) toggleSectionCollapsed(sec.id)
+      if (!g && !sec && ungroupedConfigsCollapsed) setUngroupedConfigsCollapsed(false)
+      setFoundConfigId(c.id)
+      if (foundTimer.current) clearTimeout(foundTimer.current)
+      foundTimer.current = setTimeout(() => setFoundConfigId(null), 2600)
+      bringIntoView(savedListRef.current, `[data-config-id="${c.id}"]`, true)
+      return
+    }
+    const s = sessions.find((x) => x.id === item.id)
+    if (!s) return
+    const gid = getSessionGroup(s)
+    if (gid && sessionGroupCollapsed[gid]) setSessionGroupCollapsed((p) => ({ ...p, [gid]: false }))
+    const sid = getSessionEffectiveSection(s)
+    if (sid && sessionSectionCollapsed[sid]) setSessionSectionCollapsed((p) => ({ ...p, [sid]: false }))
+    const looseKey = !gid || !groups.some((g) => g.id === gid) ? (sid && sections.some((x) => x.id === sid) ? sid : '') : null
+    if (looseKey !== null && ungroupedSessionsCollapsed[looseKey]) setUngroupedSessionsCollapsed((p) => ({ ...p, [looseKey]: false }))
+    setActiveSession(s.id)
+    setFocusedSessionId(s.id)
+    onViewChange('sessions')
+    bringIntoView(runningListRef.current, `[data-session-id="${s.id}"]`, false)
+  }
 
   // Collapsed mode: just show the icon rail
   if (collapsed) {
@@ -1024,6 +1107,8 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         onDragEnd={handleConfigDragEnd}
         dropLine={configDropMark?.id === config.id ? configDropMark.place : undefined}
         onMove={scoped ? (step) => moveConfig(config.id, step) : undefined}
+        dim={dimmed(config.label)}
+        found={foundConfigId === config.id}
         selectMode={selectMode}
         selected={selectedConfigIds.has(config.id)}
         onToggleSelected={() => toggleConfigSelected(config.id)}
@@ -1033,48 +1118,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         onBlockedSelect={(el) => showMultiSpawnPrompt(config.id, 'select', el)}
         onPromptHoverOut={hideMultiSpawnPromptSoon}
       />
-    )
-  }
-
-  /**
-   * The select-mode footer — "N selected · Cancel · Launch N" (approved mockup,
-   * column 2). Docked at the bottom of WHICHEVER tab is showing, because the
-   * Saved list and Quick Start feed the same selection; without it a selection
-   * made in Quick Start would have no way to run.
-   */
-  const renderSelectBar = () => {
-    if (!selectMode) return null
-    const n = selectedConfigIds.size
-    return (
-      <div
-        className="shrink-0 border-t border-[var(--border-subtle)] p-2 flex items-center gap-2"
-        data-testid="select-launch-bar"
-      >
-        <span className="text-[11px] flex-1" style={{ color: 'var(--text-secondary)' }}>
-          {n} selected
-        </span>
-        <button
-          onClick={exitSelectMode}
-          data-testid="select-launch-cancel"
-          className="h-[26px] px-2.5 rounded-md bg-transparent border border-[var(--border-strong)] text-[var(--text-muted)] text-[11px] font-semibold hover:text-[var(--text-primary)] transition-colors focus-ring"
-        >
-          Cancel
-        </button>
-        <button
-          onClick={() => { void launchSelection() }}
-          disabled={n === 0}
-          aria-disabled={n === 0}
-          data-testid="select-launch-run"
-          className={`h-[26px] px-3 rounded-md text-[11px] font-bold flex items-center gap-1.5 border transition-colors focus-ring ${
-            n === 0
-              ? 'border-[var(--border-subtle)] bg-[var(--surface-raised)] text-[var(--text-muted)] cursor-not-allowed'
-              : 'border-[color-mix(in_srgb,var(--brand)_50%,transparent)] bg-[color-mix(in_srgb,var(--brand)_15%,transparent)] text-[var(--brand)] hover:bg-[color-mix(in_srgb,var(--brand)_25%,transparent)]'
-          }`}
-        >
-          <svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor" aria-hidden><polygon points="3,1 10,6 3,11" /></svg>
-          Launch {n}
-        </button>
-      </div>
     )
   }
 
@@ -1171,14 +1214,26 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         onDrop={(e) => handleSessionDrop(e, session.id)}
         onDragEnd={handleSessionDragEnd}
         dropLine={sessionDropMark?.id === session.id ? sessionDropMark.place : undefined}
+        dim={dimmed(session.customName?.trim() || session.label)}
       />
     )
   }
 
   return (
     <aside
-      className={`flex flex-col border-r border-surface0 shrink-0 select-none titlebar-no-drag relative ${resizing || !widthAnimated ? '' : 'transition-[width] duration-200'}`}
+      className={`side flex flex-col border-r border-surface0 shrink-0 select-none titlebar-no-drag relative ${resizing || !widthAnimated ? '' : 'transition-[width] duration-200'}`}
       style={{ width: sidebarWidth, background: 'var(--surface-panel)', boxShadow: 'var(--shadow-panel), var(--highlight-inset)', ...sideType }}
+      data-search={searchOn ? '' : undefined}
+      data-testid="sidebar"
+      onKeyDown={(e) => {
+        // Escape leaves Select (mockup v8), once nothing nearer took it: a
+        // menu, a rename, or the search clearing itself.
+        if (e.key !== 'Escape' || e.defaultPrevented || !selectMode) return
+        const t = e.target as HTMLElement
+        if (t.closest?.('input, textarea, [role="menu"]')) return
+        if (contextMenuConfig || sessionContextMenu || groupContextMenu || showNewMenu) return
+        exitSelectMode()
+      }}
     >
       {/* #461: drag the right edge to resize; width persists on release.
           Sits astride the aside's edge (right: -4px) fully CLEAR of the
@@ -1267,43 +1322,24 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           </span>
         </button>
       </div>
-      </div>
-      <div className="pdiv" aria-hidden />
-
-      {/* ── Saved tab: the launcher ── */}
-      {panelTab === 'saved' && (
-      <div id="saved-tabpanel" role="tabpanel" aria-labelledby="panel-tab-saved" className="flex flex-col flex-1 min-h-0" data-testid="saved-tab">
-        {/* planning #567 (mockup v7): one bar, the search, + New and Select. */}
-        <div className="t-bar">
-          <label className="t-search">
-            <svg className="t-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
-              <circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </svg>
-            <input
-              value={configSearchQuery}
-              onChange={(e) => setConfigSearchQuery(e.target.value)}
-              placeholder="Search"
-              aria-label="Search configs"
-              spellCheck={false}
-              autoComplete="off"
-            />
-          </label>
-        {/* The header icon buttons became labelled toolbar buttons here; the
-            pin-panel button retired with the fly-out. The tour anchor lives on
-            the Saved TAB (always mounted), not here. */}
-        {/* One central + New button (#483) — what to create is the second
-            click's question, so the two answers live in a menu, not the row. */}
-        {/* Phase 4 puts the Select toggle at the toolbar's right end (approved
-            mockup, column 2), so + New moves off centre and takes its own
-            relative box — the menu anchors to the BUTTON, not to the row. */}
-          <div ref={newMenuRef} className="relative flex">
+      {/* 2.1.3-beta.33 lane SB (mockup v8): the control row, the same in both
+          views: Search (only while the list overflows or holds a query), New
+          and Select. Select is the one Start for what is ticked, in either
+          view: with rows ticked it says Start and how many. */}
+      <div className="t-bar">
+        <SidebarSearch on={searchOn} query={searchQuery} onQuery={setSearchQuery} items={searchItems} onGo={goToSearchItem} />
+        {/* One central + New button (#483): what to create is the second
+            click's question, so the two answers live in a menu. The menu
+            anchors to the button, not to the row. */}
+        <div ref={newMenuRef} className="t-new-wrap">
           <button
             data-testid="new-button"
             onClick={() => setShowNewMenu((v) => !v)}
             aria-expanded={showNewMenu}
             aria-haspopup="menu"
             className="t-btn t-btn--new focus-ring"
-            title="New config (Ctrl+T) or section"
+            title="New"
+            aria-label="New"
           >
             <svg className="t-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
               <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
@@ -1314,7 +1350,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             <div
               role="menu"
               data-testid="new-menu"
-              className="absolute top-full left-0 z-50 rounded-lg shadow-xl py-1 min-w-[150px]"
+              className="absolute top-full left-0 z-50 rounded-lg shadow-xl py-1 min-w-[150px] mt-1"
               style={{ background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)' }}
             >
               <button
@@ -1330,7 +1366,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
               <button
                 role="menuitem"
                 data-testid="new-menu-section"
-                onClick={() => { setShowNewMenu(false); setShowNewSectionInput(true); setTimeout(() => newSectionInputRef.current?.focus(), 0) }}
+                onClick={() => { setShowNewMenu(false); selectPanelTab('saved'); setShowNewSectionInput(true); setTimeout(() => newSectionInputRef.current?.focus(), 0) }}
                 className="w-full text-left px-3 py-1.5 text-xs hover:bg-[var(--surface-overlay)] transition-colors"
                 style={{ color: 'var(--text-primary)' }}
               >
@@ -1338,26 +1374,33 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
               </button>
             </div>
           )}
-          </div>
-          <button
-            onClick={toggleSelectMode}
-            aria-pressed={selectMode}
-            data-testid="config-select-toggle"
-            title={selectMode ? 'Leave select mode' : 'Select several configs to launch together'}
-            /* V2 semantic tokens, not the retired palette: this control is new
-               (#360's migration direction), and it keeps Sidebar.tsx's palette
-               ratchet in dialog-palette-retired.test.ts from creeping up. */
-            className="t-btn t-btn--select focus-ring"
-          >
-            <svg className="t-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <polyline points="9 11 12 14 22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
-            </svg>
-            Select
-          </button>
         </div>
+        <button
+          onClick={() => { if (selectMode && selectedConfigIds.size > 0) void launchSelection(); else toggleSelectMode() }}
+          aria-pressed={selectMode}
+          aria-label={selectMode && selectedConfigIds.size > 0 ? `Start ${selectedConfigIds.size}` : 'Select'}
+          data-n={selectMode && selectedConfigIds.size > 0 ? selectedConfigIds.size : undefined}
+          data-testid="config-select-toggle"
+          title={selectMode && selectedConfigIds.size > 0 ? `Start ${selectedConfigIds.size}` : 'Select'}
+          className="t-btn t-btn--select focus-ring"
+        >
+          <svg className="t-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <polyline points="9 11 12 14 22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+          </svg>
+          <span className="t-sel-w">
+            <span className="t-sel-a">Select</span>
+            <span className="t-sel-b" aria-hidden>Start <span data-testid="select-start-count">{selectedConfigIds.size}</span></span>
+          </span>
+        </button>
+      </div>
+      </div>
+      <div className="pdiv" aria-hidden />
 
+      {/* ── Saved tab: the launcher ── */}
+      {panelTab === 'saved' && (
+      <div id="saved-tabpanel" role="tabpanel" aria-labelledby="panel-tab-saved" className="flex flex-col flex-1 min-h-0" data-testid="saved-tab">
         {/* The scrolling launcher list — sections, groups, loose configs. */}
-        <div className="px-2 space-y-0.5 overflow-y-auto pb-2 flex-1 min-h-0">
+        <div ref={savedListRef} className="slist slist--saved flex-1 min-h-0 overflow-y-auto px-2 pb-2" data-testid="saved-list">
         {configs.length === 0 && !showNewSectionInput && (
           <div className="text-xs text-overlay0 text-center py-4">
             No saved configs.<br />Click + to create one.
@@ -1488,7 +1531,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             drop target. */}
         {(!showUngroupedConfigsHeader || !ungroupedConfigsCollapsed) && unsectionedUngroupedConfigs.map(renderConfigRow)}
       </div>
-      {renderSelectBar()}
       </div>
       )}{/* end Saved tab */}
 
@@ -1615,7 +1657,9 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       )}
 
       <div
-        className="flex-1 overflow-y-auto px-2 space-y-0.5 pb-2"
+        ref={runningListRef}
+        className="slist flex-1 min-h-0 overflow-y-auto px-2 space-y-0.5 pb-2"
+        data-testid="running-list"
         tabIndex={0}
         onKeyDown={(e) => {
           if (sessions.length === 0) return
@@ -1807,7 +1851,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           onViewChange('sessions')
         }}
       />
-      {renderSelectBar()}
       </div>
       )}{/* end Running tab */}
 

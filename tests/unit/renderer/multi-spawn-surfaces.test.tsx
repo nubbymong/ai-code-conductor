@@ -232,19 +232,15 @@ describe('QuickStartPanel — the same rule, the same way out', () => {
     expect(onLaunchMany.mock.calls[0][1]).toBe(3)
   })
 
-  it('the header carries the Select toggle, and select mode swaps starts for tick boxes / locks', () => {
-    const onToggleSelectMode = vi.fn()
-    render({ onToggleSelectMode })
-    const toggle = q('[data-testid="quick-start-select-toggle"]')!
-    expect(toggle.getAttribute('aria-pressed')).toBe('false')
-    act(() => { toggle.click() })
-    expect(onToggleSelectMode).toHaveBeenCalledTimes(1)
-
-    render({ onToggleSelectMode, selectMode: true, selectedIds: new Set(['c1']) })
-    expect(q('[data-testid="quick-start-select-toggle"]')!.getAttribute('aria-pressed')).toBe('true')
+  // 2.1.3-beta.33 lane SB (mockup v8): the one Select is the control row's;
+  // the panel follows the mode it is given.
+  it('select mode swaps starts for tick boxes / locks', () => {
+    expect(q('[data-testid="quick-start-select-toggle"]')).toBeNull()
+    render({ selectMode: true, selectedIds: new Set(['c1']) })
+    expect(q('[data-testid="quick-start-select-toggle"]')).toBeNull()
     expect(q('[data-testid="quick-start-select-checkbox"]')!.getAttribute('aria-checked')).toBe('true')
 
-    render({ onToggleSelectMode, selectMode: true, running: new Map([['c1', 1]]) })
+    render({ selectMode: true, running: new Map([['c1', 1]]) })
     expect(q('[data-testid="quick-start-select-checkbox"]')).toBeNull()
     expect(q('[data-testid="quick-start-select-lock"]')).toBeTruthy()
   })

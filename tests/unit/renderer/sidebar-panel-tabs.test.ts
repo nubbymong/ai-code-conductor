@@ -427,21 +427,25 @@ describe('the sidebar top, as mockup v7 draws it (planning #567)', () => {
     expect(container.querySelector('.pdiv')).not.toBeNull()
   })
 
-  it('Saved\'s bar: the search, + New and Select, each a control of one height and radius', () => {
+  // 2.1.3-beta.33 lane SB (mockup v8): the control row is the same in both
+  // views, under the switch: the search, + New and Select.
+  it('the control row in both views: the search, + New and Select, each a control of one height and radius', () => {
     render()
-    act(() => { (container.querySelector('[data-testid="panel-tab-saved"]') as HTMLElement).click() })
-    const bar = container.querySelector('[data-testid="saved-tab"] .t-bar') as HTMLElement
-    const [search, newBox, select] = [...bar.children] as HTMLElement[]
-    expect(search.tagName).toBe('LABEL')
-    expect(search.className).toBe('t-search')
-    const input = search.querySelector('input') as HTMLInputElement
-    expect(input.placeholder).toBe('Search')
-    expect(input.getAttribute('aria-label')).toBe('Search configs')
-    const newButton = newBox.querySelector('[data-testid="new-button"]') as HTMLElement
-    expect(newButton.className.split(' ')).toEqual(expect.arrayContaining(['t-btn', 't-btn--new']))
-    expect(newButton.textContent).toBe('New')
-    expect(select.getAttribute('data-testid')).toBe('config-select-toggle')
-    expect(select.className.split(' ')).toEqual(expect.arrayContaining(['t-btn', 't-btn--select']))
+    for (const view of ['saved', 'running']) {
+      act(() => { (container.querySelector(`[data-testid="panel-tab-${view}"]`) as HTMLElement).click() })
+      const bar = container.querySelector('.side-top .t-bar') as HTMLElement
+      const [search, , newBox, select] = [...bar.children] as HTMLElement[]
+      expect(search.tagName, view).toBe('LABEL')
+      expect(search.className, view).toBe('t-search')
+      const input = search.querySelector('input') as HTMLInputElement
+      expect(input.placeholder).toBe('Search')
+      expect(input.getAttribute('aria-label')).toBe('Search')
+      const newButton = newBox.querySelector('[data-testid="new-button"]') as HTMLElement
+      expect(newButton.className.split(' ')).toEqual(expect.arrayContaining(['t-btn', 't-btn--new']))
+      expect(newButton.textContent).toBe('New')
+      expect(select.getAttribute('data-testid')).toBe('config-select-toggle')
+      expect(select.className.split(' ')).toEqual(expect.arrayContaining(['t-btn', 't-btn--select']))
+    }
     const shared = rule('.t-search, .t-btn')
     expect(shared).toContain('height: var(--ctl-h)')
     expect(shared).toContain('border-radius: var(--ctl-r)')

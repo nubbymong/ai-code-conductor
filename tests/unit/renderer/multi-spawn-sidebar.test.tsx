@@ -120,36 +120,43 @@ describe('Sidebar — Allow Multi Spawn actions', () => {
     expect(updateConfig).toHaveBeenCalledWith('a', { multiSpawnCount: 3 })
   })
 
-  it('select mode: pick two, Launch 2 spawns one each, then exits the mode', async () => {
+  // 2.1.3-beta.33 lane SB (mockup v8): no bar under the list; with rows
+  // ticked the Select button is the one Start, and says how many.
+  it('select mode: pick two, Select says Start 2, spawns one each, then exits the mode', async () => {
     CONFIG_STATE.configs = [cfg('a'), cfg('b'), cfg('c')]
     render()
-    expect(q('[data-testid="select-launch-bar"]')).toBeNull()
+    const sel = () => q('[data-testid="config-select-toggle"]')!
+    expect(sel().hasAttribute('data-n')).toBe(false)
 
-    act(() => { q('[data-testid="config-select-toggle"]')!.click() })
-    expect(q('[data-testid="config-select-toggle"]')!.getAttribute('aria-pressed')).toBe('true')
+    act(() => { sel().click() })
+    expect(sel().getAttribute('aria-pressed')).toBe('true')
     const boxes = all('[data-testid="config-row-select-checkbox"]')
     expect(boxes).toHaveLength(3)
 
     act(() => { boxes[0].click() })
     act(() => { boxes[2].click() })
-    expect(q('[data-testid="select-launch-bar"]')!.textContent).toContain('2 selected')
+    expect(sel().getAttribute('data-n')).toBe('2')
+    expect(sel().getAttribute('aria-label')).toBe('Start 2')
+    expect(q('[data-testid="select-start-count"]')!.textContent).toBe('2')
 
-    await act(async () => { q('[data-testid="select-launch-run"]')!.click() })
+    await act(async () => { sel().click() })
     expect(addSession).toHaveBeenCalledTimes(2)
     expect(addSession.mock.calls.map((c) => c[0].configId)).toEqual(['a', 'c'])
     // Out of select mode, selection cleared, and following the sessions.
-    expect(q('[data-testid="select-launch-bar"]')).toBeNull()
+    expect(sel().getAttribute('aria-pressed')).toBe('false')
+    expect(sel().hasAttribute('data-n')).toBe(false)
     expect(q('[data-testid="config-row-select-checkbox"]')).toBeNull()
     expect(onRunning()).toBe(true)
   })
 
-  it('select mode: Cancel leaves the mode and launches nothing', () => {
+  it('select mode: Escape leaves the mode and launches nothing', () => {
     CONFIG_STATE.configs = [cfg('a')]
     render()
     act(() => { q('[data-testid="config-select-toggle"]')!.click() })
     act(() => { all('[data-testid="config-row-select-checkbox"]')[0].click() })
-    act(() => { q('[data-testid="select-launch-cancel"]')!.click() })
-    expect(q('[data-testid="select-launch-bar"]')).toBeNull()
+    act(() => { q('[data-testid="sidebar"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(q('[data-testid="config-select-toggle"]')!.getAttribute('aria-pressed')).toBe('false')
+    expect(q('[data-testid="config-row-select-checkbox"]')).toBeNull()
     expect(addSession).not.toHaveBeenCalled()
     expect(onSaved()).toBe(true)
   })

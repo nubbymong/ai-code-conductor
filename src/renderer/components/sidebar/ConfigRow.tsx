@@ -68,9 +68,13 @@ interface ConfigRowProps {
   onBlockedSelect?: (anchor: HTMLElement) => void
   /** Pointer left a blocked affordance — start the popover's close grace. */
   onPromptHoverOut?: () => void
+  /** 2.1.3-beta.33 lane SB (mockup v8): dimmed while the search does not
+   *  match it; lit for a moment when the search has gone to it. */
+  dim?: boolean
+  found?: boolean
 }
 
-export default function ConfigRow({ config, onLaunch, onEdit, onDelete, onPin, onContextMenu, runningCount = 0, onOpenSession, draggable, onDragStart, onDragOver, onDrop, onDragEnd, dropLine, onDragLeave, onMove, selectMode, selected, onToggleSelected, onLaunchMany, onSpawnCountChange, onBlockedLaunch, onBlockedSelect, onPromptHoverOut }: ConfigRowProps) {
+export default function ConfigRow({ config, onLaunch, onEdit, onDelete, onPin, onContextMenu, runningCount = 0, onOpenSession, draggable, onDragStart, onDragOver, onDrop, onDragEnd, dropLine, onDragLeave, onMove, selectMode, selected, onToggleSelected, onLaunchMany, onSpawnCountChange, onBlockedLaunch, onBlockedSelect, onPromptHoverOut, dim, found }: ConfigRowProps) {
   // Row anatomy (phase 6, signed-off replica): IDENTITY DOT far left, then the
   // type badge, then the name. The list is scanned by account colour first and
   // by type second, so the colour must be the leftmost thing on the row — it
@@ -158,6 +162,8 @@ export default function ConfigRow({ config, onLaunch, onEdit, onDelete, onPin, o
       onDragEnd={onDragEnd}
       data-testid="config-row"
       data-config-id={config.id}
+      data-dim={dim ? '' : undefined}
+      data-found={found ? '' : undefined}
     >
       {dropLine && (
         // planning #542: where the dragged row would land. Drawn only for a drop

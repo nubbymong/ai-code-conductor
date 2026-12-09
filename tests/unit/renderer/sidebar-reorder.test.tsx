@@ -249,17 +249,20 @@ describe('Sidebar drag to reorder: the Saved tab (planning #542)', () => {
     expect(stored()).toEqual(['c1', 'cw', 'c2', 'x', 'c3', 'l1', 'l2'])
   })
 
-  it('while the search box filters, the rows it hides keep their indices', () => {
+  // 2.1.3-beta.33 lane SB (mockup v8): the search dims what does not match
+  // and takes nothing out, so every row keeps its place, and its drag.
+  it('while the search box has a query, every row stays drawn in its place, the rest dimmed, and a drag still moves it', () => {
     render()
-    const input = container.querySelector('[data-testid="saved-tab"] input[aria-label="Search configs"]') as HTMLInputElement
+    const input = container.querySelector('[data-testid="sidebar-search-input"]') as HTMLInputElement
     act(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'alpha')
       input.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    expect(drawn()).toEqual(['c1', 'c3'])
+    expect(drawn()).toEqual(['c1', 'c2', 'c3', 'cw', 'l1', 'l2'])
+    const dimmed = Array.from(container.querySelectorAll('[data-testid="saved-tab"] [data-config-id][data-dim]')).map((el) => el.getAttribute('data-config-id'))
+    expect(dimmed).toEqual(['c2', 'cw', 'l1', 'l2'])
     expect(dragAndDrop('c3', 'c1', TOP).defaultPrevented).toBe(true)
-    // c2 (hidden, in the same group) stays at index 2.
-    expect(stored()).toEqual(['c3', 'cw', 'c2', 'l1', 'c1', 'l2'])
+    expect(stored()).toEqual(['c3', 'cw', 'c1', 'l1', 'c2', 'l2'])
   })
 })
 

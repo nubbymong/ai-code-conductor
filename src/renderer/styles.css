@@ -1053,7 +1053,7 @@ button.cap-part:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(-
    2px padding on --surface-sunken). Saved has its own row under it: the
    search, + New and Select, the same height and radius as the track. Its own
    name: the onboarding shell has a .top of its own (review NIT 10). */
-.side-top { flex: none; padding: 8px 8px 7px; }
+.side-top { container: topbar / inline-size; position: relative; z-index: 5; flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 8px 8px 7px; }
 .pdiv { flex: none; margin: 0 8px; border-top: 1px solid var(--border-subtle); }
 .t-ico { flex: none; display: block; width: 14px; height: 14px; }
 .t-switch { display: flex; gap: 2px; min-width: 0; height: var(--ctl-h); padding: 2px; border: 1px solid var(--ctl-line); border-radius: var(--ctl-r); background-color: var(--surface-sunken); font-size: 12px; line-height: 16px; font-weight: 600; }
@@ -1081,17 +1081,62 @@ button.cap-part:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(-
   .t-seg .t-ico { display: none; }
   .t-l { gap: 4px; }
 }
-.t-bar { flex: none; display: flex; gap: 6px; min-width: 0; padding: 8px 8px 6px; }
-.t-search { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-color: var(--ctl-line); background: var(--surface-sunken); color: var(--text-muted); cursor: text; transition: border-color var(--m) var(--m-ease), color var(--m) var(--m-ease); }
+.t-bar { flex: none; display: flex; gap: 0; min-width: 0; }
+.t-bar > * + * { margin-left: 6px; }
+/* 2.1.3-beta.33 lane SB (mockup v8, the control row): the same row in both
+   views. With no search New and Select stand under the two halves of the
+   switch. The search comes only while the list holds more than the panel
+   can show, or while something is typed in it (sidebar/listSearch.ts): it
+   eases in from the left, and the row's height never changes. */
+.t-search { flex: 0 1 0px; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0; margin-right: -6px; border-left-width: 0; border-right-width: 0; border-color: transparent; background: var(--surface-sunken); color: var(--text-muted); cursor: text; opacity: 0; visibility: hidden; overflow: hidden;
+  transition: flex-grow var(--m-light) var(--m-ease), padding var(--m-light) var(--m-ease), margin var(--m-light) var(--m-ease), border-width var(--m-light) var(--m-ease), opacity var(--m) var(--m-ease), border-color var(--m) var(--m-ease), color var(--m) var(--m-ease), visibility 0s linear var(--m-light); }
+.side[data-search] .t-search { flex-grow: 1.7; padding: 0 8px; margin-right: 0; border-left-width: 1px; border-right-width: 1px; border-color: var(--ctl-line); opacity: 1; visibility: visible;
+  transition: flex-grow var(--m-light) var(--m-ease), padding var(--m-light) var(--m-ease), margin var(--m-light) var(--m-ease), border-width var(--m-light) var(--m-ease), opacity var(--m) var(--m-ease), border-color var(--m) var(--m-ease), color var(--m) var(--m-ease), visibility 0s linear 0s; }
 .t-search .t-ico { width: 13px; height: 13px; }
 .t-search input { flex: 1; min-width: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; outline: 0; background: none; font: inherit; font-weight: 500; color: var(--text-primary); }
 .t-search input::placeholder { color: var(--text-muted); opacity: 1; }
-.t-search:focus-within { border-color: color-mix(in srgb, var(--accent) 60%, var(--ctl-line)); color: var(--text-secondary); }
+.side[data-search] .t-search:focus-within { border-color: color-mix(in srgb, var(--accent) 60%, var(--ctl-line)); color: var(--text-secondary); }
 .t-btn { flex: none; min-width: var(--ctl-h); display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 8px; border-color: var(--ctl-line); background: var(--card-surface); color: var(--text-secondary); white-space: nowrap; box-shadow: inset 0 1px 0 rgba(255,255,255,.025); transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease), border-color var(--m) var(--m-ease); }
 .t-btn .t-ico { width: 13px; height: 13px; }
 .t-btn:hover, .t-btn[aria-expanded="true"] { background: var(--card-surface-hover); color: var(--text-primary); }
 .t-btn--new { padding: 0 10px 0 8px; color: var(--text-primary); }
-.t-btn--select[aria-pressed="true"] { color: var(--text-primary); background: var(--card-surface-hover); border-color: color-mix(in srgb, var(--accent) 55%, var(--ctl-line)); }
+.t-new-wrap { position: relative; flex: 1 1 0; min-width: 0; display: flex; }
+.t-bar .t-btn { flex: 1 1 0; min-width: 0; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease), border-color var(--m) var(--m-ease), padding var(--m) var(--m-ease); }
+.t-bar :is(.t-new-w, .t-sel-w) { max-width: 72px; overflow: hidden; transition: max-width var(--m) var(--m-ease), margin var(--m) var(--m-ease), opacity var(--m) var(--m-ease); }
+.t-btn--select { padding: 0 10px 0 8px; color: var(--text-primary); }
+.t-btn--select .t-ico { transition: color var(--m) var(--m-ease); }
+.t-btn--select[aria-pressed="true"] { color: var(--text-primary); background: var(--surface-raised); border-color: color-mix(in srgb, var(--accent) 55%, var(--ctl-line)); }
+.t-btn--select[aria-pressed="true"] .t-ico { color: var(--accent); }
+.t-sel-w { display: inline-grid; min-width: 0; }
+.t-sel-w > span { grid-area: 1 / 1; overflow: hidden; text-overflow: ellipsis; transition: opacity var(--m) var(--m-ease); }
+.t-sel-b { opacity: 0; font-variant-numeric: tabular-nums; }
+/* With rows ticked, Select is the one Start for them: brand, and how many. */
+.t-btn--select[data-n] { background: var(--brand); border-color: var(--brand); color: var(--text-on-brand); }
+.t-btn--select[data-n]:hover { background: color-mix(in srgb, var(--brand) 86%, white); border-color: color-mix(in srgb, var(--brand) 86%, white); color: var(--text-on-brand); }
+.t-btn--select[data-n] .t-ico { color: inherit; }
+.t-btn--select[data-n] .t-sel-a { opacity: 0; }
+.t-btn--select[data-n] .t-sel-b { opacity: 1; }
+/* With the search there and the panel narrow, the search has the room: New
+   and Select are their icons, and Select says Start and how many once rows
+   are ticked. */
+@container topbar (width < 300px) {
+  .side[data-search] .t-bar :is(.t-btn, .t-new-wrap) { flex: 0 0 auto; min-width: var(--ctl-h); }
+  .side[data-search] .t-bar .t-btn { padding: 0 6px; }
+  .side[data-search] .t-bar .t-btn--select[data-n] { padding: 0 9px 0 7px; }
+  .side[data-search] .t-bar :is(.t-new-w, .t-btn--select:not([data-n]) .t-sel-w) { max-width: 0; margin-left: -5px; opacity: 0; }
+}
+/* The names that match, under the field: the colour, the name with the typed
+   part in bold, the machine (v8 .t-sug). */
+.t-sug { position: absolute; left: 8px; right: 8px; top: calc(100% - 3px); z-index: 30; display: flex; flex-direction: column; gap: 1px; padding: 4px; border-radius: 9px; border: 1px solid var(--border-strong); background: var(--surface-overlay); box-shadow: 0 16px 28px -10px rgba(0,0,0,.6), 0 4px 10px -4px rgba(0,0,0,.4), var(--highlight-inset); opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(-4px); transition: opacity var(--m) var(--m-ease), transform var(--m) var(--m-ease), visibility 0s linear var(--m); }
+.t-sug[data-open] { opacity: 1; visibility: visible; pointer-events: auto; transform: none; transition: opacity var(--m) var(--m-ease), transform var(--m) var(--m-ease), visibility 0s linear 0s; }
+.t-sug-i { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; margin: 0; padding: 0 9px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: 12px; line-height: 16px; font-weight: 500; text-align: left; color: var(--text-secondary); white-space: nowrap; cursor: pointer; transition: background-color var(--m) var(--m-ease), color var(--m) var(--m-ease); }
+.t-sug-i:is(:hover, [data-on]) { background: color-mix(in srgb, var(--text-primary) 9%, transparent); color: var(--text-primary); }
+.t-sug-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--own, var(--text-muted)); }
+.t-sug-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.t-sug-n b { font-weight: 700; color: var(--text-primary); }
+.t-sug-m { flex: none; font-size: 11px; color: var(--text-muted); }
+/* What the search does not match is dimmed, not taken out: nothing moves. */
+.side :is(.q2-row, .session-card, [data-testid="config-row"])[data-dim] { opacity: .3; transition: opacity var(--m) var(--m-ease); }
 @media (prefers-contrast: more) {
   .t-switch, .t-btn, .t-search { border-color: var(--border-strong); }
   .t-seg[aria-selected="true"] { box-shadow: inset 0 0 0 1px var(--border-strong), var(--highlight-inset); }
