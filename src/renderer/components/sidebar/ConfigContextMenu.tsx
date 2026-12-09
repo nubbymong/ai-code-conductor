@@ -2,6 +2,7 @@ import React, { useRef, useState, useEffect } from 'react'
 import { ConfigGroup, ConfigSection } from '../../stores/configStore'
 import { useClickOutside } from '../../hooks/useClickOutside'
 import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
+import { CompactViewItem } from './CompactView'
 import { pinMenuLabel, PIN_WHILE_RUNNING_HINT, DELETE_WHILE_RUNNING_REASON } from './sessionsPanelState'
 
 interface ConfigContextMenuProps {
@@ -220,6 +221,7 @@ export default function ConfigContextMenu({ x, y, groups, sections, currentGroup
           </div>
         </>
       )}
+      <CompactViewItem onDone={onClose} separated />
     </div>
   )
 }

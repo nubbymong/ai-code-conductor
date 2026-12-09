@@ -319,6 +319,17 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                     <option value="saved">Saved -- the config launcher</option>
                   </select>
                 </Field>
+                {/* 2.1.3-beta.33 lane SB (mockup v8): the sidebar's compact view,
+                    the same one setting as the sidebar menu's "Compact view". */}
+                <Field label="Compact sidebar">
+                  <Toggle
+                    on={settings.sidebarCompact === true}
+                    onClick={() => save({ sidebarCompact: settings.sidebarCompact !== true })}
+                    label="Compact sidebar"
+                    asSwitch
+                    testId="settings-compact-sidebar"
+                  />
+                </Field>
               </Section>
 
               <Section title="Security" icon={<path d="M8 2L3 5v4c0 3.5 2.1 6.4 5 7.5 2.9-1.1 5-4 5-7.5V5L8 2z" stroke="currentColor" strokeWidth="1.2" fill="none" />}>
@@ -1671,12 +1682,15 @@ export function ShortcutRow({ keys, action }: { keys: string; action: string }) 
 // control renders identically regardless of utility emission or cascade order
 // -- a prior build showed the knob detached from a collapsed track. Track is
 // 44x24, the 16px knob is inset 4px and slides 20px between off and on.
-export function Toggle({ on, onClick, label }: { on: boolean; onClick: () => void; label?: string }) {
+export function Toggle({ on, onClick, label, asSwitch, testId }: { on: boolean; onClick: () => void; label?: string; asSwitch?: boolean; testId?: string }) {
   return (
     <button
       onClick={onClick}
-      aria-pressed={on}
+      role={asSwitch ? 'switch' : undefined}
+      aria-checked={asSwitch ? on : undefined}
+      aria-pressed={asSwitch ? undefined : on}
       aria-label={label}
+      data-testid={testId}
       className="relative shrink-0 rounded-full transition-colors duration-200"
       style={{ width: 44, height: 24, background: on ? 'var(--color-blue)' : 'var(--surface-overlay)' }}
     >

@@ -2,6 +2,7 @@ import React, { useRef, useState, useEffect } from 'react'
 import { ConfigSection } from '../../stores/configStore'
 import { useClickOutside } from '../../hooks/useClickOutside'
 import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
+import { CompactViewItem } from './CompactView'
 
 interface GroupContextMenuProps {
   x: number
@@ -89,6 +90,7 @@ export default function GroupContextMenu({ x, y, sections, currentSectionId, onM
           </button>
         )}
       </div>
+      <CompactViewItem onDone={onClose} separated />
     </div>
   )
 }

@@ -68,6 +68,7 @@ import { closeSessionBatch } from '../utils/closeSessionBatch'
 import { saveConfigPassword } from '../utils/passwordSaved'
 import { writeSessionInput } from './terminal/tmuxWheelScroll'
 import SidebarSearch from './sidebar/SidebarSearch'
+import { SidebarCompactMenu, useDensitySwap, useSidebarCompact } from './sidebar/CompactView'
 import { matchesName, useListOverflow, type SearchItem } from './sidebar/listSearch'
 import { sidebarSessionOrder } from '../lib/sessionOrder'
 import { useResolvedTheme } from '../hooks/useThemeController'
@@ -324,6 +325,24 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // there only while the list overflows or something is typed.
   const [searchQuery, setSearchQuery] = useState('')
   const savedListRef = useRef<HTMLDivElement | null>(null)
+  // 2.1.3-beta.33 lane SB (mockup v8): the compact view, one persisted
+  // setting; the panel fades, changes scale, fades back.
+  const [sidebarCompact] = useSidebarCompact()
+  const { density, swapping } = useDensitySwap(sidebarCompact)
+  // The right-click menu of the sidebar's empty space and its icon rail:
+  // Compact view alone (a row, a card and a group keep their own menu, and
+  // Compact view is its last item).
+  const [sideMenu, setSideMenu] = useState<{ x: number; y: number } | null>(null)
+  const onSideContextMenu = (e: React.MouseEvent) => {
+    if (e.defaultPrevented) return
+    const t = e.target as HTMLElement
+    if (t.closest?.('input, textarea, [contenteditable="true"]')) return
+    e.preventDefault()
+    setSideMenu({ x: e.clientX, y: e.clientY })
+  }
+  const sideMenuEl = sideMenu
+    ? <SidebarCompactMenu x={sideMenu.x} y={sideMenu.y} onClose={() => setSideMenu(null)} />
+    : null
   const runningListRef = useRef<HTMLDivElement | null>(null)
   // The entry the search went to: lit for a moment, as v8's [data-found].
   const [foundConfigId, setFoundConfigId] = useState<string | null>(null)
@@ -983,8 +1002,12 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   if (collapsed) {
     return (
       <aside
-        className="w-12 flex flex-col border-r border-surface0 shrink-0 select-none titlebar-no-drag transition-[width] duration-200"
+        className="side w-12 flex flex-col border-r border-surface0 shrink-0 select-none titlebar-no-drag transition-[width] duration-200"
         style={{ background: 'var(--surface-panel)', boxShadow: 'var(--shadow-panel), var(--highlight-inset)', ...sideType }}
+        data-density={density}
+        data-swapping={swapping ? '' : undefined}
+        data-testid="sidebar"
+        onContextMenu={onSideContextMenu}
       >
         <SidebarNav
           currentView={currentView}
@@ -1010,6 +1033,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           isActive={currentView === 'sessions' && !!askSession && activeSessionId === askSession.id}
           onShowTip={onShowTip}
         />
+        {sideMenuEl}
       </aside>
     )
   }
@@ -1224,14 +1248,17 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       className={`side flex flex-col border-r border-surface0 shrink-0 select-none titlebar-no-drag relative ${resizing || !widthAnimated ? '' : 'transition-[width] duration-200'}`}
       style={{ width: sidebarWidth, background: 'var(--surface-panel)', boxShadow: 'var(--shadow-panel), var(--highlight-inset)', ...sideType }}
       data-search={searchOn ? '' : undefined}
+      data-density={density}
+      data-swapping={swapping ? '' : undefined}
       data-testid="sidebar"
+      onContextMenu={onSideContextMenu}
       onKeyDown={(e) => {
         // Escape leaves Select (mockup v8), once nothing nearer took it: a
         // menu, a rename, or the search clearing itself.
         if (e.key !== 'Escape' || e.defaultPrevented || !selectMode) return
         const t = e.target as HTMLElement
         if (t.closest?.('input, textarea, [role="menu"]')) return
-        if (contextMenuConfig || sessionContextMenu || groupContextMenu || showNewMenu) return
+        if (contextMenuConfig || sessionContextMenu || groupContextMenu || showNewMenu || sideMenu) return
         exitSelectMode()
       }}
     >
@@ -1864,6 +1891,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       />
 
       {/* Session context menu */}
+      {sideMenuEl}
       {sessionContextMenu && (() => {
         const s = sessions.find((s) => s.id === sessionContextMenu.sessionId)
         if (!s) return null
