@@ -1301,7 +1301,14 @@ describe('the bar\'s Machines row with the real stores (#540, D37, D54)', () => 
     expect(remote.accountsAdopt).not.toHaveBeenCalled()
   })
 
-  it('Sign in on a machine with no saved SSH config: one short line under the row (D57), the whole reason its hover; with one: the sign-in tab, and the row says Signing in', async () => {
+  it('Sign in on a machine no config reaches: one short line under the row (D57), the whole reason its hover; once one does: the sign-in tab, and the row says Signing in', async () => {
+    // Step L5.5 (planning #551): every machine whose record reads as
+    // user@host:port, key or password, gets a sign-in config made from its
+    // record (recordSignInConfig, pinned in host-signin-notice.test.tsx). So
+    // the refusal is a record whose address does not read as one, with none
+    // saved for it; the record read again with its address, the tab opens.
+    const state = await remote.state()
+    remote.state.mockResolvedValue({ ...state, machines: state.machines.map((m: { did: string }) => (m.did === STUDIO ? { ...m, target: 'studio-box.example' } : m)) })
     await open()
     await click(one('accounts-machines-menu'))
     await click(item(`accounts-machines-menu-sign-in-${STUDIO}`))
@@ -1313,6 +1320,8 @@ describe('the bar\'s Machines row with the real stores (#540, D37, D54)', () => 
     expect(notice.hasAttribute('data-reason')).toBe(false)
     expect(useSessionStore.getState().sessions).toHaveLength(0)
 
+    remote.state.mockResolvedValue(state)
+    await act(async () => { await hostStore.useHostAccountsStore.getState().load({ force: true }) })
     configStore.useConfigStore.setState({ configs: [{ id: 'cfg-studio', label: 'Studio box', workingDirectory: '', color: '#fff', sessionType: 'ssh', sshConfig: { host: 'studio-box.example', port: 22, username: 'dev', remotePath: '~' } }] } as never)
     await click(one('accounts-machines-menu'))
     await click(item(`accounts-machines-menu-sign-in-${STUDIO}`))
