@@ -210,13 +210,20 @@ async function openTourAt(id: string): Promise<HTMLElement> {
   const summary = () => document.body.querySelector('[data-ux-id="tour-summary"]') as HTMLElement
   const dots = Array.from(document.body.querySelectorAll('[aria-label^="Go to step"]')) as HTMLButtonElement[]
   expect(dots.length).toBeGreaterThan(1)
-  // The cards these tests read are near the end: from the last dot back, each
-  // past the body's fade (TRANSITION_MS, 160 ms), until the summary is the card's.
+  // The cards these tests read are near the end: from the last dot back. A
+  // click swaps the body after its fade (TRANSITION_MS, 160 ms), so each step
+  // waits for the summary to change (at most 3 s), not a fixed 220 ms that a
+  // loaded run outlasted (2.1.3-beta.32: the tour stepped past the card).
+  const text = () => summary().textContent?.replace(/`/g, '')
   for (const dot of dots.reverse()) {
-    await act(async () => { dot.click(); await new Promise((r) => setTimeout(r, 220)) })
-    if (summary().textContent?.replace(/`/g, '') === want) break
+    const before = text()
+    await act(async () => { dot.click() })
+    for (let t = 0; t < 60 && text() === before; t++) {
+      await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+    }
+    if (text() === want) break
   }
-  expect(summary().textContent?.replace(/`/g, ''), `the tour never showed the ${id} card`).toBe(want)
+  expect(text(), `the tour never showed the ${id} card`).toBe(want)
   return summary()
 }
 
