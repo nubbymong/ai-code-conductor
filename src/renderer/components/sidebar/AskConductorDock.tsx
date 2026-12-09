@@ -11,6 +11,7 @@ import DockRowMenu from './DockRowMenu'
 import HideDockFeatureDialog, { type DockFeature } from '../HideDockFeatureDialog'
 import { HarnessPill, ProviderMark, harnessName } from './Badges'
 import { Cap } from '../ui/Cap'
+import { PagePortal } from '../ui/PagePortal'
 
 /**
  * The sidebar dock: Ask Conductor, and the tip of the day beneath it.
@@ -179,8 +180,10 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
     </div>
   )
 
+  // On the page itself: the dock is a size container (styles.css .dock), and
+  // these are `fixed`.
   const menus = (
-    <>
+    <PagePortal>
       {menu && (
         <DockRowMenu
           x={menu.x}
@@ -197,7 +200,7 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
           onCancel={() => setConfirming(null)}
         />
       )}
-    </>
+    </PagePortal>
   )
 
   if (collapsed) {

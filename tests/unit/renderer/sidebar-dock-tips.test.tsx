@@ -73,7 +73,10 @@ function armTip() {
   return tip
 }
 
-const q = (id: string) => container.querySelector(`[data-ux-id="${id}"]`)
+// The row menu and the Hide dialog are `fixed` and the dock is a size
+// container (styles.css .dock), so they are drawn on the page itself
+// (ui/PagePortal.tsx): queries go to the document, where the container is.
+const q = (id: string) => document.querySelector(`[data-ux-id="${id}"]`)
 
 describe('sidebar dock -- the tip row', () => {
   it('shows the tip text itself, not just an icon', () => {
