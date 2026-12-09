@@ -304,6 +304,9 @@ export const IPC = {
   MACHINES_REMOTE_CONNECT: 'machines:remote:connect', // (req: RemoteConnectRequest) -> RemoteConnectAnswer; nothing is written there
   MACHINES_REMOTE_RENAME: 'machines:remote:rename',   // (did: string, name: string) -> RemoteActionResult; '' returns to the host's own name
   MACHINES_TOOLS: 'machines:tools',                   // (refresh: boolean) -> ThisComputerToolsAnswer; from memory under 60 s unless refresh
+  // 2.1.3-beta.32 step L5.5 (the approved mockup's Add panel; planning #551): Browse for a key file. The
+  // system's file picker; the answer is a path, never the file (the app never opens or reads it).
+  MACHINES_REMOTE_PICK_KEY_FILE: 'machines:remote:pickKeyFile', // () -> string | null
 
   // CLI
   CLI_CHECK: 'cli:check',

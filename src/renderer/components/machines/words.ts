@@ -60,6 +60,14 @@ export const MACHINES_PAGE_WORDS = Object.freeze({
   signIn: 'Sign-in',
   keyFile: 'Key file',
   savedPassword: 'Saved password',
+  // Step L5.5 (the approved mockup's Add panel): the Key side's path field
+  // (its placeholder) and Browse, and the Password side's field. With the
+  // form filled from a config that keeps a password, and none typed, the
+  // field's placeholder says that config's password is the one used.
+  keyFilePlaceholder: '~/.ssh/id_ed25519',
+  browse: 'Browse',
+  password: 'Password',
+  fromConfig: 'From config',
   hostOrIp: 'Host or IP',
   machineName: 'Machine name',
   answered: 'Answered',

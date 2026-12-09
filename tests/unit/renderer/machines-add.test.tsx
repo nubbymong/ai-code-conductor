@@ -12,7 +12,7 @@
 //
 // PURE: the real page over a fake window.electronAPI.machines, no IPC.
 import React from 'react'
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import type { RemoteConnectAnswer } from '../../../src/shared/remote-machines'
 import { $, $$, click, flush, install, key, machine, mount, remoteState, type, unmount, visible } from './machines-harness'
 
@@ -272,4 +272,128 @@ describe('the two steps: connect, then install', () => {
     await flush()
     expect($('machines-bar')).toBeNull()
   })
+})
+
+// 2.1.3-beta.32 step L5.5 (planning #551; the approved mockup v3's Add
+// panel): under the sign-in, the Key side's key file (typed, or picked with
+// Browse) and the Password side's password, which Connect's first contact
+// uses in place of ssh's own question. Fill from a config that keeps a
+// password, with none typed, lends Connect that config's (its field reads
+// From config); another address is not that config's machine.
+describe('the key file and the password (step L5.5)', () => {
+  const KEY = `C:\\Users\\Zo${String.fromCodePoint(0xeb)} O'Brien\\.ssh\\id ed25519`
+  const sent = (f: ReturnType<typeof install>, i = 0) => f.remote.connect.mock.calls[i][0] as Record<string, unknown>
+
+  it('the Key side shows the key file and Browse; the Password side a password field; never both', async () => {
+    install({ remote: remoteState([ONE], { addMachines: ADD_LIST }) })
+    await mount(page())
+    await openAdd()
+    expect(field('key-file').placeholder).toBe('~/.ssh/id_ed25519')
+    expect(field('key-file').getAttribute('aria-label')).toBe('Key file')
+    expect(visible($('machines-add-key-browse'))).toBe('Browse')
+    expect($('machines-add-password')).toBeNull()
+    await click($('machines-add-sign-in-password'))
+    expect(field('password').type).toBe('password')
+    expect(field('password').placeholder).toBe('Password')
+    expect($('machines-add-key-file')).toBeNull()
+    expect($('machines-add-key-browse')).toBeNull()
+  })
+
+  it('a key file typed, or picked with Browse, goes to Connect as its path; none: no key file field in the request', async () => {
+    const f = install({ remote: remoteState([ONE]) })
+    f.remote.connect.mockImplementation(async () => NEW_ANSWER)
+    f.remote.pickKeyFile = vi.fn(async () => KEY)
+    await mount(page())
+    await openAdd()
+    await fillIn('lab-host.lan', 'ops', '2222')
+    await click(submit())
+    expect(sent(f)).toEqual({ host: 'lab-host.lan', user: 'ops', port: 2222, signIn: 'key' })
+    // Browse: the path picked fills the field, and starts over.
+    await click($('machines-add-key-browse'))
+    expect(f.remote.pickKeyFile).toHaveBeenCalledTimes(1)
+    expect(field('key-file').value).toBe(KEY)
+    expect($('remote-consent')).toBeNull()
+    await click(submit())
+    expect(sent(f, 1)).toEqual({ host: 'lab-host.lan', user: 'ops', port: 2222, signIn: 'key', keyFile: KEY })
+    // A picker closed with nothing keeps what was there.
+    f.remote.pickKeyFile.mockImplementation(async () => null)
+    await click($('machines-add-key-browse'))
+    expect(field('key-file').value).toBe(KEY)
+    await type(field('key-file'), '  ~/.ssh/id_rsa ')
+    await click(submit())
+    expect(sent(f, 2)).toMatchObject({ keyFile: '~/.ssh/id_rsa' })
+  })
+
+  it('a password typed goes to Connect on the Password side only; it is never in the page\'s text', async () => {
+    const f = install({ remote: remoteState([ONE]) })
+    f.remote.connect.mockImplementation(async () => NEW_ANSWER)
+    await mount(page())
+    await openAdd()
+    await fillIn('lab-host.lan', 'ops', '2222')
+    await type(field('key-file'), KEY)
+    await click($('machines-add-sign-in-password'))
+    await type(field('password'), 'pa ss word')
+    await click(submit())
+    expect(sent(f)).toEqual({ host: 'lab-host.lan', user: 'ops', port: 2222, signIn: 'password', password: 'pa ss word' })
+    expect(document.body.textContent).not.toContain('pa ss word')
+    // Back to Key: the key file only.
+    await click($('machines-add-sign-in-key'))
+    await click(submit())
+    expect(sent(f, 1)).toEqual({ host: 'lab-host.lan', user: 'ops', port: 2222, signIn: 'key', keyFile: KEY })
+  })
+
+  it('Fill from a config that keeps a password lends Connect that config\'s (From config); a password typed goes too; another address takes it back', async () => {
+    const f = install({ remote: remoteState([ONE], { addMachines: ADD_LIST }) })
+    f.remote.connect.mockImplementation(async () => NEW_ANSWER)
+    await mount(page())
+    await openAdd()
+    await click($('machines-add-fill'))
+    await click($$('machines-add-fill-item')[0])
+    expect(field('password').placeholder).toBe('From config')
+    await click(submit())
+    expect(sent(f)).toEqual({ host: 'lab-host.lan', user: 'ops', port: 2222, signIn: 'password', fromConfig: 'cfg-lab' })
+    await type(field('password'), 'typed')
+    expect(field('password').placeholder).toBe('Password')
+    await click(submit())
+    expect(sent(f, 1)).toEqual({ host: 'lab-host.lan', user: 'ops', port: 2222, signIn: 'password', password: 'typed', fromConfig: 'cfg-lab' })
+    await type(field('host'), 'other.lan')
+    await click(submit())
+    expect(sent(f, 2)).toEqual({ host: 'other.lan', user: 'ops', port: 2222, signIn: 'password', password: 'typed' })
+  })
+
+  it('Fill from a key config lends nothing, and clears a key file and a password typed before', async () => {
+    const f = install({ remote: remoteState([ONE], { addMachines: ADD_LIST }) })
+    f.remote.connect.mockImplementation(async () => NEW_ANSWER)
+    await mount(page())
+    await openAdd()
+    await type(field('key-file'), KEY)
+    await click($('machines-add-fill'))
+    await click($$('machines-add-fill-item')[1])
+    expect(field('key-file').value).toBe('')
+    await click(submit())
+    expect(sent(f)).toEqual({ host: 'lab-host.lan', user: 'ops', port: 2222, signIn: 'key' })
+  })
+
+  it('a change to the key file or the password after it answered starts over', async () => {
+    const f = install({ remote: remoteState([ONE]) })
+    await toStepTwoAgain(f)
+    await type(field('key-file'), KEY)
+    expect($('remote-consent')).toBeNull()
+    await click(submit())
+    expect($('remote-consent')).toBeTruthy()
+    await click($('machines-add-sign-in-password'))
+    expect($('remote-consent')).toBeNull()
+    await click(submit())
+    await type(field('password'), 'x')
+    expect($('remote-consent')).toBeNull()
+  })
+
+  async function toStepTwoAgain(f: ReturnType<typeof install>): Promise<void> {
+    f.remote.connect.mockImplementation(async () => NEW_ANSWER)
+    await mount(page())
+    await openAdd()
+    await fillIn('lab-host.lan', 'ops', '2222')
+    await click(submit())
+    expect($('remote-consent')).toBeTruthy()
+  }
 })

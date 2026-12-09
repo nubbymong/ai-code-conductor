@@ -76,18 +76,31 @@ describe('beta.32 contract preload bridge', () => {
     }
   })
 
-  it('Connect sends the machine itself and nothing else: no credential crosses in its request', async () => {
-    // A password reaches main only through the sign-in question when ssh asks
-    // (REMOTE_SIGN_IN_ASK / ANSWER), never in Connect's request (plan A8, A9).
-    const extra = { host: 'machine.example', user: 'someone', port: 2222, signIn: 'password', password: 'hunter2', passphrase: 'x', keyFile: 'C:/k', token: 't' }
+  it('Connect sends the machine itself and the Add panel\'s own fields only, each only as a string', async () => {
+    // 2.1.3-beta.32 step L5.5 (planning #551; plan A8, A9): the Add panel's
+    // key file path, the password typed there and the config it was filled
+    // from cross, each only as a string; nothing else the caller adds does.
+    const extra = { host: 'machine.example', user: 'someone', port: 2222, signIn: 'password', password: 'hunter2', passphrase: 'x', keyFile: 'C:/k', fromConfig: 'cfg-1', token: 't' }
     el.ipcRenderer.invoke.mockClear()
     await api.machines.remote.connect(extra)
     expect(el.ipcRenderer.invoke).toHaveBeenCalledTimes(1)
     const [channel, sent, ...rest] = el.ipcRenderer.invoke.mock.calls[0]
     expect(channel).toBe(IPC.MACHINES_REMOTE_CONNECT)
     expect(rest).toEqual([])
-    expect(sent).toEqual({ host: 'machine.example', user: 'someone', port: 2222, signIn: 'password' })
-    expect(Object.keys(sent as object).sort()).toEqual(['host', 'port', 'signIn', 'user'])
+    expect(sent).toEqual({ host: 'machine.example', user: 'someone', port: 2222, signIn: 'password', password: 'hunter2', keyFile: 'C:/k', fromConfig: 'cfg-1' })
+    expect(Object.keys(sent as object).sort()).toEqual(['fromConfig', 'host', 'keyFile', 'password', 'port', 'signIn', 'user'])
+    // A field that is not a string does not cross at all; the machine's own four always do, as given.
+    el.ipcRenderer.invoke.mockClear()
+    await api.machines.remote.connect({ host: 'machine.example', user: 'someone', port: 22, signIn: 'key', keyFile: { toString: () => 'C:/k' }, password: 42, fromConfig: ['cfg-1'] })
+    expect(el.ipcRenderer.invoke.mock.calls[0][1]).toEqual({ host: 'machine.example', user: 'someone', port: 22, signIn: 'key' })
+  })
+
+  it('Browse for a key file invokes its own channel with nothing: the answer is a path or null, never the file', async () => {
+    expect(IPC.MACHINES_REMOTE_PICK_KEY_FILE).toBe('machines:remote:pickKeyFile')
+    el.ipcRenderer.invoke.mockClear()
+    await api.machines.remote.pickKeyFile('ignored')
+    expect(el.ipcRenderer.invoke).toHaveBeenCalledTimes(1)
+    expect(el.ipcRenderer.invoke.mock.calls[0]).toEqual([IPC.MACHINES_REMOTE_PICK_KEY_FILE])
   })
 
   it('the existing doors beside them are still there (additions only)', () => {

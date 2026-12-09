@@ -243,10 +243,10 @@ export function sshTarget(ssh: Pick<SshConfig, 'host' | 'port' | 'username'>): s
  * 2.1.3-beta.32 (plan D41, planning #551): a machine is added by its address,
  * not from a saved config, so one may have no saved config at all. With none
  * that serves, the tab starts from a config made from the machine's own
- * record (recordSignInConfig): its user, address and port, signing in with
- * the user's keys, as the record does. A machine that signs in with its
- * saved password has none made: its password is kept under the machine's
- * id, which no config names. Null then, and for a target that is not
+ * record (recordSignInConfig): its user, address and port, signing in as the
+ * record does. Step L5.5: a machine that signs in with its saved password
+ * has one made too; main's askpass gives its ssh the password kept under the
+ * machine's id, which no config names. Null for a target that is not
  * `user@host:port`.
  */
 export function signInConfigFor(
@@ -285,11 +285,14 @@ export function targetParts(target: string): { user: string; host: string; port:
 export const RECORD_CONFIG_PREFIX = 'machine:'
 
 /** A sign-in tab's config made from a machine's record (2.1.3-beta.32, D41):
- *  its user, address and port, the user's keys, the home folder. Never
- *  saved. Null for a machine that signs in with its saved password, and for
- *  a target that is not `user@host:port`. */
+ *  its user, address and port, the home folder. Never saved. Null for a
+ *  target that is not `user@host:port`. Step L5.5 (planning #551): a machine
+ *  that signs in with a password has one too, the same: the tab carries no
+ *  password and names no saved config, and main's askpass gives its ssh the
+ *  password kept under the machine's id (else a saved config's for that
+ *  user, address and port), as it gives every ssh to that machine; a key
+ *  file in the record goes to that ssh the same way, in main. */
 export function recordSignInConfig(machine: Pick<HostMachineRef, 'target' | 'label'> & { did?: string; signIn?: RemoteSignInKind }): TerminalConfig | null {
-  if (machine.signIn === 'password') return null
   const t = targetParts(machine.target)
   if (!t) return null
   return {

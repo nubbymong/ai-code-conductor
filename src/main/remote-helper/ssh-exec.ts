@@ -55,6 +55,12 @@
  * out) ends that ssh before its askpass answers (`setAbort`,
  * `signInCancelled`), for the same reason.
  *
+ * 2.1.3-beta.32 (step L5.5; planning #551): a machine added with a key file
+ * of its own is reached with `-i <path>` and `IdentitiesOnly=yes` on every
+ * ssh to it (the runner's `keyFile`, execArgv `keyFile`): the path is one
+ * argument whatever it holds, checked by keyFileProblem before ssh starts,
+ * and the app never opens or reads the file.
+ *
  * This file imports nothing of Electron, so CI runs it under Node
  * (tests/live/remote-helper-device.live.ts).
  */
@@ -67,6 +73,7 @@ import { hostScriptCommand, type ScriptHost, type ScriptStatusReading } from './
 import { statusLineOf, type StatusCarrier } from './scripts-windows'
 import type { LeaseOptions, SignInLease, SshSignIn } from './askpass'
 import { REMOTE_USER_MAX, REMOTE_USER_RULE, remoteUserNameProblem } from '../../shared/remote-names'
+import { REMOTE_KEY_FILE_MAX } from '../../shared/remote-machines'
 
 /** A host as a saved SSH config names it: its name or address, port and user. */
 export interface SshTarget {
@@ -232,6 +239,12 @@ export interface ExecArgvOptions {
    *  passphrase can still answer: it never reaches a password prompt (the
    *  recheck of planning #487, F1). */
   noPassword?: boolean
+  /** 2.1.3-beta.32 (step L5.5; planning #551): the machine's own key file, a
+   *  path on this computer (SshRunner.keyFile): ssh is given `-i <path>` and
+   *  IDENTITIES_ONLY_OPTION, so it signs in with that key alone. The path is
+   *  one argument whatever it holds; the app never opens or reads the file.
+   *  Absent: the user's own keys and agent, as before. */
+  keyFile?: string
 }
 
 /** The options a password sign-in adds (ExecArgvOptions.password). */
@@ -242,13 +255,44 @@ export const USER_ONLY_OPTIONS: readonly string[] = ['BatchMode=no', 'NumberOfPa
  *  it never reaches a password prompt, where an unanswered askpass would still
  *  end in a password try, sent empty (the recheck of planning #487, F1). */
 export const NO_PASSWORD_OPTION = 'PasswordAuthentication=no'
+/** 2.1.3-beta.32 (step L5.5): what a machine's own key file adds beside its
+ *  `-i <path>` (ExecArgvOptions.keyFile): ssh offers that key alone, not
+ *  every key the agent holds. */
+export const IDENTITIES_ONLY_OPTION = 'IdentitiesOnly=yes'
+
+/** Control, format (invisible), line and paragraph separator characters. */
+const KEY_FILE_HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u
+
+/**
+ * 2.1.3-beta.32 (step L5.5; planning #551): why a key file's path cannot be
+ * given to ssh, or null when it can. A path on this computer, typed or
+ * picked by the user; the app never opens, reads or looks for the file, and
+ * ssh says what it finds there. It may hold spaces, apostrophes, quotes and
+ * letters of any script: it is one argument of ssh's, never part of a
+ * command line a shell reads. Refused: no text, one longer than
+ * REMOTE_KEY_FILE_MAX, a control, format or line separator character, white
+ * space at either end (never what was meant), a dash first (an option's
+ * look), and `%` or `${`, which ssh reads in a key file's path as its own
+ * tokens and variables (ssh_config(5) TOKENS), so the file it named would
+ * not be the one typed.
+ */
+export function keyFileProblem(path: unknown): string | null {
+  if (typeof path !== 'string' || path === '') return 'no key file path was given'
+  if (path.length > REMOTE_KEY_FILE_MAX) return `the key file path is over ${REMOTE_KEY_FILE_MAX} characters`
+  if (KEY_FILE_HIDDEN.test(path)) return 'the key file path holds a control or invisible character'
+  if (path.trim() !== path) return 'the key file path starts or ends with white space'
+  if (path.startsWith('-')) return 'the key file path starts with a dash'
+  if (path.includes('%') || path.includes('${')) return 'the key file path holds % or ${, which ssh reads as its own'
+  return null
+}
 
 /**
  * ssh's arguments for one exec of `command` on `target`. Throws when the
- * target breaks its patterns, before anything starts.
+ * target breaks its patterns, or a key file its rule (keyFileProblem),
+ * before anything starts.
  */
 export function execArgv(target: SshTarget, opts: ExecArgvOptions, command: string): string[] {
-  const problem = targetProblem(target) ?? sshUserProblem(target.user, opts.version)
+  const problem = targetProblem(target) ?? sshUserProblem(target.user, opts.version) ?? (opts.keyFile !== undefined ? keyFileProblem(opts.keyFile) : null)
   if (problem) throw new Error(`The machine cannot be reached through the session helper: ${problem}.`)
   const args = ['-a', '-x', '-T', '-e', 'none']
   for (const f of FIXED) {
@@ -257,6 +301,8 @@ export function execArgv(target: SshTarget, opts: ExecArgvOptions, command: stri
   }
   if (opts.password) for (const o of opts.userOnly === true ? USER_ONLY_OPTIONS : PASSWORD_OPTIONS) args.push('-o', o)
   if (opts.password && opts.userOnly === true && opts.noPassword === true) args.push('-o', NO_PASSWORD_OPTION)
+  // Step L5.5: the machine's own key file, its path one argument after -i.
+  if (opts.keyFile !== undefined) args.push('-i', opts.keyFile, '-o', IDENTITIES_ONLY_OPTION)
   args.push('-o', `StrictHostKeyChecking=${opts.firstConnection && (!opts.password || opts.acceptNew === true) ? 'accept-new' : 'yes'}`)
   args.push('-p', String(target.port), '-l', target.user, '--', target.host, command)
   return args
@@ -429,13 +475,29 @@ export interface SshRunner {
   /** 2.1.3-beta.26 (planning #487): password sign-in for a machine whose
    *  saved config keeps a password (./askpass.ts). Absent: key sign-in only. */
   signIn?: SshSignIn
+  /** 2.1.3-beta.32 (step L5.5; planning #551): the key file of the machine at
+   *  `target` (machines.ts keyFileFor: the one Connect was given while its
+   *  Connect and Add run, else its record's), which every ssh to it is given
+   *  (ExecArgvOptions.keyFile); null: the user's own keys and agent. Absent:
+   *  none for any machine. */
+  keyFile?(target: SshTarget): string | null
 }
 
-/** The runner of the real ssh. */
-export function nodeSshRunner(sshPath: () => string, env: () => NodeJS.ProcessEnv = () => process.env, signIn?: SshSignIn): SshRunner {
+/** The key file runScript and openScriptStream give one ssh to `target`
+ *  (SshRunner.keyFile); undefined for none, and for a lookup that threw. */
+export function keyFileOf(runner: SshRunner, target: SshTarget): string | undefined {
+  if (!runner.keyFile) return undefined
+  let k: string | null
+  try { k = runner.keyFile(target) } catch { k = null }
+  return typeof k === 'string' ? k : undefined
+}
+
+/** The runner of the real ssh. `keyFile`: each machine's own key file (SshRunner.keyFile). */
+export function nodeSshRunner(sshPath: () => string, env: () => NodeJS.ProcessEnv = () => process.env, signIn?: SshSignIn, keyFile?: (target: SshTarget) => string | null): SshRunner {
   let version: Promise<[number, number] | null> | null = null
   return {
     ...(signIn ? { signIn } : {}),
+    ...(keyFile ? { keyFile } : {}),
     sshPath,
     version: () => {
       if (version) return version
@@ -597,6 +659,19 @@ export function isFinalSshFailure(r: Pick<ExecResult, 'code' | 'stderr' | 'signI
   return r.code === 255 && (/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED|Permission denied/i.test(r.stderr) || SSH_CONFIG_LINE.test(r.stderr))
 }
 
+/**
+ * 2.1.3-beta.32 (step L5.5, fix round; planning #551): an ssh that ended
+ * because strict host key checking found no key known for the machine
+ * ("No ED25519 host key is known for ... Host key verification failed."), as
+ * a first look that took a saved password (StrictHostKeyChecking=yes) does on
+ * a machine this computer has not met. Not a key that CHANGED (ssh's banner
+ * and its "has changed" or "was revoked" lines): that refusal stands.
+ */
+export function hostKeyNotKnown(r: Pick<ExecResult, 'code' | 'stderr'>): boolean {
+  if (r.code !== 255 || !/Host key verification failed/i.test(r.stderr)) return false
+  return !/REMOTE HOST IDENTIFICATION HAS CHANGED|Host key for \S+ (has changed|was revoked)|Offending \S+ key/i.test(r.stderr)
+}
+
 /** The askpass of one ssh to `target` (SshRunner.signIn): a lease, or none
  *  (key sign-in as before), with the words a Permission denied of that key
  *  sign-in says when a saved password could not be used. */
@@ -656,10 +731,12 @@ export async function runScript(
   const stdoutMax = opts.stdoutMax ?? EXEC_STDOUT_MAX
   const { command, status } = hostScriptCommand(script, values, opts.host)
   const version = await runner.version()
-  // The target is checked (execArgv throws) before its saved password is read.
-  execArgv(target, { version }, command)
+  // 2.1.3-beta.32 (step L5.5): the machine's own key file, read once for this ssh.
+  const keyFile = keyFileOf(runner, target)
+  // The target (and its key file) is checked (execArgv throws) before its saved password is read.
+  execArgv(target, { version, ...(keyFile !== undefined ? { keyFile } : {}) }, command)
   const { lease, keyNote } = await signInFor(runner, target, version, { ...(opts.firstConnection ? { firstConnection: true } : {}), ...(opts.ownPassword ? { ownPassword: true } : {}) })
-  const args = execArgv(target, { version, firstConnection: opts.firstConnection, password: lease !== null, acceptNew: lease?.acceptNew === true, userOnly: lease?.userOnly === true, noPassword: lease?.noPassword === true }, command)
+  const args = execArgv(target, { version, firstConnection: opts.firstConnection, password: lease !== null, acceptNew: lease?.acceptNew === true, userOnly: lease?.userOnly === true, noPassword: lease?.noPassword === true, ...(keyFile !== undefined ? { keyFile } : {}) }, command)
   return new Promise<ExecResult>((resolve) => {
     let child: ChildProcess
     try {
@@ -966,9 +1043,11 @@ export async function openScriptStream(
 ): Promise<{ stream: ExecStream; pid: number | undefined; result: Promise<ExecResult> }> {
   const { command, status } = hostScriptCommand(script, values, host)
   const version = await runner.version()
-  execArgv(target, { version }, command)
+  // 2.1.3-beta.32 (step L5.5): the machine's own key file, as runScript gives it.
+  const keyFile = keyFileOf(runner, target)
+  execArgv(target, { version, ...(keyFile !== undefined ? { keyFile } : {}) }, command)
   const { lease, keyNote } = await signInFor(runner, target, version, {})
-  const args = execArgv(target, { version, password: lease !== null, userOnly: lease?.userOnly === true, noPassword: lease?.noPassword === true }, command)
+  const args = execArgv(target, { version, password: lease !== null, userOnly: lease?.userOnly === true, noPassword: lease?.noPassword === true, ...(keyFile !== undefined ? { keyFile } : {}) }, command)
   let child: ChildProcess
   try {
     child = runner.spawn(runner.sshPath(), args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...runner.env(), ...(lease?.env ?? {}) } })

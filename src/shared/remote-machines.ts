@@ -402,11 +402,15 @@ export const REMOTE_DID_RE = /^[0-9a-f]{32}$/
 export const REMOTE_TOKEN_RE = /^[0-9a-f]{32}$/
 
 /** 2.1.3-beta.32 (plan D41; planning #551): how a machine signs in. `key`: the
- *  user's own ssh keys and agent, as every saved config signs in today (no
- *  key file of its own). `password`: kept in the app's credential store under
- *  the machine's id, never in its record; refused where the store is not
- *  available (D56). */
+ *  user's own ssh keys and agent, as every saved config signs in today, or
+ *  (step L5.5) a key file of the machine's own, given to ssh by its path.
+ *  `password`: kept in the app's credential store under the machine's id,
+ *  never in its record; refused where the store is not available (D56). */
 export type RemoteSignInKind = 'key' | 'password'
+
+/** 2.1.3-beta.32 (step L5.5; planning #551): the longest key file path Connect
+ *  takes (ssh-exec.ts keyFileProblem holds the rest of its rule). */
+export const REMOTE_KEY_FILE_MAX = 1024
 
 /** The longest name a machine may have, its own or the user's (D39; the
  *  probe's host name is cut to it). */
@@ -424,12 +428,23 @@ export const REMOTE_PORT_MAX = 65535
  * look; nothing is written there before the user's yes to the install
  * question.
  *
- * No credential is part of it (plan A8, A9), and the preload sends these four
- * fields only. With `signIn: 'password'`, the password reaches main only
- * through the sign-in question when ssh asks for it during Connect
- * (REMOTE_SIGN_IN_ASK and REMOTE_SIGN_IN_ANSWER, remote-sign-in.ts, bounded by
- * signInAnswerProblem); lane L5 keeps that answer in the credential store
- * under the machine's id once Add has given it one (D41, D56).
+ * Step L5.5 (the approved mockup v3's Add panel): the preload sends these
+ * seven fields only (plan A8, A9). With `signIn: 'key'`, `keyFile` is a key
+ * file's path on this computer, kept in the machine's record (a path, not a
+ * secret) and given to every ssh to that machine as `-i <path>` and
+ * `IdentitiesOnly=yes`, each one argument, through the one place that builds
+ * ssh's arguments (ssh-exec.ts execArgv); the app never opens or reads the
+ * file. With `signIn: 'password'`, `password` is the one the user typed in
+ * the Add panel (bounded by signInAnswerProblem): main holds it in memory for
+ * Connect's first contact, where the askpass answers ssh's own question with
+ * it, and Add keeps it in the credential store under the machine's id (D41,
+ * D56); it is never in the record, a log line or an answer to the window.
+ * With none typed, ssh's question comes up in the app window as before
+ * (REMOTE_SIGN_IN_ASK and REMOTE_SIGN_IN_ANSWER). `fromConfig`: the saved
+ * config the form was filled from; with Password and no password typed,
+ * Connect takes that config's saved password, read from the credential store
+ * at the ssh, only where its address, user and port are the request's, and
+ * only on a host key this computer already knows, as every saved password.
  */
 export interface RemoteConnectRequest {
   /** A host name or an IP address, at most REMOTE_ADDRESS_MAX characters. */
@@ -438,6 +453,13 @@ export interface RemoteConnectRequest {
   /** 1 to REMOTE_PORT_MAX. */
   port: number
   signIn: RemoteSignInKind
+  /** With Key: a key file's path on this computer, at most
+   *  REMOTE_KEY_FILE_MAX characters. Absent: the user's own keys and agent. */
+  keyFile?: string
+  /** With Password: the password typed in the Add panel. Absent: ssh asks. */
+  password?: string
+  /** The saved config's id Fill from config used (its saved password, above). */
+  fromConfig?: string
 }
 
 /** What a Connect read of the machine (D38): its system, and its own name. */

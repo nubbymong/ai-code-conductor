@@ -84,8 +84,16 @@ describe('every sentence main sends has its code', () => {
     expect(Object.keys(MACHINE_TEXT_CODES).sort()).toEqual(Object.keys(MACHINE_TEXT).sort())
     for (const code of Object.values(MACHINE_TEXT_CODES)) if (code) expect(isMachineReasonCode(code)).toBe(true)
     expect(Object.entries(MACHINE_TEXT_CODES).filter(([, c]) => c).map(([k]) => k).sort()).toEqual([
-      'addedAlready', 'addedUseCheck', 'beingAdded', 'busy', 'configNotFound', 'connectRefused', 'nameRefused', 'noConsent', 'noPosixHelper', 'noWindowsHelper', 'notFound', 'passwordNoStore', 'passwordNotUsable',
+      'addedAlready', 'addedUseCheck', 'beingAdded', 'busy', 'configNotFound', 'connectRefused', 'keyFileRefused', 'nameRefused', 'noConsent', 'noPosixHelper', 'noWindowsHelper', 'notFound', 'passwordNoStore', 'passwordNotUsable', 'passwordRefused',
     ])
+  })
+
+  // 2.1.3-beta.32 step L5.5: Connect's two refusals of the Add panel's fields.
+  it('the key file and password refusals read back to their codes, with the why as data', () => {
+    expect(machineTextCode(MACHINE_TEXT.keyFileRefused('the key file path starts with a dash'))).toEqual({ code: 'key-file-refused', data: 'the key file path starts with a dash' })
+    expect(machineTextCode(MACHINE_TEXT.passwordRefused('it holds a line break'))).toEqual({ code: 'password-refused', data: 'it holds a line break' })
+    expect(MACHINE_REASON_WORDS['key-file-refused']).toMatchObject({ place: 'add', line: 'Key file not taken', withData: true })
+    expect(MACHINE_REASON_WORDS['password-refused']).toMatchObject({ place: 'add', line: 'Password not taken', withData: true })
   })
 
   it('a coded sentence is read back to its code, and its data after the line', () => {

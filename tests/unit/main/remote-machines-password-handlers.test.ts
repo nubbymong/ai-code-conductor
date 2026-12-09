@@ -153,6 +153,30 @@ describe('the remote machines\' ssh runner and password sign-in', () => {
     for (const w of h.helperAsked) expect(Object.keys(w as object).sort()).toEqual(['appPath', 'isPackaged', 'resourcesPath'])
   })
 
+  // 2.1.3-beta.32 step L5.5 (planning #551): the runner's key file (the
+  // fourth argument, ssh-exec.ts nodeSshRunner), read from the record of
+  // the machine added at that user, address and port at each ssh.
+  it('the runner\'s key file is the record\'s of the machine added at that user, address and port, read at each ssh; none for any other', () => {
+    const KEY = `/home/zo${String.fromCodePoint(0xeb)} o'brien/.ssh/id ed25519`
+    const SHA = 'a'.repeat(64)
+    const rec = {
+      did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'dev', label: 'Rocky', addedAt: 1, os: 'Linux', arch: 'x86_64',
+      home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/usr/local/bin/claude', path: '/usr/bin:/bin', lang: null,
+      helper: { version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+    }
+    h.stored = { v: 1, installId: 'f'.repeat(32), machines: [{ ...rec, keyFile: KEY }] }
+    registerRemoteMachinesHandlers(() => win, 'win32')
+    const keyFile = h.runnerArgs[h.runnerArgs.length - 1][3] as (t: { host: string; port: number; user: string }) => string | null
+    expect(keyFile).toBeTypeOf('function')
+    expect(keyFile({ host: 'rocky.lan', port: 22, user: 'dev' })).toBe(KEY)
+    expect(keyFile({ host: 'rocky.lan', port: 2222, user: 'dev' })).toBeNull()
+    expect(keyFile({ host: 'rocky.lan', port: 22, user: 'root' })).toBeNull()
+    expect(keyFile(PI)).toBeNull()
+    // Read at each ssh: the record as it is now (a beta.31 one has none: the user's own keys).
+    h.stored = { v: 1, installId: 'f'.repeat(32), machines: [rec] }
+    expect(keyFile({ host: 'rocky.lan', port: 22, user: 'dev' })).toBeNull()
+  })
+
   it('its password is the saved config\'s, read from the credential store at each ssh, and is in no variable it gives ssh', async () => {
     registerRemoteMachinesHandlers(() => win, 'win32')
     const signIn = signInOf()

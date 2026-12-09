@@ -300,6 +300,8 @@ describe('section 3.4, main\'s texts and the words drawn in their place', () => 
   })
 
   it('the self-test\'s answers: Passed with its time, No answer, Failed with the checks\' names as data; Not available, with no action, while Off', async () => {
+    // An hour ago, but never before this morning: the page draws the day beside a time that is not today's,
+    // so an hour ago read at half past midnight is yesterday's ("Passed Dec 8, 11:45 PM").
     const answers: Array<[unknown, RegExp]> = [
       // An hour ago is yesterday's date for the first hour after midnight, and the page then
       // gives the date with the time ("Dec 8, 11:59 PM" or "8 Dec, 23:59"): either way it is Passed with its time.

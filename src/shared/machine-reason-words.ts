@@ -106,6 +106,10 @@ export const MACHINE_REASON_CODES = Object.freeze([
   'config-not-found',
   'no-system-helper',
   'question-expired',
+  // 2.1.3-beta.32 step L5.5 (the approved mockup's Add panel): a key file
+  // path, or a password typed there, that Connect does not take.
+  'key-file-refused',
+  'password-refused',
 ] as const)
 
 export type MachineReasonCode = (typeof MACHINE_REASON_CODES)[number]
@@ -250,6 +254,13 @@ export const MACHINE_REASON_WORDS: Readonly<Record<MachineReasonCode, MachineRea
   // MACHINE_TEXT.noConsent: the question was not answered within its ten
   // minutes, so nothing was sent; Add asks it again.
   'question-expired': { place: 'add', line: 'Question expired', action: 'Add again' },
+  // Step L5.5: 'That key file cannot be given to ssh: <keyFileProblem>.'
+  // (Connect), whose problem follows as data.
+  'key-file-refused': { place: 'add', line: 'Key file not taken', withData: true },
+  // Step L5.5: 'That password cannot be given to ssh: <why>.' (Connect: one
+  // with a line break, or over 1024 bytes); the why follows as data, never
+  // the password.
+  'password-refused': { place: 'add', line: 'Password not taken', withData: true },
 })
 
 /** A machine's notes whose field alone names its code: the field's presence

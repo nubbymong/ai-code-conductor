@@ -459,10 +459,21 @@ describe('a sign-in tab for a machine with no saved config (2.1.3-beta.32, plan 
     expect(recordSignInConfig({ target: 'dev@build-box.lan:22', label: '' })).toMatchObject({ id: RECORD_CONFIG_PREFIX + 'dev@build-box.lan:22', label: 'dev@build-box.lan:22' })
   })
 
-  it('none for a machine that signs in with its saved password, or a target that is not user@host:port', () => {
-    expect(recordSignInConfig({ did: DID, target: 'dev@build-box.lan:22', label: 'Build box', signIn: 'password' })).toBeNull()
-    expect(recordSignInConfig({ did: DID, target: 'dev@build-box.lan:22', label: 'Build box', signIn: 'key' })?.id).toBe(RECORD_CONFIG_PREFIX + DID)
+  // 2.1.3-beta.32 step L5.5 (planning #551): a machine that signs in with
+  // its saved password has one too, the same as a key machine's: no
+  // password in it and no saved config named (main's askpass gives its ssh
+  // the password kept under the machine's id). Only a target that is not
+  // user@host:port has none.
+  it('one for a machine that signs in with its saved password too, the same as a key machine\'s; none for a target that is not user@host:port', () => {
+    const pw = recordSignInConfig({ did: DID, target: 'dev@build-box.lan:22', label: 'Build box', signIn: 'password' })
+    const key = recordSignInConfig({ did: DID, target: 'dev@build-box.lan:22', label: 'Build box', signIn: 'key' })
+    expect(pw?.id).toBe(RECORD_CONFIG_PREFIX + DID)
+    expect(pw).toEqual(key)
+    expect(pw?.sshConfig).toEqual({ host: 'build-box.lan', port: 22, username: 'dev', remotePath: '~' })
+    expect(pw?.sshConfig?.hasPassword).toBeUndefined()
+    expect(recordSignInConfig({ did: DID, target: 'build-box.lan', label: 'Build box', signIn: 'password' })).toBeNull()
     expect(recordSignInConfig({ did: DID, target: 'build-box.lan', label: 'Build box' })).toBeNull()
-    expect(signInConfigFor({ ...ROCKY, signIn: 'password' }, [])).toBeNull()
+    expect(signInConfigFor({ ...ROCKY, signIn: 'password' }, [])?.id).toBe(recordSignInConfig({ ...ROCKY, signIn: 'password' })?.id)
+    expect(signInConfigFor({ ...ROCKY, signIn: 'password' }, [])).not.toBeNull()
   })
 })
