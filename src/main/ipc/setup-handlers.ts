@@ -30,6 +30,7 @@ import {
 } from '../data-paths'
 import { platformConfigUnreadable } from '../platform-config-store'
 import { SETTINGS_FILE_UNREADABLE, type FolderSaveAnswer } from '../../shared/setup-folder-save'
+import { emitSessionOutput, type SessionOutputRoute } from '../session-output'
 
 export { getDataDirectory, getResourcesDirectory } from '../data-paths'
 
@@ -436,11 +437,13 @@ export function registerSetupHandlers(): void {
 
     const win = BrowserWindow.fromWebContents(event.sender)
 
-    cliSetupPty.onData((data) => {
-      if (win && !win.isDestroyed()) {
-        win.webContents.send(`pty:data:${sessionId}`, data)
-      }
-    })
+    // Through the one output pipeline (session-output.ts), with the window
+    // check every tab's output gets. Not a session, so `observed: false`: no
+    // Services row counts it (no view of it reports a count, and nothing would
+    // ever end the row), and it has no Watchdog or run screen. No generation
+    // guard, as before: its exit's send has none either.
+    const setupOutput: SessionOutputRoute = { observed: false }
+    cliSetupPty.onData((data) => { emitSessionOutput(win, sessionId, data, setupOutput) })
 
     cliSetupPty.onExit(({ exitCode }) => {
       logInfo(`[setup] CLI setup PTY exited with code ${exitCode}`)
