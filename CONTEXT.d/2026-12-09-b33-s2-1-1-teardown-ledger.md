@@ -7,10 +7,16 @@ no behaviour change. A hole the ledger finds is a row with an id, never a fix.
 
 ### What changed
 
-- `src/main/sessions/launch-bindings.ts`: `sessionStoresForTest(id, keys)` and
-  `SESSION_STORE_NAMES`. For one session it answers, per fact, true, false or null. Null means a
-  store keyed by a process, a lease or a conversation was asked without that key, and the ledger
-  fails on it. The second provider's stores are named with that provider's word dropped.
+- `src/main/sessions/launch-bindings.ts`: `sessionStoresForTest(id, keys)`,
+  `SESSION_STORE_NAMES` and `sessionRunForTest(id)`. For one session the first answers, per fact,
+  true, false or null. Null means a store keyed by a process, a lease or a conversation was asked
+  without that key: a missing key list and an empty one both (review round, finding 1). The ledger
+  fails on a null unless the tab declared the fact unholdable and says why (`Keys.cannot`); a
+  fact declared unholdable that was keyed anyway fails too. `sessionRunForTest` hands back the
+  process registered for a session, so a tab through the helper on another machine, whose process
+  the test never makes, is keyed by its real process. The second provider's stores are named with
+  that provider's word dropped. `LedgerStores` is the 22 names, each read-only (`has`), so a
+  misspelt name in the port does not compile.
 - `src/main/pty-manager.ts`: no new line (still 7,464). The 22 stores the launch-binding ports did
   not carry go in as one property, `ledgerStores`, appended to an existing line of the
   `setLaunchBindingPorts` call (line 7005). The restart-kill set is declared below that call, so it
@@ -36,8 +42,9 @@ held before, and whose class was not released, must still read true.
   close, there is no tmux and no End was sent. sshTargetBySession, sshSetupTargetBySession (2).
 - **gone**: released when the exit is reported or the grace runs out. agentRunFolders,
   windowClosersOnExit, endingRuns (3).
-- **end**: released at the session's end only. livePtySessions, sessionMeta, indexedRuns,
-  gatewayTokens (4).
+- **end**: released at the session's end. livePtySessions, sessionMeta, indexedRuns,
+  gatewayTokens (4). A grace with no exit should run it when the process is gone, and today does
+  not: hole H2, below.
 - **start**: released when the pending start lands. refreshWaitSpawns (1).
 - **restart**: released at the session's end or when the next spawn lands. restartKills (1).
 - **bounded**: never released at an ending. keptConversations, contextRollouts,
@@ -56,12 +63,21 @@ held by at least one kind.
     kind, added to reach the tmux fact), and a terminal that sent End;
   - through the helper on another machine: Claude Code, the second provider, terminal.
 
-  That makes 162 checked cells, and 102 tests in all.
-- Each snapshot is cross-checked against the public answers:
+  That makes 162 checked cells, and 105 tests in all: the 102 cells and rows of the first round, the reader's two tests and the ratchet counter's self-test.
+- Each snapshot is cross-checked against five public answers, each against something other than
+  its own reader:
   - isSessionWritable and getActivePtySessionIds (against ptySessions);
   - isSessionLiveOrStarting (against ptySessions or refreshWaitSpawns);
-  - isPtySessionLive (against livePtySessions);
+  - the live mark (against the calls that set it: the test records markPtySessionAlive and
+    markPtySessionGone; the reader answers that fact by calling isPtySessionLive, so a check of
+    one against the other could not fail, review round, finding 2);
   - the integrity monitor's reset or end.
+- Keyed facts: the three keyed by a process, a lease or a conversation (windowClosersOnExit,
+  takenLeases, uncertainConversations) are read over the keys the tab holds. Every tab keys
+  windowClosersOnExit by its real process. A tab with no lease or no claimed conversation declares
+  takenLeases and uncertainConversations unholdable, with the reason: no account lease and no claim
+  on this computer (the terminals, Claude Code, SSH), or its launch runs on the other machine (the
+  remote tabs). Each second-provider tab on this computer claims a conversation of its own.
 - P3.1 (a stale exit) uses an equality rule. Every fact that is not in the gone class reads the
   same after the stale exit as after the respawn.
 - P7 rows:
@@ -80,9 +96,13 @@ held by at least one kind.
 - **H10, new, found by the ledger.** At P7.2 and P7.3 (a quit that times out, and a kill-all), a
   killed agent run's folder entry (agentRunFolders) has no grace. It waits for a reported exit. The
   row asserts the entry is still held, so the fix flips the row.
-- H2 from the plan (no session end when the exit is never reported) shows here as the end-class
-  facts surviving the grace. That is what their class already says when there is no exit, so it
-  needs no row. Its fix (S2.6) needs `processGone`, which a stand-in process cannot answer.
+- **H2, from the plan, now a row (review round, finding 4).** At the graced snapshot of P7.2 and
+  P7.3 the exit was never reported, and the session's end still does not run. The test answers
+  `process-alive` for its stand-ins (a killed stand-in is gone; nothing real is asked) and asserts
+  that premise at the grace, then asserts the four end facts (livePtySessions, sessionMeta,
+  indexedRuns, gatewayTokens) still held. The end class releases at a grace too, so S2.6's fix
+  turns these rows red and the fix deletes them. The remote family runs on real timers and has no
+  graced snapshot.
 - H1 (a stale exit releases nothing) is the P3.1 equality rule. A respawn of a different kind is
   part 2.
 
@@ -104,7 +124,8 @@ held by at least one kind.
     - the gateway token is unregistered before the process is killed.
 - **The ratchet is 38.** That is the number of module-level maps and sets in `pty-manager.ts`; it
   may only fall, and each one is a fact of the ledger. The plan counted 38 before S1, and S1 moved
-  no store.
+  no store. It counts by syntax now (@babel/parser), so a store whose type annotation holds an
+  equals sign, or whose `new` starts on the next line, is counted too (review round, finding 9).
 
 ### Drifted line numbers (the plan read the file before S1 merged)
 
@@ -145,9 +166,38 @@ There were 45 mutants. 44 went red and 1 survived.
   destroy and its delete together, is red.
 - lastResumeTarget has no mutant, because it is never held.
 
-The test prints its own count: 35 facts released and proved by state, 4 kept and proved by state,
-1 never held, and none proved only by a call. The calls this file checks are the neighbours': the
-integrity count, the gateway, the session helper, T1's two calls and the three settings files.
+The test prints its own count, and the round fixed it (finding 3): 35 facts released and proved by
+state, 4 kept and proved by state, 1 never held; 19 rows proved by a call (the integrity count, the
+session helper, T1's two calls, the lease, the carry and the order); 2 release lines proved only by
+a call (CALL_ONLY: refreshWaitSpawns' land release, through "a landing ends no session", and
+launchLeases' kill-time delete, through "the lease is held while its process winds down"); 4 keyed
+facts declared unholdable. The guard fails if a CALL_ONLY row was never met. A fact such as
+refreshWaitSpawns is counted as proved by state (it reads false after the landing) while one of its
+two release lines is proved by a call only.
+
+#### Review round: mutants (each run in the background, the source put back after each)
+
+Added to the 45 above. Each was run against the new file; where it says old, against the file
+before the round with the old reader.
+
+- The reader answers false over an empty key list: red, by the declared-unholdable check and the
+  reader test (82 tests).
+- A closer left behind on every process (windowClosersOnExit set at adoption, never deleted): the new
+  file is red in all 24 remote cells, and in the other three families; the old file is green in all
+  24 remote cells (it never read that fact there) and red in the other three.
+- The live mark never set (the registry's markPtySessionAlive a no-op): red, and the first assertion
+  to fail is the live mark's cross-check against its calls.
+- lifecycleCore handing every port again: red, by the new reader test (ledgerStores is in it).
+- Only the first claim lands (uncertainCodexConversations written only when empty): the new file is
+  red in 15 second-provider cells and the guard; the old file is green.
+- A store typed `Map<string, () => void>` added to pty-manager.ts: the new ratchet is red (39 against
+  38); the old one is green.
+- The grace ends the session when the process is gone (the S2.6 fix, mimicked in the lease's grace):
+  red, as "livePtySessions (end) is hole H2: still held", for the second provider's tabs. This is
+  the row that fix flips.
+- Test side: the process table never says gone: red, in the 18 graced cells and the guard. The
+  landing call row never met: red, in the guard.
+- A misspelt store name in pty-manager.ts's port: `tsc` fails (TS2561); the old type compiled it.
 
 ### beta.33 user-facing surfaces
 
@@ -158,7 +208,15 @@ the tips, the tour, the Feature Guide cards or the README.
 
 - `pty-manager.ts` gains one property on an existing line. It hands 22 existing stores, by
   reference, to `launch-bindings.ts`. Only the test-only reader reads them, and
-  `lifecycleCore()` keeps them from every provider.
+  `lifecycleCore()` keeps them from every provider; a test now pins that.
+- Two of the 22 are credential-bearing: `sshTargetBySession` and `sshSetupTargetBySession` hold
+  each SSH tab's end target, which can carry the saved SSH password and the sudo password (`SshEndTarget`).
+  This lane widened their reach, read-only: the type gives the reader `has` only, the reader asks
+  `has(sessionId)` and nothing else, and `lifecycleCore()` carries neither (the test names both).
+  No value of either map is read anywhere.
+- `sessionRunForTest` is exported from `launch-bindings.ts` and returns the registered process handle
+  for a session id (what `ptySessions` already holds). It is a main-process module function, not
+  reachable from the renderer; no IPC channel, preload or `webPreferences` carries it.
 - No IPC channel, preload, `webPreferences` or argv change.
 - No new attack surface found; recorded for the pre-stable round (#320).
 
@@ -171,3 +229,13 @@ the tips, the tour, the Feature Guide cards or the README.
   - the neighbour stores;
   - the sign-in tab, Ask, the partner terminal, and the take-over and kept starts;
   - the endings P4.1, P4.2, P5, P6, P8 and P9.
+- Part 2 also owes a proof by state for two release lines part 1 cannot reach:
+  - lastResumeTarget is never held at an ending of part 1's kinds (a spawn consumes it in the same
+    call that sets it, pty-manager.ts:2760); a spawn that parks (P4.2) or fails (P6) after its
+    capture is the ending that can hold it, so it has no mutant yet;
+  - refreshWaitSpawns' land release (pty-manager.ts:2588) is proved by a call only, because the
+    landing spawn's own kill clears the wait again; P4.2's parked spawn is the ending to reach it by
+    state.
+- The CI dispatch for this lane runs the Windows legs only. The Linux and macOS test legs belong to
+  the PR's own run; if one goes red, look first at the remote family's real-timer waits, and never
+  re-run it to get it green.
