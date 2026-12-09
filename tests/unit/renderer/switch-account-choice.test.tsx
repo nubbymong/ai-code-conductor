@@ -125,6 +125,22 @@ describe('L5.1: the question before anything is killed', () => {
     expect(byTest('switch-choice-dot')).toBeNull()
   })
 
+  // The mockup's own case (Primary and Default beside two accounts on one
+  // address): two accounts can share a name, so the dot is found by the
+  // account's id, never by matching its name back to a profile.
+  it('two accounts with the same name: the question still draws the dot of the one it names, found by its id', async () => {
+    useAccountProfilesStore.setState({ profiles: [profile('p1', 'Work'), profile('p3', 'Home'), profile('p4', 'Home')] } as never)
+    await mount(tab())
+    await switchTo('p4')
+    expect(useSwitchChoiceStore.getState().request).toMatchObject({ sessionId: 'sess-1', toName: 'Home', toId: 'p4' })
+    expect(byTest('switch-choice-title')!.textContent).toBe('Switch to Home?')
+    expect(byTest('switch-choice-dot')).not.toBeNull()
+    await click('switch-choice-cancel')
+    await switchTo('p3')
+    expect(useSwitchChoiceStore.getState().request).toMatchObject({ toId: 'p3' })
+    expect(byTest('switch-choice-dot')).not.toBeNull()
+  })
+
   it('Left and Right step through the three actions', async () => {
     await mount(tab())
     await switchTo('p2')

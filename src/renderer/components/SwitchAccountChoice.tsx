@@ -110,7 +110,7 @@ export function SwitchChoiceDialog({ request }: { request: SwitchChoiceRequest }
   const cancel = useCallback(() => answerSwitchChoice('cancel'), [])
   useFocusTrap(panelRef, true, cancel, { onBody: true })
   useEffect(() => { carryRef.current?.focus() }, [])
-  const dot = useToAccountColour(request.toName)
+  const dot = useToAccountColour(request.toId)
   // Left and Right step through the three actions, as the mockup's.
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
@@ -144,15 +144,13 @@ export function SwitchChoiceDialog({ request }: { request: SwitchChoiceRequest }
 }
 
 /** The colour of the account the question names, as the Accounts page draws
- *  it: the one profile the switch's own naming gives that name
- *  (claudeAccountName). None when no profile, or more than one, has it: the
- *  title then names it without a dot rather than guess. */
-function useToAccountColour(toName: string): string | null {
-  const profiles = useAccountProfilesStore((s) => s.profiles)
+ *  it, looked up by the account's id (two accounts can share a name, as
+ *  Primary and Default tell apart). None for the default account (no
+ *  profile) or an id the app does not hold: the title then names it without
+ *  a dot. */
+function useToAccountColour(toId: string | undefined): string | null {
   const rowAccount = useRowAccounts()
-  const named = profiles.filter((p) => claudeAccountName(p.id) === toName)
-  if (named.length !== 1) return null
-  return rowAccount(DEFAULT_PROVIDER_ID, named[0].id)?.colour ?? null
+  return rowAccount(DEFAULT_PROVIDER_ID, toId)?.colour ?? null
 }
 
 const CARD = 'absolute top-2 right-2 z-30 w-[340px] max-w-[70%] rounded-lg shadow-xl backdrop-blur-sm px-3 py-2.5 text-xs'
