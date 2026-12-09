@@ -15,6 +15,8 @@ const openedExternal: string[] = []
 const permissionHandlers: any[] = []
 /** When set, the window's loadURL rejects with it (as Electron's does, the URL in the message). */
 let loadFails: (Error & { code?: string; errno?: number }) | null = null
+/** Each window's webContents has its own id, as Electron's do. */
+let nextWebContentsId = 5000
 
 class FakeWindow {
   webContents: any
@@ -24,6 +26,7 @@ class FakeWindow {
     const handlers: Record<string, Function> = {}
     const sessionEvents: Record<string, Function> = {}
     this.webContents = {
+      id: nextWebContentsId++,
       handlers,
       on: (ev: string, fn: Function) => { handlers[ev] = fn },
       setWindowOpenHandler: (fn: Function) => { handlers.__open = fn },
@@ -115,7 +118,7 @@ describe('the artifacts window', () => {
     expect(wp.preload).toBeUndefined()
   })
 
-  it('denies every permission request', () => {
+  it('denies a permission request from a webContents it holds no grant for', () => {
     openArtifacts('profile-p3')
     expect(permissionHandlers).toHaveLength(1)
     const cb = vi.fn()
@@ -125,8 +128,9 @@ describe('the artifacts window', () => {
 
   // Plan 2.1.3-beta.32 L9: the partition's ONE handler (partition-permissions.ts).
   // Opened after the account's sign-in link window, this window must not take
-  // away that window's own grant (its code page's Copy), and grants itself none.
-  it('installs the partition\'s one handler: another window\'s grant holds, and this one is granted nothing', () => {
+  // away that window's own grant (its code page's Copy), and a webContents
+  // granted nothing gets nothing.
+  it('installs the partition\'s one handler: another window\'s grant holds, and a webContents granted nothing gets nothing', () => {
     const forget = allowPartitionPermissions(4242, () => true)
     try {
       openArtifacts('profile-p3b')
@@ -139,6 +143,49 @@ describe('the artifacts window', () => {
     } finally {
       forget()
     }
+  })
+
+  // Plan 2.1.3-beta.33 V4 (finding 1 of the beta.32 review): claude.ai's own
+  // Copy buttons call navigator.clipboard.writeText, which asks the request
+  // handler for `clipboard-sanitized-write`. This window's own webContents is
+  // granted that, from exactly https://claude.ai, and nothing else.
+  it('grants its own webContents a clipboard write from https://claude.ai only, and nothing else', () => {
+    openArtifacts('profile-p3c')
+    const own = created[0].win.webContents
+    const ask = (wc: unknown, permission: string, details: unknown): boolean => {
+      const cb = vi.fn()
+      permissionHandlers[permissionHandlers.length - 1](wc, permission, cb, details)
+      return cb.mock.calls[0][0]
+    }
+    expect(ask(own, 'clipboard-sanitized-write', { requestingUrl: 'https://claude.ai/artifacts', isMainFrame: true })).toBe(true)
+    // Never a read, never another permission.
+    expect(ask(own, 'clipboard-read', { requestingUrl: 'https://claude.ai/artifacts', isMainFrame: true })).toBe(false)
+    expect(ask(own, 'media', { requestingUrl: 'https://claude.ai/', isMainFrame: true })).toBe(false)
+    expect(ask(own, 'notifications', { requestingUrl: 'https://claude.ai/', isMainFrame: true })).toBe(false)
+    // Never another origin: a scheme, a look-alike, a suffix match, the
+    // sign-in code page's host (the sign-in link window's grant, not this one's).
+    for (const url of ['http://claude.ai/', 'https://claude.ai.example/', 'https://xclaude.ai/', 'https://www.claude.ai/', 'https://platform.claude.com/oauth/code/callback?code=x', 'https://example.org/']) {
+      expect(ask(own, 'clipboard-sanitized-write', { requestingUrl: url, isMainFrame: true }), url).toBe(false)
+    }
+    // A sub-frame of another origin inside the claude.ai page, and a request
+    // that names no URL of its own, are refused.
+    expect(ask(own, 'clipboard-sanitized-write', { requestingUrl: 'https://embed.example/frame', isMainFrame: false })).toBe(false)
+    expect(ask({ id: own.id, getURL: () => 'https://claude.ai/artifacts' }, 'clipboard-sanitized-write', { isMainFrame: false })).toBe(false)
+    // Another webContents on the partition: nothing.
+    expect(ask({ id: 4243 }, 'clipboard-sanitized-write', { requestingUrl: 'https://claude.ai/' })).toBe(false)
+  })
+
+  it('ends that grant when the window closes', () => {
+    openArtifacts('profile-p3d')
+    const { win } = created[0]
+    const ask = (): boolean => {
+      const cb = vi.fn()
+      permissionHandlers[permissionHandlers.length - 1](win.webContents, 'clipboard-sanitized-write', cb, { requestingUrl: 'https://claude.ai/' })
+      return cb.mock.calls[0][0]
+    }
+    expect(ask()).toBe(true)
+    win.destroy()
+    expect(ask()).toBe(false)
   })
 
   it('refuses a profile id that is not the expected shape, opening nothing', () => {

@@ -186,9 +186,12 @@ export function openSignInLinkWindow(profileId: string, href: string, parent?: B
     // claude.ai flags Electron's own user agent; the in-app sign-in window
     // shows it a plain Chrome one, and so does this one.
     try { ses.setUserAgent(toChromeUserAgent(ses.getUserAgent())) } catch { /* non-fatal */ }
-    // Every window on an account's partition denies every permission request
-    // (the artifacts window, the sign-in windows, the pane), through the one
-    // handler that knows this window's grant, and blocks downloads.
+    // Every window on an account's partition goes through the one permission
+    // handler, which denies every request but the clipboard write each of three
+    // surfaces holds a grant for by its own id: this window (its code page's
+    // Copy), the artifacts window and the claude.ai pane view (a claude.ai
+    // page's Copy; partition-permissions.ts). The sign-in windows are granted
+    // nothing. Downloads are blocked.
     denyPartitionPermissions(ses)
     blockPartitionDownloads(ses, 'account-web')
     win.webContents.on('will-prevent-unload', (e: { preventDefault: () => void }) => { e.preventDefault() })

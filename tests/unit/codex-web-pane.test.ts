@@ -41,12 +41,16 @@ function fakeSession(partition: string) {
   return ses
 }
 
+/** Each view's webContents has its own id, as Electron's do. */
+let nextWebContentsId = 7000
+
 class FakeWebContentsView {
   webContents: any
   bounds: any = null
   constructor(public opts: any) {
     const handlers: Record<string, Function> = {}
     this.webContents = {
+      id: nextWebContentsId++,
       handlers,
       destroyed: false,
       on: (ev: string, fn: Function) => { handlers[ev] = fn },
@@ -208,6 +212,29 @@ describe('[host] the Codex account view', () => {
     ses.sessionEvents['will-download'](ev, { getURL: () => 'https://chatgpt.com/x.exe' })
     expect(ev.preventDefault).toHaveBeenCalled()
     expect(getAccountPaneState('sess-a')).toEqual({ sessionId: 'sess-a', service: 'codex', accountId: ACCT, authed: null, email: null })
+  })
+
+  // Plan 2.1.3-beta.33 V4: only a claude.ai view is granted the clipboard
+  // write (from exactly https://claude.ai); a chatgpt.com view is granted no
+  // permission at all, that one included.
+  it('its view is granted no permission, a clipboard write from https://claude.ai included; a claude.ai view is', () => {
+    const win = new FakeParentWindow()
+    openCodexAccountPane(win as never, 'sess-perm', ACCT, BOUNDS)
+    openAccountPane(win as never, 'sess-perm-c', 'profile-p1a', BOUNDS)
+    const ask = (partition: string, wc: unknown, permission: string, requestingUrl: string): boolean => {
+      const handlers = partitions[partition].permissionRequestHandlers
+      const cb = vi.fn()
+      handlers[handlers.length - 1](wc, permission, cb, { requestingUrl, isMainFrame: true })
+      return cb.mock.calls[0][0]
+    }
+    const own = createdViews[0].view.webContents
+    for (const url of ['https://claude.ai/', 'https://chatgpt.com/', 'https://chatgpt.com/c/1']) {
+      expect(ask(webPartitionForCodexAccount(ACCT), own, 'clipboard-sanitized-write', url), url).toBe(false)
+    }
+    expect(ask(webPartitionForCodexAccount(ACCT), own, 'clipboard-read', 'https://chatgpt.com/')).toBe(false)
+    expect(ask(webPartitionForProfile('profile-p1a'), createdViews[1].view.webContents, 'clipboard-sanitized-write', 'https://claude.ai/')).toBe(true)
+    closeAccountPane('sess-perm')
+    closeAccountPane('sess-perm-c')
   })
 
   it('refuses a malformed account id or a Claude profile id, creating nothing', () => {

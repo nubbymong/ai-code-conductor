@@ -31,12 +31,16 @@ function fakeSession(partition: string) {
   return ses
 }
 
+/** Each view's webContents has its own id, as Electron's do. */
+let nextWebContentsId = 6000
+
 class FakeWebContentsView {
   webContents: any
   bounds: any = null
   constructor(public opts: any) {
     const handlers: Record<string, Function> = {}
     this.webContents = {
+      id: nextWebContentsId++,
       handlers,
       destroyed: false,
       on: (ev: string, fn: Function) => { handlers[ev] = fn },
@@ -141,7 +145,7 @@ describe('the account view', () => {
     expect(cb).toHaveBeenCalledWith(false)
     // …through the partition's ONE handler (plan 2.1.3-beta.32 L9,
     // partition-permissions.ts): the sign-in link window's own grant holds
-    // through it, and this view is granted nothing…
+    // through it, and a webContents granted nothing gets nothing…
     const forget = allowPartitionPermissions(4242, () => true)
     try {
       const yes = vi.fn()
@@ -153,9 +157,9 @@ describe('the account view', () => {
     } finally {
       forget()
     }
-    // …but NO blanket permission-CHECK handler (that would kill claude.ai's
-    // clipboard Copy, matching the artifacts window's posture, not the
-    // throwaway partition's).
+    // …and NO permission-CHECK handler: the request handler is the one place
+    // the partition's permissions are decided (the artifacts window's
+    // posture, not the throwaway partition's).
     expect(ses.setPermissionCheckHandler).not.toHaveBeenCalled()
     // Downloads blocked (the hardening step the account partition lacked).
     const dl = ses.sessionEvents['will-download']
@@ -163,6 +167,66 @@ describe('the account view', () => {
     const ev = { preventDefault: vi.fn() }
     dl(ev, { getURL: () => 'https://claude.ai/x.exe' })
     expect(ev.preventDefault).toHaveBeenCalled()
+  })
+
+  // Plan 2.1.3-beta.33 V4 (finding 1 of the beta.32 review): claude.ai's own
+  // Copy buttons call navigator.clipboard.writeText, which asks the request
+  // handler for `clipboard-sanitized-write`. The view's own webContents is
+  // granted that, from exactly https://claude.ai, and nothing else, for as
+  // long as the view lives.
+  it('grants its own webContents a clipboard write from https://claude.ai only, and nothing else', () => {
+    const win = new FakeParentWindow()
+    openAccountPane(win as never, 'sess-cw', 'profile-p1a', BOUNDS)
+    const own = createdViews[0].view.webContents
+    const ses = partitions[webPartitionForProfile('profile-p1a')]
+    const ask = (wc: unknown, permission: string, details: unknown): boolean => {
+      const cb = vi.fn()
+      ses.permissionRequestHandlers[ses.permissionRequestHandlers.length - 1](wc, permission, cb, details)
+      return cb.mock.calls[0][0]
+    }
+    expect(ask(own, 'clipboard-sanitized-write', { requestingUrl: 'https://claude.ai/chat/1', isMainFrame: true })).toBe(true)
+    // Never a read, never another permission.
+    expect(ask(own, 'clipboard-read', { requestingUrl: 'https://claude.ai/chat/1', isMainFrame: true })).toBe(false)
+    expect(ask(own, 'media', { requestingUrl: 'https://claude.ai/', isMainFrame: true })).toBe(false)
+    expect(ask(own, 'geolocation', { requestingUrl: 'https://claude.ai/', isMainFrame: true })).toBe(false)
+    // Never another origin (an identity provider's page while signed out
+    // included), never a look-alike or a suffix match.
+    for (const url of ['http://claude.ai/', 'https://claude.ai.example/', 'https://xclaude.ai/', 'https://www.claude.ai/', 'https://login.microsoftonline.com/x', 'https://platform.claude.com/oauth/code/callback?code=x']) {
+      expect(ask(own, 'clipboard-sanitized-write', { requestingUrl: url, isMainFrame: true }), url).toBe(false)
+    }
+    // A sub-frame of another origin (an embed in the claude.ai page), and a
+    // request that names no URL of its own, are refused.
+    expect(ask(own, 'clipboard-sanitized-write', { requestingUrl: 'https://challenges.example/turnstile', isMainFrame: false })).toBe(false)
+    expect(ask(own, 'clipboard-sanitized-write', { isMainFrame: false })).toBe(false)
+    // Another webContents on the partition: nothing.
+    expect(ask({ id: 4243 }, 'clipboard-sanitized-write', { requestingUrl: 'https://claude.ai/' })).toBe(false)
+  })
+
+  it('ends that grant when the view closes, and when its open fails half-way', () => {
+    const win = new FakeParentWindow()
+    openAccountPane(win as never, 'sess-cx', 'profile-p1a', BOUNDS)
+    const own = createdViews[0].view.webContents
+    const ses = partitions[webPartitionForProfile('profile-p1a')]
+    const ask = (wc: unknown): boolean => {
+      const cb = vi.fn()
+      ses.permissionRequestHandlers[ses.permissionRequestHandlers.length - 1](wc, 'clipboard-sanitized-write', cb, { requestingUrl: 'https://claude.ai/' })
+      return cb.mock.calls[0][0]
+    }
+    expect(ask(own)).toBe(true)
+    expect(closeAccountPane('sess-cx')).toBe(true)
+    expect(ask(own)).toBe(false)
+    // An open that throws after the view was made (here: placing it) leaves
+    // no grant behind for the view it threw away.
+    const place = FakeWebContentsView.prototype.setBounds
+    FakeWebContentsView.prototype.setBounds = function () { throw new Error('the view is gone') }
+    try {
+      expect(openAccountPane(win as never, 'sess-cy', 'profile-p1a', BOUNDS).ok).toBe(false)
+    } finally {
+      FakeWebContentsView.prototype.setBounds = place
+    }
+    const thrownAway = createdViews[1].view.webContents
+    expect(thrownAway.destroyed).toBe(true)
+    expect(ask(thrownAway)).toBe(false)
   })
 
   it('never stacks two pane views on one window (the arbiter): a second account view detaches the first', () => {
