@@ -9,7 +9,8 @@
 // terminal only when it is first opened). The beta.33 probes (README.md, "The beta.33 probes") add
 // counters to the page (lib/page-probes.cjs): `hook` reloads the page once, before Resume, with a
 // stand-in for the React DevTools hook registered to run first, and `bridge` adds a listener to each
-// preload stream it counts. A window may emulate the page's focus for its own session.
+// preload stream it counts. holdFocus emulates the page's focus on a session of its own, for as
+// long as the focused window and its frame trace need it.
 //
 //   node cdp-sample.cjs window <seconds> <out.json>     Performance.getMetrics over one held session, plus the Services rows
 //   node cdp-sample.cjs profile <seconds> <out.cpuprofile>
@@ -104,8 +105,11 @@ async function appPage(p = port()) {
   return page
 }
 
-async function withPage(fn, p = port()) {
-  const cdp = await Cdp.connect((await appPage(p)).webSocketDebuggerUrl)
+/** A session on the app page: Cdp.connect, or `open` (the unit suite's stand-in). */
+const openPage = async (p, open) => (open ? open() : Cdp.connect((await appPage(p)).webSocketDebuggerUrl))
+
+async function withPage(fn, p = port(), open = null) {
+  const cdp = await openPage(p, open)
   try { return await fn(cdp) } finally { cdp.close() }
 }
 
@@ -137,26 +141,69 @@ const READ_PROBES = PP.call(PP.readPageProbes, ['window'])
 
 async function pageState(cdp) { return evaluate(cdp, PAGE_STATE) }
 
+/** The page's focus as its own code sees it: hasFocus, the motion mark (lib/windowMotion.ts) and
+ *  visibility. */
+const FOCUS_STATE = `({ focus: document.hasFocus(), motion: document.documentElement.getAttribute('data-window-motion'), visibility: document.visibilityState })`
+
+/** The page's focus now (a short connection; it leaves any focus emulation as it is). */
+async function focusState(p = port(), { open = null } = {}) { return withPage((cdp) => evaluate(cdp, FOCUS_STATE), p, open) }
+
 /**
  * One measured window on one held session: Performance.getMetrics at its
  * start and end (the renderer counts task time only while a session has the
  * Performance domain on, so both readings must come from the same session),
- * the probes' counters and the Services rows at both ends. emulateFocus: the
- * page takes itself to be focused for the window (this session only; a
- * session-0 window never has the input focus).
+ * the probes' counters and the Services rows at both ends. It never touches
+ * focus emulation: the emulation is the page's own, so a session that switched
+ * it off would switch off holdFocus's too.
  */
-async function measureWindow(seconds, p = port(), { emulateFocus = false } = {}) {
+async function measureWindow(seconds, p = port(), { open = null } = {}) {
   return withPage(async (cdp) => {
-    if (emulateFocus) await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
     await cdp.send('Performance.enable', { timeDomain: 'timeTicks' })
     const read = async () => ({ t: Date.now(), metrics: (await cdp.send('Performance.getMetrics')).metrics, probes: await evaluate(cdp, READ_PROBES).catch(() => null), page: await pageState(cdp) })
     const start = await read()
     await sleep(seconds * 1000)
     const end = await read()
     await cdp.send('Performance.disable').catch(() => {})
-    if (emulateFocus) await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: false }).catch(() => {})
-    return { kind: 'renderer-window', seconds, emulateFocus, start, end }
-  }, p)
+    return { kind: 'renderer-window', seconds, start, end }
+  }, p, open)
+}
+
+/**
+ * The page takes itself to be focused (Emulation.setFocusEmulationEnabled) for
+ * as long as this hold lasts: a session-0 window never has the input focus.
+ * The emulation lasts while the session that set it is open, so the hold keeps
+ * a session of its own open until release(): run-matrix.cjs holds it from
+ * before the focused window's focus change, through its settle, its measured
+ * window and its frame trace (runPhase). The other sessions the harness opens
+ * never touch the emulation, so they leave it on. Returns the page's focus once
+ * it is on (`page`), and release(), which switches it off, closes the session
+ * and returns the page's focus just before. `open`: the unit suite's stand-in
+ * for the session.
+ */
+async function holdFocus(p = port(), { open = null, settleMs = 500 } = {}) {
+  const cdp = await openPage(p, open)
+  let page
+  try {
+    await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+    // The page reads its focus again a moment after the event (lib/windowMotion.ts).
+    await sleep(settleMs)
+    page = await evaluate(cdp, FOCUS_STATE)
+  } catch (e) {
+    cdp.close()
+    throw e
+  }
+  let released = null
+  const release = async () => {
+    if (released) return released
+    released = (async () => {
+      const before = await evaluate(cdp, FOCUS_STATE).catch((e) => ({ error: e.message }))
+      await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: false }).catch(() => {})
+      cdp.close()
+      return before
+    })()
+    return released
+  }
+  return { page, release }
 }
 
 /**
@@ -296,7 +343,7 @@ async function openAllSessions(expected, { stepMs = 1200, timeoutSec = 180 } = {
 /** The page's state now (a short connection). */
 async function state(p = port()) { return withPage((cdp) => pageState(cdp), p) }
 
-module.exports = { Cdp, getJson, appPage, evaluate, measureWindow, profile, reducedMotionAB, resume, openAllSessions, state, installReactHook, installBridge, sleep }
+module.exports = { Cdp, getJson, appPage, evaluate, measureWindow, holdFocus, focusState, profile, reducedMotionAB, resume, openAllSessions, state, installReactHook, installBridge, sleep }
 
 if (require.main === module) {
   const [cmd, a1, a2] = process.argv.slice(2)

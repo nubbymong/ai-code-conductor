@@ -51,7 +51,8 @@
 //   --load <spec>|off    the fake CLIs' load knobs (gen-sessions.cjs --load); probes default
 //                        status=2,chunks=30,profile-mb=2.5,profile-every=10
 //   --focus-at 8         after busy: a busy window with the page focused, then one unfocused, each
-//                        followed by 5 s of the browser's frame tracing
+//                        followed by 5 s of the browser's frame tracing; the focused one holds the
+//                        page's focus emulation from its settle to the end of its frames (runPhase)
 //   --fill-at 25         after busy: switch the CLIs to fill (10,000 lines each) and measure that window
 //   --starts 5           cold starts at the middle N: process start to window shown, and what the app
 //                        started in its first 20 s (watch-starts.ps1)
@@ -211,7 +212,38 @@ function writerSeconds(run, from, o) {
   return s
 }
 
-module.exports = { parseOptions, planMatrix, planSeconds, writerSeconds, stopScript, DEFAULTS, FOCUS_SETTLE, FRAMES_SEC, START_WINDOW_SEC, START_WATCH_SEC }
+/**
+ * One phase of a run, in its order: the focus change, the settle, the measured window, the frame
+ * trace, the window saved, then what follows it (the refocus, the profiles, the A/B). For the
+ * focused window the page's focus emulation is held (cdp-sample.cjs holdFocus, a session of its
+ * own) from before the focus change until after the frame trace, so the settle, the window and the
+ * frames all run with the page focused; it is let go before the window is saved, and the window
+ * record keeps the page's focus when the hold began and just before it ended (`focusHold`). A
+ * session-0 window never has the input focus, so without the hold the page reads unfocused.
+ * ops (async; doRun's real steps, the unit suite's stand-ins): holdFocus() -> { page, error?,
+ * release() }, setFocus(want), settle(phase), window(phase) -> the window record, frames(phase),
+ * save(w), after(phase). Returns the window record.
+ */
+async function runPhase(phase, ops) {
+  const hold = phase.focus === 'focused' ? await ops.holdFocus() : null
+  let w = null
+  try {
+    if (phase.focus) await ops.setFocus(phase.focus)
+    await ops.settle(phase)
+    w = await ops.window(phase)
+    if (phase.frames) w.frames = await ops.frames(phase)
+  } finally {
+    if (hold) {
+      const atRelease = await hold.release()
+      if (w) w.focusHold = { error: hold.error || null, atHold: hold.page || null, atRelease: atRelease || null }
+    }
+  }
+  await ops.save(w)
+  await ops.after(phase)
+  return w
+}
+
+module.exports = { parseOptions, planMatrix, planSeconds, writerSeconds, stopScript, runPhase, DEFAULTS, FOCUS_SETTLE, FRAMES_SEC, START_WINDOW_SEC, START_WATCH_SEC }
 
 const S = require(path.join(STAGE_DIR, 'stage-root.js'))
 const C = require('./lib/classify-process.cjs')
@@ -366,38 +398,46 @@ function sampler(tag, seconds) {
 const snap = () => mainInspector.snapshot(INSPECT).catch((e) => ({ error: e.message }))
 
 /** The frames the app window's renderer drew in FRAMES_SEC of the browser's tracing (main writes
- *  the trace into the results folder; only the counts are kept). */
+ *  the trace into the results folder; only the counts are kept), with the page's focus and motion
+ *  mark as the trace starts and as it ends. */
 async function framesOf(tag, seconds) {
   const file = path.join(OUT, `trace-${tag}.json`)
+  const page = () => cdp.focusState(PORT).catch((e) => ({ error: e.message }))
+  const out = { pageAtStart: await page() }
   try {
     const r = await mainInspector.frames(seconds * 1000, file, INSPECT)
+    out.pageAtEnd = await page()
     const trace = JSON.parse(fs.readFileSync(file, 'utf8'))
-    return { ms: r.ms, pid: r.pid, ...P.countFrames(trace, r.pid) }
+    Object.assign(out, { ms: r.ms, pid: r.pid, ...P.countFrames(trace, r.pid) })
   } catch (e) {
-    return { error: e.message }
+    out.error = e.message
   } finally {
     try { fs.unlinkSync(file) } catch { /* not written */ }
   }
+  log('  frames: ' + JSON.stringify(out))
+  return out
 }
 
-async function measureWindow(run, phase, runRec) {
+/** One measured window's readings (nothing written: saveWindow writes them). */
+async function windowReadings(run, phase, runRec) {
   const tag = phase.tag
   log(`window ${tag}: ${phase.window} s`)
   const mainStart = await snap()
   const s = sampler(tag, phase.window)
   const from = Date.now()
-  const [renderer, samplerExit] = await Promise.all([cdp.measureWindow(phase.window, PORT, { emulateFocus: phase.focus === 'focused' }).catch((e) => ({ error: e.message })), s.child.done])
+  const [renderer, samplerExit] = await Promise.all([cdp.measureWindow(phase.window, PORT).catch((e) => ({ error: e.message })), s.child.done])
   const mainEnd = await snap()
-  const w = { tag, run: run.id, kind: run.kind, n: run.n, mode: phase.mode, focus: phase.focus || null, off: run.off, appStartedAt: runRec.appStartedAt, from, to: Date.now(), samples: s.file, samplerExit, renderer, mainStart, mainEnd }
-  if (phase.frames) {
-    w.frames = await framesOf(tag, phase.frames)
-    log('  frames: ' + JSON.stringify(w.frames))
-  }
-  writeJson(`window-${tag}.json`, w)
+  return { tag, run: run.id, kind: run.kind, n: run.n, mode: phase.mode, focus: phase.focus || null, off: run.off, appStartedAt: runRec.appStartedAt, from, to: Date.now(), samples: s.file, samplerExit, renderer, mainStart, mainEnd }
+}
+
+/** Write a window's record, and list it in the run's when its sampler did not fail. */
+function saveWindow(w, runRec) {
+  writeJson(`window-${w.tag}.json`, w)
   // A window whose sampler failed has no process figures: it is kept on disk but not reported.
-  if (samplerExit !== 0) throw new Error(`window ${tag}: the process sampler exited ${samplerExit}`)
-  runRec.windows.push({ tag, mode: phase.mode, file: `window-${tag}.json` })
-  if (renderer.error) log(`  renderer window failed: ${renderer.error}`)
+  if (w.samplerExit !== 0) throw new Error(`window ${w.tag}: the process sampler exited ${w.samplerExit}`)
+  runRec.windows.push({ tag: w.tag, mode: w.mode, file: `window-${w.tag}.json` })
+  if (w.renderer.error) log(`  renderer window failed: ${w.renderer.error}`)
+  if (w.focusHold) log('  focus hold: ' + JSON.stringify(w.focusHold))
   save()
 }
 
@@ -493,24 +533,35 @@ async function doRun(run, stage) {
     for (let i = 0; i < run.phases.length; i++) {
       const phase = run.phases[i]
       if (i > 0 && phase.mode !== run.phases[i - 1].mode) gen(['--mode', phase.mode])
-      if (phase.focus) runRec[`focus-${phase.tag}`] = await setFocus(phase.focus)
-      if (phase.mode === 'busy' && !sidecar) {
-        // Ends on its own after the run's remaining phases and a margin, and with this runner (its input closes).
-        const seconds = Math.ceil(writerSeconds(run, i, opts) + 300)
-        sidecar = startChild(process.execPath, [path.join(HERE, 'load-sidecar.cjs'), '--every-ms', String(opts.sidecarMs), '--seconds', String(seconds), '--exit-on-stdin-close'], 'writer', { stdin: 'pipe' })
-        record.harnessPids.push(sidecar.pid)
-      }
-      if (phase.mode !== 'busy') await stopSidecar()
-      log(`settle ${phase.settle} s (${phase.mode})`)
-      await sleep(phase.settle * 1000)
-      // The bridge counters, for every session running now (again: only new sessions are added).
-      if (opts.probes) runRec.bridge = await cdp.installBridge(PORT).catch((e) => ({ error: e.message }))
-      runRec.state = await cdp.state(PORT).catch((e) => ({ error: e.message }))
-      log('  page: ' + JSON.stringify({ terminals: runRec.state.terminals, runningTab: runRec.state.runningTab, focus: runRec.state.focus, motion: runRec.state.motion }))
-      await measureWindow(run, phase, runRec)
-      if (phase.focus === 'unfocused') runRec[`refocus-${phase.tag}`] = await setFocus('focused')
-      if (phase.profile) await profiles(phase, runRec)
-      if (phase.ab) await abTest(phase, runRec)
+      // In runPhase's order: the focused window holds the page's focus emulation from before the
+      // focus change to after its frames.
+      await runPhase(phase, {
+        holdFocus: () => cdp.holdFocus(PORT).catch((e) => ({ error: e.message, page: null, release: async () => null })),
+        setFocus: async (want) => { runRec[`focus-${phase.tag}`] = await setFocus(want) },
+        settle: async () => {
+          if (phase.mode === 'busy' && !sidecar) {
+            // Ends on its own after the run's remaining phases and a margin, and with this runner (its input closes).
+            const seconds = Math.ceil(writerSeconds(run, i, opts) + 300)
+            sidecar = startChild(process.execPath, [path.join(HERE, 'load-sidecar.cjs'), '--every-ms', String(opts.sidecarMs), '--seconds', String(seconds), '--exit-on-stdin-close'], 'writer', { stdin: 'pipe' })
+            record.harnessPids.push(sidecar.pid)
+          }
+          if (phase.mode !== 'busy') await stopSidecar()
+          log(`settle ${phase.settle} s (${phase.mode})`)
+          await sleep(phase.settle * 1000)
+          // The bridge counters, for every session running now (again: only new sessions are added).
+          if (opts.probes) runRec.bridge = await cdp.installBridge(PORT).catch((e) => ({ error: e.message }))
+          runRec.state = await cdp.state(PORT).catch((e) => ({ error: e.message }))
+          log('  page: ' + JSON.stringify({ terminals: runRec.state.terminals, runningTab: runRec.state.runningTab, focus: runRec.state.focus, motion: runRec.state.motion }))
+        },
+        window: () => windowReadings(run, phase, runRec),
+        frames: () => framesOf(phase.tag, phase.frames),
+        save: (w) => saveWindow(w, runRec),
+        after: async () => {
+          if (phase.focus === 'unfocused') runRec[`refocus-${phase.tag}`] = await setFocus('focused')
+          if (phase.profile) await profiles(phase, runRec)
+          if (phase.ab) await abTest(phase, runRec)
+        },
+      })
     }
   } catch (e) {
     runRec.errors.push(e.message)
@@ -532,9 +583,10 @@ async function doRun(run, stage) {
 
 /**
  * The page focused or not, as main does it (main-inspector.cjs focus): 'focused' shows and focuses
- * the window (and closes the helper window an unfocused window may have opened; the window itself
- * emulates the page's focus); 'unfocused' takes the focus, and opens a small second window to take
- * it when the page still says it has it. Returns what was done and what the page says after.
+ * the window (and closes the helper window an unfocused window may have opened; the focused window
+ * also holds the page's focus emulation, runPhase); 'unfocused' takes the focus, and opens a small
+ * second window to take it when the page still says it has it. Returns what was done and what the
+ * page says after.
  */
 async function setFocus(want) {
   const did = []

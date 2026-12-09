@@ -6,11 +6,15 @@
  * windows, the cold starts, the build under test and its label);
  * gen-sessions.cjs's sessions (copies with their own ids, conversations and
  * transcripts), its atomic writes, and the start state it keeps and puts back
- * before every run; load-sidecar.cjs's options and transcript lines.
+ * before every run; load-sidecar.cjs's options and transcript lines. And the
+ * order a phase runs in (the focused window's focus emulation held from
+ * before its focus change to after its frames, on a session of its own that
+ * no window session switches off).
  *
- * Pure functions, except one case that sets a staging layout up in its own
- * temp folder (removed after): nothing is started and nothing outside that
- * folder is written.
+ * Pure functions and stand-ins (the CDP sessions), except
+ * one case that sets a staging layout up in its own temp folder (removed
+ * after): nothing is started or connected to, and nothing outside that folder
+ * is written.
  */
 import { describe, it, expect, afterAll } from 'vitest'
 import { createRequire } from 'module'
@@ -338,5 +342,108 @@ describe("the transcript writer's options and lines", () => {
     expect(a.uuid).not.toBe(b.uuid)
     for (const k of ['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens']) expect(Number.isInteger(a.message.usage[k])).toBe(true)
     expect(a.message.content[0].text).toContain('step 1')
+  })
+})
+
+type Rec = Record<string, any>
+type Ops = { holdFocus: () => Promise<Rec>; setFocus: (want: string) => Promise<void>; settle: (p: Phase) => Promise<void>; window: (p: Phase) => Promise<Rec>; frames: (p: Phase) => Promise<Rec>; save: (w: Rec) => Promise<void>; after: (p: Phase) => Promise<void> }
+const Mr = req('./run-matrix.cjs') as { runPhase: (phase: Phase, ops: Ops) => Promise<Rec> }
+const Cs = req('./cdp-sample.cjs') as {
+  holdFocus: (p: number, o: { open: () => Promise<unknown>; settleMs?: number }) => Promise<{ page: Rec; release: () => Promise<Rec> }>
+  measureWindow: (seconds: number, p: number, o: { open: () => Promise<unknown> }) => Promise<Rec>
+}
+
+describe("a phase's order: the focused window holds the page's focus through its frames", () => {
+  /** Stand-in steps: each records itself, and whether the focus hold was on as it ran. */
+  const steps = (holdError: string | null = null) => {
+    const said: string[] = []
+    const saved: Rec[] = []
+    let held = false
+    const on = (s: string) => said.push(s + (held ? ' (held)' : ''))
+    const ops: Ops = {
+      holdFocus: async () => {
+        said.push('hold')
+        if (holdError) return { error: holdError, page: null, release: async () => null }
+        held = true
+        return { page: { focus: true, motion: null }, release: async () => { held = false; said.push('release'); return { focus: true, motion: null } } }
+      },
+      setFocus: async (want) => { on(`focus ${want}`) },
+      settle: async () => { on('settle') },
+      window: async (p) => { on('window'); return { tag: p.tag } },
+      frames: async () => { on('frames'); return { drawn: 290 } },
+      save: async (w) => { on('save'); saved.push(w) },
+      after: async () => { on('after') },
+    }
+    return { ops, said, saved }
+  }
+  const phase = (focus?: string): Phase => ({ tag: `n8-busy${focus ? '-' + focus : ''}`, mode: 'busy', settle: 30, window: 60, profile: 0, ab: 0, ...(focus ? { focus, frames: 5 } : {}) })
+
+  it('holds the emulation from before the focus change through the settle, the window and the frames, and lets go before the save', async () => {
+    const s = steps()
+    const w = await Mr.runPhase(phase('focused'), s.ops)
+    expect(s.said).toEqual(['hold', 'focus focused (held)', 'settle (held)', 'window (held)', 'frames (held)', 'release', 'save', 'after'])
+    expect(w).toMatchObject({ frames: { drawn: 290 }, focusHold: { error: null, atHold: { focus: true, motion: null }, atRelease: { focus: true, motion: null } } })
+    expect(s.saved[0]).toBe(w)
+  })
+
+  it('holds nothing for the unfocused window or a plain one, and traces frames only where the plan has them', async () => {
+    const u = steps()
+    await Mr.runPhase(phase('unfocused'), u.ops)
+    expect(u.said).toEqual(['focus unfocused', 'settle', 'window', 'frames', 'save', 'after'])
+    const p = steps()
+    const w = await Mr.runPhase(phase(), p.ops)
+    expect(p.said).toEqual(['settle', 'window', 'save', 'after'])
+    expect(w.focusHold).toBeUndefined()
+  })
+
+  it('records a hold that could not start, and lets the hold go when the window fails', async () => {
+    const s = steps('CDP: connect timed out')
+    const w = await Mr.runPhase(phase('focused'), s.ops)
+    expect(w.focusHold).toEqual({ error: 'CDP: connect timed out', atHold: null, atRelease: null })
+    const f = steps()
+    f.ops.window = async () => { throw new Error('the sampler did not start') }
+    await expect(Mr.runPhase(phase('focused'), f.ops)).rejects.toThrow('the sampler did not start')
+    expect(f.said).toEqual(['hold', 'focus focused (held)', 'settle (held)', 'release'])
+  })
+})
+
+describe("the focus hold's own session, and a window's", () => {
+  /** A stand-in CDP session on the page: what is sent to it, and the page's focus under emulation. */
+  const session = () => {
+    const sent: string[] = []
+    let closed = false
+    let emulating = false
+    const cdp = {
+      send: async (method: string, params: Rec = {}) => {
+        if (closed) throw new Error('CDP: connection closed')
+        sent.push(method === 'Emulation.setFocusEmulationEnabled' ? `${method} ${params.enabled}` : method)
+        if (method === 'Emulation.setFocusEmulationEnabled') emulating = params.enabled
+        if (method === 'Runtime.evaluate') return { result: { value: { focus: emulating, motion: emulating ? null : 'unfocused', visibility: 'visible' } } }
+        if (method === 'Performance.getMetrics') return { metrics: [] }
+        return {}
+      },
+      close: () => { closed = true; sent.push('close') },
+    }
+    return { cdp, sent }
+  }
+
+  it('keeps its session open with the emulation on until release, then switches it off and closes it, once', async () => {
+    const s = session()
+    const h = await Cs.holdFocus(0, { open: async () => s.cdp, settleMs: 0 })
+    expect(h.page).toEqual({ focus: true, motion: null, visibility: 'visible' })
+    expect(s.sent).toEqual(['Emulation.setFocusEmulationEnabled true', 'Runtime.evaluate'])
+    const before = await h.release()
+    expect(before).toEqual({ focus: true, motion: null, visibility: 'visible' })
+    expect(s.sent.slice(2)).toEqual(['Runtime.evaluate', 'Emulation.setFocusEmulationEnabled false', 'close'])
+    expect(await h.release()).toBe(before)
+    expect(s.sent).toHaveLength(5)
+  })
+
+  it("never touches the emulation in a window's own session, so the hold outlives the window", async () => {
+    const s = session()
+    const w = await Cs.measureWindow(0, 0, { open: async () => s.cdp })
+    expect(w.kind).toBe('renderer-window')
+    expect(s.sent.filter((m) => m.startsWith('Emulation.'))).toEqual([])
+    expect(s.sent.at(-1)).toBe('close')
   })
 })
