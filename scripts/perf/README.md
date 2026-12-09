@@ -34,13 +34,14 @@ window's own table.
 | File | Does |
 | --- | --- |
 | `run-matrix.cjs` | Runs the grid on the VM and leaves every reading in one folder. |
-| `gen-sessions.cjs` | Writes N Claude sessions into the staging session state, the fake CLIs' `mode` (idle or busy), and one service off for an ablation. On its first run it keeps the seeded transcripts and databases, and it puts them back before every run, so no run starts from files an earlier run grew. |
+| `gen-sessions.cjs` | Writes N Claude sessions into the staging session state, the fake CLIs' `mode` (idle, busy or fill) and load knobs (`--load`), and one service off for an ablation. On its first run it keeps the seeded transcripts and databases, and it puts them back before every run, so no run starts from files an earlier run grew. |
 | `load-sidecar.cjs` | While busy, appends one transcript line per session every 5 s, so Tokenomics and session logging have work. It ends with the runner. |
 | `sample-processes.ps1` | Every 5 s: CPU cycles, CPU time, private bytes, working set, handles, threads and I/O counts per process (Win32_Process and QueryProcessCycleTime). Read-only. |
 | `cdp-sample.cjs` | The app window over CDP (raw WebSocket, no Playwright): Performance metrics over one held session, a renderer CPU profile, the `prefers-reduced-motion` A/B/A, the Services rows, and the Resume press at start-up. |
 | `main-inspector.cjs` | The main process over its Node inspector: `app.getAppMetrics()` (it names each service worker by the serviceName it was forked with; their command lines are identical), which process draws which window, a main CPU profile, and the bundle's files for naming its frames. Electron runs Node's loop inside its own, so `performance.eventLoopUtilization()` reads zero in main; the profile's busy share is the main JS thread figure. |
 | `service-map.json` | Which main-process code is which service, by function name or the top-level function or class it sits in (main is bundled into `out/main/index.js` and chunks, but not minified). One row per Services registry row that runs in main, plus the other main-process work by name. |
-| `report.cjs` | Turns one or more results folders into `report.md` and `report.json`. Runs anywhere. |
+| `report.cjs` | Turns one or more results folders into `report.md` and `report.json`. With `--before` and `--after`, two builds side by side (`compare.md`). Runs anywhere. |
+| `lib/page-probes.cjs`, `lib/probes.cjs`, `watch-starts.ps1` | The beta.33 probes: the counters installed in the page and in main, their arithmetic, and the process-start watcher for cold starts (below). |
 | `lib/aggregate.cjs`, `lib/classify-process.cjs`, `lib/guard.cjs` | The arithmetic, the process roles, and where the harness may run. Unit-tested on any machine (`tests/unit/scripts/perf-*.test.ts`). |
 
 It reuses the README staging (`scripts/readme-shots/stage`): `seed.js` makes the throwaway root,
@@ -150,3 +151,76 @@ root.
   windows together, and each folder's own table leaves it out.
 - The clean-up between runs: what `launch.js stop` said, and what the runner had to end afterwards.
 - With two or more folders: each cell's mean and spread across them.
+
+## The beta.33 probes
+
+The measured read for beta.33's core performance work: the counters below, on the installed build
+before a change and on a candidate after it, under the same fake CLI load, set side by side. Run with
+`--probes`; every B1 option still works and overrides its default.
+
+### The fake CLI's load knobs
+
+`fake-claude.js` takes them from `load` in its `fake-stage.json` (`gen-sessions.cjs --load <spec>`,
+read once when each CLI starts; `--load off` removes them). Every knob is off unless `load` names it,
+and off when its value is out of range (never clamped); with no `load`, a CLI runs exactly as before.
+
+| `--load` key | Knob | Does (while busy) |
+| --- | --- | --- |
+| `status=2` | `statusPerSec` (0.1 to 20) | Writes the status file this many times a second, its duration and output tokens moving on every write. |
+| `chunks=30` | `chunksPerSec` (1 to 240) | This many output chunks a second, one write each: an in-place spinner update (about 120 B), a reply line above the bottom block (about 1 KB), or a tool call with 12 result lines (about 2.3 KB), 20, 9 and 1 in every 30; about 14 KB a second at 30. |
+| `profile-mb=2.5,profile-every=10` | `profileJsonBytes`, `profileJsonEverySec` | Rewrites the profile home's `.claude.json` (USERPROFILE) at that size every that many seconds, keeping its keys and adding synthetic history, through a temporary file and a rename. Only inside the staging root and only over a JSON object; the two go together. |
+| `fill=10000` | `fillLines` | In `fill` mode (`--mode fill`): prints that many numbered, coloured lines once each time the mode begins, 500 to a write, then the prompt at rest. 10,000 without the key. |
+
+### The counters
+
+| Figure | Where it comes from |
+| --- | --- |
+| Services pushes per minute, KB per push and per minute | One more `serviceHealth.onUpdate` listener in the page; each push is turned into JSON once to be measured. |
+| Status-line updates per second, in all and per session | One more `statusline.onUpdate` listener. |
+| Terminal data calls and KB per session per second (renderer), against PTY chunks per session per second (main) | One more `pty.onData` listener per running session; main's own counts from the Services snapshot's PTY block. Calls per chunk is 1 when every chunk main read reached the page as one call. |
+| React commits, fibers rendered per second and per commit | A stand-in for the React DevTools hook, put in before React starts (`Page.addScriptToEvaluateOnNewDocument`, then one reload of the page before Resume). Per commit it walks only what the commit re-rendered, as React DevTools does: a new fiber, or one whose component ran (React's PerformedWork flag); a subtree that bailed out is not walked. |
+| Renderer script and task ms per second, style recalculations and layouts per second | `Performance.getMetrics` deltas (ScriptDuration, TaskDuration, RecalcStyleCount, LayoutCount) over the window. |
+| Main: the account identity poll, `readEmailFromFile`, the Services publish (`pushDiagnostics`), the output path and the status line, ms per second | The main CPU profile at each N: the `identity-poll` row of `service-map.json` (the 5 s recheck, and the read and parse of a session's `.claude.json` when it moved) and the named functions' inclusive time. |
+| Main: `.claude.json` reads per minute, KB and ms per read | A wrapper round main's `fs.readFileSync` that counts reads of any `.claude.json` (the read alone; the parse is in the profile). |
+| Renderer and GPU process CPU, focused and unfocused, and frames in 5 s | At N=8 busy: one window with the page focused (main focuses the window; the window's CDP session emulates focus, since a session-0 window never has the input focus), one unfocused (main blurs it, and opens a small second window to take the focus when the page still says it has it); after each, 5 s of the browser's frame tracing (the window-motion e2e's categories), counting DrawFrame for the app window's renderer. The page's own focus and motion mark at each window's start are in the report. |
+| reg.exe and other processes the app starts in its first 20 s, and process start to window shown | `--starts` cold starts (no session resumed): `watch-starts.ps1` listens before the launch (Win32_ProcessStartTrace, exact, an administrator's; else `__InstanceCreationEvent WITHIN 0.1`, which polls ten times a second and can miss a process shorter than that); main is polled every 50 ms from launch until a window shows. The start is the trace's own record of main's start (else main's uptime); the poll's resolution is reported. |
+
+CPU and memory per process, the main profile by service and everything else B1 reports are in the
+same folders.
+
+### Running a before and after
+
+Install the before build (the released one) and have the candidate's unpacked or installed exe on the
+VM. With the same `perf-run.ps1` as above, run once per build, each on its own new staging root:
+
+```
+node scripts\perf\run-matrix.cjs --prepare --app-version <installed version> --probes --label before
+node scripts\perf\run-matrix.cjs --prepare --app-version <candidate version> --probes --label after --app-exe '<candidate folder>\AI Code Conductor.exe'
+```
+
+Each run is about 41 minutes (`--dry-run --probes` prints the plan). Then, anywhere:
+
+```
+node scripts\perf\report.cjs <before folder>
+node scripts\perf\report.cjs <after folder>
+node scripts\perf\report.cjs --before <before folder> --after <after folder>
+```
+
+The first two give each folder its report with "The beta.33 probes"; the third writes `compare.md`
+and `compare.json` into the after folder: each figure of each window both builds measured, before,
+after and the change, and the cold starts. A change is read against the noise: run each build twice
+and give `report.cjs` both folders of a build for their spread.
+
+### What the probes do not tell
+
+- The VM's renderer and GPU figures do not transfer to a desktop: session 0 forces DOM terminals and
+  software GL, so WebGL terminal and compositor costs are not measured. Read them as relative between
+  the two builds on the VM.
+- The fake CLI is a stand-in for Claude Code: its chunk shapes, status writes and profile rewrites
+  follow the read's figures, but not Claude Code's own timing, hook events or real transcripts.
+- The probes cost something: each counted push, update and data chunk crosses the preload bridge once
+  more, each Services push is turned into JSON once more, main's `fs.readFileSync` has a wrapper, and
+  the reload before Resume is one more page load. The same probes run on both builds.
+- The cold starts follow one another on a warm machine (files cached): not the day's first start.
+- The page reload before Resume has not been watched on the VM yet; if the Resume prompt does not come
+  back, the run records it and stops that N.
