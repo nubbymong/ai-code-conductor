@@ -32,7 +32,8 @@ remote helpers told apart.
 - One channel, added: `serviceHealth:helpers` (`IPC.HELPER_HEALTH_GET`), in
   `src/shared/ipc-channels.ts`, `src/preload/index.ts` and
   `src/renderer/types/electron.d.ts`; answered in `src/main/ipc/service-health-handlers.ts`
-  by one collector, made on the first ask and run in the background from then. Shared
+  by one collector, made when the handlers are registered at app start and asking in the
+  background from then (once a minute per holder while the overlay is closed). Shared
   types added in `src/shared/service-health.ts`: `HelperHealthMachine`,
   `HelperHealthEvent`, `HelperHealthSnapshot` and the cadence constants.
 - `src/renderer/components/ConductorServicesPanel.tsx` (rebuilt) and
@@ -56,12 +57,10 @@ remote helpers told apart.
 
 ### Decisions taken inside the lane
 
-- The overlay reads every 10 s while open and the machines once an opening; the view it
-  opens in is the last one chosen this run (in memory, not saved).
-- Actions the app has no call for are not drawn: no "Open machine" (no event reaches the
-  Machines page from here), no "Relaunch" for the MCP server (no relaunch call; its menu
-  shows Restart, not allowed, "Restarts with the app"). "Reconnect" is Check (the
-  machine's own check); This computer's action is Check (the helper's self-test).
+- The view it opens in is the last one chosen this run (in memory, not saved: saving it
+  needs a settings field, outside this lane's files).
+- The MCP server's "Relaunch" is not drawn: there is no relaunch call, and its menu shows
+  Restart, not allowed, "Restarts with the app", as v3's menu does.
 - The started line has no reason: the holder is not told why it started (L17.1).
 - A holder with no open connection (a kept session no tab holds now) is not counted.
 - The menu stands beside the dialog, not in it, so the panel stays one occlusion layer.
@@ -69,5 +68,34 @@ remote helpers told apart.
 ### For #320's pre-stable round (no adversarial pass in this beta)
 
 - A18 (L17b) Numbers from another machine: the app takes only the holder's report, on a connection it opened and that acked `health`; each field is checked against the contract's bounds and a report out of any bound is dropped whole, so a holder can make the overlay show wrong figures within the bounds but no text, markup or oversized value; the version is passed on as three numbers of at most six digits, never as the string.
-- A19 (L17b) What reaches the window: a machine by its device id and typed figures only; the one machine text drawn is its name, from the app's own record (the user's name, else the host name read at Add, else the saved config's name), on one line, control and format characters removed, at most 64 characters.
-- A20 (L17b) Load: at most one ask in flight per holder, once a minute closed and once every 10 s open, each with a 3 s timeout; the background timer keeps no process alive; the event list holds at most 50 entries; the new channel takes one boolean and changes nothing.
+- A19 (L17b) What reaches the window: from the collector, a machine by its device id and typed figures only (numbers, the version as three numbers, event kinds). The overlay also draws text that came from machine records, each as data on one line through `reasonDataText` (control and format characters removed, bounded): the machine's name from the app's own record (the user's name, else the host name read at Check, else the saved config's name; at most 64 characters), the record's OS, architecture and helper version, the last Check's data, and This computer's system name, architecture and helper version from its status.
+- A20 (L17b) Load: at most one ask in flight per holder, once a minute closed and once every 10 s open (also across a dropped and restored connection to the same holder), each with a 3 s timeout; the background timer keeps no process alive; the event list holds at most 50 entries; past a connection only a gone holder's last error count and ask time (30 minutes, at most 256) and each machine's last link time (at most 256 machines) are kept. The new channel takes two booleans and changes nothing. Like its two siblings (`serviceHealth:get`, `serviceHealth:restart`) it is not gated to the app window's top frame (`trusted-sender.ts` appWindowSender), so any frame with the preload could read the figures and keep the 10 s cadence going; it stays bounded and answers numbers only. Gating all three needs the window getter passed at registration (`src/main/index.ts`), outside this lane.
+
+### Review round 1 (independent Opus review)
+
+- A machine whose holders answer in part (the normal state after an update: re-attached
+  tabs keep the old helper, new tabs get 0.3.0) counts every holder as its session and
+  marks the figures with how many gave no report ("4 no report"); Copy report carries it.
+- The card's figures are separate parts with an unseen separator between them, so their
+  text and a screen reader read "2 sessions, 0.3% CPU, 4 MB, reachable".
+- A holder whose connection drops and comes back (same session, same start) keeps its
+  error count and its last ask: Errors shows the change, and it is not asked sooner than
+  its cadence.
+- The states follow the live reads: This computer from the Session helper row main pushes
+  at each change (the status adds the reason, the system and the version); the status read
+  with every overlay read and the machines' list every third (each of its reads checks the
+  bundled helpers' files); a machine whose tabs go through its helper but have no link to
+  it reads "reconnecting" for 2 minutes after the last link (or its last answer, or main's
+  start), then "unreachable" with "Last seen <time>" and Reconnect, never "reachable".
+- v3's actions: while a card needs you its action and the menu's first item are v3's verbs,
+  Start (This computer: the self-test, which brings a failed helper back) and Reconnect (a
+  machine: its Check, which reaches it again); otherwise Check now. Open machine is drawn
+  when the app gives the overlay a way to open the Machines page (`onOpenMachine`), never
+  as an item that does nothing: wiring it is one prop through `TitleBar.tsx` from the app
+  root's machine focus, outside this lane's files.
+- The overlay's first read answers the figures held at once (`helpers(true, false)`), then
+  a read that waits for the asks; it reads a little past every 10 s (10.5 s), so each read
+  finds each holder due while main's bound of one ask every 10 s holds exactly.
+- Removed: an unused field of the collector's holder state, `restartOf`'s Session helper
+  branch (that row is a card, never a row), and a reason computed for the off state that
+  no fold showed.
