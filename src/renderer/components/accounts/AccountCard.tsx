@@ -1,44 +1,47 @@
 // One account's card on the Accounts page (2.1.3-beta.32,
 // nubbymong/aicc_planning#534, the approved "Accounts page" mockup v1; it
-// replaces beta.31's line, and the column headings above the lines go).
+// replaces beta.31's line, and the column headings above the lines go;
+// 2.1.3-beta.33 lane V2, the approved mockup v2, canvas
+// ba7f756cc922d4c5915f4098: the owner, 2026-12-09, "I hate the little graphs
+// and the bars").
 //
-// Two rows, one shape, whatever the account says:
+// Two rows, one shape and one width (CARD_WIDTH_PX), whatever the account
+// says:
 //  - the harness pill (flat and dark, its logo in the harness's colour: the
 //    owner's R1 rule for every page), the colour chip, the name (the email
 //    only when there is no name), a throwaway's days left from 7 days out,
 //    and the sessions running on it ("1 session", merged from every place
 //    the app knows of);
-//  - the usage mark (two rails, the 5h window over the week: the mockup's
-//    `.um`, review F2) with its one figure (#564: the WEEKLY window's share
-//    used; the 5h window's only while it is used up and the week is not, the
-//    blocker; never a per-model window while an account-wide one is there),
-//    the reset of that window as ONE big number of hours rounded up ("Resets
-//    100 h"; "Reset 22h ago" once it has passed), the spark, and the sign-in
-//    dot, or, once the sign-in has ended, a "sign in" button in its place.
-//    Each carries its own word now the column headings are gone. The name
-//    is followed by its role (Primary, or a provider's Default).
+//  - the week: one filled pie of the WEEKLY window's share used (#564), in
+//    the one band rule's colour (grey when not known), with its figure
+//    beside it ("53%"), and, only while the 5h window is used up and the
+//    week is not (the blocker), a small red "5h" mark after the figure; the
+//    reset as ONE big number of hours rounded up ("Resets 100 h": with the
+//    5h mark, when the account is back; "Reset 22h ago" once it has passed);
+//    and the sign-in dot, or, once the sign-in has ended, a "sign in" button
+//    in its place. No rail, no spark, no bar. The name is followed by its
+//    role (Primary, or a provider's Default).
 //
 // A click opens the account's details in the right bar; a right-click, the
 // ContextMenu key or Shift+F10 opens LineMenu (the page draws it).
 import type { IdentityColorKey } from '../../../shared/identity-colors'
 import { resolveIdentityColor } from '../../../shared/identity-colors'
-import { NoReadingDot, PendingDot, DOT_SIZE } from '../usage-dots'
+import { DOT_SIZE } from '../usage-dots'
 import { HarnessPill } from '../sidebar/Badges'
-import { machineCardStyle, stepBackClass } from '../MachineRows'
+import { CARD_HOVER_CLASS, machineCardStyle, stepBackClass } from '../MachineRows'
 import { ColourChip, titleWhenCut } from '../rows/RowParts'
 import { PROVIDER_NAMES } from '../../provider-names'
 import type { ProviderId } from '../../../shared/providers'
 import { usageSignInProblem, type UsageSignInProblem } from '../../../shared/usage-types'
-import { cardRole, cardUsage, needsSignIn, type CardMeter, type CardReset } from './cards'
+import { cardRole, cardUsage, needsSignIn, type CardReset, type CardWeek } from './cards'
 import { throwawayMark } from './dashboard'
-import { CARD_FIGURE_WORD, CARD_PAD, CARD_SPARK, CARD_TRACKS } from './layout'
+import { CARD_PAD, CARD_ROWS, CARD_TRACKS } from './layout'
 import { signInCellOf, type CellText, type LedgerItem } from './ledger'
 import type { AccountKey } from './model'
-import { Spark } from './Spark'
-import { usedText, type LineFigure } from './UsageCell'
+import type { LineFigure } from './UsageCell'
 import { MUTED } from './usage-parts'
-import { UsageMeter } from './UsageMeter'
-import { CARD_RESETS, CARD_SIGN_IN, CARD_SIGN_IN_NOW, HOURS_UNIT, INACTIVE_WORD, cardLabel, sessionsWord } from './words'
+import { PendingPie, UsagePie } from './UsagePie'
+import { CARD_RESETS, CARD_SIGN_IN, CARD_SIGN_IN_NOW, FIVE_HOUR_MARK, HOURS_UNIT, INACTIVE_WORD, USED_PERCENT, cardLabel, sessionsWord, shareTitle } from './words'
 
 const SIGN_IN_DOT: Readonly<Record<CellText['tone'], string | null>> = {
   plain: 'var(--color-green)',
@@ -80,45 +83,78 @@ export function AccountsHarnessMark({ providerId, decorative = false }: { provid
   return <HarnessPill harness={providerId} label={PROVIDER_NAMES[providerId]} decorative={decorative} mark data-testid="accounts-harness" data-provider={providerId} />
 }
 
-/** The figure a card shows: the usage mark, then one big number and its
- *  unit (the mockup's `.ause`); what stands in for a figure where there is
- *  none. */
-export function CardFigure({ figure, meter }: { figure: LineFigure; meter: CardMeter | null }) {
-  if (figure.kind === 'inactive') {
-    return <span className="text-[12px] leading-7 truncate" style={{ color: MUTED }} data-testid="accounts-line-inactive">{INACTIVE_WORD}</span>
-  }
-  if (figure.kind === 'pending') return <span className="flex items-center gap-2" data-testid="accounts-meters-pending"><PendingDot /></span>
-  if (figure.kind === 'none') {
-    return (
-      <span className="flex items-center gap-2 min-w-0" data-testid={figure.unavailable ? 'accounts-unavailable' : 'accounts-line-none'} title={figure.why}>
-        <NoReadingDot title={figure.why ?? figure.text} label={figure.text} />
-        <span className="text-[12px] leading-7 truncate" style={{ color: MUTED }}>{figure.text}</span>
-      </span>
-    )
-  }
-  const label = meter?.label ?? `${figure.label} ${usedText(figure.used, figure.approx)}`
+/** The 5h window's mark (the mockup v2's `.a5`): the Switch Account pill's
+ *  red state, small, after the week's figure, only while the 5h window is
+ *  used up and the week is not. Its words ("5h 100% used") are its name and
+ *  hover. */
+export function FiveHourMark({ title }: { title: string }) {
   return (
-    <span className="flex items-center gap-2 min-w-0" title={label} data-testid="accounts-line-figure">
-      <UsageMeter rails={meter ? [meter.five, meter.week] : [0, figure.used]} label={label} />
-      <span className="whitespace-nowrap tabular-nums leading-7 shrink-0" data-testid="accounts-used">
-        <span className="text-[18px] font-semibold tracking-[-0.02em]" style={{ color: 'var(--text-primary)' }} data-testid="accounts-used-number">{`${figure.approx ? '~' : ''}${figure.used}`}</span>
-        <span className="ml-[3px] text-[11px]" style={{ color: MUTED }}>%<span className={CARD_FIGURE_WORD}> used</span></span>
-      </span>
+    <span
+      role="img"
+      aria-label={title}
+      title={title}
+      className="inline-flex items-center justify-center h-4 px-1.5 rounded-full text-[10px] leading-none font-bold tabular-nums whitespace-nowrap shrink-0"
+      style={{ color: 'color-mix(in srgb, var(--color-red) 72%, #fff)', background: 'color-mix(in srgb, var(--color-red) 16%, transparent)' }}
+      data-testid="accounts-card-5h"
+    >
+      {FIVE_HOUR_MARK}
     </span>
   )
 }
 
+/** The figure a card shows (the mockup v2's `.ause`): the week's pie, then
+ *  one big number and "%", then the 5h mark while it blocks; or, where there
+ *  is no figure, a grey pie and what stands in for one. `step`: the words'
+ *  step-back class (the pie and the mark keep their colour at full
+ *  strength, so a state is one colour on every card). */
+export function CardFigure({ figure, week, fiveOut = false, step = '' }: { figure: LineFigure; week: CardWeek | null; fiveOut?: boolean; step?: string }) {
+  const words = 'text-[12px] leading-[30px] truncate'
+  const fade = { color: MUTED, transition: STEP_MOTION }
+  if (figure.kind === 'inactive') {
+    return (
+      <span className="flex items-center gap-2 min-w-0">
+        <UsagePie used={null} band="none" testId="accounts-card-pie" />
+        <span className={`${words} ${step}`} style={fade} data-testid="accounts-line-inactive">{INACTIVE_WORD}</span>
+      </span>
+    )
+  }
+  if (figure.kind === 'pending') return <span className="flex items-center gap-2" data-testid="accounts-meters-pending"><PendingPie /></span>
+  if (figure.kind === 'none') {
+    return (
+      <span className="flex items-center gap-2 min-w-0" data-testid={figure.unavailable ? 'accounts-unavailable' : 'accounts-line-none'} title={figure.why}>
+        <UsagePie used={null} band="none" label={figure.text} testId="accounts-card-pie" />
+        <span className={`${words} ${step}`} style={fade}>{figure.text}</span>
+      </span>
+    )
+  }
+  const w: CardWeek = week ?? { used: figure.used, approx: figure.approx, band: figure.rag, label: figure.label, title: shareTitle(figure.label, figure.used, figure.approx) }
+  return (
+    <span className="flex items-center gap-2 min-w-0" title={w.title} data-testid="accounts-line-figure">
+      <UsagePie used={w.used} band={w.band} label={shareTitle(w.label, w.used, w.approx)} testId="accounts-card-pie" />
+      <span className={`whitespace-nowrap tabular-nums leading-[30px] shrink-0 ${step}`} style={{ transition: STEP_MOTION }} data-testid="accounts-used">
+        <span className="text-[18px] font-semibold tracking-[-0.02em]" style={{ color: 'var(--text-primary)' }} data-testid="accounts-used-number">{`${w.approx ? '~' : ''}${w.used}`}</span>
+        <span className="ml-px text-[11px]" style={{ color: MUTED }}>{USED_PERCENT}</span>
+      </span>
+      {fiveOut && figure.kind === 'figure' && <FiveHourMark title={shareTitle(figure.label, figure.used, figure.approx)} />}
+    </span>
+  )
+}
+
+/** How a card's words step back and come forward: the app's motion
+ *  (styles.css --m, --m-ease), which reduced motion sets to none. */
+const STEP_MOTION = 'opacity var(--m) var(--m-ease)'
+
 /** A card's reset: "Resets", then one big number of hours and "h"; or, once
  *  it has passed, "Reset 22h ago". Empty where the card shows no figure. */
-function CardResetCell({ reset }: { reset: CardReset | null }) {
+function CardResetCell({ reset, step }: { reset: CardReset | null; step: string }) {
   if (!reset) return <span data-testid="accounts-card-reset" data-kind="none" />
   if (reset.kind === 'past') {
-    return <span className="text-[11px] leading-7 whitespace-nowrap truncate" style={{ color: MUTED }} title={reset.title} data-testid="accounts-card-reset" data-kind="past">{reset.text}</span>
+    return <span className={`text-[11px] leading-[30px] whitespace-nowrap truncate ${step}`} style={{ color: MUTED, transition: STEP_MOTION }} title={reset.title} data-testid="accounts-card-reset" data-kind="past">{reset.text}</span>
   }
   return (
-    <span className="flex items-baseline gap-1.5 min-w-0 whitespace-nowrap" title={reset.title} data-testid="accounts-card-reset" data-kind={reset.back ? 'back' : 'hours'}>
+    <span className={`flex items-baseline gap-1.5 min-w-0 whitespace-nowrap ${step}`} style={{ transition: STEP_MOTION }} title={reset.title} data-testid="accounts-card-reset" data-kind={reset.back ? 'back' : 'hours'}>
       <span className="text-[11px] leading-4" style={{ color: MUTED }}>{CARD_RESETS}</span>
-      <span className="tabular-nums leading-7">
+      <span className="tabular-nums leading-[30px]">
         <span className="text-[18px] font-semibold tracking-[-0.02em]" style={{ color: 'var(--text-primary)' }} data-testid="accounts-card-reset-hours">{reset.hours}</span>
         <span className="ml-[3px] text-[11px]" style={{ color: MUTED }}>{HOURS_UNIT}</span>
       </span>
@@ -148,7 +184,7 @@ export interface AccountCardProps {
 }
 
 export function AccountCard({ item, now, today, theme, reading, selected, stepBack = false, nameOf, onOpen, onMenu, onSignIn }: AccountCardProps) {
-  const { figure, reset, meter } = cardUsage(item, now, reading)
+  const { figure, reset, week, fiveOut } = cardUsage(item, now, reading)
   const mark = throwawayMark(item, today)
   const count = item.sessions.length
   const colour = resolveIdentityColor(item.colourKey as IdentityColorKey, theme)
@@ -172,11 +208,11 @@ export function AccountCard({ item, now, today, theme, reading, selected, stepBa
         }
       }}
       onContextMenu={(e) => { e.preventDefault(); onMenu(item.key, { x: e.clientX, y: e.clientY }) }}
-      className={`group/card relative isolate grid grid-rows-[20px_28px] gap-y-2.5 min-w-0 ${CARD_PAD} rounded-[10px] cursor-pointer focus-ring`}
+      className={`group/card ${CARD_HOVER_CLASS} relative isolate grid ${CARD_ROWS} gap-y-2.5 min-w-0 ${CARD_PAD} rounded-[10px] cursor-pointer focus-ring`}
       // The card light the machines' cards draw (MachineRows machineCardStyle),
       // in the account's own colour: lit while its bar is open, else its
       // colour's faint line down the left edge.
-      style={{ ...machineCardStyle(selected, false, colour, true), transition: 'border-color 220ms cubic-bezier(0.2, 0, 0, 1), box-shadow 220ms cubic-bezier(0.2, 0, 0, 1)' }}
+      style={machineCardStyle(selected, false, colour, true)}
       data-testid="accounts-row"
       data-account-key={item.key}
       data-state={item.entry.state}
@@ -184,7 +220,7 @@ export function AccountCard({ item, now, today, theme, reading, selected, stepBa
       data-step-back={stepBack && !signInNow ? 'true' : 'false'}
       data-colour={item.colourKey}
     >
-      <span className={`flex items-center gap-2 min-w-0 ${step}`} style={{ transition: 'opacity 220ms cubic-bezier(0.2, 0, 0, 1)' }} data-testid="accounts-card-head">
+      <span className={`flex items-center gap-2 min-w-0 ${step}`} style={{ transition: STEP_MOTION }} data-testid="accounts-card-head">
         <AccountsHarnessMark providerId={item.providerId} />
         <ColourChip colour={colour} aria-hidden />
         <span
@@ -220,13 +256,12 @@ export function AccountCard({ item, now, today, theme, reading, selected, stepBa
           </span>
         )}
       </span>
-      <span className={`grid ${CARD_TRACKS} gap-x-2.5 items-center min-w-0 ${step}`} style={{ transition: 'opacity 220ms cubic-bezier(0.2, 0, 0, 1)' }} data-testid="accounts-card-figures">
-        <span className="flex min-w-0"><CardFigure figure={figure} meter={meter} /></span>
-        <CardResetCell reset={reset} />
-        <span className={`block min-w-0 w-full max-w-[196px] justify-self-end overflow-hidden ${CARD_SPARK}`} data-testid="accounts-card-spark">
-          <Spark history={item.history} today={today} rag={figure.kind === 'figure' ? figure.rag : null} />
-        </span>
-        <span className="inline-flex items-center gap-1.5 justify-self-end" title={`${CARD_SIGN_IN}: ${signIn.title ?? signIn.text}`} data-testid="accounts-card-sign-in" data-need={signInNow ? 'true' : 'false'}>
+      {/* The figures row never steps back as a whole: its words do, and the
+          pie and the 5h mark keep their state's colour at full strength. */}
+      <span className={`grid ${CARD_TRACKS} items-center min-w-0`} data-testid="accounts-card-figures">
+        <span className="flex min-w-0"><CardFigure figure={figure} week={week} fiveOut={fiveOut} step={step} /></span>
+        <CardResetCell reset={reset} step={step} />
+        <span className={`inline-flex items-center gap-1.5 justify-self-end ${signInNow ? '' : step}`} style={{ transition: STEP_MOTION }} title={`${CARD_SIGN_IN}: ${signIn.title ?? signIn.text}`} data-testid="accounts-card-sign-in" data-need={signInNow ? 'true' : 'false'}>
           {signInNow
             ? (
               <button

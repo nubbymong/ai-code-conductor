@@ -1,4 +1,4 @@
-// The Accounts dashboard's merged sessions and usage history (2.1.3-beta.31,
+// The Accounts dashboard's merged sessions (2.1.3-beta.31,
 // nubbymong/aicc_planning#534, plan 3.1 "Sessions per account").
 //
 // An account is In use when a session runs on it anywhere the app knows of:
@@ -14,10 +14,11 @@
 // shared/account-views.ts sessionsOnAccounts merges them once per app
 // session id; the pill, the band, the tile and "Hide in use" all read that.
 //
-// The usage history (accounts.usageHistory) is cached data only, read when
-// the page opens and every HISTORY_REREAD_MS while it is on screen.
+// The page does not read the kept usage history (accounts.usageHistory):
+// since 2.1.3-beta.33 lane V2 nothing on it draws one (no spark, no weekly
+// curve). The channel stays in the bridge (accountsApi.ts).
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { AccountUsageHistory, SessionAccountEntry } from '../../../shared/account-types'
+import type { SessionAccountEntry } from '../../../shared/account-types'
 import { sessionsOnAccounts, type AccountRunningSession, type AccountSessionSources } from '../../../shared/account-views'
 import type { HeldSession } from '../../../shared/machines'
 import type { RemoteKeptSession } from '../../../shared/remote-machines'
@@ -25,12 +26,10 @@ import { useDetachedRemotesStore } from '../../stores/detachedRemotesStore'
 import { useDetachedLivenessStore } from '../../stores/livenessStore'
 import { useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
 import { machineLabel } from '../../utils/hostAccounts'
-import { accountsBridge, historyKeyOf } from './accountsApi'
+import { accountsBridge } from './accountsApi'
 
 /** How often the record and the held sessions are read again while the page is on screen. */
 export const SESSIONS_REREAD_MS = 10_000
-/** How often the usage history is read again while the page is on screen. */
-export const HISTORY_REREAD_MS = 60_000
 
 /** One of this window's tabs, with the account the page resolves for it,
  *  or '' when the page cannot name one (tabsWithRecord fills it in). */
@@ -39,8 +38,6 @@ export type AccountTab = NonNullable<AccountSessionSources['tabs']>[number]
 export interface AccountSessionsData {
   /** The sessions on each account, keyed `<provider>:<id>`. */
   sessions: ReadonlyMap<string, readonly AccountRunningSession[]>
-  /** Each account's kept history, keyed historyKeyOf. */
-  history: Readonly<Record<string, AccountUsageHistory>>
   /** The machines' names by id, for the bar's Running list: each machine's
    *  own name (machineLabel), never a session's or a saved config's. */
   machineNames: Readonly<Record<string, string>>
@@ -95,14 +92,6 @@ async function readMachineNames(): Promise<Record<string, string> | null> {
   } catch { return null }
 }
 
-async function readHistory(): Promise<Record<string, AccountUsageHistory> | null> {
-  try {
-    const list = await accountsBridge()?.usageHistory()
-    if (!Array.isArray(list)) return null
-    return Object.fromEntries(list.map((h) => [historyKeyOf(h.source, h.id), h]))
-  } catch { return null }
-}
-
 /** This window's tabs as the merge takes them: a tab that names no account
  *  takes the one the app's record names for it, when the record's provider
  *  is the tab's; a tab nothing names is left out (its account is not known). */
@@ -117,14 +106,13 @@ export function tabsWithRecord(tabs: readonly AccountTab[], record: readonly Ses
   return out
 }
 
-/** The merged sessions and the history, from `tabs` (this window's tabs on
+/** The merged sessions, from `tabs` (this window's tabs on
  *  an account, as the page resolves them) and what main keeps. */
 export function useAccountSessions(tabs: readonly AccountTab[]): AccountSessionsData {
   const onScreen = useSurfaceOnScreen()
   const [record, setRecord] = useState<readonly SessionAccountEntry[]>([])
   const [held, setHeld] = useState<readonly Held[]>(EMPTY_HELD)
   const [kept, setKept] = useState<readonly Kept[]>([])
-  const [history, setHistory] = useState<Record<string, AccountUsageHistory>>({})
   const [machineNames, setMachineNames] = useState<Record<string, string>>({})
   const alive = useRef(true)
   useEffect(() => () => { alive.current = false }, [])
@@ -152,14 +140,6 @@ export function useAccountSessions(tabs: readonly AccountTab[]): AccountSessions
     void readMachineNames().then((n) => { if (alive.current && n) setMachineNames(n) })
   }, [onScreen])
 
-  useEffect(() => {
-    if (!onScreen) return
-    const read = () => { void readHistory().then((h) => { if (alive.current && h) setHistory(h) }) }
-    read()
-    const t = setInterval(read, HISTORY_REREAD_MS)
-    return () => clearInterval(t)
-  }, [onScreen])
-
   const entries = useDetachedRemotesStore((s) => s.entries)
   const liveness = useDetachedLivenessStore((s) => s.bySession)
   const leftRunning = useMemo(
@@ -171,5 +151,5 @@ export function useAccountSessions(tabs: readonly AccountTab[]): AccountSessions
     () => sessionsOnAccounts({ tabs: tabsWithRecord(tabs, record), held, kept, leftRunning, record }),
     [tabs, held, kept, leftRunning, record],
   )
-  return { sessions, history, machineNames }
+  return { sessions, machineNames }
 }

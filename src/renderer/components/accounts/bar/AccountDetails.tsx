@@ -1,9 +1,10 @@
 // The right bar's details mode (2.1.3-beta.31, nubbymong/aicc_planning#534,
 // point 6; 2.1.3-beta.32, the approved "Accounts page" mockup v1): it opens
 // on a card's click. Name (renamed in place), colour (swatches named by
-// their hue), email, plan, roles, the Active switch; the weekly curve with
-// its reset marked, and every window the account reports (dot, "N% used",
-// hours to its reset; the exact time in the tooltip) under "Live · N ago"
+// their hue), email, plan, roles, the Active switch; the windows the account
+// reports (2.1.3-beta.33, the approved mockup v2: each a pie and "N%", as
+// the card draws its week, and the hours to its reset, the exact time in
+// the tooltip; no curve, no rail) under "Live · N ago"
 // or "Last reading N ago"; sign-in and web session with their actions (the
 // SignInLayers rows) and the Machines row (#540: the machines it is signed
 // in on, and Sign in on another machine); the sessions running on it with
@@ -24,7 +25,6 @@
 // accounts linked to it with Unlink and Link another account) opens from the
 // "Linked with" row; the name and colour are edited in place.
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { AccountUsagePoint } from '../../../../shared/account-types'
 import type { AccountLifecycle, AccountsSnapshot, KnownAuthState, OperationalState } from '../../../../shared/providers'
 import { IDENTITY_COLOR_KEYS, resolveIdentityColor, type IdentityColorKey } from '../../../../shared/identity-colors'
 import { swatchWords } from '../../../../shared/identity-hue-names'
@@ -89,30 +89,6 @@ export interface LineMessage {
 export interface AccountDetailsSlots {
   tokenRow?: (item: LedgerItem) => React.ReactNode
   otherMachinesControl?: (item: LedgerItem) => React.ReactNode
-}
-
-/** The weekly window's readings over the last 8 days, as a curve, each
- *  reset marked with a tick; nothing while none is kept (no sentence in
- *  its place, planning #565). */
-export function WeeklyCurve({ points, now }: { points: readonly AccountUsagePoint[]; now: number }) {
-  const W = 320
-  const H = 56
-  const span = 8 * 86_400_000
-  const from = now - span
-  const shown = points.filter((p) => p.at >= from && p.at <= now && Number.isFinite(p.percent))
-  if (shown.length === 0) return null
-  const x = (t: number) => ((t - from) / span) * W
-  const y = (p: number) => H - (Math.max(0, Math.min(100, p)) / 100) * H
-  const path = shown.map((p, i) => `${i === 0 || p.reset ? 'M' : 'L'}${x(p.at).toFixed(1)},${y(p.percent).toFixed(1)}`).join(' ')
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="w-full" style={{ height: H }} role="img" aria-label="The weekly window over the last 8 days" data-testid="accounts-weekly-curve">
-      <line x1={0} y1={H - 0.5} x2={W} y2={H - 0.5} stroke="var(--border-subtle)" strokeWidth={1} />
-      <path d={path} fill="none" stroke="var(--text-secondary)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
-      {shown.filter((p) => p.reset).map((p) => (
-        <line key={p.at} x1={x(p.at)} y1={0} x2={x(p.at)} y2={H} stroke="var(--color-blue)" strokeWidth={1} strokeDasharray="2 2" vectorEffect="non-scaling-stroke" data-testid="accounts-weekly-reset" />
-      ))}
-    </svg>
-  )
 }
 
 function Switch({ on, onChange, disabled, label, testId }: { on: boolean; onChange: (on: boolean) => void; disabled?: boolean; label: string; testId: string }) {
@@ -461,8 +437,7 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
       </RightBarSection>
 
       <RightBarSection heading="Usage" aside={aside ? <span title={aside.title || undefined} data-testid="accounts-usage-read" data-live={aside.live ? 'true' : 'false'}>{aside.text}</span> : undefined} testId="accounts-bar-usage">
-        <WeeklyCurve points={item.history?.weekly ?? []} now={now} />
-        <div className="mt-2"><UsageCell {...usageProps} /></div>
+        <UsageCell {...usageProps} />
         <div className="flex flex-col mt-1">
           {usageMoreRows(usageProps).map((r) => <FormRow key={r.key} label={r.label} testId={r.testId}>{r.value}</FormRow>)}
         </div>

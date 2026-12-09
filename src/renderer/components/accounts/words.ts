@@ -51,8 +51,6 @@ export function lastReadingAgo(ago: string): string {
 export const NONE = 'None'
 /** The bar's window rows: the head over the hours. */
 export const RESETS_IN = 'Resets in'
-/** A window's figure in the bar, after its number. */
-export const USED_UNIT = '% used'
 /** A window past its reset, in place of its hours. */
 export const RESET_WORD = 'reset'
 
@@ -307,3 +305,11 @@ export const SWITCH_TO = 'Switch to'
 export const CARRY_CONVERSATION = 'Carry conversation'
 export const NEW_CONVERSATION = 'New conversation'
 export const CANCEL = 'Cancel'
+
+// 2.1.3-beta.33 lane V2 (the approved "Accounts page" mockup v2, canvas
+// ba7f756cc922d4c5915f4098): the words of a card's week and of its 5h mark.
+
+/** The unit after a card's big number ("53%"): v2 drops " used". */
+export const USED_PERCENT = '%'
+/** The 5h window's mark after the week's figure, while it blocks. */
+export const FIVE_HOUR_MARK = '5h'

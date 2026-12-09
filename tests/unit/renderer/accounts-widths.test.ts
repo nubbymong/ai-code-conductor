@@ -1,30 +1,30 @@
-// The Accounts page's width budget (2.1.3-beta.32, nubbymong/aicc_planning
-// #534, the approved "Accounts page" mockup v1: cards, two to a row; first
-// planning #518's Resets column), measured in the font the page draws in.
+// The Accounts page's width budget (2.1.3-beta.33 lane V2, the approved
+// "Accounts page" mockup v2, canvas ba7f756cc922d4c5915f4098: one card
+// width, CARD_WIDTH_PX; first beta.32's mockup v1, planning
+// #534; first planning #518's Resets column), measured in the font the page
+// draws in.
 //
 // jsdom lays nothing out, and the e2e spec (tests/e2e/accounts-page.spec.ts)
 // measures the real cards but not every figure a card can show. This
 // measures them from the app's own Inter (src/renderer/assets/fonts), by its
 // advance widths with its tabular figures (tests/helpers/font-advance.ts),
 // against the layout constants:
-//  - a card's figures row, read back from CARD_TRACKS, at the narrowest list
-//    of each band: in the tight band (CARD_TWO_COLUMNS_MIN_PX up to
-//    CARD_TIGHT_MAX_PX, no spark) the widest figure, the widest reset and
-//    the sign-in fit the card side by side (this is why the row splits at
-//    550, not the mockup's 500); from CARD_TIGHT_MAX_PX the reset fits its
-//    fixed track, and the figure, or the words in place of one, the room
-//    its track gets, with its " used" from CARD_FIGURE_WORD_MIN_PX;
+//  - a card's figures row, read back from CARD_TRACKS, in the card's one
+//    width: the week's part (the pie, the widest figure and the 5h mark)
+//    fits its floor, so Resets starts at one place on every card; the words
+//    in place of a figure fit it too; the widest reset and the sign-in fit
+//    beside it;
+//  - two columns of cards, the list's padding, its scrollbar and the open
+//    bar are CARD_TWO_COLUMNS_PAGE_PX, the page width the grid splits at;
 //  - the card's height is its two rows, their gap, its padding and border;
 //  - the right bar's row labels in their track (FORM_LABEL_TRACK), whole (a
 //    label is cut rather than wrapped, so a long one would lose its end);
-//  - the right bar's window rows (WINDOW_COLS, the mockup's `.win`): the
-//    one-rail mark and every "N% used" in the middle track (WINDOW_USED_COLS),
-//    and every hours-to-reset a weekly window can show (one big number to
-//    168, and "h") in the hours track, whole with 2 px to spare.
-// Review F2 (lane L7 fix round): a card's figure starts with the usage mark
-// (METER_MIN_PX at its tightest) in place of beta.31's dot, and a sign-in
-// that has ended is a "sign in" button in place of the word and its dot. A window's label is the track that gives way: Codex's long
-//    per-model names are cut there, never the figure.
+//  - the right bar's window rows (WINDOW_COLS, the mockup's `.win`): its
+//    label track is the form's, the pie and every "N%" fit the middle track
+//    of the bar, and every hours-to-reset a weekly window can show (one big
+//    number to 168, and "h") fits the hours track, whole with 2 px to spare.
+// A window's label is the track that gives way: Codex's long per-model
+// names are cut there, never the figure.
 // A longer phrase, a narrower track or another font makes this fail.
 //
 // PURE: the page's real formatters and constants, and the font file.
@@ -33,55 +33,54 @@ import path from 'node:path'
 import { fontWidths } from '../../helpers/font-advance'
 import { usedText } from '../../../src/renderer/components/accounts/UsageCell'
 import {
-  CARD_FIGURE_WORD_MIN_PX, CARD_GAP_PX, CARD_HEIGHT_PX, CARD_HEIGHT_TIGHT_PX, CARD_TIGHT_MAX_PX, CARD_TRACKS, CARD_TWO_COLUMNS_MIN_PX,
-  FORM_LABEL_TRACK, METER_MIN_PX, WINDOW_COLS, WINDOW_USED_COLS,
+  BAR_WIDTH_PX, CARD_GAP_PX, CARD_GRID, CARD_HEIGHT_PX, CARD_TRACKS, CARD_TRACK_GAP_PX, CARD_TWO_COLUMNS_PAGE_PX, CARD_WEEK_MIN_PX, CARD_WIDTH_PX,
+  FORM_LABEL_TRACK, LIST_PAD_PX, LIST_SCROLLBAR_PX, PIE_PX, WINDOW_COLS,
 } from '../../../src/renderer/components/accounts/layout'
-import { CARD_RESETS, CARD_SIGN_IN, CARD_SIGN_IN_NOW, DROPS_TO_FREE, HOURS_UNIT, MACHINES, USED_UNIT, resetAgo } from '../../../src/renderer/components/accounts/words'
+import { CARD_RESETS, CARD_SIGN_IN, CARD_SIGN_IN_NOW, DROPS_TO_FREE, FIVE_HOUR_MARK, HOURS_UNIT, MACHINES, USED_PERCENT, resetAgo } from '../../../src/renderer/components/accounts/words'
 import { DOT_SIZE } from '../../../src/renderer/components/usage-dots'
+import { RIGHT_BAR_WIDTH } from '../../../src/renderer/components/RightBar'
 
 const INTER = path.resolve(__dirname, '../../../src/renderer/assets/fonts/Inter[wght].woff2')
 const font = fontWidths(INTER)
 
-/** WINDOW_COLS read back: the label's floor, the mark and figure, the
- *  hours; WINDOW_USED_COLS: the mark's own track inside the middle one. */
+/** WINDOW_COLS read back: the label's track, the hours'. */
 const tracks = (() => {
-  const m = /^grid-cols-\[minmax\(0,1fr\)_(\d+)px_(\d+)px\]$/.exec(WINDOW_COLS)
+  const m = /^grid-cols-\[(\d+)px_minmax\(0,1fr\)_(\d+)px\]$/.exec(WINDOW_COLS)
   if (!m) throw new Error(`WINDOW_COLS has a shape this test does not read: ${WINDOW_COLS}`)
-  const u = /^grid-cols-\[(\d+)px_minmax\(0,1fr\)\]$/.exec(WINDOW_USED_COLS)
-  if (!u) throw new Error(`WINDOW_USED_COLS has a shape this test does not read: ${WINDOW_USED_COLS}`)
-  const [used, hours] = m.slice(1).map(Number)
-  return { used, hours, meter: Number(u[1]) }
+  const [label, hours] = m.slice(1).map(Number)
+  return { label, hours }
 })()
 
-/** CARD_TRACKS read back: the figure's floor and ceiling and the reset's
- *  fixed track from CARD_TIGHT_MAX_PX up; the tight band's three tracks. */
+/** CARD_TRACKS read back: the week's floor, and the gap between tracks. */
 const card = (() => {
-  const m = /^grid-cols-\[minmax\((\d+)px,(\d+)px\)_(\d+)px_minmax\(0,1fr\)_max-content\] @min-\[(\d+)px\]\/accts:@max-\[(\d+)px\]\/accts:grid-cols-\[minmax\(0,max-content\)_max-content_minmax\(0,1fr\)\]$/.exec(CARD_TRACKS)
+  const m = /^grid-cols-\[minmax\((\d+)px,max-content\)_max-content_minmax\(0,1fr\)\] gap-x-3\.5$/.exec(CARD_TRACKS)
   if (!m) throw new Error(`CARD_TRACKS has a shape this test does not read: ${CARD_TRACKS}`)
-  const [figureMin, figureMax, reset, tightFrom, tightTo] = m.slice(1).map(Number)
-  return { figureMin, figureMax, reset, tightFrom, tightTo }
+  return { weekMin: Number(m[1]), gap: 14 }
 })()
 
 const FIGURES = Array.from({ length: 101 }, (_, n) => n).flatMap((n) => [usedText(n, false), usedText(n, true)])
-/** gap-2 between a dot and its words; the card's 10 px between tracks; gap-1.5
- *  between "Resets" and its number, and between "Sign-in" and its dot; the
- *  3 px before a unit. */
-const DOT_GAP = 8
-const TRACK_GAP = 10
+/** gap-2 between the pie and its figure, and between the figure and the 5h
+ *  mark; gap-1.5 between "Resets" and its number, and between "Sign-in"
+ *  and its dot; the 3 px before a unit; 1 px before a card's "%". */
+const PIE_GAP = 8
 const LABEL_GAP = 6
 const UNIT_GAP = 3
+const PERCENT_GAP = 1
 
-/** A card's figure: the usage mark at its narrowest, the big number, "%",
- *  and " used" when shown. */
-function figureWidth(word: boolean): number {
+/** The 5h mark: "5h" in 10 px bold, 6 px each side. */
+const FIVE_MARK_WIDTH = font.width(FIVE_HOUR_MARK, 10, true, 700) + 12
+/** A card's week: the pie, the big number and "%"; with the 5h mark after
+ *  it, which shows only while the week is under 100 (so "~99%" is the
+ *  widest share beside it, the mockup's own measure). */
+function weekWidth(mark: boolean): number {
   let widest = 0
-  for (let n = 0; n <= 100; n++) for (const approx of [false, true]) widest = Math.max(widest, font.width(`${approx ? '~' : ''}${n}`, 18, true, 600))
-  return METER_MIN_PX + DOT_GAP + widest + UNIT_GAP + font.width(word ? '% used' : '%', 11, false, 400)
+  for (let n = 0; n <= (mark ? 99 : 100); n++) for (const approx of [false, true]) widest = Math.max(widest, font.width(`${approx ? '~' : ''}${n}`, 18, true, 600))
+  return PIE_PX + PIE_GAP + widest + PERCENT_GAP + font.width(USED_PERCENT, 11, false, 400) + (mark ? PIE_GAP + FIVE_MARK_WIDTH : 0)
 }
-/** The words a card shows in place of a figure, after its hollow dot. */
-const INSTEAD = ['No reading', 'Signed out', 'Off', 'No limits', 'Waiting', 'Unavailable', 'No session', 'Per token']
+/** The words a card shows in place of a figure, after its grey pie. */
+const INSTEAD = ['No reading', 'Signed out', 'Off', 'No limits', 'Waiting', 'Unavailable', 'No session', 'Per token', 'Inactive']
 function insteadWidth(): number {
-  return Math.max(...INSTEAD.map((v) => DOT_SIZE + DOT_GAP + font.width(v, 12, false, 400)), font.width('Inactive', 12, false, 400))
+  return Math.max(...INSTEAD.map((v) => PIE_PX + PIE_GAP + font.width(v, 12, false, 400)))
 }
 /** A card's reset: "Resets", the hours (one big number, up to three
  *  figures: a weekly window's 168, a longer window's more) and "h"; or, once
@@ -96,47 +95,45 @@ function resetWidth(): number {
 /** "Sign-in" and its dot, or the "sign in" button (10 px bold, 8 px each side). */
 const SIGN_IN_WIDTH = Math.max(font.width(CARD_SIGN_IN, 11, false, 400) + LABEL_GAP + DOT_SIZE, font.width(CARD_SIGN_IN_NOW, 10, false, 700) + 16)
 
-/** A card's content width on a list `list` px wide: two to a row, a 1 px
- *  border and its padding each side (14 px in the tight band, else 16). */
-function contentWidth(list: number): number {
-  if (list < CARD_TWO_COLUMNS_MIN_PX) return list - 2 - 2 * 16
-  const pad = list < CARD_TIGHT_MAX_PX ? 14 : 16
-  return (list - CARD_GAP_PX) / 2 - 2 - 2 * pad
-}
+/** A card's content: its one width, less a 1 px border and 16 px of padding
+ *  each side. */
+const CONTENT = CARD_WIDTH_PX - 2 - 2 * 16
 
-describe('a card\'s figures row', () => {
-  it('its tracks are the bands the layout names', () => {
-    expect(card.tightFrom).toBe(CARD_TWO_COLUMNS_MIN_PX)
-    expect(card.tightTo).toBe(CARD_TIGHT_MAX_PX)
-    for (const t of [CARD_RESETS, CARD_SIGN_IN, HOURS_UNIT, '% used', '~', ...INSTEAD]) expect(font.missing(t), t).toEqual([])
+describe('a card\'s figures row, in the card\'s one width', () => {
+  it('its words are all in the font', () => {
+    for (const t of [CARD_RESETS, CARD_SIGN_IN, HOURS_UNIT, USED_PERCENT, FIVE_HOUR_MARK, '~', ...INSTEAD]) expect(font.missing(t), t).toEqual([])
     for (const v of FIGURES) expect(font.missing(v), v).toEqual([])
   })
 
-  it('in the tight band, the widest figure with the widest reset, or the widest words in place of a figure, and the sign-in fit the narrowest two-column card', () => {
-    // A card with no figure keeps its empty reset cell, so both gaps.
-    const need = Math.max(figureWidth(false) + resetWidth(), insteadWidth()) + SIGN_IN_WIDTH + 2 * TRACK_GAP + 2
-    expect(need, `need ${need.toFixed(1)} px of ${contentWidth(CARD_TWO_COLUMNS_MIN_PX).toFixed(1)}`).toBeLessThanOrEqual(contentWidth(CARD_TWO_COLUMNS_MIN_PX))
+  it('the week\'s floor holds the widest week with the 5h mark, and the words in place of a figure, so Resets starts at one place on every card', () => {
+    expect(card.weekMin).toBe(CARD_WEEK_MIN_PX)
+    expect(card.gap).toBe(CARD_TRACK_GAP_PX)
+    for (const mark of [false, true]) expect(weekWidth(mark) + 2, `week ${weekWidth(mark).toFixed(1)} px (mark ${mark}) in ${card.weekMin}`).toBeLessThanOrEqual(card.weekMin)
+    expect(insteadWidth() + 2, `instead ${insteadWidth().toFixed(1)} px in ${card.weekMin}`).toBeLessThanOrEqual(card.weekMin)
   })
 
-  it('from the tight band up, the reset fits its fixed track', () => {
-    expect(resetWidth() + 2, `reset ${resetWidth().toFixed(1)} px`).toBeLessThanOrEqual(card.reset)
-  })
-
-  it('the figure fits the room its track gets: without " used" at the band\'s floor, with it from CARD_FIGURE_WORD_MIN_PX', () => {
-    // The figure's track takes what the reset, the sign-in and the three gaps
-    // leave (the spark's track is a fraction and gives way first), up to its
-    // ceiling and never under its floor.
-    const room = (list: number) => Math.max(card.figureMin, Math.min(card.figureMax, contentWidth(list) - card.reset - SIGN_IN_WIDTH - 3 * TRACK_GAP))
-    expect(figureWidth(false) + 2, `figure ${figureWidth(false).toFixed(1)} px in ${room(CARD_TIGHT_MAX_PX).toFixed(1)}`).toBeLessThanOrEqual(room(CARD_TIGHT_MAX_PX))
-    expect(insteadWidth() + 2, `instead ${insteadWidth().toFixed(1)} px in ${room(CARD_TIGHT_MAX_PX).toFixed(1)}`).toBeLessThanOrEqual(room(CARD_TIGHT_MAX_PX))
-    // One card to a row: the card is the list, so the room only grows.
-    expect(room(CARD_TWO_COLUMNS_MIN_PX - 1)).toBe(card.figureMax)
-    expect(figureWidth(true) + 2, `figure ${figureWidth(true).toFixed(1)} px in ${room(CARD_FIGURE_WORD_MIN_PX).toFixed(1)}`).toBeLessThanOrEqual(room(CARD_FIGURE_WORD_MIN_PX))
+  it('the week, the widest reset and the sign-in fit the card side by side', () => {
+    const need = card.weekMin + resetWidth() + SIGN_IN_WIDTH + 2 * card.gap + 2
+    expect(need, `need ${need.toFixed(1)} px of ${CONTENT}`).toBeLessThanOrEqual(CONTENT)
   })
 
   it('every card is its two rows, their gap, its padding and its border tall', () => {
-    expect(CARD_HEIGHT_PX).toBe(20 + 10 + 28 + 2 * 14 + 2)
-    expect(CARD_HEIGHT_TIGHT_PX).toBe(20 + 10 + 28 + 2 * 12 + 2)
+    expect(CARD_HEIGHT_PX).toBe(20 + 10 + 30 + 2 * 14 + 2)
+  })
+})
+
+describe('the columns: one card width, two columns only where the page holds them beside the open bar', () => {
+  it('the split is two cards, their gap, the list\'s padding and scrollbar, and the bar', () => {
+    expect(BAR_WIDTH_PX).toBe(RIGHT_BAR_WIDTH)
+    expect(CARD_TWO_COLUMNS_PAGE_PX).toBe(2 * CARD_WIDTH_PX + CARD_GAP_PX + 2 * LIST_PAD_PX + LIST_SCROLLBAR_PX + BAR_WIDTH_PX)
+    expect(CARD_TWO_COLUMNS_PAGE_PX).toBe(1136)
+  })
+
+  it('the grid names those numbers: one fixed column, two from the split, left aligned, never stretched', () => {
+    const m = /^grid grid-cols-\[(\d+)px\] gap-\[(\d+)px\] justify-start @min-\[(\d+)px\]\/apage:grid-cols-\[repeat\(2,(\d+)px\)\]$/.exec(CARD_GRID)
+    if (!m) throw new Error(`CARD_GRID has a shape this test does not read: ${CARD_GRID}`)
+    const [one, gap, split, two] = m.slice(1).map(Number)
+    expect({ one, gap, split, two }).toEqual({ one: CARD_WIDTH_PX, gap: CARD_GAP_PX, split: CARD_TWO_COLUMNS_PAGE_PX, two: CARD_WIDTH_PX })
   })
 })
 
@@ -153,12 +150,17 @@ describe('the right bar\'s row labels', () => {
 })
 
 describe('the right bar\'s window rows', () => {
-  it('the mark and every "N% used" fit the middle track: its own 30 px for the mark, 8 px, the number (15 px) and "% used" (11 px)', () => {
+  it('a window\'s label track is the form\'s, so the pie starts where the bar\'s other values start', () => {
+    const m = /^grid-cols-\[(\d+)px_minmax\(0,1fr\)\]$/.exec(FORM_LABEL_TRACK)
+    expect(Number(m![1])).toBe(tracks.label)
+  })
+
+  it('the pie and every "N%" fit the middle track: the bar, less its padding, the label, the hours and two gaps', () => {
     let widest = 0
     for (let n = 0; n <= 100; n++) for (const approx of [false, true]) widest = Math.max(widest, font.width(`${approx ? '~' : ''}${n}`, 15, true, 500))
-    const need = tracks.meter + DOT_GAP + widest + 2 + font.width(USED_UNIT, 11, false, 400)
-    for (const t of [USED_UNIT, '~']) expect(font.missing(t), t).toEqual([])
-    expect(need + 2, `need ${need.toFixed(1)} px of ${tracks.used}`).toBeLessThanOrEqual(tracks.used)
+    const need = PIE_PX + PIE_GAP + widest + PERCENT_GAP + font.width(USED_PERCENT, 11, false, 400)
+    const middle = RIGHT_BAR_WIDTH - 1 - 2 * 16 - tracks.label - tracks.hours - 2 * 12
+    expect(need + 2, `need ${need.toFixed(1)} px of ${middle}`).toBeLessThanOrEqual(middle)
   })
 
   it('every hours-to-reset of a weekly window fits the hours track: one big number and "h"', () => {

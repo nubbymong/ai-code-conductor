@@ -32,16 +32,18 @@ import { RemoteBar, ThisComputerBar } from './machines/Bars'
 import { ONE_COLUMN_BELOW, ThisComputerCard, useListWidth } from './machines/Cards'
 import { MachineMenu } from './machines/MachineMenu'
 import {
-  HELPER_STATE_TONES, REMOTE_STATE_TONES, helperStateWord, REMOTE_STATE_WORDS, addedAt, addressText, fillItems, localAccountRows, notToday, remoteAccountRows, remoteState,
+  HELPER_STATE_TONES, REMOTE_STATE_TONES, helperStateWord, REMOTE_STATE_WORDS, addedAt, addressText, fillItems, localAccountRows, notToday, remoteAccountRows, remoteState, weeklyRows,
   type AccountRow, type DotTone, type MachineContext,
 } from './machines/model'
 import { Dot, PageToast, type Toast } from './machines/parts'
 import { useRemoteMachines, type RemoteResult } from './machines/useRemoteMachines'
 import { useThisComputer, type LocalResult } from './machines/useThisComputer'
 import { useLocalSignIns } from './machines/useLocalSignIns'
+import { useWeeklyOrder } from './machines/useWeeklyOrder'
 import type { MachineFocus } from './machines/useMachineFocus'
 import { ENDED, MACHINES_PAGE_WORDS as W, machinesScopeText, tabsOpenText } from './machines/words'
 import { useSessionStore, type Session } from '../stores/sessionStore'
+import { endRemoteAndClose, requestCloseSession } from '../stores/sshCloseStore'
 import { useConfigStore } from '../stores/configStore'
 import { useDetachedRemotesStore } from '../stores/detachedRemotesStore'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
@@ -50,7 +52,7 @@ import { profilesInAddedOrder, useAccountProfilesStore } from '../stores/account
 import { goToSession } from '../lib/goToSession'
 import { agentName, heldInTab, heldState, offersGoToTab } from '../utils/heldRows'
 import { keptRows, keptState } from '../utils/keptRows'
-import { seenText } from '../utils/machineList'
+import { seenText, timeText } from '../utils/machineList'
 import { machineLabel, sessionMachine } from '../utils/hostAccounts'
 import { registryHostAccounts, registryHostProviders, sessionHostAccountId } from '../utils/hostProviderAccounts'
 
@@ -73,15 +75,6 @@ const PROFILE_PROVIDER: ProviderId = 'claude'
  *  its own tab, never re-attached. */
 const REATTACHABLE: Readonly<Partial<Record<HeldSession['kind'], boolean>>> = { plain: true, partner: true }
 
-/** "09:14" today, "Dec 7, 09:14" another day. */
-function clock(ms: number, now: number = Date.now()): string {
-  const d = new Date(ms)
-  if (!Number.isFinite(d.getTime())) return ''
-  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-  if (d.toDateString() === new Date(now).toDateString()) return time
-  return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${time}`
-}
-
 /** Open the Accounts page, on one account where one is named. */
 function openAccounts(account?: { provider: ProviderId; id: string }) {
   window.dispatchEvent(new CustomEvent('app:openAccounts', account ? { detail: { providerId: account.provider, accountId: account.id } } : undefined))
@@ -95,8 +88,18 @@ function liveTab(s: Session): boolean {
   return !s.ptyExited && !s.transient && !s.remoteAccountSignIn
 }
 
-export default function MachinesPage({ active = true, focusMachine }: {
+/** A tab whose own close asks End or Leave running there (sshCloseStore
+ *  requestCloseSession's own test): an SSH tab kept by tmux or by the
+ *  session helper. */
+function closeAsksEndOrLeave(s: Session): boolean {
+  return s.sessionType === 'ssh' && (s.sshTmuxPersistent === true || s.remoteVia === 'helper')
+}
+
+export default function MachinesPage({ active = true, focusMachine, onClose }: {
   active?: boolean
+  /** The header's close cross, the one the Accounts page's header has (lane
+   *  V2, review finding 6): back to the sessions. */
+  onClose?: () => void
   /** Show one machine's bar (the Accounts page's Machines row): its card
    *  selected and its bar open, as a press on the card does; null is This
    *  computer, a machine the page does not hold opens nothing. Each request
@@ -106,6 +109,7 @@ export default function MachinesPage({ active = true, focusMachine }: {
   const local = useThisComputer(active)
   const remote = useRemoteMachines(active)
   const ledger = useLedgerAccounts()
+  const weekly = useWeeklyOrder(active)
   const accountOf = useRowAccounts()
   const openSessions = useSessionStore((s) => s.sessions)
   const configs = useConfigStore((s) => s.configs)
@@ -186,15 +190,36 @@ export default function MachinesPage({ active = true, focusMachine }: {
         tabId: s.id,
         word: W.inATab,
         goTo: () => goToSession(s.id),
+        end: () => { void endTab(s) },
       }
     }),
   ]
   const inUseHere = (key: string, rows: readonly BarSession[]) => rows.filter((r) => r.accountKey === key).length
-  const localAccounts = localAccountRows(ledger, (p, id) => inUseHere(`${p}:${id}`, thisRows), signIns.signedIn)
+  // Each machine's accounts in the Accounts page's weekly order (review
+  // finding 8), least of the week used first.
+  const localAccounts = weeklyRows(localAccountRows(ledger, (p, id) => inUseHere(`${p}:${id}`, thisRows), signIns.signedIn), weekly)
 
   async function onReattachHeld(h: HeldSession) {
     const r = await local.reattach(h)
     if (!r.ok) say(r, '')
+  }
+  // A tab of this app on no helper's list (lane V2, review finding 7): End,
+  // asked once, as a held row's is. A tab whose own close would ask End or
+  // Leave running there is ended there through that question's own End
+  // (sshCloseStore endRemoteAndClose), so End never asks twice; any other
+  // tab closes the way its own close does (requestCloseSession). The toast
+  // says it ended only once the tab is gone; a helper's tab its machine did
+  // not end (kept as left running, so it is offered again) says No answer.
+  async function endTab(s: Session) {
+    const name = s.customName?.trim() || s.label
+    const there = closeAsksEndOrLeave(s)
+    if (there) await endRemoteAndClose(s.id)
+    else requestCloseSession(s.id)
+    if (!useSessionStore.getState().sessions.some((x) => x.id === s.id)) {
+      const leftRunning = there && useDetachedRemotesStore.getState().entries.some((e) => e.sessionId === s.id)
+      say(leftRunning ? { ok: false } : { ok: true }, ENDED, name)
+    }
+    runningHeading.current?.focus()
   }
   async function onEndHeld(h: HeldSession) {
     const r = await local.end(h)
@@ -278,12 +303,13 @@ export default function MachinesPage({ active = true, focusMachine }: {
           tabId: s.id,
           word: W.inATab,
           goTo: () => goToSession(s.id),
+          end: () => { void endTab(s) },
         }
       })
     return [...fromKept, ...fromTabs]
   }
 
-  const accountsOn = (m: RemoteMachineView, rows: readonly BarSession[]): AccountRow[] => [
+  const accountsOn = (m: RemoteMachineView, rows: readonly BarSession[]): AccountRow[] => weeklyRows([
     ...remoteAccountRows(PROFILE_PROVIDER, hostByDid[m.did], profileAccounts, (id) => inUseHere(`${PROFILE_PROVIDER}:${id}`, rows)),
     ...registry.flatMap((p) => remoteAccountRows(
       p,
@@ -294,7 +320,7 @@ export default function MachinesPage({ active = true, focusMachine }: {
       }),
       (id) => inUseHere(`${p}:${id}`, rows),
     )),
-  ]
+  ], weekly)
 
   const others: Array<OtherMachine & { rows: BarSession[]; accountRows: AccountRow[] }> = machines.map((m) => {
     const rows = rowsOn(m)
@@ -308,6 +334,10 @@ export default function MachinesPage({ active = true, focusMachine }: {
     setAccountsOpen(accounts)
   }
   const closeBar = () => setBar(null)
+  // Add a machine's panel closing (its close, Cancel, Escape) gives the
+  // focus back to the button that opened it (lane V2, review finding 9).
+  const addButton = useRef<HTMLButtonElement>(null)
+  const closeAdd = () => { closeBar(); addButton.current?.focus() }
 
   const focused = useRef<number | null>(null)
   useEffect(() => {
@@ -401,7 +431,7 @@ export default function MachinesPage({ active = true, focusMachine }: {
           canSelfTest={helperState === 'ready' || helperState === 'failed'}
           onRunSelfTest={() => { void onRunSelfTest() }}
           outlivesApp={helper?.outlivesApp}
-          clock={(ms) => clock(ms)}
+          clock={(ms) => timeText(ms, Date.now())}
         />
       </RightBar>
     )
@@ -469,7 +499,7 @@ export default function MachinesPage({ active = true, focusMachine }: {
   } else if (bar?.kind === 'add' && state) {
     const openConfigIds = new Set(openSessions.map((s) => s.configId).filter((x): x is string => !!x))
     barNode = (
-      <RightBar mode="add-machine" title={MACHINE_ACTIONS.addMachine} onClose={closeBar} testId="machines-bar">
+      <RightBar mode="add-machine" title={MACHINE_ACTIONS.addMachine} onClose={closeAdd} testId="machines-bar">
         <AddMachinePanel
           fill={fillItems(state.addMachines, openConfigIds)}
           passwordConfigs={new Set(configs.filter((c) => c.sshConfig?.hasPassword).map((c) => c.id))}
@@ -484,7 +514,7 @@ export default function MachinesPage({ active = true, focusMachine }: {
             if (did) openBar({ kind: 'remote', did })
             else closeBar()
           }}
-          onCancel={closeBar}
+          onCancel={closeAdd}
         />
       </RightBar>
     )
@@ -497,6 +527,7 @@ export default function MachinesPage({ active = true, focusMachine }: {
       title={W.title}
       context={machinesScopeText(1 + machines.length, running)}
       actions={refreshButton}
+      onClose={onClose}
       scrollable={false}
     >
       <div className="relative flex flex-1 min-h-0 min-w-0">
@@ -537,7 +568,8 @@ export default function MachinesPage({ active = true, focusMachine }: {
               onOpenAccounts={(did) => openBar({ kind: 'remote', did }, true)}
               onCheck={(did) => { void onCheck(did) }}
               onRename={onRename}
-              onAdd={() => (bar?.kind === 'add' ? closeBar() : openBar({ kind: 'add' }))}
+              onAdd={() => (bar?.kind === 'add' ? closeAdd() : openBar({ kind: 'add' }))}
+              addRef={addButton}
               onTurnOn={() => { void remote.turnOn() }}
               onRefresh={() => { void remote.refresh() }}
             />

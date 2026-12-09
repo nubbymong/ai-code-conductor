@@ -9,10 +9,15 @@
 //    account-wide one is there.
 //  - The reset: one big number of hours, rounded up, the "back" of a used-up
 //    window, and "Reset 22h ago" once it has passed.
+//  - 2.1.3-beta.33 lane V2 (the approved mockup v2): the card's pie is the
+//    WEEK, in the one band rule's colour, whatever the judged window; the
+//    small red "5h" mark only while the 5h window blocks; the bar draws the
+//    5h window's row only then (barBuckets).
 // PURE: the functions over hand-made entries and buckets, and the owner's
 // seed (tests/unit/renderer/fixtures/accounts-page-seeds.ts).
 import { describe, it, expect } from 'vitest'
-import { cardReset, cardRole, cardUsage, judgedUsed, judgedWindow, needsSignIn, weeklyOrder } from '../../../src/renderer/components/accounts/cards'
+import { cardReset, cardRole, cardUsage, cardWeek, judgedUsed, judgedWindow, needsSignIn, weeklyOrder } from '../../../src/renderer/components/accounts/cards'
+import { barBuckets } from '../../../src/renderer/components/accounts/UsageCell'
 import { ledgerItems } from '../../../src/renderer/components/accounts/ledger'
 import { sortEntries, type UsageGridEntry } from '../../../src/renderer/utils/accountUsageGrid'
 import type { UsageBucket } from '../../../src/shared/usage-types'
@@ -82,6 +87,38 @@ describe('the judged window (#564)', () => {
   })
 })
 
+describe('the week\'s pie and the 5h mark (lane V2, mockup v2)', () => {
+  const at = (ms: number) => NOW + ms
+  const pie = (bs: UsageBucket[]) => cardWeek(bs, judgedWindow(bs, NOW)!, NOW, false)
+
+  it('the 5h mark only at 100 with the week under it; never at 99, never with the week used up too', () => {
+    expect(pie([session(100, at(4 * HOUR)), weekly(40, at(3 * DAY))]).fiveOut).toBe(true)
+    expect(pie([session(99, at(4 * HOUR)), weekly(40, at(3 * DAY))]).fiveOut).toBe(false)
+    expect(pie([session(100, at(4 * HOUR)), weekly(100, at(3 * DAY))]).fiveOut).toBe(false)
+    expect(pie([session(100, at(-5 * MIN)), weekly(40, at(3 * DAY))]).fiveOut).toBe(false)
+  })
+
+  it('the pie is the week\'s share in the one band rule: 49 green, 50 amber, 89 amber, 90 red', () => {
+    expect([49, 50, 89, 90].map((w) => pie([session(10, at(HOUR)), weekly(w, at(DAY))]).week.band)).toEqual(['green', 'amber', 'amber', 'red'])
+    expect(pie([session(100, at(HOUR)), weekly(20, at(DAY))]).week).toMatchObject({ used: 20, band: 'green', label: 'Weekly' })
+  })
+
+  it('a reading with no weekly window: the judged window is the pie, and no mark', () => {
+    const only5h = pie([session(100, at(HOUR))])
+    expect(only5h.week).toMatchObject({ used: 100, band: 'red', label: '5h' })
+    expect(only5h.fiveOut).toBe(false)
+    expect(pie([model('Opus', 30, at(DAY)), model('Sonnet', 70, at(DAY))]).week).toMatchObject({ used: 70, label: 'Sonnet', title: 'Sonnet 70% used · Opus 30% used' })
+  })
+
+  it('the bar\'s windows: the 5h row only while it blocks (or is the only account-wide window); every other window kept', () => {
+    const labels = (bs: UsageBucket[]) => barBuckets(bs, NOW).map((b) => b.label)
+    expect(labels([session(23, at(HOUR)), weekly(59, at(DAY)), model('Opus', 92, at(DAY))])).toEqual(['Weekly', 'Opus'])
+    expect(labels([session(100, at(HOUR)), weekly(59, at(DAY)), model('Opus', 92, at(DAY))])).toEqual(['5h', 'Weekly', 'Opus'])
+    expect(labels([session(100, at(HOUR)), weekly(100, at(DAY))])).toEqual(['Weekly'])
+    expect(labels([session(40, at(HOUR))])).toEqual(['5h'])
+  })
+})
+
 describe('a card\'s reset: one big number of hours, rounded up; a past one', () => {
   const w = (percent: number, ms: number): Pick<UsageBucket, 'resetsAt' | 'percent'> => ({ percent, resetsAt: new Date(NOW + ms).toISOString() })
 
@@ -138,19 +175,33 @@ describe('a card\'s figure and reset over the owner\'s seed', () => {
   })
 })
 
-// Review F2 (lane L7 fix round): the mockup's usage mark, its role word and
-// its "sign in" button, as cards.ts decides them.
-describe('the mockup\u2019s mark, role and sign-in, over the owner\u2019s seed', () => {
+// Review F2 (lane L7 fix round): the role word and the "sign in" button;
+// lane V2: the week's pie and the 5h mark, as cards.ts decides them.
+describe('the mockup\u2019s pie, role and sign-in, over the owner\u2019s seed', () => {
   const items = () => {
     const { initialOpen: _o, reloadProfiles: _r, ...data } = ownerSeed()
     return ledgerItems({ ...data, now: NOW })
   }
   const itemOf = (name: string) => items().find((i) => i.name === name)!
 
-  it('the mark: the 5h window\u2019s share over the week\u2019s, every window named; none where there is no figure', () => {
-    expect(cardUsage(itemOf('Lab'), NOW, false).meter).toEqual({ five: 23, week: 59, label: '5h 23% used · Weekly 59% used · Opus 92% used' })
-    expect(cardUsage(itemOf('Client A'), NOW, false).meter).toMatchObject({ five: 100, week: 45 })
-    for (const name of ['Teaching', 'Client C']) expect(cardUsage(itemOf(name), NOW, false).meter, name).toBeNull()
+  it('the pie: the week\u2019s share in its band, named with the per-model windows, never the 5h window unless it blocks; none where there is no figure', () => {
+    expect(cardUsage(itemOf('Lab'), NOW, false)).toMatchObject({
+      week: { used: 59, approx: false, band: 'amber', label: 'Weekly', title: 'Weekly 59% used · Opus 92% used' },
+      fiveOut: false,
+    })
+    expect(cardUsage(itemOf('Work'), NOW, false).week).toMatchObject({ used: 36, band: 'green' })
+    for (const name of ['Teaching', 'Client C']) {
+      expect(cardUsage(itemOf(name), NOW, false).week, name).toBeNull()
+      expect(cardUsage(itemOf(name), NOW, false).fiveOut, name).toBe(false)
+    }
+  })
+
+  it('Client A (5h at 100, week 45): the pie is still the week, green; the 5h mark is on; the reset is when the 5h window is back', () => {
+    const u = cardUsage(itemOf('Client A'), NOW, false)
+    expect(u.week).toMatchObject({ used: 45, band: 'green', label: 'Weekly', title: '5h 100% used · Weekly 45% used' })
+    expect(u.fiveOut).toBe(true)
+    expect(u.figure).toMatchObject({ used: 100, label: '5h' })
+    expect(u.reset).toMatchObject({ back: true })
   })
 
   it('the role: Primary or Default, the first the account holds; no other role is a card\u2019s', () => {

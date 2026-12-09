@@ -72,9 +72,10 @@ describe('Machines in the nav rail', () => {
     // jsdom cannot mount the whole app; pin the one line that wires the page in. Without
     // the page the tab is empty; without `active` (it defaults to true) the page would
     // stop reading again when its tab comes back to the front; without `focusMachine` the
-    // Accounts page's Open on a machine would show nothing (machines-focus.test.tsx).
+    // Accounts page's Open on a machine would show nothing (machines-focus.test.tsx); without
+    // `onClose` the page header has no close cross (lane V2, review finding 6).
     const app = readFileSync(resolve(__dirname, '../../../src/renderer/App.tsx'), 'utf8').replace(/\r\n/g, '\n')
-    expect(app).toMatch(/if \(v === 'machines'\) return <MachinesPage active=\{view === 'machines'\} focusMachine=\{machineFocus\.focus\} \/>/)
+    expect(app).toMatch(/if \(v === 'machines'\) return <MachinesPage active=\{view === 'machines'\} focusMachine=\{machineFocus\.focus\} onClose=\{\(\) => setView\('sessions'\)\} \/>/)
     expect(app).toMatch(/import MachinesPage from '\.\/components\/MachinesPage'/)
   })
 })
