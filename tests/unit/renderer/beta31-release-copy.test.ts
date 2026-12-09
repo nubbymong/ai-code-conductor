@@ -444,7 +444,8 @@ describe('the tips, the cards, the user guide and README', () => {
     // Fix round 1: the usage strip's paragraph described the ledger L2
     // removed, and the Command buttons bullet the retired band labels.
     // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
-    expect(r).toContain('account\'s usage at once, one card each: its usage mark (the 5-hour window over the week), its figure, and the hours to its reset as one number.')
+    // 2.1.3-beta.33 (lane V2's Accounts page v2, its words by lane SB): one pie of the week per card.
+    expect(r).toContain('account\'s usage at once, one card each: one pie of the week used with its share, a red 5h mark when the 5-hour window is used up and the week is not, and the hours to its reset as one number.')
     // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover (planning #565)
     expect(r).toContain('while Anthropic rate-limits those checks, the page says so under its contexts, with a countdown to the next one, once for the whole page.')
     expect(r).toContain('**Announce**, the megaphone at the start of the Global buttons')

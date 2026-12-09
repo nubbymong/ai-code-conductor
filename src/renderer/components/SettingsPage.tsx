@@ -1151,8 +1151,7 @@ function FooterDisplayCard(): React.ReactElement {
         <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
           Minimal replaces each account&apos;s bars with traffic-light dots -- one for usage (the worse of your
           time windows) and one per model -- and shows the account&apos;s name instead of its email where you
-          have set one. Green under 70%, amber to 89%, red at 90% and above: the same points the bars change
-          colour. Exact figures move to the tooltip.
+          have set one. Green under 50%, amber from 50%, red from 90%. Exact figures move to the tooltip.
         </p>
       </div>
       <div className="p-4 flex items-center gap-3">

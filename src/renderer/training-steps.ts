@@ -77,9 +77,11 @@ export const trainingSteps: TrainingStep[] = [
     ],
     howToTrigger: [
       { label: 'Create', value: 'Saved tab → + New → Config' },
-      { label: 'Edit', value: 'Hover a config → pencil icon' },
+      { label: 'Edit', value: 'More (…) on a config, or right-click → Edit' },
       { label: 'Pin', value: 'Right-click a config → Pin to Quick Start' },
-      { label: 'Launch several', value: 'Select (Saved toolbar or Quick Start header) → tick → Launch' },
+      { label: 'Launch several', value: 'Select (under Saved and Running) → tick → Start' },
+      { label: 'Find', value: 'Search, while the list is longer than the panel' },
+      { label: 'Compact view', value: 'Right-click the sidebar → Compact view' },
     ],
     proTip:
       'Drag a folder onto the sidebar to create a working-directory config in one drop -- fastest way to bootstrap a new project session.',
@@ -264,7 +266,7 @@ export const trainingSteps: TrainingStep[] = [
       'It reads the **documentation, not your data** -- it cannot see your code, and will say so',
     ],
     howToTrigger: [
-      { label: 'Sidebar', value: 'Ask Conductor pill at the bottom of the sidebar' },
+      { label: 'Sidebar', value: 'Ask Conductor card at the foot of the sidebar' },
       { label: 'Feature Guide', value: '? button → Ask the Conductor box' },
       { label: 'From a tip', value: 'Discuss on any tip' },
     ],
@@ -273,7 +275,7 @@ export const trainingSteps: TrainingStep[] = [
     bullets: [
       'A **session primed with this app\'s docs**, on Claude Code or Codex -- ask about the Conductor in plain English',
       'Also answers questions about the assistant it runs on, and tells you which of the two it is answering',
-      'Open it from the **sidebar pill**, the **Feature Guide** Ask box, or **Discuss** on any tip',
+      'Open it from the **sidebar card**, the **Feature Guide** Ask box, or **Discuss** on any tip',
       'Reads the **documentation only** -- not your code',
     ],
     // The Ask Conductor runs on row shows only while both are on.

@@ -258,3 +258,38 @@ describe('in the sidebar: present only while the list overflows (mockup v8)', ()
     expect(input().value).toBe('')
   })
 })
+
+// The beta.33 surface sweep for the sidebar (AGENTS.md): a tip for the
+// search and one for the compact view, the Feature Guide's line, and no tip
+// left that sends the reader to a part v8 took away (the pencil on a config
+// row, the Quick Start header's Select, the bar along the bottom).
+describe('the words that say it (tips, the Feature Guide, the tour)', () => {
+  it('a tip for the search and one for the compact view', async () => {
+    const { TIPS_LIBRARY } = await import('../../../src/renderer/tips-library')
+    const body = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)?.variants.primary.body ?? ''
+    expect(body('tip.sidebar-search')).toContain('When the sidebar\'s list holds more than the panel shows, **Search** appears')
+    expect(body('tip.sidebar-compact')).toContain('tick **Compact view**, or switch on **Compact sidebar** in **Settings > General**')
+  })
+
+  it('the Feature Guide says where Search and Compact view are, and how a row behaves', async () => {
+    const { APP_KNOWLEDGE_SECTIONS } = await import('../../../src/shared/app-knowledge')
+    const sessions = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'sessions')!.body
+    expect(sessions).toContain('Search is there only while the list holds more than the panel shows')
+    expect(sessions).toContain('Compact view, ticked in the sidebar\'s right-click menu or switched on as Compact sidebar in Settings, General')
+    expect(sessions).toContain('A click on it starts it, or opens its session while one runs')
+  })
+
+  it('no tip, card or guide line sends the reader to a part v8 took away', async () => {
+    const { TIPS_LIBRARY } = await import('../../../src/renderer/tips-library')
+    const { APP_KNOWLEDGE_SECTIONS } = await import('../../../src/shared/app-knowledge')
+    const { trainingSteps } = await import('../../../src/renderer/training-steps')
+    const all = [
+      ...TIPS_LIBRARY.map((t) => JSON.stringify(t.variants)),
+      ...APP_KNOWLEDGE_SECTIONS.map((s) => s.body),
+      ...trainingSteps.map((s) => JSON.stringify(s)),
+    ].join('\n')
+    for (const gone of ['the pencil on a saved', 'Hover a config', 'Quick Start header', 'a bar along the bottom counts', 'swaps the play button', 'Ask Conductor pill', 'one-click **Start**']) {
+      expect(all, gone).not.toContain(gone)
+    }
+  })
+})

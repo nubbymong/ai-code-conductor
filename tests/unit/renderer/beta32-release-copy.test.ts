@@ -175,7 +175,9 @@ describe('the Machines and Accounts pages as merged, in the tips, the cards and 
     expect(knowledge).toContain(`${named}, one row each: its name,`)
     expect(knowledge).not.toContain('When the helper is ready and holds nothing')
     expect(knowledge).toContain('When nothing runs there, Running says No sessions; while the helper is starting or has failed, it says Not available, so an empty list there does not mean none are held.')
-    expect(knowledge).toContain('A tab the helper does not hold has Go to tab only.')
+    // 2.1.3-beta.33 (lane V2's Machines change, its words by lane SB): a tab the helper does not
+    // hold has End too, asked once.
+    expect(knowledge).toContain('A tab the helper does not hold has Go to tab and End, which asks once.')
     expect(tips).not.toContain('the terminals and sessions the helper holds, each with the account')
     expect(tipText('tip.machines-page')).toContain(`the terminals and sessions on this computer (each open tab, and what the helper holds that no tab shows), each with the account it runs on, or **Terminal** or **Partner terminal** for a terminal on none`)
     const machines = card('machines')
@@ -197,11 +199,11 @@ describe('the Machines and Accounts pages as merged, in the tips, the cards and 
     expect(readme).toContain('naming the account it runs on (a terminal on no account says Terminal or Partner terminal instead), with Go to tab, Re-attach and End where each applies')
   })
 
-  it('the tip says a row\'s menu offers each action where it applies: a tab the helper does not hold has Go to tab only', () => {
-    // MachinesPage.tsx gives a tab row the helper does not hold Go to tab and nothing else; an agent session has no Re-attach.
+  it('the tip says a row\'s menu offers each action where it applies: a tab the helper does not hold has Go to tab and End', () => {
+    // MachinesPage.tsx gives a tab row the helper does not hold Go to tab and End (2.1.3-beta.33); an agent session has no Re-attach.
     const tip = tipText('tip.machines-page')
     expect(tip).not.toContain('**End**, which asks first.')
-    expect(tip).toContain('A row\'s menu has **Go to tab**, **Re-attach** and **End**, where each applies (a tab the helper does not hold has **Go to tab** only), and **End** asks first.')
+    expect(tip).toContain('A row\'s menu has **Go to tab**, **Re-attach** and **End**, where each applies (a tab the helper does not hold has **Go to tab** and **End**), and **End** asks first.')
   })
 
   it('the screenshots folder holds what earlier versions kept, in every system\'s words', () => {
