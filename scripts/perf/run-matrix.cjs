@@ -653,7 +653,7 @@ async function doStarts(run, stage) {
       one.mainPid = rec.pid
       one.watcherExit = await watcher.done
       one.figures = P.startFigures({ mainPid: rec.pid, launchedAt: one.launchedAt, trace: P.parseStartTrace(fs.readFileSync(file, 'utf8')), shown: one.shown, windowMs: START_WINDOW_SEC * 1000 })
-      log('  start: ' + JSON.stringify({ shownMs: one.figures.shownMs, source: one.figures.source, regSpawns: one.figures.regSpawns, children: one.figures.children, trace: one.figures.traceSource }))
+      log('  start: ' + JSON.stringify({ shownMs: one.figures.shownMs, shownByMs: one.figures.shownByMs, source: one.figures.source, regSpawns: one.figures.regSpawns, children: one.figures.children, trace: one.figures.traceSource }))
     } catch (e) {
       one.error = e.message
       runRec.errors.push(`start ${i}: ${e.message}`)

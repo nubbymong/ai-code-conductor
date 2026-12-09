@@ -189,8 +189,11 @@ function appChildren(starts, mainPid, from = -Infinity, to = Infinity) {
  * in its first `windowMs`. `shown` is main-inspector's poll ({ firstVisible: { now, up },
  * lastHidden: { now, up } | null }); the start is the process-start trace's own record of the app's
  * main process when it has one (wall clock), else main's uptime at the first visible poll. The
- * resolution is the gap between the last poll that found no window shown and the first that did
- * (null when the first poll already found it: then the time is an upper bound).
+ * resolution is the gap between the last poll that found no window shown and the first that did.
+ * When the first poll already found it shown (the check before the first attach, or main's
+ * inspector, ran past the moment it showed), when it showed is not known, only that it had by
+ * then: shownMs is null and shownByMs is that bound, so it never passes for a measured time.
+ * shownByMs is the first visible poll's time in either case.
  */
 function startFigures({ mainPid, launchedAt, trace, shown, windowMs = 20000 }) {
   const starts = (trace && trace.starts) || []
@@ -199,11 +202,12 @@ function startFigures({ mainPid, launchedAt, trace, shown, windowMs = 20000 }) {
   const kids = appChildren(starts, mainPid, from, from + windowMs)
   const first = shown && shown.firstVisible
   const last = shown && shown.lastHidden
-  let shownMs = null
+  let shownByMs = null
   let source = null
-  if (first && own && finite(first.now)) { shownMs = first.now - own.t; source = 'trace' } else if (first && finite(first.up)) { shownMs = first.up; source = 'uptime' }
+  if (first && own && finite(first.now)) { shownByMs = first.now - own.t; source = 'trace' } else if (first && finite(first.up)) { shownByMs = first.up; source = 'uptime' }
   return {
-    shownMs,
+    shownMs: last ? shownByMs : null,
+    shownByMs,
     source,
     resolutionMs: first && last && finite(first.now) && finite(last.now) ? first.now - last.now : null,
     regSpawns: kids.names['reg.exe'] || 0,
@@ -213,12 +217,15 @@ function startFigures({ mainPid, launchedAt, trace, shown, windowMs = 20000 }) {
   }
 }
 
-/** The starts together: median time to the window shown, median reg.exe spawns, and each start. */
+/** The starts together: median time to the window shown (measured starts only), the starts whose
+ *  window was already shown at the first poll (a bound only, left out of the median), median
+ *  reg.exe spawns, and each start. */
 function startSummary(figures) {
   const ok = (figures || []).filter(Boolean)
   return {
     starts: ok.length,
     shownMsMedian: median(ok.map((f) => f.shownMs)),
+    shownUnmeasured: ok.filter((f) => !finite(f.shownMs) && finite(f.shownByMs)).length,
     regSpawnsMedian: median(ok.map((f) => f.regSpawns)),
     childrenMedian: median(ok.map((f) => f.children)),
     each: ok,

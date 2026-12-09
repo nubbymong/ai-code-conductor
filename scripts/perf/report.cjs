@@ -691,12 +691,14 @@ function renderProbes(json) {
     md.push(A.markdownTable([
       { label: 'Start', align: 'left', get: (x) => x.label },
       { label: 'Process start to window shown, ms', get: (x) => figure(x.shownMs, 0) },
+      { label: 'Already shown at the first poll, by ms', get: (x) => figure(x.shownMs === null ? x.shownByMs : null, 0) },
       { label: 'Timed from', align: 'left', get: (x) => x.source || '-' },
       { label: 'Poll resolution, ms', get: (x) => figure(x.resolutionMs, 0) },
       { label: 'reg.exe in the first 20 s', get: (x) => figure(x.regSpawns, 0) },
       { label: 'All children in the first 20 s', get: (x) => figure(x.children, 0) },
       { label: 'Start trace', align: 'left', get: (x) => x.traceSource || '-' },
     ], [...st.each.map((x, i) => ({ label: String(i + 1), ...x })), { label: '**median**', shownMs: st.shownMsMedian, regSpawns: st.regSpawnsMedian, children: st.childrenMedian }]))
+    if (st.shownUnmeasured) { md.push(''); md.push(`${st.shownUnmeasured} of the ${st.starts} starts found the window already shown at their first poll (the check before the first attach, or main's inspector, ran past the moment it showed): their time is only a bound, and the median leaves them out.`) }
     if (st.errors.length) { md.push(''); md.push('Starts that failed: ' + st.errors.join('; ') + '.') }
   }
   return md
@@ -709,7 +711,7 @@ function compareFolders(before, after) {
   const sb = before.starts
   const sa = after.starts
   const starts = sb || sa
-    ? [['shownMsMedian', 'Process start to window shown, ms (median)', 0], ['regSpawnsMedian', 'reg.exe in the first 20 s (median)', 0], ['childrenMedian', 'All children in the first 20 s (median)', 0]]
+    ? [['shownMsMedian', 'Process start to window shown, ms (median)', 0], ['shownUnmeasured', 'Starts with the window already shown at the first poll (a bound only, not in the median)', 0], ['regSpawnsMedian', 'reg.exe in the first 20 s (median)', 0], ['childrenMedian', 'All children in the first 20 s (median)', 0]]
       .map(([key, label, digits]) => ({ key, label, digits, before: sb ? sb[key] : null, after: sa ? sa[key] : null, ...P.change(sb ? sb[key] : null, sa ? sa[key] : null) }))
     : []
   const side = (j) => ({ dir: j.dir, label: j.label, version: (j.app && j.app.productVersion) || j.appVersion || null, load: j.load, starts: j.starts ? j.starts.starts : 0 })

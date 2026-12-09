@@ -298,14 +298,24 @@ describe('frames and cold starts', () => {
     const trace = Q.parseStartTrace(TRACE)
     const shown = { firstVisible: { now: 3450, up: 2400 }, lastHidden: { now: 3400, up: 2350 } }
     expect(Q.startFigures({ mainPid: 500, launchedAt: 900, trace, shown })).toMatchObject({ shownMs: 2450, source: 'trace', resolutionMs: 50, regSpawns: 3, children: 4, traceSource: 'Win32_ProcessStartTrace' })
-    const noTrace = Q.startFigures({ mainPid: 500, launchedAt: 900, trace: { header: null, starts: [] }, shown: { firstVisible: { now: 3450, up: 2400 }, lastHidden: null } })
-    expect(noTrace).toMatchObject({ shownMs: 2400, source: 'uptime', resolutionMs: null, regSpawns: 0 })
+    const noTrace = Q.startFigures({ mainPid: 500, launchedAt: 900, trace: { header: null, starts: [] }, shown })
+    expect(noTrace).toMatchObject({ shownMs: 2400, shownByMs: 2400, source: 'uptime', resolutionMs: 50, regSpawns: 0 })
     expect(Q.startFigures({ mainPid: 500, launchedAt: 900, trace, shown: null }).shownMs).toBeNull()
+  })
+
+  it('gives no time, only a bound, when the first poll already found the window shown (the check before the first attach ran past it)', () => {
+    const trace = Q.parseStartTrace(TRACE)
+    const late = { firstVisible: { now: 3450, up: 2400 }, lastHidden: null }
+    expect(Q.startFigures({ mainPid: 500, launchedAt: 900, trace, shown: late })).toMatchObject({ shownMs: null, shownByMs: 2450, source: 'trace', resolutionMs: null })
+    expect(Q.startFigures({ mainPid: 500, launchedAt: 900, trace: { header: null, starts: [] }, shown: late })).toMatchObject({ shownMs: null, shownByMs: 2400, source: 'uptime' })
+    // The bound is left out of the median and counted, so a slow check never reads as a slow start.
+    const s = Q.startSummary([{ shownMs: 2000, shownByMs: 2000 }, { shownMs: null, shownByMs: 9000 }, { shownMs: 2400, shownByMs: 2400 }, { shownMs: null, shownByMs: null }])
+    expect([s.starts, s.shownMsMedian, s.shownUnmeasured]).toEqual([4, 2200, 1])
   })
 
   it('takes the median over the starts', () => {
     const s = Q.startSummary([{ shownMs: 3000, regSpawns: 6, children: 7 }, { shownMs: 2000, regSpawns: 6, children: 7 }, null, { shownMs: 2600, regSpawns: 8, children: 9 }, { shownMs: 2400, regSpawns: 6, children: 7 }])
-    expect([s.starts, s.shownMsMedian, s.regSpawnsMedian, s.childrenMedian]).toEqual([4, 2500, 6, 7])
+    expect([s.starts, s.shownMsMedian, s.shownUnmeasured, s.regSpawnsMedian, s.childrenMedian]).toEqual([4, 2500, 0, 6, 7])
     expect(Q.median([])).toBeNull()
     expect(Q.median([5, Number.NaN, 1, 3])).toBe(3)
   })

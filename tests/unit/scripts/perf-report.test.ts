@@ -400,7 +400,16 @@ describe('the beta.33 probes in the report', () => {
     windows: Object.entries(figures).map(([tag, probes]) => ({ tag, focus: /-(un)?focused$/.test(tag) ? tag.replace(/^.*-/, '') : null, pageFocus: focus(tag), probes })),
     starts, probeSetup: [{ id: 'n8', reactHook: { reloaded: true, react: { commits: 3 } }, mainProbe: 1, bridge: { sessions: 8 } }, { id: 'n25', reactHook: { reloaded: false, react: null }, mainProbe: { error: 'inspector closed' }, bridge: null }],
   })
-  const starts = (shown: number, reg: number) => ({ n: 8, starts: 2, shownMsMedian: shown, regSpawnsMedian: reg, childrenMedian: reg + 2, errors: [], each: [{ shownMs: shown, source: 'trace', resolutionMs: 50, regSpawns: reg, children: reg + 2, traceSource: 'Win32_ProcessStartTrace' }] })
+  // `unmeasured`: the second start's first poll already found the window shown (a bound, no time).
+  const starts = (shown: number, reg: number, unmeasured = 0) => ({
+    n: 8, starts: 2, shownMsMedian: shown, shownUnmeasured: unmeasured, regSpawnsMedian: reg, childrenMedian: reg + 2, errors: [],
+    each: [
+      { shownMs: shown, shownByMs: shown, source: 'trace', resolutionMs: 50, regSpawns: reg, children: reg + 2, traceSource: 'Win32_ProcessStartTrace' },
+      unmeasured
+        ? { shownMs: null, shownByMs: 7300, source: 'trace', resolutionMs: null, regSpawns: reg, children: reg + 2, traceSource: 'Win32_ProcessStartTrace' }
+        : { shownMs: shown, shownByMs: shown, source: 'trace', resolutionMs: 50, regSpawns: reg, children: reg + 2, traceSource: 'Win32_ProcessStartTrace' },
+    ],
+  })
 
   it('shows every figure per window in one folder, and says what the probes could not install', () => {
     const md = RP.renderProbes(folder('before', '2.1.3-beta.32', { 'n8-idle': { servicesPushesPerMin: 60, appCpu: 12.346 }, 'n8-busy-focused': { framesIn5s: 300 } }, starts(2400, 9))).join('\n')
@@ -411,7 +420,16 @@ describe('the beta.33 probes in the report', () => {
     expect(md).toMatch(/\| Frames drawn in 5 s \(tracing\) \| - \| 300 \|/)
     expect(md).toContain('n25: React hook absent after the reload, main inspector closed')
     expect(md).not.toContain('n8: ')
-    expect(md).toMatch(/\| \*\*median\*\* \| 2400 \| - \| - \| 9 \| 11 \| - \|/)
+    expect(md).toMatch(/\| 1 \| 2400 \| - \| trace \| 50 \| 9 \| 11 \| Win32_ProcessStartTrace \|/)
+    expect(md).toMatch(/\| \*\*median\*\* \| 2400 \| - \| - \| - \| 9 \| 11 \| - \|/)
+    expect(md).not.toContain('already shown at their first poll')
+  })
+
+  it('shows a start whose first poll already found the window shown as a bound, not a time, and says the median leaves it out', () => {
+    const md = RP.renderProbes(folder('before', '2.1.3-beta.32', { 'n8-idle': { appCpu: 9 } }, starts(2400, 9, 1))).join('\n')
+    expect(md).toMatch(/\| Start \| Process start to window shown, ms \| Already shown at the first poll, by ms \| Timed from \|/)
+    expect(md).toMatch(/\| 2 \| - \| 7300 \| trace \| - \| 9 \| 11 \| Win32_ProcessStartTrace \|/)
+    expect(md).toContain("1 of the 2 starts found the window already shown at their first poll (the check before the first attach, or main's inspector, ran past the moment it showed): their time is only a bound, and the median leaves them out.")
   })
 
   it("shows the page's focus for every window, not only the focus windows, and says the plain windows ran unfocused on the VM", () => {
@@ -441,10 +459,10 @@ describe('the beta.33 probes in the report', () => {
 
   it('sets the before and after builds side by side, with the change, and says when their load differs', () => {
     const before = folder('before', '2.1.3-beta.32', { 'n8-idle': { servicesPushesPerMin: 60, appCpu: 10 }, 'n25-busy': { appCpu: 30 } }, starts(2400, 9))
-    const after = folder('after', '2.1.3-beta.33', { 'n8-idle': { servicesPushesPerMin: 2, appCpu: 8 }, 'n8-busy-focused': { appCpu: 5 } }, starts(1800, 0))
+    const after = folder('after', '2.1.3-beta.33', { 'n8-idle': { servicesPushesPerMin: 2, appCpu: 8 }, 'n8-busy-focused': { appCpu: 5 } }, starts(1800, 0, 1))
     const c = RP.compareFolders(before, after)
     expect(c.windows.rows.map((r) => [r.tag, r.key, r.before, r.after])).toEqual([['n8-idle', 'appCpu', 10, 8], ['n8-idle', 'servicesPushesPerMin', 60, 2]])
-    expect(c.starts.map((r) => [r.key, r.before, r.after, r.diff])).toEqual([['shownMsMedian', 2400, 1800, -600], ['regSpawnsMedian', 9, 0, -9], ['childrenMedian', 11, 2, -9]])
+    expect(c.starts.map((r) => [r.key, r.before, r.after, r.diff])).toEqual([['shownMsMedian', 2400, 1800, -600], ['shownUnmeasured', 0, 1, 1], ['regSpawnsMedian', 9, 0, -9], ['childrenMedian', 11, 2, -9]])
     const md = RP.renderCompare(c).join('\n')
     expect(md).toContain('# The beta.33 probes: before 2.1.3-beta.32 against after 2.1.3-beta.33')
     expect(md).toMatch(/\| App CPU, % of one core \(cycles\) \| 10\.00 \| 8\.00 \| -2\.00 \| -20 % \|/)
