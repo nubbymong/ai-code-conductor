@@ -35,6 +35,7 @@ import { AccountsPage, resetAccountsPageMemory } from '../../../src/renderer/com
 import type { AccountsPageActions, AccountsPageData, ActionResult } from '../../../src/renderer/components/accounts/model'
 import type { AccountMachinesData } from '../../../src/renderer/components/accounts/machineRows'
 import { ACCOUNTS_CONTAINER, CARD_GRID, CARD_PAD, CARD_SPARK, CARD_TRACKS } from '../../../src/renderer/components/accounts/layout'
+import { machineCardStyle } from '../../../src/renderer/components/MachineRows'
 import type { AccountRunningSession, AccountView as SavedView } from '../../../src/shared/account-views'
 import type { HostAccountSignIn, HostMachineAccounts } from '../../../src/shared/host-accounts'
 import type { RemoteMachineView } from '../../../src/shared/remote-machines'
@@ -351,6 +352,31 @@ describe('the card light, shared with the Machines cards (F3n finding 7)', () =>
       expect(pieces(c).background, c.dataset.accountKey).toContain('2.5px')
       expect(pieces(c).background, c.dataset.accountKey).toContain('30%')
       expect(pieces(c).background, c.dataset.accountKey).not.toContain('--text-secondary')
+    }
+  })
+
+  // Round F4n finding 3: the style is the `background` shorthand alone. A
+  // `backgroundRepeat` set beside it (every layer is a gradient the size of its
+  // own box, so it did nothing) made React log "Updating a style property
+  // during rerender (background) when a conflicting property is set
+  // (backgroundRepeat)" at each change between lit and off, on every card of
+  // this page and of the Machines page.
+  it('the style sets no backgroundRepeat beside its background, in any state; a card going lit and off logs no style conflict', async () => {
+    for (const [current, attention, edge] of [[false, false, false], [false, false, true], [true, false, false], [true, false, true], [false, true, false], [true, true, true]] as const) {
+      const style = machineCardStyle(current, attention, 'rgb(1, 2, 3)', edge)
+      expect(typeof style.background, JSON.stringify({ current, attention, edge })).toBe('string')
+      expect(Object.keys(style).filter((k) => /^background/.test(k)), JSON.stringify({ current, attention, edge })).toEqual(['background'])
+    }
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      await draw(seed())
+      await click(card(WORK))
+      await click(card(RESEARCH))
+      await click(card(RESEARCH))
+      expect(card(WORK)!.style.background).not.toBe('')
+      expect(logged.mock.calls.map((c) => c.map(String).join(' ')).filter((l) => /conflicting property|shorthand/i.test(l))).toEqual([])
+    } finally {
+      logged.mockRestore()
     }
   })
 

@@ -43,7 +43,14 @@ const NEEDS_YOU_GLOW = 'radial-gradient(ellipse min(50%, 300px) 150% at 100% 50%
  *  keeps the neutral light; an account's card (accounts/AccountCard.tsx) passes
  *  the account's own colour as `light`, and `edge`, so that off it keeps the
  *  faint line of it down its left edge (the Accounts page v1: "An account has
- *  its colour: off, its card keeps a faint line of it"). */
+ *  its colour: off, its card keeps a faint line of it").
+ *
+ *  Only the `background` shorthand, never a `backgroundRepeat` beside it: every
+ *  layer is a gradient the size of its own padding or border box, so repeat
+ *  changes nothing on screen, and a longhand set next to the shorthand makes
+ *  React log "Updating a style property during rerender (background) when a
+ *  conflicting property is set (backgroundRepeat)" at each change between lit
+ *  and off. */
 export function machineCardStyle(current = false, attention = false, light: string = MACHINE_LAMP, edge = false): React.CSSProperties {
   const glow = attention ? [NEEDS_YOU_GLOW] : []
   const lamp = lampOf(light)
@@ -58,7 +65,6 @@ export function machineCardStyle(current = false, attention = false, light: stri
         'linear-gradient(var(--surface-raised), var(--surface-raised)) padding-box',
         `linear-gradient(90deg, ${lamp(95, 'var(--border-strong)')} 0, ${lamp(42, 'var(--border-strong)')} 78px, ${lamp(10, 'var(--border-strong)')} 174px, var(--border-strong) 260px) border-box`,
       ].join(', '),
-      backgroundRepeat: 'no-repeat',
       boxShadow: 'var(--highlight-inset), 0 8px 16px -8px rgba(0,0,0,.7)',
     }
   }
@@ -69,7 +75,6 @@ export function machineCardStyle(current = false, attention = false, light: stri
       ...(edge ? [`linear-gradient(90deg, ${lamp(30)} 0, ${lamp(30)} 2.5px, transparent 3.5px) padding-box`] : []),
       'linear-gradient(var(--surface-panel), var(--surface-panel)) padding-box',
     ].join(', '),
-    backgroundRepeat: 'no-repeat',
     boxShadow: 'var(--highlight-inset)',
   }
 }

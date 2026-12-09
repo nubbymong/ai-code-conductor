@@ -1762,6 +1762,10 @@ export class RemoteMachines {
       const method = signedInByOf(this.deps.runner.signIn, p.target) ?? p.signIn
       const added: RemoteMachineRecord = { ...named, ...(method ? { signIn: method } : {}), ...(p.keyFile ? { keyFile: p.keyFile } : {}) }
       // A password the machine did not need at this Add (its own reading is a key) is not kept.
+      // Connect checks the credential store only on the Password side: on the
+      // Key side, an answer to ssh's question can meet a store that cannot keep
+      // it (no keyring). The record still reads password, as that is what let
+      // the machine in; the log says so below and the machine asks at each press.
       if (p.password && method === 'password') {
         let kept = false
         try { kept = this.deps.machinePassword?.save(did, p.password) === true } catch { kept = false }

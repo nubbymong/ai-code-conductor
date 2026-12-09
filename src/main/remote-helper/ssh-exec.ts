@@ -664,12 +664,17 @@ export function isFinalSshFailure(r: Pick<ExecResult, 'code' | 'stderr' | 'signI
  * because strict host key checking found no key known for the machine
  * ("No ED25519 host key is known for ... Host key verification failed."), as
  * a first look that took a saved password (StrictHostKeyChecking=yes) does on
- * a machine this computer has not met. Not a key that CHANGED (ssh's banner
- * and its "has changed" or "was revoked" lines): that refusal stands.
+ * a machine this computer has not met. Not a key that CHANGED or was REVOKED:
+ * that refusal stands. Every line OpenSSH says for those, each ending in the
+ * same "Host key verification failed.": the changed key's banner, its "has
+ * changed" line and the offending key's line; "Host key for X was revoked";
+ * the revoked key's own banner ("REVOKED HOST KEY DETECTED") with "The
+ * ED25519 host key for X is marked as revoked."; and a key on the user's
+ * RevokedHostKeys list ("Host key ED25519 SHA256:... revoked by file ...").
  */
 export function hostKeyNotKnown(r: Pick<ExecResult, 'code' | 'stderr'>): boolean {
   if (r.code !== 255 || !/Host key verification failed/i.test(r.stderr)) return false
-  return !/REMOTE HOST IDENTIFICATION HAS CHANGED|Host key for \S+ (has changed|was revoked)|Offending \S+ key/i.test(r.stderr)
+  return !/REMOTE HOST IDENTIFICATION HAS CHANGED|Host key for \S+ (has changed|was revoked)|Offending \S+ key|REVOKED HOST KEY|is marked as revoked|revoked by file/i.test(r.stderr)
 }
 
 /** The askpass of one ssh to `target` (SshRunner.signIn): a lease, or none

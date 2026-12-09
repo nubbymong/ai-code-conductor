@@ -671,6 +671,34 @@ describe('Key chosen, the key failed, and the user typed the password in ssh\'s 
     expect(logs.join('\n')).not.toContain(SECRET)
   })
 
+  // Round F4n finding 5, scope honesty: Connect checks the credential store only
+  // on the Password side. On the Key side the answer to ssh's question may meet a
+  // store that cannot keep it (Linux with no keyring). The record still reads
+  // password, because that is what let the machine in; nothing is kept, Add logs
+  // that, and the machine asks at each press (machinePasswordFor finds none).
+  it('where the credential store cannot keep the answer, the record still reads password, nothing is kept, Add logs it and the machine asks at each press', async () => {
+    const ssh = new FakeSsh(host())
+    const sign = signIn({ by: 'password' })
+    const lease = sign.lease
+    sign.lease = async (t, v, o) => { sign.held = SECRET; return lease(t, v, o) }
+    ssh.signIn = sign
+    const pw = passwords()
+    pw.store.available = () => false
+    pw.store.save = () => false
+    const store = memoryStore()
+    const m = machines(ssh, store, pw)
+    const a = await m.connect(REQ)
+    if (!a.ok || a.kind !== 'new') throw new Error(JSON.stringify(a))
+    expect((await m.add(a.ask.token)).ok).toBe(true)
+    const did = m.list()[0].did
+    expect(m.list()[0].signIn).toBe('password')
+    expect([...pw.kept]).toEqual([])
+    expect(m.machinePasswordFor(T)).toEqual({ missing: true })
+    expect(logs.some((l) => l.includes(`(${did.slice(0, 8)}): its password could not be kept in the credential store; its next sign-in asks for it`))).toBe(true)
+    expect(JSON.stringify(store.value)).not.toContain(SECRET)
+    expect(logs.join('\n')).not.toContain(SECRET)
+  })
+
   it('a key that let it in keeps no password, whatever was held', async () => {
     const ssh = new FakeSsh(host())
     const sign = signIn({ by: 'key' })
@@ -701,6 +729,27 @@ describe('hostKeyNotKnown: strict checking found no key for the machine (fix rou
     expect(hostKeyNotKnown(r('dev@node.lan: Permission denied (publickey,password).'))).toBe(false)
     expect(hostKeyNotKnown(r('Host key verification failed.\n', 1))).toBe(false)
     expect(hostKeyNotKnown(r('Host key verification failed.\n', null))).toBe(false)
+  })
+
+  // Round F4n finding 4: the other two ways OpenSSH refuses a revoked key, both
+  // ending in the same "Host key verification failed." (the strings are in
+  // ssh.exe: HOST_REVOKED's banner and its "is marked as revoked" line, and the
+  // RevokedHostKeys line). A revoked key is no key "not known yet".
+  it('is false for a key OpenSSH refuses as revoked: its own banner and "marked as revoked" line, the RevokedHostKeys line, each alone and together', () => {
+    const END = 'Host key verification failed.\r\n'
+    const BANNER = '@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\r\n@       WARNING: REVOKED HOST KEY DETECTED!               @\r\n@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\r\n'
+    const MARKED = 'The ED25519 host key for node.lan is marked as revoked.\r\n'
+    const BY_FILE = 'Host key ED25519 SHA256:abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG revoked by file /home/dev/.ssh/revoked_keys\r\n'
+    // OpenSSH's own HOST_REVOKED output, whole.
+    expect(hostKeyNotKnown(r(`${BANNER}${MARKED}This could mean that a stolen key is being used to\r\nimpersonate this host.\r\n${END}`))).toBe(false)
+    // Each of its lines alone, and the RevokedHostKeys line.
+    expect(hostKeyNotKnown(r(`${BANNER}${END}`))).toBe(false)
+    expect(hostKeyNotKnown(r(`${MARKED}${END}`))).toBe(false)
+    expect(hostKeyNotKnown(r(`${BY_FILE}${END}`))).toBe(false)
+    // The same, with a Unix line end.
+    expect(hostKeyNotKnown(r(`${MARKED.replace(/\r/g, '')}${END.replace(/\r/g, '')}`))).toBe(false)
+    // The words that mean "not known" still do, beside them: a key not known is not a revoked one.
+    expect(hostKeyNotKnown(r(`No ED25519 host key is known for node.lan and you have requested strict checking.\r\n${END}`))).toBe(true)
   })
 })
 
@@ -781,6 +830,25 @@ describe('Fill from config\'s saved password on a host key not known yet (fix ro
     expect(JSON.stringify(a)).toContain('host key')
     expect(sign.leases).toEqual([{ firstConnection: true, ownPassword: true }])
     expect(ssh.calls).toHaveLength(1)
+  })
+
+  // Round F4n finding 4: OpenSSH refuses a revoked key before any sign-in, in every
+  // StrictHostKeyChecking mode, so no password goes. Read as "not known yet" it
+  // cost a second ssh to the machine and a log line that was not true.
+  it.each([
+    ['its own banner and "marked as revoked" line', '@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\r\n@       WARNING: REVOKED HOST KEY DETECTED!               @\r\n@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\r\nThe ED25519 host key for node.lan is marked as revoked.\r\nThis could mean that a stolen key is being used to\r\nimpersonate this host.\r\nHost key verification failed.\r\n'],
+    ['the RevokedHostKeys line', 'Host key ED25519 SHA256:abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG revoked by file /home/dev/.ssh/revoked_keys\r\nHost key verification failed.\r\n'],
+  ])('a host key that is REVOKED (%s) is not asked again: the refusal stands, no second ssh, and no log line says it is not known yet', async (_why, stderr) => {
+    const ssh = new FakeSsh(strictHost(stderr, true))
+    const sign = ownSignIn()
+    ssh.signIn = sign
+    const a = await machines(ssh).connect({ ...REQ, signIn: 'password', fromConfig: 'cfg-pw' }, CONFIGS)
+    expect(a).toMatchObject({ ok: false })
+    expect(JSON.stringify(a)).toContain('host key')
+    expect(sign.leases).toEqual([{ firstConnection: true, ownPassword: true }])
+    expect(ssh.calls).toHaveLength(1)
+    expect(strictOf(ssh.calls[0])).toBe('StrictHostKeyChecking=yes')
+    expect(logs.some((l) => l.includes('host key is not known yet'))).toBe(false)
   })
 
   it('a password typed in the panel is no saved password: the first look is accept-new from the start, as before', async () => {
