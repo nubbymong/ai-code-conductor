@@ -246,6 +246,32 @@ describe('the card\'s pill: the grey dots while its session is not there yet', (
     expect(container.querySelector('[data-testid="card-link-dots"]')?.closest('[data-phase]')?.getAttribute('data-phase')).toBe('out')
   })
 
+  // Lane V1 review (NIT): the fade is for the first still mark after a link,
+  // not for every one a card that re-attached once ever draws.
+  it('only the first still mark after the link fades in; a later one (working back to idle) is drawn as a card that never re-attached draws it', () => {
+    draw({ link: 'attaching' })
+    draw({})
+    expect(pill().querySelector('.st-v.st-v-in')).not.toBeNull()
+    // The same mark stays on its fade while the card's time or state changes under it.
+    draw({ state: 'error' })
+    expect(pill().querySelector('.st-v.st-v-in')).not.toBeNull()
+    // Working replaces it, and idle comes back as a new mark: no fade.
+    draw({ state: 'working' })
+    expect(pill().querySelector('.st-v-in')).toBeNull()
+    draw({ state: 'idle' })
+    expect(pill().querySelector('.st-v')).not.toBeNull()
+    expect(pill().querySelector('.st-v-in')).toBeNull()
+    // A card whose link ended on a working state: its later idle is plain too.
+    draw({ link: 'restarting', state: 'working' })
+    draw({ state: 'working' })
+    draw({ state: 'idle' })
+    expect(pill().querySelector('.st-v-in')).toBeNull()
+    // And a second link fades its first mark in again.
+    draw({ link: 'attaching' })
+    draw({})
+    expect(pill().querySelector('.st-v.st-v-in')).not.toBeNull()
+  })
+
   it('styles.css: the fade back is one opacity ease, none with reduced motion; the dots take the idle grey', () => {
     expect(rule('.st-v-in')).toContain('animation: st-v-in var(--m) var(--m-ease)')
     expect(CSS).toMatch(/@keyframes st-v-in \{ from \{ opacity: 0; \} to \{ opacity: 1; \} \}/)

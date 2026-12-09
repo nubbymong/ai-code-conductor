@@ -441,10 +441,17 @@ export function CardStatePill({ conn, state, time, container, agent, link }: { c
   const at = linking || link === 'off' ? undefined : time
   const label = linking ? `${CARD_CONN_SAY[conn]}${conn === 'box' && container ? `: ${container}` : ''}, ${linkSay(link)}` : cardStateLabel(conn, shown, at, container)
   const still = !linking && shown !== 'working' && shown !== 'sleeping'
-  // A state back from the dots fades in (st-v-in): only after a link, so a
-  // card that never re-attached draws as it did.
-  const afterLink = useRef(false)
-  if (linking) afterLink.current = true
+  // The first still state back from the dots fades in (st-v-in). Only that
+  // one (lane V1 review, NIT): a mark that mounts later (working back to idle)
+  // draws as a card that never re-attached does. `wasLinking` carries the
+  // link's end to the render after it; the fade is kept while that mark stays
+  // mounted (its class must not change under a running fade) and let go when
+  // the mark leaves.
+  const wasLinking = useRef(false)
+  const fadeIn = useRef(false)
+  if (linking) { wasLinking.current = true; fadeIn.current = false }
+  else if (wasLinking.current) { wasLinking.current = false; fadeIn.current = still }
+  else if (!still) fadeIn.current = false
   return (
     <span className="st-pill" data-conn={conn} data-state={linking ? 'attaching' : shown} data-link={link} role="img" aria-label={label} title={label} data-testid="card-state-pill">
       <span className="st-conn" data-testid={CONN_TEST_ID[conn]}>
@@ -469,7 +476,7 @@ export function CardStatePill({ conn, state, time, container, agent, link }: { c
           </span>
         </FadeSlot>
         {still && (
-          <span className={afterLink.current ? 'st-v st-v-in' : 'st-v'} data-testid={STATE_TEST_ID[shown]}>
+          <span className={fadeIn.current ? 'st-v st-v-in' : 'st-v'} data-testid={STATE_TEST_ID[shown]}>
             <CardGlyph name={STATE_GLYPH[shown]} className="st-ico" />
             {at && <span className="st-t">{at}</span>}
           </span>
