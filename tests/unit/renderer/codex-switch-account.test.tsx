@@ -10,7 +10,7 @@
 // renderer asks for no carry. When it does not come along whole, the section
 // 5 fallback: the terminal says why and what the session did (the note's
 // words here; TerminalView writes it from the spawn's answer).
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
@@ -60,6 +60,8 @@ const { carryNote, terminalNoteLine } = await import('../../../src/renderer/util
 const { switchOrigin, noteSwitchOrigin, forgetSwitchOrigin } = await import('../../../src/renderer/utils/switchOrigin')
 const { useLaunchAckStore } = await import('../../../src/renderer/stores/launchAckStore')
 const { default: SessionContextMenu } = await import('../../../src/renderer/components/sidebar/SessionContextMenu')
+const { useSwitchDialogStore } = await import('../../../src/renderer/components/switch-account/SwitchAccountDialog')
+const { composeRendererProviders } = await import('../../../src/renderer/providers')
 const { snapshot, work, personal, local, old, parked, gone } = await import('./accounts-snapshot-harness')
 const { middleTruncateEmail } = await import('../../../src/shared/account-chip-color')
 
@@ -313,28 +315,40 @@ describe('the note a Switch account\'s respawn says', () => {
 describe('the sidebar\'s right-click Switch Account lists them too', () => {
   let container: HTMLDivElement
   let root: Root
+  // The app composes its providers at boot; the list asks the registry which
+  // provider's accounts are the registry's (this file's last block, so no
+  // case above runs with them composed).
+  beforeAll(() => { composeRendererProviders() })
   beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container) })
   afterEach(() => { act(() => { root.unmount() }); container.remove() })
 
-  it('shows the list for a Codex session and switches on a pick; greyed ones cannot be picked', () => {
+  // 2.1.3-beta.33 (planning #550, the approved mockup v3): the list opens with
+  // the menu and shows the accounts signed in on the tab's machine (the
+  // Accounts page's rule), the current one ticked; "Other accounts..." opens
+  // the dialog with every account, the greyed ones included.
+  it('shows the list for a Codex session and switches on a pick; greyed ones are not offered there, Other accounts opens the dialog', async () => {
     const onSwitch = vi.fn()
+    const onDismiss = vi.fn()
     const items = switchAccountItems(codexSession(), { profiles: [], aliases: {}, snapshot: snapshot() })
-    act(() => {
+    useSwitchDialogStore.getState().close()
+    await act(async () => {
       root.render(React.createElement(SessionContextMenu, {
         x: 0, y: 0, session: codexSession(), hasGroup: false,
-        onRename: () => {}, onRemoveFromGroup: () => {}, onClose: () => {}, onDismiss: () => {},
+        onRename: () => {}, onRemoveFromGroup: () => {}, onClose: () => {}, onDismiss,
         canSwitchAccount: true, switchItems: items, onSwitchAccount: onSwitch,
       }))
     })
-    const open = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Switch Account'))!
-    act(() => { open.click() })
-    const row = (label: string) => Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes(label))!
-    expect(row('Parked').disabled).toBe(true)
-    expect(row('Parked').textContent).toContain(`${MIDDOT} inactive`)
-    expect(row(accountDisplayName(snapshot(), local)).textContent).toContain(`${MIDDOT} confirm at launch`)
-    act(() => { row('Parked').click() })
+    const byTest = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+    expect(byTest('session-ctx-switch-list')?.getAttribute('data-open')).toBe('true')
+    expect(byTest(`session-ctx-switch-row-${work.id}`)?.getAttribute('aria-checked')).toBe('true')
+    expect(byTest(`session-ctx-switch-row-${parked.id}`)).toBeNull()
+    expect(byTest(`session-ctx-switch-row-${old.id}`)).toBeNull()
+    act(() => { byTest(`session-ctx-switch-row-${work.id}`)!.click() })
     expect(onSwitch).not.toHaveBeenCalled()
-    act(() => { row('Personal').click() })
+    act(() => { byTest(`session-ctx-switch-row-${personal.id}`)!.click() })
     expect(onSwitch).toHaveBeenCalledWith(personal.id)
+    act(() => { byTest('session-ctx-switch-other')!.click() })
+    expect(useSwitchDialogStore.getState().sessionId).toBe('sess-x')
+    useSwitchDialogStore.getState().close()
   })
 })
