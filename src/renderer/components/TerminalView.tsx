@@ -1805,7 +1805,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         setTimeout(() => term?.focus(), 0)
       })
 
-      // Debounced parsing of context/cost/attention from PTY output
+      // Debounced parsing of context/cost/attention from PTY output: a
+      // terminal tab's only (beta.33 lane S1; the data handler below says why).
       let contextBuffer = ''
       const CONTEXT_BUFFER_MAX = 2000
 
@@ -2138,8 +2139,17 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         }
 
         reportIntegrity()
-        pendingParseData += data
-        scheduleParse()
+        // beta.33 lane S1: only a terminal tab's output is read as text
+        // (scheduleParse). Each thing that parse sets is a terminal tab's
+        // alone: its cost, 5h and 7d figures (terminalTextIsStatusSource) and
+        // its attention dot's prompt timer. For an agent session it set
+        // nothing and armed no timer (an agent's status line and hooks carry
+        // those), so its output is not buffered and parsed any more.
+        // `shellOnly` is this mount's, as everywhere in this effect.
+        if (shellOnly) {
+          pendingParseData += data
+          scheduleParse()
+        }
       })
 
       // Whether THIS view will start the session's PTY, decided as it starts
