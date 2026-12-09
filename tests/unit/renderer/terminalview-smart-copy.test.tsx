@@ -12,6 +12,12 @@
  * right-click with a selection, and the menu's Copy. A tab that runs no CLI
  * (Terminal only) hands no row. "Copy as shown" (xterm's own text) is offered
  * only in a tab with a row, and copies exactly what the stand-in xterm holds.
+ *
+ * The menu is the real TerminalContextMenu, its props noted. A selection
+ * reaches it only by Shift+right-click (on macOS Shift+Ctrl+click too): a
+ * plain right-click on a selection copies it. So every menu test here makes
+ * its selection BEFORE the click, goes through the real contextmenu handler,
+ * and clicks the real menu's button, which a disabled item would not fire.
  */
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -34,6 +40,8 @@ const H = vi.hoisted(() => {
     host: HTMLElement | null = null
     screen: HTMLElement | null = null
     cleared = 0
+    /** Mousedowns xterm's own element heard. */
+    mouseDowns = 0
     buffer = {
       active: {
         type: 'normal',
@@ -58,6 +66,14 @@ const H = vi.hoisted(() => {
       screen.className = 'xterm-screen'
       screen.getBoundingClientRect = () => ({ ...SCREEN, right: SCREEN.left + SCREEN.width, bottom: SCREEN.top + SCREEN.height, x: SCREEN.left, y: SCREEN.top, toJSON() { return {} } }) as DOMRect
       xterm.appendChild(screen)
+      // xterm 6.0's selection on its element's mousedown, the LEFT button only
+      // (SelectionService.handleMouseDown): a plain one starts a new
+      // selection, dropping the old; a Shift one moves its end.
+      xterm.addEventListener('mousedown', (e: MouseEvent) => {
+        this.mouseDowns++
+        if (e.button !== 0) return
+        state.selection = e.shiftKey && state.selection ? 'MOVED' : ''
+      })
       el.appendChild(xterm)
       this.element = xterm
       this.screen = screen
@@ -150,9 +166,10 @@ vi.mock('../../../src/renderer/ptyTracker', () => ({
 vi.mock('../../../src/renderer/components/SshFlowOverlay', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/utils/resumePicker', () => ({ shouldUseResumePicker: () => false }))
 vi.mock('../../../src/renderer/utils/sessionLaunch', () => ({ shouldGateAccountChoice: () => false, formatSpawnError: () => '' }))
-vi.mock('../../../src/renderer/components/TerminalContextMenu', async () => {
+vi.mock('../../../src/renderer/components/TerminalContextMenu', async (importOriginal) => {
   const R = await import('react')
-  return { default: (props: unknown) => { H.seen.menu = props; return R.createElement('div', { 'data-testid': 'terminal-context-menu' }) } }
+  const real = await importOriginal<typeof import('../../../src/renderer/components/TerminalContextMenu')>()
+  return { default: (props: any) => { H.seen.menu = props; return R.createElement(real.default, props) } }
 })
 vi.mock('../../../src/renderer/stores/settingsStore', () => {
   const st = { settings: { terminal: {} } }
@@ -241,12 +258,39 @@ const mount = async (props: Record<string, unknown>) => {
   return term
 }
 
-/** A right-click on the output's first row (not the input area). */
-const rightClick = async (term: any) => {
+const ticks = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)) }
+
+/** A mousedown on the output's first row. */
+const mouseDown = async (term: any, init: MouseEventInit) => {
   await act(async () => {
-    term.screen.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 200, clientY: H.SCREEN.top + 10 }))
-    for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0))
+    term.screen.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: 200, clientY: H.SCREEN.top + 10, ...init }))
+    await ticks()
   })
+}
+
+/** A right-click on the output's first row (not the input area); `init` adds
+ *  the keys held. */
+const rightClick = async (term: any, init: MouseEventInit = {}) => {
+  await act(async () => {
+    term.screen.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 200, clientY: H.SCREEN.top + 10, ...init }))
+    await ticks()
+  })
+}
+
+/** The whole gesture as a browser sends it: its mousedown, then contextmenu. */
+const gesture = async (term: any, init: MouseEventInit) => {
+  await mouseDown(term, init)
+  await rightClick(term, init)
+}
+
+/** The open menu's item with this label, or null. */
+const menuItem = (label: string): HTMLButtonElement | null =>
+  Array.from(container.querySelectorAll('button')).find((b) => b.querySelector('span')?.textContent === label) ?? null
+const menuOpen = () => container.querySelector('[data-testid="terminal-ctx-repaint"]') !== null
+/** A real click on a menu item (a disabled one fires nothing). */
+const click = async (button: HTMLButtonElement | null) => {
+  expect(button).not.toBeNull()
+  await act(async () => { button!.click(); await ticks() })
 }
 
 beforeEach(() => {
@@ -292,46 +336,120 @@ describe('TerminalView: every copy path copies through smart copy with the tab\'
       expect(H.seen.keys.term.getSelection()).toBe(`smart[${row}]:SEL`)
     })
 
-    it(`${name}: a right-click with a selection`, async () => {
+    it(`${name}: a right-click with a selection copies it, and opens no menu`, async () => {
       const term = await mount(props)
       H.state.selection = 'SEL'
       await rightClick(term)
       expect(written).toEqual([`smart[${row}]:SEL`])
       expect(term.cleared).toBe(1)
+      expect(H.seen.menu).toBeNull()
+      expect(menuOpen()).toBe(false)
     })
 
-    it(`${name}: the menu's Copy and Copy one line`, async () => {
+    // Planning #563: Shift+right-click keeps a selection for the menu, the
+    // only way its copy items get one.
+    it(`${name}: Shift+right-click on a selection opens the menu with it kept: nothing copied, nothing cleared`, async () => {
       const term = await mount(props)
-      await rightClick(term)
-      expect(H.seen.menu).not.toBeNull()
       H.state.selection = 'SEL'
-      await act(async () => { await H.seen.menu.onCopy() })
+      await gesture(term, { button: 2, shiftKey: true })
+      expect(menuOpen()).toBe(true)
+      expect(H.seen.menu.hasSelection).toBe(true)
+      expect(written).toEqual([])
+      expect(term.cleared).toBe(0)
+      expect(H.state.selection).toBe('SEL')
+      expect(menuItem('Copy')?.disabled).toBe(false)
+      expect(menuItem('Copy one line')?.disabled).toBe(false)
+      if (row === 'none') expect(menuItem('Copy as shown')).toBeNull()
+      else expect(menuItem('Copy as shown')?.disabled).toBe(false)
+    })
+
+    it(`${name}: Shift+right-click on a selection, then the menu's Copy`, async () => {
+      const term = await mount(props)
+      H.state.selection = 'SEL'
+      await gesture(term, { button: 2, shiftKey: true })
+      await click(menuItem('Copy'))
       expect(written).toEqual([`smart[${row}]:SEL`])
-      // The menu again (nothing selected, so it opens), then a selection.
-      H.state.selection = ''
-      H.seen.menu = null
-      await rightClick(term)
-      expect(H.seen.menu).not.toBeNull()
+      expect(term.cleared).toBe(1)
+      expect(menuOpen()).toBe(false)
+    })
+
+    it(`${name}: Shift+right-click on a selection, then Copy one line`, async () => {
+      const term = await mount(props)
       H.state.selection = 'SEL'
-      await act(async () => { await H.seen.menu.onCopyOneLine() })
-      expect(written).toEqual([`smart[${row}]:SEL`, 'one-line:SEL'])
-      expect(term.cleared).toBeGreaterThanOrEqual(2)
+      await gesture(term, { button: 2, shiftKey: true })
+      await click(menuItem('Copy one line'))
+      expect(written).toEqual(['one-line:SEL'])
+      expect(term.cleared).toBe(1)
+      expect(menuOpen()).toBe(false)
     })
 
     // "Copy as shown": xterm's own text, only in a tab smart copy joins rows
     // in (a Terminal only tab already copies as shown).
-    it(`${name}: the menu's Copy as shown${row === 'none' ? ' is not offered' : ' copies xterm\'s own text'}`, async () => {
+    it(`${name}: Shift+right-click on a selection, then Copy as shown${row === 'none' ? ' (not offered)' : ': xterm\'s own text'}`, async () => {
       const term = await mount(props)
-      await rightClick(term)
-      expect(H.seen.menu).not.toBeNull()
+      H.state.selection = 'SEL'
+      await gesture(term, { button: 2, shiftKey: true })
+      expect(menuOpen()).toBe(true)
       if (row === 'none') {
         expect(H.seen.menu.onCopyAsShown).toBeUndefined()
+        expect(menuItem('Copy as shown')).toBeNull()
         return
       }
-      H.state.selection = 'SEL'
-      await act(async () => { await H.seen.menu.onCopyAsShown() })
+      await click(menuItem('Copy as shown'))
       expect(written).toEqual(['SEL'])
       expect(term.cleared).toBe(1)
+      expect(menuOpen()).toBe(false)
     })
   }
+})
+
+describe('macOS: Ctrl+click is the right-click, and its left mousedown is kept from xterm on a selection (#563)', () => {
+  const w = window as unknown as { electronPlatform?: string }
+  let was: string | undefined
+  beforeEach(() => { was = w.electronPlatform; w.electronPlatform = 'darwin' })
+  afterEach(() => { if (was === undefined) delete w.electronPlatform; else w.electronPlatform = was })
+
+  it('Shift+Ctrl+click on a selection opens the menu with it kept, and Copy as shown copies it', async () => {
+    const term = await mount({ provider: DEFAULT_PROVIDER_ID })
+    H.state.selection = 'SEL'
+    await gesture(term, { button: 0, ctrlKey: true, shiftKey: true })
+    // xterm never heard the mousedown, so it moved no end of the selection.
+    expect(term.mouseDowns).toBe(0)
+    expect(H.state.selection).toBe('SEL')
+    expect(H.seen.menu.hasSelection).toBe(true)
+    expect(written).toEqual([])
+    await click(menuItem('Copy as shown'))
+    expect(written).toEqual(['SEL'])
+  })
+
+  it('a plain Ctrl+click on a selection copies it, as a right-click does, and opens no menu', async () => {
+    const term = await mount({ provider: DEFAULT_PROVIDER_ID })
+    H.state.selection = 'SEL'
+    await gesture(term, { button: 0, ctrlKey: true })
+    expect(term.mouseDowns).toBe(0)
+    expect(written).toEqual(['smart[claude-code]:SEL'])
+    expect(menuOpen()).toBe(false)
+  })
+
+  it('a Ctrl+click with nothing selected, a plain click and a right button still reach xterm', async () => {
+    const term = await mount({ provider: DEFAULT_PROVIDER_ID })
+    await mouseDown(term, { button: 0, ctrlKey: true })
+    expect(term.mouseDowns).toBe(1)
+    H.state.selection = 'SEL'
+    await mouseDown(term, { button: 2 })
+    expect(term.mouseDowns).toBe(2)
+    expect(H.state.selection).toBe('SEL')
+    // A plain click is xterm's: it drops the selection, as it does.
+    await mouseDown(term, { button: 0 })
+    expect(term.mouseDowns).toBe(3)
+    expect(H.state.selection).toBe('')
+  })
+
+  it('on Windows, Ctrl + a left mousedown on a selection is xterm\'s: no context-menu gesture there', async () => {
+    w.electronPlatform = 'win32'
+    const term = await mount({ provider: DEFAULT_PROVIDER_ID })
+    H.state.selection = 'SEL'
+    await mouseDown(term, { button: 0, ctrlKey: true })
+    expect(term.mouseDowns).toBe(1)
+  })
 })

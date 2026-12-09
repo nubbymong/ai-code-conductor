@@ -3,6 +3,7 @@ import {
   isControlReportOnly,
   decideContextMenuAction,
   resolveContextMenuIntent,
+  mouseDownKeepsSelection,
   isMouseTracking,
   isInputBorderRow,
   isClickOnInputArea,
@@ -76,6 +77,22 @@ describe('decideContextMenuAction', () => {
     // Nothing in CCC handles OSC 52, so that premise was false — the menu
     // gives an explicit Paste one click away instead.
     expect(decide({ classicMode: false })).toBe('menu')
+  })
+
+  // Planning #563: Shift held asks for the menu. A selection is kept for its
+  // Copy, Copy one line and Copy as shown (before, a selection always copied
+  // and the menu only ever opened with nothing selected); with nothing
+  // selected Shift never blind-pastes.
+  it('Shift held (menuKey) opens the menu in every mode, a selection included', () => {
+    for (const hasSelection of [true, false]) {
+      for (const classicMode of [true, false]) {
+        for (const mouseTracking of [true, false]) {
+          expect(decide({ hasSelection, classicMode, mouseTracking, menuKey: true })).toBe('menu')
+        }
+      }
+    }
+    expect(decide({ hasSelection: true, menuKey: false })).toBe('copy')
+    expect(decide({ menuKey: false })).toBe('paste')
   })
 })
 
@@ -231,11 +248,54 @@ describe('resolveContextMenuIntent (the term.modes and buffer wiring)', () => {
     expect(resolveContextMenuIntent(fakeTerm({ selection: 'x' }), true, null).action).toBe('copy')
   })
 
+  it('hands the menu key on: Shift on a selection opens the menu, and on the input area it is the menu, not a paste (#563)', () => {
+    expect(resolveContextMenuIntent(fakeTerm({ selection: 'x' }), true, 0, true).action).toBe('menu')
+    expect(resolveContextMenuIntent(fakeTerm({ selection: 'x' }), true, 0, false).action).toBe('copy')
+    expect(resolveContextMenuIntent(fakeTerm(), true, CURSOR, true).action).toBe('menu')
+    expect(resolveContextMenuIntent(fakeTerm(), true, CURSOR, false).action).toBe('paste')
+    expect(resolveContextMenuIntent(fakeTerm(), true, CURSOR).action).toBe('paste')
+  })
+
   it('treats absent term.modes as no tracking / no bracketed paste (no throw)', () => {
     const r = resolveContextMenuIntent(fakeTerm({ noModes: true }), true, CURSOR)
     expect(r.action).toBe('paste')
     expect(r.mouseTracking).toBe(false)
     expect(r.bracketedPaste).toBe(false)
+  })
+})
+
+describe('mouseDownKeepsSelection (macOS Ctrl+click on a selection, kept from xterm; #563)', () => {
+  // The Ctrl+click's mousedown is the LEFT button's; xterm 6.0's selection
+  // would drop the selection on it (with Shift, move its end) before the
+  // contextmenu could copy it or keep it for the menu.
+  const sel = (text: string) => ({ getSelection: () => text })
+
+  it('keeps a macOS Ctrl+click on a selection from xterm, Shift or not', () => {
+    expect(mouseDownKeepsSelection({ button: 0, ctrlKey: true }, sel('x'), 'darwin')).toBe(true)
+    expect(mouseDownKeepsSelection({ button: 0, ctrlKey: true, shiftKey: true } as { button: number; ctrlKey: boolean }, sel('x'), 'darwin')).toBe(true)
+  })
+
+  it('leaves every other mousedown to xterm', () => {
+    // Nothing selected: nothing to keep.
+    expect(mouseDownKeepsSelection({ button: 0, ctrlKey: true }, sel(''), 'darwin')).toBe(false)
+    // Ctrl + the left button is no context-menu gesture off macOS.
+    expect(mouseDownKeepsSelection({ button: 0, ctrlKey: true }, sel('x'), 'win32')).toBe(false)
+    expect(mouseDownKeepsSelection({ button: 0, ctrlKey: true }, sel('x'), 'linux')).toBe(false)
+    // A plain left click (a drag, Shift+click to extend) is xterm's.
+    expect(mouseDownKeepsSelection({ button: 0, ctrlKey: false }, sel('x'), 'darwin')).toBe(false)
+    // The right button: xterm already leaves a selection alone on it.
+    expect(mouseDownKeepsSelection({ button: 2, ctrlKey: false }, sel('x'), 'darwin')).toBe(false)
+    expect(mouseDownKeepsSelection({ button: 2, ctrlKey: true }, sel('x'), 'darwin')).toBe(false)
+  })
+
+  it('reads the selection only for the gesture, so a drag reads none', () => {
+    let reads = 0
+    const term = { getSelection: () => { reads++; return 'x' } }
+    mouseDownKeepsSelection({ button: 0, ctrlKey: false }, term, 'darwin')
+    mouseDownKeepsSelection({ button: 0, ctrlKey: true }, term, 'win32')
+    expect(reads).toBe(0)
+    mouseDownKeepsSelection({ button: 0, ctrlKey: true }, term, 'darwin')
+    expect(reads).toBe(1)
   })
 })
 

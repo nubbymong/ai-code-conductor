@@ -9,7 +9,9 @@ import { isContextMenuGesture } from '../lib/pointer'
 // copy/paste is disabled (the old code blind-pasted on a false copy-on-select
 // premise), or when a blind classic paste would submit multi-line clipboard at
 // a raw prompt. Copy/Paste here are explicit clicks, so nothing reaches the
-// PTY unasked.
+// PTY unasked. Shift+right-click (on macOS Shift+Ctrl+click too) opens it
+// with a selection kept, the only way its copy items get one (planning #563);
+// a plain right-click on a selection copies it.
 interface Props {
   x: number
   y: number
