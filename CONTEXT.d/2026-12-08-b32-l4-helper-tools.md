@@ -119,7 +119,8 @@ New commits on top of the first round; one more dispatch of the Helper jobs on t
   for the program to end is in polls too: a probe within its time, 0.25 s and two polls
   (0.27 s), the mode within `MODE_LIMIT` and that, 8.27 s, about 8.3 s. That bound is of the
   programs the mode starts; its file checks (stat of each `PATH` entry and of the home
-  folder, Docker's config and context reads) have no time limit, so a hard-mounted home that
+  folder, Docker's config and context reads, and the first 4096 bytes of a found `docker`
+  on Linux) have no time limit, so a hard-mounted home that
   stops answering can hold the mode past it, and the reader (lane L5) sets its timeout with
   margin. Protocol section, module doc and the function docs agree.
 - This fragment (NITs): F9 and F10 below are from the first round's final run, and the Podman
@@ -189,9 +190,12 @@ the slow starts below as out of time.
   reads as a program, not as the wrapper script, so it is still taken for Docker. The
   podman-docker package's script, which Rocky, RHEL and Fedora install, is the case fixed.
 - The `--remote=false` flag and the wrapper check were proven on this PC only by pins on the
-  code's and the protocol's words; the Rust tests, and the flag on the runners' Podman
-  (ubuntu-latest x86-64 and ubuntu-24.04-arm), are first proven by the Helper jobs on the
-  tip.
+  code's and the protocol's words. CI run 48077318343 (workflow_dispatch on the lane's tip
+  833d4b79b, all six Helper jobs green) proved the rest: on ubuntu-latest x86-64 and
+  ubuntu-24.04-arm the unit tests of both passed, the runner's own `podman --remote=false`
+  listed with exit 0 (41 ms and 30 ms), and the wrapper test told the podman-docker
+  package's script from another script, text, a program and none. (2.1.3-beta.32 lane L10:
+  this bullet said "are first proven by the Helper jobs on the tip"; it now names the run.)
 - CI's Windows runner signs in as an administrator, so the Hyper-V count without elevation
   is still to be read on the owner's PC after the update (F9).
 - The helper threat-model line for the mode (plan section 8) is not in this lane's files.

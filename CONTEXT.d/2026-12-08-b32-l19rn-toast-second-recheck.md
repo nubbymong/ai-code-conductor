@@ -50,7 +50,9 @@ each; the close button not shown on its focus ring, 1 red; the shell, the close 
 mark without its class, 1, 1 and 2 red; the label, the title, the role or the description
 gone, 1 red each. The spec's pin is red without the record's rule: run 48140387347 received
 "session ended" there. Typecheck, the WP1 gate and the guards are green. The spec runs in one
-dispatch on this round's tip (windows_tests and snap_e2e).
+dispatch on this round's tip (windows_tests and snap_e2e). (2.1.3-beta.32 lane L10: that
+dispatch is run 48149043319 on d9a82a821, green at attempt 1; its Snap e2e (windows-2025) job
+ran tests/e2e/tab-toast.spec.ts, 5 passed.)
 
 ### ADR-009 notes for #320
 
