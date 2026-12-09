@@ -17,6 +17,9 @@ import { CanvasDecisionTabMark } from './CanvasDecisionNotices'
 import { injectAttentionStyles } from '../utils/injectAttentionStyles'
 import { claudeTabArgMarks, extraArgsMark, extraArgsTitleLines, type ExtraArgsMarks } from '../../shared/extra-args-marks'
 import { isClaudeCodeTab } from '../hooks/useSwitchAccount'
+import { isAsleep, useSleepStore } from '../stores/sleepStore'
+import { CARD_STATE_SAY, CardGlyph, rgbChannels, type CardGlyphName, type CardState } from './sidebar/Badges'
+import { cardStateOf } from './sidebar/cardState'
 
 /** The session's display name: user-assigned work name, else the config label. */
 function displayNameOf(s: { customName?: string; label: string }): string {
@@ -152,15 +155,96 @@ function TabNeedsYouMark({ sessionId, on, open, color }: { sessionId: string; on
  */
 function TabGlyph({ kind, color }: { kind?: 'ask'; color: string }) {
   if (kind === 'ask') {
-    return <BrandMark className="w-[13px] h-[13px] shrink-0 relative z-10" />
+    return <BrandMark className="tab-ask" />
   }
   return (
     <span
-      className="w-1.5 h-1.5 rounded-full shrink-0 relative z-10"
+      className="tab-dot"
       style={{ backgroundColor: color }}
       aria-hidden
     />
   )
+}
+
+/** planning #567 (mockup v7): a tab whose session carries an alert (an
+ *  error, a lost connection, the Watchdog retrying or giving up) wears its
+ *  mark at its right end, red or lime, the card's own mark for it. It steps
+ *  left for the close button (styles.css .tab-al). */
+const TAB_ALERT_GLYPH: Readonly<Partial<Record<CardState, CardGlyphName>>> = { error: 'alert', disconnected: 'off', retry: 'hg', gaveup: 'gaveup' }
+function TabAlertMark({ state }: { state: CardState }) {
+  const glyph = TAB_ALERT_GLYPH[state]
+  if (!glyph) return null
+  const say = CARD_STATE_SAY[state].charAt(0).toUpperCase() + CARD_STATE_SAY[state].slice(1)
+  return (
+    <span className="tab-al" role="img" aria-label={say} title={say} data-testid="tab-alert-mark" data-state={state}>
+      <CardGlyph name={glyph} />
+    </span>
+  )
+}
+
+/**
+ * planning #567 (mockup v7 .over, its overflow() and overRowHtml()): the tabs
+ * that do not fit. The strip scrolls (the wheel, the keys, or the list below)
+ * and fades at the end that has more behind it; one button at its end counts
+ * the tabs out of sight and lists them. Its count carries the worst of what
+ * is out of sight, as that state's own mark and colour: an error, gave up or
+ * a lost connection, then needs you, then a Watchdog retry. So nothing that
+ * wants the user is ever out of sight.
+ */
+const OVER_RANK: readonly CardState[] = ['error', 'gaveup', 'disconnected', 'waiting', 'retry']
+const OVER_GLYPH: Readonly<Partial<Record<CardState, CardGlyphName>>> = { waiting: 'need', error: 'alert', gaveup: 'gaveup', disconnected: 'off', retry: 'hg' }
+/** The worst state among the tabs out of sight, as the count shows it. */
+export function overWorst(states: readonly (CardState | undefined)[]): CardState | undefined {
+  return OVER_RANK.find((s) => states.includes(s))
+}
+
+/** What the list of tabs out of sight says of one tab. */
+interface TabInfo { key: string; name: string; state?: CardState; color?: string; page?: ViewType; ask?: boolean }
+
+/** A tab a tab's edge may stand past the strip's and still count as seen
+ *  (mockup v7 overflow(): 10px). */
+const OVER_SLACK = 10
+/** How far in from the strip's edge a tab is brought into view. */
+const REVEAL_PAD = 16
+
+/** The tabs of `row` out of sight, by key, and which ends have more behind
+ *  them. Pure of React, so a test can lay the strip out. */
+export function measureTabRow(row: HTMLElement): { hidden: string[]; left: boolean; right: boolean } {
+  const max = row.scrollWidth - row.clientWidth
+  if (!(max > 1)) return { hidden: [], left: false, right: false }
+  const b = row.getBoundingClientRect()
+  const hidden: string[] = []
+  for (const t of Array.from(row.children) as HTMLElement[]) {
+    const key = t.dataset.tabKey
+    if (!key) continue
+    const r = t.getBoundingClientRect()
+    if (r.right > b.right + OVER_SLACK || r.left < b.left - OVER_SLACK) hidden.push(key)
+  }
+  return { hidden, left: row.scrollLeft > 1, right: row.scrollLeft < max - 1 }
+}
+
+/** Brings the tab `el` into the strip's view, a little in from its edge. */
+function revealTab(row: HTMLElement, el: HTMLElement): void {
+  const left = el.offsetLeft
+  const right = left + el.offsetWidth
+  let to: number | undefined
+  if (left < row.scrollLeft + REVEAL_PAD) to = left - REVEAL_PAD
+  else if (right > row.scrollLeft + row.clientWidth - REVEAL_PAD) to = right - row.clientWidth + REVEAL_PAD
+  if (to === undefined) return
+  const still = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const left2 = Math.max(0, to)
+  if (typeof row.scrollTo === 'function') row.scrollTo({ left: left2, behavior: still ? 'auto' : 'smooth' })
+  else row.scrollLeft = left2
+}
+
+/** The mark a row of the list wears for its tab's state: the needs-you dot,
+ *  or its alert's mark, as the tab wears it. */
+function OverRowMark({ state }: { state?: CardState }) {
+  if (state === 'waiting') return <span className="tab-over-need" role="img" aria-label={TOAST_WORDS.needsYou} title={TOAST_WORDS.needsYou} data-testid="tab-over-need" />
+  const glyph = state ? TAB_ALERT_GLYPH[state] : undefined
+  if (!state || !glyph) return null
+  const say = CARD_STATE_SAY[state].charAt(0).toUpperCase() + CARD_STATE_SAY[state].slice(1)
+  return <span className="tab-over-al" data-state={state} role="img" aria-label={say} title={say} data-testid="tab-over-alert"><CardGlyph name={glyph} /></span>
 }
 
 /**
@@ -216,8 +300,7 @@ function TabLabelEditor({
         doneRef.current = true
         onCommit((e.currentTarget as HTMLInputElement).value)
       }}
-      className="relative z-10 min-w-0 max-w-[120px] bg-transparent outline-none border-b border-current text-inherit"
-      style={{ font: 'inherit' }}
+      className="tab-edit"
       aria-label="Session name"
     />
   )
@@ -244,17 +327,83 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
   const renameSession = useSessionStore((s) => s.renameSession)
   // Each tab's notice that waits for an answer (its needs-you mark).
   const heldNotices = usePasteHintStore((s) => s.held)
+  // Asleep, for a tab's name (a sleeping tab steps back as its card does).
+  const silentSince = useSleepStore((s) => s.silentSince)
+  const dismissedAt = useSleepStore((s) => s.attentionDismissedAt)
+  useSleepStore((s) => s.graceTick)
   const theme = useResolvedTheme()
   const headerType = useRegionTypography('header')
 
   // Right-click context menu (screen-positioned, one at a time).
   const [menu, setMenu] = React.useState<{ id: string; x: number; y: number } | null>(null)
-  useMenuOccludesNativePanes(menu !== null)
+  // planning #567 (mockup v7 .over): the tabs out of sight, the ends of the
+  // strip with more behind them, and the list of them, open or not.
+  const rowRef = React.useRef<HTMLDivElement>(null)
+  const overRef = React.useRef<HTMLButtonElement>(null)
+  const overMenuRef = React.useRef<HTMLDivElement>(null)
+  const [hiddenKeys, setHiddenKeys] = React.useState<readonly string[]>([])
+  const [fade, setFade] = React.useState<{ left: boolean; right: boolean }>({ left: false, right: false })
+  const [overAt, setOverAt] = React.useState<{ top: number; right: number } | null>(null)
+  useMenuOccludesNativePanes(menu !== null || overAt !== null)
 
   // Inject styles on first render
   React.useEffect(() => {
     injectAttentionStyles()
   }, [])
+
+  const measure = React.useCallback(() => {
+    const row = rowRef.current
+    if (!row) return
+    const m = measureTabRow(row)
+    setHiddenKeys((prev) => (prev.length === m.hidden.length && prev.every((k, i) => k === m.hidden[i]) ? prev : m.hidden))
+    setFade((prev) => (prev.left === m.left && prev.right === m.right ? prev : { left: m.left, right: m.right }))
+  }, [])
+  // After every render (a tab came, went or was renamed): a measure that
+  // finds no change sets nothing, so this cannot loop.
+  React.useLayoutEffect(() => { measure() })
+  // And whenever the strip changes size or scrolls, once a frame.
+  React.useEffect(() => {
+    const row = rowRef.current
+    if (!row) return
+    let frame = 0
+    const soon = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; measure() }) }
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(soon)
+    ro?.observe(row)
+    row.addEventListener('scroll', soon, { passive: true })
+    window.addEventListener('resize', soon)
+    return () => { ro?.disconnect(); row.removeEventListener('scroll', soon); window.removeEventListener('resize', soon); if (frame) cancelAnimationFrame(frame) }
+  }, [measure, sessions.length === 0 && openPageTabs.length === 0])
+
+  // The open tab is always in view: brought in when it changes, or when the
+  // list of tabs out of sight opens one.
+  const openKey = activeView === 'sessions' ? (activeSessionId ?? null) : `page:${activeView}`
+  React.useEffect(() => {
+    const row = rowRef.current
+    if (!row || !openKey) return
+    const el = (Array.from(row.children) as HTMLElement[]).find((t) => t.dataset.tabKey === openKey)
+    if (el) { revealTab(row, el); measure() }
+  }, [openKey, sessions.length, openPageTabs.length, measure])
+
+  // The list of tabs out of sight: closed by a press outside it, Esc, a
+  // resize or the window losing focus; Esc gives the keys back to its button.
+  React.useEffect(() => {
+    if (!overAt) return
+    const close = () => setOverAt(null)
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOverAt(null); overRef.current?.focus() } }
+    window.addEventListener('mousedown', close)
+    window.addEventListener('resize', close)
+    window.addEventListener('blur', close)
+    window.addEventListener('keydown', onKey)
+    overMenuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
+    return () => {
+      window.removeEventListener('mousedown', close)
+      window.removeEventListener('resize', close)
+      window.removeEventListener('blur', close)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [overAt])
+  // Nothing left out of sight: the list has nothing to say.
+  React.useEffect(() => { if (hiddenKeys.length === 0) setOverAt(null) }, [hiddenKeys.length])
 
   // Dismiss the context menu on any outside interaction / Esc.
   React.useEffect(() => {
@@ -280,9 +429,30 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
     requestCloseSession(id)
   }
 
-  return (
-    <div className="flex items-center shrink-0" style={{ background: 'var(--surface-panel)', borderBottom: '1px solid var(--border-subtle)', ...headerType }}>
-      <div className="flex items-center overflow-x-auto flex-1 min-w-0">
+  // What the list of tabs out of sight says of each tab (filled as each tab
+  // is drawn below).
+  const infos: TabInfo[] = []
+  const overOpen = overAt !== null
+  const toggleOver = () => {
+    if (overOpen) { setOverAt(null); return }
+    const r = overRef.current?.getBoundingClientRect()
+    if (r) setOverAt({ top: r.bottom + 4, right: Math.max(6, window.innerWidth - r.right) })
+  }
+
+  const strip = (
+      <div
+        ref={rowRef}
+        className="tab-row"
+        data-fade-left={fade.left ? '' : undefined}
+        data-fade-right={fade.right ? '' : undefined}
+        // A plain wheel turns the strip: it has nothing to scroll up or down.
+        onWheel={(e) => {
+          const row = rowRef.current
+          if (!row || row.scrollWidth - row.clientWidth <= 1 || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return
+          row.scrollLeft += e.deltaY
+        }}
+        data-testid="tab-row"
+      >
       {sessions.map((session) => {
         const needsAttention = session.needsAttention && !(activeSessionId === session.id && activeView === 'sessions')
         const isActive = activeSessionId === session.id && activeView === 'sessions'
@@ -297,25 +467,39 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
         const argMarks = isClaudeCodeTab(session) ? claudeTabArgMarks(session, window.electronPlatform) : null
         const tabTitle = [name, originLine, ...extraArgsTitleLines(argMarks)].join('\n')
         const needsYou = needsYouOn(heldNotices[session.id], tabRunStamp(session))
+        // planning #567 (mockup v7): the tab says what its card says, by the
+        // same rule, worst first: an alert, ended, needs you, asleep. An alert
+        // or an ended process outranks needs you here as on the card, so the
+        // needs-you mark is drawn only while it is the tab's state.
+        const asks = needsAttention || needsYou
+        const asleep = !session.shellOnly && isAsleep({ silentSince: silentSince[session.id], dismissedAt: dismissedAt[session.id], needsAttention: asks || session.needsAttention === true, now: Date.now() })
+        const state: CardState = cardStateOf(session, { needsAttention: asks, working: false, asleep })
+        const askOn = state === 'waiting'
+        // The Ask Conductor session is the app answering, not a project: its
+        // tab takes the accent, as a page tab does (mockup v7 [data-ask]).
+        const ask = session.kind === 'ask'
+        infos.push({ key: session.id, name, state, color, ask })
 
         return (
-          // Wrapper div carries `group` so hover-reveal on close button works.
-          // The close button is a SIBLING of the tab button -- not a descendant --
-          // so there are no nested interactive elements (invalid HTML).
+          // The shell carries the tab's look (styles.css .tab). The close
+          // button is a SIBLING of the tab button -- not a descendant -- so
+          // there are no nested interactive elements (invalid HTML).
           // `session-tab-shell`: the needs-you mark gives the close button its
           // place under the pointer and on its focus ring (styles.css).
           <div
             key={session.id}
-            className="session-tab-shell group relative inline-flex items-center mt-1 mx-0.5 shrink-0"
+            className="session-tab-shell tab"
+            data-tab-key={session.id}
+            data-open={isActive ? 'true' : undefined}
+            data-state={state}
+            data-ask={ask ? '' : undefined}
+            style={ask ? undefined : ({ ['--sc' as string]: rgbChannels(color) } as React.CSSProperties)}
           >
             {isRenaming ? (
               // While renaming, the tab is a plain container (NOT a <button>) so
               // the <input> isn't nested in interactive content (invalid HTML +
               // flaky focus in Chromium).
-              <div
-                className="relative flex items-center gap-2 pl-4 pr-7 py-1.5 text-xs rounded-t-lg overflow-hidden text-text"
-                style={{ backgroundColor: color + '20' }}
-              >
+              <div className="tab-main">
                 <TabGlyph kind={session.kind} color={color} />
                 <TabLabelEditor
                   initial={name}
@@ -334,45 +518,34 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
                   setMenu({ id: session.id, x: e.clientX, y: e.clientY })
                 }}
                 aria-label={name}
-                aria-describedby={needsYou ? needsYouMarkId(session.id) : undefined}
+                aria-current={isActive ? 'true' : undefined}
+                aria-describedby={askOn ? needsYouMarkId(session.id) : undefined}
                 title={tabTitle}
-                // An attention tab has the identity colour pulsing under its
-                // label, so the label is the primary text colour, not the muted
-                // one (token-contrast.test.ts holds the pair to 4.5:1).
                 data-attention={needsAttention ? 'true' : undefined}
-                className={`relative flex items-center gap-2 pl-4 pr-7 py-1.5 text-xs rounded-t-lg transition-all duration-150 overflow-hidden focus-ring ${
-                  isActive || needsAttention
-                    ? 'text-text'
-                    : 'text-overlay1 hover:text-text'
-                }`}
-                style={{
-                  backgroundColor: isActive ? color + '20' : undefined,
-                }}
-                onMouseEnter={(e) => { if (!isActive) (e.currentTarget as HTMLElement).style.backgroundColor = color + '12' }}
-                onMouseLeave={(e) => { if (!isActive) (e.currentTarget as HTMLElement).style.backgroundColor = '' }}
+                className="tab-main focus-ring"
               >
-                {/* Attention pulse background */}
-                {needsAttention && (
-                  <div
-                    className="absolute inset-0 attention-pulse-bg"
-                    style={{ backgroundColor: color }}
-                  />
-                )}
-                {/* Identity dot -- resolves to the same tint as the active
-                    background. The Ask session wears the app monogram here. */}
+                {/* Its dot is its light: dim while the tab is off, bright
+                    while it is open. The Ask session wears the app monogram. */}
                 <TabGlyph kind={session.kind} color={color} />
-                <span className="truncate max-w-[120px] relative z-10">{name}</span>
-                <ExtraArgsTabMark marks={argMarks} />
-                <TabCanvasQueueMark sessionId={session.id} />
-                {/* 2.1.3-beta.31 (planning #536, RC2): a canvas decision that
-                    has not reached this session's agent. */}
-                <CanvasDecisionTabMark sessionId={session.id} />
-                <TabNeedsYouMark sessionId={session.id} on={needsYou} open={isActive} color={color} />
+                <span className="tab-tx">
+                  <span className="tab-nm">{name}</span>
+                  <span className="tab-mk">
+                    <ExtraArgsTabMark marks={argMarks} />
+                    <TabCanvasQueueMark sessionId={session.id} />
+                    {/* 2.1.3-beta.31 (planning #536, RC2): a canvas decision that
+                        has not reached this session's agent. */}
+                    <CanvasDecisionTabMark sessionId={session.id} />
+                  </span>
+                </span>
+                <TabAlertMark state={state} />
+                {/* Needs you: the session asks (needsAttention), or a notice
+                    in its toast waits for an answer (lane L19). */}
+                <TabNeedsYouMark sessionId={session.id} on={askOn} open={isActive} color={color} />
               </button>
             )}
-            {/* Close button is a sibling of the tab button, absolutely positioned
-                at the right edge of the wrapper. stopPropagation prevents the
-                underlying tab button's click from firing. */}
+            {/* Close button is a sibling of the tab button, at the tab's
+                right end. stopPropagation prevents the underlying tab
+                button's click from firing. */}
             <button
               type="button"
               onClick={(e) => {
@@ -384,23 +557,24 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
               // Shown under the pointer and on its own focus ring (the
               // keyboard reaches it), where the needs-you mark gives it its
               // place (the approved mockup's .tab-x:focus-visible).
-              className="session-tab-close absolute right-1 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-red transition-opacity cursor-pointer z-20 focus-ring rounded"
+              className="session-tab-close tab-x"
             >
-              &times;
+              <CardGlyph name="x" />
             </button>
           </div>
         )
       })}
       {/* Page tabs — the nav-rail pages (Tokenomics, Logs, Feature Guide, …)
-          opened as tabs. They sit after the session tabs in open order, use the
-          app accent rather than a per-session identity colour, and carry the
-          same close affordance. */}
+          opened as tabs. They sit after the session tabs in open order, take
+          the app accent rather than a per-session identity colour, and carry
+          the same close affordance. */}
       {openPageTabs.map((v) => {
         const meta = PAGE_TAB_META[v]
         if (!meta) return null
         const isActive = activeView === v
+        infos.push({ key: `page:${v}`, name: meta.label, page: v })
         return (
-          <div key={`page:${v}`} className="group relative inline-flex items-center mt-1 mx-0.5 shrink-0">
+          <div key={`page:${v}`} className="tab" data-tab-key={`page:${v}`} data-page={v} data-open={isActive ? 'true' : undefined}>
             <button
               data-testid="page-tab"
               data-page={v}
@@ -408,27 +582,97 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
               aria-label={meta.label}
               aria-current={isActive ? 'page' : undefined}
               title={meta.label}
-              className={`relative flex items-center gap-2 pl-3 pr-7 py-1.5 text-xs rounded-t-lg transition-all duration-150 overflow-hidden focus-ring ${isActive ? 'text-text' : 'text-overlay1 hover:text-text'}`}
-              style={{ backgroundColor: isActive ? 'color-mix(in srgb, var(--accent) 16%, transparent)' : undefined }}
-              onMouseEnter={(e) => { if (!isActive) (e.currentTarget as HTMLElement).style.backgroundColor = 'color-mix(in srgb, var(--accent) 9%, transparent)' }}
-              onMouseLeave={(e) => { if (!isActive) (e.currentTarget as HTMLElement).style.backgroundColor = '' }}
+              className="tab-main focus-ring"
             >
-              <span className="shrink-0 relative z-10 flex items-center" style={{ color: isActive ? 'var(--accent)' : 'var(--text-muted)' }}>{meta.icon}</span>
-              <span className="truncate max-w-[140px] relative z-10">{meta.label}</span>
+              <span className="tab-ico">{meta.icon}</span>
+              <span className="tab-tx"><span className="tab-nm">{meta.label}</span></span>
             </button>
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); onClosePage(v) }}
               aria-label={`Close ${meta.label}`}
               title={`Close ${meta.label}`}
-              className="absolute right-1 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 hover:text-red transition-opacity cursor-pointer z-20 focus-ring rounded"
+              className="tab-x"
             >
-              &times;
+              <CardGlyph name="x" />
             </button>
           </div>
         )
       })}
       </div>
+  )
+  const shown = hiddenKeys.map((k) => infos.find((i) => i.key === k)).filter((i): i is TabInfo => i !== undefined)
+  const worst = overWorst(shown.map((i) => i.state))
+  const overSay = 'More tabs' + (worst ? `, ${CARD_STATE_SAY[worst]}` : '')
+  const overGlyph = worst ? OVER_GLYPH[worst] : undefined
+
+  return (
+    <div className="tab-strip" style={headerType}>
+      {strip}
+      {/* planning #567 (mockup v7 .over): the tabs out of sight, counted; the
+          count carries the worst of them, and lists them. Gone while every
+          tab is in view. */}
+      <button
+        ref={overRef}
+        type="button"
+        className="tab-over"
+        data-off={shown.length === 0 && !overOpen ? '' : undefined}
+        data-attention={worst === 'waiting' ? 'true' : undefined}
+        data-alert={worst && worst !== 'waiting' ? worst : undefined}
+        aria-haspopup="menu"
+        aria-expanded={overOpen}
+        aria-label={overSay}
+        title={overSay}
+        tabIndex={shown.length === 0 ? -1 : undefined}
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={toggleOver}
+        data-testid="tab-over"
+      >
+        <span className={worst === 'waiting' ? 'tab-over-n tab-toast-beat' : 'tab-over-n'} data-testid="tab-over-count">
+          {overGlyph && <CardGlyph name={overGlyph} className="tab-over-i" />}
+          {shown.length}
+        </span>
+        <svg className="tab-over-ch" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </button>
+      {overAt && (
+        <div
+          ref={overMenuRef}
+          className="tab-over-menu"
+          role="menu"
+          aria-label="More tabs"
+          style={{ top: overAt.top, right: overAt.right }}
+          onMouseDown={(e) => e.stopPropagation()}
+          onKeyDown={(e) => {
+            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+            e.preventDefault()
+            const items = Array.from(overMenuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])
+            const at = items.indexOf(document.activeElement as HTMLElement)
+            items[(at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus()
+          }}
+          data-testid="tab-over-menu"
+        >
+          {shown.map((i) => (
+            <button
+              key={i.key}
+              type="button"
+              role="menuitem"
+              className="tab-over-mi"
+              data-state={i.state}
+              style={i.color && !i.ask ? ({ ['--sc' as string]: rgbChannels(i.color) } as React.CSSProperties) : undefined}
+              onClick={() => {
+                setOverAt(null)
+                if (i.page) onActivatePage(i.page)
+                else onActivateSession(i.key)
+              }}
+              data-testid="tab-over-item"
+            >
+              {i.page ? <span className="tab-ico">{PAGE_TAB_META[i.page]?.icon}</span> : <span className="tab-dot" aria-hidden />}
+              <span className="tab-over-nm">{i.name}</span>
+              <OverRowMark state={i.state} />
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Right-click context menu. Fixed-positioned at the cursor; dismissed via
           the window listeners above (mousedown/Esc/resize/blur). */}

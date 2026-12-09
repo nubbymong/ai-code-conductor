@@ -123,17 +123,49 @@
   --status-danger: #f08a8a;
   --status-info: #5b9df0;
 
-  /* Effort ramp (R2 smooth heat green->yellow->red). Used by EffortPill on
-     session cards via var(--effort-<level>). Not status colours -> distinct tokens. */
-  --effort-low: #a6e3a1;
-  --effort-medium: #cfe2a8;
-  --effort-high: #f9e2af;
-  --effort-xhigh: #f7c5ad;
-  --effort-max: #f5a8aa;
-  --effort-ultracode: #f38ba8;
+  /* Effort, by level (planning #567, the approved card mockup v7): the
+     harness pill's last word, in its level's colour so it reads apart from
+     the model. Quiet levels are grey, then teal, then blue; everything above
+     high is one hot pink, told apart by form (max in capitals, ultracode and
+     ultra with a spark). None is amber, red, green or the purple of sleep. */
+  --effort-none: #919ba9;
+  --effort-minimal: #9ca6b5;
+  --effort-low: #a9b4c3;
+  --effort-medium: #5fc7be;
+  --effort-high: #74b2f5;
+  --effort-xhigh: #ee8fdc;
+  --effort-max: #ff7fc2;
+  --effort-ultracode: #ff7fc2;
+  --effort-ultra: #ff7fc2;
+
+  /* The sidebar's cards, tabs and pills (planning #567, mockup v7). Needs
+     you: the mark's fill, the ink on it, and the amber that comes in from a
+     card's right edge. Asleep, and the app putting something right by itself
+     (a Watchdog retry). A harness the app has no colour for, the ink of a
+     logo on a colour, what a pill's tint is laid on, and how far a card that
+     is off steps back, by colour and never by opacity. */
+  --need-fill: #ecc14e;
+  --need-ink: #0a0e13;
+  --amber-rgb: 236 193 78;
+  --accent-rgb: 63 190 203;
+  --state-sleep: #b997f5;
+  --state-retry: #cbdc5a;
+  --h-other: #a8b2c0;
+  --ink-on-h: #0a0e13;
+  --chip: transparent;
+  --shade: 0 0 0;
+  --shade-k: 1;
+  --k-off-muted: 92%;
+  --k-off-name: 80%;
+  --k-ink-dim: 12%;
+  --k-model-dim: 34%;
+  --k-logo-dim: 18%;
+  --k-effort-dim: 12%;
+  --k-pill-end: 84%;
+  --k-tone-ink: 100%;
 
   /* Fast Mode bolt -- warm orange, echoes the CLI's fast-mode glyph colour.
-     Only shown on a LIVE statusline fast_mode:true (see FastBolt / SessionRow). */
+     Only shown on a LIVE statusline fast_mode:true (the harness pill: Badges.tsx HarnessPill). */
   --fast-mode: #f5a35a;
 
   --chart-opus: #b8714a;
@@ -269,13 +301,40 @@
   --status-danger: #8a2a20;
   --status-info: #1b4a95;
 
-  /* Effort ramp — darkened for contrast as text on the light background. */
-  --effort-low: #40a02b;
-  --effort-medium: #8f9724;
-  --effort-high: #df8e1d;
-  --effort-xhigh: #e46426;
-  --effort-max: #d6392f;
-  --effort-ultracode: #d20f39;
+  /* Effort, by level: the light values of the same ramp (mockup v7). */
+  --effort-none: #48535f;
+  --effort-minimal: #3f4a58;
+  --effort-low: #36414f;
+  --effort-medium: #0c5551;
+  --effort-high: #17448c;
+  --effort-xhigh: #7a2876;
+  --effort-max: #8f1a5e;
+  --effort-ultracode: #8f1a5e;
+  --effort-ultra: #8f1a5e;
+
+  /* The sidebar's cards, tabs and pills: the light values (mockup v7). */
+  --need-fill: #96600a;
+  --need-ink: #fff8e6;
+  --amber-rgb: 201 138 18;
+  --accent-rgb: 21 128 141;
+  --state-sleep: #5a3aa6;
+  --state-retry: #4f5c08;
+  --h-other: #4e5865;
+  --ink-on-h: #f6f8fb;
+  --chip: #eff2f7;
+  --shade: 40 54 74;
+  --shade-k: .38;
+  --k-off-muted: 100%;
+  --k-off-name: 92%;
+  --k-ink-dim: 0%;
+  --k-model-dim: 20%;
+  /* A logo steps back less on the light pill, so the terminal's sky keeps 3:1. */
+  --k-logo-dim: 10%;
+  --k-effort-dim: 0%;
+  --k-pill-end: 70%;
+  /* A title-bar cap's word in its tone: on the light theme's pale tint the
+     peach of a partial outage needs a step toward the text to read. */
+  --k-tone-ink: 72%;
 
   /* Fast Mode bolt -- darkened for contrast as a glyph on the light background. */
   --fast-mode: #c2570f;
@@ -458,39 +517,514 @@ input[type="range"] {
 .rail-active {
   box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 43%, transparent);
 }
-/* Session card (V2 Phase 3): two-line dense card. Selection, health, and focus
-   are three independent channels (spec section 3.2/6):
-     - selection (isActive)  -> identity rail + tint + identity border + elevation
-                                 + bold name + chip (driven by inline styles, since
-                                 the identity hue is per-session, not a token)
-     - health (dot/pill)     -> never recolours rail/tint/name
-     - keyboard focus        -> quiet teal DASHED ring, distinct from selection */
+/* ====================================================================
+   The sidebar's session card, its two pills, the tab headers and the title
+   bar's pills (planning #567; 2.1.3-beta.32 lane L16), as the approved
+   "Sidebar session cards" mockup v7 draws them: v6, approved with note a7
+   (canvas 6c79d992240ffd63898464e0, review R6), with the Services R1 harness
+   pill (one flat dark pill, its logo in the harness colour) and both a3
+   rules (no labels above the lists; group names at 10 px / 16 px).
+   Motion: every change here is a transition of 150 to 300 ms on one curve,
+   and reduced motion takes them to nothing. Needs you is the one thing that
+   beats, by the app's asking signals (.attention-pulse-bg, .tab-toast-beat:
+   three beats, then still; lib/windowMotion.ts).
+   ==================================================================== */
+/* A light coming on is one eased number, so each of these is registered. */
+@property --lamp { syntax: '<number>'; inherits: true; initial-value: 0; }
+@property --stir { syntax: '<number>'; inherits: true; initial-value: 0; }
+@property --cut { syntax: '<length>'; inherits: true; initial-value: -12px; }
+@property --quiet { syntax: '<number>'; inherits: true; initial-value: 0; }
+:root {
+  /* A change of state: colour, width, a cross-fade. A light coming on. */
+  --m: 220ms;
+  --m-light: 300ms;
+  --m-rest: 120ms;
+  --m-ease: cubic-bezier(0.2, 0, 0, 1);
+  --ctl-h: 28px;
+  --ctl-r: 8px;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --m: 0ms; --m-light: 0ms; --m-rest: 0ms; }
+}
+/* Made from the tokens, again wherever a theme is set, so each takes that
+   theme's own values. */
+:root, [data-theme] {
+  /* The card with its lamp off, under the pointer, its line, its name. */
+  --card-surface: color-mix(in srgb, var(--surface-raised) 45%, var(--surface-panel));
+  --card-surface-hover: color-mix(in srgb, var(--surface-raised) 74%, var(--surface-panel));
+  --card-line: color-mix(in srgb, var(--border-strong) 72%, var(--surface-panel));
+  --card-name: color-mix(in srgb, var(--text-primary) 58%, var(--text-secondary));
+  /* A card that is off: a lower surface, a fainter outline, dim ink. Every
+     ink here still clears 4.5:1 on that surface (token-contrast.test.ts). */
+  --off-surface: color-mix(in srgb, var(--surface-raised) 16%, var(--surface-panel));
+  --off-line: color-mix(in srgb, var(--border-strong) 34%, var(--surface-panel));
+  --off-name: color-mix(in srgb, var(--text-secondary) var(--k-off-name), var(--surface-panel));
+  --off-muted: color-mix(in srgb, var(--text-muted) var(--k-off-muted), var(--surface-panel));
+  /* Off, but it needs you or carries an alert: its name stays up. */
+  --alert-name: color-mix(in srgb, var(--text-primary) 80%, var(--text-secondary));
+  /* The small print of the selected card, over its own light. */
+  --lit-ink: color-mix(in srgb, var(--text-primary) 30%, var(--text-secondary));
+  /* The harness pill: the card's own surface, a shade lower. */
+  --pill-dark: color-mix(in srgb, var(--surface-sunken) var(--k-pill-end), transparent);
+  --idle-ink: color-mix(in srgb, var(--text-secondary) 60%, var(--text-muted));
+  --ctl-line: var(--card-line);
+  /* The strip the tabs are set into, a tab at rest and under the pointer,
+     its line, and the selected tab's surface. */
+  --strip-surface: color-mix(in srgb, var(--surface-chrome) 52%, var(--surface-panel));
+  --tab-surface: color-mix(in srgb, var(--surface-raised) 30%, var(--surface-panel));
+  --tab-surface-hover: color-mix(in srgb, var(--surface-raised) 64%, var(--surface-panel));
+  --tab-line: color-mix(in srgb, var(--border-strong) 52%, var(--surface-panel));
+  --hd-surface: color-mix(in srgb, var(--surface-raised) 36%, var(--surface-panel));
+}
+
+/* ---------- the card ---------- */
+/* A card is on or off. Off (every card but the selected one): its colour's
+   thin line at low strength on its left edge, a lower surface, a fainter
+   outline, dimmer ink and weaker pills, all by colour and none by opacity.
+   Selected: its colour switched on from its left edge. A card that needs
+   you or carries an alert is not dimmed with the rest. --sc is the session's
+   own colour as channels, set on the card. */
 .session-card {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  column-gap: 9px;
-  row-gap: 2px;
+  --sc: 154 140 240;
+  --lamp: 0; --stir: 0; --quiet: 1;
+  --a-on: .2; --l-off: .34;
+  --a: calc(var(--lamp) * var(--a-on));
+  --l: calc(var(--l-off) + max(var(--lamp), var(--stir)) * (1 - var(--l-off)));
+  --name: var(--off-name);
+  --ink-2: var(--off-muted);
+  container: card / inline-size;
+  position: relative;
+  isolation: isolate;
+  display: block;
   padding: 7px 10px;
   border-radius: 9px;
-  border: 1px solid transparent;
+  border: 1px solid var(--off-line);
+  background-color: var(--off-surface);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.016), 0 5px 10px -9px rgb(var(--shade) / calc(.5 * var(--shade-k))), -9px 0 20px -13px rgb(var(--sc) / 0);
+  cursor: pointer;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  transition: background-color var(--m-light) var(--m-ease), border-color var(--m-light) var(--m-ease), box-shadow var(--m-light) var(--m-ease), outline-color var(--m) var(--m-ease), --lamp var(--m-light) var(--m-ease), --stir var(--m) var(--m-ease), --quiet var(--m-light) var(--m-ease);
 }
-.session-card .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* P3.16a (U4): an attention card has the session's identity colour pulsing
-   under its text, so its muted text (the model line and context %, the account
-   line, the #N ordinal) uses the secondary text colour: --text-muted clears
-   4.5:1 on the bare panel but not on the tinted one in every identity colour.
-   Set on those text elements only, so the context meter's fill (.meter-neutral)
-   keeps its colour. Held by token-contrast.test.ts. */
-.session-card[data-attention="true"] :is(.meta, .session-ordinal) { --text-muted: var(--text-secondary); }
-.session-card .meta {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 10px;
-  color: var(--text-muted);
+/* The light: the line, and the card's own colour spreading in from it. Its
+   bright core is on the line and has fallen away before the text starts. */
+.session-card::before {
+  content: ''; position: absolute; inset: 0; z-index: 0; border-radius: 8px; pointer-events: none;
+  background:
+    linear-gradient(90deg, rgb(var(--sc) / var(--l)) 0, rgb(var(--sc) / var(--l)) 2.5px, transparent 3.5px),
+    linear-gradient(90deg, rgb(var(--sc) / calc(var(--a) * 2.4)) 0, rgb(var(--sc) / calc(var(--a) * 1.5)) 4px, rgb(var(--sc) / var(--a)) 9px, rgb(var(--sc) / calc(var(--a) * .6)) 34%, transparent 82%);
 }
-.card-focus {
-  outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent);
-  outline-offset: 3px;
+/* The lit edge: the outline takes the colour on its left and lets it go. */
+.session-card::after {
+  content: ''; position: absolute; inset: -1px; z-index: 0; padding: 1px; border-radius: inherit; pointer-events: none; opacity: var(--lamp);
+  background: linear-gradient(90deg, rgb(var(--sc) / .95) 0%, rgb(var(--sc) / .42) 28%, rgb(var(--sc) / .1) 62%, transparent 92%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+/* Off, but it needs you or carries an alert: its line, its name and its
+   small print stay up (the secondary ink holds 4.5:1 over the amber). */
+.session-card:is([data-attention="true"], [data-alert="true"]) { --l-off: .55; --name: var(--alert-name); --ink-2: var(--text-secondary); --quiet: .5; }
+.session-card:hover:not([aria-current="true"]) { background-color: var(--card-surface-hover); --name: var(--text-primary); --ink-2: var(--text-secondary); --quiet: .35; --stir: .6; }
+/* One of several picked with Ctrl or Shift: between off and selected. */
+.session-card[data-picked="true"] { background-color: color-mix(in srgb, var(--text-primary) 7%, var(--off-surface)); border-color: var(--card-line); --name: var(--text-primary); --ink-2: var(--text-secondary); --quiet: .35; --l-off: .75; }
+.session-card[aria-current="true"] {
+  --lamp: 1; --quiet: 0; --name: var(--text-primary); --ink-2: var(--lit-ink);
+  background-color: var(--surface-raised); border-color: var(--border-strong);
+  box-shadow: var(--highlight-inset), 0 8px 16px -8px rgb(var(--shade) / calc(.7 * var(--shade-k))), -9px 0 20px -13px rgb(var(--sc) / .75);
+}
+[data-theme="light"] .session-card { box-shadow: inset 0 1px 0 rgba(255,255,255,.4), 0 4px 9px -8px rgb(var(--shade) / .3), -9px 0 20px -13px rgb(var(--sc) / 0); }
+[data-theme="light"] .session-card[aria-current="true"] { box-shadow: var(--highlight-inset), 0 7px 14px -9px rgb(var(--shade) / .4), -9px 0 20px -13px rgb(var(--sc) / .55); }
+/* The keys: the list's ring walks from card to card. */
+.card-focus { outline-color: var(--accent); }
+/* Forced colours paint every outline in the system's own colour, a
+   transparent one too: only the card the ring is on keeps its outline
+   (mockup v7; review finding 7). */
+@media (forced-colors: active) {
+  .session-card { outline-style: none; }
+  .session-card.card-focus { outline-style: solid; }
+}
+.session-card :is(.meta, .session-ordinal) { color: var(--ink-2); transition: color var(--m) var(--m-ease); }
+.session-card .meta { font-family: 'JetBrains Mono', monospace; font-size: 10px; line-height: 14px; }
+.cd-rows { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 6px; align-items: center; grid-template-areas: "top top" "mach mach" "bar bar" "acct model"; }
+.session-card[data-kind="shell"] .cd-rows { grid-template-areas: "top top" "mach model"; }
+/* Needs you: amber from the card's right edge, on a layer of its own. A
+   lobe, not a band: gone before the card's centre and before its top and
+   bottom, so three cards in a row are three lights. Its strength is the
+   app's one needs-you tint (.attention-pulse-bg): three pulses, then rest. */
+.cd-need {
+  position: absolute; inset: 0; z-index: 0; border-radius: 8px; pointer-events: none;
+  background: radial-gradient(ellipse 46% 62% at 100% 50%, rgb(var(--amber-rgb)) 0%, rgb(var(--amber-rgb) / .42) 48%, transparent 100%);
+}
+.cd-top { grid-area: top; display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 20px; }
+.cd-nm { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; overflow: hidden; }
+.cd-name { min-width: 0; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--name); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color var(--m) var(--m-ease); }
+.session-card[aria-current="true"] .cd-name { font-weight: 700; }
+.session-card .session-ordinal { flex: none; font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; }
+/* A mark beside a name: it loads a channel, or a start left saved
+   arguments out. Always at full strength, never dimmed with the card. */
+.cd-mk { flex: none; display: inline-flex; align-items: center; }
+.cd-mk svg { display: block; width: 11px; height: 11px; }
+.cd-edit { flex: 1; min-width: 0; height: 20px; padding: 0 5px; border: 1px solid color-mix(in srgb, var(--accent) 70%, var(--border-strong)); border-radius: 5px; outline: 0; background: var(--surface-sunken); font: inherit; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--text-primary); }
+.session-card[data-renaming] { cursor: default; }
+.cd-drop { position: absolute; z-index: 2; left: 6px; right: 6px; height: 2px; border-radius: 2px; background: var(--accent); pointer-events: none; }
+.cd-mach { grid-area: mach; justify-self: start; display: inline-flex; align-items: center; min-width: 0; max-width: 100%; margin-top: 1px; overflow: hidden; white-space: nowrap; }
+.cd-mach-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.session-card[data-kind="shell"] .cd-mach { margin-top: 5px; }
+.cd-bar { grid-area: bar; display: flex; align-items: center; gap: 8px; height: 10px; margin-top: 5px; }
+.cd-track { flex: 1; min-width: 0; height: 4px; border-radius: 999px; overflow: hidden; background: var(--surface-sunken); }
+.cd-track > .meter-fill { display: block; }
+.session-card .cd-pct { flex: none; min-width: 4ch; line-height: 10px; text-align: right; font-variant-numeric: tabular-nums; }
+.cd-acct { grid-area: acct; display: flex; align-items: center; gap: 5px; min-width: 0; margin-top: 5px; }
+.cd-acct-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; }
+.cd-acct-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cd-model { grid-area: model; justify-self: end; display: inline-flex; align-items: center; min-width: 0; margin-top: 5px; }
+/* The bar and the account's dot are marks beside a number and a name that
+   say the same, so they may step back by a fade; nothing that is read does. */
+.session-card :is(.cd-track, .cd-acct-dot) { opacity: calc(1 - var(--quiet) * .3); transition: opacity var(--m-light) var(--m-ease); }
+.session-card .cd-track:has(.meter-danger) { opacity: calc(1 - var(--quiet) * .1); }
+.session-card[aria-current="true"][data-asleep="true"] :is(.cd-track, .cd-acct-dot) { opacity: .72; }
+/* Only as the card narrows does it give up a row: the account goes, and the
+   machine sits beside the harness pill; then the SSH word goes. */
+@container card (width < 176px) {
+  .cd-acct { display: none; }
+  .cd-rows { grid-template-areas: "top top" "bar bar" "mach model"; }
+  .cd-mach { margin-top: 5px; }
+}
+@container card (width < 166px) {
+  .st-pill:not([data-conn="local"]) .st-word { max-width: 0; margin-left: -3px; opacity: 0; }
+}
+
+/* ---------- top right: one pill: where it runs, and its state ---------- */
+/* One capsule, round at both far ends, cut by a hairline. The state is a
+   mark and no word, and the connection mark takes the state's colour with
+   it: green while it works, purple asleep, amber when it needs you, red on
+   an error, lime while the Watchdog retries, grey when idle. No two states
+   share a mark, so none is told by colour alone. On a card that is off the
+   tint is weaker and the ink a shade lower. */
+.st-pill {
+  --tone: var(--idle-ink);
+  --ink: color-mix(in srgb, var(--tone) calc(100% - var(--quiet) * var(--k-ink-dim)), var(--surface-panel));
+  flex: none; display: inline-flex; align-items: stretch; gap: 1px; height: 18px; border-radius: 999px; overflow: hidden;
+  font-size: 10px; line-height: 1; font-weight: 600; letter-spacing: .01em; white-space: nowrap; color: var(--ink);
+}
+.st-pill:is([data-state="error"], [data-state="gaveup"], [data-state="disconnected"]) { --tone: var(--status-danger); }
+.st-pill[data-state="retry"] { --tone: var(--state-retry); }
+.st-pill[data-state="working"] { --tone: var(--status-success); }
+.st-pill[data-state="sleeping"] { --tone: var(--state-sleep); }
+.st-pill[data-state="waiting"] { --tone: var(--status-warning); }
+.st-conn { display: inline-flex; align-items: center; gap: 3px; padding: 0 5px 0 7px; font-size: 8.5px; font-weight: 700; letter-spacing: .06em; color: var(--ink); background-color: color-mix(in srgb, var(--tone) calc(12% - var(--quiet) * 5%), var(--chip)); transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
+.st-pill[data-conn="box"] .st-conn { padding: 0 6px 0 7px; }
+.st-ico-here { flex: none; display: block; width: 10px; height: 10px; }
+.st-ico-link { flex: none; display: block; width: 9px; height: 9px; }
+.st-word { display: block; overflow: hidden; max-width: 24px; line-height: 14px; transition: max-width var(--m-light) var(--m-ease), margin-left var(--m-light) var(--m-ease), opacity var(--m-light) var(--m-ease); }
+.st-mark { position: relative; display: inline-flex; align-items: stretch; overflow: hidden; color: var(--ink); background-color: color-mix(in srgb, var(--tone) calc(18% - var(--quiet) * 7%), var(--chip)); font-variant-numeric: tabular-nums; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
+.st-mark > .fade-slot { align-items: stretch; }
+.st-v { display: inline-flex; align-items: center; gap: 4px; height: 100%; padding: 0 8px 0 6px; }
+.st-ico { flex: none; display: block; width: 10px; height: 10px; }
+.st-ico-play { width: 8px; height: 10px; }
+/* Needs you: the one solid mark. It beats three times (.tab-toast-beat). */
+.st-pill[data-state="waiting"] .st-mark { color: var(--need-ink); background-color: var(--need-fill); }
+
+/* ---------- bottom right: one pill: the harness's logo, the model, the effort ---------- */
+/* One flat dark capsule with nothing inside it: no parts, no hairlines. The
+   logo wears the harness's colour (Claude peach, Codex mauve, a terminal
+   sky, any other its own grey); the model is neutral text; the effort is in
+   its level's colour. It is never wider than the room the card leaves it
+   (--hp-room), and gives up the effort, then the rest of the model, then the
+   model, each by an eased width, until it is the logo alone. */
+.hp {
+  --h: var(--h-other);
+  flex: none; display: inline-flex; align-items: center; height: 18px; max-width: var(--hp-room, 62cqw); padding: 0 8px 0 6px; border-radius: 999px; overflow: hidden;
+  font-size: 10px; line-height: 18px; font-weight: 600; letter-spacing: .01em; white-space: nowrap;
+  color: color-mix(in srgb, var(--text-primary) calc(90% - var(--quiet) * var(--k-model-dim)), var(--text-secondary));
+  background: var(--pill-dark);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 7%, transparent);
+  transition: padding var(--m-light) var(--m-ease), color var(--m) var(--m-ease);
+}
+[data-theme="light"] .hp { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 10%, transparent); }
+[data-harness="claude"] { --h: var(--color-peach); }
+[data-harness="codex"] { --h: var(--color-mauve); }
+[data-harness="shell"] { --h: var(--color-sky); }
+.hp-logo { flex: none; display: inline-flex; color: color-mix(in oklab, var(--h) calc(100% - var(--quiet) * var(--k-logo-dim)), var(--surface-sunken)); }
+.hp-logo svg { display: block; width: 10px; height: 10px; }
+.hp-model { display: grid; grid-template-columns: 1fr; min-width: 0; margin-left: 6px; transition: grid-template-columns var(--m-light) var(--m-ease), margin-left var(--m-light) var(--m-ease), opacity var(--m-light) var(--m-ease); }
+.hp-in { display: flex; align-items: center; min-width: 0; overflow: hidden; }
+.hp-short { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hp-short:only-child, .hp[data-fit="m1"] .hp-short { flex: 0 1 auto; min-width: 0; }
+.hp-tail, .hp-eg { display: grid; grid-template-columns: 1fr; min-width: 0; transition: grid-template-columns var(--m-light) var(--m-ease), opacity var(--m-light) var(--m-ease); }
+.hp-tail > span, .hp-ew { min-width: 0; overflow: hidden; white-space: pre; }
+.hp-tail > span { text-overflow: ellipsis; }
+.hp-effort { --e: var(--effort-low); flex: none; display: flex; align-items: center; min-width: 0; margin-left: 5px; color: color-mix(in srgb, var(--e) calc(100% - var(--quiet) * var(--k-effort-dim)), var(--surface-panel)); transition: margin-left var(--m-light) var(--m-ease), color var(--m) var(--m-ease); }
+.hp-effort[data-level="none"] { --e: var(--effort-none); }
+.hp-effort[data-level="minimal"] { --e: var(--effort-minimal); }
+.hp-effort[data-level="medium"] { --e: var(--effort-medium); }
+.hp-effort[data-level="high"] { --e: var(--effort-high); }
+.hp-effort[data-level="xhigh"] { --e: var(--effort-xhigh); }
+.hp-effort[data-level="max"] { --e: var(--effort-max); }
+.hp-effort[data-level="ultracode"] { --e: var(--effort-ultracode); }
+.hp-effort[data-level="ultra"] { --e: var(--effort-ultra); }
+/* Above high the levels share one colour and differ by form. */
+.hp-effort[data-level="max"] .hp-ew { text-transform: uppercase; font-weight: 800; letter-spacing: .05em; }
+.hp-spark { display: inline-block; width: 8px; height: 8px; margin-right: 3px; vertical-align: -.5px; }
+.hp-fast { flex: none; display: block; width: 10px; height: 10px; margin-right: 3px; color: var(--fast-mode); transition: margin-right var(--m-light) var(--m-ease); }
+.hp-fast svg { display: block; width: 10px; height: 10px; }
+.hp:is([data-fit="e0"], [data-fit="m1"], [data-fit="logo"], [data-bare]) .hp-eg { grid-template-columns: 0fr; opacity: 0; }
+.hp:is([data-fit="e0"], [data-fit="m1"], [data-fit="logo"], [data-bare]) .hp-effort { margin-left: 0; }
+.hp:is([data-fit="e0"], [data-fit="m1"], [data-fit="logo"], [data-bare]) .hp-fast { margin-right: 0; }
+.hp:is([data-fit="e0"], [data-fit="m1"], [data-fit="logo"]) .hp-effort:has(.hp-fast) { margin-left: 5px; }
+.hp:is([data-fit="m1"], [data-fit="logo"], [data-bare]) .hp-tail { grid-template-columns: 0fr; opacity: 0; }
+.hp:is([data-fit="logo"], [data-bare]) .hp-model { grid-template-columns: 0fr; margin-left: 0; opacity: 0; }
+.hp:is([data-fit="logo"], [data-bare]) { padding: 0 5px; }
+.hp:is([data-fit="logo"], [data-bare])[data-fast] { padding: 0 6px 0 5px; }
+/* The first measure of a card is not a change: it is drawn as it fits. */
+.hp[data-snap], .hp[data-snap] * { transition: none !important; }
+@media (prefers-contrast: more) {
+  .session-card { --a-on: .34; --l-off: .9; --off-name: var(--text-primary); --off-muted: var(--text-secondary); }
+  .session-card:not([aria-current="true"]) { --quiet: .15; }
+  .session-card[aria-current="true"] { --ink-2: var(--text-primary); }
+  .hp { box-shadow: inset 0 0 0 1px var(--border-strong); }
+}
+
+/* ---------- the tab headers (TabBar.tsx) ---------- */
+/* Each tab is a low raised surface with a soft top edge, set into the strip:
+   its dot and its name, and the marks beside the name. The open tab is lit
+   in its own colour and opens onto the row under it. A tab that needs you
+   wears the amber mark at its right end and its own colour breathing (lane
+   L19's mark, TabNeedsYouMark). A tab with an alert wears its mark there. A
+   page tab has no colour of its own: it takes the accent. */
+.tab-strip { position: relative; z-index: 2; flex: none; display: flex; align-items: flex-end; height: 38px; padding: 0 8px 0 5px; background: var(--strip-surface); box-shadow: inset 0 1px 0 rgba(0,0,0,.3), inset 0 -1px 0 var(--border-subtle); user-select: none; }
+/* The tabs that do not fit (mockup v7 .tabs and .over): the strip scrolls,
+   by a plain wheel too, and has no bar; it fades at an end with more behind
+   it (TabBar.tsx measureTabRow), and the button at its end counts and lists
+   what is out of sight. The open tab is always brought into view. */
+@property --fl { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --fr { syntax: '<length>'; inherits: false; initial-value: 0px; }
+.tab-row {
+  position: relative; flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: flex-end; gap: 3px; padding: 0 3px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--fl), #000 calc(100% - var(--fr)), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 var(--fl), #000 calc(100% - var(--fr)), transparent);
+  transition: --fl var(--m) var(--m-ease), --fr var(--m) var(--m-ease);
+}
+.tab-row::-webkit-scrollbar { display: none; }
+.tab-row[data-fade-left] { --fl: 28px; }
+.tab-row[data-fade-right] { --fr: 28px; }
+.tab {
+  --sc: 154 140 240;
+  --lamp: 0; --a-on: .2; --l-off: .7;
+  --a: calc(var(--lamp) * var(--a-on));
+  --l: calc(var(--l-off) + var(--lamp) * (1 - var(--l-off)));
+  --name: var(--card-name);
+  position: relative; isolation: isolate; flex: 0 1 auto; display: flex; min-width: 112px; max-width: 208px; height: 31px;
+  border: 1px solid var(--tab-line); border-bottom: 0; border-radius: 8px 8px 0 0; background-color: var(--tab-surface);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.05), inset 0 -1px 0 var(--border-subtle), inset 0 -9px 9px -9px rgb(var(--shade) / calc(.55 * var(--shade-k))), 0 -3px 12px -7px rgb(var(--sc) / 0);
+  transition: background-color var(--m-light) var(--m-ease), border-color var(--m-light) var(--m-ease), box-shadow var(--m-light) var(--m-ease), --lamp var(--m-light) var(--m-ease), --cut var(--m) var(--m-ease);
+}
+.tab:is([data-page], [data-ask]) { --sc: var(--accent-rgb); }
+/* Its light: from its dot, across the tab. */
+.tab::before {
+  content: ''; position: absolute; inset: 0; z-index: 0; border-radius: 7px 7px 0 0; pointer-events: none;
+  background:
+    radial-gradient(ellipse 80% 210% at 15px 60%, rgb(var(--sc) / var(--a)) 0%, rgb(var(--sc) / calc(var(--a) * .45)) 52%, transparent 100%),
+    linear-gradient(180deg, rgb(var(--sc) / calc(var(--a) * .5)), rgb(var(--sc) / calc(var(--a) * .2)));
+}
+.tab:hover { --name: var(--text-primary); background-color: var(--tab-surface-hover); }
+.tab:hover:not([data-open="true"], [data-state="waiting"]) { --lamp: .24; }
+.tab[data-open="true"] {
+  --lamp: 1; --name: var(--text-primary); background-color: var(--hd-surface);
+  border-color: color-mix(in srgb, rgb(var(--sc)) 36%, var(--border-strong));
+  box-shadow: inset 0 1px 0 rgb(var(--sc) / .6), inset 0 -1px 0 transparent, inset 0 -9px 9px -9px transparent, 0 -3px 12px -7px rgb(var(--sc) / .65);
+}
+/* A tab with something to say keeps its name up; one asleep or ended steps back. */
+.tab:is([data-state="waiting"], [data-state="error"], [data-state="gaveup"], [data-state="retry"], [data-state="disconnected"]) { --name: var(--text-primary); }
+.tab:is([data-state="sleeping"], [data-state="ended"]):not([data-open="true"]):not(:hover) { --name: var(--text-secondary); --l-off: .45; }
+.tab-main { position: relative; z-index: 1; display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; height: 100%; padding: 0 26px 0 12px; border-radius: inherit; text-align: left; font-size: 12px; }
+.tab-dot { position: relative; z-index: 1; flex: none; display: block; width: 7px; height: 7px; border-radius: 50%; opacity: var(--l); box-shadow: 0 0 0 3px rgb(var(--sc) / calc(var(--lamp) * .16)), 0 0 9px 1px rgb(var(--sc) / calc(var(--lamp) * .6)); }
+.tab-ask { position: relative; z-index: 1; flex: none; display: block; width: 13px; height: 13px; margin: 0 -3px; opacity: calc(.62 + var(--lamp) * .38); }
+.tab-ico { position: relative; z-index: 1; flex: none; display: flex; align-items: center; color: var(--text-muted); transition: color var(--m) var(--m-ease); }
+.tab[data-open="true"] .tab-ico { color: var(--accent); }
+/* When a mark at the right end steps left for the close button, the end of
+   the name fades out from under it; the tab keeps its width, so no tab in the
+   strip moves. */
+.tab-tx { position: relative; z-index: 1; flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - var(--cut) - 12px), transparent calc(100% - var(--cut))); mask-image: linear-gradient(90deg, #000 calc(100% - var(--cut) - 12px), transparent calc(100% - var(--cut))); }
+.tab:is([data-state="waiting"], [data-state="error"], [data-state="gaveup"], [data-state="retry"], [data-state="disconnected"]):is(:hover, :has(:focus-visible)) { --cut: 18px; }
+.tab-nm { flex: 0 1 auto; min-width: 0; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--name); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color var(--m-light) var(--m-ease); }
+.tab-mk { flex: none; display: inline-flex; align-items: center; gap: 6px; }
+.tab-mk:empty { display: none; }
+.tab-edit { position: relative; z-index: 1; flex: 1; min-width: 0; height: 21px; padding: 0 5px; border: 1px solid color-mix(in srgb, var(--accent) 70%, var(--border-strong)); border-radius: 5px; outline: 0; background: var(--surface-sunken); font: inherit; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--text-primary); }
+/* An alert's mark at the tab's right end, red, or lime for the Watchdog's
+   retry. It steps one place left for the close button. */
+.tab-al { position: absolute; z-index: 2; right: 8px; top: 50%; display: grid; place-items: center; width: 12px; height: 12px; margin-top: -6px; color: var(--status-danger); pointer-events: none; transition: transform var(--m) var(--m-ease); }
+.tab[data-state="retry"] .tab-al { color: var(--state-retry); }
+.tab-al svg { display: block; width: 11px; height: 11px; }
+.session-tab-shell:hover .tab-al,
+.session-tab-shell:has(:focus-visible) .tab-al { transform: translateX(-21px); }
+/* Close. It comes up at the tab's right end under the pointer, or on the keys. */
+.tab-x { position: absolute; z-index: 3; right: 5px; top: 50%; display: grid; place-items: center; width: 18px; height: 18px; margin-top: -9px; border-radius: 999px; color: var(--text-secondary); background-color: color-mix(in srgb, var(--text-primary) 9%, transparent); opacity: 0; pointer-events: none; transition: opacity var(--m) var(--m-ease), color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
+.tab-x svg { display: block; width: 10px; height: 10px; }
+.tab:hover > .tab-x, .tab:has(> .tab-main:focus-visible) > .tab-x, .tab-x:focus-visible { opacity: 1; pointer-events: auto; }
+.tab:hover > .tab-x { transition-delay: var(--m-rest); }
+.tab-x:hover { color: var(--status-danger); background-color: color-mix(in srgb, var(--status-danger) 20%, transparent); }
+.tab-x:focus-visible, .tab-main:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+/* Its count is grey while what is out of sight is well; amber, beating, when
+   one of them needs the user (.tab-toast-beat, an asking signal); red or
+   lime, with that alert's mark, when one carries an alert. */
+.tab-over { position: relative; flex: none; align-self: center; display: inline-flex; align-items: center; gap: 3px; height: 24px; margin-left: 6px; padding: 0 5px 0 4px; border-radius: 7px; border: 1px solid var(--tab-line); background-color: var(--tab-surface); color: var(--text-secondary); box-shadow: inset 0 1px 0 rgba(255,255,255,.05); transition: background-color var(--m) var(--m-ease), color var(--m) var(--m-ease), opacity var(--m) var(--m-ease), visibility 0s linear 0s; }
+.tab-over:hover, .tab-over[aria-expanded="true"] { background-color: var(--tab-surface-hover); color: var(--text-primary); }
+.tab-over[data-off] { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--m) var(--m-ease), visibility 0s linear var(--m); }
+.tab-over:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tab-over-n { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 18px; height: 16px; padding: 0 5px; border-radius: 999px; font-size: 10px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-secondary); background-color: color-mix(in srgb, var(--text-primary) 9%, transparent); transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
+.tab-over-i { flex: none; display: block; width: 9px; height: 9px; }
+.tab-over[data-attention="true"] .tab-over-n { color: var(--need-ink); background-color: var(--need-fill); }
+.tab-over:is([data-alert="error"], [data-alert="gaveup"], [data-alert="disconnected"]) .tab-over-n { color: var(--surface-panel); background-color: var(--status-danger); }
+.tab-over[data-alert="retry"] .tab-over-n { color: var(--surface-panel); background-color: var(--state-retry); }
+.tab-over-ch { flex: none; display: block; width: 12px; height: 12px; transition: transform var(--m) var(--m-ease); }
+.tab-over[aria-expanded="true"] .tab-over-ch { transform: rotate(180deg); }
+/* The list of them: each row its dot (or its page's icon), its name, and the
+   mark its tab wears for needs you or an alert. */
+.tab-over-menu { position: fixed; z-index: 50; min-width: 168px; max-width: 280px; max-height: 60vh; overflow-y: auto; padding: 4px; border-radius: 9px; border: 1px solid var(--border-strong); background: var(--surface-overlay); box-shadow: 0 14px 30px -12px rgba(0,0,0,.75), var(--highlight-inset); }
+.tab-over-mi { --sc: var(--accent-rgb); display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 9px 0 10px; border-radius: 6px; text-align: left; font-size: 12px; line-height: 16px; color: var(--text-primary); }
+.tab-over-mi:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--text-primary) 8%, transparent); outline: 0; }
+.tab-over-mi .tab-dot { background-color: rgb(var(--sc)); opacity: 1; box-shadow: none; }
+.tab-over-nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab-over-need { flex: none; display: block; width: 7px; height: 7px; border-radius: 50%; background-color: var(--need-fill); box-shadow: 0 0 0 3px rgb(var(--amber-rgb) / .14); }
+.tab-over-al { flex: none; display: grid; place-items: center; width: 12px; height: 12px; color: var(--status-danger); }
+.tab-over-al[data-state="retry"] { color: var(--state-retry); }
+.tab-over-al svg { display: block; width: 11px; height: 11px; }
+@media (prefers-contrast: more) {
+  .tab, .tab-over { border-color: var(--border-strong); }
+  .tab { --a-on: .34; --l-off: .9; }
+}
+
+/* ---------- the title-bar caps (TitleBar.tsx, ConductorHealthPill.tsx,
+   sentinel/SentinelDot.tsx) ---------- */
+/* Each is one capsule of parts: a provider's cap starts with its logo in the
+   harness colour, then a part for each status it reads, a dot and a word. A
+   part that is not well is tinted in its tone and says how, in that tone.
+   The services and Sentinel caps open their panels. A cap has a base of its
+   own, the panel, so the bar's tint while a status page is not well cannot
+   move its contrast. */
+.cap { flex: none; display: inline-flex; align-items: stretch; gap: 1px; height: 18px; padding: 0; border: 0; border-radius: 999px; overflow: hidden; background-color: var(--surface-panel); font-size: 10px; line-height: 1; font-weight: 600; letter-spacing: .01em; white-space: nowrap; color: var(--text-secondary); }
+button.cap { cursor: pointer; }
+.cap-part { --tone: var(--status-success); display: inline-flex; align-items: center; gap: 5px; padding: 0 8px 0 7px; background-color: color-mix(in srgb, var(--text-primary) 8%, transparent); font-variant-numeric: tabular-nums; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease), box-shadow var(--m) var(--m-ease); }
+.cap-dot { flex: none; display: block; width: 6px; height: 6px; border-radius: 50%; }
+.cap-logo { display: inline-flex; align-items: center; justify-content: center; padding: 0 5px 0 6px; color: var(--h); background-color: color-mix(in oklab, var(--h) 20%, transparent); }
+.cap-logo svg { display: block; width: 10px; height: 10px; }
+.cap-word { color: color-mix(in oklab, var(--tone) var(--k-tone-ink), var(--text-primary)); }
+.cap-part[data-tone] { color: var(--text-primary); background-color: color-mix(in srgb, var(--tone) 16%, transparent); }
+.cap-part[data-tone="info"] { --tone: var(--status-info); }
+.cap-part[data-tone="warn"] { --tone: var(--status-warning); }
+.cap-part[data-tone="partial"] { --tone: var(--color-peach); }
+.cap-part[data-tone="down"] { --tone: var(--status-danger); }
+button.cap:hover .cap-part:not([data-tone]) { color: var(--text-primary); background-color: color-mix(in srgb, var(--text-primary) 14%, transparent); }
+button.cap:hover .cap-part[data-tone] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 55%, transparent); }
+button.cap[aria-expanded="true"] .cap-part { color: var(--text-primary); background-color: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--border-strong); }
+button.cap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-contrast: more), (forced-colors: active) {
+  .cap-part { box-shadow: inset 0 0 0 1px var(--border-strong); }
+}
+
+/* ---------- the sidebar's top controls (Sidebar.tsx) ---------- */
+/* Saved and Running: the view that is showing is the raised one, the other
+   its name alone, each with its count. Saved has its own row under them:
+   the search, + New and Select, the same height and radius. Its own name:
+   the onboarding shell has a .top of its own (review NIT 10). */
+.side-top { flex: none; padding: 8px 8px 7px; }
+.pdiv { flex: none; margin: 0 8px; border-top: 1px solid var(--border-subtle); }
+.t-ico { flex: none; display: block; width: 14px; height: 14px; }
+.t-switch { display: flex; gap: 6px; min-width: 0; }
+.t-seg, .t-search, .t-btn { height: var(--ctl-h); border: 1px solid transparent; border-radius: var(--ctl-r); font-size: 12px; line-height: 16px; font-weight: 600; }
+.t-seg { flex: 1 1 0; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 6px; color: var(--text-muted); white-space: nowrap; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease), border-color var(--m) var(--m-ease), box-shadow var(--m) var(--m-ease); }
+.t-seg:hover { color: var(--text-primary); background-color: color-mix(in srgb, var(--text-primary) 4%, transparent); }
+.t-seg[aria-selected="true"] { color: var(--text-primary); background-color: var(--card-surface-hover); border-color: var(--ctl-line); box-shadow: inset 0 1px 0 rgba(255,255,255,.04), 0 5px 9px -7px rgb(var(--shade) / calc(.6 * var(--shade-k))); }
+.t-seg .t-ico { width: 13px; height: 13px; }
+.t-l { min-width: 0; display: flex; align-items: center; gap: 6px; }
+.t-n { flex: none; display: inline-grid; place-items: center; min-width: 18px; height: 16px; padding: 0 5px; border-radius: 999px; font-size: 10px; line-height: 1; font-variant-numeric: tabular-nums; color: var(--text-muted); background-color: color-mix(in srgb, var(--text-primary) 5%, transparent); transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
+.t-seg[aria-selected="true"] .t-n { color: var(--text-secondary); background-color: color-mix(in srgb, var(--text-primary) 12%, transparent); }
+/* Narrow (#315, measured again for this switch): below a rem width of the
+   switch (its own query container, Sidebar.tsx @container/panel-tabs) each
+   view's icon gives way and its padding and gaps tighten, before a word is
+   cut. A view holds its border (2px), padding (12px), icon (13px) and gap
+   (6px), its word ("Running", 2.99rem), the gap to its count (6px) and a
+   two-digit count (22px): 108.8px, so the two views and their gap need
+   223.6px, 14rem at scale 1, and the icons go below 14.25rem. Here and not
+   as utility classes on the views: this sheet is not in a cascade layer, so
+   its .t-seg and .t-ico above would win over any utility. */
+@container panel-tabs (width < 14.25rem) {
+  .t-seg { gap: 4px; padding: 0 3px; }
+  .t-seg .t-ico { display: none; }
+  .t-l { gap: 4px; }
+}
+.t-bar { flex: none; display: flex; gap: 6px; min-width: 0; padding: 8px 8px 6px; }
+.t-search { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-color: var(--ctl-line); background: var(--surface-sunken); color: var(--text-muted); cursor: text; transition: border-color var(--m) var(--m-ease), color var(--m) var(--m-ease); }
+.t-search .t-ico { width: 13px; height: 13px; }
+.t-search input { flex: 1; min-width: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; outline: 0; background: none; font: inherit; font-weight: 500; color: var(--text-primary); }
+.t-search input::placeholder { color: var(--text-muted); opacity: 1; }
+.t-search:focus-within { border-color: color-mix(in srgb, var(--accent) 60%, var(--ctl-line)); color: var(--text-secondary); }
+.t-btn { flex: none; min-width: var(--ctl-h); display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 8px; border-color: var(--ctl-line); background: var(--card-surface); color: var(--text-secondary); white-space: nowrap; box-shadow: inset 0 1px 0 rgba(255,255,255,.025); transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease), border-color var(--m) var(--m-ease); }
+.t-btn .t-ico { width: 13px; height: 13px; }
+.t-btn:hover, .t-btn[aria-expanded="true"] { background: var(--card-surface-hover); color: var(--text-primary); }
+.t-btn--new { padding: 0 10px 0 8px; color: var(--text-primary); }
+.t-btn--select[aria-pressed="true"] { color: var(--text-primary); background: var(--card-surface-hover); border-color: color-mix(in srgb, var(--accent) 55%, var(--ctl-line)); }
+@media (prefers-contrast: more) {
+  .t-seg[aria-selected="true"], .t-btn, .t-search { border-color: var(--border-strong); }
+}
+
+/* ---------- a closed heading's flags (SessionGroupHeader, SessionSectionHeader) ---------- */
+/* Closed, a heading says how many of its cards need you, in amber, and how
+   many carry an alert, in the worst one's colour: red, or lime for a
+   Watchdog retry (mockup v7 .grp-flags, .flag). */
+.grp-flags { flex: none; display: inline-flex; align-items: center; gap: 4px; }
+.flag { display: inline-flex; align-items: center; gap: 3px; height: 16px; padding: 0 6px 0 5px; border-radius: 999px; font-size: 10px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
+.flag svg { display: block; width: 9px; height: 9px; }
+.flag--need { color: var(--need-ink); background-color: var(--need-fill); }
+.flag--alert { color: var(--status-danger); background-color: color-mix(in srgb, var(--status-danger) 18%, var(--chip)); }
+.flag--alert[data-alert="retry"] { color: var(--state-retry); background-color: color-mix(in srgb, var(--state-retry) 18%, var(--chip)); }
+
+/* ---------- Quick Start (sidebar/QuickStartPanel.tsx) ---------- */
+/* Its fold, its bolt, its label at 10px (the owner's "add quick header back
+   in but smaller"; v7 R2b and the Accounts page draw it so) and its count,
+   then the rows. A row is 30px: its own colour the short line at its left
+   edge, its harness the logo alone in the harness colour on the flat dark
+   pill (Services R1), its name, a word or two when it cannot start, and at
+   its end where it runs, its running count and its start control, a quiet
+   outline that is always there; a Multi Spawn pin's "×N" is joined to it. */
+.q2 { flex: none; padding: 0 8px 6px; }
+.q2-head { display: flex; align-items: center; gap: 4px; height: 30px; padding: 0 0 0 4px; }
+.q2-fold { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 4px; border-radius: 6px; color: var(--text-muted); transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
+.q2-fold:hover { color: var(--text-secondary); background-color: color-mix(in srgb, var(--text-primary) 5%, transparent); }
+.q2-tw { flex: none; transition: transform var(--m) var(--m-ease); }
+.q2-fold[aria-expanded="false"] .q2-tw { transform: rotate(-90deg); }
+.q2-bolt { flex: none; color: var(--text-secondary); }
+.q2-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; line-height: 16px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary); }
+.q2-count { flex: none; font-size: 10px; line-height: 16px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.q2-list { display: flex; flex-direction: column; gap: 1px; }
+.q2-row { --sc: 154 140 240; --name: var(--text-primary); --l: .4; position: relative; isolation: isolate; flex: none; display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 5px 0 13px; border-radius: 8px; }
+.q2-row[data-state="running"] { --name: color-mix(in srgb, var(--text-primary) 22%, var(--text-secondary)); }
+.q2-row[data-off] { --name: var(--text-muted); --l: .25; }
+.q2-row::before { content: ''; position: absolute; inset: 0; z-index: 0; border-radius: inherit; background: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--card-line); opacity: 0; pointer-events: none; transition: opacity var(--m) var(--m-ease); }
+.q2-row::after { content: ''; position: absolute; inset: 0; z-index: 0; border-radius: inherit; pointer-events: none; background: linear-gradient(rgb(var(--sc) / var(--l)), rgb(var(--sc) / var(--l))) 4px 50% / 2px 14px no-repeat; }
+.q2-row:is(:hover, :focus-within, [data-picked])::before { opacity: 1; }
+.q2-row:is(:hover, :focus-within):not([data-off]) { --name: var(--text-primary); --l: 1; }
+.q2-tick { position: relative; z-index: 1; }
+.q2-lead { position: relative; z-index: 1; flex: none; display: grid; place-items: center; width: 20px; height: 18px; }
+.q2-logo { display: grid; place-items: center; width: 20px; height: 18px; border-radius: 999px; color: var(--h); background-color: var(--pill-dark); }
+.q2-logo svg { display: block; width: 10px; height: 10px; }
+.q2-name { position: relative; z-index: 1; flex: 0 1 auto; min-width: 0; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--name); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color var(--m) var(--m-ease); }
+.q2-why { position: relative; z-index: 1; flex: none; display: inline-flex; align-items: center; height: 16px; padding: 0 6px; border-radius: 999px; font-size: 10px; line-height: 16px; font-weight: 600; white-space: nowrap; color: var(--text-secondary); background-color: color-mix(in srgb, var(--text-primary) 8%, transparent); }
+.q2-end { position: relative; z-index: 1; flex: none; display: flex; align-items: center; gap: 6px; min-height: 22px; margin-left: auto; }
+.q2-n { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 6px; border-radius: 999px; font-size: 10px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--status-success); background-color: color-mix(in srgb, var(--status-success) 16%, transparent); }
+.q2-start { flex: none; display: grid; place-items: center; width: 26px; height: 22px; padding: 0; border-radius: 7px; border: 1px solid color-mix(in srgb, var(--text-primary) 22%, transparent); background: none; color: var(--text-secondary); cursor: pointer; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease), border-color var(--m) var(--m-ease); }
+.q2-start svg { display: block; width: 8px; height: 10px; margin-left: 1px; }
+.q2-start:hover:not(:disabled, [aria-disabled="true"]) { color: var(--text-primary); background-color: color-mix(in srgb, var(--text-primary) 10%, transparent); border-color: color-mix(in srgb, var(--text-primary) 32%, transparent); }
+.q2-start:is(:disabled, [aria-disabled="true"]) { color: var(--text-muted); border-color: var(--border-subtle); cursor: not-allowed; }
+/* How many to start at once, joined to the start control (mockup v7 .q2-mult). */
+.q2-spawn { flex: none; display: inline-flex; align-items: center; }
+.q2-mult { flex: none; height: 22px; min-width: 25px; margin-right: -1px; padding: 0 5px; border: 1px solid color-mix(in srgb, var(--text-primary) 22%, transparent); border-radius: 7px 0 0 7px; background: none; font-size: 10px; line-height: 20px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; color: var(--text-secondary); cursor: pointer; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
+.q2-mult:hover { color: var(--text-primary); background-color: color-mix(in srgb, var(--text-primary) 9%, transparent); }
+.q2-spawn .q2-start { border-radius: 0 7px 7px 0; }
+@media (prefers-contrast: more) {
+  .q2-row { --l: .8; }
+  .q2-start, .q2-mult { border-color: var(--border-strong); }
 }
 .meter-fill { height: 100%; border-radius: 9999px; transition: width 500ms ease, background-color 200ms ease; }
 .meter-neutral { background: var(--text-muted); }
@@ -1587,14 +2121,17 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 }
 /* The needs-you mark on a tab (TabBar TabNeedsYouMark), as the approved
    mockup draws it (its index.html :384-399 and its v7 tab layer :777-801).
-   Under the pointer, and while the close button has the keyboard's focus
-   ring, the mark gives the close button its place (:398). While it is on, a
+   Under the pointer, and while the tab or its close button has the keyboard's
+   focus ring, the mark steps one place left for the close button, so neither
+   hides it (planning #567, the sidebar mockup v7's tab layer, lane L16; it
+   gave its place before, the notices mockup's :398). While it is on, a
    tab that is not the open one is lit in its own colour from its left edge
    (:389, :783-785; the open tab is not, :800), at the mockup's brightest
    (its 20%, 9%, 10% and 4% at 0.7), and that light beats with the mark
    (.tab-toast-beat). */
+.tab-needs-you-mark { transition: transform var(--m) var(--m-ease); }
 .session-tab-shell:hover .tab-needs-you-mark,
-.session-tab-shell:has(> .session-tab-close:focus-visible) .tab-needs-you-mark { visibility: hidden; }
+.session-tab-shell:has(:focus-visible) .tab-needs-you-mark { transform: translateX(-21px); }
 .tab-needs-you-glow {
   position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
   background:

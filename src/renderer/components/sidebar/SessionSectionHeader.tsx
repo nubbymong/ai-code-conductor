@@ -1,14 +1,18 @@
 import React from 'react'
 import { ConfigSection } from '../../stores/configStore'
+import { GroupFlagMarks, type GroupFlags } from './Badges'
 
 interface SessionSectionHeaderProps {
   section: ConfigSection
   collapsed?: boolean
   onToggleCollapse: () => void
   onCloseAll: () => void
+  /** What its cards say while it is closed: how many need you, how many
+   *  carry an alert (planning #567, mockup v7 .grp-flags). */
+  flags?: GroupFlags
 }
 
-export default function SessionSectionHeader({ section, collapsed, onToggleCollapse, onCloseAll }: SessionSectionHeaderProps) {
+export default function SessionSectionHeader({ section, collapsed, onToggleCollapse, onCloseAll, flags }: SessionSectionHeaderProps) {
   return (
     <div className="flex items-center gap-1 py-1.5 px-1 rounded hover:bg-surface0/20 transition-colors group/ssection">
       <button
@@ -21,9 +25,10 @@ export default function SessionSectionHeader({ section, collapsed, onToggleColla
           <polygon points="2,2 8,5 2,8" />
         </svg>
       </button>
-      <span className="text-[10px] font-bold uppercase tracking-widest text-overlay1 truncate flex-1">
+      <span className="grp-name text-[10px] leading-4 font-bold uppercase tracking-widest text-overlay1 truncate flex-1" data-testid="section-header-name">
         {section.name}
       </span>
+      {collapsed && flags && <GroupFlagMarks {...flags} />}
       <button
         onClick={onCloseAll}
         className="p-0.5 rounded hover:bg-surface1 text-overlay1 hover:text-red opacity-0 group-hover/ssection:opacity-100 transition-opacity focus-ring"

@@ -56,25 +56,22 @@ describe('SessionRow card', () => {
   })
 
   // 2.1.3-beta.18 release smoke (crop-sidebar-attention-card.png): with
-  // ATTENTION, SSH, the working mark, the type mark and XHIGH on one card,
-  // the badges took the whole row and "S18 Ubuntu A" read "S..". jsdom cannot
-  // lay out a grid, so this holds the structure that prevents it: the name
-  // column keeps a floor of about ten characters (its own length when
-  // shorter), in the name's own type size, and the badge cluster may wrap.
-  it('a name keeps about ten characters beside a full badge row, and the badges wrap', () => {
+  // ATTENTION, SSH, the working mark, the type mark and XHIGH on one card the
+  // badges took the whole row and "S18 Ubuntu A" read "S..". The approved
+  // card (planning #567, mockup v7) keeps the top row to the name and ONE
+  // small pill (where it runs, its state); the type, the model and the effort
+  // live in the harness pill on the bottom row. jsdom cannot lay out a row,
+  // so this holds the structure that keeps the name its room.
+  it('the top row holds the name and one pill; the type, the model and the effort sit in the harness pill below', () => {
     render(root, { label: 'S18 Ubuntu A', sessionType: 'ssh', effortLevel: 'xhigh', effortLive: true }, { needsAttention: true })
-    const nm = container.querySelector('.nm') as HTMLElement
-    expect(nm.style.minWidth).toBe('10ch')
-    expect(nm.className).toContain('text-[13px]')
-    const cluster = container.querySelector('[data-testid="type-badge-claude"]')!.parentElement!
-    expect(cluster.className).toContain('flex-wrap')
-    expect(cluster.className).toContain('justify-end')
-    // A short name keeps its own length and one more, never ten.
-    render(root, { label: 'web' })
-    expect((container.querySelector('.nm') as HTMLElement).style.minWidth).toBe('4ch')
-    // A custom name is what shows, so it sets the floor.
-    render(root, { label: 'web', customName: 'Backend API refactor' })
-    expect((container.querySelector('.nm') as HTMLElement).style.minWidth).toBe('10ch')
+    const top = container.querySelector('.cd-top') as HTMLElement
+    expect([...top.children].map((c) => c.className.split(' ')[0])).toEqual(['cd-nm', 'st-pill'])
+    expect(top.querySelector('[data-testid="type-badge-claude"]')).toBeNull()
+    expect(top.querySelector('[data-testid="effort-pill"]')).toBeNull()
+    const pill = container.querySelector('[data-testid="harness-pill"]') as HTMLElement
+    expect(pill.closest('.cd-model')).not.toBeNull()
+    expect(pill.querySelector('[data-testid="type-badge-claude"]')).not.toBeNull()
+    expect(pill.querySelector('[data-testid="effort-pill"]')?.textContent).toBe('xhigh')
   })
 
   it('does NOT render a Claude provider badge for the default (claude) provider', () => {
@@ -96,26 +93,32 @@ describe('SessionRow card', () => {
     expect(container.querySelector('.card-focus')).toBeTruthy()
   })
 
-  it('active card uses an inset box-shadow rail with the identity colour', () => {
+  // The approved card (planning #567, mockup v7): a card is on or off, and
+  // the stylesheet draws both from two marks on it: aria-current (selected)
+  // and --sc, the session's own colour as channels (styles.css .session-card).
+  it('the selected card is marked aria-current and carries its own colour as channels', () => {
     render(root, {}, { isActive: true })
     const card = container.querySelector('.session-card') as HTMLElement
-    const style = card.getAttribute('style') || ''
-    expect(style).toContain('inset 4px')
+    expect(card.getAttribute('aria-current')).toBe('true')
+    expect(card.style.getPropertyValue('--sc')).toMatch(/^\d{1,3} \d{1,3} \d{1,3}$/)
   })
 
-  it('inactive row has a muted 3px inset box-shadow rail (identity colour visible, narrower than active)', () => {
+  it('a card that is off is not current, keeps the same colour for its dimmer line, and sets no inline surface', () => {
+    render(root, {}, { isActive: true })
+    const on = (container.querySelector('.session-card') as HTMLElement).style.getPropertyValue('--sc')
     render(root, {}, { isActive: false, isSelected: false })
     const card = container.querySelector('.session-card') as HTMLElement
-    const style = card.getAttribute('style') || ''
-    expect(style).toContain('inset 3px')
-    expect(style).not.toContain('inset 4px')
+    expect(card.hasAttribute('aria-current')).toBe(false)
+    expect(card.style.getPropertyValue('--sc')).toBe(on)
+    expect(card.style.backgroundColor).toBe('')
+    expect(card.style.boxShadow).toBe('')
   })
 
-  it('active row box-shadow contains "inset 4px" (stronger rail than inactive)', () => {
-    render(root, {}, { isActive: true })
-    const card = container.querySelector('.session-card') as HTMLElement
-    const style = card.getAttribute('style') || ''
-    expect(style).toContain('inset 4px')
+  it('a card picked with Ctrl or Shift is marked picked, and the selected one never is', () => {
+    render(root, {}, { isSelected: true })
+    expect((container.querySelector('.session-card') as HTMLElement).getAttribute('data-picked')).toBe('true')
+    render(root, {}, { isSelected: true, isActive: true })
+    expect((container.querySelector('.session-card') as HTMLElement).hasAttribute('data-picked')).toBe(false)
   })
 
   it('context meter turns danger above 85%', () => {
@@ -140,11 +143,11 @@ describe('SessionRow card', () => {
     // No profile/alias resolved here, so the visible name falls back to the email.
     expect(name.textContent).toBe('developer@example.com')
     expect(name.getAttribute('title')).toBe('developer@example.com')
-    // Account name now lives on its own line-3 row, not crammed into line-2.
+    // The account is the bottom row's left end, beside the harness pill.
     const line3 = container.querySelector('[data-testid="card-line3"]') as HTMLElement
-    expect(line3).toBeTruthy()
-    expect(line3.style.gridColumn).toBe('1 / 3')
+    expect(line3.className).toBe('cd-acct')
     expect(line3.contains(name)).toBe(true)
+    expect(line3.nextElementSibling?.className).toBe('cd-model')
   })
 
   it('resolves account name by live email, not by launch profileId', () => {
@@ -176,54 +179,44 @@ describe('SessionRow card', () => {
     expect(container.querySelector('[data-testid="card-line3"]')).toBeNull()
   })
 
-  it('line 2 spans the full 2-column grid so the model meta is not clipped', () => {
-    // jsdom cannot compute CSS grid, so lock the structural intent: the line-2
-    // content lives in ONE child that spans the full grid (columns 1 / 3, after
-    // the leading status-dot column was removed), and the model meta text lives
-    // inside that wrapper.
+  it('the model is the harness pill\'s, beside its logo; the harness is never a word on the card', () => {
     render(root, { model: 'sonnet', provider: 'claude' })
-    const line2 = container.querySelector('[data-testid="card-line2"]') as HTMLElement
-    expect(line2).toBeTruthy()
-    expect(line2.style.gridColumn).toBe('1 / 3')
-    expect(line2.textContent).toContain('sonnet')
-    expect(line2.textContent).toContain('claude')
+    expect(container.querySelector('[data-testid="harness-model"]')?.textContent).toBe('sonnet')
+    const pill = container.querySelector('[data-testid="harness-pill"]') as HTMLElement
+    expect(pill.getAttribute('data-harness')).toBe('claude')
+    expect(container.querySelector('.session-card')!.textContent).not.toMatch(/claude/i)
   })
 
-  it('context meter lives on its own full-width row, independent of model-name length', () => {
-    // Regression (owner report): the meter shared line 2 with the model meta as
-    // a flex-basis-0 item. A long model name ("Opus 5 (1M context)") consumed
-    // the row's natural width, so with no positive free space to grow into the
-    // bar rendered 0px wide — it only ever showed for short names. jsdom can't
-    // measure flex layout, so lock the structural fix instead: the meter sits in
-    // a dedicated full-span grid row containing NO text, so no model-name length
-    // can compete with it for width.
+  it('context meter lives on its own row with its figure, independent of model-name length', () => {
+    // Regression (owner report): the meter shared a row with the model as a
+    // flex-basis-0 item, and a long model name ("Opus 5 (1M context)") left it
+    // 0px wide. The bar is its own grid row (styles.css "bar bar"), with only
+    // its figure beside it; the model is in the harness pill below.
     render(root, { modelName: 'Opus 5 (1M context)', contextPercent: 26 })
     const meterRow = container.querySelector('[data-testid="context-meter-row"]') as HTMLElement
     expect(meterRow).toBeTruthy()
-    expect(meterRow.style.gridColumn).toBe('1 / 3')
-    // Nothing textual shares the meter's row — the squeeze cannot recur.
     expect((meterRow.textContent ?? '').trim()).toBe('')
     const fill = meterRow.querySelector('.meter-fill') as HTMLElement
-    expect(fill).toBeTruthy()
     expect(fill.style.width).toBe('26%')
-    // The long model name and the % still render on line 2; the meter is NOT
-    // inside that flex row any more.
     const line2 = container.querySelector('[data-testid="card-line2"]') as HTMLElement
-    expect(line2.textContent).toContain('Opus 5 (1M context)')
-    expect(line2.textContent).toContain('26%')
-    expect(line2.contains(fill)).toBe(false)
+    expect(line2.className).toBe('cd-bar')
+    expect(line2.textContent).toBe('26%')
+    expect(container.querySelector('[data-testid="harness-model"]')?.textContent).toBe('Opus 5 (1M context)')
   })
 
-  it('meter row sits below the account line (row 4; row 3 accountless) and degrades gracefully with no usage data', () => {
+  it('the bar comes before the account row, and degrades gracefully with no usage data', () => {
     render(root, { accountEmail: 'developer@example.com', accountColour: 'mauve', contextPercent: undefined })
-    const meterRow = container.querySelector('[data-testid="context-meter-row"]') as HTMLElement
-    expect(meterRow.className).toContain('row-start-4')
-    // Unknown usage: empty track (0% fill) + blank %, same as pre-change.
-    expect((meterRow.querySelector('.meter-fill') as HTMLElement).style.width).toBe('0%')
-    expect(container.querySelector('[data-testid="card-line2"]')!.textContent).not.toContain('%')
-    // Accountless card: the meter takes row 3 directly (no empty gap row).
+    const bar = container.querySelector('[data-testid="card-line2"]') as HTMLElement
+    const acct = container.querySelector('[data-testid="card-line3"]') as HTMLElement
+    expect(bar.compareDocumentPosition(acct) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // Unknown usage: empty track (0% fill) and a blank figure.
+    expect((bar.querySelector('.meter-fill') as HTMLElement).style.width).toBe('0%')
+    expect(bar.textContent).not.toContain('%')
+    // Accountless: the bar is still drawn, and the harness pill keeps its place.
     render(root, { accountEmail: undefined, contextPercent: 40 })
-    expect((container.querySelector('[data-testid="context-meter-row"]') as HTMLElement).className).toContain('row-start-3')
+    expect(container.querySelector('[data-testid="card-line3"]')).toBeNull()
+    expect(container.querySelector('[data-testid="context-meter-row"]')).not.toBeNull()
+    expect(container.querySelector('.cd-model [data-testid="harness-pill"]')).not.toBeNull()
   })
 
   it('shell-only sessions render no meter row at all', () => {
@@ -257,11 +250,14 @@ describe('SessionRow card', () => {
     render(root, { sessionType: 'ssh', sshConfig: { host: 'h', port: 22, username: 'u', remotePath: '~', dockerContainer: 'ccc-test' } })
     const c = container.querySelector('[data-testid="ssh-container-badge"]')
     expect(c).not.toBeNull()
-    expect((c as HTMLElement).title).toContain('Container session over SSH')
-    expect((c as HTMLElement).title).toContain('ccc-test')
-    // Replaces: neither SSH chip is rendered alongside it.
+    const pill = c!.closest('[data-testid="card-state-pill"]') as HTMLElement
+    expect(pill.getAttribute('data-conn')).toBe('box')
+    expect(pill.getAttribute('aria-label')).toContain('Container over SSH')
+    expect(pill.getAttribute('aria-label')).toContain('ccc-test')
+    // Replaces: neither SSH mark is rendered alongside it, and no SSH word.
     expect(container.querySelector('[data-testid="ssh-badge"]')).toBeNull()
     expect(container.querySelector('[data-testid="ssh-persistent-badge"]')).toBeNull()
+    expect(pill.textContent).not.toContain('SSH')
   })
 
   it('the container badge OUTRANKS a reported tmux wrap (container wins)', () => {
@@ -274,10 +270,11 @@ describe('SessionRow card', () => {
     render(root, { sessionType: 'ssh', sshTmuxPersistent: true, sshConfig: { host: 'h', port: 22, username: 'u', remotePath: '~', runtime: { type: 'container', container: 'rocky-dev', engine: 'podman' } } })
     const c = container.querySelector('[data-testid="ssh-container-badge"]')
     expect(c).not.toBeNull()
-    expect((c as HTMLElement).title).toContain('rocky-dev')
+    const label = (c!.closest('[data-testid="card-state-pill"]') as HTMLElement).getAttribute('aria-label') ?? ''
+    expect(label).toContain('rocky-dev')
     // Never the engine's brand name anywhere the user can read it.
-    expect((c as HTMLElement).title.toLowerCase()).not.toContain('docker')
-    expect((c as HTMLElement).title.toLowerCase()).not.toContain('podman')
+    expect(label.toLowerCase()).not.toContain('docker')
+    expect(label.toLowerCase()).not.toContain('podman')
   })
 
   it('renders NO container badge when no container is configured', () => {

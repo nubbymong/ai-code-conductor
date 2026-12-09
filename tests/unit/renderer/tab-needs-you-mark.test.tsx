@@ -147,14 +147,20 @@ describe('the mark as the approved mockup draws it (second recheck NIT 3)', () =
 
   // Mutants: the hover or the focus ring rule gone; the close button not
   // shown on its own focus ring; the shell or the close button unnamed.
-  it('it gives the close button its place under the pointer and on the close button\'s focus ring, and the close button shows there', () => {
+  it('it steps left for the close button under the pointer and on a focus ring in the tab, and the close button shows there', () => {
     render()
     act(() => { st().notify('s2', { text: 'Prompt not sent', tone: 'needs', ms: null, origin: 'prompt' }) })
     expect(shellOf('Docs').classList.contains('session-tab-shell')).toBe(true)
     const close = closeOf('Docs')
-    expect(close.className.split(/\s+/)).toEqual(expect.arrayContaining(['session-tab-close', 'opacity-0', 'group-hover:opacity-100', 'focus-visible:opacity-100']))
+    // The approved tab (planning #567, mockup v7): the close button comes up
+    // under the pointer and on the tab's or its own focus ring (styles.css
+    // .tab-x), and the mark steps one place left for it, so neither hides it.
+    expect(close.className.split(/\s+/)).toEqual(expect.arrayContaining(['session-tab-close', 'tab-x']))
+    expect(CSS).toMatch(/\n\.tab-x \{[^}]*opacity: 0;/)
+    expect(CSS).toContain('.tab:hover > .tab-x, .tab:has(> .tab-main:focus-visible) > .tab-x, .tab-x:focus-visible { opacity: 1; pointer-events: auto; }')
     expect(markOn('Docs')!.classList.contains('tab-needs-you-mark')).toBe(true)
-    expect(CSS).toContain('.session-tab-shell:hover .tab-needs-you-mark,\n.session-tab-shell:has(> .session-tab-close:focus-visible) .tab-needs-you-mark { visibility: hidden; }')
+    expect(CSS).toContain('.session-tab-shell:hover .tab-needs-you-mark,\n.session-tab-shell:has(:focus-visible) .tab-needs-you-mark { transform: translateX(-21px); }')
+    expect(CSS).not.toMatch(/tab-needs-you-mark \{ visibility: hidden/)
   })
 
   // Mutants: the mark's words gone; the tab button not described by it.

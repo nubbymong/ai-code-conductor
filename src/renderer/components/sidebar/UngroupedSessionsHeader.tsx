@@ -1,10 +1,12 @@
 import React from 'react'
 import SessionGroupHeader from './SessionGroupHeader'
+import type { GroupFlags } from './Badges'
 
 interface UngroupedSessionsHeaderProps {
   collapsed?: boolean
   onToggleCollapse: () => void
   onCloseAll: () => void
+  flags?: GroupFlags
 }
 
 /** The "Ungrouped" pseudo-group heading over the loose running sessions (#363).

@@ -1,6 +1,6 @@
 import React from 'react'
 import { TerminalConfig } from '../../stores/configStore'
-import { SessionTypeBadge, SshReattachBadge, TransportBadge } from './Badges'
+import { CardGlyph, SshReattachBadge, TransportBadge, harnessGlyph, harnessName, rgbChannels } from './Badges'
 import { configIsPersistent, containerNameOf, resolveTransportBadge } from './transportBadge'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../../shared/identity-colors'
 import { useResolvedTheme } from '../../hooks/useThemeController'
@@ -11,9 +11,10 @@ import {
   flattenPopoverCopy,
   isMultiSpawnLaunchBlocked,
   launchBlockedReason,
+  launchBlockedTag,
   useLaunchGateSettings,
 } from '../../hooks/useLaunchConfig'
-import MultiSpawnControl from './MultiSpawnControl'
+import { MULTI_SPAWN_MAX_COUNT, resolveMultiSpawnCount, stepMultiSpawnCount } from '../../utils/multiSpawn'
 import { quickStartConfigs, resolveQuickStartCollapsed, runningCountLabel } from './sessionsPanelState'
 import { useDetachedRemotesStore } from '../../stores/detachedRemotesStore'
 import { useDetachedLivenessStore } from '../../stores/livenessStore'
@@ -85,31 +86,31 @@ export default function QuickStartPanel({
   if (items.length === 0) return null
 
   return (
-    <div className="shrink-0 border-b border-surface1 pb-1.5 mb-1" data-testid="quick-start">
+    <div className="q2" data-testid="quick-start">
       {/* The header row is no longer ONE button: the Select toggle lives at its
-          right end (phase 4), and a button cannot nest inside a button. The
-          collapse control keeps the whole label as its hit area. */}
-      <div className="w-full px-3 pt-2 pb-1 flex items-center gap-1.5">
+          right end (phase 4), and a button cannot nest inside a button.
+          planning #567: the fold, its bolt, the "Quick Start" label at 10px
+          and its count. The owner dropped the big section labels (Services
+          v3 a3), then asked for this one back, smaller (Accounts and
+          Machines R2: "ok add quick header back in but smaller"); every
+          approved file since draws it so (v7's R2b, the Accounts page v1). */}
+      <div className="q2-head">
         <button
+          type="button"
           onClick={() => updateSettings({ quickStartCollapsed: !collapsed })}
           aria-expanded={!collapsed}
-          className="flex items-center gap-1.5 flex-1 min-w-0 focus-ring rounded"
+          className="q2-fold focus-ring"
           title={collapsed ? 'Expand Quick Start' : 'Collapse Quick Start'}
           data-testid="quick-start-header"
         >
-          <svg
-            width="9" height="9" viewBox="0 0 10 10" fill="currentColor"
-            className="text-overlay0 transition-transform"
-            style={{ transform: collapsed ? 'rotate(-90deg)' : 'rotate(0deg)' }}
-            aria-hidden
-          >
+          <svg width="9" height="9" viewBox="0 0 10 10" fill="currentColor" className="q2-tw" aria-hidden>
             <polygon points="2,2 8,5 2,8" />
           </svg>
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" className="text-yellow" aria-hidden>
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" className="q2-bolt" aria-hidden>
             <path d="M13 2L3 14h7l-1 8 11-13h-8z" />
           </svg>
-          <span className="text-[10.5px] font-bold uppercase tracking-wider text-yellow">Quick Start</span>
-          <span className="text-[10px] text-overlay0">{items.length}</span>
+          <span className="q2-label" data-testid="quick-start-label">Quick Start</span>
+          <span className="q2-count" data-testid="quick-start-count">{items.length}</span>
         </button>
         {onToggleSelectMode && (
           <button
@@ -132,6 +133,7 @@ export default function QuickStartPanel({
           </button>
         )}
       </div>
+      <div className="q2-list">
       {!collapsed && items.map((config) => {
         const chipColour = resolveIdentityColor(config.identityColorKey ?? bucketLegacyColorToKey(config.color), theme)
         const typeKind = config.shellOnly ? 'shell' : (config.provider ?? 'claude') === 'codex' ? 'codex' : 'claude'
@@ -146,20 +148,25 @@ export default function QuickStartPanel({
         // mode and the ordinary start button takes over.
         const spawnControlShown = multiSpawn && !selectMode
         const launchCopy = alreadyRunningLaunchCopy(config.label)
+        const copies = resolveMultiSpawnCount(config.multiSpawnCount)
+        const copiesSay = copies === 1 ? '1 copy' : `${copies} copies`
         const selectCopy = cannotSelectCopy(config.label)
         const selected = !!selectedIds?.has(config.id)
         return (
+          // planning #567 (the approved sidebar mockup v7): a 30px row. Its
+          // own colour is the short line at its left edge (styles.css
+          // .q2-row::after, from --sc); its harness is the logo alone, in the
+          // harness colour; then its name; a pin that cannot start says why in
+          // a word or two; at its end where it runs, its running count and its
+          // start control. Raised under the pointer and while picked.
           <div
             key={config.id}
-            className="mx-2 my-0.5 px-2 py-1 rounded-lg border flex items-center gap-1.5 transition-colors"
-            style={{
-              // #462, canvas-approved 2026-08-25: identity on the BORDER ONLY
-              // (the session-card 55% mix). The interior is TRANSPARENT like a
-              // real non-active session card — the approved mockup's stage
-              // surface matched that in dark but read too bright in light.
-              borderColor: `color-mix(in srgb, ${chipColour} 55%, transparent)`,
-              ...(selected ? { background: 'color-mix(in srgb, var(--brand) 8%, transparent)' } : {}),
-            }}
+            className="q2-row"
+            data-harness={typeKind}
+            data-state={liveCount > 0 ? 'running' : 'ready'}
+            data-off={blocked ? 'true' : undefined}
+            data-picked={selected ? 'true' : undefined}
+            style={{ ['--sc' as string]: rgbChannels(chipColour) } as React.CSSProperties}
             onContextMenu={(e) => onContextMenu(e, config.id)}
             data-testid="quick-start-item"
           >
@@ -174,7 +181,7 @@ export default function QuickStartPanel({
                 aria-label={flattenPopoverCopy(selectCopy)}
                 title={flattenPopoverCopy(selectCopy)}
                 data-testid="quick-start-select-lock"
-                className="w-3.5 h-3.5 flex items-center justify-center shrink-0 text-[var(--text-muted)] focus-ring rounded"
+                className="q2-tick w-3.5 h-3.5 flex items-center justify-center shrink-0 text-[var(--text-muted)] focus-ring rounded"
               >
                 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                   <rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" />
@@ -188,7 +195,7 @@ export default function QuickStartPanel({
                 onClick={(e) => { e.stopPropagation(); onToggleSelected?.(config.id) }}
                 aria-label={`${selected ? 'Deselect' : 'Select'} ${config.label}`}
                 data-testid="quick-start-select-checkbox"
-                className={`w-3.5 h-3.5 rounded shrink-0 flex items-center justify-center p-0 border focus-ring ${
+                className={`q2-tick w-3.5 h-3.5 rounded shrink-0 flex items-center justify-center p-0 border focus-ring ${
                   selected
                     ? 'bg-[var(--brand)] border-[var(--brand)] text-white'
                     : 'bg-transparent border-[var(--border-strong)] text-transparent'
@@ -199,78 +206,93 @@ export default function QuickStartPanel({
                 </svg>
               </button>
             ))}
-            {/* Identity dot FAR LEFT, then the type badge — the same anatomy
-                the Saved rows use (phase 6, signed-off replica). */}
-            <span className="w-2 h-2 rounded-[3px] shrink-0" style={{ backgroundColor: chipColour }} data-testid="quick-start-identity-dot" aria-hidden />
-            <SessionTypeBadge kind={typeKind} />
-            <span className="text-xs font-medium truncate flex-1 text-[var(--text-primary)]">{config.label}</span>
-            {liveCount > 0 && (
-              <span
-                className="flex items-center text-[8.5px] font-semibold text-green bg-green/15 rounded-full px-1.5 py-0.5 shrink-0"
-                title={runningCountLabel(liveCount)}
-                data-testid="quick-start-running-count"
-              >
-                {liveCount}
+            <span className="q2-lead">
+              <span className="q2-logo" role="img" aria-label={harnessName(typeKind)} title={harnessName(typeKind)} data-testid={`type-badge-${typeKind}`}>
+                <CardGlyph name={harnessGlyph(typeKind)} />
               </span>
-            )}
-            {/* Same three-way transport chip as the Saved rows (phase 6). */}
-            <TransportBadge
-              kind={resolveTransportBadge({
-                isSsh: config.sessionType === 'ssh',
-                ssh: config.sshConfig,
-                persistent: configIsPersistent(config.sshConfig),
-              })}
-              container={containerNameOf(config.sshConfig)}
-              keeper={keeperOf(config)}
-            />
-            {config.sessionType === 'ssh' && <SshReattachBadge count={verifiedLiveCount(matchDetachedRemotes(detachedEntries, config), livenessMap, hostReach)} />}
-            {/* A Multi Spawn pin's start button IS the ×N control — one launch
-                affordance per row, never both (phase 4 / approved mockup). */}
-            {spawnControlShown ? (
-              <MultiSpawnControl
-                label={config.label}
-                count={config.multiSpawnCount}
-                onLaunch={(n) => onLaunchMany?.(config, n)}
-                onCountChange={(n) => onSpawnCountChange?.(config, n)}
-                disabled={blocked}
-                disabledReason={blockedReason}
-                testId="quick-start-multi-spawn"
+            </span>
+            <span className="q2-name" title={config.label}>{config.label}</span>
+            {blocked && <span className="q2-why" data-testid="quick-start-why">{launchBlockedTag(config, launchGate)}</span>}
+            <span className="q2-end">
+              {/* Where it runs: the same three-way transport chip as the
+                  Saved rows (phase 6); nothing for this computer. */}
+              <TransportBadge
+                kind={resolveTransportBadge({
+                  isSsh: config.sessionType === 'ssh',
+                  ssh: config.sshConfig,
+                  persistent: configIsPersistent(config.sshConfig),
+                })}
+                container={containerNameOf(config.sshConfig)}
+                keeper={keeperOf(config)}
               />
-            ) : (
-              <button
-                onClick={
-                  blocked
-                    ? undefined
-                    : spawnBlocked
-                      ? (e) => { e.stopPropagation(); onBlockedLaunch?.(config, e.currentTarget) }
-                      : () => onLaunch(config)
-                }
-                onMouseEnter={spawnBlocked && !blocked ? (e) => onBlockedLaunch?.(config, e.currentTarget) : undefined}
-                onFocus={spawnBlocked && !blocked ? (e) => onBlockedLaunch?.(config, e.currentTarget) : undefined}
-                onMouseLeave={spawnBlocked && !blocked ? onPromptHoverOut : undefined}
-                disabled={blocked}
-                aria-disabled={blocked || spawnBlocked}
-                data-testid={spawnBlocked && !blocked ? 'quick-start-start-blocked' : 'quick-start-start'}
-                className={
-                  // #462: no solid brand fill — the subtle tinted language the
-                  // command bar's + Add uses, sized down so the row stays short.
-                  // The Multi-Spawn refusal reuses the provider-off blocked recipe
-                  // so a refused start looks the same wherever it comes from.
-                  blocked || spawnBlocked
-                    ? 'h-5 px-2 rounded-md text-[10px] font-bold flex items-center gap-1 shrink-0 border border-[var(--border-subtle)] bg-[var(--surface-raised)] text-[var(--text-muted)] cursor-not-allowed'
-                    : 'h-5 px-2 rounded-md text-[10px] font-bold flex items-center gap-1 shrink-0 border border-[color-mix(in_srgb,var(--brand)_50%,transparent)] bg-[color-mix(in_srgb,var(--brand)_15%,transparent)] text-[var(--brand)] hover:bg-[color-mix(in_srgb,var(--brand)_25%,transparent)] transition-colors focus-ring'
-                }
-                title={blockedReason ?? (spawnBlocked ? flattenPopoverCopy(launchCopy) : `Start ${config.label}`)}
-                aria-label={blockedReason ?? (spawnBlocked ? flattenPopoverCopy(launchCopy) : `Start ${config.label}`)}
-              >
-                {/* Owner call 2026-08-26: glyph only — the word "Start" on every
-                    pinned row read as clutter. The title/aria keep the verb. */}
-                <svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor" aria-hidden><polygon points="3,1 10,6 3,11" /></svg>
-              </button>
-            )}
+              {config.sessionType === 'ssh' && <SshReattachBadge count={verifiedLiveCount(matchDetachedRemotes(detachedEntries, config), livenessMap, hostReach)} />}
+              {liveCount > 0 && (
+                <span className="q2-n" title={runningCountLabel(liveCount)} data-testid="quick-start-running-count">
+                  {liveCount}
+                </span>
+              )}
+              {/* A Multi Spawn pin's start button IS the ×N control — one launch
+                  affordance per row, never both (phase 4 / approved mockup).
+                  planning #567 (mockup v7 .q2-mult): drawn quiet, as v7 draws
+                  it, "×N" joined to the start outline: the ×N steps how many
+                  (1 to 9, kept on the config), the start starts that many. */}
+              {spawnControlShown ? (
+                <span className="q2-spawn" data-testid="quick-start-multi-spawn">
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); onSpawnCountChange?.(config, stepMultiSpawnCount(copies)) }}
+                    aria-label={`How many of ${config.label}: ${copies} of ${MULTI_SPAWN_MAX_COUNT}`}
+                    title="How many"
+                    data-testid="quick-start-multi-spawn-step"
+                    className="q2-mult focus-ring"
+                  >
+                    <span aria-hidden>×</span><span data-testid="quick-start-multi-spawn-count">{copies}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={blocked ? undefined : (e) => { e.stopPropagation(); onLaunchMany?.(config, copies) }}
+                    disabled={blocked}
+                    aria-disabled={blocked}
+                    aria-label={blocked ? blockedReason : `Launch ${copiesSay} of ${config.label}`}
+                    title={blocked ? blockedReason : `Launch ${copiesSay}`}
+                    data-testid="quick-start-multi-spawn-launch"
+                    className="q2-start focus-ring"
+                  >
+                    <svg viewBox="0 0 8 10" fill="currentColor" aria-hidden><path d="M0 0l8 5-8 5z" /></svg>
+                  </button>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={
+                    blocked
+                      ? undefined
+                      : spawnBlocked
+                        ? (e) => { e.stopPropagation(); onBlockedLaunch?.(config, e.currentTarget) }
+                        : () => onLaunch(config)
+                  }
+                  onMouseEnter={spawnBlocked && !blocked ? (e) => onBlockedLaunch?.(config, e.currentTarget) : undefined}
+                  onFocus={spawnBlocked && !blocked ? (e) => onBlockedLaunch?.(config, e.currentTarget) : undefined}
+                  onMouseLeave={spawnBlocked && !blocked ? onPromptHoverOut : undefined}
+                  disabled={blocked}
+                  aria-disabled={blocked || spawnBlocked}
+                  data-testid={spawnBlocked && !blocked ? 'quick-start-start-blocked' : 'quick-start-start'}
+                  // The approved start control: a quiet outline, always there;
+                  // a refused start keeps its place and says no by its cursor.
+                  className={`q2-start focus-ring${blocked || spawnBlocked ? ' cursor-not-allowed' : ''}`}
+                  title={blockedReason ?? (spawnBlocked ? flattenPopoverCopy(launchCopy) : `Start ${config.label}`)}
+                  aria-label={blockedReason ?? (spawnBlocked ? flattenPopoverCopy(launchCopy) : `Start ${config.label}`)}
+                >
+                  {/* Owner call 2026-08-26: glyph only — the word "Start" on every
+                      pinned row read as clutter. The title/aria keep the verb. */}
+                  <svg viewBox="0 0 8 10" fill="currentColor" aria-hidden><path d="M0 0l8 5-8 5z" /></svg>
+                </button>
+              )}
+            </span>
           </div>
         )
       })}
+      </div>
     </div>
   )
 }

@@ -29,7 +29,7 @@ import {
 import {
   injectAttentionStyles, ATTENTION_PULSE_REST, ATTENTION_PULSE_COUNT,
 } from '../../../src/renderer/utils/injectAttentionStyles'
-import { WorkingBadge } from '../../../src/renderer/components/sidebar/Badges'
+import { CardStatePill } from '../../../src/renderer/components/sidebar/Badges'
 
 const ROOT = path.resolve(__dirname, '../../..')
 const RENDERER = path.join(ROOT, 'src', 'renderer')
@@ -383,18 +383,25 @@ function frameAt(body: string, stop: string): Map<string, string> {
 const sheetOf = (selector: string): string => (selector === '.attention-pulse-bg' || selector === '.insights-pulse-dot' ? injected : styles)
 
 describe('the renderer\'s signals (#555, D12 to D14)', () => {
-  it('working is still: the chip carries no animated class, and the context bar\'s sweep and the chip\'s pulse are gone', () => {
-    // Rendered through React, as the sidebar mounts it. Its one parameter
-    // defaults to {}, so createElement cannot infer its props under strict:
-    // the cast names them from the component's own signature.
-    const Badge = WorkingBadge as FunctionComponent<NonNullable<Parameters<typeof WorkingBadge>[0]>>
-    const html = renderToStaticMarkup(createElement(Badge, { agent: 'Claude' }))
-    const classes = (/class="([^"]*)"/.exec(html)?.[1] ?? '').split(/\s+/)
-    const animated = new Set(readSheet('styles.css', styles).decls
-      .filter((d) => runsOf(d.prop, d.value) > 0)
+  it('working is still: the card\'s state pill carries no animated class, and the context bar\'s sweep and the old chip\'s pulse are gone', () => {
+    // Rendered through React, as the card mounts it: the state pill in its
+    // working state (planning #567: it took the working chip's place; review
+    // finding 5). Every class on it and inside it (.st-pill, .st-mark, its
+    // presence slot and its mark) is held to the stylesheet's animations.
+    const Pill = CardStatePill as FunctionComponent<Parameters<typeof CardStatePill>[0]>
+    const html = renderToStaticMarkup(createElement(Pill, { conn: 'local', state: 'working', agent: 'Claude' }))
+    const classes = [...html.matchAll(/class="([^"]*)"/g)].flatMap((m) => m[1].split(/\s+/))
+    expect(classes).toEqual(expect.arrayContaining(['st-pill', 'st-mark']))
+    expect(html).toContain('data-state="working"')
+    const classesRunning = (more: number): Set<string> => new Set(readSheet('styles.css', styles).decls
+      .filter((d) => runsOf(d.prop, d.value) > more)
       .flatMap((d) => selectorsOf(d.selector))
       .flatMap((s) => [...s.matchAll(/\.([A-Za-z0-9_-]+)/g)].map((x) => x[1])))
-    expect(classes.filter((c) => animated.has(c))).toEqual([])
+    // Its presence slot eases in once on the change to working (.fade-slot-in,
+    // a single run); nothing else on it moves, and nothing on it repeats.
+    const animated = classesRunning(0)
+    expect(classes.filter((c) => animated.has(c) && c !== 'fade-slot-in')).toEqual([])
+    expect(classes.filter((c) => classesRunning(1).has(c))).toEqual([])
     expect(classes).not.toContain('working-pill')
     expect(styles).not.toMatch(/working-pill-pulse|meter-active-sweep|\.meter-active/)
   })

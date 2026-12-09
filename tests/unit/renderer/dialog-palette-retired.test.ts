@@ -129,7 +129,9 @@ const PARTIAL_MAX: Record<string, { max: number; what: string }> = {
   'App.tsx': { max: 11, what: 'the "Name this machine" modal and the closing overlay' },
   'components/BottomBar.tsx': { max: 1, what: 'the CLI-not-found confirm modal' },
   'components/github/GitHubPanel.tsx': { max: 1, what: 'the setup modal' },
-  'components/TabBar.tsx': { max: 9, what: 'the tab context menu' },
+  // components/TabBar.tsx left this list in 2.1.3-beta.32 (planning #567,
+  // lane L16): its hits were the tabs' own palette classes, which moved to
+  // styles.css (.tab), so the file is policed in full now.
   'components/CloudAgentsPage.tsx': { max: 86, what: 'the agent context menu' },
   'components/ScreenshotButton.tsx': { max: 5, what: 'the dropdown menu' },
   // components/MultiAccountStatusline.tsx left this list in 2.1.3-beta.31

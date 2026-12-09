@@ -142,7 +142,7 @@ export interface Session {
   extraArgs?: string
   effortLevel?: EffortLevel
   /** True once a LIVE effort tick (statusline effort.level or the hooks effort
-   *  gateway) has arrived for THIS session. The sidebar card gates its EffortPill
+   *  gateway) has arrived for THIS session. The sidebar card gates its effort
    *  on this so a spawn-time / persisted / default-guess effortLevel never shows
    *  before real data confirms it. Never persisted -- a restored session starts
    *  with this unset and shows no pill until the first live tick. */

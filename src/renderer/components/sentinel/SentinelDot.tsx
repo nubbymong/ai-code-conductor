@@ -75,20 +75,22 @@ export default function SentinelDot() {
   const tooltip = dotTooltip(state, snap)
 
   return (
+    // planning #567 (the approved sidebar mockup v7's title bar): a cap,
+    // as the services and status caps are; while it analyses, or a change
+    // reaches the user's setup, it is tinted in its tone.
     <button
+      type="button"
       onClick={() => setPanelOpen(true)}
       title={tooltip}
-      className="flex items-center gap-1.5 px-1.5 py-0.5 rounded border border-surface0/60 bg-surface0/40 hover:bg-surface1/60 transition-colors focus-ring"
+      className="cap"
+      data-testid="sentinel-cap"
     >
-      <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotColor}`} />
-      {/* Persistent label (spec §6 discoverability): an unlabelled 8px dot was
-          invisible as a brand-new feature. States/colours/click unchanged. */}
-      <span
-        className={`text-[10px] font-medium leading-none ${
-          state === 'analyzing' ? 'text-yellow' : state === 'high' ? 'text-red' : 'text-overlay1'
-        }`}
-      >
-        {state === 'analyzing' ? 'Sentinel · analyzing…' : 'Sentinel'}
+      <span className="cap-part" data-tone={state === 'analyzing' ? 'warn' : state === 'high' ? 'down' : undefined}>
+        <span className={`cap-dot ${dotColor}`} />
+        {/* Persistent label (spec §6 discoverability): an unlabelled 8px dot was
+            invisible as a brand-new feature. States/colours/click unchanged. */}
+        <span>Sentinel</span>
+        {state === 'analyzing' && <span className="cap-word">analyzing…</span>}
       </span>
     </button>
   )

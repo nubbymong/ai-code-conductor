@@ -127,8 +127,10 @@ test.describe('Sidebar Navigation', () => {
 
     await sidebar.locator('[data-testid="panel-tab-running"]').click()
     await expect(sidebar.locator('[data-testid="running-tab"]')).toBeVisible()
-    const sessionsLabel = sidebar.getByText('Active Sessions', { exact: true })
-    await expect(sessionsLabel).toBeVisible()
+    // planning #567 (Services v3 a3): the list starts directly, with no
+    // "Active Sessions" label above it; its count is the Running tab's.
+    await expect(sidebar.getByText('Active Sessions', { exact: true })).toHaveCount(0)
+    await expect(sidebar.locator('[data-testid="panel-tab-running-count"]')).toBeVisible()
   })
 
   test('Check for Updates lives in Settings (moved off the sidebar)', async () => {
