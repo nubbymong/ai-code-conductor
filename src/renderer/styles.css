@@ -1692,8 +1692,9 @@ button.grp-tw:hover { color: var(--text-primary); }
    the user watches from another window is seen, and a signal that already ran
    is not started again. The loops: the host-check dot, Tailwind's endless
    utilities (each use is a spinner or a dot shown while an operation the user
-   started runs, or a page they opened loads), the usage index's spinner and
-   the tour's own art. tests/unit/renderer/window-motion.test.ts holds the two
+   started runs, or a page they opened loads), the usage index's spinner,
+   the tour's own art and the line under a saved row whose session is on its
+   way. tests/unit/renderer/window-motion.test.ts holds the two
    rules and motion-census.test.ts every animation they can reach. */
 html[data-window-motion='hidden'] :not(#window-motion-none),
 html[data-window-motion='hidden'] :not(#window-motion-none)::before,
@@ -1707,6 +1708,7 @@ html[data-window-motion='unfocused'] .animate-spin,
 html[data-window-motion='unfocused'] .indexing-spin,
 html[data-window-motion='unfocused'] .ob-root .sv-wd-dot,
 html[data-window-motion='unfocused'] .ob-root .sv-caret,
+html[data-window-motion='unfocused'] .q2-row[data-starting] .q2-line > i,
 html[data-window-motion='unfocused'] .attention-pulse-bg,
 html[data-window-motion='unfocused'] .footer-update-pulse,
 html[data-window-motion='unfocused'] .tab-toast-beat,
