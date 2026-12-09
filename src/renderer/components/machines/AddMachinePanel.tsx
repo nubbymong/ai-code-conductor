@@ -23,6 +23,13 @@
 // Connect's first contact uses in place of ssh's own question. A form filled
 // from a config that keeps a password, with none typed, uses that config's
 // (its field reads "From config"). Empty: the user's own keys, or ssh asks.
+//
+// 2.1.3-beta.33 lane V2 (review findings 9 and 18, the approved mockup v3's
+// Add panel as drawn): the Address field takes the focus as the panel opens;
+// Fill from config is the mockup's bordered button (`.tb`); the sign-in's
+// two parts are its segmented chip (`.segc`), each with its border; Cancel
+// its raised button (`.gb`) with a border; the panel is the mockup's three
+// sections, the connection, the name (a divider before it) and the actions.
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { RemoteConnectAnswer, RemoteConnectRequest, RemoteConsentAsk, RemoteConnectSeen, RemoteSignInKind } from '../../../shared/remote-machines'
@@ -42,6 +49,30 @@ import { ALREADY_ADDED_AS, INSTALL_ON, MACHINES_PAGE_WORDS as W } from './words'
 
 const FIELD = 'w-full h-8 px-2.5 rounded-[8px] border text-[12.5px] outline-none focus-ring'
 const FIELD_STYLE: React.CSSProperties = { borderColor: 'var(--border-strong)', background: 'var(--surface-base)', color: 'var(--text-primary)' }
+const EASE = '220ms cubic-bezier(0.2, 0, 0, 1)'
+
+/** The mockup's bordered text button (`.tb`): Fill from config. Open, its
+ *  fill is a shade up and its words the primary colour. */
+export function textButtonStyle(open: boolean): React.CSSProperties {
+  return {
+    borderColor: 'var(--card-line)',
+    background: `color-mix(in srgb, var(--text-primary) ${open ? 11 : 4}%, transparent)`,
+    boxShadow: 'inset 0 1px 0 rgba(255,255,255,.025)',
+    color: open ? 'var(--text-primary)' : 'var(--text-secondary)',
+    transition: `color ${EASE}, background-color ${EASE}`,
+  }
+}
+
+/** The mockup's segmented chip (`.segc`): each part bordered; the chosen one
+ *  raised. */
+export function segmentStyle(pressed: boolean): React.CSSProperties {
+  return pressed
+    ? { background: 'var(--surface-overlay)', borderColor: 'var(--card-line)', color: 'var(--text-primary)', boxShadow: 'var(--highlight-inset)', transition: `color ${EASE}, background-color ${EASE}` }
+    : { background: 'var(--surface-sunken)', borderColor: 'var(--card-line)', color: 'var(--text-muted)', transition: `color ${EASE}, background-color ${EASE}` }
+}
+
+/** The mockup's raised button (`.gb`), with its border: Cancel. */
+export const CANCEL_STYLE: React.CSSProperties = { background: 'var(--surface-overlay)', color: 'var(--text-secondary)', border: '1px solid var(--card-line)' }
 
 /** The saved configs, as Fill from config lists them. */
 function FillMenu({ items, onPick }: { items: readonly FillItem[]; onPick: (item: FillItem) => void }) {
@@ -70,7 +101,7 @@ function FillMenu({ items, onPick }: { items: readonly FillItem[]; onPick: (item
     if (e.key === 'ArrowUp' && list.length) { e.preventDefault(); list[(at - 1 + list.length) % list.length].focus() }
   }
   return (
-    <div className="flex items-center min-h-6 -ml-1 mb-2">
+    <div className="flex items-center min-h-6 mb-2">
       <button
         ref={trigger}
         type="button"
@@ -78,8 +109,8 @@ function FillMenu({ items, onPick }: { items: readonly FillItem[]; onPick: (item
         aria-expanded={open}
         disabled={items.length === 0}
         onClick={() => setOpen((o) => !o)}
-        className="inline-flex items-center gap-1.5 h-6 px-1 rounded-[6px] text-[12px] focus-ring disabled:opacity-40"
-        style={{ color: 'var(--text-secondary)' }}
+        className="inline-flex items-center gap-1.5 h-6 px-[9px] rounded-[7px] border text-[12px] leading-none font-medium whitespace-nowrap focus-ring disabled:opacity-40"
+        style={textButtonStyle(open)}
         data-testid="machines-add-fill"
       >
         {W.fillFromConfig}
@@ -185,6 +216,9 @@ export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConn
   const [details, setDetails] = useState(false)
   const mounted = useRef(true)
   useEffect(() => () => { mounted.current = false }, [])
+  // Review finding 9: the panel opens on its first field.
+  const hostField = useRef<HTMLInputElement>(null)
+  useEffect(() => { hostField.current?.focus() }, [])
   // The page's names as they are now, for an answer that lands after a read.
   const latest = useRef({ nameOf })
   latest.current = { nameOf }
@@ -272,7 +306,7 @@ export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConn
       <RightBarSection testId="machines-add-form">
         <FillMenu items={fill} onPick={pick} />
         <FormRow label={W.address} htmlFor="machines-add-host" input>
-          <input id="machines-add-host" className={FIELD} style={FIELD_STYLE} value={host} maxLength={REMOTE_ADDRESS_MAX} placeholder={W.hostOrIp} autoComplete="off" spellCheck={false} onChange={(e) => touchMachine(setHost)(e.target.value)} data-testid="machines-add-host" />
+          <input ref={hostField} id="machines-add-host" className={FIELD} style={FIELD_STYLE} value={host} maxLength={REMOTE_ADDRESS_MAX} placeholder={W.hostOrIp} autoComplete="off" spellCheck={false} onChange={(e) => touchMachine(setHost)(e.target.value)} data-testid="machines-add-host" />
         </FormRow>
         <FormRow label={W.user} htmlFor="machines-add-user" input>
           <input id="machines-add-user" className={FIELD} style={FIELD_STYLE} value={user} maxLength={REMOTE_USER_MAX} autoComplete="off" spellCheck={false} onChange={(e) => touchMachine(setUser)(e.target.value)} data-testid="machines-add-user" />
@@ -288,10 +322,8 @@ export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConn
                 type="button"
                 aria-pressed={signIn === k}
                 onClick={() => touch(setSignIn)(k)}
-                className="inline-flex items-center h-7 px-3 rounded-[7px] border text-[12px] font-semibold focus-ring"
-                style={signIn === k
-                  ? { background: 'var(--surface-overlay)', borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }
-                  : { background: 'transparent', borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
+                className="inline-flex items-center h-7 px-3 rounded-[7px] border text-[12px] font-semibold focus-ring hover:!text-[var(--text-primary)]"
+                style={segmentStyle(signIn === k)}
                 data-testid={`machines-add-sign-in-${k}`}
               >
                 {word}
@@ -309,6 +341,8 @@ export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConn
             <input type="password" className={FIELD} style={FIELD_STYLE} value={password} maxLength={REMOTE_SIGN_IN_ANSWER_MAX} placeholder={fromConfig && password === '' ? W.fromConfig : W.password} aria-label={W.password} autoComplete="off" onChange={(e) => touch(setPassword)(e.target.value)} data-testid="machines-add-password" />
           </FormRow>
         )}
+      </RightBarSection>
+      <RightBarSection testId="machines-add-identity">
         <FormRow label={W.name} htmlFor="machines-add-name" input>
           <input id="machines-add-name" className={FIELD} style={FIELD_STYLE} value={name} maxLength={REMOTE_MACHINE_NAME_MAX} placeholder={W.machineName} autoComplete="off" spellCheck={false} onChange={(e) => { setName(e.target.value); setTyped(true) }} data-testid="machines-add-name" />
           {target && (
@@ -337,13 +371,15 @@ export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConn
             )}
           </div>
         )}
-        {(step === 'form' || step === 'connecting') && (
-          <div className="flex items-center gap-2 mt-3">
-            <DialogButton variant="primary" disabled={!ready} onClick={() => { void add() }} testId="machines-add-submit">{step === 'connecting' ? W.checking : W.add}</DialogButton>
-            <DialogButton variant="ghost" onClick={onCancel} testId="machines-add-cancel">{W.cancel}</DialogButton>
-          </div>
-        )}
       </RightBarSection>
+      {(step === 'form' || step === 'connecting') && (
+        <RightBarSection testId="machines-add-actions">
+          <div className="flex items-center gap-2">
+            <DialogButton variant="primary" disabled={!ready} onClick={() => { void add() }} testId="machines-add-submit">{step === 'connecting' ? W.checking : W.add}</DialogButton>
+            <DialogButton variant="ghost" onClick={onCancel} style={CANCEL_STYLE} testId="machines-add-cancel">{W.cancel}</DialogButton>
+          </div>
+        </RightBarSection>
+      )}
       {ask && (step === 'asking' || step === 'installing') && (
         <RightBarSection testId="remote-consent">
           {again && <ReasonLine code={again} tone="secondary" testId="remote-consent-again" />}
@@ -352,7 +388,7 @@ export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConn
           </p>
           <div className="flex items-center gap-2 mt-2" data-testid="remote-consent-buttons">
             <DialogButton variant="primary" disabled={step === 'installing'} onClick={() => { void install() }} testId="remote-consent-install">{W.install}</DialogButton>
-            <DialogButton variant="ghost" disabled={step === 'installing'} onClick={onCancel} testId="remote-consent-cancel">{W.cancel}</DialogButton>
+            <DialogButton variant="ghost" disabled={step === 'installing'} onClick={onCancel} style={CANCEL_STYLE} testId="remote-consent-cancel">{W.cancel}</DialogButton>
             <button type="button" aria-expanded={details} onClick={() => setDetails((d) => !d)} className="ml-auto text-[12px] focus-ring rounded px-1" style={{ color: 'var(--text-secondary)' }} data-testid="remote-consent-details-toggle">{W.details}</button>
           </div>
           {details && (

@@ -113,6 +113,10 @@ export interface BarSession extends RunningRow {
   end?: () => void
 }
 
+/** The mockup's mono meta (`.meta`, as a session card's): a Running row's
+ *  account (lane V2, review finding 17). */
+export const META_STYLE: React.CSSProperties = { fontFamily: "'JetBrains Mono', ui-monospace, monospace", color: 'var(--text-muted)' }
+
 /** The sessions running on a machine: "Running" and the count, then a tray
  *  of rows (its name, the account it runs on, its menu). */
 export function RunningSection({ machine, rows, empty, busy, headingRef, testId }: {
@@ -149,7 +153,7 @@ export function RunningSection({ machine, rows, empty, busy, headingRef, testId 
                       <RowName text={r.name} testId={`${testId}-name`} />
                       <span className="flex items-center gap-[5px] min-w-0 ml-auto overflow-hidden whitespace-nowrap">
                         <Chip colour={r.account?.colour} off={!r.inTab} label={r.word || tabWord} title={r.word || tabWord} testId={`${testId}-chip`} />
-                        {r.account && <span className="min-w-0 truncate text-[12px] leading-[18px]" style={{ color: 'var(--text-muted)' }} title={r.account.name} data-copy="data" data-testid={`${testId}-account`}>{r.account.name}</span>}
+                        {r.account && <span className="min-w-0 truncate text-[10px] leading-[14px]" style={META_STYLE} title={r.account.name} data-copy="data" data-testid={`${testId}-account`}>{r.account.name}</span>}
                         {!r.account && r.connection && <ConnectionPill words={r.connection} testId={`${testId}-connection`} />}
                       </span>
                       <span ref={(el) => { triggers.current.set(r.key, el) }} className="flex shrink-0">

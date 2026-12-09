@@ -11,6 +11,8 @@ import type { RemoteAddMachine, RemoteMachineView } from '../../../shared/remote
 import { HELPER_STATE_WORDS, MACHINE_CONTEXT_WORDS, MACHINE_STATE_WORDS, MACHINE_WORDS } from '../../../shared/machine-reason-words'
 import { accountMachineState, accountStateIn, type AccountMachineState } from '../../../shared/account-state-words'
 import { hostEarlierInstall, hostElsewhere } from '../../utils/hostAccounts'
+import type { UsageGridEntry } from '../../utils/accountUsageGrid'
+import { weeklyOrder } from '../accounts/cards'
 import { MACHINES_PAGE_WORDS } from './words'
 
 /** A dot's tone: a ring is fine, half needs a look, full is out; dashed is
@@ -193,6 +195,33 @@ export function localAccountRows(
     })
   }
   return out
+}
+
+/** The accounts the app holds in the Accounts page's weekly order (#564;
+ *  accounts/cards.ts weeklyOrder, the order of its cards): the usable first,
+ *  then out until a reset, to sign in and inactive; within each, the least
+ *  of the week used first and an account with no reading after every one
+ *  with a reading; ties in the page's own order. Each as its row's key,
+ *  `provider:id`. */
+export function weeklyKeys(entries: ReadonlyArray<{ key: string; entry: UsageGridEntry }>): string[] {
+  const keyOf = new Map(entries.map((x) => [x.entry, x.key] as const))
+  return weeklyOrder(entries.map((x) => x.entry)).map((e) => keyOf.get(e)!)
+}
+
+/** A machine's account rows in that order (lane V2, review finding 8: the
+ *  Accounts fold lists them by weekly, least used first, as the Accounts page
+ *  does, never by name). Each harness's rows stay together, in the order the
+ *  harnesses came (Claude Code's, then the next), as the page's groups are;
+ *  a row the order does not hold keeps its place after every row it does. */
+export function weeklyRows<T extends { key: string; provider: string }>(rows: readonly T[], order: readonly string[]): T[] {
+  const at = new Map(order.map((k, i) => [k, i] as const))
+  const group = new Map<string, number>()
+  for (const r of rows) if (!group.has(r.provider)) group.set(r.provider, group.size)
+  const rank = (r: T) => at.get(r.key) ?? Number.MAX_SAFE_INTEGER
+  return rows
+    .map((r, i) => ({ r, i }))
+    .sort((x, y) => group.get(x.r.provider)! - group.get(y.r.provider)! || rank(x.r) - rank(y.r) || x.i - y.i)
+    .map((x) => x.r)
 }
 
 /** The bar's "N signed in": every listed row but one known signed out (a

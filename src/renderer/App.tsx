@@ -1060,7 +1060,7 @@ export default function App() {
     if (v === 'cloud-agents') return <CloudAgentsPage />
     if (v === 'tokenomics') return <TokenomicsPage />
     // The page stays mounted while another tab shows; `active` tells it to read again on its return.
-    if (v === 'machines') return <MachinesPage active={view === 'machines'} focusMachine={machineFocus.focus} />
+    if (v === 'machines') return <MachinesPage active={view === 'machines'} focusMachine={machineFocus.focus} onClose={() => setView('sessions')} />
     if (v === 'vision') return <ConductorMcpPage />
     if (v === 'memory') return <MemoryPage
       onClose={() => setView('sessions')}
