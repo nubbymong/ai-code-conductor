@@ -327,7 +327,9 @@ describe('MultiAccountStatusline, one pill per identity (usage track MP5)', () =
           `Charlie ${D} 1 live session\nC@X.com\n5h ${D} 75%`,
         ],
         bars: [] as string[],
-        dots: ['green', 'red', 'green', 'amber'],
+        // The app's one band rule (2.1.3-beta.33 lane V2, usage-dots ragFor): yellow from 50,
+        // so Alpha's worse window, 55%, is amber; its Fable 92% red; Charlie's 75% amber.
+        dots: ['amber', 'red', 'green', 'amber'],
       },
     }
     useAccountProfilesStore.setState({ profiles: SCENARIO.profiles as AccountProfile[] })
