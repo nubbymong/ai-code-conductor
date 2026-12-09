@@ -15,7 +15,8 @@ by the app `launch.js` started (pid, executable and start time from its record),
 The numbers are relative, not absolute. The VM runs the app in session 0 (started from SSH), which
 forces DOM terminals (`--dom-terminals`) and software GL, so renderer and GPU figures do not match a
 desktop with WebGL terminals. The fake Claude CLI is not Claude Code: it writes its status file every
-2 s and sends no hook events. Defender is on, but the VM does not reproduce a desktop's file churn;
+2 s while busy (twice a second under the probes' default `--load`, "The fake CLI's load knobs" below)
+and sends no hook events. Defender is on, but the VM does not reproduce a desktop's file churn;
 I/O operations per second is the proxy (read and write operations, pipes and sockets included).
 
 CPU comes from each process's cycle count. Windows charges a process's user and kernel time by
@@ -168,7 +169,7 @@ and off when its value is out of range (never clamped); with no `load`, a CLI ru
 | --- | --- | --- |
 | `status=2` | `statusPerSec` (0.1 to 20) | Writes the status file this many times a second, its duration and output tokens moving on every write. |
 | `chunks=30` | `chunksPerSec` (1 to 240) | This many output chunks a second, one write each: an in-place spinner update (about 120 B), a reply line above the bottom block (about 1 KB), or a tool call with 12 result lines (about 2.3 KB), 20, 9 and 1 in every 30; about 14 KB a second at 30. |
-| `profile-mb=2.5,profile-every=10` | `profileJsonBytes`, `profileJsonEverySec` | Rewrites the profile home's `.claude.json` (USERPROFILE) at that size every that many seconds, keeping its keys and adding synthetic history, through a temporary file and a rename. Only inside the staging root and only over a JSON object; the two go together. |
+| `profile-mb=2.5,profile-every=10` | `profileJsonBytes`, `profileJsonEverySec` | Rewrites the profile home's `.claude.json` (USERPROFILE) at that size once every that many seconds, keeping its keys and adding synthetic history, through a temporary file and a rename. Every session on a profile shares that profile's file: the first of their CLIs to reach each period of the clock writes it and the rest leave it, so each profile's file changes once a period whatever N is (and as many files change as there are profiles in use). Only inside the staging root and only over a JSON object; the two go together. |
 | `fill=10000` | `fillLines` | In `fill` mode (`--mode fill`): prints that many numbered, coloured lines once each time the mode begins, 500 to a write, then the prompt at rest. 10,000 without the key. |
 
 ### The counters
@@ -178,12 +179,12 @@ and off when its value is out of range (never clamped); with no `load`, a CLI ru
 | Services pushes per minute, KB per push and per minute | One more `serviceHealth.onUpdate` listener in the page; each push is turned into JSON once to be measured. |
 | Status-line updates per second, in all and per session | One more `statusline.onUpdate` listener. |
 | Terminal data calls and KB per session per second (renderer), against PTY chunks per session per second (main) | One more `pty.onData` listener per running session; main's own counts from the Services snapshot's PTY block. Calls per chunk is 1 when every chunk main read reached the page as one call. |
-| React commits, fibers rendered per second and per commit | A stand-in for the React DevTools hook, put in before React starts (`Page.addScriptToEvaluateOnNewDocument`, then one reload of the page before Resume). Per commit it walks only what the commit re-rendered, as React DevTools does: a new fiber, or one whose component ran (React's PerformedWork flag); a subtree that bailed out is not walked. |
+| React commits, fibers rendered per second and per commit | A stand-in for the React DevTools hook, put in before React starts (`Page.addScriptToEvaluateOnNewDocument`, then one reload of the page before Resume). Per commit it walks only what the commit re-rendered, as React DevTools does: a new fiber, or one whose component ran (React's PerformedWork flag); a subtree that bailed out is not walked. A walk that throws still counts its commit but none of its fibers, so the walks that threw are a row of their own, and while any did the fiber figures are no figure rather than a low one. |
 | Renderer script and task ms per second, style recalculations and layouts per second | `Performance.getMetrics` deltas (ScriptDuration, TaskDuration, RecalcStyleCount, LayoutCount) over the window. |
-| Main: the account identity poll, `readEmailFromFile`, the Services publish (`pushDiagnostics`), the output path and the status line, ms per second | The main CPU profile at each N: the `identity-poll` row of `service-map.json` (the 5 s recheck, and the read and parse of a session's `.claude.json` when it moved) and the named functions' inclusive time. |
+| Main: account identity, the poll alone, `readEmailFromFile`, the Services publish (`pushDiagnostics`), the output path and the status line, ms per second | The main CPU profile at each N. Account identity is the `identity` row of `service-map.json`: the 5 s poll's recheck, and every read and parse of a `.claude.json`, the poll's and any other caller's (the Accounts page, usage, start-up). The poll alone is `recheckSessionIdentityAsync`'s inclusive time (its stat, then the read and parse when the file moved: the read runs in that frame once the stat resolves). `readEmailFromFile` and `pushDiagnostics` are their inclusive time, from any caller. |
 | Main: `.claude.json` reads per minute, KB and ms per read | A wrapper round main's `fs.readFileSync` that counts reads of any `.claude.json` (the read alone; the parse is in the profile). |
-| Renderer and GPU process CPU, focused and unfocused, and frames in 5 s | At N=8 busy: one window with the page focused (main focuses the window; the window's CDP session emulates focus, since a session-0 window never has the input focus), one unfocused (main blurs it, and opens a small second window to take the focus when the page still says it has it); after each, 5 s of the browser's frame tracing (the window-motion e2e's categories), counting DrawFrame for the app window's renderer. The page's own focus and motion mark at each window's start are in the report. |
-| reg.exe and other processes the app starts in its first 20 s, and process start to window shown | `--starts` cold starts (no session resumed): `watch-starts.ps1` listens before the launch (Win32_ProcessStartTrace, exact, an administrator's; else `__InstanceCreationEvent WITHIN 0.1`, which polls ten times a second and can miss a process shorter than that); main is polled every 50 ms from launch until a window shows. The start is the trace's own record of main's start (else main's uptime); the poll's resolution is reported. |
+| Renderer and GPU process CPU, focused and unfocused, and frames in 5 s | At N=8 busy: one window with the page focused, one unfocused, and after each 5 s of the browser's frame tracing (the window-motion e2e's categories), counting DrawFrame for the app window's renderer. A session-0 window never has the input focus, so the focused window emulates it (`Emulation.setFocusEmulationEnabled`), on a CDP session of its own held from before main focuses the window, through the settle and the measured window, to the end of the frame trace (the emulation lasts only while the session that set it is open, and no other session the harness opens touches it). The unfocused window: main blurs the window, and opens a small second window to take the focus when the page still says it has it. The report shows the page's own focus and motion mark for every window, at its start and end and as each frame trace starts and ends, and whether the hold held; a before and after that differ there are flagged. |
+| reg.exe and other processes the app starts in its first 20 s, and process start to window shown | `--starts` cold starts (no session resumed): `watch-starts.ps1` listens before the launch (Win32_ProcessStartTrace, exact, an administrator's; else `__InstanceCreationEvent WITHIN 0.1`, which polls ten times a second and can miss a process shorter than that); main is polled every 50 ms from launch until a window shows. Before the first attach to main's inspector the harness checks, as it does before every other attach, that the launch record is this start's and that its process holds the inspector port (the debug port may not be up yet; both are checked once the start is done). The start is the trace's own record of main's start (else main's uptime); the poll's resolution is reported. |
 
 CPU and memory per process, the main profile by service and everything else B1 reports are in the
 same folders.
@@ -216,11 +217,22 @@ and give `report.cjs` both folders of a build for their spread.
 - The VM's renderer and GPU figures do not transfer to a desktop: session 0 forces DOM terminals and
   software GL, so WebGL terminal and compositor costs are not measured. Read them as relative between
   the two builds on the VM.
+- On the VM the ordinary windows (idle, busy, fill and the unfocused one) are measured with the page
+  unfocused: session 0 has no input focus, and since beta.32 an unfocused page pauses its always-on
+  motion. Their renderer and GPU figures are an unfocused window's, not the focused cost the beta.32
+  motion work was about; only the focused window, which holds focus emulation, shows the focused
+  state. The report's focus table says what each window had.
 - The fake CLI is a stand-in for Claude Code: its chunk shapes, status writes and profile rewrites
   follow the read's figures, but not Claude Code's own timing, hook events or real transcripts.
 - The probes cost something: each counted push, update and data chunk crosses the preload bridge once
   more, each Services push is turned into JSON once more, main's `fs.readFileSync` has a wrapper, and
   the reload before Resume is one more page load. The same probes run on both builds.
 - The cold starts follow one another on a warm machine (files cached): not the day's first start.
+- The check before a cold start's first attach asks Windows twice (the recorded process, then the
+  inspector port's owner), which takes a moment. A window that shows before that first attach has
+  no poll that found it hidden, so its time to window shown has no poll resolution in the report.
+- The focus hold relies on Chromium keeping focus emulation on while the session that set it stays
+  open, whatever other sessions come and go; this has not been watched on the VM yet, and the focus
+  table shows whether it held.
 - The page reload before Resume has not been watched on the VM yet; if the Resume prompt does not come
   back, the run records it and stops that N.
