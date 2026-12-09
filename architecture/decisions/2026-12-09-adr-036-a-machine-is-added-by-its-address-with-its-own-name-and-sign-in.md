@@ -69,8 +69,10 @@ machine no config reached could not be added.
   question shows the user, address and port beside it.
 - The password a user types for a machine lives in the credential store, not
   in a config or the machine's record.
-- Choosing a key file of the user's own for a machine (lane L5.5) waits for
-  its mockup and is not part of this record.
+- Choosing a key file of the user's own for a machine, and typing its
+  password, in Add a machine (lane L5.5, drawn in the approved Add panel)
+  merged after the base this record describes, so it is not part of this
+  record; the second pass of the surface sweep adds it.
 - These paths touch the credential store and the SSH connection's sign-in,
   which are security-sensitive under ADR-009; in this beta line the passes
   are tabled to the round before stable (#320).
