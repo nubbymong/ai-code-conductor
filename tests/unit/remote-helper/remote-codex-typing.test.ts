@@ -349,7 +349,7 @@ describe('a Plan mode tab attached to the session kept for it', () => {
     const armed: string[] = []
     plugIn(holder, {
       machines: { findByTarget: () => KEEPS, get: () => KEEPS, list: () => [KEEPS], installId: () => INSTALL } as unknown as RemoteMachines,
-      watchdog: { arm: (sessionId) => { armed.push(sessionId) }, feed: () => {} },
+      watchdog: { arm: (sessionId) => { armed.push(sessionId) } },
     })
     keptHost(holder)
     const first = remoteHelperPty(win, id, { ssh: PERSISTENT, ...PLAN }, 100, 30) as unknown as RemoteHelperPty
