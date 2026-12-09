@@ -32,6 +32,11 @@ vi.mock('../../../src/renderer/stores/appMetaStore', () => {
   return { useAppMetaStore }
 })
 vi.mock('../../../src/renderer/components/SessionDialog', () => ({ default: () => React.createElement('div', { 'data-testid': 'session-dialog' }) }))
+const orderCalls = vi.fn()
+vi.mock('../../../src/renderer/lib/sessionOrder', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/renderer/lib/sessionOrder')>()
+  return { ...real, sidebarSessionOrder: (...a: Parameters<typeof real.sidebarSessionOrder>) => { orderCalls(); return real.sidebarSessionOrder(...a) } }
+})
 const killSessionPty = vi.fn()
 vi.mock('../../../src/renderer/ptyTracker', () => ({ killSessionPty: (id: string) => killSessionPty(id) }))
 ;(globalThis as any).window.electronAPI = { update: { check: () => Promise.resolve(false), onAvailable: () => () => {}, getVersion: () => Promise.resolve('') }, pty: { kill: () => {} } }
@@ -98,6 +103,13 @@ describe('an entry that cannot start cannot be ticked (review finding 1; v8 act(
     act(() => { row.click() })
     act(() => { row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })
     expect(onToggleSelected).not.toHaveBeenCalled()
+    // Not ticking either: a press on it starts nothing.
+    const onLaunch = vi.fn()
+    act(() => m.root.render(React.createElement(ConfigRow as any, { config: cfg('a', { provider: 'codex' }), onLaunch, onContextMenu: noop })))
+    const idle = m.container.querySelector('[data-testid="config-row"]') as HTMLElement
+    act(() => { idle.click() })
+    act(() => { idle.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })
+    expect(onLaunch).not.toHaveBeenCalled()
   })
 
   it('Select says how many will start: an entry that went off while ticked is not counted, and is not launched', () => {
@@ -154,12 +166,14 @@ describe('the row menu follows v8 state by state (review findings 2 and 3)', () 
     expect(items()).toEqual(['ctx-open', 'ctx-start-another', 'ctx-pin', 'ctx-edit'])
   })
 
-  it('Start another on a Multi Spawn entry starts ONE more, whatever count its row starts', () => {
+  it('Start another on a Multi Spawn entry starts ONE more, whatever count its row starts', async () => {
     useConfigStore.setState({ groups: [], sections: [], configs: [cfg('a', { allowMultiSpawn: true, multiSpawnCount: 3 })] } as any)
     useSessionStore.setState({ sessions: [sess('s1', 'a')], activeSessionId: 's1' })
     render(); tab('saved')
     moreOf('[data-config-id="a"] [data-testid="config-row-more"]')
-    act(() => { (document.querySelector('[data-testid="ctx-start-another"]') as HTMLElement).click() })
+    // launchCopies (the row's N) awaits between copies: let every turn pass.
+    await act(async () => { (document.querySelector('[data-testid="ctx-start-another"]') as HTMLElement).click() })
+    for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve() })
     expect(useSessionStore.getState().sessions.filter((s) => s.configId === 'a').length).toBe(2)
   })
 })
@@ -313,6 +327,24 @@ describe('the headers\' menus, and Ungrouped plain (review finding 6)', () => {
     rightClick(ungrouped)
     expect(document.querySelector('[data-testid="head-menu"]')).toBeNull()
     expect(document.querySelector('[data-testid="sidebar-menu"]')).not.toBeNull()
+  })
+})
+
+describe('the search list is built only while it is wanted (review finding 11)', () => {
+  let m: ReturnType<typeof mount>
+  beforeEach(() => {
+    m = mount(); orderCalls.mockClear(); settings.sessionsPanelDefaultTab = 'running'
+    useConfigStore.setState({ groups: [], sections: [], configs: [cfg('c1'), cfg('c2')] } as any)
+    useSessionStore.setState({ sessions: [sess('s1', 'c1'), sess('s2', 'c2')], activeSessionId: 's1' })
+    act(() => m.root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
+  })
+  afterEach(() => { m.done(); settings.sessionsPanelDefaultTab = 'saved' })
+
+  it('nothing typed: a session ticking over (a re-draw) does not order the sessions for the search', () => {
+    orderCalls.mockClear()
+    for (let i = 0; i < 3; i++) act(() => { useSessionStore.setState({ activeSessionId: i % 2 ? 's1' : 's2' }) })
+    act(() => { useSessionStore.setState({ sessions: [sess('s1', 'c1', { status: 'working' }), sess('s2', 'c2')] }) })
+    expect(orderCalls).not.toHaveBeenCalled()
   })
 })
 

@@ -207,6 +207,9 @@ describe('sidebar dock -- hiding a feature', () => {
       q('sidebar-tip-pill')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }))
     })
     expect(q('dock-row-menu')).not.toBeNull()
+    // Drawn on the page, not inside the dock's size container (PagePortal).
+    expect(container.contains(q('dock-row-menu'))).toBe(false)
+    expect(q('dock-row-menu')!.closest('body')).toBe(document.body)
     expect(updates).toEqual([])
   })
 

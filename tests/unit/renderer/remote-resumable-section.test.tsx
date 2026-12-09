@@ -404,6 +404,8 @@ describe('Remote Resumable — context menu', () => {
     await mount()
     await rightClick(cards()[0])
     expect(q('[data-testid="rr-context-menu"]')).toBeTruthy()
+    // Drawn on the page, not inside the panel's size container (PagePortal).
+    expect(container.contains(q('[data-testid="rr-context-menu"]'))).toBe(false)
     expect(q('[data-testid="rr-ctx-resume"]')).toBeTruthy()
     expect(q('[data-testid="rr-ctx-remove"]')).toBeTruthy()
   })
