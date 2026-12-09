@@ -618,7 +618,7 @@ input[type="range"] {
   cursor: pointer;
   outline: 2px solid transparent;
   outline-offset: 2px;
-  transition: background-color var(--m-light) var(--m-ease), border-color var(--m-light) var(--m-ease), box-shadow var(--m-light) var(--m-ease), outline-color var(--m) var(--m-ease), --lamp var(--m-light) var(--m-ease), --stir var(--m) var(--m-ease), --quiet var(--m-light) var(--m-ease);
+  transition: background-color var(--m-light) var(--m-ease), border-color var(--m-light) var(--m-ease), box-shadow var(--m-light) var(--m-ease), outline-color var(--m) var(--m-ease), --lamp var(--m-light) var(--m-ease), --stir var(--m) var(--m-ease), --quiet var(--m-light) var(--m-ease), opacity var(--m) var(--m-ease);
 }
 /* The light: the line, and the card's own colour spreading in from it. Its
    bright core is on the line and has fallen away before the text starts. */
@@ -1125,14 +1125,15 @@ button.cap-part:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(-
   .side[data-search] .t-bar .t-btn--select[data-n] { padding: 0 9px 0 7px; }
   .side[data-search] .t-bar :is(.t-new-w, .t-btn--select:not([data-n]) .t-sel-w) { max-width: 0; margin-left: -5px; opacity: 0; }
 }
-/* At the panel's narrowest, New is its icon even with no search there. */
+/* At the panel's narrowest the buttons' padding closes up; New and Select
+   keep their icon and their word at every width the panel has (v8: the
+   word goes only for the search, above). */
 @container topbar (width < 196px) {
-  .t-bar .t-new-w { max-width: 0; margin-left: -5px; opacity: 0; }
   .t-bar .t-btn--new { padding: 0 6px; }
 }
 /* The names that match, under the field: the colour, the name with the typed
    part in bold, the machine (v8 .t-sug). */
-.t-sug { position: absolute; left: 8px; right: 8px; top: calc(100% - 3px); z-index: 30; display: flex; flex-direction: column; gap: 1px; padding: 4px; border-radius: 9px; border: 1px solid var(--border-strong); background: var(--surface-overlay); box-shadow: 0 16px 28px -10px rgba(0,0,0,.6), 0 4px 10px -4px rgba(0,0,0,.4), var(--highlight-inset); opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(-4px); transition: opacity var(--m) var(--m-ease), transform var(--m) var(--m-ease), visibility 0s linear var(--m); }
+.t-sug { position: absolute; margin: 0; left: 8px; right: 8px; top: calc(100% - 3px); z-index: 30; display: flex; flex-direction: column; gap: 1px; padding: 4px; border-radius: 9px; border: 1px solid var(--border-strong); background: var(--surface-overlay); box-shadow: 0 16px 28px -10px rgba(0,0,0,.6), 0 4px 10px -4px rgba(0,0,0,.4), var(--highlight-inset); opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(-4px); transition: opacity var(--m) var(--m-ease), transform var(--m) var(--m-ease), visibility 0s linear var(--m); }
 .t-sug[data-open] { opacity: 1; visibility: visible; pointer-events: auto; transform: none; transition: opacity var(--m) var(--m-ease), transform var(--m) var(--m-ease), visibility 0s linear 0s; }
 .t-sug-i { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; margin: 0; padding: 0 9px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: 12px; line-height: 16px; font-weight: 500; text-align: left; color: var(--text-secondary); white-space: nowrap; cursor: pointer; transition: background-color var(--m) var(--m-ease), color var(--m) var(--m-ease); }
 .t-sug-i:is(:hover, [data-on]) { background: color-mix(in srgb, var(--text-primary) 9%, transparent); color: var(--text-primary); }
@@ -1141,7 +1142,7 @@ button.cap-part:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(-
 .t-sug-n b { font-weight: 700; color: var(--text-primary); }
 .t-sug-m { flex: none; font-size: 11px; color: var(--text-muted); }
 /* What the search does not match is dimmed, not taken out: nothing moves. */
-.side :is(.q2-row, .session-card, [data-testid="config-row"])[data-dim] { opacity: .3; transition: opacity var(--m) var(--m-ease); }
+.side :is(.q2-row, .session-card, [data-testid="config-row"])[data-dim] { opacity: .3; }
 @media (prefers-contrast: more) {
   .t-switch, .t-btn, .t-search { border-color: var(--border-strong); }
   .t-seg[aria-selected="true"] { box-shadow: inset 0 0 0 1px var(--border-strong), var(--highlight-inset); }
@@ -1183,8 +1184,8 @@ button.grp-tw:hover { color: var(--text-primary); }
    its status pill, then the usage figure, the machine's name where it is not
    this computer, and the harness pill. Two rows, about half the height. The
    change is a fade: the panel goes, and comes back at its new scale. */
-.side > * { transition: opacity var(--m) var(--m-ease); }
-.side[data-swapping] > * { opacity: 0; }
+.side :is(.side-top, .views, .dock) { transition: opacity var(--m) var(--m-ease); }
+.side[data-swapping] :is(.side-top, .views, .dock) { opacity: 0; }
 .side[data-density="compact"] { --ctl-h: 24px; --ctl-r: 7px; }
 .side[data-density="compact"] .side-top { gap: 4px; padding: 6px 8px; }
 .side[data-density="compact"] :is(.t-switch, .t-search, .t-btn) { font-size: 11px; line-height: 14px; }
@@ -1280,7 +1281,7 @@ button.grp-tw:hover { color: var(--text-primary); }
   background-repeat: no-repeat;
   box-shadow: var(--highlight-inset), 0 8px 16px -8px rgba(0,0,0,.7);
 }
-.q2-row:is([data-picked], [data-found])::before { opacity: 1; }
+.q2-row:is([data-picked], [data-found], [data-starting])::before { opacity: 1; }
 .sv-dot { position: relative; z-index: 1; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--own); }
 /* The lead: the harness logo. It gives way to the action under the pointer,
    and to a tick box while Select is on. One place, three faces; they fade
@@ -1312,6 +1313,20 @@ button.grp-tw:hover { color: var(--text-primary); }
 .q2-row[data-off] { --name: var(--text-muted); }
 .q2-row[data-off]:not([data-state="running"], [data-ticking]) { cursor: default; }
 .q2-row[data-off] .q2-logo { filter: grayscale(.85); }
+/* An entry that cannot start has no tick box while Select is on (it cannot be
+   counted); its logo stays where the box would be. */
+.q2-row[data-off][data-ticking] .q2-logo { opacity: 1; }
+/* A start that failed says so, as a reason does, with a mark before it (v8). */
+.q2-why[data-why="failed"] { padding-left: 3px; color: var(--status-danger); background-color: color-mix(in srgb, var(--status-danger) 14%, transparent); }
+.q2-why[data-why="failed"]::before { content: '!'; flex: none; display: inline-grid; place-items: center; width: 11px; height: 11px; margin-right: 4px; border-radius: 50%; font-size: 8.5px; line-height: 1; font-weight: 800; color: var(--surface-panel); background-color: var(--status-danger); }
+/* A session of it is on its way (attaching, restarting): the row is lit, and
+   a line runs under it until the session's first output. */
+.q2-line { position: absolute; z-index: 1; left: 11px; right: 11px; bottom: 2px; height: 2px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--text-primary) 9%, transparent); opacity: 0; pointer-events: none; transition: opacity var(--m) var(--m-ease); }
+.q2-line > i { display: block; width: 38%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, transparent, var(--status-success)); transform: translateX(-100%); }
+.q2-row[data-starting] .q2-line { opacity: 1; }
+.q2-row[data-starting] .q2-line > i { animation: q2-run 1.5s cubic-bezier(.3, .5, .35, 1) infinite; }
+@keyframes q2-run { to { transform: translateX(270%); } }
+@media (prefers-reduced-motion: reduce) { .q2-line { display: none; } }
 /* The right end: where it runs, then one pill (ui/Cap.tsx). The machine's
    name says it is on another machine; the pill keeps what the name cannot
    say: how it connects, then how many are running. */
@@ -1342,6 +1357,8 @@ button.grp-tw:hover { color: var(--text-primary); }
    it is the last to shorten. */
 @container q2row (width < 300px) {
   .q2-why .q2-why-w { display: none; }
+  .q2-why[data-why="failed"] { padding: 0 3px; }
+  .q2-why[data-why="failed"]::before { margin-right: 0; }
 }
 @container q2row (width < 236px) {
   .q2-pill .cap-logo[data-conn="pssh"] .conn-w { display: none; }

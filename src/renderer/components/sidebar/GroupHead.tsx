@@ -43,6 +43,31 @@ export function GroupActMark({ glyph }: { glyph: GroupActGlyph }) {
   )
 }
 
+/** The name's field while a group is renamed (Saved's header and Running's
+ *  share it): Enter or leaving it keeps the name, Escape drops the change. */
+export function GroupRenameInput({ value, inputRef, onChange, onFinish, onCancel }: {
+  value: string
+  inputRef: React.RefObject<HTMLInputElement | null>
+  onChange: (value: string) => void
+  onFinish: () => void
+  onCancel: () => void
+}) {
+  return (
+    <input
+      ref={inputRef}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      onBlur={onFinish}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') onFinish()
+        if (e.key === 'Escape') onCancel()
+      }}
+      className="grp-edit"
+      aria-label="Name"
+    />
+  )
+}
+
 /** The fold's twisty: a small triangle that turns as its list folds away. */
 export function GroupTwisty() {
   return (

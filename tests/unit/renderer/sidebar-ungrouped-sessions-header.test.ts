@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 // #363 — an "Ungrouped" header over the loose running sessions, shown only
 // when there is a group (or section) above them, so a sidebar of nothing but
-// loose sessions stays clean. Collapsible and close-all like the group headers.
+// loose sessions stays clean. Collapsible like the group headers; as the
+// approved "Sidebar and title bar" mockup v8 draws it (2.1.3-beta.33 lane SB,
+// its data-plain header) it has no Close and no menu of its own.
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
@@ -114,16 +116,21 @@ describe('Sidebar "Ungrouped" sessions header (#363)', () => {
     expect(rowLabels()).toEqual(['session s1', 'session s2', 'session s3'])
   })
 
-  it('close-all closes only the loose sessions', () => {
+  it('is plain, as v8 draws it: a fold and a name, no Close; a group above it keeps its own Close', () => {
     CONFIG_STATE.groups = [{ id: 'g1', name: 'Backend' }]
     CONFIG_STATE.configs = [cfg('c1', { groupId: 'g1' }), cfg('c2')]
     SESSION_STATE.sessions = [sess('s1', 'c1'), sess('s2', 'c2'), sess('s3')]
     render()
-    const closeAll = container.querySelector<HTMLButtonElement>(`${HEADER} button[aria-label="Close all ungrouped sessions"]`)!
-    expect(closeAll).toBeTruthy()
-    act(() => closeAll.click())
-    expect(killSessionPty.mock.calls.map(c => c[0]).sort()).toEqual(['s2', 's3'])
-    expect(removeSession.mock.calls.map(c => c[0]).sort()).toEqual(['s2', 's3'])
+    const header = container.querySelector(HEADER) as HTMLElement
+    expect(header.hasAttribute('data-plain')).toBe(true)
+    expect(header.querySelector('.grp-act')).toBeNull()
+    expect(header.querySelector('button[aria-label^="Close all"]')).toBeNull()
+    // The group's own header still has its Close, and closes only its sessions.
+    const groupClose = container.querySelector<HTMLButtonElement>('[data-testid="group-header-close"]')!
+    expect(groupClose).toBeTruthy()
+    act(() => groupClose.click())
+    expect(killSessionPty.mock.calls.map(c => c[0])).toEqual(['s1'])
+    expect(removeSession.mock.calls.map(c => c[0])).toEqual(['s1'])
   })
 
   it('gets the same treatment inside a section: header only when the section also has a group', () => {

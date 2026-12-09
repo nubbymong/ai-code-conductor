@@ -18,6 +18,8 @@ export interface EntryRowIds {
   lock: string
   dot: string
   why: string
+  /** The chip of a start that failed. */
+  failed: string
   count: string
   more: string
   spawn: string
@@ -25,12 +27,15 @@ export interface EntryRowIds {
 
 export const SAVED_ROW_IDS: EntryRowIds = {
   row: 'config-row', tick: 'config-row-select-checkbox', lock: 'config-row-select-lock', dot: 'config-row-identity-dot',
-  why: 'config-row-provider-off', count: 'config-row-running-count', more: 'config-row-more', spawn: 'config-row-multi-spawn',
+  why: 'config-row-provider-off', failed: 'config-row-start-failed', count: 'config-row-running-count', more: 'config-row-more', spawn: 'config-row-multi-spawn',
 }
 export const QUICK_START_ROW_IDS: EntryRowIds = {
   row: 'quick-start-item', tick: 'quick-start-select-checkbox', lock: 'quick-start-select-lock', dot: 'quick-start-identity-dot',
-  why: 'quick-start-why', count: 'quick-start-running-count', more: 'quick-start-more', spawn: 'quick-start-multi-spawn',
+  why: 'quick-start-why', failed: 'quick-start-start-failed', count: 'quick-start-running-count', more: 'quick-start-more', spawn: 'quick-start-multi-spawn',
 }
+
+/** What a row says when its last start ended with nothing started. */
+export const NOT_STARTED_SAY = 'Not started'
 
 interface EntryRowProps {
   config: TerminalConfig
@@ -51,6 +56,12 @@ interface EntryRowProps {
   blockedTag?: string
   /** A running one-at-a-time entry: it cannot start another, or be ticked. */
   spawnBlocked: boolean
+  /** Its last start ended with nothing started (a tab that never started,
+   *  and no copy running): the row says so, and a click starts it again. */
+  failed?: boolean
+  /** A session of it is on its way (attaching or restarting): the row is lit
+   *  with a line until the session's first output. A click still opens it. */
+  starting?: boolean
   /** Allow Multi Spawn: how many a start starts, stepped by the ×N chip. */
   multiSpawn: boolean
   selectMode?: boolean
@@ -96,20 +107,28 @@ export default function EntryRow(p: EntryRowProps) {
   const copies = resolveMultiSpawnCount(config.multiSpawnCount)
   const copiesSay = copies === 1 ? '1 copy' : `${copies} copies`
   const spawnShown = p.multiSpawn && !p.selectMode && !running
-  const say = p.selectMode
-    ? (p.spawnBlocked ? p.cannotSelectSay : `${p.selected ? 'Deselect' : 'Select'} ${config.label}`)
-    : running ? `Open ${config.label}`
-      : off ? p.blockedReason!
+  // A start that failed: the row says so in its chip (mockup v8
+  // data-state="failed"); it can still be started, which tries again.
+  const failed = !off && !running && p.failed === true
+  // An entry that cannot start (its provider is off) cannot be ticked
+  // either, so Start N never counts what would be refused (review finding 1;
+  // mockup v8 act(): an off row that is not running does nothing at all).
+  const offIdle = off && !running
+  const say = offIdle ? p.blockedReason!
+    : p.selectMode
+      ? (off ? `${config.label}` : p.spawnBlocked ? p.cannotSelectSay : `${p.selected ? 'Deselect' : 'Select'} ${config.label}`)
+      : running ? `Open ${config.label}`
         : p.multiSpawn ? `Start ${copiesSay} of ${config.label}` : `Start ${config.label}`
 
   const activate = (anchor: HTMLElement) => {
+    if (offIdle) return
     if (p.selectMode) {
+      if (off) return
       if (p.spawnBlocked) p.onBlockedSelect?.(anchor)
       else p.onToggleSelected?.()
       return
     }
     if (running) { p.onOpen?.(); return }
-    if (off) return
     if (p.multiSpawn && p.onLaunchMany) p.onLaunchMany(copies)
     else p.onStart()
   }
@@ -132,14 +151,16 @@ export default function EntryRow(p: EntryRowProps) {
       className="q2-row"
       role="button"
       tabIndex={0}
-      title={say}
+      title={failed ? NOT_STARTED_SAY : say}
       aria-label={say}
-      aria-disabled={!p.selectMode && !running && off ? true : undefined}
+      aria-disabled={offIdle ? true : undefined}
+      aria-busy={running && p.starting ? true : undefined}
       aria-keyshortcuts={p.onMove ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
       style={{ ['--own' as string]: p.colour } as React.CSSProperties}
       data-harness={p.harness}
       data-conn={p.conn}
-      data-state={running ? 'running' : 'ready'}
+      data-state={running ? 'running' : failed ? 'failed' : 'ready'}
+      data-starting={running && p.starting ? '' : undefined}
       data-off={off ? '' : undefined}
       data-picked={p.selectMode && p.selected ? '' : undefined}
       data-ticking={p.selectMode ? '' : undefined}
@@ -183,7 +204,7 @@ export default function EntryRow(p: EntryRowProps) {
             ? <svg className="q2-g-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17L17 7" /><path d="M8 7h9v9" /></svg>
             : <svg className="q2-g-play" viewBox="0 0 8 10" fill="currentColor"><path d="M0 0l8 5-8 5z" /></svg>}
         </span>
-        {p.selectMode && (p.spawnBlocked ? (
+        {p.selectMode && !off && (p.spawnBlocked ? (
           <button
             type="button"
             className="q2-face q2-tick q2-lock"
@@ -220,6 +241,11 @@ export default function EntryRow(p: EntryRowProps) {
       {off && (
         <span className="q2-why" data-why="off" title={p.blockedReason} data-testid={ids.why}>
           <span className="q2-why-w">{tagLead}</span>{tagTail}
+        </span>
+      )}
+      {failed && (
+        <span className="q2-why" data-why="failed" title={NOT_STARTED_SAY} data-testid={ids.failed}>
+          <span className="q2-why-w">{NOT_STARTED_SAY}</span>
         </span>
       )}
       <span className="q2-end">
@@ -274,6 +300,9 @@ export default function EntryRow(p: EntryRowProps) {
           </span>
         )}
       </span>
+      {/* A session of it is on its way: a line runs under the row until its
+          first output (styles.css .q2-line); none under reduced motion. */}
+      <span className="q2-line" aria-hidden><i /></span>
     </div>
   )
 }

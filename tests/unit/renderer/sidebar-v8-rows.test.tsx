@@ -69,7 +69,8 @@ describe('one drawing for one entry, in Saved and in Quick Start', () => {
     const savedParts = [anatomy(saved), endParts(saved)]
     act(() => root.render(React.createElement(QuickStartPanel as any, { configs: [{ ...c, pinned: true }], running: new Map([['a', 2]]), onLaunch: noop, onContextMenu: noop })))
     const quick = container.querySelector('[data-testid="quick-start-item"]')!
-    expect(savedParts).toEqual([['sv-dot', 'q2-lead', 'q2-name', 'q2-end'], ['q2-more', 'q2-mach', 'q2-pill']])
+    // The line under the row is for a session on its way (the starting row).
+    expect(savedParts).toEqual([['sv-dot', 'q2-lead', 'q2-name', 'q2-end', 'q2-line'], ['q2-more', 'q2-mach', 'q2-pill']])
     expect([anatomy(quick), endParts(quick)]).toEqual(savedParts)
   })
 
@@ -135,11 +136,11 @@ describe('the row\'s menu starts with what a click does (mockup v8)', () => {
   const more = (id: string) => act(() => { (container.querySelector(`[data-config-id="${id}"] [data-testid="config-row-more"]`) as HTMLElement).click() })
   const items = () => [...container.querySelectorAll('[data-testid^="ctx-"]')].map((b) => b.getAttribute('data-testid'))
 
-  it('a ready row: Start, Select, then Pin, Edit, Duplicate, Delete', () => {
+  it('a ready Saved row: Start, then Pin, Edit, Duplicate, Delete; Select is Quick Start\'s and the control row\'s', () => {
     useConfigStore.setState({ groups: [], sections: [], configs: [cfg('a')] } as any)
     render()
     more('a')
-    expect(items()).toEqual(['ctx-start', 'ctx-select', 'ctx-pin', 'ctx-edit', 'ctx-delete'])
+    expect(items()).toEqual(['ctx-start', 'ctx-pin', 'ctx-edit', 'ctx-duplicate', 'ctx-delete'])
   })
 
   it('a running one-at-a-time row: Open and Start another; Start another raises the Multi Spawn prompt, it does not start', () => {
@@ -147,17 +148,18 @@ describe('the row\'s menu starts with what a click does (mockup v8)', () => {
     useSessionStore.setState({ sessions: [sess('s1', 'a')], activeSessionId: 's1' })
     render()
     more('a')
-    expect(items().slice(0, 3)).toEqual(['ctx-open', 'ctx-start-another', 'ctx-select'])
+    expect(items().slice(0, 3)).toEqual(['ctx-open', 'ctx-start-another', 'ctx-pin'])
     const before = useSessionStore.getState().sessions.length
     act(() => { (container.querySelector('[data-testid="ctx-start-another"]') as HTMLElement).click() })
     expect(container.querySelector('[data-testid="multi-spawn-popover"]')).not.toBeNull()
     expect(useSessionStore.getState().sessions.length).toBe(before)
   })
 
-  it('Select turns Select on and ticks the row', () => {
-    useConfigStore.setState({ groups: [], sections: [], configs: [cfg('a'), cfg('b')] } as any)
+  it('on a Quick Start row, Select turns Select on and ticks the row', () => {
+    useConfigStore.setState({ groups: [], sections: [], configs: [cfg('a', { pinned: true }), cfg('b', { pinned: true })] } as any)
     render()
-    more('b')
+    act(() => { (container.querySelector('[data-testid="panel-tab-running"]') as HTMLButtonElement).click() })
+    act(() => { (container.querySelector('[data-config-id="b"] [data-testid="quick-start-more"]') as HTMLElement).click() })
     act(() => { (container.querySelector('[data-testid="ctx-select"]') as HTMLElement).click() })
     const sel = container.querySelector('[data-testid="config-select-toggle"]') as HTMLElement
     expect(sel.getAttribute('aria-pressed')).toBe('true')
@@ -196,12 +198,13 @@ describe('the order the panel gives way as it narrows, 420px to 200px (mockup v8
     expect(CSS).toContain('\n.views { container: views / inline-size; }')
   })
 
-  it('the control row: with the search there and under 300px, New and Select give way to their icons; under 196px New is its icon anyway; the switch\'s icons go under 12rem', () => {
+  it('the control row: with the search there and under 300px, New and Select give way to their icons; with no search New keeps its word at every width (v8: the padding closes up under 196px, the word stays); the switch\'s icons go under 12rem', () => {
     const top = thresholds('topbar')
     expect(top.map((s) => s.px)).toEqual([300, 196])
     expect(top[0].body).toContain('.side[data-search] .t-bar :is(.t-new-w, .t-btn--select:not([data-n]) .t-sel-w) { max-width: 0;')
-    expect(top[1].body).toContain('.t-bar .t-new-w { max-width: 0;')
-    expect(top[1].body).not.toContain('data-search')
+    expect(top[1].body).toContain('.t-bar .t-btn--new { padding: 0 6px; }')
+    expect(top[1].body).not.toContain('.t-new-w')
+    expect(top[1].body).not.toContain('max-width')
     expect(CSS).toContain('@container panel-tabs (width < 12rem) {')
   })
 

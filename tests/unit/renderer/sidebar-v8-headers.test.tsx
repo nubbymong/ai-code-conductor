@@ -98,7 +98,7 @@ describe('one group header in both views (mockup v8)', () => {
     expect(CSS).toContain('.grp-head:is(:hover, :focus-within) .grp-acts { opacity: 1; }')
   })
 
-  it('each header has the actions v8 draws: Saved Start all and Delete, Running Close, Saved Ungrouped none', () => {
+  it('each header has the actions v8 draws: Saved Start all and Delete, Running Close, both Ungrouped none', () => {
     const titles = () => [...container.querySelectorAll('.grp-act')].map((b) => b.getAttribute('title'))
     act(() => root.render(React.createElement(GroupHeader as any, { group, ...rename, onContextMenu: noop })))
     expect(titles()).toEqual(['Start all', 'Delete'])
@@ -111,6 +111,14 @@ describe('one group header in both views (mockup v8)', () => {
     act(() => root.render(React.createElement(UngroupedConfigsHeader as any, { onToggleCollapse: noop })))
     expect(titles()).toEqual([])
     expect(container.querySelector('.grp-head')!.hasAttribute('data-plain')).toBe(true)
+    // Running's Ungrouped is the same plain header (v8 data-plain): no Close.
+    act(() => root.render(React.createElement(UngroupedSessionsHeader as any, { onToggleCollapse: noop })))
+    expect(titles()).toEqual([])
+    expect(container.querySelector('.grp-head')!.hasAttribute('data-plain')).toBe(true)
+    // Each has a name of its own for a query, not the groups'.
+    expect(container.querySelector('[data-testid="group-header-name"]')).toBeNull()
+    act(() => root.render(React.createElement(UngroupedConfigsHeader as any, { onToggleCollapse: noop })))
+    expect(container.querySelector('[data-testid="group-header-name"]')).toBeNull()
   })
 
   it('an action does its job and says what it is to a reader', () => {
@@ -166,6 +174,49 @@ describe('Quick Start header (mockup v8 .q2-head)', () => {
     expect(startAll).not.toHaveBeenCalled()
     act(() => (container.querySelector('[data-testid="quick-start-clear"]') as HTMLButtonElement).click())
     expect(clear).toHaveBeenCalledTimes(1)
+  })
+
+  it('Clear is not under the pointer\'s rule: it is the header\'s last part, after Start all, outside the hover-only actions (v8 .q2-clear order 3)', () => {
+    const props = { configs: [pin('a'), pin('b')], running: new Map(), onLaunch: noop, onContextMenu: noop, onStartAll: noop, onClearPicks: noop, selectMode: true, selectedIds: new Set(['a']) }
+    act(() => root.render(React.createElement(QuickStartPanel as any, props)))
+    const head = container.querySelector('.q2-head') as HTMLElement
+    const clear = container.querySelector('[data-testid="quick-start-clear"]') as HTMLElement
+    expect(clear.parentElement).toBe(head)
+    expect(clear.closest('.grp-acts')).toBeNull()
+    expect(head.lastElementChild).toBe(clear)
+    expect(head.querySelector('.grp-acts')!.compareDocumentPosition(clear) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('right-click on the header: Start all, then Compact view (v8 headMenu); it is drawn on the page, and is shut while nothing can start', () => {
+    const startAll = vi.fn()
+    const props = { configs: [pin('a'), pin('b')], running: new Map([['b', 1]]), onLaunch: noop, onContextMenu: noop, onStartAll: startAll }
+    act(() => root.render(React.createElement(QuickStartPanel as any, props)))
+    const head = container.querySelector('.q2-head') as HTMLElement
+    const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 30, clientY: 40 })
+    act(() => { head.dispatchEvent(ev) })
+    expect(ev.defaultPrevented).toBe(true)
+    const menu = document.querySelector('[data-testid="head-menu"]') as HTMLElement
+    expect(menu.parentElement).toBe(document.body)
+    expect([...menu.querySelectorAll('[role^="menuitem"]')].map((b) => b.textContent)).toEqual(['Start all', 'Compact view'])
+    act(() => { (document.querySelector('[data-testid="quick-start-menu-start-all"]') as HTMLElement).click() })
+    expect(startAll.mock.calls[0][0].map((c: any) => c.id)).toEqual(['a'])
+    expect(document.querySelector('[data-testid="head-menu"]')).toBeNull()
+    // Everything running: drawn, and does nothing.
+    act(() => root.render(React.createElement(QuickStartPanel as any, { ...props, running: new Map([['a', 1], ['b', 1]]) })))
+    act(() => { container.querySelector('.q2-head')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })) })
+    const item = document.querySelector('[data-testid="quick-start-menu-start-all"]') as HTMLElement
+    expect(item.getAttribute('aria-disabled')).toBe('true')
+    startAll.mockClear()
+    act(() => { item.click() })
+    expect(startAll).not.toHaveBeenCalled()
+  })
+
+  it('the search dims a Quick Start row that does not match, and none that does (it dims, never hides)', () => {
+    act(() => root.render(React.createElement(QuickStartPanel as any, {
+      configs: [pin('alpha'), pin('beta')], running: new Map(), onLaunch: noop, onContextMenu: noop, dim: (name: string) => name !== 'alpha',
+    })))
+    const rows = [...container.querySelectorAll('[data-testid="quick-start-item"]')]
+    expect(rows.map((r) => r.hasAttribute('data-dim'))).toEqual([false, true])
   })
 
   it('carries no Select of its own: the one Select is the control row\'s', () => {

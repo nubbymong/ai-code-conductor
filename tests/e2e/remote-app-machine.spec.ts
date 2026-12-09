@@ -752,8 +752,9 @@ async function launchConfig(page: Page, label: string): Promise<string> {
   await page.locator('[data-testid="panel-tab-saved"]').click()
   const row = page.locator('[data-testid="config-row"]').filter({ hasText: label }).first()
   await expect(row, `no saved config row for ${label}`).toBeVisible({ timeout: 15_000 })
-  const title = await row.getAttribute('title')
-  if (title !== `Start ${label}`) throw new Error(`${label} cannot be launched: ${title}`)
+  // The row's name for a reader is its start, also on a row whose last start failed (its tooltip then says "Not started").
+  const say = await row.getAttribute('aria-label')
+  if (say !== `Start ${label}`) throw new Error(`${label} cannot be launched: ${say}`)
   await row.press('Enter')
   return openSession(page, label)
 }

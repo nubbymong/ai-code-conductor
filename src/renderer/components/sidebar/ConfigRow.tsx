@@ -25,11 +25,6 @@ import EntryRow, { SAVED_ROW_IDS, type EntryConn, type EntryHarness, type EntryR
 interface ConfigRowProps {
   config: TerminalConfig
   onLaunch: () => void
-  /** Edit, Delete and Pin are the row's menu's now (mockup v8: the row's
-   *  other actions are behind More and on right-click). */
-  onEdit?: () => void
-  onDelete?: () => void
-  onPin?: () => void
   onContextMenu: (e: React.MouseEvent) => void
   /** How many live sessions this config has (owner revision 2026-08-24: a
    *  config is a template — it may relaunch while running, so the row shows a
@@ -57,8 +52,6 @@ interface ConfigRowProps {
   onLaunchMany?: (n: number) => void
   /** Persist the ×N control's stepped copy count on the config. */
   onSpawnCountChange?: (n: number) => void
-  /** Raise the "already running" popover for a refused LAUNCH, anchored here. */
-  onBlockedLaunch?: (anchor: HTMLElement) => void
   /** Raise the "can't be selected" popover for a refused SELECTION. */
   onBlockedSelect?: (anchor: HTMLElement) => void
   /** Pointer left a blocked affordance — start the popover's close grace. */
@@ -67,6 +60,10 @@ interface ConfigRowProps {
    *  match it; lit for a moment when the search has gone to it. */
   dim?: boolean
   found?: boolean
+  /** Its last start ended with nothing started; a session of it is on its
+   *  way (sidebar/savedConfigsView.ts). Both from the Sidebar's sessions. */
+  failed?: boolean
+  starting?: boolean
 }
 
 /**
@@ -129,7 +126,7 @@ export function useEntryFacts(config: TerminalConfig, runningCount: number) {
 }
 
 /** A row of Saved: the one-line session card (sidebar/EntryRow.tsx). */
-export default function ConfigRow({ config, onLaunch, onContextMenu, runningCount = 0, onOpenSession, draggable, onDragStart, onDragOver, onDrop, onDragEnd, dropLine, onDragLeave, onMove, selectMode, selected, onToggleSelected, onLaunchMany, onSpawnCountChange, onBlockedSelect, onPromptHoverOut, dim, found, ids = SAVED_ROW_IDS, harness }: ConfigRowProps & { ids?: EntryRowIds; harness?: EntryHarness }) {
+export default function ConfigRow({ config, onLaunch, onContextMenu, runningCount = 0, onOpenSession, draggable, onDragStart, onDragOver, onDrop, onDragEnd, dropLine, onDragLeave, onMove, selectMode, selected, onToggleSelected, onLaunchMany, onSpawnCountChange, onBlockedSelect, onPromptHoverOut, dim, found, failed, starting, ids = SAVED_ROW_IDS, harness }: ConfigRowProps & { ids?: EntryRowIds; harness?: EntryHarness }) {
   const f = useEntryFacts(config, runningCount)
   return (
     <EntryRow
@@ -158,6 +155,8 @@ export default function ConfigRow({ config, onLaunch, onContextMenu, runningCoun
       onMove={onMove}
       dim={dim}
       found={found}
+      failed={failed}
+      starting={starting}
     />
   )
 }

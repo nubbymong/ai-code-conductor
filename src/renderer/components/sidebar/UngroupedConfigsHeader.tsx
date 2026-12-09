@@ -25,7 +25,7 @@ export default function UngroupedConfigsHeader({ collapsed, onToggleCollapse }: 
       foldLabel={collapsed ? 'Expand ungrouped configs' : 'Collapse ungrouped configs'}
       testId="ungrouped-configs-header"
       toggleTestId="ungrouped-configs-toggle"
-      nameTestId="group-header-name"
+      nameTestId="ungrouped-configs-name"
     />
   )
 }

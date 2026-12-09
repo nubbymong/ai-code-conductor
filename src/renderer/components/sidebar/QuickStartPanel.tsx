@@ -1,9 +1,10 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { TerminalConfig } from '../../stores/configStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { launchBlockedReason, useLaunchGateSettings } from '../../hooks/useLaunchConfig'
 import { quickStartConfigs, resolveQuickStartCollapsed } from './sessionsPanelState'
 import { GroupActMark, GroupTwisty } from './GroupHead'
+import HeadMenu from './HeadMenu'
 import ConfigRow from './ConfigRow'
 import { QUICK_START_ROW_IDS } from './EntryRow'
 
@@ -15,7 +16,6 @@ interface QuickStartPanelProps {
   /** Allow Multi Spawn (phase 4) — ×N launch, blocked start, select mode. */
   onLaunchMany?: (config: TerminalConfig, n: number) => void
   onSpawnCountChange?: (config: TerminalConfig, n: number) => void
-  onBlockedLaunch?: (config: TerminalConfig, anchor: HTMLElement) => void
   onBlockedSelect?: (config: TerminalConfig, anchor: HTMLElement) => void
   onPromptHoverOut?: () => void
   /** Select mode is shared with the Saved tab — one mode, one selection. */
@@ -29,6 +29,12 @@ interface QuickStartPanelProps {
   onClearPicks?: () => void
   /** A running row's click: open its latest session. */
   onOpenSession?: (config: TerminalConfig) => void
+  /** Whether the sidebar's search dims this name (it dims, never hides). */
+  dim?: (name: string) => boolean
+  /** The configs whose last start ended with nothing started, and those with
+   *  a session on its way (sidebar/savedConfigsView.ts). */
+  failed?: ReadonlySet<string>
+  starting?: ReadonlySet<string>
 }
 
 /**
@@ -45,7 +51,6 @@ export default function QuickStartPanel({
   onContextMenu,
   onLaunchMany,
   onSpawnCountChange,
-  onBlockedLaunch,
   onBlockedSelect,
   onPromptHoverOut,
   selectMode,
@@ -54,12 +59,17 @@ export default function QuickStartPanel({
   onStartAll,
   onClearPicks,
   onOpenSession,
+  dim,
+  failed,
+  starting,
 }: QuickStartPanelProps) {
   const collapsed = resolveQuickStartCollapsed(useSettingsStore((s) => s.settings.quickStartCollapsed))
   const updateSettings = useSettingsStore((s) => s.updateSettings)
   // Both providers' switches, subscribed: a pin whose provider is off cannot
   // start (the one rule, isConfigLaunchBlocked, worded per provider).
   const launchGate = useLaunchGateSettings()
+  // The header's right-click menu: Start all, and Compact view (mockup v8).
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
 
   const items = quickStartConfigs(configs)
   const picking = !!selectMode && (selectedIds?.size ?? 0) > 0
@@ -76,7 +86,10 @@ export default function QuickStartPanel({
           Start all is the action a group has, under the pointer. While rows
           are ticked it offers only to clear them: the one Start for what is
           ticked is the Select button's, in the control row above. */}
-      <div className="grp-head q2-head">
+      <div
+        className="grp-head q2-head"
+        onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }) }}
+      >
         <button
           type="button"
           onClick={() => updateSettings({ quickStartCollapsed: !collapsed })}
@@ -94,11 +107,6 @@ export default function QuickStartPanel({
           <span className="q2-count" data-testid="quick-start-count">{items.length}</span>
         </button>
         <span className="grp-acts">
-          {picking && onClearPicks && (
-            <button type="button" className="grp-act" data-do="close" onClick={onClearPicks} title="Clear" aria-label="Clear" data-testid="quick-start-clear">
-              <GroupActMark glyph="close" />
-            </button>
-          )}
           {onStartAll && (
             <button
               type="button"
@@ -116,7 +124,30 @@ export default function QuickStartPanel({
             </button>
           )}
         </span>
+        {/* Clear is not under the pointer's rule: while rows are ticked it is
+            there, after Start all, at the header's far end (v8 .q2-clear). */}
+        {picking && onClearPicks && (
+          <button type="button" className="grp-act q2-clear" data-do="close" onClick={onClearPicks} title="Clear" aria-label="Clear" data-testid="quick-start-clear">
+            <GroupActMark glyph="close" />
+          </button>
+        )}
       </div>
+      {menu && (
+        <HeadMenu
+          x={menu.x}
+          y={menu.y}
+          label="Quick Start"
+          items={[{
+            label: 'Start all',
+            testId: 'quick-start-menu-start-all',
+            // The same set the header's own Start all starts; with rows
+            // ticked it is the Select button that starts them.
+            disabled: !onStartAll || picking || startable.length === 0,
+            onPress: () => onStartAll?.(startable),
+          }]}
+          onClose={() => setMenu(null)}
+        />
+      )}
       <div className="q2-list" data-ticking={selectMode ? '' : undefined} data-picking={picking ? '' : undefined}>
       {!collapsed && items.map((config) => (
         <QuickStartRow
@@ -133,6 +164,9 @@ export default function QuickStartPanel({
           onSpawnCountChange={(n) => onSpawnCountChange?.(config, n)}
           onBlockedSelect={(el) => onBlockedSelect?.(config, el)}
           onPromptHoverOut={onPromptHoverOut}
+          dim={dim?.(config.label)}
+          failed={failed?.has(config.id)}
+          starting={starting?.has(config.id)}
         />
       ))}
       </div>

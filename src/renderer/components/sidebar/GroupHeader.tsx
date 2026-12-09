@@ -1,6 +1,6 @@
 import React from 'react'
 import { ConfigGroup } from '../../stores/configStore'
-import GroupHead from './GroupHead'
+import GroupHead, { GroupRenameInput } from './GroupHead'
 
 interface GroupHeaderProps {
   group: ConfigGroup
@@ -31,18 +31,7 @@ export default function GroupHeader({ group, isRenaming, renameValue, renameRef,
       onNameDoubleClick={onStartRename}
       onNameContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onStartRename() }}
       renaming={isRenaming ? (
-        <input
-          ref={renameRef}
-          value={renameValue}
-          onChange={(e) => onRenameChange(e.target.value)}
-          onBlur={onRenameFinish}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') onRenameFinish()
-            if (e.key === 'Escape') onRenameCancel()
-          }}
-          className="grp-edit"
-          aria-label="Name"
-        />
+        <GroupRenameInput value={renameValue} inputRef={renameRef} onChange={onRenameChange} onFinish={onRenameFinish} onCancel={onRenameCancel} />
       ) : undefined}
       actions={[
         { label: 'Start all', glyph: 'start', onPress: onLaunchAll, testId: 'group-header-start-all' },

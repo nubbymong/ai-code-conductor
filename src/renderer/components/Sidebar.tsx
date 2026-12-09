@@ -20,7 +20,8 @@ import { trackUsage } from '../stores/tipsStore'
 import { generateId } from '../utils/id'
 import { matchesShortcut, DEFAULT_SHORTCUTS } from '../utils/shortcuts'
 import { canSwitchAccountForSession, sshMappedProfileId } from '../utils/sessionLaunch'
-import { useLaunchConfig, isMultiSpawnLaunchBlocked, alreadyRunningLaunchCopy, cannotSelectCopy } from '../hooks/useLaunchConfig'
+import { useLaunchConfig, useLaunchGateSettings, isConfigLaunchBlocked, launchBlockedReason, isMultiSpawnLaunchBlocked, alreadyRunningLaunchCopy, cannotSelectCopy } from '../hooks/useLaunchConfig'
+import { useTabLinkStore } from '../stores/tabLinkStore'
 import { resolveMultiSpawnCount, type PopoverAnchor } from '../utils/multiSpawn'
 import { useClickOutside } from '../hooks/useClickOutside'
 import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
@@ -43,7 +44,7 @@ import UngroupedSessionsHeader from './sidebar/UngroupedSessionsHeader'
 import { cardStateOf, groupFlagsOf } from './sidebar/cardState'
 import type { GroupFlags } from './sidebar/Badges'
 import UngroupedConfigsHeader from './sidebar/UngroupedConfigsHeader'
-import { runningConfigCounts, sessionInstanceOrdinals } from './sidebar/savedConfigsView'
+import { runningConfigCounts, sessionInstanceOrdinals, failedStartConfigIds, startingConfigIds } from './sidebar/savedConfigsView'
 import AskConductorDock from './sidebar/AskConductorDock'
 import QuickStartPanel from './sidebar/QuickStartPanel'
 import MultiSpawnPopover from './sidebar/MultiSpawnPopover'
@@ -68,6 +69,7 @@ import { closeSessionBatch } from '../utils/closeSessionBatch'
 import { saveConfigPassword } from '../utils/passwordSaved'
 import { writeSessionInput } from './terminal/tmuxWheelScroll'
 import SidebarSearch from './sidebar/SidebarSearch'
+import HeadMenu from './sidebar/HeadMenu'
 import { SidebarCompactMenu, useDensitySwap, useSidebarCompact } from './sidebar/CompactView'
 import { matchesName, useListOverflow, type SearchItem } from './sidebar/listSearch'
 import { sidebarSessionOrder } from '../lib/sessionOrder'
@@ -115,6 +117,8 @@ interface Props {
 // "Running" was cut to "Runni..." beside its icon (Snap e2e run 48174176942,
 // sidebar-narrow.png). A tab may still shrink below its content (min-w-0).
 const PANEL_TAB_ICON_CLASS = 't-ico shrink-0'
+/** The search's names while it has no use for any (the one empty list). */
+const NO_SEARCH_ITEMS: SearchItem[] = []
 const PANEL_TAB_CLASS = 't-seg min-w-0 focus-ring'
 
 /** planning #542: a dragleave into one of the row's own children is not a
@@ -171,7 +175,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // first — changes apply on the next launch and a destination change can break
   // resume. Null once the user proceeds (→ editingConfig) or cancels.
   const [editGuardConfig, setEditGuardConfig] = useState<TerminalConfig | null>(null)
-  const [contextMenuConfig, setContextMenuConfig] = useState<{ configId: string; x: number; y: number } | null>(null)
+  const [contextMenuConfig, setContextMenuConfig] = useState<{ configId: string; x: number; y: number; quick?: boolean } | null>(null)
   const [renamingGroupId, setRenamingGroupId] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [sessionGroupCollapsed, setSessionGroupCollapsed] = useState<Record<string, boolean>>({})
@@ -343,6 +347,13 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const sideMenuEl = sideMenu
     ? <SidebarCompactMenu x={sideMenu.x} y={sideMenu.y} onClose={() => setSideMenu(null)} />
     : null
+  // A Running group's header menu (mockup v8, headMenu): Rename, Close, and
+  // Compact view. "Ungrouped" has none, and the sidebar's own menu answers.
+  const [runningGroupMenu, setRunningGroupMenu] = useState<{ x: number; y: number; groupId: string; name: string; sessionIds: string[] } | null>(null)
+  const openRunningGroupMenu = (e: React.MouseEvent, group: ConfigGroup, groupSessions: Session[]) => {
+    e.preventDefault()
+    setRunningGroupMenu({ x: e.clientX, y: e.clientY, groupId: group.id, name: group.name, sessionIds: groupSessions.map((x) => x.id) })
+  }
   const runningListRef = useRef<HTMLDivElement | null>(null)
   // The entry the search went to: lit for a moment, as v8's [data-found].
   const [foundConfigId, setFoundConfigId] = useState<string | null>(null)
@@ -352,6 +363,12 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // delete guard read these; launch-all skips anything counted (bring-up).
   // `sessions` already excludes the Ask session.
   const runningCounts = useMemo(() => runningConfigCounts(sessions), [sessions])
+  // 2.1.3-beta.33 lane SB (mockup v8's row states, review finding 7): a row
+  // says when its last start ended with nothing started, and is lit with a
+  // line while a session of it is on its way.
+  const tabLinks = useTabLinkStore((s) => s.links)
+  const failedConfigIds = useMemo(() => failedStartConfigIds(sessions, runningCounts), [sessions, runningCounts])
+  const startingIds = useMemo(() => startingConfigIds(sessions, tabLinks), [sessions, tabLinks])
   // Per-session instance ordinal (#454), same input array as the counts so the
   // two always agree. Only same-config 2+ instances get a number.
   const sessionOrdinals = useMemo(() => sessionInstanceOrdinals(sessions), [sessions])
@@ -556,6 +573,16 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // ticked when the user changes tab.
   const [selectMode, setSelectMode] = useState(false)
   const [selectedConfigIds, setSelectedConfigIds] = useState<Set<string>>(new Set())
+  // What Start N would start (review finding 1): the ticked entries that can
+  // start. An entry whose provider is off has no tick box, and one that
+  // became off or one-at-a-time-blocked while the selection sat there is not
+  // counted, so the button never promises more than the launch does.
+  const launchGate = useLaunchGateSettings()
+  const pickedIds = useMemo(() => new Set(
+    configs
+      .filter((c) => selectedConfigIds.has(c.id) && !isConfigLaunchBlocked(c, launchGate) && !isMultiSpawnLaunchBlocked(c, runningCounts.get(c.id) ?? 0))
+      .map((c) => c.id),
+  ), [configs, selectedConfigIds, launchGate, runningCounts])
   // The needs-Multi-Spawn popover: at most one open, owned here (like the
   // context menus) so it is positioned `fixed` OUTSIDE the two scrollers.
   const [multiSpawnPrompt, setMultiSpawnPrompt] = useState<
@@ -632,12 +659,11 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   }
 
   /** Run all: one fresh session per selected config, then out of select mode.
-   *  Anything that became one-at-a-time-blocked while the selection sat there
-   *  is dropped rather than silently refused by the backstop. */
+   *  Anything that became one-at-a-time-blocked, or whose provider went off,
+   *  while the selection sat there is dropped (pickedIds) rather than silently
+   *  refused by the backstop. */
   const launchSelection = async () => {
-    const chosen = configs.filter(
-      (c) => selectedConfigIds.has(c.id) && !isMultiSpawnLaunchBlocked(c, runningCounts.get(c.id) ?? 0),
-    )
+    const chosen = configs.filter((c) => pickedIds.has(c.id))
     exitSelectMode()
     for (const config of chosen) await launchFromConfig(config)
   }
@@ -650,9 +676,9 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     }
   }
 
-  const handleConfigContextMenu = (e: React.MouseEvent, configId: string) => {
+  const handleConfigContextMenu = (e: React.MouseEvent, configId: string, quick?: boolean) => {
     e.preventDefault()
-    setContextMenuConfig({ configId, x: e.clientX, y: e.clientY })
+    setContextMenuConfig({ configId, x: e.clientX, y: e.clientY, quick })
   }
 
   const handleMoveToGroup = (configId: string, groupId: string | undefined) => {
@@ -950,11 +976,22 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     ...unsectionedGroups.flatMap((g) => g.configs),
     ...unsectionedUngroupedConfigs,
   ]
-  const searchItems: SearchItem[] = panelTab === 'saved'
-    ? savedDrawOrder.map((c) => ({ id: c.id, name: c.label, machine: machineNameOf(c), colour: colourOf(c) }))
-    : sidebarSessionOrder(sessions, { configs, groups, sections }).map((s) => ({
-        id: s.id, name: s.customName?.trim() || s.label, machine: machineNameOf(s), colour: colourOf(s),
-      }))
+  // Built only while the search can use them (it is on and something is
+  // typed), and again only when the lists or what they are drawn from
+  // change: this component draws on every session tick, and the names, the
+  // machines and the colours of every entry are no work to repeat there.
+  const searchWanted = searchOn && searchQuery !== ''
+  const searchItems: SearchItem[] = useMemo(() => {
+    if (!searchWanted) return NO_SEARCH_ITEMS
+    return panelTab === 'saved'
+      ? savedDrawOrder.map((c) => ({ id: c.id, name: c.label, machine: machineNameOf(c), colour: colourOf(c) }))
+      : sidebarSessionOrder(sessions, { configs, groups, sections }).map((s) => ({
+          id: s.id, name: s.customName?.trim() || s.label, machine: machineNameOf(s), colour: colourOf(s),
+        }))
+    // savedDrawOrder, machineNameOf and colourOf are rebuilt each draw from
+    // exactly these.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchWanted, panelTab, configs, sessions, groups, sections, theme, hostMachines])
   const reducedMotion = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   /** Bring an element of a list into view once the list has drawn it. */
   const bringIntoView = (list: HTMLElement | null, selector: string, focus: boolean) => {
@@ -1126,9 +1163,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         key={config.id}
         config={config}
         onLaunch={() => launchFromConfig(config)}
-        onEdit={() => requestEditConfig(config)}
-        onDelete={() => handleDeleteConfig(config.id)}
-        onPin={() => togglePinned(config.id)}
         onContextMenu={(e) => handleConfigContextMenu(e, config.id)}
         runningCount={runningCount}
         onOpenSession={runningCount > 0 ? () => openLatestSession(config.id) : undefined}
@@ -1143,11 +1177,12 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         dim={dimmed(config.label)}
         found={foundConfigId === config.id}
         selectMode={selectMode}
-        selected={selectedConfigIds.has(config.id)}
+        selected={pickedIds.has(config.id)}
         onToggleSelected={() => toggleConfigSelected(config.id)}
         onLaunchMany={(n) => { void launchCopies(config, n) }}
         onSpawnCountChange={(n) => setSpawnCount(config, n)}
-        onBlockedLaunch={(el) => showMultiSpawnPrompt(config.id, 'launch', el)}
+        failed={failedConfigIds.has(config.id)}
+        starting={startingIds.has(config.id)}
         onBlockedSelect={(el) => showMultiSpawnPrompt(config.id, 'select', el)}
         onPromptHoverOut={hideMultiSpawnPromptSoon}
       />
@@ -1267,7 +1302,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         if (e.key !== 'Escape' || e.defaultPrevented || !selectMode) return
         const t = e.target as HTMLElement
         if (t.closest?.('input, textarea, [role="menu"]')) return
-        if (contextMenuConfig || sessionContextMenu || groupContextMenu || showNewMenu || sideMenu) return
+        if (contextMenuConfig || sessionContextMenu || groupContextMenu || showNewMenu || sideMenu || runningGroupMenu) return
         exitSelectMode()
       }}
     >
@@ -1412,12 +1447,12 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           )}
         </div>
         <button
-          onClick={() => { if (selectMode && selectedConfigIds.size > 0) void launchSelection(); else toggleSelectMode() }}
+          onClick={() => { if (selectMode && pickedIds.size > 0) void launchSelection(); else toggleSelectMode() }}
           aria-pressed={selectMode}
-          aria-label={selectMode && selectedConfigIds.size > 0 ? `Start ${selectedConfigIds.size}` : 'Select'}
-          data-n={selectMode && selectedConfigIds.size > 0 ? selectedConfigIds.size : undefined}
+          aria-label={selectMode && pickedIds.size > 0 ? `Start ${pickedIds.size}` : 'Select'}
+          data-n={selectMode && pickedIds.size > 0 ? pickedIds.size : undefined}
           data-testid="config-select-toggle"
-          title={selectMode && selectedConfigIds.size > 0 ? `Start ${selectedConfigIds.size}` : 'Select'}
+          title={selectMode && pickedIds.size > 0 ? `Start ${pickedIds.size}` : 'Select'}
           className="t-btn t-btn--select focus-ring"
         >
           <svg className="t-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -1425,7 +1460,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           </svg>
           <span className="t-sel-w">
             <span className="t-sel-a">Select</span>
-            <span className="t-sel-b" aria-hidden>Start <span data-testid="select-start-count">{selectedConfigIds.size}</span></span>
+            <span className="t-sel-b" aria-hidden>Start <span data-testid="select-start-count">{pickedIds.size}</span></span>
           </span>
         </button>
       </div>
@@ -1581,6 +1616,11 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           currentSectionId={configs.find((c) => c.id === contextMenuConfig.configId)?.sectionId}
           isPinned={configs.find((c) => c.id === contextMenuConfig.configId)?.pinned}
           running={(runningCounts.get(contextMenuConfig.configId) ?? 0) > 0}
+          quick={contextMenuConfig.quick}
+          startBlockedReason={(() => {
+            const cfg = configs.find((c) => c.id === contextMenuConfig.configId)
+            return cfg ? launchBlockedReason(cfg, launchGate) : undefined
+          })()}
           onMoveToGroup={(gid) => handleMoveToGroup(contextMenuConfig.configId, gid)}
           onCreateGroup={(name) => handleCreateGroupAndMove(contextMenuConfig.configId, name)}
           onMoveToSection={(sid) => handleMoveConfigToSection(contextMenuConfig.configId, sid)}
@@ -1617,11 +1657,12 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             if (!cfg) return
             // A one-at-a-time entry that runs cannot start another: the Multi
             // Spawn prompt says so and offers to allow it (finding 10: no
-            // dead start control on a running row).
+            // dead start control on a running row). Allowed, it starts ONE
+            // more, whatever count its row's click starts (v8 another()).
             if (isMultiSpawnLaunchBlocked(cfg, runningCounts.get(cfg.id) ?? 0)) {
               const row = document.querySelector<HTMLElement>(`[data-config-id="${cfg.id}"]`)
               showMultiSpawnPrompt(cfg.id, 'launch', row ?? anchor)
-            } else startConfig(cfg)
+            } else void launchFromConfig(cfg)
           }}
           onSelect={() => {
             const id = contextMenuConfig.configId
@@ -1683,15 +1724,17 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         configs={configs}
         running={runningCounts}
         onLaunch={launchFromConfig}
-        onContextMenu={handleConfigContextMenu}
+        onContextMenu={(e, id) => handleConfigContextMenu(e, id, true)}
         onOpenSession={(config) => openLatestSession(config.id)}
         onLaunchMany={(config, n) => { void launchCopies(config, n) }}
         onSpawnCountChange={setSpawnCount}
-        onBlockedLaunch={(config, el) => showMultiSpawnPrompt(config.id, 'launch', el)}
         onBlockedSelect={(config, el) => showMultiSpawnPrompt(config.id, 'select', el)}
         onPromptHoverOut={hideMultiSpawnPromptSoon}
+        dim={dimmed}
+        failed={failedConfigIds}
+        starting={startingIds}
         selectMode={selectMode}
-        selectedIds={selectedConfigIds}
+        selectedIds={pickedIds}
         onToggleSelected={toggleConfigSelected}
         onStartAll={(list) => { void (async () => { for (const c of list) await launchFromConfig(c) })() }}
         onClearPicks={() => setSelectedConfigIds(new Set())}
@@ -1821,6 +1864,14 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
                       flags={sessionGroupCollapsed[group.id] ? flagsOf(groupSessions) : undefined}
                       onToggleCollapse={() => setSessionGroupCollapsed((prev) => ({ ...prev, [group.id]: !prev[group.id] }))}
                       onCloseAll={() => { closeSessionBatch(groupSessions.map((s) => s.id)) }}
+                      isRenaming={renamingGroupId === group.id}
+                      renameValue={renameValue}
+                      renameRef={renameInputRef}
+                      onRenameChange={setRenameValue}
+                      onRenameFinish={handleFinishRename}
+                      onRenameCancel={() => { setRenamingGroupId(null); setRenameValue('') }}
+                      onStartRename={() => handleStartRename(group.id, group.name)}
+                      onContextMenu={(e) => openRunningGroupMenu(e, group, groupSessions)}
                     />
                     {!sessionGroupCollapsed[group.id] && (
                       <div className="space-y-0.5">
@@ -1838,7 +1889,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
                       collapsed={ungroupedSessionsCollapsed[section.id]}
                       flags={ungroupedSessionsCollapsed[section.id] ? flagsOf(looseSessions) : undefined}
                       onToggleCollapse={() => toggleUngroupedSessionsCollapsed(section.id)}
-                      onCloseAll={() => { closeSessionBatch(looseSessions.map((s) => s.id)) }}
                     />
                     {!ungroupedSessionsCollapsed[section.id] && (
                       <div className="space-y-0.5">
@@ -1863,6 +1913,14 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
               flags={sessionGroupCollapsed[group.id] ? flagsOf(groupSessions) : undefined}
               onToggleCollapse={() => setSessionGroupCollapsed((prev) => ({ ...prev, [group.id]: !prev[group.id] }))}
               onCloseAll={() => { closeSessionBatch(groupSessions.map((s) => s.id)) }}
+              isRenaming={renamingGroupId === group.id}
+              renameValue={renameValue}
+              renameRef={renameInputRef}
+              onRenameChange={setRenameValue}
+              onRenameFinish={handleFinishRename}
+              onRenameCancel={() => { setRenamingGroupId(null); setRenameValue('') }}
+              onStartRename={() => handleStartRename(group.id, group.name)}
+              onContextMenu={(e) => openRunningGroupMenu(e, group, groupSessions)}
             />
             {!sessionGroupCollapsed[group.id] && (
               <div className="space-y-0.5">
@@ -1884,7 +1942,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
               collapsed={ungroupedSessionsCollapsed['']}
               flags={ungroupedSessionsCollapsed[''] ? flagsOf(unsectionedUngroupedSessions) : undefined}
               onToggleCollapse={() => toggleUngroupedSessionsCollapsed('')}
-              onCloseAll={() => { closeSessionBatch(unsectionedUngroupedSessions.map((s) => s.id)) }}
             />
             {!ungroupedSessionsCollapsed[''] && (
               <div className="space-y-0.5">
@@ -1928,6 +1985,18 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
 
       {/* Session context menu */}
       {sideMenuEl}
+      {runningGroupMenu && (
+        <HeadMenu
+          x={runningGroupMenu.x}
+          y={runningGroupMenu.y}
+          label="Group"
+          items={[
+            { label: 'Rename', testId: 'head-menu-rename', onPress: () => handleStartRename(runningGroupMenu.groupId, runningGroupMenu.name) },
+            { label: 'Close', testId: 'head-menu-close', onPress: () => closeSessionBatch(runningGroupMenu.sessionIds) },
+          ]}
+          onClose={() => setRunningGroupMenu(null)}
+        />
+      )}
       {sessionContextMenu && (() => {
         const s = sessions.find((s) => s.id === sessionContextMenu.sessionId)
         if (!s) return null
