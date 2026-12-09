@@ -14,9 +14,9 @@
  * conversation) asked with no key, a missing list or an empty one, answers null,
  * and a tab that cannot hold such a fact says why (Keys.cannot). Five public
  * answers are checked against an independent signal: isSessionWritable,
- * isSessionLiveOrStarting and getActivePtySessionIds against the PTY map, the
- * registry's live mark against the calls that set it, and the PTY integrity
- * count's reset or end.
+ * isSessionLiveOrStarting and getActivePtySessionIds against the PTY map,
+ * isPtySessionLive against the calls that set the live mark and against the
+ * reader, and the PTY integrity count's reset or end.
  *
  * Tab kinds (11): this computer through node-pty (terminal, Claude Code, the
  * second provider), the same three through the session helper on this
@@ -245,6 +245,7 @@ vi.mock('../../../src/main/sessions/kept-launches', async (importOriginal) => {
 
 const pm = await import('../../../src/main/pty-manager')
 const { spawnPty, killAllPty, gracefulExitAllPty, beginSpawnPreparation, writePty, getSshFlow, isSessionWritable, isSessionLiveOrStarting, getActivePtySessionIds } = pm
+const { isPtySessionLive } = await import('../../../src/main/session-registry')
 const { sessionStoresForTest, sessionRunForTest, lifecycleCore, SESSION_STORE_NAMES } = await import('../../../src/main/sessions/launch-bindings')
 type Fact = keyof typeof SESSION_STORE_NAMES
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
@@ -347,13 +348,13 @@ const holesSeen = new Set<Hole>()
 /** The named rows besides the ledger's own, each met at least once (the acquisition guard). */
 const rowsMet = new Set<string>()
 const ROWS = ['P7 keeps the SSH targets under a setup mark', 'the lease goes when its process does', 'carry: not ended while the old run ends', 'carry: ended after its exit', 'carry: ended after the grace', 'carry: the kept conversation survives the kill']
-/** The rows this file proves by a call (a spy, a fake's count, a public answer), each by name: not by state. */
+/** The rows this file proves by a call (a spy, or a fake's count), each by name: not by state. The public answers snap() cross-checks are not counted here. */
 const byCall = new Set<string>()
 const viaCall = (row: string): void => { byCall.add(row) }
 /** Release lines whose removal is red ONLY through a call: the fact still reads false by state, because a second release does it too (the mutant runs). */
 const CALL_ONLY: Array<{ fact: Fact; line: string; via: string }> = [
   { fact: 'refreshWaitSpawns', line: 'the landing spawn\'s own clear of its wait (pty-manager.ts:2588); the spawn\'s kill at :2757 clears it again', via: 'a landing ends no session' },
-  { fact: 'launchLeases', line: 'the kill\'s delete of the lease (pty-manager.ts:7257); the lifecycle unbind deletes it at the end too', via: 'the lease is held while its process winds down' },
+  { fact: 'launchLeases', line: 'the kill\'s delete of the lease (pty-manager.ts:7257); the lifecycle unbind in the same kill\'s cleanup deletes it too (and releases the lease at once, which the call row catches)', via: 'the lease is held while its process winds down' },
 ]
 const checked = { byState: new Set<Fact>(), cells: 0, declared: new Set<string>() }
 
@@ -381,7 +382,13 @@ function snap(id: string, keys: Keys): Snap {
   expect(isSessionWritable(id), 'isSessionWritable').toBe(s.ptySessions)
   expect(isSessionLiveOrStarting(id), 'isSessionLiveOrStarting').toBe(s.ptySessions === true || s.refreshWaitSpawns === true)
   expect(getActivePtySessionIds().includes(id), 'getActivePtySessionIds').toBe(s.ptySessions)
-  expect(h.marks.get(id) === true, 'the live mark against the calls that set it (the reader answers isPtySessionLive)').toBe(s.livePtySessions)
+  // isPtySessionLive is held against two signals: the calls that set the mark (markPtySessionAlive and markPtySessionGone,
+  // recorded in h.marks), and the reader's own answer. Today the reader answers that fact by calling isPtySessionLive, so the
+  // second comparison is a self-check. It becomes the cross-check once S2.2 re-points the reader at the directory (record.live):
+  // a public answer left reading a set nobody writes any more then differs from the directory, and this fails.
+  const live = isPtySessionLive(id)
+  expect(live, 'isPtySessionLive against the reader').toBe(s.livePtySessions)
+  expect(h.marks.get(id) === true, 'isPtySessionLive against the calls that set the live mark').toBe(live)
   return s
 }
 
