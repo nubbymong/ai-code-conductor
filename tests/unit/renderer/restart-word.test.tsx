@@ -20,6 +20,7 @@ import { act } from 'react'
 const sessionState: any = { sessions: [] }
 const settingsState: any = { settings: {} }
 const restartState = vi.hoisted(() => ({ result: true, calls: 0 }))
+const programRestart = vi.hoisted(() => ({ calls: 0 }))
 
 vi.mock('../../../src/renderer/stores/sessionStore', () => ({
   useSessionStore: Object.assign((sel: any) => sel(sessionState), { getState: () => sessionState }),
@@ -33,12 +34,18 @@ vi.mock('../../../src/renderer/stores/accountProfilesStore', () => ({ useAccount
 vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({
   useRestartSession: () => ({ restart: () => { restartState.calls++; return restartState.result } }),
 }))
+// The one-click offer to restart the CLI on its machine is shown (its notice is on screen).
+vi.mock('../../../src/renderer/lib/remoteProgramRestart', async (original) => ({
+  ...(await original<typeof import('../../../src/renderer/lib/remoteProgramRestart')>()),
+  updateInstalledOnScreen: () => true,
+  restartProgramOnMachine: async () => { programRestart.calls++; return { ok: true as const } },
+}))
 vi.mock('../../../src/renderer/hooks/useSwitchAccount', () => ({ useSwitchAccount: () => () => {} }))
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
 
 const { default: SessionStatusStrip } = await import('../../../src/renderer/components/SessionStatusStrip')
 const { RemoteRestartControl } = await import('../../../src/renderer/components/RemoteRestartControl')
-const { RestartWord, restartWord } = await import('../../../src/renderer/components/RestartWord')
+const { RestartWord, restartWord, RESTART_RAISED_STYLE } = await import('../../../src/renderer/components/RestartWord')
 const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
 
 let container: HTMLDivElement
@@ -53,6 +60,7 @@ beforeEach(() => {
   settingsState.settings = { statusLine: { font: 'sans', fontSize: 11 }, theme: 'dark', accountAliases: {}, accountColourOverrides: {} }
   restartState.result = true
   restartState.calls = 0
+  programRestart.calls = 0
   useTabLinkStore.setState({ links: {} })
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -141,6 +149,58 @@ describe('the status line\'s Restart reads Restarting while its tab restarts', (
     expect(button().textContent).toBe('Restarting')
   })
 
+  // Lane V1 review (MINOR 2; the approved mockup's Restart state): while the
+  // tab restarts the button is raised and takes no press.
+  it('Restarting is raised, not the muted ghost: primary text, a subtle border, a 7% fill; no danger tint under the pointer; a press does nothing', () => {
+    strip()
+    expect(button().style.color).toBe('var(--text-muted)')
+    expect(button().hasAttribute('aria-disabled')).toBe(false)
+    act(() => { button().click() })
+    expect(restartState.calls).toBe(1)
+    expect(button().textContent).toBe('Restarting')
+    expect(button().getAttribute('aria-disabled')).toBe('true')
+    expect(RESTART_RAISED_STYLE.background).toBe('color-mix(in srgb, var(--text-primary) 7%, var(--surface-raised))')
+    expect(button().style.color).toBe('var(--text-primary)')
+    expect(button().style.border).toBe('1px solid var(--border-subtle)')
+    expect(button().style.background).toContain('var(--text-primary) 7%')
+    act(() => { button().dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+    expect(button().style.color).toBe('var(--text-primary)')
+    expect(button().style.background).not.toContain('--status-danger')
+    // A second press does not restart the CLI that is starting.
+    act(() => { button().click() })
+    act(() => { button().click() })
+    expect(restartState.calls).toBe(1)
+    expect(useTabLinkStore.getState().links.s1).toBe('restarting')
+    // The new start's first output: the ghost again, and it takes a press.
+    link(null)
+    expect(button().getAttribute('aria-disabled')).toBeNull()
+    expect(button().style.color).toBe('var(--text-muted)')
+    act(() => { button().click() })
+    expect(restartState.calls).toBe(2)
+  })
+
+  it('re-attaching and a link that is off leave Restart a plain button that takes a press (it is the way out of a link that does not come back)', () => {
+    strip()
+    link('attaching')
+    expect(button().hasAttribute('aria-disabled')).toBe(false)
+    expect(button().style.color).toBe('var(--text-muted)')
+    act(() => { button().click() })
+    expect(restartState.calls).toBe(1)
+    link('off')
+    act(() => { button().click() })
+    expect(restartState.calls).toBe(2)
+  })
+
+  it('a terminal-only tab\'s Restart is raised and inert while it restarts too', () => {
+    sessionState.sessions = [{ id: 's1', shellOnly: true, createdAt: 1 }]
+    strip()
+    act(() => { button().click() })
+    expect(button().getAttribute('aria-disabled')).toBe('true')
+    expect(button().style.color).toBe('var(--text-primary)')
+    act(() => { button().click() })
+    expect(restartState.calls).toBe(1)
+  })
+
   it('restartWord: the two words', () => {
     expect(restartWord(false)).toBe('Restart')
     expect(restartWord(true)).toBe('Restarting')
@@ -167,6 +227,47 @@ describe('the Restart menu of a tab on another machine (RemoteRestartControl)', 
     act(() => { item('tab')!.click() })
     expect(useTabLinkStore.getState().links.s1).toBeUndefined()
     expect(trigger().textContent).toBe('Restart')
+  })
+})
+
+describe('the remote Restart menu while its tab restarts (lane V1 review, MINOR 2)', () => {
+  const session = { id: 's1', label: 'pi work', provider: 'claude', sessionType: 'ssh', remoteVia: 'helper', createdAt: 1, sshConfig: { host: 'pi.lan', port: 22, username: 'dev', remotePath: '~' } } as any
+  const draw = () => act(() => { root.render(<RemoteRestartControl session={session} machine="Pi" onNote={() => {}} pillClass="pill" />) })
+  const trigger = () => container.querySelector('[data-testid="remote-restart"]') as HTMLButtonElement
+  const offer = () => container.querySelector('[data-testid="remote-update-offer"]') as HTMLButtonElement | null
+  const menu = () => document.body.querySelector('[data-testid="remote-restart-menu"]')
+
+  it('its trigger is raised and does not open; the menu it had open closes; Restart is a plain menu when it is back', () => {
+    draw()
+    act(() => { trigger().click() })
+    expect(menu()).not.toBeNull()
+    link('restarting')
+    expect(menu()).toBeNull()
+    expect(trigger().textContent).toBe('Restarting')
+    expect(trigger().getAttribute('aria-disabled')).toBe('true')
+    expect(trigger().style.color).toBe('var(--text-primary)')
+    expect(trigger().style.borderColor).toBe('var(--border-subtle)')
+    expect(trigger().style.background).toContain('var(--text-primary) 7%')
+    act(() => { trigger().click() })
+    expect(menu()).toBeNull()
+    expect(restartState.calls).toBe(0)
+    link(null)
+    expect(trigger().hasAttribute('aria-disabled')).toBe(false)
+    act(() => { trigger().click() })
+    expect(menu()).not.toBeNull()
+  })
+
+  it('the one-click offer to restart the CLI on its machine takes no press while the tab restarts', () => {
+    draw()
+    expect(offer()).not.toBeNull()
+    act(() => { offer()!.click() })
+    expect(programRestart.calls).toBe(1)
+    link('restarting')
+    act(() => { offer()!.click() })
+    expect(programRestart.calls).toBe(1)
+    link(null)
+    act(() => { offer()!.click() })
+    expect(programRestart.calls).toBe(2)
   })
 })
 

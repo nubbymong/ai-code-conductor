@@ -3,7 +3,7 @@ import type { Session } from '../stores/sessionStore'
 import { useRestartSession } from '../hooks/useRestartSession'
 import { RowMenu } from './ui/RowMenu'
 import { readSessionScreen } from './terminal/screenRegistry'
-import { RestartWord } from './RestartWord'
+import { RestartWord, isRestarting, useIsRestarting } from './RestartWord'
 import { markRestarting } from '../stores/tabLinkStore'
 import {
   REMOTE_RESTART_TITLE,
@@ -36,6 +36,7 @@ export function RemoteRestartControl({ session, machine, onNote, pillClass }: {
   pillClass: string
 }) {
   const { restart } = useRestartSession(session, false)
+  const restarting = useIsRestarting(session.id)
   const [updateShown, setUpdateShown] = useState(false)
   const provider = session.provider
   useEffect(() => {
@@ -45,6 +46,9 @@ export function RemoteRestartControl({ session, machine, onNote, pillClass }: {
     return () => { clearInterval(t); setUpdateShown(false) }
   }, [session.id, provider])
   const run = () => {
+    // The CLI is starting again already (lane V1 review, MINOR 2): a second
+    // restart would end it.
+    if (isRestarting(session.id)) return
     onNote(null)
     void restartProgramOnMachine(session).then((r) => { if (!r.ok) onNote(r.message) })
   }
@@ -66,11 +70,12 @@ export function RemoteRestartControl({ session, machine, onNote, pillClass }: {
         testId="remote-restart"
         itemTestId={(key) => `remote-restart-${key}`}
         width={280}
+        held={restarting}
         trigger={<><RestartWord key={session.id} sessionId={session.id} /><span aria-hidden className="inline-block w-0 h-0 ml-1" style={{ borderLeft: '4px solid transparent', borderRight: '4px solid transparent', borderTop: '5px solid var(--text-muted)' }} /></>}
         items={[
           // 2.1.3-beta.33 (lane V1): the tab's Restart reads Restarting on
           // the trigger until the new start's first output (RestartWord).
-          { key: 'tab', label: 'Restart', detail: REMOTE_RESTART_TITLE, onSelect: () => { if (restart()) markRestarting(session.id) } },
+          { key: 'tab', label: 'Restart', detail: REMOTE_RESTART_TITLE, onSelect: () => { if (isRestarting(session.id)) return; if (restart()) markRestarting(session.id) } },
           { key: 'program', label: restartProgramLabel(provider, machine), detail: restartProgramTitle(provider), onSelect: run },
         ]}
       />

@@ -12,7 +12,7 @@
  * tab where it is drawn, so a tab change puts the other tab's word in place
  * with the tab, not after it.
  */
-import React, { useLayoutEffect, useRef } from 'react'
+import React, { useLayoutEffect, useRef, type CSSProperties } from 'react'
 import { useTabLinkStore } from '../stores/tabLinkStore'
 import { LINK_WORDS } from '../lib/tab-toast-words'
 
@@ -20,6 +20,31 @@ import { LINK_WORDS } from '../lib/tab-toast-words'
  *  CSS transition (styles.css .restart-word, var(--m)), after which the
  *  width is the word's own again. */
 export const RESTART_WORD_MORPH_MS = 260
+
+/** Whether the tab's CLI is restarting now (its link, stores/tabLinkStore.ts):
+ *  read when a press or the pointer arrives, so a handler never acts on a
+ *  render that is a step behind. */
+export function isRestarting(sessionId: string): boolean {
+  return useTabLinkStore.getState().links[sessionId] === 'restarting'
+}
+
+/** The same, as a subscription, for the button that wears it. */
+export function useIsRestarting(sessionId: string): boolean {
+  return useTabLinkStore((s) => s.links[sessionId] === 'restarting')
+}
+
+/** The Restart button's look while its tab restarts (the approved "Notices
+ *  and dialogs" mockup v1: .view[data-link="restarting"] .s-ctrl >
+ *  .v7nd-restart): raised, in the primary text colour, a subtle border and a
+ *  7% fill, the one control that is not held back. It takes no press then
+ *  (a second one would end the CLI that is starting), so no danger tint under
+ *  the pointer either, and no pointer cursor. */
+export const RESTART_RAISED_STYLE: CSSProperties = Object.freeze({
+  background: 'color-mix(in srgb, var(--text-primary) 7%, var(--surface-raised))',
+  border: '1px solid var(--border-subtle)',
+  color: 'var(--text-primary)',
+  cursor: 'default',
+})
 
 /** The button's word: Restarting while the tab restarts, else Restart. */
 export function restartWord(restarting: boolean): string {

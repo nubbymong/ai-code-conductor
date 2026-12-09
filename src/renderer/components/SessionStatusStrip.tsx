@@ -33,7 +33,7 @@ import { resolvePickedModelId } from '../../shared/model-registry'
 import { useRegistryStore } from '../stores/registryStore'
 import AiUsageChip from './github/AiUsageChip'
 import { RemoteRestartControl } from './RemoteRestartControl'
-import { RestartWord } from './RestartWord'
+import { RESTART_RAISED_STYLE, RestartWord, isRestarting, useIsRestarting } from './RestartWord'
 import { markRestarting } from '../stores/tabLinkStore'
 import { typeIntoCodexComposer, codexOnAnotherMachine, typeCodexCommandOnMachine, codexPlanModeShown, type CodexTyping } from '../lib/codexComposer'
 import { codexModelOptions, codexEffortSupported } from '../codex-models'
@@ -326,6 +326,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   const codexReviewEligible = codexReviewOn && session?.provider === 'claude' && !session?.shellOnly && session?.sessionType !== 'ssh'
   const codexReview = useCodexReviewUsage(codexReviewEligible ? sessionId : null)
   const { restart } = useRestartSession(session, false)
+  const restarting = useIsRestarting(sessionId)
   const theme = useResolvedTheme()
   // Account identity resolved by LIVE email so a mid-session /login instantly
   // reflects the new account name/colour without a respawn. Selector form
@@ -469,8 +470,15 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   // 2.1.3-beta.33 (lane V1; the approved "Notices and dialogs" mockup v1, its
   // Restart): a Restart that went restarts the tab's CLI, and its button
   // reads Restarting until the new start's first output (RestartWord;
-  // stores/tabLinkStore.ts). One that was refused changes nothing.
-  const onRestart = () => { if (restart()) markRestarting(sessionId) }
+  // stores/tabLinkStore.ts). One that was refused changes nothing. While it
+  // restarts the button is raised and takes no press (lane V1 review, MINOR
+  // 2; the mockup's Restart: a second press would end the CLI that is
+  // starting).
+  const onRestart = () => { if (isRestarting(sessionId)) return; if (restart()) markRestarting(sessionId) }
+  const restartHover = {
+    onMouseEnter: (e: React.MouseEvent<HTMLButtonElement>) => { if (isRestarting(sessionId)) return; e.currentTarget.style.background = 'color-mix(in srgb, var(--status-danger) 14%, transparent)'; e.currentTarget.style.color = 'var(--status-danger)' },
+    onMouseLeave: (e: React.MouseEvent<HTMLButtonElement>) => { if (isRestarting(sessionId)) return; e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-muted)' },
+  }
 
   if (!session) return null
 
@@ -490,9 +498,9 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
         <button
           onClick={onRestart}
           className={CONTROL_PILL}
-          style={{ background: 'transparent', border: '1px solid transparent', color: 'var(--text-muted)' }}
-          onMouseEnter={(e) => { e.currentTarget.style.background = 'color-mix(in srgb, var(--status-danger) 14%, transparent)'; e.currentTarget.style.color = 'var(--status-danger)' }}
-          onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-muted)' }}
+          style={restarting ? RESTART_RAISED_STYLE : { background: 'transparent', border: '1px solid transparent', color: 'var(--text-muted)' }}
+          {...restartHover}
+          aria-disabled={restarting || undefined}
           title="Restart session"
           data-testid="strip-restart"
         >
@@ -1009,13 +1017,13 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
           <button
             onClick={onRestart}
             className={CONTROL_PILL}
-            style={{
+            style={restarting ? RESTART_RAISED_STYLE : {
               background: 'transparent',
               border: '1px solid transparent',
               color: 'var(--text-muted)',
             }}
-            onMouseEnter={(e) => { e.currentTarget.style.background = 'color-mix(in srgb, var(--status-danger) 14%, transparent)'; e.currentTarget.style.color = 'var(--status-danger)' }}
-            onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-muted)' }}
+            {...restartHover}
+            aria-disabled={restarting || undefined}
             title="Restart session"
             data-testid="strip-restart"
           >
