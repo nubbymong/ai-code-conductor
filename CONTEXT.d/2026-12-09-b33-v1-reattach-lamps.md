@@ -77,15 +77,68 @@ asserts the anchor before slicing (green on LF and on a CRLF copy, red under the
 mutants); a test that slices a source file on a newline has to do the same. A second dispatch
 ran on the fixed tip, reported with the lane; no job was re-run.
 
+Review fix round (an independent review of the lane found one MINOR pair and four NITs; all
+fixed, new commits on top):
+
+- MINOR 1, Restarting could end before the new CLI was back. A Restart is pressed over a running
+  PTY, and pty:data carries no spawn token, so a byte of the ended run that was already on its way
+  (or the new PTY's first frame) read as the new start's first output and ended Restarting at
+  once, the word jumping back. TerminalView now counts output for a Restarting tab only after
+  this view's own start came back as started (startLanded, reset at each spawn); output before
+  that is held aside, and if nothing else follows, the link is given back
+  EARLY_OUTPUT_GRACE_MS (1500 ms, stores/tabLinkStore.ts) after the start landed, so a screen is
+  never held back for good. Only Restarting is gated: a kept session's replay may be the first
+  output of an attach, so attaching still ends on its first output as before.
+- MINOR 2, the Restart button did not look or behave as the approved Restart state. While the
+  tab restarts it is raised (primary text, a subtle border, a 7% fill: RESTART_RAISED_STYLE,
+  RestartWord.tsx; ui/RowMenu.tsx `held` for the remote trigger), takes no danger tint under the
+  pointer, and a press does nothing (aria-disabled, no restart() call: the strip's two buttons,
+  the remote trigger, its Restart item and the one-click program offer). Only for Restarting:
+  the mockup's .4 dimming of every control while linked is not built (open point 1), so a
+  re-attaching or off tab keeps a plain Restart, which is the user's way out of a link that does
+  not come back. Because an inert Restart must never be the only thing left, a Restarting tab
+  whose process ended before it said anything is given back at that exit (TerminalView's exit
+  handler; an exit before this view's own start came back is still the replaced run's and is
+  dropped, as before).
+- NIT, the card's fade back from the dots was sticky: once a card re-attached, every later still
+  mark (working back to idle) faded in. Now only the first still mark after a link does
+  (sidebar/Badges.tsx CardStatePill).
+- NIT, the Close the app footer's three buttons took a DialogButton variant and had its inline
+  colours nulled out. They are plain buttons with the .kr-btn class and no inline style
+  (KeepRunningDialog.tsx KeepRunningButton).
+- NIT, the strip's account popup's leftovers: switchItemHint (utils/switchAccountItems.ts) had
+  no caller left, so it is gone with its assertions (the tests read item.detail and item.state
+  directly), and the pill's wrapper is no longer `relative` (it anchored the popup; it keeps
+  shrink-0).
+- NIT, the Announce cap's hover is a keyed word (ANNOUNCE_WORDS.capHover), said once.
+- NIT, the re-attaching shots had never run. This round could not change that (CI is dispatched
+  with the same inputs as the last green run: windows_tests only), so their selectors and steps
+  were read against the code instead: the tab shell's data-link and data-tab-key (TabBar.tsx),
+  the card's data-session-id and data-link (SessionRow.tsx), card-link-dots and the pill's
+  data-state (Badges.tsx), the header lamp's testid, data-link and aria-label (SessionHeader.tsx
+  and LINK_WORDS), the remote:helperUpdate notice (utils/helperUpdate.ts) and the stand-in's
+  write path. The first run of the shots is still the next snap_e2e dispatch.
+- A test in remote-restart-control.test.tsx now resets the link store before each test: its
+  earlier Restart press leaves the tab's link restarting (nothing there draws the terminal that
+  ends it), which the inert offer rightly refused to act on.
+
+Runs of the review round (local): typecheck exit 0 (tsbuildinfo deleted first); the repo guards
+and every test that imports or reads a changed file, with the lane's touched tests (505 files
+run, 65 host-quarantined files left to CI), all green; 24 new mutants each red (the end-signal
+gate, its grace, its landing and its exit rule; the raised look, the press guard, the hover,
+aria-disabled and the held trigger; the sticky fade; the footer's inline style; the pill's
+wrapper; the cap's hover); the WP1 legacy gate green first and last. CI: one dispatch on
+the final tip with the same input as the last green run (windows_tests only), reported with the
+lane; no job re-run.
+
 Open points:
 
 - The mockup also holds the status strip's telemetry, account and controls at .4 while a tab is
   linked. Not built: finding 2 does not list it, and it changes the strip at 1280. One line for
-  the next pass if the owner wants it.
+  the next pass if the owner wants it. (With it, the mockup's inert Restart would apply to a
+  re-attaching tab as well.)
 - The re-attaching shots in the Snap e2e spec are not run by this lane's CI (windows_tests
   only); their first run is the next snap_e2e dispatch.
-- utils/switchAccountItems.ts switchItemHint has no caller in the app now (its tests still read
-  it); left for the lane that owns that file.
 - Finding 12 asked to remove the note; it is the button's hover instead (the rule allows a
   reason on hover, and the file's ratchet counts stay put).
 - One commit's subject failed commitlint's subject-case rule; it was reverted at once and the
