@@ -68,9 +68,12 @@ held by at least one kind.
   its own reader:
   - isSessionWritable and getActivePtySessionIds (against ptySessions);
   - isSessionLiveOrStarting (against ptySessions or refreshWaitSpawns);
-  - the live mark (against the calls that set it: the test records markPtySessionAlive and
-    markPtySessionGone; the reader answers that fact by calling isPtySessionLive, so a check of
-    one against the other could not fail, review round, finding 2);
+  - isPtySessionLive (against the calls that set the mark: the test records markPtySessionAlive
+    and markPtySessionGone, review round finding 2; and against the reader's answer, recheck
+    finding 1). The reader answers that fact by calling isPtySessionLive, so today the second
+    comparison is a self-check. It becomes the cross-check once S2.2 re-points the reader at the
+    directory (record.live): an isPtySessionLive left reading a set nobody writes any more then
+    differs from the directory, and the ledger fails;
   - the integrity monitor's reset or end.
 - Keyed facts: the three keyed by a process, a lease or a conversation (windowClosersOnExit,
   takenLeases, uncertainConversations) are read over the keys the tab holds. Every tab keys
@@ -168,7 +171,8 @@ There were 45 mutants. 44 went red and 1 survived.
 
 The test prints its own count, and the round fixed it (finding 3): 35 facts released and proved by
 state, 4 kept and proved by state, 1 never held; 19 rows proved by a call (the integrity count, the
-session helper, T1's two calls, the lease, the carry and the order); 2 release lines proved only by
+session helper, T1's two calls, the lease, the carry and the order; the five public-answer
+cross-checks of each snapshot are not counted); 2 release lines proved only by
 a call (CALL_ONLY: refreshWaitSpawns' land release, through "a landing ends no session", and
 launchLeases' kill-time delete, through "the lease is held while its process winds down"); 4 keyed
 facts declared unholdable. The guard fails if a CALL_ONLY row was never met. A fact such as
