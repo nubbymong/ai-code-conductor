@@ -2,11 +2,9 @@
  * [host] Where the performance harness may run and what it may touch
  * (scripts/perf/lib/guard.cjs, and the README staging helpers it relies on):
  * only the Windows test VM, with the opt-in set, never a desktop that sets
- * it; only the app launch.js started, holding both debug ports (and, while
- * it is still starting, the recorded app of this start holding the inspector
- * port before the first attach); a results folder inside the staging root; a
- * port check that failed read as busy, never as free; and launch.js's stop
- * treating "part of the tree had already
+ * it; only the app launch.js started, holding both debug ports; a results
+ * folder inside the staging root; a port check that failed read as busy,
+ * never as free; and launch.js's stop treating "part of the tree had already
  * ended" as the success it is, while an app still running stays a failure.
  *
  * Every command is a stand-in: nothing is started, read or written.
@@ -22,7 +20,6 @@ const G = createRequire(join(PERF, 'lib', 'guard.cjs'))('./guard.cjs') as {
   testVmRefusal: (o: { platform: string; env: Record<string, string | undefined>; model?: string; manufacturer?: string }) => string | null
   machineModel: (exec: (cmd: string, args: string[]) => string) => { model?: string; manufacturer?: string }
   checkStagedApp: (S: unknown, rec: Record<string, unknown>, ports: number[], deps?: { platform: string; exec: FakeExec }) => unknown
-  checkStartingApp: (S: unknown, rec: Record<string, unknown>, port: number, launchedAt: number, deps?: { platform: string; exec: FakeExec }) => unknown
   resultsDir: (S: unknown, stage: { ROOT: string }, given: string | null, stamp: string) => string
 }
 const stageReq = createRequire(join(STAGE_DIR, 'stage-root.js'))
@@ -72,38 +69,6 @@ describe('only the app launch.js started, holding both ports', () => {
   it('refuses when the recorded app is gone or another process holds its debug port', () => {
     expect(() => G.checkStagedApp(Sfull, rec, [9229], { platform: 'win32', exec: exec({ 9333: '4242', 9229: '4242' }, '') })).toThrow(/not running any more/)
     expect(() => G.checkStagedApp(Sfull, rec, [9229], { platform: 'win32', exec: exec({ 9333: '7', 9229: '4242' }) })).toThrow(/port 9333 is not held by the recorded app/)
-  })
-})
-
-describe('a cold start: the app of this start, on the inspector port, before the first attach', () => {
-  const Sfull = stageReq('./stage-root.js')
-  const rec = { pid: 4242, port: 9333, exe: 'C:\\Apps\\AI Code Conductor\\AI Code Conductor.exe', startedAt: '2026-11-17T01:00:00.000Z', dataDir: 'C:\\x' }
-  const launchedAt = Date.parse('2026-11-17T01:00:01.000Z')
-  const live = `${rec.exe}|2026-11-17T01:00:00.500Z`
-  const asked: string[] = []
-  const exec = (owners: Record<number, string | Error>, row = live): FakeExec => (_cmd, args) => {
-    const script = args.join(' ')
-    const port = /-LocalPort (\d+)/.exec(script)
-    if (port) { asked.push('port ' + port[1]); const o = owners[Number(port[1])]; if (o instanceof Error) throw o; return o ?? '' }
-    if (/Win32_Process/.test(script)) { asked.push('process'); return row }
-    throw new Error('unexpected ' + script)
-  }
-  it('passes once the recorded app of this start holds the inspector port, its debug port not up yet', () => {
-    asked.length = 0
-    expect(G.checkStartingApp(Sfull, rec, 9229, launchedAt, { platform: 'win32', exec: exec({ 9229: '4242' }) })).toBe(rec)
-    // The debug port (9333) is not asked: it may not be up yet.
-    expect(asked).toEqual(['process', 'port 9229'])
-  })
-  it("waits, asking nothing, while the record is still the last start's", () => {
-    asked.length = 0
-    expect(G.checkStartingApp(Sfull, { ...rec, startedAt: '2026-11-17T00:58:00.000Z' }, 9229, launchedAt, { platform: 'win32', exec: exec({ 9229: '4242' }) })).toBeNull()
-    expect(asked).toEqual([])
-  })
-  it('refuses another process on the inspector port, a port check that failed, or a recorded app that is not running', () => {
-    expect(() => G.checkStartingApp(Sfull, rec, 9229, launchedAt, { platform: 'win32', exec: exec({ 9229: '5555' }) })).toThrow(/port 9229 is not held by the app launch.js started \(pid 4242; held by pid 5555\)/)
-    expect(() => G.checkStartingApp(Sfull, rec, 9229, launchedAt, { platform: 'win32', exec: exec({ 9229: new Error('timed out') }) })).toThrow(/held by an unknown process/)
-    expect(() => G.checkStartingApp(Sfull, rec, 9229, launchedAt, { platform: 'win32', exec: exec({ 9229: '' }) })).toThrow(/held by nothing/)
-    expect(() => G.checkStartingApp(Sfull, rec, 9229, launchedAt, { platform: 'win32', exec: exec({ 9229: '4242' }, '') })).toThrow(/the recorded app \(pid 4242\) is not the process launch.js started/)
   })
 })
 

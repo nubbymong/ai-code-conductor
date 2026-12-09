@@ -9,8 +9,9 @@
  * before every run; load-sidecar.cjs's options and transcript lines. And the
  * order a phase runs in (the focused window's focus emulation held from
  * before its focus change to after its frames, on a session of its own that
- * no window session switches off), and a cold start's check of the inspector
- * port before its first attach.
+ * no window session switches off), and a cold start's order (main's inspector
+ * attached to as soon as it answers, its polls read-only, the app checked
+ * straight after).
  *
  * Pure functions and stand-ins (the CDP sessions, the inspector's list), except
  * one case that sets a staging layout up in its own temp folder (removed
@@ -348,7 +349,8 @@ describe("the transcript writer's options and lines", () => {
 
 type Rec = Record<string, any>
 type Ops = { holdFocus: () => Promise<Rec>; setFocus: (want: string) => Promise<void>; settle: (p: Phase) => Promise<void>; window: (p: Phase) => Promise<Rec>; frames: (p: Phase) => Promise<Rec>; save: (w: Rec) => Promise<void>; after: (p: Phase) => Promise<void> }
-const Mr = req('./run-matrix.cjs') as { runPhase: (phase: Phase, ops: Ops) => Promise<Rec> }
+type StartOps = { launch: () => Promise<number>; shown: () => Promise<Rec>; check: () => Rec }
+const Mr = req('./run-matrix.cjs') as { runPhase: (phase: Phase, ops: Ops) => Promise<Rec>; coldStart: (one: Rec, ops: StartOps) => Promise<Rec> }
 const Cs = req('./cdp-sample.cjs') as {
   holdFocus: (p: number, o: { open: () => Promise<unknown>; settleMs?: number }) => Promise<{ page: Rec; release: () => Promise<Rec> }>
   measureWindow: (seconds: number, p: number, o: { open: () => Promise<unknown> }) => Promise<Rec>
@@ -450,29 +452,55 @@ describe("the focus hold's own session, and a window's", () => {
   })
 })
 
-describe("a cold start's first attach to main", () => {
-  it('checks the inspector port before it attaches, asks again while the check says not yet, and attaches once it says yes', async () => {
+describe("a cold start: main attached to at once, the app checked straight after", () => {
+  it("attaches as soon as main's inspector answers, with nothing asked first, and its polls only read main's clock, uptime and windows", async () => {
     const said: string[] = []
-    let asked = 0
+    const sent: Rec[] = []
+    let lists = 0
     const deps = {
-      getJson: async () => [{ webSocketDebuggerUrl: 'ws://127.0.0.1:1/main' }],
+      // The inspector does not answer at first (main has not opened it yet), then does.
+      getJson: async () => { lists++; said.push('list'); if (lists < 3) throw new Error('connect ECONNREFUSED'); return [{ webSocketDebuggerUrl: 'ws://127.0.0.1:1/main' }] },
       connect: async () => {
         said.push('attach')
         let n = 0
-        return { send: async () => { n++; said.push('poll'); return { result: { value: { now: 1000 + n * 50, up: 400 + n * 50, visible: n >= 3 } } } }, close: () => { said.push('close') } }
+        return { send: async (method: string, params: Rec) => { n++; said.push('poll'); sent.push({ method, ...params }); return { result: { value: { now: 1000 + n * 50, up: 400 + n * 50, visible: n >= 3 } } } }, close: () => { said.push('close') } }
       },
     }
-    const beforeAttach = async () => { asked++; said.push(`check ${asked}`); return asked >= 3 }
-    const r = await Mi.waitShown({ timeoutMs: 5000, pollMs: 1, beforeAttach, deps }, 0)
-    expect(said).toEqual(['check 1', 'check 2', 'check 3', 'attach', 'poll', 'poll', 'poll', 'close'])
+    const r = await Mi.waitShown({ timeoutMs: 5000, pollMs: 1, deps }, 0)
+    expect(said).toEqual(['list', 'list', 'list', 'attach', 'poll', 'poll', 'poll', 'close'])
     expect(r).toMatchObject({ firstVisible: { now: 1150, up: 550 }, lastHidden: { now: 1100, up: 500 }, attachedUp: 450 })
+    // The exception rests on this: every poll is one evaluate, and it only reads.
+    expect(sent.map((x) => x.method)).toEqual(['Runtime.evaluate', 'Runtime.evaluate', 'Runtime.evaluate'])
+    for (const x of sent) {
+      const body = /^\(async \(\) => \{ const require = [^;]+; (.*) \}\)\(\)$/.exec(x.expression)
+      expect(body && body[1]).toBe("const { BrowserWindow } = require('electron'); return { now: Date.now(), up: process.uptime() * 1000, visible: BrowserWindow.getAllWindows().some((w) => w.isVisible()) }")
+    }
   })
 
-  it('attaches to nothing when the check refuses the process on the port', async () => {
+  /** Stand-in steps of one cold start: each records itself. */
+  const startSteps = (refuse: string | null = null) => {
     const said: string[] = []
-    const deps = { getJson: async () => [{ webSocketDebuggerUrl: 'ws://127.0.0.1:1/main' }], connect: async () => { said.push('attach'); return { send: async () => ({}), close: () => undefined } } }
-    const beforeAttach = async () => { throw new Error('port 9229 is not held by the app launch.js started (pid 4242; held by pid 5555)') }
-    await expect(Mi.waitShown({ timeoutMs: 5000, pollMs: 1, beforeAttach, deps }, 0)).rejects.toThrow(/not held by the app launch.js started/)
-    expect(said).toEqual([])
+    const ops = {
+      launch: () => { said.push('launch'); return new Promise<number>((r) => setTimeout(() => { said.push('launched'); r(0) }, 1)) },
+      shown: async () => { said.push('shown'); return { firstVisible: { now: 1150, up: 550 }, lastHidden: { now: 1100, up: 500 }, attachedUp: 450 } },
+      check: () => { said.push('check'); if (refuse) throw new Error(refuse); return { pid: 4242 } },
+    }
+    return { ops, said }
+  }
+
+  it('starts the app, waits for its window with nothing checked first, then checks the app on both ports', async () => {
+    const s = startSteps()
+    const one: Rec = { i: 1 }
+    expect(await Mr.coldStart(one, s.ops)).toEqual({ pid: 4242 })
+    expect(s.said).toEqual(['launch', 'shown', 'launched', 'check'])
+    expect(one).toEqual({ i: 1, shown: { firstVisible: { now: 1150, up: 550 }, lastHidden: { now: 1100, up: 500 }, attachedUp: 450 }, launchExit: 0 })
+  })
+
+  it('fails the start when the check refuses the app, keeping what was polled', async () => {
+    const s = startSteps('port 9229 is not held by the app launch.js started (pid 4242; held by pid 5555)')
+    const one: Rec = { i: 1 }
+    await expect(Mr.coldStart(one, s.ops)).rejects.toThrow(/not held by the app launch.js started/)
+    expect(s.said).toEqual(['launch', 'shown', 'launched', 'check'])
+    expect(one.shown).toMatchObject({ firstVisible: { now: 1150, up: 550 } })
   })
 })

@@ -141,37 +141,36 @@ async function focus(action, p = port()) {
     ${body}`), p)
 }
 
+/** One poll of a cold start (waitShown): main's wall clock and uptime and whether any window is
+ *  visible. It only reads. */
+const SHOWN_POLL = "const { BrowserWindow } = require('electron'); return { now: Date.now(), up: process.uptime() * 1000, visible: BrowserWindow.getAllWindows().some((w) => w.isVisible()) }"
+
 /**
  * From an app start: poll main every pollMs until a window shows, for up to timeoutMs. Each poll
  * reads main's uptime and the wall clock; the answer has the last poll that found no window shown
  * and the first that found one (lib/probes.cjs startFigures), or { timedOut } with the last poll.
  * The inspector may not answer at first (main has not opened it yet): it is tried again until it
- * does. beforeAttach (async, optional) runs once the inspector answers and before the first attach:
- * the port's owner is checked there (run-matrix.cjs: lib/guard.cjs checkStartingApp), falsy means
- * not yet (asked again on the next poll), a throw ends the wait with that error; once it has said
- * yes it is not asked again. deps: the unit suite's stand-ins for getJson and Cdp.connect.
+ * does, and attached to as soon as it does, with nothing checked first. The caller checks the app
+ * on the port straight after (run-matrix.cjs coldStart): checking first asks Windows twice, which
+ * takes seconds inside the start being timed (README.md, "What the probes do not tell"). Each poll
+ * only reads (SHOWN_POLL). deps: the unit suite's stand-ins for getJson and Cdp.connect.
  */
-async function waitShown({ timeoutMs = 60000, pollMs = 50, beforeAttach = null, deps = {} } = {}, p = port()) {
+async function waitShown({ timeoutMs = 60000, pollMs = 50, deps = {} } = {}, p = port()) {
   const list = deps.getJson || getJson
   const connect = deps.connect || ((url, ms) => Cdp.connect(url, ms))
   const until = Date.now() + timeoutMs
   let lastHidden = null
   let attachedUp = null
-  let cleared = !beforeAttach
   while (Date.now() < until) {
     let targets = null
     try { targets = await list(`http://127.0.0.1:${p}/json/list`, 1000) } catch { await sleep(pollMs); continue }
     const target = (targets || []).find((t) => t.webSocketDebuggerUrl)
     if (!target) { await sleep(pollMs); continue }
-    if (!cleared) {
-      cleared = !!(await beforeAttach())
-      if (!cleared) { await sleep(pollMs); continue }
-    }
     let cdp = null
     try {
       cdp = await connect(target.webSocketDebuggerUrl, 2000)
       while (Date.now() < until) {
-        const r = await mainEval(cdp, "const { BrowserWindow } = require('electron'); return { now: Date.now(), up: process.uptime() * 1000, visible: BrowserWindow.getAllWindows().some((w) => w.isVisible()) }")
+        const r = await mainEval(cdp, SHOWN_POLL)
         if (attachedUp === null) attachedUp = r.up
         if (r.visible) return { firstVisible: { now: r.now, up: r.up }, lastHidden, attachedUp, pollMs }
         lastHidden = { now: r.now, up: r.up }

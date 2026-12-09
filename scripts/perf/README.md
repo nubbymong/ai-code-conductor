@@ -10,7 +10,9 @@ It runs only on the test VM: `run-matrix.cjs` refuses unless the machine is a Hy
 (Win32_ComputerSystem model "Virtual Machine") and `CCC_PERF_TEST_VM=1` is set, so a desktop that sets
 the variable by mistake is still refused. After each start it checks that both debug ports are held
 by the app `launch.js` started (pid, executable and start time from its record), and the standalone
-`cdp-sample.cjs` and `main-inspector.cjs` commands make the same check before they attach.
+`cdp-sample.cjs` and `main-inspector.cjs` commands make the same check before they attach. A cold
+start is the one exception: it polls main's inspector from launch and makes the check once the
+window shows ("What the probes do not tell" below).
 
 The numbers are relative, not absolute. The VM runs the app in session 0 (started from SSH), which
 forces DOM terminals (`--dom-terminals`) and software GL, so renderer and GPU figures do not match a
@@ -183,8 +185,8 @@ and off when its value is out of range (never clamped); with no `load`, a CLI ru
 | Renderer script and task ms per second, style recalculations and layouts per second | `Performance.getMetrics` deltas (ScriptDuration, TaskDuration, RecalcStyleCount, LayoutCount) over the window. |
 | Main: account identity, the poll alone, `readEmailFromFile`, the Services publish (`pushDiagnostics`), the output path and the status line, ms per second | The main CPU profile at each N. Account identity is the `identity` row of `service-map.json`: the 5 s poll's recheck, and every read and parse of a `.claude.json`, the poll's and any other caller's (the Accounts page, usage, start-up). The poll alone is `recheckSessionIdentityAsync`'s inclusive time (its stat, then the read and parse when the file moved: the read runs in that frame once the stat resolves). `readEmailFromFile` and `pushDiagnostics` are their inclusive time, from any caller. |
 | Main: `.claude.json` reads per minute, KB and ms per read | A wrapper round main's `fs.readFileSync` that counts reads of any `.claude.json` (the read alone; the parse is in the profile). |
-| Renderer and GPU process CPU, focused and unfocused, and frames in 5 s | At N=8 busy: one window with the page focused, one unfocused, and after each 5 s of the browser's frame tracing (the window-motion e2e's categories), counting DrawFrame for the app window's renderer. A session-0 window never has the input focus, so the focused window emulates it (`Emulation.setFocusEmulationEnabled`), on a CDP session of its own held from before main focuses the window, through the settle and the measured window, to the end of the frame trace (the emulation lasts only while the session that set it is open, and no other session the harness opens touches it). The unfocused window: main blurs the window, and opens a small second window to take the focus when the page still says it has it. The report shows the page's own focus and motion mark for every window, at its start and end and as each frame trace starts and ends, and whether the hold held; a before and after that differ there are flagged. |
-| reg.exe and other processes the app starts in its first 20 s, and process start to window shown | `--starts` cold starts (no session resumed): `watch-starts.ps1` listens before the launch (Win32_ProcessStartTrace, exact, an administrator's; else `__InstanceCreationEvent WITHIN 0.1`, which polls ten times a second and can miss a process shorter than that); main is polled every 50 ms from launch until a window shows. Before the first attach to main's inspector the harness checks, as it does before every other attach, that the launch record is this start's and that its process holds the inspector port (the debug port may not be up yet; both are checked once the start is done). The start is the trace's own record of main's start (else main's uptime); the poll's resolution is reported, and a start whose first poll already found the window shown is a bound, not a time (the limits below). |
+| Renderer and GPU process CPU, focused and unfocused, and frames in 5 s | At N=8 busy: one window with the page focused, one unfocused, and after each 5 s of the browser's frame tracing (the window-motion e2e's categories), counting DrawFrame for the app window's renderer. A session-0 window never has the input focus, so the focused window emulates it (`Emulation.setFocusEmulationEnabled`), on a CDP session of its own held from before main focuses the window, through the settle and the measured window, to the end of the frame trace (the emulation lasts only while the session that set it is open, and no other session the harness opens touches it). The unfocused window: main blurs the window, and opens a small second window to take the focus when the page still says it has it. The report shows the page's own focus and motion mark for every window, at its start and end and as each frame trace starts and ends, and whether the hold held: yes only when the page still read focused as the hold was let go, else no and why (failed: it did not start; lost: the page read unfocused then; not read). A before and after whose focus differs are flagged, and so is a window whose hold did not hold in either build. |
+| reg.exe and other processes the app starts in its first 20 s, and process start to window shown | `--starts` cold starts (no session resumed): `watch-starts.ps1` listens before the launch (Win32_ProcessStartTrace, exact, an administrator's; else `__InstanceCreationEvent WITHIN 0.1`, which polls ten times a second and can miss a process shorter than that); main is polled every 50 ms from launch until a window shows, attached to as soon as its inspector answers; the app is checked on both ports straight after (the one attach checked after it is made, not before: the limits below). The start is the trace's own record of main's start (else main's uptime); the poll's resolution is reported, and a start whose first poll already found the window shown is a bound, not a time (the limits below). |
 
 CPU and memory per process, the main profile by service and everything else B1 reports are in the
 same folders.
@@ -228,13 +230,21 @@ and give `report.cjs` both folders of a build for their spread.
   more, each Services push is turned into JSON once more, main's `fs.readFileSync` has a wrapper, and
   the reload before Resume is one more page load. The same probes run on both builds.
 - The cold starts follow one another on a warm machine (files cached): not the day's first start.
-- The check before a cold start's first attach asks Windows twice (the recorded process, then the
-  inspector port's owner), which takes a moment. A window that shows before that first attach has
-  no poll that found it hidden, so when it showed is not known, only that it had by the first poll:
-  the report gives that start no time, shows the bound in a column of its own, counts it, and leaves
-  it out of the median (and the before and after compare the count too).
+- A cold start attaches to main's inspector as soon as it answers and checks the app only after
+  its window shows, the one attach the harness checks after it is made rather than before. The
+  check asks Windows twice (the recorded process, then the inspector port's owner): 4 to 5 s
+  measured on a desktop, longer than a warm start takes to show its window, with two PowerShell
+  processes and a WMI query on the VM's CPUs inside the start being timed. Checked first, nearly
+  every start would be a bound and no time. The cost: until the check, each 50 ms poll reads main's
+  uptime and whether a window is visible from whatever holds port 9229. Both ports were seen free
+  before the start (at the run's start, then after every stop), launch.js has just started the app,
+  the polls only read, and a start whose check fails is recorded as failed.
+- A window that shows before main's inspector answers has no poll that found it hidden, so when it
+  showed is not known, only that it had by the first poll: the report gives that start no time,
+  shows the bound in a column of its own, counts it, and leaves it out of the median (and the before
+  and after compare the count too).
 - The focus hold relies on Chromium keeping focus emulation on while the session that set it stays
-  open, whatever other sessions come and go; this has not been watched on the VM yet, and the focus
-  table shows whether it held.
+  open, whatever other sessions come and go; this has not been watched on the VM yet. The focus
+  table says yes only when the page still read focused as the hold was let go.
 - The page reload before Resume has not been watched on the VM yet; if the Resume prompt does not come
   back, the run records it and stops that N.

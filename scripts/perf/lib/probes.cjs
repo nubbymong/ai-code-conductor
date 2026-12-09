@@ -190,9 +190,9 @@ function appChildren(starts, mainPid, from = -Infinity, to = Infinity) {
  * lastHidden: { now, up } | null }); the start is the process-start trace's own record of the app's
  * main process when it has one (wall clock), else main's uptime at the first visible poll. The
  * resolution is the gap between the last poll that found no window shown and the first that did.
- * When the first poll already found it shown (the check before the first attach, or main's
- * inspector, ran past the moment it showed), when it showed is not known, only that it had by
- * then: shownMs is null and shownByMs is that bound, so it never passes for a measured time.
+ * When the first poll already found it shown (main's inspector answered only after it showed),
+ * when it showed is not known, only that it had by then: shownMs is null and shownByMs is that
+ * bound, so it never passes for a measured time.
  * shownByMs is the first visible poll's time in either case.
  */
 function startFigures({ mainPid, launchedAt, trace, shown, windowMs = 20000 }) {
@@ -298,25 +298,35 @@ function windowFigures(w, extra = {}) {
  * The page's focus through one window, as its own code saw it (hasFocus and the motion mark,
  * lib/windowMotion.ts; { focus, motion } or null where there is no reading): at the window's start
  * and end, as its frame trace started and ended, and for the focused window whether the focus
- * emulation was held (run-matrix.cjs runPhase; null for any other window). On the VM a page that
- * does not emulate focus reads unfocused, and its figures are an unfocused window's.
+ * emulation held (run-matrix.cjs runPhase; null for any other window): `held` is true only when
+ * the hold started and the page still read focused as it was let go, and `holdLost` says why not:
+ * 'failed' (the hold did not start), 'lost' (the page read unfocused then) or 'not read' (no
+ * reading then). On the VM a page that does not emulate focus reads unfocused, and its figures are
+ * an unfocused window's.
  */
 function windowPageFocus(w) {
   const of = (x) => (x && typeof x.focus === 'boolean' ? { focus: x.focus, motion: x.motion || null } : null)
   const r = (w && w.renderer) || {}
   const f = (w && w.frames) || {}
   const h = w && w.focusHold
+  const atRelease = h ? of(h.atRelease) : null
+  const holdLost = !h ? null : h.error ? 'failed' : !atRelease ? 'not read' : atRelease.focus ? null : 'lost'
   return {
     start: of(r.start && r.start.page),
     end: of(r.end && r.end.page),
     framesStart: of(f.pageAtStart),
     framesEnd: of(f.pageAtEnd),
-    held: h ? !h.error : null,
+    held: h ? holdLost === null : null,
+    holdLost,
   }
 }
 
 /** A page focus reading as a table shows it: has focus (yes, no), then the motion mark. */
 const focusWord = (x) => (x ? `${x.focus ? 'yes' : 'no'}, ${x.motion || 'no mark'}` : '-')
+
+/** Whether a window's focus hold held, as a table shows it (windowPageFocus): yes, no and why, or
+ *  a dash for a window with no hold. */
+const holdWord = (x) => (!x || x.held === null || x.held === undefined ? '-' : x.held ? 'yes' : `no (${x.holdLost || 'failed'})`)
 
 /** The figures, in table order: key, label and decimals. Lower is better for every one of them
  *  (callsPerChunk aside: it says how main's output reaches the renderer). */
@@ -386,4 +396,4 @@ function compareRows(before, after) {
   return { rows, onlyBefore: [...A.keys()].filter((t) => !B.has(t)), onlyAfter: [...B.keys()].filter((t) => !A.has(t)) }
 }
 
-module.exports = { KB, grew, median, bridgeRates, mainChunkRates, callsPerChunk, reactRates, identityReadRates, countFrames, parseStartTrace, appChildren, startFigures, startSummary, windowFigures, windowPageFocus, focusWord, FIGURES, change, compareRows }
+module.exports = { KB, grew, median, bridgeRates, mainChunkRates, callsPerChunk, reactRates, identityReadRates, countFrames, parseStartTrace, appChildren, startFigures, startSummary, windowFigures, windowPageFocus, focusWord, holdWord, FIGURES, change, compareRows }

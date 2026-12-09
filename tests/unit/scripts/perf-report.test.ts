@@ -333,7 +333,7 @@ describe('a grid run twice', () => {
 })
 
 type ProbeJson = Record<string, any>
-type Compare = { before: Record<string, unknown>; after: Record<string, unknown>; windows: { rows: Array<Record<string, any>>; onlyBefore: string[]; onlyAfter: string[] }; starts: Array<Record<string, any>>; focusDiffers: Array<{ tag: string; before: string; after: string }> }
+type Compare = { before: Record<string, unknown>; after: Record<string, unknown>; windows: { rows: Array<Record<string, any>>; onlyBefore: string[]; onlyAfter: string[] }; starts: Array<Record<string, any>>; focusDiffers: Array<{ tag: string; before: string; after: string }>; focusNotHeld: Array<{ tag: string; before: string; after: string }> }
 const RP = req('./report.cjs') as {
   profileRates: (p: Record<string, any> | null, serviceIds?: string[]) => Record<string, any>
   cellProbeFigures: (w: Record<string, any>, cell: Record<string, any>, profile: Record<string, any> | undefined, serviceIds?: string[]) => Record<string, number | null>
@@ -429,7 +429,7 @@ describe('the beta.33 probes in the report', () => {
     const md = RP.renderProbes(folder('before', '2.1.3-beta.32', { 'n8-idle': { appCpu: 9 } }, starts(2400, 9, 1))).join('\n')
     expect(md).toMatch(/\| Start \| Process start to window shown, ms \| Already shown at the first poll, by ms \| Timed from \|/)
     expect(md).toMatch(/\| 2 \| - \| 7300 \| trace \| - \| 9 \| 11 \| Win32_ProcessStartTrace \|/)
-    expect(md).toContain("1 of the 2 starts found the window already shown at their first poll (the check before the first attach, or main's inspector, ran past the moment it showed): their time is only a bound, and the median leaves them out.")
+    expect(md).toContain("1 of the 2 starts found the window already shown at their first poll (main's inspector answered only after it showed): their time is only a bound, and the median leaves them out.")
   })
 
   it("shows the page's focus for every window, not only the focus windows, and says the plain windows ran unfocused on the VM", () => {
@@ -442,6 +442,23 @@ describe('the beta.33 probes in the report', () => {
     expect(md).toMatch(/\| As the frame trace started \| - \| - \| yes, no mark \| no, unfocused \|/)
     expect(md).toMatch(/\| As the frame trace ended \| - \| - \| yes, no mark \| no, unfocused \|/)
     expect(md).toMatch(/\| Focus emulation held \| - \| - \| yes \| - \|/)
+    expect(md).toContain('it held only if the page still read focused as the hold was let go')
+  })
+
+  it('says no (lost) for a hold that started but whose page read unfocused at the release, and flags it in the compare even when both builds lost it', () => {
+    const figs = { 'n8-busy': { appCpu: 10 }, 'n8-busy-focused': { framesIn5s: 4 } }
+    // Chromium dropped the emulation part-way, the same way in both builds: the page focus rows agree.
+    const lost = (tag: string) => (tag.endsWith('-focused') ? { start: yes, end: no, framesStart: yes, framesEnd: no, held: false, holdLost: 'lost' } : focusIn(tag))
+    const md = RP.renderProbes(folder('before', '2.1.3-beta.32', figs, null, 'status=2,chunks=30', lost)).join('\n')
+    expect(md).toMatch(/\| Focus emulation held \| - \| no \(lost\) \|/)
+    const c = RP.compareFolders(folder('before', '2.1.3-beta.32', figs, null, 'status=2,chunks=30', lost), folder('after', '2.1.3-beta.33', figs, null, 'status=2,chunks=30', lost))
+    expect(c.focusDiffers).toEqual([])
+    expect(c.focusNotHeld).toEqual([{ tag: 'n8-busy-focused', before: 'no (lost)', after: 'no (lost)' }])
+    expect(RP.renderCompare(c).join('\n')).toContain('**The focus emulation did not hold through n8-busy-focused (held: before no (lost), after no (lost)). The renderer, GPU and frame figures there are not the focused cost.**')
+    // Held in both: nothing flagged.
+    const held = RP.compareFolders(folder('before', '2.1.3-beta.32', figs, null), folder('after', '2.1.3-beta.33', figs, null))
+    expect(held.focusNotHeld).toEqual([])
+    expect(RP.renderCompare(held).join('\n')).not.toContain('did not hold')
   })
 
   it("says where the page's focus differed between the builds, where their renderer and frame figures do not compare", () => {

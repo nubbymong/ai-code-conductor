@@ -243,7 +243,31 @@ async function runPhase(phase, ops) {
   return w
 }
 
-module.exports = { parseOptions, planMatrix, planSeconds, writerSeconds, stopScript, runPhase, DEFAULTS, FOCUS_SETTLE, FRAMES_SEC, START_WINDOW_SEC, START_WATCH_SEC }
+/**
+ * One cold start's timed part, in its order: launch() starts the app through launch.js and returns
+ * its exit; shown() polls main until a window shows (main-inspector.cjs waitShown); check() reads
+ * launch.js's record of this start and checks that the recorded app holds both ports
+ * (lib/guard.cjs checkStagedApp), and throws when it does not. ops: doStarts' real steps, the unit
+ * suite's stand-ins. `one` (the start's record) gets shown and launchExit; returns what check()
+ * returns.
+ *
+ * The one attach the harness checks after it is made, not before: shown() attaches to main's
+ * inspector as soon as it answers. Checking first asks Windows twice (the recorded process, then
+ * the port's owner), seconds that a warm start does not take to show its window, with two
+ * PowerShell processes on the VM's CPUs inside the start being timed. Accepted because both ports
+ * were seen free before this start (the run's own check, then waitClean after every stop),
+ * launch.js has just started the app, and each poll only reads main's uptime and whether a window
+ * is visible; check() follows at once and fails the start otherwise (README.md, "What the probes
+ * do not tell").
+ */
+async function coldStart(one, ops) {
+  const exit = ops.launch()
+  one.shown = await ops.shown()
+  one.launchExit = await exit
+  return ops.check()
+}
+
+module.exports = { parseOptions, planMatrix, planSeconds, writerSeconds, stopScript, runPhase, coldStart, DEFAULTS, FOCUS_SETTLE, FRAMES_SEC, START_WINDOW_SEC, START_WATCH_SEC }
 
 const S = require(path.join(STAGE_DIR, 'stage-root.js'))
 const C = require('./lib/classify-process.cjs')
@@ -610,10 +634,10 @@ async function setFocus(want) {
 
 /**
  * The cold starts: each starts the app with the process-start watcher listening (watch-starts.ps1),
- * polls main until its window shows (main-inspector.cjs waitShown, after checking that the process
- * on the inspector port is the one launch.js just started), keeps the watcher's trace of the first
- * START_WINDOW_SEC, then stops the app and waits for a clean machine. No session is resumed: the
- * start alone is measured. lib/probes.cjs turns each trace into its figures.
+ * polls main until its window shows and then checks the app on both ports (coldStart), keeps the
+ * watcher's trace of the first START_WINDOW_SEC, then stops the app and waits for a clean machine.
+ * No session is resumed: the start alone is measured. lib/probes.cjs turns each trace into its
+ * figures.
  */
 async function doStarts(run, stage) {
   log(`== run ${run.id}: ${run.starts} cold starts at N=${run.n}`)
@@ -637,19 +661,18 @@ async function doStarts(run, stage) {
       }
       if (!armed) throw new Error('the process-start watcher did not start listening')
       one.launchedAt = Date.now()
-      const starter = startChild(process.execPath, [path.join(STAGE_DIR, 'launch.js'), 'start', '--port', String(PORT)], 'launch', { killAfterMs: 180000 })
-      // Checked before the first attach, as every other attach is: this start's record, its
-      // process, and that process holding the inspector port (its debug port may not be up yet).
-      const beforeAttach = () => {
-        let r
-        try { r = S.readLaunchRecord(stage) } catch { return false }
-        return G.checkStartingApp(S, r, INSPECT, one.launchedAt) !== null
-      }
-      one.shown = await mainInspector.waitShown({ timeoutMs: 90000, pollMs: 50, beforeAttach }, INSPECT)
-      one.launchExit = await starter.done
-      rec = S.readLaunchRecord(stage)
-      if (Date.parse(rec.startedAt) < since - 2000) throw new Error('launch.js recorded no new start')
-      G.checkStagedApp(S, rec, [PORT, INSPECT])
+      // Main's inspector is attached to as soon as it answers and the app is checked straight after
+      // its window shows: checking first would put seconds of Windows queries inside the start
+      // being timed (coldStart).
+      await coldStart(one, {
+        launch: () => startChild(process.execPath, [path.join(STAGE_DIR, 'launch.js'), 'start', '--port', String(PORT)], 'launch', { killAfterMs: 180000 }).done,
+        shown: () => mainInspector.waitShown({ timeoutMs: 90000, pollMs: 50 }, INSPECT),
+        check: () => {
+          rec = S.readLaunchRecord(stage)
+          if (Date.parse(rec.startedAt) < since - 2000) throw new Error('launch.js recorded no new start')
+          return G.checkStagedApp(S, rec, [PORT, INSPECT])
+        },
+      })
       one.mainPid = rec.pid
       one.watcherExit = await watcher.done
       one.figures = P.startFigures({ mainPid: rec.pid, launchedAt: one.launchedAt, trace: P.parseStartTrace(fs.readFileSync(file, 'utf8')), shown: one.shown, windowMs: START_WINDOW_SEC * 1000 })

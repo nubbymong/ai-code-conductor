@@ -303,12 +303,12 @@ describe('frames and cold starts', () => {
     expect(Q.startFigures({ mainPid: 500, launchedAt: 900, trace, shown: null }).shownMs).toBeNull()
   })
 
-  it('gives no time, only a bound, when the first poll already found the window shown (the check before the first attach ran past it)', () => {
+  it("gives no time, only a bound, when the first poll already found the window shown (main's inspector answered only after it)", () => {
     const trace = Q.parseStartTrace(TRACE)
     const late = { firstVisible: { now: 3450, up: 2400 }, lastHidden: null }
     expect(Q.startFigures({ mainPid: 500, launchedAt: 900, trace, shown: late })).toMatchObject({ shownMs: null, shownByMs: 2450, source: 'trace', resolutionMs: null })
     expect(Q.startFigures({ mainPid: 500, launchedAt: 900, trace: { header: null, starts: [] }, shown: late })).toMatchObject({ shownMs: null, shownByMs: 2400, source: 'uptime' })
-    // The bound is left out of the median and counted, so a slow check never reads as a slow start.
+    // The bound is left out of the median and counted, so a late first poll never reads as a slow start.
     const s = Q.startSummary([{ shownMs: 2000, shownByMs: 2000 }, { shownMs: null, shownByMs: 9000 }, { shownMs: 2400, shownByMs: 2400 }, { shownMs: null, shownByMs: null }])
     expect([s.starts, s.shownMsMedian, s.shownUnmeasured]).toEqual([4, 2200, 1])
   })
@@ -360,14 +360,27 @@ describe("a window's figures, and the before and after builds side by side", () 
   it("reads the page's focus through every window: its start and end, its frame trace, and the focused window's hold", () => {
     const at = (focus: boolean, motion: string | null) => ({ focus, motion, visibility: 'visible' })
     const plain = { renderer: { start: { t: 0, page: at(false, 'unfocused') }, end: { t: 60_000, page: at(false, 'unfocused') } } }
-    expect(Q.windowPageFocus(plain)).toEqual({ start: { focus: false, motion: 'unfocused' }, end: { focus: false, motion: 'unfocused' }, framesStart: null, framesEnd: null, held: null })
+    expect(Q.windowPageFocus(plain)).toEqual({ start: { focus: false, motion: 'unfocused' }, end: { focus: false, motion: 'unfocused' }, framesStart: null, framesEnd: null, held: null, holdLost: null })
     const focused = { ...plain, renderer: { start: { t: 0, page: at(true, null) }, end: { t: 60_000, page: at(true, null) } }, frames: { drawn: 290, pageAtStart: at(true, null), pageAtEnd: at(true, null) }, focusHold: { error: null, atHold: at(true, null), atRelease: at(true, null) } }
-    expect(Q.windowPageFocus(focused)).toEqual({ start: { focus: true, motion: null }, end: { focus: true, motion: null }, framesStart: { focus: true, motion: null }, framesEnd: { focus: true, motion: null }, held: true })
-    expect(Q.windowPageFocus({ ...focused, focusHold: { error: 'CDP: connect timed out' } }).held).toBe(false)
+    expect(Q.windowPageFocus(focused)).toEqual({ start: { focus: true, motion: null }, end: { focus: true, motion: null }, framesStart: { focus: true, motion: null }, framesEnd: { focus: true, motion: null }, held: true, holdLost: null })
+    expect(Q.windowPageFocus({ ...focused, focusHold: { error: 'CDP: connect timed out' } })).toMatchObject({ held: false, holdLost: 'failed' })
     // A reading that failed is no reading.
     expect(Q.windowPageFocus({ frames: { pageAtStart: { error: 'closed' } } }).framesStart).toBeNull()
-    expect(Q.windowPageFocus(undefined)).toEqual({ start: null, end: null, framesStart: null, framesEnd: null, held: null })
+    expect(Q.windowPageFocus(undefined)).toEqual({ start: null, end: null, framesStart: null, framesEnd: null, held: null, holdLost: null })
     expect([Q.focusWord({ focus: true, motion: null }), Q.focusWord({ focus: false, motion: 'hidden' }), Q.focusWord(null)]).toEqual(['yes, no mark', 'no, hidden', '-'])
+  })
+
+  it('says the hold held only when the page still read focused as it was let go: started without an error is not enough', () => {
+    const at = (focus: boolean, motion: string | null) => ({ focus, motion, visibility: 'visible' })
+    const frames = { drawn: 4, pageAtStart: at(true, null), pageAtEnd: at(false, 'unfocused') }
+    // Chromium dropped the emulation part-way: the hold started cleanly, the page read unfocused at the release.
+    const lost = { frames, focusHold: { error: null, atHold: at(true, null), atRelease: at(false, 'unfocused') } }
+    expect(Q.windowPageFocus(lost)).toMatchObject({ held: false, holdLost: 'lost' })
+    // No reading at the release (the evaluate failed, or none came back): not shown to have held.
+    expect(Q.windowPageFocus({ frames, focusHold: { error: null, atHold: at(true, null), atRelease: { error: 'CDP: connection closed' } } })).toMatchObject({ held: false, holdLost: 'not read' })
+    expect(Q.windowPageFocus({ frames, focusHold: { error: null, atHold: at(true, null), atRelease: null } })).toMatchObject({ held: false, holdLost: 'not read' })
+    expect([true, false, null].map((h) => Q.holdWord({ held: h, holdLost: h === false ? 'lost' : null }))).toEqual(['yes', 'no (lost)', '-'])
+    expect([Q.holdWord(Q.windowPageFocus(lost)), Q.holdWord({ held: false }), Q.holdWord(undefined)]).toEqual(['no (lost)', 'no (failed)', '-'])
   })
 
   it('pairs each figure of each window both builds measured, with the change, and lists the windows only one has', () => {

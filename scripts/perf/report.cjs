@@ -664,7 +664,7 @@ function renderProbes(json) {
     md.push('')
     md.push('### The page\'s focus in each window')
     md.push('')
-    md.push('Whether the page had focus (`document.hasFocus()`), then its motion mark (`data-window-motion`: `unfocused` or `hidden` where the page pauses its always-on motion, since beta.32). The VM runs the app in session 0, where its window never has the input focus: a window that does not emulate focus is measured with the page unfocused, so its renderer and GPU figures are an unfocused window\'s, not the focused cost. Only the focused window emulates focus, held from its settle to the end of its frames.')
+    md.push('Whether the page had focus (`document.hasFocus()`), then its motion mark (`data-window-motion`: `unfocused` or `hidden` where the page pauses its always-on motion, since beta.32). The VM runs the app in session 0, where its window never has the input focus: a window that does not emulate focus is measured with the page unfocused, so its renderer and GPU figures are an unfocused window\'s, not the focused cost. Only the focused window emulates focus, held from its settle to the end of its frames; it held only if the page still read focused as the hold was let go.')
     md.push('')
     const pf = (c) => c.pageFocus || {}
     md.push(A.markdownTable([
@@ -675,7 +675,7 @@ function renderProbes(json) {
       { label: 'At the window\'s end', get: (x) => P.focusWord(x.end) },
       { label: 'As the frame trace started', get: (x) => P.focusWord(x.framesStart) },
       { label: 'As the frame trace ended', get: (x) => P.focusWord(x.framesEnd) },
-      { label: 'Focus emulation held', get: (x) => (x.held === null || x.held === undefined ? '-' : x.held ? 'yes' : 'no (failed)') },
+      { label: 'Focus emulation held', get: (x) => P.holdWord(x) },
     ]))
   }
   const setup = (json.probeSetup || []).filter((x) => !x.reactHook || x.reactHook.error || !x.reactHook.react || (x.mainProbe && x.mainProbe.error) || (x.bridge && x.bridge.error))
@@ -698,7 +698,7 @@ function renderProbes(json) {
       { label: 'All children in the first 20 s', get: (x) => figure(x.children, 0) },
       { label: 'Start trace', align: 'left', get: (x) => x.traceSource || '-' },
     ], [...st.each.map((x, i) => ({ label: String(i + 1), ...x })), { label: '**median**', shownMs: st.shownMsMedian, regSpawns: st.regSpawnsMedian, children: st.childrenMedian }]))
-    if (st.shownUnmeasured) { md.push(''); md.push(`${st.shownUnmeasured} of the ${st.starts} starts found the window already shown at their first poll (the check before the first attach, or main's inspector, ran past the moment it showed): their time is only a bound, and the median leaves them out.`) }
+    if (st.shownUnmeasured) { md.push(''); md.push(`${st.shownUnmeasured} of the ${st.starts} starts found the window already shown at their first poll (main's inspector answered only after it showed): their time is only a bound, and the median leaves them out.`) }
     if (st.errors.length) { md.push(''); md.push('Starts that failed: ' + st.errors.join('; ') + '.') }
   }
   return md
@@ -721,7 +721,13 @@ function compareFolders(before, after) {
   const fb = focusOf(before)
   const fa = focusOf(after)
   const focusDiffers = [...fb.keys()].filter((t) => fa.has(t) && fb.get(t) !== fa.get(t)).map((tag) => ({ tag, before: fb.get(tag), after: fa.get(tag) }))
-  return { before: side(before), after: side(after), windows, starts, focusDiffers }
+  // A focus hold that did not hold, in either build: that window's figures are not the focused
+  // cost even when both builds lost it the same way, which focusDiffers cannot see.
+  const holdOf = (j) => new Map(j.windows.filter((c) => c.probes).map((c) => [c.tag, c.pageFocus || {}]))
+  const hb = holdOf(before)
+  const ha = holdOf(after)
+  const focusNotHeld = [...new Set([...hb.keys(), ...ha.keys()])].filter((t) => (hb.get(t) || {}).held === false || (ha.get(t) || {}).held === false).map((tag) => ({ tag, before: P.holdWord(hb.get(tag)), after: P.holdWord(ha.get(tag)) }))
+  return { before: side(before), after: side(after), windows, starts, focusDiffers, focusNotHeld }
 }
 
 /** compare.md: the side-by-side tables. */
@@ -734,6 +740,7 @@ function renderCompare(c) {
   md.push(`Before: ${path.basename(c.before.dir || '')} (load ${c.before.load || 'off'}). After: ${path.basename(c.after.dir || '')} (load ${c.after.load || 'off'}). Lower is better for every figure but "Renderer data calls per main PTY chunk", which says how main's output reaches the renderer. A change is read against the noise: run each build twice and give report.cjs both folders for the spread.`)
   if (c.before.load !== c.after.load) md.push('', `**The two runs had different fake CLI load (${c.before.load || 'off'} against ${c.after.load || 'off'}): their figures do not compare.**`)
   if ((c.focusDiffers || []).length) md.push('', `**The page's focus (has focus, motion mark) differed between the builds: ${c.focusDiffers.map((f) => `${f.tag} before ${f.before}, after ${f.after}`).join('; ')}. Their renderer, GPU and frame figures there do not compare.**`)
+  if ((c.focusNotHeld || []).length) md.push('', `**The focus emulation did not hold through ${c.focusNotHeld.map((f) => `${f.tag} (held: before ${f.before}, after ${f.after})`).join('; ')}. The renderer, GPU and frame figures there are not the focused cost.**`)
   const tags = [...new Set(c.windows.rows.map((r) => r.tag))]
   for (const tag of tags) {
     md.push('', `## ${tag}`, '')
