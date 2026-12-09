@@ -13,7 +13,8 @@
  * the status file at its rate with its duration and tokens moving on every
  * write, the busy chunks at their rate in their three shapes and sizes, the
  * profile's .claude.json rewritten at its size and period inside the staging
- * root only, and the fill lines once each time fill begins.
+ * root only (once a period between all the CLIs that share it, a late timer
+ * and a slow write included), and the fill lines once each time fill begins.
  *
  * The script runs here inside a function with stand-ins for require, fs,
  * process and the timers: nothing is started, read from or written to disk
@@ -65,15 +66,23 @@ function runFake(stage: string | null, { resume = PROMO, env = {} as Record<stri
   let reads = 0
   let stats = 0
   const isStage = (p: string) => path.basename(p) === 'fake-stage.json'
-  // Other files a case gives (a profile's .claude.json), and what renames put in their place.
+  // Other files a case gives (a profile's .claude.json, written long ago), what renames put in
+  // their place, and their modification times (the clock's when written, as utimes sets them).
   const disk = new Map(Object.entries(files))
+  const diskMtime = new Map([...disk.keys()].map((k) => [k, 0]))
   const fsStub = {
     readFileSync: (p: string) => { if (disk.has(p)) return disk.get(p); if (!isStage(p) || stageText === null) throw new Error('ENOENT ' + p); reads++; return stageText },
-    statSync: (p: string) => { stats++; if (!isStage(p) || stageText === null) throw new Error('ENOENT ' + p); return { mtimeMs: mtime, size: stageText.length } },
+    statSync: (p: string) => {
+      if (disk.has(p)) return { mtimeMs: diskMtime.get(p) ?? 0, size: disk.get(p)!.length }
+      stats++
+      if (!isStage(p) || stageText === null) throw new Error('ENOENT ' + p)
+      return { mtimeMs: mtime, size: stageText.length }
+    },
     mkdirSync: () => undefined,
-    writeFileSync: (file: string, text: string) => { writes.push({ file, text }); if (disk.has(file) || file.endsWith('.perf-tmp')) disk.set(file, text) },
-    renameSync: (from: string, to: string) => { if (disk.has(from)) { disk.set(to, disk.get(from)!); disk.delete(from) } },
-    unlinkSync: (p: string) => { disk.delete(p) },
+    writeFileSync: (file: string, text: string) => { writes.push({ file, text }); if (disk.has(file) || file.endsWith('.perf-tmp')) { disk.set(file, text); diskMtime.set(file, Date.now()) } },
+    renameSync: (from: string, to: string) => { if (disk.has(from)) { disk.set(to, disk.get(from)!); diskMtime.set(to, diskMtime.get(from) ?? Date.now()); disk.delete(from); diskMtime.delete(from) } },
+    unlinkSync: (p: string) => { disk.delete(p); diskMtime.delete(p) },
+    utimesSync: (p: string, _atime: number, mtimeSec: number) => { if (!disk.has(p)) throw new Error('ENOENT ' + p); diskMtime.set(p, mtimeSec * 1000) },
   }
   const req = (id: string) => {
     if (id === 'fs') return fsStub
@@ -357,6 +366,24 @@ describe('the load knobs: off unless fake-stage.json has `load`', () => {
     expect([...f.disk.keys()].some((k) => k.endsWith('.perf-tmp'))).toBe(false)
   })
 
+  it("leaves the profile's file alone when another CLI on the profile has written it this period", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(1_800_000_000_000)
+    const f = runFake(stageWith('busy', profileLoad), { env: { USERPROFILE: HOME }, files: { [PROFILE]: SEEDED } })
+    await f.settle()
+    const rewrites = () => f.writes.filter((w) => w.file.endsWith('.perf-tmp')).length
+    advance(f, 10000, 1)
+    expect(rewrites()).toBe(1)
+    // The same period again (as a second CLI on the profile reaches it): nothing written.
+    vi.setSystemTime(Date.now() + 4000)
+    tick(f, 10000)
+    expect(rewrites()).toBe(1)
+    // The next period: written again.
+    vi.setSystemTime(Date.now() + 6000)
+    tick(f, 10000)
+    expect(rewrites()).toBe(2)
+  })
+
   it('never writes a .claude.json outside the staging root, nor one while idle', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(1_800_000_000_000)
@@ -434,6 +461,55 @@ describe('the load knobs, read', () => {
     expect(JSON.parse(t)).toMatchObject({ a: 1, perfFillAt: 7 })
     expect(t.length).toBeGreaterThanOrEqual(4096 - 600)
     expect(t.length).toBeLessThanOrEqual(4096 + 600)
+  })
+
+  /** One profile's file shared by several rewriters: a stand-in fs with modification times, where a
+   *  write takes `writeMs` (the rename's time is the clock plus that), and the clock. */
+  const sharedProfile = (writeMs: number) => {
+    const file = 'C:\\stage\\h\\.claude.json'
+    const clock = { now: 1_800_000_000_000 - 30_000 }
+    const text = new Map<string, string>([[file, '{"a":1}']])
+    const mtime = new Map<string, number>([[file, 0]])
+    let written = 0
+    const fsx = {
+      statSync: (p: string) => ({ mtimeMs: mtime.get(p)!, size: text.get(p)!.length }),
+      readFileSync: (p: string) => text.get(p),
+      writeFileSync: (p: string, t: string) => { text.set(p, t) },
+      renameSync: (from: string, to: string) => { text.set(to, text.get(from)!); text.delete(from); mtime.set(to, clock.now + writeMs); written++ },
+      unlinkSync: (p: string) => { text.delete(p) },
+      utimesSync: (p: string, _a: number, m: number) => { mtime.set(p, m * 1000) },
+    }
+    const rewriter = (pid: number) => MODE.profileJsonRewriter({ file, root: 'C:\\stage', bytes: 2048, everyMs: 10_000, fsx, now: () => clock.now, platform: 'win32', pid })
+    return { clock, rewriter, written: () => written }
+  }
+
+  it("rewrites a profile's file once a period however many CLIs share it, not once per CLI", () => {
+    const p = sharedProfile(30)
+    // Eight CLIs on one profile, each on its own 10 s timer, their phases spread over the period.
+    const clis = Array.from({ length: 8 }, (_, i) => ({ at: p.clock.now + 1 + i * 1237, rewrite: p.rewriter(i + 1) }))
+    const end = clis[0].at + 10 * 10_000
+    const said: Record<string, number> = {}
+    for (;;) {
+      const next = clis.reduce((a, b) => (b.at < a.at ? b : a))
+      if (next.at >= end) break
+      p.clock.now = next.at
+      const r = next.rewrite()
+      said[r] = (said[r] || 0) + 1
+      next.at += 10_000
+    }
+    // 80 calls in 10 periods: one write a period, the rest found it written.
+    expect(said).toEqual({ written: 10, recent: 70 })
+    expect(p.written()).toBe(10)
+  })
+
+  it('keeps one CLI on its period when its timer runs late and the write is slow, near the turn of a period', () => {
+    const p = sharedProfile(40)
+    const rewrite = p.rewriter(1)
+    // 10 ms before a period turns; each call 2 ms later than a period after the last, each write 40 ms.
+    p.clock.now = 1_800_000_000_000 - 10
+    const said: string[] = []
+    for (let i = 0; i < 50; i++) { said.push(rewrite()); p.clock.now += 10_002 }
+    expect(said.every((r) => r === 'written')).toBe(true)
   })
 
   it('drops a rewrite whose write fails, leaving no temporary file', () => {

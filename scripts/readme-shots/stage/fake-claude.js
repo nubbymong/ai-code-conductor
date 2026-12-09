@@ -298,9 +298,12 @@ function writeStatus() {
     if (LOAD && LOAD.profileJsonBytes > 0 && LOAD.profileJsonEverySec > 0) {
       // The profile home this CLI runs in (the app sets it as USERPROFILE and
       // HOME): an absolute one only, inside the staging root only (the rewriter).
+      // Every CLI on the profile shares the file; the rewriter writes it once a
+      // period between them.
       const home = process.env.USERPROFILE || process.env.HOME || ''
-      const rewrite = M.profileJsonRewriter({ file: home && path.isAbsolute(home) ? path.join(home, '.claude.json') : '', root: LOAD.root, bytes: LOAD.profileJsonBytes, fsx: fs })
-      setInterval(() => { if (mode === 'busy') rewrite() }, Math.round(LOAD.profileJsonEverySec * 1000))
+      const everyMs = Math.round(LOAD.profileJsonEverySec * 1000)
+      const rewrite = M.profileJsonRewriter({ file: home && path.isAbsolute(home) ? path.join(home, '.claude.json') : '', root: LOAD.root, bytes: LOAD.profileJsonBytes, everyMs, fsx: fs })
+      setInterval(() => { if (mode === 'busy') rewrite() }, everyMs)
     }
   }
 

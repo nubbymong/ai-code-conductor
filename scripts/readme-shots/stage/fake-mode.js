@@ -12,9 +12,13 @@
 //                        every write
 //   chunksPerSec         busy: this many output chunks a second (chunkKind)
 //   profileJsonBytes     busy: the profile home's .claude.json rewritten at
-//   profileJsonEverySec  about this size every this many seconds
+//   profileJsonEverySec  about this size once every this many seconds
 //                        (profileJsonText), and only while that file is
-//   root                 inside this folder (the staging root)
+//   root                 inside this folder (the staging root). Every CLI
+//                        on a profile shares its file: the first of them
+//                        in each period writes it and the rest leave it
+//                        (profileJsonRewriter), so each profile's file
+//                        changes once a period whatever N is.
 //   fillLines            fill: the lines printed once on entering the mode
 'use strict'
 
@@ -151,26 +155,45 @@ function profileJsonText(baseText, bytes, stamp) {
  * The profile home's .claude.json rewriter: each call reads `file`, writes
  * profileJsonText of it beside it and renames that over it. It writes only
  * when `file` is inside `root` and already holds a JSON object; a write that
- * fails (a reader holds the file) is dropped until the next call. Returns
- * what it did: 'written', 'outside', 'no-base' or 'failed'. fsx stands in for
- * fs and `now` for the clock.
+ * fails (a reader holds the file) is dropped until the next call.
+ *
+ * Every CLI on a profile shares that profile's file and calls its own
+ * rewriter every `everyMs`, so with `everyMs` the file is rewritten once in
+ * each everyMs period of the clock, however many CLIs share it: the first
+ * call in a period writes, and a call that finds the file's modification time
+ * already in the current period leaves it ('recent'). The written file's
+ * modification time is set back to when its call began, so a single CLI's
+ * next call (one period later) lands in the next period, whatever the write
+ * took. Returns what it did: 'written', 'recent',
+ * 'outside', 'no-base' or 'failed'. fsx stands in for fs and `now` for the
+ * clock.
  */
-function profileJsonRewriter({ file, root, bytes, fsx = fs, now = () => Date.now(), platform = process.platform, pid = process.pid }) {
+function profileJsonRewriter({ file, root, bytes, everyMs = 0, fsx = fs, now = () => Date.now(), platform = process.platform, pid = process.pid }) {
+  const period = Number.isFinite(everyMs) && everyMs > 0 ? everyMs : 0
   return () => {
     if (!insideRoot(file, root, platform)) return 'outside'
+    const at = now()
+    if (period) {
+      let st
+      try { st = fsx.statSync(file) } catch { return 'no-base' }
+      if (Math.floor(st.mtimeMs / period) === Math.floor(at / period)) return 'recent'
+    }
     let base
     try { base = fsx.readFileSync(file, 'utf8') } catch { return 'no-base' }
-    const text = profileJsonText(base, bytes, now())
+    const text = profileJsonText(base, bytes, at)
     if (text === null) return 'no-base'
     const tmp = `${file}.${pid}.perf-tmp`
     try {
       fsx.writeFileSync(tmp, text)
       fsx.renameSync(tmp, file)
-      return 'written'
     } catch {
       try { fsx.unlinkSync(tmp) } catch { /* never written */ }
       return 'failed'
     }
+    // Stamped with the call's own time (seconds, as utimes takes them); a stamp that fails leaves
+    // the rename's time, which at worst skips one period.
+    if (period) { try { fsx.utimesSync(file, at / 1000, at / 1000) } catch { /* the rename's time stands */ } }
+    return 'written'
   }
 }
 
