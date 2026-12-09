@@ -69,6 +69,7 @@ import { launchLookupsArmed } from '../launch-lookups-armed'
 import { spawnFoldersWantHardeningAhead, hardenSpawnFoldersAhead, SPAWN_FOLDERS_WAIT_MS } from '../spawn-folders-ahead'
 import { startSshProgramLookup } from '../ssh-program'
 import { dropResumeAtFreshStart } from '../fresh-conversation'
+import { forgetLocalClaudeCarry } from '../sessions/carried-journals'
 
 /** SSH options as received from the renderer (no passwords — only configId) */
 interface RendererSSHOptions {
@@ -1847,6 +1848,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // planning #556 (lane L3b): a restored tab killed before its first start
     // is no longer one the profile's first reading holds.
     if (typeof sessionId === 'string') restoredTabsNotStarted.delete(sessionId)
+    // aicc_planning#570: a closed tab's switch carries nothing any more.
+    if (reason !== 'restart' && typeof sessionId === 'string') forgetLocalClaudeCarry(sessionId)
   })
 
   // aicc_planning#423: Resume restored these tabs, and a tab is shown and
