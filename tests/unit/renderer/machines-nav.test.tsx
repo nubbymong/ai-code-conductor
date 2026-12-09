@@ -308,7 +308,8 @@ describe('the surface sweep for the Machines page', () => {
     const { trainingSteps } = await import('../../../src/renderer/training-steps')
     const body = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'machines')!.body
     // Planning #518 step 1: a row says first whether a tab shows it (utils/heldRows.ts heldState).
-    expect(body).toContain('What it is doing says first whether a tab of the app shows it, In a tab or No tab, and adds a word after a comma: In a tab, detached when a tab shows it and it is waiting for the app; No tab, attached when the app is attached to it and no tab shows it. A terminal that reads only No tab is waiting for the app and no tab shows it: an earlier run of the app left it behind.')
+    // 2.1.3-beta.32 (lane L10 fix round 1): the row's chip is a dot, its words on hover (lane L6, BarParts.tsx).
+    expect(body).toContain('Point at the dot for what it is doing: first whether a tab of the app shows it, In a tab or No tab, and a word after a comma: In a tab, detached when a tab shows it and it is waiting for the app; No tab, attached when the app is attached to it and no tab shows it. A terminal that reads only No tab is waiting for the app and no tab shows it: an earlier run of the app left it behind.')
     expect(body).toContain('reads No tab, ending')
     expect(body).not.toMatch(/Being ended|either adds no tab shows it/)
     // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover (planning #565)

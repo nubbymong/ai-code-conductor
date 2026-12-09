@@ -227,7 +227,8 @@ describe('the surfaces beside it: the remote preview on every system, and a Wind
       'Every command the app sends there is one fixed Windows PowerShell script, so nothing is typed into the machine\'s shell',
       'cmd.exe, Windows PowerShell, PowerShell 7 or Git Bash, the machine\'s OpenSSH DefaultShell',
       'one whose PowerShell runs in a restricted language mode, one whose SSH shell is WSL',
-      'a WSL distribution with an SSH server of its own is added as a Linux machine, and its card says its sessions last only while Windows keeps it running',
+      // 2.1.3-beta.32 (lane L10 fix round 1): the WSL line is in the bar's Connection, not on the card (lane L6)
+      'a WSL distribution with an SSH server of its own is added as a Linux machine, and its bar\'s Connection says its sessions End with WSL: they last only while Windows keeps it running',
       // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (planning #540, lane L6)
       'SSH Persistent tabs are kept there after a disconnect, until you end them',
       'they are not kept (no re-attach)',
@@ -411,7 +412,8 @@ describe('the tour cards and the user guide: a Windows machine, and the preview 
     expect(card('code-review')).toContain('Linux x86-64 machines so far (a Mac or a Windows machine refuses it)')
     expect(card('settings')).toContain('A third preview, **Remote sessions through the session helper**, in the app on every system, runs a Claude Code SSH tab, or a ')
     expect(card('settings')).toContain('config\'s tab, to a Linux machine, a Mac or a Windows machine you added')
-    expect(card('settings')).toContain('(on a Windows machine, where its card says such tabs are kept)')
+    // 2.1.3-beta.32 (lane L10 fix round 1): SSH Persistent's row is in the bar's Connection (lane L6).
+    expect(card('settings')).toContain('(on a Windows machine, where its bar\'s **Connection** says such tabs are kept)')
     for (const id of ['code-review', 'settings', 'machines']) expect(card(id), id).not.toMatch(/\(a preview, Windows\)|On Windows a third preview/)
   })
 
