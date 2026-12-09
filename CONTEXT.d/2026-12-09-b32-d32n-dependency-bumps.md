@@ -1,0 +1,60 @@
+## 2026-12-09 -- beta.32 round D32n, the independent recheck of D32: dompurify to 3.5 and the four Dependabot bumps (planning #320, #565)
+
+Branch deps/b32-d32-security, base f24694e82. The owner approved the beta.32 scope on 2026-12-08
+("Yes") and said "Dont worry just get on with it i trust your judgement" to the build. The
+owner's standing rule for bugs that were already there, quoted exactly (2026-11-01): "pre existing
+issues need to be fixed ... not left ... we dont just leave things as issues what are they - if
+they need to be fixed we fix them". An independent Opus recheck of D32 found one MINOR and one NIT.
+Both are fixed here, in package.json, the lockfile and one new test. No source file changed.
+
+### What changed
+
+- Finding 1, MINOR, a flagged runtime dompurify in the shipped lockfile. dompurify moves from
+  `^3.4.16` to `^3.5.0` in both places it is declared (the dependency, and the override that holds
+  mermaid's copy to it), and the lockfile resolves to 3.5.1, the newest 3.x. The lockfile holds one
+  dompurify copy and no nested one; mermaid takes the root copy. The two advisories (SAFE_FOR_TEMPLATES
+  bypasses, fixed upstream in 3.4.18 and 3.5.0) were not reachable: nothing in `src/` sets
+  SAFE_FOR_TEMPLATES. The shipped copy is no longer a flagged version, which is what the release
+  check reads.
+- Finding 2, NIT, four Dependabot bumps waiting as separate pull requests (#631 to #634). The same
+  moves are taken here, in one lockfile refresh with dompurify: zustand `^5.0.15` (locked 5.0.15),
+  zod `^4.6.5` (locked 4.6.7, already past it), ws `^8.22.0` and @types/ws `^8.18.2` (ws locked
+  8.23.1, already past it; @types/ws 8.18.2), jsdom `~30.1.2` (locked 30.1.2, a dev dependency; its
+  own packages moved with it, among them whatwg-url, data-urls, tr46, w3c-xmlserializer and the
+  css-color and dom-selector parsers; symbol-tree and jsdom's two nested copies are gone). The lockfile
+  holds each at the version the pull request names, or the one it already held when that was newer,
+  not at the newest in range (zustand 5.1.0 and jsdom 30.1.3 exist): a newer patch comes in as its
+  own Dependabot pull request. The four pull requests are not closed or commented on here.
+- `tests/unit/meta/dependency-floors.test.ts` (new) holds each moved package at its new floor, both
+  the range in package.json and the locked copy. dompurify is held on every copy in the lockfile,
+  nested ones too; the others on the copy at the top of node_modules, because tunnel-rat keeps its
+  own zustand 4 and chrome-remote-interface its own ws 7 on purpose. The checker is a pure function
+  of the two parsed files, and the test runs each way it can fail on a copy put back to the old
+  value, so each check is shown able to go red.
+- Proof that each pin matters: a mutant per changed pin (the range or the locked version put back
+  to the old one, the real file edited and restored byte for byte) turns the test red on exactly
+  that pin's line: 7 package.json pins and 4 locked versions (dompurify, zustand, @types/ws, jsdom;
+  zod and ws were already locked past their floors, so only their range can go red).
+- dompurify behaviour check: the sanitize pipelines of `markdownSanitizer.ts` (the strict
+  GitHub and transcript one, and the memory one) were run on 17 inputs each (scripts, handlers,
+  svg and math, noscript, template syntax, links in each scheme, nested lists, entities) with 3.4.17
+  and with 3.5.1 under the same jsdom: no output differs.
+
+### Left for beta.33, and why
+
+- vite 7 to 8 (#630) and the pull request that targets main (#649): a major build-tool move and a
+  change on the wrong base; neither is taken.
+- tar 7 to 8: a major of build tooling that app-builder-lib pins to `^7.5.7`; a dev dependency that
+  never ships. Not moved.
+
+### ADR-009 note (planning #320)
+
+Not a security-sensitive path: no IPC or preload channel, Conductor MCP server, PTY argv, credential
+or keychain code, updater verification or `webPreferences` is touched, and no runtime dependency
+moves a major (dompurify 3.4 to 3.5 and ws 8.21 to 8.22 are minors; zustand, zod, @types/ws and
+jsdom move a patch or a minor inside their major). dompurify sanitises untrusted markdown, so the fail-closed check was made: the move only
+raises the floor to the published fixed version, the allowlists and the call sites in
+`markdownSanitizer.ts` are unchanged, and the differential above shows identical output. An
+adversarial pass is not required for this change. The lockfile refresh ran with
+`--package-lock-only --ignore-scripts`; the install in CI (`npm ci`) is the proof for the new
+versions, since the lane's own node_modules is shared and still holds the old ones.
