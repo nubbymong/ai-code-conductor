@@ -332,6 +332,14 @@ const holesSeen = new Set<Hole>()
 /** The named rows besides the ledger's own, each met at least once (the acquisition guard). */
 const rowsMet = new Set<string>()
 const ROWS = ['P7 keeps the SSH targets under a setup mark', 'the lease goes when its process does', 'carry: not ended while the old run ends', 'carry: ended after its exit', 'carry: ended after the grace', 'carry: the kept conversation survives the kill']
+/** The rows this file proves by a call (a spy, a fake's count, a public answer), each by name: not by state. */
+const byCall = new Set<string>()
+const viaCall = (row: string): void => { byCall.add(row) }
+/** Release lines whose removal is red ONLY through a call: the fact still reads false by state, because a second release does it too (the mutant runs). */
+const CALL_ONLY: Array<{ fact: Fact; line: string; via: string }> = [
+  { fact: 'refreshWaitSpawns', line: 'the landing spawn\'s own clear of its wait (pty-manager.ts:2588); the spawn\'s kill at :2757 clears it again', via: 'a landing ends no session' },
+  { fact: 'launchLeases', line: 'the kill\'s delete of the lease (pty-manager.ts:7257); the lifecycle unbind deletes it at the end too', via: 'the lease is held while its process winds down' },
+]
 const checked = { byState: new Set<Fact>(), cells: 0, declared: new Set<string>() }
 
 interface Keys {
@@ -618,18 +626,21 @@ async function drive(kind: Kind, kindNo: number, ending: Ending): Promise<void> 
       await exited()
       expectLedger(kind.name, ending, 'exited', before, snap(id, keys), at(['gone', 'end']))
       expect(integrity(), 'the session\'s end ends its count').toContain('endSession')
+      viaCall('the session\'s end ends its integrity count')
       break
     }
     case 'P2': {
       ipcKill(id)
       expectLedger(kind.name, ending, 'killed', before, snap(id, keys), at(['kill'], true))
       // The account lease is moved off the session at the kill, and released when the process has ended (a call, on the test's own lease).
-      if (run.leaseReleases) expect(run.leaseReleases(), `${kind.name}: the lease while its process winds down`).toBe(0)
+      if (run.leaseReleases) { expect(run.leaseReleases(), `${kind.name}: the lease while its process winds down`).toBe(0); viaCall('the lease is held while its process winds down') }
       await exited()
-      if (run.leaseReleases) { expect(run.leaseReleases(), `${kind.name}: the lease once its process ended`).toBe(1); rowsMet.add('the lease goes when its process does') }
+      if (run.leaseReleases) { expect(run.leaseReleases(), `${kind.name}: the lease once its process ended`).toBe(1); rowsMet.add('the lease goes when its process does'); viaCall('the lease goes when its process does') }
       expectLedger(kind.name, ending, 'exited', before, snap(id, keys), at(['kill', 'gone', 'end'], true))
       expect(integrity()).toContain('endSession')
+      viaCall('a close\'s session end ends its integrity count')
       expect(h.tabCalls, 'a close forgets the tab and ends the session kept for it').toEqual([`forgetRemoteHelperTab ${id}`, `keptTabClosed ${id}`])
+      viaCall('a close forgets the tab and ends its kept session (T1)')
       break
     }
     case 'P3.1': {
@@ -648,7 +659,9 @@ async function drive(kind: Kind, kindNo: number, ending: Ending): Promise<void> 
       const oldAfter = snap(id, both)
       for (const f of ['windowClosersOnExit', 'endingRuns'] as Fact[]) if (oldOnly[f]) { expect(oldAfter[f], `${kind.name} P3.1: the old process's ${f}`).toBe(false); checked.byState.add(f) }
       expect(integrity()).not.toContain('endSession')
+      viaCall('a stale exit ends no integrity count')
       expect(h.sent.filter(([ch]) => ch === `pty:exit:${id}`), 'a stale exit tells the tab nothing').toEqual([])
+      viaCall('a stale exit tells the tab nothing')
       checked.cells++
       break
     }
@@ -663,6 +676,7 @@ async function drive(kind: Kind, kindNo: number, ending: Ending): Promise<void> 
       checked.byState.add('restartKills')
       expect(integrity(), 'the exit after a Restart restarts the count quietly').not.toContain('endSession')
       expect(integrity()).toContain('resetSession')
+      viaCall('the exit after a Restart restarts the integrity count quietly')
       break
     }
     case 'P3.3': {
@@ -675,6 +689,7 @@ async function drive(kind: Kind, kindNo: number, ending: Ending): Promise<void> 
       // The session's end is parked on the pending start: its 'end' facts survive.
       expectLedger(kind.name, ending, 'parked', before, parked, at(['kill', 'gone']))
       expect(integrity()).not.toContain('endSession')
+      viaCall('a parked end ends no integrity count')
       kind.fresh?.(id)
       await launching(async () => { prep.spawn(kind.options() as never); await started(id) })
       const landed = snap(id, keys)
@@ -683,6 +698,7 @@ async function drive(kind: Kind, kindNo: number, ending: Ending): Promise<void> 
       // The landing takes the parked end with it: the session goes on, nothing of its end is run.
       for (const f of FACTS) if (CLASS[f] === 'end' && before[f]) expect(landed[f], `${kind.name} P3.3 landed: ${f} (end) must survive the landing`).toBe(true)
       expect(integrity(), `${kind.name} P3.3: the landing ends no session`).not.toContain('endSession')
+      viaCall('a landing ends no session')
       checked.byState.add('refreshWaitSpawns')
       break
     }
@@ -692,6 +708,7 @@ async function drive(kind: Kind, kindNo: number, ending: Ending): Promise<void> 
       await quit
       expectLedger(kind.name, ending, 'exited', before, snap(id, keys), at(['gone', 'end']))
       expect(h.tabCalls, 'a quit never closes a tab').toEqual([])
+      viaCall('a quit or a sweep never closes a tab (T1)')
       break
     }
     case 'P7.2':
@@ -718,6 +735,7 @@ async function drive(kind: Kind, kindNo: number, ending: Ending): Promise<void> 
       await exited()
       expectLedger(kind.name, ending, 'exited', before, snap(id, keys), at(['kill', 'grace', 'gone', 'end']))
       expect(h.tabCalls, 'a sweep never closes a tab').toEqual([])
+      viaCall('a quit or a sweep never closes a tab (T1)')
       break
     }
   }
@@ -725,8 +743,10 @@ async function drive(kind: Kind, kindNo: number, ending: Ending): Promise<void> 
     // The fake manager: told of a close by P2 only, and its kept sessions never asked for.
     const asked = helperAsked.slice(askedFrom)
     expect(asked.filter((k) => k === 'tabClosed').length, `${kind.name} ${ending}: the helper told of a close`).toBe(ending === 'P2' ? 1 : 0)
+    viaCall('the session helper is told of a close by P2 only')
     // (keepsLaunchOf is the read every launch's teardown asks, answered no here; a respawn's own launch asks to take one over.)
     expect(asked.filter((k) => /kept|keep/i.test(k) && k !== 'keepsLaunchOf' && !k.startsWith('launch:')), `${kind.name} ${ending}: the helper's kept sessions`).toEqual([])
+    viaCall('the session helper\'s kept sessions are never asked')
   }
 }
 
@@ -872,11 +892,13 @@ describe('the second provider\'s carry: a Switch account waits for the old run t
     ipcKill(id, 'restart')
     expect(await ask(id), 'the old run is still ending').toBe(false)
     rowsMet.add('carry: not ended while the old run ends')
+    viaCall('carry: not ended while the old run ends')
     expect(snap(id, run.keys).keptConversations, 'the conversation the next run resumes').toBe(true)
     rowsMet.add('carry: the kept conversation survives the kill')
     await run.exit()
     expect(await ask(id), 'its exit was reported').toBe(true)
     rowsMet.add('carry: ended after its exit')
+    viaCall('carry: ended after its exit')
   })
 
   it('a killed run whose exit never comes counts as ended on the next call after the grace', async () => {
@@ -888,6 +910,7 @@ describe('the second provider\'s carry: a Switch account waits for the old run t
     await vi.advanceTimersByTimeAsync(GRACE)
     expect(await ask(id), 'the grace passed with no exit').toBe(true)
     rowsMet.add('carry: ended after the grace')
+    viaCall('carry: ended after the grace')
   })
 })
 
@@ -928,10 +951,12 @@ describe('the order of a teardown: the first release of each named call, as on t
     await run.exit()
     const order = firsts(from)
     expect(order).toEqual(CLOSE_ORDER)
+    viaCall('order: a close')
     // The three hard pairs.
     precedes(order, 'unbindLaunchRegistrations', 'stopWatchdog')
     precedes(order, 'kill', 'unbindLaunchProvider')
     precedes(order, 'gatewayUnregister', 'kill')
+    viaCall('order: the three hard pairs')
   })
 
   it('a natural exit of the second provider\'s tab', async () => {
@@ -942,6 +967,7 @@ describe('the order of a teardown: the first release of each named call, as on t
     await run.exit()
     const order = firsts(from)
     expect(order).toEqual(EXIT_ORDER)
+    viaCall('order: a natural exit')
     precedes(order, 'unbindLaunchRegistrations', 'stopWatchdog')
     expect(order, 'nothing is killed').not.toContain('kill')
   })
@@ -989,10 +1015,13 @@ describe('the acquisition guard', () => {
     for (const x of HOLES) expect(holesSeen.has(x), `hole row ${x.id} ${x.fact} was never met`).toBe(true)
     for (const r of ROWS) expect(rowsMet.has(r), `row "${r}" was never met`).toBe(true)
     // Every fact is read as state. Released and proved so: byState. Kept by its class (bounded or weak, never let go at
-    // an ending): proved by state to survive. Never held: NOT_HELD. None is proved only by a call; the calls this file
-    // checks are the neighbours' (the integrity count, the gateway, the session helper, T1's two, the three files).
+    // an ending): proved by state to survive. Never held: NOT_HELD. Besides the facts, the file asserts rows by a call:
+    // the neighbours' (the integrity count, the session helper, T1's two, the lease, the carry, the order). Two release
+    // lines of the facts above are proved by a call only (CALL_ONLY), each by a row that must have been met.
     const kept = FACTS.filter((f) => CLASS[f] === 'bounded' && seenHeld.has(f))
-    process.stderr.write(`[teardown-ledger] cells ${checked.cells}; facts released and proved by state ${checked.byState.size} of ${FACTS.length}; kept and proved by state ${kept.length}; never held ${Object.keys(NOT_HELD).length}; proved only by a call 0\n`)
+    for (const x of CALL_ONLY) expect(byCall.has(x.via), `${x.fact}: the call row "${x.via}" was never met`).toBe(true)
+    process.stderr.write(`[teardown-ledger] cells ${checked.cells}; facts released and proved by state ${checked.byState.size} of ${FACTS.length}; kept and proved by state ${kept.length}; never held ${Object.keys(NOT_HELD).length}; `
+      + `rows proved by a call ${byCall.size}; release lines proved only by a call ${CALL_ONLY.length} (${CALL_ONLY.map((x) => x.fact).join(', ')}); keyed-fact declarations ${checked.declared.size}\n`)
     expect(checked.byState.size + kept.length + Object.keys(NOT_HELD).length, 'every fact is accounted for').toBe(FACTS.length)
   })
 })
