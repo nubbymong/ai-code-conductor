@@ -207,6 +207,15 @@ vi.mock('../../../src/main/sessions/launch-bindings', async (importOriginal) => 
   }
   return wrapped
 })
+// The registry is real (the live mark and the meta entry are read as state); its two releases are recorded too.
+vi.mock('../../../src/main/session-registry', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/session-registry')>()
+  return {
+    ...real,
+    clearSessionMeta: (id: string) => { h.journal.push('clearSessionMeta'); return real.clearSessionMeta(id) },
+    markPtySessionGone: (id: string) => { h.journal.push('markPtySessionGone'); return real.markPtySessionGone(id) },
+  }
+})
 // T1's two calls a sweep must never make, recorded (P7 leave-alone rows).
 vi.mock('../../../src/main/remote-helper', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/main/remote-helper')>()
@@ -357,7 +366,7 @@ function expectLedger(kind: string, ending: string, point: string, before: Snap,
 // The harness.
 // ---------------------------------------------------------------------------
 
-const win = { webContents: { send: (ch: string, d: unknown) => { h.sent.push([ch, d]) } }, isDestroyed: () => false } as never
+const win = { webContents: { send: (ch: string, d: unknown) => { h.sent.push([ch, d]); if (ch.startsWith('pty:exit:')) h.journal.push('pty:exit') } }, isDestroyed: () => false } as never
 let killHandler: (...a: unknown[]) => unknown
 /** The renderer's pty:kill (T1, then killPty): a close, or a Restart's. */
 const ipcKill = (id: string, reason?: 'restart'): void => { killHandler({}, id, reason) }
@@ -852,6 +861,62 @@ describe('the second provider\'s carry: a Switch account waits for the old run t
     await vi.advanceTimersByTimeAsync(GRACE)
     expect(await ask(id), 'the grace passed with no exit').toBe(true)
     rowsMet.add('carry: ended after the grace')
+  })
+})
+
+describe('the order of a teardown: the first release of each named call, as on the base', () => {
+  afterEach(endAll)
+  const second = localKinds('node-pty')[2]
+  /** The releases a teardown makes, by the name each is recorded under (pty:exit: the window is told). */
+  const RELEASES = new Set(['gatewayUnregister', 'kill', 'profileHoldReleased', 'unbindLaunchProvider', 'resetSession', 'unbindLaunchTelemetry', 'unbindLaunchRegistrations', 'stopWatchdog',
+    'endSession', 'clearSessionMeta', 'markPtySessionGone', 'unbindLaunchFiles', 'removeLocalSessionSettings', 'removeLocalSessionMcpConfig', 'removeLocalSessionStatusUrl',
+    'clearClaudeAccount', 'stopWatchingAccountIdentity', 'teardownVisionSession', 'pty:exit'])
+  const firsts = (from: number): string[] => {
+    const out: string[] = []
+    for (const n of h.journal.slice(from)) if (RELEASES.has(n) && !out.includes(n)) out.push(n)
+    return out
+  }
+  const precedes = (order: string[], a: string, b: string): void => {
+    expect(order.includes(a) && order.includes(b), `${a} and ${b} are both released`).toBe(true)
+    expect(order.indexOf(a), `${a} before ${b}`).toBeLessThan(order.indexOf(b))
+  }
+  /** Recorded from the base (4862cdfa9). A change to either list needs the reviewer's sign-off (plan S2.1.1). */
+  const CLOSE_ORDER = [
+    'gatewayUnregister', 'kill', 'unbindLaunchProvider', 'resetSession', 'unbindLaunchTelemetry', 'unbindLaunchRegistrations', 'stopWatchdog',
+    'clearSessionMeta', 'markPtySessionGone', 'endSession', 'unbindLaunchFiles', 'removeLocalSessionSettings', 'removeLocalSessionMcpConfig', 'removeLocalSessionStatusUrl',
+    'clearClaudeAccount', 'stopWatchingAccountIdentity', 'teardownVisionSession', 'pty:exit',
+  ]
+  const EXIT_ORDER = [
+    'clearSessionMeta', 'markPtySessionGone', 'endSession', 'unbindLaunchFiles', 'gatewayUnregister', 'removeLocalSessionSettings', 'removeLocalSessionMcpConfig', 'removeLocalSessionStatusUrl',
+    'unbindLaunchProvider', 'resetSession', 'unbindLaunchTelemetry', 'unbindLaunchRegistrations', 'stopWatchdog',
+    'clearClaudeAccount', 'stopWatchingAccountIdentity', 'teardownVisionSession', 'pty:exit',
+  ]
+
+  it('a close of the second provider\'s tab, then its exit', async () => {
+    vi.useFakeTimers()
+    const id = sid(21, 'O1')
+    const run = await second.start(id)
+    const from = h.journal.length
+    ipcKill(id)
+    await run.exit()
+    const order = firsts(from)
+    expect(order).toEqual(CLOSE_ORDER)
+    // The three hard pairs.
+    precedes(order, 'unbindLaunchRegistrations', 'stopWatchdog')
+    precedes(order, 'kill', 'unbindLaunchProvider')
+    precedes(order, 'gatewayUnregister', 'kill')
+  })
+
+  it('a natural exit of the second provider\'s tab', async () => {
+    vi.useFakeTimers()
+    const id = sid(21, 'O2')
+    const run = await second.start(id)
+    const from = h.journal.length
+    await run.exit()
+    const order = firsts(from)
+    expect(order).toEqual(EXIT_ORDER)
+    precedes(order, 'unbindLaunchRegistrations', 'stopWatchdog')
+    expect(order, 'nothing is killed').not.toContain('kill')
   })
 })
 
