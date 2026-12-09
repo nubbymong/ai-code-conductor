@@ -76,11 +76,15 @@
  * helper's field mode (only the fields on its list), and `signout` runs the
  * CLI's own sign-out in one, then removes that folder only. Besides
  * `~/.aicc`, the only writes are the shared folders `account` makes in
- * `~/.claude` when one is missing (as the CLI would make it), and what the
- * CLI's own sign-out changes.
+ * `~/.claude` when one is missing (as the CLI would make it), what the
+ * CLI's own sign-out changes, and (2.1.3-beta.33, aicc_planning#570) the
+ * copies `journals` makes in `~/.claude/projects/<project folder>/`: one
+ * conversation's `subagents/`, under the id a switched session goes on
+ * under, never replacing a file there.
  */
 import { APP_PTY_ID_RE, HELPER_FOLDER_RE, NONCE_RE, SHA256_RE, SID_RE } from '../session-helper/protocol'
 import { REVIEW_DIFF_MAX_BYTES } from '../review-diff'
+import { CARRY_MAX_BYTES, CARRY_MAX_ENTRIES, CONVERSATION_ID_RE, PROJECT_FOLDER_RE } from '../sessions/carried-journals'
 
 /** A device id (section 1): 32 random lower-case hex characters. */
 export const DID_RE = /^[0-9a-f]{32}$/
@@ -150,6 +154,10 @@ const NOT_NAME = noneOf(`${DIGITS}${UPPER}${LOWER}._-`)
 const NOT_HELPER_FOLDER = noneOf(`${DIGITS}${UPPER}${LOWER}.-`)
 /** Not one of a git revision range's: letters, digits and `._/~^@{}-`. */
 const NOT_REVISION = noneOf(`${DIGITS}${UPPER}${LOWER}._/~^@{}-`)
+/** Not one of a conversation id's (CONVERSATION_ID_RE): hex digits of either case and `-`. */
+const NOT_CONVERSATION = noneOf(`${DIGITS}abcdefABCDEF-`)
+/** Not one of a relative path's of plain names: letters, digits, `.`, `_`, `/` and `-`. */
+const NOT_PLAIN_PATH = noneOf(`${DIGITS}${UPPER}${LOWER}._/-`)
 
 // ── the parts ────────────────────────────────────────────────────────────────
 
@@ -1356,6 +1364,74 @@ const SPECS = {
       'n=$(wc -c < "$T/out"); n=$((n+0))',
       `[ "$n" -le ${CLI_READ_MAX} ] || no too-large`,
       'r out "$(hx < "$T/out")"',
+      'r end ok',
+    ]),
+  },
+  /**
+   * 2.1.3-beta.33 (aicc_planning#570): a Switch Account that carried a
+   * conversation (sessions/carried-journals.ts), on a machine. Claude Code
+   * goes on under a new id there, and a workflow resume looks only under
+   * it: this copies `<F>/<O>/subagents/` under `<F>/<T>/subagents/` in the
+   * projects folder of the CLI's own folder `R` in the home folder
+   * (`~/.claude/projects`, which every account folder there links to), by
+   * carried-journals.ts's rules:
+   *  - `O` and `T` are conversation ids, and not the same one; `F` a plain
+   *    project folder name that does not start with a dot; `R` a plain name;
+   *  - nothing until `<F>/<T>.jsonl` is a file there (`carried waiting`);
+   *  - a missing project, companion or `subagents/` folder copies nothing
+   *    (`carried nothing`, with `why`);
+   *  - each folder on the way, the project's included, is a real folder (no
+   *    link); the destination's two are made when they are not there, and a
+   *    link or a file holding either name is refused (`target-not-a-folder`);
+   *  - `find`, which follows no link, names what is under `subagents/`; an
+   *    entry is copied only when its path is plain names (no `.` or `..`,
+   *    nothing a shell acts on), its source is a real folder or file (a link
+   *    is skipped), and its destination's folder is reached through no link
+   *    (`pwd -P` there is the path itself);
+   *  - a file is written only when nothing holds its name there, a link
+   *    included, and is opened new under the shell's noclobber (`set -C`):
+   *    a file the new session wrote is kept, never replaced;
+   *  - at most CARRY_MAX_ENTRIES entries and CARRY_MAX_BYTES bytes; past
+   *    either it stops (`stopped`), keeping what it copied.
+   * New folders and files are the user's own (umask 077). It answers what it
+   * did: `carried copied`, with `files`, `kept`, `skipped` and `failed`.
+   */
+  journals: {
+    values: [{ name: 'home config folder', re: PLAIN_NAME_RE }, { name: 'project folder', re: PROJECT_FOLDER_RE }, { name: 'carried conversation', re: CONVERSATION_ID_RE }, { name: 'new conversation', re: CONVERSATION_ID_RE }],
+    text: join([
+      'N=$1; D=$2; I=$3; R=$4; F=$5; O=$6; T=$7',
+      ...CHECKS,
+      ...EXISTING,
+      'umask 077',
+      'case "$R" in */*|.|..|"") no bad-home-folder;; esac',
+      `case "$F" in .*|*${NOT_NAME}*|"") no bad-folder;; esac`,
+      'for x in "$O" "$T"; do case "$x" in *' + NOT_CONVERSATION + '*|"") no bad-id;; esac; [ ${#x} -eq 36 ] || no bad-id; done',
+      '[ "$(printf %s "$O" | tr ABCDEF abcdef)" != "$(printf %s "$T" | tr ABCDEF abcdef)" ] || no same-id',
+      'k() { r carried nothing; r why "$1"; r end ok; exit 0; }',
+      'J=$h/$R/projects',
+      '[ -d "$J" ] || k no-projects-folder',
+      'P=$(cd -- "$J" 2>/dev/null && pwd -P) || k no-projects-folder',
+      'W=$P/$F',
+      '[ -d "$W" ] && [ ! -L "$W" ] || k no-project-folder',
+      '[ -f "$W/$T.jsonl" ] && [ ! -L "$W/$T.jsonl" ] || { r carried waiting; r end ok; exit 0; }',
+      '[ -d "$W/$O" ] && [ ! -L "$W/$O" ] || k no-companion-folder',
+      'S=$W/$O/subagents',
+      '[ -d "$S" ] && [ ! -L "$S" ] || k no-subagents',
+      'Z=$W/$T/subagents',
+      'for x in "$W/$T" "$Z"; do if [ -e "$x" ] || [ -L "$x" ]; then [ -d "$x" ] && [ ! -L "$x" ] || no target-not-a-folder; else mkdir -- "$x" || no target-not-a-folder; fi; done',
+      '[ "$(cd -- "$S" && pwd -P)" = "$S" ] && [ "$(cd -- "$Z" && pwd -P)" = "$Z" ] || no outside-projects',
+      'cd -- "$S" || k unreadable',
+      // No pattern in a listed name is expanded by the loop below.
+      'set -f',
+      'L=$(find . ! -name . 2>/dev/null | head -n ' + (CARRY_MAX_ENTRIES + 1) + ')',
+      'cf=0; ck=0; cs=0; cx=0; ce=0; cb=0; st=',
+      'for x in $L; do ce=$((ce+1)); [ $ce -le ' + CARRY_MAX_ENTRIES + ' ] || { st=entries; break; }; case "$x" in ./*) ;; *) cs=$((cs+1)); continue;; esac; y=${x#./}; case "/$y/" in */./*|*/../*|*//*) cs=$((cs+1)); continue;; esac; case "$y" in *' + NOT_PLAIN_PATH + '*|"") cs=$((cs+1)); continue;; esac; q=$Z/$y; e=${q%/*}; [ "$(cd -- "$e" 2>/dev/null && pwd -P)" = "$e" ] || { cs=$((cs+1)); continue; }; if [ -L "$x" ]; then cs=$((cs+1)); elif [ -d "$x" ]; then if [ -e "$q" ] || [ -L "$q" ]; then [ -d "$q" ] && [ ! -L "$q" ] || cs=$((cs+1)); else mkdir -- "$q" 2>/dev/null || cx=$((cx+1)); fi; elif [ -f "$x" ]; then if [ -e "$q" ] || [ -L "$q" ]; then ck=$((ck+1)); else z=$(wc -c < "$x" 2>/dev/null); z=$((z+0)); [ $((cb+z)) -le ' + CARRY_MAX_BYTES + ' ] || { st=bytes; break; }; if ( set -C; cat -- "$x" > "$q" ) 2>/dev/null; then cf=$((cf+1)); cb=$((cb+z)); else cx=$((cx+1)); fi; fi; else cs=$((cs+1)); fi; done',
+      'r carried copied',
+      'r files $cf',
+      'r kept $ck',
+      'r skipped $cs',
+      'r failed $cx',
+      'r stopped $st',
       'r end ok',
     ]),
   },
