@@ -260,8 +260,10 @@ are listed.
   already reads **Already added as** its name, with **Open**; otherwise it
   asks **Install helper on** the machine, with **Details**. With **Saved
   password**, the app asks for the password the first time it connects and
-  keeps it in the app's credential store; where this computer has none the
-  app can use, choose **Key file**.
+  keeps it in the app's credential store; where this computer has no
+  credential store the app can use, Saved password is refused, and **Key
+  file** still works. With **Key file**, the app reaches the machine with
+  your SSH keys.
 - **After an app update.** The helper on each machine you added updates
   itself when a tab next starts there: the tab's screen is held back while
   its status line says **Updating helper**, and a session the machine keeps
