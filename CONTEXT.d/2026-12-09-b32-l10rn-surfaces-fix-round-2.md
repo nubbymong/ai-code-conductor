@@ -28,7 +28,9 @@ findings. All four are fixed here; none was judged wrong.
   one). The fragment is corrected. The user surfaces never said only, and name the first two.
 - NIT, the open points: the pass-1 fragment now names `MACHINE_TEXT.earlierKept` and
   `earlierRemoved` (main/remote-helper/machines.ts:852-853), no longer drawn since a Check says
-  Checked, their words stale since L15's sweep, pinned by the live device test and one unit test.
+  Checked, their words stale since L15's sweep, pinned by the live device test and by several
+  unit tests in `tests/unit/remote-helper/machines.test.ts` (round 3 corrects the count: this
+  line first said one unit test; see the round 3 fragment for the lines).
 
 Two earlier fragments (this lane's own) were corrected in place: the pass-1 fragment's open points
 and round 1's three-dots line. One pin of an earlier test moved with the words it pins:

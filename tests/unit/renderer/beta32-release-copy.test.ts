@@ -23,6 +23,9 @@
 //   on this computer and what the helper holds that no tab shows (not only what
 //   the helper holds), only an agent session's row names an account, and the
 //   one pin that could never fail is the tip's own text, bold markers included.
+// Fix round 3 (the second recheck): the README says a terminal names no account
+//   (Terminal or Partner terminal instead), and the tip says what a row's menu
+//   offers where each applies (a tab the helper does not hold has Go to tab only).
 import { describe, it, expect } from 'vitest'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -187,6 +190,17 @@ describe('the Machines and Accounts pages as merged, in the tips, the cards and 
     const machines = card('machines')
     expect(machines).not.toContain('each held terminal names the account')
     expect(machines).toContain('session under **Running** names its account, as the Accounts page names and colours it')
+    // The README says the same (fix round 3): a terminal on no account says Terminal or Partner terminal instead.
+    const readme = read('README.md')
+    expect(readme).not.toContain('naming the account it runs on, with Go to tab')
+    expect(readme).toContain('naming the account it runs on (a terminal on no account says Terminal or Partner terminal instead), with Go to tab, Re-attach and End where each applies')
+  })
+
+  it('the tip says a row\'s menu offers each action where it applies: a tab the helper does not hold has Go to tab only', () => {
+    // MachinesPage.tsx gives a tab row the helper does not hold Go to tab and nothing else; an agent session has no Re-attach.
+    const tip = tipText('tip.machines-page')
+    expect(tip).not.toContain('**End**, which asks first.')
+    expect(tip).toContain('A row\'s menu has **Go to tab**, **Re-attach** and **End**, where each applies (a tab the helper does not hold has **Go to tab** only), and **End** asks first.')
   })
 
   it('the screenshots folder holds what earlier versions kept, in every system\'s words', () => {

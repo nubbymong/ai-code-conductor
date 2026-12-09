@@ -99,8 +99,10 @@ on Windows, and the credential store and SSH sign-in for a machine added by its 
 - `MACHINE_TEXT.earlierKept` and `earlierRemoved` (`src/main/remote-helper/machines.ts`, :852-853)
   are no longer drawn: a successful Check says Checked (MachinesPage.tsx `onCheck`). Their words
   ("a Check after that session ends removes them") predate L15's sweep after a session ends.
-  `tests/live/remote-helper-device.live.ts` (:1884) and `tests/unit/remote-helper/machines.test.ts`
-  (:1147) pin them; they are for the owning lane.
+  `tests/live/remote-helper-device.live.ts` (:1884) and several unit tests in
+  `tests/unit/remote-helper/machines.test.ts` (the kept words at :999, :1121 and :1147; the
+  removed words at :999, :1013, :1132, :1158, :1192 and :1208) pin them; they are for the
+  owning lane, which changes every one of those pins with the words.
 - `src/renderer/components/CloseDialog.tsx` is no longer drawn; a test still pins it.
 - `tests/live/remote-machine-tools.live.ts` (lane L5) is not run in CI yet.
 - Pass 2: the sentences for L5.5, L17b, L8 and F4 once they merge.
