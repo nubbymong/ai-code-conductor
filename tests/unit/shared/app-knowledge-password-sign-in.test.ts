@@ -57,7 +57,8 @@ describe('password sign-in on the surfaces a user reads (planning #487)', () => 
 
   it('the Feature Guide: Add takes a saved password, and the not-yet list no longer names it', () => {
     const remote = section('machines')
-    expect(remote).toContain('from a saved SSH config that signs in by key or with its saved password: the app asks first')
+    // 2.1.3-beta.32 (lane L10): Add a machine takes the machine itself, and looks at it first (planning #551, plan D38)
+    expect(remote).toContain('by its address, signing in by key or with a password (see Adding a machine, below): the app asks first')
     // 2.1.3-beta.26 (planning #488): a Terminal only tab's container goes through the helper; a CLI's does not.
     expect(remote).toContain('not through the helper yet are Claude Code and Codex sessions in a container (the assistant would run inside the container, where the helper is not).')
     // 2.1.3-beta.30 (plan section 7, L9): a Windows machine is added too, so no host stays out.
@@ -89,7 +90,8 @@ describe('password sign-in on the surfaces a user reads (planning #487)', () => 
 
   it('the tip, the user guide and the host sign-in notice say a saved password is taken', () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.remote-sessions-helper')!
-    expect(tip.variants.primary.body).toContain('from a saved SSH config that signs in with a key, or with the password saved in it')
+    // 2.1.3-beta.32 (lane L10): Add a machine takes the machine itself, and looks at it first (planning #551, plan D38)
+    expect(tip.variants.primary.body).toContain('give its address, user and port, **Key file** or **Saved password**, and a name, or **Fill from config** from a saved SSH config')
     // The recheck at the lane merge, F3: the tip says it as precisely as the other surfaces.
     expect(tip.variants.primary.body).toContain('A key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for in a dialog when you press Add, Check or Remove or open a tab there; tick **Keep** and a reconnect uses it for the rest of the run.')
     expect(tip.variants.primary.body).not.toContain('a password the config does not keep')

@@ -214,7 +214,8 @@ describe('README and the Hello Codex page', () => {
     expect(r).not.toContain("on that machine's own Codex sign-in);")
     expect(r).toContain('a Codex session there takes pictures the same way')
     expect(r).toContain('as does a Claude review asked for from a Codex session there')
-    expect(r).toContain('and the files of ended sessions, saying how many')
+    // 2.1.3-beta.32 (lane L10): the helper on a machine updates itself, and Check's toast says Checked with no counts (planning #566, #565)
+    expect(r).toContain('removes the earlier copies that no session there still uses and the files of ended sessions')
     expect(r).toContain('and so does a Codex config (through the helper only)')
   })
 
