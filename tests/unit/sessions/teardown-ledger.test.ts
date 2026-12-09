@@ -12,8 +12,8 @@
  * fact is asserted STILL held there, so the fix that closes it flips the row.
  * A fact the reader cannot answer fails: a keyed fact (a process, a lease, a
  * conversation) asked with no key, a missing list or an empty one, answers null,
- * and a tab that cannot hold such a fact says why (Keys.cannot). Five facts are
- * checked against an independent signal: isSessionWritable,
+ * and a tab that cannot hold such a fact says why (Keys.cannot). Five public
+ * answers are checked against an independent signal: isSessionWritable,
  * isSessionLiveOrStarting and getActivePtySessionIds against the PTY map, the
  * registry's live mark against the calls that set it, and the PTY integrity
  * count's reset or end.
@@ -35,6 +35,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { createHash } from 'node:crypto'
 import { parse } from '@babel/parser'
 
 interface StandIn {
@@ -252,7 +253,6 @@ const { composeProviders } = await import('../../../src/main/providers/compose')
 const { registerProviderPackage, tryGetProviderPackage, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
 const { PROVIDER_IDS, DEFAULT_PROVIDER_ID } = await import('../../../src/shared/providers')
 const { processGone } = await import('../../../src/main/process-alive')
-const { logInfo } = await import('../../../src/main/debug-logger')
 const { setRemoteHelperDeps } = await import('../../../src/main/remote-helper')
 const { remoteSessionId } = await import('../../../src/main/remote-helper/session')
 const { FakeSsh, result } = await import('../remote-helper/fake-ssh')
@@ -266,7 +266,8 @@ const named = (shape: string): string => shape.replace('{w}', SECOND).replace('{
 const pmExport = <F>(shape: string): F => (pm as unknown as Record<string, F>)[named(shape)]
 
 const RESUMED = '1b2c3d4e-0000-4000-8000-00000000a001'
-const CLAIMED = '1b2c3d4e-0000-4000-8000-00000000a002'
+/** The conversation a session's watcher claims: its own, so a fact read of it is that session's and no earlier one's. */
+const claimedFor = (sessionId: string): string => `1b2c3d4e-0000-4000-8000-${createHash('sha1').update(sessionId).digest('hex').slice(0, 12)}`
 const CLAUDE_RESUMED = '1b2c3d4e-0000-4000-8000-00000000a003'
 
 // ---------------------------------------------------------------------------
@@ -430,8 +431,8 @@ function registerStandIns(): void {
           hooksInstalled: !!o[named('{w}Hooks')], resumeId: RESUMED,
         }),
         // Its watcher claims a conversation it cannot be sure of, and names the rollout.
-        ingestSessionTelemetry: (_sid: string, o: { onClaim?: (c: unknown) => void; onRollout?: (r: unknown) => void; sessionsDir?: string }) => {
-          o.onClaim?.({ id: CLAIMED, cwd: project, certain: false, exact: true })
+        ingestSessionTelemetry: (sessionId: string, o: { onClaim?: (c: unknown) => void; onRollout?: (r: unknown) => void; sessionsDir?: string }) => {
+          o.onClaim?.({ id: claimedFor(sessionId), cwd: project, certain: false, exact: true })
           o.onRollout?.({ path: path.join(h.root, 'realm', 'sessions', 'claimed.jsonl'), sessionsDir: path.join(h.root, 'realm', 'sessions') })
           return { stop() {}, noteExactRollout: (p: string) => (p.endsWith('taken.jsonl') ? { path: p } : null) }
         },
@@ -445,6 +446,8 @@ interface Run {
   keys: Keys
   /** How often its account lease was released (a kind with a lease). */
   leaseReleases?(): number
+  /** How often its process's exit listener was called (a kind whose exit arrives on its own time). */
+  exits?(): number
   /** Its process ends by itself, or (after a kill) its end is reported. */
   exit(): void | Promise<void>
 }
@@ -515,7 +518,7 @@ function localKinds(family: 'node-pty' | 'helper-here'): Kind[] {
         heard(id, path.join(h.root, 'elsewhere', 'refused.jsonl'))
         heard(id, path.join(h.root, 'realm', 'sessions', 'taken.jsonl'))
         const held = (opts[named('{w}Launch')] as { lease: ReturnType<typeof lease> }).lease
-        return { keys: { runs: [stand.handle], leases: [held], conversations: [CLAIMED], cannot: {} }, exit: () => stand.exit(0), leaseReleases: () => held.releases }
+        return { keys: { runs: [stand.handle], leases: [held], conversations: [claimedFor(id)], cannot: {} }, exit: () => stand.exit(0), leaseReleases: () => held.releases }
       },
     },
   ]
@@ -608,8 +611,6 @@ type Ending = 'P1' | 'P2' | 'P3.1' | 'P3.2' | 'P3.3' | 'P7.1' | 'P7.2' | 'P7.3'
 const ENDINGS: Ending[] = ['P1', 'P2', 'P3.1', 'P3.2', 'P3.3', 'P7.1', 'P7.2', 'P7.3']
 const GRACE = 6_000
 
-/** The exits pty-manager has heard for `id` (its exit handler's first line). */
-const exitsHeard = (id: string): number => vi.mocked(logInfo).mock.calls.filter((c) => String(c[0]).startsWith(`[pty] PTY exited for session ${id} `)).length
 async function until(ok: () => boolean, ms = 5000): Promise<void> {
   const start = Date.now()
   while (!ok()) {
@@ -633,8 +634,7 @@ async function drive(kind: Kind, kindNo: number, ending: Ending): Promise<void> 
   const at = (fired: Point[], close = false): At => ({ fired: new Set(fired), close })
   const integrity = (): string[] => h.integrity.filter((l) => l.endsWith(` ${id}`)).map((l) => l.split(' ')[0])
   /** The process's exit, reported: by itself (P1, P7.1), or after its kill. */
-  const heard0 = exitsHeard(id)
-  const exited = async (): Promise<void> => { await run.exit(); if (!fake) await until(() => exitsHeard(id) > heard0) }
+  const exited = async (): Promise<void> => { await run.exit(); if (run.exits) await until(() => run.exits!() > 0) }
   switch (ending) {
     case 'P1': {
       await exited()
@@ -791,6 +791,8 @@ function endAll(): void {
   vi.clearAllTimers()
   vi.useRealTimers()
   h.osPlatform = null
+  h.logging = false
+  h.settings = {}
   expect(h.otherChildren).toEqual([])
 }
 function cells(kinds: Kind[], first: number): void {
@@ -871,10 +873,16 @@ function remoteKinds(): Kind[] {
       spawnPty(win, id, this.options() as never)
       await until(() => held.attached !== null && held.launch !== null)
       writePty(id, 'hello\r')
-      // The tab's process is the key of its process-keyed facts.
+      // The tab's process is the key of its process-keyed facts; its exit is counted on the process itself.
       const proc = sessionRunForTest(id)
       expect(proc, `${this.name}: the tab's process is registered`).toBeDefined()
-      return { keys: { runs: [proc], leases: [], conversations: [], cannot: { takenLeases: NOT_HERE, uncertainConversations: NOT_HERE } }, exit: () => { open(); if (held.endsAsked === 0) held.exitChild(0) } }
+      let exits = 0
+      proc!.onExit(() => { exits++ })
+      return {
+        keys: { runs: [proc], leases: [], conversations: [], cannot: { takenLeases: NOT_HERE, uncertainConversations: NOT_HERE } },
+        exit: () => { open(); if (held.endsAsked === 0) held.exitChild(0) },
+        exits: () => exits,
+      }
     },
   })
   return [kind('remote Claude Code', {}), kind('remote second provider', { provider: SECOND, [named('{w}Options')]: { model: 'stand-in-model', permissionsPreset: 'standard' } }), kind('remote terminal', { shellOnly: true })]
@@ -887,6 +895,8 @@ describe('the teardown ledger: through the session helper on another machine', (
     killAllPty()
     await new Promise((r) => setTimeout(r, 50))
     h.runs.length = 0
+    h.logging = false
+    h.settings = {}
     expect(h.otherChildren).toEqual([])
   })
   remoteKinds().forEach((kind, k) => {
