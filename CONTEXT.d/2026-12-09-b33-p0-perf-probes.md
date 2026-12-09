@@ -62,6 +62,10 @@ Nothing was run against the app here: the matrix runs on the VM, after this land
 - A React fiber walk that threw voids that window's fiber figures, and the count is shown.
 - A cold start checks, before its first attach to main's inspector, that the launch record is this
   start's and that its process holds the inspector port (`lib/guard.cjs checkStartingApp`).
+- That check runs two PowerShell queries before the first attach, so a window that shows inside
+  them is already shown at the first poll. Such a start now has no time, only a bound
+  (`shownByMs`), is counted (`shownUnmeasured`) and is left out of the median, so a slow check
+  never reads as a slow start.
 
 ### Open points
 
@@ -70,8 +74,9 @@ Nothing was run against the app here: the matrix runs on the VM, after this land
 - The focus hold rests on Chromium keeping the emulation while the session that set it is open,
   and on other sessions that never set it leaving it alone. This is not yet watched on the VM; the
   per-window focus table shows whether it held.
-- The cold start's check before the first attach runs two PowerShell queries. A window that shows
-  inside that time has no last hidden poll, so its time to window shown has no poll resolution.
+- How often the check before the first attach outlasts the window's showing is not known until the
+  VM runs; the cold-starts table counts those starts. If most of them are, the check needs to move
+  earlier (the recorded process can be checked before the inspector answers).
 - Not built: a first-of-the-day cold start, a start under `--inspect-brk`, and the close-20-tabs
   step.
 - The probes cost something (one more listener per counted stream, a JSON copy of each Services
