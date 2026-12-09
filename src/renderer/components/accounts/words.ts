@@ -257,3 +257,44 @@ export function checkedWords(state: string): string {
  *  before the countdown, and its hover. */
 export const RATE_LIMITED_PAGE_LEAD = 'Rate limited · retries in'
 export const RATE_LIMITED_PAGE_TITLE = 'Background check rate limited'
+
+// 2.1.3-beta.33 (nubbymong/aicc_planning#550; the approved "Switch Account
+// menu and dialog" mockup v3, canvas 3cf08e6dd503d4b516a60166): the words of
+// the session menu's Switch account list, the dialog behind "Other
+// accounts..." and the question before a switch carries a conversation.
+// Each account reads as the cards do: its name, its share used of the window
+// it is judged by (#564) and the hours to that window's reset (CARD_RESETS'
+// rule: one number, rounded up). No state words, no sentence: a hover holds
+// the one reason line where a row offers nothing.
+
+/** The menu item that opens the list, and the dialog's title. */
+export const SWITCH_ACCOUNT = 'Switch account'
+/** The two groups, the accounts not in use first. */
+export const NOT_IN_USE = 'Not in use'
+export const IN_USE = 'In use'
+/** The menu's last item: the dialog with every account. */
+export const OTHER_ACCOUNTS = `Other accounts${String.fromCharCode(0x2026)}`
+/** A row's action where the account is not signed in on the tab's machine,
+ *  and its state while the sign-in tab runs (SIGNING_IN). */
+export const SIGN_IN = 'Sign in'
+/** The dialog's one way out. */
+export const CLOSE = 'Close'
+/** In place of a share or of the hours, where there is none. */
+export const NO_FIGURE = '-'
+/** The pill's figure: "20%", "~20%" for an estimate. */
+export function sharePill(used: number, approx: boolean): string {
+  return `${approx ? '~' : ''}${used}%`
+}
+/** The pill's hover: "Weekly 20% used". */
+export function shareTitle(label: string, used: number, approx: boolean): string {
+  return `${label} ${approx ? '~' : ''}${used}% used`
+}
+/** A row with no action: why, as its hover (D54's words). */
+export const NOT_READ = 'Not read'
+/** The question before a switch of a tab on a conversation (D48): its
+ *  title, "Switch to Work?", with the account drawn with its dot, and its
+ *  three actions. */
+export const SWITCH_TO = 'Switch to'
+export const CARRY_CONVERSATION = 'Carry conversation'
+export const NEW_CONVERSATION = 'New conversation'
+export const CANCEL = 'Cancel'
