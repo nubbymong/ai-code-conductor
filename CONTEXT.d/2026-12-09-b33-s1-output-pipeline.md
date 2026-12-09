@@ -71,6 +71,12 @@ Not a send but part of the copies: the count the remote deps carried
 4. Watchdog feed, the remote terminal tab (1193), the remote sign-in tab (1577) and the four
    notes: never fed, while the local terminal and sign-in tabs were (pty-manager.ts:6683). BUG
    (remote = local), made uniform. No effect today: none of those tabs ever arms a Watchdog.
+   A note is fed although main's own lines (decision 2) are not, and that is consistent: a note
+   (NoticePty) is the tab's whole process, so its bytes are a process's; a main line is written
+   beside a process, outside it. For a note the feed is safe because no Watchdog can be armed on
+   it: arming happens only at a helper tab's first attach (remote-helper/index.ts:1041, in
+   `onRunning`), and a new spawn first stops any Watchdog an earlier process of the session
+   left (pty-manager.ts:7192, `cleanupSessionResources` through `killPty`).
 5. A feed that throws: only the remote helper tab (1039) caught a Watchdog throw; everywhere else a
    throw lost the chunk (the send came after it), and no site caught a run screen's throw. BUG,
    made uniform: the pipeline catches each feed.
@@ -104,6 +110,12 @@ its `shellOnly` branch (its clear is then a no-op; the only other readers of the
 useActiveTabEffect.ts and the unmount), and `contextBuffer`, `pendingParseData` and `parseTimer`
 are the effect's own. Now only a terminal tab's chunks are buffered and parsed. The existing
 reading tests (terminalview-context-reading) still hold for both kinds.
+
+Inside the parse, the two guards that the gate made always true: the `shellOnly &&` in front of
+the attention timer is gone (it had no rule behind it). `terminalTextIsStatusSource` stays, as
+the one named reader of whose text may set cost, 5h and 7d: it is a documented rule (planning
+#508) and the cheap defence if the gate is ever widened; its comment says so. The comment above
+it is cut down to the terminal-tab case and points to the gate.
 
 ### Batching hook (not built here)
 
@@ -142,12 +154,31 @@ app-knowledge, the tips, the tour or Feature Guide cards, or the README.
   provider through the helper (the two route tests), the remote terminal and sign-in tabs, and the
   notes. The replay fixtures (3 ConPTY replays, 32 capture recordings) go through the pipeline
   with the same chunks, order and screen.
+- The setup terminal and the two MAIN_LINE sites have a test at the site (setup-terminal-output,
+  and two cases in pty-ssh-io-guard for the input/output-failed line and the deferred spawn
+  failure's reason): the chunk reaches the window and is neither counted nor fed. Each is red
+  when its site loses `observed: false` (an empty route in its place), and red when the setup
+  terminal's send is removed.
 - Mutants, each red then put back: the notes not counted; the remote terminal tab and the remote
   sign-in tab not fed; a Watchdog throw and a run screen throw losing the chunk; no run screen for
   local Claude Code, the usual SSH path, the take-over and the helper tab; a run screen for a
   terminal-only SSH tab; no Watchdog feed registered; the SSH path dropping an emptied chunk; the
   second provider sending one; no window check; no process check; MAIN_LINE counted; a send
   outside the pipeline; the pipeline loading the Watchdog's module.
+
+### Review round 1 (an independent review, one MINOR and three NITs, all fixed)
+
+- MINOR, no test at the setup terminal or MAIN_LINE sites for `observed: false`: tests added at
+  setup-handlers.ts (new file setup-terminal-output.test.ts, 4 cases), and at both pty-manager.ts
+  MAIN_LINE sites (pty-ssh-io-guard.test.ts, one existing case extended, one new case). Each is
+  red under a mutant at the SITE, not only in the pipeline.
+- NIT, TerminalView: the `shellOnly &&` guard and the stale comment are cut (see the dead parse);
+  the named rule stays with a note.
+- NIT, an inert `feed` in the remote-helper typing test's deps stub: removed (the only one left).
+- NIT, the stated reasons for MAIN_LINE and for feeding notes disagreed: decision 4, the
+  `observed` comment (session-output.ts) and `noteOutput` (remote-helper/index.ts) now say that a
+  note is the tab's whole process while a main line is written beside one, and why the Watchdog
+  feed of a note is a no-op.
 
 ### Open points
 

@@ -116,7 +116,15 @@ export interface SessionOutputRoute {
    *     words must never be what it reads;
    *   - the setup terminal, which is not a session: no Services row to count
    *     it in (no view of it reports a count, and nothing would ever end its
-   *     row), and no Watchdog or provider screen of its own. */
+   *     row), and no Watchdog or provider screen of its own.
+   *
+   *  Not a note that stands as a tab's whole process (a NoticePty, through
+   *  remote-helper/index.ts noteOutput): that is the tab's process, not a
+   *  line main writes beside one, so it is observed like any process's output.
+   *  Feeding it to the Watchdog is a no-op: a Watchdog is armed only at a
+   *  helper tab's first attach (onRunning there), never for a note, and a new
+   *  spawn first stops any an earlier process of the session left
+   *  (pty-manager.ts cleanupSessionResources). */
   readonly observed?: false
 }
 

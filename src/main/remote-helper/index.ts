@@ -1418,9 +1418,14 @@ export const USUAL_PATH_USER_STEP = 'edit the tab\'s config and name an account 
 /** A note that stands as a tab's terminal (NoticePty): what it says reaches
  *  the tab through the one output pipeline (session-output.ts), as a helper
  *  tab's output does: counted, for the Services page's byte gap (beta.33 lane
- *  S1: every note is now; the two below were not), fed to the Watchdog (a
- *  no-op: a note's tab never arms one), with no run screen (it runs no CLI).
- *  The note says it once and ends; a kill before then says nothing. */
+ *  S1: every note is now; the two below were not), fed to the Watchdog, with
+ *  no run screen (it runs no CLI). It is counted and fed, unlike main's own
+ *  lines (MAIN_LINE), because it is the tab's whole process, not a line
+ *  beside one. The feed is a no-op: a Watchdog is armed only at a helper
+ *  tab's first attach (pty.onRunning above), never for a note, and a new
+ *  spawn first stops any an earlier process of the session left
+ *  (pty-manager.ts cleanupSessionResources). The note says it once and ends;
+ *  a kill before then says nothing. */
 function noteOutput(win: OutputWindow, sessionId: string, note: NoticePty): void {
   note.onData((data) => { emitSessionOutput(win, sessionId, data) })
 }
