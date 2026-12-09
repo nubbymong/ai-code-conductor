@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef } from 'react'
 import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
+import { isContextMenuGesture } from '../lib/pointer'
 
 // Explicit right-click menu for terminals — the fail-safe half of the
 // right-click fix. It appears exactly when a blind action would be wrong:
@@ -8,7 +9,9 @@ import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOc
 // copy/paste is disabled (the old code blind-pasted on a false copy-on-select
 // premise), or when a blind classic paste would submit multi-line clipboard at
 // a raw prompt. Copy/Paste here are explicit clicks, so nothing reaches the
-// PTY unasked.
+// PTY unasked. Shift+right-click (on macOS Shift+Ctrl+click too) opens it
+// with a selection kept, the only way its copy items get one (planning #563);
+// a plain right-click on a selection copies it.
 interface Props {
   x: number
   y: number
@@ -17,6 +20,12 @@ interface Props {
   linkUri?: string
   onCopyLink?: (uri: string) => void
   onCopy: () => void
+  /** Plan 2.1.3-beta.32 D53 (planning #563): "Copy one line", every selected
+   *  line joined with single spaces, for a copy smart copy gets wrong. */
+  onCopyOneLine?: () => void
+  /** "Copy as shown", xterm's own text as copy gave it before smart copy;
+   *  given only in a tab smart copy joins rows in. */
+  onCopyAsShown?: () => void
   onPaste: () => void
   /** Repaint + geometry re-sync (#503) — the rescue for a pane something wrote
    *  over (an ssh host-key prompt, a console-attached tool). */
@@ -24,9 +33,13 @@ interface Props {
   onClose: () => void
 }
 
-export default function TerminalContextMenu({ x, y, hasSelection, linkUri, onCopyLink, onCopy, onPaste, onRepaint, onClose }: Props) {
+export default function TerminalContextMenu({ x, y, hasSelection, linkUri, onCopyLink, onCopy, onCopyOneLine, onCopyAsShown, onPaste, onRepaint, onClose }: Props) {
   const menuRef = useRef<HTMLDivElement>(null)
   useMenuOccludesNativePanes()
+  // The key that makes a drag select over a program tracking the mouse: xterm
+  // forces a selection with Shift, and on macOS with Option instead
+  // (TerminalView sets macOptionClickForcesSelection).
+  const forceKey = window.electronPlatform === 'darwin' ? 'Option' : 'Shift'
 
   // Clamp into the viewport after first paint (below-right of the pointer when
   // it fits; flipped/pinned otherwise). Rendered transparent until positioned.
@@ -70,9 +83,13 @@ export default function TerminalContextMenu({ x, y, hasSelection, linkUri, onCop
   return (
     // mousedown (not click) so the dismiss cannot be triggered by a synthetic
     // click event, and so the menu is gone before any mouseup reaches xterm.
+    // A context-menu gesture (lib/pointer.ts) is left to the contextmenu that
+    // follows it: dismissed on its mousedown, the backdrop would be gone and
+    // the right-click would land on the terminal underneath, whose right-click
+    // pastes.
     <div
       className="fixed inset-0 z-50"
-      onMouseDown={onClose}
+      onMouseDown={(e) => { if (!isContextMenuGesture(e)) onClose() }}
       onContextMenu={(e) => {
         e.preventDefault()
         e.stopPropagation()
@@ -94,10 +111,26 @@ export default function TerminalContextMenu({ x, y, hasSelection, linkUri, onCop
           <span>Copy</span>
           <span style={{ color: 'var(--text-muted)' }}>Ctrl+Shift+C</span>
         </button>
+        {onCopyOneLine && (
+          <button type="button" className={itemClass} onClick={onCopyOneLine} disabled={!hasSelection} data-testid="terminal-ctx-copy-one-line">
+            <span>Copy one line</span>
+          </button>
+        )}
+        {onCopyAsShown && (
+          <button type="button" className={itemClass} onClick={onCopyAsShown} disabled={!hasSelection} data-testid="terminal-ctx-copy-as-shown">
+            <span>Copy as shown</span>
+          </button>
+        )}
+        {/* #565: a state and the key, the sentence on hover. */}
         {!hasSelection && (
-          <div className="px-3 pb-1.5 pt-0.5 text-[10px] leading-snug" style={{ color: 'var(--text-muted)' }}>
-            To copy, select text first — hold Shift while dragging if the app is
-            tracking the mouse (full-screen apps like Claude Code&apos;s login).
+          <div
+            className="flex items-center justify-between gap-6 px-3 pb-1.5 pt-0.5 text-[10px] leading-snug"
+            style={{ color: 'var(--text-muted)' }}
+            title={`Select text to copy. If the app is tracking the mouse (full-screen apps like Claude Code's login), hold ${forceKey} while dragging.`}
+            data-testid="terminal-ctx-no-selection"
+          >
+            <span>Nothing selected</span>
+            <span>{forceKey}+drag</span>
           </div>
         )}
         <button type="button" className={itemClass} onClick={onPaste}>

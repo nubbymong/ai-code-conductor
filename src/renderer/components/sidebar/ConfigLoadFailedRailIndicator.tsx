@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useConfigWriteLockStore } from '../../stores/configWriteLockStore'
 import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
+import { isContextMenuGesture } from '../../lib/pointer'
 import ConfigLoadFailedNotice from '../ConfigLoadFailedNotice'
 
 /**
@@ -112,11 +113,13 @@ export default function ConfigLoadFailedRailIndicator() {
 
       {open && (
         // mousedown (not click) dismisses: a synthetic click must not close it,
-        // and the popover is gone before any mouseup reaches a terminal.
+        // and the popover is gone before any mouseup reaches a terminal. A
+        // context-menu gesture is left to the contextmenu after it, an inert
+        // dismiss (lib/pointer.ts).
         <div
           data-ux-id="config-load-failed-popover-backdrop"
           className="fixed inset-0 z-50"
-          onMouseDown={() => setOpen(false)}
+          onMouseDown={(e) => { if (!isContextMenuGesture(e)) setOpen(false) }}
           onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(false) }}
         >
           <div

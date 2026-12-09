@@ -49,7 +49,7 @@ import { createSpawnExitHold, processExitLine, type SpawnExitHold, type SpawnOut
 import { useProviderAccountsStore, providerView, accountDisplayName } from '../stores/providerAccountsStore'
 import { useLaunchAckStore, consumeLaunchAcknowledgement, type LaunchAckAnswer } from '../stores/launchAckStore'
 import { stripCursorSequences } from '../utils/terminalFormatting'
-import { isControlReportOnly, resolveContextMenuIntent, contextMenuClickRow, blindPasteNeedsMenu, sanitizeClipboardForPaste, sanitizePasteIntoTerminal, isMouseTracking, isOrdinaryEditable } from '../utils/terminalInput'
+import { isControlReportOnly, resolveContextMenuIntent, contextMenuClickRow, mouseDownKeepsSelection, blindPasteNeedsMenu, sanitizeClipboardForPaste, sanitizePasteIntoTerminal, isMouseTracking, isOrdinaryEditable } from '../utils/terminalInput'
 import TerminalContextMenu from './TerminalContextMenu'
 import { decideFollow } from '../utils/terminalScroll'
 import { getTerminalTheme } from './terminal/terminalTheme'
@@ -74,7 +74,8 @@ import { useActiveTabEffect } from '../hooks/useActiveTabEffect'
 import { useCursorLayerVisibility } from '../hooks/useCursorLayerVisibility'
 import { noteActivityGrace } from '../stores/activeStore'
 import type { ProviderId, CodexOptions, TerminalOptions } from '../../shared/types'
-import { spawnRefusalOf, refusedTabText } from '../../shared/providers'
+import { spawnRefusalOf, refusedTabText, DEFAULT_PROVIDER_ID } from '../../shared/providers'
+import { copySelection, copySelectionOneLine, copySelectionAsShown, CLAUDE_CODE_WRAP, SECOND_CLI_WRAP, type TuiWrap } from '../lib/smartCopy'
 import { parentOfPartnerPtyId } from '../../shared/multi-spawn-rule'
 import { SSH_THROUGH_HELPER } from '../../shared/remote-machines'
 import { reportImagePaste, terminalTakesImagePaste } from '../utils/imagePaste'
@@ -96,6 +97,14 @@ export { killSessionPty } from '../ptyTracker'
  *  frame or two; the cap bounds a pane whose effect never runs, which then
  *  fits as before. */
 const FIT_WAIT_FOR_RENDERER_FRAMES = 30
+
+/** Plan 2.1.3-beta.32 D53 (planning #563): how each provider's CLI breaks a
+ *  long line itself (fact F15; lib/smartCopy.ts), the one table every copy
+ *  path reads. A tab that runs no CLI (Terminal only), or a provider with no
+ *  row, copies as xterm does. */
+const COPY_WRAP: Readonly<Partial<Record<ProviderId, TuiWrap>>> = { claude: CLAUDE_CODE_WRAP, codex: SECOND_CLI_WRAP }
+const copyWrapOf = (shellOnly: boolean | undefined, provider: ProviderId | undefined): TuiWrap | undefined =>
+  shellOnly ? undefined : COPY_WRAP[provider ?? DEFAULT_PROVIDER_ID]
 
 // Main-process clipboard read first (focus-independent, retried for Windows
 // delayed-render), renderer API as a fallback if IPC is unavailable. Shared by
@@ -686,6 +695,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     let disposeKeybindings: (() => void) | null = null
     let geometryResync: GeometryResync | null = null
     let handleContextMenu: ((e: MouseEvent) => void) | null = null
+    let handleMenuMouseDown: ((e: MouseEvent) => void) | null = null
     let handlePaste: ((e: ClipboardEvent) => void) | null = null
     let disposed = false
     // WP2 commit 6: which pty:exit events this view may act on while it is
@@ -909,6 +919,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // 1 (off) in dark mode, where Claude's colours already contrast well, so
         // dark rendering is unchanged. Kept in lockstep on theme flips below.
         minimumContrastRatio: document.documentElement.getAttribute('data-theme') === 'light' ? 4.5 : 1,
+        // macOS: Option+drag selects over a program tracking the mouse, as
+        // Shift+drag does elsewhere (TerminalContextMenu names the key).
+        macOptionClickForcesSelection: true,
       })
       // aicc_planning#394: a local Codex session runs on the console host the
       // app ships (main's bundled-conpty.ts), not the one built into Windows.
@@ -2217,7 +2230,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // listener is on `document`, shared by every mounted TerminalView.
       disposeKeybindings = installTerminalKeybindings({
         term: {
-          getSelection: () => term?.getSelection() ?? '',
+          // D53: smart copy, as on every copy path.
+          getSelection: () => (term ? copySelection(term, copyWrapOf(shellOnly, provider)) : ''),
           paste: (text) => term?.paste(text),
           clearSelection: () => term?.clearSelection(),
         },
@@ -2258,23 +2272,27 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // around it, aicc_planning#497); everything else opens
       // TerminalContextMenu, where Copy and Paste are explicit clicks. Paste
       // routes through xterm's paste() so bracketed-paste mode
-      // (\x1b[200~...\x1b[201~) is respected.
+      // (\x1b[200~...\x1b[201~) is respected. Shift held (Shift+right-click;
+      // on macOS Shift+Ctrl+click too) opens the menu with a selection KEPT,
+      // so Copy, Copy one line and Copy as shown act on it (planning #563);
+      // without Shift a selection copies, as before.
       handleContextMenu = async (e: MouseEvent) => {
         e.preventDefault()
         e.stopPropagation()
         if (!term) return
         const classicMode = useSettingsStore.getState().settings.classicTerminalCopyPaste !== false
-        const { action, bracketedPaste } = resolveContextMenuIntent(term, classicMode, contextMenuClickRow(e, term))
+        const { action, bracketedPaste } = resolveContextMenuIntent(term, classicMode, contextMenuClickRow(e, term), e.shiftKey)
         // #21: right-clicking an http/https link with nothing selected opens the
         // menu so "Copy link address" is available (instead of a blind paste).
-        // A live selection still copies the selection (action==='copy') and wins.
+        // A live selection still copies the selection (action==='copy') and wins;
+        // with Shift held the menu opens with both.
         const linkUri = linkHoverRef.current?.current() ?? null
         if (linkUri && action !== 'copy') {
           setCtxMenu({ x: e.clientX, y: e.clientY, hasSelection: !!term.getSelection(), linkUri })
           return
         }
         if (action === 'copy') {
-          const sel = term.getSelection()
+          const sel = copySelection(term, copyWrapOf(shellOnly, provider))
           if (sel) {
             try {
               await navigator.clipboard.writeText(sel)
@@ -2310,6 +2328,20 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         setCtxMenu({ x: e.clientX, y: e.clientY, hasSelection: !!term.getSelection() })
       }
       container.addEventListener('contextmenu', handleContextMenu, true)
+
+      // macOS Ctrl+click on a selection: its mousedown (the LEFT button's) would
+      // reach xterm's selection first and drop the selection (Shift: move its
+      // end) before the contextmenu above could copy it or keep it for the menu
+      // (mouseDownKeepsSelection). Kept from xterm, as xterm keeps a right
+      // button's; what xterm's own mousedown does besides (no native selection,
+      // focus) is done here.
+      handleMenuMouseDown = (e: MouseEvent) => {
+        if (!term || !mouseDownKeepsSelection(e, term)) return
+        e.preventDefault()
+        e.stopPropagation()
+        term.focus()
+      }
+      container.addEventListener('mousedown', handleMenuMouseDown, true)
 
       // SANITIZE EVERY NATIVE PASTE ROUTE — sanitizeClipboardForPaste is only a
       // true chokepoint if nothing can paste around it. readClipboardText() covers
@@ -2369,6 +2401,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       linkHoverRef.current?.dispose()
       linkHoverRef.current = null
       if (handleContextMenu) container.removeEventListener('contextmenu', handleContextMenu, true)
+      if (handleMenuMouseDown) container.removeEventListener('mousedown', handleMenuMouseDown, true)
       if (handlePaste) container.removeEventListener('paste', handlePaste, true)
       if (handleWheel) container.removeEventListener('wheel', handleWheel)
       // #85: the next terminal for this session starts at the live bottom, so
@@ -2407,8 +2440,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     setCtxMenu(null)
     terminalRef.current?.focus()
   }
-  const ctxMenuCopy = async () => {
-    const sel = terminalRef.current?.getSelection()
+  // Copy (smart, D53), "Copy one line" and "Copy as shown" differ only in how
+  // they read the selection.
+  const ctxMenuCopyWith = async (read: (term: Terminal) => string) => {
+    const t = terminalRef.current
+    const sel = t ? read(t) : ''
     setCtxMenu(null)
     if (sel) {
       try {
@@ -2423,6 +2459,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     terminalRef.current?.clearSelection()
     terminalRef.current?.focus()
   }
+  const ctxMenuCopy = () => ctxMenuCopyWith((t) => copySelection(t, copyWrapOf(shellOnly, provider)))
+  const ctxMenuCopyOneLine = () => ctxMenuCopyWith(copySelectionOneLine)
+  // xterm's own text, for what smart copy cannot tell apart; only where smart
+  // copy joins rows (a Terminal only tab already copies as shown).
+  const ctxMenuCopyAsShown = copyWrapOf(shellOnly, provider) ? () => ctxMenuCopyWith(copySelectionAsShown) : undefined
   const ctxMenuPaste = async () => {
     setCtxMenu(null)
     const text = await readClipboardText()
@@ -2519,6 +2560,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           linkUri={ctxMenu.linkUri}
           onCopyLink={ctxMenuCopyLink}
           onCopy={ctxMenuCopy}
+          onCopyOneLine={ctxMenuCopyOneLine}
+          onCopyAsShown={ctxMenuCopyAsShown}
           onPaste={ctxMenuPaste}
           onRepaint={() => {
             requestResync(sessionId)
