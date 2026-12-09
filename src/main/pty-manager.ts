@@ -89,6 +89,7 @@ import { updateSessionMeta, clearSessionMeta, markPtySessionAlive, markPtySessio
 import { readConfig, getConfigDir } from './config-manager'
 import { getPtyIntegrityMonitor } from './services/pty-integrity-monitor'
 import { getWatchdogManager } from './watchdog/watchdog-manager'
+import { emitSessionOutput, MAIN_LINE, setSessionOutputWatchdog, type SessionOutputRoute } from './session-output'
 import { clearCodexIdleAttention } from './codex-idle-attention'
 import { SSH_ATTENTION_OSC_PREFIX, SSH_ATTENTION_MAX_PAYLOAD, parseSshAttentionPayload, deliverRemoteAttention } from './ssh-attention'
 import type { HookEvent } from '../shared/hook-types'
@@ -434,7 +435,8 @@ function guardSessionPty(win: BrowserWindow, sessionId: string, proc: pty.IPty):
     const timer = setTimeout(() => {
       if (ptySessions.get(sessionId)?.ptyProcess !== proc) return // it ended, or was replaced, by itself
       logWarn(`[pty] session ${sessionId} did not end within ${PTY_IO_FAILED_GRACE_MS} ms of its ${side} failing: ending it`)
-      if (!win.isDestroyed()) win.webContents.send(`pty:data:${sessionId}`, PTY_IO_FAILED_TEXT)
+      // Main's own line (session-output.ts MAIN_LINE): sent, never counted or fed.
+      emitSessionOutput(win, sessionId, PTY_IO_FAILED_TEXT, MAIN_LINE)
       try { proc.kill() } catch { /* already gone */ }
     }, PTY_IO_FAILED_GRACE_MS)
     ;(timer as unknown as { unref?: () => void }).unref?.()
@@ -2070,7 +2072,6 @@ export function writeDeferredSpawnFailureReason(
   sessionId: string,
   err: unknown,
 ): void {
-  if (win.isDestroyed()) return
   // CONTROL CHARACTERS OUT. On the refusal path the text is this app's own; on
   // the deferred path `err` is whatever the spawn threw, and a node-pty error
   // embeds argv and cwd -- so a directory name containing ESC would write raw
@@ -2093,8 +2094,9 @@ export function writeDeferredSpawnFailureReason(
   // injection, so a smaller blast radius -- and the same one-line fix.
   const raw = refusalSentenceOrMessage((err as Error)?.message ?? String(err))
   const why = stripSpoofableText(raw, 500)
-  // Red, and bracketed so it cannot be mistaken for program output.
-  win.webContents.send(`pty:data:${sessionId}`, `\r\n\x1b[31m${why}\x1b[0m\r\n`)
+  // Red, and bracketed so it cannot be mistaken for program output. Main's own
+  // line (session-output.ts MAIN_LINE): sent, never counted or fed.
+  emitSessionOutput(win, sessionId, `\r\n\x1b[31m${why}\x1b[0m\r\n`, MAIN_LINE)
 }
 
 /** What a Claude session naming an account that is no longer set up here is
@@ -5160,25 +5162,23 @@ function spawnPtyResolved(
     }
     sshFlows.set(sessionId, flowController)
 
+    // beta.33 lane S1: through the one output pipeline (session-output.ts).
+    // rc.15 review R9: a replaced ssh process's late bytes must not reach the
+    // new terminal or the sentinel parsers (`current`). `prepare` strips the
+    // statusline OSC sentinels (parsed ones are dispatched as a side effect);
+    // a chunk of sentinels only is still sent, empty.
+    const sshOutput: SessionOutputRoute = {
+      current: () => ptySessions.get(sessionId)?.ptyProcess === ptyProcess,
+      prepare: (raw) => extractSshOscSentinels(sessionId, raw),
+      screen: options.shellOnly ? undefined : claudeProvider.runScreen,
+    }
     ptyProcess.onData((rawData) => {
-      if (win.isDestroyed()) return
-      // rc.15 review R9: a replaced ssh process's late bytes must not reach the
-      // new terminal or the sentinel parsers (same guard as the local branch).
-      if (ptySessions.get(sessionId)?.ptyProcess !== ptyProcess) return
-      // Strip SSH statusline OSC sentinels before forwarding to xterm.
-      // Parsed sentinels are dispatched to the statusline pipeline as a side effect.
-      const data = extractSshOscSentinels(sessionId, rawData)
-      getPtyIntegrityMonitor()?.recordPtyData(sessionId, data.length)
-      win.webContents.send(`pty:data:${sessionId}`, data)
-      // Watchdog (#235, SSH): feed the SAME terminal bytes the renderer gets
-      // into the headless pane. No-op until this session arms its watchdog (at
-      // the claude-running latch, above) and when the feature is off. This is
-      // pure observation — like the renderer send it belongs ABOVE the
-      // flow-destroyed guard below — and is what makes the SSH watchdog live;
-      // the b515cbce claim that "feedData already flows for every session" was
-      // true only of the local branch, so silence detection and every banner
-      // detector read an empty pane over SSH until this line.
-      getWatchdogManager()?.feedData(sessionId, data)
+      // Watchdog (#235, SSH): fed the SAME bytes the renderer gets, a no-op
+      // until armed. Pure observation, so with the send ABOVE the
+      // flow-destroyed guard below (the b515cbce claim that feedData flowed
+      // for every session was true only of the local branch).
+      const data = emitSessionOutput(win, sessionId, rawData, sshOutput)
+      if (data === null) return
 
       // Follow-up adversarial pass (lifecycle MAJOR): once the flow is
       // destroyed, terminal bytes still belong on the renderer's data channel
@@ -6668,20 +6668,18 @@ function spawnPtyResolved(
       }
     }
 
-    ptyProcess.onData((data) => {
-      if (win.isDestroyed()) return
-      // rc.15 review R9 (aicc_planning#52 adjacent): the generation guard the
-      // stale-exit path has, applied to DATA too. A restart replaces this id's
-      // PTY synchronously and node-pty still delivers the old process's late
-      // output afterwards; it must not reach the new terminal, its integrity
-      // monitor or its watchdog (all keyed by session id, not by process).
-      if (ptySessions.get(sessionId)?.ptyProcess !== ptyProcess) return
-      getPtyIntegrityMonitor()?.recordPtyData(sessionId, data.length)
-      // Watchdog (#235): no-op when off or when this session never got a
-      // watchdog started (shell-only sessions never do — see below).
-      getWatchdogManager()?.feedData(sessionId, data)
-      win.webContents.send(`pty:data:${sessionId}`, data)
-    })
+    // beta.33 lane S1: through the one output pipeline (session-output.ts).
+    // rc.15 review R9 (aicc_planning#52 adjacent): a restart replaces this id's
+    // PTY synchronously and node-pty still delivers the old process's late
+    // output; it must not reach the new terminal, its integrity monitor or its
+    // watchdog (`current`). The Watchdog (#235) feed is a no-op unless armed
+    // (shell-only sessions never are, see below). A terminal or sign-in tab
+    // starts no provider here, so feeds no run screen.
+    const localOutput: SessionOutputRoute = {
+      current: () => ptySessions.get(sessionId)?.ptyProcess === ptyProcess,
+      screen: localLaunch?.provider.runScreen,
+    }
+    ptyProcess.onData((data) => { emitSessionOutput(win, sessionId, data, localOutput) })
     } catch (err) {
       if (localStarted) {
         logWarn(`[pty] Local spawn for ${sessionId} failed after its process started; the process is ended (${(err as Error)?.message ?? err})`)
@@ -6997,6 +6995,8 @@ setSessionInputPorts({
   providerOf: (sessionId) => { const s = ptySessions.get(sessionId); return s ? s.agent ?? (s.appStartedCli ? claudeSshSurface().id : null) : null },
   isAskSession: (sessionId) => codexAskSessions.has(sessionId),
 })
+// beta.33 lane S1: the Watchdog's feed of every tab's output (session-output.ts loads no Watchdog).
+setSessionOutputWatchdog((sessionId, data) => { getWatchdogManager()?.feedData(sessionId, data) })
 setLaunchBindingPorts({
   ptySessions, codexHookFiles, codexHookedLaunches, codexLaunchLeases, takenCodexLeases, codexAskSessions, codexTelemetrySources, indexedRuns, codexGatewayTokens,
   notIndexedSessions, codexContextRollouts, keptCodexConversations, lastCodexHookRollout, claudeTranscripts, claudeFolders, codexFolders,
