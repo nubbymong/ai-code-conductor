@@ -38,7 +38,7 @@ const { openHostSignInTab } = await import('../../../src/renderer/utils/hostSign
 const { switchHelperTabAccount } = await import('../../../src/renderer/utils/helperSwitch')
 const { DEFAULT_HOST_SIGN_IN_WORDS } = await import('../../../src/renderer/utils/hostAccounts')
 const { default: HostSignInNotice } = await import('../../../src/renderer/components/HostSignInNotice')
-const { switchAccountItems, switchItemHint } = await import('../../../src/renderer/utils/switchAccountItems')
+const { switchAccountItems } = await import('../../../src/renderer/utils/switchAccountItems')
 
 composeRendererProviders()
 
@@ -250,7 +250,6 @@ describe('the Switch Account list of a Codex tab through the helper', () => {
     // machine's name, on a row (the strip's popup reads the hint).
     expect(items.some((i) => 'machine' in i)).toBe(false)
     expect(JSON.stringify(items)).not.toMatch(/Rocky|signed in on/i)
-    expect(items.map((i) => switchItemHint(i)).join(' ')).not.toMatch(/Rocky|signed in/i)
     expect(items.some((i) => i.value === 'acct-00000000000000a4')).toBe(false)
     expect(items.some((i) => i.state === 'confirm at launch')).toBe(false)
     // A tab on the machine's own sign-in has no account of this computer current.

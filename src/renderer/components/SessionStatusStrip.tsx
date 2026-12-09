@@ -651,7 +651,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
           Account dialog, as the session menu's "Other accounts..." does
           (switch-account/SwitchAccountDialog.tsx), not a list of its own. */}
       {canSwitchAccount ? (
-        <div className="relative shrink-0">
+        <div className="shrink-0">
           <button
             onClick={() => useSwitchDialogStore.getState().open(sessionId)}
             aria-haspopup="dialog"

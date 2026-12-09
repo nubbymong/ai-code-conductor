@@ -131,6 +131,15 @@ describe("the strip's account pill opens the Switch Account dialog", () => {
     expect(container.querySelector('[role="menu"], [role="listbox"]')).toBeNull()
   })
 
+  // Lane V1 review (NIT): the pill's wrapper was `relative` to anchor the
+  // popup it opened; with the popup gone it only keeps the pill from shrinking.
+  it('its wrapper only keeps the pill from shrinking: no positioning left over from the popup', () => {
+    render('sessions', vi.fn())
+    const wrap = pill()!.parentElement!
+    expect(wrap.classList.contains('shrink-0')).toBe(true)
+    expect(wrap.classList.contains('relative')).toBe(false)
+  })
+
   it('no popup is left open behind a page tab: a 1 typed into a page field, and digits on the session, switch nothing', () => {
     const pageKey = vi.fn()
     render('sessions', pageKey)
