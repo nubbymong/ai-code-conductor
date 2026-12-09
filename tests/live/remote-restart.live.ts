@@ -69,9 +69,10 @@
  *      Claude Code on its machine as the app does it (endAtRestart, then the
  *      tab's kill, then its start with replaceKept, resuming its
  *      conversation by id): the session there ended (its holder and the CLI
- *      it ran are gone), a new holder and CLI run (generation 2, another
- *      pid), the launch carries `--resume <id>`, and its first turn reaches
- *      the model carrying the earlier one.
+ *      it ran are gone), a new holder and CLI run (generation 2, each
+ *      another process by its pid and its start time: a pid alone is given
+ *      again, run 48189873279), the launch carries `--resume <id>`, and its
+ *      first turn reaches the model carrying the earlier one.
  *   4. A start with replaceKept that still finds the session running (a
  *      plain Restart let go of it, as when the earlier end is not done): it
  *      is ended first and the CLI launched again (generation 3), never
@@ -123,7 +124,7 @@ import type { HolderKind } from '../../src/main/remote-helper/scripts'
 import type { HolderRecord } from '../../src/main/session-helper/protocol'
 import { readBundledHostHelper, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
 import type { ProviderRemoteLaunch } from '../../src/main/providers/types'
-import { hostActions, legOf, readWindowsAnswer, windowsCommand, windowsTools } from './host-tools'
+import { hostActions, legOf, readWindowsAnswer, sameProcess, windowsCommand, windowsTools, type HostProcess } from './host-tools'
 import { checkTarget } from './never-hosts'
 import { makeWindowsBundle } from './windows-bundle'
 
@@ -298,6 +299,33 @@ function runsThere(pid: number, word: string): boolean {
   return runs
 }
 
+/** Process `pid`'s start time there, `''` when it does not run (WMI's
+ *  CreationDate on a Windows leg, read as the administrator as runsThere is). */
+function startedThere(pid: number): string {
+  const out = WINDOWS ? asAdministrator([ACTIONS.startedAt(pid)]).out.toString('utf8') : sshRun(ACTIONS.startedAt(pid)).out
+  const start = ACTIONS.readStartedAt(out)
+  if (start === null) throw new Error(`the machine did not answer when ${pid} started`)
+  return start
+}
+
+/** Process `pid` there, running, named by its pid and its start time (lane
+ *  L15's fix round, run 48189873279: on windows-arm64 the CLI a Restart
+ *  started had the earlier CLI's pid, 11208, the earlier one already gone,
+ *  so a pid alone cannot tell the two apart). */
+function processThere(pid: number): HostProcess {
+  const start = startedThere(pid)
+  if (!start) throw new Error(`process ${pid} does not run there`)
+  return { pid, start }
+}
+
+/** Whether process `p` still runs there with `word` on its command line: a
+ *  process given its pid since is another one, so `p` is gone. */
+function stillRuns(p: HostProcess, word: string): boolean {
+  if (!runsThere(p.pid, word)) return false
+  const start = startedThere(p.pid)
+  return start !== '' && sameProcess(p, { pid: p.pid, start })
+}
+
 /** The helper's list mode on the machine: the holders it keeps (the app's
  *  own list exec, kept.ts listKept, with the machine's table and hash). */
 async function holders(): Promise<HolderRecord[]> {
@@ -306,10 +334,19 @@ async function holders(): Promise<HolderRecord[]> {
   return [...listed.sessions]
 }
 
-/** The holder list mode shows for the tab's session, once it shows one other than `not`. */
-async function holderOf(not?: number): Promise<HolderRecord> {
-  let found: HolderRecord | undefined
-  await until('list mode to show the tab\'s holder', async () => { found = (await holders()).find((s) => s.session === SID && s.pid !== not); return found !== undefined }, 30_000, 1000)
+/** The holder list mode shows for the tab's session, running, by its pid
+ *  and its start time; once it shows one that is not the process `not` (a
+ *  new holder given the earlier one's pid is another holder). */
+async function holderOf(not?: HostProcess): Promise<HostProcess> {
+  let found: HostProcess | undefined
+  await until('list mode to show the tab\'s holder', async () => {
+    for (const s of await holders()) {
+      if (s.session !== SID) continue
+      const start = startedThere(s.pid)
+      if (start && !(not && sameProcess(not, { pid: s.pid, start }))) { found = { pid: s.pid, start }; return true }
+    }
+    return false
+  }, 30_000, 1000)
   return found!
 }
 
@@ -642,7 +679,8 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
     expect(route).toMatchObject({ via: 'helper', kind: 'until-ended' })
   }, 180_000)
 
-  let first: { holder: HolderRecord; cli: number } | undefined
+  /** The first start's holder and CLI, each by its pid and its start time. */
+  let first: { holder: HostProcess; cli: HostProcess } | undefined
 
   if (ONE_START) {
     // Fact F10 (plan step L7.5.3): one start of real Claude Code with Git
@@ -738,8 +776,9 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
     const gens = generations()
     note('generations-first', gens)
     expect(gens.map((g) => g.gen)).toEqual([1])
-    const cli = cliOf(holder.pid, gens)
-    expect(runsThere(cli, 'claude')).toBe(true)
+    const cli = processThere(cliOf(holder.pid, gens))
+    note('processes-first', { holder, cli })
+    expect(stillRuns(cli, 'claude')).toBe(true)
     // On a Windows leg the turn went by the account's own variable (C11).
     if (forward) expect(forward.connections(), 'connections to the account\'s address').toBeGreaterThan(0)
     first = { holder, cli }
@@ -754,8 +793,8 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
     expect(old.endAtRestart()).toBe(true)
     old.kill()
     await Promise.race([old.ended, sleep(30_000)])
-    await until('the earlier holder to be gone', () => !runsThere(first!.holder.pid, HOLDER_WORD()), 30_000, 1000)
-    await until('the earlier CLI to be gone', () => !runsThere(first!.cli, 'claude'), 30_000, 1000)
+    await until('the earlier holder to be gone', () => !stillRuns(first!.holder, HOLDER_WORD()), 30_000, 1000)
+    await until('the earlier CLI to be gone', () => !stillRuns(first!.cli, 'claude'), 30_000, 1000)
     expect(logs.some((l) => l.includes(`${SID}`) && l.includes('let go of; its session runs on until it is ended'))).toBe(false)
     const { pty, plan } = claudeTab({ resumes: true, conv: conversation!, replaceKept: true })
     if (WINDOWS) {
@@ -774,14 +813,17 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
     }
     await ready(pty, 'after the restart')
     expect(pty.attachedToKept).toBe(false)
-    const holder = await holderOf(first!.holder.pid)
+    const holder = await holderOf(first!.holder)
     const gens = generations()
     note('generations-restart', gens)
     expect(gens.map((g) => g.gen)).toEqual([1, 2])
-    const cli = cliOf(holder.pid, gens)
-    expect(cli).not.toBe(first!.cli)
-    expect(runsThere(cli, 'claude')).toBe(true)
-    expect(holder.pid).not.toBe(first!.holder.pid)
+    const cli = processThere(cliOf(holder.pid, gens))
+    note('processes-restart', { holder, cli, earlier: first })
+    // Another CLI and holder by pid AND start time: a pid alone may be the
+    // earlier one's, given again (run 48189873279, windows-arm64: 11208).
+    expect(sameProcess(cli, first!.cli), JSON.stringify({ cli, earlier: first!.cli })).toBe(false)
+    expect(stillRuns(cli, 'claude')).toBe(true)
+    expect(sameProcess(holder, first!.holder), JSON.stringify({ holder, earlier: first!.holder })).toBe(false)
     // No run named in this prompt: a turn whose run is the first one's carries the earlier turn.
     await turn(pty, 'go on', 'restart-first-1', 'the first turn after the restart to carry the earlier one')
   }, 300_000)
@@ -790,21 +832,23 @@ describe('Restart Claude Code on its machine, keeping the conversation (planning
     const tab = tabs[tabs.length - 1]
     const before = generations()
     const holder = await holderOf()
-    const cliBefore = cliOf(holder.pid, before)
+    const cliBefore = processThere(cliOf(holder.pid, before))
+    note('processes-replace', { holder, cli: cliBefore })
     // A plain Restart's kill: the kept session is let go of and runs on.
     tab.kill()
     await Promise.race([tab.ended, sleep(30_000)])
-    expect(runsThere(holder.pid, HOLDER_WORD())).toBe(true)
+    expect(stillRuns(holder, HOLDER_WORD())).toBe(true)
     put(inDir('generation'), generationText(3))
     const { pty } = claudeTab({ resumes: true, conv: conversation!, replaceKept: true })
     await ready(pty, 'after the replace')
     expect(pty.attachedToKept).toBe(false)
     expect(logs).toContain(`[remote-helper] ${SID}: the session its CLI's Restart ended still runs on ${target.host}; it is ended first, and the CLI launched again`)
-    await until('the kept holder to be gone', () => !runsThere(holder.pid, HOLDER_WORD()), 30_000, 1000)
+    // The new holder runs the same session, and may be given the kept one's pid.
+    await until('the kept holder to be gone', () => !stillRuns(holder, HOLDER_WORD()), 30_000, 1000)
     const gens = generations()
     note('generations-replace', gens)
     expect(gens.map((g) => g.gen)).toEqual([...before.map((g) => g.gen), 3])
-    expect(runsThere(cliBefore, 'claude')).toBe(false)
+    expect(stillRuns(cliBefore, 'claude')).toBe(false)
   }, 300_000)
   }
 

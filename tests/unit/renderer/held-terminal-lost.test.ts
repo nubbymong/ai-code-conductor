@@ -99,7 +99,7 @@ describe('one listener hears every lost terminal', () => {
 })
 
 describe('a Claude Code tab whose held terminal was lost', () => {
-  it('starts again once, through its Restart, on its own conversation and never the other tab\'s; its exit reads as restarting, once; its new start\'s says nothing about it', async () => {
+  it('starts again once, through its Restart, on its own conversation and never the other tab\'s; its exit reads as restarting, once', async () => {
     markSpawned('tab-a')
     const before = createdAt('tab-a')
     heldTerminalLost('tab-a')
