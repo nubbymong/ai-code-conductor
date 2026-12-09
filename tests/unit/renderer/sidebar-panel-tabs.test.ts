@@ -484,9 +484,10 @@ describe('group and section header names: 10px on 16px, as Quick Start\'s (plann
       act(() => root.render(el))
       const name = container.querySelector('.grp-name') as HTMLElement
       expect(name, what).not.toBeNull()
-      const cls = name.className.split(' ')
-      expect(cls, what).toEqual(expect.arrayContaining(['text-[10px]', 'leading-4']))
-      expect(cls.filter((c) => /^text-(xs|sm|\[1[1-9]px\])$/.test(c)), what).toEqual([])
+      // 2.1.3-beta.33 lane SB (mockup v8 .grp-head): the one header's name
+      // carries no utility of its own; the stylesheet's .grp-name draws it at
+      // 10px on 16px (sidebar-v8-headers.test.tsx reads that rule).
+      expect(name.getAttribute('class'), what).toBe('grp-name')
     }
   })
 })

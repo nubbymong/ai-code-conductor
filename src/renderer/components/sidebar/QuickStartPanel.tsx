@@ -22,6 +22,7 @@ import { useHostReachabilityStore } from '../../stores/hostReachability'
 import { matchDetachedRemotes } from '../../utils/detachedRemotes'
 import { verifiedLiveCount } from '../../utils/detachedRemotesLiveness'
 import { usePersistentKeeper } from '../../hooks/usePersistentKeeper'
+import { GroupActMark, GroupTwisty } from './GroupHead'
 
 interface QuickStartPanelProps {
   configs: TerminalConfig[]
@@ -38,7 +39,11 @@ interface QuickStartPanelProps {
   selectMode?: boolean
   selectedIds?: ReadonlySet<string>
   onToggleSelected?: (configId: string) => void
-  onToggleSelectMode?: () => void
+  /** Start all: every pin that can start and is not running (the header's
+   *  action, as a group's Start all). */
+  onStartAll?: (configs: TerminalConfig[]) => void
+  /** Clear what is ticked (the header's one action while rows are ticked). */
+  onClearPicks?: () => void
 }
 
 /**
@@ -61,7 +66,8 @@ export default function QuickStartPanel({
   selectMode,
   selectedIds,
   onToggleSelected,
-  onToggleSelectMode,
+  onStartAll,
+  onClearPicks,
 }: QuickStartPanelProps) {
   const theme = useResolvedTheme()
   const collapsed = resolveQuickStartCollapsed(useSettingsStore((s) => s.settings.quickStartCollapsed))
@@ -81,57 +87,60 @@ export default function QuickStartPanel({
   const keeperOf = usePersistentKeeper()
 
   const items = quickStartConfigs(configs)
+  const picking = !!selectMode && (selectedIds?.size ?? 0) > 0
+  const startable = items.filter((c) => launchBlockedReason(c, launchGate) === undefined && (running.get(c.id) ?? 0) === 0)
   // Nothing pinned at all: no strip, no empty state — Quick Start is opt-in
   // via the context menus and absent until used.
   if (items.length === 0) return null
 
   return (
     <div className="q2" data-testid="quick-start">
-      {/* The header row is no longer ONE button: the Select toggle lives at its
-          right end (phase 4), and a button cannot nest inside a button.
-          planning #567: the fold, its bolt, the "Quick Start" label at 10px
-          and its count. The owner dropped the big section labels (Services
-          v3 a3), then asked for this one back, smaller (Accounts and
-          Machines R2: "ok add quick header back in but smaller"); every
-          approved file since draws it so (v7's R2b, the Accounts page v1). */}
-      <div className="q2-head">
+      {/* 2.1.3-beta.33 lane SB (mockup v8 .q2-head): Quick Start's header is
+          a group header (sidebar/GroupHead.tsx's look): the fold, its bolt,
+          the "Quick Start" label at 10px on 16px as typed, and its count;
+          Start all is the action a group has, under the pointer. While rows
+          are ticked it offers only to clear them: the one Start for what is
+          ticked is the Select button's, in the control row above. */}
+      <div className="grp-head q2-head">
         <button
           type="button"
           onClick={() => updateSettings({ quickStartCollapsed: !collapsed })}
           aria-expanded={!collapsed}
           className="q2-fold focus-ring"
-          title={collapsed ? 'Expand Quick Start' : 'Collapse Quick Start'}
+          title={collapsed ? 'Expand' : 'Collapse'}
+          aria-label={collapsed ? 'Expand Quick Start' : 'Collapse Quick Start'}
           data-testid="quick-start-header"
         >
-          <svg width="9" height="9" viewBox="0 0 10 10" fill="currentColor" className="q2-tw" aria-hidden>
-            <polygon points="2,2 8,5 2,8" />
-          </svg>
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" className="q2-bolt" aria-hidden>
+          <span className="grp-tw" aria-hidden><GroupTwisty /></span>
+          <svg viewBox="0 0 24 24" fill="currentColor" className="q2-bolt" aria-hidden>
             <path d="M13 2L3 14h7l-1 8 11-13h-8z" />
           </svg>
-          <span className="q2-label" data-testid="quick-start-label">Quick Start</span>
+          <span className="grp-name" data-testid="quick-start-label">Quick Start</span>
           <span className="q2-count" data-testid="quick-start-count">{items.length}</span>
         </button>
-        {onToggleSelectMode && (
-          <button
-            onClick={onToggleSelectMode}
-            aria-pressed={!!selectMode}
-            data-testid="quick-start-select-toggle"
-            title={selectMode ? 'Leave select mode' : 'Select several configs to launch together'}
-            /* Same V2 tokens as the Saved toolbar's Select toggle — the two
-               flip the same switch and must read as the same control. */
-            className={`inline-flex items-center gap-1 rounded border px-1.5 py-[3px] text-[9px] font-semibold leading-none shrink-0 transition-colors focus-ring ${
-              selectMode
-                ? 'bg-[color-mix(in_srgb,var(--brand)_20%,transparent)] border-[color-mix(in_srgb,var(--brand)_45%,transparent)] text-[var(--brand)]'
-                : 'bg-transparent border-[var(--border-strong)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <polyline points="9 11 12 14 22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
-            </svg>
-            Select
-          </button>
-        )}
+        <span className="grp-acts">
+          {picking && onClearPicks && (
+            <button type="button" className="grp-act" data-do="close" onClick={onClearPicks} title="Clear" aria-label="Clear" data-testid="quick-start-clear">
+              <GroupActMark glyph="close" />
+            </button>
+          )}
+          {onStartAll && (
+            <button
+              type="button"
+              className="grp-act"
+              data-do="start"
+              data-gone={picking || startable.length === 0 ? '' : undefined}
+              aria-disabled={picking || startable.length === 0 || undefined}
+              tabIndex={picking || startable.length === 0 ? -1 : undefined}
+              onClick={() => { if (!picking && startable.length > 0) onStartAll(startable) }}
+              title="Start all"
+              aria-label="Start all"
+              data-testid="quick-start-start-all"
+            >
+              <GroupActMark glyph="start" />
+            </button>
+          )}
+        </span>
       </div>
       <div className="q2-list">
       {!collapsed && items.map((config) => {

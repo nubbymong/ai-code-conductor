@@ -119,7 +119,7 @@ describe('Sidebar "Ungrouped" sessions header (#363)', () => {
     CONFIG_STATE.configs = [cfg('c1', { groupId: 'g1' }), cfg('c2')]
     SESSION_STATE.sessions = [sess('s1', 'c1'), sess('s2', 'c2'), sess('s3')]
     render()
-    const closeAll = container.querySelector<HTMLButtonElement>(`${HEADER} button[title="Close all ungrouped sessions"]`)!
+    const closeAll = container.querySelector<HTMLButtonElement>(`${HEADER} button[aria-label="Close all ungrouped sessions"]`)!
     expect(closeAll).toBeTruthy()
     act(() => closeAll.click())
     expect(killSessionPty.mock.calls.map(c => c[0]).sort()).toEqual(['s2', 's3'])
