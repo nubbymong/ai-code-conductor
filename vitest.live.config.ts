@@ -16,6 +16,9 @@ import { defineConfig } from 'vitest/config'
 // Deliberately NOT under the home guard (tests/helpers/home-isolation.ts): this pack drives real ssh with the user's real keys.
 export default defineConfig({
   test: {
+    // Vitest 5 clears every mock's calls before each test unless told not to;
+    // these tests were written for Vitest 4, which kept them, so they still do.
+    clearMocks: false,
     include: ['tests/live/**/*.live.ts'],
     testTimeout: 240_000,
     hookTimeout: 60_000,

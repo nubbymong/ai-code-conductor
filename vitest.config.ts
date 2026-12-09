@@ -41,6 +41,9 @@ export default defineConfig({
     jsxImportSource: 'react',
   },
   test: {
+    // Vitest 5 clears every mock's calls before each test unless told not to;
+    // these tests were written for Vitest 4, which kept them, so they still do.
+    clearMocks: false,
     globals: true,
     include: ['tests/unit/**/*.test.ts', 'tests/unit/**/*.test.tsx', 'tests/integration/**/*.test.ts', 'tests/wp1/**/*.test.ts', 'tests/wp1/**/*.test.tsx'],
     // `*.native.test.ts` load better-sqlite3 (built for Electron's ABI) and run
