@@ -3,8 +3,11 @@
 // The Machines page's polish (2.1.3-beta.33 lane V2; the review of the real
 // page against the approved mockup v3, canvas 0ea53e5e):
 //   6  the header has the close cross the Accounts page's has;
-//   7  a tab of this app on no helper's list offers End, asked first, which
-//      closes it as the tab's own close does; "<name> ended" once it is gone;
+//   7  a tab of this app on no helper's list offers End, asked once: a tab
+//      whose close asks End or Leave running there is ended there through
+//      that question's own End, any other closes as the tab's own close
+//      does; "<name> ended" once it is gone, No answer when a helper's
+//      machine did not end it;
 //   8  each machine's Accounts fold lists its accounts in the Accounts page's
 //      weekly order, least of the week used first, from the page's figures
 //      and main's last known ones; each harness's rows stay together;
@@ -23,16 +26,21 @@ import { $, $$, click, flush, heldSession, install, key, machine, mount, pick, r
 
 // The tab's own close (sshCloseStore) is watched: a plain tab closes at once
 // (the spy drops it, as the store does); an SSH tab that can be left running
-// opens its End or Leave running question first (the spy keeps it).
+// opens its End or Leave running question first (the spy keeps it). That
+// question's End (endRemoteAndClose) is watched too.
 const closeTab = vi.hoisted(() => ({ fn: vi.fn((_id: string) => {}) }))
+const endThere = vi.hoisted(() => ({ fn: vi.fn(async (_id: string) => {}) }))
 vi.mock('../../../src/renderer/stores/sshCloseStore', async (orig) => ({
   ...(await orig<typeof import('../../../src/renderer/stores/sshCloseStore')>()),
   requestCloseSession: (id: string) => closeTab.fn(id),
+  endRemoteAndClose: (id: string) => endThere.fn(id),
 }))
 
 const { default: MachinesPage } = await import('../../../src/renderer/components/MachinesPage')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { useDetachedRemotesStore } = await import('../../../src/renderer/stores/detachedRemotesStore')
+const { useSshCloseStore } = await import('../../../src/renderer/stores/sshCloseStore')
 const { weeklyRows, weeklyKeys } = await import('../../../src/renderer/components/machines/model')
 const { RunningSection, META_STYLE } = await import('../../../src/renderer/components/machines/BarParts')
 const { textButtonStyle, segmentStyle, CANCEL_STYLE } = await import('../../../src/renderer/components/machines/AddMachinePanel')
@@ -66,6 +74,9 @@ function lastKnown(list: unknown[]): void {
 
 beforeEach(() => {
   closeTab.fn.mockReset()
+  endThere.fn.mockReset()
+  useDetachedRemotesStore.setState({ entries: [] })
+  useSshCloseStore.setState({ pending: null })
   useAccountProfilesStore.setState({ profiles: [] })
   useSessionStore.setState({ sessions: [], activeSessionId: null })
 })
@@ -111,7 +122,7 @@ describe('finding 7: End on a tab no helper holds', () => {
     expect(document.activeElement?.textContent).toBe('Running')
   })
 
-  it('a tab whose close asks first (End or Leave running there) is not said to have ended while it is still open', async () => {
+  it('a tab still open after its close is not said to have ended', async () => {
     useSessionStore.setState({ sessions: [localTab() as never], activeSessionId: null })
     install()
     await mount(page())
@@ -135,6 +146,45 @@ describe('finding 7: End on a tab no helper holds', () => {
     await click($('machines-bar-running-question-confirm'))
     expect(closeTab.fn).toHaveBeenCalledWith('tab-2')
     expect(toastText()).toBe('app ended')
+  })
+
+  // Review round 2, finding 2: a tab whose own close asks End or Leave
+  // running there (tmux keeps it, or the helper does and it is on no kept
+  // list) is ended there after the row's one question; the app's End or
+  // Leave running question never opens after it.
+  it('a tab kept by tmux there: End asks once, ends it there through that question\'s own End, never opens the question', async () => {
+    useSessionStore.setState({ sessions: [sshTab({ sshTmuxPersistent: true }) as never], activeSessionId: null })
+    endThere.fn.mockImplementation(async (id: string) => { useSessionStore.setState({ sessions: useSessionStore.getState().sessions.filter((s) => s.id !== id) }) })
+    install({ remote: remoteState([ONE]) })
+    await mount(page())
+    await click($('remote-machine'))
+    const item = await pick($('machines-bar-running-menu'), 'end')
+    await click(item)
+    expect(visible($('machines-bar-running-question-text'))).toBe('End app?')
+    await click($('machines-bar-running-question-confirm'))
+    await flush()
+    expect(endThere.fn).toHaveBeenCalledWith('tab-2')
+    expect(closeTab.fn).not.toHaveBeenCalled()
+    expect(useSshCloseStore.getState().pending).toBeNull()
+    expect(toastText()).toBe('app ended')
+  })
+
+  it('a helper\'s tab its machine did not end (kept as left running): ended there, and the toast says No answer, never ended', async () => {
+    useSessionStore.setState({ sessions: [sshTab({ remoteVia: 'helper' }) as never], activeSessionId: null })
+    endThere.fn.mockImplementation(async (id: string) => {
+      useDetachedRemotesStore.setState({ entries: [{ sessionId: id, label: 'app', did: ONE.did } as never] })
+      useSessionStore.setState({ sessions: useSessionStore.getState().sessions.filter((s) => s.id !== id) })
+    })
+    install({ remote: remoteState([ONE]) })
+    await mount(page())
+    await click($('remote-machine'))
+    const item = await pick($('machines-bar-running-menu'), 'end')
+    await click(item)
+    await click($('machines-bar-running-question-confirm'))
+    await flush()
+    expect(endThere.fn).toHaveBeenCalledWith('tab-2')
+    expect(closeTab.fn).not.toHaveBeenCalled()
+    expect(toastText()).toBe('No answer')
   })
 
   it('a held terminal\'s End is still the helper\'s, never the tab close', async () => {

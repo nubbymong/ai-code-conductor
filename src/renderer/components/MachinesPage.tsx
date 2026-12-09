@@ -43,7 +43,7 @@ import { useWeeklyOrder } from './machines/useWeeklyOrder'
 import type { MachineFocus } from './machines/useMachineFocus'
 import { ENDED, MACHINES_PAGE_WORDS as W, machinesScopeText, tabsOpenText } from './machines/words'
 import { useSessionStore, type Session } from '../stores/sessionStore'
-import { requestCloseSession } from '../stores/sshCloseStore'
+import { endRemoteAndClose, requestCloseSession } from '../stores/sshCloseStore'
 import { useConfigStore } from '../stores/configStore'
 import { useDetachedRemotesStore } from '../stores/detachedRemotesStore'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
@@ -86,6 +86,13 @@ type Bar = { kind: 'this' } | { kind: 'remote'; did: string } | { kind: 'add' }
 /** A tab of this app that runs on no machine's helper list. */
 function liveTab(s: Session): boolean {
   return !s.ptyExited && !s.transient && !s.remoteAccountSignIn
+}
+
+/** A tab whose own close asks End or Leave running there (sshCloseStore
+ *  requestCloseSession's own test): an SSH tab kept by tmux or by the
+ *  session helper. */
+function closeAsksEndOrLeave(s: Session): boolean {
+  return s.sessionType === 'ssh' && (s.sshTmuxPersistent === true || s.remoteVia === 'helper')
 }
 
 export default function MachinesPage({ active = true, focusMachine, onClose }: {
@@ -183,7 +190,7 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
         tabId: s.id,
         word: W.inATab,
         goTo: () => goToSession(s.id),
-        end: () => endTab(s),
+        end: () => { void endTab(s) },
       }
     }),
   ]
@@ -197,14 +204,21 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
     if (!r.ok) say(r, '')
   }
   // A tab of this app on no helper's list (lane V2, review finding 7): End,
-  // asked first as a held row's is, closes it the way the tab's own close
-  // does (sshCloseStore requestCloseSession: a tab whose remote can be left
-  // running asks End or Leave running there). The toast says it ended only
-  // once the tab is gone.
-  function endTab(s: Session) {
+  // asked once, as a held row's is. A tab whose own close would ask End or
+  // Leave running there is ended there through that question's own End
+  // (sshCloseStore endRemoteAndClose), so End never asks twice; any other
+  // tab closes the way its own close does (requestCloseSession). The toast
+  // says it ended only once the tab is gone; a helper's tab its machine did
+  // not end (kept as left running, so it is offered again) says No answer.
+  async function endTab(s: Session) {
     const name = s.customName?.trim() || s.label
-    requestCloseSession(s.id)
-    if (!useSessionStore.getState().sessions.some((x) => x.id === s.id)) say({ ok: true }, ENDED, name)
+    const there = closeAsksEndOrLeave(s)
+    if (there) await endRemoteAndClose(s.id)
+    else requestCloseSession(s.id)
+    if (!useSessionStore.getState().sessions.some((x) => x.id === s.id)) {
+      const leftRunning = there && useDetachedRemotesStore.getState().entries.some((e) => e.sessionId === s.id)
+      say(leftRunning ? { ok: false } : { ok: true }, ENDED, name)
+    }
     runningHeading.current?.focus()
   }
   async function onEndHeld(h: HeldSession) {
@@ -289,7 +303,7 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
           tabId: s.id,
           word: W.inATab,
           goTo: () => goToSession(s.id),
-          end: () => endTab(s),
+          end: () => { void endTab(s) },
         }
       })
     return [...fromKept, ...fromTabs]
