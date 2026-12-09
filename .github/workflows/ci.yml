@@ -27,7 +27,10 @@ on:
   # the helper jobs it needs and its install and update-path jobs when
   # windows_installer is set (plan 2.1.3-beta.30, steps L10.5 to L10.7), and
   # the Helper job too when the `helper` input is set; every other job's
-  # condition skips it.
+  # condition skips it. b32_capture starts no job: it adds the beta.32 capture
+  # run's steps (plan 2.1.3-beta.32, lane L11 step L11.1) to two jobs that run
+  # anyway, the linux-x64 leg of remote-helper-e2e (with remote_helper_e2e)
+  # and the pinned Linux leg of codex-conformance.
   # The inputs reach a step through env, never a shell line.
   #
   # The daily upstream CLI watch (.github/workflows/upstream-cli-watch.yml,
@@ -73,7 +76,7 @@ on:
         required: false
         default: false
       snap_e2e:
-        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check in the same built app; the readings are uploaded'
+        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check, the window''s motion check, the tab toast layout check and the sidebar refresh shots in the same built app; the readings are uploaded'
         type: boolean
         required: false
         default: false
@@ -104,6 +107,14 @@ on:
         default: false
       windows_installer:
         description: 'Build the release/* test installer (x64 and arm64 apps in one installer) with the helper jobs it needs, install it on windows-2025 and windows-11-arm, and run the update paths from 2.1.3-beta.29 (plan 2.1.3-beta.30, steps L10.5 and L10.6); nothing is published'
+        type: boolean
+        required: false
+        default: false
+      # Plan 2.1.3-beta.32, lane L11 step L11.1: the capture run. It starts no
+      # job of its own: see the two capture steps (remote-helper-e2e's
+      # linux-x64 leg, codex-conformance's pinned Linux leg).
+      b32_capture:
+        description: 'Record the beta.32 capture run (plan 2.1.3-beta.32, lane L11 step L11.1): with remote_helper_e2e, on its linux-x64 leg, a remote sign-in tab (F11), Claude Code with a background agent and a workflow (F13, F14) and its long commands at 80 and 120 columns (F15); on the pinned Linux leg of codex-conformance, the same long commands from Codex (F15). The raw frames, scrubbed, are uploaded with each leg''s readings, and each fact is printed in the job summary'
         type: boolean
         required: false
         default: false
@@ -1585,6 +1596,53 @@ jobs:
           CODEX_HOME: ${{ steps.homes.outputs.compat }}
         run: npx vitest run tests/integration/codex-cli-compat.test.ts
 
+      # Plan 2.1.3-beta.32, lane L11 step L11.1: fact F15's Codex half, on a
+      # dispatch that sets b32_capture, on the pinned Linux leg only.
+      # scripts/ci/b32-capture.cjs runs this leg's Codex in a fresh home of its
+      # own (B32_HOME, never the runner's own, which the next step checks),
+      # pointed at the capture's model stand-in on a loopback port (no account,
+      # no key: a made-up provider in its config.toml, as probe P19 does), has
+      # it print the long commands and records the screen at 80 and 120
+      # columns; then, as a vitest part with retries off and a json report of
+      # its own, tests/integration/b32-capture-facts.capture.ts (under its own
+      # config, scripts/ci/b32-capture-facts.vitest.config.ts) reads the frames
+      # and prints the fact in the log and the job summary. The frames,
+      # scrubbed of the runner's user and host names and the loopback address,
+      # go up with the job's run report. No arguments: 0.155.1 exits on
+      # --no-daemon (src/main/providers/codex/session-flags.ts).
+      - name: "Record Codex's long commands for the beta.32 capture run (plan 2.1.3-beta.32, lane L11.1: fact F15)"
+        if: ${{ !cancelled() && inputs.b32_capture == true && runner.os == 'Linux' && matrix.cli == 'pinned' }}
+        shell: bash
+        env:
+          B32_CAPTURE_DIR: ${{ runner.temp }}/codex-conformance/b32-capture
+          B32_CAPTURE_CLI: ${{ steps.bin.outputs.bin }}
+          B32_CAPTURE_EXPECT: openai
+          B32_CAPTURE_PORT: '47931'
+          B32_CAPTURE_ARGS: '[]'
+          B32_CAPTURE_WORK: ${{ runner.temp }}/b32-capture-work
+          B32_HOME: ${{ runner.temp }}/b32-capture-home
+        run: |
+          mkdir -p "$B32_CAPTURE_DIR" "$B32_CAPTURE_WORK" "$B32_HOME"
+          cat > "$B32_HOME/config.toml" <<EOF
+          model = "b32-capture"
+          model_provider = "b32capture"
+          check_for_update_on_startup = false
+
+          [model_providers.b32capture]
+          name = "b32 capture"
+          base_url = "http://127.0.0.1:$B32_CAPTURE_PORT/v1"
+          env_key = "B32_STAND_IN_KEY"
+          wire_api = "responses"
+          request_max_retries = 0
+          stream_max_retries = 0
+
+          [projects.'$B32_CAPTURE_WORK']
+          trust_level = "trusted"
+          EOF
+          B32_CAPTURE_CHILD_ENV="$(node -e 'console.log(JSON.stringify({ CODEX_HOME: process.env.B32_HOME, B32_STAND_IN_KEY: "b32-capture-placeholder-not-a-key" }))')"
+          export B32_CAPTURE_CHILD_ENV
+          node scripts/ci/b32-capture.cjs second "$B32_CAPTURE_DIR"
+
       - name: No run of the CLI touched the runner's own Codex home
         if: ${{ !cancelled() }}
         run: node tests/integration/codex-conformance-ci.mjs own-home check "${{ runner.temp }}/own-codex-home.txt"
@@ -1818,13 +1876,24 @@ jobs:
   # (scripts/ci/playwright-no-retry.mjs). A red run is answered by its cause,
   # never by a retry, a longer timer or a looser bound.
   #
+  # Each `playwright test` run clears its output folder when it starts
+  # (test-results unless --output names another), so the Snap run keeps
+  # test-results and the Accounts and motion runs each write theirs under the
+  # uploaded folder: a later run never deletes the failure files of an
+  # earlier one before the upload takes them.
+  #
   # It runs ONLY on a dispatch that names it (`snap_e2e`), never on a pull
   # request or a push. It is section evidence, like a test-machine line: it is
   # not one of the checks a PR waits for, not in release.yml and not read by
   # scripts/release-gate.mjs. It only reads: no secret, read-only permissions,
   # the actions pinned by commit. What is uploaded as snap-e2e-<os> is the
   # readings, Playwright's report, its pictures of the app's own windows and
-  # D12's pictures of the Snap menu's box (cut from the runner's own screen).
+  # D12's pictures of the Snap menu's box (cut from the runner's own screen),
+  # then the Accounts layout check's report and the window motion check's
+  # report and readings, each with its own Playwright files (the Accounts
+  # check writes no readings), then the tab toast check's and the sidebar
+  # refresh's readings and shots (sidebar-refresh/: sidebar-cards.png,
+  # sidebar-narrow.png, tab-headers.png, quick-start.png).
   # tests/unit/scripts/snap-e2e-job.test.ts evaluates its condition.
   #
   # The spec's second part (plan 2.1.3-beta.18, section 7.5; aicc_planning#428)
@@ -1845,17 +1914,31 @@ jobs:
   # until 2.1.3-beta.22 also C2 on the path route behind the test switch, its
   # control, which went with the route: ADR-032, aicc_planning#459). The
   # job's timeout is set from the press count times each test's bound plus
-  # the build: 45 minutes for the build and parts one and two; `probe` adds
-  # PW2 (2 min) and two PW1 groups, each its start (3.5 min) and its one
-  # test's bound (9 min) and close (2 min), so 70; `gate` adds two groups,
-  # each its start (3.5 min), 8 presses of 70 s (9.3 min) and its close
-  # (2 min), so 45 + 2 x 14.8, rounded up to 75 (95 with the path route's
-  # third group). Never raised to answer a red run.
+  # the build, and every beforeAll, afterAll and test counts: Playwright gives
+  # each its own slot at the project timeout (30 s, playwright.config.ts)
+  # unless the spec sets one. 45 minutes for the build and parts one and two;
+  # `probe` adds PW2 (a 60 s start, its 120 s test and its close at 30 s:
+  # 3.5 min) and two PW1 groups, each its start (3.5 min), its one test's
+  # bound (9 min) and its close (2 min), 14.5 min, so 45 + 3.5 + 2 x 14.5 =
+  # 77.5; `gate` adds two groups, each its start (3.5 min), 8 presses of 70 s
+  # (9.3 min) and its close (2 min), so 45 + 2 x 14.8, which was rounded up
+  # to 75 (95 with the path route's third group). The Accounts layout check
+  # (two hooks and three tests, each at the config's 30 s: 2.5 min) and the
+  # window motion check (a start hook bound 150 s, two tests bound 180 s and
+  # a close hook at 30 s: 9 min) were not in that sum; each adds its slots,
+  # 11.5 min together, so 57, 89 and 87 (45, 77.5 and 74.7, each plus 11.5,
+  # rounded up). Raised for those slots (aicc_planning#555), never to answer
+  # a red run. The tab toast check (a start hook bound 150 s, five tests, two
+  # bound 60 s, and a close hook at 30 s: 6.5 min) and the sidebar refresh
+  # shots (a start hook bound 150 s, four tests and a close hook at 30 s:
+  # 5 min) add theirs the same way, 18 then 23 min of checks, so 68, 101 and
+  # 98. tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
+  # specs.
   snap-e2e:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 75 || inputs.snap_e2e_paste == 'probe' && 70 || 45 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 98 || inputs.snap_e2e_paste == 'probe' && 101 || 68 }}
     permissions:
       contents: read
     strategy:
@@ -1975,13 +2058,85 @@ jobs:
         shell: bash
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/accounts-page-report.json
-        run: npx playwright test tests/e2e/accounts-page.spec.ts --retries=0 --workers=1 --reporter=list,json
+          ACCOUNTS_RESULTS: ${{ runner.temp }}/snap-e2e/accounts-page-results
+        run: npx playwright test tests/e2e/accounts-page.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$ACCOUNTS_RESULTS"
 
       - name: Fail a layout run Playwright retried or reported flaky
         if: ${{ !cancelled() }}
         shell: bash
         env:
           REPORT: ${{ runner.temp }}/snap-e2e/accounts-page-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      # nubbymong/aicc_planning#555 (plan 2.1.3-beta.32, L1.5; facts F2 and
+      # F3): the window's motion in the same built app, eight working tabs on
+      # a CLI stand-in, part 1 focused and part 2 shown without focus, each
+      # with its mutant in the same run, whatever the checks above answered.
+      # Same rules: retries off, and a retried or flaky test fails the job.
+      # Its readings go into the folder that is uploaded.
+      - name: Run the window motion check
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/window-motion-report.json
+          MOTION_E2E_OUT: ${{ runner.temp }}/snap-e2e/window-motion
+          MOTION_RESULTS: ${{ runner.temp }}/snap-e2e/window-motion-results
+        run: npx playwright test tests/e2e/window-motion.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$MOTION_RESULTS"
+
+      - name: Fail a motion run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/snap-e2e/window-motion-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      # nubbymong/aicc_planning#553 (plan 2.1.3-beta.32, lane L19): the tab
+      # toast takes no room. In the same built app, two tabs on a CLI
+      # stand-in: the old in-flow bar is measured moving the strip first (the
+      # measurement's own mutant), then a real notice's toast, from a paste
+      # with nothing to paste, and a canvas decision not delivered, each
+      # through the real component; the terminal, the strip and the command
+      # row are measured before, during and after, and the review's three
+      # shots are saved, whatever the checks above answered. Same rules:
+      # retries off, and a retried or flaky test fails the job.
+      - name: Run the tab toast layout check
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/tab-toast-report.json
+          TAB_TOAST_E2E_OUT: ${{ runner.temp }}/snap-e2e/tab-toast
+          TOAST_RESULTS: ${{ runner.temp }}/snap-e2e/tab-toast-results
+        run: npx playwright test tests/e2e/tab-toast.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$TOAST_RESULTS"
+
+      - name: Fail a toast run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/snap-e2e/tab-toast-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      # nubbymong/aicc_planning#567 (plan 2.1.3-beta.32, lane L16): the sidebar
+      # refresh's four shots, beside the approved mockup v7, in the same built
+      # app: the sidebar with a selected, an unselected and a needs-you card;
+      # the sidebar at its narrowest, a harness pill given way to its logo;
+      # the tab headers; Quick Start. Four tabs on a CLI stand-in, their
+      # model, effort, account and needs-you sent as main sends them, each
+      # shot asserted on what it must show before it is taken. Same rules:
+      # retries off, and a retried or flaky test fails the job.
+      - name: Run the sidebar refresh shots
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/sidebar-refresh-report.json
+          SIDEBAR_E2E_OUT: ${{ runner.temp }}/snap-e2e/sidebar-refresh
+          SIDEBAR_RESULTS: ${{ runner.temp }}/snap-e2e/sidebar-refresh-results
+        run: npx playwright test tests/e2e/sidebar-refresh.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$SIDEBAR_RESULTS"
+
+      - name: Fail a sidebar run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/snap-e2e/sidebar-refresh-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
       - name: Upload the readings and the report
@@ -3197,6 +3352,40 @@ jobs:
         env:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-extra-args.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
+      # Plan 2.1.3-beta.32, lane L11 step L11.1: the capture run, on a
+      # dispatch that sets b32_capture, on the linux-x64 leg only, also when a
+      # check before it was red. After the extra arguments check (never beside
+      # it: the sign-in tab below uses the account's ~/.aicc too), and before
+      # the password sshd, so the checks after it run as they did. One node
+      # command, scripts/ci/b32-capture.cjs (header): it runs this leg's real
+      # Claude Code here, against its own model stand-in on a loopback port
+      # (no account, no key), for facts F13, F14 and F15 (a background agent
+      # and a workflow while the main turn is idle, and long commands at 80
+      # and 120 columns); then, as vitest parts with retries off and a json
+      # report of their own (as the remote host facts driver runs its own),
+      # tests/integration/b32-capture-sign-in.capture.ts, which starts a
+      # sign-in tab through the session helper on the key sshd as the app does
+      # and leaves it unfinished (F11), and tests/integration/
+      # b32-capture-facts.capture.ts (its own config), which prints each
+      # fact in the log and the job summary. Everything is written to
+      # b32-capture beside the leg's readings (uploaded with them), scrubbed
+      # first of the runner's user and host names, the ssh account's name, the
+      # loopback address and a sign-in address's one-time values. It fails
+      # when a part fails; a recording that stopped short is a fact reported
+      # with its reason. The sign-in part opens three tabs (F11): Ctrl+C,
+      # Escape, and Ctrl+C on 60 columns, too narrow for the address's row.
+      - name: "Record the beta.32 capture run (plan 2.1.3-beta.32, lane L11.1: facts F11, F13, F14, F15)"
+        if: ${{ !cancelled() && matrix.leg == 'linux-x64' && inputs.b32_capture == true }}
+        shell: bash
+        env:
+          B32_CAPTURE_DIR: ${{ runner.temp }}/remote-helper-e2e/b32-capture
+          B32_CAPTURE_CLI: ${{ steps.claudebin.outputs.bin }}
+          B32_CAPTURE_SIGN_IN: '1'
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
+          REMOTE_HELPER_BIN: helper/target/${{ matrix.helper_dir }}/aicc-helper
+          REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
+        run: node scripts/ci/b32-capture.cjs claude "$B32_CAPTURE_DIR"
 
       # 2.1.3-beta.26 (planning #487): password sign-in through the session
       # helper. A second sshd on 127.0.0.1:2223 takes a password and no key

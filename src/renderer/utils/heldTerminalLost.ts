@@ -42,14 +42,15 @@
  * Never a loop: a terminal starts again on its own at most once a minute
  * (RESTART_GAP_MS); a second loss within it leaves it ended, saying so.
  * Never another tab's conversation: nothing is read but the tab's own target.
- * The new view shows one note above the terminal, once its start has started
- * a process (takeLostTerminalNote; never in the terminal, where a new PTY's
- * first frame on Windows clears it: VM finding V1, utils/launchNote.ts).
- * A second loss within the minute replaces that note (aicc_planning#479: the
- * note went on saying it was started again while the terminal said it was
- * not): the note then says it was not restarted and points to Restart
- * (LOST_AGAIN_NOTES, the exit's `note`), and the line in the terminal says
- * the same words (lostAgainLine, the exit's `line`).
+ * A terminal that started again says nothing (lane L15, second review round;
+ * the owner's rule of planning #565, no explanatory sentences, and the
+ * approved mockup: until it has re-attached nothing is said, and the tab's
+ * Restart reads Restarting, stores/tabLinkStore.ts). A second loss within the
+ * minute is what is said (aicc_planning#479: a start note went on saying it
+ * was started again while the terminal said it was not): the tab's toast
+ * reads Disconnected, with Reconnect, and the sentence of the loss
+ * (LOST_AGAIN_NOTES, the exit's `note`) is its hover; the line in the
+ * terminal says the same words (lostAgainLine, the exit's `line`).
  */
 import type { Session } from '../stores/sessionStore'
 import { useSessionStore } from '../stores/sessionStore'
@@ -61,22 +62,12 @@ import { PARTNER_PTY_SUFFIX, parentOfPartnerPtyId } from '../../shared/multi-spa
 /** A terminal starts again on its own at most once in this long. */
 export const RESTART_GAP_MS = 60_000
 
-/** The note a terminal's new view shows above it, for each way it started
- *  again. Only `resumed` says a conversation was resumed: it is said only
- *  when the tab's own conversation was known and passed to the start. */
-export const LOST_TERMINAL_NOTES = {
-  resumed: 'The session helper lost this session, so the app restarted it and resumed its conversation.',
-  restarted: 'The session helper lost this session, so the app restarted it.',
-  pick: 'The session helper lost this session, so the app restarted it. Pick its conversation in the list to resume it.',
-  terminal: 'The session helper lost this terminal, so the app started it again in its folder.',
-} as const
-
-/** What a terminal's view says when it was lost again within a minute, in
- *  the words of the note its start showed: a provider's session, or a plain
- *  terminal (a Terminal only tab, a partner terminal). The same words go in
- *  both places (aicc_planning#479): above the terminal as its note, in place
- *  of the note its start showed, and in the terminal, in brackets, as its
- *  last line (lostAgainLine), since nothing starts after it. */
+/** What a terminal's view says when it was lost again within a minute: a
+ *  provider's session, or a plain terminal (a Terminal only tab, a partner
+ *  terminal). The same words go in both places (aicc_planning#479): in the
+ *  terminal, in brackets, as its last line (lostAgainLine), since nothing
+ *  starts after it, and as the hover of the tab's Disconnected toast (a
+ *  state and one word of action, planning #565). */
 export const LOST_AGAIN_NOTES = {
   session: 'The session helper lost this session again within a minute, so it was not restarted. Use Restart to start it again.',
   terminal: 'The session helper lost this terminal again within a minute, so it was not restarted. Use Restart to start it again.',
@@ -123,14 +114,13 @@ export type LostExit =
   /** It starts again (or already did): the view ends quietly and keeps the
    *  spawn tracker for the Restart's own kill. */
   | { restarting: true }
-  /** It stays ended: the view ends with this line, and the note above the
-   *  terminal becomes `note`, in the same words (aicc_planning#479). */
+  /** It stays ended: the view ends with this line, and the tab's
+   *  Disconnected toast takes `note` as its hover, in the same words
+   *  (aicc_planning#479). */
   | { restarting: false; line: string; note: string }
 
 /** When each terminal (by its pty id) last started again on its own. */
 const lastStart = new Map<string, number>()
-/** The note each terminal's next start shows above it. */
-const startNotes = new Map<string, string>()
 /** What each lost terminal's view does at its exit, until it is read. */
 const exits = new Map<string, LostExit>()
 /** A tab whose session terminal is about to start again (its conversation is
@@ -174,7 +164,6 @@ export function heldTerminalLost(ptyId: string, deps: LostTerminalDeps = appDeps
   lastStart.set(ptyId, now)
   exits.set(ptyId, { restarting: true })
   if (parentId !== null) {
-    startNotes.set(ptyId, LOST_TERMINAL_NOTES.terminal)
     // Its session terminal is starting again too: one Restart for the tab.
     const pending = pendingTabs.get(parentId)
     if (pending) { pending.withPartner = true; return }
@@ -191,7 +180,6 @@ function startPartnerAgain(ptyId: string, parentId: string, deps: LostTerminalDe
   const parent = deps.getSession(parentId)
   if (parent && deps.restartPartner(parent)) return
   // Not started (the tab closed): its view ends as usual.
-  startNotes.delete(ptyId)
   exits.delete(ptyId)
 }
 
@@ -213,20 +201,12 @@ async function startSessionAgain(ptyId: string, pending: { withPartner: boolean 
   // Closed while its conversation was read: nothing starts.
   const live = deps.getSession(ptyId)
   if (!live) {
-    for (const id of pending.withPartner ? [ptyId, partnerId] : [ptyId]) {
-      startNotes.delete(id)
-      exits.delete(id)
-    }
+    for (const id of pending.withPartner ? [ptyId, partnerId] : [ptyId]) exits.delete(id)
     return
   }
   // None known: as its own Restart starts it (the picker, or main's own).
   const pickConversation = !plain && target === null && restartPicksConversation(live.provider)
-  const note = plain ? LOST_TERMINAL_NOTES.terminal
-    : target ? LOST_TERMINAL_NOTES.resumed
-      : pickConversation ? LOST_TERMINAL_NOTES.pick
-        : LOST_TERMINAL_NOTES.restarted
   const overrides: Partial<Session> | undefined = target ? { resumeUuid: target.uuid, resumeCwd: target.cwd } : undefined
-  startNotes.set(ptyId, note)
   // A partner lost meanwhile is started by the same Restart (its process is
   // ended with the session's, and both views mount again); one that runs is
   // left running.
@@ -234,7 +214,6 @@ async function startSessionAgain(ptyId: string, pending: { withPartner: boolean 
   // Refused (its Restart said why in the tab): nothing started, so the spawn
   // tracker kept for the Restart's kill goes, and a partner lost with it
   // starts on its own.
-  startNotes.delete(ptyId)
   exits.delete(ptyId)
   deps.clearSpawned(ptyId)
   if (pending.withPartner) startPartnerAgain(partnerId, ptyId, deps)
@@ -255,18 +234,9 @@ export function forgetLostExit(ptyId: string): void {
   exits.delete(ptyId)
 }
 
-/** The note a terminal's new start shows above it, once; undefined when it
- *  did not start again on its own. */
-export function takeLostTerminalNote(ptyId: string): string | undefined {
-  const note = startNotes.get(ptyId)
-  startNotes.delete(ptyId)
-  return note
-}
-
 /** Test-only: forget every start, and listen again. */
 export function _resetLostTerminalsForTest(): void {
   lastStart.clear()
-  startNotes.clear()
   exits.clear()
   pendingTabs.clear()
   listening = false

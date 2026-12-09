@@ -142,6 +142,23 @@ describe('ConfigLoadFailedRailIndicator', () => {
     expect(q('config-load-failed-rail-indicator')).not.toBeNull()
   })
 
+  // A right-click outside leaves the backdrop up on its mousedown, so the
+  // contextmenu after it lands on the backdrop (an inert dismiss), not on the
+  // terminal underneath, whose right-click pastes (lib/pointer.ts).
+  it('a right-button mousedown on the backdrop leaves it up; the contextmenu after it closes it, inertly', () => {
+    lock()
+    mountIndicator()
+    click(q('config-load-failed-rail-indicator')!)
+    const backdrop = q('config-load-failed-popover-backdrop')!
+    act(() => { backdrop.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 2 })) })
+    expect(q('config-load-failed-notice')).not.toBeNull()
+    const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })
+    act(() => { backdrop.dispatchEvent(menu) })
+    expect(menu.defaultPrevented).toBe(true)
+    expect(q('config-load-failed-notice')).toBeNull()
+    expect(q('config-load-failed-rail-indicator')).not.toBeNull()
+  })
+
   it('"start fresh" inside the popover unlocks and removes the glyph', () => {
     lock()
     mountIndicator()

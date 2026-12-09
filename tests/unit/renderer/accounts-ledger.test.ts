@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   claudeSignInCell, claudeWebCell, claudeWebState, codexSignInCell, codexWebCell, codexWebState, endDate, leftoversLine,
-  ledgerItems, nameOfProfile, otherMachinesLine, PROFILES_PROVIDER, shortDate, signInDateLine, signInNowLine,
+  ledgerItems, nameOfProfile, PROFILES_PROVIDER, shortDate, signInDateLine,
 } from '../../../src/renderer/components/accounts/ledger'
 import type { AccountsPageData } from '../../../src/renderer/components/accounts/model'
 import type { AccountView } from '../../../src/shared/providers'
@@ -111,12 +111,6 @@ describe('one date grammar', () => {
     expect(signInDateLine(NOW + 5 * DAY, NOW)).toEqual({ text: 'Sign-in ends in 5 days', tone: 'warning' })
     expect(signInDateLine(on(NOV, 28), NOW)).toEqual({ text: `Sign-in expired ${shortDate(on(NOV, 28), NOW)}`, tone: 'danger' })
   })
-
-  it('"Sign in again now" says the date it moves on, never a day count', () => {
-    expect(signInNowLine(on(DEC, 22), NOW)).toBe(`Resets the sign-in date (now ${shortDate(on(DEC, 22), NOW)}). Opens a terminal for this account.`)
-    expect(signInNowLine(undefined, NOW)).toBe('Resets the sign-in date. Opens a terminal for this account.')
-    expect(signInNowLine(NOW - DAY, NOW)).toBe('Resets the sign-in date. Opens a terminal for this account.')
-  })
 })
 
 describe('the Sign-in cell', () => {
@@ -149,6 +143,11 @@ describe('the Sign-in cell', () => {
     expect(codexSignInCell(build)).toEqual({ text: 'Signed out', tone: 'warning' })
     expect(codexSignInCell(build, true)).toEqual({ text: 'Signed out', tone: 'danger' })
     expect(codexSignInCell({ ...build, lastKnownAuthState: 'signed-in' } as AccountView)).toEqual({ text: 'Signed in', tone: 'plain' })
+    // Review F3 (second round): the store's sentence cut to a state, the
+    // sentence its hover.
+    expect(codexSignInCell({ ...build, operationalState: 'blocked' } as AccountView)).toEqual({ text: 'Needs attention', tone: 'warning', title: 'Needs attention: signed in a different way than before' })
+    expect(codexSignInCell({ ...build, oldSignInLeft: 'kept' } as AccountView, true)).toEqual({ text: 'Needs attention', tone: 'danger', title: 'Needs attention: the old sign-in is kept' })
+    expect(codexSignInCell({ ...build, lastKnownAuthState: 'unsupported' } as AccountView)).toEqual({ text: 'Can’t check here', tone: 'muted', title: "Can't check the sign-in here" })
   })
 })
 
@@ -181,11 +180,7 @@ describe('the Web session cell: never coloured (it never stops a session startin
   })
 })
 
-describe('the open line\'s other-machines sentence and the foot', () => {
-  it('one sentence, the provider named by its own name, no switch and no machine named', () => {
-    expect(otherMachinesLine('Claude Code')).toBe('Claude Code signs in on the machine the first time a tab opens there, and the sign-in stays on that machine.')
-  })
-
+describe('the foot', () => {
   it('the archived accounts and unfinished setups Settings still manages', () => {
     expect(leftoversLine(ownerSeed().accounts)).toBe('2 archived, 1 unfinished setup.')
     expect(leftoversLine(firstSeed().accounts)).toBeNull()

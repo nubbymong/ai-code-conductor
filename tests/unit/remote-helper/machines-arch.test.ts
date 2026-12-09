@@ -117,7 +117,8 @@ describe('Add takes the helper of the machine\'s own architecture', () => {
     const { m, readFile } = machines(ssh)
     const r = await addOn(m)
     // Named as its card names it: the label, then user@host:port (2.1.3-beta.19 release smoke).
-    expect(r).toEqual({ ok: true, message: 'Added Arm board (dev@arm.lan:22). Its self-test passed.' })
+    // 2.1.3-beta.32 (planning #551): never its config's name; its probe here prints none of its own.
+    expect(r).toEqual({ ok: true, did: m.list()[0].did, message: 'Added dev@arm.lan (dev@arm.lan:22). Its self-test passed.' })
     expect(ssh.scripts()).toEqual(['probe', 'install', 'commit', 'version', 'selftest'])
     // Only the arm64 file is read and sent, exactly its bytes, with its size.
     expect(readFile.mock.calls.map((c) => c[0])).toEqual([ARM.file])
@@ -419,14 +420,15 @@ describe('Check, the cards and the routing use the entry of the machine\'s own a
     const f = store.value as { machines: RemoteMachineRecord[] }
     f.machines[0].helper = { ...f.machines[0].helper, sha256: X64_SHA }
     const [held] = m.list()
-    expect(route(held, both)).toEqual({ via: 'today', why: ROUTE_WHY.oldHelper })
+    // 2.1.3-beta.32 (lane L15; planning #566): the tab's start updates it (route otherHelper), with no Check pressed.
+    expect(route(held, both)).toEqual({ via: 'helper', machine: held, kind: 'away', otherHelper: true })
     expect(m.views(both)[0]).toMatchObject({ checked: false, lastCheck: { ok: false, detail: REMOTE_OTHER_HELPER } })
   })
 
   it('an x86_64 machine is compared with the x86-64 entry only', () => {
     const rec = { did: 'a'.repeat(32), host: 'arm.lan', port: 22, user: 'dev', label: 'x', addedAt: 1, os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/usr/bin/claude', path: '/usr/bin', lang: null, helper: { path: X64.path, version: '0.1.0', sha256: X64_SHA, folder: X64.folder }, check: { at: 1, ok: true } }
     expect(route(rec, bundledFor([X64, ARM]))).toEqual({ via: 'helper', machine: rec, kind: 'away' })
-    expect(route({ ...rec, helper: { ...rec.helper, sha256: ARM_SHA } }, bundledFor([X64, ARM]))).toEqual({ via: 'today', why: ROUTE_WHY.oldHelper })
+    expect(route({ ...rec, helper: { ...rec.helper, sha256: ARM_SHA } }, bundledFor([X64, ARM]))).toMatchObject({ via: 'helper', otherHelper: true })
     // A build with no helper for that architecture sends the tab the usual way.
     expect(route(rec, bundledFor([ARM]))).toEqual({ via: 'today', why: ROUTE_WHY.noHelper })
   })
@@ -438,7 +440,7 @@ describe('Check, the cards and the routing use the entry of the machine\'s own a
     const did = m.list()[0].did
     ssh.calls.length = 0
     readFile.mockClear()
-    expect(await m.check(did)).toEqual({ ok: true, message: 'Arm board (dev@arm.lan:22) passed its check.' })
+    expect(await m.check(did)).toEqual({ ok: true, message: 'dev@arm.lan (dev@arm.lan:22) passed its check.' })
     expect(ssh.scripts()).toEqual(['probe', 'version', 'selftest', 'sweep'])
     expect(readFile).not.toHaveBeenCalled()
     // After an update that changed the arm64 helper: Check installs this build's.
@@ -446,7 +448,7 @@ describe('Check, the cards and the routing use the entry of the machine\'s own a
     f.machines[0].helper = { ...f.machines[0].helper, sha256: 'c'.repeat(64), folder: `0.0.9-${'c'.repeat(12)}` }
     ssh.calls.length = 0
     // Its answer says this build's helper was put there (2.1.3-beta.19 text smoke #33).
-    expect(await m.check(did)).toEqual({ ok: true, message: 'Arm board (dev@arm.lan:22): this build\'s session helper is installed there, and it passed its check.' })
+    expect(await m.check(did)).toEqual({ ok: true, message: 'dev@arm.lan (dev@arm.lan:22): this build\'s session helper is installed there, and it passed its check.' })
     expect(ssh.scripts()).toEqual(['probe', 'install', 'commit', 'version', 'selftest', 'sweep'])
     expect(readFile.mock.calls.map((c) => c[0])).toEqual([ARM.file])
     expect(ssh.calls[1].stdin.equals(ARM_BYTES)).toBe(true)

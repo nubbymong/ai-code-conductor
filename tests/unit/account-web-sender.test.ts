@@ -46,6 +46,7 @@ const acted = vi.hoisted(() => ({
   detectAuthBrowsers: vi.fn(() => []),
   openArtifacts: vi.fn(() => ({ ok: true })),
   closeArtifacts: vi.fn(),
+  openSignInLink: vi.fn(() => ({ ok: true, via: 'account' })),
   readClaudeCliAuth: vi.fn(async () => ({ authenticated: false })),
   claudeAuthCommand: vi.fn(() => 'claude auth login'),
   viewFor: vi.fn(() => ({ status: 'none' })),
@@ -74,6 +75,7 @@ vi.mock('../../src/main/account-web/sign-in', () => ({
   isClaudeWebClearing: vi.fn(() => false),
 }))
 vi.mock('../../src/main/account-web/artifacts', () => ({ openArtifacts: acted.openArtifacts, closeArtifacts: acted.closeArtifacts }))
+vi.mock('../../src/main/account-web/sign-in-link', () => ({ openSignInLink: acted.openSignInLink }))
 vi.mock('../../src/main/account-web/claude-cli-auth', () => ({ readClaudeCliAuth: acted.readClaudeCliAuth, claudeAuthCommand: acted.claudeAuthCommand }))
 vi.mock('../../src/main/account-web/session-store', () => ({
   viewFor: acted.viewFor, saveWebSession: acted.saveWebSession, removeWebSession: acted.removeWebSession,
@@ -109,6 +111,7 @@ const ROWS: Record<string, { args: unknown[]; does: () => unknown }> = {
   [IPC.ACCOUNT_WEB_SET_AUTH_METHOD]: { args: [{ profileId: PROFILE, method: 'sso' }], does: () => acted.setAuthMethod },
   [IPC.ACCOUNT_WEB_SET_AUTH_BROWSER]: { args: [{ profileId: PROFILE, browser: 'chrome' }], does: () => acted.setAuthBrowser },
   [IPC.ACCOUNT_WEB_OPEN_ARTIFACTS]: { args: [PROFILE], does: () => acted.openArtifacts },
+  [IPC.ACCOUNT_WEB_OPEN_SIGN_IN_LINK]: { args: [{ profileId: PROFILE, url: 'https://claude.ai/oauth/authorize?x' }], does: () => acted.openSignInLink },
   [IPC.ACCOUNT_WEB_SET_SIGN_IN_MODE]: { args: [{ profileId: PROFILE, mode: 'internal-pane' }], does: () => acted.setWebSignInMode },
   [IPC.ACCOUNT_WEB_PANE_OPEN]: { args: [{ sessionId: 's1', profileId: PROFILE, bounds: BOUNDS }], does: () => acted.openAccountPane },
   [IPC.ACCOUNT_WEB_PANE_CLOSE]: { args: ['s1'], does: () => acted.closeAccountPane },
@@ -210,6 +213,46 @@ describe('the pane and the artifacts window attach to the app window', () => {
     const [, parent] = acted.openArtifacts.mock.calls[0] as unknown[]
     expect(parent).toBe(win)
     expect(parent).not.toBe(elsewhere)
+  })
+})
+
+// Plan 2.1.3-beta.32 (L9.3): a sign-in tab's link reaches main with the
+// account it signs in; only an account this computer holds may get a window.
+describe('openSignInLink tells main whether the account is held here', () => {
+  const ask = (profileId: string, url: unknown) => handlers.get(IPC.ACCOUNT_WEB_OPEN_SIGN_IN_LINK)!(APP, { profileId, url })
+  it('a held account: known; another: not known; a request that does not parse: refused, nothing done', async () => {
+    await ask(PROFILE, 'https://claude.ai/oauth/authorize?x')
+    await ask('profile-other1', 'https://claude.ai/oauth/authorize?x')
+    expect(acted.openSignInLink.mock.calls).toEqual([
+      [PROFILE, 'https://claude.ai/oauth/authorize?x', expect.objectContaining({ known: true })],
+      ['profile-other1', 'https://claude.ai/oauth/authorize?x', expect.objectContaining({ known: false })],
+    ])
+    acted.openSignInLink.mockClear()
+    for (const bad of [{ profileId: '../x', url: 'https://claude.ai/' }, { profileId: PROFILE, url: '' }, { profileId: PROFILE, url: 'x'.repeat(9000) }, { profileId: PROFILE }]) {
+      expect(await handlers.get(IPC.ACCOUNT_WEB_OPEN_SIGN_IN_LINK)!(APP, bad)).toEqual({ ok: false, error: 'invalid request' })
+    }
+    expect(acted.openSignInLink).not.toHaveBeenCalled()
+  })
+
+  // The fixer round's MAJOR 2: the account's sign-in window is the app
+  // window's child, as the artifacts window is.
+  it('parents the account\'s window on the app window, never on the window the request names as its sender', async () => {
+    await ask(PROFILE, 'https://claude.ai/oauth/authorize?x')
+    const [, , opts] = acted.openSignInLink.mock.calls[0] as unknown as [string, string, { parent?: unknown }]
+    expect(opts.parent).toBe(win)
+    expect(opts.parent).not.toBe(elsewhere)
+  })
+
+  // The fixer round's MINOR 5: the account's own sign-in method, from the
+  // store, decides between its window and the system browser (SSO).
+  it('hands main the held account\'s sign-in method from the store; an account not held reads none', async () => {
+    acted.getAuthMethod.mockReturnValueOnce('sso')
+    await ask(PROFILE, 'https://claude.ai/oauth/authorize?x')
+    await ask('profile-other1', 'https://claude.ai/oauth/authorize?x')
+    const calls = acted.openSignInLink.mock.calls as unknown as Array<[string, string, { method?: string }]>
+    expect(calls[0][2].method).toBe('sso')
+    expect(acted.getAuthMethod).toHaveBeenCalledExactlyOnceWith(PROFILE)
+    expect(calls[1][2]).not.toHaveProperty('method')
   })
 })
 

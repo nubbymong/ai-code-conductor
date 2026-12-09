@@ -371,6 +371,7 @@ Values come as arguments after the script; content comes on stdin.
 | `bridge --store <store> --session <sid>` | `ssh -T`, the session's one connection (its terminal and its messages), while connected | step 1 (2.1.3-beta.17): copies its standard input to the holder's socket and the socket to its standard output, byte for byte; exit 0 the holder closed, 3 no holder, 2 usage, 1 otherwise |
 | `selftest`, `list`, `end --session <sid>`, each `--nonce <n>` | one-shot exec | R6 |
 | `run --nonce <n> --timeout <seconds>` | one `ssh -T` exec with no terminal; its request and the program's input on standard input | 2.1.3-beta.21 (protocol change 6, the one-shot run mode, below; aicc_planning#446); Windows from 2.1.3-beta.30 |
+| `tools` | one-shot exec, nothing on standard input; This computer runs the app's bundled helper file itself (plan 2.1.3-beta.32 D55) | 2.1.3-beta.32, helper 0.2.0 (the tools mode, below; aicc_planning#535); the app's side is plan lane L5 |
 
 The CLI or sudo starts `emit` (statusline and hook command, R6, R7), `mcp`
 (stdio MCP server, R8) and `askpass` (sudo wrapper, R11), each with
@@ -600,6 +601,161 @@ no reader of its own: the Windows `anchor`, whose second start runs it
 self-test's line echo (`__echo`, not a public command). A helper before
 2.1.3-beta.30 has no `wait` and answers it with a usage error, 2, at once, so
 a script runs it only with a helper of this version or later.
+
+**The tools mode** (from 2.1.3-beta.32, helper 0.2.0, plan v3.3 lane L4,
+aicc_planning#535; `helper/src/tools.rs`, `helper/tests/tools.rs`).
+`aicc-helper tools` takes no argument: any, one that is not Unicode
+included, is a usage error (2), with nothing probed. It prints one line of
+JSON, version 1, and a line end, and exits 0; 1 when standard output cannot
+be written. It is the helper's own command with an askpass or sudo token
+set. The line:
+
+```text
+{"v":1,"tools":[{"tool":"docker","installed":true,"running":true,"counted":true,"count":3,"running_count":1}]}
+```
+
+- One entry for each tool of the machine's system that was found, in this
+  order, and none for a tool not found (plan D31): Windows `hyper-v`, `wsl`,
+  `docker-desktop`; Linux `docker`, `podman`; macOS
+  `utm`, `docker`. Any other system: `"tools":[]`.
+- The fields are fixed, each entry's in this order: `tool`, `installed`
+  (always true), `running`, `counted`, `count`, `running_count`. `counted`
+  is false where the counts could not be read: a probe out of time, a list
+  the sign-in may not read, an answer the mode does not understand, an
+  engine on another machine, and UTM, which is name only. `count` and
+  `running_count` are then left out. A count is at most 100000,
+  `running_count` at most `count`, and the line at most 4096 bytes with its
+  line end (the app's bounds, `src/shared/machine-tools.ts`).
+- `running` is true where the probe saw the tool run, and false where it
+  did not: with `counted` false, that is either a tool seen stopped or one
+  the probe could not read. The line has no third state; each tool below
+  says which of its cases reads which, so the app words a not-counted entry
+  as not read rather than as stopped (plan lanes L5, L6).
+- Counts only (plan D32): every value is a tool id from the list, a boolean
+  or a number. No name from the machine is in the line: a program's output,
+  and a file a probe reads, is read on the machine and reduced to counts
+  there, and an answer that is not the expected form is not counted, never
+  copied.
+- Each tool is probed on a thread of its own. Each probe has 2 seconds, the
+  Hyper-V probe 5, and the mode 8 in all (plan D33); a probe's programs
+  share its time (WSL's two lists, Hyper-V's state and count). A program is
+  started only by a full path, from a fixed place or from a full `PATH`
+  entry (a relative or empty entry is skipped), with no shell, standard
+  input closed, without `DOCKER_HOST`, `DOCKER_CONTEXT`, `CONTAINER_HOST`,
+  `CONTAINER_CONNECTION`, `SSH_ASKPASS` and `SSH_ASKPASS_REQUIRE` in its
+  environment, and its output read up to 1 MiB (past that, not counted).
+  One still running at its limit is ended, waited for at most a quarter
+  second (so it leaves no zombie), and reads as not read; one that ends has
+  a quarter second at least for its output to arrive. A program is looked
+  at every 10 milliseconds, so its limit is noticed up to one look late, and
+  waiting for it to end is in looks too, up to one more. So a probe ends
+  within its time, a quarter second and two looks (0.27 seconds), and the
+  mode within 8.3 seconds (8 and 0.27, rounded up), the helper's own start
+  and print aside. That is the bound of the programs the mode starts, not of
+  its file checks: the stat of each `PATH` entry and of the home folder, the
+  reads of Docker's config and its context records, and on Linux the read of
+  the first 4096 bytes of a `docker` it found, have no time limit
+  of their own, so a hard-mounted network home that stops answering can hold
+  the mode past it. A reader of the mode sets its own timeout with margin
+  (plan lane L5).
+- No probe elevates, asks for access, or starts, stops or changes a machine
+  or a container. The helper itself writes no file and opens no
+  connection. The programs it starts keep their own state: Podman makes
+  its runtime folders on first use, Windows PowerShell writes its module
+  cache, and wsl.exe may start the WSL service (never a distribution).
+- Docker (Linux, macOS): the command-line tool at `/usr/bin`,
+  `/usr/local/bin` or `/snap/bin` on Linux; `/usr/local/bin`,
+  `/opt/homebrew/bin`, Docker Desktop's
+  `/Applications/Docker.app/Contents/Resources/bin` or `~/.docker/bin` on
+  macOS; then the full `PATH` entries. Found, it is installed. Its
+  endpoint is read as the tool reads it: `DOCKER_HOST`; else the context
+  `DOCKER_CONTEXT` names, or the `currentContext` of Docker's config file
+  (`$DOCKER_CONFIG/config.json`, else `~/.docker/config.json`; nothing else
+  is taken from it), by the context's own record under `contexts/meta`;
+  else the system's own socket. The tool is run only for an endpoint of
+  this machine, a socket by its full path (`unix:///...`), given to it with
+  `--host`. An endpoint on another machine (TCP, ssh, another machine's
+  pipe), or one that cannot be read: not running, not counted, and nothing
+  is started, so nothing connects to it.
+- Docker on Linux, Podman's wrapper: a `docker` that is the podman-docker
+  package's script (what it holds, read up to 4096 bytes, starts with `#!`
+  and names `podman`; it ends in `exec /usr/bin/podman "$@"`) is Podman's
+  tool under Docker's name, and given `--host` it would switch Podman to a
+  remote connection. It is passed over, and the next `docker` found is
+  taken; with none, there is no Docker entry, Podman having its own, so the
+  same containers are not counted twice. Docker's own tool is a program of
+  megabytes, never read as a script. On macOS the `docker` found is taken as
+  it is.
+- Docker on Linux: where systemd's `docker.socket` is installed (it starts
+  a stopped engine at the first connection to its socket), the engine's
+  own socket (`/var/run/docker.sock`, `/run/docker.sock`) is listed only
+  when the engine's pidfile (`/run/docker.pid`) shows it runs; otherwise
+  it is not running, and nothing connects, so nothing starts it.
+- Docker's list: `ps --all --format {{.State}}`, one state word a line,
+  each line a container, `running` one that runs. A list read: running,
+  counted. A list not of state words, or over its bound: running, not
+  counted. A refusal that says "permission denied" (the sign-in may not use
+  the engine): running, not counted. Any other failure, or no answer in
+  time: not running, not counted; a stopped or starting engine can hang
+  its tool (aicc_planning#535), so a slow list is taken as not running.
+- Podman (Linux): its tool found as Docker's, the same list, run as
+  `podman --remote=false ps --all --format {{.State}}`, without
+  `CONTAINER_HOST` and `CONTAINER_CONNECTION`. The environment and
+  `--remote=false` together keep it from following a connection to another
+  machine: the flag overrides a `containers.conf` (`[engine] remote = true`,
+  or a file `CONTAINERS_CONF` names) that would send the list through its
+  default connection, so it lists this machine's containers only. Podman 2.0
+  and later take the flag; an older one (1.x, end of life) fails the list,
+  which reads not running. Podman needs no engine: a list that does not
+  answer in time reads running, not counted; a refusal, running, not
+  counted; any other failure, not running.
+- UTM (macOS): `UTM.app` in `/Applications` or in the home folder's
+  `Applications`. It runs when `/usr/bin/pgrep -x UTM` finds it. Never
+  counted: asking UTM for its machines raises a macOS permission question.
+- Windows' folders come from `SystemRoot`, `ProgramFiles` and
+  `USERPROFILE` (Docker's config), each used only when it is a full path
+  from a drive, with no quote and no control character; otherwise no tool
+  under it is looked for.
+- Hyper-V (Windows): `System32\vmms.exe`, which only the Hyper-V role
+  installs. Found, `System32\sc.exe query vmms` gives the service's state
+  by its number, as sc.exe's labels may be in the user's language: exit
+  code 1060 (no such service), no entry; stopped (or starting, stopping,
+  paused), not running, not counted, and nothing more is run. Running,
+  Windows PowerShell, by its System32 path
+  (`System32\WindowsPowerShell\v1.0\powershell.exe`) with
+  `-NoLogo -NoProfile -NonInteractive -Command`, counts the machines
+  `Get-VM` lists and those running, and prints only those numbers. The
+  read has no verb that starts, stops or changes a machine. The list read:
+  running, counted. A list `Get-VM` refuses (the sign-in is not in Hyper-V
+  Administrators), or a count that does not answer in time: running, not
+  counted. Where sc.exe gives no state (refused, or not answering), the
+  read's own state is taken; with neither: not running, not counted. Where
+  sc.exe says running, the read, taken after it, can still say `stopped`
+  (the service stopped between the two): then not running, not counted. The
+  read's `absent`, or no answer, leaves sc.exe's running as it is: running,
+  not counted.
+- WSL (Windows): the WSL package's `wsl.exe` in Program Files, else
+  System32's where the optional feature is on
+  (`System32\lxss\LxssManager.dll`); never System32's alone, which only
+  offers to install WSL. `--list --quiet`, then `--list --running --quiet`:
+  one name a line (UTF-16, or UTF-8), and exit code 0, with no
+  distribution too (WSL's own source prints its messages only without
+  `--quiet`). Counted on the machine and never sent; Docker Desktop's own
+  `docker-desktop` and `docker-desktop-data` are left out. One running:
+  running; none running: not running, counted. A list that ends with
+  another code (a failure or a refusal, its message in the user's
+  language), holds a line that is not a name, is not text, is over its
+  bound or does not answer in time: not running, not counted.
+- Docker Desktop (Windows): `Docker\Docker\Docker Desktop.exe` in Program
+  Files. Its own `resources\bin\docker.exe` lists the states as Docker's
+  does above, at the endpoint read as above (Docker's config in
+  `USERPROFILE`'s `.docker`, else the system's own pipe), a pipe of this
+  machine (`npipe:////./pipe/...`) only; a refusal that says "access is
+  denied" is "not allowed". Installed without that tool: not running, not
+  counted.
+- A helper before 0.2.0 has no `tools` and answers it with a usage error,
+  2, at once: such a machine has no stamps until the app brings it this
+  helper, and its Check is not failed by it (plan lane L5).
 
 **The probes' gate.** A review runs on a machine only once probes PV1 and PV2
 (`tests/live/remote-review.live.ts`, helper/probes/README.md) have passed on
@@ -1650,7 +1806,9 @@ from 2.1.3-beta.24 (and on Linux from 2.1.3-beta.25,
 and from 2.1.3-beta.26 the same with `sudo` last (sudo asks, below)
 (and on Windows from 2.1.3-beta.30 with `clipboard` where Linux has
 `wayland`, before `sudo`), and from 2.1.3-beta.31 the same with `inbox`
-after `sudo`, last (the session's inbox, below),
+after `sudo` (the session's inbox, below), and from helper 0.3.0
+(2.1.3-beta.32) the same with `health` after `inbox`, last (the holder's
+report, below),
 `session.state` is `new` before a launch and `live`
 after. `app` is only offered: it says the holder takes `appPid` in a
 launch and in an attach (below), and an ack of it allows nothing more.
@@ -1666,7 +1824,8 @@ events, `mcp` the tool streams, `away`, beside `mcp`, kept tool streams,
 `screen` the screen reads and `title`, beside `screen`, the title in them, and
 `status` the status line, and `paste` the session's pictures, and `sudo`,
 beside `local`, the sudo asks passed to the app, or, without `local`, an
-asker's own, and `inbox`, beside `local`, the session's inbox (all below). A
+asker's own, and `inbox`, beside `local`, the session's inbox, and `health`,
+with or without `local`, the holder's report (all below). A
 first frame that is raw, or JSON off channel 0, gets `bad-frame`; another type
 `unknown-type`, another version `proto-mismatch`, anything else `bad-field`;
 then the holder closes the connection. With no `hello.ack` in 10 s it sends
@@ -1728,6 +1887,7 @@ the last column of section 8's table):
 | `inbox.state` | none | from 2.1.3-beta.31, `inbox`: `{items}`, no `re`, from the holder's hook pump to the attached connection that acked `inbox`, after an item was handed or came back from an offer |
 | `inbox.printed` | none | from 2.1.3-beta.31, `inbox`: `{keys}`, 1 to 32 keys, none twice, no id, from a connection that acked `inbox` (the hook mode's): each key offered on that connection is handed; a refusal (`bad-field`) has no `re` |
 | `file.put` | `file.stored` `{re, sha256}` | `{id, name, size, sha256}`, then the picture's bytes on the paste channel; only on a connection that acked `paste`, and only the attached connection, else `not-connected`; one at a time per session, else `busy`; before a launch, or while the session is ending, `not-found` (the session's pictures, below) |
+| `health.read` | `health.report` `{re, version, up, started, held, cpu, mem, errors, history}` | from helper 0.3.0, `health` (the holder's report, below): `{id}`; on any connection that acked `health`, with or without `local`, attached or not, before a launch and after; read-only |
 
 Ids are even, as in section 9, and at most 2^53 - 1. Every message has exactly
 its fields; `code` is present only once the program has exited. The tool
@@ -2861,7 +3021,8 @@ last: a connection from before it acks none and is never sent a sudo ask.
 it, and so are the asker mode's variables (`AICC_SUDO_TOKEN`,
 `AICC_SUDO_STORE`, `AICC_SUDO_SESSION`), its output (the password and a line
 end, or nothing) and its exit statuses (0 answered, 1 otherwise). The
-`inbox` capability (2.1.3-beta.31) is new and only offered, last: a
+`inbox` capability (2.1.3-beta.31) is new and only offered, last until
+`health` (helper 0.3.0): a
 connection from before it acks none, sends none of its frames and is never
 offered an item. `term.launch` gained `inbox` with it, as it gained
 `appPid`. The hook command line's silence has one exception from then: the
@@ -2869,7 +3030,10 @@ one JSON object it prints for an offer, and only then; its options and its
 exit status are as before. `inbox.put`, `inbox.take`, `inbox.list`,
 `inbox.state`, `inbox.took`, `inbox.printed`, `hook.taken`'s `offer`,
 `hook.event`'s `spent`, and `event`'s `spent`, `held` and `refused` are
-frozen with it.
+frozen with it. The `health` capability (helper 0.3.0, 2.1.3-beta.32) is new
+and only offered, last: a connection from before it acks none and never asks.
+`health.read` and `health.report` are frozen with it, field for field and in
+order (the report's table, below); a new field needs a new capability.
 
 **Sudo asks (capability `sudo`, from 2.1.3-beta.26, planning #488).** A
 holder offers `sudo` last (from 2.1.3-beta.31, before `inbox`). A
@@ -2903,9 +3067,9 @@ the items in memory for the session's life: at most 32, each a key, one line,
 a state and an offer count. It only keeps and passes them on: it runs, opens
 and writes nothing for one. Step L13.2 of the beta.31 plan built the store
 and its frames, step L13.3 the hand-over, which offers `inbox`, last in
-the hello, and step L13.4 the numbers an event carries to a connection that
-acked it (hook events, above). Why one place at a time, and why the hook
-pump: ADR-033. A connection that does not ack it beside `local` (an app or a hook mode from
+the hello until helper 0.3.0's `health`, and step L13.4 the numbers an
+event carries to a connection that acked it (hook events, above). Why one
+place at a time, and why the hook pump: ADR-033. A connection that does not ack it beside `local` (an app or a hook mode from
 before, or one that acks `inbox` without `local`) sees no change: each inbox frame is a type it does not allow
 (`unknown-type` and a close), and a `hook.taken` to it carries no `offer`.
 
@@ -2990,3 +3154,69 @@ tests: the store's own in `helper/src/inbox.rs`, the launch member in
 `helper/src/request.rs`, the capability and the reply in
 `helper/src/serve.rs`, and `helper/tests/hooks.rs`; the app's side of the
 shapes: `src/main/session-helper/protocol.ts`.
+
+**The holder's report (capability `health`, from helper 0.3.0, plan
+2.1.3-beta.32 lane L17 step L17.1, planning #552).** A holder says how it is
+doing itself, for the app's Services overlay. It offers `health` last in its
+hello, on every system. A connection that acks it, with `local` or without,
+may send `health.read` `{t, id}` at any time after its ack, before a launch
+and after it, attached or not; the holder answers at once with one
+`health.report`. The read has exactly those two fields, each once, and an
+even id; anything else is `bad-field` (with `re` when the id reads), which
+counts toward the connection's budget, and the connection goes on. A
+connection that did not ack `health` gets `unknown-type` and a close, as for
+any type it does not allow. A holder from before 0.3.0 does not offer
+`health` and answers the read the same way: an app that sends it only to a
+holder whose hello offers it sees no change, and one that sends it anyway
+loses that connection and reads it as no report. Asking changes nothing in
+the session (no offset, attach, size, away clock, record or count of
+errors), and nothing is run or written for it; on Linux it reads
+`/proc/self/status` for its own memory.
+
+The report's fields, in this order, each always present:
+
+| Field | What it holds |
+| --- | --- |
+| `t`, `re` | `health.report`, and the read's id |
+| `version` | the helper's version, at most 64 characters: the build's own constant |
+| `up` | whole seconds from `started` to now, by the holder's own wall clock, so a time the machine slept is counted (the monotonic clock stops while a macOS or Linux machine sleeps); 0 if the wall clock was set back before `started`. A figure to show, never one the holder decides by |
+| `started` | when the holder started, in milliseconds since 1970 (UTC): its record's `started` |
+| `held` | 1 while the holder holds a launched session that is not ending; else 0 (nothing launched yet, or the session is ending). One holder holds one session, so the app adds a machine's holders up |
+| `cpu` | the share of one CPU core the holder process used over its last sample window, in hundredths of a percent (`100` is 1 %), at most 1,000,000 (100 cores' worth; more is sent as that): the newest sample's, or before the first sample the share since the holder started; `null` when the system did not give it |
+| `mem` | the holder process's resident memory now, in bytes; `null` when the system did not give it |
+| `errors` | the `error` messages the holder has sent on any of its connections since it started, whatever their code, counted whether or not the write went through. A read does not change it: any number of readers see the same count. The app takes the change from the last report it read of the same holder (its record's session and `started`); a count lower than the last read is another holder |
+| `history` | `{cpu, mem}`: two arrays of the same length, one entry per sample, oldest first, at most 30 (the last half hour); each entry as `cpu` and `mem` above, or `null` for a sample the system did not give |
+
+Every number is a whole number from 0 to 2^53 - 1 (a larger one is sent as
+that). The whole report is at most 4096 bytes as compact JSON; the largest
+possible is 1,019 bytes. For example:
+
+```
+{"t":"health.report","re":2,"version":"0.3.0","up":185,"started":1765190000000,"held":1,"cpu":7,"mem":4329472,"errors":1,"history":{"cpu":[12,null,7],"mem":[4321280,null,4325376]}}
+```
+
+- **What is measured.** The holder process alone: not the program it
+  launched, and not the other holders on the machine. It measures itself
+  without starting a program. Its CPU time: `getrusage` for the process on
+  macOS and Linux (user and system time, every thread, not its children),
+  `GetProcessTimes` on Windows (kernel and user). Its resident memory:
+  `VmRSS` in `/proc/self/status` on Linux (read up to 64 KiB), the task
+  information `proc_pidinfo` gives about itself on macOS, and its working set
+  from `K32GetProcessMemoryInfo` on Windows.
+- **The samples.** The holder's clock thread takes one a minute (every second
+  in a build with debug assertions, the one the tests run, so they see
+  samples come): the share of one core used since the last CPU time read, and
+  the memory then. A reading the system did not give is a sample of `null`s,
+  and the next window runs from the last CPU time that was read. A report
+  reads the memory once more and nothing else.
+- **What is not in it.** No name, path or text from the machine: every value
+  is a number the holder measured of itself, or the helper's own version. A
+  holder is not told why the app started it, so the report has no start
+  reason.
+
+Code: `helper/src/health.rs`, `helper/src/serve.rs`; tests: the recorded
+cases in `helper/src/health.rs`, the capability in `helper/src/serve.rs`,
+and `helper/tests/health.rs` on each Helper runner. The app's contract:
+`src/shared/helper-status.ts`, held to the helper's constants and this
+section by `tests/unit/scripts/helper-status-line.test.ts`. The app's side,
+which asks and shows, is step L17.2.

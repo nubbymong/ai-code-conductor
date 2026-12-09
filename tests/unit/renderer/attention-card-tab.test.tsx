@@ -7,12 +7,14 @@
  * readable. The contrast numbers are pinned in token-contrast.test.ts and the
  * animation's own values in inject-attention-styles.test.ts; this file pins what
  * the markup gives them to work with: the card carries data-attention (the
- * stylesheet's muted-text rule keys on it) exactly while its overlay is drawn,
- * and the tab's label is the primary text colour exactly while its overlay is
- * drawn.
+ * stylesheet's muted-text rule keys on it) exactly while its overlay is drawn.
+ * The tab (planning #567, mockup v7) says it with lane L19's needs-you mark
+ * and light, and its name is the primary text colour while it does.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createElement } from 'react'
+import fs from 'node:fs'
+import path from 'node:path'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 
@@ -38,6 +40,8 @@ const { default: TabBar } = await import('../../../src/renderer/components/TabBa
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useSleepStore } = await import('../../../src/renderer/stores/sleepStore')
 import type { Session } from '../../../src/renderer/stores/sessionStore'
+
+const CSS = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8').replace(/\r\n/g, '\n')
 
 function makeSession(over: Partial<Session> = {}): Session {
   return {
@@ -99,28 +103,46 @@ describe('the attention tab (P3.16a, U4)', () => {
     act(() => { root.render(createElement(TabBar, { activeView: 'sessions', openPageTabs: [], onActivateSession: () => {}, onActivatePage: () => {}, onClosePage: () => {} } as never)) })
   }
 
-  it('an attention tab that is not the active one draws its overlay and its label in the primary text colour', () => {
+  it('an attention tab that is not the active one wears the needs-you mark and its light, and its name in the primary text colour', () => {
     render([makeSession({ id: 'a', label: 'Active one' }), makeSession({ id: 'b', label: 'Needs you', needsAttention: true })], 'a')
     const t = tab('Needs you')
-    expect(t.querySelector('.attention-pulse-bg')).not.toBeNull()
     expect(t.getAttribute('data-attention')).toBe('true')
-    const classes = t.className.split(/\s+/)
-    expect(classes).toContain('text-text')
-    expect(classes).not.toContain('text-overlay1')
+    // The approved tab (planning #567, mockup v7): lane L19's mark and light,
+    // one light only (the identity pulse it had before is gone).
+    expect(t.querySelector('[data-testid="tab-needs-you-mark"]')).not.toBeNull()
+    expect(t.querySelector('[data-testid="tab-needs-you-glow"]')).not.toBeNull()
+    expect(t.querySelector('.attention-pulse-bg')).toBeNull()
+    expect(t.getAttribute('aria-describedby')).toBe('tab-needs-you-b')
+    const shell = t.closest('.tab') as HTMLElement
+    expect(shell.getAttribute('data-state')).toBe('waiting')
+    expect(CSS).toMatch(/\.tab:is\(\[data-state="waiting"\][^{]*\) \{ --name: var\(--text-primary\); \}/)
+    expect(CSS).toMatch(/\.tab-nm \{[^}]*color: var\(--name\);/)
   })
 
-  it('a quiet inactive tab keeps its muted label, and has no overlay or attribute', () => {
+  it('a quiet inactive tab keeps its muted label, and has no mark, light or attribute', () => {
     render([makeSession({ id: 'a', label: 'Active one' }), makeSession({ id: 'b', label: 'Quiet' })], 'a')
     const t = tab('Quiet')
-    expect(t.querySelector('.attention-pulse-bg')).toBeNull()
+    expect(t.querySelector('[data-testid="tab-needs-you-mark"]')).toBeNull()
+    expect(t.querySelector('[data-testid="tab-needs-you-glow"]')).toBeNull()
     expect(t.hasAttribute('data-attention')).toBe(false)
-    expect(t.className.split(/\s+/)).toContain('text-overlay1')
+    expect((t.closest('.tab') as HTMLElement).getAttribute('data-state')).toBe('idle')
+    expect(CSS).toMatch(/\n\.tab \{[^}]*--name: var\(--card-name\);/)
   })
 
   it('the active tab shows no attention even when its session asks for it', () => {
     render([makeSession({ id: 'a', label: 'Active one', needsAttention: true })], 'a')
     const t = tab('Active one')
-    expect(t.querySelector('.attention-pulse-bg')).toBeNull()
+    expect(t.querySelector('[data-testid="tab-needs-you-mark"]')).toBeNull()
+    expect(t.querySelector('[data-testid="tab-needs-you-glow"]')).toBeNull()
     expect(t.hasAttribute('data-attention')).toBe(false)
+  })
+
+  it('an alert outranks needs you on a tab, as on its card: its mark, and no needs-you mark beside it', () => {
+    render([makeSession({ id: 'a', label: 'Active one' }), makeSession({ id: 'b', label: 'Broken', status: 'error', needsAttention: true })], 'a')
+    const t = tab('Broken')
+    expect((t.closest('.tab') as HTMLElement).getAttribute('data-state')).toBe('error')
+    const mark = t.querySelector('[data-testid="tab-alert-mark"]') as HTMLElement
+    expect(mark.getAttribute('aria-label')).toBe('Error')
+    expect(t.querySelector('[data-testid="tab-needs-you-mark"]')).toBeNull()
   })
 })

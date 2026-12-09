@@ -1,13 +1,14 @@
 // The Accounts dashboard's pure rules (2.1.3-beta.31,
-// nubbymong/aicc_planning#534, plan 3.1): which lines a context shows, what
-// an overview tile counts, the tile's column width, a throwaway's days-left
-// mark, the spark's seven days and its one fixed scale, and the add mode's
-// first colour. PURE: the page's own functions over the owner's seed.
+// nubbymong/aicc_planning#534, plan 3.1): which cards a context shows, a
+// throwaway's days-left mark, the spark's seven days and its one fixed
+// scale, and the add mode's first colour (2.1.3-beta.32: the overview tiles
+// went with the approved "Accounts page" mockup v1). PURE: the page's own
+// functions over the owner's seed.
 import { describe, it, expect } from 'vitest'
 import { ledgerItems } from '../../../src/renderer/components/accounts/ledger'
-import { availableWords, contextShows, contextView, firstUnusedColour, newViewId, throwawayMark, tileSlot, tileStats } from '../../../src/renderer/components/accounts/dashboard'
+import { contextShows, contextView, firstUnusedColour, newViewId, throwawayMark } from '../../../src/renderer/components/accounts/dashboard'
 import { dayBefore, sparkDays, sparkShare } from '../../../src/renderer/components/accounts/Spark'
-import { SPARK_FULL_RISE, THROWAWAY_RED_DAYS, THROWAWAY_SHOWN_DAYS, TILE_COLUMN_MAX_PX, TILE_SLOT_MAX_PX, TILE_SLOT_MIN_PX } from '../../../src/renderer/components/accounts/layout'
+import { SPARK_FULL_RISE, THROWAWAY_RED_DAYS, THROWAWAY_SHOWN_DAYS } from '../../../src/renderer/components/accounts/layout'
 import { bandOf } from '../../../src/renderer/utils/accountUsageGrid'
 import { ACCOUNT_VIEW_ID_RE, type AccountView as SavedView } from '../../../src/shared/account-views'
 import { IDENTITY_COLOR_KEYS } from '../../../src/shared/identity-colors'
@@ -42,28 +43,9 @@ describe('the contexts', () => {
     expect(keysShown({ kind: 'availability' }, [], { rules: [{ kind: 'active', is: false }] })).toEqual([profileKey('t3ach')])
   })
 
-  it('a pressed tile keeps its provider\'s lines only', () => {
+  it('a provider context (a beta.31 tile press, still saved) keeps only the cards of that provider', () => {
     expect(keysShown({ kind: 'all', providerId: PROFILES })).toEqual(items().map((i) => i.key))
     expect(keysShown({ kind: 'all', providerId: 'opencode' as never })).toEqual([])
-  })
-})
-
-describe('an overview tile', () => {
-  it('counts its Available accounts, and draws a column per account as tall as its week left', () => {
-    const all = items()
-    const tile = tileStats(all, PROFILES)
-    expect(tile.available).toBe(all.filter((i) => bandOf(i.entry) === 'free').length)
-    expect(tile.columns.map((c) => c.key)).toEqual(all.map((i) => i.key))
-    const research = tile.columns.find((c) => c.key === profileKey('res3arch'))!
-    expect(research.left).toBe(97)
-    expect(availableWords(tile.available)).toBe(`${tile.available} available now`)
-  })
-
-  it('one slot for every tile: as wide as fits the tile with the most accounts, within its bounds; the column half of it', () => {
-    expect(tileSlot(1, 360)).toEqual({ slot: TILE_SLOT_MAX_PX, column: TILE_COLUMN_MAX_PX })
-    expect(tileSlot(10, 360)).toEqual({ slot: 36, column: 18 })
-    expect(tileSlot(100, 360)).toEqual({ slot: TILE_SLOT_MIN_PX, column: TILE_SLOT_MIN_PX / 2 })
-    expect(tileSlot(0, 360).slot).toBe(TILE_SLOT_MAX_PX)
   })
 })
 

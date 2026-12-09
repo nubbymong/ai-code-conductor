@@ -370,6 +370,11 @@ export interface AppSettings {
    *  All or a saved view), its "Hide in use" switch and the pressed overview
    *  tile. Read through accountContextOf. Absent = Availability. */
   accountContext?: AccountContext
+  /** 2.1.3-beta.32 (#552): the view the Services overlay opens in, the one the
+   *  user chose last (its Simple / Advanced switch). Read through
+   *  servicesViewOf: absent (a file from before this field, beta.31 or stable)
+   *  and any other value read Simple. */
+  servicesView?: 'simple' | 'advanced'
   fontMigratedV2?: boolean  // one-time guard: existing installs moved off the old Cascadia Code/14 default
   gpuDefaultOnMigrated?: boolean  // one-time guard (#374): existing installs that had GPU rendering off (incl. the value auto-persisted while it was opt-in) moved to the new default-on
   identityColorMigratedV2?: boolean      // one-time guard: saved-config colours migrated to identity keys
@@ -442,6 +447,12 @@ export interface AppSettings {
    *  (absent/false). After a crash it is ended and its tab resumes the
    *  conversation. Applies to sessions started after the change. */
   agentSessionsThroughHelper?: boolean
+  /** 2.1.3-beta.32 (planning #556, Windows): a local Claude Code tab starts
+   *  inside Windows PowerShell, which types its launch line and stays under
+   *  it, as before beta.32. OFF by default (absent/false): a native
+   *  claude.exe starts directly, with no PowerShell under the tab. Main reads
+   *  it at each local Claude Code spawn (pty-manager.ts claudeStartWay). */
+  startClaudeInPowerShell?: boolean
   /** 2.1.3-beta.17 (preview, Windows): a Claude Code tab whose saved config
    *  signs in by key, with no post-connect command and no container, to a
    *  Linux machine added and checked on the Machines page, runs through the
@@ -550,6 +561,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   clickableQuestions: false,
   plainTerminalsThroughHelper: false,
   agentSessionsThroughHelper: false,
+  startClaudeInPowerShell: false,
   remoteSessionsThroughHelper: false,
   commandPromptButtons: 'send',
   sentinelEnabled: false,

@@ -22,6 +22,7 @@ import { sessionProviderAccount } from '../utils/accountChip'
 import { useProviderAccountChip, useEmailChipColourKey, useSwitchAccountItems } from '../hooks/useAccountChip'
 import { resolveIdentityColor } from '../../shared/identity-colors'
 import ToolbarPopup from './ToolbarPopup'
+import { TabToast } from './TabToast'
 import {
   modelGroupsFromRegistry,
   effortsForModel,
@@ -284,7 +285,22 @@ function nameByEmail(email: string, profiles: Parameters<typeof resolveAccountNa
 // Rendered per-terminal from TerminalView (Claude/Codex primary pane only),
 // so the telemetry and the Mode/Model/Compact/Restart writes always key off
 // THIS terminal's session -- not whatever the globally-active session is.
+//
+// 2.1.3-beta.32 (planning #553, lane L19): the tab's toast rises out of the
+// strip's top-left corner. Its anchor is a line of no height drawn just
+// above the strip (components/TabToast.tsx), so a notice takes no room and
+// the strip and the terminal above it never move. It is drawn when the strip
+// itself is not (a provider with nothing to show), above the command row.
 export default function SessionStatusStrip({ sessionId }: SessionStatusStripProps) {
+  return (
+    <>
+      <TabToast key={sessionId} sessionId={sessionId} />
+      <SessionStatusStripBand sessionId={sessionId} />
+    </>
+  )
+}
+
+function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   const session = useSessionStore((s) => s.sessions.find((x) => x.id === sessionId) || null)
   const updateSession = useSessionStore((s) => s.updateSession)
   const sl = useSettingsStore((s) => s.settings.statusLine) || DEFAULT_STATUS_LINE

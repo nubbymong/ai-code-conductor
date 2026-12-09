@@ -227,13 +227,51 @@ describe('Sidebar panel tabs (two-mode left panel)', () => {
       expect(count.className.split(/\s+/)).toContain('shrink-0')
       const icon = tab.querySelector('svg') as SVGElement
       const iconCls = (icon.getAttribute('class') ?? '').split(/\s+/)
-      expect(iconCls).toContain('shrink-0')
-      const hide = iconCls.find((c) => /^@max-\[\d+(\.\d+)?rem\]\/panel-tabs:hidden$/.test(c))
-      expect(hide, `${id} icon hides below a rem width`).toBeTruthy()
-      // Below the same width the tab's padding and gap tighten, so the label
-      // keeps the room the icon gave up.
-      const at = hide!.slice(0, hide!.indexOf(':') + 1)
-      expect(cls, `${id} tab tightens below ${at}`).toEqual(expect.arrayContaining([`${at}px-0.5`, `${at}gap-1`]))
+      expect(iconCls).toEqual(expect.arrayContaining(['t-ico', 'shrink-0']))
+      expect(cls).toContain('t-seg')
+    }
+  })
+
+  // planning #567: the icon drops out, and the tab's padding and gaps
+  // tighten, below a rem width of the row, by the stylesheet's own rule (its
+  // .t-seg and .t-ico are outside any cascade layer and won over the utility
+  // classes that did it before: in the build, "Running" was cut beside its
+  // icon at a 229px sidebar). The width is the v7 tab's, worked out from the
+  // stylesheet: a view's padding, icon and gap, "Running" (2.99rem, measured
+  // on the test VM), the gap to its count and a two-digit count, in the
+  // track's content box (its border and padding sit outside the container, as
+  // the Accounts page v1 draws the track).
+  it('the icon gives way below the width the switch needs, by the stylesheet\'s own rule (#315, planning #567)', () => {
+    const fs = require('node:fs') as typeof import('node:fs')
+    const path = require('node:path') as typeof import('node:path')
+    const css = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8').replace(/\r\n/g, '\n')
+    const m = /\n@container panel-tabs \(width < (\d+(?:\.\d+)?)rem\) \{\n([\s\S]*?)\n\}/.exec(css)
+    expect(m, 'a rem-width rule on the switch').not.toBeNull()
+    const [, rem, body] = m!
+    expect(body).toContain('.t-seg .t-ico { display: none; }')
+    expect(body).toContain('.t-seg { gap: 4px; padding: 0 3px; }')
+    expect(body).toContain('.t-l { gap: 4px; }')
+    const decl = (sel: string, prop: string): number => {
+      const at = css.indexOf(`\n${sel} {`)
+      const block = css.slice(at, css.indexOf('}', at))
+      const v = new RegExp(`[;{ ]${prop}: ([^;]+);`).exec(block)?.[1] ?? ''
+      return Number(/(\d+(?:\.\d+)?)px\s*$/.exec(v)?.[1] ?? NaN)
+    }
+    const padding = 2 * decl('.t-seg', 'padding')
+    const icon = decl('.t-seg .t-ico', 'width')
+    const gap = decl('.t-seg', 'gap')
+    const toCount = decl('.t-l', 'gap')
+    // The count is plain text (the page draws it so): no pill, no padding.
+    expect(Number.isNaN(decl('.t-n', 'padding'))).toBe(true)
+    const twoDigits = 12
+    const word = 2.99 * 16
+    for (const v of [padding, icon, gap, toCount, twoDigits]) expect(Number.isFinite(v), String(v)).toBe(true)
+    const need = 2 * (padding + icon + gap + word + toCount + twoDigits) + decl('.t-switch', 'gap')
+    expect(Number(rem) * 16, `the row needs ${need.toFixed(1)}px for icon, word and count`).toBeGreaterThanOrEqual(need)
+    // No utility class narrows the tab any more: it would lose to the sheet.
+    render()
+    for (const id of ['saved', 'running'] as const) {
+      expect(tabs()[id]!.outerHTML).not.toMatch(/@max-\[[^\]]+\]\/panel-tabs:/)
     }
   })
 })
@@ -333,5 +371,122 @@ describe('Sidebar width (#461)', () => {
     const resetArg = updateSettingsSpy.mock.calls.at(-1)![0] as Record<string, unknown>
     expect(Object.hasOwn(resetArg, 'sidebarWidth')).toBe(true)
     expect(resetArg.sidebarWidth).toBeUndefined()
+  })
+})
+
+// planning #567 (lane L16), as the approved sidebar mockup v7 draws the top:
+// Saved and Running as one switch, the view showing raised and each with its
+// count; Saved's own bar under it (the search, + New, Select), every control
+// the same height and radius; no "Active Sessions" label above the list
+// (Services v3 a3: "I dont thik we need the 'ACTIVE SESIONS' header ot the
+// 'QUICK START' HEADER labels"); and every group and section header's name at
+// 10px on 16px (Accounts+Machines v3 a3: "reduce the group header fgont size
+// to be the sane as quick start").
+describe('the sidebar top, as mockup v7 draws it (planning #567)', () => {
+  let container: HTMLDivElement; let root: Root
+  beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container) })
+  afterEach(() => { act(() => root.unmount()); container.remove() })
+  const fs = require('node:fs') as typeof import('node:fs')
+  const path = require('node:path') as typeof import('node:path')
+  const CSS = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8').replace(/\r\n/g, '\n')
+  const rule = (sel: string): string => {
+    const at = CSS.indexOf(`\n${sel} {`)
+    if (at < 0) throw new Error(`no rule "${sel}"`)
+    return CSS.slice(CSS.indexOf('{', at) + 1, CSS.indexOf('}', at))
+  }
+  const render = () => act(() => root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
+
+  it('one switch of two segments, each its icon, name and count, drawn by the stylesheet alone', () => {
+    render()
+    const row = container.querySelector('[role="tablist"][aria-label="Sessions panel"]') as HTMLElement
+    expect(row.classList.contains('t-switch')).toBe(true)
+    // Its own class name: the onboarding shell has a .top of its own, and a
+    // bare .top rule here would reach it (review NIT 10).
+    expect(row.parentElement!.className).toBe('side-top')
+    expect(rule('.side-top')).toContain('padding: 8px 8px 7px')
+    expect(CSS).not.toMatch(/(^|[\s,}])\.top\s*[{,]/m)
+    for (const id of ['saved', 'running']) {
+      const seg = container.querySelector(`[data-testid="panel-tab-${id}"]`) as HTMLElement
+      expect(seg.classList.contains('t-seg')).toBe(true)
+      // No palette or per-state classes: aria-selected is what raises it.
+      expect(seg.className).not.toMatch(/\bbg-|\bborder-surface|\btext-(text|overlay|blue)/)
+      expect((container.querySelector(`[data-testid="panel-tab-${id}-count"]`) as HTMLElement).classList.contains('t-n')).toBe(true)
+    }
+    // One sunken track of 2px padding, the view showing raised in it, as the
+    // Accounts page v1 (the latest approved surface that draws the sidebar)
+    // draws its .t-switch and .t-seg.
+    for (const d of ['padding: 2px', 'gap: 2px', 'height: var(--ctl-h)', 'border: 1px solid var(--ctl-line)', 'border-radius: var(--ctl-r)', 'background-color: var(--surface-sunken)']) expect(rule('.t-switch')).toContain(d)
+    expect(rule('.t-seg')).toContain('border-radius: 5px')
+    expect(rule('.t-seg')).not.toContain('height:')
+    const raised = rule('.t-seg[aria-selected="true"]')
+    expect(raised).toContain('background-color: var(--surface-raised)')
+    expect(raised).toContain('box-shadow: inset 0 0 0 1px var(--ctl-line), var(--highlight-inset)')
+    expect(raised).not.toContain('border-color')
+    expect(rule('.t-seg[aria-selected="true"] .t-ico')).toContain('color: var(--accent)')
+    expect(rule('.t-n')).not.toContain('background-color')
+    expect(container.querySelector('.pdiv')).not.toBeNull()
+  })
+
+  it('Saved\'s bar: the search, + New and Select, each a control of one height and radius', () => {
+    render()
+    act(() => { (container.querySelector('[data-testid="panel-tab-saved"]') as HTMLElement).click() })
+    const bar = container.querySelector('[data-testid="saved-tab"] .t-bar') as HTMLElement
+    const [search, newBox, select] = [...bar.children] as HTMLElement[]
+    expect(search.tagName).toBe('LABEL')
+    expect(search.className).toBe('t-search')
+    const input = search.querySelector('input') as HTMLInputElement
+    expect(input.placeholder).toBe('Search')
+    expect(input.getAttribute('aria-label')).toBe('Search configs')
+    const newButton = newBox.querySelector('[data-testid="new-button"]') as HTMLElement
+    expect(newButton.className.split(' ')).toEqual(expect.arrayContaining(['t-btn', 't-btn--new']))
+    expect(newButton.textContent).toBe('New')
+    expect(select.getAttribute('data-testid')).toBe('config-select-toggle')
+    expect(select.className.split(' ')).toEqual(expect.arrayContaining(['t-btn', 't-btn--select']))
+    const shared = rule('.t-search, .t-btn')
+    expect(shared).toContain('height: var(--ctl-h)')
+    expect(shared).toContain('border-radius: var(--ctl-r)')
+    // The track is the same height and radius.
+    expect(rule('.t-switch')).toContain('height: var(--ctl-h)')
+    expect(rule('.t-switch')).toContain('border-radius: var(--ctl-r)')
+    expect(CSS).toMatch(/--ctl-h: 28px;/)
+    expect(CSS).toMatch(/--ctl-r: 8px;/)
+  })
+
+  it('no label above the running list: it starts directly, and the selection bar shows only while several are selected', () => {
+    render()
+    const running = container.querySelector('[data-testid="running-tab"]') as HTMLElement
+    expect(running.textContent).not.toContain('Active Sessions')
+    expect(container.querySelector('[data-testid="session-selection-bar"]')).toBeNull()
+  })
+})
+
+describe('group and section header names: 10px on 16px, as Quick Start\'s (planning #567)', () => {
+  let container: HTMLDivElement; let root: Root
+  beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container) })
+  afterEach(() => { act(() => root.unmount()); container.remove() })
+  const noop = () => {}
+
+  it('each of the four headers, running and saved', async () => {
+    const { default: SessionGroupHeader } = await import('../../../src/renderer/components/sidebar/SessionGroupHeader')
+    const { default: SessionSectionHeader } = await import('../../../src/renderer/components/sidebar/SessionSectionHeader')
+    const { default: GroupHeader } = await import('../../../src/renderer/components/sidebar/GroupHeader')
+    const { default: SectionHeader } = await import('../../../src/renderer/components/sidebar/SectionHeader')
+    const section = { id: 'sec', name: 'Work', collapsed: false, order: 0 } as any
+    const group = { id: 'g', name: 'Api', collapsed: false, order: 0 } as any
+    const rename = { isRenaming: false, renameValue: '', renameRef: { current: null }, onRenameChange: noop, onRenameFinish: noop, onRenameCancel: noop, onToggleCollapse: noop, onStartRename: noop, onLaunchAll: noop, onDelete: noop }
+    const cases: [string, React.ReactElement][] = [
+      ['running group', React.createElement(SessionGroupHeader as any, { name: 'Api', onToggleCollapse: noop, onCloseAll: noop })],
+      ['running section', React.createElement(SessionSectionHeader as any, { section, onToggleCollapse: noop, onCloseAll: noop })],
+      ['saved group', React.createElement(GroupHeader as any, { group, ...rename, onContextMenu: noop })],
+      ['saved section', React.createElement(SectionHeader as any, { section, ...rename })],
+    ]
+    for (const [what, el] of cases) {
+      act(() => root.render(el))
+      const name = container.querySelector('.grp-name') as HTMLElement
+      expect(name, what).not.toBeNull()
+      const cls = name.className.split(' ')
+      expect(cls, what).toEqual(expect.arrayContaining(['text-[10px]', 'leading-4']))
+      expect(cls.filter((c) => /^text-(xs|sm|\[1[1-9]px\])$/.test(c)), what).toEqual([])
+    }
   })
 })

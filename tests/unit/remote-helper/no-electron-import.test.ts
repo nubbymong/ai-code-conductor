@@ -88,6 +88,9 @@ describe('the modules the remote helper device check imports', () => {
       import('../../../src/main/remote-helper/askpass'),
       // and the dialogs' main side, which the live check's typed answers use.
       import('../../../src/main/remote-helper/sign-in-dialog'),
+      // 2.1.3-beta.32 (planning #552): the collector the live file reads a
+      // holder's own report with, on a tab's connection.
+      import('../../../src/main/helper-health'),
     ])
     expect(typeof modules[0].remoteLaunchOf).toBe('function')
     expect(typeof modules[24].AskpassBroker).toBe('function')
@@ -111,6 +114,7 @@ describe('the modules the remote helper device check imports', () => {
     expect(typeof modules[21].submitCodexClipboard).toBe('function')
     expect(typeof modules[22].readCodexScreen).toBe('function')
     expect(modules[23].CODEX_HOOK_EVENTS).toHaveLength(6)
+    expect(typeof modules[26].HelperHealthCollector).toBe('function')
   })
 
   it('the paste check\'s live file imports no other module of the app', async () => {
@@ -162,6 +166,8 @@ describe('the modules the remote helper device check imports', () => {
     const text = readFileSync(resolve(__dirname, '../../live/remote-helper-device.live.ts'), 'utf8')
     const imported = [...text.matchAll(/from '(\.\.\/\.\.\/src\/[^']+)'/g)].map((m) => m[1]).sort()
     expect(imported).toEqual([
+      // 2.1.3-beta.32 (planning #552): the helpers' reports, read on a tab's connection.
+      '../../src/main/helper-health',
       '../../src/main/providers/claude/remote-launch',
       // 2.1.3-beta.25 plan phase 2: a Codex tab on a stand-in Codex.
       // 2.1.3-beta.25 plan phase 3, fix round 1: Codex's composer rule.

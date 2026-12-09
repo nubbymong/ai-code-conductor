@@ -32,6 +32,9 @@ const { default: SessionStatusStrip } = await import('../../../src/renderer/comp
 
 let container: HTMLDivElement
 let root: Root
+/** The strip itself: the last child, after the tab toast's anchor of no
+ *  height (planning #553, components/TabToast.tsx). */
+const stripEl = () => container.lastElementChild as HTMLElement
 
 beforeEach(() => {
   ;(globalThis as any).window.electronAPI = { pty: { write: vi.fn() } }
@@ -53,7 +56,7 @@ afterEach(() => {
 describe('SessionStatusStrip surface tier (U1.2)', () => {
   it('uses --surface-raised, not --surface-chrome, for its background', () => {
     act(() => { root.render(createElement(SessionStatusStrip, { sessionId: 's1' })) })
-    const strip = container.firstChild as HTMLElement
+    const strip = stripEl()
     expect(strip.style.background).toContain('var(--surface-raised)')
     expect(strip.style.background).not.toContain('var(--surface-chrome)')
   })
@@ -114,7 +117,7 @@ describe('SessionStatusStrip account/model de-duplication (Bug 6)', () => {
     ]
 
     act(() => { root.render(createElement(SessionStatusStrip, { sessionId: 's1' })) })
-    const strip = container.firstChild as HTMLElement
+    const strip = stripEl()
 
     // The read-only telemetry account chip must NOT render (the switch pill covers it).
     expect(container.querySelector('[data-testid="account-chip"]')).toBeNull()
@@ -149,7 +152,7 @@ describe('SessionStatusStrip account far-left (owner UX, 2026-08-31)', () => {
       { id: 'p2', name: '', accountEmail: 'b@x.com', createdAt: 2 },
     ]
     act(() => { root.render(createElement(SessionStatusStrip, { sessionId: 's1' })) })
-    const strip = container.firstChild as HTMLElement
+    const strip = stripEl()
     const first = strip.firstElementChild as HTMLElement
     const switchBtn = container.querySelector('[title^="Switch account"]')
     expect(switchBtn).not.toBeNull()
@@ -162,7 +165,7 @@ describe('SessionStatusStrip account far-left (owner UX, 2026-08-31)', () => {
     settingsState.settings.statusLine = { font: 'sans', fontSize: 11, showAccount: true }
     profilesState.profiles = [{ id: 'p1', name: '', accountEmail: 'a@x.com', createdAt: 1 }] // <2 → not switchable
     act(() => { root.render(createElement(SessionStatusStrip, { sessionId: 's1' })) })
-    const strip = container.firstChild as HTMLElement
+    const strip = stripEl()
     expect((strip.firstElementChild as HTMLElement).getAttribute('data-testid')).toBe('account-chip')
     expect(container.querySelector('[title^="Switch account"]')).toBeNull()
   })
@@ -173,7 +176,7 @@ describe('SessionStatusStrip account far-left (owner UX, 2026-08-31)', () => {
     settingsState.settings.statusLineEnabled = false
     profilesState.profiles = [{ id: 'p1', name: '', accountEmail: 'a@x.com', createdAt: 1 }]
     act(() => { root.render(createElement(SessionStatusStrip, { sessionId: 's1' })) })
-    const strip = container.firstChild as HTMLElement
+    const strip = stripEl()
     expect((strip.firstElementChild as HTMLElement).getAttribute('data-testid')).toBe('account-chip')
   })
 })

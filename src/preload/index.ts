@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC, ptyDataChannel, ptyExitChannel, ptyPlanModeNoteChannel, ptyReplayAtHolderSizeChannel, ptyUsualPathNoteChannel } from '../shared/ipc-channels'
 import { REMOTE_USUAL_PATH_NOTE_MAX } from '../shared/remote-machines'
+import { readHelperUpdateNotice } from '../shared/helper-update'
 import { randomId } from '../shared/id'
 import { isIpcStreamEnd, IPC_STREAM_END_WAIT_MS } from '../shared/ipc-stream'
 import type { HookEvent, HooksGatewayStatus } from '../shared/hook-types'
@@ -475,6 +476,10 @@ export interface ElectronAPI {
     cancel: (profileId: string) => Promise<{ ok: true } | { ok: false; error: string }>
     signOut: (profileId: string) => Promise<{ ok: true } | { ok: false; error: string }>
     openArtifacts: (profileId: string) => Promise<{ ok: true } | { ok: false; error: string }>
+    /** Plan 2.1.3-beta.32 (L9.3): a link a sign-in tab's terminal shows. The
+     *  sign-in address opens in the account's own window; any other link in
+     *  the system browser. */
+    openSignInLink: (profileId: string, url: string) => Promise<{ ok: true; via: 'account' | 'system' } | { ok: false; error: string }>
     setAuthMethod: (args: { profileId: string; method: 'claudeai' | 'sso' | 'console' }) => Promise<{ ok: true } | { ok: false; error: string }>
     setAuthBrowser: (args: { profileId: string; browser: 'chrome' | 'edge' }) => Promise<{ ok: true } | { ok: false; error: string }>
     setSignInMode: (args: { profileId: string; mode: 'auto' | 'internal-pane' }) => Promise<{ ok: true } | { ok: false; error: string }>
@@ -712,7 +717,13 @@ export interface ElectronAPI {
     captureRectangle: (sessionId: string) => Promise<SnapPasteAnswer | { notCaptured: 'no-desktop' } | null>
     captureWindow: (sourceId: string, sessionId: string) => Promise<SnapPasteAnswer | null>
     listWindows: () => Promise<Array<{ id: string; name: string; thumbnail: string }>>
-    cleanup: (maxAgeDays: number) => Promise<number>
+  }
+  /** 2.1.3-beta.32 (plan D17, D18; planning #554): the pictures folder the app kept before this beta. */
+  pictures: {
+    /** Its count, size and oldest date. */
+    summary: () => Promise<import('../shared/pictures').PicturesSummaryAnswer>
+    /** Removes the app's own pictures in that folder, on the user's press only. */
+    clear: () => Promise<import('../shared/pictures').PicturesClearResult>
   }
   webview: {
     /** HEAD probe (CORS-bypass) — used by the activation poller. */
@@ -937,6 +948,9 @@ export interface ElectronAPI {
     get: () => Promise<import('../shared/service-health').DiagnosticsSnapshot>
     restart: (serviceId: string) => Promise<{ ok: boolean; reason?: string }>
     onUpdate: (callback: (snap: import('../shared/service-health').DiagnosticsSnapshot) => void) => () => void
+    /** 2.1.3-beta.32 (planning #552): the helpers' reports; `true` while the
+     *  Services overlay is open. `wait` false: the figures held now, at once. */
+    helpers: (watching?: boolean, wait?: boolean) => Promise<import('../shared/service-health').HelperHealthSnapshot>
   }
   /** The Machines page: This computer's session helper and the terminals it holds. */
   machines: {
@@ -944,6 +958,10 @@ export interface ElectronAPI {
     runSelfTest: () => Promise<import('../shared/machines').SelfTestResult>
     endSession: (id: string) => Promise<import('../shared/machines').MachineActionResult>
     reattach: (id: string) => Promise<import('../shared/machines').MachineActionResult>
+    /** 2.1.3-beta.32 (plan D55; planning #535): This computer's tools reading, by a call of its own. Only a
+     *  boolean crosses: `refresh` reads again; otherwise main answers from memory while its reading is under
+     *  60 seconds old. */
+    tools: (refresh?: boolean) => Promise<import('../shared/machines').ThisComputerToolsAnswer>
     /** 2.1.3-beta.17: Linux machines for remote sessions through the session helper. */
     remote: {
       state: () => Promise<import('../shared/remote-machines').RemoteMachinesState>
@@ -966,12 +984,22 @@ export interface ElectronAPI {
       onAccountsChanged: (cb: (m: import('../shared/host-accounts').HostMachineAccounts) => void) => () => void
       /** A helper tab's account notice: it started nothing for its account, or a sign-in tab ended. */
       onAccountNotice: (cb: (n: import('../shared/host-accounts').HostAccountNotice) => void) => () => void
+      /** 2.1.3-beta.32 (lane L15; planning #566): a tab's session helper update (Updating helper; done, so the tab starts again; failed). */
+      onHelperUpdate: (cb: (n: import('../shared/helper-update').HelperUpdateNotice) => void) => () => void
       /** Round 2 (R1): Adopt, the user's own choice: folders that read as another install's, for this computer's accounts, made this computer's again. */
       accountsAdopt: (req: import('../shared/host-accounts').HostAdoptRequest) => Promise<import('../shared/host-accounts').HostAdoptResult>
       /** 2.1.3-beta.26 (planning #487): a key passphrase or a password the session helper's ssh asks the user for. */
       onSignInAsk: (cb: (a: import('../shared/remote-sign-in').RemoteSignInAsk) => void) => () => void
       /** The user's answer to one question (null: Cancel); answered once. */
       signInAnswer: (a: import('../shared/remote-sign-in').RemoteSignInAnswer) => Promise<boolean>
+      /** 2.1.3-beta.32 (plan D38, D40; planning #551): Add by the machine itself, step one. A read-only look:
+       *  its system, its own name, or the machine already added; then Add takes the question's token. */
+      connect: (req: import('../shared/remote-machines').RemoteConnectRequest) => Promise<import('../shared/remote-machines').RemoteConnectAnswer>
+      /** 2.1.3-beta.32 (step L5.5): Browse for the Add panel's key file: the path picked, or null. The
+       *  app never opens or reads the file. */
+      pickKeyFile: () => Promise<string | null>
+      /** 2.1.3-beta.32 (plan D39): rename in place; '' returns to the host's own name. */
+      rename: (did: string, name: string) => Promise<import('../shared/remote-machines').RemoteActionResult>
     }
   }
   cli: {
@@ -1320,6 +1348,8 @@ const electronAPI: ElectronAPI = {
     cancel: (profileId) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_CANCEL, profileId),
     signOut: (profileId) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_SIGN_OUT, profileId),
     openArtifacts: (profileId) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_OPEN_ARTIFACTS, profileId),
+    // Only the two fields cross, whatever the caller adds.
+    openSignInLink: (profileId, url) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_OPEN_SIGN_IN_LINK, { profileId, url }),
     setAuthMethod: (args) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_SET_AUTH_METHOD, args),
     setAuthBrowser: (args) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_SET_AUTH_BROWSER, args),
     setSignInMode: (args) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_SET_SIGN_IN_MODE, args),
@@ -1474,7 +1504,10 @@ const electronAPI: ElectronAPI = {
     captureRectangle: (sessionId: string) => ipcRenderer.invoke(IPC.SCREENSHOT_CAPTURE_RECTANGLE, sessionId),
     captureWindow: (sourceId: string, sessionId: string) => ipcRenderer.invoke(IPC.SCREENSHOT_CAPTURE_WINDOW, sourceId, sessionId),
     listWindows: () => ipcRenderer.invoke(IPC.SCREENSHOT_LIST_WINDOWS),
-    cleanup: (maxAgeDays: number) => ipcRenderer.invoke(IPC.SCREENSHOT_CLEANUP, maxAgeDays)
+  },
+  pictures: {
+    summary: (): Promise<import('../shared/pictures').PicturesSummaryAnswer> => ipcRenderer.invoke(IPC.PICTURES_SUMMARY),
+    clear: (): Promise<import('../shared/pictures').PicturesClearResult> => ipcRenderer.invoke(IPC.PICTURES_CLEAR),
   },
   webview: {
     check: (url: string) => ipcRenderer.invoke(IPC.WEBVIEW_CHECK, url),
@@ -1569,7 +1602,11 @@ const electronAPI: ElectronAPI = {
     restart: (serviceId: string): Promise<{ ok: boolean; reason?: string }> =>
       ipcRenderer.invoke(IPC.SERVICE_RESTART, serviceId),
     onUpdate: (callback: (snap: import('../shared/service-health').DiagnosticsSnapshot) => void) =>
-      onChannel(IPC.SERVICE_HEALTH_UPDATE, callback)
+      onChannel(IPC.SERVICE_HEALTH_UPDATE, callback),
+    // 2.1.3-beta.32 (lane L17 step L17.2, planning #552): the helpers' reports;
+    // only `watching === true` crosses as true, and only `wait === false` as false.
+    helpers: (watching?: boolean, wait?: boolean): Promise<import('../shared/service-health').HelperHealthSnapshot> =>
+      ipcRenderer.invoke(IPC.HELPER_HEALTH_GET, watching === true, wait !== false),
   },
   machines: {
     status: (): Promise<import('../shared/machines').MachineStatus> =>
@@ -1580,6 +1617,8 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.invoke(IPC.MACHINES_END_SESSION, id),
     reattach: (id: string): Promise<import('../shared/machines').MachineActionResult> =>
       ipcRenderer.invoke(IPC.MACHINES_REATTACH, id),
+    tools: (refresh?: boolean): Promise<import('../shared/machines').ThisComputerToolsAnswer> =>
+      ipcRenderer.invoke(IPC.MACHINES_TOOLS, refresh === true),
     remote: {
       state: (): Promise<import('../shared/remote-machines').RemoteMachinesState> =>
         ipcRenderer.invoke(IPC.MACHINES_REMOTE_STATE),
@@ -1605,11 +1644,29 @@ const electronAPI: ElectronAPI = {
         ipcRenderer.invoke(IPC.MACHINES_REMOTE_ACCOUNT_SIGN_OUT, req),
       onAccountsChanged: (cb: (m: import('../shared/host-accounts').HostMachineAccounts) => void) => onChannel(IPC.MACHINES_REMOTE_ACCOUNTS_CHANGED, cb),
       onAccountNotice: (cb: (n: import('../shared/host-accounts').HostAccountNotice) => void) => onChannel(IPC.REMOTE_ACCOUNT_NOTICE, cb),
+      onHelperUpdate: (cb: (n: import('../shared/helper-update').HelperUpdateNotice) => void) => onChannel(IPC.REMOTE_HELPER_UPDATE, (n: unknown) => {
+        const read = readHelperUpdateNotice(n)
+        if (read) cb(read)
+      }),
       accountsAdopt: (req: import('../shared/host-accounts').HostAdoptRequest): Promise<import('../shared/host-accounts').HostAdoptResult> =>
         ipcRenderer.invoke(IPC.MACHINES_REMOTE_ACCOUNTS_ADOPT, req),
       onSignInAsk: (cb: (a: import('../shared/remote-sign-in').RemoteSignInAsk) => void) => onChannel(IPC.REMOTE_SIGN_IN_ASK, cb),
       signInAnswer: (a: import('../shared/remote-sign-in').RemoteSignInAnswer): Promise<boolean> =>
         ipcRenderer.invoke(IPC.REMOTE_SIGN_IN_ANSWER, a),
+      // Only the request's own fields cross, whatever the caller adds (plan A8, A9). Step L5.5: the Add
+      // panel's key file path, the password typed there and the config it was filled from, each only as a
+      // string; main checks each by its own rule.
+      connect: (req: import('../shared/remote-machines').RemoteConnectRequest): Promise<import('../shared/remote-machines').RemoteConnectAnswer> =>
+        ipcRenderer.invoke(IPC.MACHINES_REMOTE_CONNECT, {
+          host: req?.host, user: req?.user, port: req?.port, signIn: req?.signIn,
+          ...(typeof req?.keyFile === 'string' ? { keyFile: req.keyFile } : {}),
+          ...(typeof req?.password === 'string' ? { password: req.password } : {}),
+          ...(typeof req?.fromConfig === 'string' ? { fromConfig: req.fromConfig } : {}),
+        }),
+      // Step L5.5: Browse for a key file: the path picked, or null.
+      pickKeyFile: (): Promise<string | null> => ipcRenderer.invoke(IPC.MACHINES_REMOTE_PICK_KEY_FILE),
+      rename: (did: string, name: string): Promise<import('../shared/remote-machines').RemoteActionResult> =>
+        ipcRenderer.invoke(IPC.MACHINES_REMOTE_RENAME, did, name),
     },
   },
   cli: {

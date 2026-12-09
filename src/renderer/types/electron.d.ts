@@ -535,6 +535,10 @@ export interface ElectronAPI {
     cancel: (profileId: string) => Promise<{ ok: true } | { ok: false; error: string }>
     signOut: (profileId: string) => Promise<{ ok: true } | { ok: false; error: string }>
     openArtifacts: (profileId: string) => Promise<{ ok: true } | { ok: false; error: string }>
+    /** Plan 2.1.3-beta.32 (L9.3): a link a sign-in tab's terminal shows. The
+     *  sign-in address opens in the account's own window; any other link in
+     *  the system browser. */
+    openSignInLink: (profileId: string, url: string) => Promise<{ ok: true; via: 'account' | 'system' } | { ok: false; error: string }>
     setAuthMethod: (args: { profileId: string; method: 'claudeai' | 'sso' | 'console' }) => Promise<{ ok: true } | { ok: false; error: string }>
     setAuthBrowser: (args: { profileId: string; browser: 'chrome' | 'edge' }) => Promise<{ ok: true } | { ok: false; error: string }>
     setSignInMode: (args: { profileId: string; mode: 'auto' | 'internal-pane' }) => Promise<{ ok: true } | { ok: false; error: string }>
@@ -773,7 +777,13 @@ export interface ElectronAPI {
     captureRectangle: (sessionId: string) => Promise<SnapPasteAnswer | { notCaptured: 'no-desktop' } | null>
     captureWindow: (sourceId: string, sessionId: string) => Promise<SnapPasteAnswer | null>
     listWindows: () => Promise<Array<{ id: string; name: string; thumbnail: string }>>
-    cleanup: (maxAgeDays: number) => Promise<number>
+  }
+  /** 2.1.3-beta.32 (plan D17, D18; planning #554): the pictures folder the app kept before this beta. */
+  pictures: {
+    /** Its count, size and oldest date. */
+    summary: () => Promise<import('../../shared/pictures').PicturesSummaryAnswer>
+    /** Removes the app's own pictures in that folder, on the user's press only. */
+    clear: () => Promise<import('../../shared/pictures').PicturesClearResult>
   }
   webview: {
     check: (url: string) => Promise<{ reachable: boolean; status?: number }>
@@ -878,6 +888,9 @@ export interface ElectronAPI {
     get: () => Promise<import('../../shared/service-health').DiagnosticsSnapshot>
     restart: (serviceId: string) => Promise<{ ok: boolean; reason?: string }>
     onUpdate: (callback: (snap: import('../../shared/service-health').DiagnosticsSnapshot) => void) => () => void
+    /** 2.1.3-beta.32 (planning #552): the helpers' reports; `true` while the
+     *  Services overlay is open. `wait` false: the figures held now, at once. */
+    helpers: (watching?: boolean, wait?: boolean) => Promise<import('../../shared/service-health').HelperHealthSnapshot>
   }
   /** The Machines page: This computer's session helper and the terminals it holds. */
   machines: {
@@ -885,6 +898,10 @@ export interface ElectronAPI {
     runSelfTest: () => Promise<import('../../shared/machines').SelfTestResult>
     endSession: (id: string) => Promise<import('../../shared/machines').MachineActionResult>
     reattach: (id: string) => Promise<import('../../shared/machines').MachineActionResult>
+    /** 2.1.3-beta.32 (plan D55; planning #535): This computer's tools reading, by a call of its own. Only a
+     *  boolean crosses: `refresh` reads again; otherwise main answers from memory while its reading is under
+     *  60 seconds old. */
+    tools: (refresh?: boolean) => Promise<import('../../shared/machines').ThisComputerToolsAnswer>
     /** 2.1.3-beta.17: Linux machines for remote sessions through the session helper. */
     remote: {
       state: () => Promise<import('../../shared/remote-machines').RemoteMachinesState>
@@ -907,12 +924,22 @@ export interface ElectronAPI {
       onAccountsChanged: (cb: (m: import('../../shared/host-accounts').HostMachineAccounts) => void) => () => void
       /** A helper tab's account notice: it started nothing for its account, or a sign-in tab ended. */
       onAccountNotice: (cb: (n: import('../../shared/host-accounts').HostAccountNotice) => void) => () => void
+      /** 2.1.3-beta.32 (lane L15; planning #566): a tab's session helper update (Updating helper; done, so the tab starts again; failed). */
+      onHelperUpdate: (cb: (n: import('../../shared/helper-update').HelperUpdateNotice) => void) => () => void
       /** Round 2 (R1): Adopt, the user's own choice: folders that read as another install's, for this computer's accounts, made this computer's again. */
       accountsAdopt: (req: import('../../shared/host-accounts').HostAdoptRequest) => Promise<import('../../shared/host-accounts').HostAdoptResult>
       /** 2.1.3-beta.26 (planning #487): a key passphrase or a password the session helper's ssh asks the user for. */
       onSignInAsk: (cb: (a: import('../../shared/remote-sign-in').RemoteSignInAsk) => void) => () => void
       /** The user's answer to one question (null: Cancel); answered once. */
       signInAnswer: (a: import('../../shared/remote-sign-in').RemoteSignInAnswer) => Promise<boolean>
+      /** 2.1.3-beta.32 (plan D38, D40; planning #551): Add by the machine itself, step one. A read-only look:
+       *  its system, its own name, or the machine already added; then Add takes the question's token. */
+      connect: (req: import('../../shared/remote-machines').RemoteConnectRequest) => Promise<import('../../shared/remote-machines').RemoteConnectAnswer>
+      /** 2.1.3-beta.32 (step L5.5): Browse for the Add panel's key file: the path picked, or null. The
+       *  app never opens or reads the file. */
+      pickKeyFile: () => Promise<string | null>
+      /** 2.1.3-beta.32 (plan D39): rename in place; '' returns to the host's own name. */
+      rename: (did: string, name: string) => Promise<import('../../shared/remote-machines').RemoteActionResult>
     }
   }
   cli: {

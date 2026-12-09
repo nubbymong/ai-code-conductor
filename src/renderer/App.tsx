@@ -21,6 +21,7 @@ import { setupCanvasDecisionNoticeListener } from './stores/canvasDecisionNotice
 import { setupCanvasReviewListener } from './stores/canvasReviewStore'
 import { setupCanvasSnapshotHost } from './canvas/canvas-snapshot-host'
 import { setupClaudeMarkerHost } from './lib/claudePrompt'
+import './lib/windowMotion' // #555: marks the page hidden or unfocused, so styles.css stills its loops
 import { useLogsStore } from './stores/useLogsStore'
 import BottomBar from './components/BottomBar'
 import UsageDashboard from './components/UsageDashboard'
@@ -48,13 +49,14 @@ import SessionDialog from './components/SessionDialog'
 import GuidedTour from './components/GuidedTour'
 import FeatureGuidePage from './components/FeatureGuidePage'
 import { AccountsRoute } from './components/accounts/AccountsRoute'
+import { useMachineFocus } from './components/machines/useMachineFocus'
 import TipCard from './components/TipCard'
 import { useTipsStore, trackUsage, VIEW_FEATURE_IDS } from './stores/tipsStore'
 import ErrorBoundary from './components/ErrorBoundary'
-import CloseDialog from './components/CloseDialog'
+import KeepRunningDialog from './components/KeepRunningDialog'
 import SshCloseDialog from './components/SshCloseDialog'
 import SshEndNoticeDialog from './components/SshEndNoticeDialog'
-import SshReattachGoneNotice from './components/SshReattachGoneNotice'
+import ReattachGoneToast from './components/ReattachGoneToast'
 import { SwitchAccountTabHost } from './components/SwitchAccountChoice'
 import { useDetachedRemotesStore } from './stores/detachedRemotesStore'
 import { pingAllDetachedHosts } from './stores/hostReachability'
@@ -69,7 +71,6 @@ import { MultiSpawnStartupPage } from './components/MultiSpawnStartupPage'
 import { decideMultiSpawnIntro, markMultiSpawnIntroSeen } from './onboarding/multi-spawn-intro-gate'
 import { useCommandBarStore } from './stores/commandBarStore'
 import { useCommandStore } from './stores/commandStore'
-import { useMagicButtonStore } from './stores/magicButtonStore'
 import { useAppMetaStore } from './stores/appMetaStore'
 import { useConfigWriteLockStore } from './stores/configWriteLockStore'
 import { useSettingsStore } from './stores/settingsStore'
@@ -147,9 +148,14 @@ export default function App() {
     const featureId = VIEW_FEATURE_IDS[v]
     if (featureId) trackUsage(featureId)
   }
+  // A machine the Accounts page's Machines row asked the Machines page to
+  // show (null: This computer). Forgotten when that tab is closed, so a tab
+  // opened later opens on its default.
+  const machineFocus = useMachineFocus(() => setView('machines'))
   // Close a page tab. If it was the active tab, fall back to the last remaining
   // page tab, else the sessions view.
   const closePageTab = (v: ViewType) => {
+    if (v === 'machines') machineFocus.clear()
     setOpenPageTabs((prev) => prev.filter((x) => x !== v))
     setViewRaw((cur) => {
       if (cur !== v) return cur
@@ -821,11 +827,6 @@ export default function App() {
       useRegistryStore.getState().hydrate().catch((err) => console.warn('[registry] hydrate failed:', err))
       useSentinelStore.getState().hydrate().catch((err) => console.warn('[sentinel] hydrate failed:', err))
 
-      const magicSettings = useMagicButtonStore.getState().settings
-      if (magicSettings.autoDeleteDays != null && magicSettings.autoDeleteDays > 0) {
-        window.electronAPI.screenshot.cleanup(magicSettings.autoDeleteDays)
-      }
-
       // NOTE (v2): the legacy first-run auto-popups — the 800ms machine-name
       // prompt, and the 500ms What's-New / training-tour arm — are intentionally
       // GONE. The onboarding harness is their single replacement: it collects the
@@ -1059,14 +1060,14 @@ export default function App() {
     if (v === 'cloud-agents') return <CloudAgentsPage />
     if (v === 'tokenomics') return <TokenomicsPage />
     // The page stays mounted while another tab shows; `active` tells it to read again on its return.
-    if (v === 'machines') return <MachinesPage active={view === 'machines'} />
+    if (v === 'machines') return <MachinesPage active={view === 'machines'} focusMachine={machineFocus.focus} />
     if (v === 'vision') return <ConductorMcpPage />
     if (v === 'memory') return <MemoryPage
       onClose={() => setView('sessions')}
       onOpenSessionLogs={(sessionId) => { setPendingLogsSessionId(sessionId); setView('logs') }}
       onJumpToSession={(sessionId) => { useSessionStore.getState().setActiveSession(sessionId); setView('sessions') }}
     />
-    if (v === 'accounts') return <AccountsRoute onClose={() => setView('sessions')} onNavigateToSessions={() => setView('sessions')} onOpenTokenomics={() => setView('tokenomics')} />
+    if (v === 'accounts') return <AccountsRoute onClose={() => setView('sessions')} onNavigateToSessions={() => setView('sessions')} onOpenTokenomics={() => setView('tokenomics')} onOpenMachine={machineFocus.open} />
     if (v === 'help') return <FeatureGuidePage onNavigateToSessions={() => setView('sessions')} onStartTour={() => { setShowTrainingAll(true); setShowTraining(true) }} />
     return null
   }
@@ -1252,7 +1253,7 @@ export default function App() {
                           (the flag is not a structural field the shell re-renders
                           on). The PaneFade is `relative`, so it parks top-right of
                           the pane like the flow overlay. */}
-                      {session.sessionType === 'ssh' && <SshReattachGoneNotice sessionId={session.id} />}
+                      {session.sessionType === 'ssh' && <ReattachGoneToast sessionId={session.id} />}
                       <SwitchAccountTabHost sessionId={session.id} shown={tabShown} />
                     </PaneFade>
                     {hasPartner && (
@@ -1637,14 +1638,18 @@ export default function App() {
 
         <SshCloseDialog />
         {closeDialog && (
-          <CloseDialog
+          // 2.1.3-beta.32 (lane L15; planning #566, #532's dialog uplift):
+          // the approved mockup's Update and restart, and Close the app.
+          // Keep running saves the sessions (Save sessions before), Close
+          // all closes them (Close sessions before).
+          <KeepRunningDialog
             mode={closeDialog}
             // aicc_planning#514: the tabs as the store holds them now. The
             // shell's own list skips changes that are not structural, such as
             // an SSH tab's run state; the dialog reads them once, when it opens.
             tabs={useSessionStore.getState().sessions}
-            onSaveAndClose={handleSaveAndClose}
-            onCloseWithoutSaving={handleCloseWithoutSaving}
+            onKeepRunning={handleSaveAndClose}
+            onCloseAll={handleCloseWithoutSaving}
             onCancel={() => { setCloseDialog(null); window.electronAPI.window.cancelClose() }}
           />
         )}
@@ -1674,7 +1679,7 @@ export default function App() {
             exactly what it was; the dialogs above them are siblings, not
             inside it. */}
         <div className="contents" inert={appCovered} data-testid="app-behind">
-          <TitleBar sidebarOpen={sidebarOpen} onToggleSidebar={() => setSidebarOpen(!sidebarOpen)} />
+          <TitleBar sidebarOpen={sidebarOpen} onToggleSidebar={() => setSidebarOpen(!sidebarOpen)} onOpenMachine={machineFocus.open} />
           <div className="flex flex-1 overflow-hidden">
             <Sidebar currentView={view} onViewChange={setView} collapsed={!sidebarOpen} tourActive={showTraining || showTrainingAll} onShowFirstRun={() => setShowGuidedConfig(true)} onShowTip={() => setShowTipCard((v) => !v)} />
             <main className="flex-1 flex flex-col overflow-hidden titlebar-no-drag">

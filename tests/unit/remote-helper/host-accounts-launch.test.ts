@@ -35,6 +35,7 @@ import { IPC } from '../../../src/shared/ipc-channels'
 import type { HostAccountNotice } from '../../../src/shared/host-accounts'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
+import { _resetRemoteSignInDoneForTest, onRemoteSignInDone } from '../../../src/main/account-web/remote-sign-in-done'
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
@@ -87,6 +88,9 @@ let untold: Set<string>
 let untoldExit = 1
 /** Final review round 3 (F3-1): Remove's list stops after this many folders (null: it does not). */
 let stopListAfter: number | null
+/** Plan 2.1.3-beta.32 L9: the accounts whose sign-in here ended signed in
+ *  (remote-sign-in-done.ts: their sign-in window closes). */
+let signInDone: string[]
 const INSTALL = 'f'.repeat(32)
 const OTHER_INSTALL = 'e'.repeat(32)
 /** The owner of a folder with the marker of the builds before the install id was in it. */
@@ -223,9 +227,13 @@ beforeEach(() => {
   sent = []
   logs = []
   switchOn = true
+  signInDone = []
+  _resetRemoteSignInDoneForTest()
+  onRemoteSignInDone((id) => { signInDone.push(id) })
   plugIn()
 })
 afterEach(() => {
+  _resetRemoteSignInDoneForTest()
   setRemoteHelperDeps(null)
   if (store) rmSync(store, { recursive: true, force: true })
   store = ''
@@ -338,9 +346,162 @@ describe('a sign-in tab (3.1.4)', () => {
     folders.set('profile-personal', signedIn('someone@example.org'))
     holder.exitChild(0)
     await until(() => notices().length === 1)
-    expect(notices()[0]).toEqual({ kind: 'sign-in-ended', sessionId: id, did: MACHINE.did, profileId: 'profile-personal', state: 'someone-else', identity: 'someone@example.org' })
+    expect(notices()[0]).toEqual({ kind: 'sign-in-ended', sessionId: id, did: MACHINE.did, profileId: 'profile-personal', state: 'someone-else', identity: 'someone@example.org', exitCode: 0 })
+    // 0, but as another account: the account's sign-in window stays.
+    expect(signInDone).toEqual([])
     expect(ssh.scripts().slice(-1)).toEqual(['accounts'])
     forgetRemoteHelperTab(id)
+    // The tab stayed (another account: it is reused), until it was closed: now it goes.
+    expect(signInDone).toEqual(['profile-personal'])
+  })
+
+  // Plan 2.1.3-beta.32 (D49): the notice carries the code the sign-in
+  // program ended with, so the renderer closes the tab only on 0 with the
+  // account read signed in. -1: the link to its holder was lost.
+  // A connection that drops a fourth time inside a minute is given up on
+  // (helper-pty.ts REATTACH_TRIES): its terminal ends with LOST_EXIT_CODE.
+  const loseLink = async (h: FakeHolder) => {
+    for (let i = 0; i < 3; i++) {
+      h.fallBehind()
+      await until(() => h.attaches === i + 2)
+    }
+    h.fallBehind()
+  }
+  for (const [what, code, end] of [
+    ['ended by itself with 0', 0, (h: FakeHolder) => h.exitChild(0)],
+    ['ended by itself with 3', 3, (h: FakeHolder) => h.exitChild(3)],
+    ['whose link to it is lost (-1)', -1, loseLink],
+  ] as Array<[string, number, (h: FakeHolder) => void | Promise<void>]>) {
+    it(`${what}: the sign-in-ended notice carries exit code ${code}`, async () => {
+      const id = `signin-code-${code}`
+      start(id, { profileId: 'profile-personal', remoteAccountSignIn: true })
+      await until(() => launchOf() !== null)
+      try {
+        await end(holder)
+        await until(() => notices().some((x) => x.kind === 'sign-in-ended' && x.sessionId === id))
+        const n = notices().find((x) => x.kind === 'sign-in-ended' && x.sessionId === id)
+        expect(n).toEqual({ kind: 'sign-in-ended', sessionId: id, did: MACHINE.did, profileId: 'profile-personal', state: 'signed-in-here', exitCode: code })
+        expect(logs.some((l) => l.includes(`${id}: after the sign-in of profile-personal on rocky.lan (exit ${code}), it reads signed-in-here`))).toBe(true)
+        // Only 0 with the account signed in closes the account's sign-in window.
+        expect(signInDone).toEqual(code === 0 ? ['profile-personal'] : [])
+      } finally {
+        forgetRemoteHelperTab(id)
+      }
+    })
+  }
+
+  // Plan 2.1.3-beta.32, the L9 recheck's NIT 2: the account's sign-in window
+  // closed only when the sign-in ended 0 with the account signed in. A tab
+  // closed before that, or a kept one ("Not signed in", "Not read") closed
+  // later, left the window on the authorize or code page for a CLI that is
+  // gone. A close (the renderer's kill, then main's forgetRemoteHelperTab,
+  // not a Restart's) now closes it too, unless another sign-in tab of the
+  // account is still there; a Restart keeps it for the tab's next start.
+  // The tab is killed, then forgotten, as the renderer's kill reaches main
+  // (pty-handlers.ts: killPty, then forgetRemoteHelperTab). The kill ends the
+  // sign-in program, whose own end then reads the machine: each account's
+  // folder is empty here, so that read says "not signed in" and its end
+  // closes no window itself: a window closed below is the close's own.
+  const closed = async (id: string, pty: IPty): Promise<void> => {
+    pty.kill()
+    forgetRemoteHelperTab(id)
+    await until(() => notices().some((x) => x.kind === 'sign-in-ended' && x.sessionId === id))
+  }
+  describe('closing a sign-in tab closes the account\'s sign-in window (the L9 recheck\'s NIT 2)', () => {
+    // Tabs a test opened and has not closed: a failed assertion must not leave
+    // one live for the tests after it.
+    const live = new Map<string, IPty>()
+    const open = (id: string, extra: Record<string, unknown> = {}): IPty => {
+      const pty = start(id, extra)
+      live.set(id, pty)
+      return pty
+    }
+    afterEach(() => {
+      for (const [id, pty] of live) {
+        try { pty.kill() } catch { /* already ended */ }
+        forgetRemoteHelperTab(id)
+      }
+      live.clear()
+    })
+    it('a tab closed mid-sign-in: the window goes with it', async () => {
+      folders.delete('profile-personal')
+      const id = 'signin-close-live'
+      const pty = open(id, { profileId: 'profile-personal', remoteAccountSignIn: true })
+      await until(() => launchOf() !== null)
+      expect(signInDone).toEqual([])
+      await closed(id, pty)
+      expect(signInDone).toEqual(['profile-personal'])
+    })
+
+    it('a kept tab that ended without the account signed in: the window stays while it stays, and goes when it is closed', async () => {
+      folders.delete('profile-personal')
+      const id = 'signin-close-kept'
+      open(id, { profileId: 'profile-personal', remoteAccountSignIn: true })
+      await until(() => launchOf() !== null)
+      holder.exitChild(130)
+      await until(() => notices().some((x) => x.kind === 'sign-in-ended' && x.sessionId === id))
+      expect(notices().find((x) => x.sessionId === id)).toMatchObject({ state: 'not-signed-in', exitCode: 130 })
+      expect(signInDone).toEqual([])
+      forgetRemoteHelperTab(id)
+      expect(signInDone).toEqual(['profile-personal'])
+    })
+
+    it('a Restart is no close: the window stays through it, and goes when the tab started again is closed', async () => {
+      folders.delete('profile-personal')
+      const id = 'signin-close-restart'
+      const first = open(id, { profileId: 'profile-personal', remoteAccountSignIn: true })
+      await until(() => launchOf() !== null)
+      first.kill()
+      forgetRemoteHelperTab(id, true)
+      live.delete(id)
+      await until(() => notices().some((x) => x.kind === 'sign-in-ended' && x.sessionId === id))
+      expect(signInDone).toEqual([])
+      const again = open(id, { profileId: 'profile-personal', remoteAccountSignIn: true })
+      await until(() => launchOf() !== null)
+      expect(signInDone).toEqual([])
+      again.kill()
+      forgetRemoteHelperTab(id)
+      expect(signInDone).toEqual(['profile-personal'])
+      await until(() => notices().filter((x) => x.kind === 'sign-in-ended' && x.sessionId === id).length === 2)
+    })
+
+    it('two sign-in tabs of one account: the window stays until the last is closed', async () => {
+      folders.delete('profile-personal')
+      const a = 'signin-close-two-a'
+      const b = 'signin-close-two-b'
+      const ptyA = open(a, { profileId: 'profile-personal', remoteAccountSignIn: true })
+      await until(() => launchOf() !== null)
+      const ptyB = open(b, { profileId: 'profile-personal', remoteAccountSignIn: true })
+      await until(() => launchOf() !== null)
+      await closed(a, ptyA)
+      expect(signInDone).toEqual([])
+      await closed(b, ptyB)
+      expect(signInDone).toEqual(['profile-personal'])
+    })
+
+    it('another account\'s sign-in tab closed names only its own account', async () => {
+      folders.delete('profile-personal')
+      folders.delete('profile-side')
+      const a = 'signin-close-own-a'
+      const b = 'signin-close-own-b'
+      const ptyA = open(a, { profileId: 'profile-personal', remoteAccountSignIn: true })
+      await until(() => launchOf() !== null)
+      const ptyB = open(b, { profileId: 'profile-side', remoteAccountSignIn: true })
+      await until(() => launchOf() !== null)
+      await closed(a, ptyA)
+      expect(signInDone).toEqual(['profile-personal'])
+      await closed(b, ptyB)
+      expect(signInDone).toEqual(['profile-personal', 'profile-side'])
+    })
+
+    it('a tab that is no sign-in tab names no window when it is closed', async () => {
+      const id = 'plain-tab-close'
+      const pty = open(id, { profileId: 'profile-personal' })
+      await until(() => launchOf() !== null)
+      pty.kill()
+      forgetRemoteHelperTab(id)
+      expect(signInDone).toEqual([])
+    })
   })
 
   // planning #489's review (MAJOR): on a machine whose logind ends a login's
@@ -432,6 +593,85 @@ describe('a sign-in tab (3.1.4)', () => {
     expect(remoteHelperPty(win, 'signin-nodeps', { ssh: SSH_TAB, profileId: 'profile-personal', remoteAccountSignIn: true }, 80, 24)).not.toBeNull()
     expect(ssh.scripts()).toEqual([])
     off.kill()
+  })
+})
+
+// Plan 2.1.3-beta.32, D49 end to end (the fixer round's NIT 8): main's own
+// sign-in-ended notice, as signInPty sends it after its read, handed to the
+// renderer's notice handler (what the preload passes on unchanged), closes
+// the sign-in tab, or keeps it with its one reason line. The tab's view is
+// stood in for by its record: ptyExited, as the view sets it at main's exit.
+describe('a sign-in tab, main\'s notice through the renderer\'s handler (D49 end to end)', () => {
+  type Renderer = {
+    useSessionStore: typeof import('../../../src/renderer/stores/sessionStore').useSessionStore
+    handleHostAccountNotice: typeof import('../../../src/renderer/stores/hostAccountsStore').handleHostAccountNotice
+    listenForSpawnEnd: typeof import('../../../src/renderer/utils/spawnEndNotice').listenForSpawnEnd
+  }
+  const g = globalThis as { window?: unknown }
+  let hadWindow = false
+  let priorWindow: unknown
+  let killed: string[]
+  async function renderer(): Promise<Renderer> {
+    const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+    const { handleHostAccountNotice } = await import('../../../src/renderer/stores/hostAccountsStore')
+    const { listenForSpawnEnd } = await import('../../../src/renderer/utils/spawnEndNotice')
+    return { useSessionStore, handleHostAccountNotice, listenForSpawnEnd }
+  }
+  beforeEach(() => {
+    hadWindow = 'window' in g
+    priorWindow = g.window
+    killed = []
+    g.window = { electronAPI: { pty: { kill: (id: string) => { killed.push(id) } } } }
+  })
+  afterEach(() => {
+    if (hadWindow) g.window = priorWindow
+    else delete g.window
+  })
+  /** The renderer's own record of the sign-in tab openHostSignInTab makes, its run ended. */
+  const signInTabRecord = (id: string) => ({
+    id, label: 'Sign in on Rocky: Personal', workingDirectory: '', model: '', color: '#89B4FA', status: 'idle', createdAt: 1,
+    sessionType: 'ssh', shellOnly: true, transient: true, provider: 'claude', profileId: 'profile-personal', remoteAccountSignIn: true,
+    sshConfig: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }, ptyExited: true,
+  })
+
+  it('0, and the machine then reads the account signed in: the tab closes', async () => {
+    const r = await renderer()
+    folders.delete('profile-personal')
+    const id = 'signin-joined-0'
+    start(id, { profileId: 'profile-personal', remoteAccountSignIn: true })
+    await until(() => launchOf() !== null)
+    folders.set('profile-personal', signedIn('personal@example.com'))
+    holder.exitChild(0)
+    await until(() => notices().some((x) => x.kind === 'sign-in-ended' && x.sessionId === id))
+    const n = notices().find((x) => x.kind === 'sign-in-ended' && x.sessionId === id) as HostAccountNotice
+    r.useSessionStore.setState({ sessions: [signInTabRecord(id) as never] })
+    r.handleHostAccountNotice(n)
+    expect(r.useSessionStore.getState().sessions.some((s) => s.id === id)).toBe(false)
+    expect(killed).toContain(id)
+    forgetRemoteHelperTab(id)
+  })
+
+  it('130 (Ctrl+C), the account not signed in there: the tab stays, with "Not signed in"', async () => {
+    const r = await renderer()
+    folders.delete('profile-personal')
+    const id = 'signin-joined-130'
+    start(id, { profileId: 'profile-personal', remoteAccountSignIn: true })
+    await until(() => launchOf() !== null)
+    holder.exitChild(130)
+    await until(() => notices().some((x) => x.kind === 'sign-in-ended' && x.sessionId === id))
+    const n = notices().find((x) => x.kind === 'sign-in-ended' && x.sessionId === id) as HostAccountNotice
+    r.useSessionStore.setState({ sessions: [signInTabRecord(id) as never] })
+    const lines: Array<string | null> = []
+    const stop = r.listenForSpawnEnd(id, (l) => { lines.push(l) })
+    try {
+      r.handleHostAccountNotice(n)
+      expect(r.useSessionStore.getState().sessions.some((s) => s.id === id)).toBe(true)
+      expect(lines).toEqual(['\x1b[90m[Not signed in]\x1b[0m'])
+      expect(killed).toEqual([])
+    } finally {
+      stop()
+      forgetRemoteHelperTab(id)
+    }
   })
 })
 

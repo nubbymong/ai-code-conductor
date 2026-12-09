@@ -18,6 +18,7 @@ pub mod consoles;
 pub mod detach;
 pub mod field;
 pub mod frame;
+pub mod health;
 pub mod hello;
 pub mod holder;
 pub mod hook;
@@ -41,6 +42,7 @@ pub mod store;
 pub mod sudo;
 #[cfg(test)]
 mod test_folder;
+pub mod tools;
 pub mod transport;
 #[cfg(unix)]
 mod umask;

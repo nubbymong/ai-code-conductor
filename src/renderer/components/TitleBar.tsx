@@ -9,10 +9,15 @@ import SentinelDot from './sentinel/SentinelDot'
 import { WindowControls } from './WindowControls'
 import { PrereleaseChip } from './PrereleaseChip'
 import { usesClaude, usesCodex } from '../onboarding/provider-choice'
+import { CardGlyph } from './sidebar/Badges'
 
 interface Props {
   sidebarOpen: boolean
   onToggleSidebar: () => void
+  /** Shows a machine on the Machines page (its device id; null: This
+   *  computer), for the Services overlay's Open machine. Absent: the overlay
+   *  draws no Open machine. */
+  onOpenMachine?: (did: string | null) => void
 }
 
 interface ComponentStatus {
@@ -58,12 +63,13 @@ const STATUS_COLORS: Record<string, string> = {
   major_outage: 'bg-red',
 }
 
-const STATUS_TEXT_COLORS: Record<string, string> = {
-  operational: 'text-green',
-  under_maintenance: 'text-blue',
-  degraded_performance: 'text-yellow',
-  partial_outage: 'text-peach',
-  major_outage: 'text-red',
+/** planning #567 (mockup v7): a part that is not operational is tinted in
+ *  its tone and says its word in it (styles.css .cap-part[data-tone]). */
+const STATUS_TONES: Record<string, string> = {
+  under_maintenance: 'info',
+  degraded_performance: 'warn',
+  partial_outage: 'partial',
+  major_outage: 'down',
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -105,46 +111,37 @@ function formatRelative(iso: string): string {
 }
 
 interface StatusPillProps {
+  /** The part's name in its tooltip and test id ("Code", "Claude.ai"). */
   label: string
+  /** What the part says, when it is not its name: the logo beside it says
+   *  whose it is (the Codex CLI's part says "CLI"). */
+  word?: string
   status: string | undefined
-  highlight?: boolean
 }
 
-function StatusPill({ label, status, highlight }: StatusPillProps) {
-  if (!status) {
-    return (
-      <div
-        className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-surface0/60 bg-surface0/40"
-        title={`${label}: status unknown`}
-        data-testid={`status-pill-${label}`}
-      >
-        <div className="w-1.5 h-1.5 rounded-full bg-overlay0" />
-        <span className="text-[10px] text-overlay0 font-medium leading-none">{label}</span>
-      </div>
-    )
-  }
-  const dot = STATUS_COLORS[status] || 'bg-overlay0'
-  const txt = status === 'operational' ? 'text-overlay1' : (STATUS_TEXT_COLORS[status] || 'text-text')
+/**
+ * One part of a provider's cap (planning #567, the approved sidebar mockup
+ * v7's title bar): a dot in its status's colour and its word. While it is
+ * not operational it is tinted in its tone and says how (styles.css .cap).
+ */
+function StatusPill({ label, word = label, status }: StatusPillProps) {
+  const dot = status ? STATUS_COLORS[status] || 'bg-overlay0' : 'bg-overlay0'
+  const say = status ? STATUS_LONG_LABELS[status] || status : 'status unknown'
   return (
-    <div
-      className={`flex items-center gap-1 px-1.5 py-0.5 rounded border ${
-        highlight && status !== 'operational'
-          ? 'border-current bg-surface0/70'
-          : 'border-surface0/60 bg-surface0/40'
-      }`}
-      title={`${label}: ${STATUS_LONG_LABELS[status] || status}`}
+    <span
+      className="cap-part"
+      data-tone={status ? STATUS_TONES[status] : undefined}
+      title={`${label}: ${say}`}
       data-testid={`status-pill-${label}`}
     >
-      <div className={`w-1.5 h-1.5 rounded-full ${dot}`} />
-      <span className={`text-[10px] font-medium leading-none ${txt}`}>{label}</span>
-      {status !== 'operational' && (
-        <span className={`text-[10px] font-semibold leading-none ${txt}`}>{STATUS_LABELS[status] || status}</span>
-      )}
-    </div>
+      <span className={`cap-dot ${dot}`} />
+      <span>{word}</span>
+      {status && status !== 'operational' && <span className="cap-word">{STATUS_LABELS[status] || status}</span>}
+    </span>
   )
 }
 
-export default function TitleBar({ sidebarOpen, onToggleSidebar }: Props) {
+export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }: Props) {
   const isDev = useIsDev()
   const [serviceStatus, setServiceStatus] = useState<ServiceStatusPayload | null>(null)
   // panelOpen drives the open/closed visual state; panelMounted keeps the panel in
@@ -187,7 +184,6 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar }: Props) {
   const claudeShown = [serviceStatus?.claudeCode, serviceStatus?.claudeAi, serviceStatus?.api]
   const codexShown = [serviceStatus?.codexCli, serviceStatus?.codexApi]
   const worst = worstOf([...(claudeReadAt ? claudeShown : []), ...(codexReadAt ? codexShown : [])].map((c) => c?.status))
-  const isHealthy = worst === 'operational'
   const gradientColor = STATUS_GRADIENT_COLORS[worst]
   const apiStatus = serviceStatus?.api?.status
   const codexApiStatus = serviceStatus?.codexApi?.status
@@ -254,55 +250,40 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar }: Props) {
         <PrereleaseChip className="ml-2" />
       </div>
 
-      {/* One uniform gap between every status chip (Services, Code, Claude.ai,
-          API, Codex, Sentinel, theme): the container gap is the ONLY spacing — no
+      {/* One uniform gap between every cap (Services, Claude Code, Codex,
+          Sentinel, theme): the container gap is the ONLY spacing — no
           per-chip margins, which produced alternating 4px/12px gaps. */}
-      <div className="titlebar-no-drag flex items-center gap-1.5">
+      <div className="titlebar-no-drag flex items-center gap-2">
         {/* Conductor services health pill + anchored diagnostics console (D1b) */}
         <div className="relative">
           <ConductorHealthPill open={panelOpen} onOpen={() => (panelOpen ? closePanel() : openPanel())} />
-          {panelMounted && <ConductorServicesPanel open={panelOpen} onClose={closePanel} />}
+          {panelMounted && <ConductorServicesPanel open={panelOpen} onClose={closePanel} onOpenMachine={onOpenMachine} />}
         </div>
-        {/* Claude service status, while Claude Code is on: two pills (Claude Code + Claude.ai) with API in tooltip */}
+        {/* Claude service status, while Claude Code is on: one cap, its
+            logo and two parts (Claude Code + Claude.ai), with the API in the
+            tooltip and as a part of its own only when it is not operational. */}
         {claudeReadAt && (
-          <div
-            className="flex items-center gap-1.5"
-            title={claudeTooltip}
-            data-testid="status-group-claude"
-          >
-            <StatusPill
-              label="Code"
-              status={serviceStatus?.claudeCode?.status}
-              highlight={!isHealthy}
-            />
-            <StatusPill
-              label="Claude.ai"
-              status={serviceStatus?.claudeAi?.status}
-              highlight={!isHealthy}
-            />
-            {apiStatus && apiStatus !== 'operational' && (
-              <StatusPill label="API" status={apiStatus} highlight />
-            )}
-          </div>
+          <span className="cap" title={claudeTooltip} data-testid="status-group-claude">
+            {/* Its logo, in the harness colour (styles.css [data-harness]). */}
+            <span className="cap-logo" data-harness="claude" role="img" aria-label="Claude Code" title="Claude Code">
+              <CardGlyph name="h-claude" />
+            </span>
+            <StatusPill label="Code" status={serviceStatus?.claudeCode?.status} />
+            <StatusPill label="Claude.ai" status={serviceStatus?.claudeAi?.status} />
+            {apiStatus && apiStatus !== 'operational' && <StatusPill label="API" status={apiStatus} />}
+          </span>
         )}
         {/* Codex service status from OpenAI's page, while Codex is on: one
             pill (the Codex CLI), with the Codex API in the tooltip and as its
             own pill only when it is not operational, as Claude's API is. */}
         {codexReadAt && (
-          <div
-            className="flex items-center gap-1.5"
-            title={codexTooltip}
-            data-testid="status-group-codex"
-          >
-            <StatusPill
-              label="Codex"
-              status={serviceStatus?.codexCli?.status}
-              highlight={!isHealthy}
-            />
-            {codexApiStatus && codexApiStatus !== 'operational' && (
-              <StatusPill label="Codex API" status={codexApiStatus} highlight />
-            )}
-          </div>
+          <span className="cap" title={codexTooltip} data-testid="status-group-codex">
+            <span className="cap-logo" data-harness="codex" role="img" aria-label="Codex" title="Codex">
+              <CardGlyph name="h-codex" />
+            </span>
+            <StatusPill label="Codex" word="CLI" status={serviceStatus?.codexCli?.status} />
+            {codexApiStatus && codexApiStatus !== 'operational' && <StatusPill label="Codex API" word="API" status={codexApiStatus} />}
+          </span>
         )}
         <SentinelDot />
         <ThemeToggle />

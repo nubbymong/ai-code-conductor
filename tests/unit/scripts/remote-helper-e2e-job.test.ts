@@ -1961,6 +1961,38 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     expect(file).toContain('const MUTANTS: ReadonlySet<string> = new Set<string>([])')
   })
 
+  // Run 48195568386 (windows-arm64, lane L17b's fix round) failed in the set-up, at the system's ssh-keyscan:
+  // "choose_kex: unsupported KEX method sntrup761x25519-sha512@openssh.com". Its sshd was the pinned download that
+  // replaced a capability install that did not finish, and it had answered on both ports a moment before (the
+  // set-up's own F1-service line). That is no race, so no wait or retry mends it: the host key is read from the key
+  // file the config names, once sshd answers on both ports, and written as a scan writes it.
+  it('puts the host key in known_hosts from sshd\'s own key file once it answers on both ports: no ssh-keyscan on Windows, whose system client can be older than the sshd put in (run 48195568386)', () => {
+    const setup = read('tests/live/windows-host-setup.ps1')
+    // The wait for sshd: each port tried 40 times, half a second apart, and a line naming what did not answer.
+    const wait = setup.indexOf('function Test-Port([int] $Port) {')
+    expect(wait).toBeGreaterThan(0)
+    expect(setup.slice(wait, wait + 400)).toContain('for ($i = 0; $i -lt 40; $i++) {')
+    expect(setup.slice(wait, wait + 400)).toContain('Start-Sleep -Milliseconds 500')
+    const answered = setup.indexOf("if (-not ($listening.port22 -and $listening.port2223)) { throw ('sshd does not answer: ' + (ConvertTo-Json -Compress $listening)) }")
+    expect(answered).toBeGreaterThan(wait)
+    // The key is read after it, from the file the config's HostKey names, tried 20 times at most, and a line when none reads.
+    const keyFile = setup.indexOf("$hostKeyFile = Join-Path $SshData 'ssh_host_ed25519_key.pub'")
+    expect(keyFile).toBeGreaterThan(answered)
+    expect(setup).toContain("'HostKey __PROGRAMDATA__/ssh/ssh_host_ed25519_key',")
+    expect(setup).toContain('for ($i = 0; $i -lt 20 -and -not $hostKey; $i++) {')
+    expect(setup).toContain("if (-not $hostKey) { throw ('no ssh-ed25519 host key in ' + $hostKeyFile + ' with sshd answering on both ports') }")
+    // Both ports get the line a scan writes: the bare address for 22, [address]:port for the other.
+    expect(setup).toContain("$address = if ($port -eq 22) { '127.0.0.1' } else { '[127.0.0.1]:' + $port }")
+    expect(setup).toContain('[IO.File]::AppendAllText($known, ($address + \' \' + $hostKey + "`n"), $Utf8)')
+    // No scan program runs in the script, and no Windows step of ci.yml runs one: the two set-up steps run this script and nothing else.
+    expect(setup).not.toMatch(/\$SshKeyscan|ssh-keyscan\.exe|Invoke-\w+[^\n]*keyscan/i)
+    const windowsSteps = Object.values(ci.jobs).flatMap((j) => j.steps).filter((s) => s.shell === 'powershell' || s.shell === 'pwsh')
+    expect(windowsSteps.filter((s) => /ssh-keyscan/i.test(String(s.run ?? '')))).toEqual([])
+    const setups = Object.values(ci.jobs).flatMap((j) => j.steps).filter((s) => /windows-host-setup\.ps1/.test(String(s.run ?? '')))
+    expect(setups.map((s) => String(s.name))).toEqual(['Set up the localhost sshd, the throwaway accounts and the Restricted policy', 'Set up the localhost sshd, the throwaway accounts and the Restricted policy'])
+    for (const s of setups) expect(String(s.run).trim()).toMatch(/^& \.\\tests\\live\\windows-host-setup\.ps1 -Out \$env:[A-Z_]+ -Leg \$env:[A-Z_]+$/)
+  })
+
   // Lane L7 part 2f (the owner's rule of 6 Dec 2026: any legal Windows
   // account name and folder works end to end, Sean O'Brien's included): the
   // set-up makes an account named with a space and an apostrophe, and one
@@ -1991,7 +2023,8 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     expect(file).toContain("const nameRefusedOnCommandLine = (a: Account): boolean => sshUserProblem(a.user, null) !== null")
     const t1b = file.slice(file.indexOf("it('1b. "), file.indexOf("it('2. the Windows host tools"))
     expect(t1b).toContain("expect(String(g.stderr ?? '')).toContain('remote username contains invalid characters')")
-    expect(t1b).toContain('expect(q).toEqual({ ok: false, message: `It cannot be added: ${USER_SSH_REFUSED}.` })')
+    // 2.1.3-beta.32 (plan D57): with its code, and the ssh's refusal as its bounded data.
+    expect(t1b).toContain("expect(q).toEqual({ ok: false, message: `It cannot be added: ${USER_SSH_REFUSED}.`, messageCode: 'target-refused', messageData: reasonDataText(USER_SSH_REFUSED) })")
     expect(t1b).toContain('const r = onHostByConfig(a, TOOLS.hostFacts)')
     expect(t1b).toContain('expect(r.status, r.err).toBe(0)')
     expect(file).toContain("if (parity) await parityOn(r)")
@@ -2658,8 +2691,9 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     const passwordId = /const PASSWORD = \{ id: '([^']+)'/.exec(spec)?.[1]
     expect(passwordId).toBeDefined()
     expect(isAllowedCredentialKey(passwordId)).toBe(true)
-    // The Add list judged on a read made after the save: the page left and opened again, and Add waits for its new read (sixth dispatch).
-    expect(spec).toContain("const addable = await expect.poll(() => option.getAttribute('disabled'), { timeout: 20_000 }).toBeNull().then(() => true, () => false)")
+    // The saved configs judged on a read made after the save: the page left and opened again, and Add waits for its new read (sixth
+    // dispatch). Since 2.1.3-beta.32 (lane L6) Add is the Add panel: it waits for Fill from config to offer the saved config.
+    expect(spec).toContain("  }, { message: `${what}: Fill from config does not offer the saved config`, timeout: 20_000 }).toBe(1)")
     const pwCase = spec.slice(spec.indexOf('const saved = await page.evaluate('))
     expect(pwCase.indexOf("await openPage(page, 'insights')")).toBeGreaterThan(0)
     expect(pwCase.indexOf("await openPage(page, 'insights')")).toBeLessThan(pwCase.indexOf('await addMachine(page, PASSWORD.id, '))
@@ -2701,7 +2735,7 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     expect(spec).toContain("fs.writeFileSync(path.join(OUT, 'app-machine-readings.json'), leaked ? '{\"leaked\":true}' : text)")
     expect(spec).toContain("if (leaked) throw new Error('the password was found in a main-process line or a reading')")
     // Through the app's own doors: the Machines page, the sidebar's Launch, the tab's close, the quit's Save sessions, the Resume prompt, the saved password's IPC.
-    for (const door of ['[data-testid="remote-add"]', "getByRole('button', { name: 'Install', exact: true })", '[data-testid="ssh-close-end"]', '[data-testid="close-dialog-save"]', '/Resume previous sessions/i', 'electronAPI.credentials.save(']) expect(spec, door).toContain(door)
+    for (const door of ['[data-testid="remote-add"]', '[data-testid="remote-consent-install"]', '[data-testid="ssh-close-end"]', '[data-testid="close-dialog-save"]', '/Resume previous sessions/i', 'electronAPI.credentials.save(']) expect(spec, door).toContain(door)
   })
 
   // Lane L7 part 2e's fix round (the review's MINOR 1): E7 passes when something is ABSENT (no

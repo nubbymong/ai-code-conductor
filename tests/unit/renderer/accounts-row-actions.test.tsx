@@ -24,6 +24,8 @@ import type { AccountsPageActions, AccountKey } from '../../../src/renderer/comp
 import type { AccountsPageSource } from '../../../src/renderer/components/accounts/useAccountsPageData'
 import type { AccountView, AccountsSnapshot, IdentityView } from '../../../src/shared/providers'
 import { ownerSeed, pid, rid, registryKey, PROFILES, REGISTRY } from './fixtures/accounts-page-seeds'
+import { sentencesIn } from './no-sentence-harness'
+import { ACCOUNT_VIEWS_MAX } from '../../../src/shared/account-views'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -157,7 +159,7 @@ describe('a profile\'s actions', () => {
     expect(await A().rename(profile('res3arch'), 'Work')).toBe('That name is taken.')
     // One with no reason says it did not work (AccountsPanel's editor did).
     api.accountProfiles.rename.mockResolvedValueOnce({ ok: false })
-    expect(await A().rename(profile('res3arch'), 'Work')).toBe('That did not work.')
+    expect(await A().rename(profile('res3arch'), 'Work')).toBe('Did not work')
     const update = vi.spyOn(useSettingsStore.getState(), 'updateSettings').mockResolvedValue(undefined as never)
     expect(await A().recolour(profile('res3arch'), 'rose')).toBeNull()
     expect(update).toHaveBeenCalledWith({ accountColourOverrides: { 'r***@example.org': 'rose' } })
@@ -183,7 +185,7 @@ describe('a profile\'s actions', () => {
     const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
     A().addAccount(PROFILES)
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
-    expect(alert.mock.calls[0][0]).toMatch(/^The account was not added\. /)
+    expect(alert.mock.calls[0][0]).toMatch(/^Not added: /)
     expect(nav.toSessions).toHaveBeenCalledTimes(1)
     // Main rejects with one sentence while the accounts list (profiles.json)
     // cannot be read; as the bridge hands a rejected call to the window, the
@@ -193,7 +195,7 @@ describe('a profile\'s actions', () => {
     addProfile.mockRejectedValueOnce(new Error(`Error invoking remote method 'accountProfiles:create': Error: ${SENTENCE}`))
     A().addAccount(PROFILES)
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
-    expect(alert).toHaveBeenLastCalledWith(`The account was not added. ${SENTENCE}`)
+    expect(alert).toHaveBeenLastCalledWith(`Not added: ${SENTENCE}`)
     expect(nav.toSessions).toHaveBeenCalledTimes(1)
     alert.mockRestore()
   })
@@ -228,9 +230,10 @@ describe('a profile\'s actions', () => {
     window.removeEventListener('app:openAccountPane', on)
     expect(opened).toEqual([{ sessionId: 's-9', profileId: pid('res3arch') }])
     expect(api.accountWeb.signIn).not.toHaveBeenCalled()
-    expect(r).toEqual({ ok: true, note: 'The sign-in opened in that session’s browser pane: sign in there once, and this line updates itself.' })
+    // Review F3: a state's few words; the sentence is the note's hover.
+    expect(r).toEqual({ ok: true, note: 'Opened in pane', title: 'The sign-in opened in that session’s browser pane: sign in there once, and this line updates itself.' })
     useSessionStore.setState({ sessions: [] } as never)
-    expect(await A().webSignIn(profile('res3arch'))).toEqual({ ok: true, note: 'No session is open to host the browser pane, so the sign-in window was used instead.' })
+    expect(await A().webSignIn(profile('res3arch'))).toEqual({ ok: true, note: 'Opened in window', title: 'No session is open to host the browser pane, so the sign-in window was used instead.' })
     expect(api.accountWeb.signIn).toHaveBeenCalledWith(pid('res3arch'))
   })
 
@@ -247,7 +250,7 @@ describe('a profile\'s actions', () => {
       expect(opened).toEqual([{ sessionId: 's-two', profileId: pid('res3arch') }, { sessionId: 's-ssh', profileId: pid('res3arch') }])
       expect(api.accountWeb.signIn).not.toHaveBeenCalled()
       useSessionStore.setState({ sessions: [{ id: 's-shell', sessionType: 'local', shellOnly: true }] as never, activeSessionId: 's-shell' } as never)
-      expect(await A().webSignIn(profile('res3arch'))).toEqual({ ok: true, note: 'No session is open to host the browser pane, so the sign-in window was used instead.' })
+      expect(await A().webSignIn(profile('res3arch'))).toEqual({ ok: true, note: 'Opened in window', title: 'No session is open to host the browser pane, so the sign-in window was used instead.' })
       expect(opened).toHaveLength(2)
       expect(api.accountWeb.signIn).toHaveBeenCalledWith(pid('res3arch'))
     } finally {
@@ -287,7 +290,9 @@ describe('a registry account\'s actions', () => {
     expect(api.providerAccounts.setReviewerDefault).toHaveBeenCalledWith({ providerId: REGISTRY, accountId: rid(1) })
     const checked = await A().checkSignIn(registry(1))
     expect(api.providerAccounts.refreshStatus).toHaveBeenCalledWith(rid(1))
-    expect(checked.ok && checked.note).toBeTruthy()
+    // Review F3 (second round): the answer in a few words, the store's
+    // sentence its hover.
+    expect(checked).toEqual({ ok: true, note: 'Checked: signed in', title: 'Checked just now: signed in.', checked: 'signed-in' })
     await A().signOut(registry(1))
     expect(api.providerAccounts.logout).toHaveBeenCalledWith({ accountId: rid(1) })
   })
@@ -317,7 +322,7 @@ describe('lane 1.2: what the Settings rows did, bound for the line', () => {
     expect(clear.mock.calls).toEqual([[pid('res3arch')]])
     track.mockClear(); clear.mockClear()
     api.accountWeb.signIn.mockRejectedValueOnce(new Error('gone'))
-    expect(await A().webSignIn(profile('res3arch'))).toEqual({ ok: false, message: 'That did not work; try again.' })
+    expect(await A().webSignIn(profile('res3arch'))).toEqual({ ok: false, message: 'Did not work' })
     expect(track.mock.calls).toEqual([[pid('res3arch')]])
     expect(clear.mock.calls).toEqual([[pid('res3arch')]])
   })
@@ -348,7 +353,7 @@ describe('lane 1.2: what the Settings rows did, bound for the line', () => {
     function Mine() { local = useAccountsPageActions(mine, nav).actions; return null }
     await act(async () => { root.render(<Mine />) })
     useSessionStore.setState({ sessions: [] } as never)
-    expect(await local!.webSignIn(profile('res3arch'))).toEqual({ ok: true, note: 'No session is open to host the browser pane, so the sign-in window was used instead.' })
+    expect(await local!.webSignIn(profile('res3arch'))).toEqual({ ok: true, note: 'Opened in window', title: 'No session is open to host the browser pane, so the sign-in window was used instead.' })
     // Settings' own choice, once made, wins.
     useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, signInOpenTarget: 'window' }, isLoaded: true })
     expect(await local!.webSignIn(profile('res3arch'))).toEqual({ ok: true })
@@ -470,7 +475,7 @@ describe('the page\'s own links', () => {
     const update = vi.spyOn(useSettingsStore.getState(), 'updateSettings')
     update.mockClear()
     update.mockRejectedValueOnce(new Error('EBUSY'))
-    expect(await A().deleteView('v-0123456789abcdef')).toBe('The view was not deleted. Try again.')
+    expect(await A().deleteView('v-0123456789abcdef')).toBe('Not deleted')
     update.mockResolvedValueOnce(undefined as never)
     expect(await A().deleteView('v-0123456789abcdef')).toBeNull()
     expect(update).toHaveBeenCalledTimes(2)
@@ -478,9 +483,11 @@ describe('the page\'s own links', () => {
 
   it('a throw anywhere is a quiet refusal, never an unhandled rejection', async () => {
     api.providerAccounts.setDefault.mockRejectedValueOnce(new Error('x'))
+    // The registry store's own words for a throw (providerAccountsStore.ts,
+    // not this page's), then this page's own.
     expect(await A().makeDefault(registry(1))).toEqual({ ok: false, message: 'That did not work; try again.' })
     api.accountWeb.openArtifacts.mockRejectedValueOnce(new Error('x'))
-    expect(await A().openArtifacts(profile('w0rk'))).toEqual({ ok: false, message: 'That did not work; try again.' })
+    expect(await A().openArtifacts(profile('w0rk'))).toEqual({ ok: false, message: 'Did not work' })
   })
 })
 
@@ -654,5 +661,78 @@ describe("the bar's add for a Claude Code account, and the throwaway mark", () =
       expect(api.accounts.setThrowaway).toHaveBeenLastCalledWith({ source: 'registry', id: rid(1), throwaway: true })
       expect(registryHydrate).toHaveBeenCalledTimes(1)
     } finally { useProviderAccountsStore.setState({ hydrate } as never) }
+  })
+})
+
+// Review F3 (lane L7 fix round): what the actions say themselves is a state
+// and a few words from the words file, never a sentence; a reason the system
+// gave is drawn as data. Through the real actions, on the real page.
+describe('a failed save, add and delete: the real actions, drawn with no sentence (planning #565)', () => {
+  const bar = () => document.body.querySelector<HTMLElement>('[data-testid="accounts-bar"]')!
+  const q = (testId: string) => document.body.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
+  const press = async (testId: string) => { await act(async () => { q(testId)!.dispatchEvent(new MouseEvent('click', { bubbles: true })) }); await act(async () => { await Promise.resolve(); await Promise.resolve() }) }
+  const names = (seed.profiles.list ?? []).flatMap((p) => [p.name, p.accountEmail ?? ''])
+  const typeIn = async (testId: string, value: string) => {
+    const el = q(testId) as HTMLInputElement
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    await act(async () => { set.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })) })
+  }
+
+  it('the answers they word themselves: a state and a few words', async () => {
+    const update = vi.spyOn(useSettingsStore.getState(), 'updateSettings')
+    update.mockRejectedValueOnce(new Error('EBUSY'))
+    const saved = await A().saveView({ id: 'v-0123456789abcdef', name: 'Spare', rules: [] })
+    update.mockRejectedValueOnce(new Error('EBUSY'))
+    const deleted = await A().deleteView('v-0123456789abcdef')
+    const before = source.data
+    let capped: string | null
+    try {
+      source.data = { ...before, views: Array.from({ length: ACCOUNT_VIEWS_MAX }, (_, i) => ({ id: `v-${i}`, name: `V${i}`, rules: [] })) }
+      capped = await A().saveView({ id: 'v-new', name: 'One more', rules: [] })
+    } finally { source.data = before }
+    expect([saved, deleted, capped]).toEqual(['Not saved', 'Not deleted', `${ACCOUNT_VIEWS_MAX} views at most`])
+    for (const w of [saved, deleted, capped]) {
+      const p = document.createElement('p'); p.textContent = w
+      expect(sentencesIn(p), w!).toEqual([])
+    }
+    // An add that failed: the reason the system gave, which the panel draws
+    // as data after its own "Not added".
+    addProfile.mockRejectedValueOnce(new Error("Error invoking remote method 'accountProfiles:create': Error: The accounts list (profiles.json) could not be read, so nothing was changed."))
+    expect(await A().addWith(PROFILES, { name: 'Spare', colourKey: 'pink', throwaway: false })).toBe('The accounts list (profiles.json) could not be read, so nothing was changed.')
+  })
+
+  it('drawn in the bar: Not saved, Not added (its reason as data) and Not deleted', async () => {
+    const view = { id: 'v-0123456789abcdef', name: 'Spare ones', rules: [{ kind: 'throwaway' as const, is: true }] }
+    const before = source.data
+    source.data = { ...before, views: [view] }
+    const update = vi.spyOn(useSettingsStore.getState(), 'updateSettings')
+    try {
+      await act(async () => { root.render(<AccountsPage data={{ ...data, views: [view], context: { kind: 'view', viewId: view.id } }} actions={A()} />) })
+      // A saved view that could not be deleted.
+      await press('accounts-context-view-v-0123456789abcdef')
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+      update.mockRejectedValueOnce(new Error('EBUSY'))
+      try { await press('accounts-view-delete') } finally { confirm.mockRestore() }
+      expect(q('accounts-view-error')!.textContent).toBe('Not deleted')
+      expect(sentencesIn(bar(), names)).toEqual([])
+      await press('accounts-view-cancel')
+      // A new view that could not be saved.
+      await press('accounts-new-view')
+      await typeIn('accounts-view-name', 'Lab ones')
+      update.mockRejectedValueOnce(new Error('EBUSY'))
+      await press('accounts-view-save')
+      expect(q('accounts-view-error')!.textContent).toBe('Not saved')
+      expect(sentencesIn(bar(), names)).toEqual([])
+      await press('accounts-view-cancel')
+      // An account that could not be added: "Not added", then the reason.
+      await press('accounts-add')
+      addProfile.mockRejectedValueOnce(new Error("Error invoking remote method 'accountProfiles:create': Error: The accounts list (profiles.json) could not be read, so nothing was changed."))
+      await press('accounts-add-sign-in')
+      expect(q('accounts-add-error')!.firstElementChild!.textContent).toBe('Not added')
+      const reason = q('accounts-add-error-reason')!
+      expect(reason.textContent).toBe('The accounts list (profiles.json) could not be read, so nothing was changed.')
+      expect(reason.title).toBe(reason.textContent)
+      expect(sentencesIn(bar(), names)).toEqual([])
+    } finally { source.data = before; update.mockRestore() }
   })
 })

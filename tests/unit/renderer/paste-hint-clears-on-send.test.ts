@@ -93,7 +93,12 @@ describe('a paste hint about a picture that may be at the prompt goes once that 
 
   it('the hint\'s own time running out ends the watch', () => {
     applyPasteResult('s8', notPasted('no-placeholder', PASTE_MAY_BE_SENT_NOTE), HOW)
-    vi.advanceTimersByTime(3_100)
+    // "May already be sent" stays 7 s in the tab's toast (planning #553, the
+    // approved mockup's NOTES table; it was 3 s).
+    vi.advanceTimersByTime(6_900)
+    expect(hint('s8')).toBe(PASTE_MAY_BE_SENT_NOTE)
+    expect(listeners.size).toBe(1)
+    vi.advanceTimersByTime(200)
     expect(hint('s8')).toBeUndefined()
     expect(listeners.size).toBe(0)
   })

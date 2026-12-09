@@ -48,7 +48,7 @@ const q = (id: string) => container.querySelector<HTMLInputElement>(`[data-testi
 beforeEach(() => {
   saveConfigNow.mockClear()
   useCommandBarStore.setState({ state: coerceCommandBarUi({}), isLoaded: true })
-  useMagicButtonStore.setState({ settings: { autoDeleteDays: null }, isLoaded: true })
+  useMagicButtonStore.setState({ settings: {}, isLoaded: true })
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -77,7 +77,7 @@ describe('Snap on Windows: New / Previous', () => {
     expect(saveConfigNow).not.toHaveBeenCalled()
     act(() => { q('settings-snap-engine-previous')!.click() })
     expect(useMagicButtonStore.getState().settings.snapEngineWindows).toBe('previous')
-    expect(saveConfigNow).toHaveBeenLastCalledWith('magicButtons', expect.objectContaining({ snapEngineWindows: 'previous', autoDeleteDays: null }))
+    expect(saveConfigNow).toHaveBeenLastCalledWith('magicButtons', { snapEngineWindows: 'previous' })
     expect(q('settings-snap-engine-previous')!.checked).toBe(true)
     act(() => { q('settings-snap-engine-new')!.click() })
     expect(useMagicButtonStore.getState().settings.snapEngineWindows).toBe('new')
@@ -85,13 +85,13 @@ describe('Snap on Windows: New / Previous', () => {
 
   it('a saved Previous is shown as saved, over the default', () => {
     setPlatform('win32')
-    useMagicButtonStore.setState({ settings: { autoDeleteDays: null, snapEngineWindows: 'previous' }, isLoaded: true })
+    useMagicButtonStore.setState({ settings: { snapEngineWindows: 'previous' }, isLoaded: true })
     render()
     expect(q('settings-snap-engine-previous')!.checked).toBe(true)
     expect(q('settings-snap-engine-new')!.checked).toBe(false)
   })
 
-  it('is not shown on macOS or Linux, where Snap is the previous one only', () => {
+  it('is not shown on macOS or Linux, where Snap is the previous one only; the card is still there, since the menu of the Snap button opens this page (2.1.3-beta.32)', () => {
     for (const p of ['darwin', 'linux']) {
       setPlatform(p)
       render()

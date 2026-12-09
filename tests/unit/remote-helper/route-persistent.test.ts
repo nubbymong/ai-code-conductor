@@ -139,7 +139,6 @@ describe('route: a plain SSH tab keeps beta.18\'s away clock', () => {
 describe('route: a marked tab never takes the usual path', () => {
   const nothing: Array<[string, Partial<RouteInput>, string, string]> = [
     ['the switch off', { switchOn: false }, ROUTE_WHY.off, MARKED_STEP.switchOff],
-    ['another helper on its machine (an update that changed it)', { machine: { ...MACHINE, helper: { ...MACHINE.helper, sha256: 'b'.repeat(64) } } }, ROUTE_WHY.oldHelper, MARKED_STEP.check],
     ['a failed Check', { machine: { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } } }, ROUTE_WHY.notChecked, MARKED_STEP.check],
     ['no helper in this build', { bundledSha256: () => null }, ROUTE_WHY.noHelper, MARKED_STEP.check],
     // Removed since its session was kept: no card is left to End it on
@@ -151,6 +150,13 @@ describe('route: a marked tab never takes the usual path', () => {
     // settings the app does not compose do not.
     ['Runtime settings the app does not compose, added since', { ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'bad name' } } }, ROUTE_WHY.containerUnread, MARKED_STEP.end],
   ]
+  // 2.1.3-beta.32 (lane L15; planning #566): another helper on its machine (an
+  // update that changed it) no longer stops it with a step: through the
+  // helper, kept, waiting while the app updates that helper.
+  it('another helper on its machine (an update that changed it): through the helper, kept, waiting for the update', () => {
+    const other = { ...MACHINE, helper: { ...MACHINE.helper, sha256: 'b'.repeat(64) } }
+    expect(route({ standing: MARKED, machine: other })).toEqual({ via: 'helper', machine: other, kind: 'until-ended', otherHelper: true })
+  })
   it('a post-connect command added since, with a sudo password saved for it or none: through the helper, still kept until it is ended', () => {
     expect(route({ standing: MARKED, ssh: { ...PERSISTENT, postCommand: 'cd /srv' } })).toEqual({ via: 'helper', machine: MACHINE, kind: 'until-ended' })
     expect(route({ standing: MARKED, ssh: { ...PERSISTENT, postCommand: 'cd /srv', sudoPassword: 'pw' } })).toEqual({ via: 'helper', machine: MACHINE, kind: 'until-ended' })

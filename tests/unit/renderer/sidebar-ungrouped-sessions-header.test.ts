@@ -165,3 +165,54 @@ describe('Sidebar "Ungrouped" sessions header (#363)', () => {
     expect(s1.compareDocumentPosition(headers[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })
+
+// planning #567 (lane L16; review finding 6): closed, a heading says how many
+// of its cards need you and how many carry an alert (mockup v7 .grp-flags).
+describe('a closed heading says what its cards out of sight say (planning #567)', () => {
+  let container: HTMLDivElement; let root: Root
+  beforeEach(() => {
+    container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
+    CONFIG_STATE.configs = []; CONFIG_STATE.groups = []; CONFIG_STATE.sections = []
+    SESSION_STATE.sessions = []; SESSION_STATE.activeSessionId = null
+  })
+  afterEach(() => { act(() => root.unmount()); container.remove() })
+  const render = () => act(() => root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
+  const last = (sel: string) => Array.from(container.querySelectorAll<HTMLElement>(sel)).at(-1)!
+  const flags = () => Array.from(container.querySelectorAll('[data-testid="group-flags"] > span')).map((el) => `${el.getAttribute('aria-label')}|${el.getAttribute('data-alert') ?? ''}`)
+
+  it('a group: open it says nothing; closed, two need you and the worst of its alerts', () => {
+    CONFIG_STATE.groups = [{ id: 'g1', name: 'Backend' }]
+    CONFIG_STATE.configs = ['c1', 'c2', 'c3', 'c4'].map((id) => cfg(id, { groupId: 'g1' }))
+    SESSION_STATE.sessions = [
+      { ...sess('s1', 'c1'), needsAttention: true },
+      { ...sess('s2', 'c2'), needsAttention: true },
+      { ...sess('s3', 'c3'), status: 'error' },
+      { ...sess('s4', 'c4'), watchdog: { status: 'retrying' } },
+    ]
+    render()
+    expect(flags()).toEqual([])
+    act(() => last('button[aria-label="Collapse group"]').click())
+    expect(flags()).toEqual(['2 need you|', '2 alerts, error|error'])
+    expect(container.querySelector('[data-testid="group-flag-need"]')!.classList.contains('tab-toast-beat')).toBe(true)
+    act(() => last('button[aria-label="Expand group"]').click())
+    expect(flags()).toEqual([])
+  })
+
+  it('the open session does not count as needing you; a section and the loose tail say theirs too', () => {
+    CONFIG_STATE.sections = [{ id: 'sec1', name: 'Work' }]
+    CONFIG_STATE.groups = [{ id: 'g1', name: 'Backend' }]
+    CONFIG_STATE.configs = [cfg('c1', { sectionId: 'sec1' }), cfg('c2', { sectionId: 'sec1' }), cfg('c3', { groupId: 'g1' }), cfg('c4')]
+    SESSION_STATE.sessions = [
+      { ...sess('s1', 'c1'), needsAttention: true },
+      { ...sess('s2', 'c2'), needsAttention: true },
+      sess('s3', 'c3'),
+      { ...sess('s4', 'c4'), status: 'disconnected' },
+    ]
+    SESSION_STATE.activeSessionId = 's2'
+    render()
+    act(() => last('button[aria-label="Collapse section"]').click())
+    expect(flags()).toEqual(['1 needs you|'])
+    act(() => last('button[aria-label="Collapse ungrouped sessions"]').click())
+    expect(flags()).toEqual(['1 needs you|', '1 alert, disconnected|disconnected'])
+  })
+})

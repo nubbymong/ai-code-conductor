@@ -5,7 +5,7 @@
 // Windows rules are checked on every OS.
 import { describe, it, expect } from 'vitest'
 import { hostname } from 'os'
-import { uriListToPaths, isClipboardFilePath, pickPasteableImage, mimeForImage, isReapableImageFile } from '../../../src/main/clipboard-file'
+import { uriListToPaths, isClipboardFilePath, pickPasteableImage, mimeForImage } from '../../../src/main/clipboard-file'
 
 const onWindows = process.platform === 'win32'
 
@@ -181,15 +181,6 @@ describe('mimeForImage', () => {
   })
 })
 
-describe('isReapableImageFile', () => {
-  it('matches screenshot- and clipboard- image files', () => {
-    expect(isReapableImageFile('screenshot-123.jpg')).toBe(true)
-    expect(isReapableImageFile('clipboard-123.png')).toBe(true)
-    expect(isReapableImageFile('clipboard-123.gif')).toBe(true)
-  })
-  it('ignores unrelated files', () => {
-    expect(isReapableImageFile('catalogue.json')).toBe(false)
-    expect(isReapableImageFile('clipboard-123.txt')).toBe(false)
-    expect(isReapableImageFile('notes.png')).toBe(false)
-  })
-})
+// isReapableImageFile went in 2.1.3-beta.32 (planning #554): which names are
+// the app's pictures is src/shared/pictures.ts isAppPictureName now, tested in
+// tests/unit/main/pictures-folder.test.ts.

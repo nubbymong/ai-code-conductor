@@ -927,8 +927,12 @@ const WINDOWS_SPECS = {
    *   - for each CLI name in `L`, the first `<name>.exe` or `<name>.cmd` in a
    *     drive folder of the logon's Path, then in `%USERPROFILE%\.local\bin`
    *     and `%APPDATA%\npm` (`cli-<name>`, '' for none), by File.Exists,
-   *     which answers false for a name it cannot read.
-   * The reader is windows-probe.ts.
+   *     which answers false for a name it cannot read;
+   *   - 2.1.3-beta.32 (plan D39; planning #551): the machine's own name,
+   *     its ComputerName (`host-name`), which machines.ts readHostName keeps
+   *     as text from another machine. (It reads no host key, plan D40:
+   *     the probe is at its command's length bound, WINDOWS_SCRIPT_MAX.)
+   * The reader is windows-probe.ts (machines.ts reads `host-name`).
    */
   probe: {
     values: [{ name: 'CLI names', variable: 'L', re: WINDOWS_PROBE_CLIS_RE }],
@@ -936,6 +940,7 @@ const WINDOWS_SPECS = {
       ...WINDOWS_OUT_HELPERS,
       'AiccOut os Windows',
       'AiccOut arch (AiccHex $env:PROCESSOR_ARCHITECTURE)',
+      "AiccOut 'host-name' (AiccHex $env:COMPUTERNAME)",
       "AiccOut 'arch-machine' (AiccHex ([Environment]::GetEnvironmentVariable('PROCESSOR_ARCHITECTURE', 'Machine')))",
       `foreach ($p in ${listOf(WINDOWS_VERSION_VALUES)}) { AiccOut $p (AiccHex ([Microsoft.Win32.Registry]::GetValue('${WINDOWS_VERSION_KEY}', $p, ''))) }`,
       'AiccOut account (AiccHex ([Security.Principal.WindowsIdentity]::GetCurrent().Name))',
@@ -1023,6 +1028,12 @@ const WINDOWS_SPECS = {
   version: {
     values: [W_FOLDER, W_HASHES],
     body: [...W_BASE, ...W_LAUNCH, "$g='version'", WINDOWS_LAUNCH_MARK, 'AiccEnd $c'],
+  },
+  /** 2.1.3-beta.32 (plan D34; planning #535): `aicc-helper tools`, through
+   *  the launcher, as `version` runs. It only reads. */
+  tools: {
+    values: [W_FOLDER, W_HASHES],
+    body: [...W_BASE, ...W_LAUNCH, "$g='tools'", WINDOWS_LAUNCH_MARK, 'AiccEnd $c'],
   },
   /** Step L5.3: `aicc-helper selftest --nonce <N>`, through the launcher: its
    *  result line carries this exec's nonce, and on Windows its last member

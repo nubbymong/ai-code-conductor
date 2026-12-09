@@ -21,9 +21,9 @@ export function heldInTab(s: Pick<HeldSession, 'tabOpen' | 'run'>): boolean {
   return s.tabOpen && s.run !== true
 }
 
-/** What a row says: a dot's tone, a few words, and the sentence that is the
- *  hover text and what a screen reader hears after the words. */
-export interface HeldState { tone: RowTone; text: string; more: string }
+/** What a row says: a dot's tone and a few words (2.1.3-beta.32 lane L6,
+ *  #565: no sentence). */
+export interface HeldState { tone: RowTone; text: string }
 
 /** What a held terminal is doing, in the approved mockup's words: first
  *  whether a tab of the app shows it ("In a tab", "No tab"), then whatever
@@ -32,15 +32,10 @@ export interface HeldState { tone: RowTone; text: string; more: string }
  *  no tab shows is one a crash or a quit left, being ended; one an update
  *  kept for its restored tab (`tabOpen`) waits for that tab. */
 export function heldState(s: Pick<HeldSession, 'attached' | 'tabOpen' | 'kind' | 'run'>): HeldState {
-  if (agentName(s.kind) !== null && !s.attached && !s.tabOpen) return { tone: 'none', text: 'No tab, ending', more: 'A crash or a quit left it, and the app is ending it.' }
+  if (agentName(s.kind) !== null && !s.attached && !s.tabOpen) return { tone: 'none', text: 'No tab, ending' }
   const inTab = heldInTab(s)
-  if (s.attached) {
-    if (inTab) return { tone: 'ok', text: 'In a tab', more: 'Attached to the app.' }
-    return { tone: 'ok', text: 'No tab, attached', more: s.run === true ? 'The app runs this report itself. No tab shows it.' : 'Attached to the app. No tab shows it.' }
-  }
-  return inTab
-    ? { tone: 'warn', text: 'In a tab, detached', more: 'Waiting for the app.' }
-    : { tone: 'warn', text: 'No tab', more: 'Waiting for the app. No tab shows it.' }
+  if (s.attached) return inTab ? { tone: 'ok', text: 'In a tab' } : { tone: 'ok', text: 'No tab, attached' }
+  return inTab ? { tone: 'warn', text: 'In a tab, detached' } : { tone: 'warn', text: 'No tab' }
 }
 
 /** Go to tab: a row whose state starts "In a tab" and whose tab the app has

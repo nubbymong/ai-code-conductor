@@ -63,7 +63,11 @@
  *     not end it: a key that does not load sends nothing to the machine. A
  *     typed password on a machine's first connection (an Add) goes after
  *     ssh's accept-new, as a plain SSH tab's goes after its yes; the dialog
- *     says so. A saved password never does.
+ *     says so. A saved password never does. 2.1.3-beta.32 (step L5.5): a
+ *     password the user typed in the Add panel before ssh asked (give) is
+ *     held exactly as such an answer is, for what they started there, and
+ *     answers that prompt with no dialog; how the ssh the machine let in
+ *     signed in, a password or none, is kept by target (signedInBy).
  *   - Nothing else: a host key question, a one-time code and a
  *     keyboard-interactive prompt are refused (ssh-exec.ts also asks ssh
  *     for key and password sign-in only); at most ASKPASS_PROMPTS_MAX
@@ -217,7 +221,9 @@ export interface SshSignIn {
   /** For one ssh to `target`, with the local ssh's version. */
   lease(target: SshTarget, version: [number, number] | null, o?: LeaseOptions): Promise<SignInAnswer>
   /** The user pressed Check or Add for `target`: a password it refused may be
-   *  tried again, and its ssh may ask the user (asking). */
+   *  tried again, and its ssh may ask the user (asking). From 2.1.3-beta.32
+   *  (step L5.5) it also forgets how the last ssh to it signed in
+   *  (signedInBy), so what Connect reads is its own look's. */
   retry(target: SshTarget): void
   /** The user opened a tab on `target`, or pressed Remove (machines.ts): for
    *  ASKING_WINDOW_MS its ssh may ask them for a passphrase or a password (not
@@ -228,6 +234,26 @@ export interface SshSignIn {
    *  long) holds nothing back: the user's own dialogs still open (the second
    *  recheck, F1). */
   asking?(target: SshTarget): void
+  /** 2.1.3-beta.32 (plan D41; planning #551): the password the user typed for
+   *  `target` and the machine did not refuse, while it is held (for the run,
+   *  or to the end of what they started there); else null. Connect reads it
+   *  once its look signed in, so Add can keep it under the machine's id. */
+  typed?(target: SshTarget): string | null
+  /** 2.1.3-beta.32 (step L5.5; planning #551): a password the user typed for
+   *  `target` in the Add panel, before ssh asked (Connect). It opens an
+   *  asking window there (the user is at that machine) and is held for what
+   *  they started there to the end of that window, exactly as an answer to
+   *  ssh's own question is: ssh's password prompt takes it and no question
+   *  comes up; one the machine refuses is dropped at once. On a first
+   *  connection it goes after ssh's accept-new, as one typed in the question
+   *  does. False, and nothing held, where it breaks signInAnswerProblem. */
+  give?(target: SshTarget, password: string): boolean
+  /** 2.1.3-beta.32 (step L5.5): how the last ssh to `target` that the machine
+   *  let in signed in this run: `password` where a password went to it (a
+   *  saved config's, or one the user typed), `key` where none did; null where
+   *  no ssh to it through the askpass has ended signed in. Connect records
+   *  the sign-in that worked. */
+  signedInBy?(target: SshTarget): 'key' | 'password' | null
   /** Stop the server (tests; the app's lasts its run). */
   close(): Promise<void>
 }
@@ -402,6 +428,9 @@ export class AskpassBroker implements SshSignIn {
   private readonly needsUser = new Set<string>()
   /** Until when an ssh to a target may ask the user, by target. */
   private readonly askingUntil = new Map<string, number>()
+  /** 2.1.3-beta.32 (step L5.5): how the last ssh to a target that its machine
+   *  let in signed in, by target (signedInBy). Holds no secret. */
+  private readonly lastSignIn = new Map<string, 'key' | 'password'>()
   /** The askpass program's short name, once looked up: for which program, and the name (null: none). */
   private short: { from: string; use: string | null } | null = null
   private shortLookup: Promise<void> | null = null
@@ -492,7 +521,9 @@ export class AskpassBroker implements SshSignIn {
    *  no term of its own). Otherwise its password prompt would go unanswered
    *  (the recheck of planning #487, F1). */
   private passwordMay(key: string, ask: boolean): boolean {
-    return this.held.has(`password ${key}`) || (ask && this.d.ask !== undefined)
+    // 2.1.3-beta.32 (step L5.5): or one is held for what they started there
+    // (give: typed in the Add panel), which needs no dialog to answer.
+    return this.held.has(`password ${key}`) || (ask && (this.d.ask !== undefined || this.actionAnswer(key, `password ${key}`) !== null))
   }
 
   async lease(target: SshTarget, version: [number, number] | null, o: LeaseOptions = {}): Promise<SignInAnswer> {
@@ -613,6 +644,8 @@ export class AskpassBroker implements SshSignIn {
         if (denied && !l.released) for (const k of l.passphrases) this.drop(key, k)
         // An ssh the app ended itself (a cancelled password question) says nothing of whether the machine takes it.
         if (!l.aborted && r.code !== null && r.code !== 255) this.needsUser.delete(key)
+        // 2.1.3-beta.32 (step L5.5): one the machine let in, and whether a password went to it (signedInBy).
+        if (!l.aborted && !denied && r.code !== null && r.code !== 255) this.lastSignIn.set(key, l.released ? 'password' : 'key')
         try { this.d.observe?.({ target, released: l.released, refusedPrompts: l.refusedPrompts, failed }) } catch { /* a test's */ }
         if (l.aborted) return ASKPASS_TEXT.cancelled
         if (!denied) return null
@@ -629,11 +662,32 @@ export class AskpassBroker implements SshSignIn {
 
   retry(target: SshTarget): void {
     this.failed.delete(targetKey(target))
+    // 2.1.3-beta.32 (step L5.5): signedInBy then reads what this press's ssh did.
+    this.lastSignIn.delete(targetKey(target))
     this.asking(target)
   }
 
   asking(target: SshTarget): void {
     this.askingUntil.set(targetKey(target), this.now() + ASKING_WINDOW_MS)
+  }
+
+  typed(target: SshTarget): string | null {
+    const k = targetKey(target)
+    const heldKey = `password ${k}`
+    return this.held.get(heldKey) ?? this.actionAnswer(k, heldKey)
+  }
+
+  give(target: SshTarget, password: string): boolean {
+    if (signInAnswerProblem(password) !== null) return false
+    const k = targetKey(target)
+    // The user is at that machine: what they typed is held to the end of this window, as a dialog's answer is.
+    this.asking(target)
+    this.holdForAction(k, `password ${k}`, password)
+    return this.actionAnswer(k, `password ${k}`) !== null
+  }
+
+  signedInBy(target: SshTarget): 'key' | 'password' | null {
+    return this.lastSignIn.get(targetKey(target)) ?? null
   }
 
   /** The local ssh's version, read at start-up, for problem() before the first lease. */
@@ -652,6 +706,7 @@ export class AskpassBroker implements SshSignIn {
     for (const l of this.leases.values()) { l.ended = true; l.password = '' }
     this.leases.clear()
     this.held.clear()
+    this.lastSignIn.clear()
     for (const k of [...this.forAction.keys()]) this.forget(k)
     if (s) await new Promise<void>((resolve) => s.close(() => resolve()))
     if (dir) this.removeDir(dir)
@@ -1009,6 +1064,25 @@ export type SavedPasswordRead = string | null | { password: string } | { missing
  *  read that failed says it could not be read (`unreadable`), which comes
  *  first when both are found. */
 export function savedPasswordFor(configs: unknown, target: SshTarget, load: (configId: string) => SavedPasswordRead): SavedPassword {
+  return configsPassword(configs, target, load)
+}
+
+/**
+ * 2.1.3-beta.32 (plan D41, D56; planning #551): the password for a target,
+ * the machine's own first (machines.ts machinePasswordFor: the credential
+ * store's entry under the id of the machine added at it), then the configs'
+ * (savedPasswordFor). A machine entry the store could not read says so; one
+ * that is not there falls back to the configs, as a machine added from a
+ * saved config signs in as that config does.
+ */
+export function machineThenConfigsPassword(machine: SavedPasswordRead, configs: unknown, target: SshTarget, load: (configId: string) => SavedPasswordRead): SavedPassword {
+  const own = typeof machine === 'string' ? machine : machine !== null && typeof machine === 'object' && 'password' in machine ? machine.password : null
+  if (typeof own === 'string' && own !== '') return { password: own }
+  if (machine !== null && typeof machine === 'object' && 'failed' in machine) return { problem: ASKPASS_TEXT.unreadable }
+  return configsPassword(configs, target, load)
+}
+
+function configsPassword(configs: unknown, target: SshTarget, load: (configId: string) => SavedPasswordRead): SavedPassword {
   if (!Array.isArray(configs)) return { none: true }
   const found = new Set<string>()
   let unreadable = false

@@ -176,6 +176,13 @@ export type Route =
        *  with the away clock, not kept ("no re-attach"), and its next start
        *  carries on its conversation. */
       noReattach?: true
+      /** 2.1.3-beta.32 (lane L15; planning #566): its machine has another
+       *  session helper file than the one this build carries there. The tab
+       *  waits while the app installs this build's (index.ts, helper-update.ts:
+       *  the Check's own install, with no user step), then starts again by its
+       *  own Restart, which reads the machine's record again. Absent: the
+       *  machine has this build's. */
+      otherHelper?: true
     }
   | { via: 'today'; why: string }
   /** A marked tab, or a helper-only one (RouteInput.helperOnly), the helper
@@ -230,6 +237,12 @@ export interface RouteInput {
    *  or null when it can. Absent: no password sign-in is plugged in, so such
    *  a tab keeps the usual path. */
   passwordSignIn?: string | null
+  /** 2.1.3-beta.32 (lane L15; planning #566): the update of its machine's
+   *  helper failed for this start, and the tab is not kept by the helper nor
+   *  helper-only: it takes the usual path (`oldHelper`, said on screen) as
+   *  before the update ran by itself. Absent: a machine with another helper
+   *  is updated first (Route `otherHelper`). */
+  otherHelperFailed?: true
   /** 2.1.3-beta.26 (planning #488 review): with `shellOnly`, a partner
    *  terminal, which never enters its config's container (helperPostConnect;
    *  index.ts plainTerminalOf). Absent or false: a Terminal only tab. */
@@ -335,7 +348,10 @@ export const ROUTE_WHY = {
   notAdded: 'its machine is not added on the Machines page',
   notChecked: 'its machine did not pass its last check on the Machines page; press Check there',
   noHelper: 'this build of the app carries no session helper for its machine\'s system and architecture',
-  oldHelper: 'its machine has a different session helper file from the one this build carries; press Check on the Machines page to install it',
+  // 2.1.3-beta.32 (lane L15; planning #566): said only once the app's own
+  // update of that file failed (RouteInput.otherHelperFailed): no step for
+  // the user, since the next start there tries again.
+  oldHelper: 'its machine has a different session helper file from the one this build carries, and the app could not update it',
 } as const
 
 /** 2.1.3-beta.25 phase 2: why a helper-only tab (Codex) starts nothing,
@@ -389,7 +405,12 @@ export const HELPER_ONLY_STEP: Readonly<Record<keyof typeof ROUTE_WHY, string>> 
   notAdded: 'add its machine on the Machines page, then Restart',
   notChecked: 'press Check on the Machines page, then Restart',
   noHelper: 'use a machine whose system and architecture this build carries a session helper for',
-  oldHelper: 'press Check on the Machines page, then Restart',
+  // 2.1.3-beta.32 (lane L15 review, MINOR): no Check for the user to press.
+  // A helper-only tab waits for the app's own update of that file
+  // (index.ts) and is never given this reason (only an unmarked tab with
+  // the usual path is: RouteInput.otherHelperFailed); worded all the same
+  // as the step that mends it, Restart, which runs the update again.
+  oldHelper: 'Restart',
 }
 
 /** The step a marked tab's note names, by why the helper cannot take it. */
@@ -400,6 +421,11 @@ export const MARKED_STEP = {
   /** Its machine was removed since (2.1.3-beta.19 final-head review): no card
    *  is left to End it on, and no Check can mend it. */
   removed: 'close this tab and choose End, then open its config again',
+  /** 2.1.3-beta.32 (lane L15 review, MINOR): its machine's helper file is
+   *  not this build's, and the app updates it itself; Restart runs that
+   *  update again. A kept tab waits for the update (index.ts) and is never
+   *  given this step; it is worded for one all the same. */
+  restart: 'Restart',
 } as const
 
 /**
@@ -423,6 +449,20 @@ export function postConnectShell(m: Pick<RemoteMachineRecord, 'flavour' | 'outer
 }
 
 export function routeSshTab(i: RouteInput): Route {
+  // The build's helper for the machine, asked once (the rules below ask it).
+  let asked: { host: HostPair; sha: string | null } | undefined
+  const bundledSha256 = (host: HostPair): string | null => {
+    if (asked?.host !== host) asked = { host, sha: i.bundledSha256(host) }
+    return asked.sha
+  }
+  const r = routeOf({ ...i, bundledSha256 })
+  // 2.1.3-beta.32 (lane L15; planning #566): a tab the helper takes on a
+  // machine with another helper file waits for its update (index.ts).
+  if (r.via !== 'helper' || r.machine.helper.sha256 === bundledSha256(r.machine)) return r
+  return { ...r, otherHelper: true }
+}
+
+function routeOf(i: RouteInput): Route {
   const ssh = i.ssh
   // 2.1.3-beta.26 (planning #485): a plain terminal is never kept, whatever
   // its config's Connection says (shared/ssh-persistent.ts persistentTab).
@@ -478,10 +518,29 @@ export function routeSshTab(i: RouteInput): Route {
   // holder there outlives its connection (logoutCleanUp, from its job
   // reading), which the rules below use as they use any machine's.
   if (!i.machine) return today('notAdded', MARKED_STEP.removed)
-  if (!i.machine.check.ok) return today('notChecked', MARKED_STEP.check)
+  // 2.1.3-beta.32 (lane L15, second review round; planning #566 item 5, "an
+  // unreachable machine is retried on its next connection"): a machine whose
+  // last Check failed ONLY because it could not be reached (`unreachable`,
+  // which a beta.31 build stored too) and whose helper file is another one
+  // goes on to the update, as a machine with no failed Check does: its tab
+  // is no longer stopped at "press Check" for a machine that was only out of
+  // reach. Any other failed Check, and an unreachable one whose helper is
+  // this build's (nothing to update) or that this build carries none for,
+  // still stops here.
+  if (!i.machine.check.ok) {
+    const want = i.machine.check.unreachable === true ? i.bundledSha256(i.machine) : null
+    if (!want || i.machine.helper.sha256 === want) return today('notChecked', MARKED_STEP.check)
+  }
   const bundled = i.bundledSha256(i.machine)
   if (!bundled) return today('noHelper', MARKED_STEP.check)
-  if (i.machine.helper.sha256 !== bundled) return today('oldHelper', MARKED_STEP.check)
+  // 2.1.3-beta.32 (lane L15; planning #566; the owner: "if the helper needs
+  // upgrading it should happen seamlessly"): another helper there no longer
+  // sends the tab the usual way, nor holds a kept one until the user presses
+  // Check: the rules below decide as for this build's helper, and a tab the
+  // helper takes waits for the update (`otherHelper`). Only an update that
+  // failed sends an unmarked tab the usual way, as before.
+  // (routeSshTab marks it).
+  if (i.machine.helper.sha256 !== bundled && i.otherHelperFailed === true) return today('oldHelper', MARKED_STEP.restart)
   // The post-connect wrappers are the machine's shell's own (session.ts
   // POST_CONNECT_WRAPPER and POST_CONNECT_CLI_WRAPPER for the sh family; from
   // 2.1.3-beta.30, plan C7 and step L6.5, the cmd.exe and Windows PowerShell

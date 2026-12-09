@@ -24,7 +24,10 @@ import {
   accountFailureText, accountForLegacyId, blockerSessions, identityOf, managedListProviders, providerAccountActions, selectProviderAccounts,
   sessionTitle, signInCheckText, unnamedHolders, useProviderAccountsStore,
 } from '../../stores/providerAccountsStore'
+import { useHostAccountsStore } from '../../stores/hostAccountsStore'
 import { useSessionStore } from '../../stores/sessionStore'
+import { machineLabel } from '../../utils/hostAccounts'
+import { openHostSignInTab } from '../../utils/hostSignIn'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { formatSpawnError } from '../../utils/sessionLaunch'
 import { accountsBridge } from './accountsApi'
@@ -32,6 +35,10 @@ import { firstUnusedColour } from './dashboard'
 import type { AccountsPageSource } from './useAccountsPageData'
 import { PROFILES_PROVIDER } from './ledger'
 import type { AccountKey, AccountsPageActions, ActionResult, AddChoice, HoldingTab } from './model'
+import {
+  checkedWords, DID_NOT_WORK, maxViews, NOT_ADDED, NO_COLOUR_YET, NO_NAME_YET, NO_THROWAWAY_HERE, noSshConfigFor, notAddedBecause, NOT_REMOVED, PANE_OPENED, PANE_OPENED_TITLE,
+  SIGN_IN_FAILED, VIEW_NOT_DELETED, VIEW_NOT_SAVED, WINDOW_OPENED, WINDOW_OPENED_TITLE,
+} from './words'
 
 /** What the route draws over the page: a registry provider's Add account, or
  *  a registry account's Sign in again. */
@@ -43,12 +50,17 @@ export interface AccountsNavigation {
   /** Show the sessions view (a sign-in tab was opened there). */
   toSessions: () => void
   toTokenomics: () => void
+  /** Show a machine on the Machines page (null: This computer). Absent
+   *  where the app gives the page no way to: no machine's name is then a
+   *  button (actions.openMachine is absent too). */
+  toMachine?: (did: string | null) => void
 }
 
-/** What a profile's sign-in in an in-app pane says once it has opened there. */
-export const PANE_SIGN_IN_NOTE = 'The sign-in opened in that session’s browser pane: sign in there once, and this line updates itself.'
+/** What a profile's sign-in in an in-app pane says once it has opened
+ *  there (review F3: a state, its sentence the hover). */
+export const PANE_SIGN_IN_NOTE = PANE_OPENED
 /** The window was used because no session could host the pane. */
-export const PANE_FALLBACK_NOTE = 'No session is open to host the browser pane, so the sign-in window was used instead.'
+export const PANE_FALLBACK_NOTE = WINDOW_OPENED
 
 const OK: ActionResult = { ok: true }
 const failed = (message: string): ActionResult => ({ ok: false, message })
@@ -149,7 +161,7 @@ async function mirrorColour(email: string | null | undefined, colourKey: Identit
 /** An account's throwaway mark, written through main. Null, or its reason. */
 async function writeThrowaway(key: Pick<AccountKey, 'source' | 'id'>, on: boolean, until?: string): Promise<string | null> {
   const api = accountsBridge()
-  if (!api) return 'This build cannot keep a throwaway mark.'
+  if (!api) return NO_THROWAWAY_HERE
   const r = await api.setThrowaway(on
     ? { source: key.source, id: key.id, throwaway: true, ...(until ? { throwawayUntil: until } : {}) }
     : { source: key.source, id: key.id, throwaway: false })
@@ -173,6 +185,9 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
   // different account opens Add account to name it, then closes itself,
   // and that must not close Add account too.
   const closeDialog = useCallback((which?: AccountsDialog) => setDialog((cur) => (which === undefined || cur === which ? null : cur)), [])
+  // Whether the app can show a machine: decides whether the actions carry
+  // openMachine at all, so the page never draws an Open that does nothing.
+  const canOpenMachine = !!nav.toMachine
 
   const actions = useMemo<AccountsPageActions>(() => {
     const snapshot = () => useProviderAccountsStore.getState().snapshot
@@ -191,7 +206,7 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
       reload()
     }
     const guard = async (op: () => Promise<ActionResult>): Promise<ActionResult> => {
-      try { return await op() } catch { return failed('That did not work; try again.') }
+      try { return await op() } catch { return failed(DID_NOT_WORK) }
     }
 
     return {
@@ -200,15 +215,15 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
       saveView: async (view: SavedView) => {
         const views = src().data.views ?? []
         const at = views.findIndex((v) => v.id === view.id)
-        if (at < 0 && views.length >= ACCOUNT_VIEWS_MAX) return `No more than ${ACCOUNT_VIEWS_MAX} views can be saved.`
+        if (at < 0 && views.length >= ACCOUNT_VIEWS_MAX) return maxViews(ACCOUNT_VIEWS_MAX)
         const next = at < 0 ? [...views, view] : views.map((v, i) => (i === at ? view : v))
-        try { await useSettingsStore.getState().updateSettings({ accountViews: next }) } catch { return 'The view was not saved. Try again.' }
+        try { await useSettingsStore.getState().updateSettings({ accountViews: next }) } catch { return VIEW_NOT_SAVED }
         return null
       },
 
       deleteView: async (id) => {
         const views = src().data.views ?? []
-        try { await useSettingsStore.getState().updateSettings({ accountViews: views.filter((v) => v.id !== id) }) } catch { return 'The view was not deleted. Try again.' }
+        try { await useSettingsStore.getState().updateSettings({ accountViews: views.filter((v) => v.id !== id) }) } catch { return VIEW_NOT_DELETED }
         return null
       },
 
@@ -219,7 +234,7 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
           if (key.source === 'profile') await listChanged()
           else await useProviderAccountsStore.getState().hydrate()
           return null
-        } catch { return 'That did not work; try again.' }
+        } catch { return DID_NOT_WORK }
       },
 
       addWith: async (providerId, choice) => {
@@ -247,7 +262,9 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
         try {
           id = (await addProfile(choice.nameIsDefault ? undefined : choice.name)).profile.id
         } catch (err) {
-          return `The account was not added. ${formatSpawnError(err)}`
+          // The reason the system gave, which the panel draws as data
+          // after its own "Not added".
+          return formatSpawnError(err) || NOT_ADDED
         }
         pendingColours.set(id, choice.colourKey)
         if (choice.throwaway) await writeThrowaway({ source: 'profile', id }, true, choice.until).catch(() => null)
@@ -264,7 +281,7 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
           try {
             await addProfile()
           } catch (err) {
-            window.alert(`The account was not added. ${formatSpawnError(err)}`)
+            window.alert(notAddedBecause(formatSpawnError(err)))
             return
           }
           navRef.current.toSessions()
@@ -286,7 +303,7 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
         if (key.source === 'profile') {
           const res = await window.electronAPI.accountProfiles.setActive(key.id, active)
           if (res && res.ok === false) {
-            const message = res.error || 'That did not work.'
+            const message = res.error || DID_NOT_WORK
             return res.code === 'in-use' ? refusedFor(message, holders(res.sessions)) : failed(message)
           }
           await listChanged()
@@ -307,10 +324,10 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
           if (key.source === 'profile') await useAccountProfilesStore.getState().hydrate()
           return null
         }
-        if (key.source === 'registry') return 'This account has no name to change yet.'
+        if (key.source === 'registry') return NO_NAME_YET
         const res = await window.electronAPI.accountProfiles.rename(key.id, name)
         // Nothing changed on a refusal: the editor shows main's reason.
-        if (res && res.ok === false) return res.error || 'That did not work.'
+        if (res && res.ok === false) return res.error || DID_NOT_WORK
         await listChanged()
         return null
       },
@@ -325,7 +342,7 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
           if (key.source === 'profile') await mirrorColour(profileOf(key.id)?.accountEmail, colourKey)
           return null
         }
-        if (key.source === 'registry') return 'This account has no colour to change yet.'
+        if (key.source === 'registry') return NO_COLOUR_YET
         const email = profileOf(key.id)?.accountEmail
         // No email yet (its sign-in is not done): kept until it has one.
         if (!email) { pendingColours.set(key.id, colourKey); return null }
@@ -343,7 +360,9 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
 
       checkSignIn: (key) => guard(async () => {
         const r = await providerAccountActions.checkSignIn(key.id)
-        return r.ok ? { ok: true, note: signInCheckText(r.state), checked: r.state } : fromRegistry(r, registryOf(key))
+        // The answer in a word or two (planning #565); the store's sentence
+        // ("Checked just now: signed in.") is its hover.
+        return r.ok ? { ok: true, note: checkedWords(r.state), title: signInCheckText(r.state), checked: r.state } : fromRegistry(r, registryOf(key))
       }),
 
       // This computer's own sign-in is signed out (or archived) only with the
@@ -357,7 +376,7 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
         if (key.source === 'profile') {
           const res = await window.electronAPI.accountProfiles.delete(key.id)
           if (!res?.ok) {
-            const message = res?.error || 'Could not remove this account. Please try again.'
+            const message = res?.error || NOT_REMOVED
             // After its claude.ai sign-in was cleared, main's words say what
             // did happen, so they stay beside the tabs.
             return res?.code === 'in-use' || res?.code === 'in-use-cleared'
@@ -414,7 +433,7 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
           const host = paneHostSession()
           if (host) {
             window.dispatchEvent(new CustomEvent('app:openAccountPane', { detail: { sessionId: host, profileId: key.id } }))
-            return { ok: true, note: PANE_SIGN_IN_NOTE }
+            return { ok: true, note: PANE_SIGN_IN_NOTE, title: PANE_OPENED_TITLE }
           }
           note = PANE_FALLBACK_NOTE
         }
@@ -426,9 +445,10 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
         try { r = await window.electronAPI.accountWeb.signIn(key.id) } finally { src().clearWebSignIn(key.id) }
         await refreshWeb(key)
         if (!r.ok) return failed(r.error)
-        if (r.state?.phase === 'failed') return failed(r.state.error ?? 'Sign-in failed.')
+        if (r.state?.phase === 'failed') return failed(r.state.error ?? SIGN_IN_FAILED)
         const notice = typeof r.state?.notice === 'string' && r.state.notice ? r.state.notice : note
-        return notice ? { ok: true, note: notice } : OK
+        if (!notice) return OK
+        return notice === PANE_FALLBACK_NOTE ? { ok: true, note: notice, title: WINDOW_OPENED_TITLE } : { ok: true, note: notice }
       }),
 
       webCancel: (key) => {
@@ -460,8 +480,26 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
         return r.ok ? OK : failed(r.message)
       }),
       reload,
+      // 2.1.3-beta.32 (#540, D37, D54): the Machines row's menu. Sign in opens
+      // today's sign-in tab there; Adopt asks the store, and the app root's
+      // host (HostSignInNotice) asks the question and runs it. Never a new
+      // call to main.
+      signInOnMachine: (key, did) => {
+        const m = useHostAccountsStore.getState().machines.find((x) => x.did === did)
+        if (!m) return null
+        const r = key.source === 'profile' ? openHostSignInTab(m, key.id) : openHostSignInTab(m, key.id, key.providerId)
+        // Its one refusal: no saved SSH config reaches the machine (D57: the
+        // code's short line; the whole reason is its hover).
+        return r.ok ? null : { text: noSshConfigFor(machineLabel(m)), title: r.why }
+      },
+      adoptOnMachine: (key, did) => {
+        const m = useHostAccountsStore.getState().machines.find((x) => x.did === did)
+        if (!m) return
+        useHostAccountsStore.getState().askAdopt({ did: m.did, machineName: machineLabel(m), profileIds: [key.id] })
+      },
+      ...(canOpenMachine ? { openMachine: (did: string | null) => { navRef.current.toMachine?.(did) } } : {}),
     }
-  }, [addProfile, reauth])
+  }, [addProfile, reauth, canOpenMachine])
 
   // The bar's choices reach the account a provider's own sign-in added.
   const snap = useProviderAccountsStore((s) => s.snapshot)

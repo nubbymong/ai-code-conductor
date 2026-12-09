@@ -4,7 +4,8 @@ import { Terminal, type ILinkProvider } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
-import { decorateTerminalLinks, createLinkHoverControl, type LinkHoverControl } from './terminal/terminalLinks'
+import { decorateTerminalLinks, createLinkHoverControl, createMarkedLinkHandler, markedLinkShownText, openTerminalLink, type LinkHoverControl } from './terminal/terminalLinks'
+import { openHostTabLink } from '../utils/hostSignIn'
 import { installWebglWithRecovery, createAtlasResync, type WebglHandle } from './terminal/terminalWebgl'
 import { onFontsReady, terminalFontOptions, terminalFontReady, terminalFontSpecs, waitForTerminalFont, type CancelFontWait } from './terminal/terminalFont'
 import { atlasCoordinator } from './terminal/atlasCoordinator'
@@ -21,7 +22,7 @@ import {
   type StaleGlyphRepainter,
 } from './terminal/staleGlyphRepaint'
 import { useSessionStore } from '../stores/sessionStore'
-import { useRestartSession } from '../hooks/useRestartSession'
+import { useRestartSession, restartPartnerNow, restartSessionNow } from '../hooks/useRestartSession'
 import { persistLastUsedAccount, persistSessionProviderAccount } from '../session-persistence'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useAccountGateStore, GATE_CANCELLED } from '../stores/accountGateStore'
@@ -32,7 +33,9 @@ import { markKeptByHelper, noteHelperHold } from '../utils/keptByHelper'
 import { noteStartCarried } from '../stores/hostAccountsStore'
 import { remoteSpawnAccount } from '../utils/hostProviderAccounts'
 import { listenForSpawnEnd, reportSpawnEnd } from '../utils/spawnEndNotice'
-import { forgetLostExit, listenForLostTerminals, takeLostExit, takeLostTerminalNote } from '../utils/heldTerminalLost'
+import { forgetLostExit, listenForLostTerminals, takeLostExit } from '../utils/heldTerminalLost'
+import { listenForHelperUpdates } from '../utils/helperUpdate'
+import { heldBackStyle, linkAtStart, useTabLinkStore } from '../stores/tabLinkStore'
 import { carryNote, terminalNoteLine } from '../utils/launchNote'
 import { signInBannerText, signInTabStartsClaude } from '../utils/signInBanner'
 import { sessionProviderAccount } from '../utils/accountChip'
@@ -46,7 +49,7 @@ import { createSpawnExitHold, processExitLine, type SpawnExitHold, type SpawnOut
 import { useProviderAccountsStore, providerView, accountDisplayName } from '../stores/providerAccountsStore'
 import { useLaunchAckStore, consumeLaunchAcknowledgement, type LaunchAckAnswer } from '../stores/launchAckStore'
 import { stripCursorSequences } from '../utils/terminalFormatting'
-import { isControlReportOnly, resolveContextMenuIntent, contextMenuClickRow, blindPasteNeedsMenu, sanitizeClipboardForPaste, sanitizePasteIntoTerminal, isMouseTracking, isOrdinaryEditable } from '../utils/terminalInput'
+import { isControlReportOnly, resolveContextMenuIntent, contextMenuClickRow, mouseDownKeepsSelection, blindPasteNeedsMenu, sanitizeClipboardForPaste, sanitizePasteIntoTerminal, isMouseTracking, isOrdinaryEditable } from '../utils/terminalInput'
 import TerminalContextMenu from './TerminalContextMenu'
 import { decideFollow } from '../utils/terminalScroll'
 import { getTerminalTheme } from './terminal/terminalTheme'
@@ -59,6 +62,8 @@ import { createGeometryResync, type GeometryResync } from './terminal/geometryRe
 import { createTmuxWheelScroll, registerTmuxWheelScroll, type TmuxWheelScroll } from './terminal/tmuxWheelScroll'
 import { useSettingsStore, DEFAULT_TERMINAL_SETTINGS, gpuRenderingEnabled } from '../stores/settingsStore'
 import { usePasteHintStore } from '../stores/pasteHintStore'
+import { tabRunStamp } from './TabToast'
+import { LAUNCH_NOTE_MS, TOAST_WORDS } from '../lib/tab-toast-words'
 import { installInputDiagnostics, describeBytes } from '../utils/inputDiagnostics'
 import { ScrollToBottomButton } from './terminal'
 import { useStatuslineSubscription } from '../hooks/useStatuslineSubscription'
@@ -69,7 +74,8 @@ import { useActiveTabEffect } from '../hooks/useActiveTabEffect'
 import { useCursorLayerVisibility } from '../hooks/useCursorLayerVisibility'
 import { noteActivityGrace } from '../stores/activeStore'
 import type { ProviderId, CodexOptions, TerminalOptions } from '../../shared/types'
-import { spawnRefusalOf, refusedTabText } from '../../shared/providers'
+import { spawnRefusalOf, refusedTabText, DEFAULT_PROVIDER_ID } from '../../shared/providers'
+import { copySelection, copySelectionOneLine, copySelectionAsShown, CLAUDE_CODE_WRAP, SECOND_CLI_WRAP, type TuiWrap } from '../lib/smartCopy'
 import { parentOfPartnerPtyId } from '../../shared/multi-spawn-rule'
 import { SSH_THROUGH_HELPER } from '../../shared/remote-machines'
 import { reportImagePaste, terminalTakesImagePaste } from '../utils/imagePaste'
@@ -91,6 +97,14 @@ export { killSessionPty } from '../ptyTracker'
  *  frame or two; the cap bounds a pane whose effect never runs, which then
  *  fits as before. */
 const FIT_WAIT_FOR_RENDERER_FRAMES = 30
+
+/** Plan 2.1.3-beta.32 D53 (planning #563): how each provider's CLI breaks a
+ *  long line itself (fact F15; lib/smartCopy.ts), the one table every copy
+ *  path reads. A tab that runs no CLI (Terminal only), or a provider with no
+ *  row, copies as xterm does. */
+const COPY_WRAP: Readonly<Partial<Record<ProviderId, TuiWrap>>> = { claude: CLAUDE_CODE_WRAP, codex: SECOND_CLI_WRAP }
+const copyWrapOf = (shellOnly: boolean | undefined, provider: ProviderId | undefined): TuiWrap | undefined =>
+  shellOnly ? undefined : COPY_WRAP[provider ?? DEFAULT_PROVIDER_ID]
 
 // Main-process clipboard read first (focus-independent, retried for Windows
 // delayed-render), renderer API as a fallback if IPC is unavailable. Shared by
@@ -161,6 +175,76 @@ interface Props {
   terminalOptions?: TerminalOptions
 }
 
+/**
+ * planning #553 (2.1.3-beta.32, lane L19): a terminal (`ptyId`, a tab's or
+ * its partner's) lost again within a minute, so nothing started it again
+ * (utils/heldTerminalLost.ts): its tab's toast says Disconnected (tone error,
+ * the unplugged mark), with Reconnect, until it is answered or a Restart of
+ * the tab resolves it (its run, TabToast tabRunStamp). Reconnect is the tab's
+ * own Restart of that terminal, the start its first loss had: a partner's
+ * alone, a session's leaving a partner that runs running. No More menu, as
+ * the approved mockup draws it (review MINOR, fix round 1): the words of the
+ * loss are the line the terminal writes. Lane L15, second review round
+ * (planning #565): the toast is a state and one word of action, and the
+ * sentence of the loss (`sentence`, utils/heldTerminalLost.ts
+ * LOST_AGAIN_NOTES) is its hover.
+ */
+function raiseDisconnected(ptyId: string, sentence: string): void {
+  const partnerOf = parentOfPartnerPtyId(ptyId)
+  const tabId = partnerOf ?? ptyId
+  const tab = useSessionStore.getState().getSession(tabId)
+  if (!tab) return
+  const reconnect = () => {
+    const live = useSessionStore.getState().getSession(tabId)
+    if (!live) return
+    if (partnerOf !== null) restartPartnerNow(live, undefined, { alone: true })
+    else restartSessionNow(live, undefined, { keepPartner: true })
+  }
+  usePasteHintStore.getState().notify(tabId, {
+    text: TOAST_WORDS.disconnected,
+    title: sentence,
+    tone: 'error',
+    icon: 'off',
+    ms: null,
+    origin: 'lost',
+    run: tabRunStamp(tab),
+    action: { label: TOAST_WORDS.reconnect, run: reconnect },
+  })
+}
+
+/** The giver of a terminal's start notes: that terminal (a partner's are its
+ *  own, in its parent tab's toast). */
+const startNoteOrigin = (ptyId: string): string => `start:${ptyId}`
+
+/**
+ * Lane L19 recheck MINOR 2 (planning #553: a tab's notice is the toast out of
+ * its status line, never a bar above the terminal that moves it): a start's
+ * note (`sentence`, main's or the app's own words) for the terminal `ptyId`,
+ * a tab's or its partner's, in its tab's toast. The toast reads it as a
+ * state and a few words (lib/tab-toast-words.ts wordsOfNote), the sentence
+ * on its title. Raised with the tab's run, so a Restart of the tab resolves
+ * it; it waits behind another start note up (queue), and its time starts
+ * once the tab is on show and the sessions column is on screen (untilSeen),
+ * as the bar it replaces stayed until it was read.
+ */
+function sayStartNote(ptyId: string, sentence: string): void {
+  const line = terminalNoteLine(sentence)
+  if (!line) return
+  const tabId = parentOfPartnerPtyId(ptyId) ?? ptyId
+  const tab = useSessionStore.getState().getSession(tabId)
+  if (!tab) return
+  usePasteHintStore.getState().notify(tabId, {
+    text: line,
+    raw: true,
+    tone: 'info',
+    ms: LAUNCH_NOTE_MS,
+    origin: startNoteOrigin(ptyId),
+    run: tabRunStamp(tab),
+    queue: true,
+    untilSeen: true,
+  })
+}
+
 export default function TerminalView({ sessionId, configId, cwd, shellOnly, elevated, ssh, isActive = true, legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, terminalOptions }: Props) {
   const xtermContainerRef = useRef<HTMLDivElement>(null)
   const terminalRef = useRef<Terminal | null>(null)
@@ -168,15 +252,26 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   const attentionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const attentionAckedRef = useRef(false)
   const [isScrolledUp, setIsScrolledUp] = useState(false)
+  // 2.1.3-beta.32 (lane L15): this terminal's link while it is not live (re-attaching, restarting, off).
+  const link = useTabLinkStore((s) => s.links[sessionId])
+  const reducedMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  useEffect(() => {
+    // Its first output after it starts again is the attach: the screen fades back.
+    if (link !== 'attaching' && link !== 'restarting') return
+    const onData = window.electronAPI?.pty?.onData
+    if (typeof onData !== 'function') return
+    let off: (() => void) | undefined = onData(sessionId, () => {
+      off?.()
+      off = undefined
+      useTabLinkStore.getState().set(sessionId, null)
+    })
+    return () => { off?.() }
+  }, [link, sessionId])
   const isScrolledUpRef = useRef(false)
   /** Main refused this view's launch because its provider is off: an SSH
    *  tab then shows the reason in its terminal, not a "Connecting..." card
    *  for a connection that was never made. A Restart remounts the view. */
   const [launchRefused, setLaunchRefused] = useState(false)
-  /** P3.6 (row 22): what a Switch account's respawn says when the
-   *  conversation did not come along whole (utils/launchNote), shown above
-   *  the terminal until dismissed. A Restart remounts the view. */
-  const [switchNote, setSwitchNote] = useState<string | null>(null)
   /** The renderer's own launch rule says this tab's provider is off: an SSH
    *  tab for it never shows the "Connecting..." card at all (main refuses
    *  its launch, and the terminal says why), not even until main answers. */
@@ -585,6 +680,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     // be attached again (each starts again on its own, utils/heldTerminalLost.ts),
     // set up by the first view, before any held terminal exists.
     listenForLostTerminals()
+    // 2.1.3-beta.32 (lane L15; planning #566): and the one for main's word on
+    // a tab's session helper update (utils/helperUpdate.ts).
+    listenForHelperUpdates()
 
     let term: Terminal | null = null
     let fitAddon: FitAddon | null = null
@@ -597,6 +695,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     let disposeKeybindings: (() => void) | null = null
     let geometryResync: GeometryResync | null = null
     let handleContextMenu: ((e: MouseEvent) => void) | null = null
+    let handleMenuMouseDown: ((e: MouseEvent) => void) | null = null
     let handlePaste: ((e: ClipboardEvent) => void) | null = null
     let disposed = false
     // WP2 commit 6: which pty:exit events this view may act on while it is
@@ -820,6 +919,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // 1 (off) in dark mode, where Claude's colours already contrast well, so
         // dark rendering is unchanged. Kept in lockstep on theme flips below.
         minimumContrastRatio: document.documentElement.getAttribute('data-theme') === 'light' ? 4.5 : 1,
+        // macOS: Option+drag selects over a program tracking the mouse, as
+        // Shift+drag does elsewhere (TerminalContextMenu names the key).
+        macOptionClickForcesSelection: true,
       })
       // aicc_planning#394: a local Codex session runs on the console host the
       // app ships (main's bundled-conpty.ts), not the one built into Windows.
@@ -837,14 +939,32 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // duration of loadAddon and pass each produced link set through
       // decorateTerminalLinks: BOTH decorations off (underline: the #562
       // selection flicker; pointerCursor: the 2026-09-02 hover flicker),
-      // activation routed to the OS browser (the addon's default window.open
-      // is denied), and hover/leave feeding the LinkHoverControl below, which
+      // activation routed to the one door below (the addon's default
+      // window.open is denied), and hover/leave feeding the LinkHoverControl, which
       // owns the hand cursor + Copy-link URI. Restored immediately after.
       // Hand cursor + hovered-URI state live OUTSIDE xterm (hover-flicker fix,
       // 2026-09-02): xterm's leave/re-hover churn on every viewport re-render
       // routes through this control, whose debounced leave keeps both stable.
       const linkHover = createLinkHoverControl(() => term?.element ?? null)
       linkHoverRef.current = linkHover
+      // Plan 2.1.3-beta.32 (D50): ONE door for every link this terminal shows,
+      // found or marked: https only (terminalLinks.ts openTerminalLink), then
+      // the tab's own way (utils/hostSignIn.ts openHostTabLink: a sign-in
+      // tab's sign-in address opens in its account's own window; every other
+      // link in the system browser; main checks https again).
+      const openLink = (uri: string) => { openTerminalLink(uri, (href) => openHostTabLink(sessionId, href)) }
+      // Links a program marks itself (OSC 8, as Claude Code's sign-in address
+      // is: fact F11) come to xterm's linkHandler option, for every tab kind.
+      // With none set, xterm asked its own confirm question and opened a
+      // window the app refuses. The hover feeds the same record as a found
+      // link's, so "Copy link address" copies the marked link's real target.
+      const linkTerm = term
+      term.options.linkHandler = createMarkedLinkHandler({
+        open: openLink,
+        onHover: (uri) => linkHover.hover(uri),
+        onLeave: () => linkHover.leave(),
+        shownText: (range) => markedLinkShownText(linkTerm.buffer.active, range, linkTerm.cols),
+      })
       const originalRegister = term.registerLinkProvider.bind(term)
       ;(term as unknown as { registerLinkProvider: (p: ILinkProvider) => { dispose(): void } }).registerLinkProvider = (
         provider: ILinkProvider,
@@ -854,7 +974,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             provider.provideLinks(y, (links) =>
               cb(
                 decorateTerminalLinks(links, {
-                  open: (uri) => { void window.electronAPI.shell.openExternal(uri) },
+                  open: openLink,
                   onHover: (uri) => linkHover.hover(uri),
                   onLeave: () => linkHover.leave(),
                 }),
@@ -1124,10 +1244,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         }
 
         if (!hasSpawned(sessionId) && !adoptedStartEnded) {
-          // aicc_planning#473: a terminal that started again on its own after
-          // its held terminal was lost says so once, above the terminal, when
-          // this start has started a process (below).
-          const restartedNote = takeLostTerminalNote(sessionId)
           // aicc_planning#423: shown and starting now (or asking which account
           // first): a session an update kept for this tab waits from here
           // within main's time limit.
@@ -1399,6 +1515,14 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             // session record of its own), which the session helper may carry.
             // The app's own sign-in and install or update tabs are not.
             const plainTerminal = shellOnly === true && !ssh && !session?.needsLogin && !session?.transient
+            // 2.1.3-beta.32 (lane L15 review, MAJOR; the approved "Notices and
+            // dialogs" mockup v1, its re-attaching): a start that attaches to
+            // a kept session (a tab the session helper keeps, restored after
+            // an app update or a quit, or one reconnecting) holds its last
+            // screen back, saying nothing, until its first output; a Restart
+            // the app runs itself stays Restarting (stores/tabLinkStore.ts).
+            const reattaches = !!ssh && !shellOnly && (session?.remoteVia === 'helper' || sshWithReconnect?.reconnect === true)
+            useTabLinkStore.getState().set(sessionId, linkAtStart(useTabLinkStore.getState().links[sessionId], reattaches))
             exitHold.begin()
             window.electronAPI.pty
               .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), ...(localAccountSignIn ? { localAccountSignIn } : {}), elevated, terminalOptions, configId, configLabel, useResumePicker, ...(freshConversation ? { freshConversation: true } : {}), legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, isAsk: session?.kind === 'ask', ...account })
@@ -1432,18 +1556,25 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                   if (nothingStarted) endSpawnElsewhere(spawnToken, `\r\n\x1b[90m${endText}\x1b[0m`)
                   return
                 }
+                // Lane L15: a start that started nothing attaches to nothing;
+                // its screen is not held back for an output that never comes.
+                if (nothingStarted) useTabLinkStore.getState().set(sessionId, null)
                 // P3.6 (row 22): a respawn on another account (a Switch
                 // account) whose conversation did not come along whole says
                 // so once: main's reason, and what the launch did
-                // (utils/launchNote). Above the terminal, never in it (VM
+                // (utils/launchNote). Outside the terminal, never in it (VM
                 // finding V1): on Windows a new PTY's first frame (ConPTY's)
                 // clears the screen, which erased a line written there.
-                // aicc_planning#473: the same place for the note of a terminal
-                // that started again on its own after its held terminal was
-                // lost, once this start has started a process.
-                if (!nothingStarted && restartedNote) setSwitchNote(terminalNoteLine(restartedNote))
+                // Lane L19 recheck MINOR 2 (planning #553): in the tab's
+                // toast, no longer a bar above the terminal that moved it
+                // (sayStartNote). A terminal the app started again after the
+                // session helper lost it says nothing here (lane L15, second
+                // review round; the owner's rule of planning #565, and the
+                // approved mockup: until it has re-attached nothing is said,
+                // and its Restart reads Restarting): only one lost again
+                // within a minute speaks, as Disconnected (raiseDisconnected).
                 const carried = !nothingStarted && result && typeof result === 'object' && 'carry' in result ? result.carry : undefined
-                if (carried) setSwitchNote(terminalNoteLine(carryNote(carried, launchAccountName(account.providerAccountId))))
+                const startNote = carried ? terminalNoteLine(carryNote(carried, launchAccountName(account.providerAccountId))) : ''
                 // aicc_planning #544 part 2 (S34): a start that left the
                 // session's saved extra CLI arguments out says so once, in the
                 // same place, in main's words (the lead and the rule's own
@@ -1451,10 +1582,13 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // or Linux machine included, which the tab's mark cannot see
                 // when the config does not name the machine's kind. The
                 // owner's rule: a fallback says why on screen, not only in the
-                // log. Beside another note of this start, both are said.
+                // log. Beside another note of this start, each is its own
+                // toast (a state and 1-3 words, #565), the second waiting its
+                // turn behind the first.
                 const leftOut = !nothingStarted && result && typeof result === 'object' && 'extraArgsLeftOut' in result && typeof result.extraArgsLeftOut === 'string'
                   ? terminalNoteLine(result.extraArgsLeftOut) : ''
-                if (leftOut) setSwitchNote((said) => (said ? terminalNoteLine(`${said} ${leftOut}`) : leftOut))
+                if (startNote) sayStartNote(sessionId, startNote)
+                if (leftOut) sayStartNote(sessionId, leftOut)
                 // Settled with a PTY: an exit held meanwhile was the replaced
                 // run's, and is dropped. Main starting nothing (a preparation
                 // closed or swept meanwhile) ends the start here instead.
@@ -1482,7 +1616,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                   planModeWait?.cancel()
                   planModeWait = typeWhenCodexComposerReady(sessionId, '/plan', {
                     timeoutMs: CODEX_PLAN_MODE_WAIT_MS,
-                    onGiveUp: (why) => { if (!disposed) setSwitchNote(terminalNoteLine(planModeNote(why))) },
+                    onGiveUp: (why) => { if (!disposed) sayStartNote(sessionId, planModeNote(why)) },
                   })
                 }
                 settleOwnStart(nothingStarted ? 'nothing-started' : 'started', endText)
@@ -1497,6 +1631,12 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 if (disposed) { endSpawnElsewhere(spawnToken, line); return }
                 console.error('[TerminalView] pty.spawn failed', err)
                 hiddenOutput?.flush()
+                // Lane L15, second review round (MINOR): this start's link was
+                // set before the spawn (attaching, or restarting after the
+                // app's own Restart), and only an output or a start that
+                // started nothing clears it; none comes of a spawn that threw,
+                // so the failure line would sit in a held-back screen.
+                useTabLinkStore.getState().set(sessionId, null)
                 writeAppLine(line)
                 markNeverStarted()
                 // No PTY came of this spawn: an exit held meanwhile ends the
@@ -1998,7 +2138,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // main sends it only for a launch that names such a command.
       if (!shellOnly && ssh && typeof window.electronAPI.pty.onPlanModeNote === 'function') {
         unsubPlanNote = window.electronAPI.pty.onPlanModeNote(sessionId, (why) => {
-          if (!disposed) setSwitchNote(terminalNoteLine(planModeNote(why)))
+          if (!disposed) sayStartNote(sessionId, planModeNote(why))
         })
       }
       // 2.1.3-beta.30 (planning #531): an SSH tab whose start took the usual
@@ -2008,7 +2148,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // before the usual path starts, so this listens from the view's start.
       if (ssh && typeof window.electronAPI.pty.onUsualPathNote === 'function') {
         unsubUsualPathNote = window.electronAPI.pty.onUsualPathNote(sessionId, (note) => {
-          if (!disposed) setSwitchNote(terminalNoteLine(note))
+          if (!disposed) sayStartNote(sessionId, note)
         })
       }
       unsubExit = window.electronAPI.pty.onExit(sessionId, (exitCode) => {
@@ -2019,11 +2159,21 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         if (!exitHold.exit(exitCode)) return
         // Starting again on its own: no line (its new view shows a note), and
         // the spawn tracker stays for that Restart's own kill.
-        if (lost?.restarting) { markExited(null, true); return }
-        // aicc_planning#479: lost again within a minute, so nothing starts:
-        // the note above the terminal, which said it was started again, now
-        // says it was not and points to Restart, as the terminal's line does.
-        if (lost && !disposed) setSwitchNote(terminalNoteLine(lost.note))
+        // Lane L15 review (MAJOR; the mockup's Restarting): the app starts it
+        // again itself, so its screen is held back further until the new
+        // start's first output (stores/tabLinkStore.ts linkAtStart keeps it).
+        if (lost?.restarting) { useTabLinkStore.getState().set(sessionId, 'restarting'); markExited(null, true); return }
+        // aicc_planning#479: lost again within a minute, so nothing starts.
+        // planning #553 (2.1.3-beta.32, lane L19): the tab's toast says
+        // Disconnected, with Reconnect (the tab's own Restart of this
+        // terminal, as the start after its first loss was), until a Restart
+        // of the tab resolves it; its Copy line is the words the terminal's
+        // last line says.
+        if (lost && !disposed) {
+          // The start notes of the run that ended are over.
+          usePasteHintStore.getState().resolve(parentOfPartnerPtyId(sessionId) ?? sessionId, startNoteOrigin(sessionId))
+          raiseDisconnected(sessionId, lost.note)
+        }
         markExited(lost ? lost.line : processExitLine(exitCode))
       })
 
@@ -2080,7 +2230,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // listener is on `document`, shared by every mounted TerminalView.
       disposeKeybindings = installTerminalKeybindings({
         term: {
-          getSelection: () => term?.getSelection() ?? '',
+          // D53: smart copy, as on every copy path.
+          getSelection: () => (term ? copySelection(term, copyWrapOf(shellOnly, provider)) : ''),
           paste: (text) => term?.paste(text),
           clearSelection: () => term?.clearSelection(),
         },
@@ -2121,23 +2272,27 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // around it, aicc_planning#497); everything else opens
       // TerminalContextMenu, where Copy and Paste are explicit clicks. Paste
       // routes through xterm's paste() so bracketed-paste mode
-      // (\x1b[200~...\x1b[201~) is respected.
+      // (\x1b[200~...\x1b[201~) is respected. Shift held (Shift+right-click;
+      // on macOS Shift+Ctrl+click too) opens the menu with a selection KEPT,
+      // so Copy, Copy one line and Copy as shown act on it (planning #563);
+      // without Shift a selection copies, as before.
       handleContextMenu = async (e: MouseEvent) => {
         e.preventDefault()
         e.stopPropagation()
         if (!term) return
         const classicMode = useSettingsStore.getState().settings.classicTerminalCopyPaste !== false
-        const { action, bracketedPaste } = resolveContextMenuIntent(term, classicMode, contextMenuClickRow(e, term))
+        const { action, bracketedPaste } = resolveContextMenuIntent(term, classicMode, contextMenuClickRow(e, term), e.shiftKey)
         // #21: right-clicking an http/https link with nothing selected opens the
         // menu so "Copy link address" is available (instead of a blind paste).
-        // A live selection still copies the selection (action==='copy') and wins.
+        // A live selection still copies the selection (action==='copy') and wins;
+        // with Shift held the menu opens with both.
         const linkUri = linkHoverRef.current?.current() ?? null
         if (linkUri && action !== 'copy') {
           setCtxMenu({ x: e.clientX, y: e.clientY, hasSelection: !!term.getSelection(), linkUri })
           return
         }
         if (action === 'copy') {
-          const sel = term.getSelection()
+          const sel = copySelection(term, copyWrapOf(shellOnly, provider))
           if (sel) {
             try {
               await navigator.clipboard.writeText(sel)
@@ -2173,6 +2328,20 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         setCtxMenu({ x: e.clientX, y: e.clientY, hasSelection: !!term.getSelection() })
       }
       container.addEventListener('contextmenu', handleContextMenu, true)
+
+      // macOS Ctrl+click on a selection: its mousedown (the LEFT button's) would
+      // reach xterm's selection first and drop the selection (Shift: move its
+      // end) before the contextmenu above could copy it or keep it for the menu
+      // (mouseDownKeepsSelection). Kept from xterm, as xterm keeps a right
+      // button's; what xterm's own mousedown does besides (no native selection,
+      // focus) is done here.
+      handleMenuMouseDown = (e: MouseEvent) => {
+        if (!term || !mouseDownKeepsSelection(e, term)) return
+        e.preventDefault()
+        e.stopPropagation()
+        term.focus()
+      }
+      container.addEventListener('mousedown', handleMenuMouseDown, true)
 
       // SANITIZE EVERY NATIVE PASTE ROUTE — sanitizeClipboardForPaste is only a
       // true chokepoint if nothing can paste around it. readClipboardText() covers
@@ -2232,6 +2401,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       linkHoverRef.current?.dispose()
       linkHoverRef.current = null
       if (handleContextMenu) container.removeEventListener('contextmenu', handleContextMenu, true)
+      if (handleMenuMouseDown) container.removeEventListener('mousedown', handleMenuMouseDown, true)
       if (handlePaste) container.removeEventListener('paste', handlePaste, true)
       if (handleWheel) container.removeEventListener('wheel', handleWheel)
       // #85: the next terminal for this session starts at the live bottom, so
@@ -2270,8 +2440,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     setCtxMenu(null)
     terminalRef.current?.focus()
   }
-  const ctxMenuCopy = async () => {
-    const sel = terminalRef.current?.getSelection()
+  // Copy (smart, D53), "Copy one line" and "Copy as shown" differ only in how
+  // they read the selection.
+  const ctxMenuCopyWith = async (read: (term: Terminal) => string) => {
+    const t = terminalRef.current
+    const sel = t ? read(t) : ''
     setCtxMenu(null)
     if (sel) {
       try {
@@ -2286,6 +2459,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     terminalRef.current?.clearSelection()
     terminalRef.current?.focus()
   }
+  const ctxMenuCopy = () => ctxMenuCopyWith((t) => copySelection(t, copyWrapOf(shellOnly, provider)))
+  const ctxMenuCopyOneLine = () => ctxMenuCopyWith(copySelectionOneLine)
+  // xterm's own text, for what smart copy cannot tell apart; only where smart
+  // copy joins rows (a Terminal only tab already copies as shown).
+  const ctxMenuCopyAsShown = copyWrapOf(shellOnly, provider) ? () => ctxMenuCopyWith(copySelectionAsShown) : undefined
   const ctxMenuPaste = async () => {
     setCtxMenu(null)
     const text = await readClipboardText()
@@ -2328,35 +2506,19 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           {signInBannerText(session?.signInAgain === true, session?.signInProblem)}
         </div>
       )}
-      {switchNote && (
-        // P3.6 (VM findings V1 and V4): in the new-account notice's place
-        // above the terminal, outside its buffer, so no clear-screen from
-        // the session removes it; muted text in the app's tested treatment
-        // (--text-muted on --surface-panel, token-contrast.test.ts).
-        <div
-          role="status"
-          data-testid="switch-note"
-          // pr-12 (48px) keeps the dismiss clear of the GitHub button that
-          // floats over this corner (GitHubPanel gh-fab: absolute top-2
-          // right-2, 32px with its padding and border): 8 + 32 + 8 px.
-          className="border-b border-surface0 text-xs pl-3 pr-12 py-1.5 shrink-0 flex items-start gap-2"
-          style={{ background: 'var(--surface-panel)', color: 'var(--text-muted)' }}
-        >
-          <span className="flex-1 min-w-0">{switchNote}</span>
-          <button
-            type="button"
-            onClick={() => setSwitchNote(null)}
-            className="px-1 rounded hover:text-text focus-ring shrink-0"
-            style={{ color: 'var(--text-muted)' }}
-            title="Dismiss"
-            aria-label="Dismiss"
-          >{String.fromCodePoint(0x00d7)}</button>
-        </div>
-      )}
+      {/* Lane L19 recheck MINOR 2 (planning #553): a start's notes (the
+          P3.6 switch note's place, VM findings V1 and V4) are the tab's
+          toast out of its status line (sayStartNote), never a bar here that
+          moved the terminal. */}
       <div
         ref={xtermContainerRef}
         className="flex-1 overflow-hidden"
+        data-link={link ?? 'live'}
         style={{
+          // 2.1.3-beta.32 (lane L15; the approved "Notices and dialogs"
+          // mockup v1): the screen held back while the tab re-attaches or
+          // restarts, faded back in on attach; no pulse (stores/tabLinkStore.ts).
+          ...heldBackStyle(link, reducedMotion),
           minHeight: 0,
           padding: '8px 10px 8px 18px',
           // content-box: FitAddon reads getComputedStyle(container).height,
@@ -2398,6 +2560,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           linkUri={ctxMenu.linkUri}
           onCopyLink={ctxMenuCopyLink}
           onCopy={ctxMenuCopy}
+          onCopyOneLine={ctxMenuCopyOneLine}
+          onCopyAsShown={ctxMenuCopyAsShown}
           onPaste={ctxMenuPaste}
           onRepaint={() => {
             requestResync(sessionId)

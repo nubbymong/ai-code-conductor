@@ -7,7 +7,8 @@ import type { HelperCaptureRun, HelperDisplay } from '../../../../src/main/snap/
 /**
  * One press of the new Snap on Windows (plan 2.1.3-beta.16 A1,
  * aicc_planning#401), with every port a fake: the helper's run, its pictures,
- * Electron's displays, the overlay and the save. What is checked:
+ * Electron's displays, the overlay and the keep (in memory: since
+ * 2.1.3-beta.32, planning #554, a Snap writes no file). What is checked:
  *   - each picture reaches the overlay at its display's physical size, with
  *     the display's scale, and the answer is cut at physical pixels (100%,
  *     150%, a display left of the primary), or the display whole;
@@ -109,10 +110,10 @@ function press(o: Opts = {}) {
       const a = o.answer === undefined ? null : o.answer
       return typeof a === 'function' ? a(shown) : a
     },
-    save: (p) => {
+    keep: (p) => {
       if (o.saveThrows) throw new Error('ENOSPC')
       calls.saved.push(p)
-      return 'C:\\res\\screenshots\\screenshot-1.jpg'
+      return 'snap-key-1'
     },
     log: (l) => { calls.log.push(l) },
   }
@@ -135,7 +136,7 @@ describe('a press that works: the overlay gets each display\'s picture, and the 
 
   it('at 100%, a rectangle is cut at the same pixels, rows the right way up', async () => {
     const { result, calls } = press({ answer: { id: 101, rect: { x: 5, y: 4, width: 20, height: 12 } } })
-    expect(await result).toEqual({ kind: 'saved', file: 'C:\\res\\screenshots\\screenshot-1.jpg' })
+    expect(await result).toEqual({ kind: 'kept', key: 'snap-key-1' })
     const cut = calls.saved[0]
     expect([cut.width, cut.height]).toEqual([20, 12])
     expect(px(cut, 0, 0)).toEqual([5, 4, 1, 255])
@@ -144,7 +145,7 @@ describe('a press that works: the overlay gets each display\'s picture, and the 
 
   it('at 150%, the DIP rectangle is cut at its display\'s physical pixels (each edge times 1.5)', async () => {
     const { result, calls } = press({ screens: [PRIMARY, HIGH], answer: { id: 202, rect: { x: 4, y: 2, width: 20, height: 12 } } })
-    expect((await result).kind).toBe('saved')
+    expect((await result).kind).toBe('kept')
     const cut = calls.saved[0]
     expect([cut.width, cut.height]).toEqual([30, 18])
     expect(px(cut, 0, 0)).toEqual([6, 3, 2, 255])
@@ -153,7 +154,7 @@ describe('a press that works: the overlay gets each display\'s picture, and the 
 
   it('on a display left of the primary, the rectangle is cut from that display\'s own picture', async () => {
     const { result, calls } = press({ screens: [PRIMARY, LEFT], answer: { id: 303, rect: { x: 2, y: 3, width: 10, height: 5 } } })
-    expect((await result).kind).toBe('saved')
+    expect((await result).kind).toBe('kept')
     const cut = calls.saved[0]
     expect([cut.width, cut.height]).toEqual([10, 5])
     expect(px(cut, 0, 0)).toEqual([2, 3, 3, 255])
@@ -161,7 +162,7 @@ describe('a press that works: the overlay gets each display\'s picture, and the 
 
   it('Whole screen saves that display\'s whole picture, at its physical size', async () => {
     const { result, calls } = press({ screens: [PRIMARY, HIGH], answer: { id: 202, whole: true } })
-    expect((await result).kind).toBe('saved')
+    expect((await result).kind).toBe('kept')
     expect([calls.saved[0].width, calls.saved[0].height]).toEqual([60, 45])
     expect(px(calls.saved[0], 59, 44)).toEqual([59, 44, 2, 255])
   })
@@ -216,7 +217,7 @@ describe('every other failure hands the press to the previous Snap, with one lin
     ['an overlay that fails', { overlayThrows: 'the page did not load\nstack' }, /the overlay failed \(the page did not load\)/],
     ['an overlay that fails with its own reason', { overlayReason: 'no-ready' }, /the overlay failed \(no-ready\);/],
     ['an answer for a display not shown', { answer: { id: 999, whole: true } }, /a display it was not shown/],
-    ['a save that fails', { answer: { id: 101, whole: true }, saveThrows: true }, /the picture could not be saved/],
+    ['a keep that fails', { answer: { id: 101, whole: true }, saveThrows: true }, /the picture could not be kept/],
     ['no helper', { helper: null }, /no session helper to run/],
     ['a folder that cannot be made', { makeFolderThrows: true }, /the capture folder could not be made/],
   ]
@@ -236,7 +237,7 @@ describe('every other failure hands the press to the previous Snap, with one lin
 
 describe('the press folder is removed on every path, and before the overlay opens', () => {
   const paths: Array<[string, Opts]> = [
-    ['saved', { answer: { id: 101, whole: true } }],
+    ['kept', { answer: { id: 101, whole: true } }],
     ['cancelled', { answer: null }],
     ['exit 3', { run: { kind: 'exit', code: 3, stdout: '', stderr: '', ms: 1 } }],
     ['exit 1', { run: { kind: 'exit', code: 1, stdout: '', stderr: '', ms: 1 } }],
@@ -245,7 +246,7 @@ describe('the press folder is removed on every path, and before the overlay open
     ['a missing picture', { files: {} }],
     ['an unmatched display', { appDisplays: [] }],
     ['an overlay that fails', { overlayThrows: 'gone' }],
-    ['a save that fails', { answer: { id: 101, whole: true }, saveThrows: true }],
+    ['a keep that fails', { answer: { id: 101, whole: true }, saveThrows: true }],
   ]
   for (const [name, opts] of paths) {
     it(name, async () => {

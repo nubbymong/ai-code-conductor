@@ -6,8 +6,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
  * items, Rectangle and Window, answer a one-shot token for the picture main
  * keeps (`snapToken`) and no path, as soon as the capture ends: the renderer
  * hands the token to the paste on the paste channel, so the Snap button is
- * usable again while the paste runs. The saved file is still saved (the
- * capture's own), and no answer names it: the path route behind the test
+ * usable again while the paste runs. The picture is kept in memory (since
+ * 2.1.3-beta.32, planning #554; before, a file), and no answer names it: the path route behind the test
  * switch, which answered it with the session's image line, went in
  * 2.1.3-beta.22 (aicc_planning#459). A capture that names no session is not
  * made. The token itself (keepSnapForPaste, takeSnapForPaste) is one-shot,
@@ -20,7 +20,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
  */
 
 const handlers = new Map<string, (...args: unknown[]) => unknown>()
-const FILE = 'C:\\res\\screenshots\\screenshot-2026-11-28-101500.jpg'
+// Since 2.1.3-beta.32 (planning #554) a capture answers the key of the
+// picture it kept in memory, not a file.
+const FILE = 'snap-0123abcd4567ef89'
 const TOKEN = 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6'
 const captureRectangle = vi.fn(async (..._args: unknown[]): Promise<unknown> => FILE)
 const captureWindow = vi.fn(async (..._args: unknown[]): Promise<unknown> => FILE)
@@ -33,8 +35,7 @@ vi.mock('../../../../src/main/screenshot-capture', () => ({
   captureRectangle: (...args: unknown[]) => captureRectangle(...args),
   captureWindow: (...args: unknown[]) => captureWindow(...args),
   listWindows: vi.fn(),
-  cleanupOldScreenshots: vi.fn(),
-  saveSnapPicture: vi.fn(),
+  keepNewSnapPicture: vi.fn(),
   keepSnapForPaste: vi.fn(() => TOKEN),
 }))
 vi.mock('../../../../src/main/config-manager', () => ({ readConfig: () => ({ snapEngineWindows: 'new' }) }))

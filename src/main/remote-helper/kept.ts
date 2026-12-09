@@ -27,6 +27,7 @@
  */
 import { readListing, type HolderRecord } from '../session-helper/protocol'
 import type { RemoteKeptSession, RemoteMachineSessions } from '../../shared/remote-machines'
+import { reasonDataText } from '../../shared/machine-reason-words'
 import { launchFailure, launchHash, scriptHostOf, type RemoteMachineRecord } from './machines'
 import { hostHelperOs } from './host-flavour'
 import { LABEL_RE } from './scripts'
@@ -101,6 +102,8 @@ export function keptView(r: HolderRecord, did?: string): RemoteKeptSession {
     attached: r.attached,
     running: r.child === 'running',
     ...(known ? { accountId: known.accountId, ...(known.title ? { title: known.title } : {}) } : {}),
+    // 2.1.3-beta.32 (plan section 3.4; planning #540): when the helper started it, from its own record.
+    ...(Number.isSafeInteger(r.started) && r.started > 0 ? { startedAt: r.started } : {}),
   }
 }
 
@@ -109,7 +112,8 @@ export function keptView(r: HolderRecord, did?: string): RemoteKeptSession {
  *  (session-accounts.ts noteMachineListing); one that did not removes
  *  nothing. */
 export function machineSessions(did: string, l: KeptListing): RemoteMachineSessions {
-  if (!l.ok) return { did, ok: false, why: l.why }
+  // 2.1.3-beta.32 (plan D57): the Sessions row's code, with the cause as data on one line.
+  if (!l.ok) return { did, ok: false, why: l.why, whyCode: 'sessions-not-listed', whyData: reasonDataText(l.why) }
   const sessions = l.sessions.map((r) => keptView(r, did))
   noteMachineListing(did, sessions.map((k) => k.appSessionId))
   return { did, ok: true, sessions }

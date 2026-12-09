@@ -24,9 +24,9 @@ import { TEST_JOB_RE } from '../../../scripts/release-gate.mjs'
 
 const ROOT = resolve(__dirname, '../../..')
 const read = (p: string) => readFileSync(resolve(ROOT, p), 'utf-8').replace(/\r\n/g, '\n')
-type Step = { name?: string; if?: unknown; uses?: string; run?: string; shell?: string; env?: Record<string, unknown>; with?: Record<string, unknown>; 'working-directory'?: string }
+type Step = { name?: string; if?: unknown; uses?: string; run?: string; shell?: string; env?: Record<string, unknown>; with?: Record<string, unknown>; 'working-directory'?: string; 'continue-on-error'?: unknown }
 type Job = { name?: string; if?: unknown; needs?: unknown; 'runs-on'?: string; env?: Record<string, unknown>; steps: Step[]; strategy?: { matrix: Record<string, unknown> }; permissions?: Record<string, string>; 'continue-on-error'?: unknown; 'timeout-minutes'?: number }
-type Input = { type?: string; default?: unknown; required?: boolean }
+type Input = { type?: string; default?: unknown; required?: boolean; description?: string }
 const ci = yaml.load(read('.github/workflows/ci.yml')) as { on: { pull_request: { types: string[] }; workflow_dispatch: { inputs: Record<string, Input> } }; jobs: Record<string, Job> }
 const job = ci.jobs['snap-e2e']
 
@@ -129,6 +129,13 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect(JSON.stringify(job.env ?? {})).not.toContain('runner.')
   })
 
+  // continue-on-error is a key of the step, never text of its command: a
+  // red or retried Playwright run, or the step that fails the job on one,
+  // with that key set leaves the job green (aicc_planning#555 review).
+  it('has no step that continues on error, so a red check or a red no-retry check fails the job', () => {
+    for (const s of job.steps) expect(s['continue-on-error'], String(s.name ?? s.uses)).toBeUndefined()
+  })
+
   it('builds the helper in release with the lock file and checks its imports, installs as the Windows test jobs do, and builds the app, before Playwright runs', () => {
     const build = step('Build the helper')
     expect(build.run).toBe('cargo build --locked --release --bin aicc-helper')
@@ -151,7 +158,7 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect(cmd.split(/\s+/)).toContain('--retries=0')
     expect(cmd.split(/\s+/)).toContain('--workers=1')
     expect(cmd.match(/--retries\b/g)).toHaveLength(1)
-    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\||continue-on-error/)
+    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\|/)
     // The JSON report the next step reads is written where it reads it.
     expect(cmd).toMatch(/--reporter=\S*\bjson\b/)
     expect(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).toBe(step('Fail a run Playwright retried').env?.REPORT)
@@ -199,12 +206,70 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
   it('has a job timeout, which no step raises', () => {
     // Since 2.1.3-beta.21 (plan phase 2, 2.3) set per dispatch from the press
     // count times each test's bound plus the build: 45 for parts one and
-    // two, 70 with the paste probes, 75 with the paste gate (95 until
-    // 2.1.3-beta.22 deleted its path-route group: aicc_planning#459).
+    // two, then what the paste part adds (aicc_planning#459 took its path-route
+    // group out of `gate`). Playwright gives every beforeAll, afterAll and test
+    // a slot of its own at the project timeout unless it sets one (worker
+    // timeSlot, 1.63), so a close hook counts. The Accounts layout check and
+    // the window motion check were not in the sum; each adds its slots
+    // (aicc_planning#555), as the tab toast layout check does (planning #553,
+    // lane L19) and the sidebar refresh shots do (planning #567, lane L16).
+    // Every figure below is read from the specs.
     const minutes = (paste: string) => Number(evalValue(job['timeout-minutes'], dispatch({ snap_e2e: true, snap_e2e_paste: paste })))
-    expect(minutes('')).toBe(45)
-    expect(minutes('probe')).toBe(70)
-    expect(minutes('gate')).toBe(75)
+    const MIN = 60_000
+    const config = Number(/^\s*timeout:\s*(\d[\d_]*)/m.exec(read('playwright.config.ts'))?.[1]?.replace(/_/g, ''))
+    expect(config, 'the project timeout in playwright.config.ts').toBe(30_000)
+    // One spec file: its hooks and tests, and the bounds they set themselves.
+    const slots = (file: string) => {
+      const src = read(file)
+      expect(src, `${file}: a shape this count does not hold for`).not.toMatch(/test\.(beforeEach|afterEach|slow)\(|\.configure\(\{[^}]*timeout/)
+      const hooks = (src.match(/^\s*test\.(beforeAll|afterAll)\(/gm) ?? []).length
+      const tests = (src.match(/^\s*test\(/gm) ?? []).length
+      const own = [...src.matchAll(/test\.setTimeout\((\d[\d_]*)\)/g)].map((m) => Number(m[1].replace(/_/g, '')))
+      expect(own.length, `${file}: more bounds than slots`).toBeLessThanOrEqual(hooks + tests)
+      return { hooks, tests, own, ms: own.reduce((a, b) => a + b, 0) + (hooks + tests - own.length) * config }
+    }
+    const accounts = slots('tests/e2e/accounts-page.spec.ts')
+    expect({ hooks: accounts.hooks, tests: accounts.tests, own: accounts.own }, 'the Accounts spec: two hooks and three tests, all at the config\'s timeout').toEqual({ hooks: 2, tests: 3, own: [] })
+    expect(accounts.ms / MIN).toBe(2.5)
+    const motion = slots('tests/e2e/window-motion.spec.ts')
+    expect({ hooks: motion.hooks, tests: motion.tests, own: motion.own }, 'the motion spec: its start hook, then its two tests; its close hook takes the config\'s').toEqual({ hooks: 2, tests: 2, own: [150_000, 180_000, 180_000] })
+    expect(motion.ms / MIN).toBe(9)
+    const toast = slots('tests/e2e/tab-toast.spec.ts')
+    expect({ hooks: toast.hooks, tests: toast.tests, own: toast.own }, 'the toast spec: its start hook, then its five tests, two of them with a bound of their own; its close hook takes the config\'s').toEqual({ hooks: 2, tests: 5, own: [150_000, 60_000, 60_000] })
+    expect(toast.ms / MIN).toBe(6.5)
+    const sidebar = slots('tests/e2e/sidebar-refresh.spec.ts')
+    expect({ hooks: sidebar.hooks, tests: sidebar.tests, own: sidebar.own }, 'the sidebar refresh spec: its start hook, then its four shots, each at the config timeout, as its close hook is').toEqual({ hooks: 2, tests: 4, own: [150_000] })
+    expect(sidebar.ms / MIN).toBe(5)
+
+    // Part three (the paste part) is read from snap-windows.spec.ts: its
+    // constants, and the expressions that use them, which must still be there.
+    const whole = read(SPEC)
+    const snap = whole.slice(whole.indexOf("test.describe('PW2:"))
+    expect(snap.length, 'the spec has a PW2 group, and the groups after it are part three').toBeLessThan(whole.length)
+    const num = (name: string) => Number(new RegExp(`^const ${name} = (\\d[\\d_]*)\\b`, 'm').exec(whole)?.[1]?.replace(/_/g, ''))
+    const [LAUNCH, CODEX_START, PRESS, CODEX_TURN, CLAUDE_TURN, PLACEHOLDER] = ['LAUNCH_MS', 'CODEX_START_MS', 'PRESS_TEST_MS', 'CODEX_TURN_MS', 'CLAUDE_TURN_MS', 'PW1_PLACEHOLDER_BOUND_MS'].map(num)
+    const presses = (/^const GRADES = \[([\d, ]+)\]/m.exec(whole)?.[1] ?? '').split(',').length
+    for (const expr of ['test.setTimeout(LAUNCH_MS + 30_000)', 'test.setTimeout(4 * 2 * (PW1_PLACEHOLDER_BOUND_MS + CLAUDE_TURN_MS + 25_000) + 60_000)', 'test.setTimeout(PRESS_TEST_MS + 2 * CODEX_TURN_MS)', 'test.setTimeout(PRESS_TEST_MS + 2 * CLAUDE_TURN_MS)']) expect(snap, expr).toContain(expr)
+    expect(snap.match(/test\.setTimeout\(LAUNCH_MS \+ CODEX_START_MS \+ 60_000\)/g), 'a start hook of PW1 and of each gate group').toHaveLength(3)
+    expect(snap.match(/test\.afterAll\(async \(\) => \{\n\s*test\.setTimeout\(120_000\)/g), 'a close hook of PW1 and of each gate group').toHaveLength(3)
+    expect(presses, 'the gate\'s presses per group').toBe(8)
+    const start = LAUNCH + CODEX_START + 60_000
+    const close = 120_000
+    // PW2: its start hook, its test, and its close hook at the config's timeout.
+    const pw2 = LAUNCH + 30_000 + 120_000 + config
+    // A PW1 group: start hook, its one test, close hook.
+    const pw1 = start + 4 * 2 * (PLACEHOLDER + CLAUDE_TURN + 25_000) + 60_000 + close
+    // The gate's two groups: start hook, eight presses, close hook.
+    const gate = start + presses * (PRESS + 2 * CODEX_TURN) + close + start + presses * (PRESS + 2 * CLAUDE_TURN) + close
+    expect([pw2, pw1, gate]).toEqual([210_000, 870_000, 1_780_000])
+
+    const build = 45 * MIN
+    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms
+    expect(checks / MIN).toBe(23)
+    expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
+    expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
+    expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([68, 101, 98])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
@@ -262,7 +327,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the Accounts page layout spec'
     expect(cmd.split(/\s+/)).toContain('--retries=0')
     expect(cmd.split(/\s+/)).toContain('--workers=1')
     expect(cmd.match(/--retries\b/g)).toHaveLength(1)
-    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\||continue-on-error/)
+    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\|/)
     expect(cmd).toMatch(/--reporter=\S*\bjson\b/)
     expect(run.if).toBe('${{ !cancelled() }}')
     expect(names().indexOf('Build the app')).toBeLessThan(names().indexOf('Run the Accounts page layout check'))
@@ -281,5 +346,217 @@ describe('ci.yml: the Snap e2e dispatch also runs the Accounts page layout spec'
     expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
     expect(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).not.toBe(step('Run the Snap end-to-end check').env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
     expect(names().indexOf('Fail a layout run Playwright retried or reported flaky')).toBeLessThan(names().indexOf('Upload the readings and the report'))
+  })
+})
+
+// nubbymong/aicc_planning#555 (plan 2.1.3-beta.32, L1.5; facts F2 and F3): the
+// same dispatch runs the window's motion spec against the built app, after
+// the checks above and whatever they answered, with retries off, and fails on
+// a retried or flaky test as they do; its readings and its report go into the
+// folder that is uploaded.
+describe('ci.yml: the Snap e2e dispatch also runs the window motion spec', () => {
+  const MOTION_SPEC = 'tests/e2e/window-motion.spec.ts'
+  const RUN = 'Run the window motion check'
+  const CHECK = 'Fail a motion run Playwright retried or reported flaky'
+
+  it('runs that one spec with retries off and one worker, after the app is built, whatever the checks before it answered', () => {
+    const run = step(RUN)
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith(`npx playwright test ${MOTION_SPEC} `), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retries=0')
+    expect(cmd.split(/\s+/)).toContain('--workers=1')
+    expect(cmd.match(/--retries\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\|/)
+    expect(cmd).toMatch(/--reporter=\S*\bjson\b/)
+    expect(run.shell).toBe('bash')
+    expect(run.if).toBe('${{ !cancelled() }}')
+    expect(names().indexOf('Build the app')).toBeLessThan(names().indexOf(RUN))
+    expect(names().indexOf('Fail a layout run Playwright retried or reported flaky')).toBeLessThan(names().indexOf(RUN))
+  })
+
+  it('hands the spec a readings folder inside the uploaded one, and the spec writes there', () => {
+    const run = step(RUN)
+    const out = String(run.env?.MOTION_E2E_OUT ?? '')
+    expect(out, 'MOTION_E2E_OUT is not set').not.toBe('')
+    expect(out.startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    expect(read(MOTION_SPEC)).toContain('process.env.MOTION_E2E_OUT')
+  })
+
+  it('fails the job when its report shows a retried, flaky or failed test, and uploads that report', () => {
+    const run = step(RUN)
+    const check = step(CHECK)
+    expect(String(check.run).trim()).toBe('node scripts/ci/playwright-no-retry.mjs "$REPORT"')
+    expect(check.shell).toBe('bash')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    const others = ['Run the Snap end-to-end check', 'Run the Accounts page layout check'].map((n) => step(n).env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(others).not.toContain(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(names().indexOf(RUN)).toBeLessThan(names().indexOf(CHECK))
+    expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
+  })
+
+  it('is named, with the Accounts check, in the text of the dispatch input that starts it', () => {
+    const text = String(ci.on.workflow_dispatch.inputs.snap_e2e.description)
+    expect(text).toContain('Account usage page\'s layout check')
+    expect(text).toContain('window\'s motion check')
+  })
+})
+
+// planning #553 (plan 2.1.3-beta.32, lane L19; recheck MAJOR 1): the same
+// dispatch runs the tab toast spec against the built app, after the motion
+// check and whatever the checks before it answered, with retries off, and
+// fails on a retried or flaky test as they do; its readings, its three shots
+// and its report go into the folder that is uploaded.
+describe('ci.yml: the Snap e2e dispatch also runs the tab toast layout spec', () => {
+  const TOAST_SPEC = 'tests/e2e/tab-toast.spec.ts'
+  const RUN = 'Run the tab toast layout check'
+  const CHECK = 'Fail a toast run Playwright retried or reported flaky'
+
+  it('runs that one spec with retries off and one worker, after the app is built, whatever the checks before it answered', () => {
+    const run = step(RUN)
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith(`npx playwright test ${TOAST_SPEC} `), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retries=0')
+    expect(cmd.split(/\s+/)).toContain('--workers=1')
+    expect(cmd.match(/--retries\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\|/)
+    expect(cmd).toMatch(/--reporter=\S*\bjson\b/)
+    expect(run.shell).toBe('bash')
+    expect(run.if).toBe('${{ !cancelled() }}')
+    expect(names().indexOf('Build the app')).toBeLessThan(names().indexOf(RUN))
+    expect(names().indexOf('Fail a motion run Playwright retried or reported flaky')).toBeLessThan(names().indexOf(RUN))
+  })
+
+  it('hands the spec a readings folder inside the uploaded one, and the spec writes its readings and its three shots there', () => {
+    const run = step(RUN)
+    const out = String(run.env?.TAB_TOAST_E2E_OUT ?? '')
+    expect(out, 'TAB_TOAST_E2E_OUT is not set').not.toBe('')
+    expect(out.startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    const spec = read(TOAST_SPEC)
+    expect(spec).toContain('process.env.TAB_TOAST_E2E_OUT')
+    for (const file of ['tab-toast-readings.json', 'tab-toast-info.png', 'tab-toast-review.png', 'tab-toast-disconnected.png']) expect(spec, file).toContain(`'${file}'`)
+  })
+
+  it('fails the job when its report shows a retried, flaky or failed test, and uploads that report', () => {
+    const run = step(RUN)
+    const check = step(CHECK)
+    expect(String(check.run).trim()).toBe('node scripts/ci/playwright-no-retry.mjs "$REPORT"')
+    expect(check.shell).toBe('bash')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    const others = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check'].map((n) => step(n).env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(others).not.toContain(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(names().indexOf(RUN)).toBeLessThan(names().indexOf(CHECK))
+    expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
+  })
+
+  it('is named in the text of the dispatch input that starts it', () => {
+    expect(String(ci.on.workflow_dispatch.inputs.snap_e2e.description)).toContain('tab toast layout check')
+  })
+})
+
+// planning #567 (plan 2.1.3-beta.32, lane L16): the same dispatch shoots the
+// sidebar refresh against the built app, after the toast check and whatever
+// the checks before it answered, with retries off, and fails on a retried or
+// flaky test as they do; its readings, its four shots and its report go into
+// the folder that is uploaded.
+describe('ci.yml: the Snap e2e dispatch also runs the sidebar refresh spec', () => {
+  const SIDEBAR_SPEC = 'tests/e2e/sidebar-refresh.spec.ts'
+  const RUN = 'Run the sidebar refresh shots'
+  const CHECK = 'Fail a sidebar run Playwright retried or reported flaky'
+
+  it('runs that one spec with retries off and one worker, after the app is built, whatever the checks before it answered', () => {
+    const run = step(RUN)
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith(`npx playwright test ${SIDEBAR_SPEC} `), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retries=0')
+    expect(cmd.split(/\s+/)).toContain('--workers=1')
+    expect(cmd.match(/--retries\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\|/)
+    expect(cmd).toMatch(/--reporter=\S*\bjson\b/)
+    expect(run.shell).toBe('bash')
+    expect(run.if).toBe('${{ !cancelled() }}')
+    expect(names().indexOf('Build the app')).toBeLessThan(names().indexOf(RUN))
+    expect(names().indexOf('Fail a toast run Playwright retried or reported flaky')).toBeLessThan(names().indexOf(RUN))
+  })
+
+  it('hands the spec a readings folder inside the uploaded one, and the spec writes its readings and its four shots there', () => {
+    const run = step(RUN)
+    const out = String(run.env?.SIDEBAR_E2E_OUT ?? '')
+    expect(out, 'SIDEBAR_E2E_OUT is not set').not.toBe('')
+    expect(out.startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    const spec = read(SIDEBAR_SPEC)
+    expect(spec).toContain('process.env.SIDEBAR_E2E_OUT')
+    for (const file of ['sidebar-refresh-readings.json', 'sidebar-cards.png', 'sidebar-narrow.png', 'tab-headers.png', 'quick-start.png']) expect(spec, file).toContain(`'${file}'`)
+  })
+
+  it('fails the job when its report shows a retried, flaky or failed test, and uploads that report', () => {
+    const run = step(RUN)
+    const check = step(CHECK)
+    expect(String(check.run).trim()).toBe('node scripts/ci/playwright-no-retry.mjs "$REPORT"')
+    expect(check.shell).toBe('bash')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    const others = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check'].map((n) => step(n).env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(others).not.toContain(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(names().indexOf(RUN)).toBeLessThan(names().indexOf(CHECK))
+    expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
+  })
+
+  it('is named in the text of the dispatch input that starts it', () => {
+    expect(String(ci.on.workflow_dispatch.inputs.snap_e2e.description)).toContain('sidebar refresh shots')
+  })
+})
+
+// nubbymong/aicc_planning#555 (review of the motion step): every `playwright
+// test` run clears its output folder when it starts, test-results unless
+// --output names another (Playwright 1.63, runner/tasks: "clear output"), and
+// the job uploads test-results at its end. A run that shares a folder with
+// an earlier one therefore deletes that run's own failure files (its error
+// context and attachments) before they are uploaded. So the Snap run keeps
+// test-results, and each run after it writes its own folder inside the
+// uploaded one.
+describe('ci.yml: the Snap e2e job\'s Playwright runs do not clear each other\'s files', () => {
+  const RUNS = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots']
+  // The folder a run writes its Playwright files to: its --output, read
+  // through the step's env (a shell line may not hold an expression), or the
+  // default.
+  const outputOf = (name: string): string => {
+    const run = step(name)
+    const cmd = String(run.run).trim()
+    const flags = cmd.match(/--output\b/g) ?? []
+    if (flags.length === 0) return 'test-results'
+    expect(flags, `${name}: --output more than once`).toHaveLength(1)
+    const m = / --output "\$([A-Z][A-Z_]*)"$/.exec(cmd)
+    expect(m, `${name}: --output is not the last flag, as a quoted env variable: ${cmd}`).not.toBeNull()
+    const dir = String(run.env?.[m![1]] ?? '')
+    expect(dir, `${name}: ${m![1]} is not set in the step's env`).not.toBe('')
+    return dir
+  }
+
+  it('gives no two runs one output folder, and each run after the Snap run its own folder inside the uploaded one', () => {
+    const snapOut = String(step(RUNS[0]).env?.SNAP_E2E_OUT)
+    const dirs = RUNS.map(outputOf)
+    expect(new Set(dirs).size, JSON.stringify(dirs)).toBe(RUNS.length)
+    expect(dirs[0], 'the Snap run keeps the default folder').toBe('test-results')
+    for (const [i, dir] of dirs.entries()) {
+      if (i > 0) expect(dir.startsWith(`${snapOut}/`), `${RUNS[i]}: ${dir}`).toBe(true)
+      expect(dir, RUNS[i]).not.toBe(snapOut)
+    }
+    // Not the folders the motion and toast specs write their own readings
+    // to, and no run's folder inside another's.
+    expect(dirs).not.toContain(String(step(RUNS[2]).env?.MOTION_E2E_OUT))
+    expect(dirs).not.toContain(String(step(RUNS[3]).env?.TAB_TOAST_E2E_OUT))
+    expect(dirs).not.toContain(String(step(RUNS[4]).env?.SIDEBAR_E2E_OUT))
+    for (const a of dirs.slice(1)) for (const b of dirs.slice(1)) if (a !== b) expect(a.startsWith(`${b}/`), `${a} in ${b}`).toBe(false)
+  })
+
+  it('still uploads the folder the Snap run writes to by default, and the uploaded folder holds the others', () => {
+    const upload = String(step('Upload the readings').with?.path)
+    expect(upload).toContain('test-results')
+    expect(upload).toContain(String(step(RUNS[0]).env?.SNAP_E2E_OUT))
   })
 })

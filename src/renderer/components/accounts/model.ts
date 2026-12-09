@@ -22,6 +22,7 @@ import type { AccountUsage, UsageSignInProblem } from '../../../shared/usage-typ
 import type { AccountUsageHistory } from '../../../shared/account-types'
 import type { AccountContext, AccountRunningSession, AccountView as SavedView } from '../../../shared/account-views'
 import type { IdentityColorKey } from '../../../shared/identity-colors'
+import type { AccountMachinesData } from './machineRows'
 
 /** An account on the page: a profile or a registry account. */
 export interface AccountKey {
@@ -119,8 +120,13 @@ export interface AccountsPageData {
   /** Each account's kept usage history, keyed accountsApi.ts historyKeyOf:
    *  the line's spark and the bar's weekly curve. */
   history?: Readonly<Record<string, AccountUsageHistory>>
-  /** The machines' names by id, for the bar's Running list. */
+  /** The machines' names by id (each machine's own name, machineLabel), for
+   *  the bar's Running list. */
   machineNames?: Readonly<Record<string, string>>
+  /** 2.1.3-beta.32 (#540, D37, D54): the machines added, each provider's last
+   *  read of them and the sign-in tabs open now, for the bar's Machines row.
+   *  Absent: no machine is added, or Remote sessions are not in this build. */
+  machines?: AccountMachinesData
   /** The saved views (settings.accountViews) and the context shown
    *  (settings.accountContext). Absent: none saved, Availability. */
   views?: readonly SavedView[]
@@ -145,9 +151,10 @@ export interface HoldingTab {
  *  `messageToo`: main's words say more than the tabs do, so they are said
  *  as well (a removal that cleared the account's claude.ai sign-in first).
  *  `checked`: Check sign-in's answer, so the line can drop its note once the
- *  account's record moves on from it. */
+ *  account's record moves on from it. `title`: the note's whole sentence,
+ *  as its hover, where the note is a state's few words (review F3). */
 export type ActionResult =
-  | { ok: true; note?: string; checked?: KnownAuthState }
+  | { ok: true; note?: string; title?: string; checked?: KnownAuthState }
   | { ok: false; message: string; sessions?: readonly HoldingTab[]; more?: number; messageToo?: boolean }
 
 /** What the page asks for. The live page calls the app's bridge and stores
@@ -179,7 +186,9 @@ export interface AccountsPageActions {
    *  none entered), or the mark cleared. Null, or main's reason. */
   setThrowaway(key: AccountKey, throwaway: boolean, until?: string): Promise<string | null>
   /** The bar's add mode: a new account of `providerId` with its name, colour
-   *  and throwaway mark, then its sign-in. Null, or why it was not added. */
+   *  and throwaway mark, then its sign-in. Null, or why it was not added:
+   *  the reason the system gave, which the panel draws as data after its
+   *  own "Not added". */
   addWith(providerId: ProviderId, choice: AddChoice): Promise<string | null>
   /** A profile: a new profile and its sign-in tab (useAddAccount). A registry
    *  provider: AddProviderAccountDialog. */
@@ -231,4 +240,25 @@ export interface AccountsPageActions {
   resolveConflict(conflict: IdentityConflictView, keep: 'registry' | 'legacy'): Promise<ActionResult>
   /** The account list failed to load: read it again. */
   reload(): void
+  /** 2.1.3-beta.32 (#540, D37): open the account's sign-in tab on a machine
+   *  (utils/hostSignIn.ts openHostSignInTab, today's sign-in tab). Null, or
+   *  why no tab could open: its short line (D57), and the whole reason as
+   *  the line's hover. */
+  signInOnMachine(key: AccountKey, did: string): MachineRefusal | null
+  /** D54: adopt the account's folder an earlier install left on a machine.
+   *  The page only asks the store (askAdopt); the app root's host
+   *  (HostSignInNotice) asks the question and runs it. */
+  adoptOnMachine(key: AccountKey, did: string): void
+  /** Open a machine on the Machines page (null: This computer). Absent
+   *  where the app gives the page no way to (AccountsRoute's
+   *  onOpenMachine): the Machines row's names are then plain text, never a
+   *  button that does nothing. */
+  openMachine?(did: string | null): void
+}
+
+/** Why a sign-in tab could not open on a machine (D57): one short line from
+ *  the words file, and the whole reason as its hover. */
+export interface MachineRefusal {
+  text: string
+  title: string
 }

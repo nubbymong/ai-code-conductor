@@ -1,0 +1,369 @@
+// Add a machine, in the right bar (2.1.3-beta.32, lane L6; planning #551 and
+// the approved mockup v3's Add panel): the machine itself, never a saved
+// config. Its address, user, port and how it signs in, then its name. "Fill
+// from config" only fills the form in, from any saved SSH config, an
+// inactive one included.
+//
+// Two steps (plan D38): Add connects first ("Checking"): main makes the first
+// connection and one read-only look, and answers what it read (the address
+// line's dot then reads Answered, and the name is the machine's own unless
+// one was typed), the machine already added there (Already added as its
+// name, with Open), or why it could not. Then the install question, with
+// Install; nothing is written there before it. An Add that worked renames
+// the machine to the name typed, where it differs from the machine's own.
+//
+// The duplicate (L0.1): Connect's answer reads "Already added as <name>",
+// the machine's own name as the page names it (never main's "label (target)"
+// form); the fill list's and the install refusal's read "Already added"
+// alone. Each has Open.
+//
+// Step L5.5 (the approved mockup v3's Add panel): under the sign-in, the Key
+// side's key file (typed, or picked with Browse: only its path crosses, and
+// the app never opens the file) and the Password side's password, which
+// Connect's first contact uses in place of ssh's own question. A form filled
+// from a config that keeps a password, with none typed, uses that config's
+// (its field reads "From config"). Empty: the user's own keys, or ssh asks.
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import type { RemoteConnectAnswer, RemoteConnectRequest, RemoteConsentAsk, RemoteConnectSeen, RemoteSignInKind } from '../../../shared/remote-machines'
+import { REMOTE_ADDRESS_MAX, REMOTE_KEY_FILE_MAX, REMOTE_MACHINE_NAME_MAX, REMOTE_PORT_MAX } from '../../../shared/remote-machines'
+import { REMOTE_SIGN_IN_ANSWER_MAX } from '../../../shared/remote-sign-in'
+import { REMOTE_USER_MAX } from '../../../shared/remote-names'
+import { MACHINE_REASON_WORDS, reasonDataText } from '../../../shared/machine-reason-words'
+import { DialogButton } from '../ui/Dialog'
+import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
+import { RightBarSection } from '../RightBar'
+import type { FillItem } from './model'
+import { targetOf } from './model'
+import { Dot, FormRow, ReasonLine } from './parts'
+import type { Reason } from './Bars'
+import type { RemoteResult } from './useRemoteMachines'
+import { ALREADY_ADDED_AS, INSTALL_ON, MACHINES_PAGE_WORDS as W } from './words'
+
+const FIELD = 'w-full h-8 px-2.5 rounded-[8px] border text-[12.5px] outline-none focus-ring'
+const FIELD_STYLE: React.CSSProperties = { borderColor: 'var(--border-strong)', background: 'var(--surface-base)', color: 'var(--text-primary)' }
+
+/** The saved configs, as Fill from config lists them. */
+function FillMenu({ items, onPick }: { items: readonly FillItem[]; onPick: (item: FillItem) => void }) {
+  const [open, setOpen] = useState(false)
+  useMenuOccludesNativePanes(open, { onBody: true })
+  const trigger = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
+  useEffect(() => {
+    if (!open) return
+    const t = trigger.current?.getBoundingClientRect()
+    if (t) setPos({ top: t.bottom + 4, left: t.left })
+    const onDown = (e: MouseEvent) => {
+      if (menu.current?.contains(e.target as Node) || trigger.current?.contains(e.target as Node)) return
+      setOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [open])
+  useEffect(() => { if (open && pos) menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus() }, [open, pos])
+  const onKey = (e: React.KeyboardEvent) => {
+    const list = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])]
+    const at = list.indexOf(document.activeElement as HTMLElement)
+    if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); setOpen(false); trigger.current?.focus(); return }
+    if (e.key === 'ArrowDown' && list.length) { e.preventDefault(); list[(at + 1) % list.length].focus() }
+    if (e.key === 'ArrowUp' && list.length) { e.preventDefault(); list[(at - 1 + list.length) % list.length].focus() }
+  }
+  return (
+    <div className="flex items-center min-h-6 -ml-1 mb-2">
+      <button
+        ref={trigger}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        disabled={items.length === 0}
+        onClick={() => setOpen((o) => !o)}
+        className="inline-flex items-center gap-1.5 h-6 px-1 rounded-[6px] text-[12px] focus-ring disabled:opacity-40"
+        style={{ color: 'var(--text-secondary)' }}
+        data-testid="machines-add-fill"
+      >
+        {W.fillFromConfig}
+        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ color: 'var(--text-muted)' }}><path d="M2 3.5L5 6.5L8 3.5" /></svg>
+      </button>
+      {open && createPortal(
+        <div
+          ref={menu}
+          role="menu"
+          aria-label={W.fillFromConfig}
+          onKeyDown={onKey}
+          className="fixed z-[60] w-[292px] max-h-[320px] overflow-y-auto rounded-[9px] border p-1 shadow-xl"
+          style={{ top: pos?.top ?? 0, left: pos?.left ?? 0, visibility: pos ? 'visible' : 'hidden', background: 'var(--surface-overlay)', borderColor: 'var(--border-strong)' }}
+          data-testid="machines-add-fill-menu"
+        >
+          {items.map((it) => (
+            <button
+              key={it.configId}
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              onClick={() => { setOpen(false); onPick(it) }}
+              className="w-full grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 items-baseline text-left px-2.5 py-1.5 rounded-[6px] text-[12px] font-medium hover:bg-[var(--surface-raised)] focus:bg-[var(--surface-raised)] focus:outline-none"
+              style={{ color: 'var(--text-primary)' }}
+              data-testid="machines-add-fill-item"
+              data-config={it.configId}
+            >
+              <span className="min-w-0 truncate" data-copy="data">{it.label}</span>
+              {it.inactive ? <span className="text-[11px] font-normal" style={{ color: 'var(--text-muted)' }}>{W.inactive}</span> : <span />}
+              <span className="col-span-2 min-w-0 truncate text-[11px] font-normal leading-4 font-mono" style={{ color: 'var(--text-muted)' }} data-copy="data">{it.target}</span>
+            </button>
+          ))}
+        </div>,
+        document.body,
+      )}
+    </div>
+  )
+}
+
+/** Where Add stands. */
+type Step = 'form' | 'connecting' | 'asking' | 'installing'
+
+/** Main's name for a machine with its address after it ("build-box
+ *  (dev@build-box.lan:22)", remote-helper/machines.ts machineName), less the
+ *  address: the name alone. */
+export function bareMachineName(name: string): string {
+  return name.replace(/\s*\([^()]*@[^()]*\)\s*$/, '').trim() || name
+}
+
+/** Browse's picker through the app's bridge (step L5.5): a path, or null. */
+function bridgePickKeyFile(): Promise<string | null> {
+  const pick = window.electronAPI?.machines?.remote?.pickKeyFile
+  return typeof pick === 'function' ? pick() : Promise.resolve(null)
+}
+
+/** Connect's request from the form (step L5.5): the key file only on the Key
+ *  side and the password only on the Password side, each only when there is
+ *  one; the config the form was filled from, for its saved password. */
+export function connectRequest(f: { host: string; user: string; port: number; signIn: RemoteSignInKind; keyFile: string; password: string; fromConfig: string | null }): RemoteConnectRequest {
+  const keyFile = f.keyFile.trim()
+  return {
+    host: f.host.trim(), user: f.user.trim(), port: f.port, signIn: f.signIn,
+    ...(f.signIn === 'key' && keyFile !== '' ? { keyFile } : {}),
+    ...(f.signIn === 'password' && f.password !== '' ? { password: f.password } : {}),
+    ...(f.fromConfig ? { fromConfig: f.fromConfig } : {}),
+  }
+}
+
+export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConnect, onInstall, onRename, onOpen, onAdded, onCancel, onPickKeyFile = bridgePickKeyFile }: {
+  fill: readonly FillItem[]
+  /** Saved configs that sign in with a saved password. */
+  passwordConfigs: ReadonlySet<string>
+  /** The machine added already at this user, address and port. */
+  addedAt: (host: string, user: string, port: number) => string | undefined
+  /** An added machine's name as the page names it (machineLabel). */
+  nameOf: (did: string) => string | undefined
+  onConnect: (req: RemoteConnectRequest) => Promise<RemoteConnectAnswer | null>
+  onInstall: (token: string) => Promise<RemoteResult>
+  onRename: (did: string, name: string) => Promise<RemoteResult>
+  /** Open a machine already added (its bar). */
+  onOpen: (did: string) => void
+  onAdded: (did: string | undefined) => void
+  onCancel: () => void
+  /** Browse for a key file (step L5.5): its path, or null. Default: the app's bridge. */
+  onPickKeyFile?: () => Promise<string | null>
+}) {
+  const [host, setHost] = useState('')
+  const [user, setUser] = useState('')
+  const [port, setPort] = useState('22')
+  const [signIn, setSignIn] = useState<RemoteSignInKind>('key')
+  // Step L5.5: the Key side's key file, the Password side's password, and the
+  // saved config the form was filled from (for its saved password).
+  const [keyFile, setKeyFile] = useState('')
+  const [password, setPassword] = useState('')
+  const [fromConfig, setFromConfig] = useState<string | null>(null)
+  const [name, setName] = useState('')
+  const [typed, setTyped] = useState(false)
+  const [step, setStep] = useState<Step>('form')
+  const [seen, setSeen] = useState<RemoteConnectSeen | null>(null)
+  const [ask, setAsk] = useState<RemoteConsentAsk | null>(null)
+  const [dup, setDup] = useState<{ did: string; name?: string } | null>(null)
+  const [reason, setReason] = useState<Reason | null>(null)
+  const [details, setDetails] = useState(false)
+  const mounted = useRef(true)
+  useEffect(() => () => { mounted.current = false }, [])
+  // The page's names as they are now, for an answer that lands after a read.
+  const latest = useRef({ nameOf })
+  latest.current = { nameOf }
+
+  const portN = Number(port)
+  const portOk = Number.isInteger(portN) && portN >= 1 && portN <= REMOTE_PORT_MAX
+  const known = useMemo(() => (host.trim() && user.trim() && portOk ? addedAt(host, user, portN) : undefined), [host, user, portN, portOk, addedAt])
+  const shownDup = dup ?? (known ? { did: known } : null)
+  // Added meanwhile (another window, another Add), so Install was refused:
+  // once the list read after the refusal names the machine, its duplicate's
+  // row ("Already added", Open) says it, in place of the reason line. The
+  // list lands in a render after the answer, so this is the render's to say.
+  const shownReason = reason?.code === 'added-already' && shownDup ? null : reason
+  const ready = host.trim() !== '' && user.trim() !== '' && portOk && !shownDup && step === 'form'
+  const target = host.trim() && user.trim() ? targetOf(host.trim(), user.trim(), portOk ? portN : 22) : ''
+
+  // A change to the machine's fields starts over: what was read was another machine's.
+  // So does its sign-in (step L5.5): Connect's answer was signed in with the earlier one.
+  const touch = <T,>(set: (v: T) => void) => (v: T) => {
+    set(v)
+    setSeen(null); setAsk(null); setDup(null); setReason(null); setStep('form')
+  }
+  // Another address, user or port is not the filled config's machine: its saved password is not for it.
+  const touchMachine = <T,>(set: (v: T) => void) => (v: T) => { setFromConfig(null); touch(set)(v) }
+
+  const pick = (it: FillItem) => {
+    const saved = passwordConfigs.has(it.configId)
+    setHost(it.host); setUser(it.user); setPort(String(it.port))
+    setSignIn(saved ? 'password' : 'key')
+    // Step L5.5: a config that keeps a password lends it to Connect (main reads it from the store).
+    setFromConfig(saved ? it.configId : null)
+    setKeyFile(''); setPassword('')
+    setSeen(null); setAsk(null); setReason(null); setStep('form')
+    setDup(it.did ? { did: it.did } : null)
+  }
+
+  const browse = async () => {
+    let picked: string | null = null
+    try { picked = await onPickKeyFile() } catch { picked = null }
+    if (mounted.current && picked) touch(setKeyFile)(picked)
+  }
+
+  const add = async () => {
+    if (!ready) return
+    setReason(null)
+    setStep('connecting')
+    const r = await onConnect(connectRequest({ host, user, port: portN, signIn, keyFile, password, fromConfig }))
+    if (!mounted.current) return
+    if (!r) { setReason({ code: 'no-answer' }); setStep('form'); return }
+    if (!r.ok) { setReason(r.messageCode ? { code: r.messageCode, data: r.messageData } : { text: r.message }); setStep('form'); return }
+    if (r.kind === 'existing') {
+      setSeen(r.seen ?? null)
+      setDup({ did: r.existing.did, name: latest.current.nameOf(r.existing.did) ?? bareMachineName(r.existing.name) })
+      setStep('form')
+      return
+    }
+    setSeen(r.seen)
+    setAsk(r.ask)
+    if (!typed && r.seen.hostName) setName(r.seen.hostName)
+    setStep('asking')
+  }
+
+  const install = async () => {
+    if (!ask) return
+    setStep('installing')
+    const r = await onInstall(ask.token)
+    if (!mounted.current) return
+    if (r.again) { setAsk(r.again); setStep('asking'); return }
+    if (!r.ok) {
+      setReason(r.code ? { code: r.code, data: r.data } : { data: r.data })
+      setAsk(null)
+      setStep('form')
+      return
+    }
+    const wanted = name.trim()
+    if (r.did && wanted && wanted !== (seen?.hostName ?? '')) await onRename(r.did, wanted)
+    if (mounted.current) onAdded(r.did)
+  }
+
+  const answered = seen !== null
+  const shownName = name.trim() || seen?.hostName || target
+  const again = ask?.againCode
+  return (
+    <div data-testid="machines-add">
+      <RightBarSection testId="machines-add-form">
+        <FillMenu items={fill} onPick={pick} />
+        <FormRow label={W.address} htmlFor="machines-add-host" input>
+          <input id="machines-add-host" className={FIELD} style={FIELD_STYLE} value={host} maxLength={REMOTE_ADDRESS_MAX} placeholder={W.hostOrIp} autoComplete="off" spellCheck={false} onChange={(e) => touchMachine(setHost)(e.target.value)} data-testid="machines-add-host" />
+        </FormRow>
+        <FormRow label={W.user} htmlFor="machines-add-user" input>
+          <input id="machines-add-user" className={FIELD} style={FIELD_STYLE} value={user} maxLength={REMOTE_USER_MAX} autoComplete="off" spellCheck={false} onChange={(e) => touchMachine(setUser)(e.target.value)} data-testid="machines-add-user" />
+        </FormRow>
+        <FormRow label={W.port} htmlFor="machines-add-port" input>
+          <input id="machines-add-port" className={`${FIELD} !w-16 tabular-nums`} style={FIELD_STYLE} value={port} inputMode="numeric" maxLength={5} onChange={(e) => touchMachine(setPort)(e.target.value.replace(/[^0-9]/g, ''))} data-testid="machines-add-port" />
+        </FormRow>
+        <FormRow label={W.signIn} input>
+          <span className="inline-flex items-center gap-1.5" role="group" aria-label={W.signIn} data-testid="machines-add-sign-in">
+            {([['key', W.keyFile], ['password', W.savedPassword]] as const).map(([k, word]) => (
+              <button
+                key={k}
+                type="button"
+                aria-pressed={signIn === k}
+                onClick={() => touch(setSignIn)(k)}
+                className="inline-flex items-center h-7 px-3 rounded-[7px] border text-[12px] font-semibold focus-ring"
+                style={signIn === k
+                  ? { background: 'var(--surface-overlay)', borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }
+                  : { background: 'transparent', borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
+                data-testid={`machines-add-sign-in-${k}`}
+              >
+                {word}
+              </button>
+            ))}
+          </span>
+        </FormRow>
+        {signIn === 'key' ? (
+          <FormRow label={null} input testId="machines-add-key-row">
+            <input className={`${FIELD} flex-1 min-w-0`} style={FIELD_STYLE} value={keyFile} maxLength={REMOTE_KEY_FILE_MAX} placeholder={W.keyFilePlaceholder} aria-label={W.keyFile} autoComplete="off" spellCheck={false} onChange={(e) => touch(setKeyFile)(e.target.value)} data-testid="machines-add-key-file" />
+            <DialogButton onClick={() => { void browse() }} testId="machines-add-key-browse">{W.browse}</DialogButton>
+          </FormRow>
+        ) : (
+          <FormRow label={null} input testId="machines-add-password-row">
+            <input type="password" className={FIELD} style={FIELD_STYLE} value={password} maxLength={REMOTE_SIGN_IN_ANSWER_MAX} placeholder={fromConfig && password === '' ? W.fromConfig : W.password} aria-label={W.password} autoComplete="off" onChange={(e) => touch(setPassword)(e.target.value)} data-testid="machines-add-password" />
+          </FormRow>
+        )}
+        <FormRow label={W.name} htmlFor="machines-add-name" input>
+          <input id="machines-add-name" className={FIELD} style={FIELD_STYLE} value={name} maxLength={REMOTE_MACHINE_NAME_MAX} placeholder={W.machineName} autoComplete="off" spellCheck={false} onChange={(e) => { setName(e.target.value); setTyped(true) }} data-testid="machines-add-name" />
+          {target && (
+            <span className="basis-full flex items-center gap-1.5 min-w-0 mt-1 mb-0.5" data-testid="machines-add-address">
+              <Dot tone={answered ? 'green' : 'none'} label={answered ? W.answered : W.notAnswered} testId="machines-add-answered" />
+              <span className="min-w-0 truncate font-mono text-[11px] leading-4" style={{ color: 'var(--text-muted)' }} title={target} data-copy="data">{target}</span>
+            </span>
+          )}
+        </FormRow>
+        {shownDup && (
+          <div className="flex items-center gap-2 min-h-7 mt-2 text-[12px] leading-5" style={{ color: 'var(--text-secondary)' }} data-testid="machines-add-duplicate">
+            <span className="min-w-0 truncate">
+              {W.alreadyAdded}
+              {shownDup.name && <>{ALREADY_ADDED_AS}<b className="font-medium" style={{ color: 'var(--text-primary)' }} data-copy="data">{shownDup.name}</b></>}
+            </span>
+            <span className="ml-auto">
+              <DialogButton onClick={() => onOpen(shownDup.did)} testId="machines-add-open">{MACHINE_REASON_WORDS['added-already'].action}</DialogButton>
+            </span>
+          </div>
+        )}
+        {shownReason && (
+          <div className="flex items-center gap-2 min-h-7 mt-2" data-testid="machines-add-reason">
+            <ReasonLine code={shownReason.code} data={shownReason.data} fallback={shownReason.text} tone="danger" />
+            {shownReason.code === 'question-expired' && (
+              <span className="ml-auto"><DialogButton onClick={() => { setReason(null); void add() }} testId="machines-add-again">{MACHINE_REASON_WORDS['question-expired'].action}</DialogButton></span>
+            )}
+          </div>
+        )}
+        {(step === 'form' || step === 'connecting') && (
+          <div className="flex items-center gap-2 mt-3">
+            <DialogButton variant="primary" disabled={!ready} onClick={() => { void add() }} testId="machines-add-submit">{step === 'connecting' ? W.checking : W.add}</DialogButton>
+            <DialogButton variant="ghost" onClick={onCancel} testId="machines-add-cancel">{W.cancel}</DialogButton>
+          </div>
+        )}
+      </RightBarSection>
+      {ask && (step === 'asking' || step === 'installing') && (
+        <RightBarSection testId="remote-consent">
+          {again && <ReasonLine code={again} tone="secondary" testId="remote-consent-again" />}
+          <p className="text-[12px] leading-5 truncate" style={{ color: 'var(--text-primary)' }} data-testid="remote-consent-text">
+            <span>{INSTALL_ON} </span><span data-copy="data">{shownName}</span><span>?</span>
+          </p>
+          <div className="flex items-center gap-2 mt-2" data-testid="remote-consent-buttons">
+            <DialogButton variant="primary" disabled={step === 'installing'} onClick={() => { void install() }} testId="remote-consent-install">{W.install}</DialogButton>
+            <DialogButton variant="ghost" disabled={step === 'installing'} onClick={onCancel} testId="remote-consent-cancel">{W.cancel}</DialogButton>
+            <button type="button" aria-expanded={details} onClick={() => setDetails((d) => !d)} className="ml-auto text-[12px] focus-ring rounded px-1" style={{ color: 'var(--text-secondary)' }} data-testid="remote-consent-details-toggle">{W.details}</button>
+          </div>
+          {details && (
+            <ul className="mt-2 flex flex-col gap-0.5" data-testid="remote-consent-details">
+              {ask.details.map((d, i) => (
+                <li key={i} className="min-w-0 truncate font-mono text-[11px] leading-4" style={{ color: 'var(--text-muted)' }} title={d} data-reason="data">{reasonDataText(d)}</li>
+              ))}
+            </ul>
+          )}
+        </RightBarSection>
+      )}
+    </div>
+  )
+}

@@ -11,6 +11,8 @@
  * to keep the session store out), so flipping the rule fails these too.
  */
 import React from 'react'
+import fs from 'node:fs'
+import path from 'node:path'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
@@ -205,9 +207,12 @@ describe('QuickStartPanel — the same rule, the same way out', () => {
     expect(q('[data-testid="quick-start-start"]')).toBeNull()
     const blocked = q('[data-testid="quick-start-start-blocked"]')!
     expect(blocked.getAttribute('aria-disabled')).toBe('true')
-    expect(blocked.className).toContain('--border-subtle')
-    expect(blocked.className).toContain('--surface-raised')
-    expect(blocked.className).toContain('--text-muted')
+    // planning #567 (mockup v7): a refused start keeps its outline's place;
+    // the stylesheet steps it back to the muted text and the subtle border
+    // (styles.css .q2-start:is(:disabled, [aria-disabled="true"])).
+    expect(blocked.className.split(' ')).toEqual(expect.arrayContaining(['q2-start', 'cursor-not-allowed']))
+    const css = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8')
+    expect(css).toContain('.q2-start:is(:disabled, [aria-disabled="true"]) { color: var(--text-muted); border-color: var(--border-subtle); cursor: not-allowed; }')
     expect(blocked.title).toBe(flattenPopoverCopy(alreadyRunningLaunchCopy('Pi-Miner')))
     act(() => { blocked.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
     act(() => { blocked.click() })

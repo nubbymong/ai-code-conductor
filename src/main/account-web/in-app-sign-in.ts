@@ -94,6 +94,7 @@ import {
   type WebServiceDescriptor,
 } from '../../shared/account-web-session'
 import { webSessionFromElectronCookies, type ElectronReadCookie } from './cookie-harvest'
+import { denyPartitionPermissions } from './partition-permissions'
 import { readAccountEmail, readServiceAccountEmail, readServiceIdentityShape, type IdentityAnswerShape, type IdentityShapeRead } from './account-email-read'
 
 /** Upper bound on any single Electron call here, mirroring sign-in.ts. */
@@ -399,7 +400,9 @@ async function driveSignInWindow(policy: WindowPolicy, a: DriveArgs): Promise<Dr
     // and the browser pane do).
     win.webContents.on('will-prevent-unload', (e: { preventDefault: () => void }) => { e.preventDefault() })
     // A page has no business reaching a camera/mic/clipboard on its own say-so.
-    win.webContents.session.setPermissionRequestHandler((_wc, _perm, cb) => cb(false))
+    // Through the partition's one handler (partition-permissions.ts), which
+    // grants this window nothing and keeps the sign-in link window's grant.
+    denyPartitionPermissions(win.webContents.session)
     // Nor any download: this window holds an emerging session.
     blockPartitionDownloads(s, 'account-web')
 

@@ -251,7 +251,7 @@ describe('Sidebar drag to reorder: the Saved tab (planning #542)', () => {
 
   it('while the search box filters, the rows it hides keep their indices', () => {
     render()
-    const input = container.querySelector('[data-testid="saved-tab"] input[placeholder="Search configs..."]') as HTMLInputElement
+    const input = container.querySelector('[data-testid="saved-tab"] input[aria-label="Search configs"]') as HTMLInputElement
     act(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'alpha')
       input.dispatchEvent(new Event('input', { bubbles: true }))

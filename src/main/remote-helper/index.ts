@@ -79,9 +79,11 @@ import { sudoSecretFits, type LaunchSpec } from '../session-helper/protocol'
 import { isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
 import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
 import { accountAliasesOf, accountFolder, accountNamer, adoptAccountFolders, hostAccountsState, machineAccounts, ownsFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, type HostProfile } from './host-accounts'
-import { joinNames, namedAccounts, notHeldName, sentenceStart } from '../../shared/host-accounts'
+import { HOST_LAUNCHABLE_STATES, joinNames, namedAccounts, notHeldName, sentenceStart } from '../../shared/host-accounts'
+import { notifyRemoteSignInDone } from '../account-web/remote-sign-in-done'
 import { ACCOUNT_PROFILE_RE } from './scripts'
 import { listKept, machineSessions } from './kept'
+import { HelperUpdateWait, forgetHelperUpdateTab, sweepEarlierSoon, takeRetryPress, takeUsualPathAfterFailedUpdate, updateFailedLately, waitForHelperUpdate } from './helper-update'
 import type { HolderKind } from './scripts'
 import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-files'
 import type { RemoteSignalDeps } from './signals'
@@ -162,6 +164,13 @@ function askingOn(d: RemoteHelperDeps, m: Pick<SshTarget, 'host' | 'port' | 'use
   try { d.runner.signIn?.asking?.({ host: m.host, port: m.port, user: m.user }) } catch { /* it asks nothing */ }
 }
 
+/** 2.1.3-beta.32 (lane L15 review, MAJOR): Retry after a helper update
+ *  failed is the user's own press, as Check is (machines.ts check): a saved
+ *  password the machine refused is tried again, and its ssh may ask them. */
+function retryPressOn(d: RemoteHelperDeps, m: Pick<SshTarget, 'host' | 'port' | 'user'>): void {
+  try { d.runner.signIn?.retry({ host: m.host, port: m.port, user: m.user }) } catch { /* it asks nothing */ }
+}
+
 export function setRemoteHelperDeps(d: RemoteHelperDeps | null): void {
   deps = d
 }
@@ -217,6 +226,13 @@ const openTabs = new Map<string, RemoteHelperPty>()
  *  terminal over, out of openTabs) still has no SSH flow. A marked tab that
  *  started nothing is here too (its note is its terminal). */
 const startedThroughHelper = new Map<string, IPty>()
+/** Plan 2.1.3-beta.32 (L9.3): each sign-in tab of a Claude account (the default
+ *  provider's), by app session id, to the account it signs in, until the tab is
+ *  closed; a Restart keeps it. A tab that has ended stays here (it is kept,
+ *  with its reason). Its close, with no other sign-in tab of the account left,
+ *  closes the account's sign-in window (account-web/sign-in-link.ts): nothing
+ *  that window shows can finish once the CLI that would take its code is gone. */
+const signInTabs = new Map<string, string>()
 /** 2.1.3-beta.19: each SSH tab's last path this run, by app session id,
  *  until the tab is closed: `kept` through the helper until it is ended (an
  *  SSH Persistent tab's), `clock` through it with the away clock, `today`
@@ -347,6 +363,8 @@ export function forgetRemoteHelperTab(sessionId: string, restart = false): void 
   startedThroughHelper.delete(sessionId)
   heldAs.delete(sessionId)
   if (restart) return
+  closedSignInTab(sessionId)
+  forgetHelperUpdateTab(sessionId)
   lastPath.delete(sessionId)
   todayTabs.delete(sessionId)
   restoredTabs.delete(sessionId)
@@ -358,6 +376,19 @@ export function forgetRemoteHelperTab(sessionId: string, restart = false): void 
   statusModels.delete(sessionId)
   promptsSeen.delete(sessionId)
   programRestarts.delete(sessionId)
+}
+
+/** A sign-in tab was closed (not restarted): its account's sign-in window goes
+ *  too, unless another sign-in tab of that account is still there (it may be
+ *  the one the window shows, or a kept one a Restart starts again). A tab
+ *  that ended signed in closed the window at its end already; this is then a
+ *  close of nothing. */
+function closedSignInTab(sessionId: string): void {
+  const profileId = signInTabs.get(sessionId)
+  if (profileId === undefined) return
+  signInTabs.delete(sessionId)
+  for (const other of signInTabs.values()) if (other === profileId) return
+  notifyRemoteSignInDone(profileId)
 }
 
 /** planning #498: the tabs whose next start follows a Restart of their CLI
@@ -434,8 +465,29 @@ export function remoteHelperFlowState(sessionId: string): RemoteHelperFlow | nul
   const started = startedThroughHelper.get(sessionId)
   if (!started) return null
   const did = keptOn.get(sessionId)
-  if (started instanceof NoticePty) return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), nothing: true }
+  // 2.1.3-beta.32 (lane L15): a tab waiting for its machine's helper update has started nothing yet either.
+  if (started instanceof NoticePty || started instanceof HelperUpdateWait) return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), nothing: true }
   return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), ...heldAs.get(sessionId) }
+}
+
+/** 2.1.3-beta.32 (lane L15; planning #566): tab `sessionId` waits for the
+ *  update of machine `m`'s helper (helper-update.ts), through the helper as
+ *  far as the app's other parts can tell, with nothing started yet. */
+function helperUpdateWaitOf(win: OutputWindow, d: RemoteHelperDeps, sessionId: string, m: RemoteMachineRecord, opts: { usualPath: boolean; cols: number; rows: number }): IPty {
+  // An update that put this build's helper there reads the machine's
+  // accounts again, as a Check that passed does (remote-machines-handlers.ts).
+  const onInstalled = (did: string): void => {
+    void readRemoteAccounts([did]).catch((err: Error) => d.log(`[remote-helper] ${did.slice(0, 8)}: the accounts after a helper update were not read (${err.message})`))
+  }
+  const wait = waitForHelperUpdate(win, { machines: d.machines, bundledSha256: d.bundledSha256, log: d.log, onInstalled }, sessionId, m, opts)
+  startedThroughHelper.set(sessionId, wait)
+  const kill = wait.kill.bind(wait)
+  wait.kill = () => {
+    if (startedThroughHelper.get(sessionId) === wait) startedThroughHelper.delete(sessionId)
+    kill()
+  }
+  if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, remoteHelperFlowState(sessionId))
+  return wait
 }
 
 /** 2.1.3-beta.26 (planning #485, review fix round): the flow state of a tab
@@ -781,6 +833,10 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     // switch was off stays there when it is turned on.
     return r.via === 'nothing' ? startsNothing(r) : usualPath(ROUTE_WHY.off)
   }
+  // 2.1.3-beta.32 (lane L15): read once for this start. Its update failed
+  // for its last start (it takes the usual path now), or it is Retry.
+  const usualAfterFailedUpdate = takeUsualPathAfterFailedUpdate(sessionId)
+  const retryPress = takeRetryPress(sessionId)
   let route: Route
   try {
     const machine = d.machines.findByTarget(ssh)
@@ -813,12 +869,31 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       helperOnly,
       // 2.1.3-beta.26 (planning #487): a saved password signs in through the app's askpass.
       ...passwordSignInOf(d, ssh),
+      // 2.1.3-beta.32 (lane L15; planning #566): its machine's helper update
+      // failed for its last start, and it has the usual path: it takes it.
+      // Lane L15 review (MINOR): so does a tab with the usual path started
+      // within UPDATE_FAILED_HOLD_MS of a failed update there, with no new
+      // attempt; a kept or helper-only tab still tries (and shows Retry).
+      ...(usualAfterFailedUpdate || (machine !== undefined && !marked && !helperOnly && updateFailedLately(machine.did)) ? { otherHelperFailed: true as const } : {}),
     })
   } catch (err) {
     return cannotTake(`the session helper's records could not be read (${(err as Error).message})`, HELPER_ONLY_STEP.notChecked)
   }
   if (route.via === 'nothing') return startsNothing(route)
   if (route.via === 'today') return usualPath(route.why)
+  // 2.1.3-beta.32 (lane L15; planning #566): another helper file there. The
+  // tab waits while the app installs this build's, with no user step, then
+  // starts again by its own Restart (helper-update.ts), which attaches a kept
+  // session again; a tab with the usual path takes it if the update fails.
+  if (route.otherHelper) {
+    // Lane L15 review (MAJOR): the update's ssh may ask for a key passphrase
+    // or a password as the tab's own start would (below): Retry is the
+    // user's press (as Check), a tab the user opens (or re-attaches) opens
+    // the asking window, and a restored one asks nothing.
+    if (retryPress) retryPressOn(d, route.machine)
+    else if (!restoredTabs.has(sessionId) || ssh.reconnect === true) askingOn(d, route.machine)
+    return helperUpdateWaitOf(win, d, sessionId, route.machine, { usualPath: !marked && !helperOnly, cols, rows })
+  }
   const m = route.machine
   // 2.1.3-beta.26 (planning #487): a tab the user opens (or re-attaches) may
   // ask them for a key passphrase or a password; a tab a restore brought back
@@ -993,6 +1068,9 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     if (!over) noteShown()
     over = true
     if (openTabs.get(sessionId) === pty) openTabs.delete(sessionId)
+    // 2.1.3-beta.32 (lane L15; planning #566): a session there ended, so an
+    // earlier helper copy kept for it may go now (no user step).
+    sweepEarlierSoon(d, m.did)
   })
   // A Restart or a close: its late output never reaches the tab's next terminal.
   const kill = pty.kill.bind(pty)
@@ -1454,6 +1532,15 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
     return signInNotStarted(win, sessionId, `the session helper's records could not be read (${(err as Error).message})`, cols, rows)
   }
   if (route.via !== 'helper') return signInNotStarted(win, sessionId, route.why, cols, rows)
+  // 2.1.3-beta.32 (lane L15 review, MINOR): another helper file there. The
+  // sign-in waits for this build's, as any tab the helper takes does, then
+  // starts again by its own Restart; it never signs in through the earlier
+  // file the record names. The user opened it, so its update may ask them.
+  if (route.otherHelper) {
+    if (takeRetryPress(sessionId)) retryPressOn(d, route.machine)
+    else askingOn(d, route.machine)
+    return helperUpdateWaitOf(win, d, sessionId, route.machine, { usualPath: false, cols, rows })
+  }
   const m = route.machine
   askingOn(d, m)
   const providerId = options.provider ?? DEFAULT_PROVIDER_ID
@@ -1478,6 +1565,9 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
   d.log(`[remote-helper] ${sessionId}: the sign-in of ${profileId} on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}) through the session helper, session ${pty.sid}${route.anchored ? ', held by a connection kept open for it' : ''}`)
   openTabs.set(sessionId, pty)
   startedThroughHelper.set(sessionId, pty)
+  // Only a default-provider (Claude) account has a sign-in window to close.
+  if (via.provider) signInTabs.delete(sessionId)
+  else signInTabs.set(sessionId, profileId)
   noteHeldAs(sessionId, { anchored: route.anchored })
   if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, remoteHelperFlowState(sessionId))
   let over = false
@@ -1487,17 +1577,28 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
     win.webContents.send(`pty:data:${sessionId}`, data)
   })
   let readAfter = false
-  pty.onExit(() => {
+  pty.onExit((e) => {
     over = true
     if (openTabs.get(sessionId) === pty) openTabs.delete(sessionId)
     if (readAfter) return
     readAfter = true
+    // Plan 2.1.3-beta.32 (D49): the code the helper there recorded for the
+    // sign-in program (-1: the link to it was lost) goes on the notice, so
+    // the renderer closes the tab only on 0 with the account read signed in.
+    const code = e?.exitCode
+    const exitCode = typeof code === 'number' && Number.isInteger(code) ? code : undefined
     // Its end reads the machine again (section 3.1.6), whatever ended it.
     void readMachineAccounts(accountsCtx(d), m, via).then((acc) => {
       const a = acc.accounts.find((x) => x.profileId === profileId)
       const state = a?.state ?? 'not-read'
-      d.log(`[remote-helper] ${sessionId}: after the sign-in of ${profileId} on ${m.host}, it reads ${state}`)
-      sendNotice(win, { kind: 'sign-in-ended', sessionId, did: m.did, profileId, state, ...(state === 'someone-else' && a?.facts?.identity ? { identity: a.facts.identity } : {}), ...(acc.provider ? { provider: acc.provider } : {}) })
+      d.log(`[remote-helper] ${sessionId}: after the sign-in of ${profileId} on ${m.host}${exitCode === undefined ? '' : ` (exit ${exitCode})`}, it reads ${state}`)
+      sendNotice(win, { kind: 'sign-in-ended', sessionId, did: m.did, profileId, state, ...(state === 'someone-else' && a?.facts?.identity ? { identity: a.facts.identity } : {}), ...(acc.provider ? { provider: acc.provider } : {}), ...(exitCode === undefined ? {} : { exitCode }) })
+      // Signed in, the end D49 closes the tab on: the account's sign-in
+      // window (a Claude account's: account-web/sign-in-link.ts) goes too.
+      // Only the default provider's accounts have one, and theirs is the
+      // read that names no provider (host-accounts.ts stateKey), as the
+      // notice above reads it: the registry's own mark, not a name check.
+      if (exitCode === 0 && !acc.provider && HOST_LAUNCHABLE_STATES.includes(state)) notifyRemoteSignInDone(profileId)
     })
   })
   const kill = pty.kill.bind(pty)
@@ -1822,6 +1923,8 @@ export async function endRemoteSession(did: string, sid: string): Promise<Remote
   const driver = RemoteDriver.forEnd({ appPtyId: rec.label, machine: m, installId: d.machines.installId(), runner: d.runner, log: d.log, ...(d.signals ? { signals: d.signals } : {}) })
   const r = await driver.endKept(rec)
   d.log(`[remote-helper] ${sid}: ${r.ok ? 'ended' : `not ended (${r.why})`} on ${m.host} from the Machines page`)
+  // 2.1.3-beta.32 (lane L15): an earlier helper copy kept for it may go now.
+  if (r.ok) sweepEarlierSoon(d, m.did)
   return r.ok ? { ok: true, message: `Ended the session on ${machineName(m)}.` } : { ok: false, message: `The session on ${machineName(m)} was not ended: ${r.why}.` }
 }
 

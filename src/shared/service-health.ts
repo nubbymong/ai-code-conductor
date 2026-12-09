@@ -93,6 +93,13 @@ export interface WatchdogSessionMonitor {
    *  triggers BY DESIGN, so the sleep indicator skips it (RC8). Computed only
    *  for silent sessions — the only ones the moon consults. */
   hasMonitors?: boolean
+  /** 2.1.3-beta.32 D52 (aicc_planning #562): true while Claude Code lists
+   *  background tasks (sub-agents, workflows) under the session's prompt and
+   *  the time on one of them changed, or a row appeared, within the last
+   *  120 s, as the Watchdog's scans read them. Read at every scan, silent or
+   *  not. The sleep indicator skips such a session, and its card's working
+   *  mark holds. */
+  hasSubflows?: boolean
 }
 
 /** Snapshot of the whole watchdog subsystem for the services view (#235). */
@@ -195,4 +202,108 @@ export function computeThroughput(prev: ThroughputSample | null, next: Throughpu
   if (dEvents <= 0) return 0
   const perSec = (dEvents / dtMs) * 1000
   return Math.round(perSec * 10) / 10
+}
+
+// -- the helpers' reports (2.1.3-beta.32, plan v3.3 lane L17 step L17.2) --------
+
+/**
+ * Planning #552: what main read of each machine's session helper, for the
+ * Services overlay. A helper is one holder process per session
+ * (src/shared/helper-status.ts), so a machine's figures are its holders'
+ * added up: the holders the app has a connection to now, each asked on that
+ * connection (src/main/helper-health.ts). Typed figures only: no name, path
+ * or text from any machine. The window names each machine from its own
+ * lists (the Machines page's views, and This computer's status).
+ */
+export const HELPER_HEALTH_THIS_COMPUTER = 'this-computer'
+
+/** How often main asks each holder while the overlay is open, and while it
+ *  is closed, at most; and how long an ask waits for its answer. */
+export const HELPER_HEALTH_OPEN_EVERY_MS = 10_000
+export const HELPER_HEALTH_CLOSED_EVERY_MS = 60_000
+export const HELPER_HEALTH_ASK_TIMEOUT_MS = 3_000
+/** The overlay reads every HELPER_HEALTH_OPEN_EVERY_MS while it is open; it
+ *  counts as open this long after its last read. */
+export const HELPER_HEALTH_WATCH_MS = 15_000
+/** The most events the snapshot carries, newest last. */
+export const HELPER_HEALTH_EVENTS_MAX = 50
+/** How often the overlay reads while it is open: a little past
+ *  HELPER_HEALTH_OPEN_EVERY_MS, so a read that lands a few ms early on the
+ *  timer still finds each holder due (and the report at most ~10 s old),
+ *  while main's bound of one ask per holder every 10 s holds exactly. Well
+ *  under HELPER_HEALTH_WATCH_MS, so the overlay stays counted as open. */
+export const HELPER_HEALTH_READ_EVERY_MS = HELPER_HEALTH_OPEN_EVERY_MS + 500
+/** A machine whose tabs go through its helper but whose holders the app has
+ *  no connection to reads "reconnecting" this long after the app last had
+ *  one (or last heard from it), then "unreachable": a tab tries again for
+ *  about 95 s (remote-helper/session.ts RECONNECT_DELAYS_MS). */
+export const HELPER_HEALTH_RECONNECT_MS = 120_000
+
+export interface HelperHealthMachine {
+  /** HELPER_HEALTH_THIS_COMPUTER, or an added machine's device id. */
+  id: string
+  /** Its holders the app has a connection to now. */
+  holders: number
+  /** Of them, those whose last ask was answered with a report that read. */
+  answered: number
+  /** Of them, those that do not offer the report (a helper before 0.3.0). */
+  older: number
+  /** The sessions the answered holders hold (each holds one, or none while it starts or ends). */
+  held: number
+  /** Their CPU, added up: hundredths of a percent of one core (100 is 1 %);
+   *  null where none of them gave it. */
+  cpu: number | null
+  /** Their resident memory, added up, in bytes; null where none gave it. */
+  mem: number | null
+  /** The longest uptime among them, in seconds, by its holder's own clock;
+   *  null with no answer. */
+  up: number | null
+  /** When that holder started (ms since 1970, its machine's clock); null with no answer. */
+  started: number | null
+  /** `error` messages the holders sent since each one's previous report read
+   *  (since it started, at its first), added up. A holder whose connection
+   *  closed and opened again is the same holder: its count goes on from the
+   *  report read before the close. */
+  errors: number
+  /** The helper's version from the newest report, [major, minor, patch];
+   *  null when none read or it was not three numbers. */
+  version: [number, number, number] | null
+  /** When the newest report was read, by this computer's clock (ms); null with none. */
+  readAt: number | null
+  /** The last half hour, one entry a minute, oldest first: each the sum of
+   *  the holders' samples at that place from the newest; null where none gave one. */
+  history: { cpu: Array<number | null>; mem: Array<number | null> }
+  /** When the app last had a connection open to one of its holders (this
+   *  computer's clock, ms); null when it has had none this run. With
+   *  `holders` 0, the machine's links have all gone since then. */
+  linkedAt: number | null
+  /** When a tab of this machine gave up its link to its holder, every try
+   *  made (remote-helper/session.ts RemoteDriver.connect: the link stayed
+   *  down, not a holder that was gone), if no link to the machine has opened
+   *  since; null otherwise. With `holders` 0 and that tab still open, ended,
+   *  the machine reads unreachable until a link opens again or a Check
+   *  answers after it. */
+  lostAt: number | null
+}
+
+export interface HelperHealthEvent {
+  ts: number
+  /** HELPER_HEALTH_THIS_COMPUTER, or an added machine's device id. */
+  machine: string
+  /** first-report: its holders answered for the first time this run;
+   *  no-report: none answered where one did before; report-back: they answer again. */
+  kind: 'first-report' | 'no-report' | 'report-back'
+  /** The sessions held as of that read. */
+  held: number
+}
+
+export interface HelperHealthSnapshot {
+  capturedAt: number
+  /** When main began reading the helpers (this computer's clock, ms): a
+   *  machine whose tabs have had no link since counts its wait from here. */
+  since: number
+  /** This computer first, then each added machine the app has a holder
+   *  connection to now, or had one to earlier this run (with `holders` 0). */
+  machines: HelperHealthMachine[]
+  events: HelperHealthEvent[]
 }

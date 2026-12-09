@@ -308,11 +308,15 @@ export interface HostLaunchRefusal {
  *   the account's state there now (`signed-in-here` on a sign-in as the
  *   account; `someone-else` when it signed in as another: marked, never
  *   used, Sign out offered; `not-signed-in` when it was left unfinished;
- *   `not-read` when the read did not answer).
+ *   `not-read` when the read did not answer). `exitCode` (plan
+ *   2.1.3-beta.32, D49): the code the sign-in program's terminal ended
+ *   with, as the session helper there recorded it (-1: the link to it was
+ *   lost); absent when none was given. The renderer closes the sign-in tab
+ *   only on 0 with the account read as signed in there.
  */
 export type HostAccountNotice =
   | { kind: 'launch-refused'; sessionId: string; refusal: HostLaunchRefusal }
-  | { kind: 'sign-in-ended'; sessionId: string; did: string; profileId: string; state: HostSignInState; identity?: string; provider?: ProviderId }
+  | { kind: 'sign-in-ended'; sessionId: string; did: string; profileId: string; state: HostSignInState; identity?: string; provider?: ProviderId; exitCode?: number }
 
 /**
  * A sign-out on a machine (section 3.1.8; MACHINES_REMOTE_ACCOUNT_SIGN_OUT):

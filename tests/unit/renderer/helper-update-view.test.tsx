@@ -1,0 +1,386 @@
+// @vitest-environment jsdom
+/**
+ * 2.1.3-beta.32 (lane L15; planning #566 and #532; the approved "Notices and
+ * dialogs" mockup v1): what the renderer shows of a tab's helper update and
+ * re-attach, and the two dialogs, in the mockup's words, each kept to the
+ * owner's rule (#565: a state and 1-3 word actions, no sentence) by the
+ * section 5 no-sentence walker below.
+ *
+ * - main's word on an update: Updating helper (held-back screen, no time);
+ *   updated: the tab's own Restart (the manual Check and Restart path) and
+ *   nothing more said; failed: Helper update failed, one reason line, Retry
+ *   (the tab's Restart); usual-path: the tab's Restart, no failure toast;
+ * - the held-back screen: .34 and nearly grey while it re-attaches, .1 while
+ *   it restarts, back to full on attach, no move with reduced motion;
+ * - Update and restart (with its version) and Close the app: running and
+ *   kept counts, a chip per tab or counts when many, Close all, Cancel and
+ *   Keep running (focused);
+ * - a re-attach whose session was gone: the tab's toast, Start new;
+ * - the review round (lane L15 review): each chip is the mockup's (harness
+ *   logo, the session's name, the machine's own name from its record, never
+ *   the config's; a kept one lit in the session's colour with the kept mark,
+ *   two abreast, 540 px; a Terminal only tab's harness is Terminal), counts
+ *   as logos and numbers; a start that re-attaches holds the screen back,
+ *   and the app's own Restart of a lost terminal reads Restarting.
+ */
+import React from 'react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { createRoot, type Root } from 'react-dom/client'
+import { act } from 'react'
+import fs from 'node:fs'
+import path from 'node:path'
+
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+;(globalThis as any).__APP_VERSION__ = '2.1.3-beta.32'
+
+const restart = vi.hoisted(() => ({ session: vi.fn((..._a: unknown[]) => true), partner: vi.fn((..._a: unknown[]) => true) }))
+vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({
+  restartSessionNow: restart.session,
+  restartPartnerNow: restart.partner,
+  useRestartSession: () => ({ restart: vi.fn() }),
+}))
+
+const h = React.createElement
+const { helperUpdateNotice, HELPER_UPDATE_WORDS, HELPER_UPDATE_ORIGIN } = await import('../../../src/renderer/utils/helperUpdate')
+const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
+const { useTabLinkStore, heldBackStyle, HELD_BACK, linkAtStart } = await import('../../../src/renderer/stores/tabLinkStore')
+const { useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
+const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { default: KeepRunningDialog, KEEP_RUNNING_WORDS, CHIPS_MAX } = await import('../../../src/renderer/components/KeepRunningDialog')
+const { sayReattachGone, REATTACH_GONE_WORDS, reattachGoneToldCount } = await import('../../../src/renderer/components/ReattachGoneToast')
+const { PARTNER_PTY_SUFFIX } = await import('../../../src/shared/multi-spawn-rule')
+
+const ROOT = path.resolve(__dirname, '../../..')
+const src = (p: string) => fs.readFileSync(path.join(ROOT, p), 'utf8').replace(/\r\n/g, '\n')
+
+/**
+ * The section 5 no-sentence walker (plan v3.3, #565): every piece of text a
+ * surface shows, and every label and title it carries, is a state of at most
+ * four words or one reason line (one line, at most 60 characters), and none
+ * ends in a full stop.
+ */
+function sentenceProblems(texts: string[]): string[] {
+  const out: string[] = []
+  for (const raw of texts) {
+    const t = raw.trim()
+    if (!t) continue
+    if (/[\r\n]/.test(t)) out.push(`more than one line: ${t}`)
+    if (/[.!?]$/.test(t)) out.push(`ends like a sentence: ${t}`)
+    const words = t.split(/\s+/).filter(Boolean).length
+    if (words > 4 && t.length > 60) out.push(`more than four words and not one reason line: ${t}`)
+  }
+  return out
+}
+function textsOf(root: Element): string[] {
+  const out: string[] = []
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  // A leaf element's whole text is one piece (a count and its word are one state).
+  const leaves = new Set<Element>()
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) if (n.parentElement) leaves.add(n.parentElement.closest('[role="listitem"], button, h2, [data-testid="keep-running-summary"] > span') ?? n.parentElement)
+  for (const el of leaves) out.push(el.textContent ?? '')
+  for (const el of root.querySelectorAll('[aria-label], [title]')) out.push(el.getAttribute('aria-label') ?? '', el.getAttribute('title') ?? '')
+  return out
+}
+
+const TAB = { id: 'tab-1', createdAt: 1, sessionType: 'ssh', provider: 'claude', sshConfig: { host: 'rocky.lan' } } as never
+const deps = () => ({ getSession: (id: string) => (id === 'tab-1' ? TAB : undefined), restartSession: restart.session, restartPartner: restart.partner })
+const toastOf = (id = 'tab-1') => usePasteHintStore.getState().notices[id]
+
+let container: HTMLDivElement
+let root: Root
+beforeEach(() => {
+  restart.session.mockClear()
+  restart.partner.mockClear()
+  usePasteHintStore.setState({ hints: {}, notices: {}, held: {}, queued: {} } as never)
+  useTabLinkStore.setState({ links: {} })
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+})
+afterEach(() => {
+  act(() => root.unmount())
+  container.remove()
+})
+
+describe('main\'s word on a tab\'s helper update', () => {
+  it('updating: the screen held back, and the state with no time on it', () => {
+    helperUpdateNotice({ sessionId: 'tab-1', state: 'updating' }, deps())
+    expect(useTabLinkStore.getState().links['tab-1']).toBe('attaching')
+    expect(toastOf()).toMatchObject({ text: 'Updating helper', tone: 'info', ms: null, origin: HELPER_UPDATE_ORIGIN })
+    expect(restart.session).not.toHaveBeenCalled()
+  })
+
+  it('updated: the tab\'s own Restart re-attaches it, and nothing more is said', () => {
+    helperUpdateNotice({ sessionId: 'tab-1', state: 'updating' }, deps())
+    helperUpdateNotice({ sessionId: 'tab-1', state: 'updated' }, deps())
+    expect(restart.session).toHaveBeenCalledWith(TAB)
+    expect(toastOf()).toBeUndefined()
+    expect(useTabLinkStore.getState().links['tab-1']).toBe('attaching')
+  })
+
+  it('updated: the machines every surface names are read again (the record changed), once', async () => {
+    const load = vi.fn(async () => {})
+    const was = useHostAccountsStore.getState().load
+    useHostAccountsStore.setState({ load } as never)
+    helperUpdateNotice({ sessionId: 'tab-1', state: 'updated' }, deps())
+    helperUpdateNotice({ sessionId: 'tab-1', state: 'usual-path' }, deps())
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(load.mock.calls).toEqual([[{ force: true }]])
+    useHostAccountsStore.setState({ load: was } as never)
+  })
+
+  it('updated, with the app\'s own Restart: the manual Restart path, keeping the partner', () => {
+    useSessionStore.setState({ sessions: [TAB] } as never)
+    helperUpdateNotice({ sessionId: 'tab-1', state: 'updated' })
+    expect(restart.session).toHaveBeenCalledWith(TAB, undefined, { keepPartner: true })
+    useSessionStore.setState({ sessions: [] } as never)
+  })
+
+  it('a partner terminal starts again alone', () => {
+    helperUpdateNotice({ sessionId: `tab-1${PARTNER_PTY_SUFFIX}`, state: 'updated' }, deps())
+    expect(restart.partner).toHaveBeenCalledWith(TAB)
+    expect(restart.session).not.toHaveBeenCalled()
+    expect(useTabLinkStore.getState().links[`tab-1${PARTNER_PTY_SUFFIX}`]).toBe('attaching')
+  })
+
+  it('failed: Helper update failed, one reason line by its code, and Retry, the tab\'s Restart', () => {
+    helperUpdateNotice({ sessionId: 'tab-1', state: 'failed', unreachable: true }, deps())
+    const t = toastOf()
+    expect(t).toMatchObject({ text: 'Helper update failed', tone: 'error', ms: null, hint: ['Not reachable'] })
+    expect(t.action?.label).toBe('Retry')
+    expect(useTabLinkStore.getState().links['tab-1']).toBe('off')
+    act(() => t.action!.run())
+    expect(restart.session).toHaveBeenCalledWith(TAB)
+    expect(useTabLinkStore.getState().links['tab-1']).toBe('attaching')
+  })
+
+  it('failed, with the machine\'s own words: one line, the whole of it to copy', () => {
+    helperUpdateNotice({ sessionId: 'tab-1', state: 'failed', code: 'self-test-failed', data: 'frames' }, deps())
+    expect(toastOf().hint).toEqual(['Self-test: Failed'])
+    helperUpdateNotice({ sessionId: 'tab-1', state: 'failed', data: 'no space left on device' }, deps())
+    expect(toastOf().hint).toEqual(['no space left on device'])
+  })
+
+  it('usual-path: the tab starts again, and no failure is said here (the usual path\'s note says why)', () => {
+    helperUpdateNotice({ sessionId: 'tab-1', state: 'updating' }, deps())
+    helperUpdateNotice({ sessionId: 'tab-1', state: 'usual-path' }, deps())
+    expect(restart.session).toHaveBeenCalledWith(TAB)
+    expect(toastOf()).toBeUndefined()
+  })
+
+  it('a tab already closed: nothing happens', () => {
+    helperUpdateNotice({ sessionId: 'gone', state: 'updated' }, deps())
+    expect(restart.session).not.toHaveBeenCalled()
+  })
+
+  it('the words keep the rule: a state and 1-3 word actions', () => {
+    expect(HELPER_UPDATE_WORDS).toEqual({ updating: 'Updating helper', failed: 'Helper update failed', retry: 'Retry' })
+    expect(sentenceProblems(Object.values(HELPER_UPDATE_WORDS))).toEqual([])
+  })
+})
+
+describe('the held-back screen (the mockup\'s re-attaching)', () => {
+  it('.34 and nearly grey while it re-attaches or its link is off, .1 while it restarts, full when live; a fade, no pulse', () => {
+    expect(heldBackStyle('attaching', false)).toEqual({ opacity: 0.34, filter: 'saturate(0.2)', transition: `opacity ${HELD_BACK.fadeMs}ms ease, filter ${HELD_BACK.fadeMs}ms ease` })
+    expect(heldBackStyle('off', false).opacity).toBe(0.34)
+    expect(heldBackStyle('restarting', false).opacity).toBe(0.1)
+    expect(heldBackStyle(undefined, false)).toMatchObject({ opacity: 1, filter: 'none' })
+    expect(heldBackStyle('attaching', true).transition).toBe('none')
+    expect(JSON.stringify(heldBackStyle('attaching', false))).not.toMatch(/animation|pulse/)
+  })
+
+  it('the terminal view takes it, and its first output after it starts again ends it', () => {
+    const tv = src('src/renderer/components/TerminalView.tsx')
+    expect(tv).toMatch(/\.\.\.heldBackStyle\(link, reducedMotion\)/)
+    expect(tv).toMatch(/data-link=\{link \?\? 'live'\}/)
+    expect(tv).toMatch(/onData\(sessionId, \(\) => \{[\s\S]{0,120}useTabLinkStore\.getState\(\)\.set\(sessionId, null\)/)
+    expect(tv).toMatch(/listenForHelperUpdates\(\)/)
+  })
+
+  it('a start that attaches to a kept session holds the screen back; one already attaching or restarting stays so; any other start is live', () => {
+    expect(linkAtStart(undefined, true)).toBe('attaching')
+    expect(linkAtStart('off', true)).toBe('attaching')
+    expect(linkAtStart(undefined, false)).toBeNull()
+    expect(linkAtStart('off', false)).toBeNull()
+    expect(linkAtStart('attaching', false)).toBe('attaching')
+    expect(linkAtStart('restarting', true)).toBe('restarting')
+  })
+
+  it('the terminal view sets it at each start (a tab the helper keeps, or a reconnect), clears it when nothing started, and the app\'s own Restart of a lost terminal reads Restarting', () => {
+    const tv = src('src/renderer/components/TerminalView.tsx')
+    expect(tv).toMatch(/const reattaches = !!ssh && !shellOnly && \(session\?\.remoteVia === 'helper' \|\| sshWithReconnect\?\.reconnect === true\)\n\s*useTabLinkStore\.getState\(\)\.set\(sessionId, linkAtStart\(useTabLinkStore\.getState\(\)\.links\[sessionId\], reattaches\)\)\n\s*exitHold\.begin\(\)/)
+    expect(tv).toMatch(/if \(nothingStarted\) useTabLinkStore\.getState\(\)\.set\(sessionId, null\)/)
+    expect(tv).toMatch(/if \(lost\?\.restarting\) \{ useTabLinkStore\.getState\(\)\.set\(sessionId, 'restarting'\); markExited\(null, true\); return \}/)
+  })
+
+  // Lane L15, second review round (MINOR): the link is set before the spawn,
+  // and only an output or a start that started nothing clears it.
+  it('a spawn that throws clears the link set before it, before its failure line is written (the line would sit in a held-back screen)', () => {
+    const tv = src('src/renderer/components/TerminalView.tsx')
+    expect(tv).toMatch(/console\.error\('\[TerminalView\] pty\.spawn failed', err\)[\s\S]{0,700}?useTabLinkStore\.getState\(\)\.set\(sessionId, null\)\n\s*writeAppLine\(line\)\n\s*markNeverStarted\(\)/)
+  })
+})
+
+describe('Update and restart, and Close the app (the mockup\'s dialogs)', () => {
+  // A config named for its session ("Voice Harness"), on a machine whose own
+  // name (its record's, as every surface reads it) is rocky-box.
+  const MACHINES = [{ did: 'd'.repeat(32), name: 'rocky-box (ops@rocky.lan:22)', target: 'ops@rocky.lan:22', label: 'rocky-box' }]
+  const tabs = [
+    { id: 'a', sessionType: 'local', provider: 'claude', label: 'App Dev', identityColorKey: 'mauve' },
+    { id: 'b', sessionType: 'ssh', provider: 'claude', label: 'Voice Harness', customName: 'Voice', machineName: 'Voice Harness', identityColorKey: 'pink', remoteDid: 'd'.repeat(32), sshConfig: { host: 'rocky.lan', port: 22, username: 'ops', detachable: true }, remoteVia: 'helper' },
+  ] as never[]
+  beforeEach(() => { useHostAccountsStore.setState({ machines: MACHINES, loaded: true } as never) })
+  afterEach(() => { useHostAccountsStore.setState({ machines: [], loaded: false } as never) })
+  const render = (mode: 'close' | 'update', list = tabs) => {
+    const on = { keep: vi.fn(), all: vi.fn(), cancel: vi.fn() }
+    act(() => root.render(h(KeepRunningDialog, { mode, tabs: list, onKeepRunning: on.keep, onCloseAll: on.all, onCancel: on.cancel })))
+    return on
+  }
+  const chipsOf = () => [...container.querySelectorAll('[data-testid="keep-running-chip"]')] as HTMLElement[]
+
+  it('Close the app: its title, running and kept, a chip per tab, and Close all, Cancel, Keep running (focused)', async () => {
+    const on = render('close')
+    await act(async () => { await Promise.resolve() })
+    expect(container.querySelector('h2')?.textContent).toBe('Close the app')
+    expect(container.querySelector('[data-testid="keep-running-summary"]')?.textContent).toBe('2 running1 kept')
+    const chips = [...container.querySelectorAll('[role="listitem"]')].map((c) => c.getAttribute('aria-label'))
+    expect(chips).toEqual(['App Dev, Claude Code, Local', 'Voice, Claude Code, rocky-box, kept'])
+    const buttons = [...container.querySelectorAll('button')].map((b) => b.textContent)
+    expect(buttons).toEqual(['Close all', 'Cancel', 'Keep running'])
+    // CloseDialog's test ids, which the real-app checks press (tests/e2e/remote-app-machine.spec.ts E4).
+    expect(container.querySelector('[data-testid="close-dialog"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="close-dialog-save"]')?.textContent).toBe('Keep running')
+    expect(document.activeElement?.textContent).toBe('Keep running')
+    act(() => (container.querySelector('[data-testid="close-dialog-save"]') as HTMLButtonElement).click())
+    act(() => (container.querySelector('[data-testid="close-dialog-discard"]') as HTMLButtonElement).click())
+    act(() => (container.querySelector('[data-testid="close-dialog-cancel"]') as HTMLButtonElement).click())
+    expect([on.keep.mock.calls.length, on.all.mock.calls.length, on.cancel.mock.calls.length]).toEqual([1, 1, 1])
+    expect(sentenceProblems(textsOf(container))).toEqual([])
+  })
+
+  it('Update and restart: its title, and the version it installs on its right', async () => {
+    ;(window as any).electronAPI = { update: { getVersion: async () => '2.1.3-beta.33', sessionsKept: async () => ({ agents: 1, terminals: 0 }) } }
+    render('update')
+    await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve() })
+    expect(container.querySelector('h2')?.textContent).toBe('Update and restart')
+    expect(container.querySelector('[data-testid="keep-running-version"]')?.textContent).toBe('2.1.3-beta.33')
+    expect(container.querySelector('[data-testid="keep-running-summary"]')?.textContent).toBe('2 running2 kept')
+    expect([...container.querySelectorAll('[role="listitem"]')].map((c) => c.getAttribute('aria-label'))).toEqual(['App Dev, Claude Code, Local, kept', 'Voice, Claude Code, rocky-box, kept'])
+    expect(sentenceProblems(textsOf(container))).toEqual([])
+    delete (window as any).electronAPI
+  })
+
+  it('each chip is the mockup\'s: the harness logo, the session\'s name, the machine\'s own name (never the config\'s), the kept mark; a kept one lit in its own colour; two abreast at 540 px', async () => {
+    render('close')
+    await act(async () => { await Promise.resolve() })
+    const [local, remote] = chipsOf()
+    expect(local.querySelector('[data-testid="keep-running-chip-name"]')?.textContent).toBe('App Dev')
+    expect(local.querySelector('[data-testid="keep-running-chip-machine"]')?.textContent).toBe('Local')
+    expect(remote.querySelector('[data-testid="keep-running-chip-name"]')?.textContent).toBe('Voice')
+    expect(remote.querySelector('[data-testid="keep-running-chip-machine"]')?.textContent).toBe('rocky-box')
+    expect(container.textContent).not.toContain('Voice Harness')
+    expect(container.textContent).not.toContain('rocky.lan')
+    // The harness as its logo (the provider mark), its name only as a label.
+    expect(remote.querySelector('[data-harness="claude"] [data-testid="provider-mark-claude"]')).not.toBeNull()
+    expect(remote.querySelector('[data-harness="claude"]')?.getAttribute('aria-label')).toBe('Claude Code')
+    expect(remote.textContent).not.toContain('Claude Code')
+    // Kept: the mark, lit in the session's own colour; the other is off.
+    expect(remote.querySelector('[data-testid="keep-running-chip-kept"]')).not.toBeNull()
+    expect(local.querySelector('[data-testid="keep-running-chip-kept"]')).toBeNull()
+    expect(remote.hasAttribute('data-lit')).toBe(true)
+    expect(local.hasAttribute('data-lit')).toBe(false)
+    expect(remote.style.getPropertyValue('--own')).not.toBe('')
+    expect(remote.style.getPropertyValue('--own')).not.toBe(local.style.getPropertyValue('--own'))
+    // The kept capsule is the mockup's green.
+    expect((container.querySelector('[data-testid="keep-running-kept"]') as HTMLElement).style.color).toBe('var(--status-success)')
+    // Two abreast in a 540 px dialog.
+    expect(container.querySelector('[data-testid="keep-running-chips"]')?.className).toMatch(/\bgrid-cols-2\b/)
+    expect(container.querySelector('[role="dialog"]')?.className).toMatch(/w-\[540px\]/)
+    // Under Close all every light goes off.
+    act(() => { (container.querySelector('[data-testid="close-dialog-discard"]') as HTMLButtonElement).dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+    expect(chipsOf().some((c) => c.hasAttribute('data-lit'))).toBe(false)
+    expect(sentenceProblems(textsOf(container))).toEqual([])
+  })
+
+  it('a machine not added is named by the address its config reaches, and a Terminal only tab\'s harness is Terminal', async () => {
+    useHostAccountsStore.setState({ machines: [] } as never)
+    const list = [
+      { id: 'x', sessionType: 'ssh', provider: 'claude', label: 'Lab', machineName: 'Lab config', sshConfig: { host: 'lab.example', port: 22, username: 'me' } },
+      { id: 'y', sessionType: 'local', shellOnly: true, label: 'Shell' },
+    ] as never[]
+    render('close', list)
+    await act(async () => { await Promise.resolve() })
+    const [ssh, shell] = chipsOf()
+    expect(ssh.querySelector('[data-testid="keep-running-chip-machine"]')?.textContent).toBe('lab.example')
+    expect(shell.querySelector('[data-harness="terminal"]')?.getAttribute('aria-label')).toBe('Terminal')
+    expect(shell.querySelector('[data-testid="harness-mark-terminal"]')).not.toBeNull()
+    expect(shell.getAttribute('aria-label')).toBe('Shell, Terminal, Local')
+  })
+
+  it('many tabs: counts by harness (its logo and a number) and by machine', async () => {
+    const many = [
+      ...Array.from({ length: CHIPS_MAX + 2 }, (_, i) => ({ id: `t${i}`, sessionType: 'local', provider: 'claude', label: `T${i}` })),
+      { id: 'sh', sessionType: 'local', shellOnly: true, label: 'Shell' },
+      { id: 'r', sessionType: 'ssh', provider: 'claude', label: 'R', remoteDid: 'd'.repeat(32), sshConfig: { host: 'rocky.lan', port: 22, username: 'ops' } },
+    ] as never[]
+    render('close', many)
+    await act(async () => { await Promise.resolve() })
+    expect(chipsOf()).toHaveLength(0)
+    const items = [...container.querySelectorAll('[data-testid="keep-running-counts"] > [role="listitem"]')] as HTMLElement[]
+    expect(items.map((c) => c.querySelector('[role="img"]')?.getAttribute('aria-label') ?? c.getAttribute('title'))).toEqual([`Claude Code, ${CHIPS_MAX + 3}`, 'Terminal, 1', `Local, ${CHIPS_MAX + 3}`, 'rocky-box, 1'])
+    // A harness count is its logo and a number, no word.
+    expect(items[0].textContent).toBe(`${CHIPS_MAX + 3}`)
+    expect(items[0].querySelector('[data-testid="provider-mark-claude"]')).not.toBeNull()
+    expect(sentenceProblems(textsOf(container))).toEqual([])
+  })
+
+  it('its words are the mockup\'s, and App mounts it in place of the dialog of sentences', () => {
+    expect(KEEP_RUNNING_WORDS).toMatchObject({ update: 'Update and restart', close: 'Close the app', closeAll: 'Close all', cancel: 'Cancel', keepRunning: 'Keep running', running: 'running', kept: 'kept' })
+    const app = src('src/renderer/App.tsx')
+    expect(app).toMatch(/<KeepRunningDialog\s/)
+    expect(app).not.toMatch(/<CloseDialog\s/)
+  })
+})
+
+describe('a re-attach whose session was gone: the tab\'s toast', () => {
+  it('Remote session ended, with Start new, once per run of the tab; no panel of sentences', () => {
+    useSessionStore.setState({ sessions: [{ ...(TAB as object), sshRemoteReattachGone: true }] } as never)
+    expect(sayReattachGone('tab-1')).toBe(true)
+    expect(toastOf()).toMatchObject({ text: 'Remote session ended' })
+    expect(toastOf().action?.label).toBe('Start new')
+    expect(sayReattachGone('tab-1')).toBe(false)
+    act(() => toastOf().action!.run())
+    expect(restart.session).toHaveBeenCalledWith(expect.objectContaining({ id: 'tab-1' }), { sshReachedClaudeRunning: false, sshRemoteReattachGone: undefined })
+    expect(sentenceProblems(Object.values(REATTACH_GONE_WORDS))).toEqual([])
+    const app = src('src/renderer/App.tsx')
+    expect(app).toMatch(/<ReattachGoneToast sessionId=\{session\.id\} \/>/)
+    expect(app).not.toMatch(/SshReattachGoneNotice/)
+    useSessionStore.setState({ sessions: [] } as never)
+  })
+})
+
+describe('a re-attach whose session was gone: the told runs of closed tabs are dropped', () => {
+  it('a closed tab is forgotten at the next say, so the set holds only open tabs', () => {
+    const one = { ...(TAB as object), id: 'gone-1', sshRemoteReattachGone: true }
+    const two = { ...(TAB as object), id: 'gone-2', sshRemoteReattachGone: true }
+    useSessionStore.setState({ sessions: [one, two] } as never)
+    expect(sayReattachGone('gone-1')).toBe(true)
+    expect(sayReattachGone('gone-2')).toBe(true)
+    // Only these two tabs are open: every earlier run is dropped.
+    expect(reattachGoneToldCount()).toBe(2)
+    useSessionStore.setState({ sessions: [two] } as never)
+    // gone-2 was told already (said once per run); gone-1 closed, and its run is dropped.
+    expect(sayReattachGone('gone-2')).toBe(false)
+    expect(reattachGoneToldCount()).toBe(1)
+    useSessionStore.setState({ sessions: [] } as never)
+  })
+})
+
+describe('the walker itself fails on a sentence', () => {
+  it('a full stop, a paragraph, and five words past one line are each a problem', () => {
+    expect(sentenceProblems(['The session you left running on the host is gone.'])).toHaveLength(1)
+    expect(sentenceProblems(['a\nb'])).toHaveLength(1)
+    expect(sentenceProblems(['one two three four five six seven eight nine ten eleven twelve thirteen'])).toHaveLength(1)
+    expect(sentenceProblems(['Helper update failed', 'Not reachable'])).toEqual([])
+  })
+})

@@ -50,7 +50,6 @@ vi.mock('electron-screenshots', () => ({
   },
 }))
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => '/mock/resources' }))
-vi.mock('../../../src/main/clipboard-file', () => ({ isReapableImageFile: () => false }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
 const { captureRectangle, listWindows } = await import('../../../src/main/screenshot-capture')

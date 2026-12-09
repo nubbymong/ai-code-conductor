@@ -4,13 +4,10 @@
  * from inside the once-guarded registerMainWindowIpc() block, never per window.
  */
 import { ipcMain } from 'electron'
-import { join } from 'path'
-import { existsSync, mkdirSync, writeFileSync } from 'fs'
-import { randomBytes } from 'crypto'
 import { readClipboardImageWithRetry } from '../clipboard-image'
 import { readClipboardTextWithRetry } from '../clipboard-text'
 import { readClipboardImageFilePath, type PasteableImage } from '../clipboard-file'
-import { getResourcesDirectory } from './setup-handlers'
+import { noteTempPicture, picturesFolder, writeTempPicture } from '../pictures-sweep'
 import { logInfo } from '../debug-logger'
 import { IPC } from '../../shared/ipc-channels'
 
@@ -56,12 +53,15 @@ export function registerClipboardHandlers(): void {
 /**
  * The clipboard's picture saved as a JPEG in the shared screenshots folder
  * (a copied image FILE copied there when the clipboard holds no bitmap,
- * BUG-8), or why there is none: the body of the clipboard:saveImage channel
- * that 2.1.3-beta.22 deleted, unchanged, and since 2.1.3-beta.21 (ADR-032
- * decision 9) the old SSH path's save for its fetch request.
+ * BUG-8), or why there is none: since 2.1.3-beta.21 (ADR-032 decision 9) the
+ * old SSH path's save for its fetch request. Since 2.1.3-beta.32 (planning
+ * #554, plan D21) the file carries the mark of a picture this build wrote,
+ * is readable by this user only, and is on main's fetch list: it goes 60
+ * seconds after the host fetch tool first fetches it, or 10 minutes after it
+ * was written (../pictures-sweep.ts).
  */
 export async function saveClipboardImage(): Promise<PasteableImage> {
-  const screenshotsDir = join(getResourcesDirectory(), 'screenshots')
+  const screenshotsDir = picturesFolder()
   // Retry the read so the FIRST Alt+V after copying an image reliably detects
   // it -- Windows' delayed-render clipboard can return empty on the first read
   // after the window gains focus, which was the "no image detected" miss.
@@ -77,12 +77,15 @@ export async function saveClipboardImage(): Promise<PasteableImage> {
       const s = img.getSize()
       logInfo(`[perf] clipboard-image resize+encode took ${__dt}ms (${s.width}x${s.height})`)
     }
-    if (!existsSync(screenshotsDir)) mkdirSync(screenshotsDir, { recursive: true })
-    const filename = `clipboard-${Date.now()}-${randomBytes(4).toString('hex')}.jpg`
-    const filePath = join(screenshotsDir, filename)
-    writeFileSync(filePath, jpeg)
-    return { path: filePath }
+    try {
+      return { path: writeTempPicture('clipboard', jpeg, '.jpg', screenshotsDir) }
+    } catch {
+      return { error: 'no-image' }
+    }
   }
-  // No bitmap on the clipboard: fall back to a copied image FILE (BUG-8).
-  return readClipboardImageFilePath(screenshotsDir)
+  // No bitmap on the clipboard: fall back to a copied image FILE (BUG-8),
+  // copied there under a marked name and put on the same list.
+  const copied = await readClipboardImageFilePath(screenshotsDir)
+  if ('path' in copied) noteTempPicture(copied.path)
+  return copied
 }

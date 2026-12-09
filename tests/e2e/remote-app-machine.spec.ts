@@ -5,8 +5,10 @@
  * runner as another machine on the Machines page, starts tabs on it through
  * the session helper, and removes it, as a user does. #519's scenarios E1 to
  * E7, in this order (each needs the one before it):
- *   E1 Add a machine from its saved SSH config (the Add list, the question,
- *      Install), then Check it: the helper's folder is there on the machine.
+ *   E1 Add a machine from its saved SSH config (since 2.1.3-beta.32, lane L6:
+ *      the Add panel in the right bar, Fill from config, Add, the question,
+ *      Install), then Check it from its bar: the helper's folder is there on
+ *      the machine. Remove is its bar's menu, asked first.
  *   E2 A Claude Code tab on it starts through the session helper (the main
  *      process's own line says so, kept until it is ended): the fake CLI the
  *      job put on the login PATH answers what is typed, runs in the config's
@@ -23,6 +25,8 @@
  *   E7 Every tab closed (the kept one ended with its close dialog's End),
  *      then Remove on the Machines page: the helper's folder is gone and no
  *      helper process of that machine is left.
+ * The saved password row also saves the Machines page's four screens beside
+ * the approved mockup "Accounts and Machines" v3 (machinesScreens, lane L6).
  *   E8 (lane L7 part 2g) A Terminal only config whose folder holds `&` is
  *      refused at the spawn's door (ipc/pty-handlers.ts): its tab shows the
  *      door's sentence, which names the character, and nothing is started.
@@ -110,6 +114,34 @@
  *      read the placeholder its key put there; on Linux the app sends that
  *      key only with an xclip or wl-paste on its PATH, so the row puts
  *      stand-ins there that are never asked for a picture.
+ *   The direct start rows (2.1.3-beta.32, planning #556, lane L3; their own
+ *      describe, last, Windows only, with an app of their own for each tab)
+ *      A local Claude Code tab on this runner whose Claude Code is a native
+ *      claude.exe: the fake CLI this commit built, copied as claude.exe
+ *      first on the app's PATH (AICC_FAKE_CLI_AS=claude), the install the
+ *      owner's PC runs (fact F4 asks which install a row runs; npm's
+ *      launcher, claude.cmd, keeps its PowerShell start by D24, and a row on
+ *      it would prove nothing here). Its folder's name holds a space and an
+ *      apostrophe. Once not held, then held by the session helper: launched
+ *      from its saved config after main's one profile line (login-env.ts),
+ *      restarted five times, then Settings' Start in PowerShell is switched
+ *      on as a user does and it is restarted five times more. For each
+ *      start: the way main's line says it went; the programs between the app
+ *      and the fake CLI's run (F4: no powershell.exe on a direct start, and
+ *      one on a PowerShell start, the control that the check sees one);
+ *      the run's own argument list and folder (F6: one list for every start,
+ *      whichever way, each of the app's options a single argument); a
+ *      SessionStart hook (held with its hooks through the holder: run, and its
+ *      event reaching the app; otherwise the hooks gateway's http hook, which
+ *      the fake CLI is given and does not send, so the row posts what Claude
+ *      Code does with it: a SessionStart to the URL, with the headers, in the
+ *      run's own --settings file, and the event must reach the tab's feed in
+ *      the app; that Claude Code itself sends it is Claude Code's); and the time from the press
+ *      to the run's first ready screen (F5, the median of five each way).
+ *      The app's screens no longer give agent templates (#443 retired them),
+ *      so F6's templates are proved by claude-direct-launch*.test.ts (the
+ *      CI-only one with the real readers). Readings:
+ *      app-machine-direct-readings.json and the DIRECT-START lines.
  * On a Linux or macOS app machine (step L7.9) also a saved password: the
  * password is saved for its config through the app's own door (as the New
  * Session dialog saves it), the app is quit and started again, and that next
@@ -775,18 +807,18 @@ async function routeOf(ptyId: string, from = 0, ms = 60_000): Promise<{ line: st
 /** The main process's remote-helper lines (the post-connect command and the password are never among them). */
 const remoteLines = () => mainLines.filter((l) => l.includes('[remote-helper]'))
 
-/** Watch the Machines page's notice: every line it shows from now on, in order (an action first clears it, then says how it went). */
+/** Watch the Machines page's toast (2.1.3-beta.32, lane L6): every one it shows from now on, in order (each action's toast is a new line; data-ok says how it went). */
 async function watchNotice(page: Page): Promise<void> {
   await page.evaluate(() => {
     const w = window as unknown as { aiccNotices: Array<{ text: string; ok: boolean }>; aiccNoticeWatch?: MutationObserver }
     w.aiccNoticeWatch?.disconnect()
     w.aiccNotices = []
-    const box = document.querySelector('[data-testid="remote-notice"]')
-    if (!box) throw new Error('the Machines page has no notice line')
+    const box = document.querySelector('[data-testid="machines-toast"]')
+    if (!box) throw new Error('the Machines page has no toast')
     const watch = new MutationObserver((records) => {
       for (const r of records) {
         for (const n of Array.from(r.addedNodes)) {
-          if (n instanceof HTMLElement && n.tagName === 'P') w.aiccNotices.push({ text: (n.textContent ?? '').trim(), ok: /status-success/.test(n.getAttribute('style') ?? '') })
+          if (n instanceof HTMLElement && n.hasAttribute('data-ok')) w.aiccNotices.push({ text: (n.textContent ?? '').trim(), ok: n.getAttribute('data-ok') === 'true' })
         }
       }
     })
@@ -795,74 +827,177 @@ async function watchNotice(page: Page): Promise<void> {
   })
 }
 
-/** The first notice the Machines page showed since watchNotice. */
+/** The first toast the Machines page showed since watchNotice. */
 async function nextNotice(page: Page, what: string, ms = 180_000): Promise<{ ok: boolean; text: string }> {
   const got = await page.waitForFunction(() => (window as unknown as { aiccNotices?: Array<{ text: string; ok: boolean }> }).aiccNotices?.[0] ?? null, null, { timeout: ms, polling: 250 })
     .catch(() => { throw new Error(`${what}: the Machines page said nothing within ${ms} ms`) })
   return (await got.jsonValue()) as { ok: boolean; text: string }
 }
 
-/** Add the machine of saved config `configId` on the Machines page; its device id. */
-async function addMachine(page: Page, configId: string, what: string): Promise<string> {
+/** Add the machine of saved config `configId` on the Machines page, as a user does since 2.1.3-beta.32 (lane L6,
+ *  planning #551): Add a machine opens the Add panel in the right bar, Fill from config fills its address, user, port and
+ *  sign-in from the saved config, Add connects and reads the machine, then Install answers its question. Its device id.
+ *  With Password, `password` is typed in the Add panel's own password field (step L5.5, planning #551), as a user does:
+ *  Connect's first contact gives it to ssh through the askpass, so ssh's own question never comes up (a question that
+ *  does fails the run); Add then keeps it under the new machine's id. */
+async function addMachine(page: Page, configId: string, what: string, password?: string): Promise<string> {
   await openPage(page, 'machines')
   const section = page.locator('[data-testid="remote-machines"]')
   await expect(section, 'the Machines page has no other-machines section: the remote machines deps were not plugged in').toBeVisible({ timeout: 20_000 })
-  const noHelper = page.locator('[data-testid="remote-no-helper"]')
-  if (await noHelper.count()) throw new Error(`the app found no helper to install: ${await noHelper.innerText()}`)
+  const notAvailable = page.locator('[data-testid="remote-not-available"]')
+  if (await notAvailable.count()) throw new Error(`the app cannot add a machine: ${await notAvailable.innerText()}`)
   const before = await page.locator('[data-testid="remote-machine"]').count()
-  const select = section.getByLabel('Saved SSH config to add')
-  const option = select.locator(`option[value="${configId}"]`)
-  await expect(option, `${what}: the Add list does not offer the saved config`).toHaveCount(1, { timeout: 20_000 })
-  // The list is the page's last read of the app's state, made when the page came to the front: wait
-  // for the read after the latest change (a password saved just now) before calling the config refused.
-  const addable = await expect.poll(() => option.getAttribute('disabled'), { timeout: 20_000 }).toBeNull().then(() => true, () => false)
-  if (!addable) throw new Error(`${what}: the Add list offers the config but cannot add it: ${await option.getAttribute('title')}`)
-  await select.selectOption(configId)
   await page.locator('[data-testid="remote-add"]').click()
+  const panel = page.locator('[data-testid="machines-bar"][data-mode="add-machine"]')
+  await expect(panel, `${what}: the Add panel did not open`).toBeVisible({ timeout: 10_000 })
+  // Fill from config lists the page's last read of the saved configs, made when the page came to the front: wait for
+  // the read after the latest change (a password saved just now) before calling the config missing.
+  const fill = panel.locator('[data-testid="machines-add-fill"]')
+  const item = page.locator(`[data-testid="machines-add-fill-item"][data-config="${configId}"]`)
+  await expect.poll(async () => {
+    if (!(await page.locator('[data-testid="machines-add-fill-menu"]').count())) await fill.click()
+    return item.count()
+  }, { message: `${what}: Fill from config does not offer the saved config`, timeout: 20_000 }).toBe(1)
+  await item.click()
+  note(`${what}-fill`, { address: await panel.locator('[data-testid="machines-add-address"] [data-copy="data"]').textContent({ timeout: 5_000 }), password: await panel.locator('[data-testid="machines-add-sign-in-password"]').getAttribute('aria-pressed') })
+  if (password !== undefined) {
+    // Step L5.5: the Add panel's own password field, on the Password side (Fill from config chose it for this config).
+    const field = panel.locator('[data-testid="machines-add-password"]')
+    await expect(field, `${what}: the Add panel shows no password field`).toBeVisible({ timeout: 5_000 })
+    await field.fill(password)
+  }
+  await panel.locator('[data-testid="machines-add-submit"]').click()
   const consent = page.locator('[data-testid="remote-consent"]')
-  await expect(consent, `${what}: the question before the install did not come`).toBeVisible({ timeout: 60_000 })
+  const refused = panel.locator('[data-testid="machines-add-reason"], [data-testid="machines-add-duplicate"]')
+  if (password !== undefined) {
+    const signIn = page.locator('[data-testid="remote-sign-in"]')
+    await expect(consent.or(refused).or(signIn).first(), `${what}: Add said nothing and asked nothing within 120 s`).toBeVisible({ timeout: 120_000 })
+    const asked = (await signIn.count()) > 0
+    note(`${what}-sign-in-asked`, asked)
+    // The password typed in the panel answers ssh's prompt: ssh's own question must not come up.
+    if (asked) throw new Error(`${what}: ssh's own password question came up although the password was typed in the Add panel`)
+  }
+  await expect(consent.or(refused).first(), `${what}: Add said nothing within 120 s`).toBeVisible({ timeout: 120_000 })
+  if (await refused.count()) throw new Error(`${what}: Add did not ask to install: ${(await refused.first().innerText()).replace(/\s+/g, ' ')}`)
   note(`${what}-question`, (await consent.locator('[data-testid="remote-consent-text"]').innerText()).split('\n').filter((l) => l.trim()))
   await watchNotice(page)
-  await consent.locator('[data-testid="remote-consent-buttons"]').getByRole('button', { name: 'Install', exact: true }).click()
+  await consent.locator('[data-testid="remote-consent-install"]').click()
   const said = await nextNotice(page, `${what}: Add`)
   note(`${what}-add`, said)
   expect(said.ok, `${what}: Add said: ${said.text}`).toBe(true)
   await expect(page.locator('[data-testid="remote-machine"]')).toHaveCount(before + 1, { timeout: 30_000 })
-  const did = await page.locator('[data-testid="remote-machine"]').last().getAttribute('data-did')
+  // An Add that worked opens the new machine's bar: its card is the current one.
+  const did = await page.locator('[data-testid="remote-machine"][aria-current="true"]').getAttribute('data-did', { timeout: 10_000 })
   if (!did || !/^[A-Za-z0-9_-]{8,}$/.test(did)) throw new Error(`${what}: the new card names no device id (${did})`)
   return did
 }
 
 const cardOf = (page: Page, did: string) => page.locator(`[data-testid="remote-machine"][data-did="${did}"]`)
 
+/** Open machine `did`'s bar from its card (its name: the card's own buttons, Check and Rename, keep their clicks). */
+async function openMachineBar(page: Page, did: string): Promise<void> {
+  await cardOf(page, did).locator('[data-testid="remote-machine-name"]').click()
+  await expect(cardOf(page, did)).toHaveAttribute('aria-current', 'true', { timeout: 10_000 })
+  await expect(page.locator('[data-testid="machines-bar"][data-mode="machine"]')).toBeVisible({ timeout: 10_000 })
+}
+
 async function checkMachine(page: Page, did: string, what: string): Promise<void> {
-  const card = cardOf(page, did)
+  await openMachineBar(page, did)
   await watchNotice(page)
-  await card.getByRole('button', { name: /^Check / }).click()
+  await page.locator('[data-testid="machines-bar-check"]').click()
   const said = await nextNotice(page, `${what}: Check`)
   note(`${what}-check`, said)
   expect(said.ok, `${what}: Check said: ${said.text}`).toBe(true)
 }
 
-/** Remove the machine `did` on the Machines page (every tab on it closed first). */
+/** Remove the machine `did` on the Machines page (every tab on it closed first): its bar's menu, Remove, then the question's Remove. */
 async function removeMachine(page: Page, did: string, what: string): Promise<void> {
   // Leave the page and come back, so it reads its machines again (no tab runs there now).
   await openPage(page, 'insights')
   await openPage(page, 'machines')
   const card = cardOf(page, did)
   await expect(card).toBeVisible({ timeout: 20_000 })
-  const remove = card.getByRole('button', { name: /^Remove / })
+  await openMachineBar(page, did)
+  await page.locator('[data-testid="machines-bar-menu"]').click()
+  const remove = page.locator('[data-testid="machines-bar-menu-remove"]')
   await expect(remove, `${what}: Remove is held back`).toBeEnabled({ timeout: 30_000 })
   await remove.click()
-  const confirm = card.getByRole('group', { name: /^Confirm removing / })
-  await expect(confirm).toBeVisible({ timeout: 10_000 })
-  note(`${what}-remove-question`, (await confirm.innerText()).split('\n').filter((l) => l.trim()))
+  const question = page.locator('[data-testid="machines-remove-question"]')
+  await expect(question).toBeVisible({ timeout: 10_000 })
+  note(`${what}-remove-question`, (await question.innerText()).split('\n').filter((l) => l.trim()))
   await watchNotice(page)
-  await confirm.getByRole('button', { name: /^(Remove|Sign out and remove)$/ }).click()
+  await question.locator('[data-testid="machines-remove-question-confirm"]').click()
   const said = await nextNotice(page, `${what}: Remove`)
   note(`${what}-remove`, said)
   expect(said.ok, `${what}: Remove said: ${said.text}`).toBe(true)
   await expect(card).toHaveCount(0, { timeout: 30_000 })
+}
+
+/**
+ * 2.1.3-beta.32, lane L6: the Machines page's four screens, each beside its frame of the approved mockup "Accounts and
+ * Machines" v3 (frame "machines"), saved with the job's readings under machines-screens/:
+ *   1280-this-computer.png   This computer full width, the other machines in two columns (two where the run has two),
+ *                            This computer's bar open, the window 1280 wide (the frame's bar "bar-this-computer").
+ *   remote-accounts.png      A machine's bar with its Accounts count expanded (the frame's bar for another
+ *                            machine, its accounts list open).
+ *   add-panel.png            The Add panel (the frame's bar "add-machine").
+ *   one-column.png           One column, the list under 600 px wide (the page's one-column rule): the window cannot go
+ *                            under 1280 px, so the sidebar is dragged wider, as a user does, with the bar open.
+ * The window and the sidebar are put back as they were after.
+ */
+async function machinesScreens(page: Page, dids: readonly string[]): Promise<void> {
+  if (!OUT) return
+  const dir = path.join(OUT, 'machines-screens')
+  fs.mkdirSync(dir, { recursive: true })
+  const win = await live!.app.browserWindow(page)
+  const was = await win.evaluate((w) => ({ ...w.getBounds(), maximized: w.isMaximized() }))
+  const layout = () => page.evaluate(() => {
+    const list = document.querySelector('[data-testid="machines-list"]')
+    const ul = document.querySelector('[data-testid="remote-machine-list"]')
+    return { listWidth: Math.round(list?.getBoundingClientRect().width ?? 0), cols: ul?.getAttribute('data-cols') ?? null, cards: document.querySelectorAll('[data-testid="remote-machine"]').length }
+  })
+  const shot = async (name: string): Promise<void> => {
+    await sleep(400)
+    await page.screenshot({ path: path.join(dir, name) })
+    note(`machines-screen-${name}`, await layout())
+  }
+  try {
+    await win.evaluate((w, b) => { if (w.isMaximized()) w.unmaximize(); w.setBounds(b); w.show() }, { x: was.x, y: was.y, width: 1280, height: 800 })
+    note('machines-screen-window', await win.evaluate((w) => ({ bounds: w.getBounds(), content: w.getContentBounds() })))
+    await openPage(page, 'machines')
+    await expect(page.locator('[data-testid="remote-machine"]')).toHaveCount(dids.length, { timeout: 20_000 })
+    await page.locator('[data-testid="machines-this-name"]').click()
+    await expect(page.locator('[data-testid="machines-bar"][data-mode="machine"]')).toBeVisible({ timeout: 10_000 })
+    await shot('1280-this-computer.png')
+    const count = cardOf(page, dids[0]).locator('[data-testid="remote-machine-accounts"]')
+    if (await count.count()) await count.click()
+    else {
+      // A machine with no account signed in shows no count on its card: open its bar, then its Accounts.
+      await openMachineBar(page, dids[0])
+      await page.locator('[data-testid="machines-bar-accounts-toggle"]').click()
+    }
+    await expect(page.locator('[data-testid="machines-bar-accounts-toggle"]')).toHaveAttribute('aria-expanded', 'true', { timeout: 10_000 })
+    await shot('remote-accounts.png')
+    await page.locator('[data-testid="remote-add"]').click()
+    await expect(page.locator('[data-testid="machines-bar"][data-mode="add-machine"]')).toBeVisible({ timeout: 10_000 })
+    await shot('add-panel.png')
+    await page.locator('[data-testid="machines-add-cancel"]').click()
+    await page.locator('[data-testid="machines-this-name"]').click()
+    // At 1280 with the bar open the list is two columns (the mockup's narrowest page); read, not held: the readings say.
+    note('machines-screen-1280-bar-open', await layout())
+    const handle = page.locator('[data-testid="sidebar-resize-handle"]')
+    const box = await handle.boundingBox()
+    if (!box) throw new Error('the sidebar has no resize handle')
+    await page.mouse.move(box.x + box.width / 2, box.y + 200)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width / 2 + 170, box.y + 200, { steps: 8 })
+    await page.mouse.up()
+    await expect.poll(async () => (await layout()).cols, { message: 'the list did not go to one column under 600 px', timeout: 10_000 }).toBe('1')
+    await shot('one-column.png')
+    await handle.dblclick()
+  } finally {
+    await win.evaluate((w, b) => { w.setBounds({ x: b.x, y: b.y, width: b.width, height: b.height }); if (b.maximized) w.maximize() }, was)
+  }
 }
 
 /** Close tab `label` with its tab's close button; a kept one is ended with its dialog's End. */
@@ -1085,6 +1220,46 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     else await shows(page, partner, `PARTNER:42:${run.folderReal}`, 'E6-partner')
     await page.locator('[data-testid="partner-toggle"]').click()
     await expect(page.locator(`[data-terminal-session="${id}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
+  })
+
+  // 2.1.3-beta.32 (lane L17 step L17.2, planning #552): the Services overlay
+  // with the helpers' own reports. The machine's helper (built from this
+  // branch) holds E2's tab and its partner, and reports to the app: its card
+  // shows its sessions and its figures, never No report. Simple, then
+  // Advanced (every item open, the half hour of CPU and memory), each
+  // photographed into the run's readings beside the approved Services v3.
+  test('S1: the Services overlay shows the machine\'s helper by its own report, in Simple and in Advanced', async () => {
+    test.setTimeout(90_000)
+    const page = pageOf()
+    const pill = page.locator('[data-conductor-pill]').first()
+    await pill.click()
+    const panel = page.locator('[data-testid="services-panel"]')
+    await expect(panel).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
+    await expect(panel).toHaveAttribute('data-view', 'simple')
+    const card = panel.locator(`[data-helper="${run.did}"]`)
+    await expect(card).toHaveCount(1, { timeout: 15_000 })
+    const stats = card.locator('[data-stats]')
+    // Read when the overlay opens, then every 10 s.
+    // Each figure is its own part (textContent runs them together: the
+    // first dispatch read "2 sessions0.1% CPU4 MBreachable").
+    await expect(stats.locator(':scope > *').first()).toHaveText(/^[1-9][0-9]* sessions?$/, { timeout: 30_000 })
+    await expect(stats).toContainText(/% CPU| MB| GB/, { timeout: 30_000 })
+    await expect(stats).not.toContainText('No report')
+    await expect(panel.locator('[data-helper="this-computer"]')).toHaveCount(1)
+    note('S1-card', (await card.innerText()).split('\n').filter((l) => l.trim()))
+    await sleep(500)
+    if (OUT) await panel.screenshot({ path: path.join(OUT, 'services-simple.png') })
+    await panel.locator('[data-testid="services-view-advanced"]').click()
+    await expect(panel).toHaveAttribute('data-view', 'advanced')
+    await expect(card.locator('[data-history]')).toBeVisible({ timeout: 10_000 })
+    await expect(card.locator('[data-fold="more"]')).toHaveAttribute('data-open', 'true')
+    await expect(panel.locator('[data-testid="services-advanced"]')).toBeVisible()
+    await sleep(800)
+    if (OUT) await panel.screenshot({ path: path.join(OUT, 'services-advanced.png') })
+    note('S1-advanced', (await card.innerText()).split('\n').filter((l) => l.trim()))
+    await panel.locator('[data-testid="services-view-simple"]').click()
+    await pill.click()
+    await expect(panel).toHaveCount(0, { timeout: 10_000 })
   })
 
   test('E3: its connection dropped, the tab comes back by itself to the same program', async () => {
@@ -1430,7 +1605,8 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
 
   if (SAVED_PASSWORD_CASE) {
     test('a saved password (a Linux, macOS or Windows app machine): saved through the app, read back by its next start, the password-only machine is added, checked and opened, every ssh signed in by the app\'s askpass with it', async () => {
-      test.setTimeout(420_000)
+      // 2.1.3-beta.32, lane L6: 180 s more for the screens' second machine (Add, then Remove).
+      test.setTimeout(600_000)
       let page = pageOf()
       const storage = await storageOf(live!.app)
       const port = passwordPort
@@ -1501,9 +1677,18 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       if (IS_MAC) expect(next.mockKeychain, "Playwright's --use-mock-keychain is on the next start's command line").toBe(false)
       // A start's first page is the one it left in front; Add's page reads its list when it comes to the front.
       await openPage(page, 'insights')
-      const did = await addMachine(page, PASSWORD.id, 'password')
+      // Fill from config fills the address and Password; Add asks for the password itself (lane L5, D56).
+      const did = await addMachine(page, PASSWORD.id, 'password', password)
       expect(deviceFolderThere(passwordUser, did), 'the helper\'s folder is not on the machine after Add').toBe(true)
       await checkMachine(page, did, 'password')
+      // 2.1.3-beta.32, lane L6: the Machines page's screens. The key machine is added beside this one for two cards
+      // where the password account is another account (its own helper, so another machine: the macOS entry); where
+      // it is the key's own account, one helper serves both, so the screens have one card (the readings say so).
+      if (OUT) {
+        const second = passwordUser !== hosts.user ? await addMachine(page, KEY.id, 'screens') : null
+        await machinesScreens(page, second ? [second, did] : [did])
+        if (second) await removeMachine(page, second, 'screens')
+      }
       const from = mainLines.length
       const id = await launchConfig(page, PASSWORD.label)
       const route = await routeOf(id, from)
@@ -1957,6 +2142,410 @@ if (HOSTS) {
       await closeTab(page, RC1.label, false)
       // A step the row claims ran, and did not: the readings above are kept, and the row is not green.
       expect(filedInTurn, 'the turn had ended before the second decision was filed: the decision during a turn did not run').toBe(true)
+    })
+  })
+}
+
+// --- the direct start rows (2.1.3-beta.32, planning #556, lane L3; Windows only; see the header) ---
+/** Its saved config: a Claude Code tab on this runner, in a folder whose name holds a space and an apostrophe. */
+const DIRECT = { id: 'cfgE2eDirectStart', label: 'E2E direct start' }
+/** Restarts each way, per tab (fact F5: five starts each way). */
+const DIRECT_STARTS = 5
+/** What the row's Claude Code is: the install fact F4 asks it to name. */
+const DIRECT_INSTALL = 'the fake CLI this commit built (helper/target/debug/aicc-fake-cli.exe, AICC_FAKE_CLI_AS=claude), copied as a native claude.exe first on the app\'s PATH: the install the owner\'s PC runs; not npm\'s launcher (claude.cmd), whose start stays PowerShell\'s (D24)'
+
+const directReadings: Record<string, unknown> = {}
+/** What the row's app printed in its main process, in order (the app of the phase running). */
+const directLines: string[] = []
+let directApp: Awaited<ReturnType<typeof launchIsolatedApp>> | null = null
+/** The row's folder (the fake CLI as claude.exe, the tab's folder), the tab's folder, and the fake CLI's record file. */
+let directBase = ''
+let directFolder = ''
+let directLog = ''
+/** The data folders of the row's apps, for the clean-up. */
+const directDataDirs: string[] = []
+
+type DirectRecord = { t: string; at: number; pid: number; session: string; args?: unknown; cwd?: unknown; event?: unknown; code?: unknown; type?: unknown; settings?: unknown; settingsErrors?: unknown }
+
+/** The fake CLI's records (one JSON object a line), in order. */
+function directRecords(): DirectRecord[] {
+  let text = ''
+  try { text = fs.readFileSync(directLog, 'utf8') } catch { return [] }
+  const out: DirectRecord[] = []
+  for (const l of text.split('\n')) {
+    if (!l.trim()) continue
+    try { out.push(JSON.parse(l) as DirectRecord) } catch { /* a line still being written */ }
+  }
+  return out
+}
+
+/** The first of main's lines from `from` on that `re` matches, waited for up to `ms`; null for none. */
+async function directLine(re: RegExp, from: number, ms: number): Promise<RegExpExecArray | null> {
+  const until = Date.now() + ms
+  for (;;) {
+    for (const l of directLines.slice(from)) {
+      const m = re.exec(l)
+      if (m) return m
+    }
+    if (Date.now() >= until) return null
+    await sleep(250)
+  }
+}
+
+/** A command line's program, by its file name alone, in lower case. */
+function directProgram(args: string): string {
+  const first = args.startsWith('"') ? args.slice(1, args.indexOf('"', 1) > 0 ? args.indexOf('"', 1) : undefined) : args.split(/\s/)[0]
+  return path.win32.basename(first).toLowerCase()
+}
+
+/** The programs above process `pid`, nearest first, up to the app's main process (not included), the session helper holding the run (included: how
+ *  it was itself started is not the tab's start), or the first one gone; at most twelve. */
+function directAbove(pid: number, appMain: number): string[] | null {
+  const byPid = new Map(processes().map((p) => [p.pid, p]))
+  let p = byPid.get(pid)
+  if (!p) return null
+  const out: string[] = []
+  for (let i = 0; i < 12; i++) {
+    const parent = byPid.get(p.ppid)
+    if (!parent || parent.pid === appMain || parent.pid === p.pid) break
+    out.push(directProgram(parent.args))
+    if (/^aicc-helper(\.exe)?$/.test(out[out.length - 1])) break
+    p = parent
+  }
+  return out
+}
+
+/** Wait until tab `id` shows run `run`'s ready prompt (the fake CLI names its run on its first row): its pointer row, its footer, no busy row. The time it showed, or null. */
+async function directReady(page: Page, id: string, run: string, ms: number): Promise<number | null> {
+  const pointerRow = new RegExp(`^ {0,2}${String.fromCodePoint(0x276f)}\\s*$`)
+  const first = new RegExp(`^aicc-fake-cli ${escape(run)}:`)
+  const until = Date.now() + ms
+  while (Date.now() < until) {
+    const rows = (await screenOf(page, id)).split('\n')
+    if (rows.some((r) => first.test(r)) && rows.some((r) => pointerRow.test(r)) && rows.some((r) => r.includes('? for shortcuts')) && !rows.some((r) => r.includes('esc to interrupt'))) return Date.now()
+    await sleep(100)
+  }
+  return null
+}
+
+/** Whether a SessionStart hook event of tab `id` reached the app since `since`, waited for up to `ms` (the hook feed main keeps for the tab). */
+async function directHookArrived(page: Page, id: string, since: number, ms: number): Promise<boolean> {
+  const until = Date.now() + ms
+  for (;;) {
+    const seen = await page.evaluate(async ([sid, t]) => {
+      const api = (window as unknown as { electronAPI: { hooks: { getBuffer: (s: string) => Promise<Array<{ event: string; ts: number }>> } } }).electronAPI
+      return (await api.hooks.getBuffer(sid)).some((e) => e.event === 'SessionStart' && e.ts >= t)
+    }, [id, since] as const)
+    if (seen || Date.now() >= until) return seen
+    await sleep(250)
+  }
+}
+
+/**
+ * What Claude Code does with the http hook its settings give it for SessionStart: POST the event to that entry's URL
+ * with that entry's headers. The fake CLI sends none, so for a tab whose hooks are the hooks gateway's this does it
+ * from the run's OWN --settings file (read while the tab is open: closing it removes the file), and the app's gateway
+ * is what answers: the URL, the session's token and its route are the ones the run was given, so what is proved is
+ * that the hook the app gave a direct start is one its own gateway takes for that tab. (That Claude Code itself sends
+ * it is Claude Code's.) Never printed: the file holds the session's token. The gateway's status as text, or why not posted.
+ */
+async function directPostHttpHook(runArgs: unknown, runSession: string): Promise<string> {
+  const a = Array.isArray(runArgs) ? runArgs.map(String) : []
+  const at = a.indexOf('--settings')
+  if (at < 0 || !a[at + 1]) return 'the run was given no --settings'
+  let settings: { hooks?: { SessionStart?: Array<{ hooks?: Array<{ type?: unknown; url?: unknown; headers?: unknown }> }> } }
+  try { settings = JSON.parse(fs.readFileSync(a[at + 1], 'utf8')) } catch { return 'its --settings file could not be read' }
+  const entries = (Array.isArray(settings?.hooks?.SessionStart) ? settings.hooks!.SessionStart! : []).flatMap((g) => (Array.isArray(g?.hooks) ? g.hooks! : []))
+  const http = entries.find((h) => h?.type === 'http' && typeof h.url === 'string')
+  if (!http) return 'its --settings holds no http SessionStart hook'
+  const headers: Record<string, string> = {}
+  for (const [k, v] of Object.entries((http.headers && typeof http.headers === 'object' ? http.headers : {}) as Record<string, unknown>)) if (typeof v === 'string') headers[k] = v
+  try {
+    const res = await fetch(String(http.url), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...headers },
+      body: JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup', session_id: runSession, cwd: directFolder }),
+      signal: AbortSignal.timeout(10_000),
+    })
+    return String(res.status)
+  } catch (e) {
+    return `the post failed: ${(e as Error)?.name ?? 'error'}`
+  }
+}
+
+/** Main's [login-env] line, said once at its start: on its console when this spec listened in time, else in its log file
+ *  (<data dir>/debug/app.log, as the snap spec reads it); null when neither has it within `ms`. */
+async function directProfileLine(dataDir: string, ms: number): Promise<string | null> {
+  const until = Date.now() + ms
+  for (;;) {
+    const fromConsole = directLines.map((l) => /^\[login-env\] (.*)$/.exec(l)).find((m) => m !== null)
+    if (fromConsole) return fromConsole[1]
+    let text = ''
+    try { text = fs.readFileSync(path.join(dataDir, 'debug', 'app.log'), 'utf8') } catch { /* not written yet */ }
+    const fromFile = /\[login-env\] ([^\r\n]*)/.exec(text)
+    if (fromFile) return fromFile[1]
+    if (Date.now() >= until) return null
+    await sleep(250)
+  }
+}
+
+/** Settings, General, Terminal: Start in PowerShell, set as a user sets it, and read back where main reads it at the next start. */
+async function directSwitch(page: Page, on: boolean): Promise<void> {
+  await openPage(page, 'settings')
+  const box = page.locator('[data-testid="setting-start-in-powershell"] input[type="checkbox"]')
+  await expect(box, 'no Start in PowerShell switch in Settings').toBeVisible({ timeout: 10_000 })
+  if ((await box.isChecked()) !== on) await box.click()
+  await expect(box).toBeChecked({ checked: on })
+  await expect.poll(() => page.evaluate(async () => {
+    const api = (window as unknown as { electronAPI: { config: { loadAll: () => Promise<{ data: Record<string, unknown> }> } } }).electronAPI
+    const settings = (await api.config.loadAll()).data.settings as { startClaudeInPowerShell?: boolean } | undefined
+    return settings?.startClaudeInPowerShell === true
+  }), { timeout: 10_000, message: 'the switch was not saved' }).toBe(on)
+}
+
+/** The arguments a run was given, with an exact resume's `--resume <id>` taken out (a Restart may resume the conversation, whichever way it starts). */
+const directOptions = (args: unknown): string[] => {
+  const a = Array.isArray(args) ? args.map(String) : []
+  const at = a.indexOf('--resume')
+  return at >= 0 ? [...a.slice(0, at), ...a.slice(at + 2)] : a
+}
+
+type DirectStart = {
+  i: number; want: 'direct' | 'powershell'; way: string | null; why: string | null; pid: number | null; args: string[]; cwd: string | null
+  startMs: number | null; firstScreenMs: number | null; above: string[] | null; powershellAbove: boolean | null; hookArrived: boolean; hookAs: string | null
+  /** A hook the fake CLI is given and does not send: what the app's gateway answered to the same POST made from the run's --settings (directPostHttpHook), else null. */
+  hookPosted: string | null
+  settingsRead: number | null; settingsErrors: string[]
+}
+
+/** One start of tab `id`, pressed at `pressed` (main's lines from `from` on): which way main says it went, the fake CLI's run, what is above it, its hook, and its times.
+ *  `holderHooks`: its hooks go through the session helper's holder, as commands the fake CLI runs; otherwise they are the hooks gateway's (http), which the fake CLI is given and does not send, so the same POST is made from the run's own --settings (directPostHttpHook). */
+async function directStartOf(page: Page, id: string, i: number, from: number, pressed: number, want: DirectStart['want'], holderHooks: boolean): Promise<DirectStart> {
+  const wayRe = new RegExp(`\\[pty-manager\\] Claude ${escape(id)} starts (directly, with no PowerShell under the tab|through PowerShell: (.*))$`)
+  const way = await directLine(wayRe, from, 30_000)
+  let rec: DirectRecord | undefined
+  for (const until = Date.now() + 60_000; !rec && Date.now() < until;) {
+    rec = directRecords().filter((r) => r.t === 'start' && r.at >= pressed).pop()
+    if (!rec) await sleep(100)
+  }
+  const readyAt = rec ? await directReady(page, id, rec.session.slice(0, 8), 60_000) : null
+  const above = rec ? directAbove(rec.pid, directApp!.app.process().pid ?? -1) : null
+  // Its SessionStart hook as the fake CLI met it: run (a command), or given and not run (http).
+  let hook: DirectRecord | undefined
+  for (const until = Date.now() + 15_000; rec && !hook && Date.now() < until;) {
+    hook = directRecords().find((r) => (r.t === 'hook' || r.t === 'hook-skipped') && r.pid === rec!.pid && r.event === 'SessionStart')
+    if (!hook) await sleep(100)
+  }
+  // The event reaching the app. A hook the fake CLI runs (the holder's) sends one. The gateway's http hook it does not send: the POST Claude Code
+  // would make is made from the run's own --settings, and the event must reach the tab's feed in the app.
+  const postedAt = Date.now()
+  const hookPosted = !holderHooks && rec ? await directPostHttpHook(rec.args, rec.session) : null
+  const hookArrived = holderHooks ? await directHookArrived(page, id, pressed, 30_000) : hookPosted === '200' ? await directHookArrived(page, id, postedAt, 15_000) : false
+  return {
+    i, want,
+    way: way ? (way[1].startsWith('directly') ? 'direct' : 'powershell') : null,
+    why: way?.[2] ?? null,
+    pid: rec?.pid ?? null,
+    args: rec ? directOptions(rec.args) : [],
+    cwd: typeof rec?.cwd === 'string' ? rec.cwd : null,
+    startMs: rec ? rec.at - pressed : null,
+    firstScreenMs: readyAt === null ? null : readyAt - pressed,
+    above,
+    powershellAbove: above === null ? null : above.includes('powershell.exe'),
+    hookArrived,
+    hookAs: hook ? (hook.t === 'hook' ? `ran ${String(hook.code)}` : `given ${String(hook.type)}`) : null,
+    hookPosted,
+    // The --settings files the run read at its start, and what it could not read.
+    settingsRead: typeof rec?.settings === 'number' ? rec.settings : null,
+    settingsErrors: Array.isArray(rec?.settingsErrors) ? rec!.settingsErrors.map(String) : [],
+  }
+}
+
+function seedDirect(dir: string, folder: string, held: boolean): void {
+  const config = path.join(dir, 'resources', 'CONFIG')
+  const settingsFile = path.join(config, 'settings.json')
+  const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8')) as Record<string, unknown>
+  fs.writeFileSync(settingsFile, JSON.stringify({
+    ...settings,
+    // Held by the session helper or not (session-helper/app-wiring.ts AGENT_SESSIONS_SETTING).
+    agentSessionsThroughHelper: held,
+    // The switch off, as a new install has it.
+    startClaudeInPowerShell: false,
+    // The DOM renderer, so the terminal's rows can be read.
+    terminal: { ...((settings.terminal as Record<string, unknown> | undefined) ?? {}), gpuRendering: false },
+    gpuDefaultOnMigrated: true,
+  }, null, 2))
+  fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify([
+    { id: DIRECT.id, label: DIRECT.label, workingDirectory: folder, color: '#a6e3a1', sessionType: 'local', provider: 'claude' },
+  ], null, 2))
+  const metaFile = path.join(config, 'app-meta.json')
+  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')) as Record<string, unknown>
+  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, multiSpawnIntroVersion: meta.setupVersion }, null, 2))
+}
+
+/** The median of the numbers given (null for none). */
+const directMedian = (xs: Array<number | null>): number | null => {
+  const s = xs.filter((x): x is number => x !== null).sort((a, b) => a - b)
+  return s.length === 0 ? null : s[Math.floor(s.length / 2)]
+}
+
+/**
+ * One tab, held by the session helper or not, in an app of its own: launched from its saved config, then restarted
+ * five times with the switch off and five times with it on. Each start's reading (directStartOf), and the checks.
+ */
+async function directPhase(held: boolean): Promise<void> {
+  const phase = held ? 'held' : 'not held'
+  const bin = path.join(directBase, 'bin')
+  directLines.length = 0
+  directApp = await launchIsolatedApp({
+    seedExtra: (dir) => seedDirect(dir, directFolder, held),
+    env: () => ({ PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`, AICC_FAKE_CLI_AS: 'claude', AICC_FAKE_CLI_LOG: directLog }),
+  })
+  directDataDirs.push(directApp.dataDir)
+  directApp.app.on('console', (m) => { directLines.push(m.text()) })
+  const page = directApp.page
+  const reading: Record<string, unknown> = { phase }
+  directReadings[phase] = reading
+  // The profile reading main does once at its start (login-env.ts): its one line, before the first tab is launched.
+  reading.profile = await directProfileLine(directApp.dataDir, 60_000)
+
+  const starts: DirectStart[] = []
+  reading.starts = starts
+  let from = directLines.length
+  let pressed = Date.now()
+  const id = await launchConfig(page, DIRECT.label)
+  reading.tab = id
+  let holderHooks = false
+  if (held) {
+    const route = await directLine(new RegExp(`\\[session-helper\\] ${escape(id)}: (its hook events go through its holder|its hooks stay on the hooks gateway, because|started the usual way, because)`), 0, 30_000)
+    reading.route = route?.[0] ?? null
+    expect(route, 'no line from main says how the tab started').not.toBeNull()
+    expect(route![1], `the tab is not held by the session helper: ${route![0]}`).not.toMatch(/^started the usual way/)
+    holderHooks = route![1] === 'its hook events go through its holder'
+  }
+  reading.hooks = holderHooks ? 'holder' : 'gateway'
+  starts.push(await directStartOf(page, id, 0, from, pressed, 'direct', holderHooks))
+  for (let i = 1; i <= 2 * DIRECT_STARTS; i++) {
+    if (i === DIRECT_STARTS + 1) await directSwitch(page, true)
+    await openSession(page, DIRECT.label)
+    const restart = page.locator('button[title="Restart session"]').first()
+    await expect(restart, 'no Restart on the tab\'s status strip').toBeVisible({ timeout: 10_000 })
+    from = directLines.length
+    pressed = Date.now()
+    await restart.click()
+    starts.push(await directStartOf(page, id, i, from, pressed, i <= DIRECT_STARTS ? 'direct' : 'powershell', holderHooks))
+  }
+  await openSession(page, DIRECT.label)
+  await closeTab(page, DIRECT.label, false)
+
+  const restarts = starts.slice(1)
+  const directOnes = restarts.filter((s) => s.want === 'direct')
+  const viaShell = restarts.filter((s) => s.want === 'powershell')
+  const summary = {
+    leg: process.env.REMOTE_HELPER_ROW ?? null,
+    phase,
+    install: 'fake CLI as a native claude.exe',
+    profile: reading.profile,
+    hooks: reading.hooks,
+    // Each start: d (direct) or p (PowerShell) as main said, then what was above the run up to the app (F4), the press to its first screen (F5), its SessionStart hook as the fake CLI met it, and +app when the event reached the app.
+    starts: starts.map((s) => `${s.i}:${s.way === 'direct' ? 'd' : s.way === 'powershell' ? 'p' : '?'}:[${(s.above ?? ['?']).join('>')}]:${s.firstScreenMs ?? '?'}ms:${s.hookAs ?? 'no hook'}${s.hookPosted !== null ? `(post ${s.hookPosted})` : ''}${s.hookArrived ? '+app' : ''}`).join(' '),
+    firstStartWhy: starts[0].why,
+    // F5: the median time from the press to the first screen, five restarts each way.
+    firstScreenMedianMs: { direct: directMedian(directOnes.map((s) => s.firstScreenMs)), powershell: directMedian(viaShell.map((s) => s.firstScreenMs)) },
+    startMedianMs: { direct: directMedian(directOnes.map((s) => s.startMs)), powershell: directMedian(viaShell.map((s) => s.startMs)) },
+    // F6: every start's own argument list is one list, whichever way it started; and its folder.
+    argsSameEveryStart: starts.every((s) => JSON.stringify(s.args) === JSON.stringify(starts[0].args)),
+    argCount: starts[0].args.length,
+    cwdIsFolder: starts.every((s) => s.cwd !== null && s.cwd.toLowerCase() === directFolder.toLowerCase()),
+  }
+  reading.summary = summary
+  console.log(`DIRECT-START ${JSON.stringify(summary)}`)
+
+  expect(reading.profile, 'main said nothing of the PowerShell profile within 60 s of its start').not.toBeNull()
+  // The first start may come before the profile's reading (it is said, and then it is PowerShell's); every restart after it is read.
+  if (starts[0].way !== 'direct') expect(starts[0].why, `the first start went through PowerShell: ${starts[0].why ?? 'no line'}`).toBe('the PowerShell profile has not been read yet')
+  for (const s of starts) {
+    const as = s.i === 0 ? 'the launch' : `restart ${s.i}`
+    expect(s.pid, `${phase}, ${as}: no run of the fake CLI started`).not.toBeNull()
+    expect(s.firstScreenMs, `${phase}, ${as}: the fake CLI's ready prompt did not show`).not.toBeNull()
+    // Its SessionStart hook: the holder's, run and its event at the app; or the hooks gateway's, given to the run (the fake CLI sends no http hook),
+    // and a SessionStart posted to the URL, with the headers, in the run's own --settings taken by the app's gateway into the tab's feed.
+    if (holderHooks) expect(s.hookArrived, `${phase}, ${as}: no SessionStart hook event reached the app through its holder (${s.hookAs ?? 'no hook'})`).toBe(true)
+    else {
+      expect(s.hookAs, `${phase}, ${as}: the run was not given the hooks gateway's SessionStart hook`).toBe('given http')
+      expect(s.hookPosted, `${phase}, ${as}: the hooks gateway did not take the SessionStart posted from the run's --settings (${s.hookPosted ?? 'not posted'})`).toBe('200')
+      expect(s.hookArrived, `${phase}, ${as}: the SessionStart the gateway took did not reach the tab's feed in the app`).toBe(true)
+    }
+    expect(s.cwd?.toLowerCase(), `${phase}, ${as}: the run's folder`).toBe(directFolder.toLowerCase())
+    expect(s.args, `${phase}, ${as}: the run's own argument list differs from the launch's`).toEqual(starts[0].args)
+    // Its --settings, one argument naming a file it read at its start.
+    expect(s.settingsErrors, `${phase}, ${as}: the run could not read a --settings it was given`).toEqual([])
+    expect(s.settingsRead, `${phase}, ${as}: the run read no --settings file`).toBeGreaterThanOrEqual(1)
+    if (s.i === 0 && s.way !== 'direct') continue
+    expect(s.way, `${phase}, ${as}: the way main says it went`).toBe(s.want)
+    expect(s.above, `${phase}, ${as}: the processes above the run were not read`).not.toBeNull()
+    // F4: no powershell.exe above a direct start; one above a PowerShell start (the control: the check sees one when it is there).
+    expect(s.powershellAbove, `${phase}, ${as} (${s.want}): above the run: ${(s.above ?? []).join(' > ')}`).toBe(s.want === 'powershell')
+  }
+  for (const s of viaShell) expect(s.why).toBe('Start in PowerShell is on')
+  // The app's own options reached the run as single arguments: its per-session settings file (read by the run at each start, above).
+  expect(starts[0].args.indexOf('--settings'), 'the run was not given --settings').toBeGreaterThanOrEqual(0)
+  for (const a of starts[0].args) expect(/^['"]|['"]$/.test(a), `an argument still quoted: ${a}`).toBe(false)
+  await closeIsolatedApp(directApp)
+  directApp = null
+}
+
+// Declared where the remote preview's describe above runs (its test.skip says where), and on Windows only, so this file keeps that one skip.
+if (HOSTS && IS_WIN) {
+  test.describe('the direct start rows (2.1.3-beta.32, planning #556, lane L3): a local Claude Code tab on this runner whose Claude Code is a native claude.exe, not held and held by the session helper, five restarts each way', () => {
+    test.describe.configure({ mode: 'serial' })
+
+    test.beforeAll(async () => {
+      test.setTimeout(120_000)
+      need('REMOTE_HELPER_OUT')
+      const fake = path.resolve(__dirname, '../..', RC1_FAKE_CLI)
+      if (!fs.existsSync(fake)) throw new Error(`the fake CLI is not where the job builds it: ${RC1_FAKE_CLI}`)
+      const version = spawnSync(fake, ['--version'], { encoding: 'utf8', timeout: 30_000, input: '', env: { AICC_FAKE_CLI_AS: 'claude', PATH: process.env.PATH ?? '', SystemRoot: SYSTEM_ROOT } })
+      const said = String(version.stdout ?? '').trim()
+      if (said !== RC1_VERSION_LINE) throw new Error(`the fake CLI the job built has no Claude Code mode: its --version said ${JSON.stringify(said.slice(0, 120))}`)
+      directReadings.install = DIRECT_INSTALL
+      directBase = fs.mkdtempSync(path.join(os.tmpdir(), 'aicc-direct-'))
+      const bin = path.join(directBase, 'bin')
+      fs.mkdirSync(bin, { recursive: true })
+      fs.copyFileSync(fake, path.join(bin, 'claude.exe'))
+      // The folder: a space and an apostrophe in its name.
+      const folder = path.join(directBase, `My O'Brien Work aicc-direct-${RUN}`)
+      fs.mkdirSync(folder, { recursive: true })
+      directFolder = fs.realpathSync.native(folder)
+      directLog = path.join(OUT, 'app-machine-direct-fake-cli.jsonl')
+      fs.rmSync(directLog, { force: true })
+    })
+
+    test.afterAll(async () => {
+      test.setTimeout(120_000)
+      if (OUT) {
+        fs.mkdirSync(OUT, { recursive: true })
+        fs.writeFileSync(path.join(OUT, 'app-machine-direct-readings.json'), JSON.stringify({ readings: directReadings, mainLines: directLines.filter((l) => /\[(pty-manager|login-env|session-helper)\]/.test(l)).slice(-400), fakeCli: directRecords().filter((r) => r.t === 'start' || r.t === 'hook') }, null, 2))
+      }
+      await closeIsolatedApp(directApp ?? undefined)
+      directApp = null
+      const left = [directBase, ...directDataDirs].filter((d) => d !== '')
+      const mine = left.length === 0 ? [] : processes().filter((p) => p.pid !== process.pid && left.some((d) => p.args.includes(d)))
+      for (const p of mine) spawnSync(path.join(SYSTEM_ROOT, 'System32', 'taskkill.exe'), ['/pid', String(p.pid), '/T', '/F'], { windowsHide: true, timeout: 30_000 })
+      if (mine.length > 0) console.log(`DIRECT-START left processes ended: ${mine.length}`)
+      for (const d of left) {
+        try { fs.rmSync(d, { recursive: true, force: true }) } catch { /* best effort */ }
+      }
+    })
+
+    test('direct start, not held: no powershell.exe above the run, its own arguments and folder, its hook, and the time to its first screen, both ways', async () => {
+      test.setTimeout(480_000)
+      await directPhase(false)
+    })
+
+    test('direct start, held by the session helper: the same, through the holder', async () => {
+      test.setTimeout(480_000)
+      await directPhase(true)
     })
   })
 }

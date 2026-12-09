@@ -1,4 +1,5 @@
 import { TOP_BORDER_ROW_RE } from '../../shared/claude-screen'
+import { isContextMenuGesture, type PointerGestureLike } from '../lib/pointer'
 
 // Detects xterm onData payloads that are terminal CONTROL REPORTS only (focus
 // in/out, cursor-position report, mouse report) -- NOT genuine user input.
@@ -27,6 +28,13 @@ export function isControlReportOnly(data: string): boolean {
 // EXECUTES it.
 //
 // The rules, in order:
+//   - Shift held (menuKey: Shift+right-click, and on macOS Shift+Ctrl+click)
+//     → MENU, whatever else holds. A selection is kept, not copied, so the
+//     menu's Copy, Copy one line and Copy as shown all act on it (plan
+//     2.1.3-beta.32, planning #563). Before, a selection always copied here
+//     and the menu only ever opened with nothing selected, so none of its copy
+//     items could be used. With nothing selected it is the menu too: Shift
+//     never blind-pastes.
 //   - a visible selection is an unambiguous copy request → COPY. (While mouse
 //     tracking is on, a selection can only exist via Shift+drag — xterm's
 //     deliberate override — so it is still unambiguous.)
@@ -46,7 +54,10 @@ export function decideContextMenuAction(opts: {
   hasSelection: boolean
   classicMode: boolean
   mouseTracking: boolean
+  /** Shift held on the gesture: the menu, a selection kept for it. */
+  menuKey?: boolean
 }): 'copy' | 'paste' | 'menu' {
+  if (opts.menuKey) return 'menu'
   if (opts.hasSelection) return 'copy'
   if (opts.mouseTracking) return 'menu'
   return opts.classicMode ? 'paste' : 'menu'
@@ -266,7 +277,8 @@ export function contextMenuClickRow(
 // `clickRow` is contextMenuClickRow's answer: the buffer row clicked, or null
 // for a click outside the screen. A PASTE whose click is not on the input area
 // becomes MENU (aicc_planning#497); COPY (a selection) and MENU are unchanged.
-// No buffer to read means no input area: MENU (fails closed).
+// No buffer to read means no input area: MENU (fails closed). `menuKey` is the
+// event's shiftKey (decideContextMenuAction's first rule).
 export function resolveContextMenuIntent(
   term: {
     getSelection: () => string
@@ -282,10 +294,11 @@ export function resolveContextMenuIntent(
   },
   classicMode: boolean,
   clickRow: number | null,
+  menuKey = false,
 ): { action: 'copy' | 'paste' | 'menu'; mouseTracking: boolean; bracketedPaste: boolean } {
   const mouseTracking = isMouseTracking(term)
   const hasSelection = !!term.getSelection()
-  let action = decideContextMenuAction({ hasSelection, classicMode, mouseTracking })
+  let action = decideContextMenuAction({ hasSelection, classicMode, mouseTracking, menuKey })
   if (action === 'paste') {
     const buf = term.buffer?.active
     // Bounded here: xterm's getLine on its ring can hand back a stale row for
@@ -299,6 +312,24 @@ export function resolveContextMenuIntent(
     mouseTracking,
     bracketedPaste: !!term.modes?.bracketedPasteMode,
   }
+}
+
+// Should this mousedown be kept from xterm, so the selection survives for the
+// contextmenu after it? Only for macOS's Ctrl+click (lib/pointer.ts), and only
+// with a selection. Its mousedown is the LEFT button's, and xterm 6.0's
+// selection acts on a left mousedown (SelectionService.handleMouseDown): a
+// plain one starts a new selection, dropping the old, and a Shift one moves
+// its end to the click. So a Ctrl+click never copied a selection, and a
+// Shift+Ctrl+click could not keep one for the menu. xterm already leaves a
+// selection alone on the right button's mousedown; TerminalView does the same
+// for this gesture, in the capture phase, before xterm sees it. The gesture is
+// checked before the selection is read.
+export function mouseDownKeepsSelection(
+  e: PointerGestureLike,
+  term: { getSelection: () => string },
+  platform?: string,
+): boolean {
+  return e.button === 0 && isContextMenuGesture(e, platform) && !!term.getSelection()
 }
 
 // Is this keystroke a terminal paste request? Ctrl+V (Win/Linux), Cmd+V (macOS),

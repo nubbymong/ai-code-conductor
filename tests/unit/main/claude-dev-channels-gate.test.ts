@@ -51,7 +51,7 @@ const input = await import('../../../src/main/session-input')
 const typing = await import('../../../src/main/canvas/claude-marker-typing')
 const { holderMarkerReader, CLAUDE_PROMPT_READS, CLAUDE_PROMPT_READ_GAP_MS } = await import('../../../src/main/providers/claude/run-screen')
 const { answerClaudeMarkerAsk } = await import('../../../src/renderer/lib/claudePrompt')
-const { broadcastPrompt } = await import('../../../src/renderer/lib/commandBroadcast')
+const { broadcastPrompt, missedCount } = await import('../../../src/renderer/lib/commandBroadcast')
 const { readClaudeScreen, readClaudeScreenWhy } = await import('../../../src/shared/claude-screen')
 const { TMUX_WHEEL_EXIT_KEY } = await import('../../../src/shared/tmux-wheel')
 const S = await import('../shared/claude-screens')
@@ -235,7 +235,7 @@ describe('a prompt button, Send and Type it only, through the door', () => {
       windowUp = false
       const answer = input.submitPrompt(id, 'hello', mode)
       await vi.advanceTimersByTimeAsync(5_000)
-      expect(await answer).toEqual({ outcome: 'not-sent', reason: 'prompt-on-screen' })
+      expect(await answer).toEqual({ outcome: 'not-sent', reason: 'prompt-on-screen', why: 'no-rows' })
       expect(run.writes).toEqual([])
     })
     it(`${mode}, a hidden view with no screen yet: read again, then typed`, async () => {
@@ -253,7 +253,7 @@ describe('a prompt button, Send and Type it only, through the door', () => {
       const t0 = Date.now()
       const answer = input.submitPrompt(id, 'hello there', mode)
       await vi.advanceTimersByTimeAsync(5_000)
-      expect(await answer).toEqual({ outcome: 'not-sent', reason: 'prompt-on-screen' })
+      expect(await answer).toEqual({ outcome: 'not-sent', reason: 'prompt-on-screen', why: 'no-rows' })
       expect(run.writes).toEqual([])
       expect(Date.now() - t0).toBeGreaterThanOrEqual((CLAUDE_PROMPT_READS - 1) * CLAUDE_PROMPT_READ_GAP_MS)
     })
@@ -286,7 +286,7 @@ describe('a prompt button, Send and Type it only, through the door', () => {
       const run = startRun(id, S.SCROLLED_BACK)
       const answer = input.submitPrompt(id, 'carry on', mode)
       await vi.advanceTimersByTimeAsync(5_000)
-      expect(await answer).toEqual({ outcome: 'not-sent', reason: 'prompt-on-screen' })
+      expect(await answer).toEqual({ outcome: 'not-sent', reason: 'prompt-on-screen', why: 'scrolled-back' })
       expect(run.writes).toEqual([])
     })
     it(`${mode}, the run restarted while the prompt was read: session-gone, nothing typed`, async () => {
@@ -312,7 +312,12 @@ describe('an Announce: each session through the same door', () => {
       const ready = startRun(atPrompt, S.READY)
       const tally = broadcastPrompt('Lunch at noon', [atWarning, atPrompt], (args) => input.submitPrompt(args.sessionId, args.text, 'send'))
       await vi.advanceTimersByTimeAsync(5_000)
-      expect(await tally).toMatchObject({ total: 2, sent: 1, busyOrEnded: 1 })
+      expect(await tally).toMatchObject({ total: 2, sent: 1 })
+      expect(missedCount(await tally)).toBe(1)
+      // Lane L19 recheck NIT 7: the tally names the cause the warning's why
+      // word maps to (a question on screen), through the real door, so a
+      // cause named wrongly is red here.
+      expect((await tally).misses).toEqual([{ id: atWarning, cause: 'question' }])
       expect(warned.writes).toEqual([])
       expect(ready.writes).toEqual(['Lunch at noon', '\r'])
     })

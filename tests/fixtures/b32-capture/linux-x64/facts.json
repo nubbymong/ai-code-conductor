@@ -1,0 +1,1209 @@
+{
+  "expect": [
+    "claude",
+    "sign-in"
+  ],
+  "facts": {
+    "F11": [
+      {
+        "name": "f11-sign-in-ctrl-c",
+        "cols": 120,
+        "exit": 130,
+        "signal": null,
+        "osc8": 1,
+        "rows": 1,
+        "broken": "one row",
+        "xtermWrapped": [
+          false
+        ],
+        "underlined": [
+          79
+        ],
+        "sgrUnderlines": 0,
+        "links": [
+          {
+            "by": "marked",
+            "row": 3,
+            "startCol": 0,
+            "endRow": 3,
+            "endCol": 78,
+            "text": "<the whole address>"
+          },
+          {
+            "by": "app",
+            "row": 3,
+            "startCol": 0,
+            "endRow": 3,
+            "endCol": 78,
+            "text": "<the whole address>"
+          }
+        ],
+        "clicks": [
+          {
+            "row": 3,
+            "col": 1,
+            "outcome": "confirm",
+            "question": "<asked>",
+            "via": "mouse"
+          },
+          {
+            "row": 3,
+            "col": 77,
+            "outcome": "confirm",
+            "question": "<asked>",
+            "via": "mouse"
+          }
+        ],
+        "candidate": 1
+      },
+      {
+        "name": "f11-sign-in-escape",
+        "cols": 120,
+        "exit": 130,
+        "signal": null,
+        "osc8": 1,
+        "rows": 1,
+        "broken": "one row",
+        "xtermWrapped": [
+          false
+        ],
+        "underlined": [
+          79
+        ],
+        "sgrUnderlines": 0,
+        "links": [
+          {
+            "by": "marked",
+            "row": 3,
+            "startCol": 0,
+            "endRow": 3,
+            "endCol": 78,
+            "text": "<the whole address>"
+          },
+          {
+            "by": "app",
+            "row": 3,
+            "startCol": 0,
+            "endRow": 3,
+            "endCol": 78,
+            "text": "<the whole address>"
+          }
+        ],
+        "clicks": [
+          {
+            "row": 3,
+            "col": 1,
+            "outcome": "confirm",
+            "question": "<asked>",
+            "via": "mouse"
+          },
+          {
+            "row": 3,
+            "col": 77,
+            "outcome": "confirm",
+            "question": "<asked>",
+            "via": "mouse"
+          }
+        ],
+        "candidate": 1
+      },
+      {
+        "name": "f11-sign-in-narrow",
+        "cols": 60,
+        "exit": 130,
+        "signal": null,
+        "osc8": 1,
+        "rows": 2,
+        "broken": "broken by xterm (each next row wrapped: one line of the CLI's)",
+        "xtermWrapped": [
+          false,
+          true
+        ],
+        "underlined": [
+          60,
+          19
+        ],
+        "sgrUnderlines": 0,
+        "links": [
+          {
+            "by": "marked",
+            "row": 3,
+            "startCol": 0,
+            "endRow": 3,
+            "endCol": 59,
+            "text": "<the whole address>"
+          },
+          {
+            "by": "app",
+            "row": 3,
+            "startCol": 0,
+            "endRow": 4,
+            "endCol": 18,
+            "text": "<the whole address>"
+          },
+          {
+            "by": "marked",
+            "row": 4,
+            "startCol": 0,
+            "endRow": 4,
+            "endCol": 18,
+            "text": "<the whole address>"
+          }
+        ],
+        "clicks": [
+          {
+            "row": 3,
+            "col": 1,
+            "outcome": "confirm",
+            "question": "<asked>",
+            "via": "mouse"
+          },
+          {
+            "row": 3,
+            "col": 58,
+            "outcome": "confirm",
+            "question": "<asked>",
+            "via": "mouse"
+          },
+          {
+            "row": 4,
+            "col": 1,
+            "outcome": "confirm",
+            "question": "<asked>",
+            "via": "mouse"
+          },
+          {
+            "row": 4,
+            "col": 17,
+            "outcome": "confirm",
+            "question": "<asked>",
+            "via": "mouse"
+          }
+        ],
+        "candidate": 1
+      }
+    ],
+    "F13": {
+      "version": "2.1.332",
+      "reached": true,
+      "tools": [
+        "Agent",
+        "Workflow"
+      ],
+      "backgroundAgent": true,
+      "workflowAgent": true,
+      "fields": {
+        "SessionStart": [
+          "cwd",
+          "hook_event_name",
+          "model",
+          "session_id",
+          "source",
+          "transcript_path"
+        ],
+        "UserPromptSubmit": [
+          "cwd",
+          "hook_event_name",
+          "permission_mode",
+          "prompt",
+          "prompt_id",
+          "session_id",
+          "transcript_path"
+        ],
+        "PreToolUse": [
+          "agent_id",
+          "agent_type",
+          "cwd",
+          "effort.level",
+          "hook_event_name",
+          "permission_mode",
+          "prompt_id",
+          "session_id",
+          "tool_input.description",
+          "tool_input.effort",
+          "tool_input.file_path",
+          "tool_input.model",
+          "tool_input.prompt",
+          "tool_input.script",
+          "tool_input.subagent_type",
+          "tool_name",
+          "tool_use_id",
+          "transcript_path"
+        ],
+        "SubagentStart": [
+          "agent_id",
+          "agent_type",
+          "cwd",
+          "hook_event_name",
+          "prompt_id",
+          "session_id",
+          "transcript_path"
+        ],
+        "PostToolUse": [
+          "agent_id",
+          "agent_type",
+          "cwd",
+          "duration_ms",
+          "effort.level",
+          "hook_event_name",
+          "permission_mode",
+          "prompt_id",
+          "session_id",
+          "tool_input.description",
+          "tool_input.effort",
+          "tool_input.file_path",
+          "tool_input.model",
+          "tool_input.prompt",
+          "tool_input.script",
+          "tool_input.subagent_type",
+          "tool_name",
+          "tool_response.agentId",
+          "tool_response.canContinueAgent",
+          "tool_response.canReadOutputFile",
+          "tool_response.description",
+          "tool_response.file",
+          "tool_response.isAsync",
+          "tool_response.outputFile",
+          "tool_response.prompt",
+          "tool_response.resolvedModel",
+          "tool_response.runId",
+          "tool_response.scriptPath",
+          "tool_response.status",
+          "tool_response.summary",
+          "tool_response.taskId",
+          "tool_response.taskType",
+          "tool_response.transcriptDir",
+          "tool_response.type",
+          "tool_response.workflowName",
+          "tool_use_id",
+          "transcript_path"
+        ],
+        "Stop": [
+          "background_tasks",
+          "cwd",
+          "effort.level",
+          "hook_event_name",
+          "last_assistant_message",
+          "permission_mode",
+          "prompt_id",
+          "session_crons",
+          "session_id",
+          "stop_hook_active",
+          "transcript_path"
+        ],
+        "SubagentStop": [
+          "agent_id",
+          "agent_transcript_path",
+          "agent_type",
+          "background_tasks",
+          "cwd",
+          "effort.level",
+          "hook_event_name",
+          "last_assistant_message",
+          "permission_mode",
+          "prompt_id",
+          "session_crons",
+          "session_id",
+          "stop_hook_active",
+          "transcript_path"
+        ]
+      },
+      "hooks": [
+        {
+          "phase": "start",
+          "event": "SessionStart",
+          "tool": null,
+          "agentId": false,
+          "agentType": null,
+          "transcript": "main",
+          "session": "main",
+          "effort": null,
+          "count": 1
+        },
+        {
+          "phase": "ready",
+          "event": "SubagentStart",
+          "tool": null,
+          "agentId": true,
+          "agentType": "general-purpose",
+          "transcript": "main",
+          "session": "main",
+          "effort": null,
+          "count": 1
+        },
+        {
+          "phase": "ready",
+          "event": "PreToolUse",
+          "tool": "Read",
+          "agentId": true,
+          "agentType": "general-purpose",
+          "transcript": "main",
+          "session": "main",
+          "effort": "low",
+          "count": 1
+        },
+        {
+          "phase": "main-turn-ended",
+          "event": "PostToolUse",
+          "tool": "Read",
+          "agentId": true,
+          "agentType": "general-purpose",
+          "transcript": "main",
+          "session": "main",
+          "effort": "low",
+          "count": 1
+        },
+        {
+          "phase": "main-turn-ended",
+          "event": "SubagentStop",
+          "tool": null,
+          "agentId": true,
+          "agentType": "general-purpose",
+          "transcript": "main",
+          "session": "main",
+          "effort": "low",
+          "count": 1
+        },
+        {
+          "phase": "main-turn-ended",
+          "event": "UserPromptSubmit",
+          "tool": null,
+          "agentId": false,
+          "agentType": null,
+          "transcript": "main",
+          "session": "main",
+          "effort": null,
+          "count": 1
+        },
+        {
+          "phase": "main-turn-ended",
+          "event": "Stop",
+          "tool": null,
+          "agentId": false,
+          "agentType": null,
+          "transcript": "main",
+          "session": "main",
+          "effort": "high",
+          "count": 1
+        },
+        {
+          "phase": "after-agent",
+          "event": "UserPromptSubmit",
+          "tool": null,
+          "agentId": false,
+          "agentType": null,
+          "transcript": "main",
+          "session": "main",
+          "effort": null,
+          "count": 1
+        },
+        {
+          "phase": "workflow-main-ended",
+          "event": "PreToolUse",
+          "tool": "Workflow",
+          "agentId": false,
+          "agentType": null,
+          "transcript": "main",
+          "session": "main",
+          "effort": "high",
+          "count": 1
+        },
+        {
+          "phase": "workflow-main-ended",
+          "event": "PostToolUse",
+          "tool": "Workflow",
+          "agentId": false,
+          "agentType": null,
+          "transcript": "main",
+          "session": "main",
+          "effort": "high",
+          "count": 1
+        },
+        {
+          "phase": "after-agent",
+          "event": "Stop",
+          "tool": null,
+          "agentId": false,
+          "agentType": null,
+          "transcript": "main",
+          "session": "main",
+          "effort": "high",
+          "count": 1
+        },
+        {
+          "phase": "after-agent",
+          "event": "SubagentStart",
+          "tool": null,
+          "agentId": true,
+          "agentType": "workflow-subagent",
+          "transcript": "main",
+          "session": "main",
+          "effort": null,
+          "count": 1
+        },
+        {
+          "phase": "after-agent",
+          "event": "PreToolUse",
+          "tool": "Read",
+          "agentId": true,
+          "agentType": "workflow-subagent",
+          "transcript": "main",
+          "session": "main",
+          "effort": "low",
+          "count": 1
+        },
+        {
+          "phase": "workflow-main-ended",
+          "event": "PostToolUse",
+          "tool": "Read",
+          "agentId": true,
+          "agentType": "workflow-subagent",
+          "transcript": "main",
+          "session": "main",
+          "effort": "low",
+          "count": 1
+        },
+        {
+          "phase": "workflow-main-ended",
+          "event": "SubagentStop",
+          "tool": null,
+          "agentId": true,
+          "agentType": "workflow-subagent",
+          "transcript": "main",
+          "session": "main",
+          "effort": "low",
+          "count": 1
+        },
+        {
+          "phase": "workflow-main-ended",
+          "event": "UserPromptSubmit",
+          "tool": null,
+          "agentId": false,
+          "agentType": null,
+          "transcript": "main",
+          "session": "main",
+          "effort": null,
+          "count": 1
+        },
+        {
+          "phase": "workflow-main-ended",
+          "event": "Stop",
+          "tool": null,
+          "agentId": false,
+          "agentType": null,
+          "transcript": "main",
+          "session": "main",
+          "effort": "high",
+          "count": 1
+        }
+      ],
+      "agents": {
+        "main": [
+          "high"
+        ],
+        "agents": [
+          {
+            "agent": "general-purpose",
+            "efforts": [
+              "low"
+            ],
+            "events": 4,
+            "toolEvents": 2,
+            "tools": [
+              "Read"
+            ],
+            "withAgentId": 2,
+            "otherTranscript": 0,
+            "otherSession": 0
+          },
+          {
+            "agent": "workflow-subagent",
+            "efforts": [
+              "low"
+            ],
+            "events": 4,
+            "toolEvents": 2,
+            "tools": [
+              "Read"
+            ],
+            "withAgentId": 2,
+            "otherTranscript": 0,
+            "otherSession": 0
+          }
+        ],
+        "toolEventsInAgents": 4
+      },
+      "status": {
+        "rows": [
+          {
+            "phase": "start",
+            "effort": "high",
+            "model": "claude-opus-5-5",
+            "session": "main",
+            "transcript": "main",
+            "count": 2
+          },
+          {
+            "phase": "main-turn-ended",
+            "effort": "high",
+            "model": "claude-opus-5-5",
+            "session": "main",
+            "transcript": "main",
+            "count": 1
+          },
+          {
+            "phase": "agent-done",
+            "effort": "high",
+            "model": "claude-opus-5-5",
+            "session": "main",
+            "transcript": "main",
+            "count": 1
+          },
+          {
+            "phase": "workflow-main-ended",
+            "effort": "high",
+            "model": "claude-opus-5-5",
+            "session": "main",
+            "transcript": "main",
+            "count": 1
+          },
+          {
+            "phase": "workflow-done",
+            "effort": "high",
+            "model": "claude-opus-5-5",
+            "session": "main",
+            "transcript": "main",
+            "count": 1
+          }
+        ],
+        "fields": [
+          "context_window.context_window_size",
+          "context_window.current_usage",
+          "context_window.remaining_percentage",
+          "context_window.total_input_tokens",
+          "context_window.total_output_tokens",
+          "context_window.used_percentage",
+          "cost.total_api_duration_ms",
+          "cost.total_cost_usd",
+          "cost.total_duration_ms",
+          "cost.total_lines_added",
+          "cost.total_lines_removed",
+          "cwd",
+          "effort.level",
+          "exceeds_200k_tokens",
+          "fast_mode",
+          "model.display_name",
+          "model.id",
+          "output_style.name",
+          "prompt_cache.cache_write_tokens",
+          "prompt_cache.caching_observed",
+          "prompt_cache.expected_rebuilds",
+          "prompt_cache.expires_at",
+          "prompt_cache.hit_ratio",
+          "prompt_cache.last_miss_at",
+          "prompt_cache.last_miss_cause",
+          "prompt_cache.miss_causes",
+          "prompt_cache.miss_recache_tokens",
+          "prompt_cache.misses",
+          "prompt_cache.recache_tokens_if_cold",
+          "prompt_cache.requests",
+          "prompt_cache.ttl",
+          "prompt_cache.warm",
+          "prompt_id",
+          "session_id",
+          "thinking.enabled",
+          "transcript_path",
+          "version",
+          "workspace.added_dirs",
+          "workspace.current_dir",
+          "workspace.project_dir"
+        ]
+      },
+      "effort": {
+        "before": [
+          "high"
+        ],
+        "during": [
+          "high"
+        ],
+        "agents": [
+          "low"
+        ],
+        "verdict": "unchanged"
+      }
+    },
+    "F14": {
+      "windows": [
+        {
+          "window": "background agent",
+          "ms": 150069,
+          "chunks": 324,
+          "maxGapMs": 961,
+          "working": true,
+          "rows": [
+            {
+              "key": "◯ general-purpose capture agent # · ↓ N tokens",
+              "changes": 151,
+              "shapes": [
+                "Ns",
+                "Nm Ns"
+              ],
+              "watchdog": "content (kept), not working"
+            },
+            {
+              "key": "* Nesting… (running UserPromptSubmit hook · #)",
+              "changes": 1,
+              "shapes": [
+                "Ns"
+              ],
+              "watchdog": "content (kept), not working"
+            },
+            {
+              "key": "● Agent \"capture agent\" finished · #",
+              "changes": 1,
+              "shapes": [
+                "Nm Ns"
+              ],
+              "watchdog": "content (kept), not working"
+            },
+            {
+              "key": "✶ Nesting… (running Stop hook · # · ↓ N tokens)",
+              "changes": 1,
+              "shapes": [
+                "Ns"
+              ],
+              "watchdog": "chrome (dropped from its reading), not working"
+            }
+          ]
+        },
+        {
+          "window": "workflow",
+          "ms": 130183,
+          "chunks": 276,
+          "maxGapMs": 961,
+          "working": false,
+          "rows": [
+            {
+              "key": "● Agent \"capture agent\" finished · #",
+              "changes": 1,
+              "shapes": [
+                "Nm Ns"
+              ],
+              "watchdog": "content (kept), not working"
+            },
+            {
+              "key": "✻ Crunched for # · done N:N PM",
+              "changes": 1,
+              "shapes": [
+                "Nm Ns"
+              ],
+              "watchdog": "chrome (dropped from its reading), not working"
+            },
+            {
+              "key": "◯ bN-capture ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱ N/N · # · ↓ N tokens",
+              "changes": 131,
+              "shapes": [
+                "Ns",
+                "NmNs"
+              ],
+              "watchdog": "content (kept), not working"
+            },
+            {
+              "key": "◯ bN-capture ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰ N/N · # · ↓ N tokens",
+              "changes": 1,
+              "shapes": [
+                "NmNs"
+              ],
+              "watchdog": "content (kept), not working"
+            },
+            {
+              "key": "⎿ ✔ Completed in # · N agent · N tokens",
+              "changes": 1,
+              "shapes": [
+                "Nm Ns"
+              ],
+              "watchdog": "content (kept), not working"
+            },
+            {
+              "key": "✶ Germinating… (running UserPromptSubmit hook · #)",
+              "changes": 1,
+              "shapes": [
+                "Ns"
+              ],
+              "watchdog": "chrome (dropped from its reading), not working"
+            },
+            {
+              "key": "● Dynamic workflow \"The capture run of beta.N\" completed · #",
+              "changes": 1,
+              "shapes": [
+                "Nm Ns"
+              ],
+              "watchdog": "content (kept), not working"
+            },
+            {
+              "key": "✶ Germinating… (running Stop hook · #)",
+              "changes": 1,
+              "shapes": [
+                "Ns"
+              ],
+              "watchdog": "chrome (dropped from its reading), not working"
+            },
+            {
+              "key": "✻ Baked for # · done N:N PM",
+              "changes": 1,
+              "shapes": [
+                "Nm Ns"
+              ],
+              "watchdog": "chrome (dropped from its reading), not working"
+            }
+          ]
+        }
+      ],
+      "timeFormats": {
+        "reached": {
+          "per second": [
+            "Ns",
+            "Nm Ns",
+            "NmNs"
+          ]
+        },
+        "notReached": [
+          "per minute",
+          "slower"
+        ],
+        "longestSeconds": 151
+      },
+      "silence": [
+        {
+          "t": 0,
+          "silent": false,
+          "monitors": false
+        }
+      ]
+    },
+    "F15": {
+      "forms": [
+        {
+          "name": "f15-claude-80",
+          "key": "prose",
+          "found": true,
+          "rows": 4,
+          "firstStart": 26,
+          "contStarts": [
+            2,
+            2,
+            2
+          ],
+          "ends": [
+            80,
+            74,
+            79,
+            26
+          ],
+          "xtermWrapped": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "breaksInWord": 0,
+          "breaksAfterMark": 0,
+          "afterMarks": [],
+          "widthLow": 80,
+          "widthHigh": 80,
+          "marginLow": 0,
+          "marginHigh": 0,
+          "contIndent": 2,
+          "prefixes": [
+            "● Run this in PowerShell: ",
+            "  ",
+            "  ",
+            "  "
+          ]
+        },
+        {
+          "name": "f15-claude-80",
+          "key": "block",
+          "found": true,
+          "rows": 3,
+          "firstStart": 2,
+          "contStarts": [
+            2,
+            2
+          ],
+          "ends": [
+            79,
+            79,
+            76
+          ],
+          "xtermWrapped": [
+            false,
+            false,
+            false
+          ],
+          "breaksInWord": 0,
+          "breaksAfterMark": 0,
+          "afterMarks": [],
+          "widthLow": 79,
+          "widthHigh": 80,
+          "marginLow": 0,
+          "marginHigh": 1,
+          "contIndent": 2,
+          "prefixes": [
+            "  ",
+            "  ",
+            "  "
+          ]
+        },
+        {
+          "name": "f15-claude-80",
+          "key": "bang",
+          "found": true,
+          "rows": 4,
+          "firstStart": 2,
+          "contStarts": [
+            2,
+            2,
+            2
+          ],
+          "ends": [
+            70,
+            65,
+            75,
+            10
+          ],
+          "xtermWrapped": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "breaksInWord": 0,
+          "breaksAfterMark": 0,
+          "afterMarks": [],
+          "widthLow": 75,
+          "widthHigh": 80,
+          "marginLow": 0,
+          "marginHigh": 5,
+          "contIndent": 2,
+          "prefixes": [
+            "  ",
+            "  ",
+            "  ",
+            "  "
+          ]
+        },
+        {
+          "name": "f15-claude-80",
+          "key": "token",
+          "found": true,
+          "rows": 3,
+          "firstStart": 2,
+          "contStarts": [
+            2,
+            2
+          ],
+          "ends": [
+            80,
+            80,
+            39
+          ],
+          "xtermWrapped": [
+            false,
+            false,
+            false
+          ],
+          "breaksInWord": 2,
+          "breaksAfterMark": 0,
+          "afterMarks": [],
+          "widthLow": 80,
+          "widthHigh": 80,
+          "marginLow": 0,
+          "marginHigh": 0,
+          "contIndent": 2,
+          "prefixes": [
+            "  ",
+            "  ",
+            "  "
+          ]
+        },
+        {
+          "name": "f15-claude-120",
+          "key": "prose",
+          "found": true,
+          "rows": 3,
+          "firstStart": 26,
+          "contStarts": [
+            2,
+            2
+          ],
+          "ends": [
+            114,
+            120,
+            24
+          ],
+          "xtermWrapped": [
+            false,
+            false,
+            false
+          ],
+          "breaksInWord": 0,
+          "breaksAfterMark": 0,
+          "afterMarks": [],
+          "widthLow": 120,
+          "widthHigh": 120,
+          "marginLow": 0,
+          "marginHigh": 0,
+          "contIndent": 2,
+          "prefixes": [
+            "● Run this in PowerShell: ",
+            "  ",
+            "  "
+          ]
+        },
+        {
+          "name": "f15-claude-120",
+          "key": "block",
+          "found": true,
+          "rows": 3,
+          "firstStart": 2,
+          "contStarts": [
+            2,
+            2
+          ],
+          "ends": [
+            112,
+            111,
+            11
+          ],
+          "xtermWrapped": [
+            false,
+            false,
+            false
+          ],
+          "breaksInWord": 0,
+          "breaksAfterMark": 0,
+          "afterMarks": [],
+          "widthLow": 112,
+          "widthHigh": 120,
+          "marginLow": 0,
+          "marginHigh": 8,
+          "contIndent": 2,
+          "prefixes": [
+            "  ",
+            "  ",
+            "  "
+          ]
+        },
+        {
+          "name": "f15-claude-120",
+          "key": "bang",
+          "found": true,
+          "rows": 2,
+          "firstStart": 2,
+          "contStarts": [
+            2
+          ],
+          "ends": [
+            116,
+            102
+          ],
+          "xtermWrapped": [
+            false,
+            false
+          ],
+          "breaksInWord": 0,
+          "breaksAfterMark": 0,
+          "afterMarks": [],
+          "widthLow": 116,
+          "widthHigh": 120,
+          "marginLow": 0,
+          "marginHigh": 4,
+          "contIndent": 2,
+          "prefixes": [
+            "  ",
+            "  "
+          ]
+        },
+        {
+          "name": "f15-claude-120",
+          "key": "token",
+          "found": true,
+          "rows": 2,
+          "firstStart": 2,
+          "contStarts": [
+            2
+          ],
+          "ends": [
+            120,
+            77
+          ],
+          "xtermWrapped": [
+            false,
+            false
+          ],
+          "breaksInWord": 1,
+          "breaksAfterMark": 0,
+          "afterMarks": [],
+          "widthLow": 120,
+          "widthHigh": 120,
+          "marginLow": 0,
+          "marginHigh": 0,
+          "contIndent": 2,
+          "prefixes": [
+            "  ",
+            "  "
+          ]
+        }
+      ],
+      "verdicts": [
+        {
+          "name": "f15-claude-80",
+          "cols": 80,
+          "widthLow": 80,
+          "widthHigh": 80,
+          "marginLow": 0,
+          "marginHigh": 0,
+          "consistent": true,
+          "indents": [
+            2
+          ],
+          "from": [
+            "prose",
+            "block",
+            "bang",
+            "token"
+          ],
+          "afterMarks": []
+        },
+        {
+          "name": "f15-claude-120",
+          "cols": 120,
+          "widthLow": 120,
+          "widthHigh": 120,
+          "marginLow": 0,
+          "marginHigh": 0,
+          "consistent": true,
+          "indents": [
+            2
+          ],
+          "from": [
+            "prose",
+            "block",
+            "bang",
+            "token"
+          ],
+          "afterMarks": []
+        }
+      ]
+    }
+  },
+  "lines": [
+    "B32 F11 f11-sign-in-ctrl-c: Claude Code auth login --claudeai, through the session helper; 120x40; questions answered before the address: none",
+    "B32 F11 f11-sign-in-ctrl-c: exit code 130 after Ctrl+C at 5.5 s",
+    "B32 F11 f11-sign-in-ctrl-c: marked links (OSC 8) in the output: 1 (\"https://claude.ai/oauth/authorize?...\" over \"https://claude.ai/oauth/authorize?x-xxxx...\")",
+    "B32 F11 f11-sign-in-ctrl-c: the address is on 1 row(s) of 120 columns, one row (buffer lines 3); rows xterm wrapped (isWrapped): [false]; columns 0-79; length 79",
+    "B32 F11 f11-sign-in-ctrl-c: underlined cells per row: [79] (xterm draws a marked link's cells underlined itself); SGR underlines the CLI wrote before the mark: 0",
+    "B32 F11 f11-sign-in-ctrl-c: the marked link's target equals the address read across its rows",
+    "B32 F11 f11-sign-in-ctrl-c: link providers in the app's xterm: 2; links on the address rows: xterm (marked) 3:0-3:78 the whole address; app finder 3:0-3:78 the whole address",
+    "B32 F11 f11-sign-in-ctrl-c: click at 3:1 (by the mouse): xterm's confirm question \"Do you want to navigate to https://claude.ai/oauth/authorize?x-xxxxxxxxxxxxxxxxxxxxxxxxxxx...\"",
+    "B32 F11 f11-sign-in-ctrl-c: click at 3:77 (by the mouse): xterm's confirm question \"Do you want to navigate to https://claude.ai/oauth/authorize?x-xxxxxxxxxxxxxxxxxxxxxxxxxxx...\"",
+    "B32 F11 f11-sign-in-ctrl-c: candidate 1: the CLI marks the address itself (OSC 8) and xterm's own provider takes the click, raising its confirm question (no linkHandler set), not the app's open",
+    "B32 F11 f11-sign-in-escape: Claude Code auth login --claudeai, through the session helper; 120x40; questions answered before the address: none",
+    "B32 F11 f11-sign-in-escape: exit code 130 after Escape, Ctrl+C at 13.8 s",
+    "B32 F11 f11-sign-in-escape: marked links (OSC 8) in the output: 1 (\"https://claude.ai/oauth/authorize?...\" over \"https://claude.ai/oauth/authorize?x-xxxx...\")",
+    "B32 F11 f11-sign-in-escape: the address is on 1 row(s) of 120 columns, one row (buffer lines 3); rows xterm wrapped (isWrapped): [false]; columns 0-79; length 79",
+    "B32 F11 f11-sign-in-escape: underlined cells per row: [79] (xterm draws a marked link's cells underlined itself); SGR underlines the CLI wrote before the mark: 0",
+    "B32 F11 f11-sign-in-escape: the marked link's target equals the address read across its rows",
+    "B32 F11 f11-sign-in-escape: link providers in the app's xterm: 2; links on the address rows: xterm (marked) 3:0-3:78 the whole address; app finder 3:0-3:78 the whole address",
+    "B32 F11 f11-sign-in-escape: click at 3:1 (by the mouse): xterm's confirm question \"Do you want to navigate to https://claude.ai/oauth/authorize?x-xxxxx-xxxxxxxxxxxxxxxxx_-xx...\"",
+    "B32 F11 f11-sign-in-escape: click at 3:77 (by the mouse): xterm's confirm question \"Do you want to navigate to https://claude.ai/oauth/authorize?x-xxxxx-xxxxxxxxxxxxxxxxx_-xx...\"",
+    "B32 F11 f11-sign-in-escape: candidate 1: the CLI marks the address itself (OSC 8) and xterm's own provider takes the click, raising its confirm question (no linkHandler set), not the app's open",
+    "B32 F11 f11-sign-in-narrow: Claude Code auth login --claudeai, through the session helper; 60x40; questions answered before the address: none",
+    "B32 F11 f11-sign-in-narrow: exit code 130 after Ctrl+C at 3.8 s",
+    "B32 F11 f11-sign-in-narrow: marked links (OSC 8) in the output: 1 (\"https://claude.ai/oauth/authorize?...\" over \"https://claude.ai/oauth/authorize?x-xxxx...\")",
+    "B32 F11 f11-sign-in-narrow: the address is on 2 row(s) of 60 columns, broken by xterm (each next row wrapped: one line of the CLI's) (buffer lines 3, 4); rows xterm wrapped (isWrapped): [false, true]; columns 0-60, 0-19; length 79",
+    "B32 F11 f11-sign-in-narrow: underlined cells per row: [60, 19] (xterm draws a marked link's cells underlined itself); SGR underlines the CLI wrote before the mark: 0",
+    "B32 F11 f11-sign-in-narrow: the marked link's target equals the address read across its rows",
+    "B32 F11 f11-sign-in-narrow: link providers in the app's xterm: 2; links on the address rows: xterm (marked) 3:0-3:59 the whole address; app finder 3:0-4:18 the whole address; xterm (marked) 4:0-4:18 the whole address",
+    "B32 F11 f11-sign-in-narrow: click at 3:1 (by the mouse): xterm's confirm question \"Do you want to navigate to https://claude.ai/oauth/authorize?x-xxxxxxxxxxxxxxxxxxxxxxx_xxx...\"",
+    "B32 F11 f11-sign-in-narrow: click at 3:58 (by the mouse): xterm's confirm question \"Do you want to navigate to https://claude.ai/oauth/authorize?x-xxxxxxxxxxxxxxxxxxxxxxx_xxx...\"",
+    "B32 F11 f11-sign-in-narrow: click at 4:1 (by the mouse): xterm's confirm question \"Do you want to navigate to https://claude.ai/oauth/authorize?x-xxxxxxxxxxxxxxxxxxxxxxx_xxx...\"",
+    "B32 F11 f11-sign-in-narrow: click at 4:17 (by the mouse): xterm's confirm question \"Do you want to navigate to https://claude.ai/oauth/authorize?x-xxxxxxxxxxxxxxxxxxxxxxx_xxx...\"",
+    "B32 F11 f11-sign-in-narrow: candidate 1: the CLI marks the address itself (OSC 8) and xterm's own provider takes the click, raising its confirm question (no linkHandler set), not the app's open",
+    "B32 F11 the address over the tabs: f11-sign-in-ctrl-c at 120 columns 1 row(s), one row, candidate 1; f11-sign-in-escape at 120 columns 1 row(s), one row, candidate 1; f11-sign-in-narrow at 60 columns 2 row(s), broken by xterm (each next row wrapped: one line of the CLI's), candidate 1",
+    "B32 F13 Claude Code 2.1.332; every step reached; marks ready@3.6 s main-turn-ended@4.8 s agent-done@154.9 s after-agent@169.9 s workflow-main-ended@170.9 s workflow-done@301.0 s end@311.0 s",
+    "B32 F13 the main turn's first request offered 13 tools; Agent yes, Task no, Workflow yes",
+    "B32 F13 tool Agent: properties description, prompt, subagent_type, model, effort, isolation; required description, prompt; names the run's agent: false; model takes sonnet, opus, haiku, fable; effort takes low, medium, high, xhigh, max",
+    "B32 F13 tool Workflow: properties script, name, description, title, args, scriptPath, resumeFromRunId; required none; names the run's agent: false",
+    "B32 F13 requests for main: 3; models claude-opus-5-5; efforts asked of the model high; replies tool Agent, text, text",
+    "B32 F13 requests for sub: 3; models claude-sonnet-5-5; efforts asked of the model low; replies tool Read, slow text, slow text",
+    "B32 F13 requests for workflow: 3; models claude-opus-5-5; efforts asked of the model high; replies tool Workflow, text, text",
+    "B32 F13 requests for wfAgent: 2; models claude-sonnet-5-5; efforts asked of the model low; replies tool Read, slow text",
+    "B32 F13 the stand-in's tool Agent for main (request 3) asked for effort low and model sonnet",
+    "B32 F13 hook lines 21; the main session's transcript named",
+    "B32 F13 fields of SessionStart: cwd, hook_event_name, model, session_id, source, transcript_path",
+    "B32 F13 fields of UserPromptSubmit: cwd, hook_event_name, permission_mode, prompt, prompt_id, session_id, transcript_path",
+    "B32 F13 fields of PreToolUse: agent_id, agent_type, cwd, effort.level, hook_event_name, permission_mode, prompt_id, session_id, tool_input.description, tool_input.effort, tool_input.file_path, tool_input.model, tool_input.prompt, tool_input.script, tool_input.subagent_type, tool_name, tool_use_id, transcript_path",
+    "B32 F13 fields of SubagentStart: agent_id, agent_type, cwd, hook_event_name, prompt_id, session_id, transcript_path",
+    "B32 F13 fields of PostToolUse: agent_id, agent_type, cwd, duration_ms, effort.level, hook_event_name, permission_mode, prompt_id, session_id, tool_input.description, tool_input.effort, tool_input.file_path, tool_input.model, tool_input.prompt, tool_input.script, tool_input.subagent_type, tool_name, tool_response.agentId, tool_response.canContinueAgent, tool_response.canReadOutputFile, tool_response.description, tool_response.file, tool_response.isAsync, tool_response.outputFile, tool_response.prompt, tool_response.resolvedModel, tool_response.runId, tool_response.scriptPath, tool_response.status, tool_response.summary, tool_response.taskId, tool_response.taskType, tool_response.transcriptDir, tool_response.type, tool_response.workflowName, tool_use_id, transcript_path",
+    "B32 F13 fields of Stop: background_tasks, cwd, effort.level, hook_event_name, last_assistant_message, permission_mode, prompt_id, session_crons, session_id, stop_hook_active, transcript_path",
+    "B32 F13 fields of SubagentStop: agent_id, agent_transcript_path, agent_type, background_tasks, cwd, effort.level, hook_event_name, last_assistant_message, permission_mode, prompt_id, session_crons, session_id, stop_hook_active, transcript_path",
+    "B32 F13 hook SessionStart in start x1: agent id no; transcript main; session main; effort none",
+    "B32 F13 hook SubagentStart in ready x1: agent id yes (type general-purpose); transcript main; session main; effort none",
+    "B32 F13 hook PreToolUse Read in ready x1: agent id yes (type general-purpose); transcript main; session main; effort low",
+    "B32 F13 hook PostToolUse Read in main-turn-ended x1: agent id yes (type general-purpose); transcript main; session main; effort low",
+    "B32 F13 hook SubagentStop in main-turn-ended x1: agent id yes (type general-purpose); transcript main; session main; effort low",
+    "B32 F13 hook UserPromptSubmit in main-turn-ended x1: agent id no; transcript main; session main; effort none",
+    "B32 F13 hook Stop in main-turn-ended x1: agent id no; transcript main; session main; effort high",
+    "B32 F13 hook UserPromptSubmit in after-agent x1: agent id no; transcript main; session main; effort none",
+    "B32 F13 hook PreToolUse Workflow in workflow-main-ended x1: agent id no; transcript main; session main; effort high",
+    "B32 F13 hook PostToolUse Workflow in workflow-main-ended x1: agent id no; transcript main; session main; effort high",
+    "B32 F13 hook Stop in after-agent x1: agent id no; transcript main; session main; effort high",
+    "B32 F13 hook SubagentStart in after-agent x1: agent id yes (type workflow-subagent); transcript main; session main; effort none",
+    "B32 F13 hook PreToolUse Read in after-agent x1: agent id yes (type workflow-subagent); transcript main; session main; effort low",
+    "B32 F13 hook PostToolUse Read in workflow-main-ended x1: agent id yes (type workflow-subagent); transcript main; session main; effort low",
+    "B32 F13 hook SubagentStop in workflow-main-ended x1: agent id yes (type workflow-subagent); transcript main; session main; effort low",
+    "B32 F13 hook UserPromptSubmit in workflow-main-ended x1: agent id no; transcript main; session main; effort none",
+    "B32 F13 hook Stop in workflow-main-ended x1: agent id no; transcript main; session main; effort high",
+    "B32 F13 effort on the hook events: main session high; agent general-purpose low (4 events); agent workflow-subagent low (4 events)",
+    "B32 F13 tool events from inside an agent: agent general-purpose 2 (Read; with an agent id 2, another transcript 0, another session 0); agent workflow-subagent 2 (Read; with an agent id 2, another transcript 0, another session 0)",
+    "B32 F13 status line fields: context_window.context_window_size, context_window.current_usage, context_window.remaining_percentage, context_window.total_input_tokens, context_window.total_output_tokens, context_window.used_percentage, cost.total_api_duration_ms, cost.total_cost_usd, cost.total_duration_ms, cost.total_lines_added, cost.total_lines_removed, cwd, effort.level, exceeds_200k_tokens, fast_mode, model.display_name, model.id, output_style.name, prompt_cache.cache_write_tokens, prompt_cache.caching_observed, prompt_cache.expected_rebuilds, prompt_cache.expires_at, prompt_cache.hit_ratio, prompt_cache.last_miss_at, prompt_cache.last_miss_cause, prompt_cache.miss_causes, prompt_cache.miss_recache_tokens, prompt_cache.misses, prompt_cache.recache_tokens_if_cold, prompt_cache.requests, prompt_cache.ttl, prompt_cache.warm, prompt_id, session_id, thinking.enabled, transcript_path, version, workspace.added_dirs, workspace.current_dir, workspace.project_dir",
+    "B32 F13 status line in start x2: effort high; model claude-opus-5-5; session main; transcript main",
+    "B32 F13 status line in main-turn-ended x1: effort high; model claude-opus-5-5; session main; transcript main",
+    "B32 F13 status line in agent-done x1: effort high; model claude-opus-5-5; session main; transcript main",
+    "B32 F13 status line in workflow-main-ended x1: effort high; model claude-opus-5-5; session main; transcript main",
+    "B32 F13 status line in workflow-done x1: effort high; model claude-opus-5-5; session main; transcript main",
+    "B32 F13 the status line's effort while they ran: high; before the first turn (start and ready): high; it did not change while an agent ran at low",
+    "B32 F14 background agent: 150.1 s after the main turn ended: 324 output chunks, longest time with none 1.0 s; rows showing a time: 4; the Watchdog's working rule on the screen at its end: working",
+    "B32 F14 background agent: row \"◯ general-purpose  capture agent                                                          ...\": 151 distinct time(s) 0s .. 2m 30s; redrawn as it changed, median 1.0 s apart; shapes Ns, Nm Ns; to the Watchdog: content (kept), not working",
+    "B32 F14 background agent: row \"* Nesting… (running UserPromptSubmit hook · 0s)\": 1 distinct time(s) 0s .. 0s; never redrawn with a new time; shapes Ns; to the Watchdog: content (kept), not working",
+    "B32 F14 background agent: row \"● Agent \\\"capture agent\\\" finished · 2m 30s\": 1 distinct time(s) 2m 30s .. 2m 30s; never redrawn with a new time; shapes Nm Ns; to the Watchdog: content (kept), not working",
+    "B32 F14 background agent: row \"✶ Nesting… (running Stop hook · 0s · ↓ 2 tokens)\": 1 distinct time(s) 0s .. 0s; never redrawn with a new time; shapes Ns; to the Watchdog: chrome (dropped from its reading), not working",
+    "B32 F14 workflow: 130.2 s after the main turn ended: 276 output chunks, longest time with none 1.0 s; rows showing a time: 9; the Watchdog's working rule on the screen at its end: not working",
+    "B32 F14 workflow: row \"● Agent \\\"capture agent\\\" finished · 2m 30s\": 1 distinct time(s) 2m 30s .. 2m 30s; never redrawn with a new time; shapes Nm Ns; to the Watchdog: content (kept), not working",
+    "B32 F14 workflow: row \"✻ Crunched for 2m 31s · done 1:46 PM\": 1 distinct time(s) 2m 31s .. 2m 31s; never redrawn with a new time; shapes Nm Ns; to the Watchdog: chrome (dropped from its reading), not working",
+    "B32 F14 workflow: row \"◯ b32-capture  ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  0/1 · 0s · ↓ 11 tokens\": 131 distinct time(s) 0s .. 2m10s; redrawn as it changed, median 1.0 s apart; shapes Ns, NmNs; to the Watchdog: content (kept), not working",
+    "B32 F14 workflow: row \"◯ b32-capture  ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰  1/1 · 2m10s · ↓ 11 tokens\": 1 distinct time(s) 2m10s .. 2m10s; never redrawn with a new time; shapes NmNs; to the Watchdog: content (kept), not working",
+    "B32 F14 workflow: row \"⎿  ✔ Completed in 2m 10s · 1 agent · 11 tokens\": 1 distinct time(s) 2m 10s .. 2m 10s; never redrawn with a new time; shapes Nm Ns; to the Watchdog: content (kept), not working",
+    "B32 F14 workflow: row \"✶ Germinating… (running UserPromptSubmit hook · 0s)\": 1 distinct time(s) 0s .. 0s; never redrawn with a new time; shapes Ns; to the Watchdog: chrome (dropped from its reading), not working",
+    "B32 F14 workflow: row \"● Dynamic workflow \\\"The capture run of beta.32\\\" completed · 2m 10s\": 1 distinct time(s) 2m 10s .. 2m 10s; never redrawn with a new time; shapes Nm Ns; to the Watchdog: content (kept), not working",
+    "B32 F14 workflow: row \"✶ Germinating… (running Stop hook · 0s)\": 1 distinct time(s) 0s .. 0s; never redrawn with a new time; shapes Ns; to the Watchdog: chrome (dropped from its reading), not working",
+    "B32 F14 workflow: row \"✻ Baked for 2m 10s · done 1:49 PM\": 1 distinct time(s) 2m 10s .. 2m 10s; never redrawn with a new time; shapes Nm Ns; to the Watchdog: chrome (dropped from its reading), not working",
+    "B32 F14 time formats reached: per second (Ns, Nm Ns, NmNs); not reached, so not measured: per minute, slower; the longest time a row showed 2m 31s, under the hour: no row reached the per-minute format past the hour (2h17m), and how often it redraws there is inferred, not seen",
+    "B32 F14 the Watchdog's silence (window 120 s, the default) over the replay: awake at 0.0 s; at the end idle 0.0 s",
+    "B32 F15 f15-claude-80 prose: 4 row(s); starts 26, 2, 2, 2; ends 80, 74, 79, 26; xterm-wrapped [false, false, false, false]; breaks inside a word 0, after a mark 0; wrap width 80; right margin 0; continuation indent 2; before it on its rows \"● Run this in PowerShell: \", \"  \", \"  \", \"  \"",
+    "B32 F15 f15-claude-80 block: 3 row(s); starts 2, 2, 2; ends 79, 79, 76; xterm-wrapped [false, false, false]; breaks inside a word 0, after a mark 0; wrap width 79..80; right margin 0..1; continuation indent 2; before it on its rows \"  \", \"  \", \"  \"",
+    "B32 F15 f15-claude-80 bang: 4 row(s); starts 2, 2, 2, 2; ends 70, 65, 75, 10; xterm-wrapped [false, false, false, false]; breaks inside a word 0, after a mark 0; wrap width 75..80; right margin 0..5; continuation indent 2; before it on its rows \"  \", \"  \", \"  \", \"  \"",
+    "B32 F15 f15-claude-80 token: 3 row(s); starts 2, 2, 2; ends 80, 80, 39; xterm-wrapped [false, false, false]; breaks inside a word 2, after a mark 0; wrap width 80; right margin 0; continuation indent 2; before it on its rows \"  \", \"  \", \"  \"",
+    "B32 F15 f15-claude-80 block's second line: on buffer line 19 (the row after the long line's last), starting at column 2, xterm-wrapped false",
+    "B32 F15 f15-claude-80 verdict: wrap width 80, from prose, block, bang, token; right margin 0; continuation indent 2; breaks after a mark: none",
+    "B32 F15 f15-claude-120 prose: 3 row(s); starts 26, 2, 2; ends 114, 120, 24; xterm-wrapped [false, false, false]; breaks inside a word 0, after a mark 0; wrap width 120; right margin 0; continuation indent 2; before it on its rows \"● Run this in PowerShell: \", \"  \", \"  \"",
+    "B32 F15 f15-claude-120 block: 3 row(s); starts 2, 2, 2; ends 112, 111, 11; xterm-wrapped [false, false, false]; breaks inside a word 0, after a mark 0; wrap width 112..120; right margin 0..8; continuation indent 2; before it on its rows \"  \", \"  \", \"  \"",
+    "B32 F15 f15-claude-120 bang: 2 row(s); starts 2, 2; ends 116, 102; xterm-wrapped [false, false]; breaks inside a word 0, after a mark 0; wrap width 116..120; right margin 0..4; continuation indent 2; before it on its rows \"  \", \"  \"",
+    "B32 F15 f15-claude-120 token: 2 row(s); starts 2, 2; ends 120, 77; xterm-wrapped [false, false]; breaks inside a word 1, after a mark 0; wrap width 120; right margin 0; continuation indent 2; before it on its rows \"  \", \"  \"",
+    "B32 F15 f15-claude-120 block's second line: on buffer line 19 (the row after the long line's last), starting at column 2, xterm-wrapped false",
+    "B32 F15 f15-claude-120 verdict: wrap width 120, from prose, block, bang, token; right margin 0; continuation indent 2; breaks after a mark: none",
+    "B32 F15 claude: right margin 0 at 80 columns, 0 at 120 columns; continuation indent 2; breaks after a mark: none"
+  ]
+}

@@ -39,6 +39,7 @@ import { readClaudeCliAuth, claudeAuthCommand } from '../account-web/claude-cli-
 import type { ClaudeCliAuthStatus } from '../account-web/claude-cli-auth'
 import { providerProbeRefusal } from '../provider-launch-gate'
 import { closeArtifacts, openArtifacts } from '../account-web/artifacts'
+import { openSignInLink } from '../account-web/sign-in-link'
 import { listProfiles } from '../account-profiles'
 import {
   captureAccountPane,
@@ -277,6 +278,28 @@ export function registerAccountWebHandlers(getWindow: () => BrowserWindow | null
       return res.ok ? { ok: true } : { ok: false, error: res.error ?? 'could not open artifacts' }
     } catch (err) {
       return fail('openArtifacts', err)
+    }
+  })
+
+  // Plan 2.1.3-beta.32, L9.3: a link a sign-in tab's terminal shows. The
+  // CLI's sign-in address opens in the account's own window (its partition,
+  // never another account's); any other link in the system browser. The
+  // account must be one this computer holds before a partition is touched
+  // (#439: an unknown id would mint a partition nothing owns). The address
+  // is never logged: its query carries one-time values and the e-mail. The
+  // account's window is the app window's child, as the artifacts window is.
+  // The account's own sign-in method goes with it (the store is the one
+  // authority on it): an SSO account's address opens in the system browser.
+  ipcMain.handle(IPC.ACCOUNT_WEB_OPEN_SIGN_IN_LINK, async (e, args: unknown) => {
+    if (!trusted(e)) return refused('openSignInLink')
+    try {
+      const { profileId, url } = z.object({ profileId: profileIdSchema, url: z.string().min(1).max(8192) }).parse(args)
+      const known = isKnownProfile(profileId)
+      return openSignInLink(profileId, url, { known, parent: getWindow() ?? undefined, ...(known ? { method: getAuthMethod(profileId) } : {}) })
+    } catch {
+      // Not the error's text: a parse error can quote the request.
+      logError('[account-web] openSignInLink: refused a request that did not parse')
+      return { ok: false, error: 'invalid request' }
     }
   })
 

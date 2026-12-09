@@ -1,38 +1,58 @@
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import PageFrame from './PageFrame'
-import { DialogButton } from './ui/Dialog'
-import { MACHINES_NO_ANSWER, type HeldSession, type HelperState, type MachineActionResult, type MachineStatus, type SelfTestResult } from '../../shared/machines'
-import type { ProviderId } from '../../shared/providers'
-import { showHeldTerminalTab } from '../utils/heldTerminalTab'
-import { goToSession } from '../lib/goToSession'
-import { useSessionStore } from '../stores/sessionStore'
-import { PROVIDER_NAMES } from '../provider-names'
-import RemoteMachinesSection from './RemoteMachinesSection'
-import type { MachineKind } from '../../shared/machine-kinds'
-import { MARK_LABELS, MachineMark } from './MachineMark'
-import {
-  Fact, Facts, HeadPill, MACHINE_CARD_CLASS, MachineHead, QUESTION_STYLE, ROWS_LAST_PAD, ROW_QUESTION_CLASS, SessionList, SessionRow, SessionSection, SystemFact,
-  machineCardStyle, useRowAccounts, type RowAccount,
-} from './MachineRows'
-import { LineButton, ListHeading } from './rows/RowParts'
-import { STRIP_CONTROL_HEIGHT } from './rows/layout'
-import { agentName, heldState, offersGoToTab } from '../utils/heldRows'
-
-// The Machines page (2.1.3-beta.6, plan section C): the This computer card.
-// It shows what the session helper is doing and the terminals it holds, and
-// lets you run the helper's self-test, re-attach a terminal and end one. It
-// reads on open, each time its tab comes back to the front, on Refresh and
-// after each action; nothing is pushed to it. Below it (2.1.3-beta.17, plan
-// section A2, Windows): the Linux machines added for remote sessions through
-// the session helper (RemoteMachinesSection).
+// The Machines page (2.1.3-beta.32, lane L6; planning #540, #535, #551 and
+// the approved mockup "Accounts and Machines" v3, canvas 0ea53e5e): This
+// computer full width, then the other machines two to a row (one under
+// 600 px of list), and the right bar on the machine a card opens (its
+// sessions, accounts, connection and software) or on Add a machine. Every
+// action answers in the page's toast: a done word, or its reason's line.
 //
-// Planning #518 (the approved mockup "machines-uniform" v4, step 1): the
-// Accounts page's row language. This computer is one full-width card: its
-// head (its name, the helper's state, its system, the helper's version and
-// self-test, Run self-test) and the sessions running on it, in columns under
-// "Running on this computer". Each row names the account it runs on, says
-// first whether a tab of the app shows it, and offers Go to tab where one
-// does. Accounts live on the Accounts page: the card lists none.
+// The owner's rule (8 Dec 2026, #565): no sentence on the page. A state,
+// then one to three words of action. Sign in and Adopt live on the Accounts
+// page and in Switch Account, not here; Sign out stays on another machine's
+// account rows, never on This computer's. Each machine lists only the
+// accounts signed in or in use there, This computer's included (#540).
+//
+// The bar opens on the pressed card, and on This computer by default (plan
+// 3.4; the mockup's first state).
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import PageFrame from './PageFrame'
+import type { HeldSession } from '../../shared/machines'
+import type { MachineKind } from '../../shared/machine-kinds'
+import type { ProviderId } from '../../shared/providers'
+import { MACHINE_ACTIONS, MACHINE_WORDS } from '../../shared/machine-reason-words'
+import type { RemoteMachineView } from '../../shared/remote-machines'
+import { MARK_LABELS } from './MachineMark'
+import { useLedgerAccounts, useRowAccounts } from './MachineRows'
+import { RightBar } from './RightBar'
+import { LineButton } from './rows/RowParts'
+import { STRIP_CONTROL_HEIGHT } from './rows/layout'
+import { OtherMachines, connectionRowsOf, harnessesOf, needsCheckOf, type OtherMachine } from './RemoteMachinesSection'
+import { AddMachinePanel } from './machines/AddMachinePanel'
+import type { BarSession } from './machines/BarParts'
+import { RemoteBar, ThisComputerBar } from './machines/Bars'
+import { ONE_COLUMN_BELOW, ThisComputerCard, useListWidth } from './machines/Cards'
+import { MachineMenu } from './machines/MachineMenu'
+import {
+  HELPER_STATE_TONES, REMOTE_STATE_TONES, helperStateWord, REMOTE_STATE_WORDS, addedAt, addressText, fillItems, localAccountRows, notToday, remoteAccountRows, remoteState,
+  type AccountRow, type DotTone, type MachineContext,
+} from './machines/model'
+import { Dot, PageToast, type Toast } from './machines/parts'
+import { useRemoteMachines, type RemoteResult } from './machines/useRemoteMachines'
+import { useThisComputer, type LocalResult } from './machines/useThisComputer'
+import { useLocalSignIns } from './machines/useLocalSignIns'
+import type { MachineFocus } from './machines/useMachineFocus'
+import { ENDED, MACHINES_PAGE_WORDS as W, machinesScopeText, tabsOpenText } from './machines/words'
+import { useSessionStore, type Session } from '../stores/sessionStore'
+import { useConfigStore } from '../stores/configStore'
+import { useDetachedRemotesStore } from '../stores/detachedRemotesStore'
+import { useHostAccountsStore } from '../stores/hostAccountsStore'
+import { useProviderAccountsStore } from '../stores/providerAccountsStore'
+import { profilesInAddedOrder, useAccountProfilesStore } from '../stores/accountProfilesStore'
+import { goToSession } from '../lib/goToSession'
+import { agentName, heldInTab, heldState, offersGoToTab } from '../utils/heldRows'
+import { keptRows, keptState } from '../utils/keptRows'
+import { seenText } from '../utils/machineList'
+import { machineLabel, sessionMachine } from '../utils/hostAccounts'
+import { registryHostAccounts, registryHostProviders, sessionHostAccountId } from '../utils/hostProviderAccounts'
 
 const headerIcon = (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
@@ -42,467 +62,489 @@ const headerIcon = (
   </svg>
 )
 
-/** This computer's mark, and its system's plain name, while main has not
- *  said its system: before its first answer, or when main's read of it
- *  failed (that answer carries no system). */
+/** This computer's mark and its system's plain name while main has not said
+ *  its system (before its first answer, or a read that failed). */
 const PLATFORM_KIND: Readonly<Record<string, MachineKind>> = { win32: 'windows', darwin: 'macos', linux: 'linux' }
 
-const STATE_LABEL: Record<HelperState, string> = {
-  off: 'Off',
-  'not-installed': 'Not installed',
-  starting: 'Starting',
-  ready: 'Ready',
-  failed: 'Failed',
-}
+/** The provider whose accounts are this app's profiles (Claude Code's). */
+const PROFILE_PROVIDER: ProviderId = 'claude'
 
-const STATE_COLOR: Record<HelperState, string> = {
-  off: 'var(--text-muted)',
-  'not-installed': 'var(--status-warning)',
-  starting: 'var(--status-info)',
-  ready: 'var(--status-success)',
-  failed: 'var(--status-danger)',
-}
+/** Which held kinds Re-attach can show in a tab: an agent session resumes in
+ *  its own tab, never re-attached. */
+const REATTACHABLE: Readonly<Partial<Record<HeldSession['kind'], boolean>>> = { plain: true, partner: true }
 
-const STATE_SENTENCE: Record<HelperState, string> = {
-  off: 'The session helper is off. Switch it on in Settings, General, under Terminal.',
-  'not-installed': 'The session helper is not installed on this computer.',
-  starting: 'The session helper is starting.',
-  ready: 'The session helper is ready.',
-  failed: 'The session helper failed.',
-}
-
-const EMPTY_LIST = 'The session helper holds no terminals right now.'
-// An empty list from a helper that is starting, failed or unknown is not the same as
-// "holds none": the helper may well hold terminals it cannot list yet.
-const LIST_UNAVAILABLE = 'The list of held terminals is not available until the session helper is ready.'
-
-/** The list's heading, and its name for a screen reader (section 6). */
-const THIS_COMPUTER_LIST = 'Running on this computer'
-
-/** The self-test needs a helper that is running (or one to retry after a failure). */
-function canAct(state: HelperState): boolean {
-  return state === 'ready' || state === 'failed'
-}
-
-/** States in which an empty list truly means "none held": the helper is ready, or it is off or not installed. */
-function listIsKnown(state: HelperState | undefined): boolean {
-  return state === 'ready' || state === 'off' || state === 'not-installed'
-}
-
-/** "10:32" for today, "Nov 15, 10:32" for another day, and a plain fallback for a bad number. */
-function formatWhen(ms: number, now: number = Date.now()): string {
+/** "09:14" today, "Dec 7, 09:14" another day. */
+function clock(ms: number, now: number = Date.now()): string {
   const d = new Date(ms)
-  if (!Number.isFinite(d.getTime())) return 'an unknown time'
+  if (!Number.isFinite(d.getTime())) return ''
   const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   if (d.toDateString() === new Date(now).toDateString()) return time
   return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${time}`
 }
 
-/** What each kind is called on its row: a terminal by its kind, an agent
- *  session by its CLI (2.1.3-beta.7). */
-const KIND_TEXT: Readonly<Record<HeldSession['kind'], string>> = { plain: 'Terminal', partner: 'Partner terminal', ...PROVIDER_NAMES }
-
-/** Which kinds Re-attach can show in a tab: an agent session is ended, never re-attached. */
-const REATTACHABLE: Readonly<Partial<Record<HeldSession['kind'], boolean>>> = { plain: true, partner: true }
-
-function kindText(kind: HeldSession['kind']): string {
-  return KIND_TEXT[kind] ?? 'Terminal'
+/** Open the Accounts page, on one account where one is named. */
+function openAccounts(account?: { provider: ProviderId; id: string }) {
+  window.dispatchEvent(new CustomEvent('app:openAccounts', account ? { detail: { providerId: account.provider, accountId: account.id } } : undefined))
 }
 
-/** A kind this version does not know is not offered Re-attach either. */
-function canReattach(kind: HeldSession['kind']): boolean {
-  return REATTACHABLE[kind] === true
+/** The bar: This computer's, another machine's, or Add a machine. */
+type Bar = { kind: 'this' } | { kind: 'remote'; did: string } | { kind: 'add' }
+
+/** A tab of this app that runs on no machine's helper list. */
+function liveTab(s: Session): boolean {
+  return !s.ptyExited && !s.transient && !s.remoteAccountSignIn
 }
 
-function newer(a: SelfTestResult | undefined, b: SelfTestResult | undefined): SelfTestResult | undefined {
-  if (!a) return b
-  if (!b) return a
-  return b.at > a.at ? b : a
-}
-
-/** "Self-test passed 09:14" (the approved mockup's), with what it found as
- *  the hover text, and read out after it. The mockup draws only a passing
- *  test: a failed one prints its reason after the words ("Self-test failed
- *  09:14. No reply."), so the card says why without a hover. */
-function SelfTestLine({ result }: { result: SelfTestResult | undefined }) {
-  if (!result) return <span data-testid="machines-self-test-result">Self-test not run yet</span>
-  const color = result.ok ? 'var(--status-success)' : 'var(--status-danger)'
-  return (
-    <span data-testid="machines-self-test-result" title={(result.ok && result.detail) || undefined}>
-      Self-test <span style={{ color }}>{result.ok ? 'passed' : 'failed'}</span> {formatWhen(result.at)}
-      {result.detail && (result.ok
-        ? <span className="sr-only">{`. ${result.detail}`}</span>
-        : <span style={{ color: 'var(--text-primary)' }} data-testid="machines-self-test-why">{`. ${result.detail}`}</span>)}
-    </span>
-  )
-}
-
-interface Notice { ok: boolean; text: string }
-
-function HeldRow({
-  session, account, goTo, busy, confirming, onGoTo, onReattach, onAskEnd, onConfirmEnd, onCancelEnd,
-}: {
-  session: HeldSession
-  /** The account its tab runs on, as the Accounts page names it. */
-  account: RowAccount | undefined
-  /** Its tab is open: Go to tab brings it forward. */
-  goTo: boolean
-  busy: boolean
-  confirming: boolean
-  onGoTo: () => void
-  onReattach: () => void
-  onAskEnd: () => void
-  onConfirmEnd: () => void
-  onCancelEnd: () => void
+export default function MachinesPage({ active = true, focusMachine }: {
+  active?: boolean
+  /** Show one machine's bar (the Accounts page's Machines row): its card
+   *  selected and its bar open, as a press on the card does; null is This
+   *  computer, a machine the page does not hold opens nothing. Each request
+   *  is acted on once (its `seq`), as soon as the list is read. */
+  focusMachine?: MachineFocus
 }) {
-  const warnId = useId()
-  const rowRef = useRef<HTMLDivElement>(null)
-  const backedOut = useRef(false)
-  // An agent session ends its CLI, not a terminal's scrollback: its tab keeps
-  // that, and can resume the conversation. A report the app runs on its own
-  // (2.1.3-beta.9, an Insights report) has no tab: ending it fails the report.
-  const agent = agentName(session.kind)
-  const report = agent !== null && session.run === true
-  const endWord = report ? 'End report' : agent ? 'End session' : 'End terminal'
-  // Keyboard and screen-reader users keep their place. The question opens on its
-  // safe answer (Keep it). Backing out (and only that) puts focus back on this
-  // row's End. The question closing for any other reason, such as another row's
-  // End being pressed or End being confirmed, never takes focus: where focus goes
-  // after a confirmed End is the page's business (it lands on the list heading).
-  useEffect(() => {
-    const row = rowRef.current
-    if (confirming) {
-      row?.querySelector<HTMLElement>('[data-machines-keep]')?.focus()
-    } else if (backedOut.current) {
-      backedOut.current = false
-      row?.querySelector<HTMLElement>('[data-machines-end]')?.focus()
-    }
-  }, [confirming])
-  const keepIt = () => {
-    backedOut.current = true
-    onCancelEnd()
-  }
-  const st = heldState(session)
-  const started = formatWhen(session.startedAt)
-  const known = Number.isFinite(new Date(session.startedAt).getTime())
-  // A terminal attached in its tab has nothing to re-attach: Go to tab takes
-  // its place (planning #518, section 5). Until main names that tab, or while
-  // the app has it closed, it keeps the disabled Re-attach, as before.
-  const reattach = canReattach(session.kind) && !(goTo && session.attached)
-  return (
-    <SessionRow
-      rowRef={rowRef}
-      testId="machines-session"
-      idData={{ 'data-session-id': session.id }}
-      label={session.label}
-      state={{ ...st, testId: 'machines-session-state' }}
-      account={account}
-      facts={known ? [kindText(session.kind), started] : [kindText(session.kind)]}
-      factsTitle={`Started at ${started}`}
-      factsTestId="machines-session-kind"
-      buttons={!confirming && (
-        <>
-          {goTo && (
-            <LineButton onClick={onGoTo} disabled={busy} title="Show its tab" aria-label={`Go to tab ${session.label}`} testId="machines-session-goto">
-              Go to tab
-            </LineButton>
-          )}
-          {reattach && (
-            <LineButton
-              onClick={onReattach}
-              disabled={busy || session.attached}
-              title={session.attached ? 'Already attached to the app' : 'Attach this terminal to the app again'}
-              aria-label={`Re-attach ${session.label}`}
-            >
-              Re-attach
-            </LineButton>
-          )}
-          <LineButton danger onClick={onAskEnd} disabled={busy} aria-label={`End ${session.label}`} data-machines-end="">
-            End
-          </LineButton>
-        </>
-      )}
-      question={confirming && (
-        <div
-          role="group"
-          aria-label={`Confirm ending ${session.label}`}
-          aria-describedby={warnId}
-          className={ROW_QUESTION_CLASS}
-          style={QUESTION_STYLE}
-          data-testid="machines-end-confirm"
-        >
-          <span id={warnId} className="text-xs flex-1 min-w-[12rem]" style={{ color: 'var(--text-primary)' }}>
-            {report
-              ? `End this ${session.label}? ${agent} stops and the report fails.`
-              : agent
-                ? `End this ${agent} session? Its CLI stops. Its tab can resume the conversation.`
-                : 'End this terminal? Whatever is running in it stops, and its scrollback is lost.'}
-          </span>
-          {/* The name starts with the visible words, so "click End terminal" finds it (WCAG 2.5.3). */}
-          <DialogButton variant="danger-solid" onClick={onConfirmEnd} disabled={busy} aria-label={`${endWord} ${session.label}`} aria-describedby={warnId}>
-            {endWord}
-          </DialogButton>
-          <DialogButton variant="ghost" onClick={keepIt} disabled={busy} data-machines-keep="" aria-describedby={warnId}>
-            Keep it
-          </DialogButton>
-        </div>
-      )}
-    />
-  )
-}
-
-export default function MachinesPage({ active = true }: { active?: boolean }) {
-  const [status, setStatus] = useState<MachineStatus | null>(null)
-  const [readFailed, setReadFailed] = useState(false)
-  const [busy, setBusy] = useState<string | null>(null)
-  const [confirmEndId, setConfirmEndId] = useState<string | null>(null)
-  const [notice, setNotice] = useState<Notice | null>(null)
-  const [ranSelfTest, setRanSelfTest] = useState<SelfTestResult | undefined>(undefined)
-  // Planning #518: each row names the account its tab runs on, as the
-  // Accounts page does, and goes to its tab while the app has it open.
+  const local = useThisComputer(active)
+  const remote = useRemoteMachines(active)
+  const ledger = useLedgerAccounts()
   const accountOf = useRowAccounts()
   const openSessions = useSessionStore((s) => s.sessions)
-  const openTabs = useMemo(() => new Set(openSessions.map((s) => s.id)), [openSessions])
+  const configs = useConfigStore((s) => s.configs)
+  const entries = useDetachedRemotesStore((s) => s.entries)
+  const hostByDid = useHostAccountsStore((s) => s.byDid)
+  const hostByProvider = useHostAccountsStore((s) => s.byProvider)
+  const snapshot = useProviderAccountsStore((s) => s.snapshot)
+  const profiles = useAccountProfilesStore((s) => s.profiles)
+  const signIns = useLocalSignIns(active, PROFILE_PROVIDER, snapshot)
+  const [bar, setBar] = useState<Bar | null>({ kind: 'this' })
+  const [accountsOpen, setAccountsOpen] = useState(false)
+  const [context, setContext] = useState<MachineContext>('all')
+  const [toast, setToast] = useState<Toast | null>(null)
+  const [removing, setRemoving] = useState<'ask' | 'not-answering' | null>(null)
+  const [justPassed, setJustPassed] = useState(false)
+  const toastSeq = useRef(0)
+  const listRef = useRef<HTMLDivElement>(null)
+  const runningHeading = useRef<HTMLHeadingElement>(null)
+  const width = useListWidth(listRef)
+  const oneColumn = width > 0 && width < ONE_COLUMN_BELOW
 
-  const mounted = useRef(true)
-  // Newest read wins: an answer that arrives after a later read began is dropped.
-  const readSeq = useRef(0)
-  // After a confirmed End the row (and the button that had focus) is gone; focus then
-  // goes to the list heading, once the action has finished and the controls are back.
-  const listHeading = useRef<HTMLHeadingElement>(null)
-  const focusListWhenDone = useRef(false)
-
-  const refresh = useCallback(async () => {
-    const seq = ++readSeq.current
-    try {
-      const next = await window.electronAPI.machines.status()
-      if (!mounted.current || seq !== readSeq.current) return
-      setStatus(next)
-      setReadFailed(false)
-      // A self-test this page ran says nothing about a helper that is no longer running
-      // (switched off, not installed, starting again): drop it, so the card does not
-      // show "Passed" next to a helper that is off. The helper's own report stays.
-      const st = next?.helper?.state
-      if (st !== 'ready' && st !== 'failed') setRanSelfTest(undefined)
-    } catch {
-      if (!mounted.current || seq !== readSeq.current) return
-      setReadFailed(true)
-    }
-  }, [])
-
+  // Leaving the page clears its toast and any question it asked.
   useEffect(() => {
-    mounted.current = true
-    return () => { mounted.current = false }
-  }, [])
-
-  // Read on open, and again each time the tab comes back to the front: the app
-  // keeps an open page mounted while another tab is showing, so mounting alone
-  // would leave the list as old as the last visit.
-  useEffect(() => {
-    if (active) void refresh()
-  }, [active, refresh])
-  // Leaving the page clears the last action's notice, as the Linux machines
-  // section's does (2.1.3-beta.19 release smoke).
-  useEffect(() => {
-    if (!active) setNotice(null)
+    if (active) return
+    setToast(null)
+    setRemoving(null)
   }, [active])
+  useEffect(() => { setRemoving(null); setJustPassed(false) }, [bar])
 
-  useEffect(() => {
-    if (busy === null && focusListWhenDone.current) {
-      focusListWhenDone.current = false
-      listHeading.current?.focus()
-    }
-  }, [busy])
+  const say = useCallback((r: LocalResult | RemoteResult, done: string, name?: string) => {
+    toastSeq.current += 1
+    setToast(r.ok
+      ? { id: toastSeq.current, ok: true, text: done, ...(name ? { name } : {}) }
+      : { id: toastSeq.current, ok: false, text: '', ...(r.code ? { code: r.code } : {}), ...(r.data ? { data: r.data } : {}), ...(!r.code && !r.data ? { code: 'no-answer' as const } : {}) })
+  }, [])
+  const gone = useCallback(() => setToast(null), [])
 
-  const run = useCallback(async (key: string, work: () => Promise<void>) => {
-    setBusy(key)
-    setNotice(null)
-    try {
-      await work()
-    } finally {
-      await refresh()
-      if (mounted.current) setBusy(null)
-    }
-  }, [refresh])
+  const openTabIds = useMemo(() => new Set(openSessions.map((s) => s.id)), [openSessions])
+  const openById = useMemo(() => new Map(openSessions.map((s) => [s.id, s] as [string, Session])), [openSessions])
+  const accountKeyOf = (provider: ProviderId, id: string | undefined) => (id ? `${provider}:${id}` : undefined)
 
-  const onSelfTest = () => run('self-test', async () => {
-    let result: SelfTestResult
-    try {
-      result = await window.electronAPI.machines.runSelfTest()
-    } catch {
-      result = { ok: false, at: Date.now(), detail: MACHINES_NO_ANSWER }
-    }
-    if (mounted.current) setRanSelfTest(result)
-  })
-
-  const onReattach = (s: HeldSession) => run(`reattach:${s.id}`, async () => {
-    let text: string
-    let ok: boolean
-    try {
-      const r: MachineActionResult = await window.electronAPI.machines.reattach(s.id)
-      // The helper names the tab that shows it: the open one, or a new one.
-      ok = r.ok && showHeldTerminalTab(r.tab)
-      text = ok ? `Attached ${s.label} to the app.` : (r.message ?? `Could not attach ${s.label}.`)
-    } catch {
-      ok = false
-      text = MACHINES_NO_ANSWER
-    }
-    if (mounted.current) setNotice({ ok, text })
-  })
-
-  const onEnd = (s: HeldSession) => {
-    setConfirmEndId(null)
-    focusListWhenDone.current = true
-    return run(`end:${s.id}`, async () => {
-      let text: string
-      let ok: boolean
-      try {
-        const r = await window.electronAPI.machines.endSession(s.id)
-        ok = r.ok
-        text = r.ok ? `Ended ${s.label}.` : (r.message ?? `Could not end ${s.label}.`)
-      } catch {
-        ok = false
-        text = MACHINES_NO_ANSWER
+  // ---- This computer -------------------------------------------------------
+  const status = local.status
+  const helper = status?.helper
+  const held: HeldSession[] = Array.isArray(status?.sessions) ? status.sessions : []
+  // The tabs a held row already shows. A partner terminal's row names the tab BESIDE it (its
+  // session's tab), which that row does not show: that tab keeps its own row below.
+  const heldTabs = new Set(held.filter((h) => h.kind !== 'partner').map((h) => h.tabId).filter((x): x is string => !!x))
+  const thisRows: BarSession[] = [
+    ...held.map((h): BarSession => {
+      const agent = agentName(h.kind) !== null
+      const account = agent ? accountOf(h.kind as ProviderId, h.accountId) : undefined
+      const goTo = offersGoToTab(h, openTabIds)
+      return {
+        key: `held:${h.id}`,
+        name: h.label,
+        inTab: heldInTab(h),
+        ...(account ? { account } : {}),
+        ...(agent ? { accountKey: accountKeyOf(h.kind as ProviderId, h.accountId) } : { connection: h.kind === 'partner' ? W.partnerTerminal : W.terminal }),
+        ...(h.tabId ? { tabId: h.tabId } : {}),
+        word: heldState(h).text,
+        ...(goTo && h.tabId ? { goTo: () => goToSession(h.tabId as string, { partner: h.kind === 'partner' }) } : {}),
+        ...(REATTACHABLE[h.kind] && !(goTo && h.attached) ? { reattach: () => { void onReattachHeld(h) } } : {}),
+        end: () => { void onEndHeld(h) },
       }
-      if (mounted.current) setNotice({ ok, text })
-    })
+    }),
+    // A tab here the helper does not hold (an agent session with the helper off).
+    ...openSessions.filter((s) => liveTab(s) && s.sessionType !== 'ssh' && !heldTabs.has(s.id)).map((s): BarSession => {
+      const provider = (s.provider ?? PROFILE_PROVIDER) as ProviderId
+      const id = s.shellOnly ? undefined : sessionHostAccountId({ ...s, provider })
+      const account = id ? accountOf(provider, id) : undefined
+      return {
+        key: `tab:${s.id}`,
+        name: s.customName?.trim() || s.label,
+        inTab: true,
+        ...(account ? { account } : {}),
+        ...(s.shellOnly ? { connection: W.terminal } : { accountKey: accountKeyOf(provider, id) }),
+        tabId: s.id,
+        word: W.inATab,
+        goTo: () => goToSession(s.id),
+      }
+    }),
+  ]
+  const inUseHere = (key: string, rows: readonly BarSession[]) => rows.filter((r) => r.accountKey === key).length
+  const localAccounts = localAccountRows(ledger, (p, id) => inUseHere(`${p}:${id}`, thisRows), signIns.signedIn)
+
+  async function onReattachHeld(h: HeldSession) {
+    const r = await local.reattach(h)
+    if (!r.ok) say(r, '')
+  }
+  async function onEndHeld(h: HeldSession) {
+    const r = await local.end(h)
+    say(r, ENDED, h.label)
+    runningHeading.current?.focus()
+  }
+  async function onRunSelfTest() {
+    setJustPassed(false)
+    const r = await local.runSelfTest()
+    if (r.ok) {
+      setJustPassed(true)
+      say({ ok: true }, W.selfTestPassed)
+    } else {
+      const data = r.detailData ?? (r.detailCode ? undefined : r.detail)
+      say({ ok: false, ...(r.detailCode ? { code: r.detailCode } : {}), ...(data ? { data } : {}) }, '')
+    }
   }
 
-  const helper = status?.helper
-  const state: HelperState | undefined = helper?.state
-  const rawSessions: unknown = status?.sessions
-  const sessions: HeldSession[] = Array.isArray(rawSessions) ? (rawSessions as HeldSession[]) : []
-  const emptyListText = listIsKnown(state) ? EMPTY_LIST : LIST_UNAVAILABLE
-  const selfTest = newer(helper?.selfTest, ranSelfTest)
-  const stateText = state ? (STATE_SENTENCE[state] ?? 'The session helper is in a state this version does not know.') : ''
-  const stateColor = state ? (STATE_COLOR[state] ?? 'var(--text-muted)') : 'var(--text-muted)'
-  const working = busy !== null
+  const helperState = helper?.state
+  const thisTone: DotTone = local.readFailed ? 'red' : (helperState && HELPER_STATE_TONES[helperState]) || 'none'
+  const thisWord = local.readFailed ? MACHINE_WORDS.notRead : helperStateWord(helperState)
+  const system = status?.system
+  const kind: MachineKind = system?.kind ?? PLATFORM_KIND[window.electronPlatform ?? ''] ?? 'unknown'
+  const systemName = system?.name ?? (kind === 'unknown' ? '' : MARK_LABELS[kind])
+  // Section 3.4: Failed has one reason line; Off has Open Settings and no
+  // line; Not installed and Starting say it in their word; a read that
+  // failed reads No answer, with Refresh.
+  const thisProblem = local.readFailed
+    ? { code: 'no-answer' as const }
+    : helper && helperState === 'failed' && (helper.detailCode || helper.detail)
+      ? { ...(helper.detailCode ? { code: helper.detailCode } : {}), ...(helper.detailData ? { data: helper.detailData } : !helper.detailCode && helper.detail ? { text: helper.detail } : {}) }
+      : null
+  const listKnown = helperState === 'ready' || helperState === 'off' || helperState === 'not-installed'
 
-  // The header's strip is as tall as the Accounts page's (PAGE_STRIP_PX, 43
-  // px: Refresh stands in a box as tall as that page's Segmented), so the two
-  // never differ.
+  // ---- Other machines -------------------------------------------------------
+  const state = remote.state
+  const machines: RemoteMachineView[] = state?.available ? state.machines : []
+  const registry = registryHostProviders()
+  const profileAccounts = useMemo(() => profilesInAddedOrder(profiles).map((p) => {
+    const l = accountOf(PROFILE_PROVIDER, p.id)
+    return { id: p.id, name: l?.name ?? p.name ?? p.id, ...(l?.colour ? { colour: l.colour } : {}) }
+  }), [profiles, accountOf])
+
+  const rowsOn = (m: RemoteMachineView): BarSession[] => {
+    const listed = remote.sessions.find((x) => x.did === m.did)
+    const openLabels = new Map(openSessions.map((s) => [s.id, s.customName?.trim() || s.label] as [string, string]))
+    const kept = listed?.ok ? keptRows(listed.sessions, entries, configs, openTabIds, openLabels) : []
+    const keptIds = new Set(kept.map((r) => r.session.appSessionId).filter((x): x is string => !!x))
+    const fromKept = kept.map((r): BarSession => {
+      const id = r.session.appSessionId
+      const from = (id ? openById.get(id) : undefined) ?? r.config
+      const provider = (from?.provider ?? PROFILE_PROVIDER) as ProviderId
+      const accountId = from && !from.shellOnly ? sessionHostAccountId({ ...from, provider }) : undefined
+      const account = accountId ? accountOf(provider, accountId) : undefined
+      return {
+        key: `kept:${m.did}:${r.session.sid}`,
+        name: r.label,
+        inTab: r.open,
+        ...(account ? { account } : {}),
+        ...(from?.shellOnly || !from ? { connection: W.sshPersistent } : { accountKey: accountKeyOf(provider, accountId) }),
+        ...(id ? { tabId: id } : {}),
+        word: keptState(r).text,
+        ...(r.open && id ? { goTo: () => goToSession(id) } : {}),
+        // Re-attach while remote sessions are on (off: the list says so, with Turn on).
+        ...(!r.open && r.session.untilEnded && r.config && state?.switchOn ? { reattach: () => { const out = remote.reattachKept(m.did, r); if (!out.ok) say(out, '') } } : {}),
+        ...(!r.open || !r.session.attached ? { end: () => { void remote.endKept(m.did, r).then((out) => say(out, ENDED, r.label)).then(() => runningHeading.current?.focus()) } } : {}),
+      }
+    })
+    const fromTabs = openSessions
+      .filter((s) => liveTab(s) && s.sessionType === 'ssh' && !keptIds.has(s.id) && sessionMachine(s, [m]) !== undefined)
+      .map((s): BarSession => {
+        const provider = (s.provider ?? PROFILE_PROVIDER) as ProviderId
+        const accountId = s.shellOnly ? undefined : sessionHostAccountId({ ...s, provider })
+        const account = accountId ? accountOf(provider, accountId) : undefined
+        return {
+          key: `tab:${s.id}`,
+          name: s.customName?.trim() || s.label,
+          inTab: true,
+          ...(account ? { account } : {}),
+          ...(s.shellOnly ? { connection: s.sshConfig?.detachable === false ? W.ssh : W.sshPersistent } : { accountKey: accountKeyOf(provider, accountId) }),
+          tabId: s.id,
+          word: W.inATab,
+          goTo: () => goToSession(s.id),
+        }
+      })
+    return [...fromKept, ...fromTabs]
+  }
+
+  const accountsOn = (m: RemoteMachineView, rows: readonly BarSession[]): AccountRow[] => [
+    ...remoteAccountRows(PROFILE_PROVIDER, hostByDid[m.did], profileAccounts, (id) => inUseHere(`${PROFILE_PROVIDER}:${id}`, rows)),
+    ...registry.flatMap((p) => remoteAccountRows(
+      p,
+      hostByProvider[p]?.[m.did],
+      registryHostAccounts(snapshot, p).map((a) => {
+        const l = ledger.find((x) => x.provider === p && x.id === a.id)
+        return { id: a.id, name: l?.name ?? a.name, ...(l?.colour ? { colour: l.colour } : {}) }
+      }),
+      (id) => inUseHere(`${p}:${id}`, rows),
+    )),
+  ]
+
+  const others: Array<OtherMachine & { rows: BarSession[]; accountRows: AccountRow[] }> = machines.map((m) => {
+    const rows = rowsOn(m)
+    const accountRows = accountsOn(m, rows)
+    return { m, state: remoteState(m, remote.checking.has(m.did)), rows, accounts: accountRows.length, accountRows }
+  })
+  const running = thisRows.length + others.reduce((n, o) => n + o.rows.length, 0)
+
+  const openBar = (next: Bar, accounts = false) => {
+    setBar(next)
+    setAccountsOpen(accounts)
+  }
+  const closeBar = () => setBar(null)
+
+  const focused = useRef<number | null>(null)
+  useEffect(() => {
+    if (!focusMachine || focused.current === focusMachine.seq) return
+    const { did } = focusMachine
+    if (did !== null) {
+      // The list is still being read: wait for it, so a machine not held is told from one not loaded yet.
+      if (!state && remote.door && !remote.readFailed) return
+      focused.current = focusMachine.seq
+      if (machines.some((m) => m.did === did)) openBar({ kind: 'remote', did })
+      return
+    }
+    focused.current = focusMachine.seq
+    openBar({ kind: 'this' })
+  }, [focusMachine, state, remote.door, remote.readFailed])
+
+  async function onCheck(did: string) {
+    say(await remote.check(did), MACHINE_WORDS.done.check)
+  }
+  async function onRename(did: string, name: string): Promise<boolean> {
+    const r = await remote.rename(did, name)
+    say(r, MACHINE_WORDS.done.rename)
+    return r.ok
+  }
+  async function onRemove(did: string) {
+    const forget = removing === 'not-answering'
+    const r = await remote.remove(did, forget)
+    if (!r.ok && r.notAnswering && !forget) { setRemoving('not-answering'); return }
+    setRemoving(null)
+    say(r, MACHINE_WORDS.done.remove)
+    if (r.ok) closeBar()
+  }
+  async function onSignOut(did: string, row: AccountRow, confirmMachineOwn: boolean): Promise<'done' | 'confirm'> {
+    const r = await remote.signOut(did, row.id, confirmMachineOwn)
+    if (r.needsConfirm) return 'confirm'
+    say(r, MACHINE_WORDS.done.signOut)
+    return 'done'
+  }
+
+  const working = local.busy !== null || remote.busy
   const refreshButton = (
     <span className={`${STRIP_CONTROL_HEIGHT} flex items-center`} data-testid="page-strip-controls">
-      <LineButton onClick={() => { void refresh() }} disabled={working} aria-label="Refresh" title="Read the session helper again">
-        Refresh
+      <LineButton onClick={() => { void Promise.all([local.refresh(), remote.refresh(), signIns.refresh()]) }} disabled={working} aria-label={MACHINE_ACTIONS.refresh} testId="machines-refresh">
+        {MACHINE_ACTIONS.refresh}
       </LineButton>
     </span>
   )
 
-  const system = status?.system
-  const mark: MachineKind = system?.kind ?? PLATFORM_KIND[window.electronPlatform ?? ''] ?? 'unknown'
-  // The mark is never shown without its system's name (a Mac's is a neutral
-  // glyph, so its name says what it is): without main's read, the plain name.
-  const systemName = system?.name ?? (mark === 'unknown' ? '' : MARK_LABELS[mark])
-  // The account an agent session's tab runs on; a terminal runs on none.
-  const accountFor = (s: HeldSession): RowAccount | undefined => (agentName(s.kind) !== null ? accountOf(s.kind as ProviderId, s.accountId) : undefined)
+  // ---- The bar ---------------------------------------------------------------
+  const shownRemote = bar?.kind === 'remote' ? others.find((o) => o.m.did === bar.did) : undefined
+  // A card is open: the others step back (the mockup's v7 rule).
+  const lit = bar?.kind === 'this' || shownRemote !== undefined
+  useEffect(() => {
+    // A machine removed elsewhere (or not read yet again) closes its bar.
+    if (bar?.kind === 'remote' && state && !state.machines.some((m) => m.did === bar.did)) setBar(null)
+  }, [bar, state])
+
+  let barNode: React.ReactNode = null
+  if (bar?.kind === 'this') {
+    barNode = (
+      <RightBar
+        mode="machine"
+        title={W.thisComputer}
+        lead={<Dot tone={thisTone} label={thisWord} />}
+        stateWord={thisWord}
+        onClose={closeBar}
+        label={W.thisComputer}
+        testId="machines-bar"
+      >
+        <ThisComputerBar
+          problem={thisProblem}
+          {...(local.readFailed ? { onRefresh: () => { void local.refresh() } } : {})}
+          {...(!local.readFailed && helperState === 'off' ? { onOpenSettings: () => window.dispatchEvent(new CustomEvent('app:openSettings', { detail: { tab: 'general' } })) } : {})}
+          rows={thisRows}
+          empty={listKnown ? MACHINE_WORDS.noSessions : MACHINE_WORDS.notAvailable}
+          busy={working}
+          headingRef={runningHeading}
+          tools={local.tools}
+          toolsFailed={local.toolsFailed}
+          accounts={{
+            rows: localAccounts,
+            open: accountsOpen,
+            onToggle: () => setAccountsOpen((o) => !o),
+            onOpenAccounts: () => openAccounts(),
+            onOpenAccount: (a) => openAccounts(a),
+          }}
+          helperVersion={helper?.version}
+          selfTest={local.selfTest}
+          selfTestRunning={local.busy === 'self-test'}
+          selfTestJustPassed={justPassed}
+          canSelfTest={helperState === 'ready' || helperState === 'failed'}
+          onRunSelfTest={() => { void onRunSelfTest() }}
+          outlivesApp={helper?.outlivesApp}
+          clock={(ms) => clock(ms)}
+        />
+      </RightBar>
+    )
+  } else if (shownRemote) {
+    const { m, state: st, rows, accountRows } = shownRemote
+    const name = machineLabel(m)
+    const listed = remote.sessions.find((x) => x.did === m.did)
+    barNode = (
+      <RightBar
+        mode="machine"
+        title={name}
+        lead={<Dot tone={REMOTE_STATE_TONES[st]} label={REMOTE_STATE_WORDS[st]} />}
+        stateWord={REMOTE_STATE_WORDS[st]}
+        onClose={closeBar}
+        label={name}
+        testId="machines-bar"
+        actions={(
+          <MachineMenu
+            items={[{
+              key: 'remove',
+              label: MACHINE_ACTIONS.remove,
+              ariaLabel: `${MACHINE_ACTIONS.remove} ${name}`,
+              danger: true,
+              disabled: working || m.inUse > 0,
+              ...(m.inUse > 0 ? { why: tabsOpenText(m.inUse) } : {}),
+              onSelect: () => setRemoving('ask'),
+            }]}
+            label={`${name}: ${W.actions}`}
+            testId="machines-bar-menu"
+          />
+        )}
+      >
+        <RemoteBar
+          name={name}
+          address={addressText(m.target)}
+          needsCheck={needsCheckOf(m, st, m.lastSeen !== undefined ? seenText(m.lastSeen, remote.now) : null)}
+          rows={rows}
+          tools={m.tools}
+          toolsAge={m.tools && notToday(m.tools.at, remote.now) ? seenText(m.tools.at, remote.now) : null}
+          busy={working}
+          checking={st === 'checking'}
+          accounts={{
+            rows: accountRows,
+            open: accountsOpen,
+            onToggle: () => setAccountsOpen((o) => !o),
+            onOpenAccounts: () => openAccounts(),
+            onOpenAccount: (a) => openAccounts(a),
+          }}
+          onSignOut={(a, confirm) => onSignOut(m.did, a, confirm)}
+          connection={connectionRowsOf(m, !!state?.switchOn, listed)}
+          helperVersion={m.helperVersion}
+          harnesses={harnessesOf(m)}
+          lastSeen={m.lastSeen !== undefined ? seenText(m.lastSeen, remote.now) : null}
+          tone={REMOTE_STATE_TONES[st]}
+          stateWord={REMOTE_STATE_WORDS[st]}
+          onCheck={() => { void onCheck(m.did) }}
+          onRename={(n) => onRename(m.did, n)}
+          removing={removing}
+          signedIn={accountRows.filter((a) => a.signOut).length}
+          onRemoveConfirm={() => { void onRemove(m.did) }}
+          onRemoveKeep={() => setRemoving(null)}
+        />
+      </RightBar>
+    )
+  } else if (bar?.kind === 'add' && state) {
+    const openConfigIds = new Set(openSessions.map((s) => s.configId).filter((x): x is string => !!x))
+    barNode = (
+      <RightBar mode="add-machine" title={MACHINE_ACTIONS.addMachine} onClose={closeBar} testId="machines-bar">
+        <AddMachinePanel
+          fill={fillItems(state.addMachines, openConfigIds)}
+          passwordConfigs={new Set(configs.filter((c) => c.sshConfig?.hasPassword).map((c) => c.id))}
+          addedAt={(host, user, port) => addedAt(state.machines, host, user, port)}
+          nameOf={(did) => { const m = state.machines.find((x) => x.did === did); return m ? machineLabel(m) : undefined }}
+          onConnect={remote.connect}
+          onInstall={remote.install}
+          onRename={remote.rename}
+          onOpen={(did) => openBar({ kind: 'remote', did })}
+          onAdded={(did) => {
+            say({ ok: true }, MACHINE_WORDS.done.add)
+            if (did) openBar({ kind: 'remote', did })
+            else closeBar()
+          }}
+          onCancel={closeBar}
+        />
+      </RightBar>
+    )
+  }
 
   return (
-    <PageFrame icon={headerIcon} iconAccent="sky" title="Machines" context="This computer" actions={refreshButton}>
-      <div className="px-6 pt-4 pb-8 min-w-0" data-testid="machines-page">
-        {/* Screens S3 and S4 v2: a card that ends with its rows keeps 8 px under the last. */}
-        <section aria-label="This computer" className={status && sessions.length > 0 && !notice ? `${MACHINE_CARD_CLASS} ${ROWS_LAST_PAD}` : MACHINE_CARD_CLASS} style={machineCardStyle()} data-testid="machines-this-card">
-          <MachineMark kind={mark} />
-          <MachineHead
-            name={status?.name || 'This computer'}
-            nameLevel="h2"
-            status={state && (
-              <HeadPill color={stateColor} title={stateText} testId="machines-state">
-                {STATE_LABEL[state] ?? 'Unknown'}
-              </HeadPill>
-            )}
-            facts={(systemName || status) && (
-              <Facts>
-                {systemName && <SystemFact os={systemName} arch={system?.arch} testId="machines-system" />}
-                {status && (
-                  <Fact>
-                    {/* "Helper 0.4.1", or in words when there is none (the helper off, say). */}
-                    {helper?.version
-                      ? <span>Helper <span style={{ color: 'var(--text-primary)' }} data-testid="machines-version">{helper.version}</span></span>
-                      : <span data-testid="machines-version">Helper version not known</span>}
-                  </Fact>
-                )}
-                {/* A live region that is always there, so a finished (or failed) self-test is
-                    announced without moving focus. */}
-                {status && <Fact role="status" aria-live="polite"><SelfTestLine result={selfTest} /></Fact>}
-              </Facts>
-            )}
-            actions={status && (
-              <LineButton
-                onClick={() => { void onSelfTest() }}
-                disabled={working || !state || !canAct(state)}
-                title={state && canAct(state) ? 'Ask the session helper to test itself' : 'The self-test needs a running session helper'}
-              >
-                {busy === 'self-test' ? 'Running...' : 'Run self-test'}
-              </LineButton>
-            )}
-          >
-            {!status && !readFailed && (
-              <p role="status" className="mt-1 text-[12px] leading-5" style={{ color: 'var(--text-muted)' }}>Reading the session helper...</p>
-            )}
-            {readFailed && (
-              <p role="alert" className="mt-1 text-[12px] leading-5" style={{ color: 'var(--status-danger)' }} data-testid="machines-read-failed">
-                This page could not read the session helper. Press Refresh to try again.
-              </p>
-            )}
-            {/* Ready says so in its pill; every other state says what it means, and what to do. */}
-            {status && state !== 'ready' && <p className="mt-1 text-[12px] leading-5" style={{ color: 'var(--text-primary)' }} data-testid="machines-state-text">{stateText}</p>}
-            {status && helper?.detail && (
-              <p className="mt-1 text-[12px] leading-5" style={{ color: 'var(--text-secondary)' }} data-testid="machines-detail">{helper.detail}</p>
-            )}
-          </MachineHead>
-
-          {status && (
-            // Screens S3 and S4 v2 (as approved): the list is a part of the card on
-            // its text edge, 12 px under the head (SessionSection).
-            <SessionSection testId="machines-held">
-              <ListHeading
-                level="h3"
-                gutter=""
-                title={THIS_COMPUTER_LIST}
-                count={sessions.length > 0 ? sessions.length : null}
-                headingRef={listHeading}
-                focusable
-              />
-              {sessions.length === 0 ? (
-                <p className="py-1 text-[12px] leading-5" style={{ color: 'var(--text-muted)' }} data-testid="machines-empty">{emptyListText}</p>
-              ) : (
-                <SessionList label={THIS_COMPUTER_LIST} testId="machines-sessions">
-                  {sessions.map((s) => {
-                    const goTo = offersGoToTab(s, openTabs)
-                    return (
-                      <HeldRow
-                        key={s.id}
-                        session={s}
-                        account={accountFor(s)}
-                        goTo={goTo}
-                        busy={working}
-                        confirming={confirmEndId === s.id}
-                        onGoTo={() => { if (s.tabId) goToSession(s.tabId, { partner: s.kind === 'partner' }) }}
-                        onReattach={() => { void onReattach(s) }}
-                        onAskEnd={() => setConfirmEndId(s.id)}
-                        onConfirmEnd={() => { void onEnd(s) }}
-                        onCancelEnd={() => setConfirmEndId(null)}
-                      />
-                    )
-                  })}
-                </SessionList>
-              )}
-              {/* A live region that stays mounted (so a screen reader announces what an
-                  action reports) and in the accessibility tree. It sits in this block,
-                  not as the card's last child, so the card's spacing gives an empty one
-                  no room. */}
-              <div role="status" aria-live="polite" data-testid="machines-notice">
-                {notice && (
-                  <p className="pt-2 text-[12px] leading-5" style={{ color: notice.ok ? 'var(--status-success)' : 'var(--status-danger)' }}>
-                    {notice.text}
-                  </p>
-                )}
-              </div>
-            </SessionSection>
+    <PageFrame
+      icon={headerIcon}
+      iconAccent="sky"
+      title={W.title}
+      context={machinesScopeText(1 + machines.length, running)}
+      actions={refreshButton}
+      scrollable={false}
+    >
+      <div className="relative flex flex-1 min-h-0 min-w-0">
+        <div
+          ref={listRef}
+          className="flex-1 min-w-0 overflow-y-auto px-6 pt-4 pb-8"
+          data-cols={oneColumn ? '1' : '2'}
+          data-testid="machines-list"
+        >
+          <ThisComputerCard
+            kind={kind}
+            systemName={systemName}
+            arch={system?.arch}
+            tone={thisTone}
+            word={thisWord}
+            current={bar?.kind === 'this'}
+            stepBack={lit && bar?.kind !== 'this'}
+            rows={thisRows}
+            accounts={localAccounts.length}
+            tools={local.tools}
+            toolsFailed={local.toolsFailed}
+            onOpen={() => openBar({ kind: 'this' })}
+            onOpenAccounts={() => openBar({ kind: 'this' }, true)}
+          />
+          {remote.door && (
+            <OtherMachines
+              state={state}
+              readFailed={remote.readFailed}
+              machines={others}
+              context={context}
+              onContext={setContext}
+              oneColumn={oneColumn}
+              current={bar?.kind === 'remote' ? bar.did : null}
+              lit={lit}
+              adding={bar?.kind === 'add'}
+              now={remote.now}
+              onOpen={(did) => openBar({ kind: 'remote', did })}
+              onOpenAccounts={(did) => openBar({ kind: 'remote', did }, true)}
+              onCheck={(did) => { void onCheck(did) }}
+              onRename={onRename}
+              onAdd={() => (bar?.kind === 'add' ? closeBar() : openBar({ kind: 'add' }))}
+              onTurnOn={() => { void remote.turnOn() }}
+              onRefresh={() => { void remote.refresh() }}
+            />
           )}
-        </section>
-        <RemoteMachinesSection active={active} />
+        </div>
+        {barNode && <div className="flex shrink-0 min-h-0" data-testid="machines-bar-host">{barNode}</div>}
+        <PageToast toast={toast} onGone={gone} />
       </div>
     </PageFrame>
   )

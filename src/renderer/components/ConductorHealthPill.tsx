@@ -1,5 +1,9 @@
 import React, { useEffect, useState } from 'react'
+import { SERVICE_ID } from '../../shared/service-health'
 import type { DiagnosticsSnapshot, ServiceHealth } from '../../shared/service-health'
+import { cardsNeedingYou } from './services/servicesModel'
+import type { HelperCardModel } from './services/servicesModel'
+import { useHelperCards } from './services/useHelperCards'
 
 type Tone = 'green' | 'amber' | 'red' | 'grey'
 
@@ -17,7 +21,19 @@ const STATE_SEVERITY: Record<string, number> = {
   crashed: 5,
 }
 
-function worst(services: ServiceHealth[]): { tone: Tone; word: string | null; tip: string } {
+type Reading = { tone: Tone; word: string | null; tip: string }
+
+/** What the pill says: the services' worst row, and where that is well (green)
+ *  or off (grey) a helper card that needs the user turns it amber, with no
+ *  word (Services v3 draws the dot alone) and the card's state in the tip.
+ *  A service that is worse (amber with its own word, or red) decides it. */
+function worst(services: ServiceHealth[], needing: readonly HelperCardModel[] = []): Reading {
+  const r = worstService(services)
+  if (needing.length === 0 || r.tone === 'amber' || r.tone === 'red') return r
+  return { tone: 'amber', word: null, tip: needing.map((c) => `${c.name}: ${c.state.word}`).join(', ') }
+}
+
+function worstService(services: ServiceHealth[]): Reading {
   if (!services.length) return { tone: 'grey', word: null, tip: 'Services: unknown' }
 
   // Pick the row with the highest severity across ALL rows. Falls back to the
@@ -57,11 +73,13 @@ const DOT: Record<Tone, string> = {
   red: 'bg-red',
   grey: 'bg-overlay0',
 }
-const TXT: Record<Tone, string> = {
-  green: 'text-overlay1',
-  amber: 'text-yellow',
-  red: 'text-red',
-  grey: 'text-overlay0',
+/** planning #567 (mockup v7): a cap that is not well is tinted in its tone
+ *  and says its word in it (styles.css .cap-part[data-tone]). */
+const TONE: Record<Tone, string | undefined> = {
+  green: undefined,
+  amber: 'warn',
+  red: 'down',
+  grey: undefined,
 }
 
 interface Props {
@@ -84,26 +102,26 @@ export default function ConductorHealthPill({ open, onOpen }: Props) {
     }
   }, [])
 
-  const w = worst(snap?.services ?? [])
+  // A helper that needs the user, read as the overlay reads it; none until
+  // the services are, so a start-up read cannot colour the pill alone.
+  const cards = useHelperCards(open, snap?.services.find((s) => s.id === SERVICE_ID.helper))
+  const w = worst(snap?.services ?? [], snap ? cardsNeedingYou(cards) : [])
 
   return (
     <button
+      type="button"
       onClick={onOpen}
       data-conductor-pill
-      className={`titlebar-no-drag flex items-center gap-1 px-1.5 py-0.5 rounded border transition-colors focus-ring ${
-        open ? 'border-current bg-surface0/70' : 'border-surface0/60 bg-surface0/40'
-      }`}
+      className="cap titlebar-no-drag"
       title={w.tip}
       aria-expanded={open}
       aria-label="Services health and PTY integrity diagnostics"
     >
-      <span className={`w-1.5 h-1.5 rounded-full ${DOT[w.tone]}`} />
-      <span className={`text-[10px] font-medium leading-none ${TXT[w.tone]}`}>
-        Services
+      <span className="cap-part" data-tone={TONE[w.tone]}>
+        <span className={`cap-dot rounded-full ${DOT[w.tone]}`} />
+        <span>Services</span>
+        {w.word && <span className="cap-word">{w.word}</span>}
       </span>
-      {w.word && (
-        <span className={`text-[10px] font-semibold leading-none ${TXT[w.tone]}`}>{w.word}</span>
-      )}
     </button>
   )
 }

@@ -9,7 +9,9 @@
 //
 // The package is a stand-in with the real one's shape (an event emitter with
 // `$view.webContents` and `$win`); no window, page or capture is real. The
-// picture an OK saves is written into a folder of this file's own.
+// picture an OK takes is kept in memory and no file is written (2.1.3-beta.32,
+// planning #554): the resources folder is one of this file's own, and stays
+// empty.
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
@@ -74,8 +76,7 @@ vi.mock('electron-screenshots', async () => {
   }
   return { default: FakeScreenshots }
 })
-vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => lib.resources }))
-vi.mock('../../../src/main/clipboard-file', () => ({ isReapableImageFile: () => false }))
+vi.mock('../../../src/main/data-paths', () => ({ getResourcesDirectory: () => lib.resources }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
 const { captureRectangle } = await import('../../../src/main/screenshot-capture')
@@ -116,8 +117,8 @@ describe('the previous Snap\'s page after its press (aicc_planning#408)', () => 
     const first = await overlayUp(1)
     first.emit('ok', {}, Buffer.from('png'), {})
     const saved = await press
-    expect(saved).toMatch(/screenshot-.*\.jpg$/)
-    expect(fs.existsSync(saved!)).toBe(true)
+    expect(saved).toMatch(/^snap-[0-9a-f]+$/)
+    expect(fs.readdirSync(lib.resources)).toEqual([])
     // The package's own end still talks to the page until the overlay is gone.
     expect(first.$view.webContents.closed).toBe(0)
     expect(lib.removed).toEqual([])

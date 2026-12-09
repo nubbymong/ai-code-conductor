@@ -15,6 +15,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
+import fs from 'node:fs'
+import path from 'node:path'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -73,9 +75,9 @@ describe('TabBar -- the Ask Conductor tab glyph', () => {
     })
     render()
     // The monogram is the only <svg> inside a session tab; a plain session has
-    // a <span class="rounded-full"> there instead.
+    // a <span class="tab-dot"> there instead.
     expect(container.querySelector('[data-testid="session-tab"] svg')).not.toBeNull()
-    expect(container.querySelector('[data-testid="session-tab"] span.rounded-full')).toBeNull()
+    expect(container.querySelector('[data-testid="session-tab"] span.tab-dot')).toBeNull()
   })
 
   it('keeps the monogram while the tab is being renamed inline', () => {
@@ -86,8 +88,24 @@ describe('TabBar -- the Ask Conductor tab glyph', () => {
     })
     render()
     expect(container.querySelector('input')).not.toBeNull()
-    expect(container.querySelector('svg')).not.toBeNull()
-    expect(container.querySelector('span.rounded-full')).toBeNull()
+    expect(container.querySelector('.tab-main svg')).not.toBeNull()
+    expect(container.querySelector('span.tab-dot')).toBeNull()
+  })
+
+  it('takes the accent, as a page tab does, not a session colour of its own (planning #567, mockup v7 [data-ask])', () => {
+    useSessionStore.setState({
+      sessions: [makeSession({ id: 'ask', label: 'Ask Conductor', kind: 'ask', color: '#f38ba8' }), makeSession({ color: '#f38ba8' })],
+      activeSessionId: 'ask',
+      renamingSessionId: null,
+    })
+    render()
+    const [ask, other] = Array.from(container.querySelectorAll('.session-tab-shell')) as HTMLElement[]
+    expect(ask.hasAttribute('data-ask')).toBe(true)
+    expect(ask.style.getPropertyValue('--sc')).toBe('')
+    expect(other.hasAttribute('data-ask')).toBe(false)
+    expect(other.style.getPropertyValue('--sc')).not.toBe('')
+    const css = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8')
+    expect(css).toContain('.tab:is([data-page], [data-ask]) { --sc: var(--accent-rgb); }')
   })
 
   it('still renders the identity dot for an ordinary session', () => {
@@ -97,7 +115,7 @@ describe('TabBar -- the Ask Conductor tab glyph', () => {
       renamingSessionId: null,
     })
     render()
-    expect(container.querySelector('[data-testid="session-tab"] span.rounded-full')).not.toBeNull()
+    expect(container.querySelector('[data-testid="session-tab"] span.tab-dot')).not.toBeNull()
     expect(container.querySelector('[data-testid="session-tab"] svg')).toBeNull()
   })
 })

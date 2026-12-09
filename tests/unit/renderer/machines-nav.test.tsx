@@ -71,9 +71,10 @@ describe('Machines in the nav rail', () => {
   it('the app renders the page for the machines view and tells it when its tab is the one showing', () => {
     // jsdom cannot mount the whole app; pin the one line that wires the page in. Without
     // the page the tab is empty; without `active` (it defaults to true) the page would
-    // stop reading again when its tab comes back to the front.
+    // stop reading again when its tab comes back to the front; without `focusMachine` the
+    // Accounts page's Open on a machine would show nothing (machines-focus.test.tsx).
     const app = readFileSync(resolve(__dirname, '../../../src/renderer/App.tsx'), 'utf8').replace(/\r\n/g, '\n')
-    expect(app).toMatch(/if \(v === 'machines'\) return <MachinesPage active=\{view === 'machines'\} \/>/)
+    expect(app).toMatch(/if \(v === 'machines'\) return <MachinesPage active=\{view === 'machines'\} focusMachine=\{machineFocus\.focus\} \/>/)
     expect(app).toMatch(/import MachinesPage from '\.\/components\/MachinesPage'/)
   })
 })
@@ -235,9 +236,11 @@ describe('the surface sweep for the Machines page', () => {
     // 2.1.3-beta.23 (aicc_planning#464): the section is Other machines on the page.
     // 2.1.3-beta.29 (plan section 7.6, L6.2): Macs are added there too.
     // 2.1.3-beta.30 (plan section 7, L9), planning #491 and #492: Other machines on every system, and Windows machines in it.
-    expect(section.body).toContain('In this release it holds This computer and Other machines: the Linux machines, Macs and Windows machines you added for Remote sessions through the session helper (a preview, below), in the app on Windows, macOS and Linux alike.')
+    // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (planning #540, lane L6)
+    expect(section.body).toContain('It shows This computer and the other machines: the Linux machines, Macs and Windows machines you added for Remote sessions through the session helper (a preview, below), in the app on Windows, macOS and Linux alike.')
     expect(section.body).not.toContain('on Windows with Remote sessions through the session helper on')
-    expect(section.body).toContain('The Machines page also lists the Linux machines, Macs and Windows machines you added, each with Check and Remove, whether the setting is on or off; a machine you add is used once the setting is on.')
+    // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (planning #540, lane L6)
+    expect(section.body).toContain('The Machines page also lists the Linux machines, Macs and Windows machines you added, whether the setting is on or off (while it is off, the list says Remote sessions off, with Turn on); a machine you add is used once the setting is on. A machine\'s bar has Check, and Remove in its menu.')
     expect(section.body).not.toContain('one machine, This computer')
     expect(section.body).toContain('off by default')
     // Where the settings are is said once, for both; then each setting by name.
@@ -260,33 +263,39 @@ describe('the surface sweep for the Machines page', () => {
   it('the Feature Guide, the tips and the tour say what each card shows now, and how the list filters and sorts', async () => {
     const { trainingSteps } = await import('../../../src/renderer/training-steps')
     const body = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'machines')!.body
-    expect(body).toContain('The page has a card for This computer, led by the mark of its system (on a Mac, a plain laptop outline beside the name macOS), with the system\'s name and version (Windows 11, for example) and its architecture (x86-64 or arm64).')
+    // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (planning #540, lane L6)
+    expect(body).toContain('This computer\'s card leads with the mark of its system (on a Mac, a plain laptop outline beside the name macOS), with the system\'s name and version (Windows 11, for example), its architecture (x86-64 or arm64)')
     // The owner's decision (30 Nov 2026): no surface promises Apple's logo.
     expect(body).not.toMatch(/apple/i)
     // Planning #518 step 1 (machines-uniform v4): one card, the sessions under Running on this computer, no accounts on it.
-    expect(body).toContain('Your accounts are on the Accounts page, so the card lists none. Under Running on this computer, in columns, the same card lists the terminals the helper holds, one row each:')
+    // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (planning #540, lane L6)
+    expect(body).toContain('Its bar has four parts. Running lists the terminals and sessions on this computer, each open tab and what the helper holds that no tab shows, one row each:')
     expect(body).not.toContain('Manage opens the Accounts page')
     expect(body).not.toContain('Held terminals')
     expect(body).toContain('Ubuntu, Rocky Linux, Debian and Fedora have their own, a Raspberry Pi has its own whatever system it runs, any other Linux shows the Linux penguin, and a machine whose system is not known yet shows a question mark.')
-    expect(body).toContain('a machine added before this version shows plain Linux until you press Check for it.')
-    expect(body).toContain('or Not reachable when its last Check could not reach it at all, with its mark greyed and when it was last seen.')
-    expect(body).toContain('filter the list by name or address, by kind (Windows, macOS, Linux or Raspberry Pi) and by status (Reachable, Not reachable or Not added yet), and sort it by Last seen (the default), Name or Kind')
+    // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (planning #540, lane L6)
+    expect(body).toContain('a machine added before this version shows plain Linux until its next Check.')
+    expect(body).toContain('or Not reachable, with Last seen and when it last answered')
+    expect(body).toContain('The contexts above the list, All, Reachable, Needs Check and Not reachable, each with its count, choose which machines are listed')
     // 2.1.3-beta.30 (plan section 7, L9): a Windows machine too.
     expect(body).toContain('Add a machine there (a Linux machine, a Mac or a Windows machine, x86-64 or arm64)')
     const tip = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)!.variants.primary
     // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): Codex accounts sign in on a machine too.
-    expect(body).toContain('Each machine\'s card lists your Claude Code accounts, then your Codex accounts, under Accounts, folded to one line until you open it.')
-    expect(tip('tip.remote-account-sign-in').body).toContain('lists your Claude Code and Codex accounts under **Accounts**')
+    // 2.1.3-beta.32 (lane L10): an account signs in on a machine from its Machines row on the Accounts page (planning #534, lane L7)
+    expect(body).toContain('A machine\'s card counts the accounts signed in or in use there, and its bar\'s Accounts opens them, each with Open in Accounts; another machine\'s rows also have Sign out.')
+    expect(tip('tip.remote-account-sign-in').body).toContain('a machine\'s bar lists the accounts signed in there, with **Sign out**')
     expect(tip('tip.remote-account-sign-in').body).toContain('or Codex\'s device sign-in, which shows a code to enter in your browser')
     // 2.1.3-beta.29 (plan section 7.6, L6.3): a Mac is added the same way, and has a tip of its own.
     // 2.1.3-beta.30 (plan section 7, L9): a Windows machine too.
     expect(tip('tip.remote-sessions-helper').body).toContain('**Add a machine** (a Linux machine, a Mac or a Windows machine, x86-64 or arm64)')
-    expect(tip('tip.remote-account-sign-in').body).toContain('under **Accounts**, folded to one line until you open it')
+    // 2.1.3-beta.32 (lane L10): an account signs in on a machine from its Machines row on the Accounts page (planning #534, lane L7)
+    expect(tip('tip.remote-account-sign-in').body).toContain('choose **Sign in on** the machine in its **Machines** row\'s menu')
     const tour = trainingSteps.find((s) => s.id === 'machines')!
     expect(tour.highlights.join('\n')).toContain('Each card leads with the mark of its system, names it and its version, and says when the machine was last seen or that it is **Not reachable**')
     // The README's Machines paragraph is a surface a user reads too (review of the build).
     const readme = readFileSync(resolve(__dirname, '../../../README.md'), 'utf8')
-    expect(readme).toContain('the machine\'s card lists them under **Accounts**, folded to one line until you open it, with **Sign in** on each account\'s row')
+    // 2.1.3-beta.32 (lane L10): an account signs in on a machine from its Machines row on the Accounts page (planning #534, lane L7)
+    expect(readme).toContain('an account\'s **Machines** row, in its details on the Accounts page, signs it in on a machine')
     const all = [body, readme, ...TIPS_LIBRARY.flatMap((t) => [t.variants.primary.body, t.variants.primary.focusHint ?? '']), ...tour.highlights, ...(tour.howToTrigger ?? []).map((h) => h.value)].join('\n')
     expect(all).not.toMatch(/How accounts sign in here|Accounts here|Add a Linux machine/)
   })
@@ -299,24 +308,30 @@ describe('the surface sweep for the Machines page', () => {
     const { trainingSteps } = await import('../../../src/renderer/training-steps')
     const body = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'machines')!.body
     // Planning #518 step 1: a row says first whether a tab shows it (utils/heldRows.ts heldState).
-    expect(body).toContain('What it is doing says first whether a tab of the app shows it, In a tab or No tab, and adds a word after a comma: In a tab, detached when a tab shows it and it is waiting for the app; No tab, attached when the app is attached to it and no tab shows it. A terminal that reads only No tab is waiting for the app and no tab shows it: an earlier run of the app left it behind.')
+    // 2.1.3-beta.32 (lane L10 fix round 1): the row's chip is a dot, its words on hover (lane L6, BarParts.tsx).
+    expect(body).toContain('Point at the dot for what it is doing: first whether a tab of the app shows it, In a tab or No tab, and a word after a comma: In a tab, detached when a tab shows it and it is waiting for the app; No tab, attached when the app is attached to it and no tab shows it. A terminal that reads only No tab is waiting for the app and no tab shows it: an earlier run of the app left it behind.')
     expect(body).toContain('reads No tab, ending')
     expect(body).not.toMatch(/Being ended|either adds no tab shows it/)
-    expect(body).toContain('(Self-test passed 09:14, for example; point at it for what the test found, and a failed one says why after the time)')
-    expect(body).toContain('Each account\'s row reads Signed in, Signed in as another account (that sign-in is never used, and Sign out is offered), Not signed in (with Sign in), or Unknown while the machine was not read yet (press Check)')
-    expect(body).toContain('Sign in, on the account\'s row on the machine\'s card, opens a tab on the machine')
+    // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover (planning #565)
+    expect(body).toContain('(Passed 09:14, for example; point at it for what the test found)')
+    // 2.1.3-beta.32 (lane L10): an account signs in on a machine from its Machines row on the Accounts page (planning #534, lane L7)
+    expect(body).toContain('A machine there reads Signed in; Machine\'s own, when Claude Code on the machine was already signed in as that account and the app uses that sign-in for it; Other account, when it is signed in there as someone else (that sign-in is never used)')
+    expect(body).toContain('Sign in on the machine, in the menu of the Machines row of the account\'s details on the Accounts page, opens a tab on the machine')
     expect(body).not.toContain('reads Waiting for the app')
     const known = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
-    expect(known).toContain('Workaround: on each machine\'s card on the Machines page, press Sign in on the row of each account you want there')
+    // 2.1.3-beta.32 (lane L10): an account signs in on a machine from its Machines row on the Accounts page (planning #534, lane L7)
+    expect(known).toContain('Workaround: on the Accounts page, open each account you want there and choose Sign in on the machine in its Machines row\'s menu')
     const tip = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)!.variants.primary.body
-    expect(tip('tip.remote-account-sign-in')).toContain('Press **Sign in** on an account\'s row')
+    // 2.1.3-beta.32 (lane L10): an account signs in on a machine from its Machines row on the Accounts page (planning #534, lane L7)
+    expect(tip('tip.remote-account-sign-in')).toContain('open the account, then choose **Sign in on** the machine')
     expect(tip('tip.machines-page')).toContain('first whether a tab shows it, **In a tab** or **No tab**. **In a tab, detached** is one a tab shows that waits for the app, **No tab, attached** is one the app is attached to that no tab shows, and plain **No tab** is one an earlier run left behind.')
     expect(tip('tip.machines-page')).not.toContain('**Attached** or **Detached**')
     const tour = trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')
     expect(tour).toContain('first whether a tab shows it, **In a tab** or **No tab**; **In a tab, detached** is one a tab shows that waits for the app, **No tab, attached** is one the app is attached to that no tab shows, and plain **No tab** is one an earlier run left behind')
     expect(tour).not.toMatch(/\*\*Attached\*\* or \*\*Detached\*\*|Being ended|\*\*Manage\*\*/)
-    expect(tour).toContain('**Sign in** on an account\'s row runs that assistant\'s own sign-in there')
-    expect(tour).toContain('(a preview, for Claude Code and Codex accounts)')
+    // 2.1.3-beta.32 (lane L10): an account signs in on a machine from its Machines row on the Accounts page (planning #534, lane L7)
+    expect(tour).toContain('its menu has **Sign in on** a machine, which runs that assistant\'s own sign-in there')
+    expect(tour).toContain('How accounts sign in on a machine: on that machine itself.')
     expect(tour).not.toContain('Codex accounts do not sign in on machines yet')
     expect(tour).not.toContain('**Sign in on that machine** runs')
   })
@@ -324,7 +339,8 @@ describe('the surface sweep for the Machines page', () => {
   it('the list of rail pages, which Ask Conductor answers from, names Machines', () => {
     const pages = APP_KNOWLEDGE_SECTIONS.find((s) => s.id !== 'machines' && s.title === 'The pages on the left rail')!
     expect(pages).toBeTruthy()
-    expect(pages.body).toContain('Machines shows This computer, its session helper (off by default) and the terminals the helper holds')
+    // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (planning #540, lane L6)
+    expect(pages.body).toContain('This computer\'s lists the terminals its session helper (off by default) holds, each with Re-attach and End')
     expect(pages.body).toContain('The Machines page')
   })
 })

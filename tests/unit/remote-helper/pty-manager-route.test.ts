@@ -56,6 +56,7 @@ import { FakeHolder } from '../main/session-helper-fake-holder'
 import { CONTAINER_LEFT, PASSWORD_SIGN_IN_ABSENT, ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_WRAPPER } from '../../../src/main/remote-helper/session'
 import { RemoteMachines, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import { HelperUpdateWait, resetHelperUpdates } from '../../../src/main/remote-helper/helper-update'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { FakeSsh } from './fake-ssh'
 import type { SshSignIn } from '../../../src/main/remote-helper/askpass'
@@ -178,8 +179,28 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
     ['a password sign-in, with no password sign-in plugged in', { ...SSH_TAB, password: 'pw' }, true, MACHINE, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
     ['a machine not added', SSH_TAB, true, null, ROUTE_WHY.notAdded],
     ['a machine not checked', SSH_TAB, true, { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } }, ROUTE_WHY.notChecked],
-    ['a machine with another helper', SSH_TAB, true, { ...MACHINE, helper: { ...MACHINE.helper, sha256: 'b'.repeat(64) } }, ROUTE_WHY.oldHelper],
   ]
+
+  // 2.1.3-beta.32 (lane L15; planning #566): a machine with another helper
+  // is updated by the tab's start first; only once that update failed does
+  // the tab take the usual path, with node-pty's call as with no helper.
+  it('a machine with another helper: the tab waits for its update (no node-pty); once it failed, node-pty gets the same file, argv and options, and the log says why', async () => {
+    forgetRemoteHelperTab('route-other')
+    setRemoteHelperDeps(null)
+    const before = spawnSsh('route-other', SSH_TAB)
+    expect(before).not.toBeNull()
+    plugIn(true, { ...MACHINE, helper: { ...MACHINE.helper, sha256: 'b'.repeat(64) } })
+    expect(spawnSsh('route-other', SSH_TAB)).toBeNull()
+    expect(logs.some((l) => l.includes('route-other: waits while the session helper on'))).toBe(true)
+    // This stub machine list has no update: it ends as a failure.
+    await new Promise((r) => setTimeout(r, 0))
+    killPty('route-other')
+    expect(spawnSsh('route-other', SSH_TAB)).toEqual(before)
+    expect(logs).toContain(`[remote-helper] route-other: the usual SSH path, because ${ROUTE_WHY.oldHelper}`)
+    forgetRemoteHelperTab('route-other')
+    // Its failure is remembered for a while (helper-update.ts); later tests start afresh.
+    resetHelperUpdates()
+  })
 
   for (const [name, tab, switchOn, machine, why] of cases) {
     it(`${name}: node-pty gets the same file, argv and options as with no remote helper, and the log says why`, () => {
@@ -495,6 +516,27 @@ describe('pty-manager SSH branch: a tab whose config keeps a password (2.1.3-bet
     await until(() => ssh.calls.length > 0)
     pty?.kill()
     forgetRemoteHelperTab('route-asking-signin')
+  })
+
+  // 2.1.3-beta.32 (lane L15 review, MINOR): a sign-in tab on a machine with
+  // another helper file waits for this build's, as any tab the helper takes
+  // does, and never signs in through the earlier file its record names.
+  it('an account sign-in tab on a machine with another helper waits for the update (asked first), and starts nothing through the earlier file', async () => {
+    plugIn(true, { ...MACHINE, helper: { ...MACHINE.helper, sha256: 'b'.repeat(64) } })
+    const asking = vi.fn()
+    ssh.signIn = { ...signInOf(() => null), asking }
+    forgetRemoteHelperTab('route-signin-other')
+    const pty = remoteHelperPty(win, 'route-signin-other', { ssh: SSH_TAB, profileId: 'profile-x', remoteAccountSignIn: true }, 100, 30)
+    expect(pty).toBeInstanceOf(HelperUpdateWait)
+    expect(asking).toHaveBeenCalledWith({ host: 'rocky.lan', port: 22, user: 'ops' })
+    expect(logs.some((l) => l.includes('route-signin-other: waits while the session helper on ops@rocky.lan:22'))).toBe(true)
+    expect(logs.some((l) => l.includes('route-signin-other: the sign-in of'))).toBe(false)
+    await new Promise((r) => setTimeout(r, 0))
+    // No helper was started there: no ssh at all from this tab.
+    expect(ssh.calls).toEqual([])
+    pty?.kill()
+    forgetRemoteHelperTab('route-signin-other')
+    resetHelperUpdates()
   })
 
   it('a Terminal only tab likewise', () => {

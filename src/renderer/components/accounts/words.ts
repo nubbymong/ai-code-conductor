@@ -1,0 +1,259 @@
+// The Accounts page's words (2.1.3-beta.32, nubbymong/aicc_planning#534 and
+// #540; the approved "Accounts page" mockup v1, canvas
+// 583a78fb501131b78882fb78). The words beta.32 gave the cards, the bar, the
+// Add account panel and the view editor, and every sentence it cut to a few
+// words, so the page reads as a dashboard, never a document (planning #565:
+// a state and one to three words of action, no sentence, no full stop).
+// beta.31's inline literals (the Active switch's words, the credits words,
+// the bar's row labels and button names) stay where they were.
+//
+// What a machine is called is never a word here: every place that names one
+// takes the machine's own name (utils/hostAccounts.ts machineLabel), never
+// a session's or a saved config's.
+
+/** A card's reset label, over its one big number of hours ("Resets 100 h"). */
+export const CARD_RESETS = 'Resets'
+/** The unit after the hours. */
+export const HOURS_UNIT = 'h'
+/** A card whose window has reset: "Reset 22h ago". */
+export function resetAgo(ago: string): string {
+  return `Reset ${ago}`
+}
+/** A card's sign-in label, beside its dot. */
+export const CARD_SIGN_IN = 'Sign-in'
+/** A card whose sign-in has ended: its button in place of the dot (the
+ *  mockup's lower-case pill). */
+export const CARD_SIGN_IN_NOW = 'sign in'
+/** The roles a card names beside the account's name (the mockup: Primary,
+ *  and a provider's Default); every role is in the bar's Roles row. */
+export const CARD_ROLE_WORDS: readonly string[] = ['Primary', 'Default']
+/** A card's accessible name: "Work, Primary: open details". */
+export function cardLabel(name: string, role: string | null): string {
+  return `${name}${role ? `, ${role}` : ''}: open details`
+}
+/** A card's sessions pill: "1 session", "3 sessions". */
+export function sessionsWord(n: number): string {
+  return `${n} ${n === 1 ? 'session' : 'sessions'}`
+}
+
+/** The bar's Active row for the primary account, which is never inactive. */
+export const ALWAYS_ACTIVE = 'Always active'
+/** The Usage heading's aside, for a reading from an open session. */
+export function liveAgo(ago: string): string {
+  return `Live · ${ago}`
+}
+/** The Usage heading's aside, for any other reading. */
+export function lastReadingAgo(ago: string): string {
+  return `Last reading ${ago}`
+}
+/** A list with nothing in it (Running, Links, Machines). */
+export const NONE = 'None'
+/** The bar's window rows: the head over the hours. */
+export const RESETS_IN = 'Resets in'
+/** A window's figure in the bar, after its number. */
+export const USED_UNIT = '% used'
+/** A window past its reset, in place of its hours. */
+export const RESET_WORD = 'reset'
+
+/** The Throwaway tick, in the bar and in the Add account panel. */
+export const THROWAWAY_ACCOUNT = 'Throwaway account'
+/** The throwaway's day row. */
+export const DROPS_TO_FREE = 'Drops to free'
+/** The day field's own name (its label for assistive technology). */
+export const DROPS_TO_FREE_LABEL = 'The date it drops to the free plan'
+
+/** The bar's Machines row (#540, D37, D54). */
+export const MACHINES = 'Machines'
+/** Its count, the button that opens its list: "2 signed in"; "0 signed in"
+ *  while the list holds only machines it is used on (a session there, a
+ *  sign-in tab open, a folder used elsewhere); None with nothing to list.
+ *  `listed`: the rows the list holds. */
+export function machinesCount(n: number, listed = n): string {
+  return n > 0 || listed > 0 ? `${n} signed in` : NONE
+}
+/** The menu beside the count. */
+export const SIGN_IN_ON_ANOTHER = 'Sign in on another machine'
+/** A menu item: "Sign in on mac-studio". */
+export function signInOn(machine: string): string {
+  return `Sign in on ${machine}`
+}
+/** A menu item for an account folder an earlier install left: "Adopt on mac-studio". */
+export function adoptOn(machine: string): string {
+  return `Adopt on ${machine}`
+}
+/** A machine row whose sign-in tab is open now. */
+export const SIGNING_IN = 'Signing in'
+/** A machine row's button title: it opens the machine on the Machines page. */
+export const OPEN_MACHINE_TITLE = 'Open this machine'
+/** This computer, as a machine row names it. */
+export const THIS_COMPUTER = 'This computer'
+/** Sign in on a machine refused (D57: the short line; the whole reason is
+ *  its hover): no saved SSH config reaches the machine. */
+export function noSshConfigFor(machine: string): string {
+  return `No SSH config for ${machine}`
+}
+
+/** A change that failed with no reason of its own. */
+export const DID_NOT_WORK = 'Did not work'
+/** The Add account panel's failure with no reason of its own. */
+export const NOT_ADDED = 'Not added'
+/** The view editor's failures. */
+export const VIEW_NOT_SAVED = 'Not saved'
+export const VIEW_NOT_DELETED = 'Not deleted'
+/** The page with no account yet. */
+export const NO_ACCOUNTS = 'No accounts yet'
+/** Claude Code is switched off: its accounts are not shown (the sentence
+ *  that says where to turn it on is the tooltip). */
+export const CLAUDE_CODE_OFF = 'Claude Code off'
+/** The list could not be read. */
+export const NOT_LOADED = 'Accounts not loaded'
+/** A name field's placeholder. */
+export const NAME_PLACEHOLDER = 'Name'
+
+// Review F3 (lane L7 fix round): the answers and the in-flight states the
+// page drew as sentences, each cut to a state and one to three words. The
+// whole sentence, where it says more, is the line's hover.
+
+/** Saved views are capped: "10 views at most". */
+export function maxViews(n: number): string {
+  return `${n} views at most`
+}
+/** A failed add's line, before the reason the system gave (drawn as data). */
+export function notAddedBecause(reason: string): string {
+  return reason ? `${NOT_ADDED}: ${reason}` : NOT_ADDED
+}
+/** Remove's failure with no reason of its own. */
+export const NOT_REMOVED = 'Not removed'
+/** The throwaway mark cannot be written by this build. */
+export const NO_THROWAWAY_HERE = 'Not supported here'
+/** An account with no identity yet: nothing to rename or recolour. */
+export const NO_NAME_YET = 'No name yet'
+export const NO_COLOUR_YET = 'No colour yet'
+/** A web sign-in that ended with no reason of its own. */
+export const SIGN_IN_FAILED = 'Sign-in failed'
+/** A change refused while tabs use the account; each tab follows, with Go to. */
+export const IN_USE_BY = 'In use by'
+/** Its hover: "Work can't be made inactive while these use it". */
+export function inUseTitle(name: string, verb: string): string {
+  return `${name} can’t be ${verb} while these use it`
+}
+/** Remove's question (the browser's own confirm). */
+export function removeAsk(name: string): string {
+  return `Remove ${name}?`
+}
+
+/** A claude.ai sign-in opened in a session's browser pane, or in the window
+ *  because no session could host the pane. */
+export const PANE_OPENED = 'Opened in pane'
+export const PANE_OPENED_TITLE = 'The sign-in opened in that session’s browser pane: sign in there once, and this line updates itself.'
+export const WINDOW_OPENED = 'Opened in window'
+export const WINDOW_OPENED_TITLE = 'No session is open to host the browser pane, so the sign-in window was used instead.'
+/** A claude.ai sign-in in flight, by the phase main reports, and its hover. */
+export const WEB_OPENING = 'Opening window'
+export const WEB_OPENING_TITLE = 'Opening the sign-in window'
+export const WEB_WAITING = 'Signing in'
+export const WEB_WAITING_TITLE = 'Finish signing in, in the sign-in window that just opened'
+export const WEB_COLLECTING = 'Collecting session'
+export const WEB_COLLECTING_TITLE = 'Signed in. Collecting the session'
+/** A chatgpt.com sign-in in flight: its hover. */
+export const WEB_SIGNING_IN_TITLE = 'Finish the sign-in in its window. It closes by itself once you are signed in.'
+/** An account's own pane choice from before #439, and its hover. */
+export const OPENS_IN_PANE = 'Opens in pane'
+export const OPENS_IN_PANE_TITLE = 'Opens in the in-app browser pane (a choice saved before; Settings, Accounts sets it for every account)'
+/** A blocked account's way back: its button, and the button's hover. */
+export const KEEP_ACCOUNT = 'Still my account'
+export const KEEP_ACCOUNT_TITLE = 'This is still my account'
+
+/** The yes before signing out of, or archiving, this computer's own sign-in
+ *  of a provider: its one line, and the whole reason as the line's hover. */
+export const ACK_SIGN_OUT_LINE = 'Signs out other apps'
+export function ackSignOutTitle(provider: string): string {
+  return `This sign-in is shared with other apps on this computer, including the ${provider} CLI itself. Signing out here signs them out too.`
+}
+export const ACK_ARCHIVE_LINE = 'Cannot be restored'
+export function ackArchiveTitle(provider: string): string {
+  return `Archiving is final: this account cannot be restored, because this app no longer uses the ${provider} sign-in already on this computer. Archiving only forgets that sign-in in this app: it is shared with other apps on this computer, including the ${provider} CLI, and it stays signed in for them.`
+}
+
+// Review F7 (lane L7 fix round): the usage words the cards and the bar
+// drew from their own files, here with the rest.
+
+/** In place of a figure: why there is none, in a word or two (the reason is
+ *  the hover). */
+export const INACTIVE_WORD = 'Inactive'
+export const FIGURE_OFF = 'Off'
+export const FIGURE_SIGNED_OUT = 'Signed out'
+export const FIGURE_NO_READING = 'No reading'
+export const FIGURE_NO_LIMITS = 'No limits'
+export const FIGURE_WAITING = 'Waiting'
+export const FIGURE_UNAVAILABLE = 'Unavailable'
+export const FIGURE_NO_SESSION = 'No session'
+export const FIGURE_PER_TOKEN = 'Per token'
+/** Their hovers. */
+export const NO_LIMITS_WHY = 'No usage limits reported.'
+export const OFF_WHY = 'Claude Code is off: nothing is read for this account.'
+export function unavailableWhy(detail: string): string {
+  return `Couldn’t load usage (${detail}).`
+}
+/** An inactive account's usage in the bar: it is not read. The bar's Active
+ *  switch, just above, is the one control that changes it. The sentence is
+ *  the hover. */
+export const INACTIVE_USAGE_WORD = 'Not read'
+export const INACTIVE_USAGE_LINE = 'Inactive: not read.'
+/** The rate-limited row's words before its countdown. */
+export const NEXT_CHECK_LEAD = 'Next check in'
+/** A duplicate's Sign-in row, and a sign-in on another account than its
+ *  label's (the Sign-in row, and the line under a profile's sign-in): the
+ *  note is the hover. */
+export const SAME_ACCOUNT_WORD = 'Same account'
+export const OTHER_ACCOUNT_WORD = 'Other account'
+/** The note under a profile's sign-in on another account: its hover. */
+export function otherAccountTitle(label: string | undefined, signedInAs: string | undefined): string {
+  return `Labelled ${label ?? ''} but signed in as ${signedInAs ?? ''}.`
+}
+
+// Review F3, second round (lane L7): the beta.31 rows the mockup does not
+// draw that still said a sentence, each cut to a state and one to three
+// words; the sentence (the store's own, where it has one) is the hover.
+
+/** A name or colour changed both here and in the provider: the state, the
+ *  two values beside it as data, and the banner's Keep / Use buttons. */
+export const NAME_DIFFERS = 'Name differs'
+export const COLOUR_DIFFERS = 'Colour differs'
+/** The banner's hover: the whole sentence. */
+export function conflictTitle(field: 'friendlyName' | 'colourKey', provider: string, here: string, there: string): string {
+  return field === 'friendlyName'
+    ? `An account’s name was changed both here and in ${provider}. This app has “${here}”; ${provider} has “${there}”.`
+    : `An account’s colour was changed both here and in ${provider}. This app has ${here}; ${provider} has ${there}.`
+}
+/** The Reviews row: the account cannot run code reviews (why is the hover).
+ *  The Feature Guide names the row by these words. */
+export const CANNOT_REVIEW = 'Cannot run reviews'
+/** This computer's own sign-in, signed out: the provider's CLI signs it in
+ *  again (the command is the hover). */
+export const SIGN_IN_VIA_CLI = 'Sign in via CLI'
+/** This computer's own sign-in is being retired (what to do is the hover). */
+export const BEING_RETIRED = 'Being retired'
+/** A sign in again left the old sign-in behind (why is the hover). */
+export const OLD_SIGN_IN_LEFT = 'Old sign-in left'
+/** A registry account's sign-in its provider blocked, or that left its old
+ *  sign-in behind: the bar's Sign-in line (the store's words, the hover). */
+export const NEEDS_ATTENTION = 'Needs attention'
+/** A sign-in this computer cannot check (the store's words, the hover). */
+export const CANNOT_CHECK_HERE = 'Can’t check here'
+/** Check sign-in's answer, by what main read: a state in a word or three
+ *  (the store's sentence, "Checked just now: signed in.", is the hover). */
+export function checkedWords(state: string): string {
+  switch (state) {
+    case 'signed-in': return 'Checked: signed in'
+    case 'signed-out': return 'Checked: signed out'
+    case 'expired': return 'Checked: expired'
+    case 'unsupported': return CANNOT_CHECK_HERE
+    case 'error': return 'Check failed'
+    default: return 'No clear answer'
+  }
+}
+/** The page's line while the background check is rate limited: its lead
+ *  before the countdown, and its hover. */
+export const RATE_LIMITED_PAGE_LEAD = 'Rate limited · retries in'
+export const RATE_LIMITED_PAGE_TITLE = 'Background check rate limited'

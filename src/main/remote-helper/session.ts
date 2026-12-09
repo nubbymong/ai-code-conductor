@@ -117,6 +117,7 @@ import { HolderConnection, HolderError } from '../session-helper/connection'
 import { HelperPty, LOST_EXIT_CODE, NothingStartedError, type HelperPtyDriver } from '../session-helper/helper-pty'
 import { CLIPBOARD_CAP, HOOK_KINDS_OFFERED_WITH, SUDO_TOKEN_RE, WAYLAND_CAP, WAYLAND_SET_ENV_RE, checkLaunch, readListing, readRecord, readWaylandAnswer, type HolderRecord, type LaunchSpec, type ScreenRows, type SudoAskFrame, type WaylandAnswer } from '../session-helper/protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
+import { noteLinkGivenUp } from '../helper-health'
 import { launchFolderProblem, remoteFolderProblem } from '../../shared/remote-names'
 import { windowsShellName } from '../../shared/remote-machines'
 import type { ProviderId } from '../../shared/providers/ids'
@@ -2370,6 +2371,14 @@ export class RemoteDriver implements HelperPtyDriver {
       }
     }
     this.why = last.message
+    // 2.1.3-beta.32 (lane L17 step L17.2, planning #552): a tab that had a
+    // link, still open, whose every try failed with the machine saying
+    // nothing of its holder: the link stayed down. The Services overlay keeps
+    // the machine's helper lost, with this tab ended, until a link opens
+    // again (src/main/helper-health.ts). Not a holder that is gone, nor any
+    // other final answer (the machine answered), nor a tab that is closing,
+    // nor a first link that was never made.
+    if (again && !this.closed && !(last instanceof FinalError)) noteLinkGivenUp(this.o.machine.did)
     throw last
   }
 
@@ -2480,6 +2489,9 @@ export class RemoteDriver implements HelperPtyDriver {
         // The endpoint is on the host: the bridge, as this user there, connects to it.
         checkEndpointFolder: () => null,
         openStream: async () => opened.stream,
+        // 2.1.3-beta.32 (lane L17 step L17.2, planning #552): its machine, for
+        // the helper reports in the Services overlay (src/main/helper-health.ts).
+        machine: this.o.machine.did,
         helloTimeoutMs: BRIDGE_HELLO_MS,
         // 2.1.3-beta.25 phase 2: with the hook kinds its launch names, when it names its own.
         ...(asks?.hooks ? { hooks: true, ...(asks.hookKinds ? { hookKinds: asks.hookKinds } : {}) } : {}),

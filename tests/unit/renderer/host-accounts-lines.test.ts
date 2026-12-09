@@ -12,7 +12,7 @@ import {
   machineAccountLine, switchMachineMark, sessionMachine, signInConfigFor, sshTarget,
   removeListing, removeNotAnsweringText, machineOwnSignOutText, joinNames, hostLaunchable, signInOnTitle,
   elsewhereStayText, hostElsewhere, hostEarlierInstall, earlierInstallStayText, oldMarkerStayText, adoptConfirmText, adoptButtonTitle,
-  hostAccountNamer, adoptTitleOn, adoptNextText, NAMELESS_ACCOUNT, sentenceStart, ownStaysText, adoptResultText,
+  hostAccountNamer, recordSignInConfig, targetParts, RECORD_CONFIG_PREFIX, adoptTitleOn, adoptNextText, NAMELESS_ACCOUNT, sentenceStart, ownStaysText, adoptResultText,
   NOT_HELD_ACCOUNT, notHeldName, folderOfStart, listingCount, joinListings, signInHintText, DEFAULT_HOST_SIGN_IN_WORDS, type RemoveListing,
 } from '../../../src/renderer/utils/hostAccounts'
 import type { HostMachineAccounts, HostSignInFacts, HostSignInWords } from '../../../src/shared/host-accounts'
@@ -92,7 +92,9 @@ describe('which machine a tab runs on, and which saved config a sign-in tab star
     const other = cfg('o', 'Rocky other', {})
     const added = cfg('a', 'Rocky', {})
     const elsewhere = cfg('e', 'Rocky', { host: 'pi.lan' })
-    expect(signInConfigFor(ROCKY, [post, container, elsewhere])).toBeNull()
+    // 2.1.3-beta.32 (plan D41, planning #551): with no saved config that
+    // serves, the tab starts from one made from the machine's own record.
+    expect(signInConfigFor(ROCKY, [post, container, elsewhere])?.id).toBe('machine:' + DID)
     // 2.1.3-beta.31 (plan step L10.5, planning #543): a config marked Windows
     // by hand is taken too, as a dialog-made one (no Remote OS) always was:
     // the machine, not the config, says it is Windows.
@@ -424,5 +426,54 @@ describe('each provider\'s own words for its sign-in on a machine', () => {
     const one = joinListings(listing(), listing({ own: 'Spare' }))
     expect(one.own).toBe('Spare')
     expect(one.ownCount).toBeUndefined()
+  })
+})
+
+describe('a sign-in tab for a machine with no saved config (2.1.3-beta.32, plan D41, planning #551)', () => {
+  it('takes user@host:port apart, and refuses what is not one', () => {
+    expect(targetParts('dev@build-box.lan:2222')).toEqual({ user: 'dev', host: 'build-box.lan', port: 2222 })
+    expect(targetParts('dev@[fe80::1]:22')).toEqual({ user: 'dev', host: '[fe80::1]', port: 22 })
+    for (const bad of ['build-box.lan:22', '@build-box.lan:22', 'dev@:22', 'dev@build-box.lan:', 'dev@build-box.lan:0', 'dev@build-box.lan:65536', 'dev@build-box.lan:2x', 'dev@build-box.lan']) {
+      expect(targetParts(bad), bad).toBeNull()
+    }
+  })
+
+  it('refuses a user or host ssh could read as an option, or one with a space or a control character, so no sign-in config is made from it', () => {
+    const nl = String.fromCharCode(10)
+    for (const bad of ['-oProxyCommand=x@build-box.lan:22', 'dev@-oProxyCommand=x:22', 'dev@build box:22', 'de v@build-box.lan:22', `dev@build-box.lan${nl}:22`, `dev${String.fromCharCode(0)}@build-box.lan:22`]) {
+      expect(targetParts(bad), JSON.stringify(bad)).toBeNull()
+      expect(recordSignInConfig({ did: DID, target: bad, label: 'Build box' }), JSON.stringify(bad)).toBeNull()
+    }
+    // A dash inside a name is a name.
+    expect(targetParts('dev-ops@build-1.lan:22')).toEqual({ user: 'dev-ops', host: 'build-1.lan', port: 22 })
+  })
+
+  it("makes the config from the record: its address, user and port, the user's keys, the home folder, Claude Code; never a saved config's id", () => {
+    const c = recordSignInConfig({ did: DID, target: 'dev@build-box.lan:2222', label: 'Build box' })
+    expect(c).toEqual({
+      id: RECORD_CONFIG_PREFIX + DID, label: 'Build box', workingDirectory: '', color: '', sessionType: 'ssh', provider: 'claude',
+      sshConfig: { host: 'build-box.lan', port: 2222, username: 'dev', remotePath: '~' },
+    })
+    expect(c?.sshConfig?.hasPassword).toBeUndefined()
+    // A record from 2.1.3-beta.31 or the last stable has no name yet: its address names it.
+    expect(recordSignInConfig({ target: 'dev@build-box.lan:22', label: '' })).toMatchObject({ id: RECORD_CONFIG_PREFIX + 'dev@build-box.lan:22', label: 'dev@build-box.lan:22' })
+  })
+
+  // 2.1.3-beta.32 step L5.5 (planning #551): a machine that signs in with
+  // its saved password has one too, the same as a key machine's: no
+  // password in it and no saved config named (main's askpass gives its ssh
+  // the password kept under the machine's id). Only a target that is not
+  // user@host:port has none.
+  it('one for a machine that signs in with its saved password too, the same as a key machine\'s; none for a target that is not user@host:port', () => {
+    const pw = recordSignInConfig({ did: DID, target: 'dev@build-box.lan:22', label: 'Build box', signIn: 'password' })
+    const key = recordSignInConfig({ did: DID, target: 'dev@build-box.lan:22', label: 'Build box', signIn: 'key' })
+    expect(pw?.id).toBe(RECORD_CONFIG_PREFIX + DID)
+    expect(pw).toEqual(key)
+    expect(pw?.sshConfig).toEqual({ host: 'build-box.lan', port: 22, username: 'dev', remotePath: '~' })
+    expect(pw?.sshConfig?.hasPassword).toBeUndefined()
+    expect(recordSignInConfig({ did: DID, target: 'build-box.lan', label: 'Build box', signIn: 'password' })).toBeNull()
+    expect(recordSignInConfig({ did: DID, target: 'build-box.lan', label: 'Build box' })).toBeNull()
+    expect(signInConfigFor({ ...ROCKY, signIn: 'password' }, [])?.id).toBe(recordSignInConfig({ ...ROCKY, signIn: 'password' })?.id)
+    expect(signInConfigFor({ ...ROCKY, signIn: 'password' }, [])).not.toBeNull()
   })
 })

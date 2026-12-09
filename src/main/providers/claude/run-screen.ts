@@ -80,19 +80,57 @@ export const CLAUDE_PROMPT_READ_GAP_MS = 200
 const PROMPT_ON_SCREEN: PromptButtonResult = { outcome: 'not-sent', reason: 'prompt-on-screen' }
 const PROMPT_GONE: PromptButtonResult = { outcome: 'not-sent', reason: 'session-gone' }
 
+/**
+ * planning #568 (2.1.3-beta.32, lane L18): a prompt button's refusal for a
+ * reading that is not a question, with the why word that was read. The bare
+ * reason `prompt-on-screen` says a question or a picker was on the screen
+ * (as Codex's own refusal does), so it is given alone only for one
+ * ('blocking-words', 'blocking-row'); for any other reading the answer carries
+ * its why word too, which the command bar names, so it never says a question
+ * was there when none was read. The shared answer type names no why word, so
+ * it rides beside it, as a sent answer's `leftOut` count does, and the
+ * renderer reads it back only as a word CLAUDE_NOT_READY_WHYS lists.
+ */
+type ClaudePromptNotUp = Extract<PromptButtonResult, { outcome: 'not-sent' }> & { why: ClaudeNotReadyWhy }
+
+const QUESTION_WHYS: ReadonlySet<ClaudeNotReadyWhy> = new Set<ClaudeNotReadyWhy>(['blocking-words', 'blocking-row'])
+
 /** One reading of the prompt for a prompt button: up, or the why word of a
- *  screen that is not (no-rows when there is no screen to read); null when
- *  nothing answered (no window, or no answer in CLAUDE_MARKER_ANSWER_MS). */
-async function readPromptOnce(sessionId: string, typing: RunScreenTyping): Promise<{ up: boolean; why: ClaudeNotReadyWhy | null } | null> {
+ *  screen that is not (no-rows when there is no screen to read; null when an
+ *  answer that is not up names none), with the reading's row counts for the
+ *  log line (0 when the answer gave none); null when nothing answered (no
+ *  window, or no answer in CLAUDE_MARKER_ANSWER_MS). */
+type PromptReading = { up: boolean; why: ClaudeNotReadyWhy | null; rows: number; footerRows: number }
+
+async function readPromptOnce(sessionId: string, typing: RunScreenTyping): Promise<PromptReading | null> {
   if (typing.heldScreen) {
     try {
       const r = readClaudeScreenWhy((await typing.heldScreen()).lines)
-      return { up: r.screen === 'ready' || r.screen === 'busy', why: r.why }
+      return { up: r.screen === 'ready' || r.screen === 'busy', why: r.why, rows: r.rows, footerRows: r.footerRows }
     } catch { return null }
   }
   const answer = await askClaudePrompt(sessionId, 'read', '', `prompt-${randomId()}`)
   if (!answer) return null
-  return { up: answer.ok, why: answer.ok ? null : claudeWhyOfTag(answer.reason)?.why ?? null }
+  if (answer.ok) return { up: true, why: null, rows: 0, footerRows: 0 }
+  const tagged = claudeWhyOfTag(answer.reason)
+  return { up: false, why: tagged?.why ?? null, rows: tagged?.rows ?? 0, footerRows: tagged?.footerRows ?? 0 }
+}
+
+/** The refusal for a reading that is not up (null: nothing answered), and
+ *  its one log line: the why word and the row counts, never any screen text
+ *  (claudeScreenWhyLog). No answer, and an answer with no why word, are told
+ *  as no-rows: nothing was read. `held` is whether the read was on a held
+ *  tab's holder's screen: the log names the door that gave no reading (a
+ *  holder's screen that cannot be read is not a view that did not answer). */
+function promptNotUp(sessionId: string, read: PromptReading | null, held: boolean): PromptButtonResult {
+  const why: ClaudeNotReadyWhy = read?.why ?? 'no-rows'
+  const what = read === null ? `no-rows (${held ? 'no reading of its holder\'s screen' : 'no answer from the session\'s view'})`
+    : read.why === null ? 'no-rows (an answer with no why word)'
+      : claudeScreenWhyLog(read.why, read)
+  logInfo(`[prompt-button] ${sessionId}: Claude Code's prompt box was not up, so nothing was typed: ${what}`)
+  if (QUESTION_WHYS.has(why)) return PROMPT_ON_SCREEN
+  const notUp: ClaudePromptNotUp = { outcome: 'not-sent', reason: 'prompt-on-screen', why }
+  return notUp
 }
 
 /**
@@ -113,24 +151,29 @@ async function readPromptOnce(sessionId: string, typing: RunScreenTyping): Promi
  * view hides what is under it, so it is closed and read first, rather than
  * typed through as the Watchdog's retry is). A run that ended or restarted
  * meanwhile answers `session-gone`. Until 2.1.3-beta.31 a prompt button's
- * text and its Enter were typed with no reading at all.
+ * text and its Enter were typed with no reading at all. Since 2.1.3-beta.32
+ * (planning #568) a refusal for a reading that is not a question carries its
+ * why word, and every refusal logs it (promptNotUp).
  */
 export async function claudePromptRefusal(sessionId: string, typing: RunScreenTyping): Promise<PromptButtonResult | null> {
+  const held = typing.heldScreen !== undefined
   let left = false
+  let last: PromptReading | null = null
   for (let i = 0; i < CLAUDE_PROMPT_READS; i++) {
     if (i > 0) await new Promise<void>((resolve) => { setTimeout(resolve, CLAUDE_PROMPT_READ_GAP_MS) })
     if (!typing.live()) return PROMPT_GONE
     const r = await readPromptOnce(sessionId, typing)
     if (!typing.live()) return PROMPT_GONE
-    if (!r) return PROMPT_ON_SCREEN
+    if (!r) return promptNotUp(sessionId, null, held)
     if (r.up) return null
+    last = r
     if (r.why === 'scrolled-back' && typing.leave !== '') {
       if (!left) { typing.write(typing.leave); left = true }
       continue
     }
-    if (r.why !== 'no-rows') return PROMPT_ON_SCREEN
+    if (r.why !== 'no-rows') return promptNotUp(sessionId, r, held)
   }
-  return PROMPT_ON_SCREEN
+  return promptNotUp(sessionId, last, held)
 }
 
 /**

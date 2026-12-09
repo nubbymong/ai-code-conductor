@@ -36,9 +36,6 @@ export const CLAUDE_OFF_USAGE_LINE = CLAUDE_OFF_ACCOUNTS_LINE
 export const NO_SESSION_YET_LINE = 'No session on this account yet. Its allowance shows after the first one.'
 export const PER_TOKEN_LINE = 'Billed per token, so there is no plan allowance.'
 
-/** How readings work, less the last sentence, which says where the page
- *  shows the date a sign-in must be renewed by. */
-export const RENEWAL_BODY = 'An account in use reads live from its session. An idle account shows its last reading, and a window reads 0% used once its reset time passes. A figure marked ~ is an estimate from an older reading. A slow background check reads only the usage of idle accounts still signed in, each at most every few hours, to catch use elsewhere. The app never renews a sign-in itself: a sign-in renews when you next open a session on it.'
 export const UNAVAILABLE_LINE = 'Couldn’t load this account’s usage.'
 
 /** nubbymong/aicc_planning#509: an idle account with no reading at all yet.
@@ -59,6 +56,8 @@ const duplicateNote = (account: string | null) =>
   `Both are signed in to ${account ?? 'one account'}, so each renewal in one spends the other’s sign-in. Sign this profile in as its own account.`
 const wrongAccountNote = (labelledAs: string | null) =>
   labelledAs ? `Sign it in again as ${labelledAs}, the account it is labelled with.` : 'Sign it in again as the account it is labelled with.'
+/** A duplicate's button says "Sign in again" (planning #565: one to three
+ *  words); what it does for a duplicate is its hover. */
 const DUPLICATE_ACTION = 'Sign in as its own account'
 
 /** nubbymong/aicc_planning#509: while a line counts down to a rate limit's
@@ -115,10 +114,9 @@ export function MetersPending() {
   return (
     <div className="flex flex-col" role="status" aria-busy="true" aria-label="Reading usage" data-testid="accounts-meters-pending">
       {[0, 1].map((i) => (
-        <div key={i} className={`grid ${WINDOW_COLS} gap-x-2.5 items-center h-5`} data-testid="accounts-meters-pending-row">
+        <div key={i} className={`grid ${WINDOW_COLS} gap-x-3 items-center h-7`} data-testid="accounts-meters-pending-row">
           <span className={`${shimmer} h-2.5`} style={{ width: 44 }} />
-          <span className={`${shimmer} h-2.5 w-2.5 rounded-full`} />
-          <span className={`${shimmer} h-2.5`} style={{ width: 60 }} />
+          <span className={`${shimmer} h-1 w-full rounded-full`} />
           <span />
         </div>
       ))}
@@ -145,10 +143,11 @@ export function PlanPill({ children, testId }: { children: React.ReactNode; test
 /** The words before the details bar's countdown: its row's label (Usage read)
  *  already says whose figures they are. */
 export const RATE_LIMITED_LEAD = 'Rate limited · next check in'
-/** The words before the page's countdown, in its Usage heading, where no
- *  label says whose check waits: the background check of idle accounts, not
- *  a session and not the usage itself (#517 UX review). */
-export const RATE_LIMITED_PAGE_LEAD = 'Background check rate limited · retries in'
+// The words before the page's countdown, under its contexts, and its
+// tooltip (2.1.3-beta.32, planning #565: a state, no sentence) are
+// RATE_LIMITED_PAGE_LEAD and RATE_LIMITED_PAGE_TITLE in words.ts (review F7):
+// whose check waits, the background check of idle accounts, not a session
+// and not the usage itself (#517 UX review), is the tooltip.
 
 /** #509: an idle account waiting out a rate limit says so, with the time left
  *  until the background check can read again, while it keeps its reading. A
@@ -250,7 +249,7 @@ export function creditsText(c: NonNullable<AccountUsage['credits']>): string {
  *   gives the day when it is known;
  * - otherwise no sign-in is stored.
  */
-export function signInWhy(row: AccountUsage, auth: ProfileAuthInfo | undefined, now: number, nameOf?: (profileId: string) => string | undefined): { reason: string; note: string; action: string } {
+export function signInWhy(row: AccountUsage, auth: ProfileAuthInfo | undefined, now: number, nameOf?: (profileId: string) => string | undefined): { reason: string; note: string; action: string; actionTitle?: string } {
   const problem: UsageSignInProblem | null = usageSignInProblem(row.signInProblem)
   if (row.detail === USAGE_DETAIL_DUPLICATE) {
     const ids = problem?.kind === 'duplicate' ? problem.profileIds : []
@@ -261,7 +260,8 @@ export function signInWhy(row: AccountUsage, auth: ProfileAuthInfo | undefined, 
     return {
       reason: `Signed in to the same account as ${who}`,
       note: duplicateNote(problem?.kind === 'duplicate' ? problem.account : null),
-      action: DUPLICATE_ACTION,
+      action: 'Sign in again',
+      actionTitle: DUPLICATE_ACTION,
     }
   }
   if (row.detail === USAGE_DETAIL_WRONG_ACCOUNT) {

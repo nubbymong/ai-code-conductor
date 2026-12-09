@@ -1,0 +1,363 @@
+import React, { useEffect, useRef } from 'react'
+import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
+import { MachineMark } from '../MachineMark'
+import type { DiagnosticsSnapshot, ServiceHealth } from '../../../shared/service-health'
+import {
+  HELPER_ACTION, SPARK_H, SPARK_W, bytesText, clockText, restartOf, serviceFigures, serviceReason, serviceState, sparkPaths, spanText,
+  type Figure, type HelperCardModel, type ItemState, type LogLine,
+} from './servicesModel'
+
+// 2.1.3-beta.32 (plan v3.3 lane L17 step L17.2, planning #552): the parts of
+// the Services overlay (ConductorServicesPanel.tsx), as the approved Services
+// v3 draws them. Words: a state is one word, an action one to three
+// (planning #565); a reason line is data and is marked `data-reason`.
+
+/** A state: a dot and its word, in its colour. */
+export function StatePill({ state, testId }: { state: ItemState; testId?: string }) {
+  return (
+    <span className="svc-st" data-tone={state.tone} role="img" aria-label={state.word} title={state.word} data-testid={testId}>
+      <span className="svc-dot" />
+      {state.word}
+    </span>
+  )
+}
+
+/** An item's dots: its menu. */
+export function DotsButton({ label, expanded, onOpen, testId }: { label: string; expanded: boolean; onOpen: (button: HTMLElement) => void; testId?: string }) {
+  return (
+    <button
+      type="button"
+      className="svc-dots"
+      aria-haspopup="menu"
+      aria-expanded={expanded}
+      aria-label={label}
+      title={label}
+      data-testid={testId}
+      onClick={(e) => { e.stopPropagation(); onOpen(e.currentTarget) }}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="1.6" fill="currentColor" /><circle cx="12" cy="12" r="1.6" fill="currentColor" /><circle cx="19" cy="12" r="1.6" fill="currentColor" /></svg>
+    </button>
+  )
+}
+
+export interface MenuItemSpec {
+  label: string
+  run?: () => void
+  /** Set for an item that cannot be used now: why, in a few words. */
+  why?: string | null
+}
+
+/** An item's menu, drawn beside the panel, over it, while it is open
+ *  (mounted only then, so it holds the panes aside only then). */
+export function ItemMenu({ label, items, x, y, alignRight, onClose }: { label: string; items: MenuItemSpec[]; x: number; y: number; alignRight: boolean; onClose: () => void }) {
+  useMenuOccludesNativePanes()
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const first = ref.current?.querySelector<HTMLButtonElement>('.svc-mi:not([aria-disabled="true"])')
+    first?.focus()
+  }, [])
+  const move = (by: number) => {
+    const all = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('.svc-mi') ?? [])
+    if (all.length === 0) return
+    const at = all.indexOf(document.activeElement as HTMLButtonElement)
+    all[(at + by + all.length) % all.length]?.focus()
+  }
+  return (
+    <div
+      ref={ref}
+      className="svc-menu"
+      role="menu"
+      aria-label={label}
+      data-testid="services-menu"
+      data-services-menu
+      style={{ left: x, top: y, transform: alignRight ? 'translateX(-100%)' : undefined }}
+      onMouseDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose() }
+        else if (e.key === 'ArrowDown') { e.preventDefault(); move(1) }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1) }
+      }}
+    >
+      {items.map((it) => (
+        <React.Fragment key={it.label}>
+          <button
+            type="button"
+            role="menuitem"
+            className="svc-mi"
+            aria-disabled={it.why ? 'true' : undefined}
+            onClick={() => {
+              if (it.why) return
+              onClose()
+              it.run?.()
+            }}
+          >
+            {it.label}
+          </button>
+          {it.why ? <div className="svc-mi-why">{it.why}</div> : null}
+        </React.Fragment>
+      ))}
+    </div>
+  )
+}
+
+/** A label and its figure, as a counter. */
+export function FigureCell({ f }: { f: Figure }) {
+  return (
+    <span className="svc-kv-i" title={f.title}>
+      <span className="svc-k">{f.k}</span>
+      <span className="svc-v" data-hot={f.hot ? '' : undefined}>{f.v}</span>
+    </span>
+  )
+}
+
+/** Was the click on one of the item's own buttons (its dots, its action)? */
+function onAButton(e: React.SyntheticEvent): boolean {
+  const t = e.target as HTMLElement
+  const b = t.closest?.('button')
+  return !!b && b !== e.currentTarget && (e.currentTarget as HTMLElement).contains(b)
+}
+
+interface ItemProps {
+  open: boolean
+  advanced: boolean
+  menuOpen: boolean
+  onToggle: () => void
+  onMenu: (at: { x: number; y: number } | HTMLElement) => void
+}
+
+function itemHandlers(p: ItemProps) {
+  return {
+    onClick: (e: React.MouseEvent) => { if (!onAButton(e)) p.onToggle() },
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return
+      e.preventDefault()
+      p.onToggle()
+    },
+    onContextMenu: (e: React.MouseEvent) => { e.preventDefault(); p.onMenu({ x: e.clientX, y: e.clientY }) },
+  }
+}
+
+/** A service: its name, where it listens, its state and its menu; why it is
+ *  down with the one action that fixes it; its counters while it is open. */
+export function ServiceRow({ s, now, onRestart, ...p }: ItemProps & { s: ServiceHealth; now: number; onRestart: () => void }) {
+  const state = serviceState(s)
+  const restart = restartOf(s)
+  const reason = serviceReason(s)
+  const figures = serviceFigures(s, now)
+  const unfolded = p.open || p.advanced
+  const why = state.tone === 'needs' && (reason !== null || restart.enabled)
+  return (
+    <div
+      className="svc-row"
+      role="button"
+      tabIndex={0}
+      aria-expanded={figures.length > 0 ? unfolded : undefined}
+      aria-current={p.open ? 'true' : undefined}
+      data-service-id={s.id}
+      data-tone={state.tone}
+      data-menu-open={p.menuOpen ? '' : undefined}
+      {...itemHandlers(p)}
+    >
+      <div className="svc-line">
+        <span className="svc-name">{s.label}</span>
+        <span className="svc-port svc-meta" title={s.port ? `Port ${s.port}` : undefined}>{s.port ? `:${s.port}` : ''}</span>
+        <StatePill state={state} testId={`services-state-${s.id}`} />
+        <DotsButton label={`${s.label} actions`} expanded={p.menuOpen} onOpen={(b) => p.onMenu(b)} />
+      </div>
+      <div className="svc-fold" data-open={why ? 'true' : 'false'} data-fold="why">
+        <div>
+          <div className="svc-why">
+            <span className="svc-why-t svc-meta" data-reason title={reason ?? undefined}>{reason ?? ''}</span>
+            {restart.enabled && <button type="button" className="svc-act" onClick={onRestart} tabIndex={why ? 0 : -1}>Restart</button>}
+          </div>
+        </div>
+      </div>
+      {figures.length > 0 && (
+        <div className="svc-fold" data-open={unfolded ? 'true' : 'false'} data-fold="more">
+          <div>
+            <div className="svc-kv" data-counters>{figures.map((f) => <FigureCell key={f.k} f={f} />)}</div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Half an hour of one figure. */
+export function Spark({ series, label, values }: { series: 'cpu' | 'mem'; label: string; values: ReadonlyArray<number | null> }) {
+  const { line, area } = sparkPaths(values)
+  return (
+    <span className="svc-spark" data-series={series}>
+      <span className="svc-k">{label}</span>
+      <svg viewBox={`0 0 ${SPARK_W} ${SPARK_H}`} preserveAspectRatio="none" aria-hidden="true" focusable="false" data-testid={`services-spark-${series}`}>
+        <path className="sp-area" d={area} />
+        <path className="sp-line" d={line} />
+      </svg>
+    </span>
+  )
+}
+
+/** The figures of a card's line, each its own part as drawn, with a
+ *  separator between them that is not seen (so its text and a screen reader
+ *  read "2 sessions, 0.3% CPU, 76 MB", never "2 sessions0.3% CPU76 MB"). */
+function statParts(c: HelperCardModel): React.ReactNode[] {
+  const r = c.report
+  const parts: React.ReactNode[] = [<span key="s" data-part="sessions"><b>{c.sessions}</b> {c.sessions === 1 ? 'session' : 'sessions'}</span>]
+  if (r) {
+    if (r.cpu !== null) parts.push(<span key="c" data-part="cpu"><b>{r.cpu}</b> CPU</span>)
+    if (r.mem !== null) parts.push(<span key="m" data-part="mem"><b>{r.mem}</b></span>)
+    // Holders with no report beside those that gave one: the figures are not theirs.
+    if (c.unreported > 0) parts.push(<span key="u" data-part="unreported" data-no-report><b>{c.unreported}</b> no report</span>)
+  } else if (c.running) {
+    parts.push(<span key="n" data-part="no-report" data-no-report>No report</span>)
+  }
+  if (c.remote && c.reachable && c.state.tone === 'ok') parts.push(<span key="r" data-part="reachable" className="svc-seen">reachable</span>)
+  return parts.flatMap((part, i) => (i === 0 ? [part] : [<span key={`sep${i}`} className="svc-sep">, </span>, part]))
+}
+
+/** A machine's session helper: its mark, its name, its state and menu, its
+ *  system line, then its sessions, CPU and memory (or why it needs you, with
+ *  the one action); open, its half hour, its uptime, errors and the age of
+ *  its report, and when it started. */
+export function HelperCard({ c, busy, onAct, ...p }: ItemProps & { c: HelperCardModel; busy: boolean; onAct: () => void }) {
+  const unfolded = p.open || p.advanced
+  const r = c.report
+  const needs = c.state.tone === 'needs'
+  return (
+    <div
+      className="svc-card"
+      role="button"
+      tabIndex={0}
+      aria-expanded={unfolded}
+      aria-current={p.open ? 'true' : undefined}
+      data-helper={c.key}
+      data-tone={c.state.tone}
+      data-menu-open={p.menuOpen ? '' : undefined}
+      data-testid={`services-helper-${c.remote ? 'machine' : 'local'}`}
+      {...itemHandlers(p)}
+    >
+      <span className="svc-mark" aria-hidden="true"><MachineMark kind={c.kind} dim={c.dim} /></span>
+      <div className="svc-c">
+        <div className="svc-top">
+          <span className="svc-name" title={c.name}>{c.name}</span>
+          <StatePill state={c.state} />
+          <DotsButton label={`${c.name} actions`} expanded={p.menuOpen} onOpen={(b) => p.onMenu(b)} />
+        </div>
+        <span className="svc-sub svc-meta" data-system>{c.system}</span>
+        <div className="svc-foot">
+          <div className="svc-stats svc-meta" data-stats>{statParts(c)}</div>
+          <div className="svc-why">
+            <span className="svc-why-t svc-meta" data-reason title={c.reason ?? undefined}>{c.reason ?? ''}</span>
+            {c.action && <button type="button" className="svc-act" data-action={c.action} onClick={onAct} disabled={busy} tabIndex={needs ? 0 : -1}>{HELPER_ACTION[c.action].label}</button>}
+          </div>
+        </div>
+        <div className="svc-fold" data-open={unfolded ? 'true' : 'false'} data-fold="more">
+          <div>
+            <div className="svc-more">
+              {r ? (
+                <>
+                  <div className="svc-sparks" title="The last 30 minutes" data-history>
+                    <Spark series="cpu" label="CPU" values={r.history.cpu} />
+                    <Spark series="mem" label="Memory" values={r.history.mem} />
+                  </div>
+                  <div className="svc-kv">
+                    <FigureCell f={{ k: 'Up', v: r.up ?? '-', title: 'Uptime' }} />
+                    <FigureCell f={{ k: 'Errors', v: String(r.errors), title: 'Errors since the last report', hot: r.errors > 0 }} />
+                    <FigureCell f={{ k: 'Report', v: r.age ?? '-', title: 'Since the last report' }} />
+                  </div>
+                  {r.started && <span className="svc-since svc-meta" data-started>Started {r.started}</span>}
+                </>
+              ) : (
+                <span className="svc-since svc-meta" data-no-report>No report</span>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** Advanced's second column: PTY integrity, the Watchdog's list and the
+ *  event log (for the open item alone while one is open). */
+export function AdvancedColumn({ snap, lines, scope, sessionName }: { snap: DiagnosticsSnapshot | null; lines: LogLine[]; scope: { key: string; name: string } | null; sessionName: (id: string) => string }) {
+  const pty = snap?.pty
+  const dog = snap?.watchdog
+  const shown = (scope ? lines.filter((l) => l.item === scope.key) : lines).slice(0, 200)
+  return (
+    <div className="svc-b" data-testid="services-advanced">
+      {pty && (
+        <section className="svc-sec" aria-label="PTY integrity">
+          <div className="svc-label"><span className="svc-label-t">PTY integrity</span></div>
+          <div className="svc-tray">
+            <div className="svc-kv">
+              <FigureCell f={{ k: 'Sessions', v: String(pty.totals.activeSessions), title: 'Active sessions' }} />
+              <FigureCell f={{ k: 'In', v: bytesText(pty.totals.bytesFromPty), title: 'Bytes read from the shells' }} />
+              <FigureCell f={{ k: 'Resizes', v: String(pty.totals.resizes), title: 'Terminal size changes' }} />
+              <FigureCell f={{ k: 'Desyncs', v: String(pty.totals.desyncs), title: 'Times the app and a shell disagreed on the width', hot: pty.totals.desyncs > 0 }} />
+            </div>
+            {pty.sessions.length > 0 ? (
+              <div className="svc-tbl svc-tbl--pty" role="table" aria-label="PTY integrity by session">
+                <div className="svc-tr svc-th" role="row"><span className="svc-td-n">Session</span><span title="Bytes in">In</span><span title="Bytes unaccounted">Gap</span><span title="Columns: app / shell">Cols</span><span title="Width desyncs">Dsy</span></div>
+                {pty.sessions.map((s) => {
+                  const cols = `${s.appliedCols ?? '-'}/${s.rendererCols ?? '-'}`
+                  const off = s.appliedCols != null && s.rendererCols != null && s.appliedCols !== s.rendererCols
+                  return (
+                    <div className="svc-tr" role="row" key={s.sessionId} data-session={s.sessionId}>
+                      <span className="svc-td-n" title={sessionName(s.sessionId)}>{sessionName(s.sessionId)}</span>
+                      <span>{bytesText(s.bytesFromPty)}</span>
+                      <span data-quiet={s.byteGap === 0 ? '' : undefined} data-hot={s.byteGap !== 0 ? '' : undefined}>{s.byteGap}</span>
+                      <span data-hot={off ? '' : undefined}>{cols}</span>
+                      <span data-quiet={s.widthDesyncCount === 0 ? '' : undefined} data-hot={s.widthDesyncCount > 0 ? '' : undefined}>{s.widthDesyncCount}</span>
+                    </div>
+                  )
+                })}
+              </div>
+            ) : <div className="svc-none svc-meta">No sessions</div>}
+          </div>
+        </section>
+      )}
+      {dog && (
+        <section className="svc-sec" aria-label="Session Watchdog">
+          <div className="svc-label"><span className="svc-label-t">Session Watchdog</span></div>
+          <div className="svc-tray">
+            <div className="svc-kv">
+              <FigureCell f={{ k: 'Watched', v: String(dog.activeSessions), title: 'Sessions watched' }} />
+              <FigureCell f={{ k: 'Waiting', v: String(dog.waitingSessions), title: 'Sessions waiting out a retry' }} />
+              <FigureCell f={{ k: 'Silent', v: String(dog.silentSessions), title: 'Sessions with no output' }} />
+              <FigureCell f={{ k: 'Tick', v: `${Math.round(dog.throttle.tickMs / 1000)}s`, title: 'How often it looks' }} />
+            </div>
+            {dog.sessions.length > 0 ? (
+              <div className="svc-tbl svc-tbl--dog" role="table" aria-label="Watchdog by session">
+                <div className="svc-tr svc-th" role="row"><span className="svc-td-n">Session</span><span>Status</span><span>Idle</span></div>
+                {dog.sessions.map((s) => {
+                  const word = s.gaveUp ? 'gave up' : s.silent ? 'silent' : (s.status || 'watching')
+                  return (
+                    <div className="svc-tr" role="row" key={s.sessionId} data-session={s.sessionId}>
+                      <span className="svc-td-n" title={sessionName(s.sessionId)}>{sessionName(s.sessionId)}</span>
+                      <span data-quiet={!s.gaveUp && !s.silent ? '' : undefined} data-hot={s.gaveUp ? '' : undefined}>{word}</span>
+                      <span>{spanText(s.idleMs / 1000)}</span>
+                    </div>
+                  )
+                })}
+              </div>
+            ) : <div className="svc-none svc-meta">No sessions</div>}
+          </div>
+        </section>
+      )}
+      <section className="svc-sec svc-sec--log" aria-label="Event log">
+        <div className="svc-label"><span className="svc-label-t">Event log</span><span className="svc-label-n" data-log-scope>{scope ? scope.name : ''}</span></div>
+        <div className="svc-tray" role="log" data-testid="services-log">
+          {shown.length === 0 ? <div className="svc-none svc-meta">No entries</div> : shown.map((l, i) => (
+            <div className="svc-ev" data-level={l.level} data-item={l.item} key={`${l.ts}-${i}`}>
+              <div className="svc-ev-r">
+                <span className="svc-ev-t">{clockText(l.ts)}</span>
+                <span className="svc-ev-m" data-reason><span className="svc-ev-c">{l.code} </span>{l.message}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  )
+}

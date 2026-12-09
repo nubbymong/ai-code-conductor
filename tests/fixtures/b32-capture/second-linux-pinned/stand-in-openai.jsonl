@@ -1,0 +1,8 @@
+{"t":1796737273427,"event":"request","id":1,"path":"/v1/responses","model":"b32-capture","effort":null,"stream":true,"tools":9,"kind":"f15","step":0,"reply":"text","toolNames":["exec_command","write_stdin","request_user_input","view_image","multi_agent_v1","get_goal","create_goal","update_goal","web_search"],"bodyKeys":["model","instructions","input","tools","tool_choice","parallel_tool_calls","reasoning","store","stream","include","prompt_cache_key","client_metadata"]}
+{"t":1796737273430,"event":"reply-done","id":1,"kind":"f15","step":0,"reply":"text"}
+{"t":1796737273459,"event":"request","id":2,"path":"/v1/responses","model":"b32-capture","effort":null,"stream":true,"tools":0,"kind":null,"step":null,"reply":"ok"}
+{"t":1796737273459,"event":"reply-done","id":2,"kind":null,"step":null,"reply":"ok"}
+{"t":1796737278350,"event":"request","id":3,"path":"/v1/responses","model":"b32-capture","effort":null,"stream":true,"tools":9,"kind":"f15","step":0,"reply":"text","toolNames":["exec_command","write_stdin","request_user_input","view_image","multi_agent_v1","get_goal","create_goal","update_goal","web_search"]}
+{"t":1796737278350,"event":"reply-done","id":3,"kind":"f15","step":0,"reply":"text"}
+{"t":1796737278390,"event":"request","id":4,"path":"/v1/responses","model":"b32-capture","effort":null,"stream":true,"tools":0,"kind":null,"step":null,"reply":"ok"}
+{"t":1796737278390,"event":"reply-done","id":4,"kind":null,"step":null,"reply":"ok"}

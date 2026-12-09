@@ -186,13 +186,18 @@ export const IPC = {
   SCREENSHOT_CAPTURE_RECTANGLE: 'screenshot:captureRectangle',
   SCREENSHOT_CAPTURE_WINDOW: 'screenshot:captureWindow',
   SCREENSHOT_LIST_WINDOWS: 'screenshot:listWindows',
-  SCREENSHOT_CLEANUP: 'screenshot:cleanup',
   // Snap's own overlay (src/main/snap/overlay.ts), its page only: the page asks
   // for its display's picture once (invoke), then answers once (send). Spelled
   // out again in src/preload/snap-overlay.ts, a sandboxed preload that may not
   // load this file (tests/unit/main/snap-overlay.test.ts holds the two equal).
   SNAP_OVERLAY_READY: 'snapOverlay:ready',
   SNAP_OVERLAY_ANSWER: 'snapOverlay:answer',
+  // 2.1.3-beta.32 (plan D17, D18, lane L0; planning #554): the pictures folder the app kept before this
+  // beta, for the one Settings line: its count, size and oldest date, and Clear. Shapes in
+  // shared/pictures.ts; served in ipc/screenshot-handlers.ts (lane L2), which also removed the
+  // renderer's start-up clean-up channel: the sweep runs in main (pictures-sweep.ts).
+  PICTURES_SUMMARY: 'pictures:summary', // -> PicturesSummaryAnswer
+  PICTURES_CLEAR: 'pictures:clear',     // -> PicturesClearResult
 
   // Session persistence
   SESSION_SAVE: 'session:save',
@@ -252,6 +257,9 @@ export const IPC = {
   SERVICE_HEALTH_GET: 'serviceHealth:get',
   SERVICE_HEALTH_UPDATE: 'serviceHealth:update',
   SERVICE_RESTART: 'serviceHealth:restart',
+  // 2.1.3-beta.32 (lane L17 step L17.2, planning #552): the helpers' reports
+  // for the Services overlay; true while it is open -> HelperHealthSnapshot.
+  HELPER_HEALTH_GET: 'serviceHealth:helpers',
 
   // Machines page (2.1.3-beta.6): This computer's session helper and the
   // terminals it holds. All four are renderer -> main invokes; the page reads
@@ -284,12 +292,24 @@ export const IPC = {
   MACHINES_REMOTE_ACCOUNT_SIGN_OUT: 'machines:remote:accountSignOut',   // (req: HostSignOutRequest) -> HostSignOutResult
   MACHINES_REMOTE_ACCOUNTS_CHANGED: 'machines:remote:accountsChanged',  // main -> renderer: HostMachineAccounts
   REMOTE_ACCOUNT_NOTICE: 'remote:accountNotice',                        // main -> renderer: HostAccountNotice
+  // 2.1.3-beta.32 (lane L15; planning #566): a tab's session helper update, one channel (not suffixed).
+  REMOTE_HELPER_UPDATE: 'remote:helperUpdate',                          // main -> renderer: HelperUpdateNotice (shared/helper-update.ts)
   // Round 2 (R1): Adopt, the user's own choice to make folders that read as another computer's this computer's again.
   MACHINES_REMOTE_ACCOUNTS_ADOPT: 'machines:remote:accountsAdopt',      // (req: HostAdoptRequest) -> HostAdoptResult
   // 2.1.3-beta.26 (planning #487): a key passphrase or a password the user types for the session helper's
   // ssh (shapes in shared/remote-sign-in.ts): main asks, and the renderer answers each question once.
   REMOTE_SIGN_IN_ASK: 'machines:remote:signInAsk', // main -> renderer: RemoteSignInAsk
   REMOTE_SIGN_IN_ANSWER: 'machines:remote:signInAnswer', // (a: RemoteSignInAnswer) -> boolean (it answered an open question)
+  // 2.1.3-beta.32 (plan v3.2 lane L0; planning #551, #535): Add a machine by the machine itself (Connect, a
+  // read-only look, then Add on the question's token as today), rename in place, and This computer's tools
+  // reading by a call of its own (D55). Shapes in shared/remote-machines.ts and shared/machines.ts; the
+  // handlers come with lane L5.
+  MACHINES_REMOTE_CONNECT: 'machines:remote:connect', // (req: RemoteConnectRequest) -> RemoteConnectAnswer; nothing is written there
+  MACHINES_REMOTE_RENAME: 'machines:remote:rename',   // (did: string, name: string) -> RemoteActionResult; '' returns to the host's own name
+  MACHINES_TOOLS: 'machines:tools',                   // (refresh: boolean) -> ThisComputerToolsAnswer; from memory under 60 s unless refresh
+  // 2.1.3-beta.32 step L5.5 (the approved mockup's Add panel; planning #551): Browse for a key file. The
+  // system's file picker; the answer is a path, never the file (the app never opens or reads it).
+  MACHINES_REMOTE_PICK_KEY_FILE: 'machines:remote:pickKeyFile', // () -> string | null
 
   // CLI
   CLI_CHECK: 'cli:check',
@@ -453,6 +473,11 @@ export const IPC = {
   ACCOUNT_WEB_CANCEL: 'accountWeb:cancel',
   ACCOUNT_WEB_SIGN_OUT: 'accountWeb:signOut',
   ACCOUNT_WEB_OPEN_ARTIFACTS: 'accountWeb:openArtifacts',
+  /** A link a sign-in tab's terminal shows (plan 2.1.3-beta.32, L9.3): the
+   *  CLI's sign-in address opens in the account's own window, on its own
+   *  partition; any other link in the system browser. https only
+   *  (main/account-web/sign-in-link.ts). */
+  ACCOUNT_WEB_OPEN_SIGN_IN_LINK: 'accountWeb:openSignInLink',
   ACCOUNT_WEB_SET_AUTH_METHOD: 'accountWeb:setAuthMethod',
   ACCOUNT_WEB_SET_AUTH_BROWSER: 'accountWeb:setAuthBrowser',
   ACCOUNT_WEB_SET_SIGN_IN_MODE: 'accountWeb:setSignInMode',

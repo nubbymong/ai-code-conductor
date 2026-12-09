@@ -1010,8 +1010,10 @@ fn the_inbox_limits_match_the_constants() {
     let part = doc.get("inbox").expect("inbox");
     assert_eq!(text(part, "cap"), inbox::CAP);
     assert_eq!(serve::INBOX_CAP, inbox::CAP);
-    // A holder offers it last, on every system.
-    assert_eq!(serve::HOLDER_CAPS.last().copied(), Some(inbox::CAP));
+    // A holder offers it on every system, last until `health` came after it
+    // (helper 0.3.0, the holder's own report).
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 2], inbox::CAP);
+    assert_eq!(serve::HOLDER_CAPS.last().copied(), Some(serve::HEALTH_CAP));
     assert_eq!(strings(part, "ack"), vec!["core", "local", inbox::CAP]);
     assert_eq!(strings(part, "hook_ack"), hook::INBOX_ACK_CAPS.to_vec());
     let l = part.get("limits").expect("limits");

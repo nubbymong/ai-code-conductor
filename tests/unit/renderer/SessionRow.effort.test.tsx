@@ -52,19 +52,19 @@ afterEach(() => {
 })
 
 describe('SessionRow effort indicator', () => {
-  it('shows the EffortPill when the session has a LIVE effort level', () => {
+  it('shows the effort when the session has a LIVE effort level', () => {
     act(() => { root.render(createElement(SessionRow, { session: makeSession({ effortLevel: 'xhigh', effortLive: true }), ...baseProps })) })
     const pill = container.querySelector('[data-testid="effort-pill"]') as HTMLElement
     expect(pill).not.toBeNull()
     expect(pill.textContent).toBe('xhigh')
   })
 
-  it('omits the EffortPill when there is no effort level', () => {
+  it('omits the effort when there is no effort level', () => {
     act(() => { root.render(createElement(SessionRow, { session: makeSession(), ...baseProps })) })
     expect(container.querySelector('[data-testid="effort-pill"]')).toBeNull()
   })
 
-  it('graceful-fail: omits the EffortPill when effortLevel is set but no live tick has arrived', () => {
+  it('graceful-fail: omits the effort when effortLevel is set but no live tick has arrived', () => {
     // A spawn-time / persisted guess sets effortLevel but NOT effortLive -- the
     // card must stay calm (no pill) until a statusline/hooks tick confirms it.
     act(() => { root.render(createElement(SessionRow, { session: makeSession({ effortLevel: 'xhigh' }), ...baseProps })) })
@@ -79,33 +79,34 @@ describe('SessionRow effort indicator', () => {
 })
 
 describe('SessionRow fast-mode bolt', () => {
-  it('shows the FastBolt when session.fastMode is true (live)', () => {
+  it('shows the fast bolt when session.fastMode is true (live)', () => {
     act(() => { root.render(createElement(SessionRow, { session: makeSession({ fastMode: true }), ...baseProps })) })
     expect(container.querySelector('[data-testid="fast-bolt"]')).not.toBeNull()
   })
 
-  it('omits the FastBolt when fastMode is false', () => {
+  it('omits the fast bolt when fastMode is false', () => {
     act(() => { root.render(createElement(SessionRow, { session: makeSession({ fastMode: false }), ...baseProps })) })
     expect(container.querySelector('[data-testid="fast-bolt"]')).toBeNull()
   })
 
-  it('omits the FastBolt when fastMode is unset (no live tick yet)', () => {
+  it('omits the fast bolt when fastMode is unset (no live tick yet)', () => {
     act(() => { root.render(createElement(SessionRow, { session: makeSession(), ...baseProps })) })
     expect(container.querySelector('[data-testid="fast-bolt"]')).toBeNull()
   })
 })
 
 describe('SessionRow context meter', () => {
-  it('hides the context meter and % for a terminal-only (shell) session, keeping the model · mode meta', () => {
+  it('hides the context meter and % for a terminal-only (shell) session; its harness pill is its logo alone', () => {
     // The statusline bridge can leak a stale/foreign context % onto a shell
     // session; until proper integration we do not show context for shells.
     act(() => { root.render(createElement(SessionRow, { session: makeSession({ shellOnly: true, model: 'opus', contextPercent: 98 }), ...baseProps })) })
-    const line2 = container.querySelector('[data-testid="card-line2"]') as HTMLElement
-    expect(line2).not.toBeNull()
-    // Meter hidden card-wide for shells (it lives on its own bottom row now).
+    expect(container.querySelector('[data-testid="card-line2"]')).toBeNull()
     expect(container.querySelector('.meter-fill')).toBeNull()
-    expect(line2.textContent).not.toContain('98%')
-    expect(line2.textContent).toContain('opus · shell')
+    expect(container.textContent).not.toContain('98%')
+    const pill = container.querySelector('[data-testid="harness-pill"]') as HTMLElement
+    expect(pill.getAttribute('data-harness')).toBe('shell')
+    expect(pill.hasAttribute('data-bare')).toBe(true)
+    expect(pill.querySelector('[data-testid="harness-model"]')).toBeNull()
   })
 
   it('still shows the context meter and % for a normal (non-shell) session', () => {
@@ -142,24 +143,23 @@ describe('SessionRow session-type badge (canvas review 2026-08-19)', () => {
     expect(container.querySelectorAll('[data-testid^="type-badge-"]').length).toBe(1)
   })
 
-  it('puts the type badge in the RIGHT cluster, not after the name', () => {
+  it('puts the type mark in the harness pill at the bottom right, not after the name', () => {
     const c = renderRow({})
     const badge = c.querySelector('[data-testid="type-badge-claude"]')!
-    // The name column is the `.nm` span; the badge must not be inside it.
-    expect(badge.closest('.nm')).toBeNull()
-    // And it sits in the same cluster as the status pill / effort pill.
-    const cluster = badge.parentElement!
-    expect(cluster.className).toContain('justify-self-end')
+    expect(badge.closest('.cd-nm')).toBeNull()
+    expect(badge.closest('[data-testid="harness-pill"]')).not.toBeNull()
+    expect(badge.closest('.cd-model')).not.toBeNull()
   })
 
-  it('keeps SSH and tmux as separate badges, placed before the type badge', () => {
+  it('keeps SSH and tmux as separate marks, in the state pill at the top right', () => {
     const c = renderRow({ sessionType: 'ssh', sshTmuxPersistent: true } as Partial<Session>)
     const tmux = c.querySelector('[data-testid="ssh-persistent-badge"]')!
-    const type = c.querySelector('[data-testid="type-badge-claude"]')!
     expect(tmux).not.toBeNull()
-    // Same parent, transport first: reads "SSH · Claude" left to right.
-    expect(tmux.parentElement).toBe(type.parentElement)
-    expect(tmux.compareDocumentPosition(type) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // Where it runs is the state pill's first part, before the state.
+    const pill = tmux.closest('[data-testid="card-state-pill"]') as HTMLElement
+    expect(pill.firstElementChild).toBe(tmux)
+    expect(pill.getAttribute('data-conn')).toBe('tmux')
+    expect(tmux.textContent).toBe('SSH')
     // Plain SSH likewise.
     const c2 = renderRow({ sessionType: 'ssh' })
     expect(c2.querySelector('[data-testid="ssh-badge"]')).not.toBeNull()

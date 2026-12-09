@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 /**
- * Active-session context-bar sweep (owner call, 2026-08-27) — the inverse of
- * the sleep moon. The rules this file holds shut:
+ * Active session (owner call, 2026-08-27) — the inverse of the sleep moon: the
+ * working pill. Since #555 (plan 2.1.3-beta.32 D12) a still state: the pill
+ * holds, and the context bar's sweep is gone. The rules this file holds shut:
  *  - SOURCE is raw pty:data in the renderer: a chunk stamps the session; it is
  *    active while the last chunk is within ACTIVE_WINDOW_MS; the store only
  *    re-renders when the active SET changes, never per chunk.
  *  - Subscriptions reconcile against the live session list (new subscribed,
  *    gone unsubscribed + stamp cleared); setup is idempotent.
  *  - In SessionRow: Claude sessions only, and ATTENTION and SLEEP both suppress
- *    the sweep (precedence ATTENTION > ACTIVE > SLEEP > idle).
+ *    the pill (precedence ATTENTION > ACTIVE > SLEEP > idle).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createElement } from 'react'
@@ -188,11 +189,14 @@ describe('SessionRow — the sweep, precedence and Claude-only gate', () => {
   const render = (session: Session, props: any = {}) =>
     act(() => { root.render(createElement(SessionRow, { session, ...baseProps, ...props })) })
 
-  it('a moving Claude session gets the sweep AND the working pill', () => {
+  // #555 (plan 2.1.3-beta.32 D12): working is a still state. The pill shows
+  // and holds; the context bar no longer sweeps, so the fill carries no mark
+  // for it (motion-census.test.ts holds the stylesheet).
+  it('a moving Claude session gets the working pill, and the bar no sweep', () => {
     useActiveStore.setState({ activeIds: new Set(['s1']) })
     render(makeSession())
-    expect(fill()?.className).toContain('meter-active')
-    expect(fill()?.getAttribute('data-active')).toBe('true')
+    expect(fill()?.className).not.toContain('meter-active')
+    expect(fill()?.hasAttribute('data-active')).toBe(false)
     expect(wbadge()).not.toBeNull()
   })
 
@@ -218,13 +222,13 @@ describe('SessionRow — the sweep, precedence and Claude-only gate', () => {
     expect(container.querySelector('[data-testid="moon-badge"]')).not.toBeNull()
   })
 
-  // P3.10 (row 46): a Codex session gets the sweep and the pill as Claude's
-  // does (fed from its PTY output, the same source); a shell never does.
-  it('agent sessions: a codex session gets the sweep and the pill, which names Codex', () => {
+  // P3.10 (row 46): a Codex session gets the pill as Claude's does (fed from
+  // its PTY output, the same source); a shell never does. No sweep (#555).
+  it('agent sessions: a codex session gets the pill, which names Codex, and no sweep', () => {
     useActiveStore.setState({ activeIds: new Set(['s1']) })
     render(makeSession({ provider: 'codex' }))
     expect(fill()).not.toBeNull()
-    expect(fill()?.className).toContain('meter-active')
+    expect(fill()?.className).not.toContain('meter-active')
     expect(wbadge()).not.toBeNull()
     expect(wbadge()?.getAttribute('title')).toMatch(/^Codex is working/)
   })

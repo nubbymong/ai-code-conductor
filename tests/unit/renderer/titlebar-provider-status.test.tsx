@@ -122,3 +122,56 @@ describe('title-bar provider status pills', () => {
     expect(pill.title).toBe('Codex: Major Outage')
   })
 })
+
+// planning #567 (the approved sidebar mockup v7's title bar): each
+// provider's status is one cap, its logo in the harness colour and then its
+// parts, each a dot and a word; a part that is not well is tinted in its tone
+// and says how.
+describe('title-bar caps (planning #567)', () => {
+  const cap = (id: string) => container.querySelector(`[data-testid="status-group-${id}"]`) as HTMLElement
+
+  it('Claude Code\'s cap: its logo, then Code and Claude.ai, each a dot and its word', async () => {
+    await render(payload())
+    const c = cap('claude')
+    expect(c.className).toBe('cap')
+    const [logo, ...parts] = [...c.children] as HTMLElement[]
+    expect(logo.className).toBe('cap-logo')
+    expect(logo.getAttribute('data-harness')).toBe('claude')
+    expect(logo.getAttribute('aria-label')).toBe('Claude Code')
+    expect(logo.querySelector('svg')).not.toBeNull()
+    expect(parts.map((p) => p.className)).toEqual(['cap-part', 'cap-part'])
+    expect(parts.map((p) => p.textContent)).toEqual(['Code', 'Claude.ai'])
+    expect(parts.every((p) => !p.hasAttribute('data-tone') && p.querySelector('.cap-dot'))).toBe(true)
+  })
+
+  it('the Codex cap: its logo, and its CLI part says "CLI" (the logo says whose)', async () => {
+    settings = { claudeEnabled: false, codexEnabled: true }
+    await render(payload({ claude: false, codex: true }))
+    const c = cap('codex')
+    const logo = c.querySelector('.cap-logo') as HTMLElement
+    expect(logo.getAttribute('data-harness')).toBe('codex')
+    expect(logo.getAttribute('aria-label')).toBe('Codex')
+    const part = container.querySelector('[data-testid="status-pill-Codex"]') as HTMLElement
+    expect(part.textContent).toBe('CLI')
+    expect(part.title).toBe('Codex: Operational')
+  })
+
+  it('a part that is not well is tinted in its tone and says how; the others stay as they are', async () => {
+    await render(payload({ claudeStatus: 'degraded_performance' }))
+    const code = container.querySelector('[data-testid="status-pill-Code"]') as HTMLElement
+    expect(code.getAttribute('data-tone')).toBe('warn')
+    expect(code.querySelector('.cap-word')?.textContent).toBe('Degraded')
+    const ai = container.querySelector('[data-testid="status-pill-Claude.ai"]') as HTMLElement
+    expect(ai.hasAttribute('data-tone')).toBe(false)
+    expect(ai.querySelector('.cap-word')).toBeNull()
+  })
+
+  it('each tone is its status: a partial outage, and an outage on a part of its own', async () => {
+    settings = { claudeEnabled: false, codexEnabled: true }
+    await render(payload({ claude: false, codex: true, codexStatus: 'partial_outage', codexApiStatus: 'major_outage' }))
+    expect((container.querySelector('[data-testid="status-pill-Codex"]') as HTMLElement).getAttribute('data-tone')).toBe('partial')
+    const api = container.querySelector('[data-testid="status-pill-Codex API"]') as HTMLElement
+    expect(api.getAttribute('data-tone')).toBe('down')
+    expect(api.textContent).toBe('APIOutage')
+  })
+})

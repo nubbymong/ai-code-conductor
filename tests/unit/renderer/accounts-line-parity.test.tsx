@@ -37,7 +37,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { AccountsPage, resetAccountsPageMemory } from '../../../src/renderer/components/accounts/AccountsPage'
 import type { AccountsPageActions, ActionResult } from '../../../src/renderer/components/accounts/model'
-import { CODEX_WEB_SIGNING_IN, webSignInPhaseText, AUTH_BROWSER_NOTE, LEGACY_PANE_NOTE, WEB_SIGN_IN_WAITS } from '../../../src/renderer/components/accounts/SignInLayers'
+import { CODEX_WEB_SIGNING_IN, webSignInPhaseText, webSignInPhaseTitle, LEGACY_PANE_NOTE, WEB_SIGN_IN_WAITS } from '../../../src/renderer/components/accounts/SignInLayers'
 import { shortDate } from '../../../src/renderer/components/accounts/ledger'
 import { noBreakHyphens } from '../../../src/renderer/components/settings/accounts/accounts-ui'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
@@ -153,7 +153,9 @@ describe('a refusal names the tabs holding the account', () => {
     const row = rowOf(profileKey('stud10'))
     await click(one('accounts-bar-active', row))
     expect(setActive).toHaveBeenCalledWith(pk('stud10'), false)
-    expect(one('accounts-row-message-text', row)!.textContent).toBe('Studio can’t be made inactive while these use it:')
+    // Review F3: the state's few words, the sentence its hover.
+    expect(one('accounts-row-message-text', row)!.textContent).toBe('In use by')
+    expect(one('accounts-row-message-text', row)!.title).toBe('Studio can’t be made inactive while these use it')
     expect(all('accounts-go-to-s-1', row).map((b) => b.textContent)).toEqual(['Go to landing-page'])
     expect(one('accounts-row-message-more', row)!.textContent).toBe('and 2 more')
     expect(one('accounts-row-message', row)!.getAttribute('role')).toBe('alert')
@@ -167,10 +169,16 @@ describe('a refusal names the tabs holding the account', () => {
     const row = rowOf(registryKey(1))
     await pickMenu(row, 'archive')
     expect(remove).toHaveBeenCalledWith(rk(1))
-    expect(one('accounts-row-message-text', row)!.textContent).toBe('Build can’t be archived while these use it:')
+    expect(one('accounts-row-message-text', row)!.textContent).toBe('In use by')
+    expect(one('accounts-row-message-text', row)!.title).toBe('Build can’t be archived while these use it')
     expect(one('accounts-go-to-s-9', row)!.textContent).toBe('Go to release-check')
     expect(one('accounts-row-message-more', row)).toBeNull()
-    expect(one('accounts-row-message-detail', row)!.textContent).toBe(noBreakHyphens('Its sign-in tab is still open.'))
+    // Main's own words: data (D57), one cut line, whole in its hover.
+    const detail = one('accounts-row-message-detail', row)!
+    expect(detail.textContent).toBe(noBreakHyphens('Its sign-in tab is still open.'))
+    expect(detail.hasAttribute('data-reason')).toBe(true)
+    expect(detail.title).toBe('Its sign-in tab is still open.')
+    expect(detail.className).toContain('truncate')
   })
 
   it('any other refusal is its own words, with no Go to', async () => {
@@ -189,17 +197,22 @@ describe('why an account cannot run code reviews', () => {
       ...s,
       accounts: { ...s.accounts!, accounts: s.accounts!.accounts.map((a) => (a.legacyId === pid('w0rk') ? { ...a, reviewRefusal: { reason: 'platform', message: 'Reviews need a separate home.' } } : a)) },
     })
+    // Review F3 (second round): the state in the Feature Guide's three
+    // words; why is its hover.
     await draw({ ...refuse(ownerSeed()), platform: 'darwin' })
-    expect(one('accounts-reviews', rowOf(profileKey('w0rk')))!.textContent).toBe('Can’t run Claude reviews on macOS.')
+    expect(one('accounts-reviews', rowOf(profileKey('w0rk')))!.textContent).toBe('Cannot run reviews')
+    expect(one('accounts-reviews', rowOf(profileKey('w0rk')))!.title).toBe('Can’t run Claude reviews on macOS.')
     await draw(refuse(ownerSeed()))
-    expect(one('accounts-reviews', rowOf(profileKey('w0rk')))!.textContent).toBe('Reviews need a separate home.')
+    expect(one('accounts-reviews', rowOf(profileKey('w0rk')))!.textContent).toBe('Cannot run reviews')
+    expect(one('accounts-reviews', rowOf(profileKey('w0rk')))!.title).toBe('Reviews need a separate home.')
   })
 
   it('a Claude Code account the app could not ask: says so; an account that can review has no Reviews row', async () => {
     const s = ownerSeed()
     const accounts = s.accounts!.accounts.map((a) => (a.legacyId === pid('w0rk') ? { ...a, reviewRefusal: { reason: 'unknown', message: 'x' } } : a))
     await draw({ ...s, accounts: { ...s.accounts!, accounts } })
-    expect(one('accounts-reviews', rowOf(profileKey('w0rk')))!.textContent).toBe('Can’t check whether this account can run reviews right now.')
+    expect(one('accounts-reviews', rowOf(profileKey('w0rk')))!.textContent).toBe('Cannot run reviews')
+    expect(one('accounts-reviews', rowOf(profileKey('w0rk')))!.title).toBe('Can’t check whether this account can run reviews right now.')
     await draw({ ...ownerSeed(), initialOpen: profileKey('stud10') })
     expect(one('accounts-reviews-row', rowOf(profileKey('stud10')))).toBeNull()
   })
@@ -208,12 +221,14 @@ describe('why an account cannot run code reviews', () => {
     await draw(withRegistry(ownerSeed(), 1, { external: true, unverified: true, authMethod: 'external', identityAssurance: 'realm-only' }))
     const row = rowOf(registryKey(1))
     expect(one('accounts-roles', row)!.textContent).toContain('Confirm each launch')
-    expect(one('accounts-reviews', row)!.textContent).toBe(noBreakHyphens("Cannot run reviews: you confirm each launch on this computer's own sign-in, and a review has no one to confirm it."))
+    expect(one('accounts-reviews', row)!.textContent).toBe('Cannot run reviews')
+    expect(one('accounts-reviews', row)!.title).toBe("Cannot run reviews: you confirm each launch on this computer's own sign-in, and a review has no one to confirm it.")
   })
 
   it('an unverified Codex sign-in says it the same way', async () => {
     await draw(withRegistry(ownerSeed(), 1, { unverified: true, identityAssurance: 'realm-only' }))
-    expect(one('accounts-reviews', rowOf(registryKey(1)))!.textContent).toBe(noBreakHyphens('Cannot run reviews: you confirm each launch on an unverified sign-in, and a review has no one to confirm it.'))
+    expect(one('accounts-reviews', rowOf(registryKey(1)))!.textContent).toBe('Cannot run reviews')
+    expect(one('accounts-reviews', rowOf(registryKey(1)))!.title).toBe('Cannot run reviews: you confirm each launch on an unverified sign-in, and a review has no one to confirm it.')
   })
 })
 
@@ -282,7 +297,14 @@ describe('a name or colour changed in two places', () => {
     const conflict = { identityId: acct.identityId, field: 'friendlyName' as const, providerId: 'claude' as const, legacyId: pid('w0rk'), registryValue: 'Work', legacyValue: 'Day job', detectedAt: NOW }
     const actions = await draw({ ...s, accounts: { ...s.accounts!, conflicts: [conflict] } })
     const banner = one(`identity-conflict-${acct.identityId}-friendlyName`)!
-    expect(banner.textContent).toContain('An account’s name was changed both here and in Claude Code. This app has “Work”; Claude Code has “Day job”.')
+    // Review F3 (second round): the state in two words, this app's value
+    // then the provider's as data, the sentence the hover.
+    const state = one(`identity-conflict-${acct.identityId}-friendlyName-state`)!
+    expect(state.textContent).toBe('Name differs“Work”·“Day job”')
+    expect(one(`identity-conflict-${acct.identityId}-friendlyName-registry`)!.textContent).toBe('“Work”')
+    expect(one(`identity-conflict-${acct.identityId}-friendlyName-legacy`)!.textContent).toBe('“Day job”')
+    expect(state.title).toBe('An account’s name was changed both here and in Claude Code. This app has “Work”; Claude Code has “Day job”.')
+    expect(banner.textContent).not.toContain('was changed')
     expect(banner.getAttribute('role')).toBe('status')
     await click(one(`identity-conflict-${acct.identityId}-friendlyName-keep-legacy`))
     expect(actions.resolveConflict).toHaveBeenCalledWith(conflict, 'legacy')
@@ -294,9 +316,18 @@ describe('a name or colour changed in two places', () => {
     const conflict = { identityId: acct.identityId, field: 'colourKey' as const, providerId: 'claude' as const, legacyId: pid('w0rk'), registryValue: 'mauve', legacyValue: 'rose', detectedAt: NOW }
     const resolveConflict = vi.fn(async (): Promise<ActionResult> => ({ ok: false, message: 'The account list changed; try again.' }))
     await draw({ ...s, accounts: { ...s.accounts!, conflicts: [conflict] } }, fakeActions({ resolveConflict }))
+    const state = one(`identity-conflict-${acct.identityId}-colourKey-state`)!
+    expect(state.textContent).toBe('Colour differs·')
+    expect(one(`identity-conflict-${acct.identityId}-colourKey-registry`)!.querySelector('[aria-label="mauve"]')).not.toBeNull()
+    expect(one(`identity-conflict-${acct.identityId}-colourKey-legacy`)!.querySelector('[aria-label="rose"]')).not.toBeNull()
+    expect(state.title).toBe('An account’s colour was changed both here and in Claude Code. This app has mauve; Claude Code has rose.')
     await click(one(`identity-conflict-${acct.identityId}-colourKey-keep-registry`))
     expect(resolveConflict).toHaveBeenCalledWith(conflict, 'registry')
-    expect(one(`identity-conflict-${acct.identityId}-colourKey-error`)!.textContent).toBe('The account list changed; try again.')
+    // Main's own words: data (D57), whole in its hover.
+    const error = one(`identity-conflict-${acct.identityId}-colourKey-error`)!
+    expect(error.textContent).toBe('The account list changed; try again.')
+    expect(error.hasAttribute('data-reason')).toBe(true)
+    expect(error.title).toBe('The account list changed; try again.')
   })
 })
 
@@ -326,13 +357,21 @@ describe('a web sign-in in flight', () => {
     const s = ownerSeed()
     const actions = await draw({ ...s, profiles: { ...s.profiles, webSignIn: { profileId: pid('w0rk'), phase: 'awaiting-user', notice: 'No session is open, so the sign-in window is used.' } } })
     const row = rowOf(profileKey('w0rk'))
-    expect(one('accounts-web-signing-in', row)!.textContent).toBe(webSignInPhaseText('awaiting-user'))
-    expect(one('accounts-web-notice', row)!.textContent).toBe('No session is open, so the sign-in window is used.')
+    const doing = one('accounts-web-signing-in', row)!
+    expect(doing.textContent).toBe(webSignInPhaseText('awaiting-user'))
+    expect(doing.textContent).toBe('Signing in')
+    expect(doing.title).toBe('Finish signing in, in the sign-in window that just opened')
+    // Main's notice: data (D57), one cut line, whole in its hover.
+    const notice = one('accounts-web-notice', row)!
+    expect(notice.textContent).toBe('No session is open, so the sign-in window is used.')
+    expect(notice.hasAttribute('data-reason')).toBe(true)
+    expect(notice.title).toBe('No session is open, so the sign-in window is used.')
     expect(one('accounts-web-sign-in', row)).toBeNull()
     await click(one('accounts-web-cancel', row))
     expect(actions.webCancel).toHaveBeenCalledWith(pk('w0rk'))
-    expect(webSignInPhaseText('harvesting')).toBe('Signed in. Collecting the session…')
-    expect(webSignInPhaseText('launching')).toBe('Opening the sign-in window…')
+    // Review F3: a state's few words, each phase's sentence its hover.
+    expect([webSignInPhaseText('harvesting'), webSignInPhaseTitle('harvesting')]).toEqual(['Collecting session', 'Signed in. Collecting the session'])
+    expect([webSignInPhaseText('launching'), webSignInPhaseTitle('launching')]).toEqual(['Opening window', 'Opening the sign-in window'])
   })
 
   it('chatgpt.com: the same, for the Codex account signing in', async () => {
@@ -340,6 +379,8 @@ describe('a web sign-in in flight', () => {
     const actions = await draw({ ...s, registry: { ...s.registry, webSigningIn: rid(1) } })
     const row = rowOf(registryKey(1))
     expect(one('accounts-web-signing-in', row)!.textContent).toBe(CODEX_WEB_SIGNING_IN)
+    expect(CODEX_WEB_SIGNING_IN).toBe('Signing in')
+    expect(one('accounts-web-signing-in', row)!.title).toBe('Finish the sign-in in its window. It closes by itself once you are signed in.')
     await click(one('accounts-web-cancel', row))
     expect(actions.webCancel).toHaveBeenCalledWith(rk(1))
   })
@@ -406,10 +447,22 @@ describe('the SSO browser, beside the flow', () => {
     const row = rowOf(profileKey('w0rk'))
     await click(one('accounts-auth-method-change', row))
     expect(detectBrowsers).toHaveBeenCalledWith(pid('w0rk'))
-    expect(one('accounts-auth-browser-note', row)!.textContent).toBe(AUTH_BROWSER_NOTE.edge)
+    // The words and their hover, as literals: the hover is the sentence the three words stand for (review F5, round F2n).
+    expect(one('accounts-auth-browser-note', row)!.textContent).toBe('No extension needed')
+    expect(one('accounts-auth-browser-note', row)!.title).toBe('Handles SSO without an extension')
     await choose(one('accounts-auth-browser-select', row) as HTMLSelectElement, 'chrome')
     expect(actions.setAuthBrowser).toHaveBeenCalledWith(pid('w0rk'), 'chrome')
     expect(one('accounts-auth-picker', row)).toBeNull()
+  })
+
+  it('the browser that needs an extension says so in three words, and its hover says whose (review F5, round F2n)', async () => {
+    const s = ownerSeed()
+    const detectBrowsers = vi.fn(async () => ['edge', 'chrome'] as const)
+    await draw({ ...s, profiles: { ...s.profiles, cliAuthMethod: { ...s.profiles.cliAuthMethod, [pid('w0rk')]: 'sso' }, authBrowser: { [pid('w0rk')]: 'chrome' } } }, fakeActions({ detectBrowsers }))
+    const row = rowOf(profileKey('w0rk'))
+    await click(one('accounts-auth-method-change', row))
+    expect(one('accounts-auth-browser-note', row)!.textContent).toBe('Needs SSO extension')
+    expect(one('accounts-auth-browser-note', row)!.title).toBe('Needs your policy’s SSO extension')
   })
 
   it('one browser, or a flow that is not SSO: no browser choice', async () => {
@@ -441,12 +494,15 @@ describe('the SSO browser, beside the flow', () => {
 
 describe("a Codex account's sign-in, as its Settings row said it", () => {
   it("Check sign-in shows main's answer on the line", async () => {
-    const checkSignIn = vi.fn(async (): Promise<ActionResult> => ({ ok: true, note: 'Checked just now: signed in.' }))
+    // The answer as the page's action gives it (accounts-row-actions.test.tsx):
+    // a state in a few words, the store's sentence its hover.
+    const checkSignIn = vi.fn(async (): Promise<ActionResult> => ({ ok: true, note: 'Checked: signed in', title: 'Checked just now: signed in.' }))
     await draw(withRegistry(ownerSeed(), 1, {}), fakeActions({ checkSignIn }))
     const row = rowOf(registryKey(1))
     await click(one('accounts-check-sign-in', row))
     expect(checkSignIn).toHaveBeenCalledWith(rk(1))
-    expect(one('accounts-row-message-text', row)!.textContent).toBe('Checked just now: signed in.')
+    expect(one('accounts-row-message-text', row)!.textContent).toBe('Checked: signed in')
+    expect(one('accounts-row-message-text', row)!.title).toBe('Checked just now: signed in.')
     expect(one('accounts-row-message', row)!.getAttribute('role')).toBe('status')
   })
 
@@ -458,21 +514,38 @@ describe("a Codex account's sign-in, as its Settings row said it", () => {
   it("this computer's own sign-in, signed out: how to sign it in again, and that it is being retired, with Add account", async () => {
     const actions = await draw(withRegistry(ownerSeed(), 1, { external: true, unverified: true, authMethod: 'external', identityAssurance: 'realm-only', lastKnownAuthState: 'signed-out' }))
     const row = rowOf(registryKey(1))
-    expect(one('accounts-external-hint', row)!.textContent).toBe(noBreakHyphens('Run codex login in a terminal, then Check sign-in.'))
-    expect(one('accounts-external-retiring', row)!.textContent).toBe(noBreakHyphens('This sign-in is being retired: add a Codex account, make it the default, then make this one inactive and archive it.'))
+    // Review F3 (second round): a state in a word or two; the store's
+    // sentence, which says what to do, is its hover.
+    expect(one('accounts-external-hint', row)!.textContent).toBe('Sign in via CLI')
+    expect(one('accounts-external-hint', row)!.title).toBe('Run codex login in a terminal, then Check sign-in.')
+    expect(one('accounts-external-retiring', row)!.textContent).toBe('Being retired')
+    expect(one('accounts-external-retiring', row)!.title).toBe('This sign-in is being retired: add a Codex account, make it the default, then make this one inactive and archive it.')
     await click(one('accounts-external-retiring-add', row))
     expect(actions.addAccount).toHaveBeenCalledWith('codex')
   })
 
   it('an old sign-in left behind says why and what removes it', async () => {
     await draw(withRegistry(ownerSeed(), 1, { oldSignInLeft: 'failed' }))
-    expect(one('accounts-old-sign-in', rowOf(registryKey(1)))!.textContent).toBe(noBreakHyphens('Removing it did not finish. Check sign-in tries again.'))
+    const row = rowOf(registryKey(1))
+    expect(one('accounts-old-sign-in', row)!.textContent).toBe(noBreakHyphens('Old sign-in left'))
+    expect(one('accounts-old-sign-in', row)!.title).toBe('Removing it did not finish. Check sign-in tries again.')
+    // The bar's Sign-in line: the state, the store's words its hover.
+    expect(one('accounts-bar-signin-text', row)!.textContent).toBe('Needs attention')
+    expect(one('accounts-bar-signin-text', row)!.title).toBe('Needs attention: the old sign-in was not removed')
   })
 
   it('a blocked account offers This is still my account in place of Check sign-in', async () => {
     const actions = await draw(withRegistry(ownerSeed(), 1, { operationalState: 'blocked' }))
     const row = rowOf(registryKey(1))
     expect(one('accounts-check-sign-in', row)).toBeNull()
+    // Review F3: its few words; the sentence the app's other words name it
+    // by is its hover.
+    expect(one('accounts-reconcile', row)!.textContent).toBe('Still my account')
+    expect(one('accounts-reconcile', row)!.title).toBe('This is still my account')
+    // Review F3 (second round): the bar's Sign-in line says the state; the
+    // store's sentence is its hover.
+    expect(one('accounts-bar-signin-text', row)!.textContent).toBe('Needs attention')
+    expect(one('accounts-bar-signin-text', row)!.title).toBe('Needs attention: signed in a different way than before')
     await click(one('accounts-reconcile', row))
     expect(actions.reconcileSignIn).toHaveBeenCalledWith(rk(1))
   })
@@ -488,7 +561,9 @@ describe("this computer's own sign-in asks before it is signed out or archived",
     const labels = [...document.body.querySelectorAll('[data-testid^="accounts-bar-menu-"]')].map((e) => e.textContent)
     expect(labels.at(-1)).toBe('Sign Codex out on this computer...')
     await click(inBody('accounts-bar-menu-sign-out'))
-    expect(inBody('external-ack-text')!.textContent).toBe('This sign-in is shared with other apps on this computer, including the Codex CLI itself. Signing out here signs them out too.')
+    // Review F3: one line; the whole reason is its hover.
+    expect(inBody('external-ack-text')!.textContent).toBe('Signs out other apps')
+    expect(inBody('external-ack-text')!.title).toBe('This sign-in is shared with other apps on this computer, including the Codex CLI itself. Signing out here signs them out too.')
     await click(inBody('external-ack-cancel'))
     expect(actions.signOut).not.toHaveBeenCalled()
     await pickMenu(row, 'sign-out')
@@ -499,7 +574,8 @@ describe("this computer's own sign-in asks before it is signed out or archived",
   it('Archive says plainly that it is final, then archives with the yes', async () => {
     const actions = await draw(withRegistry(ownerSeed(), 1, { ...external, lifecycle: 'inactive' }))
     await pickMenu(rowOf(registryKey(1)), 'archive')
-    expect(inBody('external-ack-text')!.textContent).toContain('Archiving is final: this account cannot be restored')
+    expect(inBody('external-ack-text')!.textContent).toBe('Cannot be restored')
+    expect(inBody('external-ack-text')!.title).toContain('Archiving is final: this account cannot be restored')
     await click(inBody('external-ack-confirm'))
     expect(actions.remove).toHaveBeenCalledWith(rk(1), true)
   })
@@ -527,7 +603,10 @@ describe('the name, colour and links of a line’s account', () => {
     await click(one('accounts-edit-identity', row))
     const editor = inBody(`accounts-identity-${registryKey(1)}`)
     expect(editor).not.toBeNull()
-    expect(editor!.textContent).toContain('Name, colour and group show on every linked account.')
+    // No explanatory sentence is drawn (planning #565); it is the hover of the button and of the editor's heading (review F8, round F2n).
+    expect(editor!.textContent).not.toContain('show on every linked account')
+    expect(one('accounts-edit-identity', row)!.title).toBe('Name, colour and group show on every linked account.')
+    expect(inBody(`accounts-identity-${registryKey(1)}-heading`)!.title).toBe('Name, colour and group show on every linked account.')
     expect((inBody(`accounts-identity-${registryKey(1)}-name`) as HTMLInputElement).value).toBe('Build')
     await click(one('accounts-edit-identity', row))
     expect(inBody(`accounts-identity-${registryKey(1)}`)).toBeNull()
@@ -601,7 +680,7 @@ describe('while the account list is not available, a Claude Code line edits its 
     expect(actions.rename).toHaveBeenCalled()
     await draw(unavailable(), fakeActions({ rename: vi.fn(async () => { throw new Error('gone') }) }))
     await editName(rowOf(profileKey('stud10')), profileKey('stud10'), 'Lab')
-    expect(one('accounts-row-message-text', rowOf(profileKey('stud10')))!.textContent).toContain('That did not work; try again.')
+    expect(one('accounts-row-message-text', rowOf(profileKey('stud10')))!.textContent).toBe('Did not work')
   })
 
   it('a profile whose setup did not finish (no email) is named, never coloured', async () => {
@@ -618,7 +697,9 @@ describe('the primary Claude Code account, and one with no name', () => {
   it('the primary says so, and offers neither Make inactive nor Remove; another account offers both', async () => {
     await draw({ ...ownerSeed(), initialOpen: profileKey('w0rk') })
     const primary = rowOf(profileKey('w0rk'))
-    expect(primary.textContent).toContain('Primary account, always active.')
+    // 2.1.3-beta.32 (the approved "Accounts page" mockup v1): the state, not a sentence.
+    expect(one('accounts-bar-active-state', primary)?.textContent).toBe('Always active')
+    expect(primary.textContent).not.toContain('Primary account, always active.')
     expect((one('accounts-bar-active', primary) as HTMLButtonElement).disabled).toBe(true)
     await click(one('accounts-bar-menu', primary))
     expect(inBody('accounts-bar-menu-remove')).toBeNull()
@@ -704,30 +785,32 @@ function hoverCut(el: HTMLElement) {
 }
 
 // F1, F14: an open line's web row says who the session is signed in as, and
-// since when, as AccountWebSession and the Codex row did.
+// since when, as AccountWebSession and the Codex row did. 2.1.3-beta.32 (the
+// approved "Accounts page" mockup v1): the row draws the email alone, and
+// who and since when is its tooltip.
 describe('who a web session is signed in as', () => {
-  it('claude.ai, signed in: "Signed in as <email> since <date>", in the row\'s own colour, on a line above its buttons', async () => {
+  it('claude.ai, signed in: the email, in the row\'s own colour, on a line above its buttons; "Signed in as <email> since <date>" its tooltip', async () => {
     await draw(ownerSeed())
     const email = one('accounts-web-email', rowOf(profileKey('w0rk')))!
-    expect(email.textContent).toBe(`Signed in as w***@example.com since ${shortDate(on(NOV, 15, 10, 4), NOW)}`)
-    // #517: a tooltip only while the line is cut (titleWhenCut): none at rest,
-    // the whole line when hovered while cut.
-    expect(email.getAttribute('title')).toBeNull()
-    hoverCut(email)
-    expect(email.getAttribute('title')).toBe(email.textContent)
+    expect(email.textContent).toBe('w***@example.com')
+    expect(email.getAttribute('title')).toBe(`Signed in as w***@example.com since ${shortDate(on(NOV, 15, 10, 4), NOW)}`)
     expect(email.className).toContain('basis-full')
+    expect(email.className).toContain('truncate')
     expect(email.style.color).toBe('')
   })
 
   it('chatgpt.com, signed in: the same, from its own record', async () => {
     await draw(withRegistry(ownerSeed(), 1, {}))
-    expect(one('accounts-web-email', rowOf(registryKey(1)))!.textContent).toBe(`Signed in as b***@example.com since ${shortDate(on(NOV, 10, 9, 0), NOW)}`)
+    const email = one('accounts-web-email', rowOf(registryKey(1)))!
+    expect(email.textContent).toBe('b***@example.com')
+    expect(email.title).toBe(`Signed in as b***@example.com since ${shortDate(on(NOV, 10, 9, 0), NOW)}`)
   })
 
   it('expired: who it was signed in as, quietly; never signed in: nothing', async () => {
     await draw({ ...ownerSeed(), initialOpen: profileKey('pers0nal') })
     const was = one('accounts-web-email', rowOf(profileKey('pers0nal')))!
-    expect(was.textContent).toBe('Was signed in as p***@example.com')
+    expect(was.textContent).toBe('p***@example.com')
+    expect(was.title).toBe('Was signed in as p***@example.com')
     expect(was.style.color).not.toBe('')
     await draw({ ...ownerSeed(), initialOpen: profileKey('res3arch') })
     expect(one('accounts-web-email', rowOf(profileKey('res3arch')))).toBeNull()
@@ -776,7 +859,11 @@ describe("an account's own pane choice from before #439", () => {
 
   it('is said under its claude.ai row while Settings has none', async () => {
     await draw(withMode(null))
-    expect(one('accounts-web-legacy-pane', rowOf(profileKey('w0rk')))!.textContent).toBe(noBreakHyphens(LEGACY_PANE_NOTE))
+    const note = one('accounts-web-legacy-pane', rowOf(profileKey('w0rk')))!
+    expect(note.textContent).toBe(noBreakHyphens(LEGACY_PANE_NOTE))
+    // Review F3: its few words; the sentence is its hover.
+    expect(note.textContent).toBe('Opens in pane')
+    expect(note.title).toBe('Opens in the in-app browser pane (a choice saved before; Settings, Accounts sets it for every account)')
   })
 
   it("not once Settings sets one, and not for an account that never chose it", async () => {
@@ -875,16 +962,16 @@ describe('the open part says it plainly', () => {
     expect(one('accounts-bar-running', rowOf(profileKey('w0rk')))!.textContent).toContain('Running')
   })
 
-  it("a refusal's words and its detail, and Other machines, keep \"sign-in\" whole", async () => {
+  it("a refusal's words and its detail keep \"sign-in\" whole; Other machines is the Machines count now", async () => {
     const remove = vi.fn(async (): Promise<ActionResult> => ({ ok: false, message: 'Its sign-in did not clear.' }))
     await draw(withRegistry(ownerSeed(), 1, { isProviderDefault: false, lifecycle: 'inactive' }), fakeActions({ remove }))
     const row = rowOf(registryKey(1))
     await pickMenu(row, 'archive')
     expect(one('accounts-row-message-text', row)!.textContent).toBe(noBreakHyphens('Its sign-in did not clear.'))
     expect(one('accounts-row-message-text', row)!.textContent).not.toContain('sign-in')
-    // Round 2, F5: Other machines holds its "sign-in" whole too.
-    const other = one('accounts-other-machines', row)!.textContent!
-    expect(other).toContain(noBreakHyphens('the sign-in stays'))
-    expect(other).not.toContain('the sign-in stays')
+    // Round 2, F5 held Other machines' sentence whole too; 2.1.3-beta.32 (the
+    // approved "Accounts page" mockup v1) made it the Machines row, a count.
+    expect(one('accounts-other-machines', row)).toBeNull()
+    expect(one('accounts-machines-count', row)).not.toBeNull()
   })
 })

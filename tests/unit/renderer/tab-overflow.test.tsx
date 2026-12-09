@@ -1,0 +1,235 @@
+// @vitest-environment jsdom
+/**
+ * planning #567 (2.1.3-beta.32, lane L16), review finding 1: the tab strip
+ * hides its scrollbar as mockup v7 does, so it must also have what v7 draws
+ * with it (.over, its overflow() and overRowHtml()): the strip fades at an
+ * end with more behind it, a plain wheel turns it, the open tab is always
+ * brought into view, and one button at its end counts the tabs out of sight,
+ * carries the worst of them (an alert, then needs you, then a retry) and
+ * lists them. Before this, with more tabs than fit, the ones past the edge
+ * could not be reached by a bar or a plain wheel, and one that needed the
+ * user gave no sign in the strip.
+ *
+ * jsdom lays nothing out, so the strip is laid out here: each tab 150px
+ * wide in a 400px strip.
+ */
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
+import React from 'react'
+import fs from 'node:fs'
+import path from 'node:path'
+import { createRoot, type Root } from 'react-dom/client'
+import { act } from 'react'
+
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+
+vi.mock('../../../src/renderer/components/TerminalView', () => ({ killSessionPty: vi.fn() }))
+vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
+vi.mock('../../../src/renderer/hooks/useTypography', () => ({ useRegionTypography: () => ({}) }))
+
+const { default: TabBar } = await import('../../../src/renderer/components/TabBar')
+const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
+import type { Session } from '../../../src/renderer/stores/sessionStore'
+
+const CSS = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8').replace(/\r\n/g, '\n')
+
+const TAB_W = 150
+const ROW_W = 400
+
+// ── A laid-out strip ────────────────────────────────────────────────────────
+const scrolled = new WeakMap<Element, number>()
+const saved: Record<string, PropertyDescriptor | undefined> = {}
+const isRow = (el: Element) => el.classList?.contains('tab-row')
+const isTab = (el: Element) => (el as HTMLElement).dataset?.tabKey !== undefined
+const indexOf = (el: Element) => Array.from(el.parentElement?.children ?? []).indexOf(el)
+
+beforeAll(() => {
+  for (const k of ['scrollWidth', 'clientWidth', 'scrollLeft', 'offsetLeft', 'offsetWidth']) saved[k] = Object.getOwnPropertyDescriptor(HTMLElement.prototype, k) ?? Object.getOwnPropertyDescriptor(Element.prototype, k)
+  saved.rect = Object.getOwnPropertyDescriptor(Element.prototype, 'getBoundingClientRect')
+  Object.defineProperty(HTMLElement.prototype, 'scrollWidth', { configurable: true, get() { return isRow(this) ? this.children.length * TAB_W : 0 } })
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get() { return isRow(this) ? ROW_W : 0 } })
+  Object.defineProperty(HTMLElement.prototype, 'scrollLeft', { configurable: true, get() { return scrolled.get(this) ?? 0 }, set(v: number) { scrolled.set(this, Math.max(0, Math.min(v, (this as HTMLElement).scrollWidth - (this as HTMLElement).clientWidth))) } })
+  Object.defineProperty(HTMLElement.prototype, 'offsetLeft', { configurable: true, get() { return isTab(this) ? indexOf(this) * TAB_W : 0 } })
+  Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get() { return isTab(this) ? TAB_W : 0 } })
+  Object.defineProperty(Element.prototype, 'getBoundingClientRect', {
+    configurable: true,
+    value(this: Element) {
+      if (isRow(this)) return { left: 0, right: ROW_W, top: 0, bottom: 38, width: ROW_W, height: 38, x: 0, y: 0, toJSON() {} }
+      if (isTab(this) && this.parentElement) {
+        const left = indexOf(this) * TAB_W - (scrolled.get(this.parentElement) ?? 0)
+        return { left, right: left + TAB_W, top: 7, bottom: 38, width: TAB_W, height: 31, x: left, y: 7, toJSON() {} }
+      }
+      return { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0, toJSON() {} }
+    },
+  })
+})
+afterAll(() => {
+  for (const k of ['scrollWidth', 'clientWidth', 'scrollLeft', 'offsetLeft', 'offsetWidth']) {
+    delete (HTMLElement.prototype as any)[k]
+    if (saved[k]) Object.defineProperty(HTMLElement.prototype, k, saved[k]!)
+  }
+  if (saved.rect) Object.defineProperty(Element.prototype, 'getBoundingClientRect', saved.rect)
+})
+
+function makeSession(id: string, over: Partial<Session> = {}): Session {
+  return { id, label: `Tab ${id}`, workingDirectory: '/x', model: 'opus', color: '#89b4fa', status: 'idle', createdAt: 0, sessionType: 'local', ...over } as Session
+}
+
+let container: HTMLDivElement
+let root: Root
+const onActivateSession = vi.fn()
+
+beforeEach(() => {
+  usePasteHintStore.setState({ hints: {}, notices: {}, held: {}, queued: {} })
+  onActivateSession.mockReset()
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+})
+afterEach(() => {
+  act(() => { root.unmount() })
+  container.remove()
+})
+
+const six = (over: Record<string, Partial<Session>> = {}) => ['s1', 's2', 's3', 's4', 's5', 's6'].map((id) => makeSession(id, over[id]))
+const render = (sessions: Session[], active = 's1') => {
+  useSessionStore.setState({ sessions, activeSessionId: active, renamingSessionId: null })
+  act(() => { root.render(<TabBar activeView="sessions" openPageTabs={[]} onActivateSession={onActivateSession} onActivatePage={() => {}} onClosePage={() => {}} />) })
+}
+const over = () => container.querySelector('[data-testid="tab-over"]') as HTMLButtonElement
+const row = () => container.querySelector('[data-testid="tab-row"]') as HTMLElement
+
+describe('the tabs that do not fit (mockup v7 .over; review finding 1)', () => {
+  it('counts the tabs out of sight at the strip\'s end, and fades the end with more behind it', () => {
+    render(six())
+    // 400px of strip shows two tabs of 150px; the third is cut by 50px, past the 10px slack.
+    expect(over().hasAttribute('data-off')).toBe(false)
+    expect(container.querySelector('[data-testid="tab-over-count"]')!.textContent).toBe('4')
+    expect(over().getAttribute('aria-label')).toBe('More tabs')
+    expect(row().hasAttribute('data-fade-right')).toBe(true)
+    expect(row().hasAttribute('data-fade-left')).toBe(false)
+  })
+
+  it('is gone, and out of the keys\' way, while every tab is in view', () => {
+    render(six().slice(0, 2))
+    expect(over().hasAttribute('data-off')).toBe(true)
+    expect(over().tabIndex).toBe(-1)
+    expect(row().hasAttribute('data-fade-right')).toBe(false)
+  })
+
+  it('a tab out of sight that needs the user: the count is amber and beats, and says so', () => {
+    render(six({ s5: { needsAttention: true } }))
+    expect(over().getAttribute('data-attention')).toBe('true')
+    expect(over().getAttribute('aria-label')).toBe('More tabs, needs you')
+    const n = container.querySelector('[data-testid="tab-over-count"]')!
+    expect(n.className.split(' ')).toContain('tab-toast-beat')
+    expect(n.querySelector('svg')).not.toBeNull()
+  })
+
+  it('an alert out of sight outranks needs you; needs you outranks a retry', () => {
+    render(six({ s4: { needsAttention: true }, s6: { status: 'error' } }))
+    expect(over().getAttribute('data-alert')).toBe('error')
+    expect(over().hasAttribute('data-attention')).toBe(false)
+    expect(over().getAttribute('aria-label')).toBe('More tabs, error')
+    render(six({ s4: { needsAttention: true }, s6: { watchdog: { status: 'waiting', waitUntil: null, gaveUp: false } as Session['watchdog'] } }))
+    expect(over().getAttribute('data-attention')).toBe('true')
+    expect(over().hasAttribute('data-alert')).toBe(false)
+  })
+
+  it('lists them, each with its tab\'s mark; a row opens its tab and the list closes', () => {
+    render(six({ s5: { needsAttention: true }, s6: { status: 'disconnected' } }))
+    act(() => { over().click() })
+    expect(over().getAttribute('aria-expanded')).toBe('true')
+    const items = Array.from(container.querySelectorAll('[data-testid="tab-over-item"]')) as HTMLElement[]
+    expect(items.map((i) => i.querySelector('.tab-over-nm')!.textContent)).toEqual(['Tab s3', 'Tab s4', 'Tab s5', 'Tab s6'])
+    expect(items[2].querySelector('[data-testid="tab-over-need"]')).not.toBeNull()
+    expect(items[3].querySelector('[data-testid="tab-over-alert"]')!.getAttribute('aria-label')).toBe('Disconnected')
+    expect(document.activeElement).toBe(items[0])
+    act(() => { items[2].click() })
+    expect(onActivateSession).toHaveBeenCalledWith('s5')
+    expect(container.querySelector('[data-testid="tab-over-menu"]')).toBeNull()
+  })
+
+  it('the list closes when Tab leaves it, and the keys go on from its button', () => {
+    render(six())
+    act(() => { over().click() })
+    const items = () => Array.from(container.querySelectorAll('[data-testid="tab-over-item"]')) as HTMLElement[]
+    expect(container.querySelector('[data-testid="tab-over-menu"]')).not.toBeNull()
+    act(() => { items()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true })) })
+    expect(container.querySelector('[data-testid="tab-over-menu"]')).toBeNull()
+    expect(over().getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(over())
+  })
+
+  it('the list closes when focus moves to something outside it, and stays while it moves inside or to its button', () => {
+    render(six())
+    const outside = document.createElement('button')
+    document.body.appendChild(outside)
+    const menu = () => container.querySelector('[data-testid="tab-over-menu"]')
+    const items = () => Array.from(container.querySelectorAll('[data-testid="tab-over-item"]')) as HTMLElement[]
+    act(() => { over().click() })
+    act(() => { items()[1].focus() })
+    expect(menu()).not.toBeNull()
+    act(() => { over().focus() })
+    expect(menu()).not.toBeNull()
+    // From its button, out to something else.
+    act(() => { outside.focus() })
+    expect(menu()).toBeNull()
+    // From inside the list, out to something else.
+    act(() => { over().click() })
+    act(() => { items()[0].focus() })
+    expect(menu()).not.toBeNull()
+    act(() => { outside.focus() })
+    expect(menu()).toBeNull()
+    outside.remove()
+  })
+
+  it('the open tab is always brought into view', () => {
+    render(six(), 's6')
+    // Its right edge (900px) less the strip (400px), 34px in from the edge
+    // (clear of the 28px fade) but never past the strip's end.
+    expect(row().scrollLeft).toBe(6 * TAB_W - ROW_W)
+    expect(row().hasAttribute('data-fade-left')).toBe(true)
+    expect(row().hasAttribute('data-fade-right')).toBe(false)
+    // The four before it are out of sight now (the fourth is cut by 50px).
+    expect(container.querySelector('[data-testid="tab-over-count"]')!.textContent).toBe('4')
+  })
+
+  it('a middle tab is brought in clear of the 28px edge fade, from either side', () => {
+    // The fade is 28px wide (the stylesheet test below), and the open tab's
+    // close button and alert mark sit at its outer end: a tab stopping short of
+    // 28px would have them under the mask (v7 reveal(): 34px).
+    const clear = (key: string) => {
+      const r = (container.querySelector(`[data-tab-key="${key}"]`) as HTMLElement).getBoundingClientRect()
+      expect(r.left).toBeGreaterThanOrEqual(28)
+      expect(r.right).toBeLessThanOrEqual(ROW_W - 28)
+    }
+    // From the start of the strip, forward to the third tab.
+    render(six(), 's3')
+    expect(row().scrollLeft).toBe(3 * TAB_W - ROW_W + 34)
+    clear('s3')
+    // From its end, back to the third tab.
+    render(six(), 's6')
+    expect(row().scrollLeft).toBe(6 * TAB_W - ROW_W)
+    render(six(), 's3')
+    expect(row().scrollLeft).toBe(2 * TAB_W - 34)
+    clear('s3')
+  })
+
+  it('a plain wheel turns the strip', () => {
+    render(six())
+    act(() => { row().dispatchEvent(new WheelEvent('wheel', { deltaY: 120, bubbles: true })) })
+    expect(row().scrollLeft).toBe(120)
+  })
+
+  it('the stylesheet: no bar, the fade at each end, the count\'s colours', () => {
+    const tabRow = /\n\.tab-row \{([^}]*)\}/.exec(CSS)![1]
+    expect(tabRow).toContain('scrollbar-width: none')
+    expect(tabRow).toContain('mask-image: linear-gradient(90deg, transparent, #000 var(--fl), #000 calc(100% - var(--fr)), transparent)')
+    expect(CSS).toContain('.tab-row[data-fade-left] { --fl: 28px; }')
+    expect(CSS).toContain('.tab-row[data-fade-right] { --fr: 28px; }')
+    expect(CSS).toContain('.tab-over[data-off] { opacity: 0; visibility: hidden; pointer-events: none;')
+    expect(CSS).toContain('.tab-over[data-attention="true"] .tab-over-n { color: var(--need-ink); background-color: var(--need-fill); }')
+    expect(CSS).toContain('.tab-over:is([data-alert="error"], [data-alert="gaveup"], [data-alert="disconnected"]) .tab-over-n { color: var(--surface-panel); background-color: var(--status-danger); }')
+  })
+})

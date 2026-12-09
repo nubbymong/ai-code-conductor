@@ -20,7 +20,11 @@
 //    then the key and the sentence on this computer, the request by file
 //    name elsewhere; a picture the clipboard did not take, nothing pasted.
 //    No path in any answer or door call, on Rectangle's and Window's
-//    sentences alike.
+//    sentences alike. Since 2.1.3-beta.32 (planning #554, plan L2.1, L2.2)
+//    the picture comes from memory: a Snap to a tab on this computer, or to
+//    a helper tab through its route, writes no file; one to a tab on the old
+//    SSH path writes the one fetch file it asks for (saveFetchPicture), and
+//    a fetch file that cannot be written pastes nothing.
 //  - Snap's token is taken for the press's own session (review round 1,
 //    R1-2).
 //  - The session's account config folder (its profile's `.claude` folder,
@@ -76,7 +80,6 @@ const FILE = 'C:\\Users\\me\\Pictures\\shot.png'
  * here too.
  */
 const SHOTS = join(parse(process.cwd()).root, 'res', 'screenshots')
-const SNAP_FILE = join(SHOTS, 'screenshot-2026-11-28-101500.jpg')
 /** A session's account config folder, in this OS's own shape, as main's profile folders are. */
 const ACCOUNT_DIR = join(parse(process.cwd()).root, 'acct', 'one', '.claude')
 /**
@@ -104,6 +107,10 @@ let door: Array<{ sessionId: string; key: string; sentence: string | null }>
 let doorAnswer: { outcome: string }
 let saves: number
 let saved: { path: string } | { error: 'no-image' | 'too-large' }
+/** The fetch files a Snap asked main to write (2.1.3-beta.32), and whether the write fails. */
+let fetchSaves: NativeImage[]
+let fetchThrows: boolean
+const FETCH_FILE = () => join(SHOTS, 'screenshot-1700000000000-abcd1234-temp.jpg')
 /** The OS the module reads (a spread copies values, so it is set through setPasteDeps). */
 const setPlatform = (p: NodeJS.Platform) => { paste.setPasteDeps({ platform: p }) }
 let keyCtx: Array<{ platform: NodeJS.Platform; accountDir: string | null }>
@@ -130,6 +137,8 @@ beforeEach(() => {
   rmSync(join(OWN_CONFIG, 'keybindings.json'), { force: true })
   snaps.clear()
   snapTakes = []
+  fetchSaves = []
+  fetchThrows = false
   // The Linux clipboard tool check reads this computer's PATH; it has its
   // own test (paste-linux-clipboard-tool.test.ts), so it is answered here.
   const spy = (rule: typeof CLAUDE_CLIPBOARD_PASTE) => ({ ...rule, clipboardToolMissing: () => false, key: (ctx: { platform: NodeJS.Platform; accountDir: string | null }) => { keyCtx.push(ctx); return rule.key(ctx) } })
@@ -147,6 +156,7 @@ beforeEach(() => {
     savePicture: async () => { saves++; return saved },
     door: async (sessionId, key, sentence) => { door.push({ sessionId, key, sentence }); return doorAnswer as never },
     takeSnap: (token: string, sessionId: string) => { snapTakes.push(sessionId); const k = snaps.get(token) ?? null; snaps.delete(token); return k },
+    saveFetchPicture: (pic: NativeImage) => { if (fetchThrows) throw new Error('ENOSPC'); fetchSaves.push(pic); return FETCH_FILE() },
   } as never)
 })
 
@@ -160,7 +170,7 @@ afterAll(() => {
 })
 
 /** Snap tokens main keeps (screenshot-capture's, faked): one-shot. */
-const snaps = new Map<string, { file: string; picture: NativeImage }>()
+const snaps = new Map<string, { picture: NativeImage }>()
 /** The session each token was taken for (R1-2: the token is bound to it). */
 let snapTakes: string[] = []
 const SNAP_TOKEN = '0123456789abcdef0123456789abcdef'
@@ -350,9 +360,11 @@ describe('a tab on the old SSH path (Q9), and a helper tab before phase 5\'s rou
     expect(await press('image', true)).toEqual({ outcome: 'sent' })
     expect(route.paste).toHaveBeenCalledWith('s1', { press: { sessionId: 's1', chord: 'image', focused: true } })
     const pic = picture()
-    await paste.pasteSnapPicture('s1', pic, SNAP_FILE, SNAP_RECTANGLE_SENTENCE)
+    await paste.pasteSnapPicture('s1', pic, SNAP_RECTANGLE_SENTENCE)
     expect(route.paste).toHaveBeenLastCalledWith('s1', { snap: { picture: pic, sentence: SNAP_RECTANGLE_SENTENCE } })
     expect(saves).toBe(0)
+    // 2.1.3-beta.32 (L2.1): a Snap to a helper tab writes no file.
+    expect(fetchSaves).toEqual([])
   })
 })
 
@@ -362,27 +374,39 @@ describe('Snap\'s picture (2.1.5)', () => {
       door = []
       written = []
       const pic = picture()
-      const r = await paste.pasteSnapPicture('s1', pic, SNAP_FILE, sentence)
+      const r = await paste.pasteSnapPicture('s1', pic, sentence)
       expect(r).toEqual({ outcome: 'sent' })
       expect(written).toEqual([pic])
+      // 2.1.3-beta.32 (L2.1): a Snap to a tab on this computer writes no file.
+      expect(fetchSaves).toEqual([])
       expect(door).toEqual([{ sessionId: 's1', key: ESC_V, sentence }])
       expect(JSON.stringify({ r, door })).not.toContain('screenshot-2026')
     }
   })
 
-  it('a tab on the old SSH path or a helper tab: the picture still onto this computer\'s clipboard (Q1), and the request by file name', async () => {
+  it('a tab on the old SSH path or a helper tab with no route: the picture still onto this computer\'s clipboard (Q1), one fetch file written, and the request by its name', async () => {
     for (const w of ['ssh', 'helper'] as const) {
       where = w
       written = []
-      expect(await paste.pasteSnapPicture('s1', picture(), SNAP_FILE, SNAP_RECTANGLE_SENTENCE), w).toEqual({ outcome: 'fetch', filename: 'screenshot-2026-11-28-101500.jpg' })
+      fetchSaves = []
+      const pic = picture()
+      expect(await paste.pasteSnapPicture('s1', pic, SNAP_RECTANGLE_SENTENCE), w).toEqual({ outcome: 'fetch', filename: 'screenshot-1700000000000-abcd1234-temp.jpg' })
       expect(written, w).toHaveLength(1)
+      expect(fetchSaves, w).toEqual([pic])
     }
+    expect(door).toEqual([])
+  })
+
+  it('a fetch file that cannot be written: nothing to paste, and no request', async () => {
+    where = 'ssh'
+    fetchThrows = true
+    expect(await paste.pasteSnapPicture('s1', picture(), SNAP_RECTANGLE_SENTENCE)).toMatchObject({ outcome: 'not-pasted', reason: 'no-picture' })
     expect(door).toEqual([])
   })
 
   it('a picture this computer\'s clipboard did not take: nothing pasted, and the hint says it was not written', async () => {
     writeResult = 'failed'
-    expect(await paste.pasteSnapPicture('s1', picture(), SNAP_FILE, SNAP_RECTANGLE_SENTENCE)).toEqual({ outcome: 'not-pasted', reason: 'not-written', note: PASTE_NOTES['not-written'] })
+    expect(await paste.pasteSnapPicture('s1', picture(), SNAP_RECTANGLE_SENTENCE)).toEqual({ outcome: 'not-pasted', reason: 'not-written', note: PASTE_NOTES['not-written'] })
     expect(door).toEqual([])
   })
 })
@@ -390,7 +414,7 @@ describe('Snap\'s picture (2.1.5)', () => {
 describe('Snap\'s press on the paste channel, by the token its capture answered (2.1.5)', () => {
   it('the token\'s picture onto the clipboard, then the key and the item\'s own sentence; the token is one-shot', async () => {
     const pic = picture()
-    snaps.set(SNAP_TOKEN, { file: SNAP_FILE, picture: pic })
+    snaps.set(SNAP_TOKEN, { picture: pic })
     const r = await paste.pasteImageKey({ sessionId: 's1', chord: 'snap', focused: false, snap: { token: SNAP_TOKEN, item: 'window' } })
     expect(r).toEqual({ outcome: 'sent' })
     expect(written).toEqual([pic])
@@ -402,7 +426,7 @@ describe('Snap\'s press on the paste channel, by the token its capture answered 
   })
 
   it('Rectangle\'s sentence for a rectangle; an unknown token pastes nothing', async () => {
-    snaps.set(SNAP_TOKEN, { file: SNAP_FILE, picture: picture() })
+    snaps.set(SNAP_TOKEN, { picture: picture() })
     await paste.pasteImageKey({ sessionId: 's1', chord: 'snap', focused: false, snap: { token: SNAP_TOKEN, item: 'rectangle' } })
     expect(door[0].sentence).toBe(SNAP_RECTANGLE_SENTENCE)
     expect(await paste.pasteImageKey({ sessionId: 's1', chord: 'snap', focused: false, snap: { token: 'f'.repeat(32), item: 'rectangle' } })).toMatchObject({ reason: 'no-picture' })
@@ -410,7 +434,7 @@ describe('Snap\'s press on the paste channel, by the token its capture answered 
   })
 
   it('a malformed Snap press (no token, a token that is not one, another item, focused, or a token on another chord) is refused', async () => {
-    snaps.set(SNAP_TOKEN, { file: SNAP_FILE, picture: picture() })
+    snaps.set(SNAP_TOKEN, { picture: picture() })
     for (const bad of [
       { sessionId: 's1', chord: 'snap', focused: false },
       { sessionId: 's1', chord: 'snap', focused: false, snap: { token: 'C:\\res\\x.jpg', item: 'rectangle' } },

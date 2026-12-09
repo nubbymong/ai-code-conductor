@@ -24,11 +24,21 @@
  * did not exist. Mutants this must catch: any change of a moved text; the
  * check keeping a text of its own; a pid, a mode or a name spliced in
  * unchecked.
+ *
+ * Lane L15's fix round (run 48189873279, windows-arm64: the restart check
+ * read the CLI a Restart started as the earlier one, both pid 11208, the
+ * earlier one already gone): the check names a process by its pid AND its
+ * start time (startedAt, HostProcess, sameProcess), everywhere it compares
+ * a CLI or a holder with an earlier one. Red before the round: startedAt and
+ * sameProcess did not exist. Mutants this must catch: a start time read
+ * with another text or field; a reader that takes no answer, or PROC-NONE,
+ * for a time; a comparison by pid alone, or one that takes a process with
+ * no start time; the check comparing a pid alone again.
  */
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'fs'
 import { join } from 'path'
-import { WINDOWS_LEGS, hostActions, legOf, readWindowsAnswer, windowsArgLine, windowsCommand, windowsLegOf, windowsTools } from '../../live/host-tools'
+import { WINDOWS_LEGS, hostActions, legOf, readWindowsAnswer, sameProcess, windowsArgLine, windowsCommand, windowsLegOf, windowsTools } from '../../live/host-tools'
 import { hostHelperRowById } from '../../../src/main/remote-helper/manifest'
 
 const hex = (s: string) => Buffer.from(s, 'utf8').toString('hex')
@@ -93,7 +103,7 @@ describe('windowsTools: PowerShell texts that call .NET only, and their readers'
     // Step L7.5.2's Windows host actions (each one body text).
     ...(() => {
       const w = hostActions(legOf({ GITHUB_ACTIONS: 'true', REMOTE_HELPER_ROW: 'windows-x64', REMOTE_HELPER_ARCH: 'AMD64', REMOTE_HELPER_RC_FILE: 'none' }))
-      return [w.makeRunFolder('aicc-restart'), w.readFile('C:\\a.txt'), w.homeFolder, w.runsWith(4, 'claude'), w.removeRunFolder('C:\\d'), w.removeFromHome('a.txt'), w.putFile('C:\\a.txt', '600', 'x').command, w.programVersion('C:\\a.exe')].map((b) => b.split('\n'))
+      return [w.makeRunFolder('aicc-restart'), w.readFile('C:\\a.txt'), w.homeFolder, w.runsWith(4, 'claude'), w.startedAt(4), w.removeRunFolder('C:\\d'), w.removeFromHome('a.txt'), w.putFile('C:\\a.txt', '600', 'x').command, w.programVersion('C:\\a.exe')].map((b) => b.split('\n'))
     })(),
   ]
 
@@ -248,7 +258,26 @@ describe('hostActions: the restart check\'s host actions (plan 2.1.3-beta.30, st
     expect(a.readRunsWith('')).toBeNull()
   })
 
+  it('reads a process\'s start time, and names a process by its pid and that time (lane L15\'s fix round, run 48189873279)', () => {
+    expect(a.startedAt(4242)).toBe('s=$(LC_ALL=C ps -o lstart= -p 4242 2>/dev/null); if [ -n "$s" ]; then echo "PROC-START $s"; else echo PROC-NONE; fi')
+    expect(a.readStartedAt('rc line\nPROC-START Wed Dec  9 10:11:12 2026\n')).toBe('Wed Dec  9 10:11:12 2026')
+    expect(a.readStartedAt('PROC-NONE\n')).toBe('')
+    expect(a.readStartedAt('')).toBeNull()
+    expect(a.readStartedAt('PROC-START \n')).toBeNull()
+    // The run's case: the earlier CLI gone, the new one given its pid.
+    const earlier = { pid: 11208, start: '20261208231502.104512+000' }
+    const given = { pid: 11208, start: '20261208231544.871203+000' }
+    expect(sameProcess(given, earlier)).toBe(false)
+    expect(sameProcess({ pid: 11209, start: earlier.start }, earlier)).toBe(false)
+    expect(sameProcess({ ...earlier }, earlier)).toBe(true)
+    // The check's own assertion is red for one process compared with itself.
+    expect(() => expect(sameProcess({ ...earlier }, earlier)).toBe(false)).toThrow()
+    expect(() => sameProcess({ pid: 11208, start: '' }, earlier)).toThrow(/no start time/)
+    expect(() => sameProcess(earlier, { pid: 11208, start: '' })).toThrow(/no start time/)
+  })
+
   it('splices no pid, mode or name in unchecked', () => {
+    for (const bad of [0, -1, 1.5, Number.NaN]) expect(() => a.startedAt(bad), String(bad)).toThrow(/positive whole number/)
     for (const bad of [0, -1, 1.5, Number.NaN]) expect(() => a.runsWith(bad, 'claude'), String(bad)).toThrow(/positive whole number/)
     for (const bad of ['', '6000x', '600; rm -rf ~', '8']) expect(() => a.writePrivateFile(file, bad), bad).toThrow(/octal digits/)
     for (const bad of ['', 'a b', '$(id)', 'x/y', '"']) {
@@ -260,11 +289,27 @@ describe('hostActions: the restart check\'s host actions (plan 2.1.3-beta.30, st
   it('is what the restart check sends: it keeps none of the moved texts of its own', () => {
     const check = readFileSync(join(__dirname, '..', '..', 'live', 'remote-restart.live.ts'), 'utf8')
     expect(check).toContain('const ACTIONS = hostActions(LEG)')
-    for (const moved of ['mktemp -d', 'ps -o args=', 'echo PUT-OK', 'PROC-RUNS', 'rm -rf --', 'rm -f --', 'printf %s "$HOME"', '2>/dev/null`', 'echo ${OWN};', `split("'").join`]) expect(check, moved).not.toContain(moved)
+    for (const moved of ['mktemp -d', 'ps -o args=', 'echo PUT-OK', 'PROC-RUNS', 'rm -rf --', 'rm -f --', 'printf %s "$HOME"', '2>/dev/null`', 'echo ${OWN};', `split("'").join`, 'ps -o lstart=', 'SELECT CreationDate', 'PROC-START']) expect(check, moved).not.toContain(moved)
     // Step L7.5.2 (lane L7 part 2b's fix round): a file's bytes by putFile,
     // the run's folder and the CLI's version read by the leg's own actions.
     for (const used of ['ACTIONS.framed(OWN, command)', 'ACTIONS.output(OWN, ', 'ACTIONS.putFile(file, mode, text)', 'ACTIONS.wroteFile(r.out)', 'ACTIONS.runsWith(pid, word)', 'ACTIONS.readRunsWith(out)', "ACTIONS.readFile(inDir('generations.log'))", "ACTIONS.makeRunFolder('aicc-restart')", 'ACTIONS.readRunFolder(up.out)', 'ACTIONS.programVersion(claude)', 'ACTIONS.homeFolder', 'ACTIONS.removeRunFolder(hostDir)', 'ACTIONS.removeFromHome(ENV_FILE)']) expect(check, used).toContain(used)
     expect(check, 'the POSIX write is reached through putFile only').not.toContain('ACTIONS.writePrivateFile(')
+  })
+
+  it('compares a CLI or a holder with an earlier one by its pid and its start time, never by a pid alone (lane L15\'s fix round, run 48189873279)', () => {
+    const check = readFileSync(join(__dirname, '..', '..', 'live', 'remote-restart.live.ts'), 'utf8').split('\r\n').join('\n')
+    for (const used of ['ACTIONS.startedAt(pid)', 'ACTIONS.readStartedAt(out)']) expect(check, used).toContain(used)
+    // Test 3: the CLI and the holder a Restart started are other processes, by both halves.
+    expect(check).toContain('const holder = await holderOf(first!.holder)')
+    expect(check).toContain('expect(sameProcess(cli, first!.cli), JSON.stringify({ cli, earlier: first!.cli })).toBe(false)')
+    expect(check).toContain('expect(sameProcess(holder, first!.holder), JSON.stringify({ holder, earlier: first!.holder })).toBe(false)')
+    expect(check).toContain('if (start && !(not && sameProcess(not, { pid: s.pid, start }))) { found = { pid: s.pid, start }; return true }')
+    // Gone or still running: by stillRuns, which a process given the pid since does not pass.
+    expect(check).toContain("return start !== '' && sameProcess(p, { pid: p.pid, start })")
+    for (const by of ["!stillRuns(first!.holder, HOLDER_WORD())", "!stillRuns(first!.cli, 'claude')", 'expect(stillRuns(holder, HOLDER_WORD())).toBe(true)', '!stillRuns(holder, HOLDER_WORD())', "expect(stillRuns(cliBefore, 'claude')).toBe(false)"]) expect(check, by).toContain(by)
+    // runsThere's one call is stillRuns' own: no pid alone is asked about.
+    expect(check.split('runsThere(').length - 1, 'runsThere: its definition and the call in stillRuns').toBe(2)
+    for (const old of ['.not.toBe(first!.cli)', '.not.toBe(first!.holder.pid)', 's.pid !== not', 'holderOf(first!.holder.pid)']) expect(check, old).not.toContain(old)
   })
 
   it('has a Windows shape (step L7.5.2): a .cmd wrapper that logs the generation, the CLI found under its holder, the address from the account', () => {
@@ -316,5 +361,16 @@ describe('hostActions on a Windows leg (plan 2.1.3-beta.30, step L7.5.2; lane L7
     }
     expect(w.removeRunFolder(dir)).toBe(`$d = '${dir}'; if ([IO.Directory]::Exists($d)) { [IO.Directory]::Delete($d, $true) }`)
     expect(w.programVersion('C:\\aicc-e2e\\claude\\claude.exe')).toContain("[Diagnostics.ProcessStartInfo]::new('C:\\aicc-e2e\\claude\\claude.exe', '--version')")
+  })
+
+  it('reads a process\'s start time from WMI\'s CreationDate (lane L15\'s fix round, run 48189873279), and splices no pid in unchecked', () => {
+    expect(w.startedAt(4242)).toBe([
+      "$st = ''; $r = @([Management.ManagementObjectSearcher]::new('SELECT CreationDate FROM Win32_Process WHERE ProcessId = 4242').Get()); if ($r.Count -gt 0) { $st = [string]$r[0]['CreationDate'] }",
+      "if ($st -ne '') { [Console]::Out.WriteLine('PROC-START ' + $st) } else { [Console]::Out.WriteLine('PROC-NONE') }",
+    ].join('\n'))
+    expect(w.readStartedAt('PROC-START 20261208231502.104512+000\r\n')).toBe('20261208231502.104512+000')
+    expect(w.readStartedAt('PROC-NONE\r\n')).toBe('')
+    expect(w.readStartedAt('')).toBeNull()
+    for (const bad of [0, -1, 1.5]) expect(() => w.startedAt(bad), String(bad)).toThrow(/positive whole number/)
   })
 })

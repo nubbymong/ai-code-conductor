@@ -18,9 +18,6 @@ import path from 'node:path'
 import { SUB_TOOL_PILL_TOKEN, SUB_TOOL_PILL_WASH } from '../../../src/renderer/components/conductor-mcp/sub-tool-tones'
 import { ATTENTION_PULSE_PEAK, ATTENTION_PULSE_REST } from '../../../src/renderer/utils/injectAttentionStyles'
 import { IDENTITY_PALETTE } from '../../../src/shared/identity-colors'
-import { StatusPill } from '../../../src/renderer/components/ui/StatusPill'
-import { renderToStaticMarkup } from 'react-dom/server'
-import { createElement } from 'react'
 
 const CSS = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8')
 
@@ -1125,35 +1122,35 @@ describe('contrast, P3.16a (U4): an attention card and tab stay readable under t
     expect(ATTENTION_PULSE_PEAK).toBeLessThanOrEqual(0.25)
   })
 
-  it('the tint laid under the overlay is the one the components set (hex 12 on hover and selection)', () => {
+  it('the tint laid under the overlay is the one the components set (neither the card nor the tab sets one inline now)', () => {
     const row = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/components/sidebar/SessionRow.tsx'), 'utf8')
     const bar = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/components/TabBar.tsx'), 'utf8')
-    // The card's hover (onMouseEnter) and its multi-select (selectedStyle) tints:
-    // round 1 pins the second too, which a raise to '20' would otherwise pass.
-    // (The active card's '20' never shows attention.)
-    expect(row).toMatch(/backgroundColor = identity \+ '12'/)
-    expect(row).toMatch(/:\s*isSelected\s*\?\s*\{\s*backgroundColor: identity \+ '12',/)
-    expect(bar).toMatch(/backgroundColor = color \+ '12'/)
+    // The approved card (planning #567): its surfaces are the stylesheet's
+    // (styles.css .session-card), and its needs-you layer is the amber lobe
+    // from its right edge, measured in sidebar-card-contrast.test.ts.
+    expect(row).not.toMatch(/backgroundColor = identity/)
+    expect(row).toMatch(/className="cd-need attention-pulse-bg"/)
+    // The approved tab (planning #567): its surfaces are the stylesheet's
+    // (styles.css .tab), and a tab that needs you wears lane L19's light, not
+    // the pulse; both are measured in sidebar-card-contrast.test.ts.
+    expect(bar).not.toMatch(/backgroundColor = color \+ '12'/)
+    expect(bar).not.toMatch(/attention-pulse-bg/)
   })
 
-  it('the attention card sets its muted text to the secondary text, in styles.css, and only its text: the context meter keeps --text-muted (round 1)', () => {
-    // Redefined on the card's muted text elements, not on the whole card: on the
-    // card it also recoloured the context meter's fill (.meter-neutral).
-    const rule = /\.session-card\[data-attention="true"\]\s+:is\(([^)]*)\)\s*\{([^}]*)\}/.exec(CSS)
-    expect(rule, 'a .session-card[data-attention="true"] :is(...) rule').not.toBeNull()
-    expect(rule![1].split(',').map((s) => s.trim()).sort()).toEqual(['.meta', '.session-ordinal'])
-    expect(rule![2]).toMatch(/--text-muted:\s*var\(--text-secondary\)\s*;/)
-    expect(CSS, 'no rule redefines it on the whole attention card').not.toMatch(/\.session-card\[data-attention(?:=["']true["'])?\]\s*\{[^}]*--text-muted/)
+  it('the attention card sets its small print to the secondary text, in styles.css, and only its text: the context meter keeps --text-muted (round 1)', () => {
+    // The approved card (planning #567): the card's small print is drawn in
+    // --ink-2, which a card that needs you (or carries an alert) sets to the
+    // secondary text; the meter's fill (.meter-neutral) keeps --text-muted.
+    const rule = /\.session-card:is\(\[data-attention="true"\], \[data-alert="true"\]\)\s*\{([^}]*)\}/.exec(CSS)
+    expect(rule, 'a .session-card:is([data-attention="true"], [data-alert="true"]) rule').not.toBeNull()
+    expect(rule![1]).toMatch(/--ink-2:\s*var\(--text-secondary\)\s*;/)
+    expect(CSS).toMatch(/\.session-card :is\(\.meta, \.session-ordinal\) \{ color: var\(--ink-2\);/)
+    expect(CSS, 'no rule redefines --text-muted on the card').not.toMatch(/\.session-card[^{]*\{[^}]*--text-muted\s*:/)
     expect(CSS).toMatch(/\.meter-neutral\s*\{\s*background:\s*var\(--text-muted\);/)
-    // Every element of the card drawn in --text-muted is one of the two the rule names.
+    // The card's small print is the .meta class; nothing in it names --text-muted itself.
     const row = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/components/sidebar/SessionRow.tsx'), 'utf8')
-    const muted = row.match(/<[a-z]+\b[^>]*--text-muted[^>]*>/g) ?? []
-    // P3.16a round 2 (Q7): the count pinned exactly, and every use of the token
-    // in the file is inside one of the tags found, so a tag the scan cut short
-    // (a `>` of an `=>` before the colour) cannot go unchecked.
-    expect(muted).toHaveLength(2)
-    expect(row.match(/--text-muted/g) ?? []).toHaveLength(muted.length)
-    for (const tag of muted) expect(tag.replace(/\s+/g, ' '), tag).toMatch(/className="(?:[^"]* )?(?:meta|session-ordinal)(?: [^"]*)?"/)
+    expect(row).not.toMatch(/--text-muted/)
+    expect(row.match(/className="[^"]*\bmeta\b[^"]*"/g)?.length).toBeGreaterThanOrEqual(4)
   })
 
   it('every identity colour, both themes: the card name, its muted lines and the tab label clear 4.5:1 at the pulse\'s strongest', () => {
@@ -1175,23 +1172,6 @@ describe('contrast, P3.16a (U4): an attention card and tab stay readable under t
       }
     }
     expect(rows, rows.join('\n')).toEqual([])
-  })
-
-  it('the attention pill has a base of its own on the panel, so the pulse under it cannot move its contrast: --status-warning on a wash of itself over --surface-panel clears 4.5:1 in both themes', () => {
-    // StatusPill's awaiting pill is the status colour over a 15% wash of itself
-    // over an opaque --surface-panel (the sidebar's surface), not over whatever
-    // the card shows beneath: a light-theme tint of any identity colour takes
-    // --status-warning on its own wash below 4.5:1 at any visible strength.
-    const markup = renderToStaticMarkup(createElement(StatusPill, { state: 'awaiting' }))
-    expect(markup).toContain('color-mix(in srgb, var(--status-warning) 15%, var(--surface-panel))')
-    for (const state of ['running', 'error', 'compacting'] as const) {
-      expect(renderToStaticMarkup(createElement(StatusPill, { state })), state).toContain('15%, transparent)')
-    }
-    for (const [name, mode] of BOTH) {
-      const warning = token('status-warning', mode)
-      const r = contrast(warning, wash(warning, 0.15, token('surface-panel', mode)))
-      expect(r, `${name}: ${warning} on its wash over --surface-panel = ${r.toFixed(2)}:1`).toBeGreaterThanOrEqual(MIN)
-    }
   })
 
   it('the maths sees the failure it was written for: the old strength (35%) on the old tab label (--color-overlay1) fails for some identity', () => {

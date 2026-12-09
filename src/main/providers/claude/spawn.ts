@@ -330,6 +330,9 @@ export function buildClaudeLocalSpawn(
   // (withFullyQualifiedProgramLookup: the lookup setting in one spelling, so
   // the session's environment reads the same however it was inherited, and
   // only fully qualified PATH folders). A terminal tab above keeps the user's
-  // own lookup rules, except the install or update tab.
+  // own lookup rules, except the install or update tab. For a native
+  // claude.exe, pty-manager starts Claude Code itself instead of this shell
+  // (planning #556, claude-direct-launch.ts), with this environment plus what
+  // the user's PowerShell profile changes (login-env.ts withProfileDifference).
   return { cmd: shell, args: shellArgs, env: withFullyQualifiedProgramLookup(env) }
 }

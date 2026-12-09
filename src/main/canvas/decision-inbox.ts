@@ -974,6 +974,16 @@ export class DecisionInbox {
    * holder kept running through the app's quit still has it, and its list
    * at the take-over settles it (the next attach of another holder makes it
    * the app's, still ENDED).
+   *
+   * Lane L19 recheck (planning #553, MAJOR 1): an item the app's last run did
+   * not deliver (load: `app-restarted`) keeps that reason. It was never in a
+   * session of this run: nothing hands an ENDED item to one on its own, so no
+   * session here could lose it. The first end it sees is the kill before its
+   * tab's new run starts (spawnPty's killPty, launch-bindings.ts
+   * unbindLaunchRegistrations, forgetCanvasMarkers), and "session ended"
+   * would be false on a tab that is live. Send again (unpark) or a new filing
+   * brings it into the run; from then on its session's end makes it
+   * `session-gone`, as every item filed in this run is.
    */
   sessionEnded(sessionId: string): void {
     // Fix round 2: its port is heard after this only for what it handed, and
@@ -991,6 +1001,8 @@ export class DecisionInbox {
       l.turn++
       if (isDelivered(l.item.state)) { m.delete(key); moved = true; continue }
       if (l.item.state === 'offered') { l.item.state = 'waiting'; moved = true }
+      // Lane L19 recheck: what the last run left undelivered stays its own.
+      if (l.item.ended && l.item.reason === ENDED_APP_RESTARTED) continue
       if (!l.item.ended || l.item.reason !== ENDED_SESSION_GONE) {
         l.item.ended = true
         l.item.reason = ENDED_SESSION_GONE

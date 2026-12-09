@@ -12,6 +12,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { pathToFileURL } from 'url'
+import { constants as fsConstants } from 'fs'
 
 const PICKED = process.platform === 'win32' ? 'C:\\Users\\me\\Pictures\\shot.png' : '/Users/me/Pictures/shot.png'
 /** A png copied in Explorer from \\localhost\c$ (Windows hands it over as file://localhost/c$/...). */
@@ -21,11 +22,15 @@ type FakeItem = { types: string[]; getType: (t: string) => Promise<Blob> }
 const h = vi.hoisted(() => ({
   isFile: true,
   copies: [] as Array<[string, string]>,
+  copyFlags: [] as Array<number | undefined>,
+  chmods: [] as Array<[string, number]>,
+  chmodThrows: false,
   made: [] as string[],
   statted: [] as string[],
   items: [] as unknown[],
   readError: null as Error | null,
   reads: 0,
+  touched: [] as string[],
 }))
 
 function item(payloads: Record<string, string | Buffer>): FakeItem {
@@ -61,7 +66,9 @@ vi.mock('fs', async (importOriginal) => {
       throw Object.assign(new Error(`ENOENT: ${p}`), { code: 'ENOENT' })
     },
     mkdirSync: (p: string) => { h.made.push(p) },
-    copyFileSync: (from: string, to: string) => { h.copies.push([from, to]) },
+    copyFileSync: (from: string, to: string, flags?: number) => { h.copies.push([from, to]); h.copyFlags.push(flags) },
+    chmodSync: (p: string, mode: number) => { if (h.chmodThrows) throw new Error('EPERM'); h.chmods.push([p, mode]) },
+    utimesSync: (p: string) => { h.touched.push(p) },
   }
 })
 
@@ -71,7 +78,8 @@ const realPlatform = process.platform
 const onPlatform = (p: NodeJS.Platform) => Object.defineProperty(process, 'platform', { value: p, configurable: true })
 
 beforeEach(() => {
-  h.isFile = true; h.copies.length = 0; h.made.length = 0; h.statted.length = 0
+  h.isFile = true; h.copies.length = 0; h.made.length = 0; h.statted.length = 0; h.touched.length = 0
+  h.copyFlags.length = 0; h.chmods.length = 0; h.chmodThrows = false
   h.items = [item({ [URI_LIST]: `${pathToFileURL(PICKED).href}\r\n` })]
   h.readError = null; h.reads = 0
 })
@@ -86,6 +94,30 @@ describe.runIf(process.platform === 'win32' || process.platform === 'darwin')('r
     expect(r).toEqual({ path: h.copies[0][1] })
     expect(h.copies[0][1].startsWith(SHOTS)).toBe(true)
     expect(h.copies[0][1].endsWith('.png')).toBe(true)
+    // 2.1.3-beta.32 (planning #554, plan D21, D22): the copy is a fetch file
+    // of this build, under the mark the sweep reads, and dated now (a copy
+    // keeps its source's date otherwise).
+    expect(h.copies[0][1]).toMatch(/[\\/]clipboard-\d+-[0-9a-f]{8}-temp\.png$/)
+    expect(h.touched).toEqual([h.copies[0][1]])
+  })
+
+  // 2.1.3-beta.32 (planning #554, plan D21): the copy is a fetch file in the
+  // shared folder for up to 10 minutes. Exclusive, so a file already there is
+  // never replaced; readable by this user only, since a copy keeps its
+  // source's permission bits (a 0644 picture on macOS would be readable by
+  // others). Mutants: the exclusive flag dropped; the mode never set.
+  it('is copied exclusively and made readable by this user only', async () => {
+    const r = await readClipboardImageFilePath(SHOTS)
+    expect(h.copyFlags).toEqual([fsConstants.COPYFILE_EXCL])
+    expect(h.chmods).toEqual([[h.copies[0][1], 0o600]])
+    expect(r).toEqual({ path: h.copies[0][1] })
+  })
+
+  it('a mode that cannot be set (Windows has no such bits) does not lose the copy', async () => {
+    h.chmodThrows = true
+    const r = await readClipboardImageFilePath(SHOTS)
+    expect(r).toEqual({ path: h.copies[0][1] })
+    expect(h.touched).toEqual([h.copies[0][1]])
   })
 
   it('a path that is not a plain file (a folder named like an image, a device) is no image, and nothing is copied', async () => {

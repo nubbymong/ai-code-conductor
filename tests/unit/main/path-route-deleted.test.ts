@@ -71,8 +71,7 @@ vi.mock('../../../src/main/screenshot-capture', () => ({
   captureRectangle: vi.fn(async () => 'C:\\res\\screenshots\\screenshot-2026-11-29-101500.jpg'),
   captureWindow: vi.fn(async () => 'C:\\res\\screenshots\\screenshot-2026-11-29-101501.jpg'),
   listWindows: vi.fn(),
-  cleanupOldScreenshots: vi.fn(),
-  saveSnapPicture: vi.fn(),
+  keepNewSnapPicture: vi.fn(),
   keepSnapForPaste: (file: string, sessionId: string) => { h.kept.push({ file, sessionId }); return 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6' },
   takeSnapForPaste: () => null,
 }))

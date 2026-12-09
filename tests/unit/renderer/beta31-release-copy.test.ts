@@ -63,10 +63,13 @@ const line = (has: string): string => {
 }
 
 describe('the 2.1.3-beta.31 changelog entry', () => {
-  it('is the top entry, dated, with highlights and warnings, above beta.30', () => {
-    expect(changelog[0]).toBe(entry)
+  it('is dated, with highlights and warnings, above beta.30', () => {
+    // 2.1.3-beta.32 (lane L10): the beta.32 entry is on top now, with this
+    // one under it; this pins the order, not the place, and the newest
+    // beta's test pins the top entry.
+    expect(changelog.indexOf(entry)).toBeGreaterThan(0)
     expect(changelog.filter((e) => e.version === '2.1.3-beta.31')).toHaveLength(1)
-    expect(changelog[1]).toBe(previous)
+    expect(changelog[changelog.indexOf(entry) + 1]).toBe(previous)
     expect(entry.date).toBe('2026-12-07')
     expect(entry.highlights).toContain('The Accounts page is now a dashboard')
     expect(entry.highlights).toContain('Announce sends one message to every open session, canvas decisions are never dropped and say why they wait')
@@ -74,12 +77,12 @@ describe('the 2.1.3-beta.31 changelog entry', () => {
     for (const c of entry.changes) expect(['feature', 'fix', 'improvement']).toContain(c.type)
   })
 
-  it('is the version package.json and its lockfile carry, or the one before it until the cut bumps them', () => {
-    // Lane L11 writes the entry; lane L12's cut bumps package.json, and then
-    // only 2.1.3-beta.31 is right here. Tighten this at the cut.
+  it('was the version package.json and its lockfile carried, and the two still agree', () => {
+    // 2.1.3-beta.31 when it shipped; beta32-release-copy.test.ts pins the
+    // top entry, and the version as beta.31 or beta.32 until its cut.
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as { version: string }
     const lock = JSON.parse(readFileSync(resolve(ROOT, 'package-lock.json'), 'utf8')) as { version: string, packages: Record<string, { version?: string }> }
-    expect(['2.1.3-beta.30', '2.1.3-beta.31']).toContain(pkg.version)
+    expect(changelog.map((e) => e.version)).toContain(pkg.version)
     expect(lock.version).toBe(pkg.version)
     expect(lock.packages[''].version).toBe(pkg.version)
   })
@@ -271,8 +274,10 @@ describe('the 2.1.3-beta.31 entry on extra CLI arguments (#544 part 2)', () => {
 describe('the Feature Guide says what beta.31 changed', () => {
   it('the Accounts page is a dashboard, with no open line, sort or most-room line left', () => {
     const a = section('accounts')
-    expect(a).toContain('The Accounts page (Accounts on the left rail, after Machines) is a dashboard of every Claude Code and')
-    expect(a).toContain('Right-click a line, or press the menu key or Shift+F10 on it, for its menu: Open details, Rename, Make active or Make inactive, and Mark as throwaway or Not a throwaway.')
+    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
+    expect(a).toContain('The Accounts page (Accounts on the left rail, after Machines) shows every Claude Code and ')
+    expect(a).toContain(' account as a card, two to a row, or one to a row when the list is narrow')
+    expect(a).toContain('Right-click a card, or press the menu key or Shift+F10 on it, for its menu: Open details, Rename, Make active or Make inactive, and Mark as throwaway or Not a throwaway.')
     expect(a).toContain('A throwaway account is one that drops to the free plan on a day you set')
     expect(a).toContain('Press a view that is showing again to change it')
     for (const gone of ['Click a line to open it', 'Sort the lines', 'Not in use (', 'The line above them names the free account', 'Each line\'s menu', 'with Edit, which opens its editor']) {
@@ -341,7 +346,8 @@ describe('the tips, the cards, the user guide and README', () => {
     expect(flat(TIPS_LIBRARY.find((t) => t.id === 'tip.sidebar-reorder')!.variants.primary.bodyMac!)).toContain('**Option+Up** or **Option+Down**')
     expect(tipBody('tip.remote-windows-drive-path')).toContain('a working folder that is a **drive path**')
     expect(tipBody('tip.switch-account-carry')).toContain('**Carry this conversation**')
-    expect(tipBody('tip.accounts-page-line')).toContain('**Right-click a line**')
+    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
+    expect(tipBody('tip.accounts-page-line')).toContain('**Right-click a card**')
     for (const id of ['tip.announce', 'tip.accounts-saved-views', 'tip.accounts-throwaway', 'tip.sidebar-reorder', 'tip.remote-windows-drive-path', 'tip.switch-account-carry']) {
       expect(TIPS_LIBRARY.find((t) => t.id === id)!.variants.primary.shortText.length, id).toBeLessThan(60)
     }
@@ -390,9 +396,11 @@ describe('the tips, the cards, the user guide and README', () => {
   })
 
   it('the Accounts, Multiple Accounts, Tips and Machines cards', () => {
-    expect(card('accounts')).toContain('**Available** (free to start on, most room first)')
+    // 2.1.3-beta.32 (lane L10): accounts are in the order of their week (planning #564)
+    expect(card('accounts')).toContain('**Available** (free to start on)')
     expect(card('accounts')).not.toContain('Most room now')
-    expect(card('multi-account')).toContain('is a dashboard of every account')
+    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
+    expect(card('multi-account')).toContain('shows every account as a card')
     expect(card('tips')).toContain('**Announce**')
     expect(card('tips')).toContain('Alt+Up / Alt+Down')
     expect(card('machines')).toContain('**Carry this conversation** or **Start a new conversation**')
@@ -417,7 +425,8 @@ describe('the tips, the cards, the user guide and README', () => {
     expect(g).toContain('session\'s **Permissions** and **Model** pills are on its status strip, beside Claude Code\'s **Model** pill.')
     expect(g).toMatch(/and a \S+ session's \*\*Permissions\*\* and \*\*Model\*\* pills are on its status strip/)
     expect(g).not.toContain('and a session\'s **Permissions** and **Model** pills')
-    expect(g).toContain('**The Accounts page** (Accounts on the left rail) is a dashboard.')
+    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
+    expect(g).toContain('**The Accounts page** (Accounts on the left rail) shows every account as a')
     // Fix round 1: Alt+Up / Alt+Down (Sidebar.tsx) and Jump to session
     // (SettingsPage.tsx, a fixed row) cannot be rebound, so they are not in
     // the table of shortcuts Settings changes, and a Mac presses Option.
@@ -429,12 +438,15 @@ describe('the tips, the cards, the user guide and README', () => {
     expect(g).not.toContain('## Keyboard shortcuts (defaults, rebindable in Settings)')
     expect(g).not.toMatch(/open line|Not in use and Not usable now|Resets soonest/)
     const r = read('README.md')
-    expect(r).toContain('is a dashboard of every Claude Code and')
+    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
+    expect(r).toContain('account as a card, with its usage, the hours to its reset and its sign-in, grouped In use, Available and Not usable now')
     expect(r).toContain('Remove, or Archive once the account is inactive.')
     // Fix round 1: the usage strip's paragraph described the ledger L2
     // removed, and the Command buttons bullet the retired band labels.
-    expect(r).toContain('account\'s usage at once, one line each with one figure: how much of its fullest limit is used.')
-    expect(r).toContain('while Anthropic rate-limits those checks, a line under the page\'s contexts counts down to the next one, once for the whole page.')
+    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
+    expect(r).toContain('account\'s usage at once, one card each: its usage mark (the 5-hour window over the week), its figure, and the hours to its reset as one number.')
+    // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover (planning #565)
+    expect(r).toContain('while Anthropic rate-limits those checks, the page says so under its contexts, with a countdown to the next one, once for the whole page.')
     expect(r).toContain('**Announce**, the megaphone at the start of the Global buttons')
     expect(r).toContain('**make inactive** the ones you are not using')
     expect(r).not.toMatch(/Not in use and Not usable now|Resets soonest|Most room now|Usage heading|each bar fills|over the line's bar|Click a line to open it|Rows are named for where a button runs|carries a `global` mark|\*\*park\*\*/)
@@ -450,7 +462,8 @@ describe('the tips, the cards, the user guide and README', () => {
     for (const v of ['--verbose', '--add-dir=docs', '--allowedTools=Bash,Edit']) expect(claudeExtraArgsProblem(v), v).toBeNull()
     expect(part).toContain('the app types nothing into it, so open the tab and answer it, at each start.')
     expect(part).toContain('wear a small inbound-arrow mark: point at it for the channels it loads.')
-    expect(part).toContain('a note above the terminal says so, with the reason, and the tab and its row wear a slashed circle that says why.')
+    // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (planning #553, lane L19)
+    expect(part).toContain('the tab\'s toast says **CLI arguments left out** (point at it for the reason), and the tab and its row wear a slashed circle that says why.')
     expect(part).toContain('`--setting-sources` and `--restricted` are refused for now')
     for (const v of ['--setting-sources=project', '--restricted']) expect(claudeExtraArgsProblem(v), v).not.toBeNull()
     expect(part).not.toMatch(/—/)

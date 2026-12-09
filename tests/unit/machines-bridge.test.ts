@@ -74,13 +74,29 @@ describe('Machines preload bridge', () => {
   })
 
   it('offers no push but the two of the machines\' accounts and the sign-in question: the page reads on open, on Refresh and after each action', () => {
-    expect(Object.keys(api.machines).sort()).toEqual(['endSession', 'reattach', 'remote', 'runSelfTest', 'status'])
+    // 2.1.3-beta.32 (plan D55, lane L0): This computer's tools reading (asked, never pushed).
+    expect(Object.keys(api.machines).sort()).toEqual(['endSession', 'reattach', 'remote', 'runSelfTest', 'status', 'tools'])
     // 2.1.3-beta.19 section 1.2: the kept sessions (asked, never pushed), End of one, End of a tab's own.
     // 2.1.3-beta.20 section 3: the machines' accounts (asked), a sign-out, and two pushes: a machine's
     // accounts after each read, and a helper tab's account notice.
     // 2.1.3-beta.26 (planning #487): the sign-in dialog's question (a push) and its answer.
     // planning #498: a restart of a tab's CLI on its machine (asked).
-    expect(Object.keys(api.machines.remote).sort()).toEqual(['accountSignOut', 'accounts', 'accountsAdopt', 'add', 'check', 'endSession', 'endTab', 'onAccountNotice', 'onAccountsChanged', 'onSignInAsk', 'prepare', 'remove', 'restartProgram', 'sessions', 'signInAnswer', 'state'])
+    // 2.1.3-beta.32 (plan D38, D39, lane L0): Connect and rename (asked).
+    // 2.1.3-beta.32 (lane L15; planning #566): a tab's helper update (a push).
+    // step L5.5 (planning #551): Browse for a key file (asked).
+    expect(Object.keys(api.machines.remote).sort()).toEqual(['accountSignOut', 'accounts', 'accountsAdopt', 'add', 'check', 'connect', 'endSession', 'endTab', 'onAccountNotice', 'onAccountsChanged', 'onHelperUpdate', 'onSignInAsk', 'pickKeyFile', 'prepare', 'remove', 'rename', 'restartProgram', 'sessions', 'signInAnswer', 'state'])
+  })
+
+  it('2.1.3-beta.32 (lane L15; planning #566): a tab helper update listens on its own channel, and only a notice that reads is handed on', () => {
+    const cb = vi.fn()
+    api.machines.remote.onHelperUpdate(cb)
+    const call = el.ipcRenderer.on.mock.calls.find((c: unknown[]) => c[0] === IPC.REMOTE_HELPER_UPDATE)
+    expect(call).toBeDefined()
+    const handler = call![1] as (e: unknown, d: unknown) => void
+    handler({}, { sessionId: 't', state: 'updated' })
+    handler({}, { sessionId: 't', state: 'not-a-state' })
+    handler({}, 'x')
+    expect(cb.mock.calls).toEqual([[{ sessionId: 't', state: 'updated' }]])
   })
 
   it('2.1.3-beta.26 (planning #487): the sign-in question listens on its own channel, and the answer goes to its own with what it is given', async () => {

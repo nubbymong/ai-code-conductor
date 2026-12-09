@@ -59,7 +59,6 @@ vi.mock('../../../src/renderer/components/LogsButton', () => ({ default: () => n
 vi.mock('../../../src/renderer/components/WebviewButton', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/CommandDialog', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/ToolbarPopup', () => ({ default: () => null }))
-vi.mock('../../../src/renderer/components/PasteHint', () => ({ default: () => null }))
 
 const ptyWrite = vi.fn()
 let SUBMIT_ANSWER: unknown = { outcome: 'sent' }
@@ -89,7 +88,7 @@ beforeEach(() => {
   SUBMIT_ANSWER = { outcome: 'sent' }
   SUBMIT_FAILS = false
   ;(globalThis as any).window.electronAPI.pty = { write: ptyWrite, submitPrompt }
-  usePasteHintStore.setState({ hints: {} })
+  usePasteHintStore.setState({ hints: {}, notices: {}, held: {} })
   focusEvents = []
   window.addEventListener('ccc:focus-terminal', captureFocusEvent)
   container = document.createElement('div')
@@ -167,43 +166,123 @@ describe('a prompt button is typed by main (#333)', () => {
     expect(note()).toBeUndefined()
   })
 
+  // planning #568 (2.1.3-beta.32, lane L18) and the owner's rule of #565: a
+  // state and a few words, no explanatory sentence.
   it.each([
-    ['busy-timeout', 'The prompt was not sent: Codex was still working, and its prompt did not come free in time.'],
-    ['prompt-on-screen', 'The prompt was not sent: the assistant was showing a question of its own (such as folder trust, an approval, or a warning it shows when it starts), so nothing was typed. Answer it in the session first.'],
-    ['session-gone', 'The prompt was not sent: the session was not running, or it ended or restarted before it could be sent.'],
-    ['refused-text', 'The prompt was not sent: it is empty, too long for the app to type in one press, or it holds a control character (an escape, say) that the app does not type.'],
+    ['busy-timeout', 'Not sent: session busy'],
+    ['prompt-on-screen', 'Not sent: question on screen'],
+    ['too-tall', 'Not sent: text too tall'],
+    ['not-drawn', 'Not sent: check the prompt'],
+    ['session-gone', 'Not sent: session not running'],
+    ['refused-text', 'Not sent: text refused'],
   ])('not sent (%s): the bar\'s note says why', async (reason, words) => {
     SUBMIT_ANSWER = { outcome: 'not-sent', reason }
     COMMANDS = [PROMPT]
     await press()
     expect(note()).toBe(words)
+    // A state, a colon, then one to three words: one line, no sentence.
+    expect(note()).toMatch(/^Not sent: \S+(?: \S+){0,2}$/)
   })
 
-  it('a Claude Code tab held back by a question of its own (2.1.3-beta.31, #544 L16.4: the development channels warning): the note names no assistant and says nothing was typed', async () => {
+  // planning #553 (2.1.3-beta.32, lane L19): the refusal is the tab's toast
+  // in tone needs: it waits, with no time, until it is answered, and offers
+  // Send again where an answer on the screen can change it. Its Copy line is
+  // the prompt.
+  it.each([
+    ['busy-timeout', true],
+    ['prompt-on-screen', true],
+    // Review MINOR (fix round 1): a prompt main could not read back may still
+    // hold the text, so Send again could type it twice; red with not-drawn
+    // out of NOT_SENT_AGAIN.
+    ['not-drawn', false],
+    ['too-tall', false],
+    ['session-gone', false],
+    ['refused-text', false],
+  ])('not sent (%s): tone needs, it waits; Send again offered: %s', async (reason, again) => {
+    SUBMIT_ANSWER = { outcome: 'not-sent', reason }
+    COMMANDS = [PROMPT]
+    await press()
+    const notice = usePasteHintStore.getState().notices['pty-1']!
+    expect(notice).toMatchObject({ tone: 'needs', ms: null, copy: 'resume from the handoff', origin: 'prompt' })
+    expect(usePasteHintStore.getState().held['pty-1']?.key).toBe(notice.key)
+    expect(notice.action?.label).toBe(again ? 'Send again' : undefined)
+  })
+
+  // Review NIT (fix round 1): a Send again that gets through says so
+  // ("Prompt sent", tone ok, a send's time); the toast no longer simply falls.
+  it('Send again sends the prompt again; sent, the refusal is answered and the toast says Prompt sent', async () => {
+    SUBMIT_ANSWER = { outcome: 'not-sent', reason: 'busy-timeout' }
+    COMMANDS = [PROMPT]
+    await press()
+    const notice = usePasteHintStore.getState().notices['pty-1']!
+    SUBMIT_ANSWER = { outcome: 'sent' }
+    await act(async () => { notice.action!.run(); await Promise.resolve(); await Promise.resolve() })
+    expect(submitPrompt).toHaveBeenCalledTimes(2)
+    expect(submitPrompt.mock.calls[1][0]).toEqual({ sessionId: 'pty-1', text: 'resume from the handoff' })
+    expect(note()).toBe('Prompt sent')
+    expect(usePasteHintStore.getState().notices['pty-1']).toMatchObject({ tone: 'ok', ms: 3200, origin: 'prompt' })
+    expect(usePasteHintStore.getState().held['pty-1']).toBeUndefined()
+  })
+
+  it('a Claude Code tab held back by a question of its own (2.1.3-beta.31, #544 L16.4: the development channels warning): the note says a question is on the screen and names no assistant', async () => {
     SESSIONS = [{ ...ONE_SESSION[0], provider: 'claude' }]
     SUBMIT_ANSWER = { outcome: 'not-sent', reason: 'prompt-on-screen' }
     COMMANDS = [PROMPT]
     await press()
-    expect(note()).toBe('The prompt was not sent: the assistant was showing a question of its own (such as folder trust, an approval, or a warning it shows when it starts), so nothing was typed. Answer it in the session first.')
-    expect(note()).not.toMatch(/codex/i)
+    expect(note()).toBe('Not sent: question on screen')
+    expect(note()).not.toMatch(/codex|claude/i)
+  })
+
+  // planning #568: the owner's beta.31 report. A Claude Code tab whose prompt
+  // box was up read as no prompt box (its name in the box's top border was past
+  // 80 characters), and the bar said a question was on the screen. Main's
+  // answer now carries the why word of what was read beside the reason, and
+  // the bar names that, never a question that was not read.
+  it.each([
+    ['blocking-words', 'Not sent: question on screen'],
+    ['blocking-row', 'Not sent: question on screen'],
+    ['no-prompt-box', 'Not sent: prompt not found'],
+    ['footer-too-tall', 'Not sent: prompt not found'],
+    ['not-footer-row', 'Not sent: prompt not found'],
+    ['no-rows', 'Not sent: prompt not found'],
+    ['vim-mode', 'Not sent: vim mode'],
+    ['scrolled-back', 'Not sent: scrolled back'],
+  ])('a Claude Code tab\'s refusal read as %s: the note names what was read', async (why, words) => {
+    SESSIONS = [{ ...ONE_SESSION[0], provider: 'claude' }]
+    SUBMIT_ANSWER = { outcome: 'not-sent', reason: 'prompt-on-screen', why }
+    COMMANDS = [PROMPT]
+    await press()
+    expect(note()).toBe(words)
   })
 
   it.each([
-    [1, 'The prompt was sent without 1 character the session could not take (an emoji, say).'],
-    [3, 'The prompt was sent without 3 characters the session could not take (an emoji, say).'],
-  ])('plan D24: sent without %s character(s) the session could not take: the note says how many', async (leftOut, words) => {
+    ['a why word beside another reason', { outcome: 'not-sent', reason: 'session-gone', why: 'vim-mode' }, 'Not sent: session not running'],
+    ['a value that is not a why word', { outcome: 'not-sent', reason: 'prompt-on-screen', why: 'a question, honestly' }, 'Not sent: question on screen'],
+    ['a why word that is not a string', { outcome: 'not-sent', reason: 'prompt-on-screen', why: ['vim-mode'] }, 'Not sent: question on screen'],
+  ])('%s is not read: the reason\'s own words', async (_what, answer, words) => {
+    SUBMIT_ANSWER = answer
+    COMMANDS = [PROMPT]
+    await press()
+    expect(note()).toBe(words)
+  })
+
+  it.each([
+    [1, 'Sent without 1 character'],
+    [3, 'Sent without 3 characters'],
+  ])('plan D24: sent without %s character(s) the session could not take: the note says how many, as a state (planning #553)', async (leftOut, words) => {
     SUBMIT_ANSWER = { outcome: 'sent', leftOut }
     COMMANDS = [PROMPT]
     await press()
     expect(note()).toBe(words)
     expect(note()).not.toMatch(/claude|codex/i)
+    expect(usePasteHintStore.getState().notices['pty-1']).toMatchObject({ tone: 'ok', ms: 3200 })
   })
 
   it('a bridge that fails: the note says not sent, and nothing is written raw', async () => {
     SUBMIT_FAILS = true
     COMMANDS = [PROMPT]
     await press()
-    expect(note()).toBe('The prompt was not sent: the session was not running, or it ended or restarted before it could be sent.')
+    expect(note()).toBe('Not sent: session not running')
     expect(ptyWrite).not.toHaveBeenCalled()
   })
 
@@ -233,6 +312,6 @@ describe('#399, #413: a broadcast press asks, and All goes through the same prom
       { sessionId: 'cx', text: 'review the open diff' },
     ])
     expect(ptyWrite).not.toHaveBeenCalled()
-    expect(usePasteHintStore.getState().hints['s-1']).toBe('Sent to 2 of 2 sessions.')
+    expect(usePasteHintStore.getState().hints['s-1']).toBe('Sent to 2 sessions')
   })
 })
