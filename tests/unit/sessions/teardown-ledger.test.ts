@@ -62,6 +62,9 @@ const h = vi.hoisted(() => {
     otherChildren: [] as string[],
     /** The registry's live mark as its callers set it, id to alive (an independent signal for the live fact). */
     marks: new Map<string, boolean>(),
+    /** Stand-in pids sit above any real pid (Linux caps at 4194304), and each process table answer is by this map. */
+    nextPid: 5_000_001,
+    byPid: new Map<number, StandIn>(),
     make: (file: string, args: string[]): StandIn => {
       const dataCbs: Array<(d: string) => void> = []
       const exitCbs: Array<(e: { exitCode: number }) => void> = []
@@ -71,8 +74,10 @@ const h = vi.hoisted(() => {
         exit: (code = 0) => { for (const cb of [...exitCbs]) cb({ exitCode: code }) },
         handle: {},
       }
+      const pid = state.nextPid++
+      state.byPid.set(pid, rec)
       rec.handle = {
-        pid: 7000 + state.runs.length, cols: 80, rows: 24, process: file,
+        pid, cols: 80, rows: 24, process: file,
         onData: (cb: (d: string) => void) => { dataCbs.push(cb); return { dispose() {} } },
         onExit: (cb: (e: { exitCode: number }) => void) => { exitCbs.push(cb); return { dispose() {} } },
         write: (d: string) => { rec.writes.push(String(d)) },
@@ -91,6 +96,8 @@ vi.mock('os', async (importOriginal) => {
   const real = await importOriginal<typeof import('os')>()
   return { ...real, default: { ...real, platform: () => (h.osPlatform ?? real.platform()) }, platform: () => (h.osPlatform ?? real.platform()) }
 })
+// The process table: a stand-in is gone once it was killed (its exit may still be unreported); nothing real is asked.
+vi.mock('../../../src/main/process-alive', () => ({ processGone: (pid: unknown) => { const rec = typeof pid === 'number' ? h.byPid.get(pid) : undefined; return rec ? rec.kills > 0 : false } }))
 const handlers = new Map<string, (...a: unknown[]) => unknown>()
 vi.mock('electron', () => ({
   BrowserWindow: Object.assign(class {}, { getAllWindows: () => [], fromWebContents: () => null }),
@@ -243,6 +250,7 @@ const { setSessionHelper } = await import('../../../src/main/session-helper/mana
 const { composeProviders } = await import('../../../src/main/providers/compose')
 const { registerProviderPackage, tryGetProviderPackage, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
 const { PROVIDER_IDS, DEFAULT_PROVIDER_ID } = await import('../../../src/shared/providers')
+const { processGone } = await import('../../../src/main/process-alive')
 const { logInfo } = await import('../../../src/main/debug-logger')
 const { setRemoteHelperDeps } = await import('../../../src/main/remote-helper')
 const { remoteSessionId } = await import('../../../src/main/remote-helper/session')
@@ -271,7 +279,8 @@ const CLAUDE_RESUMED = '1b2c3d4e-0000-4000-8000-00000000a003'
  *    a close, no tmux, no End sent: pty-manager.ts endLiveRun's keepSetupMark);
  *    never at a natural exit;
  *  - gone: when that process's exit is reported, or its grace passes;
- *  - end: at the session's end (T5) only;
+ *  - end: at the session's end (T5); a grace with no exit should run it when the
+ *    process is gone, and today does not (H2, the rows below);
  *  - start: when the pending start lands or is cancelled;
  *  - restart: when the next spawn of the id starts, or the session's end takes it;
  *  - bounded: never at an ending (a bounded or weak record, kept for the tab). */
@@ -303,7 +312,7 @@ function releases(k: Klass, at: At, before: Snap): boolean {
     case 'killTail': return kill
     case 'kept': return kill && !keepSetupMark
     case 'gone': return at.fired.has('gone') || at.fired.has('grace')
-    case 'end': return at.fired.has('end')
+    case 'end': return at.fired.has('end') || at.fired.has('grace')
     case 'start': return at.fired.has('land')
     case 'restart': return at.fired.has('end') || at.fired.has('land')
     case 'bounded': return false
@@ -314,8 +323,12 @@ function releases(k: Klass, at: At, before: Snap): boolean {
  *  still held, and is asserted so. A fix flips the row. */
 interface Hole { id: string; fact: Fact; kinds: RegExp; endings: RegExp; point: string; why: string }
 const HOLES: Hole[] = [
-  // H2 (no session end when the exit is never reported) shows here as the 'end' facts surviving the grace, which is
-  // what their class says without an exit; its fix (S2.6) needs processGone, which a stand-in process cannot answer.
+  // H2 (T5 has no fallback when the exit is never reported): at the grace the killed process is gone by the process table
+  // (process-alive is answered above; drive() asserts it), and the session's end still does not run, so the four end facts
+  // stay. S2.6 makes the grace run it when the process is gone; that flips these rows.
+  ...(['livePtySessions', 'sessionMeta', 'indexedRuns', 'gatewayTokens'] as Fact[]).map((fact): Hole => ({
+    id: 'H2', fact, kinds: /./, endings: /^P7\.[23]$/, point: 'graced', why: 'the exit was never reported, and nothing ends the session at the grace (plan 1.5 H2)',
+  })),
   { id: 'H10', fact: 'agentRunFolders', kinds: /./, endings: /^P7\.[23]$/, point: 'graced', why: 'a killed agent run\'s folder entry has no grace: it waits for a reported exit (endAgentRunsInFolder asks processGone at its own bound)' },
 ]
 const holeAt = (kind: string, ending: string, point: string, fact: Fact): Hole | undefined =>
@@ -730,6 +743,8 @@ async function drive(kind: Kind, kindNo: number, ending: Ending): Promise<void> 
       // The grace with no exit (the stand-in's timers; a helper tab's exit comes from its holder).
       if (fake) {
         await tick(GRACE)
+        // H2's premise: the process table says the killed process is gone, and its exit was never reported.
+        expect(keys.runs.every((r) => processGone((r as { pid: number }).pid)), `${kind.name} ${ending}: at the grace the killed process is gone by the process table`).toBe(true)
         expectLedger(kind.name, ending, 'graced', before, snap(id, keys), at(['kill', 'grace']))
       }
       await exited()
