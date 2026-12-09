@@ -2,6 +2,8 @@
  * [host] The performance harness's plan and set-up (scripts/perf):
  * run-matrix.cjs's options (every one checked before anything starts), the
  * grid it plans (the ablations bracketed by two all-on runs) and its length;
+ * the beta.33 probes grid (--probes: its own defaults, the focus and fill
+ * windows, the cold starts, the build under test and its label);
  * gen-sessions.cjs's sessions (copies with their own ids, conversations and
  * transcripts), its atomic writes, and the start state it keeps and puts back
  * before every run; load-sidecar.cjs's options and transcript lines.
@@ -18,8 +20,8 @@ import { join, resolve } from 'path'
 
 const PERF = resolve(__dirname, '..', '..', '..', 'scripts', 'perf')
 const req = createRequire(join(PERF, 'run-matrix.cjs'))
-type Phase = { tag: string; mode: string; settle: number; window: number; profile: number; ab: number }
-type Run = { id: string; kind: string; n: number; off: string; phases: Phase[] }
+type Phase = { tag: string; mode: string; settle: number; window: number; profile: number; ab: number; focus?: string; frames?: number }
+type Run = { id: string; kind: string; n: number; off: string; phases: Phase[]; starts?: number }
 type Opts = Record<string, unknown> & { ns: number[]; ablate: string[]; ablateN: number; modeSettle: number; ablateSettle: number; settle: number; interval: number }
 const M = req('./run-matrix.cjs') as {
   parseOptions: (argv: string[]) => Opts
@@ -27,6 +29,9 @@ const M = req('./run-matrix.cjs') as {
   planSeconds: (runs: Run[], o: Opts) => number
   writerSeconds: (run: Run, from: number, o: Opts) => number
   stopScript: (rows: Array<{ pid: number; created: number }>) => string
+  FOCUS_SETTLE: number
+  FRAMES_SEC: number
+  START_WATCH_SEC: number
 }
 type Session = { id: string; label?: string; customName?: string; resumeUuid: string; resumeCwd?: string; workingDirectory?: string; claudeOptions?: Record<string, unknown>; shellOnly?: boolean }
 const Gs = req('./gen-sessions.cjs') as {
@@ -105,6 +110,68 @@ describe('the planned grid', () => {
     expect(M.writerSeconds(n1, 1, o)).toBe(300 + 180)
     const n25 = M.planMatrix(o).find((r) => r.id === 'n25')!
     expect(M.writerSeconds(n25, 1, o)).toBe(300 + 180 + 60 + 10 + 15 + 3 * 60 + 10)
+  })
+})
+
+describe('the beta.33 probes grid (--probes)', () => {
+  const o = M.parseOptions(['--probes'])
+
+  it("has its own defaults: N 1, 8 and 25, one-minute windows, a profile at every N, the read's load, no A/B or ablations", () => {
+    expect(o.ns).toEqual([1, 8, 25])
+    expect([o.settle, o.window, o.modeSettle, o.interval, o.profile]).toEqual([120, 60, 60, 5, 60])
+    expect([o.profileAt, o.abAt, o.ablate, o.focusAt, o.fillAt, o.starts]).toEqual([[1, 8, 25], [], [], [8], [25], 5])
+    expect(o.load).toBe('status=2,chunks=30,profile-mb=2.5,profile-every=10')
+    // An option still overrides its default; the profiles follow --n.
+    const p = M.parseOptions(['--probes', '--n', '2,4', '--focus-at', '4', '--fill-at', 'none', '--starts', '0', '--load', 'off'])
+    expect([p.ns, p.profileAt, p.focusAt, p.fillAt, p.starts, p.load]).toEqual([[2, 4], [2, 4], [4], [], 0, null])
+  })
+
+  it('leaves the B1 grid as it was: no load, no focus or fill windows, no starts', () => {
+    const b1 = M.parseOptions([])
+    expect([b1.probes, b1.load, b1.focusAt, b1.fillAt, b1.starts, b1.appExe, b1.label]).toEqual([false, null, [], [], 0, null, null])
+    expect(M.planMatrix(b1).every((r) => r.kind !== 'starts' && r.phases.every((p) => !p.focus && !p.frames && p.mode !== 'fill'))).toBe(true)
+  })
+
+  it('adds the focus windows after busy at --focus-at, the fill window at --fill-at, and the cold starts at the middle N', () => {
+    const runs = M.planMatrix(o)
+    expect(runs.map((r) => [r.id, r.kind])).toEqual([['n1', 'grid'], ['n8', 'grid'], ['n25', 'grid'], ['starts', 'starts']])
+    expect(runs[0].phases.map((p) => [p.tag, p.mode, p.settle, p.window, p.profile, p.ab])).toEqual([['n1-idle', 'idle', 120, 60, 60, 0], ['n1-busy', 'busy', 60, 60, 60, 0]])
+    expect(runs[1].phases.slice(2).map((p) => [p.tag, p.mode, p.focus, p.settle, p.frames, p.profile])).toEqual([
+      ['n8-busy-focused', 'busy', 'focused', M.FOCUS_SETTLE, M.FRAMES_SEC, 0],
+      ['n8-busy-unfocused', 'busy', 'unfocused', M.FOCUS_SETTLE, M.FRAMES_SEC, 0],
+    ])
+    // The fill window starts as the fill does: no settle.
+    expect(runs[2].phases.slice(2).map((p) => [p.tag, p.mode, p.settle, p.window])).toEqual([['n25-fill', 'fill', 0, 60]])
+    expect([runs[3].n, runs[3].starts, runs[3].phases]).toEqual([8, 5, []])
+  })
+
+  it("counts the focus windows' frames and the cold starts in its length and the transcript writer's", () => {
+    const runs = M.planMatrix(o)
+    const n8 = runs.find((r) => r.id === 'n8')!
+    // From busy: its settle, window and profile, then each focus window's settle, window and frames.
+    expect(M.writerSeconds(n8, 1, o)).toBe(60 + 60 + 60 + 10 + 2 * (M.FOCUS_SETTLE + 60 + M.FRAMES_SEC + 10))
+    const without = M.parseOptions(['--probes', '--starts', '0'])
+    expect(M.planSeconds(runs, o) - M.planSeconds(M.planMatrix(without), without)).toBe(5 * (M.START_WATCH_SEC + 60))
+  })
+
+  it.each([
+    [['--app-exe', 'AI Code Conductor.exe'], /--app-exe is the full path of the app's .exe/],
+    [['--app-exe', 'C:/Program Files/AI Code Conductor/readme.txt'], /--app-exe is the full path/],
+    [['--label', 'after build'], /--label is a short name/],
+    [['--label', '../x'], /--label is a short name/],
+    [['--probes', '--focus-at', '10'], /--focus-at: 10 is not one of the --n counts \(1, 8, 25\)/],
+    [['--fill-at', '25', '--n', '1'], /--fill-at: 25 is not one of the --n counts/],
+    [['--load', 'chunks=999'], /--load: chunksPerSec 999 is outside the range/],
+    [['--load', 'profile-mb=2'], /profile-mb and profile-every go together/],
+    [['--starts', '1.5'], /--starts must be a whole number/],
+    [['--probes', 'yes'], /unknown option yes/],
+  ])('refuses %j before anything starts', (argv, message) => {
+    expect(() => M.parseOptions(argv as string[])).toThrow(message as RegExp)
+  })
+
+  it('takes the build under test and its label as given', () => {
+    const p = M.parseOptions(['--probes', '--app-exe', 'C:/builds/candidate/AI Code Conductor.exe', '--label', 'after'])
+    expect([p.appExe, p.label]).toEqual(['C:/builds/candidate/AI Code Conductor.exe', 'after'])
   })
 })
 

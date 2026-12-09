@@ -37,20 +37,50 @@
 //   --sidecar-ms 5000    one transcript line per session per this many ms while busy
 //   --out <folder>       inside the staging root; default <root>/perf-out/<time>
 //   --dry-run            print the plan and its length, start nothing
+//   --app-exe <exe>      the installed build to measure (absolute path; default the per-user install);
+//                        its product version is recorded
+//   --label <name>       what this build is in a before/after (before, after, ...), for the report
 //   env CCC_PERF_PORT (9333); main's inspector is launch.js's fixed 9229
+//
+// --probes runs the beta.33 probes grid instead (README.md, "The beta.33 probes"), with its own
+// defaults: --n 1,8,25, --settle 120, --mode-settle 60, --window 60, a main and renderer profile of
+// 60 s at every N, no A/B, no ablations, the fake CLIs under --load, the focus windows at --focus-at
+// and the fill window at --fill-at, then --starts cold starts. Before Resume it reloads the page once
+// with the React hook stand-in; once the sessions run it adds its counters to the page and main
+// (lib/page-probes.cjs). Any option above still overrides its default.
+//   --load <spec>|off    the fake CLIs' load knobs (gen-sessions.cjs --load); probes default
+//                        status=2,chunks=30,profile-mb=2.5,profile-every=10
+//   --focus-at 8         after busy: a busy window with the page focused, then one unfocused, each
+//                        followed by 5 s of the browser's frame tracing
+//   --fill-at 25         after busy: switch the CLIs to fill (10,000 lines each) and measure that window
+//   --starts 5           cold starts at the middle N: process start to window shown, and what the app
+//                        started in its first 20 s (watch-starts.ps1)
 'use strict'
 
 const fs = require('fs')
 const path = require('path')
 const { spawn, execFileSync } = require('child_process')
-const { OFF_SETTING, MAX_SESSIONS } = require('./gen-sessions.cjs')
+const { OFF_SETTING, MAX_SESSIONS, parseLoadSpec } = require('./gen-sessions.cjs')
 
 const HERE = __dirname
 const REPO = path.resolve(HERE, '..', '..')
 const STAGE_DIR = path.resolve(HERE, '..', 'readme-shots', 'stage')
 
-const OPTIONS = Object.freeze(['--prepare', '--dry-run', '--app-version', '--n', '--settle', '--window', '--mode-settle', '--interval', '--profile', '--profile-at', '--ab', '--ab-at', '--ab-gap', '--ablate', '--ablate-n', '--ablate-settle', '--sidecar-ms', '--out'])
-const FLAGS = Object.freeze(['--prepare', '--dry-run'])
+const OPTIONS = Object.freeze(['--prepare', '--dry-run', '--app-version', '--n', '--settle', '--window', '--mode-settle', '--interval', '--profile', '--profile-at', '--ab', '--ab-at', '--ab-gap', '--ablate', '--ablate-n', '--ablate-settle', '--sidecar-ms', '--out', '--app-exe', '--label', '--probes', '--load', '--focus-at', '--fill-at', '--starts'])
+const FLAGS = Object.freeze(['--prepare', '--dry-run', '--probes'])
+
+/** The defaults: the B1 service grid's, and the beta.33 probes' (--probes). '=n' is the --n list. */
+const DEFAULTS = Object.freeze({
+  b1: Object.freeze({ n: '1,10,25', settle: 300, window: 180, modeSettle: 300, profileAt: '25', abAt: '25', ablate: 'tokenomics,logging,hooks', load: 'off', focusAt: 'none', fillAt: 'none', starts: 0 }),
+  probes: Object.freeze({ n: '1,8,25', settle: 120, window: 60, modeSettle: 60, profileAt: '=n', abAt: 'none', ablate: 'none', load: 'status=2,chunks=30,profile-mb=2.5,profile-every=10', focusAt: '8', fillAt: '25', starts: 5 }),
+})
+/** A focus window settles this long after the focus changes; then 5 s of frame tracing. */
+const FOCUS_SETTLE = 30
+const FRAMES_SEC = 5
+/** A cold start: the process-start watcher listens this long (the app's first 20 s, the launcher's
+ *  own start before it, and a margin), and the app is stopped after it. */
+const START_WINDOW_SEC = 20
+const START_WATCH_SEC = 35
 
 /** The options, every one checked before anything starts (a typo must not
  *  fail the grid an hour in). Throws with what is wrong. */
@@ -73,29 +103,52 @@ function parseOptions(argv) {
     if (!Number.isInteger(v) || v < 1 || v > MAX_SESSIONS) throw new Error(`${name}: ${s} is not a whole number from 1 to ${MAX_SESSIONS}`)
     return v
   })
-  const ablate = list('--ablate', 'tokenomics,logging,hooks').filter((s) => s !== 'none')
+  const probes = argv.includes('--probes')
+  const D = probes ? DEFAULTS.probes : DEFAULTS.b1
+  const ablate = list('--ablate', D.ablate).filter((s) => s !== 'none')
   for (const s of ablate) if (!OFF_SETTING[s]) throw new Error(`--ablate: ${s} is not one of none, ${Object.keys(OFF_SETTING).join(', ')}`)
+  const n = opt('--n', D.n)
+  const at = (name, d) => counts(name, d === '=n' ? n : d)
+  const loadRaw = String(opt('--load', D.load)).trim()
+  let load = null
+  if (loadRaw !== 'off') {
+    // Checked as gen-sessions.cjs takes it (the staging root it passes is only needed there).
+    parseLoadSpec(loadRaw, 'root')
+    load = loadRaw
+  }
+  const appExe = opt('--app-exe', null)
+  if (appExe !== null && !(path.win32.isAbsolute(appExe) && /\.exe$/i.test(appExe))) throw new Error(`--app-exe is the full path of the app's .exe, not ${appExe}`)
+  const label = opt('--label', null)
+  if (label !== null && !/^[A-Za-z0-9][\w.+-]{0,39}$/.test(label)) throw new Error(`--label is a short name (letters, digits, . _ + -), not ${label}`)
   const o = {
     prepare: argv.includes('--prepare'),
     dryRun: argv.includes('--dry-run'),
+    probes,
     appVersion: opt('--app-version', null),
-    ns: counts('--n', '1,10,25'),
-    settle: num('--settle', 300),
-    window: num('--window', 180, { min: 1 }),
-    modeSettle: num('--mode-settle', 300),
+    appExe,
+    label,
+    ns: counts('--n', n),
+    settle: num('--settle', D.settle),
+    window: num('--window', D.window, { min: 1 }),
+    modeSettle: num('--mode-settle', D.modeSettle),
     interval: num('--interval', 5, { min: 1, int: true }),
     profile: num('--profile', 60),
-    profileAt: counts('--profile-at', '25'),
+    profileAt: at('--profile-at', D.profileAt),
     ab: num('--ab', 60),
-    abAt: counts('--ab-at', '25'),
+    abAt: at('--ab-at', D.abAt),
     abGap: num('--ab-gap', 15),
     ablate,
     ablateN: counts('--ablate-n', '25')[0],
     ablateSettle: num('--ablate-settle', 300),
     sidecarMs: num('--sidecar-ms', 5000, { min: 200 }),
+    load,
+    focusAt: at('--focus-at', D.focusAt),
+    fillAt: at('--fill-at', D.fillAt),
+    starts: num('--starts', D.starts, { int: true }),
     out: opt('--out', null),
   }
   if (!o.ns.length) throw new Error('--n names no session count')
+  for (const [name, list] of [['--focus-at', o.focusAt], ['--fill-at', o.fillAt]]) for (const v of list) if (!o.ns.includes(v)) throw new Error(`${name}: ${v} is not one of the --n counts (${o.ns.join(', ')})`)
   if (o.window < 2 * o.interval) throw new Error(`--window (${o.window} s) must hold at least two --interval (${o.interval} s) samples`)
   if (o.ablate.length && !o.ablateN) throw new Error('--ablate-n names no session count')
   return o
@@ -105,10 +158,14 @@ function parseOptions(argv) {
  *  switched off, and its windows. The ablations are all on, each service off
  *  in turn, then all on again. */
 function planMatrix(o) {
-  const runs = o.ns.map((n) => ({
-    id: `n${n}`, kind: 'grid', n, off: 'none',
-    phases: ['idle', 'busy'].map((mode, i) => ({ tag: `n${n}-${mode}`, mode, settle: i === 0 ? o.settle : o.modeSettle, window: o.window, profile: o.profileAt.includes(n) ? o.profile : 0, ab: o.abAt.includes(n) ? o.ab : 0 })),
-  }))
+  const runs = o.ns.map((n) => {
+    const phases = ['idle', 'busy'].map((mode, i) => ({ tag: `n${n}-${mode}`, mode, settle: i === 0 ? o.settle : o.modeSettle, window: o.window, profile: o.profileAt.includes(n) ? o.profile : 0, ab: o.abAt.includes(n) ? o.ab : 0 }))
+    // The focus windows: the same busy load with the page focused, then unfocused, each with frames.
+    if ((o.focusAt || []).includes(n)) for (const focus of ['focused', 'unfocused']) phases.push({ tag: `n${n}-busy-${focus}`, mode: 'busy', focus, settle: FOCUS_SETTLE, window: o.window, profile: 0, ab: 0, frames: FRAMES_SEC })
+    // The fill window starts as the CLIs do: the lines are printed once, when fill begins.
+    if ((o.fillAt || []).includes(n)) phases.push({ tag: `n${n}-fill`, mode: 'fill', settle: 0, window: o.window, profile: 0, ab: 0 })
+    return { id: `n${n}`, kind: 'grid', n, off: 'none', phases }
+  })
   if (o.ablate.length) {
     const offs = ['none', ...o.ablate, 'none']
     offs.forEach((off, i) => {
@@ -116,16 +173,25 @@ function planMatrix(o) {
       runs.push({ id: `n${o.ablateN}-off-${off}${again}`, kind: 'ablation', n: o.ablateN, off, phases: [{ tag: `n${o.ablateN}-busy-off-${off}${again}`, mode: 'busy', settle: o.ablateSettle, window: o.window, profile: 0, ab: 0 }] })
     })
   }
+  if (o.starts > 0) {
+    const n = o.ns[Math.floor((o.ns.length - 1) / 2)]
+    runs.push({ id: 'starts', kind: 'starts', n, off: 'none', starts: o.starts, phases: [] })
+  }
   return runs
 }
+
+/** Roughly how long one phase takes from its settle on, the sampler's last interval excluded. */
+const phaseSeconds = (p, o) => p.settle + p.window + (p.profile ? p.profile + 10 : 0) + (p.ab ? o.abGap + 3 * p.ab + 10 : 0) + (p.frames ? p.frames + 10 : 0)
 
 /** Roughly how long the plan takes, in seconds (starts and stops at about a
  *  minute each, opening the sessions at about a minute more). */
 function planSeconds(runs, o) {
   let s = o.prepare ? 120 : 0
   for (const r of runs) {
+    // A cold start: the watcher's span, then the stop and the wait for a clean machine.
+    if (r.kind === 'starts') { s += r.starts * (START_WATCH_SEC + 60); continue }
     s += 120
-    for (const p of r.phases) s += p.settle + p.window + o.interval + (p.profile ? p.profile + 10 : 0) + (p.ab ? o.abGap + 3 * p.ab + 10 : 0)
+    for (const p of r.phases) s += phaseSeconds(p, o) + o.interval
   }
   return s
 }
@@ -141,17 +207,18 @@ function stopScript(rows) {
 /** How long a run's transcript writer may need to run from the phase it starts in. */
 function writerSeconds(run, from, o) {
   let s = 0
-  for (const p of run.phases.slice(from)) s += p.settle + p.window + (p.profile ? p.profile + 10 : 0) + (p.ab ? o.abGap + 3 * p.ab + 10 : 0)
+  for (const p of run.phases.slice(from)) s += phaseSeconds(p, o)
   return s
 }
 
-module.exports = { parseOptions, planMatrix, planSeconds, writerSeconds, stopScript }
+module.exports = { parseOptions, planMatrix, planSeconds, writerSeconds, stopScript, DEFAULTS, FOCUS_SETTLE, FRAMES_SEC, START_WINDOW_SEC, START_WATCH_SEC }
 
 const S = require(path.join(STAGE_DIR, 'stage-root.js'))
 const C = require('./lib/classify-process.cjs')
 const G = require('./lib/guard.cjs')
 const cdp = require('./cdp-sample.cjs')
 const mainInspector = require('./main-inspector.cjs')
+const P = require('./lib/probes.cjs')
 
 let opts = null
 const PORT = Number(process.env.CCC_PERF_PORT) || 9333
@@ -298,15 +365,34 @@ function sampler(tag, seconds) {
 
 const snap = () => mainInspector.snapshot(INSPECT).catch((e) => ({ error: e.message }))
 
+/** The frames the app window's renderer drew in FRAMES_SEC of the browser's tracing (main writes
+ *  the trace into the results folder; only the counts are kept). */
+async function framesOf(tag, seconds) {
+  const file = path.join(OUT, `trace-${tag}.json`)
+  try {
+    const r = await mainInspector.frames(seconds * 1000, file, INSPECT)
+    const trace = JSON.parse(fs.readFileSync(file, 'utf8'))
+    return { ms: r.ms, pid: r.pid, ...P.countFrames(trace, r.pid) }
+  } catch (e) {
+    return { error: e.message }
+  } finally {
+    try { fs.unlinkSync(file) } catch { /* not written */ }
+  }
+}
+
 async function measureWindow(run, phase, runRec) {
   const tag = phase.tag
   log(`window ${tag}: ${phase.window} s`)
   const mainStart = await snap()
   const s = sampler(tag, phase.window)
   const from = Date.now()
-  const [renderer, samplerExit] = await Promise.all([cdp.measureWindow(phase.window, PORT).catch((e) => ({ error: e.message })), s.child.done])
+  const [renderer, samplerExit] = await Promise.all([cdp.measureWindow(phase.window, PORT, { emulateFocus: phase.focus === 'focused' }).catch((e) => ({ error: e.message })), s.child.done])
   const mainEnd = await snap()
-  const w = { tag, run: run.id, kind: run.kind, n: run.n, mode: phase.mode, off: run.off, appStartedAt: runRec.appStartedAt, from, to: Date.now(), samples: s.file, samplerExit, renderer, mainStart, mainEnd }
+  const w = { tag, run: run.id, kind: run.kind, n: run.n, mode: phase.mode, focus: phase.focus || null, off: run.off, appStartedAt: runRec.appStartedAt, from, to: Date.now(), samples: s.file, samplerExit, renderer, mainStart, mainEnd }
+  if (phase.frames) {
+    w.frames = await framesOf(tag, phase.frames)
+    log('  frames: ' + JSON.stringify(w.frames))
+  }
   writeJson(`window-${tag}.json`, w)
   // A window whose sampler failed has no process figures: it is kept on disk but not reported.
   if (samplerExit !== 0) throw new Error(`window ${tag}: the process sampler exited ${samplerExit}`)
@@ -375,7 +461,8 @@ async function doRun(run, stage) {
     sidecar = null
   }
   try {
-    gen(['--n', String(run.n), '--mode', run.phases[0].mode, '--off', run.off])
+    // The load knobs every run's CLIs start with (off unless --load or --probes).
+    gen(['--n', String(run.n), '--mode', run.phases[0].mode, '--off', run.off, '--load', opts.load || 'off'])
     launch(['start', '--port', String(PORT)])
     rec = S.readLaunchRecord(stage)
     runRec.appPid = rec.pid
@@ -383,6 +470,11 @@ async function doRun(run, stage) {
     // Only the app launch.js just started: it is the recorded process and holds both ports.
     G.checkStagedApp(S, rec, [PORT, INSPECT])
     await sleep(5000)
+    if (opts.probes) {
+      // The React hook stand-in must be there before React starts: one reload, while no session runs.
+      runRec.reactHook = await cdp.installReactHook(60, PORT).catch((e) => ({ error: e.message }))
+      log('  React hook: ' + JSON.stringify(runRec.reactHook))
+    }
     runRec.resume = await cdp.resume(120, PORT)
     log('  resume: ' + JSON.stringify(runRec.resume))
     // A resumed tab starts its terminal only when it is first opened.
@@ -394,9 +486,14 @@ async function doRun(run, stage) {
     runRec.liveSessions = live
     log(`  live sessions (fake CLI processes with --resume): ${live} of ${run.n}`)
     if (live < run.n) throw new Error(`only ${live} of ${run.n} sessions started`)
+    if (opts.probes) {
+      runRec.mainProbe = await mainInspector.installProbe(INSPECT).catch((e) => ({ error: e.message }))
+      log('  main probe: ' + JSON.stringify(runRec.mainProbe))
+    }
     for (let i = 0; i < run.phases.length; i++) {
       const phase = run.phases[i]
       if (i > 0 && phase.mode !== run.phases[i - 1].mode) gen(['--mode', phase.mode])
+      if (phase.focus) runRec[`focus-${phase.tag}`] = await setFocus(phase.focus)
       if (phase.mode === 'busy' && !sidecar) {
         // Ends on its own after the run's remaining phases and a margin, and with this runner (its input closes).
         const seconds = Math.ceil(writerSeconds(run, i, opts) + 300)
@@ -406,9 +503,12 @@ async function doRun(run, stage) {
       if (phase.mode !== 'busy') await stopSidecar()
       log(`settle ${phase.settle} s (${phase.mode})`)
       await sleep(phase.settle * 1000)
+      // The bridge counters, for every session running now (again: only new sessions are added).
+      if (opts.probes) runRec.bridge = await cdp.installBridge(PORT).catch((e) => ({ error: e.message }))
       runRec.state = await cdp.state(PORT).catch((e) => ({ error: e.message }))
-      log('  page: ' + JSON.stringify({ terminals: runRec.state.terminals, runningTab: runRec.state.runningTab }))
+      log('  page: ' + JSON.stringify({ terminals: runRec.state.terminals, runningTab: runRec.state.runningTab, focus: runRec.state.focus, motion: runRec.state.motion }))
       await measureWindow(run, phase, runRec)
+      if (phase.focus === 'unfocused') runRec[`refocus-${phase.tag}`] = await setFocus('focused')
       if (phase.profile) await profiles(phase, runRec)
       if (phase.ab) await abTest(phase, runRec)
     }
@@ -430,12 +530,100 @@ async function doRun(run, stage) {
   await waitClean(stage, runRec.started, runRec, tree)
 }
 
+/**
+ * The page focused or not, as main does it (main-inspector.cjs focus): 'focused' shows and focuses
+ * the window (and closes the helper window an unfocused window may have opened; the window itself
+ * emulates the page's focus); 'unfocused' takes the focus, and opens a small second window to take
+ * it when the page still says it has it. Returns what was done and what the page says after.
+ */
+async function setFocus(want) {
+  const did = []
+  const page = async () => { const st = await cdp.state(PORT).catch(() => null); return st ? { focus: st.focus, motion: st.motion } : null }
+  try {
+    if (want === 'focused') {
+      did.push('close-helper', await mainInspector.focus('close-helper', INSPECT))
+      did.push('focus', await mainInspector.focus('focus', INSPECT))
+    } else {
+      did.push('blur', await mainInspector.focus('blur', INSPECT))
+      await sleep(1000)
+      const after = await page()
+      if (after && after.focus) did.push('helper', await mainInspector.focus('helper', INSPECT))
+    }
+  } catch (e) { did.push('error', e.message) }
+  await sleep(1000)
+  const out = { want, did, page: await page() }
+  log('  focus: ' + JSON.stringify(out))
+  return out
+}
+
+/**
+ * The cold starts: each starts the app with the process-start watcher listening (watch-starts.ps1),
+ * polls main until its window shows (main-inspector.cjs waitShown), keeps the watcher's trace of
+ * the first START_WINDOW_SEC, then stops the app and waits for a clean machine. No session is
+ * resumed: the start alone is measured. lib/probes.cjs turns each trace into its figures.
+ */
+async function doStarts(run, stage) {
+  log(`== run ${run.id}: ${run.starts} cold starts at N=${run.n}`)
+  const runRec = { id: run.id, kind: 'starts', n: run.n, off: 'none', started: Date.now(), windows: [], profiles: [], ab: [], errors: [], leftovers: [], starts: [] }
+  record.runs.push(runRec)
+  save()
+  try { gen(['--n', String(run.n), '--mode', 'idle', '--off', 'none', '--load', 'off']) } catch (e) { runRec.errors.push(e.message); save(); return }
+  for (let i = 1; i <= run.starts; i++) {
+    const since = Date.now()
+    const file = path.join(OUT, `starts-${i}.jsonl`)
+    const one = { i, trace: path.basename(file) }
+    let rec = null
+    try {
+      const watcher = startChild('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(HERE, 'watch-starts.ps1'), '-Out', file, '-DurationSec', String(START_WATCH_SEC)], 'starts', { killAfterMs: (START_WATCH_SEC + 60) * 1000 })
+      record.harnessPids.push(watcher.pid)
+      // Armed once its header is written; the app is started only then.
+      let armed = false
+      for (let k = 0; k < 60 && !armed; k++) {
+        armed = fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('"kind":"header"')
+        if (!armed) await sleep(500)
+      }
+      if (!armed) throw new Error('the process-start watcher did not start listening')
+      one.launchedAt = Date.now()
+      const starter = startChild(process.execPath, [path.join(STAGE_DIR, 'launch.js'), 'start', '--port', String(PORT)], 'launch', { killAfterMs: 180000 })
+      one.shown = await mainInspector.waitShown({ timeoutMs: 90000, pollMs: 50 }, INSPECT)
+      one.launchExit = await starter.done
+      rec = S.readLaunchRecord(stage)
+      if (Date.parse(rec.startedAt) < since - 2000) throw new Error('launch.js recorded no new start')
+      G.checkStagedApp(S, rec, [PORT, INSPECT])
+      one.mainPid = rec.pid
+      one.watcherExit = await watcher.done
+      one.figures = P.startFigures({ mainPid: rec.pid, launchedAt: one.launchedAt, trace: P.parseStartTrace(fs.readFileSync(file, 'utf8')), shown: one.shown, windowMs: START_WINDOW_SEC * 1000 })
+      log('  start: ' + JSON.stringify({ shownMs: one.figures.shownMs, source: one.figures.source, regSpawns: one.figures.regSpawns, children: one.figures.children, trace: one.figures.traceSource }))
+    } catch (e) {
+      one.error = e.message
+      runRec.errors.push(`start ${i}: ${e.message}`)
+      log(`  start ${i} failed: ${e.message}`)
+    }
+    const tree = rec ? appTree(rec) : []
+    try { launch(['stop']) } catch (e) { one.stopWarning = e.message }
+    runRec.starts.push(one)
+    save()
+    await waitClean(stage, since, runRec, tree)
+  }
+  runRec.ended = Date.now()
+  save()
+}
+
+/** The product version of the build at `exe` (its file's version resource), or null. */
+function productVersion(exe) {
+  try {
+    const ps = '(Get-Item -LiteralPath $env:CCC_PERF_EXE).VersionInfo.ProductVersion'
+    return execFileSync('powershell.exe', ['-NoProfile', '-Command', ps], { env: { ...process.env, CCC_PERF_EXE: exe }, encoding: 'utf8', windowsHide: true, timeout: 30000 }).trim() || null
+  } catch { return null }
+}
+
 async function cli() {
   try { opts = parseOptions(process.argv.slice(2)) } catch (e) { throw new S.StageRefusal(e.message) }
   const runs = planMatrix(opts)
   const mins = Math.round(planSeconds(runs, opts) / 60)
   if (opts.dryRun) {
-    for (const r of runs) console.log(`${r.id}: N=${r.n} off=${r.off} ${r.phases.map((p) => `${p.tag}(settle ${p.settle}, window ${p.window}${p.profile ? ', profile ' + p.profile : ''}${p.ab ? ', A/B/A ' + p.ab : ''})`).join(' then ')}`)
+    for (const r of runs) console.log(r.kind === 'starts' ? `${r.id}: ${r.starts} cold starts at N=${r.n}` : `${r.id}: N=${r.n} off=${r.off} ${r.phases.map((p) => `${p.tag}(settle ${p.settle}, window ${p.window}${p.focus ? ', ' + p.focus : ''}${p.frames ? ', frames ' + p.frames : ''}${p.profile ? ', profile ' + p.profile : ''}${p.ab ? ', A/B/A ' + p.ab : ''})`).join(' then ')}`)
+    if (opts.load) console.log(`load: ${opts.load}`)
     console.log(`about ${mins} min`)
     return
   }
@@ -443,6 +631,11 @@ async function cli() {
   if (refusal) throw new S.StageRefusal(refusal)
   const stage = S.resolveStage(process.env)
   if (!opts.prepare) S.ensureMarker(stage.ROOT, { create: false })
+  // The build to measure: launch.js starts CCC_STAGE_APP_EXE when it is set.
+  if (opts.appExe) {
+    if (!fs.existsSync(opts.appExe)) throw new S.StageRefusal(`no app at ${opts.appExe}`)
+    process.env.CCC_STAGE_APP_EXE = opts.appExe
+  }
   if (appProcesses()) throw new S.StageRefusal('an app instance is already running: one app at a time')
   for (const p of [PORT, INSPECT]) { const o = S.portOwnerPid(p); if (o !== null) throw new S.StageRefusal(o === undefined ? `could not tell whether port ${p} is free` : `port ${p} is in use (pid ${o})`) }
   const out = G.resultsDir(S, stage, opts.out, stamp())
@@ -454,7 +647,8 @@ async function cli() {
   }
   OUT = out
   fs.mkdirSync(OUT, { recursive: true })
-  record = { started: Date.now(), options: opts, ports: { cdp: PORT, inspect: INSPECT }, stageRoot: stage.ROOT, checkout: checkout(), harnessPids: [process.pid], plan: runs, runs: [] }
+  const exe = process.env.CCC_STAGE_APP_EXE ? path.resolve(process.env.CCC_STAGE_APP_EXE) : null
+  record = { started: Date.now(), options: opts, label: opts.label, app: { exe, productVersion: exe ? productVersion(exe) : null }, ports: { cdp: PORT, inspect: INSPECT }, stageRoot: stage.ROOT, checkout: checkout(), harnessPids: [process.pid], plan: runs, runs: [] }
   save()
   log(`perf matrix: ${runs.length} runs, about ${mins} min; results in ${OUT}; checkout ${record.checkout.commit || '?'}${record.checkout.changed ? ' (with changes)' : ''}`)
   try {
@@ -470,7 +664,7 @@ async function cli() {
       await waitClean(stage, since, record.prepare, tree)
       seed(['--app-version', opts.appVersion, '--reuse-backup', '--dom-terminals'])
     }
-    for (const run of runs) await doRun(run, stage)
+    for (const run of runs) await (run.kind === 'starts' ? doStarts(run, stage) : doRun(run, stage))
   } catch (e) {
     record.aborted = e.message
     log('ABORTED: ' + e.message)

@@ -8,7 +8,9 @@
  * the ablations read against the spread of their all-on windows (every run's
  * together, and no verdict from fewer than three windows), the runs
  * that failed, the estimated Tokenomics sweeps, main's profile split and the
- * spread of a grid run twice.
+ * spread of a grid run twice; and the beta.33 probes: a window's figures from
+ * its cell and profile, the probes table, a cold-starts run, and the before and
+ * after builds side by side.
  *
  * Pure functions on in-memory data: nothing is read, written or started.
  */
@@ -326,5 +328,100 @@ describe('a grid run twice', () => {
     expect(app.byTag['n1-idle'].spread).toBeCloseTo(0.4, 6)
     expect(sp.rows.find((r) => r.label === 'Terminals total')!.byTag['n25-busy'].spread).toBeCloseTo(0.5, 6)
     expect(sp.rows.map((r) => r.label)).toContain('Renderer (app window)')
+  })
+})
+
+type ProbeJson = Record<string, any>
+type Compare = { before: Record<string, unknown>; after: Record<string, unknown>; windows: { rows: Array<Record<string, any>>; onlyBefore: string[]; onlyAfter: string[] }; starts: Array<Record<string, any>> }
+const RP = req('./report.cjs') as {
+  profileRates: (p: Record<string, any> | null, serviceIds?: string[]) => Record<string, any>
+  cellProbeFigures: (w: Record<string, any>, cell: Record<string, any>, profile: Record<string, any> | undefined, serviceIds?: string[]) => Record<string, number | null>
+  renderProbes: (json: ProbeJson) => string[]
+  compareFolders: (before: ProbeJson, after: ProbeJson) => Compare
+  renderCompare: (c: Compare) => string[]
+  PROBE_FUNCTIONS: string[]
+}
+
+describe('a cold-starts run among the runs that failed', () => {
+  it('counts a starts run as measured by its starts, not its (absent) windows', () => {
+    const record = {
+      plan: [{ id: 'starts' }],
+      runs: [{ id: 'starts', kind: 'starts', windows: [], errors: [], starts: [{ i: 1, figures: { shownMs: 2000 } }] }],
+    }
+    expect(R.failedRuns(record)).toEqual([])
+    const none = { plan: [], runs: [{ id: 'starts', kind: 'starts', windows: [], errors: [], starts: [{ i: 1, error: 'did not arm' }] }] }
+    expect(R.failedRuns(none).map((r) => r.id)).toEqual(['starts'])
+  })
+})
+
+describe('the beta.33 probes in the report', () => {
+  const profile = {
+    tag: 'n8-busy',
+    mainBusyPct: 4,
+    main: { totalMs: 60_000, idleMs: 57_600, byService: { 'identity-poll': 120, 'pty-output': 600 } },
+    probeFunctions: { totalMs: 60_000, byName: { pushDiagnostics: { selfMs: 10, inclusiveMs: 30 }, readEmailFromFile: { selfMs: 50, inclusiveMs: 90 } } },
+  }
+
+  it("turns a main profile into ms per second: the JS thread, each service (0 where it has none) and the probe functions", () => {
+    expect(RP.PROBE_FUNCTIONS).toEqual(['pushDiagnostics', 'readEmailFromFile'])
+    const r = RP.profileRates(profile, ['identity-poll', 'statusline'])
+    expect(r.mainJsMsPerSec).toBeCloseTo(40, 9)
+    expect(r.byServiceMsPerSec).toEqual({ 'identity-poll': 2, statusline: 0, 'pty-output': 10 })
+    expect(r.functionsMsPerSec).toEqual({ pushDiagnostics: 0.5, readEmailFromFile: 1.5 })
+    expect(RP.profileRates(null)).toEqual({})
+    expect(RP.profileRates({ main: { totalMs: 0 } })).toEqual({})
+  })
+
+  it("feeds a window's cell and profile into its figures: CPU from the cell, the identity poll from the profile", () => {
+    const cell = {
+      tag: 'n8-busy',
+      roles: [role('main', 3, 'cycles'), { ...role('renderer', 20, 'cycles'), privateMb: 350 }, role('gpu', 5, 'cycles'), role('fake-claude', 9, 'cycles')],
+      appCpu: {},
+      renderer: { scriptBusyPct: 2, taskBusyPct: 4, recalcStylesPerSec: 30, layoutsPerSec: 6, heapMb: 90 },
+    }
+    const f = RP.cellProbeFigures({ renderer: { start: { t: 0 }, end: { t: 60_000 } } }, cell, profile, ['identity-poll', 'statusline'])
+    expect([f.appCpu, f.mainCpu, f.rendererCpu, f.gpuCpu, f.rendererPrivateMb]).toEqual([28, 3, 20, 5, 350])
+    expect([f.scriptMsPerSec, f.taskMsPerSec, f.recalcStylesPerSec]).toEqual([20, 40, 30])
+    expect([f.identityPollMsPerSec, f.statuslineMsPerSec, f.outputPathMsPerSec, f.servicesPublishMsPerSec, f.identityParseMsPerSec]).toEqual([2, 0, 10, 0.5, 1.5])
+    expect(f.mainCpuOutsideJs).toBeCloseTo(-1, 9)
+    // No profile at that window: its figures are missing, not zero.
+    expect(RP.cellProbeFigures({}, cell, undefined, ['identity-poll']).identityPollMsPerSec).toBeNull()
+  })
+
+  const folder = (label: string, version: string, figures: Record<string, Record<string, number | null>>, starts: Record<string, any> | null, load = 'status=2,chunks=30'): ProbeJson => ({
+    dir: `/results/${label}`, label, app: { productVersion: version, exe: 'C:/x/AI Code Conductor.exe' }, appVersion: null, load, probes: true,
+    windows: Object.entries(figures).map(([tag, probes]) => ({ tag, focus: tag.endsWith('focused') ? 'focused' : null, pageFocus: { focus: true, motion: null }, probes })),
+    starts, probeSetup: [{ id: 'n8', reactHook: { reloaded: true, react: { commits: 3 } }, mainProbe: 1, bridge: { sessions: 8 } }, { id: 'n25', reactHook: { reloaded: false, react: null }, mainProbe: { error: 'inspector closed' }, bridge: null }],
+  })
+  const starts = (shown: number, reg: number) => ({ n: 8, starts: 2, shownMsMedian: shown, regSpawnsMedian: reg, childrenMedian: reg + 2, errors: [], each: [{ shownMs: shown, source: 'trace', resolutionMs: 50, regSpawns: reg, children: reg + 2, traceSource: 'Win32_ProcessStartTrace' }] })
+
+  it('shows every figure per window in one folder, and says what the probes could not install', () => {
+    const md = RP.renderProbes(folder('before', '2.1.3-beta.32', { 'n8-idle': { servicesPushesPerMin: 60, appCpu: 12.346 }, 'n8-busy-focused': { framesIn5s: 300 } }, starts(2400, 9))).join('\n')
+    expect(md).toContain('## The beta.33 probes')
+    expect(md).toContain('Build 2.1.3-beta.32 (before)')
+    expect(md).toMatch(/\| Services pushes per minute \(renderer\) \| 60\.0 \| - \|/)
+    expect(md).toMatch(/\| App CPU, % of one core \(cycles\) \| 12\.35 \| - \|/)
+    expect(md).toMatch(/\| Frames drawn in 5 s \(tracing\) \| - \| 300 \|/)
+    expect(md).toContain('n8-busy-focused hasFocus true')
+    expect(md).toContain('n25: React hook absent after the reload, main inspector closed')
+    expect(md).not.toContain('n8: ')
+    expect(md).toMatch(/\| \*\*median\*\* \| 2400 \| - \| - \| 9 \| 11 \| - \|/)
+  })
+
+  it('sets the before and after builds side by side, with the change, and says when their load differs', () => {
+    const before = folder('before', '2.1.3-beta.32', { 'n8-idle': { servicesPushesPerMin: 60, appCpu: 10 }, 'n25-busy': { appCpu: 30 } }, starts(2400, 9))
+    const after = folder('after', '2.1.3-beta.33', { 'n8-idle': { servicesPushesPerMin: 2, appCpu: 8 }, 'n8-busy-focused': { appCpu: 5 } }, starts(1800, 0))
+    const c = RP.compareFolders(before, after)
+    expect(c.windows.rows.map((r) => [r.tag, r.key, r.before, r.after])).toEqual([['n8-idle', 'appCpu', 10, 8], ['n8-idle', 'servicesPushesPerMin', 60, 2]])
+    expect(c.starts.map((r) => [r.key, r.before, r.after, r.diff])).toEqual([['shownMsMedian', 2400, 1800, -600], ['regSpawnsMedian', 9, 0, -9], ['childrenMedian', 11, 2, -9]])
+    const md = RP.renderCompare(c).join('\n')
+    expect(md).toContain('# The beta.33 probes: before 2.1.3-beta.32 against after 2.1.3-beta.33')
+    expect(md).toMatch(/\| App CPU, % of one core \(cycles\) \| 10\.00 \| 8\.00 \| -2\.00 \| -20 % \|/)
+    expect(md).toMatch(/\| Services pushes per minute \(renderer\) \| 60\.0 \| 2\.0 \| -58\.0 \| -97 % \|/)
+    expect(md).toMatch(/\| reg\.exe in the first 20 s \(median\) \| 9 \| 0 \| -9 \| -100 % \|/)
+    expect(md).toContain('Windows only one build has: n25-busy (before), n8-busy-focused (after).')
+    expect(md).not.toContain('do not compare')
+    const other = RP.renderCompare(RP.compareFolders(before, folder('after', '2.1.3-beta.33', {}, null, 'off'))).join('\n')
+    expect(other).toContain('The two runs had different fake CLI load (status=2,chunks=30 against off): their figures do not compare.')
   })
 })
