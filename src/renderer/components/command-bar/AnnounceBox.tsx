@@ -18,6 +18,8 @@ export const ANNOUNCE_WORDS = Object.freeze({
   cut: (max: string) => `Cut to ${max} characters`,
   /** The field is at the cap. */
   atCap: (max: string) => `${max} characters max`,
+  /** The cap's hover: why it is there. */
+  capHover: (max: string) => `${max} characters is the most one announcement holds.`,
 })
 
 /** The key caps' hover. With "Type it only" it does not promise a send. */
@@ -147,7 +149,7 @@ export function AnnounceBox({ rect, draft, typeOnly, onDraft, onSend, onClose }:
           <KeyCap cap={ANNOUNCE_WORDS.shiftEnter} does={ANNOUNCE_WORDS.newLine} />
         </div>
         {(cut || atCap) && (
-          <div className="mt-1 text-[11px] leading-tight" style={{ color: 'var(--status-warning)' }} role="status" title={`${max} characters is the most one announcement holds.`} data-testid="announce-cap">
+          <div className="mt-1 text-[11px] leading-tight" style={{ color: 'var(--status-warning)' }} role="status" title={ANNOUNCE_WORDS.capHover(max)} data-testid="announce-cap">
             {cut ? ANNOUNCE_WORDS.cut(max) : ANNOUNCE_WORDS.atCap(max)}
           </div>
         )}

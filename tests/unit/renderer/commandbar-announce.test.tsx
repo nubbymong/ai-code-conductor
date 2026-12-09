@@ -31,6 +31,8 @@ import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { sentenceProblems } from '../../helpers/no-sentence'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -74,6 +76,7 @@ const { useCommandBarStore } = await import('../../../src/renderer/stores/comman
 const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
 const { ANNOUNCE_MAX_CODE_POINTS } = await import('../../../src/renderer/lib/commandBroadcast')
+const { ANNOUNCE_WORDS } = await import('../../../src/renderer/components/command-bar/AnnounceBox')
 
 /** Two agent tabs (one over SSH), a terminal-only tab, Ask Conductor and an ended tab. */
 const OPEN = [
@@ -242,6 +245,10 @@ describe('the compose box (change 2): one draft for the app', () => {
     expect([...draft()].length).toBe(8_000)
     expect(byTest('announce-cap')!.textContent).toBe('Cut to 8,000 characters')
     expect(byTest('announce-cap')!.getAttribute('title')).toBe('8,000 characters is the most one announcement holds.')
+    // Its hover is a keyed word like the rest of the box's (lane V1 review, NIT), said once in the source.
+    expect(byTest('announce-cap')!.getAttribute('title')).toBe(ANNOUNCE_WORDS.capHover('8,000'))
+    const source = readFileSync(resolve(__dirname, '../../../src/renderer/components/command-bar/AnnounceBox.tsx'), 'utf8')
+    expect(source.split('is the most one announcement holds').length - 1).toBe(1)
   })
 })
 
