@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { SERVICE_ID } from '../../shared/service-health'
 import type { DiagnosticsSnapshot, ServiceHealth } from '../../shared/service-health'
-import { cardsNeedingYou } from './services/servicesModel'
+import { cardsNeedingYou, serviceState } from './services/servicesModel'
 import type { HelperCardModel } from './services/servicesModel'
 import { useHelperCards } from './services/useHelperCards'
 
@@ -23,18 +23,31 @@ const STATE_SEVERITY: Record<string, number> = {
 
 type Reading = { tone: Tone; word: string | null; tip: string }
 
+/** The pill's hover: its state in a word or two, in the overlay's own words
+ *  (services/servicesModel.ts serviceState), never a row's internals
+ *  (2.1.3-beta.33 lane V3, the Fable review of beta.32, finding 21; the
+ *  approved mockup v8 draws "Services: all running", "Services: degraded",
+ *  "Services: needs you"). The detail is in the overlay. */
+export const SERVICES_TIP = {
+  unknown: 'Services: unknown',
+  allRunning: 'Services: all running',
+  needsYou: 'Services: needs you',
+  off: 'Services: off',
+  state: (word: string) => `Services: ${word}`,
+} as const
+
 /** What the pill says: the services' worst row, and where that is well (green)
  *  or off (grey) a helper card that needs the user turns it amber, with no
- *  word (Services v3 draws the dot alone) and the card's state in the tip.
- *  A service that is worse (amber with its own word, or red) decides it. */
+ *  word (Services v3 draws the dot alone). A service that is worse (amber
+ *  with its own word, or red) decides it. */
 function worst(services: ServiceHealth[], needing: readonly HelperCardModel[] = []): Reading {
   const r = worstService(services)
   if (needing.length === 0 || r.tone === 'amber' || r.tone === 'red') return r
-  return { tone: 'amber', word: null, tip: needing.map((c) => `${c.name}: ${c.state.word}`).join(', ') }
+  return { tone: 'amber', word: null, tip: SERVICES_TIP.needsYou }
 }
 
 function worstService(services: ServiceHealth[]): Reading {
-  if (!services.length) return { tone: 'grey', word: null, tip: 'Services: unknown' }
+  if (!services.length) return { tone: 'grey', word: null, tip: SERVICES_TIP.unknown }
 
   // Pick the row with the highest severity across ALL rows. Falls back to the
   // first of them when severities are tied (e.g. all listening = green).
@@ -42,15 +55,15 @@ function worstService(services: ServiceHealth[]): Reading {
     (STATE_SEVERITY[b.state] ?? 0) > (STATE_SEVERITY[a.state] ?? 0) ? b : a
   )
 
-  const tip = `${s.label}: ${s.host} ${s.state}${s.port ? ' :' + s.port : ''} - ${s.inFlight} in-flight`
+  const tip = SERVICES_TIP.state(serviceState(s).word)
   switch (s.state) {
     case 'listening':
-      return { tone: 'green', word: null, tip }
+      return { tone: 'green', word: null, tip: SERVICES_TIP.allRunning }
     case 'crashed':
       return { tone: 'red', word: 'Down', tip }
     case 'stopped':
       // Only reached when every row is stopped.
-      return { tone: 'grey', word: null, tip: `${s.label}: off` }
+      return { tone: 'grey', word: null, tip: SERVICES_TIP.off }
     // A row that is coming up says so. It is not degraded: at every launch the
     // utility processes and the MCP server take a moment to start.
     case 'starting':
@@ -85,9 +98,16 @@ const TONE: Record<Tone, string | undefined> = {
 interface Props {
   open: boolean
   onOpen: () => void
+  /** The pill itself, so the overlay can give focus back to it on Escape. */
+  buttonRef?: React.Ref<HTMLButtonElement>
 }
 
-export default function ConductorHealthPill({ open, onOpen }: Props) {
+/**
+ * The Services part of the title bar's AI Code Conductor group (2.1.3-beta.33
+ * lane V3; the approved mockup v8: [AICC logo | Services | Sentinel], one
+ * capsule, as the Claude group is). It opens the Services overlay.
+ */
+export default function ConductorHealthPill({ open, onOpen, buttonRef }: Props) {
   const [snap, setSnap] = useState<DiagnosticsSnapshot | null>(null)
 
   useEffect(() => {
@@ -110,18 +130,19 @@ export default function ConductorHealthPill({ open, onOpen }: Props) {
   return (
     <button
       type="button"
+      ref={buttonRef}
       onClick={onOpen}
       data-conductor-pill
-      className="cap titlebar-no-drag"
+      className="cap-part titlebar-no-drag"
+      data-tone={TONE[w.tone]}
       title={w.tip}
       aria-expanded={open}
-      aria-label="Services health and PTY integrity diagnostics"
+      aria-haspopup="dialog"
+      aria-label="Services"
     >
-      <span className="cap-part" data-tone={TONE[w.tone]}>
-        <span className={`cap-dot rounded-full ${DOT[w.tone]}`} />
-        <span>Services</span>
-        {w.word && <span className="cap-word">{w.word}</span>}
-      </span>
+      <span className={`cap-dot rounded-full ${DOT[w.tone]}`} />
+      <span>Services</span>
+      {w.word && <span className="cap-word">{w.word}</span>}
     </button>
   )
 }

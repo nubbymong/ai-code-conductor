@@ -372,7 +372,8 @@ describe('the title-bar caps clear theirs (planning #567, mockup v7\'s title bar
     expect(ruleValue('.cap-part', 'background-color')).toBe('color-mix(in srgb, var(--text-primary) 8%, transparent)')
     expect(ruleValue('.cap', 'background-color')).toBe('var(--surface-panel)')
     // A part that is not well keeps its tint under the pointer; a ring says so.
-    expect(CSS).toMatch(/button\.cap:hover \.cap-part:not\(\[data-tone\]\) \{/)
+    // Since lane V3 (mockup v8) the part is the button: its own hover.
+    expect(CSS).toMatch(/button\.cap-part:hover:not\(\[data-tone\]\) \{/)
   })
 
   it('a well part\'s word reads at 4.5:1, under the pointer and open too', () => {

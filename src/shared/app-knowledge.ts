@@ -101,7 +101,7 @@ Under Session helpers, each machine's session helper has one card: This computer
 
 Advanced opens every row and card, and adds a second column: PTY integrity, the Session Watchdog's list and the Event log. Show log, in any menu, opens Advanced with that item's lines alone. The overlay's own menu has Copy diagnostics and Open logs.
 
-The pill follows the worst row. It says Starting or Restarting, in amber, while a service comes up, Degraded or Fallback for a service that runs in a reduced way, and Down, in red, for one that crashed. Where the services alone would leave it green or grey, a session helper card that needs you turns it amber, with no word; point at the pill for which card, and its state. A service you switched off, such as logging or Tokenomics, does not turn it grey: it is grey only when every service is stopped. When a service stops unexpectedly the app restarts it, and gives up after 5 restarts in a row (see Which settings apply where).`,
+The pill follows the worst row. It says Starting or Restarting, in amber, while a service comes up, Degraded or Fallback for a service that runs in a reduced way, and Down, in red, for one that crashed. Where the services alone would leave it green or grey, a session helper card that needs you turns it amber, with no word. Point at the pill and it says the state in words (Services: needs you, Services: down, and so on); the overlay shows which card. A service you switched off, such as logging or Tokenomics, does not turn it grey: it is grey only when every service is stopped. When a service stops unexpectedly the app restarts it, and gives up after 5 restarts in a row (see Which settings apply where).`,
   },
   {
     id: 'github',

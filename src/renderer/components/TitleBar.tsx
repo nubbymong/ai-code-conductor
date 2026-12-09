@@ -149,6 +149,8 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   const [panelOpen, setPanelOpen] = useState(false)
   const [panelMounted, setPanelMounted] = useState(false)
   const panelCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // The Services part: the overlay gives focus back to it when Escape closes it.
+  const servicesRef = useRef<HTMLButtonElement | null>(null)
 
   const openPanel = () => {
     if (panelCloseTimer.current) { clearTimeout(panelCloseTimer.current); panelCloseTimer.current = null }
@@ -250,20 +252,33 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
         <PrereleaseChip className="ml-2" />
       </div>
 
-      {/* One uniform gap between every cap (Services, Claude Code, Codex,
-          Sentinel, theme): the container gap is the ONLY spacing — no
-          per-chip margins, which produced alternating 4px/12px gaps. */}
+      {/* One uniform gap between every group (the app's, Claude's, Codex's,
+          then the theme): the container gap is the ONLY spacing — no
+          per-chip margins, which produced alternating 4px/12px gaps. Every
+          group is one capsule of one height, baseline and font (styles.css
+          .cap), as the approved mockup v8 draws the title bar. */}
       <div className="titlebar-no-drag flex items-center gap-2">
-        {/* Conductor services health pill + anchored diagnostics console (D1b) */}
-        <div className="relative">
-          <ConductorHealthPill open={panelOpen} onOpen={() => (panelOpen ? closePanel() : openPanel())} />
-          {panelMounted && <ConductorServicesPanel open={panelOpen} onClose={closePanel} onOpenMachine={onOpenMachine} />}
+        {/* 2.1.3-beta.33 (lane V3; the owner, 2026-12-09: "We can join it
+            with sentintel and tag the AICC logo on it like you ahve done with
+            claude"; the approved mockup v8): the app's own group, its logo,
+            then Services (it opens the Services overlay) and Sentinel. The
+            overlay stands under the group, right-aligned to it, outside the
+            capsule (which clips). */}
+        <div className="relative flex items-center">
+          <span className="cap" role="group" aria-label="AI Code Conductor" data-testid="status-group-aicc">
+            <span className="cap-logo" data-brand="aicc" aria-hidden data-testid="status-group-aicc-logo">
+              <BrandMark />
+            </span>
+            <ConductorHealthPill open={panelOpen} onOpen={() => (panelOpen ? closePanel() : openPanel())} buttonRef={servicesRef} />
+            <SentinelDot />
+          </span>
+          {panelMounted && <ConductorServicesPanel open={panelOpen} onClose={closePanel} onOpenMachine={onOpenMachine} returnFocusTo={servicesRef} />}
         </div>
         {/* Claude service status, while Claude Code is on: one cap, its
             logo and two parts (Claude Code + Claude.ai), with the API in the
             tooltip and as a part of its own only when it is not operational. */}
         {claudeReadAt && (
-          <span className="cap" title={claudeTooltip} data-testid="status-group-claude">
+          <span className="cap" role="group" aria-label="Claude" title={claudeTooltip} data-testid="status-group-claude">
             {/* Its logo, in the harness colour (styles.css [data-harness]). */}
             <span className="cap-logo" data-harness="claude" role="img" aria-label="Claude Code" title="Claude Code">
               <CardGlyph name="h-claude" />
@@ -277,7 +292,7 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
             pill (the Codex CLI), with the Codex API in the tooltip and as its
             own pill only when it is not operational, as Claude's API is. */}
         {codexReadAt && (
-          <span className="cap" title={codexTooltip} data-testid="status-group-codex">
+          <span className="cap" role="group" aria-label="Codex" title={codexTooltip} data-testid="status-group-codex">
             <span className="cap-logo" data-harness="codex" role="img" aria-label="Codex" title="Codex">
               <CardGlyph name="h-codex" />
             </span>
@@ -285,7 +300,6 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
             {codexApiStatus && codexApiStatus !== 'operational' && <StatusPill label="Codex API" word="API" status={codexApiStatus} />}
           </span>
         )}
-        <SentinelDot />
         <ThemeToggle />
         {/* The window's own minimize, maximize and close (none on macOS, which
             keeps its native traffic lights). */}
