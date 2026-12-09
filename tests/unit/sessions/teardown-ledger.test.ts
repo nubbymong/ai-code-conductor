@@ -228,6 +228,7 @@ const { composeProviders } = await import('../../../src/main/providers/compose')
 const { registerProviderPackage, tryGetProviderPackage, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
 const { PROVIDER_IDS, DEFAULT_PROVIDER_ID } = await import('../../../src/shared/providers')
 const { logInfo } = await import('../../../src/main/debug-logger')
+const { entrySentinel } = await import('../../../src/shared/container-command')
 
 /** The second provider's id, and a name pty-manager.ts spells with its word. */
 const SECOND = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)!
@@ -303,14 +304,6 @@ const holeAt = (kind: string, ending: string, point: string, fact: Fact): Hole |
 /** Facts no kind of part 1 holds at an ending, each with why (the acquisition guard). */
 const NOT_HELD: Partial<Record<Fact, string>> = {
   lastResumeTarget: 'consumed by the Claude Code launch that follows its capture (pty-manager.ts getLastResumeTarget at the launch); never held at an ending of part 1\'s kinds',
-  sshNonceBySession: 'an SSH tab\'s: the legacy SSH family comes in the next commit',
-  sshEntryNonceBySession: 'an SSH tab\'s: the legacy SSH family comes in the next commit',
-  sshFlows: 'an SSH tab\'s: the legacy SSH family comes in the next commit',
-  sshOscBuffers: 'an SSH tab\'s: the legacy SSH family comes in the next commit',
-  sshTargetBySession: 'an SSH tab\'s: the legacy SSH family comes in the next commit',
-  sshSetupTargetBySession: 'an SSH tab\'s: the legacy SSH family comes in the next commit',
-  endDispatchedBySession: 'an SSH tab\'s: the legacy SSH family comes in the next commit',
-  sshTmuxWrappedBySession: 'an SSH tab\'s: the legacy SSH family comes in the next commit',
 }
 
 type Snap = Record<Fact, boolean | null>
@@ -318,7 +311,7 @@ const seenHeld = new Set<Fact>()
 const holesSeen = new Set<Hole>()
 /** The named rows besides the ledger's own, each met at least once (the acquisition guard). */
 const rowsMet = new Set<string>()
-const ROWS = ['the lease goes when its process does', 'carry: not ended while the old run ends', 'carry: ended after its exit', 'carry: ended after the grace', 'carry: the kept conversation survives the kill']
+const ROWS = ['P7 keeps the SSH targets under a setup mark', 'the lease goes when its process does', 'carry: not ended while the old run ends', 'carry: ended after its exit', 'carry: ended after the grace', 'carry: the kept conversation survives the kill']
 const checked = { byState: new Set<Fact>(), cells: 0 }
 
 interface Keys { runs: unknown[]; leases: unknown[]; conversations: string[] }
@@ -478,8 +471,63 @@ const helperAsked: string[] = []
 /** A respawn's own launch is under way (its questions to the helper are the launch's, not the ending's). */
 let inLaunch = false
 const launching = async <T>(go: () => T | Promise<T>): Promise<T> => { inLaunch = true; try { return await go() } finally { inLaunch = false } }
+const SSH = { username: 'dev', host: 'box.example.com', port: 2222, remotePath: '~' }
+const CONTAINER = { type: 'container', engine: 'docker', container: 'ledger-test' }
 const NO_KEYS = (stand: StandIn): Keys => ({ runs: [stand.handle], leases: [], conversations: [] })
 
+/** Legacy SSH (node-pty runs ssh): Claude Code set up inside a container on its host (its setup mark kept past a
+ *  kill that is not a close), the same left running in tmux, and a terminal whose End was sent. */
+function sshKinds(): Kind[] {
+  return [
+    {
+      name: 'ssh Claude Code', family: 'ssh',
+      holds: ['ptySessions', 'sshNonceBySession', 'sshEntryNonceBySession', 'sshFlows', 'sshOscBuffers', 'sshTargetBySession', 'sshSetupTargetBySession', 'livePtySessions', 'sessionMeta'],
+      options: () => ({ ssh: { ...SSH, runtime: CONTAINER } }),
+      start(id) {
+        spawnPty(win, id, this.options() as never)
+        const stand = lastRun()
+        stand.feed('dev@host:~$ ')
+        getSshFlow(id)!.runPostCommand()
+        vi.advanceTimersByTime(201)
+        const nonce = pm._getSshEntryNonceForTest(id)!
+        stand.feed(`${entrySentinel(nonce, 'IN')}\r\nroot@0a1b2c3d4e5f:/# `)
+        getSshFlow(id)!.launchClaude()
+        stand.feed(`${entrySentinel(nonce, 'HERE')}\r\n`)
+        vi.advanceTimersByTime(301)
+        // A read that ends inside a sentinel's opening: held for the next.
+        stand.feed('ok \x1b]9999;')
+        return { keys: NO_KEYS(stand), exit: () => stand.exit(0) }
+      },
+    },
+    {
+      name: 'ssh Claude Code left running in tmux', family: 'ssh',
+      holds: ['ptySessions', 'sshNonceBySession', 'sshFlows', 'sshTargetBySession', 'sshSetupTargetBySession', 'sshTmuxWrappedBySession', 'livePtySessions', 'sessionMeta'],
+      options: () => ({ ssh: SSH }),
+      start(id) {
+        spawnPty(win, id, this.options() as never)
+        const stand = lastRun()
+        getSshFlow(id)!.launchClaude()
+        vi.advanceTimersByTime(300)
+        stand.feed(`setup ok ${pm._getSshNonceForTest(id)} tmux=path\r\n`)
+        vi.advanceTimersByTime(1800)
+        return { keys: NO_KEYS(stand), exit: () => stand.exit(0) }
+      },
+    },
+    {
+      name: 'ssh terminal', family: 'ssh',
+      holds: ['ptySessions', 'sshNonceBySession', 'sshFlows', 'sshOscBuffers', 'sshTargetBySession', 'endDispatchedBySession', 'livePtySessions', 'sessionMeta'],
+      options: () => ({ ssh: SSH, shellOnly: true }),
+      start(id) {
+        spawnPty(win, id, this.options() as never)
+        const stand = lastRun()
+        stand.feed('dev@host:~$ \x1b]9999;')
+        // Its End was sent (the remote session ended over a second connection).
+        void pm.endSshRemote(id)
+        return { keys: NO_KEYS(stand), exit: () => stand.exit(0) }
+      },
+    },
+  ]
+}
 const fakeManager = new Proxy({
   routesPlain: () => true, routesAgents: () => true, holdsFor: () => false, endingFor: () => false,
   spawn: (_ctx: unknown, file: string, args: string[]) => h.make(file, args).handle,
@@ -694,6 +742,11 @@ describe('the teardown ledger: this computer, through the session helper (a fake
   afterAll(() => { setSessionHelper(null) })
   afterEach(endAll)
   cells(localKinds('helper-here'), 3)
+})
+
+describe('the teardown ledger: legacy SSH', () => {
+  afterEach(endAll)
+  cells(sshKinds(), 6)
 })
 
 
