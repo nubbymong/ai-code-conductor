@@ -213,7 +213,7 @@ describe('a hold that disagrees with the record corrects the record', () => {
       return { code: 0 }
     }
     const ssh = new FakeWindowsSsh({ answer, bridge: () => holder.connect() })
-    setRemoteHelperDeps({ platform: 'win32', settings: () => ({ remoteSessionsThroughHelper: true }), machines, runner: ssh, bundledSha256: () => SHA, systemPrefersDark: () => true, onOutput: () => {}, log: (l) => logs.push(l) })
+    setRemoteHelperDeps({ platform: 'win32', settings: () => ({ remoteSessionsThroughHelper: true }), machines, runner: ssh, bundledSha256: () => SHA, systemPrefersDark: () => true, log: (l) => logs.push(l) })
     forgetRemoteHelperTab(id)
     const pty = remoteHelperPty(win as never, id, { ssh: PLAIN, shellOnly: true }, 100, 30)
     expect(pty, 'the Terminal only tab goes through the helper').not.toBeNull()

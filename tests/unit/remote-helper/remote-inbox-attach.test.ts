@@ -89,7 +89,6 @@ function plugIn(machine: RemoteMachineRecord = MACHINE): void {
     runner: ssh,
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
-    onOutput: () => {},
     log: (m) => logs.push(m),
     signals,
   })

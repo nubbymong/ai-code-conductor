@@ -144,7 +144,6 @@ function plugIn(machines: unknown, signIn?: SshSignIn): void {
     runner,
     bundledSha256: () => NEW,
     systemPrefersDark: () => true,
-    onOutput: () => {},
     log: (m) => logs.push(m),
   })
 }

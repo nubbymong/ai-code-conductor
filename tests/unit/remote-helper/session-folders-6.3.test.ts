@@ -61,7 +61,7 @@ function plugIn(): void {
   setRemoteHelperDeps({
     platform: 'win32', settings: () => ({ remoteSessionsThroughHelper: true }),
     machines: { findByTarget: () => MACHINE, get: () => MACHINE, list: () => [MACHINE], installId: () => INSTALL } as unknown as RemoteMachines,
-    runner: ssh, bundledSha256: () => SHA, systemPrefersDark: () => true, onOutput: () => {}, log: (m) => logs.push(m),
+    runner: ssh, bundledSha256: () => SHA, systemPrefersDark: () => true, log: (m) => logs.push(m),
   })
 }
 

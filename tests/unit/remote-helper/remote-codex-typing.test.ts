@@ -100,7 +100,6 @@ function plugIn(holder: FakeHolder, extra: Partial<Parameters<typeof setRemoteHe
     runner: ssh,
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
-    onOutput: () => {},
     log: (m) => H.logs.push(m),
     // The session input module's door (session-input submitFirstCommand), recorded.
     typeFirstCommand: (sessionId, text, o) => { submits.push([sessionId, text, o]); return Promise.resolve({ delivered: true }) },

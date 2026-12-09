@@ -112,7 +112,6 @@ function plugIn(deps: RemoteSignalDeps, machine: RemoteMachineRecord = MACHINE):
     runner: ssh,
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
-    onOutput: () => {},
     log: (m) => logs.push(m),
     signals: deps,
   })

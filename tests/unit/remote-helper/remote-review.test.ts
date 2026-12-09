@@ -112,7 +112,6 @@ describe('a Claude Code tab through the helper registers its folder there at its
       runner: ssh,
       bundledSha256: () => SHA,
       systemPrefersDark: () => true,
-      onOutput: () => {},
       log: (m) => { logs.push(m) },
     })
   })
