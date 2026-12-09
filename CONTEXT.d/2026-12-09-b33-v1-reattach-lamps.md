@@ -80,20 +80,24 @@ ran on the fixed tip, reported with the lane; no job was re-run.
 Review fix round (an independent review of the lane found one MINOR pair and four NITs; all
 fixed, new commits on top):
 
-- MINOR 1, Restarting could end before the new CLI was back. A Restart is pressed over a running
-  PTY, and pty:data carries no spawn token, so a byte of the ended run that was already on its way
-  (or the new PTY's first frame) read as the new start's first output and ended Restarting at
-  once, the word jumping back. TerminalView now counts output for a Restarting tab only after
-  this view's own start came back as started (startLanded, reset at each spawn); output before
-  that is held aside, and if nothing else follows, the link is given back
+- MINOR 1, Restarting could end before the new CLI was back, in part. A Restart is pressed over a
+  running PTY, and pty:data carries no spawn token, so a byte of the ended run that was already on
+  its way read as the new start's first output and ended Restarting at once, the word jumping
+  back. TerminalView now counts output for a Restarting tab only after the tab's start came back
+  as started; only output that arrives BEFORE the start lands is set aside (first written as a
+  per-view flag, startLanded; kept by tab since the recheck round, see
+  2026-12-09-b33-v1-recheck-fixes.md). If nothing else follows it, the link is given back
   EARLY_OUTPUT_GRACE_MS (1500 ms, stores/tabLinkStore.ts) after the start landed, so a screen is
-  never held back for good. Only Restarting is gated: a kept session's replay may be the first
-  output of an attach, so attaching still ends on its first output as before.
+  never held back for good. NOT handled: a new PTY's first frame that arrives after the start
+  landed still ends Restarting before the CLI has drawn (open points a and b below). Only
+  Restarting is gated: a kept session's replay may be the first output of an attach, so
+  attaching still ends on its first output as before.
 - MINOR 2, the Restart button did not look or behave as the approved Restart state. While the
   tab restarts it is raised (primary text, a subtle border, a 7% fill: RESTART_RAISED_STYLE,
   RestartWord.tsx; ui/RowMenu.tsx `held` for the remote trigger), takes no danger tint under the
   pointer, and a press does nothing (aria-disabled, no restart() call: the strip's two buttons,
-  the remote trigger, its Restart item and the one-click program offer). Only for Restarting:
+  the remote trigger and its Restart item; the one-click program offer was left drawn and inert,
+  and is not drawn while the tab restarts since the recheck round). Only for Restarting:
   the mockup's .4 dimming of every control while linked is not built (open point 1), so a
   re-attaching or off tab keeps a plain Restart, which is the user's way out of a link that does
   not come back. Because an inert Restart must never be the only thing left, a Restarting tab
@@ -133,6 +137,14 @@ lane; no job re-run.
 
 Open points:
 
+- (a) A first frame after the start landed still ends Restarting. On local Windows the new
+  PTY's first frame (ConPTY's) usually arrives just after the start's answer, so the word goes
+  back to Restart before the CLI has drawn anything. The end signal (which output means the CLI
+  is back) is lane L15's decision to make; this lane only keeps the ended run's bytes from
+  counting.
+- (b) EARLY_OUTPUT_GRACE_MS = 1500 is a judgement value: long enough for a start's own first
+  frame to follow output that came early, short enough that a screen is never held back for
+  good. It has no measurement behind it.
 - The mockup also holds the status strip's telemetry, account and controls at .4 while a tab is
   linked. Not built: finding 2 does not list it, and it changes the strip at 1280. One line for
   the next pass if the owner wants it. (With it, the mockup's inert Restart would apply to a
