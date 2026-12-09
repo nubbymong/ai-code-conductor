@@ -21,7 +21,7 @@
 //  19  the toast is the mockup's one 28 px line.
 //
 // PURE: the real page over a fake window.electronAPI, no IPC.
-import React from 'react'
+import React, { act } from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { $, $$, click, flush, heldSession, install, key, machine, mount, pick, remoteState, rerender, thisStatus, unmount, visible } from './machines-harness'
 
@@ -36,6 +36,15 @@ vi.mock('../../../src/renderer/stores/sshCloseStore', async (orig) => ({
   requestCloseSession: (id: string) => closeTab.fn(id),
   endRemoteAndClose: (id: string) => endThere.fn(id),
 }))
+
+// What the Accounts page last showed (accountsPageShown), as the weekly
+// order reads it: set by a test where it needs one, and counted, so a test
+// sees whether the order was worked out.
+const pageShown = vi.hoisted(() => ({ value: null as unknown, calls: 0 }))
+vi.mock('../../../src/renderer/components/accounts/useAccountsPageData', async (orig) => {
+  const real = await orig<typeof import('../../../src/renderer/components/accounts/useAccountsPageData')>()
+  return { ...real, accountsPageShown: () => { pageShown.calls += 1; return (pageShown.value as ReturnType<typeof real.accountsPageShown> | null) ?? real.accountsPageShown() } }
+})
 
 const { default: MachinesPage } = await import('../../../src/renderer/components/MachinesPage')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
@@ -74,6 +83,8 @@ function lastKnown(list: unknown[]): void {
 }
 
 beforeEach(() => {
+  pageShown.value = null
+  pageShown.calls = 0
   closeTab.fn.mockReset()
   endThere.fn.mockReset()
   useDetachedRemotesStore.setState({ entries: [] })
@@ -243,6 +254,37 @@ describe('finding 8: the Accounts fold in the weekly order', () => {
     expect(door).toHaveBeenCalledTimes(1)
     await rerender(<MachinesPage active />)
     expect(door).toHaveBeenCalledTimes(2)
+  })
+
+  // Review round 2, finding 12: the order is worked out again as the page
+  // comes to the front, from what the Accounts page last showed, even when
+  // main's read gives nothing; while the page is behind, nothing is.
+  const shownWith = (list: ReturnType<typeof reading>[]) => ({ profiles: null, auth: {}, usage: Object.fromEntries(list.map((r) => [r.profileId, r])), lastOkAt: {}, views: {} })
+
+  it('coming to the front takes the Accounts page\'s newer figures, even when main\'s read gives nothing', async () => {
+    useAccountProfilesStore.setState({ profiles: PROFILES as never })
+    install()
+    pageShown.value = shownWith([reading('p1', 80), reading('p2', 10)])
+    await mount(page())
+    await click($('machines-this-accounts'))
+    expect(order()).toEqual(['claude:p2', 'claude:p1', 'claude:p3', 'claude:p4'])
+    await rerender(<MachinesPage active={false} />)
+    pageShown.value = shownWith([reading('p1', 5), reading('p2', 10)])
+    await rerender(<MachinesPage active />)
+    if (order().length === 0) await click($('machines-this-accounts'))
+    expect(order()).toEqual(['claude:p1', 'claude:p2', 'claude:p3', 'claude:p4'])
+  })
+
+  it('while the page is behind, a change in the accounts works nothing out', async () => {
+    useAccountProfilesStore.setState({ profiles: PROFILES as never })
+    install()
+    await mount(page())
+    expect(pageShown.calls).toBeGreaterThan(0)
+    await rerender(<MachinesPage active={false} />)
+    const before = pageShown.calls
+    await act(async () => { useAccountProfilesStore.setState({ profiles: [...PROFILES] as never }) })
+    await flush()
+    expect(pageShown.calls).toBe(before)
   })
 
   it('weeklyRows: each harness\'s rows together, in the order they came; the order\'s rank inside; a row it does not hold last', () => {

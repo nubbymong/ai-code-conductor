@@ -6,9 +6,11 @@
 // what the page last showed (accountsPageShown) and main's last known figures
 // (accountUsage.lastKnown: kept in main, no network, no credential read),
 // the newer of the two, as the Switch Account list merges them
-// (switch-account/model.ts mergeUsage). Read once each time the page is
-// shown.
-import { useEffect, useMemo, useState } from 'react'
+// (switch-account/model.ts mergeUsage). Both are read again each time the
+// page comes to the front (the page's figures even when main's read gives
+// nothing); while it is behind, nothing is worked out and the last order
+// stands.
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AccountUsage } from '../../../shared/usage-types'
 import { useAccountProfilesStore } from '../../stores/accountProfilesStore'
 import { useProviderAccountsStore } from '../../stores/providerAccountsStore'
@@ -31,6 +33,8 @@ async function readLastKnown(): Promise<Record<string, AccountUsage> | null> {
   } catch { return null }
 }
 
+const NO_ORDER: readonly string[] = []
+
 /** Every account's row key (`provider:id`) in the weekly order. Every
  *  provider is listed: the order only ranks the rows a machine shows. */
 export function useWeeklyOrder(active: boolean): readonly string[] {
@@ -43,7 +47,11 @@ export function useWeeklyOrder(active: boolean): readonly string[] {
     void readLastKnown().then((k) => { if (alive && k) setKnown(k) })
     return () => { alive = false }
   }, [active])
-  return useMemo(() => {
+  // `active` is one of the inputs: coming to the front works the order out
+  // again from what the Accounts page last showed, whatever main's read
+  // gives; behind, nothing is worked out and the last order stands.
+  const order = useMemo(() => {
+    if (!active) return null
     const shown = accountsPageShown()
     const data: AccountsPageData = {
       now: Date.now(),
@@ -54,5 +62,8 @@ export function useWeeklyOrder(active: boolean): readonly string[] {
       running: {},
     }
     return weeklyKeys(ledgerItems(data).map((i) => ({ key: `${i.providerId}:${i.account.id}`, entry: i.entry })))
-  }, [profiles, snapshot, known])
+  }, [active, profiles, snapshot, known])
+  const last = useRef<readonly string[]>(NO_ORDER)
+  if (order) last.current = order
+  return order ?? last.current
 }
