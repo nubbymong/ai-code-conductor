@@ -119,6 +119,29 @@ describe('the tab bar in the sidebar\'s order', () => {
   })
 })
 
+// The review round (NIT 11): closing the open tab opened the store's last
+// session, which was the rightmost tab before the strip followed the sidebar
+// and can be any tab now. It opens its neighbour in the strip: the tab to its
+// right, else the one to its left (stores/sessionStore.ts removeSession).
+describe('closing the open tab opens its neighbour in the strip', () => {
+  beforeEach(() => { useConfigStore.setState(CONFIG as never) })
+  afterEach(() => { useConfigStore.setState({ sections: [], groups: [], configs: [] } as never) })
+
+  it('the tab to its right, else the one to its left; a tab that is not open changes nothing', () => {
+    // The store's order differs from the strip's: g1a, g1b, g2a, loose1.
+    useSessionStore.setState({ sessions: [s('loose1', 'c-loose'), s('g1a', 'c-g1'), s('g1b', 'c-g1'), s('g2a', 'c-g2')], activeSessionId: 'g1a', renamingSessionId: null })
+    act(() => { useSessionStore.getState().removeSession('g1a') })
+    expect(useSessionStore.getState().activeSessionId).toBe('g1b')
+    act(() => { useSessionStore.getState().removeSession('g2a') })
+    expect(useSessionStore.getState().activeSessionId).toBe('g1b')
+    act(() => { useSessionStore.getState().setActiveSession('loose1') })
+    act(() => { useSessionStore.getState().removeSession('loose1') })
+    expect(useSessionStore.getState().activeSessionId).toBe('g1b')
+    act(() => { useSessionStore.getState().removeSession('g1b') })
+    expect(useSessionStore.getState().activeSessionId).toBeNull()
+  })
+})
+
 describe('Ctrl+1 to 9 and Ctrl+Tab walk the strip\'s order', () => {
   let container: HTMLDivElement
   let root: Root
