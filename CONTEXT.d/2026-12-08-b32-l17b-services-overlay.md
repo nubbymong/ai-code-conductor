@@ -58,7 +58,9 @@ remote helpers told apart.
 ### Decisions taken inside the lane
 
 - The view it opens in is the last one chosen this run (in memory, not saved: saving it
-  needs a settings field, outside this lane's files).
+  needs a settings field, outside this lane's files). Round F5 since saves it
+  (`servicesView`), so the overlay opens in the view chosen last across runs
+  (2026-12-09-b32-f5n-followups.md).
 - The MCP server's "Relaunch" is not drawn: there is no relaunch call, and its menu shows
   Restart, not allowed, "Restarts with the app", as v3's menu does.
 - The started line has no reason: the holder is not told why it started (L17.1).
@@ -94,7 +96,8 @@ remote helpers told apart.
   machine: its Check, which reaches it again); otherwise Check now. Open machine is drawn
   when the app gives the overlay a way to open the Machines page (`onOpenMachine`), never
   as an item that does nothing: wiring it is one prop through `TitleBar.tsx` from the app
-  root's machine focus, outside this lane's files.
+  root's machine focus, outside this lane's files. Round F5 wired it
+  (2026-12-09-b32-f5n-followups.md).
 - The overlay's first read answers the figures held at once (`helpers(true, false)`), then
   a read that waits for the asks; it reads a little past every 10 s (10.5 s), so each read
   finds each holder due while main's bound of one ask every 10 s holds exactly.
