@@ -863,7 +863,7 @@ export const trainingSteps: TrainingStep[] = [
       'GitHub -- sign in (OAuth / PAT / gh CLI) and configure per-session integration',
       'Custom Commands -- every command button across your configs, and what a prompt button does in every session: **Send the prompt** (the default) or **Type it only**, which leaves its text for you to send with Enter; **Announce** follows the same choice',
       'About -- version, build time, replay training, view What\'s New',
-      'Services -- the **Services** pill in the title bar opens the Services overlay: a row for each background service (hooks gateway, session logging, Tokenomics, Watchdog, MCP server) with its real state and a Restart where one makes sense, and a card for the session helper on every machine, with **Open machine** in its menu. **Simple** or **Advanced**, as you chose last. The pill turns amber, with no word, while a session helper needs you',
+      'Services -- the **Services** pill in the title bar opens the Services overlay: a row for each background service (hooks gateway, session logging, Tokenomics, Watchdog, MCP server) with its real state and a Restart where one makes sense, and a card for the session helper on every machine, with **Open machine** in its menu. **Simple** or **Advanced**, as you chose last. The pill turns amber, with no word, while the helper on a machine you added needs you',
     ],
     howToTrigger: [
       { label: 'Open', value: 'Click  ⚙  in the sidebar nav' },

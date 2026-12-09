@@ -1732,7 +1732,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'The Services pill shows what runs in the background',
         title: 'The Services Overlay',
-        body: 'The **Services** pill in the title bar is a dot and a word for the app\'s background services. Click it for the overlay: a row each for the **Hooks gateway**, **Session logging**, **Tokenomics**, the **Watchdog** and the **MCP server**, and under **Session helpers** a card for the session helper on each machine, This computer first, with its sessions, CPU and memory.\n\nThe pill turns **amber with no word** while a session helper card needs you: point at it for which. A card\'s menu has **Open machine**, which shows that machine on the Machines page. **Simple** or **Advanced** stays as you left it; Advanced adds each helper\'s last half hour, PTY integrity, the Watchdog and the event log.',
+        body: 'The **Services** pill in the title bar is a dot and a word for the app\'s background services. Click it for the overlay: a row each for the **Hooks gateway**, **Session logging**, **Tokenomics**, the **Watchdog** and the **MCP server**, and under **Session helpers** a card for the session helper on each machine, This computer first, with its sessions, CPU and memory.\n\nThe pill turns **amber with no word** while the helper on a machine you added needs you: point at it for which. A card\'s menu has **Open machine**, which shows that machine on the Machines page. **Simple** or **Advanced** stays as you left it; Advanced adds each helper\'s last half hour, PTY integrity, the Watchdog and the event log.',
         focusHint: 'Title bar -- the Services pill',
       },
     },

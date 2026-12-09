@@ -2117,7 +2117,7 @@ describe('the 2.1.3-beta.6 sweep', () => {
     expect(k).toContain('delete only that helper folder. Leave the AI Code Conductor folder around it in place')
   })
 
-  it('the Services section says the Session helper card reads crashed and turns the pill Down', () => {
+  it('the Services section says This computer\'s card reads failed or not installed and turns the pill Down', () => {
     const s = body('services')
     expect(s).toContain('Session helper')
     // 2.1.3-beta.32 (lane L10 pass 2): the Services overlay v3 draws This computer's helper as a card that reads failed or not installed, and off (planning #552).

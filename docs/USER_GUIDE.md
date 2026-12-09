@@ -290,9 +290,10 @@ reports. **Advanced** opens them all, with each helper's last half hour,
 PTY integrity, the Session Watchdog and the event log. The overlay opens in
 the view you chose last.
 
-- **A card that needs you** says why, with its one action: **Start** (a
-  failed helper on this computer) or **Reconnect** (a machine). The pill
-  then turns amber, with no word; point at it for which card.
+- **A card that needs you** says why. A failed helper on this computer has
+  **Start**, and the pill reads **Down** in red; a machine that needs you
+  has **Reconnect**, and the pill then turns amber, with no word; point at
+  it for which card.
 - **A card's menu** has **Open machine**, which shows that machine on the
   Machines page, **Show log** and **Copy report**.
 

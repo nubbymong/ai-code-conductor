@@ -255,8 +255,32 @@ describe('pass 2: the Services overlay v3', () => {
     expect(entry!.highlights).toContain('The Services overlay shows the session helper on every machine, with its health and use.')
     expect(entryText()).toContain('The Services overlay is rebuilt.')
     expect(entryText()).toContain('The overlay opens in the view you chose last.')
-    expect(entryText()).toContain('its menu has Open machine, which shows that machine on the Machines page.')
-    expect(entryText()).toContain('The Services pill in the title bar turns amber, with no word, while a session helper card needs you; point at it for which one.')
+    expect(entryText()).toContain('a card\'s menu has Open machine, which shows that machine on the Machines page.')
+    expect(entryText()).toContain('The Services pill in the title bar turns amber, with no word, while the helper on a machine you added needs you; point at it for which one.')
+  })
+
+  // Review round (L10b2n): the amber pill is for a machine you added (This
+  // computer's failed or missing helper turns it red, Down, and red outranks
+  // amber), and only a failed helper here has Start, only a machine that needs
+  // you has Reconnect (a not installed card has no action).
+  it('the changelog says which card has Start, which has Reconnect, and that the amber pill is for a machine you added', () => {
+    expect(entryText()).toContain('A failed helper on this computer has Start, a machine that needs you has Reconnect, and a card\'s menu has Open machine')
+    expect(entryText()).not.toContain('has its one action, Start or Reconnect')
+    expect(entryText()).not.toContain('while a session helper card needs you')
+  })
+
+  it('the Feature Guide leads a card\'s menu with Start only for This computer and Reconnect only for a machine', () => {
+    const s = flat(services!.body)
+    expect(s).toContain('A card\'s menu leads with Start while This computer\'s helper has failed or is starting, and with Reconnect while a machine needs you or is reconnecting; otherwise with Check now, then has Open machine,')
+    expect(s).not.toContain('leads with Start or Reconnect while the card is not healthy')
+  })
+
+  it('the changelog entry keeps the indent of its neighbours on every change line', () => {
+    const source = readFileSync(resolve(ROOT, 'src/renderer/changelog.ts'), 'utf8').replace(/\r\n/g, '\n')
+    const top = source.slice(source.indexOf("version: '2.1.3-beta.32'"), source.indexOf("version: '2.1.3-beta.31'"))
+    const lines = top.split('\n').filter((l) => /^\s*\{ type: '(feature|fix|improvement)'/.test(l))
+    expect(lines.length).toBeGreaterThan(0)
+    for (const l of lines) expect(l, l.slice(0, 60)).toMatch(/^ {6}\{ type: /)
   })
 
   it('the Feature Guide says what v3 draws, and nothing of the panel before it', () => {
@@ -281,12 +305,12 @@ describe('pass 2: the Services overlay v3', () => {
   it('the tip names the amber pill and Open machine, and the cards say the overlay', () => {
     const tip = tipText('tip.services-panel')
     expect(TIPS_LIBRARY.find((t) => t.id === 'tip.services-panel')!.variants.primary.title).toBe('The Services Overlay')
-    expect(tip).toContain('The pill turns **amber with no word** while a session helper card needs you')
+    expect(tip).toContain('The pill turns **amber with no word** while the helper on a machine you added needs you')
     expect(tip).toContain('A card\'s menu has **Open machine**')
     expect(tip).toContain('**Simple** or **Advanced** stays as you left it')
     expect(tips).not.toMatch(/Services panel|Services Panel/)
     expect(card('settings')).toContain('and a card for the session helper on every machine, with **Open machine** in its menu.')
-    expect(card('settings')).toContain('The pill turns amber, with no word, while a session helper needs you')
+    expect(card('settings')).toContain('The pill turns amber, with no word, while the helper on a machine you added needs you')
     expect(card('settings')).not.toContain('session helper) with its real state')
     expect(card('machines')).toContain('Title bar -> Services pill -> Session helpers')
   })
@@ -296,8 +320,10 @@ describe('pass 2: the Services overlay v3', () => {
     expect(g).toContain('### The Services overlay')
     expect(g).toContain('The overlay opens in the view you chose last.')
     expect(g).toContain('**A card\'s menu** has **Open machine**, which shows that machine on the Machines page')
+    expect(g).toContain('A failed helper on this computer has **Start**, and the pill reads **Down** in red; a machine that needs you has **Reconnect**, and the pill then turns amber, with no word; point at it for which card.')
+    expect(g).not.toContain('with its one action')
     const r = read('README.md')
-    expect(r).toContain('and a card for the session helper on every machine, with its sessions, CPU and memory as that helper reports them. The pill turns amber while a helper needs you.')
+    expect(r).toContain('and a card for the session helper on every machine, with its sessions, CPU and memory as that helper reports them. The pill turns amber while the helper on a machine you added needs you.')
     expect(r).not.toContain('has a card for each background service')
   })
 })
