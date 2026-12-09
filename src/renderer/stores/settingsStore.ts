@@ -370,6 +370,11 @@ export interface AppSettings {
    *  All or a saved view), its "Hide in use" switch and the pressed overview
    *  tile. Read through accountContextOf. Absent = Availability. */
   accountContext?: AccountContext
+  /** 2.1.3-beta.32 (#552): the view the Services overlay opens in, the one the
+   *  user chose last (its Simple / Advanced switch). Read through
+   *  servicesViewOf: absent (a file from before this field, beta.31 or stable)
+   *  and any other value read Simple. */
+  servicesView?: 'simple' | 'advanced'
   fontMigratedV2?: boolean  // one-time guard: existing installs moved off the old Cascadia Code/14 default
   gpuDefaultOnMigrated?: boolean  // one-time guard (#374): existing installs that had GPU rendering off (incl. the value auto-persisted while it was opt-in) moved to the new default-on
   identityColorMigratedV2?: boolean      // one-time guard: saved-config colours migrated to identity keys

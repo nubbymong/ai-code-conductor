@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
 import { useSessionStore } from '../stores/sessionStore'
+import { useSettingsStore } from '../stores/settingsStore'
 import { HELPER_HEALTH_READ_EVERY_MS, SERVICE_ID } from '../../shared/service-health'
 import type { DiagnosticsSnapshot, HelperHealthSnapshot } from '../../shared/service-health'
 import type { MachineStatus } from '../../shared/machines'
 import type { RemoteMachineView } from '../../shared/remote-machines'
 import { SERVICES_CSS } from './services/servicesCss'
-import { HELPER_ACTION, SERVICES_MACHINES_EVERY_READS, endedTabsByMachine, helperCards, helperKey, logLines, restartOf, serviceKey, waitStarts, type HelperCardModel } from './services/servicesModel'
+import { HELPER_ACTION, SERVICES_MACHINES_EVERY_READS, endedTabsByMachine, helperCards, helperKey, logLines, restartOf, serviceKey, servicesViewOf, waitStarts, type HelperCardModel } from './services/servicesModel'
 import { AdvancedColumn, DotsButton, HelperCard, ItemMenu, ServiceRow, type MenuItemSpec } from './services/ServicesParts'
 
 // The Services overlay, under the title bar's Conductor pill.
@@ -31,9 +32,6 @@ import { AdvancedColumn, DotsButton, HelperCard, ItemMenu, ServiceRow, type Menu
 // computer's the Session helper row main pushes, each machine's the reports'
 // links and its record (status every read, the machines' list every third).
 
-/** The view the panel opens in: Simple, or what the user chose last this run. */
-let viewThisRun: 'simple' | 'advanced' = 'simple'
-
 /** The width of each view (the mockup's --svc-w and --svc-wide). */
 const SIMPLE_W = 380
 const ADVANCED_W = 692
@@ -52,7 +50,10 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const [helpers, setHelpers] = useState<HelperHealthSnapshot | null>(null)
   const [status, setStatus] = useState<MachineStatus | null>(null)
   const [machines, setMachines] = useState<RemoteMachineView[]>([])
-  const [view, setViewState] = useState<'simple' | 'advanced'>(viewThisRun)
+  // The view it opens in: what the user chose last, kept in the settings
+  // (servicesView; absent or anything else reads Simple).
+  const updateSettings = useSettingsStore((s) => s.updateSettings)
+  const [view, setViewState] = useState<'simple' | 'advanced'>(() => servicesViewOf(useSettingsStore.getState().settings.servicesView))
   const [openKey, setOpenKey] = useState<string | null>(null)
   const [menu, setMenu] = useState<MenuState | null>(null)
   const [note, setNote] = useState<string | null>(null)
@@ -164,8 +165,10 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   }, [say])
 
   const setView = (v: 'simple' | 'advanced') => {
-    viewThisRun = v
+    if (v === view) return
     setViewState(v)
+    // config-saver retries a failed write and records it itself; the switch holds either way.
+    void updateSettings({ servicesView: v })
   }
 
   const services = useMemo(() => (snap?.services ?? []).filter((s) => s.id !== SERVICE_ID.helper), [snap])

@@ -1,0 +1,66 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useSessionStore } from '../../stores/sessionStore'
+import { HELPER_HEALTH_CLOSED_EVERY_MS, HELPER_HEALTH_READ_EVERY_MS } from '../../../shared/service-health'
+import type { HelperHealthSnapshot, ServiceHealth } from '../../../shared/service-health'
+import type { MachineStatus } from '../../../shared/machines'
+import type { RemoteMachineView } from '../../../shared/remote-machines'
+import { SERVICES_MACHINES_EVERY_READS, endedTabsByMachine, helperCards, waitStarts } from './servicesModel'
+import type { HelperCardModel } from './servicesModel'
+
+/**
+ * 2.1.3-beta.32 (planning #552, round F5n): the helper cards the Services
+ * overlay draws, for the title bar's Services cap, which has to say when one
+ * needs you with the overlay shut. The cards are servicesModel's own
+ * (helperCards: the one rule for each state); only the reads are this
+ * hook's, taken from the same sources the overlay reads: the helpers'
+ * reports as main holds them (no wait, and not as the overlay's watch, so
+ * main keeps its closed pace), This computer's status, and the machines'
+ * list.
+ *
+ * Every HELPER_HEALTH_CLOSED_EVERY_MS while the overlay is shut (the pace
+ * main reads the helpers at); every HELPER_HEALTH_READ_EVERY_MS while it is
+ * open. In both the machines' list is read with the first read and then each
+ * third (SERVICES_MACHINES_EVERY_READS), as the overlay reads it: each of its
+ * reads checks the app's bundled helper files (readBuildHelpers), and this
+ * one runs for as long as the app does. Shutting the overlay reads all three
+ * at once. A read that has no bridge (a build without one) leaves the cards
+ * as they were.
+ */
+export function useHelperCards(open: boolean, helperRow: ServiceHealth | undefined): HelperCardModel[] {
+  const [helpers, setHelpers] = useState<HelperHealthSnapshot | null>(null)
+  const [status, setStatus] = useState<MachineStatus | null>(null)
+  const [machines, setMachines] = useState<RemoteMachineView[]>([])
+  const sessions = useSessionStore((s) => s.sessions)
+  // When each machine was first read with tabs open and no link (waitStarts), as the overlay keeps it.
+  const waits = useRef<ReadonlyMap<string, number>>(new Map())
+
+  useEffect(() => {
+    let alive = true
+    const api = window.electronAPI
+    let reads = 0
+    const read = () => {
+      const n = reads++
+      void Promise.resolve().then(() => api?.serviceHealth?.helpers?.(false, false)).then((h) => { if (alive && h) setHelpers(h) }).catch(() => { /* not read this time */ })
+      void Promise.resolve().then(() => api?.machines?.status?.()).then((s) => { if (alive && s) setStatus(s) }).catch(() => { /* not read this time */ })
+      if (n % SERVICES_MACHINES_EVERY_READS === 0) {
+        void Promise.resolve().then(() => api?.machines?.remote?.state?.()).then((s) => { if (alive && s && Array.isArray(s.machines)) setMachines(s.machines) }).catch(() => { /* not read this time */ })
+      }
+    }
+    read()
+    const t = window.setInterval(read, open ? HELPER_HEALTH_READ_EVERY_MS : HELPER_HEALTH_CLOSED_EVERY_MS)
+    return () => { alive = false; window.clearInterval(t) }
+  }, [open])
+
+  return useMemo(() => {
+    waits.current = waitStarts(waits.current, helpers, machines)
+    return helperCards({
+      helpers,
+      status,
+      machines,
+      helperRow,
+      platform: window.electronPlatform,
+      waitingSince: waits.current,
+      endedTabs: endedTabsByMachine(sessions, machines),
+    })
+  }, [helpers, status, machines, helperRow, sessions])
+}
