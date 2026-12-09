@@ -444,12 +444,10 @@ export function AddMenu(p: {
 /* ------------------------------------------------------------------------ */
 
 /** `disabled`: drawn, but not pressable (the broadcast chooser's Send with
- *  nothing ticked, #413). `body`: none draws the title and the buttons only
- *  (the broadcast chooser before its list, 2.1.3-beta.33 lane V1); an
- *  action's `title` is its hover. */
+ *  nothing ticked, #413). */
 export function ConfirmCard({ title, body, actions, onCancel, testId }: {
-  title: string; body?: React.ReactNode
-  actions: Array<{ label: string; onClick: () => void; primary?: boolean; danger?: boolean; disabled?: boolean; testId?: string; title?: string }>
+  title: string; body: React.ReactNode
+  actions: Array<{ label: string; onClick: () => void; primary?: boolean; danger?: boolean; disabled?: boolean; testId?: string }>
   onCancel: () => void; testId?: string
 }) {
   // Drawn in its tab (the session area's command bar, Settings' Commands page),
@@ -472,10 +470,8 @@ export function ConfirmCard({ title, body, actions, onCancel, testId }: {
         <div className="px-4 pt-4 pb-3" style={{ borderBottom: '1px solid var(--border-subtle)' }}>
           <h3 id="cmd-confirm-title" className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }} data-testid={`${testId ?? 'command-confirm'}-title`}>{title}</h3>
         </div>
-        {body != null && body !== false && (
-          <div className="px-4 py-3 text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }} data-testid={`${testId ?? 'command-confirm'}-body`}>{body}</div>
-        )}
-        <div className={`px-4 pb-4 flex justify-end gap-2 ${body != null && body !== false ? 'pt-1' : 'pt-3'}`}>
+        <div className="px-4 py-3 text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }} data-testid={`${testId ?? 'command-confirm'}-body`}>{body}</div>
+        <div className="px-4 pb-4 pt-1 flex justify-end gap-2">
           <button type="button" onClick={onCancel} className="h-7 px-3 rounded-md text-xs" style={{ background: 'var(--surface-overlay)', color: 'var(--text-secondary)' }} data-testid={`${testId ?? 'command-confirm'}-cancel`}>Cancel</button>
           {actions.map((a) => (
             <button
@@ -483,7 +479,6 @@ export function ConfirmCard({ title, body, actions, onCancel, testId }: {
               type="button"
               onClick={a.onClick}
               disabled={a.disabled}
-              title={a.title}
               data-testid={a.testId}
               className="h-7 px-3 rounded-md text-xs font-medium disabled:opacity-50 disabled:cursor-not-allowed"
               style={a.danger

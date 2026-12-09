@@ -171,12 +171,8 @@ describe('a button set to "Send to every open session" asks first: All, or the s
     expect(byTest('broadcast-chooser-all')!.textContent).toBe('All (3)')
     expect(byTest('broadcast-chooser-choose')!.textContent).toBe('Choose sessions')
     // 2.1.3-beta.31 (aicc_planning#539): the sentence names no harness.
-    // 2.1.3-beta.33 (lane V1, finding 13; planning #565): it is no paragraph
-    // in the chooser any more, only All's hover; the buttons state the choice.
-    expect(byTest('broadcast-chooser-body')).toBeNull()
-    expect(chooser()!.textContent).not.toContain('All sends it once')
-    expect(byTest('broadcast-chooser-all')!.title).toContain('each open agent session, SSH and background tabs included')
-    expect(byTest('broadcast-chooser-all')!.title).not.toMatch(/claude|codex/i)
+    expect(byTest('broadcast-chooser-body')!.textContent).toContain('each open agent session, SSH and background tabs included')
+    expect(byTest('broadcast-chooser-body')!.textContent).not.toMatch(/claude|codex/i)
     expect(submitPrompt).not.toHaveBeenCalled()
     expect(ptyWrite).not.toHaveBeenCalled()
   })
@@ -373,8 +369,7 @@ describe('Announce reaches every open agent session, whichever harness (aicc_pla
     await click('announce-send')
     expect(byTest('broadcast-chooser-title')!.textContent).toBe('Send announcement to')
     expect(byTest('broadcast-chooser-all')!.textContent).toBe('All (3)')
-    expect(byTest('broadcast-chooser-body')).toBeNull()
-    expect(byTest('broadcast-chooser-all')!.title).not.toMatch(/claude|codex/i)
+    expect(byTest('broadcast-chooser-body')!.textContent).not.toMatch(/claude|codex/i)
     await click('broadcast-chooser-choose')
     expect(listed()).toEqual(['s-1', 's-2', 's-3'])
     // Each line: the tab, its host badge, then its agent, last.
@@ -522,18 +517,6 @@ describe('answering the chooser (#413)', () => {
     expect(byTest('broadcast-chooser-all')!.textContent).toBe('All (2)')
     await click('broadcast-chooser-choose')
     expect(listed()).toEqual(['s-1', 's-3'])
-  })
-
-  // 2.1.3-beta.33 (lane V1, finding 13; planning #565): every listed session
-  // ended: the chooser says the state, the tab toast's words, no sentence.
-  it('every session it listed ended: it says No open agent session, and All and Choose sessions are off', async () => {
-    await ask()
-    SESSIONS = OPEN.map((s) => ({ ...s, ptyExited: true }))
-    render()
-    expect(byTest('broadcast-chooser-body')!.textContent).toBe('No open agent session')
-    expect(chooser()!.textContent).not.toContain('to send to.')
-    expect((byTest('broadcast-chooser-all') as HTMLButtonElement).disabled).toBe(true)
-    expect((byTest('broadcast-chooser-choose') as HTMLButtonElement).disabled).toBe(true)
   })
 })
 

@@ -31,7 +31,6 @@ import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
-import { sentenceProblems } from '../../helpers/no-sentence'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -218,20 +217,13 @@ describe('the compose box (change 2): one draft for the app', () => {
     expect(submitPrompt).not.toHaveBeenCalled()
   })
 
-  // 2.1.3-beta.33 (lane V1, the Fable review of the released beta.32,
-  // finding 13; the owner's no-sentence rule, planning #565): the hint is two
-  // key caps, each with what it does; the sentence is their hover.
-  it('Shift+Enter is a new line, not a send; the hint says so in two key caps', async () => {
+  it('Shift+Enter is a new line, not a send; the hint says so', async () => {
     render()
     await click('command-announce')
     type('first')
     await key('Enter', byTest('announce-text')!, { shiftKey: true })
     expect(byTest('broadcast-chooser')).toBeNull()
-    const hint = byTest('announce-hint')!
-    expect(Array.from(hint.querySelectorAll('kbd')).map((k) => k.textContent)).toEqual(['Enter', 'Shift+Enter'])
-    expect(hint.textContent).toBe('EnterSendShift+EnterNew line')
-    expect(hint.textContent).not.toContain('starts a new line')
-    expect(hint.getAttribute('title')).toBe('Enter sends. Shift+Enter starts a new line.')
+    expect(byTest('announce-hint')!.textContent).toBe('Enter sends. Shift+Enter starts a new line.')
   })
 
   it('holds at most 8,000 code points: a longer paste is cut, and the box says so', async () => {
@@ -240,8 +232,7 @@ describe('the compose box (change 2): one draft for the app', () => {
     await click('command-announce')
     type('x'.repeat(8_005))
     expect([...draft()].length).toBe(8_000)
-    expect(byTest('announce-cap')!.textContent).toBe('Cut to 8,000 characters')
-    expect(byTest('announce-cap')!.getAttribute('title')).toBe('8,000 characters is the most one announcement holds.')
+    expect(byTest('announce-cap')!.textContent).toBe('Cut to 8,000 characters, the most one announcement holds.')
   })
 })
 
@@ -417,28 +408,6 @@ describe('Send (changes 3 and 4): the chooser, then the broadcast path', () => {
 // the command bar draws nothing for it: nothing comes into the page between
 // the status line and the command row. Red with the old in-flow bar put back
 // into the command bar.
-// 2.1.3-beta.33 (lane V1, the Fable review of the released beta.32, finding
-// 13; the owner's no-sentence rule, planning #565): neither the box nor the
-// chooser says a sentence; the tabs' names are the user's own data.
-describe('the box and the chooser say no sentence', () => {
-  const DATA = 'textarea, [data-testid="broadcast-choice-name"], [data-testid="broadcast-choice-machine"]'
-  it('the box, at its cap too; the chooser before its list and with it', async () => {
-    render()
-    await click('command-announce')
-    expect(sentenceProblems(byTest('announce-box')!, { data: DATA })).toEqual([])
-    type('x'.repeat(8_005))
-    expect(byTest('announce-cap')).not.toBeNull()
-    expect(sentenceProblems(byTest('announce-box')!, { data: DATA })).toEqual([])
-    type(TWO_LINES)
-    await click('announce-send')
-    const chooser = byTest('broadcast-chooser')!
-    expect(byTest('broadcast-chooser-body')).toBeNull()
-    expect(sentenceProblems(chooser, { data: DATA })).toEqual([])
-    await click('broadcast-chooser-choose')
-    expect(sentenceProblems(chooser, { data: DATA })).toEqual([])
-  })
-})
-
 describe('a notice takes no room in the command bar (planning #553)', () => {
   it.each([
     ['a sentence from main', () => usePasteHintStore.getState().show('s-1', 'Nothing to paste')],
@@ -462,8 +431,7 @@ describe('"Type it only"', () => {
     expect(byTest('command-announce')!.title).toContain('type it into every open session')
     await click('command-announce')
     expect(byTest('announce-send')!.textContent).toBe('Type')
-    expect(byTest('announce-hint')!.textContent).toBe('EnterTypeShift+EnterNew line')
-    expect(byTest('announce-hint')!.getAttribute('title')).toBe('Enter types it into each session without sending it. Shift+Enter starts a new line.')
+    expect(byTest('announce-hint')!.textContent).toBe('Enter types it into each session without sending it. Shift+Enter starts a new line.')
     type(TWO_LINES)
     await click('announce-send')
     await click('broadcast-chooser-all')

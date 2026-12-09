@@ -3,18 +3,6 @@ import { useSessionStore } from '../../stores/sessionStore'
 import { useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
 import { broadcastChoices, chooserStartPick } from '../../lib/commandBroadcast'
 import { ConfirmCard } from './menus'
-import { TOAST_WORDS } from '../../lib/tab-toast-words'
-
-/** 2.1.3-beta.33 (lane V1, the Fable review of the released beta.32, finding
- *  13; the owner's no-sentence rule, planning #565): the chooser says no
- *  sentence. Before its list it is the title and its buttons, All (N) and
- *  Choose sessions, which state the choice; what All reaches is All's
- *  hover. With no session to send to it says that state, the tab toast's
- *  own words. */
-const CHOOSER_WORDS = Object.freeze({
-  allHover: 'All sends it once to each open agent session, SSH and background tabs included. Terminal-only tabs and Ask Conductor never get it.',
-  none: TOAST_WORDS.noSession,
-})
 
 /**
  * aicc_planning#413 (2.1.3-beta.17, plan section C2): what every broadcast
@@ -108,7 +96,7 @@ export default function BroadcastChooser({ label, title, listed, pressedId, onAn
 
   const none = choices.length === 0
   const body = none
-    ? <>{CHOOSER_WORDS.none}</>
+    ? <>No open agent session to send to.</>
     : choosing
       ? (
         <div ref={listRef} role="group" aria-label="Sessions to send to" className="flex flex-col gap-0.5 max-h-[40vh] overflow-y-auto -mx-1" data-testid="broadcast-chooser-list">
@@ -138,7 +126,7 @@ export default function BroadcastChooser({ label, title, listed, pressedId, onAn
           ))}
         </div>
       )
-      : null
+      : <>All sends it once to each open agent session, SSH and background tabs included. Terminal-only tabs and Ask Conductor never get it.</>
 
   return (
     <ConfirmCard
@@ -149,7 +137,7 @@ export default function BroadcastChooser({ label, title, listed, pressedId, onAn
         ? [{ label: `Send (${tickedIds.length})`, primary: true, disabled: tickedIds.length === 0, testId: 'broadcast-chooser-send', onClick: answerPicked }]
         : [
             { label: 'Choose sessions', disabled: none, testId: 'broadcast-chooser-choose', onClick: () => setChoosing(true) },
-            { label: `All (${choices.length})`, primary: true, disabled: none, testId: 'broadcast-chooser-all', title: CHOOSER_WORDS.allHover, onClick: answerAll },
+            { label: `All (${choices.length})`, primary: true, disabled: none, testId: 'broadcast-chooser-all', onClick: answerAll },
           ]}
       onCancel={() => onAnswer(null)}
     />

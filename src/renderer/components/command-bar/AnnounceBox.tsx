@@ -4,37 +4,11 @@ import { isContextMenuGesture } from '../../lib/pointer'
 import { ON_BRAND } from '../ui/Dialog'
 import { ANNOUNCE_MAX_CODE_POINTS, announcementText, capAnnouncement } from '../../lib/commandBroadcast'
 
-/** 2.1.3-beta.33 (lane V1, the Fable review of the released beta.32, finding
- *  13; the owner's no-sentence rule, planning #565): the box's words. Under
- *  the field, two key caps, each with what it does; the sentences that said
- *  it (announceHint) and the cap's reason are their hovers. */
-export const ANNOUNCE_WORDS = Object.freeze({
-  enter: 'Enter',
-  shiftEnter: 'Shift+Enter',
-  send: 'Send',
-  type: 'Type',
-  newLine: 'New line',
-  /** The field took a paste cut at the cap. */
-  cut: (max: string) => `Cut to ${max} characters`,
-  /** The field is at the cap. */
-  atCap: (max: string) => `${max} characters max`,
-})
-
-/** The key caps' hover. With "Type it only" it does not promise a send. */
+/** The hint under the field. With "Type it only" it does not promise a send. */
 export function announceHint(typeOnly: boolean): string {
   return typeOnly
     ? 'Enter types it into each session without sending it. Shift+Enter starts a new line.'
     : 'Enter sends. Shift+Enter starts a new line.'
-}
-
-/** One key cap and what it does. */
-function KeyCap({ cap, does }: { cap: string; does: string }) {
-  return (
-    <span className="inline-flex items-center gap-1">
-      <kbd className="font-mono text-[10px] rounded px-1 leading-[15px]" style={{ background: 'var(--surface-base)', border: '1px solid var(--border-strong)', color: 'var(--text-secondary)' }}>{cap}</kbd>
-      <span>{does}</span>
-    </span>
-  )
 }
 
 /**
@@ -75,7 +49,6 @@ export function AnnounceBox({ rect, draft, typeOnly, onDraft, onSend, onClose }:
   const [cut, setCut] = React.useState(false)
   const text = announcementText(draft)
   const atCap = [...draft].length >= ANNOUNCE_MAX_CODE_POINTS
-  const max = ANNOUNCE_MAX_CODE_POINTS.toLocaleString('en-US')
 
   // Above the button by default; below if there is no room above.
   React.useEffect(() => {
@@ -142,13 +115,10 @@ export function AnnounceBox({ rect, draft, typeOnly, onDraft, onSend, onClose }:
           aria-label="Announcement"
           data-testid="announce-text"
         />
-        <div className="mt-1 flex items-center gap-3 text-[11px] leading-tight" style={{ color: 'var(--text-muted)' }} title={announceHint(typeOnly)} data-testid="announce-hint">
-          <KeyCap cap={ANNOUNCE_WORDS.enter} does={typeOnly ? ANNOUNCE_WORDS.type : ANNOUNCE_WORDS.send} />
-          <KeyCap cap={ANNOUNCE_WORDS.shiftEnter} does={ANNOUNCE_WORDS.newLine} />
-        </div>
+        <div className="mt-1 text-[11px] leading-tight" style={{ color: 'var(--text-muted)' }} data-testid="announce-hint">{announceHint(typeOnly)}</div>
         {(cut || atCap) && (
-          <div className="mt-1 text-[11px] leading-tight" style={{ color: 'var(--status-warning)' }} role="status" title={`${max} characters is the most one announcement holds.`} data-testid="announce-cap">
-            {cut ? ANNOUNCE_WORDS.cut(max) : ANNOUNCE_WORDS.atCap(max)}
+          <div className="mt-1 text-[11px] leading-tight" style={{ color: 'var(--status-warning)' }} role="status" data-testid="announce-cap">
+            {cut ? `Cut to ${ANNOUNCE_MAX_CODE_POINTS.toLocaleString('en-US')} characters, the most one announcement holds.` : `${ANNOUNCE_MAX_CODE_POINTS.toLocaleString('en-US')} characters is the most one announcement holds.`}
           </div>
         )}
         <div className="mt-2 flex justify-end gap-1.5">
@@ -161,7 +131,7 @@ export function AnnounceBox({ rect, draft, typeOnly, onDraft, onSend, onClose }:
             style={{ background: 'var(--brand)', color: ON_BRAND }}
             data-testid="announce-send"
           >
-            {typeOnly ? ANNOUNCE_WORDS.type : ANNOUNCE_WORDS.send}
+            {typeOnly ? 'Type' : 'Send'}
           </button>
         </div>
       </div>
