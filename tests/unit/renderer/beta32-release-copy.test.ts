@@ -95,3 +95,13 @@ describe('the tips, the cards and the Feature Guide', () => {
     expect(trainingSteps.find((s) => s.id === 'machines')!.screenshotFilename).not.toBe('step-machines.jpg')
   })
 })
+
+describe('the ADRs of this beta', () => {
+  it('records the direct start, machines by address, and no picture on disk', () => {
+    expect(read('architecture/decisions/2026-12-09-adr-035-a-native-claude-code-tab-on-windows-starts-directly.md')).toMatch(/^# ADR-035: A native Claude Code tab on Windows starts directly/)
+    expect(read('architecture/decisions/2026-12-09-adr-036-a-machine-is-added-by-its-address-with-its-own-name-and-sign-in.md')).toMatch(/^# ADR-036: A machine is added by its address/)
+    const adr032 = read('architecture/decisions/2026-11-28-adr-032-images-reach-every-cli-through-its-own-clipboard-paste.md')
+    expect(adr032).toContain('## Amendment, 2.1.3-beta.32: declared exception 13')
+    expect(adr032).toContain('becomes: "Snap and vision keep no picture on disk. The only files are (a) the old SSH path\'s fetch file')
+  })
+})
