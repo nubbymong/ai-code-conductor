@@ -2110,7 +2110,8 @@ describe('the 2.1.3-beta.6 sweep', () => {
     expect(k).toContain('(more than 1024 variables, a name over 255 characters, or a value over 32767 characters)')
     expect(k).toContain('the Machines page can read Failed, with the reason, and the Services pill in the title bar then reads Down, in red')
     expect(k).toContain('or that it failed its own self-test')
-    expect(k).toContain('the Session helper card on the Services panel reads crashed, with the same reason')
+    // 2.1.3-beta.32 (lane L10 pass 2): the Services overlay v3 draws This computer's helper as a card that reads failed or not installed, and off (planning #552).
+    expect(k).toContain("and This computer's card in the Services overlay reads failed, with the same reason")
     expect(k).toContain('press Run self-test on the Machines page to test it again')
     expect(k).toContain("leaves the session helper's own folder")
     expect(k).toContain('delete only that helper folder. Leave the AI Code Conductor folder around it in place')
@@ -2119,7 +2120,8 @@ describe('the 2.1.3-beta.6 sweep', () => {
   it('the Services section says the Session helper card reads crashed and turns the pill Down', () => {
     const s = body('services')
     expect(s).toContain('Session helper')
-    expect(s).toContain('it reads crashed, with the reason, while the helper is not installed or has failed, and the pill then reads Down')
+    // 2.1.3-beta.32 (lane L10 pass 2): the Services overlay v3 draws This computer's helper as a card that reads failed or not installed, and off (planning #552).
+    expect(s).toContain('it reads failed or not installed, with the reason, while the helper has failed or is not installed, and the pill then reads Down')
     expect(s).not.toContain('holder')
   })
 
@@ -2135,7 +2137,8 @@ describe('the 2.1.3-beta.6 sweep', () => {
   })
 
   it('the tips name the Session helper card and what the setting does', () => {
-    expect(tip('tip.services-panel')).toContain('**Session helper**')
+    // 2.1.3-beta.32 (lane L10 pass 2): the overlay v3 lists the helpers under Session helpers, a card for each machine (planning #552).
+    expect(tip('tip.services-panel')).toContain('under **Session helpers** a card for the session helper on each machine')
     expect(tip('tip.services-panel')).not.toContain('holder')
     expect(tip('tip.machines-page')).toContain('Terminal only tabs and partner terminals on this computer then keep running if the app crashes on Windows')
   })
@@ -2187,7 +2190,8 @@ describe('the 2.1.3-beta.7 sweep', () => {
 
   it('the Services section counts the held sessions and names both switches', () => {
     const s = body('services')
-    expect(s).toContain('Claude Code and Codex sessions included, and reads stopped while both session helper switches are off and it holds nothing')
+    // 2.1.3-beta.32 (lane L10 pass 2): the Services overlay v3 draws This computer's helper as a card that reads failed or not installed, and off (planning #552).
+    expect(s).toContain('Claude Code and Codex sessions included, and reads off while both session helper switches are off and it holds nothing')
     expect(s).toContain(AGENT_SWITCH)
     expect(s).not.toContain('holder')
   })

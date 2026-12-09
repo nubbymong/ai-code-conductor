@@ -5,8 +5,8 @@
   the owner approved the "Accounts and Machines" mockup v3 on the Agent
   Canvas the same day; planning #540, #535 and #551, plan v3.3 decisions D38
   to D41, D43, D54, D56 and D57). Built by lanes L5 (main), L6 (the Machines page) and
-  L7 (signing an account in on a machine from the Accounts page); recorded
-  by lane L10.
+  L7 (signing an account in on a machine from the Accounts page), and step
+  L5.5 (a key file and a password in Add); recorded by lane L10.
 - Date: 2026-12-09
 - Related: ADR-009 (adversarial review; the pass for this change is tabled to
   the round before stable, #320), ADR-029 and ADR-030 (remote sessions run
@@ -40,13 +40,16 @@ machine no config reached could not be added.
    gives the machine its own back; a Check never renames a machine the user
    named.
 4. **Its own sign-in** (D41, D56). With Saved password, the password is typed
-   into ssh's own sign-in question, never sent in the Connect request, and
-   Add keeps it in the app's credential store under the machine's id; a key
-   keeps nothing. The askpass reads the machine's own password first, then
-   its configs'. Remove deletes it. Where the credential store cannot be
-   used, Saved password is refused before any contact and Key file still
-   works. A machine added from a config before this change keeps signing in
-   from its config.
+   in the Add panel, and the Connect request carries it from the app window
+   to main, which gives it to the askpass as the user's answer for that
+   machine (step L5.5); left empty, it is typed into ssh's own sign-in
+   question. It is in no record, answer or log line, and Add keeps it in the
+   app's credential store under the machine's id; a key keeps nothing. The
+   askpass reads the machine's own password first, then its configs'.
+   Remove deletes it. Where the credential store cannot be used, Saved
+   password is refused before any contact and Key file still works. A
+   machine added from a config before this change keeps signing in from its
+   config.
 5. **No config needed afterwards** (D41). A machine with no saved config runs
    its Check, the list of its sessions, End, Remove and a sign-in tab from its
    own record; for a machine reached with a key, an account's sign-in there
@@ -60,6 +63,15 @@ machine no config reached could not be added.
    for the Machines page, and the page draws its words from one shared words
    file; text with no code (an ssh error, another machine's output) is drawn
    as plain text on one line, bounded.
+8. **A key file of the machine's own** (D41, step L5.5). The Key side takes a
+   key file's path, typed or picked with Browse; the record keeps the path,
+   and every ssh to that machine through the session helper gets it from the
+   one argv builder as `-i <path>` with `-o IdentitiesOnly=yes`. The app never
+   opens the file. Empty, and every record from before this step: the
+   user's own keys and agent. The usual SSH path does not use it (a saved
+   config holds none, and that path builds its own ssh line), which ships as
+   a known issue with its workaround: `IdentityFile` in the SSH
+   configuration, or the key in the agent.
 
 ## Consequences
 
@@ -71,8 +83,9 @@ machine no config reached could not be added.
   in a config or the machine's record.
 - Choosing a key file of the user's own for a machine, and typing its
   password, in Add a machine (lane L5.5, drawn in the approved Add panel)
-  merged after the base this record describes, so it is not part of this
-  record; the second pass of the surface sweep adds it.
+  merged after the base this record describes; the second pass of the
+  surface sweep added it, as decision 8 and the Connect request in
+  decision 4.
 - These paths touch the credential store and the SSH connection's sign-in,
   which are security-sensitive under ADR-009; in this beta line the passes
   are tabled to the round before stable (#320).

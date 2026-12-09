@@ -19,6 +19,7 @@
 //     three dots are only on a notice with a line to copy; the VMs known
 //     issue says what helps in each case; ADR-036 gives the true reason
 //     L5.5 is not in it.
+// Pass 2 (after L5.5, L17b, F4 and F5): see the two describe blocks at the end.
 import { describe, it, expect } from 'vitest'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -196,5 +197,107 @@ describe('the ADRs of this beta', () => {
     const adr032 = read('architecture/decisions/2026-11-28-adr-032-images-reach-every-cli-through-its-own-clipboard-paste.md')
     expect(adr032).toContain('## Amendment, 2.1.3-beta.32: declared exception 13')
     expect(adr032).toContain('becomes: "Snap and vision keep no picture on disk. The only files are (a) the old SSH path\'s fetch file')
+  })
+})
+
+// Pass 2 (lane L10, after steps L5.5, L17b and rounds F4 and F5 merged): a key
+// file and a password in Add a machine, the Services overlay v3 with every
+// machine's session helper, Open machine, the amber pill with no word, and the
+// view kept as chosen; their known issues, each with its workaround.
+describe('pass 2: a key file and a password in Add a machine', () => {
+  const machines = (): string => flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'machines')!.body)
+
+  it('the changelog says what the Key file and Saved password sides take', () => {
+    expect(entryText()).toContain('With Key file, type the path of a key or Browse for it; left empty, your own SSH keys are used. A tab on the usual SSH path does not use that key file')
+    expect(entryText()).toContain('With Saved password, type the password, or leave it empty and answer ssh\'s own question when the app first connects')
+    expect(entryText()).not.toContain('A machine added with Saved password asks for the password when it first connects')
+  })
+
+  it('the Feature Guide says the key file, Browse, the password typed and the config\'s saved password', () => {
+    expect(machines()).toContain('With Key file, type the path of a key file, or press Browse to pick one')
+    expect(machines()).toContain('Left empty, ssh asks in its own question the first time the app connects')
+    expect(machines()).toContain('A form filled from a saved config that keeps a password for the same user, address and port uses that config\'s saved password when you type none (the field reads From config)')
+    expect(machines()).not.toContain('With Saved password, the app asks for the password in ssh\'s own question the first time it connects')
+  })
+
+  it('the known issues say the usual SSH path does not use the key file, with the workaround', () => {
+    expect(knowledge).toContain('but not by a tab on the usual SSH path (one that does not run through the session helper), which builds its own ssh line from your saved config.')
+    expect(knowledge).toContain('Workaround: name the key as that host\'s IdentityFile in your SSH configuration (~/.ssh/config), or load it into your ssh agent.')
+  })
+
+  it('the tip and the Machines card say Browse and the usual SSH path', () => {
+    const tip = tipText('tip.remote-sessions-helper')
+    expect(tip).toContain('With **Key file**, type a key\'s path or **Browse** for it; left empty, your own SSH keys are used.')
+    expect(tip).toContain('**IdentityFile**')
+    expect(tip).not.toContain('the app asks for the password the first time it connects and keeps it in its credential store')
+    expect(card('machines')).toContain('With **Key file**, type a key\'s path or **Browse** for it (empty: your own SSH keys); a tab on the usual SSH path does not use it.')
+  })
+
+  it('the user guide and the README say the key file and the password', () => {
+    const g = read('docs/USER_GUIDE.md')
+    expect(g).toContain('type a key\'s path or press **Browse**; left empty, the app uses your own SSH keys. A tab on the usual SSH path does not use that key file: name it as the host\'s `IdentityFile` in `~/.ssh/config`, or load it into your ssh agent.')
+    expect(g).not.toContain('the app asks for the password the first time it connects and')
+    expect(read('README.md')).toContain('(a key file of its own, typed or picked with Browse, or the password typed when you add it)')
+  })
+
+  it('ADR-036 records the key file and the password the Connect request carries', () => {
+    const adr036 = read('architecture/decisions/2026-12-09-adr-036-a-machine-is-added-by-its-address-with-its-own-name-and-sign-in.md')
+    expect(adr036).toContain('8. **A key file of the machine\'s own** (D41, step L5.5).')
+    expect(adr036).toContain('the Connect request carries it from the app window to main')
+    expect(adr036).not.toContain('never sent in the Connect request')
+  })
+})
+
+describe('pass 2: the Services overlay v3', () => {
+  const services = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'services')
+
+  it('the changelog has the overlay, Open machine, the remembered view and the amber pill', () => {
+    expect(entry!.highlights).toContain('The Services overlay shows the session helper on every machine, with its health and use.')
+    expect(entryText()).toContain('The Services overlay is rebuilt.')
+    expect(entryText()).toContain('The overlay opens in the view you chose last.')
+    expect(entryText()).toContain('its menu has Open machine, which shows that machine on the Machines page.')
+    expect(entryText()).toContain('The Services pill in the title bar turns amber, with no word, while a session helper card needs you; point at it for which one.')
+  })
+
+  it('the Feature Guide says what v3 draws, and nothing of the panel before it', () => {
+    expect(services!.title).toBe('The Services overlay')
+    const s = flat(services!.body)
+    expect(s).toContain('The overlay has two views, Simple and Advanced, chosen at its top, and it opens in the one you chose last.')
+    expect(s).toContain('then has Open machine, which closes the overlay and shows that machine on the Machines page')
+    expect(s).toContain('a session helper card that needs you turns it amber, with no word; point at the pill for which card, and its state.')
+    expect(s).not.toMatch(/one card for each service|Restart on a card|The Session logging card/)
+    expect(knowledge).not.toMatch(/Services panel|with the card showing disabled/)
+    expect(knowledge).toContain('and the Services overlay offers no restart for it: its Restart says Off in Settings.')
+  })
+
+  it('the known issues say No report, the empty chart and the two minutes, each with its workaround', () => {
+    expect(knowledge).toContain('a session helper from before this version (earlier than 0.3.0) sends no report')
+    expect(knowledge).toContain('Workaround: restart that tab; it starts on this version\'s helper, which reports.')
+    expect(knowledge).toContain('shows an empty chart when its card is open, because it reports one reading a minute. Workaround: wait a minute')
+    expect(knowledge).toContain('reads reconnecting for about two minutes before it reads unreachable')
+    expect(knowledge).toContain('Workaround: choose Reconnect in its card\'s menu, which checks the machine at once.')
+  })
+
+  it('the tip names the amber pill and Open machine, and the cards say the overlay', () => {
+    const tip = tipText('tip.services-panel')
+    expect(TIPS_LIBRARY.find((t) => t.id === 'tip.services-panel')!.variants.primary.title).toBe('The Services Overlay')
+    expect(tip).toContain('The pill turns **amber with no word** while a session helper card needs you')
+    expect(tip).toContain('A card\'s menu has **Open machine**')
+    expect(tip).toContain('**Simple** or **Advanced** stays as you left it')
+    expect(tips).not.toMatch(/Services panel|Services Panel/)
+    expect(card('settings')).toContain('and a card for the session helper on every machine, with **Open machine** in its menu.')
+    expect(card('settings')).toContain('The pill turns amber, with no word, while a session helper needs you')
+    expect(card('settings')).not.toContain('session helper) with its real state')
+    expect(card('machines')).toContain('Title bar -> Services pill -> Session helpers')
+  })
+
+  it('the user guide and the README say the overlay', () => {
+    const g = read('docs/USER_GUIDE.md')
+    expect(g).toContain('### The Services overlay')
+    expect(g).toContain('The overlay opens in the view you chose last.')
+    expect(g).toContain('**A card\'s menu** has **Open machine**, which shows that machine on the Machines page')
+    const r = read('README.md')
+    expect(r).toContain('and a card for the session helper on every machine, with its sessions, CPU and memory as that helper reports them. The pill turns amber while a helper needs you.')
+    expect(r).not.toContain('has a card for each background service')
   })
 })

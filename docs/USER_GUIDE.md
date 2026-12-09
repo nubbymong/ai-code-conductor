@@ -258,12 +258,16 @@ are listed.
   **Fill from config** from any saved SSH config, an inactive one included.
   Add looks at the machine first and writes nothing there: a machine added
   already reads **Already added as** its name, with **Open**; otherwise it
-  asks **Install helper on** the machine, with **Details**. With **Saved
-  password**, the app asks for the password the first time it connects and
-  keeps it in the app's credential store; where this computer has no
-  credential store the app can use, Saved password is refused, and **Key
-  file** still works. With **Key file**, the app reaches the machine with
-  your SSH keys.
+  asks **Install helper on** the machine, with **Details**. With **Key
+  file**, type a key's path or press **Browse**; left empty, the app uses
+  your own SSH keys. A tab on the usual SSH path does not use that key file:
+  name it as the host's `IdentityFile` in `~/.ssh/config`, or load it into
+  your ssh agent. With **Saved password**, type the password, or leave it
+  empty and ssh asks the first time the app connects; either way the app
+  keeps it in its credential store. A form filled from a config that keeps
+  a password uses that config's password when you type none. Where this
+  computer has no credential store the app can use, Saved password is
+  refused, and **Key file** still works.
 - **After an app update.** The helper on each machine you added updates
   itself when a tab next starts there: the tab's screen is held back while
   its status line says **Updating helper**, and a session the machine keeps
@@ -275,6 +279,22 @@ are listed.
   **Machines** row's menu. The tab that runs the sign-in closes itself once
   it is done. A machine's bar lists the accounts signed in there, with
   **Sign out**.
+
+### The Services overlay
+
+Click the **Services** pill in the title bar. **Simple** gives each of the
+app's services one row (its state, and **Restart** where it can restart on
+its own) and the session helper on each machine a card: This computer, then
+every machine you added, with its sessions and the CPU and memory its helper
+reports. **Advanced** opens them all, with each helper's last half hour,
+PTY integrity, the Session Watchdog and the event log. The overlay opens in
+the view you chose last.
+
+- **A card that needs you** says why, with its one action: **Start** (a
+  failed helper on this computer) or **Reconnect** (a machine). The pill
+  then turns amber, with no word; point at it for which card.
+- **A card's menu** has **Open machine**, which shows that machine on the
+  Machines page, **Show log** and **Copy report**.
 
 ### Notices, copying and pictures
 
