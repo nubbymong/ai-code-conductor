@@ -36,7 +36,7 @@ export default function HeadMenu({ x, y, label, items, onClose }: {
   // A click outside or Escape closes it (the hook asks whether its surface is on screen).
   useClickOutside(ref, onClose, onClose)
   // Native panes (browser, artifacts) paint above HTML: step them aside while this menu is open.
-  useMenuOccludesNativePanes()
+  useMenuOccludesNativePanes(true, { onBody: true })
   const left = Math.max(4, Math.min(x, window.innerWidth - MENU_W - 4))
   const top = Math.max(4, Math.min(y, window.innerHeight - (items.length * 28 + 48) - 4))
   return createPortal(
