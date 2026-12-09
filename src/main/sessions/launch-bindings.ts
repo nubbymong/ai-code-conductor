@@ -94,6 +94,7 @@ import { forgetCodexSessionGuidance } from '../canvas/codex-guidance'
 import { tryGetProvider } from '../providers'
 import { launchKeptForUpdate, setKeptLaunchBindings, takeKeptSession, type KeptLaunch, type KeptLaunchFacts, type KeptUnseen } from './kept-launches'
 import { HelperPty } from '../session-helper/helper-pty'
+import { getSessionMeta, isPtySessionLive } from '../session-registry'
 // B1e: pty-manager.ts's hook transcript route asks it, through this module (its one import of the kept-session seam).
 export { keptForItsTab } from './kept-launches'
 
@@ -153,7 +154,12 @@ export interface LaunchBindingPorts {
   /** The sessions whose latest gateway token a Codex launch minted
    *  (pty-manager.ts's record, read for holdsCodexGatewayToken). */
   codexGatewayTokens: ReadonlySet<string>
+  /** beta.33 S2.1.1: pty-manager.ts's other per-session stores, for the teardown ledger only (sessionStoresForTest); never handed to a provider (lifecycleCore). */
+  ledgerStores: LedgerStores
 }
+
+/** The per-session stores of pty-manager.ts the ports above do not carry, each by its own name there (read only). */
+export type LedgerStores = Readonly<Record<string, ReadonlyMap<unknown, unknown> | ReadonlySet<unknown> | WeakMap<object, unknown>>>
 
 let registered: LaunchBindingPorts | null = null
 
@@ -653,7 +659,50 @@ function lifecyclesFor(sessionId: string): ProviderLifecycle[] {
 /** The records and doors a provider's lifecycle object is handed
  *  (providers/types.ts LifecycleCore): pty-manager.ts's, with this module's. */
 export function lifecycleCore(): LifecycleCore {
-  return { ...ports(), bindCodexLease, bindCodexPane, settleServedToken }
+  const { ledgerStores: _ledgerOnly, ...core } = ports()
+  return { ...core, bindCodexLease, bindCodexPane, settleServedToken }
+}
+
+/**
+ * beta.33 S2.1.1 (planning #307 phase 3): what pty-manager.ts and the session
+ * registry hold for `sessionId` now, one answer a store, for the teardown
+ * ledger (tests/unit/sessions/teardown-ledger.test.ts). The ledger names no
+ * provider, so a store of the second provider's launch is answered under its
+ * name with that provider's word dropped (SESSION_STORE_NAMES gives the real
+ * one). A store keyed by a process, a lease or a conversation is answered over
+ * the keys given, and null (cannot answer) when none were given.
+ */
+export const SESSION_STORE_NAMES = {
+  ptySessions: 'ptySessions', refreshWaitSpawns: 'refreshWaitSpawns', restartKills: 'restartKills', agentRunFolders: 'agentRunFolders',
+  launchPendingSessions: 'launchPendingSessions', pendingWrites: 'pendingWrites', recentWrites: 'recentWrites',
+  sshNonceBySession: 'sshNonceBySession', sshEntryNonceBySession: 'sshEntryNonceBySession', sshFlows: 'sshFlows', sshOscBuffers: 'sshOscBuffers',
+  sshTargetBySession: 'sshTargetBySession', sshSetupTargetBySession: 'sshSetupTargetBySession', endDispatchedBySession: 'endDispatchedBySession',
+  sshTmuxWrappedBySession: 'sshTmuxWrappedBySession',
+  launchLeases: 'codexLaunchLeases', takenLeases: 'takenCodexLeases', telemetrySources: 'codexTelemetrySources', hookFiles: 'codexHookFiles',
+  hookedLaunches: 'codexHookedLaunches', hooksHeard: 'codexHooksHeard', gatewayTokens: 'codexGatewayTokens', resumedById: 'codexResumedById',
+  refusedHookLogged: 'codexRefusedHookLogged', lastHookRollout: 'lastCodexHookRollout', askSessions: 'codexAskSessions', endingRuns: 'endingCodexRuns',
+  folderSpellings: 'codexFolders', keptConversations: 'keptCodexConversations', contextRollouts: 'codexContextRollouts',
+  uncertainConversations: 'uncertainCodexConversations', lastResumeTarget: 'lastResumeTarget', indexedRuns: 'indexedRuns',
+  notIndexedSessions: 'notIndexedSessions', claudeTranscripts: 'claudeTranscripts', claudeFolders: 'claudeFolders',
+  windowClosersOnExit: 'windowClosersOnExit', shellOnlyProfileHolds: 'shellOnlyProfileHolds',
+  livePtySessions: 'session-registry livePtySessions', sessionMeta: 'session-registry registry',
+} as const
+export type SessionStoreFact = keyof typeof SESSION_STORE_NAMES
+export function sessionStoresForTest(sessionId: string, keys: { runs?: readonly pty.IPty[]; leases?: readonly AccountLease[]; conversations?: readonly string[] } = {}): Record<SessionStoreFact, boolean | null> {
+  const { ledgerStores, ...ported } = ports()
+  const stores: Record<string, unknown> = { ...ported, ...ledgerStores }
+  const over = (keyed: readonly unknown[] | undefined, store: unknown): boolean | null =>
+    keyed && typeof (store as { has?: unknown } | undefined)?.has === 'function' ? keyed.some((k) => (store as { has(k: unknown): boolean }).has(k)) : null
+  const facts = {} as Record<SessionStoreFact, boolean | null>
+  for (const [fact, name] of Object.entries(SESSION_STORE_NAMES) as Array<[SessionStoreFact, string]>) facts[fact] = over([sessionId], stores[name])
+  const runFolders = stores.agentRunFolders
+  facts.agentRunFolders = runFolders instanceof Map ? [...runFolders.values()].some((r: { sessionId?: unknown }) => r?.sessionId === sessionId) : null
+  facts.takenLeases = over(keys.leases, stores.takenCodexLeases)
+  facts.windowClosersOnExit = over(keys.runs, stores.windowClosersOnExit)
+  facts.uncertainConversations = over(keys.conversations?.map((c) => c.toLowerCase()), stores.uncertainCodexConversations)
+  facts.livePtySessions = isPtySessionLive(sessionId)
+  facts.sessionMeta = getSessionMeta(sessionId) !== undefined
+  return facts
 }
 
 /** Teardown, first part (cleanupSessionResources): what the session's
