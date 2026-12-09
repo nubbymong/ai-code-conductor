@@ -35,7 +35,7 @@ import { remoteSpawnAccount } from '../utils/hostProviderAccounts'
 import { listenForSpawnEnd, reportSpawnEnd } from '../utils/spawnEndNotice'
 import { forgetLostExit, listenForLostTerminals, takeLostExit } from '../utils/heldTerminalLost'
 import { listenForHelperUpdates } from '../utils/helperUpdate'
-import { heldBackStyle, linkAtStart, useTabLinkStore } from '../stores/tabLinkStore'
+import { EARLY_OUTPUT_GRACE_MS, heldBackStyle, linkAtStart, useTabLinkStore } from '../stores/tabLinkStore'
 import { carryNote, terminalNoteLine } from '../utils/launchNote'
 import { signInBannerText, signInTabStartsClaude } from '../utils/signInBanner'
 import { sessionProviderAccount } from '../utils/accountChip'
@@ -255,12 +255,25 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   // 2.1.3-beta.32 (lane L15): this terminal's link while it is not live (re-attaching, restarting, off).
   const link = useTabLinkStore((s) => s.links[sessionId])
   const reducedMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  // 2.1.3-beta.33 (lane V1 review, MINOR 1): a Restart is pressed over a
+  // running PTY, and pty:data has no spawn token, so a byte of the run it
+  // ended that was already on its way would read as the new start's first
+  // output and end Restarting at once. A Restarting tab therefore counts
+  // output only once this view's own start has come back (startLanded);
+  // output before that is held aside (outputBeforeLanding) and, should
+  // nothing else follow, settles the link alone a short while after
+  // (EARLY_OUTPUT_GRACE_MS) so the screen is never held back for good.
+  const startLanded = useRef(false)
+  const outputBeforeLanding = useRef(false)
+  const graceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (graceTimer.current) clearTimeout(graceTimer.current) }, [])
   useEffect(() => {
     // Its first output after it starts again is the attach: the screen fades back.
     if (link !== 'attaching' && link !== 'restarting') return
     const onData = window.electronAPI?.pty?.onData
     if (typeof onData !== 'function') return
     let off: (() => void) | undefined = onData(sessionId, () => {
+      if (link === 'restarting' && !startLanded.current) { outputBeforeLanding.current = true; return }
       off?.()
       off = undefined
       useTabLinkStore.getState().set(sessionId, null)
@@ -1527,6 +1540,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             const reattaches = !!ssh && !shellOnly && (session?.remoteVia === 'helper' || sshWithReconnect?.reconnect === true)
             useTabLinkStore.getState().set(sessionId, linkAtStart(useTabLinkStore.getState().links[sessionId], reattaches))
             exitHold.begin()
+            startLanded.current = false
+            outputBeforeLanding.current = false
             window.electronAPI.pty
               .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), ...(localAccountSignIn ? { localAccountSignIn } : {}), elevated, terminalOptions, configId, configLabel, useResumePicker, ...(freshConversation ? { freshConversation: true } : {}), legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, isAsk: session?.kind === 'ask', ...account })
               .then((result) => {
@@ -1562,6 +1577,15 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // Lane L15: a start that started nothing attaches to nothing;
                 // its screen is not held back for an output that never comes.
                 if (nothingStarted) useTabLinkStore.getState().set(sessionId, null)
+                else {
+                  // Lane V1 review (MINOR 1): from here this start's output counts.
+                  startLanded.current = true
+                  if (outputBeforeLanding.current && useTabLinkStore.getState().links[sessionId] === 'restarting') {
+                    graceTimer.current = setTimeout(() => {
+                      if (useTabLinkStore.getState().links[sessionId] === 'restarting') useTabLinkStore.getState().set(sessionId, null)
+                    }, EARLY_OUTPUT_GRACE_MS)
+                  }
+                }
                 // P3.6 (row 22): a respawn on another account (a Switch
                 // account) whose conversation did not come along whole says
                 // so once: main's reason, and what the launch did
@@ -2166,6 +2190,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // again itself, so its screen is held back further until the new
         // start's first output (stores/tabLinkStore.ts linkAtStart keeps it).
         if (lost?.restarting) { useTabLinkStore.getState().set(sessionId, 'restarting'); markExited(null, true); return }
+        // Lane V1 review (MINOR 2): the Restart button takes no press while its
+        // tab restarts, so a start whose process ended before it said anything
+        // must not leave the tab Restarting: nothing more will come to end it.
+        if (useTabLinkStore.getState().links[sessionId] === 'restarting') useTabLinkStore.getState().set(sessionId, null)
         // aicc_planning#479: lost again within a minute, so nothing starts.
         // planning #553 (2.1.3-beta.32, lane L19): the tab's toast says
         // Disconnected, with Reconnect (the tab's own Restart of this

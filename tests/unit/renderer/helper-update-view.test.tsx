@@ -193,7 +193,9 @@ describe('the held-back screen (the mockup\'s re-attaching)', () => {
     const tv = src('src/renderer/components/TerminalView.tsx')
     expect(tv).toMatch(/\.\.\.heldBackStyle\(link, reducedMotion\)/)
     expect(tv).toMatch(/data-link=\{link \?\? 'live'\}/)
-    expect(tv).toMatch(/onData\(sessionId, \(\) => \{[\s\S]{0,120}useTabLinkStore\.getState\(\)\.set\(sessionId, null\)/)
+    expect(tv).toMatch(/onData\(sessionId, \(\) => \{[\s\S]{0,260}useTabLinkStore\.getState\(\)\.set\(sessionId, null\)/)
+    // Restarting counts output only once this view's own start came back (lane V1 review, MINOR 1).
+    expect(tv).toMatch(/onData\(sessionId, \(\) => \{\s*if \(link === 'restarting' && !startLanded\.current\) \{ outputBeforeLanding\.current = true; return \}/)
     expect(tv).toMatch(/listenForHelperUpdates\(\)/)
   })
 

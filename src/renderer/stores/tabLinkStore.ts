@@ -26,6 +26,11 @@ import { LINK_WORDS } from '../lib/tab-toast-words'
 
 export type TabLinkState = 'attaching' | 'restarting' | 'off'
 
+/** How long after a Restarting tab's start came back, output that arrived
+ *  before it (which may be the ended run's last bytes: TerminalView) settles
+ *  the link by itself when no other output follows. */
+export const EARLY_OUTPUT_GRACE_MS = 1500
+
 interface TabLinkStore {
   links: Record<string, TabLinkState>
   set: (tabId: string, state: TabLinkState | null) => void
