@@ -1097,6 +1097,24 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   }
 
   // Helper to render a config row with DnD props
+  /** A running row's click (mockup v8) and its menu's Open: jump to the
+   *  LATEST live session of this config, on the Running tab, in the sessions
+   *  view. */
+  const openLatestSession = (configId: string) => {
+    const live = [...sessions].reverse().find((s) => s.configId === configId)
+    if (live) {
+      setActiveSession(live.id)
+      selectPanelTab('running')
+      onViewChange('sessions')
+    }
+  }
+  /** Start what a row's click starts: its stored count for a Multi Spawn
+   *  entry, else one. */
+  const startConfig = (config: TerminalConfig) => {
+    if (config.allowMultiSpawn === true) void launchCopies(config, resolveMultiSpawnCount(config.multiSpawnCount))
+    else void launchFromConfig(config)
+  }
+
   const renderConfigRow = (config: TerminalConfig) => {
     // Every row drawn in a list is a drag source; it is a drop target only for
     // a row of its own list (configDropAt), so a stray drag over another list
@@ -1113,16 +1131,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         onPin={() => togglePinned(config.id)}
         onContextMenu={(e) => handleConfigContextMenu(e, config.id)}
         runningCount={runningCount}
-        onOpenSession={runningCount > 0 ? () => {
-          // The count pill's affordance: jump to the LATEST live session of
-          // this config — on the Running tab, in the sessions view.
-          const live = [...sessions].reverse().find((s) => s.configId === config.id)
-          if (live) {
-            setActiveSession(live.id)
-            selectPanelTab('running')
-            onViewChange('sessions')
-          }
-        } : undefined}
+        onOpenSession={runningCount > 0 ? () => openLatestSession(config.id) : undefined}
         draggable={scoped}
         onDragStart={scoped ? (e) => handleConfigDragStart(e, config.id) : undefined}
         onDragOver={scoped ? (e) => handleConfigDragOver(e, config.id) : undefined}
@@ -1596,6 +1605,32 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             setContextMenuConfig(null)
           }}
           onClose={() => setContextMenuConfig(null)}
+          onStart={() => {
+            const cfg = configs.find((c) => c.id === contextMenuConfig.configId)
+            setContextMenuConfig(null)
+            if (cfg) startConfig(cfg)
+          }}
+          onOpen={() => { openLatestSession(contextMenuConfig.configId); setContextMenuConfig(null) }}
+          onStartAnother={(anchor) => {
+            const cfg = configs.find((c) => c.id === contextMenuConfig.configId)
+            setContextMenuConfig(null)
+            if (!cfg) return
+            // A one-at-a-time entry that runs cannot start another: the Multi
+            // Spawn prompt says so and offers to allow it (finding 10: no
+            // dead start control on a running row).
+            if (isMultiSpawnLaunchBlocked(cfg, runningCounts.get(cfg.id) ?? 0)) {
+              const row = document.querySelector<HTMLElement>(`[data-config-id="${cfg.id}"]`)
+              showMultiSpawnPrompt(cfg.id, 'launch', row ?? anchor)
+            } else startConfig(cfg)
+          }}
+          onSelect={() => {
+            const id = contextMenuConfig.configId
+            setContextMenuConfig(null)
+            const cfg = configs.find((c) => c.id === id)
+            if (!cfg) return
+            setSelectMode(true)
+            if (!isMultiSpawnLaunchBlocked(cfg, runningCounts.get(id) ?? 0)) setSelectedConfigIds((prev) => new Set(prev).add(id))
+          }}
         />
       )}
 
@@ -1649,6 +1684,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         running={runningCounts}
         onLaunch={launchFromConfig}
         onContextMenu={handleConfigContextMenu}
+        onOpenSession={(config) => openLatestSession(config.id)}
         onLaunchMany={(config, n) => { void launchCopies(config, n) }}
         onSpawnCountChange={setSpawnCount}
         onBlockedLaunch={(config, el) => showMultiSpawnPrompt(config.id, 'launch', el)}

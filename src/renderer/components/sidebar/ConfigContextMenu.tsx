@@ -26,9 +26,16 @@ interface ConfigContextMenuProps {
   onPin: () => void
   onDuplicate: () => void
   onClose: () => void
+  /** 2.1.3-beta.33 lane SB (mockup v8, the row's menu): what a click on the
+   *  row does, and the rest. Start while it is not running; Open and Start
+   *  another while it is; Select ticks it. */
+  onStart?: () => void
+  onOpen?: () => void
+  onStartAnother?: (anchor: HTMLElement) => void
+  onSelect?: () => void
 }
 
-export default function ConfigContextMenu({ x, y, groups, sections, currentGroupId, currentSectionId, isPinned, running, onMoveToGroup, onCreateGroup, onMoveToSection, onCreateSection, onEdit, onDelete, onPin, onDuplicate, onClose }: ConfigContextMenuProps) {
+export default function ConfigContextMenu({ x, y, groups, sections, currentGroupId, currentSectionId, isPinned, running, onMoveToGroup, onCreateGroup, onMoveToSection, onCreateSection, onEdit, onDelete, onPin, onDuplicate, onClose, onStart, onOpen, onStartAnother, onSelect }: ConfigContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null)
   // Native panes (browser, artifacts) paint above HTML: step them aside while this menu is open.
   useMenuOccludesNativePanes()
@@ -59,16 +66,31 @@ export default function ConfigContextMenu({ x, y, groups, sections, currentGroup
       className="fixed z-50 rounded-lg shadow-xl py-1 min-w-[180px]"
       style={{ left: x, top: y, background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)' }}
     >
-      <button
-        onClick={onEdit}
-        className="w-full text-left px-3 py-1.5 text-xs transition-colors flex items-center gap-2 hover:bg-[var(--surface-overlay)]"
-        style={{ color: 'var(--text-primary)' }}
-        title={running ? 'Edits apply to sessions launched from now on' : undefined}
-        data-testid="ctx-edit"
-      >
-        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.2"><path d="M8.5 1.5l2 2-7 7H1.5v-2z"/></svg>
-        Edit
-      </button>
+      {!running && onStart && (
+        <button onClick={onStart} className="w-full text-left px-3 py-1.5 text-xs hover:bg-[var(--surface-overlay)] transition-colors flex items-center gap-2" style={{ color: 'var(--text-primary)' }} data-testid="ctx-start">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden><polygon points="3,1 10,6 3,11" /></svg>
+          Start
+        </button>
+      )}
+      {running && onOpen && (
+        <button onClick={onOpen} className="w-full text-left px-3 py-1.5 text-xs hover:bg-[var(--surface-overlay)] transition-colors flex items-center gap-2" style={{ color: 'var(--text-primary)' }} data-testid="ctx-open">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M7 17L17 7" /><path d="M8 7h9v9" /></svg>
+          Open
+        </button>
+      )}
+      {running && onStartAnother && (
+        <button onClick={(e) => onStartAnother(e.currentTarget)} className="w-full text-left px-3 py-1.5 text-xs hover:bg-[var(--surface-overlay)] transition-colors flex items-center gap-2" style={{ color: 'var(--text-primary)' }} data-testid="ctx-start-another">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden><polygon points="3,1 10,6 3,11" /></svg>
+          Start another
+        </button>
+      )}
+      {onSelect && (
+        <button onClick={onSelect} className="w-full text-left px-3 py-1.5 text-xs hover:bg-[var(--surface-overlay)] transition-colors flex items-center gap-2" style={{ color: 'var(--text-primary)' }} data-testid="ctx-select">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><polyline points="9 11 12 14 22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" /></svg>
+          Select
+        </button>
+      )}
+      {(onStart || onOpen || onSelect) && <div className="border-t my-1" style={{ borderColor: 'var(--border-subtle)' }} />}
       <button
         onClick={onPin}
         className="w-full text-left px-3 py-1.5 text-xs hover:bg-[var(--surface-overlay)] transition-colors flex items-center gap-2"
@@ -85,6 +107,16 @@ export default function ConfigContextMenu({ x, y, groups, sections, currentGroup
           {PIN_WHILE_RUNNING_HINT}
         </div>
       )}
+      <button
+        onClick={onEdit}
+        className="w-full text-left px-3 py-1.5 text-xs transition-colors flex items-center gap-2 hover:bg-[var(--surface-overlay)]"
+        style={{ color: 'var(--text-primary)' }}
+        title={running ? 'Edits apply to sessions launched from now on' : undefined}
+        data-testid="ctx-edit"
+      >
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.2"><path d="M8.5 1.5l2 2-7 7H1.5v-2z"/></svg>
+        Edit
+      </button>
       <button
         onClick={onDuplicate}
         className="w-full text-left px-3 py-1.5 text-xs hover:bg-[var(--surface-overlay)] transition-colors flex items-center gap-2"

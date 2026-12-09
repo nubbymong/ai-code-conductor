@@ -461,27 +461,30 @@ describe('the sidebar\'s top controls clear theirs (planning #567, mockup v7\'s 
   })
 })
 
-describe('Quick Start\'s rows clear theirs (planning #567, mockup v7\'s Quick Start)', () => {
+// 2.1.3-beta.33 lane SB (mockup v8): a saved entry is a one-line session
+// card of its own, in Saved and in Quick Start (sidebar/EntryRow.tsx), on the
+// card's off surface over the panel, lit by --card-surface-hover under the
+// pointer or the keys.
+describe('a saved entry\'s row clears theirs (mockup v8, .q2-row)', () => {
   const panel = (t: Theme): Rgb => hex(decl(t, '--surface-panel'))
-  // The Accounts page v1's tray: a row rests on the card surface, and is lit
-  // by --row-lit under the pointer or while picked.
-  const tray = (t: Theme): Rgb => solid(t, decl(t, '--card-surface'), panel(t))
-  const lit = (t: Theme): Rgb => solid(t, decl(t, '--row-lit'), tray(t))
+  const rest = (t: Theme): Rgb => solid(t, ruleValue('.q2-row', 'background-color'), panel(t))
+  const lit = (t: Theme): Rgb => solid(t, decl(t, '--card-surface-hover'), panel(t))
 
-  it('a name at rest, running, off and under the pointer; a reason; a running count; the fold\'s count', () => {
+  it('a name at rest, running, off and under the pointer; a reason; the machine; a running count; the header\'s name and count; the x N', () => {
     const rows: string[] = []
     for (const t of BOTH) {
       const cases: [string, string, Rgb][] = [
-        ['a name', 'var(--text-primary)', tray(t)],
-        ['a running name', ruleValue('.q2-row[data-state="running"]', '--name'), tray(t)],
-        ['an off name', 'var(--text-muted)', tray(t)],
+        ['a name', 'var(--text-primary)', rest(t)],
+        ['a running name', ruleValue('.q2-row[data-state="running"]', '--name'), rest(t)],
+        ['an off name', ruleValue('.q2-row[data-off]', '--name'), rest(t)],
         ['a name under the pointer', 'var(--text-primary)', lit(t)],
-        ['a reason', 'var(--text-secondary)', solid(t, ruleValue('.q2-why', 'background-color'), tray(t))],
-        ['a running count', 'var(--status-success)', solid(t, ruleValue('.q2-n', 'background-color'), tray(t))],
-        ['a running count under the pointer', 'var(--status-success)', solid(t, ruleValue('.q2-n', 'background-color'), lit(t))],
-        ['the fold\'s count', ruleValue('.q2-count', 'color'), panel(t)],
-        ['the fold\'s label', ruleValue('.q2-label', 'color'), panel(t)],
-        ['the x N', ruleValue('.q2-mult', 'color'), tray(t)],
+        ['a reason', ruleValue('.q2-why', 'color'), solid(t, ruleValue('.q2-why', 'background-color'), rest(t))],
+        ['the machine', ruleValue('.q2-mach', 'color'), rest(t)],
+        ['a running count', ruleValue('.q2-n', 'color'), solid(t, ruleValue('.q2-n', 'background-color'), rest(t))],
+        ['a running count under the pointer', ruleValue('.q2-n', 'color'), solid(t, ruleValue('.q2-n', 'background-color'), lit(t))],
+        ['the header\'s count', ruleValue('.q2-count', 'color'), panel(t)],
+        ['the header\'s name', ruleValue('.grp-name', 'color'), panel(t)],
+        ['the x N', ruleValue('.q2-mult', 'color'), rest(t)],
       ]
       for (const [what, ink, bg] of cases) {
         const r = contrast(solid(t, ink, bg), bg)
@@ -491,24 +494,24 @@ describe('Quick Start\'s rows clear theirs (planning #567, mockup v7\'s Quick St
     expect(rows).toEqual([])
   })
 
-  it('each harness logo on its flat dark pill, the start control\'s glyph and a refused one\'s read at 3:1', () => {
+  it('each harness logo on its flat dark pill, the mark of what a click does, and More read at 3:1', () => {
     const rows: string[] = []
     for (const t of BOTH) {
       for (const h of ['--color-peach', '--color-mauve', '--color-sky']) {
-        for (const under of [tray(t), lit(t)]) {
+        for (const under of [rest(t), lit(t)]) {
           const bg = solid(t, ruleValue('.q2-logo', 'background-color'), under)
           const r = contrast(solid(t, decl(t, h), bg), bg)
           if (r < MARK) rows.push(`${t} ${h}: ${r.toFixed(2)}`)
         }
       }
-      // The start control: on the tray at rest, and over a running row's
-      // count it sits on --row-lit.
-      for (const ink of ['--text-secondary', '--text-muted']) {
-        for (const under of [tray(t), lit(t)]) {
-          const r = contrast(solid(t, decl(t, ink), under), under)
-          if (r < MARK) rows.push(`${t} start glyph ${ink}: ${r.toFixed(2)}`)
-        }
-      }
+      // Under the pointer the logo gives way to the mark (.q2-act), and More
+      // stands over the lit row.
+      const act = solid(t, ruleValue('.q2-act', 'background'), lit(t))
+      const ra = contrast(solid(t, ruleValue('.q2-act', 'color'), act), act)
+      if (ra < MARK) rows.push(`${t} the mark: ${ra.toFixed(2)}`)
+      const more = solid(t, ruleValue('.q2-more', 'background'), lit(t))
+      const rm = contrast(solid(t, ruleValue('.q2-more', 'color'), more), more)
+      if (rm < MARK) rows.push(`${t} More: ${rm.toFixed(2)}`)
     }
     expect(rows).toEqual([])
   })

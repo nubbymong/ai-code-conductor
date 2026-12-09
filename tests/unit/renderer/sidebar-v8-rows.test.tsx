@@ -1,0 +1,197 @@
+// @vitest-environment jsdom
+// 2.1.3-beta.33 lane SB: a saved entry as a one-line session card, the same
+// drawing in Saved and in Quick Start, as the approved "Sidebar and title bar"
+// mockup v8 draws it (canvas 5b62f2d2c19a90a247b94b0e, .q2-row). From the
+// left its colour, its harness, its name; at the right the machine's name
+// where it is not this computer, then one pill (ui/Cap.tsx): how it connects
+// and how many are running. The row is the button; its other actions are
+// behind More and on right-click, where the menu starts with what a click
+// does: Start, or Open and Start another, then Select. And the order in which
+// the panel's parts give way as it narrows from 420px to 200px.
+import React from 'react'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { createRoot, type Root } from 'react-dom/client'
+import { act } from 'react'
+import fs from 'node:fs'
+import path from 'node:path'
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+
+const settings: any = { configPanelPinned: false, theme: 'dark', keyboardShortcuts: undefined, sessionsPanelDefaultTab: 'saved' }
+vi.mock('../../../src/renderer/stores/settingsStore', () => {
+  const STATE = { settings, updateSettings: () => {}, isLoaded: true }
+  const useSettingsStore: any = (sel: any) => sel(STATE)
+  useSettingsStore.getState = () => STATE
+  return { useSettingsStore }
+})
+vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: async () => true, saveConfigDebounced: () => {} }))
+vi.mock('../../../src/renderer/stores/insightsStore', () => ({ useInsightsStore: (sel: any) => sel({ status: null, statusMessage: null }) }))
+vi.mock('../../../src/renderer/stores/cloudAgentStore', () => ({ useCloudAgentStore: (sel: any) => sel({ agents: [] }) }))
+vi.mock('../../../src/renderer/stores/conductorMcpStore', () => ({ useConductorMcpStore: (sel: any) => sel({ browserRunning: false, serverRunning: true }) }))
+vi.mock('../../../src/renderer/stores/appMetaStore', () => {
+  const STATE = { meta: { hasCreatedFirstConfig: true, firstRunCardDismissed: true }, update: () => {} }
+  const useAppMetaStore: any = (sel: any) => sel(STATE)
+  useAppMetaStore.getState = () => STATE
+  return { useAppMetaStore }
+})
+vi.mock('../../../src/renderer/components/SessionDialog', () => ({ default: () => React.createElement('div', { 'data-testid': 'session-dialog' }) }))
+;(globalThis as any).window.electronAPI = { update: { check: () => Promise.resolve(false), onAvailable: () => () => {}, getVersion: () => Promise.resolve('') }, pty: { kill: () => {} } }
+
+const { default: Sidebar } = await import('../../../src/renderer/components/Sidebar')
+const { default: ConfigRow } = await import('../../../src/renderer/components/sidebar/ConfigRow')
+const { default: QuickStartPanel } = await import('../../../src/renderer/components/sidebar/QuickStartPanel')
+const { PERSISTENT_TITLE } = await import('../../../src/renderer/components/sidebar/Badges')
+const { runningCountLabel } = await import('../../../src/renderer/components/sidebar/sessionsPanelState')
+const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
+
+const CSS = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8').replace(/\r\n/g, '\n')
+const cfg = (id: string, extra: Record<string, unknown> = {}) =>
+  ({ id, label: `cfg ${id}`, workingDirectory: 'C:\\w', color: '#fff', sessionType: 'local', provider: 'claude', ...extra }) as any
+const ssh = (id: string, extra: Record<string, unknown> = {}) =>
+  cfg(id, { sessionType: 'ssh', sshConfig: { host: 'build-box', username: 'u', remotePath: '~', ...extra } })
+const sess = (id: string, configId: string) =>
+  ({ id, configId, label: configId, workingDirectory: 'C:\\w', model: 'x', color: '#fff', status: 'idle', createdAt: 1, sessionType: 'local' }) as any
+
+/** The row's parts, left to right, by their class. */
+const anatomy = (row: Element) => [...row.children].map((c) => c.className.split(' ')[0])
+const endParts = (row: Element) => [...row.querySelector('.q2-end')!.children].map((c) => c.className.split(' ')[0])
+
+describe('one drawing for one entry, in Saved and in Quick Start', () => {
+  let container: HTMLDivElement; let root: Root
+  beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container) })
+  afterEach(() => { act(() => root.unmount()); container.remove() })
+  const noop = () => {}
+
+  it('the same parts in the same order: colour, harness, name, then More, the machine and the one pill', () => {
+    const c = ssh('a', { pinned: true })
+    act(() => root.render(React.createElement(ConfigRow as any, { config: c, onLaunch: noop, onContextMenu: noop, runningCount: 2 })))
+    const saved = container.querySelector('[data-testid="config-row"]')!
+    const savedParts = [anatomy(saved), endParts(saved)]
+    act(() => root.render(React.createElement(QuickStartPanel as any, { configs: [{ ...c, pinned: true }], running: new Map([['a', 2]]), onLaunch: noop, onContextMenu: noop })))
+    const quick = container.querySelector('[data-testid="quick-start-item"]')!
+    expect(savedParts).toEqual([['sv-dot', 'q2-lead', 'q2-name', 'q2-end'], ['q2-more', 'q2-mach', 'q2-pill']])
+    expect([anatomy(quick), endParts(quick)]).toEqual(savedParts)
+  })
+
+  it('a remote row names its machine; a local one names none and has no pill until it runs', () => {
+    act(() => root.render(React.createElement(ConfigRow as any, { config: ssh('a'), onLaunch: noop, onContextMenu: noop })))
+    expect(container.querySelector('[data-testid="config-row-machine"]')!.textContent).toBe('build-box')
+    act(() => root.render(React.createElement(ConfigRow as any, { config: cfg('b'), onLaunch: noop, onContextMenu: noop })))
+    expect(container.querySelector('[data-testid="config-row-machine"]')).toBeNull()
+    expect(container.querySelector('.q2-pill')).toBeNull()
+    act(() => root.render(React.createElement(ConfigRow as any, { config: cfg('b'), onLaunch: noop, onContextMenu: noop, runningCount: 1 })))
+    expect(container.querySelector('.q2-pill [data-testid="config-row-running-count"]')!.textContent).toBe('1')
+  })
+
+  it('the pill is one joined group (ui/Cap.tsx): how it connects, then how many run; its title names what keeps an SSH Persistent row', () => {
+    act(() => root.render(React.createElement(ConfigRow as any, { config: ssh('a'), onLaunch: noop, onContextMenu: noop, runningCount: 3 })))
+    const cap = container.querySelector('.q2-pill > .cap') as HTMLElement
+    expect(cap.getAttribute('role')).toBe('group')
+    expect(cap.getAttribute('data-testid')).toBe('ssh-persistent-badge')
+    expect(Object.values(PERSISTENT_TITLE)).toContain(cap.title)
+    expect(cap.getAttribute('aria-label')).toBe(`${cap.title}, ${runningCountLabel(3)}`)
+    expect([...cap.children].map((c) => c.className.split(' ')[0])).toEqual(['cap-logo', 'q2-n'])
+    expect((cap.firstElementChild as HTMLElement).getAttribute('data-conn')).toBe('pssh')
+    act(() => root.render(React.createElement(ConfigRow as any, { config: ssh('b', { detachable: false }), onLaunch: noop, onContextMenu: noop })))
+    expect(container.querySelector('.q2-pill > .cap')!.getAttribute('data-testid')).toBe('ssh-badge')
+    expect(container.querySelector('.cap-logo')!.getAttribute('data-conn')).toBe('ssh')
+  })
+
+  it('the row is the button for the keys too: Enter and Space start it; a key on More is More\'s', () => {
+    const onLaunch = vi.fn(); const onContextMenu = vi.fn()
+    act(() => root.render(React.createElement(ConfigRow as any, { config: cfg('a'), onLaunch, onContextMenu })))
+    const row = container.querySelector('[data-testid="config-row"]') as HTMLElement
+    expect(row.tabIndex).toBe(0)
+    for (const key of ['Enter', ' ']) act(() => { row.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })) })
+    expect(onLaunch).toHaveBeenCalledTimes(2)
+    const more = container.querySelector('[data-testid="config-row-more"]') as HTMLElement
+    act(() => { more.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })
+    expect(onLaunch).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('the row\'s menu starts with what a click does (mockup v8)', () => {
+  let container: HTMLDivElement; let root: Root
+  beforeEach(() => {
+    container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
+    useSessionStore.setState({ sessions: [], activeSessionId: null })
+  })
+  afterEach(() => { act(() => root.unmount()); container.remove() })
+  const render = () => {
+    act(() => root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
+    act(() => { (container.querySelector('[data-testid="panel-tab-saved"]') as HTMLButtonElement).click() })
+  }
+  const more = (id: string) => act(() => { (container.querySelector(`[data-config-id="${id}"] [data-testid="config-row-more"]`) as HTMLElement).click() })
+  const items = () => [...container.querySelectorAll('[data-testid^="ctx-"]')].map((b) => b.getAttribute('data-testid'))
+
+  it('a ready row: Start, Select, then Pin, Edit, Duplicate, Delete', () => {
+    useConfigStore.setState({ groups: [], sections: [], configs: [cfg('a')] } as any)
+    render()
+    more('a')
+    expect(items()).toEqual(['ctx-start', 'ctx-select', 'ctx-pin', 'ctx-edit', 'ctx-delete'])
+  })
+
+  it('a running one-at-a-time row: Open and Start another; Start another raises the Multi Spawn prompt, it does not start', () => {
+    useConfigStore.setState({ groups: [], sections: [], configs: [cfg('a')] } as any)
+    useSessionStore.setState({ sessions: [sess('s1', 'a')], activeSessionId: 's1' })
+    render()
+    more('a')
+    expect(items().slice(0, 3)).toEqual(['ctx-open', 'ctx-start-another', 'ctx-select'])
+    const before = useSessionStore.getState().sessions.length
+    act(() => { (container.querySelector('[data-testid="ctx-start-another"]') as HTMLElement).click() })
+    expect(container.querySelector('[data-testid="multi-spawn-popover"]')).not.toBeNull()
+    expect(useSessionStore.getState().sessions.length).toBe(before)
+  })
+
+  it('Select turns Select on and ticks the row', () => {
+    useConfigStore.setState({ groups: [], sections: [], configs: [cfg('a'), cfg('b')] } as any)
+    render()
+    more('b')
+    act(() => { (container.querySelector('[data-testid="ctx-select"]') as HTMLElement).click() })
+    const sel = container.querySelector('[data-testid="config-select-toggle"]') as HTMLElement
+    expect(sel.getAttribute('aria-pressed')).toBe('true')
+    expect(sel.getAttribute('data-n')).toBe('1')
+    expect(container.querySelector('[data-config-id="b"]')!.hasAttribute('data-picked')).toBe(true)
+  })
+})
+
+describe('the order the panel gives way as it narrows, 420px to 200px (mockup v8)', () => {
+  /** Each container query's threshold for a container name, in the order they apply as the width falls. */
+  const thresholds = (name: string) => [...CSS.matchAll(new RegExp(`@container ${name} \\(width < (\\d+)px\\) \\{([^@]*?)\\n\\}`, 'g'))]
+    .map((m) => ({ px: Number(m[1]), body: m[2] }))
+    .sort((a, b) => b.px - a.px)
+
+  it('a row: the name takes the ellipsis first; then SSH Persistent drops its word (236px); then plain SSH (180px); the machine\'s name is last', () => {
+    const name = CSS.slice(CSS.indexOf('\n.q2-name {'), CSS.indexOf('}', CSS.indexOf('\n.q2-name {')))
+    expect(name).toContain('flex: 0 10000000 auto')
+    expect(name).toContain('text-overflow: ellipsis')
+    const mach = CSS.slice(CSS.indexOf('\n.q2-mach {'), CSS.indexOf('}', CSS.indexOf('\n.q2-mach {')))
+    expect(mach).toContain('flex: 0 1 auto')
+    const steps = thresholds('q2row')
+    expect(steps.map((s) => s.px)).toEqual([236, 180])
+    expect(steps[0].body).toContain('.cap-logo[data-conn="pssh"] .conn-w { display: none; }')
+    expect(steps[0].body).not.toContain('data-conn="ssh"')
+    expect(steps[1].body).toContain('.cap-logo[data-conn="ssh"] .conn-w { display: none; }')
+  })
+
+  it('the control row: with the search there and under 300px, New and Select give way to their icons; the switch\'s icons go under 12rem', () => {
+    const top = thresholds('topbar')
+    expect(top.map((s) => s.px)).toEqual([300])
+    expect(top[0].body).toContain('.side[data-search] .t-bar :is(.t-new-w, .t-btn--select:not([data-n]) .t-sel-w) { max-width: 0;')
+    expect(CSS).toContain('@container panel-tabs (width < 12rem) {')
+  })
+
+  it('the compact card: its bar\'s track shortens (244px), then goes and keeps its figure (188px)', () => {
+    const at244 = CSS.indexOf('@container card (width < 244px) {')
+    const at188 = CSS.indexOf('@container card (width < 188px) {')
+    expect(at244).toBeGreaterThan(-1)
+    expect(at188).toBeGreaterThan(at244)
+    expect(CSS.slice(at244, CSS.indexOf('\n}', at244))).toContain('.side[data-density="compact"] .cd-track { width: 34px; }')
+    expect(CSS.slice(at188, CSS.indexOf('\n}', at188))).toContain('.side[data-density="compact"] .cd-track { display: none; }')
+  })
+
+  it('the panel itself is dragged between 200px and 420px', async () => {
+    const { SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX } = await import('../../../src/renderer/components/sidebar/sessionsPanelState')
+    expect([SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX]).toEqual([200, 420])
+  })
+})

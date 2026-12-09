@@ -84,14 +84,10 @@ const MENU_H = 40
  *  foot cards: Compact view alone (v8 .menu[data-menu-side]). */
 export function SidebarCompactMenu({ x, y, onClose }: { x: number; y: number; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
-  useClickOutside(ref, onClose)
+  // A click outside or Escape closes it (the hook asks whether its surface is on screen).
+  useClickOutside(ref, onClose, onClose)
   // Native panes (browser, artifacts) paint above HTML: step them aside while this menu is open.
   useMenuOccludesNativePanes()
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); onClose() } }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
   const left = Math.max(4, Math.min(x, window.innerWidth - MENU_W - 4))
   const top = Math.max(4, Math.min(y, window.innerHeight - MENU_H - 4))
   return (

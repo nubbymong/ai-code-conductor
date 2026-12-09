@@ -1238,42 +1238,126 @@ button.grp-tw:hover { color: var(--text-primary); }
    under the pointer or the keys, over the count. */
 .q2 { flex: none; padding: 4px 8px 0; }
 .q2-head { gap: 2px; }
-.q2-list { display: flex; flex-direction: column; gap: 1px; padding: 3px; border-radius: 9px; border: 1px solid var(--card-line); background-color: var(--card-surface); box-shadow: inset 0 1px 0 rgba(255,255,255,.025), 0 6px 12px -9px rgba(0,0,0,.6); }
-.q2-list:empty { display: none; }
-.q2-row { --sc: 154 140 240; --name: var(--text-primary); --l: .4; position: relative; isolation: isolate; flex: none; display: flex; align-items: center; gap: 7px; width: 100%; height: 28px; padding: 0 5px 0 13px; border-radius: 6px; }
-.q2-row[data-state="running"] { --name: color-mix(in srgb, var(--text-primary) 22%, var(--text-secondary)); }
-.q2-row[data-off] { --name: var(--text-muted); --l: .25; }
-.q2-row::before { content: ''; position: absolute; inset: 0; z-index: 0; border-radius: inherit; background: var(--row-lit); opacity: 0; pointer-events: none; transition: opacity var(--m) var(--m-ease); }
-.q2-row::after { content: ''; position: absolute; inset: 0; z-index: 0; border-radius: inherit; pointer-events: none; background: linear-gradient(rgb(var(--sc) / var(--l)), rgb(var(--sc) / var(--l))) 4px 50% / 2px 14px no-repeat; }
-.q2-row:is(:hover, :focus-within, [data-picked])::before { opacity: 1; }
-.q2-row:is(:hover, :focus-within):not([data-off]) { --name: var(--text-primary); --l: 1; }
-.q2-tick { position: relative; z-index: 1; }
-.q2-lead { position: relative; z-index: 1; flex: none; display: grid; place-items: center; width: 20px; height: 18px; }
-.q2-logo { display: grid; place-items: center; width: 20px; height: 18px; border-radius: 999px; color: var(--h); background-color: var(--pill-dark); }
-.q2-logo svg { display: block; width: 10px; height: 10px; }
-.q2-name { position: relative; z-index: 1; flex: 0 1 auto; min-width: 0; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--name); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color var(--m) var(--m-ease); }
-.q2-why { position: relative; z-index: 1; flex: none; display: inline-flex; align-items: center; height: 16px; padding: 0 6px; border-radius: 999px; font-size: 10px; line-height: 16px; font-weight: 600; white-space: nowrap; color: var(--text-secondary); background-color: color-mix(in srgb, var(--text-primary) 8%, transparent); }
-.q2-end { position: relative; z-index: 1; flex: none; display: flex; align-items: center; gap: 6px; min-height: 22px; margin-left: auto; }
-.q2-n { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 6px; border-radius: 999px; font-size: 10px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--status-success); background-color: color-mix(in srgb, var(--status-success) 16%, transparent); }
-.q2-start { flex: none; display: grid; place-items: center; width: 26px; height: 22px; padding: 0; border-radius: 7px; border: 1px solid color-mix(in srgb, var(--text-primary) 22%, transparent); background: none; color: var(--text-secondary); cursor: pointer; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease), border-color var(--m) var(--m-ease); }
-.q2-start svg { display: block; width: 8px; height: 10px; margin-left: 1px; }
-.q2-start:hover:not(:disabled, [aria-disabled="true"]) { color: var(--text-primary); background-color: color-mix(in srgb, var(--text-primary) 10%, transparent); border-color: color-mix(in srgb, var(--text-primary) 32%, transparent); }
-.q2-start:is(:disabled, [aria-disabled="true"]) { color: var(--text-muted); border-color: var(--border-subtle); cursor: not-allowed; }
-/* How many to start at once, joined to the start control (mockup v7 .q2-mult). */
-.q2-spawn { flex: none; display: inline-flex; align-items: center; }
-.q2-mult { flex: none; height: 22px; min-width: 25px; margin-right: -1px; padding: 0 5px; border: 1px solid color-mix(in srgb, var(--text-primary) 22%, transparent); border-radius: 7px 0 0 7px; background: none; font-size: 10px; line-height: 20px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; color: var(--text-secondary); cursor: pointer; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
-.q2-mult:hover { color: var(--text-primary); background-color: color-mix(in srgb, var(--text-primary) 9%, transparent); }
-.q2-spawn .q2-start { border-radius: 0 7px 7px 0; }
-/* A running row: its count, and no start in sight (the Accounts page v1). The
-   start is still there, over the count, under the pointer or the keys. */
-.q2-row[data-state="running"] .q2-end > :is(.q2-start, .q2-spawn) { position: absolute; right: 0; top: 50%; transform: translateY(-50%); border-radius: 7px; background-color: var(--row-lit); opacity: 0; pointer-events: none; transition: opacity var(--m) var(--m-ease), color var(--m) var(--m-ease), border-color var(--m) var(--m-ease); }
-.q2-row[data-state="running"] .q2-end > .q2-start:hover:not(:disabled, [aria-disabled="true"]) { background-color: color-mix(in srgb, var(--text-primary) 10%, var(--row-lit)); }
-.q2-row[data-state="running"]:is(:hover, :focus-within) .q2-end > :is(.q2-start, .q2-spawn) { opacity: 1; pointer-events: auto; }
-@media (prefers-contrast: more) {
-  .q2-row { --l: .8; }
-  .q2-row::before { box-shadow: inset 0 0 0 1px var(--border-strong); }
-  .q2-start, .q2-mult { border-color: var(--border-strong); }
+.q2-list { display: flex; flex-direction: column; }
+/* ---------- a saved entry: a one-line session card (sidebar/EntryRow.tsx) ---------- */
+/* 2.1.3-beta.33 lane SB, as the approved "Sidebar and title bar" mockup v8
+   draws it (canvas 5b62f2d2c19a90a247b94b0e, .q2-row): one drawing for one
+   entry, in Saved and in Quick Start. The card's surface, line, radius and
+   left colour line; from the left its colour, its harness, its name; at the
+   right the machine's name where it is not this computer, then one pill: how
+   it connects and how many are running. The row is the button: under the
+   pointer or the keys it is lit, and its logo gives way to what a click will
+   do, start or open. */
+.q2-row {
+  --own: var(--text-muted); --name: var(--text-primary); --h: var(--text-muted);
+  --edge: color-mix(in srgb, var(--own) 34%, transparent);
+  container: q2row / inline-size; position: relative; isolation: isolate; flex: none; display: flex; align-items: center; gap: 6px; width: 100%; height: 32px; margin-bottom: 4px; padding: 0 10px;
+  border: 1px solid var(--off-line); border-radius: 9px; cursor: pointer; outline: 0;
+  background-color: var(--off-surface); background-image: linear-gradient(90deg, var(--edge) 0, var(--edge) 2.5px, transparent 3.5px); background-repeat: no-repeat;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.025), 0 6px 12px -9px rgba(0,0,0,.6);
+  transition: opacity var(--m) var(--m-ease), background-color var(--m-light) var(--m-ease), border-color var(--m-light) var(--m-ease);
 }
+.q2-row[data-harness="claude"] { --h: var(--color-peach); }
+.q2-row[data-harness="codex"] { --h: var(--color-mauve); }
+.q2-row[data-harness="shell"] { --h: var(--color-sky); }
+.q2-row[data-state="running"] { --name: color-mix(in srgb, var(--text-primary) 22%, var(--text-secondary)); }
+.q2-row:is(:hover, :focus-visible, :has(:focus-visible)) { --name: var(--text-primary); --edge: color-mix(in srgb, var(--own) 62%, transparent); background-color: var(--card-surface-hover); }
+.q2-row:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 2px; }
+/* Lit, in its own colour, as the open card is: while it is ticked, and when
+   the search has gone to it. */
+.q2-row::before {
+  content: ''; position: absolute; inset: -1px; z-index: 0; border: 1px solid transparent; border-radius: inherit; opacity: 0; pointer-events: none; transition: opacity var(--m-light) var(--m-ease);
+  background:
+    linear-gradient(90deg, var(--own) 0, var(--own) 2.5px, transparent 3.5px) padding-box,
+    radial-gradient(ellipse 56% 135% at 0% 50%, color-mix(in srgb, var(--own) 23%, transparent) 0%, color-mix(in srgb, var(--own) 10%, transparent) 46%, transparent 100%) padding-box,
+    linear-gradient(var(--surface-raised), var(--surface-raised)) padding-box,
+    linear-gradient(90deg, color-mix(in srgb, var(--own) 95%, var(--border-strong)) 0, color-mix(in srgb, var(--own) 42%, var(--border-strong)) 28%, var(--border-strong) 92%) border-box;
+  background-repeat: no-repeat;
+  box-shadow: var(--highlight-inset), 0 8px 16px -8px rgba(0,0,0,.7);
+}
+.q2-row:is([data-picked], [data-found])::before { opacity: 1; }
+.sv-dot { position: relative; z-index: 1; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--own); }
+/* The lead: the harness logo. It gives way to the action under the pointer,
+   and to a tick box while Select is on. One place, three faces; they fade
+   through each other and nothing on the row moves. */
+.q2-lead { position: relative; z-index: 1; flex: none; display: grid; place-items: center; width: 20px; height: 18px; transition: opacity var(--m) var(--m-ease); }
+.q2-face { grid-area: 1 / 1; display: grid; place-items: center; margin: 0; padding: 0; border: 0; opacity: 0; transition: opacity var(--m) var(--m-ease), background-color var(--m) var(--m-ease), border-color var(--m) var(--m-ease), color var(--m) var(--m-ease); }
+.q2-logo { width: 20px; height: 18px; border-radius: 999px; color: var(--h); background-color: var(--pill-dark); opacity: 1; }
+.q2-logo svg { display: block; width: 10px; height: 10px; }
+.q2-act { width: 20px; height: 18px; border-radius: 999px; color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 14%, transparent); }
+.q2-act svg { display: block; }
+.q2-g-play { width: 8px; height: 10px; margin-left: 1px; }
+.q2-g-open { width: 11px; height: 11px; }
+.q2-tick { width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid var(--border-strong); background: none; color: transparent; cursor: pointer; }
+.q2-tick svg { display: block; width: 9px; height: 9px; }
+.q2-lock { border-color: transparent; color: var(--text-muted); }
+.q2-lock svg { width: 11px; height: 11px; }
+.q2-row[data-picked] .q2-tick { background: var(--brand); border-color: var(--brand); color: var(--text-on-brand); }
+/* The swap waits a moment, so a pointer passing over the list changes nothing. */
+.q2-row:not([data-ticking], [data-off]):is(:hover, :focus-visible, :has(:focus-visible)) .q2-logo { opacity: 0; transition-delay: 90ms; }
+.q2-row:not([data-ticking], [data-off]):is(:hover, :focus-visible, :has(:focus-visible)) .q2-act { opacity: 1; transition-delay: 90ms; }
+.q2-row[data-ticking] .q2-logo { opacity: 0; }
+.q2-row[data-ticking] .q2-tick { opacity: 1; }
+/* While Select is on, a running one-at-a-time entry is not one of them. */
+.q2-row[data-locked] :is(.q2-name, .q2-end) { opacity: .55; }
+.q2-name { position: relative; z-index: 1; flex: 0 10000000 auto; min-width: 44px; font-size: 13px; line-height: 20px; font-weight: 600; color: var(--name); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color var(--m-light) var(--m-ease); }
+/* A row that cannot start says why, in a chip after its name. */
+.q2-why { position: relative; z-index: 1; flex: none; display: inline-flex; align-items: center; height: 16px; max-width: 90px; padding: 0 6px; border-radius: 999px; overflow: hidden; font-size: 10px; line-height: 16px; font-weight: 600; white-space: nowrap; color: var(--text-secondary); background-color: color-mix(in srgb, var(--text-primary) 8%, transparent); }
+.q2-why-w { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.q2-row[data-off] { --name: var(--text-muted); }
+.q2-row[data-off]:not([data-state="running"], [data-ticking]) { cursor: default; }
+.q2-row[data-off] .q2-logo { filter: grayscale(.85); }
+/* The right end: where it runs, then one pill (ui/Cap.tsx). The machine's
+   name says it is on another machine; the pill keeps what the name cannot
+   say: how it connects, then how many are running. */
+.q2-end { position: relative; z-index: 1; flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; min-height: 18px; margin-left: auto; transition: opacity var(--m) var(--m-ease); }
+.q2-mach { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; overflow: hidden; white-space: nowrap; color: var(--text-muted); font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; line-height: 14px; transition: color var(--m-light) var(--m-ease); }
+.q2-mach-n { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.q2-row:is(:hover, :focus-visible, :has(:focus-visible)) .q2-mach { color: var(--text-secondary); }
+.q2-pill { flex: none; display: inline-flex; }
+.q2-pill .cap { background-color: transparent; }
+.q2-pill .cap-logo { padding: 0 6px 0 7px; }
+.q2-n { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 6px; font-size: 10px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--status-success); background-color: color-mix(in srgb, var(--status-success) 16%, transparent); }
+.q2-pill .cap > .q2-n:only-child { border-radius: 999px; }
+/* How many a Multi Spawn entry starts: one step per press. */
+.q2-mult { flex: none; height: 18px; min-width: 24px; padding: 0 6px; border: 1px solid color-mix(in srgb, var(--text-primary) 22%, transparent); border-radius: 999px; background: none; font-size: 10px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-secondary); cursor: pointer; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
+.q2-mult:hover { color: var(--text-primary); background-color: color-mix(in srgb, var(--text-primary) 9%, transparent); }
+/* More: the row's other actions, behind three dots (and on right-click). It
+   stands left of the row's right end, over the row's own lit surface. */
+.q2-more { position: absolute; right: calc(100% + 5px); top: 50%; display: grid; place-items: center; width: 22px; height: 20px; margin: -10px 0 0; padding: 0; border: 0; border-radius: 999px; color: var(--text-secondary); background: color-mix(in srgb, var(--text-primary) 10%, var(--card-surface-hover)); box-shadow: 0 0 0 3px var(--card-surface-hover), -11px 0 7px 1px var(--card-surface-hover); opacity: 0; pointer-events: none; cursor: pointer; transition: opacity var(--m) var(--m-ease), color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
+.q2-more svg { display: block; width: 12px; height: 12px; }
+.q2-row:not([data-ticking]):is(:hover, :focus-visible, :has(:focus-visible)) .q2-more { opacity: 1; pointer-events: auto; transition-delay: 90ms, 0s, 0s; }
+.q2-more:hover { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 20%, var(--card-surface-hover)); }
+.q2-row .cd-drop { left: 6px; right: 6px; }
+/* What a row gives up as the panel narrows, in this order: the name takes
+   the ellipsis; SSH Persistent keeps its link and drops its word; at the
+   narrowest plain SSH drops its word too. The machine's name is on the row at
+   every width the panel has; it is the last to shorten. */
+@container q2row (width < 236px) {
+  .q2-pill .cap-logo[data-conn="pssh"] .conn-w { display: none; }
+}
+@container q2row (width < 180px) {
+  .q2-pill .cap-logo[data-conn="ssh"] .conn-w { display: none; }
+  .q2-row { gap: 5px; }
+  .q2-why .q2-why-w { display: none; }
+}
+@media (prefers-contrast: more) {
+  .q2-row { border-color: var(--border-strong); }
+  .q2-mult { border-color: var(--border-strong); }
+}
+/* The compact view (sidebar/CompactView.tsx): a 24px row, the same parts smaller. */
+.side[data-density="compact"] .q2 { padding-top: 2px; }
+.side[data-density="compact"] :is(.q2-head, .q2-fold) { height: 18px; min-height: 18px; }
+.side[data-density="compact"] :is(.q2-lead, .q2-logo, .q2-act) { width: 18px; height: 16px; }
+.side[data-density="compact"] .q2-tick { width: 12px; height: 12px; }
+.side[data-density="compact"] .q2-end { min-height: 16px; }
+.side[data-density="compact"] .q2-row { height: 24px; margin-bottom: 3px; padding: 0 8px 0 9px; border-radius: 8px; }
+.side[data-density="compact"] .q2-name { font-size: 12px; line-height: 16px; }
+.side[data-density="compact"] .q2-why { height: 14px; font-size: 9.5px; line-height: 14px; }
+.side[data-density="compact"] .q2-mach { font-size: 9.5px; }
+.side[data-density="compact"] :is(.q2-pill .cap, .q2-mult) { height: 16px; }
+.side[data-density="compact"] .q2-n { height: 16px; }
+.side[data-density="compact"] .sv-dot { width: 6px; height: 6px; }
 .meter-fill { height: 100%; border-radius: 9999px; transition: width 500ms ease, background-color 200ms ease; }
 .meter-neutral { background: var(--text-muted); }
 .meter-warn    { background: var(--status-warning); }

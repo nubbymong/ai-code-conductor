@@ -101,12 +101,20 @@ describe('Sidebar — Allow Multi Spawn actions', () => {
   const all = (sel: string) => Array.from(container.querySelectorAll(sel)) as HTMLElement[]
   const onSaved = () => q('[data-testid="saved-tab"]') !== null
   const onRunning = () => q('[data-testid="running-tab"]') !== null
+  // 2.1.3-beta.33 lane SB (mockup v8): the row is the start (a Multi Spawn
+  // row starts its stored count); a running row's Start another is its
+  // menu's, behind More.
+  const row = () => q('[data-testid="config-row"]')!
+  const startAnother = () => {
+    act(() => { q('[data-testid="config-row-more"]')!.click() })
+    act(() => { q('[data-testid="ctx-start-another"]')!.click() })
+  }
 
-  it('the ×N control launches exactly N sessions and lands on Running', async () => {
+  it('a Multi Spawn row\'s click launches exactly its N sessions and lands on Running', async () => {
     CONFIG_STATE.configs = [cfg('a', { allowMultiSpawn: true, multiSpawnCount: 3 })]
     render()
     expect(onSaved()).toBe(true)
-    await act(async () => { q('[data-testid="config-row-multi-spawn-launch"]')!.click() })
+    await act(async () => { row().click() })
     expect(addSession).toHaveBeenCalledTimes(3)
     const ids = addSession.mock.calls.map((c) => c[0].id)
     expect(new Set(ids).size).toBe(3)
@@ -116,7 +124,7 @@ describe('Sidebar — Allow Multi Spawn actions', () => {
   it("the ▾ step persists the new count on the config", () => {
     CONFIG_STATE.configs = [cfg('a', { allowMultiSpawn: true, multiSpawnCount: 2 })]
     render()
-    act(() => { q('[data-testid="config-row-multi-spawn-step"]')!.click() })
+    act(() => { q('[data-testid="config-row-multi-spawn"]')!.click() })
     expect(updateConfig).toHaveBeenCalledWith('a', { multiSpawnCount: 3 })
   })
 
@@ -184,12 +192,11 @@ describe('Sidebar — Allow Multi Spawn actions', () => {
     expect(addSession).not.toHaveBeenCalled()
   })
 
-  it('a running one-at-a-time config: the blocked launch raises the popover, and Enable & launch does all three', async () => {
+  it('a running one-at-a-time config: its menu\'s Start another raises the popover, and Enable & launch does all three', async () => {
     CONFIG_STATE.configs = [cfg('a')]
     SESSION_STATE.sessions = [sess('s1', 'a')]
     render()
-    const blocked = q('[data-testid="config-row-launch-blocked"]')!
-    act(() => { blocked.click() })
+    startAnother()
     const popover = q('[data-testid="multi-spawn-popover"]')!
     expect(popover.textContent).toContain('is already running')
     expect(q('[data-testid="multi-spawn-popover-enable"]')!.textContent).toContain('Enable Multi Spawn & launch')
@@ -210,7 +217,7 @@ describe('Sidebar — Allow Multi Spawn actions', () => {
     CONFIG_STATE.configs = [cfg('a')]
     SESSION_STATE.sessions = [sess('s1', 'a')]
     render()
-    act(() => { q('[data-testid="config-row-launch-blocked"]')!.click() })
+    startAnother()
     expect(q('[data-testid="multi-spawn-popover"]')).toBeTruthy()
     act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
     expect(q('[data-testid="multi-spawn-popover"]')).toBeNull()
@@ -220,8 +227,7 @@ describe('Sidebar — Allow Multi Spawn actions', () => {
   it('a plain single launch still lands on Running (phase 3 behaviour, unchanged)', async () => {
     CONFIG_STATE.configs = [cfg('a')]
     render()
-    const launch = all('button').find((b) => b.title === 'Launch')!
-    await act(async () => { launch.click() })
+    await act(async () => { row().click() })
     expect(addSession).toHaveBeenCalledTimes(1)
     expect(onRunning()).toBe(true)
   })

@@ -555,8 +555,9 @@ describe('Sidebar Alt+Up and Alt+Down: the Saved tab (planning #542)', () => {
 
   it('a key on one of the row\'s own buttons is the button\'s, not a move', () => {
     render()
-    const edit = row('c1').querySelector('button[title="Edit"]') as HTMLElement
-    key(edit, 'ArrowDown', { altKey: true })
+    // 2.1.3-beta.33 lane SB (mockup v8): the row's own button is More.
+    const more = row('c1').querySelector('[data-testid="config-row-more"]') as HTMLElement
+    key(more, 'ArrowDown', { altKey: true })
     expect(stored()).toEqual(['c1', 'cw', 'c2', 'l1', 'c3', 'l2'])
   })
 })
