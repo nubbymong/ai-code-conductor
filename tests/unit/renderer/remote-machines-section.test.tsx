@@ -337,7 +337,9 @@ describe('another machine\'s bar', () => {
   })
 
   it('VMs and containers as of its last Check: its pips (Hyper-V counts its VMs and how many run), and Checked with the day when that was not today', async () => {
-    const yesterday = Date.now() - 26 * 60 * 60_000
+    // Yesterday at noon by the calendar: the page counts days by midnights, so 26 hours ago is the day
+    // before yesterday when this runs in the first two hours of a day ("Checked 2 days ago").
+    const yesterday = new Date(new Date().setDate(new Date().getDate() - 1)).setHours(12, 0, 0, 0)
     install({ remote: remoteState([{ ...ONE, kind: 'windows', tools: { at: yesterday, tools: [tool({ tool: 'hyper-v', count: 6, runningCount: 2 }), tool({ tool: 'wsl', running: false })] } }]) })
     await mount(page())
     await click(card(ONE.did))

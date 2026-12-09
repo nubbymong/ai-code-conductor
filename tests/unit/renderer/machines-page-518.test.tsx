@@ -300,8 +300,11 @@ describe('section 3.4, main\'s texts and the words drawn in their place', () => 
   })
 
   it('the self-test\'s answers: Passed with its time, No answer, Failed with the checks\' names as data; Not available, with no action, while Off', async () => {
+    // An hour ago, but never before this morning: the page draws the day beside a time that is not today's,
+    // so an hour ago read at half past midnight is yesterday's ("Passed Dec 8, 11:45 PM").
+    const anHourAgo = Math.max(Date.now() - 3_600_000, new Date().setHours(0, 0, 0, 0))
     const answers: Array<[unknown, RegExp]> = [
-      [{ ok: true, at: Date.now() - 3_600_000, detailCode: 'self-test-passed' }, /^Passed \d/],
+      [{ ok: true, at: anHourAgo, detailCode: 'self-test-passed' }, /^Passed \d/],
       [{ ok: false, at: Date.now(), detailCode: 'self-test-no-answer' }, /^Failed \S+( [AP]M)? No answer$/],
       [{ ok: false, at: Date.now(), detailCode: 'self-test-failed', detailData: 'spawn, attach' }, /^Failed \S+( [AP]M)? spawn, attach$/],
     ]
