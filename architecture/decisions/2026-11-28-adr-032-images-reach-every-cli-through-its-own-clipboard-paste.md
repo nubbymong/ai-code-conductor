@@ -18,6 +18,8 @@
 - Related: ADR-008 (the terminal's copy and paste keys), ADR-009 (adversarial
   review), ADR-030 (one session helper on every machine), ADR-031 (a review's
   argv)
+- Amended: 2.1.3-beta.32 (planning #554), declared exception 13; see
+  "Amendment, 2.1.3-beta.32" at the end.
 
 ## Context
 
@@ -419,3 +421,26 @@ go on aicc_planning#320.
   connection's shell sees an empty clipboard. The macOS host write
   (2.1.3-beta.26) overwrites the remote user's pasteboard when a desktop login
   exists, and can raise a prompt where nobody sees it.
+
+## Amendment, 2.1.3-beta.32: declared exception 13
+
+Planning #554, lane L2 (plan v3.3, decisions D17 to D22); recorded by lane
+L10. Owner approval: the 2.1.3-beta.32 scope and the build, "Dont worry just
+get on with it i trust your judgement", 2026-12-08.
+
+- **Declared exception 13** (ADR-030 `:438-439`, as amended above at
+  `:243-246`) becomes: "Snap and vision keep no picture on disk. The only
+  files are (a) the old SSH path's fetch file, marked `-temp`, listed,
+  deleted 60 s after its first fetch or 10 min after writing, removed when
+  the app quits, and swept at start, 10 minutes after start and hourly;
+  (b) `vision_screenshot` `saveTo`, an explicit write into the bound local
+  session's own folders or temp, never over an existing file; (c) the
+  unpackaged CI switch `CCC_E2E_SNAP_FILE=1`."
+- **Consequences** (`:264-266`). "Snap still saves its file in the shared
+  screenshots folder, for the C2 proof and the tool route" no longer holds:
+  a Snap keeps its picture in memory under a random key, and the one-shot
+  paste token names that key. The Snap e2e test in CI uses (c).
+- **What this changes in ADR-030, D5** (`:211-215`). The shared screenshots
+  library is gone: nothing the app writes there is kept. Pictures an earlier
+  build kept carry no mark and are never swept; Settings shows their count
+  and size, with Clear, while the folder holds any.

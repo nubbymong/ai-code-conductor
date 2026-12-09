@@ -652,8 +652,9 @@ set. The line:
   within its time, a quarter second and two looks (0.27 seconds), and the
   mode within 8.3 seconds (8 and 0.27, rounded up), the helper's own start
   and print aside. That is the bound of the programs the mode starts, not of
-  its file checks: the stat of each `PATH` entry and of the home folder, and
-  the reads of Docker's config and its context records, have no time limit
+  its file checks: the stat of each `PATH` entry and of the home folder, the
+  reads of Docker's config and its context records, and on Linux the read of
+  the first 4096 bytes of a `docker` it found, have no time limit
   of their own, so a hard-mounted network home that stops answering can hold
   the mode past it. A reader of the mode sets its own timeout with margin
   (plan lane L5).

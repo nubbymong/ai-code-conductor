@@ -86,7 +86,8 @@ describe('the 2.1.3-beta.28 changelog entry', () => {
     // The Feature Guide says the same two minutes for the Claude Code and Codex sessions it keeps, not only for terminals.
     expect(flat(section('known-issues'))).toContain('With Claude Code and Codex sessions through the session helper on, a Claude Code or Codex session the helper keeps through an app update waits the same two minutes.')
     expect(flat(section('known-issues'))).toContain('A held Claude Code or Codex session ends the same way, and its tab resumes its conversation in a new session.')
-    expect(flat(section('machines'))).toContain('you choose Save sessions on the update dialog and the new version opens within two minutes of the old one closing')
+    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (planning #566, lane L15)
+    expect(flat(section('machines'))).toContain('you choose Keep running on the update dialog and the new version opens within two minutes of the old one closing')
   })
 
   it('warns about a CLAUDE_CONFIG_DIR on the host, with the workaround the Feature Guide gives', () => {
@@ -247,7 +248,8 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
 
   it('the tip on Resuming sessions says an update with Save sessions asks nothing, as the setting\'s own help does', () => {
     const tip = TIPS_LIBRARY.find((t) => JSON.stringify(t.variants).includes('Resuming sessions'))!
-    expect(JSON.stringify(tip.variants)).toContain('After an app update where you chose **Save sessions**, nothing is asked: each session keeps the account it was on.')
+    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (planning #566, lane L15)
+    expect(JSON.stringify(tip.variants)).toContain('After an app update where you chose **Keep running**, nothing is asked: each session keeps the account it was on.')
     expect(read('src/renderer/components/SettingsPage.tsx')).toContain('After an app update where you chose Save sessions, you are not asked: each session keeps the account it was on.')
   })
 
@@ -264,17 +266,20 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
 
   it('the README keeps both hand-merged lines: the update restore and the rate limit countdown', () => {
     const readme = read('README.md')
-    expect(readme).toContain('On Windows they do survive an app update when you choose Save sessions: the new version reopens your tabs with nothing asked (no resume prompt, no account picker), and each restored tab takes over the same running session, with no resume, even a tab you open later.')
+    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (planning #566, lane L15)
+    expect(readme).toContain('On Windows they do survive an app update when you choose Keep running: the new version reopens your tabs with nothing asked (no resume prompt, no account picker), and each restored tab takes over the same running session, with no resume, even a tab you open later.')
     // 2.1.3-beta.31 (lane L11 fix round 1): the dashboard has no Usage
     // heading; the countdown is a line under the page's contexts.
     // beta31-release-copy.test.ts pins the new sentence.
-    expect(readme).toContain('while Anthropic rate-limits those checks, a line under the page\'s contexts counts down to the next one, once for the whole page.')
+    // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover (planning #565)
+    expect(readme).toContain('while Anthropic rate-limits those checks, the page says so under its contexts, with a countdown to the next one, once for the whole page.')
   })
 
   it('the Feature Guide says an update from beta.27 or earlier still asks once, and what each dialog line means', () => {
     const closing = APP_KNOWLEDGE_SECTIONS.map((s) => flat(s.body)).join('\n')
     expect(closing).toContain('So does the start after an update from 2.1.3-beta.27 or earlier, once: the version you update from marks the tabs it saves, and those versions do not.')
-    expect(closing).toContain('A tab that reads Not started (its provider is off, or its start was refused) runs nothing: it comes back as it is, at an update and at a quit alike, and Close sessions has nothing to end in it.')
-    expect(closing).toContain('Close sessions ends every session and closes its tab, except that an SSH Persistent session keeps running on its host while its tab closes.')
+    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (planning #566, lane L15)
+    expect(closing).toContain('A tab that reads Not started (its provider is off, or its start was refused) runs nothing: it comes back as it is, at an update and at a quit alike, and Close all has nothing to end in it.')
+    expect(closing).toContain('Close all ends every session and closes its tab, except that an SSH Persistent session keeps running on its host while its tab closes.')
   })
 })

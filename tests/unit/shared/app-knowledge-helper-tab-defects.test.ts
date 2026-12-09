@@ -33,7 +33,8 @@ describe('the helper-tab defects fixed in 2.1.3-beta.25 are not known issues any
     expect(k).toBeDefined()
     expect(k).not.toContain('That session started before this app run could set up its paste.')
     expect(k).toContain('(after you quit or updated the app) takes pictures as before, but says image paste is not available yet, and sends nothing, in two cases: when the tab\'s account does not read as signed in on that machine, and when that session was started by a version of the app before 2.1.3-beta.21, which set up no paste for it.')
-    expect(k).toContain('Workaround: in the first case, sign the account in on that machine (on its card on the Machines page), then Restart the tab; in the second, End the session')
+    // 2.1.3-beta.32 (lane L10): an account signs in on a machine from its Machines row on the Accounts page (planning #534, lane L7)
+    expect(k).toContain('Workaround: in the first case, sign the account in on that machine (Sign in on the machine, in the Machines row of its details on the Accounts page), then Restart the tab; in the second, End the session')
   })
 
   it('a canvas note sent as an SSH Persistent tab closes: no known issue says it can stay typed and unsent at the prompt', () => {
