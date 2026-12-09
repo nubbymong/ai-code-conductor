@@ -3591,7 +3591,9 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(a).not.toContain('Resets soonest')
     const usageTip = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Account Usage, Without the Extra Calls')!.variants.primary.body
     expect(usageTip).not.toContain('Resets soonest')
-    expect(usageTip).toContain('The lines are grouped **In use**, **Available** (most room first) and **Not usable now**.')
+    // 2.1.3-beta.33 (lane V2's Accounts page v2, its words by lane SB): one card each, a pie of the week.
+    expect(usageTip).toContain('The cards are grouped **In use**, **Available** (most room first) and **Not usable now**.')
+    expect(usageTip).toContain('Each card is one pie of the week used, with its share beside it (53%, for example): green under 50%, yellow from 50%, red from 90%')
     expect(APP_KNOWLEDGE_SECTIONS.some((s) => s.body.includes("On a Codex account's line on the Accounts page, a limit whose reset time has passed reads 0% used and says how long ago it reset."))).toBe(true)
     // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
     expect(a).toContain("the card shows the account's last reading with its figures marked ~, and its details say it is waiting for its session's first reading")

@@ -669,7 +669,8 @@ describe('Escape: a dialog in a hidden tab hears nothing, unless its own surface
       'src/renderer/components/settings/accounts/accounts-ui.tsx#AccountsModal',
       'src/renderer/components/github/config/AddProfileModal.tsx#AddProfileModal',
     ]) expect(keys.has(k), k).toBe(true)
-    expect([...childPortals]).toEqual(['AccountsModal'])
+    // PagePortal (ui/PagePortal.tsx, 2.1.3-beta.33 lane SB): the sidebar's cards draw their fixed menus and dialogs on the page.
+    expect([...childPortals].sort()).toEqual(['AccountsModal', 'PagePortal'])
     for (const name of ['AccountsModal', 'AddProfileModal', 'ExternalAckDialog', 'AddProviderAccountDialog', 'SignInAgainDialog']) {
       expect(portalsOwnSurface.has(name), name).toBe(true)
     }

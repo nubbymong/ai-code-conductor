@@ -442,8 +442,9 @@ describe('the menu has the keyboard (the approved mockup v3)', () => {
     await key('ArrowUp')
     await key('ArrowUp')
     expect(document.activeElement).toBe(byTest('session-ctx-switch'))
+    // The last item is Compact view (2.1.3-beta.33 lane SB, mockup v8).
     await key('End')
-    expect(document.activeElement?.textContent).toBe('Close Session')
+    expect(document.activeElement?.textContent).toBe('Compact view')
     await key('ArrowDown')
     expect(document.activeElement?.textContent).toBe('Rename')
     await key('Home')

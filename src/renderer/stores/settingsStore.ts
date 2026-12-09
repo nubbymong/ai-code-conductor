@@ -318,6 +318,12 @@ export interface AppSettings {
    *  right edge. Absent = the built-in default. Read via resolveSidebarWidth,
    *  which clamps — never trust the raw number. */
   sidebarWidth?: number
+  /** 2.1.3-beta.33 lane SB: the sidebar's compact view (the approved "Sidebar
+   *  and title bar" mockup v8): its own half-height card layout and smaller
+   *  text, for every part of the sidebar. One setting, turned on from the
+   *  sidebar's right-click menu ("Compact view") or from Settings ("Compact
+   *  sidebar"). Absent = the normal view. */
+  sidebarCompact?: boolean
   /** Where "Open artifacts" (the command-bar Artifacts tool AND the session
    *  menu's action) goes: the dedicated hardened window (today's behaviour) or
    *  the session's in-app browser pane on the account's own partition (#475's

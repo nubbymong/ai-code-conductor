@@ -20,7 +20,8 @@ import { trackUsage } from '../stores/tipsStore'
 import { generateId } from '../utils/id'
 import { matchesShortcut, DEFAULT_SHORTCUTS } from '../utils/shortcuts'
 import { canSwitchAccountForSession, sshMappedProfileId } from '../utils/sessionLaunch'
-import { useLaunchConfig, isMultiSpawnLaunchBlocked, alreadyRunningLaunchCopy, cannotSelectCopy } from '../hooks/useLaunchConfig'
+import { useLaunchConfig, useLaunchGateSettings, isConfigLaunchBlocked, launchBlockedReason, isMultiSpawnLaunchBlocked, alreadyRunningLaunchCopy, cannotSelectCopy } from '../hooks/useLaunchConfig'
+import { useTabLinkStore } from '../stores/tabLinkStore'
 import { resolveMultiSpawnCount, type PopoverAnchor } from '../utils/multiSpawn'
 import { useClickOutside } from '../hooks/useClickOutside'
 import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
@@ -43,7 +44,7 @@ import UngroupedSessionsHeader from './sidebar/UngroupedSessionsHeader'
 import { cardStateOf, groupFlagsOf } from './sidebar/cardState'
 import type { GroupFlags } from './sidebar/Badges'
 import UngroupedConfigsHeader from './sidebar/UngroupedConfigsHeader'
-import { runningConfigCounts, sessionInstanceOrdinals } from './sidebar/savedConfigsView'
+import { runningConfigCounts, sessionInstanceOrdinals, failedStartConfigIds, startingConfigIds } from './sidebar/savedConfigsView'
 import AskConductorDock from './sidebar/AskConductorDock'
 import QuickStartPanel from './sidebar/QuickStartPanel'
 import MultiSpawnPopover from './sidebar/MultiSpawnPopover'
@@ -67,6 +68,15 @@ import { injectAttentionStyles } from '../utils/injectAttentionStyles'
 import { closeSessionBatch } from '../utils/closeSessionBatch'
 import { saveConfigPassword } from '../utils/passwordSaved'
 import { writeSessionInput } from './terminal/tmuxWheelScroll'
+import SidebarSearch from './sidebar/SidebarSearch'
+import HeadMenu from './sidebar/HeadMenu'
+import { SidebarCompactMenu, useDensitySwap, useSidebarCompact } from './sidebar/CompactView'
+import { matchesName, useListOverflow, type SearchItem } from './sidebar/listSearch'
+import { sidebarSessionOrder } from '../lib/sessionOrder'
+import { useResolvedTheme } from '../hooks/useThemeController'
+import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/identity-colors'
+import { useHostAccountsStore } from '../stores/hostAccountsStore'
+import { machineLabel, sessionMachine } from '../utils/hostAccounts'
 
 interface Props {
   currentView: ViewType
@@ -107,6 +117,8 @@ interface Props {
 // "Running" was cut to "Runni..." beside its icon (Snap e2e run 48174176942,
 // sidebar-narrow.png). A tab may still shrink below its content (min-w-0).
 const PANEL_TAB_ICON_CLASS = 't-ico shrink-0'
+/** The search's names while it has no use for any (the one empty list). */
+const NO_SEARCH_ITEMS: SearchItem[] = []
 const PANEL_TAB_CLASS = 't-seg min-w-0 focus-ring'
 
 /** planning #542: a dragleave into one of the row's own children is not a
@@ -163,7 +175,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // first — changes apply on the next launch and a destination change can break
   // resume. Null once the user proceeds (→ editingConfig) or cancels.
   const [editGuardConfig, setEditGuardConfig] = useState<TerminalConfig | null>(null)
-  const [contextMenuConfig, setContextMenuConfig] = useState<{ configId: string; x: number; y: number } | null>(null)
+  const [contextMenuConfig, setContextMenuConfig] = useState<{ configId: string; x: number; y: number; quick?: boolean } | null>(null)
   const [renamingGroupId, setRenamingGroupId] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [sessionGroupCollapsed, setSessionGroupCollapsed] = useState<Record<string, boolean>>({})
@@ -312,11 +324,51 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     selectPanelTab(tab)
     ;(tab === 'saved' ? savedTabRef : runningTabRef).current?.focus()
   }
-  const [configSearchQuery, setConfigSearchQuery] = useState('')
+  // 2.1.3-beta.33 lane SB (mockup v8): one search for the view that shows,
+  // in the control row. It dims what does not match (nothing moves) and is
+  // there only while the list overflows or something is typed.
+  const [searchQuery, setSearchQuery] = useState('')
+  const savedListRef = useRef<HTMLDivElement | null>(null)
+  // 2.1.3-beta.33 lane SB (mockup v8): the compact view, one persisted
+  // setting; the panel fades, changes scale, fades back.
+  const [sidebarCompact] = useSidebarCompact()
+  const { density, swapping } = useDensitySwap(sidebarCompact)
+  // The right-click menu of the sidebar's empty space and its icon rail:
+  // Compact view alone (a row, a card and a group keep their own menu, and
+  // Compact view is its last item).
+  const [sideMenu, setSideMenu] = useState<{ x: number; y: number } | null>(null)
+  const onSideContextMenu = (e: React.MouseEvent) => {
+    if (e.defaultPrevented) return
+    const t = e.target as HTMLElement
+    if (t.closest?.('input, textarea, [contenteditable="true"]')) return
+    e.preventDefault()
+    setSideMenu({ x: e.clientX, y: e.clientY })
+  }
+  const sideMenuEl = sideMenu
+    ? <SidebarCompactMenu x={sideMenu.x} y={sideMenu.y} onClose={() => setSideMenu(null)} />
+    : null
+  // A Running group's header menu (mockup v8, headMenu): Rename, Close, and
+  // Compact view. "Ungrouped" has none, and the sidebar's own menu answers.
+  const [runningGroupMenu, setRunningGroupMenu] = useState<{ x: number; y: number; groupId: string; name: string; sessionIds: string[] } | null>(null)
+  const openRunningGroupMenu = (e: React.MouseEvent, group: ConfigGroup, groupSessions: Session[]) => {
+    e.preventDefault()
+    setRunningGroupMenu({ x: e.clientX, y: e.clientY, groupId: group.id, name: group.name, sessionIds: groupSessions.map((x) => x.id) })
+  }
+  const runningListRef = useRef<HTMLDivElement | null>(null)
+  // The entry the search went to: lit for a moment, as v8's [data-found].
+  const [foundConfigId, setFoundConfigId] = useState<string | null>(null)
+  const foundTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (foundTimer.current) clearTimeout(foundTimer.current) }, [])
   // Live-session counts per config: the row/Quick Start pills and the
   // delete guard read these; launch-all skips anything counted (bring-up).
   // `sessions` already excludes the Ask session.
   const runningCounts = useMemo(() => runningConfigCounts(sessions), [sessions])
+  // 2.1.3-beta.33 lane SB (mockup v8's row states, review finding 7): a row
+  // says when its last start ended with nothing started, and is lit with a
+  // line while a session of it is on its way.
+  const tabLinks = useTabLinkStore((s) => s.links)
+  const failedConfigIds = useMemo(() => failedStartConfigIds(sessions, runningCounts), [sessions, runningCounts])
+  const startingIds = useMemo(() => startingConfigIds(sessions, tabLinks), [sessions, tabLinks])
   // Per-session instance ordinal (#454), same input array as the counts so the
   // two always agree. Only same-config 2+ instances get a number.
   const sessionOrdinals = useMemo(() => sessionInstanceOrdinals(sessions), [sessions])
@@ -349,8 +401,11 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // The menu's DOM unmounts with the Saved body (tab switch, rail collapse) —
   // both reachable keyboard-only, where no outside mousedown fires. Without
   // this the state latches and the menu reappears unrequested (#483 review).
+  // The New button is in both views (mockup v8): a change of view closes its
+  // menu, and clears the search, which belongs to the view that showed.
   useEffect(() => {
-    if (panelTab !== 'saved' || collapsed) setShowNewMenu(false)
+    setShowNewMenu(false)
+    setSearchQuery('')
   }, [panelTab, collapsed])
   // Read current collapse state inside the stable ([]) keydown effect below.
   const collapsedRef = useRef(collapsed)
@@ -518,6 +573,16 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // ticked when the user changes tab.
   const [selectMode, setSelectMode] = useState(false)
   const [selectedConfigIds, setSelectedConfigIds] = useState<Set<string>>(new Set())
+  // What Start N would start (review finding 1): the ticked entries that can
+  // start. An entry whose provider is off has no tick box, and one that
+  // became off or one-at-a-time-blocked while the selection sat there is not
+  // counted, so the button never promises more than the launch does.
+  const launchGate = useLaunchGateSettings()
+  const pickedIds = useMemo(() => new Set(
+    configs
+      .filter((c) => selectedConfigIds.has(c.id) && !isConfigLaunchBlocked(c, launchGate) && !isMultiSpawnLaunchBlocked(c, runningCounts.get(c.id) ?? 0))
+      .map((c) => c.id),
+  ), [configs, selectedConfigIds, launchGate, runningCounts])
   // The needs-Multi-Spawn popover: at most one open, owned here (like the
   // context menus) so it is positioned `fixed` OUTSIDE the two scrollers.
   const [multiSpawnPrompt, setMultiSpawnPrompt] = useState<
@@ -594,12 +659,11 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   }
 
   /** Run all: one fresh session per selected config, then out of select mode.
-   *  Anything that became one-at-a-time-blocked while the selection sat there
-   *  is dropped rather than silently refused by the backstop. */
+   *  Anything that became one-at-a-time-blocked, or whose provider went off,
+   *  while the selection sat there is dropped (pickedIds) rather than silently
+   *  refused by the backstop. */
   const launchSelection = async () => {
-    const chosen = configs.filter(
-      (c) => selectedConfigIds.has(c.id) && !isMultiSpawnLaunchBlocked(c, runningCounts.get(c.id) ?? 0),
-    )
+    const chosen = configs.filter((c) => pickedIds.has(c.id))
     exitSelectMode()
     for (const config of chosen) await launchFromConfig(config)
   }
@@ -612,9 +676,9 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     }
   }
 
-  const handleConfigContextMenu = (e: React.MouseEvent, configId: string) => {
+  const handleConfigContextMenu = (e: React.MouseEvent, configId: string, quick?: boolean) => {
     e.preventDefault()
-    setContextMenuConfig({ configId, x: e.clientX, y: e.clientY })
+    setContextMenuConfig({ configId, x: e.clientX, y: e.clientY, quick })
   }
 
   const handleMoveToGroup = (configId: string, groupId: string | undefined) => {
@@ -744,20 +808,28 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     setSelectedSessionIds(new Set())
   }
 
-  // Config search filter
-  const matchesSearch = (config: TerminalConfig): boolean => {
-    if (!configSearchQuery) return true
-    const q = configSearchQuery.toLowerCase()
-    if (config.label.toLowerCase().includes(q)) return true
-    const group = config.groupId ? groups.find(g => g.id === config.groupId) : undefined
-    if (group?.name.toLowerCase().includes(q)) return true
-    const section = config.sectionId ? sections.find(s => s.id === config.sectionId) : undefined
-    if (section?.name.toLowerCase().includes(q)) return true
-    return false
+  // 2.1.3-beta.33 lane SB (mockup v8): the search is the control row's, for
+  // the view that shows. It is there only while that list holds more than the
+  // panel can show (a live measure of the list, never a count of its rows),
+  // or while something is typed; it dims what does not match, so nothing
+  // moves (it used to filter Saved's rows out).
+  const theme = useResolvedTheme()
+  const hostMachines = useHostAccountsStore((s) => s.machines)
+  const listOverflowing = useListOverflow(
+    () => (panelTab === 'saved' ? savedListRef.current : runningListRef.current),
+    `${panelTab}:${collapsed ? 1 : 0}`,
+  )
+  const searchOn = !collapsed && (listOverflowing || searchQuery !== '')
+  const dimmed = (name: string): boolean => !!searchQuery && !matchesName(name, searchQuery)
+  /** Where an entry or a session runs, as its card says it: "Local", or the
+   *  machine's own name (else its host). */
+  const machineNameOf = (x: { remoteDid?: string; sshConfig?: TerminalConfig['sshConfig'] }): string => {
+    if (!x.sshConfig) return 'Local'
+    const m = sessionMachine(x, hostMachines)
+    return m ? machineLabel(m) : x.sshConfig.host
   }
-
-  // Filter configs by search (used only in the overlay)
-  const filteredConfigs = configSearchQuery ? configs.filter(matchesSearch) : configs
+  const colourOf = (x: { identityColorKey?: TerminalConfig['identityColorKey']; color?: string }): string =>
+    resolveIdentityColor(x.identityColorKey ?? bucketLegacyColorToKey(x.color ?? ''), theme)
 
   // Organize configs by section -> group hierarchy
   const getConfigEffectiveSection = (config: TerminalConfig): string | undefined => {
@@ -773,10 +845,10 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       .filter((g) => g.sectionId === section.id)
       .map((group) => ({
         group,
-        configs: filteredConfigs.filter((c) => c.groupId === group.id)
+        configs: configs.filter((c) => c.groupId === group.id)
       }))
       .filter((g) => g.configs.length > 0)
-    const looseConfigs = filteredConfigs.filter(
+    const looseConfigs = configs.filter(
       (c) => !c.groupId && c.sectionId === section.id
     )
     return { section, groups: sectionGroups, looseConfigs }
@@ -786,11 +858,11 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     .filter((g) => !g.sectionId || !sections.some((s) => s.id === g.sectionId))
     .map((group) => ({
       group,
-      configs: filteredConfigs.filter((c) => c.groupId === group.id)
+      configs: configs.filter((c) => c.groupId === group.id)
     }))
     .filter((g) => g.configs.length > 0)
 
-  const unsectionedUngroupedConfigs = filteredConfigs.filter(
+  const unsectionedUngroupedConfigs = configs.filter(
     (c) => (!c.groupId || !groups.some((g) => g.id === c.groupId)) &&
            (!c.sectionId || !sections.some((s) => s.id === c.sectionId))
   )
@@ -896,12 +968,83 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // ring comes back with the card if its list is expanded again).
   const ringedSessionId = focusedSessionId !== null && visibleSessionIndex.has(focusedSessionId) ? focusedSessionId : null
 
+  // The search's names for the view that shows, in the order the view draws
+  // them: Saved's entries (sections, groups, then the loose ones), or the
+  // running sessions (lib/sessionOrder, the order the tabs follow too).
+  const savedDrawOrder: TerminalConfig[] = [
+    ...sectionData.flatMap(({ groups: sg, looseConfigs }) => [...sg.flatMap((g) => g.configs), ...looseConfigs]),
+    ...unsectionedGroups.flatMap((g) => g.configs),
+    ...unsectionedUngroupedConfigs,
+  ]
+  // Built only while the search can use them (it is on and something is
+  // typed), and again only when the lists or what they are drawn from
+  // change: this component draws on every session tick, and the names, the
+  // machines and the colours of every entry are no work to repeat there.
+  const searchWanted = searchOn && searchQuery !== ''
+  const searchItems: SearchItem[] = useMemo(() => {
+    if (!searchWanted) return NO_SEARCH_ITEMS
+    return panelTab === 'saved'
+      ? savedDrawOrder.map((c) => ({ id: c.id, name: c.label, machine: machineNameOf(c), colour: colourOf(c) }))
+      : sidebarSessionOrder(sessions, { configs, groups, sections }).map((s) => ({
+          id: s.id, name: s.customName?.trim() || s.label, machine: machineNameOf(s), colour: colourOf(s),
+        }))
+    // savedDrawOrder, machineNameOf and colourOf are rebuilt each draw from
+    // exactly these.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchWanted, panelTab, configs, sessions, groups, sections, theme, hostMachines])
+  const reducedMotion = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  /** Bring an element of a list into view once the list has drawn it. */
+  const bringIntoView = (list: HTMLElement | null, selector: string, focus: boolean) => {
+    setTimeout(() => {
+      const el = list?.querySelector<HTMLElement>(selector)
+      if (!el) return
+      el.scrollIntoView?.({ block: 'center', behavior: reducedMotion ? 'auto' : 'smooth' })
+      if (focus) el.focus?.({ preventScroll: true })
+    }, 0)
+  }
+  /** The search goes to one: in Saved the entry comes into view, lit for a
+   *  moment, with the focus on it; in Running its session opens. A folded
+   *  list that holds it unfolds first. */
+  const goToSearchItem = (item: SearchItem) => {
+    if (panelTab === 'saved') {
+      const c = configs.find((x) => x.id === item.id)
+      if (!c) return
+      const g = c.groupId ? groups.find((x) => x.id === c.groupId) : undefined
+      if (g?.collapsed) toggleGroupCollapsed(g.id)
+      const secId = getConfigEffectiveSection(c)
+      const sec = secId ? sections.find((x) => x.id === secId) : undefined
+      if (sec?.collapsed) toggleSectionCollapsed(sec.id)
+      if (!g && !sec && ungroupedConfigsCollapsed) setUngroupedConfigsCollapsed(false)
+      setFoundConfigId(c.id)
+      if (foundTimer.current) clearTimeout(foundTimer.current)
+      foundTimer.current = setTimeout(() => setFoundConfigId(null), 2600)
+      bringIntoView(savedListRef.current, `[data-config-id="${c.id}"]`, true)
+      return
+    }
+    const s = sessions.find((x) => x.id === item.id)
+    if (!s) return
+    const gid = getSessionGroup(s)
+    if (gid && sessionGroupCollapsed[gid]) setSessionGroupCollapsed((p) => ({ ...p, [gid]: false }))
+    const sid = getSessionEffectiveSection(s)
+    if (sid && sessionSectionCollapsed[sid]) setSessionSectionCollapsed((p) => ({ ...p, [sid]: false }))
+    const looseKey = !gid || !groups.some((g) => g.id === gid) ? (sid && sections.some((x) => x.id === sid) ? sid : '') : null
+    if (looseKey !== null && ungroupedSessionsCollapsed[looseKey]) setUngroupedSessionsCollapsed((p) => ({ ...p, [looseKey]: false }))
+    setActiveSession(s.id)
+    setFocusedSessionId(s.id)
+    onViewChange('sessions')
+    bringIntoView(runningListRef.current, `[data-session-id="${s.id}"]`, false)
+  }
+
   // Collapsed mode: just show the icon rail
   if (collapsed) {
     return (
       <aside
-        className="w-12 flex flex-col border-r border-surface0 shrink-0 select-none titlebar-no-drag transition-[width] duration-200"
+        className="side w-12 flex flex-col border-r border-surface0 shrink-0 select-none titlebar-no-drag transition-[width] duration-200"
         style={{ background: 'var(--surface-panel)', boxShadow: 'var(--shadow-panel), var(--highlight-inset)', ...sideType }}
+        data-density={density}
+        data-swapping={swapping ? '' : undefined}
+        data-testid="sidebar"
+        onContextMenu={onSideContextMenu}
       >
         <SidebarNav
           currentView={currentView}
@@ -927,6 +1070,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           isActive={currentView === 'sessions' && !!askSession && activeSessionId === askSession.id}
           onShowTip={onShowTip}
         />
+        {sideMenuEl}
       </aside>
     )
   }
@@ -990,6 +1134,24 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   }
 
   // Helper to render a config row with DnD props
+  /** A running row's click (mockup v8) and its menu's Open: jump to the
+   *  LATEST live session of this config, on the Running tab, in the sessions
+   *  view. */
+  const openLatestSession = (configId: string) => {
+    const live = [...sessions].reverse().find((s) => s.configId === configId)
+    if (live) {
+      setActiveSession(live.id)
+      selectPanelTab('running')
+      onViewChange('sessions')
+    }
+  }
+  /** Start what a row's click starts: its stored count for a Multi Spawn
+   *  entry, else one. */
+  const startConfig = (config: TerminalConfig) => {
+    if (config.allowMultiSpawn === true) void launchCopies(config, resolveMultiSpawnCount(config.multiSpawnCount))
+    else void launchFromConfig(config)
+  }
+
   const renderConfigRow = (config: TerminalConfig) => {
     // Every row drawn in a list is a drag source; it is a drop target only for
     // a row of its own list (configDropAt), so a stray drag over another list
@@ -1001,21 +1163,9 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         key={config.id}
         config={config}
         onLaunch={() => launchFromConfig(config)}
-        onEdit={() => requestEditConfig(config)}
-        onDelete={() => handleDeleteConfig(config.id)}
-        onPin={() => togglePinned(config.id)}
         onContextMenu={(e) => handleConfigContextMenu(e, config.id)}
         runningCount={runningCount}
-        onOpenSession={runningCount > 0 ? () => {
-          // The count pill's affordance: jump to the LATEST live session of
-          // this config — on the Running tab, in the sessions view.
-          const live = [...sessions].reverse().find((s) => s.configId === config.id)
-          if (live) {
-            setActiveSession(live.id)
-            selectPanelTab('running')
-            onViewChange('sessions')
-          }
-        } : undefined}
+        onOpenSession={runningCount > 0 ? () => openLatestSession(config.id) : undefined}
         draggable={scoped}
         onDragStart={scoped ? (e) => handleConfigDragStart(e, config.id) : undefined}
         onDragOver={scoped ? (e) => handleConfigDragOver(e, config.id) : undefined}
@@ -1024,57 +1174,18 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         onDragEnd={handleConfigDragEnd}
         dropLine={configDropMark?.id === config.id ? configDropMark.place : undefined}
         onMove={scoped ? (step) => moveConfig(config.id, step) : undefined}
+        dim={dimmed(config.label)}
+        found={foundConfigId === config.id}
         selectMode={selectMode}
-        selected={selectedConfigIds.has(config.id)}
+        selected={pickedIds.has(config.id)}
         onToggleSelected={() => toggleConfigSelected(config.id)}
         onLaunchMany={(n) => { void launchCopies(config, n) }}
         onSpawnCountChange={(n) => setSpawnCount(config, n)}
-        onBlockedLaunch={(el) => showMultiSpawnPrompt(config.id, 'launch', el)}
+        failed={failedConfigIds.has(config.id)}
+        starting={startingIds.has(config.id)}
         onBlockedSelect={(el) => showMultiSpawnPrompt(config.id, 'select', el)}
         onPromptHoverOut={hideMultiSpawnPromptSoon}
       />
-    )
-  }
-
-  /**
-   * The select-mode footer — "N selected · Cancel · Launch N" (approved mockup,
-   * column 2). Docked at the bottom of WHICHEVER tab is showing, because the
-   * Saved list and Quick Start feed the same selection; without it a selection
-   * made in Quick Start would have no way to run.
-   */
-  const renderSelectBar = () => {
-    if (!selectMode) return null
-    const n = selectedConfigIds.size
-    return (
-      <div
-        className="shrink-0 border-t border-[var(--border-subtle)] p-2 flex items-center gap-2"
-        data-testid="select-launch-bar"
-      >
-        <span className="text-[11px] flex-1" style={{ color: 'var(--text-secondary)' }}>
-          {n} selected
-        </span>
-        <button
-          onClick={exitSelectMode}
-          data-testid="select-launch-cancel"
-          className="h-[26px] px-2.5 rounded-md bg-transparent border border-[var(--border-strong)] text-[var(--text-muted)] text-[11px] font-semibold hover:text-[var(--text-primary)] transition-colors focus-ring"
-        >
-          Cancel
-        </button>
-        <button
-          onClick={() => { void launchSelection() }}
-          disabled={n === 0}
-          aria-disabled={n === 0}
-          data-testid="select-launch-run"
-          className={`h-[26px] px-3 rounded-md text-[11px] font-bold flex items-center gap-1.5 border transition-colors focus-ring ${
-            n === 0
-              ? 'border-[var(--border-subtle)] bg-[var(--surface-raised)] text-[var(--text-muted)] cursor-not-allowed'
-              : 'border-[color-mix(in_srgb,var(--brand)_50%,transparent)] bg-[color-mix(in_srgb,var(--brand)_15%,transparent)] text-[var(--brand)] hover:bg-[color-mix(in_srgb,var(--brand)_25%,transparent)]'
-          }`}
-        >
-          <svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor" aria-hidden><polygon points="3,1 10,6 3,11" /></svg>
-          Launch {n}
-        </button>
-      </div>
     )
   }
 
@@ -1171,14 +1282,33 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         onDrop={(e) => handleSessionDrop(e, session.id)}
         onDragEnd={handleSessionDragEnd}
         dropLine={sessionDropMark?.id === session.id ? sessionDropMark.place : undefined}
+        dim={dimmed(session.customName?.trim() || session.label)}
       />
     )
   }
 
   return (
     <aside
-      className={`flex flex-col border-r border-surface0 shrink-0 select-none titlebar-no-drag relative ${resizing || !widthAnimated ? '' : 'transition-[width] duration-200'}`}
+      className={`side flex flex-col border-r border-surface0 shrink-0 select-none titlebar-no-drag relative ${resizing || !widthAnimated ? '' : 'transition-[width] duration-200'}`}
       style={{ width: sidebarWidth, background: 'var(--surface-panel)', boxShadow: 'var(--shadow-panel), var(--highlight-inset)', ...sideType }}
+      data-search={searchOn ? '' : undefined}
+      data-density={density}
+      data-swapping={swapping ? '' : undefined}
+      data-testid="sidebar"
+      onContextMenu={onSideContextMenu}
+      onKeyDown={(e) => {
+        // Escape leaves Select (mockup v8), once nothing nearer took it: a
+        // menu, a rename, or the search clearing itself.
+        if (e.key !== 'Escape' || e.defaultPrevented || !selectMode) return
+        const t = e.target as HTMLElement
+        if (t.closest?.('input, textarea, [role="menu"]')) return
+        if (contextMenuConfig || sessionContextMenu || groupContextMenu || showNewMenu || sideMenu || runningGroupMenu) return
+        // A menu whose open state lives in a child (the Quick Start heading's,
+        // the foot cards') is a menu on the page all the same: it takes this
+        // Escape, and its own listener closes it just after this handler.
+        if (document.querySelector('[role="menu"]')) return
+        exitSelectMode()
+      }}
     >
       {/* #461: drag the right edge to resize; width persists on release.
           Sits astride the aside's edge (right: -4px) fully CLEAR of the
@@ -1267,43 +1397,24 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           </span>
         </button>
       </div>
-      </div>
-      <div className="pdiv" aria-hidden />
-
-      {/* ── Saved tab: the launcher ── */}
-      {panelTab === 'saved' && (
-      <div id="saved-tabpanel" role="tabpanel" aria-labelledby="panel-tab-saved" className="flex flex-col flex-1 min-h-0" data-testid="saved-tab">
-        {/* planning #567 (mockup v7): one bar, the search, + New and Select. */}
-        <div className="t-bar">
-          <label className="t-search">
-            <svg className="t-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
-              <circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </svg>
-            <input
-              value={configSearchQuery}
-              onChange={(e) => setConfigSearchQuery(e.target.value)}
-              placeholder="Search"
-              aria-label="Search configs"
-              spellCheck={false}
-              autoComplete="off"
-            />
-          </label>
-        {/* The header icon buttons became labelled toolbar buttons here; the
-            pin-panel button retired with the fly-out. The tour anchor lives on
-            the Saved TAB (always mounted), not here. */}
-        {/* One central + New button (#483) — what to create is the second
-            click's question, so the two answers live in a menu, not the row. */}
-        {/* Phase 4 puts the Select toggle at the toolbar's right end (approved
-            mockup, column 2), so + New moves off centre and takes its own
-            relative box — the menu anchors to the BUTTON, not to the row. */}
-          <div ref={newMenuRef} className="relative flex">
+      {/* 2.1.3-beta.33 lane SB (mockup v8): the control row, the same in both
+          views: Search (only while the list overflows or holds a query), New
+          and Select. Select is the one Start for what is ticked, in either
+          view: with rows ticked it says Start and how many. */}
+      <div className="t-bar">
+        <SidebarSearch on={searchOn} query={searchQuery} onQuery={setSearchQuery} items={searchItems} onGo={goToSearchItem} />
+        {/* One central + New button (#483): what to create is the second
+            click's question, so the two answers live in a menu. The menu
+            anchors to the button, not to the row. */}
+        <div ref={newMenuRef} className="t-new-wrap">
           <button
             data-testid="new-button"
             onClick={() => setShowNewMenu((v) => !v)}
             aria-expanded={showNewMenu}
             aria-haspopup="menu"
             className="t-btn t-btn--new focus-ring"
-            title="New config (Ctrl+T) or section"
+            title="New"
+            aria-label="New"
           >
             <svg className="t-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
               <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
@@ -1314,7 +1425,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             <div
               role="menu"
               data-testid="new-menu"
-              className="absolute top-full left-0 z-50 rounded-lg shadow-xl py-1 min-w-[150px]"
+              className="absolute top-full left-0 z-50 rounded-lg shadow-xl py-1 min-w-[150px] mt-1"
               style={{ background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)' }}
             >
               <button
@@ -1330,7 +1441,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
               <button
                 role="menuitem"
                 data-testid="new-menu-section"
-                onClick={() => { setShowNewMenu(false); setShowNewSectionInput(true); setTimeout(() => newSectionInputRef.current?.focus(), 0) }}
+                onClick={() => { setShowNewMenu(false); selectPanelTab('saved'); setShowNewSectionInput(true); setTimeout(() => newSectionInputRef.current?.focus(), 0) }}
                 className="w-full text-left px-3 py-1.5 text-xs hover:bg-[var(--surface-overlay)] transition-colors"
                 style={{ color: 'var(--text-primary)' }}
               >
@@ -1338,26 +1449,33 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
               </button>
             </div>
           )}
-          </div>
-          <button
-            onClick={toggleSelectMode}
-            aria-pressed={selectMode}
-            data-testid="config-select-toggle"
-            title={selectMode ? 'Leave select mode' : 'Select several configs to launch together'}
-            /* V2 semantic tokens, not the retired palette: this control is new
-               (#360's migration direction), and it keeps Sidebar.tsx's palette
-               ratchet in dialog-palette-retired.test.ts from creeping up. */
-            className="t-btn t-btn--select focus-ring"
-          >
-            <svg className="t-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <polyline points="9 11 12 14 22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
-            </svg>
-            Select
-          </button>
         </div>
+        <button
+          onClick={() => { if (selectMode && pickedIds.size > 0) void launchSelection(); else toggleSelectMode() }}
+          aria-pressed={selectMode}
+          aria-label={selectMode && pickedIds.size > 0 ? `Start ${pickedIds.size}` : 'Select'}
+          data-n={selectMode && pickedIds.size > 0 ? pickedIds.size : undefined}
+          data-testid="config-select-toggle"
+          title={selectMode && pickedIds.size > 0 ? `Start ${pickedIds.size}` : 'Select'}
+          className="t-btn t-btn--select focus-ring"
+        >
+          <svg className="t-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <polyline points="9 11 12 14 22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+          </svg>
+          <span className="t-sel-w">
+            <span className="t-sel-a">Select</span>
+            <span className="t-sel-b" aria-hidden>Start <span data-testid="select-start-count">{pickedIds.size}</span></span>
+          </span>
+        </button>
+      </div>
+      </div>
+      <div className="pdiv" aria-hidden />
 
+      {/* ── Saved tab: the launcher ── */}
+      {panelTab === 'saved' && (
+      <div id="saved-tabpanel" role="tabpanel" aria-labelledby="panel-tab-saved" className="views flex flex-col flex-1 min-h-0" data-testid="saved-tab">
         {/* The scrolling launcher list — sections, groups, loose configs. */}
-        <div className="px-2 space-y-0.5 overflow-y-auto pb-2 flex-1 min-h-0">
+        <div ref={savedListRef} className="slist slist--saved flex-1 min-h-0 overflow-y-auto px-2 pb-2" data-testid="saved-list">
         {configs.length === 0 && !showNewSectionInput && (
           <div className="text-xs text-overlay0 text-center py-4">
             No saved configs.<br />Click + to create one.
@@ -1488,7 +1606,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             drop target. */}
         {(!showUngroupedConfigsHeader || !ungroupedConfigsCollapsed) && unsectionedUngroupedConfigs.map(renderConfigRow)}
       </div>
-      {renderSelectBar()}
       </div>
       )}{/* end Saved tab */}
 
@@ -1503,6 +1620,11 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           currentSectionId={configs.find((c) => c.id === contextMenuConfig.configId)?.sectionId}
           isPinned={configs.find((c) => c.id === contextMenuConfig.configId)?.pinned}
           running={(runningCounts.get(contextMenuConfig.configId) ?? 0) > 0}
+          quick={contextMenuConfig.quick}
+          startBlockedReason={(() => {
+            const cfg = configs.find((c) => c.id === contextMenuConfig.configId)
+            return cfg ? launchBlockedReason(cfg, launchGate) : undefined
+          })()}
           onMoveToGroup={(gid) => handleMoveToGroup(contextMenuConfig.configId, gid)}
           onCreateGroup={(name) => handleCreateGroupAndMove(contextMenuConfig.configId, name)}
           onMoveToSection={(sid) => handleMoveConfigToSection(contextMenuConfig.configId, sid)}
@@ -1527,6 +1649,33 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             setContextMenuConfig(null)
           }}
           onClose={() => setContextMenuConfig(null)}
+          onStart={() => {
+            const cfg = configs.find((c) => c.id === contextMenuConfig.configId)
+            setContextMenuConfig(null)
+            if (cfg) startConfig(cfg)
+          }}
+          onOpen={() => { openLatestSession(contextMenuConfig.configId); setContextMenuConfig(null) }}
+          onStartAnother={(anchor) => {
+            const cfg = configs.find((c) => c.id === contextMenuConfig.configId)
+            setContextMenuConfig(null)
+            if (!cfg) return
+            // A one-at-a-time entry that runs cannot start another: the Multi
+            // Spawn prompt says so and offers to allow it (finding 10: no
+            // dead start control on a running row). Allowed, it starts ONE
+            // more, whatever count its row's click starts (v8 another()).
+            if (isMultiSpawnLaunchBlocked(cfg, runningCounts.get(cfg.id) ?? 0)) {
+              const row = document.querySelector<HTMLElement>(`[data-config-id="${cfg.id}"]`)
+              showMultiSpawnPrompt(cfg.id, 'launch', row ?? anchor)
+            } else void launchFromConfig(cfg)
+          }}
+          onSelect={() => {
+            const id = contextMenuConfig.configId
+            setContextMenuConfig(null)
+            const cfg = configs.find((c) => c.id === id)
+            if (!cfg) return
+            setSelectMode(true)
+            if (!isMultiSpawnLaunchBlocked(cfg, runningCounts.get(id) ?? 0)) setSelectedConfigIds((prev) => new Set(prev).add(id))
+          }}
         />
       )}
 
@@ -1574,21 +1723,25 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           Start — launch-only, collapsible — leads the tab; the old
           always-below PinnedConfigsPanel is what it replaces. ── */}
       {panelTab === 'running' && (
-      <div id="running-tabpanel" role="tabpanel" aria-labelledby="panel-tab-running" className="flex flex-col flex-1 min-h-0" data-testid="running-tab">
+      <div id="running-tabpanel" role="tabpanel" aria-labelledby="panel-tab-running" className="views flex flex-col flex-1 min-h-0" data-testid="running-tab">
       <QuickStartPanel
         configs={configs}
         running={runningCounts}
         onLaunch={launchFromConfig}
-        onContextMenu={handleConfigContextMenu}
+        onContextMenu={(e, id) => handleConfigContextMenu(e, id, true)}
+        onOpenSession={(config) => openLatestSession(config.id)}
         onLaunchMany={(config, n) => { void launchCopies(config, n) }}
         onSpawnCountChange={setSpawnCount}
-        onBlockedLaunch={(config, el) => showMultiSpawnPrompt(config.id, 'launch', el)}
         onBlockedSelect={(config, el) => showMultiSpawnPrompt(config.id, 'select', el)}
         onPromptHoverOut={hideMultiSpawnPromptSoon}
+        dim={dimmed}
+        failed={failedConfigIds}
+        starting={startingIds}
         selectMode={selectMode}
-        selectedIds={selectedConfigIds}
+        selectedIds={pickedIds}
         onToggleSelected={toggleConfigSelected}
-        onToggleSelectMode={toggleSelectMode}
+        onStartAll={(list) => { void (async () => { for (const c of list) await launchFromConfig(c) })() }}
+        onClearPicks={() => setSelectedConfigIds(new Set())}
       />
       {/* planning #567 (Services v3 a3): no "Active Sessions" label above
           the list; it starts directly. Its count is the Running tab's. While
@@ -1614,7 +1767,9 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       )}
 
       <div
-        className="flex-1 overflow-y-auto px-2 space-y-0.5 pb-2"
+        ref={runningListRef}
+        className="slist flex-1 min-h-0 overflow-y-auto px-2 space-y-0.5 pb-2"
+        data-testid="running-list"
         tabIndex={0}
         onKeyDown={(e) => {
           if (sessions.length === 0) return
@@ -1713,6 +1868,14 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
                       flags={sessionGroupCollapsed[group.id] ? flagsOf(groupSessions) : undefined}
                       onToggleCollapse={() => setSessionGroupCollapsed((prev) => ({ ...prev, [group.id]: !prev[group.id] }))}
                       onCloseAll={() => { closeSessionBatch(groupSessions.map((s) => s.id)) }}
+                      isRenaming={renamingGroupId === group.id}
+                      renameValue={renameValue}
+                      renameRef={renameInputRef}
+                      onRenameChange={setRenameValue}
+                      onRenameFinish={handleFinishRename}
+                      onRenameCancel={() => { setRenamingGroupId(null); setRenameValue('') }}
+                      onStartRename={() => handleStartRename(group.id, group.name)}
+                      onContextMenu={(e) => openRunningGroupMenu(e, group, groupSessions)}
                     />
                     {!sessionGroupCollapsed[group.id] && (
                       <div className="space-y-0.5">
@@ -1730,7 +1893,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
                       collapsed={ungroupedSessionsCollapsed[section.id]}
                       flags={ungroupedSessionsCollapsed[section.id] ? flagsOf(looseSessions) : undefined}
                       onToggleCollapse={() => toggleUngroupedSessionsCollapsed(section.id)}
-                      onCloseAll={() => { closeSessionBatch(looseSessions.map((s) => s.id)) }}
                     />
                     {!ungroupedSessionsCollapsed[section.id] && (
                       <div className="space-y-0.5">
@@ -1755,6 +1917,14 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
               flags={sessionGroupCollapsed[group.id] ? flagsOf(groupSessions) : undefined}
               onToggleCollapse={() => setSessionGroupCollapsed((prev) => ({ ...prev, [group.id]: !prev[group.id] }))}
               onCloseAll={() => { closeSessionBatch(groupSessions.map((s) => s.id)) }}
+              isRenaming={renamingGroupId === group.id}
+              renameValue={renameValue}
+              renameRef={renameInputRef}
+              onRenameChange={setRenameValue}
+              onRenameFinish={handleFinishRename}
+              onRenameCancel={() => { setRenamingGroupId(null); setRenameValue('') }}
+              onStartRename={() => handleStartRename(group.id, group.name)}
+              onContextMenu={(e) => openRunningGroupMenu(e, group, groupSessions)}
             />
             {!sessionGroupCollapsed[group.id] && (
               <div className="space-y-0.5">
@@ -1776,7 +1946,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
               collapsed={ungroupedSessionsCollapsed['']}
               flags={ungroupedSessionsCollapsed[''] ? flagsOf(unsectionedUngroupedSessions) : undefined}
               onToggleCollapse={() => toggleUngroupedSessionsCollapsed('')}
-              onCloseAll={() => { closeSessionBatch(unsectionedUngroupedSessions.map((s) => s.id)) }}
             />
             {!ungroupedSessionsCollapsed[''] && (
               <div className="space-y-0.5">
@@ -1806,7 +1975,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           onViewChange('sessions')
         }}
       />
-      {renderSelectBar()}
       </div>
       )}{/* end Running tab */}
 
@@ -1820,6 +1988,19 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       />
 
       {/* Session context menu */}
+      {sideMenuEl}
+      {runningGroupMenu && (
+        <HeadMenu
+          x={runningGroupMenu.x}
+          y={runningGroupMenu.y}
+          label="Group"
+          items={[
+            { label: 'Rename', testId: 'head-menu-rename', onPress: () => handleStartRename(runningGroupMenu.groupId, runningGroupMenu.name) },
+            { label: 'Close', testId: 'head-menu-close', onPress: () => closeSessionBatch(runningGroupMenu.sessionIds) },
+          ]}
+          onClose={() => setRunningGroupMenu(null)}
+        />
+      )}
       {sessionContextMenu && (() => {
         const s = sessions.find((s) => s.id === sessionContextMenu.sessionId)
         if (!s) return null

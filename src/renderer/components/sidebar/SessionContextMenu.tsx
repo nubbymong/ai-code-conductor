@@ -2,6 +2,7 @@ import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'reac
 import { Session } from '../../stores/sessionStore'
 import { useClickOutside } from '../../hooks/useClickOutside'
 import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
+import { CompactViewItem } from './CompactView'
 import { placeMenu, type MenuPlacement } from '../../utils/menuPlacement'
 import type { SwitchAccountItem } from '../../utils/switchAccountItems'
 import { useSwitchList } from '../switch-account/useSwitchList'
@@ -502,6 +503,7 @@ export default function SessionContextMenu({
         <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.2"><line x1="2" y1="2" x2="10" y2="10"/><line x1="10" y1="2" x2="2" y2="10"/></svg>
         Close Session
       </button>
+      <CompactViewItem onDone={onDismiss} separated />
     </div>
   )
 }

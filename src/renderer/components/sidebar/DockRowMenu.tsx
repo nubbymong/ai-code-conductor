@@ -1,6 +1,7 @@
 import React, { useRef } from 'react'
 import { useClickOutside } from '../../hooks/useClickOutside'
 import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
+import { CompactViewItem } from './CompactView'
 
 interface Props {
   x: number
@@ -58,6 +59,7 @@ export default function DockRowMenu({ x, y, label, onHide, onClose }: Props) {
         </svg>
         Hide {label}
       </button>
+      <CompactViewItem onDone={onClose} separated />
     </div>
   )
 }

@@ -66,24 +66,22 @@ describe('QuickStartPanel', () => {
   // Phase 4 narrows the 2026-08-24 revision: a running pin only relaunches when
   // it is a Multi Spawn config; the one-at-a-time refusal is covered in
   // multi-spawn-blocking.test.tsx.
-  it('a running MULTI SPAWN pin can still start another instance (phase 4)', () => {
-    const onLaunchMany = vi.fn()
-    render({ configs: [cfg('b', { allowMultiSpawn: true })], running: new Map([['b', 1]]), onLaunchMany })
-    const spawn = container.querySelector('[data-testid="quick-start-multi-spawn-launch"]') as HTMLButtonElement
-    expect(spawn.disabled).toBe(false)
-    act(() => { spawn.click() })
-    expect(onLaunchMany).toHaveBeenCalledTimes(1)
+  // 2.1.3-beta.33 lane SB (mockup v8): the same one-line session card as
+  // Saved's (sidebar/EntryRow.tsx); the row is the button.
+  it('a running MULTI SPAWN pin opens its session on a click (another is its menu\'s Start another)', () => {
+    const onLaunchMany = vi.fn(); const onOpenSession = vi.fn()
+    render({ configs: [cfg('b', { allowMultiSpawn: true })], running: new Map([['b', 1]]), onLaunchMany, onOpenSession })
+    act(() => { (container.querySelector('[data-testid="quick-start-item"]') as HTMLElement).click() })
+    expect(onOpenSession).toHaveBeenCalledTimes(1)
+    expect(onLaunchMany).not.toHaveBeenCalled()
   })
-
-  it('Start launches the config', () => {
+  it('a click on the row starts the config', () => {
     const onLaunch = vi.fn()
     render({ configs: [cfg('a')], onLaunch })
-    const start = container.querySelector('[data-testid="quick-start-item"] button') as HTMLButtonElement
-    act(() => { start.click() })
+    act(() => { (container.querySelector('[data-testid="quick-start-item"]') as HTMLElement).click() })
     expect(onLaunch).toHaveBeenCalledTimes(1)
     expect(onLaunch.mock.calls[0][0].id).toBe('a')
   })
-
   it('collapse persists via settings and hides the rows', () => {
     render({ configs: [cfg('a')] })
     act(() => { (container.querySelector('[data-testid="quick-start-header"]') as HTMLElement).click() })
@@ -118,48 +116,38 @@ describe('the #462 restyle — session-card language, no loud fill', () => {
       onLaunch: () => {}, onContextMenu: () => {}, running: new Map(), ...props,
     } as any)))
 
-  it('Start is a quiet outline that is always there, never a solid fill (planning #567, mockup v7)', () => {
+  it('no start control of its own: under the pointer the logo gives way to a quiet mark of what a click does', () => {
     render({ configs: [cfg('a')] })
-    const cls = start().className
-    expect(cls.split(' ')).toContain('q2-start')
-    expect(cls).not.toContain('bg-blue')
-    expect(cls).not.toContain('text-crust')
-    expect(cls).not.toContain('var(--brand)')
-    const rule = CSS.slice(CSS.indexOf('\n.q2-start {'), CSS.indexOf('}', CSS.indexOf('\n.q2-start {')))
-    expect(rule).toContain('width: 26px; height: 22px;')
-    expect(rule).toContain('background: none;')
-    expect(rule).toMatch(/border: 1px solid /)
+    const row = container.querySelector('[data-testid="quick-start-item"]') as HTMLElement
+    expect(row.querySelector('.q2-start')).toBeNull()
+    const mark = row.querySelector('.q2-act') as HTMLElement
+    expect(mark.getAttribute('aria-hidden')).toBe('true')
+    expect(mark.className).not.toContain('brand')
   })
-
-  it('each row carries ITS OWN identity colour — its short left line, not a wash of any kind', () => {
-    // Two valid palette keys (see identity-colors.ts) — an invalid key would
+  it('each row carries ITS OWN identity colour: its dot and its left line, not a wash', () => {
+    // Two valid palette keys (see identity-colors.ts): an invalid key would
     // silently fall back to mauve and make this a false pass.
     render({ configs: [cfg('a', { identityColorKey: 'pink' }), cfg('b', { identityColorKey: 'indigo' })] })
     const rows = Array.from(container.querySelectorAll('[data-testid="quick-start-item"]')) as HTMLElement[]
     expect(rows).toHaveLength(2)
-    // planning #567 (mockup v7): the row's colour is --sc, which the
-    // stylesheet draws as the 2px line at its left edge (.q2-row::after).
-    const channelsOf = (el: HTMLElement) => el.style.getPropertyValue('--sc')
+    const own = (el: HTMLElement) => el.style.getPropertyValue('--own')
     for (const row of rows) {
+      expect(own(row)).not.toBe('')
       const styleAttr = row.getAttribute('style') ?? ''
-      expect(channelsOf(row)).toMatch(/^\d+ \d+ \d+$/)
       expect(styleAttr).not.toContain('--brand')
       expect(styleAttr.toLowerCase()).not.toContain('background')
-      expect(styleAttr.toLowerCase()).not.toContain('border')
     }
-    // ...and the two rows genuinely differ.
-    expect(channelsOf(rows[0])).not.toBe(channelsOf(rows[1]))
-    expect(CSS).toMatch(/\.q2-row::after \{[^}]*linear-gradient\(rgb\(var\(--sc\) \/ var\(--l\)\), rgb\(var\(--sc\) \/ var\(--l\)\)\) 4px 50% \/ 2px 14px no-repeat;/)
+    expect(own(rows[0])).not.toBe(own(rows[1]))
+    expect(CSS).toContain('--edge: color-mix(in srgb, var(--own) 34%, transparent);')
+    expect(CSS).toContain('background-image: linear-gradient(90deg, var(--edge) 0, var(--edge) 2.5px, transparent 3.5px);')
   })
-
   it('a blocked Codex pin still reads as disabled in the new language', () => {
     SETTINGS.settings.codexEnabled = false
     render({ configs: [cfg('a', { provider: 'codex' })] })
-    expect(start().disabled).toBe(true)
-    expect(start().className).toContain('cursor-not-allowed')
-    expect(start().className).not.toContain('bg-blue')
+    const row = container.querySelector('[data-testid="quick-start-item"]') as HTMLElement
+    expect(row.getAttribute('aria-disabled')).toBe('true')
+    expect(row.hasAttribute('data-off')).toBe(true)
   })
-
   // Phase 6: Quick Start reads the SAME transport truth table as the Saved
   // rows — it used to make its own two-way call and so could never show a
   // container pin as anything but "SSH".
@@ -197,43 +185,33 @@ describe('the #462 restyle — session-card language, no loud fill', () => {
   })
 
   // Phase 6 row anatomy: identity dot FAR LEFT, then the type badge.
-  it('leads with its harness logo alone, in the harness colour; no identity dot and no machine logo', () => {
+  it('leads with its colour dot, then its harness logo alone, in the harness colour', () => {
     render({ configs: [cfg('a')] })
     const item = container.querySelector('[data-testid="quick-start-item"]')!
-    expect(item.querySelector('[data-testid="quick-start-identity-dot"]')).toBeNull()
-    const lead = item.firstElementChild as HTMLElement
+    const dot = item.firstElementChild as HTMLElement
+    expect(dot.getAttribute('data-testid')).toBe('quick-start-identity-dot')
+    const lead = dot.nextElementSibling as HTMLElement
     expect(lead.className).toBe('q2-lead')
     const logo = lead.querySelector('[data-testid="type-badge-claude"]') as HTMLElement
-    expect(logo.className).toBe('q2-logo')
+    expect(logo.className).toBe('q2-face q2-logo')
     expect(logo.getAttribute('aria-label')).toBe('Claude')
-    expect(logo.textContent).toBe('')
     expect(item.getAttribute('data-harness')).toBe('claude')
-    expect(item.querySelectorAll('svg')).toHaveLength(2)
   })
-
-  it('in select mode the tick box stays ahead of the logo', () => {
+  it('in select mode the tick box takes the logo\'s place', () => {
     render({ configs: [cfg('a')], selectMode: true, onToggleSelected: () => {} })
     const item = container.querySelector('[data-testid="quick-start-item"]')!
     const box = item.querySelector('[data-testid="quick-start-select-checkbox"]')!
     const logo = item.querySelector('[data-testid="type-badge-claude"]')!
-    expect(item.firstElementChild).toBe(box)
-    expect(box.compareDocumentPosition(logo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(box.parentElement).toBe(logo.parentElement)
+    expect(item.hasAttribute('data-ticking')).toBe(true)
   })
-
-  it('has no absolutely-positioned hover strip to ghost through (its start button is inline)', () => {
-    // The ConfigRow defect this phase fixes cannot exist here: Quick Start's
-    // affordances are real flex children, not an overlay. Pinned so a future
-    // "make it match the Saved row" does not silently import the bug. Its
-    // raised surface and its line are the row's own pseudo-layers, which take
-    // no pointer (planning #567).
+  it('has no hover strip: its other actions are behind More, and its lit layer takes no pointer', () => {
     render({ configs: [cfg('a')] })
     const item = container.querySelector('[data-testid="quick-start-item"]')!
     expect(item.querySelector('.absolute')).toBeNull()
-    expect(start().parentElement!.className).toBe('q2-end')
-    for (const layer of ['.q2-row::before {', '.q2-row::after {']) {
-      const at = CSS.indexOf(`\n${layer}`)
-      expect(CSS.slice(at, CSS.indexOf('}', at))).toContain('pointer-events: none')
-    }
+    expect(item.querySelector('[data-testid="quick-start-more"]')!.parentElement!.className).toBe('q2-end')
+    const at = CSS.indexOf('\n.q2-row::before {')
+    expect(CSS.slice(at, CSS.indexOf('}', at))).toContain('pointer-events: none')
   })
 })
 
@@ -258,12 +236,14 @@ describe('Quick Start, as mockup v7 and the Accounts page v1 draw it (planning #
     render({ configs: [cfg('a'), cfg('b')] })
     const fold = container.querySelector('[data-testid="quick-start-header"]') as HTMLElement
     expect(fold.textContent).toBe('Quick Start2')
-    expect(fold.querySelector('[data-testid="quick-start-label"]')!.className).toBe('q2-label')
+    // 2.1.3-beta.33 lane SB (mockup v8): the label is the one group header's
+    // name (.grp-name: 10px on 16px, as typed; sidebar-v8-headers.test.tsx).
+    expect(fold.querySelector('[data-testid="quick-start-label"]')!.className).toBe('grp-name')
     expect(fold.querySelector('[data-testid="quick-start-count"]')!.textContent).toBe('2')
     const rule = (sel: string) => CSS.slice(CSS.indexOf(`\n${sel} {`), CSS.indexOf('}', CSS.indexOf(`\n${sel} {`)))
-    expect(rule('.q2-label')).toContain('font-size: 10px')
-    expect(rule('.q2-label')).toContain('line-height: 16px')
-    expect(rule('.q2-label')).toContain('letter-spacing: .06em')
+    expect(rule('.grp-name')).toContain('font-size: 10px')
+    expect(rule('.grp-name')).toContain('line-height: 16px')
+    expect(rule('.grp-name')).toContain('text-transform: none')
     // Amber is needs you's colour (mockup v7); the bolt is the text's (.qs-bolt).
     expect(rule('.q2-bolt')).toContain('color: var(--text-secondary)')
   })
@@ -274,88 +254,68 @@ describe('Quick Start, as mockup v7 and the Accounts page v1 draw it (planning #
     expect(rule('.q2-logo')).toContain('color: var(--h)')
   })
 
-  it('a Multi Spawn pin: a quiet "×N" joined to the start outline (v7 .q2-mult), not the brand-blue control', () => {
+  it('a Multi Spawn pin: a quiet "×N" chip steps how many; the row starts that many', () => {
     const onLaunchMany = vi.fn(); const onSpawnCountChange = vi.fn()
     render({ configs: [cfg('a', { allowMultiSpawn: true, multiSpawnCount: 3 })], onLaunchMany, onSpawnCountChange })
-    const spawn = container.querySelector('[data-testid="quick-start-multi-spawn"]') as HTMLElement
-    expect(spawn.className).toBe('q2-spawn')
-    const step = spawn.querySelector('[data-testid="quick-start-multi-spawn-step"]') as HTMLButtonElement
-    const go = spawn.querySelector('[data-testid="quick-start-multi-spawn-launch"]') as HTMLButtonElement
-    expect(step.className.split(' ')).toContain('q2-mult')
+    const step = container.querySelector('[data-testid="quick-start-multi-spawn"]') as HTMLButtonElement
+    expect(step.className).toBe('q2-mult')
     expect(step.textContent).toBe('×3')
-    expect(go.className.split(' ')).toContain('q2-start')
-    expect(spawn.innerHTML).not.toContain('--brand')
+    expect(step.outerHTML).not.toContain('--brand')
     act(() => { step.click() })
     expect(onSpawnCountChange).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }), 4)
-    act(() => { go.click() })
+    expect(onLaunchMany).not.toHaveBeenCalled()
+    act(() => { (container.querySelector('[data-testid="quick-start-item"]') as HTMLElement).click() })
     expect(onLaunchMany).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }), 3)
-    expect(CSS).toContain('.q2-spawn .q2-start { border-radius: 0 7px 7px 0; }')
   })
-
-  it('a ready row and a running one: the running one has its count, and both keep the start control', () => {
+  it('a ready row and a running one: the running one has its count in the pill, and neither has a start control', () => {
     render({ configs: [cfg('a'), cfg('b')], running: new Map([['b', 2]]) })
     const [a, b] = Array.from(container.querySelectorAll('[data-testid="quick-start-item"]')) as HTMLElement[]
     expect(a.getAttribute('data-state')).toBe('ready')
     expect(b.getAttribute('data-state')).toBe('running')
-    expect(b.querySelector('.q2-n')!.textContent).toBe('2')
-    expect(a.querySelector('.q2-start')).not.toBeNull()
-    expect(b.querySelector('.q2-start, [data-testid="quick-start-start-blocked"]')).not.toBeNull()
+    expect(b.querySelector('.q2-pill .q2-n')!.textContent).toBe('2')
+    expect(a.querySelector('.q2-pill')).toBeNull()
+    expect(container.querySelector('.q2-start, [data-testid="quick-start-start-blocked"]')).toBeNull()
   })
-
   it('a pin that cannot start says why in a word or two, and steps back', () => {
     SETTINGS.settings.codexEnabled = false
     render({ configs: [cfg('a', { provider: 'codex' })] })
     const row = container.querySelector('[data-testid="quick-start-item"]') as HTMLElement
-    expect(row.getAttribute('data-off')).toBe('true')
+    expect(row.hasAttribute('data-off')).toBe(true)
     const why = row.querySelector('[data-testid="quick-start-why"]') as HTMLElement
     expect(why.className).toBe('q2-why')
     expect(why.textContent!.split(' ').length).toBeLessThanOrEqual(4)
   })
-
   // The Accounts page v1 (approved 2026-12-08, no notes) is the latest approved
   // surface that draws the sidebar: Quick Start in a tray, 28px rows.
-  it('its name at 12px, 600, and the row 28px with a 6px radius, as the Accounts page v1 draws it', () => {
+  it('a one-line card: 32px high with a 9px radius, its name at 13px, 600 (mockup v8)', () => {
     const rule = (sel: string) => CSS.slice(CSS.indexOf(`\n${sel} {`), CSS.indexOf('}', CSS.indexOf(`\n${sel} {`)))
-    expect(rule('.q2-row')).toContain('height: 28px')
-    expect(rule('.q2-row')).toContain('border-radius: 6px')
-    expect(rule('.q2-row')).not.toContain('height: 30px')
-    expect(rule('.q2-name')).toContain('font-size: 12px')
+    expect(rule('.q2-row')).toContain('height: 32px')
+    expect(rule('.q2-row')).toContain('border-radius: 9px')
+    expect(rule('.q2-name')).toContain('font-size: 13px')
     expect(rule('.q2-name')).toContain('font-weight: 600')
   })
-
-  it('the rows sit in a tray: 3px padding, a 9px radius, the card surface and its line, the rows 1px apart; lit under the pointer by --row-lit', () => {
+  it('the rows are cards of their own, 4px apart, on no tray', () => {
     const rule = (sel: string) => CSS.slice(CSS.indexOf(`\n${sel} {`), CSS.indexOf('}', CSS.indexOf(`\n${sel} {`)))
     render({ configs: [cfg('a'), cfg('b')] })
     const list = container.querySelector('.q2-list') as HTMLElement
     expect(list.querySelectorAll('[data-testid="quick-start-item"]')).toHaveLength(2)
-    for (const d of ['gap: 1px', 'padding: 3px', 'border-radius: 9px', 'border: 1px solid var(--card-line)', 'background-color: var(--card-surface)']) expect(rule('.q2-list')).toContain(d)
-    expect(rule('.q2-row::before')).toContain('background: var(--row-lit)')
-    expect(rule('.q2-row::before')).not.toContain('box-shadow')
-    expect(CSS).toContain('--row-lit: color-mix(in srgb, var(--text-primary) 6%, var(--surface-raised));')
+    expect(rule('.q2-list')).not.toContain('background')
+    expect(rule('.q2-list')).not.toContain('border')
+    expect(rule('.q2-row')).toContain('margin-bottom: 4px')
+    expect(rule('.q2-row')).toContain('border: 1px solid var(--off-line)')
   })
-
-  it('folded, the list is empty and draws no tray', () => {
+  it('folded, the list is empty', () => {
     SETTINGS.settings.quickStartCollapsed = true
     render({ configs: [cfg('a')] })
     const list = container.querySelector('.q2-list') as HTMLElement
     expect(list.matches(':empty')).toBe(true)
-    expect(CSS).toContain('\n.q2-list:empty { display: none; }')
   })
-
-  it('a running row draws its count and its start out of sight, shown over the count under the pointer or the keys; a ready row keeps its start in view', () => {
-    const rule = (sel: string) => CSS.slice(CSS.indexOf(`\n${sel} {`), CSS.indexOf('}', CSS.indexOf(`\n${sel} {`)))
-    render({ configs: [cfg('a'), cfg('b'), cfg('c', { allowMultiSpawn: true })], running: new Map([['b', 1], ['c', 1]]) })
-    const [a, b, c] = Array.from(container.querySelectorAll('[data-testid="quick-start-item"]')) as HTMLElement[]
-    // The start is a direct child of the row's end, where the stylesheet finds it.
-    expect(a.querySelector('.q2-end > .q2-start')).not.toBeNull()
-    expect(b.querySelector('.q2-end > .q2-start')).not.toBeNull()
-    expect(c.querySelector('.q2-end > .q2-spawn')).not.toBeNull()
-    const away = rule('.q2-row[data-state="running"] .q2-end > :is(.q2-start, .q2-spawn)')
-    for (const d of ['position: absolute', 'right: 0', 'opacity: 0', 'pointer-events: none']) expect(away).toContain(d)
-    const shown = rule('.q2-row[data-state="running"]:is(:hover, :focus-within) .q2-end > :is(.q2-start, .q2-spawn)')
-    expect(shown).toContain('opacity: 1')
-    expect(shown).toContain('pointer-events: auto')
-    // Only a running row: no rule hides the start of a ready one.
-    expect(CSS).not.toMatch(/\.q2-row:not\(\[data-state="running"\]\)[^{]*\.q2-start/)
+  it('a running row opens its session; under the pointer its mark says so (open), a ready row\'s says start', () => {
+    render({ configs: [cfg('a'), cfg('b')], running: new Map([['b', 1]]) })
+    const [a, b] = Array.from(container.querySelectorAll('[data-testid="quick-start-item"]')) as HTMLElement[]
+    expect(a.querySelector('.q2-act .q2-g-play')).not.toBeNull()
+    expect(b.querySelector('.q2-act .q2-g-open')).not.toBeNull()
+    expect(a.title).toBe('Start a')
+    expect(b.title).toBe('Open b')
   })
 })

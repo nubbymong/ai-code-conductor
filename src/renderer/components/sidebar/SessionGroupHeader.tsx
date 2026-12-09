@@ -1,14 +1,18 @@
 import React from 'react'
 import { GroupFlagMarks, type GroupFlags } from './Badges'
+import GroupHead, { GroupRenameInput } from './GroupHead'
 
 interface SessionGroupHeaderProps {
   /** Heading text: the group's name, or "Ungrouped" for the loose tail (#363). */
   name: string
   collapsed?: boolean
   onToggleCollapse: () => void
-  onCloseAll: () => void
+  /** Close every session of the group (its action; none for a plain header). */
+  onCloseAll?: () => void
+  /** No actions of its own: "Ungrouped" is drawn plain (mockup v8). */
+  plain?: boolean
   /** Wording overrides so the "Ungrouped" pseudo-group reads right to
-   *  screen readers and tooltips. Defaults are the group wording. */
+   *  screen readers. Defaults are the group wording. */
   collapseLabel?: string
   expandLabel?: string
   closeAllTitle?: string
@@ -16,41 +20,59 @@ interface SessionGroupHeaderProps {
   /** What its cards say while it is closed: how many need you, how many
    *  carry an alert (planning #567, mockup v7 .grp-flags). */
   flags?: GroupFlags
+  /** A group (not "Ungrouped") can be renamed here, from its menu or by a
+   *  double click: the same name Saved's header shows. */
+  isRenaming?: boolean
+  renameValue?: string
+  renameRef?: React.RefObject<HTMLInputElement | null>
+  onRenameChange?: (val: string) => void
+  onRenameFinish?: () => void
+  onRenameCancel?: () => void
+  onStartRename?: () => void
+  /** Right-click: its menu (Rename, Close, Compact view; mockup v8). */
+  onContextMenu?: (e: React.MouseEvent) => void
 }
 
+/** A group's header in Running: the one header (GroupHead), and its action
+ *  under the pointer, Close (mockup v8, its Running groups). "Ungrouped" is
+ *  the same header, plain. */
 export default function SessionGroupHeader({
   name,
   collapsed,
   onToggleCollapse,
   onCloseAll,
+  plain,
   collapseLabel = 'Collapse group',
   expandLabel = 'Expand group',
   closeAllTitle = 'Close all sessions in group',
   testId,
-  flags
+  flags,
+  isRenaming,
+  renameValue = '',
+  renameRef,
+  onRenameChange,
+  onRenameFinish,
+  onRenameCancel,
+  onStartRename,
+  onContextMenu,
 }: SessionGroupHeaderProps) {
   return (
-    <div className="flex items-center gap-1 py-1 px-1 rounded hover:bg-surface0/30 transition-colors group/sheader" data-testid={testId}>
-      <button
-        onClick={onToggleCollapse}
-        aria-label={collapsed ? expandLabel : collapseLabel}
-        aria-expanded={!collapsed}
-        className="p-0.5 text-overlay0 hover:text-text transition-colors focus-ring"
-      >
-        <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor"
-          style={{ transform: collapsed ? 'rotate(-90deg)' : 'rotate(0deg)', transition: 'transform 150ms' }}>
-          <polygon points="2,2 8,5 2,8" />
-        </svg>
-      </button>
-      <span className="grp-name text-[10px] leading-4 font-medium text-subtext1 truncate flex-1" data-testid="group-header-name">{name}</span>
-      {collapsed && flags && <GroupFlagMarks {...flags} />}
-      <button
-        onClick={onCloseAll}
-        className="p-0.5 rounded hover:bg-surface1 text-overlay1 hover:text-red opacity-0 group-hover/sheader:opacity-100 transition-opacity focus-ring"
-        title={closeAllTitle}
-      >
-        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.2"><line x1="2" y1="2" x2="8" y2="8"/><line x1="8" y1="2" x2="2" y2="8"/></svg>
-      </button>
-    </div>
+    <GroupHead
+      name={name}
+      collapsed={collapsed}
+      onToggle={onToggleCollapse}
+      foldLabel={collapsed ? expandLabel : collapseLabel}
+      plain={plain}
+      testId={testId}
+      nameTestId={plain ? 'ungrouped-sessions-name' : 'group-header-name'}
+      nameTitle={name}
+      onContextMenu={onContextMenu}
+      onNameDoubleClick={onStartRename}
+      renaming={isRenaming && renameRef && onRenameChange && onRenameFinish && onRenameCancel ? (
+        <GroupRenameInput value={renameValue} inputRef={renameRef} onChange={onRenameChange} onFinish={onRenameFinish} onCancel={onRenameCancel} />
+      ) : undefined}
+      after={collapsed && flags ? <GroupFlagMarks {...flags} /> : undefined}
+      actions={onCloseAll ? [{ label: 'Close', ariaLabel: closeAllTitle, glyph: 'close', onPress: onCloseAll, testId: 'group-header-close' }] : []}
+    />
   )
 }

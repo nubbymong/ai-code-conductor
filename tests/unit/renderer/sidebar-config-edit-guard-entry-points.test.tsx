@@ -96,7 +96,13 @@ describe('Sidebar — every config-edit entry point goes through the #54 guard c
   const guard = () => q('[data-testid="config-edit-guard"]')
   const editor = () => q('[data-testid="session-dialog"]')
   const click = (el: HTMLElement | null) => act(() => { el!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
-  const rowEditButton = () => q('[data-testid="config-row"] button[title="Edit"]')
+  // 2.1.3-beta.33 lane SB (mockup v8): a row's Edit is its menu's, behind
+  // More (and on right-click); the hover strip is gone.
+  const rowEditButton = () => {
+    const more = q('[data-testid="config-row"] [data-testid="config-row-more"]')
+    if (more && !q('[data-testid="ctx-edit"]')) click(more)
+    return q('[data-testid="ctx-edit"]')
+  }
 
   it('REGRESSION: the row\'s Edit button on a running SSH config opens the guard, not the editor; Edit anyway then opens the editor', async () => {
     CONFIG_STATE.configs = [sshCfg('ssh-1')]
@@ -160,7 +166,9 @@ describe('Sidebar source shape: no entry point opens the editor around the choke
 
   it('every onEdit / onOpenConfigEditor handler calls requestEditConfig', () => {
     const handlers = [...src.matchAll(/(onEdit|onOpenConfigEditor)=\{([\s\S]*?)\}\s*\n/g)]
-    expect(handlers.length).toBeGreaterThanOrEqual(3) // row, context menu, colour-migration notice
+    // The context menu and the colour-migration notice. The row has no Edit prop of its own
+    // since the v8 sidebar (2.1.3-beta.33 lane SB): its Edit is the menu's, reached by More or a right-click.
+    expect(handlers.length).toBeGreaterThanOrEqual(2)
     for (const [whole] of handlers) expect(whole, whole).toContain('requestEditConfig(')
   })
 

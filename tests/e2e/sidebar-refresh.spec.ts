@@ -34,6 +34,16 @@
  *   grey dots. Their stand-ins' first output is the attach: every lamp is
  *   solid again, which is read, not shot. Shot in the tab headers' test,
  *   after its own shot.
+ * - sidebar-saved.png, sidebar-search.png, sidebar-compact-saved.png and
+ *   sidebar-compact.png (2.1.3-beta.33, lane SB): the approved "Sidebar and
+ *   title bar" mockup v8 (canvas 5b62f2d2c19a90a247b94b0e). Saved as one-line
+ *   rows under the one small header, Ask and the tip as foot cards; the
+ *   search, there because the list is longer than the panel (a live
+ *   measure), with its matches and the rows that do not match stepped back;
+ *   and the compact view, turned on from the sidebar's right-click menu, in
+ *   Saved and in Running. Twenty more saved configs, in one group, are
+ *   seeded so Saved is longer than the panel and has a group over its loose
+ *   rows.
  *
  * Four Claude Code tabs are restored from a seeded session list, each on a
  * stand-in for the CLI first on the app's PATH (as window-motion.spec.ts
@@ -66,6 +76,9 @@ const TABS = [
   { id: 'sidebar-e2e-3', label: 'Docs', key: 'indigo', config: undefined, model: 'Opus 5.5', effort: 'max', email: 'team-research-shared-seat-04@example.com' },
   { id: 'sidebar-e2e-4', label: 'Build', key: 'lavender', config: undefined, model: 'Haiku 4.5', effort: 'low', email: 'dev@example.com' },
 ] as const
+/** Saved configs seeded beside the three pins, in one group (2.1.3-beta.33 lane SB). */
+const SAVED_EXTRA = 20
+const SAVED_GROUP = { id: 'grp-services', name: 'Services' }
 const SHOWN = TABS[0].id
 const LONG = TABS[1].id
 const ASKING = TABS[2].id
@@ -140,7 +153,16 @@ function seed(dataDir: string): void {
     { id: 'qs-docs', label: 'Docs site', identityColorKey: 'rose' },
     { id: 'qs-term', label: 'Terminal', identityColorKey: 'periwinkle', shellOnly: true },
   ].map((p) => ({ workingDirectory: work, color: '', sessionType: 'local', provider: 'claude', pinned: true, ...p }))
-  fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify(pins, null, 2))
+  // 2.1.3-beta.33 lane SB: twenty more, not pinned, in one group, so Saved
+  // is longer than the panel and brings its search, and its loose rows sit
+  // under the Ungrouped header (stand-in names).
+  const KEYS = ['mauve', 'violet', 'lavender', 'orchid', 'plum', 'indigo']
+  const more = Array.from({ length: SAVED_EXTRA }, (_, i) => ({
+    id: `sv-${i + 1}`, label: `Service ${String(i + 1).padStart(2, '0')}`, identityColorKey: KEYS[i % KEYS.length],
+    workingDirectory: work, color: '', sessionType: 'local', provider: 'claude', groupId: SAVED_GROUP.id,
+  }))
+  fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify([...pins, ...more], null, 2))
+  fs.writeFileSync(path.join(config, 'config-groups.json'), JSON.stringify([SAVED_GROUP], null, 2))
   // The Allow Multi Spawn page: a start that finds saved configs shows it
   // once over the whole app (its boot gate; the first run of this spec met
   // it in front of the sidebar). Marked as offered, as
@@ -155,6 +177,13 @@ function seed(dataDir: string): void {
 const page = () => ctx!.page
 const card = (id: string) => page().locator(`[data-session-id="${id}"]`)
 const aside = () => page().locator('aside').filter({ has: page().getByTestId('running-tab') })
+/** The sidebar in either view (2.1.3-beta.33 lane SB). */
+const side = () => page().getByTestId('sidebar')
+/** Each part's drawn height, for the compact view's readings. */
+const heights = (): Promise<Record<string, number | null>> => page().evaluate(() => {
+  const h = (sel: string) => { const el = document.querySelector(sel); return el ? Math.round(el.getBoundingClientRect().height) : null }
+  return { row: h('.q2-row'), card: h('.session-card'), head: h('.grp-head'), top: h('.side-top'), ask: h('.ask.fcard') }
+})
 
 /** Sends `payload` on `channel` to the window, as main sends it. */
 const send = (channel: string, payload: unknown): Promise<void> => ctx!.app.evaluate(({ BrowserWindow }, { channel, payload }) => {
@@ -181,7 +210,7 @@ const views = (): Promise<{ id: string; cut: boolean; icon: string }[]> => page(
   return { id, cut: label.scrollWidth > label.clientWidth, icon: getComputedStyle(icon).display }
 }))
 
-test.describe('The sidebar refresh, beside mockup v7 (planning #567)', () => {
+test.describe('The sidebar, beside mockup v8 (planning #567)', () => {
   test.describe.configure({ mode: 'serial' })
   test.skip(process.platform !== 'win32', 'the dispatched Snap e2e job runs it on the Windows runner (the stand-in is a cmd shim)')
 
@@ -416,5 +445,98 @@ test.describe('The sidebar refresh, beside mockup v7 (planning #567)', () => {
       name: el.querySelector('.q2-name')?.textContent ?? null, state: el.getAttribute('data-state'), harness: el.getAttribute('data-harness'),
     }))))
     await qs.screenshot({ path: path.join(OUT, 'quick-start.png'), animations: 'disabled' })
+  })
+
+  // 2.1.3-beta.33 lane SB: the approved "Sidebar and title bar" mockup v8.
+  test('Saved: one-line rows under the one small header, and Ask and the tip as foot cards (v8)', async () => {
+    await page().locator('[data-testid="panel-tab-saved"]').click()
+    const rows = side().getByTestId('config-row')
+    await expect(rows).toHaveCount(3 + SAVED_EXTRA, { timeout: 10_000 })
+    // The one header style, the owner's group's and Ungrouped's: 10px on
+    // 16px, the name as typed.
+    const names = side().locator('.grp-name')
+    await expect(names.filter({ hasText: SAVED_GROUP.name })).toHaveCount(1)
+    await expect(side().getByTestId('ungrouped-configs-header').locator('.grp-name')).toHaveText('Ungrouped')
+    const heads = await names.evaluateAll((els) => els.map((el) => { const cs = getComputedStyle(el); return { text: el.textContent, size: cs.fontSize, line: cs.lineHeight, case: cs.textTransform } }))
+    expect(heads.length, JSON.stringify(heads)).toBeGreaterThanOrEqual(2)
+    for (const h of heads) expect({ size: h.size, line: h.line, case: h.case }, JSON.stringify(h)).toEqual({ size: '10px', line: '16px', case: 'none' })
+    // A row is one line; App Dev runs twice, so its pill counts two.
+    const app = side().locator('[data-config-id="qs-app"]')
+    await expect(app).toHaveAttribute('data-state', 'running')
+    await expect(app.getByTestId('config-row-running-count')).toHaveText('2')
+    expect(Math.round((await rows.first().boundingBox())!.height)).toBe(32)
+    // Ask is its name, no subtitle (review finding 11).
+    const ask = side().locator('[data-ux-id="sidebar-ask-pill"]')
+    await expect(ask.locator('[data-ux-id="sidebar-ask-name"]')).toHaveText('Ask Conductor')
+    await expect(ask).toHaveClass(/\bfcard\b/)
+    expect(await ask.textContent()).not.toContain('--')
+    await page().mouse.move(900, 400)
+    await page().waitForTimeout(600)
+    record('saved', {
+      rows: await rows.evaluateAll((els) => els.slice(0, 4).map((el) => ({ name: el.querySelector('.q2-name')?.textContent ?? null, state: el.getAttribute('data-state'), title: el.getAttribute('title') }))),
+      heights: await heights(),
+      search: await side().getAttribute('data-search'),
+    })
+    await side().screenshot({ path: path.join(OUT, 'sidebar-saved.png'), animations: 'disabled' })
+  })
+
+  test('the search: there because Saved is longer than the panel; a typed name lists its matches and steps the others back (v8)', async () => {
+    await page().locator('[data-testid="panel-tab-saved"]').click()
+    // A live measure of the list, not a count of its rows.
+    const measure = () => page().getByTestId('saved-list').evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight }))
+    await expect(side()).toHaveAttribute('data-search', '', { timeout: 10_000 })
+    const list = await measure()
+    expect(list.scroll, JSON.stringify(list)).toBeGreaterThan(list.client + 1)
+    const input = side().getByTestId('sidebar-search-input')
+    await expect(input).toBeVisible()
+    await input.click()
+    await input.fill('serv')
+    const options = side().getByTestId('sidebar-search-option')
+    await expect(options).toHaveCount(6)
+    await expect(options.first()).toContainText('Service 01')
+    // The rows that do not match step back; nothing moves.
+    await expect(side().locator('[data-testid="config-row"][data-dim]')).toHaveCount(3)
+    await page().waitForTimeout(400)
+    record('search', { list, options: await options.allTextContents(), dim: await side().locator('[data-testid="config-row"][data-dim]').count() })
+    await side().screenshot({ path: path.join(OUT, 'sidebar-search.png'), animations: 'disabled' })
+    // Enter goes to the match: the row comes into view, lit; Escape clears.
+    await input.press('ArrowDown')
+    await input.press('Enter')
+    const found = side().locator('[data-testid="config-row"][data-found]')
+    await expect(found).toHaveCount(1)
+    await expect(found).toHaveAttribute('data-config-id', 'sv-2')
+    await expect(found).toBeInViewport()
+    await input.focus()
+    await input.fill('x')
+    await input.press('Escape')
+    await expect(input).toHaveValue('')
+    await expect(side().locator('[data-testid="config-row"][data-dim]')).toHaveCount(0)
+  })
+
+  test('the compact view: ticked in the sidebar\'s right-click menu, every part smaller, in Saved and in Running (v8)', async () => {
+    await page().locator('[data-testid="panel-tab-saved"]').click()
+    await page().mouse.move(900, 400)
+    const before = await heights()
+    // The sidebar's own menu: a right-click on its empty part, not on a row.
+    await side().locator('.side-top').click({ button: 'right', position: { x: 3, y: 3 } })
+    const item = page().getByTestId('menu-compact-view')
+    await expect(item).toHaveAttribute('aria-checked', 'false')
+    await item.click()
+    await expect(side()).toHaveAttribute('data-density', 'compact', { timeout: 5_000 })
+    await expect(side()).not.toHaveAttribute('data-swapping', /.*/, { timeout: 5_000 })
+    await page().mouse.move(900, 400)
+    await page().waitForTimeout(600)
+    const saved = await heights()
+    expect(saved.row, JSON.stringify({ before, saved })).toBe(24)
+    expect(saved.row!).toBeLessThan(before.row!)
+    await side().screenshot({ path: path.join(OUT, 'sidebar-compact-saved.png'), animations: 'disabled' })
+    await page().locator('[data-testid="panel-tab-running"]').click()
+    await expect(page().locator('.session-card')).toHaveCount(TABS.length)
+    await page().mouse.move(900, 400)
+    await page().waitForTimeout(600)
+    const running = await heights()
+    record('compact', { before, saved, running })
+    expect(running.row).toBe(24)
+    await side().screenshot({ path: path.join(OUT, 'sidebar-compact.png'), animations: 'disabled' })
   })
 })

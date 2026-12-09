@@ -58,53 +58,57 @@ describe('ConfigRow — the launch affordance under the rule', () => {
 
   const q = (sel: string) => container.querySelector(sel) as HTMLElement | null
 
-  it('idle + one-at-a-time: the ordinary play button, no blocked control', () => {
-    renderRow({ runningCount: 0 })
+  // 2.1.3-beta.33 lane SB (mockup v8): the row is the button. A row that
+  // runs opens its session on a click and carries no start control at all,
+  // live or refused (review finding 10: no dead start control, no refusal
+  // tooltip on a running one-at-a-time row); starting another is the menu's
+  // Start another, which raises the popover (multi-spawn-sidebar.test.tsx).
+  it('idle + one-at-a-time: the row starts it, no ×N, no blocked control', () => {
+    const onLaunch = vi.fn()
+    renderRow({ runningCount: 0, onLaunch })
     expect(q('[data-testid="config-row-launch-blocked"]')).toBeNull()
     expect(q('[data-testid="config-row-multi-spawn"]')).toBeNull()
-    expect(Array.from(container.querySelectorAll('button')).map((b) => b.title)).toContain('Launch')
+    const row = q('[data-testid="config-row"]')!
+    expect(row.title).toBe('Start Pi-Miner')
+    act(() => { row.click() })
+    expect(onLaunch).toHaveBeenCalledTimes(1)
   })
 
-  it('running + one-at-a-time: the play button is BLOCKED and says why', () => {
-    renderRow({ runningCount: 1 })
-    const blocked = q('[data-testid="config-row-launch-blocked"]')!
-    expect(blocked).toBeTruthy()
-    expect(blocked.getAttribute('aria-disabled')).toBe('true')
-    expect(blocked.title).toBe(flattenPopoverCopy(alreadyRunningLaunchCopy('Pi-Miner')))
-    // The blocked recipe: border-subtle / surface-raised / text-muted.
-    expect(blocked.className).toContain('--border-subtle')
-    expect(blocked.className).toContain('--surface-raised')
-    expect(blocked.className).toContain('--text-muted')
-    // The live play button is gone — there is no way to fire the launch.
-    expect(Array.from(container.querySelectorAll('button')).map((b) => b.title)).not.toContain('Launch')
-  })
-
-  it('the blocked button raises the popover on HOVER, on FOCUS and on CLICK', () => {
-    const onBlockedLaunch = vi.fn()
-    renderRow({ runningCount: 1, onBlockedLaunch })
-    const blocked = q('[data-testid="config-row-launch-blocked"]')!
-    act(() => { blocked.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
-    act(() => { blocked.dispatchEvent(new FocusEvent('focusin', { bubbles: true })) })
-    act(() => { blocked.click() })
-    expect(onBlockedLaunch).toHaveBeenCalledTimes(3)
-    expect(onBlockedLaunch.mock.calls[0][0]).toBe(blocked)
-  })
-
-  it('running + Multi Spawn: the ×N control replaces the play button entirely', () => {
-    renderRow({ config: cfg({ allowMultiSpawn: true }), runningCount: 2 })
-    expect(q('[data-testid="config-row-multi-spawn"]')).toBeTruthy()
+  it('running + one-at-a-time: no start control and no refusal on the row; a click opens its session', () => {
+    const onLaunch = vi.fn(); const onOpenSession = vi.fn(); const onBlockedLaunch = vi.fn()
+    renderRow({ runningCount: 1, onLaunch, onOpenSession, onBlockedLaunch })
     expect(q('[data-testid="config-row-launch-blocked"]')).toBeNull()
-    expect(Array.from(container.querySelectorAll('button')).map((b) => b.title)).not.toContain('Launch')
+    expect(Array.from(container.querySelectorAll('button')).map((b) => b.title)).toEqual(['More'])
+    const refusal = flattenPopoverCopy(alreadyRunningLaunchCopy('Pi-Miner'))
+    expect(Array.from(container.querySelectorAll('[title]')).map((e) => e.getAttribute('title'))).not.toContain(refusal)
+    const row = q('[data-testid="config-row"]')!
+    expect(row.title).toBe('Open Pi-Miner')
+    act(() => { row.click() })
+    act(() => { row.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+    expect(onOpenSession).toHaveBeenCalledTimes(1)
+    expect(onLaunch).not.toHaveBeenCalled()
+    expect(onBlockedLaunch).not.toHaveBeenCalled()
   })
 
-  it('the ×N control shows the stored count, launches THAT many, and its ▾ steps + persists', () => {
-    const onLaunchMany = vi.fn(); const onSpawnCountChange = vi.fn()
-    renderRow({ config: cfg({ allowMultiSpawn: true, multiSpawnCount: 4 }), onLaunchMany, onSpawnCountChange })
+  it('running + Multi Spawn: the ×N chip steps aside while it runs; a click opens its session', () => {
+    const onOpenSession = vi.fn(); const onLaunchMany = vi.fn()
+    renderRow({ config: cfg({ allowMultiSpawn: true }), runningCount: 2, onOpenSession, onLaunchMany })
+    expect(q('[data-testid="config-row-multi-spawn"]')).toBeNull()
+    act(() => { q('[data-testid="config-row"]')!.click() })
+    expect(onOpenSession).toHaveBeenCalledTimes(1)
+    expect(onLaunchMany).not.toHaveBeenCalled()
+  })
+
+  it('the ×N chip shows the stored count and steps + persists it; the row starts THAT many', () => {
+    const onLaunchMany = vi.fn(); const onSpawnCountChange = vi.fn(); const onLaunch = vi.fn()
+    renderRow({ config: cfg({ allowMultiSpawn: true, multiSpawnCount: 4 }), onLaunchMany, onSpawnCountChange, onLaunch })
     expect(q('[data-testid="config-row-multi-spawn-count"]')!.textContent!.trim()).toBe('4')
-    act(() => { q('[data-testid="config-row-multi-spawn-launch"]')!.click() })
-    expect(onLaunchMany).toHaveBeenCalledWith(4)
-    act(() => { q('[data-testid="config-row-multi-spawn-step"]')!.click() })
+    act(() => { q('[data-testid="config-row-multi-spawn"]')!.click() })
     expect(onSpawnCountChange).toHaveBeenCalledWith(5)
+    expect(onLaunchMany).not.toHaveBeenCalled()
+    act(() => { q('[data-testid="config-row"]')!.click() })
+    expect(onLaunchMany).toHaveBeenCalledWith(4)
+    expect(onLaunch).not.toHaveBeenCalled()
   })
 
   it('a Multi Spawn config with no stored count shows the default 2', () => {
@@ -148,8 +152,8 @@ describe('ConfigRow — select mode', () => {
     expect(q('[data-testid="config-row-select-checkbox"]')).toBeNull()
     const lock = q('[data-testid="config-row-select-lock"]')!
     expect(lock.title).toBe(flattenPopoverCopy(cannotSelectCopy('Pi-Miner')))
-    const name = Array.from(container.querySelectorAll('span')).find((s) => s.textContent === 'Pi-Miner')!
-    expect(name.className).toContain('text-overlay0')
+    // The row steps back (styles.css .q2-row[data-locked]).
+    expect(q('[data-testid="config-row"]')!.hasAttribute('data-locked')).toBe(true)
   })
 
   it('a RUNNING Multi Spawn config keeps its tick box', () => {
@@ -167,13 +171,15 @@ describe('ConfigRow — select mode', () => {
     expect(onBlockedSelect).toHaveBeenCalledTimes(2)
   })
 
-  it('the tick box reflects selection and the row takes the brand 8% tint', () => {
-    renderRow({ runningCount: 0, selected: true })
+  it('the tick box reflects selection and the row is lit; a click on the row ticks it', () => {
+    const onToggleSelected = vi.fn()
+    renderRow({ runningCount: 0, selected: true, onToggleSelected })
     const box = q('[data-testid="config-row-select-checkbox"]')!
     expect(box.getAttribute('aria-checked')).toBe('true')
     const row = q('[data-testid="config-row"]')!
-    expect(row.getAttribute('style')).toContain('--brand')
-    expect(row.getAttribute('style')).toContain('8%')
+    expect(row.hasAttribute('data-picked')).toBe(true)
+    act(() => { row.click() })
+    expect(onToggleSelected).toHaveBeenCalledTimes(1)
   })
 
   it('the ×N control steps aside in select mode — the row is for ticking, not launching', () => {
@@ -194,57 +200,50 @@ describe('QuickStartPanel — the same rule, the same way out', () => {
 
   const q = (sel: string) => container.querySelector(sel) as HTMLElement | null
 
-  it('idle: the ordinary start button launches', () => {
+  // 2.1.3-beta.33 lane SB (mockup v8): the same row as Saved's.
+  it('idle: the row starts it', () => {
     const onLaunch = vi.fn()
     render({ onLaunch })
-    act(() => { q('[data-testid="quick-start-start"]')!.click() })
+    act(() => { q('[data-testid="quick-start-item"]')!.click() })
     expect(onLaunch).toHaveBeenCalledTimes(1)
   })
 
-  it('running + one-at-a-time: start is BLOCKED (the codex-off recipe) and raises the popover', () => {
-    const onLaunch = vi.fn(); const onBlockedLaunch = vi.fn()
-    render({ running: new Map([['c1', 1]]), onLaunch, onBlockedLaunch })
+  it('running + one-at-a-time: no start control and no refusal on the row (finding 10); a click opens its session', () => {
+    const onLaunch = vi.fn(); const onBlockedLaunch = vi.fn(); const onOpenSession = vi.fn()
+    render({ running: new Map([['c1', 1]]), onLaunch, onBlockedLaunch, onOpenSession })
     expect(q('[data-testid="quick-start-start"]')).toBeNull()
-    const blocked = q('[data-testid="quick-start-start-blocked"]')!
-    expect(blocked.getAttribute('aria-disabled')).toBe('true')
-    // planning #567 (mockup v7): a refused start keeps its outline's place;
-    // the stylesheet steps it back to the muted text and the subtle border
-    // (styles.css .q2-start:is(:disabled, [aria-disabled="true"])).
-    expect(blocked.className.split(' ')).toEqual(expect.arrayContaining(['q2-start', 'cursor-not-allowed']))
-    const css = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8')
-    expect(css).toContain('.q2-start:is(:disabled, [aria-disabled="true"]) { color: var(--text-muted); border-color: var(--border-subtle); cursor: not-allowed; }')
-    expect(blocked.title).toBe(flattenPopoverCopy(alreadyRunningLaunchCopy('Pi-Miner')))
-    act(() => { blocked.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
-    act(() => { blocked.click() })
-    expect(onBlockedLaunch).toHaveBeenCalledTimes(2)
-    // And the launch itself never fired.
+    expect(q('[data-testid="quick-start-start-blocked"]')).toBeNull()
+    const refusal = flattenPopoverCopy(alreadyRunningLaunchCopy('Pi-Miner'))
+    expect(Array.from(container.querySelectorAll('[title]')).map((e) => e.getAttribute('title'))).not.toContain(refusal)
+    const row = q('[data-testid="quick-start-item"]')!
+    expect(row.title).toBe('Open Pi-Miner')
+    act(() => { row.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+    act(() => { row.click() })
+    expect(onOpenSession).toHaveBeenCalledTimes(1)
+    expect(onBlockedLaunch).not.toHaveBeenCalled()
     expect(onLaunch).not.toHaveBeenCalled()
   })
 
-  it('running + Multi Spawn: the ×N control replaces the start button', () => {
+  it('a Multi Spawn pin starts its stored count; the ×N chip steps aside while it runs', () => {
     const onLaunchMany = vi.fn()
-    render({ configs: [cfg({ allowMultiSpawn: true, multiSpawnCount: 3 })], running: new Map([['c1', 1]]), onLaunchMany })
-    expect(q('[data-testid="quick-start-start"]')).toBeNull()
-    expect(q('[data-testid="quick-start-start-blocked"]')).toBeNull()
+    render({ configs: [cfg({ allowMultiSpawn: true, multiSpawnCount: 3 })], onLaunchMany })
     expect(q('[data-testid="quick-start-multi-spawn-count"]')!.textContent!.trim()).toBe('3')
-    act(() => { q('[data-testid="quick-start-multi-spawn-launch"]')!.click() })
+    act(() => { q('[data-testid="quick-start-item"]')!.click() })
     expect(onLaunchMany).toHaveBeenCalledTimes(1)
     expect(onLaunchMany.mock.calls[0][1]).toBe(3)
+    render({ configs: [cfg({ allowMultiSpawn: true, multiSpawnCount: 3 })], running: new Map([['c1', 1]]), onLaunchMany })
+    expect(q('[data-testid="quick-start-multi-spawn"]')).toBeNull()
   })
 
-  it('the header carries the Select toggle, and select mode swaps starts for tick boxes / locks', () => {
-    const onToggleSelectMode = vi.fn()
-    render({ onToggleSelectMode })
-    const toggle = q('[data-testid="quick-start-select-toggle"]')!
-    expect(toggle.getAttribute('aria-pressed')).toBe('false')
-    act(() => { toggle.click() })
-    expect(onToggleSelectMode).toHaveBeenCalledTimes(1)
-
-    render({ onToggleSelectMode, selectMode: true, selectedIds: new Set(['c1']) })
-    expect(q('[data-testid="quick-start-select-toggle"]')!.getAttribute('aria-pressed')).toBe('true')
+  // 2.1.3-beta.33 lane SB (mockup v8): the one Select is the control row's;
+  // the panel follows the mode it is given.
+  it('select mode swaps starts for tick boxes / locks', () => {
+    expect(q('[data-testid="quick-start-select-toggle"]')).toBeNull()
+    render({ selectMode: true, selectedIds: new Set(['c1']) })
+    expect(q('[data-testid="quick-start-select-toggle"]')).toBeNull()
     expect(q('[data-testid="quick-start-select-checkbox"]')!.getAttribute('aria-checked')).toBe('true')
 
-    render({ onToggleSelectMode, selectMode: true, running: new Map([['c1', 1]]) })
+    render({ selectMode: true, running: new Map([['c1', 1]]) })
     expect(q('[data-testid="quick-start-select-checkbox"]')).toBeNull()
     expect(q('[data-testid="quick-start-select-lock"]')).toBeTruthy()
   })
