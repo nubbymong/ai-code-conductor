@@ -186,8 +186,8 @@ describe('the tabs that do not fit (mockup v7 .over; review finding 1)', () => {
 
   it('the open tab is always brought into view', () => {
     render(six(), 's6')
-    // Its right edge (900px) less the strip (400px), 16px in from the edge but
-    // never past the strip's end.
+    // Its right edge (900px) less the strip (400px), 34px in from the edge
+    // (clear of the 28px fade) but never past the strip's end.
     expect(row().scrollLeft).toBe(6 * TAB_W - ROW_W)
     expect(row().hasAttribute('data-fade-left')).toBe(true)
     expect(row().hasAttribute('data-fade-right')).toBe(false)

@@ -18,7 +18,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, it, expect } from 'vitest'
 import {
-  TOAST_WORDS, PARTNER_NOT_TYPED, MISS_WORDS, wordsOfNote, hintText, missHint, sentTo, typedInto, sentAndTyped,
+  TOAST_WORDS, PARTNER_NOT_TYPED, MISS_WORDS, LAUNCH_WORDS, wordsOfNote, hintText, missHint, sentTo, typedInto, sentAndTyped,
   notDeliveredTo, sentWithout, someSentWithout, alreadySent, DECISION_HINTS, DECISION_WORDS, decisionName, decisionSent, decisionToastWords,
   type MissCause, type ToastWords,
 } from '../../../src/renderer/lib/tab-toast-words'
@@ -176,6 +176,22 @@ describe('every sentence the paste hint store is handed is a state and at most t
     // The toast's own words are the state and the action; no sentence in them.
     expectState({ text: TOAST_WORDS.disconnected, hint: TOAST_WORDS.reconnect })
     for (const sentence of sentences) expect(sentence).not.toBe(TOAST_WORDS.disconnected)
+  })
+
+  // Round F4n finding 6: lane L15 took the success notes away, so the words table
+  // keeps no rule and no state for them (owner rule #565: no dead sentence).
+  it('a start\'s notes: no rule and no state is left for the lost-terminal sentences nothing gives any more', () => {
+    // The four sentences the old notes said, as a note given to the toast: no rule reads them, so each is its own text.
+    for (const note of [
+      'The session helper lost this session, so the app restarted it and resumed the same conversation.',
+      'The session helper lost this session, so the app restarted it. Pick its conversation to go on.',
+      'The session helper lost this session, so the app restarted it.',
+      'The session helper lost this terminal, so the app started it again.',
+    ]) expect(wordsOfNote(note), note).toEqual({ text: note })
+    // The states of a start's notes are the four that something still gives.
+    expect(Object.keys(LAUNCH_WORDS)).toEqual(['notCarried', 'argsLeftOut', 'planModeOff', 'usualPath'])
+    for (const text of Object.values(LAUNCH_WORDS)) expectState({ text })
+    expect(read('src', 'renderer', 'lib', 'tab-toast-words.ts')).not.toMatch(/lost this (session|terminal)|lostSession|lostTerminal/)
   })
 
   it('a start\'s notes: a Switch account whose conversation did not come along whole (utils/launchNote.ts carryNote)', () => {

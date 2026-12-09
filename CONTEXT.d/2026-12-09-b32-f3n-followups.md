@@ -5,9 +5,9 @@ Branch fix/b32-f3-followups, base 1d0ab3bb7. The owner approved the beta.32 scop
 owner's standing rule for bugs that were already there, quoted exactly (2026-11-01): "pre existing
 issues need to be fixed ... not left ... we dont just leave things as issues what are they - if
 they need to be fixed we fix them". The owner's rule for UI text (2026-12-08): no explanatory
-sentences; a state plus 1-3 word actions (#565). An independent Opus recheck of F3 found four
-NITs and the orchestrator added two MINOR items from the L16 and L6 open points, plus the F2n
-wording nit. All seven are fixed here.
+sentences; a state plus 1-3 word actions (#565). An independent Opus recheck of F3 found five
+NITs (one of them the F2n fragment's wording) and the orchestrator added two MINOR items from the
+L16 and L6 open points. All seven are fixed here.
 
 ### What changed
 

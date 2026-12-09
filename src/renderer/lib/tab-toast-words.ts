@@ -198,17 +198,13 @@ const NOTE_RULES: ReadonlyArray<{ test: (note: string) => boolean; words: (note:
   { test: (n) => n.startsWith('Snap could not capture: there is no desktop'), words: () => ({ text: 'Snap: no desktop' }) },
   { test: (n) => n.startsWith('Nothing to paste') && n !== 'Nothing to paste', words: () => ({ text: 'Nothing to paste', hint: ['no text copied'] }) },
   // Lane L19 recheck MINOR 2: a start's notes, once a bar of sentences above
-  // the terminal (TerminalView): a terminal the session helper lost and the
-  // app started again (utils/heldTerminalLost.ts LOST_TERMINAL_NOTES), a
-  // Switch account whose conversation did not come along whole
-  // (utils/launchNote.ts carryNote), saved arguments a start left out
-  // (shared/extra-args-marks.ts LEFT_OUT_LEAD), Plan mode not on (its
+  // the terminal (TerminalView): a Switch account whose conversation did not
+  // come along whole (utils/launchNote.ts carryNote), saved arguments a start
+  // left out (shared/extra-args-marks.ts LEFT_OUT_LEAD), Plan mode not on (its
   // composer's planModeNote) and the usual SSH path
-  // (shared/remote-machines.ts usualPathNoteOf).
-  { test: (n) => n.startsWith('The session helper lost this session, so the app restarted it and resumed'), words: () => ({ text: LAUNCH_WORDS.lostSession, hint: ['restarted, resumed'] }) },
-  { test: (n) => n.startsWith('The session helper lost this session, so the app restarted it.') && /Pick its conversation/.test(n), words: () => ({ text: LAUNCH_WORDS.lostSession, hint: ['restarted, pick conversation'] }) },
-  { test: (n) => n.startsWith('The session helper lost this session, so the app restarted it.'), words: () => ({ text: LAUNCH_WORDS.lostSession, hint: ['restarted'] }) },
-  { test: (n) => n.startsWith('The session helper lost this terminal, so the app started it again'), words: () => ({ text: LAUNCH_WORDS.lostTerminal, hint: ['started again'] }) },
+  // (shared/remote-machines.ts usualPathNoteOf). A terminal the session helper
+  // lost and the app started again says nothing when it worked (lane L15), so
+  // no rule reads those sentences; one lost again is the Disconnected toast.
   {
     test: (n) => n.startsWith('Switched to '),
     words: (n) => ({
@@ -229,8 +225,6 @@ const NOTE_RULES: ReadonlyArray<{ test: (note: string) => boolean; words: (note:
 
 /** The states of a start's notes (NOTE_RULES). */
 export const LAUNCH_WORDS = {
-  lostSession: 'Helper lost session',
-  lostTerminal: 'Helper lost terminal',
   notCarried: 'Conversation not carried',
   argsLeftOut: 'CLI arguments left out',
   planModeOff: 'Plan mode not on',
