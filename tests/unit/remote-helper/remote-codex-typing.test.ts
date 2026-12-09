@@ -100,7 +100,6 @@ function plugIn(holder: FakeHolder, extra: Partial<Parameters<typeof setRemoteHe
     runner: ssh,
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
-    onOutput: () => {},
     log: (m) => H.logs.push(m),
     // The session input module's door (session-input submitFirstCommand), recorded.
     typeFirstCommand: (sessionId, text, o) => { submits.push([sessionId, text, o]); return Promise.resolve({ delivered: true }) },
@@ -350,7 +349,7 @@ describe('a Plan mode tab attached to the session kept for it', () => {
     const armed: string[] = []
     plugIn(holder, {
       machines: { findByTarget: () => KEEPS, get: () => KEEPS, list: () => [KEEPS], installId: () => INSTALL } as unknown as RemoteMachines,
-      watchdog: { arm: (sessionId) => { armed.push(sessionId) }, feed: () => {} },
+      watchdog: { arm: (sessionId) => { armed.push(sessionId) } },
     })
     keptHost(holder)
     const first = remoteHelperPty(win, id, { ssh: PERSISTENT, ...PLAN }, 100, 30) as unknown as RemoteHelperPty

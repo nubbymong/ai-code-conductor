@@ -101,7 +101,6 @@ function plugIn(deps: RemoteSignalDeps, machine: RemoteMachineRecord = MACHINE):
     runner: ssh,
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
-    onOutput: () => {},
     log: (m) => logs.push(m),
     signals: deps,
   })
@@ -669,7 +668,6 @@ describe('list mode on the machines: the Machines rows and a left-running entry\
       runner: ssh,
       bundledSha256: () => SHA,
       systemPrefersDark: () => true,
-      onOutput: () => {},
       log: (m) => logs.push(m),
     })
     const card = await endRemoteSession(MACHINE.did, remoteSessionId(id))

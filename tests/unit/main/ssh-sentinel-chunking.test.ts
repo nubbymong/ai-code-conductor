@@ -77,6 +77,7 @@ const { registerProvider } = await import('../../../src/main/providers')
 const { ClaudeProvider } = await import('../../../src/main/providers/claude')
 const { startAttentionSource, _resetAttentionSourceForTest } = await import('../../../src/main/attention-source')
 const { remoteAttentionKey } = await import('../../../src/main/ssh-attention')
+const { recordOutputReaders, entriesOf } = await import('../../helpers/session-output-readers')
 
 const sshProvider = Object.assign(Object.create(ClaudeProvider.prototype) as object, {
   id: 'claude', displayName: 'Claude',
@@ -341,5 +342,57 @@ describe('a status opening that is not a sentinel', () => {
     past.emitData(`x${STATUS}${over}${BEL}y`)
     expect(h.status).toEqual([])
     expect(shown()).toBe(`x}${BEL}y`)
+  })
+})
+
+// beta.33 lane S1: an SSH tab is one of the tab kinds whose output goes
+// through the one output pipeline (src/main/session-output.ts). What is left
+// once the sentinels are taken out reaches the window once, is counted once,
+// fed to the Watchdog once and fed to the Claude Code package's run screen
+// once (not fed before; that package's feed reads nothing). A chunk that held
+// only a sentinel is still sent, empty, as before: the renderer stamps the
+// tab's activity on every chunk.
+describe('an SSH tab: each chunk reaches the window once, counted once, fed once (one output pipeline)', () => {
+  let readers: ReturnType<typeof recordOutputReaders> | null = null
+  const screen: Array<[string, string]> = []
+  const withScreen = sshProvider as { runScreen?: unknown }
+  beforeEach(() => {
+    withScreen.runScreen = { open: () => {}, feed: (sid: string, d: string) => { screen.push([sid, d]) }, resize: () => {}, close: () => {} }
+  })
+  afterEach(() => {
+    delete withScreen.runScreen
+    readers?.restore()
+    readers = null
+    screen.length = 0
+  })
+  const spawnReading = (extra: Record<string, unknown> = {}) => {
+    readers = recordOutputReaders()
+    spawnPty(fakeWin, OWN, { ssh: { username: 'me', host: 'example.com', port: 22, remotePath: '~' }, cwd: os.homedir(), ...extra } as never)
+    h.sent.length = 0
+    readers.counted.length = 0
+    readers.fed.length = 0
+    screen.length = 0
+    return { r: readers, emitData: h.ptys[h.ptys.length - 1].emitData }
+  }
+  const chunksShown = (): string[] => h.sent.filter(([c]) => c === `pty:data:${OWN}`).map(([, d]) => String(d))
+
+  it('what is left after the sentinels: once to the window, the count, the Watchdog and the run screen; a sentinel-only chunk sent empty', () => {
+    const { r, emitData } = spawnReading()
+    emitData('before ')
+    emitData(`${STATUS}${JSON.stringify({ sessionId: OWN, model: 'm' })}${BEL}`)
+    emitData('after')
+    expect(chunksShown()).toEqual(['before ', '', 'after'])
+    expect(entriesOf(r.counted, OWN)).toEqual([7, 0, 5])
+    expect(entriesOf(r.fed, OWN)).toEqual(['before ', '', 'after'])
+    expect(entriesOf(screen, OWN)).toEqual(['before ', '', 'after'])
+  })
+
+  it('a terminal-only SSH tab: counted and fed, no run screen', () => {
+    const { r, emitData } = spawnReading({ shellOnly: true })
+    emitData('prompt$ ')
+    expect(chunksShown()).toEqual(['prompt$ '])
+    expect(entriesOf(r.counted, OWN)).toEqual([8])
+    expect(entriesOf(r.fed, OWN)).toEqual(['prompt$ '])
+    expect(screen).toEqual([])
   })
 })

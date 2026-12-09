@@ -89,7 +89,6 @@ function plugIn(asks = true): void {
     runner: ssh,
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
-    onOutput: () => {},
     log: (m) => logs.push(m),
   })
 }

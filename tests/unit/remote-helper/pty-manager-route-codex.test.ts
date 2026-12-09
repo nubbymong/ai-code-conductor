@@ -58,6 +58,7 @@ import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, MARKED_STEP, PASSWORD_SIGN_IN_ABSENT
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { HOOK_MODE_ENV } from '../../../src/main/session-helper/protocol'
+import { recordOutputReaders, entriesOf } from '../../helpers/session-output-readers'
 
 const base = {
   resolveBinary: () => null, buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }),
@@ -101,7 +102,6 @@ function plugIn(switchOn: boolean, machine: RemoteMachineRecord | null = MACHINE
     runner: ssh,
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
-    onOutput: () => {},
     log: (m) => logs.push(m),
     signals,
   })
@@ -185,9 +185,18 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
   it('the helper not plugged in (no deps): nothing starts, never the usual path', async () => {
     forgetRemoteHelperTab('cx-nodeps')
     setRemoteHelperDeps(null)
-    const { shown, reachedNodePty } = await startCodex('cx-nodeps', SSH_TAB)
-    expect(reachedNodePty).toBe(false)
-    expect(shown).toMatch(/This tab runs on its machine through the session helper only, and it cannot start now: /)
+    // beta.33 lane S1: its note is counted and fed through the one output
+    // pipeline as every note is (it had been sent uncounted).
+    const readers = recordOutputReaders()
+    try {
+      const { shown, reachedNodePty } = await startCodex('cx-nodeps', SSH_TAB)
+      expect(reachedNodePty).toBe(false)
+      expect(shown).toMatch(/This tab runs on its machine through the session helper only, and it cannot start now: /)
+      expect(entriesOf(readers.counted, 'cx-nodeps').reduce((n, b) => n + b, 0)).toBe(shown.length)
+      expect(entriesOf(readers.fed, 'cx-nodeps').join('')).toBe(shown)
+    } finally {
+      readers.restore()
+    }
   })
 
   // 2.1.3-beta.30 (planning #491, plan step L2.1): the deps are plugged in on
@@ -648,5 +657,62 @@ describe('a Codex SSH tab through the session helper', () => {
     expect(shown).not.toContain('usual SSH path')
     killPty(id)
     forgetRemoteHelperTab(id)
+  })
+})
+
+// beta.33 lane S1: a Codex tab through the session helper is one of the tab
+// kinds whose output goes through the one output pipeline
+// (src/main/session-output.ts): each chunk reaches the window once, is counted
+// once, fed to the Watchdog once and fed to its package's run screen once (the
+// screen opened as its holder's, which parses no byte of it), as a local
+// Codex tab's is.
+describe('a Codex tab through the session helper: each chunk reaches the window once, counted once, fed once (one output pipeline)', () => {
+  let store = ''
+  let readers: ReturnType<typeof recordOutputReaders> | null = null
+  // A failed assertion must not leave the tab open for the tests after it.
+  afterEach(() => {
+    try { killPty('cx-output-once') } catch { /* already ended */ }
+    forgetRemoteHelperTab('cx-output-once')
+    readers?.restore()
+    readers = null
+    if (store) rmSync(store, { recursive: true, force: true })
+    store = ''
+  })
+
+  it('the window, the integrity count, the Watchdog and its run screen each get every chunk once, in order', async () => {
+    store = mkdtempSync(join(tmpdir(), 'rh-codex-output-'))
+    const id = 'cx-output-once'
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    readers = recordOutputReaders()
+    const screen: Array<[string, string]> = []
+    const opened: string[] = []
+    registerProvider({ ...codexProvider, runScreen: { open: (sid: string) => { opened.push(sid) }, feed: (sid: string, d: string) => { screen.push([sid, d]) }, resize: () => {}, close: () => {} } } as unknown as SessionProvider)
+    plugIn(true)
+    ssh.host = {
+      answer: (c) => {
+        if (c.script === 'hold') return { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
+        if (c.script === 'reads' || c.script === 'files') return { stdout: result(c.values[0], {}) }
+        return { code: 1 }
+      },
+      bridge: () => holder.connect(),
+    }
+    const sent: Array<[string, unknown]> = []
+    const tabWin = { webContents: { send: (ch: string, d: unknown) => { sent.push([ch, d]) } }, isDestroyed: () => false } as never
+    const chunks = () => sent.filter(([ch]) => ch === `pty:data:${id}`).map(([, d]) => String(d))
+    captured = null
+    spawnPty(tabWin, id, { ssh: SSH_TAB, cols: 100, rows: 30, ...CODEX })
+    expect(captured).toBeNull()
+    await until(() => holder.attached !== null && holder.launch !== null)
+    holder.output('first line\r\n')
+    await until(() => chunks().join('').includes('first line'))
+    holder.output('second line\r\n')
+    await until(() => chunks().join('').includes('second line'))
+    expect(chunks().join('')).toBe('first line\r\nsecond line\r\n')
+    expect(entriesOf(readers.counted, id)).toEqual(chunks().map((c) => c.length))
+    expect(entriesOf(readers.fed, id)).toEqual(chunks())
+    expect(entriesOf(screen, id)).toEqual(chunks())
+    expect(opened).toEqual([id])
+    killPty(id)
+    await until(() => holder.ended)
   })
 })

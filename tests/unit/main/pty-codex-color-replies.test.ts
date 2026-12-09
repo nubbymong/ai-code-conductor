@@ -253,3 +253,60 @@ describe('every other local session is untouched: the renderer gets the query, m
     }
   })
 })
+
+// beta.33 lane S1: every local tab kind's output goes through the one output
+// pipeline (src/main/session-output.ts). Each chunk reaches the window once,
+// is counted once and is fed to the Watchdog once; a tab that runs a
+// provider's CLI feeds that provider's run screen once (a local Claude Code
+// tab's had not been fed before); a plain terminal runs none and feeds none.
+describe('every local tab kind: each chunk reaches the window once, counted once, fed once (one output pipeline)', () => {
+  const each = (sid: string) => ({
+    sent: sent.filter(([ch]) => ch === `pty:data:${sid}`).map(([, d]) => String(d)),
+    counted: h.recorded.filter(([s]) => s === sid).map(([, n]) => n),
+    fed: h.fed.filter(([s]) => s === sid).map(([, d]) => d),
+    screen: h.screen.filter(([s]) => s === sid).map(([, d]) => d),
+  })
+
+  it('a local Claude Code tab: its run screen too', () => {
+    spawnPty(fakeWin, CL, { cwd: os.tmpdir() } as never)
+    const p = last()
+    p.emitData('first')
+    p.emitData('second')
+    expect(each(CL)).toEqual({ sent: ['first', 'second'], counted: [5, 6], fed: ['first', 'second'], screen: ['first', 'second'] })
+  })
+
+  it('a local Codex tab: its run screen too', () => {
+    spawnPty(fakeWin, CX, { cwd: os.tmpdir(), provider: 'codex', codexLaunch: launch() } as never)
+    const p = last()
+    p.emitData('first')
+    p.emitData('second')
+    expect(each(CX)).toEqual({ sent: ['first', 'second'], counted: [5, 6], fed: ['first', 'second'], screen: ['first', 'second'] })
+  })
+
+  it('a local Codex tab, a chunk its colour filter holds whole (a query cut by the read): nothing at all, no empty chunk (dropEmpty, as before)', () => {
+    spawnPty(fakeWin, CX, { cwd: os.tmpdir(), provider: 'codex', codexLaunch: launch() } as never)
+    const p = last()
+    p.emitData(CODEX_QUERY.slice(0, 5))
+    expect(each(CX)).toEqual({ sent: [], counted: [], fed: [], screen: [] })
+    p.emitData(CODEX_QUERY.slice(5) + 'b')
+    expect(colourReplies(p)).toEqual(DARK_REPLIES)
+    expect(each(CX).sent.join('')).toBe(`${ST}${ST}b`)
+  })
+
+  it('a plain terminal: no run screen', () => {
+    spawnPty(fakeWin, SH, { cwd: os.tmpdir(), shellOnly: true } as never)
+    const p = last()
+    p.emitData('first')
+    p.emitData('second')
+    expect(each(SH)).toEqual({ sent: ['first', 'second'], counted: [5, 6], fed: ['first', 'second'], screen: [] })
+  })
+
+  it('a replaced process\'s late output: none of it reaches the window or a reader', () => {
+    spawnPty(fakeWin, CL, { cwd: os.tmpdir() } as never)
+    const old = last()
+    spawnPty(fakeWin, CL, { cwd: os.tmpdir() } as never)
+    old.emitData('late')
+    last().emitData('new')
+    expect(each(CL)).toEqual({ sent: ['new'], counted: [3], fed: ['new'], screen: ['new'] })
+  })
+})

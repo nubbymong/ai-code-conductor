@@ -13,8 +13,7 @@ import type { LifecycleCore, LifecycleKeptSession, LifecycleTakeOver, ProviderLi
 import { tryGetProvider } from '../index'
 import { logInfo, logWarn } from '../../debug-logger'
 import { isHomeOrAncestor } from '../../path-utils'
-import { getWatchdogManager } from '../../watchdog/watchdog-manager'
-import { getPtyIntegrityMonitor } from '../../services/pty-integrity-monitor'
+import { emitSessionOutput, type SessionOutputRoute } from '../../session-output'
 import { designatedWorktreeDir } from '../../canvas/canvas-worktree'
 import { getLocalSessionStatusUrlPath, writeLocalSessionStatusUrl, removeLocalSessionStatusUrl, noteKeptLaunchStatusLine } from '../../hooks/per-session-settings'
 import { captureClaudeAccount, getClaudeProfileId, pushAccountIdentity, startWatchingAccountIdentity } from '../../claude-account-identity'
@@ -183,14 +182,15 @@ function claudeTakeOver(b: LifecycleTakeOver, proc: pty.IPty, kept: LifecycleKep
     else removeLocalSessionStatusUrl(sessionId)
   }
   bindClaudeLaunch({ sessionId, resolvedProfileId: kept.account ?? undefined, claudeCwd: launchCwd, resolvedCwd, designatedWorktree: isHomeOrAncestor(resolvedCwd) ? null : designatedWorktreeDir(resolvedCwd, sessionId) })
-  proc.onData((data) => {
-    if (win.isDestroyed()) return
-    // The generation guard of every session's data: only while this terminal is the session's.
-    if (ptySessions.get(sessionId)?.ptyProcess !== proc) return
-    getPtyIntegrityMonitor()?.recordPtyData(sessionId, data.length)
-    getWatchdogManager()?.feedData(sessionId, data)
-    win.webContents.send(`pty:data:${sessionId}`, data)
-  })
+  // Its output through the one output pipeline (session-output.ts), as every
+  // session's: the generation guard of every session's data (only while this
+  // terminal is the session's), the count, the Watchdog, its provider's run
+  // screen and the send.
+  const output: SessionOutputRoute = {
+    current: () => ptySessions.get(sessionId)?.ptyProcess === proc,
+    screen: b.launch.provider.runScreen,
+  }
+  proc.onData((data) => { emitSessionOutput(win, sessionId, data, output) })
 }
 
 

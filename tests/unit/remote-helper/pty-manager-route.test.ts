@@ -65,6 +65,7 @@ import { USER_SSH_REFUSED, type SshTarget } from '../../../src/main/remote-helpe
 import { PTY_MANAGER_LINE_CAP, countLines } from '../../../scripts/ci/pr-numbers.mjs'
 import { CLAUDE_RUN_SCREEN } from '../../../src/main/providers/claude/run-screen'
 import { setClaudeMarkerSender, resolveClaudeMarkerAnswer } from '../../../src/main/canvas/claude-marker-typing'
+import { recordOutputReaders, entriesOf, type OutputReaders } from '../../helpers/session-output-readers'
 
 // runScreen: since 2.1.3-beta.18 section 4 a prompt button types a Claude
 // Code tab through the Claude Code package's own run screen.
@@ -106,7 +107,6 @@ interface DepsOver {
   systemPrefersDark?: () => boolean
   /** The machine list itself, in place of the stub built from findByTarget. */
   machines?: RemoteMachines
-  onOutput?: (sessionId: string, length: number) => void
 }
 function plugIn(switchOn: boolean, machine: RemoteMachineRecord | null = MACHINE, over: DepsOver = {}): void {
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
@@ -117,7 +117,6 @@ function plugIn(switchOn: boolean, machine: RemoteMachineRecord | null = MACHINE
     runner: ssh,
     bundledSha256: over.bundledSha256 ?? (() => SHA),
     systemPrefersDark: over.systemPrefersDark ?? (() => true),
-    onOutput: over.onOutput ?? (() => {}),
     log: (m) => logs.push(m),
     signals: recordingSignals,
   })
@@ -147,7 +146,16 @@ async function until(ok: () => boolean, ms = 4000): Promise<void> {
     await new Promise((r) => setTimeout(r, 10))
   }
 }
-afterEach(() => setRemoteHelperDeps(null))
+/** Main's readers of a tab's output (the integrity count, the Watchdog's
+ *  feed), recorded for one test. Every tab's output reaches them through the
+ *  one output pipeline (session-output.ts; beta.33 lane S1), a tab through the
+ *  session helper's as every other tab's. */
+let readers: OutputReaders | null = null
+function reading(): OutputReaders {
+  readers = recordOutputReaders()
+  return readers
+}
+afterEach(() => { setRemoteHelperDeps(null); readers?.restore(); readers = null })
 
 describe('pty-manager SSH branch: the usual path is unchanged for every tab that does not go through the session helper', () => {
   // The app's side of a helper tab is plugged in for every case (2.1.3-beta.18
@@ -599,8 +607,8 @@ describe('pty-manager SSH branch: a tab that goes through the session helper', (
 
   it('tells the tab\'s SSH flow overlay at once, and a start that fails at once still has no SSH flow until the tab is closed or started again', async () => {
     // The fake ssh refuses every connection: the hold fails, the tab shows why and its terminal ends.
-    const counted: Array<[string, number]> = []
-    plugIn(true, MACHINE, { onOutput: (sid, n) => { counted.push([sid, n]) } })
+    const { counted, fed } = reading()
+    plugIn(true, MACHINE)
     const id = 'route-fails'
     const sent: Array<[string, unknown]> = []
     const tabWin = { webContents: { send: (ch: string, d: unknown) => { sent.push([ch, d]) } }, isDestroyed: () => false } as never
@@ -619,6 +627,8 @@ describe('pty-manager SSH branch: a tab that goes through the session helper', (
     expect(shown).toBeGreaterThan(0)
     expect(counted.every(([sid]) => sid === id)).toBe(true)
     expect(counted.reduce((n, [, len]) => n + len, 0)).toBe(shown)
+    // And fed to the Watchdog once, as a local tab's output is (one output pipeline).
+    expect(entriesOf(fed, id).join('')).toBe(sent.filter(([ch]) => ch === `pty:data:${id}`).map(([, d]) => String(d)).join(''))
     expect(remoteTabsOn(MACHINE.did)).toBe(0)
     // Over, and still no SSH flow: the overlay's catch-up reads 'through-helper', not 'connecting'.
     expect(getSshFlow(id)).toBeUndefined()
@@ -697,6 +707,63 @@ describe('a tab through the session helper: what goes to its host, and what it t
     expect(getSshFlow(id)).toBeUndefined()
     killPty(id)
     await until(() => holder.ended)
+  })
+})
+
+// beta.33 lane S1: a Claude Code tab through the session helper is one of the
+// tab kinds whose output goes through the one output pipeline
+// (src/main/session-output.ts): each chunk reaches the window once, is counted
+// once, fed to the Watchdog once and fed to its provider's run screen once,
+// as a local Claude Code tab's is. Its run screen had not been fed before.
+describe('a Claude Code tab through the session helper: each chunk reaches the window once, counted once, fed once (one output pipeline)', () => {
+  let store = ''
+  // A failed assertion must not leave the tab open for the tests after it.
+  afterEach(() => {
+    try { killPty('route-output-once') } catch { /* already ended */ }
+    forgetRemoteHelperTab('route-output-once')
+    if (store) rmSync(store, { recursive: true, force: true })
+    store = ''
+  })
+  const shownTo = (sent: Array<[string, unknown]>, id: string): string => sent.filter(([ch]) => ch === `pty:data:${id}`).map(([, d]) => String(d)).join('')
+
+  it('the window, the integrity count, the Watchdog and its run screen each get every chunk once, in order; none after a close', async () => {
+    store = mkdtempSync(join(tmpdir(), 'rh-output-'))
+    const id = 'route-output-once'
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    const { counted, fed } = reading()
+    const screen: Array<[string, string]> = []
+    registerProvider({ ...fakeProvider, runScreen: { ...CLAUDE_RUN_SCREEN, feed: (sid: string, d: string) => { screen.push([sid, d]) } } } as unknown as SessionProvider)
+    plugIn(true, MACHINE)
+    ssh.host = {
+      answer: (c) => {
+        if (c.script === 'hold') return { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
+        if (c.script === 'reads' || c.script === 'files') return { stdout: result(c.values[0], {}) }
+        return { code: 1 }
+      },
+      bridge: () => holder.connect(),
+    }
+    const sent: Array<[string, unknown]> = []
+    const tabWin = { webContents: { send: (ch: string, d: unknown) => { sent.push([ch, d]) } }, isDestroyed: () => false } as never
+    captured = null
+    spawnPty(tabWin, id, { ssh: SSH_TAB, cols: 100, rows: 30 })
+    expect(captured).toBeNull()
+    await until(() => holder.attached !== null && holder.launch !== null)
+    holder.output('first line\r\n')
+    await until(() => shownTo(sent, id).includes('first line'))
+    holder.output('second line\r\n')
+    await until(() => shownTo(sent, id).includes('second line'))
+    const chunks = sent.filter(([ch]) => ch === `pty:data:${id}`).map(([, d]) => String(d))
+    expect(chunks.join('')).toBe('first line\r\nsecond line\r\n')
+    expect(entriesOf(counted, id)).toEqual(chunks.map((c) => c.length))
+    expect(entriesOf(fed, id)).toEqual(chunks)
+    expect(entriesOf(screen, id)).toEqual(chunks)
+    killPty(id)
+    await until(() => holder.ended)
+    holder.output('after the close\r\n')
+    await new Promise((r) => setTimeout(r, 50))
+    expect(shownTo(sent, id)).not.toContain('after the close')
+    expect(entriesOf(fed, id).join('')).not.toContain('after the close')
+    expect(entriesOf(screen, id).join('')).not.toContain('after the close')
   })
 })
 
@@ -1024,16 +1091,20 @@ describe('2.1.3-beta.26 (planning #485): a plain terminal through the session he
   // through the helper.
   const shownTo = (sent: Array<[string, unknown]>, id: string): string => sent.filter(([ch]) => ch === `pty:data:${id}`).map(([, d]) => String(d)).join('')
 
-  it('what its terminal shows is counted for the Services page, as every tab\'s output is', async () => {
+  it('what its terminal shows is counted for the Services page, and fed to the Watchdog, as every tab\'s output is', async () => {
     const id = 'route-plain-count'
-    const counted: Array<[string, number]> = []
-    const { holder, sent } = await startPlain(id, SSH_TAB, { over: { onOutput: (sid, n) => { counted.push([sid, n]) } } })
+    const { counted, fed } = reading()
+    const { holder, sent } = await startPlain(id, SSH_TAB)
     holder.output('hello from the login shell\r\n')
     await until(() => shownTo(sent, id).includes('hello from the login shell'))
     const shown = shownTo(sent, id).length
     expect(shown).toBeGreaterThan(0)
     expect(counted.every(([sid]) => sid === id)).toBe(true)
     expect(counted.reduce((n, [, len]) => n + len, 0)).toBe(shown)
+    // beta.33 lane S1: fed to the Watchdog once too, as a local terminal tab's
+    // output always was (it had been counted here, never fed).
+    expect(fed.every(([sid]) => sid === id)).toBe(true)
+    expect(entriesOf(fed, id).join('')).toBe(shownTo(sent, id))
     killPty(id)
     await until(() => holder.ended)
   })

@@ -40,7 +40,8 @@ import type { HolderRecord } from '../../../src/main/session-helper/protocol'
 import { DEFAULT_PROVIDER_ID } from '../../../src/shared/providers/ids'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { IPC } from '../../../src/shared/ipc-channels'
-import { WatchdogManager, setWatchdogManagerForTest } from '../../../src/main/watchdog/watchdog-manager'
+import { WatchdogManager, getWatchdogManager, setWatchdogManagerForTest } from '../../../src/main/watchdog/watchdog-manager'
+import { setSessionOutputWatchdog } from '../../../src/main/session-output'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result } from './fake-ssh'
 
@@ -73,7 +74,6 @@ function plugIn(watchdog: RemoteHelperDeps['watchdog']): void {
     runner: ssh,
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
-    onOutput: () => {},
     log: (m) => H.logs.push(m),
     ...(watchdog ? { watchdog } : {}),
   })
@@ -143,10 +143,16 @@ beforeEach(() => {
   H.logs.length = 0
   sent.length = 0
   registerProvider(provider)
+  // What a tab is sent feeds the app's Watchdog through the one output
+  // pipeline (session-output.ts; beta.33 lane S1), by the feed the PTY manager
+  // registers as it loads; this file does not load the PTY manager, so it
+  // registers the same feed.
+  setSessionOutputWatchdog((sid, data) => { getWatchdogManager()?.feedData(sid, data) })
 })
 afterEach(() => {
   setRemoteHelperDeps(null)
   setWatchdogManagerForTest(null)
+  setSessionOutputWatchdog(null)
   fs.rmSync(store, { recursive: true, force: true })
 })
 
@@ -155,7 +161,10 @@ describe('the Watchdog of a tab through the session helper on another machine', 
     const id = 'wd-arm'
     const arms: Array<[string, unknown]> = []
     const fed: Array<[string, string]> = []
-    plugIn({ arm: (sid, tab) => { arms.push([sid, tab]) }, feed: (sid, data) => { fed.push([sid, data]) } })
+    // What the tab is sent feeds the app's Watchdog through the one output
+    // pipeline (session-output.ts; beta.33 lane S1), as every tab's output does.
+    setWatchdogManagerForTest({ feedData: (sid: string, data: string) => { fed.push([sid, data]) } } as never)
+    plugIn({ arm: (sid, tab) => { arms.push([sid, tab]) } })
     const holder = new FakeHolder(remoteSessionId(id), id, store)
     let armedAtLaunch: number | null = null
     holder.onLaunch = () => { armedAtLaunch = arms.length }
@@ -181,7 +190,7 @@ describe('the Watchdog of a tab through the session helper on another machine', 
   it('a tab closed before its holder attached is never armed', async () => {
     const id = 'wd-closed'
     const arms: string[] = []
-    plugIn({ arm: (sid) => { arms.push(sid) }, feed: () => {} })
+    plugIn({ arm: (sid) => { arms.push(sid) } })
     const holder = new FakeHolder(remoteSessionId(id), id, store)
     answering(holder)
     const pty = remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30)
@@ -210,9 +219,8 @@ describe('the Watchdog of a tab through the session helper on another machine', 
       runner: ssh,
       bundledSha256: () => SHA,
       systemPrefersDark: () => true,
-      onOutput: () => {},
       log: (m) => H.logs.push(m),
-      watchdog: { arm: (sid, tab) => { arms.push([sid, tab]) }, feed: () => {} },
+      watchdog: { arm: (sid, tab) => { arms.push([sid, tab]) } },
     })
     const holder = new FakeHolder(remoteSessionId(id), id, store)
     // Section 1.1's until-ended record on Linux; once launched, a hold for the

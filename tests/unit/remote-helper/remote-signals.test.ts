@@ -93,7 +93,6 @@ function plugIn(deps: RemoteSignalDeps | undefined): void {
     runner: ssh,
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
-    onOutput: () => {},
     log: (m) => logs.push(m),
     ...(deps ? { signals: deps } : {}),
   })

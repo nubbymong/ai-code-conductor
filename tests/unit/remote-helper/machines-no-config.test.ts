@@ -105,7 +105,7 @@ function machines(ssh: FakeSsh, store: MachineStore = memoryStore(), pw = passwo
 function plugIn(m: RemoteMachines, ssh: FakeSsh): void {
   setRemoteHelperDeps({
     platform: 'win32', settings: () => ({ remoteSessionsThroughHelper: true }), machines: m, runner: ssh, bundledSha256: () => SHA,
-    systemPrefersDark: () => true, onOutput: () => {}, log: (l) => { logs.push(l) },
+    systemPrefersDark: () => true, log: (l) => { logs.push(l) },
   })
 }
 

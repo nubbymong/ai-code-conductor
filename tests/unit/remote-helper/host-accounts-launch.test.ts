@@ -36,6 +36,7 @@ import type { HostAccountNotice } from '../../../src/shared/host-accounts'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
 import { _resetRemoteSignInDoneForTest, onRemoteSignInDone } from '../../../src/main/account-web/remote-sign-in-done'
+import { recordOutputReaders, entriesOf } from '../../helpers/session-output-readers'
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
@@ -184,7 +185,6 @@ function plugIn(machines?: RemoteMachines): void {
     runner: ssh,
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
-    onOutput: () => {},
     log: (m) => logs.push(m),
     profileSignIn: (id) => ({ email: PROFILES.find((p) => p.id === id)?.accountEmail, ...(methods[id] ? { method: methods[id] } : {}) }),
   })
@@ -1208,5 +1208,32 @@ describe('round 4 (R4-2): a sign-in tab\'s note follows the machine\'s last read
     expect(ownerOf('profile-personal')).toBe(OTHER_INSTALL)
     expect(launchOf()).toBeNull()
     forgetRemoteHelperTab(id)
+  })
+})
+
+// beta.33 lane S1: a sign-in tab through the session helper is one of the tab
+// kinds whose output goes through the one output pipeline
+// (src/main/session-output.ts): once to the window, counted once, and fed to
+// the Watchdog once, as a local sign-in tab's output always was (here it had
+// been counted, never fed; the feed is a no-op, as no sign-in tab is armed).
+// No run screen: a sign-in runs no session.
+describe('a sign-in tab\'s output: once to the window, counted once, fed once (one output pipeline)', () => {
+  let readers: ReturnType<typeof recordOutputReaders> | null = null
+  afterEach(() => { readers?.restore(); readers = null })
+
+  it('what the sign-in program prints reaches the tab once, counted once and fed once', async () => {
+    const id = 'signin-output-once'
+    readers = recordOutputReaders()
+    const pty = start(id, { profileId: 'profile-personal', remoteAccountSignIn: true })
+    await until(() => launchOf() !== null)
+    holder.output('Paste code here if prompted > ')
+    await until(() => shown(id).includes('Paste code here'))
+    const chunks = sent.filter(([ch]) => ch === `pty:data:${id}`).map(([, d]) => String(d))
+    expect(chunks.join('')).toBe('Paste code here if prompted > ')
+    expect(entriesOf(readers.counted, id)).toEqual(chunks.map((c) => c.length))
+    expect(entriesOf(readers.fed, id)).toEqual(chunks)
+    pty.kill()
+    forgetRemoteHelperTab(id)
+    await until(() => notices().some((x) => x.kind === 'sign-in-ended' && x.sessionId === id))
   })
 })
