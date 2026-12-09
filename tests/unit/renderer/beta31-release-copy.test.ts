@@ -79,7 +79,7 @@ describe('the 2.1.3-beta.31 changelog entry', () => {
 
   it('was the version package.json and its lockfile carried, and the two still agree', () => {
     // 2.1.3-beta.31 when it shipped; beta32-release-copy.test.ts pins the
-    // version from the 2.1.3-beta.32 cut.
+    // top entry, and the version as beta.31 or beta.32 until its cut.
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as { version: string }
     const lock = JSON.parse(readFileSync(resolve(ROOT, 'package-lock.json'), 'utf8')) as { version: string, packages: Record<string, { version?: string }> }
     expect(changelog.map((e) => e.version)).toContain(pkg.version)
