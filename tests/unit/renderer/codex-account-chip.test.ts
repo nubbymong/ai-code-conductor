@@ -43,6 +43,7 @@ const { useProviderAccountsStore, accountDisplayName } = await import('../../../
 const { resolveIdentityColor } = await import('../../../src/shared/identity-colors')
 const { middleTruncateEmail } = await import('../../../src/shared/account-chip-color')
 const { snapshot, work, personal, local, parked, claudeMain } = await import('./accounts-snapshot-harness')
+const { useSwitchDialogStore } = await import('../../../src/renderer/components/switch-account/SwitchAccountDialog')
 // One Codex account: the read-only chip, as a single-account Claude session
 // shows (two or more make it the Switch account pill, below).
 const only = (a: typeof work) => snapshot({ accounts: [a, claudeMain] })
@@ -183,12 +184,16 @@ describe('the session strip shows a Codex session\'s account (P3.6, row 20)', ()
     expect(chip()).toBeNull()
     expect(pill()!.textContent).toBe('Personal')
     expect((pill()!.querySelector('span span') as HTMLElement).style.backgroundColor).toBe(css('pink'))
+    // 2.1.3-beta.33 (lane V1, L8's open point 2): it opens the one Switch
+    // Account dialog for its tab (switch-account/SwitchAccountDialog.tsx,
+    // its own rows and their rules), and draws no list of its own.
+    useSwitchDialogStore.setState({ sessionId: null })
+    const buttons = container.querySelectorAll('button').length
     await act(async () => { pill()!.click() })
-    const row = (label: string) => Array.from(container.querySelectorAll('button')).filter((b) => b !== pill()).find((b) => b.textContent?.startsWith(label))!
-    // Greyed, as ToolbarPopup greys a disabled row (muted, no pick number).
-    expect(row('Parked').style.color).toBe('var(--text-muted)')
-    expect(row('Personal').style.color).toBe('var(--text-primary)')
-    expect(row(accountDisplayName(snapshot(), local)).textContent).toContain('confirm at launch')
+    expect(useSwitchDialogStore.getState().sessionId).toBe('x4d')
+    expect(container.querySelectorAll('button')).toHaveLength(buttons)
+    expect(container.textContent).not.toContain(accountDisplayName(snapshot(), local))
+    useSwitchDialogStore.setState({ sessionId: null })
     settingsState.settings = { ...settingsState.settings, statusLineEnabled: false, statusLine: { ...STATUS_LINE, showAccount: false } }
     await strip({ id: 'x4e', provider: 'codex', status: 'idle', providerAccountId: parked.id })
     expect(pill()!.textContent).toBe('Parked')
