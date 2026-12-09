@@ -19,6 +19,7 @@ import type { HelperState, MachineStatus } from '../../../shared/machines'
 import type { RemoteMachineView } from '../../../shared/remote-machines'
 import type { MachineKind } from '../../../shared/machine-kinds'
 import { lastCheckLine, machineReasonText, reasonDataText } from '../../../shared/machine-reason-words'
+import { sessionMachine } from '../../utils/hostAccounts'
 
 /** How an item stands, as its pill colours it: running, on its way, needs
  *  you, or off on purpose. */
@@ -197,9 +198,15 @@ export interface HelperCardModel {
   /** Why it needs you, in one line (D57's line, then its data). */
   reason: string | null
   /** The one action that may fix it, while it needs you: This computer's
-   *  Start (its self-test, which brings a failed helper back), a machine's
+   *  Start (its self-test, which brings a failed helper back; never for a
+   *  helper that is not installed, which no self-test mends), a machine's
    *  Reconnect (its Check, which reaches it again). */
   action: HelperAction | null
+  /** The action its menu leads with (v3 leads with the state's action for any
+   *  state that is not ok): `action` while it needs you, and while it is on
+   *  its way: This computer's Start as it starts, a machine's Reconnect as it
+   *  reconnects. Otherwise null, and the menu leads with Check now. */
+  lead: HelperAction | null
   dim: boolean
 }
 
@@ -257,6 +264,14 @@ export interface HelperCardsInput {
   helpers: HelperHealthSnapshot | null
   status: MachineStatus | null
   machines: readonly RemoteMachineView[]
+  /** When the panel first read each added machine (its device id) with tabs
+   *  open and no link to its helper (waitStarts): a tab that has never linked
+   *  counts its wait from there, not from an old Check or the app's start. */
+  waitingSince?: ReadonlyMap<string, number>
+  /** Each added machine's tabs still open in the app that have ended
+   *  (endedTabsByMachine), by its device id: a link that was given up on
+   *  leaves its tab so, and the machine reads lost while one is there. */
+  endedTabs?: ReadonlyMap<string, number>
   /** The registry's Session helper row: live (main pushes it at each change
    *  of the helper), so This computer's state follows it; the status adds
    *  the reason, the system and the version. */
@@ -280,6 +295,43 @@ function liveHelperState(row: ServiceHealth | undefined, status: MachineStatus |
 /** When an added machine last answered: its last Check's answer, else the Check's time. */
 function seenOf(v: RemoteMachineView): number {
   return typeof v.lastSeen === 'number' && v.lastSeen > 0 ? v.lastSeen : (v.lastCheck?.at ?? 0)
+}
+
+/** When the panel first read each machine with tabs open and no link to its
+ *  helper: `prev` as it stood, carried while the machine stays so, the
+ *  reading's own time (the snapshot's) where it has just become so, and gone
+ *  where a link is open or no tab is. Pure: the panel keeps the result for
+ *  its next read. */
+export function waitStarts(prev: ReadonlyMap<string, number>, snap: HelperHealthSnapshot | null, machines: readonly RemoteMachineView[]): Map<string, number> {
+  if (!snap) return new Map(prev)
+  const holders = new Map(snap.machines.map((m) => [m.id, m.holders] as const))
+  const out = new Map<string, number>()
+  for (const v of machines) {
+    if (v.inUse > 0 && (holders.get(v.did) ?? 0) === 0) out.set(v.did, prev.get(v.did) ?? snap.capturedAt)
+  }
+  return out
+}
+
+/** What endedTabsByMachine reads of a tab in the session store. */
+export interface EndedTabSession {
+  sessionType?: string
+  ptyExited?: boolean
+  neverStarted?: boolean
+  remoteDid?: string
+  sshConfig?: { host: string; port: number; username: string }
+}
+
+/** Each added machine's tabs still open in the app whose process has ended
+ *  (a link given up on ends its tab; so does a CLI that finished), by the
+ *  machine's device id. A tab that never started is not one. */
+export function endedTabsByMachine(sessions: readonly EndedTabSession[], machines: readonly RemoteMachineView[]): Map<string, number> {
+  const out = new Map<string, number>()
+  for (const s of sessions) {
+    if (s.sessionType !== 'ssh' || s.ptyExited !== true || s.neverStarted === true) continue
+    const m = sessionMachine(s, machines)
+    if (m) out.set(m.did, (out.get(m.did) ?? 0) + 1)
+  }
+  return out
 }
 
 /** This computer first, then each added machine in the Machines page's order. */
@@ -327,26 +379,40 @@ export function helperCards(input: HelperCardsInput): HelperCardModel[] {
     running: !!local && local.holders > 0,
     reachable: true,
     reason: localReason,
-    action: localState.tone === 'needs' ? 'start' : null,
+    // Start is the self-test, which brings a failed helper back; with no
+    // helper program installed it can only end "Not started".
+    action: live === 'failed' ? 'start' : null,
+    lead: live === 'failed' || live === 'starting' ? 'start' : null,
     dim: false,
   }]
 
   for (const v of input.machines) {
     const m = byId.get(v.did)
     const holders = m?.holders ?? 0
+    // When it was last known to answer: its last link, or its last Check's
+    // answer. The app's own start is no sighting of it, so never this.
+    const seen = Math.max(m?.linkedAt ?? 0, seenOf(v))
+    const noLink = snap !== null && v.reachable && v.checked && holders === 0
     // Its tabs go through its helper and the app holds no link to any of its
-    // holders now (read once the reports are): reconnecting for a while
-    // after the last link (or the last answer, or the reading's start), then
-    // unreachable.
-    const lost = snap !== null && v.reachable && v.checked && v.inUse > 0 && holders === 0
-    const last = lost ? Math.max(m?.linkedAt ?? 0, seenOf(v), snap?.since ?? 0) : seenOf(v)
+    // holders now (read once the reports are): reconnecting for a while after
+    // the latest of its last sighting, the reading's start and when the panel
+    // first read the tabs with no link, then unreachable.
+    const waiting = noLink && v.inUse > 0
+    // A tab gave up its link there (main's note; none has opened since) and
+    // no Check has answered after it, and that tab is still open here,
+    // ended: unreachable until a link opens, a Check answers or the tab is
+    // closed. A tab that is starting again (inUse) is the wait above.
+    const gaveUp = noLink && !waiting && typeof m?.lostAt === 'number' && seenOf(v) <= m.lostAt && (input.endedTabs?.get(v.did) ?? 0) > 0
+    const lost = waiting || gaveUp
+    const waitFrom = Math.max(seen, snap?.since ?? 0, input.waitingSince?.get(v.did) ?? 0)
     const state: ItemState = !v.reachable ? { tone: 'needs', word: 'unreachable' }
       : !v.checked ? { tone: 'needs', word: 'needs check' }
-      : lost ? (at - last < HELPER_HEALTH_RECONNECT_MS ? { tone: 'busy', word: 'reconnecting' } : { tone: 'needs', word: 'unreachable' })
+      : waiting ? (at - waitFrom < HELPER_HEALTH_RECONNECT_MS ? { tone: 'busy', word: 'reconnecting' } : { tone: 'needs', word: 'unreachable' })
+      : gaveUp ? { tone: 'needs', word: 'unreachable' }
       : { tone: 'ok', word: 'healthy' }
     const reason = state.tone === 'needs'
       ? joinReason([
-        last > 0 ? lastCheckLine(clockText(last)) : null,
+        seen > 0 ? lastCheckLine(clockText(seen)) : null,
         // A lost link has no Check reason: the last Check passed.
         !lost && v.lastCheckCode ? machineReasonText(v.lastCheckCode) : null,
         !lost && v.lastCheckData !== undefined ? reasonDataText(v.lastCheckData) : null,
@@ -367,6 +433,7 @@ export function helperCards(input: HelperCardsInput): HelperCardModel[] {
       reachable: v.reachable,
       reason,
       action: state.tone === 'needs' ? 'reconnect' : null,
+      lead: state.tone === 'needs' || state.word === 'reconnecting' ? 'reconnect' : null,
       dim: state.word === 'unreachable',
     })
   }

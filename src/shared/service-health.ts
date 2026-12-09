@@ -277,6 +277,13 @@ export interface HelperHealthMachine {
    *  computer's clock, ms); null when it has had none this run. With
    *  `holders` 0, the machine's links have all gone since then. */
   linkedAt: number | null
+  /** When a tab of this machine gave up its link to its holder, every try
+   *  made (remote-helper/session.ts RemoteDriver.connect: the link stayed
+   *  down, not a holder that was gone), if no link to the machine has opened
+   *  since; null otherwise. With `holders` 0 and that tab still open, ended,
+   *  the machine reads unreachable until a link opens again or a Check
+   *  answers after it. */
+  lostAt: number | null
 }
 
 export interface HelperHealthEvent {

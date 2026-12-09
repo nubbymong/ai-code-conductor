@@ -18,7 +18,13 @@
  *  - the overlay reads the helpers' reports when it opens and every 10 s
  *    while it is open, and no more once it closes;
  *  - the no-sentence check (planning #565) on the whole overlay, both views;
- *  - the model's own rules (servicesModel.ts).
+ *  - the model's own rules (servicesModel.ts);
+ *  - review round 2: a machine whose tab gave up its link stays unreachable
+ *    until a link opens, a Check answers or the tab is closed; a tab that has
+ *    not linked yet reads reconnecting from when the overlay first read it,
+ *    and the last-seen line is never the app's start; no Start for a helper
+ *    that is not installed; the menu leads with the action while it is on
+ *    its way.
  */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import React from 'react'
@@ -33,8 +39,9 @@ import type { RemoteMachineView } from '../../../src/shared/remote-machines'
 import { lastCheckLine, machineReasonText } from '../../../src/shared/machine-reason-words'
 import { sentencesIn } from './no-sentence-harness'
 import {
-  SERVICES_MACHINES_EVERY_READS, SPARK_W, clockText, cpuText, dateText, logLines, machineName, memText, spanText, sparkPaths,
+  SERVICES_MACHINES_EVERY_READS, SPARK_W, clockText, cpuText, dateText, endedTabsByMachine, logLines, machineName, memText, spanText, sparkPaths, waitStarts,
 } from '../../../src/renderer/components/services/servicesModel'
+import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -45,7 +52,7 @@ const ramp = (n: number, f: (i: number) => number | null) => Array.from({ length
 function machine(over: Partial<HelperHealthMachine> & { id: string }): HelperHealthMachine {
   return {
     holders: 0, answered: 0, older: 0, held: 0, cpu: null, mem: null, up: null, started: null, errors: 0, version: null, readAt: null,
-    history: { cpu: [], mem: [] }, linkedAt: over.holders ? NOW : null,
+    history: { cpu: [], mem: [] }, linkedAt: over.holders ? NOW : null, lostAt: null,
     ...over,
   }
 }
@@ -189,6 +196,7 @@ afterEach(async () => {
   container = null
   vi.useRealTimers()
   vi.clearAllMocks()
+  useSessionStore.setState({ sessions: [] })
 })
 
 describe('Simple, the default: This computer and each added machine, one card each', () => {
@@ -484,18 +492,20 @@ describe('review round 1: the states follow the live reads', () => {
     expect(text(card(c, 'this-computer').querySelector('.svc-st'))).toBe('not installed')
   })
 
-  it('a machine whose tabs have no link to its helper: reconnecting, then unreachable with when it was last linked and Reconnect; never reachable', async () => {
+  it('a machine whose tabs have no link to its helper: reconnecting from when it was first read so, then unreachable with when it was last linked and Reconnect; never reachable', async () => {
+    vi.useFakeTimers()
     const recent = NOW - 30_000
     const long = NOW - HELPER_HEALTH_RECONNECT_MS - 60_000
+    const snap: HelperHealthSnapshot = {
+      ...helpersSnap(),
+      machines: [
+        machine({ id: 'this-computer' }),
+        machine({ id: 'dev-a', holders: 0, linkedAt: recent }),
+        machine({ id: 'dev-b', holders: 0, linkedAt: long }),
+      ],
+    }
     const api = mockApi({
-      helpers: {
-        ...helpersSnap(),
-        machines: [
-          machine({ id: 'this-computer' }),
-          machine({ id: 'dev-a', holders: 0, linkedAt: recent }),
-          machine({ id: 'dev-b', holders: 0, linkedAt: long }),
-        ],
-      },
+      helpers: snap,
       machines: [
         view({ did: 'dev-a', hostName: 'box-a', inUse: 2, lastSeen: NOW - 3_600_000 }),
         view({ did: 'dev-b', hostName: 'box-b', inUse: 1, lastSeen: NOW - 3_600_000 }),
@@ -503,9 +513,18 @@ describe('review round 1: the states follow the live reads', () => {
       ],
     })
     const c = await render()
+    // Read now for the first time: both are on their way, whatever their last link was.
+    for (const did of ['dev-a', 'dev-b']) {
+      const x = card(c, did)
+      expect([text(x.querySelector('.svc-st')), x.getAttribute('data-tone')]).toEqual(['reconnecting', 'busy'])
+    }
+    expect(parts(card(c, 'dev-a').querySelector('[data-stats]'))).toEqual(['2 sessions'])
+    // Past the wait, with no link: unreachable, since when each was last linked, never reachable.
+    api.helpers.mockResolvedValue({ ...snap, capturedAt: NOW + HELPER_HEALTH_RECONNECT_MS })
+    await act(async () => { await vi.advanceTimersByTimeAsync(HELPER_HEALTH_READ_EVERY_MS) })
     const a = card(c, 'dev-a')
-    expect([text(a.querySelector('.svc-st')), a.getAttribute('data-tone')]).toEqual(['reconnecting', 'busy'])
-    expect(parts(a.querySelector('[data-stats]'))).toEqual(['2 sessions'])
+    expect([text(a.querySelector('.svc-st')), a.getAttribute('data-tone')]).toEqual(['unreachable', 'needs'])
+    expect(text(a.querySelector('[data-reason]'))).toBe(lastCheckLine(clockText(recent)))
     const b = card(c, 'dev-b')
     expect([text(b.querySelector('.svc-st')), b.getAttribute('data-tone')]).toEqual(['unreachable', 'needs'])
     expect(text(b.querySelector('[data-reason]'))).toBe(lastCheckLine(clockText(long)))
@@ -517,14 +536,124 @@ describe('review round 1: the states follow the live reads', () => {
     const idle = card(c, 'dev-c')
     expect([text(idle.querySelector('.svc-st')), parts(idle.querySelector('[data-stats]'))]).toEqual(['healthy', ['0 sessions', 'reachable']])
   })
+})
 
-  it('tabs that have had no link since main began reading count their wait from then', async () => {
-    mockApi({
-      helpers: { ...helpersSnap(), since: NOW - 10_000, machines: [machine({ id: 'this-computer' })] },
-      machines: [view({ did: 'dev-a', hostName: 'box-a', inUse: 1, lastSeen: NOW - 86_400_000 })],
+describe('review round 2: a tab that has not linked yet', () => {
+  beforeEach(() => { vi.useFakeTimers() })
+
+  it('a tab started on a machine with no link in hours reads reconnecting from when the overlay first read it, never unreachable at once; its last-seen line is its last answer, never the app\'s start', async () => {
+    const since = NOW - 3 * 3_600_000
+    const lastSeen = NOW - 86_400_000
+    const idle = { ...helpersSnap(), since, machines: [machine({ id: 'this-computer' })] }
+    const api = mockApi({ helpers: idle, machines: [view({ did: 'dev-a', hostName: 'box-a', inUse: 0, lastSeen })] })
+    const c = await render()
+    expect(text(card(c, 'dev-a').querySelector('.svc-st'))).toBe('healthy')
+    // The user starts a tab there: the machines' list shows it at the third read, with no link to its helper yet.
+    const later = NOW + SERVICES_MACHINES_EVERY_READS * HELPER_HEALTH_READ_EVERY_MS
+    api.helpers.mockResolvedValue({ ...idle, capturedAt: later })
+    api.remoteState.mockResolvedValue({ machines: [view({ did: 'dev-a', hostName: 'box-a', inUse: 1, lastSeen })] })
+    await act(async () => { await vi.advanceTimersByTimeAsync(SERVICES_MACHINES_EVERY_READS * HELPER_HEALTH_READ_EVERY_MS) })
+    const a = card(c, 'dev-a')
+    expect([text(a.querySelector('.svc-st')), a.getAttribute('data-tone')]).toEqual(['reconnecting', 'busy'])
+    // Two minutes on, still no link: unreachable, last seen when it last answered.
+    api.helpers.mockResolvedValue({ ...idle, capturedAt: later + HELPER_HEALTH_RECONNECT_MS })
+    await act(async () => { await vi.advanceTimersByTimeAsync(HELPER_HEALTH_READ_EVERY_MS) })
+    const b = card(c, 'dev-a')
+    expect([text(b.querySelector('.svc-st')), b.getAttribute('data-tone')]).toEqual(['unreachable', 'needs'])
+    expect(text(b.querySelector('[data-reason]'))).toBe(lastCheckLine(clockText(lastSeen)))
+    expect(clockText(since)).not.toBe(clockText(lastSeen))
+    // A link opens: it is healthy again, and its wait is forgotten.
+    api.helpers.mockResolvedValue({ ...idle, capturedAt: later + HELPER_HEALTH_RECONNECT_MS + 10_000, machines: [machine({ id: 'this-computer' }), machine({ id: 'dev-a', holders: 1, answered: 1, held: 1, readAt: later })] })
+    await act(async () => { await vi.advanceTimersByTimeAsync(HELPER_HEALTH_READ_EVERY_MS) })
+    expect(text(card(c, 'dev-a').querySelector('.svc-st'))).toBe('healthy')
+  })
+})
+
+describe('review round 2: a machine whose tab gave up its link', () => {
+  /** A tab on box-a as the session store keeps it, its process ended. */
+  const endedTab = (id: string, over: Record<string, unknown> = {}) => ({ id, sessionType: 'ssh', ptyExited: true, sshConfig: { host: 'box-a', port: 22, username: 'dev', remotePath: '~' }, ...over }) as any
+  const box = (over: Partial<RemoteMachineView> = {}) => view({ did: 'dev-a', hostName: 'box-a', target: 'dev@box-a:22', lastSeen: NOW - 400_000, ...over })
+  const GAVE_UP = NOW - 100_000
+  const LINKED = NOW - 300_000
+  const down = (over: Partial<HelperHealthMachine> = {}) => machine({ id: 'dev-a', holders: 0, linkedAt: LINKED, lostAt: GAVE_UP, ...over })
+
+  /** The card of dev-a for one state of the reads and of the store, drawn and taken away. */
+  async function drawn(m: HelperHealthMachine, v: RemoteMachineView, sessions: unknown[]): Promise<{ word: string; tone: string | null; stats: string[]; reason: string; action: string }> {
+    useSessionStore.setState({ sessions: sessions as any })
+    mockApi({ helpers: { ...helpersSnap(), machines: [machine({ id: 'this-computer' }), m] }, machines: [v] })
+    const c = await render()
+    const x = card(c, 'dev-a')
+    const got = { word: text(x.querySelector('.svc-st')), tone: x.getAttribute('data-tone'), stats: parts(x.querySelector('[data-stats]')), reason: text(x.querySelector('[data-reason]')), action: text(x.querySelector('.svc-why .svc-act')) }
+    await act(async () => { root!.unmount() })
+    container!.remove()
+    root = null
+    return got
+  }
+
+  it('its tab ended, no link since: unreachable with when it was last linked and Reconnect, never healthy or reachable', async () => {
+    const got = await drawn(down(), box({ inUse: 0 }), [endedTab('t1')])
+    expect([got.word, got.tone]).toEqual(['unreachable', 'needs'])
+    expect(got.reason).toBe(lastCheckLine(clockText(LINKED)))
+    expect(got.stats).toEqual(['0 sessions'])
+    expect(got.action).toBe('Reconnect')
+  })
+
+  it('and it stays so until a link opens, a Check answers after the loss, or its tab is closed', async () => {
+    // Its tab is closed: nothing wants a link there.
+    expect((await drawn(down(), box(), [])).word).toBe('healthy')
+    // Another machine's tab, or a tab that never started, is not its tab.
+    expect((await drawn(down(), box(), [endedTab('t1', { sshConfig: { host: 'elsewhere', port: 22, username: 'dev', remotePath: '~' } }), endedTab('t2', { neverStarted: true })])).word).toBe('healthy')
+    // A tab that ended with its link not given up on (its CLI finished): the machine is as its Check said.
+    expect(await drawn(down({ lostAt: null }), box(), [endedTab('t1')])).toMatchObject({ word: 'healthy', stats: ['0 sessions', 'reachable'] })
+    // A Check answered after the loss.
+    expect((await drawn(down(), box({ lastSeen: GAVE_UP + 1_000 }), [endedTab('t1')])).word).toBe('healthy')
+    // A link is open to one of its holders.
+    expect((await drawn(down({ holders: 1, answered: 1, held: 1 }), box(), [endedTab('t1')])).word).toBe('healthy')
+    // Its tab started again (the Reconnect on its notice): on its way, not lost.
+    expect((await drawn(down(), box({ inUse: 1 }), [endedTab('t1')])).word).toBe('reconnecting')
+  })
+
+  it('a machine no pass saw linked is still known to have lost its link, by its given-up time alone', async () => {
+    const got = await drawn(machine({ id: 'dev-a', holders: 0, linkedAt: null, lostAt: GAVE_UP }), box(), [endedTab('t1')])
+    expect([got.word, got.reason]).toEqual(['unreachable', lastCheckLine(clockText(NOW - 400_000))])
+  })
+})
+
+describe('review round 2: the actions as v3 draws them', () => {
+  it('a helper that is not installed has no Start: its self-test cannot mend it', async () => {
+    mockApi({ status: status('not-installed'), diag: diagWith('not-installed') })
+    const c = await render(true, { onOpenMachine: () => {} })
+    const local = card(c, 'this-computer')
+    expect(text(local.querySelector('.svc-st'))).toBe('not installed')
+    expect(local.querySelector('.svc-why .svc-act')).toBeNull()
+    await click(local.querySelector('.svc-dots'))
+    expect((Array.from(c.querySelectorAll('[role="menuitem"]')) as HTMLElement[]).map((b) => b.textContent)).toEqual(['Check now', 'Open machine', 'Show log', 'Copy report'])
+  })
+
+  it('while it is on its way the menu leads with the state\'s action: Start as This computer starts, Reconnect as a machine reconnects', async () => {
+    const api = mockApi({
+      status: status('starting'),
+      diag: diagWith('starting'),
+      helpers: { ...helpersSnap(), machines: [machine({ id: 'this-computer' }), machine({ id: 'dev-a', holders: 0, linkedAt: NOW - 30_000 })] },
+      machines: [view({ did: 'dev-a', hostName: 'box-a', inUse: 1 })],
     })
     const c = await render()
+    expect(text(card(c, 'this-computer').querySelector('.svc-st'))).toBe('starting')
     expect(text(card(c, 'dev-a').querySelector('.svc-st'))).toBe('reconnecting')
+    // On its way there is no button on the card: the state is the word.
+    expect(c.querySelector('.svc-card .svc-act')).toBeNull()
+    await click(card(c, 'this-computer').querySelector('.svc-dots'))
+    let items = Array.from(c.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
+    expect(items.map((b) => b.textContent)).toEqual(['Start', 'Show log', 'Copy report'])
+    await click(items[0])
+    expect(api.selfTest).toHaveBeenCalledOnce()
+    expect(text(c.querySelector('[data-testid="services-note"]'))).toBe('Started')
+    await click(card(c, 'dev-a').querySelector('.svc-dots'))
+    items = Array.from(c.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
+    expect(items.map((b) => b.textContent)).toEqual(['Reconnect', 'Show log', 'Copy report'])
+    await click(items[0])
+    expect(api.check).toHaveBeenCalledWith('dev-a')
+    expect(text(c.querySelector('[data-testid="services-note"]'))).toBe('Reconnected')
   })
 })
 
@@ -620,6 +749,31 @@ describe('the model (servicesModel.ts)', () => {
     expect(sparkPaths([null, null])).toEqual({ line: '', area: '' })
     expect(sparkPaths([5]).line).toBe(`M${SPARK_W} 2`)
     expect(sparkPaths([0, 0]).line).toBe('M115.9 15L120 15')
+  })
+
+  it('waitStarts: a machine\'s wait is from the first read with tabs open and no link, kept while it stays so, forgotten once a link opens or no tab is open', () => {
+    const snap = (at: number, holders: Record<string, number>): HelperHealthSnapshot => ({ ...helpersSnap(), capturedAt: at, machines: Object.entries(holders).map(([id, h]) => machine({ id, holders: h })) })
+    const tabs = (a: number, b: number) => [view({ did: 'dev-a', inUse: a }), view({ did: 'dev-b', inUse: b })]
+    const first = waitStarts(new Map(), snap(100, { 'dev-a': 0, 'dev-b': 1 }), tabs(1, 1))
+    expect([...first]).toEqual([['dev-a', 100]])
+    // Still so a read later: its time is kept, not the read's.
+    const second = waitStarts(first, snap(200, { 'dev-a': 0, 'dev-b': 0 }), tabs(2, 1))
+    expect([...second].sort()).toEqual([['dev-a', 100], ['dev-b', 200]])
+    // A link opens for one, the other's tabs are closed: both forgotten; and so again later it is a new wait.
+    expect(waitStarts(second, snap(300, { 'dev-a': 1, 'dev-b': 0 }), tabs(1, 0)).size).toBe(0)
+    expect([...waitStarts(new Map(), snap(400, { 'dev-a': 0 }), tabs(1, 0))]).toEqual([['dev-a', 400]])
+    // Nothing read yet: what was kept is kept.
+    expect([...waitStarts(second, null, tabs(1, 1))].sort()).toEqual([['dev-a', 100], ['dev-b', 200]])
+  })
+
+  it('endedTabsByMachine: ssh tabs whose process ended, by the machine they are on (its kept session\'s, else its target); never a tab that never started or runs', () => {
+    const on = (host: string, over: Record<string, unknown> = {}) => ({ sessionType: 'ssh', ptyExited: true, sshConfig: { host, port: 22, username: 'dev' }, ...over })
+    const machines = [view({ did: 'dev-a', target: 'dev@box-a:22' }), view({ did: 'dev-b', target: 'dev@box-b:22' })]
+    const got = endedTabsByMachine([
+      on('box-a'), on('box-a'), on('box-b', { remoteDid: 'dev-a' }), on('box-b', { ptyExited: false }), on('box-a', { neverStarted: true }),
+      on('box-a', { sessionType: 'local' }), on('nowhere'), { sessionType: 'ssh', ptyExited: true },
+    ] as any, machines)
+    expect([...got].sort()).toEqual([['dev-a', 3]])
   })
 
   it('the log: newest first; a helper event names its machine by its card, one with no card is left out', () => {

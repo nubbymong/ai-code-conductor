@@ -11,10 +11,13 @@
 //  - a holder before 0.3.0 is never asked and reads as no report, as a
 //    silent one does, never as an error;
 //  - a machine's figures are its holders' added up; the window gets typed
-//    figures only, no text from any machine.
+//    figures only, no text from any machine;
+//  - review round 2: a holder whose link drops and comes back keeps its last
+//    report (its age tells how old); a machine a tab gave up its link to
+//    carries when, until a link opens again.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import {
-  HELPER_HEALTH_GONE_KEEP_MS, HELPER_HEALTH_GONE_MAX, HelperHealthCollector, addHistories, readHealthReport, versionOf, type HolderLink,
+  HELPER_HEALTH_GONE_KEEP_MS, HELPER_HEALTH_GONE_MAX, HELPER_HEALTH_MACHINES_MAX, HelperHealthCollector, addHistories, readHealthReport, versionOf, type HolderLink,
 } from '../../../src/main/helper-health'
 import {
   HELPER_STATUS_CPU_MAX, HELPER_STATUS_FIELDS, HELPER_STATUS_HISTORY_MAX, HELPER_STATUS_NUMBER_MAX, HELPER_STATUS_REPORT_MAX_BYTES,
@@ -299,7 +302,7 @@ describe('no report, never an error', () => {
 
   it('this computer is always there, with no holders when none runs', async () => {
     const s = await collector([]).read(true)
-    expect(s.machines).toEqual([expect.objectContaining({ id: HELPER_HEALTH_THIS_COMPUTER, holders: 0, answered: 0, older: 0, held: 0, cpu: null, mem: null, up: null, started: null, errors: 0, version: null, readAt: null, history: { cpu: [], mem: [] }, linkedAt: null })])
+    expect(s.machines).toEqual([expect.objectContaining({ id: HELPER_HEALTH_THIS_COMPUTER, holders: 0, answered: 0, older: 0, held: 0, cpu: null, mem: null, up: null, started: null, errors: 0, version: null, readAt: null, history: { cpu: [], mem: [] }, linkedAt: null, lostAt: null })])
   })
 })
 
@@ -315,7 +318,7 @@ describe('a machine is its holders added up', () => {
     expect(s.machines.map((m) => m.id)).toEqual([HELPER_HEALTH_THIS_COMPUTER, 'dev-a', 'dev-b'])
     expect(machine(s, HELPER_HEALTH_THIS_COMPUTER)).toEqual({
       id: HELPER_HEALTH_THIS_COMPUTER, holders: 2, answered: 2, older: 0, held: 2, cpu: 10, mem: 4000, up: 900, started: 200, errors: 2,
-      version: [0, 3, 0], readAt: now, history: { cpu: [1, 2, 8], mem: [10, 20, 70] }, linkedAt: now,
+      version: [0, 3, 0], readAt: now, history: { cpu: [1, 2, 8], mem: [10, 20, 70] }, linkedAt: now, lostAt: null,
     })
     expect(machine(s, 'dev-b')).toMatchObject({ holders: 1, answered: 1, held: 0, version: [0, 3, 1], up: 7, started: 300 })
     expect(machine(s, 'dev-a')).toMatchObject({ holders: 1, answered: 0, older: 1 })
@@ -372,7 +375,7 @@ describe('the window gets typed figures only', () => {
     walk(s)
     expect(new Set(strings)).toEqual(new Set([HELPER_HEALTH_THIS_COMPUTER, 'dev-a', 'first-report']))
     expect(machine(s, HELPER_HEALTH_THIS_COMPUTER)).toMatchObject({ answered: 1, version: null })
-    expect(Object.keys(machine(s, 'dev-a')).sort()).toEqual(['answered', 'cpu', 'errors', 'held', 'history', 'holders', 'id', 'linkedAt', 'mem', 'older', 'readAt', 'started', 'up', 'version'])
+    expect(Object.keys(machine(s, 'dev-a')).sort()).toEqual(['answered', 'cpu', 'errors', 'held', 'history', 'holders', 'id', 'linkedAt', 'lostAt', 'mem', 'older', 'readAt', 'started', 'up', 'version'])
     expect(Object.keys(s).sort()).toEqual(['capturedAt', 'events', 'machines', 'since'])
   })
 })
@@ -412,6 +415,32 @@ describe('a holder whose connection drops and comes back is the same holder (rev
     again.answer = ok(report({ errors: 5 }))
     await pass(HELPER_HEALTH_OPEN_EVERY_MS)
     expect(machine(await c.read(true), 'dev-a').errors).toBe(1)
+  })
+
+  it('its machine keeps its last report while it waits to be asked again: answered stays, the age says how old, no report is not shown and no event is written (review round 2)', async () => {
+    const first = link('dev-a', 'h1', 7, { answer: ok(report({ errors: 4, held: 1, cpu: 12 })) })
+    const links = [first]
+    const log: string[] = []
+    const c = collector(links, log)
+    const t0 = now
+    expect(machine(await c.read(true), 'dev-a')).toMatchObject({ holders: 1, answered: 1, cpu: 12, readAt: t0 })
+    // The connection drops and a new one opens within the cadence: the holder is the same.
+    first.closed = true
+    await pass(2_000)
+    expect(machine(await c.read(true), 'dev-a')).toMatchObject({ holders: 0, answered: 0 })
+    const again = link('dev-a', 'h1', 7, { answer: ok(report({ errors: 4, held: 1, cpu: 99 })) })
+    links.push(again)
+    await pass(2_000)
+    const s = await c.read(true)
+    expect(again.asks).toBe(0)
+    // Its report as read before the drop, read at its own time; no error is counted again.
+    expect(machine(s, 'dev-a')).toMatchObject({ holders: 1, answered: 1, held: 1, cpu: 12, readAt: t0, errors: 0 })
+    expect(s.events.map((e) => [e.machine, e.kind])).toEqual([['dev-a', 'first-report']])
+    expect(log.filter((l) => l.includes('no report'))).toEqual([])
+    // Due again: asked on the new connection, and its figures are the new ones.
+    await pass(HELPER_HEALTH_OPEN_EVERY_MS)
+    expect(machine(await c.read(true), 'dev-a')).toMatchObject({ holders: 1, answered: 1, cpu: 99, readAt: now })
+    expect(again.asks).toBe(1)
   })
 
   it('it is not asked again sooner than its cadence on its new connection', async () => {
@@ -477,6 +506,52 @@ describe('a machine whose links have all gone (review round 1)', () => {
     expect(s.since).toBe(t0)
     // No event for a machine with no holder: its tabs closed, or their links dropped.
     expect(s.events.map((e) => e.kind)).toEqual(['first-report'])
+  })
+})
+
+describe('a machine a tab gave up its link to (review round 2)', () => {
+  const T = 1_000_000
+
+  it('carries when, until a link to it opens again; a machine no pass saw linked is listed by it alone', async () => {
+    const l = link('dev-a', 'h1', 1)
+    const links = [l]
+    const gave = new Map<string, number>()
+    const c = new HelperHealthCollector({ links: () => links.filter((x) => !x.closed), now: () => now, givenUp: () => gave })
+    expect(machine(await c.read(true), 'dev-a')).toMatchObject({ holders: 1, linkedAt: T, lostAt: null })
+    // Its link drops, and a tab gives up on it a minute and a half later.
+    l.closed = true
+    await pass(95_000)
+    gave.set('dev-a', now)
+    gave.set('dev-never-seen', now)
+    const s = await c.read(true)
+    expect(machine(s, 'dev-a')).toMatchObject({ holders: 0, linkedAt: T, lostAt: T + 95_000 })
+    expect(machine(s, 'dev-never-seen')).toMatchObject({ holders: 0, linkedAt: null, lostAt: T + 95_000 })
+    expect(machine(s, HELPER_HEALTH_THIS_COMPUTER).lostAt).toBeNull()
+    // A link opens again: not lost any more, and a later give-up counts again.
+    await pass(1_000)
+    links.push(link('dev-a', 'h2', 2))
+    expect(machine(await c.read(true), 'dev-a')).toMatchObject({ holders: 1, linkedAt: now, lostAt: null })
+    links[1].closed = true
+    await pass(95_000)
+    gave.set('dev-a', now)
+    expect(machine(await c.read(true), 'dev-a')).toMatchObject({ holders: 0, lostAt: now })
+  })
+
+  it('is read from the one place tabs write it, bounded: the oldest machine goes past the most kept', async () => {
+    // A fresh copy of the module: what a tab notes is kept for the run, so no other test sees it.
+    vi.resetModules()
+    const fresh = await import('../../../src/main/helper-health')
+    const plain = new fresh.HelperHealthCollector({ links: () => [], now: () => now })
+    expect(plain.snapshot().machines.map((m) => m.id)).toEqual([HELPER_HEALTH_THIS_COMPUTER])
+    fresh.noteLinkGivenUp('bounded-0', 1)
+    for (let i = 1; i <= HELPER_HEALTH_MACHINES_MAX + 3; i++) fresh.noteLinkGivenUp(`bounded-${i}`, i + 1)
+    expect(fresh.linksGivenUp().size).toBeLessThanOrEqual(HELPER_HEALTH_MACHINES_MAX)
+    expect(fresh.linksGivenUp().has('bounded-0')).toBe(false)
+    expect(fresh.linksGivenUp().get(`bounded-${HELPER_HEALTH_MACHINES_MAX + 3}`)).toBe(HELPER_HEALTH_MACHINES_MAX + 4)
+    expect(machine(plain.snapshot(), `bounded-${HELPER_HEALTH_MACHINES_MAX + 3}`)).toMatchObject({ holders: 0, linkedAt: null, lostAt: HELPER_HEALTH_MACHINES_MAX + 4 })
+    // The one a tab notes again is the newest.
+    fresh.noteLinkGivenUp('bounded-4', 9_999_999)
+    expect(machine(plain.snapshot(), 'bounded-4').lostAt).toBe(9_999_999)
   })
 })
 

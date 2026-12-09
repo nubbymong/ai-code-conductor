@@ -6,7 +6,7 @@ import type { DiagnosticsSnapshot, HelperHealthSnapshot } from '../../shared/ser
 import type { MachineStatus } from '../../shared/machines'
 import type { RemoteMachineView } from '../../shared/remote-machines'
 import { SERVICES_CSS } from './services/servicesCss'
-import { HELPER_ACTION, SERVICES_MACHINES_EVERY_READS, helperCards, helperKey, logLines, restartOf, serviceKey, type HelperCardModel } from './services/servicesModel'
+import { HELPER_ACTION, SERVICES_MACHINES_EVERY_READS, endedTabsByMachine, helperCards, helperKey, logLines, restartOf, serviceKey, waitStarts, type HelperCardModel } from './services/servicesModel'
 import { AdvancedColumn, DotsButton, HelperCard, ItemMenu, ServiceRow, type MenuItemSpec } from './services/ServicesParts'
 
 // The Services overlay, under the title bar's Conductor pill.
@@ -63,6 +63,9 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const alive = useRef(true)
   const noteTimer = useRef<number | null>(null)
   const sessions = useSessionStore((s) => s.sessions)
+  // When this panel first read each machine with tabs open and no link to its
+  // helper (waitStarts): the wait for a first link counts from there.
+  const waits = useRef<ReadonlyMap<string, number>>(new Map())
 
   useEffect(() => {
     alive.current = true
@@ -166,13 +169,19 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   }
 
   const services = useMemo(() => (snap?.services ?? []).filter((s) => s.id !== SERVICE_ID.helper), [snap])
-  const cards = useMemo(() => helperCards({
-    helpers,
-    status,
-    machines,
-    helperRow: snap?.services.find((s) => s.id === SERVICE_ID.helper),
-    platform: window.electronPlatform,
-  }), [helpers, status, machines, snap])
+  const cards = useMemo(() => {
+    // The same reads give the same result (a read already noted keeps its time), so a second pass of this is harmless.
+    waits.current = waitStarts(waits.current, helpers, machines)
+    return helperCards({
+      helpers,
+      status,
+      machines,
+      helperRow: snap?.services.find((s) => s.id === SERVICE_ID.helper),
+      platform: window.electronPlatform,
+      waitingSince: waits.current,
+      endedTabs: endedTabsByMachine(sessions, machines),
+    })
+  }, [helpers, status, machines, snap, sessions])
   const names = useMemo(() => new Map(cards.map((c) => [c.key, c.name] as const)), [cards])
   const lines = useMemo(() => logLines(snap?.log ?? [], helpers?.events ?? [], names), [snap, helpers, names])
   const sessionName = useCallback((id: string) => {
@@ -199,7 +208,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     const key = c.key
     setChecking((s) => new Set(s).add(key))
     const api = window.electronAPI
-    const words = asAction && c.action ? HELPER_ACTION[c.action] : { done: c.remote ? 'Reachable' : 'Healthy', failed: 'Check failed' }
+    const words = asAction && c.lead ? HELPER_ACTION[c.lead] : { done: c.remote ? 'Reachable' : 'Healthy', failed: 'Check failed' }
     const done = (ok: boolean) => {
       if (!alive.current) return
       setChecking((s) => { const n = new Set(s); n.delete(key); return n })
@@ -310,9 +319,9 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
             <div className="svc-cards">
               {cards.map((c) => {
                 const key = helperKey(c.key)
-                // v3: the state's action while it needs you, else Check now; then Open machine, Show log, Copy report.
+                // v3: the state's action while it is not ok (needs you, or on its way), else Check now; then Open machine, Show log, Copy report.
                 const items: MenuItemSpec[] = [
-                  c.action ? { label: HELPER_ACTION[c.action].label, run: () => check(c, true) } : { label: 'Check now', run: () => check(c, false) },
+                  c.lead ? { label: HELPER_ACTION[c.lead].label, run: () => check(c, true) } : { label: 'Check now', run: () => check(c, false) },
                   ...(onOpenMachine ? [{ label: 'Open machine', run: () => { onClose(); onOpenMachine(c.remote ? c.key : null) } }] : []),
                   { label: 'Show log', run: () => showLog(key) },
                   { label: 'Copy report', run: () => { void copy({ name: c.name, state: c.state.word, sessions: c.sessions, report: c.report, unreported: c.unreported }) } },

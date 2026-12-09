@@ -9,7 +9,9 @@
  * on a new link); a holder a crash left for the tab's session is ended
  * before a new one starts; the app's own image request is typed as it is
  * (2.1.3-beta.18 section 3.2: such a tab has the image fetch tool); a launch
- * the holder refuses names the folder and the holder's words in the tab.
+ * the holder refuses names the folder and the holder's words in the tab; a
+ * link that stays down past every try is noted for the Services overlay
+ * (planning #552), a holder that is gone or a tab that is closing is not.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import * as fs from 'fs'
@@ -21,6 +23,7 @@ import { composeFetchHostScreenshotPrompt } from '../../../src/renderer/utils/im
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { HolderRecord } from '../../../src/main/session-helper/protocol'
 import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
+import { linksGivenUp } from '../../../src/main/helper-health'
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
@@ -52,9 +55,9 @@ function holdAnswer(c: ExecCall, h: FakeHolder): FakeAnswer {
   return { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify(linuxRecord(h))}\n` }
 }
 
-function tab(ssh: FakeSsh, appPtyId: string, logs: string[] = []) {
-  const spec = remoteLaunchSpec(MACHINE, { program: MACHINE.claudePath!, args: ['--model', 'opus[1m]'], env: { CLAUDE_CODE_DISABLE_MOUSE: '1' } }, {}, '~/work', 100, 30)
-  const pty = new RemoteHelperPty({ appPtyId, machine: MACHINE, installId: INSTALL, runner: ssh, spec, log: (m) => logs.push(m), reconnectDelaysMs: [10, 10], sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
+function tab(ssh: FakeSsh, appPtyId: string, logs: string[] = [], machine: RemoteMachineRecord = MACHINE) {
+  const spec = remoteLaunchSpec(machine, { program: machine.claudePath!, args: ['--model', 'opus[1m]'], env: { CLAUDE_CODE_DISABLE_MOUSE: '1' } }, {}, '~/work', 100, 30)
+  const pty = new RemoteHelperPty({ appPtyId, machine, installId: INSTALL, runner: ssh, spec, log: (m) => logs.push(m), reconnectDelaysMs: [10, 10], sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
   let out = ''
   pty.onData((d) => { out += d })
   let exit: number | null = null
@@ -201,6 +204,83 @@ describe('remote session: a dropped link', () => {
     // One try to come back (it found no holder), then the end's own try: nothing more.
     expect(ssh.scripts().filter((s) => s === 'bridge').length).toBeLessThanOrEqual(3)
     expect(RECONNECT_DELAYS_MS.reduce((a, b) => a + b, 0)).toBeLessThan(120_000)
+  })
+})
+
+// 2.1.3-beta.32 (lane L17 step L17.2, planning #552; review round 2): the Services overlay keeps a machine
+// lost while a tab of it has ended with its link given up on (src/main/helper-health.ts linksGivenUp).
+describe('remote session: a link that stays down is noted for the Services overlay', () => {
+  const machineOf = (n: string): RemoteMachineRecord => ({ ...MACHINE, did: n.repeat(32) })
+  const answerHold = (holder: FakeHolder) => (c: ExecCall): FakeAnswer => (c.script === 'hold' ? holdAnswer(c, holder) : { code: 1 })
+
+  it('every try failing (the ssh link cannot be made) notes the machine, when it was; its tab ends', async () => {
+    const m = machineOf('b')
+    const holder = new FakeHolder(remoteSessionId('tab-down'), 'tab-down', store)
+    let bridges = 0
+    const ssh = new FakeSsh({ answer: answerHold(holder), bridge: () => holder.connect(), bridgeCut: () => (++bridges >= 2 ? { code: 255 } : undefined) })
+    const logs: string[] = []
+    const t = tab(ssh, 'tab-down', logs, m)
+    await until('attached', () => holder.attached !== null)
+    expect(linksGivenUp().has(m.did)).toBe(false)
+    const before = Date.now()
+    ssh.children[1].kill()
+    await until('the end', () => t.exit() !== null, 6000)
+    expect(logs.filter((l) => l.includes('is not back yet')).length).toBeGreaterThanOrEqual(2)
+    const at = linksGivenUp().get(m.did)
+    expect(at).toBeGreaterThanOrEqual(before)
+    expect(at).toBeLessThanOrEqual(Date.now())
+  })
+
+  it('a machine that answers with no holder (the session is over there) is not noted: it is reachable', async () => {
+    const m = machineOf('c')
+    const holder = new FakeHolder(remoteSessionId('tab-over'), 'tab-over', store)
+    let bridges = 0
+    const ssh = new FakeSsh({ answer: answerHold(holder), bridge: () => (++bridges === 1 ? holder.connect() : null) })
+    const t = tab(ssh, 'tab-over', [], m)
+    await until('attached', () => holder.attached !== null)
+    ssh.children[1].kill()
+    await until('the end', () => t.exit() !== null, 6000)
+    expect(linksGivenUp().has(m.did)).toBe(false)
+  })
+
+  it('a tab closed while it waits to try again is not noted: it is no tab that lost its link', async () => {
+    const m = machineOf('d')
+    const holder = new FakeHolder(remoteSessionId('tab-shut'), 'tab-shut', store)
+    let bridges = 0
+    let shut: (() => void) | null = null
+    const ssh = new FakeSsh({
+      answer: answerHold(holder),
+      bridge: () => holder.connect(),
+      // The first try to come back fails, and the tab is closed while it waits to make the next.
+      bridgeCut: () => {
+        if (++bridges === 2) setTimeout(() => shut?.(), 30)
+        return bridges >= 2 ? { code: 255 } : undefined
+      },
+    })
+    const logs: string[] = []
+    const spec = remoteLaunchSpec(m, { program: m.claudePath!, args: [], env: {} }, {}, '~/work', 100, 30)
+    const pty = new RemoteHelperPty({ appPtyId: 'tab-shut', machine: m, installId: INSTALL, runner: ssh, spec, log: (l) => logs.push(l), reconnectDelaysMs: [400, 400], sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
+    let exit: number | null = null
+    pty.onExit((e) => { exit = e.exitCode })
+    shut = () => pty.kill()
+    await until('attached', () => holder.attached !== null)
+    ssh.children[1].kill()
+    await until('the end', () => exit !== null, 6000)
+    await new Promise((r) => setTimeout(r, 500))
+    expect(logs.filter((l) => l.includes('is not back yet')).length).toBeGreaterThanOrEqual(1)
+    expect(linksGivenUp().has(m.did)).toBe(false)
+  })
+
+  it('a first link that is never made is not noted: no link was given up', async () => {
+    const m = machineOf('e')
+    const holder = new FakeHolder(remoteSessionId('tab-first'), 'tab-first', store)
+    // The holder is started, and the link to it is never made.
+    const ssh = new FakeSsh({ answer: answerHold(holder), bridge: () => holder.connect(), bridgeCut: () => ({ code: 255 }) })
+    const t = tab(ssh, 'tab-first', [], m)
+    await until('the end', () => t.exit() !== null, 6000)
+    await new Promise((r) => setTimeout(r, 100))
+    expect(ssh.scripts().filter((s) => s === 'bridge').length).toBeGreaterThanOrEqual(1)
+    expect(linksGivenUp().has(m.did)).toBe(false)
   })
 })
 

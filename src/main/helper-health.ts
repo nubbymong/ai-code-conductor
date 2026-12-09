@@ -9,7 +9,8 @@
  * asks each holder the app has a connection to now, on that connection
  * (session-helper/connection.ts openHolderLinks), and keeps each holder's
  * last report and the time it was read; past a connection, only a gone
- * holder's last error count and the time each machine last had a link.
+ * holder's last report, error count and ask time, the time each machine last
+ * had a link, and the time a tab of a machine gave up its link there.
  * Nothing else is kept: the report carries its own half hour of samples.
  *
  * Bounds, each held by tests/unit/main/helper-health.test.ts:
@@ -25,9 +26,10 @@
  *    report, never as an error;
  *  - every field is read against the contract's bounds (readHealthReport),
  *    and a report out of any bound is dropped whole;
- *  - what it keeps past a connection is bounded: a gone holder's last error
- *    count for HELPER_HEALTH_GONE_KEEP_MS (at most HELPER_HEALTH_GONE_MAX of
- *    them), and the time each machine last had a link (at most
+ *  - what it keeps past a connection is bounded: a gone holder's last report,
+ *    error count and ask time for HELPER_HEALTH_GONE_KEEP_MS (at most
+ *    HELPER_HEALTH_GONE_MAX of them), and the time each machine last had a
+ *    link and the time a tab gave up its link there (each at most
  *    HELPER_HEALTH_MACHINES_MAX machines);
  *  - the window gets typed figures only, a machine by its id: no name, path
  *    or text from any machine, and the version as three numbers.
@@ -130,15 +132,36 @@ export function versionOf(v: string): [number, number, number] | null {
   return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null
 }
 
-/** How long a holder whose connections all closed keeps its last error
- *  count and the time it was last asked, and how many such holders are kept:
- *  a tab's connection that comes back to the same holder takes its errors
- *  from that count, so a dropped connection does not show the holder's
- *  whole count again, and it is not asked sooner than its cadence allows. */
+/** How long a holder whose connections all closed keeps its last report,
+ *  error count and the time it was last asked, and how many such holders are
+ *  kept: a tab's connection that comes back to the same holder takes its
+ *  errors from that count, so a dropped connection does not show the
+ *  holder's whole count again, it is not asked sooner than its cadence
+ *  allows, and its machine goes on showing its last report (with its age)
+ *  rather than "no report" until it is asked again. */
 export const HELPER_HEALTH_GONE_KEEP_MS = 30 * 60_000
 export const HELPER_HEALTH_GONE_MAX = 256
-/** The most machines whose last link time is kept. */
+/** The most machines whose last link time is kept, and the most whose given-up link is. */
 export const HELPER_HEALTH_MACHINES_MAX = 256
+
+/** When a tab gave up its link to each added machine's holder, by the
+ *  machine's device id (this computer's clock, ms): the link stayed down past
+ *  every try (remote-helper/session.ts RemoteDriver.connect). Not a holder
+ *  that was gone (the machine answered), nor a tab that was closed. */
+const givenUp = new Map<string, number>()
+
+/** A tab gave up its link to a holder on machine `machine` just now (or at
+ *  `at`). Bounded: the oldest machine goes past HELPER_HEALTH_MACHINES_MAX. */
+export function noteLinkGivenUp(machine: string, at: number = Date.now()): void {
+  givenUp.delete(machine)
+  givenUp.set(machine, at)
+  while (givenUp.size > HELPER_HEALTH_MACHINES_MAX) givenUp.delete(givenUp.keys().next().value as string)
+}
+
+/** When a tab last gave up its link, by machine (what noteLinkGivenUp kept). */
+export function linksGivenUp(): ReadonlyMap<string, number> {
+  return givenUp
+}
 
 /** One holder as the collector keeps it. */
 interface HolderState {
@@ -162,6 +185,8 @@ interface HolderState {
 export interface HelperHealthOptions {
   /** The connections open now (session-helper/connection.ts openHolderLinks). */
   links: () => Iterable<HolderLink>
+  /** When a tab gave up its link to each machine (linksGivenUp, the default). */
+  givenUp?: () => ReadonlyMap<string, number>
   now?: () => number
   log?: (line: string) => void
 }
@@ -188,8 +213,8 @@ export function addHistories(lists: ReadonlyArray<ReadonlyArray<number | null>>)
 
 export class HelperHealthCollector {
   private readonly holders = new Map<string, HolderState>()
-  /** A gone holder's last error count and last ask, by its key, and when it went. */
-  private readonly gone = new Map<string, { lastErrors: number | null; askedAt: number | null; at: number }>()
+  /** A gone holder's last report, error count and last ask, by its key, and when it went. */
+  private readonly gone = new Map<string, { lastErrors: number | null; askedAt: number | null; report: HelperStatusReport | null; readAt: number | null; at: number }>()
   /** When each machine last had a link open (HELPER_HEALTH_THIS_COMPUTER or a device id). */
   private readonly linked = new Map<string, number>()
   private readonly hadReport = new Map<string, boolean>()
@@ -244,7 +269,7 @@ export class HelperHealthCollector {
       this.holders.delete(key)
       if (h.lastErrors !== null || h.askedAt !== null) {
         this.gone.delete(key)
-        this.gone.set(key, { lastErrors: h.lastErrors, askedAt: h.askedAt, at: now })
+        this.gone.set(key, { lastErrors: h.lastErrors, askedAt: h.askedAt, report: h.report, readAt: h.readAt, at: now })
       }
     }
     for (const [key, g] of [...this.gone]) if (now - g.at > HELPER_HEALTH_GONE_KEEP_MS) this.gone.delete(key)
@@ -256,10 +281,13 @@ export class HelperHealthCollector {
       const h = this.holders.get(key)
       if (h) { h.link = link; continue }
       // The same holder back on a new connection: its errors go on from its
-      // last report, and its cadence from its last ask.
+      // last report, its cadence from its last ask, and its machine goes on
+      // showing that report (read at its own time, so its age says how old
+      // the figures are) until the holder is due to be asked. Its errors
+      // since a report are none: nothing has been read since.
       const back = this.gone.get(key)
       this.gone.delete(key)
-      this.holders.set(key, { machine, link, inFlight: false, waiting: null, askedAt: back?.askedAt ?? null, report: null, readAt: null, lastErrors: back?.lastErrors ?? null, errorsSince: 0 })
+      this.holders.set(key, { machine, link, inFlight: false, waiting: null, askedAt: back?.askedAt ?? null, report: back?.report ?? null, readAt: back?.readAt ?? null, lastErrors: back?.lastErrors ?? null, errorsSince: 0 })
     }
     while (this.linked.size > HELPER_HEALTH_MACHINES_MAX) this.linked.delete(this.linked.keys().next().value as string)
   }
@@ -354,6 +382,9 @@ export class HelperHealthCollector {
     const by = new Map<string, HolderState[]>([[HELPER_HEALTH_THIS_COMPUTER, []]])
     // A machine linked earlier this run, with no link now: listed with no holders.
     for (const id of this.linked.keys()) if (!by.has(id)) by.set(id, [])
+    // And one a tab gave up its link to, though no pass saw that link open.
+    const given = this.givenUpAt()
+    for (const id of given.keys()) if (!by.has(id)) by.set(id, [])
     for (const h of this.holders.values()) {
       const list = by.get(h.machine)
       if (list) list.push(h)
@@ -389,8 +420,21 @@ export class HelperHealthCollector {
         readAt: newest ? newest.readAt : null,
         history: { cpu: addHistories(reports.map((r) => r.history.cpu)), mem: addHistories(reports.map((r) => r.history.mem)) },
         linkedAt: this.linked.get(id) ?? null,
+        lostAt: this.lostAt(id, given),
       }
     })
+  }
+
+  /** When a tab gave up its link to machine `id`, if no link to it has opened since. */
+  private lostAt(id: string, given: ReadonlyMap<string, number>): number | null {
+    const at = given.get(id)
+    if (at === undefined) return null
+    const linked = this.linked.get(id)
+    return linked === undefined || linked < at ? at : null
+  }
+
+  private givenUpAt(): ReadonlyMap<string, number> {
+    return this.o.givenUp ? this.o.givenUp() : linksGivenUp()
   }
 
   /** The figures as they stand: this computer first, then each machine. */

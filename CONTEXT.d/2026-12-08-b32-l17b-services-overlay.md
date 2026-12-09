@@ -69,7 +69,7 @@ remote helpers told apart.
 
 - A18 (L17b) Numbers from another machine: the app takes only the holder's report, on a connection it opened and that acked `health`; each field is checked against the contract's bounds and a report out of any bound is dropped whole, so a holder can make the overlay show wrong figures within the bounds but no text, markup or oversized value; the version is passed on as three numbers of at most six digits, never as the string.
 - A19 (L17b) What reaches the window: from the collector, a machine by its device id and typed figures only (numbers, the version as three numbers, event kinds). The overlay also draws text that came from machine records, each as data on one line through `reasonDataText` (control and format characters removed, bounded): the machine's name from the app's own record (the user's name, else the host name read at Check, else the saved config's name; at most 64 characters), the record's OS, architecture and helper version, the last Check's data, and This computer's system name, architecture and helper version from its status.
-- A20 (L17b) Load: at most one ask in flight per holder, once a minute closed and once every 10 s open (also across a dropped and restored connection to the same holder), each with a 3 s timeout; the background timer keeps no process alive; the event list holds at most 50 entries; past a connection only a gone holder's last error count and ask time (30 minutes, at most 256) and each machine's last link time (at most 256 machines) are kept. The new channel takes two booleans and changes nothing. Like its two siblings (`serviceHealth:get`, `serviceHealth:restart`) it is not gated to the app window's top frame (`trusted-sender.ts` appWindowSender), so any frame with the preload could read the figures and keep the 10 s cadence going; it stays bounded and answers numbers only. Gating all three needs the window getter passed at registration (`src/main/index.ts`), outside this lane.
+- A20 (L17b) Load: at most one ask in flight per holder, once a minute closed and once every 10 s open (also across a dropped and restored connection to the same holder), each with a 3 s timeout; the background timer keeps no process alive; the event list holds at most 50 entries; past a connection only a gone holder's last report, error count and ask time (30 minutes, at most 256) and, for each machine, its last link time and the time a tab gave up its link there (each at most 256 machines) are kept (the report and the given-up time came with review round 2, 2026-12-09-b32-l17bn-recheck-fixes.md). The new channel takes two booleans and changes nothing. Like its two siblings (`serviceHealth:get`, `serviceHealth:restart`) it is not gated to the app window's top frame (`trusted-sender.ts` appWindowSender), so any frame with the preload could read the figures and keep the 10 s cadence going; it stays bounded and answers numbers only. Gating all three needs the window getter passed at registration (`src/main/index.ts`), outside this lane.
 
 ### Review round 1 (independent Opus review)
 
@@ -85,8 +85,10 @@ remote helpers told apart.
   at each change (the status adds the reason, the system and the version); the status read
   with every overlay read and the machines' list every third (each of its reads checks the
   bundled helpers' files); a machine whose tabs go through its helper but have no link to
-  it reads "reconnecting" for 2 minutes after the last link (or its last answer, or main's
-  start), then "unreachable" with "Last seen <time>" and Reconnect, never "reachable".
+  it reads "reconnecting" for 2 minutes, then "unreachable" with "Last seen <time>" and
+  Reconnect, never "reachable". (Round 2 changed what the 2 minutes count from: the latest of
+  the last link or answer and when the overlay first read the tabs with no link, never main's
+  start, and "Last seen" never prints main's start; see 2026-12-09-b32-l17bn-recheck-fixes.md.)
 - v3's actions: while a card needs you its action and the menu's first item are v3's verbs,
   Start (This computer: the self-test, which brings a failed helper back) and Reconnect (a
   machine: its Check, which reaches it again); otherwise Check now. Open machine is drawn
