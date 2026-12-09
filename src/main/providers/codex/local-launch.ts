@@ -17,8 +17,7 @@ import { prepareCodexCanvasLaunch } from '../../canvas/codex-canvas-launch'
 import { readConfig } from '../../config-manager'
 import { askConductorProjectDocMaxBytes } from '../../help-workspace'
 import { bundledConptyChoice, bundledConptyFailed, SYSTEM_CONPTY_OPTIONS, type ConptySpawnOptions } from '../../bundled-conpty'
-import { getPtyIntegrityMonitor } from '../../services/pty-integrity-monitor'
-import { getWatchdogManager } from '../../watchdog/watchdog-manager'
+import { emitSessionOutput, type SessionOutputRoute } from '../../session-output'
 import { stripSpoofableText } from '../../../shared/safe-text'
 import { resolveHostColorScheme } from '../host-color-scheme'
 import type { LocalLaunchCore, LocalLaunchRequest, LocalLaunchStarted, ProviderLocalLaunch, SpawnOptions } from '../types'
@@ -223,18 +222,19 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
     const codexRun = started
     const runScreen = provider.runScreen
     const colorQueries = bindCodexPane({ sessionId, codexRun, runScreen, cols, rows, ...codexRunWriters(codexRun) })
-    ptyProcess.onData((rawData) => {
-      if (win.isDestroyed()) return
-      if (ptySessions.get(sessionId)?.ptyProcess !== ptyProcess) return // rc.15 review R9
-      const data = colorQueries.filter(rawData)
-      if (data === '') return
-      getPtyIntegrityMonitor()?.recordPtyData(sessionId, data.length)
-      // P3.10 (rows 43, 46): the Watchdog's pane and silence clock, as a
-      // Claude session's; a no-op until the session arms one (off by default).
-      getWatchdogManager()?.feedData(sessionId, data)
-      runScreen?.feed(sessionId, data)
-      win.webContents.send(`pty:data:${sessionId}`, data)
-    })
+    // Its output through the one output pipeline (session-output.ts): the
+    // generation guard (rc.15 review R9), then the colour queries answered in
+    // main taken out (a chunk of nothing else is dropped whole), the count,
+    // the Watchdog's pane and silence clock (P3.10, rows 43, 46: as a Claude
+    // session's; a no-op until the session arms one, off by default), its run
+    // screen and the send.
+    const output: SessionOutputRoute = {
+      current: () => ptySessions.get(sessionId)?.ptyProcess === ptyProcess,
+      prepare: (raw) => colorQueries.filter(raw),
+      dropEmpty: true,
+      screen: runScreen,
+    }
+    ptyProcess.onData((rawData) => { emitSessionOutput(win, sessionId, rawData, output) })
     // WP2 PR 4, P4.3 (row 53): an Ask session takes later questions through
     // its run screen (handOffAskQuestion). A question this launch did not carry
     // on argv (the npm .cmd route, an exact resume, the picker, a question
