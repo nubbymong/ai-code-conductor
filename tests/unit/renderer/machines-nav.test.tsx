@@ -269,7 +269,7 @@ describe('the surface sweep for the Machines page', () => {
     expect(body).not.toMatch(/apple/i)
     // Planning #518 step 1 (machines-uniform v4): one card, the sessions under Running on this computer, no accounts on it.
     // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (planning #540, lane L6)
-    expect(body).toContain('Its bar has four parts. Running lists the terminals and sessions the helper holds, one row each:')
+    expect(body).toContain('Its bar has four parts. Running lists the terminals and sessions on this computer, each open tab and what the helper holds that no tab shows, one row each:')
     expect(body).not.toContain('Manage opens the Accounts page')
     expect(body).not.toContain('Held terminals')
     expect(body).toContain('Ubuntu, Rocky Linux, Debian and Fedora have their own, a Raspberry Pi has its own whatever system it runs, any other Linux shows the Linux penguin, and a machine whose system is not known yet shows a question mark.')

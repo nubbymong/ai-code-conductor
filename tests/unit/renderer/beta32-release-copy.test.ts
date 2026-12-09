@@ -19,6 +19,13 @@
 //     three dots are only on a notice with a line to copy; the VMs known
 //     issue says what helps in each case; ADR-036 gives the true reason
 //     L5.5 is not in it.
+// Fix round 2 (the independent recheck): Running is said to list each open tab
+//   on this computer and what the helper holds that no tab shows (not only what
+//   the helper holds), only an agent session's row names an account, and the
+//   one pin that could never fail is the tip's own text, bold markers included.
+// Fix round 3 (the second recheck): the README says a terminal names no account
+//   (Terminal or Partner terminal instead), and the tip says what a row's menu
+//   offers where each applies (a tab the helper does not hold has Go to tab only).
 // Pass 2 (after L5.5, L17b, F4 and F5): see the two describe blocks at the end.
 import { describe, it, expect } from 'vitest'
 import { existsSync, readFileSync, statSync } from 'node:fs'
@@ -159,6 +166,44 @@ describe('the Machines and Accounts pages as merged, in the tips, the cards and 
     expect(knowledge).toContain('one row each: its name, a dot that is solid while a tab of the app shows it, and the account it runs on, named and coloured as on the Accounts page (a terminal on no account says Terminal or Partner terminal there instead). Point at the dot for what it is doing:')
   })
 
+  // Fix round 2 of pass 1 (the independent recheck): MachinesPage builds This computer's rows from the
+  // helper's held sessions plus every live local tab the helper does not hold (shell-only tabs included),
+  // so with the helper's previews off Running still lists every open local tab.
+  it('says Running lists each open tab on this computer and what the helper holds that no tab shows, and not only what the helper holds', () => {
+    const named = 'the terminals and sessions on this computer, each open tab and what the helper holds that no tab shows'
+    expect(knowledge).not.toContain('the helper holds, one row each')
+    expect(knowledge).toContain(`${named}, one row each: its name,`)
+    expect(knowledge).not.toContain('When the helper is ready and holds nothing')
+    expect(knowledge).toContain('When nothing runs there, Running says No sessions; while the helper is starting or has failed, it says Not available, so an empty list there does not mean none are held.')
+    expect(knowledge).toContain('A tab the helper does not hold has Go to tab only.')
+    expect(tips).not.toContain('the terminals and sessions the helper holds, each with the account')
+    expect(tipText('tip.machines-page')).toContain(`the terminals and sessions on this computer (each open tab, and what the helper holds that no tab shows), each with the account it runs on, or **Terminal** or **Partner terminal** for a terminal on none`)
+    const machines = card('machines')
+    expect(machines).not.toContain('Each held terminal or session on one row')
+    expect(machines).toContain('Each terminal or session on this computer on one row, under **Running** in This computer\'s bar, each open tab and what the helper holds that no tab shows: its name,')
+    expect(read('README.md')).not.toContain('lists the terminals and sessions the helper holds')
+    expect(read('README.md')).toContain('lists the terminals and sessions on it, each open tab and what the helper holds that no tab shows')
+  })
+
+  it('only an agent session row names an account: a held terminal does not', () => {
+    // MachinesPage.tsx gives a held row an account only when its kind is an agent; every other
+    // held row gets the Terminal or Partner terminal pill (the card's line above says so too).
+    const machines = card('machines')
+    expect(machines).not.toContain('each held terminal names the account')
+    expect(machines).toContain('session under **Running** names its account, as the Accounts page names and colours it')
+    // The README says the same (fix round 3): a terminal on no account says Terminal or Partner terminal instead.
+    const readme = read('README.md')
+    expect(readme).not.toContain('naming the account it runs on, with Go to tab')
+    expect(readme).toContain('naming the account it runs on (a terminal on no account says Terminal or Partner terminal instead), with Go to tab, Re-attach and End where each applies')
+  })
+
+  it('the tip says a row\'s menu offers each action where it applies: a tab the helper does not hold has Go to tab only', () => {
+    // MachinesPage.tsx gives a tab row the helper does not hold Go to tab and nothing else; an agent session has no Re-attach.
+    const tip = tipText('tip.machines-page')
+    expect(tip).not.toContain('**End**, which asks first.')
+    expect(tip).toContain('A row\'s menu has **Go to tab**, **Re-attach** and **End**, where each applies (a tab the helper does not hold has **Go to tab** only), and **End** asks first.')
+  })
+
   it('the screenshots folder holds what earlier versions kept, in every system\'s words', () => {
     expect(tips).not.toMatch(/captured by Snap/)
     const folder = tipText('tip.transparency.resources-folder')
@@ -169,7 +214,8 @@ describe('the Machines and Accounts pages as merged, in the tips, the cards and 
     expect(knowledge).not.toMatch(/as its card on the Machines page says|its card can leave one of them out|its card says its sessions last only/)
     expect(knowledge).toContain('an SSH Persistent tab there is not kept (no re-attach), as its bar on the Machines page says under Connection')
     expect(knowledge).toContain('or its bar\'s Software can leave one of them out')
-    expect(tips).not.toContain('The machine\'s card on the Machines page names the versions')
+    // The tip's own text before the fix, bold markers included: the variants are stringified as they are written.
+    expect(tips).not.toContain('The machine\'s card on the **Machines** page names the versions')
     expect(cards).not.toContain('where its card says such tabs are kept')
   })
 
