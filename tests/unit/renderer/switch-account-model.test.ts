@@ -7,8 +7,9 @@
 //  - The figures are the Accounts page's own: the share of the window the
 //    page judges by (#564: the week; the 5h window only while it is used up
 //    and the week is not) and the hours to its reset, one number rounded up.
-//  - The band is the app's one rule (ragFor): green below 70, amber to 89,
-//    red from 90; no share, no band.
+//  - The band is the app's one rule (ragFor, 2.1.3-beta.33 lane V2: the
+//    rule the mockup draws): green below 50, amber to 89, red from 90; no
+//    share, no band.
 //  - Two groups, Not in use then In use, each the least used first, an
 //    account with no share after every share.
 //  - Primary and Default tell apart two accounts that share an address.
@@ -45,9 +46,11 @@ const names = (rows: readonly SwitchRow[]) => rows.map((r) => r.name)
 const rowOf = (rows: readonly SwitchRow[], slug: string) => rows.find((r) => r.id === pid(slug))!
 
 describe('the band: the app\'s one rule (ragFor), its edges', () => {
-  it('green to 69, amber from 70 to 89, red from 90; no share, none', () => {
+  it('green to 49, amber from 50 to 89, red from 90; no share, none', () => {
     expect(switchBand(0)).toBe('green')
-    expect(switchBand(69)).toBe('green')
+    expect(switchBand(49)).toBe('green')
+    expect(switchBand(50)).toBe('amber')
+    expect(switchBand(69)).toBe('amber')
     expect(switchBand(70)).toBe('amber')
     expect(switchBand(89)).toBe('amber')
     expect(switchBand(90)).toBe('red')

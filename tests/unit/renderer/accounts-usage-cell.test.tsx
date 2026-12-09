@@ -552,8 +552,9 @@ describe('the line figure: one per account (#534 point 4)', () => {
   const figure = (name: string, s: Seed = ownerSeed()) => lineFigure(itemOf(s, name), NOW, false)
 
   it('the worst account-wide window, never a per-model one', () => {
-    // Lab: 5h 23%, Weekly 59%, Opus 92%: the line says 59%.
-    expect(figure('Lab')).toMatchObject({ kind: 'figure', used: 59, label: 'Weekly', rag: 'green' })
+    // Lab: 5h 23%, Weekly 59%, Opus 92%: the line says 59%, amber (the one
+    // band rule: amber from 50).
+    expect(figure('Lab')).toMatchObject({ kind: 'figure', used: 59, label: 'Weekly', rag: 'amber' })
     expect(figure('Client A')).toMatchObject({ kind: 'figure', used: 100, label: '5h', rag: 'red' })
   })
 

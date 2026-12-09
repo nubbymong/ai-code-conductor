@@ -8,23 +8,28 @@
 //  - UsageDot: a traffic-light state, told by shape as well as hue;
 //  - PendingDot: nothing reported yet, and a reading is on its way;
 //  - NoReadingDot: a window with no reading since its reset.
-// The thresholds are RateLimitBar's own (ragFor), so a dot never disagrees
-// with the bar the same reading draws.
+// One band rule for a share used (ragFor), everywhere a share is judged:
+// the bottom bar's dots, the Accounts page's pies (its cards and its bar's
+// Usage rows), and the Switch Account pill (2.1.3-beta.33, the approved "Switch
+// Account" v3 and "Accounts page" v2 mockups, which both draw it).
 import React from 'react'
 
 export type RagState = 'green' | 'amber' | 'red'
 
 /**
- * Traffic-light state for a utilisation percentage.
- *
- * These are the boundaries RateLimitBar already paints at -- its fill turns
- * peach at 70 and red at 90 -- deliberately, so a dot can never disagree with
- * the bar the user sees when they switch the setting back, and so there is no
- * second set of thresholds to keep in step.
+ * Traffic-light state for a utilisation percentage: green under half, amber
+ * from half to 89, red from 90 (2.1.3-beta.33: the one band rule the approved
+ * "Switch Account" v3 and "Accounts page" v2 mockups draw; a share not known
+ * is the caller's grey). RateLimitBar leaves green at the same 50 (its yellow,
+ * then peach from 70) and turns red at the same 90, so a dot and the bar the
+ * same reading draws agree on where a share stops being fine and where it is
+ * nearly gone.
  */
+export const RAG_AMBER_FROM = 50
+export const RAG_RED_FROM = 90
 export function ragFor(percent: number): RagState {
-  if (percent >= 90) return 'red'
-  if (percent >= 70) return 'amber'
+  if (percent >= RAG_RED_FROM) return 'red'
+  if (percent >= RAG_AMBER_FROM) return 'amber'
   return 'green'
 }
 

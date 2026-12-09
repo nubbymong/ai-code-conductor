@@ -196,8 +196,8 @@ describe('each dot keeps the shape and size it had in the bottom bar', () => {
 })
 
 describe('the words on a dot', () => {
-  it('the thresholds are the bars\' own', () => {
-    expect([69, 70, 89, 90].map(ragFor)).toEqual(['green', 'amber', 'amber', 'red'])
+  it('the one band rule: green under 50, amber from 50, red from 90', () => {
+    expect([49, 50, 69, 70, 89, 90].map(ragFor)).toEqual(['green', 'amber', 'amber', 'amber', 'amber', 'red'])
   })
 
   it('the no-reading ring says the bottom bar\'s words unless told what has no reading', () => {
