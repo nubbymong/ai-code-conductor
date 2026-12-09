@@ -16,6 +16,10 @@ What changed (base f073447ed):
 - Title bar (TitleBar.tsx, ConductorHealthPill.tsx, sentinel/SentinelDot.tsx). Services and
   Sentinel are one group, led by the app's logo, and every pill in the bar is the same shape.
   Sentinel switched off keeps its place as a ring with nothing to press. The ok dot is now green.
+  The bar is one surface in every state: v8 draws no status tint, so the outage gradient is
+  gone and the part that is not well says it (the API part eases in for it). A helper that
+  needs the user is the Services dot alone, amber and beating (Services v3 and v8), never a
+  tint or a word.
 - Finding 14 (ConductorServicesPanel.tsx). The overlay takes focus once it shows. Escape closes
   it and gives focus back to the Services part. Escape pressed on the page or on that part also
   closes it. An Escape meant for another field leaves it open. The key listener follows
@@ -74,10 +78,46 @@ Header permutations found (each one is covered by a jsdom test):
   Repo detected: "detected" and Configure. Connected: green, and a press shows and hides the
   panel.
 
+Review round (an independent review of the build; every finding fixed, new commits on top):
+
+- MAJOR: the Services needs-you state was the whole part tinted; it is the amber dot alone, with
+  data-needs, and the dot beats as an asking signal (three beats, again when the window has
+  focus back, none under reduced motion; lib/windowMotion.ts). Starting, Restarting, Degraded,
+  Fallback and Down keep their tint and word. Fallback's hover now says "Services: fallback".
+- The title bar's outage gradient is removed (v8 draws none; plan D4).
+- A group is at most 560 px and a part 280 px (v8 .jg, .jg-part), so a long name ellipsizes
+  at the narrowest window instead of pushing the GitHub group out of the clipped header.
+- Every change of state eases in place: a part's word is always there and opens or shuts with
+  its last word (ui/Cap.tsx CapWord); the title bar's API parts shut in place (data-gone); an
+  action eases in; a grey "not known yet" dot breathes four times, then rests (a progress
+  signal). All on --m, which is 0ms under reduced motion.
+- The GitHub group is keyed by its session, so a Configure dialog closes with its tab and can
+  never save one session's settings into another's.
+- A failed claude.ai or chatgpt.com Sign in says why on its part's hover, then reads again.
+- The remote Restart menu carries aria-disabled while its tab re-attaches or is off (a new
+  ui/RowMenu.tsx inert prop; held keeps the raised Restarting look).
+- Closing the open tab opens its neighbour in the strip (right, else left), not the store's
+  last session (stores/sessionStore.ts). A test renders the real Sidebar and TabBar from the same
+  stores and compares their orders.
+- Dead code from the build is gone (unused Cap props, button.cap, --shadow-fab, '.gh-fab-in').
+
 Open points:
 
 - Findings 10, 11 and 23 (sidebar) are left to lane SB.
-- The title bar keeps its outage gradient, which v8 does not draw.
+- The outage gradient is gone, as v8 draws it; if the owner wants the tinted bar back, that is
+  a word from the owner, not a mockup.
+- Watchdog: v8 draws its part as a ring for "off" in the app's group. The build draws no part
+  when no watcher is armed (the master switch off) and a ring when one is armed with every check
+  muted. v8 does not say which "off" it means: the owner to confirm that no part at all is right
+  when the master switch is off.
+- The tips library, the guided training text and the README still say "the pill turns amber"
+  for a helper that needs the user; it is the dot now. For the release's surface sweep.
+- A provider switched on or off in Settings still adds or removes its title-bar group at once
+  (v8 eases a whole group, .jg[data-gone]); only the parts are eased here.
+- Closing the last session tab opens Ask Conductor when it is open, as the tab to its right.
+- tests/e2e/github-panel.spec.ts and tests/e2e/footer-account-wrap.spec.ts were rewritten, but no
+  CI job runs them and they cannot run on this PC: they are unexecuted until the integration
+  owner runs them on the aggregate.
 - The SSH address moved from the header row to the machine part's hover. This follows v8 and
   replaces the 2026-08-31 rule that showed it inline.
 - The header's provider-name ratchet ceiling dropped from 6 to 5 (tests/wp1/provider-name-ceilings.json).
