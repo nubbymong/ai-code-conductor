@@ -139,4 +139,8 @@ describe('the app root passes it on', () => {
     expect(app).toMatch(/if \(v === 'machines'\) return <MachinesPage [^\n]*focusMachine=\{machineFocus\.focus\}/)
     expect(app).toMatch(/const closePageTab = \(v: ViewType\) => \{\s*if \(v === 'machines'\) machineFocus\.clear\(\)/)
   })
+
+  it('the title bar gets the open too, for the Services overlay\'s Open machine (round F5n)', () => {
+    expect(app).toMatch(/<TitleBar [^\n]*onOpenMachine=\{machineFocus\.open\}/)
+  })
 })

@@ -14,6 +14,10 @@ import { CardGlyph } from './sidebar/Badges'
 interface Props {
   sidebarOpen: boolean
   onToggleSidebar: () => void
+  /** Shows a machine on the Machines page (its device id; null: This
+   *  computer), for the Services overlay's Open machine. Absent: the overlay
+   *  draws no Open machine. */
+  onOpenMachine?: (did: string | null) => void
 }
 
 interface ComponentStatus {
@@ -137,7 +141,7 @@ function StatusPill({ label, word = label, status }: StatusPillProps) {
   )
 }
 
-export default function TitleBar({ sidebarOpen, onToggleSidebar }: Props) {
+export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }: Props) {
   const isDev = useIsDev()
   const [serviceStatus, setServiceStatus] = useState<ServiceStatusPayload | null>(null)
   // panelOpen drives the open/closed visual state; panelMounted keeps the panel in
@@ -253,7 +257,7 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar }: Props) {
         {/* Conductor services health pill + anchored diagnostics console (D1b) */}
         <div className="relative">
           <ConductorHealthPill open={panelOpen} onOpen={() => (panelOpen ? closePanel() : openPanel())} />
-          {panelMounted && <ConductorServicesPanel open={panelOpen} onClose={closePanel} />}
+          {panelMounted && <ConductorServicesPanel open={panelOpen} onClose={closePanel} onOpenMachine={onOpenMachine} />}
         </div>
         {/* Claude service status, while Claude Code is on: one cap, its
             logo and two parts (Claude Code + Claude.ai), with the API in the

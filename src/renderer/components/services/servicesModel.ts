@@ -440,6 +440,19 @@ export function helperCards(input: HelperCardsInput): HelperCardModel[] {
   return cards
 }
 
+/** The cards that need the user: the tone the overlay draws as its needs-you
+ *  state (the one rule; the title bar's Services cap reads it from here). */
+export function cardsNeedingYou(cards: readonly HelperCardModel[]): HelperCardModel[] {
+  return cards.filter((c) => c.state.tone === 'needs')
+}
+
+/** The view the Services overlay opens in: what the user chose last
+ *  (AppSettings.servicesView). A settings file from before the field, and any
+ *  value but 'advanced', read Simple. */
+export function servicesViewOf(v: unknown): 'simple' | 'advanced' {
+  return v === 'advanced' ? 'advanced' : 'simple'
+}
+
 // ── The history chart ──────────────────────────────────────────────────────
 
 /** The chart's drawing box, and how many samples it holds (a half hour, one a minute). */
