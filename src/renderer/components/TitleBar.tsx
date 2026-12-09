@@ -10,6 +10,7 @@ import { WindowControls } from './WindowControls'
 import { PrereleaseChip } from './PrereleaseChip'
 import { usesClaude, usesCodex } from '../onboarding/provider-choice'
 import { CardGlyph } from './sidebar/Badges'
+import { CapWord } from './ui/Cap'
 
 interface Props {
   sidebarOpen: boolean
@@ -117,26 +118,35 @@ interface StatusPillProps {
    *  whose it is (the Codex CLI's part says "CLI"). */
   word?: string
   status: string | undefined
+  /** A part that is there only while it is not operational (an API): shut
+   *  in its place while it is, and eased open when it is not (the approved
+   *  mockup v8's API part, .jg-part[data-gone]). */
+  onlyWhenNotWell?: boolean
 }
 
 /**
  * One part of a provider's cap (planning #567, the approved sidebar mockup
  * v7's title bar): a dot in its status's colour and its word. While it is
- * not operational it is tinted in its tone and says how (styles.css .cap).
+ * not operational it is tinted in its tone and says how (styles.css .cap);
+ * the word eases in and out (CapWord).
  */
-function StatusPill({ label, word = label, status }: StatusPillProps) {
+function StatusPill({ label, word = label, status, onlyWhenNotWell = false }: StatusPillProps) {
   const dot = status ? STATUS_COLORS[status] || 'bg-overlay0' : 'bg-overlay0'
   const say = status ? STATUS_LONG_LABELS[status] || status : 'status unknown'
+  const well = !status || status === 'operational'
+  const gone = onlyWhenNotWell && well
   return (
     <span
       className="cap-part"
       data-tone={status ? STATUS_TONES[status] : undefined}
+      data-gone={gone ? '' : undefined}
+      aria-hidden={gone || undefined}
       title={`${label}: ${say}`}
       data-testid={`status-pill-${label}`}
     >
       <span className={`cap-dot ${dot}`} />
       <span>{word}</span>
-      {status && status !== 'operational' && <span className="cap-word">{STATUS_LABELS[status] || status}</span>}
+      <CapWord word={well ? null : STATUS_LABELS[status] || status} />
     </span>
   )
 }
@@ -276,7 +286,8 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
         </div>
         {/* Claude service status, while Claude Code is on: one cap, its
             logo and two parts (Claude Code + Claude.ai), with the API in the
-            tooltip and as a part of its own only when it is not operational. */}
+            tooltip and as a part of its own only when it is not operational
+            (shut in its place otherwise, so it eases in and out). */}
         {claudeReadAt && (
           <span className="cap" role="group" aria-label="Claude" title={claudeTooltip} data-testid="status-group-claude">
             {/* Its logo, in the harness colour (styles.css [data-harness]). */}
@@ -285,7 +296,7 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
             </span>
             <StatusPill label="Code" status={serviceStatus?.claudeCode?.status} />
             <StatusPill label="Claude.ai" status={serviceStatus?.claudeAi?.status} />
-            {apiStatus && apiStatus !== 'operational' && <StatusPill label="API" status={apiStatus} />}
+            <StatusPill label="API" status={apiStatus} onlyWhenNotWell />
           </span>
         )}
         {/* Codex service status from OpenAI's page, while Codex is on: one
@@ -297,7 +308,7 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
               <CardGlyph name="h-codex" />
             </span>
             <StatusPill label="Codex" word="CLI" status={serviceStatus?.codexCli?.status} />
-            {codexApiStatus && codexApiStatus !== 'operational' && <StatusPill label="Codex API" word="API" status={codexApiStatus} />}
+            <StatusPill label="Codex API" word="API" status={codexApiStatus} onlyWhenNotWell />
           </span>
         )}
         <ThemeToggle />

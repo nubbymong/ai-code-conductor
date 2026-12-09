@@ -67,7 +67,7 @@ describe('the Sentinel cap', () => {
   it('analysing: tinted in the warning tone, says so in one word, and its dot pulses (the one loop allowed)', () => {
     const cap = sentinel(snap({ analyzing: true }))
     expect(cap.getAttribute('data-tone')).toBe('warn')
-    expect(cap.querySelector('.cap-word')?.textContent).toBe('analyzing…')
+    expect(cap.querySelector('.cap-word[data-on]')?.textContent).toBe('analyzing…')
     expect(cap.querySelectorAll('.animate-pulse')).toHaveLength(1)
     expect((cap.querySelector('.cap-dot') as HTMLElement).classList.contains('animate-pulse')).toBe(true)
   })
@@ -123,10 +123,10 @@ describe('the services cap', () => {
   it('not well: tinted in its tone, with its state in one word', async () => {
     let part = await services('starting')
     expect(part.getAttribute('data-tone')).toBe('warn')
-    expect(part.querySelector('.cap-word')?.textContent).toBe('Starting')
+    expect(part.querySelector('.cap-word[data-on]')?.textContent).toBe('Starting')
     part = await services('crashed')
     expect(part.getAttribute('data-tone')).toBe('down')
-    expect(part.querySelector('.cap-word')?.textContent).toBe('Down')
+    expect(part.querySelector('.cap-word[data-on]')?.textContent).toBe('Down')
     expect(part.getAttribute('title')).toBe('Services: down')
   })
 

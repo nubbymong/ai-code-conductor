@@ -117,12 +117,12 @@ describe('SessionHeader', () => {
     const s = (id: string) => container.querySelector(`[data-testid="${id}"]`)?.getAttribute('data-s')
     expect(s('session-pill-claudeai')).toBe('wait')
     expect(s('session-pill-claudecode')).toBe('wait')
-    expect(container.querySelector('[data-testid="session-pill-claudecode"] .cap-word')).toBeNull()
+    expect(container.querySelector('[data-testid="session-pill-claudecode"] .cap-word[data-on]')).toBeNull()
     // Once the read lands, the good state shows the dot + label, no word.
     await act(async () => { resolveStatus({ ok: true, cli: { authenticated: true }, web: { status: 'active' } }) })
     expect(s('session-pill-claudeai')).toBe('ok')
     expect(s('session-pill-claudecode')).toBe('ok')
-    expect(container.querySelector('[data-testid="session-pill-claudecode"] .cap-word')).toBeNull()
+    expect(container.querySelector('[data-testid="session-pill-claudecode"] .cap-word[data-on]')).toBeNull()
     expect(container.textContent).not.toContain('signed out')
     expect(container.textContent).not.toContain('not connected')
   })
@@ -586,7 +586,7 @@ describe('the joined groups (lane V3, mockup v8)', () => {
     for (const id of ['session-pill-claudeai', 'session-pill-claudecode']) {
       expect(part(id).getAttribute('data-s')).toBe('ok')
       expect(part(id).querySelector('.cap-dot')).not.toBeNull()
-      expect(part(id).querySelector('.cap-word')).toBeNull()
+      expect(part(id).querySelector('.cap-word[data-on]')).toBeNull()
     }
     // The refresh stays, inside Claude Code.
     expect(part('session-pill-claudecode').querySelector('[data-testid="session-pill-refresh"]')).not.toBeNull()
@@ -601,7 +601,7 @@ describe('the joined groups (lane V3, mockup v8)', () => {
     const ai = part('session-pill-claudeai')
     expect(ai.getAttribute('data-s')).toBe('warn')
     expect(ai.hasAttribute('data-tone')).toBe(false)
-    expect(ai.querySelector('.cap-word')).toBeNull()
+    expect(ai.querySelector('.cap-word[data-on]')).toBeNull()
     const act1 = ai.querySelectorAll('.cap-act')
     expect(Array.from(act1).map((b) => b.textContent)).toEqual(['Sign in'])
     expect(ai.textContent).toBe('claude.aiSign in')
@@ -618,13 +618,13 @@ describe('the joined groups (lane V3, mockup v8)', () => {
     render(makeSession({ profileId: 'p1', provider: 'claude' }))
     const ai = part('session-pill-claudeai')
     expect(ai.getAttribute('data-tone')).toBe('warn')
-    expect(ai.querySelector('.cap-word')?.textContent).toBe('expired')
+    expect(ai.querySelector('.cap-word[data-on]')?.textContent).toBe('expired')
     expect(ai.querySelector('[data-testid="session-claudeai-sign-in"]')).not.toBeNull()
     const code = part('session-pill-claudecode')
     expect(code.getAttribute('data-s')).toBe('off')
     expect(code.hasAttribute('data-tone')).toBe(false)
     expect(code.getAttribute('data-say')).not.toBeNull()
-    expect(code.querySelector('.cap-word')?.textContent).toBe('signed out')
+    expect(code.querySelector('.cap-word[data-on]')?.textContent).toBe('signed out')
     expect(code.querySelector('.cap-act')).toBeNull()
   })
 
@@ -680,7 +680,7 @@ describe('the joined groups (lane V3, mockup v8)', () => {
     render(makeSession({ githubIntegration: { enabled: false, repoSlug: 'octocat/web', autoDetected: true } as any }))
     const gh = part('session-pill-github')
     expect(gh.tagName).toBe('SPAN')
-    expect(gh.querySelector('.cap-word')?.textContent).toBe('detected')
+    expect(gh.querySelector('.cap-word[data-on]')?.textContent).toBe('detected')
     const acts = Array.from(gh.querySelectorAll('.cap-act'))
     expect(acts.map((a) => a.textContent)).toEqual(['Configure'])
     await act(async () => { (acts[0] as HTMLButtonElement).click() })
@@ -730,5 +730,47 @@ describe('the joined groups (lane V3, mockup v8)', () => {
     const rule = /\.head-groups \{([^}]*)\}/.exec(css)?.[1] ?? ''
     expect(rule).toContain('flex: none')
     expect(rule).not.toContain('wrap')
+  })
+
+  // The review round (the window chrome, MINOR 4): the narrowest window the
+  // app allows leaves about 860 px for the header. Every part is capped (a
+  // group 560 px, a part 280 px, styles.css .cap and .cap-part, as v8's .jg
+  // and .jg-part; pinned in cap-motion.test.tsx), and a long name is the box
+  // that gives way, so the GitHub group stays on the row.
+  it('the narrowest window: a long machine name, expired with Sign in, signed out and GitHub detected: one row, every name in the box that gives way', () => {
+    const long = `lab-build-machine-with-a-very-long-name-${'x'.repeat(48)}`
+    useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'Work', accountEmail: 'remote@x.com' } as any] })
+    useAccountAuthStore.setState({ byProfile: { p1: { cliAuthed: false, web: 'expired', loading: false, fetchedAt: 1 } } })
+    render(makeSession({
+      provider: 'claude', sessionType: 'ssh', sshTmuxPersistent: true, sshConfig: { ...sshCfg, host: long }, accountEmail: 'remote@x.com',
+      githubIntegration: { enabled: false, repoSlug: 'octocat/web', autoDetected: true } as any,
+    }))
+    expect(names()).toEqual(['SSH-Persistent', 'AI Code Conductor', 'Claude', 'GitHub'])
+    const parts = Array.from(container.querySelectorAll('[data-testid="session-header-groups"] .cap-part')) as HTMLElement[]
+    expect(parts.length).toBeGreaterThanOrEqual(5)
+    for (const p of parts) {
+      expect(p.className).toBe('cap-part')
+      expect(p.closest('.cap')).not.toBeNull()
+      expect(p.querySelector(':scope > .cap-name')).not.toBeNull()
+    }
+    expect(part('ssh-machine').querySelector('.cap-name')?.textContent).toBe(long)
+    // The words and actions are there, in their parts, after the name.
+    expect(part('session-pill-claudeai').querySelector('.cap-word[data-on]')?.textContent).toBe('expired')
+    expect(part('session-pill-claudecode').querySelector('.cap-word[data-on]')?.textContent).toBe('signed out')
+    expect(part('session-pill-github').querySelector('.cap-act')?.textContent).toBe('Configure')
+  })
+
+  it('a change of state eases: the word stays in its part, shut with its last word, then opens again', () => {
+    useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'Work', accountEmail: 'me@work.co' } as any] })
+    useAccountAuthStore.setState({ byProfile: { p1: { cliAuthed: true, web: 'expired', loading: false, fetchedAt: 1 } } })
+    render(makeSession({ profileId: 'p1', provider: 'claude' }))
+    const w = () => part('session-pill-claudeai').querySelector('.cap-word') as HTMLElement
+    const first = w()
+    expect(first.hasAttribute('data-on')).toBe(true)
+    act(() => { useAccountAuthStore.setState({ byProfile: { p1: { cliAuthed: true, web: 'active', loading: false, fetchedAt: 2 } } }) })
+    expect(w()).toBe(first)
+    expect(first.hasAttribute('data-on')).toBe(false)
+    expect(first.getAttribute('aria-hidden')).toBe('true')
+    expect(first.textContent).toBe('expired')
   })
 })

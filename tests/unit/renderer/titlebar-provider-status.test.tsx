@@ -50,7 +50,9 @@ async function render(p: unknown): Promise<void> {
   await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
 }
 
-const pills = (): string[] => [...container.querySelectorAll('[data-testid^="status-pill-"]')].map((e) => e.getAttribute('data-testid')!.slice('status-pill-'.length))
+// The parts shown: an API part that is operational is shut in its place
+// (data-gone; 2.1.3-beta.33 lane V3, the approved mockup v8's API part).
+const pills = (): string[] => [...container.querySelectorAll('[data-testid^="status-pill-"]:not([data-gone])')].map((e) => e.getAttribute('data-testid')!.slice('status-pill-'.length))
 const bg = (): string => (container.firstChild as HTMLElement).style.background
 
 beforeEach(() => {
@@ -139,9 +141,38 @@ describe('title-bar caps (planning #567)', () => {
     expect(logo.getAttribute('data-harness')).toBe('claude')
     expect(logo.getAttribute('aria-label')).toBe('Claude Code')
     expect(logo.querySelector('svg')).not.toBeNull()
-    expect(parts.map((p) => p.className)).toEqual(['cap-part', 'cap-part'])
-    expect(parts.map((p) => p.textContent)).toEqual(['Code', 'Claude.ai'])
+    expect(parts.map((p) => p.className)).toEqual(['cap-part', 'cap-part', 'cap-part'])
+    expect(parts.map((p) => p.textContent)).toEqual(['Code', 'Claude.ai', 'API'])
     expect(parts.every((p) => !p.hasAttribute('data-tone') && p.querySelector('.cap-dot'))).toBe(true)
+    // The API is operational: its part is shut in its place, hidden from
+    // assistive technology, so it eases open when it is not (mockup v8).
+    const api = parts[2]
+    expect(api.getAttribute('data-testid')).toBe('status-pill-API')
+    expect(api.hasAttribute('data-gone')).toBe(true)
+    expect(api.getAttribute('aria-hidden')).toBe('true')
+    expect(parts.slice(0, 2).every((p) => !p.hasAttribute('data-gone'))).toBe(true)
+  })
+
+  it('the API part eases open in its place when the API is not operational, and shut again (v8, data-gone)', async () => {
+    await render(payload({ claudeStatus: 'operational' }))
+    const api = () => container.querySelector('[data-testid="status-pill-API"]') as HTMLElement
+    const first = api()
+    expect(first.hasAttribute('data-gone')).toBe(true)
+    // The next reading arrives as main pushes it.
+    const push = (window.electronAPI.serviceStatus.onUpdate as any).mock.calls[0][0] as (p: unknown) => void
+    act(() => { push({ ...payload(), api: comp('k8w3r06qmzrp', 'API', 'major_outage') }) })
+    // The same element, opened in its place (so it eases, never pops in).
+    expect(api()).toBe(first)
+    expect(api().hasAttribute('data-gone')).toBe(false)
+    expect(api().hasAttribute('aria-hidden')).toBe(false)
+    expect(api().getAttribute('data-tone')).toBe('down')
+    expect(api().querySelector('.cap-word[data-on]')?.textContent).toBe('Outage')
+    // Operational again: shut, keeping its last word while it shuts.
+    act(() => { push(payload()) })
+    expect(api().hasAttribute('data-gone')).toBe(true)
+    expect(api().querySelector('.cap-word')?.textContent).toBe('Outage')
+    expect(api().querySelector('.cap-word[data-on]')).toBeNull()
+    expect(api().querySelector('.cap-word')?.getAttribute('aria-hidden')).toBe('true')
   })
 
   it('the Codex cap: its logo, and its CLI part says "CLI" (the logo says whose)', async () => {
@@ -160,10 +191,10 @@ describe('title-bar caps (planning #567)', () => {
     await render(payload({ claudeStatus: 'degraded_performance' }))
     const code = container.querySelector('[data-testid="status-pill-Code"]') as HTMLElement
     expect(code.getAttribute('data-tone')).toBe('warn')
-    expect(code.querySelector('.cap-word')?.textContent).toBe('Degraded')
+    expect(code.querySelector('.cap-word[data-on]')?.textContent).toBe('Degraded')
     const ai = container.querySelector('[data-testid="status-pill-Claude.ai"]') as HTMLElement
     expect(ai.hasAttribute('data-tone')).toBe(false)
-    expect(ai.querySelector('.cap-word')).toBeNull()
+    expect(ai.querySelector('.cap-word[data-on]')).toBeNull()
   })
 
   it('each tone is its status: a partial outage, and an outage on a part of its own', async () => {

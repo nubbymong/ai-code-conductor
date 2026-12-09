@@ -212,7 +212,7 @@ describe('the Codex group (lane V3, mockup v8)', () => {
     expect(part('session-pill-watchdog')).not.toBeNull()
     const chat = part('session-pill-chatgpt')!
     expect(chat.getAttribute('data-s')).toBe('warn')
-    expect(chat.querySelector('.cap-word')).toBeNull()
+    expect(chat.querySelector('.cap-word[data-on]')).toBeNull()
     const acts = Array.from(chat.querySelectorAll('.cap-act')) as HTMLButtonElement[]
     expect(acts.map((b) => b.textContent)).toEqual(['Sign in'])
     act(() => { acts[0].click() })
@@ -226,11 +226,11 @@ describe('the Codex group (lane V3, mockup v8)', () => {
     let cli = part('session-pill-codexcli')!
     expect(cli.getAttribute('data-s')).toBe('off')
     expect(cli.hasAttribute('data-tone')).toBe(false)
-    expect(cli.querySelector('.cap-word')?.textContent).toBe('signed out')
+    expect(cli.querySelector('.cap-word[data-on]')?.textContent).toBe('signed out')
     withAccount('expired')
     renderWith(makeSession())
     cli = part('session-pill-codexcli')!
     expect(cli.getAttribute('data-tone')).toBe('warn')
-    expect(cli.querySelector('.cap-word')?.textContent).toBe('expired')
+    expect(cli.querySelector('.cap-word[data-on]')?.textContent).toBe('expired')
   })
 })

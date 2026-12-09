@@ -40,6 +40,23 @@ export function CapLogo({ brand, harness, conn, testId, children }: {
   )
 }
 
+/**
+ * A part's state in one word, beside its name (the mockup v8's .jg-word). It
+ * is always there, so a change of state eases instead of jumping: it opens
+ * when the part has a word, and shuts again when it has none, keeping its
+ * last word while it shuts (styles.css .cap-word[data-on]; at once under
+ * reduced motion). Shut, it is hidden from assistive technology.
+ */
+export function CapWord({ word }: { word?: string | null }) {
+  const last = React.useRef(word)
+  if (word) last.current = word
+  return (
+    <span className="cap-word" data-on={word ? '' : undefined} aria-hidden={word ? undefined : true}>
+      {word || last.current}
+    </span>
+  )
+}
+
 interface CapPartProps {
   /** The part's name, drawn beside its dot. */
   name: React.ReactNode
@@ -55,24 +72,19 @@ interface CapPartProps {
   /** The part is a button: pressed, it does this. */
   onPress?: () => void
   pressed?: boolean
-  expanded?: boolean
   hasPopup?: 'dialog' | 'menu'
   ariaLabel?: string
-  ariaDisabled?: boolean
-  buttonRef?: React.Ref<HTMLButtonElement>
-  /** Extra attributes a caller keeps on the part (test hooks). */
-  data?: Record<`data-${string}`, string | undefined>
   /** What follows the word: the part's one action, or its small control. */
   children?: React.ReactNode
 }
 
 /** One part of a group: its dot, its name, its word, then its action. */
-export function CapPart({ name, s, tone, word, title, testId, dot, onPress, pressed, expanded, hasPopup, ariaLabel, ariaDisabled, buttonRef, data, children }: CapPartProps) {
+export function CapPart({ name, s, tone, word, title, testId, dot, onPress, pressed, hasPopup, ariaLabel, children }: CapPartProps) {
   const inner = (
     <>
       {dot ?? <span className="cap-dot" aria-hidden />}
       <span className="cap-name">{name}</span>
-      {word && <span className="cap-word">{word}</span>}
+      <CapWord word={word} />
       {children}
     </>
   )
@@ -83,19 +95,15 @@ export function CapPart({ name, s, tone, word, title, testId, dot, onPress, pres
     'data-say': word && !tone ? '' : undefined,
     title,
     'data-testid': testId,
-    ...data,
   }
   if (onPress) {
     return (
       <button
         type="button"
-        ref={buttonRef}
         onClick={onPress}
         aria-pressed={pressed}
-        aria-expanded={expanded}
         aria-haspopup={hasPopup}
         aria-label={ariaLabel}
-        aria-disabled={ariaDisabled || undefined}
         {...common}
       >
         {inner}
@@ -105,10 +113,11 @@ export function CapPart({ name, s, tone, word, title, testId, dot, onPress, pres
   return <span {...common}>{inner}</span>
 }
 
-/** A part's one action (Sign in, Configure). */
-export function CapAction({ label, onPress, testId, title }: { label: string; onPress: () => void; testId?: string; title?: string }) {
+/** A part's one action (Sign in, Configure). It eases in as it appears
+ *  (styles.css .cap-act, one run; at once under reduced motion). */
+export function CapAction({ label, onPress, testId }: { label: string; onPress: () => void; testId?: string }) {
   return (
-    <button type="button" className="cap-act" onClick={onPress} title={title} data-testid={testId}>
+    <button type="button" className="cap-act" onClick={onPress} data-testid={testId}>
       {label}
     </button>
   )

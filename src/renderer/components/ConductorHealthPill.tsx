@@ -4,6 +4,7 @@ import type { DiagnosticsSnapshot, ServiceHealth } from '../../shared/service-he
 import { cardsNeedingYou, serviceState } from './services/servicesModel'
 import type { HelperCardModel } from './services/servicesModel'
 import { useHelperCards } from './services/useHelperCards'
+import { CapWord } from './ui/Cap'
 
 type Tone = 'green' | 'amber' | 'red' | 'grey'
 
@@ -142,7 +143,7 @@ export default function ConductorHealthPill({ open, onOpen, buttonRef }: Props) 
     >
       <span className={`cap-dot rounded-full ${DOT[w.tone]}`} />
       <span>Services</span>
-      {w.word && <span className="cap-word">{w.word}</span>}
+      <CapWord word={w.word} />
     </button>
   )
 }

@@ -80,6 +80,9 @@ export const PROGRESS_SIGNALS: Readonly<Record<string, number>> = {
   '.insights-pulse-dot': 3,
   '.statusline-pending-track::after': 6,
   '.browser-loading-pulse': 3,
+  // 2.1.3-beta.33 (lane V3): the grey dot of a title-bar or tab-header part
+  // while its state is read (mockup v8's wait dot).
+  '.cap-part[data-s="wait"] .cap-dot': 4,
 }
 
 /** The state the page is in now. */

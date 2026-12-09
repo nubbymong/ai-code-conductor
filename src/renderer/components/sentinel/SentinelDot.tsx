@@ -4,6 +4,7 @@ import { useSettingsStore } from '../../stores/settingsStore'
 import type { SentinelStateSnapshot } from '../../../shared/sentinel-types'
 import { findingReachesUser, type ReachabilityContext } from '../../../shared/sentinel-reachability'
 import { isSentinelEnabled } from '../../../shared/sentinel-enabled'
+import { CapWord } from '../ui/Cap'
 
 // ── Pure helper (exported for unit tests) ────────────────────────────────────
 
@@ -106,7 +107,7 @@ export default function SentinelDot() {
       {/* Persistent label (spec §6 discoverability): an unlabelled 8px dot was
           invisible as a brand-new feature. States/colours/click unchanged. */}
       <span>Sentinel</span>
-      {state === 'analyzing' && <span className="cap-word">analyzing…</span>}
+      <CapWord word={state === 'analyzing' ? 'analyzing…' : null} />
     </button>
   )
 }

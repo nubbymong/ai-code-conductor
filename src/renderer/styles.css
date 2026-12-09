@@ -176,11 +176,6 @@
 
   --shadow-panel: 7px 0 18px -6px rgba(0,0,0,.55);
   --shadow-raised: -10px 0 24px rgba(0,0,0,.5);
-  /* Soft, centred drop shadow for small floating chips (e.g. the GitHub FAB).
-     The big directional --shadow-raised is for the tall side panel; on a ~30px
-     button it smears a dark halo over the terminal that reads as "cut-out"
-     content rather than a hovering element. */
-  --shadow-fab: 0 3px 10px rgba(0,0,0,.4);
   --highlight-inset: inset 0 1px 0 rgba(255,255,255,.04);
 
   /* Onboarding harness — the AI Code Conductor brand blue (NOT the app teal);
@@ -950,15 +945,26 @@ input[type="range"] {
    harness colour, then a part for each status it reads, a dot and a word. A
    part that is not well is tinted in its tone and says how, in that tone.
    The services and Sentinel caps open their panels. A cap has a base of its
-   own, the panel, so the bar's tint while a status page is not well cannot
-   move its contrast. */
-.cap { flex: none; display: inline-flex; align-items: stretch; gap: 1px; height: 18px; padding: 0; border: 0; border-radius: 999px; overflow: hidden; background-color: var(--surface-panel); font-size: 10px; line-height: 1; font-weight: 600; letter-spacing: .01em; white-space: nowrap; color: var(--text-secondary); }
-button.cap { cursor: pointer; }
-.cap-part { --tone: var(--status-success); display: inline-flex; align-items: center; gap: 5px; padding: 0 8px 0 7px; background-color: color-mix(in srgb, var(--text-primary) 8%, transparent); font-variant-numeric: tabular-nums; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease), box-shadow var(--m) var(--m-ease); }
+   own, the panel, so whatever is under it cannot move its contrast.
+   As the approved mockup v8 caps them (.jg, .jg-part), a group is at most
+   560 px and a part 280 px, so a long machine or account name ends in an
+   ellipsis instead of pushing the groups after it out of the header. */
+.cap { flex: none; display: inline-flex; align-items: stretch; gap: 1px; height: 18px; max-width: 560px; padding: 0; border: 0; border-radius: 999px; overflow: hidden; background-color: var(--surface-panel); font-size: 10px; line-height: 1; font-weight: 600; letter-spacing: .01em; white-space: nowrap; color: var(--text-secondary); }
+.cap-part { --tone: var(--status-success); display: inline-flex; align-items: center; gap: 5px; max-width: 280px; padding: 0 8px 0 7px; background-color: color-mix(in srgb, var(--text-primary) 8%, transparent); font-variant-numeric: tabular-nums;
+  transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease), box-shadow var(--m) var(--m-ease), max-width var(--m) var(--m-ease), padding var(--m) var(--m-ease), margin var(--m) var(--m-ease), opacity var(--m) var(--m-ease); }
+/* A part that is there only while it has something to say (the API, as v8's
+   .jg-part[data-gone]): it eases shut, and open again, in its place. */
+.cap-part[data-gone] { max-width: 0; margin-left: -1px; padding: 0; overflow: hidden; opacity: 0; pointer-events: none; }
 .cap-dot { flex: none; display: block; width: 6px; height: 6px; border-radius: 50%; }
 .cap-logo { display: inline-flex; align-items: center; justify-content: center; padding: 0 5px 0 6px; color: var(--h); background-color: color-mix(in oklab, var(--h) 20%, transparent); }
 .cap-logo svg { display: block; width: 10px; height: 10px; }
-.cap-word { color: color-mix(in oklab, var(--tone) var(--k-tone-ink), var(--text-primary)); }
+/* A state's one word (ui/Cap.tsx CapWord, v8's .jg-word): always there, shut
+   until the part has a word, then it eases open beside the name, and shut
+   again with its last word when the part is fine. Shut, its margin takes
+   back the gap before it, so the part is as wide as it was. */
+.cap-word { max-width: 0; margin-left: -5px; overflow: hidden; opacity: 0; color: color-mix(in oklab, var(--tone) var(--k-tone-ink), var(--text-primary));
+  transition: max-width var(--m) var(--m-ease), margin var(--m) var(--m-ease), opacity var(--m) var(--m-ease), color var(--m) var(--m-ease); }
+.cap-word[data-on] { max-width: 72px; margin-left: 0; opacity: 1; }
 .cap-part[data-tone] { color: var(--text-primary); background-color: color-mix(in srgb, var(--tone) 16%, transparent); }
 .cap-part[data-tone="info"] { --tone: var(--status-info); }
 .cap-part[data-tone="warn"] { --tone: var(--status-warning); }
@@ -989,18 +995,29 @@ button.cap-part:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(-
 .cap-part[data-s="down"] .cap-dot { background-color: var(--status-danger); }
 .cap-part[data-s="off"] .cap-dot { background-color: transparent; box-shadow: inset 0 0 0 1.5px var(--color-overlay0); }
 .cap-part[data-s="off"] > span:not(.cap-dot, .cap-word) { opacity: .62; }
-.cap-part[data-s="wait"] .cap-dot { background-color: var(--color-overlay0); }
+/* Not known yet: the grey dot breathes while the part is read (v8's
+   jg-wait), a few times and then still, as the app's other progress signals
+   do (lib/windowMotion.ts PROGRESS_SIGNALS); none under reduced motion. */
+.cap-part[data-s="wait"] .cap-dot { background-color: var(--color-overlay0); animation: cap-wait 1.6s ease-in-out 4; }
+@keyframes cap-wait { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 .cap-part .cap-dot.cap-acct { background-color: var(--acct); box-shadow: none; }
 .cap-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* A word that is only quiet (not connected, signed out, detected). */
 .cap-part[data-say]:not([data-tone]) > .cap-word { color: var(--text-muted); }
-.cap-act { flex: none; align-self: center; height: 14px; margin: 0 -4px 0 2px; padding: 0 6px; border: 0; border-radius: 999px; font: inherit; font-size: 9.5px; line-height: 14px; font-weight: 600; color: var(--brand); background: color-mix(in srgb, var(--brand) 20%, transparent); cursor: pointer; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
+.cap-act { flex: none; align-self: center; height: 14px; margin: 0 -4px 0 2px; padding: 0 6px; border: 0; border-radius: 999px; font: inherit; font-size: 9.5px; line-height: 14px; font-weight: 600; color: var(--brand); background: color-mix(in srgb, var(--brand) 20%, transparent); cursor: pointer; overflow: hidden; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease);
+  animation: cap-act-in var(--m) var(--m-ease); }
+/* The action eases in beside the word as its part comes to need the user
+   (one run; --m is 0ms under reduced motion, so it is there at once). */
+@keyframes cap-act-in { from { max-width: 0; padding: 0; margin-left: -5px; opacity: 0; } to { max-width: 80px; opacity: 1; } }
 .cap-act:hover { color: var(--text-on-brand); background: var(--brand); }
 .cap-mini { flex: none; display: grid; place-items: center; width: 14px; height: 14px; margin: 0 -4px 0 0; padding: 0; border: 0; border-radius: 50%; color: var(--text-secondary); background: transparent; cursor: pointer; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease), opacity var(--m) var(--m-ease); }
 .cap-mini svg { display: block; width: 9px; height: 9px; }
 .cap-mini:is(:hover, [aria-expanded="true"]) { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 13%, transparent); }
 .cap-mini:disabled { opacity: .4; cursor: default; }
 .cap-skel { display: block; width: 58px; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--text-primary) 15%, transparent); }
+@media (prefers-reduced-motion: reduce) {
+  .cap-part[data-s="wait"] .cap-dot { animation: none; }
+}
 /* The tab header's groups (SessionHeader.tsx): one row that never wraps and
    never moves the terminal; the path gives way first, then the name. */
 .head-groups { flex: none; display: flex; align-items: center; gap: 8px; }
