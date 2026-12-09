@@ -214,6 +214,10 @@ const GITHUB_GLYPH = (
   </svg>
 )
 
+/** A claude.ai sign-in's reason, when main gave none. */
+const SIGN_IN_DID_NOT_FINISH = 'the sign-in did not finish'
+const SIGN_IN_COULD_NOT_START = 'the sign-in could not start'
+
 /** The app's own group: its logo, then the account and the Watchdog. */
 function AiccGroup({ children }: { children: React.ReactNode }) {
   return (
@@ -451,9 +455,23 @@ function ClaudeGroup({ status, profileId, refresh, remote = false }: {
   const codeS: CapState = codeOff ? 'off' : !known ? 'wait' : cliOk ? 'ok' : 'off'
   const codeWord = codeOff ? codeOff.word : !known ? unknownWord : cliOk ? undefined : 'signed out'
   const doRefresh = () => { if (profileId) void refresh(profileId, { force: true }) }
+  // A sign-in that fails says why on the part's hover (owner rule: nothing
+  // fails silently; no sentence on the part). Kept with its profile, so the
+  // reason never shows on another account's tab.
+  const [failed, setFailed] = React.useState<{ profileId: string; error: string } | null>(null)
+  const signInSuffix = failed?.profileId === profileId ? ` — could not sign in: ${failed.error}` : ''
   const signIn = async () => {
-    await window.electronAPI.accountWeb.signIn(profileId)
-    await refresh(profileId, { force: true })
+    setFailed(null)
+    let error: string | null = null
+    try {
+      const r = await window.electronAPI.accountWeb.signIn(profileId)
+      if (!r.ok) error = r.error
+      else if (r.state?.phase === 'failed') error = typeof r.state.error === 'string' && r.state.error ? r.state.error : SIGN_IN_DID_NOT_FINISH
+    } catch {
+      error = SIGN_IN_COULD_NOT_START
+    }
+    if (error) setFailed({ profileId, error })
+    try { await refresh(profileId, { force: true }) } catch { /* the last status stands */ }
   }
   return (
     <Cap label="Claude" testId="session-group-claude">
@@ -463,7 +481,7 @@ function ClaudeGroup({ status, profileId, refresh, remote = false }: {
         s={aiS}
         tone={known && web === 'expired' ? 'warn' : undefined}
         word={!known ? unknownWord : web === 'expired' ? 'expired' : undefined}
-        title={remote ? `claude.ai web session for this account on this computer${errorSuffix}` : `claude.ai web session for this session's account${errorSuffix}`}
+        title={remote ? `claude.ai web session for this account on this computer${errorSuffix}${signInSuffix}` : `claude.ai web session for this session's account${errorSuffix}${signInSuffix}`}
         testId="session-pill-claudeai"
       >
         {askSignIn && <CapAction label="Sign in" onPress={() => { void signIn() }} testId="session-claudeai-sign-in" />}
@@ -505,6 +523,9 @@ function CodexGroup({ session }: { session: Session }) {
   const webId = useProviderAccountsStore((s) => codexWebActionAccountId(session, s.snapshot))
   const cli = useProviderAccountsStore((s) => sessionProviderAccount(session, s.snapshot)?.lastKnownAuthState)
   const web = useCodexWebStore((s) => (webId ? s.byAccount[webId]?.status : undefined))
+  // A sign-in that failed says why on the part's hover (the store keeps the
+  // reason main gave, per account).
+  const webError = useCodexWebStore((s) => (webId ? s.errors[webId] ?? null : null))
   // The status is read as the tab comes to the front, as a Claude tab's is.
   React.useEffect(() => { if (webId) void useCodexWebStore.getState().refresh(webId) }, [webId])
   const cliS: CapState = cli === 'signed-in' ? 'ok' : cli === 'signed-out' ? 'off' : cli === 'expired' ? 'warn' : cli === 'error' ? 'down' : 'wait'
@@ -518,7 +539,7 @@ function CodexGroup({ session }: { session: Session }) {
           s={web === undefined ? 'wait' : web === 'active' ? 'ok' : 'warn'}
           tone={web === 'expired' ? 'warn' : undefined}
           word={web === 'expired' ? 'expired' : undefined}
-          title="chatgpt.com web session for this session's account"
+          title={`chatgpt.com web session for this session's account${webError ? ` — could not sign in: ${webError}` : ''}`}
           testId="session-pill-chatgpt"
         >
           {web !== undefined && web !== 'active' && (
@@ -807,8 +828,12 @@ function HeaderGroups({ session }: { session: Session }) {
       {session.sessionType === 'ssh' && session.sshConfig && <SshGroup session={session} />}
       <AccountGroups session={session} />
       {/* Never a GitHub group on the Ask session (#465) — structural, so even
-          a stray githubIntegration on the record could not paint it. */}
-      {!isAsk && <GitHubGroup session={session} />}
+          a stray githubIntegration on the record could not paint it. Keyed by
+          the session: one header serves every tab, so a Configure dialog
+          left open closes when the tab changes or closes, and can never save
+          one session's GitHub settings into another's (the review round,
+          MINOR 2; GitHubPanel cleared it on a session change before). */}
+      {!isAsk && <GitHubGroup key={session.id} session={session} />}
     </span>
   )
 }

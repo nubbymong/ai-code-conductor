@@ -233,4 +233,18 @@ describe('the Codex group (lane V3, mockup v8)', () => {
     expect(cli.getAttribute('data-tone')).toBe('warn')
     expect(cli.querySelector('.cap-word[data-on]')?.textContent).toBe('expired')
   })
+
+  // The review round (NIT 8): a sign-in that fails changed nothing and said
+  // nothing. The store keeps main's reason per account; the part says it on
+  // hover, with no sentence on the part.
+  it('a chatgpt.com sign-in that failed says why on its hover, and only for its own account', () => {
+    withAccount('signed-in')
+    act(() => { web.useCodexWebStore.setState({ byAccount: { [ACCT]: { status: 'none' } as never }, errors: { [ACCT]: 'the browser window was closed' }, refresh: vi.fn(async () => {}) } as never) })
+    renderWith(makeSession())
+    const chat = part('session-pill-chatgpt')!
+    expect(chat.getAttribute('title')).toBe("chatgpt.com web session for this session's account — could not sign in: the browser window was closed")
+    expect(chat.textContent).toBe('chatgpt.comSign in')
+    act(() => { web.useCodexWebStore.setState({ errors: { other: 'not this one' } } as never) })
+    expect(part('session-pill-chatgpt')!.getAttribute('title')).toBe("chatgpt.com web session for this session's account")
+  })
 })

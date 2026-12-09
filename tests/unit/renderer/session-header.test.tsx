@@ -612,6 +612,33 @@ describe('the joined groups (lane V3, mockup v8)', () => {
     expect((window.electronAPI.accountWeb.status as any).mock.calls.length).toBeGreaterThan(before)
   })
 
+  // The review round (NIT 8): a failed Sign in changed nothing and said
+  // nothing (it ignored main's { ok: false, error }, and a throw was an
+  // unhandled rejection). It says why on the part's hover, then reads again.
+  it('a Sign in that fails says why on the part\'s hover, then reads again; a throw says it could not start', async () => {
+    const signIn = vi.fn(async () => ({ ok: false, error: 'the browser window was closed' }))
+    ;(window.electronAPI as any).accountWeb.signIn = signIn
+    useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'Work', accountEmail: 'me@work.co' } as any] })
+    useAccountAuthStore.setState({ byProfile: { p1: { cliAuthed: true, web: 'none', loading: false, fetchedAt: 1 } } })
+    render(makeSession({ profileId: 'p1', provider: 'claude' }))
+    const before = (window.electronAPI.accountWeb.status as any).mock.calls.length
+    await act(async () => { (part('session-pill-claudeai').querySelector('.cap-act') as HTMLButtonElement).click() })
+    await act(async () => { await Promise.resolve() })
+    expect(part('session-pill-claudeai').getAttribute('title')).toBe("claude.ai web session for this session's account — could not sign in: the browser window was closed")
+    expect(part('session-pill-claudeai').textContent).toBe('claude.aiSign in')
+    expect((window.electronAPI.accountWeb.status as any).mock.calls.length).toBeGreaterThan(before)
+    // A sign-in that throws: it could not start, said the same way.
+    signIn.mockImplementationOnce(async () => { throw new Error('ipc gone') })
+    await act(async () => { (part('session-pill-claudeai').querySelector('.cap-act') as HTMLButtonElement).click() })
+    await act(async () => { await Promise.resolve() })
+    expect(part('session-pill-claudeai').getAttribute('title')).toContain('could not sign in: the sign-in could not start')
+    // A sign-in that works takes the reason away.
+    signIn.mockImplementationOnce(async () => ({ ok: true, state: { phase: 'done' } }) as never)
+    await act(async () => { (part('session-pill-claudeai').querySelector('.cap-act') as HTMLButtonElement).click() })
+    await act(async () => { await Promise.resolve() })
+    expect(part('session-pill-claudeai').getAttribute('title')).toBe("claude.ai web session for this session's account")
+  })
+
   it('expired: tinted, one word, Sign in; Claude Code signed out: its ring and a quiet word', () => {
     useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'Work', accountEmail: 'me@work.co' } as any] })
     useAccountAuthStore.setState({ byProfile: { p1: { cliAuthed: false, web: 'expired', loading: false, fetchedAt: 1 } } })
@@ -674,6 +701,22 @@ describe('the joined groups (lane V3, mockup v8)', () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull()
     await act(async () => { gh.click() })
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Configure GitHub for this session')
+  })
+
+  // The review round (MINOR 2): one header serves every tab, and the
+  // dialog's form keeps the session it opened for, so a Configure dialog left
+  // open across a tab change (Ctrl+Tab, Ctrl+1 to 9, or its tab closing)
+  // would save one session's GitHub settings into another's. GitHubPanel
+  // cleared it on a session change; the header's GitHub group is keyed by it.
+  it('a Configure dialog left open closes when the tab changes', async () => {
+    render(makeSession({ id: 's1' }))
+    await act(async () => { part('session-pill-github').click() })
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+    render(makeSession({ id: 's2', label: 'api' }))
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    // Back on the first tab, nothing reopens by itself.
+    render(makeSession({ id: 's1' }))
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
 
   it('GitHub found and not connected: "detected" and one action, Configure', async () => {
