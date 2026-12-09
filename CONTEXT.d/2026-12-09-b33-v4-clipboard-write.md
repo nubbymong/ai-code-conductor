@@ -29,8 +29,10 @@ What changed (base c4ac34b10):
   claude.ai view only (:239); granted to the view's webContents by its id (:859), ended by
   `closeAccountPane` (:1062) and by an open that fails after the view was made (:1045). The wrong
   comment is corrected (:816-828).
-- The sign-in link window (`sign-in-link.ts`) is not touched: its rule ignores the new argument,
-  and its tests pass unchanged.
+- The sign-in link window's rule and grant (`sign-in-link.ts`) are not touched: its rule ignores
+  the new argument, and its tests' assertions pass unchanged. Three comments that said every
+  other surface on the partition is granted nothing (`sign-in-link.ts`, `in-app-sign-in.ts`,
+  `account-web-sign-in-link.test.ts`) were corrected in a comment-only commit; no code moved there.
 
 ### ADR-009 note for #320 (no adversarial pass in this beta; one round runs before stable)
 
@@ -48,8 +50,16 @@ naming no URL; a clipboard read and each of Electron's other permission names re
 `tests/unit/account-web-artifacts-and-ipc.test.ts` and `tests/unit/account-web-pane-view.test.ts`
 (each surface's own webContents granted, another webContents not, the grant gone on close and
 after a failed open), the chatgpt.com pane's test file (that view granted nothing),
-and `tests/unit/account-web-sign-in-link.test.ts` unchanged. Each new rule is red under its
-mutant: 15 mutants, one at a time, the file restored after each, all red.
+and `tests/unit/account-web-sign-in-link.test.ts` (assertions unchanged). Each new rule is red
+under its mutant: 15 mutants, one at a time, the file restored after each, all red.
+
+What the rule is, for the pre-stable round: it decides on the requesting frame's last committed
+URL, because that is all Electron's request details carry (`requestingUrl`); it does not see the
+frame's security origin. So the round's list for #320 includes: a sandboxed or opaque-origin
+document that is served from an https://claude.ai URL (claude.ai serves artifact content from
+another host, so none is known today); a popup opened from the artifacts window (it is a separate
+webContents with no grant, by design); and the repeat of the live clipboard probe on the released
+beta.33 in the artifacts window, in the account pane, and with claude.ai's own Copy button.
 
 No e2e or live check covers it on a CI leg: these windows load claude.ai over the network on a
 signed-in account partition, no CI leg signs in to claude.ai, and a stand-in page served locally
