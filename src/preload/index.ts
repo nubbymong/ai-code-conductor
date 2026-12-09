@@ -948,8 +948,8 @@ export interface ElectronAPI {
     restart: (serviceId: string) => Promise<{ ok: boolean; reason?: string }>
     onUpdate: (callback: (snap: import('../shared/service-health').DiagnosticsSnapshot) => void) => () => void
     /** 2.1.3-beta.32 (planning #552): the helpers' reports; `true` while the
-     *  Services overlay is open. */
-    helpers: (watching?: boolean) => Promise<import('../shared/service-health').HelperHealthSnapshot>
+     *  Services overlay is open. `wait` false: the figures held now, at once. */
+    helpers: (watching?: boolean, wait?: boolean) => Promise<import('../shared/service-health').HelperHealthSnapshot>
   }
   /** The Machines page: This computer's session helper and the terminals it holds. */
   machines: {
@@ -1598,9 +1598,9 @@ const electronAPI: ElectronAPI = {
     onUpdate: (callback: (snap: import('../shared/service-health').DiagnosticsSnapshot) => void) =>
       onChannel(IPC.SERVICE_HEALTH_UPDATE, callback),
     // 2.1.3-beta.32 (lane L17 step L17.2, planning #552): the helpers' reports;
-    // only `watching === true` crosses as true.
-    helpers: (watching?: boolean): Promise<import('../shared/service-health').HelperHealthSnapshot> =>
-      ipcRenderer.invoke(IPC.HELPER_HEALTH_GET, watching === true),
+    // only `watching === true` crosses as true, and only `wait === false` as false.
+    helpers: (watching?: boolean, wait?: boolean): Promise<import('../shared/service-health').HelperHealthSnapshot> =>
+      ipcRenderer.invoke(IPC.HELPER_HEALTH_GET, watching === true, wait !== false),
   },
   machines: {
     status: (): Promise<import('../shared/machines').MachineStatus> =>

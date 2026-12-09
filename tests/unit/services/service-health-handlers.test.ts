@@ -17,10 +17,10 @@ function registered(): Map<string, (...args: unknown[]) => Promise<unknown>> {
 }
 
 const SNAP: DiagnosticsSnapshot = { capturedAt: 1, services: [], log: [] }
-const HELPERS: HelperHealthSnapshot = { capturedAt: 2, machines: [], events: [] }
+const HELPERS: HelperHealthSnapshot = { capturedAt: 2, since: 1, machines: [], events: [] }
 /** A stand-in collector: what it was asked, and its one answer. */
 function helpersSource() {
-  const read = vi.fn(async (_watching: boolean) => HELPERS)
+  const read = vi.fn(async (_watching: boolean, _wait?: boolean) => HELPERS)
   return { read, source: () => ({ read }) }
 }
 
@@ -42,6 +42,19 @@ describe('service-health-handlers', () => {
     await call({})
     await call({}, { watching: true })
     expect(h.read.mock.calls.map((c) => c[0])).toEqual([true, false, false, false, false])
+  })
+
+  it('the helpers channel waits for the asks unless its second argument is exactly false (the held figures, at once)', async () => {
+    const h = helpersSource()
+    registerServiceHealthHandlers({ snapshot: () => SNAP, restart: () => ({ ok: true }) }, h.source)
+    const call = registered().get(IPC.HELPER_HEALTH_GET)!
+    await call({}, true, false)
+    await call({}, true, true)
+    await call({}, true)
+    await call({}, true, 'false')
+    await call({}, true, 0)
+    await call({}, true, null)
+    expect(h.read.mock.calls.map((c) => c[1])).toEqual([false, true, true, true, true, true])
   })
 
   it('GET answers with the registry snapshot, read at the time of the call', async () => {
