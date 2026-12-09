@@ -18,10 +18,14 @@ const BAND_COLOUR: Readonly<Record<SwitchBand, string>> = {
 
 export const GROUP_WORDS: Readonly<Record<SwitchGroupId, string>> = { free: NOT_IN_USE, used: IN_USE }
 
+/** The dot of an account the page has no colour for (neutral, never an
+ *  identity colour made up for it). */
+export const NO_COLOUR = 'var(--text-muted)'
+
 /** The account's colour, as its card draws it. */
 export function useRowColour(): (row: Pick<SwitchRow, 'colourKey'>) => string {
   const theme = useResolvedTheme()
-  return (row) => resolveIdentityColor(row.colourKey, theme)
+  return (row) => (row.colourKey ? resolveIdentityColor(row.colourKey, theme) : NO_COLOUR)
 }
 
 /** The tick on the account the tab runs on (hidden on every other row, so
@@ -77,10 +81,11 @@ export function ResetHours({ row, testId }: { row: Pick<SwitchRow, 'hours' | 'ho
   )
 }
 
-/** A group's name over its rows (10 px, as the app's group headers). */
+/** A group's name over its rows (10 px, as the app's group headers), in the
+ *  text colour as the approved v3 draws it (.sw-gh), not the muted one. */
 export function GroupHead({ id, testId, inset }: { id: SwitchGroupId; testId?: string; inset: string }) {
   return (
-    <div className={`text-[10px] leading-4 tracking-[0.06em] whitespace-nowrap py-1 ${inset}`} style={{ color: 'var(--text-muted)' }} data-testid={testId} id={testId}>
+    <div className={`text-[10px] leading-4 tracking-[0.06em] whitespace-nowrap py-1 ${inset}`} style={{ color: 'var(--color-text)' }} data-testid={testId} id={testId}>
       {GROUP_WORDS[id]}
     </div>
   )

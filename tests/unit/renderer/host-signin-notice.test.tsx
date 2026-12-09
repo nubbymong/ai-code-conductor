@@ -52,6 +52,8 @@ const { default: HostSignInNotice } = await import('../../../src/renderer/compon
 const { useSwitchDialogStore } = await import('../../../src/renderer/components/switch-account/SwitchAccountDialog')
 const { forgetSwitchListReads } = await import('../../../src/renderer/components/switch-account/useSwitchList')
 const { ACCOUNT_STATE_WORDS } = await import('../../../src/shared/account-state-words')
+const { USED_BY_ANOTHER_INSTALL } = await import('../../../src/renderer/components/accounts/words')
+const { sentencesIn } = await import('./no-sentence-harness')
 const { useSwitchAccount, useSwitchChoiceStore, answerSwitchChoice, claudeSwitchBackTarget, forgetClaudeSwitchBack, switchHelperTabNoted } = await import('../../../src/renderer/hooks/useSwitchAccount')
 const { SwitchAccountTabHost } = await import('../../../src/renderer/components/SwitchAccountChoice')
 const { registerScreenReader } = await import('../../../src/renderer/components/terminal/screenRegistry')
@@ -171,6 +173,8 @@ describe('the not-signed-in notice before a helper launch (frame 2)', () => {
     // Lend from this computer is left out, not greyed (Q7); no Adopt; no sentence.
     expect(document.body.textContent).not.toMatch(/lend|adopt/i)
     expect(dialog()!.querySelector('p')).toBeNull()
+    // The no-sentence helper (planning #565), over the notice-driven dialog.
+    expect(sentencesIn(dialog()!, ['Rocky', 'Work', 'Personal', 'Hobby'])).toEqual([])
   })
 
   it('signed in there as another account: Sign in, its one reason line as the hover; with no other account signed in there, nothing to press', async () => {
@@ -578,7 +582,9 @@ describe('a folder that may be this computer\'s own from an earlier install', ()
     await push(adoptable())
     expect(dialog()).not.toBeNull()
     expect(byTest('switch-row-p2-action')).toBeNull()
-    expect(byTest('switch-row-p2')?.getAttribute('title')).toBe(ACCOUNT_STATE_WORDS['used-elsewhere'].reason)
+    // Its folder may be this computer's own, which the app cannot tell: a
+    // line that is true either way, with no earlier-install word.
+    expect(byTest('switch-row-p2')?.getAttribute('title')).toBe(USED_BY_ANOTHER_INSTALL)
     expect(dialog()!.textContent).not.toMatch(/adopt|earlier install|migrat/i)
     expect(byTest('switch-row-p1')?.getAttribute('data-action')).toBe('switch')
     expect(byTest('switch-account-close')).not.toBeNull()
@@ -592,6 +598,7 @@ describe('a folder that may be this computer\'s own from an earlier install', ()
     await mount(<HostSignInNotice />)
     await push(adoptable())
     expect(byTest('switch-row-p2-action')).toBeNull()
+    // Known to be the app's on another computer: D54's own line.
     expect(byTest('switch-row-p2')?.getAttribute('title')).toBe(ACCOUNT_STATE_WORDS['used-elsewhere'].reason)
     expect(dialog()!.textContent).not.toMatch(/adopt/i)
   })

@@ -16,12 +16,15 @@
 // PURE: the model's functions over the owner's seed
 // (tests/unit/renderer/fixtures/accounts-page-seeds.ts) and hand-made reads.
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { ledgerItems, type LedgerItem } from '../../../src/renderer/components/accounts/ledger'
 import { ragFor } from '../../../src/renderer/components/usage-dots'
 import type { AccountsPageData } from '../../../src/renderer/components/accounts/model'
 import type { HostMachineAccounts } from '../../../src/shared/host-accounts'
-import { switchAction, switchBand, switchGroups, switchOrder, switchRows, type SwitchAllowed, type SwitchPlace, type SwitchRow } from '../../../src/renderer/components/switch-account/model'
+import { mergeUsage, switchAction, switchBand, switchGroups, switchOrder, switchRows, type SwitchAllowed, type SwitchPlace, type SwitchRow } from '../../../src/renderer/components/switch-account/model'
 import { HOUR, MIN, NOW, PROFILES, REGISTRY, ownerSeed, pid, rid, weekly, session as fiveHour } from './fixtures/accounts-page-seeds'
+import { ACCOUNT_ACTION_WORDS, ACCOUNT_STATE_WORDS } from '../../../src/shared/account-state-words'
+import { NOT_READ, SIGN_IN, USED_BY_ANOTHER_INSTALL } from '../../../src/renderer/components/accounts/words'
 
 const data = (over: (d: AccountsPageData) => void = () => {}): AccountsPageData => {
   const { initialOpen: _o, reloadProfiles: _r, ...seed } = ownerSeed()
@@ -105,6 +108,17 @@ describe('two groups, each the least used first', () => {
   })
 })
 
+describe('the words are D54\'s one table, never a second copy', () => {
+  it('Sign in and Not read are the table\'s words, and words.ts holds no literal of either', () => {
+    expect(SIGN_IN).toBe(ACCOUNT_ACTION_WORDS['sign-in'])
+    expect(NOT_READ).toBe(ACCOUNT_STATE_WORDS['not-read'].label)
+    const text = readFileSync(new URL('../../../src/renderer/components/accounts/words.ts', import.meta.url), 'utf8')
+    expect(text).toContain("from '../../../shared/account-state-words'")
+    expect(text).not.toContain("= 'Sign in'")
+    expect(text).not.toContain("= 'Not read'")
+  })
+})
+
 describe('Primary and Default tell apart two accounts on one address', () => {
   it('two profiles on one address: the primary one says Primary, the other says nothing', () => {
     const d = data((x) => {
@@ -135,11 +149,21 @@ describe('each account\'s action on the tab\'s machine', () => {
     expect(switchAction(undefined, allowed('p'), machine(read('someone-else')), NOW)).toEqual({ ready: false, action: 'sign-in', reason: 'Other account' })
   })
 
-  it('another machine: a folder there that is another computer\'s, or carries an earlier install\'s mark: nothing to press, no Adopt, one reason line', () => {
+  it('another machine: a folder there that is another computer\'s: nothing to press, D54\'s one reason line', () => {
     const elsewhere = switchAction(undefined, allowed('p'), machine(read('not-signed-in', { elsewhere: ['p'] })), NOW)
-    const earlier = switchAction(undefined, allowed('p'), machine(read('not-signed-in', { elsewhere: ['p'], mayBeEarlierInstall: true })), NOW)
     expect(elsewhere).toEqual({ ready: false, action: 'none', reason: 'Used by the app on another computer' })
-    expect(earlier).toEqual(elsewhere)
+  })
+
+  it('another machine: a folder that carries an earlier install\'s mark: nothing to press, no Adopt, and a line that is true either way (it may be this computer\'s own), with no earlier-install or migration word', () => {
+    const earlier = switchAction(undefined, allowed('p'), machine(read('not-signed-in', { elsewhere: ['p'], mayBeEarlierInstall: true })), NOW)
+    expect(earlier).toEqual({ ready: false, action: 'none', reason: USED_BY_ANOTHER_INSTALL })
+    expect(USED_BY_ANOTHER_INSTALL).toBe('Used by another install')
+    expect(USED_BY_ANOTHER_INSTALL).not.toMatch(/earlier|migrat|adopt|another computer/i)
+  })
+
+  it('another machine: the machine\'s own sign-in as that account is a switch, like a sign-in in its own folder', () => {
+    expect(switchAction(undefined, allowed('p'), machine(read('machine-own')), NOW)).toEqual({ ready: true, action: 'switch' })
+    expect(switchAction(undefined, allowed('p'), machine(read('machine-own', { elsewhere: ['p'] })), NOW)).toEqual({ ready: true, action: 'switch' })
   })
 
   it('another machine not read (an upgrader\'s first run, or a machine that did not answer): the switch\'s own route, "Not read"', () => {
@@ -186,5 +210,36 @@ describe('upgraders: no account hidden, no figure made up', () => {
   it('an account the page has no line for yet: drawn by the switch list\'s name for it, with no figure', () => {
     const rows = switchRows({ allowed: [{ id: 'p-new', label: 'New one', current: false, disabled: false }], items: [] as LedgerItem[], providerId: PROFILES, source: 'profile', place: here(), now: NOW })
     expect(rows).toEqual([expect.objectContaining({ id: 'p-new', name: 'New one', used: null, band: 'none', hours: null, action: 'open', ready: false })])
+    // No colour is known for it: none is made up (the dot is drawn neutral).
+    expect(rows[0].colourKey).toBeNull()
+  })
+})
+
+// The fix round after the first review (2.1.3-beta.33, #550).
+describe('the line\'s reason to sign in again travels with the row (the page\'s own sign-in again)', () => {
+  const PROBLEM = { kind: 'wrong-account', signedInAs: 'other@example.net', labelledAs: 'c***@example.net' } as const
+  it('a duplicate or wrong-account line carries its reason; a line with none, or a malformed one, carries none', () => {
+    const withProblem = (problem: unknown) => profileRows(data((d) => { d.profiles.usage[pid('cl1entc')] = { ...d.profiles.usage[pid('cl1entc')], signInProblem: problem as never } }))
+    expect(rowOf(withProblem(PROBLEM), 'cl1entc').signInProblem).toEqual(PROBLEM)
+    expect(rowOf(withProblem({ kind: 'duplicate', account: 'w***@example.com', profileIds: [pid('w0rk')] }), 'cl1entc').signInProblem).toMatchObject({ kind: 'duplicate' })
+    expect(rowOf(withProblem(undefined), 'cl1entc').signInProblem).toBeNull()
+    expect(rowOf(withProblem({ kind: 'wrong-account' }), 'cl1entc').signInProblem).toBeNull()
+    // An account the page has no line for: none.
+    const none = switchRows({ allowed: [{ id: 'p-new', label: 'New one', current: false, disabled: false }], items: [] as LedgerItem[], providerId: PROFILES, source: 'profile', place: here(), now: NOW })
+    expect(none[0].signInProblem).toBeNull()
+  })
+})
+
+describe('mergeUsage: the page\'s reading, or main\'s where that is newer', () => {
+  const u = (fetchedAt: number, status = 'ok') => ({ profileId: 'p', email: null, name: 'P', isPrimary: false, status, buckets: [], fetchedAt }) as never
+  it('main\'s reading newer than the page\'s (a sign-in just made): main\'s; older, or the same time: the page\'s; none on the page: main\'s', () => {
+    const page = { a: u(100, 'needs-login'), b: u(500), c: u(300) }
+    const known = { a: u(200), b: u(400), c: u(300), d: u(50) }
+    const merged = mergeUsage(page, known)
+    expect(merged.a).toBe(known.a)
+    expect(merged.b).toBe(page.b)
+    expect(merged.c).toBe(page.c)
+    expect(merged.d).toBe(known.d)
+    expect(Object.keys(merged).sort()).toEqual(['a', 'b', 'c', 'd'])
   })
 })

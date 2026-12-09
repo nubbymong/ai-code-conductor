@@ -47,9 +47,21 @@ export interface AccountSessionsData {
 }
 
 export type Held = Pick<HeldSession, 'id' | 'kind' | 'label' | 'tabId' | 'accountId' | 'run'>
-type Kept = { did: string; sessions: ReadonlyArray<RemoteKeptSession> }
+export type Kept = { did: string; sessions: ReadonlyArray<RemoteKeptSession> }
 
 const EMPTY_HELD: readonly Held[] = []
+
+/** What the page last read of the sessions kept on each machine, kept while
+ *  the app runs (never saved). 2.1.3-beta.33 (#550): read only, by the
+ *  Switch Account list, so its In use counts the sessions kept on a machine
+ *  as the page does, without the one list exec per machine that a read of
+ *  its own would cost on every right-click. Empty until the page has been
+ *  shown this run (a machine's kept session is then counted from the
+ *  page's next read). */
+let keptMemory: readonly Kept[] = []
+export function accountsKeptSessions(): readonly Kept[] { return keptMemory }
+/** Forget what the page last read of the kept sessions (tests). */
+export function forgetAccountsKeptSessions(): void { keptMemory = [] }
 
 /** The app's own record of the sessions it started (accounts.sessions).
  *  2.1.3-beta.33 (#550): exported, read by the Switch Account list as the
@@ -132,7 +144,11 @@ export function useAccountSessions(tabs: readonly AccountTab[]): AccountSessions
   // The machines' kept sessions and names: once each time the page is shown.
   useEffect(() => {
     if (!onScreen) return
-    void readKept().then((k) => { if (alive.current && k) setKept(k) })
+    void readKept().then((k) => {
+      // Remembered even when the page has gone: it is a read of main.
+      if (k) keptMemory = k
+      if (alive.current && k) setKept(k)
+    })
     void readMachineNames().then((n) => { if (alive.current && n) setMachineNames(n) })
   }, [onScreen])
 

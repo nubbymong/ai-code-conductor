@@ -16,7 +16,7 @@
 // switches the tab to it), not signed in there (Sign in, or Signing in while
 // its sign-in tab runs), not known there (a press goes the switch's own way,
 // which reads the machine and says why when it cannot), or nothing to offer
-// (inactive, blocked, or its folder there is the app's on another computer):
+// (inactive, blocked, or its folder there is another install's):
 // that row is drawn, with the one reason line as its hover. No state words
 // (the approved v3) and no Adopt here (owner, 2026-12-09: adoption is part of
 // the first install, never offered later).
@@ -25,12 +25,13 @@
 import type { HostMachineAccounts } from '../../../shared/host-accounts'
 import type { IdentityColorKey } from '../../../shared/identity-colors'
 import type { ProviderId } from '../../../shared/providers'
+import { usageSignInProblem, type AccountUsage, type UsageSignInProblem } from '../../../shared/usage-types'
 import { ACCOUNT_STATE_WORDS, type AccountMachineState } from '../../../shared/account-state-words'
 import { ragFor, type RagState } from '../usage-dots'
 import { cardRole, cardUsage } from '../accounts/cards'
 import { signedInHere, type LedgerItem } from '../accounts/ledger'
 import { stateOn } from '../accounts/machineRows'
-import { FIGURE_WAITING, INACTIVE_WORD, NOT_READ, shareTitle } from '../accounts/words'
+import { FIGURE_WAITING, INACTIVE_WORD, NOT_READ, shareTitle, USED_BY_ANOTHER_INSTALL } from '../accounts/words'
 
 /** A share's band: the app's one rule (ragFor); `none` with no share. */
 export type SwitchBand = RagState | 'none'
@@ -51,7 +52,10 @@ export interface SwitchRow {
   name: string
   /** Primary, or a provider's Default (the cards' role words). */
   role: string | null
-  colourKey: IdentityColorKey
+  /** The account's identity colour, as its card draws it; null for an
+   *  account the page has no line for (no colour known: drawn in the
+   *  neutral one, never one made up). */
+  colourKey: IdentityColorKey | null
   /** The share used of the window it is judged by; null with none. */
   used: number | null
   approx: boolean
@@ -62,6 +66,11 @@ export interface SwitchRow {
   hours: number | null
   /** The hours' hover: the exact day and time ("Resets Tue 14:00"). */
   hoursTitle: string
+  /** Why a profile that holds a sign-in must still sign in again (a
+   *  duplicate or wrong-account one), from the page's line for it: the sign-in
+   *  tab's banner then names the account to choose, as the page's own
+   *  sign-in again does. Null with none. */
+  signInProblem: UsageSignInProblem | null
   /** The tab runs on it now. */
   current: boolean
   /** A session runs on it, on any computer (the page's In use). */
@@ -97,6 +106,18 @@ export function switchFigure(item: LedgerItem, now: number): Pick<SwitchRow, 'us
     hours: reset?.kind === 'hours' ? reset.hours : null,
     hoursTitle: reset?.title ?? '',
   }
+}
+
+/** Each profile's reading as the list takes it: what the page last showed,
+ *  or main's last known one where that is newer (a sign-in just made reads
+ *  newer than the page's line for it; a tie keeps the page's). */
+export function mergeUsage(page: Readonly<Record<string, AccountUsage>>, known: Readonly<Record<string, AccountUsage>>): Record<string, AccountUsage> {
+  const out: Record<string, AccountUsage> = { ...page }
+  for (const [id, u] of Object.entries(known)) {
+    const p = page[id]
+    if (!p || u.fetchedAt > p.fetchedAt) out[id] = u
+  }
+  return out
 }
 
 /** Least used first, an account with no share after every share; then the
@@ -148,10 +169,13 @@ export function switchAction(item: LedgerItem | undefined, allowed: SwitchAllowe
     if (state === 'not-signed-in' || state === 'someone-else') {
       return { ready: false, action: place.signingIn.has(allowed.id) ? 'signing-in' : 'sign-in', ...(state === 'someone-else' ? { reason: reasonOf(state) } : {}) }
     }
-    // A folder there that is the app's on another computer (or carries
-    // another install's mark): no sign-in from here, and no Adopt in this
-    // list. Its hover is the same one reason line either way.
-    if (state === 'used-elsewhere' || state === 'earlier-install') return { ready: false, action: 'none', reason: reasonOf('used-elsewhere') }
+    // A folder there that is the app's on another computer, or carries
+    // another install's mark: no sign-in from here, and no Adopt in this
+    // list. The first keeps D54's line; the second may be this computer's
+    // own, so its line is one that is true either way (no earlier-install
+    // word, the owner's rule of 2026-12-09).
+    if (state === 'used-elsewhere') return { ready: false, action: 'none', reason: reasonOf('used-elsewhere') }
+    if (state === 'earlier-install') return { ready: false, action: 'none', reason: USED_BY_ANOTHER_INSTALL }
     return { ready: false, action: 'open', reason: NOT_READ }
   }
   // This computer: the Accounts page's own rule for signed in here.
@@ -194,8 +218,9 @@ export function switchRows(input: {
       source,
       name: it?.name ?? a.label,
       role: it ? cardRole(it) : null,
-      colourKey: it?.colourKey ?? 'mauve',
+      colourKey: it?.colourKey ?? null,
       ...figure,
+      signInProblem: usageSignInProblem(it?.row?.signInProblem),
       current: a.current,
       inUse: it?.entry.inUse === true,
       ...switchAction(it, a, place, now),

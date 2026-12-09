@@ -41,6 +41,7 @@ import { openHostSignInTab } from '../../utils/hostSignIn'
 import { sessionHostAccountId } from '../../utils/hostProviderAccounts'
 import { DialogFooter, DialogButton, DialogOverlay, DialogPanel } from '../ui/Dialog'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
+import { machineReasonText } from '../../../shared/machine-reason-words'
 import { CLOSE, noSshConfigFor, SIGN_IN, SIGNING_IN, SWITCH_ACCOUNT } from '../accounts/words'
 import { switchGroups, type SwitchRow } from './model'
 import { useSwitchList } from './useSwitchList'
@@ -110,8 +111,8 @@ export function SwitchAccountDialog({ sessionId, notice }: { sessionId: string; 
   // The tab is on the account a press switched it to: the dialog has done
   // its part. The carry question a press asks (D48) sits over the dialog
   // until then: Cancel leaves the dialog as it was, as the approved mockup's.
-  const now = session ? sessionHostAccountId(session) : undefined
-  useEffect(() => { if (picked && now === picked) close() }, [picked, now, close])
+  const onAccount = session ? sessionHostAccountId(session) : undefined
+  useEffect(() => { if (picked && onAccount === picked) close() }, [picked, onAccount, close])
 
   if (!session || !list) return null
 
@@ -132,11 +133,17 @@ export function SwitchAccountDialog({ sessionId, notice }: { sessionId: string; 
   const signIn = (row: SwitchRow) => {
     setProblem(null)
     if (!list.remote) {
-      reauth({ id: row.id, name: row.name })
+      // As the Accounts page's card does (useAccountsPageActions signInAgain):
+      // the line's reason travels with the tab, so its banner names the
+      // account to choose (#444); and once the sign-in lands, this list reads
+      // the account's sign-in and figure again, so its row leaves "Signing in".
+      reauth({ id: row.id, name: row.name }, () => list.signedIn(row.id), row.signInProblem ?? undefined)
       return
     }
     const machine = useHostAccountsStore.getState().machines.find((m) => m.did === list.did)
-    if (!machine) { setProblem({ text: noSshConfigFor(list.machineName), title: noSshConfigFor(list.machineName) }); return }
+    // The machine has gone from the Machines list since this opened: its own
+    // short line (D57's code), not a missing SSH config.
+    if (!machine) { const gone = machineReasonText('machine-not-listed'); setProblem({ text: gone, title: gone }); return }
     const r = openHostSignInTab(machine, row.id, list.providerId)
     // Its one refusal: no saved SSH config reaches the machine (the code's
     // short line; the whole reason is its hover), as the Accounts bar's.
@@ -235,6 +242,10 @@ function DialogRow({ row, colour, onPress, onSignIn }: { row: SwitchRow; colour:
     )
   }
   const button = row.action === 'sign-in' || row.action === 'signing-in'
+  // The approved v3: while it runs, the action gives way to its state, plain
+  // muted text with no border and no fill at full strength (the mockup's
+  // .swd-end .lb:disabled).
+  const signing = row.action === 'signing-in'
   return (
     <div className={ROW} style={ROW_TRACKS} aria-current={row.current ? 'true' : undefined} title={button ? undefined : row.reason} data-testid={id} data-action={row.current ? 'current' : row.action}>
       {lead}
@@ -243,13 +254,14 @@ function DialogRow({ row, colour, onPress, onSignIn }: { row: SwitchRow; colour:
           <button
             type="button"
             onClick={onSignIn}
-            disabled={row.action === 'signing-in'}
+            disabled={signing}
             title={row.reason}
-            className="inline-flex items-center h-6 px-2 rounded-[7px] text-xs font-medium whitespace-nowrap focus-ring transition-colors duration-150 motion-reduce:transition-none hover:bg-[var(--surface-overlay)] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
-            style={{ border: '1px solid var(--border-strong)', color: 'var(--text-secondary)' }}
+            className={`inline-flex items-center whitespace-nowrap focus-ring ${signing ? 'text-[11px] leading-4 font-normal cursor-default' : 'h-6 px-2 rounded-[7px] text-xs font-medium transition-colors duration-150 motion-reduce:transition-none hover:bg-[var(--surface-overlay)]'}`}
+            style={signing ? { border: '1px solid transparent', color: 'var(--text-muted)' } : { border: '1px solid var(--border-strong)', color: 'var(--text-secondary)' }}
             data-testid={`${id}-action`}
+            data-state={signing ? 'signing-in' : 'sign-in'}
           >
-            {row.action === 'signing-in' ? SIGNING_IN : SIGN_IN}
+            {signing ? SIGNING_IN : SIGN_IN}
           </button>
         )}
       </span>

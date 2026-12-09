@@ -12,15 +12,19 @@
 //    (accountProfiles.authInfo, quiet), for "signed in here";
 //  - In use as the page counts it: this window's tabs (accountTabs), the
 //    app's record of its sessions, the sessions held on This computer and the
-//    left-running entries not known to be dead, merged once per session
-//    (shared/account-views.ts sessionsOnAccounts). The kept-sessions list of
-//    each machine is the one source the page has that this list does not
-//    read: it is one exec per machine, too much for a right-click.
+//    sessions kept on each machine and the left-running entries not known to
+//    be dead, merged once per session (shared/account-views.ts
+//    sessionsOnAccounts). The kept-sessions list of each machine is the one
+//    source this list does not read itself (one exec per machine, too much
+//    for a right-click): it takes what the page last read of it
+//    (accounts/useAccountSessions accountsKeptSessions), so an account whose
+//    only session is kept on a machine is In use here as on the page once
+//    the page has been shown this run.
 //  - another machine's sign-ins from its last read (hostAccountsStore), as
 //    the Accounts bar's Machines row and the Machines page read them.
 // What it read last is kept while the app runs, so the next opening draws at
 // once.
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Session } from '../../stores/sessionStore'
 import { useSessionStore } from '../../stores/sessionStore'
 import { useAccountProfilesStore } from '../../stores/accountProfilesStore'
@@ -38,12 +42,12 @@ import type { ProviderId } from '../../../shared/providers'
 import { ledgerItems, PROFILES_PROVIDER } from '../accounts/ledger'
 import type { AccountsPageData } from '../accounts/model'
 import { accountsPageShown, accountTabs } from '../accounts/useAccountsPageData'
-import { readHeld, readRecord, tabsWithRecord, type Held } from '../accounts/useAccountSessions'
+import { accountsKeptSessions, readHeld, readRecord, tabsWithRecord, type Held } from '../accounts/useAccountSessions'
 import { THIS_COMPUTER } from '../accounts/words'
 import { switchAccountItems } from '../../utils/switchAccountItems'
 import { machineLabel, sessionMachine, sshTarget } from '../../utils/hostAccounts'
 import { sessionHostAccountId, signsInByRegistry } from '../../utils/hostProviderAccounts'
-import { switchRows, type SwitchPlace, type SwitchRow } from './model'
+import { mergeUsage, switchRows, type SwitchPlace, type SwitchRow } from './model'
 
 /** What the list read last, kept while the app runs (never saved). */
 interface Reads {
@@ -82,6 +86,17 @@ async function readKnown(): Promise<Record<string, AccountUsage> | null> {
   } catch { return null }
 }
 
+/** One profile's figure again from main, as the page's own sign-in again
+ *  takes it (useAccountsPageData refreshProfile); null when none came. */
+async function readOne(profileId: string): Promise<AccountUsage | null> {
+  try {
+    const door = window.electronAPI?.accountUsage?.fetchOne
+    if (typeof door !== 'function') return null
+    const one = await door(profileId)
+    return one && typeof one.profileId === 'string' && typeof one.fetchedAt === 'number' && Array.isArray(one.buckets) ? one : null
+  } catch { return null }
+}
+
 export interface SwitchList {
   /** The tab's machine by its own name: This computer, or the machine's. */
   machineName: string
@@ -97,6 +112,10 @@ export interface SwitchList {
   /** This opening's reads have all answered (or failed): the rows hold
    *  still from here (the dialog then puts the focus on its first row). */
   settled: boolean
+  /** A sign-in of `profileId` here has landed: its sign-in and its figure
+   *  are read again, so its row leaves "Signing in" for what it now is (the
+   *  page's own sign-in again does the same for its line). */
+  signedIn: (profileId: string) => void
 }
 
 /**
@@ -119,6 +138,18 @@ export function useSwitchList(session: Session | null | undefined, did?: string)
   const liveness = useDetachedLivenessStore((s) => s.bySession)
   const [reads, setReads] = useState<Reads>(() => ({ ...last }))
   const [settled, setSettled] = useState(false)
+  // The sign-in a row started can land after the list has gone: what it
+  // reads then is still kept (for the next opening), and nothing is drawn.
+  const mounted = useRef(true)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
+  const signedIn = useCallback((profileId: string) => {
+    const take = (part: Partial<Reads>) => {
+      Object.assign(last, part)
+      if (mounted.current) setReads((prev) => ({ ...prev, ...part }))
+    }
+    void readAuth().then((auth) => { if (auth) take({ auth }) })
+    void readOne(profileId).then((one) => { if (one) take({ known: { ...last.known, [profileId]: one } }) })
+  }, [])
 
   useEffect(() => {
     if (!enabled) return
@@ -145,12 +176,12 @@ export function useSwitchList(session: Session | null | undefined, did?: string)
     // registry is ready), or the app's own profiles.
     const ofRegistry = signsInByRegistry(providerId)
     const shown = accountsPageShown()
-    // The page's figure first, then main's last known one (the page's merge).
-    const usage: Record<string, AccountUsage> = { ...reads.known, ...shown.usage }
+    // The page's figure, or main's last known one where that is newer.
+    const usage = mergeUsage(shown.usage, reads.known)
     const auth: Record<string, ProfileAuthInfo> = { ...shown.auth, ...(reads.auth ?? {}) }
     const { running, tabs } = accountTabs(profiles, sessions, snapshot)
     const leftRunning = entries.filter((e) => liveness[e.sessionId] !== 'dead').map((e) => ({ sessionId: e.sessionId, label: e.label, did: e.did }))
-    const merged = sessionsOnAccounts({ tabs: tabsWithRecord(tabs, reads.record), held: reads.held, leftRunning, record: reads.record })
+    const merged = sessionsOnAccounts({ tabs: tabsWithRecord(tabs, reads.record), held: reads.held, kept: accountsKeptSessions(), leftRunning, record: reads.record })
     const data: AccountsPageData = {
       now,
       platform: (window.electronPlatform as AccountsPageData['platform']) ?? 'win32',
@@ -193,6 +224,6 @@ export function useSwitchList(session: Session | null | undefined, did?: string)
     }))
     const source = ofRegistry ? 'registry' as const : 'profile' as const
     const rows = switchRows({ allowed, items, providerId, source, place, now })
-    return { machineName, remote, did: machine?.did, providerId, source, rows, settled }
-  }, [session, did, claudeOff, profiles, aliases, colourOverrides, snapshot, sessions, machines, byProvider, entries, liveness, reads, settled])
+    return { machineName, remote, did: machine?.did, providerId, source, rows, settled, signedIn }
+  }, [session, did, claudeOff, profiles, aliases, colourOverrides, snapshot, sessions, machines, byProvider, entries, liveness, reads, settled, signedIn])
 }

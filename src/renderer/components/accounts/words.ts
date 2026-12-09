@@ -10,6 +10,7 @@
 // What a machine is called is never a word here: every place that names one
 // takes the machine's own name (utils/hostAccounts.ts machineLabel), never
 // a session's or a saved config's.
+import { ACCOUNT_ACTION_WORDS, ACCOUNT_STATE_WORDS } from '../../../shared/account-state-words'
 
 /** A card's reset label, over its one big number of hours ("Resets 100 h"). */
 export const CARD_RESETS = 'Resets'
@@ -198,7 +199,7 @@ export function unavailableWhy(detail: string): string {
 /** An inactive account's usage in the bar: it is not read. The bar's Active
  *  switch, just above, is the one control that changes it. The sentence is
  *  the hover. */
-export const INACTIVE_USAGE_WORD = 'Not read'
+export const INACTIVE_USAGE_WORD = ACCOUNT_STATE_WORDS['not-read'].label
 export const INACTIVE_USAGE_LINE = 'Inactive: not read.'
 /** The rate-limited row's words before its countdown. */
 export const NEXT_CHECK_LEAD = 'Next check in'
@@ -275,8 +276,9 @@ export const IN_USE = 'In use'
 /** The menu's last item: the dialog with every account. */
 export const OTHER_ACCOUNTS = `Other accounts${String.fromCharCode(0x2026)}`
 /** A row's action where the account is not signed in on the tab's machine,
- *  and its state while the sign-in tab runs (SIGNING_IN). */
-export const SIGN_IN = 'Sign in'
+ *  and its state while the sign-in tab runs (SIGNING_IN). D54's one table
+ *  holds the word. */
+export const SIGN_IN = ACCOUNT_ACTION_WORDS['sign-in']
 /** The dialog's one way out. */
 export const CLOSE = 'Close'
 /** In place of a share or of the hours, where there is none. */
@@ -289,8 +291,15 @@ export function sharePill(used: number, approx: boolean): string {
 export function shareTitle(label: string, used: number, approx: boolean): string {
   return `${label} ${approx ? '~' : ''}${used}% used`
 }
-/** A row with no action: why, as its hover (D54's words). */
-export const NOT_READ = 'Not read'
+/** A row with no action: why, as its hover (D54's words, from its one table). */
+export const NOT_READ = ACCOUNT_STATE_WORDS['not-read'].label
+/** A row whose folder on the tab's machine carries another install's mark
+ *  (it may be this computer's own from an earlier install, which the app
+ *  cannot tell), so there is no sign-in from here: a line that is true
+ *  either way. The owner's rule of 2026-12-09: no earlier-install or
+ *  migration word is drawn here (adoption is part of the first install).
+ *  A folder known to be the app's on another computer keeps D54's own line. */
+export const USED_BY_ANOTHER_INSTALL = 'Used by another install'
 /** The question before a switch of a tab on a conversation (D48): its
  *  title, "Switch to Work?", with the account drawn with its dot, and its
  *  three actions. */
