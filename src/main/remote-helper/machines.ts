@@ -70,7 +70,7 @@ import { CLI_READ_MAX, DID_RE, HOST_KEY_TYPES, INSTALL_ID_RE, SWEEP_SESSIONS_MAX
 import { isCodexModelId, type InstalledCodexModels } from '../../shared/model-registry'
 import type { ProviderRemoteReview } from '../providers/core'
 import {
-  SSH_NOT_CONNECTED, afterHashLine, isFinalSshFailure, keyFileProblem, localSshEnd, newNonce, notStartedLogLine, readHashLine, readScriptLines, readScriptResult, runScript, sshBeforeSessionLine, sshConnectionLine, sshEndUnexplained, sshFailure, sshUserProblem, targetProblem,
+  SSH_NOT_CONNECTED, afterHashLine, hostKeyNotKnown, isFinalSshFailure, keyFileProblem, localSshEnd, newNonce, notStartedLogLine, readHashLine, readScriptLines, readScriptResult, runScript, sshBeforeSessionLine, sshConnectionLine, sshEndUnexplained, sshFailure, sshUserProblem, targetProblem,
   type ExecResult, type ScriptResult, type SshRunner, type SshTarget,
 } from './ssh-exec'
 import { HOST_HELPER_ROWS, hostHelperRow, hostHelperRowById, readBundledHostHelpers, type BundledHostHelper, type HostPair, type HostRowId, type HostSystem } from './manifest'
@@ -117,8 +117,9 @@ export interface RemoteMachineRecord {
    *  as its first contact did (step L5.5: a password, typed or a saved
    *  config's, or none). `password`: one typed at Connect is kept in the
    *  credential store under its id (never here); a saved config's stays the
-   *  config's, read from the store at each ssh. Absent: added from a saved
-   *  config, and signs in as that config does. */
+   *  config's, read from the store at each ssh. Absent: a record from before
+   *  step L5.5, or an Add (from a saved config) whose askpass gave no reading
+   *  of how its ssh signed in; it signs in as the saved config does. */
   signIn?: RemoteSignInKind
   /** 2.1.3-beta.32 (step L5.5; planning #551): the key file it was added with,
    *  a path on this computer (ssh-exec.ts keyFileProblem): every ssh to it is
@@ -1345,7 +1346,7 @@ interface ProvisionSeen { at: number; release?: HostRelease }
  *  `again` (2.1.3-beta.30, plan C12): an Add whose machine is not the
  *  system its question was for, before anything was sent: the helper of the
  *  machine's row, and what the probe read, for the question asked again. */
-interface ProvisionRefused { ok: false; message: string; unreachable?: true; seen?: ProvisionSeen; again?: { system: HostFlavour; helper: BundledHostHelper; os: string; arch: string; release?: HostRelease; hostName?: string; hostKeys?: string[] }; looked?: true }
+interface ProvisionRefused { ok: false; message: string; unreachable?: true; hostKeyUnknown?: true; seen?: ProvisionSeen; again?: { system: HostFlavour; helper: BundledHostHelper; os: string; arch: string; release?: HostRelease; hostName?: string; hostKeys?: string[] }; looked?: true }
 /** `swept`: what a Check's sweep removed and kept there, of the earlier
  *  builds' helper folders and of the sessions' own folders (none at an Add,
  *  or when the sweep did not run). */
@@ -1704,7 +1705,8 @@ export class RemoteMachines {
       // password, never "key"), else Connect's; and it keeps the key file.
       const method = signedInByOf(this.deps.runner.signIn, p.target) ?? p.signIn
       const added: RemoteMachineRecord = { ...named, ...(method ? { signIn: method } : {}), ...(p.keyFile ? { keyFile: p.keyFile } : {}) }
-      if (p.password) {
+      // A password the machine did not need at this Add (its own reading is a key) is not kept.
+      if (p.password && method === 'password') {
         let kept = false
         try { kept = this.deps.machinePassword?.save(did, p.password) === true } catch { kept = false }
         if (!kept) this.deps.log(`[remote-helper] ${key} (${did.slice(0, 8)}): its password could not be kept in the credential store; its next sign-in asks for it`)
@@ -1960,12 +1962,23 @@ export class RemoteMachines {
     // where it keeps one for exactly this machine (only on a known host key).
     let given = false
     if (typeof password === 'string') { try { given = sign?.give?.(target, password) === true } catch { given = false } }
-    const ownPassword = signIn === 'password' && !given && typeof fromConfig === 'string' && configKeepsPassword(configs, fromConfig, target)
+    let ownPassword = signIn === 'password' && !given && typeof fromConfig === 'string' && configKeepsPassword(configs, fromConfig, target)
     this.busy.add(key)
     if (typeof keyFile === 'string') this.keyFiles.set(key, keyFile)
     try {
       const did = this.rand()
-      const made = await this.provision({ did, target, label: `${user}@${host}`, helpers: b.helpers, first: true, look: true, addedAt: this.now(), ...(ownPassword ? { ownPassword: true } : {}) })
+      const look1 = { did, target, label: `${user}@${host}`, helpers: b.helpers, first: true, look: true as const, addedAt: this.now() }
+      let made = await this.provision({ ...look1, ...(ownPassword ? { ownPassword: true } : {}) })
+      // Fix round (finding 3): the saved password is sent only on a host key
+      // ssh already knows (strict checking). A machine this computer has not
+      // met is looked at again as an Add with no saved password is: accept-new,
+      // and ssh's own question (with its first-connection note) or the
+      // password typed in the panel. A key that CHANGED is not asked again.
+      if (ownPassword && !made.ok && made.hostKeyUnknown) {
+        this.deps.log(`[remote-helper] ${key}: its host key is not known yet, so the saved password was not sent; looking again as ssh asks`)
+        ownPassword = false
+        made = await this.provision(look1)
+      }
       // A refusal from the look (an ssh error, another machine's answer) crosses as data, bounded at the door.
       if (made.ok || !made.looked || !made.again) return made.ok ? { ok: false, message: MACHINE_TEXT.noConsent, messageCode: 'question-expired' } : { ok: false, message: made.message }
       const look = made.again
@@ -1978,15 +1991,22 @@ export class RemoteMachines {
         return { ok: true, kind: 'existing', existing: { did: same.did, name: machineName(same) }, seen }
       }
       // The password the user typed for this look (in the panel, or in ssh's
-      // question), if they chose Password.
+      // question), whichever side they chose.
       let typed: string | null = null
-      if (signIn === 'password') { try { typed = sign?.typed?.(target) ?? null } catch { typed = null } }
+      try { typed = sign?.typed?.(target) ?? null } catch { typed = null }
       // Step L5.5: the sign-in that let the look in, as the askpass saw it
       // (signedInBy): a password, typed or a saved config's, or none. A
-      // sign-in with no such reading keeps the rule before it: what was
-      // typed, else none.
-      const method: RemoteSignInKind = signedInByOf(sign, target) ?? (typed ? 'password' : 'key')
-      // Only a password that let the look in is kept, and only one the user chose Password for.
+      // sign-in that reads none at all (a jump host, a proxy command, or an
+      // ssh configuration `ssh -G` did not read: no lease, so no password went
+      // to the machine) reads key, whatever is held, as it was never sent. A
+      // sign-in with no such reading (no signedInBy) keeps the rule before it:
+      // what was typed, else none.
+      const read = signedInByOf(sign, target)
+      const method: RemoteSignInKind = sign?.signedInBy ? (read ?? 'key') : (typed ? 'password' : 'key')
+      // Only a password that let the look in is kept. The user's answer is the
+      // machine's as soon as it is what signed in, Key chosen or not (a key
+      // that failed, then ssh's question answered): a password machine never
+      // has none under its id, so no step of it asks again.
       const keep = method === 'password' ? typed : null
       const token = this.rand()
       this.hold(token, {
@@ -2111,7 +2131,9 @@ export class RemoteMachines {
       const f = sshEndUnexplained(r)
         ? (sshBeforeSessionLine(r.stderr) || (sshConnectionLine(r.stderr) && r.stdout === '' && shellNamedBy([r]) === null) ? SSH_NOT_CONNECTED : null)
         : this.sshFailed(target.host, r)
-      return f ? { ok: false, message: `${target.host} could not be reached: ${f}.`, ...(!r.notStarted && !isFinalSshFailure(r) ? { unreachable: true as const } : {}) } : null
+      // Step L5.5 (fix round): a host key ssh does not know yet, which a first look
+      // that took a saved password (ownPassword, strict checking) is asked again for.
+      return f ? { ok: false, message: `${target.host} could not be reached: ${f}.`, ...(!r.notStarted && !isFinalSshFailure(r) ? { unreachable: true as const } : {}), ...(hostKeyNotKnown(r) ? { hostKeyUnknown: true as const } : {}) } : null
     }
     const pf = unreached(probed.r)
     if (pf) return pf

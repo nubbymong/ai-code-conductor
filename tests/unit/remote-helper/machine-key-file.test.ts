@@ -23,6 +23,13 @@
  *    exactly this user, address and port (ownPassword: a known host key
  *    only), read from the credential store at the ssh, never copied.
  *
+ * The fix round after the independent review adds: no reading from the
+ * askpass (a jump host, a proxy command) reads key and keeps no password
+ * (finding 1); a key that failed and a password answered in ssh's question
+ * is the machine's, kept under its id (finding 7); and a saved password
+ * that is not sent to a host key not known yet leaves Connect to look again
+ * as ssh asks, with no second look for a key that changed (finding 3).
+ *
  * Against a fake ssh (fake-ssh.ts) and a real askpass server; nothing leaves
  * this computer.
  */
@@ -56,7 +63,7 @@ vi.mock('fs/promises', async (importOriginal) => {
 })
 
 import * as fs from 'fs'
-import { IDENTITIES_ONLY_OPTION, execArgv, keyFileOf, keyFileProblem, nodeSshRunner, openScriptStream, runScript, type SshTarget } from '../../../src/main/remote-helper/ssh-exec'
+import { IDENTITIES_ONLY_OPTION, execArgv, hostKeyNotKnown, keyFileOf, keyFileProblem, nodeSshRunner, openScriptStream, runScript, type SshTarget } from '../../../src/main/remote-helper/ssh-exec'
 import { RemoteMachines, configKeepsPassword, type MachineStore, type MachinesDeps } from '../../../src/main/remote-helper/machines'
 import { ASKING_WINDOW_MS, ASKPASS_TOKEN_ENV, AskpassBroker, machineThenConfigsPassword, type LeaseOptions, type SavedPasswordRead, type SignInLease, type SshSignIn } from '../../../src/main/remote-helper/askpass'
 import type { BundledHostHelper } from '../../../src/main/remote-helper/manifest'
@@ -571,5 +578,219 @@ describe('Fill from config\'s saved password (item 5)', () => {
     for (const id of ['cfg-other-host', 'cfg-other-port', 'cfg-other-user', 'cfg-key', 'cfg-local', 'nope']) expect(configKeepsPassword(CONFIGS, id, T), id).toBe(false)
     expect(configKeepsPassword(null, 'cfg-pw', T)).toBe(false)
     expect(configKeepsPassword({ 'cfg-pw': CONFIGS[0] }, 'cfg-pw', T)).toBe(false)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// The fix round of step L5.5 (the independent review's findings 1, 3 and 7).
+// ---------------------------------------------------------------------------
+
+describe('the sign-in that worked, where the askpass gives no reading (fix round, finding 1)', () => {
+  const PROGRAM = process.platform === 'win32' ? 'C:\\aicc\\resources\\helper\\aicc-helper.exe' : '/opt/aicc/resources/helper/aicc-helper'
+  const brokers: AskpassBroker[] = []
+  afterEach(async () => { for (const b of brokers.splice(0)) await b.close() })
+  /** A real askpass whose `ssh -G` reading says the machine is reached through a jump host (or none was read): it gives no lease. */
+  function jumpBroker(jump: boolean | null): AskpassBroker {
+    const b = new AskpassBroker({
+      platform: process.platform, program: () => PROGRAM, exists: () => true, password: () => ({ none: true }),
+      jump: async () => jump, log: (l) => { logs.push(l) }, ask: async () => null, now: () => 1_000_000,
+    })
+    brokers.push(b)
+    return b
+  }
+
+  it.each([['a jump host or a proxy command', true], ['a configuration ssh -G did not read', null]] as const)('a password typed for a machine reached through %s was never sent: the key let it in, so it reads key and keeps no password', async (_why, jump) => {
+    const b = jumpBroker(jump)
+    const ssh = new FakeSsh(host())
+    ssh.signIn = b
+    const pw = passwords()
+    const store = memoryStore()
+    const m = machines(ssh, store, pw)
+    const a = await m.connect({ ...REQ, signIn: 'password', password: SECRET })
+    if (!a.ok || a.kind !== 'new') throw new Error(JSON.stringify(a))
+    // The askpass held the password and gave no lease: nothing went to the machine.
+    expect(b.typed(T)).toBe(SECRET)
+    expect(b.signedInBy(T)).toBeNull()
+    expect((await m.add(a.ask.token)).ok).toBe(true)
+    expect(m.list()[0].signIn).toBe('key')
+    expect([...pw.kept]).toEqual([])
+    expect(JSON.stringify(store.value)).not.toContain(SECRET)
+    expect(logs.join('\n')).not.toContain(SECRET)
+  })
+
+  it('a sign-in with no reading at all (no signedInBy) keeps the rule before: what was typed reads password', async () => {
+    const ssh = new FakeSsh(host())
+    const sign = signIn()
+    delete (sign as { signedInBy?: unknown }).signedInBy
+    ssh.signIn = sign
+    const pw = passwords()
+    const m = machines(ssh, memoryStore(), pw)
+    const a = await m.connect({ ...REQ, signIn: 'password', password: SECRET })
+    if (!a.ok || a.kind !== 'new') throw new Error(JSON.stringify(a))
+    expect((await m.add(a.ask.token)).ok).toBe(true)
+    expect(m.list()[0].signIn).toBe('password')
+    expect([...pw.kept]).toEqual([[m.list()[0].did, SECRET]])
+  })
+
+  it('Add keeps a typed password only when Add\'s own ssh signed in with it', async () => {
+    const ssh = new FakeSsh(host())
+    const sign = signIn({ by: 'password' })
+    ssh.signIn = sign
+    const pw = passwords()
+    const m = machines(ssh, memoryStore(), pw)
+    const a = await m.connect({ ...REQ, signIn: 'password', password: SECRET })
+    if (!a.ok || a.kind !== 'new') throw new Error(JSON.stringify(a))
+    // Between the question and the yes the machine took a key (an agent loaded, say): Add's ssh sent no password.
+    sign.signedInBy = () => 'key'
+    expect((await m.add(a.ask.token)).ok).toBe(true)
+    expect(m.list()[0].signIn).toBe('key')
+    expect([...pw.kept]).toEqual([])
+  })
+})
+
+describe('Key chosen, the key failed, and the user typed the password in ssh\'s question (fix round, finding 7)', () => {
+  it('the password that let the machine in is the machine\'s: it reads password and the answer is kept under its id, so no step asks again', async () => {
+    const ssh = new FakeSsh(host())
+    const sign = signIn({ by: 'password' })
+    // The user's answer to ssh's question, held for the run, as the real askpass holds it.
+    const lease = sign.lease
+    sign.lease = async (t, v, o) => { sign.held = SECRET; return lease(t, v, o) }
+    ssh.signIn = sign
+    const pw = passwords()
+    const store = memoryStore()
+    const m = machines(ssh, store, pw)
+    const a = await m.connect(REQ)
+    if (!a.ok || a.kind !== 'new') throw new Error(JSON.stringify(a))
+    expect(sign.given).toEqual([])
+    expect((await m.add(a.ask.token)).ok).toBe(true)
+    const did = m.list()[0].did
+    expect(m.list()[0].signIn).toBe('password')
+    expect([...pw.kept]).toEqual([[did, SECRET]])
+    expect(m.machinePasswordFor(T)).toEqual({ password: SECRET })
+    expect(JSON.stringify(store.value)).not.toContain(SECRET)
+    expect(logs.join('\n')).not.toContain(SECRET)
+  })
+
+  it('a key that let it in keeps no password, whatever was held', async () => {
+    const ssh = new FakeSsh(host())
+    const sign = signIn({ by: 'key' })
+    sign.held = SECRET
+    ssh.signIn = sign
+    const pw = passwords()
+    const m = machines(ssh, memoryStore(), pw)
+    const a = await m.connect(REQ)
+    if (!a.ok || a.kind !== 'new') throw new Error(JSON.stringify(a))
+    const before = sign.leases.length
+    expect((await m.add(a.ask.token)).ok).toBe(true)
+    // What was held is not the machine's, so Add's first connection takes no saved password either.
+    expect(sign.leases[before]).toEqual({ firstConnection: true })
+    expect(m.list()[0].signIn).toBe('key')
+    expect([...pw.kept]).toEqual([])
+  })
+})
+
+describe('hostKeyNotKnown: strict checking found no key for the machine (fix round, finding 3)', () => {
+  const r = (stderr: string, code: number | null = 255) => ({ code, stderr })
+  it('is true for a host key not known, with the line ends of any platform; false for a key that changed, any other end, or another exit', () => {
+    expect(hostKeyNotKnown(r('No ED25519 host key is known for node.lan and you have requested strict checking.\r\nHost key verification failed.\r\n'))).toBe(true)
+    expect(hostKeyNotKnown(r('Host key verification failed.\n'))).toBe(true)
+    expect(hostKeyNotKnown(r('@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\nHost key verification failed.\n'))).toBe(false)
+    expect(hostKeyNotKnown(r('Host key for node.lan has changed and you have requested strict checking.\nHost key verification failed.\n'))).toBe(false)
+    expect(hostKeyNotKnown(r('Host key for node.lan was revoked and you have requested strict checking.\nHost key verification failed.\n'))).toBe(false)
+    expect(hostKeyNotKnown(r('Offending ED25519 key in /home/dev/.ssh/known_hosts:3\nHost key verification failed.\n'))).toBe(false)
+    expect(hostKeyNotKnown(r('dev@node.lan: Permission denied (publickey,password).'))).toBe(false)
+    expect(hostKeyNotKnown(r('Host key verification failed.\n', 1))).toBe(false)
+    expect(hostKeyNotKnown(r('Host key verification failed.\n', null))).toBe(false)
+  })
+})
+
+describe('Fill from config\'s saved password on a host key not known yet (fix round, finding 3)', () => {
+  const CONFIGS = [{ id: 'cfg-pw', label: 'cfg-pw', sessionType: 'ssh', sshConfig: { host: 'node.lan', port: 22, username: 'dev', hasPassword: true } }]
+  const UNKNOWN_KEY = 'No ED25519 host key is known for node.lan and you have requested strict checking.\r\nHost key verification failed.\r\n'
+  const CHANGED_KEY = '@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\r\nHost key for node.lan has changed and you have requested strict checking.\r\nHost key verification failed.\r\n'
+  /** A host whose key ssh does not know until a connection with accept-new keeps it; `never`: it never will (a changed key). */
+  function strictHost(stderr: string, never = false) {
+    const base = host()
+    let known = false
+    return {
+      answer: (c: ExecCall): FakeAnswer => {
+        if (!never && c.args.includes('StrictHostKeyChecking=accept-new')) known = true
+        if (c.args.includes('StrictHostKeyChecking=yes') && !known) return { code: 255, stderr }
+        return base.answer(c)
+      },
+    }
+  }
+  /** A sign-in that gives a lease (a password one: strict host key checking) only where the saved password is taken;
+   *  without it, ssh's question is answered with the user's password (`typed`) or a key lets the machine in. */
+  function ownSignIn(o: { by?: 'key' | 'password'; typed?: boolean } = {}) {
+    const s = signIn({ by: o.by ?? 'password' })
+    s.lease = async (_t, _v, opts = {}) => { s.leases.push({ ...opts }); if (!opts.ownPassword && o.typed !== false) s.held = SECRET; return opts.ownPassword ? { env: {}, end: () => null } : null }
+    return s
+  }
+  const strictOf = (c: ExecCall) => c.args.find((a) => a.startsWith('StrictHostKeyChecking='))
+
+  it('the saved password stays home; Connect asks again as ssh asks (accept-new, the user\'s own question), and what they type is the machine\'s', async () => {
+    const ssh = new FakeSsh(strictHost(UNKNOWN_KEY))
+    const sign = ownSignIn()
+    ssh.signIn = sign
+    const pw = passwords()
+    const m = machines(ssh, memoryStore(), pw)
+    const a = await m.connect({ ...REQ, signIn: 'password', fromConfig: 'cfg-pw' }, CONFIGS)
+    if (!a.ok || a.kind !== 'new') throw new Error(JSON.stringify(a))
+    expect(sign.leases).toEqual([{ firstConnection: true, ownPassword: true }, { firstConnection: true }])
+    expect(ssh.calls.map(strictOf).slice(0, 2)).toEqual(['StrictHostKeyChecking=yes', 'StrictHostKeyChecking=accept-new'])
+    expect(logs.some((l) => l.includes('saved password was not sent'))).toBe(true)
+    expect((await m.add(a.ask.token)).ok).toBe(true)
+    // The question's password is the machine's, kept under its id; the config's saved one was never copied.
+    expect([...pw.kept]).toEqual([[m.list()[0].did, SECRET]])
+    expect(m.list()[0].signIn).toBe('password')
+    expect(logs.join('\n')).not.toContain(SECRET)
+  })
+
+  it('the second look is the user\'s own: a key that lets the machine in leaves Add no saved password to take either', async () => {
+    const ssh = new FakeSsh(strictHost(UNKNOWN_KEY))
+    const sign = ownSignIn({ by: 'key', typed: false })
+    ssh.signIn = sign
+    const pw = passwords()
+    const m = machines(ssh, memoryStore(), pw)
+    const a = await m.connect({ ...REQ, signIn: 'password', fromConfig: 'cfg-pw' }, CONFIGS)
+    if (!a.ok || a.kind !== 'new') throw new Error(JSON.stringify(a))
+    const before = sign.leases.length
+    expect((await m.add(a.ask.token)).ok).toBe(true)
+    // Add's first connection: no saved password (the config's is not in play any more), and none is kept.
+    expect(sign.leases[before]).toEqual({ firstConnection: true })
+    expect(m.list()[0].signIn).toBe('key')
+    expect([...pw.kept]).toEqual([])
+  })
+
+  it('a host key that is known takes the saved password at once, with no second look', async () => {
+    const ssh = new FakeSsh(host())
+    const sign = ownSignIn()
+    ssh.signIn = sign
+    const a = await machines(ssh).connect({ ...REQ, signIn: 'password', fromConfig: 'cfg-pw' }, CONFIGS)
+    expect(a.ok).toBe(true)
+    expect(sign.leases).toEqual([{ firstConnection: true, ownPassword: true }])
+  })
+
+  it('a host key that has CHANGED is not asked again: the refusal stands and no second ssh is started', async () => {
+    const ssh = new FakeSsh(strictHost(CHANGED_KEY, true))
+    const sign = ownSignIn()
+    ssh.signIn = sign
+    const a = await machines(ssh).connect({ ...REQ, signIn: 'password', fromConfig: 'cfg-pw' }, CONFIGS)
+    expect(a).toMatchObject({ ok: false })
+    expect(JSON.stringify(a)).toContain('host key')
+    expect(sign.leases).toEqual([{ firstConnection: true, ownPassword: true }])
+    expect(ssh.calls).toHaveLength(1)
+  })
+
+  it('a password typed in the panel is no saved password: the first look is accept-new from the start, as before', async () => {
+    const ssh = new FakeSsh(strictHost(UNKNOWN_KEY, true))
+    const sign = ownSignIn()
+    ssh.signIn = sign
+    // Nothing here is the saved password's: ownPassword is false, so the lease gives accept-new from the start.
+    const a = await machines(ssh).connect({ ...REQ, signIn: 'password', fromConfig: 'cfg-pw', password: SECRET }, CONFIGS)
+    expect(a.ok).toBe(true)
+    expect(sign.leases).toEqual([{ firstConnection: true }])
+    expect(strictOf(ssh.calls[0])).toBe('StrictHostKeyChecking=accept-new')
   })
 })

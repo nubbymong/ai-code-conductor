@@ -659,6 +659,19 @@ export function isFinalSshFailure(r: Pick<ExecResult, 'code' | 'stderr' | 'signI
   return r.code === 255 && (/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED|Permission denied/i.test(r.stderr) || SSH_CONFIG_LINE.test(r.stderr))
 }
 
+/**
+ * 2.1.3-beta.32 (step L5.5, fix round; planning #551): an ssh that ended
+ * because strict host key checking found no key known for the machine
+ * ("No ED25519 host key is known for ... Host key verification failed."), as
+ * a first look that took a saved password (StrictHostKeyChecking=yes) does on
+ * a machine this computer has not met. Not a key that CHANGED (ssh's banner
+ * and its "has changed" or "was revoked" lines): that refusal stands.
+ */
+export function hostKeyNotKnown(r: Pick<ExecResult, 'code' | 'stderr'>): boolean {
+  if (r.code !== 255 || !/Host key verification failed/i.test(r.stderr)) return false
+  return !/REMOTE HOST IDENTIFICATION HAS CHANGED|Host key for \S+ (has changed|was revoked)|Offending \S+ key/i.test(r.stderr)
+}
+
 /** The askpass of one ssh to `target` (SshRunner.signIn): a lease, or none
  *  (key sign-in as before), with the words a Permission denied of that key
  *  sign-in says when a saved password could not be used. */
