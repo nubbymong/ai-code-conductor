@@ -401,7 +401,9 @@ async function driveSignInWindow(policy: WindowPolicy, a: DriveArgs): Promise<Dr
     win.webContents.on('will-prevent-unload', (e: { preventDefault: () => void }) => { e.preventDefault() })
     // A page has no business reaching a camera/mic/clipboard on its own say-so.
     // Through the partition's one handler (partition-permissions.ts), which
-    // grants this window nothing and keeps the sign-in link window's grant.
+    // grants this window nothing and keeps the grants other surfaces hold by
+    // their own id (the sign-in link window's, the artifacts window's and the
+    // claude.ai pane view's clipboard write).
     denyPartitionPermissions(win.webContents.session)
     // Nor any download: this window holds an emerging session.
     blockPartitionDownloads(s, 'account-web')
