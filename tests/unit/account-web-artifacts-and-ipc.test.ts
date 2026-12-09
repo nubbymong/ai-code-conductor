@@ -118,7 +118,7 @@ describe('the artifacts window', () => {
     expect(wp.preload).toBeUndefined()
   })
 
-  it('denies every permission request', () => {
+  it('denies a permission request from a webContents it holds no grant for', () => {
     openArtifacts('profile-p3')
     expect(permissionHandlers).toHaveLength(1)
     const cb = vi.fn()

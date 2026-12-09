@@ -3,8 +3,10 @@
 // installs it; it denies every request but one a webContents was granted for
 // itself, by id, for as long as that grant lives. So a grant (the sign-in link
 // window's clipboard write, for the code page's Copy button) survives another
-// surface installing the handler after it, and no other surface is granted
-// anything.
+// surface installing the handler after it. Three surfaces hold a grant of their
+// own: the sign-in link window (its rule), and the account pane's claude.ai view
+// and the artifacts window (the claude.ai page rule, claudeAiPageMayUse). Every
+// other surface is granted nothing.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import {
   allowPartitionPermissions,
