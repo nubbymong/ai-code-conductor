@@ -123,7 +123,9 @@ export interface AccountRow {
   /** Is it signed in there, as the page judged it: true, false (listed only
    *  because a session there runs on it), or null where that is not known
    *  (not read yet, or not readable). The bar counts every row but a false one
-   *  as signed in, and says "Signed in" only on a true one. */
+   *  as signed in, and says "Signed in" on a true one except Other account:
+   *  true there means a sign-in sits in its folder there, as another account,
+   *  and the row says so in its own word. */
   signedIn: boolean | null
 }
 

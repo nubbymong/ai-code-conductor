@@ -554,6 +554,8 @@ input[type="range"] {
   --card-surface-hover: color-mix(in srgb, var(--surface-raised) 74%, var(--surface-panel));
   --card-line: color-mix(in srgb, var(--border-strong) 72%, var(--surface-panel));
   --card-name: color-mix(in srgb, var(--text-primary) 58%, var(--text-secondary));
+  /* A row of a tray under the pointer, or picked (Quick Start). */
+  --row-lit: color-mix(in srgb, var(--text-primary) 6%, var(--surface-raised));
   /* A card that is off: a lower surface, a fainter outline, dim ink. Every
      ink here still clears 4.5:1 on that surface (token-contrast.test.ts). */
   --off-surface: color-mix(in srgb, var(--surface-raised) 16%, var(--surface-panel));
@@ -725,23 +727,33 @@ input[type="range"] {
 /* Needs you: the one solid mark. It beats three times (.tab-toast-beat). */
 .st-pill[data-state="waiting"] .st-mark { color: var(--need-ink); background-color: var(--need-fill); }
 
+/* ---------- the harness pill, on every page (sidebar/Badges.tsx HarnessPill) ---------- */
+/* One flat dark capsule, the harness's logo itself in its colour (the
+   [data-harness] rules below decide it): no gradient and no ring (a ring only
+   for more contrast). The Accounts cards, the Add panel and the Machines bar
+   draw it as the mark, the logo alone in an 18px round pill; the session card
+   grows its model and effort from it (.hp below). */
+.hpill { --h: var(--h-other); flex: none; display: inline-flex; align-items: center; height: 18px; border-radius: 999px; overflow: hidden; background: var(--pill-dark); }
+.hpill--mark { justify-content: center; width: 18px; }
+.hpill-logo { flex: none; display: inline-flex; color: var(--h); }
+.hpill-logo svg { display: block; width: 10px; height: 10px; }
+@media (prefers-contrast: more) {
+  .hpill { box-shadow: inset 0 0 0 1px var(--border-strong); }
+}
+
 /* ---------- bottom right: one pill: the harness's logo, the model, the effort ---------- */
-/* One flat dark capsule with nothing inside it: no parts, no hairlines. The
+/* The harness pill (.hpill above) with nothing inside it: no parts, no hairlines. The
    logo wears the harness's colour (Claude peach, Codex mauve, a terminal
    sky, any other its own grey); the model is neutral text; the effort is in
    its level's colour. It is never wider than the room the card leaves it
    (--hp-room), and gives up the effort, then the rest of the model, then the
    model, each by an eased width, until it is the logo alone. */
 .hp {
-  --h: var(--h-other);
-  flex: none; display: inline-flex; align-items: center; height: 18px; max-width: var(--hp-room, 62cqw); padding: 0 8px 0 6px; border-radius: 999px; overflow: hidden;
+  max-width: var(--hp-room, 62cqw); padding: 0 8px 0 6px;
   font-size: 10px; line-height: 18px; font-weight: 600; letter-spacing: .01em; white-space: nowrap;
   color: color-mix(in srgb, var(--text-primary) calc(90% - var(--quiet) * var(--k-model-dim)), var(--text-secondary));
-  background: var(--pill-dark);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 7%, transparent);
   transition: padding var(--m-light) var(--m-ease), color var(--m) var(--m-ease);
 }
-[data-theme="light"] .hp { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 10%, transparent); }
 [data-harness="claude"] { --h: var(--color-peach); }
 [data-harness="codex"] { --h: var(--color-mauve); }
 [data-harness="shell"] { --h: var(--color-sky); }
@@ -924,32 +936,36 @@ button.cap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px
 }
 
 /* ---------- the sidebar's top controls (Sidebar.tsx) ---------- */
-/* Saved and Running: the view that is showing is the raised one, the other
-   its name alone, each with its count. Saved has its own row under them:
-   the search, + New and Select, the same height and radius. Its own name:
-   the onboarding shell has a .top of its own (review NIT 10). */
+/* Saved and Running: one sunken track with the view that is showing raised
+   in it, the other its name alone, each with its count, as the Accounts page
+   v1 draws the sidebar (the latest approved surface that does: its .t-switch,
+   2px padding on --surface-sunken). Saved has its own row under it: the
+   search, + New and Select, the same height and radius as the track. Its own
+   name: the onboarding shell has a .top of its own (review NIT 10). */
 .side-top { flex: none; padding: 8px 8px 7px; }
 .pdiv { flex: none; margin: 0 8px; border-top: 1px solid var(--border-subtle); }
 .t-ico { flex: none; display: block; width: 14px; height: 14px; }
-.t-switch { display: flex; gap: 6px; min-width: 0; }
-.t-seg, .t-search, .t-btn { height: var(--ctl-h); border: 1px solid transparent; border-radius: var(--ctl-r); font-size: 12px; line-height: 16px; font-weight: 600; }
-.t-seg { flex: 1 1 0; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 6px; color: var(--text-muted); white-space: nowrap; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease), border-color var(--m) var(--m-ease), box-shadow var(--m) var(--m-ease); }
-.t-seg:hover { color: var(--text-primary); background-color: color-mix(in srgb, var(--text-primary) 4%, transparent); }
-.t-seg[aria-selected="true"] { color: var(--text-primary); background-color: var(--card-surface-hover); border-color: var(--ctl-line); box-shadow: inset 0 1px 0 rgba(255,255,255,.04), 0 5px 9px -7px rgb(var(--shade) / calc(.6 * var(--shade-k))); }
-.t-seg .t-ico { width: 13px; height: 13px; }
-.t-l { min-width: 0; display: flex; align-items: center; gap: 6px; }
-.t-n { flex: none; display: inline-grid; place-items: center; min-width: 18px; height: 16px; padding: 0 5px; border-radius: 999px; font-size: 10px; line-height: 1; font-variant-numeric: tabular-nums; color: var(--text-muted); background-color: color-mix(in srgb, var(--text-primary) 5%, transparent); transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
-.t-seg[aria-selected="true"] .t-n { color: var(--text-secondary); background-color: color-mix(in srgb, var(--text-primary) 12%, transparent); }
+.t-switch { display: flex; gap: 2px; min-width: 0; height: var(--ctl-h); padding: 2px; border: 1px solid var(--ctl-line); border-radius: var(--ctl-r); background-color: var(--surface-sunken); font-size: 12px; line-height: 16px; font-weight: 600; }
+.t-search, .t-btn { height: var(--ctl-h); border: 1px solid transparent; border-radius: var(--ctl-r); font-size: 12px; line-height: 16px; font-weight: 600; }
+.t-seg { flex: 1 1 0; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 4px; border-radius: 5px; color: var(--text-muted); white-space: nowrap; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease), box-shadow var(--m) var(--m-ease); }
+.t-seg:hover { color: var(--text-primary); }
+.t-seg[aria-selected="true"] { color: var(--text-primary); background-color: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--ctl-line), var(--highlight-inset); }
+.t-seg .t-ico { width: 14px; height: 14px; }
+.t-seg[aria-selected="true"] .t-ico { color: var(--accent); }
+.t-l { min-width: 0; display: flex; align-items: baseline; gap: 5px; }
+.t-n { flex: none; font-size: 10px; line-height: 16px; font-variant-numeric: tabular-nums; color: var(--text-muted); transition: color var(--m) var(--m-ease); }
+.t-seg[aria-selected="true"] .t-n { color: var(--text-secondary); }
 /* Narrow (#315, measured again for this switch): below a rem width of the
-   switch (its own query container, Sidebar.tsx @container/panel-tabs) each
+   switch's content box (its own query container, Sidebar.tsx
+   @container/panel-tabs; the track's border and padding are outside it) each
    view's icon gives way and its padding and gaps tighten, before a word is
-   cut. A view holds its border (2px), padding (12px), icon (13px) and gap
-   (6px), its word ("Running", 2.99rem), the gap to its count (6px) and a
-   two-digit count (22px): 108.8px, so the two views and their gap need
-   223.6px, 14rem at scale 1, and the icons go below 14.25rem. Here and not
-   as utility classes on the views: this sheet is not in a cascade layer, so
-   its .t-seg and .t-ico above would win over any utility. */
-@container panel-tabs (width < 14.25rem) {
+   cut. A view holds its padding (8px), icon (14px) and gap (6px), its word
+   ("Running", 2.99rem), the gap to its count (5px) and a two-digit count
+   (12px): 92.8px, so the two views and their gap need 187.7px, 11.73rem at
+   scale 1, and the icons go below 12rem. Here and not as utility classes on
+   the views: this sheet is not in a cascade layer, so its .t-seg and .t-ico
+   above would win over any utility. */
+@container panel-tabs (width < 12rem) {
   .t-seg { gap: 4px; padding: 0 3px; }
   .t-seg .t-ico { display: none; }
   .t-l { gap: 4px; }
@@ -966,7 +982,8 @@ button.cap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px
 .t-btn--new { padding: 0 10px 0 8px; color: var(--text-primary); }
 .t-btn--select[aria-pressed="true"] { color: var(--text-primary); background: var(--card-surface-hover); border-color: color-mix(in srgb, var(--accent) 55%, var(--ctl-line)); }
 @media (prefers-contrast: more) {
-  .t-seg[aria-selected="true"], .t-btn, .t-search { border-color: var(--border-strong); }
+  .t-switch, .t-btn, .t-search { border-color: var(--border-strong); }
+  .t-seg[aria-selected="true"] { box-shadow: inset 0 0 0 1px var(--border-strong), var(--highlight-inset); }
 }
 
 /* ---------- a closed heading's flags (SessionGroupHeader, SessionSectionHeader) ---------- */
@@ -983,13 +1000,18 @@ button.cap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px
 /* ---------- Quick Start (sidebar/QuickStartPanel.tsx) ---------- */
 /* Its fold, its bolt, its label at 10px (the owner's "add quick header back
    in but smaller"; v7 R2b and the Accounts page draw it so) and its count,
-   then the rows. A row is 30px: its own colour the short line at its left
-   edge, its harness the logo alone in the harness colour on the flat dark
-   pill (Services R1), its name, a word or two when it cannot start, and at
-   its end where it runs, its running count and its start control, a quiet
-   outline that is always there; a Multi Spawn pin's "×N" is joined to it. */
-.q2 { flex: none; padding: 0 8px 6px; }
-.q2-head { display: flex; align-items: center; gap: 4px; height: 30px; padding: 0 0 0 4px; }
+   then the rows in a tray, as the Accounts page v1 draws the sidebar (the
+   latest approved surface that does): one raised surface of 3px padding and
+   a 9px radius, its rows 28px apart by 1px. A row: its own colour the short
+   line at its left edge, its harness the logo alone in the harness colour on
+   the flat dark pill (Services R1), its name, a word or two when it cannot
+   start, and at its end where it runs, its running count and its start
+   control, a quiet outline; a Multi Spawn pin's "×N" is joined to it. Where
+   a row runs, the page draws its count in the start's place and no start:
+   the start stays for the pin that runs more or says why not, and shows
+   under the pointer or the keys, over the count. */
+.q2 { flex: none; padding: 0 8px 4px; }
+.q2-head { display: flex; align-items: center; gap: 4px; height: 24px; padding: 0 0 0 4px; }
 .q2-fold { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 4px; border-radius: 6px; color: var(--text-muted); transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
 .q2-fold:hover { color: var(--text-secondary); background-color: color-mix(in srgb, var(--text-primary) 5%, transparent); }
 .q2-tw { flex: none; transition: transform var(--m) var(--m-ease); }
@@ -997,11 +1019,12 @@ button.cap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px
 .q2-bolt { flex: none; color: var(--text-secondary); }
 .q2-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; line-height: 16px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary); }
 .q2-count { flex: none; font-size: 10px; line-height: 16px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-muted); }
-.q2-list { display: flex; flex-direction: column; gap: 1px; }
-.q2-row { --sc: 154 140 240; --name: var(--text-primary); --l: .4; position: relative; isolation: isolate; flex: none; display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 5px 0 13px; border-radius: 8px; }
+.q2-list { display: flex; flex-direction: column; gap: 1px; padding: 3px; border-radius: 9px; border: 1px solid var(--card-line); background-color: var(--card-surface); box-shadow: inset 0 1px 0 rgba(255,255,255,.025), 0 6px 12px -9px rgba(0,0,0,.6); }
+.q2-list:empty { display: none; }
+.q2-row { --sc: 154 140 240; --name: var(--text-primary); --l: .4; position: relative; isolation: isolate; flex: none; display: flex; align-items: center; gap: 7px; width: 100%; height: 28px; padding: 0 5px 0 13px; border-radius: 6px; }
 .q2-row[data-state="running"] { --name: color-mix(in srgb, var(--text-primary) 22%, var(--text-secondary)); }
 .q2-row[data-off] { --name: var(--text-muted); --l: .25; }
-.q2-row::before { content: ''; position: absolute; inset: 0; z-index: 0; border-radius: inherit; background: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--card-line); opacity: 0; pointer-events: none; transition: opacity var(--m) var(--m-ease); }
+.q2-row::before { content: ''; position: absolute; inset: 0; z-index: 0; border-radius: inherit; background: var(--row-lit); opacity: 0; pointer-events: none; transition: opacity var(--m) var(--m-ease); }
 .q2-row::after { content: ''; position: absolute; inset: 0; z-index: 0; border-radius: inherit; pointer-events: none; background: linear-gradient(rgb(var(--sc) / var(--l)), rgb(var(--sc) / var(--l))) 4px 50% / 2px 14px no-repeat; }
 .q2-row:is(:hover, :focus-within, [data-picked])::before { opacity: 1; }
 .q2-row:is(:hover, :focus-within):not([data-off]) { --name: var(--text-primary); --l: 1; }
@@ -1022,8 +1045,14 @@ button.cap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px
 .q2-mult { flex: none; height: 22px; min-width: 25px; margin-right: -1px; padding: 0 5px; border: 1px solid color-mix(in srgb, var(--text-primary) 22%, transparent); border-radius: 7px 0 0 7px; background: none; font-size: 10px; line-height: 20px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; color: var(--text-secondary); cursor: pointer; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
 .q2-mult:hover { color: var(--text-primary); background-color: color-mix(in srgb, var(--text-primary) 9%, transparent); }
 .q2-spawn .q2-start { border-radius: 0 7px 7px 0; }
+/* A running row: its count, and no start in sight (the Accounts page v1). The
+   start is still there, over the count, under the pointer or the keys. */
+.q2-row[data-state="running"] .q2-end > :is(.q2-start, .q2-spawn) { position: absolute; right: 0; top: 50%; transform: translateY(-50%); border-radius: 7px; background-color: var(--row-lit); opacity: 0; pointer-events: none; transition: opacity var(--m) var(--m-ease), color var(--m) var(--m-ease), border-color var(--m) var(--m-ease); }
+.q2-row[data-state="running"] .q2-end > .q2-start:hover:not(:disabled, [aria-disabled="true"]) { background-color: color-mix(in srgb, var(--text-primary) 10%, var(--row-lit)); }
+.q2-row[data-state="running"]:is(:hover, :focus-within) .q2-end > :is(.q2-start, .q2-spawn) { opacity: 1; pointer-events: auto; }
 @media (prefers-contrast: more) {
   .q2-row { --l: .8; }
+  .q2-row::before { box-shadow: inset 0 0 0 1px var(--border-strong); }
   .q2-start, .q2-mult { border-color: var(--border-strong); }
 }
 .meter-fill { height: 100%; border-radius: 9999px; transition: width 500ms ease, background-color 200ms ease; }

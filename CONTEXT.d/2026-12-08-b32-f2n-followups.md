@@ -5,8 +5,8 @@ Branch fix/b32-f2-followups, base a55f91770. The owner approved the beta.32 scop
 owner's standing rule for bugs that were already there, quoted exactly (2026-11-01): "pre existing
 issues need to be fixed ... not left ... we dont just leave things as issues what are they - if
 they need to be fixed we fix them". The owner's rule for UI text (2026-12-08): no explanatory
-sentences; a state plus 1-3 word actions (#565). An independent Opus recheck of F2 found three
-MINOR findings and three NITs; the orchestrator added two MINOR items from the L6 and L7 open
+sentences; a state plus 1-3 word actions (#565). An independent Opus recheck of F2 found two
+MINOR findings and four NITs; the orchestrator added two MINOR items from the L6 and L7 open
 points. All eight are fixed here.
 
 ### What changed
@@ -96,7 +96,7 @@ points. All eight are fixed here.
 - Run 48183179893 on 34656f150 (ci.yml dispatched once, windows_tests on): red at attempt 1, on one
   test, machines-nav's source pin of the App.tsx line, on both Windows part 2 jobs (windows-2025 and
   windows-11-arm); the other 15 jobs were green. The pin matched the old Machines page line byte
-  for byte and this round changed that line. Fixed in 9a0da8509 and not re-run: the 44 tests that
+  for byte and this round changed that line. Fixed in 9a0da8509 and not re-run: the 44 test files that
   read App.tsx and the 11 that read the other changed sources now pass on their own here.
 
 ### Security (ADR-009, #320)

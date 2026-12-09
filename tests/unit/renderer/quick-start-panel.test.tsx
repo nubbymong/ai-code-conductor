@@ -245,7 +245,7 @@ describe('the #462 restyle — session-card language, no loud fill', () => {
 // smaller"), and every approved file since draws it at 10px (v7's R2b, the
 // Accounts and Machines v3 the owner sized the group names to, the Accounts
 // page v1). Review finding 2.
-describe('Quick Start, as mockup v7 draws it (planning #567)', () => {
+describe('Quick Start, as mockup v7 and the Accounts page v1 draw it (planning #567)', () => {
   let container: HTMLDivElement; let root: Root
   beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); SETTINGS.settings.quickStartCollapsed = false; SETTINGS.settings.codexEnabled = true })
   afterEach(() => { act(() => root.unmount()); container.remove() })
@@ -312,11 +312,50 @@ describe('Quick Start, as mockup v7 draws it (planning #567)', () => {
     expect(why.textContent!.split(' ').length).toBeLessThanOrEqual(4)
   })
 
-  it('its name at 12px, 600, and the row 30px with an 8px radius', () => {
+  // The Accounts page v1 (approved 2026-12-08, no notes) is the latest approved
+  // surface that draws the sidebar: Quick Start in a tray, 28px rows.
+  it('its name at 12px, 600, and the row 28px with a 6px radius, as the Accounts page v1 draws it', () => {
     const rule = (sel: string) => CSS.slice(CSS.indexOf(`\n${sel} {`), CSS.indexOf('}', CSS.indexOf(`\n${sel} {`)))
-    expect(rule('.q2-row')).toContain('height: 30px')
-    expect(rule('.q2-row')).toContain('border-radius: 8px')
+    expect(rule('.q2-row')).toContain('height: 28px')
+    expect(rule('.q2-row')).toContain('border-radius: 6px')
+    expect(rule('.q2-row')).not.toContain('height: 30px')
     expect(rule('.q2-name')).toContain('font-size: 12px')
     expect(rule('.q2-name')).toContain('font-weight: 600')
+  })
+
+  it('the rows sit in a tray: 3px padding, a 9px radius, the card surface and its line, the rows 1px apart; lit under the pointer by --row-lit', () => {
+    const rule = (sel: string) => CSS.slice(CSS.indexOf(`\n${sel} {`), CSS.indexOf('}', CSS.indexOf(`\n${sel} {`)))
+    render({ configs: [cfg('a'), cfg('b')] })
+    const list = container.querySelector('.q2-list') as HTMLElement
+    expect(list.querySelectorAll('[data-testid="quick-start-item"]')).toHaveLength(2)
+    for (const d of ['gap: 1px', 'padding: 3px', 'border-radius: 9px', 'border: 1px solid var(--card-line)', 'background-color: var(--card-surface)']) expect(rule('.q2-list')).toContain(d)
+    expect(rule('.q2-row::before')).toContain('background: var(--row-lit)')
+    expect(rule('.q2-row::before')).not.toContain('box-shadow')
+    expect(CSS).toContain('--row-lit: color-mix(in srgb, var(--text-primary) 6%, var(--surface-raised));')
+  })
+
+  it('folded, the list is empty and draws no tray', () => {
+    SETTINGS.settings.quickStartCollapsed = true
+    render({ configs: [cfg('a')] })
+    const list = container.querySelector('.q2-list') as HTMLElement
+    expect(list.matches(':empty')).toBe(true)
+    expect(CSS).toContain('\n.q2-list:empty { display: none; }')
+  })
+
+  it('a running row draws its count and its start out of sight, shown over the count under the pointer or the keys; a ready row keeps its start in view', () => {
+    const rule = (sel: string) => CSS.slice(CSS.indexOf(`\n${sel} {`), CSS.indexOf('}', CSS.indexOf(`\n${sel} {`)))
+    render({ configs: [cfg('a'), cfg('b'), cfg('c', { allowMultiSpawn: true })], running: new Map([['b', 1], ['c', 1]]) })
+    const [a, b, c] = Array.from(container.querySelectorAll('[data-testid="quick-start-item"]')) as HTMLElement[]
+    // The start is a direct child of the row's end, where the stylesheet finds it.
+    expect(a.querySelector('.q2-end > .q2-start')).not.toBeNull()
+    expect(b.querySelector('.q2-end > .q2-start')).not.toBeNull()
+    expect(c.querySelector('.q2-end > .q2-spawn')).not.toBeNull()
+    const away = rule('.q2-row[data-state="running"] .q2-end > :is(.q2-start, .q2-spawn)')
+    for (const d of ['position: absolute', 'right: 0', 'opacity: 0', 'pointer-events: none']) expect(away).toContain(d)
+    const shown = rule('.q2-row[data-state="running"]:is(:hover, :focus-within) .q2-end > :is(.q2-start, .q2-spawn)')
+    expect(shown).toContain('opacity: 1')
+    expect(shown).toContain('pointer-events: auto')
+    // Only a running row: no rule hides the start of a ready one.
+    expect(CSS).not.toMatch(/\.q2-row:not\(\[data-state="running"\]\)[^{]*\.q2-start/)
   })
 })

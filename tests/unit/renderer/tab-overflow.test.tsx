@@ -150,6 +150,40 @@ describe('the tabs that do not fit (mockup v7 .over; review finding 1)', () => {
     expect(container.querySelector('[data-testid="tab-over-menu"]')).toBeNull()
   })
 
+  it('the list closes when Tab leaves it, and the keys go on from its button', () => {
+    render(six())
+    act(() => { over().click() })
+    const items = () => Array.from(container.querySelectorAll('[data-testid="tab-over-item"]')) as HTMLElement[]
+    expect(container.querySelector('[data-testid="tab-over-menu"]')).not.toBeNull()
+    act(() => { items()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true })) })
+    expect(container.querySelector('[data-testid="tab-over-menu"]')).toBeNull()
+    expect(over().getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(over())
+  })
+
+  it('the list closes when focus moves to something outside it, and stays while it moves inside or to its button', () => {
+    render(six())
+    const outside = document.createElement('button')
+    document.body.appendChild(outside)
+    const menu = () => container.querySelector('[data-testid="tab-over-menu"]')
+    const items = () => Array.from(container.querySelectorAll('[data-testid="tab-over-item"]')) as HTMLElement[]
+    act(() => { over().click() })
+    act(() => { items()[1].focus() })
+    expect(menu()).not.toBeNull()
+    act(() => { over().focus() })
+    expect(menu()).not.toBeNull()
+    // From its button, out to something else.
+    act(() => { outside.focus() })
+    expect(menu()).toBeNull()
+    // From inside the list, out to something else.
+    act(() => { over().click() })
+    act(() => { items()[0].focus() })
+    expect(menu()).not.toBeNull()
+    act(() => { outside.focus() })
+    expect(menu()).toBeNull()
+    outside.remove()
+  })
+
   it('the open tab is always brought into view', () => {
     render(six(), 's6')
     // Its right edge (900px) less the strip (400px), 16px in from the edge but
@@ -159,6 +193,27 @@ describe('the tabs that do not fit (mockup v7 .over; review finding 1)', () => {
     expect(row().hasAttribute('data-fade-right')).toBe(false)
     // The four before it are out of sight now (the fourth is cut by 50px).
     expect(container.querySelector('[data-testid="tab-over-count"]')!.textContent).toBe('4')
+  })
+
+  it('a middle tab is brought in clear of the 28px edge fade, from either side', () => {
+    // The fade is 28px wide (the stylesheet test below), and the open tab's
+    // close button and alert mark sit at its outer end: a tab stopping short of
+    // 28px would have them under the mask (v7 reveal(): 34px).
+    const clear = (key: string) => {
+      const r = (container.querySelector(`[data-tab-key="${key}"]`) as HTMLElement).getBoundingClientRect()
+      expect(r.left).toBeGreaterThanOrEqual(28)
+      expect(r.right).toBeLessThanOrEqual(ROW_W - 28)
+    }
+    // From the start of the strip, forward to the third tab.
+    render(six(), 's3')
+    expect(row().scrollLeft).toBe(3 * TAB_W - ROW_W + 34)
+    clear('s3')
+    // From its end, back to the third tab.
+    render(six(), 's6')
+    expect(row().scrollLeft).toBe(6 * TAB_W - ROW_W)
+    render(six(), 's3')
+    expect(row().scrollLeft).toBe(2 * TAB_W - 34)
+    clear('s3')
   })
 
   it('a plain wheel turns the strip', () => {

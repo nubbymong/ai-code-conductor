@@ -337,7 +337,9 @@ describe('another machine\'s bar', () => {
   })
 
   it('VMs and containers as of its last Check: its pips (Hyper-V counts its VMs and how many run), and Checked with the day when that was not today', async () => {
-    const yesterday = Date.now() - 26 * 60 * 60_000
+    // Noon of the day before, whatever the hour now is: 26 hours ago is two days
+    // ago between midnight and 02:00, and the wording counts calendar days.
+    const yesterday = new Date().setHours(0, 0, 0, 0) - 12 * 60 * 60_000
     install({ remote: remoteState([{ ...ONE, kind: 'windows', tools: { at: yesterday, tools: [tool({ tool: 'hyper-v', count: 6, runningCount: 2 }), tool({ tool: 'wsl', running: false })] } }]) })
     await mount(page())
     await click(card(ONE.did))
@@ -432,18 +434,17 @@ describe('the page as it opens, and the card light (the mockup\'s v7 rule)', () 
     expect($('machines-bar-state')?.style.color).toBe('color-mix(in srgb, var(--color-lavender) 70%, var(--text-muted))')
   })
 
-  it('the harness mark (R1): a flat dark pill, fully round, 18 px, the logo alone in its colour on no tile', async () => {
+  it('the harness mark (R1): the one shared harness pill, the logo alone in its colour on no tile, no ring', async () => {
     install({ remote: remoteState([{ ...ONE, claudeVersion: '2.1.0' }]) })
     await mount(page())
     await click(card(ONE.did))
     const pill = $('machines-bar-harness-claude')?.querySelector('[data-testid="machines-harness"]') as HTMLElement
     expect(pill.getAttribute('aria-label')).toBe('Claude Code')
-    expect(pill.className).toMatch(/\brounded-full\b/)
-    expect(pill.className).toContain('w-[18px]')
-    expect(pill.className).toContain('h-[18px]')
-    expect(pill.className).toContain('[&>span]:bg-transparent')
-    expect(pill.style.background).toBe('color-mix(in srgb, var(--surface-sunken) 86%, var(--surface-panel))')
-    expect(pill.style.background).not.toContain('gradient')
+    expect(pill.className.split(' ')).toEqual(['hpill', 'hpill--mark'])
+    expect(pill.dataset.harness).toBe('claude')
+    expect(pill.dataset.provider).toBe('claude')
+    // The look is the shared pill's stylesheet rule, so a page cannot draw its own.
+    expect(pill.getAttribute('style')).toBeNull()
   })
 })
 

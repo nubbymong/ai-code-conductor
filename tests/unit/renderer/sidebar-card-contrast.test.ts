@@ -427,12 +427,16 @@ describe('the sidebar\'s top controls clear theirs (planning #567, mockup v7\'s 
   it('each word and count, at rest, raised, in the search and on a button', () => {
     const rows: string[] = []
     for (const t of BOTH) {
+      // The Accounts page v1's track: a view at rest sits on the sunken
+      // surface, the one showing on the raised; a count is plain text.
+      const track = on(t, '--surface-sunken')
+      const lit = on(t, '--surface-raised')
       const raised = on(t, '--card-surface-hover')
       const cases: [string, string, Rgb][] = [
-        ['a segment at rest', '--text-muted', panel(t)],
-        ['its count', '--text-muted', solid(t, ruleValue('.t-n', 'background-color'), panel(t))],
-        ['the raised segment', '--text-primary', raised],
-        ['its count', '--text-secondary', solid(t, ruleValue('.t-seg[aria-selected="true"] .t-n', 'background-color'), raised)],
+        ['a segment at rest', '--text-muted', track],
+        ['its count', '--text-muted', track],
+        ['the raised segment', '--text-primary', lit],
+        ['its count', '--text-secondary', lit],
         ['the search\'s placeholder', '--text-muted', on(t, '--surface-sunken')],
         ['a button', '--text-secondary', on(t, '--card-surface')],
         ['a button under the pointer', '--text-primary', raised],
@@ -444,26 +448,39 @@ describe('the sidebar\'s top controls clear theirs (planning #567, mockup v7\'s 
     }
     expect(rows).toEqual([])
   })
+
+  it('the raised segment icon, in the accent, reads at 3:1 on the raised surface', () => {
+    const rows: string[] = []
+    for (const t of BOTH) {
+      const lit = on(t, '--surface-raised')
+      const r = contrast(solid(t, decl(t, '--accent'), lit), lit)
+      if (r < MARK) rows.push(`${t} accent icon: ${r.toFixed(2)}`)
+    }
+    expect(rows).toEqual([])
+  })
 })
 
 describe('Quick Start\'s rows clear theirs (planning #567, mockup v7\'s Quick Start)', () => {
   const panel = (t: Theme): Rgb => hex(decl(t, '--surface-panel'))
-  const raised = (t: Theme): Rgb => hex(decl(t, '--surface-raised'))
+  // The Accounts page v1's tray: a row rests on the card surface, and is lit
+  // by --row-lit under the pointer or while picked.
+  const tray = (t: Theme): Rgb => solid(t, decl(t, '--card-surface'), panel(t))
+  const lit = (t: Theme): Rgb => solid(t, decl(t, '--row-lit'), tray(t))
 
   it('a name at rest, running, off and under the pointer; a reason; a running count; the fold\'s count', () => {
     const rows: string[] = []
     for (const t of BOTH) {
       const cases: [string, string, Rgb][] = [
-        ['a name', 'var(--text-primary)', panel(t)],
-        ['a running name', ruleValue('.q2-row[data-state="running"]', '--name'), panel(t)],
-        ['an off name', 'var(--text-muted)', panel(t)],
-        ['a name under the pointer', 'var(--text-primary)', raised(t)],
-        ['a reason', 'var(--text-secondary)', solid(t, ruleValue('.q2-why', 'background-color'), panel(t))],
-        ['a running count', 'var(--status-success)', solid(t, ruleValue('.q2-n', 'background-color'), panel(t))],
-        ['a running count under the pointer', 'var(--status-success)', solid(t, ruleValue('.q2-n', 'background-color'), raised(t))],
+        ['a name', 'var(--text-primary)', tray(t)],
+        ['a running name', ruleValue('.q2-row[data-state="running"]', '--name'), tray(t)],
+        ['an off name', 'var(--text-muted)', tray(t)],
+        ['a name under the pointer', 'var(--text-primary)', lit(t)],
+        ['a reason', 'var(--text-secondary)', solid(t, ruleValue('.q2-why', 'background-color'), tray(t))],
+        ['a running count', 'var(--status-success)', solid(t, ruleValue('.q2-n', 'background-color'), tray(t))],
+        ['a running count under the pointer', 'var(--status-success)', solid(t, ruleValue('.q2-n', 'background-color'), lit(t))],
         ['the fold\'s count', ruleValue('.q2-count', 'color'), panel(t)],
         ['the fold\'s label', ruleValue('.q2-label', 'color'), panel(t)],
-        ['the x N', ruleValue('.q2-mult', 'color'), panel(t)],
+        ['the x N', ruleValue('.q2-mult', 'color'), tray(t)],
       ]
       for (const [what, ink, bg] of cases) {
         const r = contrast(solid(t, ink, bg), bg)
@@ -477,15 +494,36 @@ describe('Quick Start\'s rows clear theirs (planning #567, mockup v7\'s Quick St
     const rows: string[] = []
     for (const t of BOTH) {
       for (const h of ['--color-peach', '--color-mauve', '--color-sky']) {
-        for (const under of [panel(t), raised(t)]) {
+        for (const under of [tray(t), lit(t)]) {
           const bg = solid(t, ruleValue('.q2-logo', 'background-color'), under)
           const r = contrast(solid(t, decl(t, h), bg), bg)
           if (r < MARK) rows.push(`${t} ${h}: ${r.toFixed(2)}`)
         }
       }
+      // The start control: on the tray at rest, and over a running row's
+      // count it sits on --row-lit.
       for (const ink of ['--text-secondary', '--text-muted']) {
-        const r = contrast(solid(t, decl(t, ink), panel(t)), panel(t))
-        if (r < MARK) rows.push(`${t} start glyph ${ink}: ${r.toFixed(2)}`)
+        for (const under of [tray(t), lit(t)]) {
+          const r = contrast(solid(t, decl(t, ink), under), under)
+          if (r < MARK) rows.push(`${t} start glyph ${ink}: ${r.toFixed(2)}`)
+        }
+      }
+    }
+    expect(rows).toEqual([])
+  })
+})
+
+describe('the shared harness pill clears 3:1 on every surface a page draws it on (planning #567)', () => {
+  const panel = (t: Theme): Rgb => hex(decl(t, '--surface-panel'))
+  it('each logo, in its full colour, on the flat dark pill over a card, a raised surface and the panel', () => {
+    const rows: string[] = []
+    for (const t of BOTH) {
+      for (const under of ['--card-surface', '--surface-raised', '--surface-panel']) {
+        const bg = solid(t, decl(t, '--pill-dark'), solid(t, decl(t, under), panel(t)))
+        for (const h of ['--color-peach', '--color-mauve', '--color-sky', '--h-other']) {
+          const r = contrast(solid(t, decl(t, h), bg), bg)
+          if (r < MARK) rows.push(`${t} ${h} on ${under}: ${r.toFixed(2)}`)
+        }
       }
     }
     expect(rows).toEqual([])

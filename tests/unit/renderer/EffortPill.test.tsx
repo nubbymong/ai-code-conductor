@@ -9,7 +9,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { HarnessPill } from '../../../src/renderer/components/sidebar/Badges'
+import { CardHarnessPill } from '../../../src/renderer/components/sidebar/Badges'
 
 const CSS = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8').replace(/\r\n/g, '\n')
 
@@ -18,7 +18,7 @@ describe('the card\'s effort, the harness pill\'s last part', () => {
 
   it('renders the level word and the matching effort token for every level', () => {
     for (const level of LEVELS) {
-      const html = renderToStaticMarkup(<HarnessPill harness="claude" model="Opus 5.5" effort={level} />)
+      const html = renderToStaticMarkup(<CardHarnessPill harness="claude" model="Opus 5.5" effort={level} />)
       // The word and the pill's label carry the meaning.
       expect(html, level).toContain(`data-level="${level}"`)
       expect(html, level).toContain(`${level}</span></span></span>`)
@@ -30,7 +30,7 @@ describe('the card\'s effort, the harness pill\'s last part', () => {
   })
 
   it('renders no effort for an unknown level', () => {
-    const html = renderToStaticMarkup(<HarnessPill harness="claude" model="Opus 5.5" effort="bogus" />)
+    const html = renderToStaticMarkup(<CardHarnessPill harness="claude" model="Opus 5.5" effort="bogus" />)
     expect(html).not.toContain('data-testid="effort-pill"')
     expect(html).toContain('aria-label="Claude, Opus 5.5"')
   })

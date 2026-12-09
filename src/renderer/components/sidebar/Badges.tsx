@@ -498,6 +498,54 @@ const HARNESS_NAME: Readonly<Record<string, string>> = { claude: 'Claude', codex
 export function harnessGlyph(harness: Harness): GlyphName { return HARNESS_GLYPH[harness] ?? 'h-other' }
 export function harnessName(harness: Harness): string { return HARNESS_NAME[harness] ?? harness }
 
+export interface HarnessPillProps extends Omit<React.HTMLAttributes<HTMLSpanElement>, 'children'> {
+  /** The harness: its logo, and its colour through `data-harness`. */
+  harness: Harness
+  /** Its name as a screen reader and the hover say it. Not with `decorative`. */
+  label?: string
+  /** Beside its own name: a picture only, hidden from a screen reader. */
+  decorative?: boolean
+  /** The logo alone, in an 18px round pill. */
+  mark?: boolean
+  /** The logo's own class (the card's pill dims its logo for a quiet card). */
+  logoClassName?: string
+  logoTestId?: string
+  pillRef?: React.Ref<HTMLSpanElement>
+  /** What follows the logo: the model and the effort, in the card's pill. */
+  children?: React.ReactNode
+}
+
+/**
+ * The harness pill, the one every page draws (the owner's Services R1 rule:
+ * flat and dark, the harness's LOGO itself in its colour, no gradient, no
+ * ring). Where it is drawn is a prop and not a copy:
+ *
+ * - the Accounts cards, the Add panel and the Machines bar draw the mark: the
+ *   logo alone in an 18px round pill (`mark`), named for a screen reader and
+ *   the hover, or, beside its own name, a picture only (`decorative`);
+ * - the session card draws the pill it grows its model and effort from
+ *   (`CardHarnessPill`): its class, its logo's class and the parts after the
+ *   logo come in as props, and it keeps its own fit steps.
+ *
+ * A harness's colour is decided in one place, the stylesheet's `[data-harness]`
+ * rules: this sets the attribute and `.hpill` does the rest.
+ */
+export function HarnessPill({ harness, label, decorative = false, mark = false, className, logoClassName, logoTestId, pillRef, children, ...rest }: HarnessPillProps) {
+  const named = decorative || !label ? { 'aria-hidden': true as const } : { role: 'img', 'aria-label': label, title: label }
+  return (
+    <span
+      ref={pillRef}
+      {...named}
+      {...rest}
+      className={['hpill', mark ? 'hpill--mark' : '', className ?? ''].filter(Boolean).join(' ')}
+      data-harness={harness}
+    >
+      <span className={logoClassName ?? 'hpill-logo'} data-testid={logoTestId}><CardGlyph name={harnessGlyph(harness)} /></span>
+      {children}
+    </span>
+  )
+}
+
 /** A model's name, cut where its words can give way: its first word, then
  *  the rest (" 5.5", " 5 (1M context)"). A name of one word is all short. */
 export function splitModel(model: string): { short: string; tail: string } {
@@ -548,7 +596,7 @@ const EFFORT_LEVELS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhig
  * rest of the model, then the model, and stays a pill with the logo alone.
  * A session with no model known yet shows its logo alone.
  */
-export function HarnessPill({ harness, model, effort, fast, fit = 'full', room, snap, pillRef }: {
+export function CardHarnessPill({ harness, model, effort, fast, fit = 'full', room, snap, pillRef }: {
   harness: Harness
   model?: string
   effort?: string
@@ -565,21 +613,20 @@ export function HarnessPill({ harness, model, effort, fast, fit = 'full', room, 
   const parts = model ? splitModel(model) : null
   const spark = level === 'ultracode' || level === 'ultra'
   return (
-    <span
-      ref={pillRef}
+    <HarnessPill
+      pillRef={pillRef}
+      harness={harness}
+      label={said}
       className="hp"
-      data-harness={harness}
+      logoClassName="hp-logo"
+      logoTestId={`type-badge-${harness}`}
       data-fit={model ? fit : undefined}
       data-bare={model ? undefined : ''}
       data-fast={fast && model ? '' : undefined}
       data-snap={snap ? '' : undefined}
-      role="img"
-      aria-label={said}
-      title={said}
       style={room ? ({ ['--hp-room' as string]: `${room}px` } as React.CSSProperties) : undefined}
       data-testid="harness-pill"
     >
-      <span className="hp-logo" data-testid={`type-badge-${harness}`}><CardGlyph name={harnessGlyph(harness)} /></span>
       {parts && (
         <span className="hp-model" data-testid="harness-model">
           <span className="hp-in">
@@ -597,7 +644,7 @@ export function HarnessPill({ harness, model, effort, fast, fit = 'full', room, 
       {parts && !level && fast && (
         <span className="hp-effort" data-testid="fast-bolt-only"><span className="hp-fast" data-testid="fast-bolt"><CardGlyph name="fast" /></span></span>
       )}
-    </span>
+    </HarnessPill>
   )
 }
 

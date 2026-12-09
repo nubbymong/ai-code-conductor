@@ -336,6 +336,50 @@ describe('change 5: a group\'s heading is its title and its count', () => {
   })
 })
 
+// The Accounts page v1 draws the card light the Machines cards draw, in the
+// account's own colour (its .acard lamp): lit while its bar is open, else its
+// colour's faint line down the left edge; the others step back while one is
+// open. One style, MachineRows machineCardStyle and stepBackClass, for both.
+describe('the card light, shared with the Machines cards (F3n finding 7)', () => {
+  const pieces = (el: HTMLElement) => ({ background: el.style.background, border: el.style.border })
+  it('off, a card keeps the colour of its account as a faint line down its left edge; none is lit, none steps back', async () => {
+    await draw(seed())
+    for (const c of cards()) {
+      expect(c.getAttribute('data-selected'), c.dataset.accountKey).toBe('false')
+      expect(c.getAttribute('data-step-back'), c.dataset.accountKey).toBe('false')
+      expect(pieces(c).border, c.dataset.accountKey).toContain('var(--border-subtle)')
+      expect(pieces(c).background, c.dataset.accountKey).toContain('2.5px')
+      expect(pieces(c).background, c.dataset.accountKey).toContain('30%')
+      expect(pieces(c).background, c.dataset.accountKey).not.toContain('--text-secondary')
+    }
+  })
+
+  it('the card its bar is open on is lit in its own colour, with no brand ring; the others step back, and a click on another moves the light', async () => {
+    await draw(seed())
+    await click(card(WORK))
+    const lit = card(WORK)!
+    expect(lit.getAttribute('data-selected')).toBe('true')
+    expect(lit.getAttribute('data-step-back')).toBe('false')
+    expect(lit.style.border).toContain('transparent')
+    expect(lit.style.background).toContain('radial-gradient')
+    expect(lit.getAttribute('style')).not.toContain('--brand')
+    // Its own colour, not the neutral light a machine has (--text-secondary).
+    expect(lit.style.background).not.toContain('--text-secondary')
+    const others = cards().filter((c) => c !== lit)
+    expect(others.length).toBeGreaterThan(0)
+    for (const c of others) {
+      expect(c.getAttribute('data-step-back'), c.dataset.accountKey).toBe(c.querySelector('[data-testid="accounts-card-sign-in-now"]') ? 'false' : 'true')
+      expect(c.getAttribute('data-selected'), c.dataset.accountKey).toBe('false')
+    }
+    const stepping = others.find((c) => c.getAttribute('data-step-back') === 'true')!
+    expect(classes(stepping.querySelector('[data-testid="accounts-card-head"]')).join(' ')).toContain('opacity-[.72]')
+    expect(classes(stepping)).toContain('group/card')
+    await click(card(RESEARCH))
+    expect(card(RESEARCH)!.getAttribute('data-selected')).toBe('true')
+    expect(card(WORK)!.getAttribute('data-selected')).toBe('false')
+  })
+})
+
 describe('change 6: the bar says states, not sentences', () => {
   it('the primary account: "Always active"; Running: "None"', async () => {
     await draw(seed())

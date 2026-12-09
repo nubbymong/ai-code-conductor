@@ -15,7 +15,7 @@ import type { ProviderId } from '../../../../shared/providers'
 import { PROVIDER_NAMES } from '../../../provider-names'
 import { DateField } from '../../DateField'
 import { RightBarSection } from '../../RightBar'
-import { HarnessPill } from '../AccountCard'
+import { AccountsHarnessMark } from '../AccountCard'
 import { firstUnusedColour } from '../dashboard'
 import { FORM_LABEL_TRACK } from '../layout'
 import type { LedgerItem } from '../ledger'
@@ -103,7 +103,7 @@ export function AddAccount({ providers, initialProvider, items, now, theme, onAd
                     }}
                     data-testid={`accounts-add-provider-${p}`}
                   >
-                    <span className="inline-flex" style={{ opacity: on ? 1 : 0.6 }} data-testid="accounts-add-provider-pill"><HarnessPill providerId={p} decorative /></span>
+                    <span className="inline-flex" style={{ opacity: on ? 1 : 0.6 }} data-testid="accounts-add-provider-pill"><AccountsHarnessMark providerId={p} decorative /></span>
                     {PROVIDER_NAMES[p] ?? p}
                   </button>
                 )

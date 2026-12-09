@@ -116,6 +116,20 @@ describe('the accounts a machine lists', () => {
     expect(rows().map((r) => r.querySelector('[data-provider]')?.getAttribute('data-provider'))).toEqual(['claude', 'claude', 'claude', 'codex'])
   })
 
+  it('the Signed in hover is on a signed-in row, and not on the Other account row, which the count still includes', async () => {
+    install({ remote: remoteState([ONE]), accounts: { machines: [CLAUDE_READ] } })
+    await mount(page())
+    await openAccounts()
+    const end = (key: string) => row(key)?.querySelector('[data-testid="machines-bar-accounts-end"]')
+    expect(end('claude:p1')?.getAttribute('title')).toBe('Signed in')
+    expect(end('claude:p2')?.getAttribute('title')).toBe('Signed in')
+    // Shared (p3) draws Other account: a sign-in sits in its folder, as someone else.
+    expect(visible(row('claude:p3')?.querySelector('[data-testid="machines-bar-accounts-role"]'))).toBe('Other account')
+    expect(end('claude:p3')).not.toBeNull()
+    expect(end('claude:p3')?.hasAttribute('title')).toBe(false)
+    expect(visible($('machines-bar-accounts-count'))).toBe('3 signed in')
+  })
+
   it('a session on an account there puts it in the list, with its count, even when it is not signed in there', async () => {
     useSessionStore.setState({ sessions: [sshTab({ profileId: 'p4' }) as never], activeSessionId: null })
     install({ remote: remoteState([ONE]), accounts: { machines: [CLAUDE_READ] } })
