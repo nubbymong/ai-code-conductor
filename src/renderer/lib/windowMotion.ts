@@ -71,6 +71,9 @@ export const ASKING_SIGNALS: Readonly<Record<string, number>> = {
   '.browser-page-waiting': 3,
   // planning #553 (lane L19): the needs-you icon of a tab's toast.
   '.tab-toast-beat': 3,
+  // 2.1.3-beta.33 (lane V3): the title bar's Services dot while a session
+  // helper needs the user (Services v3 and mockup v8: the amber dot alone).
+  '.cap-part[data-needs] .cap-dot': 3,
 }
 
 /** Signals that report progress, with their run count: they run once each

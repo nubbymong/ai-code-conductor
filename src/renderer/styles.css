@@ -1000,6 +1000,13 @@ button.cap-part:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(-
    do (lib/windowMotion.ts PROGRESS_SIGNALS); none under reduced motion. */
 .cap-part[data-s="wait"] .cap-dot { background-color: var(--color-overlay0); animation: cap-wait 1.6s ease-in-out 4; }
 @keyframes cap-wait { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+/* A helper that needs the user (the title bar's Services, as Services v3 and
+   v8 draw it): the amber dot alone, untinted, and it beats, as every
+   needs-you signal does: three beats, then still; it beats again when the
+   window has focus back (lib/windowMotion.ts ASKING_SIGNALS); none under
+   reduced motion. */
+.cap-part[data-needs] .cap-dot { animation: cap-needs-beat 2s ease-in-out 3; }
+@keyframes cap-needs-beat { 0%, 100% { opacity: 1; } 50% { opacity: .62; } }
 .cap-part .cap-dot.cap-acct { background-color: var(--acct); box-shadow: none; }
 .cap-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* A word that is only quiet (not connected, signed out, detected). */
@@ -1017,6 +1024,7 @@ button.cap-part:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(-
 .cap-skel { display: block; width: 58px; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--text-primary) 15%, transparent); }
 @media (prefers-reduced-motion: reduce) {
   .cap-part[data-s="wait"] .cap-dot { animation: none; }
+  .cap-part[data-needs] .cap-dot { animation: none; }
 }
 /* The tab header's groups (SessionHeader.tsx): one row that never wraps and
    never moves the terminal; the path gives way first, then the name. */
@@ -1425,6 +1433,7 @@ html[data-window-motion='unfocused'] .ob-root .sv-caret,
 html[data-window-motion='unfocused'] .attention-pulse-bg,
 html[data-window-motion='unfocused'] .footer-update-pulse,
 html[data-window-motion='unfocused'] .tab-toast-beat,
+html[data-window-motion='unfocused'] .cap-part[data-needs] .cap-dot,
 html[data-window-motion='unfocused'] .browser-page-waiting {
   animation: none;
 }

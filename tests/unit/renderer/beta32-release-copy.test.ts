@@ -336,7 +336,7 @@ describe('pass 2: the Services overlay v3', () => {
     expect(s).toContain('then has Open machine, which closes the overlay and shows that machine on the Machines page')
     // 2.1.3-beta.33 (lane V3, finding 21): the pill's hover is the state in
     // words now; the card is named in the overlay, not on the pill.
-    expect(s).toContain('a session helper card that needs you turns it amber, with no word. Point at the pill and it says the state in words (Services: needs you, Services: down, and so on); the overlay shows which card.')
+    expect(s).toContain('a session helper card that needs you turns its dot amber, and the dot beats a few times, with no word. Point at the pill and it says the state in words (Services: needs you, Services: down, and so on); the overlay shows which card.')
     expect(s).not.toContain('point at the pill for which card')
     expect(s).not.toMatch(/one card for each service|Restart on a card|The Session logging card/)
     expect(knowledge).not.toMatch(/Services panel|with the card showing disabled/)

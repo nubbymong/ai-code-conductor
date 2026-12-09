@@ -22,7 +22,9 @@ const STATE_SEVERITY: Record<string, number> = {
   crashed: 5,
 }
 
-type Reading = { tone: Tone; word: string | null; tip: string }
+/** `needs`: a helper card needs the user. It is read as its own state, the
+ *  amber dot alone, beating, never a tint or a word (below). */
+type Reading = { tone: Tone; word: string | null; tip: string; needs?: boolean }
 
 /** The pill's hover: its state in a word or two, in the overlay's own words
  *  (services/servicesModel.ts serviceState), never a row's internals
@@ -38,13 +40,15 @@ export const SERVICES_TIP = {
 } as const
 
 /** What the pill says: the services' worst row, and where that is well (green)
- *  or off (grey) a helper card that needs the user turns it amber, with no
- *  word (Services v3 draws the dot alone). A service that is worse (amber
- *  with its own word, or red) decides it. */
+ *  or off (grey) a helper card that needs the user. That one is the amber dot
+ *  alone, and the dot beats: no tint and no word (Services v3,
+ *  services/index.html .svc-chip[data-needs] .tb-dot; the approved mockup
+ *  v8's Helper state, which takes the tone away and sets data-needs). A
+ *  service that is worse (amber with its own word, or red) decides it. */
 function worst(services: ServiceHealth[], needing: readonly HelperCardModel[] = []): Reading {
   const r = worstService(services)
   if (needing.length === 0 || r.tone === 'amber' || r.tone === 'red') return r
-  return { tone: 'amber', word: null, tip: SERVICES_TIP.needsYou }
+  return { tone: r.tone, word: null, tip: SERVICES_TIP.needsYou, needs: true }
 }
 
 function worstService(services: ServiceHealth[]): Reading {
@@ -71,13 +75,16 @@ function worstService(services: ServiceHealth[]): Reading {
       return { tone: 'amber', word: 'Starting', tip }
     case 'restarting':
       return { tone: 'amber', word: 'Restarting', tip }
-    default:
-      // degraded (and any state this pill does not know)
+    default: {
+      // degraded (and any state this pill does not know). A hooks gateway
+      // that fell back into the app says so, and its hover in the same word.
+      const fallback = s.host === 'in-process-fallback'
       return {
         tone: 'amber',
-        word: s.host === 'in-process-fallback' ? 'Fallback' : 'Degraded',
-        tip,
+        word: fallback ? 'Fallback' : 'Degraded',
+        tip: fallback ? SERVICES_TIP.state('fallback') : tip,
       }
+    }
   }
 }
 
@@ -135,13 +142,17 @@ export default function ConductorHealthPill({ open, onOpen, buttonRef }: Props) 
       onClick={onOpen}
       data-conductor-pill
       className="cap-part titlebar-no-drag"
-      data-tone={TONE[w.tone]}
+      data-tone={w.needs ? undefined : TONE[w.tone]}
+      // The needs-you beat runs on the dot (styles.css .cap-part[data-needs]
+      // .cap-dot): an asking signal, three beats, then still; none under
+      // reduced motion (lib/windowMotion.ts ASKING_SIGNALS).
+      data-needs={w.needs ? '' : undefined}
       title={w.tip}
       aria-expanded={open}
       aria-haspopup="dialog"
       aria-label="Services"
     >
-      <span className={`cap-dot rounded-full ${DOT[w.tone]}`} />
+      <span className={`cap-dot rounded-full ${w.needs ? DOT.amber : DOT[w.tone]}`} />
       <span>Services</span>
       <CapWord word={w.word} />
     </button>

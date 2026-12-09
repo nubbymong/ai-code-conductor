@@ -122,6 +122,9 @@ describe('ConductorHealthPill', () => {
     const dot = r.container.querySelector('span.rounded-full') as HTMLElement
     expect(dot.className).toContain('bg-yellow')
     expect(r.container.textContent).toContain('Fallback')
+    // Its hover says the same state as its word (the review round, NIT 9:
+    // it read "Services: degraded" beside the word Fallback).
+    expect(r.container.querySelector('button')?.getAttribute('title')).toBe('Services: fallback')
   })
 
   it('shows amber + "Degraded" for a degraded row on its own host', async () => {
@@ -263,7 +266,8 @@ describe('ConductorHealthPill', () => {
 
 // --- a helper that needs the user (2.1.3-beta.32, round F5n, planning #552) ---
 //
-// Services v3 draws the cap amber when anything in the overlay needs the user.
+// Services v3 draws the dot amber, beating, when anything in the overlay needs
+// the user (2.1.3-beta.33 lane V3: the dot alone, never a tint).
 // The cap reads the helper cards from servicesModel (the overlay's own rule for
 // each state), through the same reads the overlay takes; it says no word for
 // this (v3 draws the dot alone) and names the card and its state in the tip.
@@ -341,7 +345,12 @@ describe('ConductorHealthPill: a helper that needs the user', () => {
     expect(titleOf(r.container)).toBe('Services: all running')
   })
 
-  it('goes amber with one helper card in its needs state: no word, and the tip says it needs you', async () => {
+  // The review round of lane V3 (MAJOR 1): Services v3 (services/index.html
+  // .svc-chip[data-needs] .tb-dot) and the approved mockup v8 (its Helper
+  // state takes the tone away and sets data-needs) draw a helper that needs
+  // the user as the amber DOT alone, beating: no tint and no word. The build
+  // tinted the whole part, the state in the owner's beta.32 screenshot.
+  it('goes amber with one helper card in its needs state: the dot alone, beating; no tint, no word; the tip says it needs you', async () => {
     mockHelperApi(mkRows(['hooks', 'listening'], HELPER_ROW('listening')), [
       added({ did: 'dev-lab-pi-0001', hostName: 'lab-pi' }),
       added({ did: 'dev-gone-0003', hostName: 'far-box', reachable: false }),
@@ -349,9 +358,35 @@ describe('ConductorHealthPill: a helper that needs the user', () => {
     const r = await renderPill({ open: false, onOpen: () => {} })
     unmount = r.unmount
     expect(dotOf(r.container)).toContain('bg-yellow')
-    expect(partOf(r.container).getAttribute('data-tone')).toBe('warn')
+    expect(partOf(r.container).hasAttribute('data-tone')).toBe(false)
+    expect(partOf(r.container).hasAttribute('data-needs')).toBe(true)
+    expect(r.container.querySelector('.cap-word[data-on]')).toBeNull()
     expect(r.container.textContent).toBe('Services')
     expect(titleOf(r.container)).toBe('Services: needs you')
+  })
+
+  it('the needs-you beat is on the dot: an asking signal, three beats then still, again when the window has focus back; none under reduced motion', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { resolve } = await import('node:path')
+    const { ASKING_SIGNALS } = await import('../../../src/renderer/lib/windowMotion')
+    const css = readFileSync(resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8')
+    const sel = '.cap-part[data-needs] .cap-dot'
+    expect(css).toContain(`${sel} { animation: cap-needs-beat 2s ease-in-out 3; }`)
+    expect(ASKING_SIGNALS[sel]).toBe(3)
+    expect(css).toContain(`html[data-window-motion='unfocused'] ${sel},`)
+    const reduced = /@media \(prefers-reduced-motion: reduce\) \{\s*\.cap-part\[data-s="wait"\] \.cap-dot \{ animation: none; \}\s*(\.cap-part\[data-needs\] \.cap-dot \{ animation: none; \})/.exec(css)
+    expect(reduced?.[1]).toBeTruthy()
+    // Nothing tints a part that needs the user: the tint is the services' own words.
+    expect(css).not.toMatch(/\.cap-part\[data-needs\][^{]*\{[^}]*background-color: color-mix/)
+  })
+
+  it('a service that is amber on its own is tinted and says its word: that is not the needs-you state', async () => {
+    mockHelperApi(mkRows(['hooks', 'starting'], HELPER_ROW('listening')), [added({ did: 'dev-gone-0003', hostName: 'far-box', reachable: false })], [])
+    const r = await renderPill({ open: false, onOpen: () => {} })
+    unmount = r.unmount
+    expect(partOf(r.container).getAttribute('data-tone')).toBe('warn')
+    expect(partOf(r.container).hasAttribute('data-needs')).toBe(false)
+    expect(r.container.querySelector('.cap-word[data-on]')?.textContent).toBe('Starting')
   })
 
   it('a machine that was never checked needs the user too, on its own', async () => {
