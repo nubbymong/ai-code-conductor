@@ -63,6 +63,8 @@ describe('the compact view (mockup v8)', () => {
     ;(window as any).matchMedia = (q: string) => ({ matches: q.includes('reduce') ? reduced : false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
     saveConfigNow.mockClear()
+    // A running app has its settings: a change after that fades (before them, a saved one arrives at once).
+    useSettingsStore.setState({ isLoaded: true } as any)
     setCompact(undefined)
     useSessionStore.setState({ sessions: [], activeSessionId: null })
     useConfigStore.setState({ groups: [{ id: 'g', name: 'Home' }], sections: [], configs: [cfg('a', { groupId: 'g' }), cfg('b')] } as any)
@@ -100,7 +102,7 @@ describe('the compact view (mockup v8)', () => {
     act(() => { vi.advanceTimersByTime(DENSITY_SWAP_MS) })
     expect(side().hasAttribute('data-swapping')).toBe(false)
     expect(side().getAttribute('data-density')).toBe('compact')
-    expect(CSS).toContain('.side[data-swapping] > * { opacity: 0; }')
+    expect(CSS).toContain('.side[data-swapping] :is(.side-top, .views, .dock) { opacity: 0; }')
   })
 
   it('under reduced motion the scale changes at once, with no fade', () => {

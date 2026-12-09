@@ -88,24 +88,24 @@ describe('the pure rules for a failed and a starting row (savedConfigsView.ts)',
 
 describe('an entry that cannot start cannot be ticked (review finding 1; v8 act())', () => {
   let m: ReturnType<typeof mount>
-  beforeEach(() => { m = mount(); settings.codexEnabled = true; useSessionStore.setState({ sessions: [], activeSessionId: null }) })
-  afterEach(() => { m.done(); delete settings.codexEnabled })
+  beforeEach(() => { m = mount(); useSessionStore.setState({ sessions: [], activeSessionId: null }) })
+  afterEach(() => { m.done(); delete settings.claudeEnabled })
 
   it('its row has no tick box while Select is on, says why, and a press on it ticks nothing', () => {
-    settings.codexEnabled = false
+    settings.claudeEnabled = false
     const onToggleSelected = vi.fn()
-    act(() => m.root.render(React.createElement(ConfigRow as any, { config: cfg('a', { provider: 'codex' }), onLaunch: noop, onContextMenu: noop, selectMode: true, onToggleSelected })))
+    act(() => m.root.render(React.createElement(ConfigRow as any, { config: cfg('a'), onLaunch: noop, onContextMenu: noop, selectMode: true, onToggleSelected })))
     const row = m.container.querySelector('[data-testid="config-row"]') as HTMLElement
     expect(m.container.querySelector('[data-testid="config-row-select-checkbox"]')).toBeNull()
     expect(m.container.querySelector('[data-testid="config-row-select-lock"]')).toBeNull()
     expect(row.getAttribute('aria-disabled')).toBe('true')
-    expect(row.getAttribute('aria-label')).toMatch(/Codex/)
+    expect(row.getAttribute('aria-label')).toMatch(/Claude Code/)
     act(() => { row.click() })
     act(() => { row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })
     expect(onToggleSelected).not.toHaveBeenCalled()
     // Not ticking either: a press on it starts nothing.
     const onLaunch = vi.fn()
-    act(() => m.root.render(React.createElement(ConfigRow as any, { config: cfg('a', { provider: 'codex' }), onLaunch, onContextMenu: noop })))
+    act(() => m.root.render(React.createElement(ConfigRow as any, { config: cfg('a'), onLaunch, onContextMenu: noop })))
     const idle = m.container.querySelector('[data-testid="config-row"]') as HTMLElement
     act(() => { idle.click() })
     act(() => { idle.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })
@@ -113,7 +113,7 @@ describe('an entry that cannot start cannot be ticked (review finding 1; v8 act(
   })
 
   it('Select says how many will start: an entry that went off while ticked is not counted, and is not launched', () => {
-    useConfigStore.setState({ groups: [], sections: [], configs: [cfg('a'), cfg('b', { provider: 'codex' })] } as any)
+    useConfigStore.setState({ groups: [], sections: [], configs: [cfg('a', { shellOnly: true }), cfg('b')] } as any)
     const render = () => act(() => m.root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
     render()
     act(() => { (m.container.querySelector('[data-testid="panel-tab-saved"]') as HTMLButtonElement).click() })
@@ -121,8 +121,8 @@ describe('an entry that cannot start cannot be ticked (review finding 1; v8 act(
     for (const id of ['a', 'b']) act(() => { (m.container.querySelector(`[data-config-id="${id}"] [data-testid="config-row-select-checkbox"]`) as HTMLButtonElement).click() })
     const toggle = () => m.container.querySelector('[data-testid="config-select-toggle"]') as HTMLElement
     expect(toggle().getAttribute('data-n')).toBe('2')
-    // Codex goes off while b sits ticked.
-    settings.codexEnabled = false
+    // Claude Code goes off while b sits ticked (a is a terminal-only entry: it runs no Claude).
+    settings.claudeEnabled = false
     render()
     expect(toggle().getAttribute('data-n')).toBe('1')
     expect(toggle().getAttribute('aria-label')).toBe('Start 1')
@@ -135,19 +135,20 @@ describe('an entry that cannot start cannot be ticked (review finding 1; v8 act(
 describe('the row menu follows v8 state by state (review findings 2 and 3)', () => {
   let m: ReturnType<typeof mount>
   beforeEach(() => { m = mount(); useSessionStore.setState({ sessions: [], activeSessionId: null }) })
-  afterEach(() => { m.done(); delete settings.codexEnabled })
+  afterEach(() => { m.done(); delete settings.claudeEnabled })
   const render = () => act(() => m.root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
   const tab = (name: 'saved' | 'running') => act(() => { (m.container.querySelector(`[data-testid="panel-tab-${name}"]`) as HTMLButtonElement).click() })
   const moreOf = (selector: string) => act(() => { (m.container.querySelector(selector) as HTMLElement).click() })
   const items = () => [...document.querySelectorAll('[data-testid^="ctx-"]')].map((b) => b.getAttribute('data-testid'))
 
   it('Start is drawn and does nothing for an entry whose provider is off (aria-disabled, with its reason); no dead start control', () => {
-    useConfigStore.setState({ groups: [], sections: [], configs: [cfg('b', { provider: 'codex' })] } as any)
+    settings.claudeEnabled = false
+    useConfigStore.setState({ groups: [], sections: [], configs: [cfg('b')] } as any)
     render(); tab('saved')
     moreOf('[data-config-id="b"] [data-testid="config-row-more"]')
     const start = document.querySelector('[data-testid="ctx-start"]') as HTMLElement
     expect(start.getAttribute('aria-disabled')).toBe('true')
-    expect(start.getAttribute('title')).toMatch(/Codex/)
+    expect(start.getAttribute('title')).toMatch(/Claude Code/)
     act(() => { start.click() })
     expect(useSessionStore.getState().sessions).toEqual([])
     expect(document.querySelector('[data-testid="ctx-start"]')).not.toBeNull()
@@ -181,7 +182,7 @@ describe('the row menu follows v8 state by state (review findings 2 and 3)', () 
 describe('a start that failed, and a session on its way, are said on the row (review finding 7)', () => {
   let m: ReturnType<typeof mount>
   beforeEach(() => { m = mount(); useSessionStore.setState({ sessions: [], activeSessionId: null }); useTabLinkStore.setState({ links: {} }) })
-  afterEach(() => { m.done(); delete settings.codexEnabled })
+  afterEach(() => { m.done(); delete settings.claudeEnabled })
   const row = () => m.container.querySelector('[data-config-id="a"]') as HTMLElement
   // A start follows the session to Running (Sidebar.launchFromConfig): look at Saved again.
   const saved = () => act(() => { (m.container.querySelector('[data-testid="panel-tab-saved"]') as HTMLButtonElement).click() })
@@ -207,8 +208,8 @@ describe('a start that failed, and a session on its way, are said on the row (re
   })
 
   it('failed is not drawn for an entry that is off: its reason is the one said', () => {
-    settings.codexEnabled = false
-    useConfigStore.setState({ groups: [], sections: [], configs: [cfg('a', { provider: 'codex' })] } as any)
+    settings.claudeEnabled = false
+    useConfigStore.setState({ groups: [], sections: [], configs: [cfg('a')] } as any)
     useSessionStore.setState({ sessions: [sess('s1', 'a', { neverStarted: true })], activeSessionId: 's1' })
     act(() => m.root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
     saved()

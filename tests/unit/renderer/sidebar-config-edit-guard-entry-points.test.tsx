@@ -166,7 +166,9 @@ describe('Sidebar source shape: no entry point opens the editor around the choke
 
   it('every onEdit / onOpenConfigEditor handler calls requestEditConfig', () => {
     const handlers = [...src.matchAll(/(onEdit|onOpenConfigEditor)=\{([\s\S]*?)\}\s*\n/g)]
-    expect(handlers.length).toBeGreaterThanOrEqual(3) // row, context menu, colour-migration notice
+    // The context menu and the colour-migration notice. The row has no Edit prop of its own
+    // since the v8 sidebar (2.1.3-beta.33 lane SB): its Edit is the menu's, reached by More or a right-click.
+    expect(handlers.length).toBeGreaterThanOrEqual(2)
     for (const [whole] of handlers) expect(whole, whole).toContain('requestEditConfig(')
   })
 
