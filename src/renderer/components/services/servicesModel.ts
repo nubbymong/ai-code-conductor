@@ -11,11 +11,11 @@
  * #565); a reason line is data (the words main or the system gave) or one of
  * D57's lines (src/shared/machine-reason-words.ts).
  */
-import { SERVICE_ID, HELPER_HEALTH_THIS_COMPUTER } from '../../../shared/service-health'
+import { SERVICE_ID, HELPER_HEALTH_RECONNECT_MS, HELPER_HEALTH_THIS_COMPUTER } from '../../../shared/service-health'
 import type {
   HelperHealthEvent, HelperHealthMachine, HelperHealthSnapshot, ServiceHealth, ServiceId, ServiceLogEntry,
 } from '../../../shared/service-health'
-import type { MachineStatus } from '../../../shared/machines'
+import type { HelperState, MachineStatus } from '../../../shared/machines'
 import type { RemoteMachineView } from '../../../shared/remote-machines'
 import type { MachineKind } from '../../../shared/machine-kinds'
 import { lastCheckLine, machineReasonText, reasonDataText } from '../../../shared/machine-reason-words'
@@ -100,7 +100,6 @@ export function restartOf(s: ServiceHealth): { enabled: boolean; why: string | n
   if (s.state === 'stopped') return { enabled: false, why: s.id === SERVICE_ID.hooks ? 'Off in Settings' : 'Stopped' }
   if (s.id === SERVICE_ID.hooks && s.host === 'in-process-fallback') return { enabled: false, why: 'Restarts with the app' }
   if (s.id === SERVICE_ID.mcp) return { enabled: false, why: 'Restarts with the app' }
-  if (s.id === SERVICE_ID.helper) return { enabled: false, why: 'One per session' }
   return { enabled: true, why: null }
 }
 
@@ -180,20 +179,41 @@ export interface HelperCardModel {
   state: ItemState
   /** "Windows 11 · x86-64 · helper 0.3.0". */
   system: string
-  /** The sessions its helper holds (from the report), or that the app has
-   *  open there when there is none. */
+  /** Its sessions: those its answered holders hold, and one for each holder
+   *  that gave no report (each holder holds one); with no holder link, the
+   *  tabs the app has open there. */
   sessions: number
-  /** Its last report, or null: "No report" where a helper runs. */
+  /** Its holders' figures, from those that answered; null when none did:
+   *  "No report" where a helper runs. */
   report: HelperFigures | null
+  /** Of its holders, those that gave no report (a helper before 0.3.0, a
+   *  silent one): the figures are theirs without these, so the card marks
+   *  them beside the figures. */
+  unreported: number
   /** A helper runs there (the app has a connection to one of its holders). */
   running: boolean
   /** The machine was reachable at its last Check (an added machine only). */
   reachable: boolean
   /** Why it needs you, in one line (D57's line, then its data). */
   reason: string | null
-  /** The one action that may fix it. */
-  action: 'check' | null
+  /** The one action that may fix it, while it needs you: This computer's
+   *  Start (its self-test, which brings a failed helper back), a machine's
+   *  Reconnect (its Check, which reaches it again). */
+  action: HelperAction | null
   dim: boolean
+}
+
+/** The machines' list is read every this many of the overlay's reads while
+ *  it is open (about every 30 s): each of its reads checks the app's bundled
+ *  helpers' files (remote-machines-handlers.ts readBuildHelpers), and what
+ *  goes stale between (a tab opened or closed) the 10 s reports' links show. */
+export const SERVICES_MACHINES_EVERY_READS = 3
+
+export type HelperAction = 'start' | 'reconnect'
+/** Each action as v3 writes it, and the note when it is done or not. */
+export const HELPER_ACTION: Readonly<Record<HelperAction, { label: string; done: string; failed: string }>> = {
+  start: { label: 'Start', done: 'Started', failed: 'Not started' },
+  reconnect: { label: 'Reconnect', done: 'Reconnected', failed: 'Not reconnected' },
 }
 
 /** The platform's kind, where This computer's system was not read. */
@@ -237,9 +257,29 @@ export interface HelperCardsInput {
   helpers: HelperHealthSnapshot | null
   status: MachineStatus | null
   machines: readonly RemoteMachineView[]
-  /** The registry's Session helper row, where This computer's status is not read yet. */
+  /** The registry's Session helper row: live (main pushes it at each change
+   *  of the helper), so This computer's state follows it; the status adds
+   *  the reason, the system and the version. */
   helperRow?: ServiceHealth
   platform?: string
+}
+
+/** This computer's helper state from its live row, where there is one; a
+ *  row that is down says not installed where the status does, else failed. */
+function liveHelperState(row: ServiceHealth | undefined, status: MachineStatus | null): HelperState | null {
+  if (!row) return status?.helper.state ?? null
+  switch (row.state) {
+    case 'listening': return 'ready'
+    case 'starting':
+    case 'restarting': return 'starting'
+    case 'stopped': return 'off'
+    default: return status?.helper.state === 'not-installed' ? 'not-installed' : 'failed'
+  }
+}
+
+/** When an added machine last answered: its last Check's answer, else the Check's time. */
+function seenOf(v: RemoteMachineView): number {
+  return typeof v.lastSeen === 'number' && v.lastSeen > 0 ? v.lastSeen : (v.lastCheck?.at ?? 0)
 }
 
 /** This computer first, then each added machine in the Machines page's order. */
@@ -253,27 +293,26 @@ export function helperCards(input: HelperCardsInput): HelperCardModel[] {
   const status = input.status
   const kind: MachineKind = status?.system?.kind ?? PLATFORM_KIND[input.platform ?? ''] ?? 'unknown'
   const localVersion = versionText(local?.version) ?? (status?.helper.version ? reasonDataText(status.helper.version) : null)
+  const live = liveHelperState(input.helperRow, status)
   let localState: ItemState
-  switch (status?.helper.state ?? null) {
+  switch (live) {
     case 'ready': localState = { tone: 'ok', word: 'healthy' }; break
     case 'starting': localState = { tone: 'busy', word: 'starting' }; break
     case 'failed': localState = { tone: 'needs', word: 'failed' }; break
     case 'not-installed': localState = { tone: 'needs', word: 'not installed' }; break
     case 'off': localState = { tone: 'off', word: 'off' }; break
-    default: {
-      const row = input.helperRow
-      localState = !row ? { tone: 'busy', word: 'reading' }
-        : row.state === 'listening' ? { tone: 'ok', word: 'healthy' }
-        : row.state === 'stopped' ? { tone: 'off', word: 'off' }
-        : row.state === 'crashed' || row.state === 'degraded' ? { tone: 'needs', word: 'failed' }
-        : { tone: 'busy', word: 'starting' }
-    }
+    default: localState = { tone: 'busy', word: 'reading' }
   }
-  const localReason = localState.tone === 'needs' || localState.tone === 'off'
-    ? joinReason([
-      status?.helper.detailCode ? machineReasonText(status.helper.detailCode) : null,
-      status?.helper.detailData !== undefined ? reasonDataText(status.helper.detailData) : (!status?.helper.detailCode && status?.helper.detail ? reasonDataText(status.helper.detail) : null),
-    ])
+  // The reason: the status's code and data where the status says the same;
+  // else (the row moved first) the row's own last error, as data.
+  const statusSays = status?.helper.state === live
+  const localReason = localState.tone === 'needs'
+    ? (statusSays
+      ? joinReason([
+        status?.helper.detailCode ? machineReasonText(status.helper.detailCode) : null,
+        status?.helper.detailData !== undefined ? reasonDataText(status.helper.detailData) : (!status?.helper.detailCode && status?.helper.detail ? reasonDataText(status.helper.detail) : null),
+      ])
+      : joinReason([input.helperRow?.lastError ? reasonDataText(input.helperRow.lastError.message) : null]))
     : null
   const cards: HelperCardModel[] = [{
     key: HELPER_HEALTH_THIS_COMPUTER,
@@ -282,26 +321,35 @@ export function helperCards(input: HelperCardsInput): HelperCardModel[] {
     remote: false,
     state: localState,
     system: [status?.system?.name ? reasonDataText(status.system.name) : KIND_NAME[kind], status?.system?.arch ? reasonDataText(status.system.arch) : null, localVersion ? `helper ${localVersion}` : null].filter((x) => !!x).join(' · '),
-    sessions: local ? (local.answered > 0 ? local.held : local.holders) : 0,
+    sessions: local ? local.held + (local.holders - local.answered) : 0,
     report: figuresOf(local, at),
+    unreported: local && local.answered > 0 ? local.holders - local.answered : 0,
     running: !!local && local.holders > 0,
     reachable: true,
     reason: localReason,
-    action: localState.tone === 'needs' ? 'check' : null,
+    action: localState.tone === 'needs' ? 'start' : null,
     dim: false,
   }]
 
   for (const v of input.machines) {
     const m = byId.get(v.did)
+    const holders = m?.holders ?? 0
+    // Its tabs go through its helper and the app holds no link to any of its
+    // holders now (read once the reports are): reconnecting for a while
+    // after the last link (or the last answer, or the reading's start), then
+    // unreachable.
+    const lost = snap !== null && v.reachable && v.checked && v.inUse > 0 && holders === 0
+    const last = lost ? Math.max(m?.linkedAt ?? 0, seenOf(v), snap?.since ?? 0) : seenOf(v)
     const state: ItemState = !v.reachable ? { tone: 'needs', word: 'unreachable' }
       : !v.checked ? { tone: 'needs', word: 'needs check' }
+      : lost ? (at - last < HELPER_HEALTH_RECONNECT_MS ? { tone: 'busy', word: 'reconnecting' } : { tone: 'needs', word: 'unreachable' })
       : { tone: 'ok', word: 'healthy' }
-    const seen = typeof v.lastSeen === 'number' && v.lastSeen > 0 ? v.lastSeen : (v.lastCheck?.at ?? 0)
     const reason = state.tone === 'needs'
       ? joinReason([
-        seen > 0 ? lastCheckLine(clockText(seen)) : null,
-        v.lastCheckCode ? machineReasonText(v.lastCheckCode) : null,
-        v.lastCheckData !== undefined ? reasonDataText(v.lastCheckData) : null,
+        last > 0 ? lastCheckLine(clockText(last)) : null,
+        // A lost link has no Check reason: the last Check passed.
+        !lost && v.lastCheckCode ? machineReasonText(v.lastCheckCode) : null,
+        !lost && v.lastCheckData !== undefined ? reasonDataText(v.lastCheckData) : null,
       ])
       : null
     const version = versionText(m?.version) ?? (v.helperVersion ? reasonDataText(v.helperVersion) : null)
@@ -312,13 +360,14 @@ export function helperCards(input: HelperCardsInput): HelperCardModel[] {
       remote: true,
       state,
       system: [reasonDataText(v.os), reasonDataText(v.arch), version ? `helper ${version}` : null].filter((x) => !!x).join(' · '),
-      sessions: m ? (m.answered > 0 ? m.held : m.holders) : 0,
+      sessions: m && holders > 0 ? m.held + (holders - m.answered) : Math.max(0, v.inUse),
       report: figuresOf(m, at),
-      running: !!m && m.holders > 0,
+      unreported: m && m.answered > 0 ? holders - m.answered : 0,
+      running: holders > 0,
       reachable: v.reachable,
       reason,
-      action: state.tone === 'needs' ? 'check' : null,
-      dim: !v.reachable,
+      action: state.tone === 'needs' ? 'reconnect' : null,
+      dim: state.word === 'unreachable',
     })
   }
   return cards

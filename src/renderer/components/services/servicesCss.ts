@@ -136,6 +136,9 @@ export const SERVICES_CSS = `
 .svc-panel .svc-stats { display: flex; align-items: baseline; gap: 12px; white-space: nowrap; transition: opacity var(--svc-motion) var(--svc-ease) 60ms, visibility 0s; }
 .svc-panel .svc-stats b { font-weight: 500; color: color-mix(in srgb, var(--color-sky) 55%, var(--text-secondary)); }
 .svc-panel .svc-seen { margin-left: auto; color: color-mix(in srgb, var(--status-success) 70%, var(--text-muted)); }
+/* Read by a screen reader and in the line's text, never seen: out of the flow, so no gap. */
+.svc-panel .svc-sep { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.svc-panel .svc-stats [data-part="unreported"] b { color: color-mix(in srgb, var(--status-warning) 70%, var(--text-secondary)); }
 .svc-panel .svc-foot > .svc-why { opacity: 0; visibility: hidden; transition: opacity var(--svc-motion) var(--svc-ease), visibility 0s var(--svc-motion); }
 .svc-panel .svc-card[data-tone="needs"] .svc-stats { opacity: 0; visibility: hidden; transition: opacity var(--svc-motion) var(--svc-ease), visibility 0s var(--svc-motion); }
 .svc-panel .svc-card[data-tone="needs"] .svc-foot > .svc-why { opacity: 1; visibility: visible; transition: opacity var(--svc-motion) var(--svc-ease) 60ms, visibility 0s; }

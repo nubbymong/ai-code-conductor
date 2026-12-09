@@ -3,7 +3,7 @@ import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
 import { MachineMark } from '../MachineMark'
 import type { DiagnosticsSnapshot, ServiceHealth } from '../../../shared/service-health'
 import {
-  SPARK_H, SPARK_W, bytesText, clockText, restartOf, serviceFigures, serviceReason, serviceState, sparkPaths, spanText,
+  HELPER_ACTION, SPARK_H, SPARK_W, bytesText, clockText, restartOf, serviceFigures, serviceReason, serviceState, sparkPaths, spanText,
   type Figure, type HelperCardModel, type ItemState, type LogLine,
 } from './servicesModel'
 
@@ -197,6 +197,24 @@ export function Spark({ series, label, values }: { series: 'cpu' | 'mem'; label:
   )
 }
 
+/** The figures of a card's line, each its own part as drawn, with a
+ *  separator between them that is not seen (so its text and a screen reader
+ *  read "2 sessions, 0.3% CPU, 76 MB", never "2 sessions0.3% CPU76 MB"). */
+function statParts(c: HelperCardModel): React.ReactNode[] {
+  const r = c.report
+  const parts: React.ReactNode[] = [<span key="s" data-part="sessions"><b>{c.sessions}</b> {c.sessions === 1 ? 'session' : 'sessions'}</span>]
+  if (r) {
+    if (r.cpu !== null) parts.push(<span key="c" data-part="cpu"><b>{r.cpu}</b> CPU</span>)
+    if (r.mem !== null) parts.push(<span key="m" data-part="mem"><b>{r.mem}</b></span>)
+    // Holders with no report beside those that gave one: the figures are not theirs.
+    if (c.unreported > 0) parts.push(<span key="u" data-part="unreported" data-no-report><b>{c.unreported}</b> no report</span>)
+  } else if (c.running) {
+    parts.push(<span key="n" data-part="no-report" data-no-report>No report</span>)
+  }
+  if (c.remote && c.reachable && c.state.tone === 'ok') parts.push(<span key="r" data-part="reachable" className="svc-seen">reachable</span>)
+  return parts.flatMap((part, i) => (i === 0 ? [part] : [<span key={`sep${i}`} className="svc-sep">, </span>, part]))
+}
+
 /** A machine's session helper: its mark, its name, its state and menu, its
  *  system line, then its sessions, CPU and memory (or why it needs you, with
  *  the one action); open, its half hour, its uptime, errors and the age of
@@ -227,19 +245,10 @@ export function HelperCard({ c, busy, onAct, ...p }: ItemProps & { c: HelperCard
         </div>
         <span className="svc-sub svc-meta" data-system>{c.system}</span>
         <div className="svc-foot">
-          <div className="svc-stats svc-meta" data-stats>
-            <span><b>{c.sessions}</b> {c.sessions === 1 ? 'session' : 'sessions'}</span>
-            {r ? (
-              <>
-                {r.cpu !== null && <span><b>{r.cpu}</b> CPU</span>}
-                {r.mem !== null && <span><b>{r.mem}</b></span>}
-              </>
-            ) : c.running ? <span data-no-report>No report</span> : null}
-            {c.remote && c.reachable && !needs && <span className="svc-seen">reachable</span>}
-          </div>
+          <div className="svc-stats svc-meta" data-stats>{statParts(c)}</div>
           <div className="svc-why">
             <span className="svc-why-t svc-meta" data-reason title={c.reason ?? undefined}>{c.reason ?? ''}</span>
-            {c.action === 'check' && <button type="button" className="svc-act" onClick={onAct} disabled={busy} tabIndex={needs ? 0 : -1}>Check</button>}
+            {c.action && <button type="button" className="svc-act" data-action={c.action} onClick={onAct} disabled={busy} tabIndex={needs ? 0 : -1}>{HELPER_ACTION[c.action].label}</button>}
           </div>
         </div>
         <div className="svc-fold" data-open={unfolded ? 'true' : 'false'} data-fold="more">

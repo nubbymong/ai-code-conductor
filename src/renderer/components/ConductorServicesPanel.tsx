@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
 import { useSessionStore } from '../stores/sessionStore'
-import { HELPER_HEALTH_OPEN_EVERY_MS, SERVICE_ID } from '../../shared/service-health'
+import { HELPER_HEALTH_READ_EVERY_MS, SERVICE_ID } from '../../shared/service-health'
 import type { DiagnosticsSnapshot, HelperHealthSnapshot } from '../../shared/service-health'
 import type { MachineStatus } from '../../shared/machines'
 import type { RemoteMachineView } from '../../shared/remote-machines'
 import { SERVICES_CSS } from './services/servicesCss'
-import { helperCards, helperKey, logLines, restartOf, serviceKey } from './services/servicesModel'
+import { HELPER_ACTION, SERVICES_MACHINES_EVERY_READS, helperCards, helperKey, logLines, restartOf, serviceKey, type HelperCardModel } from './services/servicesModel'
 import { AdvancedColumn, DotsButton, HelperCard, ItemMenu, ServiceRow, type MenuItemSpec } from './services/ServicesParts'
 
 // The Services overlay, under the title bar's Conductor pill.
@@ -26,7 +26,10 @@ import { AdvancedColumn, DotsButton, HelperCard, ItemMenu, ServiceRow, type Menu
 //  - A click on an item opens it (its light on); in Advanced the log shows
 //    that item's lines alone.
 // The helpers' figures are what main read of their own reports
-// (src/main/helper-health.ts): asked every 10 s while this is open.
+// (src/main/helper-health.ts): the figures held at once as it opens, then
+// asked every 10 s while it is open. The states follow the live reads: This
+// computer's the Session helper row main pushes, each machine's the reports'
+// links and its record (status every read, the machines' list every third).
 
 /** The view the panel opens in: Simple, or what the user chose last this run. */
 let viewThisRun: 'simple' | 'advanced' = 'simple'
@@ -37,7 +40,13 @@ const ADVANCED_W = 692
 
 interface MenuState { key: string; label: string; items: MenuItemSpec[]; x: number; y: number; alignRight: boolean }
 
-export default function ConductorServicesPanel({ open = true, onClose }: { open?: boolean; onClose: () => void }) {
+export default function ConductorServicesPanel({ open = true, onClose, onOpenMachine }: {
+  open?: boolean
+  onClose: () => void
+  /** Shows a machine on the Machines page (its device id; null: This
+   *  computer). Absent: no Open machine is drawn, never one that does nothing. */
+  onOpenMachine?: (did: string | null) => void
+}) {
   useMenuOccludesNativePanes(open)
   const [snap, setSnap] = useState<DiagnosticsSnapshot | null>(null)
   const [helpers, setHelpers] = useState<HelperHealthSnapshot | null>(null)
@@ -67,24 +76,44 @@ export default function ConductorServicesPanel({ open = true, onClose }: { open?
     }
   }, [])
 
-  const readMachines = useCallback(() => {
+  const readStatus = useCallback(() => {
     const api = window.electronAPI
     void Promise.resolve().then(() => api.machines?.status?.()).then((s) => { if (alive.current && s) setStatus(s) }).catch(() => { /* not read */ })
-    void Promise.resolve().then(() => api.machines?.remote?.state?.()).then((s) => { if (alive.current && s && Array.isArray(s.machines)) setMachines(s.machines) }).catch(() => { /* not read */ })
   }, [])
+  const readMachines = useCallback(() => {
+    const api = window.electronAPI
+    readStatus()
+    void Promise.resolve().then(() => api.machines?.remote?.state?.()).then((s) => { if (alive.current && s && Array.isArray(s.machines)) setMachines(s.machines) }).catch(() => { /* not read */ })
+  }, [readStatus])
 
-  // While open: the helpers' reports every 10 s, and the machines once.
+  // While open: the figures held at once, then the helpers' reports (and
+  // This computer's status) every 10 s, and the machines' list every third.
   useEffect(() => {
     if (!open) return
     const api = window.electronAPI
-    const read = () => {
-      void Promise.resolve().then(() => api.serviceHealth.helpers?.(true)).then((h) => { if (alive.current && h) setHelpers(h) }).catch(() => { /* no report this time */ })
+    let reads = 0
+    // A read answered after a later one is not drawn over it.
+    let drawn = 0
+    const ask = (wait: boolean) => {
+      const n = ++reads
+      void Promise.resolve().then(() => api.serviceHealth.helpers?.(true, wait)).then((h) => {
+        if (!alive.current || !h || n < drawn) return
+        drawn = n
+        setHelpers(h)
+      }).catch(() => { /* no report this time */ })
     }
-    read()
+    let ticks = 0
+    ask(false)
+    ask(true)
     readMachines()
-    const t = window.setInterval(read, HELPER_HEALTH_OPEN_EVERY_MS)
+    const t = window.setInterval(() => {
+      ticks++
+      ask(true)
+      if (ticks % SERVICES_MACHINES_EVERY_READS === 0) readMachines()
+      else readStatus()
+    }, HELPER_HEALTH_READ_EVERY_MS)
     return () => window.clearInterval(t)
-  }, [open, readMachines])
+  }, [open, readMachines, readStatus])
 
   // TitleBar keeps the panel mounted a moment after `open` turns false, so it
   // fades out as it faded in.
@@ -164,16 +193,20 @@ export default function ConductorServicesPanel({ open = true, onClose }: { open?
     void window.electronAPI.serviceHealth.restart(id).then((r) => say(r?.ok ? 'Restarting' : 'Not restarted')).catch(() => say('Not restarted'))
   }
 
-  const check = (key: string, remote: boolean) => {
+  // Check now, Start and Reconnect: This computer's self-test (it brings a
+  // failed helper back), a machine's Check (it reaches the machine again).
+  const check = (c: HelperCardModel, asAction: boolean) => {
+    const key = c.key
     setChecking((s) => new Set(s).add(key))
     const api = window.electronAPI
+    const words = asAction && c.action ? HELPER_ACTION[c.action] : { done: c.remote ? 'Reachable' : 'Healthy', failed: 'Check failed' }
     const done = (ok: boolean) => {
       if (!alive.current) return
       setChecking((s) => { const n = new Set(s); n.delete(key); return n })
-      say(ok ? 'Checked' : 'Check failed')
+      say(ok ? words.done : words.failed)
       readMachines()
     }
-    const run: Promise<{ ok: boolean }> = remote ? api.machines.remote.check(key) : api.machines.runSelfTest()
+    const run: Promise<{ ok: boolean }> = c.remote ? api.machines.remote.check(key) : api.machines.runSelfTest()
     void Promise.resolve(run).then((r) => done(!!r?.ok)).catch(() => done(false))
   }
 
@@ -277,10 +310,12 @@ export default function ConductorServicesPanel({ open = true, onClose }: { open?
             <div className="svc-cards">
               {cards.map((c) => {
                 const key = helperKey(c.key)
+                // v3: the state's action while it needs you, else Check now; then Open machine, Show log, Copy report.
                 const items: MenuItemSpec[] = [
-                  { label: 'Check now', run: () => check(c.key, c.remote) },
+                  c.action ? { label: HELPER_ACTION[c.action].label, run: () => check(c, true) } : { label: 'Check now', run: () => check(c, false) },
+                  ...(onOpenMachine ? [{ label: 'Open machine', run: () => { onClose(); onOpenMachine(c.remote ? c.key : null) } }] : []),
                   { label: 'Show log', run: () => showLog(key) },
-                  { label: 'Copy report', run: () => { void copy({ name: c.name, state: c.state.word, sessions: c.sessions, report: c.report }) } },
+                  { label: 'Copy report', run: () => { void copy({ name: c.name, state: c.state.word, sessions: c.sessions, report: c.report, unreported: c.unreported }) } },
                 ]
                 return (
                   <HelperCard
@@ -292,7 +327,7 @@ export default function ConductorServicesPanel({ open = true, onClose }: { open?
                     menuOpen={menu?.key === key}
                     onToggle={() => toggle(key)}
                     onMenu={(at) => openMenu(key, `${c.name} actions`, items, at)}
-                    onAct={() => check(c.key, c.remote)}
+                    onAct={() => check(c, true)}
                   />
                 )
               })}

@@ -24,13 +24,16 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
-import { createInitialHealth, HELPER_HEALTH_OPEN_EVERY_MS, type DiagnosticsSnapshot, type HelperHealthMachine, type HelperHealthSnapshot } from '../../../src/shared/service-health'
+import {
+  createInitialHealth, HELPER_HEALTH_OPEN_EVERY_MS, HELPER_HEALTH_READ_EVERY_MS, HELPER_HEALTH_RECONNECT_MS,
+  type DiagnosticsSnapshot, type HelperHealthMachine, type HelperHealthSnapshot, type ServiceHealth,
+} from '../../../src/shared/service-health'
 import type { MachineStatus } from '../../../src/shared/machines'
 import type { RemoteMachineView } from '../../../src/shared/remote-machines'
 import { lastCheckLine, machineReasonText } from '../../../src/shared/machine-reason-words'
 import { sentencesIn } from './no-sentence-harness'
 import {
-  SPARK_W, clockText, cpuText, dateText, logLines, machineName, memText, spanText, sparkPaths,
+  SERVICES_MACHINES_EVERY_READS, SPARK_W, clockText, cpuText, dateText, logLines, machineName, memText, spanText, sparkPaths,
 } from '../../../src/renderer/components/services/servicesModel'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -42,7 +45,7 @@ const ramp = (n: number, f: (i: number) => number | null) => Array.from({ length
 function machine(over: Partial<HelperHealthMachine> & { id: string }): HelperHealthMachine {
   return {
     holders: 0, answered: 0, older: 0, held: 0, cpu: null, mem: null, up: null, started: null, errors: 0, version: null, readAt: null,
-    history: { cpu: [], mem: [] },
+    history: { cpu: [], mem: [] }, linkedAt: over.holders ? NOW : null,
     ...over,
   }
 }
@@ -51,6 +54,7 @@ function machine(over: Partial<HelperHealthMachine> & { id: string }): HelperHea
 function helpersSnap(): HelperHealthSnapshot {
   return {
     capturedAt: NOW,
+    since: NOW - 86_400_000,
     machines: [
       machine({ id: 'this-computer', holders: 4, answered: 4, held: 4, cpu: 30, mem: 76 * MB, up: 141_000, started: NOW - 141_000_000, errors: 0, version: [0, 3, 0], readAt: NOW - 12_000, history: { cpu: ramp(30, (i) => 10 + i), mem: ramp(30, (i) => (70 + (i % 5)) * MB) } }),
       machine({ id: 'dev-lab-pi-0001', holders: 2, answered: 2, held: 2, cpu: 0, mem: 13 * MB, up: 27_900, started: NOW - 27_900_000, errors: 2, version: [0, 3, 0], readAt: NOW - 4_000, history: { cpu: [5, null, 3, 4], mem: [12 * MB, null, 13 * MB, 13 * MB] } }),
@@ -86,11 +90,19 @@ const MACHINES = (): RemoteMachineView[] => [
   view({ did: 'dev-build-0002', kind: 'rocky', os: 'Rocky Linux 10', arch: 'x86-64', hostName: 'not-shown', customName: true, label: 'build-box', helperVersion: '0.2.0' }),
 ]
 
+/** The Session helper row main pushes for each state of This computer's
+ *  helper (service-registry.ts sessionHelperRow): the same source as the status. */
+function helperRow(state: MachineStatus['helper']['state'] = 'ready', lastError?: string): ServiceHealth {
+  const row = { ...createInitialHealth('helper', 'Session helper', 'helper'), state: state === 'ready' ? 'listening' : state === 'starting' ? 'starting' : state === 'off' ? 'stopped' : 'crashed' } as ServiceHealth
+  if (row.state === 'crashed' && lastError) row.lastError = { message: lastError, ts: NOW - 1000 }
+  return row
+}
+
 const DIAG: DiagnosticsSnapshot = {
   capturedAt: NOW,
   services: [
     { ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state: 'listening', port: 43909, pid: 4242, startedAt: NOW - 5_000_000 },
-    { ...createInitialHealth('helper', 'Session helper', 'helper'), state: 'listening' },
+    helperRow('ready'),
   ],
   log: [{ ts: NOW - 30_000, serviceId: 'hooks', level: 'info', code: 'listening', message: 'hooks gateway listening on :43909' }],
   pty: {
@@ -107,21 +119,35 @@ interface Api {
   remoteState: ReturnType<typeof vi.fn>
   check: ReturnType<typeof vi.fn>
   selfTest: ReturnType<typeof vi.fn>
+  /** Pushes a diagnostics snapshot, as main does at each change. */
+  push: (d: DiagnosticsSnapshot) => Promise<void>
 }
 
-function mockApi(opts: { helpers?: HelperHealthSnapshot; status?: MachineStatus; machines?: RemoteMachineView[] } = {}): Api {
+function mockApi(opts: { helpers?: HelperHealthSnapshot; status?: MachineStatus; machines?: RemoteMachineView[]; diag?: DiagnosticsSnapshot } = {}): Api {
+  let onUpdate: ((d: DiagnosticsSnapshot) => void) | null = null
   const api: Api = {
     helpers: vi.fn().mockResolvedValue(opts.helpers ?? helpersSnap()),
     status: vi.fn().mockResolvedValue(opts.status ?? status()),
     remoteState: vi.fn().mockResolvedValue({ machines: opts.machines ?? MACHINES() }),
     check: vi.fn().mockResolvedValue({ ok: true }),
     selfTest: vi.fn().mockResolvedValue({ ok: true, at: NOW }),
+    push: async (d) => { await act(async () => { onUpdate?.(d) }); await settle() },
   }
   ;(globalThis as any).window.electronAPI = {
-    serviceHealth: { get: vi.fn().mockResolvedValue(DIAG), restart: vi.fn().mockResolvedValue({ ok: true }), onUpdate: vi.fn().mockReturnValue(() => {}), helpers: api.helpers },
+    serviceHealth: {
+      get: vi.fn().mockResolvedValue(opts.diag ?? DIAG),
+      restart: vi.fn().mockResolvedValue({ ok: true }),
+      onUpdate: vi.fn((cb: (d: DiagnosticsSnapshot) => void) => { onUpdate = cb; return () => { onUpdate = null } }),
+      helpers: api.helpers,
+    },
     machines: { status: api.status, runSelfTest: api.selfTest, remote: { state: api.remoteState, check: api.check } },
   }
   return api
+}
+
+/** DIAG with This computer's Session helper row in `state`. */
+function diagWith(state: MachineStatus['helper']['state'], lastError?: string): DiagnosticsSnapshot {
+  return { ...DIAG, services: DIAG.services.map((s) => (s.id === 'helper' ? helperRow(state, lastError) : s)) }
 }
 
 const { default: ConductorServicesPanel } = await import('../../../src/renderer/components/ConductorServicesPanel')
@@ -132,11 +158,12 @@ let container: HTMLElement | null = null
 async function settle(): Promise<void> {
   for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve() })
 }
-async function render(open = true): Promise<HTMLElement> {
+type PanelProps = { onClose?: () => void; onOpenMachine?: (did: string | null) => void }
+async function render(open = true, props: PanelProps = {}): Promise<HTMLElement> {
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
-  await act(async () => { root!.render(React.createElement(ConductorServicesPanel, { open, onClose: () => {} })) })
+  await act(async () => { root!.render(React.createElement(ConductorServicesPanel, { open, onClose: () => {}, ...props })) })
   await settle()
   return container
 }
@@ -152,8 +179,8 @@ async function click(el: Element | null): Promise<void> {
 const panelOf = (c: HTMLElement) => c.querySelector('[role="dialog"]') as HTMLElement
 const card = (c: HTMLElement, key: string) => c.querySelector(`[data-helper="${key}"]`) as HTMLElement
 const text = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
-/** A card's figures, each its own part as drawn. */
-const parts = (el: Element | null | undefined) => Array.from(el?.children ?? []).map((e) => text(e))
+/** A card's figures, each its own part as drawn (the unseen separators between them left out). */
+const parts = (el: Element | null | undefined) => Array.from(el?.children ?? []).filter((e) => !e.classList.contains('svc-sep')).map((e) => text(e))
 
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount() })
@@ -203,35 +230,40 @@ describe('Simple, the default: This computer and each added machine, one card ea
   })
 
   it('a machine with no tab open has no helper running: its sessions, and nothing more', async () => {
-    mockApi({ helpers: { capturedAt: NOW, machines: [machine({ id: 'this-computer' })], events: [] } })
+    mockApi({ helpers: { capturedAt: NOW, since: NOW - 60_000, machines: [machine({ id: 'this-computer' })], events: [] } })
     const c = await render()
     expect(parts(card(c, 'this-computer').querySelector('[data-stats]'))).toEqual(['0 sessions'])
     expect(parts(card(c, 'dev-lab-pi-0001').querySelector('[data-stats]'))).toEqual(['0 sessions', 'reachable'])
   })
 
-  it('every state v3 draws for This computer: healthy, starting, failed (D57\'s line and Check), off', async () => {
+  it('every state v3 draws for This computer: healthy, starting, failed (D57\'s line and Start), off', async () => {
     const words: Array<[string, string, string]> = []
     for (const s of ['ready', 'starting', 'failed', 'off'] as const) {
-      mockApi({ status: status(s) })
+      // Off carries main's sentence: no fold shows it, so the card holds no reason for it.
+      mockApi({ status: s === 'off' ? { ...status('off'), helper: { state: 'off', detail: 'The session helper is off in Settings.' } } : status(s), diag: diagWith(s, 'the row\'s own error') })
       const c = await render()
       const local = card(c, 'this-computer')
       words.push([text(local.querySelector('.svc-st')), local.getAttribute('data-tone') ?? '', text(local.querySelector('[data-reason]'))])
       if (s === 'failed') {
-        expect(text(local.querySelector('.svc-why .svc-act'))).toBe('Check')
+        // v3's verb: Start (the self-test, which brings a failed helper back).
+        expect(text(local.querySelector('.svc-why .svc-act'))).toBe('Start')
         await click(local.querySelector('.svc-why .svc-act'))
         expect((window as any).electronAPI.machines.runSelfTest).toHaveBeenCalledOnce()
-        expect(text(c.querySelector('[data-testid="services-note"]'))).toBe('Checked')
+        expect(text(c.querySelector('[data-testid="services-note"]'))).toBe('Started')
+      } else {
+        expect(local.querySelector('.svc-why .svc-act')).toBeNull()
       }
       await act(async () => { root!.unmount() })
       container!.remove()
       root = null
     }
     expect(words.map(([w, t]) => [w, t])).toEqual([['healthy', 'ok'], ['starting', 'busy'], ['failed', 'needs'], ['off', 'off']])
-    // D57's line for its code, then the data main gave.
+    // D57's line for its code, then the data main gave; no reason on a state that does not need you.
     expect(words[2][2]).toBe(`${machineReasonText('helper-not-set-up')}, exit code 1`)
+    expect(words[3][2]).toBe('')
   })
 
-  it('every state v3 draws for an added machine: healthy, unreachable (last seen, its reason as data, Check), needs check', async () => {
+  it('every state v3 draws for an added machine: healthy, unreachable (last seen, its reason as data, Reconnect), needs check', async () => {
     const seen = NOW - 3_600_000
     const api = mockApi({
       machines: [
@@ -247,13 +279,16 @@ describe('Simple, the default: This computer and each added machine, one card ea
     expect(gone.querySelector('[data-testid="machine-mark"]')?.getAttribute('data-dim')).toBe('true')
     const fresh = card(c, 'dev-new-0004')
     expect([text(fresh.querySelector('.svc-st')), fresh.getAttribute('data-tone')]).toEqual(['needs check', 'needs'])
+    // v3's verb: Reconnect (the machine's Check, which reaches it again).
+    expect(text(gone.querySelector('.svc-why .svc-act'))).toBe('Reconnect')
     await click(gone.querySelector('.svc-why .svc-act'))
     expect(api.check).toHaveBeenCalledWith('dev-gone-0003')
+    expect(text(c.querySelector('[data-testid="services-note"]'))).toBe('Reconnected')
     // The machines are read again after a Check.
     expect(api.remoteState).toHaveBeenCalledTimes(2)
   })
 
-  it('a helper\'s menu: Check now, Show log, Copy report; Copy report holds its figures and no text of the machine\'s but its name', async () => {
+  it('a helper\'s menu: Check now, Show log, Copy report (no Open machine without a way to open it); Copy report holds its figures and no text of the machine\'s but its name', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     ;(navigator as any).clipboard = { writeText }
     const api = mockApi()
@@ -263,10 +298,11 @@ describe('Simple, the default: This computer and each added machine, one card ea
     expect(items.map((b) => b.textContent)).toEqual(['Check now', 'Show log', 'Copy report'])
     await click(items[2])
     const copied = JSON.parse(writeText.mock.calls[0][0] as string)
-    expect(copied).toMatchObject({ name: 'lab-pi', state: 'healthy', sessions: 2, report: { cpu: '0.0%', mem: '13 MB', errors: 2 } })
+    expect(copied).toMatchObject({ name: 'lab-pi', state: 'healthy', sessions: 2, unreported: 0, report: { cpu: '0.0%', mem: '13 MB', errors: 2 } })
     await click(card(c, 'dev-lab-pi-0001').querySelector('.svc-dots'))
     await click(c.querySelector('[role="menuitem"]'))
     expect(api.check).toHaveBeenCalledWith('dev-lab-pi-0001')
+    expect(text(c.querySelector('[data-testid="services-note"]'))).toBe('Reachable')
   })
 })
 
@@ -335,23 +371,198 @@ describe('Advanced: every item open, and the second column', () => {
 describe('the overlay reads the helpers\' reports', () => {
   beforeEach(() => { vi.useFakeTimers() })
 
-  it('when it opens and every 10 s while it is open, as the overlay; no more once it closes', async () => {
+  it('when it opens (the held figures at once, then a fresh read) and a little past every 10 s while it is open; no more once it closes', async () => {
     const api = mockApi()
     await render(true)
-    expect(api.helpers.mock.calls).toEqual([[true]])
+    expect(api.helpers.mock.calls).toEqual([[true, false], [true, true]])
     expect(api.status).toHaveBeenCalledOnce()
     expect(api.remoteState).toHaveBeenCalledOnce()
-    await act(async () => { await vi.advanceTimersByTimeAsync(HELPER_HEALTH_OPEN_EVERY_MS - 1) })
-    expect(api.helpers).toHaveBeenCalledTimes(1)
-    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    // A little past 10 s, so main finds each holder due (its bound is one ask every 10 s).
+    expect(HELPER_HEALTH_READ_EVERY_MS).toBeGreaterThan(HELPER_HEALTH_OPEN_EVERY_MS)
+    await act(async () => { await vi.advanceTimersByTimeAsync(HELPER_HEALTH_READ_EVERY_MS - 1) })
     expect(api.helpers).toHaveBeenCalledTimes(2)
-    await act(async () => { await vi.advanceTimersByTimeAsync(HELPER_HEALTH_OPEN_EVERY_MS) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
     expect(api.helpers).toHaveBeenCalledTimes(3)
+    expect(api.helpers.mock.calls[2]).toEqual([true, true])
+    await act(async () => { await vi.advanceTimersByTimeAsync(HELPER_HEALTH_READ_EVERY_MS) })
+    expect(api.helpers).toHaveBeenCalledTimes(4)
     await rerender(false)
-    await act(async () => { await vi.advanceTimersByTimeAsync(HELPER_HEALTH_OPEN_EVERY_MS * 6) })
-    expect(api.helpers).toHaveBeenCalledTimes(3)
-    // The machines are read once an opening.
-    expect(api.status).toHaveBeenCalledOnce()
+    await act(async () => { await vi.advanceTimersByTimeAsync(HELPER_HEALTH_READ_EVERY_MS * 6) })
+    expect(api.helpers).toHaveBeenCalledTimes(4)
+  })
+
+  it('the states stay live while it is open: This computer\'s status with every read, the machines\' list every third (review round 1)', async () => {
+    const api = mockApi()
+    await render(true)
+    expect([api.status.mock.calls.length, api.remoteState.mock.calls.length]).toEqual([1, 1])
+    for (let i = 1; i <= SERVICES_MACHINES_EVERY_READS * 2; i++) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(HELPER_HEALTH_READ_EVERY_MS) })
+      expect(api.status).toHaveBeenCalledTimes(1 + i)
+      expect(api.remoteState).toHaveBeenCalledTimes(1 + Math.floor(i / SERVICES_MACHINES_EVERY_READS))
+    }
+  })
+
+  it('a read answered after a later one is not drawn over it', async () => {
+    const api = mockApi()
+    let late!: (s: HelperHealthSnapshot) => void
+    const fresh = helpersSnap()
+    const stale = { ...helpersSnap(), machines: [machine({ id: 'this-computer', holders: 9, answered: 9, held: 9 })] }
+    api.helpers.mockReset()
+    api.helpers.mockImplementationOnce(() => new Promise((r) => { late = r })).mockResolvedValue(fresh)
+    const c = await render(true)
+    expect(parts(card(c, 'this-computer').querySelector('[data-stats]'))[0]).toBe('4 sessions')
+    await act(async () => { late(stale) })
+    await settle()
+    expect(parts(card(c, 'this-computer').querySelector('[data-stats]'))[0]).toBe('4 sessions')
+  })
+})
+
+describe('review round 1: a machine\'s holders that answer in part', () => {
+  /** This computer and a machine, each with five holders: one on 0.3.0 that answered, four older. */
+  function mixed(): HelperHealthSnapshot {
+    return {
+      ...helpersSnap(),
+      machines: [
+        machine({ id: 'this-computer', holders: 5, answered: 1, older: 4, held: 1, cpu: 10, mem: 4 * MB, up: 60, started: NOW - 60_000, version: [0, 3, 0], readAt: NOW - 2_000 }),
+        machine({ id: 'dev-lab-pi-0001', holders: 5, answered: 1, older: 3, held: 1, cpu: 10, mem: 4 * MB, up: 60, started: NOW - 60_000, version: [0, 3, 0], readAt: NOW - 2_000 }),
+      ],
+    }
+  }
+
+  it('every holder is a session, and the figures carry how many gave no report', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    ;(navigator as any).clipboard = { writeText }
+    mockApi({ helpers: mixed() })
+    const c = await render()
+    expect(parts(card(c, 'this-computer').querySelector('[data-stats]'))).toEqual(['5 sessions', '0.1% CPU', '4 MB', '4 no report'])
+    expect(parts(card(c, 'dev-lab-pi-0001').querySelector('[data-stats]'))).toEqual(['5 sessions', '0.1% CPU', '4 MB', '4 no report', 'reachable'])
+    await click(card(c, 'dev-lab-pi-0001').querySelector('.svc-dots'))
+    await click(Array.from(c.querySelectorAll('[role="menuitem"]')).find((b) => b.textContent === 'Copy report')!)
+    expect(JSON.parse(writeText.mock.calls[0][0] as string)).toMatchObject({ name: 'lab-pi', sessions: 5, unreported: 4 })
+  })
+
+  it('all of them answered: no mark; none answered: No report, with each holder a session', async () => {
+    mockApi({ helpers: { ...helpersSnap(), machines: [machine({ id: 'this-computer', holders: 3, answered: 0, older: 3 })] } })
+    const c = await render()
+    expect(parts(card(c, 'this-computer').querySelector('[data-stats]'))).toEqual(['3 sessions', 'No report'])
+    expect(parts(card(c, 'dev-lab-pi-0001').querySelector('[data-stats]'))).toEqual(['0 sessions', 'reachable'])
+  })
+})
+
+describe('review round 1: the card\'s line reads with its separators', () => {
+  it('its text and a screen reader read each figure apart; the separators are not seen', async () => {
+    mockApi()
+    const c = await render()
+    expect(card(c, 'this-computer').querySelector('[data-stats]')!.textContent).toBe('4 sessions, 0.3% CPU, 76 MB')
+    expect(card(c, 'dev-lab-pi-0001').querySelector('[data-stats]')!.textContent).toBe('2 sessions, 0.0% CPU, 13 MB, reachable')
+    expect(card(c, 'dev-build-0002').querySelector('[data-stats]')!.textContent).toBe('1 session, No report, reachable')
+    // Unseen: out of the flow and clipped, so the line looks as v3 draws it.
+    const css = (await import('../../../src/renderer/components/services/servicesCss')).SERVICES_CSS
+    expect(css).toMatch(/\.svc-panel \.svc-sep \{ position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset\(50%\);/)
+  })
+})
+
+describe('review round 1: the states follow the live reads', () => {
+  it('This computer follows the Session helper row main pushes, over a status read earlier', async () => {
+    const api = mockApi({ status: status('ready'), diag: diagWith('ready') })
+    const c = await render()
+    expect(text(card(c, 'this-computer').querySelector('.svc-st'))).toBe('healthy')
+    await api.push(diagWith('failed', 'helper exited, code 1'))
+    const local = card(c, 'this-computer')
+    expect([text(local.querySelector('.svc-st')), local.getAttribute('data-tone')]).toEqual(['failed', 'needs'])
+    // The status still says ready: the reason is the row's own, as data.
+    expect(text(local.querySelector('[data-reason]'))).toBe('helper exited, code 1')
+    expect(text(local.querySelector('.svc-why .svc-act'))).toBe('Start')
+    // And back: a row that runs again is healthy, though the status read failed.
+    await api.push(diagWith('ready'))
+    expect(text(card(c, 'this-computer').querySelector('.svc-st'))).toBe('healthy')
+  })
+
+  it('a row that is down where the status says not installed keeps that word', async () => {
+    mockApi({ status: status('not-installed'), diag: diagWith('not-installed') })
+    const c = await render()
+    expect(text(card(c, 'this-computer').querySelector('.svc-st'))).toBe('not installed')
+  })
+
+  it('a machine whose tabs have no link to its helper: reconnecting, then unreachable with when it was last linked and Reconnect; never reachable', async () => {
+    const recent = NOW - 30_000
+    const long = NOW - HELPER_HEALTH_RECONNECT_MS - 60_000
+    const api = mockApi({
+      helpers: {
+        ...helpersSnap(),
+        machines: [
+          machine({ id: 'this-computer' }),
+          machine({ id: 'dev-a', holders: 0, linkedAt: recent }),
+          machine({ id: 'dev-b', holders: 0, linkedAt: long }),
+        ],
+      },
+      machines: [
+        view({ did: 'dev-a', hostName: 'box-a', inUse: 2, lastSeen: NOW - 3_600_000 }),
+        view({ did: 'dev-b', hostName: 'box-b', inUse: 1, lastSeen: NOW - 3_600_000 }),
+        view({ did: 'dev-c', hostName: 'box-c', inUse: 0 }),
+      ],
+    })
+    const c = await render()
+    const a = card(c, 'dev-a')
+    expect([text(a.querySelector('.svc-st')), a.getAttribute('data-tone')]).toEqual(['reconnecting', 'busy'])
+    expect(parts(a.querySelector('[data-stats]'))).toEqual(['2 sessions'])
+    const b = card(c, 'dev-b')
+    expect([text(b.querySelector('.svc-st')), b.getAttribute('data-tone')]).toEqual(['unreachable', 'needs'])
+    expect(text(b.querySelector('[data-reason]'))).toBe(lastCheckLine(clockText(long)))
+    expect(b.querySelector('[data-stats]')!.textContent).not.toMatch(/reachable/)
+    expect(text(b.querySelector('.svc-why .svc-act'))).toBe('Reconnect')
+    await click(b.querySelector('.svc-why .svc-act'))
+    expect(api.check).toHaveBeenCalledWith('dev-b')
+    // No tab open there: no link is wanted, and it is healthy as its Check said.
+    const idle = card(c, 'dev-c')
+    expect([text(idle.querySelector('.svc-st')), parts(idle.querySelector('[data-stats]'))]).toEqual(['healthy', ['0 sessions', 'reachable']])
+  })
+
+  it('tabs that have had no link since main began reading count their wait from then', async () => {
+    mockApi({
+      helpers: { ...helpersSnap(), since: NOW - 10_000, machines: [machine({ id: 'this-computer' })] },
+      machines: [view({ did: 'dev-a', hostName: 'box-a', inUse: 1, lastSeen: NOW - 86_400_000 })],
+    })
+    const c = await render()
+    expect(text(card(c, 'dev-a').querySelector('.svc-st'))).toBe('reconnecting')
+  })
+})
+
+describe('review round 1: a helper\'s menu as v3 draws it', () => {
+  it('Check now, Open machine, Show log, Copy report; Open machine shows that machine (This computer: null) and closes the overlay', async () => {
+    mockApi()
+    const onOpenMachine = vi.fn()
+    const onClose = vi.fn()
+    const c = await render(true, { onOpenMachine, onClose })
+    await click(card(c, 'dev-lab-pi-0001').querySelector('.svc-dots'))
+    let items = Array.from(c.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
+    expect(items.map((b) => b.textContent)).toEqual(['Check now', 'Open machine', 'Show log', 'Copy report'])
+    await click(items[1])
+    expect(onOpenMachine).toHaveBeenCalledWith('dev-lab-pi-0001')
+    expect(onClose).toHaveBeenCalledOnce()
+    await click(card(c, 'this-computer').querySelector('.svc-dots'))
+    items = Array.from(c.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
+    await click(items.find((b) => b.textContent === 'Open machine')!)
+    expect(onOpenMachine).toHaveBeenLastCalledWith(null)
+  })
+
+  it('while it needs you, the first item is its state\'s action: Start for This computer, Reconnect for a machine', async () => {
+    const api = mockApi({
+      status: status('failed'),
+      diag: diagWith('failed'),
+      machines: [view({ did: 'dev-gone-0003', hostName: 'far-box', reachable: false, lastSeen: NOW - 60_000 })],
+    })
+    const c = await render(true, { onOpenMachine: () => {} })
+    await click(card(c, 'this-computer').querySelector('.svc-dots'))
+    let items = Array.from(c.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
+    expect(items.map((b) => b.textContent)).toEqual(['Start', 'Open machine', 'Show log', 'Copy report'])
+    await click(items[0])
+    expect(api.selfTest).toHaveBeenCalledOnce()
+    await click(card(c, 'dev-gone-0003').querySelector('.svc-dots'))
+    items = Array.from(c.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
+    expect(items.map((b) => b.textContent)).toEqual(['Reconnect', 'Open machine', 'Show log', 'Copy report'])
+    await click(items[0])
+    expect(api.check).toHaveBeenCalledWith('dev-gone-0003')
   })
 })
 
