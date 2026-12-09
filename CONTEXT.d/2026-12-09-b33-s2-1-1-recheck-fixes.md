@@ -14,7 +14,7 @@ lane's own note stands) and nothing user-facing.
   more, while the mark calls still went through the registry, would have passed. snap() now asks
   isPtySessionLive(id) itself and holds it to two signals: the reader's answer, and the calls
   that set the mark (h.marks). Today the first comparison is a self-check. It becomes the real
-  cross-check once S2.2 re-points the reader. The file's header and the five-answers list of the
+  cross-check once S2.2 re-points the reader. The file's header, the snap() comment and the five-answers list of the
   lane's fragment say so.
 - NIT, the file's definition of a row proved by a call said "(a spy, a fake's count, a public
   answer)", while the 19 counted rows hold no public answer. The definition now reads "a spy, or a

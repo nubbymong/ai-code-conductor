@@ -16,7 +16,8 @@
  * answers are checked against an independent signal: isSessionWritable,
  * isSessionLiveOrStarting and getActivePtySessionIds against the PTY map,
  * isPtySessionLive against the calls that set the live mark and against the
- * reader, and the PTY integrity count's reset or end.
+ * reader (a self-check until S2.2 re-points the reader at the directory), and
+ * the PTY integrity count's reset or end.
  *
  * Tab kinds (11): this computer through node-pty (terminal, Claude Code, the
  * second provider), the same three through the session helper on this
@@ -384,7 +385,7 @@ function snap(id: string, keys: Keys): Snap {
   expect(getActivePtySessionIds().includes(id), 'getActivePtySessionIds').toBe(s.ptySessions)
   // isPtySessionLive is held against two signals: the calls that set the mark (markPtySessionAlive and markPtySessionGone,
   // recorded in h.marks), and the reader's own answer. Today the reader answers that fact by calling isPtySessionLive, so the
-  // second comparison is a self-check. It becomes the cross-check once S2.2 re-points the reader at the directory (record.live):
+  // comparison with the reader is a self-check. It becomes the cross-check once S2.2 re-points the reader at the directory (record.live):
   // a public answer left reading a set nobody writes any more then differs from the directory, and this fails.
   const live = isPtySessionLive(id)
   expect(live, 'isPtySessionLive against the reader').toBe(s.livePtySessions)
