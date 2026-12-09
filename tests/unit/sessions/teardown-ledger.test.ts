@@ -1,0 +1,744 @@
+/**
+ * beta.33 S2.1.1 (planning #307 phase 3, part 1): the teardown ledger.
+ *
+ * What pty-manager.ts holds for a session, read as real state, after each way
+ * the session ends. The 40 facts are its 38 module-level stores and the
+ * session registry's live mark and meta entry (launch-bindings.ts
+ * sessionStoresForTest; a store of the second provider's is named there with
+ * that provider's word dropped). Each fact has a lifetime class, and the
+ * points an ending fires say which classes it releases: a fact whose class
+ * was released must read false, one held before whose class was not must
+ * still read true. A hole is an exception row carrying its id (HOLES): the
+ * fact is asserted STILL held there, so the fix that closes it flips the row.
+ * A fact the reader cannot answer fails. Five facts are checked against the
+ * public answers too, and the PTY integrity count's reset or end.
+ *
+ * Tab kinds (11): this computer through node-pty (terminal, Claude Code, the
+ * second provider), the same three through the session helper on this
+ * computer (a fake manager), legacy SSH (Claude Code, terminal), and a tab
+ * through the helper on another machine (Claude Code, the second provider,
+ * terminal). Endings (8): P1, P2, P3.1, P3.2, P3.3, P7.1, P7.2, P7.3 (the
+ * plan's section 1.4 table). The real pty-manager, launch bindings, session
+ * registry and pty:kill handler; node-pty, electron and the app's neighbours
+ * faked; nothing is started.
+ *
+ * This file names no provider by its word (the WP1 gate, P13): the second
+ * provider is the one PROVIDER_IDS lists after the default, and the few
+ * names pty-manager.ts still spells with it are built from its id (named()).
+ */
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+interface StandIn {
+  file: string; args: string[]; writes: string[]; kills: number
+  feed(d: string): void
+  /** Its process ends by itself: every exit listener, in order. */
+  exit(code?: number): void
+  handle: Record<string, unknown>
+}
+const h = vi.hoisted(() => {
+  const state = {
+    root: '',
+    runs: [] as StandIn[],
+    /** The named calls of a teardown, in order (the order test). */
+    journal: [] as string[],
+    /** What the window was sent. */
+    sent: [] as Array<[string, unknown]>,
+    settings: {} as Record<string, unknown>,
+    logging: false,
+    osPlatform: null as string | null,
+    /** The PTY integrity count's calls, `${call} ${id}`. */
+    integrity: [] as string[],
+    /** T1's two leave-alone calls, `${name} ${id}`. */
+    tabCalls: [] as string[],
+    execs: [] as string[],
+    otherChildren: [] as string[],
+    make: (file: string, args: string[]): StandIn => {
+      const dataCbs: Array<(d: string) => void> = []
+      const exitCbs: Array<(e: { exitCode: number }) => void> = []
+      const rec: StandIn = {
+        file, args: [...(args ?? [])], writes: [], kills: 0,
+        feed: (d) => { for (const cb of [...dataCbs]) cb(d) },
+        exit: (code = 0) => { for (const cb of [...exitCbs]) cb({ exitCode: code }) },
+        handle: {},
+      }
+      rec.handle = {
+        pid: 7000 + state.runs.length, cols: 80, rows: 24, process: file,
+        onData: (cb: (d: string) => void) => { dataCbs.push(cb); return { dispose() {} } },
+        onExit: (cb: (e: { exitCode: number }) => void) => { exitCbs.push(cb); return { dispose() {} } },
+        write: (d: string) => { rec.writes.push(String(d)) },
+        resize() {}, pause() {}, resume() {}, clear() {}, on() {},
+        kill: () => { rec.kills++; state.journal.push('kill') },
+        _agent: { inSocket: { on() {} } },
+      }
+      state.runs.push(rec)
+      return rec
+    },
+  }
+  return state
+})
+
+vi.mock('os', async (importOriginal) => {
+  const real = await importOriginal<typeof import('os')>()
+  return { ...real, default: { ...real, platform: () => (h.osPlatform ?? real.platform()) }, platform: () => (h.osPlatform ?? real.platform()) }
+})
+const handlers = new Map<string, (...a: unknown[]) => unknown>()
+vi.mock('electron', () => ({
+  BrowserWindow: Object.assign(class {}, { getAllWindows: () => [], fromWebContents: () => null }),
+  nativeTheme: { shouldUseDarkColors: false, on() {} },
+  app: { getPath: () => os.tmpdir(), getAppPath: () => process.cwd(), getVersion: () => '0.0.0-test', on: () => {}, quit: () => {}, isPackaged: false },
+  ipcMain: { handle: (ch: string, fn: (...a: unknown[]) => unknown) => { handlers.set(ch, fn) }, on: (ch: string, fn: (...a: unknown[]) => unknown) => { handlers.set(ch, fn) }, removeHandler() {} },
+  protocol: { registerSchemesAsPrivileged: () => {}, handle: () => {} },
+  safeStorage: { isEncryptionAvailable: () => false },
+  dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }) },
+  shell: { openExternal: async () => {} },
+  clipboard: { read: async () => [], readText: async () => '' },
+  nativeImage: { createFromBuffer: () => ({}) },
+  Menu: { buildFromTemplate: () => ({}), setApplicationMenu: () => {} },
+  screen: { getAllDisplays: () => [] },
+}))
+vi.mock('node-pty', () => ({ spawn: (file: string, args: string[]) => h.make(file, args).handle }))
+// No program is started: an ssh exec (a close's file removal, an End) is
+// recorded and answered; anything else is recorded and refused.
+vi.mock('child_process', async (importOriginal) => {
+  const real = await importOriginal<typeof import('child_process')>()
+  const refuse = (file: unknown): never => { h.otherChildren.push(String(file)); throw new Error('no program is started in this test') }
+  return {
+    ...real,
+    execFile: ((file: string, args: string[], _opts: unknown, cb?: (err: Error | null, stdout: string) => void) => {
+      h.execs.push(`${file} ${(args ?? []).at(-1) ?? ''}`)
+      queueMicrotask(() => cb?.(null, ''))
+      return { on() {}, kill() {}, unref() {} }
+    }) as unknown as typeof real.execFile,
+    spawn: refuse as unknown as typeof real.spawn,
+    spawnSync: refuse as unknown as typeof real.spawnSync,
+    execFileSync: refuse as unknown as typeof real.execFileSync,
+    execSync: refuse as unknown as typeof real.execSync,
+    exec: refuse as unknown as typeof real.exec,
+    fork: refuse as unknown as typeof real.fork,
+  }
+})
+vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.root, getDataDirectory: () => h.root, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
+/** A log supervisor that takes every run (the helper-here kinds index theirs). */
+const SUPERVISOR = new Proxy({}, { get: (_t, k) => (k === 'then' ? undefined : () => undefined) })
+vi.mock('../../../src/main/logging/logging-service', () => ({ getLogSupervisor: () => (h.logging ? SUPERVISOR : null), getTranscriptBinder: () => null }))
+vi.mock('../../../src/main/conductor-mcp-server', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../src/main/conductor-mcp-server')>()), getConductorMcpPort: () => 0 }))
+vi.mock('../../../src/main/claude-cli-version', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/claude-cli-version')>()),
+  ensureClaudeCliVersion: () => {},
+  probeClaudeCliVersion: async () => null,
+}))
+vi.mock('../../../src/main/vision-manager', () => ({ isGlobalVisionRunning: () => false, getGlobalVisionConfig: () => null, teardownVisionSession: () => { h.journal.push('teardownVisionSession') } }))
+vi.mock('../../../src/main/canvas/canvas-plugin', () => ({ ensureCanvasPlugin: () => null }))
+// The Hooks gateway, listening: every launch mints its token, and a kill or an end unregisters it.
+vi.mock('../../../src/main/hooks', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/hooks')>()),
+  getGateway: () => ({
+    status: () => ({ enabled: true, listening: true, port: 51234 }),
+    registerSession: () => '0f8b6a2c-1d3e-4f50-9a61-7b2c3d4e5f60',
+    unregisterSession: () => { h.journal.push('gatewayUnregister') },
+  }),
+  isExactBindSourceActive: () => true,
+}))
+vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => {} }))
+vi.mock('../../../src/main/hooks/per-session-settings', async () => {
+  const nodeFs = await import('node:fs')
+  const nodePath = await import('node:path')
+  const file = (name: string): string => nodePath.join(h.root, 'home', '.claude', name)
+  const write = (p: string): string => { nodeFs.mkdirSync(nodePath.dirname(p), { recursive: true }); nodeFs.writeFileSync(p, '{}'); return p }
+  const remove = (p: string, name: string): void => { h.journal.push(name); try { nodeFs.unlinkSync(p) } catch { /* not there */ } }
+  return {
+    writeLocalSessionSettings: (sid: string) => { write(file(`ccc-status-${sid}.url`)); return write(file(`settings-${sid}.json`)) },
+    writeLocalSessionMcpConfig: (sid: string) => write(file(`mcp-${sid}.json`)),
+    removeLocalSessionSettings: (sid: string) => remove(file(`settings-${sid}.json`), 'removeLocalSessionSettings'),
+    removeLocalSessionMcpConfig: (sid: string) => remove(file(`mcp-${sid}.json`), 'removeLocalSessionMcpConfig'),
+    removeLocalSessionStatusUrl: (sid: string) => remove(file(`ccc-status-${sid}.url`), 'removeLocalSessionStatusUrl'),
+  }
+})
+vi.mock('../../../src/main/claude-account-identity', () => ({
+  captureClaudeAccount: () => {}, clearClaudeAccount: () => { h.journal.push('clearClaudeAccount') }, getAccountIdentity: () => null, pushAccountIdentity: () => {},
+  startWatchingAccountIdentity: () => {}, stopWatchingAccountIdentity: () => { h.journal.push('stopWatchingAccountIdentity') }, getWatchedProfileId: () => null,
+}))
+vi.mock('../../../src/main/services/pty-integrity-monitor', () => ({
+  getPtyIntegrityMonitor: () => new Proxy({}, {
+    get: (_t, k) => (k === 'then' ? undefined : (id: unknown) => { if (k === 'resetSession' || k === 'endSession') { h.integrity.push(`${String(k)} ${String(id)}`); h.journal.push(String(k)) } }),
+  }),
+}))
+vi.mock('../../../src/main/watchdog/watchdog-manager', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/watchdog/watchdog-manager')>()),
+  getWatchdogManager: () => ({ startWatchdog: () => {}, stopWatchdog: () => { h.journal.push('stopWatchdog') }, feedData: () => {}, noteRedrawTrigger: () => {}, noteResize: () => {} }),
+}))
+vi.mock('../../../src/main/config-manager', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/config-manager')>()),
+  readConfig: (name: string) => (name === 'settings' ? h.settings : {}),
+  readConfigChecked: (name: string) => ({ value: name === 'settings' ? h.settings : {}, outcome: 'ok' }),
+  getConfigDir: () => h.root,
+}))
+const PROFILE = 'ledgerprofile01'
+vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
+  const nodePath = await import('node:path')
+  return {
+    ...(await importOriginal<typeof import('../../../src/main/account-profiles')>()),
+    isValidProfileId: (id: unknown) => id === PROFILE,
+    getProfileConfigDir: (id: string) => nodePath.join(h.root, 'profiles', id),
+    getPrimaryProfileId: () => null,
+    assertAccountActive: () => {},
+    setupProfileLinks: () => {}, syncPrimaryCredentialsWithGlobal: () => {}, backupProfileHomeToCanonical: () => {},
+    checkProfileCredentialFolders: () => Promise.resolve(),
+    withProfileHome: (env: Record<string, string>) => ({ ...env }),
+  }
+})
+vi.mock('../../../src/main/profile-consumers', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/profile-consumers')>()),
+  acquireProfileConsumer: () => () => { h.journal.push('profileHoldReleased') },
+  pendingProfileRefresh: () => null,
+}))
+vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () => null }))
+vi.mock('../../../src/main/legacy-version-manager', () => ({ isVersionInstalled: () => true, installVersion: async () => ({ ok: true }) }))
+vi.mock('../../../src/main/credential-store', () => ({ loadCredential: () => null }))
+// The launch bindings, each call recorded by name (the order test), then run as they are.
+vi.mock('../../../src/main/sessions/launch-bindings', async (importOriginal) => {
+  const real = await importOriginal<Record<string, unknown>>()
+  const wrapped: Record<string, unknown> = {}
+  for (const [name, v] of Object.entries(real)) {
+    wrapped[name] = typeof v === 'function' && name !== 'sessionStoresForTest' ? (...a: unknown[]) => { h.journal.push(name); return (v as (...x: unknown[]) => unknown)(...a) } : v
+  }
+  return wrapped
+})
+// T1's two calls a sweep must never make, recorded (P7 leave-alone rows).
+vi.mock('../../../src/main/remote-helper', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/remote-helper')>()
+  return { ...real, forgetRemoteHelperTab: (id: string, restart?: boolean) => { h.tabCalls.push(`forgetRemoteHelperTab ${id}`); return real.forgetRemoteHelperTab(id, restart) } }
+})
+vi.mock('../../../src/main/sessions/kept-launches', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/sessions/kept-launches')>()
+  return { ...real, keptTabClosed: (id: string) => { h.tabCalls.push(`keptTabClosed ${id}`); return real.keptTabClosed(id) } }
+})
+
+const pm = await import('../../../src/main/pty-manager')
+const { spawnPty, killAllPty, gracefulExitAllPty, beginSpawnPreparation, writePty, getSshFlow, isSessionWritable, isSessionLiveOrStarting, getActivePtySessionIds } = pm
+const { sessionStoresForTest, SESSION_STORE_NAMES } = await import('../../../src/main/sessions/launch-bindings')
+type Fact = keyof typeof SESSION_STORE_NAMES
+const { isPtySessionLive } = await import('../../../src/main/session-registry')
+const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
+const { setSessionHelper } = await import('../../../src/main/session-helper/manager')
+const { composeProviders } = await import('../../../src/main/providers/compose')
+const { registerProviderPackage, tryGetProviderPackage, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
+const { PROVIDER_IDS, DEFAULT_PROVIDER_ID } = await import('../../../src/shared/providers')
+const { logInfo } = await import('../../../src/main/debug-logger')
+
+/** The second provider's id, and a name pty-manager.ts spells with its word. */
+const SECOND = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)!
+const Second = SECOND.charAt(0).toUpperCase() + SECOND.slice(1)
+const named = (shape: string): string => shape.replace('{w}', SECOND).replace('{W}', Second)
+const pmExport = <F>(shape: string): F => (pm as unknown as Record<string, F>)[named(shape)]
+
+const RESUMED = '1b2c3d4e-0000-4000-8000-00000000a001'
+const CLAIMED = '1b2c3d4e-0000-4000-8000-00000000a002'
+const CLAUDE_RESUMED = '1b2c3d4e-0000-4000-8000-00000000a003'
+
+// ---------------------------------------------------------------------------
+// The 40 facts and their lifetime classes (plan 2.3 and 2.4).
+// ---------------------------------------------------------------------------
+
+/** When a fact is let go:
+ *  - run: at a kill (endLiveRun and its cleanup) and again at the session's end;
+ *  - killTail: at a kill's tail (T4) only; a natural exit leaves it;
+ *  - kept: at a kill's tail, unless the setup mark is kept (a kill that is not
+ *    a close, no tmux, no End sent: pty-manager.ts endLiveRun's keepSetupMark);
+ *    never at a natural exit;
+ *  - gone: when that process's exit is reported, or its grace passes;
+ *  - end: at the session's end (T5) only;
+ *  - start: when the pending start lands or is cancelled;
+ *  - restart: when the next spawn of the id starts, or the session's end takes it;
+ *  - bounded: never at an ending (a bounded or weak record, kept for the tab). */
+type Klass = 'run' | 'killTail' | 'kept' | 'gone' | 'end' | 'start' | 'restart' | 'bounded'
+const CLASS: Record<Fact, Klass> = {
+  ptySessions: 'run', launchPendingSessions: 'run', pendingWrites: 'run', recentWrites: 'run', shellOnlyProfileHolds: 'run',
+  sshNonceBySession: 'run', sshEntryNonceBySession: 'run', sshFlows: 'run', sshOscBuffers: 'run', lastResumeTarget: 'run',
+  launchLeases: 'run', telemetrySources: 'run', hookFiles: 'run', hookedLaunches: 'run', hooksHeard: 'run', resumedById: 'run',
+  refusedHookLogged: 'run', lastHookRollout: 'run', askSessions: 'run', folderSpellings: 'run',
+  notIndexedSessions: 'run', claudeTranscripts: 'run', claudeFolders: 'run',
+  sshTmuxWrappedBySession: 'killTail', endDispatchedBySession: 'killTail',
+  sshTargetBySession: 'kept', sshSetupTargetBySession: 'kept',
+  agentRunFolders: 'gone', windowClosersOnExit: 'gone', endingRuns: 'gone',
+  livePtySessions: 'end', sessionMeta: 'end', indexedRuns: 'end', gatewayTokens: 'end',
+  refreshWaitSpawns: 'start', restartKills: 'restart',
+  keptConversations: 'bounded', contextRollouts: 'bounded', uncertainConversations: 'bounded', takenLeases: 'bounded',
+}
+const FACTS = Object.keys(SESSION_STORE_NAMES) as Fact[]
+
+/** A point an ending fires: a kill (endLiveRun), the reported exit of the
+ *  process, its grace with no exit, the session's end, a pending start landing. */
+type Point = 'kill' | 'gone' | 'grace' | 'end' | 'land'
+interface At { fired: ReadonlySet<Point>; /** the kill was a close */ close: boolean }
+function releases(k: Klass, at: At, before: Snap): boolean {
+  const kill = at.fired.has('kill')
+  const keepSetupMark = !at.close && before.sshSetupTargetBySession === true && before.sshTmuxWrappedBySession !== true && before.endDispatchedBySession !== true
+  switch (k) {
+    case 'run': return kill || at.fired.has('end')
+    case 'killTail': return kill
+    case 'kept': return kill && !keepSetupMark
+    case 'gone': return at.fired.has('gone') || at.fired.has('grace')
+    case 'end': return at.fired.has('end')
+    case 'start': return at.fired.has('land')
+    case 'restart': return at.fired.has('end') || at.fired.has('land')
+    case 'bounded': return false
+  }
+}
+
+/** The holes, each an exception row with its id: at these points the fact is
+ *  still held, and is asserted so. A fix flips the row. */
+interface Hole { id: string; fact: Fact; kinds: RegExp; endings: RegExp; point: string; why: string }
+const HOLES: Hole[] = [
+  // H2 (no session end when the exit is never reported) shows here as the 'end' facts surviving the grace, which is
+  // what their class says without an exit; its fix (S2.6) needs processGone, which a stand-in process cannot answer.
+  { id: 'H10', fact: 'agentRunFolders', kinds: /./, endings: /^P7\.[23]$/, point: 'graced', why: 'a killed agent run\'s folder entry has no grace: it waits for a reported exit (endAgentRunsInFolder asks processGone at its own bound)' },
+]
+const holeAt = (kind: string, ending: string, point: string, fact: Fact): Hole | undefined =>
+  HOLES.find((x) => x.fact === fact && x.point === point && x.kinds.test(kind) && x.endings.test(ending))
+
+/** Facts no kind of part 1 holds at an ending, each with why (the acquisition guard). */
+const NOT_HELD: Partial<Record<Fact, string>> = {
+  lastResumeTarget: 'consumed by the Claude Code launch that follows its capture (pty-manager.ts getLastResumeTarget at the launch); never held at an ending of part 1\'s kinds',
+  indexedRuns: 'held by an indexed run: the session-helper family (logging on) comes in the next commit',
+  sshNonceBySession: 'an SSH tab\'s: the legacy SSH family comes in a later commit',
+  sshEntryNonceBySession: 'an SSH tab\'s: the legacy SSH family comes in a later commit',
+  sshFlows: 'an SSH tab\'s: the legacy SSH family comes in a later commit',
+  sshOscBuffers: 'an SSH tab\'s: the legacy SSH family comes in a later commit',
+  sshTargetBySession: 'an SSH tab\'s: the legacy SSH family comes in a later commit',
+  sshSetupTargetBySession: 'an SSH tab\'s: the legacy SSH family comes in a later commit',
+  endDispatchedBySession: 'an SSH tab\'s: the legacy SSH family comes in a later commit',
+  sshTmuxWrappedBySession: 'an SSH tab\'s: the legacy SSH family comes in a later commit',
+}
+
+type Snap = Record<Fact, boolean | null>
+const seenHeld = new Set<Fact>()
+const holesSeen = new Set<Hole>()
+/** The named rows besides the ledger's own, each met at least once (the acquisition guard). */
+const rowsMet = new Set<string>()
+const ROWS = ['the lease goes when its process does', 'carry: not ended while the old run ends', 'carry: ended after its exit', 'carry: ended after the grace', 'carry: the kept conversation survives the kill']
+const checked = { byState: new Set<Fact>(), cells: 0 }
+
+interface Keys { runs: unknown[]; leases: unknown[]; conversations: string[] }
+function snap(id: string, keys: Keys): Snap {
+  const s = sessionStoresForTest(id, keys as never) as Snap
+  for (const f of FACTS) {
+    expect(s[f], `the reader cannot answer ${f}`).not.toBeNull()
+    if (s[f]) seenHeld.add(f)
+  }
+  // The public answers agree with the stores they read.
+  expect(isSessionWritable(id), 'isSessionWritable').toBe(s.ptySessions)
+  expect(isSessionLiveOrStarting(id), 'isSessionLiveOrStarting').toBe(s.ptySessions === true || s.refreshWaitSpawns === true)
+  expect(getActivePtySessionIds().includes(id), 'getActivePtySessionIds').toBe(s.ptySessions)
+  expect(isPtySessionLive(id), 'isPtySessionLive').toBe(s.livePtySessions)
+  return s
+}
+
+/** The ledger's rule at one point of one ending. */
+function expectLedger(kind: string, ending: string, point: string, before: Snap, now: Snap, at: At): void {
+  checked.cells++
+  for (const f of FACTS) {
+    const label = `${kind} ${ending} ${point}: ${f} (${CLASS[f]})`
+    const hole = holeAt(kind, ending, point, f)
+    if (releases(CLASS[f], at, before)) {
+      if (hole) {
+        // The hole is real here: what the session held, it still holds. Its fix flips this row.
+        if (before[f]) { expect(now[f], `${label} is hole ${hole.id}: still held`).toBe(true); holesSeen.add(hole) }
+      } else {
+        expect(now[f], `${label} must be let go`).toBe(false)
+        if (before[f]) checked.byState.add(f)
+      }
+    } else if (before[f]) {
+      expect(now[f], `${label} must survive this ending`).toBe(true)
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The harness.
+// ---------------------------------------------------------------------------
+
+const win = { webContents: { send: (ch: string, d: unknown) => { h.sent.push([ch, d]) } }, isDestroyed: () => false } as never
+let killHandler: (...a: unknown[]) => unknown
+/** The renderer's pty:kill (T1, then killPty): a close, or a Restart's. */
+const ipcKill = (id: string, reason?: 'restart'): void => { killHandler({}, id, reason) }
+let project = ''
+
+/** The real packages, each session's launch stood in: nothing resolves or runs a CLI. */
+function registerStandIns(): void {
+  composeProviders()
+  const real = PROVIDER_IDS.map((id) => tryGetProviderPackage(id)!)
+  _resetProviderRegistryForTest()
+  for (const pkg of real) {
+    const own: Record<string, unknown> = pkg.id === DEFAULT_PROVIDER_ID
+      ? { resolveBinary: () => ({ cmd: 'claude', args: [] }), buildSpawnCommand: () => ({ cmd: 'stand-in-shell', args: [], env: {} }), ingestSessionTelemetry: () => ({ stop() {} }) }
+      : {
+        resolveBinary: () => ({ cmd: 'stand-in-agent', args: [] }),
+        prepareSessionHooks: (sid: string) => ({ hookFile: path.join(h.root, 'hooks', sid, 'hook.json'), dispose() {} }),
+        buildSpawnCommand: (o: Record<string, unknown>) => ({
+          cmd: 'stand-in-agent', args: [], env: { ...((o.realmLaunch as { env?: Record<string, string> } | undefined)?.env ?? {}) },
+          hooksInstalled: !!o[named('{w}Hooks')], resumeId: RESUMED,
+        }),
+        // Its watcher claims a conversation it cannot be sure of, and names the rollout.
+        ingestSessionTelemetry: (_sid: string, o: { onClaim?: (c: unknown) => void; onRollout?: (r: unknown) => void; sessionsDir?: string }) => {
+          o.onClaim?.({ id: CLAIMED, cwd: project, certain: false, exact: true })
+          o.onRollout?.({ path: path.join(h.root, 'realm', 'sessions', 'claimed.jsonl'), sessionsDir: path.join(h.root, 'realm', 'sessions') })
+          return { stop() {}, noteExactRollout: (p: string) => (p.endsWith('taken.jsonl') ? { path: p } : null) }
+        },
+      }
+    const session = Object.assign(Object.create(Object.getPrototypeOf(pkg.session) as object), pkg.session, own)
+    registerProviderPackage({ ...pkg, session, capabilities: { ...pkg.capabilities, 'session.launch': { state: 'supported' } } } as never)
+  }
+}
+
+interface Run {
+  keys: Keys
+  /** How often its account lease was released (a kind with a lease). */
+  leaseReleases?(): number
+  /** Its process ends by itself, or (after a kill) its end is reported. */
+  exit(): void | Promise<void>
+}
+interface Kind {
+  name: string
+  family: 'node-pty' | 'helper-here' | 'ssh' | 'helper-remote'
+  /** Start the session and have it acquire what its kind acquires. */
+  start(id: string): Run | Promise<Run>
+  /** The spawn options, for a respawn and a prepared spawn. */
+  options(): Record<string, unknown>
+  /** What it holds before every ending (checked, so the harness cannot go vacuous). */
+  holds: Fact[]
+  /** Before a prepared spawn starts it again (a helper tab's next holder). */
+  fresh?(id: string): void
+}
+
+/** An account lease the test hands the second provider's launch; it counts its releases. */
+const lease = () => ({ id: 1, accountId: 'acct-ledger', providerId: SECOND, kind: 'session', ownerId: 'ledger', released: false, releases: 0, release() { this.releases++ } })
+const lastRun = (): StandIn => h.runs[h.runs.length - 1]
+/** A start that waits (the project gate's answer) has its process. */
+const started = (id: string): Promise<void> => vi.waitFor(() => { if (!isSessionWritable(id)) throw new Error(`${id} has not started`) }, { interval: 1, timeout: 3000 })
+
+function localKinds(family: 'node-pty' | 'helper-here'): Kind[] {
+  const here = family === 'helper-here'
+  return [
+    {
+      name: `${family} terminal`, family,
+      holds: ['ptySessions', 'launchPendingSessions', 'pendingWrites', 'recentWrites', 'shellOnlyProfileHolds', 'livePtySessions', 'sessionMeta'],
+      // On an account: its profile is held for the shell's life, and its start waits for the project gate.
+      options: () => ({ cwd: project, shellOnly: true, plainTerminal: true, profileId: PROFILE }),
+      async start(id) {
+        spawnPty(win, id, this.options() as never)
+        await started(id)
+        const stand = lastRun()
+        // Typed while its launch line is still held: buffered.
+        writePty(id, 'ls\r')
+        return { keys: NO_KEYS(stand), exit: () => stand.exit(0) }
+      },
+    },
+    {
+      name: `${family} Claude Code`, family,
+      holds: ['ptySessions', 'agentRunFolders', 'launchPendingSessions', 'pendingWrites', 'recentWrites', 'claudeFolders', 'claudeTranscripts', 'livePtySessions', 'sessionMeta', here ? 'indexedRuns' : 'notIndexedSessions'],
+      options: () => ({ cwd: project, provider: DEFAULT_PROVIDER_ID }),
+      start(id) {
+        h.logging = here
+        h.settings = here ? { loggingEnabled: true } : { loggingEnabled: false }
+        spawnPty(win, id, this.options() as never)
+        const stand = lastRun()
+        writePty(id, 'hello\r')
+        // Its hook names the conversation it is on.
+        pm.routeHookTranscriptPath(id, path.join(os.homedir(), '.claude', 'projects', 'ledger-project', `${CLAUDE_RESUMED}.jsonl`), { attribute() {}, bind() {} })
+        return { keys: NO_KEYS(stand), exit: () => stand.exit(0) }
+      },
+    },
+    {
+      name: `${family} second provider`, family,
+      holds: ['ptySessions', 'agentRunFolders', 'launchLeases', 'takenLeases', 'telemetrySources', 'hookFiles', 'hookedLaunches', 'hooksHeard', 'gatewayTokens', 'resumedById', 'refusedHookLogged',
+        'lastHookRollout', 'folderSpellings', 'keptConversations', 'contextRollouts', 'uncertainConversations', 'livePtySessions', 'sessionMeta', ...(here ? ['indexedRuns'] as Fact[] : ['askSessions', 'notIndexedSessions'] as Fact[])],
+      options: () => ({ cwd: project, provider: SECOND, [named('{w}Launch')]: { lease: lease(), executable: path.join(h.root, 'bin', 'agent'), env: { PATH: '/usr/bin' }, sessionsDir: path.join(h.root, 'realm', 'sessions') }, ...(here ? {} : { isAsk: true }) }),
+      start(id) {
+        h.logging = here
+        h.settings = here ? { loggingEnabled: true, loggingConsentSeen: true, loggingConsentVersion: 99 } : { loggingEnabled: false }
+        const opts = this.options()
+        spawnPty(win, id, opts as never)
+        const stand = lastRun()
+        // Its hooks speak: a rollout it may not take (said once), then one it takes.
+        const heard = pmExport<(sid: string, p: string) => boolean>('note{W}HookTranscript')
+        heard(id, path.join(h.root, 'elsewhere', 'refused.jsonl'))
+        heard(id, path.join(h.root, 'realm', 'sessions', 'taken.jsonl'))
+        const held = (opts[named('{w}Launch')] as { lease: ReturnType<typeof lease> }).lease
+        return { keys: { runs: [stand.handle], leases: [held], conversations: [CLAIMED] }, exit: () => stand.exit(0), leaseReleases: () => held.releases }
+      },
+    },
+  ]
+}
+
+/** The fake session-helper manager: every spawn routed to it, each member it is asked for recorded. */
+const helperAsked: string[] = []
+/** A respawn's own launch is under way (its questions to the helper are the launch's, not the ending's). */
+let inLaunch = false
+const launching = async <T>(go: () => T | Promise<T>): Promise<T> => { inLaunch = true; try { return await go() } finally { inLaunch = false } }
+const NO_KEYS = (stand: StandIn): Keys => ({ runs: [stand.handle], leases: [], conversations: [] })
+
+const fakeManager = new Proxy({
+  routesPlain: () => true, routesAgents: () => true, holdsFor: () => false, endingFor: () => false,
+  spawn: (_ctx: unknown, file: string, args: string[]) => h.make(file, args).handle,
+  spawnAgent: (_ctx: unknown, file: string, args: string[]) => h.make(file, args).handle,
+  kept: new Map<string, unknown>(),
+} as Record<string, unknown>, {
+  get: (t, k) => {
+    if (typeof k !== 'string' || k === 'then') return undefined
+    helperAsked.push(inLaunch ? `launch:${k}` : k)
+    return k in t ? t[k] : () => undefined
+  },
+})
+
+let seq = 0
+const sid = (kind: number, ending: string): string => `ledger${String(kind).padStart(2, '0')}${ending.replace('.', '')}${String(++seq).padStart(10, '0')}`.slice(0, 24)
+
+/** Each ending, driven on a started session; the ledger checked at its points. */
+type Ending = 'P1' | 'P2' | 'P3.1' | 'P3.2' | 'P3.3' | 'P7.1' | 'P7.2' | 'P7.3'
+const ENDINGS: Ending[] = ['P1', 'P2', 'P3.1', 'P3.2', 'P3.3', 'P7.1', 'P7.2', 'P7.3']
+const GRACE = 6_000
+
+/** The exits pty-manager has heard for `id` (its exit handler's first line). */
+const exitsHeard = (id: string): number => vi.mocked(logInfo).mock.calls.filter((c) => String(c[0]).startsWith(`[pty] PTY exited for session ${id} `)).length
+async function until(ok: () => boolean, ms = 5000): Promise<void> {
+  const start = Date.now()
+  while (!ok()) {
+    if (Date.now() - start > ms) throw new Error('timed out')
+    await new Promise((r) => setTimeout(r, 10))
+  }
+}
+
+async function drive(kind: Kind, kindNo: number, ending: Ending): Promise<void> {
+  const id = sid(kindNo, ending)
+  const fake = kind.family !== 'helper-remote'
+  const tick = (ms: number): Promise<unknown> => (fake ? vi.advanceTimersByTimeAsync(ms) : new Promise((r) => setTimeout(r, ms)))
+  h.integrity.length = 0
+  h.tabCalls.length = 0
+  const run = await kind.start(id)
+  const keys = run.keys
+  const before = snap(id, keys)
+  // The harness still acquires what the kind acquires (no ending passes on a session that held nothing).
+  for (const f of kind.holds) expect(before[f], `${kind.name} holds ${f} before ${ending}`).toBe(true)
+  const askedFrom = helperAsked.length
+  const at = (fired: Point[], close = false): At => ({ fired: new Set(fired), close })
+  const integrity = (): string[] => h.integrity.filter((l) => l.endsWith(` ${id}`)).map((l) => l.split(' ')[0])
+  /** The process's exit, reported: by itself (P1, P7.1), or after its kill. */
+  const heard0 = exitsHeard(id)
+  const exited = async (): Promise<void> => { await run.exit(); if (!fake) await until(() => exitsHeard(id) > heard0) }
+  switch (ending) {
+    case 'P1': {
+      await exited()
+      expectLedger(kind.name, ending, 'exited', before, snap(id, keys), at(['gone', 'end']))
+      expect(integrity(), 'the session\'s end ends its count').toContain('endSession')
+      break
+    }
+    case 'P2': {
+      ipcKill(id)
+      expectLedger(kind.name, ending, 'killed', before, snap(id, keys), at(['kill'], true))
+      // The account lease is moved off the session at the kill, and released when the process has ended (a call, on the test's own lease).
+      if (run.leaseReleases) expect(run.leaseReleases(), `${kind.name}: the lease while its process winds down`).toBe(0)
+      await exited()
+      if (run.leaseReleases) { expect(run.leaseReleases(), `${kind.name}: the lease once its process ended`).toBe(1); rowsMet.add('the lease goes when its process does') }
+      expectLedger(kind.name, ending, 'exited', before, snap(id, keys), at(['kill', 'gone', 'end'], true))
+      expect(integrity()).toContain('endSession')
+      expect(h.tabCalls, 'a close forgets the tab and ends the session kept for it').toEqual([`forgetRemoteHelperTab ${id}`, `keptTabClosed ${id}`])
+      break
+    }
+    case 'P3.1': {
+      ipcKill(id, 'restart')
+      const next = await launching(() => kind.start(id))
+      const both: Keys = { runs: [...keys.runs], leases: keys.leases, conversations: keys.conversations }
+      const nowKeys: Keys = { ...next.keys, leases: [...keys.leases, ...next.keys.leases] }
+      const respawned = snap(id, nowKeys)
+      expect(respawned.restartKills, 'the next spawn takes the Restart\'s mark').toBe(false)
+      const oldOnly = snap(id, both)
+      await exited()
+      const stale = snap(id, nowKeys)
+      // The stale exit releases nothing of the session: what the respawn holds, it still holds.
+      for (const f of FACTS) if (CLASS[f] !== 'gone') expect(stale[f], `${kind.name} P3.1 stale: ${f}`).toBe(respawned[f])
+      // ...but the old process's own records go with it.
+      const oldAfter = snap(id, both)
+      for (const f of ['windowClosersOnExit', 'endingRuns'] as Fact[]) if (oldOnly[f]) { expect(oldAfter[f], `${kind.name} P3.1: the old process's ${f}`).toBe(false); checked.byState.add(f) }
+      expect(integrity()).not.toContain('endSession')
+      expect(h.sent.filter(([ch]) => ch === `pty:exit:${id}`), 'a stale exit tells the tab nothing').toEqual([])
+      checked.cells++
+      break
+    }
+    case 'P3.2': {
+      ipcKill(id, 'restart')
+      const killed = snap(id, keys)
+      expectLedger(kind.name, ending, 'killed', before, killed, at(['kill']))
+      expect(killed.restartKills, 'a Restart\'s kill marks the session').toBe(true)
+      await exited()
+      expectLedger(kind.name, ending, 'exited', before, snap(id, keys), at(['kill', 'gone', 'end']))
+      expect(snap(id, keys).restartKills, 'the exit takes the Restart\'s mark').toBe(false)
+      checked.byState.add('restartKills')
+      expect(integrity(), 'the exit after a Restart restarts the count quietly').not.toContain('endSession')
+      expect(integrity()).toContain('resetSession')
+      break
+    }
+    case 'P3.3': {
+      ipcKill(id, 'restart')
+      const options = kind.options()
+      const prep = beginSpawnPreparation(win, id, options.shellOnly ? null : ((options.provider ?? DEFAULT_PROVIDER_ID) as never))
+      await exited()
+      const parked = snap(id, keys)
+      expect(parked.refreshWaitSpawns, 'the start is pending').toBe(true)
+      // The session's end is parked on the pending start: its 'end' facts survive.
+      expectLedger(kind.name, ending, 'parked', before, parked, at(['kill', 'gone']))
+      expect(integrity()).not.toContain('endSession')
+      kind.fresh?.(id)
+      await launching(async () => { prep.spawn(kind.options() as never); await started(id) })
+      const landed = snap(id, keys)
+      expect(landed.refreshWaitSpawns, `${kind.name} P3.3: the start landed`).toBe(false)
+      expect(landed.ptySessions).toBe(true)
+      // The landing takes the parked end with it: the session goes on, nothing of its end is run.
+      for (const f of FACTS) if (CLASS[f] === 'end' && before[f]) expect(landed[f], `${kind.name} P3.3 landed: ${f} (end) must survive the landing`).toBe(true)
+      expect(integrity(), `${kind.name} P3.3: the landing ends no session`).not.toContain('endSession')
+      checked.byState.add('refreshWaitSpawns')
+      break
+    }
+    case 'P7.1': {
+      const quit = gracefulExitAllPty(5_000)
+      await exited()
+      await quit
+      expectLedger(kind.name, ending, 'exited', before, snap(id, keys), at(['gone', 'end']))
+      expect(h.tabCalls, 'a quit never closes a tab').toEqual([])
+      break
+    }
+    case 'P7.2':
+    case 'P7.3': {
+      if (ending === 'P7.2') {
+        const quit = gracefulExitAllPty(100)
+        await tick(100)
+        await quit
+      } else {
+        killAllPty()
+      }
+      const killed = snap(id, keys)
+      expectLedger(kind.name, ending, 'killed', before, killed, at(['kill']))
+      // A sweep leaves an SSH tab's setup mark and its targets (a Restart or a quit keeps them for a close or an End to come).
+      if (before.sshSetupTargetBySession && !before.sshTmuxWrappedBySession && !before.endDispatchedBySession) {
+        expect([killed.sshSetupTargetBySession, killed.sshTargetBySession], `${kind.name} ${ending}: the SSH targets under a setup mark`).toEqual([true, true])
+        rowsMet.add('P7 keeps the SSH targets under a setup mark')
+      }
+      // The grace with no exit (the stand-in's timers; a helper tab's exit comes from its holder).
+      if (fake) {
+        await tick(GRACE)
+        expectLedger(kind.name, ending, 'graced', before, snap(id, keys), at(['kill', 'grace']))
+      }
+      await exited()
+      expectLedger(kind.name, ending, 'exited', before, snap(id, keys), at(['kill', 'grace', 'gone', 'end']))
+      expect(h.tabCalls, 'a sweep never closes a tab').toEqual([])
+      break
+    }
+  }
+  if (kind.family === 'helper-here') {
+    // The fake manager: told of a close by P2 only, and its kept sessions never asked for.
+    const asked = helperAsked.slice(askedFrom)
+    expect(asked.filter((k) => k === 'tabClosed').length, `${kind.name} ${ending}: the helper told of a close`).toBe(ending === 'P2' ? 1 : 0)
+    // (keepsLaunchOf is the read every launch's teardown asks, answered no here; a respawn's own launch asks to take one over.)
+    expect(asked.filter((k) => /kept|keep/i.test(k) && k !== 'keepsLaunchOf' && !k.startsWith('launch:')), `${kind.name} ${ending}: the helper's kept sessions`).toEqual([])
+  }
+}
+
+beforeAll(() => {
+  h.root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'teardown-ledger-')))
+  project = path.join(h.root, 'project')
+  for (const d of [project, path.join(h.root, 'profiles', PROFILE), path.join(h.root, 'bin')]) fs.mkdirSync(d, { recursive: true })
+  registerPtyHandlers(() => win)
+  killHandler = handlers.get('pty:kill')!
+  registerStandIns()
+})
+afterAll(() => {
+  setSessionHelper(null)
+  _resetProviderRegistryForTest()
+  // TEST CLEANUP GUARD: only this test's own folder under the temp folder.
+  if (path.basename(h.root).startsWith('teardown-ledger-') && path.dirname(h.root) === fs.realpathSync.native(os.tmpdir())) {
+    fs.rmSync(h.root, { recursive: true, force: true })
+  }
+})
+
+/** After each cell: every session ended, every process's exit reported. */
+function endAll(): void {
+  killAllPty()
+  for (const r of h.runs) r.exit(0)
+  h.runs.length = 0
+  vi.clearAllTimers()
+  vi.useRealTimers()
+  h.osPlatform = null
+  expect(h.otherChildren).toEqual([])
+}
+function cells(kinds: Kind[], first: number): void {
+  kinds.forEach((kind, k) => {
+    for (const ending of ENDINGS) {
+      it(`${kind.name}, ${ending}`, async () => {
+        vi.useFakeTimers()
+        if (kind.family === 'ssh') h.osPlatform = 'linux'
+        await drive(kind, first + k, ending)
+      })
+    }
+  })
+}
+
+describe('the teardown ledger: this computer, through node-pty', () => {
+  afterEach(endAll)
+  cells(localKinds('node-pty'), 0)
+})
+
+
+describe('the second provider\'s carry: a Switch account waits for the old run to end', () => {
+  afterEach(endAll)
+  const second = localKinds('node-pty')[2]
+  const runEnded = (id: string, ms: number): Promise<boolean> => pmExport<(sid: string, t: number) => Promise<boolean>>('{w}RunEnded')(id, ms)
+  /** Asked with a short wait, the fake clock moved past it. */
+  const ask = async (id: string): Promise<boolean> => { const p = runEnded(id, 10); await vi.advanceTimersByTimeAsync(10); return p }
+
+  it('not ended while the old run is ending; ended once its exit is reported; the kept conversation survives the kill', async () => {
+    vi.useFakeTimers()
+    const id = sid(20, 'C1')
+    const run = await second.start(id)
+    ipcKill(id, 'restart')
+    expect(await ask(id), 'the old run is still ending').toBe(false)
+    rowsMet.add('carry: not ended while the old run ends')
+    expect(snap(id, run.keys).keptConversations, 'the conversation the next run resumes').toBe(true)
+    rowsMet.add('carry: the kept conversation survives the kill')
+    await run.exit()
+    expect(await ask(id), 'its exit was reported').toBe(true)
+    rowsMet.add('carry: ended after its exit')
+  })
+
+  it('a killed run whose exit never comes counts as ended on the next call after the grace', async () => {
+    vi.useFakeTimers()
+    const id = sid(20, 'C2')
+    await second.start(id)
+    ipcKill(id, 'restart')
+    expect(await ask(id)).toBe(false)
+    await vi.advanceTimersByTimeAsync(GRACE)
+    expect(await ask(id), 'the grace passed with no exit').toBe(true)
+    rowsMet.add('carry: ended after the grace')
+  })
+})
+
+describe('the acquisition guard', () => {
+  it('every fact was held at some point of some ending, or is listed with why it cannot be', () => {
+    for (const f of FACTS) {
+      if (NOT_HELD[f]) expect(seenHeld.has(f), `${f} is listed as never held, and was`).toBe(false)
+      else expect(seenHeld.has(f), `${f} was never held: the ledger would pass it vacuously`).toBe(true)
+    }
+    expect(HOLES.every((x) => /^H\d+$/.test(x.id) && x.why.length > 0), 'every exception row carries its id').toBe(true)
+    // No stale row: each was met (the fact held, and still held where the row says).
+    for (const x of HOLES) expect(holesSeen.has(x), `hole row ${x.id} ${x.fact} was never met`).toBe(true)
+    for (const r of ROWS) expect(rowsMet.has(r), `row "${r}" was never met`).toBe(true)
+    // Every fact is read as state. Released and proved so: byState. Kept by its class (bounded or weak, never let go at
+    // an ending): proved by state to survive. Never held: NOT_HELD. None is proved only by a call; the calls this file
+    // checks are the neighbours' (the integrity count, the gateway, the session helper, T1's two, the three files).
+    const kept = FACTS.filter((f) => CLASS[f] === 'bounded' && seenHeld.has(f))
+    process.stderr.write(`[teardown-ledger] cells ${checked.cells}; facts released and proved by state ${checked.byState.size} of ${FACTS.length}; kept and proved by state ${kept.length}; never held ${Object.keys(NOT_HELD).length}; proved only by a call 0\n`)
+    expect(checked.byState.size + kept.length + Object.keys(NOT_HELD).length, 'every fact is accounted for').toBe(FACTS.length)
+  })
+})
