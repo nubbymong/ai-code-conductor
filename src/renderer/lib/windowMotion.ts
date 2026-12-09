@@ -52,8 +52,6 @@ export const ALLOWED_LOOPS: Readonly<Record<string, string>> = {
   '.indexing-spin': 'the usage index spinner, while the index the user asked for is built',
   '.ob-root .sv-wd-dot': 'the tour art, while the tour is open',
   '.ob-root .sv-caret': 'the tour art, while the tour is open',
-  // 2.1.3-beta.33 (lane SB, review round 2): mockup v8's starting row.
-  '.q2-row[data-starting] .q2-line > i': 'the line under a saved row, while a session of it is on its way (attaching or restarting)',
 }
 
 /** Tailwind's endless utilities. Each use is a spinner or a dot shown while an

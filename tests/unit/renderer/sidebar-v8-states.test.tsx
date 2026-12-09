@@ -6,6 +6,10 @@
 // a session on its way are said on the row (7); the headers' menus, and
 // "Ungrouped" plain (6); the fade and the dim keep to v8 (12, 13); the
 // density swap waits for the saved setting (14).
+// The third round's leftovers (the recheck of round 2): an off idle row has a
+// plain cursor while Select is on, the starting line fills once and is no
+// loop, the tip says card, and an Escape that closes a menu does not also
+// leave Select.
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
@@ -48,6 +52,8 @@ const { useDensitySwap, useSidebarCompact, DENSITY_SWAP_MS } = await import('../
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
 const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
+const { ALLOWED_LOOPS } = await import('../../../src/renderer/lib/windowMotion')
+const { TIPS_LIBRARY } = await import('../../../src/renderer/tips-library')
 
 const CSS = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8').replace(/\r\n/g, '\n')
 const cfg = (id: string, extra: Record<string, unknown> = {}) =>
@@ -239,6 +245,32 @@ describe('a start that failed, and a session on its way, are said on the row (re
     expect(CSS).toContain('@media (prefers-reduced-motion: reduce) { .q2-line { display: none; } }')
     expect(CSS).toContain('.q2-row[data-off][data-ticking] .q2-logo { opacity: 1; }')
   })
+
+  it('an off idle row has a plain cursor, ticking or not: it has no tick box and a press does nothing (v8)', () => {
+    expect(CSS).toContain('.q2-row[data-off]:not([data-state="running"]) { cursor: default; }')
+  })
+
+  it('the starting line fills once (v8) and holds: one run, so it is no loop in the census and no rule of the unfocused window', () => {
+    const i = CSS.indexOf('.q2-row[data-starting] .q2-line > i {')
+    const decl = CSS.slice(i, CSS.indexOf('}', i))
+    expect(decl).toContain('animation: q2-fill 1.4s')
+    expect(decl).toContain('forwards')
+    expect(decl).not.toContain('infinite')
+    expect(CSS).toContain('@keyframes q2-fill { to { transform: scaleX(1); } }')
+    expect(CSS).not.toContain('q2-run')
+    expect(Object.keys(ALLOWED_LOOPS).filter((k) => k.includes('q2-'))).toEqual([])
+    const unfocused = CSS.slice(CSS.indexOf("html[data-window-motion='unfocused'] .rr-host-check"), CSS.indexOf('animation: none;', CSS.indexOf("html[data-window-motion='unfocused'] .rr-host-check")))
+    expect(unfocused).not.toContain('q2-')
+  })
+})
+
+describe('the tip about Ask Conductor says card, as the foot of the sidebar draws it (review finding 16, closed)', () => {
+  it('no tip calls the Ask Conductor card a row', () => {
+    const said = TIPS_LIBRARY.filter((t) => /Ask Conductor\*{0,2} row\b/i.test(JSON.stringify(t))).map((t) => t.id)
+    expect(said).toEqual([])
+    const tip = TIPS_LIBRARY.find((t) => JSON.stringify(t).includes('Ask Conductor runs on'))!
+    expect(JSON.stringify(tip)).toContain('**Ask Conductor** card at the foot of the sidebar')
+  })
 })
 
 // The remote e2e helpers (tests/e2e/remote-app-machine.spec.ts launchConfig
@@ -403,5 +435,53 @@ describe('the density swap waits for the saved setting (review finding 14)', () 
     act(() => { vi.advanceTimersByTime(DENSITY_SWAP_MS + 5) })
     expect(probe().dataset.swapping).toBe('no')
     expect(probe().dataset.density).toBe('compact')
+  })
+})
+
+describe('Escape closes a menu and does not also leave Select (the recheck, finding 5)', () => {
+  let m: ReturnType<typeof mount>
+  beforeEach(() => {
+    m = mount(); settings.sessionsPanelDefaultTab = 'running'
+    useTabLinkStore.setState({ links: {} })
+    useConfigStore.setState({ groups: [], sections: [], configs: [cfg('c1', { pinned: true }), cfg('c2')] } as any)
+    useSessionStore.setState({ sessions: [sess('s1', 'c2')], activeSessionId: 's1' })
+    act(() => m.root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
+  })
+  afterEach(() => { m.done(); settings.sessionsPanelDefaultTab = 'saved'; document.body.querySelectorAll('[role="menu"]').forEach((n) => n.remove()) })
+  const toggle = () => m.container.querySelector('[data-testid="config-select-toggle"]') as HTMLButtonElement
+  const selectOn = () => toggle().getAttribute('aria-pressed') === 'true'
+  const rightClick = (el: Element) => act(() => { el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 30 })) })
+  const escape = (el: HTMLElement) => act(() => { el.focus(); el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+
+  it('control: Select is on, no menu is open: one Escape leaves Select', () => {
+    act(() => { toggle().click() })
+    expect(selectOn()).toBe(true)
+    escape(toggle())
+    expect(selectOn()).toBe(false)
+  })
+
+  it('the Quick Start heading\'s menu is open, the focus on the heading\'s fold button: the first Escape closes the menu, the second leaves Select', () => {
+    act(() => { toggle().click() })
+    const fold = m.container.querySelector('[data-testid="quick-start-header"]') as HTMLElement
+    rightClick(fold)
+    expect(document.querySelector('[data-testid="head-menu"]')).not.toBeNull()
+    escape(fold)
+    expect(document.querySelector('[data-testid="head-menu"]')).toBeNull()
+    expect(selectOn()).toBe(true)
+    escape(fold)
+    expect(selectOn()).toBe(false)
+  })
+
+  it('the Ask card\'s menu likewise: its state is the foot card\'s own, and it takes the first Escape', () => {
+    act(() => { toggle().click() })
+    const ask = m.container.querySelector('[data-ux-id="sidebar-ask-pill"]') as HTMLElement
+    expect(ask).not.toBeNull()
+    rightClick(ask)
+    expect(document.querySelector('[data-ux-id="dock-row-menu"]')).not.toBeNull()
+    escape(ask)
+    expect(document.querySelector('[data-ux-id="dock-row-menu"]')).toBeNull()
+    expect(selectOn()).toBe(true)
+    escape(ask)
+    expect(selectOn()).toBe(false)
   })
 })

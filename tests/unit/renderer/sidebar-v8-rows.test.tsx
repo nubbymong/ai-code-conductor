@@ -174,7 +174,7 @@ describe('the order the panel gives way as it narrows, 420px to 200px (mockup v8
     .map((m) => ({ px: Number(m[1]), body: m[2] }))
     .sort((a, b) => b.px - a.px)
 
-  it('a row: the name takes the ellipsis first; a reason keeps its last words (300px); SSH Persistent drops its word (236px); then plain SSH, a running row\'s connection and an off row\'s pill go (180px); the machine\'s name is last', () => {
+  it('a row: the name takes the ellipsis first; a reason keeps its last words (300px); SSH Persistent drops its word (236px); then plain SSH, a running row\'s connection and an off or failed row\'s pill go (180px); the machine\'s name is last', () => {
     const name = CSS.slice(CSS.indexOf('\n.q2-name {'), CSS.indexOf('}', CSS.indexOf('\n.q2-name {')))
     expect(name).toContain('flex: 0 10000000 auto')
     expect(name).toContain('text-overflow: ellipsis')
@@ -187,6 +187,8 @@ describe('the order the panel gives way as it narrows, 420px to 200px (mockup v8
     expect(steps[1].body).not.toContain('data-conn="ssh"')
     expect(steps[2].body).toContain('.q2-pill .cap-logo[data-conn="ssh"] { display: none; }')
     expect(steps[2].body).toContain('.q2-row[data-state="running"] .q2-pill .cap-logo { display: none; }')
+    // v8: a row whose start failed has no pill at the narrowest, as an off one has none (its chip is left).
+    expect(steps[2].body).toContain('.q2-row:is([data-conn="ssh"], [data-off], [data-state="failed"]):not([data-state="running"]) .q2-pill { display: none; }')
     for (const s of steps) expect(s.body, `${s.px}px`).not.toContain('q2-mach')
   })
 

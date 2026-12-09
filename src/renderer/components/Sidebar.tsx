@@ -1303,6 +1303,10 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         const t = e.target as HTMLElement
         if (t.closest?.('input, textarea, [role="menu"]')) return
         if (contextMenuConfig || sessionContextMenu || groupContextMenu || showNewMenu || sideMenu || runningGroupMenu) return
+        // A menu whose open state lives in a child (the Quick Start heading's,
+        // the foot cards') is a menu on the page all the same: it takes this
+        // Escape, and its own listener closes it just after this handler.
+        if (document.querySelector('[role="menu"]')) return
         exitSelectMode()
       }}
     >
