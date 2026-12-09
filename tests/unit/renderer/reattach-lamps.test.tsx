@@ -35,7 +35,8 @@ const { useTabLinkStore, headerLampStyle, headerLineStyle, linkSay, HELD_BACK } 
 const { LINK_WORDS } = await import('../../../src/renderer/lib/tab-toast-words')
 const { _resetAccountAuthForTest } = await import('../../../src/renderer/stores/accountAuthStore')
 
-const CSS = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8')
+// LF on every checkout: a Windows runner checks styles.css out with CRLF.
+const CSS = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8').replace(/\r\n/g, '\n')
 
 let container: HTMLDivElement
 let root: Root
@@ -130,7 +131,9 @@ describe('the tab: its lamp is a ring while its session is not there yet', () =>
     // The ring has no halo: the halo is the solid lamp's alone.
     expect(dot).toContain('calc(var(--lamp) * (1 - var(--ring)) * .6)')
     // The ring is eased with the tab's light, no animation, no pulse.
-    const tab = CSS.slice(CSS.indexOf('.tab {\n'), CSS.indexOf('}', CSS.indexOf('.tab {\n')))
+    const tabAt = CSS.indexOf('\n.tab {\n')
+    expect(tabAt, 'styles.css has the .tab rule').toBeGreaterThanOrEqual(0)
+    const tab = CSS.slice(tabAt, CSS.indexOf('}', tabAt))
     expect(tab).toContain('--ring var(--m-light) var(--m-ease)')
     expect(dot).not.toMatch(/animation/)
     const open = rule('.tab[data-open="true"][data-link]')
