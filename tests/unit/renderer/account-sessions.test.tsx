@@ -42,8 +42,11 @@ const { useDetachedLivenessStore } = await import('../../../src/renderer/stores/
 let container: HTMLDivElement
 let root: Root
 let got: ReadonlyMap<string, readonly AccountRunningSession[]> = new Map()
+let all: Record<string, unknown> = {}
 function Probe({ tabs }: { tabs: readonly Tab[] }) {
-  got = useAccountSessions(tabs).sessions
+  const data = useAccountSessions(tabs)
+  got = data.sessions
+  all = data as unknown as Record<string, unknown>
   return null
 }
 const flush = async () => { await act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve() }) }
@@ -126,6 +129,19 @@ describe('useAccountSessions: the sessions on each account', () => {
     expect(record).toHaveBeenCalledTimes(2)
     expect(held).toHaveBeenCalledTimes(2)
     expect(kept).toHaveBeenCalledTimes(1)
+  })
+
+  // 2.1.3-beta.33 lane V2 fix round: nothing on the page draws the kept usage
+  // history any more (no spark, no weekly curve), so it is never read, on
+  // open or on screen: a read every minute re-drew the page for nothing.
+  it('the kept usage history is never read, on open or after a minute on screen, and is not handed on', async () => {
+    vi.useFakeTimers()
+    await mount([], true)
+    await act(async () => { vi.advanceTimersByTime(60_000) })
+    await flush()
+    expect(record).toHaveBeenCalled()
+    expect(usageHistory).not.toHaveBeenCalled()
+    expect(Object.keys(all).sort()).toEqual(['machineNames', 'sessions'])
   })
 })
 

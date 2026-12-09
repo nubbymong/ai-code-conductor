@@ -534,7 +534,6 @@ export function useAccountsPageData(): AccountsPageSource {
     reading: (!claudeOff && streaming) || codexStreaming,
     settled: settled || stalled,
     sessions: merged.sessions,
-    history: merged.history,
     machineNames: merged.machineNames,
     machines,
     views: accountViews,
