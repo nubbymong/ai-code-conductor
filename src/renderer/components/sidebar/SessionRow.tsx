@@ -16,6 +16,8 @@ import { isClaudeCodeTab } from '../../hooks/useSwitchAccount'
 import { useHostAccountsStore } from '../../stores/hostAccountsStore'
 import { machineLabel, sessionMachine } from '../../utils/hostAccounts'
 import { useTabLinkStore } from '../../stores/tabLinkStore'
+import { useRegistryStore } from '../../stores/registryStore'
+import { shortModelName } from '../../lib/claude-cli-options'
 
 interface SessionRowProps {
   session: Session
@@ -211,7 +213,14 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
   // confirmed it (a spawn-time or persisted guess never shows), and the main
   // session's effort only (#561, lane L12 decides it; this only draws it).
   // Fast Mode's bolt only on a LIVE statusline fast_mode:true.
-  const model = session.modelName ?? session.model ?? undefined
+  // Review finding 23 (2.1.3-beta.33 lane SB): a Claude Code session's model
+  // is named from its first draw as the status strip names it (the registry's
+  // label, so the alias "fable" reads "Fable 5"), not the raw alias it was
+  // started with; "default" names no model, and the pill is its logo alone.
+  const registry = useRegistryStore((s) => s.registry)
+  const reading = session.modelName ?? session.model ?? undefined
+  const named = reading && harness === 'claude' ? shortModelName(reading, registry) : reading
+  const model = named && named !== 'default' ? named : undefined
   const effort = session.effortLive && session.effortLevel ? session.effortLevel : undefined
   const fast = session.fastMode === true
   const rowRef = useRef<HTMLSpanElement>(null)

@@ -195,3 +195,36 @@ describe('the order the panel gives way as it narrows, 420px to 200px (mockup v8
     expect([SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX]).toEqual([200, 420])
   })
 })
+
+// Review finding 23: the session card's pill named the raw alias it was
+// started with ("fable") until the first status line tick. It names the model
+// as the status strip does, from the first draw.
+describe('the session card names its model from the first draw (finding 23)', () => {
+  let container: HTMLDivElement; let root: Root
+  beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container) })
+  afterEach(() => { act(() => root.unmount()); container.remove() })
+  const props = {
+    isActive: false, needsAttention: false, isRenaming: false, renameValue: '',
+    renameRef: { current: null }, onRenameChange: () => {}, onRenameFinish: () => {},
+    onRenameCancel: () => {}, onClick: () => {}, onContextMenu: () => {},
+  }
+  const draw = async (over: Record<string, unknown>) => {
+    const { default: SessionRow } = await import('../../../src/renderer/components/sidebar/SessionRow')
+    act(() => root.render(React.createElement(SessionRow as any, { session: { ...sess('s1', 'a'), provider: 'claude', ...over }, ...props })))
+    const pill = container.querySelector('[data-testid="harness-pill"]') as HTMLElement
+    return { pill, model: container.querySelector('[data-testid="harness-model"]')?.textContent ?? null }
+  }
+
+  it('an alias reads as the registry names it, not as typed', async () => {
+    const { model, pill } = await draw({ model: 'fable', modelName: undefined })
+    expect(model).toBe('Fable 5.2')
+    expect(pill.getAttribute('aria-label') ?? pill.getAttribute('title') ?? '').not.toMatch(/\bfable\b/)
+  })
+
+  it('the status line\'s own name passes through; "default" names no model and the pill is the logo alone', async () => {
+    expect((await draw({ model: 'fable', modelName: 'Opus 4.8' })).model).toBe('Opus 4.8')
+    const bare = await draw({ model: 'default', modelName: undefined })
+    expect(bare.model).toBeNull()
+    expect(bare.pill.hasAttribute('data-bare')).toBe(true)
+  })
+})
