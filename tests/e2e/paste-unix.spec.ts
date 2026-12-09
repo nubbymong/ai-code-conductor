@@ -123,7 +123,7 @@ import { seedCodexAccount, realmDirOf, createCodexConfig, openSession, activeSes
 import { nextFirstScreen, FOOTER, type FirstScreenAnswer } from './helpers/codex-first-screens'
 import { isolatedHomeDir } from './helpers/isolated-env'
 import { macPictureFormats, linuxPictureFormats, osClipboardFormat, type PictureFormat } from '../../src/main/paste/picture-formats'
-import { PASTE_NOTES } from '../../src/shared/clipboard-paste'
+import { pasteToastShown, readToast } from './helpers/paste-toast-words'
 import { resolveCdpPort } from '../../src/shared/cdp-ports'
 
 /** GitHub compares the dispatch input without case (ci.yml), so it is read in lower case. */
@@ -776,9 +776,15 @@ test.describe('paste readings: the app\'s own route into Claude Code and Codex',
     await focusOutside()
     await pressImageKey(ctx!.page)
     await expect(hintShown('xclip')).toBeVisible({ timeout: 5_000 })
-    const hint = await hintShown('xclip').textContent()
-    rows.push({ cli: 'claude', how: 'no-clipboard-tool', write: w, hint })
-    expect(hint).toContain(PASTE_NOTES['no-clipboard-tool'])
+    // The toast (planning #553) draws the note as its words, a state and a hint
+    // that names the program, with the sentence as its title: the words are
+    // read from the table the toast uses (helpers/paste-toast-words.ts), not
+    // copied here.
+    const toast = await hintShown('xclip').evaluate(readToast)
+    const shown = pasteToastShown('no-clipboard-tool')
+    rows.push({ cli: 'claude', how: 'no-clipboard-tool', write: w, hint: toast.all })
+    expect(shown.hint, 'the hint names the missing program').toContain('xclip')
+    expect(toast, 'the toast says the note in its words, with the sentence as its title').toMatchObject({ text: shown.text, hint: shown.hint, title: shown.note })
     await sleep(2_000)
     expect(await placeholders(), 'no key: no placeholder').toBe(before)
     // Claude Code may ask its model things of its own; none of them carries a picture.
