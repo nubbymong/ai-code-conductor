@@ -77,8 +77,9 @@ asserts the anchor before slicing (green on LF and on a CRLF copy, red under the
 mutants); a test that slices a source file on a newline has to do the same. A second dispatch
 ran on the fixed tip, reported with the lane; no job was re-run.
 
-Review fix round (an independent review of the lane found one MINOR pair and four NITs; all
-fixed, new commits on top):
+Review fix round (an independent review of the lane found one MINOR pair and four NITs; MINOR
+2 and the four NITs fixed, MINOR 1 fixed in part: see its entry and open point (a); new commits
+on top):
 
 - MINOR 1, Restarting could end before the new CLI was back, in part. A Restart is pressed over a
   running PTY, and pty:data carries no spawn token, so a byte of the ended run that was already on
