@@ -106,8 +106,13 @@ describe("the header's connection pill", () => {
 
   it("for a kept tab reads SSH-Persistent and carries the Saved badge's helper title, not tmux", () => {
     act(() => { root.render(<SessionHeader session={sshTab({ remoteVia: 'helper' })} />) })
-    expect(pill()?.textContent).toContain('SSH-Persistent')
-    expect(pill()?.textContent).toContain('dev@pi.lan')
+    // Lane V3 (the approved mockup v8): the group says SSH-Persistent by its
+    // green link mark, and to a reader by its name.
+    expect(pill()?.getAttribute('aria-label')).toBe('SSH-Persistent')
+    expect(pill()?.querySelector('[data-conn]')?.getAttribute('data-conn')).toBe('pssh')
+    // The machine by its name (its host until the machines are read), the address on hover.
+    expect(pill()?.querySelector('[data-testid="ssh-machine"]')?.textContent).toBe('pi.lan')
+    expect(pill()?.querySelector('[data-testid="ssh-machine"]')?.getAttribute('title')).toContain('dev@pi.lan')
     const title = pill()?.getAttribute('title') ?? ''
     expect(title).toContain('kept by the session helper on its machine until you end it')
     expect(title).toContain('a dropped connection or a quit reattaches')
@@ -128,7 +133,7 @@ describe("the header's connection pill", () => {
       }
       await act(async () => { root.render(<SessionHeader session={session} />) })
       await act(async () => { await Promise.resolve() })
-      expect(pill()?.textContent).not.toContain('SSH-Persistent')
+      expect(pill()?.getAttribute('aria-label')).toBe('SSH')
       return pill()?.getAttribute('title') ?? ''
     }
     it('an SSH Persistent tab its machine does not keep, held by a connection: not kept, ends with that connection', async () => {
@@ -159,11 +164,14 @@ describe("the header's connection pill", () => {
 
   it('for a tmux tab keeps the tmux title, and a plain SSH tab keeps SSH', () => {
     act(() => { root.render(<SessionHeader session={sshTab({ sshTmuxPersistent: true })} />) })
-    expect(pill()?.textContent).toContain('SSH-Persistent')
+    // Lane V3 (the approved mockup v8): the group says SSH-Persistent by its
+    // green link mark, and to a reader by its name.
+    expect(pill()?.getAttribute('aria-label')).toBe('SSH-Persistent')
+    expect(pill()?.querySelector('[data-conn]')?.getAttribute('data-conn')).toBe('pssh')
     expect(pill()?.getAttribute('title')).toContain('runs inside tmux')
     expect(pill()?.getAttribute('title')).not.toContain('session helper')
     act(() => { root.render(<SessionHeader session={sshTab({})} />) })
-    expect(pill()?.textContent).not.toContain('SSH-Persistent')
+    expect(pill()?.getAttribute('aria-label')).toBe('SSH')
     expect(pill()?.getAttribute('title')).toContain('a dropped connection ends it')
   })
 })

@@ -164,3 +164,73 @@ describe("the Codex mark before a Codex session's name (canvas F7)", () => {
     expect(container.querySelector('[data-testid="provider-mark-codex"]')).toBeNull()
   })
 })
+
+// 2.1.3-beta.33 (lane V3; the approved mockup v8's Codex tab): a Codex tab's
+// header is [AICC | account | Watchdog], then [Codex | chatgpt.com | Codex
+// CLI], its Restart menu the caret inside Codex CLI; no Claude group. A part
+// that needs the user is its dot and one action.
+describe('the Codex group (lane V3, mockup v8)', () => {
+  const ACCT = 'acct-00112233445566778899'
+  const names = () => Array.from(container.querySelectorAll('[data-testid="session-header-groups"] > .cap')).map((g) => g.getAttribute('aria-label'))
+  const part = (id: string) => container.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
+  let providers: typeof import('../../../src/renderer/stores/providerAccountsStore')
+  let web: typeof import('../../../src/renderer/stores/codexWebStore')
+  let harness: typeof import('./accounts-snapshot-harness')
+  beforeEach(async () => {
+    providers = await import('../../../src/renderer/stores/providerAccountsStore')
+    web = await import('../../../src/renderer/stores/codexWebStore')
+    harness = await import('./accounts-snapshot-harness')
+  })
+  afterEach(() => {
+    providers.useProviderAccountsStore.setState({ snapshot: null })
+    web.useCodexWebStore.setState({ byAccount: {} })
+  })
+  const withAccount = (state: 'signed-in' | 'signed-out' | 'expired' | 'unknown') => {
+    const a = harness.account({ id: ACCT, providerId: 'codex', identityId: 'idn-00112233445566778899', providerLabel: 'alex@work.example', isProviderDefault: true, lastKnownAuthState: state })
+    act(() => { providers.useProviderAccountsStore.setState({ snapshot: harness.snapshot({ accounts: [a, harness.claudeMain] }) }) })
+  }
+
+  it('with no account known: Codex CLI grey, no chatgpt.com, the Restart caret inside Codex CLI; never a Claude group', () => {
+    renderWith(makeSession())
+    expect(names()).toEqual(['Codex', 'GitHub'])
+    const cli = part('session-pill-codexcli')!
+    expect(cli.getAttribute('data-s')).toBe('wait')
+    expect(cli.querySelector('[data-testid="codex-restart"]')).not.toBeNull()
+    expect(cli.querySelector('[data-testid="codex-restart"]')!.className).toBe('cap-mini')
+    expect(part('session-pill-chatgpt')).toBeNull()
+    expect(part('session-pill-claudeai')).toBeNull()
+  })
+
+  it('its account and Watchdog lead in the app\'s group; chatgpt.com not signed in: its dot and Sign in; Codex CLI signed in: green', () => {
+    withAccount('signed-in')
+    act(() => { web.useCodexWebStore.setState({ byAccount: { [ACCT]: { status: 'none' } as never } }) })
+    const signIn = vi.fn(async () => {})
+    act(() => { web.useCodexWebStore.setState({ signIn, refresh: vi.fn(async () => {}) } as never) })
+    renderWith(makeSession({ watchdog: { status: 'monitoring', waitUntil: null, gaveUp: false, unavailable: ['safeguard'] } as Session['watchdog'] }))
+    expect(names()).toEqual(['AI Code Conductor', 'Codex', 'GitHub'])
+    expect(part('session-pill-account')).not.toBeNull()
+    expect(part('session-pill-watchdog')).not.toBeNull()
+    const chat = part('session-pill-chatgpt')!
+    expect(chat.getAttribute('data-s')).toBe('warn')
+    expect(chat.querySelector('.cap-word')).toBeNull()
+    const acts = Array.from(chat.querySelectorAll('.cap-act')) as HTMLButtonElement[]
+    expect(acts.map((b) => b.textContent)).toEqual(['Sign in'])
+    act(() => { acts[0].click() })
+    expect(signIn).toHaveBeenCalledWith(ACCT)
+    expect(part('session-pill-codexcli')!.getAttribute('data-s')).toBe('ok')
+  })
+
+  it('Codex CLI signed out: its ring and a quiet word; expired: tinted, one word', () => {
+    withAccount('signed-out')
+    renderWith(makeSession())
+    let cli = part('session-pill-codexcli')!
+    expect(cli.getAttribute('data-s')).toBe('off')
+    expect(cli.hasAttribute('data-tone')).toBe(false)
+    expect(cli.querySelector('.cap-word')?.textContent).toBe('signed out')
+    withAccount('expired')
+    renderWith(makeSession())
+    cli = part('session-pill-codexcli')!
+    expect(cli.getAttribute('data-tone')).toBe('warn')
+    expect(cli.querySelector('.cap-word')?.textContent).toBe('expired')
+  })
+})
