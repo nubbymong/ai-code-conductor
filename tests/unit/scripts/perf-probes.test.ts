@@ -1,0 +1,403 @@
+/**
+ * [host] The beta.33 probes of the performance harness (scripts/perf/lib/page-probes.cjs and
+ * scripts/perf/lib/probes.cjs; README.md, "The beta.33 probes").
+ *
+ * The counters the harness installs in the app run here against stand-ins: the preload bridge's
+ * listeners (Services pushes and their size, status-line updates and terminal data per session),
+ * the React DevTools hook stand-in (commits, and only the fibers a commit re-rendered: a subtree
+ * that bailed out keeps its children's objects and is not walked), and main's counted
+ * fs.readFileSync (only .claude.json reads, every other read untouched). Then the arithmetic over
+ * recorded readings: rates, a counter that went back or was installed again read as no figure, the
+ * frames of one renderer in a trace, the processes the app started in a cold start's first 20 s,
+ * one window's figures (no fiber figure while a walk threw), the page's focus through each window,
+ * and the before and after builds side by side.
+ *
+ * Pure functions and stand-ins only: nothing is started, read from or written to disk.
+ */
+import { describe, it, expect } from 'vitest'
+import { createRequire } from 'module'
+import { join, resolve } from 'path'
+
+const PERF = resolve(__dirname, '..', '..', '..', 'scripts', 'perf')
+const req = createRequire(join(PERF, 'report.cjs'))
+type Reading = { t: number; bridge: Record<string, any> | null; react: Record<string, number> | null }
+const P = req('./lib/page-probes.cjs') as {
+  installBridgeProbe: (win: Record<string, any>, ids: string[]) => { installedAt: number; health: boolean; status: boolean; sessions: number }
+  installReactProbe: (win: Record<string, any>) => boolean
+  readPageProbes: (win: Record<string, any>) => Reading
+  installMainProbe: (fsMod: Record<string, any>, g: Record<string, any>, clock?: () => number) => number
+  readMainProbe: (g: Record<string, any>) => { installedAt: number; claudeJson: { reads: number; bytes: number; ms: number } } | null
+  call: (fn: (...a: any[]) => unknown, raw?: string[], json?: unknown[]) => string
+}
+const Q = req('./lib/probes.cjs') as Record<string, any>
+
+/** A stand-in for window.electronAPI: each onUpdate / onData keeps its listener, so a case can emit. */
+function bridgeStub() {
+  const listeners: Record<string, Array<(d: unknown) => void>> = {}
+  const on = (ch: string) => (cb: (d: unknown) => void) => { (listeners[ch] = listeners[ch] || []).push(cb); return () => undefined }
+  const api = {
+    serviceHealth: { onUpdate: on('health') },
+    statusline: { onUpdate: on('status') },
+    pty: { onData: (id: string, cb: (d: unknown) => void) => on('data:' + id)(cb) },
+  }
+  const emit = (ch: string, d: unknown) => { for (const cb of listeners[ch] || []) cb(d) }
+  return { win: { electronAPI: api } as Record<string, any>, emit, listeners }
+}
+
+describe('the bridge counters in the app window', () => {
+  it('counts Services pushes with their size as JSON, status updates per session and terminal data per session', () => {
+    const { win, emit } = bridgeStub()
+    expect(P.installBridgeProbe(win, ['a', 'b'])).toMatchObject({ health: true, status: true, sessions: 2 })
+    const snap = { capturedAt: 1, services: [{ id: 'hooks', state: 'running' }] }
+    emit('health', snap)
+    emit('health', snap)
+    emit('status', { sessionId: 'a', costUsd: 1 })
+    emit('status', { sessionId: 'a', costUsd: 2 })
+    emit('status', { sessionId: 'b' })
+    emit('status', {})
+    emit('data:a', 'hello')
+    emit('data:a', 'x')
+    emit('data:b', new Uint8Array(7))
+    emit('data:c', 'not counted')
+    const r = P.readPageProbes(win)
+    const size = JSON.stringify(snap).length
+    expect(r.bridge!.health).toEqual({ n: 2, chars: 2 * size, max: size })
+    expect(r.bridge!.status).toEqual({ n: 4, bySession: { a: 2, b: 1, '?': 1 } })
+    expect(r.bridge!.data).toEqual({ a: { n: 2, chars: 6 }, b: { n: 1, chars: 7 } })
+    expect(r.react).toBeNull()
+  })
+
+  it('installs once: a second call adds only the sessions it has not seen, never a second listener', () => {
+    const { win, listeners } = bridgeStub()
+    P.installBridgeProbe(win, ['a'])
+    const again = P.installBridgeProbe(win, ['a', 'c'])
+    expect(again.sessions).toBe(2)
+    expect([listeners.health.length, listeners.status.length, listeners['data:a'].length, listeners['data:c'].length]).toEqual([1, 1, 1, 1])
+  })
+
+  it('runs where it is sent: the expression carries the function and its arguments', () => {
+    const expr = P.call(P.installBridgeProbe, ['window'], [['a"b']])
+    expect(expr.startsWith('(function installBridgeProbe(win, sessionIds)')).toBe(true)
+    expect(expr.endsWith(')(window, ["a\\"b"])')).toBe(true)
+    // It runs as it stands: no name from the module's scope.
+    const { win, emit } = bridgeStub()
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval
+    new Function('window', `return ${P.call(P.installBridgeProbe, ['window'], [['z']])}`)(win)
+    emit('data:z', 'abc')
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval
+    expect(new Function('window', `return ${P.call(P.readPageProbes, ['window'])}`)(win).bridge.data).toEqual({ z: { n: 1, chars: 3 } })
+  })
+})
+
+type Fiber = { name: string; flags: number; child: Fiber | null; sibling: Fiber | null; alternate: Fiber | null }
+const fiber = (name: string, flags: number, alternate: Fiber | null, children: Fiber[] = []): Fiber => {
+  const f: Fiber = { name, flags, child: null, sibling: null, alternate }
+  children.forEach((c, i) => { if (i === 0) f.child = c; else children[i - 1].sibling = c })
+  return f
+}
+
+describe('the React hook stand-in', () => {
+  // The commit before: root > App > (Sidebar > (Row1, Row2), Terminal > Screen).
+  const screen = fiber('Screen', 1, null)
+  const before = {
+    row1: fiber('Row1', 1, null), row2: fiber('Row2', 1, null), screen,
+  }
+  const oldSidebar = fiber('Sidebar', 1, null, [before.row1, before.row2])
+  const oldTerminal = fiber('Terminal', 1, null, [screen])
+  const oldApp = fiber('App', 1, null, [oldSidebar, oldTerminal])
+  const oldRoot = fiber('Root', 0, null, [oldApp])
+
+  /** This commit: the Sidebar and both rows re-render, a chip mounts under Row1, the Terminal bails
+   *  out (its child is the old Screen object, whose old PerformedWork flag must not count). */
+  function update() {
+    const chip = fiber('Chip', 1, null)
+    const row1 = fiber('Row1', 1, before.row1, [chip])
+    const row2 = fiber('Row2', 1, before.row2)
+    const sidebar = fiber('Sidebar', 1, oldSidebar, [row1, row2])
+    const terminal = fiber('Terminal', 0, oldTerminal)
+    terminal.child = screen
+    const app = fiber('App', 0, oldApp, [sidebar, terminal])
+    const root = fiber('Root', 0, oldRoot, [app])
+    return { current: root }
+  }
+
+  it('counts each commit, the fibers it re-rendered and the ones it mounted, walking only what changed', () => {
+    const win: Record<string, any> = {}
+    expect(P.installReactProbe(win)).toBe(true)
+    const hook = win.__REACT_DEVTOOLS_GLOBAL_HOOK__
+    expect([hook.supportsFiber, hook.isDisabled]).toEqual([true, false])
+    const id = hook.inject({ version: '19' })
+    // The first commit mounts everything: 7 fibers, all new.
+    hook.onCommitFiberRoot(id, { current: oldRoot })
+    expect(win.__cccReact).toEqual({ commits: 1, fibers: 7, mounts: 7, renderers: 1, errors: 0 })
+    hook.onCommitFiberRoot(id, update())
+    // Sidebar, Row1, Row2 rendered and Chip mounted (4); Root, App and the bailed-out Terminal did
+    // not render, and the old Screen under it is not walked.
+    expect(win.__cccReact).toEqual({ commits: 2, fibers: 11, mounts: 8, renderers: 1, errors: 0 })
+  })
+
+  it('counts a walk that throws as an error and keeps counting commits', () => {
+    const win: Record<string, any> = {}
+    P.installReactProbe(win)
+    const broken = { current: { get alternate(): never { throw new Error('torn') } } }
+    win.__REACT_DEVTOOLS_GLOBAL_HOOK__.onCommitFiberRoot(1, broken)
+    expect(win.__cccReact).toMatchObject({ commits: 1, errors: 1 })
+  })
+
+  it('leaves a real DevTools hook alone', () => {
+    const real = { supportsFiber: true }
+    const win: Record<string, any> = { __REACT_DEVTOOLS_GLOBAL_HOOK__: real }
+    expect(P.installReactProbe(win)).toBe(false)
+    expect(win.__REACT_DEVTOOLS_GLOBAL_HOOK__).toBe(real)
+    expect(win.__cccReact).toBeUndefined()
+  })
+})
+
+describe("main's counted .claude.json reads", () => {
+  function fsStub() {
+    const seen: Array<{ file: string; self: unknown; rest: unknown[] }> = []
+    const fsMod: Record<string, any> = {}
+    fsMod.readFileSync = function (this: unknown, file: string, ...rest: unknown[]) { seen.push({ file, self: this, rest }); return file.endsWith('.json') ? 'x'.repeat(100) : Buffer.alloc(3) }
+    return { fsMod, seen }
+  }
+
+  it('counts the reads of a .claude.json, their bytes and the time the read took, and passes every read through', () => {
+    const { fsMod, seen } = fsStub()
+    const g: Record<string, any> = {}
+    let t = 0
+    P.installMainProbe(fsMod, g, () => (t += 2.5))
+    expect(fsMod.readFileSync('C:\\stage\\acct\\.claude.json', 'utf8')).toHaveLength(100)
+    expect(fsMod.readFileSync('/home/a/.CLAUDE.json', 'utf8')).toHaveLength(100)
+    expect(fsMod.readFileSync('C:\\stage\\settings.json', 'utf8')).toHaveLength(100)
+    expect(fsMod.readFileSync('C:\\stage\\x.claude.json.bak')).toHaveLength(3)
+    expect(P.readMainProbe(g)!.claudeJson).toEqual({ reads: 2, bytes: 200, ms: 5 })
+    expect(seen.map((s) => s.file)).toEqual(['C:\\stage\\acct\\.claude.json', '/home/a/.CLAUDE.json', 'C:\\stage\\settings.json', 'C:\\stage\\x.claude.json.bak'])
+    expect(seen[0].rest).toEqual(['utf8'])
+    expect(seen[0].self).toBe(fsMod)
+  })
+
+  it('wraps once however often it is installed', () => {
+    const { fsMod } = fsStub()
+    const g: Record<string, any> = {}
+    P.installMainProbe(fsMod, g, () => 0)
+    const wrapped = fsMod.readFileSync
+    P.installMainProbe(fsMod, g, () => 0)
+    expect(fsMod.readFileSync).toBe(wrapped)
+    fsMod.readFileSync('C:\\a\\.claude.json')
+    expect(P.readMainProbe(g)!.claudeJson.reads).toBe(1)
+    expect(P.readMainProbe({})).toBeNull()
+  })
+})
+
+const reading = (t: number, bridge: Record<string, any> | null, react: Record<string, number> | null = null): Reading => ({ t, bridge, react })
+const bridgeAt = (health: [number, number], status: Record<string, number>, data: Record<string, [number, number]>, installedAt = 1) => ({
+  installedAt, health: { n: health[0], chars: health[1], max: 0 },
+  status: { n: Object.values(status).reduce((a, b) => a + b, 0), bySession: status },
+  data: Object.fromEntries(Object.entries(data).map(([id, [n, chars]]) => [id, { n, chars }])),
+})
+
+describe('the rates from two readings', () => {
+  it('turns the bridge counters into pushes a minute and their size, status and data rates per session', () => {
+    const a = reading(0, bridgeAt([10, 10 * 40960], { s1: 5, s2: 5 }, { s1: [100, 10240], s2: [50, 0] }))
+    const b = reading(60_000, bridgeAt([70, 70 * 40960], { s1: 125, s2: 5, s3: 60 }, { s1: [1900, 10240 + 60 * 20480], s2: [50, 0], s3: [9, 9] }))
+    const r = Q.bridgeRates(a, b)
+    expect(r.servicesPushesPerMin).toBeCloseTo(60, 9)
+    expect(r.servicesKbPerPush).toBeCloseTo(40, 9)
+    expect(r.servicesKbPerMin).toBeCloseTo(2400, 9)
+    expect(r.statusPerSec).toBeCloseTo(3, 9)
+    // s1 and s3 sent updates in the window; s2 did not.
+    expect(r.statusSessions).toBe(2)
+    expect(r.statusPerSessionPerSec).toBeCloseTo(1.5, 9)
+    // s3 was not counted at the start: s1 30 calls/s and 20 KB/s, s2 none.
+    expect(r.dataSessions).toBe(2)
+    expect(r.dataCallsPerSessionPerSec).toBeCloseTo(15, 9)
+    expect(r.dataKbPerSessionPerSec).toBeCloseTo(10, 9)
+  })
+
+  it('gives no figure across a reload (installed again) or with no time between the readings', () => {
+    const a = reading(0, bridgeAt([10, 100], {}, {}, 1))
+    expect(Q.bridgeRates(a, reading(60_000, bridgeAt([20, 200], {}, {}, 2)))).toBeNull()
+    expect(Q.bridgeRates(a, reading(0, bridgeAt([20, 200], {}, {}, 1)))).toBeNull()
+    expect(Q.bridgeRates(a, reading(60_000, null))).toBeNull()
+    // A counter that went back reads as no figure, not a negative one.
+    expect(Q.bridgeRates(a, reading(60_000, bridgeAt([5, 50], {}, {}, 1))).servicesPushesPerMin).toBeNull()
+  })
+
+  it("reads main's chunks per session from the Services PTY block, and the renderer's calls per chunk", () => {
+    const ptyA = [{ sessionId: 's1', chunksFromPty: 100, bytesFromPty: 0 }, { sessionId: 's2', chunksFromPty: 500, bytesFromPty: 0 }, { sessionId: 'old', chunksFromPty: 9, bytesFromPty: 9 }]
+    const ptyB = [{ sessionId: 's1', chunksFromPty: 1300, bytesFromPty: 60 * 15360 }, { sessionId: 's2', chunksFromPty: 400, bytesFromPty: 0 }, { sessionId: 'new', chunksFromPty: 50, bytesFromPty: 1 }]
+    const m = Q.mainChunkRates(ptyA, ptyB, 60)
+    // s2 went back (its mount restarted the count): left out; 'old' ended, 'new' began.
+    expect(m.sessions).toBe(1)
+    expect(m.chunksPerSessionPerSec).toBeCloseTo(20, 9)
+    expect(m.kbPerSessionPerSec).toBeCloseTo(15, 9)
+    expect(Q.callsPerChunk({ perSession: { s1: { callsPerSec: 30 } } }, m)).toBeCloseTo(1.5, 9)
+    expect(Q.callsPerChunk({ perSession: { x: { callsPerSec: 30 } } }, m)).toBeNull()
+    expect(Q.mainChunkRates(ptyA, [], 60)).toBeNull()
+  })
+
+  it('reads React commits and fibers a second, and fibers per commit', () => {
+    const r = Q.reactRates(reading(0, null, { commits: 10, fibers: 100, mounts: 5, errors: 0 }), reading(10_000, null, { commits: 110, fibers: 3100, mounts: 5, errors: 0 }))
+    expect([r.commitsPerSec, r.fibersPerSec, r.fibersPerCommit, r.mountsPerSec]).toEqual([10, 300, 30, 0])
+    expect(Q.reactRates(reading(0, null, { commits: 10, fibers: 100 }), reading(10_000, null, { commits: 2, fibers: 3 }))).toBeNull()
+    expect(Q.reactRates(reading(0, null, null), reading(10_000, null, { commits: 2, fibers: 3 }))).toBeNull()
+  })
+
+  it('gives no fiber figure when a walk threw in the window (its commit counted, its fibers not), keeping the commits', () => {
+    const r = Q.reactRates(reading(0, null, { commits: 10, fibers: 100, mounts: 5, errors: 0 }), reading(10_000, null, { commits: 110, fibers: 3000, mounts: 5, errors: 2 }))
+    expect([r.commitsPerSec, r.fibersPerSec, r.fibersPerCommit, r.mountsPerSec, r.walkErrors]).toEqual([10, null, null, null, 2])
+    // An error count that cannot be read (it went back) is no clean walk either.
+    expect(Q.reactRates(reading(0, null, { commits: 10, fibers: 100, mounts: 5, errors: 3 }), reading(10_000, null, { commits: 110, fibers: 3100, mounts: 5, errors: 1 })).fibersPerSec).toBeNull()
+    // And the window's figures show it: the walks that threw, and no fibers.
+    const w = { renderer: { start: { t: 0, probes: reading(0, null, { commits: 10, fibers: 100, mounts: 0, errors: 0 }) }, end: { t: 10_000, probes: reading(10_000, null, { commits: 110, fibers: 3000, mounts: 0, errors: 2 }) } } }
+    const f = Q.windowFigures(w, {})
+    expect([f.reactCommitsPerSec, f.reactFibersPerSec, f.reactFibersPerCommit, f.reactWalkErrors]).toEqual([10, null, null, 2])
+  })
+
+  it("reads main's .claude.json reads a minute, KB and ms per read", () => {
+    const snap = (t: number, reads: number, bytes: number, ms: number, installedAt = 7) => ({ t, probe: { installedAt, claudeJson: { reads, bytes, ms } } })
+    const r = Q.identityReadRates(snap(0, 4, 4 * 2_621_440, 40), snap(120_000, 28, 28 * 2_621_440, 40 + 24 * 12.5))
+    expect(r.readsPerMin).toBeCloseTo(12, 9)
+    expect(r.kbPerRead).toBeCloseTo(2560, 9)
+    expect(r.msPerRead).toBeCloseTo(12.5, 9)
+    expect(Q.identityReadRates(snap(0, 4, 0, 0), snap(60_000, 9, 0, 0, 8))).toBeNull()
+    expect(Q.identityReadRates({ t: 0 }, snap(60_000, 9, 0, 0))).toBeNull()
+  })
+})
+
+describe('frames and cold starts', () => {
+  it("counts one renderer's frames in a trace, as the window-motion e2e does", () => {
+    const ev = (name: string, pid: number) => ({ name, pid, ph: 'X' })
+    const events = [ev('DrawFrame', 40), ev('DrawFrame', 40), ev('BeginFrame', 40), ev('Commit', 40), ev('DrawFrame', 41), ev('DrawFrame', 40)]
+    expect(Q.countFrames(events, 40)).toEqual({ drawn: 3, begun: 1, committed: 1 })
+    expect(Q.countFrames({ traceEvents: events }, 41)).toEqual({ drawn: 1, begun: 0, committed: 0 })
+    expect(Q.countFrames(null, 40)).toEqual({ drawn: 0, begun: 0, committed: 0 })
+  })
+
+  const TRACE = [
+    '\uFEFF{"kind":"header","source":"Win32_ProcessStartTrace","armedAt":999}',
+    '{"kind":"start","t":1000,"pid":500,"ppid":400,"name":"AI Code Conductor.exe"}',
+    '{"kind":"start","t":1200,"pid":501,"ppid":500,"name":"reg.exe"}',
+    'not json',
+    '{"kind":"start","t":1300,"pid":502,"ppid":500,"name":"reg.exe"}',
+    '{"kind":"start","t":1350,"pid":503,"ppid":500,"name":"cmd.exe"}',
+    '{"kind":"start","t":1360,"pid":504,"ppid":503,"name":"REG.EXE"}',
+    '{"kind":"start","t":1400,"pid":505,"ppid":77,"name":"reg.exe"}',
+    '{"kind":"start","t":25000,"pid":506,"ppid":500,"name":"reg.exe"}',
+  ].join('\r\n')
+
+  it("counts the reg.exe the app started in its first 20 s, its own children's included, and no one else's", () => {
+    const trace = Q.parseStartTrace(TRACE)
+    expect(trace.header.source).toBe('Win32_ProcessStartTrace')
+    expect(trace.starts).toHaveLength(7)
+    const kids = Q.appChildren(trace.starts, 500, 1000, 21000)
+    expect(kids).toEqual({ total: 4, names: { 'reg.exe': 3, 'cmd.exe': 1 } })
+  })
+
+  it('times the start to the window shown from the trace, or from main\'s uptime without it, with the poll\'s resolution', () => {
+    const trace = Q.parseStartTrace(TRACE)
+    const shown = { firstVisible: { now: 3450, up: 2400 }, lastHidden: { now: 3400, up: 2350 } }
+    expect(Q.startFigures({ mainPid: 500, launchedAt: 900, trace, shown })).toMatchObject({ shownMs: 2450, source: 'trace', resolutionMs: 50, regSpawns: 3, children: 4, traceSource: 'Win32_ProcessStartTrace' })
+    const noTrace = Q.startFigures({ mainPid: 500, launchedAt: 900, trace: { header: null, starts: [] }, shown })
+    expect(noTrace).toMatchObject({ shownMs: 2400, shownByMs: 2400, source: 'uptime', resolutionMs: 50, regSpawns: 0 })
+    expect(Q.startFigures({ mainPid: 500, launchedAt: 900, trace, shown: null }).shownMs).toBeNull()
+  })
+
+  it("gives no time, only a bound, when the first poll already found the window shown (main's inspector answered only after it)", () => {
+    const trace = Q.parseStartTrace(TRACE)
+    const late = { firstVisible: { now: 3450, up: 2400 }, lastHidden: null }
+    expect(Q.startFigures({ mainPid: 500, launchedAt: 900, trace, shown: late })).toMatchObject({ shownMs: null, shownByMs: 2450, source: 'trace', resolutionMs: null })
+    expect(Q.startFigures({ mainPid: 500, launchedAt: 900, trace: { header: null, starts: [] }, shown: late })).toMatchObject({ shownMs: null, shownByMs: 2400, source: 'uptime' })
+    // The bound is left out of the median and counted, so a late first poll never reads as a slow start.
+    const s = Q.startSummary([{ shownMs: 2000, shownByMs: 2000 }, { shownMs: null, shownByMs: 9000 }, { shownMs: 2400, shownByMs: 2400 }, { shownMs: null, shownByMs: null }])
+    expect([s.starts, s.shownMsMedian, s.shownUnmeasured]).toEqual([4, 2200, 1])
+  })
+
+  it('takes the median over the starts', () => {
+    const s = Q.startSummary([{ shownMs: 3000, regSpawns: 6, children: 7 }, { shownMs: 2000, regSpawns: 6, children: 7 }, null, { shownMs: 2600, regSpawns: 8, children: 9 }, { shownMs: 2400, regSpawns: 6, children: 7 }])
+    expect([s.starts, s.shownMsMedian, s.shownUnmeasured, s.regSpawnsMedian, s.childrenMedian]).toEqual([4, 2500, 0, 6, 7])
+    expect(Q.median([])).toBeNull()
+    expect(Q.median([5, Number.NaN, 1, 3])).toBe(3)
+  })
+})
+
+describe("a window's figures, and the before and after builds side by side", () => {
+  const page = (t: number, pushes: number, chunks: number, calls: number, commits: number) => ({
+    t,
+    probes: { t, bridge: bridgeAt([pushes, pushes * 40960], { s1: pushes }, { s1: [calls, calls * 100] }), react: { commits, fibers: commits * 40, mounts: 0, errors: 0 } },
+    page: { pty: [{ sessionId: 's1', chunksFromPty: chunks, bytesFromPty: chunks * 100 }] },
+  })
+  const window = {
+    renderer: { start: page(0, 0, 0, 0, 0), end: page(60_000, 60, 1800, 1800, 600) },
+    mainStart: { t: 0, probe: { installedAt: 3, claudeJson: { reads: 0, bytes: 0, ms: 0 } } },
+    mainEnd: { t: 60_000, probe: { installedAt: 3, claudeJson: { reads: 6, bytes: 6 * 2048, ms: 30 } } },
+    frames: { drawn: 41, begun: 50, committed: 45 },
+  }
+
+  it('puts every probe of one window into one flat set of named figures', () => {
+    const f = Q.windowFigures(window, {
+      cpu: { app: 30, main: 6, renderer: 20, gpu: 4 },
+      perf: { scriptBusyPct: 1.5, taskBusyPct: 3, recalcStylesPerSec: 12, layoutsPerSec: 4, heapMb: 80 },
+      profile: { mainBusyPct: 1.2, mainJsMsPerSec: 12, byServiceMsPerSec: { identity: 0.8, 'pty-output': 2 }, functionsMsPerSec: { pushDiagnostics: 0.5, readEmailFromFile: 0.7, recheckSessionIdentityAsync: 0.6 } },
+      rendererPrivateMb: 400,
+    })
+    expect(f).toMatchObject({
+      servicesPushesPerMin: 60, servicesKbPerPush: 40, statusPerSec: 1, mainChunksPerSessionPerSec: 30, dataCallsPerSessionPerSec: 30, callsPerChunk: 1,
+      reactCommitsPerSec: 10, reactFibersPerSec: 400, reactFibersPerCommit: 40, reactWalkErrors: 0, scriptMsPerSec: 15, taskMsPerSec: 30, recalcStylesPerSec: 12,
+      appCpu: 30, mainCpu: 6, rendererCpu: 20, gpuCpu: 4, mainJsMsPerSec: 12, identityMsPerSec: 0.8, identityRecheckMsPerSec: 0.6, outputPathMsPerSec: 2,
+      servicesPublishMsPerSec: 0.5, identityParseMsPerSec: 0.7, identityReadsPerMin: 6, identityMsPerRead: 5, identityKbPerRead: 2, framesIn5s: 41, rendererPrivateMb: 400,
+    })
+    expect(f.mainCpuOutsideJs).toBeCloseTo(4.8, 9)
+    // Every figure has a row in the tables, and no row names a figure that is not there.
+    expect(Object.keys(f).sort()).toEqual(Q.FIGURES.map((x: [string]) => x[0]).sort())
+  })
+
+  it('leaves a figure out where the window has no reading, rather than reading it as zero', () => {
+    const f = Q.windowFigures({ renderer: { start: { t: 0 }, end: { t: 60_000 } } }, {})
+    expect(Object.values(f).every((v) => v === null)).toBe(true)
+  })
+
+  it("reads the page's focus through every window: its start and end, its frame trace, and the focused window's hold", () => {
+    const at = (focus: boolean, motion: string | null) => ({ focus, motion, visibility: 'visible' })
+    const plain = { renderer: { start: { t: 0, page: at(false, 'unfocused') }, end: { t: 60_000, page: at(false, 'unfocused') } } }
+    expect(Q.windowPageFocus(plain)).toEqual({ start: { focus: false, motion: 'unfocused' }, end: { focus: false, motion: 'unfocused' }, framesStart: null, framesEnd: null, held: null, holdLost: null })
+    const focused = { ...plain, renderer: { start: { t: 0, page: at(true, null) }, end: { t: 60_000, page: at(true, null) } }, frames: { drawn: 290, pageAtStart: at(true, null), pageAtEnd: at(true, null) }, focusHold: { error: null, atHold: at(true, null), atRelease: at(true, null) } }
+    expect(Q.windowPageFocus(focused)).toEqual({ start: { focus: true, motion: null }, end: { focus: true, motion: null }, framesStart: { focus: true, motion: null }, framesEnd: { focus: true, motion: null }, held: true, holdLost: null })
+    expect(Q.windowPageFocus({ ...focused, focusHold: { error: 'CDP: connect timed out' } })).toMatchObject({ held: false, holdLost: 'failed' })
+    // A reading that failed is no reading.
+    expect(Q.windowPageFocus({ frames: { pageAtStart: { error: 'closed' } } }).framesStart).toBeNull()
+    expect(Q.windowPageFocus(undefined)).toEqual({ start: null, end: null, framesStart: null, framesEnd: null, held: null, holdLost: null })
+    expect([Q.focusWord({ focus: true, motion: null }), Q.focusWord({ focus: false, motion: 'hidden' }), Q.focusWord(null)]).toEqual(['yes, no mark', 'no, hidden', '-'])
+  })
+
+  it('says the hold held only when the page still read focused as it was let go: started without an error is not enough', () => {
+    const at = (focus: boolean, motion: string | null) => ({ focus, motion, visibility: 'visible' })
+    const frames = { drawn: 4, pageAtStart: at(true, null), pageAtEnd: at(false, 'unfocused') }
+    // Chromium dropped the emulation part-way: the hold started cleanly, the page read unfocused at the release.
+    const lost = { frames, focusHold: { error: null, atHold: at(true, null), atRelease: at(false, 'unfocused') } }
+    expect(Q.windowPageFocus(lost)).toMatchObject({ held: false, holdLost: 'lost' })
+    // No reading at the release (the evaluate failed, or none came back): not shown to have held.
+    expect(Q.windowPageFocus({ frames, focusHold: { error: null, atHold: at(true, null), atRelease: { error: 'CDP: connection closed' } } })).toMatchObject({ held: false, holdLost: 'not read' })
+    expect(Q.windowPageFocus({ frames, focusHold: { error: null, atHold: at(true, null), atRelease: null } })).toMatchObject({ held: false, holdLost: 'not read' })
+    expect([true, false, null].map((h) => Q.holdWord({ held: h, holdLost: h === false ? 'lost' : null }))).toEqual(['yes', 'no (lost)', '-'])
+    expect([Q.holdWord(Q.windowPageFocus(lost)), Q.holdWord({ held: false }), Q.holdWord(undefined)]).toEqual(['no (lost)', 'no (failed)', '-'])
+  })
+
+  it('pairs each figure of each window both builds measured, with the change, and lists the windows only one has', () => {
+    const before = [{ tag: 'n8-idle', figures: { servicesPushesPerMin: 60, appCpu: 10, framesIn5s: null } }, { tag: 'n25-busy', figures: { appCpu: 30 } }]
+    const after = [{ tag: 'n8-idle', figures: { servicesPushesPerMin: 1, appCpu: 9, framesIn5s: 20 } }, { tag: 'n8-busy-focused', figures: { appCpu: 5 } }]
+    const c = Q.compareRows(before, after)
+    expect(c.onlyBefore).toEqual(['n25-busy'])
+    expect(c.onlyAfter).toEqual(['n8-busy-focused'])
+    const row = (key: string) => c.rows.find((r: { key: string }) => r.key === key)
+    expect(row('servicesPushesPerMin')).toMatchObject({ tag: 'n8-idle', before: 60, after: 1, diff: -59 })
+    expect(row('servicesPushesPerMin').pct).toBeCloseTo(-98.333, 2)
+    expect(row('appCpu')).toMatchObject({ before: 10, after: 9, diff: -1, pct: -10 })
+    // Measured on one side only: shown, with no change.
+    expect(row('framesIn5s')).toMatchObject({ before: null, after: 20, diff: null, pct: null })
+    // In the table's order.
+    const order = Q.FIGURES.map((x: [string]) => x[0])
+    expect(c.rows.map((r: { key: string }) => order.indexOf(r.key))).toEqual([...c.rows.map((r: { key: string }) => order.indexOf(r.key))].sort((x: number, y: number) => x - y))
+    expect(Q.change(0, 5)).toEqual({ diff: 5, pct: null })
+  })
+})

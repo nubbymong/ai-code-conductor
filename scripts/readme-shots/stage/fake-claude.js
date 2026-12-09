@@ -66,9 +66,16 @@ const CCC_SESSION = process.env.CLAUDE_MULTI_SESSION_ID || null
 // changed), so a run can switch the mode while the app runs. With no mode in
 // the file (the README pipeline) none of this runs: the CLI is busy for good,
 // exactly as it always was.
-const HARNESS = STAGE.mode === 'idle' || STAGE.mode === 'busy'
-const readMode = HARNESS ? require(path.join(__dirname, 'fake-mode.js')).modeReader(path.join(__dirname, 'fake-stage.json'), STAGE.mode) : () => 'busy'
+// fill (the beta.33 probes): the CLI prints its fill lines once on entering
+// the mode (fake-mode.js fillLine, 10,000 unless `load` says otherwise), then
+// rests at its prompt as idle does. `load` in the same file turns the load
+// knobs on (fake-mode.js loadKnobs; read once, at the start): with none, a
+// harness CLI runs as it did before them.
+const HARNESS = STAGE.mode === 'idle' || STAGE.mode === 'busy' || STAGE.mode === 'fill'
+const M = HARNESS ? require(path.join(__dirname, 'fake-mode.js')) : null
+const readMode = HARNESS ? M.modeReader(path.join(__dirname, 'fake-stage.json'), STAGE.mode) : () => 'busy'
 let mode = HARNESS ? STAGE.mode : 'busy'
+const LOAD = HARNESS && STAGE.load ? M.loadKnobs(STAGE.load) : null
 
 // ── terminal geometry + palette ────────────────────────────────────────────
 const cols = Math.max(60, Math.min(process.stdout.columns || 120, 160))
@@ -185,30 +192,82 @@ function doneLine(dur) {
 // prompt box and the hint. Redrawn in place every tick.
 const GLYPHS = ['✻', '✢', '✳', '✶', '✽', '✻']
 let spinnerDrawn = false
-function spinnerBlock(word, tick, seconds, tokens, working = true) {
+function workingLine(word, tick, seconds, tokens) {
   const g = GLYPHS[tick % GLYPHS.length]
   const tok = tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}k` : String(tokens)
+  return `${ORANGE}${g}${RESET} ${TEXT}${word}…${RESET} ${DIM}(${seconds}s · ↑ ${tok} tokens · esc to interrupt)${RESET}`
+}
+function blockLines(word, tick, seconds, tokens, working) {
   const rule = `${DIM}${'─'.repeat(WRAP)}${RESET}`
-  const lines = [
-    working ? `${ORANGE}${g}${RESET} ${TEXT}${word}…${RESET} ${DIM}(${seconds}s · ↑ ${tok} tokens · esc to interrupt)${RESET}` : '',
+  return [
+    working ? workingLine(word, tick, seconds, tokens) : '',
     '',
     rule,
     `${TEXT}>${RESET} `,
     rule,
     `  ${YELLOW}⏵⏵ accept edits on${RESET} ${DIM}(shift+tab to cycle)${RESET}`,
   ]
+}
+const BLOCK_ROWS = 6
+function spinnerBlock(word, tick, seconds, tokens, working = true) {
+  const lines = blockLines(word, tick, seconds, tokens, working)
   if (spinnerDrawn) out(`${ESC}${lines.length}A${ESC}J`)
   out(lines.join('\n') + '\n')
   spinnerDrawn = true
 }
 
+// The load knobs' output (fake-mode.js chunkKind): each busy chunk is ONE
+// write, as a CLI's frame reaches its terminal in one piece. A spinner chunk
+// rewrites the working line in place; a text or tool chunk clears the bottom
+// block, prints the reply line or the tool call above it and draws the block
+// again under it (Claude Code's screen keeps its prompt at the bottom).
+const REPLY = ['Reading the next file to see how the change fits its callers.', 'Checking the tests that cover this path before touching it.', 'The helper already handles the empty case, so the guard can go.', 'Running the focused suite again to confirm the fix holds.']
+function busyChunkText(i, kind, word, tick, seconds, tokens) {
+  if (kind === 'spinner') return `${ESC}${BLOCK_ROWS}A\r${ESC}2K${workingLine(word, tick, seconds, tokens)}${ESC}${BLOCK_ROWS}B\r`
+  let above
+  if (kind === 'tool') {
+    const n = String(i).padStart(5, '0')
+    const rows = []
+    for (let k = 1; k <= 12; k++) rows.push(`     ${DIM}${String(k * 10).padStart(4)}  const step${k} = await runStep(${k}, context) // module ${n}${RESET}`)
+    above = `${GREEN}●${RESET} ${TEXT}Read(src/perf/module-${n}.ts)${RESET}\n  ${DIM}⎿  Read 120 lines${RESET}\n${rows.join('\n')}\n\n`
+  } else {
+    above = `${TEXT}●${RESET} ${TEXT}${REPLY[Math.floor(i / 3) % REPLY.length]} (${i})${RESET}\n`
+  }
+  return `${ESC}${BLOCK_ROWS}A${ESC}J${above}${blockLines(word, tick, seconds, tokens, true).join('\n')}\n`
+}
+
+// fill: the fill lines, LINES_PER_WRITE to a write, in place of the bottom
+// block (drawn again, resting, after them).
+const LINES_PER_WRITE = 500
+function fillScreen(lines) {
+  if (spinnerDrawn) { out(`${ESC}${BLOCK_ROWS}A${ESC}J`); spinnerDrawn = false }
+  for (let i = 1; i <= lines; i += LINES_PER_WRITE) {
+    let s = ''
+    for (let k = i; k <= Math.min(lines, i + LINES_PER_WRITE - 1); k++) s += M.fillLine(k) + '\n'
+    out(s)
+  }
+}
+
 // ── status file ────────────────────────────────────────────────────────────
 const t0 = Date.now()
+// With the status knob on, the figures move on every write, as Claude Code's
+// own do (its duration is in ms): the duration from the exact time, the
+// output tokens never the same twice running.
+const FINE_STATUS = !!(LOAD && LOAD.statusPerSec > 0)
+let lastOutputTokens = -1
+let lastDurationMs = -1
 function writeStatus() {
   if (!CCC_SESSION || !session.status || !STATUS_DIR) return
   try {
-    const seconds = Math.round((Date.now() - t0) / 1000)
+    const elapsedMs = Date.now() - t0
+    const seconds = FINE_STATUS ? elapsedMs / 1000 : Math.round(elapsedMs / 1000)
     const data = C.statusFor(session, Date.now(), HOME, { seconds, ctxPlus: Math.floor(seconds / 45) })
+    if (FINE_STATUS) {
+      data.totalDurationMs = Math.max(lastDurationMs + 1, Math.round(data.totalDurationMs))
+      data.outputTokens = Math.max(lastOutputTokens + 1, data.outputTokens)
+      lastDurationMs = data.totalDurationMs
+      lastOutputTokens = data.outputTokens
+    }
     data.sessionId = CCC_SESSION
     // A copy's own conversation, not the one it was made from.
     if (isCopy && typeof data.transcriptPath === 'string') data.transcriptPath = data.transcriptPath.split(session.resumeUuid).join(resumeUuid)
@@ -231,8 +290,21 @@ function writeStatus() {
     let statusAt = Date.now()
     setInterval(() => {
       mode = readMode()
-      if (Date.now() - statusAt >= (mode === 'idle' ? 30000 : 2000) - 100) { statusAt = Date.now(); writeStatus() }
+      // Busy with the status knob on: its own timer writes it.
+      if (FINE_STATUS && mode === 'busy') return
+      if (Date.now() - statusAt >= (mode === 'busy' ? 2000 : 30000) - 100) { statusAt = Date.now(); writeStatus() }
     }, 2000)
+    if (FINE_STATUS) setInterval(() => { if (mode === 'busy') writeStatus() }, Math.round(1000 / LOAD.statusPerSec))
+    if (LOAD && LOAD.profileJsonBytes > 0 && LOAD.profileJsonEverySec > 0) {
+      // The profile home this CLI runs in (the app sets it as USERPROFILE and
+      // HOME): an absolute one only, inside the staging root only (the rewriter).
+      // Every CLI on the profile shares the file; the rewriter writes it once a
+      // period between them.
+      const home = process.env.USERPROFILE || process.env.HOME || ''
+      const everyMs = Math.round(LOAD.profileJsonEverySec * 1000)
+      const rewrite = M.profileJsonRewriter({ file: home && path.isAbsolute(home) ? path.join(home, '.claude.json') : '', root: LOAD.root, bytes: LOAD.profileJsonBytes, everyMs, fsx: fs })
+      setInterval(() => { if (mode === 'busy') rewrite() }, everyMs)
+    }
   }
 
   header()
@@ -246,17 +318,42 @@ function writeStatus() {
   }
   let tick = 0
   let tokens = 640
-  let working = mode !== 'idle'
+  let working = mode === 'busy' || !HARNESS
   // A harness CLI draws its bottom block at once, so an idle one shows its
   // prompt without waiting for a tick; the README pipeline's first frame comes
   // with the first tick, as it always did.
   if (HARNESS) spinnerBlock(spinnerWord, tick, 4, tokens, working)
+  // Idle and fill rest at the prompt: the working line goes once, then nothing
+  // is drawn. Fill prints its lines first, once each time the mode begins.
+  let filled = false
+  const rest = () => {
+    if (mode === 'fill' && !filled) { filled = true; fillScreen(LOAD ? LOAD.fillLines : M.FILL_LINES); working = true }
+    if (working) { working = false; spinnerBlock(spinnerWord, tick, 4, tokens, false) }
+  }
+  if (LOAD && LOAD.chunksPerSec > 0) {
+    // The chunk knob: chunksPerSec chunks a second, one write each, counted
+    // from when busy began (fake-mode.js chunksDue), on a timer at half the
+    // period so the writes stay spread out.
+    let busySince = null
+    let emitted = 0
+    let index = 0
+    setInterval(() => {
+      if (mode !== 'busy') { busySince = null; if (mode !== 'fill') filled = false; rest(); return }
+      filled = false
+      if (busySince === null) { busySince = Date.now(); emitted = 0 }
+      const due = M.chunksDue(Date.now() - busySince, LOAD.chunksPerSec, emitted)
+      for (let k = 0; k < due; k++, emitted++, index++) {
+        working = true
+        tick++
+        tokens += 7 + (tick % 5)
+        out(busyChunkText(index, M.chunkKind(index), spinnerWord, tick, Math.floor((Date.now() - busySince) / 1000) + 4, tokens))
+      }
+    }, Math.max(5, Math.floor(1000 / LOAD.chunksPerSec / 2)))
+    return
+  }
   setInterval(() => {
-    if (mode === 'idle') {
-      // Resting at the prompt: the working line goes once, then nothing is drawn.
-      if (working) { working = false; spinnerBlock(spinnerWord, tick, 4, tokens, false) }
-      return
-    }
+    if (mode !== 'busy' && HARNESS) { if (mode !== 'fill') filled = false; rest(); return }
+    filled = false
     working = true
     tick++
     tokens += 7 + (tick % 5)

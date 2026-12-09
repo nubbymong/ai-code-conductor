@@ -54,9 +54,14 @@
       "within": ["^(?:SessionHelperManager|HolderConnection|HelperPty|FrameReader|initSessionHelper|sessionHelperServiceState)(?:\\$\\d+)?$"]
     },
     {
+      "id": "identity",
+      "label": "Account identity (the 5 s poll's stat of each session's .claude.json, and every read and parse of a .claude.json, the poll's and any other caller's: the Accounts page, usage, start-up)",
+      "within": ["^(?:recheckAllAsync|recheckAllAsyncInner|recheckSessionIdentityAsync|recheckSessionIdentity|recheckAll|followCredentialRotation|credentialRotationStamp|readEmailFromFile|readProfileAccountEmail|readCanonicalIdentityEmail|getDefaultAccountEmail)(?:\\$\\d+)?$"]
+    },
+    {
       "id": "accounts",
-      "label": "Accounts (identity checks, usage)",
-      "within": ["^(?:AccountsService|AccountRegistryStore|recheckAllAsync|recheckAllAsyncInner|recheckSessionIdentityAsync|recheckSessionIdentity|recheckAll|followCredentialRotation|credentialRotationStamp|startWatchingAccountIdentity|RateLimitShield)(?:\\$\\d+)?$"]
+      "label": "Accounts (usage, the registry, the rest of the identity checks)",
+      "within": ["^(?:AccountsService|AccountRegistryStore|startWatchingAccountIdentity|RateLimitShield)(?:\\$\\d+)?$"]
     },
     {
       "id": "github",

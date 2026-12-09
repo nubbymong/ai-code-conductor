@@ -313,6 +313,44 @@ describe('main-process attribution with the committed service map', () => {
     for (const id of ['hooks', 'logging', 'tokenomics', 'watchdog', 'mcp', 'session-helper']) expect(ids).toContain(id)
   })
 
+  it("puts account identity (the poll's recheck, and every read and parse of a .claude.json, whoever calls it) on its own row, apart from the rest of Accounts", () => {
+    const src = [
+      '"use strict";',                                          // 0
+      'function readEmailFromFile$1(filePath) {',               // 1: the bundle's rename of a shared name
+      '  const raw = fs.readFileSync(filePath, "utf8");',       // 2
+      '  return JSON.parse(raw);',                              // 3
+      '}',                                                      // 4
+      'function recheckAll() {',                                // 5
+      '  for (const s of sessions) recheckSessionIdentity(s);', // 6
+      '}',                                                      // 7
+      'function startWatchingAccountIdentity(id) {',            // 8
+      '  timers.set(id, setInterval(recheckAll, 5000));',       // 9
+      '}',                                                      // 10
+    ].join('\n')
+    const url = URL.replace('index.js', 'chunks/accounts-X1.js')
+    const g = (name: string, line: number) => f(name, line, url)
+    const p = {
+      nodes: [
+        // The read is not under the recheck here (another caller, as the Accounts page's): it counts
+        // by its own (renamed) function alone.
+        { id: 1, callFrame: g('(root)', 0), children: [2, 3, 6] },
+        { id: 2, callFrame: g('recheckAll', 5), children: [] },
+        { id: 3, callFrame: g('readEmailFromFile$1', 1), children: [4, 5] },
+        { id: 4, callFrame: f('readFileSync', 400, 'node:fs'), children: [] },
+        { id: 5, callFrame: f('parse', -1, ''), children: [] },
+        { id: 6, callFrame: g('startWatchingAccountIdentity', 8), children: [] },
+      ],
+      samples: [4, 5, 5, 2, 6, 6, 1],
+      timeDeltas: [0, 1000, 1000, 1000, 1000, 1000, 1000],
+    }
+    const r = A.attributeProfile(p, SERVICE_MAP, { topOf: A.topLevelNamer({ 'chunks/accounts-X1.js': src }) })
+    // The read (node:fs) and the parse (native) by their caller readEmailFromFile$1; the recheck by its own frame.
+    expect(r.byService.identity).toBeCloseTo(4, 6)
+    expect(r.byService.accounts).toBeCloseTo(2, 6)
+    const ids = (SERVICE_MAP.services as Array<{ id: string }>).map((s) => s.id)
+    expect(ids.indexOf('identity')).toBeLessThan(ids.indexOf('accounts'))
+  })
+
   it('attributes nothing to a service when the bundle source is missing (names alone)', () => {
     const r = A.attributeProfile(profile, SERVICE_MAP, {})
     expect(r.byService.statusline).toBeUndefined()

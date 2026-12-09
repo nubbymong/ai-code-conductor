@@ -360,8 +360,8 @@ function attributeProfile(profile, serviceMap, { topOf, top = 15 } = {}) {
 /**
  * Self and inclusive time of named functions in a V8 CPU profile, in ms (B2
  * and B3 judge `RateLimitBar` self time and `handleSelectionChanged`
- * inclusive time). A name matches a frame's own function name exactly. A
- * sample adds to a name's inclusive time once, however often the name is on
+ * inclusive time). A name matches a frame's own function name exactly, or with
+ * the bundle's `$N` rename suffix (readEmailFromFile$1). A sample adds to a name's inclusive time once, however often the name is on
  * its stack (recursion), and to its self time when it is the sampled frame.
  */
 function functionTimes(profile, names) {
@@ -370,7 +370,9 @@ function functionTimes(profile, names) {
   for (const n of nodes.values()) for (const c of n.children || []) parent.set(c, n.id)
   const wanted = [...new Set((names || []).map(String).filter(Boolean))]
   const byName = Object.fromEntries(wanted.map((n) => [n, { selfMs: 0, inclusiveMs: 0 }]))
-  const nameOf = (id) => { const n = nodes.get(id); return (n && n.callFrame && n.callFrame.functionName) || '' }
+  // The bundle renames a function whose name another module also uses (readEmailFromFile$1): the
+  // suffix is dropped, so a wanted name counts under either.
+  const nameOf = (id) => { const n = nodes.get(id); return ((n && n.callFrame && n.callFrame.functionName) || '').replace(/\$\d+$/, '') }
   // The wanted names on the stack from a node up to the root, memoized per node.
   const onStack = new Map()
   const stackNames = (id) => {
