@@ -2,8 +2,9 @@
 //
 // 2.1.3-beta.31, planning #533 (plan 3.3, L5.1, L5.2, L5.4): a Switch Account
 // of a Claude Code tab that is on a conversation asks first, before anything
-// is killed: carry the conversation, or start a new one. Cancel (focused)
-// changes nothing. "Start a new conversation" restarts with the spawn's
+// is killed: carry the conversation, or start a new one. Cancel changes
+// nothing. 2.1.3-beta.33 (plan D48, planning #550, the approved mockup v3):
+// the question is its title and three actions, Carry conversation focused. "Start a new conversation" restarts with the spawn's
 // `freshConversation` mark (takeFreshConversation: main then resumes none,
 // tests/unit/main/fresh-conversation.test.ts) and no resume picker; "Carry
 // this conversation" restarts as a switch always has. And the tab's notes:
@@ -95,20 +96,46 @@ afterEach(() => {
 })
 
 describe('L5.1: the question before anything is killed', () => {
-  it('a tab on a conversation asks; Cancel has the focus, and nothing is killed or moved yet', async () => {
+  // 2.1.3-beta.33 (plan D48; planning #550, the approved mockup v3): the
+  // question is its title and three actions, Carry conversation focused.
+  it('a tab on a conversation asks; its title and three actions only, Carry conversation focused, and nothing is killed or moved yet', async () => {
     await mount(tab())
     await switchTo('p2')
     expect(getResumeTarget).toHaveBeenCalledWith('sess-1')
-    expect(byTest('switch-choice-dialog')).not.toBeNull()
-    expect(byTest('switch-choice-dialog')!.textContent).toContain('Switch to Home')
-    // Review NIT: it claims no owner for the conversation (an earlier "don't ask again" may have made it another's).
-    expect(byTest('switch-choice-dialog')!.textContent).toContain('This tab is on Work, with a conversation open.')
-    expect(byTest('switch-choice-dialog')!.textContent).not.toContain('started on Work')
-    expect(byTest('switch-choice-new')!.textContent).toContain('This one is not carried over.')
-    expect(byTest('switch-choice-carry')!.textContent).toContain('Copying shares its history, including the files Claude read, with that account.')
-    expect(document.activeElement).toBe(byTest('switch-choice-cancel'))
+    const dlg = byTest('switch-choice-dialog')
+    expect(dlg).not.toBeNull()
+    expect(dlg!.getAttribute('role')).toBe('alertdialog')
+    expect(byTest('switch-choice-title')!.textContent).toBe('Switch to Home?')
+    // Review NIT (L5.1): it claims no owner for the conversation; D48: no sentence at all.
+    expect(dlg!.textContent).not.toContain('Work')
+    expect(dlg!.querySelector('p')).toBeNull()
+    expect([...dlg!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Cancel', 'New conversation', 'Carry conversation'])
+    expect(document.activeElement).toBe(byTest('switch-choice-carry'))
     expect(killSessionPtyMock).not.toHaveBeenCalled()
     expect(live()?.profileId).toBe('p1')
+  })
+
+  it('the title carries the dot of the account in its colour; a name no single profile has gets none', async () => {
+    await mount(tab())
+    await switchTo('p2')
+    expect(byTest('switch-choice-dot')).not.toBeNull()
+    await click('switch-choice-cancel')
+    await switchTo(undefined)
+    expect(byTest('switch-choice-title')!.textContent).toBe('Switch to the default account?')
+    expect(byTest('switch-choice-dot')).toBeNull()
+  })
+
+  it('Left and Right step through the three actions', async () => {
+    await mount(tab())
+    await switchTo('p2')
+    const key = async (k: string) => { await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })) }) }
+    await key('ArrowRight')
+    expect(document.activeElement).toBe(byTest('switch-choice-cancel'))
+    await key('ArrowRight')
+    expect(document.activeElement).toBe(byTest('switch-choice-new'))
+    await key('ArrowLeft')
+    await key('ArrowLeft')
+    expect(document.activeElement).toBe(byTest('switch-choice-carry'))
   })
 
   it('Cancel changes nothing, and no choice is remembered: the next switch asks again', async () => {
