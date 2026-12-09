@@ -4,7 +4,7 @@
  * (v6 approved on canvas 6c79d992240ffd63898464e0, R6, with note a7; Services
  * v3 a3 and Accounts+Machines v3 a3). The owner asked for a review of the
  * real UX after the build ("ensure fable does a review of the real UX
- * after"); these four shots are what that review starts from, each beside
+ * after"); these shots are what that review starts from, each beside
  * its v7 frame:
  *
  * - sidebar-cards.png, v7's window frame (data-frame "p1"): the sidebar with
@@ -24,6 +24,16 @@
  * - quick-start.png, v7's "Quick Start" frame (data-frame "q"): its 10px
  *   label (v7 R2b, the owner's "add quick header back in but smaller"), a
  *   running pin with its count, a ready one and a terminal.
+ * - sidebar-reattaching.png, tab-headers-reattaching.png and
+ *   header-reattaching.png (2.1.3-beta.33, lane V1, from the Fable review of
+ *   the released beta.32, finding 2): the approved "Notices and dialogs"
+ *   mockup v1's re-attaching state (its v7-nd-show-re-attach). Two quiet
+ *   tabs, the shown one among them, are told their helper is updating, as
+ *   main tells them (remote:helperUpdate): each tab's lamp is a ring, the
+ *   open tab's light low, the header's lamp a ring, each card's pill the
+ *   grey dots. Their stand-ins' first output is the attach: every lamp is
+ *   solid again, which is read, not shot. Shot in the tab headers' test,
+ *   after its own shot.
  *
  * Four Claude Code tabs are restored from a seeded session list, each on a
  * stand-in for the CLI first on the app's PATH (as window-motion.spec.ts
@@ -318,7 +328,7 @@ test.describe('The sidebar refresh, beside mockup v7 (planning #567)', () => {
     await expect.poll(() => aside().evaluate((el) => (el as HTMLElement).style.width), { timeout: 10_000 }).toBe('256px')
   })
 
-  test('the tab headers: the open tab lit, the needs-you mark, the others low (v7 frames tw and tn)', async () => {
+  test('the tab headers: the open tab lit, the needs-you mark, the others low (v7 frames tw and tn); then two re-attaching, and attached', async () => {
     const strip = page().locator('.tab-strip')
     await expect(strip.getByTestId('session-tab')).toHaveCount(TABS.length)
     await expect(strip.locator('.session-tab-shell[data-open="true"]')).toHaveCount(1)
@@ -330,6 +340,63 @@ test.describe('The sidebar refresh, beside mockup v7 (planning #567)', () => {
     })))
     record('tabs', tabs)
     await strip.screenshot({ path: path.join(OUT, 'tab-headers.png'), animations: 'disabled' })
+
+    // 2.1.3-beta.33 (lane V1, finding 2; the notices mockup v1's
+    // re-attaching), in this test's slot (the job's time budget counts the
+    // spec's tests, snap-e2e-job.test.ts): two quiet tabs, the shown one
+    // among them, told their helper is updating; then attached. It leaves
+    // an Updating note on those two tabs, out of every later shot.
+    const shell = (id: string) => strip.locator(`.session-tab-shell[data-tab-key="${id}"]`)
+    const lamp = page().getByTestId('session-header-lamp')
+    await card(SHOWN).click()
+    await expect(card(SHOWN)).toHaveAttribute('aria-current', 'true')
+    for (const id of [SHOWN, LONG]) await send('remote:helperUpdate', { sessionId: id, state: 'updating' })
+    for (const id of [SHOWN, LONG]) {
+      await expect(shell(id)).toHaveAttribute('data-link', 'attaching', { timeout: 15_000 })
+      await expect(card(id)).toHaveAttribute('data-link', 'attaching')
+      await expect(card(id).getByTestId('card-link-dots')).toHaveCount(1)
+      await expect(card(id).getByTestId('card-state-pill')).toHaveAttribute('data-state', 'attaching')
+    }
+    await expect(lamp).toHaveAttribute('data-link', 'attaching')
+    await expect(lamp).toHaveAttribute('aria-label', 're-attaching')
+    // The others are as they were.
+    for (const t of TABS.slice(2)) await expect(shell(t.id)).not.toHaveAttribute('data-link', /.+/)
+    await page().mouse.move(900, 400)
+    await page().waitForTimeout(800)
+    const read = await page().evaluate((ids) => ids.map((id) => {
+      const dot = document.querySelector(`.session-tab-shell[data-tab-key="${id}"] .tab-dot`) as HTMLElement | null
+      const cs = dot ? getComputedStyle(dot) : null
+      return { id, ring: cs?.getPropertyValue('--ring').trim() ?? null, fill: cs?.backgroundColor ?? null, shadow: cs?.boxShadow ?? null }
+    }), [SHOWN, LONG, ASKING])
+    const header = await lamp.evaluate((el) => ({ fill: getComputedStyle(el).backgroundColor, shadow: getComputedStyle(el).boxShadow }))
+    record('re-attaching', { tabs: read, header })
+    // A ring: no fill, an inset ring; the tab not re-attaching is solid.
+    expect(read[0].ring, JSON.stringify(read)).toBe('1')
+    expect(read[1].ring, JSON.stringify(read)).toBe('1')
+    expect(read[2].ring, JSON.stringify(read)).toBe('0')
+    expect(header.fill).toBe('rgba(0, 0, 0, 0)')
+    expect(header.shadow).toContain('inset')
+    await aside().screenshot({ path: path.join(OUT, 'sidebar-reattaching.png'), animations: 'disabled' })
+    await strip.screenshot({ path: path.join(OUT, 'tab-headers-reattaching.png'), animations: 'disabled' })
+    const box = await lamp.evaluate((el) => {
+      const r = (el.closest('div[data-link]:not([data-testid])') ?? el).getBoundingClientRect()
+      return { x: r.x, y: r.y, width: r.width, height: r.height }
+    })
+    await page().screenshot({ path: path.join(OUT, 'header-reattaching.png'), clip: { x: box.x, y: box.y, width: Math.max(1, Math.min(box.width, 1280)), height: Math.max(1, box.height) }, animations: 'disabled' })
+    // Attached: each stand-in's first output; the lamps fill again.
+    for (const id of [SHOWN, LONG]) await ptyWrite(id, 'g')
+    for (const id of [SHOWN, LONG]) {
+      await expect(shell(id)).not.toHaveAttribute('data-link', /.+/, { timeout: 15_000 })
+      await expect(card(id)).not.toHaveAttribute('data-link', /.+/)
+      await expect(card(id).getByTestId('card-link-dots')).toHaveCount(0, { timeout: 5_000 })
+    }
+    await expect(lamp).not.toHaveAttribute('data-link', /.+/)
+    for (const id of [SHOWN, LONG]) await ptyWrite(id, 'q')
+    await page().waitForTimeout(600)
+    record('attached', await page().evaluate((ids) => ids.map((id) => {
+      const dot = document.querySelector(`.session-tab-shell[data-tab-key="${id}"] .tab-dot`) as HTMLElement | null
+      return { id, ring: dot ? getComputedStyle(dot).getPropertyValue('--ring').trim() : null }
+    }), [SHOWN, LONG]))
   })
 
   test('Quick Start: its label at 10px, a running pin with its count, a ready one and a terminal (v7 frame q)', async () => {

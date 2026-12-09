@@ -15,6 +15,7 @@ import { claudeTabArgMarks, extraArgsMark, type ExtraArgsMarks } from '../../../
 import { isClaudeCodeTab } from '../../hooks/useSwitchAccount'
 import { useHostAccountsStore } from '../../stores/hostAccountsStore'
 import { machineLabel, sessionMachine } from '../../utils/hostAccounts'
+import { useTabLinkStore } from '../../stores/tabLinkStore'
 
 interface SessionRowProps {
   session: Session
@@ -143,6 +144,12 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
   const working = isAgentSession && outputMoving && !asleep && !(needsAttention || session.needsAttention === true)
   const state = cardStateOf(session, { needsAttention, working, asleep })
   const conn = cardConnOf(session)
+  // 2.1.3-beta.33 (lane V1; the approved "Notices and dialogs" mockup v1, its
+  // re-attaching): while its session is not there yet (stores/tabLinkStore.ts)
+  // the pill is the grey dots and the card asks nothing (its needs-you waits
+  // for the session); a link that is off is the disconnected alert.
+  const link = useTabLinkStore((s) => s.links[session.id])
+  const linking = link === 'attaching' || link === 'restarting'
   const sleptFor = useSinceLabel(state === 'sleeping' ? silentSince : null)
   const retryIn = useWatchdogLeft(state === 'retry' ? session.watchdog : undefined)
   const stateTime = state === 'sleeping' ? sleptFor : state === 'retry' ? retryIn : undefined
@@ -235,8 +242,8 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
     )
   }
 
-  const attention = state === 'waiting'
-  const alert = CARD_ALERTS.has(state)
+  const attention = state === 'waiting' && !linking
+  const alert = CARD_ALERTS.has(state) || link === 'off'
 
   return (
     <button
@@ -257,6 +264,7 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
       style={{ ['--sc' as string]: rgbChannels(identity) } as React.CSSProperties}
       data-kind={harness}
       data-state={state}
+      data-link={link}
       data-attention={attention ? 'true' : undefined}
       data-alert={alert ? 'true' : undefined}
       data-asleep={state === 'sleeping' ? 'true' : undefined}
@@ -282,7 +290,7 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
                 its note that a start left the saved arguments out, here too. */}
             <ExtraArgsRowMark marks={argMarks} />
           </span>
-          <CardStatePill conn={conn} state={state} time={stateTime} container={containerNameOf(session.sshConfig)} agent={harnessName(harness)} />
+          <CardStatePill conn={conn} state={state} time={stateTime} container={containerNameOf(session.sshConfig)} agent={harnessName(harness)} link={link} />
         </span>
 
         <span className="cd-mach meta" title={machineTitle} data-testid="card-machine">

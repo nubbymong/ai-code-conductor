@@ -38,7 +38,7 @@ const { openHostSignInTab } = await import('../../../src/renderer/utils/hostSign
 const { switchHelperTabAccount } = await import('../../../src/renderer/utils/helperSwitch')
 const { DEFAULT_HOST_SIGN_IN_WORDS } = await import('../../../src/renderer/utils/hostAccounts')
 const { default: HostSignInNotice } = await import('../../../src/renderer/components/HostSignInNotice')
-const { switchAccountItems, switchItemHint } = await import('../../../src/renderer/utils/switchAccountItems')
+const { switchAccountItems } = await import('../../../src/renderer/utils/switchAccountItems')
 
 composeRendererProviders()
 
@@ -247,10 +247,10 @@ describe('the Switch Account list of a Codex tab through the helper', () => {
     const items = switchAccountItems({ provider: 'codex', providerAccountId: WORK }, { profiles: [], aliases: undefined, snapshot: SNAPSHOT } as never, { machineName: 'Rocky', accounts: CODEX_READ })
     expect(items.map((i) => [i.value, i.active])).toEqual([[WORK, true], [SPARE, false]])
     // 2.1.3-beta.33 (#550): no account's sign-in on the machine, and so no
-    // machine's name, on a row (the strip's popup reads the hint).
+    // machine's name, on a row (the session menu and the dialog's list read
+    // item.detail and item.state).
     expect(items.some((i) => 'machine' in i)).toBe(false)
     expect(JSON.stringify(items)).not.toMatch(/Rocky|signed in on/i)
-    expect(items.map((i) => switchItemHint(i)).join(' ')).not.toMatch(/Rocky|signed in/i)
     expect(items.some((i) => i.value === 'acct-00000000000000a4')).toBe(false)
     expect(items.some((i) => i.state === 'confirm at launch')).toBe(false)
     // A tab on the machine's own sign-in has no account of this computer current.

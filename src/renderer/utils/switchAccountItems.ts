@@ -1,9 +1,9 @@
 // src/renderer/utils/switchAccountItems.ts
 //
-// P3.6 (row 22): what the Switch account lists show -- the strip's account
-// pill (SessionStatusStrip) and the sidebar's right-click Switch Account
-// (SessionContextMenu) -- for every provider, from one rule, so the two can
-// never disagree. Claude's reads exactly as it always has (its profiles:
+// P3.6 (row 22): what the Switch account lists show -- the session menu's
+// (SessionContextMenu) and the Switch Account dialog's, which the strip's
+// account pill opens too (2.1.3-beta.33, lane V1) -- for every provider, from
+// one rule, so they can never disagree. Claude's reads exactly as it always has (its profiles:
 // the current one marked, inactive ones greyed). A provider whose sessions
 // run under a registry account (Codex) lists that provider's accounts the
 // same way, archived ones left out, plus the two states its launch picker
@@ -19,8 +19,6 @@ import { accountDisplayName, selectProviderAccounts } from '../stores/providerAc
 import { launchNeedsAcknowledgement } from './launchAccount'
 import { sessionProviderAccount } from './accountChip'
 import type { HostMachineAccounts } from '../../shared/host-accounts'
-
-const MIDDOT = String.fromCharCode(0xb7)
 
 export type SwitchAccountState = 'inactive' | 'needs attention' | 'confirm at launch'
 
@@ -39,17 +37,6 @@ export interface SwitchAccountItem {
   active: boolean
   /** Listed but not offered. Never the current account. */
   disabled: boolean
-}
-
-/** One line for a row that has room for one (the strip's popup): the
- *  address, and the state after a middle dot. 2.1.3-beta.33 (#550, the
- *  approved Switch Account mockup v3; D47): no account's sign-in on a helper
- *  tab's machine, and so no machine's name, on a row: the session menu and
- *  its dialog (components/switch-account) are where that is read, and the
- *  strip's popup now reads as they do. */
-export function switchItemHint(item: Pick<SwitchAccountItem, 'detail' | 'state'>): string {
-  const parts = [item.detail, item.state].filter((p): p is string => !!p)
-  return parts.join(` ${MIDDOT} `)
 }
 
 /** The tab's machine and its accounts' last read, for a tab through the

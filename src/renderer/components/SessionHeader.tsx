@@ -20,6 +20,7 @@ import { ASK_LABEL } from '../lib/askConductor'
 import { sshAuthGiveUpMemory } from '../stores/sshAuthGiveUp'
 import { useThroughHelper } from '../hooks/useThroughHelper'
 import { REMOTE_ACCOUNT_NOT_SHOWN_LABEL, REMOTE_ACCOUNT_NOT_SHOWN_TITLE } from '../lib/remoteHelperAccountText'
+import { headerLampStyle, headerLineStyle, linkSay, useTabLinkStore } from '../stores/tabLinkStore'
 
 declare const __APP_VERSION__: string
 
@@ -782,9 +783,16 @@ export default function SessionHeader({ session }: Props) {
   // it is the app answering, not one of your projects, and its working directory
   // (the staged help workspace) is an implementation detail nobody needs to read.
   const isAsk = session.kind === 'ask'
+  // 2.1.3-beta.33 (lane V1; the approved "Notices and dialogs" mockup v1, its
+  // re-attaching): while the tab is not live (re-attaching, restarting, or its
+  // link off: stores/tabLinkStore.ts) its lamp here is a ring and the line in
+  // its colour is held back, each fading up on attach; nothing is said.
+  const link = useTabLinkStore((s) => s.links[session.id])
+  const reducedMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
   return (
     <div
       data-ux-id={isAsk ? 'ask-band' : undefined}
+      data-link={link}
       className="flex items-center gap-3 px-4 py-2 border-b shrink-0 relative"
       style={{
         background: isAsk
@@ -799,13 +807,23 @@ export default function SessionHeader({ session }: Props) {
           colour reads strong on the left and dissolves toward the right. */}
       <div
         className="absolute top-0 left-0 right-0 h-[2px] pointer-events-none"
-        style={{ background: `linear-gradient(to right, ${identity} 0%, ${identity}80 15%, transparent 55%)` }}
+        style={{ background: `linear-gradient(to right, ${identity} 0%, ${identity}80 15%, transparent 55%)`, ...headerLineStyle(link, reducedMotion) }}
         aria-hidden
+        data-testid="session-header-line"
       />
       {isAsk ? <AskHeaderLead session={session} /> : (
         <>
-          {/* Color dot: at-a-glance session identifier */}
-          <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: identity }} />
+          {/* Color dot: at-a-glance session identifier. Its lamp: a ring
+              while the tab is not live, solid again on attach. */}
+          <div
+            className="w-2.5 h-2.5 rounded-full shrink-0"
+            style={headerLampStyle(link, identity, reducedMotion)}
+            role={link ? 'img' : undefined}
+            aria-label={link ? linkSay(link) : undefined}
+            title={link ? linkSay(link) : undefined}
+            data-testid="session-header-lamp"
+            data-link={link}
+          />
 
           {/* The provider's own mark before the name of a Codex session (canvas
               F7), the same mark Accounts and the session type badges draw. */}

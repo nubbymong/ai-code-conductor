@@ -11,13 +11,12 @@ import { formatTokens, formatDuration } from '../utils/terminalFormatting'
 import { canSwitchAccountForSession } from '../utils/sessionLaunch'
 import { useCodexReviewUsage } from '../hooks/useCodexReviewUsage'
 import { useRestartSession } from '../hooks/useRestartSession'
-import { useSwitchAccount } from '../hooks/useSwitchAccount'
 import { useHelperTabHost } from '../hooks/useHelperTabHost'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { useRegionTypography } from '../hooks/useTypography'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { resolveAccountNameByEmail, middleTruncateEmail } from '../../shared/account-chip-color'
-import { switchItemHint } from '../utils/switchAccountItems'
+import { useSwitchDialogStore } from './switch-account/SwitchAccountDialog'
 import { sessionProviderAccount } from '../utils/accountChip'
 import { useProviderAccountChip, useEmailChipColourKey, useSwitchAccountItems } from '../hooks/useAccountChip'
 import { resolveIdentityColor } from '../../shared/identity-colors'
@@ -34,6 +33,8 @@ import { resolvePickedModelId } from '../../shared/model-registry'
 import { useRegistryStore } from '../stores/registryStore'
 import AiUsageChip from './github/AiUsageChip'
 import { RemoteRestartControl } from './RemoteRestartControl'
+import { RESTART_RAISED_STYLE, RestartWord, isRestarting, useIsRestarting } from './RestartWord'
+import { markRestarting } from '../stores/tabLinkStore'
 import { typeIntoCodexComposer, codexOnAnotherMachine, typeCodexCommandOnMachine, codexPlanModeShown, type CodexTyping } from '../lib/codexComposer'
 import { codexModelOptions, codexEffortSupported } from '../codex-models'
 import { sessionViewKey } from '../utils/tabViewKeys'
@@ -325,7 +326,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   const codexReviewEligible = codexReviewOn && session?.provider === 'claude' && !session?.shellOnly && session?.sessionType !== 'ssh'
   const codexReview = useCodexReviewUsage(codexReviewEligible ? sessionId : null)
   const { restart } = useRestartSession(session, false)
-  const switchAccount = useSwitchAccount(session)
+  const restarting = useIsRestarting(sessionId)
   const theme = useResolvedTheme()
   // Account identity resolved by LIVE email so a mid-session /login instantly
   // reflects the new account name/colour without a respawn. Selector form
@@ -354,7 +355,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   // an orphaned separator with no chip after it.
   const aiMeterEnabled = useSettingsStore((s) => s.settings.githubAiUsageEnabled)
 
-  const [openPicker, setOpenPicker] = useState<'model' | 'account' | null>(null)
+  const [openPicker, setOpenPicker] = useState<'model' | null>(null)
   const [lastEffort, setLastEffort] = useState<string | null>(null)
   // An unset provider is Claude Code's, here and in the 5-hour window's title.
   const providerId = session?.provider ?? 'claude'
@@ -466,11 +467,17 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
     }
     setOpenPicker(null)
   }
-  // Account chooser select: value is always a real profile id.
-  // switchAccount no-ops when it equals the session's current account.
-  const onSwitchAccount = (_si: number, v: string) => {
-    switchAccount(sessionId, v || undefined)
-    setOpenPicker(null)
+  // 2.1.3-beta.33 (lane V1; the approved "Notices and dialogs" mockup v1, its
+  // Restart): a Restart that went restarts the tab's CLI, and its button
+  // reads Restarting until the new start's first output (RestartWord;
+  // stores/tabLinkStore.ts). One that was refused changes nothing. While it
+  // restarts the button is raised and takes no press (lane V1 review, MINOR
+  // 2; the mockup's Restart: a second press would end the CLI that is
+  // starting).
+  const onRestart = () => { if (isRestarting(sessionId)) return; if (restart()) markRestarting(sessionId) }
+  const restartHover = {
+    onMouseEnter: (e: React.MouseEvent<HTMLButtonElement>) => { if (isRestarting(sessionId)) return; e.currentTarget.style.background = 'color-mix(in srgb, var(--status-danger) 14%, transparent)'; e.currentTarget.style.color = 'var(--status-danger)' },
+    onMouseLeave: (e: React.MouseEvent<HTMLButtonElement>) => { if (isRestarting(sessionId)) return; e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-muted)' },
   }
 
   if (!session) return null
@@ -489,14 +496,15 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
       >
         <div className="flex-1" aria-hidden />
         <button
-          onClick={() => restart()}
+          onClick={onRestart}
           className={CONTROL_PILL}
-          style={{ background: 'transparent', border: '1px solid transparent', color: 'var(--text-muted)' }}
-          onMouseEnter={(e) => { e.currentTarget.style.background = 'color-mix(in srgb, var(--status-danger) 14%, transparent)'; e.currentTarget.style.color = 'var(--status-danger)' }}
-          onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-muted)' }}
+          style={restarting ? RESTART_RAISED_STYLE : { background: 'transparent', border: '1px solid transparent', color: 'var(--text-muted)' }}
+          {...restartHover}
+          aria-disabled={restarting || undefined}
           title="Restart session"
+          data-testid="strip-restart"
         >
-          Restart
+          <RestartWord key={sessionId} sessionId={sessionId} />
         </button>
       </div>
     )
@@ -624,21 +632,6 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   )
   const accountTitle = providerChip ? providerChip.title : session.accountEmail
 
-  // Account chooser: every account of the session's provider (resolved name +
-  // truncated address hint). The current account is marked active; selecting
-  // it is a no-op in switchAccount. Inactive accounts (and a Codex account
-  // that needs attention) stay listed but are disabled (greyed, unselectable);
-  // the current account is never disabled, even if it was deactivated while
-  // in use. A Codex account launched only with that launch's confirmation
-  // says "confirm at launch" (utils/switchAccountItems).
-  const accountItems = switchItems.map((item) => ({
-    label: item.label,
-    value: item.value,
-    active: item.active,
-    disabled: item.disabled,
-    hint: switchItemHint(item),
-  }))
-
   return (
     <div
       className={STRIP_CLASS}
@@ -649,14 +642,20 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
           split, so it sits at the absolute left whether or not the telemetry band
           is on. One element, never doubled: the interactive switch pill when the
           account is switchable (multi-account local — a control, so not gated on
-          sl.showAccount and the ToolbarPopup keeps its upward anchor), otherwise
+          sl.showAccount), otherwise
           the read-only chip (single-account / SSH — honours sl.showAccount).
           Previously this was split between the telemetry cluster (chip) and the
-          controls cluster (pill), so the account jumped left/right by session. */}
+          controls cluster (pill), so the account jumped left/right by session.
+          2.1.3-beta.33 (lane V1, L8's open point 2; the approved Switch
+          Account menu and dialog mockup v3): the pill opens the one Switch
+          Account dialog, as the session menu's "Other accounts..." does
+          (switch-account/SwitchAccountDialog.tsx), not a list of its own. */}
       {canSwitchAccount ? (
-        <div className="relative shrink-0">
+        <div className="shrink-0">
           <button
-            onClick={() => setOpenPicker(openPicker === 'account' ? null : 'account')}
+            onClick={() => useSwitchDialogStore.getState().open(sessionId)}
+            aria-haspopup="dialog"
+            data-testid="strip-account-pill"
             className={CONTROL_PILL}
             style={{
               background: 'var(--surface-raised)',
@@ -676,13 +675,6 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
               <span className="truncate max-w-[16rem]">{accountName ?? 'Account'}</span>
             </span>
           </button>
-          {openPicker === 'account' && (
-            <ToolbarPopup
-              sections={[{ title: 'Switch account', items: accountItems }]}
-              onSelect={onSwitchAccount}
-              onClose={() => setOpenPicker(null)}
-            />
-          )}
         </div>
       ) : sl.showAccount && accountName ? (
         <span
@@ -1023,18 +1015,19 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
             <RemoteRestartControl session={session} machine={helperTab.host?.machineName ?? session.sshConfig?.host} onNote={setCommandNote} pillClass={CONTROL_PILL} />
           ) : (
           <button
-            onClick={() => restart()}
+            onClick={onRestart}
             className={CONTROL_PILL}
-            style={{
+            style={restarting ? RESTART_RAISED_STYLE : {
               background: 'transparent',
               border: '1px solid transparent',
               color: 'var(--text-muted)',
             }}
-            onMouseEnter={(e) => { e.currentTarget.style.background = 'color-mix(in srgb, var(--status-danger) 14%, transparent)'; e.currentTarget.style.color = 'var(--status-danger)' }}
-            onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-muted)' }}
+            {...restartHover}
+            aria-disabled={restarting || undefined}
             title="Restart session"
+            data-testid="strip-restart"
           >
-            Restart
+            <RestartWord key={sessionId} sessionId={sessionId} />
           </button>
           )}
         </div>

@@ -54,7 +54,7 @@ const { useSessionStore } = await import('../../../src/renderer/stores/sessionSt
 const { useProviderAccountsStore, accountDisplayName } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { useSwitchAccount } = await import('../../../src/renderer/hooks/useSwitchAccount')
-const { switchAccountItems, switchItemHint } = await import('../../../src/renderer/utils/switchAccountItems')
+const { switchAccountItems } = await import('../../../src/renderer/utils/switchAccountItems')
 const { canSwitchAccountForSession } = await import('../../../src/renderer/utils/sessionLaunch')
 const { carryNote, terminalNoteLine } = await import('../../../src/renderer/utils/launchNote')
 const { switchOrigin, noteSwitchOrigin, forgetSwitchOrigin } = await import('../../../src/renderer/utils/switchOrigin')
@@ -65,7 +65,6 @@ const { composeRendererProviders } = await import('../../../src/renderer/provide
 const { snapshot, work, personal, local, old, parked, gone } = await import('./accounts-snapshot-harness')
 const { middleTruncateEmail } = await import('../../../src/shared/account-chip-color')
 
-const MIDDOT = String.fromCharCode(0xb7)
 const codexSession = (over: Partial<Session> = {}): Session => ({
   id: 'sess-x', label: 'api', workingDirectory: 'C:/work', model: '', color: '', status: 'idle', createdAt: 1, sessionType: 'local', provider: 'codex', providerAccountId: work.id, ...over,
 }) as Session
@@ -92,8 +91,9 @@ describe('the Switch account list for a Codex session', () => {
     expect(by(parked.id)).toMatchObject({ state: 'inactive', disabled: true })
     expect(by(old.id)).toMatchObject({ state: 'needs attention', disabled: true })
     expect(by(local.id)).toMatchObject({ label: accountDisplayName(snap, local), state: 'confirm at launch', disabled: false })
-    expect(switchItemHint(by(local.id))).toBe(`alex@example.com ${MIDDOT} confirm at launch`)
-    expect(switchItemHint(by(personal.id))).toBe('alex@home.example')
+    expect(by(local.id)).toMatchObject({ detail: 'alex@example.com', state: 'confirm at launch' })
+    expect(by(personal.id)).toMatchObject({ detail: 'alex@home.example' })
+    expect(by(personal.id).state).toBeUndefined()
   })
 
   it('a session on no named account is on the provider default; a current account stays selectable even if it has since gone inactive', () => {
@@ -113,14 +113,14 @@ describe('the Switch account list for a Codex session', () => {
       { value: 'p1', label: 'Main', detail: 'main@x.com', title: 'main@x.com', active: true, disabled: false },
       { value: 'p2', label: 'Second', detail: middleTruncateEmail('second-very-long-address@example-company.com'), title: 'second-very-long-address@example-company.com', state: 'inactive', active: false, disabled: true },
     ])
-    expect(switchItemHint(items[1])).toBe(`${middleTruncateEmail('second-very-long-address@example-company.com')} ${MIDDOT} inactive`)
   })
 
   // 2.1.3-beta.33 (#550, D47; the owner's report of 2026-12-08, item 6): the
-  // strip's popup is the same list as the session menu's, so on a helper tab
-  // it draws no account's sign-in on the machine and no machine's name, and
-  // no earlier-install words, whatever the machine's read says.
-  it('on a helper tab the hint is the address and the state only: no machine name, no sign-in there, no earlier-install words', () => {
+  // session menu's list and the Switch Account dialog's list read each row's
+  // item.detail and item.state, so on a helper tab a row draws no account's
+  // sign-in on the machine and no machine's name, and no earlier-install
+  // words, whatever the machine's read says.
+  it('on a helper tab a row\'s item.detail is the address and its item.state the state only: no machine name, no sign-in there, no earlier-install words', () => {
     const profiles = [
       { id: 'p1', name: 'Main', accountEmail: 'main@x.com', createdAt: 0 },
       { id: 'p2', name: 'Second', accountEmail: 'second@x.com', createdAt: 0 },
@@ -137,7 +137,8 @@ describe('the Switch account list for a Codex session', () => {
       ],
     }
     const items = switchAccountItems({ provider: 'claude', profileId: 'p1' } as Session, { profiles, aliases: {}, snapshot: null }, { machineName: 'Rocky', accounts: read as never })
-    expect(items.map((i) => switchItemHint(i))).toEqual(['main@x.com', 'second@x.com', 'third@x.com', 'fourth@x.com'])
+    expect(items.map((i) => i.detail)).toEqual(['main@x.com', 'second@x.com', 'third@x.com', 'fourth@x.com'])
+    expect(items.some((i) => i.state)).toBe(false)
     expect(items.some((i) => 'machine' in i)).toBe(false)
     expect(JSON.stringify(items)).not.toMatch(/Rocky|signed in|earlier install|own on/i)
   })

@@ -3,6 +3,8 @@ import type { Session } from '../stores/sessionStore'
 import { useRestartSession } from '../hooks/useRestartSession'
 import { RowMenu } from './ui/RowMenu'
 import { readSessionScreen } from './terminal/screenRegistry'
+import { RestartWord, isRestarting, useIsRestarting } from './RestartWord'
+import { markRestarting } from '../stores/tabLinkStore'
 import {
   REMOTE_RESTART_TITLE,
   restartProgramLabel,
@@ -34,6 +36,7 @@ export function RemoteRestartControl({ session, machine, onNote, pillClass }: {
   pillClass: string
 }) {
   const { restart } = useRestartSession(session, false)
+  const restarting = useIsRestarting(session.id)
   const [updateShown, setUpdateShown] = useState(false)
   const provider = session.provider
   useEffect(() => {
@@ -43,12 +46,19 @@ export function RemoteRestartControl({ session, machine, onNote, pillClass }: {
     return () => { clearInterval(t); setUpdateShown(false) }
   }, [session.id, provider])
   const run = () => {
+    // The CLI is starting again already (lane V1 review, MINOR 2): a second
+    // restart would end it.
+    if (isRestarting(session.id)) return
     onNote(null)
     void restartProgramOnMachine(session).then((r) => { if (!r.ok) onNote(r.message) })
   }
   return (
     <>
-      {updateShown && (
+      {/* Not drawn while the tab restarts (lane V1 recheck, NIT): the press
+          would be refused, and a live-looking button that does nothing is
+          worse than none. It is back, with the notice still on screen, once
+          the tab is. */}
+      {updateShown && !restarting && (
         <button
           onClick={run}
           className={pillClass}
@@ -64,9 +74,12 @@ export function RemoteRestartControl({ session, machine, onNote, pillClass }: {
         testId="remote-restart"
         itemTestId={(key) => `remote-restart-${key}`}
         width={280}
-        trigger={<>Restart<span aria-hidden className="inline-block w-0 h-0 ml-1" style={{ borderLeft: '4px solid transparent', borderRight: '4px solid transparent', borderTop: '5px solid var(--text-muted)' }} /></>}
+        held={restarting}
+        trigger={<><RestartWord key={session.id} sessionId={session.id} /><span aria-hidden className="inline-block w-0 h-0 ml-1" style={{ borderLeft: '4px solid transparent', borderRight: '4px solid transparent', borderTop: '5px solid var(--text-muted)' }} /></>}
         items={[
-          { key: 'tab', label: 'Restart', detail: REMOTE_RESTART_TITLE, onSelect: () => { restart() } },
+          // 2.1.3-beta.33 (lane V1): the tab's Restart reads Restarting on
+          // the trigger until the new start's first output (RestartWord).
+          { key: 'tab', label: 'Restart', detail: REMOTE_RESTART_TITLE, onSelect: () => { if (isRestarting(session.id)) return; if (restart()) markRestarting(session.id) } },
           { key: 'program', label: restartProgramLabel(provider, machine), detail: restartProgramTitle(provider), onSelect: run },
         ]}
       />

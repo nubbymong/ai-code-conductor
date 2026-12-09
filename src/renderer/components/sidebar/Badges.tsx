@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import type { PersistentKeeper, TransportBadgeKind } from './transportBadge'
+import { linkSay, type TabLinkState } from '../../stores/tabLinkStore'
 
 /** How long an exiting chip stays mounted for its fade-out. Slightly over the
  *  220ms CSS animation so the last frame always paints before unmount. */
@@ -359,7 +360,7 @@ export const CARD_CONN_SAY: Readonly<Record<CardConn, string>> = {
  *  those alerts. */
 export interface GroupFlags { need: number; alert: number; worst?: CardState }
 
-type GlyphName = 'here' | 'ssh' | 'link' | 'tmux' | 'unkept' | 'box' | 'play' | 'moon' | 'idle' | 'ended' | 'hg' | 'again' | 'gaveup' | 'off' | 'alert' | 'need' | 'h-claude' | 'h-codex' | 'h-shell' | 'h-other' | 'fast' | 'spark' | 'bolt' | 'x' | 'check' | 'lock' | 'saved' | 'pulse'
+type GlyphName = 'here' | 'ssh' | 'link' | 'tmux' | 'unkept' | 'box' | 'play' | 'moon' | 'idle' | 'ended' | 'hg' | 'again' | 'gaveup' | 'off' | 'alert' | 'need' | 'dots' | 'h-claude' | 'h-codex' | 'h-shell' | 'h-other' | 'fast' | 'spark' | 'bolt' | 'x' | 'check' | 'lock' | 'saved' | 'pulse'
 
 /** The mockup's marks, one per meaning: no two states share one. */
 const GLYPHS: Readonly<Record<GlyphName, { vb: string; body: React.ReactNode }>> = {
@@ -378,6 +379,9 @@ const GLYPHS: Readonly<Record<GlyphName, { vb: string; body: React.ReactNode }>>
   gaveup: { vb: '0 0 24 24', body: <g fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><circle cx="12" cy="12" r="8.5" /><path d="M6.2 17.8 17.8 6.2" /></g> },
   off: { vb: '0 0 24 24', body: <path fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" d="M1.5 12h5M17.5 12h5M9 9l6 6M15 9l-6 6" /> },
   alert: { vb: '0 0 24 24', body: <><line x1="12" y1="4.5" x2="12" y2="13.5" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" /><circle cx="12" cy="19.2" r="1.8" fill="currentColor" /></> },
+  /* 2.1.3-beta.33 (lane V1): the grey dots of a card whose session is not
+     there yet (the "Notices and dialogs" mockup v1's v7-nd-i-dots). */
+  dots: { vb: '0 0 24 24', body: <g fill="currentColor"><circle cx="4.5" cy="12" r="2.4" /><circle cx="12" cy="12" r="2.4" /><circle cx="19.5" cy="12" r="2.4" /></g> },
   need: { vb: '0 0 24 24', body: <><path fill="currentColor" d="M12 2.5a6.5 6.5 0 0 0-6.5 6.5c0 5.2-1.6 7-2.6 8.1-.5.6-.1 1.4.7 1.4h16.8c.8 0 1.2-.8.7-1.4-1-1.1-2.6-2.9-2.6-8.1A6.5 6.5 0 0 0 12 2.5Z" /><path fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" d="M9.8 21.4a2.6 2.6 0 0 0 4.4 0" /></> },
   'h-claude': { vb: '0 0 24 24', body: <path fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" d="M12 2v8.5M12 13.5V22M2 12h8.5M13.5 12H22M4.93 4.93l6.01 6.01M13.06 13.06l6.01 6.01M19.07 4.93l-6.01 6.01M10.94 13.06l-6.01 6.01" /> },
   'h-codex': { vb: '0 0 24 24', body: <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 2C9 2 6.5 4 6 7c-2.5 1-4 3.5-4 6.5C2 17 5 20 8.5 20c1.5 0 3-.5 4-1.5 1 1 2.5 1.5 4 1.5 3.5 0 6.5-3 6.5-6.5 0-3-1.5-5.5-4-6.5C18.5 4 15.5 2 12 2z" /><path d="M12 8v8M8 12h8" /></g> },
@@ -426,31 +430,55 @@ export function cardStateLabel(conn: CardConn, state: CardState, time?: string, 
  * in and out through its presence slot (FadeSlot), as the chips did; nothing
  * loops (#555).
  */
-export function CardStatePill({ conn, state, time, container, agent }: { conn: CardConn; state: CardState; time?: string; container?: string; agent?: string }) {
-  const label = cardStateLabel(conn, state, time, container)
-  const still = state !== 'working' && state !== 'sleeping'
+export function CardStatePill({ conn, state, time, container, agent, link }: { conn: CardConn; state: CardState; time?: string; container?: string; agent?: string; link?: TabLinkState }) {
+  // 2.1.3-beta.33 (lane V1; the approved "Notices and dialogs" mockup v1, its
+  // re-attaching): while the session is not there yet (re-attaching or
+  // restarting: stores/tabLinkStore.ts) the state is the grey dots, said
+  // only to a reader and on a rest of the pointer; a link that is off is the
+  // disconnected mark. Attached, its own state fades back in, no pulse.
+  const linking = link === 'attaching' || link === 'restarting'
+  const shown: CardState = link === 'off' ? 'disconnected' : state
+  const at = linking || link === 'off' ? undefined : time
+  const label = linking ? `${CARD_CONN_SAY[conn]}${conn === 'box' && container ? `: ${container}` : ''}, ${linkSay(link)}` : cardStateLabel(conn, shown, at, container)
+  const still = !linking && shown !== 'working' && shown !== 'sleeping'
+  // The first still state back from the dots fades in (st-v-in). Only that
+  // one (lane V1 review, NIT): a mark that mounts later (working back to idle)
+  // draws as a card that never re-attached does. `wasLinking` carries the
+  // link's end to the render after it; the fade is kept while that mark stays
+  // mounted (its class must not change under a running fade) and let go when
+  // the mark leaves.
+  const wasLinking = useRef(false)
+  const fadeIn = useRef(false)
+  if (linking) { wasLinking.current = true; fadeIn.current = false }
+  else if (wasLinking.current) { wasLinking.current = false; fadeIn.current = still }
+  else if (!still) fadeIn.current = false
   return (
-    <span className="st-pill" data-conn={conn} data-state={state} role="img" aria-label={label} title={label} data-testid="card-state-pill">
+    <span className="st-pill" data-conn={conn} data-state={linking ? 'attaching' : shown} data-link={link} role="img" aria-label={label} title={label} data-testid="card-state-pill">
       <span className="st-conn" data-testid={CONN_TEST_ID[conn]}>
         <CardGlyph name={CONN_GLYPH[conn]} className={conn === 'local' ? 'st-ico-here' : 'st-ico-link'} />
         {conn !== 'local' && conn !== 'box' && <span className="st-word">SSH</span>}
       </span>
-      <span className={state === 'waiting' ? 'st-mark tab-toast-beat' : 'st-mark'}>
-        <FadeSlot show={state === 'working'}>
+      <span className={shown === 'waiting' && !linking ? 'st-mark tab-toast-beat' : 'st-mark'}>
+        <FadeSlot show={linking}>
+          <span className="st-v" data-testid="card-link-dots">
+            <CardGlyph name="dots" className="st-ico st-ico-dots" />
+          </span>
+        </FadeSlot>
+        <FadeSlot show={!linking && shown === 'working'}>
           <span className="st-v" data-testid="working-badge" title={`${agent ?? 'It'} is working`}>
             <CardGlyph name="play" className="st-ico st-ico-play" />
           </span>
         </FadeSlot>
-        <FadeSlot show={state === 'sleeping'}>
-          <span className="st-v" data-testid="moon-badge" title={time ? `Asleep ${time}` : 'Asleep'}>
+        <FadeSlot show={!linking && shown === 'sleeping'}>
+          <span className="st-v" data-testid="moon-badge" title={at ? `Asleep ${at}` : 'Asleep'}>
             <CardGlyph name="moon" className="st-ico" />
-            {time && <span className="st-t">{time}</span>}
+            {at && <span className="st-t">{at}</span>}
           </span>
         </FadeSlot>
         {still && (
-          <span className="st-v" data-testid={STATE_TEST_ID[state]}>
-            <CardGlyph name={STATE_GLYPH[state]} className="st-ico" />
-            {time && <span className="st-t">{time}</span>}
+          <span className={fadeIn.current ? 'st-v st-v-in' : 'st-v'} data-testid={STATE_TEST_ID[shown]}>
+            <CardGlyph name={STATE_GLYPH[shown]} className="st-ico" />
+            {at && <span className="st-t">{at}</span>}
           </span>
         )}
       </span>

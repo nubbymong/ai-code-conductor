@@ -40,6 +40,7 @@ vi.mock('../../../src/renderer/components/terminal/screenRegistry', () => ({
 const { RemoteRestartControl } = await import('../../../src/renderer/components/RemoteRestartControl')
 const { restartProgramOnMachine, restartProgramLabel } = await import('../../../src/renderer/lib/remoteProgramRestart')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
 const { updateInstalledOnScreen } = await import('../../../src/renderer/lib/remoteProgramRestart')
 // The names and the update rule are each provider's own word (its renderer
@@ -69,6 +70,8 @@ beforeEach(() => {
   document.body.appendChild(container)
   root = createRoot(container)
   killSessionPty.mockReset()
+  // A Restart pressed in an earlier test leaves its tab's link restarting (nothing here draws the terminal that ends it).
+  useTabLinkStore.setState({ links: {} })
   screen = WITHOUT_NOTICE
   notes = []
   restartProgram = vi.fn(async () => ({ ok: true, message: 'Restarting Claude Code on its machine.' }))

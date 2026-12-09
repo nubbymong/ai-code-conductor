@@ -29,7 +29,7 @@ const MENU_MIN_WIDTH = 188
  * it is open; scrolling or resizing closes it rather than leaving it
  * floating away from its row.
  */
-export function RowMenu({ items, label, testId, itemTestId, disabled, trigger, width }: {
+export function RowMenu({ items, label, testId, itemTestId, disabled, held, trigger, width }: {
   items: MenuItem[]
   /** Names both the trigger and the menu for assistive technology. */
   label: string
@@ -37,6 +37,9 @@ export function RowMenu({ items, label, testId, itemTestId, disabled, trigger, w
   /** data-testid for each item, from its key. */
   itemTestId?: (key: string) => string
   disabled?: boolean
+  /** The trigger is raised, not dimmed, and takes no press: what it stands
+   *  for is under way (the status line's Restart, while its tab restarts). */
+  held?: boolean
   /** A labelled trigger ("Restart" and a caret) in place of the "...". The
    *  menu, its placement and its keyboard handling are the same. */
   trigger?: React.ReactNode
@@ -58,6 +61,9 @@ export function RowMenu({ items, label, testId, itemTestId, disabled, trigger, w
     setPos(null)
     if (refocus) triggerRef.current?.focus()
   }, [])
+
+  // A trigger that becomes held closes the menu it opened.
+  useEffect(() => { if (held) close(false) }, [held, close])
 
   // Place it from the trigger once it has rendered (its height decides
   // whether it fits below). Measured while hidden; shown by the placement.
@@ -130,17 +136,25 @@ export function RowMenu({ items, label, testId, itemTestId, disabled, trigger, w
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-disabled={held || undefined}
         disabled={disabled}
-        onClick={() => (open ? close(false) : setOpen(true))}
+        onClick={() => { if (held) return; if (open) close(false); else setOpen(true) }}
         className={trigger
           ? 'h-6 px-2 rounded-[6px] border inline-flex items-center gap-1.5 text-[11.5px] font-medium whitespace-nowrap focus-ring transition-colors disabled:opacity-40'
           : 'w-7 h-6 rounded-[6px] border inline-flex items-center justify-center text-xs font-bold tracking-[1px] focus-ring disabled:opacity-40'}
         style={trigger
-          ? {
-              borderColor: open ? 'var(--brand)' : 'var(--border-strong)',
-              background: open ? 'var(--surface-overlay)' : 'transparent',
-              color: open ? 'var(--text-primary)' : 'var(--text-secondary)',
-            }
+          ? held
+            ? {
+                borderColor: 'var(--border-subtle)',
+                background: 'color-mix(in srgb, var(--text-primary) 7%, var(--surface-raised))',
+                color: 'var(--text-primary)',
+                cursor: 'default',
+              }
+            : {
+                borderColor: open ? 'var(--brand)' : 'var(--border-strong)',
+                background: open ? 'var(--surface-overlay)' : 'transparent',
+                color: open ? 'var(--text-primary)' : 'var(--text-secondary)',
+              }
           : {
               borderColor: open ? 'var(--border-strong)' : 'transparent',
               background: open ? 'var(--surface-overlay)' : 'transparent',

@@ -178,13 +178,15 @@ const planNotes = new Map<string, (why: string) => void>()
 const usualNotes = new Map<string, (note: string) => void>()
 /** The session's output, as main sends it to the view listening now. */
 let sendData: ((data: string) => void) | null = null
+/** Every listener on the session's output now (the view's own, and the link's), for output all of them hear. */
+const dataListeners = new Set<(data: string) => void>()
 ;(globalThis as any).window.electronAPI = {
   ...(globalThis as any).window.electronAPI,
   pty: {
     write: vi.fn(),
     resize: vi.fn(),
     spawn,
-    onData: vi.fn((_id: string, cb: (data: string) => void) => { sendData = cb; return () => { if (sendData === cb) sendData = null } }),
+    onData: vi.fn((_id: string, cb: (data: string) => void) => { sendData = cb; dataListeners.add(cb); return () => { dataListeners.delete(cb); if (sendData === cb) sendData = null } }),
     onExit: vi.fn((_id: string, cb: (code: number) => void) => { fireExit = cb; return () => { if (fireExit === cb) fireExit = null } }),
     onPlanModeNote: vi.fn((id: string, cb: (why: string) => void) => { planNotes.set(id, cb); return () => { if (planNotes.get(id) === cb) planNotes.delete(id) } }),
     onUsualPathNote: vi.fn((id: string, cb: (note: string) => void) => { usualNotes.set(id, cb); return () => { if (usualNotes.get(id) === cb) usualNotes.delete(id) } }),
@@ -228,6 +230,7 @@ const { noteSwitchOrigin, switchOrigin, forgetSwitchOrigin } = await import('../
 const { markFreshConversation, takeFreshConversation } = await import('../../../src/renderer/utils/freshConversation')
 const { noteStartCarried, startedFresh } = await import('../../../src/renderer/stores/hostAccountsStore')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
+const { useTabLinkStore, EARLY_OUTPUT_GRACE_MS } = await import('../../../src/renderer/stores/tabLinkStore')
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
 const { _resetRendererProviderRegistryForTest } = await import('../../../src/renderer/providers/core')
 
@@ -284,6 +287,7 @@ beforeEach(() => {
   settles.length = 0
   fireExit = null
   sendData = null
+  dataListeners.clear()
   H.updates.length = 0
   H.spawned.clear()
   H.tokens.clear()
@@ -743,6 +747,26 @@ describe("a later launch on this computer's own sign-in asks first", () => {
     // Walk fix W3: a declined launch started nothing, so the tab is never
     // started and does not count as running.
     expect(H.updates.some((u) => u.patch.neverStarted === true)).toBe(true)
+  })
+
+  // 2.1.3-beta.33 (lane V1): a Restart pressed reads Restarting (the tab's
+  // link, stores/tabLinkStore.ts) until the new start's first output; one
+  // that started nothing (here, its launch declined) gives the screen back
+  // at once, so the tab is never left Restarting with its screen held back.
+  it('declined after a Restart: the tab no longer reads Restarting, its screen is not held back', async () => {
+    act(() => { useTabLinkStore.getState().set('s-1', 'restarting') })
+    try {
+      mount(codexSession({ providerAccountId: 'acc-local' }))
+      await settle()
+      // Still asking: the Restart stands.
+      expect(useTabLinkStore.getState().links['s-1']).toBe('restarting')
+      await answer(false)
+      await settle()
+      expect(spawn).not.toHaveBeenCalled()
+      expect(useTabLinkStore.getState().links['s-1']).toBeUndefined()
+    } finally {
+      act(() => { useTabLinkStore.getState().set('s-1', null) })
+    }
   })
 
   it("accepted: the spawn carries THIS launch's acknowledgement for that account", async () => {
@@ -1714,5 +1738,206 @@ describe('a launch its Restart marked to start a new conversation', () => {
     await settle()
     expect(spawn.mock.calls[0][1].resume).toEqual({ uuid: UUID, cwd: 'C:/proj' })
     expect('freshConversation' in spawn.mock.calls[0][1]).toBe(false)
+  })
+})
+
+// 2.1.3-beta.33 (lane V1 review, MINOR 1): a Restart is pressed over a
+// running PTY and pty:data has no spawn token, so the ended run's last bytes
+// can reach the new view while the tab already reads Restarting. They must
+// not end it: Restarting ends on output that comes after the tab's start
+// came back (or, with nothing after, a short grace later).
+describe('Restarting ends on the new start\'s own output', () => {
+  const fireData = async (data: string) => { await act(async () => { for (const cb of [...dataListeners]) cb(data) }) }
+  const linkNow = () => useTabLinkStore.getState().links['s-1']
+  const restartingTab = async () => {
+    act(() => { useTabLinkStore.getState().set('s-1', 'restarting') })
+    mount(codexSession())
+    await settle()
+    expect(spawn).toHaveBeenCalledTimes(1)
+  }
+  afterEach(() => { act(() => { useTabLinkStore.getState().set('s-1', null) }) })
+
+  it('output before the start came back (the ended run\'s last bytes) does not end it; the first output after does', async () => {
+    await restartingTab()
+    await fireData('the ended run\'s last frame')
+    expect(linkNow()).toBe('restarting')
+    await act(async () => { settles[0].resolve({ started: true }) })
+    await settle()
+    expect(linkNow()).toBe('restarting')
+    await fireData('the new start\'s first frame')
+    expect(linkNow()).toBeUndefined()
+  })
+
+  it('output only before the start came back settles it a grace after the start did, so the screen is never held back for good', async () => {
+    await restartingTab()
+    await fireData('one frame, before the start came back')
+    vi.useFakeTimers()
+    try {
+      await act(async () => { settles[0].resolve({ started: true }) })
+      await settle()
+      expect(linkNow()).toBe('restarting')
+      await act(async () => { vi.advanceTimersByTime(EARLY_OUTPUT_GRACE_MS - 1) })
+      expect(linkNow()).toBe('restarting')
+      await act(async () => { vi.advanceTimersByTime(1) })
+      expect(linkNow()).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('no output before it: no timer, and a start that came back and said nothing stays Restarting', async () => {
+    await restartingTab()
+    vi.useFakeTimers()
+    try {
+      await act(async () => { settles[0].resolve({ started: true }) })
+      await settle()
+      await act(async () => { vi.advanceTimersByTime(EARLY_OUTPUT_GRACE_MS * 4) })
+      expect(linkNow()).toBe('restarting')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  // Lane V1 review (MINOR 2): the Restart button is inert while Restarting,
+  // so a start whose process ended with nothing said must give it back.
+  it('the new start\'s process ending before it said anything gives the tab back (Restart is inert while it reads Restarting); an exit that is the replaced run\'s does not', async () => {
+    await restartingTab()
+    // Before this view's own start came back: the run it replaces ended.
+    await act(async () => { fireExit?.(0) })
+    expect(linkNow()).toBe('restarting')
+    await act(async () => { settles[0].resolve({ started: true }) })
+    await settle()
+    expect(linkNow()).toBe('restarting')
+    await act(async () => { fireExit?.(1) })
+    expect(linkNow()).toBeUndefined()
+  })
+
+  // Lane V1 recheck (MINOR 1): a view can mount onto a start it did not
+  // issue (a partner-terminal restart re-keys the main view while the main
+  // PTY lives on). It spawns nothing, so no answer of its own ever comes: it
+  // must read the start's answer from the tab's record, or Restarting never
+  // ends and the strip's Restart stays inert.
+  describe('a view that takes over a start it did not issue', () => {
+    const takeOver = async () => {
+      act(() => { useTabLinkStore.getState().set('s-1', null); useTabLinkStore.getState().set('s-1', 'restarting') })
+      mount(codexSession())
+      await settle()
+      expect(spawn).toHaveBeenCalledTimes(1)
+      // Another view (a re-keyed one) takes the session over; the PTY lives on.
+      mount(codexSession(), 'b')
+      await settle()
+      expect(spawn).toHaveBeenCalledTimes(1)
+    }
+
+    it('one that mounts onto a start already running ends Restarting on its first output', async () => {
+      H.spawned.add('s-1')
+      act(() => { useTabLinkStore.getState().set('s-1', null); useTabLinkStore.getState().set('s-1', 'restarting') })
+      mount(codexSession())
+      await settle()
+      expect(spawn).not.toHaveBeenCalled()
+      await fireData('the running CLI\'s frame')
+      expect(linkNow()).toBeUndefined()
+    })
+
+    it('one that takes over a start still on its way holds output until that start comes back, then ends on the next', async () => {
+      await takeOver()
+      await fireData('the ended run\'s last frame')
+      expect(linkNow()).toBe('restarting')
+      // The issuing view is gone: its answer still lands the start.
+      await act(async () => { settles[0].resolve({ started: true }) })
+      await settle()
+      expect(linkNow()).toBe('restarting')
+      await fireData('the new start\'s first frame')
+      expect(linkNow()).toBeUndefined()
+    })
+
+    it('with output only before that start came back, it settles a grace after, as the issuing view would have', async () => {
+      await takeOver()
+      await fireData('one frame, before the start came back')
+      vi.useFakeTimers()
+      try {
+        await act(async () => { settles[0].resolve({ started: true }) })
+        await settle()
+        expect(linkNow()).toBe('restarting')
+        await act(async () => { vi.advanceTimersByTime(EARLY_OUTPUT_GRACE_MS - 1) })
+        expect(linkNow()).toBe('restarting')
+        await act(async () => { vi.advanceTimersByTime(1) })
+        expect(linkNow()).toBeUndefined()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    // Lane V1 recheck round 2 (MINOR 1): a start that started nothing has no
+    // process to give output, so nothing could ever end Restarting: the answer
+    // itself gives the tab back (a frame that follows cannot come).
+    it('a start that started nothing, answered to the gone view, gives the tab back at once: no output will come to end Restarting', async () => {
+      await takeOver()
+      await fireData('one frame, before the start came back')
+      await act(async () => { settles[0].resolve({ started: false }) })
+      await settle()
+      expect(linkNow()).toBeUndefined()
+      expect(spawn).toHaveBeenCalledTimes(1)
+      // The view that took over said why, as before.
+      expect(termLines()).toContain('[The launch was cancelled before the session started]')
+    })
+
+    it('a start that threw, answered to the gone view, gives the tab back at once too', async () => {
+      await takeOver()
+      await act(async () => { settles[0].reject(new Error('spawn exploded')) })
+      await settle()
+      expect(linkNow()).toBeUndefined()
+      expect(spawn).toHaveBeenCalledTimes(1)
+    })
+
+    it('with no view left to say it, a start that started nothing still gives the tab back', async () => {
+      act(() => { useTabLinkStore.getState().set('s-1', null); useTabLinkStore.getState().set('s-1', 'restarting') })
+      mount(codexSession())
+      await settle()
+      expect(spawn).toHaveBeenCalledTimes(1)
+      act(() => { root.unmount() })
+      root = createRoot(container)
+      await act(async () => { settles[0].resolve({ started: false }) })
+      await settle()
+      expect(linkNow()).toBeUndefined()
+      expect(spawn).toHaveBeenCalledTimes(1)
+    })
+
+    // The tab is given back only for the start it is waiting on: a start a
+    // Restart replaced answers nothing for the tab (isCurrentSpawn).
+    it('the answer of a start a Restart replaced gives nothing back: the new start is still awaited', async () => {
+      act(() => { useTabLinkStore.getState().set('s-1', null); useTabLinkStore.getState().set('s-1', 'restarting') })
+      mount(codexSession())
+      await settle()
+      await restartTo(codexSession(), 'b')
+      expect(spawn).toHaveBeenCalledTimes(2)
+      await act(async () => { settles[0].resolve({ started: false }) })
+      await settle()
+      expect(linkNow()).toBe('restarting')
+      await act(async () => { settles[1].resolve({ started: true }) })
+      await settle()
+      await fireData('the new start\'s first frame')
+      expect(linkNow()).toBeUndefined()
+    })
+
+    it('with no view left to say it, a start that threw still gives the tab back', async () => {
+      act(() => { useTabLinkStore.getState().set('s-1', null); useTabLinkStore.getState().set('s-1', 'restarting') })
+      mount(codexSession())
+      await settle()
+      act(() => { root.unmount() })
+      root = createRoot(container)
+      await act(async () => { settles[0].reject(new Error('spawn exploded')) })
+      await settle()
+      expect(linkNow()).toBeUndefined()
+    })
+  })
+
+  it('a tab that is only re-attaching ends on its first output, before or after the start came back (a kept session\'s replay may be first)', async () => {
+    act(() => { useTabLinkStore.getState().set('s-1', 'attaching') })
+    mount(codexSession())
+    await settle()
+    expect(spawn).toHaveBeenCalledTimes(1)
+    await fireData('the kept session\'s replay')
+    expect(linkNow()).toBeUndefined()
   })
 })
