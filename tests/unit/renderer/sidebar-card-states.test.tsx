@@ -278,8 +278,12 @@ describe('the harness pill (Services R1): one flat pill that shrinks to its logo
     render({ effortLevel: 'high', effortLive: true })
     const hp = container.querySelector('[data-testid="harness-pill"]') as HTMLElement
     expect([...hp.children].map((c) => c.className)).toEqual(['hp-logo', 'hp-model', 'hp-effort'])
-    expect(rule('.hp')).toMatch(/background: var\(--pill-dark\);/)
-    expect(rule('.hp')).not.toMatch(/gradient/)
+    // The flat dark fill is the shared pill's (.hpill, every page); the card's
+    // pill adds only its room, padding and type.
+    expect(hp.className.split(' ')).toEqual(['hpill', 'hp'])
+    expect(rule('.hpill')).toMatch(/background: var\(--pill-dark\);/)
+    expect(rule('.hpill')).not.toMatch(/gradient/)
+    expect(rule('.hp')).not.toMatch(/background|gradient|box-shadow/)
     expect(hp.textContent).toBe('Opus 5.5high')
   })
 

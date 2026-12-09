@@ -153,12 +153,16 @@ export default function QuickStartPanel({
         const selectCopy = cannotSelectCopy(config.label)
         const selected = !!selectedIds?.has(config.id)
         return (
-          // planning #567 (the approved sidebar mockup v7): a 30px row. Its
-          // own colour is the short line at its left edge (styles.css
+          // planning #567 (the Accounts page v1, the latest approved surface
+          // that draws the sidebar): a 28px row in the list's tray. Its own
+          // colour is the short line at its left edge (styles.css
           // .q2-row::after, from --sc); its harness is the logo alone, in the
           // harness colour; then its name; a pin that cannot start says why in
-          // a word or two; at its end where it runs, its running count and its
-          // start control. Raised under the pointer and while picked.
+          // a word or two; at its end where it runs, its running count, with
+          // its start control over the count under the pointer or the keys
+          // (never removed: a running Multi Spawn pin starts another with it,
+          // and a one-at-a-time pin raises its refusal with it). Lit under the
+          // pointer and while picked.
           <div
             key={config.id}
             className="q2-row"

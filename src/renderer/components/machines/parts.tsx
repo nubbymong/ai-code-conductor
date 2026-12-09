@@ -16,7 +16,7 @@ import { MACHINE_REASON_WORDS, machineReasonText, reasonDataText } from '../../.
 import type { MachineToolStamp } from '../../../shared/machine-tools'
 import type { ProviderId } from '../../../shared/providers'
 import { PROVIDER_NAMES } from '../../provider-names'
-import { ProviderMark } from '../sidebar/Badges'
+import { HarnessPill } from '../sidebar/Badges'
 import type { DotTone, RunningRow } from './model'
 import { toolName, toolOff, toolPips, toolRowWord } from './model'
 
@@ -279,29 +279,12 @@ export function Chip({ colour, off, label, title, testId }: { colour?: string; o
   )
 }
 
-/** The harness pill's flat dark fill (the mockup's --v7-pill-dark). */
-export const HARNESS_PILL_BACKGROUND = 'color-mix(in srgb, var(--surface-sunken) 86%, var(--surface-panel))'
-
-/** The harness mark (the owner's R1 rule, every page; the mockup's .mpill
- *  with its logo alone): a flat dark pill, fully round, 18 px, no gradient,
- *  the logo itself in the harness's colour. The colour is the provider mark's
- *  own (sidebar/Badges.tsx ProviderMark, the one place a harness's colour is
- *  decided); the mark's tinted tile is cleared, so the pill stays flat. */
+/** The harness mark on the Machines page: the one shared harness pill
+ *  (sidebar/Badges.tsx HarnessPill, the owner's R1 rule, every page), as the
+ *  logo alone in a flat dark round pill named for a screen reader and the
+ *  hover. */
 export function HarnessMark({ provider }: { provider: ProviderId }) {
-  const name = PROVIDER_NAMES[provider] ?? String(provider)
-  return (
-    <span
-      role="img"
-      aria-label={name}
-      title={name}
-      className="inline-flex items-center justify-center shrink-0 w-[18px] h-[18px] rounded-full [&>span]:bg-transparent"
-      style={{ background: HARNESS_PILL_BACKGROUND }}
-      data-provider={provider}
-      data-testid="machines-harness"
-    >
-      <ProviderMark providerId={provider} size={16} />
-    </span>
-  )
+  return <HarnessPill harness={provider} label={PROVIDER_NAMES[provider] ?? String(provider)} mark data-testid="machines-harness" data-provider={provider} />
 }
 
 /** The in-use pill: how many sessions run on an account there. */

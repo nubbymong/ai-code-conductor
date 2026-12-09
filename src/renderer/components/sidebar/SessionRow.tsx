@@ -1,6 +1,6 @@
 import React, { useRef } from 'react'
 import { Session } from '../../stores/sessionStore'
-import { CARD_ALERTS, CardStatePill, HarnessPill, harnessName, rgbChannels, useHarnessFit, useSinceLabel, useWatchdogLeft } from './Badges'
+import { CARD_ALERTS, CardHarnessPill, CardStatePill, harnessName, rgbChannels, useHarnessFit, useSinceLabel, useWatchdogLeft } from './Badges'
 import { cardConnOf, cardStateOf } from './cardState'
 import { containerNameOf } from './transportBadge'
 import { isAsleep, useSleepStore } from '../../stores/sleepStore'
@@ -312,7 +312,7 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
         )}
 
         <span className="cd-model">
-          <HarnessPill harness={harness} model={shell ? undefined : model} effort={effort} fast={fast} fit={fit.fit} room={fit.room} snap={fit.snap} pillRef={pillRef} />
+          <CardHarnessPill harness={harness} model={shell ? undefined : model} effort={effort} fast={fast} fit={fit.fit} room={fit.room} snap={fit.snap} pillRef={pillRef} />
         </span>
       </span>
       {dropLine && (

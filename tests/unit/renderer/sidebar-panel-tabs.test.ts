@@ -237,9 +237,11 @@ describe('Sidebar panel tabs (two-mode left panel)', () => {
   // .t-seg and .t-ico are outside any cascade layer and won over the utility
   // classes that did it before: in the build, "Running" was cut beside its
   // icon at a 229px sidebar). The width is the v7 tab's, worked out from the
-  // stylesheet: a view's border, padding, icon and gap, "Running" (2.99rem,
-  // measured on the test VM), the gap to its count and a two-digit count.
-  it('the icon gives way below the width the v7 tab needs, by the stylesheet\'s own rule (#315, planning #567)', () => {
+  // stylesheet: a view's padding, icon and gap, "Running" (2.99rem, measured
+  // on the test VM), the gap to its count and a two-digit count, in the
+  // track's content box (its border and padding sit outside the container, as
+  // the Accounts page v1 draws the track).
+  it('the icon gives way below the width the switch needs, by the stylesheet\'s own rule (#315, planning #567)', () => {
     const fs = require('node:fs') as typeof import('node:fs')
     const path = require('node:path') as typeof import('node:path')
     const css = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8').replace(/\r\n/g, '\n')
@@ -255,15 +257,16 @@ describe('Sidebar panel tabs (two-mode left panel)', () => {
       const v = new RegExp(`[;{ ]${prop}: ([^;]+);`).exec(block)?.[1] ?? ''
       return Number(/(\d+(?:\.\d+)?)px\s*$/.exec(v)?.[1] ?? NaN)
     }
-    const border = 2
     const padding = 2 * decl('.t-seg', 'padding')
     const icon = decl('.t-seg .t-ico', 'width')
     const gap = decl('.t-seg', 'gap')
     const toCount = decl('.t-l', 'gap')
-    const twoDigits = 2 * decl('.t-n', 'padding') + 12
+    // The count is plain text (the page draws it so): no pill, no padding.
+    expect(Number.isNaN(decl('.t-n', 'padding'))).toBe(true)
+    const twoDigits = 12
     const word = 2.99 * 16
     for (const v of [padding, icon, gap, toCount, twoDigits]) expect(Number.isFinite(v), String(v)).toBe(true)
-    const need = 2 * (border + padding + icon + gap + word + toCount + twoDigits) + decl('.t-switch', 'gap')
+    const need = 2 * (padding + icon + gap + word + toCount + twoDigits) + decl('.t-switch', 'gap')
     expect(Number(rem) * 16, `the row needs ${need.toFixed(1)}px for icon, word and count`).toBeGreaterThanOrEqual(need)
     // No utility class narrows the tab any more: it would lose to the sheet.
     render()
@@ -409,9 +412,18 @@ describe('the sidebar top, as mockup v7 draws it (planning #567)', () => {
       expect(seg.className).not.toMatch(/\bbg-|\bborder-surface|\btext-(text|overlay|blue)/)
       expect((container.querySelector(`[data-testid="panel-tab-${id}-count"]`) as HTMLElement).classList.contains('t-n')).toBe(true)
     }
+    // One sunken track of 2px padding, the view showing raised in it, as the
+    // Accounts page v1 (the latest approved surface that draws the sidebar)
+    // draws its .t-switch and .t-seg.
+    for (const d of ['padding: 2px', 'gap: 2px', 'height: var(--ctl-h)', 'border: 1px solid var(--ctl-line)', 'border-radius: var(--ctl-r)', 'background-color: var(--surface-sunken)']) expect(rule('.t-switch')).toContain(d)
+    expect(rule('.t-seg')).toContain('border-radius: 5px')
+    expect(rule('.t-seg')).not.toContain('height:')
     const raised = rule('.t-seg[aria-selected="true"]')
-    expect(raised).toContain('background-color: var(--card-surface-hover)')
-    expect(raised).toContain('border-color: var(--ctl-line)')
+    expect(raised).toContain('background-color: var(--surface-raised)')
+    expect(raised).toContain('box-shadow: inset 0 0 0 1px var(--ctl-line), var(--highlight-inset)')
+    expect(raised).not.toContain('border-color')
+    expect(rule('.t-seg[aria-selected="true"] .t-ico')).toContain('color: var(--accent)')
+    expect(rule('.t-n')).not.toContain('background-color')
     expect(container.querySelector('.pdiv')).not.toBeNull()
   })
 
@@ -430,9 +442,12 @@ describe('the sidebar top, as mockup v7 draws it (planning #567)', () => {
     expect(newButton.textContent).toBe('New')
     expect(select.getAttribute('data-testid')).toBe('config-select-toggle')
     expect(select.className.split(' ')).toEqual(expect.arrayContaining(['t-btn', 't-btn--select']))
-    const shared = rule('.t-seg, .t-search, .t-btn')
+    const shared = rule('.t-search, .t-btn')
     expect(shared).toContain('height: var(--ctl-h)')
     expect(shared).toContain('border-radius: var(--ctl-r)')
+    // The track is the same height and radius.
+    expect(rule('.t-switch')).toContain('height: var(--ctl-h)')
+    expect(rule('.t-switch')).toContain('border-radius: var(--ctl-r)')
     expect(CSS).toMatch(/--ctl-h: 28px;/)
     expect(CSS).toMatch(/--ctl-r: 8px;/)
   })

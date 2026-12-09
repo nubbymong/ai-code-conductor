@@ -23,7 +23,8 @@
 import type { IdentityColorKey } from '../../../shared/identity-colors'
 import { resolveIdentityColor } from '../../../shared/identity-colors'
 import { NoReadingDot, PendingDot, DOT_SIZE } from '../usage-dots'
-import { ProviderMark } from '../sidebar/Badges'
+import { HarnessPill } from '../sidebar/Badges'
+import { machineCardStyle, stepBackClass } from '../MachineRows'
 import { ColourChip, titleWhenCut } from '../rows/RowParts'
 import { PROVIDER_NAMES } from '../../provider-names'
 import type { ProviderId } from '../../../shared/providers'
@@ -71,27 +72,12 @@ export function SignInDot({ cell, testId = 'accounts-signin-dot' }: { cell: Cell
   )
 }
 
-/** The flat dark pill a harness's logo sits in (the owner's R1 rule, every
- *  page: no gradient, the logo itself in the harness's colour). The colour is
- *  the provider mark's own (sidebar/Badges.tsx ProviderMark, the one place a
- *  harness's colour is decided); the mark's tinted tile is cleared, so the
- *  pill stays flat. */
-export const HARNESS_PILL_BACKGROUND = 'color-mix(in srgb, var(--surface-sunken) 86%, var(--surface-panel))'
-export function HarnessPill({ providerId, decorative = false }: { providerId: ProviderId; decorative?: boolean }) {
-  const name = PROVIDER_NAMES[providerId]
-  // Beside its own name (the Add panel's provider buttons): a picture only.
-  const named = decorative ? { 'aria-hidden': true as const } : { role: 'img', 'aria-label': name, title: name }
-  return (
-    <span
-      {...named}
-      className="inline-flex items-center justify-center shrink-0 rounded-full w-[18px] h-[18px] [&>span]:bg-transparent"
-      style={{ background: HARNESS_PILL_BACKGROUND, boxShadow: 'inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 8%, transparent)' }}
-      data-testid="accounts-harness"
-      data-provider={providerId}
-    >
-      <ProviderMark providerId={providerId} size={16} />
-    </span>
-  )
+/** The harness pill an Accounts card, the Add panel's provider buttons and the
+ *  Machines bar all draw: the one shared component (sidebar/Badges.tsx
+ *  HarnessPill), as the logo alone in a flat dark round pill. Beside its own
+ *  name (`decorative`) it is a picture only. */
+export function AccountsHarnessMark({ providerId, decorative = false }: { providerId: ProviderId; decorative?: boolean }) {
+  return <HarnessPill harness={providerId} label={PROVIDER_NAMES[providerId]} decorative={decorative} mark data-testid="accounts-harness" data-provider={providerId} />
 }
 
 /** The figure a card shows: the usage mark, then one big number and its
@@ -149,6 +135,10 @@ export interface AccountCardProps {
   /** The page's first drawing, before the first reading. */
   reading: boolean
   selected: boolean
+  /** While one card is open the others step back (the machines' rule, shared):
+   *  their words and parts at .72, full again under the pointer or the focus.
+   *  A card that needs you to sign in again never steps back. */
+  stepBack?: boolean
   nameOf: (profileId: string) => string | undefined
   onOpen: (key: string) => void
   onMenu: (key: string, at: { x: number; y: number }) => void
@@ -157,7 +147,7 @@ export interface AccountCardProps {
   onSignIn: (key: AccountKey, problem?: UsageSignInProblem | null) => void
 }
 
-export function AccountCard({ item, now, today, theme, reading, selected, nameOf, onOpen, onMenu, onSignIn }: AccountCardProps) {
+export function AccountCard({ item, now, today, theme, reading, selected, stepBack = false, nameOf, onOpen, onMenu, onSignIn }: AccountCardProps) {
   const { figure, reset, meter } = cardUsage(item, now, reading)
   const mark = throwawayMark(item, today)
   const count = item.sessions.length
@@ -165,6 +155,7 @@ export function AccountCard({ item, now, today, theme, reading, selected, nameOf
   const signIn = signInCellOf(item, now, nameOf)
   const role = cardRole(item)
   const signInNow = needsSignIn(item, now)
+  const step = stepBackClass(stepBack && !signInNow)
   return (
     <div
       role="button"
@@ -181,20 +172,20 @@ export function AccountCard({ item, now, today, theme, reading, selected, nameOf
         }
       }}
       onContextMenu={(e) => { e.preventDefault(); onMenu(item.key, { x: e.clientX, y: e.clientY }) }}
-      className={`grid grid-rows-[20px_28px] gap-y-2.5 min-w-0 ${CARD_PAD} rounded-[10px] border cursor-pointer focus-ring transition-colors hover:border-[var(--border-strong)]`}
-      style={{
-        background: 'var(--surface-panel)',
-        borderColor: selected ? 'color-mix(in srgb, var(--brand) 60%, transparent)' : 'var(--border-subtle)',
-        boxShadow: selected ? '0 0 0 1px color-mix(in srgb, var(--brand) 60%, transparent)' : undefined,
-      }}
+      className={`group/card relative isolate grid grid-rows-[20px_28px] gap-y-2.5 min-w-0 ${CARD_PAD} rounded-[10px] cursor-pointer focus-ring`}
+      // The card light the machines' cards draw (MachineRows machineCardStyle),
+      // in the account's own colour: lit while its bar is open, else its
+      // colour's faint line down the left edge.
+      style={{ ...machineCardStyle(selected, false, colour, true), transition: 'border-color 220ms cubic-bezier(0.2, 0, 0, 1), box-shadow 220ms cubic-bezier(0.2, 0, 0, 1)' }}
       data-testid="accounts-row"
       data-account-key={item.key}
       data-state={item.entry.state}
       data-selected={selected ? 'true' : 'false'}
+      data-step-back={stepBack && !signInNow ? 'true' : 'false'}
       data-colour={item.colourKey}
     >
-      <span className="flex items-center gap-2 min-w-0" data-testid="accounts-card-head">
-        <HarnessPill providerId={item.providerId} />
+      <span className={`flex items-center gap-2 min-w-0 ${step}`} style={{ transition: 'opacity 220ms cubic-bezier(0.2, 0, 0, 1)' }} data-testid="accounts-card-head">
+        <AccountsHarnessMark providerId={item.providerId} />
         <ColourChip colour={colour} aria-hidden />
         <span
           className="text-[14px] leading-5 font-medium truncate min-w-0"
@@ -229,7 +220,7 @@ export function AccountCard({ item, now, today, theme, reading, selected, nameOf
           </span>
         )}
       </span>
-      <span className={`grid ${CARD_TRACKS} gap-x-2.5 items-center min-w-0`} data-testid="accounts-card-figures">
+      <span className={`grid ${CARD_TRACKS} gap-x-2.5 items-center min-w-0 ${step}`} style={{ transition: 'opacity 220ms cubic-bezier(0.2, 0, 0, 1)' }} data-testid="accounts-card-figures">
         <span className="flex min-w-0"><CardFigure figure={figure} meter={meter} /></span>
         <CardResetCell reset={reset} />
         <span className={`block min-w-0 w-full max-w-[196px] justify-self-end overflow-hidden ${CARD_SPARK}`} data-testid="accounts-card-spark">

@@ -27,7 +27,7 @@ export const MACHINE_CARD_CLASS = 'relative isolate block min-w-0 p-4 rounded-[1
 /** A machine's light (the mockup's v7 --lamp): a machine has no colour of
  *  its own, so its light is the neutral one. */
 export const MACHINE_LAMP = 'var(--text-secondary)'
-const lamp = (pct: number, over = 'transparent') => `color-mix(in srgb, ${MACHINE_LAMP} ${pct}%, ${over})`
+const lampOf = (light: string) => (pct: number, over = 'transparent') => `color-mix(in srgb, ${light} ${pct}%, ${over})`
 
 /** Needs you (the mockup's v7 rule): a low amber gradient from the card's
  *  right edge, never a lit outline; still, so calm under reduced motion. */
@@ -37,15 +37,22 @@ const NEEDS_YOU_GLOW = 'radial-gradient(ellipse min(50%, 300px) 150% at 100% 50%
  *  is open on is lit: its light's line down the left edge, a soft spill of
  *  it over the raised surface, and its rim fading along the border. Every
  *  other card is off: the panel's surface and its hairline. A card that
- *  needs you (Needs Check) adds the amber gradient from its right edge. */
-export function machineCardStyle(current = false, attention = false): React.CSSProperties {
+ *  needs you (Needs Check) adds the amber gradient from its right edge.
+ *
+ *  The one card light every page shares: a machine has no colour of its own and
+ *  keeps the neutral light; an account's card (accounts/AccountCard.tsx) passes
+ *  the account's own colour as `light`, and `edge`, so that off it keeps the
+ *  faint line of it down its left edge (the Accounts page v1: "An account has
+ *  its colour: off, its card keeps a faint line of it"). */
+export function machineCardStyle(current = false, attention = false, light: string = MACHINE_LAMP, edge = false): React.CSSProperties {
   const glow = attention ? [NEEDS_YOU_GLOW] : []
+  const lamp = lampOf(light)
   if (current) {
     return {
       border: '1px solid transparent',
       background: [
         ...glow,
-        `linear-gradient(90deg, ${MACHINE_LAMP} 0, ${MACHINE_LAMP} 2.5px, transparent 3.5px) padding-box`,
+        `linear-gradient(90deg, ${light} 0, ${light} 2.5px, transparent 3.5px) padding-box`,
         `radial-gradient(ellipse 220px 135% at 0% 50%, ${lamp(23)} 0%, ${lamp(10)} 46%, transparent 100%) padding-box`,
         `linear-gradient(90deg, ${lamp(18)} 0, ${lamp(6)} 141px, transparent 312px) padding-box`,
         'linear-gradient(var(--surface-raised), var(--surface-raised)) padding-box',
@@ -57,7 +64,11 @@ export function machineCardStyle(current = false, attention = false): React.CSSP
   }
   return {
     border: '1px solid var(--border-subtle)',
-    background: [...glow, 'linear-gradient(var(--surface-panel), var(--surface-panel)) padding-box'].join(', '),
+    background: [
+      ...glow,
+      ...(edge ? [`linear-gradient(90deg, ${lamp(30)} 0, ${lamp(30)} 2.5px, transparent 3.5px) padding-box`] : []),
+      'linear-gradient(var(--surface-panel), var(--surface-panel)) padding-box',
+    ].join(', '),
     backgroundRepeat: 'no-repeat',
     boxShadow: 'var(--highlight-inset)',
   }

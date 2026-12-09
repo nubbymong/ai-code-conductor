@@ -429,6 +429,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
         theme={theme}
         reading={!!data.reading}
         selected={bar?.mode === 'details' && bar.key === item.key}
+        stepBack={bar?.mode === 'details' && bar.key !== item.key}
         nameOf={nameOf}
         onOpen={openDetails}
         onMenu={(key, at) => setMenu({ key, at })}
