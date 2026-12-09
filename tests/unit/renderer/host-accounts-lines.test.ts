@@ -1,19 +1,20 @@
 // tests/unit/renderer/host-accounts-lines.test.ts
 //
 // 2.1.3-beta.20 section 5 (Accounts across machines, the approved mockup
-// frames 1 to 4, Claude Code rows only): what a row of a machine's Accounts,
-// the Switch Account list and Remove's question say of one account's sign-in
-// on one machine, per state of its last read. (Frame 1's account cards and
-// their count went with the Account usage page, nubbymong/aicc_planning#499.)
+// frames 1 to 4, Claude Code rows only): what a row of a machine's Accounts
+// and Remove's question say of one account's sign-in on one machine, per
+// state of its last read. (Frame 1's account cards and their count went with
+// the Account usage page, nubbymong/aicc_planning#499; frame 3's mark on a
+// Switch Account row went with the new list, 2.1.3-beta.33, #550.)
 //
 // PURE: utils/hostAccounts.ts only, no React, no IPC.
 import { describe, it, expect } from 'vitest'
 import {
-  machineAccountLine, switchMachineMark, sessionMachine, signInConfigFor, sshTarget,
+  machineAccountLine, sessionMachine, signInConfigFor, sshTarget,
   removeListing, removeNotAnsweringText, machineOwnSignOutText, joinNames, hostLaunchable, signInOnTitle,
   elsewhereStayText, hostElsewhere, hostEarlierInstall, earlierInstallStayText, oldMarkerStayText, adoptConfirmText, adoptButtonTitle,
   hostAccountNamer, recordSignInConfig, targetParts, RECORD_CONFIG_PREFIX, adoptTitleOn, adoptNextText, NAMELESS_ACCOUNT, sentenceStart, ownStaysText, adoptResultText,
-  NOT_HELD_ACCOUNT, notHeldName, folderOfStart, listingCount, joinListings, signInHintText, DEFAULT_HOST_SIGN_IN_WORDS, type RemoveListing,
+  NOT_HELD_ACCOUNT, notHeldName, folderOfStart, listingCount, joinListings, DEFAULT_HOST_SIGN_IN_WORDS, type RemoveListing,
 } from '../../../src/renderer/utils/hostAccounts'
 import type { HostMachineAccounts, HostSignInFacts, HostSignInWords } from '../../../src/shared/host-accounts'
 import type { TerminalConfig } from '../../../src/renderer/stores/configStore'
@@ -53,22 +54,19 @@ describe('a row of a machine\'s Accounts (frame 4)', () => {
   })
 })
 
-describe('the Switch Account list\'s mark on a helper tab (frame 3)', () => {
-  it('signed in there (its own folder or the machine\'s own): " · signed in on <machine>", picked as a switch', () => {
-    for (const state of ['signed-in-here', 'machine-own'] as const) {
-      expect(switchMachineMark({ state }, 'Rocky')).toEqual({ text: 'signed in on Rocky', warn: false, needsSignIn: false })
-      expect(hostLaunchable(state)).toBe(true)
-    }
+// Which states may start a helper tab (the Switch Account list's own rule of
+// "signed in there"; its marks on a row went with 2.1.3-beta.33, #550).
+describe('which sign-in states may start a helper tab', () => {
+  it('signed in in its own folder, or the machine\'s own sign-in: yes', () => {
+    expect(hostLaunchable('signed-in-here')).toBe(true)
+    expect(hostLaunchable('machine-own')).toBe(true)
   })
-  it('not signed in there: warned, and picking it asks how to sign in there', () => {
-    expect(switchMachineMark({ state: 'not-signed-in' }, 'Rocky')).toEqual({ text: 'not signed in on Rocky', warn: true, needsSignIn: true, title: 'Not signed in on Rocky. Choosing it asks how to sign in there.' })
-    expect(switchMachineMark({ state: 'someone-else' }, 'Rocky')).toMatchObject({ warn: true, needsSignIn: true })
+  it('not signed in there, or as another account: no', () => {
     expect(hostLaunchable('not-signed-in')).toBe(false)
     expect(hostLaunchable('someone-else')).toBe(false)
   })
-  it('not read: no mark (the launch reads it)', () => {
-    expect(switchMachineMark({ state: 'not-read' }, 'Rocky')).toBeUndefined()
-    expect(switchMachineMark(undefined, 'Rocky')).toBeUndefined()
+  it('not read: no (the launch reads it)', () => {
+    expect(hostLaunchable('not-read')).toBe(false)
     expect(hostLaunchable(undefined)).toBe(false)
   })
 })
@@ -208,18 +206,13 @@ describe('the shared words for accounts (F3-1)', () => {
 // the app on another computer made (phase 3's `elsewhere`): main never reads,
 // signs in or signs out that folder, so no surface offers Sign in there.
 describe('an account whose folder there is the app on another computer\'s', () => {
-  it('the Machines row and the Switch Account list say so, and offer no Sign in', () => {
+  it('the Machines row says so, and offers no Sign in', () => {
     const here = machineAccountLine({ state: 'not-signed-in', facts: null }, 'Rocky', 'Personal', { elsewhere: true })
     expect(here).toEqual({ tone: 'none', text: 'Used by the app on another computer', sub: 'Its folder on Rocky was made by the app on another computer, which signs it in and out there.', muted: true })
     expect(here.action).toBeUndefined()
-    expect(switchMachineMark({ state: 'not-signed-in' }, 'Rocky', { elsewhere: true })).toEqual({
-      text: 'used by the app on another computer on Rocky', warn: true, needsSignIn: true,
-      title: 'Its folder on Rocky is used by the app on another computer. Choosing it asks how this session goes on.',
-    })
   })
   it('the machine\'s own sign-in as that account still starts it, and says so', () => {
     expect(machineAccountLine({ state: 'machine-own', facts: facts('p@x.io') }, 'Rocky', 'Personal', { elsewhere: true }).action).toBe('sign-out')
-    expect(switchMachineMark({ state: 'machine-own' }, 'Rocky', { elsewhere: true })?.needsSignIn).toBe(false)
   })
   it('hostElsewhere reads the machine\'s list', () => {
     const acc = { did: DID, readAt: 1, ok: true, own: null, others: [], accounts: [], elsewhere: ['p2'] } as HostMachineAccounts
@@ -243,16 +236,12 @@ describe('a folder that may be this computer\'s own from an earlier install', ()
     expect(hostEarlierInstall(read(true), 'p1')).toBe(false)
     expect(hostEarlierInstall(undefined, 'p2')).toBe(false)
   })
-  it('the Machines row and the Switch Account list say so, with Adopt', () => {
+  it('the Machines row says so, with Adopt', () => {
     const o = { elsewhere: true, earlierInstall: true }
     expect(machineAccountLine({ state: 'not-signed-in', facts: null }, 'Rocky', 'Personal', o)).toEqual({
       tone: 'warn', text: 'May be this computer\'s own from an earlier install',
       sub: 'Its folder on Rocky carries another install\'s mark. If it is this computer\'s own, Adopt makes it so again; if it is the app\'s on another computer, leave it.',
       action: 'adopt', muted: false,
-    })
-    expect(switchMachineMark({ state: 'not-signed-in' }, 'Rocky', o)).toEqual({
-      text: 'may be this computer\'s own on Rocky', warn: true, needsSignIn: true,
-      title: 'Its folder on Rocky carries another install\'s mark, and may be this computer\'s own from an earlier install. Choosing it asks how this session goes on.',
     })
     // Not adoptable: the plain "another computer" words, with nothing offered.
     expect(machineAccountLine({ state: 'not-signed-in', facts: null }, 'Rocky', 'Personal', { elsewhere: true, earlierInstall: false }).action).toBeUndefined()
@@ -392,10 +381,8 @@ describe('each provider\'s own words for its sign-in on a machine', () => {
   const CODEX: HostSignInWords = { cli: 'Codex', signIn: 'Codex\'s own device sign-in', approve: 'approve its code in a browser', home: '~/.codex', endItThere: 'in your ChatGPT account settings on chatgpt.com' }
   const listing = (over: Partial<RemoveListing> = {}): RemoveListing => ({ signedIn: [], own: null, read: true, elsewhere: 0, earlier: [], oldMarker: [], ...over })
 
-  it('Sign in\'s hover text and the notice\'s line: Codex\'s device sign-in and its code, no Remote Control', () => {
+  it('Sign in\'s hover text: Codex\'s device sign-in and its code', () => {
     expect(signInOnTitle('Rocky', CODEX)).toBe('Opens a session on Rocky and runs Codex\'s own device sign-in there: approve its code in a browser. The sign-in is kept on Rocky.')
-    expect(signInHintText('Rocky', 'This session starts once it is signed in.', CODEX)).toBe('Runs Codex\'s own device sign-in in a session on Rocky: approve its code in a browser. It stays signed in there. This session starts once it is signed in.')
-    expect(signInHintText('Rocky', 'This session starts once it is signed in.')).toBe('Runs Claude Code\'s own sign-in in a session on Rocky. It stays signed in there, so Remote Control works on Rocky. This session starts once it is signed in.')
     expect(signInOnTitle('Rocky', DEFAULT_HOST_SIGN_IN_WORDS)).toBe(signInOnTitle('Rocky'))
   })
 

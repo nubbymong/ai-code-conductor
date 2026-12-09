@@ -116,6 +116,32 @@ describe('the Switch account list for a Codex session', () => {
     expect(switchItemHint(items[1])).toBe(`${middleTruncateEmail('second-very-long-address@example-company.com')} ${MIDDOT} inactive`)
   })
 
+  // 2.1.3-beta.33 (#550, D47; the owner's report of 2026-12-08, item 6): the
+  // strip's popup is the same list as the session menu's, so on a helper tab
+  // it draws no account's sign-in on the machine and no machine's name, and
+  // no earlier-install words, whatever the machine's read says.
+  it('on a helper tab the hint is the address and the state only: no machine name, no sign-in there, no earlier-install words', () => {
+    const profiles = [
+      { id: 'p1', name: 'Main', accountEmail: 'main@x.com', createdAt: 0 },
+      { id: 'p2', name: 'Second', accountEmail: 'second@x.com', createdAt: 0 },
+      { id: 'p3', name: 'Third', accountEmail: 'third@x.com', createdAt: 0 },
+      { id: 'p4', name: 'Fourth', accountEmail: 'fourth@x.com', createdAt: 0 },
+    ]
+    const read = {
+      did: 'a'.repeat(32), readAt: 1, ok: true, own: null, others: [], elsewhere: ['p3'], mayBeEarlierInstall: true,
+      accounts: [
+        { profileId: 'p1', state: 'signed-in-here', facts: null, folder: true },
+        { profileId: 'p2', state: 'someone-else', facts: null, folder: true },
+        { profileId: 'p3', state: 'not-signed-in', facts: null, folder: true },
+        { profileId: 'p4', state: 'not-signed-in', facts: null, folder: false },
+      ],
+    }
+    const items = switchAccountItems({ provider: 'claude', profileId: 'p1' } as Session, { profiles, aliases: {}, snapshot: null }, { machineName: 'Rocky', accounts: read as never })
+    expect(items.map((i) => switchItemHint(i))).toEqual(['main@x.com', 'second@x.com', 'third@x.com', 'fourth@x.com'])
+    expect(items.some((i) => 'machine' in i)).toBe(false)
+    expect(JSON.stringify(items)).not.toMatch(/Rocky|signed in|earlier install|own on/i)
+  })
+
   it('offered for a local Codex session with two or more accounts, on every platform, and (2.1.3-beta.25 plan phase 4) a Codex tab through the session helper; never on the usual SSH path or for a terminal-only tab', () => {
     expect(canSwitchAccountForSession({ provider: 'codex', profileCount: 0, providerAccountCount: 2 })).toBe(true)
     expect(canSwitchAccountForSession({ provider: 'codex', profileCount: 5, providerAccountCount: 1 })).toBe(false)

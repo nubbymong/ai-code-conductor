@@ -19,7 +19,6 @@ import { accountDisplayName, selectProviderAccounts } from '../stores/providerAc
 import { launchNeedsAcknowledgement } from './launchAccount'
 import { sessionProviderAccount } from './accountChip'
 import type { HostMachineAccounts } from '../../shared/host-accounts'
-import { hostEarlierInstall, hostElsewhere, switchMachineMark, type HostSwitchMark } from './hostAccounts'
 
 const MIDDOT = String.fromCharCode(0xb7)
 
@@ -40,23 +39,23 @@ export interface SwitchAccountItem {
   active: boolean
   /** Listed but not offered. Never the current account. */
   disabled: boolean
-  /** 2.1.3-beta.20 section 5 (frame 3): on a tab through the session helper,
-   *  the account's sign-in on that machine (utils/hostAccounts
-   *  switchMachineMark). `needsSignIn`: picking it opens the not-signed-in
-   *  notice instead of switching. */
-  machine?: HostSwitchMark
 }
 
 /** One line for a row that has room for one (the strip's popup): the
- *  address, and the state after a middle dot, and the account's sign-in on
- *  a helper tab's machine after another. */
-export function switchItemHint(item: Pick<SwitchAccountItem, 'detail' | 'state' | 'machine'>): string {
-  const parts = [item.detail, item.state, item.machine?.text].filter((p): p is string => !!p)
+ *  address, and the state after a middle dot. 2.1.3-beta.33 (#550, the
+ *  approved Switch Account mockup v3; D47): no account's sign-in on a helper
+ *  tab's machine, and so no machine's name, on a row: the session menu and
+ *  its dialog (components/switch-account) are where that is read, and the
+ *  strip's popup now reads as they do. */
+export function switchItemHint(item: Pick<SwitchAccountItem, 'detail' | 'state'>): string {
+  const parts = [item.detail, item.state].filter((p): p is string => !!p)
   return parts.join(` ${MIDDOT} `)
 }
 
 /** The tab's machine and its accounts' last read, for a tab through the
- *  session helper (2.1.3-beta.20 section 5). */
+ *  session helper (2.1.3-beta.20 section 5). Its presence says the tab is
+ *  on another machine (a Codex list leaves this computer's own sign-in out
+ *  there); the machine's name and read are no longer drawn on a row. */
 export interface SwitchHostSource {
   machineName: string
   accounts: HostMachineAccounts | undefined
@@ -80,25 +79,22 @@ export function switchAccountItems(
     return sources.profiles.map((p) => {
       const current = p.id === session.profileId
       const inactive = !isAccountActive(p as AccountProfile)
-      const machine = host ? switchMachineMark(host.accounts?.accounts.find((a) => a.profileId === p.id), host.machineName, { elsewhere: hostElsewhere(host.accounts, p.id), earlierInstall: hostEarlierInstall(host.accounts, p.id) }) : undefined
       return {
         value: p.id,
         label: resolveAccountName(p.accountEmail, p.name, sources.aliases),
         detail: middleTruncateEmail(p.accountEmail),
-        title: machine?.title ?? p.accountEmail,
+        title: p.accountEmail,
         ...(inactive ? { state: 'inactive' as const } : {}),
         active: current,
         disabled: inactive && !current,
-        ...(machine ? { machine } : {}),
       }
     })
   }
   const snapshot = sources.snapshot
   // 2.1.3-beta.25 plan phase 4: a tab through the helper (`host`) is on the
   // account it names, or on the machine's own sign-in (none current); this
-  // computer's own sign-in is not offered there (no machine signs it in),
-  // and each account is marked with its sign-in on that machine, as Claude
-  // Code's are. Nothing of a launch here is asked there.
+  // computer's own sign-in is not offered there (no machine signs it in).
+  // Nothing of a launch here is asked there.
   const currentId = host ? session.providerAccountId : sessionProviderAccount({ provider, providerAccountId: session.providerAccountId }, snapshot)?.id
   return selectProviderAccounts(snapshot, provider).filter((a) => !host || !a.external).map((a) => {
     const current = a.id === currentId
@@ -107,16 +103,14 @@ export function switchAccountItems(
     const state: SwitchAccountState | undefined = inactive ? 'inactive' : blocked ? 'needs attention' : !host && launchNeedsAcknowledgement(a) ? 'confirm at launch' : undefined
     const label = a.providerLabel?.trim()
     const name = accountDisplayName(snapshot, a)
-    const machine = host ? switchMachineMark(host.accounts?.accounts.find((x) => x.profileId === a.id), host.machineName, { elsewhere: hostElsewhere(host.accounts, a.id), earlierInstall: hostEarlierInstall(host.accounts, a.id) }) : undefined
     return {
       value: a.id,
       label: name,
       detail: label ? middleTruncateEmail(label) : '',
-      title: machine?.title ?? (label || name),
+      title: label || name,
       ...(state ? { state } : {}),
       active: current,
       disabled: (inactive || blocked) && !current,
-      ...(machine ? { machine } : {}),
     }
   })
 }
