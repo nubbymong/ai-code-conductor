@@ -7,12 +7,14 @@
  * reported (src/main/sessions/carried-journals.ts).
  *
  * Every case runs on a temporary projects tree (os.tmpdir() is the test
- * worker's own root, tests/helpers/test-tmp.ts), never a real profile.
+ * worker's own root, tests/helpers/test-tmp.ts), never a real profile. None
+ * plants a link: the link rules (a link in the source never followed, one in
+ * the destination never written through, a destination folder that is a link
+ * refused) are in carried-journals-links.test.ts, which runs in CI only.
  *
  * Mutants this must catch: a copy that replaces a file already there; a copy
  * before the new transcript is there; an id or a folder name of any shape
- * taken; a link in the source followed; a link at the destination written
- * through; a carry armed with no account change, or with no conversation
+ * taken; a carry armed with no account change, or with no conversation
  * resumed; a report from another projects folder taken; a second report
  * copying again; a closed tab's carry kept; the wiring dropped from the
  * launch, the hook route or the close.
@@ -138,45 +140,15 @@ describe('the copy of a carried conversation\'s subagents folder', () => {
     expect(there(NEW)).toBe(false)
   })
 
-  it('never writes outside the projects folder: a link where the new id\'s folder goes is refused, and nothing lands where it leads', async () => {
+  it('never writes outside the projects folder: a file where the new id\'s folder or its subagents folder goes is refused, and nothing is written', async () => {
     switched()
-    const outside = path.join(base, 'outside')
-    fs.mkdirSync(outside)
-    fs.symlinkSync(outside, path.join(project, NEW), 'junction')
+    put(NEW, 'a file, not a folder\n')
     expect(await carrySubagents(projects, FOLDER, OLD, NEW)).toEqual({ done: 'refused', why: 'target-not-a-folder' })
-    expect(filesUnder(outside)).toEqual([])
-  })
-
-  it('a link inside the destination is never written through, and a link inside the source is never followed', async () => {
-    switched()
-    const outside = path.join(base, 'outside')
-    fs.mkdirSync(outside)
-    fs.writeFileSync(path.join(outside, 'secret.txt'), 'not the session\'s\n')
-    // A link in the destination where the run's folder goes.
-    fs.mkdirSync(path.join(project, NEW, 'subagents', 'workflows'), { recursive: true })
-    const away = path.join(base, 'away')
-    fs.mkdirSync(away)
-    fs.symlinkSync(away, path.join(project, NEW, 'subagents', 'workflows', RUN), 'junction')
-    // A link in the source to a folder outside the conversation's own.
-    fs.symlinkSync(outside, path.join(project, OLD, 'subagents', 'elsewhere'), 'junction')
-    const r = await carrySubagents(projects, FOLDER, OLD, NEW)
-    expect(r).toEqual({ done: 'copied', files: 1, kept: 0, skipped: 2, failed: 0 })
-    expect(filesUnder(away)).toEqual([])
-    expect(there(`${NEW}/subagents/elsewhere`)).toBe(false)
-    expect(filesUnder(path.join(project, NEW))).toEqual(['subagents/agent-a1.jsonl'])
-  })
-
-  it('a companion folder or subagents folder that is itself a link is not read', async () => {
-    put(`${NEW}.jsonl`, '{}\n')
-    const outside = path.join(base, 'outside')
-    fs.mkdirSync(path.join(outside, 'subagents', 'workflows', RUN), { recursive: true })
-    fs.writeFileSync(path.join(outside, 'subagents', 'workflows', RUN, 'journal.jsonl'), JOURNAL)
-    fs.symlinkSync(outside, path.join(project, OLD), 'junction')
-    expect(await carrySubagents(projects, FOLDER, OLD, NEW)).toEqual({ done: 'nothing', why: 'no-companion-folder' })
-    fs.mkdirSync(path.join(project, OTHER))
-    fs.symlinkSync(path.join(outside, 'subagents'), path.join(project, OTHER, 'subagents'), 'junction')
-    expect(await carrySubagents(projects, FOLDER, OTHER, NEW)).toEqual({ done: 'nothing', why: 'no-subagents' })
-    expect(there(NEW)).toBe(false)
+    expect(read(NEW)).toBe('a file, not a folder\n')
+    fs.rmSync(path.join(project, NEW))
+    put(`${NEW}/subagents`, 'a file, not a folder\n')
+    expect(await carrySubagents(projects, FOLDER, OLD, NEW)).toEqual({ done: 'refused', why: 'target-not-a-folder' })
+    expect(filesUnder(path.join(project, NEW))).toEqual(['subagents'])
   })
 
   it('stops at its entry and byte bounds; what it copied stays', async () => {
