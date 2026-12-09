@@ -51,8 +51,6 @@ export function lastReadingAgo(ago: string): string {
 export const NONE = 'None'
 /** The bar's window rows: the head over the hours. */
 export const RESETS_IN = 'Resets in'
-/** A window's figure in the bar, after its number. */
-export const USED_UNIT = '% used'
 /** A window past its reset, in place of its hours. */
 export const RESET_WORD = 'reset'
 

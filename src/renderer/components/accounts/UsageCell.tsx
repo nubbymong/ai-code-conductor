@@ -494,8 +494,6 @@ export function lineFigure(item: LedgerItem, now: number, reading: boolean): Lin
   return { kind: 'figure', used, approx, rag: ragFor(used), label: worst.label }
 }
 
-/** A line with no figure says why in a word or two; the dot's tooltip is
- *  the sentence the details say. */
 /** A registry account with no reading yet: "No session" while none runs on
  *  it; once one does (merged from every place the app knows of, the card's
  *  sessions pill), "No reading", waiting for that session's first reading
@@ -506,6 +504,8 @@ export function noSessionYet(item: Pick<LedgerItem, 'sessions' | 'entry'>): { ki
     : { kind: 'none', text: FIGURE_NO_SESSION, why: NO_SESSION_YET_LINE }
 }
 
+/** A line with no figure says why in a word or two; the dot's tooltip is
+ *  the sentence the details say. */
 function noFigure(item: LedgerItem): LineFigure {
   if (item.source === 'profile') {
     const row = item.row
