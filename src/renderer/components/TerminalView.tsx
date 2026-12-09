@@ -1826,15 +1826,13 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           }
 
           // planning #508: a context-shaped figure in the text only triggers the
-          // cost and limit parse below, as it always did. It sets NO context
-          // share: the status line is the only writer of the context meter
-          // (terminal/contextPercent.ts). A figure in a Claude Code or Codex
-          // terminal is the conversation's (a reply, a sub-agent's output),
-          // which painted 100% beside "194k / 1.0m", and a terminal-only
-          // session shows no context figure at all. Nor does an agent
-          // session's text set its cost or its 5h and 7d figures: its status
-          // line carries them (terminalTextIsStatusSource), and an agent's
-          // "$5 ... 5h: 80%" in the conversation is not this session's.
+          // cost and limit parse below. It sets NO context share: the status
+          // line is the only writer of the context meter
+          // (terminal/contextPercent.ts), and a terminal tab shows none. This
+          // parse runs for a terminal tab only (the gate in the data handler
+          // below). terminalTextIsStatusSource stays the one reader of whose
+          // text may set cost, 5h and 7d, so a gate that is widened later
+          // cannot let an agent session's conversation set them.
           const contextReading = readContextPercent(contextBuffer)
           if (contextReading) {
             if (terminalTextIsStatusSource({ shellOnly })) {
@@ -1865,7 +1863,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           // started a new task."
           if (attentionTimerRef.current) clearTimeout(attentionTimerRef.current)
           const promptPattern = /[❯$#>]\s*$|\(y\/n\)\s*$|\?\s*$|Do you want|Yes\/No|Accept\?|approve/i
-          if (shellOnly && promptPattern.test(stripped.trim()) && !attentionAckedRef.current) {
+          if (promptPattern.test(stripped.trim()) && !attentionAckedRef.current) {
             attentionTimerRef.current = setTimeout(() => {
               attentionTimerRef.current = null
               // needsAttention: only for inactive tabs (controls tab notification dot)
