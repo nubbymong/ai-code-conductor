@@ -106,15 +106,20 @@ describe('the windows a line shows', () => {
 // "WHy dont you simply have resets represented in a number of hours from
 // now", so it counts down, with the exact day and time as its tooltip.
 describe('the Resets column', () => {
-  // The time as the locale words it (12- or 24-hour), as the column does.
-  const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase()
+  // The time on the 24-hour clock, as the Services overlay and the Machines
+  // page write it (lane V2 fix round: one time style in the app).
+  const two = (n: number) => String(n).padStart(2, '0')
+  const time = (ms: number) => `${two(new Date(ms).getHours())}:${two(new Date(ms).getMinutes())}`
   const date = (ms: number) => new Date(ms).toLocaleDateString([], { day: 'numeric', month: 'short' })
   const iso = (ms: number) => new Date(ms).toISOString()
 
-  it('the tooltip\'s day and time: Today, Tomorrow, else the date; the locale\'s own clock', () => {
+  it('the tooltip\'s day and time: Today, Tomorrow, else the date; the 24-hour clock, never am or pm', () => {
     const today = on(DEC, 3, 20, 50)
     const tomorrow = on(DEC, 4, 8, 50)
     const later = on(DEC, 10, 8, 0)
+    expect(resetDayTime(iso(today), NOW)).toBe('Today 20:50')
+    expect(resetDayTime(iso(tomorrow), NOW)).toBe('Tomorrow 08:50')
+    expect(resetDayTime(iso(later), NOW)).toBe(`${date(later)} 08:00`)
     expect(resetDayTime(iso(today), NOW)).toBe(`Today ${time(today)}`)
     expect(resetDayTime(iso(tomorrow), NOW)).toBe(`Tomorrow ${time(tomorrow)}`)
     expect(resetDayTime(iso(later), NOW)).toBe(`${date(later)} ${time(later)}`)
@@ -207,8 +212,10 @@ describe('the Resets column', () => {
     expect(resetTitle({ resetsAt: 'not a time' }, NOW, false)).toBe('')
   })
 
-  it('its tooltip holds the exact day and time: "Resets Tomorrow 8:50 am", "Back ...", "Reset Today 1:05 pm"', () => {
+  it('its tooltip holds the exact day and time: "Resets Tomorrow 08:50", "Back ...", "Reset Today 13:05"', () => {
     const tomorrow = on(DEC, 4, 8, 50)
+    expect(resetTitle({ resetsAt: iso(tomorrow) }, NOW, false)).toBe('Resets Tomorrow 08:50')
+    expect(resetTitle({ resetsAt: iso(on(DEC, 3, 13, 5)) }, NOW, false)).toBe('Reset Today 13:05')
     expect(resetTitle({ resetsAt: iso(tomorrow) }, NOW, false)).toBe(`Resets Tomorrow ${time(tomorrow)}`)
     expect(resetTitle({ resetsAt: iso(tomorrow) }, NOW, true)).toBe(`Back Tomorrow ${time(tomorrow)}`)
     const passed = on(DEC, 3, 13, 5)

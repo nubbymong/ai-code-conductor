@@ -33,6 +33,7 @@ import { canOfferSignInAgain } from '../../stores/providerAccountsStore'
 import { ragFor, type RagState } from '../usage-dots'
 import { WINDOW_COLS, WINDOW_ROW_PX } from './layout'
 import { calendarDays, shortDate } from './ledger'
+import { clockText } from '../services/servicesModel'
 import {
   MetersPending, MUTED, type FormRowSpec, NO_READING_LINE, NO_READING_SESSION_LINE, NO_SESSION_YET_LINE, PER_TOKEN_LINE, RateLimitedLine,
   UNAVAILABLE_LINE, WAITING_FIRST_LINE, codexCreditsText, creditsText, estimateLine, figuresAreEstimate, inSessionLine, readingLine, signInWhy,
@@ -69,16 +70,17 @@ export function keptWindowAges(buckets: readonly UsageBucket[], now: number): st
     .map((b) => `${b.label} as of ${relAgo(b.readingAt!, now)}`)
 }
 
-/** When a window resets, as a day and a time: "Today 8:50 am", "Tomorrow
- *  8:50 am", else the page's short date, "10 Dec 8:00 am"; the time in the
- *  locale's own 12- or 24-hour clock, as the old reset words had it. The
- *  Resets cell's tooltip says it (resetTitle). '' for a time that cannot be
- *  read. */
+/** When a window resets, as a day and a time: "Today 20:50", "Tomorrow
+ *  08:50", else the page's short date, "10 Dec 08:00"; the time on the
+ *  24-hour clock, as the Services overlay and the Machines page write it
+ *  (services/servicesModel.ts clockText; 2.1.3-beta.33 lane V2: one time
+ *  style in the app). The Resets cell's tooltip says it (resetTitle). ''
+ *  for a time that cannot be read. */
 export function resetDayTime(iso: string, now: number): string {
   const at = new Date(iso).getTime()
   if (!Number.isFinite(at)) return ''
   try {
-    const time = new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase()
+    const time = clockText(at)
     const days = calendarDays(now, at)
     const day = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : shortDate(at, now)
     return `${day} ${time}`
@@ -136,8 +138,8 @@ export function resetText(bucket: Pick<UsageBucket, 'resetsAt'>, now: number, us
 }
 
 /** The Resets cell's tooltip: the exact day and time it counts to, "Resets
- *  Tomorrow 8:50 am", "Back Tomorrow 8:50 am" for a used-up window, "Reset
- *  Today 1:05 pm" for one past its reset. '' for a time that cannot be read. */
+ *  Tomorrow 08:50", "Back Tomorrow 08:50" for a used-up window, "Reset
+ *  Today 13:05" for one past its reset. '' for a time that cannot be read. */
 export function resetTitle(bucket: Pick<UsageBucket, 'resetsAt'>, now: number, usedUp: boolean): string {
   const at = resetAt(bucket)
   const when = Number.isFinite(at) ? resetDayTime(bucket.resetsAt, now) : ''
