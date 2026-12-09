@@ -22,11 +22,11 @@ function prereleaseChipLabel(): string {
  * chip from the first screen, and a chosen "Stable only" shows none.
  *
  * Its fill is the brand colour mixed over an opaque --surface-panel, not over
- * whatever is beneath it, as the attention pill does (ui/StatusPill). While a
- * service is degraded the title bar tints its middle, where the chip sits,
- * with amber, peach or red, and over that tint a see-through wash measured
- * 3.6:1. Mixed over the panel it clears 4.5:1 on every surface it is drawn on,
- * pinned in tests/unit/renderer/token-contrast.test.ts.
+ * whatever is beneath it. While a service is degraded the title bar tints
+ * its middle, where the chip sits, with amber, peach or red, and over that
+ * tint a see-through wash measured 3.6:1. Mixed over the panel it clears
+ * 4.5:1 on every surface it is drawn on, pinned in
+ * tests/unit/renderer/token-contrast.test.ts.
  */
 export function PrereleaseChip({ className }: { className?: string }) {
   const onBeta = useSettingsStore((s) => s.settings.updateChannel) === 'beta'

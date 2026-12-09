@@ -236,7 +236,7 @@ export function AccountsSection({ machine, rows, open, onToggle, onOpenAccounts,
                   <Chip colour={a.colour} />
                   <RowName text={a.name} testId={`${testId}-name`} />
                   {a.role && <span className="shrink-0 text-[11px] leading-[18px]" style={{ color: 'var(--text-muted)' }} data-testid={`${testId}-role`}>{a.role}</span>}
-                  <span className="ml-auto flex items-center gap-1.5 shrink-0" title={a.inUse > 0 || a.signedIn !== true ? undefined : W.signedIn} data-testid={`${testId}-end`}>
+                  <span className="ml-auto flex items-center gap-1.5 shrink-0" title={a.inUse > 0 || a.signedIn !== true || a.state === 'someone-else' ? undefined : W.signedIn} data-testid={`${testId}-end`}>
                     {a.inUse > 0 && <InUsePill n={a.inUse} label={inUseLabel(a.inUse)} testId={`${testId}-in-use`} />}
                   </span>
                   <MachineMenu items={items} label={`${a.name}: ${W.actions}`} testId={`${testId}-row-menu`} />

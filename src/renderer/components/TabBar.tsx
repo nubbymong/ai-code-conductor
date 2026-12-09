@@ -204,8 +204,10 @@ interface TabInfo { key: string; name: string; state?: CardState; color?: string
 /** A tab a tab's edge may stand past the strip's and still count as seen
  *  (mockup v7 overflow(): 10px). */
 const OVER_SLACK = 10
-/** How far in from the strip's edge a tab is brought into view. */
-const REVEAL_PAD = 16
+/** How far in from the strip's edge a tab is brought into view: clear of the
+ *  28px edge fade (mockup v7 reveal(): 34px), so the open tab's close button
+ *  and alert mark are never drawn under the mask. */
+const REVEAL_PAD = 34
 
 /** The tabs of `row` out of sight, by key, and which ends have more behind
  *  them. Pure of React, so a test can lay the strip out. */
@@ -385,7 +387,8 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
   }, [openKey, sessions.length, openPageTabs.length, measure])
 
   // The list of tabs out of sight: closed by a press outside it, Esc, a
-  // resize or the window losing focus; Esc gives the keys back to its button.
+  // resize, the window losing focus, or Tab / focus moving off it (its own
+  // onBlur and onKeyDown); Esc gives the keys back to its button.
   React.useEffect(() => {
     if (!overAt) return
     const close = () => setOverAt(null)
@@ -433,6 +436,11 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
   // is drawn below).
   const infos: TabInfo[] = []
   const overOpen = overAt !== null
+  // Focus leaving the list and its button for anything else closes the list.
+  const overBlur = (e: React.FocusEvent) => {
+    const to = e.relatedTarget as Node | null
+    if (to && !overMenuRef.current?.contains(to) && !overRef.current?.contains(to)) setOverAt(null)
+  }
   const toggleOver = () => {
     if (overOpen) { setOverAt(null); return }
     const r = overRef.current?.getBoundingClientRect()
@@ -625,6 +633,7 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
         title={overSay}
         tabIndex={shown.length === 0 ? -1 : undefined}
         onMouseDown={(e) => e.stopPropagation()}
+        onBlur={overBlur}
         onClick={toggleOver}
         data-testid="tab-over"
       >
@@ -642,7 +651,10 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
           aria-label="More tabs"
           style={{ top: overAt.top, right: overAt.right }}
           onMouseDown={(e) => e.stopPropagation()}
+          onBlur={overBlur}
           onKeyDown={(e) => {
+            // Tab leaves a menu: it closes, and the keys go on from its button.
+            if (e.key === 'Tab') { setOverAt(null); overRef.current?.focus(); return }
             if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
             e.preventDefault()
             const items = Array.from(overMenuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])

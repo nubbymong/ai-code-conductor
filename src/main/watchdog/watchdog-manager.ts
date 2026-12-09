@@ -748,7 +748,8 @@ export class WatchdogManager {
   }
 
   /** The neutral state a torn-down session publishes: 'monitoring', not
-   *  waiting, not given up — which the WatchdogBadge renders as nothing. */
+   *  waiting, not given up — which the session card draws as neither its
+   *  retry state nor its gave-up state. */
   private clearedState(sessionId: string): WatchdogPublicState {
     return {
       sessionId,
