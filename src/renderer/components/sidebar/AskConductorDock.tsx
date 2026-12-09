@@ -9,7 +9,8 @@ import { LightbulbMark } from '../ui/LightbulbMark'
 import askMarkUrl from '../../assets/aicc-code-conductor.svg'
 import DockRowMenu from './DockRowMenu'
 import HideDockFeatureDialog, { type DockFeature } from '../HideDockFeatureDialog'
-import { SessionTypeBadge, ProviderMark } from './Badges'
+import { HarnessPill, ProviderMark, harnessName } from './Badges'
+import { Cap } from '../ui/Cap'
 
 /**
  * The sidebar dock: Ask Conductor, and the tip of the day beneath it.
@@ -30,10 +31,16 @@ import { SessionTypeBadge, ProviderMark } from './Badges'
  * Either row can be hidden from its own right-click menu. That turns the
  * FEATURE off, not just the row (see HideDockFeatureDialog), and Settings ->
  * General is the way back.
+ *
+ * 2.1.3-beta.33 lane SB: both are foot cards, as the approved "Sidebar and
+ * title bar" mockup v8 draws them (canvas 5b62f2d2c19a90a247b94b0e, .fcard):
+ * the session card's surface, line and rhythm. Ask is its name and, while
+ * both assistants are on, the one it runs on; no subtitle (review finding
+ * 11). The tip card is the tip, then one pill: how many are new, and Next.
  */
 
 interface Props {
-  /** Collapsed icon rail: no label, no subtitle, just the marks. */
+  /** Collapsed icon rail: no label, just the marks. */
   collapsed?: boolean
   /** Bring the sessions view forward after opening (the Ask tab is a session
    *  tab, so a page tab would otherwise stay in front of it). */
@@ -110,16 +117,9 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
     if (feature === 'tips') useTipsStore.getState().silenceUntilRestart()
   }
 
-  // The one line that says what Ask is FOR. It reads under the label in the
-  // expanded rail and is the tooltip / accessible name in the collapsed one,
-  // where there is no room for a subtitle. Owner wording, #372: "about this
-  // app" undersold it -- Ask also changes settings and features for you.
-  const askSubtitle = 'Ask about and customise app functionality'
-  const askTitle = askBlocked
-    ? `${ASK_LABEL} -- ${ASK_CLAUDE_OFF}`
-    : running
-      ? `${ASK_LABEL} -- go to the open session`
-      : `${ASK_LABEL} -- ${askSubtitle.toLowerCase()}`
+  // Its name, and what a click does; while it cannot open, why (a reason is
+  // a hover). No subtitle and no explaining line (review finding 11, #565).
+  const askTitle = askBlocked ? ASK_CLAUDE_OFF : running ? `Open ${ASK_LABEL}` : ASK_LABEL
   // The collapsed rail has no room for the notice line, so it rides the
   // tooltip there.
   const collapsedTitle = noticeLine ? `${askTitle}. ${noticeLine}` : askTitle
@@ -136,9 +136,11 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
   const copyKept = () => {
     if (keptForNotice) void navigator.clipboard?.writeText(keptForNotice).catch(() => {})
   }
+  // The harness pill every page draws (Badges.tsx HarnessPill): the logo
+  // alone, in its colour.
   const typeBadge = badgeProvider && (
-    <span data-ux-id="sidebar-ask-type-badge" className="shrink-0">
-      <SessionTypeBadge kind={badgeProvider} />
+    <span data-ux-id="sidebar-ask-type-badge" className="ask-h">
+      <HarnessPill harness={badgeProvider} mark label={harnessName(badgeProvider)} logoTestId={`type-badge-${badgeProvider}`} />
     </span>
   )
   // aria-disabled, not `disabled`: a disabled button gets no right-click, and
@@ -150,6 +152,9 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
   // "not now" the user chose in the modal -- honoured until the next launch.
   const tipReady = !!onShowTip && showTips && !silenced && !!currentTipId && !!currentTip
   const unseen = showTips ? countUnseenTips(tracking) : 0
+  // Next: the tip on screen is stamped as shown, so a tip still new is one
+  // Next can bring; with none left, there is no Next to press.
+  const nextTip = () => useTipsStore.getState().pickNextTip()
 
   // THE stamp. A tip counts as shown when it reaches the screen, and this row is
   // where that happens -- picking one two seconds after launch is not showing it
@@ -167,13 +172,8 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
   const shell = (children: React.ReactNode) => (
     <div
       data-ux-id="sidebar-dockzone"
-      className={`shrink-0 p-2 border-t ${collapsed ? 'mt-auto' : ''}`}
-      style={{
-        borderColor: 'var(--border-subtle)',
-        background: collapsed
-          ? undefined
-          : 'linear-gradient(180deg, transparent, color-mix(in srgb, var(--brand) 7%, transparent))',
-      }}
+      className={collapsed ? 'shrink-0 p-2 border-t mt-auto' : 'dock'}
+      style={collapsed ? { borderColor: 'var(--border-subtle)' } : undefined}
     >
       {children}
     </div>
@@ -238,7 +238,7 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
             data-ux-id="sidebar-tip-pill"
             onClick={onShowTip}
             onContextMenu={openMenu('tips')}
-            title={`Tip -- ${currentTip!.content.shortText}`}
+            title={currentTip!.content.shortText}
             aria-label={`Tip. ${currentTip!.content.shortText}`}
             className="w-8 h-8 flex items-center justify-center rounded-lg transition-colors focus-ring relative"
             style={{
@@ -265,7 +265,7 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
   }
 
   return shell(
-    <div className="flex flex-col gap-1.5">
+    <>
       {showAsk && (
         <>
           <button
@@ -275,21 +275,11 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
             onContextMenu={openMenu('ask')}
             title={askTitle}
             aria-disabled={askBlocked || undefined}
-            className={`w-full flex items-center gap-2 px-2 py-2 rounded-lg text-left transition-colors focus-ring${offStyle}`}
-            style={{
-              background: `color-mix(in srgb, var(--brand) ${isActive ? 22 : 13}%, transparent)`,
-              border: '1px solid color-mix(in srgb, var(--brand) 42%, transparent)',
-            }}
+            data-on={isActive ? '' : undefined}
+            className={`ask fcard focus-ring${offStyle}`}
           >
-            <img src={askMarkUrl} alt="" aria-hidden className="w-[24px] h-[24px] shrink-0 -my-0.5" draggable={false} />
-            <span className="min-w-0 flex-1">
-              <span className="block text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
-                {ASK_LABEL}
-              </span>
-              <span className="block text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
-                {askSubtitle}
-              </span>
-            </span>
+            <img src={askMarkUrl} alt="" aria-hidden className="ask-mark" draggable={false} />
+            <span className="ask-t" data-ux-id="sidebar-ask-name">{ASK_LABEL}</span>
             {typeBadge}
             {running && (
               <span
@@ -347,29 +337,26 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
       )}
 
       {tipReady && (
-        <button
-          type="button"
+        // The card IS the tip (#361): a click or Enter opens it (TipCard,
+        // anchored here). Its pill: how many are new, then Next.
+        <div
+          role="button"
+          tabIndex={0}
           data-ux-id="sidebar-tip-pill"
           onClick={onShowTip}
+          onKeyDown={(e) => {
+            if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return
+            e.preventDefault()
+            onShowTip!()
+          }}
           onContextMenu={openMenu('tips')}
           title={currentTip!.content.shortText}
-          className="w-full flex items-center gap-2 px-2 py-2 rounded-lg text-left transition-colors focus-ring"
-          style={{
-            background: 'color-mix(in srgb, var(--accent-tip) 13%, transparent)',
-            border: '1px solid color-mix(in srgb, var(--accent-tip) 42%, transparent)',
-          }}
+          className="tip fcard focus-ring"
         >
-          <LightbulbMark className="w-[17px] h-[17px] shrink-0" style={{ color: 'var(--accent-tip)' }} />
-          {/* The row IS the tip (#361). It used to carry a "Tip of the day"
-              header over the tip in 10px muted text, which spent the widest line
-              of a 256px rail on a label the lightbulb already says -- and left
-              the tip itself one truncated line. Two lines at 11px fit the
-              longest headline in the library without an ellipsis. */}
-          <span
-            data-ux-id="sidebar-tip-text"
-            className="min-w-0 flex-1 block text-[11px] leading-[1.35] line-clamp-2"
-            style={{ color: 'var(--text-primary)' }}
-          >
+          <LightbulbMark className="tip-ico" />
+          {/* Two lines where the panel is wide, three at the width it opens
+              at: a tip is never cut. */}
+          <span data-ux-id="sidebar-tip-text" className="tip-t">
             {currentTip!.content.shortText}
           </span>
           {/* The tip card's mark for a tip about one assistant alone (the
@@ -378,25 +365,36 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
             <ProviderMark providerId={currentTip!.tip.provider} size={14} title={TIP_PROVIDER_NAMES[currentTip!.tip.provider]} />
           )}
           {unseen > 0 && (
-            // A counter, not a worded pill: "3 new" cost more of the row than the
-            // tip could spare, and the tooltip carries the wording.
-            <span
-              data-ux-id="sidebar-tip-count"
-              className="shrink-0 min-w-[16px] h-4 px-1 inline-flex items-center justify-center text-[9.5px] tabular-nums rounded-full"
-              style={{
-                color: 'var(--text-muted)',
-                border: '1px solid var(--border-strong)',
-              }}
-              title={`${unseen} tip${unseen === 1 ? '' : 's'} you have not been shown yet`}
-              aria-label={`${unseen} new tip${unseen === 1 ? '' : 's'}`}
-            >
-              {unseen}
+            <span className="tip-pill">
+              <Cap label={`${unseen} new tip${unseen === 1 ? '' : 's'}`}>
+                <span
+                  data-ux-id="sidebar-tip-count"
+                  className="tip-n"
+                  title={`${unseen} new`}
+                  aria-label={`${unseen} new tip${unseen === 1 ? '' : 's'}`}
+                >
+                  {unseen}
+                </span>
+                <button
+                  type="button"
+                  className="tip-next"
+                  data-ux-id="sidebar-tip-next"
+                  title="Next"
+                  aria-label="Next tip"
+                  onClick={(e) => { e.stopPropagation(); nextTip() }}
+                  onKeyDown={(e) => e.stopPropagation()}
+                >
+                  <svg viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                    <path d="M3.5 1.5L7 5l-3.5 3.5" />
+                  </svg>
+                </button>
+              </Cap>
             </span>
           )}
-        </button>
+        </div>
       )}
 
       {menus}
-    </div>,
+    </>,
   )
 }

@@ -1358,6 +1358,50 @@ button.grp-tw:hover { color: var(--text-primary); }
 .side[data-density="compact"] :is(.q2-pill .cap, .q2-mult) { height: 16px; }
 .side[data-density="compact"] .q2-n { height: 16px; }
 .side[data-density="compact"] .sv-dot { width: 6px; height: 6px; }
+/* ---------- the foot cards: Ask Conductor and the tip (sidebar/AskConductorDock.tsx) ---------- */
+/* 2.1.3-beta.33 lane SB, mockup v8 .fcard: the session card's surface, line
+   and rhythm. Ask is its name and the one it runs on; the tip card is the
+   tip, then one pill: how many are new, and Next. */
+.dock { container: dock / inline-size; flex: none; display: flex; flex-direction: column; gap: 4px; padding: 8px; }
+.fcard {
+  --own: var(--text-secondary); --edge: color-mix(in srgb, var(--own) 34%, transparent);
+  position: relative; display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 7px 10px;
+  border: 1px solid var(--off-line); border-radius: 9px; text-align: left; cursor: pointer;
+  background-color: var(--off-surface); background-image: linear-gradient(90deg, var(--edge) 0, var(--edge) 2.5px, transparent 3.5px); background-repeat: no-repeat;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.025), 0 6px 12px -9px rgba(0,0,0,.6);
+  transition: background-color var(--m-light) var(--m-ease), border-color var(--m-light) var(--m-ease);
+}
+.fcard:is(:hover, :focus-visible) { --edge: color-mix(in srgb, var(--own) 62%, transparent); background-color: var(--card-surface-hover); }
+.ask.fcard { --own: var(--brand); }
+.ask.fcard[data-on] { --edge: var(--own); background-color: var(--card-surface-hover); }
+.ask-mark { flex: none; display: block; width: 20px; height: 20px; }
+.ask-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 20px; font-weight: 600; color: var(--off-name); transition: color var(--m) var(--m-ease); }
+.ask.fcard:is(:hover, :focus-visible, [data-on]) .ask-t { color: var(--text-primary); }
+.ask-h { flex: none; display: inline-flex; opacity: .7; transition: opacity var(--m-light) var(--m-ease); }
+.ask.fcard:is(:hover, :focus-visible) .ask-h { opacity: 1; }
+.tip-ico { flex: none; display: block; width: 14px; height: 14px; margin: 0 3px; color: var(--text-secondary); }
+.tip-t { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 11px; line-height: 15px; color: var(--text-secondary); }
+.tip-pill { flex: none; display: inline-flex; }
+.tip-pill .cap { background-color: transparent; }
+.tip-n { display: inline-flex; align-items: center; padding: 0 6px 0 8px; font-variant-numeric: tabular-nums; color: var(--text-secondary); background-color: color-mix(in srgb, var(--text-primary) 8%, transparent); }
+.tip-next { display: inline-flex; align-items: center; margin: 0; padding: 0 7px 0 5px; border: 0; cursor: pointer; color: color-mix(in srgb, var(--text-secondary) 60%, var(--text-muted)); background-color: color-mix(in srgb, var(--text-primary) 6%, transparent); transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
+.tip-next svg { display: block; width: 9px; height: 9px; }
+.tip-next:hover { color: var(--text-primary); background-color: color-mix(in srgb, var(--text-primary) 14%, transparent); }
+.tip-next:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: -2px; }
+/* A tip is never cut: two lines where the panel is wide, three at the width
+   the panel opens at and narrower. */
+@container dock (width < 250px) {
+  .tip-t { -webkit-line-clamp: 3; }
+}
+.side[data-density="compact"] .dock { gap: 3px; padding: 6px 8px; }
+.side[data-density="compact"] .fcard { padding: 3px 8px 3px 9px; border-radius: 8px; }
+.side[data-density="compact"] .ask-mark { width: 16px; height: 16px; }
+.side[data-density="compact"] .ask-t { font-size: 12px; line-height: 16px; }
+.side[data-density="compact"] .tip-ico { width: 12px; height: 12px; margin: 0 2px; }
+.side[data-density="compact"] .tip-t { font-size: 10.5px; line-height: 14px; }
+@media (prefers-contrast: more) {
+  .fcard { --edge: var(--own); border-color: var(--border-strong); }
+}
 .meter-fill { height: 100%; border-radius: 9999px; transition: width 500ms ease, background-color 200ms ease; }
 .meter-neutral { background: var(--text-muted); }
 .meter-warn    { background: var(--status-warning); }

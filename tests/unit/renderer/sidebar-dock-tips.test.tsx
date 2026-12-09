@@ -93,11 +93,12 @@ describe('sidebar dock -- the tip row', () => {
   it('gives the headline two lines rather than truncating it to one', () => {
     // 256px rail, minus the mark and the counter, is about 30 characters at
     // 11px -- and the longest headline in the library is 59. One line meant an
-    // ellipsis on nearly half the library; the clamp is what buys the room.
+    // ellipsis on nearly half the library; the clamp is what buys the room
+    // (2.1.3-beta.33 lane SB: styles.css .tip-t, two lines, three under 250px).
     armTip()
     render()
     const text = q('sidebar-tip-text')!
-    expect(text.className).toContain('line-clamp-2')
+    expect(text.className).toBe('tip-t')
     expect(text.className).not.toContain('truncate')
   })
 
@@ -256,25 +257,72 @@ describe('sidebar dock -- hiding a feature', () => {
   })
 })
 
-describe('sidebar dock -- the Ask row copy (#372)', () => {
-  const SUBTITLE = 'Ask about and customise app functionality'
+// 2.1.3-beta.33 lane SB (review finding 11; mockup v8 .fcard): the Ask card
+// is its name, no subtitle; its hover says what a click does, with no "--".
+describe('sidebar dock -- the Ask card is its name (finding 11)', () => {
+  const OLD_SUBTITLE = 'Ask about and customise app functionality'
 
-  it('says what Ask is for under the label, not just "About this app"', () => {
+  it('no subtitle: the card reads Ask Conductor and nothing under it', () => {
     render()
     const ask = q('sidebar-ask-pill')!
-    expect(ask.textContent).toContain(SUBTITLE)
-    expect(ask.textContent).not.toContain('About this app')
+    expect(ask.textContent).toBe('Ask Conductor')
+    expect(ask.textContent).not.toContain(OLD_SUBTITLE)
+    expect(q('sidebar-ask-name')!.className).toBe('ask-t')
+    expect(ask.className.split(' ')).toEqual(expect.arrayContaining(['ask', 'fcard']))
   })
 
-  it('carries the same wording in the tooltip, expanded and collapsed', () => {
+  it('its hover is its name, or Open once a session runs; no "--", expanded and collapsed', () => {
     render()
-    expect(q('sidebar-ask-pill')!.getAttribute('title')).toContain(SUBTITLE.toLowerCase())
+    expect(q('sidebar-ask-pill')!.getAttribute('title')).toBe('Ask Conductor')
     render({ collapsed: true })
     const rail = q('sidebar-ask-pill')!
-    // The collapsed rail has no visible subtitle, so the tooltip and the
-    // accessible name are the only places the wording reaches the user.
-    expect(rail.getAttribute('title')).toContain(SUBTITLE.toLowerCase())
-    expect(rail.getAttribute('aria-label')).toContain(SUBTITLE.toLowerCase())
+    expect(rail.getAttribute('title')).toBe('Ask Conductor')
+    expect(rail.getAttribute('aria-label')).toBe('Ask Conductor')
+    useSessionStore.setState({ sessions: [{ id: 'ask', kind: 'ask', label: 'Ask Conductor', workingDirectory: 'C:/res/help', model: '', color: '', status: 'idle', createdAt: 1, sessionType: 'local' } as never] })
+    render()
+    expect(q('sidebar-ask-pill')!.getAttribute('title')).toBe('Open Ask Conductor')
+  })
+})
+
+// 2.1.3-beta.33 lane SB (mockup v8 .tip.fcard): the tip card is the tip, then
+// one pill (ui/Cap.tsx): how many are new, and Next.
+describe('sidebar dock -- the tip card\'s count and Next', () => {
+  it('Next brings another tip in place, without opening the tip', () => {
+    const tip = armTip()
+    const shown = vi.fn()
+    render({ onShowTip: shown })
+    const next = q('sidebar-tip-next') as HTMLButtonElement
+    expect(next.getAttribute('aria-label')).toBe('Next tip')
+    expect(next.closest('.cap')!.querySelector('[data-ux-id="sidebar-tip-count"]')).not.toBeNull()
+    act(() => { next.click() })
+    expect(shown).not.toHaveBeenCalled()
+    const now = useTipsStore.getState().currentTipId
+    expect(now).not.toBeNull()
+    expect(now).not.toBe(tip.id)
+    expect(q('sidebar-tip-pill')).not.toBeNull()
+  })
+
+  it('a click on the card, or Enter on it, opens the tip', () => {
+    armTip()
+    const shown = vi.fn()
+    render({ onShowTip: shown })
+    const card = q('sidebar-tip-pill') as HTMLElement
+    act(() => { card.click() })
+    act(() => { card.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })
+    expect(shown).toHaveBeenCalledTimes(2)
+    // Enter on Next is Next's, not the card's.
+    act(() => { q('sidebar-tip-next')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })
+    expect(shown).toHaveBeenCalledTimes(2)
+  })
+
+  it('with no new tip left, there is no count and no Next', () => {
+    const tip = armTip()
+    const tipsShown = Object.fromEntries(TIPS_LIBRARY.map((t) => [t.id, 1]))
+    useTipsStore.setState({ currentTipId: tip.id, tracking: { ...EMPTY, tipsShown } })
+    render()
+    expect(q('sidebar-tip-pill')).not.toBeNull()
+    expect(q('sidebar-tip-count')).toBeNull()
+    expect(q('sidebar-tip-next')).toBeNull()
   })
 })
 

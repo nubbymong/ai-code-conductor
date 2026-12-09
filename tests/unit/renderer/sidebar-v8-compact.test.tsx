@@ -189,3 +189,40 @@ describe('Settings: "Compact sidebar", a switch on the same one setting', () => 
     expect(field).toContain('asSwitch')
   })
 })
+
+// Every part of the panel has its compact size, as v8's compact strip draws
+// it: the control row, a group's header, the session card, a saved row and
+// the foot cards, each tighter and its words a step smaller.
+describe('every sidebar part has its compact layout (mockup v8)', () => {
+  const rule = (sel: string) => {
+    const at = CSS.indexOf(`\n${sel} {`)
+    expect(at, `no "${sel}" rule`).toBeGreaterThan(-1)
+    return CSS.slice(at, CSS.indexOf('}', at))
+  }
+  const C = '.side[data-density="compact"]'
+
+  it('the control row and a group\'s header', () => {
+    expect(rule(C)).toContain('--ctl-h: 24px')
+    expect(rule(`${C} .side-top`)).toContain('padding: 6px 8px')
+    expect(rule(`${C} .grp-head`)).toContain('min-height: 18px')
+  })
+
+  it('a saved row: 24px against 32px, its name at 12px against 13px', () => {
+    expect(rule('.q2-row')).toContain('height: 32px')
+    expect(rule(`${C} .q2-row`)).toContain('height: 24px')
+    expect(rule(`${C} .q2-name`)).toContain('font-size: 12px')
+  })
+
+  it('the session card', () => {
+    expect(rule(`${C} .session-card`)).toContain('padding: 4px 8px 4px 9px')
+    expect(rule(`${C} .cd-name`)).toContain('font-size: 12px')
+  })
+
+  it('the foot cards: Ask and the tip', () => {
+    expect(rule('.fcard')).toContain('padding: 7px 10px')
+    expect(rule(`${C} .fcard`)).toContain('padding: 3px 8px 3px 9px')
+    expect(rule(`${C} .dock`)).toContain('padding: 6px 8px')
+    expect(rule(`${C} .ask-t`)).toContain('font-size: 12px')
+    expect(rule(`${C} .tip-t`)).toContain('font-size: 10.5px')
+  })
+})
