@@ -28,7 +28,10 @@ trust your judgement".
 - `README.md`: the hero banner and the shots of the sessions, the Agent Canvas, Tokenomics,
   Logs and Insights are removed, since each shows the old sidebar. The one sidebar shot is
   `docs/screenshots/shot-sidebar.png`, the sidebar refresh shot of CI run 48190878738 (lane
-  L16, artifact snap-e2e-windows-2025), whose cards hold the e2e run's stand-in data only. The
+  L16, artifact snap-e2e-windows-2025), whose cards hold the e2e run's stand-in data only. That
+  run was on L16's f68d07367, before round F3 (4b47909cc): the shot shows Quick Start's start
+  controls always in sight and Saved and Running as two buttons, where the base draws Quick
+  Start's rows in a tray (a running row shows its count) and one sunken switch. The
   prose says what is built: the session card, the Accounts page as cards, the Machines page,
   Keep running, the helper updating itself, and Snap keeping no copy.
 - `docs/USER_GUIDE.md`: two new sections, "The Machines page" and "Notices, copying and
@@ -79,7 +82,20 @@ on Windows, and the credential store and SSH sign-in for a machine added by its 
   4096-byte read the protocol doc now names. Not this lane's file, and Rust is not built here.
 - The Machines page has no way to open the Feature Guide.
 - `step-machines.jpg`, the README's removed shots and the hero banner need a recapture of the
-  new UI before they come back.
+  new UI before they come back. So do the README's sidebar shot (it predates F3, above) and the
+  Feature Guide cards' own shots that show the old sidebar: `step-tokenomics.jpg`,
+  `step-insights.jpg`, `step-logs.jpg`, `step-memory.jpg`, `step-combined.jpg` and
+  `step-session-options.jpg`. A recapture from a CI run on the integration tip covers them.
+- `src/shared/remote-machines.ts` (not this lane's file; the follow-up round's text fix):
+  `REMOTE_OTHER_HELPER` (:59) is the hover of the Machines page's "Helper file differs from this
+  build" line and still says to press Check, and that until then a new tab takes the usual SSH
+  path. Since L15 the next tab that starts there installs it first; a true line: "this build
+  carries a different session helper file; the next tab that starts there, or Check, installs
+  it". `REMOTE_SWITCH_TEXT`, drawn under the remote switch in Settings, has four stale
+  sentences: a Check's message counting the files it removed (a Check now says Checked),
+  signing an account in from the machine's card (now the Machines row on the Accounts page),
+  and twice the card saying whether SSH Persistent tabs are kept (now the bar's Connection).
+  `REMOTE_ROUTE_POINTS` says the same of the card but is drawn nowhere.
 - `src/renderer/components/CloseDialog.tsx` is no longer drawn; a test still pins it.
 - `tests/live/remote-machine-tools.live.ts` (lane L5) is not run in CI yet.
 - Pass 2: the sentences for L5.5, L17b, L8 and F4 once they merge.
