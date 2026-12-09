@@ -194,13 +194,15 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
     }
   }, [channel])
 
-  // py-0.5 gives a wrapped account cluster breathing room instead of butting
-  // against the border; min-h-7 is a MINIMUM, so the bar grows to fit it. The
-  // old overflow-hidden is gone -- it clipped the cluster rather than letting
-  // it wrap, which is what cut the leading account pill against the CLI band.
+  // One fixed height (2.1.3-beta.33, lane V3; the Fable review of beta.32,
+  // finding 15): the bar never grows, so it never takes height from the
+  // terminal. The account cluster is one row that folds what does not fit
+  // behind "+N" (MultiAccountStatusline, FOOTER_MAX_ROWS). It grew to fit a
+  // wrapped second row before (min-h-7), which moved the pane by ~33px.
   return (
     <div
-      className="min-h-7 shrink-0 flex items-center gap-3 px-3 py-0.5 text-xs border-t"
+      className="h-7 shrink-0 flex items-center gap-3 px-3 text-xs border-t"
+      data-testid="bottom-bar"
       style={{ background: 'var(--surface-chrome)', color: 'var(--text-on-chrome)', borderColor: 'var(--border-subtle)', ...statusType }}
     >
       {/* Runtime band */}
@@ -263,12 +265,12 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
           only when >=2 accounts are live (else null). The flex-1 spacer centres
           it in the space to the right of the runtime band. Pure render over
           session-store data. */}
-      {/* No overflow-hidden here. It used to clip the cluster instead of letting
-          it wrap, which is what cut the leading account pill in half against the
-          runtime band -- `justify-center` spills an over-wide child out of BOTH
-          sides, and the clip then hid the left one. The cluster now wraps
-          internally, so it is bounded by this zone's width and grows downward;
-          the footer's min-h-7 absorbs the extra height. */}
+      {/* No overflow-hidden here. It used to clip the cluster, which is what
+          cut the leading account pill in half against the runtime band --
+          `justify-center` spills an over-wide child out of BOTH sides, and the
+          clip then hid the left one. The cluster's row is centred safely and
+          folds what does not fit behind "+N" (lane V3), so it never grows
+          downward. */}
       <div className="flex-1 flex justify-center min-w-0">
         <MultiAccountStatusline />
       </div>
