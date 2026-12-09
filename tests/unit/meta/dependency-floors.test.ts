@@ -2,7 +2,9 @@
 // app may declare and the lowest one its lockfile may resolve. A floor is added
 // when a bump is taken on purpose (a security fix, or the round of Dependabot
 // updates a beta cut rolls in), so a later refresh or a merge that puts the old
-// range or the old locked copy back turns this red instead of shipping.
+// range or the old locked copy back turns this red instead of shipping. jsdom is
+// not here: its 30.1 move was left out of this round because it changes how four
+// renderer tests see colours and focus.
 //
 // dompurify is the security floor: 3.5.0 closes the SAFE_FOR_TEMPLATES bypasses
 // fixed in 3.4.18 and 3.5.0. The app never sets SAFE_FOR_TEMPLATES, so they were
@@ -41,7 +43,6 @@ const FLOORS: Floor[] = [
   { name: 'zod', floor: '4.6.5', was: '4.5.4', sites: ['dependencies'], allCopies: false },
   { name: 'ws', floor: '8.22.0', was: '8.21.3', sites: ['dependencies'], allCopies: false },
   { name: '@types/ws', floor: '8.18.2', was: '8.18.1', sites: ['devDependencies'], allCopies: false },
-  { name: 'jsdom', floor: '30.1.2', was: '30.0.1', sites: ['devDependencies'], allCopies: false },
 ]
 
 const triple = (text: string): [number, number, number] | null => {
