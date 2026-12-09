@@ -32,6 +32,7 @@ import { REMOTE_USUAL_PATH_NOTE_MAX, usualPathNoteOf } from '../../../src/shared
 import { DEFAULT_PROVIDER_ID } from '../../../src/shared/providers/ids'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { FakeSsh } from './fake-ssh'
+import { recordOutputReaders, entriesOf } from '../../helpers/session-output-readers'
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
@@ -63,7 +64,6 @@ function plugIn(switchOn: boolean, machine: RemoteMachineRecord | undefined): Fa
     runner: ssh,
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
-    onOutput: () => {},
     log: (m) => logs.push(m),
   })
   return ssh
@@ -220,5 +220,29 @@ describe('the line\'s words', () => {
       expect(/[\uD800-\uDBFF]$/.test(body), String(shift)).toBe(false)
       expect([...body.slice(lead + shift)].every((c) => c === '\u{1F600}'), String(shift)).toBe(true)
     }
+  })
+})
+
+// beta.33 lane S1: a note that stands as the tab's terminal reaches the tab
+// through the one output pipeline (src/main/session-output.ts), as every
+// tab's output does: once to the window, counted once, fed to the Watchdog
+// once. This note had been sent uncounted while the others were counted.
+describe('a note that stands as the tab\'s terminal: once to the window, counted once, fed once (one output pipeline)', () => {
+  let readers: ReturnType<typeof recordOutputReaders> | null = null
+  afterEach(() => { readers?.restore(); readers = null })
+
+  it('a folder the usual path refuses: its note is counted and fed as every note is', async () => {
+    const id = 'upn-note-counted'
+    forgetRemoteHelperTab(id)
+    plugIn(true, undefined)
+    readers = recordOutputReaders()
+    const pty = remoteHelperPty(win, id, { ssh: { ...SSH_TAB, remotePath: '~/a&b' } }, 100, 30)
+    expect(pty, 'a note, not node-pty').not.toBeNull()
+    await new Promise((r) => setTimeout(r, 30))
+    const chunks = sends.filter(([ch]) => ch === `pty:data:${id}`).map(([, d]) => String(d))
+    expect(chunks.join('')).toMatch(/\[This tab cannot start: /)
+    expect(entriesOf(readers.counted, id)).toEqual(chunks.map((c) => c.length))
+    expect(entriesOf(readers.fed, id)).toEqual(chunks)
+    forgetRemoteHelperTab(id)
   })
 })

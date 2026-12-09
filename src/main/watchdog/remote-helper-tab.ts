@@ -5,8 +5,9 @@
  * (pty-manager.ts setFlowState); a tab through the helper leaves the SSH
  * branch before that flow exists, so it had none. The remote helper module
  * (remote-helper/index.ts) arms it at the helper's own "the CLI runs" signal,
- * the tab's first attach to its holder, and feeds it what the tab is sent;
- * this is the Watchdog side it is given (ipc/remote-machines-handlers.ts).
+ * the tab's first attach to its holder; this is the Watchdog side it is given
+ * (ipc/remote-machines-handlers.ts). What the tab is sent feeds it through
+ * the one output pipeline (session-output.ts), as every tab's output does.
  *
  * Armed as an SSH tab (`ssh: true`): the pane is drawn by a remote host, so
  * the send gate needs the CLI's own chrome on screen before it types,
@@ -26,8 +27,5 @@ import { getWatchdogManager } from './watchdog-manager'
 export const remoteHelperWatchdog: RemoteWatchdogDeps = {
   arm: (sessionId, tab) => {
     getWatchdogManager()?.startWatchdog(sessionId, { provider: tab.provider, ssh: true, helper: true, shellOnly: tab.shellOnly, ask: tab.ask, cols: tab.cols, rows: tab.rows })
-  },
-  feed: (sessionId, data) => {
-    getWatchdogManager()?.feedData(sessionId, data)
   },
 }
