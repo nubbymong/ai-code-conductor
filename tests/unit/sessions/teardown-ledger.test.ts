@@ -303,15 +303,14 @@ const holeAt = (kind: string, ending: string, point: string, fact: Fact): Hole |
 /** Facts no kind of part 1 holds at an ending, each with why (the acquisition guard). */
 const NOT_HELD: Partial<Record<Fact, string>> = {
   lastResumeTarget: 'consumed by the Claude Code launch that follows its capture (pty-manager.ts getLastResumeTarget at the launch); never held at an ending of part 1\'s kinds',
-  indexedRuns: 'held by an indexed run: the session-helper family (logging on) comes in the next commit',
-  sshNonceBySession: 'an SSH tab\'s: the legacy SSH family comes in a later commit',
-  sshEntryNonceBySession: 'an SSH tab\'s: the legacy SSH family comes in a later commit',
-  sshFlows: 'an SSH tab\'s: the legacy SSH family comes in a later commit',
-  sshOscBuffers: 'an SSH tab\'s: the legacy SSH family comes in a later commit',
-  sshTargetBySession: 'an SSH tab\'s: the legacy SSH family comes in a later commit',
-  sshSetupTargetBySession: 'an SSH tab\'s: the legacy SSH family comes in a later commit',
-  endDispatchedBySession: 'an SSH tab\'s: the legacy SSH family comes in a later commit',
-  sshTmuxWrappedBySession: 'an SSH tab\'s: the legacy SSH family comes in a later commit',
+  sshNonceBySession: 'an SSH tab\'s: the legacy SSH family comes in the next commit',
+  sshEntryNonceBySession: 'an SSH tab\'s: the legacy SSH family comes in the next commit',
+  sshFlows: 'an SSH tab\'s: the legacy SSH family comes in the next commit',
+  sshOscBuffers: 'an SSH tab\'s: the legacy SSH family comes in the next commit',
+  sshTargetBySession: 'an SSH tab\'s: the legacy SSH family comes in the next commit',
+  sshSetupTargetBySession: 'an SSH tab\'s: the legacy SSH family comes in the next commit',
+  endDispatchedBySession: 'an SSH tab\'s: the legacy SSH family comes in the next commit',
+  sshTmuxWrappedBySession: 'an SSH tab\'s: the legacy SSH family comes in the next commit',
 }
 
 type Snap = Record<Fact, boolean | null>
@@ -688,6 +687,13 @@ function cells(kinds: Kind[], first: number): void {
 describe('the teardown ledger: this computer, through node-pty', () => {
   afterEach(endAll)
   cells(localKinds('node-pty'), 0)
+})
+
+describe('the teardown ledger: this computer, through the session helper (a fake manager)', () => {
+  beforeAll(() => { setSessionHelper(fakeManager as never) })
+  afterAll(() => { setSessionHelper(null) })
+  afterEach(endAll)
+  cells(localKinds('helper-here'), 3)
 })
 
 
