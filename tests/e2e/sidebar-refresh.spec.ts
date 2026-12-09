@@ -210,7 +210,7 @@ const views = (): Promise<{ id: string; cut: boolean; icon: string }[]> => page(
   return { id, cut: label.scrollWidth > label.clientWidth, icon: getComputedStyle(icon).display }
 }))
 
-test.describe('The sidebar refresh, beside mockup v7 (planning #567)', () => {
+test.describe('The sidebar, beside mockup v8 (planning #567)', () => {
   test.describe.configure({ mode: 'serial' })
   test.skip(process.platform !== 'win32', 'the dispatched Snap e2e job runs it on the Windows runner (the stand-in is a cmd shim)')
 
