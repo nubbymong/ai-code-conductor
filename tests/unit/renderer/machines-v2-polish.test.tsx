@@ -14,9 +14,10 @@
 //   9  Add a machine opens on its Address field and gives the focus back to
 //      Add a machine as it closes;
 //  17  a Running row's account is the mockup's mono meta;
-//  18  the Add panel as drawn: Fill from config bordered, the sign-in's two
-//      parts each bordered, Cancel bordered and raised, a divider before the
-//      Name; "No other machines" centred;
+//  18  the Add panel as drawn: Fill from config bordered (its hover a shade
+//      up while closed), the sign-in's two parts each bordered, Cancel the
+//      raised .gb with no border (the mockup draws none), a divider before
+//      the Name; "No other machines" centred;
 //  19  the toast is the mockup's one 28 px line.
 //
 // PURE: the real page over a fake window.electronAPI, no IPC.
@@ -43,7 +44,7 @@ const { useDetachedRemotesStore } = await import('../../../src/renderer/stores/d
 const { useSshCloseStore } = await import('../../../src/renderer/stores/sshCloseStore')
 const { weeklyRows, weeklyKeys } = await import('../../../src/renderer/components/machines/model')
 const { RunningSection, META_STYLE } = await import('../../../src/renderer/components/machines/BarParts')
-const { textButtonStyle, segmentStyle, CANCEL_STYLE } = await import('../../../src/renderer/components/machines/AddMachinePanel')
+const { textButtonStyle, segmentStyle, CANCEL_STYLE, CANCEL_HOVER, TEXT_BUTTON_HOVER } = await import('../../../src/renderer/components/machines/AddMachinePanel')
 const { TOAST_CLASS } = await import('../../../src/renderer/components/machines/parts')
 
 const DAY = 86_400_000
@@ -315,10 +316,15 @@ describe('finding 18: the Add panel as drawn', () => {
     expect(fill.style.borderColor).toBe('var(--card-line)')
     expect(fill.style.background).toContain('4%')
     expect(fill.style.color).toBe('var(--text-secondary)')
+    // Closed, the mockup's .tb:hover: the fill at 9%, the words primary.
+    expect(classes(fill)).toEqual(expect.arrayContaining(['enabled:hover:!bg-[color-mix(in_srgb,var(--text-primary)_9%,transparent)]', 'enabled:hover:!text-[var(--text-primary)]']))
     await click(fill)
     expect(fill.style.background).toContain('11%')
     expect(fill.style.color).toBe('var(--text-primary)')
+    // Open, it keeps its open shade on hover (.tb[aria-expanded] follows .tb:hover).
+    expect(classes(fill).some((c) => c.includes('hover:'))).toBe(false)
     expect(textButtonStyle(false).borderColor).toBe('var(--card-line)')
+    expect(TEXT_BUTTON_HOVER).toContain('_9%')
   })
 
   it('Fill from config and the sign-in\'s parts ease on the app\'s motion, which reduced motion stills (review finding 4\'s rule)', async () => {
@@ -342,14 +348,18 @@ describe('finding 18: the Add panel as drawn', () => {
     expect(segmentStyle(false).background).toBe('var(--surface-sunken)')
   })
 
-  it('Cancel is the raised button with a border', async () => {
+  // Review round 2, finding 9: the approved mockup draws Cancel as .gb, a
+  // filled button with no border (plan D4: the mockup wins).
+  it('Cancel is the mockup\'s raised .gb: its fill and muted words, no border; its words brighten on hover', async () => {
     await openAdd()
     const cancel = $('machines-add-cancel') as HTMLElement
     expect(cancel.style.background).toBe('var(--surface-overlay)')
     expect(cancel.style.color).toBe('var(--text-secondary)')
-    expect(cancel.style.border).toContain('var(--card-line)')
-    expect(classes(cancel)).toEqual(expect.arrayContaining(['h-7', 'px-3', 'rounded-[7px]']))
-    expect(CANCEL_STYLE.border).toBe('1px solid var(--card-line)')
+    expect(cancel.style.border).toBe('')
+    expect(cancel.style.borderColor).toBe('')
+    expect(classes(cancel)).toEqual(expect.arrayContaining(['h-7', 'px-3', 'rounded-[7px]', 'enabled:hover:!text-[var(--text-primary)]']))
+    expect(CANCEL_STYLE).toEqual({ background: 'var(--surface-overlay)', color: 'var(--text-secondary)' })
+    expect(CANCEL_HOVER).toBe('enabled:hover:!text-[var(--text-primary)]')
   })
 
   it('three sections, as drawn: the connection, the name (a divider before it), the actions', async () => {

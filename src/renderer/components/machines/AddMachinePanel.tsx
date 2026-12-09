@@ -72,8 +72,16 @@ export function segmentStyle(pressed: boolean): React.CSSProperties {
     : { background: 'var(--surface-sunken)', borderColor: 'var(--card-line)', color: 'var(--text-muted)', transition: `color ${EASE}, background-color ${EASE}` }
 }
 
-/** The mockup's raised button (`.gb`), with its border: Cancel. */
-export const CANCEL_STYLE: React.CSSProperties = { background: 'var(--surface-overlay)', color: 'var(--text-secondary)', border: '1px solid var(--card-line)' }
+/** Fill from config's hover while its list is closed (the mockup's
+ *  `.tb:hover`: the fill at 9%, the words primary); open, it keeps its open
+ *  shade, as `.tb[aria-expanded]` follows `.tb:hover` there. */
+export const TEXT_BUTTON_HOVER = 'enabled:hover:!bg-[color-mix(in_srgb,var(--text-primary)_9%,transparent)] enabled:hover:!text-[var(--text-primary)]'
+
+/** The mockup's raised button (`.gb`): Cancel. Its fill and muted words, and
+ *  no border, as drawn (`.gb { background: var(--surface-overlay) }` over
+ *  `button { border: 0 }`); its words brighten on hover (`.gb:hover`). */
+export const CANCEL_STYLE: React.CSSProperties = { background: 'var(--surface-overlay)', color: 'var(--text-secondary)' }
+export const CANCEL_HOVER = 'enabled:hover:!text-[var(--text-primary)]'
 
 /** The saved configs, as Fill from config lists them. */
 function FillMenu({ items, onPick }: { items: readonly FillItem[]; onPick: (item: FillItem) => void }) {
@@ -110,7 +118,7 @@ function FillMenu({ items, onPick }: { items: readonly FillItem[]; onPick: (item
         aria-expanded={open}
         disabled={items.length === 0}
         onClick={() => setOpen((o) => !o)}
-        className="inline-flex items-center gap-1.5 h-6 px-[9px] rounded-[7px] border text-[12px] leading-none font-medium whitespace-nowrap focus-ring disabled:opacity-40"
+        className={`inline-flex items-center gap-1.5 h-6 px-[9px] rounded-[7px] border text-[12px] leading-none font-medium whitespace-nowrap focus-ring disabled:opacity-40 ${open ? '' : TEXT_BUTTON_HOVER}`}
         style={textButtonStyle(open)}
         data-testid="machines-add-fill"
       >
@@ -377,7 +385,7 @@ export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConn
         <RightBarSection testId="machines-add-actions">
           <div className="flex items-center gap-2">
             <DialogButton variant="primary" disabled={!ready} onClick={() => { void add() }} testId="machines-add-submit">{step === 'connecting' ? W.checking : W.add}</DialogButton>
-            <DialogButton variant="ghost" onClick={onCancel} style={CANCEL_STYLE} testId="machines-add-cancel">{W.cancel}</DialogButton>
+            <DialogButton variant="ghost" onClick={onCancel} className={CANCEL_HOVER} style={CANCEL_STYLE} testId="machines-add-cancel">{W.cancel}</DialogButton>
           </div>
         </RightBarSection>
       )}
@@ -389,7 +397,7 @@ export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConn
           </p>
           <div className="flex items-center gap-2 mt-2" data-testid="remote-consent-buttons">
             <DialogButton variant="primary" disabled={step === 'installing'} onClick={() => { void install() }} testId="remote-consent-install">{W.install}</DialogButton>
-            <DialogButton variant="ghost" disabled={step === 'installing'} onClick={onCancel} style={CANCEL_STYLE} testId="remote-consent-cancel">{W.cancel}</DialogButton>
+            <DialogButton variant="ghost" disabled={step === 'installing'} onClick={onCancel} className={CANCEL_HOVER} style={CANCEL_STYLE} testId="remote-consent-cancel">{W.cancel}</DialogButton>
             <button type="button" aria-expanded={details} onClick={() => setDetails((d) => !d)} className="ml-auto text-[12px] focus-ring rounded px-1" style={{ color: 'var(--text-secondary)' }} data-testid="remote-consent-details-toggle">{W.details}</button>
           </div>
           {details && (
