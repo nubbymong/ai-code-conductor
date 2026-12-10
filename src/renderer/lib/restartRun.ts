@@ -157,7 +157,13 @@ export const defaultRestartDeps: RestartRunDeps = {
   restartOnMachine: (session, pick) => restartProgramOnMachine(session, undefined, pick ? { pickConversation: true } : undefined),
   endFirst: (sessionId) => killSessionPty(sessionId, { restart: true }),
   markRestarting,
-  refreshMachines: () => useHostAccountsStore.getState().load({ force: true }),
+  refreshMachines: async () => {
+    // The store keeps one read at a time and hands a second asker the one
+    // under way, forced or not. That one may have begun before the install
+    // passed: wait for it, then read the machines again.
+    await useHostAccountsStore.getState().load()
+    await useHostAccountsStore.getState().load({ force: true })
+  },
   whenRestarted: whenRestartedByLink,
   notify: (sessionId, notice) => usePasteHintStore.getState().notify(sessionId, notice),
   setUpdating: (sessionId, on) => useRestartFlowStore.getState().setUpdating(sessionId, on),

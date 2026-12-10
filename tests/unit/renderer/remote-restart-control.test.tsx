@@ -222,6 +222,30 @@ describe('the one Restart of a tab on another machine (planning #498, 2.1.3-beta
     expect(control().textContent).toBe('Restart')
   })
 
+  it('a read of the machines already under way when the update passes is waited for, then the machine is read again', async () => {
+    useRestartFlowStore.setState({ reading: { latest: { codex: '0.172.0' }, localInstall: ['codex'], localEndsFirst: [], maxTested: {}, remoteNoInstall: {} } })
+    // The tab's own first read is still out when the step passes: it began
+    // before the update, so it answers with the old version.
+    let answerFirst: (v: unknown) => void = () => {}
+    const first = new Promise((r) => { answerFirst = r })
+    const state = vi.fn()
+      .mockImplementationOnce(() => first)
+      .mockImplementation(async () => ({ available: true, switchOn: true, machines: [{ ...MACHINE, codexVersion: '0.172.0' }] }))
+    resetHostAccountsStore()
+    useHostAccountsStore.setState({ machines: [MACHINE as any], loaded: false })
+    Object.assign((window as any).electronAPI.machines.remote, { state, accounts: vi.fn(async () => ({ machines: [] })) })
+    renderWith(makeSession({ provider: 'codex' }))
+    expect(state).toHaveBeenCalledTimes(1)
+    await restartFromWarning()
+    expect(restartProgram).not.toHaveBeenCalled()
+    await act(async () => { answerFirst({ available: true, switchOn: true, machines: [MACHINE] }) })
+    await settle()
+    expect(state).toHaveBeenCalledTimes(2)
+    expect(restartProgram).toHaveBeenCalledTimes(1)
+    act(() => { useTabLinkStore.getState().set('rs1', null) })
+    expect(control().textContent).toBe('Restart')
+  })
+
   it('no update is advertised where its install step can never run: a kind of machine it refuses, or one where it said so', async () => {
     useRestartFlowStore.setState({ reading: { latest: { codex: '0.172.0' }, localInstall: ['codex'], localEndsFirst: [], maxTested: {}, remoteNoInstall: { codex: ['windows'] } } })
     useHostAccountsStore.setState({ machines: [{ ...MACHINE, kind: 'windows' } as any] })
