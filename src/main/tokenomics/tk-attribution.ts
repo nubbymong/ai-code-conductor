@@ -124,6 +124,23 @@ export function transcriptProfile(
  *  attribution's dependencies that locates them. */
 export type TkProfileFolders = Pick<TkAttributionDeps, 'profilesRoot' | 'isProfileId' | 'projectsDirOf' | 'realRoot' | 'platform'>
 
+/** 2.1.3-beta.34 (TK7): the profiles root's real path, resolved once per
+ *  root by each resolver (main's is a synchronous real-path call, and every
+ *  status line tick and hook report asked it again). Kept by the resolver
+ *  itself, so the attribution and the live usage recorder, which share
+ *  main's, share it too. A root that does not resolve is asked again next
+ *  time; a root that changes is resolved afresh. */
+const realRootOnce = new WeakMap<(root: string) => string | null, { root: string; real: string }>()
+function realRootOf(folders: TkProfileFolders, root: string): string | null {
+  const resolve = folders.realRoot
+  if (typeof resolve !== 'function') return null
+  const kept = realRootOnce.get(resolve)
+  if (kept && kept.root === root) return kept.real
+  const real = resolve(root)
+  if (typeof real === 'string' && real.length > 0) realRootOnce.set(resolve, { root, real })
+  return real ?? null
+}
+
 /** The profile whose folder holds a transcript, or undefined: the rule of
  *  transcriptProfile, on main's folders. Never throws. Shared by the
  *  Tokenomics attribution and the live usage recorder (account-usage.ts). */
@@ -131,7 +148,7 @@ export function profileOfTranscript(folders: TkProfileFolders, transcriptPath: s
   try {
     const root = folders.profilesRoot()
     if (typeof root !== 'string' || root.length === 0) return undefined
-    return transcriptProfile(transcriptPath, root, (n) => folders.isProfileId(n) === true, (id) => folders.projectsDirOf(id), folders.platform ?? process.platform, folders.realRoot?.(root) ?? null)
+    return transcriptProfile(transcriptPath, root, (n) => folders.isProfileId(n) === true, (id) => folders.projectsDirOf(id), folders.platform ?? process.platform, realRootOf(folders, root))
   } catch {
     return undefined
   }
@@ -150,7 +167,9 @@ function sameProfile(a: string, b: string, platform: NodeJS.Platform): boolean {
 export function createTranscriptAttribution(deps: TkAttributionDeps): (appSessionId: string, transcriptPath: string) => void {
   const cap = Math.max(1, Math.floor(deps.remember ?? TK_ATTRIBUTION_REMEMBERED))
   // Insertion ordered by the last change: the first entry is the oldest.
-  const sent = new Map<string, TkAccountKey>()
+  // Each session id keeps the account it was sent with, and the transcript
+  // path and profiles root that named its profile.
+  const sent = new Map<string, { accountKey: TkAccountKey; transcriptPath: string; root: string; profileId: string }>()
   return (appSessionId, transcriptPath) => {
     try {
       const sessionId = transcriptSessionId(transcriptPath)
@@ -158,13 +177,21 @@ export function createTranscriptAttribution(deps: TkAttributionDeps): (appSessio
       if (typeof appSessionId !== 'string' || appSessionId.length === 0) return
       const launched = deps.launchProfile(appSessionId)
       if (typeof launched !== 'string' || launched.length === 0) return
-      const profileId = profileOfTranscript(deps, transcriptPath)
+      // 2.1.3-beta.34 (TK7): the memo first. The statusline reports the same
+      // transcript continuously: the same path under the same profiles root
+      // names the same profile (the path decides), so a repeat report reads
+      // its profile from the memo and resolves no path. Its account is still
+      // asked, so a profile linked to another account since is followed.
+      const last = sent.get(sessionId)
+      const root = deps.profilesRoot()
+      if (typeof root !== 'string' || root.length === 0) return
+      const profileId = last && last.transcriptPath === transcriptPath && last.root === root ? last.profileId : profileOfTranscript(deps, transcriptPath)
       if (!profileId || !sameProfile(profileId, launched, deps.platform ?? process.platform)) return
       const accountKey = tkAccountKey('claude', deps.accountOf(profileId))
-      if (accountKey === TK_ACCOUNT_NOT_RECORDED || sent.get(sessionId) === accountKey) return
+      if (accountKey === TK_ACCOUNT_NOT_RECORDED || last?.accountKey === accountKey) return
       if (deps.record(sessionId, accountKey) !== true) return
       sent.delete(sessionId)
-      sent.set(sessionId, accountKey)
+      sent.set(sessionId, { accountKey, transcriptPath, root, profileId })
       if (sent.size > cap) {
         const oldest = sent.keys().next()
         if (!oldest.done) sent.delete(oldest.value)

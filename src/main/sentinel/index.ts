@@ -50,6 +50,8 @@ let sentinelDir: string | null = null
 
 export function initSentinel(resourcesDir: string): SentinelState {
   state = new SentinelState(resourcesDir)
+  // 2.1.3-beta.34 (TK, B1): the leftover findings this load closed, once.
+  if (state.closedAtLoad > 0) logInfo(`[sentinel] closed ${state.closedAtLoad} old finding${state.closedAtLoad === 1 ? '' : 's'} the Sentinel panel does not list`)
   observer = makeObserver(state, getRegistry)
   sentinelDir = path.join(resourcesDir, 'sentinel')
   return state

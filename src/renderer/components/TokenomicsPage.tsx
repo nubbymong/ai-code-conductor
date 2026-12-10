@@ -3,7 +3,6 @@ import { useTokenomicsStore } from '../stores/tokenomicsStore'
 import { useGitHubStore } from '../stores/githubStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import PageFrame from './PageFrame'
-import CompatBadge from './sentinel/CompatBadge'
 import { IndexingState } from './tokenomics/IndexingState'
 import { FilterBar as NewFilterBar } from './tokenomics/FilterBar'
 import { KpiRow } from './tokenomics/KpiRow'
@@ -14,7 +13,7 @@ import { SessionsTable as NewSessionsTable } from './tokenomics/SessionsTable'
 import { SessionDetailDrawer } from './tokenomics/SessionDetailDrawer'
 import { ActivityHeatmap } from './tokenomics/ActivityHeatmap'
 import { GitHubCopilotCard } from './tokenomics/GitHubCopilotCard'
-import { tkKpiSplit, tkRereadNotice, tkSeriesInRange, tkUnpricedNotice, TK_RESCAN_CONFIRM, TK_RESCAN_NOTICE } from './tokenomics/tk-labels'
+import { tkFilesFailedNotice, tkHeaderContext, tkKpiSplit, tkRereadNotice, tkSeriesInRange, tkUnpricedNotice, TK_RESCAN_CONFIRM, TK_RESCAN_NOTICE, TK_RESCAN_TIP } from './tokenomics/tk-labels'
 
 // ── Shimmer / loading state ──
 
@@ -59,14 +58,12 @@ const NONE_LEFT_OUT: string[] = []
  *  it is off although the settings here say on (a save that did not reach
  *  it, or settings it could not read as it came up). Turn on saves the
  *  setting, again if it was already on here; main starts the worker as it
- *  is saved, and is asked what it says now. */
+ *  is saved, and is asked what it says now. 2.1.3-beta.34 (TK9): the state
+ *  and its action alone; the Feature Guide says what off keeps. */
 function TokenomicsOff() {
   return (
     <div className="flex flex-col items-center justify-center py-20 px-8 text-center" data-testid="tk-off" role="status">
-      <div className="text-sm font-medium text-text mb-1">Tokenomics is off</div>
-      <div className="text-xs text-overlay1 mb-6 max-w-sm">
-        Nothing is being read or counted. What was recorded before is kept, and turning it on picks up from where it stopped.
-      </div>
+      <div className="text-sm font-medium text-text mb-6">Tokenomics is off</div>
       <button
         type="button"
         className="px-3 py-1.5 rounded-md text-xs"
@@ -105,16 +102,14 @@ function IndexNotices({ unpricedNotice }: { unpricedNotice: string | null }) {
           the dashboard back (gating on one unreadable transcript left the
           index unfinished for the life of the install, showing a spinner
           and nothing else), so the figures are shown and what is missing
-          is said plainly. */}
+          is said as a state (2.1.3-beta.34, TK9). */}
       {filesFailed > 0 && (
         <div
           className="rounded-xl px-3 py-2 mb-4 text-[11px]"
           style={{ background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)', color: 'var(--text-muted)' }}
           role="status"
         >
-          {filesFailed === 1
-            ? 'One transcript could not be read, so its usage is missing from these figures.'
-            : `${filesFailed} transcripts could not be read, so their usage is missing from these figures.`}
+          {tkFilesFailedNotice(filesFailed)}
         </div>
       )}
       {[unpricedNotice, rereadNotice].filter((n): n is string => !!n).map((notice) => (
@@ -240,9 +235,9 @@ export default function TokenomicsPage() {
     }
   }, [githubAiUsageEnabled])
 
-  const contextText = !off && summary
-    ? `$${summary.kpis.lifeToDateCostUsd.toFixed(2)} life-to-date`
-    : undefined
+  // 2.1.3-beta.34 (TK3): the scope as a state (This computer), then the
+  // life-to-date cost once the figures are in. Nothing while off.
+  const contextText = off ? undefined : tkHeaderContext(summary?.kpis.lifeToDateCostUsd)
 
   return (
     <PageFrame
@@ -250,7 +245,6 @@ export default function TokenomicsPage() {
       iconAccent="teal"
       title="Tokenomics"
       context={contextText}
-      actions={<CompatBadge feature="tokenomics" />}
     >
       <div className="p-5">
         {/* Indexing / first-load gate. A fatal worker error (failed DB open)
@@ -302,7 +296,7 @@ export default function TokenomicsPage() {
                 style={{ background: 'var(--surface-panel)', border: '1px solid var(--border-subtle)', color: 'var(--text)' }}
                 onClick={handleRescan}
                 disabled={rescanning}
-                title="Read every transcript again from the start. Nothing recorded is removed."
+                title={TK_RESCAN_TIP}
                 data-testid="tk-rescan"
               >
                 {rescanning ? 'Rescanning' : 'Rescan'}

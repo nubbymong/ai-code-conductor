@@ -21,10 +21,16 @@ import type { TkAccountPresent, TkProvider } from '../../../shared/types'
  * it. The list is the accounts the recorded usage has, with the ones already
  * left out, so each can be put back. Usage recorded to no account (older
  * history, sessions run outside the app) is not an account: it cannot be
- * left out, and the text says so.
+ * left out, and the Feature Guide says so (2.1.3-beta.34, TK9: the section
+ * itself holds no explanation, #565).
  */
 
 const NONE: string[] = []
+
+/** 2.1.3-beta.34 (TK9): the account list's label, and its states. */
+export const TK_SETTINGS_LEAVE_OUT = 'Leave out of figures'
+export const TK_SETTINGS_NO_ACCOUNTS = 'No accounts yet'
+export const TK_SETTINGS_OFF = 'Off'
 
 /** The provider an account key names, or null. */
 function providerOf(accountKey: string): TkProvider | null {
@@ -91,22 +97,16 @@ export function TokenomicsSettings() {
           className="mt-0.5 rounded border-surface1"
           data-testid="settings-tokenomics-enabled"
         />
-        <span>
-          Tokenomics
-          <span className="block text-[10px] text-[var(--text-muted)]">
-            Reads your assistants&apos; own conversation files in the background to count tokens and estimate cost for the Tokenomics page. On by default. Turning it off stops its worker at once and nothing is read; what was recorded before is kept. Turning it back on picks up from where it stopped.
-          </span>
-        </span>
+        <span>Tokenomics</span>
       </label>
 
+      {/* 2.1.3-beta.34 (TK9, #565): the switch, the account list and short
+          states only; the Feature Guide says what each does. */}
       <div className="pl-6" data-testid="settings-tokenomics-excluded">
-        <div className="text-sm text-subtext0">Leave these accounts out of the figures</div>
-        <div className="text-[10px] text-[var(--text-muted)] mb-1">
-          This only hides an account&apos;s usage from the totals, charts and lists. Its conversation files are still read and recorded, so it saves no disk work, and an account you put back is complete. Usage that was not recorded to an account stays in the figures: older history, and sessions run outside the app.
-        </div>
+        <div className="text-sm text-subtext0 mb-1">{TK_SETTINGS_LEAVE_OUT}</div>
         {options.length === 0 ? (
-          <div className="text-[11px] text-[var(--text-muted)]">
-            {enabled ? 'Accounts appear here once usage has been recorded for them.' : 'Turn Tokenomics on to choose accounts.'}
+          <div className="text-[11px] text-[var(--text-muted)]" data-testid="settings-tokenomics-excluded-state">
+            {enabled ? TK_SETTINGS_NO_ACCOUNTS : TK_SETTINGS_OFF}
           </div>
         ) : (
           options.map((o) => (

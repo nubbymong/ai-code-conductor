@@ -850,6 +850,37 @@ describe('Insights for Codex, said where Ask Conductor reads it (P4.7)', () => {
   })
 })
 
+// 2.1.3-beta.34 (TK3): Tokenomics reads this computer only. It used to say
+// SSH sessions were listed as Not recorded, but a session on another machine
+// is not in the index at all; and the tip called the page a dashboard for
+// every session. Both now say what is counted, as the header does.
+describe('Tokenomics says what it counts: this computer only (TK3)', () => {
+  const pages = () => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'pages')!.body
+  it('the Feature Guide: this computer only, as the header says; another machine is not counted, and is never said to be Not recorded', () => {
+    expect(pages()).toMatch(/Tokenomics counts the sessions on this computer only, as its header says \(This computer\): a session on another machine, over SSH or through the session helper, is not counted\./)
+    expect(pages()).not.toMatch(/SSH sessions[^.]*listed as Not recorded/)
+    expect(pages()).toMatch(/Older usage, sessions run outside the app and sessions with no account profile are listed as Not recorded/)
+  })
+  it('the tip says the same, and no longer claims every session', () => {
+    const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.tokenomics')!.variants.primary.body
+    expect(tip).toMatch(/spend dashboard for the Claude and Codex sessions on this computer/)
+    expect(tip).toMatch(/Its header says so: \*\*This computer\*\*\. A session on another machine, over SSH or through the session helper, is not counted\./)
+    expect(tip).not.toMatch(/every Claude and Codex session/)
+  })
+  // TK9 (#565): the page and Settings say states only; the explanation they
+  // carried is here.
+  it('the Feature Guide says what the page\'s states leave out (TK9)', () => {
+    expect(pages()).toMatch(/A transcript the index could not read is counted above the figures, for example 2 transcripts not read, and its usage is missing from them\./)
+    expect(pages()).toMatch(/a notice names it and its tokens/)
+    expect(pages()).toMatch(/with a notice while it runs; the totals are complete throughout\./)
+  })
+  // The Rescan button and its question say one phrase; how long it takes and
+  // that nothing is removed are said here.
+  it('the Feature Guide says what Rescan costs and keeps, which its button and question no longer do (TK9)', () => {
+    expect(pages()).toMatch(/Rescan, which asks first and then reads every transcript again from the start \(it can take a while on a large history and uses disk and processor time while it runs\): nothing is removed and the totals do not double/)
+  })
+})
+
 // [host] Usage track MP10: which account Claude usage counts under, said
 // exactly, a resumed session included.
 describe('Claude usage by account, said where Ask Conductor reads it (MP10)', () => {

@@ -1,7 +1,6 @@
 import React, { useEffect } from 'react'
 import { useConductorMcpStore } from '../stores/conductorMcpStore'
 import PageFrame from './PageFrame'
-import CompatBadge from './sentinel/CompatBadge'
 import VisionSubTool from './conductor-mcp/VisionSubTool'
 import AgentCanvasSubTool from './conductor-mcp/AgentCanvasSubTool'
 import CodexReviewSubTool from './conductor-mcp/CodexReviewSubTool'
@@ -56,7 +55,6 @@ export default function ConductorMcpPage() {
       iconAccent="sky"
       title="Conductor MCP"
       context={statusLabel}
-      actions={<CompatBadge feature="mcp" />}
     >
       <div className="max-w-3xl mx-auto p-5 space-y-4">
         {serverRunning ? (

@@ -53,6 +53,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'fix', description: 'Text typed into a tab with no program running (before it starts, or after it ended) is now dropped at once, instead of being kept in memory and thrown away when the tab started again. The log names the tab and the number of bytes.' },
       { type: 'fix', description: 'Text typed just after a quick Restart is no longer run by the shell before the program starts, or lost: it is given to the program once it starts.' },
       { type: 'fix', description: 'In Running, the session cards line up on one left edge again: since 2.1.3-beta.33 the cards in a section sat a step to the right of the cards in a group or under Ungrouped. A section\'s own headings still sit a step in. The rows in Saved line up on one left edge too, in a section, in a group or under Ungrouped.' },
+      { type: 'fix', description: 'Tokenomics, Logs and Conductor MCP no longer show an old Sentinel note in their header: Sentinel closes the notes it no longer lists, once, and shows what it finds in the title bar only. Tokenomics now says This computer in its header, the one machine it counts, and its notices and settings are short states.' },
     ],
   },
   {

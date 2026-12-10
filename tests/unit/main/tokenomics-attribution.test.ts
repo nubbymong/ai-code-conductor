@@ -8,8 +8,8 @@
 // tests/unit/native/tokenomics-attribution.native.test.ts).
 import { describe, it, expect } from 'vitest'
 import * as path from 'node:path'
-import { transcriptSessionId, transcriptProfile, createTranscriptAttribution } from '../../../src/main/tokenomics/tk-attribution'
-import type { TkAttributionDeps } from '../../../src/main/tokenomics/tk-attribution'
+import { transcriptSessionId, transcriptProfile, createTranscriptAttribution, profileOfTranscript } from '../../../src/main/tokenomics/tk-attribution'
+import type { TkAttributionDeps, TkProfileFolders } from '../../../src/main/tokenomics/tk-attribution'
 import { TokenomicsSupervisor } from '../../../src/main/tokenomics/tk-supervisor'
 import { FakeTkWorkerTransport } from '../../../src/main/tokenomics/tk-worker-transport'
 import type { ToTkWorker } from '../../../src/main/tokenomics/tk-worker-transport'
@@ -288,6 +288,96 @@ describe('attributing a transcript to its profile\'s account (MP10)', () => {
     t.attribute('app-1', AT('profile-a1', U1))
     t.attribute('app-1', AT('profile-a1', U3))
     expect(t.recorded.map(([s]) => s)).toEqual([U1, U2, U3, U1])
+  })
+
+  // 2.1.3-beta.34 (TK7): the statusline reports the same transcript
+  // continuously, and main resolves the profiles root with a synchronous
+  // real-path call. The memo is checked first: a repeat report resolves no
+  // path; and the root is resolved once, so a repeat report makes no file call.
+  it('a repeat report reads its profile from the memo and resolves no path; its account is still asked, so a relink is followed', () => {
+    const calls = { real: 0, layout: 0, root: 0 }
+    let link: string | null = ACCT
+    const t = sink({
+      profilesRoot: () => { calls.root++; return ROOT },
+      projectsDirOf: (id) => { calls.layout++; return path.win32.join(ROOT, id, '.claude', 'projects') },
+      realRoot: (r) => { calls.real++; return r },
+      accountOf: () => link,
+    })
+    t.attribute('app-1', AT('profile-a1', U1))
+    expect(t.recorded).toEqual([[U1, `claude:${ACCT}`]])
+    expect(calls.real).toBe(1)
+    const layoutAfterFirst = calls.layout
+    expect(layoutAfterFirst).toBeGreaterThan(0)
+    for (let i = 0; i < 20; i++) t.attribute('app-1', AT('profile-a1', U1))
+    expect(calls.layout).toBe(layoutAfterFirst)
+    expect(calls.real).toBe(1)
+    expect(t.recorded).toHaveLength(1)
+    // The profile is linked to another account since: the next report says so.
+    link = ACCT_B
+    t.attribute('app-1', AT('profile-a1', U1))
+    expect(t.recorded.at(-1)).toEqual([U1, `claude:${ACCT_B}`])
+    expect(calls.layout).toBe(layoutAfterFirst)
+  })
+
+  it('the memo holds only for the same path under the same root: another path, or a root that changed, is resolved again', () => {
+    let root = ROOT
+    let link: string | null = ACCT
+    const calls = { layout: 0 }
+    const t = sink({
+      profilesRoot: () => root,
+      accountOf: () => link,
+      projectsDirOf: (id) => { calls.layout++; return path.win32.join(root, id, '.claude', 'projects') },
+    })
+    t.attribute('app-1', AT('profile-a1', U1))
+    const first = calls.layout
+    // The same session reported through another spelling of its path.
+    t.attribute('app-1', AT('profile-a1', U1).replace('F--work-app', 'F--work-app2'))
+    expect(calls.layout).toBeGreaterThan(first)
+    const second = calls.layout
+    // The root moved, and the profile was linked to another account since: the
+    // path is no profile's under the new root, so nothing is recorded (the memo,
+    // read for the old root, would have named profile-a1 and its new account).
+    root = 'D:\\elsewhere\\account-profiles'
+    link = ACCT_B
+    t.attribute('app-1', AT('profile-a1', U1))
+    expect(t.recorded).toEqual([[U1, `claude:${ACCT}`]])
+    // Back under the root it was named in, the memo holds again and the relink is followed.
+    root = ROOT
+    t.attribute('app-1', AT('profile-a1', U1))
+    expect(t.recorded).toEqual([[U1, `claude:${ACCT}`], [U1, `claude:${ACCT_B}`]])
+    expect(calls.layout).toBe(second)
+  })
+
+  it('the root\'s real path is resolved once per resolver and root, shared by every caller of it; one that does not resolve is asked again', () => {
+    let real: string | null = null
+    const calls = { real: 0 }
+    const realRoot = (r: string): string | null => { calls.real++; return real === null ? null : real + r.slice(r.indexOf('\\')) }
+    let root = ROOT
+    const folders: TkProfileFolders = {
+      profilesRoot: () => root,
+      isProfileId: (n) => /^profile-[a-z0-9]+$/.test(n),
+      projectsDirOf: (id) => path.win32.join(root, id, '.claude', 'projects'),
+      realRoot,
+      platform: 'win32',
+    }
+    // Not resolvable yet: asked on each report.
+    expect(profileOfTranscript(folders, AT('profile-a1', U1))).toBe('profile-a1')
+    expect(profileOfTranscript(folders, AT('profile-a1', U1))).toBe('profile-a1')
+    expect(calls.real).toBe(2)
+    // Resolvable: once, then kept for this resolver and root.
+    real = 'D:'
+    const viaReal = AT('profile-a1', U1).replace(/^C:/, 'D:')
+    for (let i = 0; i < 5; i++) expect(profileOfTranscript(folders, viaReal)).toBe('profile-a1')
+    expect(calls.real).toBe(3)
+    // A second caller sharing the resolver (as the attribution shares main's) asks it no more.
+    const attribution = sink({ ...folders })
+    attribution.attribute('app-1', viaReal)
+    expect(attribution.recorded).toEqual([[U1, `claude:${ACCT}`]])
+    expect(calls.real).toBe(3)
+    // Another root is resolved afresh.
+    root = 'C:\\res2\\account-profiles'
+    profileOfTranscript(folders, 'C:\\res2\\account-profiles\\profile-a1\\.claude\\projects\\F--app\\' + U1 + '.jsonl')
+    expect(calls.real).toBe(4)
   })
 })
 

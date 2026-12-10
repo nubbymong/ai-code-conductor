@@ -14,7 +14,7 @@ export interface SentinelFinding {
   title: string
   evidence: string                 // quoted changelog line(s) or observation source
   proposedPatch?: OverlayModelEntry
-  affectedFeature?: string         // view key for badges: 'logs' | 'tokenomics' | 'sessions' | ...
+  affectedFeature?: string         // the manifest's feature key: 'logs' | 'tokenomics' | 'sessions' | ... (no page shows it since 2.1.3-beta.34)
   badgeText?: string
   /** Breaking-change findings only: which CCC surface the change hits --
    *  1 session launch, 2 terminal embedding, 3 statusline hook (Codex: its
