@@ -139,7 +139,7 @@ import { killAllAgents, stopBackgroundAgentRuns, reloadCloudAgentsFromConfig } f
 import { startServiceStatusPoller, stopServiceStatusPoller, registerServiceStatusHandlers, refreshServiceStatus } from './service-status'
 import { initUpdateWatcher, stopUpdateWatcher, getProjectRootPath, isPackagedApp } from './update-watcher'
 import { startUpdateServer, stopUpdateServer } from './update-server'
-import { peekSessionState, hasSavedSessionState, SessionState } from './session-state'
+import { peekSessionState, hasSavedSessionState, durableSavesSettled, SessionState } from './session-state'
 import { createAppSessionDurability } from './app-session-durability'
 import { getConfigDir, snapshotConfig, readConfig, readConfigChecked } from './config-manager'
 import { followResourcesDirectoryChanges, recoverFirstRunConfig } from './config-dir-follow'
@@ -959,7 +959,12 @@ if (!gotTheLock) {
       // set or reset the read-failure latch, so only session:load decides
       // whether saves and clears are allowed. A read that fails gives the
       // sidebar nothing, and a save whose read fails writes nothing.
+      // 2.1.3-beta.34 (freeze tracking): session:save flushes off the main
+      // thread, so a read first waits (at most 5 s) for the saves asked for
+      // before it; a patch is never made to a file one of them is still
+      // replacing.
       loadSessions: async () => {
+        await durableSavesSettled(5_000)
         try {
           return peekSessionState()?.sessions ?? []
         } catch {

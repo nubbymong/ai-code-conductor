@@ -508,7 +508,9 @@ describe("the GitHub sidebar's session reads leave the save guard alone", () => 
     const at = index.indexOf('registerGitHubHandlers({')
     expect(at).toBeGreaterThan(0)
     const block = index.slice(at, at + 2500)
-    expect(block).toMatch(/loadSessions: async \(\) => \{\s*try \{\s*return peekSessionState\(\)\?\.sessions \?\? \[\]\s*\} catch \{\s*return \[\]\s*\}/)
+    // 2.1.3-beta.34: the read first waits, bounded, for the durable saves
+    // asked for before it (session:save flushes off the main thread).
+    expect(block).toMatch(/loadSessions: async \(\) => \{\s*await durableSavesSettled\(\d[\d_]*\)\s*try \{\s*return peekSessionState\(\)\?\.sessions \?\? \[\]\s*\} catch \{\s*return \[\]\s*\}/)
     expect(block).toMatch(/try \{\s*existing = peekSessionState\(\)\s*\} catch \(err\) \{\s*logWarn\([^\n]*\)\s*return\s*\}/)
   })
 })

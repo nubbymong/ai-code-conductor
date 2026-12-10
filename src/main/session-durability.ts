@@ -22,8 +22,9 @@ export interface DurabilityDeps {
   save: (state: SessionState) => boolean
   /** 2.1.3-beta.34 (freeze tracking, stall fix): session-state's
    *  saveSessionStateDurable, the same save with its disk flush off the main
-   *  thread; 'superseded' when a later write or a clear came first. Absent:
-   *  saveEnrichedDurable saves through `save`. */
+   *  thread, one at a time; 'superseded' when a synchronous write that landed
+   *  (it holds the cached state, this one or newer) or a clear came after it
+   *  was asked for. Absent: saveEnrichedDurable saves through `save`. */
   saveDurable?: (state: SessionState) => Promise<boolean | 'superseded'>
   /** session-state.loadSessionState: the `session:load` path. */
   load?: () => SessionState | null
@@ -61,9 +62,10 @@ export interface SessionDurability {
   /** 2.1.3-beta.34 (freeze tracking, stall fix): saveEnriched for the
    *  renderer's session:save, its disk flush off the main thread (deps
    *  saveDurable). The state is enriched and cached at once, as saveEnriched
-   *  does, so the exit flush and a move see it; true once it is on the disk,
-   *  or once a later write that holds it or a newer state came first
-   *  (superseded: that write decided what a clear still owed needs). */
+   *  does, so the exit flush and a move see it; true once it, or a newer
+   *  state, is on the disk, or once a clear the user made after it discarded
+   *  it (superseded: that write or clear decided what a clear still owed
+   *  needs). False when the save failed or was refused. */
   saveEnrichedDurable: (state: SessionState) => Promise<boolean>
   /** The single `session:load` path: the saved state, and main's own records
    *  in it read back (P3.6: the uncertain claims). Null when none. While a

@@ -3,9 +3,13 @@
 // threadpool (fs.promises), then renamed in on the main thread, and the save
 // answers only once the file is in place: durability as before (flushed
 // before the rename, success never said before it is on the disk). A clear,
-// a synchronous save or a later durable save that came first makes it
-// stale: it is not renamed in, so it never undoes a clear or overwrites a
-// newer state.
+// or a synchronous save that WROTE, coming first makes it stale: it is not
+// renamed in, so it never undoes a clear or overwrites a newer state.
+//
+// Fix round (review MAJOR 2): durable saves run one at a time, and those
+// asked for while one is written fold into the newest, so a save answers only
+// once its own state or a newer one is on the disk; a synchronous save that
+// FAILED supersedes nothing.
 //
 // Host-safe: CONFIG is a fresh temp folder this file makes and removes; the
 // config manager (and its folder hardening) is replaced.
@@ -18,8 +22,14 @@ const h = vi.hoisted(() => ({
   dir: '',
   events: [] as string[],
   syncFails: false,
+  /** The synchronous writes' flush (fsyncSync) fails: a sync save fails. */
+  fsyncSyncFails: false,
+  /** A read of the session file fails (not absent): the load sets its latch. */
+  readFails: false,
   /** Held until a test lets it go: the flush on the threadpool, still running. */
   hold: null as null | Promise<void>,
+  /** Only flushes whose data holds this are held (null: every one). */
+  holdOnly: null as null | string,
   /** Told when a flush begins. */
   onSync: null as null | (() => void),
 }))
@@ -34,13 +44,14 @@ vi.mock('fs', async (importOriginal) => {
       const fh = await real.promises.open(p, flags, mode)
       h.events.push(`open ${nameOf(p)} ${flags}`)
       const name = nameOf(p)
+      let data = ''
       return {
-        writeFile: (d: any, o: any) => fh.writeFile(d, o),
+        writeFile: (d: any, o: any) => { data = String(d); return fh.writeFile(d, o) },
         sync: async () => {
           const told = h.onSync
           h.onSync = null
           told?.()
-          if (h.hold) await h.hold
+          if (h.hold && (h.holdOnly === null || data.includes(h.holdOnly))) await h.hold
           if (h.syncFails) throw Object.assign(new Error('EIO: i/o error, fsync'), { code: 'EIO' })
           await fh.sync()
           h.events.push(`fsync ${name}`)
@@ -55,6 +66,14 @@ vi.mock('fs', async (importOriginal) => {
     renameSync: (from: any, to: any) => {
       real.renameSync(from, to)
       h.events.push(`rename ${nameOf(from)} -> ${nameOf(to)}`)
+    },
+    fsyncSync: (fd: any) => {
+      if (h.fsyncSyncFails) throw Object.assign(new Error('EIO: i/o error, fsync'), { code: 'EIO' })
+      return real.fsyncSync(fd)
+    },
+    readFileSync: (p: any, o?: any) => {
+      if (h.readFails && basename(String(p)) === 'session-state.json') throw Object.assign(new Error('EBUSY: resource busy or locked, open'), { code: 'EBUSY' })
+      return real.readFileSync(p, o)
     },
   }
   return { ...patched, default: patched }
@@ -83,11 +102,19 @@ beforeEach(() => {
   h.dir = mkdtempSync(join(tmpdir(), 'ccc-durable-save-'))
   h.events = []
   h.syncFails = false
+  h.fsyncSyncFails = false
+  h.readFails = false
   h.hold = null
+  h.holdOnly = null
   h.onSync = null
 })
-afterEach(() => {
+afterEach(async () => {
   release()
+  h.readFails = false
+  // Every save asked for is settled before the folder goes; a load that
+  // finds the file lifts the read latch for the next test.
+  await (SS as { durableSavesSettled?: (ms: number) => Promise<boolean> }).durableSavesSettled?.(5_000)
+  SS.loadSessionState()
   try { rmSync(h.dir, { recursive: true, force: true }) } catch { /* best effort */ }
 })
 
@@ -163,16 +190,89 @@ describe('saveSessionStateDurable (session:save)', () => {
     expect(saved()).toBe('EXIT')
   })
 
-  it('two durable saves: the later one wins whatever order their flushes end in', async () => {
-    const flushing = holdFlush()
+  it('a save answers only once its own state, or a newer one, is on the disk (a later save still flushing)', async () => {
+    expect(SS.saveSessionState(state('OLD'))).toBe(true)
+    // The later save's flush is held; the first one's is not.
+    h.holdOnly = '"B"'
+    void holdFlush()
     const first = SS.saveSessionStateDurable(state('A'))
-    await flushing
-    // The first flush is held; the second's runs and lands first.
-    h.hold = null
     const second = SS.saveSessionStateDurable(state('B'))
-    expect(await second).toBe(true)
+    const answer = await first
+    // What a reader finds the moment the first save has answered.
+    const onDisk = saved()
+    expect(answer).toBe(true)
+    expect(onDisk).toBe('A')
     release()
-    expect(await first).toBe('superseded')
+    expect(await second).toBe(true)
     expect(saved()).toBe('B')
+  })
+
+  it('a synchronous save that FAILS while it flushes supersedes nothing: this save still lands', async () => {
+    expect(SS.saveSessionState(state('OLD'))).toBe(true)
+    const flushing = holdFlush()
+    const p = SS.saveSessionStateDurable(state('A'))
+    await flushing
+    // The move of a tab's conversation writes, and its write fails.
+    h.fsyncSyncFails = true
+    expect(SS.saveSessionState(state('MOVE'))).toBe(false)
+    h.fsyncSyncFails = false
+    release()
+    expect(await p).toBe(true)
+    expect(saved()).toBe('A')
+  })
+
+  it('saves asked for while one flushes fold into the newest: one more write, and each answers once it is on the disk', async () => {
+    const flushing = holdFlush()
+    const a = SS.saveSessionStateDurable(state('A'))
+    await flushing
+    const b = SS.saveSessionStateDurable(state('B'))
+    const c = SS.saveSessionStateDurable(state('C'))
+    release()
+    expect(await a).toBe(true)
+    expect(await b).toBe(true)
+    expect(await c).toBe(true)
+    expect(saved()).toBe('C')
+    const renames = h.events.filter((e) => e === 'rename session-state.json.TMP -> session-state.json')
+    expect(renames).toHaveLength(2)
+  })
+
+  it('a save waiting behind one that flushes, then the exit flush: both superseded, the exit flush\'s state kept', async () => {
+    const flushing = holdFlush()
+    const a = SS.saveSessionStateDurable(state('A'))
+    await flushing
+    const b = SS.saveSessionStateDurable(state('B'))
+    expect(SS.saveSessionState(state('EXIT'))).toBe(true)
+    release()
+    expect(await a).toBe('superseded')
+    expect(await b).toBe('superseded')
+    expect(saved()).toBe('EXIT')
+  })
+
+  it('a load that fails to read while it flushes: refused at the rename, the file as it was', async () => {
+    expect(SS.saveSessionState(state('OLD'))).toBe(true)
+    const flushing = holdFlush()
+    const p = SS.saveSessionStateDurable(state('A'))
+    await flushing
+    h.readFails = true
+    expect(SS.loadSessionState()).toBeNull()
+    h.readFails = false
+    release()
+    expect(await p).toBe(false)
+    expect(saved()).toBe('OLD')
+  })
+
+  it('durableSavesSettled: settles once every save asked for is on the disk, or at its bound', async () => {
+    expect(await SS.durableSavesSettled(1_000)).toBe(true)
+    const flushing = holdFlush()
+    void SS.saveSessionStateDurable(state('A'))
+    await flushing
+    let done = false
+    const settled = SS.durableSavesSettled(60_000).then((v) => { done = true; return v })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(done).toBe(false)
+    expect(await SS.durableSavesSettled(10)).toBe(false)
+    release()
+    expect(await settled).toBe(true)
+    expect(saved()).toBe('A')
   })
 })
