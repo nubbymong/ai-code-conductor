@@ -90,7 +90,7 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
 })
 
 const { _setRootsForTest, getProfileConfigDir } = await import('../../../src/main/account-profiles')
-const { spawnPty, killPty, writePty, isSessionWritable, isSessionLiveOrStarting } = await import('../../../src/main/pty-manager')
+const { spawnPty, killPty, writePty, beginSpawnPreparation, isSessionWritable, isSessionLiveOrStarting } = await import('../../../src/main/pty-manager')
 const { sessionStoresForTest } = await import('../../../src/main/sessions/launch-bindings')
 const consumers = await import('../../../src/main/profile-consumers')
 const { registerProvider } = await import('../../../src/main/providers')
@@ -313,5 +313,52 @@ describe('the dropped write during a refresh wait', () => {
     expect(proc.written.includes('whoami\r'), 'the dropped write is not given to the process that follows').toBe(false)
     writePty(id, 'whoami\r')
     expect(proc.written.at(-1), 'the user\'s own resend is given').toBe('whoami\r')
+  })
+})
+
+// Plan 1.5 H6, the deciding test: is a write made when the tab has no process ever given to a process? Read from the
+// code it is not: every spawn opens with its own kill, whose cleanup drops what was buffered, and only the launch
+// line's hold is replayed. Each way a tab can be without a process, then a process for it.
+describe('H6: a write made when the tab has no process is never given to the process that follows', () => {
+  const ofMark = (p: FakePty, mark: string): string[] => p.written.filter((s) => s.length > 0 && [...s].every((c) => c === mark))
+
+  it('before the tab\'s first spawn (a partner terminal not shown yet)', () => {
+    writePty(id, 'early\r')
+    writePty(id, 'e'.repeat(300))
+    const proc = startTerminal()
+    vi.advanceTimersByTime(1_000)
+    expect(proc.written.includes('early\r')).toBe(false)
+    expect(ofMark(proc, 'e')).toEqual([])
+  })
+
+  it('while its spawn is being prepared', () => {
+    const prep = beginSpawnPreparation(win, id, null)
+    writePty(id, 'prepared\r')
+    prep.spawn(TERMINAL)
+    vi.advanceTimersByTime(1_000)
+    expect(last().written.includes('prepared\r')).toBe(false)
+  })
+
+  it('after its process ended, the tab left open, and then started again', () => {
+    const first = startTerminal()
+    first.exit(0)
+    writePty(id, 'late\r')
+    writePty(id, 'l'.repeat(300))
+    const next = startTerminal()
+    vi.advanceTimersByTime(1_000)
+    for (const proc of [first, next]) {
+      expect(proc.written.includes('late\r')).toBe(false)
+      expect(ofMark(proc, 'l')).toEqual([])
+    }
+  })
+
+  it('after a Restart\'s kill, before its next spawn', () => {
+    const old = startTerminal()
+    killPty(id, { reason: 'restart' })
+    writePty(id, 'between\r')
+    const next = startTerminal()
+    vi.advanceTimersByTime(1_000)
+    expect(old.written.includes('between\r')).toBe(false)
+    expect(next.written.includes('between\r')).toBe(false)
   })
 })
