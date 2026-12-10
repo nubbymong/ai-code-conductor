@@ -119,6 +119,7 @@ import { startEffortTracker } from './effort-tracker'
 import { startCanvasMarkerQueue } from './canvas/canvas-marker-delivery'
 import { startAttentionSource } from './attention-source'
 import { startJankDetector } from './jank-detector'
+import { startFreezeWatchdog, stopFreezeWatchdog } from './freeze-watchdog'
 import { HooksGateway } from './hooks/hooks-gateway'
 import { setGateway, getGateway, onGateway } from './hooks'
 import { startSessionSignals, onHookEvent, transcriptPath } from './session-signals'
@@ -1217,6 +1218,9 @@ if (!gotTheLock) {
     // conversation it carried takes no copy at a later id).
     startLocalJournalCarries()
     startJankDetector()
+    // 2.1.3-beta.34 (freeze tracking): betas only, never in a test: a worker
+    // captures the main thread's stack once the loop has been held 2 s.
+    try { startFreezeWatchdog({ version: app.getVersion() }) } catch (err) { logWarn('[freeze] the stack watchdog did not start:', err) }
     // Main-process event-loop jank monitor: feeds the "Jank m/c" main half on the
     // Conductor services pill (the service registry stamps stallsLastMin() onto
     // every service). Stopped in before-quit.
@@ -1429,6 +1433,7 @@ if (!gotTheLock) {
     // Tear down the tokenomics indexing worker. No-op when never init.
     try { shutdownTokenomics() } catch { /* never init */ }
 try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
+    try { stopFreezeWatchdog() } catch { /* never started */ }
     // Kill any GUI-subsystem tool still being captured (#379). Its stdio is
     // piped to us, so leaving it running orphans a process nobody can see.
     try { stopAllCapturedRuns() } catch { /* never started */ }
