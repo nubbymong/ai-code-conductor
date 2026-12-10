@@ -459,7 +459,8 @@ describe('the menu has the keyboard (the approved mockup v3)', () => {
     expect(document.activeElement).toBe(byTest('session-ctx-switch'))
     // Folded: the arrows skip its rows.
     await key('ArrowDown')
-    expect(document.activeElement?.textContent).toBe('Close Session')
+    // Sentence case, as its neighbours (VM review of 2.1.3-beta.33, finding 11).
+    expect(document.activeElement?.textContent).toBe('Close session')
     await key('ArrowUp')
     expect(document.activeElement).toBe(byTest('session-ctx-switch'))
     await key('ArrowRight')

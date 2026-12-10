@@ -501,7 +501,7 @@ export default function SessionContextMenu({
         style={{ color: 'var(--status-danger)' }}
       >
         <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.2"><line x1="2" y1="2" x2="10" y2="10"/><line x1="10" y1="2" x2="2" y2="10"/></svg>
-        Close Session
+        Close session
       </button>
       <CompactViewItem onDone={onDismiss} separated />
     </div>

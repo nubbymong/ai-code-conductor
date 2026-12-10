@@ -141,7 +141,7 @@ describe('the 2.1.3-beta.33 changelog entry', () => {
     // Lane SB (mockup v8) drew the heading plain: UngroupedSessionsHeader.tsx passes no Close.
     const w = (entry?.warnings ?? []).join('\n')
     expect(w).toContain('The Ungrouped heading in Running no longer has Close.')
-    expect(w).toContain('Close Session in a card\'s right-click menu or the tab\'s close button, or Ctrl+click several cards (Cmd+click on a Mac) and press Close All.')
+    expect(w).toContain('Close session in a card\'s right-click menu or the tab\'s close button, or Ctrl+click several cards (Cmd+click on a Mac) and press Close All.')
   })
 
   it('has no em dash and no Markdown', () => {

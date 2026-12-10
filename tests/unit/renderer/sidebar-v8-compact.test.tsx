@@ -161,7 +161,7 @@ describe('Compact view is the last item of every sidebar menu', () => {
 
   it('the session card\'s menu ends with it (source: SessionContextMenu.tsx)', () => {
     const src = fs.readFileSync(path.join(ROOT, 'src/renderer/components/sidebar/SessionContextMenu.tsx'), 'utf8').replace(/\r\n/g, '\n')
-    expect(src).toMatch(/Close Session\n {6}<\/button>\n {6}<CompactViewItem onDone=\{onDismiss\} separated \/>\n {4}<\/div>\n {2}\)\n\}/)
+    expect(src).toMatch(/Close session\n {6}<\/button>\n {6}<CompactViewItem onDone=\{onDismiss\} separated \/>\n {4}<\/div>\n {2}\)\n\}/)
   })
 })
 
