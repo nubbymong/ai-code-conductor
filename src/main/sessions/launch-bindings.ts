@@ -96,6 +96,7 @@ import { tryGetProvider } from '../providers'
 import { launchKeptForUpdate, setKeptLaunchBindings, takeKeptSession, type KeptLaunch, type KeptLaunchFacts, type KeptUnseen } from './kept-launches'
 import { HelperPty } from '../session-helper/helper-pty'
 import { getSessionMeta, isPtySessionLive } from '../session-registry'
+import { launchProviderOf, setLaunchProvider } from './session-directory'
 // B1e: pty-manager.ts's hook transcript route asks it, through this module (its one import of the kept-session seam).
 export { keptForItsTab } from './kept-launches'
 
@@ -644,14 +645,12 @@ export function removeFailedLaunchFiles(sessionId: string): void {
   try { removeLocalSessionStatusUrl(sessionId) } catch { /* best-effort */ }
 }
 
-/** 2.1.3-beta.19 section 2: the provider each session's local launch (or
- *  take-over) started, by the tab's id, until its teardown's first part. */
-const launchProviders = new Map<string, ProviderId>()
-
 /** pty-manager.ts, once a local launch has registered its session (and a
- *  take-over, here): the provider that launch started. */
+ *  take-over, here): the provider that launch started, kept on the tab's
+ *  record (session-directory.ts `launchProvider`; 2.1.3-beta.19 section 2,
+ *  beta.34 S2.2) until its teardown's first part. */
 export function noteLaunchProvider(sessionId: string, id: ProviderId): void {
-  launchProviders.set(sessionId, id)
+  setLaunchProvider(sessionId, id)
 }
 
 /** The lifecycle objects asked for a session (its teardown's first part, its
@@ -660,7 +659,7 @@ export function noteLaunchProvider(sessionId: string, id: ProviderId): void {
  *  failed before it registered) or its provider has none, each of which does
  *  nothing for a session it holds nothing for. */
 function lifecyclesFor(sessionId: string): ProviderLifecycle[] {
-  const id = launchProviders.get(sessionId)
+  const id = launchProviderOf(sessionId)
   const own = id ? tryGetProvider(id)?.lifecycle : undefined
   if (own) return [own]
   return PROVIDER_IDS.flatMap((each) => {
@@ -727,7 +726,7 @@ export function sessionRunForTest(sessionId: string): pty.IPty | undefined { ret
  *  session's account lease). Nothing happens when none is held. */
 export function unbindLaunchProvider(sessionId: string): void {
   const lifecycles = lifecyclesFor(sessionId)
-  launchProviders.delete(sessionId)
+  setLaunchProvider(sessionId, null)
   for (const lifecycle of lifecycles) lifecycle.unbind(sessionId, lifecycleCore())
 }
 
