@@ -52,7 +52,6 @@ describe('memoryStore', () => {
       typeFilter: null,
       sortBy: 'modified',
       sortDir: 'desc',
-      recentSessions: {},
     } as never)
     // Reset mocks
     vi.clearAllMocks()
@@ -254,29 +253,16 @@ describe('memoryStore', () => {
       after.setSort('size')
       expect(useMemoryStore.getState().sortDir).toBe('asc')
     })
-    it('selectProject(projectDir) resets typeFilter and fetches recent sessions once (cached)', async () => {
-      const spy = vi.fn().mockResolvedValue([{ sessionId: 's1', lastActive: 123 }])
-      ;(window.electronAPI.memory as any).recentSessions = spy
+    // 2.1.3-beta.34 (lane MB, review round 1): the store no longer fetches a
+    // project's recent sessions or writes frontmatter; both channels are gone.
+    it('selectProject(projectDir) resets typeFilter and asks main for nothing', async () => {
       useMemoryStore.getState().setTypeFilter('feedback')
       useMemoryStore.getState().selectProject('F--X')
       await new Promise((r) => setTimeout(r, 0))
       expect(useMemoryStore.getState().typeFilter).toBeNull()
-      expect(spy).toHaveBeenCalledWith('F--X')
-      expect(useMemoryStore.getState().recentSessions['F--X']).toEqual([{ sessionId: 's1', lastActive: 123 }])
-      useMemoryStore.getState().selectProject(null)
-      useMemoryStore.getState().selectProject('F--X')
-      expect(spy).toHaveBeenCalledTimes(1)
-    })
-    it('recentSessions fetch failure stores [] (fail-open)', async () => {
-      ;(window.electronAPI.memory as any).recentSessions = vi.fn().mockRejectedValue(new Error('x'))
-      useMemoryStore.getState().selectProject('F--Y')
-      await new Promise((r) => setTimeout(r, 0))
-      expect(useMemoryStore.getState().recentSessions['F--Y']).toEqual([])
-    })
-    it('scan() clears the recentSessions cache', async () => {
-      useMemoryStore.setState({ recentSessions: { 'F--X': [] } } as never)
-      await useMemoryStore.getState().scan()
-      expect(useMemoryStore.getState().recentSessions).toEqual({})
+      expect(useMemoryStore.getState().selectedProject).toBe('F--X')
+      expect(Object.keys(useMemoryStore.getState())).not.toContain('writeFrontmatter')
+      for (const fn of Object.values(getMockMemoryAPI())) expect(fn).not.toHaveBeenCalled()
     })
   })
 })
@@ -314,10 +300,10 @@ describe('memoryStore: account memories', () => {
     expect(useMemoryStore.getState().selectedContent).toBe('# Memory')
   })
 
-  it('writeFrontmatter never writes an account file', async () => {
+  it('nothing writes frontmatter, to an account file or any other (2.1.3-beta.34: the action and its channel are gone)', () => {
     useMemoryStore.setState({ accountMemories: accounts } as never)
-    await useMemoryStore.getState().writeFrontmatter('acc-1', { name: 'x' })
-    expect(getMockMemoryAPI().writeFrontmatter).not.toHaveBeenCalled()
+    expect((useMemoryStore.getState() as unknown as Record<string, unknown>).writeFrontmatter).toBeUndefined()
+    expect((getMockMemoryAPI() as unknown as Record<string, unknown>).writeFrontmatter).toBeUndefined()
   })
 
   it('findMemory: Claude\'s store first, then the accounts', () => {

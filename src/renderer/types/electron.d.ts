@@ -974,8 +974,6 @@ export interface ElectronAPI {
     scan: () => Promise<import('../../shared/types').MemoryScanResult>
     read: (filePath: string) => Promise<string>
     delete: (filePath: string) => Promise<void>
-    writeFrontmatter: (filePath: string, frontmatter: { name?: string; description?: string; type?: string }) => Promise<void>
-    recentSessions: (projectDir: string) => Promise<Array<{ sessionId: string; lastActive: number }>>
     /** 2.1.3-beta.34 (lane MB): the Memory page's reading of this computer; Open and Reveal of a path it listed. */
     map: () => Promise<import('../../shared/memory-map').LocalMemoryAnswer>
     open: (filePath: string) => Promise<boolean>

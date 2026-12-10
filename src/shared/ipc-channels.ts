@@ -396,11 +396,11 @@ export const IPC = {
   PROVIDER_ACCOUNTS_USAGE_ONE: 'providerAccounts:usageOne',
 
   // Memory
+  // 2.1.3-beta.34 (lane MB, review round 1): memory:recentSessions and
+  // memory:writeFrontmatter are gone with the dashboard that called them.
   MEMORY_SCAN: 'memory:scan',
-  MEMORY_RECENT_SESSIONS: 'memory:recentSessions',
   MEMORY_READ: 'memory:read',
   MEMORY_DELETE: 'memory:delete',
-  MEMORY_WRITE_FRONTMATTER: 'memory:writeFrontmatter',
   // 2.1.3-beta.34 (lane MB): the Memory page v2's reading of this computer (a worker thread), and Open
   // and Reveal of a path that reading listed (memory-map.ts).
   MEMORY_MAP: 'memory:map',                       // -> LocalMemoryAnswer

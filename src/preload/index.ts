@@ -1034,8 +1034,6 @@ export interface ElectronAPI {
     scan: () => Promise<import('../shared/types').MemoryScanResult>
     read: (filePath: string) => Promise<string>
     delete: (filePath: string) => Promise<void>
-    writeFrontmatter: (filePath: string, frontmatter: { name?: string; description?: string; type?: string }) => Promise<void>
-    recentSessions: (projectDir: string) => Promise<Array<{ sessionId: string; lastActive: number }>>
     /** 2.1.3-beta.34 (lane MB): the Memory page's reading of this computer; Open and Reveal of a path it listed. */
     map: () => Promise<import('../shared/memory-map').LocalMemoryAnswer>
     open: (filePath: string) => Promise<boolean>
@@ -1696,9 +1694,6 @@ const electronAPI: ElectronAPI = {
     scan: () => ipcRenderer.invoke(IPC.MEMORY_SCAN),
     read: (filePath: string) => ipcRenderer.invoke(IPC.MEMORY_READ, filePath),
     delete: (filePath: string) => ipcRenderer.invoke(IPC.MEMORY_DELETE, filePath),
-    writeFrontmatter: (filePath: string, frontmatter: { name?: string; description?: string; type?: string }) =>
-      ipcRenderer.invoke(IPC.MEMORY_WRITE_FRONTMATTER, filePath, frontmatter),
-    recentSessions: (projectDir: string) => ipcRenderer.invoke(IPC.MEMORY_RECENT_SESSIONS, projectDir),
     map: () => ipcRenderer.invoke(IPC.MEMORY_MAP),
     open: (filePath: string) => ipcRenderer.invoke(IPC.MEMORY_OPEN, filePath),
     reveal: (filePath: string) => ipcRenderer.invoke(IPC.MEMORY_REVEAL, filePath),

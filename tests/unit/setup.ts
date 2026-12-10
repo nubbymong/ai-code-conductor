@@ -174,8 +174,6 @@ const mockElectronAPI = {
     })),
     read: vi.fn((path: string) => Promise.resolve('# Mock content')),
     delete: vi.fn(() => Promise.resolve()),
-    writeFrontmatter: vi.fn(() => Promise.resolve()),
-    recentSessions: vi.fn(() => Promise.resolve([])),
   },
   logs2: {
     listSlots: vi.fn(() => Promise.resolve([])),

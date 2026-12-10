@@ -3,9 +3,8 @@ import type { BrowserWindow, IpcMainInvokeEvent } from 'electron'
 import * as os from 'os'
 import * as path from 'path'
 import { z } from 'zod'
-import { scanLocalMemory, readMemoryContent, deleteMemoryFile, writeMemoryFrontmatter } from '../memory-scanner'
+import { scanLocalMemory, readMemoryContent, deleteMemoryFile } from '../memory-scanner'
 import { AccountPathRefused, validateMemoryPath } from '../utils/path-validator'
-import { getLogSupervisor } from '../logging/logging-service'
 import { IPC } from '../../shared/ipc-channels'
 import { ACCOUNT_MEMORY_DELETE_SHOWN, MEMORY_PATH_MAX, memoryPathWithinBound } from '../../shared/account-memories'
 import type { MemoryScanWithAccounts } from '../../shared/account-memories'
@@ -18,11 +17,6 @@ import { createMemoryMap, type MemoryMapService } from '../memory-map'
 // The bound is the one the account listing applies (memoryPathWithinBound), in the same unit;
 // zod's own .max counts code points, so it is not used here.
 const filePathSchema = z.string().min(1).refine(memoryPathWithinBound, { message: `longer than ${MEMORY_PATH_MAX} UTF-16 code units` })
-const frontmatterSchema = z.object({
-  name: z.string().optional(),
-  description: z.string().optional(),
-  type: z.string().optional(),
-})
 
 /** WP2 PR 4, P4.4 (row 55). All optional: without them the channels serve
  *  Claude's store exactly as before.
@@ -33,8 +27,10 @@ const frontmatterSchema = z.object({
  *    account's memories, and memory:read and memory:delete take a path inside
  *    an account's memories folder through validateAccountMemoryPath (never
  *    `.git`, never through a link; memory:delete refuses it while
- *    ACCOUNT_MEMORY_DELETE_SHOWN is false). memory:writeFrontmatter stays
- *    Claude's.
+ *    ACCOUNT_MEMORY_DELETE_SHOWN is false).
+ *  2.1.3-beta.34 (lane MB, review round 1): memory:writeFrontmatter and
+ *  memory:recentSessions are no longer registered: their only caller was the
+ *  dashboard the Memory page v2 replaced.
  *  - `accountFs`, `platform`: test seams. */
 export interface MemoryHandlerDeps {
   getWindow?: () => BrowserWindow | null
@@ -123,19 +119,6 @@ export function registerMemoryHandlers(deps: MemoryHandlerDeps = {}): void {
     map.changed()
   })
 
-  handle('memory:writeFrontmatter', async (_event, filePath: string, frontmatter: { name?: string; description?: string; type?: string }) => {
-    try {
-      filePathSchema.parse(filePath)
-      frontmatterSchema.parse(frontmatter)
-    } catch (err) {
-      throw new Error(`Invalid parameters: ${err instanceof Error ? err.message : String(err)}`)
-    }
-    // Claude's store only: an account's memory files carry a heading, not
-    // frontmatter (P4.4), so validateMemoryPath refuses their paths.
-    const validPath = validateMemoryPath(filePath, { destructive: true })
-    await writeMemoryFrontmatter(validPath, frontmatter)
-  })
-
   // 2.1.3-beta.34 (lane MB): the Memory page v2. The reading runs in a worker
   // thread; Open and Reveal act only on a path its last reading listed
   // (memory-map.ts mayOpen, mayReveal), and answer false for any other.
@@ -151,20 +134,5 @@ export function registerMemoryHandlers(deps: MemoryHandlerDeps = {}): void {
     const p = await map.mayReveal(filePath)
     if (!p) return false
     try { showItemInFolder(p); return true } catch { return false }
-  })
-
-  // Recent sessions for a project (Memory page sessions rail). Routed through
-  // the log supervisor's forked worker — the transcripts DB is NEVER readable
-  // from the main bundle. Fail-open: logging off / supervisor absent / query
-  // error -> [] (the rail shows "no indexed sessions", never an error).
-  const projectDirSchema = z.string().min(1).max(500)
-  handle(IPC.MEMORY_RECENT_SESSIONS, async (_event, projectDir: unknown) => {
-    let dir: string
-    try { dir = projectDirSchema.parse(projectDir) } catch { return [] }
-    try {
-      const sup = getLogSupervisor()
-      if (!sup) return []
-      return await sup.query('recent-sessions', { projectDir: dir, limit: 5 })
-    } catch { return [] }
   })
 }
