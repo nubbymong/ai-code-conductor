@@ -723,7 +723,7 @@ async function pressAndCancelPrevious(whileOpen?: () => Promise<void>): Promise<
  *  clipboard or open a Save dialog, and the app's) are set aside for this one
  *  message and put back after it; one listener of the test's own keeps the
  *  bytes. A preload that throws (no Buffer) rejects the page's call, which
- *  fails the test with the error. Returns the bytes main received, or null. */
+ *  fails the test with that said. Returns the bytes main received, or null. */
 async function previousSnapHandsMain(app: ElectronApplication, method: 'ok' | 'save', bytes: number[]): Promise<number[] | null> {
   return app.evaluate(async ({ ipcMain, webContents }, arg) => {
     const channel = arg.method === 'ok' ? 'SCREENSHOTS:ok' : 'SCREENSHOTS:save'
@@ -734,7 +734,13 @@ async function previousSnapHandsMain(app: ElectronApplication, method: 'ok' | 's
     const seen: { bytes: number[] | null } = { bytes: null }
     ipcMain.once(channel, (_event, received) => { seen.bytes = Array.from(received as Uint8Array) })
     try {
-      await page.executeJavaScript(`window.screenshots.${arg.method}(new Uint8Array(${JSON.stringify(arg.bytes)}).buffer, {})`)
+      try {
+        await page.executeJavaScript(`window.screenshots.${arg.method}(new Uint8Array(${JSON.stringify(arg.bytes)}).buffer, {})`)
+      } catch (err) {
+        // Electron words every throw in the page the same ("Script failed to
+        // execute"); the one this test is for is the preload having no Buffer.
+        throw new Error(`the page's window.screenshots.${arg.method} threw (a preload with no Buffer?): ${err instanceof Error ? err.message : String(err)}`)
+      }
       for (let waited = 0; seen.bytes === null && waited < 3000; waited += 50) await new Promise((resolve) => setTimeout(resolve, 50))
       return seen.bytes
     } finally {
