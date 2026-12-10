@@ -247,8 +247,12 @@ describe('the masthead', () => {
     document.head.appendChild(style)
     const el = document.createElement('h2')
     el.className = 'cfp-mast-word'
+    el.style.fontSize = '20px'
     document.body.appendChild(el)
-    expect(getComputedStyle(el).lineHeight).toBe('1.18')
+    // jsdom 31, as a browser does, reads a unitless line-height back in pixels
+    // at the element's font size: 1.18 at 20px is 23.6px.
+    expect(getComputedStyle(el).lineHeight).toMatch(/^[\d.]+px$/)
+    expect(parseFloat(getComputedStyle(el).lineHeight)).toBeCloseTo(1.18 * 20, 3)
     style.remove()
     el.remove()
   })

@@ -313,7 +313,9 @@ describe('MultiAccountStatusline, one pill per identity (usage track MP5)', () =
   // have other names and colours.
   it('Claude Code only: each pill\'s text, tooltip, order, colours and meters as before MP5, in both display modes', () => {
     const D = String.fromCharCode(0x2014)
-    const tint = (rgb: string) => `border-color: color-mix(in srgb, ${rgb} 26%, transparent); background: color-mix(in srgb, ${rgb} 6%, transparent);`
+    // The pill sets color-mix(in srgb, <accent> 26%, transparent); jsdom 31
+    // writes the style back with the second colour's share spelled out.
+    const tint = (rgb: string) => `border-color: color-mix(in srgb, ${rgb} 26%, transparent 74%); background: color-mix(in srgb, ${rgb} 6%, transparent 94%);`
     const MAUVE = 'rgb(154, 140, 240)'
     const ROSE = 'rgb(239, 95, 126)'
     const expected = {

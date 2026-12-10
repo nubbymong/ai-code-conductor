@@ -144,7 +144,10 @@ describe('the pack, read back', () => {
     // Per cent of the STAMPED viewport, with the stamped scroll taken off — so
     // the mark stays on what it marked however the pane is resized later.
     expect(sketch.style.left).toBe('10%')
-    expect(sketch.style.top).toBe(`${((200 - 100) / 600) * 100}%`)
+    // The style reads the number back at six significant figures (jsdom 31,
+    // as a browser does): 16.6667%, set as 16.666666666666664%.
+    expect(sketch.style.top).toMatch(/^[\d.]+%$/)
+    expect(parseFloat(sketch.style.top)).toBeCloseTo(((200 - 100) / 600) * 100, 3)
     expect(sketch.style.width).toBe('50%')
     expect(reads).toContain('reviews/R1/a1.png')
   })

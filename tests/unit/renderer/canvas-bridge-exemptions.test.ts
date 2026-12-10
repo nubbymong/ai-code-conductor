@@ -172,11 +172,13 @@ describe('a backdrop that cannot be READ is never reported as passing', () => {
   })
 
   it('declines loudly when a gradient stop does not resolve', async () => {
-    // `color-mix()` resolves to a colour this parser cannot compute. Declining
+    // `color(prophoto-rgb …)` is a colour this parser cannot compute. Declining
     // is safe — the note claims no defect — and a silent skip is not, because
-    // the flat branch would then composite against white.
+    // the flat branch would then composite against white. (Not `rgb(from …)`:
+    // jsdom 31, like Chromium, computes that to `color(srgb 1 0 0)`, which
+    // this parser does read.)
     const rules = await rulesFor(
-      `<div data-test-box="0,0,900,200" style="background-image: linear-gradient(rgb(from red r g b), rgb(17,17,17))">
+      `<div data-test-box="0,0,900,200" style="background-image: linear-gradient(color(prophoto-rgb 0.9 0.1 0.1), rgb(17,17,17))">
          <p data-ux-id="grey" data-test-box="0,0,300,20" style="color: rgb(20,20,20); font-size: 14px">Hero copy</p>
        </div>`,
     )
@@ -205,7 +207,7 @@ describe('a backdrop that cannot be READ is never reported as passing', () => {
   it('declines when the TEXT colour does not resolve', async () => {
     const rules = await rulesFor(
       `<div data-test-box="0,0,900,200" style="background-color: rgb(255,255,255)">
-         <p data-ux-id="grey" data-test-box="0,0,300,20" style="color: rgb(from red r g b); font-size: 14px">Hero copy</p>
+         <p data-ux-id="grey" data-test-box="0,0,300,20" style="color: color(prophoto-rgb 0.9 0.1 0.1); font-size: 14px">Hero copy</p>
        </div>`,
     )
     expect(rules).toContain('contrast-not-assessed')
