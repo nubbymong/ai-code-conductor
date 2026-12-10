@@ -359,3 +359,141 @@ describe('SentinelState.retireOpen (O8)', () => {
     expect(s.snapshot().findings.map((x) => [x.id, x.status, x.createdAt])).toEqual([['models:missing:a', 'open', 2]])
   })
 })
+
+// 2.1.3-beta.34 (TK, B1): the analysis before the July 2026 rebuild graded
+// harmless notes info and tagged a page (affectedFeature); the rebuild hid them
+// from the panel and the title-bar dot but nothing ever closed them, so one lit
+// the Tokenomics header for months. At load, every open cc:* or codex-update:*
+// finding the panel does not list, of those two shapes, is DISMISSED (never
+// dropped: a kept finding stands for a later one with the same quote). The
+// fixture has the shape of a real state file that held them: 16 such findings
+// (14 info; 2 warn the reachability gate hides, a managed-only one and a
+// model-redirect env one), beside a reachable breaking change, a Codex update
+// finding and model notices that must not move.
+describe('SentinelState: leftover findings closed at load (TK, B1)', () => {
+  const stateFile = () => path.join(dir, 'sentinel', 'sentinel-state.json')
+  const JUNE = Date.parse('2026-06-13T10:00:00Z')
+  const FEATURE: Record<string, string> = { 'cc:2.1.177:4': 'tokenomics', 'cc:2.1.195:2': 'logs', 'cc:2.1.187:3': 'mcp' }
+  const leftoverIds = [
+    ...[0, 1, 2, 3, 4].map((n) => `cc:2.1.177:${n}`),
+    ...[0, 1, 2, 3, 4, 5, 6].map((n) => `cc:2.1.187:${n}`),
+    ...[0, 1, 2, 3].map((n) => `cc:2.1.195:${n}`),
+  ]
+  const leftover = (id: string) => {
+    const base = {
+      id, kind: 'compat' as const, severity: 'info' as const, title: `Reviewed change ${id}`,
+      evidence: `- A changelog line for ${id}`, affectedFeature: FEATURE[id] ?? 'sessions',
+      badgeText: `One user-facing sentence about ${id}, from the analysis before the rebuild.`,
+      status: 'open' as const, createdAt: JUNE, ccVersionFrom: '2.1.173', ccVersionTo: id.split(':')[1],
+    }
+    if (id === 'cc:2.1.177:0') return { ...base, severity: 'warn' as const, title: 'enforceAvailableModels in managed settings now also limits the picker' }
+    if (id === 'cc:2.1.177:1') return { ...base, severity: 'warn' as const, title: 'ANTHROPIC_DEFAULT_OPUS_MODEL now accepts a full model id' }
+    return base
+  }
+  const breaking = {
+    id: 'cc:2.1.251:0a1b2c3d4e5f', kind: 'compat' as const, severity: 'high' as const, title: 'The --resume flag was renamed',
+    evidence: '- Renamed --resume to --continue-session', badgeText: 'Conductor sessions will not resume.', surface: 1,
+    status: 'open' as const, createdAt: JUNE + 1, ccVersionFrom: '2.1.250', ccVersionTo: '2.1.251',
+  }
+  const codexUpdate = {
+    id: 'codex-update:0.160.0:abcdefabcdef', kind: 'compat' as const, severity: 'high' as const, title: 'Rollout files moved',
+    evidence: '- Session files now live under CODEX_HOME/archive', badgeText: 'Usage readouts die.', surface: 3, provider: 'codex' as const,
+    status: 'open' as const, createdAt: JUNE + 2, ccVersionFrom: '0.159.0', ccVersionTo: '0.160.0',
+  }
+  const models = [
+    { id: 'models:missing:claude-opus-9', kind: 'compat' as const, severity: 'warn' as const, title: 'Not in the model picker', evidence: 'article', affectedFeature: 'sessions', status: 'open' as const, createdAt: JUNE + 3 },
+    // A model notice of a leftover's own shape: its id is not an analysis id.
+    { id: 'models:fixture-stale:1', kind: 'compat' as const, severity: 'info' as const, title: 'Model data is old', evidence: 'fixture', affectedFeature: 'tokenomics', status: 'open' as const, createdAt: JUNE + 4 },
+  ]
+  // The user's own choices on leftover-shaped findings stand, and a page-tagged
+  // finding of the old analysis that the panel DOES list (warn, reaching this
+  // install) stays open: the panel's own gate decides.
+  const chosen = [
+    { ...leftover('cc:2.1.160:0'), status: 'muted' as const },
+    { ...leftover('cc:2.1.160:1'), status: 'dismissed' as const },
+    { ...leftover('cc:2.1.160:2'), severity: 'warn' as const, title: 'Hook matchers must now be arrays', affectedFeature: 'hooks' },
+  ]
+  const fileOf = (over: Record<string, unknown> = {}) => ({
+    lastSeenCcVersion: '2.1.251', lastSeenCodexVersion: '0.160.0', highestCheckedCcVersion: '2.1.251', highestCheckedCodexVersion: '0.160.0',
+    analyzing: false, analyzingProvider: null, lastAnalysisAt: JUNE + 5, lastAnalysisError: null, lastAnalysisFailed: false, lastAnalysisNote: null,
+    unverifiedTries: { 'claude:2.1.250': 1 },
+    findings: [...leftoverIds.map(leftover), breaking, codexUpdate, ...models, ...chosen],
+    ...over,
+  })
+  const write = (data: unknown) => {
+    fs.mkdirSync(path.dirname(stateFile()), { recursive: true })
+    fs.writeFileSync(stateFile(), JSON.stringify(data, null, 2))
+  }
+
+  it('dismisses the 16 the panel does not list, keeps everything else as it was, and a second load closes and writes nothing', () => {
+    const data = fileOf()
+    write(data)
+    const first = new SentinelState(dir)
+    expect(first.closedAtLoad).toBe(16)
+    const byId = new Map(first.snapshot().findings.map((f) => [f.id, f]))
+    for (const id of leftoverIds) expect(byId.get(id)?.status, id).toBe('dismissed')
+    // Only the status changed: every other field of every finding, and every
+    // other field of the state, is as the file had it.
+    const expected = { ...data, findings: data.findings.map((f) => (leftoverIds.includes(f.id) ? { ...f, status: 'dismissed' } : f)) }
+    expect(first.snapshot()).toEqual(expected)
+    // Written, and the file agrees.
+    const written = fs.readFileSync(stateFile(), 'utf-8')
+    expect(JSON.parse(written)).toEqual(expected)
+    // Idempotent: the second load finds none, writes nothing and changes nothing.
+    const mtime = fs.statSync(stateFile()).mtimeMs
+    const second = new SentinelState(dir)
+    expect(second.closedAtLoad).toBe(0)
+    expect(second.snapshot()).toEqual(expected)
+    expect(fs.readFileSync(stateFile(), 'utf-8')).toBe(written)
+    expect(fs.statSync(stateFile()).mtimeMs).toBe(mtime)
+  })
+
+  it('a reachable breaking change, an update of the other assistant, model notices and the user\'s own choices stay as they were', () => {
+    write(fileOf())
+    const s = new SentinelState(dir)
+    const status = (id: string) => s.snapshot().findings.find((f) => f.id === id)?.status
+    expect(status(breaking.id)).toBe('open')
+    expect(status(codexUpdate.id)).toBe('open')
+    for (const m of models) expect(status(m.id), m.id).toBe('open')
+    expect(status('cc:2.1.160:0')).toBe('muted')
+    expect(status('cc:2.1.160:1')).toBe('dismissed')
+    expect(status('cc:2.1.160:2')).toBe('open')
+    // The three that lit a page badge are among those closed.
+    for (const id of Object.keys(FEATURE)) expect(status(id), id).toBe('dismissed')
+  })
+
+  it('a closed leftover still stands for the same quote: the analysis raising it again adds nothing', () => {
+    write(fileOf())
+    const s = new SentinelState(dir)
+    const again = { ...leftover('cc:2.1.177:4'), id: 'cc:2.1.177:0123456789ab', severity: 'high' as const, surface: 3, affectedFeature: undefined }
+    s.upsertFinding(again)
+    expect(s.snapshot().findings.some((f) => f.id === again.id)).toBe(false)
+    expect(s.snapshot().findings.find((f) => f.id === 'cc:2.1.177:4')?.status).toBe('dismissed')
+  })
+
+  it('an open info finding of a later update is closed too, and so is one in a stable install\'s file (no Codex fields, no highest version checked)', () => {
+    write({
+      lastSeenCcVersion: '2.1.177', analyzing: false, lastAnalysisAt: JUNE, lastAnalysisError: null,
+      findings: [leftover('cc:2.1.177:4'), { ...leftover('codex-update:0.150.0:0'), affectedFeature: undefined }, breaking],
+    })
+    const s = new SentinelState(dir)
+    expect(s.closedAtLoad).toBe(2)
+    expect(s.snapshot().findings.map((f) => [f.id, f.status])).toEqual([['cc:2.1.177:4', 'dismissed'], ['codex-update:0.150.0:0', 'dismissed'], [breaking.id, 'open']])
+    // The load's own reading of a file from before is unchanged.
+    expect(s.snapshot().highestCheckedCcVersion).toBe('2.1.177')
+    expect(s.snapshot().lastSeenCodexVersion).toBeNull()
+  })
+
+  it('a file with nothing to close, a missing file and a corrupt one are left alone', () => {
+    write(fileOf({ findings: [breaking, ...models] }))
+    const before = fs.readFileSync(stateFile(), 'utf-8')
+    expect(new SentinelState(dir).closedAtLoad).toBe(0)
+    expect(fs.readFileSync(stateFile(), 'utf-8')).toBe(before)
+    fs.writeFileSync(stateFile(), '{ not json')
+    expect(new SentinelState(dir).closedAtLoad).toBe(0)
+    expect(fs.readFileSync(stateFile(), 'utf-8')).toBe('{ not json')
+    fs.rmSync(stateFile())
+    expect(new SentinelState(dir).closedAtLoad).toBe(0)
+    expect(fs.existsSync(stateFile())).toBe(false)
+  })
+})
