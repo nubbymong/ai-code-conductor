@@ -15,14 +15,24 @@
  * answer and leave another.
  *
  * The real pty-manager and session registry, a terminal tab on this computer
- * (node-pty and electron faked; nothing is started).
+ * (node-pty and electron faked; nothing is started). The two-waits pin starts
+ * a terminal on an account, so its launch waits out a sign-in refresh and then
+ * the project check: the check's verdict is scripted, and nothing of the
+ * account's folder is linked, hardened or checked on this machine. A terminal
+ * with no account reaches none of the three seams faked for it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'fs'
 import { tmpdir, homedir } from 'os'
 import { join } from 'path'
+import type { ProjectGateResult } from '../../../src/shared/providers'
 
-const h = vi.hoisted(() => ({ throwMetaFor: null as string | null }))
+const h = vi.hoisted(() => ({
+  throwMetaFor: null as string | null,
+  /** The project check's verdict for a launch on an account, answered when the case says so. */
+  gate: null as Promise<ProjectGateResult> | null,
+  gateAsks: 0,
+}))
 
 class FakePty {
   pid = 4343
@@ -65,10 +75,31 @@ vi.mock('../../../src/main/session-registry', async (importOriginal) => {
     },
   }
 })
+// A launch on an account only: the project check answers when the case lets it, and the account's folder is not
+// linked or checked. Its environment refuses a launch the check refused, in the real refusal's opening words.
+vi.mock('../../../src/main/managed-launch-diagnostics', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/managed-launch-diagnostics')>()),
+  gateManagedLaunchDirs: () => { h.gateAsks++; return h.gate ?? new Promise<never>(() => {}) },
+}))
+vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/account-profiles')>()
+  return {
+    ...real,
+    setupProfileLinks: () => {},
+    checkProfileCredentialFolders: () => Promise.resolve(),
+    withProfileHome: (...args: Parameters<typeof real.withProfileHome>) => {
+      const [env, home, context] = args
+      if (!home) return real.withProfileHome(...args)
+      if (context?.projectGate?.status === 'refused') throw new Error(`${real.MANAGED_LAUNCH_REFUSAL}: the project's own settings could redirect this account`)
+      return { ...env }
+    },
+  }
+})
 
-const { _setRootsForTest } = await import('../../../src/main/account-profiles')
+const { _setRootsForTest, getProfileConfigDir } = await import('../../../src/main/account-profiles')
 const { spawnPty, killPty, writePty, resizePty, beginSpawnPreparation, isSessionWritable, isSessionLiveOrStarting } = await import('../../../src/main/pty-manager')
 const { isPtySessionLive } = await import('../../../src/main/session-registry')
+const consumers = await import('../../../src/main/profile-consumers')
 const { registerProvider } = await import('../../../src/main/providers')
 const { ClaudeProvider } = await import('../../../src/main/providers/claude')
 // The terminal tab starts no provider, but the spawn path reads the default one: a real one, its spawn surface faked.
@@ -95,6 +126,8 @@ function expectAt(moment: string, live: boolean, writable: boolean, liveOrStarti
   expect(isSessionLiveOrStarting(id), `${moment}: isSessionLiveOrStarting`).toBe(liveOrStarting)
   expect(exits(id).length, `${moment}: exits sent to the window`).toBe(exitsSent)
 }
+/** Every promise a wait's end chains is run (the waits here answer with no timer). */
+async function settled(): Promise<void> { for (let i = 0; i < 50; i++) await Promise.resolve() }
 /** A started terminal tab whose launch hold has gone (its typed input reaches the process). */
 function startTerminal(): FakePty {
   spawnPty(win, id, TERMINAL)
@@ -110,11 +143,14 @@ beforeEach(() => {
   ptys.length = 0
   sent.length = 0
   h.throwMetaFor = null
+  h.gate = null
+  h.gateAsks = 0
   id = `live-pin-${++seq}`
 })
 afterEach(() => {
   try { killPty(id, { reason: 'close' }) } catch { /* already gone */ }
   for (const p of ptys) p.exit(0)
+  consumers._resetProfileConsumersForTest()
   vi.clearAllTimers()
   vi.useRealTimers()
   _setRootsForTest(null)
@@ -190,6 +226,35 @@ describe('isPtySessionLive: the session has not ended (a stored fact, not "a pro
     expectAt('the second start pending, the end handed over', true, false, true, 0)
     second.abandon()
     expectAt('the inherited end ran', false, false, false, 1)
+  })
+
+  // Mutation to prove this can fail: re-enter after the first wait without the end it carries (pty-manager.ts
+  // deferSpawnUntil, `spawnPtyResolved(..., undefined, ...)`): the second wait holds no end, the refusal finds the
+  // session still live and leaves it to an exit that has already come, and the session never ends.
+  it('two waits in a row (a sign-in refresh, then the project check on the re-entry): the parked end travels into the second wait, and a launch refused there ends the session once', async () => {
+    const profileId = `live-acct-${seq}`
+    mkdirSync(getProfileConfigDir(profileId), { recursive: true })
+    const old = startTerminal()
+    killPty(id, { reason: 'restart' })
+    let refreshDone!: () => void
+    consumers.noteProfileRefreshInFlight(profileId, new Promise<void>((resolve) => { refreshDone = resolve }))
+    let answer!: (verdict: ProjectGateResult) => void
+    h.gate = new Promise<ProjectGateResult>((resolve) => { answer = resolve })
+    spawnPty(win, id, { shellOnly: true, profileId, cwd: sandbox })
+    expectAt('the first wait (the refresh)', true, false, true, 0)
+    old.exit(0)
+    expectAt('the session end parked on the first wait', true, false, true, 0)
+    refreshDone()
+    await settled()
+    expect(h.gateAsks, 'the re-entry was held a second time, by the project check').toBe(1)
+    expectAt('the second wait (the project check), the end carried into it', true, false, true, 0)
+    expect(consumers.profileConsumerCount(profileId), 'the account is held across both waits').toBeGreaterThan(0)
+    answer({ status: 'refused', keys: ['settings.json: apiKeyHelper'] })
+    await settled()
+    expect(ptys, 'no process started after the waits').toHaveLength(1)
+    expectAt('the launch refused after the second wait: the carried end ran', false, false, false, 1)
+    expect(exits(id)).toEqual([0])
+    expect(consumers.profileConsumerCount(profileId), 'the hold on the account was released').toBe(0)
   })
 
   it('a fresh pending start: not live (nothing was adopted), but live or starting', () => {
