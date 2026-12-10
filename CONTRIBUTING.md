@@ -330,8 +330,10 @@ The changelog is **generated**, not hand-edited. The single source of truth is
   sees after an update. That summary also lists the warnings of every release
   the user passed over on the way, each under its version, while the notes of
   one release show only its own. So restate a warning in each later release it
-  still applies to (the summary shows a repeated sentence once), and leave the
-  field out when a release has none.
+  still applies to (the summary shows a repeated sentence once), or, when the
+  release before carries many, keep this release's own and carry the rest in
+  one line that names that release ("The other warnings of 2.1.3-beta.32 still
+  apply."), and leave the field out when a release has none.
 - Run `npm run changelog` to regenerate the root `CHANGELOG.md`, and commit both files.
 - CI (`Changelog in sync`) fails if `CHANGELOG.md` is stale — run
   `npm run changelog:check` locally to verify.

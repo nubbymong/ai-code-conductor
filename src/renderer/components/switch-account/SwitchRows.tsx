@@ -44,11 +44,13 @@ export function RowDot({ colour }: { colour: string }) {
   return <span aria-hidden className="shrink-0 rounded-full" style={{ width: 7, height: 7, background: colour }} />
 }
 
-/** The name, cut with an ellipsis, and its role beside it. */
-export function RowName({ row, strong }: { row: Pick<SwitchRow, 'name' | 'role'>; strong?: boolean }) {
+/** The name, cut with an ellipsis, and its role beside it. Every row's name
+ *  is equally bright, as the approved v3 draws them: the tick alone marks the
+ *  account the tab runs on (2.1.3-beta.33's VM review, finding 10). */
+export function RowName({ row }: { row: Pick<SwitchRow, 'name' | 'role'> }) {
   return (
     <span className="min-w-0 flex-1 flex items-baseline gap-1.5 overflow-hidden whitespace-nowrap" title={row.name}>
-      <span className="min-w-0 truncate text-xs font-semibold leading-[18px]" style={{ color: strong ? 'var(--text-primary)' : 'var(--text-secondary)' }} data-testid="switch-row-name">{row.name}</span>
+      <span className="min-w-0 truncate text-xs font-semibold leading-[18px]" style={{ color: 'var(--text-primary)' }} data-testid="switch-row-name">{row.name}</span>
       {row.role && <span className="shrink-0 text-[10.5px] leading-4" style={{ color: 'var(--text-muted)' }} data-testid="switch-row-role">{row.role}</span>}
     </span>
   )

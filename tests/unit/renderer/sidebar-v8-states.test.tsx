@@ -10,6 +10,9 @@
 // plain cursor while Select is on, the starting line fills once and is no
 // loop, the tip says card, and an Escape that closes a menu does not also
 // leave Select.
+// The VM review of the installed 2.1.3-beta.33 candidate: Running nests a
+// section's headings as Saved does (its finding 6), and Saved and Running
+// change by a fade (its finding 8).
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
@@ -483,5 +486,248 @@ describe('Escape closes a menu and does not also leave Select (the recheck, find
     expect(selectOn()).toBe(true)
     escape(ask)
     expect(selectOn()).toBe(false)
+  })
+})
+
+// 2.1.3-beta.33's VM review of the candidate, finding 6: in Running, a
+// section, its group and its "Ungrouped" heading sat at one indent in one
+// style, so the list read as four equals and a mid-list Ungrouped looked
+// like a top-level bucket. Saved nests a section's groups and loose rows one
+// step (ml-2); Running now does the same, and the true Ungrouped tail stays
+// at the top level.
+describe('Running nests a section\'s headings one step, as Saved does (VM review, finding 6)', () => {
+  let m: ReturnType<typeof mount>
+  beforeEach(() => {
+    m = mount()
+    useConfigStore.setState({
+      sections: [{ id: 'sec', name: 'Platform' }],
+      groups: [{ id: 'g1', name: 'Core', sectionId: 'sec' }],
+      configs: [cfg('c1', { groupId: 'g1' }), cfg('c2', { sectionId: 'sec' }), cfg('c3')],
+    } as any)
+    useSessionStore.setState({ sessions: [sess('s1', 'c1'), sess('s2', 'c2'), sess('s3', 'c3')], activeSessionId: 's1' })
+    act(() => m.root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
+  })
+  afterEach(() => { m.done() })
+  const tab = (name: 'saved' | 'running') => act(() => { (m.container.querySelector(`[data-testid="panel-tab-${name}"]`) as HTMLButtonElement).click() })
+  /** How many nesting steps (ml-2) lie between a heading and its list. */
+  const steps = (testId: string, at = 0): number => {
+    const list = m.container.querySelector('.slist') as HTMLElement
+    const head = (m.container.querySelectorAll(`[data-testid="${testId}"]`)[at] as HTMLElement).closest('.grp-head') as HTMLElement
+    let n = 0
+    for (let e = head.parentElement; e && e !== list; e = e.parentElement) if (e.classList.contains('ml-2')) n++
+    return n
+  }
+
+  it('the section heading at the top level; its group and its Ungrouped one step in; the last Ungrouped at the top level', () => {
+    tab('running')
+    expect(m.container.querySelectorAll('[data-testid="ungrouped-sessions-header"]')).toHaveLength(2)
+    expect(steps('section-header-name')).toBe(0)
+    expect(steps('group-header-name')).toBe(1)
+    expect(steps('ungrouped-sessions-header', 0)).toBe(1)
+    expect(steps('ungrouped-sessions-header', 1)).toBe(0)
+    // A loose card of the section is under it too.
+    const loose = m.container.querySelector('[data-session-id="s2"]') as HTMLElement
+    expect(loose.closest('[data-testid="running-section-body"]')).not.toBeNull()
+  })
+
+  it('Saved draws the same nesting', () => {
+    tab('saved')
+    expect(steps('section-header-name')).toBe(0)
+    expect(steps('group-header-name')).toBe(1)
+  })
+})
+
+// 2.1.3-beta.33's VM review of the candidate, finding 8, and the review of
+// its fix: Saved and Running changed in one frame at full opacity (each panel
+// is mounted only while it is chosen), where the compact view and the Accounts
+// bar fade, and mockup v8 says "One fades out, then the other fades in". The
+// view on show now fades out (data-swapping) while the switch already names
+// the new one, then the other is mounted faded and comes up on the compact
+// view's own fade; at once under reduced motion.
+describe('Saved and Running change by a fade out, then a fade in (VM review, finding 8)', () => {
+  let m: ReturnType<typeof mount>
+  const realMatchMedia = window.matchMedia
+  let reduced = false
+  beforeEach(() => {
+    m = mount()
+    reduced = false
+    ;(window as any).matchMedia = (q: string) => ({ matches: q.includes('reduce') ? reduced : false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })
+    useConfigStore.setState({ groups: [], sections: [], configs: [cfg('c1')] } as any)
+    useSessionStore.setState({ sessions: [sess('s1', 'c1')], activeSessionId: 's1' })
+    act(() => m.root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] })
+  })
+  afterEach(() => { vi.useRealTimers(); m.done(); (window as any).matchMedia = realMatchMedia })
+  const tab = (name: 'saved' | 'running') => act(() => { (m.container.querySelector(`[data-testid="panel-tab-${name}"]`) as HTMLButtonElement).click() })
+  const panel = (name: 'saved' | 'running') => m.container.querySelector(`[data-testid="${name}-tab"]`) as HTMLElement | null
+  const selected = (name: 'saved' | 'running') => (m.container.querySelector(`[data-testid="panel-tab-${name}"]`) as HTMLElement).getAttribute('aria-selected')
+  const advance = (ms: number) => act(() => { vi.advanceTimersByTime(ms) })
+
+  it('the view on show fades out first, with the switch already on the new one; then the other comes up from faded', () => {
+    // This file's stored default is Saved: the first press changes to Running.
+    expect(panel('saved')!.hasAttribute('data-swapping')).toBe(false)
+    tab('running')
+    // Out: Saved is still drawn, faded; Running is not drawn yet; the switch has moved.
+    expect(panel('saved')!.hasAttribute('data-swapping')).toBe(true)
+    expect(panel('running')).toBeNull()
+    expect(selected('running')).toBe('true')
+    expect(selected('saved')).toBe('false')
+    advance(DENSITY_SWAP_MS - 10)
+    expect(panel('saved')).not.toBeNull()
+    expect(panel('running')).toBeNull()
+    advance(15)
+    // In: Running is drawn faded, then comes up.
+    expect(panel('saved')).toBeNull()
+    expect(panel('running')!.hasAttribute('data-swapping')).toBe(true)
+    advance(40)
+    expect(panel('running')!.hasAttribute('data-swapping')).toBe(false)
+    // And back the other way.
+    tab('saved')
+    expect(panel('running')!.hasAttribute('data-swapping')).toBe(true)
+    expect(panel('saved')).toBeNull()
+    advance(DENSITY_SWAP_MS + 5)
+    expect(panel('running')).toBeNull()
+    expect(panel('saved')!.hasAttribute('data-swapping')).toBe(true)
+    advance(40)
+    expect(panel('saved')!.hasAttribute('data-swapping')).toBe(false)
+    expect(CSS).toContain('.side :is(.side-top, .views, .dock) { transition: opacity var(--m) var(--m-ease); }')
+    expect(CSS).toContain('.side .views[data-swapping] { opacity: 0; }')
+  })
+
+  it('the view on show comes back when it is pressed again mid-fade; the one that shows, or is asked for, is not faded', () => {
+    tab('saved')
+    expect(panel('saved')!.hasAttribute('data-swapping')).toBe(false)
+    tab('running')
+    tab('running')
+    expect(panel('saved')!.hasAttribute('data-swapping')).toBe(true)
+    tab('saved')
+    expect(panel('saved')!.hasAttribute('data-swapping')).toBe(false)
+    expect(selected('saved')).toBe('true')
+    advance(DENSITY_SWAP_MS + 60)
+    expect(panel('saved')).not.toBeNull()
+    expect(panel('running')).toBeNull()
+    expect(panel('saved')!.hasAttribute('data-swapping')).toBe(false)
+  })
+
+  it('under reduced motion the change is at once, and so is a browser with no media query', () => {
+    reduced = true
+    tab('running')
+    expect(panel('saved')).toBeNull()
+    expect(panel('running')!.hasAttribute('data-swapping')).toBe(false)
+    reduced = false
+    ;(window as any).matchMedia = undefined
+    tab('saved')
+    expect(panel('running')).toBeNull()
+    expect(panel('saved')!.hasAttribute('data-swapping')).toBe(false)
+  })
+
+  // The first CI run of the fade out (paste-e2e on macOS): the test pressed
+  // Saved, opened New and clicked Config at once, and the menu was closed
+  // under the click when the view finally changed, 170 ms after the press.
+  it('the New menu opened just after a view was pressed stays open through the swap', () => {
+    tab('running')
+    act(() => { (m.container.querySelector('[data-testid="new-button"]') as HTMLButtonElement).click() })
+    expect(m.container.querySelector('[data-testid="new-menu"]')).not.toBeNull()
+    advance(DENSITY_SWAP_MS + 40)
+    expect(panel('running')).not.toBeNull()
+    expect(m.container.querySelector('[data-testid="new-menu"]')).not.toBeNull()
+  })
+
+  it('New, Section from Running puts the cursor in the section name once Saved has come up', () => {
+    tab('running')
+    advance(DENSITY_SWAP_MS + 40)
+    expect(panel('running')).not.toBeNull()
+    act(() => { (m.container.querySelector('[data-testid="new-button"]') as HTMLButtonElement).click() })
+    act(() => { (m.container.querySelector('[data-testid="new-menu-section"]') as HTMLButtonElement).click() })
+    advance(DENSITY_SWAP_MS + 40)
+    const input = m.container.querySelector('input[placeholder="Section name"]') as HTMLInputElement
+    expect(input).not.toBeNull()
+    expect(document.activeElement).toBe(input)
+  })
+
+  // The recheck of that round: the cursor goes to the section name when New,
+  // Section ASKS for it, not whenever the input is drawn. It stays open, with
+  // its text, while Running shows, and is drawn again with Saved.
+  const sectionInput = () => m.container.querySelector('input[placeholder="Section name"]') as HTMLInputElement | null
+  const typeInto = (input: HTMLInputElement, value: string) => act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  // As a person does: the menu item has the focus when it is pressed, and the
+  // menu is gone, with it, after.
+  const pressSection = () => {
+    const newButton = m.container.querySelector('[data-testid="new-button"]') as HTMLButtonElement
+    act(() => { newButton.focus(); newButton.click() })
+    const item = m.container.querySelector('[data-testid="new-menu-section"]') as HTMLButtonElement
+    act(() => { item.focus(); item.click() })
+  }
+  const arrow = (from: 'saved' | 'running', key: 'ArrowLeft' | 'ArrowRight') => act(() => {
+    ;(m.container.querySelector(`[data-testid="panel-tab-${from}"]`) as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+  })
+  const tabButton = (name: 'saved' | 'running') => m.container.querySelector(`[data-testid="panel-tab-${name}"]`) as HTMLElement
+
+  it('New, Section pressed again, with a name typed, puts the cursor back in the section name that is open', () => {
+    pressSection()
+    const input = sectionInput()!
+    expect(document.activeElement).toBe(input)
+    typeInto(input, 'Work')
+    pressSection()
+    // The same input, its text kept, and the cursor in it (the menu that held
+    // the focus is gone).
+    expect(sectionInput()).toBe(input)
+    expect(input.value).toBe('Work')
+    expect(document.activeElement).toBe(input)
+  })
+
+  it('back to Saved by ArrowLeft leaves the cursor on the tab, with a section name still open', () => {
+    pressSection()
+    typeInto(sectionInput()!, 'Work')
+    arrow('saved', 'ArrowRight')
+    advance(DENSITY_SWAP_MS + 40)
+    expect(panel('running')).not.toBeNull()
+    expect(sectionInput()).toBeNull()
+    arrow('running', 'ArrowLeft')
+    expect(document.activeElement).toBe(tabButton('saved'))
+    advance(DENSITY_SWAP_MS + 40)
+    expect(panel('saved')).not.toBeNull()
+    // Drawn again, with its text, and the cursor still on the tab.
+    expect(sectionInput()!.value).toBe('Work')
+    expect(document.activeElement).toBe(tabButton('saved'))
+  })
+
+  it('a request for the cursor that Saved never came up for is dropped: Saved, reached later by arrow, keeps the cursor on its tab', () => {
+    tab('running')
+    advance(DENSITY_SWAP_MS + 40)
+    expect(panel('running')).not.toBeNull()
+    pressSection()
+    // Saved is on its way (its fade out has begun); Running is pressed back.
+    tab('running')
+    advance(DENSITY_SWAP_MS + 40)
+    expect(panel('running')).not.toBeNull()
+    expect(panel('saved')).toBeNull()
+    arrow('running', 'ArrowLeft')
+    advance(DENSITY_SWAP_MS + 40)
+    expect(panel('saved')).not.toBeNull()
+    // The empty input the dropped request had opened went with it: it was
+    // never focused, so its blur would never have closed it.
+    expect(sectionInput()).toBeNull()
+    expect(document.activeElement).toBe(tabButton('saved'))
+  })
+
+  it('a request that Saved never came up for does not close a section name that has text', () => {
+    pressSection()
+    typeInto(sectionInput()!, 'Work')
+    tab('running')
+    advance(DENSITY_SWAP_MS + 40)
+    expect(panel('running')).not.toBeNull()
+    pressSection()
+    tab('running')
+    advance(DENSITY_SWAP_MS + 40)
+    expect(panel('saved')).toBeNull()
+    arrow('running', 'ArrowLeft')
+    advance(DENSITY_SWAP_MS + 40)
+    expect(panel('saved')).not.toBeNull()
+    expect(sectionInput()!.value).toBe('Work')
+    expect(document.activeElement).toBe(tabButton('saved'))
   })
 })

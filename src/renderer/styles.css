@@ -962,7 +962,7 @@ input[type="range"] {
    until the part has a word, then it eases open beside the name, and shut
    again with its last word when the part is fine. Shut, its margin takes
    back the gap before it, so the part is as wide as it was. */
-.cap-word { max-width: 0; margin-left: -5px; overflow: hidden; opacity: 0; color: color-mix(in oklab, var(--tone) var(--k-tone-ink), var(--text-primary));
+.cap-word { max-width: 0; margin-left: -5px; overflow: hidden; line-height: 14px; opacity: 0; color: color-mix(in oklab, var(--tone) var(--k-tone-ink), var(--text-primary));
   transition: max-width var(--m) var(--m-ease), margin var(--m) var(--m-ease), opacity var(--m) var(--m-ease), color var(--m) var(--m-ease); }
 .cap-word[data-on] { max-width: 72px; margin-left: 0; opacity: 1; }
 .cap-part[data-tone] { color: var(--text-primary); background-color: color-mix(in srgb, var(--tone) 16%, transparent); }
@@ -1008,7 +1008,12 @@ button.cap-part:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(-
 .cap-part[data-needs] .cap-dot { animation: cap-needs-beat 2s ease-in-out 3; }
 @keyframes cap-needs-beat { 0%, 100% { opacity: 1; } 50% { opacity: .62; } }
 .cap-part .cap-dot.cap-acct { background-color: var(--acct); box-shadow: none; }
-.cap-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The name's line box is taller than its 10px text, so the clip that keeps
+   the ellipsis does not cut a descender (the p of an address, an
+   underscore); the pill keeps its 18px (2.1.3-beta.33's VM review, 4). The
+   state word, clipped the same way, has the same line box (.cap-word above:
+   "partial", "degraded"). */
+.cap-name { min-width: 0; line-height: 14px; overflow: hidden; text-overflow: ellipsis; }
 /* A word that is only quiet (not connected, signed out, detected). */
 .cap-part[data-say]:not([data-tone]) > .cap-word { color: var(--text-muted); }
 .cap-act { flex: none; align-self: center; height: 14px; margin: 0 -4px 0 2px; padding: 0 6px; border: 0; border-radius: 999px; font: inherit; font-size: 9.5px; line-height: 14px; font-weight: 600; color: var(--brand); background: color-mix(in srgb, var(--brand) 20%, transparent); cursor: pointer; overflow: hidden; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease);
@@ -1186,6 +1191,9 @@ button.grp-tw:hover { color: var(--text-primary); }
    change is a fade: the panel goes, and comes back at its new scale. */
 .side :is(.side-top, .views, .dock) { transition: opacity var(--m) var(--m-ease); }
 .side[data-swapping] :is(.side-top, .views, .dock) { opacity: 0; }
+/* Saved and Running change by the same fade: the view that comes in starts
+   faded and comes up (Sidebar.tsx selectPanelTab). */
+.side .views[data-swapping] { opacity: 0; }
 .side[data-density="compact"] { --ctl-h: 24px; --ctl-r: 7px; }
 .side[data-density="compact"] .side-top { gap: 4px; padding: 6px 8px; }
 .side[data-density="compact"] :is(.t-switch, .t-search, .t-btn) { font-size: 11px; line-height: 14px; }
@@ -1207,10 +1215,17 @@ button.grp-tw:hover { color: var(--text-primary); }
 .side[data-density="compact"] .cd-acct { display: none; }
 .side[data-density="compact"] .cd-model { margin-top: 0; }
 .side[data-density="compact"] .session-card .meta { font-size: 9.5px; }
-/* What the compact card gives up as the panel narrows: the bar's track
-   shortens, then goes, and keeps its figure. */
+/* What the compact card gives up as the panel narrows: the model's name
+   shortens to its first word (Fable, for Fable 5.1), as the harness pill's
+   own m1 fit draws it, and the bar's track shortens, then goes, and keeps
+   its figure (mockup v8 .m-short; at the default 256px panel, a card is
+   218px; 2.1.3-beta.33's VM review, finding 9). */
 @container card (width < 244px) {
   .side[data-density="compact"] .cd-track { width: 34px; }
+  .side[data-density="compact"] .hp-tail { grid-template-columns: 0fr; opacity: 0; }
+  /* Said to the pill's own measure (Badges.tsx useHarnessFit), so it does not
+     give up the effort to make room for a tail that is not drawn. */
+  .side[data-density="compact"] .hp { --hp-tail-gone: 1; }
 }
 @container card (width < 188px) {
   .side[data-density="compact"] .cd-rows { grid-template-areas: "top top top" "bar mach model"; }
@@ -2565,3 +2580,14 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .kr-btn--go:hover { background-color: color-mix(in srgb, var(--brand) 26%, var(--surface-raised)); }
 .kr-btn[data-danger] { color: var(--status-danger); border-color: color-mix(in srgb, var(--status-danger) 44%, var(--surface-raised)); background-color: color-mix(in srgb, var(--status-danger) 14%, var(--surface-raised)); }
 .kr-btn[data-danger]:hover { background-color: color-mix(in srgb, var(--status-danger) 23%, var(--surface-raised)); }
+
+/* 2.1.3-beta.33 (the VM review of the candidate, finding 7; the approved
+   Accounts page v2, its .dot): the sign-in dot on an account's card and in
+   its bar (accounts/AccountCard.tsx SignInDot) says its state by its shape as
+   well as its colour, so it reads without the colours: a green ring signed
+   in, a half-filled ring soon to end or not quite right, a filled red dot
+   with a soft halo signed out, a dashed ring while it is not known. */
+.signin-dot { background: transparent; border: 1.5px dashed var(--text-muted); transition: border-color var(--m) var(--m-ease), background-color var(--m) var(--m-ease), box-shadow var(--m) var(--m-ease); }
+.signin-dot[data-tone="plain"] { border: 1.5px solid var(--color-green); }
+.signin-dot[data-tone="warning"] { border: 1.5px solid var(--text-secondary); background-image: linear-gradient(180deg, transparent 0 50%, var(--text-secondary) 50% 100%); }
+.signin-dot[data-tone="danger"] { border: 1.5px solid var(--color-red); background: var(--color-red); box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--color-red) 22%, transparent); }

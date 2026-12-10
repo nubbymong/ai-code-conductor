@@ -51,7 +51,7 @@ const H = vi.hoisted(() => {
     rows = 24
     element: HTMLElement | null = null
     buffer = { active: { type: 'normal', viewportY: 0, baseY: 0, length: 0, cursorY: 0, getLine: (_y: number) => undefined } }
-    focus = () => {}
+    focus = () => { H.focused++ }
     scrollToBottom = () => {}
     constructor(opts?: any) { this.options = { ...(opts ?? {}) }; MockTerminal.last = this }
     open(el: HTMLElement) { this.element = el }
@@ -81,7 +81,7 @@ const H = vi.hoisted(() => {
   const settings = { gpu: true }
   /** The pane's laid-out size: 0x0 while its tab is hidden (display: none). */
   const rect = { width: 824, height: 540 }
-  return { MockTerminal, MockWebgl, sessionState, spawned, tokens, counter, settings, rect, webglLoaded: false }
+  return { MockTerminal, MockWebgl, sessionState, spawned, tokens, counter, settings, rect, webglLoaded: false, focused: 0 }
 })
 
 vi.mock('@xterm/xterm/css/xterm.css', () => ({ default: {} }))
@@ -260,6 +260,7 @@ beforeEach(() => {
   H.webglLoaded = false
   H.MockWebgl.built = 0
   H.MockTerminal.last = null
+  H.focused = 0
   H.rect.width = 824
   H.rect.height = 540
   container = document.createElement('div')
@@ -526,5 +527,57 @@ describe('a Restart while another pane is in front of the terminal starts at onc
     expect(app).toContain("const partnerStartsBehind = altPaneShowing && isShowingPartner && sizeWaits[partnerPtyId] === true")
     expect(app).toContain('style={terminalPaneStyle({ shown: !isShowingPartner && !altPaneShowing, startsBehind: mainStartsBehind })}')
     expect(app).toContain('style={terminalPaneStyle({ shown: isShowingPartner && !altPaneShowing, startsBehind: partnerStartsBehind })}')
+  })
+})
+
+// 2.1.3-beta.33's VM review of the candidate, finding 5: after a restart and
+// Resume, the first open of a restored tab left the keys on the tab or
+// sidebar button. Its terminal waits for a size (initTerminal) until the tab
+// is first opened, and was then built with the focus rule reading the
+// isActive the effect captured at mount, when the tab was behind another;
+// useActiveTabEffect, which focuses on activation, had found no terminal yet.
+// (useActiveTabEffect is mocked here: this is the build's own focus.)
+describe('a terminal built for the tab that is open now takes the keys (VM review, finding 5)', () => {
+  const restoreBehind = () => {
+    H.sessionState.sessions = [{ id: 's-1', label: 'shell', workingDirectory: 'C:/proj', color: '#89b4fa', sessionType: 'local', provider: 'claude', shellOnly: true }]
+    H.rect.width = 0; H.rect.height = 0
+    render(false)
+  }
+  /** Each queued frame runs, and what it queues, a few times over. */
+  const frames = async (n: number) => { for (let i = 0; i < n; i++) await act(async () => { frame(); await microtasks() }) }
+
+  it('restored behind another tab, then opened: its terminal is built then, and focused', async () => {
+    restoreBehind()
+    await frames(5)
+    expect(H.MockTerminal.last, 'no terminal while the pane has no size').toBeNull()
+    show()
+    await frames(3)
+    expect(H.MockTerminal.last).not.toBeNull()
+    expect(H.focused).toBeGreaterThan(0)
+  })
+
+  it('built while its tab is behind another (a pane with a size, not open): not focused', async () => {
+    H.sessionState.sessions = [{ id: 's-1', label: 'shell', workingDirectory: 'C:/proj', color: '#89b4fa', sessionType: 'local', provider: 'claude', shellOnly: true }]
+    render(false)
+    await frames(3)
+    expect(H.MockTerminal.last).not.toBeNull()
+    expect(H.focused).toBe(0)
+  })
+
+  it('opened while a dialog is up: built, and the dialog keeps the keys', async () => {
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    dialog.setAttribute('aria-modal', 'true')
+    document.body.appendChild(dialog)
+    try {
+      restoreBehind()
+      await frames(2)
+      show()
+      await frames(3)
+      expect(H.MockTerminal.last).not.toBeNull()
+      expect(H.focused).toBe(0)
+    } finally {
+      dialog.remove()
+    }
   })
 })

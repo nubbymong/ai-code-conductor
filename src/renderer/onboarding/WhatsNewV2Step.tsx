@@ -240,6 +240,15 @@ const SECTIONS_213: WhatsNewSection[] = [
       { since: '2.1.3-beta.23', upgradeOnly: true, title: 'Machines show their kind.', desc: 'Each card leads with its system\'s mark; on Windows, the machines you added filter and sort.' },
     ],
   },
+  // 2.1.3-beta.33 (the VM review of the candidate, finding 1): the release's
+  // headline features, worded from its changelog highlights.
+  {
+    heading: 'Accounts & usage',
+    items: [
+      { since: '2.1.3-beta.33', upgradeOnly: true, title: 'Switch Account by week.', desc: 'Not in use first, the least used at the top, each with its weekly share and the hours to its reset.' },
+      { since: '2.1.3-beta.33', upgradeOnly: true, title: 'One pie per account.', desc: 'The Accounts page shows each account as one pie of its week, with the share used beside it.' },
+    ],
+  },
   {
     heading: 'Sessions',
     items: [
@@ -249,6 +258,8 @@ const SECTIONS_213: WhatsNewSection[] = [
       { since: '2.1.3-beta.19', upgradeOnly: true, title: 'Persistent tabs on the helper.', desc: 'On Windows, in the remote sessions preview, an SSH Persistent tab stays on its machine until you end it.', needsClaude: true },
       { since: '2.1.3-beta.21', upgradeOnly: true, title: 'Send to all sessions.', desc: 'Right-click a prompt button: Send to all sessions sends one press to every session, or to the ones you pick.' },
       { since: '2.1.3-beta.21', upgradeOnly: true, title: 'Pictures, reviews on a machine.', desc: 'Windows remote sessions preview: a Linux tab takes pictures; its Codex review runs there (x86-64 so far).', needsClaude: true },
+      { since: '2.1.3-beta.33', upgradeOnly: true, title: 'Search and Compact view.', desc: 'A long sidebar list gets a Search; Compact view draws the sidebar at about half the height.' },
+      { since: '2.1.3-beta.33', upgradeOnly: true, title: 'Tabs follow the sidebar.', desc: 'The tabs follow the sidebar\'s order as it changes, and Ctrl+1 to 9 and Ctrl+Tab follow it too.' },
     ],
   },
 ]

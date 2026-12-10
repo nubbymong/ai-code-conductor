@@ -70,7 +70,7 @@ import { saveConfigPassword } from '../utils/passwordSaved'
 import { writeSessionInput } from './terminal/tmuxWheelScroll'
 import SidebarSearch from './sidebar/SidebarSearch'
 import HeadMenu from './sidebar/HeadMenu'
-import { SidebarCompactMenu, useDensitySwap, useSidebarCompact } from './sidebar/CompactView'
+import { DENSITY_SWAP_MS, SidebarCompactMenu, useDensitySwap, useSidebarCompact } from './sidebar/CompactView'
 import { matchesName, useListOverflow, type SearchItem } from './sidebar/listSearch'
 import { sidebarSessionOrder } from '../lib/sessionOrder'
 import { useResolvedTheme } from '../hooks/useThemeController'
@@ -236,6 +236,10 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const [showNewMenu, setShowNewMenu] = useState(false)
   useMenuOccludesNativePanes(showNewMenu)
   const [newSectionName, setNewSectionName] = useState('')
+  // New, Section asks for the cursor in the section name; the effect below
+  // gives it, once, when Saved and the input are drawn (see there).
+  const [newSectionFocusWanted, setNewSectionFocusWanted] = useState(false)
+  const newSectionInputRef = useRef<HTMLInputElement>(null)
   // Two-mode left panel (design pass 2026-08-24): 'saved' is the launcher,
   // 'running' the live sessions. Replaces the #217 hover fly-out + pin
   // machinery — the panel is a MODE now, not an overlay over the sessions.
@@ -249,10 +253,56 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   useEffect(() => {
     if (settingsLoaded && !panelTabTouchedRef.current) setPanelTab(resolveDefaultPanelTab(storedDefaultTab))
   }, [settingsLoaded, storedDefaultTab])
+  // Saved and Running change by a fade, as the compact view does (mockup v8:
+  // "One fades out, then the other fades in"; 2.1.3-beta.33's VM review,
+  // finding 8): the view on show fades out (data-swapping, styles.css) while
+  // the switch already names the new one; then the other is mounted faded
+  // and comes up on --m. At once under reduced motion, and where the
+  // browser cannot say (no media query).
+  const [viewSwapping, setViewSwapping] = useState(false)
+  const [viewTarget, setViewTarget] = useState<PanelTab | null>(null)
+  useEffect(() => {
+    if (viewTarget === null) return
+    const t = setTimeout(() => { setPanelTab(viewTarget); setViewTarget(null) }, DENSITY_SWAP_MS)
+    return () => clearTimeout(t)
+  }, [viewTarget])
+  useEffect(() => {
+    if (!viewSwapping || viewTarget !== null) return
+    // Two frames: the faded view is painted once before it comes up.
+    let id = requestAnimationFrame(() => { id = requestAnimationFrame(() => setViewSwapping(false)) })
+    return () => cancelAnimationFrame(id)
+  }, [viewSwapping, viewTarget])
+  // What the switch shows: the view asked for, while the other still fades.
+  const shownTab = viewTarget ?? panelTab
   const selectPanelTab = (tab: PanelTab) => {
     panelTabTouchedRef.current = true
-    setPanelTab(tab)
+    if (tab === shownTab) return
+    // A view pressed for any other reason drops a request for the section
+    // name's cursor that Saved has not come up for (New, Section sets it after
+    // this, in the same press). An empty name opened by that request goes with
+    // it: the input was never focused, so its blur would never close it.
+    if (newSectionFocusWanted && !newSectionName.trim()) { setShowNewSectionInput(false); setNewSectionName('') }
+    setNewSectionFocusWanted(false)
+    if (typeof window.matchMedia !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setViewTarget(null); setViewSwapping(false); setPanelTab(tab)
+    } else if (tab === panelTab) {
+      // Back to the view that is still on show: it comes back up.
+      setViewTarget(null); setViewSwapping(false)
+    } else {
+      setViewTarget(tab); setViewSwapping(true)
+    }
   }
+  // The cursor goes into the section name when New, Section asks for it, and
+  // not whenever the input is drawn: it stays open, with its text, while
+  // Running shows, and comes back with Saved, where the cursor belongs to the
+  // tab the arrow key just moved to (so no autoFocus). Saved may not be drawn
+  // yet when the item is pressed from Running (it fades in): the request waits
+  // for the drawn view.
+  useEffect(() => {
+    if (!newSectionFocusWanted || panelTab !== 'saved') return
+    newSectionInputRef.current?.focus()
+    setNewSectionFocusWanted(false)
+  }, [newSectionFocusWanted, panelTab])
   // #461: draggable width. Live width is component state (per-frame updates);
   // the settings write happens ONCE, on pointerup. The stored value is adopted
   // when settings hydrate — but never over a width the user is/was dragging
@@ -395,18 +445,20 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const renameInputRef = useRef<HTMLInputElement>(null)
   const sessionRenameRef = useRef<HTMLInputElement>(null)
   const sectionRenameRef = useRef<HTMLInputElement>(null)
-  const newSectionInputRef = useRef<HTMLInputElement>(null)
   const newMenuRef = useRef<HTMLDivElement>(null)
   useClickOutside(newMenuRef, () => setShowNewMenu(false))
   // The menu's DOM unmounts with the Saved body (tab switch, rail collapse) —
   // both reachable keyboard-only, where no outside mousedown fires. Without
   // this the state latches and the menu reappears unrequested (#483 review).
   // The New button is in both views (mockup v8): a change of view closes its
-  // menu, and clears the search, which belongs to the view that showed.
+  // menu, and clears the search, which belongs to the view that showed. It
+  // runs when the view is PRESSED (shownTab), not when the drawn one swaps
+  // 170 ms later: a menu opened in between is the user's, and was closed
+  // under the click (the first CI run of the fade out, paste-e2e on macOS).
   useEffect(() => {
     setShowNewMenu(false)
     setSearchQuery('')
-  }, [panelTab, collapsed])
+  }, [shownTab, collapsed])
   // Read current collapse state inside the stable ([]) keydown effect below.
   const collapsedRef = useRef(collapsed)
   collapsedRef.current = collapsed
@@ -1356,9 +1408,9 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           ref={savedTabRef}
           id="panel-tab-saved"
           role="tab"
-          aria-selected={panelTab === 'saved'}
+          aria-selected={shownTab === 'saved'}
           aria-controls="saved-tabpanel"
-          tabIndex={panelTab === 'saved' ? 0 : -1}
+          tabIndex={shownTab === 'saved' ? 0 : -1}
           onClick={() => selectPanelTab('saved')}
           className={PANEL_TAB_CLASS}
           data-testid="panel-tab-saved"
@@ -1381,9 +1433,9 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           ref={runningTabRef}
           id="panel-tab-running"
           role="tab"
-          aria-selected={panelTab === 'running'}
+          aria-selected={shownTab === 'running'}
           aria-controls="running-tabpanel"
-          tabIndex={panelTab === 'running' ? 0 : -1}
+          tabIndex={shownTab === 'running' ? 0 : -1}
           onClick={() => selectPanelTab('running')}
           className={PANEL_TAB_CLASS}
           data-testid="panel-tab-running"
@@ -1441,7 +1493,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
               <button
                 role="menuitem"
                 data-testid="new-menu-section"
-                onClick={() => { setShowNewMenu(false); selectPanelTab('saved'); setShowNewSectionInput(true); setTimeout(() => newSectionInputRef.current?.focus(), 0) }}
+                onClick={() => { setShowNewMenu(false); selectPanelTab('saved'); setShowNewSectionInput(true); setNewSectionFocusWanted(true) }}
                 className="w-full text-left px-3 py-1.5 text-xs hover:bg-[var(--surface-overlay)] transition-colors"
                 style={{ color: 'var(--text-primary)' }}
               >
@@ -1473,7 +1525,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
 
       {/* ── Saved tab: the launcher ── */}
       {panelTab === 'saved' && (
-      <div id="saved-tabpanel" role="tabpanel" aria-labelledby="panel-tab-saved" className="views flex flex-col flex-1 min-h-0" data-testid="saved-tab">
+      <div id="saved-tabpanel" role="tabpanel" aria-labelledby="panel-tab-saved" className="views flex flex-col flex-1 min-h-0" data-swapping={viewSwapping ? '' : undefined} data-testid="saved-tab">
         {/* The scrolling launcher list — sections, groups, loose configs. */}
         <div ref={savedListRef} className="slist slist--saved flex-1 min-h-0 overflow-y-auto px-2 pb-2" data-testid="saved-list">
         {configs.length === 0 && !showNewSectionInput && (
@@ -1723,7 +1775,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           Start — launch-only, collapsible — leads the tab; the old
           always-below PinnedConfigsPanel is what it replaces. ── */}
       {panelTab === 'running' && (
-      <div id="running-tabpanel" role="tabpanel" aria-labelledby="panel-tab-running" className="views flex flex-col flex-1 min-h-0" data-testid="running-tab">
+      <div id="running-tabpanel" role="tabpanel" aria-labelledby="panel-tab-running" className="views flex flex-col flex-1 min-h-0" data-swapping={viewSwapping ? '' : undefined} data-testid="running-tab">
       <QuickStartPanel
         configs={configs}
         running={runningCounts}
@@ -1858,8 +1910,12 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
                 ].map((s) => s.id))
               }}
             />
+            {/* A section's groups, its Ungrouped heading and its loose
+                cards nest one step under it, as Saved draws them, so a
+                mid-list Ungrouped is not read as a top-level bucket
+                (2.1.3-beta.33's VM review, finding 6). */}
             {!sessionSectionCollapsed[section.id] && (
-              <div className="space-y-0.5">
+              <div className="ml-2 space-y-0.5" data-testid="running-section-body">
                 {sectionGroups.map(({ group, sessions: groupSessions }) => (
                   <div key={group.id} className="mb-1">
                     <SessionGroupHeader

@@ -43,32 +43,23 @@ import { MUTED } from './usage-parts'
 import { PendingPie, UsagePie } from './UsagePie'
 import { CARD_RESETS, CARD_SIGN_IN, CARD_SIGN_IN_NOW, FIVE_HOUR_MARK, HOURS_UNIT, INACTIVE_WORD, USED_PERCENT, cardLabel, sessionsWord, shareTitle } from './words'
 
-const SIGN_IN_DOT: Readonly<Record<CellText['tone'], string | null>> = {
-  plain: 'var(--color-green)',
-  warning: 'var(--color-yellow)',
-  danger: 'var(--color-red)',
-  muted: null,
-}
-
-/** The sign-in dot: green signed in, amber soon to end or not quite right,
- *  red signed out; hollow while it is not known. Its words are its name: the
- *  sentence a short state stands for (cell.title) where there is one, so the
- *  hover and a screen reader still get the reason the drawn words cut. */
+/** The sign-in dot, its state in its shape as well as its colour, as the
+ *  approved Accounts page v2 draws it (styles.css .signin-dot, by its
+ *  data-tone), so it reads for a user who cannot tell the colours apart: a
+ *  green ring signed in, a half-filled ring soon to end or not quite right,
+ *  a filled red dot with a soft halo signed out, a dashed ring while it is
+ *  not known (2.1.3-beta.33's VM review, finding 7). Its words are its name:
+ *  the sentence a short state stands for (cell.title) where there is one, so
+ *  the hover and a screen reader still get the reason the drawn words cut. */
 export function SignInDot({ cell, testId = 'accounts-signin-dot' }: { cell: CellText; testId?: string }) {
-  const fill = SIGN_IN_DOT[cell.tone]
   const words = `Sign-in: ${cell.title ?? cell.text}`
   return (
     <span
       role="img"
       aria-label={words}
       title={words}
-      className="inline-block rounded-full shrink-0"
-      style={{
-        width: DOT_SIZE,
-        height: DOT_SIZE,
-        background: fill ?? 'transparent',
-        boxShadow: fill ? undefined : 'inset 0 0 0 1.5px var(--text-muted)',
-      }}
+      className="signin-dot inline-block rounded-full shrink-0"
+      style={{ width: DOT_SIZE, height: DOT_SIZE }}
       data-testid={testId}
       data-tone={cell.tone}
     />

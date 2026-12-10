@@ -6,7 +6,7 @@
 // row's, a card's and a group's menu, and the only item of the empty space's
 // and the icon rail's), and Settings ("Compact sidebar", a switch). The panel
 // fades, changes scale, and fades back; at once under reduced motion.
-import React from 'react'
+import React, { useRef } from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
@@ -34,6 +34,7 @@ const { default: GroupContextMenu } = await import('../../../src/renderer/compon
 const { default: DockRowMenu } = await import('../../../src/renderer/components/sidebar/DockRowMenu')
 const { Toggle } = await import('../../../src/renderer/components/SettingsPage')
 const { DENSITY_SWAP_MS } = await import('../../../src/renderer/components/sidebar/CompactView')
+const { useHarnessFit } = await import('../../../src/renderer/components/sidebar/Badges')
 const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
@@ -133,6 +134,8 @@ describe('the compact view (mockup v8)', () => {
     setCompact(true)
     render()
     act(() => { (container.querySelector('[data-testid="panel-tab-saved"]') as HTMLButtonElement).click() })
+    // Saved comes in after Running has faded out (the VM review, finding 8).
+    act(() => { vi.advanceTimersByTime(DENSITY_SWAP_MS + 40) })
     rightClick(container.querySelector('[data-config-id="b"]')!)
     expect(document.querySelector('[data-testid="sidebar-menu"]')).toBeNull()
     expect(document.querySelector('[data-testid="ctx-edit"]')).not.toBeNull()
@@ -161,7 +164,7 @@ describe('Compact view is the last item of every sidebar menu', () => {
 
   it('the session card\'s menu ends with it (source: SessionContextMenu.tsx)', () => {
     const src = fs.readFileSync(path.join(ROOT, 'src/renderer/components/sidebar/SessionContextMenu.tsx'), 'utf8').replace(/\r\n/g, '\n')
-    expect(src).toMatch(/Close Session\n {6}<\/button>\n {6}<CompactViewItem onDone=\{onDismiss\} separated \/>\n {4}<\/div>\n {2}\)\n\}/)
+    expect(src).toMatch(/Close session\n {6}<\/button>\n {6}<CompactViewItem onDone=\{onDismiss\} separated \/>\n {4}<\/div>\n {2}\)\n\}/)
   })
 })
 
@@ -220,11 +223,79 @@ describe('every sidebar part has its compact layout (mockup v8)', () => {
     expect(rule(`${C} .cd-name`)).toContain('font-size: 12px')
   })
 
+  // 2.1.3-beta.33's VM review of the candidate, finding 9: at the default
+  // 256px panel a compact card (218px) still showed the whole model name
+  // ("Fable 5.1"); v8 swaps to the short name under 244px of card. The
+  // model's tail goes as the harness pill's own m1 fit takes it.
+  it('under 244px of card, the model\'s name shortens to its first word, as the pill\'s m1 fit does', () => {
+    const at = CSS.indexOf('@container card (width < 244px) {')
+    expect(at).toBeGreaterThan(-1)
+    const block = CSS.slice(at, CSS.indexOf('\n}', at))
+    expect(block).toContain(`${C} .hp-tail { grid-template-columns: 0fr; opacity: 0; }`)
+    expect(CSS).toContain('.hp:is([data-fit="m1"], [data-fit="logo"], [data-bare]) .hp-tail { grid-template-columns: 0fr; opacity: 0; }')
+  })
+
   it('the foot cards: Ask and the tip', () => {
     expect(rule('.fcard')).toContain('padding: 7px 10px')
     expect(rule(`${C} .fcard`)).toContain('padding: 3px 8px 3px 9px')
     expect(rule(`${C} .dock`)).toContain('padding: 6px 8px')
     expect(rule(`${C} .ask-t`)).toContain('font-size: 12px')
     expect(rule(`${C} .tip-t`)).toContain('font-size: 10.5px')
+  })
+})
+
+// The review of the fix for finding 9: the compact rule hides the model's tail
+// under 244px of card, but the pill was still measured with it, so a narrow
+// compact card gave up the effort to make room for words that are not drawn
+// ("Fable" alone, where "Fable MAX" fits). The stylesheet says the tail is
+// gone (a custom property on the pill, set by the same container query) and
+// the measure reads it.
+describe('a narrow compact card measures its pill without the tail it hides', () => {
+  let container: HTMLDivElement; let root: Root
+  const realRO = (globalThis as any).ResizeObserver
+  const sw = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollWidth')
+  const cw = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth')
+  beforeEach(() => {
+    ;(globalThis as any).ResizeObserver = class { observe() {} disconnect() {} unobserve() {} }
+    Object.defineProperty(HTMLElement.prototype, 'scrollWidth', { configurable: true, get() { return Number((this as HTMLElement).dataset.w ?? 0) } })
+    Object.defineProperty(Element.prototype, 'clientWidth', { configurable: true, get() { return Number((this as HTMLElement).dataset.cw ?? 0) } })
+    container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
+  })
+  afterEach(() => {
+    act(() => root.unmount()); container.remove()
+    ;(globalThis as any).ResizeObserver = realRO
+    if (sw) Object.defineProperty(HTMLElement.prototype, 'scrollWidth', sw); else delete (HTMLElement.prototype as any).scrollWidth
+    if (cw) Object.defineProperty(Element.prototype, 'clientWidth', cw); else delete (Element.prototype as any).clientWidth
+  })
+  /** A row of 100px; "Fable" (25) and its tail "5.1" (35), and an effort word (20). */
+  function Pill({ tailGone }: { tailGone: boolean }) {
+    const rowRef = useRef<HTMLSpanElement>(null)
+    const pillRef = useRef<HTMLSpanElement>(null)
+    const { fit } = useHarnessFit(rowRef, pillRef, { selector: '.acct', extra: 0 }, [tailGone])
+    return (
+      <span ref={rowRef} data-cw="100">
+        <span ref={pillRef} className="hp" data-testid="pill" data-fit={fit} style={tailGone ? ({ ['--hp-tail-gone' as string]: '1' } as React.CSSProperties) : undefined}>
+          <span className="hp-short" data-w="25" />
+          <span className="hp-tail"><span data-w="35" /></span>
+          <span className="hp-eg"><span className="hp-ew" data-w="20" /></span>
+        </span>
+      </span>
+    )
+  }
+  const fitOf = () => (container.querySelector('[data-testid="pill"]') as HTMLElement).getAttribute('data-fit')
+
+  it('with its tail drawn it gives up the effort; with its tail hidden it keeps it, as the room allows', () => {
+    act(() => root.render(<Pill tailGone={false} />))
+    expect(fitOf()).toBe('e0')
+    act(() => root.render(<Pill tailGone={true} />))
+    expect(fitOf()).toBe('full')
+  })
+
+  it('the stylesheet says the tail is gone in the same container query that hides it', () => {
+    const C = '.side[data-density="compact"]'
+    const at = CSS.indexOf('@container card (width < 244px) {')
+    const block = CSS.slice(at, CSS.indexOf('\n}', at))
+    expect(block).toContain(`${C} .hp { --hp-tail-gone: 1; }`)
+    expect(block).toContain(`${C} .hp-tail { grid-template-columns: 0fr; opacity: 0; }`)
   })
 })

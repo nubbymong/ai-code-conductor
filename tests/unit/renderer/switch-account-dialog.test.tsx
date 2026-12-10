@@ -459,7 +459,8 @@ describe('the menu has the keyboard (the approved mockup v3)', () => {
     expect(document.activeElement).toBe(byTest('session-ctx-switch'))
     // Folded: the arrows skip its rows.
     await key('ArrowDown')
-    expect(document.activeElement?.textContent).toBe('Close Session')
+    // Sentence case, as its neighbours (VM review of 2.1.3-beta.33, finding 11).
+    expect(document.activeElement?.textContent).toBe('Close session')
     await key('ArrowUp')
     expect(document.activeElement).toBe(byTest('session-ctx-switch'))
     await key('ArrowRight')
@@ -583,6 +584,21 @@ describe('what the approved v3 draws', () => {
     root = createRoot(container)
     await openMenu(local())
     expect(byTest('session-ctx-switch-group-free-head')?.getAttribute('style')).toMatch(/color:\s*var\(--color-text\)/)
+  })
+
+  // 2.1.3-beta.33's VM review of the candidate, finding 10: the rows a press
+  // switches to were drawn dimmer (secondary text) than the current one,
+  // which cannot be pressed. v3 draws every name equally bright.
+  it('every row\'s name is equally bright, the current one\'s too: the tick alone marks it', async () => {
+    const colours = (): string[] => all('[data-testid="switch-row-name"]').map((n) => n.style.color)
+    await openDialog(local())
+    expect(colours().length).toBeGreaterThan(2)
+    expect(new Set(colours())).toEqual(new Set(['var(--text-primary)']))
+    act(() => root.unmount())
+    root = createRoot(container)
+    await openMenu(local())
+    expect(colours().length).toBeGreaterThan(2)
+    expect(new Set(colours())).toEqual(new Set(['var(--text-primary)']))
   })
 
   it('Signing in: the action gives way to its state, plain muted text with no border and no fill, at full strength', async () => {

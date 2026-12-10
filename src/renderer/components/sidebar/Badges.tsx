@@ -698,7 +698,10 @@ export function useHarnessFit(rowRef: React.RefObject<HTMLElement | null>, pillR
         row: row.clientWidth,
         side: sideWidth,
         short: width('.hp-short'),
-        tail: width('.hp-tail > span'),
+        // The compact card's narrow rule hides the tail (styles.css sets
+        // --hp-tail-gone with it): the effort is not given up for words that
+        // are not drawn.
+        tail: getComputedStyle(pill).getPropertyValue('--hp-tail-gone').trim() === '1' ? 0 : width('.hp-tail > span'),
         effort: width('.hp-ew'),
         fast: pill.hasAttribute('data-fast'),
       })

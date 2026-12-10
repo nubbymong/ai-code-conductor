@@ -3,7 +3,9 @@
 // earlier betas pin what each surface must still say; this pins what beta.33
 // took away and put in:
 //   - the changelog: the top entry, what each lane changed as a user sees it,
-//     and the warnings that still apply, the beta.32 ones restated;
+//     and its own warnings, the rest of beta.32's carried in one line (the
+//     VM review of the candidate, finding 2: 27 restated warnings pushed
+//     the update screen two screens down);
 //   - the Feature Guide and Ask Conductor: Switch account v3, the status
 //     line's account, the tab order and the header's groups, the re-attach
 //     lamps, the one-row footer, the GitHub group, the carried journals, and
@@ -110,22 +112,47 @@ describe('the 2.1.3-beta.33 changelog entry', () => {
     expect(t).toContain('Built on Electron 45 (Chromium 156, Node 24). Dependency updates include this round\'s security fixes.')
   })
 
-  it('restates the beta.32 warnings that still apply, with the carry question\'s new answers and the way back to beta.32', () => {
+  it('keeps its own warnings, with the carry question\'s new answers and the way back to beta.32', () => {
     const w = (entry?.warnings ?? []).join('\n')
     expect(w).toContain('Switch Account asks first: Carry conversation, or New conversation; if you carry it, choose Copy to the account and continue')
     expect(w).not.toContain('Switch Account now asks first whether to carry the conversation or start a new one')
     expect(w).toContain('To go back to 2.1.3-beta.32, download its installer from the GitHub releases page and run it over this version.')
     expect(w).not.toContain('To go back to 2.1.3-beta.31')
-    expect(w).toContain('On Windows, a Claude Code tab now starts without PowerShell when Claude Code is the native install.')
     expect(w).toContain('Image paste and Snap into a tab through the session helper on a Mac you added are not available yet')
     expect(w).toContain('The Agent Canvas cannot open a page by its file path for a session on another machine')
+    expect(entry!.warnings!.at(-1)).toMatch(/^To go back to 2\.1\.3-beta\.32, /)
+  })
+
+  it('carries the rest of beta.32\'s warnings in one line, repeats none of them, and beta.32 keeps them all (VM review, finding 2)', () => {
+    const own = entry?.warnings ?? []
+    const previous = changelog.find((e) => e.version === '2.1.3-beta.32')!
+    const before = previous.warnings ?? []
+    // One line names the release whose warnings still apply, just before the way back.
+    expect(own.at(-2)).toBe('The other warnings of 2.1.3-beta.32 still apply.')
+    // Not one of beta.32's sentences again: the box is this release's own.
+    for (const x of before) expect(own, x.slice(0, 60)).not.toContain(x)
+    expect(own.length).toBeLessThanOrEqual(10)
+    // Nothing is lost: beta.32's entry still has all 22, the PowerShell one among them.
+    expect(before).toHaveLength(22)
+    expect(before.join('\n')).toContain('On Windows, a Claude Code tab now starts without PowerShell when Claude Code is the native install.')
+  })
+
+  // The review of the VM review's fixes: the tab chords now belong to the app
+  // from a terminal, so a program there no longer gets those keys, and the
+  // first-open focus of a restored tab changes where the keys go.
+  it('says the tab chords switch tab from inside a terminal, what the terminal no longer gets, and the restored tab\'s keyboard', () => {
+    const own = entry?.warnings ?? []
+    expect(own[0]).toContain('They also switch tab from inside a terminal, so a program in a terminal no longer receives Ctrl+3 to Ctrl+8 (the Escape and other control keys they type) or Ctrl+Tab.')
+    const fix = (entry?.changes ?? []).filter((c) => c.type === 'fix').map((c) => c.description).join('\n')
+    expect(fix).toContain('Ctrl+1 to 9 and Ctrl+Tab switch tab from inside a terminal too')
+    expect(fix).toContain('After a restart and Resume, the first time you open a restored tab its terminal has the keyboard.')
   })
 
   it('warns that the Ungrouped heading in Running lost its Close, with the ways that are left', () => {
     // Lane SB (mockup v8) drew the heading plain: UngroupedSessionsHeader.tsx passes no Close.
     const w = (entry?.warnings ?? []).join('\n')
     expect(w).toContain('The Ungrouped heading in Running no longer has Close.')
-    expect(w).toContain('Close Session in a card\'s right-click menu or the tab\'s close button, or Ctrl+click several cards (Cmd+click on a Mac) and press Close All.')
+    expect(w).toContain('Close session in a card\'s right-click menu or the tab\'s close button, or Ctrl+click several cards (Cmd+click on a Mac) and press Close All.')
   })
 
   it('has no em dash and no Markdown', () => {
