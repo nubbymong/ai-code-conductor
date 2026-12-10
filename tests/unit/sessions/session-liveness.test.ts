@@ -297,8 +297,13 @@ describe('isPtySessionLive: the session has not ended (a stored fact, not "a pro
   })
 })
 
-/** How much of a paste of `mark` the process was given. */
-const given = (proc: FakePty, mark: string): number => proc.written.join('').split(mark).length - 1
+/**
+ * How much of a paste of `mark` the process was given: the chunk writes only, each made of the mark alone. The
+ * folder line a terminal tab types holds the tab's path, and a test run's home folder is a random temp name that
+ * can hold any letter, so a count of the mark's characters across everything written is off by one at random.
+ */
+const given = (proc: FakePty, mark: string): number =>
+  proc.written.filter((s) => s.length > 0 && [...s].every((c) => c === mark)).join('').length
 
 describe('a paste larger than one chunk goes in while its run is current, and only then (writeChunked reads the run)', () => {
   // Mutation to prove this can fail: writeChunked's isAlive always true.
