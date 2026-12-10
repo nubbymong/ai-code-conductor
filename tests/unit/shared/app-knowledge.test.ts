@@ -867,6 +867,13 @@ describe('Tokenomics says what it counts: this computer only (TK3)', () => {
     expect(tip).toMatch(/Its header says so: \*\*This computer\*\*\. A session on another machine, over SSH or through the session helper, is not counted\./)
     expect(tip).not.toMatch(/every Claude and Codex session/)
   })
+  // TK9 (#565): the page and Settings say states only; the explanation they
+  // carried is here.
+  it('the Feature Guide says what the page\'s states leave out (TK9)', () => {
+    expect(pages()).toMatch(/A transcript the index could not read is counted above the figures, for example 2 transcripts not read, and its usage is missing from them\./)
+    expect(pages()).toMatch(/a notice names it and its tokens/)
+    expect(pages()).toMatch(/with a notice while it runs; the totals are complete throughout\./)
+  })
 })
 
 // [host] Usage track MP10: which account Claude usage counts under, said

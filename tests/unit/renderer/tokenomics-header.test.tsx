@@ -129,5 +129,15 @@ describe('the Tokenomics header (2.1.3-beta.34, TK)', () => {
     await settle()
     expect(header()).toBe('Tokenomics')
     expect(container.textContent).not.toContain('This computer')
+    // TK9 (#565): the off panel is its state and its action, no explanation.
+    expect(container.querySelector('[data-testid="tk-off"]')?.textContent).toBe('Tokenomics is offTurn on')
+  })
+
+  it('says the transcripts it could not read as a state (TK9)', async () => {
+    api.indexStatus.mockImplementationOnce(async () => ({ ...COMPLETE, filesFailed: 2 }))
+    await act(async () => { root.render(createElement(TokenomicsPage)) })
+    await settle()
+    expect(container.textContent).toContain('2 transcripts not read')
+    expect(container.textContent).not.toContain('could not be read')
   })
 })

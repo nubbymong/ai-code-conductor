@@ -57,7 +57,8 @@ vi.mock('../../../src/renderer/components/SettingsPage', () => ({
 }))
 
 import TokenomicsPage from '../../../src/renderer/components/TokenomicsPage'
-import { TokenomicsSettings } from '../../../src/renderer/components/settings/TokenomicsSettings'
+import { TokenomicsSettings, TK_SETTINGS_LEAVE_OUT, TK_SETTINGS_NO_ACCOUNTS, TK_SETTINGS_OFF } from '../../../src/renderer/components/settings/TokenomicsSettings'
+import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TK_RESCAN_CONFIRM, TK_RESCAN_NOTICE } from '../../../src/renderer/components/tokenomics/tk-labels'
 import { useTokenomicsStore } from '../../../src/renderer/stores/tokenomicsStore'
 import { useSettingsStore, DEFAULT_SETTINGS, tokenomicsExcludedAccountsOf } from '../../../src/renderer/stores/settingsStore'
@@ -561,14 +562,21 @@ describe('Tokenomics as an optional service, on the page and in Settings (2.1.3-
     const boxes = (): HTMLInputElement[] => [...container.querySelectorAll<HTMLInputElement>('[data-testid="settings-tokenomics-exclude"]')]
     const labelOf = (box: HTMLInputElement): string => box.closest('label')!.textContent ?? ''
 
-    it('the switch is on by default; turning it off saves that, and says what off means', async () => {
+    // 2.1.3-beta.34 (TK9, #565): the section is the switch, the account list
+    // and short states; what off means, and what leaving an account out does,
+    // is in the Feature Guide.
+    const pages = (): string => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'pages')!.body
+    const section = (): string => q('settings-tokenomics')!.textContent ?? ''
+
+    it('the switch is on by default; turning it off saves that; what off means is in the Feature Guide, not here', async () => {
       await act(async () => { root.render(createElement(TokenomicsSettings)) })
       await settle()
       const box = q('settings-tokenomics-enabled') as HTMLInputElement
       expect(box.checked).toBe(true)
       expect(q('settings-tokenomics')!.getAttribute('data-title')).toBe('Tokenomics')
-      expect(text()).toContain('what was recorded before is kept')
-      expect(text()).toContain('picks up from where it stopped')
+      expect(section()).not.toMatch(/\./)
+      expect(text()).not.toContain('what was recorded before is kept')
+      expect(pages()).toMatch(/While it is off nothing is read and its worker does not run, the page says Tokenomics is off and has a Turn on button, and what was recorded is kept; switching it on again catches up from where it stopped\./)
       await act(async () => { box.click() })
       await settle()
       expect(config.save).toHaveBeenCalledTimes(1)
@@ -582,10 +590,11 @@ describe('Tokenomics as an optional service, on the page and in Settings (2.1.3-
       await settle()
       expect(api.accounts).toHaveBeenCalledWith({ includeExcluded: true })
       expect(boxes().map((b) => [labelOf(b), b.checked])).toEqual([['Claude Code: Home', true], ['Claude Code: Work', false]])
-      // The statement the plan asks for: it filters the figures only.
-      expect(text()).toContain('it saves no disk work')
-      // And what can never be left out: usage recorded to no account.
-      expect(text()).toContain('Usage that was not recorded to an account stays in the figures')
+      // The section: its label and the accounts, no explanation.
+      expect(section()).toBe(`Tokenomics${TK_SETTINGS_LEAVE_OUT}Claude Code: HomeClaude Code: Work`)
+      // The statement the plan asks for (it filters the figures only), and what
+      // can never be left out (usage recorded to no account), in the Feature Guide.
+      expect(pages()).toMatch(/it saves no disk work, because their transcripts are still read and recorded; putting an account back shows all of it\. Usage recorded to no account stays in the figures\./)
     })
 
     it('ticking an account leaves it out, unticking puts it back', async () => {
@@ -613,6 +622,15 @@ describe('Tokenomics as an optional service, on the page and in Settings (2.1.3-
       expect(lastSaved().tokenomicsExcludedAccounts).toEqual([])
     })
 
+    it('switched off with no account left out: the list says Off, a state (TK9)', async () => {
+      setSettings({ tokenomicsEnabled: false })
+      await act(async () => { root.render(createElement(TokenomicsSettings)) })
+      await settle()
+      expect(boxes()).toHaveLength(0)
+      expect(q('settings-tokenomics-excluded-state')!.textContent).toBe(TK_SETTINGS_OFF)
+      expect(section()).toBe(`Tokenomics${TK_SETTINGS_LEAVE_OUT}${TK_SETTINGS_OFF}`)
+    })
+
     it('just switched on, the list is asked for again when the worker says it is up', async () => {
       api.accounts.mockImplementationOnce(async () => { throw new Error('tokenomics worker not ready') })
       await act(async () => { root.render(createElement(TokenomicsSettings)) })
@@ -632,7 +650,7 @@ describe('Tokenomics as an optional service, on the page and in Settings (2.1.3-
       await act(async () => { root.render(createElement(TokenomicsSettings)) })
       await settle()
       expect(boxes()).toHaveLength(0)
-      expect(text()).toContain('Accounts appear here once usage has been recorded for them.')
+      expect(q('settings-tokenomics-excluded-state')!.textContent).toBe(TK_SETTINGS_NO_ACCOUNTS)
       await act(async () => { pushComplete({ firstIndex: true, drained: true, filesFailed: 0, eventsTotal: 3 }) })
       await settle()
       expect(api.accounts).toHaveBeenCalledTimes(2)
