@@ -8,8 +8,9 @@
  * can change it inside the session (`/rename`); it then draws the name in its
  * prompt box's top border and its terminal title, and reports it to its
  * status line command as `session_name` (the name set with `--name` or
- * `/rename`; with neither, its own generated title). A name is DATA on every
- * transport: it is never typed where a shell reads it as code.
+ * `/rename`, else its own generated title; absent while it has neither). A
+ * name is DATA on every transport: it is never typed where a shell reads it
+ * as code.
  */
 
 /** The longest name the app keeps for a tab: its own rename field's
@@ -18,14 +19,17 @@
  *  `configLabel` stays inside pty:spawn's bound (100). */
 export const SESSION_NAME_MAX = 80
 
-/** Control, format and line or paragraph separator characters: a space each.
- *  The class the Ask Conductor question is cleaned with (terminal-launch-line
- *  askPromptEnvValue): ESC, BEL, NUL, CR, LF, TAB and the bidirectional
- *  overrides, none of which a name shows. */
-const NAME_CONTROLS_RE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu
+/** Control characters (ESC, BEL, NUL, CR, LF, TAB), line and paragraph
+ *  separators, the direction controls (the embeddings and overrides, the
+ *  isolates, the marks) and the byte order mark: a space each, none of which
+ *  a name shows. Narrower than the Ask Conductor question's class
+ *  (terminal-launch-line askPromptEnvValue), which takes every format
+ *  character: a name keeps the zero-width joiner and non-joiner, which join
+ *  an emoji sequence and sit inside Persian and Indic words. */
+const NAME_CONTROLS_RE = /[\p{Cc}\p{Zl}\p{Zp}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/gu
 
 /**
- * A name as text: every control, format and separator character a space,
+ * A name as text: every control, direction and separator character a space,
  * each run of spaces one, none at either end, and at most `max` characters
  * (Unicode code points, cut at the end). Null for anything that is not a
  * string, and for a name with nothing left. Never throws.

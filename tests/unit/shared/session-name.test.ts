@@ -26,6 +26,20 @@ describe('cleanSessionName', () => {
     expect(cleanSessionName('  a\tb\r\nc\u001b[31md\u0007e\u0000f‮g h i  ')).toBe('a b c [31md e f g h i')
   })
 
+  // Review finding 8 (fixer round): every format character went, so the
+  // zero-width joiner and non-joiner (inside emoji sequences, and inside
+  // Persian and Indic words) were spaces. Mutation to prove this can fail:
+  // turn every format character into a space again.
+  it('keeps the zero-width joiner and non-joiner; the direction controls and the byte order mark are spaces', () => {
+    const family = [0x1f468, 0x200d, 0x1f469, 0x200d, 0x1f467].map((c) => String.fromCodePoint(c)).join('')
+    const persian = ['\u0645\u06cc', '\u200c', '\u062e\u0648\u0627\u0647\u0645'].join('')
+    expect(cleanSessionName(`${family} team`)).toBe(`${family} team`)
+    expect(cleanSessionName(persian)).toBe(persian)
+    for (const c of ['\u061c', '\u200e', '\u200f', '\u202a', '\u202b', '\u202c', '\u202d', '\u202e', '\u2066', '\u2067', '\u2068', '\u2069', '\ufeff']) {
+      expect(cleanSessionName(`a${c}b`), c.codePointAt(0)!.toString(16)).toBe('a b')
+    }
+  })
+
   it('is null for nothing left, and for what is not a string', () => {
     for (const v of ['', '   ', '\t\r\n', '‮', undefined, null, 42, {}, ['a']]) expect(cleanSessionName(v), String(v)).toBeNull()
   })

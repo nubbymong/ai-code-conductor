@@ -24,9 +24,11 @@
  *    escapes for `'` and every character past ASCII), or a double-quoted
  *    value for cmd.exe.
  * Windows shell lines (PowerShell's binder, cmd.exe) cannot carry every
- * character in double quotes: a `"` goes as U+201D, a `%` as U+FF05, and a
- * trailing backslash is dropped (sessionNameForWindowsShell). The direct
- * start and every sh-family route hand the name over exactly.
+ * character in double quotes: a `"` goes as U+201D, a `%` as U+FF05, and the
+ * backslashes and whitespace at its end are dropped
+ * (sessionNameForWindowsShell). The direct start and every sh-family route
+ * hand the name over exactly (a legacy SSH line cuts a name whose ASCII word
+ * would pass its bound: sshSessionNameFlag).
  *
  * No name for an Ask Conductor tab (its own naming is not this lane's), a
  * terminal, or a sign-in tab; nor for a launch whose user's extra arguments
@@ -205,9 +207,11 @@ export function sshSessionNameFlag(name: string | null, windowsHost: boolean): s
  * POSIX host they reach Claude Code as arguments (the login shell's wrapper
  * takes them as its positional parameters). On a Windows host the helper's
  * launch may write them into a cmd.exe or PowerShell line, which refuses a
- * value with `"` or `%` and one ending in a backslash (remote-helper
- * session.ts checkWindowsLineValues), so the name goes in its Windows-shell
- * form there, and a launch is never refused for its name.
+ * value with `"`, `%` or a control character (remote-helper session.ts
+ * checkWindowsLineValues) and doubles a run of backslashes at a value's end
+ * (windowsLineArgs), so the name goes in its Windows-shell form there (no
+ * `"`, no `%`, no backslash at its end), and a launch is never refused for
+ * its name.
  */
 export function remoteSessionNameArgs(name: string | null | undefined, windowsHost: boolean): string[] {
   const clean = cleanSessionName(name, LAUNCH_NAME_MAX)
