@@ -1063,7 +1063,6 @@ export default function App() {
     if (v === 'vision') return <ConductorMcpPage />
     if (v === 'memory') return <MemoryPage
       onClose={() => setView('sessions')}
-      onOpenSessionLogs={(sessionId) => { setPendingLogsSessionId(sessionId); setView('logs') }}
       onJumpToSession={(sessionId) => { useSessionStore.getState().setActiveSession(sessionId); setView('sessions') }}
     />
     if (v === 'accounts') return <AccountsRoute onClose={() => setView('sessions')} onNavigateToSessions={() => setView('sessions')} onOpenTokenomics={() => setView('tokenomics')} onOpenMachine={machineFocus.open} />

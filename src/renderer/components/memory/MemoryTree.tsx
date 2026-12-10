@@ -19,6 +19,8 @@ import {
 /** The pie beside a project's MEMORY.md, in pixels. */
 export const INDEX_PIE_PX = 18
 
+const NONE_OPENED: ReadonlyMap<string, boolean> = new Map()
+
 export interface MemoryTreeProps {
   machines: readonly TreeMachine[]
   sessions: readonly TreeSession[]
@@ -167,6 +169,8 @@ interface FilesProps {
   m: TreeMachine
   read: MemoryMachineRead
   p: MemoryProject
+  /** The search, as typed (trimmed). */
+  query: string
   narrow: ReadonlySet<string> | null
   lit: string | null
   setLit: (path: string | null) => void
@@ -174,9 +178,12 @@ interface FilesProps {
   testId: string
 }
 
-function Files({ m, read, p, narrow, lit, setLit, onDelete, testId }: FilesProps) {
+function Files({ m, read, p, query, narrow, lit, setLit, onDelete, testId }: FilesProps) {
   const [shown, setShown] = useState(NOTES_FIRST)
-  const [foundAll, setFoundAll] = useState(false)
+  // The search whose found notes were all asked for ("N more"); another
+  // search shows its first few again.
+  const [allFor, setAllFor] = useState<string | null>(null)
+  const foundAll = narrow !== null && allFor === query
   const [leaving, setLeaving] = useState<ReadonlySet<string>>(new Set())
   const rows = fileRows(read, p)
   const named = (r: FileRow) => !narrow || narrow.has(r.name.toLowerCase())
@@ -276,7 +283,7 @@ function Files({ m, read, p, narrow, lit, setLit, onDelete, testId }: FilesProps
       {folders.map((r, i) => row(r, i))}
       {left > 0 && (
         <div className="mt-row mt-frow mt-row--more">
-          <button type="button" className="mt-more" data-testid={`${testId}-more`} onClick={() => (narrow ? setFoundAll(true) : setShown((s) => s + NOTES_STEP))}>{countText(left)} {W.more}</button>
+          <button type="button" className="mt-more" data-testid={`${testId}-more`} onClick={() => (narrow ? setAllFor(query) : setShown((s) => s + NOTES_STEP))}>{countText(left)} {W.more}</button>
         </div>
       )}
     </div>
@@ -290,6 +297,7 @@ interface ProjectProps {
   running: readonly TreeSession[]
   open: boolean
   onToggle: () => void
+  query: string
   narrow: ReadonlySet<string> | null
   lit: string | null
   setLit: (path: string | null) => void
@@ -297,7 +305,7 @@ interface ProjectProps {
   onGoToSession: (id: string) => void
 }
 
-function Project({ m, read, p, running, open, onToggle, narrow, lit, setLit, onDelete, onGoToSession }: ProjectProps) {
+function Project({ m, read, p, running, open, onToggle, query, narrow, lit, setLit, onDelete, onGoToSession }: ProjectProps) {
   const testId = `memory-project-${m.id}-${p.key}`
   const drawn = useRef(false)
   if (open) drawn.current = true
@@ -329,7 +337,7 @@ function Project({ m, read, p, running, open, onToggle, narrow, lit, setLit, onD
       </div>
       <div className="mt-fold" data-open={open ? '' : undefined}>
         <div>
-          {drawn.current && <Files m={m} read={read} p={p} narrow={narrow} lit={lit} setLit={setLit} onDelete={onDelete} testId={testId} />}
+          {drawn.current && <Files m={m} read={read} p={p} query={query} narrow={narrow} lit={lit} setLit={setLit} onDelete={onDelete} testId={testId} />}
         </div>
       </div>
     </div>
@@ -338,11 +346,16 @@ function Project({ m, read, p, running, open, onToggle, narrow, lit, setLit, onD
 
 interface MachineProps {
   m: TreeMachine
-  sessions: readonly TreeSession[]
+  /** Its projects' running sessions, by key (sessionsByProject). */
+  running: ReadonlyMap<string, readonly TreeSession[]>
   found: MachineFound
-  query: boolean
+  /** The search, trimmed ('' for none). */
+  query: string
   opened: ReadonlyMap<string, boolean>
   setOpened: (key: string, open: boolean) => void
+  /** Projects opened or closed by hand during this search. */
+  searchOpened: ReadonlyMap<string, boolean>
+  setSearchOpened: (key: string, open: boolean) => void
   lit: string | null
   setLit: (path: string | null) => void
   deleted: ReadonlyMap<string, number>
@@ -350,12 +363,11 @@ interface MachineProps {
   onGoToSession: (id: string) => void
 }
 
-function Machine({ m, sessions, found, query, opened, setOpened, lit, setLit, deleted, onDelete, onGoToSession }: MachineProps) {
+function Machine({ m, running, found, query, opened, setOpened, searchOpened, setSearchOpened, lit, setLit, deleted, onDelete, onGoToSession }: MachineProps) {
   const [open, setOpen] = useState(true)
   const [all, setAll] = useState(false)
   const read = m.read
   const testId = `memory-machine-${m.id}`
-  const running = useMemo(() => (read ? sessionsByProject(read, m.id, sessions) : new Map<string, TreeSession[]>()), [read, m.id, sessions])
   const order = useMemo(() => (read ? projectOrder(read.projects, running) : []), [read, running])
   if (!found.shown) return null
   const notRead = !read
@@ -426,7 +438,10 @@ function Machine({ m, sessions, found, query, opened, setOpened, lit, setLit, de
                 const p = without(p0, deleted, read.sep)
                 const k = `${m.id}\u0000${p.key}`
                 const narrow = found.projects.get(p.key) ?? null
-                const isOpen = opened.get(k) ?? (query && narrow !== null)
+                // Found by a file in it: open, as the mockup's search opens
+                // it, unless opened or closed by hand during this search.
+                const byFile = query !== '' && narrow !== null
+                const isOpen = byFile ? (searchOpened.get(k) ?? true) : (opened.get(k) ?? false)
                 return (
                   <Project
                     key={p.key}
@@ -435,7 +450,8 @@ function Machine({ m, sessions, found, query, opened, setOpened, lit, setLit, de
                     p={p}
                     running={running.get(p.key) ?? []}
                     open={isOpen}
-                    onToggle={() => setOpened(k, !isOpen)}
+                    onToggle={() => (byFile ? setSearchOpened(k, !isOpen) : setOpened(k, !isOpen))}
+                    query={query}
                     narrow={query ? narrow : null}
                     lit={lit}
                     setLit={setLit}
@@ -486,6 +502,10 @@ export function MemoryTree({ machines, sessions, query, onGoToSession, onDeleted
   }, [here, sessions])
 
   const setOpened = useCallback((k: string, on: boolean) => setOpenedMap((was) => new Map(was).set(k, on)), [])
+  const q = query.trim()
+  const [bySearch, setBySearch] = useState<{ q: string; opened: ReadonlyMap<string, boolean> }>({ q: '', opened: new Map() })
+  const searchOpened = bySearch.q === q ? bySearch.opened : NONE_OPENED
+  const setSearchOpened = useCallback((k: string, on: boolean) => setBySearch((was) => ({ q, opened: new Map(was.q === q ? was.opened : []).set(k, on) })), [q])
   const onDelete = useCallback(async (path: string): Promise<boolean> => {
     const api = window.electronAPI?.memory
     if (!api) return false
@@ -502,11 +522,9 @@ export function MemoryTree({ machines, sessions, query, onGoToSession, onDeleted
     return true
   }, [onDeleted])
 
-  const q = query.trim()
-  const found = machines.map((m) => {
-    const running = m.read ? sessionsByProject(m.read, m.id, sessions) : new Map<string, TreeSession[]>()
-    return searchMachine(m, q, running)
-  })
+  // Each machine's running sessions by project, once for the search and the rows.
+  const running = useMemo(() => machines.map((m) => (m.read ? sessionsByProject(m.read, m.id, sessions) : new Map<string, TreeSession[]>())), [machines, sessions])
+  const found = machines.map((m, i) => searchMachine(m, q, running[i]))
   const any = found.some((f) => f.shown)
   return (
     <div className="mt" data-testid="memory-tree">
@@ -520,11 +538,13 @@ export function MemoryTree({ machines, sessions, query, onGoToSession, onDeleted
         <Machine
           key={m.id}
           m={m}
-          sessions={sessions}
+          running={running[i]}
           found={found[i]}
-          query={q !== ''}
+          query={q}
           opened={opened}
           setOpened={setOpened}
+          searchOpened={searchOpened}
+          setSearchOpened={setSearchOpened}
           lit={lit}
           setLit={setLit}
           deleted={deleted}

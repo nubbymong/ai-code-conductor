@@ -40,7 +40,6 @@ const memoryIcon = (
 
 export default function MemoryPage({ onClose, onJumpToSession }: {
   onClose?: () => void
-  onOpenSessionLogs?: (sessionId: string) => void
   onJumpToSession?: (sessionId: string) => void
 }) {
   const map = useMemoryMap()

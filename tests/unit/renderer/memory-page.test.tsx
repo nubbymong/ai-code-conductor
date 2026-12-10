@@ -257,6 +257,37 @@ describe('Search', () => {
     expect($(`memory-machine-${DID}`)).toBeNull()
   })
 
+  it('a project closed by hand opens when a search finds a file in it; closed again during that search it stays closed; cleared, it is as it was', async () => {
+    await render()
+    const app = P('C--work-app')
+    await click($(`${app}-row`))
+    expect($(app)!.getAttribute('data-open')).toBeNull()
+    await search('gamma')
+    expect($(app)!.getAttribute('data-open')).toBe('')
+    await click($(`${app}-row`))
+    expect($(app)!.getAttribute('data-open')).toBeNull()
+    await search('')
+    expect($(app)!.getAttribute('data-open')).toBeNull()
+  })
+
+  it('"N more" under a found project shows all for that search only; another search shows its first few again', async () => {
+    const notes = Array.from({ length: 8 }, (_, i) => ({ name: `note-${i + 1}.md`, bytes: 1, inIndex: false }))
+    const big = project({ key: 'C--work-big', path: 'C:\\work\\big', name: 'big', git: true, notes: 8, inIndex: 0, noteBytes: 8, noteList: notes })
+    api.map.mockResolvedValue({ ok: true, read: { ...HERE_READ, projects: [big] } })
+    await render()
+    const b = P('C--work-big')
+    await search('note-')
+    expect($(`${b}-note-4`)).not.toBeNull()
+    expect($(`${b}-note-5`)).toBeNull()
+    expect(text(`${b}-more`)).toBe('3 more')
+    await click($(`${b}-more`))
+    expect($(`${b}-note-7`)).not.toBeNull()
+    expect($(`${b}-more`)).toBeNull()
+    await search('note')
+    expect($(`${b}-note-5`)).toBeNull()
+    expect(text(`${b}-more`)).toBe('3 more')
+  })
+
   it('nothing found: No match; Escape clears it', async () => {
     await render()
     await search('zzz')
