@@ -88,6 +88,7 @@ import type { AccountUsage } from '../../../shared/usage-types'
 import type { ConductorToolSwitches } from './conductor-tools'
 import { codexImagePasteKey } from './clipboard-paste'
 import { remoteCliNotFoundWhere } from '../types'
+import { codexRemoteUpdateArgv } from './install-recipes'
 import type { ProviderRemoteLaunch, RemoteAccountUsage, RemoteAccounts, RemoteHelperCommands, RemoteHostField, RemoteLaunch, RemoteLaunchMachine, RemoteLaunchOptions } from '../types'
 
 export { CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_STATUS_KEEP } from './remote-status'
@@ -433,6 +434,10 @@ export const codexRemoteLaunch: ProviderRemoteLaunch = {
   helperOnly: true,
   // Codex reads its own config on the host; the app reads nothing there first.
   hostReads: () => [],
+  // 2.1.3-beta.34 (Restart session v2, D4): its package manager's update on
+  // the machine, told by where the program really is there.
+  updateArgv: (m, version, real) => codexRemoteUpdateArgv(m.codex?.path, m.flavour, version, real),
+  updateRealPathOf: (m) => m.codex?.path ?? null,
   conversationOf: codexRemoteConversation,
   // Plan phase 3: each kept hook field of its own shape, and the status line
   // from the numbers and labels the hook mode reads from Codex's session file.

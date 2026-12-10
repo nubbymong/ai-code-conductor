@@ -169,6 +169,39 @@ export async function fetchCodexReleaseNotes(
  *  reply, no network, the deadline) failed. */
 export async function fetchCodexReleaseTag(tag: string, timeoutMs = 10_000): Promise<CodexTagAnswer> {
   if (!/^rust-v\d{1,6}\.\d{1,6}\.\d{1,6}(?:-[0-9A-Za-z][0-9A-Za-z.-]{0,31})?$/.test(tag)) return { status: 'failed' }
+  return requestCodexRelease(codexReleaseTagPath(tag), timeoutMs)
+}
+
+/** 2.1.3-beta.34 (the approved "Restart session" mockup v2, D7): the path of
+ *  the newest release, which GitHub answers with the newest one that is
+ *  published and neither a draft nor a prerelease. */
+export const CODEX_LATEST_RELEASE_PATH = '/repos/openai/codex/releases/latest'
+
+/** A stable release tag of the Codex CLI: `rust-v` and three numbers. */
+const STABLE_TAG_RE = /^rust-v((?:0|[1-9]\d{0,5})\.(?:0|[1-9]\d{0,5})\.(?:0|[1-9]\d{0,5}))$/
+
+/** The version of the newest stable release, from GitHub's answer for it:
+ *  a release that is published, not a draft, not a prerelease, tagged
+ *  `rust-v<X.Y.Z>`; null for anything else, never a guess. */
+export function latestCodexReleaseVersion(release: unknown): string | null {
+  if (!release || typeof release !== 'object' || Array.isArray(release)) return null
+  const r = release as Record<string, unknown>
+  if (r.draft !== false || r.prerelease !== false || typeof r.tag_name !== 'string') return null
+  const m = STABLE_TAG_RE.exec(r.tag_name)
+  return m ? m[1] : null
+}
+
+/** 2.1.3-beta.34 (D7): the newest stable Codex release, read anonymously from
+ *  GitHub's public API, as the release notes are; null when it did not read. */
+export async function fetchCodexLatestVersion(timeoutMs = 10_000, request: (path: string, timeoutMs: number) => Promise<CodexTagAnswer> = requestCodexRelease): Promise<string | null> {
+  let answer: CodexTagAnswer
+  try { answer = await request(CODEX_LATEST_RELEASE_PATH, timeoutMs) } catch { return null }
+  return answer.status === 'ok' ? latestCodexReleaseVersion(answer.release) : null
+}
+
+/** One release from GitHub's public API by its path: 200 is the release,
+ *  404 is none, anything else failed. The reply is capped. */
+async function requestCodexRelease(releasePath: string, timeoutMs: number): Promise<CodexTagAnswer> {
   try {
     const https = await import('https')
     return await new Promise<CodexTagAnswer>((resolve) => {
@@ -177,7 +210,7 @@ export async function fetchCodexReleaseTag(tag: string, timeoutMs = 10_000): Pro
       const done = (a: CodexTagAnswer) => { if (!settled) { settled = true; resolve(a) } }
       const req = https.request({
         hostname: CODEX_RELEASES_HOSTNAME,
-        path: codexReleaseTagPath(tag),
+        path: releasePath,
         method: 'GET',
         timeout: timeoutMs,
         headers: { 'User-Agent': 'ai-code-conductor-sentinel', Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },

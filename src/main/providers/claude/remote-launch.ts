@@ -519,7 +519,25 @@ function claudeSignInLaunch(o: RemoteLaunchOptions, m: RemoteLaunchMachine): Rem
   return { program: claudeRemoteProgram(m), args: claudeSignInArgs(o.signIn?.email, o.signIn?.method), env: claudeRemoteEnv(o), files: [], statusKeep: [], hookKeep: [] }
 }
 
+/**
+ * 2.1.3-beta.34 (the approved "Restart session" mockup v2, D4 and D6): a
+ * restart with an update waiting on another machine runs Claude Code's own
+ * updater there first, `<its path> update` (its own release channel), so the
+ * update is really applied, whatever Claude Code had installed by itself.
+ * The path is the one its machine's last Check found, the one its tabs run;
+ * no version is passed: Claude Code's updater picks its own. Refused, with
+ * its state, for a machine whose Check found no Claude Code.
+ */
+export function claudeRemoteUpdateArgv(m: Pick<RemoteLaunchMachine, 'claudePath' | 'flavour'>): readonly string[] | { refused: string } {
+  try {
+    return [claudeRemoteProgram(m), 'update']
+  } catch {
+    return { refused: 'Not found' }
+  }
+}
+
 export const claudeRemoteLaunch: ProviderRemoteLaunch = {
+  updateArgv: (m: RemoteLaunchMachine) => claudeRemoteUpdateArgv(m),
   hostReads: (o: RemoteLaunchOptions, m: RemoteLaunchMachine) => {
     if (o.signIn) return []
     // 2.1.3-beta.21: then the keybindings file of the folder the CLI uses, for its paste key.
