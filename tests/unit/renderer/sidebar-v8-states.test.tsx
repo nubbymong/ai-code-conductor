@@ -708,7 +708,26 @@ describe('Saved and Running change by a fade out, then a fade in (VM review, fin
     arrow('running', 'ArrowLeft')
     advance(DENSITY_SWAP_MS + 40)
     expect(panel('saved')).not.toBeNull()
-    expect(sectionInput()).not.toBeNull()
+    // The empty input the dropped request had opened went with it: it was
+    // never focused, so its blur would never have closed it.
+    expect(sectionInput()).toBeNull()
+    expect(document.activeElement).toBe(tabButton('saved'))
+  })
+
+  it('a request that Saved never came up for does not close a section name that has text', () => {
+    pressSection()
+    typeInto(sectionInput()!, 'Work')
+    tab('running')
+    advance(DENSITY_SWAP_MS + 40)
+    expect(panel('running')).not.toBeNull()
+    pressSection()
+    tab('running')
+    advance(DENSITY_SWAP_MS + 40)
+    expect(panel('saved')).toBeNull()
+    arrow('running', 'ArrowLeft')
+    advance(DENSITY_SWAP_MS + 40)
+    expect(panel('saved')).not.toBeNull()
+    expect(sectionInput()!.value).toBe('Work')
     expect(document.activeElement).toBe(tabButton('saved'))
   })
 })

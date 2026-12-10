@@ -279,7 +279,9 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     if (tab === shownTab) return
     // A view pressed for any other reason drops a request for the section
     // name's cursor that Saved has not come up for (New, Section sets it after
-    // this, in the same press).
+    // this, in the same press). An empty name opened by that request goes with
+    // it: the input was never focused, so its blur would never close it.
+    if (newSectionFocusWanted && !newSectionName.trim()) { setShowNewSectionInput(false); setNewSectionName('') }
     setNewSectionFocusWanted(false)
     if (typeof window.matchMedia !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       setViewTarget(null); setViewSwapping(false); setPanelTab(tab)
