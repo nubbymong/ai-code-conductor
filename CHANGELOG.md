@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Saving the open tabs and changing a machine you added no longer hold the window while the disk catches up: the flush to the disk runs in the background, and the save still completes before it is reported.
-- Installing an update and closing the app no longer hold the window while the app's settings folder is locked to your account: that now runs in the background first.
+- Installing an update no longer holds the window while the app's settings folder is locked to your account: that now runs in the background first. Closing the app starts it in the background too, so a close is usually not held either.
 
 ## [2.1.3-beta.33] - 2026-12-10
 
