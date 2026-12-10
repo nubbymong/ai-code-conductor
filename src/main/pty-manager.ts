@@ -89,7 +89,7 @@ import { updateSessionMeta, clearSessionMeta, markPtySessionAlive, markPtySessio
 import { readConfig, getConfigDir } from './config-manager'
 import { getPtyIntegrityMonitor } from './services/pty-integrity-monitor'
 import { getWatchdogManager } from './watchdog/watchdog-manager'
-import { emitSessionOutput, MAIN_LINE, setSessionOutputWatchdog, type SessionOutputRoute } from './session-output'
+import { emitRunOutput, emitSessionOutput, MAIN_LINE, setSessionOutputWatchdog, type RunOutputRoute } from './session-output'
 import { clearCodexIdleAttention } from './codex-idle-attention'
 import { SSH_ATTENTION_OSC_PREFIX, SSH_ATTENTION_MAX_PAYLOAD, parseSshAttentionPayload, deliverRemoteAttention } from './ssh-attention'
 import type { HookEvent } from '../shared/hook-types'
@@ -5113,11 +5113,10 @@ function spawnPtyResolved(
 
     // beta.33 lane S1: through the one output pipeline (session-output.ts).
     // rc.15 review R9: a replaced ssh process's late bytes must not reach the
-    // new terminal or the sentinel parsers (`current`). `prepare` strips the
-    // statusline OSC sentinels (parsed ones are dispatched as a side effect);
-    // a chunk of sentinels only is still sent, empty.
-    const sshOutput: SessionOutputRoute = {
-      current: () => isCurrent(run),
+    // new terminal or the sentinel parsers (the run's own check, S2.3
+    // emitRunOutput). `prepare` strips the statusline OSC sentinels (parsed
+    // ones are dispatched as a side effect); a chunk of sentinels only is still sent, empty.
+    const sshOutput: RunOutputRoute = {
       prepare: (raw) => extractSshOscSentinels(sessionId, raw),
       screen: options.shellOnly ? undefined : claudeProvider.runScreen,
     }
@@ -5126,7 +5125,7 @@ function spawnPtyResolved(
       // until armed. Pure observation, so with the send ABOVE the
       // flow-destroyed guard below (the b515cbce claim that feedData flowed
       // for every session was true only of the local branch).
-      const data = emitSessionOutput(win, sessionId, rawData, sshOutput)
+      const data = emitRunOutput(run, rawData, sshOutput)
       if (data === null) return
 
       // Follow-up adversarial pass (lifecycle MAJOR): once the flow is
@@ -6621,14 +6620,11 @@ function spawnPtyResolved(
     // rc.15 review R9 (aicc_planning#52 adjacent): a restart replaces this id's
     // PTY synchronously and node-pty still delivers the old process's late
     // output; it must not reach the new terminal, its integrity monitor or its
-    // watchdog (`current`). The Watchdog (#235) feed is a no-op unless armed
-    // (shell-only sessions never are, see below). A terminal or sign-in tab
-    // starts no provider here, so feeds no run screen.
-    const localOutput: SessionOutputRoute = {
-      current: () => isCurrent(run),
-      screen: localLaunch?.provider.runScreen,
-    }
-    ptyProcess.onData((data) => { emitSessionOutput(win, sessionId, data, localOutput) })
+    // watchdog (the run's own check, S2.3 emitRunOutput). The Watchdog (#235)
+    // feed is a no-op unless armed (shell-only sessions never are, see below).
+    // A terminal or sign-in tab starts no provider here, so feeds no run screen.
+    const localOutput: RunOutputRoute = { screen: localLaunch?.provider.runScreen }
+    ptyProcess.onData((data) => { emitRunOutput(run, data, localOutput) })
     } catch (err) {
       if (localStarted) {
         logWarn(`[pty] Local spawn for ${sessionId} failed after its process started; the process is ended (${(err as Error)?.message ?? err})`)
