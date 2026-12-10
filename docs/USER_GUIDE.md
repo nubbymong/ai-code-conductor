@@ -1035,8 +1035,9 @@ not show it. The conversation itself stays in Claude Code's files.
 The **Accounts** page (Accounts on the left rail) shows every account at once,
 Codex beside Claude Code, one card each, grouped In use, Available and Not
 usable now, each group in the order of the week. Each card shows its usage
-and the hours to its reset, and its details show every limit with the time
-to its reset. Each Codex account shows its 5-hour and
+and the hours to its reset, and its details show each limit as a pie with the
+hours to its reset (the 5-hour one only while it is used up and the week is
+not). Each Codex account shows its 5-hour and
 weekly allowance and its plan:
 
 - from an open session on the account, when there is one (**Updated**);
