@@ -1365,8 +1365,8 @@ describe('the target a Restart\'s kill keeps (restart-resume-target.ts keptByRes
  *  in teardown-ledger-helpers.test.ts (HELPERS), or listed here; the list is printed with the counts. */
 const HELPERS = 'read in teardown-ledger-helpers.test.ts (the session helper\'s kinds)'
 const OUT: Record<string, string> = {
-  'ipc/pty-handlers.ts:315 sshShellSessions': 'set only by the pty:spawn handler for a legacy SSH terminal; this ledger calls spawnPty (no reader: its field was dropped from the export)',
-  'ipc/pty-handlers.ts:316 sshClaudeLaunches': 'set only by the pty:spawn handler for a legacy SSH Claude Code launch, as above',
+  'ipc/pty-handlers.ts:316 sshShellSessions': 'T1 stays in the pty:kill handler (:1839-1840; plan 2.4 and risk 4, on every brief\'s no-edit list), so no ending here releases it; it is reset at the next pty:spawn of the id (:1230-1231). Its release is read from the source below, not driven (no reader: its field was dropped from the export)',
+  'ipc/pty-handlers.ts:317 sshClaudeLaunches': 'T1 stays in the pty:kill handler (:1839-1840; plan 2.4 and risk 4, on every brief\'s no-edit list), so no ending here releases it; it prunes itself when counted (:323). Its release is read from the source below, not driven',
   'launch-one-at-a-time.ts:160-178 held, heldSsh, inflight, restored': 'filled by the pty:spawn handler\'s one-at-a-time gate, which spawnPty does not pass; own rules, bound 512 (plan 1.3)',
   'hooks/hooks-gateway.ts:182-187 overflowLatched, oversizeLoggedSessions': 'log-once latches set on the gateway\'s HTTP ingest; dropped by the same unregisterSession (hooks-gateway.ts:305-309) as the secret and the buffer read above (no reader: their fields were dropped from the export)',
   'conductor-mcp-server.ts:186 noRecordLogged, :196 handOverRefusalLogged': 'log-once marks of a tool call with no record; cleared only by a new issue of a record (conductor-mcp-server.ts:224, :240), which no ending reaches',
@@ -1405,6 +1405,19 @@ const OUT: Record<string, string> = {
 describe('the neighbours this file does not read', () => {
   it('each has its reason', () => {
     for (const [store, why] of Object.entries(OUT)) expect(why.length, store).toBeGreaterThan(10)
+  })
+  it('the two legacy SSH sets are out for their real cause: T1 stays in the pty:kill handler, one set prunes itself, the other is reset at the next spawn (source read)', () => {
+    const handlers = fs.readFileSync(path.join(process.cwd(), 'src', 'main', 'ipc', 'pty-handlers.ts'), 'utf8')
+    for (const store of ['ipc/pty-handlers.ts:316 sshShellSessions', 'ipc/pty-handlers.ts:317 sshClaudeLaunches']) {
+      expect(OUT[store], `${store}: the reason names T1 in the pty:kill handler`).toMatch(/T1 stays in the pty:kill handler/)
+    }
+    const kill = handlers.indexOf('killPty(sessionId, { reason: reason === \'restart\' ? \'restart\' : \'close\' })')
+    expect(kill, 'the pty:kill handler\'s killPty was found').toBeGreaterThan(0)
+    const afterKill = handlers.slice(kill, kill + 1500)
+    expect(afterKill, 'the kill handler releases sshClaudeLaunches (T1)').toMatch(/sshClaudeLaunches\.delete\(sessionId\)/)
+    expect(afterKill, 'the kill handler releases sshShellSessions (T1)').toMatch(/sshShellSessions\.delete\(sessionId\)/)
+    expect(handlers, 'sshClaudeLaunches prunes itself when counted').toMatch(/for \(const id of sshClaudeLaunches\) if \(!isSessionWritable\(id\)\) sshClaudeLaunches\.delete\(id\)/)
+    expect(handlers, 'sshShellSessions is reset at the next pty:spawn of the id').toMatch(/if \(options\?\.shellOnly && options\.ssh\) sshShellSessions\.add\(sessionId\)\s+else sshShellSessions\.delete\(sessionId\)/)
   })
   it('webview-manager.ts views are out: no PTY ending reaches them (pty-manager.ts and the pty:kill handler never import it)', () => {
     const src = (rel: string): string => fs.readFileSync(path.join(process.cwd(), 'src', 'main', rel), 'utf8')

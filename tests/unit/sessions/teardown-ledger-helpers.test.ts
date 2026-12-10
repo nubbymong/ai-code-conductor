@@ -11,8 +11,10 @@
  *    and reads the manager's own per-session state at each ending
  *    (SessionHelperManager.storesForTest). keptForTabs and the rest of the
  *    adoption surface (released, reclaimed, adoptable, keepers, bindings,
- *    agentClears, agentsNotCleared) are NEVER HELD here: each is asserted not
- *    added at every read, and none is counted as proved;
+ *    agentsNotCleared: seven facts in all) are NEVER HELD here: each is asserted
+ *    not added at every read, and none is counted as proved. agentClears is not
+ *    among them: it is class gone, held from an agent respawn until the earlier
+ *    holder has ended (P3.1, P4.1);
  *  - the three on another machine (part 1's harness: the real remote launch
  *    over a fake ssh, a fake holder), reading the remote helper's per-tab
  *    marks, its session endings, and the helper hook feed;
@@ -1119,6 +1121,9 @@ describe('the acquisition guard, helpers', () => {
     const neverHeld = facts.filter((f) => !seenHeld.has(f) && !never.includes(f) && NOT_HELD[f] === undefined)
     expect(neverHeld, 'never held: the ledger would pass them vacuously').toEqual([])
     expect(never.filter((f) => seenHeld.has(f)), 'a fact asserted never held was held').toEqual([])
+    // The header and the fragment say seven, and say agentClears is not one of them (it is class gone).
+    expect([...never].sort(), 'the never-held facts are the manager\'s seven adoption-surface facts, not agentClears').toEqual(
+      ['keptForTabs', 'released', 'reclaimed', 'adoptable', 'keepers', 'bindings', 'agentsNotCleared'].map((k) => `manager ${k}`).sort())
     for (const r of ROWS) expect(rowsMet.has(r), `row "${r}" was never met`).toBe(true)
     for (const x of HOLES) expect(holesSeen.has(x.id) && /^H\d+$/.test(x.id) && x.why.length > 10, `hole row ${x.id} (${x.row}) was never met or has no id`).toBe(true)
     // The matrix: every kind by every ending, driven here or listed with why (and never both).
