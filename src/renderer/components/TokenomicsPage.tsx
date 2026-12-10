@@ -13,7 +13,7 @@ import { SessionsTable as NewSessionsTable } from './tokenomics/SessionsTable'
 import { SessionDetailDrawer } from './tokenomics/SessionDetailDrawer'
 import { ActivityHeatmap } from './tokenomics/ActivityHeatmap'
 import { GitHubCopilotCard } from './tokenomics/GitHubCopilotCard'
-import { tkKpiSplit, tkRereadNotice, tkSeriesInRange, tkUnpricedNotice, TK_RESCAN_CONFIRM, TK_RESCAN_NOTICE } from './tokenomics/tk-labels'
+import { tkHeaderContext, tkKpiSplit, tkRereadNotice, tkSeriesInRange, tkUnpricedNotice, TK_RESCAN_CONFIRM, TK_RESCAN_NOTICE } from './tokenomics/tk-labels'
 
 // ── Shimmer / loading state ──
 
@@ -239,9 +239,9 @@ export default function TokenomicsPage() {
     }
   }, [githubAiUsageEnabled])
 
-  const contextText = !off && summary
-    ? `$${summary.kpis.lifeToDateCostUsd.toFixed(2)} life-to-date`
-    : undefined
+  // 2.1.3-beta.34 (TK3): the scope as a state (This computer), then the
+  // life-to-date cost once the figures are in. Nothing while off.
+  const contextText = off ? undefined : tkHeaderContext(summary?.kpis.lifeToDateCostUsd)
 
   return (
     <PageFrame

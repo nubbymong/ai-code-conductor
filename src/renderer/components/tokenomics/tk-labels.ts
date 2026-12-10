@@ -16,6 +16,17 @@ export const TK_PROVIDER_COLOR: Record<TkProvider, string> = { claude: 'var(--co
 export const TK_NOT_RECORDED = 'Not recorded'
 /** This computer's own Codex home (U3): its history, never its sign-in. */
 export const TK_THIS_COMPUTER = "This computer's sign-in"
+/** 2.1.3-beta.34 (TK3): what the page counts, as a state in its header: the
+ *  usage on this computer only. A session on another machine (over SSH or
+ *  through the session helper) is not read yet. */
+export const TK_SCOPE = 'This computer'
+/** The header's context: the scope, then the life-to-date cost once the
+ *  figures are in. */
+export function tkHeaderContext(lifeToDateCostUsd: number | null | undefined): string {
+  return typeof lifeToDateCostUsd === 'number' && Number.isFinite(lifeToDateCostUsd)
+    ? `${TK_SCOPE} ${String.fromCharCode(0xb7)} $${lifeToDateCostUsd.toFixed(2)} life-to-date`
+    : TK_SCOPE
+}
 /** An account no longer in the registry. */
 export const TK_REMOVED_ACCOUNT = 'Removed account'
 /** The Codex KPI legend's tooltip (Q1.5, as the approved canvas words it). */

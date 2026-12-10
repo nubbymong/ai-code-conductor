@@ -109,4 +109,25 @@ describe('the Tokenomics header (2.1.3-beta.34, TK)', () => {
     expect(container.textContent).not.toContain('Opus 4.7 added')
     expect(container.textContent).not.toContain('older than required')
   })
+
+  // TK3: the page counts the usage on this computer only (another machine's
+  // sessions, over SSH or through the session helper, are not read yet), and
+  // its header says so as a state: This computer, never a sentence.
+  it('says its scope as a state, This computer, before and beside the life-to-date cost (TK3)', async () => {
+    const DOT = String.fromCharCode(0xb7)
+    await act(async () => { root.render(createElement(TokenomicsPage)) })
+    await settle()
+    expect(header()).toContain(`This computer ${DOT} $1234.50 life-to-date`)
+    // Before the figures are in: the scope alone.
+    act(() => { useTokenomicsStore.setState({ summary: null }) })
+    expect(header()).toMatch(/This computer$/)
+  })
+
+  it('says nothing of its scope while Tokenomics is off (TK3)', async () => {
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, sentinelEnabled: true, tokenomicsEnabled: false } as typeof DEFAULT_SETTINGS, isLoaded: true })
+    await act(async () => { root.render(createElement(TokenomicsPage)) })
+    await settle()
+    expect(header()).toBe('Tokenomics')
+    expect(container.textContent).not.toContain('This computer')
+  })
 })
