@@ -50,12 +50,12 @@ order and no ownership changed; H3 is not in this lane; no UI, provider or trans
 
 ### Plan bullets, as built
 
-- The ten process comparisons in pty-manager.ts: seven ask isCurrent(run) of the spawn's own run
-  (the I/O guard, the SSH push's two, both output routes, both launch timers; the two output
-  routes then moved into emitRunOutput in S2.3). Three compare the current run's process with a
-  process handed in, because no run is in reach there yet: the bundled ConPTY watch and the help
-  folder's ending (a provider package hands in the process; agentRunFolders becomes a run field
-  in a later step) and the chunked writer (its input moves into the run in S2.4).
+- The ten process comparisons in pty-manager.ts: eight ask isCurrent(run) (the I/O guard, the
+  SSH push's two, both output routes, both launch timers, and the chunked writer, which takes the
+  run since review round 1; the two output routes then moved into emitRunOutput in S2.3). Two
+  compare the current run's process with a process handed in, because no run is in reach there
+  yet: the bundled ConPTY watch and the help folder's ending (a provider package hands in the
+  process; agentRunFolders becomes a run field in a later step).
 - The two writes of appStartedCli are `if (isCurrent(run)) run.appStartedCli = ...`.
 - The four comparisons outside pty-manager.ts (the two providers' take-overs, the second
   provider's local launch, the launch bindings' pane) read runsById, a read-only view in the old
@@ -89,6 +89,30 @@ file.
 - Mutants, each red and then put back: the base's output checks (three), the liveness pins, the
   directory's two orders, the ledger's cross-check, and S2.3's run check and run choice.
 
+### Review round 1 (an independent review; fixes as new commits on top)
+
+- Two waits in a row, the case the plan names for S2.2 (a sign-in refresh, then the project
+  check on the re-entry). Its only test was host quarantined and had not run for this branch.
+  session-liveness.test.ts now pins it on this machine: a Restart onto an account, the replaced
+  process exits during the first wait, the second wait refuses, and the session ends once (one
+  exit, not live, not live or starting, the account's hold released). The project check's verdict
+  is scripted, and the account's folder is not linked, hardened or checked; a terminal with no
+  account reaches none of the faked seams, so the earlier pins run as before. Red under a mutant
+  that re-enters without the carried end.
+- The chunked writer takes the run and asks isCurrent(run); two pins written first on the old
+  code (a paste into a running terminal stops when the run is no longer current; a paste typed
+  while the launch line is pending is given in full when the hold ends). Each red under its
+  mutant.
+- Four pty-manager.ts comments that described the removed maps now use the directory's terms,
+  each the same number of lines.
+- The directory's run doc names no provider; a pin reads the module's text for every provider id
+  (red on the old doc).
+- A run that adoptRun replaces in place, with no kill, is `ending`, as a killed one (no spawn
+  does that today; nothing decides on the phase yet). Pinned; red without the change.
+- isCurrent's doc points at emitRunOutput's written-out copy of its rule, and a run-output case
+  asks both in every state of a run (red when isCurrent alone is widened).
+- pty-manager.ts stays at 7400 lines.
+
 ### What S2.1.2 must pick up
 
 - The plan says the reader answers five facts; launchProviders, the fifth store moved, has never
@@ -97,14 +121,19 @@ file.
   helper on another machine keep their own route tests. Add them to the by-kind table when their
   sites read the run.
 - Lower PTY_MANAGER_LINE_CAP to the new count (7400) in the lane that owns pr-numbers.mjs.
-- Comments that still name the old stores stay until S2.10 removes the old names.
+- Comments that only name the old stores as history stay until S2.10 removes the old names.
+- The twenty host-quarantined files that read a changed file (among them the refresh-wait,
+  stale-exit, canvas link and managed-deferral suites) have run nowhere for this branch: the
+  lane's CI dispatch runs no unit Test job. The aggregate PR's ci-run Test job is their first run,
+  and its PR body should cite that run.
 
 ### ADR-009 note for #320 (each security-sensitive touch)
 
 - PTY (`pty-manager.ts`, in the SSH statusline blast radius): no argv change. The legacy SSH
   path's sentinel extraction is the same function on the same raw chunk, still run only for the
   current process and before the send. No file of the radius other than pty-manager.ts was
-  touched.
+  touched. Review round 1 changed pty-manager.ts only in the chunked writer's liveness check
+  (the same answer, read from the run) and in comments.
 - IPC: no channel added or removed; the terminal output channel, the synthetic exit of a
   cancelled fresh start and every send keep their name, payload and window. No preload or
   `webPreferences` change.
