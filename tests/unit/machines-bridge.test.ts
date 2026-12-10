@@ -84,7 +84,8 @@ describe('Machines preload bridge', () => {
     // 2.1.3-beta.32 (plan D38, D39, lane L0): Connect and rename (asked).
     // 2.1.3-beta.32 (lane L15; planning #566): a tab's helper update (a push).
     // step L5.5 (planning #551): Browse for a key file (asked).
-    expect(Object.keys(api.machines.remote).sort()).toEqual(['accountSignOut', 'accounts', 'accountsAdopt', 'add', 'check', 'connect', 'endSession', 'endTab', 'onAccountNotice', 'onAccountsChanged', 'onHelperUpdate', 'onSignInAsk', 'pickKeyFile', 'prepare', 'remove', 'rename', 'restartProgram', 'sessions', 'signInAnswer', 'state'])
+    // 2.1.3-beta.34 (lane MB): the Memory page's reading of a machine (asked).
+    expect(Object.keys(api.machines.remote).sort()).toEqual(['accountSignOut', 'accounts', 'accountsAdopt', 'add', 'check', 'connect', 'endSession', 'endTab', 'memory', 'onAccountNotice', 'onAccountsChanged', 'onHelperUpdate', 'onSignInAsk', 'pickKeyFile', 'prepare', 'remove', 'rename', 'restartProgram', 'sessions', 'signInAnswer', 'state'])
   })
 
   it('2.1.3-beta.32 (lane L15; planning #566): a tab helper update listens on its own channel, and only a notice that reads is handed on', () => {

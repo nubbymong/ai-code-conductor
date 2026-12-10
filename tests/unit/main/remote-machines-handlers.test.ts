@@ -120,7 +120,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('registerRemoteMachinesHandlers', () => {
-  it('registers exactly the sixteen machines:remote:* channels (2.1.3-beta.32: Rename and Connect, and step L5.5\'s Browse for a key file; 2.1.3-beta.19 section 1.2: the kept sessions, End of one, End of a tab\'s own; 2.1.3-beta.20 section 3: the accounts and a sign-out; 2.1.3-beta.26, planning #487: a sign-in answer; planning #498: a restart of a CLI on its machine)', () => {
+  it('registers exactly the seventeen machines:remote:* channels (2.1.3-beta.34 lane MB: a machine\'s memory; 2.1.3-beta.32: Rename and Connect, and step L5.5\'s Browse for a key file; 2.1.3-beta.19 section 1.2: the kept sessions, End of one, End of a tab\'s own; 2.1.3-beta.20 section 3: the accounts and a sign-out; 2.1.3-beta.26, planning #487: a sign-in answer; planning #498: a restart of a CLI on its machine)', () => {
     register()
     expect([...handlers.keys()].sort()).toEqual([
       IPC.MACHINES_REMOTE_STATE, IPC.MACHINES_REMOTE_PREPARE, IPC.MACHINES_REMOTE_ADD, IPC.MACHINES_REMOTE_CHECK, IPC.MACHINES_REMOTE_REMOVE,
@@ -131,6 +131,8 @@ describe('registerRemoteMachinesHandlers', () => {
       IPC.MACHINES_REMOTE_RENAME, IPC.MACHINES_REMOTE_CONNECT,
       // 2.1.3-beta.32 step L5.5 (planning #551): Browse for the Add panel's key file.
       IPC.MACHINES_REMOTE_PICK_KEY_FILE,
+      // 2.1.3-beta.34 (lane MB): a machine's memory for the Memory page.
+      IPC.MACHINES_REMOTE_MEMORY,
     ].sort())
     expect([...handlers.keys()].every((c) => c.startsWith('machines:remote:'))).toBe(true)
   })
@@ -443,6 +445,41 @@ describe('the Adopt door (round 2, R1)', () => {
       expect(r.adopted).toEqual([])
     }
     expect(ssh.calls).toHaveLength(0)
+  })
+})
+
+// 2.1.3-beta.34 (lane MB): a machine's memory for the Memory page, through
+// its helper's memory mode (machine-memory.test.ts holds the mode's line).
+describe('the memory door (lane MB)', () => {
+  const LINE = '{"v":1,"sep":"/","global":null,"projects":[{"key":"-home-dev-app","path":"~/app","gone":false,"notes":2,"in_index":1,"note_bytes":30}],"truncated":false}'
+  it('asked by anything but the app window, or with a device id of another shape, reads nothing and starts no ssh', async () => {
+    register()
+    const read = vi.spyOn(RemoteMachines.prototype, 'readMemory')
+    for (const stranger of strangers) expect(await handlers.get(IPC.MACHINES_REMOTE_MEMORY)!(stranger, DID)).toEqual({ ok: false, why: 'not-read' })
+    for (const did of [undefined, null, 42, 'ABC', DID.toUpperCase(), `${DID}0`]) expect(await call(IPC.MACHINES_REMOTE_MEMORY, did)).toEqual({ ok: false, why: 'not-read' })
+    expect(read).not.toHaveBeenCalled()
+    expect(ssh.calls).toHaveLength(0)
+  })
+
+  it('a machine whose Check passed is read through its helper; one whose Check did not is Not connected, with no ssh', async () => {
+    ssh = new FakeSsh({ answer: (c) => (c.script === 'memory' ? { stdout: `AICC-HASH ${c.values[0]} ok ${h.SHA}\n${LINE}\n` } : { code: 1 }) })
+    h.ssh = ssh
+    register()
+    const r = await call(IPC.MACHINES_REMOTE_MEMORY, DID)
+    expect(r.ok).toBe(true)
+    expect(r.read.projects[0]).toMatchObject({ key: '-home-dev-app', path: '~/app', notes: 2, inIndex: 1 })
+    expect(ssh.scripts()).toEqual(['memory'])
+    h.stored = { v: 1, installId: 'f'.repeat(32), machines: [{ ...record(), check: { at: 2, ok: false } }] }
+    handlers.clear()
+    register()
+    expect(await call(IPC.MACHINES_REMOTE_MEMORY, DID)).toEqual({ ok: false, why: 'not-connected' })
+    expect(ssh.scripts()).toEqual(['memory'])
+  })
+
+  it('a read that throws is Not read', async () => {
+    register()
+    vi.spyOn(RemoteMachines.prototype, 'readMemory').mockRejectedValueOnce(new Error('x'))
+    expect(await call(IPC.MACHINES_REMOTE_MEMORY, DID)).toEqual({ ok: false, why: 'not-read' })
   })
 })
 
