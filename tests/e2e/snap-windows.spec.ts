@@ -267,6 +267,46 @@
  * the turn to Codex at rest again 0.3 s; the app launches Codex with
  * `-m gpt-6-astra`, and each press made one request, with no tools. The
  * part's readings go to $SNAP_E2E_OUT/codex-readings.json.
+ * THE FIRST TURN (2.1.3-beta.34). Run 48623025819 (75b8be2ee, which over the
+ * green run 48615447841 changed only sidebar and session-input tests, the
+ * changelog and a fragment) went red at C2 run 1, the conversation's first
+ * turn: no request reached the stand-in in CODEX_TURN_MS. The app did its
+ * part on time: Enter to the file 90 ms, then main's lines "pasted and sent"
+ * and "Snap: sent". Codex took the press: at the failure its screen showed
+ * the prompt ("[Image #1]" and the sentence) as a row of its history, its
+ * composer empty, no status row, its count still 1. Codex 0.157.1's TUI
+ * draws a prompt in its history only after any preparation of its pictures
+ * and once its session is set up (a prompt held for either waits in its
+ * pending preview), right before it asks its app server to start the turn,
+ * which "can wait on remote work" (codex-rs/tui/src/chatwidget/
+ * input_submission.rs at rust-v0.157.1); a turn runs once Codex shows "esc
+ * to interrupt". What that start waited on is not known. Ruled out: the app
+ * (above); the app's hooks, which Codex runs with async = true and does not
+ * wait for (src/main/providers/codex/hooks.ts); a tool server of the app's
+ * that failed to start, which would have made the count 2. That runner was
+ * slow: the part's launch 7458 ms and Codex's start (C1) 19941 ms, where 15
+ * green runs of 2026-12-09 and 10 read 2100 to 4303 ms and 5043 to 6617 ms,
+ * and main logged a 513 ms file write and a 1203 ms stall of its loop at
+ * Codex's launch. In those 15 runs a first turn is no slower than a later
+ * one: the file to the turn read 1031 to 1278 ms for the 15 first turns and
+ * 1032 to 1277 ms for the 75 later ones. So the wait in expectCodexTurn is a
+ * bound on that one failure, not a finding that first turns are slow: a
+ * conversation's first turn (no turn at the stand-in yet: C2 run 1, the
+ * gate's press 1, or whichever press runs first) must show its turn running
+ * within CODEX_START_MS and then reach the stand-in within CODEX_TURN_MS of
+ * that; every later turn keeps CODEX_TURN_MS, not raised, though whether a
+ * later turn can stall the same way is not known (that run skipped its later
+ * presses). A miss names the stage it failed at, and Codex's own logs are
+ * copied beside the readings: codex-logs-at-failure-<n>/ at a failure, and
+ * codex-logs-<group>/ once a group, to compare with. 0.157.1 writes them to
+ * its log database (logs_2.sqlite and its -wal; no codex-tui.log, and its
+ * log/ folder holds only the sign-in log): its TUI's and its app server's
+ * lines down to TRACE, each timed, which in run 48649295652 placed each
+ * turn's clipboard read, the TUI's request to start the turn, the
+ * submission, turn/started and the model request (the first turn's request
+ * to turn/started 101 ms, the second's 9 ms). Readings
+ * codexWaitToRunningMs and codexWaitToTurnMs are timed from when the test
+ * begins to wait for the turn, once main has logged the paste sent.
  */
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { execFile, spawn, spawnSync } from 'child_process'
@@ -1416,6 +1456,10 @@ type StandIn = { listen: () => Promise<number>; close: () => Promise<void> }
 const { createModelStandIn } = createRequire(__filename)('../../helper/probes/p11-model-stand-in.cjs') as { createModelStandIn: (o: { onEvent: (e: StandInEvent) => void }) => StandIn }
 const standInEvents: StandInEvent[] = []
 let codexSid = ''
+/** The Codex tab's account folder, its Codex home (realmDirOf), set at each
+ *  launch: where Codex keeps its own logs (saveCodexLogs). */
+let codexRealm = ''
+let codexLogSaves = 0
 
 /** The npm shim the job's install made. */
 const codexShim = () => path.join(CODEX_PREFIX, 'codex.cmd')
@@ -1506,6 +1550,75 @@ async function expectCodexAtRestWithCount(): Promise<void> {
   await expect.poll(twice, { timeout: CODEX_TURN_MS, intervals: [250] }).toBe(true)
 }
 
+/** Codex's own sign that a turn runs: "esc to interrupt" on its status row
+ *  (src/shared/codex-screen.ts BUSY_RE, read from the real TUIs). */
+const CODEX_TURN_RUNNING_RE = /esc to interrupt/i
+
+/** The press's turn at the stand-in, waited for once main has logged the
+ *  paste sent (see the header, THE FIRST TURN). A later turn reaches the
+ *  stand-in within CODEX_TURN_MS of the wait's start, as always. The
+ *  conversation's first turn, the one with no turn at the stand-in before it
+ *  (turnsBefore 0), must show its turn running within CODEX_START_MS of the
+ *  wait's start, and once it does, reach the stand-in within CODEX_TURN_MS of
+ *  that: a bound on the one failure seen, run 48623025819's. Readings:
+ *  codexWaitToRunningMs when the running row was seen first, then
+ *  codexWaitToTurnMs. */
+async function expectCodexTurn(turnsBefore: number): Promise<void> {
+  const firstTurn = turnsBefore === 0
+  const waitFrom = performance.now()
+  let runningAt: number | null = null
+  for (;;) {
+    if (codexTurns().length > turnsBefore) break
+    const now = performance.now()
+    if (runningAt === null && CODEX_TURN_RUNNING_RE.test(await codexScreen().catch(() => ''))) {
+      runningAt = now
+      push('codexWaitToRunningMs', Math.round(now - waitFrom))
+    }
+    const deadline = !firstTurn ? waitFrom + CODEX_TURN_MS : runningAt === null ? waitFrom + CODEX_START_MS : runningAt + CODEX_TURN_MS
+    if (now >= deadline) break
+    await sleep(100)
+  }
+  const waited = Math.round(performance.now() - waitFrom)
+  const running = runningAt === null ? 'Codex never showed a turn running' : `Codex showed the turn running ${Math.round(runningAt - waitFrom)} ms into the wait`
+  expect(codexTurns().length, `no turn at the stand-in ${waited} ms after the test began to wait for it, once main had logged the paste sent (${firstTurn ? 'the conversation\'s first turn' : 'a later turn'}); ${running}`).toBeGreaterThan(turnsBefore)
+  push('codexWaitToTurnMs', waited)
+}
+
+/** A Codex press's test bound: PRESS_TEST_MS and twice CODEX_TURN_MS, and,
+ *  for the conversation's first turn (no turn at the stand-in yet), the
+ *  CODEX_START_MS and CODEX_TURN_MS that expectCodexTurn may wait for it. */
+const codexPressTestMs = (): number => PRESS_TEST_MS + 2 * CODEX_TURN_MS + (codexTurns().length === 0 ? CODEX_START_MS + CODEX_TURN_MS : 0)
+
+/** Codex's own logs, copied beside the readings into `codex-logs-<tag>/`,
+ *  each file up to 64 MB: its log database (logs_<n>.sqlite, with its -wal
+ *  and -shm), where 0.157.1 writes its TUI's and its app server's lines down
+ *  to TRACE, each timed; and every file of its home's log/ folder (in run
+ *  48649295652 only codex-login.log: 0.157.1 writes no codex-tui.log by
+ *  default). What Codex did between taking a prompt and starting its turn is
+ *  in these only. Never throws: what it could not copy is in its answer. */
+function saveCodexLogs(tag: string): { dir: string; files: Array<{ name: string; bytes: number }>; errors: string[] } {
+  const dir = path.join(OUT, `codex-logs-${tag}`)
+  const files: Array<{ name: string; bytes: number }> = []
+  const errors: string[] = []
+  if (!codexRealm) return { dir: path.relative(OUT, dir), files, errors: ['no Codex home recorded'] }
+  const copy = (from: string, name: string) => {
+    try {
+      const st = fs.statSync(from)
+      if (!st.isFile()) return
+      if (st.size > 64 * 1024 * 1024) { errors.push(`${name}: ${st.size} bytes, not copied`); return }
+      fs.mkdirSync(dir, { recursive: true })
+      fs.copyFileSync(from, path.join(dir, name))
+      files.push({ name, bytes: st.size })
+    } catch (e) {
+      errors.push(`${name}: ${(e as Error).message}`)
+    }
+  }
+  const list = (d: string): string[] => { try { return fs.readdirSync(d) } catch (e) { errors.push(`${d}: ${(e as Error).message}`); return [] } }
+  for (const name of list(path.join(codexRealm, 'log'))) copy(path.join(codexRealm, 'log', name), `log-${name}`)
+  for (const name of list(codexRealm).filter((n) => /^logs_\d+\.sqlite(?:-wal|-shm)?$/.test(n))) copy(path.join(codexRealm, name), name)
+  return { dir: path.relative(OUT, dir), files, errors }
+}
+
 /** After a press into the Codex tab: the one JPEG it saved (its size, not all
  *  black); one new-engine line; main's one line saying Codex's clipboard
  *  paste pasted and sent it (since 2.1.3-beta.21, ADR-032: the picture on the
@@ -1544,7 +1657,7 @@ async function expectSentToCodex(before: string[], turnsBefore: number, answered
     // press's picture again cannot pass as this one's.
     expect(codexSent, 'this press\'s picture differs from every earlier press\'s').not.toContain(ref.rgbaSha256)
     codexSent.push(ref.rgbaSha256!)
-    await expect.poll(() => codexTurns().length, { timeout: CODEX_TURN_MS, intervals: [100] }).toBeGreaterThan(turnsBefore)
+    await expectCodexTurn(turnsBefore)
     push('codexFileToTurnMs', Math.round(performance.now() - savedAt))
     const turn = codexTurns()[turnsBefore]
     expect((turn.images ?? []).map(turnPicture), 'the turn\'s pictures: every picture pressed so far, in order, each once, by its pixels').toEqual(codexSent)
@@ -1557,6 +1670,8 @@ async function expectSentToCodex(before: string[], turnsBefore: number, answered
       screen: (await codexScreen().catch((e: Error) => `unread: ${e.message}`)).split('\n').filter((l) => l.trim()),
       lines: mainLines.slice(from.console).filter((l) => /codex|snap/i.test(l)).slice(-40),
       sent: codexSent,
+      // Codex's own logs at the failure (THE FIRST TURN in the header).
+      logs: saveCodexLogs(`at-failure-${++codexLogSaves}`),
     }
     throw err
   }
@@ -1589,6 +1704,7 @@ test.describe('Snap into a Codex tab on Windows while Codex shows its warning co
         projectDir = path.join(dataDir, 'codex-project')
         fs.mkdirSync(projectDir, { recursive: true })
         const realm = realmDirOf(dataDir)
+        codexRealm = realm
         fs.writeFileSync(path.join(realm, 'config.toml'), codexConfigToml(port, projectDir))
         const login = runCodexCli(dataDir, realm, ['login', '--with-api-key'], `${CODEX_FAKE_KEY}\n`)
         if (login.status !== 0) throw new Error(`the made-up key's sign-in failed (exit ${login.status}): ${login.stderr}`)
@@ -1614,6 +1730,8 @@ test.describe('Snap into a Codex tab on Windows while Codex shows its warning co
   test.afterAll(async () => {
     test.setTimeout(120_000)
     readings.codexRequests = standInEvents.filter((e) => e.ev === 'request').map(({ id, t, path: p, kind, tools, stream, model, images }) => ({ id, t, path: p, kind, tools, stream, model, images }))
+    // Codex's own logs of the whole part, to compare a failure's with.
+    readings.codexLogs = saveCodexLogs('part-two')
     const out = Object.fromEntries(Object.entries(readings).filter(([k]) => k.startsWith('codex')))
     fs.mkdirSync(OUT, { recursive: true })
     fs.writeFileSync(path.join(OUT, 'codex-readings.json'), JSON.stringify(out, null, 2))
@@ -1670,7 +1788,7 @@ test.describe('Snap into a Codex tab on Windows while Codex shows its warning co
 
   for (let run = 1; run <= RUNS; run++) {
     test(`C2 RECTANGLE run ${run}: a 200 by 120 DIP drag and Enter while Codex shows its warning count go to Codex as one turn carrying the picture`, async () => {
-      test.setTimeout(PRESS_TEST_MS + 2 * CODEX_TURN_MS)
+      test.setTimeout(codexPressTestMs())
       await expectCodexAtRestWithCount()
       const before = jpegs()
       const turnsBefore = codexTurns().length
@@ -1695,7 +1813,7 @@ test.describe('Snap into a Codex tab on Windows while Codex shows its warning co
 
   for (let run = 1; run <= RUNS; run++) {
     test(`C3 WHOLE SCREEN run ${run}: the whole screen while Codex shows its warning count goes to Codex as one turn carrying the picture`, async () => {
-      test.setTimeout(PRESS_TEST_MS + 2 * CODEX_TURN_MS)
+      test.setTimeout(codexPressTestMs())
       // A picture of its own each run (PICTURE_STEP): the app's window moved
       // right, then Codex read at rest with its count, so the press is still
       // made while the count shows; the window goes back once the turn is read.
@@ -1926,6 +2044,7 @@ async function launchCodexPasteApp(name: string): Promise<{ port: number; standI
   codexSent.length = 0
   standInEvents.length = 0
   mainLines.length = 0
+  codexRealm = ''
   expect(CODEX_PREFIX, 'SNAP_E2E_CODEX names the Codex the job installed').not.toBe('')
   const standIn = createModelStandIn({ onEvent: (e) => { standInEvents.push(e) } })
   const port = await standIn.listen()
@@ -1937,6 +2056,7 @@ async function launchCodexPasteApp(name: string): Promise<{ port: number; standI
       projectDir = path.join(dataDir, 'codex-project')
       fs.mkdirSync(projectDir, { recursive: true })
       const realm = realmDirOf(dataDir)
+      codexRealm = realm
       fs.writeFileSync(path.join(realm, 'config.toml'), codexConfigToml(port, projectDir))
       const login = runCodexCli(dataDir, realm, ['login', '--with-api-key'], `${CODEX_FAKE_KEY}\n`)
       if (login.status !== 0) throw new Error(`the made-up key's sign-in failed (exit ${login.status}): ${login.stderr}`)
@@ -2270,6 +2390,8 @@ test.describe('GATE C2 on the clipboard route: every press at every grade reache
   test.afterAll(async () => {
     test.setTimeout(120_000)
     stopCpu()
+    // Codex's own logs of the group, to compare a failure's with.
+    readings.codexLogs = saveCodexLogs('gate-c2-clipboard')
     savePaste('gate-c2-clipboard', { readings: Object.fromEntries(Object.entries(readings).filter(([k]) => k.startsWith('codex'))), requests: standInEvents.filter((e) => e.ev === 'request').map(({ t, path: p, kind, images }) => ({ t, path: p, kind, images })) })
     await closeIsolatedApp(ctx)
     ctx = undefined
@@ -2278,7 +2400,8 @@ test.describe('GATE C2 on the clipboard route: every press at every grade reache
 
   GRADES.forEach((grade, i) => {
     test(`C2 clipboard route, press ${i + 1}, ${grade} busy: one turn carrying the picture by its pixels`, async () => {
-      test.setTimeout(PRESS_TEST_MS + 2 * CODEX_TURN_MS)
+      // Press 1 is the conversation's first turn (THE FIRST TURN in the header).
+      test.setTimeout(codexPressTestMs())
       await expectCodexAtRestWithCount()
       await gradedRectangle(i, grade, async ({ before, turnsBefore, answeredAt, width, height, from }) => {
         await expectSentToCodex(before, turnsBefore, answeredAt, width, height, from, /^\[snap\] new engine: a rectangle of display \d+, /)
