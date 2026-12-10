@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Saving the open tabs and changing a machine you added no longer hold the window while the disk catches up: the flush to the disk runs in the background, and the save still completes before it is reported.
 - Installing an update no longer holds the window while the app's settings folder is locked to your account: that now runs in the background first. Closing the app starts it in the background too, so a close is usually not held either.
+- In Running, the session cards line up on one left edge again: since 2.1.3-beta.33 the cards in a section sat a step to the right of the cards in a group or under Ungrouped. A section's own headings still sit a step in.
 
 ## [2.1.3-beta.33] - 2026-12-10
 
