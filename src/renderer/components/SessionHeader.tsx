@@ -36,18 +36,22 @@ import { sessionProviderAccount } from '../utils/accountChip'
 import { codexWebActionAccountId } from '../lib/claude-web-targets'
 import { useCodexWebStore } from '../stores/codexWebStore'
 
-declare const __APP_VERSION__: string
-
 interface Props {
   session: Session
 }
 
+/** The Past discussions pill (the approved "Ask Conductor with mods" v2,
+ *  .ac-head-past): 18 px high, 10 px semibold, the secondary text colour on
+ *  an 8% wash with a 1 px inset line; the primary colour on a 14% wash on
+ *  hover. */
+const ASK_PAST_PILL_CLASS = 'inline-flex items-center gap-[5px] h-[18px] pl-[7px] pr-2 rounded-full border-0 text-[10px] leading-[18px] font-semibold whitespace-nowrap shrink-0 focus-ring transition-colors text-[var(--text-secondary)] bg-[color-mix(in_srgb,var(--text-primary)_8%,transparent)] hover:text-[var(--text-primary)] hover:bg-[color-mix(in_srgb,var(--text-primary)_14%,transparent)]'
+
 /**
- * The left half of the header for the Ask Conductor session: the app monogram,
- * a fixed title, and one line naming WHAT IT KNOWS -- the thing a help session
- * has to say up front, so nobody asks it about their own code and takes the
- * answer seriously. The right half (account/auth pills, notes, tip) is shared
- * with every other session, which is where requirement "account chip" is met.
+ * The left half of the header for the Ask Conductor session: the app monogram
+ * and a fixed title. 2.1.3-beta.34 (the approved "Ask Conductor with mods"
+ * v2): no sentence under the title. The right half (account/auth pills,
+ * notes, tip) is shared with every other session, which is where requirement
+ * "account chip" is met.
  */
 function AskHeaderLead({ session }: { session: Session }) {
   const { restart } = useRestartSession(session)
@@ -62,26 +66,22 @@ function AskHeaderLead({ session }: { session: Session }) {
         <span className="block text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
           {ASK_LABEL}
         </span>
-        <span className="block text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
-          Knows this app at v{__APP_VERSION__} -- features, settings, known issues. Not your code.
-        </span>
       </span>
       {/* The ordinary "pick an older conversation" path, not a second mechanism:
           a Restart that opens the resume picker. Asked for outright, because
           only Claude's plain Restart opens it; a Codex one carries on with the
           conversation the tab is on (canvas F7; P4.3). */}
+      {/* 2.1.3-beta.34 (the approved "Ask Conductor with mods" v2, .ac-head-past):
+          an 18 px neutral pill, not a brand-tinted button. */}
       <button
+        type="button"
         data-ux-id="ask-band-history"
         onClick={() => restart(undefined, { pickConversation: true })}
-        className="flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium shrink-0 focus-ring transition-colors"
-        style={{
-          color: 'var(--brand)',
-          background: 'color-mix(in srgb, var(--brand) 12%, transparent)',
-          border: '1px solid color-mix(in srgb, var(--brand) 42%, transparent)',
-        }}
+        className={ASK_PAST_PILL_CLASS}
+        style={{ boxShadow: 'inset 0 0 0 1px var(--border-strong)' }}
         title="Reopen an earlier Ask Conductor conversation"
       >
-        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="block shrink-0" aria-hidden>
           <path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 4v4h4" /><path d="M12 8v4l3 2" />
         </svg>
         Past discussions

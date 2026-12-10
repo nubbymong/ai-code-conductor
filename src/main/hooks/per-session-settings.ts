@@ -7,6 +7,7 @@ import { atomicWriteSecure, mkdirSecure, hardenCredentialDir } from '../account-
 import { logWarn } from '../debug-logger'
 import { SID_RE } from '../session-helper/protocol'
 import { localSessionFilesDir } from './local-session-files-dir'
+import { isAskConductorSession } from '../ask-conductor/ask-sessions'
 
 /**
  * Path to the local-session settings file. Mirrors the SSH remote layout
@@ -99,6 +100,12 @@ export interface WriteSessionSettingsOptions {
 // the session the connection is bound to, and lists that session's own canvas
 // decisions not yet with the agent, so the agent can always pull one.
 const CANVAS_TOOL_PERMISSIONS = ['mcp__conductor__canvas_snapshot', 'mcp__conductor__canvas_review', 'mcp__conductor__canvas_inbox']
+
+// 2.1.3-beta.34 (the approved "Ask Conductor with mods" v2): the read-only
+// app_state tool, pre-allowed for an Ask Conductor launch alone (the only
+// session it is offered to, ask-conductor/app-state-tool.ts). It takes no
+// argument and changes nothing; every other session's file stays as it was.
+const ASK_TOOL_PERMISSIONS = ['mcp__conductor__app_state']
 
 /**
  * The sessions whose latest launch got no status line from the app: the
@@ -225,15 +232,16 @@ export function writeLocalSessionSettings(sessionId: string, opts: WriteSessionS
   // user already has there. Shape-defensive: a malformed permissions value in
   // the shared file is left exactly as it was (never "repaired" into shape).
   if (opts.allowCanvasTools) {
+    const allowTools = isAskConductorSession(sessionId) ? [...CANVAS_TOOL_PERMISSIONS, ...ASK_TOOL_PERMISSIONS] : CANVAS_TOOL_PERMISSIONS
     const permissions = sesCfg.permissions
     if (permissions === undefined) {
-      sesCfg.permissions = { allow: [...CANVAS_TOOL_PERMISSIONS] }
+      sesCfg.permissions = { allow: [...allowTools] }
     } else if (permissions && typeof permissions === 'object' && !Array.isArray(permissions)) {
       const perm = { ...(permissions as Record<string, unknown>) }
       const allow = Array.isArray(perm.allow) ? perm.allow : perm.allow === undefined ? [] : null
       if (allow !== null) {
         const merged = [...allow]
-        for (const tool of CANVAS_TOOL_PERMISSIONS) if (!merged.includes(tool)) merged.push(tool)
+        for (const tool of allowTools) if (!merged.includes(tool)) merged.push(tool)
         perm.allow = merged
         sesCfg.permissions = perm
       }

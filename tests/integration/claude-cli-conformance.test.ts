@@ -23,7 +23,18 @@
 //      still offers json;
 //   3. --permission-mode offers every mode the launch picker writes;
 //   4. `claude auth --help` lists login, logout and status; `claude auth login
-//      --help` lists one flag per sign-in method, and --email.
+//      --help` lists one flag per sign-in method, and --email;
+//   5. 2.1.3-beta.34 (the approved "Ask Conductor with mods" v2): a Claude Code
+//      the app hands the Ask Conductor mod to (askModAllowed, 2.1.337 on)
+//      takes the mod's own files (ask-mod-files.ts) through `claude plugin
+//      validate`; an older one is handed none (plain Ask Conductor). The
+//      leg also runs the mod under that Claude Code's own test kit (`claude
+//      plugin test`, ask-conductor-mod.plugin-test.ts.txt: the welcome's
+//      mark, the placeholder, the spinner word, the band, both panes and the
+//      tool row, each tree checked against the terminal surface's element
+//      table) and logs what it said. Not a gate yet: the kit's test was
+//      written from its typings and checked against them, never run on this
+//      side; it becomes a gate once a run shows it green on all three systems.
 //
 // CCC_CLAUDE_CONFORMANCE_PROVE_RED=1 (the dispatch input conformance_prove_red)
 // adds to each expectation one that no CLI can meet, so the job goes red once,
@@ -38,6 +49,7 @@ import { claudeReviewArgs } from '../../src/main/providers/claude/review'
 import { CLAUDE_MIN_MANAGED_CLI_VERSION, claudeManagedCliCompatibility } from '../../src/main/providers/claude/managed-launch'
 import { CLI_AUTH_METHODS } from '../../src/shared/account-web-session'
 import { PERMISSION_MODES } from '../../src/renderer/lib/claude-cli-options'
+import { ASK_MOD_MIN_CLAUDE_CODE, askModAllowed, askModFiles } from '../../src/main/ask-conductor/ask-mod-files'
 import {
   expectedVersion, reviewerFlagProblems, choiceProblems, authProblems, withProveRed, declaredSwitches, linesNaming, flagListed, flagsOfArgs,
 } from './claude-conformance-lib.mjs'
@@ -48,6 +60,8 @@ const PROVE_RED = process.env.CCC_CLAUDE_CONFORMANCE_PROVE_RED === '1'
 const CONFIG_DIR = process.env.CCC_CLAUDE_CONFORMANCE_CONFIG_DIR ?? ''
 const RUN_MS = 60_000
 const CASE_MS = 120_000
+/** `claude plugin test` starts the engine's own host: longer than a --help. */
+const PLUGIN_TEST_MS = 180_000
 
 const want = expectedVersion(process.env.CCC_CLAUDE_CONFORMANCE_KIND, process.env.CCC_CLAUDE_CONFORMANCE_VERSION, { minimum: CLAUDE_MIN_MANAGED_CLI_VERSION })
 
@@ -76,19 +90,20 @@ function probeEnv(): Record<string, string> {
 }
 
 const OUT_PREFIX = 'ccc-claude-conformance-out-'
+const MOD_PREFIX = 'ccc-claude-conformance-mod-'
 
 /** One no-sign-in run of the real CLI: no shell, a constant argv. Its output goes to
  *  FILES of the run's own, not pipes: Claude Code 2.1.278 on macOS ends the process
  *  before a pipe is drained, and a long --help was cut short (231 of 303 lines, no
  *  --tools), while a file is written in full. The folder is removed after the run. */
-function run(args: readonly string[]): { exit: number | null; stdout: string; stderr: string } {
+function run(args: readonly string[], timeoutMs: number = RUN_MS): { exit: number | null; stdout: string; stderr: string } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), OUT_PREFIX))
   const outFile = path.join(dir, 'stdout.txt')
   const errFile = path.join(dir, 'stderr.txt')
   const fdOut = fs.openSync(outFile, 'w')
   const fdErr = fs.openSync(errFile, 'w')
   try {
-    const r = spawnSync(BIN, [...args], { stdio: ['ignore', fdOut, fdErr], timeout: RUN_MS, env: probeEnv(), windowsHide: true, shell: false })
+    const r = spawnSync(BIN, [...args], { stdio: ['ignore', fdOut, fdErr], timeout: timeoutMs, env: probeEnv(), windowsHide: true, shell: false })
     if (r.error) throw new Error(`could not run ${args.join(' ') || '(no arguments)'}: ${r.error.message}`)
     fs.closeSync(fdOut)
     fs.closeSync(fdErr)
@@ -145,4 +160,37 @@ maybe('integration: the real Claude Code CLI, with no sign-in', () => {
     expect(printed.login.exit).toBe(0)
     expect(authProblems(authHelp, loginHelp, expectations.methods, expectations.commands)).toEqual([])
   }, CASE_MS)
+
+  it('the Ask Conductor mod: a Claude Code the app hands it to validates its files; an older one is handed none', () => {
+    const version = parseClaudeVersion(printed.version.stdout)
+    if (!askModAllowed(version)) {
+      console.log(`[claude-conformance] Ask Conductor mod: ${version} is before ${ASK_MOD_MIN_CLAUDE_CODE}, so the app hands it no mod and starts plain Ask Conductor`)
+      expect(PROVE_RED ? 'prove red' : '', 'Ask Conductor mod (prove red)').toBe('')
+      return
+    }
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), MOD_PREFIX))
+    try {
+      for (const [rel, bytes] of askModFiles('2.1.3-beta.34')) {
+        fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true })
+        fs.writeFileSync(path.join(dir, rel), bytes)
+      }
+      const r = run(['plugin', 'validate', dir])
+      console.log(`[claude-conformance] claude plugin validate (Ask Conductor mod, ${version}): exit ${r.exit}\n${r.stdout}\n${r.stderr}`)
+      expect(r.exit).toBe(0)
+      // The engine's own test kit draws the mod on the terminal surface.
+      fs.mkdirSync(path.join(dir, 'tests'))
+      fs.copyFileSync(path.join(__dirname, 'ask-conductor-mod.plugin-test.ts.txt'), path.join(dir, 'tests', 'ask-conductor.test.ts'))
+      // Logged, not a gate yet (the header says why): a run that fails or
+      // overruns is said, and the leg goes on.
+      try {
+        const t = run(['plugin', 'test', dir], PLUGIN_TEST_MS)
+        console.log(`[claude-conformance] claude plugin test (Ask Conductor mod, ${version}): ${t.exit === 0 ? 'PASSED' : 'FAILED'} (exit ${t.exit}; logged, not a gate yet)\n${t.stdout}\n${t.stderr}`)
+      } catch (err) {
+        console.log(`[claude-conformance] claude plugin test (Ask Conductor mod, ${version}): DID NOT RUN (${err instanceof Error ? err.message : String(err)}; logged, not a gate yet)`)
+      }
+      expect(PROVE_RED ? 'prove red' : '', 'Ask Conductor mod (prove red)').toBe('')
+    } finally {
+      if (path.dirname(dir) === os.tmpdir() && path.basename(dir).startsWith(MOD_PREFIX)) { try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ } }
+    }
+  }, CASE_MS + PLUGIN_TEST_MS)
 })

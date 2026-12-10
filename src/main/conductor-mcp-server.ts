@@ -69,6 +69,7 @@ import { readCheckedFile } from './utils/safe-file-read'
 import { markPictureFetched } from './pictures-sweep'
 import { checkSaveTo, realSaveToDisk, writeSaveTo, type SaveToDisk, type SaveToSession } from './picture-save'
 import { allSessionMeta } from './session-registry'
+import { APP_STATE_TOOL, offerAppStateTool, registerAppStateTool } from './ask-conductor/app-state-tool'
 
 /** P7.7.10: Parse the `cccSessionId` query string from the SSE request URL.
  *  The per-session --mcp-config writer bakes the CCC session id into the
@@ -1089,13 +1090,17 @@ export async function startMcpServer(
     const rawTool = server.tool.bind(server)
     server.tool = (...toolArgs: any[]) => {
       const toolName = typeof toolArgs[0] === 'string' ? toolArgs[0] : 'unknown'
+      // 2.1.3-beta.34: the Ask Conductor mod reads app_state every few
+      // seconds; a read that answers writes no debug line (a failure still
+      // warns), or the log would hold thousands of them a day.
+      const polled = toolName === APP_STATE_TOOL
       const handlerIdx = toolArgs.length - 1
       const originalHandler = toolArgs[handlerIdx]
       if (typeof originalHandler === 'function') {
         toolArgs[handlerIdx] = function (this: unknown, ...handlerArgs: any[]) {
           const sid = boundSessionId ?? 'unresolved'
           const startedAt = Date.now()
-          logDebug(`[mcp] tool=${toolName} sid=${sid} transport=${transport}`)
+          if (!polled) logDebug(`[mcp] tool=${toolName} sid=${sid} transport=${transport}`)
           let result: any
           try {
             result = originalHandler.apply(this, handlerArgs)
@@ -1107,7 +1112,7 @@ export async function startMcpServer(
           if (result && typeof result.then === 'function') {
             return result.then(
               (value: any) => {
-                logDebug(`[mcp] tool=${toolName} done ok=${value?.isError ? 'false' : 'true'} dur=${Date.now() - startedAt}ms`)
+                if (!polled) logDebug(`[mcp] tool=${toolName} done ok=${value?.isError ? 'false' : 'true'} dur=${Date.now() - startedAt}ms`)
                 return sessionEndedFor() ? endedAnswer(toolName) : value
               },
               (err: any) => {
@@ -1117,7 +1122,7 @@ export async function startMcpServer(
               },
             )
           }
-          logDebug(`[mcp] tool=${toolName} done ok=${result?.isError ? 'false' : 'true'} dur=${Date.now() - startedAt}ms`)
+          if (!polled) logDebug(`[mcp] tool=${toolName} done ok=${result?.isError ? 'false' : 'true'} dur=${Date.now() - startedAt}ms`)
           return sessionEndedFor() ? endedAnswer(toolName) : result
         }
       }
@@ -1301,6 +1306,12 @@ export async function startMcpServer(
         return { content: [{ type: 'text' as const, text: JSON.stringify({ ok: true, pushedTo: decision.sessionId, url: decision.url }) }] }
       }
     )
+
+    // 2.1.3-beta.34 (the approved "Ask Conductor with mods" v2): the app's
+    // live state, read only, offered to an Ask Conductor session alone (its
+    // connection authenticated as that session) under the tools master; the
+    // session's mod draws its band and panes from it (ask-conductor/app-state-tool.ts).
+    if (offerAppStateTool({ toolsMaster, boundSessionId })) registerAppStateTool(server, () => boundSessionId)
 
     // P6.9: codex_review is intentionally NOT advertised to Codex sessions.
     // Codex calling itself would be confusing UX in v1.5; v1.5.x can

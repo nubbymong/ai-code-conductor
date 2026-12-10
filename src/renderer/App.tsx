@@ -38,6 +38,7 @@ import { shouldShowWhatsNew, seenVersionOf } from './onboarding/whats-new-gate'
 import AccountLaunchGate from './components/AccountLaunchGate'
 import HostSignInNotice from './components/HostSignInNotice'
 import RemoteSignInDialog from './components/RemoteSignInDialog'
+import { AskAppStatePublisher } from './components/AskAppStatePublisher'
 import LaunchAckConfirm from './components/LaunchAckConfirm'
 import { grantLaunchAcknowledgement } from './stores/launchAckStore'
 import NewAccountPrompt from './components/NewAccountPrompt'
@@ -1776,6 +1777,8 @@ export default function App() {
         <HostSignInNotice suppressed={launchDialogsSuppressed(bootGate)} />
         {/* 2.1.3-beta.26 (planning #487): a key passphrase or a password the session helper's ssh asks for. */}
         <RemoteSignInDialog />
+        {/* 2.1.3-beta.34: the app's state for Ask Conductor's read-only app_state tool, while it runs on Claude Code. */}
+        <AskAppStatePublisher />
         {/* WP2: the per-launch confirm for an unverified sign-in (a
             provider's own home shared with other apps on this computer).
             Same placement and the same suppression rule as the account gate

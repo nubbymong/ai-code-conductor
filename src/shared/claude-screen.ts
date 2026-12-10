@@ -230,12 +230,32 @@ const BUSY_NEAR_RE: RegExp[] = [
 /** How many rows above the prompt box BUSY_NEAR_RE reads: a status row, a
  *  second row it wraps onto, and the blank row under it. */
 const BUSY_ROWS_ABOVE = 3
+/** 2.1.3-beta.34 (the approved "Ask Conductor with mods" v2): a row of the
+ *  band the Ask Conductor mod draws directly above the prompt box, led by
+ *  its mark (ask-conductor/mod/view.mjs bandRows). The band pushes the status
+ *  row up and is not one of the BUSY_ROWS_ABOVE: up to BAND_ROWS_MAX of its
+ *  rows are passed over, so a retry or a wait for background agents still
+ *  reads busy under it. */
+const BAND_ROW_RE = /^ {0,4}\u258E /
+const BAND_ROWS_MAX = 2
 /** tmux's copy mode draws its position, "[line/history]", at the right of
  *  the pane's top row (and, after a search, the result count): the screen's
  *  first row, or its second under a tmux status bar drawn at the top. */
 const COPY_MODE_POSITION_RE = /\[\d+\/\d+\](?: \([^)]*\))?$/
 
 const nonBlank = (l: ScreenRow): boolean => l.text.trim() !== ''
+
+/** The BUSY_ROWS_ABOVE rows above the prompt box whose top border is row
+ *  `top`, nearest first, the band's rows (BAND_ROW_RE) passed over. */
+function rowsAboveBox(lines: readonly ScreenRow[], top: number): ScreenRow[] {
+  const out: ScreenRow[] = []
+  let passed = 0
+  for (let i = top - 1; i >= 0 && out.length < BUSY_ROWS_ABOVE; i--) {
+    if (passed < BAND_ROWS_MAX && BAND_ROW_RE.test(lines[i].text)) { passed++; continue }
+    out.push(lines[i])
+  }
+  return out
+}
 
 /** The prompt box nearest the bottom: the rows of its top and bottom borders,
  *  with the prompt row directly under the top one. Null when there is none,
@@ -332,7 +352,7 @@ export function readClaudeScreenWhy(lines: readonly ScreenRow[] | null | undefin
   const text = promptText(lines.slice(box.top + 1, box.bottom))
   if (pointerDim(lines[box.top + 1])) return not('busy', 'busy', footerRows, text)
   if (lines.some((l) => BUSY_RE.test(l.text))) return not('busy', 'busy', footerRows, text)
-  const near = [...lines.slice(Math.max(0, box.top - BUSY_ROWS_ABOVE), box.top), ...below]
+  const near = [...rowsAboveBox(lines, box.top), ...below]
   if (near.some((l) => BUSY_NEAR_RE.some((re) => re.test(l.text)))) return not('busy', 'busy', footerRows, text)
   return { screen: 'ready', text, why: null, rows, footerRows }
 }
