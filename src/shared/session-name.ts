@@ -44,12 +44,14 @@ export function cleanSessionName(raw: unknown, max: number = Number.POSITIVE_INF
  * (Windows PowerShell's native-argument binder, cmd.exe, an npm launcher's
  * `%*`): a straight double quote as U+201D (it would end the quotes), a
  * percent sign as U+FF05 (cmd.exe expands `%name%` inside quotes too), and no
- * backslash at its end (it would escape the closing quote). Everything else is
+ * backslash or whitespace at its end (a backslash there would escape the
+ * closing quote): the whole run of both is taken off at once, so taking off
+ * one cannot leave the other at the end (`a\ \` is `a`). Everything else is
  * kept: inside double quotes `& | < > ^ ( ) ' $ ;` and spaces are text to
  * every reader on the way. Null when nothing is left.
  */
 export function sessionNameForWindowsShell(name: string): string | null {
-  const safe = name.replace(/"/g, '”').replace(/%/g, '％').replace(/\\+$/, '').trimEnd()
+  const safe = name.replace(/"/g, '”').replace(/%/g, '％').replace(/[\s\\]+$/u, '')
   return safe || null
 }
 

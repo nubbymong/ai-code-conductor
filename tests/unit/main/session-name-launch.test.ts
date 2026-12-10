@@ -52,6 +52,8 @@ const NAMES = [
   '100% done ^& !x! (paren) %PATH% [glob*?] {a,b}',
   'a&calc|b^c<d>e(f)', // cmd.exe's characters with no space, so no binder adds quotes
   `C:${BS}temp${BS}`,
+  `a${BS} ${BS}`, // review finding 3: a backslash, whitespace, a backslash at the end
+  `a${BS}${String.fromCharCode(0x3000)}${BS}`,
   `quote at end "`,
   `${BS}"; calc; "`,
   "'",

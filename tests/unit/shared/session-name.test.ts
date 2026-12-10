@@ -52,9 +52,25 @@ describe('sessionNameForWindowsShell', () => {
     expect(sessionNameForWindowsShell(name)).toBe(name)
   })
 
+  // Review finding 3 (fixer round): a backslash, whitespace, a backslash
+  // left `a\` once the last backslash and the space were taken off, and the
+  // closing quote after it was escaped. Mutation to prove this can fail:
+  // take off the backslashes, then the whitespace, once each.
+  it('never ends in a backslash, whatever whitespace and backslashes the name ends in', () => {
+    const ideographicSpace = String.fromCharCode(0x3000)
+    for (const name of [`a${BS} ${BS}`, `a${BS}${ideographicSpace}${BS}`, `x${BS}  ${BS}${BS}`, `a${BS} `, `a ${BS}${BS} ${BS}\t`]) {
+      const got = sessionNameForWindowsShell(name)
+      expect(got, JSON.stringify(name)).not.toBeNull()
+      expect(got!.endsWith(BS), JSON.stringify(got)).toBe(false)
+      expect(got).toBe(got!.trimEnd())
+    }
+    expect(sessionNameForWindowsShell(`a${BS} ${BS}`)).toBe('a')
+  })
+
   it('is null when nothing is left', () => {
     expect(sessionNameForWindowsShell(BS)).toBeNull()
     expect(sessionNameForWindowsShell(`${BS}${BS}`)).toBeNull()
+    expect(sessionNameForWindowsShell(`${BS} ${BS}`)).toBeNull()
   })
 })
 
