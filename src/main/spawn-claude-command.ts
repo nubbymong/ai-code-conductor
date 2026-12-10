@@ -41,6 +41,7 @@ import * as nodeOs from 'node:os'
 import { UUID_RE, claudeProjectDirName, type ClaudeLaunchFolderOptions } from './logging/transcript-discovery'
 import { CMD_EXE_LINE_LIMIT, PS_LEGACY_ARGUMENT_PASSING, PS_SET_LOCATION, agentsRef, askPromptRef, startsAsExe, windowsCommandLineLimit } from './terminal-launch-line'
 import { escapeForCwdQuote, quoteArgForShell } from '../shared/shell-quote'
+import { sessionNameRef } from './session-name-launch'
 import { findOnWindowsPath, findOnWindowsPathAsync, folderFileTest, pathWalkDeadline, windowsEnvValue, withPathWalkDeadline, type PathWalkInFlight } from './windows-programs'
 import { logInfo } from './debug-logger'
 import { launchLookupsArmed } from './launch-lookups-armed'
@@ -103,6 +104,18 @@ export interface BuildClaudeLaunchCommandOptions {
    * for an opening prompt.
    */
   askPrompt?: boolean
+  /**
+   * 2.1.3-beta.34 (lane NS): the tab's name rides the session's environment
+   * (SESSION_NAME_ENV, set to sessionNameEnvValue before the spawn) and the
+   * line carries `--name` and only a reference to it (sessionNameRef), after
+   * the app's own options and before the user's words. A boolean, as
+   * `askPrompt` is: the name never reaches this builder as text. On Windows
+   * the line starts with PS_LEGACY_ARGUMENT_PASSING, as with `agentsFromEnv`.
+   */
+  nameFromEnv?: boolean
+  /** Windows, with `nameFromEnv`: the length of SESSION_NAME_ENV's value,
+   *  counted where the agent templates' command line is measured. */
+  nameValueLength?: number
   /**
    * The session this line is for, named in the log line a skipped resume
    * list writes (CLAUDE_RESUME_LIST_SKIPPED_NO_NODE) when it is a plain id
@@ -1020,10 +1033,14 @@ export function buildClaudeLaunchCommand(opts: BuildClaudeLaunchCommandOptions):
   const agentsFromEnv = isWin32 && opts.agentsFromEnv === true
   if (agentsFromEnv && opts.agentsFlag) throw new Error('buildClaudeLaunchCommand: agentsFlag and agentsFromEnv are exclusive')
   const agentsFlag = agentsFromEnv ? ` --agents ${agentsRef()}` : opts.agentsFlag
-  const lead = agentsFromEnv ? `${PS_LEGACY_ARGUMENT_PASSING}; ` : ''
+  // 2.1.3-beta.34 (lane NS): the tab's name, by reference to the session's
+  // variable (session-name-launch.ts), after the app's own options.
+  const nameFlag = opts.nameFromEnv === true ? ` --name ${sessionNameRef(isWin32)}` : ''
+  const lead = agentsFromEnv || (isWin32 && nameFlag) ? `${PS_LEGACY_ARGUMENT_PASSING}; ` : ''
   // The app's own options, then the user's words: an option among them that
   // takes a value can never take one of the app's options as that value.
-  const extraFlags = `${opts.extraFlags}${claudeUserArgsOnLine(opts.userArgs, isWin32)}`
+  const userArgsOnLine = claudeUserArgsOnLine(opts.userArgs, isWin32)
+  const extraFlags = `${opts.extraFlags}${nameFlag}${userArgsOnLine}`
   // Every line below that starts Claude Code itself starts it in `cwd`: an
   // npm launcher there is refused, with the reason, when cmd.exe cannot start
   // in that folder. The picker line starts node, which can; the picker
@@ -1078,11 +1095,14 @@ export function buildClaudeLaunchCommand(opts: BuildClaudeLaunchCommandOptions):
   // reason, before anything starts. The opening question's reference
   // (askPromptRef) is not checked here either: its value is the user's own
   // question, in which cmd.exe may still expand a `%` (askPromptEnvValue
-  // says why it is left so). The picker's line starts node.exe by its full
-  // path, an `.exe` cmd.exe never reads, and is not checked here.
+  // says why it is left so). Nor is the tab name's reference (sessionNameRef):
+  // its value is written for cmd.exe to read as text (sessionNameEnvValue:
+  // in double quotes, no `"` or `%` in it, no backslash at its end). The
+  // picker's line starts node.exe by its full path, an `.exe` cmd.exe never
+  // reads, and is not checked here.
   // opts.agentsFlag is '' whenever the templates ride the environment.
   if (isWin32 && !startsPicker && !startsAsExe(claudeBin)) {
-    const refused = cmdReadLineRefusal(/\.(cmd|bat)$/i.test(claudeBin) ? claudeBin : null, `${opts.agentsFlag}${extraFlags}`)
+    const refused = cmdReadLineRefusal(/\.(cmd|bat)$/i.test(claudeBin) ? claudeBin : null, `${opts.agentsFlag}${opts.extraFlags}${userArgsOnLine}`)
     if (refused) throw new Error(refused)
   }
   // Every Windows line: `run` is the program and its arguments. With the
@@ -1105,7 +1125,8 @@ export function buildClaudeLaunchCommand(opts: BuildClaudeLaunchCommandOptions):
       const limit = windowsCommandLineLimit(program)
       // A line cmd.exe reads may name the launcher's folder once more.
       const again = limit === CMD_EXE_LINE_LIMIT ? claudeBin.length : 0
-      const length = measured.length - agentsRef().length + opts.agentsValueLength + AGENTS_LAUNCHER_ROOM + again
+      const named = nameFlag && opts.nameValueLength !== undefined ? opts.nameValueLength - sessionNameRef(true).length : 0
+      const length = measured.length - agentsRef().length + opts.agentsValueLength + named + AGENTS_LAUNCHER_ROOM + again
       if (length > limit) throw new Error(agentsTooLongRefusal(length, limit, program))
     }
     return `${lead}${PS_SET_LOCATION} -LiteralPath '${escapedCwd}'; ${pre}${run}; exit`

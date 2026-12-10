@@ -103,6 +103,11 @@ process.stdin.on('end', () => {
       // Logs v2 (Task 8): forward Claude Code's transcript_path so the watcher
       // fan-out can bind it (continuous, exact discovery source).
       transcriptPath: typeof data.transcript_path === 'string' ? data.transcript_path : undefined,
+      // 2.1.3-beta.34 (lane NS): the session's name (--name or /rename), so a
+      // /rename in the session renames the tab (sessionNamePickup.ts); its
+      // first 128 characters (at most 256 UTF-16 units), inside the
+      // watcher's bound on a status string, which drops a longer one whole.
+      sessionName: typeof data.session_name === 'string' && data.session_name ? Array.from(data.session_name).slice(0, 128).join('') : undefined,
       timestamp: Date.now()
     };
     // stdin rate_limits win; the gather's applyUsage below only fills gaps

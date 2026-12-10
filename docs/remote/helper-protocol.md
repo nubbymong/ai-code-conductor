@@ -1135,7 +1135,9 @@ CLAUDE_STATUS_KEEP and CLAUDE_HOOK_KEEP), `status` keeps `model.id`,
 `cache_creation_input_tokens` and `cache_read_input_tokens`,
 `cost.total_cost_usd`, `total_duration_ms`, `total_lines_added` and
 `total_lines_removed`, `version`, `session_id`, `cwd`, `transcript_path`,
-`workspace.current_dir` and `workspace.project_dir`, and `used_percentage`
+`workspace.current_dir` and `workspace.project_dir`, `session_name` (from
+2.1.3-beta.34: the session's name, whose first 128 characters reach the tab as
+`sessionName`, where a /rename there renames the tab), and `used_percentage`
 and `resets_at` of `rate_limits.five_hour` and `rate_limits.seven_day`.
 `event` keeps `hook_event_name`, `session_id`, `message`,
 `notification_type`, `tool_name`, `transcript_path`, `agent_id`,
@@ -1143,7 +1145,18 @@ and `resets_at` of `rate_limits.five_hour` and `rate_limits.seven_day`.
 is a string of at most 4,096 characters, a finite number or a boolean;
 anything else is dropped. A status is delivered under the tab's own id,
 never a session id from the payload. Its strings are then bounded at 256
-characters (statusline-watcher.ts STATUS_STRING_MAX).
+characters (statusline-watcher.ts STATUS_STRING_MAX). The kept `session_id`
+reaches the tab only as `conversationId`, and only in Claude Code's own UUID
+shape (providers/claude/remote-launch.ts claudeRemoteStatusLine); the tab's id
+stays the id the status is delivered under. It is the key by which the
+renderer's name pickup tells one conversation of the tab from the next (a
+/clear or a /resume there starts another; renderer/lib/sessionNamePickup.ts),
+held in that tab's own memory, at most 32 a run. So it is the one place in
+this protocol a remote CLI session id is a local map key (the usual SSH path's
+status line shims give the renderer the same display-only key, without the
+UUID check), as a display key only: never a
+route, and nothing reads it for transcript, resume, relocation, usage or
+canvas.
 
 **Named edits (closed list, from R7).** One row: `claude-folder-trust` sets
 `projects["<cwd>"].hasTrustDialogAccepted` to `true` in the CLI's config file

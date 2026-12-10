@@ -3,6 +3,8 @@ import { useSessionStore } from '../stores/sessionStore'
 import { statuslineRouter } from '../lib/sessionBroadcastRouter'
 import { statusContextReading } from '../components/terminal/contextPercent'
 import { autoCompactLevel, nextAutoCompactBounds } from '../components/terminal/autoCompactLevel'
+import { forgetSessionNamePickup, sessionNamePickup } from '../lib/sessionNamePickup'
+import { currentSpawnToken } from '../ptyTracker'
 
 /**
  * Subscribe to statusline API updates for a session.
@@ -105,7 +107,16 @@ export function useStatuslineSubscription(sessionId: string) {
       if (Object.keys(updates).length > 0) {
         updateSession(sessionId, updates)
       }
+      // 2.1.3-beta.34 (lane NS): a /rename in Claude Code renames the tab,
+      // through the store's one rename path (lib/sessionNamePickup.ts).
+      if (data.sessionName && prior) {
+        const taken = sessionNamePickup(prior, data, currentSpawnToken(sessionId))
+        if (taken !== null) useSessionStore.getState().nameSession(sessionId, taken)
+      }
     })
-    return unsub
+    return () => {
+      unsub()
+      forgetSessionNamePickup(sessionId)
+    }
   }, [sessionId])
 }

@@ -60,6 +60,7 @@ import { isOpaqueId } from '../../../shared/providers/ids'
 import { sanitizeClaudeManagedSettings } from './managed-launch'
 import { claudeImagePasteKey } from './clipboard-paste'
 import { remoteCliNotFoundWhere } from '../types'
+import { remoteSessionNameArgs } from '../../session-name-launch'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteAccountUsage, RemoteHelperCommands, RemoteHostField, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchMachine, RemoteLaunchOptions, RemoteStatusLine } from '../types'
 import type { UsageBucket } from '../../../shared/usage-types'
 
@@ -128,14 +129,17 @@ export function claudeRemoteResume(o: Pick<RemoteLaunchOptions, 'conversation' |
 }
 
 /** The CLI's arguments: the config's effort, model, permission mode and extra
- *  arguments, as the usual SSH launch line gives them, and on a reconnect
- *  the conversation it carries on (claudeRemoteResume). Values are arguments
- *  (no shell parses them on the way). */
-export function claudeRemoteArgs(o: RemoteLaunchOptions): string[] {
+ *  arguments, as the usual SSH launch line gives them, the tab's name
+ *  (2.1.3-beta.34, lane NS: remoteSessionNameArgs, in the form a Windows
+ *  machine's launch line takes when `windowsHost`), and on a reconnect the
+ *  conversation it carries on (claudeRemoteResume). Values are arguments (no
+ *  shell parses them on the way). */
+export function claudeRemoteArgs(o: RemoteLaunchOptions, windowsHost = false): string[] {
   const args: string[] = []
   if (o.effortLevel) args.push('--effort', o.effortLevel)
   if (o.model) args.push('--model', o.model)
   if (o.permissionMode && o.permissionMode !== 'default') args.push('--permission-mode', o.permissionMode)
+  args.push(...remoteSessionNameArgs(o.sessionName, windowsHost))
   args.push(...claudeRemoteResume(o))
   const extra = o.extraArgs?.trim()
   if (extra) args.push(...extra.split(/\s+/))
@@ -392,7 +396,10 @@ export function claudeRemoteMcp(helper: RemoteHelperCommands): Record<string, un
  * used, its size and percentage; the cost and duration totals and the lines
  * changed; the CLI's version; the remote CLI session id; the remote paths
  * (display text only); and, beside them, the five-hour and seven-day usage
- * figures and their resets. Everything else is dropped first.
+ * figures and their resets; and (2.1.3-beta.34, lane NS) the session's name,
+ * which a /rename there changes. Everything else is dropped first. The remote
+ * CLI session id reaches the tab only as the conversation's key
+ * (claudeRemoteStatusLine conversationId).
  */
 export const CLAUDE_STATUS_KEEP: readonly string[] = [
   'model.id', 'model.display_name',
@@ -403,6 +410,8 @@ export const CLAUDE_STATUS_KEEP: readonly string[] = [
   'version', 'session_id', 'cwd', 'transcript_path', 'workspace.current_dir', 'workspace.project_dir',
   'rate_limits.five_hour.used_percentage', 'rate_limits.five_hour.resets_at',
   'rate_limits.seven_day.used_percentage', 'rate_limits.seven_day.resets_at',
+  // 2.1.3-beta.34 (lane NS): the session's name, for a /rename the tab takes.
+  'session_name',
 ]
 
 /**
@@ -421,6 +430,14 @@ export const CLAUDE_HOOK_KEEP: readonly string[] = [
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined)
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
+/** A name as display text: a string's first 128 characters (code points),
+ *  so at most 256 UTF-16 units, inside the watcher's bound on a status
+ *  string (statusline-watcher.ts STATUS_STRING_MAX), which drops a longer
+ *  value whole. */
+const nameText = (v: unknown): string | undefined => {
+  const s = str(v)
+  return s === undefined ? undefined : Array.from(s).slice(0, 128).join('')
+}
 /** A reset time as the status line shims give it: epoch seconds made ISO, a string as it is. */
 const resetsAt = (v: unknown): string => (typeof v === 'number' && Number.isFinite(v) ? new Date(v * 1000).toISOString() : typeof v === 'string' ? v : '')
 
@@ -428,7 +445,8 @@ const resetsAt = (v: unknown): string => (typeof v === 'number' && Number.isFini
  * The tab's status line from one status, already cut to CLAUDE_STATUS_KEEP:
  * the fields the usual SSH status line shim builds (providers/claude/
  * ssh-shim.ts), with the model's id beside its name as the local bridge
- * gives it. No transcript path, no account label, no usage buckets and no
+ * gives it, and (2.1.3-beta.34, lane NS) the session's name and the
+ * conversation's id. No transcript path, no account label, no usage buckets and no
  * extra usage: a remote path is display text, never the transcript binder's;
  * the label comes from the account field read at the tab's start
  * (CLAUDE_ACCOUNT_FIELD), and the per-model weekly buckets and extra usage
@@ -455,6 +473,17 @@ export function claudeRemoteStatusLine(payload: Readonly<Record<string, unknown>
     totalDurationMs: num(cost.total_duration_ms),
     linesAdded: num(cost.total_lines_added),
     linesRemoved: num(cost.total_lines_removed),
+    // 2.1.3-beta.34 (lane NS): the session's name as Claude Code reports it
+    // (display text; the renderer cleans and cuts it before a tab takes it),
+    // its first 128 characters, inside the watcher's bound on a status string.
+    sessionName: nameText(payload.session_name),
+    // 2.1.3-beta.34 (lane NS, review finding 1): the conversation the status
+    // is from (`session_id`, Claude Code's own id shape only), which a
+    // /clear or a /resume there changes. The status carries no transcript
+    // path from the host (above), so it is how the renderer's name pickup
+    // tells one conversation from the next (sessionNamePickup.ts): only a
+    // key there, never a route (the tab's own id stays sessionId).
+    conversationId: typeof payload.session_id === 'string' && CLAUDE_CONVERSATION_ID_RE.test(payload.session_id) ? payload.session_id : undefined,
   }
   const five = num(obj(rl.five_hour).used_percentage)
   if (five !== undefined) {
@@ -512,7 +541,7 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
   reviewsOnMachine: true,
   launch: (o: RemoteLaunchOptions, m: RemoteLaunchMachine, helper: RemoteHelperCommands, reads: readonly RemoteHostFile[]): RemoteLaunch => (o.signIn ? claudeSignInLaunch(o, m) : {
     program: claudeRemoteProgram(m),
-    args: [...sessionFileArgs(helper, o.tools), ...claudeRemoteArgs(o)],
+    args: [...sessionFileArgs(helper, o.tools), ...claudeRemoteArgs(o, m.flavour === 'windows')],
     env: claudeRemoteEnv(o),
     files: [
       { name: REMOTE_SETTINGS_FILE, content: `${JSON.stringify(claudeRemoteSettings(helper, reads, !!o.configDir), null, 2)}\n` },

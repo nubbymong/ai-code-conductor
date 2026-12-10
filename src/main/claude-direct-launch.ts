@@ -37,6 +37,7 @@
 import { CLAUDE_BIN_ENV, CLAUDE_RESUME_LIST_SKIPPED_NO_NODE, FULLY_QUALIFIED_FOLDER_PATTERN, AGENTS_LAUNCHER_ROOM, agentsTooLongRefusal, buildClaudeLaunchCommand, pickerNodeFor, powerShellWords } from './spawn-claude-command'
 import { UUID_RE } from './logging/transcript-discovery'
 import { AGENTS_ENV, startsAsExe } from './terminal-launch-line'
+import { SESSION_NAME_ENV } from './session-name-launch'
 import { logInfo } from './debug-logger'
 import { profileForLaunch, withProfileDifference, type ProfileForLaunch, type ProfileReading } from './login-env'
 
@@ -143,6 +144,11 @@ export interface ClaudeDirectLaunchOptions {
   userArgs?: string
   /** The templates, as the one object keyed by name --agents takes, or null. */
   agents: Record<string, unknown> | null
+  /** 2.1.3-beta.34 (lane NS): the tab's name (session-name-launch.ts
+   *  launchSessionName), as `--name` and its own argument after the app's
+   *  options, exactly as it is (windowsArgument writes it for Windows' one
+   *  command line; no shell reads it); absent or empty: no name. */
+  name?: string | null
   useResumePicker: boolean
   pickerScript: string | null
   /** An exact resume (checked again here). */
@@ -187,7 +193,8 @@ export interface ClaudeDirectLaunch {
  */
 export function buildClaudeDirectLaunch(o: ClaudeDirectLaunchOptions): ClaudeDirectLaunch {
   const agentArgs = o.agents ? ['--agents', JSON.stringify(o.agents)] : []
-  const rest = [...agentArgs, ...optionArguments(o.extraFlags), ...(o.userArgs ?? '').split(' ').filter((w) => w !== '')]
+  const nameArgs = typeof o.name === 'string' && o.name !== '' ? ['--name', o.name] : []
+  const rest = [...agentArgs, ...optionArguments(o.extraFlags), ...nameArgs, ...(o.userArgs ?? '').split(' ').filter((w) => w !== '')]
   let file = o.claudeBin
   let args: string[]
   let env: Record<string, string> = {}
@@ -321,6 +328,10 @@ export function claudeShellLine(i: {
     pickerScript: i.pickerScript,
     resumeUuid: i.resumeUuid,
     askPrompt: i.env.CCC_ASK_PROMPT !== undefined,
+    // 2.1.3-beta.34 (lane NS): the tab's name, read off the same environment,
+    // so the line names the variable exactly when the spawn set it.
+    nameFromEnv: i.env[SESSION_NAME_ENV] !== undefined,
+    nameValueLength: i.env[SESSION_NAME_ENV]?.length,
     // Named in the one log line a skipped resume list writes.
     sessionId: i.sessionId,
   })
