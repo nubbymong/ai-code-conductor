@@ -70,7 +70,8 @@ export interface Run {
 /** A spawn accepted with no process yet: a profile refresh wait, the project
  *  gate, or a launch pty:spawn is still preparing (today's refreshWaitSpawns
  *  entry). A close or a sweep cancels it; a newer spawn of the id supersedes
- *  it and inherits its parked session end. */
+ *  it and inherits its parked session end. It holds no writes: a write to a
+ *  tab with no process is dropped (pty-manager.ts writePty, plan 1.5 H6). */
 export interface PendingStart {
   readonly cancel: () => void
   /** The session end of the process this spawn replaced, whose exit arrived
@@ -87,9 +88,6 @@ export interface PendingStart {
    *  on a failed installer launch). Not on the supersede path, which clears
    *  the start before killPty runs, or with the window destroyed. */
   readonly window: BrowserWindow
-  /** A preparation's writes are buffered like any spawn's that has not
-   *  started; only a refresh wait or a project-gate wait drops them. */
-  readonly keepWrites?: boolean
   /** The agent the start will run (null: a plain shell), so turning a
    *  provider off sees a start that has not landed yet. */
   readonly agent?: ProviderId | null

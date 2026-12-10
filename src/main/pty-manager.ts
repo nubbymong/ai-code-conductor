@@ -172,7 +172,7 @@ export const CONTAINER_ENTRY_ERROR_RE = /Error response from daemon|No such cont
  */
 export const CONTAINER_ENGINE_NOT_FOUND_RE = /(?:^|[\r\n])[^\r\n]{0,40}(?:docker|podman): (?:command )?not found\s*(?:\r|$)|(?:^|[\r\n])[^\r\n]{0,40}command not found: (?:docker|podman)\s*(?:\r|$)/im
 
-// Buffer writes for PTYs that haven't spawned yet (e.g., partner terminal initially hidden)
+// Writes held behind a launch line (launchPendingSessions), replayed in order once it is written
 const pendingWrites = new Map<string, string[]>()
 
 /**
@@ -2527,7 +2527,6 @@ export function beginSpawnPreparation(win: BrowserWindow, sessionId: string, age
     },
     abandonedTeardown: inheritedTeardown,
     window: win,
-    keepWrites: true,
     agent,
   }
   setPendingStart(sessionId, entry)
@@ -6976,19 +6975,23 @@ export function writePty(sessionId: string, data: string): void {
   // write and before any check below may drop it, so the echo of this input
   // can never bring the line. It does nothing for any other session.
   sshFlows.get(sessionId)?.noteUserInput(data)
+  // rc.15 review R3, plan S2.4 H6: a tab with no process is given nothing. A
+  // spawn still waiting (a profile refresh, the project check, a preparation)
+  // has no shell the line was typed for, and a replay into the next one would
+  // be a command the user never saw run; every spawn opens with its own kill,
+  // so a write held for a later process was never replayed either
+  // (tests/unit/sessions/run-input.test.ts, H6). Dropped and logged by its
+  // size, never its text, BEFORE the duplicate-submit suppressor, so a
+  // dropped line does not arm it against the user's own resend.
+  const session = currentRun(sessionId)
+  if (!session && sessionId !== '__cli_setup__') {
+    logInfo(`[pty] Dropped write for ${sessionId} (${Buffer.byteLength(data)} bytes): ${pendingStart(sessionId) ? 'its spawn has not started' : 'it has no process'}`)
+    return
+  }
   // Dedupe guard: suppress identical repeats of submitted payloads within a short window.
   // This protects against double-sends from double-clicks, React effect races, event
   // listeners firing twice, etc. Only applies to "submitted" writes (ending in \r or \n)
   // so keystrokes and escape sequences are never blocked.
-  // rc.15 review R3: nothing is queued across a refresh wait -- the shell the
-  // line was typed for has not started, and a replay into it would be a command
-  // the user never saw run. Judged BEFORE the duplicate-submit suppressor, so a
-  // dropped line does not arm it against the user's own resend.
-  const parkedWait = pendingStart(sessionId)
-  if (parkedWait && !parkedWait.keepWrites) {
-    logInfo(`[pty] Dropped write for ${sessionId} (${data.length} bytes): the spawn is waiting for a profile refresh`)
-    return
-  }
   if (isSubmittedPayload(data)) {
     const recent = recentWrites.get(sessionId)
     const now = Date.now()
@@ -7003,29 +7006,22 @@ export function writePty(sessionId: string, data: string): void {
   }
 
   try {
-    const session = currentRun(sessionId)
-    // The PTY can exist while still being the bare shell (see
-    // launchPendingSessions): writing now hands the text to THAT shell.
-    if (session && !launchPendingSessions.has(sessionId)) {
+    if (!session) {
+      writeCliSetupPty(data)
+    } else if (!launchPendingSessions.has(sessionId)) {
       if (data.length > WRITE_CHUNK_SIZE) {
         writeChunked(session, data)
       } else {
         session.ptyProcess.write(data)
       }
-    } else if (sessionId === '__cli_setup__') {
-      writeCliSetupPty(data)
     } else {
-      // Buffer: either there is no PTY yet (partner terminal command clicked
-      // before it was ready) or there is one but it is still the bare shell
-      // waiting for its launch line. The two are different states and the log
-      // says which, because "not yet spawned" against a live PTY reads as a bug.
-      const held = launchPendingSessions.has(sessionId)
+      // The PTY exists but is still the bare shell waiting for its launch
+      // line (launchPendingSessions): writing now would hand the text to THAT
+      // shell, so it is held and replayed once the line is written.
       const pending = pendingWrites.get(sessionId) || []
       pending.push(data)
       pendingWrites.set(sessionId, pending)
-      logInfo(
-        `[pty] Buffered write for ${sessionId} (${held ? 'launch line still pending' : 'PTY not yet spawned'}, ${pending.length} pending)`,
-      )
+      logInfo(`[pty] Buffered write for ${sessionId} (launch line still pending, ${pending.length} pending)`)
     }
   } catch (err: unknown) {
     const code = (err as NodeJS.ErrnoException)?.code

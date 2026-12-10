@@ -362,3 +362,39 @@ describe('H6: a write made when the tab has no process is never given to the pro
     expect(next.written.includes('between\r')).toBe(false)
   })
 })
+
+// Plan 1.5 H6, the fix the verdict above asks for: a write that would never be given is not kept. It is dropped at
+// once, and one plain line names the tab and the byte count, never the text.
+describe('H6: such a write is dropped at once and logged by its size, never held', () => {
+  const dropLine = (): string | undefined => h.logs.find((l) => l.includes(`Dropped write for ${id} `))
+  const expectDropped = (why: string): void => {
+    expect(held(id).writes, 'nothing is held for the tab').toBe(false)
+    expect(dropLine(), 'one line says it was dropped').toBe(`[pty] Dropped write for ${id} (8 bytes): ${why}`)
+    expect(h.logs.filter((l) => l.includes(`Dropped write for ${id} `)), 'one line a write').toHaveLength(1)
+    expect(h.logs.some((l) => l.includes('zebra')), 'the text is never logged').toBe(false)
+  }
+
+  it('before the tab\'s first spawn', () => {
+    writePty(id, 'zebra\u00e9\r')
+    expectDropped('it has no process')
+  })
+
+  it('while its spawn is being prepared', () => {
+    beginSpawnPreparation(win, id, null)
+    writePty(id, 'zebra\u00e9\r')
+    expectDropped('its spawn has not started')
+  })
+
+  it('after its process ended, the tab left open', () => {
+    startTerminal().exit(0)
+    writePty(id, 'zebra\u00e9\r')
+    expectDropped('it has no process')
+  })
+
+  it('after a Restart\'s kill, before its next spawn', () => {
+    startTerminal()
+    killPty(id, { reason: 'restart' })
+    writePty(id, 'zebra\u00e9\r')
+    expectDropped('it has no process')
+  })
+})
