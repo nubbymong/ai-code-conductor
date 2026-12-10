@@ -2,8 +2,10 @@
  * beta.33 S2.1.1 (planning #307 phase 3, part 1): the teardown ledger.
  *
  * What pty-manager.ts holds for a session, read as real state, after each way
- * the session ends. The 40 facts are its 38 module-level stores and the
- * session registry's live mark and meta entry (launch-bindings.ts
+ * the session ends. The 40 facts are its module-level stores (35 since
+ * beta.34 S2.2), the tab record's four in the session directory (the run, the
+ * pending start, the Restart mark and the live mark, under the names they had
+ * as stores) and the session registry's meta entry (launch-bindings.ts
  * sessionStoresForTest; a store of the second provider's is named there with
  * that provider's word dropped). Each fact has a lifetime class, and the
  * points an ending fires say which classes it releases: a fact whose class
@@ -16,7 +18,7 @@
  * answers are checked against an independent signal: isSessionWritable,
  * isSessionLiveOrStarting and getActivePtySessionIds against the PTY map,
  * isPtySessionLive against the calls that set the live mark and against the
- * reader (a self-check until S2.2 re-points the reader at the directory), and
+ * reader (which reads the directory's record since S2.2), and
  * the PTY integrity count's reset or end.
  *
  * Tab kinds (11): this computer through node-pty (terminal, Claude Code, the
@@ -384,9 +386,8 @@ function snap(id: string, keys: Keys): Snap {
   expect(isSessionLiveOrStarting(id), 'isSessionLiveOrStarting').toBe(s.ptySessions === true || s.refreshWaitSpawns === true)
   expect(getActivePtySessionIds().includes(id), 'getActivePtySessionIds').toBe(s.ptySessions)
   // isPtySessionLive is held against two signals: the calls that set the mark (markPtySessionAlive and markPtySessionGone,
-  // recorded in h.marks), and the reader's own answer. Today the reader answers that fact by calling isPtySessionLive, so the
-  // comparison with the reader is a self-check. It becomes the cross-check once S2.2 re-points the reader at the directory (record.live):
-  // a public answer left reading a set nobody writes any more then differs from the directory, and this fails.
+  // recorded in h.marks), and the reader's own answer. Since S2.2 the reader reads the directory (record.live), not isPtySessionLive,
+  // so this is the cross-check: a public answer left reading a set nobody writes any more differs from the directory, and fails.
   const live = isPtySessionLive(id)
   expect(live, 'isPtySessionLive against the reader').toBe(s.livePtySessions)
   expect(h.marks.get(id) === true, 'isPtySessionLive against the calls that set the live mark').toBe(live)
@@ -1026,7 +1027,9 @@ function moduleStores(text: string): string[] {
 
 describe('the ratchet: pty-manager.ts\'s module-level maps and sets may only fall', () => {
   // 38 on the base (4862cdfa9), as the plan counted before S1: S1 moved no store.
-  const RATCHET = 38
+  // 35 since beta.34 S2.2: ptySessions, refreshWaitSpawns and restartKills are the
+  // session directory's record (src/main/sessions/session-directory.ts).
+  const RATCHET = 35
   const source = fs.readFileSync(path.join(process.cwd(), 'src', 'main', 'pty-manager.ts'), 'utf8')
   const stores = moduleStores(source)
 
@@ -1048,7 +1051,7 @@ describe('the ratchet: pty-manager.ts\'s module-level maps and sets may only fal
 
   it(`at most ${RATCHET}, and every one is a fact of the ledger (a store moved out lowers the number here, in the same change)`, () => {
     expect(stores.length).toBeLessThanOrEqual(RATCHET)
-    const read = new Set(Object.values(SESSION_STORE_NAMES).filter((n) => !n.startsWith('session-registry ')))
+    const read = new Set(Object.values(SESSION_STORE_NAMES).filter((n) => !n.startsWith('session-registry ') && !n.startsWith('session-directory ')))
     expect([...stores].sort()).toEqual([...read].sort())
   })
 })
