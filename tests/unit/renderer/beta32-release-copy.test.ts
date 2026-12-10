@@ -376,7 +376,9 @@ describe('pass 2: the Services overlay v3', () => {
     expect(g).toContain('### The Services overlay')
     expect(g).toContain('The overlay opens in the view you chose last.')
     expect(g).toContain('**A card\'s menu** has **Open machine**, which shows that machine on the Machines page')
-    expect(g).toContain('A failed helper on this computer has **Start**, and the pill reads **Down** in red; a machine that needs you has **Reconnect**, and the pill then turns amber, with no word; point at it for which card.')
+    // 2.1.3-beta.33 (lane V3, the surface sweep's review): the Services dot's hover names no machine.
+    expect(g).toContain('A failed helper on this computer has **Start**, and Services in the title bar reads **Down** in red; a machine that needs you has **Reconnect**, and the Services dot then turns amber, with no word.')
+    expect(g).not.toContain('point at it for which card')
     expect(g).not.toContain('with its one action')
     const r = read('README.md')
     expect(r).toContain('and a card for the session helper on every machine, with its sessions, CPU and memory as that helper reports them. Its dot turns amber while the helper on a machine you added needs you.')

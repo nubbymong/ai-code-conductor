@@ -207,6 +207,17 @@ describe('the cards, the README and the strays', () => {
     expect(r).toContain('<!-- Screenshot owed (2.1.3-beta.33 surface sweep): shot-sidebar.png shows the beta.32 sidebar.')
   })
 
+  it('the user guide says the Services dot, the v2 Accounts card and the carry question\'s answers', () => {
+    const g = read('docs/USER_GUIDE.md')
+    expect(g).toContain('and Services in the title bar reads **Down** in red; a machine that needs you has **Reconnect**, and the Services dot then turns amber, with no word.')
+    expect(g).not.toContain('point at it for which card')
+    expect(g).toContain('shows every account as a card: one pie of its week with the share used beside it (a red **5h** mark only while the 5-hour window is used up and the week is not)')
+    expect(g).not.toContain('usage mark')
+    expect(g).toContain('asks first: **Carry conversation** (Claude Code then asks whether to copy it to the other account')
+    expect(g).toContain('or **New conversation**. **Cancel** changes nothing.')
+    expect(g).not.toContain('**Carry this conversation**')
+  })
+
   it('the Ask Conductor card is not called a pill, in the showcase or in the bottom bar\'s comment', () => {
     expect(read('src/renderer/onboarding/showcase-pages.ts')).toContain("em: 'Ask Conductor', post: ' card at the foot of the sidebar.'")
     expect(read('src/renderer/components/BottomBar.tsx')).not.toContain('docked pill')
