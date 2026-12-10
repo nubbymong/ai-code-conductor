@@ -1574,26 +1574,34 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
               onLaunchAll={() => launchSection(section.id)}
               onDelete={() => removeSection(section.id)}
             />
+            {/* A section's group headings nest one step under it; its rows do
+                not. Every row in Saved keeps the list's one left edge, whatever
+                heading it is under, as every card in Running does (the owner's
+                report on 2.1.3-beta.33: the left panels' alignment is off; a
+                section's loose row sat at 16px, a group's at 20px, a loose row
+                at 8px, a section's group's at 28px). */}
             {!section.collapsed && (
-              <div className="ml-2 space-y-0.5">
+              <div className="space-y-0.5" data-testid="saved-section-body">
                 {sectionGroups.map(({ group, configs: groupConfigs }) => (
                   <div key={group.id} className="mb-1">
-                    <GroupHeader
-                      group={group}
-                      isRenaming={renamingGroupId === group.id}
-                      renameValue={renameValue}
-                      renameRef={renameInputRef}
-                      onRenameChange={setRenameValue}
-                      onRenameFinish={handleFinishRename}
-                      onRenameCancel={() => { setRenamingGroupId(null); setRenameValue('') }}
-                      onToggleCollapse={() => toggleGroupCollapsed(group.id)}
-                      onStartRename={() => handleStartRename(group.id, group.name)}
-                      onLaunchAll={() => launchGroup(group.id)}
-                      onDelete={() => removeGroup(group.id)}
-                      onContextMenu={(e) => handleGroupContextMenu(e, group.id)}
-                    />
+                    <div className="ml-2">
+                      <GroupHeader
+                        group={group}
+                        isRenaming={renamingGroupId === group.id}
+                        renameValue={renameValue}
+                        renameRef={renameInputRef}
+                        onRenameChange={setRenameValue}
+                        onRenameFinish={handleFinishRename}
+                        onRenameCancel={() => { setRenamingGroupId(null); setRenameValue('') }}
+                        onToggleCollapse={() => toggleGroupCollapsed(group.id)}
+                        onStartRename={() => handleStartRename(group.id, group.name)}
+                        onLaunchAll={() => launchGroup(group.id)}
+                        onDelete={() => removeGroup(group.id)}
+                        onContextMenu={(e) => handleGroupContextMenu(e, group.id)}
+                      />
+                    </div>
                     {!group.collapsed && (
-                      <div className="ml-3 space-y-0.5">
+                      <div className="space-y-0.5">
                         {groupConfigs.map(renderConfigRow)}
                       </div>
                     )}
@@ -1623,7 +1631,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
               onContextMenu={(e) => handleGroupContextMenu(e, group.id)}
             />
             {!group.collapsed && (
-              <div className="ml-3 space-y-0.5">
+              <div className="space-y-0.5">
                 {groupConfigs.map(renderConfigRow)}
               </div>
             )}

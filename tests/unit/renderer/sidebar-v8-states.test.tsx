@@ -13,8 +13,8 @@
 // The VM review of the installed 2.1.3-beta.33 candidate: Running nests a
 // section's headings as Saved does (its finding 6), and Saved and Running
 // change by a fade (its finding 8). The owner's report on the released
-// 2.1.3-beta.33: every card in Running keeps the list's one left edge, and a
-// card's states never move its box.
+// 2.1.3-beta.33: every card in Running and every row in Saved keeps the
+// list's one left edge, and a card's states never move its box.
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
@@ -539,8 +539,30 @@ describe('Running nests a section\'s headings one step, as Saved does (VM review
     tab('saved')
     expect(steps('section-header-name')).toBe(0)
     expect(steps('group-header-name')).toBe(1)
+    // Its section's rows are under it, in its body; the body itself is not
+    // stepped in, so a row keeps the list's edge (the owner's report, below).
+    const body = m.container.querySelector('[data-testid="saved-section-body"]') as HTMLElement
+    expect(body.querySelector('[data-config-id="c2"]')).not.toBeNull()
+    expect(body.classList.contains('ml-2')).toBe(false)
   })
 })
+
+/** A Tailwind class that moves a box sideways: a margin or a padding on the
+ *  left, the right, both, or all sides (ml-2, mx-1, -ms-2, p-1, px-2, ps-3...);
+ *  mb-1, pt-2, space-y-0.5 move nothing sideways. */
+const SIDEWAYS = /^-?[mp][lrxse]?-/
+/** Every class or inline style between a row or card and its list (the
+ *  element with this test id) that moves it sideways. The list's own padding
+ *  is every row's, so it is not counted. */
+const insetsOf = (el: HTMLElement, listTestId: string): string[] => {
+  const list = el.closest(`[data-testid="${listTestId}"]`) as HTMLElement
+  const got: string[] = []
+  for (let e = el.parentElement; e && e !== list; e = e.parentElement) {
+    for (const c of e.classList) if (SIDEWAYS.test(c)) got.push(c)
+    for (const p of ['margin', 'marginLeft', 'marginRight', 'marginInlineStart', 'paddingLeft', 'paddingInlineStart', 'transform', 'left'] as const) if (e.style[p]) got.push(`style.${p}`)
+  }
+  return got
+}
 
 // The owner's report on the released 2.1.3-beta.33, with a shot: "the
 // alignment of the left panels is now off". In Running, the cards of a
@@ -579,21 +601,7 @@ describe('every card in Running keeps the list\'s one left edge (owner report on
   beforeEach(() => { m = mount(); settings.sessionsPanelDefaultTab = 'running'; useTabLinkStore.setState({ links: {} }); seedOwnerLayout() })
   afterEach(() => { m.done(); settings.sessionsPanelDefaultTab = 'saved'; delete settings.sidebarCompact })
 
-  /** A Tailwind class that moves a box sideways: a margin or a padding on
-   *  the left, the right, both, or all sides (ml-2, mx-1, -ms-2, p-1, px-2,
-   *  ps-3...); mb-1, pt-2, space-y-0.5 move nothing sideways. */
-  const SIDEWAYS = /^-?[mp][lrxse]?-/
-  /** Every class or inline style between a card and its list that moves it
-   *  sideways. The list's own padding is every card's, so it is not counted. */
-  const insets = (card: HTMLElement): string[] => {
-    const list = card.closest('[data-testid="running-list"]') as HTMLElement
-    const got: string[] = []
-    for (let e = card.parentElement; e && e !== list; e = e.parentElement) {
-      for (const c of e.classList) if (SIDEWAYS.test(c)) got.push(c)
-      for (const p of ['margin', 'marginLeft', 'marginRight', 'marginInlineStart', 'paddingLeft', 'paddingInlineStart', 'transform', 'left'] as const) if (e.style[p]) got.push(`style.${p}`)
-    }
-    return got
-  }
+  const insets = (card: HTMLElement): string[] => insetsOf(card, 'running-list')
   const cards = () => [...m.container.querySelectorAll('[data-testid="running-list"] .session-card')] as HTMLElement[]
   const insetOf = () => Object.fromEntries(cards().map((c) => [c.getAttribute('data-session-id'), insets(c)]))
 
@@ -636,11 +644,80 @@ describe('every card in Running keeps the list\'s one left edge (owner report on
   })
 })
 
-// The same report, the stylesheet's half: every rule for a card in one of its
-// states (lit, under the pointer, picked, the keys' ring, needs you, an
-// alert, asleep, re-attaching, dimmed by the search) sets colour, its line
-// and its surface, and nothing that moves or sizes the card or its content's
-// start: no margin, padding, border width, width, position or transform.
+// The same report, Saved's half (the owner's rule: a bug that was already
+// there is fixed). Saved had a step of its own: a section's loose row sat at
+// 16px (ml-2), a group outside any section's rows at 20px (ml-3), a row of a
+// group inside a section at 28px, a loose row at 8px (the list's own padding),
+// so the rows' left edges stepped in and out down the list as Running's cards
+// did. Now only the headings nest (a section's groups, one step); every row,
+// under any heading, keeps the list's one left edge.
+describe('every row in Saved keeps the list\'s one left edge (owner report on 2.1.3-beta.33)', () => {
+  let m: ReturnType<typeof mount>
+  /** A section of one loose row, a section with a group (one row) and a loose
+   *  row, two groups outside any section, and the loose rows under their
+   *  Ungrouped heading. */
+  const seedLayout = () => {
+    useConfigStore.setState({
+      sections: [{ id: 'sec-a', name: 'Conductor Dev' }, { id: 'sec-b', name: 'Platform' }],
+      groups: [{ id: 'g-core', name: 'Core', sectionId: 'sec-b' }, { id: 'g-web', name: 'Website' }, { id: 'g-dsl', name: 'Rune DSL' }],
+      configs: [
+        cfg('c1', { sectionId: 'sec-a' }), cfg('c2', { groupId: 'g-core' }), cfg('c3', { sectionId: 'sec-b' }),
+        cfg('c4', { groupId: 'g-web' }), cfg('c5', { groupId: 'g-dsl', sessionType: 'ssh', sshConfig: { host: 'remote-host.example', username: 'dev', port: 22 } }), cfg('c6'),
+      ],
+    } as any)
+    useSessionStore.setState({ sessions: [], activeSessionId: null })
+  }
+  const render = () => act(() => m.root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
+  beforeEach(() => { m = mount(); settings.sessionsPanelDefaultTab = 'saved'; seedLayout() })
+  afterEach(() => { m.done(); delete settings.sidebarCompact })
+
+  const rows = () => [...m.container.querySelectorAll('[data-testid="saved-list"] [data-testid="config-row"]')] as HTMLElement[]
+  const insetOf = () => Object.fromEntries(rows().map((r) => [r.getAttribute('data-config-id'), insetsOf(r, 'saved-list')]))
+  const NONE = { c1: [], c2: [], c3: [], c4: [], c5: [], c6: [] }
+
+  it('a loose row of a section, a row of its group, a group outside any section and the Ungrouped tail: no row is stepped in, in any of the four places', () => {
+    render()
+    expect(rows().map((r) => r.getAttribute('data-config-id'))).toEqual(['c1', 'c2', 'c3', 'c4', 'c5', 'c6'])
+    expect(insetOf()).toEqual(NONE)
+    // The headings still nest as before: a section's group one step, the
+    // section, a group outside it and the Ungrouped heading at the top.
+    const nested = (head: Element) => { let n = 0; for (let e = head.parentElement; e && e.getAttribute('data-testid') !== 'saved-list'; e = e.parentElement) if (e.classList.contains('ml-2')) n++; return n }
+    const heads = [...m.container.querySelectorAll('[data-testid="saved-list"] .grp-head')].map((h) => [h.querySelector('.grp-name')!.textContent, nested(h)])
+    expect(heads).toEqual([['Conductor Dev', 0], ['Platform', 0], ['Core', 1], ['Website', 0], ['Rune DSL', 0], ['Ungrouped', 0]])
+  })
+
+  it('every row wears the same classes, wherever it is: a row\'s place is in no class of its own', () => {
+    render()
+    const classOf = (id: string) => m.container.querySelector(`[data-testid="saved-list"] [data-config-id="${id}"]`)!.className
+    for (const id of ['c2', 'c3', 'c4', 'c5', 'c6']) expect(classOf(id), id).toBe(classOf('c1'))
+  })
+
+  it('the compact view draws the same list: no row is stepped in', () => {
+    settings.sidebarCompact = true
+    render()
+    expect(m.container.querySelector('[data-testid="sidebar"]')!.getAttribute('data-density')).toBe('compact')
+    expect(insetOf()).toEqual(NONE)
+  })
+
+  it('the check finds a step (its own mutant): the section\'s body, or a group\'s rows, stepped in again', () => {
+    render()
+    const bodies = [...m.container.querySelectorAll('[data-testid="saved-section-body"]')]
+    expect(bodies).toHaveLength(2)
+    for (const b of bodies) b.classList.add('ml-2')
+    expect(insetOf()).toMatchObject({ c1: ['ml-2'], c2: ['ml-2'], c3: ['ml-2'], c4: [], c6: [] })
+    for (const b of bodies) b.classList.remove('ml-2')
+    rows().find((r) => r.getAttribute('data-config-id') === 'c4')!.parentElement!.classList.add('ml-3')
+    expect(insetOf()).toMatchObject({ c4: ['ml-3'], c5: [] })
+  })
+})
+
+// The same report, the stylesheet's half: every rule for a card (or a Saved
+// row) in one of its states (lit, under the pointer, picked, the keys' ring,
+// needs you, an alert, asleep, re-attaching, dimmed by the search, found)
+// sets colour, its line and its surface, and nothing that moves or sizes the
+// card or its content's start: no margin, padding, border width, width,
+// position or transform; and no state rule sets any of those on the card's
+// rows or its top line (the content's start) either.
 describe('a card\'s states never move its box (owner report on 2.1.3-beta.33)', () => {
   /** The selectors of a sheet, each with its declared property names; the
    *  comments out, an at-rule's own line skipped, commas inside :is() and
@@ -673,11 +750,19 @@ describe('a card\'s states never move its box (owner report on 2.1.3-beta.33)', 
     }
     return selector.slice(cut)
   }
-  const STATE = /\[aria-current|:hover|:focus|:active|\[data-(picked|attention|alert|asleep|state|link|dim|renaming)|\.card-focus/
+  const STATE = /\[aria-current|:hover|:focus|:active|\[data-(picked|attention|alert|asleep|state|link|dim|renaming|found|starting)|\.card-focus/
   const MOVES = /^(margin|padding|border$|border-(left|right|top|bottom)$|border(-(left|right|top|bottom|inline|block))?-width|border-(inline|block)(-start|-end)?$|width|min-width|max-width|height|min-height|max-height|inset|left|right|top|bottom|position|transform|translate|scale|rotate|zoom|display|float|box-sizing)/
-  /** Each rule that styles a card in a state and sets something that moves it. */
+  /** Each rule that styles a card, or a Saved row, in a state and sets
+   *  something that moves it. */
   const moving = (css: string) => rules(css)
-    .filter(({ selector }) => { const s = subject(selector); return (/\.session-card\b/.test(s) && STATE.test(s)) || /^\.card-focus/.test(s) })
+    .filter(({ selector }) => { const s = subject(selector); return (/\.(session-card|q2-row)\b/.test(s) && STATE.test(s)) || /^\.card-focus/.test(s) })
+    .flatMap(({ selector, props }) => props.filter((p) => MOVES.test(p)).map((p) => `${selector} { ${p} }`))
+  /** Each rule that styles the content of a card (its rows or its top line,
+   *  where the content starts) with a state anywhere in its selector, and sets
+   *  something that moves it: `.session-card[aria-current="true"] .cd-rows
+   *  { padding-left: 4px }` moves the content start though the card stays. */
+  const movingInside = (css: string) => rules(css)
+    .filter(({ selector }) => /^\.(cd-rows|cd-top)\b/.test(subject(selector)) && STATE.test(selector))
     .flatMap(({ selector, props }) => props.filter((p) => MOVES.test(p)).map((p) => `${selector} { ${p} }`))
 
   it('the check finds a state rule that moves the card (its own mutant): a margin on the lit card, a padding under the pointer, a transform on the ring', () => {
@@ -688,15 +773,39 @@ describe('a card\'s states never move its box (owner report on 2.1.3-beta.33)', 
     // A rule for something inside the card, or one for every card, is not a
     // state's rule; colours are not moves.
     expect(moving('.session-card[aria-current="true"] .cd-name { font-weight: 700; } .side .session-card { padding: 4px; } .session-card[aria-current="true"] { border-color: red; box-shadow: none; }')).toEqual([])
+    // A Saved row in a state is a card too: the pointer's, the keys', the found one's.
+    expect(moving('.q2-row:is(:hover, :focus-visible) { margin-left: 4px; background: red; }')).toEqual(['.q2-row:is(:hover, :focus-visible) { margin-left }'])
+    expect(moving('.q2-row[data-found] { width: 90%; }')).toEqual(['.q2-row[data-found] { width }'])
+    expect(moving('.q2-row { margin-bottom: 4px; } .q2-row:hover { background-color: red; --name: blue; outline-offset: 2px; }')).toEqual([])
+  })
+
+  it('the check finds a state rule that moves the content inside the card (its own mutant): the rows or the top line, under a state', () => {
+    expect(movingInside('.session-card[aria-current="true"] .cd-rows { padding-left: 4px; }')).toEqual(['.session-card[aria-current="true"] .cd-rows { padding-left }'])
+    expect(movingInside('.side .session-card:hover .cd-top { margin-left: 2px; color: red; }')).toEqual(['.side .session-card:hover .cd-top { margin-left }'])
+    expect(movingInside('.session-card[data-attention] .cd-rows { left: 3px; }')).toEqual(['.session-card[data-attention] .cd-rows { left }'])
+    expect(movingInside('.cd-top:hover { transform: translateX(1px); }')).toEqual(['.cd-top:hover { transform }'])
+    // The layout of the rows in the compact view or for a shell is no state;
+    // a state's rule for the name inside is not a move of the content's start.
+    expect(movingInside('.side[data-density="compact"] .cd-rows { column-gap: 7px; } .session-card[data-kind="shell"] .cd-rows { grid-template-areas: "top top"; } .session-card[aria-current="true"] .cd-name { margin-left: 2px; }')).toEqual([])
   })
 
   it('styles.css: no rule for a card\'s state sets a margin, a padding, a border width, a size, a position or a transform', () => {
-    const states = rules(CSS).filter(({ selector }) => /\.session-card\b/.test(subject(selector)) && STATE.test(subject(selector)))
+    const states = rules(CSS).filter(({ selector }) => /\.(session-card|q2-row)\b/.test(subject(selector)) && STATE.test(subject(selector)))
     // The check reads the rules it means to: the lit card's, the pointer's, the picked one's.
     expect(states.some(({ selector }) => selector === '.session-card[aria-current="true"]')).toBe(true)
     expect(states.some(({ selector }) => selector.startsWith('.session-card:hover'))).toBe(true)
     expect(states.some(({ selector }) => selector === '.session-card[data-picked="true"]')).toBe(true)
     expect(moving(CSS)).toEqual([])
+    // Nor on a Saved row: the pointer's and the keys' rule, the picked and the found ones.
+    expect(states.some(({ selector }) => selector.startsWith('.q2-row:is(:hover'))).toBe(true)
+    expect(states.some(({ selector }) => /^\.q2-row:is\(\[data-picked\]/.test(selector))).toBe(true)
+  })
+
+  it('styles.css: no state rule sets a margin, a padding, a position or a transform on the card\'s rows or its top line', () => {
+    // It reads the rules it means to: the card's rows and top line are styled.
+    expect(rules(CSS).some(({ selector }) => /^\.cd-rows\b/.test(subject(selector)))).toBe(true)
+    expect(rules(CSS).some(({ selector }) => /^\.cd-top\b/.test(subject(selector)))).toBe(true)
+    expect(movingInside(CSS)).toEqual([])
   })
 })
 
