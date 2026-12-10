@@ -90,6 +90,17 @@ describe('the caps on a group and a part (mockup v8: .jg max-width 560px, .jg-pa
     expect(name.get('text-overflow')).toBe('ellipsis')
   })
 
+  // The review of that fix: a state's word (partial, degraded, Restarting) sits
+  // in the same pill, clipped by the same overflow, on the same 10px line box.
+  it('the state word\'s line box is taller than its 10px text too, so its descenders are not cut either', () => {
+    const word = rule('.cap-word')
+    expect(word.get('overflow')).toBe('hidden')
+    const lh = parseFloat(word.get('line-height') ?? '0')
+    expect(lh).toBeGreaterThanOrEqual(13)
+    expect(lh).toBeLessThanOrEqual(18)
+    expect(lh).toBe(parseFloat(rule('.cap-name').get('line-height') ?? '0'))
+  })
+
   it('a long name is drawn in the part\'s name, the box that gives way', () => {
     const container = document.createElement('div')
     document.body.appendChild(container)

@@ -962,7 +962,7 @@ input[type="range"] {
    until the part has a word, then it eases open beside the name, and shut
    again with its last word when the part is fine. Shut, its margin takes
    back the gap before it, so the part is as wide as it was. */
-.cap-word { max-width: 0; margin-left: -5px; overflow: hidden; opacity: 0; color: color-mix(in oklab, var(--tone) var(--k-tone-ink), var(--text-primary));
+.cap-word { max-width: 0; margin-left: -5px; overflow: hidden; line-height: 14px; opacity: 0; color: color-mix(in oklab, var(--tone) var(--k-tone-ink), var(--text-primary));
   transition: max-width var(--m) var(--m-ease), margin var(--m) var(--m-ease), opacity var(--m) var(--m-ease), color var(--m) var(--m-ease); }
 .cap-word[data-on] { max-width: 72px; margin-left: 0; opacity: 1; }
 .cap-part[data-tone] { color: var(--text-primary); background-color: color-mix(in srgb, var(--tone) 16%, transparent); }
@@ -1010,7 +1010,9 @@ button.cap-part:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(-
 .cap-part .cap-dot.cap-acct { background-color: var(--acct); box-shadow: none; }
 /* The name's line box is taller than its 10px text, so the clip that keeps
    the ellipsis does not cut a descender (the p of an address, an
-   underscore); the pill keeps its 18px (2.1.3-beta.33's VM review, 4). */
+   underscore); the pill keeps its 18px (2.1.3-beta.33's VM review, 4). The
+   state word, clipped the same way, has the same line box (.cap-word above:
+   "partial", "degraded"). */
 .cap-name { min-width: 0; line-height: 14px; overflow: hidden; text-overflow: ellipsis; }
 /* A word that is only quiet (not connected, signed out, detected). */
 .cap-part[data-say]:not([data-tone]) > .cap-word { color: var(--text-muted); }
