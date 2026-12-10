@@ -35,6 +35,7 @@ const path = require('path')
 const A = require('./lib/aggregate.cjs')
 const C = require('./lib/classify-process.cjs')
 const P = require('./lib/probes.cjs')
+const { freezeCell } = require('./lib/freezes.cjs')
 
 /** The main-profile functions the probes read in every profile (inclusive ms per second): the
  *  Services publish, every .claude.json read and parse, and the identity poll's own per-session
@@ -335,7 +336,7 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
   }
   const raw = new Map()
   for (const runRec of record.runs) {
-    json.cleanup.push({ id: runRec.id, stopWarning: runRec.stopWarning || null, stopNote: runRec.stopNote || null, treeAtStop: runRec.treeAtStop, leftovers: runRec.leftovers || [] })
+    json.cleanup.push({ id: runRec.id, stopWarning: runRec.stopWarning || null, stopNote: runRec.stopNote || null, treeAtStop: runRec.treeAtStop, leftovers: runRec.leftovers || [], freezes: runRec.freezes || null })
     if (json.probes && runRec.kind !== 'starts') json.probeSetup.push({ id: runRec.id, reactHook: runRec.reactHook || null, mainProbe: runRec.mainProbe === undefined ? null : runRec.mainProbe, bridge: runRec.bridge || null })
     if (runRec.kind === 'starts') {
       json.starts = { n: runRec.n, ...P.startSummary((runRec.starts || []).map((x) => x && x.figures)), errors: (runRec.starts || []).filter((x) => x && x.error).map((x) => `start ${x.i}: ${x.error}`) }
@@ -631,18 +632,21 @@ function renderFolder(record, json, serviceMap, { functions = [], pooledWith = n
 
   if (json.probes) md.push(...renderProbes(json))
 
-  if (json.cleanup.length) {
-    md.push('')
-    md.push('## Clean-up between runs')
-    md.push('')
-    md.push(A.markdownTable([
-      { label: 'Run', align: 'left', get: (c) => c.id },
-      { label: 'launch.js stop', align: 'left', get: (c) => c.stopWarning || c.stopNote || 'ended the app' },
-      { label: 'App processes recorded before the stop', get: (c) => (Number.isFinite(c.treeAtStop) ? c.treeAtStop : '-') },
-      { label: 'Left after the stop and ended by the harness', align: 'left', get: (c) => c.leftovers.map((l) => `${l.name} ${l.pid} (${l.outcome})`).join(', ') || 'none' },
-    ], json.cleanup))
-  }
+  if (json.cleanup.length) md.push(...renderCleanup(json.cleanup))
   return md
+}
+
+/** "Clean-up between runs": how each run's app was stopped, what was left,
+ *  and (2.1.3-beta.34) the freezes the app recorded during the run
+ *  (lib/freezes.cjs; a dash for a run recorded before the count existed). */
+function renderCleanup(cleanup) {
+  return ['', '## Clean-up between runs', '', A.markdownTable([
+    { label: 'Run', align: 'left', get: (c) => c.id },
+    { label: 'launch.js stop', align: 'left', get: (c) => c.stopWarning || c.stopNote || 'ended the app' },
+    { label: 'App processes recorded before the stop', get: (c) => (Number.isFinite(c.treeAtStop) ? c.treeAtStop : '-') },
+    { label: 'Left after the stop and ended by the harness', align: 'left', get: (c) => (c.leftovers || []).map((l) => `${l.name} ${l.pid} (${l.outcome})`).join(', ') || 'none' },
+    { label: 'Freezes', align: 'left', get: (c) => freezeCell(c.freezes) },
+  ], cleanup)]
 }
 
 /** A figure as its table shows it: its decimals, or '-' when there is none. */
@@ -823,7 +827,7 @@ function main() {
   })
 }
 
-module.exports = { groupOf, isElectronRole, roleFunction, analyseSamples, appCpu, cpuOf, groupCpu, markCpu, markGroup, failedRuns, expectedSweeps, abParts, ablationSummary, pooledAblation, verdictWord, mainProfileSplit, repeatSpread, profileRates, cellProbeFigures, renderProbes, compareFolders, renderCompare, PROBE_FUNCTIONS }
+module.exports = { renderCleanup, groupOf, isElectronRole, roleFunction, analyseSamples, appCpu, cpuOf, groupCpu, markCpu, markGroup, failedRuns, expectedSweeps, abParts, ablationSummary, pooledAblation, verdictWord, mainProfileSplit, repeatSpread, profileRates, cellProbeFigures, renderProbes, compareFolders, renderCompare, PROBE_FUNCTIONS }
 
 if (require.main === module) {
   try { main() } catch (e) { console.error(e && e.stack ? e.stack : e); process.exit(1) }
