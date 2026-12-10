@@ -32,7 +32,9 @@ import type { ProviderId } from '../../shared/types'
 /** Where a run is: `live` while it is its session's process; `detached` once
  *  a write or resize to it failed (not the session's process any more, not
  *  killed, and its exit is still the session's end: P8); `ending` once it was
- *  killed; `ended` once its session ended with it. A label for logs and for
+ *  killed, or replaced by a newer run of its tab with no kill (adoptRun; no
+ *  spawn does that today, each opens with killPty); `ended` once its session
+ *  ended with it. A label for logs and for
  *  the steps that release by it (S2.5); nothing decides on it yet. A killed
  *  run stays `ending` after its exit is reported, until S2.5.2's
  *  process-gone point marks it. */
@@ -194,11 +196,12 @@ function byId(): Map<string, Run> { return new Map(currentRuns().map((run) => [r
 // ---------------------------------------------------------------------------
 
 /** A spawned process becomes its session's (pty-manager.ts, at its one
- *  registration). */
+ *  registration). A run it replaces in place is `ending`, as a killed one. */
 export function adoptRun(id: string, fields: Pick<Run, 'ptyProcess' | 'window' | 'agent' | 'appStartedCli' | 'signInProvider'>): Run {
   const r = slots(id)
   const run: RunSlots = { ...fields, session: r, phase: 'live' }
-  if (!r.run) r.runOrder = ++clock
+  if (r.run) (r.run as RunSlots).phase = 'ending'
+  else r.runOrder = ++clock
   r.run = run
   return run
 }
