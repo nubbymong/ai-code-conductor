@@ -4,7 +4,8 @@
 // rules, the one project store every account shares, a memory index near and
 // over its load limit, notes in and not in the index, AGENTS.md imported,
 // not loaded and alone, a project left behind, a folder inside a memory
-// folder, links not followed.
+// folder. (A link inside the memory folders is memory-map-links.test.ts's:
+// it plants links, so it runs in CI only.)
 //
 // The test isolation guard refuses an eval worker thread, so the body runs on
 // this thread with a stand-in for its port. Its file calls are the real ones
@@ -69,7 +70,6 @@ const work = (name: string) => path.join(root, 'work', name)
 const keyOf = (p: string) => mangleCwdToProjectDir(p)
 const put = (p: string, text: string | Buffer) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text) }
 const memoryOf = (projectPath: string) => path.join(claudeDir, 'projects', keyOf(projectPath), 'memory')
-let linked = false
 let read: MemoryMachineRead
 
 beforeAll(async () => {
@@ -89,7 +89,6 @@ beforeAll(async () => {
   put(path.join(mem, 'notes.txt'), 'not a note')
   put(path.join(mem, 'archive', 'one.md'), '1')
   put(path.join(mem, 'archive', 'deep', 'two.md'), '22')
-  try { fs.symlinkSync(path.join(mem, 'alpha.md'), path.join(mem, 'linked.md')); linked = true } catch { linked = false }
   // An index near its limit (by lines) and one over it (by bytes).
   put(path.join(memoryOf(work('near')), 'MEMORY.md'), 'x\n'.repeat(185))
   fs.mkdirSync(work('near'), { recursive: true })
@@ -150,7 +149,7 @@ describe('the worker reads this computer from fixture folders', () => {
     expect(project('only').claude).toBeUndefined()
   })
 
-  it('notes: the *.md files at the top, MEMORY.md aside; In index only by a whole name; links not followed; a folder inside counted', () => {
+  it('notes: the *.md files at the top, MEMORY.md aside; In index only by a whole name; a folder inside counted', () => {
     const p = project('app_dev')
     expect(p.index).toEqual({ lines: 3, bytes: Buffer.byteLength('- [Alpha](alpha.md)\n- see old-gamma.md\n- [Beta](beta.md)') })
     expect(p.noteList).toEqual([
@@ -162,7 +161,6 @@ describe('the worker reads this computer from fixture folders', () => {
     expect(p.inIndex).toBe(2)
     expect(p.noteBytes).toBe(60)
     expect(p.subFolders).toEqual([{ name: 'archive', files: 2, bytes: 3 }])
-    if (linked) expect(p.noteList!.map((n) => n.name)).not.toContain('linked.md')
   })
 
   it('the memory index against its load limit: near by lines, over by bytes', () => {

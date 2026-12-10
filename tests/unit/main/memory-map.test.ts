@@ -3,7 +3,8 @@
 // memory:open and memory:reveal channels): the reading is a worker thread's
 // (stood in for here: the test isolation guard refuses an eval worker), its
 // answer is kept only where each field reads, one reading at a time, and Open
-// and Reveal act only on a path the last reading listed. No file call of any
+// and Reveal act only on a path the last reading listed (a link is
+// memory-map-links.test.ts's, in CI only). No file call of any
 // of it is synchronous on the main thread. Files are fixtures in a temp
 // folder; nothing reads a real home.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -208,16 +209,6 @@ describe('memory:map, memory:open and memory:reveal', () => {
     await expect(handlers.get(IPC.MEMORY_MAP)!(fromElsewhere)).rejects.toThrow()
     expect(opened).toEqual([])
     expect(shown).toEqual([])
-  })
-
-  it('a link where a listed file was is not opened', async () => {
-    register()
-    await call(IPC.MEMORY_MAP)
-    const target = path.join(mem, 'alpha.md')
-    fs.rmSync(target)
-    try { fs.symlinkSync(rules, target) } catch { return /* no links on this system for this user */ }
-    expect(await call(IPC.MEMORY_OPEN, target)).toBe(false)
-    expect(opened).toEqual([])
   })
 
   it('Open answers false when the system could not open it; the default calls are the shell\'s', async () => {
