@@ -15,7 +15,9 @@
  *    and the remote helper's per-tab marks;
  *  - the tab kinds part 1 left: a sign-in tab, Ask on each assistant (the
  *    second provider's Ask is part 1's own kind, driven here again with its
- *    neighbours), and a partner terminal;
+ *    neighbours), the second provider's own tab (not Ask), and a partner
+ *    terminal; and part 1's three legacy SSH kinds, driven here through the
+ *    endings part 1 left;
  *  - the endings part 1 left: P4.1 and P4.2 (a respawn with no renderer kill,
  *    straight through and parked on a profile refresh), P5 (a kill while a
  *    start is pending), P6 (a respawn whose spawn fails), P8 (a write error)
@@ -26,7 +28,13 @@
  *    shown, or closed), and a session kept for an update (the fourth, a
  *    helper tab that re-attaches, is in teardown-ledger-helpers.test.ts);
  *  - the late-latch row: an old flow's Watchdog arm that arrives after a
- *    Restart does not arm the new run's Watchdog.
+ *    Restart does not arm the new run's Watchdog;
+ *  - the releases at a kill's cleanup and the session's end (T3, T5) of the
+ *    stores plan 1.3 first left out: the status file, the SSH line buffers,
+ *    the second provider's idle attention, the telemetry watchers' stop, the
+ *    two log binders' endRun (stand-ins: rows by call), the decision inbox's
+ *    session end (its own describe: a live inbox changes marker delivery),
+ *    and the Restart's kept resume target (keptByRestart).
  *
  * Expectations are written by lifetime class, never recorded. A hole is an
  * exception row carrying its id (H1, H2, H7, H9, H10); an exception with no id
@@ -70,6 +78,14 @@ const h = vi.hoisted(() => {
     failSpawn: false,
     spawnFailures: 0,
     gateway: null as unknown,
+    /** The transcript binder's and the second provider's log binder's stand-ins: the runs each holds open, by session id. */
+    binder: null as unknown,
+    binderOpen: new Set<string>(),
+    logBinderOpen: new Set<string>(),
+    /** The stand-in telemetry watchers each session's launch started and has not stopped. */
+    telemetryOpen: new Set<string>(),
+    /** The exact transcript the stand-in binder names for a session (the keptByRestart rows only). */
+    exactTargets: new Map<string, string>(),
     nextPid: 6_000_001,
     byPid: new Map<number, StandIn>(),
     make: (file: string, args: string[]): StandIn => {
@@ -137,7 +153,8 @@ vi.mock('child_process', async (importOriginal) => {
   }
 })
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.root, getDataDirectory: () => h.root, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
-vi.mock('../../../src/main/logging/logging-service', () => ({ getLogSupervisor: () => null, getTranscriptBinder: () => null }))
+// No log supervisor (logging off); the transcript binder is a stand-in (h.binder, below), its endRun recorded.
+vi.mock('../../../src/main/logging/logging-service', () => ({ getLogSupervisor: () => null, getTranscriptBinder: () => h.binder }))
 vi.mock('../../../src/main/conductor-mcp-server', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../src/main/conductor-mcp-server')>()), getConductorMcpPort: () => h.mcpPort }))
 vi.mock('../../../src/main/claude-cli-version', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/claude-cli-version')>()),
@@ -252,7 +269,11 @@ const { resumeStoresForTest } = await import('../../../src/main/restart-resume-t
 const { effortHeldForTest, _emitForTest: emitEffort } = await import('../../../src/main/effort-tracker')
 const { captureSlotHeldForTest, claimCaptureSlot } = await import('../../../src/main/canvas/canvas-evidence')
 const { remoteTabStoresForTest } = await import('../../../src/main/remote-helper')
-const { setKeptTakeOver, setKeptLaunchCheck, unserveKeptLaunch } = await import('../../../src/main/sessions/kept-launches')
+const { setKeptTakeOver, setKeptLaunchCheck, setKeptTabSignals, unserveKeptLaunch } = await import('../../../src/main/sessions/kept-launches')
+const { bufferSshLine, _getSetupLineBufferLenForTest } = await import('../../../src/main/ssh-line-buffer')
+const { entrySentinel } = await import('../../../src/shared/container-command')
+const { startDecisionInbox, attachInboxHolder, decisionInboxStoresForTest, _resetDecisionInboxForTest } = await import('../../../src/main/canvas/decision-inbox')
+const { resumeStoresForTest: resumeKept } = await import('../../../src/main/restart-resume-target')
 const { makeLocalJournalCarries, _setLocalJournalCarriesForTest, noteLocalClaudeLaunch, noteLocalClaudeTranscript } = await import('../../../src/main/sessions/local-journal-carries')
 const { queueClaudeMarkerLine } = await import('../../../src/main/canvas/claude-marker-typing')
 const { designateCanvasWorktreeRoot } = await import('../../../src/main/canvas/canvas-store')
@@ -267,6 +288,29 @@ const pmExport = <F>(shape: string): F => (pm as unknown as Record<string, F>)[n
 const reviewUsage = await import(/* @vite-ignore */ `../../../src/main/${SECOND}-review-usage`) as Record<string, (...a: unknown[]) => unknown>
 const guidance = await import(/* @vite-ignore */ `../../../src/main/canvas/${SECOND}-guidance`) as Record<string, (...a: unknown[]) => unknown>
 const secondScreen = await import(/* @vite-ignore */ `../../../src/main/providers/${SECOND}/session-screen`) as Record<string, (...a: unknown[]) => unknown>
+const idle = await import(/* @vite-ignore */ `../../../src/main/${SECOND}-idle-attention`) as Record<string, Map<string, unknown>>
+const logBinders = await import(/* @vite-ignore */ `../../../src/main/logging/${SECOND}-log-binder`) as Record<string, (...a: unknown[]) => unknown>
+
+/** The transcript binder, stood in (logging/transcript-binder.ts): its registerRun is gated on the log supervisor, off here,
+ *  so the run it would hold is opened by the test (seedNeighbours); its endRun is recorded; it names an exact transcript
+ *  only for the keptByRestart rows; any other ask answers nothing. */
+h.binder = new Proxy({
+  endRun: (id: string) => { h.binderOpen.delete(id); h.journal.push(`binder endRun ${id}`) },
+  getExactResumeTarget: (id: string) => h.exactTargets.get(id) ?? null,
+  getLatestTranscriptPath: () => null,
+  liveOwnerOf: () => null,
+} as Record<string, unknown>, { get: (t, k) => (typeof k === 'string' && k in t ? t[k] : k === 'then' ? undefined : () => undefined) })
+/** The second provider's log binder, stood in (logging/<second>-log-binder.ts): the run a launch begins, until its endRun. */
+const logBinder = {
+  beginLaunch: (id: string) => { h.logBinderOpen.add(id) },
+  startRun: (id: string) => { h.logBinderOpen.add(id) },
+  noteRollout: () => {},
+  endRun: (id: string) => { h.logBinderOpen.delete(id) },
+  stopIndexing: () => {},
+  exactRollout: () => null,
+  knows: () => false,
+}
+const statusFile = (id: string): string => path.join(h.root, 'status', `${id}.json`)
 
 const RESUMED = '1b2c3d4e-0000-4000-8000-00000000b001'
 const claimedFor = (sessionId: string): string => `1b2c3d4e-0000-4000-8000-${createHash('sha1').update(sessionId).digest('hex').slice(0, 12)}`
@@ -356,6 +400,16 @@ const NEIGHBOURS: Record<string, Neighbour> = {
   'carry ranOn': { store: 'sessions/carried-journals.ts:303', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).ranOn },
   'carry lastId': { store: 'sessions/carried-journals.ts:304', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).lastId },
   'carry armed': { store: 'sessions/carried-journals.ts:305', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).armed },
+  // A kill's cleanup and the session's end (pty-manager.ts cleanupSessionResources, T3)
+  'status file': { store: 'the status file on disk (statusline-watcher.ts:666 cleanupStatusFile, from pty-manager.ts:7105)', klass: 'run', how: 'state', read: (id) => fs.existsSync(statusFile(id)) },
+  'ssh line buffers': { store: 'ssh-line-buffer.ts:39 (clearAllSshLineBuffers, pty-manager.ts:7090)', klass: 'run', how: 'state', read: (id) => _getSetupLineBufferLenForTest(id, 'arch') !== undefined },
+  'second idle marks': { store: '<second>-idle-attention.ts:13 (its clear, pty-manager.ts:7117)', klass: 'run', how: 'state', read: (id) => idle[named('{w}IdleMarks')].has(id) },
+  'second pending approvals': { store: '<second>-idle-attention.ts:27', klass: 'run', how: 'state', read: (id) => idle[named('{w}PendingApprovals')].has(id) },
+  'second open calls': { store: '<second>-idle-attention.ts:38', klass: 'run', how: 'state', read: (id) => idle[named('{w}OpenCalls')].has(id) },
+  'telemetry watcher': { store: 'the launch\'s telemetry watcher (ingestSessionTelemetry, stood in): its stop (sessions/launch-bindings.ts unbindLaunchRegistrations)', klass: 'run', how: 'call', read: (id) => h.telemetryOpen.has(id) },
+  'log binder run': { store: 'logging/<second>-log-binder.ts:103 (stood in): its endRun (launch-bindings.ts:778 at a kill, pty-manager.ts:6810 at the end)', klass: 'run', how: 'call', read: (id) => h.logBinderOpen.has(id) },
+  // The session's end (T5)
+  'transcript binder run': { store: 'logging/transcript-binder.ts:185-197 (stood in): its endRun (pty-manager.ts:6808)', klass: 'end', how: 'call', read: (id) => h.binderOpen.has(id) },
 }
 const N_FACTS = Object.keys(NEIGHBOURS)
 /** Neighbour stores read here that no kind of this file holds at an ending, each with why (the acquisition guard). */
@@ -411,12 +465,9 @@ const DETACHED: Fact[] = ['ptySessions']
  *  local launch, providers/<second>/local-launch.ts:255): the session's one token record is that launch's by then. */
 const MINT_UNDONE: Fact[] = ['gatewayTokens']
 
-const SSH_ONLY = 'held only by a legacy SSH tab: those kinds are part 1\'s (teardown-ledger.test.ts sshKinds); part 2\'s one SSH row is the late latch, which reads the Watchdog'
 const NOT_HELD: Partial<Record<Fact, string>> = {
-  lastResumeTarget: 'consumed by the launch that follows its capture; the transcript binder is stood in null here, so nothing is captured',
+  lastResumeTarget: 'consumed by the launch that follows its capture; the stand-in binder names no exact transcript for the kinds here, so nothing is captured (the keptByRestart rows read the capture)',
   indexedRuns: 'held only by a run the log supervisor indexes: logging is off for every kind here (part 1\'s helper-here kinds hold it)',
-  sshNonceBySession: SSH_ONLY, sshEntryNonceBySession: SSH_ONLY, sshFlows: SSH_ONLY, sshOscBuffers: SSH_ONLY,
-  sshTargetBySession: SSH_ONLY, sshSetupTargetBySession: SSH_ONLY, endDispatchedBySession: SSH_ONLY, sshTmuxWrappedBySession: SSH_ONLY,
 }
 
 interface Hole { id: string; fact: string; kinds: RegExp; endings: RegExp; point: RegExp; why: string }
@@ -433,6 +484,9 @@ const HOLES: Hole[] = [
   // H1: a Switch to another kind; the old run's exit is stale, so what the old kind took and the new one does not take again
   // stays until the tab's session ends. S2.6 moves these to "process gone, keyed"; the row flips then.
   ...['identity bySession', 'identity profileBySession', 'identity watched', 'gateway secrets', 'settings file', 'mcp config file', 'status address file'].map((fact): Hole => ({ id: 'H1', fact, kinds: /Claude Code/, endings: /^P4\.1x$/, point: /^stale$/, why: 'a stale exit releases nothing; the next run, another kind, does not take the account capture again (plan 1.5 H1)' })),
+  // H1, the binder's ownership: the transcript binder's run of the old kind is ended only at the session's end (pty-manager.ts:6808),
+  // so after a Switch to a terminal the binder still holds the Claude Code run, which no transcript of the new kind ever binds.
+  { id: 'H1', fact: 'transcript binder run', kinds: /Claude Code/, endings: /^P4\.1x$/, point: /^stale$/, why: 'a stale exit ends no binder run; the run of the old kind stays the binder\'s until the session ends (plan 1.5 H1)' },
 ]
 const holeAt = (kind: string, ending: string, point: string, fact: string): Hole | undefined =>
   HOLES.find((x) => x.fact === fact && x.point.test(point) && x.kinds.test(kind) && x.endings.test(ending))
@@ -445,10 +499,13 @@ const checked = { byState: new Set<string>(), cells: 0, declared: new Set<string
 const rowsMet = new Set<string>()
 const ROWS = [
   'P4.2: the parked start lands and ends no session', 'P5: the cancelled start\'s parked end runs once', 'P5 fresh: a cancelled fresh start tells the tab',
-  'P6: the failed respawn leaves the old run to its exit', 'P8: the detached run\'s exit is the session\'s end', 'P9: a terminal in the folder is not ended',
+  'P6: the failed respawn leaves the old run to its exit', 'P8: the detached run\'s exit is the session\'s end', 'P9: a tab with no agent run in the folder is not ended',
   'partner: its main is untouched', 'take-over: a kept session taken over is a run', 'served: a served session holds no run',
   'served: a take-over keeps the served token\'s events', 'served: a close unserves it', 'kept for an update: a sweep leaves its files',
   'late latch: an old flow\'s arm after a Restart arms nothing',
+  'inbox: a renderer kill ends the tab\'s session in the decision inbox', 'inbox: the session\'s end ends it too',
+  'keptByRestart: a Restart\'s kill keeps the target, the next spawn lets go of it', 'keptByRestart: a close drops it', 'keptByRestart: the session\'s end leaves it',
+  'Ask on Claude Code: no Watchdog', 'sign-in tab: counted as its provider in use',
 ]
 
 interface Keys { runs: unknown[]; leases: unknown[]; conversations: string[]; cannot: Partial<Record<Fact, string>> }
@@ -521,7 +578,10 @@ function registerStandIns(): void {
   _resetProviderRegistryForTest()
   for (const pkg of real) {
     const own: Record<string, unknown> = pkg.id === DEFAULT_PROVIDER_ID
-      ? { resolveBinary: () => ({ cmd: 'claude', args: [] }), buildSpawnCommand: () => ({ cmd: 'stand-in-shell', args: [], env: {} }), ingestSessionTelemetry: () => ({ stop() {} }) }
+      ? {
+        resolveBinary: () => ({ cmd: 'claude', args: [] }), buildSpawnCommand: () => ({ cmd: 'stand-in-shell', args: [], env: {} }),
+        ingestSessionTelemetry: (sessionId: string) => { h.telemetryOpen.add(sessionId); return { stop() { h.telemetryOpen.delete(sessionId) } } },
+      }
       : {
         resolveBinary: () => ({ cmd: 'stand-in-agent', args: [] }),
         prepareSessionHooks: (sid: string) => ({ hookFile: path.join(h.root, 'hooks', sid, 'hook.json'), dispose() {} }),
@@ -534,7 +594,8 @@ function registerStandIns(): void {
         ingestSessionTelemetry: (sessionId: string, o: { onClaim?: (c: unknown) => void; onRollout?: (r: unknown) => void }) => {
           o.onClaim?.({ id: claimedFor(sessionId), cwd: project, certain: false, exact: true })
           o.onRollout?.({ path: path.join(h.root, 'realm', 'sessions', 'claimed.jsonl'), sessionsDir: path.join(h.root, 'realm', 'sessions') })
-          return { stop() {}, noteExactRollout: (p: string) => (p.endsWith('taken.jsonl') ? { path: p } : null) }
+          h.telemetryOpen.add(sessionId)
+          return { stop() { h.telemetryOpen.delete(sessionId) }, noteExactRollout: (p: string) => (p.endsWith('taken.jsonl') ? { path: p } : null) }
         },
       }
     const session = Object.assign(Object.create(Object.getPrototypeOf(pkg.session) as object), pkg.session, own)
@@ -553,6 +614,14 @@ interface Kind {
   onAccount: boolean
   /** It is an agent run (endAgentRunsInFolder ends it: P9). */
   agent: boolean
+  /** Legacy SSH: node-pty runs ssh (part 1's kinds), on a Linux host's terms. */
+  ssh?: boolean
+  /** The second provider's launch on this computer (it mints its own gateway token, and is offered the default's review). */
+  second?: boolean
+  /** What it never holds, asserted before every ending. */
+  lacks?: string[]
+  /** The provider it counts as in use (countUnleasedAgentSessions), and how many. */
+  inUse?: { provider: string; count: number }
 }
 const lease = () => ({ id: 1, accountId: 'acct-ledger', providerId: SECOND, kind: 'session', ownerId: 'ledger', released: false, releases: 0, release() { this.releases++ } })
 const lastRun = (): StandIn => h.runs[h.runs.length - 1]
@@ -596,33 +665,74 @@ function kinds(): Kind[] {
       return { keys: RUN_KEYS(stand), exit: () => stand.exit(0), stand }
     },
   })
+  const second = (name: string, extra: Record<string, unknown>, holds: string[]): Kind => ({
+    name, onAccount: false, agent: true, second: true,
+    holds: ['ptySessions', 'agentRunFolders', 'launchLeases', 'takenLeases', 'telemetrySources', 'hookFiles', 'hookedLaunches', 'hooksHeard', 'gatewayTokens', 'resumedById', 'refusedHookLogged',
+      'lastHookRollout', 'folderSpellings', 'keptConversations', 'contextRollouts', 'uncertainConversations', 'livePtySessions', 'sessionMeta', 'notIndexedSessions',
+      'directory launchProvider', 'gateway secrets', 'telemetry watcher', 'log binder run', ...holds],
+    options: () => ({ cwd: project, provider: SECOND, ...extra, [named('{w}Launch')]: { lease: lease(), executable: path.join(h.root, 'bin', 'agent'), env: { PATH: '/usr/bin' }, sessionsDir: path.join(h.root, 'realm', 'sessions') } }),
+    start(id) {
+      h.settings = { loggingEnabled: false, ...WATCHED }
+      const opts = this.options()
+      spawnPty(win, id, opts as never)
+      const stand = lastRun()
+      const heard = pmExport<(sid: string, p: string) => boolean>('note{W}HookTranscript')
+      heard(id, path.join(h.root, 'elsewhere', 'refused.jsonl'))
+      heard(id, path.join(h.root, 'realm', 'sessions', 'taken.jsonl'))
+      const held = (opts[named('{w}Launch')] as { lease: ReturnType<typeof lease> }).lease
+      return { keys: { runs: [stand.handle], leases: [held], conversations: [claimedFor(id)], cannot: {} }, exit: () => stand.exit(0), leaseReleases: () => held.releases, stand }
+    },
+  })
+  /** Legacy SSH (node-pty runs ssh), part 1's three (teardown-ledger.test.ts sshKinds): Claude Code set up inside a
+   *  container on its host, the same left running in tmux, and a terminal whose End was sent. */
+  const ssh = (name: string, holds: string[], options: Record<string, unknown>, go: (id: string, stand: StandIn) => void): Kind => ({
+    name, onAccount: false, agent: false, ssh: true,
+    holds: ['ptySessions', 'sshNonceBySession', 'sshFlows', 'sshTargetBySession', 'livePtySessions', 'sessionMeta', ...holds],
+    options: () => options,
+    start(id) {
+      h.settings = { ...WATCHED }
+      spawnPty(win, id, this.options() as never)
+      const stand = lastRun()
+      go(id, stand)
+      return { keys: RUN_KEYS(stand), exit: () => stand.exit(0), stand }
+    },
+  })
+  const SSH = { username: 'dev', host: 'box.example.com', port: 2222, remotePath: '~' }
   return [
     terminal('terminal', {}, []),
     claude('Claude Code', {}, ['watchdog entries']),
-    {
-      name: 'Ask on the second provider', onAccount: false, agent: true,
-      holds: ['ptySessions', 'agentRunFolders', 'launchLeases', 'takenLeases', 'telemetrySources', 'hookFiles', 'hookedLaunches', 'hooksHeard', 'gatewayTokens', 'resumedById', 'refusedHookLogged',
-        'lastHookRollout', 'folderSpellings', 'keptConversations', 'contextRollouts', 'uncertainConversations', 'livePtySessions', 'sessionMeta', 'askSessions', 'notIndexedSessions',
-        'directory launchProvider', 'gateway secrets'],
-      options: () => ({ cwd: project, provider: SECOND, isAsk: true, [named('{w}Launch')]: { lease: lease(), executable: path.join(h.root, 'bin', 'agent'), env: { PATH: '/usr/bin' }, sessionsDir: path.join(h.root, 'realm', 'sessions') } }),
-      start(id) {
-        h.settings = { loggingEnabled: false, ...WATCHED }
-        const opts = this.options()
-        spawnPty(win, id, opts as never)
-        const stand = lastRun()
-        const heard = pmExport<(sid: string, p: string) => boolean>('note{W}HookTranscript')
-        heard(id, path.join(h.root, 'elsewhere', 'refused.jsonl'))
-        heard(id, path.join(h.root, 'realm', 'sessions', 'taken.jsonl'))
-        const held = (opts[named('{w}Launch')] as { lease: ReturnType<typeof lease> }).lease
-        return { keys: { runs: [stand.handle], leases: [held], conversations: [claimedFor(id)], cannot: {} }, exit: () => stand.exit(0), leaseReleases: () => held.releases, stand }
-      },
-    },
+    second('Ask on the second provider', { isAsk: true }, ['askSessions']),
     // Ask Conductor on the default provider: no Watchdog (an Ask surface never grows one).
-    claude('Ask on Claude Code', { isAsk: true }, []),
+    { ...claude('Ask on Claude Code', { isAsk: true }, []), lacks: ['watchdog entries'] },
     // A sign-in tab: a terminal that starts the provider's CLI to sign in, on its account; it counts as that provider in use.
-    terminal('sign-in tab', { localAccountSignIn: true, plainTerminal: undefined }, []),
+    { ...terminal('sign-in tab', { localAccountSignIn: true, plainTerminal: undefined }, []), inUse: { provider: DEFAULT_PROVIDER_ID, count: 1 } },
     // A partner terminal: its own record, under `<id>-partner`.
     terminal('partner terminal', {}, []),
+    // The second provider's own tab (not Ask).
+    { ...second('second provider', {}, []), lacks: ['askSessions'] },
+    ssh('ssh Claude Code', ['sshEntryNonceBySession', 'sshOscBuffers', 'sshSetupTargetBySession'], { ssh: { ...SSH, runtime: { type: 'container', engine: 'docker', container: 'ledger-test' } } }, (id, stand) => {
+      stand.feed('dev@host:~$ ')
+      getSshFlow(id)!.runPostCommand()
+      vi.advanceTimersByTime(201)
+      const nonce = pm._getSshEntryNonceForTest(id)!
+      stand.feed(`${entrySentinel(nonce, 'IN')}\r\nroot@0a1b2c3d4e5f:/# `)
+      getSshFlow(id)!.launchClaude()
+      stand.feed(`${entrySentinel(nonce, 'HERE')}\r\n`)
+      vi.advanceTimersByTime(301)
+      // A read that ends inside a sentinel's opening: held for the next.
+      stand.feed('ok \x1b]9999;')
+    }),
+    ssh('ssh Claude Code left running in tmux', ['sshSetupTargetBySession', 'sshTmuxWrappedBySession'], { ssh: SSH }, (id, stand) => {
+      getSshFlow(id)!.launchClaude()
+      vi.advanceTimersByTime(300)
+      stand.feed(`setup ok ${pm._getSshNonceForTest(id)} tmux=path\r\n`)
+      vi.advanceTimersByTime(1800)
+    }),
+    { ...ssh('ssh terminal', ['sshOscBuffers', 'endDispatchedBySession'], { ssh: SSH, shellOnly: true }, (id, stand) => {
+      stand.feed('dev@host:~$ \x1b]9999;')
+      // Its End was sent (the remote session ended over a second connection).
+      void pm.endSshRemote(id)
+    }), inUse: { provider: DEFAULT_PROVIDER_ID, count: 0 } },
   ]
 }
 
@@ -633,13 +743,14 @@ const tabId = (kind: Kind, base: string): string => (kind.name === 'partner term
 function seedNeighbours(id: string, kind: Kind): string[] {
   const seeded: string[] = []
   const take = (fact: string, go: () => void): void => { go(); seeded.push(fact) }
-  take('integrity count', () => { lastRun().feed('ok\r\n') })
+  // (An SSH tab's output ends inside an OSC opening again, as its start left it: the SSH kinds hold that buffer.)
+  take('integrity count', () => { lastRun().feed(kind.ssh ? 'ok \x1b]9999;' : 'ok\r\n') })
   take('integrity sessions', () => {})
   take('gateway buffers', () => { (h.gateway as { seedBuffers(m: Map<string, unknown[]>): void }).seedBuffers(new Map([[id, [{ ts: Date.now(), sessionId: id, event: 'Notification', payload: {} }]]])) })
-  if (kind.name !== 'Ask on the second provider') take('gateway secrets', () => { (h.gateway as { registerSession(id: string): string }).registerSession(id) })
+  if (!kind.second) take('gateway secrets', () => { (h.gateway as { registerSession(id: string): string }).registerSession(id) })
   take('mcp sessionRecords', () => { recordHeldToolSession(id, DEFAULT_PROVIDER_ID as never) })
   // Each session is offered the OTHER provider's review: the second provider's session the default's, any other the second's.
-  if (kind.name === 'Ask on the second provider') take('mcp review opt-in', () => { registerClaudeReviewSession(id, project) })
+  if (kind.second) take('mcp review opt-in', () => { registerClaudeReviewSession(id, project) })
   else take('mcp second review opt-in', () => { mcp[named('register{W}ReviewSession')](id, project) })
   take('mcp sessionCwds', () => {})
   take('name pendingNames', () => { rememberSessionName(id, 'ledger tab') })
@@ -672,6 +783,15 @@ function seedNeighbours(id: string, kind: Kind): string[] {
   take('carry armed', () => { noteLocalClaudeLaunch(id, { account: 'ledgerprofile02', resumes: CLAUDE_RESUMED }) })
   take('carry lastId', () => { noteLocalClaudeTranscript(id, path.join(h.root, 'projects', 'ledger-project', `${claimedFor(id)}.jsonl`)) })
   take('carry ranOn', () => {})
+  // The status line's file for the session (the CLI's status line writes it), and an SSH sentinel's line not ended yet.
+  take('status file', () => { fs.mkdirSync(path.dirname(statusFile(id)), { recursive: true }); fs.writeFileSync(statusFile(id), '{}') })
+  take('ssh line buffers', () => { bufferSshLine(id, 'arch', 'x86_') })
+  // The attention source's marks for a turn (attention-source.ts, from the hook stream): an idle mark, an approval, an open call.
+  take('second idle marks', () => { idle[named('{w}IdleMarks')].set(id, { handle: setTimeout(() => {}, 3_600_000), clear: (t: ReturnType<typeof setTimeout>) => clearTimeout(t) }) })
+  take('second pending approvals', () => { idle[named('{w}PendingApprovals')].set(id, { awaitingOwnPre: false }) })
+  take('second open calls', () => { idle[named('{w}OpenCalls')].set(id, { at: Date.now() }) })
+  // The transcript binder's run of the session (its registerRun, gated on the log supervisor, which is off here).
+  take('transcript binder run', () => { h.binderOpen.add(id) })
   return seeded
 }
 
@@ -687,6 +807,12 @@ async function drive(kind: Kind, kindNo: number, ending: Ending): Promise<void> 
   const seeded = seedNeighbours(id, kind)
   let before = snap(id, keys)
   for (const f of [...kind.holds, ...seeded]) expect(before[f], `${kind.name} holds ${f} before ${ending}`).toBe(true)
+  for (const f of kind.lacks ?? []) expect(before[f], `${kind.name} never holds ${f}`).toBe(false)
+  if (kind.lacks?.includes('watchdog entries')) rowsMet.add('Ask on Claude Code: no Watchdog')
+  if (kind.inUse) {
+    expect(pm.countUnleasedAgentSessions(kind.inUse.provider), `${kind.name}: counted as ${kind.inUse.provider} in use`).toBe(kind.inUse.count)
+    if (kind.inUse.count > 0) { rowsMet.add('sign-in tab: counted as its provider in use'); viaCall('sign-in tab: countUnleasedAgentSessions') }
+  }
   const at = (fired: Point[], o: Partial<At> = {}): At => ({ fired: new Set(fired), close: false, t1: false, ...o })
   const exited = async (): Promise<void> => { await run.exit() }
   const exitSent = (): unknown[] => h.sent.filter(([ch]) => ch === `pty:exit:${id}`).map(([, d]) => d)
@@ -748,12 +874,12 @@ async function drive(kind: Kind, kindNo: number, ending: Ending): Promise<void> 
       await started(id)
       const landed = snap(id, keys)
       expect(landed.refreshWaitSpawns, `${kind.name} P3.3: the start landed`).toBe(false)
-      for (const f of END_FACTS) if (before[f] && NEIGHBOURS[f]?.klass !== 'token' && NEIGHBOURS[f]?.klass !== 'files') expect(landed[f], `${kind.name} P3.3 landed: ${f} survives the landing`).toBe(true)
+      for (const f of END_FACTS) if (before[f]) expect(landed[f], `${kind.name} P3.3 landed: ${f} survives the landing`).toBe(true)
       checked.cells++
       break
     }
     case 'P4.2': {
-      if (!kind.onAccount) return
+      expect(kind.onAccount, `${kind.name} P4.2 is driven only on an account (NOT_DRIVEN)`).toBe(true)
       // A Switch account onto an account whose token the usage page is refreshing: the respawn parks (pty-manager.ts deferSpawnUntil).
       let settle!: () => void
       noteProfileRefreshInFlight(PROFILE, new Promise<void>((r) => { settle = r }))
@@ -866,7 +992,7 @@ async function drive(kind: Kind, kindNo: number, ending: Ending): Promise<void> 
       if (!kind.agent) {
         expect(await ending9, 'nothing runs in the folder to wait for').toBe(true)
         expectLedger(kind.name, ending, 'untouched', before, snap(id, keys), at([]))
-        rowsMet.add('P9: a terminal in the folder is not ended')
+        rowsMet.add('P9: a tab with no agent run in the folder is not ended')
         break
       }
       expectLedger(kind.name, ending, 'killed', before, snap(id, keys), at(['kill']))
@@ -893,8 +1019,10 @@ beforeAll(() => {
   registerPtyHandlers(() => win)
   killHandler = handlers.get('pty:kill')!
   registerStandIns()
+  logBinders[named('set{W}LogBinder')](logBinder)
 })
 afterAll(() => {
+  logBinders[named('set{W}LogBinder')](null)
   setSessionHelper(null)
   setWatchdogManagerForTest(null)
   setPtyIntegrityMonitor(null)
@@ -920,16 +1048,29 @@ function endAll(): void {
   h.mcpPort = 0
   setKeptTakeOver(null)
   setKeptLaunchCheck(null)
+  setKeptTabSignals(null)
+  h.exactTargets.clear()
   expect(h.otherChildren).toEqual([])
 }
+
+/** The kind-by-ending cells this file does not drive, each with why (the matrix the guard prints). */
+const NOT_DRIVEN: Array<{ kinds: (k: Kind) => boolean; ending: Ending; why: string }> = [
+  { kinds: (k) => k.name !== 'Claude Code', ending: 'P4.1x', why: 'the Switch to another kind is driven from the Claude Code tab, whose account capture the next kind does not take again (hole H1); any other kind\'s Switch is P4.1' },
+  { kinds: (k) => !!k.second, ending: 'P4.2', why: 'its account is its lease, not a profile: no profile refresh parks it' },
+  { kinds: (k) => !!k.ssh, ending: 'P4.2', why: 'a profile refresh parks only a launch on this computer (pty-manager.ts deferSpawnUntil is called in the local branch alone)' },
+]
+const notDriven = (kind: Kind, ending: Ending): string | undefined => NOT_DRIVEN.find((x) => x.ending === ending && x.kinds(kind))?.why
+const driven = new Set<string>()
 
 describe('the teardown ledger, part 2: this computer, the neighbours, the new kinds and the new endings', () => {
   afterEach(endAll)
   kinds().forEach((kind, k) => {
     for (const ending of ENDINGS) {
-      if (ending === 'P4.1x' && kind.name !== 'Claude Code') continue
+      if (notDriven(kind, ending)) continue
       it(`${kind.name}, ${ending}`, async () => {
         vi.useFakeTimers()
+        if (kind.ssh) h.osPlatform = 'linux'
+        driven.add(`${kind.name} ${ending}`)
         await drive(kind, k, ending)
       })
     }
@@ -1039,11 +1180,15 @@ describe('the take-over and kept starts (plan 2.5) on this computer', () => {
     const other = sid(33, 'SC')
     fs.mkdirSync(path.join(h.root, 'kept-hooks', other), { recursive: true })
     expect(serveKeptLaunchUnseen({ sessionId: other, provider: SECOND as never, hookFolder: path.join(h.root, 'kept-hooks', other), folder: project }, project)).toBe(true)
+    // The manager's close of a kept tab (session-helper/manager.ts tabClosed): its kept session ends, and is unserved.
+    setKeptTabSignals({ restored: () => {}, shown: () => {}, closed: (sessionId: string) => { unserveKeptLaunch(sessionId) } } as never)
+    h.tabCalls.length = 0
     ipcKill(other)
-    unserveKeptLaunch(other)
+    expect(h.tabCalls, 'the close told the kept tab\'s signals').toContain(`keptTabClosed ${other}`)
     expect({ ...servedStoresForTest(other), record: mcpSessionStoresForTest(other).sessionRecords, token: gw().storesForTest(other).secrets }, 'closed: nothing of its serving stays')
       .toEqual({ unseenServed: false, servedTokens: false, record: false, token: false })
     rowsMet.add('served: a close unserves it')
+    viaCall('served: the close reaches unserveKeptLaunch through keptTabClosed')
     checked.byState.add('served unseenServed')
   })
 
@@ -1114,43 +1259,141 @@ describe('the late latch: an old flow\'s Watchdog arm after a Restart', () => {
   })
 })
 
+describe('the decision inbox: a kill or the session\'s end ends the tab\'s session in it (forgetCanvasMarkers, sessionEnded)', () => {
+  // A live inbox changes marker delivery, so it runs here only, after the ledger's cells. Its holders and notes are let go
+  // as a run's (class run): forgetCanvasMarkers runs at a kill's cleanup and at the session's end (sessions/launch-bindings.ts:838,
+  // unbindLaunchRegistrations), and again at the renderer's kill (ipc/pty-handlers.ts:1843).
+  beforeAll(() => { startDecisionInbox({ route: () => ({ route: 'app' }) as never, takesHookReply: () => true }) })
+  afterAll(() => { _resetDecisionInboxForTest() })
+  afterEach(endAll)
+  /** A holder of the tab's hooks that keeps its decisions (the session helper's port). */
+  const port = () => ({ put: async () => [], take: async () => [], list: async () => [], routed: () => true })
+  const attached = async (id: string): Promise<void> => {
+    attachInboxHolder(id, port() as never)
+    await vi.waitFor(() => { if (!decisionInboxStoresForTest(id)?.notes) throw new Error('the holder is not attached yet') }, { interval: 1, timeout: 1000 })
+    expect(decisionInboxStoresForTest(id), 'its holder and its note').toEqual({ holders: true, notes: true })
+  }
+  for (const reason of [undefined, 'restart'] as const) {
+    it(`a ${reason ?? 'close'} lets go of the tab's holder and its note`, async () => {
+      vi.useFakeTimers()
+      const [terminal] = kinds()
+      const id = sid(37, reason ? 'IR' : 'IC')
+      const run = await terminal.start(id)
+      await attached(id)
+      ipcKill(id, reason)
+      expect(decisionInboxStoresForTest(id), 'the renderer\'s kill ended its session in the inbox').toEqual({ holders: false, notes: false })
+      await run.exit()
+      rowsMet.add('inbox: a renderer kill ends the tab\'s session in the decision inbox')
+      checked.byState.add('inbox holders'); checked.byState.add('inbox notes')
+      checked.cells++
+    })
+  }
+  it('a natural exit lets go of them too: the session\'s end runs forgetCanvasMarkers (launch-bindings.ts:838)', async () => {
+    vi.useFakeTimers()
+    const [terminal] = kinds()
+    const id = sid(37, 'IN')
+    const run = await terminal.start(id)
+    await attached(id)
+    await run.exit()
+    expect(isPtySessionLive(id), 'the session ended').toBe(false)
+    expect(decisionInboxStoresForTest(id), 'the session\'s end ended its session in the inbox').toEqual({ holders: false, notes: false })
+    rowsMet.add('inbox: the session\'s end ends it too')
+    checked.cells++
+  })
+})
+
+describe('the target a Restart\'s kill keeps (restart-resume-target.ts keptByRestart)', () => {
+  afterEach(endAll)
+  const UUID = '1b2c3d4e-0000-4000-8000-00000000b0aa'
+  /** A Claude Code tab whose binder names an exact transcript once it runs (none at its start: its own spawn reads nothing). */
+  const onConversation = async (id: string): Promise<Run> => {
+    const [, claude] = kinds()
+    const run = await claude.start(id)
+    const transcript = path.join(h.root, 'projects', 'ledger-kept', `${UUID}.jsonl`)
+    fs.mkdirSync(path.dirname(transcript), { recursive: true })
+    fs.writeFileSync(transcript, `${JSON.stringify({ cwd: project })}\n`)
+    h.exactTargets.set(id, transcript)
+    return run
+  }
+  // The next spawn lets go of it twice over: its capture takes it (restart-resume-target.ts captureResumeTarget) and its own
+  // kill drops it (noteKillForResume); either alone keeps the row green, both removed turn it red (the lane's mutant runs).
+  it('a Restart\'s kill keeps the target; the next spawn of the id lets go of it', async () => {
+    vi.useFakeTimers()
+    const id = sid(38, 'KT')
+    const run = await onConversation(id)
+    expect(resumeKept(id).keptByRestart, 'nothing kept before the Restart').toBe(false)
+    ipcKill(id, 'restart')
+    expect(resumeKept(id).keptByRestart, 'the Restart\'s kill read the target').toBe(true)
+    await run.exit()
+    // The next spawn (a terminal: it reads no target of its own) takes what was kept.
+    h.exactTargets.delete(id)
+    const [terminal] = kinds()
+    await terminal.start(id)
+    expect(resumeKept(id).keptByRestart, 'the next spawn let go of it').toBe(false)
+    rowsMet.add('keptByRestart: a Restart\'s kill keeps the target, the next spawn lets go of it')
+    checked.byState.add('resume keptByRestart')
+    checked.cells++
+  })
+  it('a close drops what a Restart kept', async () => {
+    vi.useFakeTimers()
+    const id = sid(38, 'KC')
+    const run = await onConversation(id)
+    ipcKill(id, 'restart')
+    expect(resumeKept(id).keptByRestart).toBe(true)
+    await run.exit()
+    ipcKill(id)
+    expect(resumeKept(id).keptByRestart, 'the close dropped it').toBe(false)
+    rowsMet.add('keptByRestart: a close drops it')
+    checked.cells++
+  })
+  it('the session\'s end leaves it: it waits for the next spawn of the id, or a close', async () => {
+    vi.useFakeTimers()
+    const id = sid(38, 'KE')
+    const run = await onConversation(id)
+    ipcKill(id, 'restart')
+    await run.exit()
+    expect(isPtySessionLive(id), 'the session ended').toBe(false)
+    expect(resumeKept(id).keptByRestart, 'the end left it').toBe(true)
+    ipcKill(id)
+    expect(resumeKept(id).keptByRestart).toBe(false)
+    rowsMet.add('keptByRestart: the session\'s end leaves it')
+    checked.cells++
+  })
+})
+
 /** The neighbour stores of plan 1.3 this file does not read, each with why. A store is either read above (NEIGHBOURS), read
  *  in teardown-ledger-helpers.test.ts (HELPERS), or listed here; the list is printed with the counts. */
 const HELPERS = 'read in teardown-ledger-helpers.test.ts (the session helper\'s kinds)'
 const OUT: Record<string, string> = {
-  'ipc/pty-handlers.ts:315 sshShellSessions': 'set only by the pty:spawn handler for a legacy SSH terminal; this ledger calls spawnPty; legacy SSH is part 1\'s',
+  'ipc/pty-handlers.ts:315 sshShellSessions': 'set only by the pty:spawn handler for a legacy SSH terminal; this ledger calls spawnPty (no reader: its field was dropped from the export)',
   'ipc/pty-handlers.ts:316 sshClaudeLaunches': 'set only by the pty:spawn handler for a legacy SSH Claude Code launch, as above',
-  'ssh-line-buffer.ts:39': 'legacy SSH only (part 1\'s kinds); cleared in cleanup with the SSH maps part 1 reads',
   'launch-one-at-a-time.ts:160-178 held, heldSsh, inflight, restored': 'filled by the pty:spawn handler\'s one-at-a-time gate, which spawnPty does not pass; own rules, bound 512 (plan 1.3)',
-  'hooks/hooks-gateway.ts:182-187 overflowLatched, oversizeLoggedSessions': 'log-once latches set on the gateway\'s HTTP ingest; dropped by the same unregisterSession as the secret and the buffer read above',
-  'conductor-mcp-server.ts:186 noRecordLogged, :196 handOverRefusalLogged': 'log-once marks of a tool call with no record',
-  'conductor-mcp-server.ts:194 handedOverAtUpdate': 'an update\'s hand-over (the adoption surface, not touched by S2)',
-  'conductor-mcp-server.ts transportOwners': 'by tool transport, not by tab: a connection\'s own close',
+  'hooks/hooks-gateway.ts:182-187 overflowLatched, oversizeLoggedSessions': 'log-once latches set on the gateway\'s HTTP ingest; dropped by the same unregisterSession (hooks-gateway.ts:305-309) as the secret and the buffer read above (no reader: their fields were dropped from the export)',
+  'conductor-mcp-server.ts:186 noRecordLogged, :196 handOverRefusalLogged': 'log-once marks of a tool call with no record; cleared only by a new issue of a record (conductor-mcp-server.ts:224, :240), which no ending reaches',
+  'conductor-mcp-server.ts:194 handedOverAtUpdate': 'an update\'s hand-over (the adoption surface, not touched by S2); cleared only by a new issue, as above',
+  'conductor-mcp-server.ts transportOwners': 'by tool transport, not by tab: a connection\'s own close (releaseMcpSessionProvider); held only while a tool stream is open, which no kind here opens',
   'hooks/per-session-settings.ts:114 launchedWithoutAppStatusLine': 'the per-session settings module is stood in here (its three files are read as files, by call)',
   'claude-account-identity.ts:73 remoteProfileBySession': HELPERS,
-  'claude-account-identity.ts:122 lastMtimeMs': 'written by the identity poll\'s recheck only; dropped with the watch read above (stopWatchingAccountIdentity)',
+  'claude-account-identity.ts:122 lastMtimeMs': 'written by the identity poll\'s recheck only; dropped with the watch read above (stopWatchingAccountIdentity, claude-account-identity.ts:401; no reader: its field was dropped from the export)',
   'usage/account-usage.ts:433 liveUsageBySession': 'a cache, bound 256 (plan 1.3)',
   'statusline-watcher.ts:194, :305, :71': 'in the SSH status line blast radius: no reader may be added; a helper tab\'s end and a bound 256',
   'tokenomics/tk-supervisor.ts:106, tokenomics/tokenomics-service.ts:55': 'caches, bounded, oldest dropped; never at a session\'s end (plan 1.3)',
   'session-accounts.ts:86': 'outlives the tab on purpose; not touched by S2 (plan 1.3)',
-  'logging/transcript-binder.ts:185, :190, :197': 'the transcript binder is stood in null here, as in part 1; its endRun is at the session\'s end only',
-  'logging/<second>-log-binder.ts:103': 'not started here (no log supervisor); cleanup and the session\'s end',
+  'logging/transcript-binder.ts:185, :190, :197 (the maps inside)': 'the binder is stood in; the run it holds is read above by its endRun (\'transcript binder run\', by call), which lets go of these maps in the real binder',
+  'logging/<second>-log-binder.ts (the claims inside)': 'the log binder is stood in; its run is read above by its endRun (\'log binder run\', by call)',
   'logging/indexing-gaps.ts:97, :102': 'part 1\'s facts (notIndexedSessions, windowClosersOnExit) read them through the launch bindings',
-  'restart-resume-target.ts:63 keptByRestart': 'set only from the transcript binder\'s exact target, stood in null here',
-  '<second>-idle-attention.ts:13, :27, :38': 'set only by the attention source from a hook event stream; cleared in cleanup (pty-manager.ts cleanupSessionResources, the idle-attention clear)',
-  'the status file on disk (statusline-watcher.ts cleanupStatusFile)': 'in the SSH status line blast radius',
-  'session-input/index.ts:356 promptChains, :358 lastPromptPress': 'expire by themselves (plan 1.3); no ending releases them',
+  'session-input/index.ts:356 promptChains, :358 lastPromptPress': 'expire by themselves (plan 1.3); no ending releases them (no reader: their fields were dropped from the export)',
   'paste/helper-route.ts:215 turns': 'one send; its own end (plan 1.3)',
   'providers/claude/run-screen.ts:33 lastRetry': 'one Watchdog retry\'s repeat window; dropped at close',
-  'providers/<second>/telemetry.ts:605, :619, :642; providers/claude/telemetry.ts:28': 'the telemetry watchers are stood in (ingestSessionTelemetry), as in part 1; part 1 reads telemetrySources',
+  'providers/<second>/telemetry.ts:605, :619, :642; providers/claude/telemetry.ts:28 (the maps inside)': 'the telemetry watchers are stood in (ingestSessionTelemetry); their stop is read above (\'telemetry watcher\', by call), which lets go of these maps in the real watcher',
   'canvas/claude-marker-typing.ts:193 pending': 'keyed by an ask\'s own id, not the session',
-  'canvas/decision-inbox.ts:334, :335, :339, :343': 'no decision inbox is started here (decisionInbox() is null); reached through forgetCanvasMarkers, read above',
+  'canvas/decision-inbox.ts:334 sessions': 'the record keeps an undelivered decision past its session\'s end, marked ENDED, for Send again (decision-inbox.ts sessionEnded): not a session\'s store. Its holders and notes are read below (their own describe)',
   'canvas/canvas-store.ts:752 sessionIndex': 'the canvas\'s own (plan 1.3)',
   'canvas/canvas-evidence.ts:267 pending': 'keyed by an evidence id: one capture (plan 1.3)',
   'review-request.ts:349, <second>-review-mcp-tool.ts:390': 'one review: its own completion, or abortSessionReviews (plan 1.3)',
   'remote-helper/review-sessions.ts:28': HELPERS,
   'ipc/github-handlers.ts:265, :304; github/session/sync-orchestrator.ts:93': 'the renderer\'s GitHub unregister, also for tabs that never ran; no PTY ending touches them (plan 1.3)',
-  'webview-manager.ts:16 views': 'OUT: the tab\'s browser pane, opened and closed by the renderer (ipc/webview-handlers.ts webview:open, webview:close) and at quit (closeAllWebviews); no PTY ending reaches it (the test below)',
+  'webview-manager.ts:16 views': 'OUT: the tab\'s browser pane, opened and closed by the renderer (ipc/webview-handlers.ts webview:open, webview:close) and at quit (closeAllWebviews); no PTY ending reaches it. conductor-mcp-server.ts:48 imports pushAgentUrlToWebview, which sends the renderer a page and never touches views (webview-manager.ts:323); the account web handlers import closeWebview for their own sign-in panes. The test below reads both',
   'remote-helper/index.ts:223 openTabs, :228 startedThroughHelper, :445 heldAs': HELPERS,
   'remote-helper/session.ts:1212 endings': HELPERS,
   'remote-helper/index.ts:235 signInTabs, :282 freshAsked, :397 programRestarts, :1235 statusModels, :1239 promptsSeen': HELPERS,
@@ -1168,6 +1411,12 @@ describe('the neighbours this file does not read', () => {
     for (const rel of ['pty-manager.ts', 'ipc/pty-handlers.ts', 'sessions/launch-bindings.ts', 'sessions/session-directory.ts']) {
       expect(src(rel), `${rel} reaches the browser views`).not.toMatch(/webview-manager/)
     }
+    // The tool host's one import of the module, and that function's body: it never touches views.
+    expect(src('conductor-mcp-server.ts').match(/import \{([^}]*)\} from '\.\/webview-manager'/)?.[1].trim(), 'the tool host imports only the push').toBe('pushAgentUrlToWebview')
+    const manager = src('webview-manager.ts')
+    const push = manager.slice(manager.indexOf('export function pushAgentUrlToWebview'), manager.indexOf('\nexport function', manager.indexOf('export function pushAgentUrlToWebview') + 1))
+    expect(push.length, 'the push was found').toBeGreaterThan(100)
+    expect(push, 'the push never touches views').not.toMatch(/\bviews\b/)
     viaCall('webview-manager.ts views: no ending imports them (source read)')
   })
 })
@@ -1187,6 +1436,21 @@ describe('the acquisition guard, part 2', () => {
     expect(HOLES.every((x) => /^H\d+$/.test(x.id) && x.why.length > 0), 'every exception row carries its id').toBe(true)
     for (const x of HOLES) if (!holesSeen.has(x)) expect.soft(holesSeen.has(x), `hole row ${x.id} ${x.fact} was never met`).toBe(true)
     for (const r of ROWS) expect(rowsMet.has(r), `row "${r}" was never met`).toBe(true)
+    // The matrix: every kind by every ending, driven here or listed with why (and never both).
+    const matrix: string[] = []
+    let notCount = 0
+    for (const kind of kinds()) {
+      const row: string[] = []
+      for (const ending of ENDINGS) {
+        const why = notDriven(kind, ending)
+        const met = driven.has(`${kind.name} ${ending}`)
+        expect(met !== (why !== undefined), `${kind.name} ${ending}: driven here, or listed with why, and never both`).toBe(true)
+        if (why) notCount++
+        row.push(`${ending}${met ? '' : ' (not driven)'}`)
+      }
+      matrix.push(`${kind.name}: ${row.join(', ')}`)
+    }
+    process.stderr.write(`[teardown-ledger part 2] matrix (${kinds().length} kinds by ${ENDINGS.length} endings; ${driven.size} driven, ${notCount} not, each with why):\n  ${matrix.join('\n  ')}\n`)
     const stateFacts = [...checked.byState]
     process.stderr.write(`[teardown-ledger part 2] cells ${checked.cells}; facts ${CORE_FACTS.length} of part 1 and ${N_FACTS.length} neighbours `
       + `(${N_FACTS.filter((f) => NEIGHBOURS[f].how === 'state').length} read as state, ${N_FACTS.filter((f) => NEIGHBOURS[f].how === 'call').length} through a stand-in); `
