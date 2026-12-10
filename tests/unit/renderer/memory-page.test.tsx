@@ -29,6 +29,7 @@ vi.mock('../../../src/renderer/components/MachineRows', async (orig) => ({
 
 const { default: MemoryPage } = await import('../../../src/renderer/components/MemoryPage')
 const { forgetMemoryReadings } = await import('../../../src/renderer/components/memory/useMemoryMap')
+const { hydrateMemoryReadTimes } = await import('../../../src/renderer/components/memory/memory-read-times')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
@@ -82,7 +83,7 @@ let container: HTMLDivElement
 let root: Root
 let api: {
   map: ReturnType<typeof vi.fn>; open: ReturnType<typeof vi.fn>; reveal: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn>
-  remote: ReturnType<typeof vi.fn>; copy: ReturnType<typeof vi.fn>; load: ReturnType<typeof vi.fn>
+  remote: ReturnType<typeof vi.fn>; copy: ReturnType<typeof vi.fn>; load: ReturnType<typeof vi.fn>; save: ReturnType<typeof vi.fn>
 }
 const jump = vi.fn()
 
@@ -96,9 +97,10 @@ beforeEach(() => {
     remote: vi.fn(async (did: string) => (did === DID ? { ok: true, read: REMOTE_READ } : { ok: false, why: 'not-read' })),
     copy: vi.fn(async () => {}),
     load: vi.fn(async () => {}),
+    save: vi.fn(async () => true),
   }
   ;(window as any).electronPlatform = 'win32'
-  ;(window as any).electronAPI = { memory: { map: api.map, open: api.open, reveal: api.reveal, delete: api.delete }, machines: { remote: { memory: api.remote } } }
+  ;(window as any).electronAPI = { memory: { map: api.map, open: api.open, reveal: api.reveal, delete: api.delete }, machines: { remote: { memory: api.remote } }, config: { save: api.save } }
   Object.defineProperty(navigator, 'clipboard', { value: { writeText: api.copy }, configurable: true })
   useSessionStore.setState({ sessions: SESSIONS as never })
   useAccountProfilesStore.setState({ profiles: [{ id: 'p-work', createdAt: 1 }, { id: 'p-home', createdAt: 2 }, { id: 'p-spare', createdAt: 3 }] as never })
@@ -178,6 +180,17 @@ describe('the tree from the readings', () => {
     for (const a of ['open', 'reveal', 'delete']) expect($(`${infra}-index-${a}`), a).toBeNull()
     expect($(`${m}-global-open`)).toBeNull()
     expect($(`${m}-global-copy`)).not.toBeNull()
+  })
+
+  it('the last read time outlives a restart: the config\'s times are read back at start, and each reading that lands is saved', async () => {
+    const earlier = new Date(2025, 11, 8, 21, 14).getTime()
+    hydrateMemoryReadTimes({ [DID]: earlier, 'not-a-machine': 5, [DID2]: 'soon' })
+    useHostAccountsStore.setState({ machines: [view(DID, 'build', false), view(DID2, 'pi', false)] as never })
+    await render()
+    expect(text(`memory-machine-${DID}-facts`)).toBe('Helper not connectedLast read 8 Dec 21:14')
+    expect(text(`memory-machine-${DID2}-facts`)).toBe('Helper not connected')
+    await act(async () => { await new Promise((r) => setTimeout(r, 350)) })
+    expect(api.save).toHaveBeenCalledWith('memoryReads', { [DID]: earlier, here: HERE_READ.at })
   })
 
   it('a reading a bound cut short says Partial on its card; a whole one does not', async () => {

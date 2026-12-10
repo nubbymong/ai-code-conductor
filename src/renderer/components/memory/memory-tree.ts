@@ -87,7 +87,7 @@ export interface TreeMachine {
   here: boolean
   state: MachineReadState
   read: MemoryMachineRead | null
-  /** When it was last read, this run of the app. */
+  /** When it was last read (kept across restarts). */
   lastReadAt?: number
   /** The accounts there: every one this computer holds (here), or each one
    *  signed in or in use there. */

@@ -9,6 +9,7 @@ import { useCommandBarStore, coerceCommandBarUi } from '../stores/commandBarStor
 import { assignCommandOrder, dissolveGlobalSections, reviewCommandsForUpgrade, COMMAND_UPGRADE_VERSION } from '../lib/command-upgrade'
 import { useExcalidrawStore } from '../stores/excalidrawStore'
 import { useBrowserStore } from '../stores/browserStore'
+import { hydrateMemoryReadTimes } from '../components/memory/memory-read-times'
 import { ASK_LABEL, ASK_LEGACY_LABEL } from '../lib/askConductor'
 import { migrateColorRecords } from './migrateIdentityColors'
 import { configWritesLocked } from '../stores/configWriteLockStore'
@@ -528,6 +529,10 @@ export function hydrateStores(configData: Record<string, unknown>): void {
     ? {}
     : coerceObject(configData.browser, 'browser', warnings)
   useBrowserStore.getState().hydrate(browser)
+
+  // memoryReads (when the Memory page last read each machine) keeps no time
+  // when absent; its hydrate keeps only a machine id with a time.
+  hydrateMemoryReadTimes(configData.memoryReads)
 
   if (warnings.length > 0) {
     for (const w of warnings) console.warn('[configHydration] ' + w)

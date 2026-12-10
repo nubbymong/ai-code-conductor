@@ -3,12 +3,14 @@
 // through its session helper (machines:remote:memory, counts and sizes). Read
 // when the page opens and on Refresh; one reading at a time. A machine whose
 // last Check did not pass is not asked: it is Not read, with the time it was
-// last read this run of the app.
+// last read (kept in the config, memory-read-times.ts, so it outlives a
+// restart).
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MemoryMachineRead } from '../../../shared/memory-map'
 import type { RemoteMachineView } from '../../../shared/remote-machines'
 import { useHostAccountsStore } from '../../stores/hostAccountsStore'
 import { HERE, type MachineReadState } from './memory-tree'
+import { forgetMemoryReadTimes, lastMemoryReadAt, noteMemoryRead } from './memory-read-times'
 
 export interface MachineReading {
   state: MachineReadState
@@ -32,10 +34,14 @@ export interface MemoryMap {
  *  the app, so the page opens on what it last showed. */
 const kept: Record<string, MachineReading> = {}
 
-/** Forgets what was kept (tests). */
+/** Forgets what was kept, the saved times too (tests). */
 export function forgetMemoryReadings(): void {
   for (const k of Object.keys(kept)) delete kept[k]
+  forgetMemoryReadTimes()
 }
+
+/** When `id` was last read: this run, else as the config kept it. */
+const lastAt = (id: string): number | undefined => kept[id]?.lastReadAt ?? lastMemoryReadAt(id)
 
 const NO_READ = (lastReadAt?: number, state: MachineReadState = 'no-answer'): MachineReading => ({ state, read: null, ...(lastReadAt ? { lastReadAt } : {}) })
 
@@ -50,6 +56,7 @@ export function useMemoryMap(): MemoryMap {
 
   const put = useCallback((id: string, r: MachineReading) => {
     kept[id] = r
+    if (r.read) noteMemoryRead(id, r.read.at)
     if (mounted.current) setReadings((was) => ({ ...was, [id]: r }))
   }, [])
 
@@ -58,14 +65,14 @@ export function useMemoryMap(): MemoryMap {
     try {
       const a = api && typeof api.map === 'function' ? await api.map() : null
       if (a && a.ok) put(HERE, { state: 'read', read: a.read, lastReadAt: a.read.at })
-      else put(HERE, NO_READ(kept[HERE]?.lastReadAt))
+      else put(HERE, NO_READ(lastAt(HERE)))
     } catch {
-      put(HERE, NO_READ(kept[HERE]?.lastReadAt))
+      put(HERE, NO_READ(lastAt(HERE)))
     }
   }, [put])
 
   const readMachine = useCallback(async (m: RemoteMachineView) => {
-    const last = kept[m.did]?.lastReadAt
+    const last = lastAt(m.did)
     const remote = window.electronAPI?.machines?.remote
     if (!m.checked || !remote || typeof remote.memory !== 'function') { put(m.did, NO_READ(last, 'not-connected')); return }
     try {
