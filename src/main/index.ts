@@ -124,7 +124,7 @@ import { forkHooksChild } from './services/fork-hooks-child'
 import { start as startLoopStallMonitor, stop as stopLoopStallMonitor } from './services/loop-stall-monitor'
 import { initLogging, shutdownLogging, getTranscriptBinder, getLogSupervisor } from './logging/logging-service'
 import { backfillCompanionDirsAsync, nodeFsCompanionDeps } from './logging/companion-dir'
-import { noteLocalClaudeTranscript } from './sessions/carried-journals'
+import { noteLocalClaudeTranscript, startLocalJournalCarries } from './sessions/local-journal-carries'
 import { cleanupStaleHookEntries, cleanupStaleMcpConfigs } from './hooks/boot-cleanup'
 import { isSentinelEnabled } from '../shared/sentinel-enabled'
 import { resolveHooksPort } from './hooks/hooks-types'
@@ -1209,6 +1209,10 @@ if (!gotTheLock) {
     // (its SessionStart hook) proves another session's inferred claim of it
     // wrong; the gateway hands the transcript path over before the event.
     onHookEvent((e) => { try { noteCodexHookEvent(e) } catch { /* a claim never breaks the feed */ } })
+    // aicc_planning#570 (beta.33 lane V5): the carry of a switched session's
+    // workflow journals hears the hooks' prompts (a session that stayed on the
+    // conversation it carried takes no copy at a later id).
+    startLocalJournalCarries()
     startJankDetector()
     // Main-process event-loop jank monitor: feeds the "Jank m/c" main half on the
     // Conductor services pill (the service registry stamps stallsLastMin() onto

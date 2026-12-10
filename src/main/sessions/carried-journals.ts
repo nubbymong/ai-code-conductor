@@ -15,10 +15,20 @@
  * project folder of the new account's projects folder:
  *
  *  - Only after a switch that carried a conversation: a launch of the tab on
- *    another account than its launch before, resuming a conversation by id
- *    (`armed`). The first other id the session reports with its transcript
- *    there gets the copy, once. A new id that never arrives (Claude Code's
- *    own question answered with Exit, a crash) means the copy never runs.
+ *    another account than the one its conversation last ran on, resuming a
+ *    conversation by id (`armed`). The first other id the session reports
+ *    with its transcript there gets the copy, once. A new id that never
+ *    arrives (Claude Code's own question answered with Exit, a crash) means
+ *    the copy never runs; a Switch back after such an Exit is a launch on
+ *    the account the conversation last ran on, so it arms nothing.
+ *  - A session that shows it stayed on the carried id (a prompt while its
+ *    last report names that id) is disarmed: no later id (a /clear, a new
+ *    conversation) takes the old journals.
+ *  - A carry that waits (the new transcript not there yet) is checked again
+ *    at a later report, at most CARRY_CHECKS times; a report from another
+ *    projects folder is refused once and its folder is not checked again.
+ *    The arm, the first answer of each kind that keeps it armed, and every
+ *    final answer go to its log (this computer's: the main log).
  *  - A copy, never a link: a junction would let a later delete there reach
  *    the folder it came from. A file already there is never replaced
  *    (the new process may have written its own); a link in the source is
@@ -36,13 +46,22 @@
  *
  * The same rule runs on another machine through the session helper's
  * `journals` script (remote-helper/scripts.ts, scripts-windows.ts), whose
- * folder and ids are read here (transcriptNamed).
+ * folder and ids are read here (transcriptNamed), with two differences of
+ * means, not of rule: the scripts walk with no recursion (find's listing; a
+ * queue on Windows), so the entry and byte bounds hold them and they have no
+ * depth bound, where the walk here recurses and stops at CARRY_MAX_DEPTH;
+ * and a script writes each file under a temporary name first and gives it
+ * its own name only once it is whole, never replacing one (an exec cut off
+ * by its time or a dropped connection must not leave a short file that a
+ * later exec keeps).
  *
  * Pure but for the default file steps (nodeCarryFs): the tests run it on a
- * temporary tree.
+ * temporary tree. This computer's tabs reach it through
+ * local-journal-carries.ts, which gives it the main log; this module imports
+ * no logger, so the script tables that read its patterns and bounds
+ * (remote-helper/scripts.ts, scripts-windows.ts) load nothing more.
  */
 import * as fs from 'fs'
-import * as os from 'os'
 import * as path from 'path'
 
 /** A Claude Code conversation id: a UUID (its transcript's name, the value `--resume` takes). */
@@ -55,10 +74,19 @@ export const CONVERSATION_ID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}
 export const PROJECT_FOLDER_RE = /^(?!\.)[A-Za-z0-9._-]{1,255}$/
 
 /** The most entries one copy walks, the most bytes it copies, and the
- *  deepest folder it enters. Past one the copy stops; what it copied stays. */
+ *  deepest folder it enters. Past one the copy stops; what it copied stays.
+ *  The depth bound is this computer's (its walk recurses); the scripts'
+ *  walks do not recurse, and hold to the other two. */
 export const CARRY_MAX_ENTRIES = 20_000
 export const CARRY_MAX_BYTES = 512 * 1024 * 1024
 export const CARRY_MAX_DEPTH = 16
+
+/** The most checks one switch's carry runs on this computer: a report whose
+ *  answer may change (the new transcript not there yet; another projects
+ *  folder) keeps it armed for a later report, this many times at most. A
+ *  check is a few file reads; the remote exec's own bound is
+ *  REMOTE_CARRY_TRIES (remote-helper/journals.ts). */
+export const CARRY_CHECKS = 30
 
 /** The file steps a copy takes. `mkdir` makes one folder (never its
  *  parents) and fails with EEXIST when the name is taken; `copyFileExcl`
@@ -87,7 +115,7 @@ export type CarryOutcome =
   | { done: 'copied'; files: number; kept: number; skipped: number; failed: number; stopped?: 'entries' | 'bytes' | 'depth' }
   | { done: 'nothing'; why: 'no-projects-folder' | 'no-project-folder' | 'no-companion-folder' | 'no-subagents' | 'unreadable' }
   | { done: 'waiting'; why: 'no-transcript' }
-  | { done: 'refused'; why: 'bad-id' | 'same-id' | 'bad-folder' | 'outside-projects' | 'target-not-a-folder' }
+  | { done: 'refused'; why: 'bad-id' | 'same-id' | 'bad-folder' | 'outside-projects' | 'target-not-a-folder' | 'target-unwritable' }
 
 export interface CarryLimits { entries: number; bytes: number; depth: number }
 const LIMITS: CarryLimits = { entries: CARRY_MAX_ENTRIES, bytes: CARRY_MAX_BYTES, depth: CARRY_MAX_DEPTH }
@@ -207,7 +235,9 @@ export async function carrySubagents(projectsRoot: string, folder: string, from:
     const target = path.join(toDir, 'subagents')
     for (const step of [toDir, target]) {
       const there = await folderThere(fsx, step)
-      if (there === 'not-a-folder' || there === 'failed') return { done: 'refused', why: 'target-not-a-folder' }
+      if (there === 'not-a-folder') return { done: 'refused', why: 'target-not-a-folder' }
+      // Not made, and nothing holds the name: the folder above refused it (no write access, a full disk).
+      if (there === 'failed') return { done: 'refused', why: 'target-unwritable' }
     }
     if (!inside(root, await fsx.realpath(target))) return { done: 'refused', why: 'outside-projects' }
     const t: Tally = { files: 0, kept: 0, skipped: 0, failed: 0, entries: 0, bytes: 0 }
@@ -241,8 +271,11 @@ export function transcriptNamed(transcriptPath: unknown): { projects: string; fo
  *  this computer's own sign-in), and the conversation it resumes by id. */
 export interface CarryLaunch { account: string; resumes: string | null | undefined }
 
-/** One tab's carry, armed by a switch that carried conversation `from`. */
-interface Armed { from: string; busy: boolean }
+/** One tab's carry, armed by a switch that carried conversation `from`:
+ *  whether a check runs now, how many ran, the projects folders a report
+ *  came from that were refused (never checked again), and the answers that
+ *  kept it armed already logged (each is logged once). */
+interface Armed { from: string; busy: boolean; checks: number; refusedFrom: Set<string>; said: Set<string> }
 
 export interface JournalCarryDeps {
   /** The projects folder the tab's launches use (this computer: the shared
@@ -252,14 +285,23 @@ export interface JournalCarryDeps {
   log?: (msg: string) => void
 }
 
+const sameId = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
+
 /**
- * The tabs of this computer: each tab's latest launch's account, and the
- * carry a switch armed. `launched` at every launch of a tab (null for a
- * launch that runs no Claude Code here), `reported` with every transcript
- * path its hooks report, `forget` when the tab closes.
+ * The tabs of this computer: each tab's latest launch's account, the account
+ * its conversation last ran on, the id it reported last, and the carry a
+ * switch armed. `launched` at every launch of a tab (null for a launch that
+ * runs no Claude Code here), `reported` with every transcript path its hooks
+ * and status line report, `prompted` at each prompt its hooks report,
+ * `forget` when the tab closes.
  */
 export class JournalCarries {
   private readonly accounts = new Map<string, string>()
+  /** The account of the launch that last reported a conversation it runs:
+   *  every report but a switched launch's report of the id it carries,
+   *  which Claude Code may name before it goes on under a new one. */
+  private readonly ranOn = new Map<string, string>()
+  private readonly lastId = new Map<string, string>()
   private readonly armed = new Map<string, Armed>()
   constructor(private readonly deps: JournalCarryDeps) {}
 
@@ -267,24 +309,32 @@ export class JournalCarries {
   isArmed(sessionId: string): boolean { return this.armed.has(sessionId) }
 
   launched(sessionId: string, launch: CarryLaunch | null): void {
-    const before = this.accounts.get(sessionId)
+    // The account the conversation last ran on; a tab with no report yet: its launch before.
+    const before = this.ranOn.get(sessionId) ?? this.accounts.get(sessionId)
     this.armed.delete(sessionId)
-    if (!launch) { this.accounts.delete(sessionId); return }
+    this.lastId.delete(sessionId)
+    if (!launch) { this.accounts.delete(sessionId); this.ranOn.delete(sessionId); return }
     this.accounts.set(sessionId, launch.account)
     if (before === undefined || before === launch.account) return
     if (typeof launch.resumes !== 'string' || !CONVERSATION_ID_RE.test(launch.resumes)) return
-    this.armed.set(sessionId, { from: launch.resumes, busy: false })
+    this.armed.set(sessionId, { from: launch.resumes, busy: false, checks: 0, refusedFrom: new Set(), said: new Set() })
     this.deps.log?.(`[journals] ${sessionId}: switched account on conversation ${launch.resumes}; its workflow journals go under the new id it reports`)
   }
 
   /** The tab reported the transcript it is on. A promise of what the copy
    *  did when this report ran one; null when it ran none. Never rejects. */
   reported(sessionId: string, transcriptPath: string): Promise<CarryOutcome> | null {
-    const a = this.armed.get(sessionId)
-    if (!a || a.busy) return null
+    const account = this.accounts.get(sessionId)
+    if (account === undefined) return null
     const named = transcriptNamed(transcriptPath)
-    if (!named || named.id.toLowerCase() === a.from.toLowerCase()) return null
+    if (!named) return null
+    this.lastId.set(sessionId, named.id)
+    const a = this.armed.get(sessionId)
+    const onCarried = a !== undefined && sameId(named.id, a.from)
+    if (!onCarried) this.ranOn.set(sessionId, account)
+    if (!a || a.busy || onCarried || a.refusedFrom.has(named.projects)) return null
     a.busy = true
+    a.checks++
     const fsx = this.deps.fs ?? nodeCarryFs
     return (async (): Promise<CarryOutcome> => {
       let outcome: CarryOutcome
@@ -296,19 +346,42 @@ export class JournalCarries {
       } catch {
         outcome = { done: 'nothing', why: 'unreadable' }
       }
-      // A report that may be followed by a better one keeps the carry armed.
-      const again = outcome.done === 'waiting' || (outcome.done === 'refused' && outcome.why === 'outside-projects')
+      // A report that may be followed by a better one keeps the carry armed, CARRY_CHECKS times at most.
+      const outside = outcome.done === 'refused' && outcome.why === 'outside-projects'
+      const again = outcome.done === 'waiting' || outside
+      const words = describeOutcome(outcome)
+      let gaveUp = false
       if (this.armed.get(sessionId) === a) {
-        if (again) a.busy = false
-        else this.armed.delete(sessionId)
+        if (outside) a.refusedFrom.add(named.projects)
+        if (again && a.checks < CARRY_CHECKS) a.busy = false
+        else { this.armed.delete(sessionId); gaveUp = again }
       }
-      this.deps.log?.(`[journals] ${sessionId}: ${a.from} -> ${named.id}: ${describeOutcome(outcome)}`)
+      // Every final answer; an answer that keeps it armed once (a waiting carry is checked at each status line).
+      if (!again || gaveUp || !a.said.has(words)) {
+        a.said.add(words)
+        this.deps.log?.(`[journals] ${sessionId}: ${a.from} -> ${named.id}: ${words}${gaveUp ? `; gave up after ${a.checks} checks` : ''}`)
+      }
       return outcome
     })()
   }
 
+  /** The tab's hooks reported a prompt. When its last report names the
+   *  carried id, Claude Code stayed on that conversation: no later id takes
+   *  its journals, and that is the account it runs on. */
+  prompted(sessionId: string): void {
+    const a = this.armed.get(sessionId)
+    const id = this.lastId.get(sessionId)
+    const account = this.accounts.get(sessionId)
+    if (!a || id === undefined || account === undefined || !sameId(id, a.from)) return
+    this.armed.delete(sessionId)
+    this.ranOn.set(sessionId, account)
+    this.deps.log?.(`[journals] ${sessionId}: stayed on conversation ${a.from} after the switch; nothing to carry`)
+  }
+
   forget(sessionId: string): void {
     this.accounts.delete(sessionId)
+    this.ranOn.delete(sessionId)
+    this.lastId.delete(sessionId)
     this.armed.delete(sessionId)
   }
 }
@@ -317,29 +390,4 @@ export class JournalCarries {
 export function describeOutcome(o: CarryOutcome): string {
   if (o.done === 'copied') return `copied ${o.files} file(s), kept ${o.kept} already there, skipped ${o.skipped}, failed ${o.failed}${o.stopped ? `, stopped at its ${o.stopped} bound` : ''}`
   return `${o.done} (${o.why})`
-}
-
-/** This computer's tabs (pty-manager's launches, the hooks' reports). */
-let local: JournalCarries | null = null
-function localCarries(): JournalCarries {
-  local ??= new JournalCarries({ projectsRoot: () => path.join(os.homedir(), '.claude', 'projects') })
-  return local
-}
-
-/** Test seam: the carries this computer's doors use (null: the default). */
-export function _setLocalJournalCarriesForTest(c: JournalCarries | null): void { local = c }
-
-/** A launch of tab `sessionId` on this computer (null: one that runs no Claude Code here). Never throws. */
-export function noteLocalClaudeLaunch(sessionId: string, launch: CarryLaunch | null): void {
-  try { localCarries().launched(sessionId, launch) } catch { /* the launch goes on */ }
-}
-
-/** A transcript path tab `sessionId`'s hooks reported. Never throws. */
-export function noteLocalClaudeTranscript(sessionId: string, transcriptPath: string): void {
-  try { void localCarries().reported(sessionId, transcriptPath) } catch { /* the report goes on */ }
-}
-
-/** Tab `sessionId` closed. */
-export function forgetLocalClaudeCarry(sessionId: string): void {
-  try { localCarries().forget(sessionId) } catch { /* nothing held */ }
 }

@@ -4,7 +4,8 @@
  * computer. Claude Code goes on under a new id after the switch, and a
  * workflow resume looks only under `<new id>/subagents/workflows/`, so the
  * old companion folder's `subagents/` is copied there once the new id is
- * reported (src/main/sessions/carried-journals.ts).
+ * reported (src/main/sessions/carried-journals.ts; this computer's doors and
+ * their log: src/main/sessions/local-journal-carries.ts).
  *
  * Every case runs on a temporary projects tree (os.tmpdir() is the test
  * worker's own root, tests/helpers/test-tmp.ts), never a real profile. None
@@ -17,13 +18,26 @@
  * taken; a carry armed with no account change, or with no conversation
  * resumed; a report from another projects folder taken; a second report
  * copying again; a closed tab's carry kept; the wiring dropped from the
- * launch, the hook route or the close.
+ * launch, the hook route, the prompt or the close. And (the review round):
+ * a Switch back after Claude Code's question was answered with Exit arming
+ * the carry (a /clear then took the old journals); a session that stayed on
+ * the carried id kept armed; a Restart on the new account before its new id
+ * dropping the carry; a waiting carry checked with no bound, or a refused
+ * projects folder checked again; this computer's carries built with no log,
+ * or logging every waiting check; a folder that could not be made named as
+ * a file there; a run cut off at the switch not copied as it is.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { carrySubagents, JournalCarries, transcriptNamed, CONVERSATION_ID_RE, PROJECT_FOLDER_RE, type CarryOutcome } from '../../../src/main/sessions/carried-journals'
+import { carrySubagents, JournalCarries, transcriptNamed, nodeCarryFs, CARRY_CHECKS, CONVERSATION_ID_RE, PROJECT_FOLDER_RE, type CarryFs, type CarryOutcome } from '../../../src/main/sessions/carried-journals'
+import { makeLocalJournalCarries, noteLocalClaudeLaunch, noteLocalClaudeTranscript, noteLocalClaudePrompt, forgetLocalClaudeCarry, startLocalJournalCarries, _setLocalJournalCarriesForTest } from '../../../src/main/sessions/local-journal-carries'
+import { hookEvent } from '../../../src/main/session-signals/hooks'
+
+/** What this computer's carries wrote to the main log (debug-logger's logInfo; vi.mock is hoisted above the imports). */
+const logged = vi.hoisted(() => [] as string[])
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: (...a: unknown[]) => { logged.push(a.map(String).join(' ')) } }))
 
 const OLD = '7399b534-0d3c-4b55-9f2a-0123456789ab'
 const NEW = '8043ebbf-1e2d-4c3b-8a79-ba9876543210'
@@ -149,6 +163,30 @@ describe('the copy of a carried conversation\'s subagents folder', () => {
     put(`${NEW}/subagents`, 'a file, not a folder\n')
     expect(await carrySubagents(projects, FOLDER, OLD, NEW)).toEqual({ done: 'refused', why: 'target-not-a-folder' })
     expect(filesUnder(path.join(project, NEW))).toEqual(['subagents'])
+  })
+
+  it('a destination folder that cannot be made (no write access there) is refused as unwritable, not as a file there, and nothing is written', async () => {
+    switched()
+    // The folder above refuses the new id's folder, as a read-only one would (EACCES); no ACL is changed here.
+    const denying: CarryFs = { ...nodeCarryFs, mkdir: async (p) => { if (path.basename(p) === NEW) throw Object.assign(new Error('denied'), { code: 'EACCES' }); await nodeCarryFs.mkdir(p) } }
+    expect(await carrySubagents(projects, FOLDER, OLD, NEW, denying)).toEqual({ done: 'refused', why: 'target-unwritable' })
+    expect(there(NEW)).toBe(false)
+    // The same for its subagents folder.
+    const denyingSub: CarryFs = { ...nodeCarryFs, mkdir: async (p) => { if (path.basename(p) === 'subagents') throw Object.assign(new Error('denied'), { code: 'EPERM' }); await nodeCarryFs.mkdir(p) } }
+    expect(await carrySubagents(projects, FOLDER, OLD, NEW, denyingSub)).toEqual({ done: 'refused', why: 'target-unwritable' })
+    expect(filesUnder(path.join(project, NEW))).toEqual([])
+  })
+
+  it('a run still going at the switch is copied as it is: a journal whose last line is cut short, and a run folder holding only a state file', async () => {
+    switched()
+    const cut = '{"step":1,"result":"done"}\n{"step":2,"res'
+    put(`${OLD}/subagents/workflows/wf-run-0002/journal.jsonl`, cut)
+    put(`${OLD}/subagents/workflows/wf-run-0003/state.json`, '{"started":true}')
+    const r = await carrySubagents(projects, FOLDER, OLD, NEW)
+    expect(r).toEqual({ done: 'copied', files: 4, kept: 0, skipped: 0, failed: 0 })
+    expect(read(`${NEW}/subagents/workflows/wf-run-0002/journal.jsonl`)).toBe(cut)
+    expect(read(`${NEW}/subagents/workflows/wf-run-0003/state.json`)).toBe('{"started":true}')
+    expect(read(`${NEW}/subagents/workflows/${RUN}/journal.jsonl`)).toBe(JOURNAL)
   })
 
   it('stops at its entry and byte bounds; what it copied stays', async () => {
@@ -284,6 +322,162 @@ describe('a tab\'s carry: armed by a switch that carried its conversation, run o
     c.launched('tab', { account: 'profile-c', resumes: OLD })
     expect(c.isArmed('tab')).toBe(false)
   })
+
+  /** The tab on account A with conversation OLD, reported, then switched to B carrying it. */
+  function switchedTab(c: JournalCarries): void {
+    c.launched('tab', { account: 'profile-a', resumes: null })
+    expect(c.reported('tab', report(OLD))).toBeNull()
+    c.launched('tab', { account: 'profile-b', resumes: OLD })
+    expect(c.isArmed('tab')).toBe(true)
+  }
+
+  it('Switch back after Claude Code\'s question was answered with Exit arms nothing: a /clear after it copies nothing', () => {
+    switched()
+    put(`${OTHER}.jsonl`, '{}\n')
+    const c = carries()
+    switchedTab(c)
+    // Its start on B may name the carried id before the question; the answer is Exit, so no new id comes.
+    expect(c.reported('tab', report(OLD))).toBeNull()
+    // Switch back: a launch on the account the conversation last ran on, resuming it.
+    c.launched('tab', { account: 'profile-a', resumes: OLD })
+    expect(c.isArmed('tab')).toBe(false)
+    expect(c.reported('tab', report(OLD))).toBeNull()
+    // A /clear: another id, with its transcript there.
+    expect(c.reported('tab', report(OTHER))).toBeNull()
+    expect(there(OTHER)).toBe(false)
+  })
+
+  it('a session that stayed on the carried id (a prompt while it is on it) is disarmed: a /clear after it copies nothing, and it runs on the new account now', () => {
+    switched()
+    put(`${OTHER}.jsonl`, '{}\n')
+    const c = carries()
+    switchedTab(c)
+    expect(c.reported('tab', report(OLD))).toBeNull()
+    c.prompted('tab')
+    expect(c.isArmed('tab')).toBe(false)
+    expect(logs.some((l) => l.includes(`[journals] tab: stayed on conversation ${OLD} after the switch; nothing to carry`))).toBe(true)
+    expect(c.reported('tab', report(OTHER))).toBeNull()
+    expect(there(OTHER)).toBe(false)
+    // It ran on B: a Restart there arms nothing.
+    c.launched('tab', { account: 'profile-b', resumes: OTHER })
+    expect(c.isArmed('tab')).toBe(false)
+  })
+
+  it('a prompt before the switched session reported anything, or on its new id, disarms nothing', async () => {
+    switched()
+    fs.rmSync(path.join(project, `${NEW}.jsonl`))
+    const c = carries()
+    switchedTab(c)
+    c.prompted('tab')
+    expect(c.isArmed('tab')).toBe(true)
+    expect(await c.reported('tab', report(NEW))).toEqual({ done: 'waiting', why: 'no-transcript' })
+    c.prompted('tab')
+    expect(c.isArmed('tab')).toBe(true)
+    put(`${NEW}.jsonl`, '{}\n')
+    expect((await c.reported('tab', report(NEW)))?.done).toBe('copied')
+  })
+
+  it('a Restart on the new account before its new id arrives keeps the carry: the conversation has not run there yet', async () => {
+    switched()
+    const c = carries()
+    switchedTab(c)
+    c.launched('tab', { account: 'profile-b', resumes: OLD })
+    expect(c.isArmed('tab')).toBe(true)
+    expect((await c.reported('tab', report(NEW)))?.done).toBe('copied')
+  })
+
+  it('a carry that waits is checked at most CARRY_CHECKS times, then gives up; the wait is logged once, the giving up once', async () => {
+    switched()
+    fs.rmSync(path.join(project, `${NEW}.jsonl`))
+    const c = carries()
+    switchedTab(c)
+    for (let i = 0; i < CARRY_CHECKS; i++) expect(await c.reported('tab', report(NEW)), `check ${i + 1}`).toEqual({ done: 'waiting', why: 'no-transcript' })
+    expect(c.isArmed('tab')).toBe(false)
+    expect(c.reported('tab', report(NEW))).toBeNull()
+    const waits = logs.filter((l) => l.includes(`${OLD} -> ${NEW}: waiting (no-transcript)`))
+    expect(waits).toHaveLength(2)
+    expect(waits[1]).toContain(`gave up after ${CARRY_CHECKS} checks`)
+  })
+
+  it('a projects folder a report was refused from is not checked again; the refusal is logged once', async () => {
+    switched()
+    const elsewhere = path.join(base, 'elsewhere', '.claude', 'projects')
+    fs.mkdirSync(path.join(elsewhere, FOLDER), { recursive: true })
+    let reads = 0
+    const counting: CarryFs = { ...nodeCarryFs, realpath: (p) => { reads++; return nodeCarryFs.realpath(p) } }
+    const c = new JournalCarries({ projectsRoot: () => projects, fs: counting, log: (m) => logs.push(m) })
+    switchedTab(c)
+    expect(await c.reported('tab', report(NEW, elsewhere))).toEqual({ done: 'refused', why: 'outside-projects' })
+    const after = reads
+    expect(after).toBeGreaterThan(0)
+    expect(c.reported('tab', report(NEW, elsewhere))).toBeNull()
+    expect(reads).toBe(after)
+    expect(logs.filter((l) => l.includes('refused (outside-projects)'))).toHaveLength(1)
+    expect((await c.reported('tab', report(NEW)))?.done).toBe('copied')
+  })
+})
+
+describe('this computer\'s carries, through its doors, write to the main log', () => {
+  const report = (id: string): string => path.join(projects, FOLDER, `${id}.jsonl`)
+  /** Waits for a log line (the doors do not hand back the copy's promise). */
+  async function line(part: string): Promise<void> {
+    const start = Date.now()
+    while (!logged.some((l) => l.includes(part))) {
+      if (Date.now() - start > 5000) throw new Error(`no log line with ${part}: ${logged.join(' | ')}`)
+      await new Promise((r) => setTimeout(r, 10))
+    }
+  }
+  beforeEach(() => { logged.length = 0 })
+  afterEach(() => { _setLocalJournalCarriesForTest(null) })
+
+  it('the arm, a first wait, the copy and a close, by makeLocalJournalCarries', async () => {
+    switched()
+    fs.rmSync(path.join(project, `${NEW}.jsonl`))
+    _setLocalJournalCarriesForTest(makeLocalJournalCarries(() => projects))
+    noteLocalClaudeLaunch('tab', { account: 'profile-a', resumes: null })
+    noteLocalClaudeTranscript('tab', report(OLD))
+    noteLocalClaudeLaunch('tab', { account: 'profile-b', resumes: OLD })
+    expect(logged).toContain(`[journals] tab: switched account on conversation ${OLD}; its workflow journals go under the new id it reports`)
+    noteLocalClaudeTranscript('tab', report(NEW))
+    await line(`[journals] tab: ${OLD} -> ${NEW}: waiting (no-transcript)`)
+    put(`${NEW}.jsonl`, '{}\n')
+    noteLocalClaudeTranscript('tab', report(NEW))
+    await line(`[journals] tab: ${OLD} -> ${NEW}: copied 2 file(s), kept 0 already there`)
+    expect(read(`${NEW}/subagents/workflows/${RUN}/journal.jsonl`)).toBe(JOURNAL)
+    // A close forgets the tab: launched again on another account it arms nothing.
+    forgetLocalClaudeCarry('tab')
+    logged.length = 0
+    noteLocalClaudeLaunch('tab', { account: 'profile-c', resumes: NEW })
+    expect(logged).toEqual([])
+  })
+
+  it('a prompt on the carried id, by its door', () => {
+    _setLocalJournalCarriesForTest(makeLocalJournalCarries(() => projects))
+    noteLocalClaudeLaunch('tab', { account: 'profile-a', resumes: null })
+    noteLocalClaudeTranscript('tab', report(OLD))
+    noteLocalClaudeLaunch('tab', { account: 'profile-b', resumes: OLD })
+    noteLocalClaudeTranscript('tab', report(OLD))
+    noteLocalClaudePrompt('tab')
+    expect(logged).toContain(`[journals] tab: stayed on conversation ${OLD} after the switch; nothing to carry`)
+  })
+
+  it('its start hears the hooks\' prompts from the session signals module, once however often it is called; another event is not a prompt', () => {
+    const c = makeLocalJournalCarries(() => projects)
+    const heard = vi.spyOn(c, 'prompted')
+    _setLocalJournalCarriesForTest(c)
+    startLocalJournalCarries()
+    startLocalJournalCarries()
+    noteLocalClaudeLaunch('tab', { account: 'profile-a', resumes: null })
+    noteLocalClaudeTranscript('tab', report(OLD))
+    noteLocalClaudeLaunch('tab', { account: 'profile-b', resumes: OLD })
+    noteLocalClaudeTranscript('tab', report(OLD))
+    hookEvent({ sessionId: 'tab', event: 'Stop', payload: {}, ts: 1 }, 'gateway')
+    expect(logged.filter((l) => l.includes('stayed on conversation'))).toEqual([])
+    expect(heard).not.toHaveBeenCalled()
+    hookEvent({ sessionId: 'tab', event: 'UserPromptSubmit', payload: {}, ts: 2 }, 'gateway')
+    expect(heard).toHaveBeenCalledTimes(1)
+    expect(logged.filter((l) => l.includes('stayed on conversation'))).toEqual([`[journals] tab: stayed on conversation ${OLD} after the switch; nothing to carry`])
+  })
 })
 
 describe('the wiring on this computer', () => {
@@ -299,5 +493,15 @@ describe('the wiring on this computer', () => {
   })
   it('a close (not a Restart) forgets the tab\'s carry', () => {
     expect(src('src/main/ipc/pty-handlers.ts')).toContain("if (reason !== 'restart' && typeof sessionId === 'string') forgetLocalClaudeCarry(sessionId)")
+  })
+  it('the hooks\' prompts reach it (a session that stayed on the carried id): main starts it at boot', () => {
+    expect(src('src/main/index.ts')).toMatch(/\n\s*startLocalJournalCarries\(\)\r?\n/)
+  })
+  it('the doors\' carries are built with the main log (makeLocalJournalCarries, tested above), on the shared projects folder; the rules\' module imports no logger', () => {
+    expect(src('src/main/sessions/carried-journals.ts')).not.toMatch(/from '\.\.\/debug-logger'|logInfo/)
+    const code = src('src/main/sessions/local-journal-carries.ts')
+    expect(code).toContain('local ??= makeLocalJournalCarries()')
+    expect(code).toMatch(/export function makeLocalJournalCarries\(projectsRoot: \(\) => string = \(\) => path\.join\(os\.homedir\(\), '\.claude', 'projects'\)\): JournalCarries \{\s*return new JournalCarries\(\{ projectsRoot, log: \(m\) => logInfo\(m\) \}\)/)
+    expect(code).toContain("import { logInfo } from '../debug-logger'")
   })
 })

@@ -548,7 +548,7 @@ describe('main composes the attribution beside the transcript binder (MP10)', ()
     // and outside its optional call, so it is not gated by logging either and
     // gates nothing before it (behaviour: carried-journals.test.ts).
     expect(code).toMatch(/import \{[^}]*\brouteHookTranscriptPath\b[^}]*\} from '\.\/pty-manager'/)
-    expect(code).toMatch(/import \{ noteLocalClaudeTranscript \} from '\.\/sessions\/carried-journals'/)
+    expect(code).toMatch(/import \{[^}]*\bnoteLocalClaudeTranscript\b[^}]*\} from '\.\/sessions\/local-journal-carries'/)
     const route = /const routeTranscriptPath = \(sessionId: string, path: string\) => \{\s*routeHookTranscriptPath\(sessionId, path, \{\s*attribute: attributeTranscript,\s*bind: \(sid, p\) => \{\s*getTranscriptBinder\(\)\?\.notifyTranscriptPath\(sid, p\)\s*noteLocalClaudeTranscript\(sid, p\)\s*\},\s*\}\)\s*\}/
     expect(code).toMatch(route)
     expect(ptyCode).toMatch(/export function routeHookTranscriptPath\([\s\S]*?\): void \{\s*if \(keptForItsTab\(sessionId\) \|\| noteCodexHookTranscript\(sessionId, transcriptPath\)\) return\s*(?:\/\/[^\n]*\n\s*)*noteClaudeTranscript\(sessionId, transcriptPath\)\s*claude\.attribute\(sessionId, transcriptPath\)\s*claude\.bind\(sessionId, transcriptPath\)\s*\}/)

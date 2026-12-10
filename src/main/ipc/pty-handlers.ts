@@ -69,7 +69,7 @@ import { launchLookupsArmed } from '../launch-lookups-armed'
 import { spawnFoldersWantHardeningAhead, hardenSpawnFoldersAhead, SPAWN_FOLDERS_WAIT_MS } from '../spawn-folders-ahead'
 import { startSshProgramLookup } from '../ssh-program'
 import { dropResumeAtFreshStart } from '../fresh-conversation'
-import { forgetLocalClaudeCarry } from '../sessions/carried-journals'
+import { forgetLocalClaudeCarry } from '../sessions/local-journal-carries'
 
 /** SSH options as received from the renderer (no passwords — only configId) */
 interface RendererSSHOptions {
