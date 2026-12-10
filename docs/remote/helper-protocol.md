@@ -372,6 +372,7 @@ Values come as arguments after the script; content comes on stdin.
 | `selftest`, `list`, `end --session <sid>`, each `--nonce <n>` | one-shot exec | R6 |
 | `run --nonce <n> --timeout <seconds>` | one `ssh -T` exec with no terminal; its request and the program's input on standard input | 2.1.3-beta.21 (protocol change 6, the one-shot run mode, below; aicc_planning#446); Windows from 2.1.3-beta.30 |
 | `tools` | one-shot exec, nothing on standard input; This computer runs the app's bundled helper file itself (plan 2.1.3-beta.32 D55) | 2.1.3-beta.32, helper 0.2.0 (the tools mode, below; aicc_planning#535); the app's side is plan lane L5 |
+| `memory` | one-shot exec, nothing on standard input; another machine only (This computer is read by the app itself, in a worker thread) | 2.1.3-beta.34, lane MB (the memory mode, below); the Memory page |
 
 The CLI or sudo starts `emit` (statusline and hook command, R6, R7), `mcp`
 (stdio MCP server, R8) and `askpass` (sudo wrapper, R11), each with
@@ -756,6 +757,61 @@ set. The line:
 - A helper before 0.2.0 has no `tools` and answers it with a usage error,
   2, at once: such a machine has no stamps until the app brings it this
   helper, and its Check is not failed by it (plan lane L5).
+
+**The memory mode** (from 2.1.3-beta.34, lane MB; `helper/src/memory.rs`,
+`helper/tests/memory.rs`). What Claude Code's memory and rules are on the
+machine, as counts and sizes, for the app's Memory page: a machine's card
+there is filled from it. `aicc-helper memory` takes no argument: any, one
+that is not Unicode included, is a usage error (2) and nothing is read. It
+prints one line of JSON, version 1, and exits 0; 1 when standard output
+cannot be written:
+
+```text
+{"v":1,"sep":"/","global":{"lines":28,"bytes":1946},"projects":[{"key":"-home-you-code-infra","path":"~/code/infra","gone":false,"claude":{"lines":64,"bytes":3174},"index":{"lines":88,"bytes":9626},"notes":61,"in_index":55,"note_bytes":214300}],"truncated":false}
+```
+
+- `sep`: the machine's path separator. `global`: `~/.claude/CLAUDE.md`
+  (its lines and bytes), or null where there is none. The home folder is
+  `HOME` (`USERPROFILE` on Windows), only when it is a full path; without
+  one the line has no project and `global` is null.
+- One entry for each project memory folder, `~/.claude/projects/<key>/memory`
+  (a plain folder, not a link), in the keys' order, at most 256: `key`, the
+  folder's own name; `path`, the project folder the key stands for, written
+  from `~` under the home folder; `gone`, no folder answers to the key any
+  more (moved or deleted: the page's Left behind); `claude`, the project's
+  `CLAUDE.md` or `.claude/CLAUDE.md`; `agents`, its `AGENTS.md` with
+  `load`, how Claude Code takes it (`imported` by CLAUDE.md, `only` with no
+  CLAUDE.md, `off` beside a CLAUDE.md that does not import it); `index`, its
+  `MEMORY.md`; `notes`, the `*.md` files at the memory folder's top
+  (MEMORY.md aside); `in_index`, how many of them MEMORY.md names; and
+  `note_bytes`, their bytes. Each file as `{"lines","bytes"}`; a member is
+  absent where its file is not there (or is a link), and a project left
+  behind has no `claude` or `agents`.
+- The project folder is found as Claude Code names the memory folder: the
+  folder's path with each character that is not an ASCII letter or digit
+  written `-` (src/shared/project-key.ts). The key is matched against the
+  folder names on the way down from its root (`/`, or a drive `X:\`, case
+  aside on Windows); a key no folder answers to is `gone`, its `path` the
+  deepest folder reached and what of the key is left. A key over 200
+  characters (Claude Code cuts those and adds a hash) or of another shape is
+  not walked: its `path` is the key, not `gone`, with no rules files.
+- Counts, sizes and those folders only. No note's name leaves the machine,
+  nor any text of any file: MEMORY.md and CLAUDE.md are read there (4 MiB
+  each at most) and reduced to their lines, whether MEMORY.md names each
+  note, and whether CLAUDE.md imports AGENTS.md (`@AGENTS.md` or
+  `@./AGENTS.md`).
+- It only reads: nothing is written, started or changed.
+- Bounded: 20,000 names a folder, 600 folders listed to match the keys, 40
+  levels, 8 seconds for the whole mode, and 256 KiB for the line (projects
+  past it are left out). A reading cut short by a bound says so:
+  `truncated` true.
+- The app (`src/main/memory-remote.ts` readMemoryLine) reads the line
+  strictly: another version, a field it does not name, in the line or in a
+  project, or a count that is not one, and the machine is Not read. It asks
+  only a machine whose last Check passed with this build's helper
+  (`machines:remote:memory`, the fixed `memory` script of each table); a
+  helper before this mode answers a usage error, 2, and the machine is Not
+  read.
 
 **The probes' gate.** A review runs on a machine only once probes PV1 and PV2
 (`tests/live/remote-review.live.ts`, helper/probes/README.md) have passed on
