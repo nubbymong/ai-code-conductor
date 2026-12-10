@@ -77,6 +77,19 @@ describe('the caps on a group and a part (mockup v8: .jg max-width 560px, .jg-pa
     expect(name.get('text-overflow')).toBe('ellipsis')
   })
 
+  // 2.1.3-beta.33's VM review of the candidate, finding 4: on the 10px line
+  // box the .cap's line-height: 1 gives it, the name's clip cut the tail of
+  // a p in "example.dev", and would hide an underscore.
+  it('the name\'s line box is taller than its 10px text, inside the 18px pill, so a descender is not cut', () => {
+    const name = rule('.cap-name')
+    expect(rule('.cap').get('font-size')).toBe('10px')
+    expect(rule('.cap').get('height')).toBe('18px')
+    const lh = parseFloat(name.get('line-height') ?? '0')
+    expect(lh).toBeGreaterThanOrEqual(13)
+    expect(lh).toBeLessThanOrEqual(18)
+    expect(name.get('text-overflow')).toBe('ellipsis')
+  })
+
   it('a long name is drawn in the part\'s name, the box that gives way', () => {
     const container = document.createElement('div')
     document.body.appendChild(container)
