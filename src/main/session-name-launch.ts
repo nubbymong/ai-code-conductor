@@ -27,10 +27,13 @@
  * start and every sh-family route hand the name over exactly.
  *
  * No name for an Ask Conductor tab (its own naming is not this lane's), a
- * terminal, or a sign-in tab.
+ * terminal, or a sign-in tab; nor for a launch whose user's extra arguments
+ * (Advanced) name the session themselves (userNamesSession): theirs is the
+ * only name it gets.
  */
 import { cleanSessionName, sessionNameForWindowsShell } from '../shared/session-name'
 import { quoteArgForShell } from '../shared/shell-quote'
+import { logInfo } from './debug-logger'
 
 /** The variable a local Claude Code launch typed into the tab's shell reads
  *  the name from. App-owned: one inherited from the app's own environment is
@@ -47,17 +50,43 @@ export interface SessionNameSource {
   configLabel?: string
   isAsk?: boolean
   shellOnly?: boolean
+  /** The user's own extra arguments (Advanced), as the launch places them. */
+  extraArgs?: string
+}
+
+/**
+ * Whether the user's extra arguments name the session themselves: Claude
+ * Code's `--name <name>`, `--name=<name>` or `-n <name>`, before a `--` (after
+ * which a word is not an option). Their words are split on whitespace, as
+ * every launch places them (IPC-charset-guarded, no quoting in them).
+ */
+export function userNamesSession(extraArgs: string | undefined): boolean {
+  if (typeof extraArgs !== 'string') return false
+  for (const word of extraArgs.trim().split(/\s+/)) {
+    if (word === '--') return false
+    if (word === '--name' || word.startsWith('--name=') || word === '-n') return true
+  }
+  return false
 }
 
 /**
  * The name a Claude Code launch is handed: the tab's own (pty:spawn's
  * `configLabel`, which TerminalView sets to the tab's name, else its
  * config's), cleaned (cleanSessionName). Null for an Ask Conductor tab, a
- * terminal (shell only) and a name with nothing left.
+ * terminal (shell only) and a name with nothing left; and (review finding 5)
+ * for a launch whose user's extra arguments name the session (userNamesSession):
+ * two names would reach Claude Code, the user's last, so it would report
+ * theirs, the tab's name would never match it, and neither direction would
+ * sync. Theirs wins on its own, and one line says so.
  */
 export function launchSessionName(o: SessionNameSource | undefined): string | null {
   if (!o || o.isAsk === true || o.shellOnly === true) return null
-  return cleanSessionName(o.configLabel, LAUNCH_NAME_MAX)
+  const name = cleanSessionName(o.configLabel, LAUNCH_NAME_MAX)
+  if (name !== null && userNamesSession(o.extraArgs)) {
+    logInfo('[session-name] the extra arguments name the session (--name or -n), so the tab\'s name is not handed over at this start')
+    return null
+  }
+  return name
 }
 
 /** The reference a launch line typed into this computer's shell carries

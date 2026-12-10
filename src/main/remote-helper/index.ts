@@ -636,7 +636,7 @@ export function remoteTerminalEnv(settings: Readonly<Record<string, unknown>> | 
  */
 export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord, options: RemoteSpawnOptions, settings: Readonly<Record<string, unknown>> | null, systemPrefersDark: () => boolean, sid: string, cols: number, rows: number, tools = false, resumes = false, launchAs: Pick<RemoteLaunchOptions, 'configDir' | 'signIn' | 'conversation' | 'pickConversation'> = {}, sudoToken?: string): RemoteLaunchPlan {
   const remotePath = options.ssh?.remotePath
-  const sessionName = launchSessionName({ configLabel: options.configLabel, isAsk: options.isAsk })
+  const sessionName = launchSessionName({ configLabel: options.configLabel, isAsk: options.isAsk, extraArgs: options.extraArgs })
   const launchOptions: RemoteLaunchOptions = {
     // 2.1.3-beta.20 section 3: the account's own folder on the host, and a sign-in tab's sign-in.
     ...(launchAs.configDir ? { configDir: launchAs.configDir } : {}),

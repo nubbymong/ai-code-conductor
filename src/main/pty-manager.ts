@@ -3753,7 +3753,7 @@ function spawnPtyResolved(
     // (session-name-launch.ts sshSessionNameFlag), after the app's own options
     // and before the user's words. This line only ever starts Claude Code, so
     // a config saved as shell only (Launch Claude) gets it too.
-    const sshNameFlag = sshSessionNameFlag(launchSessionName({ configLabel: options?.configLabel, isAsk: options?.isAsk }), isWindowsRemote)
+    const sshNameFlag = sshSessionNameFlag(launchSessionName({ configLabel: options?.configLabel, isAsk: options?.isAsk, extraArgs: options?.extraArgs }), isWindowsRemote)
     const claudeCommonFlags = [
       options?.effortLevel ? `--effort ${options.effortLevel}` : '',
       claudeModelCommonFlag,

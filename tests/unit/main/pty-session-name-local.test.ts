@@ -230,6 +230,16 @@ describe('a line typed into the shell: the name rides the session\'s variable', 
     expect(line).toContain(flag.trimEnd())
   })
 
+  // Review finding 5 (fixer round). Mutation to prove this can fail: drop
+  // the user's extra arguments from launchSessionName's reading.
+  it('the user\'s own --name in the extra arguments: no variable, no reference, theirs is the only name', async () => {
+    spawnPty(fakeWin, SID, { cols: 100, rows: 30, cwd: tmp, configLabel: NAME, extraArgs: '--name mine' } as never)
+    const { line, env } = await launched()
+    expect(env[SESSION_NAME_ENV]).toBeUndefined()
+    expect(line).not.toContain(sessionNameRef(WIN))
+    expect(line.split('--name').length - 1, line).toBe(1)
+  })
+
   it('an Ask Conductor tab: no name', async () => {
     spawnPty(fakeWin, SID, { cols: 100, rows: 30, cwd: tmp, configLabel: 'Ask Conductor', isAsk: true } as never)
     const { line, env } = await launched()

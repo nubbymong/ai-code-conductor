@@ -92,6 +92,18 @@ describe('a POSIX host', () => {
     expect(line).not.toContain('big')
   })
 
+  // Review finding 5 (fixer round). Mutation to prove this can fail: leave
+  // extraArgs out of the SSH branch's launchSessionName.
+  it('the user\'s own --name in the extra arguments: theirs is the only name on the line', () => {
+    for (const extraArgs of ['--name mine', '-n mine']) {
+      h.writes = []; h.dataCbs = []
+      const line = launchLine({ ...SSH, detachable: false }, 'none', NAME, extraArgs)
+      expect(line).not.toContain(sshSessionNameFlag(NAME, false))
+      expect(line.endsWith(`--mcp-config ~/.claude/mcp-${SID}.json ${extraArgs}`), line).toBe(true)
+      killPty(SID)
+    }
+  })
+
   it('no name: no option, and the line is as before', () => {
     const line = launchLine({ ...SSH, detachable: false }, 'none', undefined)
     expect(line).not.toContain('--name')

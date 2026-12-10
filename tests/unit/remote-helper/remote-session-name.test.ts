@@ -114,6 +114,15 @@ describe('core\'s launch takes the tab\'s name from the spawn', () => {
   it('never for a sign-in tab', () => {
     expect(spec({ configLabel: 'x' }, { configDir: '/home/dev/.aicc/accounts/p1', signIn: {} }).argv).not.toContain('--name')
   })
+
+  // Review finding 5 (fixer round). Mutation to prove this can fail: leave
+  // extraArgs out of remoteLaunchOf's launchSessionName.
+  it('never when the user\'s own extra arguments name the session: theirs is the only name', () => {
+    const argv = spec({ configLabel: 'x', extraArgs: '-n mine' }).argv
+    expect(argv).not.toContain('--name')
+    expect(argv.filter((a: string) => a === '-n')).toHaveLength(1)
+    expect(after(argv, '-n')).toBe('mine')
+  })
 })
 
 describe('the status gives the tab Claude Code\'s name for the session', () => {

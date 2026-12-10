@@ -222,6 +222,19 @@ describe('launchSessionName: the name a Claude Code launch is handed', () => {
   it('at most pty:spawn\'s bound of 100 characters', () => {
     expect(launchSessionName({ configLabel: 'x'.repeat(250) })).toHaveLength(100)
   })
+
+  // Review finding 5 (fixer round): a config whose Advanced extra arguments
+  // already name the session (the owner's way before this lane) launched with
+  // two names; the user's came last and won, so the tab never matched it and
+  // neither direction synced. Mutation to prove this can fail: ignore extraArgs.
+  it('none when the user\'s own extra arguments name the session (--name, --name=, -n), so theirs is the only one', () => {
+    for (const extraArgs of ['--name mine', '--name=mine', '-n mine', '--verbose --name mine', '--add-dir /x -n mine']) {
+      expect(launchSessionName({ configLabel: 'tab', extraArgs }), extraArgs).toBeNull()
+    }
+    for (const extraArgs of ['', '--verbose', '--named x', '--no-name', '--names', '-- --name x', '--team-name x']) {
+      expect(launchSessionName({ configLabel: 'tab', extraArgs }), extraArgs).toBe('tab')
+    }
+  })
 })
 
 describe('a line typed into this computer\'s shell: the name rides the session\'s variable', () => {
