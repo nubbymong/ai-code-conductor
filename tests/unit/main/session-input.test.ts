@@ -611,7 +611,12 @@ describe('pasteEnvelope: a channel message, as a Tier 1 paste', () => {
     await vi.advanceTimersByTimeAsync(1000)
     expect(first.writes).toEqual(['Q'.repeat(256)])
     const second = h.ptys[before].writes.join('')
-    expect(second).not.toContain('QQ')
+    // Not 'QQ': the new run's launch line names its cwd, the random temp folder
+    // (ccc-vitest-<tag>-<six random characters>), and two Qs side by side in
+    // those six come up now and then (CI run 48615447841). A leftover chunk of
+    // the envelope is 256 Qs, or 232 and the Enter; the folder's name cannot
+    // hold eight in a row.
+    expect(second).not.toContain('Q'.repeat(8))
     expect(second).not.toContain('waiting')
   })
 
