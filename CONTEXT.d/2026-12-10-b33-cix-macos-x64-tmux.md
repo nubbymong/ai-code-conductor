@@ -91,6 +91,46 @@ Runs (workflow_dispatch of ci.yml with `remote_helper_e2e=true` only):
 
 b08663ebf after these runs changes only the workflow comment's wording.
 
+Review round (independent review of ca197c952, five findings, all handled):
+
+- MINOR, the install step's login-shell probe. Under pipefail and errexit
+  `command -v tmux` ended the step with no message when the shell found no
+  tmux. The probe now runs `command -v tmux || echo none` and the
+  assignment ends in `|| true`, so a missing tmux, or a shell that fails,
+  reaches the step's own error line ("finds none" / "finds nothing"). Shown
+  on a stand-in shell: the old three lines exit 1 with no output for a shell
+  without tmux and for one that fails; the new ones print the error line;
+  with tmux found both pass.
+- MINOR, the hand-kept recipe revision r1 in the cache key. Gone. The key now
+  ends in `recipe-<digest>`: the first 12 hex digits of the SHA-256 of the
+  build step's run text and env, as JSON. The unit test computes the digest
+  from the step and fails, naming the new one, when the step changes, so an
+  edited recipe cannot keep the old key and restore an older build. Taken
+  over the other option (the recipe in a script keyed with hashFiles) to
+  stay inside the lane's three files; the digest is derived, not kept by hand.
+- NIT, the job header comment said Homebrew built the Intel tmux. It now says
+  the tmux release Homebrew ships, built from pinned source; the test's
+  wording follows.
+- NIT, the restore step's `with` is now pinned whole (path and key only), so
+  a lookup-only or fail-on-cache-miss option cannot be added unseen.
+- NIT, commit 81e9168d2 is a CI-only change committed as `fix(remote)`.
+  History stays (no amend). If the lane is squash-merged into the beta.33
+  aggregate, the squash subject should be `ci(remote): ...`.
+
+Each new pin was shown red without its fix, one mutant of the workflow at a
+time: the probe without `|| echo none`, without `|| true`, the message
+without the default, a recipe edit with the key left alone (red on the
+digest only, naming the new digest), a `lookup-only` on the restore step,
+and the whole previous workflow (red on the digest). The key changed, so the
+first run on the new key builds cold.
+
+Run of the review round, workflow_dispatch of ci.yml with
+`remote_helper_e2e=true` only: 48472507969, head 73c2cc22c, COLD cache on the
+new key: run success, all 13 jobs success. macos-x64: restore 1 s ("Cache
+not found"), build 5 min 11 s (the runner was slower than on 48464796538),
+save 1 s, install 1 s ("an interactive login shell's tmux:
+/usr/local/bin/tmux", "tmux 3.8a"); device check 32 passed.
+
 Cache scope: a branch's runs read its own caches and the default branch's,
 so the first dispatch on each new branch builds once (about 3.5 minutes)
 and later ones restore.
