@@ -113,21 +113,64 @@ describe('the run: adopt, current, replaced, dropped', () => {
     const ids = [fresh(), fresh()]
     const made = ids.map((id, i) => dir.adoptRun(id, { ptyProcess: proc(40 + i), window: win, agent: null, appStartedCli: false }))
     for (const [i, id] of ids.entries()) {
-      expect(dir.runs()).toContain(made[i])
+      expect(dir.currentRuns()).toContain(made[i])
       expect(dir.runningIds()).toContain(id)
       expect(dir.runsById.get(id)).toBe(made[i])
       expect(dir.runsById.has(id)).toBe(true)
       expect(dir.runsById.get(id)?.ptyProcess).toBe(made[i].ptyProcess)
     }
-    expect(dir.runsById.size).toBe(dir.runs().length)
+    expect(dir.runsById.size).toBe(dir.currentRuns().length)
     expect([...dir.runsById.keys()]).toEqual(dir.runningIds())
-    expect([...dir.runsById.values()]).toEqual(dir.runs())
+    expect([...dir.runsById.values()]).toEqual(dir.currentRuns())
     expect([...dir.runsById].map(([id]) => id)).toEqual(dir.runningIds())
     const seen: string[] = []
     dir.runsById.forEach((_run, id) => { seen.push(id) })
     expect(seen).toEqual(dir.runningIds())
     for (const id of ids) dir.dropRun(id, 'ending')
     for (const id of ids) expect(dir.runsById.get(id)).toBeUndefined()
+  })
+})
+
+describe('the order runs and pending starts are listed in: the old maps\' own', () => {
+  // getActivePtySessionIds, killAllPty and gracefulExitAllPty listed the ids in the maps' order: a key kept its place
+  // when it was set again, and went last when it had been deleted first.
+  const only = (ids: string[], list: string[]): string[] => list.filter((id) => ids.includes(id))
+  const adopt = (id: string): void => { dir.adoptRun(id, { ptyProcess: proc(70), window: win, agent: null, appStartedCli: false }) }
+
+  it('a run replaced in place keeps its place; one dropped and adopted again goes last', () => {
+    const [a, b, c] = [fresh(), fresh(), fresh()]
+    for (const id of [a, b, c]) adopt(id)
+    adopt(a)
+    expect(only([a, b, c], dir.runningIds()), 'replaced in place').toEqual([a, b, c])
+    dir.dropRun(a, 'ending')
+    adopt(a)
+    expect(only([a, b, c], dir.runningIds()), 'dropped, then adopted').toEqual([b, c, a])
+    expect(only([a, b, c], [...dir.runsById.keys()])).toEqual([b, c, a])
+    for (const id of [a, b, c]) dir.dropRun(id, 'ended')
+  })
+
+  it('a pending start set again keeps its place; one cleared and set again goes last, its record kept or not', () => {
+    const [a, b] = [fresh(), fresh()]
+    dir.setSessionLive(a, true) // the record stays across the clear: only the start's own order can put it last
+    dir.setPendingStart(a, start())
+    dir.setPendingStart(b, start())
+    dir.setPendingStart(a, start())
+    expect(only([a, b], dir.pendingStarts().map(([id]) => id))).toEqual([a, b])
+    dir.clearPendingStart(a)
+    dir.setPendingStart(a, start())
+    expect(only([a, b], dir.pendingStarts().map(([id]) => id))).toEqual([b, a])
+    for (const id of [a, b]) dir.clearPendingStart(id)
+    dir.setSessionLive(a, false)
+  })
+
+  it('a record kept by another fact does not keep its run\'s place', () => {
+    const [a, b] = [fresh(), fresh()]
+    dir.setSessionLive(a, true)
+    adopt(b)
+    adopt(a)
+    expect(only([a, b], dir.runningIds()), 'listed by when the run was held, not when the record opened').toEqual([b, a])
+    for (const id of [a, b]) dir.dropRun(id, 'ended')
+    dir.setSessionLive(a, false)
   })
 })
 

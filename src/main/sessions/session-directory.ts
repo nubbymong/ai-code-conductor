@@ -44,15 +44,23 @@ export interface Run {
   readonly ptyProcess: IPty
   /** The window of the spawn that started it: its output and its exit go there. */
   readonly window: BrowserWindow
-  /** The agent CLI it runs, or null for a plain shell. */
+  /** The agent CLI it runs, or null for a plain shell (WP2: a provider
+   *  switch-off must see running sessions). */
   readonly agent: ProviderId | null
-  /** The app itself started a CLI in this terminal (a local session of an
-   *  assistant, or an SSH session whose launch line the app typed), until the
-   *  SSH flow sees that CLI end at the shell. Only these get the exit keys at
-   *  a quit. The SSH flow writes it after adoption, guarded by isCurrent. */
+  /** The app itself started a CLI in this terminal: a local session of an
+   *  assistant, or an SSH session whose launch line the app typed
+   *  (writeClaudeCmd), until the SSH flow sees that CLI end at the shell (its
+   *  "claude exited to shell" step). Only these get the exit keys when the app
+   *  quits (gracefulExitPty); every other terminal is just closed. The SSH
+   *  flow writes it after adoption, only while the run is current. */
   appStartedCli: boolean
-  /** A sign-in tab on this computer: the provider it starts, so it counts as
-   *  that provider in use while it is open (its `agent` stays null). */
+  /** A sign-in tab on this computer (aicc_planning#458): the provider whose
+   *  CLI the app types into it. The tab is shell-only, so `agent` is null.
+   *  Read by countUnleasedAgentSessions alone, so the tab counts as that
+   *  provider in use for as long as its process is open, as the CLI setup
+   *  terminal does (setup-handlers countCliSetupInUse). Everything that reads
+   *  `agent` or `appStartedCli` (the Watchdog, the canvas marker, Ask, channel
+   *  messages, the exit keys at quit) still treats the tab as a terminal. */
   readonly signInProvider?: ProviderId
   readonly phase: RunPhase
 }
@@ -69,8 +77,13 @@ export interface PendingStart {
    *  carried over, not run, by a spawn that supersedes this one; dropped when
    *  the start lands. */
   abandonedTeardown?: () => void
-  /** The window the spawn was for: a cancelled fresh start (one that replaced
-   *  no process) tells it the start ended, so its card never strands. */
+  /** The window the spawn was for. ADR-009 round 2 (Lens C2): when killPty
+   *  cancels a start that has no parked session end (a fresh spawn that never
+   *  had a process, the common case), it sends a synthetic pty:exit through
+   *  this window, so the card never strands on a starting spinner (a
+   *  killAllPty that does not quit the app: the update-install path re-throws
+   *  on a failed installer launch). Not on the supersede path, which clears
+   *  the start before killPty runs, or with the window destroyed. */
   readonly window: BrowserWindow
   /** A preparation's writes are buffered like any spawn's that has not
    *  started; only a refresh wait or a project-gate wait drops them. */
@@ -102,16 +115,20 @@ export interface SessionRecord {
   readonly launchProvider: ProviderId | null
 }
 
-type Slots = { -readonly [K in keyof SessionRecord]: SessionRecord[K] }
+/** A record's fields, writable here, and the order its run and its pending
+ *  start were first held in: the runs and the pending starts are listed in
+ *  that order, as the two maps they replace iterated (a map keeps a key's
+ *  place when it is set again, and puts it last when it was deleted first). */
+type Slots = { -readonly [K in keyof SessionRecord]: SessionRecord[K] } & { runOrder: number; startOrder: number }
 type RunSlots = { -readonly [K in keyof Run]: Run[K] }
 
 const records = new Map<string, Slots>()
-let restartClock = 0
+let clock = 0
 
 function slots(id: string): Slots {
   let r = records.get(id)
   if (!r) {
-    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null }
+    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, runOrder: 0, startOrder: 0 }
     records.set(id, r)
   }
   return r
@@ -138,15 +155,13 @@ export function currentRun(id: string): Run | null { return records.get(id)?.run
  *  run's late output and writes. */
 export function isCurrent(run: Run | null | undefined): run is Run { return !!run && run.session.run === run }
 
-/** Every session's current run. */
-export function runs(): Run[] {
-  const out: Run[] = []
-  for (const r of records.values()) if (r.run) out.push(r.run)
-  return out
+/** Every session's current run, in the order each was first held. */
+export function currentRuns(): Run[] {
+  return [...records.values()].filter((r) => r.run).sort((a, b) => a.runOrder - b.runOrder).map((r) => r.run as Run)
 }
 
-/** The ids with a current run (getActivePtySessionIds). */
-export function runningIds(): string[] { return runs().map((run) => run.session.id) }
+/** The ids with a current run (getActivePtySessionIds), in the same order. */
+export function runningIds(): string[] { return currentRuns().map((run) => run.session.id) }
 
 /** The session has not ended (isPtySessionLive). */
 export function isLive(id: string): boolean { return records.get(id)?.live === true }
@@ -165,14 +180,14 @@ export function isLiveOrStarting(id: string): boolean {
 export const runsById: ReadonlyMap<string, Run> = {
   get: (id) => records.get(id)?.run ?? undefined,
   has: (id) => !!records.get(id)?.run,
-  get size() { return runs().length },
+  get size() { return currentRuns().length },
   forEach: (fn, thisArg) => { byId().forEach(fn, thisArg) },
   entries: () => byId().entries(),
   keys: () => byId().keys(),
   values: () => byId().values(),
   [Symbol.iterator]: () => byId().entries(),
 }
-function byId(): Map<string, Run> { return new Map(runs().map((run) => [run.session.id, run])) }
+function byId(): Map<string, Run> { return new Map(currentRuns().map((run) => [run.session.id, run])) }
 
 // ---------------------------------------------------------------------------
 // Writing: pty-manager.ts (the run, the pending start, the Restart mark).
@@ -183,6 +198,7 @@ function byId(): Map<string, Run> { return new Map(runs().map((run) => [run.sess
 export function adoptRun(id: string, fields: Pick<Run, 'ptyProcess' | 'window' | 'agent' | 'appStartedCli' | 'signInProvider'>): Run {
   const r = slots(id)
   const run: RunSlots = { ...fields, session: r, phase: 'live' }
+  if (!r.run) r.runOrder = ++clock
   r.run = run
   return run
 }
@@ -200,7 +216,11 @@ export function dropRun(id: string, phase: Exclude<RunPhase, 'live'>): void {
 
 export function pendingStart(id: string): PendingStart | undefined { return records.get(id)?.starting ?? undefined }
 
-export function setPendingStart(id: string, start: PendingStart): void { slots(id).starting = start }
+export function setPendingStart(id: string, start: PendingStart): void {
+  const r = slots(id)
+  if (!r.starting) r.startOrder = ++clock
+  r.starting = start
+}
 
 /** The pending start goes (it landed, was cancelled or superseded); with
  *  `only`, only when that start is still the pending one. */
@@ -211,18 +231,16 @@ export function clearPendingStart(id: string, only?: PendingStart): void {
   settle(r)
 }
 
-/** Every pending start, with its tab id. */
+/** Every pending start, with its tab id, in the order each was first held. */
 export function pendingStarts(): Array<[string, PendingStart]> {
-  const out: Array<[string, PendingStart]> = []
-  for (const r of records.values()) if (r.starting) out.push([r.id, r.starting])
-  return out
+  return [...records.values()].filter((r) => r.starting).sort((a, b) => a.startOrder - b.startOrder).map((r) => [r.id, r.starting as PendingStart])
 }
 
 /** A Restart killed the session's process; its next one has not started.
  *  Marked again, a mark is the newest; past `max` marks the oldest go (an id
  *  past the bound ends as a close would). */
 export function markRestart(id: string, max: number): void {
-  slots(id).restartMark = ++restartClock
+  slots(id).restartMark = ++clock
   const marked = [...records.values()].filter((r) => r.restartMark > 0)
   if (marked.length <= max) return
   marked.sort((a, b) => a.restartMark - b.restartMark)

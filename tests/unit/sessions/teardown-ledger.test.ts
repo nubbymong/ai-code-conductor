@@ -1026,7 +1026,10 @@ function moduleStores(text: string): string[] {
 
 describe('the ratchet: pty-manager.ts\'s module-level maps and sets may only fall', () => {
   // 38 on the base (4862cdfa9), as the plan counted before S1: S1 moved no store.
-  const RATCHET = 38
+  // 35 since beta.34 S2.2: ptySessions, refreshWaitSpawns and restartKills are the
+  // session directory's record (src/main/sessions/session-directory.ts).
+  const RATCHET = 35
+  const MOVED = new Set(['ptySessions', 'refreshWaitSpawns', 'restartKills'])
   const source = fs.readFileSync(path.join(process.cwd(), 'src', 'main', 'pty-manager.ts'), 'utf8')
   const stores = moduleStores(source)
 
@@ -1048,7 +1051,7 @@ describe('the ratchet: pty-manager.ts\'s module-level maps and sets may only fal
 
   it(`at most ${RATCHET}, and every one is a fact of the ledger (a store moved out lowers the number here, in the same change)`, () => {
     expect(stores.length).toBeLessThanOrEqual(RATCHET)
-    const read = new Set(Object.values(SESSION_STORE_NAMES).filter((n) => !n.startsWith('session-registry ')))
+    const read = new Set(Object.values(SESSION_STORE_NAMES).filter((n) => !n.startsWith('session-registry ') && !MOVED.has(n)))
     expect([...stores].sort()).toEqual([...read].sort())
   })
 })
