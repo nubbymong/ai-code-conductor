@@ -236,6 +236,10 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const [showNewMenu, setShowNewMenu] = useState(false)
   useMenuOccludesNativePanes(showNewMenu)
   const [newSectionName, setNewSectionName] = useState('')
+  // New, Section asks for the cursor in the section name; the effect below
+  // gives it, once, when Saved and the input are drawn (see there).
+  const [newSectionFocusWanted, setNewSectionFocusWanted] = useState(false)
+  const newSectionInputRef = useRef<HTMLInputElement>(null)
   // Two-mode left panel (design pass 2026-08-24): 'saved' is the launcher,
   // 'running' the live sessions. Replaces the #217 hover fly-out + pin
   // machinery — the panel is a MODE now, not an overlay over the sessions.
@@ -273,6 +277,10 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const selectPanelTab = (tab: PanelTab) => {
     panelTabTouchedRef.current = true
     if (tab === shownTab) return
+    // A view pressed for any other reason drops a request for the section
+    // name's cursor that Saved has not come up for (New, Section sets it after
+    // this, in the same press).
+    setNewSectionFocusWanted(false)
     if (typeof window.matchMedia !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       setViewTarget(null); setViewSwapping(false); setPanelTab(tab)
     } else if (tab === panelTab) {
@@ -282,6 +290,17 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       setViewTarget(tab); setViewSwapping(true)
     }
   }
+  // The cursor goes into the section name when New, Section asks for it, and
+  // not whenever the input is drawn: it stays open, with its text, while
+  // Running shows, and comes back with Saved, where the cursor belongs to the
+  // tab the arrow key just moved to (so no autoFocus). Saved may not be drawn
+  // yet when the item is pressed from Running (it fades in): the request waits
+  // for the drawn view.
+  useEffect(() => {
+    if (!newSectionFocusWanted || panelTab !== 'saved') return
+    newSectionInputRef.current?.focus()
+    setNewSectionFocusWanted(false)
+  }, [newSectionFocusWanted, panelTab])
   // #461: draggable width. Live width is component state (per-frame updates);
   // the settings write happens ONCE, on pointerup. The stored value is adopted
   // when settings hydrate — but never over a width the user is/was dragging
@@ -1472,7 +1491,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
               <button
                 role="menuitem"
                 data-testid="new-menu-section"
-                onClick={() => { setShowNewMenu(false); selectPanelTab('saved'); setShowNewSectionInput(true) }}
+                onClick={() => { setShowNewMenu(false); selectPanelTab('saved'); setShowNewSectionInput(true); setNewSectionFocusWanted(true) }}
                 className="w-full text-left px-3 py-1.5 text-xs hover:bg-[var(--surface-overlay)] transition-colors"
                 style={{ color: 'var(--text-primary)' }}
               >
@@ -1516,9 +1535,8 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         {/* New section inline input */}
         {showNewSectionInput && (
           <div className="flex gap-1 px-1 py-1">
-            {/* autoFocus: Saved may not be drawn yet when New, Section is pressed from Running (it fades in), so the cursor is placed when the input is. */}
             <input
-              autoFocus
+              ref={newSectionInputRef}
               value={newSectionName}
               onChange={(e) => setNewSectionName(e.target.value)}
               onBlur={() => { if (!newSectionName.trim()) { setShowNewSectionInput(false); setNewSectionName('') } }}

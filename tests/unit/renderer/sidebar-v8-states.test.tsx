@@ -644,4 +644,71 @@ describe('Saved and Running change by a fade out, then a fade in (VM review, fin
     expect(input).not.toBeNull()
     expect(document.activeElement).toBe(input)
   })
+
+  // The recheck of that round: the cursor goes to the section name when New,
+  // Section ASKS for it, not whenever the input is drawn. It stays open, with
+  // its text, while Running shows, and is drawn again with Saved.
+  const sectionInput = () => m.container.querySelector('input[placeholder="Section name"]') as HTMLInputElement | null
+  const typeInto = (input: HTMLInputElement, value: string) => act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  // As a person does: the menu item has the focus when it is pressed, and the
+  // menu is gone, with it, after.
+  const pressSection = () => {
+    const newButton = m.container.querySelector('[data-testid="new-button"]') as HTMLButtonElement
+    act(() => { newButton.focus(); newButton.click() })
+    const item = m.container.querySelector('[data-testid="new-menu-section"]') as HTMLButtonElement
+    act(() => { item.focus(); item.click() })
+  }
+  const arrow = (from: 'saved' | 'running', key: 'ArrowLeft' | 'ArrowRight') => act(() => {
+    ;(m.container.querySelector(`[data-testid="panel-tab-${from}"]`) as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+  })
+  const tabButton = (name: 'saved' | 'running') => m.container.querySelector(`[data-testid="panel-tab-${name}"]`) as HTMLElement
+
+  it('New, Section pressed again, with a name typed, puts the cursor back in the section name that is open', () => {
+    pressSection()
+    const input = sectionInput()!
+    expect(document.activeElement).toBe(input)
+    typeInto(input, 'Work')
+    pressSection()
+    // The same input, its text kept, and the cursor in it (the menu that held
+    // the focus is gone).
+    expect(sectionInput()).toBe(input)
+    expect(input.value).toBe('Work')
+    expect(document.activeElement).toBe(input)
+  })
+
+  it('back to Saved by ArrowLeft leaves the cursor on the tab, with a section name still open', () => {
+    pressSection()
+    typeInto(sectionInput()!, 'Work')
+    arrow('saved', 'ArrowRight')
+    advance(DENSITY_SWAP_MS + 40)
+    expect(panel('running')).not.toBeNull()
+    expect(sectionInput()).toBeNull()
+    arrow('running', 'ArrowLeft')
+    expect(document.activeElement).toBe(tabButton('saved'))
+    advance(DENSITY_SWAP_MS + 40)
+    expect(panel('saved')).not.toBeNull()
+    // Drawn again, with its text, and the cursor still on the tab.
+    expect(sectionInput()!.value).toBe('Work')
+    expect(document.activeElement).toBe(tabButton('saved'))
+  })
+
+  it('a request for the cursor that Saved never came up for is dropped: Saved, reached later by arrow, keeps the cursor on its tab', () => {
+    tab('running')
+    advance(DENSITY_SWAP_MS + 40)
+    expect(panel('running')).not.toBeNull()
+    pressSection()
+    // Saved is on its way (its fade out has begun); Running is pressed back.
+    tab('running')
+    advance(DENSITY_SWAP_MS + 40)
+    expect(panel('running')).not.toBeNull()
+    expect(panel('saved')).toBeNull()
+    arrow('running', 'ArrowLeft')
+    advance(DENSITY_SWAP_MS + 40)
+    expect(panel('saved')).not.toBeNull()
+    expect(sectionInput()).not.toBeNull()
+    expect(document.activeElement).toBe(tabButton('saved'))
+  })
 })
