@@ -43,6 +43,35 @@ commit per finding, each with a test that was red before its change and is green
 - 11 (NIT), "Close Session" in the card menu is "Close session", in the menu and in beta.33's
   warning; older changelog entries keep their words as released.
 
+### The independent review's round on those fixes
+
+An independent review of the 11 fixes found six more, all fixed in one round, new commits on
+top, each with a test red before and green after.
+
+- Finding 8 was half done: only the view that comes in faded, the view being left still left in
+  one frame, where mockup v8 says one fades out, then the other fades in. The view on show now
+  fades out (data-swapping) while the switch already names the new one, then the other is
+  mounted faded and comes up. Pressing the view still on show, mid-fade, brings it back; reduced
+  motion, and a browser with no media query, change at once. The New menu's Section item
+  focused its input on a 0 ms timer, which would find nothing while Saved is still coming in;
+  the input takes focus when it is drawn (autoFocus) and its unused ref is gone.
+- Finding 4 covered .cap-name only. Its sibling .cap-word (a state's word: partial, Restarting,
+  degraded) has the same clip on the same line box and has the 14px line box now.
+- Finding 3 and 5 had no line on any user-facing surface. The first beta.33 warning says the
+  tab chords now switch tab from inside a terminal, so a program there no longer gets Ctrl+3 to
+  Ctrl+8 or Ctrl+Tab; one fix line says that and the restored tab's first-open keyboard.
+  CHANGELOG.md is regenerated. No new entry: they are lines in beta.33's own.
+- Finding 9's compact rule hid the model's tail but the pill was still measured with it, so a
+  narrow compact card gave up the effort for words not drawn. The same container query sets
+  --hp-tail-gone on the pill, and the measure takes the tail as 0 while it is set.
+- Finding 3 also claimed a rebind of Next or Previous session to a key with no Ctrl in it from
+  every terminal and text field. switchTab takes the phase: the capture listener claims a
+  binding with Ctrl in it, the bubble listener hears the rest as it did before. Still one
+  listener of each phase.
+- CONTRIBUTING.md names the carry-line form of a release's warnings (finding 2's form), where
+  release authors read the rule. This is the one file outside the lane's first list, and it is
+  docs only.
+
 ### Gates
 
 - No security-sensitive path is touched (no IPC, preload, main-process spawn code, helper or
@@ -50,4 +79,6 @@ commit per finding, each with a test that was red before its change and is green
   blast radius is touched.
 - Local: the typecheck, every changed test and every test that imports a changed file, the
   WP1 legacy gate and traceability tests, and the repo-wide guards, through the host's safe
-  runner. No CI was dispatched for the lane: the aggregate PR's own CI runs after the merge.
+  runner. After the review round the lane's branch was run once through ci.yml, with the same
+  inputs as the final green run of the candidate build; the aggregate PR's own CI runs after
+  the merge.
