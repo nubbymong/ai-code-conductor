@@ -9,44 +9,69 @@
  *   element one whole argument, so a version or a path in it is never read
  *   by a shell. Its standard input is closed at once: an updater that asks a
  *   question gets no answer and ends.
- * - One exception, Windows only: a command file (npm.cmd) runs only through
- *   cmd.exe, which reads its line. It is run as `cmd.exe /d /s /c "<line>"`
- *   only when every element of the argv is a plain token (letters, digits
- *   and `@ . _ / : = + -`, no space, no quote, none of cmd's own
- *   characters), so the line can say nothing the argv did not. Anything else
+ * - The program is named by its full path. On macOS and Linux the provider
+ *   names it so (the npm of the very prefix the program is installed in, or
+ *   its brew), and its own folder comes first on PATH, so the `node` an npm
+ *   starts by name is the one beside it. On Windows a bare name (npm.cmd) is
+ *   looked for only in the folders PATH names in full, an .exe before a
+ *   .cmd as Windows tries them, never in the current folder (the Feature
+ *   Guide's promise, findOnWindowsPathAsync), and the program starts by the
+ *   app's reviewed route (windowsStartCommand): an .exe directly, a .cmd
+ *   only through the system cmd.exe with every argument a plain one, and
+ *   what it starts by name looked for in those folders only. Anything else
  *   is refused, and nothing starts.
  * - It is bounded (LOCAL_UPDATE_TIMEOUT_MS); past it the program is ended.
  *
  * This file imports nothing of Electron.
  */
 import { execFile } from 'child_process'
+import path from 'path'
 import { lastSaidLine, updateFailureReason, UPDATE_FAILURE_WORDS, type ProgramUpdateResult } from '../shared/program-update'
+import { findOnWindowsPathAsync, windowsStartCommand } from './windows-programs'
+import { windowsPathFolderIsFullyQualified } from './providers/windows-path-names'
 
 /** How long an install step may run on this computer: a download is minutes. */
 export const LOCAL_UPDATE_TIMEOUT_MS = 300_000
 /** The most of an updater's output kept. */
 const OUTPUT_MAX = 1024 * 1024
 
-/** A token cmd.exe's line may carry: nothing it would read as its own. */
-const PLAIN_TOKEN_RE = /^[A-Za-z0-9@._/:=+-]{1,200}$/
+/** A bare program name looked for in PATH's folders on Windows. */
+const BARE_NAME_RE = /^[A-Za-z0-9._-]{1,64}$/
 
-/** What starts the step: the program, its arguments, and whether the
- *  arguments are passed as they are (cmd.exe's one line). */
+/** What starts the step: the program by its full path, its arguments,
+ *  whether they are passed as they are (cmd.exe's one line), and the
+ *  environment it starts with. */
 export interface LocalUpdateCommand {
   file: string
   args: string[]
   verbatim?: true
+  env: NodeJS.ProcessEnv
 }
 
+/** Finds a program by name in the folders PATH names in full (Windows). */
+export type WindowsFind = (names: readonly string[], env: NodeJS.ProcessEnv) => Promise<string | null>
+
 /** The command for `argv` on `platform`, or why it is refused. */
-export function localUpdateCommand(argv: readonly string[], platform: NodeJS.Platform, env: Readonly<Record<string, string | undefined>> = process.env): LocalUpdateCommand | { refused: string } {
+export async function localUpdateCommand(argv: readonly string[], platform: NodeJS.Platform, env: NodeJS.ProcessEnv = process.env, find: WindowsFind = (n, e) => findOnWindowsPathAsync(n, e)): Promise<LocalUpdateCommand | { refused: string }> {
   if (argv.length === 0 || argv.some((a) => typeof a !== 'string' || a === '' || /[\u0000\r\n]/.test(a))) return { refused: UPDATE_FAILURE_WORDS.refused }
-  if (platform === 'win32' && /\.(cmd|bat)$/i.test(argv[0])) {
-    if (!argv.every((a) => PLAIN_TOKEN_RE.test(a))) return { refused: UPDATE_FAILURE_WORDS.refused }
-    const root = typeof env.SystemRoot === 'string' && /^[A-Za-z]:\\[^"\r\n]*$/.test(env.SystemRoot) ? env.SystemRoot : 'C:\\Windows'
-    return { file: `${root}\\System32\\cmd.exe`, args: ['/d', '/s', '/c', `"${argv.join(' ')}"`], verbatim: true }
+  if (platform !== 'win32') {
+    if (!path.posix.isAbsolute(argv[0])) return { refused: UPDATE_FAILURE_WORDS.notFound }
+    const dir = path.posix.dirname(argv[0])
+    const PATH = typeof env.PATH === 'string' && env.PATH ? `${dir}:${env.PATH}` : dir
+    return { file: argv[0], args: argv.slice(1), env: { ...env, PATH } }
   }
-  return { file: argv[0], args: argv.slice(1) }
+  let program = argv[0]
+  if (!windowsPathFolderIsFullyQualified(program)) {
+    if (!BARE_NAME_RE.test(program)) return { refused: UPDATE_FAILURE_WORDS.refused }
+    const base = program.replace(/\.(exe|com|cmd|bat)$/i, '')
+    let found: string | null = null
+    try { found = await find([`${base}.exe`, `${base}.cmd`], env) } catch { found = null }
+    if (!found) return { refused: UPDATE_FAILURE_WORDS.notFound }
+    program = found
+  }
+  const how = windowsStartCommand(program, argv.slice(1), env)
+  if ('refused' in how) return { refused: UPDATE_FAILURE_WORDS.refused }
+  return { file: how.file, args: how.args, env: how.env, ...(how.windowsVerbatimArguments ? { verbatim: true as const } : {}) }
 }
 
 /** How a started program ended. */
@@ -65,7 +90,7 @@ export type LocalRun = (cmd: LocalUpdateCommand, timeoutMs: number) => Promise<L
 export const runLocal: LocalRun = (cmd, timeoutMs) => new Promise((resolve) => {
   let child: ReturnType<typeof execFile> | undefined
   try {
-    child = execFile(cmd.file, cmd.args, { timeout: timeoutMs, maxBuffer: OUTPUT_MAX, windowsHide: true, ...(cmd.verbatim ? { windowsVerbatimArguments: true } : {}) }, (err, stdout, stderr) => {
+    child = execFile(cmd.file, cmd.args, { timeout: timeoutMs, maxBuffer: OUTPUT_MAX, windowsHide: true, env: cmd.env, ...(cmd.verbatim ? { windowsVerbatimArguments: true } : {}) }, (err, stdout, stderr) => {
       const e = err as (NodeJS.ErrnoException & { killed?: boolean; code?: number | string }) | null
       const timedOut = !!e && e.killed === true
       const code = e ? (typeof e.code === 'number' ? e.code : null) : 0
@@ -80,8 +105,8 @@ export const runLocal: LocalRun = (cmd, timeoutMs) => new Promise((resolve) => {
 })
 
 /** Run the install step `argv` on this computer, and say how it ended. */
-export async function runLocalUpdate(argv: readonly string[], platform: NodeJS.Platform, run: LocalRun = runLocal, timeoutMs: number = LOCAL_UPDATE_TIMEOUT_MS): Promise<ProgramUpdateResult> {
-  const cmd = localUpdateCommand(argv, platform)
+export async function runLocalUpdate(argv: readonly string[], platform: NodeJS.Platform, run: LocalRun = runLocal, timeoutMs: number = LOCAL_UPDATE_TIMEOUT_MS, env: NodeJS.ProcessEnv = process.env, find?: WindowsFind): Promise<ProgramUpdateResult> {
+  const cmd = await localUpdateCommand(argv, platform, env, find)
   if ('refused' in cmd) return { ok: false, reason: cmd.refused, line: cmd.refused }
   let r: LocalRunResult
   try { r = await run(cmd, timeoutMs) } catch (err) { return { ok: false, reason: UPDATE_FAILURE_WORDS.noAnswer, line: lastSaidLine((err as Error).message) || UPDATE_FAILURE_WORDS.noAnswer } }

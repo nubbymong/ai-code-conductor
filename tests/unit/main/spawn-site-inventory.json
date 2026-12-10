@@ -248,6 +248,11 @@
    "how": "system-folder",
    "reason": "Windows PowerShell by its full path in the system folder (powershellPath), no profile. Also runs windows-registry-path.ts's fixed script (the registry PATH read before a check, and Add it to PATH for me), its values passed through the environment."
   },
+  "src/main/program-update.ts :: execFile(cmd.file": {
+   "count": 1,
+   "how": "full-path",
+   "reason": "A restart's install step on this computer (2.1.3-beta.34): the provider's update program by its full path (localUpdateCommand). On Windows a bare name (npm.cmd) is found only in PATH's fully qualified folders (findOnWindowsPathAsync, an .exe before a .cmd) and started by windowsStartCommand: an .exe directly, a .cmd through the system cmd.exe with plain arguments only, the child's own lookups kept to those folders; a relative or odd name is refused. On macOS and Linux the full path the provider names, never a bare name; no shell anywhere."
+  },
   "src/main/providers/claude/linux-clipboard-tools.ts :: deps.spawn(file": {
    "count": 1,
    "how": "not-windows",

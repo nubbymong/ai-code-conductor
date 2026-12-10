@@ -747,11 +747,12 @@ describe('the install step of a restart with a Codex update (2.1.3-beta.34)', ()
       .toEqual(['/opt/homebrew/bin/brew', 'upgrade', '--cask', 'codex'])
   })
 
-  it('npm on Windows: npm.cmd, which only cmd.exe runs, as one line of plain tokens', () => {
+  it('npm on Windows: npm.cmd, found in PATH\'s full folders and run only through the system cmd.exe, with plain arguments', async () => {
     const argv = codexUpdateArgv('win32', { executable: 'C:\\Users\\u\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex\\bin\\codex.js' }, '0.172.0') as string[]
     expect(argv.slice(1)).toEqual(['install', '-g', '@openai/codex@0.172.0'])
     expect(argv[0]).toMatch(/^npm\.cmd$/i)
-    expect(localUpdateCommand(argv, 'win32', { SystemRoot: 'C:\\Windows' })).toMatchObject({ args: ['/d', '/s', '/c', `"${argv.join(' ')}"`], verbatim: true })
+    expect(await localUpdateCommand(argv, 'win32', { SystemRoot: 'C:\\Windows', PATH: 'C:\\nodejs' }, async () => 'C:\\nodejs\\npm.cmd'))
+      .toMatchObject({ file: 'C:\\Windows\\System32\\cmd.exe', args: ['/d', '/v:off', '/s', '/c', '""C:\\nodejs\\npm.cmd" install -g @openai/codex@0.172.0"'], verbatim: true })
     expect(codexUpdateEndsFirst('win32')).toBe(true)
     expect(codexUpdateEndsFirst('linux')).toBe(false)
   })

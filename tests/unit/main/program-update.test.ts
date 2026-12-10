@@ -2,53 +2,95 @@
  * 2.1.3-beta.34 (the approved "Restart session" mockup v2, D4 and D5): the
  * install step on this computer (src/main/program-update.ts).
  *
- * - The provider's argv runs as it is: argv[0] the program, every other
- *   element one whole argument, no shell.
- * - A Windows command file runs through cmd.exe only when every element is
- *   a plain token; anything cmd.exe would read as its own is refused, and
- *   nothing starts.
+ * - The provider's argv runs as it is: argv[0] the program by its full path,
+ *   every other element one whole argument, no shell; on macOS and Linux the
+ *   program's own folder first on PATH.
+ * - On Windows a bare name is looked for only in the folders PATH names in
+ *   full (the Feature Guide's promise), an .exe before a .cmd; a .cmd starts
+ *   only through the system cmd.exe with plain arguments, by the app's
+ *   reviewed route (windowsStartCommand), and the child's own lookups stay
+ *   in PATH's full folders. Anything cmd.exe would read as its own is
+ *   refused, and nothing starts.
  * - How it ended is said in the machine's own words: Permission denied,
  *   Timed out, Not found, or its last line; a clean exit is ok.
  *
- * Nothing is started: the run is a fake.
+ * Nothing is started: the run and the PATH walk are fakes.
  *
- * Mutants this must catch: a shell; a cmd line built from a token with `&`,
- * `|`, `%`, `^`, a quote or a space; a refused argv that still runs; a
- * non-zero exit read as ok; a time-out read as a plain failure.
+ * Mutants this must catch: a shell; a bare name started as it is (the
+ * current folder searched); a cmd line built from a token with `&`, `|`,
+ * `%`, `^`, a quote or a space; a refused argv that still runs; a non-zero
+ * exit read as ok; a time-out read as a plain failure.
  */
 import { describe, it, expect, vi } from 'vitest'
-import { localUpdateCommand, runLocalUpdate, LOCAL_UPDATE_TIMEOUT_MS, type LocalRun } from '../../../src/main/program-update'
+const cp = vi.hoisted(() => ({ calls: [] as Array<{ file: string; args: string[]; opts: Record<string, unknown> }>, stdinEnded: 0 }))
+vi.mock('child_process', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('child_process')>()),
+  // The real run's one start, faked: what it is handed, then a clean exit.
+  execFile: (file: string, args: string[], opts: Record<string, unknown>, done: (e: null, out: string, err: string) => void) => {
+    cp.calls.push({ file, args, opts })
+    queueMicrotask(() => done(null, 'ok', ''))
+    return { stdin: { end: () => { cp.stdinEnded++ } } }
+  },
+}))
+import { localUpdateCommand, runLocal, runLocalUpdate, LOCAL_UPDATE_TIMEOUT_MS, type LocalRun } from '../../../src/main/program-update'
+
+const WIN_ENV = { SystemRoot: 'C:\\Windows', PATH: 'C:\\Program Files\\nodejs;.\\bin' }
+/** The PATH walk: npm.cmd in the Node.js folder, as its installer puts it. */
+const findNpm = vi.fn(async (names: readonly string[]) => (names.includes('npm.cmd') ? 'C:\\Program Files\\nodejs\\npm.cmd' : null))
 
 describe('localUpdateCommand', () => {
-  it('runs the argv as it is on macOS and Linux (no shell)', () => {
-    expect(localUpdateCommand(['/opt/node/bin/npm', 'install', '-g', 'pkg@1.2.3'], 'linux')).toEqual({ file: '/opt/node/bin/npm', args: ['install', '-g', 'pkg@1.2.3'] })
-    expect(localUpdateCommand(['/usr/local/bin/brew', 'upgrade', '--cask', 'x'], 'darwin')).toEqual({ file: '/usr/local/bin/brew', args: ['upgrade', '--cask', 'x'] })
+  it('runs the argv as it is on macOS and Linux (no shell), its own folder first on PATH', async () => {
+    expect(await localUpdateCommand(['/opt/node/bin/npm', 'install', '-g', 'pkg@1.2.3'], 'linux', { PATH: '/usr/bin' })).toEqual({ file: '/opt/node/bin/npm', args: ['install', '-g', 'pkg@1.2.3'], env: { PATH: '/opt/node/bin:/usr/bin' } })
+    expect(await localUpdateCommand(['/usr/local/bin/brew', 'upgrade', '--cask', 'x'], 'darwin', {})).toEqual({ file: '/usr/local/bin/brew', args: ['upgrade', '--cask', 'x'], env: { PATH: '/usr/local/bin' } })
   })
 
-  it('an .exe on Windows runs as it is too', () => {
-    expect(localUpdateCommand(['C:\\Tools\\up.exe', 'update'], 'win32')).toEqual({ file: 'C:\\Tools\\up.exe', args: ['update'] })
+  it('a program not named by its full path off Windows is not looked for: Not found', async () => {
+    expect(await localUpdateCommand(['npm', 'install'], 'linux', { PATH: '/usr/bin' })).toEqual({ refused: 'Not found' })
+    expect(await localUpdateCommand(['./npm', 'install'], 'darwin', { PATH: '/usr/bin' })).toEqual({ refused: 'Not found' })
   })
 
-  it('a command file on Windows runs through cmd.exe as one quoted line of plain tokens', () => {
-    const cmd = localUpdateCommand(['npm.cmd', 'install', '-g', '@scope/pkg@1.2.3'], 'win32', { SystemRoot: 'C:\\Windows' })
-    expect(cmd).toEqual({ file: 'C:\\Windows\\System32\\cmd.exe', args: ['/d', '/s', '/c', '"npm.cmd install -g @scope/pkg@1.2.3"'], verbatim: true })
+  it('an .exe on Windows by its full path runs as it is, the child\'s lookups kept to PATH\'s full folders', async () => {
+    const cmd = await localUpdateCommand(['C:\\Tools\\up.exe', 'update'], 'win32', WIN_ENV, findNpm)
+    expect(cmd).toMatchObject({ file: 'C:\\Tools\\up.exe', args: ['update'] })
+    expect((cmd as { verbatim?: true }).verbatim).toBeUndefined()
+    expect((cmd as { env: Record<string, string> }).env).toMatchObject({ NoDefaultCurrentDirectoryInExePath: '1', PATH: 'C:\\Program Files\\nodejs' })
   })
 
-  it('a command file whose argv holds anything cmd.exe reads is refused', () => {
+  it('a bare npm.cmd on Windows: found in PATH\'s full folders (an .exe first), then through the system cmd.exe', async () => {
+    findNpm.mockClear()
+    const cmd = await localUpdateCommand(['npm.cmd', 'install', '-g', '@scope/pkg@1.2.3'], 'win32', WIN_ENV, findNpm)
+    expect(findNpm).toHaveBeenCalledWith(['npm.exe', 'npm.cmd'], WIN_ENV)
+    expect(cmd).toMatchObject({ file: 'C:\\Windows\\System32\\cmd.exe', args: ['/d', '/v:off', '/s', '/c', '""C:\\Program Files\\nodejs\\npm.cmd" install -g @scope/pkg@1.2.3"'], verbatim: true })
+    expect((cmd as { env: Record<string, string> }).env.NoDefaultCurrentDirectoryInExePath).toBe('1')
+  })
+
+  it('a bare name found in no folder PATH names in full is not started: Not found', async () => {
+    expect(await localUpdateCommand(['npm.cmd', 'install'], 'win32', WIN_ENV, async () => null)).toEqual({ refused: 'Not found' })
+    expect(await localUpdateCommand(['npm.cmd', 'install'], 'win32', WIN_ENV, async () => { throw new Error('walk') })).toEqual({ refused: 'Not found' })
+  })
+
+  it('a relative path, or a name with odd characters, is never looked for', async () => {
+    const find = vi.fn(async (_names: readonly string[]) => 'C:\\Program Files\\nodejs\\npm.cmd')
+    for (const bad of ['bin\\npm.cmd', '.\\npm.cmd', 'npm cmd', 'npm&.cmd']) {
+      expect(await localUpdateCommand([bad, 'install'], 'win32', WIN_ENV, find), bad).toEqual({ refused: 'Not allowed' })
+    }
+    expect(find).not.toHaveBeenCalled()
+  })
+
+  it('a command file whose argv holds anything cmd.exe reads is refused', async () => {
     for (const bad of ['1.2.3&calc', 'a|b', '%PATH%', 'a^b', 'a"b', 'a b', '!x!', 'a<b', 'a>b', '(x)']) {
-      expect(localUpdateCommand(['npm.cmd', 'install', bad], 'win32'), bad).toEqual({ refused: 'Not allowed' })
+      expect(await localUpdateCommand(['npm.cmd', 'install', bad], 'win32', WIN_ENV, findNpm), bad).toEqual({ refused: 'Not allowed' })
     }
   })
 
-  it('a hostile SystemRoot is not used for cmd.exe', () => {
-    const cmd = localUpdateCommand(['npm.cmd', 'i'], 'win32', { SystemRoot: 'C:\\evil" & calc' }) as { file: string }
-    expect(cmd.file).toBe('C:\\Windows\\System32\\cmd.exe')
+  it('a hostile SystemRoot names no cmd.exe: refused', async () => {
+    expect(await localUpdateCommand(['npm.cmd', 'i'], 'win32', { ...WIN_ENV, SystemRoot: 'C:\\evil" & calc' }, findNpm)).toEqual({ refused: 'Not allowed' })
   })
 
-  it('an empty argv, or an element with a NUL or a line break, is refused', () => {
-    expect(localUpdateCommand([], 'linux')).toEqual({ refused: 'Not allowed' })
-    expect(localUpdateCommand(['/bin/x', 'a\nb'], 'linux')).toEqual({ refused: 'Not allowed' })
-    expect(localUpdateCommand(['/bin/x', ''], 'linux')).toEqual({ refused: 'Not allowed' })
+  it('an empty argv, or an element with a NUL or a line break, is refused', async () => {
+    expect(await localUpdateCommand([], 'linux')).toEqual({ refused: 'Not allowed' })
+    expect(await localUpdateCommand(['/bin/x', 'a\nb'], 'linux')).toEqual({ refused: 'Not allowed' })
+    expect(await localUpdateCommand(['/bin/x', ''], 'linux')).toEqual({ refused: 'Not allowed' })
   })
 })
 
@@ -57,13 +99,13 @@ describe('runLocalUpdate', () => {
 
   it('a clean exit is ok; the argv reaches the run unchanged, bounded', async () => {
     const run = vi.fn(ok)
-    expect(await runLocalUpdate(['/opt/bin/npm', 'install', '-g', 'pkg@1.2.3'], 'linux', run)).toEqual({ ok: true })
-    expect(run).toHaveBeenCalledWith({ file: '/opt/bin/npm', args: ['install', '-g', 'pkg@1.2.3'] }, LOCAL_UPDATE_TIMEOUT_MS)
+    expect(await runLocalUpdate(['/opt/bin/npm', 'install', '-g', 'pkg@1.2.3'], 'linux', run, LOCAL_UPDATE_TIMEOUT_MS, { PATH: '/usr/bin' })).toEqual({ ok: true })
+    expect(run).toHaveBeenCalledWith({ file: '/opt/bin/npm', args: ['install', '-g', 'pkg@1.2.3'], env: { PATH: '/opt/bin:/usr/bin' } }, LOCAL_UPDATE_TIMEOUT_MS)
   })
 
   it('a refusal starts nothing', async () => {
     const run = vi.fn(ok)
-    const r = await runLocalUpdate(['npm.cmd', 'install', '1.2.3&calc'], 'win32', run)
+    const r = await runLocalUpdate(['npm.cmd', 'install', '1.2.3&calc'], 'win32', run, LOCAL_UPDATE_TIMEOUT_MS, WIN_ENV, findNpm)
     expect(r).toEqual({ ok: false, reason: 'Not allowed', line: 'Not allowed' })
     expect(run).not.toHaveBeenCalled()
   })
@@ -83,5 +125,22 @@ describe('runLocalUpdate', () => {
   it('a run that throws says No answer', async () => {
     const r = await runLocalUpdate(['/opt/bin/npm', 'i'], 'linux', async () => { throw new Error('boom') })
     expect(r).toEqual({ ok: false, reason: 'No answer', line: 'boom' })
+  })
+})
+
+describe('runLocal: the one real start', () => {
+  it('execFile with the command\'s own environment, no shell, no window, bounded, its input closed', async () => {
+    cp.calls = []
+    cp.stdinEnded = 0
+    const env = { PATH: '/opt/bin:/usr/bin' }
+    expect(await runLocal({ file: '/opt/bin/npm', args: ['install'], env }, 1234)).toEqual({ code: 0, stdout: 'ok', stderr: '', timedOut: false })
+    expect(cp.calls).toHaveLength(1)
+    expect(cp.calls[0]).toMatchObject({ file: '/opt/bin/npm', args: ['install'] })
+    expect(cp.calls[0].opts).toMatchObject({ env, timeout: 1234, windowsHide: true })
+    expect(cp.calls[0].opts.shell).toBeUndefined()
+    expect(cp.calls[0].opts.windowsVerbatimArguments).toBeUndefined()
+    expect(cp.stdinEnded).toBe(1)
+    await runLocal({ file: 'C:\\Windows\\System32\\cmd.exe', args: ['/d'], env, verbatim: true }, 1)
+    expect(cp.calls[1].opts.windowsVerbatimArguments).toBe(true)
   })
 })

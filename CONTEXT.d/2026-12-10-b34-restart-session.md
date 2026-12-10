@@ -39,7 +39,8 @@ session is idle, and opens the warning when it is working or has background
 tasks.
 
 The install step runs where the session runs, as an argument list no shell
-reads: on this computer with execFile (main/program-update.ts), on another
+reads: on this computer with execFile (main/program-update.ts; on Windows
+by the app's reviewed start of a program found in PATH's full folders), on another
 machine through the session helper's existing run mode, runOnHost
 (main/remote-helper/program-update.ts). Never a new free-form remote shell
 line. The version is the one main read and checked itself; the renderer
@@ -64,10 +65,13 @@ update").
    closed, 5 min bound. A readlink -f at the fixed path /usr/bin/readlink is
    run first for the program's real path. Hostile versions never reach the
    argv (safeUpdateVersion).
-2. Local install step: main/program-update.ts, execFile with no shell; a
-   Windows command file only through %SystemRoot%\System32\cmd.exe /d /s /c
-   with verbatim arguments, and only when every token is plain; SystemRoot
-   checked, else C:\Windows.
+2. Local install step: main/program-update.ts, execFile with no shell, the
+   program by its full path (macOS and Linux: the path the provider names,
+   its folder first on PATH). On Windows a bare name (npm.cmd) is found only
+   in PATH's fully qualified folders (findOnWindowsPathAsync) and started by
+   the reviewed windowsStartCommand: a .cmd only through the system cmd.exe
+   with plain arguments, the child's lookups kept to those folders. A new
+   reviewed site in spawn-site-inventory.json.
 3. IPC and preload: program-update:reading, :run and :changed
    (shared/ipc-channels.ts, main/ipc/program-update-handlers.ts,
    preload/index.ts): the app window only (appWindowSender), the input

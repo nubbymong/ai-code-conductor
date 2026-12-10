@@ -145,8 +145,9 @@ const DRAFTS: readonly Draft[] = [
  * - npm: `<npm> install -g @openai/codex@<version>`. On macOS and Linux the
  *   npm of the very prefix it is installed in (`<prefix>/lib/node_modules`
  *   gives `<prefix>/bin/npm`), so the update goes where the CLI sessions run
- *   is, never into a second prefix. On Windows npm.cmd, which runs only
- *   through cmd.exe (main's local runner builds that line, program-update.ts).
+ *   is, never into a second prefix. On Windows npm.cmd by name: main's local
+ *   runner looks for it only in the folders PATH names in full and starts
+ *   it through the system cmd.exe (program-update.ts).
  * - A Homebrew cask: `<brew prefix>/bin/brew upgrade --cask codex` (a cask
  *   takes no version; its newest is the release read).
  * - OpenAI's own installer is a script piped to a shell, which the app runs
