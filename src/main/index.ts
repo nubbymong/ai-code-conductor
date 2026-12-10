@@ -80,7 +80,7 @@ import { registerVisionHandlers } from './ipc/vision-handlers'
 import { registerConfigHandlers } from './ipc/config-handlers'
 import { registerAccountProfilesHandlers } from './ipc/account-profiles-handlers'
 import { registerAccountsHandlers } from './ipc/accounts-handlers'
-import { migrateProfilesToHomeLayout, cleanupSessionHomes, syncPrimaryCredentialsWithGlobal, repairSharedProjectJunctions, startOwnerOnlyCredentialFolders, getPrimaryProfileId, getProfilesRoot, getProfileConfigDir, isValidProfileId } from './account-profiles'
+import { migrateProfilesToHomeLayout, cleanupSessionHomes, syncPrimaryCredentialsWithGlobal, repairSharedProjectJunctions, startOwnerOnlyCredentialFolders, getPrimaryProfileId, getProfilesRoot, getProfileConfigDir, isValidProfileId, hardenDirsAheadOfExit } from './account-profiles'
 import { initSessionAccounts, SESSION_ACCOUNTS_FILE } from './session-accounts'
 import { secureOwnerOnlyFolders, secureScriptFoldersRule } from './owner-only-folders'
 import { secureScriptFolders, scriptFoldersDeployed } from './script-folders'
@@ -243,7 +243,13 @@ let mainWindow: BrowserWindow | null = null
 let quitTeardown: () => void = () => {}
 const closeCoordinator = createCloseCoordinator({
   hasWindow: () => !!mainWindow && !mainWindow.isDestroyed(),
-  askRenderer: () => { mainWindow?.webContents.send('window:closeRequested') },
+  askRenderer: () => {
+    // 2.1.3-beta.34 (freeze tracking): while the window asks, CONFIG is
+    // hardened off the main thread, so the quit's last writes start no
+    // icacls on it (account-profiles hardenDirsAheadOfExit). Not waited for.
+    try { void hardenDirsAheadOfExit([getConfigDir()], 10_000) } catch { /* the writes harden it themselves */ }
+    mainWindow?.webContents.send('window:closeRequested')
+  },
   closeWindow: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close() },
   quit: () => { app.quit() },
   teardown: () => { quitTeardown() },

@@ -12,6 +12,11 @@ import { NOTHING_KEPT, updateKeepTabsFrom, type UpdateKeepCounts } from '../../s
 import { hardExitTeardown } from '../hard-exit'
 import { expandArtifactName } from '../artifact-name'
 import { logInfo, logError } from '../debug-logger'
+import { hardenDirsAheadOfExit } from '../account-profiles'
+import { getConfigDir } from '../config-manager'
+
+/** How long an update's install waits for CONFIG's hardening ahead (2.1.3-beta.34). */
+const UPDATE_HARDEN_AHEAD_MS = 4_000
 
 type Release = NonNullable<Awaited<ReturnType<typeof checkGitHubRelease>>>
 
@@ -396,6 +401,11 @@ export function registerUpdateHandlers(): void {
     // over is ended there. macOS and Linux end them.
     // A release that fails stops nothing: what it did not let go of ends.
     const releasing = releasesHeldSessions()
+    // 2.1.3-beta.34 (freeze tracking): the folder the last writes below
+    // harden (CONFIG: the installed mark, the sessions' exit flush) is
+    // hardened first, off the main thread, so those writes start no icacls
+    // there while the app goes away. Bounded; a failure changes nothing.
+    try { await hardenDirsAheadOfExit([getConfigDir()], UPDATE_HARDEN_AHEAD_MS) } catch { /* the writes harden it themselves */ }
     try {
       if (releasing) {
         try { await releaseHeldTerminalsForUpdate({ discarded }) } catch (e) { logError('[update] The held terminals could not be let go of:', e) }
