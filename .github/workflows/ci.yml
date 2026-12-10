@@ -3842,7 +3842,10 @@ jobs:
   # pinned toolchain, the helper and the fake CLI built for the entry's target
   # and signed ad hoc (the helper as the Helper job's macOS build makes it,
   # its signature read with codesign -dv and kept, the last reading of K5), the
-  # manifest as for the installer, tmux from Homebrew, and a `claude` (the fake
+  # manifest as for the installer, tmux (from Homebrew on macos-arm64; on
+  # macos-x64 Homebrew's own release built from source and kept in the
+  # Actions cache, as Homebrew has no Intel bottles for tmux's chain any
+  # more), and a `claude` (the fake
   # CLI) and the stand-in Codex on the login PATH, with ~/.zshrc reading the
   # env file a check writes, as the Linux job's rc step puts them; then the
   # device check (tests/live/remote-helper-device.live.ts,
@@ -4219,8 +4222,9 @@ jobs:
           cp helper/target/helper-manifest/manifest.json helper/target/remote-helper-e2e/manifest.json
 
       # The device check's post-connect command attaches to a tmux session (D20).
-      - name: Install tmux from Homebrew
-        if: ${{ !cancelled() }}
+      # On the macos-arm64 entry it comes from Homebrew's bottle.
+      - name: Install tmux from Homebrew (macos-arm64 entry)
+        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
         shell: bash
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
@@ -4228,6 +4232,89 @@ jobs:
         run: |
           set -euo pipefail
           brew install tmux
+          tmux -V
+
+      # 2.1.3-beta.33 (lane CIX): Homebrew's formulas for tmux, libevent and
+      # openssl@4 carry no Intel Mac bottle any more (ncurses none for
+      # Sequoia), so `brew install tmux` on the macos-x64 entry built openssl
+      # and ncurses from source, about 36 minutes, and the job ran out of its
+      # 40. This entry instead builds the tmux release Homebrew ships, with
+      # libevent and utf8proc linked in statically and the system's own
+      # ncurses, each tarball checked against its pinned SHA-256 (the ones
+      # Homebrew's formulas carry), and keeps the program in the Actions cache:
+      # a warm run restores it in seconds, a cold one builds it in a few
+      # minutes. The build stops after 10 minutes, and the step after it
+      # fails with its own message when there is no tmux, so a slow build
+      # never eats the job. The key names every version, the runner and the
+      # recipe's revision (r1): change one and the cache is built again.
+      - name: Restore the tmux build from the cache (macos-x64 entry)
+        id: tmux-cache
+        if: ${{ !cancelled() && matrix.leg == 'macos-x64' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/aicc-e2e-tmux
+          key: remote-helper-e2e-tmux-3.8a-libevent-2.1.13-stable-utf8proc-2.12.0-r1-${{ matrix.runner }}-x86_64
+
+      - name: Build tmux from its pinned release on a cache miss (macos-x64 entry)
+        id: tmux-build
+        if: ${{ !cancelled() && matrix.leg == 'macos-x64' && steps.tmux-cache.outputs.cache-hit != 'true' }}
+        timeout-minutes: 10
+        shell: bash
+        env:
+          TMUX_VERSION: 3.8a
+          TMUX_SHA256: fabf29af2d69e2760f3d07aed912f281907290a25ec4459e31e4b8cff154d0c9
+          LIBEVENT_VERSION: 2.1.13-stable
+          LIBEVENT_SHA256: f7e9383b8c0baa81b687e5b5eecc01beefaf1b19b64151d95ed61647fe7a315c
+          UTF8PROC_VERSION: 2.12.0
+          UTF8PROC_SHA256: f564011d38b2888d583d510b08e69ffa15aa117155db1b9b49ef1dfe1fa25111
+        run: |
+          set -euo pipefail
+          out="$HOME/aicc-e2e-tmux"
+          src="$RUNNER_TEMP/aicc-e2e-tmux-src"
+          deps="$src/deps"
+          rm -rf -- "${out:?}" "${src:?}"
+          mkdir -p "$src" "$deps/include" "$deps/lib"
+          cd "$src"
+          fetch() { curl -fsSL --retry 3 --max-time 120 -o "$1" "$2"; }
+          fetch tmux.tar.gz "https://github.com/tmux/tmux/releases/download/$TMUX_VERSION/tmux-$TMUX_VERSION.tar.gz"
+          fetch libevent.tar.gz "https://github.com/libevent/libevent/releases/download/release-$LIBEVENT_VERSION/libevent-$LIBEVENT_VERSION.tar.gz"
+          fetch utf8proc.tar.gz "https://github.com/JuliaStrings/utf8proc/archive/refs/tags/v$UTF8PROC_VERSION.tar.gz"
+          printf '%s  %s\n' "$TMUX_SHA256" tmux.tar.gz "$LIBEVENT_SHA256" libevent.tar.gz "$UTF8PROC_SHA256" utf8proc.tar.gz | shasum -a 256 -c -
+          for t in tmux libevent utf8proc; do mkdir "$t"; tar -xzf "$t.tar.gz" --strip-components=1 -C "$t"; done
+          cpus=$(sysctl -n hw.ncpu)
+          (cd libevent && ./configure --prefix="$deps" --disable-shared --enable-static --disable-openssl --disable-samples --disable-libevent-regress --disable-debug-mode && make -j"$cpus" && make install)
+          (cd utf8proc && make -j"$cpus" libutf8proc.a && cp utf8proc.h "$deps/include/" && cp libutf8proc.a "$deps/lib/")
+          (cd tmux && ./configure --prefix="$out" --enable-utf8proc CPPFLAGS="-I$deps/include" LDFLAGS="-L$deps/lib" PKG_CONFIG_LIBDIR="$deps/lib/pkgconfig" PKG_CONFIG_PATH= && make -j"$cpus" && make install)
+          [ "$("$out/bin/tmux" -V)" = "tmux $TMUX_VERSION" ] || { echo "::error::the build is $("$out/bin/tmux" -V), not tmux $TMUX_VERSION"; exit 1; }
+          # The cached program must run on its own: only the system's libraries, none of the build folder's, Homebrew's or /usr/local's.
+          otool -L "$out/bin/tmux"
+          if otool -L "$out/bin/tmux" | tail -n +2 | awk '{print $1}' | grep -vE '^(/usr/lib/|/System/Library/)'; then echo "::error::the tmux build links a library outside the system's own"; exit 1; fi
+          cd "$RUNNER_TEMP"
+          rm -rf -- "${src:?}"
+
+      - name: Save the tmux build to the cache (macos-x64 entry)
+        if: ${{ !cancelled() && matrix.leg == 'macos-x64' && steps.tmux-build.outcome == 'success' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/aicc-e2e-tmux
+          key: ${{ steps.tmux-cache.outputs.cache-primary-key }}
+
+      # Where Homebrew's tmux goes on an Intel Mac, so a login shell finds it
+      # as it would Homebrew's (/usr/local/bin is in /etc/paths).
+      - name: Put the tmux build on the login PATH (macos-x64 entry)
+        if: ${{ !cancelled() && matrix.leg == 'macos-x64' }}
+        shell: bash
+        env:
+          TMUX_VERSION: 3.8a
+        run: |
+          set -euo pipefail
+          built="$HOME/aicc-e2e-tmux/bin/tmux"
+          [ -x "$built" ] || { echo "::error::no tmux on this entry: the cache had none and the build step made none (it stops after 10 minutes; its log says why)"; exit 1; }
+          [ "$("$built" -V)" = "tmux $TMUX_VERSION" ] || { echo "::error::the cached tmux is $("$built" -V), not tmux $TMUX_VERSION"; exit 1; }
+          sudo install -m 755 "$built" /usr/local/bin/tmux
+          found=$(zsh -ilc 'command -v tmux' </dev/null 2>/dev/null | tail -n 1)
+          echo "an interactive login shell's tmux: $found"
+          [ "$found" = /usr/local/bin/tmux ] || { echo "::error::an interactive login shell finds $found, not /usr/local/bin/tmux"; exit 1; }
           tmux -V
 
       # What the Linux job's rc step gives the account, on a Mac: the fake CLI
