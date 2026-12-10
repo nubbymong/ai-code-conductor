@@ -51,7 +51,6 @@ vi.mock('../../../src/renderer/components/tokenomics/IndexingState', () => ({ In
 vi.mock('../../../src/renderer/components/PageFrame', () => ({
   default: ({ children }: { children: ReactNode }) => children,
 }))
-vi.mock('../../../src/renderer/components/sentinel/CompatBadge', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/SettingsPage', () => ({
   Section: ({ children, testId, title }: { children: ReactNode; testId?: string; title: string }) =>
     createElement('section', { 'data-testid': testId, 'data-title': title }, children),

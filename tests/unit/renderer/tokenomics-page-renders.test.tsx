@@ -32,7 +32,6 @@ vi.mock('../../../src/renderer/hooks/useThemeController', () => ({
 vi.mock('../../../src/renderer/components/PageFrame', () => ({
   default: ({ children }: { children: ReactNode }) => children,
 }))
-vi.mock('../../../src/renderer/components/sentinel/CompatBadge', () => ({ default: () => null }))
 
 import TokenomicsPage from '../../../src/renderer/components/TokenomicsPage'
 import { useTokenomicsStore } from '../../../src/renderer/stores/tokenomicsStore'

@@ -63,13 +63,15 @@ vi.mock('../../../src/renderer/stores/configStore', () => ({
   useConfigStore: (sel: any) => sel({ configs: [{ id: 'c1', label: 'APP' }] }),
 }))
 vi.mock('../../../src/renderer/stores/settingsStore', () => ({
-  useSettingsStore: (sel: any) => sel({ settings: { loggingEnabled, accountAliases: {} } }),
+  // Sentinel on: the header carries no Sentinel finding even then (2.1.3-beta.34, TK).
+  useSettingsStore: (sel: any) => sel({ settings: { loggingEnabled, accountAliases: {}, sentinelEnabled: true } }),
 }))
 vi.mock('../../../src/renderer/stores/accountProfilesStore', () => ({
   useAccountProfilesStore: (sel: any) => sel({ profiles: [] }),
 }))
 
 import GlobalLogsView from '../../../src/renderer/components/GlobalLogsView'
+import { useSentinelStore } from '../../../src/renderer/stores/sentinelStore'
 
 const mount = async (el: React.ReactElement) => {
   const container = document.createElement('div')
@@ -248,5 +250,31 @@ describe('GlobalLogsView (logs2)', () => {
     // And the selected orphan slot scopes the rail by the bare sessionId.
     expect(turnSummary).toHaveBeenCalledWith({ scope: { sessionId: 's1' } })
     cleanup()
+  })
+})
+
+// 2.1.3-beta.34 (TK, B2/B3): no page shows a Sentinel finding. The header used
+// to carry a badge with the finding's own sentence for any open finding tagged
+// logs, the leftovers the Sentinel panel no longer lists among them; the
+// title-bar Sentinel part is now the one place a finding shows.
+describe('GlobalLogsView header: no Sentinel badge', () => {
+  it('names no Sentinel finding tagged for this page, a leftover or a breaking one, with Sentinel on', async () => {
+    useSentinelStore.setState({ snap: {
+      lastSeenCcVersion: '2.1.251', analyzing: false, lastAnalysisAt: 1, lastAnalysisError: null,
+      findings: [
+        { id: 'cc:2.1.195:2', kind: 'compat', severity: 'info', title: 'Log line format note', evidence: '- A log note', affectedFeature: 'logs', badgeText: 'A leftover sentence about the logs.', status: 'open', createdAt: 1 },
+        { id: 'minver:logs-x', kind: 'compat', severity: 'high', title: 'Older than required for: logs', evidence: 'logs contract', affectedFeature: 'logs', badgeText: 'Needs a newer Claude Code for the logs.', status: 'open', createdAt: 2 },
+      ],
+    } })
+    try {
+      const { container, cleanup } = await mount(<GlobalLogsView />)
+      expect(container.textContent).toMatch(/APP/)
+      expect(container.textContent).not.toContain('A leftover sentence about the logs.')
+      expect(container.textContent).not.toContain('Needs a newer Claude Code for the logs.')
+      expect(container.textContent).not.toContain('Older than required')
+      cleanup()
+    } finally {
+      useSentinelStore.setState({ snap: null })
+    }
   })
 })
