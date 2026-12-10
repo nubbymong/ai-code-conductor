@@ -147,6 +147,12 @@ vi.mock('../../../src/main/session-helper/app-wiring', () => ({
     return kept.answer
   }),
 }))
+// 2.1.3-beta.34 (freeze tracking): CONFIG hardened ahead, off the main
+// thread, before anything is let go of or killed: a step of its own.
+vi.mock('../../../src/main/account-profiles', () => ({
+  hardenDirsAheadOfExit: vi.fn(async (dirs: string[]) => { steps.order.push(`harden ${dirs.join(', ')} ahead`); return 'done' }),
+}))
+vi.mock('../../../src/main/config-manager', () => ({ getConfigDir: () => '/mock/CONFIG' }))
 vi.mock('../../../src/main/registry', () => ({ readRegistry: () => null, writeRegistry: () => true }))
 vi.mock('../../../src/main/data-paths', () => ({ getDataDirectory: () => '/mock/dataDir' }))
 // The vision browser's end (hard-exit.ts runs it before app.exit, plan
@@ -477,15 +483,15 @@ describe('update:installAndRestart — held terminals keep running through an up
     await on('win32', async () => {
       steps.releaseDelayMs = 20 // a release that takes a while: the kill still waits for it
       await expect(invoke()).resolves.toBe(true)
-      expect(steps.order).toEqual(['release held terminals', 'released', 'kill every PTY', 'launch', 'end the vision browser', 'exit'])
+      expect(steps.order).toEqual(['harden /mock/CONFIG ahead', 'release held terminals', 'released', 'kill every PTY', 'launch', 'end the vision browser', 'exit'])
     })
   })
 
   it('the MCP server notes the sessions it hands over once, after the let-go and just before every PTY is killed (vm:B1f)', async () => {
     await on('win32', async () => {
       await expect(invoke()).resolves.toBe(true)
-      expect(steps.order.indexOf('kill every PTY')).toBe(2)
-      expect(steps.handOverNotedAt).toEqual([2])
+      expect(steps.order.indexOf('kill every PTY')).toBe(3)
+      expect(steps.handOverNotedAt).toEqual([3])
     })
   })
 
@@ -493,13 +499,13 @@ describe('update:installAndRestart — held terminals keep running through an up
     await on('darwin', async () => {
       gh.verified = { path: '/mock/dataDir/updates/ccc-upd-XYZ/CCC-2.1.1-mac.dmg', sha256: 'a'.repeat(64) }
       await expect(invoke()).resolves.toBe(true)
-      expect(steps.order).toEqual(['kill every PTY', 'launch', 'end the vision browser', 'exit'])
+      expect(steps.order).toEqual(['harden /mock/CONFIG ahead', 'kill every PTY', 'launch', 'end the vision browser', 'exit'])
     })
     steps.order.length = 0
     await on('linux', async () => {
       gh.verified = { path: '/mock/dataDir/updates/ccc-upd-XYZ/CCC-2.1.1.AppImage', sha256: 'a'.repeat(64) }
       await expect(invoke()).resolves.toBe(true)
-      expect(steps.order).toEqual(['kill every PTY', 'launch', 'end the vision browser', 'exit'])
+      expect(steps.order).toEqual(['harden /mock/CONFIG ahead', 'kill every PTY', 'launch', 'end the vision browser', 'exit'])
     })
   })
 
@@ -508,7 +514,7 @@ describe('update:installAndRestart — held terminals keep running through an up
       steps.releaseDelayMs = 20 // a release that takes a while: the kill still waits for it
       spawnState.script = { emit: 'error', error: new Error('spawn EACCES') }
       await expect(invoke()).rejects.toThrow(/EACCES/)
-      expect(steps.order).toEqual(['release held terminals', 'released', 'kill every PTY', 'launch', 'reclaim released terminals', 'error box'])
+      expect(steps.order).toEqual(['harden /mock/CONFIG ahead', 'release held terminals', 'released', 'kill every PTY', 'launch', 'reclaim released terminals', 'error box'])
       expect(exitCalls).toEqual([])
       expect(shownErrorBoxes).toHaveLength(1)
       expect(shownErrorBoxes[0][0]).toMatch(/could not be launched/i)
@@ -523,7 +529,7 @@ describe('update:installAndRestart — held terminals keep running through an up
         gh.verified = { path: `/mock/dataDir/updates/ccc-upd-XYZ/${file}`, sha256: 'a'.repeat(64) }
         spawnState.script = { emit: 'error', error: new Error('spawn EACCES') }
         await expect(invoke()).rejects.toThrow(/EACCES/)
-        expect(steps.order).toEqual(['kill every PTY', 'launch', 'error box'])
+        expect(steps.order).toEqual(['harden /mock/CONFIG ahead', 'kill every PTY', 'launch', 'error box'])
       })
     }
   })
@@ -532,7 +538,7 @@ describe('update:installAndRestart — held terminals keep running through an up
     await on('win32', async () => {
       steps.releaseThrows = true
       await expect(invoke()).resolves.toBe(true)
-      expect(steps.order).toEqual(['release held terminals', 'kill every PTY', 'launch', 'end the vision browser', 'exit'])
+      expect(steps.order).toEqual(['harden /mock/CONFIG ahead', 'release held terminals', 'kill every PTY', 'launch', 'end the vision browser', 'exit'])
       expect(shownErrorBoxes).toHaveLength(0)
     })
   })

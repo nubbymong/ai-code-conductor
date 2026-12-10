@@ -419,11 +419,6 @@ export interface ElectronAPI {
      *  account id; the renderer never names a path. */
     openAccountLogFolder: (args: { accountId: string; folder: AccountLogFolderKind }) => Promise<AccountLogFolderOpenResult>
   }
-  usage: {
-    getSessionUsage: (sessionId: string) => Promise<unknown>
-    getTotalUsage: () => Promise<unknown>
-    getUsageHistory: (hours: number) => Promise<unknown>
-  }
   logsdb: {
     /** T8b (bug #5): exact-conversation resume target for a session, or null. */
     getResumeTarget: (sessionId: string) => Promise<{ uuid: string; cwd: string } | null>
@@ -1302,12 +1297,6 @@ const electronAPI: ElectronAPI = {
     openFolder: () => ipcRenderer.invoke(IPC.DEBUG_OPEN_FOLDER),
     accountLogFolders: () => ipcRenderer.invoke(IPC.DEBUG_ACCOUNT_LOG_FOLDERS),
     openAccountLogFolder: (args: { accountId: string; folder: AccountLogFolderKind }) => ipcRenderer.invoke(IPC.DEBUG_OPEN_ACCOUNT_LOG_FOLDER, args)
-  },
-  usage: {
-    getSessionUsage: (sessionId) =>
-      ipcRenderer.invoke(IPC.USAGE_SESSION, sessionId),
-    getTotalUsage: () => ipcRenderer.invoke(IPC.USAGE_TOTAL),
-    getUsageHistory: (hours) => ipcRenderer.invoke(IPC.USAGE_HISTORY, hours)
   },
   logsdb: {
     getResumeTarget: (sessionId: string) => ipcRenderer.invoke(IPC.LOGS_GET_RESUME_TARGET, sessionId),

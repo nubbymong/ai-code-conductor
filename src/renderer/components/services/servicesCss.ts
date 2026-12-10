@@ -172,6 +172,8 @@ export const SERVICES_CSS = `
 .svc-panel .svc-tr { display: grid; column-gap: 6px; align-items: center; height: 17px; padding: 0 9px 0 10px; }
 .svc-panel .svc-tbl--pty .svc-tr { grid-template-columns: minmax(0, 1fr) 40px 24px 50px 22px; }
 .svc-panel .svc-tbl--dog .svc-tr { grid-template-columns: minmax(0, 1fr) 58px 34px; }
+.svc-panel .svc-tbl--frz .svc-tr { grid-template-columns: 36px 38px minmax(0, 1fr); }
+.svc-panel .svc-tbl--frz .svc-tr > span:first-child { text-align: left; }
 .svc-panel .svc-tr > span { min-width: 0; text-align: right; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; line-height: 14px; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .svc-panel .svc-tr > .svc-td-n { text-align: left; font-family: inherit; font-size: 11px; color: var(--card-name); }
 .svc-panel .svc-th > span { font-family: inherit; font-size: 9px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }

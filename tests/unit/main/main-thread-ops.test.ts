@@ -89,23 +89,27 @@ describe('the [jank] line names what was in flight', () => {
  * aicc_planning#473: the owner's app logged nothing for seven minutes while
  * its main process stalled, and nothing after it said why. A stall over 5 s
  * now names, in the same one line, the last IPC call the main process began,
- * by its channel's name only, and when: during the stall, or how long before
- * it. A shorter stall's line is as before. Every IPC call is noted by name
+ * by its channel's name only, and how long before it (2.1.3-beta.34: only a
+ * call begun before the stall; one begun in it is never named as its). A
+ * shorter stall's line is as before. Every IPC call is noted by name
  * (ipc-call-tracking.ts): an invoke handler's just before it runs, and a send
  * as its web contents reports it.
  */
 describe('a stall over 5 s names the last IPC call the main process began', () => {
   const jank = () => logs.filter((l) => l.startsWith('[jank]'))
 
-  it('one line: how long, the operation in flight, and the last IPC call begun, during the stall or how long before it', async () => {
+  it('one line: how long, the operation in flight, and the last IPC call begun before the stall, and how long before it', async () => {
     vi.useFakeTimers()
     startJankDetector(() => now)
     // Begun 100 ms into the window, then the loop held for over six seconds.
+    // 2.1.3-beta.34: a call noted inside the window is never named as the
+    // stall's (it may be the first message handled after it, as pty:write was
+    // at 01:27 on 10 Dec); a handler that held the loop is named in flight.
     now += 100
     ops.noteIpcCall('pty:spawn')
     now += 6150
     await vi.advanceTimersByTimeAsync(250)
-    expect(jank()).toEqual(['[jank] main loop stalled 6250ms (expected ~250ms) near tick (no tracked app operation in flight); the last IPC call begun: pty:spawn (during the stall)'])
+    expect(jank()).toEqual(['[jank] main loop stalled 6250ms (expected ~250ms) near tick (no tracked app operation in flight); no IPC call had begun before it'])
     // One tick on time, a call begun in it, then a stall of 5.6 s: the call came 100 ms before it.
     now += 150
     ops.noteIpcCall('session:save')
@@ -113,7 +117,7 @@ describe('a stall over 5 s names the last IPC call the main process began', () =
     await vi.advanceTimersByTimeAsync(250)
     now += 5600
     await vi.advanceTimersByTimeAsync(250)
-    expect(jank()[1]).toBe('[jank] main loop stalled 5600ms (expected ~250ms) near tick (no tracked app operation in flight); the last IPC call begun: session:save (100ms before it)')
+    expect(jank()[1]).toBe('[jank] main loop stalled 5600ms (expected ~250ms) near tick (no tracked app operation in flight); the last IPC call begun before it: session:save (100ms before it)')
     expect(jank()).toHaveLength(2)
   })
 
@@ -132,7 +136,7 @@ describe('a stall over 5 s names the last IPC call the main process began', () =
     ops.timedStart('C:\\a\\icacls.exe', () => { now += 7000 })
     now += 250
     await vi.advanceTimersByTimeAsync(250)
-    expect(jank()).toEqual(['[jank] main loop stalled 7250ms (expected ~250ms) near start of icacls.exe; no IPC call had begun'])
+    expect(jank()).toEqual(['[jank] main loop stalled 7250ms (expected ~250ms) near start of icacls.exe; no IPC call had begun before it'])
   })
 
   it('a channel is noted by its name only: nothing but letters, digits and `:._-`, at most 80 characters', () => {

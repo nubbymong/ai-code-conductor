@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
+## [2.1.3-beta.34] - 2026-12-10
+
+### Added
+- The app records each freeze: when its main process is held for 2 s or more, or its window stops answering, one line goes to freezes.jsonl beside app.log, saying how long it lasted and what was running. On a beta it also holds the stack the app was in. On a beta, Services, Advanced lists today's freezes, and a freeze of 5 s or more shows Froze N s on the tab you are in, with Copy report. A stable build records freezes and shows nothing.
+
+### Fixed
+- Saving the open tabs and changing a machine you added no longer hold the window while the disk catches up: the flush to the disk runs in the background, and the save still completes before it is reported.
+- Installing an update no longer holds the window while the app's settings folder is locked to your account: that now runs in the background first. Closing the app starts it in the background too, so a close is usually not held either.
+
 ## [2.1.3-beta.33] - 2026-12-10
 
 ### Warnings
@@ -2791,6 +2800,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.1.3-beta.34]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.34
 [2.1.3-beta.33]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.33
 [2.1.3-beta.32]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.32
 [2.1.3-beta.31]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.31

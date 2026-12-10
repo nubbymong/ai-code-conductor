@@ -23,6 +23,7 @@ import * as os from 'os'
 import { spawn, execFile } from 'child_process'
 import { app, BrowserWindow, nativeImage } from 'electron'
 import { logInfo, logError } from './debug-logger'
+import { noteMainThreadOp } from './main-thread-ops'
 import { getConductorMcpPort } from './conductor-mcp-server'
 import { getBrowserPaths } from './browser-paths'
 import { bundledHelperPath, checkedHelperCopySync, instanceRecordPath } from './session-helper/install'
@@ -400,9 +401,18 @@ export class VisionManager {
           const size = img.getSize()
           if (size.width > MAX_WIDTH) {
             const scale = MAX_WIDTH / size.width
-            const resized = img.resize({ width: MAX_WIDTH, height: Math.round(size.height * scale) })
+            // 2.1.3-beta.34 (freeze tracking): the resize and the encode run on
+            // the main thread; one main-thread operation, so a stall is named.
+            const endOp = noteMainThreadOp('vision screenshot downscale')
+            let base64: string
+            try {
+              const resized = img.resize({ width: MAX_WIDTH, height: Math.round(size.height * scale) })
+              base64 = resized.toJPEG(75).toString('base64')
+            } finally {
+              endOp()
+            }
             logInfo(`[vision] Screenshot downscaled ${size.width}x${size.height} -> ${MAX_WIDTH}x${Math.round(size.height * scale)}`)
-            return { ok: true, image: { base64: resized.toJPEG(75).toString('base64'), mimeType: 'image/jpeg' } }
+            return { ok: true, image: { base64, mimeType: 'image/jpeg' } }
           }
           return { ok: true, image: { base64: rawBuffer.toString('base64'), mimeType: 'image/jpeg' } }
         }

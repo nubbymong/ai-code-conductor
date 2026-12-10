@@ -275,6 +275,7 @@ const G = require('./lib/guard.cjs')
 const cdp = require('./cdp-sample.cjs')
 const mainInspector = require('./main-inspector.cjs')
 const P = require('./lib/probes.cjs')
+const FRZ = require('./lib/freezes.cjs')
 const { traceEvents } = require('./lib/trace-events.cjs')
 
 let opts = null
@@ -602,6 +603,10 @@ async function doRun(run, stage) {
       if (said) runRec.stopNote = said.trim()
     } catch (e) { runRec.stopWarning = e.message }
     runRec.ended = Date.now()
+    // The freezes the app recorded during the run (2.1.3-beta.34): its
+    // freezes.jsonl beside app.log in the stage's data folder.
+    runRec.freezes = FRZ.readFreezes(path.join(stage.DATA, 'debug'), runRec.started, runRec.ended)
+    if (runRec.freezes.count) log(`  freezes: ${FRZ.freezeCell(runRec.freezes)}`)
     save()
   }
   await waitClean(stage, runRec.started, runRec, tree)
@@ -691,6 +696,7 @@ async function doStarts(run, stage) {
     await waitClean(stage, since, runRec, tree)
   }
   runRec.ended = Date.now()
+  runRec.freezes = FRZ.readFreezes(path.join(stage.DATA, 'debug'), runRec.started, runRec.ended)
   save()
 }
 

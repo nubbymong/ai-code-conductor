@@ -49,9 +49,10 @@ describe('the Accounts dashboard channels (beta.31 contract)', () => {
     expect(IPC.ACCOUNTS_SESSIONS).toBe('accounts:sessions')
   })
 
-  it("the usage history is its own channel, not the token tracker's usage:history", () => {
-    expect(IPC.USAGE_HISTORY).toBe('usage:history')
-    expect(IPC.ACCOUNTS_USAGE_HISTORY).not.toBe(IPC.USAGE_HISTORY)
+  it("the usage history is its own channel; the token tracker's usage:history is gone with the tracker (2.1.3-beta.34)", () => {
+    expect(IPC.ACCOUNTS_USAGE_HISTORY).toBe('accounts:usage-history')
+    for (const k of ['USAGE_SESSION', 'USAGE_TOTAL', 'USAGE_HISTORY']) expect(k in IPC, k).toBe(false)
+    expect(Object.values(IPC)).not.toContain('usage:history')
   })
 
   it('a preload bridge sends on one only where main registers its handler', () => {

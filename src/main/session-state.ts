@@ -8,7 +8,7 @@ import { join } from 'path'
 import { readFileSync, existsSync, unlinkSync, renameSync, copyFileSync, lstatSync } from 'fs'
 import { getConfigDir, ensureConfigDir, migrateConfigToProviderShape } from './config-manager'
 import { logInfo, logError } from './debug-logger'
-import { atomicWriteFileSync } from './atomic-write'
+import { atomicWriteFileSync, atomicWriteFileDurable } from './atomic-write'
 import { forgetHardenedDir } from './account-profiles'
 import type { DetachedRemote, SavedSession, SessionState } from '../shared/types'
 
@@ -285,6 +285,168 @@ function atomicWriteSessionState(filePath: string, state: SessionState): void {
   // Staging, exclusive create, retry and cleanup all live in atomic-write.ts
   // (#233). Still rethrows, so the caller's contract is unchanged.
   atomicWriteFileSync(filePath, JSON.stringify(state, null, 2), { fsync: true })
+  // Only a write that landed supersedes a durable save on its way: one that
+  // failed left the file as it was, and the durable save still lands.
+  fileChanged()
+}
+
+/**
+ * 2.1.3-beta.34 (freeze tracking, stall fix): bumped by every synchronous
+ * write that LANDED (atomicWriteSessionState) and by a clear, whatever the
+ * clear did (the user discarded the set, and a save asked for before it must
+ * not bring it back). A save's own synchronous write holds the cached state,
+ * the newest any save asked for. The load's recovery from .bak and its
+ * migration of a legacy-shaped file also bump, and hold the state the load
+ * READ, which a durable save still on its way may be newer than: so the
+ * session:load handler (index.ts) waits for the durable saves
+ * (durableSavesSettled) before it loads, and no such write runs while one is
+ * in flight. A durable save asked for before a bump is stale: it is not
+ * renamed in. A set-aside of a damaged file bumps nothing: it holds no newer
+ * state, and a save that lands after it is what the order "save, then load"
+ * gives.
+ */
+let fileGeneration = 0
+function fileChanged(): void {
+  fileGeneration++
+}
+
+/** The .bak mirror of the file just written, as saveSessionState keeps it. */
+function mirrorToBak(file: string): void {
+  const bak = getSessionStateBakFile()
+  try {
+    copyFileSync(file, bak)
+  } catch (bakErr) {
+    logError(`[session-state] .bak mirror copy failed (previous-good may be stale): ${(bakErr as Error)?.message ?? bakErr}`)
+    try {
+      if (existsSync(bak)) unlinkSync(bak)
+    } catch (rmErr) {
+      if ((rmErr as NodeJS.ErrnoException)?.code !== 'ENOENT') logError(`[session-state] the older .bak could not be removed either; until a save copies over it, a damaged session-state.json would recover that older state: ${(rmErr as Error)?.message ?? rmErr}`)
+    }
+  }
+}
+
+type DurableAnswer = boolean | 'superseded'
+
+/** A durable save asked for and not yet begun: the newest state, the
+ *  generation it was asked for at, and everyone waiting for it. */
+interface DurableAsk {
+  state: SessionState
+  generation: number
+  answer: Array<(r: DurableAnswer) => void>
+}
+
+/** The durable save being written, and the one waiting behind it. */
+let durableWriting = false
+let durableWaiting: DurableAsk | null = null
+/** Told once no durable save is being written or waiting. */
+let durableIdle: Array<() => void> = []
+
+/**
+ * 2.1.3-beta.34 (freeze tracking, stall fix): saveSessionState with its disk
+ * flush off the main thread, for the renderer's session:save. The same
+ * refusal, the same fsync before the rename and the same .bak mirror after
+ * it. One is written at a time; one asked for while another is written
+ * waits, and a newer one asked for then takes its place (its state is the
+ * newer whole set), so each caller is answered by the write that holds its
+ * state or a newer one. Answers once that write is on the disk: true when it
+ * was written, flushed and renamed in; 'superseded' when a synchronous write
+ * that landed (the exit flush, the move of a tab's conversation: each holds
+ * the newest state asked for) or a clear came after it was asked for, so the
+ * file holds a newer state or none, by the user's choice; false when it
+ * failed or the read-failure latch refused it. The exit flush, the move and
+ * the clear stay synchronous: each must be on the disk before its caller
+ * goes on.
+ */
+export function saveSessionStateDurable(state: SessionState): Promise<DurableAnswer> {
+  if (lastLoadFailed) {
+    logError('[session-state] refusing to save: the last load of session-state.json FAILED (not absent), so the file on disk is kept rather than overwritten by a state that never saw it')
+    return Promise.resolve(false)
+  }
+  return new Promise<DurableAnswer>((resolve) => {
+    if (durableWaiting) {
+      durableWaiting.state = state
+      durableWaiting.generation = fileGeneration
+      durableWaiting.answer.push(resolve)
+    } else {
+      durableWaiting = { state, generation: fileGeneration, answer: [resolve] }
+    }
+    pumpDurable()
+  })
+}
+
+/** Begin the waiting durable save when none is being written. */
+function pumpDurable(): void {
+  if (durableWriting) return
+  const ask = durableWaiting
+  if (!ask) {
+    const idle = durableIdle
+    durableIdle = []
+    for (const fn of idle) fn()
+    return
+  }
+  durableWaiting = null
+  durableWriting = true
+  void writeDurable(ask).then((r) => {
+    durableWriting = false
+    for (const fn of ask.answer) fn(r)
+    pumpDurable()
+  })
+}
+
+/** Write one durable save. Never rejects. */
+async function writeDurable(ask: DurableAsk): Promise<DurableAnswer> {
+  if (lastLoadFailed) {
+    logError('[session-state] refusing to save: the last load of session-state.json FAILED (not absent), so the file on disk is kept rather than overwritten by a state that never saw it')
+    return false
+  }
+  if (fileGeneration !== ask.generation) return 'superseded'
+  try {
+    ensureConfigDir()
+    const file = getSessionStateFile()
+    let refused = false
+    const placed = await atomicWriteFileDurable(file, JSON.stringify(ask.state, null, 2), {
+      stillWanted: () => {
+        // A load whose read failed while this flushed: the file is kept.
+        if (lastLoadFailed) { refused = true; return false }
+        return fileGeneration === ask.generation
+      },
+    })
+    if (refused) {
+      logError('[session-state] a save was not put in place: the last load of session-state.json FAILED (not absent) while it was written, so the file on disk is kept')
+      return false
+    }
+    if (!placed) return 'superseded'
+    mirrorToBak(file)
+    logInfo(`[session-state] Saved ${ask.state.sessions.length} sessions`)
+    dropClearOwed()
+    return true
+  } catch (err) {
+    console.error('[session-state] Failed to save:', err)
+    forgetHardenedDir(getConfigDir())
+    return false
+  }
+}
+
+/**
+ * Settles true once no durable save is being written or waiting (every save
+ * asked for before now is on the disk, superseded or failed), or false at
+ * `maxMs`, whichever comes first. A read of the saved file that must see
+ * every save asked for before it (the GitHub sidebar's patch of the saved
+ * tabs) waits for this first.
+ */
+export function durableSavesSettled(maxMs: number): Promise<boolean> {
+  if (!durableWriting && !durableWaiting) return Promise.resolve(true)
+  return new Promise<boolean>((resolve) => {
+    let done = false
+    const timer = setTimeout(() => { if (!done) { done = true; resolve(false) } }, Math.max(0, maxMs))
+    ;(timer as { unref?: () => void }).unref?.()
+    durableIdle.push(() => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      resolve(true)
+    })
+  })
 }
 
 /**
@@ -341,17 +503,7 @@ export function saveSessionState(state: SessionState): boolean {
     // among them; with no .bak, a damaged file is moved aside and nothing returns.
     // One that can be neither written nor removed (held by a scanner or a sync
     // tool) is left, and the log says what it holds.
-    const bak = getSessionStateBakFile()
-    try {
-      copyFileSync(file, bak)
-    } catch (bakErr) {
-      logError(`[session-state] .bak mirror copy failed (previous-good may be stale): ${(bakErr as Error)?.message ?? bakErr}`)
-      try {
-        if (existsSync(bak)) unlinkSync(bak)
-      } catch (rmErr) {
-        if ((rmErr as NodeJS.ErrnoException)?.code !== 'ENOENT') logError(`[session-state] the older .bak could not be removed either; until a save copies over it, a damaged session-state.json would recover that older state: ${(rmErr as Error)?.message ?? rmErr}`)
-      }
-    }
+    mirrorToBak(file)
     logInfo(`[session-state] Saved ${state.sessions.length} sessions`)
     // The saved state replaces a set the user cleared: no clear is owed (C-S1).
     dropClearOwed()
@@ -545,6 +697,7 @@ export function clearSessionState(): SessionStateCleared {
 /** Remove the saved file and then its .bak: what a clear does, and what a
  *  clear still owed retries. The .bak is left when the file could not go. */
 function removeSavedCopies(): SessionStateCleared {
+  fileChanged()
   try {
     const file = getSessionStateFile()
     if (existsSync(file)) {

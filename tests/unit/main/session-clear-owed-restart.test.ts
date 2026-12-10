@@ -508,8 +508,22 @@ describe("the GitHub sidebar's session reads leave the save guard alone", () => 
     const at = index.indexOf('registerGitHubHandlers({')
     expect(at).toBeGreaterThan(0)
     const block = index.slice(at, at + 2500)
-    expect(block).toMatch(/loadSessions: async \(\) => \{\s*try \{\s*return peekSessionState\(\)\?\.sessions \?\? \[\]\s*\} catch \{\s*return \[\]\s*\}/)
+    // 2.1.3-beta.34: the read first waits, bounded, for the durable saves
+    // asked for before it (session:save flushes off the main thread).
+    expect(block).toMatch(/loadSessions: async \(\) => \{\s*await durableSavesSettled\(\d[\d_]*\)\s*try \{\s*return peekSessionState\(\)\?\.sessions \?\? \[\]\s*\} catch \{\s*return \[\]\s*\}/)
     expect(block).toMatch(/try \{\s*existing = peekSessionState\(\)\s*\} catch \(err\) \{\s*logWarn\([^\n]*\)\s*return\s*\}/)
+  })
+
+  it('[host] index.ts: session:load waits, bounded, for the durable saves asked for before it, so its own recovery and migration writes never supersede one', () => {
+    const index = readFileSync(join(__dirname, '../../../src/main/index.ts'), 'utf8')
+    const at = index.indexOf("ipcMain.handle('session:load'")
+    expect(at).toBeGreaterThan(0)
+    // 2.1.3-beta.34: session:save flushes off the main thread. A load that
+    // ran while one was still flushing could offer the set from before it,
+    // and its recovery (.bak) or migration write would bump the file
+    // generation, so that save answered 'superseded' with the older loaded
+    // state on the disk. The wait comes first, then the load.
+    expect(index.slice(at, at + 300)).toMatch(/^ipcMain\.handle\('session:load', async \(\) => \{\s*await durableSavesSettled\(\d[\d_]*\)\s*return sessionDurability\.loadNewest\(\)\s*\}\)/)
   })
 })
 
