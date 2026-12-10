@@ -17,8 +17,10 @@
  * uses: `Buffer.from(data)`, as a Uint8Array over the same bytes. That is
  * what the preload sent before (its Buffer was a Uint8Array, and IPC carries
  * any Uint8Array the same way), so main receives what it did. It is given
- * only where the world has no Buffer of its own (an earlier Electron keeps
- * its own), each time the page loads.
+ * only where the world has no global Buffer, each time the page loads. (On
+ * Electron 44 and earlier the world has none either: the preload's own
+ * `Buffer` was a parameter of the function that wrapped it. The one given
+ * here is then shadowed by that parameter, so nothing changes there.)
  *
  * Nothing else changes: not the page's web preferences, its sandbox, its
  * session, its permissions or any other page. The preload world is Electron's
