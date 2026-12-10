@@ -234,7 +234,7 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
         )}
         {/* Ask Conductor deliberately has NO button here (user call 2026-08-21:
             "why do we have two ask conductor buttons — we dont need the one on
-            the bottom bar"). The docked pill at the foot of the sidebar is the
+            the bottom bar"). The Ask Conductor card at the foot of the sidebar is the
             entry point: it is the one that shows whether a session is already
             open, and two controls for one thing in the same corner of the
             window read as two different things. The Feature Guide and Discuss
