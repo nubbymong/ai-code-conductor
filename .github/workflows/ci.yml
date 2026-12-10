@@ -3653,6 +3653,29 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-folder-real-shell.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
 
+      # aicc_planning#570 (beta.33 lane V5's review round): the `journals`
+      # script, which copies a switched conversation's workflow journals under
+      # its new session id, on this runner's real /bin/sh (dash on Ubuntu): its
+      # write path (a temporary name under noclobber, a hard link, then the
+      # removal of the temporary name) had only text pins and `bash --posix -n`
+      # behind it, and the `test` job does not start on a dispatch. Its file is
+      # a host quarantine one (it starts real processes), run here on CI only,
+      # and on a POSIX system it registers the sh block alone, so the verdict
+      # counts no skipped row. After the session folder's rows, on every entry.
+      - name: Run the journals script's real-shell rows on this runner's sh (aicc_planning#570)
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run tests/unit/remote-helper/journals-real-shell.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-journals-real-shell.json"
+
+      - name: Fail the journals real-shell rows when no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-journals-real-shell.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
       # Plan 2.1.3-beta.30, steps L7.6 and L7.9 (aicc_planning#491, #519;
       # fact F21), on the linux-x64 entry only, after every module check: the
       # real app on this runner as the app machine, built here and run under
@@ -3791,6 +3814,7 @@ jobs:
             row 'sudo and container check' vitest-sudo.json
             row 'logind check' vitest-logind.json
             row 'session folder real-shell rows (sh family, lane L7 part 2f)' vitest-folder-real-shell.json
+            row 'journals script real-shell rows (sh, aicc_planning#570)' vitest-journals-real-shell.json
             if [ "$LEG" = linux-x64 ]; then pw 'app machine check (the real app, #519 E1 to E8 and a saved password)' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the linux-x64 entry only)'; fi
             if [ -f "$OUT/app-storage-backend.txt" ]; then echo "- the saved password's storage in the app: $(head -n 1 "$OUT/app-storage-backend.txt")"; fi
           } | tee -a "$GITHUB_STEP_SUMMARY"
@@ -4345,6 +4369,23 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-folder-real-shell.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
 
+      # aicc_planning#570 (beta.33 lane V5's review round), as on the Linux
+      # job: the `journals` script on this Mac's real /bin/sh, with the BSD
+      # find, cat, ln and wc. After the session folder's rows, on every entry.
+      - name: Run the journals script's real-shell rows on this runner's sh (aicc_planning#570)
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run tests/unit/remote-helper/journals-real-shell.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-journals-real-shell.json"
+
+      - name: Fail the journals real-shell rows when no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-journals-real-shell.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
       # Plan 2.1.3-beta.30, steps L7.6 and L7.9 (aicc_planning#491, #519), on
       # the macos-arm64 entry only, after every module check: the real app on
       # this runner as the app machine, built here and run under Playwright's
@@ -4625,6 +4666,7 @@ jobs:
             row 'device check' vitest.json
             row 'folder check' vitest-folder.json
             row 'session folder real-shell rows (sh family, lane L7 part 2f)' vitest-folder-real-shell.json
+            row 'journals script real-shell rows (sh, aicc_planning#570)' vitest-journals-real-shell.json
             if [ "$LEG" = macos-arm64 ]; then row 'restart check' vitest-restart.json; else echo '- restart check: not on this entry (the macos-arm64 entry only, which installs Claude Code 2.1.332)'; fi
             if [ "$LEG" = macos-arm64 ]; then pw 'app machine check (the real app, #519 E1 to E8 and a saved password)' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the macos-arm64 entry only)'; fi
             if [ -f "$OUT/app-storage-backend.txt" ]; then echo "- the saved password's storage in the app: $(head -n 1 "$OUT/app-storage-backend.txt")"; fi

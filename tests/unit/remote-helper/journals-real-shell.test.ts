@@ -26,7 +26,16 @@
  * .NET, so its text runs with that one call swapped for a throwaway folder
  * beside the local application data folder (as windows-scripts-real-ps.test.ts
  * runs the account scripts), and the loader's `J` is that text's hash; every
- * other line is the app's. Each system's block is registered on that system.
+ * other line is the app's.
+ *
+ * Each system's block is registered on that system only (a plain `if` around
+ * its describe, never a skip condition), as session-folder-real-shell.test.ts
+ * does. A run then holds no skipped row, and scripts/ci/vitest-ran.mjs, which
+ * fails unless every row passed, counts a skipped one as not passed: the
+ * Linux and Mac legs of the remote helper e2e jobs run this file for the sh
+ * block (ci.yml), and a leg that left the Windows block skipped would fail.
+ * On a POSIX system a missing RUNNER_TEMP is an error at load, never a skip:
+ * a run that made no home would otherwise say nothing about the script.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawn, spawnSync } from 'child_process'
@@ -40,7 +49,7 @@ const WIN = process.platform === 'win32'
 const POSIX = !WIN && fs.existsSync('/bin/sh')
 /** Where the POSIX test homes go: the CI runner's own temp folder. */
 const BASE = process.env.RUNNER_TEMP || ''
-if (POSIX && process.env.CI && !BASE) throw new Error('RUNNER_TEMP is needed on CI: the journals script\'s tests make their homes there and would otherwise be skipped')
+if (POSIX && !BASE) throw new Error('RUNNER_TEMP is needed: the journals script\'s tests make their homes there, and a run with none would say nothing about the script')
 
 const OLD = '7399b534-0d3c-4b55-9f2a-0123456789ab'
 const NEW = '8043ebbf-1e2d-4c3b-8a79-ba9876543210'
@@ -104,7 +113,7 @@ function conversation(projects: string, opts: { transcript?: boolean; companion?
   return project
 }
 
-describe.skipIf(!POSIX || !BASE)('the journals script on a real sh', () => {
+if (POSIX) describe('the journals script on a real sh', () => {
   let root = ''
   let k = 0
   beforeAll(() => { root = fs.mkdtempSync(path.join(BASE, 'aicc-journals-sh-')) })
@@ -258,7 +267,7 @@ describe.skipIf(!POSIX || !BASE)('the journals script on a real sh', () => {
   })
 })
 
-describe.skipIf(!WIN)('the journals script under the real powershell.exe', () => {
+if (WIN) describe('the journals script under the real powershell.exe', () => {
   const POWERSHELL = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
   const PROFILE_CALL = '[Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)'
   let B = ''
