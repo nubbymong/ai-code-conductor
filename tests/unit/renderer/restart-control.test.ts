@@ -115,13 +115,14 @@ function harness(over: Partial<RestartRunDeps> = {}) {
     session: () => ({ id: 's1', provider: 'tool', status: 'idle' } as any),
     install: vi.fn(async () => { order.push('install'); return { ok: true } as const }),
     restartHere: vi.fn((_s, pick) => { order.push(pick ? 'restart-pick' : 'restart'); return true }),
-    endTmux: vi.fn(() => { order.push('end-tmux') }),
+    endTmux: vi.fn(async () => { order.push('end-tmux'); return true }),
     restartOnMachine: vi.fn(async () => { order.push('restart-there'); return { ok: true, message: 'ok' } }),
     endFirst: vi.fn(() => { order.push('end-first') }),
     markRestarting: vi.fn(() => { order.push('restarting') }),
     whenRestarted: vi.fn((_id, done) => { restarted = done }),
     notify: vi.fn((_id, n) => { notices.push(n) }),
     setUpdating: vi.fn((_id, on) => { order.push(on ? 'updating' : 'updated') }),
+    setEnding: vi.fn((_id, on) => { order.push(on ? 'ending' : 'ended') }),
     setTold: vi.fn(),
     openWarning: vi.fn(),
     ...over,
@@ -147,7 +148,33 @@ describe('a real restart on each kind of tab', () => {
   it('SSH under tmux: the tmux session there ends FIRST, then the restart', async () => {
     const h = harness()
     await runRestart(input({ kind: 'ssh-tmux', machine: 'Pi' }), h.d)
-    expect(h.order).toEqual(['end-tmux', 'restart', 'restarting'])
+    expect(h.order).toEqual(['ending', 'end-tmux', 'ended', 'restart', 'restarting'])
+  })
+
+  it('SSH under tmux: the restart waits until the end there has finished, however late it is', async () => {
+    let finish!: (ended: boolean) => void
+    const h = harness({ endTmux: vi.fn(() => new Promise<boolean>((res) => { finish = res })) })
+    const run = runRestart(input({ kind: 'ssh-tmux', machine: 'Pi' }), h.d)
+    for (let i = 0; i < 6; i++) await Promise.resolve()
+    // The end is still on its way: nothing is killed or started again yet,
+    // and the control reads Restarting meanwhile (it takes no press).
+    expect(h.d.restartHere).not.toHaveBeenCalled()
+    expect(h.d.setEnding).toHaveBeenCalledWith('s1', true)
+    finish(true)
+    expect(await run).toBe(true)
+    expect(h.d.restartHere).toHaveBeenCalledTimes(1)
+    expect(h.d.setEnding).toHaveBeenLastCalledWith('s1', false)
+  })
+
+  it('SSH under tmux: an end that did not finish restarts nothing and says Not restarted', async () => {
+    for (const end of [vi.fn(async () => false), vi.fn(async () => { throw new Error('gone') })]) {
+      const h = harness({ endTmux: end })
+      expect(await runRestart(input({ kind: 'ssh-tmux', machine: 'Pi' }), h.d)).toBe(false)
+      expect(h.d.restartHere).not.toHaveBeenCalled()
+      expect(h.d.markRestarting).not.toHaveBeenCalled()
+      expect(h.notices.at(-1)).toMatchObject({ text: RESTART_WORDS.notRestarted, tone: 'error', where: 'Pi' })
+      expect(h.d.setEnding).toHaveBeenLastCalledWith('s1', false)
+    }
   })
 
   it('through the session helper: main is asked to end the program there; the tab\'s restart is never the plain one', async () => {

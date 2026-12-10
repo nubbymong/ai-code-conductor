@@ -5,7 +5,9 @@ import { NO_UPDATE_READING, type ProgramUpdateReading } from '../../shared/progr
  * 2.1.3-beta.34 (the approved "Restart session" mockup v2): what the status
  * line's one Restart keeps between renders, per tab: its warning (open, and
  * whether it restarts on a picked conversation), Told (Tell session went,
- * for the run of the tab it went to), and Updating (the install step runs).
+ * for the run of the tab it went to), Updating (the install step runs), and
+ * Ending (an SSH tab under tmux: its tmux session there is ended before the
+ * restart, and the control reads Restarting meanwhile).
  * And, for every tab, what main has read of the harnesses' updates
  * (program-update:reading), loaded once and kept current by main's push.
  */
@@ -18,11 +20,15 @@ interface RestartFlowState {
   told: Record<string, string>
   /** Each tab whose install step runs now. */
   updating: Record<string, true>
+  /** Each tab whose tmux session on its machine is being ended before its
+   *  restart. */
+  ending: Record<string, true>
   reading: ProgramUpdateReading
   openWarning: (sessionId: string, pick?: boolean) => void
   closeWarning: (sessionId: string) => void
   setTold: (sessionId: string, stamp: string | null) => void
   setUpdating: (sessionId: string, on: boolean) => void
+  setEnding: (sessionId: string, on: boolean) => void
   receive: (reading: ProgramUpdateReading | null | undefined) => void
   /** Ask main once, and subscribe to its pushes (once per app run). */
   load: () => void
@@ -51,11 +57,13 @@ export const useRestartFlowStore = create<RestartFlowState>((set, get) => ({
   warning: {},
   told: {},
   updating: {},
+  ending: {},
   reading: NO_UPDATE_READING,
   openWarning: (sessionId, pick = false) => set((s) => ({ warning: { ...s.warning, [sessionId]: { pick } } })),
   closeWarning: (sessionId) => set((s) => ({ warning: without(s.warning, sessionId) })),
   setTold: (sessionId, stamp) => set((s) => ({ told: stamp === null ? without(s.told, sessionId) : { ...s.told, [sessionId]: stamp } })),
   setUpdating: (sessionId, on) => set((s) => ({ updating: on ? { ...s.updating, [sessionId]: true } : without(s.updating, sessionId) })),
+  setEnding: (sessionId, on) => set((s) => ({ ending: on ? { ...s.ending, [sessionId]: true } : without(s.ending, sessionId) })),
   receive: (reading) => set({ reading: readingOf(reading) }),
   load: () => {
     if (loaded) return

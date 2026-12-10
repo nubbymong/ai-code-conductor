@@ -9,10 +9,13 @@
  *   an SSH tab on the usual path (its program ends with its link): the tab's
  *   Restart (useRestartSession restartSessionNow).
  * - An SSH tab under tmux on its machine: the tmux session there is ended
- *   first (sshEndNoticeStore endRemoteAndReport, before the kill, as every
- *   End is), so the start that follows launches the program again (on its
- *   conversation: it had reached the program, so it continues) rather than
- *   attaching to it.
+ *   first, and the restart waits until that end has finished (ssh:endRemote,
+ *   its result read as every End's is), so the start that follows launches
+ *   the program again (on its conversation: it had reached the program, so
+ *   it continues) rather than attaching to it, and no late end can kill the
+ *   new run or remove the files it just pushed. Meanwhile the control reads
+ *   Restarting and takes no press. An end that did not finish restarts
+ *   nothing and says Not restarted.
  * - A tab through the session helper on its machine: main is told to end the
  *   program there at the kill (lib/remoteProgramRestart.ts
  *   restartProgramOnMachine), so the start launches it again on the tab's
@@ -34,7 +37,8 @@ import { useRestartFlowStore } from '../stores/restartFlowStore'
 import { markRestarting, useTabLinkStore } from '../stores/tabLinkStore'
 import { restartSessionNow } from '../hooks/useRestartSession'
 import { killSessionPty } from '../ptyTracker'
-import { endRemoteAndReport } from '../stores/sshEndNoticeStore'
+import { reportSshEndResult } from '../stores/sshEndNoticeStore'
+import { readSshEndRemoteResult } from '../../shared/ssh-end-result'
 import { restartProgramOnMachine } from './remoteProgramRestart'
 import { RESTART_WORDS, isFarKind, tellWords, updatingWords, type RestartTabKind, type WaitingUpdate } from './restartControl'
 import { UPDATE_FAILURE_WORDS, type ProgramUpdateRequest, type ProgramUpdateResult } from '../../shared/program-update'
@@ -73,7 +77,9 @@ export interface RestartRunDeps {
   session: (id: string) => Session | undefined
   install: (req: ProgramUpdateRequest) => Promise<ProgramUpdateResult>
   restartHere: (session: Session, pick: boolean) => boolean
-  endTmux: (sessionId: string) => void
+  /** Ends the tab's tmux session on its machine; true once that has
+   *  finished. */
+  endTmux: (sessionId: string) => Promise<boolean>
   restartOnMachine: (session: Session, pick: boolean) => Promise<RemoteActionResult>
   endFirst: (sessionId: string) => void
   markRestarting: (sessionId: string) => void
@@ -81,6 +87,8 @@ export interface RestartRunDeps {
   whenRestarted: (sessionId: string, done: () => void) => void
   notify: (sessionId: string, notice: TabNoticeInput) => void
   setUpdating: (sessionId: string, on: boolean) => void
+  /** The tmux end before a restart runs (the control reads Restarting). */
+  setEnding: (sessionId: string, on: boolean) => void
   setTold: (sessionId: string, stamp: string | null) => void
   openWarning: (sessionId: string) => void
 }
@@ -99,6 +107,21 @@ function whenRestartedByLink(sessionId: string, done: () => void): void {
   })
 }
 
+/** The End of the tab's tmux session there, awaited: main reads the target
+ *  when the call arrives, ends the tmux session and removes the session's
+ *  files there, and answers how it went (the End notice it may need is
+ *  raised as every End's is). Done when it completed; a container whose
+ *  CLI may outlive it (container-needs-sudo) still had its tmux session
+ *  ended, and says so in its own notice. */
+async function endTmuxThere(sessionId: string): Promise<boolean> {
+  const end = window.electronAPI?.ssh?.endRemote
+  if (typeof end !== 'function') return false
+  const r = await end(sessionId)
+  reportSshEndResult(sessionId, r)
+  const outcome = readSshEndRemoteResult(r)?.outcome
+  return outcome === 'completed' || outcome === 'container-needs-sudo'
+}
+
 export const defaultRestartDeps: RestartRunDeps = {
   session: (id) => useSessionStore.getState().sessions.find((s) => s.id === id),
   install: (req) => {
@@ -106,13 +129,14 @@ export const defaultRestartDeps: RestartRunDeps = {
     return typeof run === 'function' ? run(req) : Promise.resolve({ ok: false, reason: UPDATE_FAILURE_WORDS.noAnswer, line: UPDATE_FAILURE_WORDS.noAnswer })
   },
   restartHere: (session, pick) => restartSessionNow(session, undefined, pick ? { pickConversation: true } : undefined),
-  endTmux: (sessionId) => endRemoteAndReport(sessionId, sessionId),
+  endTmux: endTmuxThere,
   restartOnMachine: (session, pick) => restartProgramOnMachine(session, undefined, pick ? { pickConversation: true } : undefined),
   endFirst: (sessionId) => killSessionPty(sessionId, { restart: true }),
   markRestarting,
   whenRestarted: whenRestartedByLink,
   notify: (sessionId, notice) => usePasteHintStore.getState().notify(sessionId, notice),
   setUpdating: (sessionId, on) => useRestartFlowStore.getState().setUpdating(sessionId, on),
+  setEnding: (sessionId, on) => useRestartFlowStore.getState().setEnding(sessionId, on),
   setTold: (sessionId, stamp) => useRestartFlowStore.getState().setTold(sessionId, stamp),
   openWarning: (sessionId) => useRestartFlowStore.getState().openWarning(sessionId),
 }
@@ -133,8 +157,18 @@ async function restartNow(input: RestartRunInput, d: RestartRunDeps): Promise<bo
     d.markRestarting(input.sessionId)
     return true
   }
-  // The tmux session there ends first: before the kill, in this order.
-  if (input.kind === 'ssh-tmux') d.endTmux(input.sessionId)
+  // The tmux session there ends first, and the restart waits until it has:
+  // a late end would kill the new run, or remove the files it just pushed.
+  if (input.kind === 'ssh-tmux') {
+    d.setEnding(input.sessionId, true)
+    let ended = false
+    try { ended = await d.endTmux(input.sessionId) } catch { ended = false }
+    d.setEnding(input.sessionId, false)
+    if (!ended) {
+      d.notify(input.sessionId, { text: RESTART_WORDS.notRestarted, tone: 'error', ms: 5000, origin: RESTART_ORIGIN, ...(input.machine ? { where: input.machine } : {}) })
+      return false
+    }
+  }
   if (!d.restartHere(session, pick)) {
     d.notify(input.sessionId, { text: RESTART_WORDS.notRestarted, tone: 'error', ms: 5000, origin: RESTART_ORIGIN })
     return false

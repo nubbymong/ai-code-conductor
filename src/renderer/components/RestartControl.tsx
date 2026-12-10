@@ -105,6 +105,9 @@ export function RestartControl({ session, viaHelper, pillClass }: {
   const restarting = useTabLinkStore((s) => s.links[sessionId] === 'restarting')
   const linked = useTabLinkStore((s) => !!s.links[sessionId])
   const updating = useRestartFlowStore((s) => !!s.updating[sessionId])
+  // An SSH tab under tmux: its tmux session there is being ended before the
+  // restart. The control reads Restarting, as it does once the tab restarts.
+  const ending = useRestartFlowStore((s) => !!s.ending[sessionId])
   const stamp = useSessionStore((s) => tabRunStamp(s.sessions.find((x) => x.id === sessionId)))
   const told = useRestartFlowStore((s) => s.told[sessionId] === stamp)
   const warning = useRestartFlowStore((s) => s.warning[sessionId])
@@ -118,8 +121,8 @@ export function RestartControl({ session, viaHelper, pillClass }: {
   // or its link is off) or its install step starts closes: its Restart would
   // end a CLI that is starting.
   useEffect(() => {
-    if (warning && (linked || updating)) useRestartFlowStore.getState().closeWarning(sessionId)
-  }, [warning, linked, updating, sessionId])
+    if (warning && (linked || updating || ending)) useRestartFlowStore.getState().closeWarning(sessionId)
+  }, [warning, linked, updating, ending, sessionId])
 
   const m = far ? sessionMachine(session, machines) : undefined
   const machine = far ? (m ? machineLabel(m) : session.sshConfig?.host ?? null) : null
@@ -135,13 +138,14 @@ export function RestartControl({ session, viaHelper, pillClass }: {
       machineInstall: kind === 'remote' || (!!m && m.checked),
     })
     : null
-  const phase = updating ? 'updating' : restarting ? 'restarting' : 'idle'
+  const phase = updating ? 'updating' : restarting || ending ? 'restarting' : 'idle'
   const face = restartFace(phase, update, told)
   const working = session.status === 'working'
   const btnRef = useRef<HTMLButtonElement>(null)
 
+  const busyNow = () => isRestarting(sessionId) || !!useRestartFlowStore.getState().updating[sessionId] || !!useRestartFlowStore.getState().ending[sessionId]
   const open = () => {
-    if (isRestarting(sessionId) || useRestartFlowStore.getState().updating[sessionId]) return
+    if (busyNow()) return
     if (useTabLinkStore.getState().links[sessionId]) return
     useRestartFlowStore.getState().openWarning(sessionId)
   }
@@ -174,8 +178,8 @@ export function RestartControl({ session, viaHelper, pillClass }: {
   }
 
   const [hover, setHover] = useState(false)
-  const base = controlStyle(restarting, face.adapt)
-  const style = hover && !restarting && !face.busy && !face.adapt ? { ...base, background: 'color-mix(in srgb, var(--status-danger) 14%, transparent)', color: 'var(--status-danger)' } : base
+  const base = controlStyle(restarting || ending, face.adapt)
+  const style = hover && !restarting && !ending && !face.busy && !face.adapt ? { ...base, background: 'color-mix(in srgb, var(--status-danger) 14%, transparent)', color: 'var(--status-danger)' } : base
 
   return (
     <span className="flex items-center gap-1 shrink-0" data-strip-restart="">
@@ -185,7 +189,7 @@ export function RestartControl({ session, viaHelper, pillClass }: {
         onClick={open}
         className={`${pillClass} restart-ctl`}
         style={style}
-        onMouseEnter={() => { if (!isRestarting(sessionId) && !useRestartFlowStore.getState().updating[sessionId]) setHover(true) }}
+        onMouseEnter={() => { if (!busyNow()) setHover(true) }}
         onMouseLeave={() => setHover(false)}
         aria-disabled={face.busy || linked || undefined}
         aria-haspopup="dialog"
@@ -203,7 +207,7 @@ export function RestartControl({ session, viaHelper, pillClass }: {
             </span>
           )}
         </span>
-        <RestartWord key={sessionId} sessionId={sessionId} busyWord={updating ? RESTART_WORDS.updating : undefined} />
+        <RestartWord key={sessionId} sessionId={sessionId} busyWord={updating ? RESTART_WORDS.updating : ending ? RESTART_WORDS.restarting : undefined} />
       </button>
       {warning && btnRef.current && (
         <RestartWarning
