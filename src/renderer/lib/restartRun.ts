@@ -15,7 +15,9 @@
  *   it continues) rather than attaching to it, and no late end can kill the
  *   new run or remove the files it just pushed. Meanwhile the control reads
  *   Restarting and takes no press. An end that did not finish restarts
- *   nothing and says Not restarted.
+ *   nothing and says Not restarted. The tab is read again after the end: one
+ *   closed while it ran restarts nothing and says nothing (a start would
+ *   bring the closed tab back).
  * - A tab through the session helper on its machine: main is told to end the
  *   program there at the kill (lib/remoteProgramRestart.ts
  *   restartProgramOnMachine), so the start launches it again on the tab's
@@ -191,17 +193,23 @@ async function restartNow(input: RestartRunInput, d: RestartRunDeps): Promise<bo
   }
   // The tmux session there ends first, and the restart waits until it has:
   // a late end would kill the new run, or remove the files it just pushed.
+  let live: Session | undefined = session
   if (input.kind === 'ssh-tmux') {
     d.setEnding(input.sessionId, true)
     let ended = false
     try { ended = await d.endTmux(input.sessionId) } catch { ended = false }
     d.setEnding(input.sessionId, false)
+    // The End takes seconds: the tab may have been closed meanwhile. Then
+    // nothing starts again (a start would bring the closed tab back), and
+    // nothing is said (there is no tab to say it on).
+    live = d.session(input.sessionId)
+    if (!live) return false
     if (!ended) {
       d.notify(input.sessionId, { text: RESTART_WORDS.notRestarted, tone: 'error', ms: 5000, origin: RESTART_ORIGIN, ...(input.machine ? { where: input.machine } : {}) })
       return false
     }
   }
-  if (!d.restartHere(session, pick)) {
+  if (!d.restartHere(live, pick)) {
     d.notify(input.sessionId, { text: RESTART_WORDS.notRestarted, tone: 'error', ms: 5000, origin: RESTART_ORIGIN })
     return false
   }

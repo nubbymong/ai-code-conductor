@@ -26,7 +26,9 @@
  * Mutants this must catch: the tmux end after the kill (or none); a restart
  * before the install step passed; a restart after it failed; no Updated; a
  * Retry that opens a second warning while idle; the update chip without
- * its version; Tell focused while idle.
+ * its version; Tell focused while idle; the tab not read again after the
+ * tmux end (a tab closed meanwhile starts again, or the stale record is
+ * handed to the restart).
  */
 import { describe, it, expect, vi } from 'vitest'
 import {
@@ -189,6 +191,46 @@ describe('a real restart on each kind of tab', () => {
       expect(h.notices.at(-1)).toMatchObject({ text: RESTART_WORDS.notRestarted, tone: 'error', where: 'Pi' })
       expect(h.d.setEnding).toHaveBeenLastCalledWith('s1', false)
     }
+  })
+
+  it('SSH under tmux: a tab closed while the end is on its way restarts nothing, says nothing, and the control is released', async () => {
+    let finish!: (ended: boolean) => void
+    let open = true
+    const tab = { id: 's1', provider: 'tool', status: 'idle' } as any
+    const h = harness({
+      session: () => (open ? tab : undefined),
+      endTmux: vi.fn(() => new Promise<boolean>((res) => { finish = res })),
+    })
+    const run = runRestart(input({ kind: 'ssh-tmux', machine: 'Pi' }), h.d)
+    for (let i = 0; i < 6; i++) await Promise.resolve()
+    expect(h.d.endTmux).toHaveBeenCalledTimes(1)
+    // The user closes the tab while the End is still running there; the End
+    // then finishes (and a failed one would end the same way).
+    open = false
+    finish(true)
+    expect(await run).toBe(false)
+    expect(h.d.restartHere).not.toHaveBeenCalled()
+    expect(h.d.markRestarting).not.toHaveBeenCalled()
+    expect(h.notices).toEqual([])
+    expect(h.d.setEnding).toHaveBeenLastCalledWith('s1', false)
+    // The same when that End did not finish: no notice on a tab that is gone.
+    open = true
+    const h2 = harness({
+      session: () => (open ? tab : undefined),
+      endTmux: vi.fn(async () => { open = false; return false }),
+    })
+    expect(await runRestart(input({ kind: 'ssh-tmux', machine: 'Pi' }), h2.d)).toBe(false)
+    expect(h2.notices).toEqual([])
+    expect(h2.d.restartHere).not.toHaveBeenCalled()
+  })
+
+  it('SSH under tmux: the restart is handed the tab as it is after the end, not as it was before', async () => {
+    const before = { id: 's1', provider: 'tool', status: 'idle', name: 'before' } as any
+    const after = { id: 's1', provider: 'tool', status: 'idle', name: 'after' } as any
+    let now = before
+    const h = harness({ session: () => now, endTmux: vi.fn(async () => { now = after; return true }) })
+    expect(await runRestart(input({ kind: 'ssh-tmux', machine: 'Pi' }), h.d)).toBe(true)
+    expect(h.d.restartHere).toHaveBeenCalledWith(after, false)
   })
 
   it('through the session helper: main is asked to end the program there; the tab\'s restart is never the plain one', async () => {

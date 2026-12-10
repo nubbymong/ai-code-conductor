@@ -133,8 +133,11 @@ export function RestartControl({ session, viaHelper, pillClass }: {
   const m = far ? sessionMachine(session, machines) : undefined
   const machine = far ? (m ? machineLabel(m) : session.sshConfig?.host ?? null) : null
   const did = !viaHelper && far && m ? m.did : undefined
-  // Where an install step for this tab runs, for what it learned there.
-  const where = installKey(far ? m?.did ?? session.sshConfig?.host ?? 'far' : 'here', provider)
+  // Where an install step for this tab runs, for what it learned there: the
+  // machine's id (the tab's own, or its record's) while there is one, so the
+  // key does not change when the machines are read; the host only for an SSH
+  // tab with no added machine.
+  const where = installKey(far ? session.remoteDid ?? m?.did ?? session.sshConfig?.host ?? 'far' : 'here', provider)
   // An update is advertised only where its install step can run: here, for
   // the install main's discovery resolved (reading.localInstall); there, on
   // a kind of machine the harness's step does not refuse outright; and

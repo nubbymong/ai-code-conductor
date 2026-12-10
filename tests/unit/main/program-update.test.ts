@@ -19,10 +19,12 @@
  * Mutants this must catch: a shell; a bare name started as it is (the
  * current folder searched); a cmd line built from a token with `&`, `|`,
  * `%`, `^`, a quote or a space; a refused argv that still runs; a non-zero
- * exit read as ok; a time-out read as a plain failure.
+ * exit read as ok; a time-out read as a plain failure; a taskkill that
+ * failed, or that ended nothing, leaving the program (and so the step, and
+ * the tab's Updating) running for good.
  */
 import { describe, it, expect, vi } from 'vitest'
-const cp = vi.hoisted(() => ({ calls: [] as Array<{ file: string; args: string[]; opts: Record<string, unknown> }>, stdinEnded: 0, hang: false, killed: 0, finish: null as null | ((code: number | null) => void) }))
+const cp = vi.hoisted(() => ({ calls: [] as Array<{ file: string; args: string[]; opts: Record<string, unknown> }>, stdinEnded: 0, hang: false, fail: false, killed: 0, finish: null as null | ((code: number | null) => void) }))
 vi.mock('child_process', async (importOriginal) => ({
   ...(await importOriginal<typeof import('child_process')>()),
   // The real run's one start, faked: what it is handed, then a clean exit;
@@ -31,7 +33,8 @@ vi.mock('child_process', async (importOriginal) => ({
   execFile: (file: string, args: string[], opts: Record<string, unknown>, done: (e: unknown, out: string, err: string) => void) => {
     cp.calls.push({ file, args, opts })
     if (!cp.hang) {
-      queueMicrotask(() => done(null, 'ok', ''))
+      // cp.fail: a program that ends in an error (a taskkill that failed).
+      queueMicrotask(() => done(cp.fail ? Object.assign(new Error('failed'), { code: 1 }) : null, 'ok', ''))
       return { stdin: { end: () => { cp.stdinEnded++ } } }
     }
     cp.finish = (code) => done(Object.assign(new Error('ended'), { code, killed: code === null }), '', '')
@@ -157,7 +160,7 @@ describe('runLocal: the one real start', () => {
     try {
       const endTree = vi.fn(() => { cp.finish?.(1); return true })
       const r = await makeRunLocal('win32', endTree)({ file: 'C:\\Windows\\System32\\cmd.exe', args: ['/d'], env: {}, verbatim: true }, 5)
-      expect(endTree).toHaveBeenCalledWith(4242)
+      expect(endTree).toHaveBeenCalledWith(4242, expect.any(Function))
       expect(cp.killed).toBe(0)
       expect(r.timedOut).toBe(true)
       // No taskkill to start: the program itself is ended.
@@ -172,6 +175,63 @@ describe('runLocal: the one real start', () => {
       cp.hang = false
       cp.finish = null
     }
+  })
+
+  it('a taskkill that ends nothing is backed by ending the program itself after its grace, so the step always ends', async () => {
+    cp.calls = []
+    cp.hang = true
+    cp.killed = 0
+    try {
+      // A taskkill that started and ended nothing: the run would never answer.
+      const endNothing = vi.fn(() => true)
+      const r = await makeRunLocal('win32', endNothing, 5)({ file: 'C:\\Windows\\System32\\cmd.exe', args: ['/d'], env: {}, verbatim: true }, 5)
+      expect(endNothing).toHaveBeenCalledWith(4242, expect.any(Function))
+      expect(cp.killed).toBe(1)
+      expect(r.timedOut).toBe(true)
+      // A taskkill that ended the tree: the grace does not end it again.
+      cp.killed = 0
+      const ends = vi.fn(() => { cp.finish?.(1); return true })
+      expect((await makeRunLocal('win32', ends, 5)({ file: 'C:\\x\\npm.exe', args: [], env: {} }, 5)).timedOut).toBe(true)
+      await new Promise((resolve) => setTimeout(resolve, 30))
+      expect(cp.killed).toBe(0)
+    } finally {
+      cp.hang = false
+      cp.finish = null
+    }
+  })
+
+  it('a taskkill that failed ends the program itself at once, without waiting for the grace', async () => {
+    cp.calls = []
+    cp.hang = true
+    cp.killed = 0
+    try {
+      const failing = vi.fn((_pid: number, onFailed: () => void) => { onFailed(); return true })
+      const r = await makeRunLocal('win32', failing, 600_000)({ file: 'C:\\Windows\\System32\\cmd.exe', args: ['/d'], env: {}, verbatim: true }, 5)
+      expect(cp.killed).toBe(1)
+      expect(r.timedOut).toBe(true)
+    } finally {
+      cp.hang = false
+      cp.finish = null
+    }
+  })
+
+  it('the real taskkill reports its own failure to the caller, and its success to no one', async () => {
+    cp.calls = []
+    const failed = vi.fn()
+    cp.fail = true
+    try {
+      expect(endWindowsTree(4242, { SystemRoot: 'C:\\Windows' }, failed)).toBe(true)
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(failed).toHaveBeenCalledTimes(1)
+    } finally {
+      cp.fail = false
+    }
+    const fine = vi.fn()
+    expect(endWindowsTree(4242, { SystemRoot: 'C:\\Windows' }, fine)).toBe(true)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(fine).not.toHaveBeenCalled()
   })
 
   it('the tree is ended by the system taskkill by its full path, and by nothing without a plain system folder', () => {

@@ -108,7 +108,8 @@ export function hasReconnect(session: Pick<Session, 'remoteVia' | 'remoteNotKept
 }
 
 /** Where an install step runs, for what it learned there: this computer,
- *  or a machine by its id (or its host, before its record is read). */
+ *  or a machine by its id (the tab's own, else its record's), by its host
+ *  only for an SSH tab with no added machine. */
 export function installKey(where: string, provider: string): string {
   return `${where}|${provider}`
 }

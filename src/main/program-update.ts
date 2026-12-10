@@ -24,7 +24,10 @@
  *   tree is ended. On Windows a .cmd runs under cmd.exe, and npm (node)
  *   under that, so ending cmd.exe alone would leave the install running,
  *   and a Retry would start a second one into the same folder: the system
- *   taskkill by its full path ends the tree by its pid (endWindowsTree).
+ *   taskkill by its full path ends the tree by its pid (endWindowsTree). A
+ *   taskkill that fails, or that ends nothing within TREE_END_GRACE_MS, is
+ *   backed by ending the program itself, so the step always ends and the
+ *   tab never reads Updating for good.
  *
  * This file imports nothing of Electron.
  */
@@ -36,6 +39,9 @@ import { windowsPathFolderIsFullyQualified } from './providers/windows-path-name
 
 /** How long an install step may run on this computer: a download is minutes. */
 export const LOCAL_UPDATE_TIMEOUT_MS = 300_000
+/** How long a started taskkill is given to end the step's tree before the
+ *  program itself is ended. */
+export const TREE_END_GRACE_MS = 10_000
 /** The most of an updater's output kept. */
 const OUTPUT_MAX = 1024 * 1024
 
@@ -92,14 +98,18 @@ export type LocalRun = (cmd: LocalUpdateCommand, timeoutMs: number) => Promise<L
 
 /** Ends a program's whole tree on Windows, by its pid: the system taskkill
  *  by its full path (/T /F). False when none could be started (no plain
- *  system folder to name it from): the caller then ends the program. */
-export type EndTree = (pid: number) => boolean
+ *  system folder to name it from): the caller then ends the program.
+ *  `onFailed` is called when the taskkill that started did not succeed (it
+ *  ended in an error, or ran past its bound): the caller ends the program. */
+export type EndTree = (pid: number, onFailed: () => void) => boolean
 
-export function endWindowsTree(pid: number, env: NodeJS.ProcessEnv = process.env): boolean {
+export function endWindowsTree(pid: number, env: NodeJS.ProcessEnv = process.env, onFailed: () => void = () => {}): boolean {
   let taskkill: string
   try { taskkill = systemTool('taskkill.exe', env) } catch { return false }
   try {
-    execFile(taskkill, ['/pid', String(pid), '/T', '/F'], { windowsHide: true, timeout: 5000 }, () => { /* best effort: the run's own end says how it went */ })
+    // Best effort: the run's own end says how it went; a taskkill that
+    // failed leaves the program to be ended by the caller.
+    execFile(taskkill, ['/pid', String(pid), '/T', '/F'], { windowsHide: true, timeout: 5000 }, (err) => { if (err) onFailed() })
     return true
   } catch {
     return false
@@ -108,13 +118,15 @@ export function endWindowsTree(pid: number, env: NodeJS.ProcessEnv = process.env
 
 /** The real run: execFile, no shell, no window, input closed; past
  *  `timeoutMs` its whole tree ends (on Windows by `endTree`). */
-export function makeRunLocal(platform: NodeJS.Platform = process.platform, endTree: EndTree = (pid) => endWindowsTree(pid)): LocalRun {
+export function makeRunLocal(platform: NodeJS.Platform = process.platform, endTree: EndTree = (pid, onFailed) => endWindowsTree(pid, process.env, onFailed), graceMs: number = TREE_END_GRACE_MS): LocalRun {
   return (cmd, timeoutMs) => new Promise((resolve) => {
     let child: ReturnType<typeof execFile> | undefined
     let timedOut = false
+    let ended = false
     let bound: ReturnType<typeof setTimeout> | undefined
     try {
       child = execFile(cmd.file, cmd.args, { maxBuffer: OUTPUT_MAX, windowsHide: true, env: cmd.env, ...(cmd.verbatim ? { windowsVerbatimArguments: true } : {}) }, (err, stdout, stderr) => {
+        ended = true
         if (bound !== undefined) clearTimeout(bound)
         const e = err as (NodeJS.ErrnoException & { killed?: boolean; code?: number | string }) | null
         const over = timedOut || (!!e && e.killed === true)
@@ -127,11 +139,18 @@ export function makeRunLocal(platform: NodeJS.Platform = process.platform, endTr
       return
     }
     const started = child
+    const endProgram = () => { try { started.kill() } catch { /* it ended already */ } }
     bound = setTimeout(() => {
       timedOut = true
       const pid = started.pid
-      if (platform === 'win32' && typeof pid === 'number' && endTree(pid)) return
-      try { started.kill() } catch { /* it ended already */ }
+      if (platform === 'win32' && typeof pid === 'number' && endTree(pid, endProgram)) {
+        // The taskkill started. If the step is still there after its grace
+        // (the taskkill ended nothing), the program itself is ended. The
+        // run's own end clears this timer.
+        if (!ended) bound = setTimeout(endProgram, graceMs)
+        return
+      }
+      endProgram()
     }, timeoutMs)
     try { started.stdin?.end() } catch { /* no input to close */ }
   })

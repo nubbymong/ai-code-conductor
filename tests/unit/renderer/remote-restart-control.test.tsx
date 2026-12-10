@@ -25,7 +25,9 @@
  * Mutants this must catch: a restart before main's answer or on its refusal;
  * a restart that kills the partner too; a restart on the press itself; an
  * update with no install step on the machine; a failed install that restarts
- * anyway; no Codex update advertised; Reconnect routed through main's door.
+ * anyway; no Codex update advertised; Reconnect routed through main's door;
+ * what a step said kept under the host (not the machine's id) while the
+ * record is unread, so it is lost when the record is read.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
@@ -261,6 +263,37 @@ describe('the one Restart of a tab on another machine (planning #498, 2.1.3-beta
     await restartFromWarning()
     expect(notice()?.text).toBe('Update failed')
     expect(control().textContent).toBe('Restart')
+  })
+
+  it('what a step said about a machine is kept under the machine\'s id, whether or not its record is read yet', async () => {
+    // The tab runs through the session helper on a machine whose record is
+    // not read yet: its Claude Code says it installed an update, and the
+    // install step answers that it never installs there.
+    useHostAccountsStore.setState({ machines: [], loaded: true })
+    screen = WITH_NOTICE
+    install.mockResolvedValueOnce({ ok: false, reason: 'Installer only', line: 'Installer only', machine: 'Pi' })
+    renderWith(makeSession())
+    expect(control().textContent).toBe(`Claude Code update${DOT}Restart`)
+    await restartFromWarning()
+    expect(install).toHaveBeenCalledTimes(1)
+    expect(notice()?.text).toBe('Update failed')
+    expect(useRestartFlowStore.getState().noInstall[`${DID}|claude`]).toBe(true)
+    // The machines are read: the same tab, now with its record. What was
+    // learned before is seen under the same key, so its Restart installs
+    // nothing again (it only applies what the CLI installed itself).
+    act(() => { useHostAccountsStore.setState({ machines: [MACHINE as any] }) })
+    await restartFromWarning()
+    expect(install).toHaveBeenCalledTimes(1)
+    expect(restartProgram).toHaveBeenCalledTimes(1)
+    // Another machine's id is not this one's: the same harness there still installs.
+    const OTHER = 'b'.repeat(32)
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    useTabLinkStore.setState({ links: {} })
+    useHostAccountsStore.setState({ machines: [{ ...MACHINE, did: OTHER, target: 'dev@elsewhere.lan:22' } as any] })
+    renderWith(makeSession({ remoteDid: OTHER, sshConfig: { host: 'elsewhere.lan', port: 22, username: 'dev', remotePath: '~/work' } }))
+    await restartFromWarning()
+    expect(install).toHaveBeenCalledTimes(2)
   })
 
   it('a release newer than the newest tested one: the warning says so beside the update', () => {
