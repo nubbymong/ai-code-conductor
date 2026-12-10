@@ -67,6 +67,13 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const two = (n: number) => String(n).padStart(2, '0')
 
 /** A time of day on this computer's clock: "14:06". */
+/** A freeze's length: tenths under 10 s ("8.8s"), then as spanText ("12s",
+ *  "1m"). 2.1.3-beta.34 freeze tracking. */
+export function freezeLengthText(ms: number): string {
+  const v = Math.max(0, ms)
+  return v < 10_000 ? `${(Math.round(v / 100) / 10).toFixed(1)}s` : spanText(v / 1000)
+}
+
 export function clockText(ms: number): string {
   const d = new Date(ms)
   return `${two(d.getHours())}:${two(d.getMinutes())}`

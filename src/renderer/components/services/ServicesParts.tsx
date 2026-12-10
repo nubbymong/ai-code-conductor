@@ -3,7 +3,7 @@ import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
 import { MachineMark } from '../MachineMark'
 import type { DiagnosticsSnapshot, ServiceHealth } from '../../../shared/service-health'
 import {
-  HELPER_ACTION, SPARK_H, SPARK_W, bytesText, clockText, restartOf, serviceFigures, serviceReason, serviceState, sparkPaths, spanText,
+  HELPER_ACTION, SPARK_H, SPARK_W, bytesText, clockText, freezeLengthText, restartOf, serviceFigures, serviceReason, serviceState, sparkPaths, spanText,
   type Figure, type HelperCardModel, type ItemState, type LogLine,
 } from './servicesModel'
 
@@ -278,11 +278,13 @@ export function HelperCard({ c, busy, onAct, ...p }: ItemProps & { c: HelperCard
   )
 }
 
-/** Advanced's second column: PTY integrity, the Watchdog's list and the
- *  event log (for the open item alone while one is open). */
+/** Advanced's second column: PTY integrity, the Watchdog's list, today's
+ *  freezes (betas: main sends them only there) and the event log (for the
+ *  open item alone while one is open). */
 export function AdvancedColumn({ snap, lines, scope, sessionName }: { snap: DiagnosticsSnapshot | null; lines: LogLine[]; scope: { key: string; name: string } | null; sessionName: (id: string) => string }) {
   const pty = snap?.pty
   const dog = snap?.watchdog
+  const freezes = snap?.freezes ?? []
   const shown = (scope ? lines.filter((l) => l.item === scope.key) : lines).slice(0, 200)
   return (
     <div className="svc-b" data-testid="services-advanced">
@@ -342,6 +344,23 @@ export function AdvancedColumn({ snap, lines, scope, sessionName }: { snap: Diag
                 })}
               </div>
             ) : <div className="svc-none svc-meta">No sessions</div>}
+          </div>
+        </section>
+      )}
+      {freezes.length > 0 && (
+        <section className="svc-sec" aria-label="Freezes today" data-testid="services-freezes">
+          <div className="svc-label"><span className="svc-label-t">Freezes today</span></div>
+          <div className="svc-tray">
+            <div className="svc-tbl svc-tbl--frz" role="table" aria-label="Freezes today">
+              <div className="svc-tr svc-th" role="row"><span>Time</span><span>Length</span><span className="svc-td-n">In flight</span></div>
+              {[...freezes].reverse().map((f) => (
+                <div className="svc-tr" role="row" key={`${f.kind}-${f.at}`} data-freeze={f.kind}>
+                  <span>{clockText(f.at)}</span>
+                  <span data-hot={f.ms >= 5_000 ? '' : undefined}>{freezeLengthText(f.ms)}</span>
+                  <span className="svc-td-n" title={f.what} data-reason>{f.kind === 'window' ? 'Window' : f.what}</span>
+                </div>
+              ))}
+            </div>
           </div>
         </section>
       )}
