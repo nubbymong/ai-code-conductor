@@ -4238,22 +4238,25 @@ jobs:
       # openssl@4 carry no Intel Mac bottle any more (ncurses none for
       # Sequoia), so `brew install tmux` on the macos-x64 entry built openssl
       # and ncurses from source, about 36 minutes, and the job ran out of its
-      # 40. This entry instead builds the tmux release Homebrew ships, with
-      # libevent and utf8proc linked in statically and the system's own
-      # ncurses, each tarball checked against its pinned SHA-256 (the ones
-      # Homebrew's formulas carry), and keeps the program in the Actions cache:
-      # a warm run restores it in seconds, a cold one builds it in a few
-      # minutes. The build stops after 10 minutes, and the step after it
-      # fails with its own message when there is no tmux, so a slow build
-      # never eats the job. The key names every version, the runner and the
-      # recipe's revision (r1): change one and the cache is built again.
+      # 40. This entry instead builds the tmux release Homebrew ships as
+      # Homebrew builds it on a Mac (utf8proc and jemalloc on), with libevent
+      # and utf8proc linked in statically, jemalloc as a library of its own
+      # (as Homebrew's, so its zone becomes the process's malloc) kept beside
+      # tmux, and the system's own ncurses; each tarball is checked against
+      # its pinned SHA-256 (the ones Homebrew's formulas carry). The program
+      # and its jemalloc are kept in the Actions cache: a warm run restores
+      # them in seconds, a cold one builds them in a few minutes. The build
+      # stops after 10 minutes, and the step after it fails with its own
+      # message when there is no tmux, so a slow build never eats the job.
+      # The key names every version, the runner and the recipe's revision
+      # (r1): change one and the cache is built again.
       - name: Restore the tmux build from the cache (macos-x64 entry)
         id: tmux-cache
         if: ${{ !cancelled() && matrix.leg == 'macos-x64' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/aicc-e2e-tmux
-          key: remote-helper-e2e-tmux-3.8a-libevent-2.1.13-stable-utf8proc-2.12.0-r1-${{ matrix.runner }}-x86_64
+          key: remote-helper-e2e-tmux-3.8a-libevent-2.1.13-stable-utf8proc-2.12.0-jemalloc-5.4.0-r1-${{ matrix.runner }}-x86_64
 
       - name: Build tmux from its pinned release on a cache miss (macos-x64 entry)
         id: tmux-build
@@ -4267,6 +4270,8 @@ jobs:
           LIBEVENT_SHA256: f7e9383b8c0baa81b687e5b5eecc01beefaf1b19b64151d95ed61647fe7a315c
           UTF8PROC_VERSION: 2.12.0
           UTF8PROC_SHA256: f564011d38b2888d583d510b08e69ffa15aa117155db1b9b49ef1dfe1fa25111
+          JEMALLOC_VERSION: 5.4.0
+          JEMALLOC_SHA256: 200776fac271093e7c2f21edd6d62657ecd2be578d9328633f2a86bfa6ef4f1d
         run: |
           set -euo pipefail
           out="$HOME/aicc-e2e-tmux"
@@ -4279,16 +4284,22 @@ jobs:
           fetch tmux.tar.gz "https://github.com/tmux/tmux/releases/download/$TMUX_VERSION/tmux-$TMUX_VERSION.tar.gz"
           fetch libevent.tar.gz "https://github.com/libevent/libevent/releases/download/release-$LIBEVENT_VERSION/libevent-$LIBEVENT_VERSION.tar.gz"
           fetch utf8proc.tar.gz "https://github.com/JuliaStrings/utf8proc/archive/refs/tags/v$UTF8PROC_VERSION.tar.gz"
-          printf '%s  %s\n' "$TMUX_SHA256" tmux.tar.gz "$LIBEVENT_SHA256" libevent.tar.gz "$UTF8PROC_SHA256" utf8proc.tar.gz | shasum -a 256 -c -
-          for t in tmux libevent utf8proc; do mkdir "$t"; tar -xzf "$t.tar.gz" --strip-components=1 -C "$t"; done
+          fetch jemalloc.tar.bz2 "https://github.com/jemalloc/jemalloc/releases/download/$JEMALLOC_VERSION/jemalloc-$JEMALLOC_VERSION.tar.bz2"
+          printf '%s  %s\n' "$TMUX_SHA256" tmux.tar.gz "$LIBEVENT_SHA256" libevent.tar.gz "$UTF8PROC_SHA256" utf8proc.tar.gz "$JEMALLOC_SHA256" jemalloc.tar.bz2 | shasum -a 256 -c -
+          unpack() { mkdir "$1"; tar -xf "$2" --strip-components=1 -C "$1"; }
+          unpack tmux tmux.tar.gz; unpack libevent libevent.tar.gz; unpack utf8proc utf8proc.tar.gz; unpack jemalloc jemalloc.tar.bz2
           cpus=$(sysctl -n hw.ncpu)
           (cd libevent && ./configure --prefix="$deps" --disable-shared --enable-static --disable-openssl --disable-samples --disable-libevent-regress --disable-debug-mode && make -j"$cpus" && make install)
           (cd utf8proc && make -j"$cpus" libutf8proc.a && cp utf8proc.h "$deps/include/" && cp libutf8proc.a "$deps/lib/")
-          (cd tmux && ./configure --prefix="$out" --enable-utf8proc CPPFLAGS="-I$deps/include" LDFLAGS="-L$deps/lib" PKG_CONFIG_LIBDIR="$deps/lib/pkgconfig" PKG_CONFIG_PATH= && make -j"$cpus" && make install)
+          (cd jemalloc && ./configure --prefix="$out" --disable-debug --with-jemalloc-prefix= --disable-static --disable-doc && make -j"$cpus" && make install)
+          (cd tmux && ./configure --prefix="$out" --enable-utf8proc --enable-jemalloc CPPFLAGS="-I$deps/include" LDFLAGS="-L$deps/lib" PKG_CONFIG_LIBDIR="$deps/lib/pkgconfig:$out/lib/pkgconfig" PKG_CONFIG_PATH= && make -j"$cpus" && make install)
           [ "$("$out/bin/tmux" -V)" = "tmux $TMUX_VERSION" ] || { echo "::error::the build is $("$out/bin/tmux" -V), not tmux $TMUX_VERSION"; exit 1; }
-          # The cached program must run on its own: only the system's libraries, none of the build folder's, Homebrew's or /usr/local's.
+          # The cached tree must run on its own: tmux and its jemalloc link only the system's libraries and the tree's own, none of the build folder's, Homebrew's or /usr/local's.
           otool -L "$out/bin/tmux"
-          if otool -L "$out/bin/tmux" | tail -n +2 | awk '{print $1}' | grep -vE '^(/usr/lib/|/System/Library/)'; then echo "::error::the tmux build links a library outside the system's own"; exit 1; fi
+          own=$(otool -L "$out/bin/tmux" | tail -n +2 | awk '{print $1}' | grep "^$out/lib/libjemalloc" || true)
+          [ -n "$own" ] || { echo "::error::the tmux build does not link the jemalloc built beside it"; exit 1; }
+          otool -L "$own"
+          if { otool -L "$out/bin/tmux"; otool -L "$own"; } | grep -v ':$' | awk '{print $1}' | grep -vE "^(/usr/lib/|/System/Library/|$out/lib/)"; then echo "::error::the tmux build links a library outside the system's own and its jemalloc"; exit 1; fi
           cd "$RUNNER_TEMP"
           rm -rf -- "${src:?}"
 
@@ -4300,7 +4311,8 @@ jobs:
           key: ${{ steps.tmux-cache.outputs.cache-primary-key }}
 
       # Where Homebrew's tmux goes on an Intel Mac, so a login shell finds it
-      # as it would Homebrew's (/usr/local/bin is in /etc/paths).
+      # as it would Homebrew's (/usr/local/bin is in /etc/paths). The program
+      # loads its jemalloc from the cached tree by that library's full path.
       - name: Put the tmux build on the login PATH (macos-x64 entry)
         if: ${{ !cancelled() && matrix.leg == 'macos-x64' }}
         shell: bash

@@ -1346,7 +1346,7 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     for (const s of mac.steps.filter((x) => /brew install/.test(String(x.run ?? '')))) expect(evalIf(s.if, { matrix: OTHER }), String(s.name)).toBe(false)
   })
 
-  it('on macos-x64 builds Homebrew\'s tmux release from source checked against pinned SHA-256s, stops after 10 minutes, keeps one self-contained program in the cache under a key that names every version, and fails with its own message when there is none (lane CIX)', () => {
+  it('on macos-x64 builds Homebrew\'s tmux release from source checked against pinned SHA-256s, stops after 10 minutes, keeps the program and its jemalloc, needing nothing else, in the cache under a key that names every version, and fails with its own message when there is none (lane CIX)', () => {
     const [, restore, build, save, put] = TMUX_STEPS.map((n) => macStep(n))
     const CACHE = 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
     expect(String(restore.uses)).toBe(CACHE.replace('@', '/restore@'))
@@ -1354,12 +1354,12 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     expect(restore.with?.path).toBe('~/aicc-e2e-tmux')
     expect(save.with).toEqual({ path: restore.with?.path, key: '${{ steps.tmux-cache.outputs.cache-primary-key }}' })
     const env = build.env as Record<string, string>
-    expect(Object.keys(env)).toEqual(['TMUX_VERSION', 'TMUX_SHA256', 'LIBEVENT_VERSION', 'LIBEVENT_SHA256', 'UTF8PROC_VERSION', 'UTF8PROC_SHA256'])
-    for (const k of ['TMUX_SHA256', 'LIBEVENT_SHA256', 'UTF8PROC_SHA256']) expect(env[k], k).toMatch(/^[0-9a-f]{64}$/)
+    expect(Object.keys(env)).toEqual(['TMUX_VERSION', 'TMUX_SHA256', 'LIBEVENT_VERSION', 'LIBEVENT_SHA256', 'UTF8PROC_VERSION', 'UTF8PROC_SHA256', 'JEMALLOC_VERSION', 'JEMALLOC_SHA256'])
+    for (const k of ['TMUX_SHA256', 'LIBEVENT_SHA256', 'UTF8PROC_SHA256', 'JEMALLOC_SHA256']) expect(env[k], k).toMatch(/^[0-9a-f]{64}$/)
     // The key names each version, the recipe's revision and the runner, so a change to any of them builds again.
     const key = String(restore.with?.key)
-    expect(key).toBe(`remote-helper-e2e-tmux-${env.TMUX_VERSION}-libevent-${env.LIBEVENT_VERSION}-utf8proc-${env.UTF8PROC_VERSION}-r1-\${{ matrix.runner }}-x86_64`)
-    expect(evalValue(key, { matrix: OTHER })).toBe(`remote-helper-e2e-tmux-${env.TMUX_VERSION}-libevent-${env.LIBEVENT_VERSION}-utf8proc-${env.UTF8PROC_VERSION}-r1-macos-15-intel-x86_64`)
+    expect(key).toBe(`remote-helper-e2e-tmux-${env.TMUX_VERSION}-libevent-${env.LIBEVENT_VERSION}-utf8proc-${env.UTF8PROC_VERSION}-jemalloc-${env.JEMALLOC_VERSION}-r1-\${{ matrix.runner }}-x86_64`)
+    expect(evalValue(key, { matrix: OTHER })).toBe(`remote-helper-e2e-tmux-${env.TMUX_VERSION}-libevent-${env.LIBEVENT_VERSION}-utf8proc-${env.UTF8PROC_VERSION}-jemalloc-${env.JEMALLOC_VERSION}-r1-macos-15-intel-x86_64`)
     expect((put.env as Record<string, string>).TMUX_VERSION).toBe(env.TMUX_VERSION)
     // A slow build fails its own step, not the job.
     expect((build as { 'timeout-minutes'?: unknown })['timeout-minutes']).toBe(10)
@@ -1373,18 +1373,26 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
       'fetch tmux.tar.gz "https://github.com/tmux/tmux/releases/download/$TMUX_VERSION/tmux-$TMUX_VERSION.tar.gz"',
       'fetch libevent.tar.gz "https://github.com/libevent/libevent/releases/download/release-$LIBEVENT_VERSION/libevent-$LIBEVENT_VERSION.tar.gz"',
       'fetch utf8proc.tar.gz "https://github.com/JuliaStrings/utf8proc/archive/refs/tags/v$UTF8PROC_VERSION.tar.gz"',
+      'fetch jemalloc.tar.bz2 "https://github.com/jemalloc/jemalloc/releases/download/$JEMALLOC_VERSION/jemalloc-$JEMALLOC_VERSION.tar.bz2"',
     ])
     expect(lines).toContain('fetch() { curl -fsSL --retry 3 --max-time 120 -o "$1" "$2"; }')
-    const check = lines.indexOf('printf \'%s  %s\\n\' "$TMUX_SHA256" tmux.tar.gz "$LIBEVENT_SHA256" libevent.tar.gz "$UTF8PROC_SHA256" utf8proc.tar.gz | shasum -a 256 -c -')
-    expect(check).toBeGreaterThan(lines.indexOf(fetches[2]))
-    expect(check).toBeLessThan(lines.findIndex((l) => l.includes('tar -xzf')))
-    // libevent and utf8proc static, the system's ncurses, utf8proc on as Homebrew builds it; only our deps folder searched by pkg-config.
+    const check = lines.indexOf('printf \'%s  %s\\n\' "$TMUX_SHA256" tmux.tar.gz "$LIBEVENT_SHA256" libevent.tar.gz "$UTF8PROC_SHA256" utf8proc.tar.gz "$JEMALLOC_SHA256" jemalloc.tar.bz2 | shasum -a 256 -c -')
+    expect(check).toBeGreaterThan(lines.indexOf(fetches[3]))
+    expect(check).toBeLessThan(lines.findIndex((l) => l.startsWith('unpack tmux')))
+    expect(lines).toContain('unpack tmux tmux.tar.gz; unpack libevent libevent.tar.gz; unpack utf8proc utf8proc.tar.gz; unpack jemalloc jemalloc.tar.bz2')
+    // libevent and utf8proc static, the system's ncurses; utf8proc and jemalloc on as Homebrew builds tmux on a Mac, jemalloc as Homebrew builds it
+    // (unprefixed, a library of its own) into the cached tree; pkg-config searches only those two folders.
     expect(String(lines.find((l) => l.startsWith('(cd libevent')))).toContain('--disable-shared --enable-static --disable-openssl')
     expect(String(lines.find((l) => l.startsWith('(cd utf8proc')))).toContain('make -j"$cpus" libutf8proc.a')
+    expect(String(lines.find((l) => l.startsWith('(cd jemalloc')))).toContain('./configure --prefix="$out" --disable-debug --with-jemalloc-prefix= --disable-static')
+    expect(lines.findIndex((l) => l.startsWith('(cd jemalloc'))).toBeLessThan(lines.findIndex((l) => l.startsWith('(cd tmux')))
     const tmuxConf = String(lines.find((l) => l.startsWith('(cd tmux')))
-    for (const part of ['--prefix="$out"', '--enable-utf8proc', 'PKG_CONFIG_LIBDIR="$deps/lib/pkgconfig"', 'PKG_CONFIG_PATH=', 'make install']) expect(tmuxConf, part).toContain(part)
+    for (const part of ['--prefix="$out"', '--enable-utf8proc', '--enable-jemalloc', 'PKG_CONFIG_LIBDIR="$deps/lib/pkgconfig:$out/lib/pkgconfig"', 'PKG_CONFIG_PATH=', 'make install']) expect(tmuxConf, part).toContain(part)
     expect(lines).toContain('[ "$("$out/bin/tmux" -V)" = "tmux $TMUX_VERSION" ] || { echo "::error::the build is $("$out/bin/tmux" -V), not tmux $TMUX_VERSION"; exit 1; }')
-    expect(lines).toContain('if otool -L "$out/bin/tmux" | tail -n +2 | awk \'{print $1}\' | grep -vE \'^(/usr/lib/|/System/Library/)\'; then echo "::error::the tmux build links a library outside the system\'s own"; exit 1; fi')
+    // It links the jemalloc built beside it, and nothing outside the system's libraries and the cached tree's own.
+    expect(lines).toContain('own=$(otool -L "$out/bin/tmux" | tail -n +2 | awk \'{print $1}\' | grep "^$out/lib/libjemalloc" || true)')
+    expect(lines).toContain('[ -n "$own" ] || { echo "::error::the tmux build does not link the jemalloc built beside it"; exit 1; }')
+    expect(lines).toContain('if { otool -L "$out/bin/tmux"; otool -L "$own"; } | grep -v \':$\' | awk \'{print $1}\' | grep -vE "^(/usr/lib/|/System/Library/|$out/lib/)"; then echo "::error::the tmux build links a library outside the system\'s own and its jemalloc"; exit 1; fi')
     // The step after it says plainly when there is no tmux, checks the cached program's version, and puts it where a login shell finds Homebrew's.
     const p = String(put.run).trim().split('\n').map((l) => l.trim())
     expect(p[0]).toBe('set -euo pipefail')
