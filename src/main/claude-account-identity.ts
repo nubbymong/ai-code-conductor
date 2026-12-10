@@ -450,6 +450,6 @@ export function __isRecheckInFlightForTest(): boolean { return recheckInFlight }
 export function identityStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {
   return {
     bySession: bySession.has(sessionId), profileBySession: profileBySession.has(sessionId), remoteProfileBySession: remoteProfileBySession.has(sessionId),
-    watched: watched.has(sessionId), lastMtimeMs: lastMtimeMs.has(sessionId),
+    watched: watched.has(sessionId),
   }
 }

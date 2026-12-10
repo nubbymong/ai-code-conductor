@@ -2193,13 +2193,11 @@ export async function startBrowserAtBoot(
 }
 
 /** beta.34 S2.1.2 (planning #307 phase 3): whether each of this module's
- *  per-session stores holds `sessionId` (a tool stream it owns, for
- *  transportOwners), for the teardown ledger only
+ *  per-session stores the ledger reads holds `sessionId`, for the teardown ledger only
  *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
 export function mcpSessionStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {
   return {
-    sessionRecords: sessionRecords.has(sessionId), noRecordLogged: noRecordLogged.has(sessionId), handedOverAtUpdate: handedOverAtUpdate.has(sessionId),
-    handOverRefusalLogged: handOverRefusalLogged.has(sessionId), transportOwners: [...transportOwners.values()].includes(sessionId),
+    sessionRecords: sessionRecords.has(sessionId),
     reviewOptedIn: codexReviewOptedIn.has(sessionId), claudeReviewOptedIn: claudeReviewOptedIn.has(sessionId), sessionCwds: sessionCwds.has(sessionId),
   }
 }

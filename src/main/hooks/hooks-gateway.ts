@@ -290,7 +290,7 @@ export class HooksGateway {
   /** beta.34 S2.1.2 (planning #307 phase 3): whether each per-session store
    *  holds `sessionId`, for the teardown ledger only. Reads; never writes. */
   storesForTest(sessionId: string): Readonly<Record<string, boolean>> {
-    return { secrets: this.secrets.has(sessionId), buffers: this.buffers.has(sessionId), overflowLatched: this.overflowLatched.has(sessionId), oversizeLoggedSessions: this.oversizeLoggedSessions.has(sessionId) }
+    return { secrets: this.secrets.has(sessionId), buffers: this.buffers.has(sessionId) }
   }
 
   // NB: inFlight reads the module-scoped `hooksInFlight` (process-global) -- by

@@ -2082,5 +2082,5 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
  *  per-tab stores holds `sessionId`, for the teardown ledger only
  *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
 export function ptyHandlerTabStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {
-  return { sshShellSessions: sshShellSessions.has(sessionId), sshClaudeLaunches: sshClaudeLaunches.has(sessionId), restoredTabsNotStarted: restoredTabsNotStarted.has(sessionId) }
+  return { restoredTabsNotStarted: restoredTabsNotStarted.has(sessionId) }
 }

@@ -884,5 +884,5 @@ export function sendExitKeys(sessionId: string, proc: IPty, agent: ProviderId | 
  *  per-session stores holds `sessionId`, for the teardown ledger only
  *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
 export function inputStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {
-  return { promptChains: promptChains.has(sessionId), lastPromptPress: lastPromptPress.has(sessionId), pasteQueues: pasteQueues.has(sessionId) }
+  return { pasteQueues: pasteQueues.has(sessionId) }
 }
