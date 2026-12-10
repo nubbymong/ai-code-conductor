@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'; import * as path from 'path'; import * as os from 'os'
-import { SentinelState, UNVERIFIED_VERSIONS_KEPT } from '../../src/main/sentinel/sentinel-state'
+import { SentinelState, UNVERIFIED_VERSIONS_KEPT, isUnlistedLeftover } from '../../src/main/sentinel/sentinel-state'
+import { parseAnalysisReply } from '../../src/main/sentinel/sentinel-analysis'
+import { findingReachesUser } from '../../src/shared/sentinel-reachability'
 
 let dir: string
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-sen-')) })
@@ -482,6 +484,34 @@ describe('SentinelState: leftover findings closed at load (TK, B1)', () => {
     // The load's own reading of a file from before is unchanged.
     expect(s.snapshot().highestCheckedCcVersion).toBe('2.1.177')
     expect(s.snapshot().lastSeenCodexVersion).toBeNull()
+  })
+
+  // The sweep runs at every load and keeps no marker: it is safe because no
+  // finding the analysis makes today has a leftover's shape (severity info, or
+  // a page tag with no surface). The two changes below are ones the panel and
+  // the dot hide for their text alone (managed settings, a model-redirect
+  // variable): they are not leftovers, and a load never closes them.
+  it('no finding today\'s analysis returns, for either assistant, is one of these: a load closes none of them, whatever its text says', () => {
+    const reply = JSON.stringify({ breakingChanges: [
+      { title: 'The resume flag was renamed', evidence: '- Renamed --resume to --continue-session', surface: 1, whatBreaks: 'Sessions will not resume.' },
+      { title: 'The footer moved', evidence: '- The footer now draws on two lines', surface: 2, whatBreaks: 'The status reading stops.' },
+      { title: 'Managed settings limit the picker', evidence: '- enforceAvailableModels in managed settings now also limits the picker', surface: 3, whatBreaks: 'The picker lists fewer models.' },
+      { title: 'A model variable takes a full id', evidence: '- ANTHROPIC_DEFAULT_OPUS_MODEL now accepts a full model id', surface: 4, whatBreaks: 'The model variable changes.' },
+    ] })
+    const all = (['claude', 'codex'] as const).flatMap((subject) => parseAnalysisReply(reply, '2.1.250', '2.1.251', subject)!.findings)
+    expect(all).toHaveLength(8)
+    // The premise: the text of two of each is one the panel's own gate hides.
+    expect(all.filter((f) => !findingReachesUser(f))).toHaveLength(4)
+    for (const f of all) {
+      expect(f.severity, f.id).toBe('high')
+      expect(f.surface, f.id).toBeGreaterThanOrEqual(1)
+      expect(f.affectedFeature, f.id).toBeUndefined()
+      expect(isUnlistedLeftover(f), f.id).toBe(false)
+    }
+    write(fileOf({ findings: all }))
+    const s = new SentinelState(dir)
+    expect(s.closedAtLoad).toBe(0)
+    expect(s.snapshot().findings.map((f) => f.status)).toEqual(all.map(() => 'open'))
   })
 
   it('a file with nothing to close, a missing file and a corrupt one are left alone', () => {

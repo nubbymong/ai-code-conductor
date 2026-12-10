@@ -80,7 +80,9 @@ export class SentinelState {
    *  not list (isUnlistedLeftover) are dismissed, never dropped: a finding
    *  kept stands for any later one with the same quote (analysisFindingKey),
    *  so none comes back. One repair for a beta's file and a stable
-   *  upgrader's alike (the same file). Only their status changes; written
+   *  upgrader's alike (the same file). Only their status changes (the file
+   *  is written as the load read it: what the load fills in for an older
+   *  file, such as the highest version checked, is written with it); written
    *  only when one was closed, so a later load finds none and writes
    *  nothing. */
   private closeUnlistedLeftovers(): number {
