@@ -60,7 +60,9 @@ describe('memory:recentSessions and memory:writeFrontmatter are gone', () => {
   })
 
   it('no channel constant, preload entry, renderer type or store action names either', () => {
-    const read = (f: string) => readFileSync(resolve(__dirname, '../..', f), 'utf8')
+    // A Windows checkout has CRLF line ends, and `.` stops at a \r, so a line
+    // comment is stripped only once the line ends are LF.
+    const read = (f: string) => readFileSync(resolve(__dirname, '../..', f), 'utf8').replace(/\r\n/g, '\n')
     for (const f of ['src/shared/ipc-channels.ts', 'src/preload/index.ts', 'src/renderer/types/electron.d.ts', 'src/main/ipc/memory-handlers.ts', 'src/renderer/stores/memoryStore.ts']) {
       const code = read(f).replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n')
       for (const name of [...GONE, 'MEMORY_RECENT_SESSIONS', 'MEMORY_WRITE_FRONTMATTER', 'recentSessions', 'writeFrontmatter']) expect(code, `${f}: ${name}`).not.toContain(name)
