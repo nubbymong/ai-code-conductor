@@ -156,7 +156,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Browse what your assistants remember about your projects',
         title: 'Memory',
-        body: 'Claude Code writes **auto-memory** files to remember things across sessions: your preferences, past feedback, project context, references to external systems.\n\nClick the **Memory icon** in the sidebar to open the dashboard: a **KPI strip** (memories, projects, total size, stale entries, index health), an **activity chart** and **type donut** for the whole store, and a **ranked project list** with staleness dots and live-session chips.\n\nClick a project to drill in: a sortable memory table plus a sessions rail (live sessions jump straight to the terminal; recent sessions deep-link into Logs). Open any memory in the **reading drawer** to read it cleanly, write missing frontmatter, or delete it. Full-text search spans the whole store.\n\nWith Codex in use, each Codex account\'s own memories are listed below the projects under the account\'s name, read-only; search covers them too. Codex keeps memories off until you turn them on in Codex with **/memories**.',
+        body: 'Claude Code writes **auto-memory** files to remember things across sessions: your preferences, past feedback, project context, references to external systems.\n\nClick the **Memory icon** in the sidebar to open the dashboard: a **KPI strip** (memories, projects, total size, stale entries, index health), an **activity chart** and **type donut** for the whole store, and a **ranked project list** with staleness dots and live-session chips.\n\nClick a project to drill in: a sortable memory table plus a sessions rail (live sessions jump straight to the terminal; recent sessions deep-link into Logs). Open any memory in the **reading drawer** to read it cleanly, write missing frontmatter, or delete it. **Search** finds a memory by its name, description, project or file name.\n\nWith Codex in use, each Codex account\'s own memories are listed below the projects under the account\'s name, read-only; search covers them too. Codex keeps memories off until you turn them on in Codex with **/memories**.',
         actionLabel: 'Open Memory',
         actionTarget: 'memory',
         focusHint: 'Sidebar -- Memory icon (between Conductor MCP and Logs)',
@@ -791,7 +791,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Enable GitHub on a session to start syncing',
         title: 'Enable GitHub per session',
-        body: 'Integration is **off by default per session** so nothing hits your API budget until you opt in.\n\nFor a session with a detected GitHub repo, click **Configure** on the collapsed rail and toggle **Enable**. The panel will start populating PR, CI, reviews, and issues automatically.',
+        body: 'Integration is **off by default per session** so nothing hits your API budget until you opt in.\n\nFor a session with a detected GitHub repo, the **GitHub** group in its tab header says **detected**: press **Configure** there and switch it on. The panel will start populating PR, CI, reviews, and issues automatically.',
       },
     },
   },
@@ -1603,7 +1603,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'The Accounts page reuses what your sessions already know',
         title: 'Account Usage, Without the Extra Calls',
-        body: 'The **Accounts** page (Accounts on the left rail) shows the 5-hour and weekly limits of every account. Opening it sends no request to Anthropic: an account a **Claude Code session** is open on shows the figures that session reports on its status line, live, the primary account included, and an idle account shows its last reading, with a limit whose reset has passed reading **0% used**. A slow background check reads the usage of idle accounts still signed in, one request at a time, at least 10 minutes apart and each account at most every 3 hours, and waits out any rate limit with a countdown under the page\'s contexts. Each card is one pie of the week used, with its share beside it (53%, for example): green under 50%, yellow from 50%, red from 90%, and a red **5h** mark beside it when the 5-hour window is used up and the week is not; its details show every limit, with the time to its reset. The cards are grouped **In use**, **Available** (most room first) and **Not usable now**.\n\nThe app never renews a sign-in itself: Claude Code renews it when you next open a session on the account. Until then an idle account whose sign-in has lapsed is not checked: its figures are marked **~**, and its details say **Last reading**, how long ago, and **estimate**.\n\nThe status line does not carry paid credits (extra usage), so an account in use shows the credits from its last check, marked with their age.\n\n**Codex accounts** show an open session\'s figures first. For an account signed in with ChatGPT and no session open, the same background check asks Codex to run its own usage check in that account\'s folder, and opening the page asks for nothing; otherwise its line shows the last reading from its latest session, marked **As of**. A Codex account on paid credits shows its credits in its details, in Codex credits (a count, not money).\n\nA **Claude Code** account renews its sign-in when you open a session on it. An account says **Sign in again**, and why, only when the sign-in is missing, expired or revoked, or is the wrong account.',
+        body: 'The **Accounts** page (Accounts on the left rail) shows the 5-hour and weekly limits of every account. Opening it sends no request to Anthropic: an account a **Claude Code session** is open on shows the figures that session reports on its status line, live, the primary account included, and an idle account shows its last reading, with a limit whose reset has passed reading **0% used**. A slow background check reads the usage of idle accounts still signed in, one request at a time, at least 10 minutes apart and each account at most every 3 hours, and waits out any rate limit with a countdown under the page\'s contexts. Each card is one pie of the week used, with its share beside it (53%, for example): green under 50%, yellow from 50%, red from 90%, and a red **5h** mark beside it when the 5-hour window is used up and the week is not; its details show each limit as a pie with the hours to its reset (the 5-hour one only while it is the blocker). The cards are grouped **In use**, **Available** (most room first) and **Not usable now**.\n\nThe app never renews a sign-in itself: Claude Code renews it when you next open a session on the account. Until then an idle account whose sign-in has lapsed is not checked: its figures are marked **~**, and its details say **Last reading**, how long ago, and **estimate**.\n\nThe status line does not carry paid credits (extra usage), so an account in use shows the credits from its last check, marked with their age.\n\n**Codex accounts** show an open session\'s figures first. For an account signed in with ChatGPT and no session open, the same background check asks Codex to run its own usage check in that account\'s folder, and opening the page asks for nothing; otherwise its line shows the last reading from its latest session, marked **As of**. A Codex account on paid credits shows its credits in its details, in Codex credits (a count, not money).\n\nA **Claude Code** account renews its sign-in when you open a session on it. An account says **Sign in again**, and why, only when the sign-in is missing, expired or revoked, or is the wrong account.',
         actionLabel: 'Open the Accounts page',
         actionTarget: 'accounts',
       },
@@ -1621,7 +1621,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Click an account\'s card for its details',
         title: 'The Accounts Page',
-        body: 'The **Accounts** page shows each account as a card, grouped **In use**, **Available** and **Not usable now**, and in each group in the order of its week. A card has its usage mark (the 5-hour window over the week), its figure, the hours to its reset (**Resets 100 h**) and its sign-in.\n\n**Click a card** for its details in the right bar: its name and colour, the **Active** switch, **Group and links**, its usage, how it signs in, with **Sign in again**, its claude.ai or chatgpt.com sign-in, the **Machines** it is signed in on, the tabs **Running** on it, and **Throwaway**. **Right-click a card** (or press **Shift+F10** on it) for **Open details**, **Rename**, **Make active** or **Make inactive**, and **Mark as throwaway**. **Escape** closes the bar.\n\nThe **...** menu in the details holds the rest: **Sign in again now**, **Make reviewer** and **Remove** on a Claude Code account; **Make default**, **Make reviewer**, **Sign out of Codex** and, once it is inactive, **Archive** on a Codex account.\n\n**Settings, Accounts** keeps what is not about one account: the assistants\' switches, archived accounts and setups that did not finish.',
+        body: 'The **Accounts** page shows each account as a card, grouped **In use**, **Available** and **Not usable now**, and in each group in the order of its week. A card has its sessions, one pie of its week with the share used beside it (a red **5h** mark only while the 5-hour window is used up and the week is not), the hours to its reset (**Resets 100 h**) and its sign-in.\n\n**Click a card** for its details in the right bar: its name and colour, the **Active** switch, **Group and links**, its usage, how it signs in, with **Sign in again**, its claude.ai or chatgpt.com sign-in, the **Machines** it is signed in on, the tabs **Running** on it, and **Throwaway**. **Right-click a card** (or press **Shift+F10** on it) for **Open details**, **Rename**, **Make active** or **Make inactive**, and **Mark as throwaway**. **Escape** closes the bar.\n\nThe **...** menu in the details holds the rest: **Sign in again now**, **Make reviewer** and **Remove** on a Claude Code account; **Make default**, **Make reviewer**, **Sign out of Codex** and, once it is inactive, **Archive** on a Codex account.\n\n**Settings, Accounts** keeps what is not about one account: the assistants\' switches, archived accounts and setups that did not finish.',
         actionLabel: 'Open the Accounts page',
         actionTarget: 'accounts',
       },
@@ -1730,10 +1730,10 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 26,
     variants: {
       primary: {
-        shortText: 'The Services pill shows what runs in the background',
+        shortText: 'Services shows what runs in the background',
         title: 'The Services Overlay',
-        body: 'The **Services** pill in the title bar is a dot and a word for the app\'s background services. Click it for the overlay: a row each for the **Hooks gateway**, **Session logging**, **Tokenomics**, the **Watchdog** and the **MCP server**, and under **Session helpers** a card for the session helper on each machine, This computer first, with its sessions, CPU and memory.\n\nThe pill turns **amber with no word** while the helper on a machine you added needs you: point at it for which. A card\'s menu has **Open machine**, which shows that machine on the Machines page. **Simple** or **Advanced** stays as you left it; Advanced adds each helper\'s last half hour, PTY integrity, the Watchdog and the event log.',
-        focusHint: 'Title bar -- the Services pill',
+        body: '**Services**, beside Sentinel in the title bar\'s first group, is a dot for the app\'s background services, with a word when one is needed. Click it for the overlay: a row each for the **Hooks gateway**, **Session logging**, **Tokenomics**, the **Watchdog** and the **MCP server**, and under **Session helpers** a card for the session helper on each machine, This computer first, with its sessions, CPU and memory.\n\nIts dot turns **amber with no word**, and beats a few times, while the helper on a machine you added needs you; the overlay shows which. A card\'s menu has **Open machine**, which shows that machine on the Machines page. **Simple** or **Advanced** stays as you left it; Advanced adds each helper\'s last half hour, PTY integrity, the Watchdog and the event log.',
+        focusHint: 'Title bar -- Services, in the first group',
       },
     },
   },
@@ -1869,7 +1869,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Switch Account works on a helper tab too',
         title: 'Switch Account on a Machine',
-        body: 'A Claude Code tab or a Codex session through the session helper on a Linux machine has **Switch Account**, as a local tab does: right-click the session in the sidebar. The list marks each account\'s sign-in **on that machine** (a Codex session lists its Codex accounts). Pick one and the conversation carries on under the new account, because every account\'s folder there shares its conversations. Pick an account that is not signed in there and a notice offers **Sign in on that machine** first.\n\nA usual SSH tab and a Terminal only tab still refuse it.',
+        body: 'A Claude Code tab or a Codex session through the session helper on a Linux machine has **Switch Account**, as a local tab does: right-click the session in the sidebar. The list shows the accounts signed in **on that machine** (a Codex session lists its Codex accounts), and **Other accounts** adds the rest, each with **Sign in** there. Pick one and the conversation carries on under the new account, because every account\'s folder there shares its conversations.\n\nA usual SSH tab and a Terminal only tab still refuse it.',
         actionLabel: 'Got it',
         focusHint: 'Right-click a Claude Code or Codex session on a Linux machine -- Switch Account',
       },
@@ -2047,7 +2047,24 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Switch Account asks: carry the conversation, or start anew',
         title: 'Carry a Conversation to Another Account',
-        body: 'Claude Code keeps each conversation with the account that started it. So **Switch Account** on a Claude Code tab with a conversation open asks first: **Carry this conversation**, and Claude Code then asks whether to copy it to the other account (copying shares its history, including the files Claude read, with that account), or **Start a new conversation**. **Cancel** changes nothing.\n\nWhile Claude Code\'s own question is on screen, a note in the tab says what each answer does. If Claude Code ends at it, the tab offers **Start a new conversation**, and **Switch back** when the account it came from can still be used.',
+        body: 'Claude Code keeps each conversation with the account that started it. So **Switch Account** on a Claude Code tab with a conversation open asks first: **Carry conversation**, and Claude Code then asks whether to copy it to the other account (copying shares its history, including the files Claude read, with that account), or **New conversation**. **Cancel** changes nothing.\n\nWhile Claude Code\'s own question is on screen, a note in the tab says what each answer does. If Claude Code ends at it, the tab offers **Start a new conversation**, and **Switch back** when the account it came from can still be used.',
+      },
+    },
+  },
+
+  {
+    // 2.1.3-beta.33 (the surface sweep): Switch Account v3 (planning #550)
+    // and the status line's account opening it (lane V1).
+    id: 'tip.switch-account-list',
+    category: 'sessions',
+    complexity: 'simple',
+    priority: 25,
+    variants: {
+      primary: {
+        shortText: 'Switch a session\'s account from its status line',
+        title: 'Switch Account, Least Used First',
+        body: 'Click the **account** at the far left of a session\'s status line, or right-click the session and choose **Switch account**. The accounts not in use come first, the least used of the week at the top, each with its share of the week and the hours until it resets.\n\n**Other accounts** shows every account, with **Sign in** where one is not signed in on that session\'s machine.',
+        focusHint: 'A session\'s status line -- the account at the far left',
       },
     },
   },

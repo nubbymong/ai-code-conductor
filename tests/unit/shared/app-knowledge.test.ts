@@ -2108,7 +2108,8 @@ describe('the 2.1.3-beta.6 sweep', () => {
     const k = body('known-issues')
     expect(k).toContain('two variables whose names differ only in capitals')
     expect(k).toContain('(more than 1024 variables, a name over 255 characters, or a value over 32767 characters)')
-    expect(k).toContain('the Machines page can read Failed, with the reason, and the Services pill in the title bar then reads Down, in red')
+    // 2.1.3-beta.33 (lane V3): Services is a part of the title bar's first group, not a pill of its own.
+    expect(k).toContain('the Machines page can read Failed, with the reason, and Services in the title bar then reads Down, in red')
     expect(k).toContain('or that it failed its own self-test')
     // 2.1.3-beta.32 (lane L10 pass 2): the Services overlay v3 draws This computer's helper as a card that reads failed or not installed, and off (planning #552).
     expect(k).toContain("and This computer's card in the Services overlay reads failed, with the same reason")
@@ -2121,7 +2122,7 @@ describe('the 2.1.3-beta.6 sweep', () => {
     const s = body('services')
     expect(s).toContain('Session helper')
     // 2.1.3-beta.32 (lane L10 pass 2): the Services overlay v3 draws This computer's helper as a card that reads failed or not installed, and off (planning #552).
-    expect(s).toContain('it reads failed or not installed, with the reason, while the helper has failed or is not installed, and the pill then reads Down')
+    expect(s).toContain('it reads failed or not installed, with the reason, while the helper has failed or is not installed, and Services in the title bar then reads Down')
     expect(s).not.toContain('holder')
   })
 
@@ -3026,7 +3027,8 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
       expect(text).not.toMatch(/\bCodex tab\b/)
     }
     expect(k).not.toContain('so none can take a picture')
-    expect(k).toContain('Workaround: on a Linux machine, a tab on the usual SSH path (one that does not run through the session helper) still takes a picture: press Alt+V with the focus outside the terminal, and the app asks Claude to fetch it over the connection. For a Mac there is no workaround yet: no test has shown that the usual SSH path takes a picture to a Mac.')
+    // 2.1.3-beta.33 (the surface sweep): a Mac's own entry, after this one, has its workaround.
+    expect(k).toContain('Workaround: on a Linux machine, a tab on the usual SSH path (one that does not run through the session helper) still takes a picture: press Alt+V with the focus outside the terminal, and the app asks Claude to fetch it over the connection. For a Mac, no test has shown that the usual SSH path takes a picture to a Mac: see the next entry for its workaround.')
   })
 
   it('Built-in Tools no longer says code review runs in local sessions only, and names the helper tab review on Linux x86-64', () => {
@@ -3579,10 +3581,12 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(tour).not.toContain('says how many tabs run on it')
     expect(tour).not.toContain('open line')
     // Planning #518: a reset on every limit, counting down from now, with the
-    // exact day and time on hover; in the details since beta.31.
+    // exact day and time on hover; in the details since beta.31. 2.1.3-beta.33
+    // (lane V2's mockup v2): each limit is a pie and its hours as one number.
     expect(a).not.toContain('in place of a reset time')
     expect(a).not.toContain('named over the bar')
-    expect(a).toContain("Its details show every limit the account reports, each with its dot, how much is used and the time to its reset, rounded up, for example in 2h 14m, or in 3d 4h when it is a day or more away; a used-up limit says when it is back, for example back in 2h 15m, and a limit whose reset time has passed says how long ago it reset, for example reset 12m ago. Hover over it for the exact day and time.")
+    expect(a).toContain('Its details show each limit the account reports (the 5-hour one only while it is used up and the week is not), each as a pie with how much is used and the hours to its reset as one number, rounded up, for example 14 h; a used-up limit counts the hours until it is back, and a limit whose reset time has passed says reset. Hover over it for the exact day and time.')
+    expect(a).not.toContain('each with its dot, how much is used')
     expect(a).toContain('a limit whose reset time has passed reads 0% used and says how long ago it reset, because an idle account has used none of its new window')
     expect(a).toContain('A limit window whose reset time has passed since the last reading reads 0% used and says how long ago it reset, instead of showing an old figure.')
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toContain('with the time it reset')
