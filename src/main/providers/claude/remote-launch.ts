@@ -397,7 +397,9 @@ export function claudeRemoteMcp(helper: RemoteHelperCommands): Record<string, un
  * changed; the CLI's version; the remote CLI session id; the remote paths
  * (display text only); and, beside them, the five-hour and seven-day usage
  * figures and their resets; and (2.1.3-beta.34, lane NS) the session's name,
- * which a /rename there changes. Everything else is dropped first.
+ * which a /rename there changes. Everything else is dropped first. The remote
+ * CLI session id reaches the tab only as the conversation's key
+ * (claudeRemoteStatusLine conversationId).
  */
 export const CLAUDE_STATUS_KEEP: readonly string[] = [
   'model.id', 'model.display_name',
@@ -428,10 +430,13 @@ export const CLAUDE_HOOK_KEEP: readonly string[] = [
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined)
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
-/** A name as display text: a string's first 200 characters (code points). */
+/** A name as display text: a string's first 128 characters (code points),
+ *  so at most 256 UTF-16 units, inside the watcher's bound on a status
+ *  string (statusline-watcher.ts STATUS_STRING_MAX), which drops a longer
+ *  value whole. */
 const nameText = (v: unknown): string | undefined => {
   const s = str(v)
-  return s === undefined ? undefined : Array.from(s).slice(0, 200).join('')
+  return s === undefined ? undefined : Array.from(s).slice(0, 128).join('')
 }
 /** A reset time as the status line shims give it: epoch seconds made ISO, a string as it is. */
 const resetsAt = (v: unknown): string => (typeof v === 'number' && Number.isFinite(v) ? new Date(v * 1000).toISOString() : typeof v === 'string' ? v : '')
@@ -440,7 +445,8 @@ const resetsAt = (v: unknown): string => (typeof v === 'number' && Number.isFini
  * The tab's status line from one status, already cut to CLAUDE_STATUS_KEEP:
  * the fields the usual SSH status line shim builds (providers/claude/
  * ssh-shim.ts), with the model's id beside its name as the local bridge
- * gives it. No transcript path, no account label, no usage buckets and no
+ * gives it, and (2.1.3-beta.34, lane NS) the session's name and the
+ * conversation's id. No transcript path, no account label, no usage buckets and no
  * extra usage: a remote path is display text, never the transcript binder's;
  * the label comes from the account field read at the tab's start
  * (CLAUDE_ACCOUNT_FIELD), and the per-model weekly buckets and extra usage
@@ -469,8 +475,15 @@ export function claudeRemoteStatusLine(payload: Readonly<Record<string, unknown>
     linesRemoved: num(cost.total_lines_removed),
     // 2.1.3-beta.34 (lane NS): the session's name as Claude Code reports it
     // (display text; the renderer cleans and cuts it before a tab takes it),
-    // its first 200 characters, inside the watcher's bound on a status string.
+    // its first 128 characters, inside the watcher's bound on a status string.
     sessionName: nameText(payload.session_name),
+    // 2.1.3-beta.34 (lane NS, review finding 1): the conversation the status
+    // is from (`session_id`, Claude Code's own id shape only), which a
+    // /clear or a /resume there changes. The status carries no transcript
+    // path from the host (above), so it is how the renderer's name pickup
+    // tells one conversation from the next (sessionNamePickup.ts): only a
+    // key there, never a route (the tab's own id stays sessionId).
+    conversationId: typeof payload.session_id === 'string' && CLAUDE_CONVERSATION_ID_RE.test(payload.session_id) ? payload.session_id : undefined,
   }
   const five = num(obj(rl.five_hour).used_percentage)
   if (five !== undefined) {

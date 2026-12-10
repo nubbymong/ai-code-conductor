@@ -522,10 +522,16 @@ export interface StatuslineData {
   modelId?: string
   /** 2.1.3-beta.34 (lane NS): Claude Code's own name for the session
    *  (`session_name`: the name set with `--name` or `/rename`, else its
-   *  generated title; absent with neither). The app hands every launch the
-   *  tab's name, so a change here is a `/rename` in the session, which the
-   *  renderer gives the tab (renderer/lib/sessionNamePickup.ts). */
+   *  generated title; absent while it has neither). The app hands every
+   *  launch the tab's name, so a change here is a `/rename` in the session,
+   *  which the renderer gives the tab (renderer/lib/sessionNamePickup.ts). */
   sessionName?: string
+  /** 2.1.3-beta.34 (lane NS, review finding 1): the conversation a status of
+   *  a tab through the session helper on another machine is from (Claude
+   *  Code's `session_id` there), which carries no transcript path. Only the
+   *  name pickup's key for one conversation (sessionNamePickup.ts); never a
+   *  route. */
+  conversationId?: string
 }
 
 /**

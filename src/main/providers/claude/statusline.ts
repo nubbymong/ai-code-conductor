@@ -105,8 +105,9 @@ process.stdin.on('end', () => {
       transcriptPath: typeof data.transcript_path === 'string' ? data.transcript_path : undefined,
       // 2.1.3-beta.34 (lane NS): the session's name (--name or /rename), so a
       // /rename in the session renames the tab (sessionNamePickup.ts); its
-      // first 200 characters, inside the watcher's bound on a status string.
-      sessionName: typeof data.session_name === 'string' && data.session_name ? Array.from(data.session_name).slice(0, 200).join('') : undefined,
+      // first 128 characters (at most 256 UTF-16 units), inside the
+      // watcher's bound on a status string, which drops a longer one whole.
+      sessionName: typeof data.session_name === 'string' && data.session_name ? Array.from(data.session_name).slice(0, 128).join('') : undefined,
       timestamp: Date.now()
     };
     // stdin rate_limits win; the gather's applyUsage below only fills gaps

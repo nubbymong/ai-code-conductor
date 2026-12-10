@@ -1,6 +1,6 @@
 // 2.1.3-beta.34 (lane NS): the local status line bridge forwards Claude
 // Code's own name for the session (`session_name`: the name set with --name
-// or /rename) as `sessionName`, its first 200 characters, so a /rename in a
+// or /rename) as `sessionName`, its first 128 characters, so a /rename in a
 // local session (node-pty or through the session helper on this computer)
 // renames the tab. The expression is read out of the script as DEPLOYED (it
 // is written from a template literal, so what runs is what is tested) and
@@ -41,9 +41,14 @@ describe('the local bridge: session_name', () => {
     for (const name of ['fix the login bug', "Zoë's \"big\" fix & $(id)", '中文 🚀']) expect(sessionNameOf({ session_name: name })).toBe(name)
   })
 
-  it('its first 200 characters, never half a surrogate pair', () => {
-    expect(sessionNameOf({ session_name: 'x'.repeat(500) })).toHaveLength(200)
-    expect(Array.from(sessionNameOf({ session_name: '🚀'.repeat(300) }) as string)).toHaveLength(200)
+  // Review finding 9c (fixer round): 200 characters of an astral name are
+  // 400 UTF-16 units, past the watcher's 256 (STATUS_STRING_MAX), which then
+  // dropped the whole name. Mutation to prove this can fail: cut at 200.
+  it('its first 128 characters, never half a surrogate pair, so inside the watcher\'s 256 units', () => {
+    expect(sessionNameOf({ session_name: 'x'.repeat(500) })).toHaveLength(128)
+    const astral = sessionNameOf({ session_name: '🚀'.repeat(300) }) as string
+    expect(Array.from(astral)).toHaveLength(128)
+    expect(astral.length).toBeLessThanOrEqual(256)
   })
 
   it('absent, empty or not a string: no name', () => {

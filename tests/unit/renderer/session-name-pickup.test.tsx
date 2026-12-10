@@ -119,6 +119,33 @@ describe('through the status line subscription', () => {
     expect(tab().customName).toBe('renamed there')
   })
 
+  // Review finding 1 (fixer round): a tab through the session helper on
+  // another machine has no transcript path on its status, only the
+  // conversation's id (claudeRemoteStatusLine conversationId). Mutation to
+  // prove this can fail: key the pickup on transcriptPath alone.
+  it('a helper tab on another machine: a /clear there is a new conversation, whose generated title is never taken', () => {
+    const one = '11111111-1111-4111-8111-111111111111'
+    const two = '22222222-2222-4222-8222-222222222222'
+    mountHook()
+    tick({ sessionName: 'fix login bug', conversationId: one })
+    tick({ conversationId: two })
+    tick({ sessionName: 'Investigate flaky test', conversationId: two })
+    expect(tab().customName).toBeUndefined()
+    expect(renames).toEqual([])
+    // The named conversation's own /rename still is taken.
+    tick({ sessionName: 'renamed there', conversationId: one })
+    expect(tab().customName).toBe('renamed there')
+  })
+
+  it('a helper tab on another machine: a /resume there of another named conversation does not rename the tab', () => {
+    const one = '11111111-1111-4111-8111-111111111111'
+    const other = '33333333-3333-4333-8333-333333333333'
+    mountHook()
+    tick({ sessionName: 'fix login bug', conversationId: one })
+    tick({ sessionName: 'an older conversation', conversationId: other })
+    expect(tab().customName).toBeUndefined()
+  })
+
   it('a background agent\'s updates between the session\'s own do not hide a /rename', () => {
     mountHook()
     tick({ sessionName: 'fix login bug', transcriptPath: '/p/main.jsonl' })

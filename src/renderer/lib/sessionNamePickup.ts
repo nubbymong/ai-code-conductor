@@ -14,9 +14,11 @@
  *
  * What the session reported last, and whether it has carried the tab's
  * name, is kept per run of the tab (ptyTracker's spawn token) and per
- * conversation in it (the update's transcript, where it names one: a
- * `/clear` or a `/resume` in the session moves to another, and a background
- * agent's updates name its own):
+ * conversation in it (the update's transcript, where it names one, else the
+ * conversation's id, which a tab through the session helper on another
+ * machine gives in place of a transcript path: a `/clear` or a `/resume` in
+ * the session moves to another, and a background agent's updates name its
+ * own):
  *  - a name that is the tab's (sameSessionName) marks the conversation named;
  *  - the first name a conversation reports is where it starts (no rename);
  *  - a reported name that differs from the last one renames the tab, but only
@@ -43,6 +45,7 @@ export interface NamedTab {
 export interface NameReport {
   sessionName?: unknown
   transcriptPath?: unknown
+  conversationId?: unknown
 }
 
 interface Conversation {
@@ -75,7 +78,8 @@ export function sessionNamePickup(tab: NamedTab, report: NameReport, run: number
     r = { run, conversations: new Map() }
     memory.set(tab.id, r)
   }
-  const key = typeof report.transcriptPath === 'string' ? report.transcriptPath : ''
+  const key = typeof report.transcriptPath === 'string' ? report.transcriptPath
+    : typeof report.conversationId === 'string' ? `conversation:${report.conversationId}` : ''
   let c = r.conversations.get(key)
   if (!c) {
     if (r.conversations.size >= CONVERSATIONS_MAX) {

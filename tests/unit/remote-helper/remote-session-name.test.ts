@@ -128,4 +128,20 @@ describe('the status gives the tab Claude Code\'s name for the session', () => {
     expect(claudeRemoteStatusLine({ session_name: '', model: { id: 'm' } })).not.toHaveProperty('sessionName')
     expect(claudeRemoteStatusLine({ session_name: 42, model: { id: 'm' } })).not.toHaveProperty('sessionName')
   })
+
+  // Review finding 1 (fixer round). Mutation to prove this can fail: drop
+  // conversationId from claudeRemoteStatusLine.
+  it('the conversation it is from, as conversationId (Claude Code\'s own id shape only), so a /clear or a /resume there is told apart', () => {
+    const id = '0123abcd-4567-89ab-cdef-0123456789ab'
+    expect(claudeRemoteStatusLine({ session_id: id, session_name: 'x' })).toMatchObject({ conversationId: id, sessionName: 'x' })
+    for (const v of [undefined, '', 'another-session', `${id}x`, 42, { id }]) {
+      expect(claudeRemoteStatusLine({ session_id: v, session_name: 'x' }), String(v)).not.toHaveProperty('conversationId')
+    }
+  })
+
+  it('a name of astral characters stays inside the watcher\'s bound on a status string (256 UTF-16 units)', () => {
+    const line = claudeRemoteStatusLine({ session_name: String.fromCodePoint(0x1f680).repeat(300) })
+    expect(line!.sessionName!.length).toBeLessThanOrEqual(256)
+    expect(line!.sessionName!.startsWith(String.fromCodePoint(0x1f680).repeat(100))).toBe(true)
+  })
 })
