@@ -43,6 +43,15 @@ export interface ChangelogEntry {
 // a backtick in a comment opens a phantom string and the parse fails.
 export const changelog: ChangelogEntry[] = [
   {
+    version: '2.1.3-beta.34',
+    date: '2026-12-10',
+    changes: [
+      { type: 'feature', description: 'The app records each freeze: when its main process is held for 2 s or more, or its window stops answering, one line goes to freezes.jsonl beside app.log, saying how long it lasted and what was running. On a beta it also holds the stack the app was in. On a beta, Services, Advanced lists today\'s freezes, and a freeze of 5 s or more shows Froze N s on the tab you are in, with Copy report. A stable build records freezes and shows nothing.' },
+      { type: 'fix', description: 'Saving the open tabs and changing a machine you added no longer hold the window while the disk catches up: the flush to the disk runs in the background, and the save still completes before it is reported.' },
+      { type: 'fix', description: 'Installing an update and closing the app no longer hold the window while the app\'s settings folder is locked to your account: that now runs in the background first.' },
+    ],
+  },
+  {
     version: '2.1.3-beta.33',
     date: '2026-12-10',
     highlights: 'Switch Account lists your accounts by their week: the ones not in use first, the least used at the top, each with its weekly share and the hours to its reset, and the account on a session\'s status line opens it. The Accounts page shows each account as one pie of its week. The sidebar, the title bar and the tab headers are redrawn from one design: a long sidebar list gets a Search, a Compact view draws the sidebar at about half the height, and the tabs follow the sidebar\'s order. A tab that is re-attaching or restarting shows it, Copy buttons on claude.ai work in the app, and a conversation carried to another account keeps its background workflows resumable. Built on Electron 45 (Chromium 156, Node 24).',

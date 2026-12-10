@@ -51,11 +51,14 @@ const entry = changelog.find((e) => e.version === '2.1.3-beta.33')
 const entryText = (): string => [entry?.highlights ?? '', ...(entry?.warnings ?? []), ...(entry?.changes ?? []).map((c) => c.description)].join('\n')
 
 describe('the 2.1.3-beta.33 changelog entry', () => {
-  it('is the top entry, dated, with highlights and warnings, above beta.32', () => {
+  it('is dated, with highlights and warnings, above beta.32 (under beta.34)', () => {
+    // 2.1.3-beta.34 (freeze tracking): the beta.34 entry is on top now, with
+    // this one under it; this pins the order, not the place, as beta.32's
+    // test does since beta.33.
     expect(entry).toBeDefined()
-    expect(changelog[0]).toBe(entry)
+    expect(changelog.indexOf(entry!)).toBeGreaterThan(0)
     expect(changelog.filter((e) => e.version === '2.1.3-beta.33')).toHaveLength(1)
-    expect(changelog[1]?.version).toBe('2.1.3-beta.32')
+    expect(changelog[changelog.indexOf(entry!) + 1]?.version).toBe('2.1.3-beta.32')
     expect(entry!.date).toBe('2026-12-10')
     expect(entry!.highlights).toContain('Built on Electron 45 (Chromium 156, Node 24).')
     expect(entry!.warnings?.length ?? 0).toBeGreaterThan(0)
