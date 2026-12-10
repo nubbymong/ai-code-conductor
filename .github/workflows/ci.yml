@@ -3843,9 +3843,9 @@ jobs:
   # and signed ad hoc (the helper as the Helper job's macOS build makes it,
   # its signature read with codesign -dv and kept, the last reading of K5), the
   # manifest as for the installer, tmux (from Homebrew on macos-arm64; on
-  # macos-x64 Homebrew's own release built from source and kept in the
-  # Actions cache, as Homebrew has no Intel bottles for tmux's chain any
-  # more), and a `claude` (the fake
+  # macos-x64 the tmux release Homebrew ships, built from pinned source and
+  # kept in the Actions cache, as Homebrew has no Intel bottles for tmux's
+  # chain any more), and a `claude` (the fake
   # CLI) and the stand-in Codex on the login PATH, with ~/.zshrc reading the
   # env file a check writes, as the Linux job's rc step puts them; then the
   # device check (tests/live/remote-helper-device.live.ts,
@@ -4250,15 +4250,19 @@ jobs:
       # them in seconds, a cold one builds them in a few minutes. The build
       # stops after 10 minutes, and the step after it fails with its own
       # message when there is no tmux, so a slow build never eats the job.
-      # The key names every version, the runner and the recipe's revision
-      # (r1): change one and the cache is built again.
+      # The key names every version, the runner and a digest of this build
+      # step's script and settings (the first 12 hex digits of the SHA-256 of
+      # the step's run text and env as JSON): the unit test of this job
+      # computes it and fails, naming the new one, when the step changes, so
+      # an edited recipe never restores a cache an older one made. Change a
+      # version, the runner or the recipe and the cache is built again.
       - name: Restore the tmux build from the cache (macos-x64 entry)
         id: tmux-cache
         if: ${{ !cancelled() && matrix.leg == 'macos-x64' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/aicc-e2e-tmux
-          key: remote-helper-e2e-tmux-3.8a-libevent-2.1.13-stable-utf8proc-2.12.0-jemalloc-5.4.0-r1-${{ matrix.runner }}-x86_64
+          key: remote-helper-e2e-tmux-3.8a-libevent-2.1.13-stable-utf8proc-2.12.0-jemalloc-5.4.0-recipe-bef529e0ea69-${{ matrix.runner }}-x86_64
 
       - name: Build tmux from its pinned release on a cache miss (macos-x64 entry)
         id: tmux-build
@@ -4326,9 +4330,9 @@ jobs:
           [ -x "$built" ] || { echo "::error::no tmux on this entry: the cache had none and the build step made none (it stops after 10 minutes; its log says why)"; exit 1; }
           [ "$("$built" -V)" = "tmux $TMUX_VERSION" ] || { echo "::error::the cached tmux is $("$built" -V), not tmux $TMUX_VERSION"; exit 1; }
           sudo install -m 755 "$built" /usr/local/bin/tmux
-          found=$(zsh -ilc 'command -v tmux' </dev/null 2>/dev/null | tail -n 1)
-          echo "an interactive login shell's tmux: $found"
-          [ "$found" = /usr/local/bin/tmux ] || { echo "::error::an interactive login shell finds $found, not /usr/local/bin/tmux"; exit 1; }
+          found=$(zsh -ilc 'command -v tmux || echo none' </dev/null 2>/dev/null | tail -n 1 || true)
+          echo "an interactive login shell's tmux: ${found:-nothing}"
+          [ "$found" = /usr/local/bin/tmux ] || { echo "::error::an interactive login shell finds ${found:-nothing}, not /usr/local/bin/tmux"; exit 1; }
           tmux -V
 
       # What the Linux job's rc step gives the account, on a Mac: the fake CLI

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 import { readFileSync, readdirSync } from 'fs'
+import { createHash } from 'crypto'
 import { createRequire } from 'module'
 import { dirname, resolve } from 'path'
 // js-yaml comes in with electron-builder and is pinned in package.json's
@@ -1255,7 +1256,7 @@ describe('ci.yml: the Remote helper e2e macOS job, its first part (plan section 
 // as `claude` on the login PATH, the device check and the folder check.
 // 2.1.3-beta.33 (lane CIX): tmux from Homebrew's bottle on macos-arm64 only;
 // Homebrew has no Intel Mac bottles for tmux's chain any more, so macos-x64
-// builds Homebrew's tmux release from pinned source and keeps it in the cache.
+// builds the tmux release Homebrew ships from pinned source and keeps it in the cache.
 const TMUX_BREW = 'Install tmux from Homebrew (macos-arm64 entry)'
 const TMUX_X64 = [
   'Restore the tmux build from the cache (macos-x64 entry)',
@@ -1346,20 +1347,27 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     for (const s of mac.steps.filter((x) => /brew install/.test(String(x.run ?? '')))) expect(evalIf(s.if, { matrix: OTHER }), String(s.name)).toBe(false)
   })
 
-  it('on macos-x64 builds Homebrew\'s tmux release from source checked against pinned SHA-256s, stops after 10 minutes, keeps the program and its jemalloc, needing nothing else, in the cache under a key that names every version, and fails with its own message when there is none (lane CIX)', () => {
+  it('on macos-x64 builds the tmux release Homebrew ships from source checked against pinned SHA-256s, stops after 10 minutes, keeps the program and its jemalloc, needing nothing else, in the cache under a key that names every version, and fails with its own message when there is none (lane CIX)', () => {
     const [, restore, build, save, put] = TMUX_STEPS.map((n) => macStep(n))
     const CACHE = 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
     expect(String(restore.uses)).toBe(CACHE.replace('@', '/restore@'))
     expect(String(save.uses)).toBe(CACHE.replace('@', '/save@'))
+    // The restore step takes exactly a path and a key: a lookup-only or a fail-on-cache-miss option would change what a hit does.
+    expect(Object.keys(restore.with ?? {})).toEqual(['path', 'key'])
     expect(restore.with?.path).toBe('~/aicc-e2e-tmux')
     expect(save.with).toEqual({ path: restore.with?.path, key: '${{ steps.tmux-cache.outputs.cache-primary-key }}' })
     const env = build.env as Record<string, string>
     expect(Object.keys(env)).toEqual(['TMUX_VERSION', 'TMUX_SHA256', 'LIBEVENT_VERSION', 'LIBEVENT_SHA256', 'UTF8PROC_VERSION', 'UTF8PROC_SHA256', 'JEMALLOC_VERSION', 'JEMALLOC_SHA256'])
     for (const k of ['TMUX_SHA256', 'LIBEVENT_SHA256', 'UTF8PROC_SHA256', 'JEMALLOC_SHA256']) expect(env[k], k).toMatch(/^[0-9a-f]{64}$/)
-    // The key names each version, the recipe's revision and the runner, so a change to any of them builds again.
+    // The key names each version, a digest of the build step itself (its run text and env, as JSON, SHA-256, first 12 hex digits) and the runner, so a
+    // change to any of them builds again. The digest is computed here from the step, so an edited recipe cannot keep the old key and restore a cache
+    // an older recipe made: this test fails and names the new digest, which goes into the key (a hand-kept revision number could be forgotten).
     const key = String(restore.with?.key)
-    expect(key).toBe(`remote-helper-e2e-tmux-${env.TMUX_VERSION}-libevent-${env.LIBEVENT_VERSION}-utf8proc-${env.UTF8PROC_VERSION}-jemalloc-${env.JEMALLOC_VERSION}-r1-\${{ matrix.runner }}-x86_64`)
-    expect(evalValue(key, { matrix: OTHER })).toBe(`remote-helper-e2e-tmux-${env.TMUX_VERSION}-libevent-${env.LIBEVENT_VERSION}-utf8proc-${env.UTF8PROC_VERSION}-jemalloc-${env.JEMALLOC_VERSION}-r1-macos-15-intel-x86_64`)
+    const digest = createHash('sha256').update(JSON.stringify({ run: String(build.run).replace(/\r\n/g, '\n'), env: build.env })).digest('hex').slice(0, 12)
+    const keyFor = (runner: string) => `remote-helper-e2e-tmux-${env.TMUX_VERSION}-libevent-${env.LIBEVENT_VERSION}-utf8proc-${env.UTF8PROC_VERSION}-jemalloc-${env.JEMALLOC_VERSION}-recipe-${digest}-${runner}-x86_64`
+    expect(key, `the build step's script or settings changed: its digest is now ${digest}; put it in the restore step's key, as recipe-${digest}`).toBe(keyFor('${{ matrix.runner }}'))
+    expect(evalValue(key, { matrix: OTHER })).toBe(keyFor('macos-15-intel'))
+    expect(restore.with).toEqual({ path: '~/aicc-e2e-tmux', key })
     expect((put.env as Record<string, string>).TMUX_VERSION).toBe(env.TMUX_VERSION)
     // A slow build fails its own step, not the job.
     expect((build as { 'timeout-minutes'?: unknown })['timeout-minutes']).toBe(10)
@@ -1400,7 +1408,11 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     expect(p).toContain('[ -x "$built" ] || { echo "::error::no tmux on this entry: the cache had none and the build step made none (it stops after 10 minutes; its log says why)"; exit 1; }')
     expect(p).toContain('[ "$("$built" -V)" = "tmux $TMUX_VERSION" ] || { echo "::error::the cached tmux is $("$built" -V), not tmux $TMUX_VERSION"; exit 1; }')
     expect(p).toContain('sudo install -m 755 "$built" /usr/local/bin/tmux')
-    expect(p).toContain('[ "$found" = /usr/local/bin/tmux ] || { echo "::error::an interactive login shell finds $found, not /usr/local/bin/tmux"; exit 1; }')
+    // The login-shell probe cannot end the step silently: with pipefail and errexit, a probe that exits non-zero when it finds no tmux (or when the shell itself fails)
+    // would stop the step before its message. It answers "none" itself, and a failing shell leaves an empty answer for the message to name.
+    expect(p).toContain(`found=$(zsh -ilc 'command -v tmux || echo none' </dev/null 2>/dev/null | tail -n 1 || true)`)
+    expect(p).toContain('echo "an interactive login shell\'s tmux: ${found:-nothing}"')
+    expect(p).toContain('[ "$found" = /usr/local/bin/tmux ] || { echo "::error::an interactive login shell finds ${found:-nothing}, not /usr/local/bin/tmux"; exit 1; }')
     // The device check still finds tmux as a login shell there does, wherever it came from.
     expect(read('tests/live/remote-helper-device.live.ts')).toContain(`const found = sshRun('exec "$SHELL" -ilc "command -v tmux || echo none" </dev/null 2>/dev/null')`)
   })
