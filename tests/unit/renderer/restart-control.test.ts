@@ -178,6 +178,8 @@ describe('with an update that installs', () => {
     expect(h.order).toEqual(['updating', 'install', 'updated', 'restart-there', 'restarting'])
     expect(h.notices[0]).toMatchObject({ text: 'Updating Tool', tone: 'info', icon: 'up', ms: null, where: 'Pi' })
     expect(h.d.install).toHaveBeenCalledWith({ sessionId: 's1', providerId: 'tool' })
+    // Updated only once the tab is back: until then the last word is Updating.
+    expect(h.notices.map((n) => n.text)).toEqual(['Updating Tool'])
     h.restarted()
     expect(h.notices.at(-1)).toMatchObject({ text: 'Updated', hint: ['Tool 1.4.0'], tone: 'ok', ms: UPDATED_MS, where: 'Pi' })
   })
@@ -198,6 +200,7 @@ describe('with an update that installs', () => {
     const h = harness()
     await runRestart(input({ update: { name: 'Tool', installs: false } }), h.d)
     expect(h.order).toEqual(['restart', 'restarting'])
+    expect(h.notices).toEqual([])
     h.restarted()
     expect(h.notices.at(-1)).toMatchObject({ text: 'Updated', hint: ['Tool'] })
   })

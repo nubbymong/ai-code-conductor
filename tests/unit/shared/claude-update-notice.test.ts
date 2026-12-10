@@ -100,6 +100,11 @@ describe("Claude Code's other update wording, and its background tasks (2.1.3-be
     expect(claudeBackgroundTasks(readyWith('  ? for shortcuts'))).toBe(0)
     // The words in the conversation, far above the prompt, are not counted.
     expect(claudeBackgroundTasks([S.plain('I started 9 background tasks'), S.plain(''), S.plain(''), S.plain(''), S.plain(''), S.plain(''), S.plain(''), ...readyWith('  ? for shortcuts')])).toBe(0)
+    // Its wait, quoted in the conversation well above the prompt (more than
+    // the three rows just above the box), is not counted either.
+    const quoted = [S.plain('Waiting for 9 background agents to finish'), S.plain(''), S.plain(''), S.plain(''), S.plain('')]
+    expect(claudeBackgroundTasks([...quoted, RULE, S.plain(POINTER), RULE, S.plain('  ? for shortcuts'), S.plain('')])).toBe(0)
+    expect(claudeBackgroundTasks([...quoted.slice(0, 1), S.plain(''), S.plain(''), RULE, S.plain(POINTER), RULE, S.plain('  ? for shortcuts'), S.plain('')])).toBe(9)
     expect(claudeBackgroundTasks(S.READY)).toBe(0)
     expect(claudeBackgroundTasks(null)).toBe(0)
   })
