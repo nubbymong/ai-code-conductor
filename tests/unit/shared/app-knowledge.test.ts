@@ -3585,7 +3585,7 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     // (lane V2's mockup v2): each limit is a pie and its hours as one number.
     expect(a).not.toContain('in place of a reset time')
     expect(a).not.toContain('named over the bar')
-    expect(a).toContain('Its details show every limit the account reports, each as a pie with how much is used and the hours to its reset as one number, rounded up, for example 14 h; a used-up limit counts the hours until it is back, and a limit whose reset time has passed says reset. Hover over it for the exact day and time.')
+    expect(a).toContain('Its details show each limit the account reports (the 5-hour one only while it is used up and the week is not), each as a pie with how much is used and the hours to its reset as one number, rounded up, for example 14 h; a used-up limit counts the hours until it is back, and a limit whose reset time has passed says reset. Hover over it for the exact day and time.')
     expect(a).not.toContain('each with its dot, how much is used')
     expect(a).toContain('a limit whose reset time has passed reads 0% used and says how long ago it reset, because an idle account has used none of its new window')
     expect(a).toContain('A limit window whose reset time has passed since the last reading reads 0% used and says how long ago it reset, instead of showing an old figure.')

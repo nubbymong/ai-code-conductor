@@ -14,9 +14,12 @@
 //     carry question's answers, the Services dot, GitHub's Configure;
 //   - the cards, the README, the user guide and the strays: no surface names
 //     a part v8 took away (the GitHub button over the terminal, the amber
-//     Services pill, the docked Ask Conductor pill), and no tip, card, guide
-//     or Feature Guide text names the beta.32 Accounts card's usage mark, its
-//     rails, its 7-day spark or its 8-day window; Services is named one way;
+//     Services pill, the docked Ask Conductor pill), and no tip, card, guide,
+//     README or Feature Guide text names the beta.32 Accounts card's usage
+//     mark, its rails, its 7-day spark or its 8-day window (one expression,
+//     BETA32_ACCOUNTS_CARD, on all five); the Accounts details are said as v2
+//     draws them, in the Feature Guide, the Account usage tip and the README;
+//     Services is named one way;
 //   - the review round of the sweep: the Ungrouped heading's lost Close, the
 //     machine bar's Check, and the Electron the entry names, tied to
 //     package.json from the cut on.
@@ -37,6 +40,10 @@ const tips = TIPS_LIBRARY.map((t) => flat(JSON.stringify(t.variants))).join('\n'
 const tipText = (id: string): string => flat(JSON.stringify(TIPS_LIBRARY.find((t) => t.id === id)!.variants))
 const cards = trainingSteps.map((s) => flat(JSON.stringify(s))).join('\n')
 const card = (id: string): string => flat(JSON.stringify(trainingSteps.find((s) => s.id === id)!))
+// What the beta.32 Accounts card had and lane V2's v2 card does not: the usage
+// mark, two rails, the 7-day spark and the 8-day window, and the details line
+// "each with its dot, how much is used". One expression, used on every surface.
+const BETA32_ACCOUNTS_CARD = /usage mark|two rails|last 7 days of use|over the last 8 days|each with its dot, how much is used/
 
 const entry = changelog.find((e) => e.version === '2.1.3-beta.33')
 const entryText = (): string => [entry?.highlights ?? '', ...(entry?.warnings ?? []), ...(entry?.changes ?? []).map((c) => c.description)].join('\n')
@@ -143,7 +150,11 @@ describe('the Feature Guide and what Ask Conductor knows', () => {
     const a = section('accounts')
     expect(a).toContain('A card has the account\'s name with its role (Primary, or a provider\'s Default), its sessions, one pie of its week with the share used beside it (a red 5h mark follows it only while the 5-hour window is used up and the week is not)')
     expect(a).toContain('Usage, with each limit it reports as a pie with its share used and the hours to its reset as one number (the 5-hour one only while it is used up and the week is not)')
-    expect(knowledge).not.toMatch(/usage mark|two rails|last 7 days of use|over the last 8 days|each with its dot, how much is used/)
+    expect(knowledge).not.toMatch(BETA32_ACCOUNTS_CARD)
+    // The details hide the 5-hour limit unless it is the blocker (UsageCell.tsx
+    // barBuckets), so no sentence says they show every limit.
+    expect(a).toContain('Its details show each limit the account reports (the 5-hour one only while it is used up and the week is not), each as a pie')
+    expect(a).not.toContain('show every limit')
   })
 
   it('says the carried conversation keeps its workflow journals, in the section and in the known issue', () => {
@@ -197,7 +208,10 @@ describe('the tips', () => {
 
   it('says the Accounts card as v2 draws it, with no usage mark in any tip', () => {
     expect(tipText('tip.accounts-page-line')).toContain('A card has its sessions, one pie of its week with the share used beside it (a red **5h** mark only while the 5-hour window is used up and the week is not)')
-    expect(tips).not.toContain('usage mark')
+    expect(tips).not.toMatch(BETA32_ACCOUNTS_CARD)
+    const reuse = tipText('tip.account-usage-reuse')
+    expect(reuse).toContain('its details show each limit as a pie with the hours to its reset (the 5-hour one only while it is the blocker)')
+    expect(reuse).not.toContain('show every limit')
   })
 
   it('says the Memory search as it is: names, descriptions, projects and file names, not the text', () => {
@@ -223,7 +237,7 @@ describe('the cards, the README and the strays', () => {
     expect(card('machines')).toContain('**Carry conversation** or start a **New conversation**')
     expect(card('machines')).not.toContain('a notice offers a way on')
     expect(card('accounts')).toContain('one pie of its week and the share used beside it')
-    expect(cards).not.toContain('usage mark')
+    expect(cards).not.toMatch(BETA32_ACCOUNTS_CARD)
     expect(card('multi-account')).toContain('**Switch account** moves a running session to another account')
   })
 
@@ -235,6 +249,12 @@ describe('the cards, the README and the strays', () => {
     expect(r).toContain('Its dot turns amber while the helper on a machine you added needs you.')
     expect(r).toContain('opened from the GitHub group in each tab\'s header')
     expect(r).not.toContain('Full-text search runs across everything.')
+    // The Accounts details as v2 draws them: a pie and whole hours, the 5-hour
+    // limit only while it is the blocker; no "in 2h 14m", no "every limit".
+    expect(r).toContain('Click a card for its details in the right bar: each limit it reports as a pie with its share and the hours to its reset as one number (the 5-hour one only while it is used up and the week is not), with the exact day and time when you point at it')
+    expect(r).not.toContain('in 2h 14m')
+    expect(r).not.toContain('every limit the account reports')
+    expect(r).not.toMatch(BETA32_ACCOUNTS_CARD)
     expect(r).toContain('<!-- Screenshot owed (2.1.3-beta.33 surface sweep): shot-sidebar.png shows the beta.32 sidebar.')
   })
 
@@ -254,7 +274,7 @@ describe('the cards, the README and the strays', () => {
     expect(g).toContain('and Services in the title bar reads **Down** in red; a machine that needs you has **Reconnect**, and the Services dot then turns amber, with no word.')
     expect(g).not.toContain('point at it for which card')
     expect(g).toContain('shows every account as a card: one pie of its week with the share used beside it (a red **5h** mark only while the 5-hour window is used up and the week is not)')
-    expect(g).not.toContain('usage mark')
+    expect(g).not.toMatch(BETA32_ACCOUNTS_CARD)
     expect(g).toContain('asks first: **Carry conversation** (Claude Code then asks whether to copy it to the other account')
     expect(g).toContain('or **New conversation**. **Cancel** changes nothing.')
     expect(g).not.toContain('**Carry this conversation**')
