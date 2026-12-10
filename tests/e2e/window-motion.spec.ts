@@ -50,9 +50,15 @@
 import { test, expect, type CDPSession } from '@playwright/test'
 import type { BrowserWindow as AppWindow } from 'electron'
 import fs from 'fs'
+import { createRequire } from 'module'
 import path from 'path'
 import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
 import { ATTENTION_PULSE_REST } from '../../src/renderer/utils/injectAttentionStyles'
+
+/** A trace file's events, JSON (Electron 44 and earlier) or Perfetto (45 on). */
+const { traceEvents } = createRequire(__filename)('../../scripts/perf/lib/trace-events.cjs') as {
+  traceEvents: (bytes: Uint8Array) => Array<{ name?: string; pid?: number }>
+}
 
 /** Frames the window may draw in 5 s with eight working tabs and nothing
  *  changing: the shown terminal's spinner (two cells a second) and its
@@ -262,9 +268,12 @@ async function settle(ms: number): Promise<number> {
 interface FrameCount { drawn: number; begun: number; committed: number }
 
 /** The frames the window's renderer drew in `ms`, from the browser's tracing
- *  (F2). The trace file stays inside the instance's data folder. */
+ *  (F2). The trace file stays inside the instance's data folder. Electron 45
+ *  writes it in the Perfetto protobuf format, where Electron 44 wrote JSON
+ *  (Electron's breaking changes for 45.0); traceEvents reads either into the
+ *  same events, and a file that is neither fails the part. */
 async function countFrames(ms: number, tag: string): Promise<FrameCount> {
-  const file = path.join(ctx!.dataDir, `trace-${tag}.json`)
+  const file = path.join(ctx!.dataDir, `trace-${tag}.trace`)
   const pid = await (await ctx!.app.browserWindow(ctx!.page)).evaluate((w) => w.webContents.getOSProcessId())
   await ctx!.app.evaluate(async ({ contentTracing }, { ms, file }) => {
     await contentTracing.startRecording({
@@ -273,11 +282,13 @@ async function countFrames(ms: number, tag: string): Promise<FrameCount> {
     await new Promise((r) => setTimeout(r, ms))
     await contentTracing.stopRecording(file)
   }, { ms, file })
-  const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as { traceEvents?: Array<{ name?: string; pid?: number }> } | Array<{ name?: string; pid?: number }>
-  const events = Array.isArray(raw) ? raw : raw.traceEvents ?? []
-  const count = (name: string) => events.filter((e) => e.name === name && e.pid === pid).length
-  fs.rmSync(file, { force: true })
-  return { drawn: count('DrawFrame'), begun: count('BeginFrame'), committed: count('Commit') }
+  try {
+    const events = traceEvents(fs.readFileSync(file))
+    const count = (name: string) => events.filter((e) => e.name === name && e.pid === pid).length
+    return { drawn: count('DrawFrame'), begun: count('BeginFrame'), committed: count('Commit') }
+  } finally {
+    fs.rmSync(file, { force: true })
+  }
 }
 
 /** A mutant style on the page, by id; `null` takes it off. */

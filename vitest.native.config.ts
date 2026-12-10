@@ -13,6 +13,9 @@ export default defineConfig({
     jsxImportSource: 'react',
   },
   test: {
+    // Vitest 5 clears every mock's calls before each test unless told not to;
+    // these tests were written for Vitest 4, which kept them, so they still do.
+    clearMocks: false,
     globals: true,
     include: ['tests/unit/**/*.native.test.ts', 'tests/unit/**/*.native.test.tsx'],
     environment: 'node',

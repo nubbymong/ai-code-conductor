@@ -11,6 +11,9 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   root: resolve(__dirname, '..', '..'),
   test: {
+    // Vitest 5 clears every mock's calls before each test unless told not to;
+    // these tests were written for Vitest 4, which kept them, so they still do.
+    clearMocks: false,
     include: ['tests/integration/b32-capture-sign-in.capture.ts'],
     testTimeout: 240_000,
     hookTimeout: 120_000,

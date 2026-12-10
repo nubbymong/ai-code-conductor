@@ -53,6 +53,15 @@
  *      previous Snap opens and is cancelled.
  *   D8 PREVIOUS CHOSEN: no new-engine line; one line says the previous engine
  *      loaded and takes the press; the previous Snap opens and is cancelled.
+ *   D8.1 PREVIOUS SNAP OK AND SAVE (Electron 45, lane DB): the previous Snap's
+ *      page hands main the picture's bytes, unchanged, when its OK and its Save
+ *      are pressed. Electron 45 runs a sandboxed preload without Buffer, which
+ *      the package's preload calls on both; main gives that one preload world
+ *      its Buffer.from (previous-snap-buffer.ts). The page's own window.screenshots
+ *      is called with four bytes, the library's and the app's listeners are set
+ *      aside for the one message, and main must receive those four bytes on
+ *      SCREENSHOTS:ok and again on SCREENSHOTS:save; the press is then
+ *      cancelled as D8's is.
  *   D9 LOADED BY ITS FIRST PRESS: after D7 and D8, main holds the package's
  *      files and its native add-on (R2).
  *   D10 HELPER DIRECT: the built helper's capture, run once from the test, has
@@ -679,9 +688,12 @@ async function clipboardPng(app: ElectronApplication): Promise<Buffer | null> {
 /** A PNG's size, from its header. */
 const pngSize = (png: Buffer): { width: number; height: number } => ({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) })
 
-/** Press Snap, Rectangle; wait for the previous Snap's window; cancel it with
- *  the library's own Cancel message; wait until the button is usable again. */
-async function pressAndCancelPrevious(): Promise<number> {
+/** Press Snap, Rectangle; wait for the previous Snap's window; run `whileOpen`
+ *  (D8.1) if given; cancel it with the library's own Cancel message; wait
+ *  until the button is usable again. The press is cancelled even when
+ *  `whileOpen` fails, so the next test starts from a quiet app, and its failure
+ *  is thrown after that. */
+async function pressAndCancelPrevious(whileOpen?: () => Promise<void>): Promise<number> {
   const { app, page } = ctx!
   const before = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => w.isVisible()).map((w) => w.id))
   const overlayShown = () => app.evaluate(({ BrowserWindow }, shown) =>
@@ -692,12 +704,50 @@ async function pressAndCancelPrevious(): Promise<number> {
   await page.getByRole('button', { name: 'Rectangle' }).click()
   await expect.poll(overlayShown, { timeout: OVERLAY_MS, intervals: [50] }).toBe(true)
   const ms = Math.round(performance.now() - started)
+  const failed = whileOpen ? await whileOpen().then(() => null, (err: unknown) => ({ err })) : null
   // The message the library's own Cancel button sends (electron-screenshots
   // preload: ipcRenderer.send('SCREENSHOTS:cancel')).
   await app.evaluate(({ ipcMain }) => { ipcMain.emit('SCREENSHOTS:cancel') })
   await expect.poll(overlayShown, { timeout: CANCEL_MS, intervals: [50] }).toBe(false)
   await expect(snapButton()).toBeEnabled({ timeout: CANCEL_MS })
+  if (failed) throw failed.err
   return ms
+}
+
+/** D8.1: press OK or Save in the previous Snap's own page and read what main
+ *  receives. The page (the package's, a sandboxed BrowserView) is found by its
+ *  address; its `window.screenshots.ok` / `.save` is the package preload's,
+ *  which sends `Buffer.from(arrayBuffer)` (electron-screenshots 0.6.2,
+ *  lib/preload.js), called from the page's own world as its React code calls it.
+ *  The listeners on the channel (the library's, which would also write the
+ *  clipboard or open a Save dialog, and the app's) are set aside for this one
+ *  message and put back after it; one listener of the test's own keeps the
+ *  bytes. A preload that throws (no Buffer) rejects the page's call, which
+ *  fails the test with that said. Returns the bytes main received, or null. */
+async function previousSnapHandsMain(app: ElectronApplication, method: 'ok' | 'save', bytes: number[]): Promise<number[] | null> {
+  return app.evaluate(async ({ ipcMain, webContents }, arg) => {
+    const channel = arg.method === 'ok' ? 'SCREENSHOTS:ok' : 'SCREENSHOTS:save'
+    const page = webContents.getAllWebContents().find((w) => !w.isDestroyed() && /react-screenshots[\\/]dist[\\/]electron\.html/.test(w.getURL()))
+    if (!page) throw new Error("the previous Snap's page is not among main's web contents")
+    const kept = ipcMain.listeners(channel)
+    ipcMain.removeAllListeners(channel)
+    const seen: { bytes: number[] | null } = { bytes: null }
+    ipcMain.once(channel, (_event, received) => { seen.bytes = Array.from(received as Uint8Array) })
+    try {
+      try {
+        await page.executeJavaScript(`window.screenshots.${arg.method}(new Uint8Array(${JSON.stringify(arg.bytes)}).buffer, {})`)
+      } catch (err) {
+        // Electron words every throw in the page the same ("Script failed to
+        // execute"); the one this test is for is the preload having no Buffer.
+        throw new Error(`the page's window.screenshots.${arg.method} threw (a preload with no Buffer?): ${err instanceof Error ? err.message : String(err)}`)
+      }
+      for (let waited = 0; seen.bytes === null && waited < 3000; waited += 50) await new Promise((resolve) => setTimeout(resolve, 50))
+      return seen.bytes
+    } finally {
+      ipcMain.removeAllListeners(channel)
+      for (const listener of kept) ipcMain.on(channel, listener as Parameters<typeof ipcMain.on>[1])
+    }
+  }, { method, bytes })
 }
 
 const noPressFolder = () => expect(fs.existsSync(path.join(ctx!.dataDir, 'electron-userdata', 'snap-capture'))).toBe(false)
@@ -1211,6 +1261,23 @@ test.describe('Snap on Windows', () => {
       push('pressMs', await pressAndCancelPrevious())
       expect(snapLines(from)).toEqual([])
       expect(linesSince(from, '[snap] previous engine:')).toEqual(['[snap] previous engine: loaded; it takes this press'])
+    } finally {
+      chooseSnap(dataDir, 'new')
+    }
+  })
+
+  test('D8.1 PREVIOUS SNAP OK AND SAVE: its sandboxed page hands main the picture\'s bytes (Electron 45 gives a preload no Buffer)', async () => {
+    test.setTimeout(PRESS_TEST_MS)
+    const { app, dataDir } = ctx!
+    chooseSnap(dataDir, 'previous')
+    try {
+      // 250 is above 127: a byte that a text round trip would change.
+      const bytes = [1, 2, 3, 250]
+      await pressAndCancelPrevious(async () => {
+        for (const method of ['ok', 'save'] as const) {
+          expect(await previousSnapHandsMain(app, method, bytes), `${method}: the bytes main received from the previous Snap's page`).toEqual(bytes)
+        }
+      })
     } finally {
       chooseSnap(dataDir, 'new')
     }

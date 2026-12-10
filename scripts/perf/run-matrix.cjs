@@ -275,6 +275,7 @@ const G = require('./lib/guard.cjs')
 const cdp = require('./cdp-sample.cjs')
 const mainInspector = require('./main-inspector.cjs')
 const P = require('./lib/probes.cjs')
+const { traceEvents } = require('./lib/trace-events.cjs')
 
 let opts = null
 const PORT = Number(process.env.CCC_PERF_PORT) || 9333
@@ -423,15 +424,16 @@ const snap = () => mainInspector.snapshot(INSPECT).catch((e) => ({ error: e.mess
 
 /** The frames the app window's renderer drew in FRAMES_SEC of the browser's tracing (main writes
  *  the trace into the results folder; only the counts are kept), with the page's focus and motion
- *  mark as the trace starts and as it ends. */
+ *  mark as the trace starts and as it ends. The trace is JSON from Electron 44 and earlier and
+ *  Perfetto protobuf from Electron 45 (lib/trace-events.cjs reads both). */
 async function framesOf(tag, seconds) {
-  const file = path.join(OUT, `trace-${tag}.json`)
+  const file = path.join(OUT, `trace-${tag}.trace`)
   const page = () => cdp.focusState(PORT).catch((e) => ({ error: e.message }))
   const out = { pageAtStart: await page() }
   try {
     const r = await mainInspector.frames(seconds * 1000, file, INSPECT)
     out.pageAtEnd = await page()
-    const trace = JSON.parse(fs.readFileSync(file, 'utf8'))
+    const trace = traceEvents(fs.readFileSync(file))
     Object.assign(out, { ms: r.ms, pid: r.pid, ...P.countFrames(trace, r.pid) })
   } catch (e) {
     out.error = e.message

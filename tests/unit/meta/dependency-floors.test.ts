@@ -2,9 +2,16 @@
 // app may declare and the lowest one its lockfile may resolve. A floor is added
 // when a bump is taken on purpose (a security fix, or the round of Dependabot
 // updates a beta cut rolls in), so a later refresh or a merge that puts the old
-// range or the old locked copy back turns this red instead of shipping. jsdom is
-// not here: its 30.1 move was left out of this round because it changes how four
-// renderer tests see colours and focus.
+// range or the old locked copy back turns this red instead of shipping. jsdom was
+// not here in beta.32: its 30.1 move was left out of that round because it changed
+// how four renderer tests see colours and focus. Beta.33 (lane DB) takes jsdom 31
+// with those tests read the way 31 reports them, and holds it.
+//
+// Beta.33 (lane DB) adds two security floors, both build tooling held by an
+// override with every copy in the lockfile checked: tar 7.5.24 (alert 255) and
+// unzipper 0.12.4 (the audit's high on 0.12.3). It also holds the round's
+// Dependabot bumps, top-level copy only: electron 45.6.1, vitest 5.1.2, jsdom
+// 31.0.1 and marked 18.4.0 (mermaid keeps its own marked 16 on purpose).
 //
 // dompurify is the security floor: 3.5.0 closes the SAFE_FOR_TEMPLATES bypasses
 // fixed in 3.4.18 and 3.5.0. The app never sets SAFE_FOR_TEMPLATES, so they were
@@ -43,6 +50,12 @@ const FLOORS: Floor[] = [
   { name: 'zod', floor: '4.6.5', was: '4.5.4', sites: ['dependencies'], allCopies: false },
   { name: 'ws', floor: '8.22.0', was: '8.21.3', sites: ['dependencies'], allCopies: false },
   { name: '@types/ws', floor: '8.18.2', was: '8.18.1', sites: ['devDependencies'], allCopies: false },
+  { name: 'tar', floor: '7.5.24', was: '7.5.22', sites: ['overrides'], allCopies: true },
+  { name: 'unzipper', floor: '0.12.4', was: '0.12.3', sites: ['overrides'], allCopies: true },
+  { name: 'electron', floor: '45.6.1', was: '44.11.3', sites: ['devDependencies'], allCopies: false },
+  { name: 'vitest', floor: '5.1.2', was: '4.1.12', sites: ['devDependencies'], allCopies: false },
+  { name: 'jsdom', floor: '31.0.1', was: '30.0.1', sites: ['devDependencies'], allCopies: false },
+  { name: 'marked', floor: '18.4.0', was: '18.0.11', sites: ['dependencies'], allCopies: false },
 ]
 
 const triple = (text: string): [number, number, number] | null => {
