@@ -296,10 +296,15 @@
  * within CODEX_START_MS and then reach the stand-in within CODEX_TURN_MS of
  * that; every later turn keeps CODEX_TURN_MS, not raised, though whether a
  * later turn can stall the same way is not known (that run skipped its later
- * presses). A miss names the stage it failed at, and Codex's own logs (its
- * account folder's log/, where codex-tui.log is, and its log database) are
+ * presses). A miss names the stage it failed at, and Codex's own logs are
  * copied beside the readings: codex-logs-at-failure-<n>/ at a failure, and
- * codex-logs-<group>/ once a group, to compare with. Readings
+ * codex-logs-<group>/ once a group, to compare with. 0.157.1 writes them to
+ * its log database (logs_2.sqlite and its -wal; no codex-tui.log, and its
+ * log/ folder holds only the sign-in log): its TUI's and its app server's
+ * lines down to TRACE, each timed, which in run 48649295652 placed each
+ * turn's clipboard read, the TUI's request to start the turn, the
+ * submission, turn/started and the model request (the first turn's request
+ * to turn/started 101 ms, the second's 9 ms). Readings
  * codexWaitToRunningMs and codexWaitToTurnMs are timed from when the test
  * begins to wait for the turn, once main has logged the paste sent.
  */
@@ -1584,11 +1589,13 @@ async function expectCodexTurn(turnsBefore: number): Promise<void> {
  *  CODEX_START_MS and CODEX_TURN_MS that expectCodexTurn may wait for it. */
 const codexPressTestMs = (): number => PRESS_TEST_MS + 2 * CODEX_TURN_MS + (codexTurns().length === 0 ? CODEX_START_MS + CODEX_TURN_MS : 0)
 
-/** Codex's own logs, copied beside the readings into `codex-logs-<tag>/`:
- *  every file of the Codex home's log/ (codex-tui.log; codex-login.log) and
- *  its log database (logs_<n>.sqlite, with its -wal and -shm), each up to
- *  64 MB. What Codex did between taking a prompt and starting its turn is in
- *  these only. Never throws: what it could not copy is in its answer. */
+/** Codex's own logs, copied beside the readings into `codex-logs-<tag>/`,
+ *  each file up to 64 MB: its log database (logs_<n>.sqlite, with its -wal
+ *  and -shm), where 0.157.1 writes its TUI's and its app server's lines down
+ *  to TRACE, each timed; and every file of its home's log/ folder (in run
+ *  48649295652 only codex-login.log: 0.157.1 writes no codex-tui.log by
+ *  default). What Codex did between taking a prompt and starting its turn is
+ *  in these only. Never throws: what it could not copy is in its answer. */
 function saveCodexLogs(tag: string): { dir: string; files: Array<{ name: string; bytes: number }>; errors: string[] } {
   const dir = path.join(OUT, `codex-logs-${tag}`)
   const files: Array<{ name: string; bytes: number }> = []
