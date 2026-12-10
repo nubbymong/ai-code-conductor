@@ -4238,12 +4238,14 @@ jobs:
       # openssl@4 carry no Intel Mac bottle any more (ncurses none for
       # Sequoia), so `brew install tmux` on the macos-x64 entry built openssl
       # and ncurses from source, about 36 minutes, and the job ran out of its
-      # 40. This entry instead builds the tmux release Homebrew ships as
-      # Homebrew builds it on a Mac (utf8proc and jemalloc on), with libevent
-      # and utf8proc linked in statically, jemalloc as a library of its own
-      # (as Homebrew's, so its zone becomes the process's malloc) kept beside
-      # tmux, and the system's own ncurses; each tarball is checked against
-      # its pinned SHA-256 (the ones Homebrew's formulas carry). The program
+      # 40. This entry instead builds the tmux release Homebrew ships, with
+      # utf8proc and jemalloc on as in Homebrew's Mac build: libevent and
+      # utf8proc linked in statically, jemalloc as a library of its own (as
+      # Homebrew's, so its zone becomes the process's malloc) kept beside
+      # tmux, and the system's own ncurses (Homebrew links its own ncurses
+      # and turns sixel on; no check here depends on either). Each tarball is
+      # checked against its pinned SHA-256 (the ones Homebrew's formulas
+      # carry). The program
       # and its jemalloc are kept in the Actions cache: a warm run restores
       # them in seconds, a cold one builds them in a few minutes. The build
       # stops after 10 minutes, and the step after it fails with its own
