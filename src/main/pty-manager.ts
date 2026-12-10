@@ -2449,8 +2449,8 @@ function deferSpawnUntil<T>(
         return
       }
       // Re-enter through spawnPtyResolved with the teardown this wait carries,
-      // NOT through spawnPty: the map entry that spawnPty would read it from
-      // was deleted three lines up, so a re-entry that is deferred AGAIN (a
+      // NOT through spawnPty: the pending start that spawnPty would read it
+      // from was cleared above (clearPendingStart), so a re-entry deferred AGAIN (a
       // refresh wait followed by the project gate) would start its second
       // wait with no teardown, and a final spawn that then failed without a
       // PTY would tell the renderer the session exited while never ending the
@@ -4624,19 +4624,19 @@ function spawnPtyResolved(
           let lastPct = -1
           runChunkedWrite(pushCmd, {
             write: (slice) => ptyProcess.write(slice),
-            // Same identity-guarded liveness check writeChunked/session-input's writeEnvelopeChunked
-            // use -- a respawn replaces ptyProcess under the same sessionId --
+            // Same liveness check writeChunked/session-input's writeEnvelopeChunked
+            // use (the run is still current: a respawn replaces it under the same sessionId)
             // PLUS `!pushDone`, so the sentinel timer (armed below, once
             // every byte has landed) or any other path that resolves this
             // attempt can stop an in-flight write; see this function's own
             // doc comment above for the interleaving hazard this closes.
             // #242 M3 (adversarial review round 5): also gate on `!destroyed`
-            // -- the ptySessions identity check alone is keyed on caller
-            // discipline (killPty deletes the map entry in the SAME
-            // synchronous frame it kills the pty), not on an invariant. A
+            // -- isCurrent(run) alone is keyed on caller discipline
+            // (killPty drops the record's run in the SAME synchronous
+            // frame it kills the pty), not on an invariant. A
             // direct `getSshFlow(id).destroy()` (bypassing killPty) flips
-            // `destroyed` without ever touching the ptySessions map entry,
-            // so the identity check alone would still report "alive" and let
+            // `destroyed` without ever dropping the record's run,
+            // so isCurrent(run) alone would still report "alive" and let
             // this write land on a flow that has explicitly torn itself down.
             isAlive: () => isCurrent(run) && !pushDone && !destroyed,
             onProgress: (sent, total) => {
@@ -6756,17 +6756,17 @@ function spawnPtyResolved(
     // and re-spawns synchronously with the SAME sessionId. node-pty's
     // exit callback is async — by the time it fires, the new PTY has
     // already written its settings file, registered its hook secret,
-    // and replaced the ptySessions entry. If we ran the old exit's
+    // and become the tab record's run. If we ran the old exit's
     // cleanup unconditionally we'd:
     //   - delete the NEW PTY's settings file → claude --settings fails
     //     with "Settings file not found" on the new spawn
     //   - unregister the NEW PTY's hook secret in the gateway → 404s
-    //   - delete the ptySessions entry pointing at the new ptyProcess
-    // Identity-check the map: only run cleanup when the entry still
-    // points at OUR ptyProcess (or there's no entry at all).
+    //   - drop the record's run, which is the new ptyProcess
+    // Check the record: only run cleanup when its run is still
+    // OUR ptyProcess (or it has no run at all).
     const current = currentRun(sessionId)
     // rc.15 review R3: while a respawn of this id is still waiting for its
-    // profile's refresh there is no entry either -- but the exit of the PTY it
+    // profile's refresh there is no run either -- but the exit of the PTY it
     // replaced is STALE, not the session's end (the deferred spawn is the
     // session's next process). Without this, a Switch account under a
     // mid-refresh profile marked the session exited and dropped its resume
@@ -7286,11 +7286,11 @@ function endLiveRun(sessionId: string, opts: KillPtyOptions = {}): void {
 
 export function killAllPty(): void {
   // ADR-009 adversarial review (Lens C, R3 BLOCKER U13): a spawn parked on a
-  // profile-refresh wait has no PTY in ptySessions yet, so a ptySessions-only
-  // sweep left its Infinity hold alive AND let its deferred spawn start a real
+  // profile-refresh wait has no run yet (only a pending start), so a sweep of
+  // the runs alone left its Infinity hold alive AND let its deferred spawn start a real
   // PTY behind an already-destroyed window (the darwin window-all-closed sweep,
   // the update-install teardown). killPty(id) cancels a parked wait, so sweep
-  // the union. Snapshot the keys first: killPty mutates both maps.
+  // the union. Snapshot the ids first: killPty changes both lists.
   const [running, waiting] = [runningIds(), pendingStarts().map(([id]) => id)]
   const ids = new Set<string>([...running, ...waiting])
   logInfo(`[pty] Killing all PTYs (${running.length} active, ${waiting.length} parked on a refresh wait)`)
