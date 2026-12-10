@@ -2758,7 +2758,7 @@ function spawnPtyResolved(
       // Same chunking rule the live path uses: a paste larger than
       // WRITE_CHUNK_SIZE overflows/truncates ConPTY's input buffer if written in
       // one go. Holding a write must not change how it is delivered.
-      if (data.length > WRITE_CHUNK_SIZE) writeChunked(sessionId, ptyProcess, data)
+      if (data.length > WRITE_CHUNK_SIZE) writeChunked(run, data)
       else ptyProcess.write(data)
     }
     pendingWrites.delete(sessionId)
@@ -6898,14 +6898,14 @@ function spawnPtyResolved(
 // causing truncation. Only chunk large writes (pastes); keystrokes go straight
 // through. Constants + the crash-safe loop live in pty-chunked-write.ts (pure,
 // unit-tested without the pty-manager dependency graph).
-function writeChunked(sessionId: string, ptyProcess: pty.IPty, data: string): void {
-  // R-010: re-check liveness each chunk (a respawn replaces the PTY under the
-  // same sessionId) and try/catch the write inside the helper, so a write to a
-  // killed/replaced PTY from the timer can never throw an uncaught exception in
-  // main. Mirrors session-input's writeEnvelopeChunked.
+function writeChunked(run: Run | null, data: string): void {
+  // R-010: re-check each chunk that the run is still current (a respawn replaces
+  // it under the same sessionId) and try/catch the write inside the helper, so a
+  // write to a killed/replaced PTY from the timer can never throw an uncaught
+  // exception in main. Mirrors session-input's writeEnvelopeChunked.
   runChunkedWrite(data, {
-    write: (slice) => ptyProcess.write(slice),
-    isAlive: () => currentRun(sessionId)?.ptyProcess === ptyProcess,
+    write: (slice) => run?.ptyProcess.write(slice),
+    isAlive: () => isCurrent(run),
   })
 }
 
@@ -7008,7 +7008,7 @@ export function writePty(sessionId: string, data: string): void {
     // launchPendingSessions): writing now hands the text to THAT shell.
     if (session && !launchPendingSessions.has(sessionId)) {
       if (data.length > WRITE_CHUNK_SIZE) {
-        writeChunked(sessionId, session.ptyProcess, data)
+        writeChunked(session, data)
       } else {
         session.ptyProcess.write(data)
       }
