@@ -57,6 +57,6 @@ describe('the words a failure is said in', () => {
   })
 
   it('the reading before main answers says no update', () => {
-    expect(NO_UPDATE_READING).toEqual({ latest: {}, localInstall: [], localEndsFirst: [] })
+    expect(NO_UPDATE_READING).toEqual({ latest: {}, localInstall: [], localEndsFirst: [], maxTested: {}, remoteNoInstall: {} })
   })
 })

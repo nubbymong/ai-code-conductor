@@ -438,6 +438,9 @@ export const codexRemoteLaunch: ProviderRemoteLaunch = {
   // the machine, told by where the program really is there.
   updateArgv: (m, version, real) => codexRemoteUpdateArgv(m.codex?.path, m.flavour, version, real),
   updateRealPathOf: (m) => m.codex?.path ?? null,
+  // A Windows machine's update would need a command file's line, which
+  // codexRemoteUpdateArgv does not build: never advertised there.
+  updateNotOn: ['windows'],
   conversationOf: codexRemoteConversation,
   // Plan phase 3: each kept hook field of its own shape, and the status line
   // from the numbers and labels the hook mode reads from Codex's session file.

@@ -532,6 +532,10 @@ export interface ProviderRemoteLaunch {
    *  install by, read on a POSIX machine first; null or absent: none is
    *  read. */
   updateRealPathOf?(machine: RemoteLaunchMachine): string | null
+  /** The kinds of machine whose updateArgv always refuses, whatever their
+   *  record says: no update is advertised for a tab there (the renderer is
+   *  told through program-update:reading). Absent: none. */
+  readonly updateNotOn?: readonly ('posix' | 'windows')[]
   /** The launch. `reads`: what hostReads named, in its order, as read. */
   launch(options: RemoteLaunchOptions, machine: RemoteLaunchMachine, helper: RemoteHelperCommands, reads: readonly RemoteHostFile[]): RemoteLaunch
   /** 2.1.3-beta.25 phase 2 (aicc_planning#481; plan question Q1, decided):

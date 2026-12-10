@@ -39,6 +39,9 @@ export const RESTART_WORDS = Object.freeze({
   restartWithoutUpdate: 'Restart without update',
   /** The warning's head, when the header's Pick a conversation opened it. */
   pick: 'pick a conversation',
+  /** The update chip's warning: a release newer than the newest the app was
+   *  tested with (installed all the same, as the supported range allows). */
+  untested: 'newer than tested',
   notRestarted: 'Not restarted',
   notTold: 'Not told',
 })
@@ -98,6 +101,19 @@ export function hasReconnect(session: Pick<Session, 'remoteVia' | 'remoteNotKept
   return kind === 'remote' && session.remoteVia === 'helper' && session.remoteNotKept !== true
 }
 
+/** Where an install step runs, for what it learned there: this computer,
+ *  or a machine by its id (or its host, before its record is read). */
+export function installKey(where: string, provider: string): string {
+  return `${where}|${provider}`
+}
+
+/** The kind of machine an added machine is, as an install step tells them
+ *  apart (its record's kind: a Windows machine, else a POSIX one). */
+export function machineFlavour(m: { kind?: string } | undefined): 'posix' | 'windows' | null {
+  if (!m) return null
+  return m.kind === 'windows' ? 'windows' : 'posix'
+}
+
 /** An update of the tab's harness that a restart applies. */
 export interface WaitingUpdate {
   /** The harness, by name ("Claude Code"). */
@@ -106,6 +122,8 @@ export interface WaitingUpdate {
   version?: string
   /** It must be installed first, where the session runs. */
   installs: boolean
+  /** The version is newer than the newest the app was tested with. */
+  untested?: true
 }
 
 /** What says an update is waiting for one tab. */
@@ -124,6 +142,9 @@ export interface UpdateSigns {
   /** The tab can run an install step on its machine (through the session
    *  helper now, or its machine is one added here). */
   machineInstall: boolean
+  /** The newest release the app was tested with, for a harness that has a
+   *  tested range. */
+  maxTested?: string
 }
 
 /**
@@ -136,11 +157,14 @@ export interface UpdateSigns {
 export function waitingUpdate(s: UpdateSigns): WaitingUpdate | null {
   const newer = !!s.latest && safeUpdateVersion(s.latest) && !!s.installed && safeUpdateVersion(s.installed) && compareVersions(s.latest, s.installed) > 0
   const far = isFarKind(s.kind)
+  // Newer than the newest tested release: still applied (the supported
+  // range warns and allows it at launch), and warned on its chip.
+  const untested = newer && !!s.maxTested && safeUpdateVersion(s.maxTested) && compareVersions(s.latest!, s.maxTested) > 0 ? { untested: true as const } : {}
   if (newer) {
     const installs = far ? s.machineInstall : s.localInstall
-    if (installs) return { name: s.name, version: s.latest, installs: true }
+    if (installs) return { name: s.name, version: s.latest, installs: true, ...untested }
   }
-  if (s.onScreen) return { name: s.name, ...(newer ? { version: s.latest } : {}), installs: far && s.machineInstall }
+  if (s.onScreen) return { name: s.name, ...(newer ? { version: s.latest } : {}), installs: far && s.machineInstall, ...untested }
   return null
 }
 
@@ -169,7 +193,7 @@ export function restartFace(phase: RestartPhase, update: WaitingUpdate | null, t
 
 /** One chip of the warning. */
 export interface WarningChip {
-  kind: 'state' | 'update' | 'machine'
+  kind: 'state' | 'update' | 'untested' | 'machine'
   text: string
   /** The state chip's tint: working is the one to mind. */
   tone?: 'working'
@@ -180,6 +204,7 @@ export interface WarningChip {
 export function warningChips(working: boolean, background: number, update: WaitingUpdate | null, machine: string | null): WarningChip[] {
   const chips: WarningChip[] = [{ kind: 'state', text: stateChipWords(working, background), ...(working ? { tone: 'working' as const } : {}) }]
   if (update) chips.push({ kind: 'update', text: update.version ? `${update.name} ${update.version}` : update.name })
+  if (update?.untested) chips.push({ kind: 'untested', text: RESTART_WORDS.untested })
   if (machine) chips.push({ kind: 'machine', text: machine })
   return chips
 }

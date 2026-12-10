@@ -9,7 +9,9 @@ import { NO_UPDATE_READING, type ProgramUpdateReading } from '../../shared/progr
  * Ending (an SSH tab under tmux: its tmux session there is ended before the
  * restart, and the control reads Restarting meanwhile).
  * And, for every tab, what main has read of the harnesses' updates
- * (program-update:reading), loaded once and kept current by main's push.
+ * (program-update:reading), loaded once and kept current by main's push;
+ * and where an install step said it never installs (Unknown install,
+ * Installer only), so that update is no longer advertised there.
  */
 interface RestartFlowState {
   /** Each tab's open warning; `pick`: its Restart opens the conversation
@@ -26,11 +28,15 @@ interface RestartFlowState {
    *  restart. */
   ending: Record<string, true>
   reading: ProgramUpdateReading
+  /** Where (lib/restartControl.ts installKey) a harness's install step said
+   *  it never installs, for this run of the app. */
+  noInstall: Record<string, true>
   openWarning: (sessionId: string, how?: { pick?: boolean; asIs?: boolean }) => void
   closeWarning: (sessionId: string) => void
   setTold: (sessionId: string, stamp: string | null) => void
   setUpdating: (sessionId: string, on: boolean) => void
   setEnding: (sessionId: string, on: boolean) => void
+  setNoInstall: (key: string) => void
   receive: (reading: ProgramUpdateReading | null | undefined) => void
   /** Ask main once, and subscribe to its pushes (once per app run). */
   load: () => void
@@ -50,7 +56,11 @@ export function readingOf(r: unknown): ProgramUpdateReading {
   const latest: Record<string, string> = {}
   if (o.latest && typeof o.latest === 'object') for (const [k, v] of Object.entries(o.latest)) if (typeof v === 'string') latest[k] = v
   const list = (x: unknown): string[] => (Array.isArray(x) ? x.filter((v): v is string => typeof v === 'string') : [])
-  return { latest, localInstall: list(o.localInstall), localEndsFirst: list(o.localEndsFirst) }
+  const maxTested: Record<string, string> = {}
+  if (o.maxTested && typeof o.maxTested === 'object') for (const [k, v] of Object.entries(o.maxTested)) if (typeof v === 'string') maxTested[k] = v
+  const remoteNoInstall: Record<string, string[]> = {}
+  if (o.remoteNoInstall && typeof o.remoteNoInstall === 'object') for (const [k, v] of Object.entries(o.remoteNoInstall)) remoteNoInstall[k] = list(v)
+  return { latest, localInstall: list(o.localInstall), localEndsFirst: list(o.localEndsFirst), maxTested, remoteNoInstall }
 }
 
 let loaded = false
@@ -61,11 +71,13 @@ export const useRestartFlowStore = create<RestartFlowState>((set, get) => ({
   updating: {},
   ending: {},
   reading: NO_UPDATE_READING,
+  noInstall: {},
   openWarning: (sessionId, how) => set((s) => ({ warning: { ...s.warning, [sessionId]: { pick: how?.pick === true, ...(how?.asIs ? { asIs: true as const } : {}) } } })),
   closeWarning: (sessionId) => set((s) => ({ warning: without(s.warning, sessionId) })),
   setTold: (sessionId, stamp) => set((s) => ({ told: stamp === null ? without(s.told, sessionId) : { ...s.told, [sessionId]: stamp } })),
   setUpdating: (sessionId, on) => set((s) => ({ updating: on ? { ...s.updating, [sessionId]: true } : without(s.updating, sessionId) })),
   setEnding: (sessionId, on) => set((s) => ({ ending: on ? { ...s.ending, [sessionId]: true } : without(s.ending, sessionId) })),
+  setNoInstall: (key) => set((s) => (s.noInstall[key] ? s : { noInstall: { ...s.noInstall, [key]: true } })),
   receive: (reading) => set({ reading: readingOf(reading) }),
   load: () => {
     if (loaded) return

@@ -4265,7 +4265,12 @@ describe('the one Restart and the harness updates (2.1.3-beta.34)', () => {
   })
 
   it('a known issue names the update a machine cannot take yet, with its workaround', () => {
-    expect(body('known-issues')).toContain('Restart with a Codex update on a Windows machine through the session helper (preview): the update is not installed there')
-    expect(body('known-issues')).toContain('A Codex installed with OpenAI\'s own installer says Installer only')
+    // Review fix round 1: an update that can never install is not advertised,
+    // and the workaround reads the machine's new version first.
+    expect(body('known-issues')).toContain('Restart with a Codex update on another machine through the session helper (preview): Codex has no install step on a Windows machine, so no Codex update is advertised there')
+    expect(body('known-issues')).toContain('A Codex installed with OpenAI\'s own installer has no install step either')
+    expect(body('known-issues')).toContain('for a machine, press Check on the Machines page so the app reads the new version; then press Restart.')
+    expect(body('statusline')).toContain('its update is advertised only where its install step can run')
+    expect(body('statusline')).toContain('the warning says newer than tested beside it')
   })
 })

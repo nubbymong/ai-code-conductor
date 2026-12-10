@@ -5,8 +5,11 @@
  *
  * - The reading names, by provider, the newest release read (only for a
  *   harness that is on and set up; anything but a plain release is not
- *   kept), the harnesses with an install step here, and those whose session
- *   ends before it.
+ *   kept), the harnesses whose install step builds here for the install
+ *   discovery resolved (one it has no updater for is left out, so its
+ *   update is never advertised), those whose session ends before it, the
+ *   newest tested release, and the kinds of machine its step there always
+ *   refuses. It is pushed again when a discovery changes it.
  * - A run names the tab, its harness and, for an SSH tab on the usual path,
  *   its machine; anything else is refused, and one tab runs one step at a
  *   time. A tab on another machine runs the step there; any other runs the
@@ -23,10 +26,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const handlers = vi.hoisted(() => new Map<string, (...a: any[]) => any>())
 vi.mock('electron', () => ({ ipcMain: { handle: (ch: string, fn: any) => handlers.set(ch, fn) } }))
-const pkgs = vi.hoisted(() => ({ list: [] as any[] }))
+const pkgs = vi.hoisted(() => ({ list: [] as any[], remote: {} as Record<string, any> }))
 vi.mock('../../../src/main/providers/core', () => ({
   listProviderPackages: () => pkgs.list,
   tryGetProviderPackage: (id: string) => pkgs.list.find((p) => p.id === id) ?? null,
+  tryGetProvider: (id: string) => (pkgs.remote[id] ? { remoteLaunch: pkgs.remote[id] } : null),
 }))
 const remote = vi.hoisted(() => ({ through: false, run: vi.fn() }))
 vi.mock('../../../src/main/remote-helper', () => ({
@@ -40,7 +44,7 @@ const { IPC } = await import('../../../src/shared/ipc-channels')
 
 const argv = vi.fn((_p: string, installed: { executable?: string }, version: string) => (installed.executable ? [installed.executable.replace(/tool$/, 'npm'), 'install', '-g', `tool@${version}`] : { refused: 'Unknown install' }))
 const latest = vi.fn(async () => '1.4.0')
-const tool = { id: 'tool', displayName: 'Tool', setup: { update: { latestRelease: latest, argv, endsFirst: (p: string) => p === 'win32' } } }
+const tool = { id: 'tool', displayName: 'Tool', setup: { supportedVersions: { minimum: '1.0.0', maximumTested: '1.3.0' }, update: { latestRelease: latest, argv, endsFirst: (p: string) => p === 'win32' } } }
 const selfUpdating = { id: 'self', displayName: 'Self' }
 const service = {
   launchRefusal: vi.fn((_id: string) => null as unknown),
@@ -53,6 +57,8 @@ const make = (platform: NodeJS.Platform = 'linux') => new ProgramUpdates({ getWi
 
 beforeEach(() => {
   pkgs.list = [tool, selfUpdating]
+  pkgs.remote = { tool: { updateNotOn: ['windows'] } }
+  service.installedCli.mockImplementation(() => ({ executable: '/opt/n/bin/tool' }))
   remote.through = false
   remote.run = vi.fn(async () => ({ ok: true, machine: 'Pi' }))
   argv.mockClear(); latest.mockClear(); runLocal.mockClear(); service.checkAgain.mockClear()
@@ -62,11 +68,21 @@ beforeEach(() => {
 describe('the reading', () => {
   it('names the harnesses with a step here and those that end first, and the release read', async () => {
     const u = make('win32')
-    expect(u.reading()).toEqual({ latest: {}, localInstall: ['tool'], localEndsFirst: ['tool'] })
+    expect(u.reading()).toEqual({ latest: {}, localInstall: ['tool'], localEndsFirst: ['tool'], maxTested: { tool: '1.3.0' }, remoteNoInstall: { tool: ['windows'] } })
     expect(await u.readLatest()).toBe(true)
     expect(u.reading().latest).toEqual({ tool: '1.4.0' })
     expect(await u.readLatest()).toBe(false)
     expect(make('linux').reading().localEndsFirst).toEqual([])
+  })
+
+  it('leaves out a harness whose install step does not build for the install discovery resolved', async () => {
+    // An install it has no updater for (OpenAI's own installer, say): its
+    // update would fail on every press, so it is not advertised at all.
+    service.installedCli.mockImplementation(() => ({}) as any)
+    const u = make()
+    await u.readLatest()
+    expect(u.reading().localInstall).toEqual([])
+    expect(u.reading().latest).toEqual({ tool: '1.4.0' })
   })
 
   it('reads nothing for a harness that is off or not set up, and keeps no version that is not a plain release', async () => {
@@ -144,6 +160,27 @@ describe('a run', () => {
     release()
     await first
     expect(runLocal).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the reading is pushed again when it changes', () => {
+  it('a discovery that changes the install pushes it; one that changes nothing pushes nothing', () => {
+    const listeners: Array<() => void> = []
+    const svc = { ...service, subscribe: vi.fn((l: () => void) => { listeners.push(l); return () => {} }) }
+    const send = vi.fn()
+    const own: any = { mainFrame: {}, isDestroyed: () => false, send }
+    const win = { isDestroyed: () => false, webContents: own } as any
+    registerProgramUpdateHandlers(() => win, () => svc as any, 'linux')
+    const first = handlers.get(IPC.PROGRAM_UPDATE_READING)!({ sender: own, senderFrame: own.mainFrame })
+    expect(first.localInstall).toEqual(['tool'])
+    expect(svc.subscribe).toHaveBeenCalledTimes(1)
+    listeners.forEach((l) => l())
+    expect(send).not.toHaveBeenCalled()
+    service.installedCli.mockImplementation(() => ({}) as any)
+    listeners.forEach((l) => l())
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(send.mock.calls[0][0]).toBe(IPC.PROGRAM_UPDATE_CHANGED)
+    expect(send.mock.calls[0][1].localInstall).toEqual([])
   })
 })
 

@@ -5,9 +5,16 @@
  * - `program-update:reading`: the newest stable release main has read of
  *   each harness that has a reading (ProviderLocalUpdate.latestRelease: read
  *   from its publisher, anonymously, at start-up and every few hours, only
- *   while that harness is on and set up), the harnesses with an install step
- *   on this computer, and those whose session must end before it. It is
- *   pushed again (`program-update:changed`) when it changes.
+ *   while that harness is on and set up), the harnesses whose install step
+ *   runs on this computer for the install discovery resolved (its argv
+ *   builds: an install it has no updater for, OpenAI's own installer say,
+ *   is left out, so no update is advertised that could never install),
+ *   those whose session must end before it, each harness's newest tested
+ *   release (a newer one is warned on the update chip, as the supported
+ *   range warns at launch) and the kinds of machine its install step there
+ *   always refuses (ProviderRemoteLaunch.updateNotOn). It is pushed again
+ *   (`program-update:changed`) when it changes: a release read, or a
+ *   discovery that changed the install.
  * - `program-update:run`: a restart's install step, where the tab runs. A
  *   tab open through the session helper on another machine, or an SSH tab on
  *   the usual path naming an added machine, runs its CLI's own updater there
@@ -25,7 +32,7 @@ import { ipcMain, type BrowserWindow } from 'electron'
 import { IPC } from '../../shared/ipc-channels'
 import { REMOTE_DID_RE } from '../../shared/remote-machines'
 import { safeUpdateVersion, UPDATE_FAILURE_WORDS, type ProgramUpdateReading, type ProgramUpdateResult } from '../../shared/program-update'
-import { listProviderPackages, tryGetProviderPackage, type AccountsService } from '../providers/core'
+import { listProviderPackages, tryGetProvider, tryGetProviderPackage, type AccountsService, type ProviderLocalUpdate } from '../providers/core'
 import type { ProviderId } from '../../shared/types'
 import { appWindowSender } from './trusted-sender'
 import { runLocalUpdate } from '../program-update'
@@ -36,6 +43,9 @@ const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,128}$/
 /** The first read, a little after start-up, and how often it is read again. */
 export const LATEST_FIRST_MS = 30_000
 export const LATEST_EVERY_MS = 4 * 60 * 60 * 1000
+/** The release an install's argv is built with to see whether it builds at
+ *  all, before any release is read. Never run. */
+const PROBE_VERSION = '0.0.0'
 
 export interface ProgramUpdateDeps {
   getWindow: () => BrowserWindow | null
@@ -57,13 +67,30 @@ export class ProgramUpdates {
   reading(): ProgramUpdateReading {
     const localInstall: string[] = []
     const localEndsFirst: string[] = []
+    const maxTested: Record<string, string> = {}
+    const remoteNoInstall: Record<string, string[]> = {}
+    const platform = this.d.platform === 'win32' ? 'win32' : this.d.platform === 'darwin' ? 'darwin' : 'linux'
+    const svc = this.d.getService()
     for (const p of listProviderPackages()) {
+      const tested = p.setup?.supportedVersions?.maximumTested
+      if (safeUpdateVersion(tested)) maxTested[p.id] = tested
+      const notOn = tryGetProvider(p.id)?.remoteLaunch?.updateNotOn
+      if (notOn && notOn.length > 0) remoteNoInstall[p.id] = [...notOn]
       const u = p.setup?.update
       if (!u) continue
-      localInstall.push(p.id)
-      if (u.endsFirst(this.d.platform === 'win32' ? 'win32' : this.d.platform === 'darwin' ? 'darwin' : 'linux')) localEndsFirst.push(p.id)
+      if (this.installsHere(p.id, u, platform, svc)) localInstall.push(p.id)
+      if (u.endsFirst(platform)) localEndsFirst.push(p.id)
     }
-    return { latest: Object.fromEntries(this.latest), localInstall, localEndsFirst }
+    return { latest: Object.fromEntries(this.latest), localInstall, localEndsFirst, maxTested, remoteNoInstall }
+  }
+
+  /** Whether the harness's install step can run here for the install its
+   *  discovery resolved: its argv builds (an install it has no updater for
+   *  is refused before anything runs, so its update is never advertised). */
+  private installsHere(providerId: ProviderId, u: ProviderLocalUpdate, platform: 'win32' | 'darwin' | 'linux', svc: AccountsService | null): boolean {
+    if (!svc) return false
+    const v = this.latest.get(providerId) ?? PROBE_VERSION
+    try { return Array.isArray(u.argv(platform, svc.installedCli(providerId), v)) } catch { return false }
   }
 
   /** Read each harness's newest release again; true when one changed. Only a
@@ -138,16 +165,37 @@ export class ProgramUpdates {
 export function registerProgramUpdateHandlers(getWindow: () => BrowserWindow | null, getService: () => AccountsService | null, platform: NodeJS.Platform = process.platform): ProgramUpdates {
   const trusted = appWindowSender(getWindow)
   const updates = new ProgramUpdates({ getWindow, getService, platform })
+  // Pushed when what it says changed: a release read, or (watched once the
+  // accounts service is up) a discovery that changed the install.
+  let sent = ''
   const push = () => {
+    const r = updates.reading()
+    const said = JSON.stringify(r)
+    if (said === sent) return
+    sent = said
     const win = getWindow()
-    if (win && !win.isDestroyed()) win.webContents.send(IPC.PROGRAM_UPDATE_CHANGED, updates.reading())
+    if (win && !win.isDestroyed()) win.webContents.send(IPC.PROGRAM_UPDATE_CHANGED, r)
   }
-  const readNow = () => { void updates.readLatest().then((changed) => { if (changed) push() }, () => { /* read again later */ }) }
+  let watching = false
+  const watch = () => {
+    if (watching) return
+    const svc = getService()
+    if (!svc) return
+    watching = true
+    svc.subscribe(() => push())
+  }
+  const readNow = () => { watch(); void updates.readLatest().then((changed) => { if (changed) push() }, () => { /* read again later */ }) }
   const first = setTimeout(readNow, LATEST_FIRST_MS)
   const every = setInterval(readNow, LATEST_EVERY_MS)
   ;(first as unknown as { unref?: () => void }).unref?.()
   ;(every as unknown as { unref?: () => void }).unref?.()
-  ipcMain.handle(IPC.PROGRAM_UPDATE_READING, (event): ProgramUpdateReading | null => (trusted(event) ? updates.reading() : null))
+  ipcMain.handle(IPC.PROGRAM_UPDATE_READING, (event): ProgramUpdateReading | null => {
+    if (!trusted(event)) return null
+    watch()
+    const r = updates.reading()
+    sent = JSON.stringify(r)
+    return r
+  })
   ipcMain.handle(IPC.PROGRAM_UPDATE_RUN, async (event, input: unknown): Promise<ProgramUpdateResult> => {
     if (!trusted(event)) { logWarn('[program-update] install step refused: not the app window'); return { ok: false, reason: UPDATE_FAILURE_WORDS.refused, line: UPDATE_FAILURE_WORDS.refused } }
     return updates.run(input)

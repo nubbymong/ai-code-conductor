@@ -45,17 +45,24 @@ export type ProgramUpdateResult =
 
 /** What main knows of the harnesses' updates, for the status line's Restart:
  *  the newest release it has read for each harness that has a reading
- *  (by provider id), the harnesses with an install step on this computer,
- *  and those whose session must end before that step (a program file that
- *  is locked while it runs). */
+ *  (by provider id), the harnesses whose install step runs on this computer
+ *  for the install its discovery resolved (an install it has no updater
+ *  for is not listed, so no update is advertised for it), those whose
+ *  session must end before that step (a program file that is locked while
+ *  it runs), each harness's newest tested release (a newer one is still
+ *  installed, and warned, as the app's supported range does at launch), and
+ *  the kinds of machine whose install step always refuses (`posix`,
+ *  `windows`). */
 export interface ProgramUpdateReading {
   latest: Record<string, string>
   localInstall: string[]
   localEndsFirst: string[]
+  maxTested: Record<string, string>
+  remoteNoInstall: Record<string, string[]>
 }
 
 /** The reading before main has answered. */
-export const NO_UPDATE_READING: ProgramUpdateReading = Object.freeze({ latest: {}, localInstall: [], localEndsFirst: [] }) as ProgramUpdateReading
+export const NO_UPDATE_READING: ProgramUpdateReading = Object.freeze({ latest: {}, localInstall: [], localEndsFirst: [], maxTested: {}, remoteNoInstall: {} }) as ProgramUpdateReading
 
 /** The short states a failure is said in. */
 export const UPDATE_FAILURE_WORDS = {
@@ -73,6 +80,11 @@ export const UPDATE_FAILURE_WORDS = {
   notVersion: 'No release read',
   refused: 'Not allowed',
 } as const
+
+/** The failures a Retry never changes: the install is one the app has no
+ *  updater for. Once one is said, the update is no longer advertised for
+ *  that harness there, for this run of the app. */
+export const NEVER_INSTALLS: readonly string[] = Object.freeze([UPDATE_FAILURE_WORDS.unknownInstall, UPDATE_FAILURE_WORDS.installerOnly])
 
 const CONTROL_RE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g
 

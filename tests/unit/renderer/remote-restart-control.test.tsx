@@ -89,7 +89,7 @@ beforeEach(() => {
   killSessionPty.mockReset()
   // A Restart pressed in an earlier test leaves its tab's link restarting (nothing here draws the terminal that ends it).
   useTabLinkStore.setState({ links: {} })
-  useRestartFlowStore.setState({ warning: {}, told: {}, updating: {}, reading: { latest: {}, localInstall: ['codex'], localEndsFirst: [] } })
+  useRestartFlowStore.setState({ warning: {}, told: {}, updating: {}, ending: {}, noInstall: {}, reading: { latest: {}, localInstall: ['codex'], localEndsFirst: [], maxTested: {}, remoteNoInstall: {} } })
   useHostAccountsStore.setState({ machines: [MACHINE as any], loaded: true })
   useProviderAccountsStore.setState({ snapshot: { providers: [{ providerId: 'codex', version: '0.170.0' }, { providerId: 'claude', version: '2.1.300' }] } as any })
   usePasteHintStore.setState({ notices: {}, held: {}, hints: {}, queued: {} })
@@ -190,7 +190,7 @@ describe('the one Restart of a tab on another machine (planning #498, 2.1.3-beta
   })
 
   it('a newer Codex release than the machine\'s: "Codex update", its version on the chip, installed there first', async () => {
-    useRestartFlowStore.setState({ reading: { latest: { codex: '0.172.0' }, localInstall: ['codex'], localEndsFirst: [] } })
+    useRestartFlowStore.setState({ reading: { latest: { codex: '0.172.0' }, localInstall: ['codex'], localEndsFirst: [], maxTested: {}, remoteNoInstall: {} } })
     renderWith(makeSession({ provider: 'codex' }))
     expect(control().textContent).toBe(`Codex update${DOT}Restart`)
     act(() => { control().click() })
@@ -204,7 +204,7 @@ describe('the one Restart of a tab on another machine (planning #498, 2.1.3-beta
   })
 
   it('after the update on its machine the control reads Restart again: the machine is read again before the restart', async () => {
-    useRestartFlowStore.setState({ reading: { latest: { codex: '0.172.0' }, localInstall: ['codex'], localEndsFirst: [] } })
+    useRestartFlowStore.setState({ reading: { latest: { codex: '0.172.0' }, localInstall: ['codex'], localEndsFirst: [], maxTested: {}, remoteNoInstall: {} } })
     // Main checks the machine once the step passed; the page reads that record again.
     const state = vi.fn(async () => ({ available: true, switchOn: true, machines: [{ ...MACHINE, codexVersion: '0.172.0' }] }))
     // The page's own reads, as the app has them (a read that awaits nothing
@@ -222,8 +222,33 @@ describe('the one Restart of a tab on another machine (planning #498, 2.1.3-beta
     expect(control().textContent).toBe('Restart')
   })
 
+  it('no update is advertised where its install step can never run: a kind of machine it refuses, or one where it said so', async () => {
+    useRestartFlowStore.setState({ reading: { latest: { codex: '0.172.0' }, localInstall: ['codex'], localEndsFirst: [], maxTested: {}, remoteNoInstall: { codex: ['windows'] } } })
+    useHostAccountsStore.setState({ machines: [{ ...MACHINE, kind: 'windows' } as any] })
+    renderWith(makeSession({ provider: 'codex' }))
+    expect(control().textContent).toBe('Restart')
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    // A POSIX machine: advertised, until its step says it never installs there.
+    useHostAccountsStore.setState({ machines: [{ ...MACHINE, kind: 'linux' } as any] })
+    install.mockResolvedValueOnce({ ok: false, reason: 'Installer only', line: 'Installer only', machine: 'Pi' })
+    renderWith(makeSession({ provider: 'codex' }))
+    expect(control().textContent).toBe(`Codex update${DOT}Restart`)
+    await restartFromWarning()
+    expect(notice()?.text).toBe('Update failed')
+    expect(control().textContent).toBe('Restart')
+  })
+
+  it('a release newer than the newest tested one: the warning says so beside the update', () => {
+    useRestartFlowStore.setState({ reading: { latest: { codex: '0.172.0' }, localInstall: ['codex'], localEndsFirst: [], maxTested: { codex: '0.171.0' }, remoteNoInstall: {} } })
+    renderWith(makeSession({ provider: 'codex' }))
+    act(() => { control().click() })
+    expect(chip('update')).toBe('Codex 0.172.0')
+    expect(chip('untested')).toBe('newer than tested')
+  })
+
   it('a Codex tab on this computer: a newer release is advertised and installed here (no machine)', async () => {
-    useRestartFlowStore.setState({ reading: { latest: { codex: '0.172.0' }, localInstall: ['codex'], localEndsFirst: [] } })
+    useRestartFlowStore.setState({ reading: { latest: { codex: '0.172.0' }, localInstall: ['codex'], localEndsFirst: [], maxTested: {}, remoteNoInstall: {} } })
     renderWith(makeSession({ provider: 'codex', sessionType: 'local', sshConfig: undefined, remoteVia: undefined, remoteDid: undefined }), false)
     expect(control().textContent).toBe(`Codex update${DOT}Restart`)
     act(() => { control().click() })
@@ -236,18 +261,18 @@ describe('the one Restart of a tab on another machine (planning #498, 2.1.3-beta
   })
 
   it('Codex at the newest release, or with no release read: no update is said', () => {
-    useRestartFlowStore.setState({ reading: { latest: { codex: '0.170.0' }, localInstall: ['codex'], localEndsFirst: [] } })
+    useRestartFlowStore.setState({ reading: { latest: { codex: '0.170.0' }, localInstall: ['codex'], localEndsFirst: [], maxTested: {}, remoteNoInstall: {} } })
     renderWith(makeSession({ provider: 'codex' }))
     expect(control().textContent).toBe('Restart')
     act(() => { root.unmount() })
     root = createRoot(container)
-    useRestartFlowStore.setState({ reading: { latest: {}, localInstall: ['codex'], localEndsFirst: [] } })
+    useRestartFlowStore.setState({ reading: { latest: {}, localInstall: ['codex'], localEndsFirst: [], maxTested: {}, remoteNoInstall: {} } })
     renderWith(makeSession({ provider: 'codex' }))
     expect(control().textContent).toBe('Restart')
   })
 
   it('a failed install ends nothing: Update failed, the machine\'s reason, Retry and Restart without update', async () => {
-    useRestartFlowStore.setState({ reading: { latest: { codex: '0.172.0' }, localInstall: ['codex'], localEndsFirst: [] } })
+    useRestartFlowStore.setState({ reading: { latest: { codex: '0.172.0' }, localInstall: ['codex'], localEndsFirst: [], maxTested: {}, remoteNoInstall: {} } })
     install.mockResolvedValueOnce({ ok: false, reason: 'Permission denied', line: 'npm error code EACCES', machine: 'Pi' })
     renderWith(makeSession({ provider: 'codex' }))
     await restartFromWarning()
@@ -296,7 +321,7 @@ describe('the one Restart of a tab on another machine (planning #498, 2.1.3-beta
   })
 
   it('"Restart without update" restarts with no install step', async () => {
-    useRestartFlowStore.setState({ reading: { latest: { codex: '0.172.0' }, localInstall: ['codex'], localEndsFirst: [] } })
+    useRestartFlowStore.setState({ reading: { latest: { codex: '0.172.0' }, localInstall: ['codex'], localEndsFirst: [], maxTested: {}, remoteNoInstall: {} } })
     install.mockResolvedValueOnce({ ok: false, reason: 'Not reachable', line: 'Not reachable', machine: 'Pi' })
     renderWith(makeSession({ provider: 'codex' }))
     await restartFromWarning()
@@ -308,7 +333,7 @@ describe('the one Restart of a tab on another machine (planning #498, 2.1.3-beta
   })
 
   it('"Restart without update" while the session works opens the warning with no update on it; its Restart installs nothing', async () => {
-    useRestartFlowStore.setState({ reading: { latest: { codex: '0.172.0' }, localInstall: ['codex'], localEndsFirst: [] } })
+    useRestartFlowStore.setState({ reading: { latest: { codex: '0.172.0' }, localInstall: ['codex'], localEndsFirst: [], maxTested: {}, remoteNoInstall: {} } })
     install.mockResolvedValueOnce({ ok: false, reason: 'Not reachable', line: 'Not reachable', machine: 'Pi' })
     const s = makeSession({ provider: 'codex' })
     renderWith(s)

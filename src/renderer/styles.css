@@ -2585,6 +2585,7 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .restart-chip { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 8px; border-radius: 9px; font-size: 11px; line-height: 18px; color: var(--text-secondary); background: color-mix(in srgb, var(--text-primary) 7%, transparent); }
 .restart-chip[data-tone="working"] { color: var(--status-success); background: color-mix(in srgb, var(--status-success) 14%, transparent); }
 .restart-chip[data-kind="update"] { color: var(--brand); background: color-mix(in srgb, var(--brand) 12%, transparent); }
+.restart-chip[data-kind="untested"] { color: var(--status-warning); background: color-mix(in srgb, var(--status-warning) 14%, transparent); }
 .restart-chip .restart-mark { width: 10px; height: 10px; }
 .restart-dlg-btns { display: flex; align-items: center; gap: 6px; }
 .restart-btn { height: var(--ctl-h); padding: 0 12px; border-radius: 7px; font-size: 12px; border: 1px solid var(--border-subtle); background: var(--surface-raised); color: var(--text-primary); transition: background var(--m) var(--m-ease); }

@@ -64,6 +64,14 @@ describe('an update that waits', () => {
     expect(waitingUpdate({ ...base, kind: 'ssh', machineInstall: false, installed: '1.3.0', latest: '1.4.0' })).toBeNull()
   })
 
+  it('a release newer than the newest tested one is still applied, and warned', () => {
+    expect(waitingUpdate({ ...base, installed: '1.3.0', latest: '1.5.0', maxTested: '1.4.0' })).toEqual({ name: 'Tool', version: '1.5.0', installs: true, untested: true })
+    expect(waitingUpdate({ ...base, installed: '1.3.0', latest: '1.4.0', maxTested: '1.4.0' })).toEqual({ name: 'Tool', version: '1.4.0', installs: true })
+    expect(warningChips(false, 0, { name: 'Tool', version: '1.5.0', installs: true, untested: true }, null)).toEqual([
+      { kind: 'state', text: 'idle' }, { kind: 'update', text: 'Tool 1.5.0' }, { kind: 'untested', text: 'newer than tested' },
+    ])
+  })
+
   it('the harness\'s own notice: here a restart alone applies it; elsewhere it installs there too, where it can', () => {
     expect(waitingUpdate({ ...base, onScreen: true })).toEqual({ name: 'Tool', installs: false })
     expect(waitingUpdate({ ...base, kind: 'remote', onScreen: true, machineInstall: true })).toEqual({ name: 'Tool', installs: true })
@@ -128,6 +136,7 @@ function harness(over: Partial<RestartRunDeps> = {}) {
     notify: vi.fn((_id, n) => { notices.push(n) }),
     setUpdating: vi.fn((_id, on) => { order.push(on ? 'updating' : 'updated') }),
     setEnding: vi.fn((_id, on) => { order.push(on ? 'ending' : 'ended') }),
+    neverInstalls: vi.fn(),
     setTold: vi.fn(),
     openWarning: vi.fn(),
     ...over,
@@ -310,6 +319,17 @@ describe('with an update that installs', () => {
     await runRestart(input({ update: UPDATE, endsFirst: true }), failed.d)
     expect(failed.order).toEqual(['updating', 'end-first', 'install', 'updated', 'restart', 'restarting'])
     expect(failed.notices.some((n) => n.text === 'Update failed')).toBe(true)
+  })
+
+  it('an install the app has no updater for is remembered where it ran; any other failure is not', async () => {
+    for (const reason of ['Unknown install', 'Installer only']) {
+      const h = harness({ install: vi.fn(async () => ({ ok: false as const, reason, line: reason })) })
+      await runRestart(input({ kind: 'remote', update: UPDATE, machine: 'Pi', installKey: 'm1|tool' }), h.d)
+      expect(h.d.neverInstalls, reason).toHaveBeenCalledWith('m1|tool')
+    }
+    const h = harness({ install: vi.fn(async () => ({ ok: false as const, reason: 'Permission denied', line: 'EACCES' })) })
+    await runRestart(input({ kind: 'remote', update: UPDATE, machine: 'Pi', installKey: 'm1|tool' }), h.d)
+    expect(h.d.neverInstalls).not.toHaveBeenCalled()
   })
 
   it('an install that throws is a failure with No answer', async () => {

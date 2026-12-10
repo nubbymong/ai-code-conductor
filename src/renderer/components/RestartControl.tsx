@@ -40,7 +40,9 @@ import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 import {
   RESTART_WORDS,
   hasReconnect,
+  installKey,
   isFarKind,
+  machineFlavour,
   restartFace,
   restartTabKind,
   waitingUpdate,
@@ -115,6 +117,7 @@ export function RestartControl({ session, viaHelper, pillClass }: {
   const told = useRestartFlowStore((s) => s.told[sessionId] === stamp)
   const warning = useRestartFlowStore((s) => s.warning[sessionId])
   const reading = useRestartFlowStore((s) => s.reading)
+  const noInstall = useRestartFlowStore((s) => s.noInstall)
   const localVersion = useProviderAccountsStore((s) => s.snapshot?.providers.find((p) => p.providerId === provider)?.version)
   const machines = useHostAccountsStore((s) => s.machines)
   useEffect(() => { useRestartFlowStore.getState().load() }, [])
@@ -130,6 +133,15 @@ export function RestartControl({ session, viaHelper, pillClass }: {
   const m = far ? sessionMachine(session, machines) : undefined
   const machine = far ? (m ? machineLabel(m) : session.sshConfig?.host ?? null) : null
   const did = !viaHelper && far && m ? m.did : undefined
+  // Where an install step for this tab runs, for what it learned there.
+  const where = installKey(far ? m?.did ?? session.sshConfig?.host ?? 'far' : 'here', provider)
+  // An update is advertised only where its install step can run: here, for
+  // the install main's discovery resolved (reading.localInstall); there, on
+  // a kind of machine the harness's step does not refuse outright; and
+  // nowhere it already said it never installs (Unknown install, Installer
+  // only), for this run of the app.
+  const flavour = machineFlavour(m)
+  const notOnThisMachine = !!flavour && (reading.remoteNoInstall[provider] ?? []).includes(flavour)
   const update: WaitingUpdate | null = harness
     ? waitingUpdate({
       name: remoteProgramName(provider),
@@ -137,8 +149,9 @@ export function RestartControl({ session, viaHelper, pillClass }: {
       onScreen: signs.onScreen,
       installed: far ? (m ? machineCliVersion(m, provider) : undefined) : localVersion,
       latest: reading.latest[provider],
-      localInstall: reading.localInstall.includes(provider),
-      machineInstall: kind === 'remote' || (!!m && m.checked),
+      localInstall: reading.localInstall.includes(provider) && !noInstall[where],
+      machineInstall: (kind === 'remote' || (!!m && m.checked)) && !notOnThisMachine && !noInstall[where],
+      maxTested: reading.maxTested[provider],
     })
     : null
   const phase = updating ? 'updating' : restarting || ending ? 'restarting' : 'idle'
@@ -170,6 +183,7 @@ export function RestartControl({ session, viaHelper, pillClass }: {
       machine,
       ...(did ? { did } : {}),
       endsFirst: reading.localEndsFirst.includes(provider),
+      installKey: where,
       pick,
       // Not idle, for a Retry: working, or background tasks on its screen
       // now (read afresh, as the warning's chip is).

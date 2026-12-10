@@ -46,7 +46,7 @@ import { readSshEndRemoteResult } from '../../shared/ssh-end-result'
 import { restartProgramOnMachine } from './remoteProgramRestart'
 import { tabRunStamp } from '../components/TabToast'
 import { RESTART_WORDS, isFarKind, tellWords, updatingWords, type RestartTabKind, type WaitingUpdate } from './restartControl'
-import { UPDATE_FAILURE_WORDS, type ProgramUpdateRequest, type ProgramUpdateResult } from '../../shared/program-update'
+import { NEVER_INSTALLS, UPDATE_FAILURE_WORDS, type ProgramUpdateRequest, type ProgramUpdateResult } from '../../shared/program-update'
 import type { RemoteActionResult } from '../../shared/remote-machines'
 import type { PromptButtonResult } from '../../shared/types'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
@@ -76,6 +76,9 @@ export interface RestartRunInput {
   pick?: boolean
   /** Whether the session is busy now (Retry opens the warning then). */
   busy?: () => boolean
+  /** Where its install step runs (restartControl.ts installKey): a step
+   *  that says it never installs there is remembered by it. */
+  installKey?: string
 }
 
 export interface RestartRunDeps {
@@ -100,6 +103,9 @@ export interface RestartRunDeps {
   setUpdating: (sessionId: string, on: boolean) => void
   /** The tmux end before a restart runs (the control reads Restarting). */
   setEnding: (sessionId: string, on: boolean) => void
+  /** An install step said it never installs there (NEVER_INSTALLS): its
+   *  update is no longer advertised there. */
+  neverInstalls: (key: string) => void
   setTold: (sessionId: string, stamp: string | null) => void
   /** `asIs`: the warning's Restart applies no update. */
   openWarning: (sessionId: string, how?: { asIs?: boolean }) => void
@@ -156,6 +162,7 @@ export const defaultRestartDeps: RestartRunDeps = {
   notify: (sessionId, notice) => usePasteHintStore.getState().notify(sessionId, notice),
   setUpdating: (sessionId, on) => useRestartFlowStore.getState().setUpdating(sessionId, on),
   setEnding: (sessionId, on) => useRestartFlowStore.getState().setEnding(sessionId, on),
+  neverInstalls: (key) => useRestartFlowStore.getState().setNoInstall(key),
   setTold: (sessionId, stamp) => useRestartFlowStore.getState().setTold(sessionId, stamp),
   openWarning: (sessionId, how) => useRestartFlowStore.getState().openWarning(sessionId, how),
 }
@@ -224,6 +231,9 @@ export async function runRestart(input: RestartRunInput, d: RestartRunDeps = def
     d.setUpdating(id, false)
     if (!r.ok) {
       const machine = input.machine ?? r.machine ?? null
+      // An install the app has no updater for: no Retry changes that, so the
+      // update is no longer advertised there (the control reads Restart).
+      if (input.installKey && NEVER_INSTALLS.includes(r.reason)) d.neverInstalls(input.installKey)
       const retry = () => {
         if (input.busy?.()) { d.openWarning(id); return }
         void runRestart(input, d)
