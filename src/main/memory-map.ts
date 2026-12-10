@@ -16,7 +16,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import workerSource from './memory-map-worker.cjs?raw'
-import type { LocalMemoryAnswer, MemoryFileSize, MemoryMachineRead, MemoryProject } from '../shared/memory-map'
+import { MEMORY_WORKTREES_MAX, type LocalMemoryAnswer, type MemoryFileSize, type MemoryMachineRead, type MemoryProject } from '../shared/memory-map'
 
 /** The worker's text, run as an eval worker. */
 export const MEMORY_MAP_WORKER_SOURCE: string = workerSource
@@ -93,6 +93,9 @@ export function readWorkerAnswer(m: unknown, at: number): MemoryMachineRead | nu
           return isText(o.name, 1024) && !/[\\/]/.test(o.name) && isCount(o.bytes) && typeof o.inIndex === 'boolean' ? [{ name: o.name, bytes: o.bytes, inIndex: o.inIndex }] : []
         })
       : undefined
+    const worktrees = p.git === true && Array.isArray(p.worktrees)
+      ? (p.worktrees as unknown[]).filter((w): w is string => isText(w)).slice(0, MEMORY_WORKTREES_MAX)
+      : []
     const subFolders = Array.isArray(p.subFolders)
       ? (p.subFolders as unknown[]).flatMap((n) => {
           const o = (n ?? {}) as Record<string, unknown>
@@ -103,6 +106,8 @@ export function readWorkerAnswer(m: unknown, at: number): MemoryMachineRead | nu
       key: p.key, path: p.path, name: p.name, gone: p.gone, memoryDir: p.memoryDir,
       ...(claude ? { claude } : {}),
       ...(agentsSize && (load === 'imported' || load === 'only' || load === 'off') ? { agents: { ...agentsSize, load } } : {}),
+      ...(p.git === true ? { git: true } : {}),
+      ...(worktrees.length > 0 ? { worktrees } : {}),
       ...(index ? { index } : {}),
       notes: p.notes, inIndex: Math.min(p.inIndex, p.notes), noteBytes: p.noteBytes,
       ...(noteList ? { noteList } : {}),

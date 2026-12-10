@@ -34,7 +34,7 @@ describe('the memory line', () => {
     expect(r).toMatchObject({ sep: '/', globalPath: '~/.claude/CLAUDE.md', global: { lines: 28, bytes: 1946 }, truncated: false, at: 9 })
     expect(r.projects[0]).toEqual({
       key: '-home-dev-code-infra', path: '~/code/infra', name: 'infra', gone: false, memoryDir: '~/.claude/projects/-home-dev-code-infra/memory',
-      claude: { lines: 64, bytes: 3174 }, agents: { lines: 9, bytes: 300, load: 'off' }, index: { lines: 188, bytes: 9626 },
+      claude: { lines: 64, bytes: 3174, path: '~/code/infra/CLAUDE.md' }, agents: { lines: 9, bytes: 300, load: 'off' }, index: { lines: 188, bytes: 9626 },
       notes: 61, inIndex: 55, noteBytes: 214300,
     })
     expect(r.projects[0]).not.toHaveProperty('noteList')
@@ -48,6 +48,16 @@ describe('the memory line', () => {
     expect(r.globalPath).toBe('~\\.claude\\CLAUDE.md')
     expect(r.projects[0].memoryDir).toBe('~\\.claude\\projects\\C--Users-dev-app\\memory')
     expect(r.projects[0].name).toBe('app')
+  })
+
+  it('a git repository and its other worktrees; a CLAUDE.md the helper found in the project\'s .claude folder is named there', () => {
+    const r = readMemoryLine(withProject({ git: true, worktrees: ['~/trees/infra-fix', '/srv/infra-2'], claude: { lines: 2, bytes: 9, in_dot_claude: true } }), 1)!
+    expect(r.projects[0]).toMatchObject({ git: true, worktrees: ['~/trees/infra-fix', '/srv/infra-2'], claude: { lines: 2, bytes: 9, path: '~/code/infra/.claude/CLAUDE.md' } })
+    // Not a repository: no git, and worktrees are not kept.
+    expect(readMemoryLine(text(LINE), 1)!.projects[0]).not.toHaveProperty('git')
+    expect(readMemoryLine(text(LINE), 1)!.projects[0]).not.toHaveProperty('worktrees')
+    const win = readMemoryLine(text({ ...LINE, sep: '\\', projects: [{ ...LINE.projects[0], key: 'C--Users-dev-app', path: '~\\app', claude: { lines: 1, bytes: 1, in_dot_claude: true } }] }), 1)!
+    expect(win.projects[0].claude?.path).toBe('~\\app\\.claude\\CLAUDE.md')
   })
 
   it('no global rules and no projects reads as such', () => {
@@ -75,6 +85,14 @@ describe('the memory line', () => {
       withProject({ path: '' }),
       withProject({ gone: 'yes' }),
       withProject({ claude: { lines: 1, bytes: 1, text: 'x' } }),
+      withProject({ claude: { lines: 1, bytes: 1, in_dot_claude: false } }),
+      withProject({ claude: { lines: 1, bytes: 1, path: '/etc/x' } }),
+      withProject({ git: false }),
+      withProject({ git: 'yes' }),
+      withProject({ git: true, worktrees: '~/x' }),
+      withProject({ git: true, worktrees: [''] }),
+      withProject({ git: true, worktrees: ['~/a\u0007b'] }),
+      withProject({ git: true, worktrees: Array.from({ length: 33 }, (_, i) => `~/t${i}`) }),
       withProject({ agents: { lines: 1, bytes: 1, load: 'maybe' } }),
       withProject({ index: null }),
       text({ ...LINE, sep: ':' }),
@@ -90,7 +108,7 @@ describe('the memory line', () => {
 
   it('names exactly the helper\'s fields, in its order', () => {
     expect([...MEMORY_LINE_FIELDS]).toEqual(['v', 'sep', 'global', 'projects', 'truncated'])
-    expect([...MEMORY_PROJECT_FIELDS]).toEqual(['key', 'path', 'gone', 'claude', 'agents', 'index', 'notes', 'in_index', 'note_bytes'])
+    expect([...MEMORY_PROJECT_FIELDS]).toEqual(['key', 'path', 'gone', 'claude', 'agents', 'git', 'worktrees', 'index', 'notes', 'in_index', 'note_bytes'])
     expect(projectName('~')).toBe('~')
   })
 })

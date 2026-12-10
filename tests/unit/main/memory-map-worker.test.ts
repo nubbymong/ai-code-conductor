@@ -105,7 +105,17 @@ beforeAll(async () => {
   // A projects folder with no memory folder, and a memory "folder" that is a file.
   fs.mkdirSync(path.join(claudeDir, 'projects', 'no-memory-here'), { recursive: true })
   put(path.join(claudeDir, 'projects', 'a-file-instead', 'memory'), 'not a folder')
-  for (const p of ['app_dev', 'near', 'over', 'off', 'only', 'moved-away']) expect(keyOf(work(p)).length).toBeLessThan(200)
+  // A git repository with another worktree outside its folder (git writes
+  // the gitdir path with `/`, on Windows too), its CLAUDE.md in .claude; a
+  // worktree's own folder, whose .git is a file.
+  const repo = work('repo')
+  put(path.join(repo, '.claude', 'CLAUDE.md'), 'inner\n')
+  put(path.join(repo, '.git', 'worktrees', 'feature', 'gitdir'), `${path.join(root, 'trees', 'feature', '.git').replace(/\\/g, '/')}\n`)
+  put(path.join(repo, '.git', 'worktrees', 'odd', 'gitdir'), 'not a path\n')
+  fs.mkdirSync(memoryOf(repo), { recursive: true })
+  put(path.join(work('tree'), '.git'), 'gitdir: elsewhere\n')
+  fs.mkdirSync(memoryOf(work('tree')), { recursive: true })
+  for (const p of ['app_dev', 'near', 'over', 'off', 'only', 'moved-away', 'repo', 'tree']) expect(keyOf(work(p)).length).toBeLessThan(200)
   const a = await runWorker({ claudeDir, win: WIN }, root)
   expect(a.ok).toBe(true)
   read = a.read
@@ -147,6 +157,16 @@ describe('the worker reads this computer from fixture folders', () => {
     expect(project('off').claude).toBeDefined()
     expect(project('only').agents?.load).toBe('only')
     expect(project('only').claude).toBeUndefined()
+  })
+
+  it('a git repository: its other worktrees\' folders and a CLAUDE.md in .claude; a worktree\'s own folder (its .git a file) is none', () => {
+    const repo = project('repo')
+    expect(repo.git).toBe(true)
+    expect(repo.worktrees!.map(fold)).toEqual([fold(path.join(root, 'trees', 'feature'))])
+    expect(fold(repo.claude!.path!)).toBe(fold(path.join(work('repo'), '.claude', 'CLAUDE.md')))
+    expect(project('tree').git).toBeUndefined()
+    expect(project('tree').worktrees).toBeUndefined()
+    expect(project('app_dev').git).toBeUndefined()
   })
 
   it('notes: the *.md files at the top, MEMORY.md aside; In index only by a whole name; a folder inside counted', () => {

@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest'
 import { MEMORY_PATH_MAX } from '../../../src/shared/account-memories'
 import type { MemoryMachineRead, MemoryProject } from '../../../src/shared/memory-map'
 import {
-  HERE, MEMORY_WORDS, clockText, countText, fileRows, fillOf, mayDelete, plural, projectOfSession, projectOrder, searchMachine,
+  HERE, MEMORY_WORDS, clockText, countText, fileRows, fillOf, homeKeyOf, mayDelete, plural, projectOfSession, projectOrder, searchMachine,
   sessionsByProject, shareText, sizeText, usedBy, type TreeMachine, type TreeSession,
 } from '../../../src/renderer/components/memory/memory-tree'
 
@@ -14,14 +14,14 @@ const project = (over: Partial<MemoryProject> & Pick<MemoryProject, 'key' | 'pat
   gone: false, memoryDir: `C:\\Users\\dev\\.claude\\projects\\${over.key}\\memory`, notes: 0, inIndex: 0, noteBytes: 0, ...over,
 })
 const APP = project({
-  key: 'C--work-app', path: 'C:\\work\\app', name: 'app', notes: 3, inIndex: 2, noteBytes: 60,
+  key: 'C--work-app', path: 'C:\\work\\app', name: 'app', git: true, notes: 3, inIndex: 2, noteBytes: 60,
   claude: { lines: 2, bytes: 20, path: 'C:\\work\\app\\CLAUDE.md' }, agents: { lines: 3, bytes: 30, load: 'off' },
   index: { lines: 185, bytes: 900 },
   noteList: [{ name: 'alpha.md', bytes: 10, inIndex: true }, { name: 'beta.md', bytes: 20, inIndex: true }, { name: 'gamma-plan.md', bytes: 30, inIndex: false }],
   subFolders: [{ name: 'archive', files: 2, bytes: 3 }],
 })
-const APP2 = project({ key: 'C--work-app2', path: 'C:\\work\\app2', name: 'app2', index: { lines: 10, bytes: 30 * 1024 } })
-const SUB = project({ key: 'C--work-app-web', path: 'C:\\work\\app\\web', name: 'web' })
+const APP2 = project({ key: 'C--work-app2', path: 'C:\\work\\app2', name: 'app2', git: true, index: { lines: 10, bytes: 30 * 1024 } })
+const SUB = project({ key: 'C--work-app-web', path: 'C:\\work\\app\\web', name: 'web', git: true })
 const OLD = project({ key: 'C--work-old', path: 'C:\\work\\old', name: 'old', gone: true })
 const HERE_READ: MemoryMachineRead = { sep: '\\', globalPath: 'C:\\Users\\dev\\.claude\\CLAUDE.md', global: { lines: 2, bytes: 40 }, projects: [APP, APP2, SUB, OLD], truncated: false, at: 1 }
 
@@ -30,8 +30,8 @@ const Y = { name: 'Home', colour: 'var(--green)' }
 const session = (id: string, cwd: string, order: number, over: Partial<TreeSession> = {}): TreeSession => ({ id, name: id, machine: HERE, cwd, harness: 'claude', order, ...over })
 const machine = (over: Partial<TreeMachine> = {}): TreeMachine => ({ id: HERE, name: 'This computer', kind: 'windows', here: true, state: 'read', read: HERE_READ, accounts: [X, Y], ...over })
 
-describe('the project a session runs in', () => {
-  it('the deepest project holding its folder, at a separator, case aside on Windows', () => {
+describe('the project a session runs in: where Claude Code keys its memory', () => {
+  it('the deepest repository holding its folder, at a separator, case aside on Windows', () => {
     expect(projectOfSession(HERE_READ, 'C:\\work\\app')?.key).toBe('C--work-app')
     expect(projectOfSession(HERE_READ, 'c:\\WORK\\app\\src\\deep')?.key).toBe('C--work-app')
     expect(projectOfSession(HERE_READ, 'C:\\work\\app\\web\\x')?.key).toBe('C--work-app-web')
@@ -44,12 +44,53 @@ describe('the project a session runs in', () => {
     expect(projectOfSession(HERE_READ, 'C:\\work\\old')).toBeUndefined()
   })
 
-  it('another machine, whose projects are written from ~: a session at the project\'s own folder is found by its key', () => {
-    const remote: MemoryMachineRead = { sep: '/', globalPath: '~/.claude/CLAUDE.md', global: null, truncated: false, at: 1, projects: [project({ key: '-home-dev-code-infra', path: '~/code/infra', name: 'infra' })] }
+  it('a folder above that is no repository (the home folder, a drive) holds only a session started in it: nothing is invented', () => {
+    const home = project({ key: 'C--Users-dev', path: 'C:\\Users\\dev', name: 'dev' })
+    const drive = project({ key: 'D--', path: 'D:\\', name: 'D:' })
+    const read: MemoryMachineRead = { ...HERE_READ, projects: [home, drive] }
+    expect(projectOfSession(read, 'C:\\Users\\dev\\scratch')).toBeUndefined()
+    expect(projectOfSession(read, 'D:\\notes')).toBeUndefined()
+    // Started in it, outside git: Claude Code keys the memory by that folder.
+    expect(projectOfSession(read, 'C:\\Users\\dev')?.key).toBe('C--Users-dev')
+    expect(projectOfSession(read, 'c:\\users\\dev\\')?.key).toBe('C--Users-dev')
+  })
+
+  it('another worktree of a repository, outside its folder, loads the repository\'s memory', () => {
+    const repo = project({ key: 'C--src-repo', path: 'C:\\src\\repo', name: 'repo', git: true, worktrees: ['D:\\trees\\feature'] })
+    const read: MemoryMachineRead = { ...HERE_READ, projects: [repo] }
+    expect(projectOfSession(read, 'D:\\trees\\feature')?.key).toBe('C--src-repo')
+    expect(projectOfSession(read, 'd:\\trees\\feature\\src')?.key).toBe('C--src-repo')
+    expect(projectOfSession(read, 'D:\\trees\\feature-2')).toBeUndefined()
+  })
+
+  it('a folder in a repository goes to the repository, not to an older memory folder keyed by the folder itself', () => {
+    const sub = project({ key: 'C--work-app-docs', path: 'C:\\work\\app\\docs', name: 'docs' })
+    const read: MemoryMachineRead = { ...HERE_READ, projects: [APP, sub] }
+    expect(projectOfSession(read, 'C:\\work\\app\\docs')?.key).toBe('C--work-app')
+  })
+
+  it('another machine, whose projects are written from ~: a full path and a ~ path both find the project', () => {
+    const infra = project({ key: '-home-dev-code-infra', path: '~/code/infra', name: 'infra', git: true, worktrees: ['~/trees/infra-fix'] })
+    const scratch = project({ key: '-home-dev-scratch', path: '~/scratch', name: 'scratch' })
+    const remote: MemoryMachineRead = { sep: '/', globalPath: '~/.claude/CLAUDE.md', global: null, truncated: false, at: 1, projects: [infra, scratch] }
+    expect(homeKeyOf(remote)).toBe('-home-dev')
     expect(projectOfSession(remote, '/home/dev/code/infra')?.key).toBe('-home-dev-code-infra')
+    expect(projectOfSession(remote, '/home/dev/code/infra/sub')?.key).toBe('-home-dev-code-infra')
     expect(projectOfSession(remote, '~/code/infra/sub')?.key).toBe('-home-dev-code-infra')
+    expect(projectOfSession(remote, '/home/dev/trees/infra-fix/src')?.key).toBe('-home-dev-code-infra')
+    // Outside git: by the folder it started in only, written either way.
+    expect(projectOfSession(remote, '~/scratch')?.key).toBe('-home-dev-scratch')
+    expect(projectOfSession(remote, '/home/dev/scratch')?.key).toBe('-home-dev-scratch')
+    expect(projectOfSession(remote, '/home/dev/scratch/deeper')).toBeUndefined()
     // On a POSIX machine case counts.
     expect(projectOfSession(remote, '~/Code/infra')).toBeUndefined()
+  })
+
+  it('a Windows machine read through its helper: its home spelled out, case aside', () => {
+    const app = project({ key: 'C--Users-Dev-code-app', path: '~\\code\\app', name: 'app', git: true })
+    const remote: MemoryMachineRead = { sep: '\\', globalPath: '~\\.claude\\CLAUDE.md', global: null, truncated: false, at: 1, projects: [app] }
+    expect(projectOfSession(remote, 'C:\\Users\\dev\\code\\app\\src')?.key).toBe('C--Users-Dev-code-app')
+    expect(projectOfSession(remote, 'C:/Users/Dev/code/app')?.key).toBe('C--Users-Dev-code-app')
   })
 })
 

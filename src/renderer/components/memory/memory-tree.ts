@@ -4,7 +4,7 @@
 // and the accounts those sessions are on, the order the rows take, and what
 // Search finds. No React here: MemoryTree.tsx draws it.
 import { indexFill, type IndexFill, type MemoryMachineRead, type MemoryNote, type MemoryProject, type MemorySubFolder } from '../../../shared/memory-map'
-import { mangleCwdToProjectDir } from '../../../shared/project-key'
+import { PROJECT_DIR_NAME_MAX, mangleCwdToProjectDir } from '../../../shared/project-key'
 import type { MachineKind } from '../../../shared/machine-kinds'
 import { memoryPathWithinBound } from '../../../shared/account-memories'
 
@@ -130,31 +130,71 @@ export function shareText(n: number): string {
 
 const trimEnd = (p: string) => p.replace(/[\\/]+$/, '')
 const sameForm = (p: string, win: boolean) => (win ? trimEnd(p).replace(/\//g, '\\').toLowerCase() : trimEnd(p))
+/** Claude Code's rule for a name, without the cut of a long one. */
+const encode = (s: string) => s.replace(/[^A-Za-z0-9]/g, '-')
 
 /**
- * The project a session runs in, on a machine's reading: the project whose
- * folder holds the session's folder (the deepest one), else the one whose
- * memory folder Claude Code names from that folder. A project left behind
- * holds no session.
+ * Another machine writes the folders under its home folder from `~`. Its
+ * home folder's name as Claude Code writes it (encoded, case aside on
+ * Windows), read from a project whose key is its `~` path with the home
+ * folder spelled out; null where none says (This computer's paths are full).
+ */
+export function homeKeyOf(read: Pick<MemoryMachineRead, 'sep' | 'projects'>): string | null {
+  for (const p of read.projects) {
+    if (!p.path.startsWith('~') || p.key.length > PROJECT_DIR_NAME_MAX) continue
+    const rest = encode(trimEnd(p.path.slice(1)))
+    if (p.key.length > rest.length && p.key.endsWith(rest)) return read.sep === '\\' ? p.key.slice(0, p.key.length - rest.length).toLowerCase() : p.key.slice(0, p.key.length - rest.length)
+  }
+  return null
+}
+
+/** A session's folder in the reading's own form: case aside on Windows, and
+ *  on a machine whose folders are written from `~`, its home folder as `~`. */
+function inReadForm(cwd: string, win: boolean, sep: string, homeKey: string | null): string {
+  const c = sameForm(cwd, win)
+  if (homeKey === null || c.startsWith('~')) return c
+  for (let i = 0; i <= c.length; i++) {
+    if (i < c.length && c[i] !== sep) continue
+    const head = c.slice(0, i)
+    if (head && (win ? encode(head).toLowerCase() : encode(head)) === homeKey) return `~${c.slice(i)}`
+  }
+  return c
+}
+
+/**
+ * The project whose memory a session loads, on a machine's reading, as
+ * Claude Code keys it: a git repository's own folder for every folder in
+ * it and for its other worktrees (the deepest such project holding the
+ * session's folder), else the project whose key is the session's own folder
+ * (outside git, Claude Code keys the memory by the folder it started in).
+ * A folder above the session's that is no repository (the home folder, a
+ * drive) does not hold it. A project left behind holds no session.
  */
 export function projectOfSession(read: Pick<MemoryMachineRead, 'sep' | 'projects'>, cwd: string): MemoryProject | undefined {
   if (!cwd) return undefined
   const win = read.sep === '\\'
-  const c = sameForm(cwd, win)
+  const homeKey = homeKeyOf(read)
+  const c = inReadForm(cwd, win, read.sep, homeKey)
+  const holds = (folder: string): number => {
+    const f = sameForm(folder, win)
+    return f !== '' && (c === f || c.startsWith(f + read.sep)) ? f.length : -1
+  }
   let best: MemoryProject | undefined
   let bestLen = -1
   for (const p of read.projects) {
-    if (p.gone) continue
-    const pp = sameForm(p.path, win)
-    if (!pp) continue
-    if ((c === pp || c.startsWith(pp + read.sep)) && pp.length > bestLen) {
-      best = p
-      bestLen = pp.length
+    if (p.gone || !p.git) continue
+    for (const folder of [p.path, ...(p.worktrees ?? [])]) {
+      const n = holds(folder)
+      if (n > bestLen) {
+        best = p
+        bestLen = n
+      }
     }
   }
   if (best) return best
-  const key = mangleCwdToProjectDir(trimEnd(cwd))
-  return read.projects.find((p) => !p.gone && p.key === key)
+  const key = c.startsWith('~') ? (homeKey === null ? null : `${homeKey}${encode(c.slice(1))}`) : mangleCwdToProjectDir(trimEnd(cwd))
+  if (key === null) return undefined
+  return read.projects.find((p) => !p.gone && (win ? p.key.toLowerCase() === key.toLowerCase() : p.key === key))
 }
 
 /** Each project's running sessions on one machine, by its key, in tab order. */

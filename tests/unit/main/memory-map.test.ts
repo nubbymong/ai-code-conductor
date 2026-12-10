@@ -161,6 +161,21 @@ describe('the answer is read strictly', () => {
     expect(r.projects[0].agents).toBeUndefined()
   })
 
+  it('a repository and its worktrees\' folders read; worktrees without git, or a name that is not text, are not kept', () => {
+    const base = answer().read.projects[0]
+    const r = readWorkerAnswer(answer({
+      projects: [
+        { ...base, key: 'r1', git: true, worktrees: [path.join(root, 'tree'), 7, '', 'a\u0000b'] },
+        { ...base, key: 'r2', git: 'yes', worktrees: [path.join(root, 'tree')] },
+        { ...base, key: 'r3', git: true, worktrees: Array.from({ length: 40 }, (_, i) => path.join(root, `t${i}`)) },
+      ],
+    }), 1)!
+    expect(r.projects[0]).toMatchObject({ git: true, worktrees: [path.join(root, 'tree')] })
+    expect(r.projects[1]).not.toHaveProperty('git')
+    expect(r.projects[1]).not.toHaveProperty('worktrees')
+    expect(r.projects[2].worktrees).toHaveLength(32)
+  })
+
   it('the listed paths: files Open may open, and every path Reveal may show', () => {
     const l = listedPaths(readWorkerAnswer(answer(), 1)!)
     expect([...l.files].sort()).toEqual([path.join(root, 'claude', 'CLAUDE.md'), path.join(mem, 'MEMORY.md'), path.join(mem, 'alpha.md'), rules].sort())

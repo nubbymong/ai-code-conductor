@@ -44,7 +44,7 @@ const HERE_READ: MemoryMachineRead = {
   sep: '\\', globalPath: 'C:\\Users\\dev\\.claude\\CLAUDE.md', global: { lines: 2, bytes: 40 }, truncated: false, at: Date.now(),
   projects: [
     project({
-      key: 'C--work-app', path: 'C:\\work\\app', name: 'app', notes: 3, inIndex: 2, noteBytes: 60,
+      key: 'C--work-app', path: 'C:\\work\\app', name: 'app', git: true, notes: 3, inIndex: 2, noteBytes: 60,
       claude: { lines: 2, bytes: 20, path: 'C:\\work\\app\\CLAUDE.md' }, agents: { lines: 3, bytes: 30, path: 'C:\\work\\app\\AGENTS.md', load: 'off' },
       index: { lines: 185, bytes: 900 },
       noteList: [{ name: 'alpha.md', bytes: 10, inIndex: true }, { name: 'beta.md', bytes: 20, inIndex: true }, { name: 'gamma-plan.md', bytes: 30, inIndex: false }],

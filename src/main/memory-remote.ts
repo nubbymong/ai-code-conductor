@@ -4,7 +4,7 @@
 // strictly. Counts, sizes and the project folders only: a line with any
 // field this version does not name is not read, so nothing more than those
 // crosses to the page, whatever a helper there prints.
-import type { MemoryAgentsLoad, MemoryFileSize, MemoryMachineRead, MemoryProject } from '../shared/memory-map'
+import { MEMORY_WORKTREES_MAX, type MemoryAgentsLoad, type MemoryFileSize, type MemoryMachineRead, type MemoryProject } from '../shared/memory-map'
 
 /** The line's version. */
 export const MEMORY_LINE_VERSION = 1
@@ -14,7 +14,7 @@ export const MEMORY_LINE_MAX = 300 * 1024
 export const REMOTE_MEMORY_TIMEOUT_MS = 30_000
 /** The line's fields, and each project's, in the helper's order. */
 export const MEMORY_LINE_FIELDS = ['v', 'sep', 'global', 'projects', 'truncated'] as const
-export const MEMORY_PROJECT_FIELDS = ['key', 'path', 'gone', 'claude', 'agents', 'index', 'notes', 'in_index', 'note_bytes'] as const
+export const MEMORY_PROJECT_FIELDS = ['key', 'path', 'gone', 'claude', 'agents', 'git', 'worktrees', 'index', 'notes', 'in_index', 'note_bytes'] as const
 
 const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
 const isText = (v: unknown, max = 4096): v is string => typeof v === 'string' && v.length > 0 && v.length <= max && !/[\u0000-\u001f\u007f]/.test(v)
@@ -27,6 +27,14 @@ function size(v: unknown, withLoad = false): (MemoryFileSize & { load?: MemoryAg
   if (!withLoad) return { lines: v.lines, bytes: v.bytes }
   if (v.load !== 'imported' && v.load !== 'only' && v.load !== 'off') return null
   return { lines: v.lines, bytes: v.bytes, load: v.load }
+}
+
+/** The project's CLAUDE.md: its size, and `in_dot_claude` (only ever true)
+ *  where the helper found it in the project's .claude folder. */
+function claudeSize(v: unknown): { lines: number; bytes: number; inDotClaude: boolean } | null {
+  if (!isObject(v) || !onlyFields(v, ['lines', 'bytes', 'in_dot_claude'])) return null
+  if (!isCount(v.lines) || !isCount(v.bytes) || (v.in_dot_claude !== undefined && v.in_dot_claude !== true)) return null
+  return { lines: v.lines, bytes: v.bytes, inDotClaude: v.in_dot_claude === true }
 }
 
 /** The project folder's own name: the last part of its path. */
@@ -62,18 +70,24 @@ export function readMemoryLine(line: string, at: number): MemoryMachineRead | nu
     if (!isObject(x) || !onlyFields(x, MEMORY_PROJECT_FIELDS)) return null
     if (!isText(x.key, 1024) || /[\\/]/.test(x.key) || x.key === '.' || x.key === '..' || !isText(x.path) || typeof x.gone !== 'boolean') return null
     if (!isCount(x.notes) || !isCount(x.in_index) || !isCount(x.note_bytes)) return null
-    const claude = x.claude === undefined ? undefined : size(x.claude)
+    if (x.git !== undefined && x.git !== true) return null
+    if (x.worktrees !== undefined && (!Array.isArray(x.worktrees) || x.worktrees.length > MEMORY_WORKTREES_MAX || !x.worktrees.every((w) => isText(w)))) return null
+    const claude = x.claude === undefined ? undefined : claudeSize(x.claude)
     const agents = x.agents === undefined ? undefined : size(x.agents, true)
     const index = x.index === undefined ? undefined : size(x.index)
     if (claude === null || agents === null || index === null) return null
+    const worktrees = x.git === true && Array.isArray(x.worktrees) && x.worktrees.length > 0 ? (x.worktrees as string[]) : undefined
     projects.push({
       key: x.key,
       path: x.path,
       name: projectName(x.path),
       gone: x.gone,
       memoryDir: `${claudeDir}${sep}projects${sep}${x.key}${sep}memory`,
-      ...(claude ? { claude } : {}),
+      // Where the helper found CLAUDE.md: the project folder, or its .claude.
+      ...(claude ? { claude: { lines: claude.lines, bytes: claude.bytes, path: claude.inDotClaude ? `${x.path}${sep}.claude${sep}CLAUDE.md` : `${x.path}${sep}CLAUDE.md` } } : {}),
       ...(agents && agents.load ? { agents: { lines: agents.lines, bytes: agents.bytes, load: agents.load } } : {}),
+      ...(x.git === true ? { git: true } : {}),
+      ...(worktrees ? { worktrees } : {}),
       ...(index ? { index } : {}),
       notes: x.notes,
       inIndex: Math.min(x.in_index, x.notes),

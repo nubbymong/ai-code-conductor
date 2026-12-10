@@ -21,7 +21,10 @@
 //     character that is not a letter or digit turned into `-`,
 //     shared/project-key.ts); a key no folder matches is a project left
 //     behind (moved or deleted). Its CLAUDE.md (or .claude/CLAUDE.md) and its
-//     AGENTS.md: lines and bytes, and whether CLAUDE.md imports AGENTS.md.
+//     AGENTS.md: lines and bytes, and whether CLAUDE.md imports AGENTS.md;
+//     whether it is a git repository's own folder (its .git is a folder), and
+//     then its other worktrees' folders (each .git/worktrees/<name>/gitdir),
+//     so the page can place a session where Claude Code keys its memory.
 // Every call is asynchronous; a link is never followed inside the memory
 // folders; every count, read and list has its bound (LIMITS below), and a
 // reading cut by one says so (`truncated`).
@@ -40,6 +43,10 @@ const LIMITS = Object.freeze({
   resolveDepth: 40,
   textRead: 4 * 1024 * 1024,
   concurrency: 16,
+  // A repository's other worktrees named (shared/memory-map.ts
+  // MEMORY_WORKTREES_MAX), and the bytes of each one's gitdir file read.
+  worktrees: 32,
+  gitdirRead: 4096,
 })
 /** Claude Code cuts a projects folder name over this length and adds a hash
  *  (shared/project-key.ts PROJECT_DIR_NAME_MAX); such a key is not walked. */
@@ -120,6 +127,51 @@ const KEY_MAX = 200
   /** Does CLAUDE.md import AGENTS.md (`@AGENTS.md`, `@./AGENTS.md`)? */
   function importsAgents(text) {
     return /(^|[\s(])@(\.[\\/])?AGENTS\.md(?![A-Za-z0-9_.-])/m.test(text)
+  }
+  /** A git repository's own folder: its .git is a folder (not a link, and
+   *  not the .git file of a worktree or a submodule). Claude Code keys the
+   *  memory of every folder in a repository, and of its other worktrees, by
+   *  this folder. */
+  async function gitRoot(dir) {
+    const st = await lstat(P.join(dir, '.git'))
+    return !!st && st.isDirectory()
+  }
+  /** Is it a full path of this system's kind, with no control character? */
+  function fullPath(p) {
+    if (/[\u0000-\u001f]/.test(p)) return false
+    return win ? /^[A-Za-z]:\\/.test(p) : p.startsWith('/')
+  }
+  /** The folder of a repository's other worktree, from its
+   *  .git/worktrees/<name>/gitdir (one full path to that worktree's .git
+   *  file; git writes it with `/` on Windows too); null for anything else. */
+  async function worktreeRoot(file) {
+    const st = await lstat(file)
+    if (!st || !st.isFile()) return null
+    let handle = null
+    try {
+      handle = await fsp.open(file, 'r')
+      const buf = Buffer.alloc(Math.min(st.size, LIMITS.gitdirRead))
+      const { bytesRead } = await handle.read(buf, 0, buf.length, 0)
+      const first = buf.subarray(0, bytesRead).toString('utf8').split(/\r?\n/)[0].trim()
+      const line = win ? first.replace(/\//g, '\\') : first
+      const tail = sep + '.git'
+      if (line.length <= tail.length || !same(line.slice(-tail.length), tail)) return null
+      const root = line.slice(0, -tail.length)
+      return fullPath(root) ? root : null
+    } catch { return null } finally { if (handle) { try { await handle.close() } catch { /* closed */ } } }
+  }
+  /** The folders of a repository's other worktrees, by their names under
+   *  .git/worktrees, at most LIMITS.worktrees. */
+  async function worktrees(dir) {
+    const list = (await dirents(P.join(dir, '.git', 'worktrees'))) || []
+    const names = list.filter((d) => d.isDirectory()).map((d) => d.name).sort()
+    const out = []
+    for (const name of names) {
+      if (out.length >= LIMITS.worktrees) { truncated = true; break }
+      const root = await worktreeRoot(P.join(dir, '.git', 'worktrees', name, 'gitdir'))
+      if (root) out.push(root)
+    }
+    return out
   }
   /** A folder inside a memory folder: its files and bytes, counted, links never followed. */
   async function countTree(dir) {
@@ -252,6 +304,11 @@ const KEY_MAX = 200
       const agents = await rulesFile(where.path, 'AGENTS.md', false)
       if (claude) out.claude = { lines: claude.lines, bytes: claude.bytes, path: claude.path }
       if (agents) out.agents = { lines: agents.lines, bytes: agents.bytes, path: agents.path, load: !claude ? 'only' : importsAgents(claude.text) ? 'imported' : 'off' }
+      if (await gitRoot(where.path)) {
+        out.git = true
+        const trees = await worktrees(where.path)
+        if (trees.length > 0) out.worktrees = trees
+      }
     }
     return out
   }
