@@ -3,7 +3,9 @@
 // earlier betas pin what each surface must still say; this pins what beta.33
 // took away and put in:
 //   - the changelog: the top entry, what each lane changed as a user sees it,
-//     and the warnings that still apply, the beta.32 ones restated;
+//     and its own warnings, the rest of beta.32's carried in one line (the
+//     VM review of the candidate, finding 2: 27 restated warnings pushed
+//     the update screen two screens down);
 //   - the Feature Guide and Ask Conductor: Switch account v3, the status
 //     line's account, the tab order and the header's groups, the re-attach
 //     lamps, the one-row footer, the GitHub group, the carried journals, and
@@ -110,15 +112,29 @@ describe('the 2.1.3-beta.33 changelog entry', () => {
     expect(t).toContain('Built on Electron 45 (Chromium 156, Node 24). Dependency updates include this round\'s security fixes.')
   })
 
-  it('restates the beta.32 warnings that still apply, with the carry question\'s new answers and the way back to beta.32', () => {
+  it('keeps its own warnings, with the carry question\'s new answers and the way back to beta.32', () => {
     const w = (entry?.warnings ?? []).join('\n')
     expect(w).toContain('Switch Account asks first: Carry conversation, or New conversation; if you carry it, choose Copy to the account and continue')
     expect(w).not.toContain('Switch Account now asks first whether to carry the conversation or start a new one')
     expect(w).toContain('To go back to 2.1.3-beta.32, download its installer from the GitHub releases page and run it over this version.')
     expect(w).not.toContain('To go back to 2.1.3-beta.31')
-    expect(w).toContain('On Windows, a Claude Code tab now starts without PowerShell when Claude Code is the native install.')
     expect(w).toContain('Image paste and Snap into a tab through the session helper on a Mac you added are not available yet')
     expect(w).toContain('The Agent Canvas cannot open a page by its file path for a session on another machine')
+    expect(entry!.warnings!.at(-1)).toMatch(/^To go back to 2\.1\.3-beta\.32, /)
+  })
+
+  it('carries the rest of beta.32\'s warnings in one line, repeats none of them, and beta.32 keeps them all (VM review, finding 2)', () => {
+    const own = entry?.warnings ?? []
+    const previous = changelog.find((e) => e.version === '2.1.3-beta.32')!
+    const before = previous.warnings ?? []
+    // One line names the release whose warnings still apply, just before the way back.
+    expect(own.at(-2)).toBe('The other warnings of 2.1.3-beta.32 still apply.')
+    // Not one of beta.32's sentences again: the box is this release's own.
+    for (const x of before) expect(own, x.slice(0, 60)).not.toContain(x)
+    expect(own.length).toBeLessThanOrEqual(10)
+    // Nothing is lost: beta.32's entry still has all 22, the PowerShell one among them.
+    expect(before).toHaveLength(22)
+    expect(before.join('\n')).toContain('On Windows, a Claude Code tab now starts without PowerShell when Claude Code is the native install.')
   })
 
   it('warns that the Ungrouped heading in Running lost its Close, with the ways that are left', () => {
