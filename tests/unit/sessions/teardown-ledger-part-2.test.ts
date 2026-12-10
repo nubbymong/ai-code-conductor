@@ -264,9 +264,9 @@ const Second = SECOND.charAt(0).toUpperCase() + SECOND.slice(1)
 const named = (shape: string): string => shape.replace('{w}', SECOND).replace('{W}', Second)
 const pmExport = <F>(shape: string): F => (pm as unknown as Record<string, F>)[named(shape)]
 // Its modules, by a path built from its id (the same modules the app's own imports load).
-const reviewUsage = await import(`../../../src/main/${SECOND}-review-usage`) as Record<string, (...a: unknown[]) => unknown>
-const guidance = await import(`../../../src/main/canvas/${SECOND}-guidance`) as Record<string, (...a: unknown[]) => unknown>
-const secondScreen = await import(`../../../src/main/providers/${SECOND}/session-screen`) as Record<string, (...a: unknown[]) => unknown>
+const reviewUsage = await import(/* @vite-ignore */ `../../../src/main/${SECOND}-review-usage`) as Record<string, (...a: unknown[]) => unknown>
+const guidance = await import(/* @vite-ignore */ `../../../src/main/canvas/${SECOND}-guidance`) as Record<string, (...a: unknown[]) => unknown>
+const secondScreen = await import(/* @vite-ignore */ `../../../src/main/providers/${SECOND}/session-screen`) as Record<string, (...a: unknown[]) => unknown>
 
 const RESUMED = '1b2c3d4e-0000-4000-8000-00000000b001'
 const claimedFor = (sessionId: string): string => `1b2c3d4e-0000-4000-8000-${createHash('sha1').update(sessionId).digest('hex').slice(0, 12)}`
