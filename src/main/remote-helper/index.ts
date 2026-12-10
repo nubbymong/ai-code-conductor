@@ -1984,3 +1984,16 @@ export async function remoteHelperLiveness(target: { host: string; port: number;
   const held = new Set(listed.sessions.map((s) => s.session))
   return { outcome: 'verified', liveSessionIds: sessionIds.filter((id) => held.has(remoteSessionId(id))) }
 }
+
+/** beta.34 S2.1.2 (planning #307 phase 3): whether each of this module's
+ *  per-tab stores holds `sessionId`, store by store, for the teardown ledger
+ *  only (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
+export function remoteTabStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {
+  return {
+    openTabs: openTabs.has(sessionId), startedThroughHelper: startedThroughHelper.has(sessionId), heldAs: heldAs.has(sessionId),
+    signInTabs: signInTabs.has(sessionId), freshAsked: freshAsked.has(sessionId), programRestarts: programRestarts.has(sessionId),
+    statusModels: statusModels.has(sessionId), promptsSeen: promptsSeen.has(sessionId),
+    lastPath: lastPath.has(sessionId), todayTabs: todayTabs.has(sessionId), restoredTabs: restoredTabs.has(sessionId), keptOn: keptOn.has(sessionId),
+    keptShown: keptShown.has(sessionId), clockShown: clockShown.has(sessionId), conversations: conversations.has(sessionId),
+  }
+}

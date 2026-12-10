@@ -308,6 +308,13 @@ export class JournalCarries {
   /** Whether a carry is armed for the tab (tests, diagnostics). */
   isArmed(sessionId: string): boolean { return this.armed.has(sessionId) }
 
+  /** beta.34 S2.1.2 (planning #307 phase 3): whether each per-tab store
+   *  holds `sessionId`, for the teardown ledger only
+   *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
+  storesForTest(sessionId: string): Readonly<Record<string, boolean>> {
+    return { accounts: this.accounts.has(sessionId), ranOn: this.ranOn.has(sessionId), lastId: this.lastId.has(sessionId), armed: this.armed.has(sessionId) }
+  }
+
   launched(sessionId: string, launch: CarryLaunch | null): void {
     // The account the conversation last ran on; a tab with no report yet: its launch before.
     const before = this.ranOn.get(sessionId) ?? this.accounts.get(sessionId)

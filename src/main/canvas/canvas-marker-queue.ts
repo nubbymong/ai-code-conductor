@@ -393,6 +393,12 @@ export class CanvasMarkerQueue {
     return this.sessions.get(sessionId)?.turnOpen ?? false
   }
 
+  /** beta.34 S2.1.2 (planning #307 phase 3): whether the queue keeps a record
+   *  of `sessionId` at all, for the teardown ledger only. Reads; never writes. */
+  holdsForTest(sessionId: string): boolean {
+    return this.sessions.has(sessionId)
+  }
+
   /**
    * Restart the fallback from now. armFallback returns early while a timer
    * exists (so a burst of markers arms one, not one each), so this cancels the

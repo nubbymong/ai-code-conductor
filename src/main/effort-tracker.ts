@@ -119,3 +119,10 @@ export function startEffortTracker(): void {
   // The gateway's events, from the session signals module (ADR-030 row 13).
   onHookEvent(track)
 }
+
+/** beta.34 S2.1.2 (planning #307 phase 3): whether the last effort level is
+ *  held for `sessionId` (lastBySession), for the teardown ledger only
+ *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
+export function effortHeldForTest(sessionId: string): boolean {
+  return lastBySession.has(sessionId)
+}

@@ -248,3 +248,11 @@ export function _resetHookSignalsForTest(): void {
   helperOverflowed.clear()
   helperLostLogged.clear()
 }
+
+/** beta.34 S2.1.2 (planning #307 phase 3): whether each of this module's
+ *  per-session stores of a tab whose hooks come through the helper holds
+ *  `sessionId`, for the teardown ledger only
+ *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
+export function helperHookStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {
+  return { helperRings: helperRings.has(sessionId), helperOverflowed: helperOverflowed.has(sessionId), helperLostLogged: helperLostLogged.has(sessionId) }
+}

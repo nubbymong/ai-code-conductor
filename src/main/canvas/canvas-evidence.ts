@@ -630,3 +630,10 @@ export function _resetCanvasEvidenceForTest(): void {
   pending.clear()
   lastCaptureAt.clear()
 }
+
+/** beta.34 S2.1.2 (planning #307 phase 3): whether `sessionId`'s last capture
+ *  time is held (lastCaptureAt), for the teardown ledger only
+ *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
+export function captureSlotHeldForTest(sessionId: string): boolean {
+  return lastCaptureAt.has(sessionId)
+}

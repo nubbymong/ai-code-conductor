@@ -1040,6 +1040,12 @@ export class DecisionInbox {
     const m = this.sessions.get(sessionId)
     if (m?.delete(key)) this.changed(sessionId)
   }
+
+  /** beta.34 S2.1.2 (planning #307 phase 3): whether each per-session store
+   *  holds `sessionId`, for the teardown ledger only. Reads; never writes. */
+  storesForTest(sessionId: string): Readonly<Record<string, boolean>> {
+    return { holders: this.holders.has(sessionId), notes: this.notes.has(sessionId) }
+  }
 }
 
 // ── the app's one record ─────────────────────────────────────────────────────
@@ -1111,6 +1117,13 @@ export function pullDecisions(sessionId: string): Promise<{ listed: Array<{ key:
 /** A session's decisions, for its notice (lane L7). */
 export function listDecisions(sessionId: string): DecisionInboxRecordItem[] {
   return inbox?.list(sessionId) ?? []
+}
+
+/** beta.34 S2.1.2 (planning #307 phase 3): the app's record's per-session
+ *  stores for `sessionId`, for the teardown ledger only; null before boot.
+ *  Reads; never writes. */
+export function decisionInboxStoresForTest(sessionId: string): Readonly<Record<string, boolean>> | null {
+  return inbox ? inbox.storesForTest(sessionId) : null
 }
 
 /** Test seam. */

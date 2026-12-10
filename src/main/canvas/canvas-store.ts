@@ -3342,3 +3342,13 @@ export function _resetCanvasStoreForTest(): void {
   sessionInfoResolver = null
   _canvasRecordKey = null
 }
+
+/** beta.34 S2.1.2 (planning #307 phase 3): whether each of this module's
+ *  per-session root stores holds `sessionId`, for the teardown ledger only
+ *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
+export function rootStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {
+  return {
+    uatRootsBySession: uatRootsBySession.has(sessionId), designatedRootsBySession: designatedRootsBySession.has(sessionId),
+    rootRefusalBySession: rootRefusalBySession.has(sessionId),
+  }
+}

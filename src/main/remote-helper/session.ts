@@ -3000,3 +3000,10 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     return this.driver.endKept(found.record)
   }
 }
+
+/** beta.34 S2.1.2 (planning #307 phase 3): whether a remote tab's helper
+ *  session (`sid`, remoteSessionId of its tab) is still ending (`endings`),
+ *  for the teardown ledger only (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
+export function remoteEndingForTest(sid: string): boolean {
+  return endings.has(sid)
+}

@@ -122,3 +122,10 @@ export function noteKillForResume(sessionId: string, reason: 'restart' | 'close'
   const target = readNow(sessionId)
   if (target) keptByRestart.set(sessionId, target)
 }
+
+/** beta.34 S2.1.2 (planning #307 phase 3): whether each of this module's
+ *  per-tab stores holds `sessionId`, for the teardown ledger only
+ *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
+export function resumeStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {
+  return { readableRuns: readableRuns.has(sessionId), keptByRestart: keptByRestart.has(sessionId) }
+}
