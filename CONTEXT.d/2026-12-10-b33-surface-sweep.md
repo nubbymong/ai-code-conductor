@@ -46,8 +46,10 @@ node_modules a junction to the shared folder, as the sibling tracks have it.
   not a notice; the Services tip says the dot, beside Sentinel, and that the overlay (not the
   pointer, which names no machine since lane V3) shows which; the GitHub enable tip says the
   tab header's GitHub group and Configure. The v8 sidebar's two tips (search on overflow,
-  compact view from the right-click menu) came with lane SB and are pinned here. No tip was
-  for a removed feature.
+  compact view from the right-click menu) came with lane SB and are pinned here. Corrected
+  by the fix round: one tip (tip.accounts-page-line) and the Feature Guide's Accounts section
+  still described the removed beta.32 card (its usage mark); see
+  2026-12-10-b33-surface-sweep-fix-round.md.
 - The guided tour and the Feature Guide cards (`src/renderer/training-steps.ts`): Accounts
   (one pie of the week, the red 5h mark), Multiple Accounts (a Switch account line and its
   how-to), Machines (the dialog with Sign in; the carry answers), Settings (the Services dot),
@@ -73,12 +75,14 @@ user sees beyond the changelog line and the README's stack line.
 New: tests/unit/renderer/beta33-release-copy.test.ts (17 cases). Against the lane base's
 surfaces it fails 14 of 17; on this branch all pass. Older pins moved with the words: the
 beta.32 test pins its entry's order, not the top place, and the Services dot; the beta.31 test
-the carry answers; app-knowledge.test.ts and the beta.29 test the Mac pointer.
+the carry answers; app-knowledge.test.ts and the beta.29 test the Mac pointer. The fix round
+brings it to 23 cases.
 
 ### Open
 
-- docs/USER_GUIDE.md (not this lane's file) still says the Services pill turns amber and to
-  point at it for which card; the beta.32 release-copy test pins that sentence.
+- docs/USER_GUIDE.md said the Services pill turns amber and to point at it for which card
+  (:295), and gave the beta.32 Accounts card's usage mark (:456). Both were fixed in the fix
+  round, which also fixed the carry answers there, and the beta.32 pin moved with them.
 - The README's sidebar screenshot, owed to the owner (marked in place).
 - The Mac paste entry promises no version; it says "not available yet".
 
