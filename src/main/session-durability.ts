@@ -20,6 +20,11 @@ export interface DurabilityDeps {
   enrichDeps: ResumeEnrichDeps
   /** session-state.saveSessionState — returns false when the latch refuses. */
   save: (state: SessionState) => boolean
+  /** 2.1.3-beta.34 (freeze tracking, stall fix): session-state's
+   *  saveSessionStateDurable, the same save with its disk flush off the main
+   *  thread; 'superseded' when a later write or a clear came first. Absent:
+   *  saveEnrichedDurable saves through `save`. */
+  saveDurable?: (state: SessionState) => Promise<boolean | 'superseded'>
   /** session-state.loadSessionState: the `session:load` path. */
   load?: () => SessionState | null
   /** Fixer 11: session-state.clearSessionState, the `session:clear` path's
@@ -53,6 +58,13 @@ export interface SessionDurability {
    *  stamps the state's resumeTargetsAt with main's time just before the
    *  binder is read (aicc_planning#466). */
   saveEnriched: (state: SessionState) => boolean
+  /** 2.1.3-beta.34 (freeze tracking, stall fix): saveEnriched for the
+   *  renderer's session:save, its disk flush off the main thread (deps
+   *  saveDurable). The state is enriched and cached at once, as saveEnriched
+   *  does, so the exit flush and a move see it; true once it is on the disk,
+   *  or once a later write that holds it or a newer state came first
+   *  (superseded: that write decided what a clear still owed needs). */
+  saveEnrichedDurable: (state: SessionState) => Promise<boolean>
   /** The single `session:load` path: the saved state, and main's own records
    *  in it read back (P3.6: the uncertain claims). Null when none. While a
    *  clear this run has left the discarded set on disk, the clear is retried
@@ -132,7 +144,22 @@ export function createSessionDurability(deps: DurabilityDeps): SessionDurability
     return persist(state, 'save')
   }
 
+  async function saveEnrichedDurable(state: SessionState): Promise<boolean> {
+    if (!deps.saveDurable) return saveEnriched(state)
+    const enriched = enrichForSave(state)
+    const r = await deps.saveDurable(enriched)
+    if (r === 'superseded') return true
+    if (r) bakLeft = false
+    else if (bakLeft) retryClear('save')
+    return r
+  }
+
   function persist(state: SessionState, why: string): boolean {
+    return write(enrichForSave(state), why)
+  }
+
+  /** Enrich, stamp and cache a state about to be saved. */
+  function enrichForSave(state: SessionState): SessionState {
     cleared = false
     // aicc_planning#466: taken before the binder is read, so every bind this
     // write reflects was committed at or before it (resumeTargetsAt).
@@ -145,7 +172,7 @@ export function createSessionDurability(deps: DurabilityDeps): SessionDurability
     enriched.resumeTargetsAt = at
     last = enriched
     retainOpenSessions(enriched)
-    return write(enriched, why)
+    return enriched
   }
 
   function write(state: SessionState, why: string): boolean {
@@ -370,5 +397,5 @@ export function createSessionDurability(deps: DurabilityDeps): SessionDurability
     }
   }
 
-  return { saveEnriched, flushOnExit, clear, noteCleared, load, loadNewest, persistOnMove, peek: () => last }
+  return { saveEnriched, saveEnrichedDurable, flushOnExit, clear, noteCleared, load, loadNewest, persistOnMove, peek: () => last }
 }

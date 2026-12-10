@@ -1,4 +1,4 @@
-import { writeFileSync, renameSync, unlinkSync, readdirSync, lstatSync, openSync, fsyncSync, closeSync } from 'fs'
+import { writeFileSync, renameSync, unlinkSync, readdirSync, lstatSync, openSync, fsyncSync, closeSync, promises as fsp } from 'fs'
 import { join, dirname, basename } from 'path'
 import { randomUUID } from 'crypto'
 import { noteMainThreadOp } from './main-thread-ops'
@@ -275,5 +275,61 @@ function writeAtomicallyHere(file: string, data: string | Uint8Array, opts?: Ato
       throw err
     }
     return
+  }
+}
+
+/**
+ * 2.1.3-beta.34 (freeze tracking, stall fix): the durable write with its disk
+ * flush OFF the main thread. The staging file is written and flushed (fsync)
+ * on the threadpool (fs.promises: open `wx` with `mode`, write, sync, close),
+ * so a slow disk holds no frame and no IPC call; then, back on the main
+ * thread, `stillWanted()` is asked and the rename made in the same run, so no
+ * other write can come between the two: a write begun later, or a clear,
+ * that made this one stale is never overwritten by it. Resolves true once the
+ * file is in place (written, flushed and renamed: success is never said
+ * before), false when it was no longer wanted (the staging file removed);
+ * rejects as atomicWriteFileSync throws, with the same stage tags, having
+ * removed its staging file.
+ */
+export async function atomicWriteFileDurable(
+  file: string,
+  data: string | Uint8Array,
+  opts: Omit<AtomicWriteOptions, 'fsync'> & { stillWanted?: () => boolean } = {},
+): Promise<boolean> {
+  sweepStaleStaging(dirname(file), basename(file))
+  const encoding = opts.encoding ?? 'utf-8'
+  for (let attempt = 0; ; attempt++) {
+    const tmp = `${file}.${randomUUID()}.tmp`
+    let fh: Awaited<ReturnType<typeof fsp.open>> | null = null
+    try {
+      fh = opts.mode != null ? await fsp.open(tmp, 'wx', opts.mode) : await fsp.open(tmp, 'wx')
+      await fh.writeFile(data, typeof data === 'string' ? { encoding } : {})
+      await fh.sync()
+      const closing = fh
+      fh = null
+      await closing.close()
+    } catch (err: any) {
+      if (fh) { try { await fh.close() } catch { /* the write's error is the one thrown */ } }
+      if (err?.code === 'EEXIST' && attempt < STAGING_NAME_ATTEMPTS) continue
+      if (err?.code !== 'EEXIST') { try { await fsp.unlink(tmp) } catch { /* best-effort */ } }
+      tagStage(err, 'write')
+      throw err
+    }
+    // Back on the main thread: the check and the rename in one run.
+    if (opts.stillWanted && !opts.stillWanted()) {
+      try { await fsp.unlink(tmp) } catch { /* best-effort */ }
+      return false
+    }
+    const end = noteMainThreadOp(`rename of ${basename(file)}`)
+    try {
+      renameWithRetry(tmp, file, opts.retry !== false)
+    } catch (err: any) {
+      try { unlinkSync(tmp) } catch { /* best-effort */ }
+      tagStage(err, 'rename')
+      throw err
+    } finally {
+      end()
+    }
+    return true
   }
 }

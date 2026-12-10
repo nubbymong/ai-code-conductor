@@ -323,7 +323,9 @@ function registerMainWindowIpc(): void {
     // The session helper reads which tabs are open from the same set (the
     // renderer saves it at once after a restore, and on every change).
     try { noteSessionHelperTabs(state) } catch { /* the save goes on */ }
-    return sessionDurability.saveEnriched(state)
+    // 2.1.3-beta.34 (freeze tracking): the disk flush off the main thread;
+    // answered once the state is on the disk (session-state.ts).
+    return sessionDurability.saveEnrichedDurable(state)
   })
 
   // aicc_planning#466: before any restored tab spawns, a Claude tab whose

@@ -179,11 +179,14 @@ describe('remote machines: the records file', () => {
       return { store: { read: real.read, write }, write }
     }
 
-    it('a missing file reads as no records: the first use makes the file, with an install id', () => {
+    it('a missing file reads as no records: the first use makes the file, with an install id', async () => {
       const file = join(dir, 'data', 'remote-machines.json')
       expect(fileStore(file).read()).toBeNull()
-      const m = machines(new FakeSsh(linuxHost()), onFile(file).store)
+      const { store, write } = onFile(file)
+      const m = machines(new FakeSsh(linuxHost()), store)
       const id = m.installId()
+      // 2.1.3-beta.34: the write runs off the main thread; it is on the disk once it settles.
+      await write.mock.results[0].value
       expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ v: 1, installId: id, machines: [] })
     })
 
@@ -208,10 +211,10 @@ describe('remote machines: the records file', () => {
       expect(existsSync(`${file}.${process.pid}.tmp`)).toBe(false)
     })
 
-    it('a write then a read gives back the same records', () => {
+    it('a write then a read gives back the same records', async () => {
       const file = join(dir, 'remote-machines.json')
       const value = { v: 1 as const, installId: ID, machines: [] }
-      fileStore(file).write(value)
+      await fileStore(file).write(value)
       expect(fileStore(file).read()).toEqual(value)
       expect(machines(new FakeSsh(linuxHost()), fileStore(file)).installId()).toBe(ID)
     })

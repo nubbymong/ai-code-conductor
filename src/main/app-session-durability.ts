@@ -23,7 +23,7 @@
  * tab (session-resume-enrich.ts, session-restore-newest.ts).
  */
 import { createSessionDurability, type SessionDurability } from './session-durability'
-import { saveSessionState, loadSessionState, clearSessionState } from './session-state'
+import { saveSessionState, saveSessionStateDurable, loadSessionState, clearSessionState } from './session-state'
 import { isExactBindSourceActive } from './hooks'
 import { getTranscriptBinder, getLogSupervisor } from './logging/logging-service'
 import { resolveResumeTargetFromTranscript } from './logging/transcript-discovery'
@@ -85,6 +85,9 @@ export function createAppSessionDurability(): SessionDurability {
       log: logInfo,
     },
     save: saveSessionState,
+    // 2.1.3-beta.34 (freeze tracking): session:save's disk flush off the
+    // main thread. Looked up when called.
+    saveDurable: (state) => saveSessionStateDurable(state),
     load: loadSessionState,
     // Fixer 11: the session:clear path (index.ts) clears through the core,
     // which drops the cache whatever the clear did. Looked up when called.
