@@ -23,14 +23,10 @@ export const RESTART_WORD_MORPH_MS = 260
 
 /** Whether the tab's CLI is restarting now (its link, stores/tabLinkStore.ts):
  *  read when a press or the pointer arrives, so a handler never acts on a
- *  render that is a step behind. */
+ *  render that is a step behind. (The control that wears it subscribes to
+ *  the same link itself, components/RestartControl.tsx.) */
 export function isRestarting(sessionId: string): boolean {
   return useTabLinkStore.getState().links[sessionId] === 'restarting'
-}
-
-/** The same, as a subscription, for the button that wears it. */
-export function useIsRestarting(sessionId: string): boolean {
-  return useTabLinkStore((s) => s.links[sessionId] === 'restarting')
 }
 
 /** The Restart button's look while its tab restarts (the approved "Notices
