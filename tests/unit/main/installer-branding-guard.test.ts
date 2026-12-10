@@ -4844,10 +4844,12 @@ describe('installer: the app-running check closes only this user\'s copies from 
     expect(find).toBeGreaterThan(close.indexOf('!insertmacro CccScanAppCopies 1 $9 "${OLD_UNINSTALLER}" ""'))
     // The windows are listed whole, by EnumWindows, at most 20000 looked at.
     // 2.1.3-beta.34: a walk from window to window (FindWindowExW, GetWindow)
-    // ended at a window another program closed while the walk stood on it, so
-    // a copy whose window came after it was never asked and was ended 5 s
-    // later (CI run 48623025819; installer-nsis-behaviour.test.ts lists the
-    // windows while another program makes and ends windows all the time).
+    // ends at a window another program closes while the walk stands on it, so
+    // a copy whose window comes after it is never asked and is ended 5 s
+    // later; installer-nsis-behaviour.test.ts lists the windows while another
+    // program makes and ends windows all the time. The likely cause of CI run
+    // 48623025819, which printed no details list to rule out the other one (a
+    // copy asked that did not close within 5 s).
     expect(reachableCode(lines, 'customCheckAppRunning').filter((l) => /FindWindow|GetWindow\b|GetNextWindow|GetTopWindow/.test(l.code)), 'no walk from window to window').toEqual([])
     expect(bodyCode(lines, 'CccListAppWindows')).toEqual([
       'StrCpy $7 ","',

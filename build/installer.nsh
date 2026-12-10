@@ -2563,11 +2563,14 @@ FunctionEnd
 ; looked at. A walk from window to window with FindWindowExW, as this was
 ; until 2.1.3-beta.34, asks for "the window after this one", and gets no
 ; window once this one has closed: a window another program closed while the
-; walk stood on it ended the walk, every window after it went unlisted, and
-; a copy that would have closed was ended 5 seconds later without being
-; asked (CI run 48623025819). A window listed here that closes before its
-; WM_CLOSE is skipped by the checks before the post. Scratch: $0 $1 $2 $3 $5
-; $6 $8 $R4 $R7 $R8.
+; walk stood on it ended the walk, and every window after it went unlisted
+; and unasked, so a copy that would have closed was ended 5 seconds later.
+; That is the likely cause of CI run 48623025819, where a copy that closes on
+; WM_CLOSE was ended: the walk misses windows that way on the CI runners
+; (installer-nsis-behaviour.test.ts), but that run printed no details list,
+; so a copy that was asked and did not close within 5 seconds is not ruled
+; out. A window listed here that closes before its WM_CLOSE is skipped by the
+; checks before the post. Scratch: $0 $1 $2 $3 $5 $6 $8 $R4 $R7 $R8.
 !macro CccListAppWindows
   StrCpy $7 ","
   StrCpy $R4 0

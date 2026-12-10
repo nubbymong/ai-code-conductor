@@ -4119,8 +4119,10 @@ const FIND_WINDOW_WALK = `!macro CccListAppWindows
 /**
  * CccListAppWindows alone, `rounds` times in one run, for the processes the
  * ini's `pids` names (",pid,"): each round writes how many of the windows it
- * listed are an NSIS wizard's own (class #32770), one "dialogs=" line a
- * round. With `walk`, the macro is FIND_WINDOW_WALK instead.
+ * listed are an NSIS wizard's own (class #32770), how many it listed in all,
+ * and their classes in the order listed (Z-order, top first), one line a
+ * round: "dialogs=1 windows=2 classes=IME|#32770|". With `walk`, the macro is
+ * FIND_WINDOW_WALK instead.
  */
 function windowListProbeScript(out: string, cfg: string, log: string, walk: boolean): string {
   const lifted = liftMacros(['CccListAppWindows', 'CccNextPair'])
@@ -4147,6 +4149,8 @@ Section "probe"
   \${Do}
     !insertmacro CccListAppWindows
     StrCpy $R5 0
+    StrCpy $R2 0
+    StrCpy $R3 ""
     StrCpy $R4 1
     \${Do}
       !insertmacro CccNextPair "$7" $R4 $8 $3
@@ -4155,11 +4159,13 @@ Section "probe"
       \${EndIf}
       StrCpy $4 ""
       System::Call 'user32::GetClassNameW(p r8, w .r4, i 256) i'
+      IntOp $R2 $R2 + 1
+      StrCpy $R3 "$R3$4|"
       \${If} $4 == "#32770"
         IntOp $R5 $R5 + 1
       \${EndIf}
     \${Loop}
-    FileWrite $9 "dialogs=$R5$\\r$\\n"
+    FileWrite $9 "dialogs=$R5 windows=$R2 classes=$R3$\\r$\\n"
     IntOp $R6 $R6 + 1
   \${LoopUntil} $R6 >= $R9
   FileWrite $9 "done=1$\\r$\\n"
@@ -4362,39 +4368,53 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: the app check close
   }
 
   // 2.1.3-beta.34 (CI run 48623025819): the installer pass ended the copy
-  // with a window, which closes on WM_CLOSE, so it had not been asked. The
-  // list of windows was a walk from window to window (FindWindowExW), which
-  // ends where the window it stands on has closed, as hidden windows of
-  // programs starting and ending do all the time on a busy machine. Here one
-  // program makes and ends such a window over and over while the list is
+  // with a window, which closes on WM_CLOSE. The likely cause: its wizard
+  // window was not asked, because the list of windows was a walk from window
+  // to window (FindWindowExW), which ends where the window it stands on has
+  // closed, as hidden windows of programs starting and ending do all the time
+  // on a busy machine. That run printed no details list, so a copy that was
+  // asked and did not close within 5 s is not ruled out. Its "asked to close"
+  // line passed, counting at least one window, so if the walk was the cause
+  // it listed another window of this install's copies before it ended. Here
+  // one program makes and ends such a window over and over while the list is
   // taken LIST_ROUNDS times: every list holds the copy's wizard window. The
-  // walk it replaced (FIND_WINDOW_WALK), taken the same way, misses it.
+  // walk it replaced (FIND_WINDOW_WALK), taken the same way, misses it. The
+  // copy's own windows in each list are logged, top first, with how often the
+  // walk still listed another of them when it missed the wizard window.
   const LIST_ROUNDS = 40
   it('the window list holds the copy\'s window every time while another program makes and ends top-level windows; the walk it replaced does not', async () => {
     const root = join(awork, 'apps-churn')
     rmSync(root, { recursive: true, force: true, maxRetries: 5 })
     const windowed = await startCopy(join(root, 'Programs', 'AI Code Conductor'), PROBE_APP_EXE, true)
     const churn = await startCopy(join(root, 'Elsewhere'), 'ccc-probe-churn.exe', 'churn')
-    const take = (walk: boolean): number[] => {
+    // One list: its wizard windows, all the copy's windows, their classes top first.
+    type Round = { dialogs: number; windows: number; classes: string }
+    const take = (walk: boolean): Round[] => {
       writeFileSync(lcfg(), ['[probe]', `pids=,${windowed.pid},`, `rounds=${LIST_ROUNDS}`, ''].join('\r\n'))
       rmSync(llog(), { force: true })
       const run = spawnSync(listProbe(walk), [], { encoding: 'utf-8', stdio: 'pipe', timeout: 40_000 })
       if (run.error) throw run.error
       const log = readFileSync(llog(), 'utf-8')
       expect(log, `${walk ? 'the walk' : 'the list'} ran every round`).toContain('done=1')
-      return log.split(/\r?\n/).filter((l) => l.startsWith('dialogs=')).map((l) => Number(l.slice('dialogs='.length)))
+      return log.split(/\r?\n/)
+        .map((l) => /^dialogs=(\d+) windows=(\d+) classes=(.*)$/.exec(l))
+        .filter((m): m is RegExpExecArray => m !== null)
+        .map((m) => ({ dialogs: Number(m[1]), windows: Number(m[2]), classes: m[3] }))
     }
+    const missed = (rounds: Round[]) => rounds.filter((r) => r.dialogs === 0)
+    const orders = (rounds: Round[]) => [...new Set(rounds.map((r) => r.classes || '(none)'))].join(', ')
     try {
       expect(isAlive(churn.pid), 'the window maker is running').toBe(true)
       const listed = take(false)
       const walked = take(true)
       expect(isAlive(churn.pid), 'the window maker ran throughout').toBe(true)
-      console.log(`[nsis-probe] window list while another program makes and ends windows: EnumWindows missed the copy's window in ${listed.filter((n) => n === 0).length} of ${listed.length} lists; the FindWindowExW walk in ${walked.filter((n) => n === 0).length} of ${walked.length}`)
+      console.log(`[nsis-probe] window list while another program makes and ends windows: EnumWindows missed the copy's window in ${missed(listed).length} of ${listed.length} lists; the FindWindowExW walk in ${missed(walked).length} of ${walked.length}`)
+      console.log(`[nsis-probe] the copy's own top-level windows, top first, in the EnumWindows lists: ${orders(listed)}; the walk's lists that missed its wizard window still held another of its windows in ${missed(walked).filter((r) => r.windows > 0).length} of ${missed(walked).length} (${orders(missed(walked))})`)
       expect(listed, 'one list a round').toHaveLength(LIST_ROUNDS)
-      expect(listed.filter((n) => n === 0).length, 'lists without the copy\'s wizard window').toBe(0)
+      expect(missed(listed).length, 'lists without the copy\'s wizard window').toBe(0)
       // Verify the verifier: the same rounds miss it with the walk.
       expect(walked, 'one walk a round').toHaveLength(LIST_ROUNDS)
-      expect(walked.filter((n) => n === 0).length, 'the walk it replaced misses the window in some round').toBeGreaterThan(0)
+      expect(missed(walked).length, 'the walk it replaced misses the window in some round').toBeGreaterThan(0)
     } finally {
       await endAll([churn.pid, windowed.pid])
     }
