@@ -133,6 +133,8 @@ describe('the compact view (mockup v8)', () => {
     setCompact(true)
     render()
     act(() => { (container.querySelector('[data-testid="panel-tab-saved"]') as HTMLButtonElement).click() })
+    // Saved comes in after Running has faded out (the VM review, finding 8).
+    act(() => { vi.advanceTimersByTime(DENSITY_SWAP_MS + 40) })
     rightClick(container.querySelector('[data-config-id="b"]')!)
     expect(document.querySelector('[data-testid="sidebar-menu"]')).toBeNull()
     expect(document.querySelector('[data-testid="ctx-edit"]')).not.toBeNull()

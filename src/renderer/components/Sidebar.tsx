@@ -70,7 +70,7 @@ import { saveConfigPassword } from '../utils/passwordSaved'
 import { writeSessionInput } from './terminal/tmuxWheelScroll'
 import SidebarSearch from './sidebar/SidebarSearch'
 import HeadMenu from './sidebar/HeadMenu'
-import { SidebarCompactMenu, useDensitySwap, useSidebarCompact } from './sidebar/CompactView'
+import { DENSITY_SWAP_MS, SidebarCompactMenu, useDensitySwap, useSidebarCompact } from './sidebar/CompactView'
 import { matchesName, useListOverflow, type SearchItem } from './sidebar/listSearch'
 import { sidebarSessionOrder } from '../lib/sessionOrder'
 import { useResolvedTheme } from '../hooks/useThemeController'
@@ -249,21 +249,38 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   useEffect(() => {
     if (settingsLoaded && !panelTabTouchedRef.current) setPanelTab(resolveDefaultPanelTab(storedDefaultTab))
   }, [settingsLoaded, storedDefaultTab])
-  // Saved and Running change by a fade, as the compact view does (mockup
-  // v8; 2.1.3-beta.33's VM review, finding 8): the view that comes in is
-  // drawn faded (data-swapping, styles.css) and comes up on --m. At once
-  // under reduced motion.
+  // Saved and Running change by a fade, as the compact view does (mockup v8:
+  // "One fades out, then the other fades in"; 2.1.3-beta.33's VM review,
+  // finding 8): the view on show fades out (data-swapping, styles.css) while
+  // the switch already names the new one; then the other is mounted faded
+  // and comes up on --m. At once under reduced motion, and where the
+  // browser cannot say (no media query).
   const [viewSwapping, setViewSwapping] = useState(false)
+  const [viewTarget, setViewTarget] = useState<PanelTab | null>(null)
   useEffect(() => {
-    if (!viewSwapping) return
+    if (viewTarget === null) return
+    const t = setTimeout(() => { setPanelTab(viewTarget); setViewTarget(null) }, DENSITY_SWAP_MS)
+    return () => clearTimeout(t)
+  }, [viewTarget])
+  useEffect(() => {
+    if (!viewSwapping || viewTarget !== null) return
     // Two frames: the faded view is painted once before it comes up.
     let id = requestAnimationFrame(() => { id = requestAnimationFrame(() => setViewSwapping(false)) })
     return () => cancelAnimationFrame(id)
-  }, [viewSwapping])
+  }, [viewSwapping, viewTarget])
+  // What the switch shows: the view asked for, while the other still fades.
+  const shownTab = viewTarget ?? panelTab
   const selectPanelTab = (tab: PanelTab) => {
     panelTabTouchedRef.current = true
-    if (tab !== panelTab && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) setViewSwapping(true)
-    setPanelTab(tab)
+    if (tab === shownTab) return
+    if (typeof window.matchMedia !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setViewTarget(null); setViewSwapping(false); setPanelTab(tab)
+    } else if (tab === panelTab) {
+      // Back to the view that is still on show: it comes back up.
+      setViewTarget(null); setViewSwapping(false)
+    } else {
+      setViewTarget(tab); setViewSwapping(true)
+    }
   }
   // #461: draggable width. Live width is component state (per-frame updates);
   // the settings write happens ONCE, on pointerup. The stored value is adopted
@@ -407,7 +424,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const renameInputRef = useRef<HTMLInputElement>(null)
   const sessionRenameRef = useRef<HTMLInputElement>(null)
   const sectionRenameRef = useRef<HTMLInputElement>(null)
-  const newSectionInputRef = useRef<HTMLInputElement>(null)
   const newMenuRef = useRef<HTMLDivElement>(null)
   useClickOutside(newMenuRef, () => setShowNewMenu(false))
   // The menu's DOM unmounts with the Saved body (tab switch, rail collapse) —
@@ -1368,9 +1384,9 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           ref={savedTabRef}
           id="panel-tab-saved"
           role="tab"
-          aria-selected={panelTab === 'saved'}
+          aria-selected={shownTab === 'saved'}
           aria-controls="saved-tabpanel"
-          tabIndex={panelTab === 'saved' ? 0 : -1}
+          tabIndex={shownTab === 'saved' ? 0 : -1}
           onClick={() => selectPanelTab('saved')}
           className={PANEL_TAB_CLASS}
           data-testid="panel-tab-saved"
@@ -1393,9 +1409,9 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           ref={runningTabRef}
           id="panel-tab-running"
           role="tab"
-          aria-selected={panelTab === 'running'}
+          aria-selected={shownTab === 'running'}
           aria-controls="running-tabpanel"
-          tabIndex={panelTab === 'running' ? 0 : -1}
+          tabIndex={shownTab === 'running' ? 0 : -1}
           onClick={() => selectPanelTab('running')}
           className={PANEL_TAB_CLASS}
           data-testid="panel-tab-running"
@@ -1453,7 +1469,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
               <button
                 role="menuitem"
                 data-testid="new-menu-section"
-                onClick={() => { setShowNewMenu(false); selectPanelTab('saved'); setShowNewSectionInput(true); setTimeout(() => newSectionInputRef.current?.focus(), 0) }}
+                onClick={() => { setShowNewMenu(false); selectPanelTab('saved'); setShowNewSectionInput(true) }}
                 className="w-full text-left px-3 py-1.5 text-xs hover:bg-[var(--surface-overlay)] transition-colors"
                 style={{ color: 'var(--text-primary)' }}
               >
@@ -1497,8 +1513,9 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         {/* New section inline input */}
         {showNewSectionInput && (
           <div className="flex gap-1 px-1 py-1">
+            {/* autoFocus: Saved may not be drawn yet when New, Section is pressed from Running (it fades in), so the cursor is placed when the input is. */}
             <input
-              ref={newSectionInputRef}
+              autoFocus
               value={newSectionName}
               onChange={(e) => setNewSectionName(e.target.value)}
               onBlur={() => { if (!newSectionName.trim()) { setShowNewSectionInput(false); setNewSectionName('') } }}

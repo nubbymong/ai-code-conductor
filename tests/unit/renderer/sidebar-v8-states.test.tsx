@@ -537,12 +537,14 @@ describe('Running nests a section\'s headings one step, as Saved does (VM review
   })
 })
 
-// 2.1.3-beta.33's VM review of the candidate, finding 8: Saved and Running
-// changed in one frame at full opacity (each panel is mounted only while it
-// is chosen), where the compact view and the Accounts bar fade. The view
-// that comes in is now drawn faded (data-swapping) and comes up on the
-// compact view's own fade; at once under reduced motion.
-describe('Saved and Running change by a fade (VM review, finding 8)', () => {
+// 2.1.3-beta.33's VM review of the candidate, finding 8, and the review of
+// its fix: Saved and Running changed in one frame at full opacity (each panel
+// is mounted only while it is chosen), where the compact view and the Accounts
+// bar fade, and mockup v8 says "One fades out, then the other fades in". The
+// view on show now fades out (data-swapping) while the switch already names
+// the new one, then the other is mounted faded and comes up on the compact
+// view's own fade; at once under reduced motion.
+describe('Saved and Running change by a fade out, then a fade in (VM review, finding 8)', () => {
   let m: ReturnType<typeof mount>
   const realMatchMedia = window.matchMedia
   let reduced = false
@@ -553,32 +555,81 @@ describe('Saved and Running change by a fade (VM review, finding 8)', () => {
     useConfigStore.setState({ groups: [], sections: [], configs: [cfg('c1')] } as any)
     useSessionStore.setState({ sessions: [sess('s1', 'c1')], activeSessionId: 's1' })
     act(() => m.root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] })
   })
-  afterEach(() => { m.done(); (window as any).matchMedia = realMatchMedia })
+  afterEach(() => { vi.useRealTimers(); m.done(); (window as any).matchMedia = realMatchMedia })
   const tab = (name: 'saved' | 'running') => act(() => { (m.container.querySelector(`[data-testid="panel-tab-${name}"]`) as HTMLButtonElement).click() })
-  const panel = (name: 'saved' | 'running') => m.container.querySelector(`[data-testid="${name}-tab"]`) as HTMLElement
-  const frames = () => act(async () => { await new Promise((r) => setTimeout(r, 120)) })
+  const panel = (name: 'saved' | 'running') => m.container.querySelector(`[data-testid="${name}-tab"]`) as HTMLElement | null
+  const selected = (name: 'saved' | 'running') => (m.container.querySelector(`[data-testid="panel-tab-${name}"]`) as HTMLElement).getAttribute('aria-selected')
+  const advance = (ms: number) => act(() => { vi.advanceTimersByTime(ms) })
 
-  it('the view that comes in starts faded and comes up; the stylesheet fades it on the compact view\'s ease', async () => {
+  it('the view on show fades out first, with the switch already on the new one; then the other comes up from faded', () => {
     // This file's stored default is Saved: the first press changes to Running.
-    expect(panel('saved').hasAttribute('data-swapping')).toBe(false)
+    expect(panel('saved')!.hasAttribute('data-swapping')).toBe(false)
     tab('running')
-    expect(panel('running').hasAttribute('data-swapping')).toBe(true)
-    await frames()
-    expect(panel('running').hasAttribute('data-swapping')).toBe(false)
+    // Out: Saved is still drawn, faded; Running is not drawn yet; the switch has moved.
+    expect(panel('saved')!.hasAttribute('data-swapping')).toBe(true)
+    expect(panel('running')).toBeNull()
+    expect(selected('running')).toBe('true')
+    expect(selected('saved')).toBe('false')
+    advance(DENSITY_SWAP_MS - 10)
+    expect(panel('saved')).not.toBeNull()
+    expect(panel('running')).toBeNull()
+    advance(15)
+    // In: Running is drawn faded, then comes up.
+    expect(panel('saved')).toBeNull()
+    expect(panel('running')!.hasAttribute('data-swapping')).toBe(true)
+    advance(40)
+    expect(panel('running')!.hasAttribute('data-swapping')).toBe(false)
+    // And back the other way.
     tab('saved')
-    expect(panel('saved').hasAttribute('data-swapping')).toBe(true)
-    await frames()
-    expect(panel('saved').hasAttribute('data-swapping')).toBe(false)
+    expect(panel('running')!.hasAttribute('data-swapping')).toBe(true)
+    expect(panel('saved')).toBeNull()
+    advance(DENSITY_SWAP_MS + 5)
+    expect(panel('running')).toBeNull()
+    expect(panel('saved')!.hasAttribute('data-swapping')).toBe(true)
+    advance(40)
+    expect(panel('saved')!.hasAttribute('data-swapping')).toBe(false)
     expect(CSS).toContain('.side :is(.side-top, .views, .dock) { transition: opacity var(--m) var(--m-ease); }')
     expect(CSS).toContain('.side .views[data-swapping] { opacity: 0; }')
   })
 
-  it('pressing the view that shows does not fade it; under reduced motion the change is at once', async () => {
+  it('the view on show comes back when it is pressed again mid-fade; the one that shows, or is asked for, is not faded', () => {
     tab('saved')
-    expect(panel('saved').hasAttribute('data-swapping')).toBe(false)
+    expect(panel('saved')!.hasAttribute('data-swapping')).toBe(false)
+    tab('running')
+    tab('running')
+    expect(panel('saved')!.hasAttribute('data-swapping')).toBe(true)
+    tab('saved')
+    expect(panel('saved')!.hasAttribute('data-swapping')).toBe(false)
+    expect(selected('saved')).toBe('true')
+    advance(DENSITY_SWAP_MS + 60)
+    expect(panel('saved')).not.toBeNull()
+    expect(panel('running')).toBeNull()
+    expect(panel('saved')!.hasAttribute('data-swapping')).toBe(false)
+  })
+
+  it('under reduced motion the change is at once, and so is a browser with no media query', () => {
     reduced = true
     tab('running')
-    expect(panel('running').hasAttribute('data-swapping')).toBe(false)
+    expect(panel('saved')).toBeNull()
+    expect(panel('running')!.hasAttribute('data-swapping')).toBe(false)
+    reduced = false
+    ;(window as any).matchMedia = undefined
+    tab('saved')
+    expect(panel('running')).toBeNull()
+    expect(panel('saved')!.hasAttribute('data-swapping')).toBe(false)
+  })
+
+  it('New, Section from Running puts the cursor in the section name once Saved has come up', () => {
+    tab('running')
+    advance(DENSITY_SWAP_MS + 40)
+    expect(panel('running')).not.toBeNull()
+    act(() => { (m.container.querySelector('[data-testid="new-button"]') as HTMLButtonElement).click() })
+    act(() => { (m.container.querySelector('[data-testid="new-menu-section"]') as HTMLButtonElement).click() })
+    advance(DENSITY_SWAP_MS + 40)
+    const input = m.container.querySelector('input[placeholder="Section name"]') as HTMLInputElement
+    expect(input).not.toBeNull()
+    expect(document.activeElement).toBe(input)
   })
 })
