@@ -1213,10 +1213,14 @@ button.grp-tw:hover { color: var(--text-primary); }
 .side[data-density="compact"] .cd-acct { display: none; }
 .side[data-density="compact"] .cd-model { margin-top: 0; }
 .side[data-density="compact"] .session-card .meta { font-size: 9.5px; }
-/* What the compact card gives up as the panel narrows: the bar's track
-   shortens, then goes, and keeps its figure. */
+/* What the compact card gives up as the panel narrows: the model's name
+   shortens to its first word (Fable, for Fable 5.1), as the harness pill's
+   own m1 fit draws it, and the bar's track shortens, then goes, and keeps
+   its figure (mockup v8 .m-short; at the default 256px panel, a card is
+   218px; 2.1.3-beta.33's VM review, finding 9). */
 @container card (width < 244px) {
   .side[data-density="compact"] .cd-track { width: 34px; }
+  .side[data-density="compact"] .hp-tail { grid-template-columns: 0fr; opacity: 0; }
 }
 @container card (width < 188px) {
   .side[data-density="compact"] .cd-rows { grid-template-areas: "top top top" "bar mach model"; }

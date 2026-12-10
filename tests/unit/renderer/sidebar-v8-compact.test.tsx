@@ -220,6 +220,18 @@ describe('every sidebar part has its compact layout (mockup v8)', () => {
     expect(rule(`${C} .cd-name`)).toContain('font-size: 12px')
   })
 
+  // 2.1.3-beta.33's VM review of the candidate, finding 9: at the default
+  // 256px panel a compact card (218px) still showed the whole model name
+  // ("Fable 5.1"); v8 swaps to the short name under 244px of card. The
+  // model's tail goes as the harness pill's own m1 fit takes it.
+  it('under 244px of card, the model\'s name shortens to its first word, as the pill\'s m1 fit does', () => {
+    const at = CSS.indexOf('@container card (width < 244px) {')
+    expect(at).toBeGreaterThan(-1)
+    const block = CSS.slice(at, CSS.indexOf('\n}', at))
+    expect(block).toContain(`${C} .hp-tail { grid-template-columns: 0fr; opacity: 0; }`)
+    expect(CSS).toContain('.hp:is([data-fit="m1"], [data-fit="logo"], [data-bare]) .hp-tail { grid-template-columns: 0fr; opacity: 0; }')
+  })
+
   it('the foot cards: Ask and the tip', () => {
     expect(rule('.fcard')).toContain('padding: 7px 10px')
     expect(rule(`${C} .fcard`)).toContain('padding: 3px 8px 3px 9px')
