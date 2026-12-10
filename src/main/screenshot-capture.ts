@@ -254,7 +254,7 @@ async function getScreenshotsInstance(): Promise<Screenshots> {
     })
     // Electron 45 runs the package's sandboxed preload without Buffer, which
     // its OK and Save call (previous-snap-buffer.ts).
-    // MUTANT (temporary, reverted next): givePreviousSnapItsBuffer(screenshotsInstance.$view?.webContents)
+    givePreviousSnapItsBuffer(screenshotsInstance.$view?.webContents)
   }
   return screenshotsInstance
 }
