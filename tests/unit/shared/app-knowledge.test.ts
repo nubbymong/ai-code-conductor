@@ -874,6 +874,11 @@ describe('Tokenomics says what it counts: this computer only (TK3)', () => {
     expect(pages()).toMatch(/a notice names it and its tokens/)
     expect(pages()).toMatch(/with a notice while it runs; the totals are complete throughout\./)
   })
+  // The Rescan button and its question say one phrase; how long it takes and
+  // that nothing is removed are said here.
+  it('the Feature Guide says what Rescan costs and keeps, which its button and question no longer do (TK9)', () => {
+    expect(pages()).toMatch(/Rescan, which asks first and then reads every transcript again from the start \(it can take a while on a large history and uses disk and processor time while it runs\): nothing is removed and the totals do not double/)
+  })
 })
 
 // [host] Usage track MP10: which account Claude usage counts under, said
