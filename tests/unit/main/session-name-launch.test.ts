@@ -1,3 +1,4 @@
+// HOST QUARANTINE: starts real sh-family shells (POSIX only) running stub programs. [CI] [VM] only -- never run on the owner's machine.
 // 2.1.3-beta.34 (lane NS): the tab's name reaches Claude Code's `--name`
 // intact, as data, on every transport (src/main/session-name-launch.ts):
 //  - a line typed into this computer's shell carries only a reference to the
