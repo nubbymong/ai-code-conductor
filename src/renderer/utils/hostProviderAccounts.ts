@@ -10,6 +10,7 @@
 // named by `profileId`, as before. Main asks its own package the same
 // (RemoteAccounts.accountOption).
 import type { ProviderId } from '../../shared/types'
+import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 import type { AccountsSnapshot } from '../../shared/providers/accounts-view'
 import { listRendererProviders, tryGetRendererProvider } from '../providers/core'
 import { accountDisplayName } from '../stores/providerAccountsStore'
@@ -74,4 +75,12 @@ export function registryHostNamer(accounts: readonly HostListedAccount[], fallba
  *  sign-in, and nothing of this computer's sign-in is resolved for it. */
 export function remoteSpawnAccount(s: { providerAccountId?: string } | null | undefined, provider: ProviderId | undefined, ssh: boolean): { providerAccountId?: string } {
   return ssh && signsInByRegistry(provider) && s?.providerAccountId ? { providerAccountId: s.providerAccountId } : {}
+}
+
+/** 2.1.3-beta.34 (Restart session v2): the version of provider `p`'s CLI a
+ *  machine's last Check found (Claude Code's, or Codex's); a tab with no
+ *  provider runs Claude Code. */
+export function machineCliVersion(m: { claudeVersion?: string; codexVersion?: string }, p: ProviderId | undefined): string | undefined {
+  const byProvider: Partial<Record<ProviderId, string | undefined>> = { claude: m.claudeVersion, codex: m.codexVersion }
+  return byProvider[p ?? DEFAULT_PROVIDER_ID]
 }

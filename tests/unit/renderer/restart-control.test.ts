@@ -1,0 +1,270 @@
+// @vitest-environment jsdom
+/**
+ * 2.1.3-beta.34 (the approved "Restart session" mockup v2, canvas 838cdcb5;
+ * D1 to D5): the status line's one Restart, as rules
+ * (src/renderer/lib/restartControl.ts) and as a run
+ * (src/renderer/lib/restartRun.ts), on every kind of tab.
+ *
+ * - Its words: Restart; "<Name> update" with an up mark beside it while an
+ *   update waits; "Told" with a tick once told; Updating; Restarting. The
+ *   word Restart is the same in every state.
+ * - Its warning: the session's state (idle, working, idle + N background
+ *   tasks), the update chip with its version, the machine on a tab on
+ *   another machine; it opens on Tell session while the session works or
+ *   runs background tasks, else on Restart.
+ * - A real restart on each kind: this computer (and a tab the local session
+ *   helper holds) and an SSH tab on the usual path restart the tab; an SSH
+ *   tab under tmux ends the tmux session there FIRST, then restarts; a tab
+ *   through the session helper asks main to end the program there.
+ * - With an update that installs: Updating (an info toast that stays, the
+ *   machine named on a tab elsewhere), the install step, then the restart,
+ *   then Updated once the new start shows. A failed step ends nothing, says
+ *   Update failed with the machine's reason, Retry (no second warning when
+ *   idle; the warning when busy) and Restart without update. A session that
+ *   must end before its install starts again either way.
+ *
+ * Mutants this must catch: the tmux end after the kill (or none); a restart
+ * before the install step passed; a restart after it failed; no Updated; a
+ * Retry that opens a second warning while idle; the update chip without
+ * its version; Tell focused while idle.
+ */
+import { describe, it, expect, vi } from 'vitest'
+import {
+  RESTART_WORDS, hasReconnect, restartFace, restartTabKind, stateChipWords, tellWords, waitingUpdate, warningChips, warningFocus,
+  type WaitingUpdate,
+} from '../../../src/renderer/lib/restartControl'
+import { runRestart, tellSession, UPDATED_MS, type RestartRunDeps, type RestartRunInput } from '../../../src/renderer/lib/restartRun'
+
+const UPDATE: WaitingUpdate = { name: 'Tool', version: '1.4.0', installs: true }
+
+describe('the control\'s words', () => {
+  it('Restart, the update, Told, Updating, Restarting', () => {
+    expect(restartFace('idle', null, false)).toEqual({ state: null, word: 'Restart', adapt: false, busy: false })
+    expect(restartFace('idle', UPDATE, false)).toEqual({ state: { mark: 'up', text: 'Tool update' }, word: 'Restart', adapt: true, busy: false })
+    expect(restartFace('idle', UPDATE, true)).toEqual({ state: { mark: 'tick', text: 'Told' }, word: 'Restart', adapt: true, busy: false })
+    expect(restartFace('updating', UPDATE, false)).toMatchObject({ state: null, word: 'Updating', busy: true })
+    expect(restartFace('restarting', UPDATE, true)).toMatchObject({ state: null, word: 'Restarting', busy: true })
+  })
+})
+
+describe('an update that waits', () => {
+  const base = { name: 'Tool', kind: 'local' as const, onScreen: false, localInstall: true, machineInstall: false }
+  it('a newer release than the one installed, with an install step where it runs', () => {
+    expect(waitingUpdate({ ...base, installed: '1.3.0', latest: '1.4.0' })).toEqual({ name: 'Tool', version: '1.4.0', installs: true })
+    expect(waitingUpdate({ ...base, installed: '1.4.0', latest: '1.4.0' })).toBeNull()
+    expect(waitingUpdate({ ...base, installed: '1.5.0', latest: '1.4.0' })).toBeNull()
+    expect(waitingUpdate({ ...base, installed: '1.3.0', latest: '1.4.0', localInstall: false })).toBeNull()
+    expect(waitingUpdate({ ...base, installed: '1.3.0' })).toBeNull()
+    expect(waitingUpdate({ ...base, installed: '1.3.0', latest: '1.4.0 && id' })).toBeNull()
+  })
+
+  it('on another machine: by the machine\'s own version and its session helper', () => {
+    expect(waitingUpdate({ ...base, kind: 'remote', machineInstall: true, installed: '1.3.0', latest: '1.4.0' })).toEqual({ name: 'Tool', version: '1.4.0', installs: true })
+    expect(waitingUpdate({ ...base, kind: 'ssh', machineInstall: false, installed: '1.3.0', latest: '1.4.0' })).toBeNull()
+  })
+
+  it('the harness\'s own notice: here a restart alone applies it; elsewhere it installs there too, where it can', () => {
+    expect(waitingUpdate({ ...base, onScreen: true })).toEqual({ name: 'Tool', installs: false })
+    expect(waitingUpdate({ ...base, kind: 'remote', onScreen: true, machineInstall: true })).toEqual({ name: 'Tool', installs: true })
+    expect(waitingUpdate({ ...base, kind: 'ssh', onScreen: true, machineInstall: false })).toEqual({ name: 'Tool', installs: false })
+  })
+})
+
+describe('the warning', () => {
+  it('its chips: the state, the update with its version, the machine', () => {
+    expect(warningChips(false, 0, null, null)).toEqual([{ kind: 'state', text: 'idle' }])
+    expect(warningChips(true, 0, UPDATE, 'Pi')).toEqual([{ kind: 'state', text: 'working', tone: 'working' }, { kind: 'update', text: 'Tool 1.4.0' }, { kind: 'machine', text: 'Pi' }])
+    expect(stateChipWords(false, 1)).toBe('idle + 1 background task')
+    expect(stateChipWords(false, 3)).toBe('idle + 3 background tasks')
+  })
+
+  it('opens on Tell session while the session works or runs background tasks, else on Restart', () => {
+    expect(warningFocus(true, 0, true)).toBe('tell')
+    expect(warningFocus(false, 2, true)).toBe('tell')
+    expect(warningFocus(false, 0, true)).toBe('restart')
+    expect(warningFocus(true, 0, false)).toBe('restart')
+  })
+
+  it('Tell session\'s words', () => {
+    expect(tellWords(null)).toBe('Restarting soon: stop background agents, write a resume prompt, then say ready.')
+    expect(tellWords('Tool')).toBe('Restarting soon to apply the Tool update: stop background agents, write a resume prompt, then say ready.')
+  })
+})
+
+describe('the tab\'s kind', () => {
+  it('this computer, SSH on the usual path, SSH under tmux, through the session helper', () => {
+    expect(restartTabKind({ sessionType: 'local' } as any, false)).toBe('local')
+    expect(restartTabKind({ sessionType: 'ssh' } as any, false)).toBe('ssh')
+    expect(restartTabKind({ sessionType: 'ssh', sshTmuxPersistent: true } as any, false)).toBe('ssh-tmux')
+    expect(restartTabKind({ sessionType: 'ssh', sshTmuxPersistent: true } as any, true)).toBe('remote')
+  })
+
+  it('Reconnect only beside a tab its machine keeps', () => {
+    expect(hasReconnect({ remoteVia: 'helper' }, 'remote')).toBe(true)
+    expect(hasReconnect({ remoteVia: 'helper', remoteNotKept: true }, 'remote')).toBe(false)
+    expect(hasReconnect({}, 'remote')).toBe(false)
+    expect(hasReconnect({ remoteVia: 'helper' }, 'ssh-tmux')).toBe(false)
+  })
+})
+
+function harness(over: Partial<RestartRunDeps> = {}) {
+  const order: string[] = []
+  const notices: any[] = []
+  let restarted: (() => void) | null = null
+  const d: RestartRunDeps = {
+    session: () => ({ id: 's1', provider: 'tool', status: 'idle' } as any),
+    install: vi.fn(async () => { order.push('install'); return { ok: true } as const }),
+    restartHere: vi.fn((_s, pick) => { order.push(pick ? 'restart-pick' : 'restart'); return true }),
+    endTmux: vi.fn(() => { order.push('end-tmux') }),
+    restartOnMachine: vi.fn(async () => { order.push('restart-there'); return { ok: true, message: 'ok' } }),
+    endFirst: vi.fn(() => { order.push('end-first') }),
+    markRestarting: vi.fn(() => { order.push('restarting') }),
+    whenRestarted: vi.fn((_id, done) => { restarted = done }),
+    notify: vi.fn((_id, n) => { notices.push(n) }),
+    setUpdating: vi.fn((_id, on) => { order.push(on ? 'updating' : 'updated') }),
+    setTold: vi.fn(),
+    openWarning: vi.fn(),
+    ...over,
+  }
+  return { d, order, notices, restarted: () => restarted?.() }
+}
+const input = (over: Partial<RestartRunInput> = {}): RestartRunInput => ({ sessionId: 's1', kind: 'local', update: null, machine: null, endsFirst: false, ...over })
+
+describe('a real restart on each kind of tab', () => {
+  it('this computer (node-pty, or held by the local session helper): the tab\'s restart, Restarting', async () => {
+    const h = harness()
+    expect(await runRestart(input(), h.d)).toBe(true)
+    expect(h.order).toEqual(['restart', 'restarting'])
+    expect(h.d.install).not.toHaveBeenCalled()
+  })
+
+  it('SSH on the usual path: the tab\'s restart (the program ends with its link)', async () => {
+    const h = harness()
+    await runRestart(input({ kind: 'ssh', machine: 'Pi' }), h.d)
+    expect(h.order).toEqual(['restart', 'restarting'])
+  })
+
+  it('SSH under tmux: the tmux session there ends FIRST, then the restart', async () => {
+    const h = harness()
+    await runRestart(input({ kind: 'ssh-tmux', machine: 'Pi' }), h.d)
+    expect(h.order).toEqual(['end-tmux', 'restart', 'restarting'])
+  })
+
+  it('through the session helper: main is asked to end the program there; the tab\'s restart is never the plain one', async () => {
+    const h = harness()
+    await runRestart(input({ kind: 'remote', machine: 'Pi' }), h.d)
+    expect(h.order).toEqual(['restart-there', 'restarting'])
+    expect(h.d.restartHere).not.toHaveBeenCalled()
+  })
+
+  it('a pick is handed on', async () => {
+    const h = harness()
+    await runRestart(input({ pick: true }), h.d)
+    expect(h.order).toEqual(['restart-pick', 'restarting'])
+  })
+
+  it('a refused restart says so and is not marked Restarting', async () => {
+    const h = harness({ restartHere: vi.fn(() => false) })
+    expect(await runRestart(input(), h.d)).toBe(false)
+    expect(h.d.markRestarting).not.toHaveBeenCalled()
+    expect(h.notices.at(-1).text).toBe(RESTART_WORDS.notRestarted)
+  })
+})
+
+describe('with an update that installs', () => {
+  it('Updating (stays, the machine named), the install step, the restart, then Updated for 3.2 s', async () => {
+    const h = harness()
+    await runRestart(input({ kind: 'remote', update: UPDATE, machine: 'Pi' }), h.d)
+    expect(h.order).toEqual(['updating', 'install', 'updated', 'restart-there', 'restarting'])
+    expect(h.notices[0]).toMatchObject({ text: 'Updating Tool', tone: 'info', icon: 'up', ms: null, where: 'Pi' })
+    expect(h.d.install).toHaveBeenCalledWith({ sessionId: 's1', providerId: 'tool' })
+    h.restarted()
+    expect(h.notices.at(-1)).toMatchObject({ text: 'Updated', hint: ['Tool 1.4.0'], tone: 'ok', ms: UPDATED_MS, where: 'Pi' })
+  })
+
+  it('an SSH tab on the usual path names its machine to the step', async () => {
+    const h = harness()
+    await runRestart(input({ kind: 'ssh', update: UPDATE, machine: 'Pi', did: 'd'.repeat(32) }), h.d)
+    expect(h.d.install).toHaveBeenCalledWith({ sessionId: 's1', providerId: 'tool', did: 'd'.repeat(32) })
+  })
+
+  it('here, no machine chip', async () => {
+    const h = harness()
+    await runRestart(input({ update: UPDATE, machine: 'ignored' }), h.d)
+    expect(h.notices[0].where).toBeUndefined()
+  })
+
+  it('an update that does not install (the harness updated itself here): no step, the restart, then Updated', async () => {
+    const h = harness()
+    await runRestart(input({ update: { name: 'Tool', installs: false } }), h.d)
+    expect(h.order).toEqual(['restart', 'restarting'])
+    h.restarted()
+    expect(h.notices.at(-1)).toMatchObject({ text: 'Updated', hint: ['Tool'] })
+  })
+
+  it('a failed step ends nothing: Update failed, the reason, the line, Retry and Restart without update', async () => {
+    const h = harness({ install: vi.fn(async () => ({ ok: false as const, reason: 'Permission denied', line: 'EACCES there' })) })
+    expect(await runRestart(input({ kind: 'remote', update: UPDATE, machine: 'Pi' }), h.d)).toBe(false)
+    expect(h.d.restartOnMachine).not.toHaveBeenCalled()
+    expect(h.d.markRestarting).not.toHaveBeenCalled()
+    const n = h.notices.at(-1)
+    expect(n).toMatchObject({ text: 'Update failed', hint: ['Permission denied'], tone: 'error', ms: null, where: 'Pi', copy: 'EACCES there' })
+    expect(n.action.label).toBe('Retry')
+    expect(n.menu.map((m: any) => m.label)).toEqual(['Restart without update'])
+    // Retry, idle: the step again, no warning.
+    n.action.run()
+    await Promise.resolve(); await Promise.resolve()
+    expect(h.d.install).toHaveBeenCalledTimes(2)
+    expect(h.d.openWarning).not.toHaveBeenCalled()
+  })
+
+  it('Retry while the session is busy opens the warning instead', async () => {
+    const h = harness({ install: vi.fn(async () => ({ ok: false as const, reason: 'No answer', line: 'x' })) })
+    await runRestart(input({ update: UPDATE, busy: () => true }), h.d)
+    h.notices.at(-1).action.run()
+    expect(h.d.openWarning).toHaveBeenCalledWith('s1')
+    expect(h.d.install).toHaveBeenCalledTimes(1)
+  })
+
+  it('"Restart without update": the restart alone', async () => {
+    const h = harness({ install: vi.fn(async () => ({ ok: false as const, reason: 'No answer', line: 'x' })) })
+    await runRestart(input({ update: UPDATE }), h.d)
+    h.notices.at(-1).menu[0].run()
+    await Promise.resolve(); await Promise.resolve()
+    expect(h.d.install).toHaveBeenCalledTimes(1)
+    expect(h.d.restartHere).toHaveBeenCalledTimes(1)
+  })
+
+  it('a session that ends before its install: ended first, and started again even when the step failed', async () => {
+    const ok = harness()
+    await runRestart(input({ update: UPDATE, endsFirst: true }), ok.d)
+    expect(ok.order).toEqual(['updating', 'end-first', 'install', 'updated', 'restart', 'restarting'])
+    const failed = harness({ install: vi.fn(async () => { failed.order.push('install'); return { ok: false as const, reason: 'File in use', line: 'EBUSY' } }) })
+    await runRestart(input({ update: UPDATE, endsFirst: true }), failed.d)
+    expect(failed.order).toEqual(['updating', 'end-first', 'install', 'updated', 'restart', 'restarting'])
+    expect(failed.notices.some((n) => n.text === 'Update failed')).toBe(true)
+  })
+
+  it('an install that throws is a failure with No answer', async () => {
+    const h = harness({ install: vi.fn(async () => { throw new Error('gone') }) })
+    await runRestart(input({ update: UPDATE }), h.d)
+    expect(h.notices.at(-1)).toMatchObject({ text: 'Update failed', hint: ['No answer'], copy: 'gone' })
+  })
+})
+
+describe('Tell session', () => {
+  it('types the heads-up, and marks Told for the tab\'s run', async () => {
+    const setTold = vi.fn(); const notify = vi.fn()
+    const submit = vi.fn(async () => ({ outcome: 'sent' as const }))
+    expect(await tellSession('s1', 'Tool', 'run-1', { setTold, notify }, submit)).toBe(true)
+    expect(submit).toHaveBeenCalledWith({ sessionId: 's1', text: tellWords('Tool') })
+    expect(setTold).toHaveBeenCalledWith('s1', 'run-1')
+  })
+
+  it('not sent: Not told, and no Told', async () => {
+    const setTold = vi.fn(); const notify = vi.fn()
+    expect(await tellSession('s1', null, 'run-1', { setTold, notify }, async () => ({ outcome: 'not-sent', reason: 'session-gone' } as any))).toBe(false)
+    expect(setTold).not.toHaveBeenCalled()
+    expect(notify).toHaveBeenCalledWith('s1', expect.objectContaining({ text: 'Not told' }))
+  })
+})

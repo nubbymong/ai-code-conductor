@@ -10,7 +10,6 @@ import { useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { formatTokens, formatDuration } from '../utils/terminalFormatting'
 import { canSwitchAccountForSession } from '../utils/sessionLaunch'
 import { useCodexReviewUsage } from '../hooks/useCodexReviewUsage'
-import { useRestartSession } from '../hooks/useRestartSession'
 import { useHelperTabHost } from '../hooks/useHelperTabHost'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { useRegionTypography } from '../hooks/useTypography'
@@ -32,9 +31,8 @@ import {
 import { resolvePickedModelId } from '../../shared/model-registry'
 import { useRegistryStore } from '../stores/registryStore'
 import AiUsageChip from './github/AiUsageChip'
-import { RemoteRestartControl } from './RemoteRestartControl'
-import { RESTART_RAISED_STYLE, RestartWord, isRestarting, useIsRestarting } from './RestartWord'
-import { markRestarting, useTabLinkStore } from '../stores/tabLinkStore'
+import { RestartControl } from './RestartControl'
+import { useTabLinkStore } from '../stores/tabLinkStore'
 import { typeIntoCodexComposer, codexOnAnotherMachine, typeCodexCommandOnMachine, codexPlanModeShown, type CodexTyping } from '../lib/codexComposer'
 import { codexModelOptions, codexEffortSupported } from '../codex-models'
 import { sessionViewKey } from '../utils/tabViewKeys'
@@ -325,8 +323,6 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   const codexReviewOn = useSettingsStore((s) => usesCodex(s.settings))
   const codexReviewEligible = codexReviewOn && session?.provider === 'claude' && !session?.shellOnly && session?.sessionType !== 'ssh'
   const codexReview = useCodexReviewUsage(codexReviewEligible ? sessionId : null)
-  const { restart } = useRestartSession(session, false)
-  const restarting = useIsRestarting(sessionId)
   // 2.1.3-beta.33 (lane V3, from lane V1; the approved "Notices and dialogs"
   // mockup v1): while the tab is not live (re-attaching, restarting, or its
   // link off: stores/tabLinkStore.ts) the strip's account, telemetry and
@@ -474,14 +470,6 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
     }
     setOpenPicker(null)
   }
-  // 2.1.3-beta.33 (lane V1; the approved "Notices and dialogs" mockup v1, its
-  // Restart): a Restart that went restarts the tab's CLI, and its button
-  // reads Restarting until the new start's first output (RestartWord;
-  // stores/tabLinkStore.ts). One that was refused changes nothing. While it
-  // restarts the button is raised and takes no press (lane V1 review, MINOR
-  // 2; the mockup's Restart: a second press would end the CLI that is
-  // starting).
-  const onRestart = () => { if (isRestarting(sessionId)) return; if (restart()) markRestarting(sessionId) }
   // While the tab is not live no control of the strip takes a press, by
   // pointer or by key (lane V3, b3): a picker would write to a CLI that is
   // not there yet. Restart too, while the tab re-attaches or its link is off:
@@ -491,17 +479,13 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
     e.preventDefault()
     e.stopPropagation()
   }
-  const restartHover = {
-    onMouseEnter: (e: React.MouseEvent<HTMLButtonElement>) => { if (isRestarting(sessionId)) return; e.currentTarget.style.background = 'color-mix(in srgb, var(--status-danger) 14%, transparent)'; e.currentTarget.style.color = 'var(--status-danger)' },
-    onMouseLeave: (e: React.MouseEvent<HTMLButtonElement>) => { if (isRestarting(sessionId)) return; e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-muted)' },
-  }
 
   if (!session) return null
 
   // Terminal-only (shell) sessions get just a Restart control, in the same
   // bottom-right position and styling as a Claude session — no telemetry and no
   // Claude-only Model/Compact/account controls (those write slash-commands a raw
-  // shell would not understand). restart() already handles a shell session (kill
+  // shell would not understand). Its restart is the tab's (kill
   // PTY + remount → generic respawn, skipping the resume picker). Placed before
   // the status-line guard so Restart shows regardless of the status-line toggle.
   if (session.shellOnly) {
@@ -514,18 +498,8 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
       >
         <div className="flex-1" aria-hidden />
         <div className="flex items-center shrink-0" data-strip-ctrl="" onClickCapture={holdWhileLinked}>
-          <button
-            onClick={onRestart}
-            className={CONTROL_PILL}
-            style={restarting ? RESTART_RAISED_STYLE : { background: 'transparent', border: '1px solid transparent', color: 'var(--text-muted)' }}
-            {...restartHover}
-            aria-disabled={restarting || !!link || undefined}
-            title="Restart session"
-            data-testid="strip-restart"
-            data-strip-restart=""
-          >
-            <RestartWord key={sessionId} sessionId={sessionId} />
-          </button>
+          {/* 2.1.3-beta.34 (Restart session v2): the one Restart, with its warning. */}
+          <RestartControl session={session} viaHelper={false} pillClass={CONTROL_PILL} />
         </div>
       </div>
     )
@@ -1032,31 +1006,13 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
           </button>
           {/* Divider -- sets Restart apart as the disruptive action. */}
           <span className="w-px self-stretch my-1.5 mx-0.5" style={{ background: 'var(--border-subtle)' }} aria-hidden />
-          {/* planning #498: a tab that runs its CLI on another machine through
-              the session helper has a Restart menu with Restart <CLI> on
-              <machine>, offered in one click while its update notice shows. */}
-          {helperTab.viaHelper ? (
-            <div className="flex items-center gap-1 shrink-0" data-strip-restart="">
-              <RemoteRestartControl session={session} machine={helperTab.host?.machineName ?? session.sshConfig?.host} onNote={setCommandNote} pillClass={CONTROL_PILL} />
-            </div>
-          ) : (
-          <button
-            onClick={onRestart}
-            className={CONTROL_PILL}
-            style={restarting ? RESTART_RAISED_STYLE : {
-              background: 'transparent',
-              border: '1px solid transparent',
-              color: 'var(--text-muted)',
-            }}
-            {...restartHover}
-            aria-disabled={restarting || !!link || undefined}
-            title="Restart session"
-            data-testid="strip-restart"
-            data-strip-restart=""
-          >
-            <RestartWord key={sessionId} sessionId={sessionId} />
-          </button>
-          )}
+          {/* 2.1.3-beta.34 (the approved "Restart session" mockup v2, D1): the
+              one Restart on every kind of tab, for every harness: it restarts
+              the harness where it runs, applies an update that waits, and
+              opens its warning first, every time (RestartControl). The
+              Restart menu and the update offer of planning #498 are gone;
+              a tab its machine keeps has Reconnect beside it. */}
+          <RestartControl session={session} viaHelper={helperTab.viaHelper} pillClass={CONTROL_PILL} />
         </div>
       )}
     </div>

@@ -1,0 +1,73 @@
+import { create } from 'zustand'
+import { NO_UPDATE_READING, type ProgramUpdateReading } from '../../shared/program-update'
+
+/**
+ * 2.1.3-beta.34 (the approved "Restart session" mockup v2): what the status
+ * line's one Restart keeps between renders, per tab: its warning (open, and
+ * whether it restarts on a picked conversation), Told (Tell session went,
+ * for the run of the tab it went to), and Updating (the install step runs).
+ * And, for every tab, what main has read of the harnesses' updates
+ * (program-update:reading), loaded once and kept current by main's push.
+ */
+interface RestartFlowState {
+  /** Each tab's open warning; `pick`: its Restart opens the conversation
+   *  picker (the session header's "Pick a conversation"). */
+  warning: Record<string, { pick: boolean }>
+  /** Each tab told of the restart, by the run stamp of the tab then: a
+   *  restart (a new run) forgets it. */
+  told: Record<string, string>
+  /** Each tab whose install step runs now. */
+  updating: Record<string, true>
+  reading: ProgramUpdateReading
+  openWarning: (sessionId: string, pick?: boolean) => void
+  closeWarning: (sessionId: string) => void
+  setTold: (sessionId: string, stamp: string | null) => void
+  setUpdating: (sessionId: string, on: boolean) => void
+  receive: (reading: ProgramUpdateReading | null | undefined) => void
+  /** Ask main once, and subscribe to its pushes (once per app run). */
+  load: () => void
+}
+
+function without<T>(map: Record<string, T>, id: string): Record<string, T> {
+  if (!(id in map)) return map
+  const next = { ...map }
+  delete next[id]
+  return next
+}
+
+/** A reading as main gives it, checked: anything else reads as none. */
+export function readingOf(r: unknown): ProgramUpdateReading {
+  if (!r || typeof r !== 'object') return NO_UPDATE_READING
+  const o = r as Partial<ProgramUpdateReading>
+  const latest: Record<string, string> = {}
+  if (o.latest && typeof o.latest === 'object') for (const [k, v] of Object.entries(o.latest)) if (typeof v === 'string') latest[k] = v
+  const list = (x: unknown): string[] => (Array.isArray(x) ? x.filter((v): v is string => typeof v === 'string') : [])
+  return { latest, localInstall: list(o.localInstall), localEndsFirst: list(o.localEndsFirst) }
+}
+
+let loaded = false
+
+export const useRestartFlowStore = create<RestartFlowState>((set, get) => ({
+  warning: {},
+  told: {},
+  updating: {},
+  reading: NO_UPDATE_READING,
+  openWarning: (sessionId, pick = false) => set((s) => ({ warning: { ...s.warning, [sessionId]: { pick } } })),
+  closeWarning: (sessionId) => set((s) => ({ warning: without(s.warning, sessionId) })),
+  setTold: (sessionId, stamp) => set((s) => ({ told: stamp === null ? without(s.told, sessionId) : { ...s.told, [sessionId]: stamp } })),
+  setUpdating: (sessionId, on) => set((s) => ({ updating: on ? { ...s.updating, [sessionId]: true } : without(s.updating, sessionId) })),
+  receive: (reading) => set({ reading: readingOf(reading) }),
+  load: () => {
+    if (loaded) return
+    const api = window.electronAPI?.programUpdate
+    if (!api) return
+    loaded = true
+    try { api.onChanged((r) => get().receive(r)) } catch { /* no pushes: the first read stands */ }
+    void Promise.resolve().then(() => api.reading()).then((r) => { if (r) get().receive(r) }, () => { /* none read: no update is said */ })
+  },
+}))
+
+/** Tests: forget the one load. */
+export function resetRestartFlowLoad(): void {
+  loaded = false
+}

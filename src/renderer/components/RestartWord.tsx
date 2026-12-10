@@ -55,9 +55,11 @@ function reducedMotion(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
-export function RestartWord({ sessionId }: { sessionId: string }) {
+/** `busyWord`: 2.1.3-beta.34 (Restart session v2), the word while the
+ *  restart's install step runs (Updating), over Restart. */
+export function RestartWord({ sessionId, busyWord }: { sessionId: string; busyWord?: string }) {
   const restarting = useTabLinkStore((s) => s.links[sessionId] === 'restarting')
-  const word = restartWord(restarting)
+  const word = restarting ? restartWord(true) : busyWord ?? restartWord(false)
   const still = reducedMotion()
   const boxRef = useRef<HTMLSpanElement>(null)
   const width = useRef<number | null>(null)

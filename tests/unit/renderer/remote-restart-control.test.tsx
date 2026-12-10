@@ -1,20 +1,31 @@
 // @vitest-environment jsdom
 /**
- * planning #498: the status strip's Restart for a tab that runs Claude Code
- * (or Codex) on another machine through the session helper
- * (components/RemoteRestartControl.tsx, lib/remoteProgramRestart.ts).
+ * planning #498, then 2.1.3-beta.34 (the approved "Restart session" mockup
+ * v2, canvas 838cdcb5): the status line's one Restart on a tab that runs
+ * Claude Code or Codex on another machine through the session helper
+ * (components/RestartControl.tsx, lib/restartRun.ts,
+ * lib/remoteProgramRestart.ts), and its Reconnect
+ * (components/RemoteRestartControl.tsx).
  *
- * - Its Restart is a menu: "Restart" (the tab's Restart, as before) and
- *   "Restart Claude Code on <machine>" (Codex for a Codex tab).
- * - That action asks main first (machines.remote.restartProgram) and only on
- *   its ok restarts the tab, keeping its partner terminal; a refusal is
- *   shown as the strip's note and nothing is restarted.
- * - While the tab's screen shows Claude Code's "Update installed ... restart
- *   to apply" notice, the action is offered in one click; never for Codex.
+ * - A press opens the warning; only its Restart restarts. The restart asks
+ *   main first (machines.remote.restartProgram: the CLI there is ended at
+ *   the kill, never attached to again) and only on its ok restarts the tab,
+ *   keeping its partner terminal; a refusal says so in the tab's toast and
+ *   nothing is restarted.
+ * - An update waiting (Claude Code's notice on its screen, or a newer Codex
+ *   release than the machine's) reads "<Name> update" beside Restart; its
+ *   Restart runs the install step on the machine first (program-update:run),
+ *   then the restart; a failed one ends nothing and offers Retry and
+ *   "Restart without update".
+ * - Codex's update is read from versions, here and on this computer, and is
+ *   advertised as Claude Code's is.
+ * - Reconnect (the re-attach a plain Restart did before) is drawn only for a
+ *   tab its machine keeps, and asks main nothing.
  *
  * Mutants this must catch: a restart before main's answer or on its refusal;
- * a restart that kills the partner too; an offer shown with no notice on
- * screen; the plain Restart routed through main's door.
+ * a restart that kills the partner too; a restart on the press itself; an
+ * update with no install step on the machine; a failed install that restarts
+ * anyway; no Codex update advertised; Reconnect routed through main's door.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
@@ -37,12 +48,16 @@ vi.mock('../../../src/renderer/components/terminal/screenRegistry', () => ({
   readSessionScreen: (id: string) => (id === 'rs1' ? screen : null),
 }))
 
-const { RemoteRestartControl } = await import('../../../src/renderer/components/RemoteRestartControl')
-const { restartProgramOnMachine, restartProgramLabel } = await import('../../../src/renderer/lib/remoteProgramRestart')
+const { RestartControl } = await import('../../../src/renderer/components/RestartControl')
+const { RemoteReconnect } = await import('../../../src/renderer/components/RemoteRestartControl')
+const { restartProgramOnMachine, updateInstalledOnScreen, backgroundTasksOnScreen } = await import('../../../src/renderer/lib/remoteProgramRestart')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
+const { useRestartFlowStore } = await import('../../../src/renderer/stores/restartFlowStore')
+const { useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
+const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
+const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
-const { updateInstalledOnScreen } = await import('../../../src/renderer/lib/remoteProgramRestart')
 // The names and the update rule are each provider's own word (its renderer
 // descriptor), as the app composes them at load.
 composeRendererProviders()
@@ -53,18 +68,20 @@ const PROMPT = { text: String.fromCharCode(0x276f), typed: String.fromCharCode(0
 const footer = (t: string) => ({ text: t, typed: t })
 const WITH_NOTICE = [RULE, PROMPT, RULE, footer(`  ? for shortcuts      Update installed ${DOT} /restart to apply`)]
 const WITHOUT_NOTICE = [RULE, PROMPT, RULE, footer('  ? for shortcuts')]
+const DID = 'a'.repeat(32)
+const MACHINE = { did: DID, label: 'Pi', name: 'Pi', target: 'dev@pi.lan:22', checked: true, lastCheck: { at: 1, ok: true }, claudeVersion: '2.1.300', codexVersion: '0.170.0' }
 
 function makeSession(over: Partial<Session> = {}): Session {
   return {
     id: 'rs1', label: 'pi work', workingDirectory: '~/work', model: '', color: '#ff0000', status: 'idle', createdAt: 1,
-    sessionType: 'ssh', provider: 'claude', sshConfig: { host: 'pi.lan', port: 22, username: 'dev', remotePath: '~/work' }, remoteVia: 'helper', ...over,
+    sessionType: 'ssh', provider: 'claude', sshConfig: { host: 'pi.lan', port: 22, username: 'dev', remotePath: '~/work' }, remoteVia: 'helper', remoteDid: DID, ...over,
   } as Session
 }
 
 let container: HTMLDivElement
 let root: Root
 let restartProgram: ReturnType<typeof vi.fn>
-let notes: Array<string | null>
+let install: ReturnType<typeof vi.fn>
 beforeEach(() => {
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -72,97 +89,239 @@ beforeEach(() => {
   killSessionPty.mockReset()
   // A Restart pressed in an earlier test leaves its tab's link restarting (nothing here draws the terminal that ends it).
   useTabLinkStore.setState({ links: {} })
+  useRestartFlowStore.setState({ warning: {}, told: {}, updating: {}, reading: { latest: {}, localInstall: ['codex'], localEndsFirst: [] } })
+  useHostAccountsStore.setState({ machines: [MACHINE as any], loaded: true })
+  useProviderAccountsStore.setState({ snapshot: { providers: [{ providerId: 'codex', version: '0.170.0' }, { providerId: 'claude', version: '2.1.300' }] } as any })
+  usePasteHintStore.setState({ notices: {}, held: {}, hints: {}, queued: {} })
   screen = WITHOUT_NOTICE
-  notes = []
   restartProgram = vi.fn(async () => ({ ok: true, message: 'Restarting Claude Code on its machine.' }))
-  ;(globalThis as any).window.electronAPI = { pty: { kill: vi.fn() }, machines: { remote: { restartProgram } } }
+  install = vi.fn(async () => ({ ok: true, machine: 'Pi' }))
+  ;(globalThis as any).window.electronAPI = {
+    pty: { kill: vi.fn(), submitPrompt: vi.fn(async () => ({ outcome: 'sent' })) },
+    machines: { remote: { restartProgram } },
+    programUpdate: { reading: vi.fn(async () => null), run: install, onChanged: vi.fn(() => () => {}) },
+  }
 })
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
+  document.body.querySelectorAll('[data-testid="restart-warning"]').forEach((n) => n.remove())
 })
 
 async function settle(): Promise<void> {
-  for (let i = 0; i < 5; i++) await act(async () => { await Promise.resolve() })
+  for (let i = 0; i < 8; i++) await act(async () => { await Promise.resolve() })
 }
-function renderWith(s: Session) {
+function renderWith(s: Session, viaHelper = true) {
   useSessionStore.setState({ sessions: [s], activeSessionId: s.id, isRestoring: false })
-  act(() => { root.render(<RemoteRestartControl session={s} machine="Pi" onNote={(t) => { notes.push(t) }} pillClass="pill" />) })
+  act(() => { root.render(<RestartControl session={s} viaHelper={viaHelper} pillClass="pill" />) })
 }
-const openMenu = () => act(() => { (container.querySelector('[data-testid="remote-restart"]') as HTMLButtonElement).click() })
-const item = (key: string) => document.body.querySelector(`[data-testid="remote-restart-${key}"]`) as HTMLButtonElement | null
-const offer = () => container.querySelector('[data-testid="remote-update-offer"]') as HTMLButtonElement | null
+const control = () => container.querySelector('[data-testid="strip-restart"]') as HTMLButtonElement
+const warning = () => document.body.querySelector('[data-testid="restart-warning"]')
+const chip = (kind: string) => document.body.querySelector(`[data-testid="restart-chip-${kind}"]`)?.textContent ?? null
+const press = (id: string) => act(() => { (document.body.querySelector(`[data-testid="${id}"]`) as HTMLButtonElement).click() })
+const notice = () => usePasteHintStore.getState().notices.rs1
+async function restartFromWarning(): Promise<void> {
+  act(() => { control().click() })
+  expect(warning()).not.toBeNull()
+  await act(async () => { (document.body.querySelector('[data-testid="restart-warning-restart"]') as HTMLButtonElement).click() })
+  await settle()
+}
 
-describe('the strip\'s Restart for a tab on another machine (planning #498)', () => {
-  it('is a menu of Restart and Restart <CLI> on <machine>', () => {
+describe('the one Restart of a tab on another machine (planning #498, 2.1.3-beta.34)', () => {
+  it('a press opens the warning (title, idle, the machine) and restarts nothing', () => {
     renderWith(makeSession())
-    openMenu()
-    expect(item('tab')!.textContent).toContain('Restart')
-    expect(item('program')!.textContent).toContain('Restart Claude Code on Pi')
-    expect(restartProgramLabel('codex', 'Pi')).toBe('Restart Codex on Pi')
-    expect(restartProgramLabel('claude', '')).toBe('Restart Claude Code on its machine')
+    expect(control().textContent).toBe('Restart')
+    act(() => { control().click() })
+    expect(warning()!.textContent).toContain('Restart session')
+    expect(chip('state')).toBe('idle')
+    expect(chip('machine')).toBe('Pi')
+    expect(chip('update')).toBeNull()
+    expect(restartProgram).not.toHaveBeenCalled()
+    expect(killSessionPty).not.toHaveBeenCalled()
+    // Cancel: nothing restarts.
+    press('restart-warning-cancel')
+    expect(warning()).toBeNull()
+    expect(killSessionPty).not.toHaveBeenCalled()
   })
 
-  it('Restart <CLI> on <machine> asks main first, then restarts the tab, keeping its partner terminal', async () => {
+  it('its Restart asks main first, then restarts the tab, keeping its partner terminal: Restarting', async () => {
     renderWith(makeSession())
-    openMenu()
-    await act(async () => { item('program')!.click() })
-    await settle()
+    await restartFromWarning()
     expect(restartProgram).toHaveBeenCalledWith('rs1')
     expect(killSessionPty).toHaveBeenCalledTimes(1)
     expect(killSessionPty).toHaveBeenCalledWith('rs1', { restart: true, keepPartner: true })
     expect(restartProgram.mock.invocationCallOrder[0]).toBeLessThan(killSessionPty.mock.invocationCallOrder[0])
-    expect(notes.filter((n) => n !== null)).toEqual([])
+    expect(useTabLinkStore.getState().links.rs1).toBe('restarting')
+    expect(control().textContent).toBe('Restarting')
+    // No update waited: no install step.
+    expect(install).not.toHaveBeenCalled()
   })
 
-  it('a refusal is shown as the strip\'s note, and nothing is restarted', async () => {
-    restartProgram.mockResolvedValueOnce({ ok: false, message: 'This tab runs no Claude Code or Codex on its machine. Use Restart.' })
+  it('a refusal is said in the tab\'s toast, and nothing is restarted', async () => {
+    restartProgram.mockResolvedValueOnce({ ok: false, message: 'This tab runs no Claude Code or Codex on its machine.' })
     renderWith(makeSession())
-    openMenu()
-    await act(async () => { item('program')!.click() })
-    await settle()
+    await restartFromWarning()
     expect(killSessionPty).not.toHaveBeenCalled()
-    expect(notes.at(-1)).toBe('This tab runs no Claude Code or Codex on its machine. Use Restart.')
+    expect(notice()?.text).toBe('Not restarted')
+    expect(notice()?.copy).toBe('This tab runs no Claude Code or Codex on its machine.')
+    expect(useTabLinkStore.getState().links.rs1).toBeUndefined()
   })
 
-  it('the plain Restart restarts the tab as before, without asking main', async () => {
-    renderWith(makeSession())
-    openMenu()
-    await act(async () => { item('tab')!.click() })
-    await settle()
-    expect(restartProgram).not.toHaveBeenCalled()
-    expect(killSessionPty).toHaveBeenCalledTimes(1)
-    expect(killSessionPty.mock.calls[0][1]).toEqual({ restart: true })
-  })
-
-  it('offers the action in one click while Claude Code\'s update notice shows, and not otherwise', async () => {
-    renderWith(makeSession())
-    expect(offer()).toBeNull()
-    act(() => { root.unmount() })
-    root = createRoot(container)
+  it('Claude Code\'s update notice: "Claude Code update" beside Restart; its Restart installs on the machine, then restarts, then says Updated', async () => {
     screen = WITH_NOTICE
     renderWith(makeSession())
-    expect(offer()!.textContent).toBe('Update installed: restart Claude Code')
-    await act(async () => { offer()!.click() })
+    expect(control().textContent).toBe(`Claude Code update${DOT}Restart`)
+    expect(control().hasAttribute('data-adapt')).toBe(true)
+    act(() => { control().click() })
+    expect(chip('update')).toBe('Claude Code')
+    await act(async () => { (document.body.querySelector('[data-testid="restart-warning-restart"]') as HTMLButtonElement).click() })
     await settle()
+    expect(install).toHaveBeenCalledWith({ sessionId: 'rs1', providerId: 'claude' })
+    expect(install.mock.invocationCallOrder[0]).toBeLessThan(restartProgram.mock.invocationCallOrder[0])
+    expect(killSessionPty).toHaveBeenCalledWith('rs1', { restart: true, keepPartner: true })
+    expect(notice()?.text).toBe('Updating Claude Code')
+    expect(notice()?.where).toBe('Pi')
+    expect(notice()?.ms).toBeNull()
+    // The new start's first output: Updated, for 3.2 s.
+    act(() => { useTabLinkStore.getState().set('rs1', null) })
+    expect(notice()?.text).toBe('Updated')
+    expect(notice()?.hint).toEqual(['Claude Code'])
+    expect(notice()?.ms).toBe(3200)
+  })
+
+  it('a newer Codex release than the machine\'s: "Codex update", its version on the chip, installed there first', async () => {
+    useRestartFlowStore.setState({ reading: { latest: { codex: '0.172.0' }, localInstall: ['codex'], localEndsFirst: [] } })
+    renderWith(makeSession({ provider: 'codex' }))
+    expect(control().textContent).toBe(`Codex update${DOT}Restart`)
+    act(() => { control().click() })
+    expect(chip('update')).toBe('Codex 0.172.0')
+    await act(async () => { (document.body.querySelector('[data-testid="restart-warning-restart"]') as HTMLButtonElement).click() })
+    await settle()
+    expect(install).toHaveBeenCalledWith({ sessionId: 'rs1', providerId: 'codex' })
     expect(restartProgram).toHaveBeenCalledWith('rs1')
+    act(() => { useTabLinkStore.getState().set('rs1', null) })
+    expect(notice()?.hint).toEqual(['Codex 0.172.0'])
+  })
+
+  it('a Codex tab on this computer: a newer release is advertised and installed here (no machine)', async () => {
+    useRestartFlowStore.setState({ reading: { latest: { codex: '0.172.0' }, localInstall: ['codex'], localEndsFirst: [] } })
+    renderWith(makeSession({ provider: 'codex', sessionType: 'local', sshConfig: undefined, remoteVia: undefined, remoteDid: undefined }), false)
+    expect(control().textContent).toBe(`Codex update${DOT}Restart`)
+    act(() => { control().click() })
+    expect(chip('machine')).toBeNull()
+    await act(async () => { (document.body.querySelector('[data-testid="restart-warning-restart"]') as HTMLButtonElement).click() })
+    await settle()
+    expect(install).toHaveBeenCalledWith({ sessionId: 'rs1', providerId: 'codex' })
+    expect(restartProgram).not.toHaveBeenCalled()
+    expect(killSessionPty).toHaveBeenCalledWith('rs1', { restart: true })
+  })
+
+  it('Codex at the newest release, or with no release read: no update is said', () => {
+    useRestartFlowStore.setState({ reading: { latest: { codex: '0.170.0' }, localInstall: ['codex'], localEndsFirst: [] } })
+    renderWith(makeSession({ provider: 'codex' }))
+    expect(control().textContent).toBe('Restart')
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    useRestartFlowStore.setState({ reading: { latest: {}, localInstall: ['codex'], localEndsFirst: [] } })
+    renderWith(makeSession({ provider: 'codex' }))
+    expect(control().textContent).toBe('Restart')
+  })
+
+  it('a failed install ends nothing: Update failed, the machine\'s reason, Retry and Restart without update', async () => {
+    useRestartFlowStore.setState({ reading: { latest: { codex: '0.172.0' }, localInstall: ['codex'], localEndsFirst: [] } })
+    install.mockResolvedValueOnce({ ok: false, reason: 'Permission denied', line: 'npm error code EACCES', machine: 'Pi' })
+    renderWith(makeSession({ provider: 'codex' }))
+    await restartFromWarning()
+    expect(killSessionPty).not.toHaveBeenCalled()
+    expect(restartProgram).not.toHaveBeenCalled()
+    const n = notice()!
+    expect(n.text).toBe('Update failed')
+    expect(n.tone).toBe('error')
+    expect(n.hint).toEqual(['Permission denied'])
+    expect(n.where).toBe('Pi')
+    expect(n.copy).toBe('npm error code EACCES')
+    expect(n.action?.label).toBe('Retry')
+    expect(n.menu?.map((m) => m.label)).toEqual(['Restart without update'])
+    // Back to the update words.
+    expect(control().textContent).toBe(`Codex update${DOT}Restart`)
+    // Retry (idle): Updating then Restarting, no second warning.
+    await act(async () => { n.action!.run() })
+    await settle()
+    expect(install).toHaveBeenCalledTimes(2)
+    expect(warning()).toBeNull()
+    expect(restartProgram).toHaveBeenCalledTimes(1)
+  })
+
+  it('"Restart without update" restarts with no install step', async () => {
+    useRestartFlowStore.setState({ reading: { latest: { codex: '0.172.0' }, localInstall: ['codex'], localEndsFirst: [] } })
+    install.mockResolvedValueOnce({ ok: false, reason: 'Not reachable', line: 'Not reachable', machine: 'Pi' })
+    renderWith(makeSession({ provider: 'codex' }))
+    await restartFromWarning()
+    await act(async () => { notice()!.menu![0].run() })
+    await settle()
+    expect(install).toHaveBeenCalledTimes(1)
+    expect(restartProgram).toHaveBeenCalledTimes(1)
     expect(killSessionPty).toHaveBeenCalledWith('rs1', { restart: true, keepPartner: true })
   })
 
-  it('makes no offer for a Codex tab, whose notice asks for an install first', () => {
-    screen = WITH_NOTICE
-    renderWith(makeSession({ provider: 'codex' }))
-    expect(offer()).toBeNull()
-    openMenu()
-    expect(item('program')!.textContent).toContain('Restart Codex on Pi')
+  it('Tell session types the heads-up; the control reads Told; nothing restarts until Restart is pressed', async () => {
+    renderWith(makeSession({ status: 'working' }))
+    act(() => { control().click() })
+    expect(chip('state')).toBe('working')
+    // Working: it opens on Tell session, and Restart is the danger colour.
+    expect(document.activeElement?.getAttribute('data-testid')).toBe('restart-warning-tell')
+    expect(document.body.querySelector('[data-testid="restart-warning-restart"]')!.hasAttribute('data-danger')).toBe(true)
+    await act(async () => { press('restart-warning-tell') })
+    await settle()
+    const submit = (window as any).electronAPI.pty.submitPrompt
+    expect(submit).toHaveBeenCalledWith({ sessionId: 'rs1', text: 'Restarting soon: stop background agents, write a resume prompt, then say ready.' })
+    expect(warning()).toBeNull()
+    expect(document.activeElement).toBe(control())
+    expect(control().textContent).toBe(`Told${DOT}Restart`)
+    expect(killSessionPty).not.toHaveBeenCalled()
+    act(() => { control().click() })
+    expect(document.body.querySelector('[data-testid="restart-warning-tell"]')!.textContent).toBe('Tell again')
+  })
+})
+
+describe('Reconnect (the re-attach a Restart did before)', () => {
+  it('is drawn for a tab its machine keeps, not for one it does not keep or a usual SSH tab', () => {
+    renderWith(makeSession())
+    expect(container.querySelector('[data-testid="strip-reconnect"]')).not.toBeNull()
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    renderWith(makeSession({ remoteNotKept: true }))
+    expect(container.querySelector('[data-testid="strip-reconnect"]')).toBeNull()
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    renderWith(makeSession({ remoteVia: undefined }), false)
+    expect(container.querySelector('[data-testid="strip-reconnect"]')).toBeNull()
   })
 
+  it('re-attaches: the tab starts again keeping its partner, without asking main', () => {
+    const s = makeSession()
+    useSessionStore.setState({ sessions: [s], activeSessionId: s.id, isRestoring: false })
+    act(() => { root.render(<RemoteReconnect session={s} pillClass="pill" />) })
+    act(() => { (container.querySelector('[data-testid="strip-reconnect"]') as HTMLButtonElement).click() })
+    expect(restartProgram).not.toHaveBeenCalled()
+    expect(killSessionPty).toHaveBeenCalledWith('rs1', { restart: true, keepPartner: true })
+  })
+})
+
+describe('the screen rules each harness gives', () => {
   it('reads the notice by the rule its provider gives: Claude Code\'s, a tab with no provider as Claude Code, none for Codex', () => {
     expect(updateInstalledOnScreen('claude', WITH_NOTICE)).toBe(true)
     expect(updateInstalledOnScreen(undefined, WITH_NOTICE)).toBe(true)
     expect(updateInstalledOnScreen('claude', WITHOUT_NOTICE)).toBe(false)
     expect(updateInstalledOnScreen('codex', WITH_NOTICE)).toBe(false)
     expect(updateInstalledOnScreen('claude', null)).toBe(false)
+  })
+
+  it('counts the background tasks by Claude Code\'s rule; none for Codex', () => {
+    const withTasks = [RULE, PROMPT, RULE, footer('  ? for shortcuts      2 background tasks')]
+    expect(backgroundTasksOnScreen('claude', withTasks)).toBe(2)
+    expect(backgroundTasksOnScreen('claude', WITHOUT_NOTICE)).toBe(0)
+    expect(backgroundTasksOnScreen('codex', withTasks)).toBe(0)
   })
 })
 
@@ -177,5 +336,11 @@ describe('restartProgramOnMachine', () => {
   it('a Restart the tab refuses after main\'s ok says so', async () => {
     const r = await restartProgramOnMachine(makeSession(), { ask: async () => ({ ok: true, message: 'Restarting.' }), restart: () => false })
     expect(r).toEqual({ ok: false, message: 'The tab could not be restarted now.' })
+  })
+
+  it('a pick is handed to the tab\'s Restart', async () => {
+    const restart = vi.fn(() => true)
+    await restartProgramOnMachine(makeSession(), { ask: async () => ({ ok: true, message: 'Restarting.' }), restart }, { pickConversation: true })
+    expect(restart).toHaveBeenCalledWith(expect.objectContaining({ id: 'rs1' }), { pickConversation: true })
   })
 })

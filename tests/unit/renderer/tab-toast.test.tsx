@@ -613,3 +613,46 @@ describe('it takes no room (the owner: never a notice that moves the status line
     expect(fs.existsSync(path.join(ROOT, 'src', 'renderer', 'components', 'PasteHint.tsx'))).toBe(false)
   })
 })
+
+/**
+ * 2.1.3-beta.34 (the approved "Restart session" mockup v2, D4 and D5): a
+ * restart's toasts. Updating carries the up mark; a toast of a tab on
+ * another machine names it in a chip after its words; Update failed's More
+ * menu holds its own item ("Restart without update") above Copy line, a
+ * rule, then Dismiss.
+ */
+describe('a restart\'s toasts (2.1.3-beta.34)', () => {
+  it('Updating: the up mark, its words, the machine chip, and it stays', () => {
+    render()
+    act(() => { st().notify('s1', { text: 'Updating Tool', tone: 'info', icon: 'up', ms: null, where: 'Pi' }) })
+    expect(q('tab-toast-icon')!.getAttribute('data-icon')).toBe('up')
+    expect(text()).toBe('Updating Tool')
+    expect(q('tab-toast-where')!.textContent).toBe('Pi')
+    tick(60_000)
+    expect(text()).toBe('Updating Tool')
+  })
+
+  it('no machine: no chip', () => {
+    render()
+    act(() => { st().notify('s1', { text: 'Updated', hint: ['Tool 1.4.0'], tone: 'ok', ms: 3200 }) })
+    expect(q('tab-toast-where')).toBeNull()
+    expect(hint()).toBe('Tool 1.4.0')
+  })
+
+  it('Update failed: Retry, and More holds Restart without update, then Copy line, a rule and Dismiss', () => {
+    const retry = vi.fn()
+    const without = vi.fn()
+    render()
+    act(() => { st().notify('s1', { text: 'Update failed', hint: ['Permission denied'], tone: 'error', ms: null, where: 'Pi', action: { label: 'Retry', run: retry }, menu: [{ label: 'Restart without update', run: without }], copy: 'npm error code EACCES' }) })
+    expect(q('tab-toast-action')!.textContent).toBe('Retry')
+    act(() => { q<HTMLButtonElement>('tab-toast-more')!.click() })
+    const items = Array.from(q('tab-toast-menu')!.children).map((c) => (c.getAttribute('role') === 'separator' ? '---' : c.textContent))
+    expect(items).toEqual(['Restart without update', 'Copy line', '---', 'Dismiss'])
+    // The menu opens on its first item.
+    expect(document.activeElement?.textContent).toBe('Restart without update')
+    act(() => { q<HTMLButtonElement>('tab-toast-menu-item')!.click() })
+    expect(without).toHaveBeenCalledTimes(1)
+    expect(q('tab-toast-menu')).toBeNull()
+    expect(retry).not.toHaveBeenCalled()
+  })
+})

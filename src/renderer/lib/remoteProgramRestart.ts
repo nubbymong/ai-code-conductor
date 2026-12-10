@@ -4,29 +4,34 @@
  *
  * A remote CLI updates itself and says so ("Update installed" and "restart
  * to apply" in Claude Code's footer); the update applies only once the CLI
- * is started again. An SSH Persistent tab's Restart attaches to the session
- * its machine keeps, so it never did that. This action does: main marks the
- * tab (remote-helper/index.ts restartRemoteProgram), then the tab restarts as
- * a Restart does, keeping its partner terminal; that Restart's kill ends the
+ * is started again. An SSH Persistent tab's Restart attached to the session
+ * its machine keeps, so it never did that. This does: main marks the tab
+ * (remote-helper/index.ts restartRemoteProgram), then the tab restarts as a
+ * Restart does, keeping its partner terminal; that Restart's kill ends the
  * session on the machine, and its start launches the CLI again on the tab's
- * conversation, with its account, folder and options. A Restart of a local
- * tab is unchanged, and so is the plain Restart of a remote one.
+ * conversation, with its account, folder and options.
+ *
+ * 2.1.3-beta.34 (the approved "Restart session" mockup v2, D1): this is what
+ * the status line's one Restart does on such a tab, every time
+ * (lib/restartRun.ts); the separate update offer and the Restart menu of
+ * planning #498 are gone. The re-attach a Restart did before is the tab's
+ * Reconnect (components/RestartControl.tsx).
  *
  * The update notice is read per harness from the tab's own screen (the one
  * screen reader, components/terminal/screenRegistry.ts), by the rule its
  * renderer descriptor gives (updateInstalledOnScreen): Claude Code's is
  * src/shared/claude-screen.ts claudeUpdateInstalled. Codex gives none: it says
- * an update is available and asks for an install first, which a restart does
- * not do, so no one-click offer is made for it (its Restart on the machine is
- * still in the menu). The CLI's name is the descriptor's own word too
- * (remoteSignInWords, through hostSignInWords), never a name compared here.
+ * an update is available and asks for an install first, so its update is
+ * read from versions instead (lib/restartControl.ts waitingUpdate). The CLI's
+ * name is the descriptor's own word too (remoteSignInWords, through
+ * hostSignInWords), never a name compared here.
  */
 import type { Session } from '../stores/sessionStore'
 import type { ProviderId } from '../../shared/types'
 import type { RemoteActionResult } from '../../shared/remote-machines'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 import type { ScreenLine } from '../components/terminal/screenRegistry'
-import { restartSessionNow } from '../hooks/useRestartSession'
+import { restartSessionNow, type RestartOptions } from '../hooks/useRestartSession'
 import { tryGetRendererProvider } from '../providers/core'
 import { hostSignInWords } from '../utils/hostProviderAccounts'
 
@@ -35,20 +40,6 @@ import { hostSignInWords } from '../utils/hostProviderAccounts'
 export function remoteProgramName(provider: ProviderId | undefined): string {
   return hostSignInWords(provider).cli
 }
-
-/** The action's label: "Restart Claude Code on <machine>". */
-export function restartProgramLabel(provider: ProviderId | undefined, machine: string | undefined): string {
-  return `Restart ${remoteProgramName(provider)} on ${machine && machine.trim() !== '' ? machine : 'its machine'}`
-}
-
-/** What the action does, for its title. */
-export function restartProgramTitle(provider: ProviderId | undefined): string {
-  const name = remoteProgramName(provider)
-  return `Ends ${name} on the machine and starts it again on this conversation, so an update installed there applies. The tab, its account, folder and partner terminal stay.`
-}
-
-/** What a plain Restart does in such a tab, for its title. */
-export const REMOTE_RESTART_TITLE = 'Restart this tab: a session its machine keeps is attached again, as it runs there'
 
 /** Whether the tab's screen says its CLI installed an update that applies at
  *  a restart: by the rule its harness's descriptor gives (Claude Code's footer
@@ -59,16 +50,21 @@ export function updateInstalledOnScreen(provider: ProviderId | undefined, lines:
   return rule ? rule(lines) === true : false
 }
 
-/** The one-click offer's label and title, once the update notice shows. */
-export function updateOfferLabel(provider: ProviderId | undefined): string {
-  return `Update installed: restart ${remoteProgramName(provider)}`
+/** 2.1.3-beta.34 (Restart session v2, D3): how many background tasks the
+ *  tab's screen says its CLI runs, by its harness's descriptor's rule; 0 for
+ *  a harness with none. */
+export function backgroundTasksOnScreen(provider: ProviderId | undefined, lines: readonly ScreenLine[] | null): number {
+  const rule = tryGetRendererProvider(provider ?? DEFAULT_PROVIDER_ID)?.backgroundTasksOnScreen
+  if (!rule) return 0
+  const n = rule(lines)
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0
 }
 
 export interface RestartProgramDeps {
   /** Main's door (machines.remote.restartProgram). */
   ask: (sessionId: string) => Promise<RemoteActionResult>
   /** The tab's Restart, its partner terminal left running. */
-  restart: (session: Session) => boolean
+  restart: (session: Session, options?: RestartOptions) => boolean
 }
 
 const defaultDeps: RestartProgramDeps = {
@@ -76,7 +72,7 @@ const defaultDeps: RestartProgramDeps = {
     const door = window.electronAPI?.machines?.remote?.restartProgram
     return typeof door === 'function' ? door(sessionId) : Promise.resolve({ ok: false, message: 'This app cannot restart a CLI on another machine here.' })
   },
-  restart: (session) => restartSessionNow(session, undefined, { keepPartner: true }),
+  restart: (session, options) => restartSessionNow(session, undefined, { ...options, keepPartner: true }),
 }
 
 /**
@@ -85,7 +81,7 @@ const defaultDeps: RestartProgramDeps = {
  * answered for the caller to show. A Restart the tab refuses (the Multi
  * Spawn rule) answers that too.
  */
-export async function restartProgramOnMachine(session: Session, deps: RestartProgramDeps = defaultDeps): Promise<RemoteActionResult> {
+export async function restartProgramOnMachine(session: Session, deps: RestartProgramDeps = defaultDeps, options?: RestartOptions): Promise<RemoteActionResult> {
   let asked: RemoteActionResult
   try {
     asked = await deps.ask(session.id)
@@ -93,6 +89,6 @@ export async function restartProgramOnMachine(session: Session, deps: RestartPro
     return { ok: false, message: `${remoteProgramName(session.provider)} was not restarted on its machine: ${(err as Error).message}` }
   }
   if (!asked.ok) return asked
-  if (!deps.restart(session)) return { ok: false, message: 'The tab could not be restarted now.' }
+  if (!deps.restart(session, options)) return { ok: false, message: 'The tab could not be restarted now.' }
   return asked
 }

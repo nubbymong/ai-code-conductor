@@ -105,10 +105,15 @@ export interface RendererProviderDescriptor {
    *  an update which applies once it is started again, read from the tab's
    *  live screen (Claude Code's footer "Update installed ... restart to
    *  apply": shared/claude-screen.ts claudeUpdateInstalled). While it reads
-   *  true, a tab through the session helper offers Restart <CLI> on its
-   *  machine in one click. Absent: the harness has no such notice (Codex's
-   *  asks for an install first, which a restart does not do), so no offer. */
+   *  true, the status line's one Restart says an update is waiting
+   *  (2.1.3-beta.34, Restart session v2), on every kind of tab. Absent: the
+   *  harness has no such notice (Codex's asks for an install first, which a
+   *  restart does not do); its update is read from versions instead. */
   readonly updateInstalledOnScreen?: (lines: readonly ProviderScreenRow[] | null | undefined) => boolean
+  /** 2.1.3-beta.34 (Restart session v2, D3): how many background tasks the
+   *  harness's screen says it runs, which a restart ends (the warning's
+   *  chip). Absent: none is read. */
+  readonly backgroundTasksOnScreen?: (lines: readonly ProviderScreenRow[] | null | undefined) => number
   /** A plain function (safe to pass as a prop); never depends on `this`. */
   readonly actions: (ctx: ProviderActionContext) => readonly ProviderActionRequest[]
 }

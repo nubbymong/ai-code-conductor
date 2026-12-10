@@ -1,0 +1,212 @@
+/**
+ * 2.1.3-beta.34 (the approved "Restart session" mockup v2, D1, D4, D5): what
+ * the warning's Restart (and Tell session) does.
+ *
+ * The restart is a real one on every kind of tab (lib/restartControl.ts
+ * RestartTabKind): the harness ends where it runs and starts again on the
+ * same conversation.
+ * - On this computer (node-pty, or held by the local session helper), and
+ *   an SSH tab on the usual path (its program ends with its link): the tab's
+ *   Restart (useRestartSession restartSessionNow).
+ * - An SSH tab under tmux on its machine: the tmux session there is ended
+ *   first (sshEndNoticeStore endRemoteAndReport, before the kill, as every
+ *   End is), so the start that follows launches the program again (on its
+ *   conversation: it had reached the program, so it continues) rather than
+ *   attaching to it.
+ * - A tab through the session helper on its machine: main is told to end the
+ *   program there at the kill (lib/remoteProgramRestart.ts
+ *   restartProgramOnMachine), so the start launches it again on the tab's
+ *   conversation rather than attaching to the session the machine keeps.
+ *
+ * With an update waiting that must be installed first, the install step runs
+ * where the session runs (program-update:run: main runs the harness's own
+ * updater on this computer, or on the machine through its session helper),
+ * while the terminal stays live and an info toast says "Updating <Name>".
+ * Only once it passed does the restart run. A failed one ends nothing: the
+ * toast says "Update failed" and why in the machine's own words, with Retry
+ * and a More menu ("Restart without update", "Copy line", "Dismiss").
+ * Where the session must end before its install (a program the system keeps
+ * locked while it runs), it is ended first, and started again either way.
+ */
+import { useSessionStore, type Session } from '../stores/sessionStore'
+import { usePasteHintStore, type TabNoticeInput } from '../stores/pasteHintStore'
+import { useRestartFlowStore } from '../stores/restartFlowStore'
+import { markRestarting, useTabLinkStore } from '../stores/tabLinkStore'
+import { restartSessionNow } from '../hooks/useRestartSession'
+import { killSessionPty } from '../ptyTracker'
+import { endRemoteAndReport } from '../stores/sshEndNoticeStore'
+import { restartProgramOnMachine } from './remoteProgramRestart'
+import { RESTART_WORDS, isFarKind, tellWords, updatingWords, type RestartTabKind, type WaitingUpdate } from './restartControl'
+import { UPDATE_FAILURE_WORDS, type ProgramUpdateRequest, type ProgramUpdateResult } from '../../shared/program-update'
+import type { RemoteActionResult } from '../../shared/remote-machines'
+import type { PromptButtonResult } from '../../shared/types'
+import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
+
+/** The Updated toast's time (the mockup's 3.2 s). */
+export const UPDATED_MS = 3200
+/** The giver of a restart's toasts: a newer one takes the place of one that
+ *  waits (Updating gives way to Updated or Update failed). */
+export const RESTART_ORIGIN = 'restart'
+/** How long the run waits for the new start's first output before it stops
+ *  waiting to say Updated (the link's restarting is cleared by then). */
+export const RESTARTED_WAIT_MS = 180_000
+
+/** One restart, as the warning starts it. */
+export interface RestartRunInput {
+  sessionId: string
+  kind: RestartTabKind
+  /** The update it applies, or null (a plain restart). */
+  update: WaitingUpdate | null
+  /** The machine's name, on a tab on another machine. */
+  machine: string | null
+  /** The added machine an SSH tab on the usual path runs on. */
+  did?: string
+  /** The session ends before its install step (this computer only). */
+  endsFirst: boolean
+  /** Its Restart opens the conversation picker. */
+  pick?: boolean
+  /** Whether the session is busy now (Retry opens the warning then). */
+  busy?: () => boolean
+}
+
+export interface RestartRunDeps {
+  session: (id: string) => Session | undefined
+  install: (req: ProgramUpdateRequest) => Promise<ProgramUpdateResult>
+  restartHere: (session: Session, pick: boolean) => boolean
+  endTmux: (sessionId: string) => void
+  restartOnMachine: (session: Session, pick: boolean) => Promise<RemoteActionResult>
+  endFirst: (sessionId: string) => void
+  markRestarting: (sessionId: string) => void
+  /** Calls back once the tab's restart is over (its first output). */
+  whenRestarted: (sessionId: string, done: () => void) => void
+  notify: (sessionId: string, notice: TabNoticeInput) => void
+  setUpdating: (sessionId: string, on: boolean) => void
+  setTold: (sessionId: string, stamp: string | null) => void
+  openWarning: (sessionId: string) => void
+}
+
+function whenRestartedByLink(sessionId: string, done: () => void): void {
+  let off: (() => void) | null = null
+  let saw = useTabLinkStore.getState().links[sessionId] === 'restarting'
+  const stop = setTimeout(() => { off?.() }, RESTARTED_WAIT_MS)
+  off = useTabLinkStore.subscribe((s) => {
+    const now = s.links[sessionId] === 'restarting'
+    if (now) { saw = true; return }
+    if (!saw) return
+    clearTimeout(stop)
+    off?.()
+    done()
+  })
+}
+
+export const defaultRestartDeps: RestartRunDeps = {
+  session: (id) => useSessionStore.getState().sessions.find((s) => s.id === id),
+  install: (req) => {
+    const run = window.electronAPI?.programUpdate?.run
+    return typeof run === 'function' ? run(req) : Promise.resolve({ ok: false, reason: UPDATE_FAILURE_WORDS.noAnswer, line: UPDATE_FAILURE_WORDS.noAnswer })
+  },
+  restartHere: (session, pick) => restartSessionNow(session, undefined, pick ? { pickConversation: true } : undefined),
+  endTmux: (sessionId) => endRemoteAndReport(sessionId, sessionId),
+  restartOnMachine: (session, pick) => restartProgramOnMachine(session, undefined, pick ? { pickConversation: true } : undefined),
+  endFirst: (sessionId) => killSessionPty(sessionId, { restart: true }),
+  markRestarting,
+  whenRestarted: whenRestartedByLink,
+  notify: (sessionId, notice) => usePasteHintStore.getState().notify(sessionId, notice),
+  setUpdating: (sessionId, on) => useRestartFlowStore.getState().setUpdating(sessionId, on),
+  setTold: (sessionId, stamp) => useRestartFlowStore.getState().setTold(sessionId, stamp),
+  openWarning: (sessionId) => useRestartFlowStore.getState().openWarning(sessionId),
+}
+
+/** The restart alone, by the tab's kind: true when it went. A refusal is
+ *  said in the tab's toast, and nothing changed. */
+async function restartNow(input: RestartRunInput, d: RestartRunDeps): Promise<boolean> {
+  const session = d.session(input.sessionId)
+  if (!session) return false
+  const pick = input.pick === true
+  if (input.kind === 'remote') {
+    let r: RemoteActionResult
+    try { r = await d.restartOnMachine(session, pick) } catch (err) { r = { ok: false, message: (err as Error).message } }
+    if (!r.ok) {
+      d.notify(input.sessionId, { text: RESTART_WORDS.notRestarted, tone: 'error', title: r.message, copy: r.message, ms: null, origin: RESTART_ORIGIN, ...(input.machine ? { where: input.machine } : {}) })
+      return false
+    }
+    d.markRestarting(input.sessionId)
+    return true
+  }
+  // The tmux session there ends first: before the kill, in this order.
+  if (input.kind === 'ssh-tmux') d.endTmux(input.sessionId)
+  if (!d.restartHere(session, pick)) {
+    d.notify(input.sessionId, { text: RESTART_WORDS.notRestarted, tone: 'error', ms: 5000, origin: RESTART_ORIGIN })
+    return false
+  }
+  d.markRestarting(input.sessionId)
+  return true
+}
+
+/**
+ * The warning's Restart: the install step where one is waiting, then the
+ * restart. True when the restart went.
+ */
+export async function runRestart(input: RestartRunInput, d: RestartRunDeps = defaultRestartDeps): Promise<boolean> {
+  const id = input.sessionId
+  const session = d.session(id)
+  if (!session) return false
+  d.setTold(id, null)
+  const where = isFarKind(input.kind) && input.machine ? { where: input.machine } : {}
+  const update = input.update
+  let version = update?.version
+  if (update?.installs) {
+    d.setUpdating(id, true)
+    d.notify(id, { text: updatingWords(update.name), tone: 'info', icon: 'up', ms: null, origin: RESTART_ORIGIN, ...where })
+    const ended = input.endsFirst && !isFarKind(input.kind)
+    if (ended) d.endFirst(id)
+    let r: ProgramUpdateResult
+    try {
+      r = await d.install({ sessionId: id, providerId: session.provider ?? DEFAULT_PROVIDER_ID, ...(input.did ? { did: input.did } : {}) })
+    } catch (err) {
+      r = { ok: false, reason: UPDATE_FAILURE_WORDS.noAnswer, line: (err as Error).message || UPDATE_FAILURE_WORDS.noAnswer }
+    }
+    d.setUpdating(id, false)
+    if (!r.ok) {
+      const machine = input.machine ?? r.machine ?? null
+      const retry = () => {
+        if (input.busy?.()) { d.openWarning(id); return }
+        void runRestart(input, d)
+      }
+      d.notify(id, {
+        text: RESTART_WORDS.updateFailed,
+        hint: [r.reason],
+        tone: 'error',
+        ms: null,
+        origin: RESTART_ORIGIN,
+        ...(isFarKind(input.kind) && machine ? { where: machine } : {}),
+        action: { label: RESTART_WORDS.retry, run: retry },
+        menu: [{ label: RESTART_WORDS.restartWithoutUpdate, run: () => { void runRestart({ ...input, update: null }, d) } }],
+        copy: r.line,
+      })
+      // A session ended for its install starts again as it was.
+      if (ended) await restartNow({ ...input, pick: false }, d)
+      return false
+    }
+    version = r.version ?? version
+  }
+  const went = await restartNow(input, d)
+  if (!went) return false
+  if (update) {
+    d.whenRestarted(id, () => {
+      d.notify(id, { text: RESTART_WORDS.updated, hint: [version ? `${update.name} ${version}` : update.name], tone: 'ok', ms: UPDATED_MS, origin: RESTART_ORIGIN, ...where })
+    })
+  }
+  return true
+}
+
+/** Tell session: the heads-up typed into the session. True when it went
+ *  (sent, or typed for the user to send). */
+export async function tellSession(sessionId: string, updateName: string | null, stamp: string, d: Pick<RestartRunDeps, 'notify' | 'setTold'> = defaultRestartDeps, submit: (args: { sessionId: string; text: string }) => Promise<PromptButtonResult> = (a) => window.electronAPI.pty.submitPrompt(a)): Promise<boolean> {
+  let r: PromptButtonResult | null = null
+  try { r = await submit({ sessionId, text: tellWords(updateName) }) } catch { r = null }
+  const went = !!r && (r.outcome === 'sent' || r.outcome === 'typed' || r.outcome === 'dropped')
+  if (went) d.setTold(sessionId, stamp)
+  else d.notify(sessionId, { text: RESTART_WORDS.notTold, tone: 'error', ms: 5000, origin: RESTART_ORIGIN })
+  return went
+}
