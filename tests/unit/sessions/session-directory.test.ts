@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import * as dir from '../../../src/main/sessions/session-directory'
+import { PROVIDER_IDS } from '../../../src/shared/providers'
 
 let n = 0
 const fresh = (): string => `dir-test-${++n}`
@@ -243,9 +244,10 @@ describe('the live mark and the launch\'s provider', () => {
   })
 })
 
-describe('who writes the live mark', () => {
+describe('read as text: who writes the live mark, and what the directory names', () => {
   // The fact has two writers in pty-manager.ts (session-registry's markPtySessionAlive and markPtySessionGone); the
-  // directory's setter is theirs alone. Read as text over src/main; nothing is started.
+  // directory's setter is theirs alone. The directory names no provider (plan 2.2). Read as text over src/main;
+  // nothing is started.
   const ROOT = resolve(__dirname, '..', '..', '..')
   const files = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(d, e.name)) : e.name.endsWith('.ts') ? [join(d, e.name)] : []))
   const repo = (abs: string): string => relative(ROOT, abs).split(sep).join('/')
@@ -255,5 +257,11 @@ describe('who writes the live mark', () => {
     expect(callers).toEqual(['src/main/session-registry.ts', 'src/main/sessions/session-directory.ts'])
     const registry = readFileSync(join(ROOT, 'src', 'main', 'session-registry.ts'), 'utf8')
     expect(registry.match(/\bsetSessionLive\(/g)).toHaveLength(2)
+  })
+
+  it('the directory names no provider, in its code or its comments (it holds a provider id as a value)', () => {
+    const text = readFileSync(join(ROOT, 'src', 'main', 'sessions', 'session-directory.ts'), 'utf8').toLowerCase()
+    expect(PROVIDER_IDS.length).toBeGreaterThan(0)
+    expect(PROVIDER_IDS.filter((name) => text.includes(name.toLowerCase()))).toEqual([])
   })
 })

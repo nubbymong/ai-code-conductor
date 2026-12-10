@@ -48,11 +48,11 @@ export interface Run {
    *  switch-off must see running sessions). */
   readonly agent: ProviderId | null
   /** The app itself started a CLI in this terminal: a local session of an
-   *  assistant, or an SSH session whose launch line the app typed
-   *  (writeClaudeCmd), until the SSH flow sees that CLI end at the shell (its
-   *  "claude exited to shell" step). Only these get the exit keys when the app
-   *  quits (gracefulExitPty); every other terminal is just closed. The SSH
-   *  flow writes it after adoption, only while the run is current. */
+   *  assistant, or an SSH session whose launch line the app typed, until the
+   *  SSH flow sees that CLI end at the shell. Only these get the exit keys
+   *  when the app quits (gracefulExitPty); every other terminal is just
+   *  closed. The SSH flow writes it after adoption, only while the run is
+   *  current. */
   appStartedCli: boolean
   /** A sign-in tab on this computer (aicc_planning#458): the provider whose
    *  CLI the app types into it. The tab is shell-only, so `agent` is null.
