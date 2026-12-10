@@ -52,6 +52,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'feature', description: 'Claude Code now starts with the tab\'s name as its session name, on every kind of tab, and keeps it through Restart, resume and an account switch. Rename the session with /rename in Claude Code and the tab takes the new name, on this computer, over SSH and on a machine through its session helper. Codex takes no name at its start, so its tabs keep the app\'s name.' },
       { type: 'fix', description: 'Text typed into a tab with no program running (before it starts, or after it ended) is now dropped at once, instead of being kept in memory and thrown away when the tab started again. The log names the tab and the number of bytes.' },
       { type: 'fix', description: 'Text typed just after a quick Restart is no longer run by the shell before the program starts, or lost: it is given to the program once it starts.' },
+      { type: 'fix', description: 'Tokenomics, Logs and Conductor MCP no longer show an old Sentinel note in their header: Sentinel closes the notes it no longer lists, once, and shows what it finds in the title bar only. Tokenomics now says This computer in its header, the one machine it counts, and its notices and settings are short states.' },
     ],
   },
   {
