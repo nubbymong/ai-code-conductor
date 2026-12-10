@@ -120,7 +120,7 @@ import { startAttentionSource } from './attention-source'
 import { startJankDetector } from './jank-detector'
 import { startFreezeWatchdog, stopFreezeWatchdog, takeStackCapture, watchdogState, isPrereleaseVersion } from './freeze-watchdog'
 import { watchWindowResponsiveness, windowStateDuring, readRendererLongTasks } from './window-watch'
-import { startFreezeRecord, stopFreezeRecord, freezesToday } from './freeze-record'
+import { startFreezeRecord, stopFreezeRecord, freezesToday, noteSystemSleep } from './freeze-record'
 import { readPoolWatch } from './poolwatch-read'
 import { HooksGateway } from './hooks/hooks-gateway'
 import { setGateway, getGateway, onGateway } from './hooks'
@@ -1256,6 +1256,10 @@ if (!gotTheLock) {
         onRecord: () => { try { pushDiagnostics() } catch { /* the next push carries it */ } },
         log: (m) => logInfo(m),
       })
+      // A sleep of the PC is no freeze: on Windows the clocks run on through
+      // it, so a wake would look like one as long as the sleep.
+      powerMonitor.on('suspend', () => { try { noteSystemSleep() } catch { /* never stops the suspend */ } })
+      powerMonitor.on('resume', () => { try { noteSystemSleep() } catch { /* never stops the resume */ } })
     } catch (err) { logWarn('[freeze] the freeze record did not start:', err) }
     // Main-process event-loop jank monitor: feeds the "Jank m/c" main half on the
     // Conductor services pill (the service registry stamps stallsLastMin() onto

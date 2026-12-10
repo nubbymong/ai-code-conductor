@@ -145,6 +145,74 @@ describe('one line per freeze', () => {
   })
 })
 
+// Fix round (review MAJOR 3): on Windows the detector's clock runs on while
+// the PC sleeps, so a wake looked like a freeze as long as the sleep (a
+// "Froze 28800 s" toast on a beta). A stall or a window span within
+// SLEEP_SLACK_MS of the PC's own suspend or resume is no freeze: no record,
+// nothing listed, nothing to toast.
+describe('a sleep of the PC is no freeze', () => {
+  it('a stall that spans a suspend and resume makes no record and nothing to show; a real one after the wake still does', async () => {
+    const heard: unknown[] = []
+    await R.startFreezeRecord(deps({ onRecord: (e) => heard.push(e) }))
+    J.startJankDetector(() => perf)
+    await vi.advanceTimersByTimeAsync(250)
+    perf += 250; wall += 250
+    R.noteSystemSleep(wall)
+    perf += 8 * 3_600_000; wall += 8 * 3_600_000
+    R.noteSystemSleep(wall)
+    await vi.advanceTimersByTimeAsync(250)
+    await vi.advanceTimersByTimeAsync(R.COLLECT_WAIT_MS)
+    await R._freezeRecordIdleForTest()
+    expect(existsSync(join(dir, R.FREEZES_FILE))).toBe(false)
+    expect(heard).toEqual([])
+    expect(R.freezesToday()).toEqual([])
+    // A minute after the wake, a real stall is recorded as ever.
+    perf += 60_000; wall += 60_000
+    await stall('ipc session:save', 3_000)
+    await vi.advanceTimersByTimeAsync(R.COLLECT_WAIT_MS)
+    await R._freezeRecordIdleForTest()
+    expect(lines()).toHaveLength(1)
+    expect(heard).toHaveLength(1)
+  })
+
+  it('a window span across a sleep is no freeze either', async () => {
+    await R.startFreezeRecord(deps())
+    const win = new (await import('node:events')).EventEmitter()
+    WW.watchWindowResponsiveness(win as never)
+    win.emit('unresponsive')
+    R.noteSystemSleep(wall + 1_000)
+    wall += 3_600_000
+    R.noteSystemSleep(wall)
+    win.emit('responsive')
+    await vi.advanceTimersByTimeAsync(R.COLLECT_WAIT_MS)
+    await R._freezeRecordIdleForTest()
+    expect(existsSync(join(dir, R.FREEZES_FILE))).toBe(false)
+  })
+})
+
+// Fix round (review NIT 9): the quit stops the record. A freeze it was still
+// collecting (the quit came within COLLECT_WAIT_MS of it: the update-and-quit
+// stall class) is written then, without the window's long tasks and
+// PoolWatch, which the quit does not wait for.
+describe('a freeze still being collected at the quit', () => {
+  it('is written at the stop, without the slower reads, and once only', async () => {
+    const readLongTasks = vi.fn(async () => ({ count: 1, totalMs: 1, longestMs: 1 }))
+    const readPoolWatch = vi.fn(async () => pw)
+    await R.startFreezeRecord(deps({ readLongTasks, readPoolWatch }))
+    J.startJankDetector(() => perf)
+    await stall('start of icacls.exe', 4_000)
+    R.stopFreezeRecord()
+    await R._freezeRecordIdleForTest()
+    expect(lines()).toHaveLength(1)
+    expect(JSON.parse(lines()[0])).toMatchObject({ kind: 'main', what: 'start of icacls.exe', window: { longTasks: null }, poolwatch: null })
+    expect(readLongTasks).not.toHaveBeenCalled()
+    expect(readPoolWatch).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(R.COLLECT_WAIT_MS * 2)
+    await R._freezeRecordIdleForTest()
+    expect(lines()).toHaveLength(1)
+  })
+})
+
 describe('bounded and rotated as app.log is', () => {
   it('a record past the bound is shrunk to fit', () => {
     const big: Parameters<typeof R.boundRecord>[0] = {

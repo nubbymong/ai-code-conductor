@@ -14,7 +14,15 @@
 //     long tasks and PoolWatch's samples.
 // It collects COLLECT_WAIT_MS after the stall ends (the watchdog's capture
 // arrives as a message once the loop runs again), then appends off the main
-// thread (fs.promises), one write at a time. A record is bounded at
+// thread (fs.promises), one write at a time. A freeze still being collected
+// when the quit stops the record is written then, without the window's long
+// tasks and PoolWatch (the quit does not wait for those reads).
+//
+// A sleep of the PC is no freeze. On Windows the detector's clock (and the
+// wall clock) run on while the PC sleeps, so a wake looks like a stall as
+// long as the sleep. A stall or a window span with the PC's own suspend or
+// resume (powerMonitor, noteSystemSleep) within SLEEP_SLACK_MS of it is not
+// recorded: nothing listed, nothing to toast, nothing for the perf count. A record is bounded at
 // MAX_RECORD_CHARS. It holds no more than app.log already does: operation
 // labels (a channel name, a program's or a file's base name), frame names
 // with their script's base name, figures, and the app's version.
@@ -48,6 +56,12 @@ const TODAY_MAX = 20
 const MAX_REPORT_CHARS = 3_000
 /** Bytes of the file read back at start. */
 const LOAD_TAIL_BYTES = 512 * 1024
+/** A suspend or resume of the PC this close to a stall: the stall was the sleep. */
+export const SLEEP_SLACK_MS = 5_000
+/** Sleep marks kept. */
+const SLEEP_MARKS_MAX = 16
+/** Records written at the quit, at most. */
+const QUIT_MAX = 4
 
 export type LongTasksReading = RendererLongTasks | null | 'no answer'
 
@@ -68,7 +82,8 @@ export interface FreezeRecord {
   /** The main thread's stack when the watchdog caught it; else why not. */
   stack?: { frames?: string[]; error?: string; blockedMs?: number } | string
   window: { unresponsive: boolean; unresponsiveMs: number; longTasks: LongTasksReading }
-  /** PoolWatch's samples for its minutes; null when PoolWatch is not installed. */
+  /** PoolWatch's samples for its minutes; null when PoolWatch is not
+   *  installed, or not read (a freeze written at the quit). */
   poolwatch: PoolWatchReading | null
   app: string
 }
@@ -107,7 +122,11 @@ let today: FreezeEntry[] = []
 let unsubs: Array<() => void> = []
 let chain: Promise<void> = Promise.resolve()
 const inflight = new Set<Promise<unknown>>()
-const timers = new Set<ReturnType<typeof setTimeout>>()
+/** The records still being collected: each one's timer, and the record
+ *  written at once, without the slower reads (for the quit). */
+const pending = new Map<ReturnType<typeof setTimeout>, () => Promise<void>>()
+/** The PC's own suspends and resumes (Date.now() times). */
+let sleepMarks: number[] = []
 
 const wall = () => (deps?.wallNow ?? Date.now)()
 const fsOf = (): FreezeFs => deps?.fs ?? (fsp as unknown as FreezeFs)
@@ -233,12 +252,30 @@ async function finish(rec: FreezeRecord): Promise<void> {
   try { d.onRecord?.(entry, bounded) } catch { /* a listener never stops the record */ }
 }
 
-function later(fn: () => Promise<void>): void {
+/** Collect a record COLLECT_WAIT_MS from now; `quick` true: now, at the
+ *  quit, without the slower reads. */
+function later(fn: (quick: boolean) => Promise<void>): void {
   const d = deps
-  const t = setTimeout(() => { timers.delete(t); void track(fn().catch((err) => d?.log?.(`[freeze] a record failed: ${(err as Error)?.message ?? err}`))) }, d?.collectWaitMs ?? COLLECT_WAIT_MS)
+  const run = (quick: boolean) => track(fn(quick).catch((err) => d?.log?.(`[freeze] a record failed: ${(err as Error)?.message ?? err}`)))
+  const t = setTimeout(() => { pending.delete(t); void run(false) }, d?.collectWaitMs ?? COLLECT_WAIT_MS)
   ;(t as { unref?: () => void }).unref?.()
-  timers.add(t)
+  pending.set(t, () => run(true))
 }
+
+/** The PC is about to sleep, or has woken (powerMonitor 'suspend' and
+ *  'resume'). */
+export function noteSystemSleep(atMs: number = wall()): void {
+  sleepMarks.push(atMs)
+  if (sleepMarks.length > SLEEP_MARKS_MAX) sleepMarks = sleepMarks.slice(-SLEEP_MARKS_MAX)
+}
+
+/** Whether the PC slept during the span: a suspend or resume within it, or
+ *  within SLEEP_SLACK_MS of either end. */
+export function sleptDuring(fromMs: number, toMs: number): boolean {
+  return sleepMarks.some((t) => t >= fromMs - SLEEP_SLACK_MS && t <= toMs + SLEEP_SLACK_MS)
+}
+
+const secondsText = (ms: number) => `${Math.round(ms / 1000)} s`
 
 function stackOf(d: FreezeRecordDeps, fromMs: number, toMs: number): FreezeRecord['stack'] {
   const cap = safe(() => d.takeStack(fromMs, toMs), null)
@@ -261,9 +298,13 @@ export function recordStall(s: StallSeen): void {
   const toMs = wall()
   const fromMs = toMs - s.gapMs
   const lastIpc = s.before ? { channel: s.before.channel, msBefore: Math.max(0, Math.round(s.since - s.before.at)) } : null
-  later(async () => {
+  later(async (quick) => {
+    if (sleptDuring(fromMs, toMs)) {
+      d.log?.(`[freeze] a stall of ${secondsText(s.gapMs)} spanned a sleep of the PC: not a freeze, not recorded`)
+      return
+    }
     const windowNow = safe(() => d.windowState(fromMs, toMs), { unresponsive: false, unresponsiveMs: 0 })
-    const [longTasks, poolwatch] = await Promise.all([
+    const [longTasks, poolwatch] = quick ? [null, null] : await Promise.all([
       d.readLongTasks(fromMs, toMs).catch(() => null),
       d.readPoolWatch(fromMs, toMs).catch(() => null),
     ])
@@ -290,8 +331,12 @@ export function recordStall(s: StallSeen): void {
 export function recordWindowFreeze(span: { fromMs: number; toMs: number; ms: number }): void {
   const d = deps
   if (!d) return
-  later(async () => {
-    const [longTasks, poolwatch] = await Promise.all([
+  later(async (quick) => {
+    if (sleptDuring(span.fromMs, span.toMs)) {
+      d.log?.(`[freeze] the window's ${secondsText(span.ms)} without an answer spanned a sleep of the PC: not a freeze, not recorded`)
+      return
+    }
+    const [longTasks, poolwatch] = quick ? [null, null] : await Promise.all([
       d.readLongTasks(span.fromMs, span.toMs).catch(() => null),
       d.readPoolWatch(span.fromMs, span.toMs).catch(() => null),
     ])
@@ -355,11 +400,19 @@ export function startFreezeRecord(d: FreezeRecordDeps): Promise<void> {
   return track(loadToday().catch((err) => { d.log?.(`[freeze] today's freezes were not read back: ${(err as Error)?.message ?? err}`) }))
 }
 
+/** Stop recording (the quit). A freeze still being collected is written now,
+ *  without the slower reads, at most QUIT_MAX of them. */
 export function stopFreezeRecord(): void {
+  stopListening()
+  const quick = [...pending.values()]
+  for (const t of pending.keys()) clearTimeout(t)
+  pending.clear()
+  for (const q of quick.slice(-QUIT_MAX)) void q()
+}
+
+function stopListening(): void {
   for (const u of unsubs) { try { u() } catch { /* gone */ } }
   unsubs = []
-  for (const t of timers) clearTimeout(t)
-  timers.clear()
 }
 
 /** Test-only: every pending collection and write, settled. */
@@ -369,7 +422,10 @@ export async function _freezeRecordIdleForTest(): Promise<void> {
 
 /** Test-only: stop, and forget today's freezes. */
 export function _resetFreezeRecordForTest(): void {
-  stopFreezeRecord()
+  stopListening()
+  for (const t of pending.keys()) clearTimeout(t)
+  pending.clear()
+  sleepMarks = []
   deps = null
   today = []
   chain = Promise.resolve()
