@@ -88,6 +88,8 @@ import type { HolderKind } from './scripts'
 import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-files'
 import type { RemoteSignalDeps } from './signals'
 import { logoutCleanUp, machineName, type RemoteMachineRecord, type RemoteMachines } from './machines'
+import { updateOnMachine } from './program-update'
+import { UPDATE_FAILURE_WORDS, type ProgramUpdateResult } from '../../shared/program-update'
 import { sshUserProblem, type SshRunner, type SshTarget } from './ssh-exec'
 import type { HostPair } from './manifest'
 import { registerRemoteReviewSession } from './review-sessions'
@@ -425,6 +427,42 @@ export function restartRemoteProgram(sessionId: string): RemoteActionResult {
   programRestarts.add(sessionId)
   deps?.log(`[remote-helper] ${sessionId}: ${name} is restarted on its machine at the user's ask (its session there is ended, and it is launched again on its conversation)`)
   return { ok: true, message: `Restarting ${name} on its machine.` }
+}
+
+/** 2.1.3-beta.34 (Restart session v2): whether the tab is open through the
+ *  session helper on its machine now. */
+export function runsThroughRemoteHelper(sessionId: string): boolean {
+  return openTabs.has(sessionId)
+}
+
+/**
+ * 2.1.3-beta.34 (the approved "Restart session" mockup v2, D4): the install
+ * step of a restart with an update waiting, on the machine the tab runs on,
+ * through its session helper (program-update.ts updateOnMachine). The
+ * machine and the CLI are the open tab's own when it runs through the
+ * helper now; else (an SSH tab on the usual path) the machine named by
+ * `did`, which must be one added here, and the CLI `providerId`. Its
+ * version, its folder and its path come from main's own records, never
+ * from the renderer. Nothing is ended here: the restart follows an ok. Once
+ * the step passed, the machine is checked again, so its record (the CLI's
+ * path and version, which the next launch uses) is the new one.
+ */
+export async function updateRemoteProgram(sessionId: string, providerId: string, did: string | undefined, version: string | null): Promise<ProgramUpdateResult> {
+  const d = deps
+  if (!d) return { ok: false, reason: UPDATE_FAILURE_WORDS.noHelper, line: UPDATE_FAILURE_WORDS.noHelper }
+  const open = openTabs.get(sessionId)
+  const machineDid = open ? open.machineDid : did
+  const provider = (open ? open.programProvider : null) ?? providerId
+  let m: RemoteMachineRecord | undefined
+  try { m = machineDid ? d.machines.get(machineDid) : undefined } catch { m = undefined }
+  if (!m) return { ok: false, reason: UPDATE_FAILURE_WORDS.noHelper, line: UPDATE_FAILURE_WORDS.noHelper }
+  const result = await updateOnMachine({ runner: d.runner, installId: d.machines.installId(), log: d.log }, m, provider, version)
+  if (!result.ok) {
+    d.log(`[remote-helper] ${sessionId}: the install step on ${result.machine ?? 'its machine'} failed (${result.reason}): ${result.line}`)
+    return result
+  }
+  try { await d.machines.check(m.did) } catch (err) { d.log(`[remote-helper] ${sessionId}: the Check after the install step did not run (${(err as Error).message})`) }
+  return result
 }
 
 /** The tabs a restore brought back (pty:tabsRestored, 2.1.3-beta.19): an SSH

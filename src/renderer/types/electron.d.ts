@@ -374,6 +374,13 @@ export interface ElectronAPI {
   ptyIntegrity: {
     report: (report: import('../../shared/service-health').PtyIntegrityReport) => void
   }
+  /** 2.1.3-beta.34 (Restart session v2): what main has read of the harnesses' updates, and a restart's
+   *  install step where the tab runs (shared/program-update.ts). */
+  programUpdate: {
+    reading: () => Promise<import('../../shared/program-update').ProgramUpdateReading | null>
+    run: (req: import('../../shared/program-update').ProgramUpdateRequest) => Promise<import('../../shared/program-update').ProgramUpdateResult>
+    onChanged: (cb: (r: import('../../shared/program-update').ProgramUpdateReading) => void) => () => void
+  }
   ssh: {
     runPostCommand: (sessionId: string) => Promise<void>
     launchClaude: (sessionId: string) => Promise<void | import('../../shared/providers').ProviderLaunchRefused>

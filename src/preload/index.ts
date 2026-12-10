@@ -339,6 +339,14 @@ export interface ElectronAPI {
   ptyIntegrity: {
     report: (report: import('../shared/service-health').PtyIntegrityReport) => void
   }
+  /** 2.1.3-beta.34 (Restart session v2): what main has read of the harnesses' updates, and a restart's
+   *  install step where the tab runs (the tab, its harness and, for an SSH tab on the usual path, its
+   *  machine; never a program, a path or a version). */
+  programUpdate: {
+    reading: () => Promise<import('../shared/program-update').ProgramUpdateReading | null>
+    run: (req: import('../shared/program-update').ProgramUpdateRequest) => Promise<import('../shared/program-update').ProgramUpdateResult>
+    onChanged: (cb: (r: import('../shared/program-update').ProgramUpdateReading) => void) => () => void
+  }
   ssh: {
     /** Manually trigger the post-connect command stage. */
     runPostCommand: (sessionId: string) => Promise<void>
@@ -1243,6 +1251,12 @@ const electronAPI: ElectronAPI = {
   ptyIntegrity: {
     report: (report: import('../shared/service-health').PtyIntegrityReport) =>
       ipcRenderer.send(IPC.PTY_INTEGRITY_REPORT, report),
+  },
+  // 2.1.3-beta.34 (Restart session v2): the harnesses' update readings, and a restart's install step where the tab runs.
+  programUpdate: {
+    reading: (): Promise<import('../shared/program-update').ProgramUpdateReading | null> => ipcRenderer.invoke(IPC.PROGRAM_UPDATE_READING),
+    run: (req: import('../shared/program-update').ProgramUpdateRequest): Promise<import('../shared/program-update').ProgramUpdateResult> => ipcRenderer.invoke(IPC.PROGRAM_UPDATE_RUN, req),
+    onChanged: (cb: (r: import('../shared/program-update').ProgramUpdateReading) => void) => onChannel(IPC.PROGRAM_UPDATE_CHANGED, cb),
   },
   ssh: {
     runPostCommand: (sessionId: string) =>
