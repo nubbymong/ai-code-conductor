@@ -96,7 +96,13 @@ export function isFarKind(kind: RestartTabKind): boolean {
 }
 
 /** Reconnect (the re-attach a Restart did before) is drawn only beside a
- *  tab whose machine keeps its session through the session helper. */
+ *  tab whose machine keeps its session through the session helper. Not
+ *  beside a tab through the session helper on this computer, though the
+ *  approved mockup draws it there too: its tab's restart ends the program
+ *  the helper holds (only an app update lets go of it without ending it),
+ *  so no re-attach is open to it, and a Reconnect there would be a restart
+ *  under another name. A held terminal that is lost still offers its own
+ *  Reconnect, in the Disconnected notice. */
 export function hasReconnect(session: Pick<Session, 'remoteVia' | 'remoteNotKept'>, kind: RestartTabKind): boolean {
   return kind === 'remote' && session.remoteVia === 'helper' && session.remoteNotKept !== true
 }

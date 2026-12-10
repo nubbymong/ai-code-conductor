@@ -95,7 +95,8 @@ remote-restart-control.test.tsx, restart-word.test.tsx, the strip and header
 tests, tab-toast.test.tsx), the install step here and there
 (main/program-update.test.ts, remote-helper/program-update.test.ts,
 program-update-handlers.test.ts, shared/program-update.test.ts, the second
-provider's remote-launch and Sentinel tests). 26 mutants, each red: among
+provider's remote-launch and Sentinel tests). 32 mutants (M01 to M32), each
+red on its last run: among
 them tmux not ended first, restart before install, a failed install that
 restarts, a hostile version passed, the cmd token rule loosened, a helper tab
 updated here, a stranger window, a restart with no warning, Tell that
