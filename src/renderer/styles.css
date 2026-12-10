@@ -1223,6 +1223,9 @@ button.grp-tw:hover { color: var(--text-primary); }
 @container card (width < 244px) {
   .side[data-density="compact"] .cd-track { width: 34px; }
   .side[data-density="compact"] .hp-tail { grid-template-columns: 0fr; opacity: 0; }
+  /* Said to the pill's own measure (Badges.tsx useHarnessFit), so it does not
+     give up the effort to make room for a tail that is not drawn. */
+  .side[data-density="compact"] .hp { --hp-tail-gone: 1; }
 }
 @container card (width < 188px) {
   .side[data-density="compact"] .cd-rows { grid-template-areas: "top top top" "bar mach model"; }
