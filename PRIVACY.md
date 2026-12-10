@@ -80,8 +80,8 @@ during installation (and can change later in Settings):
   the app quits first they are lost, and the notes of an account archived in
   the meantime stay in the file
 - an index of your Claude Code and Codex session transcripts, used to power
-  the Logs view and the Memory page's recent sessions (the Logs index reads a
-  Codex session's transcript from that session's own Codex account folder)
+  the Logs view (the Logs index reads a Codex session's transcript from that
+  session's own Codex account folder)
 - a record of when sessions ran with conversation indexing off, so that what
   a session wrote then is never indexed later: start and end times, each kept
   under a conversation's id, a Claude transcript's file name, or a one-way
@@ -91,6 +91,8 @@ during installation (and can change later in Settings):
 - cost and usage figures calculated locally from those transcripts, with the
   account each Claude and Codex session ran under (Tokenomics keeps an index
   of its own for this, which the conversation indexing switch does not change)
+- the time the Memory page last read each machine, so that a machine's card
+  can say when it was last read after the app restarts (at most 256 machines)
 - application logs
 - screenshots and drawings you create in the app
 
@@ -101,6 +103,16 @@ command-line tool maintains in your home directory, in order to show which
 account a session is signed in as and to display your usage allowance. Those
 credentials are used only to talk to Anthropic (below) and are never sent
 anywhere else. The app does not read Codex's credential files.
+
+The Memory page reads Claude Code's memory and rules: its global CLAUDE.md,
+each project's memory folder, and in each project's own folder its CLAUDE.md
+and AGENTS.md and whether it is a git repository (with the folders of that
+repository's other worktrees). It shows their names, line counts and sizes,
+which notes MEMORY.md names, and which project each running session is in. It
+changes nothing there, except a note on this computer that you delete. On a
+machine you added, that machine's session helper reads the same there and
+sends the app counts, sizes and folder paths, never a note's name or a file's
+text. None of it is sent anywhere else.
 
 Indexing your transcripts for the Logs page can be switched off in **Settings →
 General** (Index conversation logs), or for one saved config in its own
@@ -188,14 +200,10 @@ The Tokenomics cost index is separate and is not affected by that switch.
   can find its copies again to remove them. In either folder it rewrites or
   removes only the skill folders it marked as its own, never through a link,
   and never a skill of yours with the same name.
-- **The Memory page and Debug Logging read each Codex account's own folders.**
-  The Memory page lists the memory files Codex keeps in each account's
-  `memories` folder (your own Codex folder included, once you use it), reading
-  the start of each for its description and a file you open in full, and
-  changes nothing there. Debug Logging reads the account's `config.toml` for
-  its `log_dir` setting, then opens the account's log folder, or shows the
-  `log_dir` folder selected in the folder that holds it. Nothing of either
-  leaves your machine.
+- **Debug Logging reads each Codex account's own folders.** It reads the
+  account's `config.toml` for its `log_dir` setting, then opens the account's
+  log folder, or shows the `log_dir` folder selected in the folder that holds
+  it. Nothing of it leaves your machine.
 - **A name you give a Codex session is written beside its conversation.** Once
   the app knows for certain which conversation the session is on, it writes
   the name, and the time it was set, in a small file next to that

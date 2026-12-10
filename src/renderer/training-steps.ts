@@ -767,29 +767,53 @@ export const trainingSteps: TrainingStep[] = [
     sinceVersion: '1.5.38',
     section: 'admin',
     summary:
-      'A dashboard over Claude\'s auto-memory across every project and, with Codex in use, each Codex account\'s own memories, listed under the account\'s name, read-only. A KPI strip and charts summarise the whole store; a ranked project list shows staleness and live-session activity; drill into any project for a sortable memory table, and open a memory in the reading drawer to read it cleanly.',
+      'One tree of Claude Code\'s memory and rules, with a card for This computer and one for each machine you added, read through its session helper. Each card has the global rules and a row for each project: its rules files, its notes, its MEMORY.md against the part Claude Code loads, the sessions running there now and the accounts they are on. Codex accounts\' own memories are not on this page.',
     highlights: [
-      '**KPI strip** -- memories, projects, total size, stale over 30 days, and index health',
-      '**Activity chart** + **type donut** for the whole store',
-      '**Ranked projects** with staleness dots, index warnings, and live-session chips',
-      'Drilldown: sortable memory table + sessions rail (live sessions jump to the terminal; recent sessions deep-link into Logs)',
-      '**Reading drawer** to read a memory, write missing frontmatter, or delete it; search covers memory names, projects and descriptions',
-      'With Codex in use, **each Codex account\'s own memories** are listed under its name; an account with none says so (Codex keeps memories off until you turn them on in Codex with /memories)',
+      '**This computer**, then each machine you added, read through its session helper (counts and sizes only): one not connected says **Not read**, with when it was last read, and one whose reading a bound cut short says **Partial**',
+      'The **global rules** (~/.claude/CLAUDE.md, shared by all your accounts), then a row for each project memory folder',
+      'Its rules files: **AGENTS.md** says **Not loaded** where the CLAUDE.md beside it does not import it with @AGENTS.md, because Claude Code then does not read it',
+      'Its **MEMORY.md** as a small pie against the part Claude Code loads, the first 200 lines or 25 KB: **Near limit** from 90%, **Over limit** past it',
+      '**Used by**: the sessions running in the project now (press one to go to its tab) and the accounts they are on',
+      'Open a project for its files and which notes MEMORY.md names (**In index**, **Not in index**); on This computer each file has **Open**, **Reveal** and **Copy path**, and a note has **Delete**, pressed twice to confirm; another machine\'s files have **Copy path**',
+      '**Search** finds any file by name and **Refresh** reads every machine again; a project whose folder has moved or gone says **Left behind**',
     ],
     howToTrigger: [
       { label: 'Open', value: 'Click the Memory icon in the sidebar nav' },
-      { label: 'Search', value: 'Header → search input' },
-      { label: 'Read / delete', value: 'Click a memory → reading drawer' },
+      { label: 'Files', value: 'Memory -> a project row' },
+      { label: 'Search', value: 'Memory -> Search' },
     ],
     proTip:
-      'Watch the index-health KPI and the per-project staleness dots: a project that has gone red is a sign its memory has drifted out of date or grown large, so it is worth a prune.',
+      'Watch the pie beside each MEMORY.md: Claude Code loads only its first 200 lines or 25 KB, so once the pie turns red ask your session to tidy the index. A note marked Not in index is one MEMORY.md does not name, which Claude Code finds only by looking.',
     bullets: [
-      'Dashboard over Claude Code **auto-memory** across all your projects, and each Codex account\'s own memories',
+      'One tree of Claude Code\'s **memory and rules**: **This computer** and each machine you added',
       'Click the **Memory icon** in the sidebar to open it',
-      '**KPI strip**, activity chart, type donut, and a **ranked project list** with live-session chips',
-      'Drill into a project, then **read, write frontmatter, or delete** any memory from the reading drawer',
+      'Each project\'s rules files, notes, **MEMORY.md** pie, and the sessions running there now',
+      'Open a project for its files: **Open**, **Reveal** and **Copy path**, and **Delete** for a note on this computer',
     ],
-    screenshotFilename: 'step-memory.jpg',
+    // With Codex alone the page still shows what Claude Code keeps on each
+    // machine; Codex sessions do not load it, so the card says so.
+    withoutClaude: {
+      summary:
+        'One tree of the memory and rules Claude Code keeps on each machine: This computer, then each machine you added, read through its session helper. Codex sessions do not load them, and Codex accounts\' own memories are not on this page.',
+      highlights: [
+        '**This computer**, then each machine you added, read through its session helper (counts and sizes only)',
+        'The **global rules** and a row for each project memory folder: its rules files, its notes and its **MEMORY.md**',
+        'Open a project for its files: on This computer each file has **Open**, **Reveal** and **Copy path**, and a note has **Delete**, pressed twice to confirm; another machine\'s files have **Copy path**',
+        '**Search** finds any file by name and **Refresh** reads every machine again',
+      ],
+      proTip:
+        'The page shows what Claude Code keeps, which Codex sessions do not load: a Codex account\'s own memories stay in that account\'s folder and are not listed here.',
+      bullets: [
+        'One tree of the **memory and rules** Claude Code keeps, which Codex sessions do not load',
+        'Click the **Memory icon** in the sidebar to open it',
+        'Each project\'s rules files, notes and **MEMORY.md**',
+        'Open a project for its files: **Open**, **Reveal** and **Copy path**, and **Delete** for a note on this computer',
+      ],
+    },
+    // 2.1.3-beta.34 (lane MB): step-memory.jpg shows the Memory dashboard this
+    // beta replaced, so the neutral shell shot stands in until a recapture
+    // (scripts/capture-training-screenshots.ts step-memory.jpg).
+    screenshotFilename: 'v2-shell-hero.jpg',
   },
   {
     id: 'insights',

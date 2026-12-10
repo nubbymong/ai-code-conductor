@@ -90,6 +90,9 @@ describe('stepsForAssistants', () => {
     expect(text('settings')).not.toMatch(/dynamic workflows/i)
     expect(text('tips')).not.toMatch(/over SSH, it asks/)
     expect(text('vision')).not.toMatch(/SSH|reverse tunnel/i)
+    // 2.1.3-beta.34 (lane MB): the Memory page is Claude Code's memory, which
+    // Codex sessions do not load.
+    expect(text('memory-visualiser')).toMatch(/Codex sessions do not load them/)
     // The written card is unchanged for the other modes.
     expect(lines(trainingSteps.find((s) => s.id === 'session-options')!).join('\n')).toMatch(/\/effort/)
   })
@@ -102,7 +105,10 @@ describe('stepsForAssistants', () => {
     expect(text('snap')).not.toMatch(/Claude/)
     expect(text('combined-mode')).not.toMatch(/Claude/)
     expect(text('tokenomics')).not.toMatch(/Opus vs Sonnet vs Haiku/)
-    expect(text('memory-visualiser')).toMatch(/each Codex account's own memories/)
+    // 2.1.3-beta.34 (lane MB): the Memory page v2 is Claude Code's memory only,
+    // and its card says so in every mode.
+    expect(text('memory-visualiser')).toMatch(/Codex accounts' own memories are not on this page/)
+    expect(text('memory-visualiser')).not.toMatch(/KPI strip|reading drawer|frontmatter|each Codex account's own memories/)
   })
 })
 
