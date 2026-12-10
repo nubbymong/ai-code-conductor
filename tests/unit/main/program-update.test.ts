@@ -22,17 +22,23 @@
  * exit read as ok; a time-out read as a plain failure.
  */
 import { describe, it, expect, vi } from 'vitest'
-const cp = vi.hoisted(() => ({ calls: [] as Array<{ file: string; args: string[]; opts: Record<string, unknown> }>, stdinEnded: 0 }))
+const cp = vi.hoisted(() => ({ calls: [] as Array<{ file: string; args: string[]; opts: Record<string, unknown> }>, stdinEnded: 0, hang: false, killed: 0, finish: null as null | ((code: number | null) => void) }))
 vi.mock('child_process', async (importOriginal) => ({
   ...(await importOriginal<typeof import('child_process')>()),
-  // The real run's one start, faked: what it is handed, then a clean exit.
-  execFile: (file: string, args: string[], opts: Record<string, unknown>, done: (e: null, out: string, err: string) => void) => {
+  // The real run's one start, faked: what it is handed, then a clean exit;
+  // or (cp.hang) a program that runs until it is ended, by its own kill
+  // or by the tree's end (cp.finish).
+  execFile: (file: string, args: string[], opts: Record<string, unknown>, done: (e: unknown, out: string, err: string) => void) => {
     cp.calls.push({ file, args, opts })
-    queueMicrotask(() => done(null, 'ok', ''))
-    return { stdin: { end: () => { cp.stdinEnded++ } } }
+    if (!cp.hang) {
+      queueMicrotask(() => done(null, 'ok', ''))
+      return { stdin: { end: () => { cp.stdinEnded++ } } }
+    }
+    cp.finish = (code) => done(Object.assign(new Error('ended'), { code, killed: code === null }), '', '')
+    return { pid: 4242, stdin: { end: () => { cp.stdinEnded++ } }, kill: () => { cp.killed++; cp.finish?.(null) } }
   },
 }))
-import { localUpdateCommand, runLocal, runLocalUpdate, LOCAL_UPDATE_TIMEOUT_MS, type LocalRun } from '../../../src/main/program-update'
+import { endWindowsTree, localUpdateCommand, makeRunLocal, runLocal, runLocalUpdate, LOCAL_UPDATE_TIMEOUT_MS, type LocalRun } from '../../../src/main/program-update'
 
 const WIN_ENV = { SystemRoot: 'C:\\Windows', PATH: 'C:\\Program Files\\nodejs;.\\bin' }
 /** The PATH walk: npm.cmd in the Node.js folder, as its installer puts it. */
@@ -136,11 +142,45 @@ describe('runLocal: the one real start', () => {
     expect(await runLocal({ file: '/opt/bin/npm', args: ['install'], env }, 1234)).toEqual({ code: 0, stdout: 'ok', stderr: '', timedOut: false })
     expect(cp.calls).toHaveLength(1)
     expect(cp.calls[0]).toMatchObject({ file: '/opt/bin/npm', args: ['install'] })
-    expect(cp.calls[0].opts).toMatchObject({ env, timeout: 1234, windowsHide: true })
+    expect(cp.calls[0].opts).toMatchObject({ env, windowsHide: true })
     expect(cp.calls[0].opts.shell).toBeUndefined()
     expect(cp.calls[0].opts.windowsVerbatimArguments).toBeUndefined()
     expect(cp.stdinEnded).toBe(1)
-    await runLocal({ file: 'C:\\Windows\\System32\\cmd.exe', args: ['/d'], env, verbatim: true }, 1)
+    await runLocal({ file: 'C:\\Windows\\System32\\cmd.exe', args: ['/d'], env, verbatim: true }, 1000)
     expect(cp.calls[1].opts.windowsVerbatimArguments).toBe(true)
+  })
+
+  it('past its time the whole tree ends: on Windows by its pid (npm runs under cmd.exe), elsewhere the program itself', async () => {
+    cp.calls = []
+    cp.hang = true
+    cp.killed = 0
+    try {
+      const endTree = vi.fn(() => { cp.finish?.(1); return true })
+      const r = await makeRunLocal('win32', endTree)({ file: 'C:\\Windows\\System32\\cmd.exe', args: ['/d'], env: {}, verbatim: true }, 5)
+      expect(endTree).toHaveBeenCalledWith(4242)
+      expect(cp.killed).toBe(0)
+      expect(r.timedOut).toBe(true)
+      // No taskkill to start: the program itself is ended.
+      const none = vi.fn(() => false)
+      expect((await makeRunLocal('win32', none)({ file: 'C:\\x\\npm.exe', args: [], env: {} }, 5)).timedOut).toBe(true)
+      expect(cp.killed).toBe(1)
+      const posix = vi.fn(() => true)
+      expect((await makeRunLocal('linux', posix)({ file: '/opt/bin/npm', args: [], env: {} }, 5)).timedOut).toBe(true)
+      expect(posix).not.toHaveBeenCalled()
+      expect(cp.killed).toBe(2)
+    } finally {
+      cp.hang = false
+      cp.finish = null
+    }
+  })
+
+  it('the tree is ended by the system taskkill by its full path, and by nothing without a plain system folder', () => {
+    cp.calls = []
+    expect(endWindowsTree(4242, { SystemRoot: 'C:\\Windows' })).toBe(true)
+    expect(cp.calls).toHaveLength(1)
+    expect(cp.calls[0]).toMatchObject({ file: 'C:\\Windows\\System32\\taskkill.exe', args: ['/pid', '4242', '/T', '/F'] })
+    expect(cp.calls[0].opts.shell).toBeUndefined()
+    expect(endWindowsTree(4242, { SystemRoot: '..\\evil' })).toBe(false)
+    expect(cp.calls).toHaveLength(1)
   })
 })

@@ -20,14 +20,18 @@
  *   only through the system cmd.exe with every argument a plain one, and
  *   what it starts by name looked for in those folders only. Anything else
  *   is refused, and nothing starts.
- * - It is bounded (LOCAL_UPDATE_TIMEOUT_MS); past it the program is ended.
+ * - It is bounded (LOCAL_UPDATE_TIMEOUT_MS); past it the program's whole
+ *   tree is ended. On Windows a .cmd runs under cmd.exe, and npm (node)
+ *   under that, so ending cmd.exe alone would leave the install running,
+ *   and a Retry would start a second one into the same folder: the system
+ *   taskkill by its full path ends the tree by its pid (endWindowsTree).
  *
  * This file imports nothing of Electron.
  */
 import { execFile } from 'child_process'
 import path from 'path'
 import { lastSaidLine, updateFailureReason, UPDATE_FAILURE_WORDS, type ProgramUpdateResult } from '../shared/program-update'
-import { findOnWindowsPathAsync, windowsStartCommand } from './windows-programs'
+import { findOnWindowsPathAsync, systemTool, windowsStartCommand } from './windows-programs'
 import { windowsPathFolderIsFullyQualified } from './providers/windows-path-names'
 
 /** How long an install step may run on this computer: a download is minutes. */
@@ -86,23 +90,54 @@ export interface LocalRunResult {
 
 export type LocalRun = (cmd: LocalUpdateCommand, timeoutMs: number) => Promise<LocalRunResult>
 
-/** The real run: execFile, no shell, no window, input closed. */
-export const runLocal: LocalRun = (cmd, timeoutMs) => new Promise((resolve) => {
-  let child: ReturnType<typeof execFile> | undefined
+/** Ends a program's whole tree on Windows, by its pid: the system taskkill
+ *  by its full path (/T /F). False when none could be started (no plain
+ *  system folder to name it from): the caller then ends the program. */
+export type EndTree = (pid: number) => boolean
+
+export function endWindowsTree(pid: number, env: NodeJS.ProcessEnv = process.env): boolean {
+  let taskkill: string
+  try { taskkill = systemTool('taskkill.exe', env) } catch { return false }
   try {
-    child = execFile(cmd.file, cmd.args, { timeout: timeoutMs, maxBuffer: OUTPUT_MAX, windowsHide: true, env: cmd.env, ...(cmd.verbatim ? { windowsVerbatimArguments: true } : {}) }, (err, stdout, stderr) => {
-      const e = err as (NodeJS.ErrnoException & { killed?: boolean; code?: number | string }) | null
-      const timedOut = !!e && e.killed === true
-      const code = e ? (typeof e.code === 'number' ? e.code : null) : 0
-      const notStarted = !!e && typeof e.code === 'string'
-      resolve({ code, stdout: String(stdout ?? ''), stderr: String(stderr ?? ''), timedOut, ...(notStarted ? { error: `${e.code}: ${e.message}` } : {}) })
-    })
-  } catch (err) {
-    resolve({ code: null, stdout: '', stderr: '', timedOut: false, error: (err as Error).message })
-    return
+    execFile(taskkill, ['/pid', String(pid), '/T', '/F'], { windowsHide: true, timeout: 5000 }, () => { /* best effort: the run's own end says how it went */ })
+    return true
+  } catch {
+    return false
   }
-  try { child.stdin?.end() } catch { /* no input to close */ }
-})
+}
+
+/** The real run: execFile, no shell, no window, input closed; past
+ *  `timeoutMs` its whole tree ends (on Windows by `endTree`). */
+export function makeRunLocal(platform: NodeJS.Platform = process.platform, endTree: EndTree = (pid) => endWindowsTree(pid)): LocalRun {
+  return (cmd, timeoutMs) => new Promise((resolve) => {
+    let child: ReturnType<typeof execFile> | undefined
+    let timedOut = false
+    let bound: ReturnType<typeof setTimeout> | undefined
+    try {
+      child = execFile(cmd.file, cmd.args, { maxBuffer: OUTPUT_MAX, windowsHide: true, env: cmd.env, ...(cmd.verbatim ? { windowsVerbatimArguments: true } : {}) }, (err, stdout, stderr) => {
+        if (bound !== undefined) clearTimeout(bound)
+        const e = err as (NodeJS.ErrnoException & { killed?: boolean; code?: number | string }) | null
+        const over = timedOut || (!!e && e.killed === true)
+        const code = e ? (typeof e.code === 'number' ? e.code : null) : 0
+        const notStarted = !over && !!e && typeof e.code === 'string'
+        resolve({ code, stdout: String(stdout ?? ''), stderr: String(stderr ?? ''), timedOut: over, ...(notStarted ? { error: `${e.code}: ${e.message}` } : {}) })
+      })
+    } catch (err) {
+      resolve({ code: null, stdout: '', stderr: '', timedOut: false, error: (err as Error).message })
+      return
+    }
+    const started = child
+    bound = setTimeout(() => {
+      timedOut = true
+      const pid = started.pid
+      if (platform === 'win32' && typeof pid === 'number' && endTree(pid)) return
+      try { started.kill() } catch { /* it ended already */ }
+    }, timeoutMs)
+    try { started.stdin?.end() } catch { /* no input to close */ }
+  })
+}
+
+export const runLocal: LocalRun = makeRunLocal()
 
 /** Run the install step `argv` on this computer, and say how it ended. */
 export async function runLocalUpdate(argv: readonly string[], platform: NodeJS.Platform, run: LocalRun = runLocal, timeoutMs: number = LOCAL_UPDATE_TIMEOUT_MS, env: NodeJS.ProcessEnv = process.env, find?: WindowsFind): Promise<ProgramUpdateResult> {

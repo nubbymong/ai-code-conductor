@@ -253,6 +253,11 @@
    "how": "full-path",
    "reason": "A restart's install step on this computer (2.1.3-beta.34): the provider's update program by its full path (localUpdateCommand). On Windows a bare name (npm.cmd) is found only in PATH's fully qualified folders (findOnWindowsPathAsync, an .exe before a .cmd) and started by windowsStartCommand: an .exe directly, a .cmd through the system cmd.exe with plain arguments only, the child's own lookups kept to those folders; a relative or odd name is refused. On macOS and Linux the full path the provider names, never a bare name; no shell anywhere."
   },
+  "src/main/program-update.ts :: execFile(taskkill": {
+   "count": 1,
+   "how": "system-folder",
+   "reason": "taskkill.exe by its full path in the system folder (systemTool), fixed arguments (/pid <the install step's own pid> /T /F), no shell: ends the whole tree of a restart's install step on this computer once it runs past its time (a .cmd runs under cmd.exe and npm under that). With no plain system folder to name it from, none is started and the step's program itself is ended."
+  },
   "src/main/providers/claude/linux-clipboard-tools.ts :: deps.spawn(file": {
    "count": 1,
    "how": "not-windows",
