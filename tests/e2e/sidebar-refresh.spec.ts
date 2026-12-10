@@ -45,6 +45,16 @@
  *   seeded so Saved is longer than the panel and has a group over its loose
  *   rows.
  *
+ * - The cards' one left edge (the owner's report on the released
+ *   2.1.3-beta.33, "the alignment of the left panels is now off"): the
+ *   pinned config two tabs started from is in a section, so Running draws a
+ *   section of two cards above the Ungrouped tail of two. Every card's left
+ *   edge, width and content start are measured equal in the cards' shot,
+ *   with the beta.33 drawing put back for a moment as the measure's own
+ *   mutant (the section's body stepped in, ml-2: its cards 8px right); under
+ *   the pointer and the keys' ring; on the narrowed sidebar; and in the
+ *   compact view.
+ *
  * Four Claude Code tabs are restored from a seeded session list, each on a
  * stand-in for the CLI first on the app's PATH (as window-motion.spec.ts
  * does). Their model, effort and account are sent as main sends them
@@ -79,6 +89,9 @@ const TABS = [
 /** Saved configs seeded beside the three pins, in one group (2.1.3-beta.33 lane SB). */
 const SAVED_EXTRA = 20
 const SAVED_GROUP = { id: 'grp-services', name: 'Services' }
+/** The section the pinned `qs-app` is in: in Running, its two tabs' cards
+ *  sit under it, above the Ungrouped tail (the owner's report on 2.1.3-beta.33). */
+const RUNNING_SECTION = { id: 'sec-dev', name: 'Conductor Dev' }
 const SHOWN = TABS[0].id
 const LONG = TABS[1].id
 const ASKING = TABS[2].id
@@ -147,9 +160,10 @@ function seed(dataDir: string): void {
   fs.mkdirSync(config, { recursive: true })
   fs.writeFileSync(path.join(config, 'session-state.json'), JSON.stringify({ sessions, activeSessionId: SHOWN, savedAt: Date.now() }, null, 2))
   // `qs-app` runs two copies, so it is a Multi Spawn pin (as the start's
-  // migration would make it); its row ends in its x N control.
+  // migration would make it); its row ends in its x N control. It is in a
+  // section, so Running draws its two cards under that section's heading.
   const pins = [
-    { id: 'qs-app', label: 'App Dev', identityColorKey: 'slate-blue', allowMultiSpawn: true },
+    { id: 'qs-app', label: 'App Dev', identityColorKey: 'slate-blue', allowMultiSpawn: true, sectionId: RUNNING_SECTION.id },
     { id: 'qs-docs', label: 'Docs site', identityColorKey: 'rose' },
     { id: 'qs-term', label: 'Terminal', identityColorKey: 'periwinkle', shellOnly: true },
   ].map((p) => ({ workingDirectory: work, color: '', sessionType: 'local', provider: 'claude', pinned: true, ...p }))
@@ -163,6 +177,7 @@ function seed(dataDir: string): void {
   }))
   fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify([...pins, ...more], null, 2))
   fs.writeFileSync(path.join(config, 'config-groups.json'), JSON.stringify([SAVED_GROUP], null, 2))
+  fs.writeFileSync(path.join(config, 'config-sections.json'), JSON.stringify([RUNNING_SECTION], null, 2))
   // The Allow Multi Spawn page: a start that finds saved configs shows it
   // once over the whole app (its boot gate; the first run of this spec met
   // it in front of the sidebar). Marked as offered, as
@@ -201,6 +216,23 @@ const fits = (): Promise<Record<string, string | null>> => page().evaluate((ids)
   for (const id of ids) got[id] = document.querySelector(`[data-session-id="${id}"] [data-testid="harness-pill"]`)?.getAttribute('data-fit') ?? null
   return got
 }, TABS.map((t) => t.id))
+
+/** Each Running card's left edge, width and content start, in CSS px to a
+ *  tenth (the owner's report on 2.1.3-beta.33: the cards' left edges must
+ *  line up down the list, whatever heading a card is under). */
+type Edge = { id: string | null; left: number; width: number; content: number }
+const edges = (): Promise<Edge[]> => page().evaluate(() => {
+  const tenth = (n: number) => Math.round(n * 10) / 10
+  return [...document.querySelectorAll('[data-testid="running-list"] .session-card')].map((el) => {
+    const box = el.getBoundingClientRect()
+    const rows = el.querySelector('.cd-rows')?.getBoundingClientRect()
+    return { id: el.getAttribute('data-session-id'), left: tenth(box.left), width: tenth(box.width), content: tenth(rows?.left ?? Number.NaN) }
+  })
+})
+/** One left edge, one width, one content start for every card. */
+const oneEdge = (e: Edge[]): boolean => e.length === TABS.length
+  && new Set(e.map((x) => x.left)).size === 1 && new Set(e.map((x) => x.width)).size === 1 && new Set(e.map((x) => x.content)).size === 1
+const edgeOf = (e: Edge[], id: string): Edge => e.find((x) => x.id === id)!
 
 /** The Saved and Running views of the switch: is the word cut, is the icon
  *  shown. (#315, planning #567: the icon gives way before a word is cut.) */
@@ -281,7 +313,54 @@ test.describe('The sidebar, beside mockup v8 (planning #567)', () => {
     // effort beside its account (review finding 8).
     expect(cardWidth).toBe('256px')
     expect(cardFits[SHOWN], JSON.stringify(cardFits)).toBe('full')
+    // The cards' one left edge (the owner's report on 2.1.3-beta.33): the
+    // two cards in the section, the lit one among them, and the two in the
+    // Ungrouped tail start at one edge, are one width and start their
+    // content at one place.
+    const inSection = (id: string) => card(id).locator('xpath=ancestor::*[@data-testid="running-section-body"]')
+    await expect(inSection(SHOWN)).toHaveCount(1)
+    await expect(inSection(LONG)).toHaveCount(1)
+    await expect(inSection(ASKING)).toHaveCount(0)
+    await expect(page().getByTestId('ungrouped-sessions-header')).toHaveCount(1)
+    const lined = await edges()
     await aside().screenshot({ path: path.join(OUT, 'sidebar-cards.png'), animations: 'disabled' })
+    // The measure's own mutant: the beta.33 drawing (the section's body
+    // stepped in, ml-2) puts the section's two cards right of the tail's, and
+    // the measure says so; then it is taken out again.
+    const body = page().getByTestId('running-section-body')
+    await body.evaluate((el) => el.classList.add('ml-2'))
+    const stepped = await edges()
+    await body.evaluate((el) => el.classList.remove('ml-2'))
+    // Under the pointer: an unlit card in the section, then the lit one.
+    await card(LONG).hover()
+    await page().waitForTimeout(400)
+    const hoverUnlit = await edges()
+    await card(SHOWN).hover()
+    await page().waitForTimeout(400)
+    const hoverLit = await edges()
+    await page().mouse.move(900, 400)
+    // The keys' ring, from the list, on each card in turn; Escape takes it off.
+    const list = page().getByTestId('running-list')
+    await list.focus()
+    const ring: { on: string | null; edges: Edge[] }[] = []
+    for (let i = 0; i < TABS.length; i++) {
+      await list.press('ArrowDown')
+      await expect(page().locator('.session-card.card-focus')).toHaveCount(1)
+      ring.push({ on: await page().locator('.session-card.card-focus').getAttribute('data-session-id'), edges: await edges() })
+    }
+    await list.press('Escape')
+    await expect(page().locator('.session-card.card-focus')).toHaveCount(0)
+    const step = edgeOf(stepped, SHOWN).left - edgeOf(stepped, ASKING).left
+    record('edges', { lined, stepped: { step, edges: stepped }, hoverUnlit, hoverLit, ring })
+    expect(oneEdge(lined), JSON.stringify(lined)).toBe(true)
+    expect(oneEdge(stepped), JSON.stringify(stepped)).toBe(false)
+    expect(step, JSON.stringify(stepped)).toBeGreaterThan(0)
+    expect(edgeOf(stepped, LONG).left - edgeOf(stepped, WORKING).left, JSON.stringify(stepped)).toBe(step)
+    expect(edgeOf(stepped, ASKING), JSON.stringify(stepped)).toEqual(edgeOf(lined, ASKING))
+    expect(hoverUnlit, JSON.stringify(hoverUnlit)).toEqual(lined)
+    expect(hoverLit, JSON.stringify(hoverLit)).toEqual(lined)
+    expect(ring.map((r) => r.on), JSON.stringify(ring)).toEqual(TABS.map((t) => t.id))
+    for (const r of ring) expect(r.edges, JSON.stringify(r)).toEqual(lined)
   })
 
   test('a narrow sidebar: the pill beside the longest account gives up its effort, and at the floor the account goes (v7: Harness and model, as room shrinks; frame w200)', async () => {
@@ -340,7 +419,11 @@ test.describe('The sidebar, beside mockup v8 (planning #567)', () => {
     // Neither view's word is cut: the icons gave way first.
     const narrowViews = await views()
     expect(narrowViews.filter((v) => v.cut), JSON.stringify(narrowViews)).toEqual([])
-    record('narrow', { before, narrow, width: narrowing.width, views: narrowViews })
+    // Narrowed, the cards still keep one left edge and one width (the
+    // owner's report on 2.1.3-beta.33).
+    const narrowEdges = await edges()
+    record('narrow', { before, narrow, width: narrowing.width, views: narrowViews, edges: narrowEdges })
+    expect(oneEdge(narrowEdges), JSON.stringify(narrowEdges)).toBe(true)
     await aside().screenshot({ path: path.join(OUT, 'sidebar-narrow.png'), animations: 'disabled' })
 
     // At the floor (SIDEBAR_WIDTH_MIN, 200) the card gives up a row: the
@@ -351,7 +434,9 @@ test.describe('The sidebar, beside mockup v8 (planning #567)', () => {
     await expect(card(LONG).locator('.cd-acct')).toBeHidden()
     const floorViews = await views()
     expect(floorViews.filter((v) => v.cut), JSON.stringify(floorViews)).toEqual([])
-    record('floor', { walk: floor, fits: await fits(), views: floorViews })
+    const floorEdges = await edges()
+    record('floor', { walk: floor, fits: await fits(), views: floorViews, edges: floorEdges })
+    expect(oneEdge(floorEdges), JSON.stringify(floorEdges)).toBe(true)
     // Back to the default width for the shots after (the edge's double-click).
     await handle.dispatchEvent('dblclick')
     await expect.poll(() => aside().evaluate((el) => (el as HTMLElement).style.width), { timeout: 10_000 }).toBe('256px')
@@ -535,8 +620,11 @@ test.describe('The sidebar, beside mockup v8 (planning #567)', () => {
     await page().mouse.move(900, 400)
     await page().waitForTimeout(600)
     const running = await heights()
-    record('compact', { before, saved, running })
+    // Compact, the cards keep one left edge too (the owner's report on 2.1.3-beta.33).
+    const compactEdges = await edges()
+    record('compact', { before, saved, running, edges: compactEdges })
     expect(running.row).toBe(24)
+    expect(oneEdge(compactEdges), JSON.stringify(compactEdges)).toBe(true)
     await side().screenshot({ path: path.join(OUT, 'sidebar-compact.png'), animations: 'disabled' })
   })
 })
