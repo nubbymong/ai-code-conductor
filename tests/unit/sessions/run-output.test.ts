@@ -77,4 +77,26 @@ describe('emitRunOutput', () => {
     expect(sentTo).toEqual(['first', 'second'])
     dir.dropRun(id, 'ended')
   })
+
+  // emitRunOutput writes isCurrent's rule out (session-output.ts may only import the directory's types). Mutation to
+  // prove this can fail: widen isCurrent alone, for one of the states below.
+  it('sends exactly when the directory calls the run current, in every state a run can be in', () => {
+    const id = `run-out-${++n}`
+    const window = windowOf()
+    const states: Array<[string, () => dir.Run | null]> = [
+      ['not adopted yet', () => null],
+      ['adopted', () => adopt(id, window)],
+      ['replaced in place', () => { const old = adopt(id, window); adopt(id, window); return old }],
+      ...(['ending', 'detached', 'ended'] as const).map((phase): [string, () => dir.Run | null] => [`dropped, ${phase}`, () => { const run = adopt(id, window); dir.dropRun(id, phase); return run }]),
+      ['of a record that went, its id open again', () => { const old = adopt(id, window); dir.dropRun(id, 'ended'); adopt(id, window); return old }],
+    ]
+    const current: string[] = []
+    for (const [state, make] of states) {
+      const run = make()
+      if (dir.isCurrent(run)) current.push(state)
+      expect(emitRunOutput(run, 'x', { screen }) !== null, state).toBe(dir.isCurrent(run))
+      dir.dropRun(id, 'ended')
+    }
+    expect(current, 'the states the directory calls current').toEqual(['adopted'])
+  })
 })

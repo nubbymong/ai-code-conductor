@@ -154,7 +154,9 @@ export function currentRun(id: string): Run | null { return records.get(id)?.run
 
 /** Whether this run is still its session's process: not replaced by a newer
  *  run, killed, or dropped after a write error. The one check that refuses a
- *  run's late output and writes. */
+ *  run's late output and writes. session-output.ts's emitRunOutput writes this
+ *  rule out (it may only import this module's types): change the two together
+ *  (tests/unit/sessions/run-output.test.ts pins that they agree). */
 export function isCurrent(run: Run | null | undefined): run is Run { return !!run && run.session.run === run }
 
 /** Every session's current run, in the order each was first held. */
