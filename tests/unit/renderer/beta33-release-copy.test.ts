@@ -142,7 +142,10 @@ describe('the Feature Guide and what Ask Conductor knows', () => {
     expect(k).toContain('The Agent Canvas cannot open a page by its file path for a session on another machine')
     expect(k).toContain('Workaround: ask the agent to send the page itself, as the html of canvas_render (the whole document inline) instead of its htmlPath.')
     expect(k).toContain('its rows say Not read when you point at them')
-    expect(k).toContain('Workaround: press Check on that machine\'s card on the Machines page, then open Switch account again.')
+    // The card has Check only while it reads Needs Check (machines/Cards.tsx);
+    // the bar's Check, beside Last seen, is always there (machines/Bars.tsx).
+    expect(k).toContain('Workaround: on the Machines page, click that machine\'s card to open its bar and press Check beside Last seen (or Check on the card itself while it reads Needs Check), then open Switch account again.')
+    expect(k).not.toContain('press Check on that machine\'s card on the Machines page')
   })
 
   it('keeps the guide\'s rules: no em dash', () => {
