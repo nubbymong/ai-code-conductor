@@ -1151,8 +1151,10 @@ shape (providers/claude/remote-launch.ts claudeRemoteStatusLine); the tab's id
 stays the id the status is delivered under. It is the key by which the
 renderer's name pickup tells one conversation of the tab from the next (a
 /clear or a /resume there starts another; renderer/lib/sessionNamePickup.ts),
-held in that tab's own memory, at most 32 a run. So it is the one place a
-remote CLI session id is a local map key, as a display key only: never a
+held in that tab's own memory, at most 32 a run. So it is the one place in
+this protocol a remote CLI session id is a local map key (the usual SSH path's
+status line shims give the renderer the same display-only key, without the
+UUID check), as a display key only: never a
 route, and nothing reads it for transcript, resume, relocation, usage or
 canvas.
 
