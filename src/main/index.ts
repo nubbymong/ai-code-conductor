@@ -7,7 +7,6 @@ import { homedir } from 'os'
 import { mkdirSync, readFileSync, realpathSync } from 'fs'
 import { registerPtyHandlers } from './ipc/pty-handlers'
 import { createSplashWindow, closeSplashWindow, SPLASH_MIN_MS, SPLASH_POST_READY_MS, splashShownAt } from './splash-window'
-import { registerUsageHandlers } from './ipc/usage-handlers'
 import { registerAccountWebHandlers } from './ipc/account-web-handlers'
 import { sweepAbandonedProfiles } from './account-web/sign-in'
 import { setSignInWindowsQuitting } from './account-web/in-app-sign-in'
@@ -795,7 +794,6 @@ if (!gotTheLock) {
 
     const getWindow = () => mainWindow
     registerPtyHandlers(getWindow)
-    registerUsageHandlers()
     registerAccountWebHandlers(getWindow)
     // #439: when a partition is wiped (sign-out / delete / cancelled sign-in),
     // sign-in.ts emits a revocation through the decoupling seam; wire the owners

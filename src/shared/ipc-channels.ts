@@ -117,11 +117,6 @@ export const IPC = {
   DEBUG_ACCOUNT_LOG_FOLDERS: 'debug:accountLogFolders',       // renderer -> main: () -> AccountLogFolders[]
   DEBUG_OPEN_ACCOUNT_LOG_FOLDER: 'debug:openAccountLogFolder', // renderer -> main: { accountId, folder } -> AccountLogFolderOpenResult
 
-  // Usage
-  USAGE_SESSION: 'usage:session',
-  USAGE_TOTAL: 'usage:total',
-  USAGE_HISTORY: 'usage:history',
-
   // T8b (bug #5): the exact-conversation resume target for a session — {uuid,cwd}
   // read off the latest bound transcript, or null. Used at session-save time to
   // persist resumeUuid/resumeCwd onto SavedSession for app-relaunch. Handled by
@@ -588,8 +583,8 @@ export const IPC = {
   /** renderer -> main: () -> AccountUsageHistory[]: each account's kept usage
    *  history (per day, how far its weekly window rose; the weekly window's
    *  readings over the last 8 days). Cached data only: no network, no
-   *  credential read. Not `usage:history` (USAGE_HISTORY), which is the
-   *  token-usage tracker's. */
+   *  credential read. (2.1.3-beta.34: the token-usage tracker's own
+   *  history channel is gone with the tracker.) */
   ACCOUNTS_USAGE_HISTORY: 'accounts:usage-history',
   /** renderer -> main: (req: SetThrowawayRequest) -> SetThrowawayResult: mark
    *  an account of either store a throwaway, with the day it drops to the free

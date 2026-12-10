@@ -24,7 +24,6 @@ import { setupClaudeMarkerHost } from './lib/claudePrompt'
 import './lib/windowMotion' // #555: marks the page hidden or unfocused, so styles.css stills its loops
 import { useLogsStore } from './stores/useLogsStore'
 import BottomBar from './components/BottomBar'
-import UsageDashboard from './components/UsageDashboard'
 import SettingsPage, { openSettingsHandler, type SettingsTab } from './components/SettingsPage'
 import GlobalLogsView from './components/GlobalLogsView'
 import InsightsPage from './components/InsightsPage'

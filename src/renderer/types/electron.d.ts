@@ -435,11 +435,6 @@ export interface ElectronAPI {
      *  account id; the renderer never names a path. */
     openAccountLogFolder: (args: { accountId: string; folder: AccountLogFolderKind }) => Promise<AccountLogFolderOpenResult>
   }
-  usage: {
-    getSessionUsage: (sessionId: string) => Promise<any>
-    getTotalUsage: () => Promise<any>
-    getUsageHistory: (hours: number) => Promise<any>
-  }
   logsdb: {
     /** T8b (bug #5): exact-conversation resume target for a session, or null. */
     getResumeTarget: (sessionId: string) => Promise<{ uuid: string; cwd: string } | null>
