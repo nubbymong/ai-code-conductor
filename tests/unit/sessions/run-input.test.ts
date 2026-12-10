@@ -14,6 +14,9 @@
  *  - the dropped write during a refresh wait: a spawn waiting for its
  *    account's refresh has no process, and a write meanwhile is dropped,
  *    logged by its size, and never given to the process that follows.
+ *  - a run that is not its tab's process any more (killed, replaced, ended,
+ *    its pipe closed) lets go of its input: nothing it held, and not the last
+ *    line the user submitted, stays behind it.
  *
  * The real pty-manager, a terminal tab on this computer (node-pty and
  * electron faked; nothing is started), as tests/unit/sessions/session-liveness.test.ts
@@ -41,9 +44,11 @@ class FakePty {
   dataCbs: Array<(d: string) => void> = []
   exitCbs: Array<(e: { exitCode: number; signal?: number }) => void> = []
   written: string[] = []
+  /** An error code the next writes fail with (a closed pipe: EPIPE), or null. */
+  failWith: string | null = null
   onData(cb: (d: string) => void) { this.dataCbs.push(cb); return { dispose() {} } }
   onExit(cb: (e: { exitCode: number; signal?: number }) => void) { this.exitCbs.push(cb); return { dispose() {} } }
-  write(d: string) { this.written.push(d) }
+  write(d: string) { if (this.failWith) throw Object.assign(new Error('write failed'), { code: this.failWith }); this.written.push(d) }
   resize() {}
   kill() {}
   pause() {}
@@ -92,6 +97,7 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
 const { _setRootsForTest, getProfileConfigDir } = await import('../../../src/main/account-profiles')
 const { spawnPty, killPty, writePty, beginSpawnPreparation, isSessionWritable, isSessionLiveOrStarting } = await import('../../../src/main/pty-manager')
 const { sessionStoresForTest } = await import('../../../src/main/sessions/launch-bindings')
+const { currentRun } = await import('../../../src/main/sessions/session-directory')
 const { repeatOf } = await import('../../../src/main/sessions/run-input')
 const consumers = await import('../../../src/main/profile-consumers')
 const { registerProvider } = await import('../../../src/main/providers')
@@ -415,6 +421,60 @@ describe('H6: such a write is dropped at once and logged by its size, never held
     killPty(id, { reason: 'restart' })
     writePty(id, 'zebra\u00e9\r')
     expectDropped('it has no process')
+  })
+})
+
+// Review round 1 (MINOR): the input moved onto the run, so a run that stops being its tab's process (dropRun, or a
+// replacement) must let it go itself. Before the move the kill's cleanup emptied the tab's stores; a run object whose
+// exit is never reported (plan 1.5 H2) is kept by its listeners, and would keep the user's last submitted line with it.
+describe('a run that is not its tab\'s process any more lets go of its input', () => {
+  const EMPTY = { launchPending: false, pending: [], lastSubmit: null }
+  const lateDrops = (): string[] => h.logs.filter((l) => l.includes('held write(s)') && l.includes(id))
+
+  it('killed inside the 300 ms: its held writes and last submit go at the kill, and its timer has nothing left to drop', () => {
+    spawnPty(win, id, WITH_LINE)
+    const run = currentRun(id)!
+    writePty(id, 'lost\r')
+    expect(run.input, 'held while the line is queued').toEqual({ launchPending: true, pending: ['lost\r'], lastSubmit: { data: 'lost\r', at: expect.any(Number) } })
+    killPty(id, { reason: 'close' })
+    expect(run.input, 'let go at the kill').toEqual(EMPTY)
+    vi.advanceTimersByTime(400)
+    expect(lateDrops(), 'the timer found nothing held, as before the move: it logs nothing').toEqual([])
+  })
+
+  it('replaced by a Restart\'s next run: the old run keeps nothing, the new one has its own', () => {
+    const old = startTerminal()
+    const oldRun = currentRun(id)!
+    writePty(id, 'before\r')
+    expect(oldRun.input.lastSubmit?.data).toBe('before\r')
+    killPty(id, { reason: 'restart' })
+    spawnPty(win, id, WITH_LINE)
+    expect(currentRun(id)).not.toBe(oldRun)
+    expect(oldRun.input).toEqual(EMPTY)
+    writePty(id, 'after\r')
+    expect(currentRun(id)?.input.pending, 'the new run\'s own').toEqual(['after\r'])
+    expect(old.written.includes('after\r')).toBe(false)
+  })
+
+  it('its process ended: the line the user submitted last is not kept behind it', () => {
+    const proc = startTerminal()
+    const run = currentRun(id)!
+    writePty(id, 'secret\r')
+    expect(run.input.lastSubmit?.data).toBe('secret\r')
+    proc.exit(0)
+    expect(currentRun(id), 'no longer the tab\'s').toBeNull()
+    expect(run.input).toEqual(EMPTY)
+  })
+
+  it('its pipe closed (a write failed): it is no longer the tab\'s, and keeps nothing', () => {
+    const proc = startTerminal()
+    const run = currentRun(id)!
+    writePty(id, 'secret\r')
+    expect(run.input.lastSubmit?.data).toBe('secret\r')
+    proc.failWith = 'EPIPE'
+    expect(() => writePty(id, 'x')).not.toThrow()
+    expect(currentRun(id), 'dropped, not killed').toBeNull()
+    expect(run.input).toEqual(EMPTY)
   })
 })
 

@@ -16,8 +16,9 @@
  * A run carries its input (plan S2.4): the launch line's hold, the writes held
  * behind it and the last submitted write, before that pty-manager.ts's
  * launchPendingSessions, pendingWrites and recentWrites, keyed by the tab. A
- * run that stops being its session's process takes them along, so a newer
- * run of the tab starts with its own.
+ * run that stops being its session's process lets them go (nothing writes to
+ * it any more, and the kill's cleanup emptied the stores they came from), so
+ * a newer run of the tab starts with its own and an old one keeps nothing.
  *
  * Who writes it: only pty-manager.ts (the run, the pending start, the Restart
  * mark), the session registry (the live mark, for pty-manager.ts's two
@@ -218,13 +219,25 @@ function byId(): Map<string, Run> { return new Map(currentRuns().map((run) => [r
 // Writing: pty-manager.ts (the run, the pending start, the Restart mark).
 // ---------------------------------------------------------------------------
 
+/** A run that is not its session's process any more lets go of its input
+ *  (plan S2.4): nothing writes to it, and a run whose exit is never reported
+ *  stays reachable through its listeners, so it must not keep the last line
+ *  the user submitted, nor the writes held behind a launch line that will not
+ *  be written. The launch timer that finds it so has nothing left to drop. */
+function letGoOfInput(run: RunSlots): void {
+  run.input.launchPending = false
+  run.input.pending.length = 0
+  run.input.lastSubmit = null
+}
+
 /** A spawned process becomes its session's (pty-manager.ts, at its one
  *  registration), with the launch line's hold when one is queued behind it.
- *  A run it replaces in place is `ending`, as a killed one. */
+ *  A run it replaces in place is `ending`, as a killed one, and lets go of
+ *  its input. */
 export function adoptRun(id: string, fields: Pick<Run, 'ptyProcess' | 'window' | 'agent' | 'appStartedCli' | 'signInProvider'>, launchPending = false): Run {
   const r = slots(id)
   const run: RunSlots = { ...fields, session: r, phase: 'live', input: { launchPending, pending: [], lastSubmit: null } }
-  if (r.run) (r.run as RunSlots).phase = 'ending'
+  if (r.run) { (r.run as RunSlots).phase = 'ending'; letGoOfInput(r.run as RunSlots) }
   else r.runOrder = ++clock
   r.run = run
   return run
@@ -232,11 +245,12 @@ export function adoptRun(id: string, fields: Pick<Run, 'ptyProcess' | 'window' |
 
 /** The session's current run, if any, is its process no more (today's
  *  `ptySessions.delete(id)`): `ending` at a kill, `detached` after a write or
- *  resize error, `ended` at the session's end. */
+ *  resize error, `ended` at the session's end. It lets go of its input. */
 export function dropRun(id: string, phase: Exclude<RunPhase, 'live'>): void {
   const r = records.get(id)
   if (!r?.run) return
   ;(r.run as RunSlots).phase = phase
+  letGoOfInput(r.run as RunSlots)
   r.run = null
   settle(r)
 }

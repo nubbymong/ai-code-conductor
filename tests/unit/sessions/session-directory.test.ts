@@ -215,7 +215,7 @@ describe('the run\'s input (plan S2.4)', () => {
     expect(dir.adoptRun(fresh(), fields(31)).input, 'no hold unless asked').toEqual({ launchPending: false, ...FRESH })
   })
 
-  it('a newer run of the tab starts with its own; the one it replaced keeps its own, and the tab\'s is the current run\'s', () => {
+  it('a newer run of the tab starts with its own, and the one it replaced lets go of its input', () => {
     const id = fresh()
     const a = dir.adoptRun(id, fields(32), true)
     a.input.pending.push('held\r')
@@ -224,16 +224,20 @@ describe('the run\'s input (plan S2.4)', () => {
     expect(b.input).toEqual({ launchPending: true, ...FRESH })
     expect(b.input).not.toBe(a.input)
     expect(dir.currentRun(id)?.input).toBe(b.input)
-    expect(a.input.pending, 'the replaced run\'s, untouched').toEqual(['held\r'])
+    // Review round 1 (MINOR): a run that is no longer its tab's keeps nothing: the last line the user submitted must
+    // not stay in memory behind a run whose exit may never be reported.
+    expect(a.input, 'the replaced run\'s, emptied').toEqual({ launchPending: false, ...FRESH })
   })
 
-  it('a dropped run takes its input along: the tab has none until its next run, which starts fresh', () => {
+  it('a dropped run takes its input along and lets it go: the tab has none until its next run, which starts fresh', () => {
     for (const phase of ['detached', 'ending', 'ended'] as const) {
       const id = fresh()
       const a = dir.adoptRun(id, fields(34), true)
       a.input.pending.push('held\r')
+      a.input.lastSubmit = { data: 'held\r', at: 1 }
       dir.dropRun(id, phase)
       expect(dir.currentRun(id)?.input, phase).toBeUndefined()
+      expect(a.input, `${phase}: the dropped run's own, emptied`).toEqual({ launchPending: false, ...FRESH })
       expect(dir.adoptRun(id, fields(35)).input, `${phase}: the next run`).toEqual({ launchPending: false, ...FRESH })
     }
   })
