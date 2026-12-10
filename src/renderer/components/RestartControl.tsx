@@ -9,7 +9,8 @@
  *   while the install step runs; Restarting until the new start's first
  *   output (RestartWord). Beside it on a tab its machine keeps through the
  *   session helper: Reconnect, the re-attach a Restart did before, under its
- *   true name.
+ *   true name; and on a tab this computer's session helper holds: Reconnect,
+ *   held back while its link is up, live once it is off (HeldReconnect).
  * - Every press opens the warning (RestartWarning): "Restart session" (and
  *   "pick a conversation" beside it when the header's Pick a conversation
  *   opened it), its chips (the session's state, the update, the machine),
@@ -32,7 +33,8 @@ import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
 import { readSessionScreen } from './terminal/screenRegistry'
 import { RESTART_RAISED_STYLE, RestartWord, isRestarting } from './RestartWord'
 import { tabRunStamp } from './TabToast'
-import { RemoteReconnect } from './RemoteRestartControl'
+import { HeldReconnect, RemoteReconnect } from './RemoteRestartControl'
+import { useHeldLinkStore } from '../utils/heldLink'
 import { backgroundTasksOnScreen, remoteProgramName, updateInstalledOnScreen } from '../lib/remoteProgramRestart'
 import { machineCliVersion } from '../utils/hostProviderAccounts'
 import { machineLabel, sessionMachine } from '../utils/hostAccounts'
@@ -110,6 +112,8 @@ export function RestartControl({ session, viaHelper, pillClass }: {
   const restarting = useTabLinkStore((s) => s.links[sessionId] === 'restarting')
   const linked = useTabLinkStore((s) => !!s.links[sessionId])
   const updating = useRestartFlowStore((s) => !!s.updating[sessionId])
+  // A tab on this computer the session helper holds (main said its link).
+  const heldHere = useHeldLinkStore((s) => !!s.tabs[sessionId])
   // An SSH tab under tmux: its tmux session there is being ended before the
   // restart. The control reads Restarting, as it does once the tab restarts.
   const ending = useRestartFlowStore((s) => !!s.ending[sessionId])
@@ -207,7 +211,7 @@ export function RestartControl({ session, viaHelper, pillClass }: {
 
   return (
     <span className="flex items-center gap-1 shrink-0" data-strip-restart="">
-      {hasReconnect(session, kind) && <RemoteReconnect session={session} pillClass={pillClass} />}
+      {hasReconnect(session, kind, heldHere) && (kind === 'local' ? <HeldReconnect session={session} pillClass={pillClass} /> : <RemoteReconnect session={session} pillClass={pillClass} />)}
       <button
         ref={btnRef}
         onClick={open}

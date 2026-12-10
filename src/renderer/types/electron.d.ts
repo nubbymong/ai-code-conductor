@@ -370,6 +370,14 @@ export interface ElectronAPI {
      *  it again on its own (utils/heldTerminalLost.ts). One channel for every
      *  terminal. */
     onHeldTerminalLost: (callback: (sessionId: string) => void) => () => void
+    /** 2.1.3-beta.34 (Restart session v2): a tab's own terminal on this
+     *  computer that the session helper holds says its link to its holder
+     *  (utils/heldLink.ts). One channel for every tab. */
+    onHeldLink: (callback: (word: import('../../shared/held-link').HeldLinkWord) => void) => () => void
+    /** 2.1.3-beta.34 (Restart session v2): the status line's Reconnect on
+     *  such a tab whose link is off: its terminal attaches again to the
+     *  session its holder kept; nothing is ended or started. */
+    reconnectHeld: (sessionId: string) => Promise<import('../../shared/held-link').HeldReconnectAnswer>
   }
   ptyIntegrity: {
     report: (report: import('../../shared/service-health').PtyIntegrityReport) => void

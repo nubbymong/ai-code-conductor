@@ -1047,6 +1047,11 @@ button.cap-part:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(-
 [data-strip-ctrl] > * { transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease, opacity var(--m-light) var(--m-ease); }
 [data-strip][data-link] [data-strip-ctrl] > * { opacity: .4; pointer-events: none; }
 [data-strip][data-link="restarting"] [data-strip-ctrl] > [data-strip-restart] { opacity: 1; }
+/* 2.1.3-beta.34 (the approved "Restart session" mockup v2): its link off
+   (Disconnected), a tab this computer's session helper holds has Reconnect
+   beside Restart as the one control not held back. */
+[data-strip][data-link="off"] [data-strip-ctrl] > [data-strip-restart]:has(> [data-held-reconnect="live"]) { opacity: 1; pointer-events: auto; }
+[data-strip][data-link="off"] [data-strip-restart]:has(> [data-held-reconnect="live"]) > :not([data-held-reconnect="live"]) { opacity: .4; pointer-events: none; }
 @media (prefers-contrast: more), (forced-colors: active) {
   .cap-part { box-shadow: inset 0 0 0 1px var(--border-strong); }
 }

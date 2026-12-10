@@ -42,7 +42,7 @@ import { join } from 'path'
 import type { IPty } from 'node-pty'
 import { HolderConnection, HolderError, INPUT_FRAMES_PER_PING, unixEndpointFolderProblem } from '../../../src/main/session-helper/connection'
 import { EventEmitter } from 'events'
-import { HOLD_MAX_MS, HelperPty, LOST_EXIT_CODE, NothingStartedError, SIZE_WAIT_MAX_MS, setHeldTerminalLostNotice, type HelperPtyDriver, type RedrawWay } from '../../../src/main/session-helper/helper-pty'
+import { HOLD_MAX_MS, HelperPty, LOST_EXIT_CODE, NothingStartedError, SIZE_WAIT_MAX_MS, setHeldLinkNotice, setHeldTerminalLostNotice, type HeldLink, type HelperPtyDriver, type RedrawWay } from '../../../src/main/session-helper/helper-pty'
 import { TERMINAL_SCROLLBACK_LINES } from '../../../src/shared/terminal-scrollback'
 import { PTY_IO_FAILED_GRACE_MS, PTY_IO_FAILED_TEXT } from '../../../src/main/pty-input-guard'
 import { RAW_MAX, heldSessionId, type HolderRecord, type LaunchSpec } from '../../../src/main/session-helper/protocol'
@@ -120,6 +120,8 @@ function rig(o: {
   provider?: ProviderId
   /** A tab's terminal: its tab is told when its holder is gone at an attach again (aicc_planning#473). */
   restartsWhenLost?: boolean
+  /** A partner terminal's (its label ends in -partner): 2.1.3-beta.34, it never waits for a Reconnect. */
+  partner?: boolean
   /** The app's process id for a launch's or an attach's `appPid` (aicc_planning#473). */
   appPid?: HelperPtyDriver['appPid']
   before?: (h: FakeHolder) => void
@@ -165,7 +167,7 @@ function rig(o: {
   }
   const p = new HelperPty({
     sid: h.sid,
-    label: app,
+    label: o.partner ? `${app}-partner` : app,
     spec: { argv: ['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'], cwd: 'C:\\Users\\someone', env: { Path: 'C:\\Windows' }, cols: o.cols ?? 80, rows: o.rows ?? 24, ...o.spec },
     ...(o.adopt ? { adopt: h.record() } : {}),
     ...(o.redraw ? { redraw: o.redraw } : {}),
@@ -422,11 +424,13 @@ describe('a stalled app process: the holder dropped the connection after 60 s wi
     expect(told).toEqual([])
   })
 
-  it('a tab\'s terminal whose connection dropped four times in a minute (an app stalling in short bursts) is told too, once before its exit, and its holder is ended', async () => {
+  it('a partner terminal whose connection dropped four times in a minute (an app stalling in short bursts) is told too, once before its exit, and its holder is ended (a tab\'s own terminal waits for its Reconnect instead: 2.1.3-beta.34, below)', async () => {
     const told: Array<{ id: string; exitsSoFar: number }> = []
+    const said: string[] = []
+    setHeldLinkNotice((id, link) => { said.push(`${id} ${link}`) })
     let flapping: Rig | null = null
     setHeldTerminalLostNotice((id) => { told.push({ id, exitsSoFar: flapping?.exits.length ?? -1 }) })
-    flapping = rig({ restartsWhenLost: true })
+    flapping = rig({ restartsWhenLost: true, partner: true })
     const r = flapping
     await attached(r)
     for (let i = 0; i < 3; i++) {
@@ -440,9 +444,13 @@ describe('a stalled app process: the holder dropped the connection after 60 s wi
     await until(() => r.exits.length === 1, 'the exit after the fourth drop')
     await r.p.ended
     expect(r.exits).toEqual([LOST_EXIT_CODE])
+    expect(r.p.label.endsWith('-partner')).toBe(true)
     expect(told).toEqual([{ id: r.p.label, exitsSoFar: 0 }])
     expect(r.h.ended).toBe(true)
     expect(r.logs.some((l) => /attached again 3 times within a minute/.test(l))).toBe(true)
+    // A partner terminal says no link: its tab's Reconnect is the session's.
+    expect(said).toEqual([])
+    setHeldLinkNotice(undefined)
   })
 
   it('a Restart or a close pressed while the terminal attaches again (its connect still waiting) tells no tab when that connect then fails: only its exit follows', async () => {
@@ -467,6 +475,206 @@ describe('a stalled app process: the holder dropped the connection after 60 s wi
     await until(() => r.exits.length === 1, 'the exit')
     expect(told).toEqual([])
     expect(r.exits).toEqual([LOST_EXIT_CODE])
+  })
+})
+
+/**
+ * 2.1.3-beta.34 (the approved "Restart session" mockup v2, its tab this
+ * computer's session helper holds): a tab's own terminal says its link to its
+ * tab (setHeldLinkNotice: up, off, none, with its own number). One whose
+ * connection kept dropping (REATTACH_TRIES within a minute) is no longer
+ * given up on: its holder is kept, its link said off, and nothing ends or
+ * starts until the tab's Reconnect (reconnectByHand), which attaches it again
+ * from the last byte seen, by the same attach again a dropped connection
+ * takes. Pressed while the link is up it does nothing; one that fails leaves
+ * the link off again, with Reconnect taking another press; a holder gone by
+ * then is lost as at any attach again; a close while the link is off ends the
+ * holder.
+ *
+ * Mutants this must catch: the budget's end still losing the tab (holder
+ * ended); no `off` said; a press that does not attach again, or that ends or
+ * starts anything; a press taken while the link is up; the budget not started
+ * afresh for a press; a close while off that never ends the holder.
+ */
+describe('Reconnect on a tab this computer\'s session helper holds (2.1.3-beta.34)', () => {
+  afterEach(() => {
+    setHeldTerminalLostNotice(undefined)
+    setHeldLinkNotice(undefined)
+  })
+
+  /** What the terminals said of their links, in order. */
+  function listen(): Array<{ id: string; link: HeldLink; n: number }> {
+    const said: Array<{ id: string; link: HeldLink; n: number }> = []
+    setHeldLinkNotice((id, link, n) => { said.push({ id, link, n }) })
+    return said
+  }
+
+  /** The connection drops until the attach-again budget is spent: three
+   *  attaches again, then a fourth drop within the minute. */
+  async function dropUntilOff(r: Rig, said: Array<{ link: HeldLink }>): Promise<void> {
+    const offs = said.filter((s) => s.link === 'off').length
+    const before = r.h.attaches
+    for (let i = 0; i < 3; i++) {
+      r.clock.now += 1_000
+      r.h.idleTimeout()
+      await until(() => r.h.attaches === before + i + 1 && r.p.isAttached, `attach again number ${i + 1}`)
+    }
+    r.clock.now += 1_000
+    r.h.idleTimeout()
+    await until(() => said.filter((s) => s.link === 'off').length === offs + 1, 'the link said off')
+  }
+
+  it('its connection dropped four times in a minute: its holder is kept and its link said off; nothing ends, starts or is lost', async () => {
+    const told: string[] = []
+    setHeldTerminalLostNotice((id) => { told.push(id) })
+    const said = listen()
+    const r = rig({ restartsWhenLost: true })
+    await attached(r)
+    await dropUntilOff(r, said)
+    await tick(30)
+    expect(r.exits).toEqual([])
+    expect(r.h.ended).toBe(false)
+    expect(r.p.isAttached).toBe(false)
+    expect(told).toEqual([])
+    expect(r.direct).not.toHaveBeenCalled()
+    expect(said.map((s) => s.link)).toEqual(['up', 'up', 'up', 'up', 'off'])
+    expect(new Set(said.map((s) => `${s.id} ${s.n}`)).size).toBe(1)
+    expect(said[0].id).toBe(r.p.label)
+    expect(r.logs.some((l) => /attached again 3 times within a minute; its holder is kept, and its tab offers Reconnect$/.test(l))).toBe(true)
+  })
+
+  it('Reconnect attaches it again from the last byte seen: nothing lost or shown twice, what was typed delivered, its link said up, its holder never ended', async () => {
+    const said = listen()
+    const r = rig({ restartsWhenLost: true })
+    await attached(r)
+    r.h.output('before ')
+    await until(() => r.text() === 'before ', 'the first output')
+    await dropUntilOff(r, said)
+    r.h.output('while off ')
+    r.p.write('typed while off')
+    const attaches = r.h.attaches
+    expect(r.p.reconnectByHand()).toBe('started')
+    await until(() => r.p.isAttached && r.h.attaches === attaches + 1, 'the attach again')
+    await until(() => r.text() === 'before while off ', `the output once each (${JSON.stringify(r.text())})`)
+    await until(() => r.typed().includes('typed while off'), 'what was typed while off')
+    expect(said.at(-1)!.link).toBe('up')
+    expect(r.exits).toEqual([])
+    expect(r.h.ended).toBe(false)
+    expect(r.direct).not.toHaveBeenCalled()
+    expect(r.logs.some((l) => /Reconnect was pressed; attaching again from 7$/.test(l))).toBe(true)
+  })
+
+  it('pressed while its link is up it does nothing: nothing attaches, ends or starts; a terminal that is over answers gone', async () => {
+    const said = listen()
+    const r = rig({ restartsWhenLost: true })
+    await attached(r)
+    const attaches = r.h.attaches
+    expect(r.p.reconnectByHand()).toBe('linked')
+    await tick(30)
+    expect(r.h.attaches).toBe(attaches)
+    expect(r.h.ended).toBe(false)
+    expect(r.exits).toEqual([])
+    r.p.kill()
+    await r.p.ended
+    expect(r.p.reconnectByHand()).toBe('gone')
+    // Its end is said, with its own number.
+    expect(said.map((s) => s.link)).toEqual(['up', 'none'])
+    expect(said[1].n).toBe(said[0].n)
+  })
+
+  it('a Reconnect whose connection keeps dropping leaves its link off again, with a budget of its own, and takes another press', async () => {
+    const told: string[] = []
+    setHeldTerminalLostNotice((id) => { told.push(id) })
+    const said = listen()
+    let drop = false
+    const r = rig({
+      restartsWhenLost: true,
+      // Each new connection drops as soon as it is open while `drop` is set.
+      connect: async (record, open) => {
+        const c = await open(record)
+        if (drop) c.close()
+        return c
+      },
+    })
+    await attached(r)
+    await dropUntilOff(r, said)
+    drop = true
+    const tries = r.logs.length
+    expect(r.p.reconnectByHand()).toBe('started')
+    await until(() => said.filter((s) => s.link === 'off').length === 2, 'the link off again')
+    // The press's own budget: three attaches again, then off; never lost.
+    expect(r.logs.slice(tries).filter((l) => /attaching again from/.test(l))).toHaveLength(3)
+    expect(r.exits).toEqual([])
+    expect(r.h.ended).toBe(false)
+    expect(told).toEqual([])
+    drop = false
+    expect(r.p.reconnectByHand()).toBe('started')
+    await until(() => r.p.isAttached, 'the attach again after the second press')
+    expect(said.at(-1)!.link).toBe('up')
+  })
+
+  it('closed while its link is off: its holder is ended over a connection of its own, and the terminal exits', async () => {
+    const said = listen()
+    const r = rig({ restartsWhenLost: true })
+    await attached(r)
+    await dropUntilOff(r, said)
+    r.p.kill()
+    await until(() => r.exits.length === 1, 'the exit')
+    await r.p.ended
+    expect(r.h.ended).toBe(true)
+    expect(said.at(-1)!.link).toBe('none')
+  })
+
+  it('its holder gone by the press: lost as at any attach again, its tab told once before its exit', async () => {
+    const told: Array<{ id: string; exitsSoFar: number }> = []
+    let r: Rig | null = null
+    setHeldTerminalLostNotice((id) => { told.push({ id, exitsSoFar: r?.exits.length ?? -1 }) })
+    const said = listen()
+    r = rig({ restartsWhenLost: true })
+    const off = r
+    await attached(off)
+    await dropUntilOff(off, said)
+    off.h.vanish()
+    expect(off.p.reconnectByHand()).toBe('started')
+    await until(() => off.exits.length === 1, 'the exit')
+    expect(off.exits).toEqual([LOST_EXIT_CODE])
+    expect(told).toEqual([{ id: off.p.label, exitsSoFar: 0 }])
+    expect(off.direct).not.toHaveBeenCalled()
+  })
+
+  it('while its link is off, what is typed is kept up to the cap the first attach has, and no more', async () => {
+    const said = listen()
+    const r = rig({ restartsWhenLost: true })
+    await attached(r)
+    await dropUntilOff(r, said)
+    r.p.write('x'.repeat(1024 * 1024))
+    r.p.write('y')
+    expect((r.p as unknown as { queuedBytes: number }).queuedBytes).toBe(1024 * 1024)
+  })
+
+  it('a terminal that is no tab\'s own says no link, and is lost at its budget\'s end as before', async () => {
+    const said = listen()
+    const run = rig()
+    await attached(run)
+    for (let i = 0; i < 4; i++) {
+      run.clock.now += 1_000
+      run.h.idleTimeout()
+      if (i < 3) await until(() => run.h.attaches === i + 2 && run.p.isAttached, `attach number ${i + 2}`)
+    }
+    await until(() => run.exits.length === 1, 'the run\'s exit')
+    expect(run.exits).toEqual([LOST_EXIT_CODE])
+    expect(said).toEqual([])
+  })
+
+  it('each terminal has its own number, larger for a later one', async () => {
+    const said = listen()
+    const a = rig({ restartsWhenLost: true })
+    await attached(a)
+    const b = rig({ restartsWhenLost: true })
+    await attached(b)
+    const na = said.find((s) => s.id === a.p.label)!.n
+    const nb = said.find((s) => s.id === b.p.label)!.n
+    expect(nb).toBeGreaterThan(na)
   })
 })
 

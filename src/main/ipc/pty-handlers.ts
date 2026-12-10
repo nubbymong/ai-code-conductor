@@ -28,7 +28,7 @@ import { collectCommandSecrets } from '../command-secrets'
 import { bindSshToSavedConfig, argSecretAllowed, findSavedConfig } from '../spawn-credential-binding'
 import { logWarn } from '../debug-logger'
 import { IPC, ptyReplayAtHolderSizeChannel } from '../../shared/ipc-channels'
-import { setHeldTerminalLostNotice, setReplayAtHolderSizeNotice } from '../session-helper/helper-pty'
+import { setHeldLinkNotice, setHeldTerminalLostNotice, setReplayAtHolderSizeNotice, type HandReconnect } from '../session-helper/helper-pty'
 import { keptForItsTab, keptTabClosed, keptTabShown, keptTabsComingBack, keptTabsRestored } from '../sessions/kept-launches'
 import { getPtyIntegrityMonitor } from '../services/pty-integrity-monitor'
 import type { PtyIntegrityReport } from '../../shared/service-health'
@@ -1009,6 +1009,16 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     win.webContents.send(IPC.PTY_HELD_TERMINAL_LOST, sessionId)
   })
 
+  // 2.1.3-beta.34 (the approved "Restart session" mockup v2): a tab's own
+  // terminal on this computer that the session helper holds says its link to
+  // its holder (up, off, none), on one channel to the same window, so its
+  // status line draws Reconnect beside Restart (renderer/utils/heldLink.ts).
+  setHeldLinkNotice((sessionId, link, terminal) => {
+    const win = getWindow()
+    if (!win || win.isDestroyed()) return
+    win.webContents.send(IPC.PTY_HELD_LINK, { sessionId, link, terminal })
+  })
+
   // WP2 PR 4, P4.1 (row 51): whether a Codex session's launch carried the
   // canvas and vision skills' guidance with the tools, for the canvas page's
   // one line. A pure read of main's own launch record; the app's window only.
@@ -1018,6 +1028,21 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const parsed = sessionGuidanceSchema.safeParse(args)
     if (!parsed.success) return null
     return codexSessionGuidance(parsed.data.sessionId)
+  })
+
+  // 2.1.3-beta.34 (the approved "Restart session" mockup v2): the status
+  // line's Reconnect on a tab on this computer that the session helper holds,
+  // its link off. Only the tab's own id crosses (no program, path or
+  // argument), from the app's window only; its terminal attaches again to the
+  // session its holder kept (manager.ts reconnectTab), and nothing is ended
+  // or started here. Anything else answers `gone`. The manager is imported
+  // at the press (as pty-manager already loaded it), so these handlers do not
+  // load it, and node-pty with it, by themselves.
+  ipcMain.handle(IPC.PTY_RECONNECT_HELD, async (e, id: unknown): Promise<HandReconnect> => {
+    if (!fromApp(e)) return 'gone'
+    if (typeof id !== 'string' || id.length === 0 || id.length > 200) return 'gone'
+    const { getSessionHelper } = await import('../session-helper/manager')
+    return getSessionHelper()?.reconnectTab(id) ?? 'gone'
   })
 
   // WP2 PR 4, P4.3 (row 53): a question for a LIVE Ask session on Codex,
