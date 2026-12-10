@@ -13,11 +13,22 @@
 //   data\<yyyyMMdd>\lag.csv      time, timer_ms, message_ms, file_ms, dwm_missed, ...
 //   data\<yyyyMMdd>\load.csv     time, cpu_fraction, run_queue, cores, ...
 //   data\<yyyyMMdd>\findings.jsonl  one JSON object a line: time, kind, severity, ...
+// and that a day's rows of one CSV file can go on in a numbered file next to
+// it (lag-2.csv, then lag-3.csv), when an update changed its columns or
+// another program refused its open: they are read together, each by its own
+// header row (the guide's column order when a header does not name every
+// column read), and the rows ordered by their time. The rows kept are those
+// nearest the freeze; whether the PC lagged is judged on every row in the
+// window.
 import * as path from 'node:path'
 import { promises as fsp } from 'node:fs'
 
 /** Bytes read from the end of each file. */
 export const TAIL_BYTES = 256 * 1024
+/** Bytes read from the start of a file bigger than TAIL_BYTES, for its header. */
+const HEAD_BYTES = 4 * 1024
+/** A day's numbered files read at most (lag-2.csv .. lag-9.csv). */
+const MAX_PARTS = 8
 /** Rows kept of each kind. */
 const MAX_ROWS = 10
 /** A probe this late (ms) means the PC itself was slow. */
@@ -60,20 +71,69 @@ export function dayFolders(fromMs: number, toMs: number): string[] {
 }
 
 async function tail(fs: ReadFs, file: string): Promise<string | null> {
+  const r = await tailAndHead(fs, file)
+  return r ? r.text : null
+}
+
+/** A file's last TAIL_BYTES (its partial first line dropped) and its first
+ *  line; null when it is not there. */
+async function tailAndHead(fs: ReadFs, file: string): Promise<{ text: string; first: string } | null> {
   let st: { size: number }
   try { st = await fs.stat(file) } catch { return null }
   const len = Math.min(st.size, TAIL_BYTES)
-  if (len <= 0) return ''
+  if (len <= 0) return { text: '', first: '' }
   const fh = await fs.open(file, 'r')
   try {
     const buf = Buffer.alloc(len)
     const { bytesRead } = await fh.read(buf, 0, len, st.size - len)
     const text = buf.subarray(0, bytesRead).toString('utf8')
+    if (st.size <= len) return { text, first: text.split(/\r?\n/, 1)[0] ?? '' }
+    const hlen = Math.min(st.size, HEAD_BYTES)
+    const hbuf = Buffer.alloc(hlen)
+    const head = await fh.read(hbuf, 0, hlen, 0)
     // A tail cut mid-line drops its first, partial line.
-    return st.size > len ? text.slice(text.indexOf('\n') + 1) : text
+    return { text: text.slice(text.indexOf('\n') + 1), first: hbuf.subarray(0, head.bytesRead).toString('utf8').split(/\r?\n/, 1)[0] ?? '' }
   } finally {
     await fh.close()
   }
+}
+
+/** A day's rows of one CSV file: the file and its numbered files, each
+ *  read by its own header; each row as the time and the named columns'
+ *  cells, in `names` order. */
+async function readDayCsv(fs: ReadFs, folder: string, base: string, names: string[]): Promise<Array<{ time: string; cells: Array<string | undefined> }>> {
+  const out: Array<{ time: string; cells: Array<string | undefined> }> = []
+  for (let part = 1; part <= MAX_PARTS + 1; part++) {
+    const file = path.win32.join(folder, part === 1 ? `${base}.csv` : `${base}-${part}.csv`)
+    const r = await tailAndHead(fs, file).catch(() => null)
+    if (!r) {
+      // The base file may be missing while a numbered one is there; the
+      // numbered ones run on from 2 with no gap.
+      if (part === 1) continue
+      break
+    }
+    const header = r.first.split(',').map((c) => c.trim().toLowerCase())
+    const named = /^time$/i.test(header[0] ?? '') && names.every((n) => header.includes(n))
+    const at = named ? names.map((n) => header.indexOf(n)) : names.map((_, i) => i + 1)
+    const timeAt = named ? header.indexOf('time') : 0
+    for (const c of rowsByPosition(r.text)) out.push({ time: c[timeAt] ?? '', cells: at.map((i) => c[i]) })
+  }
+  return out
+}
+
+/** The rows in the freeze's window: whether any says the PC lagged is judged
+ *  on all of them; the MAX_ROWS nearest the freeze are kept, in time order. */
+function nearest<T extends { time: string }>(rows: T[], from: number, to: number): T[] {
+  const dist = (t: string) => {
+    const ms = Date.parse(t)
+    return ms < from ? from - ms : ms > to ? ms - to : 0
+  }
+  return rows
+    .map((r, i) => ({ r, i, d: dist(r.time) }))
+    .sort((a, b) => a.d - b.d || a.i - b.i)
+    .slice(0, MAX_ROWS)
+    .map((x) => x.r)
+    .sort((a, b) => Date.parse(a.time) - Date.parse(b.time))
 }
 
 const num = (v: string | undefined): number | null => {
@@ -108,19 +168,19 @@ export async function readPoolWatch(fromMs: number, toMs: number, opts: { dir?: 
     return null
   }
   const out: PoolWatchReading = { detailed: false, lag: [], load: [], findings: [], pcLagged: null }
+  const lagRows: PoolWatchReading['lag'] = []
+  const loadRows: PoolWatchReading['load'] = []
   for (const day of dayFolders(fromMs, toMs)) {
     const folder = path.win32.join(dir, 'data', day)
     try { if (!(await fs.stat(folder)).isDirectory()) continue } catch { continue }
     out.detailed = true
-    const lag = await tail(fs, path.win32.join(folder, 'lag.csv')).catch(() => null)
-    for (const c of lag ? rowsByPosition(lag) : []) {
-      if (out.lag.length >= MAX_ROWS || !inWindow(c[0], fromMs, toMs)) continue
-      out.lag.push({ time: timeText(c[0]), timerMs: num(c[1]), messageMs: num(c[2]), fileMs: num(c[3]), dwmMissed: num(c[4]) })
+    for (const { time, cells: c } of await readDayCsv(fs, folder, 'lag', ['timer_ms', 'message_ms', 'file_ms', 'dwm_missed'])) {
+      if (!inWindow(time, fromMs, toMs)) continue
+      lagRows.push({ time: timeText(time), timerMs: num(c[0]), messageMs: num(c[1]), fileMs: num(c[2]), dwmMissed: num(c[3]) })
     }
-    const load = await tail(fs, path.win32.join(folder, 'load.csv')).catch(() => null)
-    for (const c of load ? rowsByPosition(load) : []) {
-      if (out.load.length >= MAX_ROWS || !inWindow(c[0], fromMs, toMs)) continue
-      out.load.push({ time: timeText(c[0]), cpu: num(c[1]), runQueue: num(c[2]) })
+    for (const { time, cells: c } of await readDayCsv(fs, folder, 'load', ['cpu_fraction', 'run_queue'])) {
+      if (!inWindow(time, fromMs, toMs)) continue
+      loadRows.push({ time: timeText(time), cpu: num(c[0]), runQueue: num(c[1]) })
     }
     const findings = await tail(fs, path.win32.join(folder, 'findings.jsonl')).catch(() => null)
     for (const line of findings ? findings.split(/\r?\n/) : []) {
@@ -131,8 +191,10 @@ export async function readPoolWatch(fromMs: number, toMs: number, opts: { dir?: 
       out.findings.push({ time: timeText(f.time), kind: String(f.kind ?? '').replace(/[^A-Za-z0-9]/g, '').slice(0, 40), severity: String(f.severity ?? '').replace(/[^A-Za-z]/g, '').slice(0, 16) })
     }
   }
-  if (out.lag.length > 0) {
-    out.pcLagged = out.lag.some((r) => Math.max(r.timerMs ?? 0, r.messageMs ?? 0, r.fileMs ?? 0) >= PC_LAG_MS)
+  if (lagRows.length > 0) {
+    out.pcLagged = lagRows.some((r) => Math.max(r.timerMs ?? 0, r.messageMs ?? 0, r.fileMs ?? 0) >= PC_LAG_MS)
   }
+  out.lag = nearest(lagRows, fromMs, toMs)
+  out.load = nearest(loadRows, fromMs, toMs)
   return out
 }

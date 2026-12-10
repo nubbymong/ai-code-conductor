@@ -76,6 +76,29 @@ describe('PoolWatch, read only', () => {
     expect(poolWatchDir({ ProgramData: 'D:\\PD' }, 'win32')).toBe('D:\\PD\\PoolWatch')
   })
 
+  // Fix round (review NIT 10): PoolWatch's guide says a day's rows of one
+  // CSV file can go on in a numbered file next to it (lag-2.csv, then
+  // lag-3.csv), when an update changed its columns or another program refused
+  // its open: read them together, by each file's own header, in time order.
+  it('the day\'s numbered files are read too, each by its own header, rows in time order', async () => {
+    const f = `${DIR}\\data\\${day}`
+    const { fs } = fakeFs({
+      [`${f}\\lag.csv`]: `time,timer_ms,message_ms,file_ms,dwm_missed\n${at(4)},5,5,5,0\n`,
+      // An update changed the columns: the numbered file has its own order.
+      [`${f}\\lag-2.csv`]: `time,dwm_missed,timer_ms,message_ms,file_ms,committed_paged_bytes\n${at(2)},3,1800,40,12,99\n`,
+      [`${f}\\lag-3.csv`]: `time,timer_ms,message_ms,file_ms,dwm_missed\n${at(6)},7,7,7,1\n`,
+      [`${f}\\load-2.csv`]: `time,cores,cpu_fraction,run_queue\n${at(3)},8,0.97,14\n`,
+    })
+    const r = await readPoolWatch(T, T + 9_000, { dir: DIR, fs })
+    expect(r?.lag).toEqual([
+      { time: at(2), timerMs: 1800, messageMs: 40, fileMs: 12, dwmMissed: 3 },
+      { time: at(4), timerMs: 5, messageMs: 5, fileMs: 5, dwmMissed: 0 },
+      { time: at(6), timerMs: 7, messageMs: 7, fileMs: 7, dwmMissed: 1 },
+    ])
+    expect(r?.load).toEqual([{ time: at(3), cpu: 0.97, runQueue: 14 }])
+    expect(r?.pcLagged).toBe(true)
+  })
+
   it('reads only the tail of a big file, and drops the partial first line', async () => {
     const f = `${DIR}\\data\\${day}`
     const filler = `${at(-7200)},1,1,1,0\n`.repeat(Math.ceil((TAIL_BYTES * 2) / 30))
