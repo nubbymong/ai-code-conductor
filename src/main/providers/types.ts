@@ -241,6 +241,11 @@ export interface RemoteLaunchOptions {
    *  `method` as this computer records it (the provider package checks it
    *  against the CLI's choices). */
   readonly signIn?: { readonly email?: string; readonly method?: string }
+  /** 2.1.3-beta.34 (lane NS): the tab's name, for a provider whose CLI takes
+   *  one at its start (Claude Code's `--name`), as main's
+   *  session-name-launch.ts launchSessionName gives it. Absent: none (an Ask
+   *  Conductor tab, a sign-in tab, a name with nothing left). */
+  readonly sessionName?: string
 }
 
 /** The machine a remote launch runs on, as its last check on the Machines

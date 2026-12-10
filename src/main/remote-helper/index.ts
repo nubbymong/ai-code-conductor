@@ -94,6 +94,7 @@ import { registerRemoteReviewSession } from './review-sessions'
 import { remoteFolderProblem } from '../../shared/remote-names'
 import { sshTargetText, type MachineSystem } from '../../shared/remote-os'
 import { onFreshStart, resumeUnlessFresh, startsFresh } from '../fresh-conversation'
+import { launchSessionName } from '../session-name-launch'
 import { RemoteJournalCarries, carryOnMachine } from './journals'
 import { emitSessionOutput, type SessionOutputRoute } from '../session-output'
 
@@ -529,6 +530,9 @@ export interface RemoteSpawnOptions {
   shellOnly?: boolean
   /** An Ask Conductor tab: its Watchdog never arms (#266 MAJOR-5). */
   isAsk?: boolean
+  /** 2.1.3-beta.34 (lane NS): the tab's name (TerminalView: its own, else its
+   *  config's), which the launch hands the CLI (RemoteLaunchOptions.sessionName). */
+  configLabel?: string
   model?: string
   effortLevel?: string
   permissionMode?: string
@@ -632,6 +636,7 @@ export function remoteTerminalEnv(settings: Readonly<Record<string, unknown>> | 
  */
 export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord, options: RemoteSpawnOptions, settings: Readonly<Record<string, unknown>> | null, systemPrefersDark: () => boolean, sid: string, cols: number, rows: number, tools = false, resumes = false, launchAs: Pick<RemoteLaunchOptions, 'configDir' | 'signIn' | 'conversation' | 'pickConversation'> = {}, sudoToken?: string): RemoteLaunchPlan {
   const remotePath = options.ssh?.remotePath
+  const sessionName = launchSessionName({ configLabel: options.configLabel, isAsk: options.isAsk })
   const launchOptions: RemoteLaunchOptions = {
     // 2.1.3-beta.20 section 3: the account's own folder on the host, and a sign-in tab's sign-in.
     ...(launchAs.configDir ? { configDir: launchAs.configDir } : {}),
@@ -640,6 +645,8 @@ export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord
     ...(launchAs.conversation ? { conversation: launchAs.conversation } : {}),
     // Review round 2: a Restart and pick a conversation, for its provider's own list there.
     ...(launchAs.pickConversation === true ? { pickConversation: true } : {}),
+    // 2.1.3-beta.34 (lane NS): the tab's name, at every start; none for a sign-in tab.
+    ...(sessionName !== null && !launchAs.signIn ? { sessionName } : {}),
     model: options.model,
     effortLevel: options.effortLevel,
     permissionMode: options.permissionMode,

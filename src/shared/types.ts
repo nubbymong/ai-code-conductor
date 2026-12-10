@@ -520,6 +520,12 @@ export interface StatuslineData {
    *  session's model changes, which starts its auto-compact level again
    *  (components/terminal/autoCompactLevel.ts, planning #525). */
   modelId?: string
+  /** 2.1.3-beta.34 (lane NS): Claude Code's own name for the session
+   *  (`session_name`: the name set with `--name` or `/rename`, else its
+   *  generated title; absent with neither). The app hands every launch the
+   *  tab's name, so a change here is a `/rename` in the session, which the
+   *  renderer gives the tab (renderer/lib/sessionNamePickup.ts). */
+  sessionName?: string
 }
 
 /**
