@@ -1,6 +1,7 @@
 import { writeFileSync, renameSync, unlinkSync, readdirSync, lstatSync, openSync, fsyncSync, closeSync } from 'fs'
 import { join, dirname, basename } from 'path'
 import { randomUUID } from 'crypto'
+import { noteMainThreadOp } from './main-thread-ops'
 
 /**
  * The one atomic file write for the main process.
@@ -232,6 +233,17 @@ function writeStaged(tmp: string, data: string | Uint8Array, opts?: AtomicWriteO
  * staging FILE, and nothing here can see a link planted on a DIRECTORY above it.
  */
 export function atomicWriteFileSync(file: string, data: string | Uint8Array, opts?: AtomicWriteOptions): void {
+  // 2.1.3-beta.34 (freeze tracking): the whole write is one main-thread
+  // operation, by the file's base name, so a stall it held is named by it.
+  const end = noteMainThreadOp(`write of ${basename(file)}`)
+  try {
+    writeAtomicallyHere(file, data, opts)
+  } finally {
+    end()
+  }
+}
+
+function writeAtomicallyHere(file: string, data: string | Uint8Array, opts?: AtomicWriteOptions): void {
   sweepStaleStaging(dirname(file), basename(file))
 
   for (let attempt = 0; ; attempt++) {

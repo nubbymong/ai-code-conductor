@@ -1,3 +1,6 @@
+// 2.1.3-beta.34 (freeze tracking): first, so every module loaded after it has
+// its program starts, sync file calls and JSON work timed (main-thread-timing.ts).
+import './main-thread-timing-install'
 import { app, BrowserWindow, ipcMain, dialog, session, shell, powerMonitor } from 'electron'
 import { join } from 'path'
 import { homedir } from 'os'
