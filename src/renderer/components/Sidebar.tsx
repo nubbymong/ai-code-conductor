@@ -1858,8 +1858,12 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
                 ].map((s) => s.id))
               }}
             />
+            {/* A section's groups, its Ungrouped heading and its loose
+                cards nest one step under it, as Saved draws them, so a
+                mid-list Ungrouped is not read as a top-level bucket
+                (2.1.3-beta.33's VM review, finding 6). */}
             {!sessionSectionCollapsed[section.id] && (
-              <div className="space-y-0.5">
+              <div className="ml-2 space-y-0.5" data-testid="running-section-body">
                 {sectionGroups.map(({ group, sessions: groupSessions }) => (
                   <div key={group.id} className="mb-1">
                     <SessionGroupHeader

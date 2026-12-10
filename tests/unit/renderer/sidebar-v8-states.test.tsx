@@ -10,6 +10,8 @@
 // plain cursor while Select is on, the starting line fills once and is no
 // loop, the tip says card, and an Escape that closes a menu does not also
 // leave Select.
+// The VM review of the installed 2.1.3-beta.33 candidate: Running nests a
+// section's headings as Saved does (its finding 6).
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
@@ -483,5 +485,53 @@ describe('Escape closes a menu and does not also leave Select (the recheck, find
     expect(selectOn()).toBe(true)
     escape(ask)
     expect(selectOn()).toBe(false)
+  })
+})
+
+// 2.1.3-beta.33's VM review of the candidate, finding 6: in Running, a
+// section, its group and its "Ungrouped" heading sat at one indent in one
+// style, so the list read as four equals and a mid-list Ungrouped looked
+// like a top-level bucket. Saved nests a section's groups and loose rows one
+// step (ml-2); Running now does the same, and the true Ungrouped tail stays
+// at the top level.
+describe('Running nests a section\'s headings one step, as Saved does (VM review, finding 6)', () => {
+  let m: ReturnType<typeof mount>
+  beforeEach(() => {
+    m = mount()
+    useConfigStore.setState({
+      sections: [{ id: 'sec', name: 'Platform' }],
+      groups: [{ id: 'g1', name: 'Core', sectionId: 'sec' }],
+      configs: [cfg('c1', { groupId: 'g1' }), cfg('c2', { sectionId: 'sec' }), cfg('c3')],
+    } as any)
+    useSessionStore.setState({ sessions: [sess('s1', 'c1'), sess('s2', 'c2'), sess('s3', 'c3')], activeSessionId: 's1' })
+    act(() => m.root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
+  })
+  afterEach(() => { m.done() })
+  const tab = (name: 'saved' | 'running') => act(() => { (m.container.querySelector(`[data-testid="panel-tab-${name}"]`) as HTMLButtonElement).click() })
+  /** How many nesting steps (ml-2) lie between a heading and its list. */
+  const steps = (testId: string, at = 0): number => {
+    const list = m.container.querySelector('.slist') as HTMLElement
+    const head = (m.container.querySelectorAll(`[data-testid="${testId}"]`)[at] as HTMLElement).closest('.grp-head') as HTMLElement
+    let n = 0
+    for (let e = head.parentElement; e && e !== list; e = e.parentElement) if (e.classList.contains('ml-2')) n++
+    return n
+  }
+
+  it('the section heading at the top level; its group and its Ungrouped one step in; the last Ungrouped at the top level', () => {
+    tab('running')
+    expect(m.container.querySelectorAll('[data-testid="ungrouped-sessions-header"]')).toHaveLength(2)
+    expect(steps('section-header-name')).toBe(0)
+    expect(steps('group-header-name')).toBe(1)
+    expect(steps('ungrouped-sessions-header', 0)).toBe(1)
+    expect(steps('ungrouped-sessions-header', 1)).toBe(0)
+    // A loose card of the section is under it too.
+    const loose = m.container.querySelector('[data-session-id="s2"]') as HTMLElement
+    expect(loose.closest('[data-testid="running-section-body"]')).not.toBeNull()
+  })
+
+  it('Saved draws the same nesting', () => {
+    tab('saved')
+    expect(steps('section-header-name')).toBe(0)
+    expect(steps('group-header-name')).toBe(1)
   })
 })
