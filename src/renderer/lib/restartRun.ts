@@ -44,6 +44,7 @@ import { killSessionPty } from '../ptyTracker'
 import { reportSshEndResult } from '../stores/sshEndNoticeStore'
 import { readSshEndRemoteResult } from '../../shared/ssh-end-result'
 import { restartProgramOnMachine } from './remoteProgramRestart'
+import { tabRunStamp } from '../components/TabToast'
 import { RESTART_WORDS, isFarKind, tellWords, updatingWords, type RestartTabKind, type WaitingUpdate } from './restartControl'
 import { UPDATE_FAILURE_WORDS, type ProgramUpdateRequest, type ProgramUpdateResult } from '../../shared/program-update'
 import type { RemoteActionResult } from '../../shared/remote-machines'
@@ -79,6 +80,9 @@ export interface RestartRunInput {
 
 export interface RestartRunDeps {
   session: (id: string) => Session | undefined
+  /** The tab's run now (TabToast tabRunStamp): a notice said with it goes
+   *  once the tab restarts. */
+  runStamp: (id: string) => string
   install: (req: ProgramUpdateRequest) => Promise<ProgramUpdateResult>
   restartHere: (session: Session, pick: boolean) => boolean
   /** Ends the tab's tmux session on its machine; true once that has
@@ -101,16 +105,21 @@ export interface RestartRunDeps {
   openWarning: (sessionId: string, how?: { asIs?: boolean }) => void
 }
 
-function whenRestartedByLink(sessionId: string, done: () => void): void {
+/** Calls `done` once the tab is live again after its restart: its link,
+ *  restarting, is gone. A start that re-attaches is not live yet; one whose
+ *  link goes off did not come back, so nothing is said, then or later. */
+export function whenRestartedByLink(sessionId: string, done: () => void): void {
   let off: (() => void) | null = null
   let saw = useTabLinkStore.getState().links[sessionId] === 'restarting'
   const stop = setTimeout(() => { off?.() }, RESTARTED_WAIT_MS)
+  const end = () => { clearTimeout(stop); off?.() }
   off = useTabLinkStore.subscribe((s) => {
-    const now = s.links[sessionId] === 'restarting'
-    if (now) { saw = true; return }
+    const link = s.links[sessionId]
+    if (link === 'restarting') { saw = true; return }
     if (!saw) return
-    clearTimeout(stop)
-    off?.()
+    if (link === 'off') { end(); return }
+    if (link !== undefined) return
+    end()
     done()
   })
 }
@@ -132,6 +141,7 @@ async function endTmuxThere(sessionId: string): Promise<boolean> {
 
 export const defaultRestartDeps: RestartRunDeps = {
   session: (id) => useSessionStore.getState().sessions.find((s) => s.id === id),
+  runStamp: (id) => tabRunStamp(useSessionStore.getState().sessions.find((s) => s.id === id)),
   install: (req) => {
     const run = window.electronAPI?.programUpdate?.run
     return typeof run === 'function' ? run(req) : Promise.resolve({ ok: false, reason: UPDATE_FAILURE_WORDS.noAnswer, line: UPDATE_FAILURE_WORDS.noAnswer })
@@ -200,7 +210,9 @@ export async function runRestart(input: RestartRunInput, d: RestartRunDeps = def
   let version = update?.version
   if (update?.installs) {
     d.setUpdating(id, true)
-    d.notify(id, { text: updatingWords(update.name), tone: 'info', icon: 'up', ms: null, origin: RESTART_ORIGIN, ...where })
+    // Said on the tab's run: the restart takes it with it (the mockup says
+    // nothing while the tab restarts), as it does any older notice of its.
+    d.notify(id, { text: updatingWords(update.name), tone: 'info', icon: 'up', ms: null, origin: RESTART_ORIGIN, run: d.runStamp(id), ...where })
     const ended = input.endsFirst && !isFarKind(input.kind)
     if (ended) d.endFirst(id)
     let r: ProgramUpdateResult
@@ -223,19 +235,23 @@ export async function runRestart(input: RestartRunInput, d: RestartRunDeps = def
         if (input.busy?.()) { d.openWarning(id, { asIs: true }); return }
         void runRestart({ ...input, update: null }, d)
       }
+      // A session ended for its install starts again as it was, first, so
+      // the notice below is said on the run that is up.
+      if (ended) await restartNow({ ...input, pick: false }, d)
+      // It stays until it is answered, or until a restart of the tab (it is
+      // said on the tab's run), which takes it with it.
       d.notify(id, {
         text: RESTART_WORDS.updateFailed,
         hint: [r.reason],
         tone: 'error',
         ms: null,
         origin: RESTART_ORIGIN,
+        run: d.runStamp(id),
         ...(isFarKind(input.kind) && machine ? { where: machine } : {}),
         action: { label: RESTART_WORDS.retry, run: retry },
         menu: [{ label: RESTART_WORDS.restartWithoutUpdate, run: asIs }],
         copy: r.line,
       })
-      // A session ended for its install starts again as it was.
-      if (ended) await restartNow({ ...input, pick: false }, d)
       return false
     }
     version = r.version ?? version
@@ -249,7 +265,8 @@ export async function runRestart(input: RestartRunInput, d: RestartRunDeps = def
   if (!went) return false
   if (update) {
     d.whenRestarted(id, () => {
-      d.notify(id, { text: RESTART_WORDS.updated, hint: [version ? `${update.name} ${version}` : update.name], tone: 'ok', ms: UPDATED_MS, origin: RESTART_ORIGIN, ...where })
+      // The mockup's Updated names the version, and no machine.
+      d.notify(id, { text: RESTART_WORDS.updated, hint: [version ? `${update.name} ${version}` : update.name], tone: 'ok', ms: UPDATED_MS, origin: RESTART_ORIGIN })
     })
   }
   return true

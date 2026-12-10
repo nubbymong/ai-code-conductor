@@ -33,7 +33,8 @@ import {
   RESTART_WORDS, hasReconnect, restartFace, restartTabKind, stateChipWords, tellWords, waitingUpdate, warningChips, warningFocus,
   type WaitingUpdate,
 } from '../../../src/renderer/lib/restartControl'
-import { runRestart, tellSession, UPDATED_MS, type RestartRunDeps, type RestartRunInput } from '../../../src/renderer/lib/restartRun'
+import { defaultRestartDeps, runRestart, tellSession, UPDATED_MS, type RestartRunDeps, type RestartRunInput } from '../../../src/renderer/lib/restartRun'
+import { useTabLinkStore } from '../../../src/renderer/stores/tabLinkStore'
 
 const UPDATE: WaitingUpdate = { name: 'Tool', version: '1.4.0', installs: true }
 
@@ -111,12 +112,15 @@ function harness(over: Partial<RestartRunDeps> = {}) {
   const order: string[] = []
   const notices: any[] = []
   let restarted: (() => void) | null = null
+  // The tab's run: a restart starts a new one.
+  let run = 'run-1'
   const d: RestartRunDeps = {
     session: () => ({ id: 's1', provider: 'tool', status: 'idle' } as any),
+    runStamp: vi.fn(() => run),
     install: vi.fn(async () => { order.push('install'); return { ok: true } as const }),
-    restartHere: vi.fn((_s, pick) => { order.push(pick ? 'restart-pick' : 'restart'); return true }),
+    restartHere: vi.fn((_s, pick) => { order.push(pick ? 'restart-pick' : 'restart'); run = 'run-2'; return true }),
     endTmux: vi.fn(async () => { order.push('end-tmux'); return true }),
-    restartOnMachine: vi.fn(async () => { order.push('restart-there'); return { ok: true, message: 'ok' } }),
+    restartOnMachine: vi.fn(async () => { order.push('restart-there'); run = 'run-2'; return { ok: true, message: 'ok' } }),
     endFirst: vi.fn(() => { order.push('end-first') }),
     markRestarting: vi.fn(() => { order.push('restarting') }),
     refreshMachines: vi.fn(async () => { order.push('machines') }),
@@ -209,7 +213,25 @@ describe('with an update that installs', () => {
     // Updated only once the tab is back: until then the last word is Updating.
     expect(h.notices.map((n) => n.text)).toEqual(['Updating Tool'])
     h.restarted()
-    expect(h.notices.at(-1)).toMatchObject({ text: 'Updated', hint: ['Tool 1.4.0'], tone: 'ok', ms: UPDATED_MS, where: 'Pi' })
+    expect(h.notices.at(-1)).toMatchObject({ text: 'Updated', hint: ['Tool 1.4.0'], tone: 'ok', ms: UPDATED_MS })
+    // The mockup's Updated names no machine.
+    expect(h.notices.at(-1).where).toBeUndefined()
+  })
+
+  it('the notices said before the restart carry the tab\'s run, so the restart takes them with it', async () => {
+    const h = harness()
+    await runRestart(input({ kind: 'remote', update: UPDATE, machine: 'Pi' }), h.d)
+    expect(h.notices[0]).toMatchObject({ text: 'Updating Tool', run: 'run-1' })
+    const failed = harness({ install: vi.fn(async () => ({ ok: false as const, reason: 'No answer', line: 'x' })) })
+    await runRestart(input({ update: UPDATE }), failed.d)
+    // Update failed stays until it is answered, or until a restart of the tab.
+    expect(failed.notices.at(-1)).toMatchObject({ text: 'Update failed', run: 'run-1' })
+  })
+
+  it('a session ended for its install that failed: Update failed is said on the run that started again', async () => {
+    const h = harness({ install: vi.fn(async () => ({ ok: false as const, reason: 'File in use', line: 'EBUSY' })) })
+    await runRestart(input({ update: UPDATE, endsFirst: true }), h.d)
+    expect(h.notices.at(-1)).toMatchObject({ text: 'Update failed', run: 'run-2' })
   })
 
   it('an SSH tab on the usual path names its machine to the step', async () => {
@@ -311,5 +333,26 @@ describe('Tell session', () => {
     expect(await tellSession('s1', null, 'run-1', { setTold, notify }, async () => ({ outcome: 'not-sent', reason: 'session-gone' } as any))).toBe(false)
     expect(setTold).not.toHaveBeenCalled()
     expect(notify).toHaveBeenCalledWith('s1', expect.objectContaining({ text: 'Not told' }))
+  })
+})
+
+describe('Updated waits for the tab to be live again', () => {
+  it('is said once the link is live, not while it re-attaches', () => {
+    const done = vi.fn()
+    useTabLinkStore.setState({ links: { s9: 'restarting' } })
+    defaultRestartDeps.whenRestarted('s9', done)
+    useTabLinkStore.getState().set('s9', 'attaching')
+    expect(done).not.toHaveBeenCalled()
+    useTabLinkStore.getState().set('s9', null)
+    expect(done).toHaveBeenCalledTimes(1)
+  })
+
+  it('a restart that ends with its link off says no Updated, then or later', () => {
+    const done = vi.fn()
+    useTabLinkStore.setState({ links: { s8: 'restarting' } })
+    defaultRestartDeps.whenRestarted('s8', done)
+    useTabLinkStore.getState().set('s8', 'off')
+    useTabLinkStore.getState().set('s8', null)
+    expect(done).not.toHaveBeenCalled()
   })
 })
