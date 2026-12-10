@@ -13,7 +13,7 @@ import { SessionsTable as NewSessionsTable } from './tokenomics/SessionsTable'
 import { SessionDetailDrawer } from './tokenomics/SessionDetailDrawer'
 import { ActivityHeatmap } from './tokenomics/ActivityHeatmap'
 import { GitHubCopilotCard } from './tokenomics/GitHubCopilotCard'
-import { tkFilesFailedNotice, tkHeaderContext, tkKpiSplit, tkRereadNotice, tkSeriesInRange, tkUnpricedNotice, TK_RESCAN_CONFIRM, TK_RESCAN_NOTICE } from './tokenomics/tk-labels'
+import { tkFilesFailedNotice, tkHeaderContext, tkKpiSplit, tkRereadNotice, tkSeriesInRange, tkUnpricedNotice, TK_RESCAN_CONFIRM, TK_RESCAN_NOTICE, TK_RESCAN_TIP } from './tokenomics/tk-labels'
 
 // ── Shimmer / loading state ──
 
@@ -296,7 +296,7 @@ export default function TokenomicsPage() {
                 style={{ background: 'var(--surface-panel)', border: '1px solid var(--border-subtle)', color: 'var(--text)' }}
                 onClick={handleRescan}
                 disabled={rescanning}
-                title="Read every transcript again from the start. Nothing recorded is removed."
+                title={TK_RESCAN_TIP}
                 data-testid="tk-rescan"
               >
                 {rescanning ? 'Rescanning' : 'Rescan'}

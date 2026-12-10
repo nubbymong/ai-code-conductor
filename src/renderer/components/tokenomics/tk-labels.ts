@@ -36,8 +36,11 @@ export const TK_NO_PRICE_NOTE = 'No price yet, so not in the totals.'
 /** What the page says while a Rescan runs (2.1.3-beta.4): a state
  *  (2.1.3-beta.34, TK9; the Feature Guide says the figures stay up). */
 export const TK_RESCAN_NOTICE = 'Reading every transcript again'
-/** What Rescan asks before it starts. */
-export const TK_RESCAN_CONFIRM = 'Read every transcript again from the start? This can take a while on a large history and uses disk and processor time while it runs. Nothing that was recorded is removed.'
+/** 2.1.3-beta.34 (TK9): what Rescan asks before it starts, the question
+ *  alone, and what its button's tooltip says: a state. How long it takes and
+ *  that nothing is removed are in the Feature Guide. */
+export const TK_RESCAN_CONFIRM = 'Read every transcript again?'
+export const TK_RESCAN_TIP = 'Read every transcript again'
 
 /** 2.1.3-beta.34 (TK9): the transcripts the index could not read, as a
  *  state (their usage is missing from the figures; the Feature Guide says so). */

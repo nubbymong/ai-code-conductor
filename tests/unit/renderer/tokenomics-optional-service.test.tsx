@@ -239,7 +239,11 @@ describe('Tokenomics as an optional service, on the page and in Settings (2.1.3-
       await settle()
       await act(async () => { q('tk-rescan')!.click() })
       await settle()
-      expect((window as any).confirm).toHaveBeenCalledWith(TK_RESCAN_CONFIRM)
+      // 2.1.3-beta.34 (TK9, #565): the question alone, pinned by its words, and
+      // the button's tooltip a state: neither is a sentence.
+      expect((window as any).confirm).toHaveBeenCalledWith('Read every transcript again?')
+      expect(TK_RESCAN_CONFIRM).toBe('Read every transcript again?')
+      expect(q('tk-rescan')!.getAttribute('title')).toBe('Read every transcript again')
       expect(api.rescan).not.toHaveBeenCalled()
       expect(text()).not.toContain(TK_RESCAN_NOTICE)
     })
