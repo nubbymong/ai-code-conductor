@@ -59,6 +59,7 @@ import { isSshCapable } from './providers/types'
 import type { TelemetrySource, SshCapableProvider, SessionProvider, ProviderLocalLaunch, LocalLaunchCore } from './providers/types'
 import { resolveCwd, isHomeOrAncestor } from './path-utils'
 import { AGENTS_ENV, PS_SET_LOCATION, agentsEnvValue, agentsRef, buildTerminalLaunchLine } from './terminal-launch-line'
+import { SESSION_NAME_ENV, launchSessionName, sessionNameEnvValue, sshSessionNameFlag } from './session-name-launch'
 import { pickerCandidateDirs } from './resume-picker-worktrees'
 export { pickerGitPath, _setPickerGitLookupForTest } from './resume-picker-worktrees'
 import { sshProgram } from './ssh-program'
@@ -3748,10 +3749,16 @@ function spawnPtyResolved(
     // Advanced escape hatch: extra CLI args verbatim (IPC-charset-guarded),
     // always the last options on the line (see claudeCmdWith).
     const userExtraArgs = options?.extraArgs && options.extraArgs.trim() ? options.extraArgs.trim() : ''
+    // 2.1.3-beta.34 (lane NS): the tab's name, quoted for the host's shell
+    // (session-name-launch.ts sshSessionNameFlag), after the app's own options
+    // and before the user's words. This line only ever starts Claude Code, so
+    // a config saved as shell only (Launch Claude) gets it too.
+    const sshNameFlag = sshSessionNameFlag(launchSessionName({ configLabel: options?.configLabel, isAsk: options?.isAsk }), isWindowsRemote)
     const claudeCommonFlags = [
       options?.effortLevel ? `--effort ${options.effortLevel}` : '',
       claudeModelCommonFlag,
       options?.permissionMode && options.permissionMode !== 'default' ? `--permission-mode ${options.permissionMode}` : '',
+      sshNameFlag,
       userExtraArgs,
     ].filter(Boolean).join(' ')
     const claudeAppFlags = [
@@ -3775,6 +3782,7 @@ function spawnPtyResolved(
       modelFlag(options?.model, false),
       // Per-config permission mode. 'default'/'' => no flag (Claude's own default).
       options?.permissionMode && options.permissionMode !== 'default' ? `--permission-mode ${options.permissionMode}` : '',
+      sshNameFlag,
     ].filter(Boolean).join(' ')
     /** The claude launch line. `continueFlag` ('--continue' on a reconnect's
      *  bare launch, and on the tmux wrapper's fresh create, see
@@ -6400,6 +6408,17 @@ function spawnPtyResolved(
           claudeBin: cmd, useResumePicker: !!options?.useResumePicker, pickerScript, resumeUuid,
         }))
       }
+      // 2.1.3-beta.34 (lane NS): the tab's name, handed to Claude Code at every
+      // start (a fresh one, a Restart, a resume, a carried conversation, an
+      // account switch), never typed into a running session
+      // (session-name-launch.ts). A direct start (#556): its own argument. A
+      // line typed into the shell: only a reference to the session's
+      // variable, set here before the shell starts.
+      const sessionName = launchSessionName(options)
+      if (sessionName !== null && !startWay.direct) {
+        const nameValue = sessionNameEnvValue(sessionName, os.platform() === 'win32')
+        if (nameValue !== null) finalSpawnEnv[SESSION_NAME_ENV] = nameValue
+      }
 
       const startClaudePty = (file: string, args: string | string[], env: Record<string, string>): pty.IPty => {
         claudeLaunchedAt = Date.now()
@@ -6428,11 +6447,12 @@ function spawnPtyResolved(
       // buildClaudeLaunchCommand() helper (claudeShellLine below); it uses `claudeCwd` (the
       // resume-target override when active, else resolvedCwd).
 
-      // Build extra CLI flags (--effort, --settings). --name is deliberately
-      // NOT passed: the current Claude CLI treats `--name "<label>"` as the
-      // [prompt] positional, so the label gets sent as the user's first
-      // message. Our own UI already shows the session label — there's no
-      // benefit to passing it to Claude.
+      // Build extra CLI flags (--effort, --settings). The tab's name is not
+      // one of them: it goes on as `--name` through the variable set above
+      // (or as its own argument on a direct start), never as text on this
+      // line. Claude Code takes it at its start (2.1.332: its prompt box's
+      // border and its terminal title, capture runs 48125486280 and
+      // 48139820044); the v1.3.2 split was the line's quoting, not the option.
       let extraFlags = ''
       if (options?.effortLevel) {
         extraFlags += ` --effort ${options.effortLevel}`
@@ -6587,7 +6607,7 @@ function spawnPtyResolved(
       if (shellPty === null) {
         try {
           const direct = claudeDirectStart({
-            way: startWay, env: finalSpawnEnv, claudeBin: cmd, extraFlags, userArgs, agents: agentTemplates, sessionId,
+            way: startWay, env: finalSpawnEnv, claudeBin: cmd, extraFlags, userArgs, agents: agentTemplates, name: sessionName, sessionId,
             useResumePicker: !!options?.useResumePicker, pickerScript, resumeUuid,
             askGit: askCeiling ? (env) => askGitEnvironment(env, askCeiling, os.platform()) : null,
           })
