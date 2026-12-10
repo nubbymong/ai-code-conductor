@@ -8,9 +8,16 @@ every open Dependabot pull request against beta and fixes every open alert it ca
 standing rule for betas: no ADR-009 attack pass; one round runs before stable.
 
 Branch build/b33-db-dependency-bumps, base 5d9de2947 (loop/beta/beta33-aggregate). One commit
-per bump, so any one can be dropped. The pull requests were read only (never commented on,
-merged or closed). The lane's node_modules is shared with other lanes, so every lockfile change
-was made with `npm install --package-lock-only --ignore-scripts` and checked with
+per bump, and three bumps have a follow-up test commit that goes with them: vitest is
+1be361569 plus a61cfcb88 (the sequencer test fails under vitest 4), jsdom is cd3ed78dd plus
+ad3b14179 (two of the adapted renderer tests fail under jsdom 30), electron is 3fc13dfdf plus
+cfb2f2f8d (the Node pairing test fails on 45 without it). c56bf1209 (the alerts) and the floors
+commit (the review round, below) edit the lockfile or the version floors on top of all of them,
+so dropping a bump means dropping its pair, taking its line out of
+tests/unit/meta/dependency-floors.test.ts, and regenerating the lockfile. The pull requests were
+read only (never commented on, merged or closed). The lane's node_modules is shared with other
+lanes, so every lockfile change was made with
+`npm install --package-lock-only --ignore-scripts` and checked with
 `npm ls --package-lock-only`; local tests still run the old versions, and CI's `npm ci` is the
 proof for the new ones.
 
@@ -19,7 +26,7 @@ proof for the new ones.
 - #778 marked 18.0.11 to 18.4.0 (89ebb567a). A minor: parser fixes and generic return types.
   The one call site, `src/renderer/utils/markdownSanitizer.ts`, casts `marked.parse` to a string
   and its output still goes through the same DOMPurify allowlists. mermaid keeps its own marked 16.
-- #779 electron 44.11.3 to 45.6.1 (3fc13dfdf, and cfb2f2f8d). Chromium 156, Node 24.22, V8 15.6.
+- #779 electron 44.11.3 to 45.6.1 (3fc13dfdf, and cfb2f2f8d). Chromium 156, Node 24.23, V8 15.6.
   Electron 45's breaking changes, each against the app's use:
   - contentTracing writes only the Perfetto protobuf format. The window-motion e2e and the perf
     harness parsed the recording as JSON. `scripts/perf/lib/trace-events.cjs` (`traceEvents`,
@@ -38,7 +45,8 @@ proof for the new ones.
     `tests/unit/main/previous-snap-buffer.test.ts` runs the package's real preload as 45 runs a
     sandboxed one.
   - The Node of the new major: `tests/unit/scripts/ci-node-version.test.ts:51` pairs Electron 45
-    with Node 24 (45.0.0's release notes: Node v24.22.0), the Node every workflow already sets.
+    with Node 24 (45.0.0 shipped Node v24.22.0, 45.6.0's release notes say "Updated Node.js to
+    v24.23.0" and 45.6.1's say nothing more of it), the Node every workflow already sets.
     It was red on the bump (two of its four tests) and is green with the pair.
   - Not reached: screen capture now asks as `display-capture` (no renderer asks for display
     capture: Snap captures in main through desktopCapturer; the default session's handler decides
@@ -99,6 +107,13 @@ proof for the new ones.
   itself and not one of the open pull requests; electron-vite is not forced or patched. vite 8
   also replaces rollup and esbuild with rolldown and oxc, so the move to electron-vite 6 and
   vite 8 is its own change.
+- #649, the one other open Dependabot pull request (it targets main, so it is not one of the
+  five; read only): @modelcontextprotocol/sdk 1.31.0, http-cache-semantics 4.3.0, proxy-addr
+  2.0.8 and source-map-js 1.2.2. Three are already at or above its version on this branch (sdk
+  1.32.2, proxy-addr 2.0.8, source-map-js 1.2.2). http-cache-semantics stays at 4.2.0: the
+  advisory behind the bump (GHSA-ch52-4w7c-c8xp) was withdrawn by GitHub on 2026-10-28, so there
+  is no alert to close and no reason to move a build-tool dependency a minor for it. The pull
+  request is superseded on this branch; it needs no action here.
 
 ### The alerts
 
@@ -141,13 +156,18 @@ and the native rebuild. electron-builder 27 (alpha) moves to tar 8. npm audit al
 findings in electron-builder's tree (minimatch, glob, @electron/asar and the packages over them)
 whose fixes are majors of those packages; they are build tooling too and are not moved here.
 
+`tests/unit/meta/dependency-floors.test.ts` holds this round: tar 7.5.24 and unzipper 0.12.4 (both
+overrides, every copy in the lockfile) and the top-level copies of electron 45.6.1, vitest 5.1.2,
+jsdom 31.0.1 and marked 18.4.0, so a later merge that brings an old override or lock back turns it
+red. With the package.json values put back, its first test fails with one line per package.
+
 Code scanning: 0 open alerts on beta and 0 repo-wide (18 dismissed, 8 fixed). CodeQL analyses
 only main (weekly; the latest on 2026-12-09), so beta itself has no analysis of its own.
 
 ### ADR-009 note for #320 (no adversarial pass in this beta; one round runs before stable)
 
 Electron 44 to 45 is a runtime major. At the boundary: the renderer and main processes move to
-Chromium 156 and Node 24.22; a sandboxed preload loses Electron's `Buffer`, `setImmediate`,
+Chromium 156 and Node 24.23; a sandboxed preload loses Electron's `Buffer`, `setImmediate`,
 `clearImmediate` and the `events`, `timers` and `url` shims; screen capture asks the permission
 handler as `display-capture` where it asked as `media`. What the app keeps exactly as it was: every
 window's and view's web preferences (sandbox, context isolation, no Node integration), every
@@ -159,17 +179,62 @@ are unchanged, and the page's own scripts cannot reach that world.
 What holds it: `tests/unit/main/canvas-permission-names.test.ts` (every permission name the
 installed typings declare is refused to canvas content; the 45 typings declare the same 46),
 `tests/unit/account-web-partition-permissions.test.ts`, `tests/unit/main/webview-manager-guards.test.ts`,
-`tests/unit/main/canvas-content-egress.test.ts`, `tests/unit/main/previous-snap-buffer.test.ts`;
-on CI, the Windows test parts and the Windows build and native tests (`npm ci` with 45, the native
+`tests/unit/main/canvas-content-egress.test.ts`, `tests/unit/main/previous-snap-buffer.test.ts`
+(a simulation of the preload) and, in a real Electron 45, `tests/e2e/snap-windows.spec.ts` D8.1: it
+calls the previous Snap's own page `window.screenshots.ok` and `.save` and main must receive the
+four bytes it sent. CI run 48443700226 (snap_e2e, head 02abd1b61) passed it in 914 ms; run
+48443785828 (the same spec with the shim's one call switched off, a temporary commit that was
+reverted next) failed exactly D8.1 with Electron's "Script failed to execute", so the test tells
+the two apart and Electron 45 does need the shim there; on CI, the Windows test parts and the Windows build and native tests (`npm ci` with 45, the native
 rebuild of node-pty and better-sqlite3 for its ABI 150, the native suite), the snap-e2e leg (the
 built app's Snap and the window-motion trace), the remote helper legs, the paste e2e readings and
-the Windows installer leg (packaging with 45, install, the update paths). For the pre-stable round
-(#320): the previous Snap's OK and Save under 45 on macOS and Linux, where it is the only Snap.
+the Windows installer leg (packaging with 45, install, the update paths). D8.1 runs on the Windows
+runner only. For the pre-stable round (#320): the previous Snap's OK and Save under 45 on macOS and
+Linux, where it is the only Snap, and a real press there (the picture, not four bytes).
 
 Checks only the VM can do, for the candidate run: the installed app starts on 45; the native
-modules (node-pty, better-sqlite3) load in the packaged app; the previous Snap's OK and Save give
-main the picture; screen capture and the Snap on the desktop; the auto-updater offers and installs
+modules (node-pty, better-sqlite3) load in the packaged app; on the Windows desktop the previous
+Snap's OK and Save give main a real picture (D8.1 holds the bytes); on macOS and Linux the same
+presses (no CI leg reaches them); screen capture and the Snap on the desktop; the auto-updater offers and installs
 the 45 build over the 44 one.
+
+### What CI did not run, and what is owed before the cut
+
+CI run 48438020153 (head 93ffcfb40) is green, and it is a Windows run. A dispatch cannot start
+`Test (macos-latest)` or `Test (ubuntu-latest)` (the `test` job in ci.yml runs on a push or on a
+pull request labelled `ci-run`), so the unit suite, the typecheck and the native rebuild have run
+under vitest 5, jsdom 31 and Electron 45 on Windows only (x64 and arm64). The tests that skip on
+Windows (20, 52, 48 and 63 in the four parts) have not run under the new versions on any system.
+The paste e2e legs prove only that the app rebuilds and launches on macOS and Linux. Owed: the
+aggregate pull request's `ci-run`, with `Test (macos-latest)` and `Test (ubuntu-latest)` green,
+before the cut.
+
+The proof is also for base 5d9de2947. The aggregate (005d96c1d) has since merged SB, which changes
+25 renderer test files, and V5 is still to come; those tests have run only under jsdom 30 and
+vitest 4. jsdom 31's read-back turned 8 tests red in this lane, so new ones may follow. A read of
+the aggregate's changed tests by text (not run) finds these reading focus or style back and so
+worth watching: `switch-account-dialog.test.tsx` (`document.activeElement`, six reads),
+`sidebar-reorder.test.tsx` (focus and blur), `sidebar-panel-tabs.test.ts` (focus, `style.width`),
+`sessionrow-card.test.ts` (a style custom property, `backgroundColor`, `boxShadow`, a percentage
+width), `quick-start-panel.test.tsx` and `configrow-identity-colour.test.ts` (a custom property).
+`sidebar-card-contrast.test.ts` reads the stylesheet text itself and no style from jsdom. Owed:
+merge DB last, as planned; dispatch the full Windows parts on the merged aggregate and let the
+pull request's macOS and Linux `Test` legs run; adapt any read-back test the way ad3b14179 did
+(the test only, no source change).
+
+### Review round (an independent review of 93ffcfb40, nine findings, all taken)
+
+- The previous Snap's OK and Save had no CI proof: D8.1 added (02abd1b61, wording 4949339a1), shown
+  green and shown red above.
+- The mac and Linux legs unrun, and the aggregate's drift since the base: the section above.
+- The floors this round took were not pinned: the floors commit, above.
+- #649 not mentioned: its entry, above.
+- "One commit per bump" while three have a pair: the branch paragraph names them.
+- A comment on the shim's earlier-Electron case was inaccurate: corrected (393b6fe83, comment only).
+- A literal U+FEFF in `perf-trace-events.test.ts`: now the plain escape, with a check that the input
+  starts with the three BOM bytes (371f9ce20); with the reader's BOM handling off the test goes red.
+- Node 24.22 against 24.23: 45.6.1 ships 24.23.0 (45.6.0's release notes), and the fragment says so
+  throughout. The earlier commit message of 3fc13dfdf already said 24.23.
 
 ### beta.33 surface lines
 
