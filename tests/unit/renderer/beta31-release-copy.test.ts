@@ -345,7 +345,8 @@ describe('the tips, the cards, the user guide and README', () => {
     expect(tipBody('tip.sidebar-reorder')).toContain('**Alt+Up** or **Alt+Down**')
     expect(flat(TIPS_LIBRARY.find((t) => t.id === 'tip.sidebar-reorder')!.variants.primary.bodyMac!)).toContain('**Option+Up** or **Option+Down**')
     expect(tipBody('tip.remote-windows-drive-path')).toContain('a working folder that is a **drive path**')
-    expect(tipBody('tip.switch-account-carry')).toContain('**Carry this conversation**')
+    // 2.1.3-beta.33 (the surface sweep): the carry question's answers are Carry conversation and New conversation (planning #550, D48).
+    expect(tipBody('tip.switch-account-carry')).toContain('**Carry conversation**')
     // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
     expect(tipBody('tip.accounts-page-line')).toContain('**Right-click a card**')
     for (const id of ['tip.announce', 'tip.accounts-saved-views', 'tip.accounts-throwaway', 'tip.sidebar-reorder', 'tip.remote-windows-drive-path', 'tip.switch-account-carry']) {
@@ -403,7 +404,7 @@ describe('the tips, the cards, the user guide and README', () => {
     expect(card('multi-account')).toContain('shows every account as a card')
     expect(card('tips')).toContain('**Announce**')
     expect(card('tips')).toContain('Alt+Up / Alt+Down')
-    expect(card('machines')).toContain('**Carry this conversation** or **Start a new conversation**')
+    expect(card('machines')).toContain('**Carry conversation** or start a **New conversation**')
   })
 
   it('the cards show no superseded screen: the shell shot is cropped to the session, and the tips card uses it', () => {

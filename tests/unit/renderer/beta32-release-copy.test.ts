@@ -359,12 +359,13 @@ describe('pass 2: the Services overlay v3', () => {
   it('the tip names the amber pill and Open machine, and the cards say the overlay', () => {
     const tip = tipText('tip.services-panel')
     expect(TIPS_LIBRARY.find((t) => t.id === 'tip.services-panel')!.variants.primary.title).toBe('The Services Overlay')
-    expect(tip).toContain('The pill turns **amber with no word** while the helper on a machine you added needs you')
+    // 2.1.3-beta.33 (the surface sweep): v8 draws the Services part's dot, not a pill, amber.
+    expect(tip).toContain('Its dot turns **amber with no word**, and beats a few times, while the helper on a machine you added needs you')
     expect(tip).toContain('A card\'s menu has **Open machine**')
     expect(tip).toContain('**Simple** or **Advanced** stays as you left it')
     expect(tips).not.toMatch(/Services panel|Services Panel/)
     expect(card('settings')).toContain('and a card for the session helper on every machine, with **Open machine** in its menu.')
-    expect(card('settings')).toContain('The pill turns amber, with no word, while the helper on a machine you added needs you')
+    expect(card('settings')).toContain('Its dot turns amber, with no word, while the helper on a machine you added needs you')
     expect(card('settings')).not.toContain('session helper) with its real state')
     expect(card('machines')).toContain('Title bar -> Services pill -> Session helpers')
   })
