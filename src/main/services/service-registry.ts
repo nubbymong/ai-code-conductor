@@ -23,6 +23,7 @@
 import { createInitialHealth, SERVICE_ID, SERVICE_LABEL } from '../../shared/service-health'
 import type {
   DiagnosticsSnapshot,
+  FreezeEntry,
   PtyIntegritySnapshot,
   ServiceHealth,
   ServiceHost,
@@ -80,6 +81,9 @@ export interface ServiceRegistrySources {
   /** PTY integrity is not a service row: it is a block of its own in the
    *  snapshot, plus lines in the shared log. */
   pty?: () => { snapshot: PtyIntegritySnapshot; logs: ServiceLogEntry[] } | null
+  /** Today's freezes (2.1.3-beta.34 freeze tracking): betas only; a stable
+   *  build gives none, and the snapshot then has no list. */
+  freezes?: () => FreezeEntry[] | null
   /** Injectable clock for tests. */
   now?: () => number
 }
@@ -262,12 +266,16 @@ export function createServiceRegistry(sources: ServiceRegistrySources): ServiceR
       // the snapshot leaves (the push and the GET handler) come through here.
       // A child's own stalls arrive on its row over its heartbeat.
       const mainStalls = mainLoopStallsLastMin()
+      // Today's freezes: left out when there are none or they cannot be read.
+      let freezes: FreezeEntry[] | null = null
+      try { freezes = sources.freezes?.() ?? null } catch { freezes = null }
       return {
         capturedAt,
         services: services.map((s) => ({ ...s, mainLoopStallsLastMin: mainStalls })),
         log,
         ...(pty ? { pty: pty.snapshot } : {}),
         ...(watchdog ? { watchdog } : {}),
+        ...(freezes && freezes.length > 0 ? { freezes } : {}),
       }
     },
 

@@ -1,0 +1,377 @@
+// 2.1.3-beta.34 (freeze tracking, item 4): one record per freeze.
+//
+// app.log says a stall happened in one line among thousands. This writes one
+// JSON line per freeze to freezes.jsonl beside app.log (the same 10 MB bound
+// and the same .1/.2/.3 rotation), so a freeze can be found, counted (the
+// perf probes do: scripts/perf/lib/freezes.cjs) and sent whole. A freeze is
+//   - a main-process stall of FREEZE_RECORD_MIN_MS or more (the jank
+//     detector's onStall), with what was in flight and the slowest overlap
+//     (main-thread-ops), the last IPC call begun before it, the main thread's
+//     stack when the watchdog caught it (betas), whether the window was
+//     answering, the window's long tasks in its minutes, and PoolWatch's
+//     samples and findings for its minutes when PoolWatch is installed;
+//   - a span the window did not answer (window-watch.ts), with the window's
+//     long tasks and PoolWatch's samples.
+// It collects COLLECT_WAIT_MS after the stall ends (the watchdog's capture
+// arrives as a message once the loop runs again), then appends off the main
+// thread (fs.promises), one write at a time. A record is bounded at
+// MAX_RECORD_CHARS. It holds no more than app.log already does: operation
+// labels (a channel name, a program's or a file's base name), frame names
+// with their script's base name, figures, and the app's version.
+//
+// Today's freezes are kept in memory (the file's tail is read back at start)
+// for the Services panel and the "Froze N s" toast on betas
+// (DiagnosticsSnapshot.freezes); a stable build records and shows nothing.
+import * as path from 'node:path'
+import { promises as fsp } from 'node:fs'
+import type { FreezeEntry } from '../shared/service-health'
+import { onStall, type StallSeen } from './jank-detector'
+import type { StallOp } from './main-thread-ops'
+import type { StackCapture, WatchdogState } from './freeze-watchdog'
+import { onWindowAnsweredAgain, type RendererLongTasks } from './window-watch'
+import type { PoolWatchReading } from './poolwatch-read'
+
+/** A main stall this long or longer is recorded. */
+export const FREEZE_RECORD_MIN_MS = 2_000
+export const FREEZES_FILE = 'freezes.jsonl'
+/** As app.log (debug-logger.ts MAX_LOG_SIZE): past this the file rotates. */
+export const FREEZES_MAX_BYTES = 10 * 1024 * 1024
+/** As app.log: .1, .2 and .3 are kept. */
+export const FREEZES_ROTATIONS = 3
+/** One record's line at most. */
+export const MAX_RECORD_CHARS = 8_192
+/** How long after a stall its record is collected. */
+export const COLLECT_WAIT_MS = 1_500
+/** Today's freezes kept for the panel. */
+const TODAY_MAX = 20
+/** A report's text at most. */
+const MAX_REPORT_CHARS = 3_000
+/** Bytes of the file read back at start. */
+const LOAD_TAIL_BYTES = 512 * 1024
+
+export type LongTasksReading = RendererLongTasks | null | 'no answer'
+
+/** One line of freezes.jsonl. */
+export interface FreezeRecord {
+  v: 1
+  /** When it began: ISO time, and Date.now() time. */
+  at: string
+  atMs: number
+  kind: 'main' | 'window'
+  ms: number
+  /** What was in flight, as the [jank] line names it. */
+  what: string
+  inFlight?: StallOp[]
+  slowest?: StallOp | null
+  /** The last IPC call begun before it, and how long before. */
+  lastIpc?: { channel: string; msBefore: number } | null
+  /** The main thread's stack when the watchdog caught it; else why not. */
+  stack?: { frames?: string[]; error?: string; blockedMs?: number } | string
+  window: { unresponsive: boolean; unresponsiveMs: number; longTasks: LongTasksReading }
+  /** PoolWatch's samples for its minutes; null when PoolWatch is not installed. */
+  poolwatch: PoolWatchReading | null
+  app: string
+}
+
+interface FreezeFs {
+  mkdir(p: string, o: { recursive: true }): Promise<unknown>
+  stat(p: string): Promise<{ size: number }>
+  appendFile(p: string, data: string, enc: 'utf8'): Promise<void>
+  rename(a: string, b: string): Promise<void>
+  unlink(p: string): Promise<void>
+  open(p: string, flags: 'r'): Promise<{ read(buf: Buffer, off: number, len: number, pos: number): Promise<{ bytesRead: number }>; close(): Promise<void> }>
+}
+
+export interface FreezeRecordDeps {
+  version: string
+  /** The folder app.log is in. */
+  logDir: () => string
+  /** Whether the app is a beta: today's freezes are kept for the panel only then. */
+  showFreezes: boolean
+  takeStack: (fromMs: number, toMs: number) => StackCapture | null
+  watchdogState: () => WatchdogState
+  windowState: (fromMs: number, toMs: number) => { unresponsive: boolean; unresponsiveMs: number }
+  readLongTasks: (fromMs: number, toMs: number) => Promise<LongTasksReading>
+  readPoolWatch: (fromMs: number, toMs: number) => Promise<PoolWatchReading | null>
+  /** A new freeze (betas: its entry is in freezesToday() now). */
+  onRecord?: (entry: FreezeEntry, record: FreezeRecord) => void
+  log?: (m: string) => void
+  wallNow?: () => number
+  collectWaitMs?: number
+  maxBytes?: number
+  fs?: FreezeFs
+}
+
+let deps: FreezeRecordDeps | null = null
+let today: FreezeEntry[] = []
+let unsubs: Array<() => void> = []
+let chain: Promise<void> = Promise.resolve()
+const inflight = new Set<Promise<unknown>>()
+const timers = new Set<ReturnType<typeof setTimeout>>()
+
+const wall = () => (deps?.wallNow ?? Date.now)()
+const fsOf = (): FreezeFs => deps?.fs ?? (fsp as unknown as FreezeFs)
+
+function track<T>(p: Promise<T>): Promise<T> {
+  inflight.add(p)
+  p.finally(() => inflight.delete(p)).catch(() => { /* tracked only */ })
+  return p
+}
+
+function safe<T>(fn: () => T, fallback: T): T {
+  try { return fn() } catch { return fallback }
+}
+
+/** Shrink a record, step by step, until its line fits MAX_RECORD_CHARS. */
+export function boundRecord(rec: FreezeRecord): FreezeRecord {
+  const fits = (r: FreezeRecord) => JSON.stringify(r).length <= MAX_RECORD_CHARS
+  if (fits(rec)) return rec
+  const r: FreezeRecord = JSON.parse(JSON.stringify(rec)) as FreezeRecord
+  const steps: Array<() => void> = [
+    () => { if (r.poolwatch) { r.poolwatch.lag = r.poolwatch.lag.slice(-3); r.poolwatch.load = r.poolwatch.load.slice(-3); r.poolwatch.findings = r.poolwatch.findings.slice(-3) } },
+    () => { if (r.stack && typeof r.stack === 'object' && r.stack.frames) r.stack.frames = r.stack.frames.slice(0, 8) },
+    () => { r.what = r.what.slice(0, 600); r.inFlight = r.inFlight?.map((o) => ({ ...o, label: o.label.slice(0, 200) })); if (r.slowest) r.slowest = { ...r.slowest, label: r.slowest.label.slice(0, 200) } },
+    () => { if (r.poolwatch) r.poolwatch = { detailed: r.poolwatch.detailed, lag: [], load: [], findings: [], pcLagged: r.poolwatch.pcLagged } },
+    () => { if (r.stack && typeof r.stack === 'object') r.stack = { ...r.stack, frames: r.stack.frames?.slice(0, 2) } },
+    () => { r.what = r.what.slice(0, 200); delete r.inFlight; delete r.slowest },
+  ]
+  for (const step of steps) {
+    step()
+    if (fits(r)) return r
+  }
+  return { v: 1, at: r.at, atMs: r.atMs, kind: r.kind, ms: r.ms, what: r.what.slice(0, 200), window: { unresponsive: r.window.unresponsive, unresponsiveMs: r.window.unresponsiveMs, longTasks: null }, poolwatch: null, app: r.app.slice(0, 40) }
+}
+
+const seconds = (ms: number) => (ms >= 10_000 ? String(Math.round(ms / 1000)) : (Math.round(ms / 100) / 10).toFixed(1))
+
+/** The text "Copy report" puts on the clipboard: the record, read aloud. */
+export function reportText(rec: FreezeRecord): string {
+  const lines: string[] = []
+  lines.push(`AI Code Conductor ${rec.app}: froze ${seconds(rec.ms)} s from ${rec.at} (${rec.kind === 'main' ? 'the main process was held' : 'the window did not answer'})`)
+  lines.push(`In flight: ${rec.what}`)
+  if (rec.lastIpc) lines.push(`Last IPC call before it: ${rec.lastIpc.channel} (${rec.lastIpc.msBefore} ms before)`)
+  if (rec.kind === 'main') {
+    const st = rec.stack
+    if (st && typeof st === 'object') lines.push(st.frames && st.frames.length > 0 ? `Stack: ${st.frames.join(' < ')}` : `Stack: not taken (${st.error ?? 'unknown'})`)
+    else lines.push(`Stack: ${st ?? 'none'}`)
+  }
+  const w = rec.window
+  const lt = w.longTasks === 'no answer' ? 'the window did not answer the read'
+    : w.longTasks ? `${w.longTasks.count} long tasks in its minutes, ${w.longTasks.totalMs} ms in all, the longest ${w.longTasks.longestMs} ms`
+      : 'no long-task figures'
+  lines.push(`Window: ${w.unresponsive ? `not answering ${w.unresponsiveMs} ms of it` : 'answering'}; ${lt}`)
+  const pw = rec.poolwatch
+  if (pw) {
+    const pc = !pw.detailed ? 'no samples (Detailed recording is off)'
+      : pw.pcLagged === null ? 'no lag samples for its minutes'
+        : pw.pcLagged ? 'the PC itself was slow (a probe ran a second or more late)' : 'the PC was not slow'
+    const kinds = pw.findings.map((f) => `${f.kind} (${f.severity})`).join(', ')
+    lines.push(`PoolWatch: ${pc}${kinds ? `; findings: ${kinds}` : ''}`)
+  }
+  return lines.join('\n').slice(0, MAX_REPORT_CHARS)
+}
+
+function entryOf(rec: FreezeRecord): FreezeEntry {
+  return { at: rec.atMs, ms: rec.ms, kind: rec.kind, what: rec.what.slice(0, 300), report: reportText(rec) }
+}
+
+const sameDay = (a: number, b: number) => {
+  const x = new Date(a)
+  const y = new Date(b)
+  return x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate()
+}
+
+/** Today's freezes, oldest first: empty unless the app is a beta. */
+export function freezesToday(now: number = wall()): FreezeEntry[] {
+  if (!deps?.showFreezes) return []
+  return today.filter((e) => sameDay(e.at, now))
+}
+
+function keep(entry: FreezeEntry): void {
+  if (today.some((e) => e.at === entry.at && e.kind === entry.kind)) return
+  today.push(entry)
+  today.sort((a, b) => a.at - b.at)
+  const now = wall()
+  today = today.filter((e) => sameDay(e.at, now)).slice(-TODAY_MAX)
+}
+
+async function rotate(file: string): Promise<void> {
+  const fs = fsOf()
+  const name = (n: number) => `${file}.${n}`
+  await fs.unlink(name(FREEZES_ROTATIONS)).catch(() => {})
+  for (let n = FREEZES_ROTATIONS - 1; n >= 1; n--) await fs.rename(name(n), name(n + 1)).catch(() => {})
+  await fs.rename(file, name(1)).catch(() => {})
+}
+
+/** Append one line, rotating first when it would pass the bound: one write
+ *  at a time, all off the main thread. */
+function append(line: string): Promise<void> {
+  const d = deps
+  if (!d) return Promise.resolve()
+  const run = async () => {
+    const fs = fsOf()
+    const dir = d.logDir()
+    const file = path.join(dir, FREEZES_FILE)
+    await fs.mkdir(dir, { recursive: true })
+    let size = 0
+    try { size = (await fs.stat(file)).size } catch { /* not there yet */ }
+    if (size > 0 && size + Buffer.byteLength(line) + 1 > (d.maxBytes ?? FREEZES_MAX_BYTES)) await rotate(file)
+    await fs.appendFile(file, `${line}\n`, 'utf8')
+  }
+  const next = chain.then(run, run)
+  chain = next.catch((err) => { d.log?.(`[freeze] the record was not written: ${(err as Error)?.message ?? err}`) })
+  return track(chain)
+}
+
+async function finish(rec: FreezeRecord): Promise<void> {
+  const d = deps
+  if (!d) return
+  const bounded = boundRecord(rec)
+  await append(JSON.stringify(bounded))
+  const entry = entryOf(bounded)
+  if (d.showFreezes) keep(entry)
+  try { d.onRecord?.(entry, bounded) } catch { /* a listener never stops the record */ }
+}
+
+function later(fn: () => Promise<void>): void {
+  const d = deps
+  const t = setTimeout(() => { timers.delete(t); void track(fn().catch((err) => d?.log?.(`[freeze] a record failed: ${(err as Error)?.message ?? err}`))) }, d?.collectWaitMs ?? COLLECT_WAIT_MS)
+  ;(t as { unref?: () => void }).unref?.()
+  timers.add(t)
+}
+
+function stackOf(d: FreezeRecordDeps, fromMs: number, toMs: number): FreezeRecord['stack'] {
+  const cap = safe(() => d.takeStack(fromMs, toMs), null)
+  if (cap) {
+    const out: { frames?: string[]; error?: string; blockedMs?: number } = { blockedMs: cap.blockedMs }
+    if (cap.frames) out.frames = cap.frames
+    if (cap.error) out.error = cap.error
+    return out
+  }
+  const st = safe(() => d.watchdogState(), 'off' as WatchdogState)
+  if (st === 'off') return 'off (a stable build)'
+  if (typeof st === 'object') return `the watchdog cannot capture: ${st.unavailable}`
+  return 'none captured'
+}
+
+/** A stall the detector saw: recorded when it is FREEZE_RECORD_MIN_MS or more. */
+export function recordStall(s: StallSeen): void {
+  const d = deps
+  if (!d || s.gapMs < FREEZE_RECORD_MIN_MS) return
+  const toMs = wall()
+  const fromMs = toMs - s.gapMs
+  const lastIpc = s.before ? { channel: s.before.channel, msBefore: Math.max(0, Math.round(s.since - s.before.at)) } : null
+  later(async () => {
+    const windowNow = safe(() => d.windowState(fromMs, toMs), { unresponsive: false, unresponsiveMs: 0 })
+    const [longTasks, poolwatch] = await Promise.all([
+      d.readLongTasks(fromMs, toMs).catch(() => null),
+      d.readPoolWatch(fromMs, toMs).catch(() => null),
+    ])
+    await finish({
+      v: 1,
+      at: new Date(fromMs).toISOString(),
+      atMs: fromMs,
+      kind: 'main',
+      ms: s.gapMs,
+      what: s.label,
+      inFlight: s.report.inFlight,
+      slowest: s.report.slowest,
+      lastIpc,
+      // The capture arrives once the loop runs again: allow for its trip.
+      stack: stackOf(d, fromMs, toMs + 1_000),
+      window: { ...windowNow, longTasks },
+      poolwatch,
+      app: d.version,
+    })
+  })
+}
+
+/** A span the window did not answer. */
+export function recordWindowFreeze(span: { fromMs: number; toMs: number; ms: number }): void {
+  const d = deps
+  if (!d) return
+  later(async () => {
+    const [longTasks, poolwatch] = await Promise.all([
+      d.readLongTasks(span.fromMs, span.toMs).catch(() => null),
+      d.readPoolWatch(span.fromMs, span.toMs).catch(() => null),
+    ])
+    await finish({
+      v: 1,
+      at: new Date(span.fromMs).toISOString(),
+      atMs: span.fromMs,
+      kind: 'window',
+      ms: span.ms,
+      what: 'the window (its page did not answer)',
+      window: { unresponsive: true, unresponsiveMs: span.ms, longTasks },
+      poolwatch,
+      app: d.version,
+    })
+  })
+}
+
+/** A record line read back, checked: null when it is not one. */
+export function readRecordLine(line: string): FreezeRecord | null {
+  let r: unknown
+  try { r = JSON.parse(line) } catch { return null }
+  if (!r || typeof r !== 'object') return null
+  const a = r as Record<string, unknown>
+  if (a.v !== 1 || typeof a.atMs !== 'number' || typeof a.ms !== 'number' || (a.kind !== 'main' && a.kind !== 'window') || typeof a.what !== 'string' || typeof a.at !== 'string' || !a.window || typeof a.window !== 'object') return null
+  return r as FreezeRecord
+}
+
+/** Read back today's freezes from the file's tail (betas, at start). */
+async function loadToday(): Promise<void> {
+  const d = deps
+  if (!d?.showFreezes) return
+  const fs = fsOf()
+  const file = path.join(d.logDir(), FREEZES_FILE)
+  let size: number
+  try { size = (await fs.stat(file)).size } catch { return }
+  const len = Math.min(size, LOAD_TAIL_BYTES)
+  if (len <= 0) return
+  const fh = await fs.open(file, 'r')
+  let text: string
+  try {
+    const buf = Buffer.alloc(len)
+    const { bytesRead } = await fh.read(buf, 0, len, size - len)
+    text = buf.subarray(0, bytesRead).toString('utf8')
+  } finally {
+    await fh.close()
+  }
+  if (size > len) text = text.slice(text.indexOf('\n') + 1)
+  const now = wall()
+  for (const line of text.split('\n')) {
+    const rec = line.trim() ? readRecordLine(line) : null
+    if (rec && sameDay(rec.atMs, now)) keep(entryOf(rec))
+  }
+}
+
+/** Start recording freezes. Returns a promise that settles once today's
+ *  freezes have been read back (betas). */
+export function startFreezeRecord(d: FreezeRecordDeps): Promise<void> {
+  stopFreezeRecord()
+  deps = d
+  unsubs = [onStall((s) => recordStall(s)), onWindowAnsweredAgain((span) => recordWindowFreeze(span))]
+  return track(loadToday().catch((err) => { d.log?.(`[freeze] today's freezes were not read back: ${(err as Error)?.message ?? err}`) }))
+}
+
+export function stopFreezeRecord(): void {
+  for (const u of unsubs) { try { u() } catch { /* gone */ } }
+  unsubs = []
+  for (const t of timers) clearTimeout(t)
+  timers.clear()
+}
+
+/** Test-only: every pending collection and write, settled. */
+export async function _freezeRecordIdleForTest(): Promise<void> {
+  while (inflight.size > 0) await Promise.allSettled([...inflight])
+}
+
+/** Test-only: stop, and forget today's freezes. */
+export function _resetFreezeRecordForTest(): void {
+  stopFreezeRecord()
+  deps = null
+  today = []
+  chain = Promise.resolve()
+  inflight.clear()
+}

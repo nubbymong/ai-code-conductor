@@ -119,8 +119,10 @@ import { startEffortTracker } from './effort-tracker'
 import { startCanvasMarkerQueue } from './canvas/canvas-marker-delivery'
 import { startAttentionSource } from './attention-source'
 import { startJankDetector } from './jank-detector'
-import { startFreezeWatchdog, stopFreezeWatchdog } from './freeze-watchdog'
-import { watchWindowResponsiveness } from './window-watch'
+import { startFreezeWatchdog, stopFreezeWatchdog, takeStackCapture, watchdogState, isPrereleaseVersion } from './freeze-watchdog'
+import { watchWindowResponsiveness, windowStateDuring, readRendererLongTasks } from './window-watch'
+import { startFreezeRecord, stopFreezeRecord, freezesToday } from './freeze-record'
+import { readPoolWatch } from './poolwatch-read'
 import { HooksGateway } from './hooks/hooks-gateway'
 import { setGateway, getGateway, onGateway } from './hooks'
 import { startSessionSignals, onHookEvent, transcriptPath } from './session-signals'
@@ -153,7 +155,7 @@ import { safeExternalHttpsHref } from '../shared/safe-url'
 import { CSP_POLICY } from '../shared/csp-policy'
 
 import { migrateRegistryKeys } from './registry'
-import { installGlobalErrorHandlers, logInfo, logWarn, logError, closeDebugLogger, setVerboseBaseline } from './debug-logger'
+import { installGlobalErrorHandlers, logInfo, logWarn, logError, closeDebugLogger, setVerboseBaseline, getLogDir } from './debug-logger'
 import { createCloseCoordinator, onAllWindowsClosed } from './window-close-coordinator'
 import { trackIpcCalls, watchIpcMessages } from './ipc-call-tracking'
 
@@ -1010,6 +1012,8 @@ if (!gotTheLock) {
       pty: () => getPtyIntegrityMonitor()?.diagnostics() ?? null,
       // The session helper (2.1.3-beta.6): its state and how many terminals it holds.
       helper: () => sessionHelperServiceState(),
+      // Today's freezes (2.1.3-beta.34): betas only (freeze-record.ts).
+      freezes: () => freezesToday(),
     })
     const pushDiagnostics = () => emitToWindow(IPC.SERVICE_HEALTH_UPDATE, serviceRegistry.snapshot())
     const ptyMonitor = new PtyIntegrityMonitor({ emit: pushDiagnostics })
@@ -1226,6 +1230,22 @@ if (!gotTheLock) {
     // 2.1.3-beta.34 (freeze tracking): betas only, never in a test: a worker
     // captures the main thread's stack once the loop has been held 2 s.
     try { startFreezeWatchdog({ version: app.getVersion() }) } catch (err) { logWarn('[freeze] the stack watchdog did not start:', err) }
+    // One JSON line per freeze in freezes.jsonl beside app.log; today's are
+    // listed in Services and toasted (5 s or more) on betas only.
+    try {
+      void startFreezeRecord({
+        version: app.getVersion(),
+        logDir: () => getLogDir(),
+        showFreezes: isPrereleaseVersion(app.getVersion()),
+        takeStack: takeStackCapture,
+        watchdogState,
+        windowState: windowStateDuring,
+        readLongTasks: (fromMs, toMs) => readRendererLongTasks(mainWindow?.webContents, fromMs, toMs),
+        readPoolWatch: (fromMs, toMs) => readPoolWatch(fromMs, toMs),
+        onRecord: () => { try { pushDiagnostics() } catch { /* the next push carries it */ } },
+        log: (m) => logInfo(m),
+      })
+    } catch (err) { logWarn('[freeze] the freeze record did not start:', err) }
     // Main-process event-loop jank monitor: feeds the "Jank m/c" main half on the
     // Conductor services pill (the service registry stamps stallsLastMin() onto
     // every service). Stopped in before-quit.
@@ -1439,6 +1459,7 @@ if (!gotTheLock) {
     try { shutdownTokenomics() } catch { /* never init */ }
 try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
     try { stopFreezeWatchdog() } catch { /* never started */ }
+    try { stopFreezeRecord() } catch { /* never started */ }
     // Kill any GUI-subsystem tool still being captured (#379). Its stdio is
     // piped to us, so leaving it running orphans a process nobody can see.
     try { stopAllCapturedRuns() } catch { /* never started */ }

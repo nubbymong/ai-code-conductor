@@ -42,9 +42,14 @@ export type WatchdogState = 'off' | 'on' | { unavailable: string }
 /** The environment variables that mark a run under test. */
 const TEST_MARKERS = ['VITEST', 'VITEST_WORKER_ID', 'CCC_E2E_DATA_DIR'] as const
 
+/** A beta: a prerelease version ('2.1.3-beta.34', '2.1.3-rc.1'). */
+export function isPrereleaseVersion(version: string): boolean {
+  return /^\d+\.\d+\.\d+-/.test(String(version ?? ''))
+}
+
 /** Whether the watchdog may run: a prerelease version, and no test marker. */
 export function watchdogAllowed(version: string, env: Record<string, string | undefined>): boolean {
-  if (!/^\d+\.\d+\.\d+-/.test(String(version ?? ''))) return false
+  if (!isPrereleaseVersion(version)) return false
   if (TEST_MARKERS.some((k) => !!env[k])) return false
   if (env.NODE_ENV === 'test' || env.E2E_HEADLESS === '1') return false
   return true
