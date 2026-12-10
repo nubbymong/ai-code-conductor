@@ -7,6 +7,10 @@
  * - the old id's `subagents/` lands under `<new id>/subagents/`, the workflow
  *   journal at `workflows/<run>/journal.jsonl`;
  * - a file already there is kept, never replaced;
+ * - each file is written under a temporary name and given its own only when
+ *   whole: none is left after a copy, and one an earlier exec left (cut off
+ *   mid-copy) is neither counted as kept nor removed;
+ * - a destination folder that cannot be made is refused as unwritable (sh);
  * - nothing is written until `<new id>.jsonl` is there (`waiting`);
  * - a missing project folder, companion folder or `subagents/` copies nothing;
  * - a link (a junction on Windows) in the source is not followed, one in the
@@ -154,6 +158,35 @@ describe.skipIf(!POSIX || !BASE)('the journals script on a real sh', () => {
     expect(fs.readFileSync(path.join(project, NEW, 'subagents', 'agent-a1.jsonl'), 'utf8')).toBe('the new session\'s own\n')
     const again = run(h)
     expect([again.values.get('files'), again.values.get('kept')], again.said).toEqual(['0', '2'])
+  })
+
+  it('a temporary file an earlier exec left (cut off mid-copy) is not counted as kept: the file is copied whole beside it, which stays as it was', () => {
+    const { h, projects } = home()
+    const project = conversation(projects)
+    const left = `agent-a1.jsonl.aicc-${'f'.repeat(32)}`
+    write(path.join(project, NEW, 'subagents', left), '{"age')
+    const r = run(h)
+    expect(r.values.get('carried'), r.said).toBe('copied')
+    expect([r.values.get('files'), r.values.get('kept'), r.values.get('failed')], r.said).toEqual(['2', '0', '0'])
+    expect(fs.readFileSync(path.join(project, NEW, 'subagents', 'agent-a1.jsonl'), 'utf8')).toBe('{"agent":"a1"}\n')
+    expect(fs.readFileSync(path.join(project, NEW, 'subagents', left), 'utf8')).toBe('{"age')
+    // This exec left no temporary file of its own.
+    expect(filesUnder(path.join(project, NEW))).toEqual(['subagents/agent-a1.jsonl', `subagents/${left}`, `subagents/workflows/${RUN}/journal.jsonl`])
+  })
+
+  it('a destination folder that cannot be made is refused as unwritable, and nothing is written', () => {
+    // A folder the runner's user may not write to; root writes anywhere, so there is nothing to refuse.
+    if (process.getuid?.() === 0) return
+    const { h, projects } = home()
+    const project = conversation(projects)
+    fs.chmodSync(project, 0o500)
+    try {
+      const r = run(h)
+      expect(r.end, r.said).toBe('refused target-unwritable')
+      expect(fs.existsSync(path.join(project, NEW))).toBe(false)
+    } finally {
+      fs.chmodSync(project, 0o700)
+    }
   })
 
   it('nothing is written until the new id\'s transcript is there; a missing project, companion or subagents/ folder copies nothing', () => {
@@ -309,6 +342,19 @@ describe.skipIf(!WIN)('the journals script under the real powershell.exe', () =>
     const again = await run(h)
     expect([again.values.get('files'), again.values.get('kept')], again.said).toEqual(['0', '2'])
     expect(fs.readFileSync(path.join(project, NEW, 'subagents', 'agent-a1.jsonl'), 'utf8')).toBe('the new session\'s own\n')
+  }, 120_000)
+
+  it('a temporary file an earlier exec left (cut off mid-copy) is not counted as kept: the file is copied whole beside it, which stays as it was', async () => {
+    const { h, projects } = profile()
+    const project = conversation(projects)
+    const left = `agent-a1.jsonl.aicc-${'f'.repeat(32)}`
+    write(path.join(project, NEW, 'subagents', left), '{"age')
+    const r = await run(h)
+    if (throughLink(project)) { expect(r.end, r.said).toBe('refused outside-projects'); return }
+    expect([r.values.get('carried'), r.values.get('files'), r.values.get('kept'), r.values.get('failed')], r.said).toEqual(['copied', '2', '0', '0'])
+    expect(fs.readFileSync(path.join(project, NEW, 'subagents', 'agent-a1.jsonl'), 'utf8')).toBe('{"agent":"a1"}\n')
+    expect(fs.readFileSync(path.join(project, NEW, 'subagents', left), 'utf8')).toBe('{"age')
+    expect(filesUnder(path.join(project, NEW))).toEqual(['subagents/agent-a1.jsonl', `subagents/${left}`, `subagents/workflows/${RUN}/journal.jsonl`])
   }, 120_000)
 
   it('nothing is written until the new id\'s transcript is there; a missing companion or subagents\\ folder copies nothing', async () => {

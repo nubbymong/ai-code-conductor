@@ -40,7 +40,7 @@ import { _resetHostAccountsForTest, type HostProfile } from '../../../src/main/r
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import { SCRIPT_NAMES, scriptCommand, scriptText } from '../../../src/main/remote-helper/scripts'
 import { WINDOWS_SCRIPT_NAMES, windowsLoadedText, windowsScriptLoaded, windowsScriptSpec, windowsScriptText } from '../../../src/main/remote-helper/scripts-windows'
-import { REMOTE_CARRY_TRIES, RemoteJournalCarries, carryOnMachine, type RemoteCarryOutcome } from '../../../src/main/remote-helper/journals'
+import { REMOTE_CARRY_TRIES, RemoteJournalCarries, carryOnMachine, type RemoteCarryLaunch, type RemoteCarryOutcome } from '../../../src/main/remote-helper/journals'
 import { CARRY_MAX_BYTES, CARRY_MAX_ENTRIES } from '../../../src/main/sessions/carried-journals'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { FakeHolder } from '../main/session-helper-fake-holder'
@@ -115,12 +115,23 @@ describe('the journals script, in both tables', () => {
       expect(t().indexOf('k no-subagents')).toBeLessThan(t().indexOf('mkdir'))
     })
 
-    it('writes a file only when nothing holds its name there, under noclobber; it removes, moves, links and replaces nothing', () => {
+    it('writes a file only when nothing holds its name there: its bytes to a new temporary name under noclobber, then the name by a hard link, which replaces nothing', () => {
       expect(t()).toContain('elif [ -f "$x" ]; then if [ -e "$q" ] || [ -L "$q" ]; then ck=$((ck+1)); else ')
-      // The one write of a file's bytes.
+      // The one write of a file's bytes: to the temporary name beside it, this exec's own (the nonce), never to the name itself.
       expect(t().match(/[^2]> "/g)).toEqual([' > "'])
-      expect(t()).toContain('if ( set -C; cat -- "$x" > "$q" ) 2>/dev/null; then cf=$((cf+1))')
-      for (const p of parts()) expect(p).not.toMatch(/\b(rm|rmdir|mv|cp|ln|tee|dd|touch|chmod|truncate)\b/)
+      expect(t()).toContain('u=$q.aicc-$N; if [ -e "$u" ] || [ -L "$u" ]; then cx=$((cx+1)); elif ( set -C; cat -- "$x" > "$u" ) 2>/dev/null && ln -- "$u" "$q" 2>/dev/null; then cf=$((cf+1)); cb=$((cb+z)); rm -f -- "$u"; ')
+      // A name taken meanwhile is kept; the temporary file goes whatever happened, and only it.
+      expect(t()).toContain('else if [ -e "$q" ] || [ -L "$q" ]; then ck=$((ck+1)); else cx=$((cx+1)); fi; rm -f -- "$u"; fi')
+      const acts = (t().match(/\b(rm|rmdir|mv|cp|ln|tee|dd|touch|chmod|truncate)\b[^;]*/g) ?? [])
+      expect(acts).toEqual(['ln -- "$u" "$q" 2>/dev/null', 'rm -f -- "$u"', 'rm -f -- "$u"'])
+    })
+
+    it('an exec cut off mid-copy leaves no short file under the name: a later exec copies it whole, and a temporary file of an earlier exec is neither kept nor removed', () => {
+      // The name is taken only by a link to a temporary file already written whole (cat ended).
+      expect(t()).toMatch(/\( set -C; cat -- "\$x" > "\$u" \) 2>\/dev\/null && ln -- "\$u" "\$q"/)
+      // Another exec's temporary file has another name (its own nonce, checked as 32 hex digits): never counted as kept.
+      expect(t()).toContain('u=$q.aicc-$N;')
+      expect(t().indexOf('u=$q.aicc-$N;')).toBeGreaterThan(t().indexOf('if [ -e "$q" ] || [ -L "$q" ]; then ck=$((ck+1)); else '))
     })
 
     it('follows no link: find is given none of its follow switches, a source link is skipped before it is read, and a destination is written only where its folder is reached through no link', () => {
@@ -130,7 +141,8 @@ describe('the journals script, in both tables', () => {
       expect(t()).toContain('q=$Z/$y; e=${q%/*}; [ "$(cd -- "$e" 2>/dev/null && pwd -P)" = "$e" ] || { cs=$((cs+1)); continue; }')
       expect(t()).toContain('then [ -d "$q" ] && [ ! -L "$q" ] || cs=$((cs+1)); else mkdir -- "$q"')
       // The destination's two folders: made, or a real folder there; a link or a file holding either name is refused.
-      expect(t()).toContain('for x in "$W/$T" "$Z"; do if [ -e "$x" ] || [ -L "$x" ]; then [ -d "$x" ] && [ ! -L "$x" ] || no target-not-a-folder; else mkdir -- "$x" || no target-not-a-folder; fi; done')
+      // A folder that could not be made (no write access, a full disk) is refused under its own word.
+      expect(t()).toContain('for x in "$W/$T" "$Z"; do if [ -e "$x" ] || [ -L "$x" ]; then [ -d "$x" ] && [ ! -L "$x" ] || no target-not-a-folder; else mkdir -- "$x" || no target-unwritable; fi; done')
       expect(t()).toContain('[ "$(cd -- "$S" && pwd -P)" = "$S" ] && [ "$(cd -- "$Z" && pwd -P)" = "$Z" ] || no outside-projects')
     })
 
@@ -165,19 +177,19 @@ describe('the journals script, in both tables', () => {
       expect(t()).toContain('function AiccDr($p){$t=[int]([IO.FileInfo]$p).Attributes;$t -ne -1 -and ($t -band 1040) -eq 16}')
     })
 
-    it('copies a file with no overwrite, only when nothing holds its name there; it deletes, moves and writes nothing else', () => {
+    it('copies a file only when nothing holds its name there: with no overwrite to a temporary name, then moved to its name, which replaces nothing; it deletes only its own temporary file', () => {
       expect(t()).toContain('elseif(AiccEx $dt){$ck++}')
-      expect(t()).toContain('[IO.File]::Copy($e.FullName,$dt,$false)')
+      expect(t()).toContain("else{$tu=$dt+'.aicc-'+$N;if(AiccEx $tu){$cx++}else{try{[IO.File]::Copy($e.FullName,$tu,$false);[IO.File]::Move($tu,$dt);$cf++;$cb+=$e.Length}catch{if(AiccEx $dt){$ck++}else{$cx++}};if(AiccEx $tu){try{[IO.File]::Delete($tu)}catch{}}}}")
       // The one other file call reads the device folder's owner file (W_EXISTING).
-      expect(t().match(/\[IO\.File\]::\w+/g)).toEqual(['[IO.File]::ReadAllText', '[IO.File]::Copy'])
-      expect(t()).not.toMatch(/Delete|Move|Replace\(|WriteAll|Create\(|Open/)
+      expect(t().match(/\[IO\.File\]::\w+\([^)]*\)/g)).toEqual([expect.stringMatching(/^\[IO\.File\]::ReadAllText\(/), '[IO.File]::Copy($e.FullName,$tu,$false)', '[IO.File]::Move($tu,$dt)', '[IO.File]::Delete($tu)'])
+      expect(t()).not.toMatch(/Replace\(|WriteAll|Create\(|Open|::Move\((?!\$tu,\$dt\))|::Delete\((?!\$tu\))/)
       expect(t().match(/CreateDirectory\(\$\w+\)/g)).toEqual(['CreateDirectory($v)', 'CreateDirectory($dt)'])
     })
 
     it('skips every reparse point and never enters one; a folder there is entered only when it is a real folder; names are plain', () => {
       expect(t()).toContain("if($e.Name -cnotmatch '^[A-Za-z0-9._-]{1,255}$' -or $e.Name -eq '.' -or $e.Name -eq '..' -or ($ea -band 1024)){$cs++}")
       expect(t()).toContain('elseif($ea -band 16){if(AiccEx $dt){if(AiccDr $dt){[void]$q.Add($y)}else{$cs++}}')
-      expect(t()).toContain("foreach($v in ($WP+'\\'+$CN),$ZT){if(AiccEx $v){if(!(AiccDr $v)){AiccNo 'target-not-a-folder'}}")
+      expect(t()).toContain("foreach($v in ($WP+'\\'+$CN),$ZT){if(AiccEx $v){if(!(AiccDr $v)){AiccNo 'target-not-a-folder'}}else{try{[void][IO.Directory]::CreateDirectory($v)}catch{AiccNo 'target-unwritable'}}}")
     })
 
     it('stops at the copy\'s bounds and answers as the sh table does', () => {
@@ -344,6 +356,54 @@ describe('RemoteJournalCarries: which start arms the carry, and which report run
     c.launched('t', { account: 'p3', resumes: OLD, carry })
     expect(c.isArmed('t')).toBe(false)
   })
+
+  /** The tab on account p1 with conversation OLD, named by an event, then switched to p2 carrying it. */
+  function switchedTab(c: RemoteJournalCarries, carry: RemoteCarryLaunch['carry']): void {
+    c.launched('t', { account: 'p1', resumes: undefined, carry })
+    expect(c.reported('t', OLD, tp(OLD))).toBeNull()
+    c.launched('t', { account: 'p2', resumes: OLD, carry })
+    expect(c.isArmed('t')).toBe(true)
+  }
+
+  it('Switch back after Claude Code\'s question was answered with Exit arms nothing: a /clear after it runs no exec', () => {
+    const c = new RemoteJournalCarries()
+    const { calls, carry } = make([])
+    switchedTab(c, carry)
+    // Its start on p2 may name the carried id before the question; Exit: no new id.
+    expect(c.reported('t', OLD, tp(OLD))).toBeNull()
+    c.launched('t', { account: 'p1', resumes: OLD, carry })
+    expect(c.isArmed('t')).toBe(false)
+    expect(c.reported('t', OLD, tp(OLD))).toBeNull()
+    expect(c.reported('t', OTHER, tp(OTHER))).toBeNull()
+    expect(calls).toEqual([])
+  })
+
+  it('a prompt naming the carried id shows the CLI stayed on it: disarmed, a /clear after it runs no exec, and it runs on the new account now', () => {
+    const logs: string[] = []
+    const c = new RemoteJournalCarries((m) => logs.push(m))
+    const { calls, carry } = make([])
+    switchedTab(c, carry)
+    // A prompt naming another id (the new one, not yet copied) disarms nothing.
+    c.prompted('t', NEW)
+    expect(c.isArmed('t')).toBe(true)
+    c.prompted('t', OLD.toUpperCase())
+    expect(c.isArmed('t')).toBe(false)
+    expect(logs.some((l) => l.includes(`[journals] t: stayed on conversation ${OLD} on its machine after the switch; nothing to carry`))).toBe(true)
+    expect(c.reported('t', OTHER, tp(OTHER))).toBeNull()
+    expect(calls).toEqual([])
+    c.launched('t', { account: 'p2', resumes: OTHER, carry })
+    expect(c.isArmed('t')).toBe(false)
+  })
+
+  it('a Restart on the new account before its new id arrives keeps the carry', async () => {
+    const c = new RemoteJournalCarries()
+    const { calls, carry } = make([{ done: 'copied', files: 1, kept: 0, skipped: 0, failed: 0 }])
+    switchedTab(c, carry)
+    c.launched('t', { account: 'p2', resumes: OLD, carry })
+    expect(c.isArmed('t')).toBe(true)
+    expect((await c.reported('t', NEW, tp(NEW)))?.done).toBe('copied')
+    expect(calls).toEqual([[OLD, FOLDER, NEW]])
+  })
 })
 
 // ── through the helper ───────────────────────────────────────────────────────
@@ -507,6 +567,46 @@ for (const [kind, tab, extra] of [
       await closed(id, second)
     })
 
+    it('Switch back after the CLI\'s question was answered with Exit, then a /clear: no journals exec', async () => {
+      const id = `jr-back-${tab.detachable ? 'kept' : 'clock'}`
+      forgetRemoteHelperTab(id)
+      const first = await started(id, tab, { ...extra, profileId: 'profile-a' })
+      first.holder.hookEvent('UserPromptSubmit', { hook_event_name: 'UserPromptSubmit', session_id: OLD, transcript_path: transcript('profile-a', OLD) })
+      await until('its conversation', () => remoteTabConversation(id) === OLD)
+      // The switch to B carrying it; the CLI's question is answered with Exit, so no event names a new id.
+      const second = await restarted(id, first, { ...tab, reconnect: true }, { ...extra, profileId: 'profile-b' })
+      // Switch back to A, resuming it there.
+      const back = await restarted(id, second, { ...tab, reconnect: true }, { ...extra, profileId: 'profile-a' })
+      const a = argv(back.holder)
+      expect(a.slice(a.indexOf('--resume'), a.indexOf('--resume') + 2)).toEqual(['--resume', OLD])
+      back.holder.hookEvent('SessionStart', { hook_event_name: 'SessionStart', session_id: OLD, source: 'resume', transcript_path: transcript('profile-a', OLD) })
+      // A /clear, then a prompt: a new id, with its transcript (a SessionStart that is not a resume names no conversation).
+      back.holder.hookEvent('SessionStart', { hook_event_name: 'SessionStart', session_id: OTHER, source: 'clear', transcript_path: transcript('profile-a', OTHER) })
+      back.holder.hookEvent('UserPromptSubmit', { hook_event_name: 'UserPromptSubmit', session_id: OTHER, transcript_path: transcript('profile-a', OTHER) })
+      await until('the cleared conversation kept', () => remoteTabConversation(id) === OTHER)
+      await new Promise((r) => setTimeout(r, 50))
+      expect(journalCalls()).toEqual([])
+      await closed(id, back)
+    })
+
+    it('the CLI stayed on the carried id on the new account (a prompt naming it), then a /clear: no journals exec', async () => {
+      const id = `jr-stay-${tab.detachable ? 'kept' : 'clock'}`
+      forgetRemoteHelperTab(id)
+      const first = await started(id, tab, { ...extra, profileId: 'profile-a' })
+      first.holder.hookEvent('UserPromptSubmit', { hook_event_name: 'UserPromptSubmit', session_id: OLD, transcript_path: transcript('profile-a', OLD) })
+      await until('its conversation', () => remoteTabConversation(id) === OLD)
+      const second = await restarted(id, first, { ...tab, reconnect: true }, { ...extra, profileId: 'profile-b' })
+      second.holder.hookEvent('SessionStart', { hook_event_name: 'SessionStart', session_id: OLD, source: 'resume', transcript_path: transcript('profile-b', OLD) })
+      second.holder.hookEvent('UserPromptSubmit', { hook_event_name: 'UserPromptSubmit', session_id: OLD, transcript_path: transcript('profile-b', OLD) })
+      await until('its log line', () => logs.some((l) => l.includes(`[journals] ${id}: stayed on conversation ${OLD} on its machine after the switch; nothing to carry`)))
+      second.holder.hookEvent('SessionStart', { hook_event_name: 'SessionStart', session_id: OTHER, source: 'clear', transcript_path: transcript('profile-b', OTHER) })
+      second.holder.hookEvent('UserPromptSubmit', { hook_event_name: 'UserPromptSubmit', session_id: OTHER, transcript_path: transcript('profile-b', OTHER) })
+      await until('the cleared conversation kept', () => remoteTabConversation(id) === OTHER)
+      await new Promise((r) => setTimeout(r, 50))
+      expect(journalCalls()).toEqual([])
+      await closed(id, second)
+    })
+
     it('a Restart on the same account, and a switch that starts a new conversation, run no journals exec', async () => {
       const id = `jr-none-${tab.detachable ? 'kept' : 'clock'}`
       forgetRemoteHelperTab(id)
@@ -567,5 +667,12 @@ describe('a start that carries nothing', () => {
     await new Promise((r) => setTimeout(r, 50))
     expect(journalCalls()).toEqual([])
     await closed(id, second)
+  })
+})
+
+describe('the wiring through the helper', () => {
+  it('a hook event\'s report and prompt reach the carry inside a try of their own, before the tab\'s signal goes on', () => {
+    const code = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'src', 'main', 'remote-helper', 'index.ts'), 'utf8')
+    expect(code).toMatch(/try \{\s*void journalCarries\.reported\(appPtyId, id, e\.payload\.transcript_path\)\s*if \(e\.kind === 'UserPromptSubmit'\) journalCarries\.prompted\(appPtyId, id\)\s*\} catch \{[^}]*\}\s*\}\s*signals\.event\(appPtyId, e\)/)
   })
 })

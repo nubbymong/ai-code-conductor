@@ -442,7 +442,8 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       // 2.1.3-beta.32 (plan D34; planning #535): the tools mode, through the launcher as version is.
       tools: ['28338e89b31323f4322937da9f7e0cafd1735c9815b7c50cc85256d71163ffd9', 'c9947ff837a13f27c25d9c65242f8398fe3569b3ae96eb54eb70781278b5d89d'],
       // 2.1.3-beta.33 (aicc_planning#570): a switched conversation's journals, loaded.
-      journals: ['e00a068ee92b35583268446ee0abc2accbc86e5a172c4fff87cf77c4f02d5da2', 'e00a068ee92b35583268446ee0abc2accbc86e5a172c4fff87cf77c4f02d5da2'],
+      // The review round: a file to a temporary name, then moved to its own; a folder not made, refused as unwritable.
+      journals: ['b9ef3d6431df84a0ab3eeef01e2e361a51dd685457d59ff5a0cf1df1159c69fb', 'b9ef3d6431df84a0ab3eeef01e2e361a51dd685457d59ff5a0cf1df1159c69fb'],
     }
     expect(Object.keys(pinned).sort()).toEqual(WINDOWS_SCRIPT_NAMES.filter((n) => n !== 'probe').sort())
     for (const [n, [one, two]] of Object.entries(pinned)) {

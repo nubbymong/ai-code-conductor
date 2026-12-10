@@ -1382,17 +1382,23 @@ const SPECS = {
    *    (`carried nothing`, with `why`);
    *  - each folder on the way, the project's included, is a real folder (no
    *    link); the destination's two are made when they are not there, and a
-   *    link or a file holding either name is refused (`target-not-a-folder`);
+   *    link or a file holding either name is refused (`target-not-a-folder`),
+   *    as is a folder that could not be made (`target-unwritable`);
    *  - `find`, which follows no link, names what is under `subagents/`; an
    *    entry is copied only when its path is plain names (no `.` or `..`,
    *    nothing a shell acts on), its source is a real folder or file (a link
    *    is skipped), and its destination's folder is reached through no link
    *    (`pwd -P` there is the path itself);
    *  - a file is written only when nothing holds its name there, a link
-   *    included, and is opened new under the shell's noclobber (`set -C`):
-   *    a file the new session wrote is kept, never replaced;
+   *    included: its bytes go to a temporary name beside it (`<name>.aicc-<N>`,
+   *    opened new under the shell's noclobber, `set -C`), which then gets the
+   *    name by a hard link (`ln`, which never replaces one) and is removed. A
+   *    file the new session wrote is kept, never replaced; an exec cut off
+   *    mid-copy (its time, a dropped connection) leaves at most a temporary
+   *    file, never a short one under the name, which a later exec would keep;
    *  - at most CARRY_MAX_ENTRIES entries and CARRY_MAX_BYTES bytes; past
-   *    either it stops (`stopped`), keeping what it copied.
+   *    either it stops (`stopped`), keeping what it copied. The walk does not
+   *    recurse (find lists it), so it has no depth bound of its own.
    * New folders and files are the user's own (umask 077). It answers what it
    * did: `carried copied`, with `files`, `kept`, `skipped` and `failed`.
    */
@@ -1418,14 +1424,14 @@ const SPECS = {
       'S=$W/$O/subagents',
       '[ -d "$S" ] && [ ! -L "$S" ] || k no-subagents',
       'Z=$W/$T/subagents',
-      'for x in "$W/$T" "$Z"; do if [ -e "$x" ] || [ -L "$x" ]; then [ -d "$x" ] && [ ! -L "$x" ] || no target-not-a-folder; else mkdir -- "$x" || no target-not-a-folder; fi; done',
+      'for x in "$W/$T" "$Z"; do if [ -e "$x" ] || [ -L "$x" ]; then [ -d "$x" ] && [ ! -L "$x" ] || no target-not-a-folder; else mkdir -- "$x" || no target-unwritable; fi; done',
       '[ "$(cd -- "$S" && pwd -P)" = "$S" ] && [ "$(cd -- "$Z" && pwd -P)" = "$Z" ] || no outside-projects',
       'cd -- "$S" || k unreadable',
       // No pattern in a listed name is expanded by the loop below.
       'set -f',
       'L=$(find . ! -name . 2>/dev/null | head -n ' + (CARRY_MAX_ENTRIES + 1) + ')',
       'cf=0; ck=0; cs=0; cx=0; ce=0; cb=0; st=',
-      'for x in $L; do ce=$((ce+1)); [ $ce -le ' + CARRY_MAX_ENTRIES + ' ] || { st=entries; break; }; case "$x" in ./*) ;; *) cs=$((cs+1)); continue;; esac; y=${x#./}; case "/$y/" in */./*|*/../*|*//*) cs=$((cs+1)); continue;; esac; case "$y" in *' + NOT_PLAIN_PATH + '*|"") cs=$((cs+1)); continue;; esac; q=$Z/$y; e=${q%/*}; [ "$(cd -- "$e" 2>/dev/null && pwd -P)" = "$e" ] || { cs=$((cs+1)); continue; }; if [ -L "$x" ]; then cs=$((cs+1)); elif [ -d "$x" ]; then if [ -e "$q" ] || [ -L "$q" ]; then [ -d "$q" ] && [ ! -L "$q" ] || cs=$((cs+1)); else mkdir -- "$q" 2>/dev/null || cx=$((cx+1)); fi; elif [ -f "$x" ]; then if [ -e "$q" ] || [ -L "$q" ]; then ck=$((ck+1)); else z=$(wc -c < "$x" 2>/dev/null); z=$((z+0)); [ $((cb+z)) -le ' + CARRY_MAX_BYTES + ' ] || { st=bytes; break; }; if ( set -C; cat -- "$x" > "$q" ) 2>/dev/null; then cf=$((cf+1)); cb=$((cb+z)); else cx=$((cx+1)); fi; fi; else cs=$((cs+1)); fi; done',
+      'for x in $L; do ce=$((ce+1)); [ $ce -le ' + CARRY_MAX_ENTRIES + ' ] || { st=entries; break; }; case "$x" in ./*) ;; *) cs=$((cs+1)); continue;; esac; y=${x#./}; case "/$y/" in */./*|*/../*|*//*) cs=$((cs+1)); continue;; esac; case "$y" in *' + NOT_PLAIN_PATH + '*|"") cs=$((cs+1)); continue;; esac; q=$Z/$y; e=${q%/*}; [ "$(cd -- "$e" 2>/dev/null && pwd -P)" = "$e" ] || { cs=$((cs+1)); continue; }; if [ -L "$x" ]; then cs=$((cs+1)); elif [ -d "$x" ]; then if [ -e "$q" ] || [ -L "$q" ]; then [ -d "$q" ] && [ ! -L "$q" ] || cs=$((cs+1)); else mkdir -- "$q" 2>/dev/null || cx=$((cx+1)); fi; elif [ -f "$x" ]; then if [ -e "$q" ] || [ -L "$q" ]; then ck=$((ck+1)); else z=$(wc -c < "$x" 2>/dev/null); z=$((z+0)); [ $((cb+z)) -le ' + CARRY_MAX_BYTES + ' ] || { st=bytes; break; }; u=$q.aicc-$N; if [ -e "$u" ] || [ -L "$u" ]; then cx=$((cx+1)); elif ( set -C; cat -- "$x" > "$u" ) 2>/dev/null && ln -- "$u" "$q" 2>/dev/null; then cf=$((cf+1)); cb=$((cb+z)); rm -f -- "$u"; else if [ -e "$q" ] || [ -L "$q" ]; then ck=$((ck+1)); else cx=$((cx+1)); fi; rm -f -- "$u"; fi; fi; else cs=$((cs+1)); fi; done',
       'r carried copied',
       'r files $cf',
       'r kept $ck',

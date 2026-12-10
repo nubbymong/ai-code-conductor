@@ -1521,14 +1521,19 @@ const WINDOWS_SPECS = {
    * `<CN>.jsonl` is a file there (`carried waiting`); a missing companion
    * folder `<CO>` or its `subagents\` copies nothing; the destination's two
    * folders made when they are not there, a link or a file holding either
-   * name refused (`target-not-a-folder`). The copy walks `subagents\` folder
-   * by folder: an entry whose name is not a plain name, and any reparse
-   * point (a link or a junction), is skipped and never entered; a folder is
-   * entered only when the one there is a real folder; a file is copied only
-   * when nothing holds its name there, by File.Copy with no overwrite, so a
-   * file the new session wrote is kept. At most CARRY_MAX_ENTRIES entries
-   * and CARRY_MAX_BYTES bytes (`stopped`). Its answer is the sh table's.
-   * LOADED (C3): its text is over the budget.
+   * name refused (`target-not-a-folder`), a folder that could not be made
+   * refused (`target-unwritable`). The copy walks `subagents\` folder by
+   * folder, by a queue (no recursion, so no depth bound of its own): an
+   * entry whose name is not a plain name, and any reparse point (a link or a
+   * junction), is skipped and never entered; a folder is entered only when
+   * the one there is a real folder; a file is copied only when nothing holds
+   * its name there, by File.Copy with no overwrite to a temporary name
+   * beside it (`<name>.aicc-<N>`), then File.Move to its name, which never
+   * replaces one; the temporary file is removed whatever happened. So a
+   * file the new session wrote is kept, and an exec cut off mid-copy leaves
+   * at most a temporary file, never a short one under the name. At most
+   * CARRY_MAX_ENTRIES entries and CARRY_MAX_BYTES bytes (`stopped`). Its
+   * answer is the sh table's. LOADED (C3): its text is over the budget.
    */
   journals: {
     loaded: true,
@@ -1549,9 +1554,9 @@ const WINDOWS_SPECS = {
       String.raw`$JR=$h+'\'+$RF+'\projects';if(![IO.Directory]::Exists($JR)){AiccNt 'no-projects-folder'};$WP=$JR+'\'+$PF;if(!(AiccDr $WP)){AiccNt 'no-project-folder'};if(AiccLk $WP){AiccNo 'outside-projects'}`,
       String.raw`$t=[int]([IO.FileInfo]($WP+'\'+$CN+'.jsonl')).Attributes;if($t -eq -1 -or ($t -band 1040)){AiccOut carried waiting;AiccOut end ok;AiccEnd 0}`,
       String.raw`if(!(AiccDr ($WP+'\'+$CO))){AiccNt 'no-companion-folder'};$SR=$WP+'\'+$CO+'\subagents';if(!(AiccDr $SR)){AiccNt 'no-subagents'};$ZT=$WP+'\'+$CN+'\subagents'`,
-      String.raw`foreach($v in ($WP+'\'+$CN),$ZT){if(AiccEx $v){if(!(AiccDr $v)){AiccNo 'target-not-a-folder'}}else{try{[void][IO.Directory]::CreateDirectory($v)}catch{AiccNo 'target-not-a-folder'}}}`,
+      String.raw`foreach($v in ($WP+'\'+$CN),$ZT){if(AiccEx $v){if(!(AiccDr $v)){AiccNo 'target-not-a-folder'}}else{try{[void][IO.Directory]::CreateDirectory($v)}catch{AiccNo 'target-unwritable'}}}`,
       "$q=[Collections.ArrayList]@('');$x=0;$cf=0;$ck=0;$cs=0;$cx=0;$ce=0;$cb=0;$st=''",
-      String.raw`while($x -lt $q.Count -and !$st){$rl=$q[$x];$x++;try{$es=([IO.DirectoryInfo]($SR+$rl)).GetFileSystemInfos()}catch{$cx++;continue};foreach($e in $es){if($st){continue};$ce++;if($ce -gt ${CARRY_MAX_ENTRIES}){$st='entries';continue};$y=$rl+'\'+$e.Name;$dt=$ZT+$y;$ea=[int]$e.Attributes;if($e.Name -cnotmatch '^[A-Za-z0-9._-]{1,255}$' -or $e.Name -eq '.' -or $e.Name -eq '..' -or ($ea -band 1024)){$cs++}elseif($ea -band 16){if(AiccEx $dt){if(AiccDr $dt){[void]$q.Add($y)}else{$cs++}}else{try{[void][IO.Directory]::CreateDirectory($dt);[void]$q.Add($y)}catch{$cx++}}}elseif(AiccEx $dt){$ck++}elseif($cb+$e.Length -gt ${CARRY_MAX_BYTES}){$st='bytes'}else{try{[IO.File]::Copy($e.FullName,$dt,$false);$cf++;$cb+=$e.Length}catch{if(AiccEx $dt){$ck++}else{$cx++}}}}}`,
+      String.raw`while($x -lt $q.Count -and !$st){$rl=$q[$x];$x++;try{$es=([IO.DirectoryInfo]($SR+$rl)).GetFileSystemInfos()}catch{$cx++;continue};foreach($e in $es){if($st){continue};$ce++;if($ce -gt ${CARRY_MAX_ENTRIES}){$st='entries';continue};$y=$rl+'\'+$e.Name;$dt=$ZT+$y;$ea=[int]$e.Attributes;if($e.Name -cnotmatch '^[A-Za-z0-9._-]{1,255}$' -or $e.Name -eq '.' -or $e.Name -eq '..' -or ($ea -band 1024)){$cs++}elseif($ea -band 16){if(AiccEx $dt){if(AiccDr $dt){[void]$q.Add($y)}else{$cs++}}else{try{[void][IO.Directory]::CreateDirectory($dt);[void]$q.Add($y)}catch{$cx++}}}elseif(AiccEx $dt){$ck++}elseif($cb+$e.Length -gt ${CARRY_MAX_BYTES}){$st='bytes'}else{$tu=$dt+'.aicc-'+$N;if(AiccEx $tu){$cx++}else{try{[IO.File]::Copy($e.FullName,$tu,$false);[IO.File]::Move($tu,$dt);$cf++;$cb+=$e.Length}catch{if(AiccEx $dt){$ck++}else{$cx++}};if(AiccEx $tu){try{[IO.File]::Delete($tu)}catch{}}}}}}`,
       'AiccOut carried copied;AiccOut files $cf;AiccOut kept $ck;AiccOut skipped $cs;AiccOut failed $cx;AiccOut stopped $st',
       'AiccOut end ok',
     ],

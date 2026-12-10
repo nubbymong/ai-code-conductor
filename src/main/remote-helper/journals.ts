@@ -14,12 +14,16 @@
  * the projects folder of the CLI's own folder there. A helper tab and an SSH
  * Persistent tab both start here (remote-helper/index.ts), so both carry.
  *
- * Armed only by such a start: a tab's start on another account than its
- * start before (the machine's own sign-in counts as one), resuming a
- * conversation by id. A new id that never comes runs nothing. One exec at a
- * time per tab; an answer that a later event may change (`waiting`: the new
- * transcript is not there yet; the machine not reached) keeps it armed, for
- * at most REMOTE_CARRY_TRIES execs. Never throws.
+ * Armed only by such a start: a tab's start on another account than the one
+ * its conversation last ran on (the machine's own sign-in counts as one),
+ * resuming a conversation by id. A new id that never comes runs nothing; a
+ * Switch back after Claude Code's own question was answered with Exit is a
+ * start on the account the conversation last ran on, so it arms nothing. A
+ * prompt on the carried id itself (UserPromptSubmit naming it) shows the CLI
+ * stayed on it: disarmed, so no later id (a /clear) takes its journals. One
+ * exec at a time per tab; an answer that a later event may change
+ * (`waiting`: the new transcript is not there yet; the machine not reached)
+ * keeps it armed, for at most REMOTE_CARRY_TRIES execs. Never throws.
  */
 import { CONVERSATION_ID_RE, PROJECT_FOLDER_RE, transcriptNamed, type CarryLaunch } from '../sessions/carried-journals'
 import { PLAIN_NAME_RE } from './scripts'
@@ -100,15 +104,22 @@ export interface RemoteCarryLaunch extends CarryLaunch {
 
 interface RemoteArmed { from: string; busy: boolean; tries: number; carry: RemoteCarryLaunch['carry'] }
 
+const sameId = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
+
 /**
- * The tabs through the helper: each tab's latest start's account, and the
- * carry a switch armed. `launched` at every start of a tab (null for one
- * that carries nothing: a provider with no companion folder, a sign-in tab),
- * `reported` with each conversation id a hook event named and that event's
- * transcript path, `forget` when the tab closes.
+ * The tabs through the helper: each tab's latest start's account, the account
+ * its conversation last ran on, and the carry a switch armed. `launched` at
+ * every start of a tab (null for one that carries nothing: a provider with no
+ * companion folder, a sign-in tab), `reported` with each conversation id a
+ * hook event named and that event's transcript path, `prompted` with the id a
+ * UserPromptSubmit named, `forget` when the tab closes.
  */
 export class RemoteJournalCarries {
   private readonly accounts = new Map<string, string>()
+  /** The account of the start that last named a conversation it runs: every
+   *  event but a switched start's naming of the id it carries, which the CLI
+   *  may name before it goes on under a new one. */
+  private readonly ranOn = new Map<string, string>()
   private readonly armed = new Map<string, RemoteArmed>()
   constructor(private readonly log?: (msg: string) => void) {}
 
@@ -116,9 +127,10 @@ export class RemoteJournalCarries {
   isArmed(tabId: string): boolean { return this.armed.has(tabId) }
 
   launched(tabId: string, launch: RemoteCarryLaunch | null): void {
-    const before = this.accounts.get(tabId)
+    // The account the conversation last ran on; a tab no event named one for yet: its start before.
+    const before = this.ranOn.get(tabId) ?? this.accounts.get(tabId)
     this.armed.delete(tabId)
-    if (!launch) { this.accounts.delete(tabId); return }
+    if (!launch) { this.accounts.delete(tabId); this.ranOn.delete(tabId); return }
     this.accounts.set(tabId, launch.account)
     if (before === undefined || before === launch.account) return
     if (typeof launch.resumes !== 'string' || !CONVERSATION_ID_RE.test(launch.resumes)) return
@@ -130,10 +142,14 @@ export class RemoteJournalCarries {
    *  A promise of what the exec did when this report ran one; null when it
    *  ran none. Never rejects. */
   reported(tabId: string, id: string, transcriptPath: unknown): Promise<RemoteCarryOutcome> | null {
+    const account = this.accounts.get(tabId)
+    if (account === undefined || typeof id !== 'string') return null
     const a = this.armed.get(tabId)
-    if (!a || a.busy) return null
+    const onCarried = a !== undefined && sameId(id, a.from)
+    if (!onCarried) this.ranOn.set(tabId, account)
+    if (!a || a.busy || onCarried) return null
     const named = transcriptNamed(transcriptPath)
-    if (!named || typeof id !== 'string' || named.id.toLowerCase() !== id.toLowerCase() || named.id.toLowerCase() === a.from.toLowerCase()) return null
+    if (!named || !sameId(named.id, id)) return null
     a.busy = true
     a.tries++
     return (async (): Promise<RemoteCarryOutcome> => {
@@ -154,8 +170,21 @@ export class RemoteJournalCarries {
     })()
   }
 
+  /** A UserPromptSubmit of the tab named conversation `id`. When it is the
+   *  carried id, the CLI stayed on that conversation: no later id takes its
+   *  journals, and that is the account it runs on. */
+  prompted(tabId: string, id: string): void {
+    const a = this.armed.get(tabId)
+    const account = this.accounts.get(tabId)
+    if (!a || account === undefined || typeof id !== 'string' || !sameId(id, a.from)) return
+    this.armed.delete(tabId)
+    this.ranOn.set(tabId, account)
+    this.log?.(`[journals] ${tabId}: stayed on conversation ${a.from} on its machine after the switch; nothing to carry`)
+  }
+
   forget(tabId: string): void {
     this.accounts.delete(tabId)
+    this.ranOn.delete(tabId)
     this.armed.delete(tabId)
   }
 }

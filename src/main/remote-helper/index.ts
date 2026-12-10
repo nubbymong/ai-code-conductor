@@ -1230,8 +1230,13 @@ function keepingConversation(signals: RemoteSignalDeps, via: ProviderRemoteLaunc
         conversations.set(appPtyId, { id, cwd })
         // The tab has a conversation of its own now (planning #533: freshAsked).
         freshAsked.delete(appPtyId)
-        // aicc_planning#570: the id a switched start goes on under takes its journals.
-        void journalCarries.reported(appPtyId, id, e.payload.transcript_path)
+        // aicc_planning#570: the id a switched start goes on under takes its
+        // journals; a prompt on the carried id itself means the CLI stayed on
+        // it. Never in the way of the tab's signal below.
+        try {
+          void journalCarries.reported(appPtyId, id, e.payload.transcript_path)
+          if (e.kind === 'UserPromptSubmit') journalCarries.prompted(appPtyId, id)
+        } catch { /* the event goes on */ }
       }
       signals.event(appPtyId, e)
     },
