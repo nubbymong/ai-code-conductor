@@ -34,6 +34,7 @@
 import { useSessionStore, type Session } from '../stores/sessionStore'
 import { usePasteHintStore, type TabNoticeInput } from '../stores/pasteHintStore'
 import { useRestartFlowStore } from '../stores/restartFlowStore'
+import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { markRestarting, useTabLinkStore } from '../stores/tabLinkStore'
 import { restartSessionNow } from '../hooks/useRestartSession'
 import { killSessionPty } from '../ptyTracker'
@@ -83,6 +84,9 @@ export interface RestartRunDeps {
   restartOnMachine: (session: Session, pick: boolean) => Promise<RemoteActionResult>
   endFirst: (sessionId: string) => void
   markRestarting: (sessionId: string) => void
+  /** Reads the added machines again (main checked the machine once an
+   *  install step there passed, so its CLI's version is the new one). */
+  refreshMachines: () => Promise<void>
   /** Calls back once the tab's restart is over (its first output). */
   whenRestarted: (sessionId: string, done: () => void) => void
   notify: (sessionId: string, notice: TabNoticeInput) => void
@@ -133,6 +137,7 @@ export const defaultRestartDeps: RestartRunDeps = {
   restartOnMachine: (session, pick) => restartProgramOnMachine(session, undefined, pick ? { pickConversation: true } : undefined),
   endFirst: (sessionId) => killSessionPty(sessionId, { restart: true }),
   markRestarting,
+  refreshMachines: () => useHostAccountsStore.getState().load({ force: true }),
   whenRestarted: whenRestartedByLink,
   notify: (sessionId, notice) => usePasteHintStore.getState().notify(sessionId, notice),
   setUpdating: (sessionId, on) => useRestartFlowStore.getState().setUpdating(sessionId, on),
@@ -223,6 +228,11 @@ export async function runRestart(input: RestartRunInput, d: RestartRunDeps = def
       return false
     }
     version = r.version ?? version
+    // On another machine main checked it once the step passed: read its
+    // record again, so the control no longer says the update it applied.
+    if (isFarKind(input.kind)) {
+      try { await d.refreshMachines() } catch { /* the next read brings it */ }
+    }
   }
   const went = await restartNow(input, d)
   if (!went) return false

@@ -54,7 +54,7 @@ const { restartProgramOnMachine, updateInstalledOnScreen, backgroundTasksOnScree
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
 const { useRestartFlowStore } = await import('../../../src/renderer/stores/restartFlowStore')
-const { useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
+const { useHostAccountsStore, resetHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
@@ -201,6 +201,25 @@ describe('the one Restart of a tab on another machine (planning #498, 2.1.3-beta
     expect(restartProgram).toHaveBeenCalledWith('rs1')
     act(() => { useTabLinkStore.getState().set('rs1', null) })
     expect(notice()?.hint).toEqual(['Codex 0.172.0'])
+  })
+
+  it('after the update on its machine the control reads Restart again: the machine is read again before the restart', async () => {
+    useRestartFlowStore.setState({ reading: { latest: { codex: '0.172.0' }, localInstall: ['codex'], localEndsFirst: [] } })
+    // Main checks the machine once the step passed; the page reads that record again.
+    const state = vi.fn(async () => ({ available: true, switchOn: true, machines: [{ ...MACHINE, codexVersion: '0.172.0' }] }))
+    // The page's own reads, as the app has them (a read that awaits nothing
+    // would leave the store's one read in flight for good).
+    resetHostAccountsStore()
+    useHostAccountsStore.setState({ machines: [MACHINE as any], loaded: true })
+    Object.assign((window as any).electronAPI.machines.remote, { state, accounts: vi.fn(async () => ({ machines: [] })) })
+    renderWith(makeSession({ provider: 'codex' }))
+    expect(control().textContent).toBe(`Codex update${DOT}Restart`)
+    await restartFromWarning()
+    expect(state).toHaveBeenCalledTimes(1)
+    expect(state.mock.invocationCallOrder[0]).toBeLessThan(restartProgram.mock.invocationCallOrder[0])
+    act(() => { useTabLinkStore.getState().set('rs1', null) })
+    expect(notice()?.text).toBe('Updated')
+    expect(control().textContent).toBe('Restart')
   })
 
   it('a Codex tab on this computer: a newer release is advertised and installed here (no machine)', async () => {

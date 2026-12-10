@@ -119,6 +119,7 @@ function harness(over: Partial<RestartRunDeps> = {}) {
     restartOnMachine: vi.fn(async () => { order.push('restart-there'); return { ok: true, message: 'ok' } }),
     endFirst: vi.fn(() => { order.push('end-first') }),
     markRestarting: vi.fn(() => { order.push('restarting') }),
+    refreshMachines: vi.fn(async () => { order.push('machines') }),
     whenRestarted: vi.fn((_id, done) => { restarted = done }),
     notify: vi.fn((_id, n) => { notices.push(n) }),
     setUpdating: vi.fn((_id, on) => { order.push(on ? 'updating' : 'updated') }),
@@ -202,7 +203,7 @@ describe('with an update that installs', () => {
   it('Updating (stays, the machine named), the install step, the restart, then Updated for 3.2 s', async () => {
     const h = harness()
     await runRestart(input({ kind: 'remote', update: UPDATE, machine: 'Pi' }), h.d)
-    expect(h.order).toEqual(['updating', 'install', 'updated', 'restart-there', 'restarting'])
+    expect(h.order).toEqual(['updating', 'install', 'updated', 'machines', 'restart-there', 'restarting'])
     expect(h.notices[0]).toMatchObject({ text: 'Updating Tool', tone: 'info', icon: 'up', ms: null, where: 'Pi' })
     expect(h.d.install).toHaveBeenCalledWith({ sessionId: 's1', providerId: 'tool' })
     // Updated only once the tab is back: until then the last word is Updating.
@@ -221,6 +222,8 @@ describe('with an update that installs', () => {
     const h = harness()
     await runRestart(input({ update: UPDATE, machine: 'ignored' }), h.d)
     expect(h.notices[0].where).toBeUndefined()
+    // Nothing on another machine changed: its records are not read again.
+    expect(h.d.refreshMachines).not.toHaveBeenCalled()
   })
 
   it('an update that does not install (the harness updated itself here): no step, the restart, then Updated', async () => {
@@ -237,6 +240,7 @@ describe('with an update that installs', () => {
     expect(await runRestart(input({ kind: 'remote', update: UPDATE, machine: 'Pi' }), h.d)).toBe(false)
     expect(h.d.restartOnMachine).not.toHaveBeenCalled()
     expect(h.d.markRestarting).not.toHaveBeenCalled()
+    expect(h.d.refreshMachines).not.toHaveBeenCalled()
     const n = h.notices.at(-1)
     expect(n).toMatchObject({ text: 'Update failed', hint: ['Permission denied'], tone: 'error', ms: null, where: 'Pi', copy: 'EACCES there' })
     expect(n.action.label).toBe('Retry')
