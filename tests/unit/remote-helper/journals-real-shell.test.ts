@@ -134,8 +134,12 @@ if (POSIX) describe('the journals script on a real sh', () => {
 
   function run(h: string, values: { home?: string; folder?: string; from?: string; to?: string } = {}) {
     const n = nonce()
+    // The working folder is the test home, never the checkout: the home guard (tests/helpers/home-guard-core.mjs)
+    // resolves a relative value (`..`, `../<id>`: the refused shapes below) against it, and from the checkout
+    // `..` is the runner's work folder, in a real home, so the spawn was refused. From a home in RUNNER_TEMP it
+    // is that run's own folder, in a temp area. The script reads no relative path.
     const r = spawnSync('/bin/sh', ['-c', scriptText('journals'), 'aicc', n, DID, INSTALL, values.home ?? '.claude', values.folder ?? FOLDER, values.from ?? OLD, values.to ?? NEW], {
-      env: { HOME: h, PATH: process.env.PATH || '/usr/bin:/bin' }, input: '', encoding: 'utf8', timeout: 30_000,
+      cwd: h, env: { HOME: h, PATH: process.env.PATH || '/usr/bin:/bin' }, input: '', encoding: 'utf8', timeout: 30_000,
     })
     const said = `exit ${r.status}\n--- stdout\n${r.stdout}\n--- stderr\n${r.stderr}`
     return { ...answerOf(r.stdout ?? '', n), said, code: r.status }

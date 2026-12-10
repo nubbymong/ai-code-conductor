@@ -15,6 +15,7 @@ import { spawnOptionsSchema } from '../../../src/main/ipc/pty-handlers'
 import { remoteFolderRefusal } from '../../../src/shared/remote-names'
 import { DEV_MANIFEST, HOST_HELPER_ROWS, hostHelperRowById, type HostHelperRow, type HostRowId } from '../../../src/main/remote-helper/manifest'
 import { hostTools, legOf } from '../../live/host-tools'
+import { createHomeChecker } from '../../helpers/home-guard-core.mjs'
 
 /**
  * The Remote helper e2e job of ci.yml (plan 2.1.3-beta.17, section A2, rule
@@ -3502,6 +3503,30 @@ describe('ci.yml: the journals script\'s real-shell rows on every Linux and Mac 
     // A POSIX run with no RUNNER_TEMP is an error at load (CI or not): it made no home, so it says nothing about the script.
     expect(file).toContain("if (POSIX && !BASE) throw new Error('RUNNER_TEMP is needed: ")
     expect(file).not.toMatch(/process\.env\.CI/)
+  })
+
+  // The first dispatch's two Linux legs (run 48451339041) ran the sh block on a real dash: seven rows passed, and the one that hands
+  // the script `..` and `../<id>` was refused by the home guard, which resolves a relative argument against the spawn's working
+  // folder: from the checkout, `..` is the runner's work folder, in a real home. The spawn now runs in the test home. The guard's own
+  // rule is run here on the CI layout (POSIX paths, nothing on disk), over the values that row passes.
+  it('the sh block\'s refused shapes (`..`, `../<id>`) are handed to the script from the test home, which the home guard accepts, and not from the checkout, which it refuses', () => {
+    const file = read('tests/unit/remote-helper/journals-real-shell.test.ts')
+    expect(file).toContain("cwd: h, env: { HOME: h, PATH: process.env.PATH || '/usr/bin:/bin' }")
+    const missing = (): never => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }) }
+    const checker = createHomeChecker({
+      platform: 'linux',
+      realRoots: ['/home/runner'],
+      allowedRoots: [{ path: '/home/runner/work/_temp', kind: 'tmp' }, { path: '/home/runner/work/ai-code-conductor/ai-code-conductor', kind: 'project' }],
+      fsImpl: { lstatSync: () => undefined, realpathSync: missing, readlinkSync: missing, readdirSync: () => [] },
+    })
+    const CHECKOUT = '/home/runner/work/ai-code-conductor/ai-code-conductor'
+    const TEST_HOME = '/home/runner/work/_temp/aicc-journals-sh-0123abcd/h3'
+    const OLD = '7399b534-0d3c-4b55-9f2a-0123456789ab'
+    const values = ['..', '.claude', '.', 'a/b', `../${OLD.slice(3)}`, 'x', OLD.toUpperCase(), '-home-dev-work', OLD]
+    for (const v of values) expect(checker.argHit(v, TEST_HOME), `from the test home: ${v}`).toBeNull()
+    // The checkout is what the first dispatch used: it refuses exactly the two parent shapes.
+    expect(values.filter((v) => checker.argHit(v, CHECKOUT) !== null)).toEqual(['..', `../${OLD.slice(3)}`])
+    expect(checker.classify(TEST_HOME)).toBeNull()
   })
 
   it('a report with one skipped row fails the verdict, and one with every row passed does not (what the file\'s registration is for)', () => {
