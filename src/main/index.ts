@@ -336,7 +336,16 @@ function registerMainWindowIpc(): void {
   // aicc_planning#466: before any restored tab spawns, a Claude tab whose
   // conversation record the saved file is behind resumes that record's
   // conversation (session-restore-newest.ts has the rules).
+  //
+  // 2.1.3-beta.34 (freeze tracking): session:save flushes off the main thread,
+  // so the load first waits (at most 5 s) for the saves asked for before it.
+  // It then never offers the set from before one. And its own writes (the
+  // recovery from .bak, the migration of a legacy-shaped file; each counts as
+  // a write that landed, session-state.ts fileChanged) never run while a save
+  // is in flight: that save would be answered 'superseded' while the older,
+  // loaded state is what the disk holds.
   ipcMain.handle('session:load', async () => {
+    await durableSavesSettled(5_000)
     return sessionDurability.loadNewest()
   })
 

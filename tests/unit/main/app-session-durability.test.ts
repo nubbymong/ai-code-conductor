@@ -86,7 +86,9 @@ describe('the app\'s session durability core, as main composes it', () => {
   // tab's newer conversation record.
   it('index.ts: session:load returns sessionDurability.loadNewest()', () => {
     const index = readFileSync(resolve(__dirname, '../../../src/main/index.ts'), 'utf8')
-    expect(index).toMatch(/ipcMain\.handle\('session:load', async \(\) => \{\s*return sessionDurability\.loadNewest\(\)\s*\}\)/)
+    // 2.1.3-beta.34: the handler may first wait for the durable saves (its own pin
+    // is in session-clear-owed-restart.test.ts); what it returns is loadNewest().
+    expect(index).toMatch(/ipcMain\.handle\('session:load', async \(\) => \{\s*(?:await durableSavesSettled\(\d[\d_]*\)\s*)?return sessionDurability\.loadNewest\(\)\s*\}\)/)
   })
 
   // aicc_planning#466: the binder's move of a tab to another conversation

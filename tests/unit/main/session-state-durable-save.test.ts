@@ -276,3 +276,48 @@ describe('saveSessionStateDurable (session:save)', () => {
     expect(saved()).toBe('A')
   })
 })
+
+// The order the session:load handler (index.ts) keeps: it waits for the
+// durable saves, then loads. The load's own writes (the recovery from .bak,
+// the migration of a legacy-shaped file) count as writes that landed and hold
+// the state the load READ, so one that ran while a save was flushing would
+// leave that older state on the disk and the save answered 'superseded'.
+describe('a load while a durable save is in flight (session:load waits first)', () => {
+  const OLD = { sessions: [{ id: 'OLD', provider: 'claude' }], activeSessionId: 'OLD', savedAt: 1 }
+  const cases: Array<[string, () => void]> = [
+    ['a legacy-shaped file (migrated)', () => {
+      writeFileSync(join(h.dir, 'session-state.json'), JSON.stringify({ sessions: [{ id: 'OLD' }], activeSessionId: 'OLD', savedAt: 1 }))
+    }],
+    ['a damaged file with a .bak (recovered)', () => {
+      writeFileSync(join(h.dir, 'session-state.json'), 'not json{')
+      writeFileSync(join(h.dir, 'session-state.json.bak'), JSON.stringify(OLD))
+    }],
+  ]
+
+  it.each(cases)('without the wait, %s: its write supersedes the save and the older state stays on the disk', async (_name, arrange) => {
+    arrange()
+    const flushing = holdFlush()
+    const p = SS.saveSessionStateDurable(state('NEW'))
+    await flushing
+    expect(SS.loadSessionState()?.sessions[0]?.id).toBe('OLD')
+    release()
+    expect(await p).toBe('superseded')
+    expect(saved()).toBe('OLD')
+  })
+
+  it.each(cases)('with the wait, %s: the save lands first, the load reads it and writes nothing', async (_name, arrange) => {
+    arrange()
+    const flushing = holdFlush()
+    const p = SS.saveSessionStateDurable(state('NEW'))
+    await flushing
+    let loaded = false
+    const loading = SS.durableSavesSettled(5_000).then(() => { loaded = true; return SS.loadSessionState() })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(loaded).toBe(false)
+    release()
+    expect(await p).toBe(true)
+    expect((await loading)?.sessions[0]?.id).toBe('NEW')
+    expect(saved()).toBe('NEW')
+    expect(h.events.filter((e) => e.startsWith('rename'))).toEqual(['rename session-state.json.TMP -> session-state.json'])
+  })
+})

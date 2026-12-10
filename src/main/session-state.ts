@@ -291,13 +291,19 @@ function atomicWriteSessionState(filePath: string, state: SessionState): void {
 }
 
 /**
- * 2.1.3-beta.34 (freeze tracking, stall fix): bumped by a synchronous write
- * that LANDED (it holds the cached state, the newest any save asked for) and
- * by a clear, whatever the clear did (the user discarded the set, and a save
- * asked for before it must not bring it back). A durable save asked for
- * before a bump is stale: it is not renamed in. A set-aside of a damaged file
- * bumps nothing: it holds no newer state, and a save that lands after it is
- * what the order "save, then load" gives.
+ * 2.1.3-beta.34 (freeze tracking, stall fix): bumped by every synchronous
+ * write that LANDED (atomicWriteSessionState) and by a clear, whatever the
+ * clear did (the user discarded the set, and a save asked for before it must
+ * not bring it back). A save's own synchronous write holds the cached state,
+ * the newest any save asked for. The load's recovery from .bak and its
+ * migration of a legacy-shaped file also bump, and hold the state the load
+ * READ, which a durable save still on its way may be newer than: so the
+ * session:load handler (index.ts) waits for the durable saves
+ * (durableSavesSettled) before it loads, and no such write runs while one is
+ * in flight. A durable save asked for before a bump is stale: it is not
+ * renamed in. A set-aside of a damaged file bumps nothing: it holds no newer
+ * state, and a save that lands after it is what the order "save, then load"
+ * gives.
  */
 let fileGeneration = 0
 function fileChanged(): void {
