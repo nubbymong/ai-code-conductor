@@ -289,6 +289,33 @@ describe('the actions', () => {
     expect(text(`${P('C--work-app')}-notes`)).toBe('2')
   })
 
+  it('a note deleted while a reading runs stays out when that reading lands, and the reading after it is shown', async () => {
+    await render()
+    const app = P('C--work-app')
+    const lands: Array<(v: unknown) => void> = []
+    const later = () => new Promise((r) => { lands.push(r) })
+    api.map.mockImplementationOnce(later).mockImplementationOnce(later)
+    // Refresh: This computer's reading begins, and is still running when the Delete is done.
+    await click($('memory-refresh'))
+    const del = `${app}-note-0-delete`
+    await click($(del))
+    await click($(del))
+    await act(async () => { await new Promise((r) => setTimeout(r, 300)) })
+    expect(api.map).toHaveBeenCalledTimes(3)
+    expect(text(`${app}-notes`)).toBe('2')
+    // The reading that began before the Delete lands with alpha.md still in it.
+    await act(async () => { lands[0]({ ok: true, read: { ...HERE_READ, at: Date.now() - 60_000 } }) })
+    await settle()
+    expect(text(`${app}-notes`)).toBe('2')
+    expect(text(`${app}-note-0`)).toContain('beta.md')
+    // The one after it has it out, with one note more found since.
+    const [appRead, ...rest] = HERE_READ.projects
+    const after = { ...appRead, notes: 3, noteList: [appRead.noteList![1], appRead.noteList![2], { name: 'delta.md', bytes: 1, inIndex: false }] }
+    await act(async () => { lands[1]({ ok: true, read: { ...HERE_READ, at: Date.now(), projects: [after, ...rest] } }) })
+    await settle()
+    expect(text(`${app}-notes`)).toBe('3')
+  })
+
   it('leaving an armed Delete disarms it', async () => {
     await render()
     const del = `${P('C--work-app')}-note-0-delete`

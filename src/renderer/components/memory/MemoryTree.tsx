@@ -150,7 +150,7 @@ function Rules({ p }: { p: MemoryProject }) {
 }
 
 /** A project with the notes this page has just deleted taken out. */
-function without(p: MemoryProject, deleted: ReadonlySet<string>, sep: string): MemoryProject {
+function without(p: MemoryProject, deleted: ReadonlyMap<string, number>, sep: string): MemoryProject {
   if (!p.noteList || deleted.size === 0) return p
   const gone = p.noteList.filter((n) => deleted.has(`${p.memoryDir}${sep}${n.name}`))
   if (gone.length === 0) return p
@@ -345,7 +345,7 @@ interface MachineProps {
   setOpened: (key: string, open: boolean) => void
   lit: string | null
   setLit: (path: string | null) => void
-  deleted: ReadonlySet<string>
+  deleted: ReadonlyMap<string, number>
   onDelete: (path: string) => Promise<boolean>
   onGoToSession: (id: string) => void
 }
@@ -461,11 +461,20 @@ function Machine({ m, sessions, found, query, opened, setOpened, lit, setLit, de
 export function MemoryTree({ machines, sessions, query, onGoToSession, onDeleted }: MemoryTreeProps) {
   const [opened, setOpenedMap] = useState<ReadonlyMap<string, boolean>>(new Map())
   const [lit, setLit] = useState<string | null>(null)
-  const [deleted, setDeleted] = useState<ReadonlySet<string>>(new Set())
+  // Each note deleted here, with when its Delete was done.
+  const [deleted, setDeleted] = useState<ReadonlyMap<string, number>>(new Map())
   const here = machines.find((m) => m.here)
   const hereAt = here?.read?.at
-  // A new reading of This computer has the deleted notes out already.
-  useEffect(() => { setDeleted(new Set()) }, [hereAt])
+  // A reading of This computer that began after a Delete has that note out
+  // already; one that began before it (still running then) may list it yet,
+  // so the note stays out until a later reading lands.
+  useEffect(() => {
+    if (hereAt === undefined) return
+    setDeleted((was) => {
+      const keep = new Map([...was].filter(([, t]) => t > hereAt))
+      return keep.size === was.size ? was : keep
+    })
+  }, [hereAt])
   // First paint: the first project of This computer open, so its files show.
   const first = useRef(false)
   useEffect(() => {
@@ -485,8 +494,9 @@ export function MemoryTree({ machines, sessions, query, onGoToSession, onDeleted
     } catch {
       return false
     }
+    const at = Date.now()
     setTimeout(() => {
-      setDeleted((s) => new Set(s).add(path))
+      setDeleted((s) => new Map(s).set(path, at))
       onDeleted()
     }, 240)
     return true

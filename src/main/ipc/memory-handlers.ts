@@ -63,6 +63,9 @@ export function registerMemoryHandlers(deps: MemoryHandlerDeps = {}): void {
       return fn(e, ...args)
     })
   }
+  // 2.1.3-beta.34 (lane MB): the Memory page v2's reading of this computer
+  // (memory-map.ts), told of each Delete below.
+  const map = deps.memoryMap ?? createMemoryMap()
   const accountDeps = () => ({ fs: deps.accountFs ?? realAccountFileFs, platform: deps.platform ?? process.platform })
   const foldersNow = async (): Promise<readonly AccountFolderSet[] | null> => {
     if (!deps.accountFolders) return null
@@ -116,6 +119,8 @@ export function registerMemoryHandlers(deps: MemoryHandlerDeps = {}): void {
     }
     const validPath = validateMemoryPath(filePath, { destructive: true })
     await deleteMemoryFile(validPath)
+    // A reading running now may still list it: the page's next ask reads again.
+    map.changed()
   })
 
   handle('memory:writeFrontmatter', async (_event, filePath: string, frontmatter: { name?: string; description?: string; type?: string }) => {
@@ -134,7 +139,6 @@ export function registerMemoryHandlers(deps: MemoryHandlerDeps = {}): void {
   // 2.1.3-beta.34 (lane MB): the Memory page v2. The reading runs in a worker
   // thread; Open and Reveal act only on a path its last reading listed
   // (memory-map.ts mayOpen, mayReveal), and answer false for any other.
-  const map = deps.memoryMap ?? createMemoryMap()
   const openPath = deps.openPath ?? ((p: string) => shell.openPath(p))
   const showItemInFolder = deps.showItemInFolder ?? ((p: string) => shell.showItemInFolder(p))
   handle(IPC.MEMORY_MAP, () => map.read())

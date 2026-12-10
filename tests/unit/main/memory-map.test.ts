@@ -37,6 +37,17 @@ vi.mock('electron', () => ({
   shell: { openPath: vi.fn(async () => 'not here'), showItemInFolder: vi.fn() },
 }))
 vi.mock('../../../src/main/logging/logging-service', () => ({ getLogSupervisor: vi.fn(() => null) }))
+// memory:delete's own checks and file call are memory-account-ipc.test.ts's;
+// here only whether a Delete tells the reading.
+const del = vi.hoisted(() => ({ file: vi.fn(async (_p: string): Promise<void> => {}) }))
+vi.mock('../../../src/main/memory-scanner', async (orig) => ({
+  ...(await orig<typeof import('../../../src/main/memory-scanner')>()),
+  deleteMemoryFile: del.file,
+}))
+vi.mock('../../../src/main/utils/path-validator', async (orig) => ({
+  ...(await orig<typeof import('../../../src/main/utils/path-validator')>()),
+  validateMemoryPath: (p: string) => { if (p.includes('refused')) throw new Error('Path traversal denied'); return p },
+}))
 
 const { MEMORY_MAP_WORKER_SOURCE, MEMORY_MAP_TIMEOUT_MS, createMemoryMap, listedPaths, readWorkerAnswer, runMemoryMapWorker } = await import('../../../src/main/memory-map')
 const { registerMemoryHandlers } = await import('../../../src/main/ipc/memory-handlers')
@@ -120,6 +131,34 @@ describe('the worker thread', () => {
     expect(w.made).toHaveLength(1)
     await m.read()
     expect(w.made).toHaveLength(2)
+  })
+
+  it('after a Delete the next ask does not share the reading already running: one more starts when it ends, still one at a time; a reading\'s time is when it began', async () => {
+    const gates: Array<(v: unknown) => void> = []
+    let t = 100
+    const m = createMemoryMap({
+      runWorker: () => new Promise((r) => { gates.push(r) }),
+      claudeDir: () => 'x', platform: 'linux', now: () => t, lstat: async () => null,
+    })
+    const first = m.read()
+    t = 200
+    m.changed()
+    const second = m.read()
+    expect(second).not.toBe(first)
+    expect(m.read()).toBe(second)
+    expect(gates).toHaveLength(1)
+    gates[0](answer())
+    const a = await first
+    expect(a.ok && a.read.at).toBe(100)
+    await vi.waitFor(() => expect(gates).toHaveLength(2))
+    t = 300
+    gates[1](answer())
+    const b = await second
+    expect(b.ok && b.read.at).toBe(200)
+    // Nothing changed since: the next ask shares the running one again.
+    const third = m.read()
+    expect(m.read()).toBe(third)
+    expect(gates).toHaveLength(3)
   })
 
   it('a reading that fails at once does not stop the next one', async () => {
@@ -224,6 +263,19 @@ describe('memory:map, memory:open and memory:reveal', () => {
     await expect(handlers.get(IPC.MEMORY_MAP)!(fromElsewhere)).rejects.toThrow()
     expect(opened).toEqual([])
     expect(shown).toEqual([])
+  })
+
+  it('a Delete done tells the reading, so the page\'s next ask reads again; a refused or failed one does not', async () => {
+    const map = { read: vi.fn(), changed: vi.fn(), mayOpen: vi.fn(), mayReveal: vi.fn() }
+    register(map as never)
+    const note = path.join(mem, 'alpha.md')
+    await expect(call('memory:delete', path.join(mem, 'refused.md'))).rejects.toThrow()
+    del.file.mockRejectedValueOnce(new Error('EPERM'))
+    await expect(call('memory:delete', note)).rejects.toThrow()
+    expect(map.changed).not.toHaveBeenCalled()
+    await call('memory:delete', note)
+    expect(del.file).toHaveBeenLastCalledWith(note)
+    expect(map.changed).toHaveBeenCalledTimes(1)
   })
 
   it('Open answers false when the system could not open it; the default calls are the shell\'s', async () => {

@@ -3,8 +3,10 @@
 // belongs to, read in a worker thread (memory-map-worker.cjs), so no file
 // call of it runs on the main thread (freeze tracking, the 01:27 stall of
 // 10 Dec). One reading at a time: a second ask while one runs gets the same
-// answer. A worker that does not answer within MEMORY_MAP_TIMEOUT_MS is
-// ended and the answer is not read.
+// answer, except after a Delete (changed()): a reading that began before it
+// may list the note, so the next ask waits for it and reads once more. A
+// worker that does not answer within MEMORY_MAP_TIMEOUT_MS is ended and the
+// answer is not read. A reading's time (`at`) is when it began.
 //
 // Open and Reveal act only on a path the last reading listed (a rules file,
 // the memory index, a note, a memory folder or a folder in it), never on any
@@ -138,6 +140,9 @@ export function listedPaths(read: MemoryMachineRead): { files: Set<string>; all:
 export interface MemoryMapService {
   /** This computer's reading, at most one at a time. */
   read(): Promise<LocalMemoryAnswer>
+  /** A memory file was deleted: a reading running now began before that,
+   *  so the next ask reads again once it ends, rather than sharing it. */
+  changed(): void
   /** May Open act on `p`: a `.md` file the last reading listed, a plain file now. */
   mayOpen(p: unknown): Promise<string | null>
   /** May Reveal act on `p`: a path the last reading listed that is there now. */
@@ -146,13 +151,18 @@ export interface MemoryMapService {
 
 export function createMemoryMap(deps: MemoryMapDeps = realDeps): MemoryMapService {
   let running: Promise<LocalMemoryAnswer> | null = null
+  /** The running reading began before a change. */
+  let stale = false
+  /** The reading to come once the stale one ends, shared by every ask. */
+  let next: Promise<LocalMemoryAnswer> | null = null
   let listed: { files: Set<string>; all: Set<string> } = { files: new Set(), all: new Set() }
-  const read = (): Promise<LocalMemoryAnswer> => {
-    if (running) return running
+  const start = (): Promise<LocalMemoryAnswer> => {
+    stale = false
+    const at = deps.now()
     const mine = (async (): Promise<LocalMemoryAnswer> => {
       try {
         const m = await deps.runWorker({ claudeDir: deps.claudeDir(), win: deps.platform === 'win32' }, MEMORY_MAP_TIMEOUT_MS)
-        const r = readWorkerAnswer(m, deps.now())
+        const r = readWorkerAnswer(m, at)
         if (!r) return { ok: false }
         listed = listedPaths(r)
         return { ok: true, read: r }
@@ -166,8 +176,18 @@ export function createMemoryMap(deps: MemoryMapDeps = realDeps): MemoryMapServic
     void mine.then(() => { if (running === mine) running = null })
     return mine
   }
+  const read = (): Promise<LocalMemoryAnswer> => {
+    if (next) return next
+    if (!running) return start()
+    if (!stale) return running
+    // Still one at a time: the fresh reading starts when the stale one ends.
+    const after = running.then(() => { next = null; return start() })
+    next = after
+    return after
+  }
   return {
     read,
+    changed() { if (running) stale = true },
     async mayOpen(p) {
       if (typeof p !== 'string' || !listed.files.has(p) || !p.toLowerCase().endsWith('.md')) return null
       const st = await deps.lstat(p)
