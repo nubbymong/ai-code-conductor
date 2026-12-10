@@ -43,12 +43,13 @@ function Host() {
 /** What the terminal heard, as xterm's keydown listener would have. */
 let heard: string[] = []
 /** The keys xterm maps and so cancels (Keyboard.ts, off a Mac): Ctrl+3..8,
- *  Tab, Alt with a digit (ESC and the digit), a letter. */
+ *  Tab, Alt with a digit (ESC and the digit), a letter, a function key. */
 const xtermTakes = (e: KeyboardEvent): boolean =>
   e.key === 'Tab'
   || (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && e.key >= '3' && e.key <= '8' && e.key.length === 1)
   || (e.altKey && !e.metaKey && /^[0-9]$/.test(e.key))
   || /^[a-z]$/i.test(e.key)
+  || /^F\d+$/.test(e.key)
 const chord = (e: KeyboardEvent) => `${e.ctrlKey ? 'Ctrl+' : ''}${e.altKey ? 'Alt+' : ''}${e.shiftKey ? 'Shift+' : ''}${e.key}`
 
 let container: HTMLDivElement
@@ -129,5 +130,35 @@ describe('the tab chords switch tab from inside a focused terminal (VM review, f
     press(box, '3')
     expect(recorded).toBe('Ctrl+3')
     expect(active()).toBe('s1')
+  })
+})
+
+// The review of that fix: a rebind of Next or Previous session to a key with
+// no Ctrl in it (the recorder takes any key) was claimed from every terminal
+// and text field too, where before only the chords with Ctrl needed it. The
+// Ctrl chords are claimed in the capture phase; the others are heard on the
+// bubble phase, as they were, so the terminal and a field keep their key.
+describe('a rebound tab key with no Ctrl in it is left to the terminal and the field (review of the fix)', () => {
+  const bind = (map: Record<string, string>) => useSettingsStore.setState({ settings: { keyboardShortcuts: { ...DEFAULT_SHORTCUTS, ...map } } as any })
+
+  it('Next session on F6: a focused terminal keeps F6 and no tab changes; outside a terminal it still switches', () => {
+    bind({ nextSession: 'F6' })
+    press(textarea, 'F6', { ctrl: false })
+    expect(heard).toEqual(['F6'])
+    expect(active()).toBe('s1')
+    const field = document.createElement('input')
+    container.appendChild(field)
+    field.focus()
+    press(field, 'F6', { ctrl: false })
+    expect(active()).toBe('s2')
+  })
+
+  it('a rebind with Ctrl in it is still taken from the terminal', () => {
+    bind({ nextSession: 'Ctrl+J', prevSession: 'Ctrl+K' })
+    press(textarea, 'j')
+    expect(active()).toBe('s2')
+    press(textarea, 'k')
+    expect(active()).toBe('s1')
+    expect(heard).toEqual([])
   })
 })

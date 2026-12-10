@@ -84,12 +84,18 @@ export function useKeyboardShortcuts(
     /**
      * The tab chords: Next/Previous tab (Ctrl+Tab and Ctrl+Shift+Tab, or
      * their rebinds) cycle the whole strip, and Ctrl+1-9 jump to the Nth tab
-     * in it (sessions then page tabs). True when `e` is one of them. Ctrl+1-9
-     * with Alt or Meta is not one: those keys stay the terminal's.
+     * in it (sessions then page tabs). True when `e` is one of them that
+     * this phase takes. Ctrl+1-9 with Alt or Meta is not one: those keys stay
+     * the terminal's. A binding with Ctrl in it is taken in the CAPTURE phase
+     * (`captured`), before a terminal sees the key; one without (the
+     * recorder takes any key) is heard on the bubble phase, so a terminal or a
+     * text field that wants that key keeps it.
      */
-    const switchTab = (e: KeyboardEvent, shortcuts: Record<string, string>): boolean => {
+    const switchTab = (e: KeyboardEvent, shortcuts: Record<string, string>, captured: boolean): boolean => {
+      const withCtrl = (binding: string | undefined): boolean => !!binding && binding.split('+').includes('Ctrl')
       const isNext = matchesShortcut(e, shortcuts.nextSession)
-      if (isNext || matchesShortcut(e, shortcuts.prevSession)) {
+      const isPrev = matchesShortcut(e, shortcuts.prevSession)
+      if ((isNext && withCtrl(shortcuts.nextSession) === captured) || (isPrev && withCtrl(shortcuts.prevSession) === captured)) {
         const tabs = buildTabs()
         const idx = activeTabIndex(tabs)
         if (tabs.length > 1 && idx >= 0) {
@@ -98,7 +104,7 @@ export function useKeyboardShortcuts(
         }
         return true
       }
-      if (e.ctrlKey && !e.altKey && !e.metaKey && e.key.length === 1 && e.key >= '1' && e.key <= '9') {
+      if (captured && e.ctrlKey && !e.altKey && !e.metaKey && e.key.length === 1 && e.key >= '1' && e.key <= '9') {
         const idx = parseInt(e.key) - 1
         const tabs = buildTabs()
         if (idx < tabs.length) activateTab(tabs[idx])
@@ -130,8 +136,10 @@ export function useKeyboardShortcuts(
         if (view !== 'sessions') closePageTab(view)
         else if (activeSessionId) requestCloseSession(activeSessionId)
       }
-      // (Next/Previous tab and Ctrl+1-9 live in the CAPTURE-phase listener
-      // below, with the glyph chord, for the same reason: switchTab.)
+      // Next/Previous tab and Ctrl+1-9: the chords with Ctrl live in the
+      // CAPTURE-phase listener below, with the glyph chord, for the same
+      // reason (switchTab); a rebind with no Ctrl in it is heard here.
+      if (switchTab(e, shortcuts, false)) e.preventDefault()
       // Toggle sidebar
       if (matchesShortcut(e, shortcuts.toggleSidebar)) {
         e.preventDefault()
@@ -197,7 +205,7 @@ export function useKeyboardShortcuts(
       // because xterm maps nothing to them (@xterm/xterm Keyboard.ts) and
       // lets them bubble. Claimed here, before the terminal, every one of
       // them switches tab from anywhere; every other key still reaches it.
-      if (switchTab(e, shortcuts)) {
+      if (switchTab(e, shortcuts, true)) {
         e.preventDefault()
         e.stopPropagation()
         return
