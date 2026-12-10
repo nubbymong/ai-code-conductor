@@ -11,7 +11,8 @@
 // loop, the tip says card, and an Escape that closes a menu does not also
 // leave Select.
 // The VM review of the installed 2.1.3-beta.33 candidate: Running nests a
-// section's headings as Saved does (its finding 6).
+// section's headings as Saved does (its finding 6), and Saved and Running
+// change by a fade (its finding 8).
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
@@ -533,5 +534,51 @@ describe('Running nests a section\'s headings one step, as Saved does (VM review
     tab('saved')
     expect(steps('section-header-name')).toBe(0)
     expect(steps('group-header-name')).toBe(1)
+  })
+})
+
+// 2.1.3-beta.33's VM review of the candidate, finding 8: Saved and Running
+// changed in one frame at full opacity (each panel is mounted only while it
+// is chosen), where the compact view and the Accounts bar fade. The view
+// that comes in is now drawn faded (data-swapping) and comes up on the
+// compact view's own fade; at once under reduced motion.
+describe('Saved and Running change by a fade (VM review, finding 8)', () => {
+  let m: ReturnType<typeof mount>
+  const realMatchMedia = window.matchMedia
+  let reduced = false
+  beforeEach(() => {
+    m = mount()
+    reduced = false
+    ;(window as any).matchMedia = (q: string) => ({ matches: q.includes('reduce') ? reduced : false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })
+    useConfigStore.setState({ groups: [], sections: [], configs: [cfg('c1')] } as any)
+    useSessionStore.setState({ sessions: [sess('s1', 'c1')], activeSessionId: 's1' })
+    act(() => m.root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
+  })
+  afterEach(() => { m.done(); (window as any).matchMedia = realMatchMedia })
+  const tab = (name: 'saved' | 'running') => act(() => { (m.container.querySelector(`[data-testid="panel-tab-${name}"]`) as HTMLButtonElement).click() })
+  const panel = (name: 'saved' | 'running') => m.container.querySelector(`[data-testid="${name}-tab"]`) as HTMLElement
+  const frames = () => act(async () => { await new Promise((r) => setTimeout(r, 120)) })
+
+  it('the view that comes in starts faded and comes up; the stylesheet fades it on the compact view\'s ease', async () => {
+    // This file's stored default is Saved: the first press changes to Running.
+    expect(panel('saved').hasAttribute('data-swapping')).toBe(false)
+    tab('running')
+    expect(panel('running').hasAttribute('data-swapping')).toBe(true)
+    await frames()
+    expect(panel('running').hasAttribute('data-swapping')).toBe(false)
+    tab('saved')
+    expect(panel('saved').hasAttribute('data-swapping')).toBe(true)
+    await frames()
+    expect(panel('saved').hasAttribute('data-swapping')).toBe(false)
+    expect(CSS).toContain('.side :is(.side-top, .views, .dock) { transition: opacity var(--m) var(--m-ease); }')
+    expect(CSS).toContain('.side .views[data-swapping] { opacity: 0; }')
+  })
+
+  it('pressing the view that shows does not fade it; under reduced motion the change is at once', async () => {
+    tab('saved')
+    expect(panel('saved').hasAttribute('data-swapping')).toBe(false)
+    reduced = true
+    tab('running')
+    expect(panel('running').hasAttribute('data-swapping')).toBe(false)
   })
 })

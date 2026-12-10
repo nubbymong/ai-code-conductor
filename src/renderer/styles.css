@@ -1189,6 +1189,9 @@ button.grp-tw:hover { color: var(--text-primary); }
    change is a fade: the panel goes, and comes back at its new scale. */
 .side :is(.side-top, .views, .dock) { transition: opacity var(--m) var(--m-ease); }
 .side[data-swapping] :is(.side-top, .views, .dock) { opacity: 0; }
+/* Saved and Running change by the same fade: the view that comes in starts
+   faded and comes up (Sidebar.tsx selectPanelTab). */
+.side .views[data-swapping] { opacity: 0; }
 .side[data-density="compact"] { --ctl-h: 24px; --ctl-r: 7px; }
 .side[data-density="compact"] .side-top { gap: 4px; padding: 6px 8px; }
 .side[data-density="compact"] :is(.t-switch, .t-search, .t-btn) { font-size: 11px; line-height: 14px; }

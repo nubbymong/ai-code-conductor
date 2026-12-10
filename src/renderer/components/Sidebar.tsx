@@ -249,8 +249,20 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   useEffect(() => {
     if (settingsLoaded && !panelTabTouchedRef.current) setPanelTab(resolveDefaultPanelTab(storedDefaultTab))
   }, [settingsLoaded, storedDefaultTab])
+  // Saved and Running change by a fade, as the compact view does (mockup
+  // v8; 2.1.3-beta.33's VM review, finding 8): the view that comes in is
+  // drawn faded (data-swapping, styles.css) and comes up on --m. At once
+  // under reduced motion.
+  const [viewSwapping, setViewSwapping] = useState(false)
+  useEffect(() => {
+    if (!viewSwapping) return
+    // Two frames: the faded view is painted once before it comes up.
+    let id = requestAnimationFrame(() => { id = requestAnimationFrame(() => setViewSwapping(false)) })
+    return () => cancelAnimationFrame(id)
+  }, [viewSwapping])
   const selectPanelTab = (tab: PanelTab) => {
     panelTabTouchedRef.current = true
+    if (tab !== panelTab && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) setViewSwapping(true)
     setPanelTab(tab)
   }
   // #461: draggable width. Live width is component state (per-frame updates);
@@ -1473,7 +1485,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
 
       {/* ── Saved tab: the launcher ── */}
       {panelTab === 'saved' && (
-      <div id="saved-tabpanel" role="tabpanel" aria-labelledby="panel-tab-saved" className="views flex flex-col flex-1 min-h-0" data-testid="saved-tab">
+      <div id="saved-tabpanel" role="tabpanel" aria-labelledby="panel-tab-saved" className="views flex flex-col flex-1 min-h-0" data-swapping={viewSwapping ? '' : undefined} data-testid="saved-tab">
         {/* The scrolling launcher list — sections, groups, loose configs. */}
         <div ref={savedListRef} className="slist slist--saved flex-1 min-h-0 overflow-y-auto px-2 pb-2" data-testid="saved-list">
         {configs.length === 0 && !showNewSectionInput && (
@@ -1723,7 +1735,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           Start — launch-only, collapsible — leads the tab; the old
           always-below PinnedConfigsPanel is what it replaces. ── */}
       {panelTab === 'running' && (
-      <div id="running-tabpanel" role="tabpanel" aria-labelledby="panel-tab-running" className="views flex flex-col flex-1 min-h-0" data-testid="running-tab">
+      <div id="running-tabpanel" role="tabpanel" aria-labelledby="panel-tab-running" className="views flex flex-col flex-1 min-h-0" data-swapping={viewSwapping ? '' : undefined} data-testid="running-tab">
       <QuickStartPanel
         configs={configs}
         running={runningCounts}
