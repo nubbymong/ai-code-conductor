@@ -621,6 +621,18 @@ describe('Saved and Running change by a fade out, then a fade in (VM review, fin
     expect(panel('saved')!.hasAttribute('data-swapping')).toBe(false)
   })
 
+  // The first CI run of the fade out (paste-e2e on macOS): the test pressed
+  // Saved, opened New and clicked Config at once, and the menu was closed
+  // under the click when the view finally changed, 170 ms after the press.
+  it('the New menu opened just after a view was pressed stays open through the swap', () => {
+    tab('running')
+    act(() => { (m.container.querySelector('[data-testid="new-button"]') as HTMLButtonElement).click() })
+    expect(m.container.querySelector('[data-testid="new-menu"]')).not.toBeNull()
+    advance(DENSITY_SWAP_MS + 40)
+    expect(panel('running')).not.toBeNull()
+    expect(m.container.querySelector('[data-testid="new-menu"]')).not.toBeNull()
+  })
+
   it('New, Section from Running puts the cursor in the section name once Saved has come up', () => {
     tab('running')
     advance(DENSITY_SWAP_MS + 40)

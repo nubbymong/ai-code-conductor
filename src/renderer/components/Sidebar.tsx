@@ -430,11 +430,14 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // both reachable keyboard-only, where no outside mousedown fires. Without
   // this the state latches and the menu reappears unrequested (#483 review).
   // The New button is in both views (mockup v8): a change of view closes its
-  // menu, and clears the search, which belongs to the view that showed.
+  // menu, and clears the search, which belongs to the view that showed. It
+  // runs when the view is PRESSED (shownTab), not when the drawn one swaps
+  // 170 ms later: a menu opened in between is the user's, and was closed
+  // under the click (the first CI run of the fade out, paste-e2e on macOS).
   useEffect(() => {
     setShowNewMenu(false)
     setSearchQuery('')
-  }, [panelTab, collapsed])
+  }, [shownTab, collapsed])
   // Read current collapse state inside the stable ([]) keydown effect below.
   const collapsedRef = useRef(collapsed)
   collapsedRef.current = collapsed
