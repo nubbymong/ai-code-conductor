@@ -470,7 +470,7 @@ export default function SessionContextMenu({
                         >
                           <RowTick on={row.current} colour={colour} />
                           <RowDot colour={colour} />
-                          <RowName row={row} strong={row.current} />
+                          <RowName row={row} />
                           <SharePill row={row} testId={`session-ctx-switch-row-${row.id}-week`} />
                           <ResetHours row={row} testId={`session-ctx-switch-row-${row.id}-reset`} />
                         </button>
