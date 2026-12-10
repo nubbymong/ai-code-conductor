@@ -72,11 +72,17 @@ export function userNamesSession(extraArgs: string | undefined): boolean {
   return false
 }
 
+/** TerminalView's word for a tab with neither a name of its own nor its
+ *  config's (it sends `customName || label || 'default'`), which main reads
+ *  as no name, as canvas-session-link.ts canvasConfigNameForSession does. */
+const NO_NAME_LABEL = 'default'
+
 /**
  * The name a Claude Code launch is handed: the tab's own (pty:spawn's
  * `configLabel`, which TerminalView sets to the tab's name, else its
  * config's), cleaned (cleanSessionName). Null for an Ask Conductor tab, a
- * terminal (shell only) and a name with nothing left; and (review finding 5)
+ * terminal (shell only), a name with nothing left and TerminalView's
+ * literal `'default'` (NO_NAME_LABEL, review finding 10); and (review finding 5)
  * for a launch whose user's extra arguments name the session (userNamesSession):
  * two names would reach Claude Code, the user's last, so it would report
  * theirs, the tab's name would never match it, and neither direction would
@@ -85,6 +91,7 @@ export function userNamesSession(extraArgs: string | undefined): boolean {
 export function launchSessionName(o: SessionNameSource | undefined): string | null {
   if (!o || o.isAsk === true || o.shellOnly === true) return null
   const name = cleanSessionName(o.configLabel, LAUNCH_NAME_MAX)
+  if (name === NO_NAME_LABEL) return null
   if (name !== null && userNamesSession(o.extraArgs)) {
     logInfo('[session-name] the extra arguments name the session (--name or -n), so the tab\'s name is not handed over at this start')
     return null

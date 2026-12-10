@@ -109,6 +109,7 @@ describe('core\'s launch takes the tab\'s name from the spawn', () => {
     expect(spec({ configLabel: 'Ask', isAsk: true }).argv).not.toContain('--name')
     expect(spec({}).argv).not.toContain('--name')
     expect(spec({ configLabel: '  ' }).argv).not.toContain('--name')
+    expect(spec({ configLabel: 'default' }).argv).not.toContain('--name')
   })
 
   it('never for a sign-in tab', () => {

@@ -227,6 +227,17 @@ describe('launchSessionName: the name a Claude Code launch is handed', () => {
     expect(launchSessionName(undefined)).toBeNull()
   })
 
+  // Review finding 10 (fixer round): TerminalView sends `customName || label
+  // || 'default'`, so a tab with neither started Claude Code as `--name
+  // default`. Main already reads that literal as "no name" (canvas-session-
+  // link.ts canvasConfigNameForSession). Mutation to prove this can fail:
+  // hand the literal over.
+  it('none for TerminalView\'s literal \'default\', its word for a tab with no name', () => {
+    expect(launchSessionName({ configLabel: 'default' })).toBeNull()
+    expect(launchSessionName({ configLabel: ' default ' })).toBeNull()
+    expect(launchSessionName({ configLabel: 'Default work' })).toBe('Default work')
+  })
+
   it('at most pty:spawn\'s bound of 100 characters', () => {
     expect(launchSessionName({ configLabel: 'x'.repeat(250) })).toHaveLength(100)
   })
