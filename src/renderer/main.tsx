@@ -11,6 +11,7 @@ import { createRoot } from 'react-dom/client'
 import App from './App'
 import { installCanvasFontTrim } from './components/terminal/canvasFontTrim'
 import './styles.css'
+import { installLongTaskSummary } from './lib/long-task-summary'
 
 // #313: every 2D canvas in this window gets its `font` value with the CSS
 // whitespace at its ends removed, before anything renders. The bundled
@@ -48,6 +49,10 @@ const jankTick = () => {
   setTimeout(jankTick, JANK_INTERVAL_MS)
 }
 setTimeout(jankTick, JANK_INTERVAL_MS)
+
+// 2.1.3-beta.34 (freeze tracking): the window's long tasks, summed per minute
+// in memory, for the freeze record main writes (lib/long-task-summary.ts).
+installLongTaskSummary()
 
 const root = createRoot(document.getElementById('root')!)
 root.render(

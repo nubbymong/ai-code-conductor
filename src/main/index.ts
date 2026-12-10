@@ -120,6 +120,7 @@ import { startCanvasMarkerQueue } from './canvas/canvas-marker-delivery'
 import { startAttentionSource } from './attention-source'
 import { startJankDetector } from './jank-detector'
 import { startFreezeWatchdog, stopFreezeWatchdog } from './freeze-watchdog'
+import { watchWindowResponsiveness } from './window-watch'
 import { HooksGateway } from './hooks/hooks-gateway'
 import { setGateway, getGateway, onGateway } from './hooks'
 import { startSessionSignals, onHookEvent, transcriptPath } from './session-signals'
@@ -381,6 +382,10 @@ function createWindow(): void {
   // rc.14 review F3: a (re)created window starts with a fresh close decision --
   // the previous window's Save left `allowClose` set in the shared coordinator.
   closeCoordinator.onWindowCreated()
+
+  // 2.1.3-beta.34 (freeze tracking): the window's own freezes (Electron's
+  // unresponsive / responsive), for the freeze record (window-watch.ts).
+  watchWindowResponsiveness(mainWindow)
 
   // Prevent navigation away from the app
   mainWindow.webContents.on('will-navigate', (event) => {
