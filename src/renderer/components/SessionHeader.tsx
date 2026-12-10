@@ -20,6 +20,21 @@ import { ASK_LABEL } from '../lib/askConductor'
 import { sshAuthGiveUpMemory } from '../stores/sshAuthGiveUp'
 import { useThroughHelper } from '../hooks/useThroughHelper'
 import { REMOTE_ACCOUNT_NOT_SHOWN_LABEL, REMOTE_ACCOUNT_NOT_SHOWN_TITLE } from '../lib/remoteHelperAccountText'
+import { headerLampStyle, headerLineStyle, linkSay, useTabLinkStore } from '../stores/tabLinkStore'
+import { Cap, CapAction, CapLogo, CapPart, CapSkeleton, type CapState } from './ui/Cap'
+import { CardGlyph } from './sidebar/Badges'
+import { useHostAccountsStore } from '../stores/hostAccountsStore'
+import { machineLabel, sessionMachine } from '../utils/hostAccounts'
+import { useGitHubStore } from '../stores/githubStore'
+import { trackUsage } from '../stores/tipsStore'
+import GitHubSetupDialog from './github/GitHubSetupDialog'
+import { useSwitchDialogStore } from './switch-account/SwitchAccountDialog'
+import { useHelperTabHost } from '../hooks/useHelperTabHost'
+import { useProviderAccountChip, useSwitchAccountItems } from '../hooks/useAccountChip'
+import { canSwitchAccountForSession } from '../utils/sessionLaunch'
+import { sessionProviderAccount } from '../utils/accountChip'
+import { codexWebActionAccountId } from '../lib/claude-web-targets'
+import { useCodexWebStore } from '../stores/codexWebStore'
 
 declare const __APP_VERSION__: string
 
@@ -97,9 +112,11 @@ function CodexRestartMenu({ session }: { session: Session }) {
   return (
     <RowMenu
       label="Restart this session"
+      title="Restart"
       testId="codex-restart"
       itemTestId={(key) => `codex-restart-${key}`}
-      trigger={<>Restart<span aria-hidden className="inline-block w-0 h-0" style={{ borderLeft: '4px solid transparent', borderRight: '4px solid transparent', borderTop: '5px solid var(--text-muted)' }} /></>}
+      triggerClass="cap-mini"
+      trigger={CARET_GLYPH}
       items={[
         { key: 'fresh', label: 'Restart', onSelect: () => restart(undefined, { pickConversation: false }) },
         ...(keptOnMachine ? [] : [{ key: 'pick', label: 'Restart and pick a conversation', onSelect: () => restart(undefined, { pickConversation: true }) }]),
@@ -167,99 +184,106 @@ function SessionNameField({ session }: { session: Session }) {
   )
 }
 
-/**
- * A status pill styled to match the title-bar service pills (Services / Code /
- * Claude.ai / Sentinel): a bordered chip with a coloured dot + label. The label
- * is always shown; an extra status WORD appears only when the state needs
- * attention (like the title bar showing "Degraded" but nothing for "Operational")
- * -- a green dot alone means all-good. `tone` colours the dot (+ the word).
- */
-function HeaderPill({
-  label, tone, word, title, testId, dotOnly, children,
-}: {
-  label: React.ReactNode
-  tone: string
-  word?: string
-  title?: string
+// ── The right side: the session's joined groups ────────────────────────────
+//
+// 2.1.3-beta.33 (lane V3; the Fable review of beta.32, finding 24, and the
+// owner's direction of 2026-12-09, quoted: "We can adopt same approach for
+// claude.ai and claude code, github as well can get a logo and
+// account/watchdog can be in an aicc seciotn there too?"; built as the
+// approved "Sidebar and title bar" mockup v8 draws it, canvas
+// 5b62f2d2c19a90a247b94b0e): the same joined groups as the title bar, one
+// capsule each, led by a logo (ui/Cap.tsx, styles.css .cap):
+//   [SSH | machine]                      an SSH tab, by how it is kept
+//   [AICC | account | Watchdog]          the account it runs as, its Watchdog
+//   [Claude | claude.ai | Claude Code]   a Claude tab's sign-ins (refresh kept)
+//   [Codex | chatgpt.com | Codex CLI]    a Codex session's, its Restart menu kept
+//   [GitHub | GitHub]                    every tab but Ask Conductor's
+// Every part keeps its state dot; a part that needs the user shows it by its
+// dot and its one action, with no sentence (a reason is its hover). One row:
+// the groups never wrap and never move the terminal.
+
+const REFRESH_GLYPH = (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6" /></svg>
+)
+const CARET_GLYPH = (
+  <svg viewBox="0 0 10 10" aria-hidden><path d="M2.2 3.6 5 6.4l2.8-2.8" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+)
+const GITHUB_GLYPH = (
+  <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden>
+    <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" />
+  </svg>
+)
+
+/** A claude.ai sign-in's reason, when main gave none. */
+const SIGN_IN_DID_NOT_FINISH = 'the sign-in did not finish'
+const SIGN_IN_COULD_NOT_START = 'the sign-in could not start'
+
+/** The app's own group: its logo, then the account and the Watchdog. */
+function AiccGroup({ children }: { children: React.ReactNode }) {
+  return (
+    <Cap label="AI Code Conductor" testId="session-group-aicc">
+      <CapLogo brand="aicc"><BrandMark /></CapLogo>
+      {children}
+    </Cap>
+  )
+}
+
+/** The account part: its colour as its dot, its name; it opens the Switch
+ *  Account dialog where the session can switch (the status line's account
+ *  does the same, lane V1). */
+function AccountPart({ name, colour, title, sessionId, switchable, testId = 'session-pill-account', s }: {
+  name: React.ReactNode
+  colour?: string
+  title: string
+  sessionId: string
+  switchable: boolean
   testId?: string
-  dotOnly?: boolean
-  children?: React.ReactNode
+  s?: CapState
 }) {
   return (
-    <span
-      className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-surface0/60 bg-surface0/40 shrink-0"
+    <CapPart
+      name={name}
+      s={s}
+      dot={colour ? <span className="cap-dot cap-acct" style={{ '--acct': colour } as React.CSSProperties} aria-hidden /> : undefined}
       title={title}
-      data-testid={testId}
-    >
-      {!dotOnly && <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: tone }} aria-hidden />}
-      <span className="text-[10px] font-medium leading-none flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
-        {label}
-        {word && <span style={{ color: tone }}>{word}</span>}
-      </span>
-      {children}
-    </span>
+      testId={testId}
+      onPress={switchable ? () => useSwitchDialogStore.getState().open(sessionId) : undefined}
+      hasPopup={switchable ? 'dialog' : undefined}
+    />
   )
 }
 
 /**
- * How long the SSH-account shimmer waits for identity before giving up.
+ * How long the SSH-account loading bar waits for identity before giving up.
  *
- * A shimmer that never resolves is worse than blank (the bottom bar's own rule
- * — see RateLimitBarPending / PendingDot in MultiAccountStatusline). First-connect
- * priming makes identity arrive within a couple of ticks in the normal case, so
- * this only covers the pathological "no account will ever come" session (a bare
- * SSH host that never reports one), where after this bound the header falls back
- * to exactly today's output — the GitHub tail, or nothing.
+ * A loading bar that never resolves is worse than blank (the bottom bar's own
+ * rule — see RateLimitBarPending / PendingDot in MultiAccountStatusline).
+ * First-connect priming makes identity arrive within a couple of ticks in the
+ * normal case, so this only covers the pathological "no account will ever
+ * come" session (a bare SSH host that never reports one), where after this
+ * bound the header falls back to its groups without the account.
  */
 const SSH_AUTH_PENDING_GIVE_UP_MS = 20_000
 
 /**
- * One skeleton pill sized like a resolved HeaderPill (same chrome, a shimmer
- * where the dot + label go), so the account · claude.ai · Claude Code cluster
- * does not jump width when identity lands. Purely decorative (aria-hidden); the
- * wrapper carries the accessible label.
- */
-function SshAuthSkeletonPill({ width }: { width: number }) {
-  return (
-    <span
-      className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-surface0/60 bg-surface0/40 shrink-0"
-      data-testid="session-auth-skeleton"
-      aria-hidden
-    >
-      <span className="w-1.5 h-1.5 rounded-full bg-surface1" />
-      <span
-        // Same shimmer track the bottom bar's pending meter uses
-        // (statusline-pending-track / -sweep in styles.css), so the two read as
-        // one "coming" signal and prefers-reduced-motion is already honoured.
-        className="statusline-pending-track inline-block bg-surface1 rounded-sm"
-        // height 10 (not 8) so the skeleton pill is the same ~14px tall as a
-        // resolved HeaderPill -- the cluster does not jump height when identity lands.
-        style={{ width, height: 10 }}
-      />
-    </span>
-  )
-}
-
-/**
- * FIX (owner request, 2026-09-01): while an SSH Claude session's identity is
- * still in flight — no reported remote email AND no mapped local profile yet —
- * the top bar used to be blank where the account · claude.ai · Claude Code pills
- * will land. Show a loading shimmer there instead (plus the real GitHub pill when
- * a repo slug is known), so the user reads "coming" rather than "nothing".
+ * FIX (owner request, 2026-09-01), drawn as the mockup v8's Loading state
+ * since 2.1.3-beta.33: while an SSH Claude session's identity is still in
+ * flight — no reported remote email AND no mapped local profile yet — the
+ * account part is a loading bar and the sign-in parts are grey dots, so the
+ * user reads "coming" rather than "nothing".
  *
- * The PARENT (SessionAuthPills) switches branches the instant identity arrives —
- * this component unmounts and the real pills render — so this owns only the
- * GIVE-UP: after SSH_AUTH_PENDING_GIVE_UP_MS from first render it falls back to
- * exactly what this branch showed before (the GitHub tail, or nothing).
+ * The PARENT switches branches the instant identity arrives — this component
+ * unmounts and the real parts render — so this owns only the GIVE-UP: after
+ * SSH_AUTH_PENDING_GIVE_UP_MS from first render it draws nothing.
  *
  * The give-up is remembered PER SESSION outside the component
  * (sshAuthGiveUpMemory): this is keyed by session.id, so re-activating a
  * chronically identity-less session remounts it — without the memory that
- * meant a fresh 20s shimmer on every tab switch back. A remembered give-up
+ * meant a fresh 20s wait on every tab switch back. A remembered give-up
  * renders the fallback immediately; the memory is cleared when identity
  * arrives (parent effect) or the session is removed.
  */
-function SshAuthPending({ sessionId, gitHubTail }: { sessionId: string; gitHubTail: React.ReactNode }) {
+function SshAuthPending({ sessionId, watchdog }: { sessionId: string; watchdog: React.ReactNode }) {
   const [gaveUp, setGaveUp] = React.useState(() => sshAuthGiveUpMemory.has(sessionId))
   React.useEffect(() => {
     if (sshAuthGiveUpMemory.has(sessionId)) return
@@ -269,67 +293,41 @@ function SshAuthPending({ sessionId, gitHubTail }: { sessionId: string; gitHubTa
     }, SSH_AUTH_PENDING_GIVE_UP_MS)
     return () => clearTimeout(t)
   }, [sessionId])
-  if (gaveUp) return <>{gitHubTail}</>
+  if (gaveUp) return watchdog ? <AiccGroup>{watchdog}</AiccGroup> : null
   return (
-    <>
-      <span
-        // gap-3 mirrors the header's own gap between the resolved pills, so the
-        // skeleton cluster occupies the same footprint the real trio will.
-        className="flex items-center gap-3 shrink-0"
-        role="status"
-        aria-label="Loading account"
-        data-testid="session-auth-pending"
-      >
-        {/* account · claude.ai · Claude Code — widths approximate the resolved labels. */}
-        <SshAuthSkeletonPill width={52} />
-        <SshAuthSkeletonPill width={46} />
-        <SshAuthSkeletonPill width={60} />
-      </span>
-      {gitHubTail}
-    </>
+    <span className="contents" role="status" aria-label="Loading account" data-testid="session-auth-pending">
+      <AiccGroup>
+        <CapPart name={<CapSkeleton />} s="wait" testId="session-pill-account-pending" />
+        {watchdog}
+      </AiccGroup>
+      <Cap label="Claude" testId="session-group-claude">
+        <CapLogo harness="claude"><CardGlyph name="h-claude" /></CapLogo>
+        <CapPart name="claude.ai" s="wait" />
+        <CapPart name="Claude Code" s="wait" />
+      </Cap>
+    </span>
   )
 }
 
 /**
- * The session's GitHub connection, as a title-bar-style pill. The repo slug is
- * shown ON HOVER (title), never inline -- the pill just reads "GitHub" with a
- * connection dot, so it sits quietly beside the Claude pills at the same weight.
- */
-function SessionGitHubPill({ session }: { session: Session }) {
-  const gi = session.githubIntegration
-  const slug = gi?.repoSlug
-  if (!slug) return null
-  const connected = !!gi?.enabled
-  const tone = connected ? 'var(--status-success)' : 'var(--text-muted)'
-  return (
-    <HeaderPill
-      label="GitHub"
-      tone={tone}
-      word={connected ? undefined : 'detected'}
-      title={`GitHub: ${slug}${connected ? ' (connected)' : ' (detected — not connected)'}`}
-      testId="session-pill-github"
-    />
-  )
-}
-
-/**
- * The SSH connection as ONE title-bar-style pill carrying BOTH the connection
- * kind and the remote address -- replacing the old mauve "SSH: user@host" text
- * and the separate persistent / not-persistent pills. THREE kinds now (phase 6,
+ * The SSH group: how the connection is kept, then the machine by its own name
+ * (L5's machineLabel: never a session's or a config's; the host it was started
+ * on until the machines are read), the address on hover. THREE kinds (phase 6,
  * the same truth table the sidebar badges read): the teal container mark when
- * claude runs a hop deeper inside a container, green "SSH-Persistent" when the
- * session is tmux-wrapped or kept by the session helper until it is ended (a
- * dropped connection leaves it running and reconnecting comes back to it; the
- * title says which), neutral "SSH" otherwise. The kind slot is exclusive --
- * a container session is never tmux-wrapped (main forces persistence off), so
- * the old separate container pill beside an "SSH" one said one thing twice.
- * The address (user@host) reads inline in EVERY kind, at a glance, not only on
- * hover: this pill is what guarantees a standard SSH session is never headless.
+ * claude runs a hop deeper inside a container, the link and SSH in green when
+ * the session is tmux-wrapped or kept by the session helper until it is ended
+ * (the hover says which), SSH alone otherwise. The machine's dot is its
+ * tab's link: grey while it re-attaches or restarts, red when it is off.
  */
-function SshConnectionPill({ session }: { session: Session }) {
+function SshGroup({ session }: { session: Session }) {
   const ssh = session.sshConfig
   // A tab through the session helper on its machine (text smoke #39): its own title.
   const throughHelper = useThroughHelper(session.id, session.sessionType === 'ssh' && !!ssh)
+  const machineName = useHostAccountsStore((s) => {
+    const m = ssh ? sessionMachine(session, s.machines) : undefined
+    return m ? machineLabel(m) : undefined
+  })
+  const link = useTabLinkStore((s) => s.links[session.id])
   if (!ssh) return null
   const keptByHelper = session.remoteVia === 'helper'
   const kind = resolveTransportBadge({
@@ -339,71 +337,63 @@ function SshConnectionPill({ session }: { session: Session }) {
   })
   const container = kind === 'container' ? containerNameOf(ssh) : undefined
   const persistent = kind === 'persistent'
-  const pill = (
-    <HeaderPill
-      label={kind === 'container' ? <ContainerGlyph size={11} /> : persistent ? 'SSH-Persistent' : 'SSH'}
-      tone={kind === 'container' ? 'var(--color-teal)' : persistent ? 'var(--status-success)' : 'var(--text-muted)'}
-      dotOnly={kind === 'container'}
-      title={
-        kind === 'container'
-          ? containerBadgeTitle(container)
-          : persistent
-            ? keptByHelper
-              ? PERSISTENT_TITLE.helper
-              : 'This remote session runs inside tmux — a dropped connection stays alive and reconnecting resumes it in place.'
-            : throughHelper
-              // planning #489's review: held by a connection kept open for it, or not kept.
-              ? throughHelperTitle({ anchored: session.remoteAnchored === true, notKept: session.remoteNotKept === true })
-              : 'Remote session over SSH; a dropped connection ends it and reconnecting resumes via --continue.'
-      }
-      testId="ssh-connection-pill"
-    >
-      <span className="font-mono text-[10px] leading-none" style={{ color: 'var(--text-primary)' }}>
-        {ssh.username}@{ssh.host}
-      </span>
-    </HeaderPill>
+  const title = kind === 'container'
+    ? containerBadgeTitle(container)
+    : persistent
+      ? keptByHelper
+        ? PERSISTENT_TITLE.helper
+        : 'This remote session runs inside tmux — a dropped connection stays alive and reconnecting resumes it in place.'
+      : throughHelper
+        // planning #489's review: held by a connection kept open for it, or not kept.
+        ? throughHelperTitle({ anchored: session.remoteAnchored === true, notKept: session.remoteNotKept === true })
+        : 'Remote session over SSH; a dropped connection ends it and reconnecting resumes via --continue.'
+  const address = `${ssh.username}@${ssh.host}`
+  const machine = machineName ?? ssh.host
+  const group = (
+    <Cap label={kind === 'container' ? 'Container over SSH' : persistent ? 'SSH-Persistent' : 'SSH'} title={title} testId="ssh-connection-pill">
+      <CapLogo conn={kind === 'container' ? 'box' : persistent ? 'pssh' : 'ssh'} testId="ssh-connection-kind">
+        {kind === 'container' ? <ContainerGlyph size={10} /> : <>{persistent && <CardGlyph name="link" />}<span>SSH</span></>}
+      </CapLogo>
+      <CapPart name={machine} s={link === 'off' ? 'down' : link ? 'wait' : 'ok'} title={`${machine}, ${address}`} testId="ssh-machine" />
+    </Cap>
   )
   // The persistent and container variants also answer to their legacy hooks
   // (`ssh-persistent-pill` / `ssh-docker-pill`). One node can't carry two
   // data-testids, so a display:contents wrapper (no layout box of its own)
-  // carries the second hook around the pill; `ssh-connection-pill` stays on the
-  // pill itself in ALL THREE states.
+  // carries the second hook around the group; `ssh-connection-pill` stays on
+  // the group itself in ALL THREE states.
   const legacyHook = kind === 'container' ? 'ssh-docker-pill' : persistent ? 'ssh-persistent-pill' : undefined
-  return legacyHook ? (
-    <span style={{ display: 'contents' }} data-testid={legacyHook}>
-      {pill}
-    </span>
-  ) : (
-    pill
-  )
+  return legacyHook ? <span className="contents" data-testid={legacyHook}>{group}</span> : group
 }
 
 /**
- * #605: the session's live watchdog auto-retry state.
+ * #605: the session's live watchdog auto-retry state, as a part of the app's
+ * group: its dot green with every check on, amber and "partial" with some,
+ * a ring with none.
  *
- * Renders NOTHING when no watcher is armed for this session -- the master
- * switch is off, or it is a session type that never arms one (shell-only,
- * an SSH Codex session, Ask). An absent pill is the honest reading of "no
- * watchdog here", and beats an "off" pill on every session in a workspace
- * with the feature turned off. `checks` absent on an armed session (a state
- * pushed by an older main) reads as all-on, matching that build's behaviour.
- * P3.10 round 1 (S1): only the checks the session's CLI has count
- * (`unavailable` lists the others: Codex has no safeguard message), so a
- * Codex session with every check it has on reads green, as a Claude one does.
+ * Nothing when no watcher is armed for this session -- the master switch is
+ * off, or it is a session type that never arms one (shell-only, an SSH Codex
+ * session, Ask). An absent part is the honest reading of "no watchdog here",
+ * and beats an "off" part on every session in a workspace with the feature
+ * turned off. `checks` absent on an armed session (a state pushed by an older
+ * main) reads as all-on, matching that build's behaviour. P3.10 round 1 (S1):
+ * only the checks the session's CLI has count (`unavailable` lists the
+ * others: Codex has no safeguard message), so a Codex session with every
+ * check it has on reads green, as a Claude one does.
  */
 const WATCHDOG_CHECK_WORDS = { rateLimit: 'rate-limit resume', overload: 'API overload', safeguard: 'safeguard' } as const
 /**
- * P3.10 round 2 (R1): the pill reads the session's LIVE watchdog state from
+ * P3.10 round 2 (R1): the part reads the session's LIVE watchdog state from
  * the store, not the record the header was handed. The shell hands the header
  * a session copy refreshed only on structural changes (structuralSessionsEqual),
  * and `watchdog` is deliberately not structural (it changes with every
- * incident), so the handed copy went stale: the pill appeared only after some
+ * incident), so the handed copy went stale: the part appeared only after some
  * other structural change (a tab closed), and a check switched off left it
  * reading on (the P3.10 VM run; the same path for a Claude and a Codex
  * session). The handed copy stands in only while the store has no such
  * session.
  */
-function WatchdogPill({ session }: { session: Session }) {
+function useWatchdogPart(session: Session): React.ReactNode {
   const watchdog = useSessionStore((s) => {
     const live = s.sessions.find((x) => x.id === session.id)
     return live ? live.watchdog : session.watchdog
@@ -417,116 +407,225 @@ function WatchdogPill({ session }: { session: Session }) {
   const total = has.length
   const on = has.filter((k) => (checks ? checks[k] : true)).length
   const all = total > 0 && on === total
-  const tone = all ? 'var(--status-success)' : on === 0 ? 'var(--text-muted)' : 'var(--status-warning)'
-  const word = all ? undefined : on === 0 ? 'off' : 'partial'
   const title = all
     ? `Watchdog auto-retry is on for this session (${has.map((k) => WATCHDOG_CHECK_WORDS[k]).join(', ')}). Right-click the session to change it.`
     : on === 0
       ? 'Watchdog auto-retry is off for this session — it still reports a sleeping session, but never types. Right-click the session to change it.'
       : `Watchdog auto-retry is partly on for this session (${on} of ${total} checks). Right-click the session to change it.`
-  return <HeaderPill label="Watchdog" tone={tone} word={word} title={title} testId="session-pill-watchdog" />
+  return <CapPart name="Watchdog" s={all ? 'ok' : on === 0 ? 'off' : 'warn'} word={!all && on > 0 ? 'partial' : undefined} title={title} testId="session-pill-watchdog" />
 }
 
 /**
- * The account · claude.ai · Claude Code (with refresh) pill trio plus the
- * trailing GitHub group. Shared by a LOCAL Claude session and an SSH session
- * whose remote account maps to a local profile: the claude.ai / Claude Code
- * checks are local-profile-scoped, so once a remote session is mapped to a local
- * profile the same set applies (harmonise-remote). The account pill's
- * label/tone/title are passed in because they differ — a remote session names
- * its account "Remote Claude account: …". `status` is the accountAuthStore entry
- * for `profileId`; `gitHubTail` is the already-assembled trailing group (its own
- * leading separator + the GitHub pill, or null).
+ * The Claude group: claude.ai and Claude Code (with its refresh), for a LOCAL
+ * Claude session and an SSH session whose remote account maps to a local
+ * profile: the claude.ai / Claude Code checks are local-profile-scoped, so
+ * once a remote session is mapped to a local profile the same group applies
+ * (harmonise-remote). `status` is the accountAuthStore entry for `profileId`.
+ *
+ * As the mockup v8 draws it: a green dot is all good, with no word. claude.ai
+ * not connected is its amber dot and Sign in; expired is tinted, says
+ * "expired" and offers Sign in. Claude Code signed out is its ring and the
+ * quiet "signed out". Until the first read both are grey dots.
  */
-function AccountAuthPillSet({
-  accountLabel, accountTone, accountTitle, status, profileId, refresh, gitHubTail, watchdogPill, remote = false,
-}: {
-  /** An SSH tab: the two sign-in pills are this computer's sign-in for its account (text smoke #40). */
+function ClaudeGroup({ status, profileId, refresh, remote = false }: {
+  /** An SSH tab: the two sign-in parts are this computer's sign-in for its account (text smoke #40). */
   remote?: boolean
-  accountLabel: React.ReactNode
-  accountTone: string
-  accountTitle: string
-  /** #605: sits immediately right of the account pill. */
-  watchdogPill?: React.ReactNode
   status: AccountAuthStatus | undefined
   profileId: string
   refresh: (profileId: string, opts?: { force?: boolean }) => Promise<void>
-  gitHubTail: React.ReactNode
 }) {
   // Until the FIRST successful read (fetchedAt set) the status is UNKNOWN — the
   // very first render precedes the fetch effect, and a failed first fetch leaves
-  // no result either. Never paint "signed out"/"not connected" for unknown: show
-  // "…" while pending and "unknown" (error in the tooltip) after a failure.
+  // no result either. Never paint "signed out"/"not connected" for unknown: a
+  // grey dot while pending and "unknown" (error in the tooltip) after a failure.
   // A not-checked answer (WP2) is a known answer too: it has no fetchedAt,
   // so the next refresh asks again, but its claude.ai half stands.
   const known = status?.fetchedAt !== undefined || !!status?.cliNotChecked
   const pending = !known && !status?.error
   const cliOk = status?.cliAuthed === true
   // WP2: Claude Code switched off (or main did not check): the Claude Code
-  // pill says so, never "signed out" -- nothing was asked, so nothing is
+  // part says so, never "signed out" -- nothing was asked, so nothing is
   // known either way.
   const codeOff = claudeCodeNotChecked(status, useClaudeOff())
   const web = status?.web
   const errorSuffix = status?.error ? ` — could not read status: ${status.error}` : ''
-  // A green dot = all good, no word; the word appears only when action is needed
-  // (signed out / not connected / expired / unknown), mirroring the title bar.
-  const codeTone = known && cliOk ? 'var(--status-success)' : known ? 'var(--text-muted)' : 'var(--text-muted)'
-  const codeWord = !known ? (pending ? '…' : 'unknown') : cliOk ? undefined : 'signed out'
-  const aiTone = !known ? 'var(--text-muted)' : web === 'active' ? 'var(--status-success)' : web === 'expired' ? 'var(--status-warning)' : 'var(--text-muted)'
-  const aiWord = !known ? (pending ? '…' : 'unknown') : web === 'active' ? undefined : web === 'expired' ? 'expired' : 'not connected'
+  const unknownWord = pending ? undefined : 'unknown'
+  const aiS: CapState = !known ? 'wait' : web === 'active' ? 'ok' : 'warn'
+  const askSignIn = known && web !== 'active'
+  const codeS: CapState = codeOff ? 'off' : !known ? 'wait' : cliOk ? 'ok' : 'off'
+  const codeWord = codeOff ? codeOff.word : !known ? unknownWord : cliOk ? undefined : 'signed out'
   const doRefresh = () => { if (profileId) void refresh(profileId, { force: true }) }
+  // A sign-in that fails says why on the part's hover (owner rule: nothing
+  // fails silently; no sentence on the part). Kept with its profile, so the
+  // reason never shows on another account's tab.
+  const [failed, setFailed] = React.useState<{ profileId: string; error: string } | null>(null)
+  const signInSuffix = failed?.profileId === profileId ? ` — could not sign in: ${failed.error}` : ''
+  const signIn = async () => {
+    setFailed(null)
+    let error: string | null = null
+    try {
+      const r = await window.electronAPI.accountWeb.signIn(profileId)
+      if (!r.ok) error = r.error
+      else if (r.state?.phase === 'failed') error = typeof r.state.error === 'string' && r.state.error ? r.state.error : SIGN_IN_DID_NOT_FINISH
+    } catch {
+      error = SIGN_IN_COULD_NOT_START
+    }
+    if (error) setFailed({ profileId, error })
+    try { await refresh(profileId, { force: true }) } catch { /* the last status stands */ }
+  }
   return (
-    <>
-      <HeaderPill
-        label={accountLabel}
-        tone={accountTone}
-        title={accountTitle}
-        testId="session-pill-account"
-      />
-      {watchdogPill}
-      <HeaderPill
-        label="claude.ai"
-        tone={aiTone}
-        word={aiWord}
-        title={remote ? `claude.ai web session for this account on this computer${errorSuffix}` : `claude.ai web session for this session's account${errorSuffix}`}
+    <Cap label="Claude" testId="session-group-claude">
+      <CapLogo harness="claude"><CardGlyph name="h-claude" /></CapLogo>
+      <CapPart
+        name="claude.ai"
+        s={aiS}
+        tone={known && web === 'expired' ? 'warn' : undefined}
+        word={!known ? unknownWord : web === 'expired' ? 'expired' : undefined}
+        title={remote ? `claude.ai web session for this account on this computer${errorSuffix}${signInSuffix}` : `claude.ai web session for this session's account${errorSuffix}${signInSuffix}`}
         testId="session-pill-claudeai"
-      />
-      <HeaderPill
-        label="Claude Code"
-        tone={codeOff ? 'var(--text-muted)' : codeTone}
-        word={codeOff ? codeOff.word : codeWord}
+      >
+        {askSignIn && <CapAction label="Sign in" onPress={() => { void signIn() }} testId="session-claudeai-sign-in" />}
+      </CapPart>
+      <CapPart
+        name="Claude Code"
+        s={codeS}
+        word={codeWord}
         title={remote
           ? (codeOff ? `Claude Code sign-in for this account on this computer was not checked: ${codeOff.reason}` : `Claude Code sign-in for this account on this computer; the remote machine signs in by itself${errorSuffix}`)
           : codeOff ? `Claude Code sign-in for this session's account was not checked: ${codeOff.reason}` : `Claude Code sign-in for this session's account${errorSuffix}`}
         testId="session-pill-claudecode"
       >
         <button
+          type="button"
           onClick={doRefresh}
           disabled={!!status?.loading}
           title="Refresh auth status"
           aria-label="Refresh auth status"
-          className="ml-0.5 opacity-50 hover:opacity-100 disabled:opacity-30 focus-ring rounded"
+          className="cap-mini"
           data-testid="session-pill-refresh"
         >
-          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg>
+          {REFRESH_GLYPH}
         </button>
-      </HeaderPill>
-      {/* Separator, then GitHub — its own group, slug on hover. */}
-      {gitHubTail}
+      </CapPart>
+    </Cap>
+  )
+}
+
+/**
+ * The Codex group (as the mockup v8 draws a Codex session): chatgpt.com, the account's web
+ * session on this computer (its amber dot and Sign in until it is signed in;
+ * "expired" and Sign in when it lapsed), then Codex CLI, the account's sign-in
+ * as the account list last knew it, with the caret that opens Restart and
+ * Restart and pick a conversation (CodexRestartMenu). A tab with no account of
+ * this computer to act on has no chatgpt.com part.
+ */
+function CodexGroup({ session }: { session: Session }) {
+  const webId = useProviderAccountsStore((s) => codexWebActionAccountId(session, s.snapshot))
+  const cli = useProviderAccountsStore((s) => sessionProviderAccount(session, s.snapshot)?.lastKnownAuthState)
+  const web = useCodexWebStore((s) => (webId ? s.byAccount[webId]?.status : undefined))
+  // A sign-in that failed says why on the part's hover (the store keeps the
+  // reason main gave, per account).
+  const webError = useCodexWebStore((s) => (webId ? s.errors[webId] ?? null : null))
+  // The status is read as the tab comes to the front, as a Claude tab's is.
+  React.useEffect(() => { if (webId) void useCodexWebStore.getState().refresh(webId) }, [webId])
+  const cliS: CapState = cli === 'signed-in' ? 'ok' : cli === 'signed-out' ? 'off' : cli === 'expired' ? 'warn' : cli === 'error' ? 'down' : 'wait'
+  const cliWord = cli === 'signed-out' ? 'signed out' : cli === 'expired' ? 'expired' : cli === 'error' ? 'error' : undefined
+  return (
+    <Cap label="Codex" testId="session-group-codex">
+      <CapLogo harness="codex"><CardGlyph name="h-codex" /></CapLogo>
+      {webId && (
+        <CapPart
+          name="chatgpt.com"
+          s={web === undefined ? 'wait' : web === 'active' ? 'ok' : 'warn'}
+          tone={web === 'expired' ? 'warn' : undefined}
+          word={web === 'expired' ? 'expired' : undefined}
+          title={`chatgpt.com web session for this session's account${webError ? ` — could not sign in: ${webError}` : ''}`}
+          testId="session-pill-chatgpt"
+        >
+          {web !== undefined && web !== 'active' && (
+            <CapAction label="Sign in" onPress={() => { void useCodexWebStore.getState().signIn(webId) }} testId="session-chatgpt-sign-in" />
+          )}
+        </CapPart>
+      )}
+      <CapPart
+        name="Codex CLI"
+        s={cliS}
+        tone={cli === 'expired' ? 'warn' : cli === 'error' ? 'down' : undefined}
+        word={cliWord}
+        title="Codex CLI sign-in for this session's account"
+        testId="session-pill-codexcli"
+      >
+        <CodexRestartMenu session={session} />
+      </CapPart>
+    </Cap>
+  )
+}
+
+/**
+ * The GitHub group, on every tab but Ask Conductor's: the session's GitHub
+ * connection by its dot, the repo slug on hover. Connected, the part shows and
+ * hides the GitHub panel (pressed while it shows; Ctrl+/ still does it). A
+ * repo that is found and not connected says "detected" and offers Configure.
+ * With no repo found it is its ring, and a press opens the same Configure
+ * dialog (the floating button over the terminal's corner did this before).
+ */
+function GitHubGroup({ session }: { session: Session }) {
+  const gi = session.githubIntegration
+  const slug = gi?.repoSlug
+  const connected = !!gi?.enabled
+  const visible = useGitHubStore((s) => s.panelVisible)
+  const togglePanel = useGitHubStore((s) => s.togglePanel)
+  const [setup, setSetup] = React.useState(false)
+  const closeSetup = React.useCallback(() => setSetup(false), [])
+  const part = connected
+    ? (
+      <CapPart
+        name="GitHub"
+        s="ok"
+        title={slug ? `GitHub: ${slug} (connected)` : 'GitHub (connected)'}
+        testId="session-pill-github"
+        onPress={() => { togglePanel(); trackUsage('github.panel-toggled') }}
+        pressed={visible}
+      />
+    )
+    : slug
+      ? (
+        <CapPart name="GitHub" s="off" word="detected" title={`GitHub: ${slug} (detected — not connected)`} testId="session-pill-github">
+          <CapAction label="Configure" onPress={() => setSetup(true)} testId="session-github-configure" />
+        </CapPart>
+      )
+      : (
+        <CapPart
+          name="GitHub"
+          s="off"
+          title="Configure GitHub for this session"
+          ariaLabel="Configure GitHub for this session"
+          testId="session-pill-github"
+          onPress={() => setSetup(true)}
+          hasPopup="dialog"
+        />
+      )
+  return (
+    <>
+      <Cap label="GitHub" testId="session-group-github">
+        <CapLogo brand="github">{GITHUB_GLYPH}</CapLogo>
+        {part}
+      </Cap>
+      {/* A fixed overlay, so the header's clip does not reach it; it hides
+          with its tab, as it did in GitHubPanel. */}
+      {setup && <GitHubSetupDialog sessionId={session.id} onClose={closeSetup} />}
     </>
   )
 }
 
 /**
- * The session's status cluster (right side of the header), styled to complement
- * the title-bar service pills. Order: account · claude.ai · Claude Code | GitHub.
- * The account pill names the Claude account this session runs as; the two auth
- * pills say whether it is signed in / connected (a green dot = good, a word only
- * when action is needed). GitHub follows a separator, its repo slug on hover.
- * Status comes from the shared accountAuthStore, fetched on activate + after any
- * sign-in/out + manual refresh (never polled — the Claude Code check is heavy).
+ * The account and sign-in groups of the header. The account part names the
+ * account this session runs as; the sign-in parts say whether it is signed in
+ * (a green dot = good, a word only when it is not). Status comes from the
+ * shared accountAuthStore, fetched on activate + after any sign-in/out +
+ * manual refresh (never polled — the Claude Code check is heavy).
  */
-function SessionAuthPills({ session }: { session: Session }) {
+function AccountGroups({ session }: { session: Session }) {
   const primary = useAccountProfilesStore((s) => s.profiles.find((p) => p.isPrimary))
   const profiles = useAccountProfilesStore((s) => s.profiles)
   const refresh = useAccountAuthStore((s) => s.refresh)
@@ -537,37 +636,39 @@ function SessionAuthPills({ session }: { session: Session }) {
   const theme = useResolvedTheme()
   // Only LOCAL Claude sessions carry per-session Claude Code creds + a claude.ai
   // web session. SSH (remote creds), Codex (not profile-scoped) and shell-only
-  // sessions show nothing — same gate the context-menu auth items use.
+  // sessions show none of them — same gate the context-menu auth items use.
   const applies = !session.shellOnly && session.sessionType === 'local' && (session.provider ?? 'claude') === 'claude'
-  // The Ask help session (#465) keeps ONLY the account pill: it still runs as an
+  // The Ask help session (#465) keeps ONLY the account part: it still runs as an
   // account (that requirement predates this), but the claude.ai / Claude Code
-  // auth pills and the GitHub pill are workspace chrome a help surface does not
-  // carry — and with no auth pills to feed, the status fetch is skipped too.
+  // parts and the GitHub group are workspace chrome a help surface does not
+  // carry — and with no sign-in parts to feed, the status fetch is skipped too.
   const isAsk = session.kind === 'ask'
   const isSshClaude = !session.shellOnly && session.sessionType === 'ssh' && (session.provider ?? 'claude') === 'claude'
+  // A Codex session, as the mockup v8 draws it: its account and Watchdog, then its own group.
+  const codexTab = !session.shellOnly && !isAsk && (session.provider ?? 'claude') === 'codex'
   // SSH → local-profile mapping (harmonise-remote): an SSH session delivers its
   // signed-in account via /status (session.accountEmail; fallback the setup-
   // sentinel sshRemoteAccount). When that email matches a LOCAL account profile
   // on THIS machine, the claude.ai web session and the Claude Code sign-in are
   // local-machine actions on that identity, so the SSH header shows the SAME
-  // pill set as local, driven by that profile. No match → account-only (there is
-  // no local auth to show). session.accountEmail is sanitised at ingest, so this
-  // is a plain equality against locally-configured profiles — no new trust.
+  // groups as local, driven by that profile. No match → account only (there is
+  // no local sign-in to show). session.accountEmail is sanitised at ingest, so
+  // this is a plain equality against locally-configured profiles — no new trust.
   // sshMappedProfileId falls back to the session's launch profileId ONLY while
-  // no remote email has arrived yet, so the pills resolve the moment a fresh
+  // no remote email has arrived yet, so the parts resolve the moment a fresh
   // SSH session opens instead of only after a restart. Once the remote reports,
   // the email mapping alone decides (a known non-matching identity stays
   // account-only — never another account's affordances).
   const sshProfileId = isSshClaude ? sshMappedProfileId(session, profiles) : undefined
   const sshProfile = useAccountProfilesStore((s) => (sshProfileId ? s.profiles.find((p) => p.id === sshProfileId) : undefined))
-  // Account identity for the SSH pill: the REPORTED remote email when known,
-  // else the mapped launch profile's own email — so the top-bar account shows
+  // Account identity for the SSH part: the REPORTED remote email when known,
+  // else the mapped launch profile's own email — so the account shows
   // immediately on connect and refines to the remote's reported email when
   // /status lands. `reportedEmail` tracks which of the two is being shown: a
   // locally-sourced stand-in must not be captioned as the remote's sign-in.
   const reportedEmail = isSshClaude ? (session.accountEmail || session.sshRemoteAccount) : undefined
   const remoteEmail = isSshClaude ? (reportedEmail || sshProfile?.accountEmail) : undefined
-  // The profile whose auth status feeds the pills: the SSH-mapped local profile
+  // The profile whose auth status feeds the parts: the SSH-mapped local profile
   // for a mapped remote session, else this session's own (or the primary)
   // profile. Undefined for an SSH session with no local match (account-only).
   const profileId = isSshClaude ? sshProfileId : (session.profileId ?? primary?.id)
@@ -579,6 +680,17 @@ function SessionAuthPills({ session }: { session: Session }) {
   // machine (2.1.3-beta.19 section 3, aicc_planning#434), or main says why
   // there is none.
   const throughHelper = useThroughHelper(session.id, isSshClaude)
+  // The account part opens the Switch Account dialog where the session can
+  // switch, by the status line's own rule (lane V1, L8's open point 2).
+  const helperTab = useHelperTabHost(session)
+  // The list is read only where the rule counts it (a session of a provider
+  // other than Claude Code: utils/sessionLaunch).
+  const switchItems = useSwitchAccountItems(codexTab ? session : null, { profiles, aliases: accountAliases }, helperTab.host)
+  const switchable = !isAsk && canSwitchAccountForSession({ provider: session.provider, isSsh: !!session.sshConfig, viaHelper: helperTab.viaHelper, shellOnly: !!session.shellOnly, profileCount: profiles.length, providerAccountCount: switchItems.length })
+  // A session that runs under a registry account (Codex) names it by the
+  // footer's label rule, as its status line does (P3.6, row 20).
+  const providerChip = useProviderAccountChip(codexTab ? session : null)
+  const watchdog = useWatchdogPart(session)
 
   React.useEffect(() => {
     // This header renders only the ACTIVE session, so mounting/param-change is
@@ -591,66 +703,37 @@ function SessionAuthPills({ session }: { session: Session }) {
   }, [applies, isSshClaude, isAsk, profileId, refresh, session.id, claudeOffNow])
 
   React.useEffect(() => {
-    // Identity arrived → forget any recorded shimmer give-up for this session,
-    // so a LATER loss of identity (e.g. a reconnect that starts from scratch)
-    // may shimmer afresh instead of being pinned blank forever. No-op for
-    // non-SSH sessions (both inputs undefined).
+    // Identity arrived → forget any recorded give-up for this session, so a
+    // LATER loss of identity (e.g. a reconnect that starts from scratch) may
+    // wait afresh instead of being pinned blank forever. No-op for non-SSH
+    // sessions (both inputs undefined).
     if (remoteEmail || sshProfileId) sshAuthGiveUpMemory.clear(session.id)
   }, [remoteEmail, sshProfileId, session.id])
 
-  // Never a GitHub pill on the Ask session (#465) — structural, so even a
-  // stray githubIntegration on the record (there is no path that sets one,
-  // the auto-detect banner is gated) could not paint it.
-  const gitHub = isAsk ? null : <SessionGitHubPill session={session} />
-
-  // Phase 3 (harmonise-remote): an SSH Claude session. The ACCOUNT pill is named
+  // Phase 3 (harmonise-remote): an SSH Claude session. The ACCOUNT part is named
   // from its live /status accountEmail (fallback: the setup-sentinel snapshot
   // sshRemoteAccount). When that account maps to a LOCAL profile (sshProfileId,
-  // above), the claude.ai / Claude Code pills apply too — those checks are
-  // local-profile-scoped and run on THIS machine for the account identity — so
-  // the header reads exactly like a local one. With no local match, the pill
-  // stands alone (the remote signed-in state is folded into it) and there is no
-  // local auth to show. This pill replaces the old mauve remote-account pill.
+  // above), the Claude group applies too — those checks are local-profile-scoped
+  // and run on THIS machine for the account identity — so the header reads
+  // exactly like a local one. With no local match, the account part stands
+  // alone (the mockup v8's Unmapped state).
   if (isSshClaude) {
-    const gitHubTail = !isAsk && session.githubIntegration?.repoSlug
-      ? (<><div className="w-px h-4 bg-surface1 shrink-0" />{gitHub}</>)
-      : null
-    // Render the pills whenever we have EITHER a reported/mapped remote email OR
-    // a mapped local profile (sshProfileId — the SAME mapping the Artifacts
-    // button resolves off). Gating the whole header on remoteEmail left a
-    // standard SSH session blank at the top while its Artifacts button worked,
-    // because the live remote /status email had not populated session.accountEmail
-    // yet even though the launch profile was known. A session with neither shows
-    // a loading shimmer (FIX 2026-09-01) where the account/claude.ai/Claude Code
-    // pills will land — resolved the instant identity arrives (this branch stops
-    // being taken), and self-limiting: after SSH_AUTH_PENDING_GIVE_UP_MS it falls
-    // back to exactly the prior output (the GitHub tail, or nothing).
-    // key by session.id so switching between two still-pending SSH sessions
-    // remounts the shimmer with a FRESH give-up clock, instead of the second
-    // inheriting whatever was left of the first one's 20s timer. A session that
-    // already gave up once renders the fallback immediately on remount
-    // (sshAuthGiveUpMemory) — re-activation must not re-arm the shimmer.
     // A tab through the session helper names its account from the field its
-    // start read on its machine (2.1.3-beta.19 section 3, aicc_planning#434):
-    // the branches below, as today's SSH tab. When that start named none,
-    // main says why and this pill says so at once, never loading pills that
-    // wait for nothing (2.1.3-beta.18 release smoke: 20 s of them, then
-    // nothing). Until the start's read lands, the loading pills below.
+    // start read on its machine (2.1.3-beta.19 section 3, aicc_planning#434).
+    // When that start named none, main says why and this part says so at once,
+    // never a loading bar that waits for nothing (2.1.3-beta.18 release smoke).
     if (!remoteEmail && !sshProfileId && throughHelper && session.remoteAccountNotShown && REMOTE_ACCOUNT_NOT_SHOWN_TITLE[session.remoteAccountNotShown]) {
       return (
-        <>
-          <HeaderPill
-            label={REMOTE_ACCOUNT_NOT_SHOWN_LABEL}
-            tone="var(--text-muted)"
-            title={REMOTE_ACCOUNT_NOT_SHOWN_TITLE[session.remoteAccountNotShown]}
-            testId="session-pill-account-not-available"
-          />
-          <WatchdogPill session={session} />
-          {gitHubTail}
-        </>
+        <AiccGroup>
+          <CapPart name={REMOTE_ACCOUNT_NOT_SHOWN_LABEL} s="off" title={REMOTE_ACCOUNT_NOT_SHOWN_TITLE[session.remoteAccountNotShown]} testId="session-pill-account-not-available" />
+          {watchdog}
+        </AiccGroup>
       )
     }
-    if (!remoteEmail && !sshProfileId) return <SshAuthPending key={session.id} sessionId={session.id} gitHubTail={gitHubTail} />
+    // Neither a reported email nor a mapped profile yet: the loading state,
+    // keyed by session.id so switching between two still-pending SSH sessions
+    // remounts it with a FRESH give-up clock.
+    if (!remoteEmail && !sshProfileId) return <SshAuthPending key={session.id} sessionId={session.id} watchdog={watchdog} />
     // Identity to show: the reported/mapped remote email when known, else the
     // mapped profile's own email or name as a first-connect placeholder, so the
     // header paints immediately instead of waiting on the first remote tick.
@@ -666,53 +749,35 @@ function SessionAuthPills({ session }: { session: Session }) {
     const accountTitle = reportedEmail
       ? `Remote Claude account: ${remoteEmail} (the account Claude Code's config names on the remote host)`
       : `Launch account: ${idEmail || remoteName} (the remote host has not reported its signed-in account yet)`
-    // Mapped to a local profile → the full local pill set, driven by that
-    // profile's auth status. The account pill keeps its remote name/tone/title.
-    if (sshProfileId) {
-      return (
-        <AccountAuthPillSet
-          remote
-          accountLabel={remoteName}
-          accountTone={remoteTone}
-          accountTitle={accountTitle}
-          status={status}
-          profileId={sshProfileId}
-          refresh={refresh}
-          gitHubTail={gitHubTail}
-          watchdogPill={<WatchdogPill session={session} />}
-        />
-      )
-    }
-    // No local profile for this account → account pill only.
+    const aicc = (
+      <AiccGroup>
+        <AccountPart name={remoteName} colour={remoteTone} title={accountTitle} sessionId={session.id} switchable={switchable} />
+        {watchdog}
+      </AiccGroup>
+    )
+    // Mapped to a local profile → the Claude group too, driven by that
+    // profile's auth status. The account part keeps its remote name/tone/title.
+    return sshProfileId
+      ? <>{aicc}<ClaudeGroup remote status={status} profileId={sshProfileId} refresh={refresh} /></>
+      : aicc
+  }
+
+  if (codexTab) {
+    const account = providerChip
+      ? <AccountPart name={providerChip.name} colour={resolveIdentityColor(providerChip.colourKey, theme)} title={providerChip.title} sessionId={session.id} switchable={switchable} />
+      : null
     return (
       <>
-        <HeaderPill
-          label={remoteName}
-          tone={remoteTone}
-          title={accountTitle}
-          testId="session-pill-account"
-        />
-        <WatchdogPill session={session} />
-        {gitHubTail}
+        {(account || watchdog) && <AiccGroup>{account}{watchdog}</AiccGroup>}
+        <CodexGroup session={session} />
       </>
     )
   }
 
-  if (!applies || !profileId) {
-    // Non-Claude sessions still show the GitHub pill (with its own leading
-    // separator) so the right cluster stays consistent. P3.10 round 1 (S1): a
-    // Codex session shows its Watchdog pill as a Claude one does (nothing
-    // when no watcher is armed for it).
-    const codexWatchdog = (session.provider ?? 'claude') === 'codex' && !session.shellOnly
-      ? <WatchdogPill session={session} />
-      : null
-    const gitHubPart = !isAsk && session.githubIntegration?.repoSlug
-      ? (<><div className="w-px h-4 bg-surface1 shrink-0" />{gitHub}</>)
-      : null
-    return codexWatchdog || gitHubPart ? <>{codexWatchdog}{gitHubPart}</> : null
-  }
+  // Shell-only and other sessions: no account, no sign-ins (GitHub alone).
+  if (!applies || !profileId) return null
 
-  // Account pill: the Claude account this session ACTUALLY runs as. The LIVE
+  // Account part: the Claude account this session ACTUALLY runs as. The LIVE
   // captured identity (session.accountEmail — spawn-time capture from the
   // session's real config dir, refreshed on a mid-session /login) wins over
   // the profile's STORED label: the label is display metadata and can
@@ -721,10 +786,10 @@ function SessionAuthPills({ session }: { session: Session }) {
   // credentials — the pill claimed the label while the session ran as the
   // real account). Owner requirement 2026-08-30: whatever account the launch
   // choice actually signed in as appears on top. The profile label remains
-  // the fallback until the capture lands, so the pill still paints instantly
+  // the fallback until the capture lands, so the part still paints instantly
   // and daily (label == reality) behaviour is unchanged.
   const email = session.accountEmail || profile?.accountEmail || ''
-  // The profile's friendly name applies only while the pill is showing THAT
+  // The profile's friendly name applies only while the part is showing THAT
   // profile's account — never relabel a diverged live account with it.
   const nameHint = profile?.accountEmail && profile.accountEmail === email ? profile?.name : undefined
   const accountName = email
@@ -737,34 +802,39 @@ function SessionAuthPills({ session }: { session: Session }) {
     chipColourKeyForEmail(email, { profiles, snapshot: accountsSnapshot, overrides: accountColourOverrides }, session.accountColour ?? profile?.colourKey),
     theme,
   )
+  const accountTitle = email ? `Account: ${email}` : 'This session’s Claude account'
+  const account = <AccountPart name={accountName} colour={accountTone} title={accountTitle} sessionId={session.id} switchable={switchable} />
 
-  // Slim Ask header (#465): the account pill alone. Everything below this point
-  // is auth-status wording for pills the Ask session does not render.
-  if (isAsk) {
-    return (
-      <HeaderPill
-        label={accountName}
-        tone={accountTone}
-        title={email ? `Account: ${email}` : 'This session’s Claude account'}
-        testId="session-pill-account"
-      />
-    )
-  }
+  // Slim Ask header (#465): the account part alone.
+  if (isAsk) return <AiccGroup>{account}</AiccGroup>
 
-  // The full account · claude.ai · Claude Code trio, driven by this profile's
-  // auth status — the same set an SSH-mapped session renders above (the account
-  // pill differs only in its label/tone/title).
+  // The full set, driven by this profile's auth status — the same set an
+  // SSH-mapped session renders above (the account part differs only in its
+  // label/tone/title).
   return (
-    <AccountAuthPillSet
-      accountLabel={accountName}
-      accountTone={accountTone}
-      accountTitle={email ? `Account: ${email}` : 'This session’s Claude account'}
-      status={status}
-      profileId={profileId}
-      refresh={refresh}
-      gitHubTail={<><div className="w-px h-4 bg-surface1 shrink-0" />{gitHub}</>}
-      watchdogPill={<WatchdogPill session={session} />}
-    />
+    <>
+      <AiccGroup>{account}{watchdog}</AiccGroup>
+      <ClaudeGroup status={status} profileId={profileId} refresh={refresh} />
+    </>
+  )
+}
+
+/** The header's right side: the SSH group, the account and sign-in groups,
+ *  then GitHub. */
+function HeaderGroups({ session }: { session: Session }) {
+  const isAsk = session.kind === 'ask'
+  return (
+    <span className="head-groups" data-testid="session-header-groups">
+      {session.sessionType === 'ssh' && session.sshConfig && <SshGroup session={session} />}
+      <AccountGroups session={session} />
+      {/* Never a GitHub group on the Ask session (#465) — structural, so even
+          a stray githubIntegration on the record could not paint it. Keyed by
+          the session: one header serves every tab, so a Configure dialog
+          left open closes when the tab changes or closes, and can never save
+          one session's GitHub settings into another's (the review round,
+          MINOR 2; GitHubPanel cleared it on a session change before). */}
+      {!isAsk && <GitHubGroup key={session.id} session={session} />}
+    </span>
   )
 }
 
@@ -782,10 +852,21 @@ export default function SessionHeader({ session }: Props) {
   // it is the app answering, not one of your projects, and its working directory
   // (the staged help workspace) is an implementation detail nobody needs to read.
   const isAsk = session.kind === 'ask'
+  // 2.1.3-beta.33 (lane V1; the approved "Notices and dialogs" mockup v1, its
+  // re-attaching): while the tab is not live (re-attaching, restarting, or its
+  // link off: stores/tabLinkStore.ts) its lamp here is a ring and the line in
+  // its colour is held back, each fading up on attach; nothing is said.
+  const link = useTabLinkStore((s) => s.links[session.id])
+  const reducedMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
   return (
     <div
       data-ux-id={isAsk ? 'ask-band' : undefined}
-      className="flex items-center gap-3 px-4 py-2 border-b shrink-0 relative"
+      data-link={link}
+      // One fixed height, one row (the approved mockup v8's .shead): the path
+      // gives way first, then the name; the groups never wrap and never move
+      // the terminal.
+      className="flex items-center gap-3 px-4 h-[38px] border-b shrink-0 relative overflow-hidden"
+      data-testid="session-header"
       style={{
         background: isAsk
           ? 'linear-gradient(180deg, color-mix(in srgb, var(--brand) 16%, var(--surface-panel)), var(--surface-panel))'
@@ -799,13 +880,23 @@ export default function SessionHeader({ session }: Props) {
           colour reads strong on the left and dissolves toward the right. */}
       <div
         className="absolute top-0 left-0 right-0 h-[2px] pointer-events-none"
-        style={{ background: `linear-gradient(to right, ${identity} 0%, ${identity}80 15%, transparent 55%)` }}
+        style={{ background: `linear-gradient(to right, ${identity} 0%, ${identity}80 15%, transparent 55%)`, ...headerLineStyle(link, reducedMotion) }}
         aria-hidden
+        data-testid="session-header-line"
       />
       {isAsk ? <AskHeaderLead session={session} /> : (
         <>
-          {/* Color dot: at-a-glance session identifier */}
-          <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: identity }} />
+          {/* Color dot: at-a-glance session identifier. Its lamp: a ring
+              while the tab is not live, solid again on attach. */}
+          <div
+            className="w-2.5 h-2.5 rounded-full shrink-0"
+            style={headerLampStyle(link, identity, reducedMotion)}
+            role={link ? 'img' : undefined}
+            aria-label={link ? linkSay(link) : undefined}
+            title={link ? linkSay(link) : undefined}
+            data-testid="session-header-lamp"
+            data-link={link}
+          />
 
           {/* The provider's own mark before the name of a Codex session (canvas
               F7), the same mark Accounts and the session type badges draw. */}
@@ -822,29 +913,10 @@ export default function SessionHeader({ session }: Props) {
         </>
       )}
 
-      {session.sessionType === 'ssh' && session.sshConfig && (
-        <span className="flex items-center gap-1.5 shrink-0">
-          {/* One connection pill: kind ("SSH" / "SSH-Persistent") + the remote
-              address, styled like the account / GitHub HeaderPills (#291's
-              title-bar-style pill system). Replaces the old mauve "SSH: user@host"
-              text and the two separate persistence pills. */}
-          {/* Phase 6: the container runtime is now the connection pill's KIND,
-              not a second pill beside it — teal glyph, no word, the container
-              name on hover, and the user@host address kept. The old separate
-              `ssh-docker-pill` HeaderPill lived here; its testid rides the
-              connection pill's wrapper so nothing that queries it breaks. */}
-          <SshConnectionPill session={session} />
-          {/* Phase 3 (harmonise-remote): the old mauve remote-account pill
-              lived here (item 10, testId ssh-remote-account-pill). Retired —
-              SessionAuthPills now renders the ACCOUNT pill for SSH sessions
-              from live accountEmail || sshRemoteAccount, same chrome as local. */}
-        </span>
-      )}
-
-      {/* Right cluster: account · claude.ai · Claude Code | GitHub — styled to
-          match the title-bar service pills (GitHub slug shows on hover). */}
-      <SessionAuthPills session={session} />
-      {!isAsk && session.provider === 'codex' && !session.shellOnly && <CodexRestartMenu session={session} />}
+      {/* The right side: the session's joined groups (lane V3; the approved
+          mockup v8): SSH, the app's (account, Watchdog), Claude's or Codex's
+          sign-ins, then GitHub. */}
+      <HeaderGroups session={session} />
       {/* The encrypted notes left this header for the command bar's Core band
           (ADR-018 D10): one lock with a count, the notes in its popover. */}
     </div>

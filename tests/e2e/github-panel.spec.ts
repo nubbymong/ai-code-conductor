@@ -2,14 +2,15 @@
  * E2E for the GitHub sidebar panel states.
  *
  * Covers renderer shell behavior that doesn't require network or OAuth:
- *   - Integration-disabled state renders a floating logo FAB (Configure)
+ *   - Integration-disabled state: the tab header's GitHub part offers Configure
+ *     (it was a floating logo FAB over the terminal until 2.1.3-beta.33)
  *   - Ctrl+/ (⌘+/ on Mac) toggles panelVisible
  *   - Empty-state copy for AccountsSection surfaces when no profiles
  *
  * Runs against an isolated temp data dir (helpers/electron-app), so the
  * "first launch" empty state is genuine — no real GitHub auth bleeds in.
  *
- * The GitHub panel mounts only beside an ACTIVE session (App.tsx), so the FAB
+ * The GitHub panel mounts only beside an ACTIVE session (App.tsx), so the first
  * test creates a real local Terminal-only session through the New-config
  * dialog — the same proven recipe terminal-links.spec.ts uses. The old
  * version tried to skip when "no sessions exist" by counting [role="tab"]
@@ -42,7 +43,7 @@ test.afterAll(async () => {
 })
 
 test.describe('GitHub Panel states', () => {
-  test('floating logo FAB renders when integration is disabled', async () => {
+  test('the header\'s GitHub part offers Configure when integration is disabled, and no FAB floats over the terminal', async () => {
     // Creating the config launches a real (local shell) session — headroom.
     test.setTimeout(120000)
 
@@ -67,11 +68,14 @@ test.describe('GitHub Panel states', () => {
     await expect(page.locator('[data-terminal-active]').first()).toBeVisible({ timeout: 30000 })
 
     // When integration is disabled (the default for a fresh session), the
-    // panel renders a floating logo FAB (no rail) with the stable testid and
-    // aria-label "Configure GitHub for this session".
-    const fab = page.locator('button[data-testid="gh-fab"]')
-    await expect(fab).toBeVisible({ timeout: 10000 })
-    await expect(fab).toHaveAttribute('aria-label', 'Configure GitHub for this session')
+    // tab header's GitHub group offers Configure, with the stable aria-label
+    // "Configure GitHub for this session" (2.1.3-beta.33, lane V3; the
+    // approved mockup v8: it was a floating button over the terminal's
+    // corner, which is gone).
+    const part = page.locator('[data-testid="session-group-github"] [data-testid="session-pill-github"]')
+    await expect(part).toBeVisible({ timeout: 10000 })
+    await expect(part).toHaveAttribute('aria-label', 'Configure GitHub for this session')
+    await expect(page.locator('[data-testid="gh-fab"]')).toHaveCount(0)
   })
 
   test('Ctrl+/ toggles panel visibility in store', async () => {
@@ -79,19 +83,20 @@ test.describe('GitHub Panel states', () => {
     // Zustand store — the store isn't exposed on window in production
     // builds and this test runs against the packaged renderer. The check
     // here is "the keypress doesn't crash the app", not a strict
-    // before/after visibility assertion (the FAB also renders for the
-    // integration-disabled case, so visibility may not flip).
-    // Either the full panel aside or the collapsed/not-configured FAB is
-    // present; probe both so the assertion is state-agnostic.
+    // before/after visibility assertion (the header's GitHub part stands
+    // for the integration-disabled case, so visibility may not flip).
+    // Either the full panel aside or the header's GitHub part is present;
+    // probe both so the assertion is state-agnostic.
     const probe = () =>
       page.evaluate(() =>
-        document.querySelector('aside[aria-label="GitHub panel"], button[data-testid="gh-fab"]') !== null,
+        document.querySelector('aside[aria-label="GitHub panel"], [data-testid="session-pill-github"]') !== null,
       )
     // With the session from the previous test active, the surface exists.
     expect(await probe()).toBe(true)
     // Dispatch Ctrl+/ — the panel's own useEffect handles the shortcut. We
-    // don't assert the exact visibility transition because the FAB shows even
-    // in the integration-disabled case; we assert the surface survives it.
+    // don't assert the exact visibility transition because the header's part
+    // shows even in the integration-disabled case; we assert the surface
+    // survives it.
     await page.keyboard.press('Control+/')
     await page.waitForTimeout(150)
     expect(await probe()).toBe(true)

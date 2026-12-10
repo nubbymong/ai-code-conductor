@@ -350,6 +350,11 @@ export const TOAST_MS = 4000
 /** How long its exit fade runs before it leaves (MOTION's 220 ms, and a little). */
 export const TOAST_FADE_MS = 240
 
+/** The page's toast, as the approved mockup v3 draws it (`.toast`; lane V2,
+ *  review finding 19): one 28 px line, 12 px words at 500, a blurred
+ *  overlay with the card line for its edge. */
+export const TOAST_CLASS = 'flex items-center gap-2 min-w-0 h-7 pl-2.5 pr-3 rounded-[8px] border text-[12px] leading-4 font-medium whitespace-nowrap overflow-hidden backdrop-blur-[8px]'
+
 export function PageToast({ toast, onGone, testId = 'machines-toast' }: { toast: Toast | null; onGone: () => void; testId?: string }) {
   const [shown, setShown] = useState(false)
   useEffect(() => {
@@ -367,10 +372,11 @@ export function PageToast({ toast, onGone, testId = 'machines-toast' }: { toast:
       {toast && (
         <p
           key={toast.id}
-          className="flex items-center gap-2 min-w-0 px-3 py-2 rounded-[9px] border text-[12px] leading-5 shadow-xl"
+          className={TOAST_CLASS}
           style={{
-            background: 'var(--surface-overlay)',
-            borderColor: 'var(--border-strong)',
+            background: 'color-mix(in srgb, var(--surface-overlay) 88%, transparent)',
+            borderColor: 'var(--card-line)',
+            boxShadow: 'var(--highlight-inset), 0 10px 22px -10px rgba(0,0,0,.7)',
             color: toast.ok ? 'var(--text-primary)' : 'var(--status-danger)',
             opacity: shown ? 1 : 0,
             transform: shown ? 'translateY(0)' : 'translateY(6px)',

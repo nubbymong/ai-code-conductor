@@ -176,11 +176,6 @@
 
   --shadow-panel: 7px 0 18px -6px rgba(0,0,0,.55);
   --shadow-raised: -10px 0 24px rgba(0,0,0,.5);
-  /* Soft, centred drop shadow for small floating chips (e.g. the GitHub FAB).
-     The big directional --shadow-raised is for the tall side panel; on a ~30px
-     button it smears a dark halo over the terminal that reads as "cut-out"
-     content rather than a hovering element. */
-  --shadow-fab: 0 3px 10px rgba(0,0,0,.4);
   --highlight-inset: inset 0 1px 0 rgba(255,255,255,.04);
 
   /* Onboarding harness — the AI Code Conductor brand blue (NOT the app teal);
@@ -534,6 +529,8 @@ input[type="range"] {
 @property --stir { syntax: '<number>'; inherits: true; initial-value: 0; }
 @property --cut { syntax: '<length>'; inherits: true; initial-value: -12px; }
 @property --quiet { syntax: '<number>'; inherits: true; initial-value: 0; }
+/* A tab's lamp as a ring while its session is not there yet (lane V1): 1 a ring, 0 solid. */
+@property --ring { syntax: '<number>'; inherits: true; initial-value: 0; }
 :root {
   /* A change of state: colour, width, a cross-fade. A light coming on. */
   --m: 220ms;
@@ -546,6 +543,21 @@ input[type="range"] {
 @media (prefers-reduced-motion: reduce) {
   :root { --m: 0ms; --m-light: 0ms; --m-rest: 0ms; }
 }
+/* A card of the Accounts and Machines pages under the pointer (2.1.3-beta.33
+   lane V2; the approved mockups' .mcard:hover and .acard:hover): off, its
+   surface lifts toward the raised one (36%), its outline firms to the card
+   line, and its colour's line down the left edge goes from 30% to 60%; all
+   eased on the card's 220 ms curve. MachineRows.tsx machineCardStyle reads
+   each variable (its resting value is its fallback); a lit card draws its
+   own light and reads none of them. */
+@property --mc-edge { syntax: '<percentage>'; inherits: false; initial-value: 30%; }
+@property --mc-lift { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
+.card-lift {
+  --mc-surface: color-mix(in srgb, var(--surface-raised) var(--mc-lift), var(--surface-panel));
+  --mc-line: var(--border-subtle);
+  transition: --mc-lift var(--m) var(--m-ease), --mc-edge var(--m) var(--m-ease), border-color var(--m) var(--m-ease), box-shadow var(--m) var(--m-ease);
+}
+.card-lift:hover { --mc-lift: 36%; --mc-edge: 60%; --mc-line: var(--card-line); }
 /* Made from the tokens, again wherever a theme is set, so each takes that
    theme's own values. */
 :root, [data-theme] {
@@ -606,7 +618,7 @@ input[type="range"] {
   cursor: pointer;
   outline: 2px solid transparent;
   outline-offset: 2px;
-  transition: background-color var(--m-light) var(--m-ease), border-color var(--m-light) var(--m-ease), box-shadow var(--m-light) var(--m-ease), outline-color var(--m) var(--m-ease), --lamp var(--m-light) var(--m-ease), --stir var(--m) var(--m-ease), --quiet var(--m-light) var(--m-ease);
+  transition: background-color var(--m-light) var(--m-ease), border-color var(--m-light) var(--m-ease), box-shadow var(--m-light) var(--m-ease), outline-color var(--m) var(--m-ease), --lamp var(--m-light) var(--m-ease), --stir var(--m) var(--m-ease), --quiet var(--m-light) var(--m-ease), opacity var(--m) var(--m-ease);
 }
 /* The light: the line, and the card's own colour spreading in from it. Its
    bright core is on the line and has fallen away before the text starts. */
@@ -726,6 +738,13 @@ input[type="range"] {
 .st-ico-play { width: 8px; height: 10px; }
 /* Needs you: the one solid mark. It beats three times (.tab-toast-beat). */
 .st-pill[data-state="waiting"] .st-mark { color: var(--need-ink); background-color: var(--need-fill); }
+/* 2.1.3-beta.33 (lane V1; the "Notices and dialogs" mockup v1): while its
+   session is not there yet the state is the grey dots (data-state
+   "attaching", the idle grey); a link that is off is the disconnected mark.
+   The state back from the dots fades in, no pulse. */
+.st-v-in { animation: st-v-in var(--m) var(--m-ease); }
+@keyframes st-v-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .st-v-in { animation: none; } }
 
 /* ---------- the harness pill, on every page (sidebar/Badges.tsx HarnessPill) ---------- */
 /* One flat dark capsule, the harness's logo itself in its colour (the
@@ -829,7 +848,7 @@ input[type="range"] {
   position: relative; isolation: isolate; flex: 0 1 auto; display: flex; min-width: 112px; max-width: 208px; height: 31px;
   border: 1px solid var(--tab-line); border-bottom: 0; border-radius: 8px 8px 0 0; background-color: var(--tab-surface);
   box-shadow: inset 0 1px 0 rgba(255,255,255,.05), inset 0 -1px 0 var(--border-subtle), inset 0 -9px 9px -9px rgb(var(--shade) / calc(.55 * var(--shade-k))), 0 -3px 12px -7px rgb(var(--sc) / 0);
-  transition: background-color var(--m-light) var(--m-ease), border-color var(--m-light) var(--m-ease), box-shadow var(--m-light) var(--m-ease), --lamp var(--m-light) var(--m-ease), --cut var(--m) var(--m-ease);
+  transition: background-color var(--m-light) var(--m-ease), border-color var(--m-light) var(--m-ease), box-shadow var(--m-light) var(--m-ease), --lamp var(--m-light) var(--m-ease), --ring var(--m-light) var(--m-ease), --cut var(--m) var(--m-ease);
 }
 .tab:is([data-page], [data-ask]) { --sc: var(--accent-rgb); }
 /* Its light: from its dot, across the tab. */
@@ -850,7 +869,20 @@ input[type="range"] {
 .tab:is([data-state="waiting"], [data-state="error"], [data-state="gaveup"], [data-state="retry"], [data-state="disconnected"]) { --name: var(--text-primary); }
 .tab:is([data-state="sleeping"], [data-state="ended"]):not([data-open="true"]):not(:hover) { --name: var(--text-secondary); --l-off: .45; }
 .tab-main { position: relative; z-index: 1; display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; height: 100%; padding: 0 26px 0 12px; border-radius: inherit; text-align: left; font-size: 12px; }
-.tab-dot { position: relative; z-index: 1; flex: none; display: block; width: 7px; height: 7px; border-radius: 50%; opacity: var(--l); box-shadow: 0 0 0 3px rgb(var(--sc) / calc(var(--lamp) * .16)), 0 0 9px 1px rgb(var(--sc) / calc(var(--lamp) * .6)); }
+/* Its lamp, in its own colour: dim while the tab is off, bright with a soft
+   halo while it is open. */
+.tab-dot { position: relative; z-index: 1; flex: none; display: block; width: 7px; height: 7px; border-radius: 50%; background-color: rgb(var(--sc) / calc(1 - var(--ring))); opacity: calc(var(--l) + (1 - var(--l)) * var(--ring)); box-shadow: inset 0 0 0 1.5px rgb(var(--sc) / calc(var(--ring) * .64)), 0 0 0 3px rgb(var(--sc) / calc(var(--lamp) * (1 - var(--ring)) * .16)), 0 0 9px 1px rgb(var(--sc) / calc(var(--lamp) * (1 - var(--ring)) * .6)); }
+/* 2.1.3-beta.33 (lane V1; the approved "Notices and dialogs" mockup v1, its
+   re-attaching): until its session is there (re-attaching, restarting, or
+   its link off: stores/tabLinkStore.ts), nothing is said: its lamp is a ring
+   (--ring) and, open, its light is low. Attached, the ring fills and the
+   light comes up, eased, no pulse (reduced motion: at once, --m-light). */
+.tab[data-link] { --ring: 1; }
+.tab[data-open="true"][data-link] {
+  --lamp: .4;
+  border-color: color-mix(in srgb, rgb(var(--sc)) 16%, var(--border-strong));
+  box-shadow: inset 0 1px 0 rgb(var(--sc) / .24), inset 0 -1px 0 transparent, inset 0 -9px 9px -9px transparent, 0 -3px 12px -7px rgb(var(--sc) / 0);
+}
 .tab-ask { position: relative; z-index: 1; flex: none; display: block; width: 13px; height: 13px; margin: 0 -3px; opacity: calc(.62 + var(--lamp) * .38); }
 .tab-ico { position: relative; z-index: 1; flex: none; display: flex; align-items: center; color: var(--text-muted); transition: color var(--m) var(--m-ease); }
 .tab[data-open="true"] .tab-ico { color: var(--accent); }
@@ -913,24 +945,108 @@ input[type="range"] {
    harness colour, then a part for each status it reads, a dot and a word. A
    part that is not well is tinted in its tone and says how, in that tone.
    The services and Sentinel caps open their panels. A cap has a base of its
-   own, the panel, so the bar's tint while a status page is not well cannot
-   move its contrast. */
-.cap { flex: none; display: inline-flex; align-items: stretch; gap: 1px; height: 18px; padding: 0; border: 0; border-radius: 999px; overflow: hidden; background-color: var(--surface-panel); font-size: 10px; line-height: 1; font-weight: 600; letter-spacing: .01em; white-space: nowrap; color: var(--text-secondary); }
-button.cap { cursor: pointer; }
-.cap-part { --tone: var(--status-success); display: inline-flex; align-items: center; gap: 5px; padding: 0 8px 0 7px; background-color: color-mix(in srgb, var(--text-primary) 8%, transparent); font-variant-numeric: tabular-nums; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease), box-shadow var(--m) var(--m-ease); }
+   own, the panel, so whatever is under it cannot move its contrast.
+   As the approved mockup v8 caps them (.jg, .jg-part), a group is at most
+   560 px and a part 280 px, so a long machine or account name ends in an
+   ellipsis instead of pushing the groups after it out of the header. */
+.cap { flex: none; display: inline-flex; align-items: stretch; gap: 1px; height: 18px; max-width: 560px; padding: 0; border: 0; border-radius: 999px; overflow: hidden; background-color: var(--surface-panel); font-size: 10px; line-height: 1; font-weight: 600; letter-spacing: .01em; white-space: nowrap; color: var(--text-secondary); }
+.cap-part { --tone: var(--status-success); display: inline-flex; align-items: center; gap: 5px; max-width: 280px; padding: 0 8px 0 7px; background-color: color-mix(in srgb, var(--text-primary) 8%, transparent); font-variant-numeric: tabular-nums;
+  transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease), box-shadow var(--m) var(--m-ease), max-width var(--m) var(--m-ease), padding var(--m) var(--m-ease), margin var(--m) var(--m-ease), opacity var(--m) var(--m-ease); }
+/* A part that is there only while it has something to say (the API, as v8's
+   .jg-part[data-gone]): it eases shut, and open again, in its place. */
+.cap-part[data-gone] { max-width: 0; margin-left: -1px; padding: 0; overflow: hidden; opacity: 0; pointer-events: none; }
 .cap-dot { flex: none; display: block; width: 6px; height: 6px; border-radius: 50%; }
 .cap-logo { display: inline-flex; align-items: center; justify-content: center; padding: 0 5px 0 6px; color: var(--h); background-color: color-mix(in oklab, var(--h) 20%, transparent); }
 .cap-logo svg { display: block; width: 10px; height: 10px; }
-.cap-word { color: color-mix(in oklab, var(--tone) var(--k-tone-ink), var(--text-primary)); }
+/* A state's one word (ui/Cap.tsx CapWord, v8's .jg-word): always there, shut
+   until the part has a word, then it eases open beside the name, and shut
+   again with its last word when the part is fine. Shut, its margin takes
+   back the gap before it, so the part is as wide as it was. */
+.cap-word { max-width: 0; margin-left: -5px; overflow: hidden; line-height: 14px; opacity: 0; color: color-mix(in oklab, var(--tone) var(--k-tone-ink), var(--text-primary));
+  transition: max-width var(--m) var(--m-ease), margin var(--m) var(--m-ease), opacity var(--m) var(--m-ease), color var(--m) var(--m-ease); }
+.cap-word[data-on] { max-width: 72px; margin-left: 0; opacity: 1; }
 .cap-part[data-tone] { color: var(--text-primary); background-color: color-mix(in srgb, var(--tone) 16%, transparent); }
 .cap-part[data-tone="info"] { --tone: var(--status-info); }
 .cap-part[data-tone="warn"] { --tone: var(--status-warning); }
 .cap-part[data-tone="partial"] { --tone: var(--color-peach); }
 .cap-part[data-tone="down"] { --tone: var(--status-danger); }
-button.cap:hover .cap-part:not([data-tone]) { color: var(--text-primary); background-color: color-mix(in srgb, var(--text-primary) 14%, transparent); }
-button.cap:hover .cap-part[data-tone] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 55%, transparent); }
-button.cap[aria-expanded="true"] .cap-part { color: var(--text-primary); background-color: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--border-strong); }
-button.cap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* 2.1.3-beta.33 (lane V3; the approved "Sidebar and title bar" mockup v8, its
+   joined group, canvas 5b62f2d2c19a90a247b94b0e): one capsule for every status
+   in the title bar and the tab header, led by a logo. A part that opens
+   something is a button of its own (Services, Sentinel, the account, GitHub);
+   its state is its dot (data-s), the state that is not fine one word in its
+   tone, and a part that needs the user one action (.cap-act). */
+.cap-logo[data-brand="aicc"] { --h: var(--brand); }
+.cap-logo[data-brand="aicc"] svg { width: 11px; height: 11px; }
+.cap-logo[data-brand="github"] { color: color-mix(in srgb, var(--text-primary) 86%, transparent); background-color: color-mix(in srgb, var(--text-primary) 15%, transparent); }
+.cap-logo[data-conn="ssh"] { --h: var(--color-blue); }
+.cap-logo[data-conn="pssh"] { --h: var(--color-green); }
+.cap-logo[data-conn="box"] { --h: var(--color-teal); }
+.cap-logo[data-conn] { gap: 3px; font-size: 8.5px; font-weight: 700; letter-spacing: .06em; }
+.cap-logo[data-conn]:not([data-conn="box"]) svg { width: 9px; height: 9px; }
+button.cap-part { margin: 0; border: 0; color: inherit; font: inherit; letter-spacing: inherit; line-height: 1; cursor: pointer; }
+button.cap-part:hover:not([data-tone]) { color: var(--text-primary); background-color: color-mix(in srgb, var(--text-primary) 14%, transparent); }
+button.cap-part[data-tone]:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 55%, transparent); }
+button.cap-part:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(--text-primary); background-color: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--border-strong); }
+:is(button.cap-part, .cap-act, .cap-mini):focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: -2px; }
+.cap-dot { transition: background-color var(--m) var(--m-ease), box-shadow var(--m) var(--m-ease); }
+.cap-part[data-s="ok"] .cap-dot { background-color: var(--status-success); }
+.cap-part[data-s="warn"] .cap-dot { background-color: var(--status-warning); }
+.cap-part[data-s="down"] .cap-dot { background-color: var(--status-danger); }
+.cap-part[data-s="off"] .cap-dot { background-color: transparent; box-shadow: inset 0 0 0 1.5px var(--color-overlay0); }
+.cap-part[data-s="off"] > span:not(.cap-dot, .cap-word) { opacity: .62; }
+/* Not known yet: the grey dot breathes while the part is read (v8's
+   jg-wait), a few times and then still, as the app's other progress signals
+   do (lib/windowMotion.ts PROGRESS_SIGNALS); none under reduced motion. */
+.cap-part[data-s="wait"] .cap-dot { background-color: var(--color-overlay0); animation: cap-wait 1.6s ease-in-out 4; }
+@keyframes cap-wait { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+/* A helper that needs the user (the title bar's Services, as Services v3 and
+   v8 draw it): the amber dot alone, untinted, and it beats, as every
+   needs-you signal does: three beats, then still; it beats again when the
+   window has focus back (lib/windowMotion.ts ASKING_SIGNALS); none under
+   reduced motion. */
+.cap-part[data-needs] .cap-dot { animation: cap-needs-beat 2s ease-in-out 3; }
+@keyframes cap-needs-beat { 0%, 100% { opacity: 1; } 50% { opacity: .62; } }
+.cap-part .cap-dot.cap-acct { background-color: var(--acct); box-shadow: none; }
+/* The name's line box is taller than its 10px text, so the clip that keeps
+   the ellipsis does not cut a descender (the p of an address, an
+   underscore); the pill keeps its 18px (2.1.3-beta.33's VM review, 4). The
+   state word, clipped the same way, has the same line box (.cap-word above:
+   "partial", "degraded"). */
+.cap-name { min-width: 0; line-height: 14px; overflow: hidden; text-overflow: ellipsis; }
+/* A word that is only quiet (not connected, signed out, detected). */
+.cap-part[data-say]:not([data-tone]) > .cap-word { color: var(--text-muted); }
+.cap-act { flex: none; align-self: center; height: 14px; margin: 0 -4px 0 2px; padding: 0 6px; border: 0; border-radius: 999px; font: inherit; font-size: 9.5px; line-height: 14px; font-weight: 600; color: var(--brand); background: color-mix(in srgb, var(--brand) 20%, transparent); cursor: pointer; overflow: hidden; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease);
+  animation: cap-act-in var(--m) var(--m-ease); }
+/* The action eases in beside the word as its part comes to need the user
+   (one run; --m is 0ms under reduced motion, so it is there at once). */
+@keyframes cap-act-in { from { max-width: 0; padding: 0; margin-left: -5px; opacity: 0; } to { max-width: 80px; opacity: 1; } }
+.cap-act:hover { color: var(--text-on-brand); background: var(--brand); }
+.cap-mini { flex: none; display: grid; place-items: center; width: 14px; height: 14px; margin: 0 -4px 0 0; padding: 0; border: 0; border-radius: 50%; color: var(--text-secondary); background: transparent; cursor: pointer; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease), opacity var(--m) var(--m-ease); }
+.cap-mini svg { display: block; width: 9px; height: 9px; }
+.cap-mini:is(:hover, [aria-expanded="true"]) { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 13%, transparent); }
+.cap-mini:disabled { opacity: .4; cursor: default; }
+.cap-skel { display: block; width: 58px; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--text-primary) 15%, transparent); }
+@media (prefers-reduced-motion: reduce) {
+  .cap-part[data-s="wait"] .cap-dot { animation: none; }
+  .cap-part[data-needs] .cap-dot { animation: none; }
+}
+/* The tab header's groups (SessionHeader.tsx): one row that never wraps and
+   never moves the terminal; the path gives way first, then the name. */
+.head-groups { flex: none; display: flex; align-items: center; gap: 8px; }
+
+/* The session status line while its tab is not live (2.1.3-beta.33, lane V3
+   from lane V1; the approved "Notices and dialogs" mockup v1: .view[data-link]
+   .s-tele, .s-acct, .s-ctrl): re-attaching, restarting or its link off, the
+   account, the telemetry and the controls are held back to .4 and the controls
+   take no press (SessionStatusStrip.tsx also refuses the press); Restart is
+   raised again while it restarts. Eased in and out, and instant under reduced
+   motion (--m-light is 0ms there). The controls keep their own colour fades. */
+[data-strip] > :is([data-strip-acct], [data-strip-tele]) { transition: opacity var(--m-light) var(--m-ease); }
+[data-strip][data-link] > :is([data-strip-acct], [data-strip-tele]) { opacity: .4; }
+[data-strip-ctrl] > * { transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease, opacity var(--m-light) var(--m-ease); }
+[data-strip][data-link] [data-strip-ctrl] > * { opacity: .4; pointer-events: none; }
+[data-strip][data-link="restarting"] [data-strip-ctrl] > [data-strip-restart] { opacity: 1; }
 @media (prefers-contrast: more), (forced-colors: active) {
   .cap-part { box-shadow: inset 0 0 0 1px var(--border-strong); }
 }
@@ -942,7 +1058,7 @@ button.cap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px
    2px padding on --surface-sunken). Saved has its own row under it: the
    search, + New and Select, the same height and radius as the track. Its own
    name: the onboarding shell has a .top of its own (review NIT 10). */
-.side-top { flex: none; padding: 8px 8px 7px; }
+.side-top { container: topbar / inline-size; position: relative; z-index: 5; flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 8px 8px 7px; }
 .pdiv { flex: none; margin: 0 8px; border-top: 1px solid var(--border-subtle); }
 .t-ico { flex: none; display: block; width: 14px; height: 14px; }
 .t-switch { display: flex; gap: 2px; min-width: 0; height: var(--ctl-h); padding: 2px; border: 1px solid var(--ctl-line); border-radius: var(--ctl-r); background-color: var(--surface-sunken); font-size: 12px; line-height: 16px; font-weight: 600; }
@@ -970,20 +1086,151 @@ button.cap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px
   .t-seg .t-ico { display: none; }
   .t-l { gap: 4px; }
 }
-.t-bar { flex: none; display: flex; gap: 6px; min-width: 0; padding: 8px 8px 6px; }
-.t-search { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-color: var(--ctl-line); background: var(--surface-sunken); color: var(--text-muted); cursor: text; transition: border-color var(--m) var(--m-ease), color var(--m) var(--m-ease); }
+.t-bar { flex: none; display: flex; gap: 0; min-width: 0; }
+.t-bar > * + * { margin-left: 6px; }
+/* 2.1.3-beta.33 lane SB (mockup v8, the control row): the same row in both
+   views. With no search New and Select stand under the two halves of the
+   switch. The search comes only while the list holds more than the panel
+   can show, or while something is typed in it (sidebar/listSearch.ts): it
+   eases in from the left, and the row's height never changes. */
+.t-search { flex: 0 1 0px; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0; margin-right: -6px; border-left-width: 0; border-right-width: 0; border-color: transparent; background: var(--surface-sunken); color: var(--text-muted); cursor: text; opacity: 0; visibility: hidden; overflow: hidden;
+  transition: flex-grow var(--m-light) var(--m-ease), padding var(--m-light) var(--m-ease), margin var(--m-light) var(--m-ease), border-width var(--m-light) var(--m-ease), opacity var(--m) var(--m-ease), border-color var(--m) var(--m-ease), color var(--m) var(--m-ease), visibility 0s linear var(--m-light); }
+.side[data-search] .t-search { flex-grow: 1.7; padding: 0 8px; margin-right: 0; border-left-width: 1px; border-right-width: 1px; border-color: var(--ctl-line); opacity: 1; visibility: visible;
+  transition: flex-grow var(--m-light) var(--m-ease), padding var(--m-light) var(--m-ease), margin var(--m-light) var(--m-ease), border-width var(--m-light) var(--m-ease), opacity var(--m) var(--m-ease), border-color var(--m) var(--m-ease), color var(--m) var(--m-ease), visibility 0s linear 0s; }
 .t-search .t-ico { width: 13px; height: 13px; }
 .t-search input { flex: 1; min-width: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; outline: 0; background: none; font: inherit; font-weight: 500; color: var(--text-primary); }
 .t-search input::placeholder { color: var(--text-muted); opacity: 1; }
-.t-search:focus-within { border-color: color-mix(in srgb, var(--accent) 60%, var(--ctl-line)); color: var(--text-secondary); }
+.side[data-search] .t-search:focus-within { border-color: color-mix(in srgb, var(--accent) 60%, var(--ctl-line)); color: var(--text-secondary); }
 .t-btn { flex: none; min-width: var(--ctl-h); display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 8px; border-color: var(--ctl-line); background: var(--card-surface); color: var(--text-secondary); white-space: nowrap; box-shadow: inset 0 1px 0 rgba(255,255,255,.025); transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease), border-color var(--m) var(--m-ease); }
 .t-btn .t-ico { width: 13px; height: 13px; }
 .t-btn:hover, .t-btn[aria-expanded="true"] { background: var(--card-surface-hover); color: var(--text-primary); }
 .t-btn--new { padding: 0 10px 0 8px; color: var(--text-primary); }
-.t-btn--select[aria-pressed="true"] { color: var(--text-primary); background: var(--card-surface-hover); border-color: color-mix(in srgb, var(--accent) 55%, var(--ctl-line)); }
+.t-new-wrap { position: relative; flex: 1 1 0; min-width: 0; display: flex; }
+.t-bar .t-btn { flex: 1 1 0; min-width: 0; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease), border-color var(--m) var(--m-ease), padding var(--m) var(--m-ease); }
+.t-bar :is(.t-new-w, .t-sel-w) { max-width: 72px; overflow: hidden; transition: max-width var(--m) var(--m-ease), margin var(--m) var(--m-ease), opacity var(--m) var(--m-ease); }
+.t-btn--select { padding: 0 10px 0 8px; color: var(--text-primary); }
+.t-btn--select .t-ico { transition: color var(--m) var(--m-ease); }
+.t-btn--select[aria-pressed="true"] { color: var(--text-primary); background: var(--surface-raised); border-color: color-mix(in srgb, var(--accent) 55%, var(--ctl-line)); }
+.t-btn--select[aria-pressed="true"] .t-ico { color: var(--accent); }
+.t-sel-w { display: inline-grid; min-width: 0; }
+.t-sel-w > span { grid-area: 1 / 1; overflow: hidden; text-overflow: ellipsis; transition: opacity var(--m) var(--m-ease); }
+.t-sel-b { opacity: 0; font-variant-numeric: tabular-nums; }
+/* With rows ticked, Select is the one Start for them: brand, and how many. */
+.t-btn--select[data-n] { background: var(--brand); border-color: var(--brand); color: var(--text-on-brand); }
+.t-btn--select[data-n]:hover { background: color-mix(in srgb, var(--brand) 86%, white); border-color: color-mix(in srgb, var(--brand) 86%, white); color: var(--text-on-brand); }
+.t-btn--select[data-n] .t-ico { color: inherit; }
+.t-btn--select[data-n] .t-sel-a { opacity: 0; }
+.t-btn--select[data-n] .t-sel-b { opacity: 1; }
+/* With the search there and the panel narrow, the search has the room: New
+   and Select are their icons, and Select says Start and how many once rows
+   are ticked. */
+@container topbar (width < 300px) {
+  .side[data-search] .t-bar :is(.t-btn, .t-new-wrap) { flex: 0 0 auto; min-width: var(--ctl-h); }
+  .side[data-search] .t-bar .t-btn { padding: 0 6px; }
+  .side[data-search] .t-bar .t-btn--select[data-n] { padding: 0 9px 0 7px; }
+  .side[data-search] .t-bar :is(.t-new-w, .t-btn--select:not([data-n]) .t-sel-w) { max-width: 0; margin-left: -5px; opacity: 0; }
+}
+/* At the panel's narrowest the buttons' padding closes up; New and Select
+   keep their icon and their word at every width the panel has (v8: the
+   word goes only for the search, above). */
+@container topbar (width < 196px) {
+  .t-bar .t-btn--new { padding: 0 6px; }
+}
+/* The names that match, under the field: the colour, the name with the typed
+   part in bold, the machine (v8 .t-sug). */
+.t-sug { position: absolute; margin: 0; left: 8px; right: 8px; top: calc(100% - 3px); z-index: 30; display: flex; flex-direction: column; gap: 1px; padding: 4px; border-radius: 9px; border: 1px solid var(--border-strong); background: var(--surface-overlay); box-shadow: 0 16px 28px -10px rgba(0,0,0,.6), 0 4px 10px -4px rgba(0,0,0,.4), var(--highlight-inset); opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(-4px); transition: opacity var(--m) var(--m-ease), transform var(--m) var(--m-ease), visibility 0s linear var(--m); }
+.t-sug[data-open] { opacity: 1; visibility: visible; pointer-events: auto; transform: none; transition: opacity var(--m) var(--m-ease), transform var(--m) var(--m-ease), visibility 0s linear 0s; }
+.t-sug-i { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; margin: 0; padding: 0 9px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: 12px; line-height: 16px; font-weight: 500; text-align: left; color: var(--text-secondary); white-space: nowrap; cursor: pointer; transition: background-color var(--m) var(--m-ease), color var(--m) var(--m-ease); }
+.t-sug-i:is(:hover, [data-on]) { background: color-mix(in srgb, var(--text-primary) 9%, transparent); color: var(--text-primary); }
+.t-sug-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--own, var(--text-muted)); }
+.t-sug-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.t-sug-n b { font-weight: 700; color: var(--text-primary); }
+.t-sug-m { flex: none; font-size: 11px; color: var(--text-muted); }
+/* What the search does not match is dimmed, not taken out: nothing moves. */
+.side :is(.q2-row, .session-card, [data-testid="config-row"])[data-dim] { opacity: .3; }
 @media (prefers-contrast: more) {
   .t-switch, .t-btn, .t-search { border-color: var(--border-strong); }
   .t-seg[aria-selected="true"] { box-shadow: inset 0 0 0 1px var(--border-strong), var(--highlight-inset); }
+}
+
+/* ---------- one small header for every group, in both views (sidebar/GroupHead.tsx) ---------- */
+/* 2.1.3-beta.33 lane SB, as the approved "Sidebar and title bar" mockup v8
+   draws it (canvas 5b62f2d2c19a90a247b94b0e, .grp-head): a section, a group,
+   "Ungrouped" and Quick Start are one header. The name as typed, 10px on
+   16px, weight 500, no capitals and no wider letters; the fold's twisty
+   turns; the group's own actions come up under the pointer or the keys. */
+.grp-head { position: relative; display: flex; align-items: center; gap: 4px; min-height: 24px; padding: 0 4px; border-radius: 4px; }
+.grp-tw { flex: none; display: grid; place-items: center; width: 14px; height: 14px; margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--color-overlay0); cursor: pointer; transition: color var(--m) var(--m-ease); }
+.grp-tw svg { display: block; width: 10px; height: 10px; transition: transform var(--m) var(--m-ease); }
+button.grp-tw:hover { color: var(--text-primary); }
+.grp-tw[aria-expanded="false"] svg, .q2-fold[aria-expanded="false"] .grp-tw svg { transform: rotate(-90deg); }
+.grp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; line-height: 16px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--color-subtext1); }
+.grp-edit { flex: 1; min-width: 0; height: 18px; padding: 0 5px; border: 1px solid color-mix(in srgb, var(--accent) 70%, var(--border-strong)); border-radius: 4px; outline: 0; background: var(--surface-sunken); font: inherit; font-size: 10px; line-height: 16px; font-weight: 500; color: var(--text-primary); }
+.grp-acts { flex: none; display: flex; align-items: center; gap: 2px; opacity: 0; transition: opacity var(--m) var(--m-ease); }
+.grp-head:is(:hover, :focus-within) .grp-acts { opacity: 1; }
+.grp-act { display: grid; place-items: center; width: 18px; height: 16px; margin: 0; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--text-muted); cursor: pointer; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease), opacity var(--m) var(--m-ease); }
+.grp-act svg { display: block; width: 9px; height: 9px; }
+.grp-act[data-do="start"] svg { width: 7px; height: 9px; }
+.grp-act:hover { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 9%, transparent); }
+.grp-act:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
+/* Quick Start's header is a group header: the same height, the same name,
+   and Start all is the same action a group has, there under the pointer.
+   While rows are ticked it offers only to clear them: the one Start is the
+   Select button's (v8 .q2-head). */
+.q2-fold { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; height: 24px; margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.q2-bolt { flex: none; display: block; width: 11px; height: 11px; color: var(--text-secondary); }
+.q2-fold .grp-name { flex: 0 1 auto; }
+.q2-count { flex: none; font-size: 10px; line-height: 16px; font-variant-numeric: tabular-nums; color: var(--color-overlay1); }
+.q2-head .grp-act[data-gone] { opacity: 0; pointer-events: none; }
+
+/* ---------- the compact view (sidebar/CompactView.tsx) ---------- */
+/* 2.1.3-beta.33 lane SB (mockup v8, its compact view): the same parts at a
+   smaller scale, and a session card with a layout of its own: the name and
+   its status pill, then the usage figure, the machine's name where it is not
+   this computer, and the harness pill. Two rows, about half the height. The
+   change is a fade: the panel goes, and comes back at its new scale. */
+.side :is(.side-top, .views, .dock) { transition: opacity var(--m) var(--m-ease); }
+.side[data-swapping] :is(.side-top, .views, .dock) { opacity: 0; }
+/* Saved and Running change by the same fade: the view that comes in starts
+   faded and comes up (Sidebar.tsx selectPanelTab). */
+.side .views[data-swapping] { opacity: 0; }
+.side[data-density="compact"] { --ctl-h: 24px; --ctl-r: 7px; }
+.side[data-density="compact"] .side-top { gap: 4px; padding: 6px 8px; }
+.side[data-density="compact"] :is(.t-switch, .t-search, .t-btn) { font-size: 11px; line-height: 14px; }
+.side[data-density="compact"] .side-top .t-ico { width: 12px; height: 12px; }
+.side[data-density="compact"] .grp-head { min-height: 18px; padding: 1px 4px; }
+.side[data-density="compact"] .session-card { padding: 4px 8px 4px 9px; border-radius: 8px; }
+.side[data-density="compact"] .cd-rows { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "top top top" "bar mach model"; column-gap: 7px; row-gap: 3px; }
+.side[data-density="compact"] .cd-top { min-height: 16px; gap: 7px; }
+.side[data-density="compact"] .cd-name { font-size: 12px; line-height: 16px; }
+.side[data-density="compact"] .session-card .session-ordinal { font-size: 10px; line-height: 16px; }
+.side[data-density="compact"] :is(.st-pill, .hpill, .q2-logo, .q2-n) { height: 16px; }
+.side[data-density="compact"] :is(.st-pill, .hp) { font-size: 9.5px; line-height: 16px; }
+.side[data-density="compact"] .cd-bar { height: 16px; margin-top: 0; gap: 5px; }
+.side[data-density="compact"] .cd-track { flex: none; width: 44px; height: 3px; }
+.side[data-density="compact"] .session-card .cd-pct { min-width: 0; line-height: 16px; }
+.side[data-density="compact"] .cd-bar:has(.cd-pct:empty) { gap: 0; }
+.side[data-density="compact"] .cd-mach { margin-top: 0; }
+.side[data-density="compact"] .session-card:has(.st-pill[data-conn="local"]) .cd-mach { display: none; }
+.side[data-density="compact"] .cd-acct { display: none; }
+.side[data-density="compact"] .cd-model { margin-top: 0; }
+.side[data-density="compact"] .session-card .meta { font-size: 9.5px; }
+/* What the compact card gives up as the panel narrows: the model's name
+   shortens to its first word (Fable, for Fable 5.1), as the harness pill's
+   own m1 fit draws it, and the bar's track shortens, then goes, and keeps
+   its figure (mockup v8 .m-short; at the default 256px panel, a card is
+   218px; 2.1.3-beta.33's VM review, finding 9). */
+@container card (width < 244px) {
+  .side[data-density="compact"] .cd-track { width: 34px; }
+  .side[data-density="compact"] .hp-tail { grid-template-columns: 0fr; opacity: 0; }
+  /* Said to the pill's own measure (Badges.tsx useHarnessFit), so it does not
+     give up the effort to make room for a tail that is not drawn. */
+  .side[data-density="compact"] .hp { --hp-tail-gone: 1; }
+}
+@container card (width < 188px) {
+  .side[data-density="compact"] .cd-rows { grid-template-areas: "top top top" "bar mach model"; }
+  .side[data-density="compact"] .cd-track { display: none; }
+  .side[data-density="compact"] .cd-bar { gap: 0; }
 }
 
 /* ---------- a closed heading's flags (SessionGroupHeader, SessionSectionHeader) ---------- */
@@ -1010,50 +1257,207 @@ button.cap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px
    a row runs, the page draws its count in the start's place and no start:
    the start stays for the pin that runs more or says why not, and shows
    under the pointer or the keys, over the count. */
-.q2 { flex: none; padding: 0 8px 4px; }
-.q2-head { display: flex; align-items: center; gap: 4px; height: 24px; padding: 0 0 0 4px; }
-.q2-fold { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 4px; border-radius: 6px; color: var(--text-muted); transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
-.q2-fold:hover { color: var(--text-secondary); background-color: color-mix(in srgb, var(--text-primary) 5%, transparent); }
-.q2-tw { flex: none; transition: transform var(--m) var(--m-ease); }
-.q2-fold[aria-expanded="false"] .q2-tw { transform: rotate(-90deg); }
-.q2-bolt { flex: none; color: var(--text-secondary); }
-.q2-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; line-height: 16px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary); }
-.q2-count { flex: none; font-size: 10px; line-height: 16px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-muted); }
-.q2-list { display: flex; flex-direction: column; gap: 1px; padding: 3px; border-radius: 9px; border: 1px solid var(--card-line); background-color: var(--card-surface); box-shadow: inset 0 1px 0 rgba(255,255,255,.025), 0 6px 12px -9px rgba(0,0,0,.6); }
-.q2-list:empty { display: none; }
-.q2-row { --sc: 154 140 240; --name: var(--text-primary); --l: .4; position: relative; isolation: isolate; flex: none; display: flex; align-items: center; gap: 7px; width: 100%; height: 28px; padding: 0 5px 0 13px; border-radius: 6px; }
+.q2 { flex: none; padding: 4px 8px 0; }
+.q2-head { gap: 2px; }
+.q2-list { display: flex; flex-direction: column; }
+/* ---------- a saved entry: a one-line session card (sidebar/EntryRow.tsx) ---------- */
+/* 2.1.3-beta.33 lane SB, as the approved "Sidebar and title bar" mockup v8
+   draws it (canvas 5b62f2d2c19a90a247b94b0e, .q2-row): one drawing for one
+   entry, in Saved and in Quick Start. The card's surface, line, radius and
+   left colour line; from the left its colour, its harness, its name; at the
+   right the machine's name where it is not this computer, then one pill: how
+   it connects and how many are running. The row is the button: under the
+   pointer or the keys it is lit, and its logo gives way to what a click will
+   do, start or open. */
+.q2-row {
+  --own: var(--text-muted); --name: var(--text-primary); --h: var(--text-muted);
+  --edge: color-mix(in srgb, var(--own) 34%, transparent);
+  container: q2row / inline-size; position: relative; isolation: isolate; flex: none; display: flex; align-items: center; gap: 6px; width: 100%; height: 32px; margin-bottom: 4px; padding: 0 10px;
+  border: 1px solid var(--off-line); border-radius: 9px; cursor: pointer; outline: 0;
+  background-color: var(--off-surface); background-image: linear-gradient(90deg, var(--edge) 0, var(--edge) 2.5px, transparent 3.5px); background-repeat: no-repeat;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.025), 0 6px 12px -9px rgba(0,0,0,.6);
+  transition: opacity var(--m) var(--m-ease), background-color var(--m-light) var(--m-ease), border-color var(--m-light) var(--m-ease);
+}
+.q2-row[data-harness="claude"] { --h: var(--color-peach); }
+.q2-row[data-harness="codex"] { --h: var(--color-mauve); }
+.q2-row[data-harness="shell"] { --h: var(--color-sky); }
 .q2-row[data-state="running"] { --name: color-mix(in srgb, var(--text-primary) 22%, var(--text-secondary)); }
-.q2-row[data-off] { --name: var(--text-muted); --l: .25; }
-.q2-row::before { content: ''; position: absolute; inset: 0; z-index: 0; border-radius: inherit; background: var(--row-lit); opacity: 0; pointer-events: none; transition: opacity var(--m) var(--m-ease); }
-.q2-row::after { content: ''; position: absolute; inset: 0; z-index: 0; border-radius: inherit; pointer-events: none; background: linear-gradient(rgb(var(--sc) / var(--l)), rgb(var(--sc) / var(--l))) 4px 50% / 2px 14px no-repeat; }
-.q2-row:is(:hover, :focus-within, [data-picked])::before { opacity: 1; }
-.q2-row:is(:hover, :focus-within):not([data-off]) { --name: var(--text-primary); --l: 1; }
-.q2-tick { position: relative; z-index: 1; }
-.q2-lead { position: relative; z-index: 1; flex: none; display: grid; place-items: center; width: 20px; height: 18px; }
-.q2-logo { display: grid; place-items: center; width: 20px; height: 18px; border-radius: 999px; color: var(--h); background-color: var(--pill-dark); }
+.q2-row:is(:hover, :focus-visible, :has(:focus-visible)) { --name: var(--text-primary); --edge: color-mix(in srgb, var(--own) 62%, transparent); background-color: var(--card-surface-hover); }
+.q2-row:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 2px; }
+/* Lit, in its own colour, as the open card is: while it is ticked, and when
+   the search has gone to it. */
+.q2-row::before {
+  content: ''; position: absolute; inset: -1px; z-index: 0; border: 1px solid transparent; border-radius: inherit; opacity: 0; pointer-events: none; transition: opacity var(--m-light) var(--m-ease);
+  background:
+    linear-gradient(90deg, var(--own) 0, var(--own) 2.5px, transparent 3.5px) padding-box,
+    radial-gradient(ellipse 56% 135% at 0% 50%, color-mix(in srgb, var(--own) 23%, transparent) 0%, color-mix(in srgb, var(--own) 10%, transparent) 46%, transparent 100%) padding-box,
+    linear-gradient(var(--surface-raised), var(--surface-raised)) padding-box,
+    linear-gradient(90deg, color-mix(in srgb, var(--own) 95%, var(--border-strong)) 0, color-mix(in srgb, var(--own) 42%, var(--border-strong)) 28%, var(--border-strong) 92%) border-box;
+  background-repeat: no-repeat;
+  box-shadow: var(--highlight-inset), 0 8px 16px -8px rgba(0,0,0,.7);
+}
+.q2-row:is([data-picked], [data-found], [data-starting])::before { opacity: 1; }
+.sv-dot { position: relative; z-index: 1; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--own); }
+/* The lead: the harness logo. It gives way to the action under the pointer,
+   and to a tick box while Select is on. One place, three faces; they fade
+   through each other and nothing on the row moves. */
+.q2-lead { position: relative; z-index: 1; flex: none; display: grid; place-items: center; width: 20px; height: 18px; transition: opacity var(--m) var(--m-ease); }
+.q2-face { grid-area: 1 / 1; display: grid; place-items: center; margin: 0; padding: 0; border: 0; opacity: 0; transition: opacity var(--m) var(--m-ease), background-color var(--m) var(--m-ease), border-color var(--m) var(--m-ease), color var(--m) var(--m-ease); }
+.q2-logo { width: 20px; height: 18px; border-radius: 999px; color: var(--h); background-color: var(--pill-dark); opacity: 1; }
 .q2-logo svg { display: block; width: 10px; height: 10px; }
-.q2-name { position: relative; z-index: 1; flex: 0 1 auto; min-width: 0; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--name); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color var(--m) var(--m-ease); }
-.q2-why { position: relative; z-index: 1; flex: none; display: inline-flex; align-items: center; height: 16px; padding: 0 6px; border-radius: 999px; font-size: 10px; line-height: 16px; font-weight: 600; white-space: nowrap; color: var(--text-secondary); background-color: color-mix(in srgb, var(--text-primary) 8%, transparent); }
-.q2-end { position: relative; z-index: 1; flex: none; display: flex; align-items: center; gap: 6px; min-height: 22px; margin-left: auto; }
-.q2-n { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 6px; border-radius: 999px; font-size: 10px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--status-success); background-color: color-mix(in srgb, var(--status-success) 16%, transparent); }
-.q2-start { flex: none; display: grid; place-items: center; width: 26px; height: 22px; padding: 0; border-radius: 7px; border: 1px solid color-mix(in srgb, var(--text-primary) 22%, transparent); background: none; color: var(--text-secondary); cursor: pointer; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease), border-color var(--m) var(--m-ease); }
-.q2-start svg { display: block; width: 8px; height: 10px; margin-left: 1px; }
-.q2-start:hover:not(:disabled, [aria-disabled="true"]) { color: var(--text-primary); background-color: color-mix(in srgb, var(--text-primary) 10%, transparent); border-color: color-mix(in srgb, var(--text-primary) 32%, transparent); }
-.q2-start:is(:disabled, [aria-disabled="true"]) { color: var(--text-muted); border-color: var(--border-subtle); cursor: not-allowed; }
-/* How many to start at once, joined to the start control (mockup v7 .q2-mult). */
-.q2-spawn { flex: none; display: inline-flex; align-items: center; }
-.q2-mult { flex: none; height: 22px; min-width: 25px; margin-right: -1px; padding: 0 5px; border: 1px solid color-mix(in srgb, var(--text-primary) 22%, transparent); border-radius: 7px 0 0 7px; background: none; font-size: 10px; line-height: 20px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; color: var(--text-secondary); cursor: pointer; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
+.q2-act { width: 20px; height: 18px; border-radius: 999px; color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 14%, transparent); }
+.q2-act svg { display: block; }
+.q2-g-play { width: 8px; height: 10px; margin-left: 1px; }
+.q2-g-open { width: 11px; height: 11px; }
+.q2-tick { width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid var(--border-strong); background: none; color: transparent; cursor: pointer; }
+.q2-tick svg { display: block; width: 9px; height: 9px; }
+.q2-lock { border-color: transparent; color: var(--text-muted); }
+.q2-lock svg { width: 11px; height: 11px; }
+.q2-row[data-picked] .q2-tick { background: var(--brand); border-color: var(--brand); color: var(--text-on-brand); }
+/* The swap waits a moment, so a pointer passing over the list changes nothing. */
+.q2-row:not([data-ticking], [data-off]):is(:hover, :focus-visible, :has(:focus-visible)) .q2-logo { opacity: 0; transition-delay: 90ms; }
+.q2-row:not([data-ticking], [data-off]):is(:hover, :focus-visible, :has(:focus-visible)) .q2-act { opacity: 1; transition-delay: 90ms; }
+.q2-row[data-ticking] .q2-logo { opacity: 0; }
+.q2-row[data-ticking] .q2-tick { opacity: 1; }
+/* While Select is on, a running one-at-a-time entry is not one of them. */
+.q2-row[data-locked] :is(.q2-name, .q2-end) { opacity: .55; }
+.q2-name { position: relative; z-index: 1; flex: 0 10000000 auto; min-width: 44px; font-size: 13px; line-height: 20px; font-weight: 600; color: var(--name); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color var(--m-light) var(--m-ease); }
+/* A row that cannot start says why, in a chip after its name. */
+.q2-why { position: relative; z-index: 1; flex: none; display: inline-flex; align-items: center; height: 16px; max-width: 90px; padding: 0 6px; border-radius: 999px; overflow: hidden; font-size: 10px; line-height: 16px; font-weight: 600; white-space: nowrap; color: var(--text-secondary); background-color: color-mix(in srgb, var(--text-primary) 8%, transparent); }
+.q2-why-w { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.q2-row[data-off] { --name: var(--text-muted); }
+.q2-row[data-off]:not([data-state="running"]) { cursor: default; }
+.q2-row[data-off] .q2-logo { filter: grayscale(.85); }
+/* An entry that cannot start has no tick box while Select is on (it cannot be
+   counted); its logo stays where the box would be. */
+.q2-row[data-off][data-ticking] .q2-logo { opacity: 1; }
+/* A start that failed says so, as a reason does, with a mark before it (v8). */
+.q2-why[data-why="failed"] { padding-left: 3px; color: var(--status-danger); background-color: color-mix(in srgb, var(--status-danger) 14%, transparent); }
+.q2-why[data-why="failed"]::before { content: '!'; flex: none; display: inline-grid; place-items: center; width: 11px; height: 11px; margin-right: 4px; border-radius: 50%; font-size: 8.5px; line-height: 1; font-weight: 800; color: var(--surface-panel); background-color: var(--status-danger); }
+/* A session of it is on its way (attaching, restarting): the row is lit, and
+   a line under it fills once (v8) and holds full until the session's first
+   output. One run, so it is no loop for the window-motion census. */
+.q2-line { position: absolute; z-index: 1; left: 11px; right: 11px; bottom: 2px; height: 2px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--text-primary) 9%, transparent); opacity: 0; pointer-events: none; transition: opacity var(--m) var(--m-ease); }
+.q2-line > i { display: block; width: 100%; height: 100%; border-radius: inherit; background: var(--status-success); transform: scaleX(0); transform-origin: left center; }
+.q2-row[data-starting] .q2-line { opacity: 1; }
+.q2-row[data-starting] .q2-line > i { animation: q2-fill 1.4s cubic-bezier(.3, .5, .35, 1) forwards; }
+@keyframes q2-fill { to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) { .q2-line { display: none; } }
+/* The right end: where it runs, then one pill (ui/Cap.tsx). The machine's
+   name says it is on another machine; the pill keeps what the name cannot
+   say: how it connects, then how many are running. */
+.q2-end { position: relative; z-index: 1; flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; min-height: 18px; margin-left: auto; transition: opacity var(--m) var(--m-ease); }
+.q2-mach { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; overflow: hidden; white-space: nowrap; color: var(--text-muted); font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; line-height: 14px; transition: color var(--m-light) var(--m-ease); }
+.q2-mach-n { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.q2-row:is(:hover, :focus-visible, :has(:focus-visible)) .q2-mach { color: var(--text-secondary); }
+.q2-pill { flex: none; display: inline-flex; }
+.q2-pill .cap { background-color: transparent; }
+.q2-pill .cap-logo { padding: 0 6px 0 7px; }
+.q2-n { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 6px; font-size: 10px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--status-success); background-color: color-mix(in srgb, var(--status-success) 16%, transparent); }
+.q2-pill .cap > .q2-n:only-child { border-radius: 999px; }
+/* How many a Multi Spawn entry starts: one step per press. */
+.q2-mult { flex: none; height: 18px; min-width: 24px; padding: 0 6px; border: 1px solid color-mix(in srgb, var(--text-primary) 22%, transparent); border-radius: 999px; background: none; font-size: 10px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-secondary); cursor: pointer; transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
 .q2-mult:hover { color: var(--text-primary); background-color: color-mix(in srgb, var(--text-primary) 9%, transparent); }
-.q2-spawn .q2-start { border-radius: 0 7px 7px 0; }
-/* A running row: its count, and no start in sight (the Accounts page v1). The
-   start is still there, over the count, under the pointer or the keys. */
-.q2-row[data-state="running"] .q2-end > :is(.q2-start, .q2-spawn) { position: absolute; right: 0; top: 50%; transform: translateY(-50%); border-radius: 7px; background-color: var(--row-lit); opacity: 0; pointer-events: none; transition: opacity var(--m) var(--m-ease), color var(--m) var(--m-ease), border-color var(--m) var(--m-ease); }
-.q2-row[data-state="running"] .q2-end > .q2-start:hover:not(:disabled, [aria-disabled="true"]) { background-color: color-mix(in srgb, var(--text-primary) 10%, var(--row-lit)); }
-.q2-row[data-state="running"]:is(:hover, :focus-within) .q2-end > :is(.q2-start, .q2-spawn) { opacity: 1; pointer-events: auto; }
+/* More: the row's other actions, behind three dots (and on right-click). It
+   stands left of the row's right end, over the row's own lit surface. */
+.q2-more { position: absolute; right: calc(100% + 5px); top: 50%; display: grid; place-items: center; width: 22px; height: 20px; margin: -10px 0 0; padding: 0; border: 0; border-radius: 999px; color: var(--text-secondary); background: color-mix(in srgb, var(--text-primary) 10%, var(--card-surface-hover)); box-shadow: 0 0 0 3px var(--card-surface-hover), -11px 0 7px 1px var(--card-surface-hover); opacity: 0; pointer-events: none; cursor: pointer; transition: opacity var(--m) var(--m-ease), color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
+.q2-more svg { display: block; width: 12px; height: 12px; }
+.q2-row:not([data-ticking]):is(:hover, :focus-visible, :has(:focus-visible)) .q2-more { opacity: 1; pointer-events: auto; transition-delay: 90ms, 0s, 0s; }
+.q2-more:hover { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 20%, var(--card-surface-hover)); }
+.q2-row .cd-drop { left: 6px; right: 6px; }
+/* What a row gives up as the panel narrows, in this order: the name takes
+   the ellipsis; a reason keeps its last words (Codex off reads off); SSH
+   Persistent keeps its link and drops its word; at the narrowest plain SSH's
+   part goes, as does a running row's connection (its count stays) and an off
+   row's pill. The machine's name is on the row at every width the panel has;
+   it is the last to shorten. */
+@container q2row (width < 300px) {
+  .q2-why .q2-why-w { display: none; }
+  .q2-why[data-why="failed"] { padding: 0 3px; }
+  .q2-why[data-why="failed"]::before { margin-right: 0; }
+}
+@container q2row (width < 236px) {
+  .q2-pill .cap-logo[data-conn="pssh"] .conn-w { display: none; }
+}
+@container q2row (width < 180px) {
+  .q2-pill .cap-logo[data-conn="ssh"] { display: none; }
+  .q2-row[data-state="running"] .q2-pill .cap-logo { display: none; }
+  .q2-row:is([data-conn="ssh"], [data-off], [data-state="failed"]):not([data-state="running"]) .q2-pill { display: none; }
+}
+/* At the panel's narrowest a row closes up, so the machine's name keeps its
+   room (the two views' panels: Sidebar.tsx .views). */
+.views { container: views / inline-size; }
+@container views (width < 232px) {
+  .q2-row { padding: 0 8px; gap: 5px; }
+  .q2-name { min-width: 38px; }
+  .q2-pill .cap-logo { padding: 0 5px; }
+  .q2-row[data-off] .q2-why { padding: 0 4px; }
+  .q2-row[data-off]:not([data-conn="local"]) .q2-name { min-width: 36px; }
+}
 @media (prefers-contrast: more) {
-  .q2-row { --l: .8; }
-  .q2-row::before { box-shadow: inset 0 0 0 1px var(--border-strong); }
-  .q2-start, .q2-mult { border-color: var(--border-strong); }
+  .q2-row { border-color: var(--border-strong); }
+  .q2-mult { border-color: var(--border-strong); }
+}
+/* The compact view (sidebar/CompactView.tsx): a 24px row, the same parts smaller. */
+.side[data-density="compact"] .q2 { padding-top: 2px; }
+.side[data-density="compact"] :is(.q2-head, .q2-fold) { height: 18px; min-height: 18px; }
+.side[data-density="compact"] :is(.q2-lead, .q2-logo, .q2-act) { width: 18px; height: 16px; }
+.side[data-density="compact"] .q2-tick { width: 12px; height: 12px; }
+.side[data-density="compact"] .q2-end { min-height: 16px; }
+.side[data-density="compact"] .q2-row { height: 24px; margin-bottom: 3px; padding: 0 8px 0 9px; border-radius: 8px; }
+.side[data-density="compact"] .q2-name { font-size: 12px; line-height: 16px; }
+.side[data-density="compact"] .q2-why { height: 14px; font-size: 9.5px; line-height: 14px; }
+.side[data-density="compact"] .q2-mach { font-size: 9.5px; }
+.side[data-density="compact"] :is(.q2-pill .cap, .q2-mult) { height: 16px; }
+.side[data-density="compact"] .q2-n { height: 16px; }
+.side[data-density="compact"] .sv-dot { width: 6px; height: 6px; }
+/* ---------- the foot cards: Ask Conductor and the tip (sidebar/AskConductorDock.tsx) ---------- */
+/* 2.1.3-beta.33 lane SB, mockup v8 .fcard: the session card's surface, line
+   and rhythm. Ask is its name and the one it runs on; the tip card is the
+   tip, then one pill: how many are new, and Next. */
+.dock { container: dock / inline-size; flex: none; display: flex; flex-direction: column; gap: 4px; padding: 8px; }
+.fcard {
+  --own: var(--text-secondary); --edge: color-mix(in srgb, var(--own) 34%, transparent);
+  position: relative; display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 7px 10px;
+  border: 1px solid var(--off-line); border-radius: 9px; text-align: left; cursor: pointer;
+  background-color: var(--off-surface); background-image: linear-gradient(90deg, var(--edge) 0, var(--edge) 2.5px, transparent 3.5px); background-repeat: no-repeat;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.025), 0 6px 12px -9px rgba(0,0,0,.6);
+  transition: background-color var(--m-light) var(--m-ease), border-color var(--m-light) var(--m-ease);
+}
+.fcard:is(:hover, :focus-visible) { --edge: color-mix(in srgb, var(--own) 62%, transparent); background-color: var(--card-surface-hover); }
+.ask.fcard { --own: var(--brand); }
+.ask.fcard[data-on] { --edge: var(--own); background-color: var(--card-surface-hover); }
+.ask-mark { flex: none; display: block; width: 20px; height: 20px; }
+.ask-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 20px; font-weight: 600; color: var(--off-name); transition: color var(--m) var(--m-ease); }
+.ask.fcard:is(:hover, :focus-visible, [data-on]) .ask-t { color: var(--text-primary); }
+.ask-h { flex: none; display: inline-flex; opacity: .7; transition: opacity var(--m-light) var(--m-ease); }
+.ask.fcard:is(:hover, :focus-visible) .ask-h { opacity: 1; }
+.tip-ico { flex: none; display: block; width: 14px; height: 14px; margin: 0 3px; color: var(--text-secondary); }
+.tip-t { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 11px; line-height: 15px; color: var(--text-secondary); }
+.tip-pill { flex: none; display: inline-flex; }
+.tip-pill .cap { background-color: transparent; }
+.tip-n { display: inline-flex; align-items: center; padding: 0 6px 0 8px; font-variant-numeric: tabular-nums; color: var(--text-secondary); background-color: color-mix(in srgb, var(--text-primary) 8%, transparent); }
+.tip-next { display: inline-flex; align-items: center; margin: 0; padding: 0 7px 0 5px; border: 0; cursor: pointer; color: color-mix(in srgb, var(--text-secondary) 60%, var(--text-muted)); background-color: color-mix(in srgb, var(--text-primary) 6%, transparent); transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
+.tip-next svg { display: block; width: 9px; height: 9px; }
+.tip-next:hover { color: var(--text-primary); background-color: color-mix(in srgb, var(--text-primary) 14%, transparent); }
+.tip-next:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: -2px; }
+/* A tip is never cut: two lines where the panel is wide, three at the width
+   the panel opens at and narrower. */
+@container dock (width < 250px) {
+  .tip-t { -webkit-line-clamp: 3; }
+}
+@container dock (width < 200px) {
+  .tip-t { -webkit-line-clamp: 4; }
+  .tip-ico { display: none; }
+}
+.side[data-density="compact"] .dock { gap: 3px; padding: 6px 8px; }
+.side[data-density="compact"] .fcard { padding: 3px 8px 3px 9px; border-radius: 8px; }
+.side[data-density="compact"] .ask-mark { width: 16px; height: 16px; }
+.side[data-density="compact"] .ask-t { font-size: 12px; line-height: 16px; }
+.side[data-density="compact"] .tip-ico { width: 12px; height: 12px; margin: 0 2px; }
+.side[data-density="compact"] .tip-t { font-size: 10.5px; line-height: 14px; }
+@media (prefers-contrast: more) {
+  .fcard { --edge: var(--own); border-color: var(--border-strong); }
 }
 .meter-fill { height: 100%; border-radius: 9999px; transition: width 500ms ease, background-color 200ms ease; }
 .meter-neutral { background: var(--text-muted); }
@@ -1210,25 +1614,9 @@ button.cap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px
   .account-overflow-pop { animation: none; }
 }
 
-/* Collapsed GitHub panel: floating logo FAB (both the not-configured and
-   the user-collapsed states). It overlays the terminal's top-right corner
-   instead of a thin vertical rail. Muted at rest, warming to the mauve
-   accent on hover so the octocat reads as an interactive GitHub affordance
-   rather than a dead glyph. Mauve is defined in both light and dark themes
-   and stays legible against the raised-surface FAB in each. Smooth 180ms
-   colour + background fade keeps it from feeling abrupt. */
-.gh-fab {
-  color: var(--color-overlay0);
-  transition: color 180ms ease, background-color 180ms ease;
-}
-.gh-fab:hover {
-  color: var(--color-mauve);
-  background-color: var(--surface-overlay) !important;
-}
-
-/* GitHub panel + FAB appear animations. The panel/FAB swap is otherwise an
-   instant mount; these soften the entrance so toggling Ctrl+/ or enabling a
-   session's integration reads as a deliberate slide rather than a flash.
+/* The GitHub panel's appear animation. Its mount is otherwise instant; this
+   softens the entrance so toggling it (its header part, Ctrl+/) or enabling
+   a session's integration reads as a deliberate slide rather than a flash.
    React unmounts the outgoing element immediately, so this is an APPEAR-only
    treatment (no exit animation). Respects prefers-reduced-motion -- no
    animation when reduced, mirroring footer-update-pulse above. */
@@ -1239,16 +1627,8 @@ button.cap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px
 .gh-panel-in {
   animation: gh-panel-in 200ms ease-out;
 }
-@keyframes gh-fab-in {
-  from { opacity: 0; transform: scale(0.85); }
-  to   { opacity: 1; transform: scale(1); }
-}
-.gh-fab-in {
-  animation: gh-fab-in 200ms ease-out;
-}
 @media (prefers-reduced-motion: reduce) {
-  .gh-panel-in,
-  .gh-fab-in { animation: none; }
+  .gh-panel-in { animation: none; }
 }
 
 /* Permission tray cards: slide up + fade on mount so a new card surfacing in
@@ -1346,6 +1726,7 @@ html[data-window-motion='unfocused'] .ob-root .sv-caret,
 html[data-window-motion='unfocused'] .attention-pulse-bg,
 html[data-window-motion='unfocused'] .footer-update-pulse,
 html[data-window-motion='unfocused'] .tab-toast-beat,
+html[data-window-motion='unfocused'] .cap-part[data-needs] .cap-dot,
 html[data-window-motion='unfocused'] .browser-page-waiting {
   animation: none;
 }
@@ -2173,3 +2554,40 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
   .tab-toast { border-color: var(--border-strong); }
   .tab-toast-lit { background: none; }
 }
+
+/* 2.1.3-beta.33 (lane V1; the approved "Notices and dialogs" mockup v1, its
+   Restart): the status line's Restart reads Restarting while its tab
+   restarts (components/RestartWord.tsx). The word fades in, and its box
+   eases to the new word's width, so the controls beside it slide rather
+   than jump; with reduced motion it changes at once (--m is 0ms there). */
+.restart-word { display: inline-block; vertical-align: top; overflow: hidden; white-space: nowrap; transition: width var(--m) var(--m-ease); }
+.restart-word-in { animation: restart-word-in var(--m) var(--m-ease); }
+@keyframes restart-word-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .restart-word { transition: none; }
+  .restart-word-in { animation: none; }
+}
+
+/* 2.1.3-beta.33 (lane V1, the Fable review of the released beta.32, finding
+   22; the approved "Notices and dialogs" mockup v1, its .btn, .btn--go and
+   the Close all button): the Close the app dialog's footer
+   (KeepRunningDialog.tsx). Close all and Cancel are bordered buttons, Keep
+   running an outlined one in the brand colour; Close all takes the danger
+   tint while it is pointed at or has the keyboard (data-danger). */
+.kr-btn { min-width: 76px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--border-strong); background-color: color-mix(in srgb, var(--text-primary) 6%, var(--surface-raised)); box-shadow: inset 0 1px 0 rgba(255,255,255,.03); font-weight: 600; color: var(--text-primary); }
+.kr-btn:hover { background-color: color-mix(in srgb, var(--text-primary) 12%, var(--surface-raised)); }
+.kr-btn--go { color: var(--brand); border-color: color-mix(in srgb, var(--brand) 46%, var(--surface-raised)); background-color: color-mix(in srgb, var(--brand) 16%, var(--surface-raised)); }
+.kr-btn--go:hover { background-color: color-mix(in srgb, var(--brand) 26%, var(--surface-raised)); }
+.kr-btn[data-danger] { color: var(--status-danger); border-color: color-mix(in srgb, var(--status-danger) 44%, var(--surface-raised)); background-color: color-mix(in srgb, var(--status-danger) 14%, var(--surface-raised)); }
+.kr-btn[data-danger]:hover { background-color: color-mix(in srgb, var(--status-danger) 23%, var(--surface-raised)); }
+
+/* 2.1.3-beta.33 (the VM review of the candidate, finding 7; the approved
+   Accounts page v2, its .dot): the sign-in dot on an account's card and in
+   its bar (accounts/AccountCard.tsx SignInDot) says its state by its shape as
+   well as its colour, so it reads without the colours: a green ring signed
+   in, a half-filled ring soon to end or not quite right, a filled red dot
+   with a soft halo signed out, a dashed ring while it is not known. */
+.signin-dot { background: transparent; border: 1.5px dashed var(--text-muted); transition: border-color var(--m) var(--m-ease), background-color var(--m) var(--m-ease), box-shadow var(--m) var(--m-ease); }
+.signin-dot[data-tone="plain"] { border: 1.5px solid var(--color-green); }
+.signin-dot[data-tone="warning"] { border: 1.5px solid var(--text-secondary); background-image: linear-gradient(180deg, transparent 0 50%, var(--text-secondary) 50% 100%); }
+.signin-dot[data-tone="danger"] { border: 1.5px solid var(--color-red); background: var(--color-red); box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--color-red) 22%, transparent); }

@@ -62,7 +62,7 @@ import { shell } from 'electron'
 import type { WebviewNavState } from '../../shared/browser-url'
 import { webSessionFromElectronCookies } from './cookie-harvest'
 import { blockPartitionDownloads, diagHost, subFrameNavAllowed, toChromeUserAgent } from './in-app-sign-in'
-import { denyPartitionPermissions } from './partition-permissions'
+import { allowPartitionPermissions, claudeAiPageMayUse, denyPartitionPermissions, type PermissionAllowance } from './partition-permissions'
 import { clearCodexWebSession } from './codex-web-session'
 import { readAccountEmail, readServiceAccountEmail } from './account-email-read'
 import { claudeWebStoreIsNewer, getWebSession, NEWER_WEB_STORE_REASON, saveWebSession, removeWebSession } from './session-store'
@@ -188,6 +188,10 @@ interface PaneService {
    *  the partition is touched. */
   refuseOpen?: (ownerId: string) => string | null
   stateOf: (sessionId: string, ownerId: string, authed: boolean | null, email: string | null) => AccountPaneState
+  /** What the view's own webContents is granted through its partition's one
+   *  permission handler (partition-permissions.ts), for as long as the view
+   *  lives; absent: nothing. */
+  pagePermissions?: PermissionAllowance
 }
 
 /** What the renderer shows when a claude.ai view closes because the sign-in
@@ -230,6 +234,9 @@ const CLAUDE_PANE: PaneService = {
   // where a sign-in seen here could never be recorded.
   refuseOpen: (id) => (isClaudeWebClearing(id) ? WEB_SESSION_CLEARING_REASON : claudeWebStoreIsNewer() ? NEWER_WEB_STORE_REASON : null),
   stateOf: (sessionId, id, authed, email) => ({ sessionId, profileId: id, authed, email }),
+  // claude.ai's own Copy buttons: a clipboard WRITE asked by a frame on
+  // exactly https://claude.ai, never a read, never anything else.
+  pagePermissions: claudeAiPageMayUse,
 }
 
 /** What the renderer shows when a chatgpt.com pane closes because the sign-in
@@ -275,6 +282,9 @@ interface PaneEntry {
   authed: boolean | null
   /** Stop the partition cookie listener. */
   unsubscribeCookies: () => void
+  /** End the view's own permission grant (svc.pagePermissions); a no-op
+   *  when it was granted nothing. */
+  forgetGrant: () => void
   /** Guards the once-per-transition recording. */
   recording: boolean
   /** A cookie-change arriving while a recording was in flight: re-run once the
@@ -797,6 +807,7 @@ function openPane(
   // account partition is not a leak this function may produce.
   let createdView: WebContentsView | null = null
   let unsubscribe: (() => void) | null = null
+  let forgetGrant: (() => void) | null = null
   try {
     const ses = electronSession.fromPartition(partition)
     // The same plain-Chrome UA the in-app sign-in sets: the service's
@@ -805,9 +816,14 @@ function openPane(
     // Harden the account partition. This partition is SHARED with the artifacts
     // and in-app-sign-in windows, so match THEIR posture rather than the
     // throwaway browsing partition's: deny active permission REQUESTS
-    // (camera/mic/geo/etc.), but do NOT install a blanket permission-CHECK
-    // handler — that silently kills `navigator.clipboard` (every Copy button on
-    // the page and in the sibling windows) and some SSO storage-access flows.
+    // (camera/mic/geo/etc.) but the one this view is granted for itself below
+    // (svc.pagePermissions), and install no permission-CHECK handler (the
+    // request handler is the one place the partition's permissions are
+    // decided; the check side stays at Electron's default, which some SSO
+    // storage-access flows rely on). A Copy button's
+    // `navigator.clipboard.writeText` asks the REQUEST handler, as
+    // `clipboard-sanitized-write`: a deny-all request handler is what refused
+    // it (seen on the installed beta.32, partition-permissions.ts).
     // Device permissions (WebUSB/serial/HID) default-deny with no handler.
     // Block downloads (the one hardening step the account partition otherwise
     // lacked): a session-bearing view must not hand the OS an unmediated
@@ -815,8 +831,9 @@ function openPane(
     // exactly one listener; it logs the host only (a signed download URL
     // carries its credential in the query).
     // The partition's one request handler (partition-permissions.ts): it
-    // denies every request, as before, but one the sign-in link window was
-    // granted for itself, which this view must not take away.
+    // denies every request but one a surface was granted for itself (the
+    // sign-in link window's, which this view must not take away, and this
+    // view's own below).
     try {
       denyPartitionPermissions(ses)
     } catch { /* harden best-effort; the webPreferences below still hold */ }
@@ -834,6 +851,12 @@ function openPane(
     })
 
     createdView = view
+    // The view's own grant (a claude.ai view: a clipboard write from exactly
+    // https://claude.ai, for the page's Copy buttons), by its webContents id,
+    // through the partition's one handler; ended when the view closes
+    // (closeAccountPane) or when this open fails (the catch below).
+    const wcId = (view.webContents as { id?: unknown }).id
+    if (svc.pagePermissions && typeof wcId === 'number') forgetGrant = allowPartitionPermissions(wcId, svc.pagePermissions)
     const entry: PaneEntry = {
       view,
       svc,
@@ -841,6 +864,7 @@ function openPane(
       attachedTo: parent,
       authed: null,
       unsubscribeCookies: () => { /* replaced below */ },
+      forgetGrant: forgetGrant ?? (() => { /* granted nothing */ }),
       recording: false,
       recordDirty: false,
       backfilled: false,
@@ -1018,6 +1042,7 @@ function openPane(
     // Nothing half-made survives a failed open: the cookie listener and the
     // view would otherwise be unreachable for the entire app lifetime.
     try { unsubscribe?.() } catch { /* session gone */ }
+    try { forgetGrant?.() } catch { /* nothing granted */ }
     try { createdView?.webContents.close() } catch { /* never attached */ }
     logError(`[account-pane] open failed: ${(err as Error)?.message ?? err}`)
     return { ok: false, error: (err as Error)?.message ?? 'could not open the account view' }
@@ -1034,6 +1059,7 @@ export function closeAccountPane(sessionId: string, reason?: string): boolean {
   entry.closed = true
   if (entry.refreshTimer) { clearTimeout(entry.refreshTimer); entry.refreshTimer = null }
   entry.unsubscribeCookies()
+  entry.forgetGrant()
   const parent = entry.attachedTo
   try {
     if (!parent.isDestroyed()) detachPaneView(parent, entry.view)

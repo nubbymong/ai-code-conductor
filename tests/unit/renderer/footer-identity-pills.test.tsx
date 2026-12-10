@@ -291,7 +291,11 @@ const labels = () => pills().map((p) => p.querySelector('[data-testid="multi-acc
 const pillOf = (label: string) => pills().find((p) => p.querySelector('[data-testid="multi-account-pill-label"]')?.textContent === label)!
 const marks = (el: Element) => Array.from(el.querySelectorAll('[data-testid^="provider-mark-"]')).map((m) => m.getAttribute('data-testid'))
 
-/** jsdom does no layout: give the strip and each pill a width. */
+/** jsdom does no layout: give the strip and each pill a width. The footer is
+ *  one row (lane V3, finding 15): TWO_PILLS is room for two 200px pills and
+ *  the "+N" control beside them (200 + 12 + 200 + 12 + 40 = 464), as two
+ *  rows of one each gave before. */
+const TWO_PILLS = 470
 function measure(available: number, pill: number) {
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
     const tid = this.getAttribute('data-testid')
@@ -309,7 +313,9 @@ describe('MultiAccountStatusline, one pill per identity (usage track MP5)', () =
   // have other names and colours.
   it('Claude Code only: each pill\'s text, tooltip, order, colours and meters as before MP5, in both display modes', () => {
     const D = String.fromCharCode(0x2014)
-    const tint = (rgb: string) => `border-color: color-mix(in srgb, ${rgb} 26%, transparent); background: color-mix(in srgb, ${rgb} 6%, transparent);`
+    // The pill sets color-mix(in srgb, <accent> 26%, transparent); jsdom 31
+    // writes the style back with the second colour's share spelled out.
+    const tint = (rgb: string) => `border-color: color-mix(in srgb, ${rgb} 26%, transparent 74%); background: color-mix(in srgb, ${rgb} 6%, transparent 94%);`
     const MAUVE = 'rgb(154, 140, 240)'
     const ROSE = 'rgb(239, 95, 126)'
     const expected = {
@@ -327,7 +333,9 @@ describe('MultiAccountStatusline, one pill per identity (usage track MP5)', () =
           `Charlie ${D} 1 live session\nC@X.com\n5h ${D} 75%`,
         ],
         bars: [] as string[],
-        dots: ['green', 'red', 'green', 'amber'],
+        // The app's one band rule (2.1.3-beta.33 lane V2, usage-dots ragFor): yellow from 50,
+        // so Alpha's worse window, 55%, is amber; its Fable 92% red; Charlie's 75% amber.
+        dots: ['amber', 'red', 'green', 'amber'],
       },
     }
     useAccountProfilesStore.setState({ profiles: SCENARIO.profiles as AccountProfile[] })
@@ -358,7 +366,7 @@ describe('MultiAccountStatusline, one pill per identity (usage track MP5)', () =
 
   it('Claude Code only, overflowing: "+N more accounts", each row coloured from the email override', () => {
     settings({}, false)
-    measure(300, 200)
+    measure(TWO_PILLS, 200)
     show([claude('a@x.com', { rateLimitCurrent: 1 }), claude('b@x.com', { rateLimitCurrent: 2 }), claude('c@x.com', { rateLimitCurrent: 3 })])
     const toggle = container.querySelector('[data-testid="multi-account-overflow-toggle"]') as HTMLElement
     expect(toggle.textContent).toBe('+1')
@@ -446,7 +454,7 @@ describe('MultiAccountStatusline, one pill per identity (usage track MP5)', () =
   })
 
   it('with Codex in use the overflow counts identities, with a sub-row per provider group', () => {
-    measure(300, 200)
+    measure(TWO_PILLS, 200)
     show([
       claude('a@x.com', { rateLimitCurrent: 5 }), codex({ providerAccountId: 'cx-1', usageBuckets: cxBuckets(6, 7) }),
       claude('b@x.com', { rateLimitCurrent: 1 }), codex({ providerAccountId: 'cx-3', usageBuckets: cxBuckets(8, 9) }), codex({ providerAccountId: 'cx-2' }),
@@ -512,7 +520,7 @@ describe('MultiAccountStatusline, one pill per identity (usage track MP5)', () =
   it('the overflow shows a waiting account\'s placeholder bars only while the status line is on', () => {
     for (const on of [true, false]) {
       settings({ statusLineEnabled: on }, false)
-      measure(300, 200)
+      measure(TWO_PILLS, 200)
       show([claude('a@x.com', { rateLimitCurrent: 1 }), claude('b@x.com', { rateLimitCurrent: 2 }), claude('c@x.com')])
       const toggle = container.querySelector('[data-testid="multi-account-overflow-toggle"]') as HTMLElement
       act(() => { toggle.dispatchEvent(new MouseEvent('click', { bubbles: true })) })

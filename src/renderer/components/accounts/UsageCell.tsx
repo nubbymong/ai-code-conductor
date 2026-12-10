@@ -6,10 +6,12 @@
 // The CARD shows one figure (lineFigure, then cards.ts cardUsage: #564's
 // weekly window), "Inactive" for an account that may not be picked, or what
 // stands in for a figure. The right bar's Usage section (UsageCell) shows
-// every window the account reports, each with its one-rail mark (the
-// mockup's `.um--1`, review F2), "N% used" and the hours to its reset as
-// one big number rounded up (the exact time is its tooltip), under one head
-// row that says "Resets in". 2.1.3-beta.32 (the approved
+// the windows the account reports, each drawn as the card draws its week
+// (2.1.3-beta.33 lane V2, the approved mockup v2: its pie in the one band
+// rule's colour and "N%"; no rail), and the hours to its reset as one big
+// number rounded up (the exact time is its tooltip), under one head row
+// that says "Resets in". The 5h window has a row only while it is the one
+// the account is judged by (#564: used up, the week not). 2.1.3-beta.32 (the approved
 // "Accounts page" mockup v1): beta.31's "Usage read" row is merged into the
 // section's heading, "Live · 2 min ago" or "Last reading 4 min ago"
 // (usageAside), whose tooltip keeps where the figure is from, the note that
@@ -29,8 +31,9 @@ import {
 import { mainWindow, usedNow, usedUpWindow } from '../../utils/accountUsageGrid'
 import { canOfferSignInAgain } from '../../stores/providerAccountsStore'
 import { ragFor, type RagState } from '../usage-dots'
-import { WINDOW_COLS, WINDOW_USED_COLS } from './layout'
+import { WINDOW_COLS, WINDOW_ROW_PX } from './layout'
 import { calendarDays, shortDate } from './ledger'
+import { clockText } from '../services/servicesModel'
 import {
   MetersPending, MUTED, type FormRowSpec, NO_READING_LINE, NO_READING_SESSION_LINE, NO_SESSION_YET_LINE, PER_TOKEN_LINE, RateLimitedLine,
   UNAVAILABLE_LINE, WAITING_FIRST_LINE, codexCreditsText, creditsText, estimateLine, figuresAreEstimate, inSessionLine, readingLine, signInWhy,
@@ -38,19 +41,13 @@ import {
 import { LineButton, titleWhenCut } from '../rows/RowParts'
 import type { LedgerItem } from './ledger'
 import type { AccountKey } from './model'
-import { UsageMeter } from './UsageMeter'
+import { UsagePie } from './UsagePie'
 import {
   FIGURE_NO_LIMITS, FIGURE_NO_READING, FIGURE_NO_SESSION, FIGURE_OFF, FIGURE_PER_TOKEN, FIGURE_SIGNED_OUT, FIGURE_UNAVAILABLE, FIGURE_WAITING,
   INACTIVE_USAGE_LINE, INACTIVE_USAGE_WORD, NEXT_CHECK_LEAD, NO_LIMITS_WHY, OFF_WHY, OTHER_ACCOUNT_WORD, RESET_WORD, RESETS_IN, SAME_ACCOUNT_WORD,
-  USED_UNIT, lastReadingAgo, liveAgo, unavailableWhy,
+  USED_PERCENT, lastReadingAgo, liveAgo, unavailableWhy,
 } from './words'
 
-
-/** The window room is measured by: the tightest the reading reports (its 5h
- *  window, else its weekly one). Its label is the medium one. */
-function boldKey(buckets: readonly UsageBucket[]): string | undefined {
-  return (mainWindow(buckets, 'session') ?? mainWindow(buckets, 'weekly'))?.key
-}
 
 /** The windows a line shows, in the reading's order. Open: every window.
  *  Closed (the line's figure): the account-wide ones only. A reading with no
@@ -73,16 +70,17 @@ export function keptWindowAges(buckets: readonly UsageBucket[], now: number): st
     .map((b) => `${b.label} as of ${relAgo(b.readingAt!, now)}`)
 }
 
-/** When a window resets, as a day and a time: "Today 8:50 am", "Tomorrow
- *  8:50 am", else the page's short date, "10 Dec 8:00 am"; the time in the
- *  locale's own 12- or 24-hour clock, as the old reset words had it. The
- *  Resets cell's tooltip says it (resetTitle). '' for a time that cannot be
- *  read. */
+/** When a window resets, as a day and a time: "Today 20:50", "Tomorrow
+ *  08:50", else the page's short date, "10 Dec 08:00"; the time on the
+ *  24-hour clock, as the Services overlay and the Machines page write it
+ *  (services/servicesModel.ts clockText; 2.1.3-beta.33 lane V2: one time
+ *  style in the app). The Resets cell's tooltip says it (resetTitle). ''
+ *  for a time that cannot be read. */
 export function resetDayTime(iso: string, now: number): string {
   const at = new Date(iso).getTime()
   if (!Number.isFinite(at)) return ''
   try {
-    const time = new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase()
+    const time = clockText(at)
     const days = calendarDays(now, at)
     const day = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : shortDate(at, now)
     return `${day} ${time}`
@@ -140,8 +138,8 @@ export function resetText(bucket: Pick<UsageBucket, 'resetsAt'>, now: number, us
 }
 
 /** The Resets cell's tooltip: the exact day and time it counts to, "Resets
- *  Tomorrow 8:50 am", "Back Tomorrow 8:50 am" for a used-up window, "Reset
- *  Today 1:05 pm" for one past its reset. '' for a time that cannot be read. */
+ *  Tomorrow 08:50", "Back Tomorrow 08:50" for a used-up window, "Reset
+ *  Today 13:05" for one past its reset. '' for a time that cannot be read. */
 export function resetTitle(bucket: Pick<UsageBucket, 'resetsAt'>, now: number, usedUp: boolean): string {
   const at = resetAt(bucket)
   const when = Number.isFinite(at) ? resetDayTime(bucket.resetsAt, now) : ''
@@ -164,37 +162,34 @@ export function hoursToReset(bucket: Pick<UsageBucket, 'resetsAt'>, now: number)
   return Math.ceil((at - now) / (60 * MINUTE_MS))
 }
 
-/** One window in the bar (the mockup's `.win`): its label; its one-rail
- *  mark and "N% used" (`.wu`); the hours to its reset as one big number
- *  ("14h"; for a used-up window, when it is back; one past its reset says
- *  "reset"), the exact day and time as its tooltip (resetTitle). `approx`:
- *  the figure is an estimate, "~36% used". `bold`: the window room is
- *  measured by (its label in the primary colour). */
-function WindowLine({ bucket, now, bold, usedUp, approx }: { bucket: UsageBucket; now: number; bold: boolean; usedUp: boolean; approx: boolean }) {
-  // A per-model window (Fable, Opus) is secondary (#564): beta.31's small,
-  // quiet label; the account-wide windows keep theirs.
-  const small = isModelBucket(bucket)
+/** One window in the bar (the mockup v2's `.win`): its label; its pie in
+ *  the one band rule's colour and "N%" (`.wu`), as the card draws its week;
+ *  the hours to its reset as one big number ("14h"; for a used-up window,
+ *  when it is back; one past its reset says "reset"), the exact day and
+ *  time as its tooltip (resetTitle). `approx`: the figure is an estimate,
+ *  "~36%". */
+function WindowLine({ bucket, now, usedUp, approx }: { bucket: UsageBucket; now: number; usedUp: boolean; approx: boolean }) {
   const used = usedNow(bucket, now)
   const hours = hoursToReset(bucket, now)
   const exact = resetTitle(bucket, now, usedUp)
   const said = hours === null ? resetText(bucket, now, usedUp) : `${usedUp ? 'back in' : 'resets in'} ${hours} ${hours === 1 ? 'hour' : 'hours'}`
   const words = usedText(used, approx)
   return (
-    <div className={`grid ${WINDOW_COLS} gap-x-3 items-center h-7`} data-testid="accounts-window">
+    <div className={`grid ${WINDOW_COLS} gap-x-3 items-center`} style={{ height: WINDOW_ROW_PX }} data-testid="accounts-window">
       <span
-        className={`${small ? 'text-[11px]' : 'text-[12px]'} leading-5 truncate`}
-        style={{ color: bold ? 'var(--text-primary)' : small ? MUTED : 'var(--text-secondary)' }}
+        className="text-[12px] leading-5 truncate"
+        style={{ color: 'var(--text-secondary)' }}
         onMouseEnter={titleWhenCut(bucket.label)}
         data-testid="accounts-window-label"
-        data-model={small ? 'true' : 'false'}
+        data-model={isModelBucket(bucket) ? 'true' : 'false'}
       >
         {bucket.label}
       </span>
-      <span className={`grid ${WINDOW_USED_COLS} gap-x-2 items-center whitespace-nowrap`} title={`${bucket.label} ${words}`}>
-        <UsageMeter rails={[used]} label={`${bucket.label} ${words}`} wide testId="accounts-window-meter" />
-        <span className="text-right tabular-nums leading-5 whitespace-nowrap" data-testid="accounts-used" aria-label={words}>
+      <span className="flex items-center gap-2 min-w-0 whitespace-nowrap" title={`${bucket.label} ${words}`}>
+        <UsagePie used={used} band={ragFor(used)} label={`${bucket.label} ${words}`} testId="accounts-window-pie" />
+        <span className="tabular-nums leading-5 whitespace-nowrap" data-testid="accounts-used" aria-label={words}>
           <span className="text-[15px] font-medium tracking-[-0.01em]" style={{ color: 'var(--text-primary)' }}>{`${approx ? '~' : ''}${used}`}</span>
-          <span className="ml-0.5 text-[11px]" style={{ color: MUTED }}>{USED_UNIT}</span>
+          <span className="ml-px text-[11px]" style={{ color: MUTED }}>{USED_PERCENT}</span>
         </span>
       </span>
       <span
@@ -213,11 +208,34 @@ function WindowLine({ bucket, now, bold, usedUp, approx }: { bucket: UsageBucket
   )
 }
 
+/** The window a card is judged by (#564): its 5h window while that is used
+ *  up and its week is not (the blocker), else its weekly window, else the
+ *  worst account-wide window it reports (a reading with none: its per-model
+ *  window used most, so the figure is never empty). */
+export function judgedWindow(buckets: readonly UsageBucket[], now: number): UsageBucket | null {
+  const five = mainWindow(buckets, 'session')
+  const week = mainWindow(buckets, 'weekly')
+  const weekUsed = week && Number.isFinite(week.percent) ? usedNow(week, now) : null
+  if (five && Number.isFinite(five.percent) && usedNow(five, now) >= 100 && (weekUsed === null || weekUsed < 100)) return five
+  if (week && weekUsed !== null) return week
+  let worst: UsageBucket | null = null
+  for (const b of shownBuckets(buckets, now, false)) if (!worst || usedNow(b, now) > usedNow(worst, now)) worst = b
+  return worst
+}
+
+/** The windows the bar draws, in the reading's order: every window, but the
+ *  5h one only while it is the window the account is judged by (#564: used
+ *  up and the week not, or the reading's only account-wide window). */
+export function barBuckets(buckets: readonly UsageBucket[], now: number): UsageBucket[] {
+  const five = mainWindow(buckets, 'session')
+  const judged = judgedWindow(buckets, now)
+  return shownBuckets(buckets, now, true).filter((b) => !five || b.key !== five.key || b.key === judged?.key)
+}
+
 /** The windows (the mockup's `.wins`): a head row that says "Resets in"
- *  over the hours, then every window the reading reports, each on its own
- *  28 px row. */
+ *  over the hours, then the windows (barBuckets), each on its own row as
+ *  tall as its pie and its air. */
 function Meters({ buckets, now, approx }: { buckets: readonly UsageBucket[]; now: number; approx: boolean }) {
-  const bold = boldKey(buckets)
   const out = usedUpWindow(buckets, now)
   return (
     <div className="flex flex-col" data-testid="accounts-meters">
@@ -226,8 +244,8 @@ function Meters({ buckets, now, approx }: { buckets: readonly UsageBucket[]; now
         <span />
         <span className="justify-self-end">{RESETS_IN}</span>
       </div>
-      {shownBuckets(buckets, now, true).map((b) => (
-        <WindowLine key={b.key} bucket={b} now={now} bold={b.key === bold} usedUp={out?.key === b.key} approx={approx} />
+      {barBuckets(buckets, now).map((b) => (
+        <WindowLine key={b.key} bucket={b} now={now} usedUp={out?.key === b.key} approx={approx} />
       ))}
     </div>
   )
@@ -368,7 +386,7 @@ function registryParts(p: UsageCellProps): UsageParts {
   const source = ok ? readingLine(ok, now) : null
   let body: React.ReactNode
   if (ok) body = <Meters buckets={ok.buckets} now={now} approx={false} />
-  else if (view?.status === 'no-session-yet') body = <Instead why={NO_SESSION_YET_LINE}>{FIGURE_NO_SESSION}</Instead>
+  else if (view?.status === 'no-session-yet') { const n = noSessionYet(item); body = <Instead why={n.why} testId="accounts-no-session-yet">{n.text}</Instead> }
   else if (view?.status === 'per-token') body = <Instead why={PER_TOKEN_LINE}>{FIGURE_PER_TOKEN}</Instead>
   else if (view?.status === 'ok') body = <Instead why={NO_LIMITS_WHY}>{FIGURE_NO_LIMITS}</Instead>
   else body = <Instead why={UNAVAILABLE_LINE} testId="accounts-unavailable">{FIGURE_UNAVAILABLE}</Instead>
@@ -476,6 +494,16 @@ export function lineFigure(item: LedgerItem, now: number, reading: boolean): Lin
   return { kind: 'figure', used, approx, rag: ragFor(used), label: worst.label }
 }
 
+/** A registry account with no reading yet: "No session" while none runs on
+ *  it; once one does (merged from every place the app knows of, the card's
+ *  sessions pill), "No reading", waiting for that session's first reading
+ *  (lane V2, review finding 5: a running account never says "No session"). */
+export function noSessionYet(item: Pick<LedgerItem, 'sessions' | 'entry'>): { kind: 'none'; text: string; why: string } {
+  return item.sessions.length > 0 || item.entry.inUse
+    ? { kind: 'none', text: FIGURE_NO_READING, why: `${WAITING_FIRST_LINE}.` }
+    : { kind: 'none', text: FIGURE_NO_SESSION, why: NO_SESSION_YET_LINE }
+}
+
 /** A line with no figure says why in a word or two; the dot's tooltip is
  *  the sentence the details say. */
 function noFigure(item: LedgerItem): LineFigure {
@@ -488,7 +516,7 @@ function noFigure(item: LedgerItem): LineFigure {
     return { kind: 'none', text: FIGURE_UNAVAILABLE, why: UNAVAILABLE_LINE, unavailable: true }
   }
   const view = item.view
-  if (view?.status === 'no-session-yet') return { kind: 'none', text: FIGURE_NO_SESSION, why: NO_SESSION_YET_LINE }
+  if (view?.status === 'no-session-yet') return noSessionYet(item)
   if (view?.status === 'per-token') return { kind: 'none', text: FIGURE_PER_TOKEN, why: PER_TOKEN_LINE }
   if (view?.status === 'ok') return { kind: 'none', text: FIGURE_NO_LIMITS, why: NO_LIMITS_WHY }
   return { kind: 'none', text: FIGURE_UNAVAILABLE, why: UNAVAILABLE_LINE, unavailable: true }

@@ -1,14 +1,25 @@
-import React, { useLayoutEffect, useRef, useState } from 'react'
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Session } from '../../stores/sessionStore'
 import { useClickOutside } from '../../hooks/useClickOutside'
 import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
+import { CompactViewItem } from './CompactView'
 import { placeMenu, type MenuPlacement } from '../../utils/menuPlacement'
 import type { SwitchAccountItem } from '../../utils/switchAccountItems'
+import { useSwitchList } from '../switch-account/useSwitchList'
+import { switchGroups } from '../switch-account/model'
+import { GroupHead, ResetHours, RowDot, RowName, RowTick, SharePill, useRowColour } from '../switch-account/SwitchRows'
+import { useSwitchDialogStore } from '../switch-account/SwitchAccountDialog'
+import { OTHER_ACCOUNTS, SWITCH_ACCOUNT } from '../accounts/words'
 import { pinMenuLabel, PIN_WHILE_RUNNING_HINT, WATCHDOG_CHECK_ITEMS, WATCHDOG_RUNTIME_HINT, WATCHDOG_UNAVAILABLE_HINT } from './sessionsPanelState'
 
 export type WatchdogCheckKey = 'rateLimit' | 'overload' | 'safeguard'
 
-const MIDDOT = String.fromCharCode(0xb7)
+/** The items the arrow keys step through: every enabled menu item that is
+ *  showing (those inside the folded Switch account list are not). */
+function menuItems(root: HTMLElement | null): HTMLElement[] {
+  if (!root) return []
+  return [...root.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([disabled])')].filter((el) => !el.closest('[data-open="false"]'))
+}
 
 interface SessionContextMenuProps {
   x: number
@@ -79,9 +90,70 @@ export default function SessionContextMenu({
   useClickOutside(menuRef, onDismiss)
   // Native panes (browser, artifacts) paint above HTML: step them aside while this menu is open.
   useMenuOccludesNativePanes()
-  const [accountOpen, setAccountOpen] = useState(false)
+  // 2.1.3-beta.33 (#550, the approved mockup v3): the account list opens
+  // with the menu.
+  const [accountOpen, setAccountOpen] = useState(true)
+  const switchListId = useId()
+  const switchItemRef = useRef<HTMLButtonElement>(null)
+  const focusFirstRow = useRef(false)
+  // The menu has the keyboard as it opens (the approved mockup v3: Up and
+  // Down step through the items, Right opens the account list and Left
+  // folds it, Escape or Tab closes the menu); the focus goes back where it
+  // was unless something else has taken it by then (Rename's field).
+  useEffect(() => {
+    const was = document.activeElement as HTMLElement | null
+    menuRef.current?.focus({ preventScroll: true })
+    return () => {
+      const now = document.activeElement
+      if (was && was.isConnected && (!now || now === document.body)) was.focus({ preventScroll: true })
+    }
+  }, [])
+  // Right on Switch account while the list is folded: it opens, and the
+  // first account has the focus.
+  useEffect(() => {
+    if (!accountOpen || !focusFirstRow.current) return
+    focusFirstRow.current = false
+    menuItems(menuRef.current).find((el) => el.closest('[data-testid="session-ctx-switch-list"]'))?.focus()
+  }, [accountOpen])
+  const onMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const k = e.key
+    if (k === 'Tab') { e.preventDefault(); onDismiss(); return }
+    const items = menuItems(menuRef.current)
+    const cur = document.activeElement as HTMLElement | null
+    const switchItem = switchItemRef.current
+    if (k === 'ArrowRight' && switchItem && cur === switchItem) {
+      e.preventDefault()
+      if (accountOpen) menuItems(menuRef.current).find((el) => el.closest('[data-testid="session-ctx-switch-list"]'))?.focus()
+      else { focusFirstRow.current = true; setAccountOpen(true) }
+      return
+    }
+    if (k === 'ArrowLeft' && switchItem && cur && (cur === switchItem || cur.closest('[data-testid="session-ctx-switch-list"]'))) {
+      e.preventDefault()
+      switchItem.focus()
+      setAccountOpen(false)
+      return
+    }
+    const i = cur ? items.indexOf(cur) : -1
+    let to: number | null = null
+    if (k === 'ArrowDown') {
+      // Before anything in the menu has the keyboard, Down starts at the
+      // first account it can switch to.
+      const first = items.findIndex((el) => el.getAttribute('role') === 'menuitemradio' && el.getAttribute('aria-checked') !== 'true')
+      to = i < 0 ? (first >= 0 ? first : 0) : (i + 1) % items.length
+    } else if (k === 'ArrowUp') to = i <= 0 ? items.length - 1 : i - 1
+    else if (k === 'Home') to = 0
+    else if (k === 'End') to = items.length - 1
+    if (to === null || !items[to]) return
+    e.preventDefault()
+    items[to].focus()
+  }
 
   const showSwitch = !!canSwitchAccount && !!switchItems && switchItems.length > 1 && !!onSwitchAccount
+  // The tab's Switch Account list, from the Accounts page's own model
+  // (switch-account/useSwitchList): read only while the item is offered.
+  const switchList = useSwitchList(showSwitch ? session : null)
+  const menuGroups = switchList ? switchGroups(switchList.rows, true) : []
+  const colourOf = useRowColour()
 
   // WP2 PR 4, P4.6 (row 58): Claude's account items act on a Claude account's
   // claude.ai session and Claude Code sign-in. In a Codex session they acted on
@@ -151,7 +223,11 @@ export default function SessionContextMenu({
   return (
     <div
       ref={menuRef}
-      className="fixed z-50 rounded-lg shadow-xl py-1 min-w-[180px]"
+      role="menu"
+      aria-label="Session"
+      tabIndex={-1}
+      onKeyDown={onMenuKeyDown}
+      className="fixed z-50 rounded-lg shadow-xl py-1 min-w-[180px] max-w-[300px] outline-none [&_button:focus-visible]:bg-[var(--surface-overlay)] [&_button:focus-visible]:outline-none"
       style={{
         left: placement?.left ?? x,
         top: placement?.top ?? y,
@@ -163,7 +239,7 @@ export default function SessionContextMenu({
         border: '1px solid var(--border-subtle)',
       }}
     >
-      <button
+      <button role="menuitem"
         onClick={onRename}
         className="w-full text-left px-3 py-1.5 text-xs hover:bg-[var(--surface-overlay)] transition-colors flex items-center gap-2"
         style={{ color: 'var(--text-primary)' }}
@@ -173,7 +249,7 @@ export default function SessionContextMenu({
       </button>
       {onPinConfig && (
         <>
-          <button
+          <button role="menuitem"
             onClick={onPinConfig}
             className="w-full text-left px-3 py-1.5 text-xs hover:bg-[var(--surface-overlay)] transition-colors flex items-center gap-2"
             style={{ color: 'var(--text-primary)' }}
@@ -235,7 +311,7 @@ export default function SessionContextMenu({
         </div>
       )}
       {hasGroup && (
-        <button
+        <button role="menuitem"
           onClick={onRemoveFromGroup}
           className="w-full text-left px-3 py-1.5 text-xs hover:bg-[var(--surface-overlay)] transition-colors flex items-center gap-2"
           style={{ color: 'var(--text-primary)' }}
@@ -255,7 +331,7 @@ export default function SessionContextMenu({
         <>
           <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
           {openArtifactsItem && (
-            <button
+            <button role="menuitem"
               onClick={() => { openArtifactsItem(); onDismiss() }}
               disabled={!hasWebSession}
               title={hasWebSession ? 'Open this account’s artifacts on claude.ai' : 'Authenticate claude.ai first'}
@@ -270,7 +346,7 @@ export default function SessionContextMenu({
             </button>
           )}
           {authenticateWebItem && (
-            <button
+            <button role="menuitem"
               onClick={() => { authenticateWebItem(); onDismiss() }}
               className="w-full text-left px-3 py-1.5 text-xs hover:bg-[var(--surface-overlay)] transition-colors flex items-center gap-2"
               style={{ color: 'var(--text-primary)' }}
@@ -293,7 +369,7 @@ export default function SessionContextMenu({
             </div>
           )}
           {signInCodeItem && !codeNotChecked && (
-            <button
+            <button role="menuitem"
               onClick={() => { if (codeSignedIn) return; signInCodeItem(); onDismiss() }}
               disabled={codeSignedIn}
               title={codeSignedIn ? 'Already signed in to Claude Code for this account' : 'Runs /login in this session’s terminal'}
@@ -321,7 +397,7 @@ export default function SessionContextMenu({
       {codexWebItem && !codexWebUnavailable && (
         <>
           <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
-          <button
+          <button role="menuitem"
             onClick={() => { codexWebItem(); onDismiss() }}
             title={codexWebSignedIn ? 'This account is signed in to chatgpt.com. To use a different chatgpt.com sign-in, sign out of chatgpt.com first (its line on the Accounts page)' : 'Sign this account in to chatgpt.com, in a sign-in window'}
             className="w-full text-left px-3 py-1.5 text-xs hover:bg-[var(--surface-overlay)] transition-colors flex items-center gap-2"
@@ -340,68 +416,94 @@ export default function SessionContextMenu({
       {showSwitch && (
         <>
           <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
-          <button
+          <button role="menuitem"
+            ref={switchItemRef}
             onClick={() => setAccountOpen((o) => !o)}
+            aria-expanded={accountOpen}
+            aria-controls={switchListId}
             className="w-full text-left px-3 py-1.5 text-xs hover:bg-[var(--surface-overlay)] transition-colors flex items-center gap-2"
             style={{ color: 'var(--text-primary)' }}
+            data-testid="session-ctx-switch"
           >
             <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.2">
               <circle cx="6" cy="4" r="2.2"/>
               <path d="M1.8 10.5c0-2 1.9-3.3 4.2-3.3s4.2 1.3 4.2 3.3" strokeLinecap="round"/>
             </svg>
-            <span className="flex-1">Switch Account</span>
-            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.2" style={{ transform: accountOpen ? 'rotate(90deg)' : undefined, transition: 'transform 150ms' }}>
-              <path d="M3.5 2.5L6.5 5l-3 2.5" strokeLinecap="round" strokeLinejoin="round"/>
+            <span className="flex-1">{SWITCH_ACCOUNT}</span>
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden
+              className="transition-transform duration-150 motion-reduce:transition-none" style={{ color: 'var(--text-muted)', transform: accountOpen ? 'rotate(90deg)' : undefined }}>
+              <path d="M3.5 1.5L7 5 3.5 8.5"/>
             </svg>
           </button>
-          {accountOpen && (
-            <div className="pl-2">
-              {switchItems!.map((item) => {
-                const isCurrent = item.active
-                // Inactive accounts (and a Codex account that needs attention)
-                // stay visible but can't be selected. The current account is
-                // always shown selectable (choosing it is a harmless no-op) even
-                // in the edge case where it was deactivated while in use.
-                // P3.6 (row 22): one list for every provider
-                // (utils/switchAccountItems).
-                const selectable = !item.disabled
-                return (
-                  <button
-                    key={item.value}
-                    disabled={!selectable}
-                    onClick={() => { if (selectable) { onSwitchAccount?.(item.value); onDismiss() } }}
-                    className={`w-full text-left px-3 py-1.5 text-xs transition-colors flex items-center gap-2 ${selectable ? 'hover:bg-[var(--surface-overlay)]' : 'cursor-default'}`}
-                    style={{ color: !selectable ? 'var(--text-muted)' : (isCurrent ? 'var(--text-primary)' : 'var(--text-secondary)') }}
-                    title={item.state && !selectable ? `${item.title} (${item.state})` : item.title}
-                  >
-                    <span className="w-3 shrink-0" style={{ color: 'var(--status-success)' }}>{isCurrent ? String.fromCodePoint(0x2713) : ''}</span>
-                    <span className="flex flex-col min-w-0">
-                      <span className="truncate">
-                        {item.label}
-                        {item.state && <span style={{ color: 'var(--text-muted)' }}>{` ${MIDDOT} ${item.state}`}</span>}
-                        {/* 2.1.3-beta.20 section 5 (frame 3): a helper tab's
-                            list marks each account's sign-in on its machine. */}
-                        {item.machine && <span style={{ color: item.machine.warn ? 'var(--status-warning)' : 'var(--text-muted)' }} data-testid="switch-account-machine">{` ${MIDDOT} ${item.machine.text}`}</span>}
-                      </span>
-                      {item.detail && <span className="truncate" style={{ fontSize: 10, lineHeight: '13px', color: 'var(--text-muted)' }}>{item.detail}</span>}
-                    </span>
-                  </button>
-                )
-              })}
+          {/* 2.1.3-beta.33 (#550, the approved mockup v3): the accounts signed
+              in on the tab's machine, Not in use then In use, the least used
+              first, each with its share and the hours to its reset; then
+              "Other accounts..." opens the dialog with every account. The
+              list folds with a short height change (none with reduced motion). */}
+          <div
+            id={switchListId}
+            role="group"
+            aria-label={SWITCH_ACCOUNT}
+            className="grid transition-[grid-template-rows] duration-150 motion-reduce:transition-none"
+            style={{ gridTemplateRows: accountOpen ? '1fr' : '0fr' }}
+            data-testid="session-ctx-switch-list"
+            data-open={accountOpen ? 'true' : 'false'}
+          >
+            <div className="min-h-0 overflow-hidden" style={{ visibility: accountOpen ? 'visible' : 'hidden' }}>
+              {menuGroups.map((g, gi) => (
+                <React.Fragment key={g.id}>
+                  {gi > 0 && <div className="my-1 ml-[30px] border-t" style={{ borderColor: 'var(--border-subtle)' }} />}
+                  <div role="group" aria-labelledby={`session-ctx-switch-group-${g.id}-head`} data-testid={`session-ctx-switch-group-${g.id}`}>
+                    <GroupHead id={g.id} inset="pl-[30px] pr-3" testId={`session-ctx-switch-group-${g.id}-head`} />
+                    {g.rows.map((row) => {
+                      const colour = colourOf(row)
+                      return (
+                        <button
+                          key={row.key}
+                          role="menuitemradio"
+                          aria-checked={row.current}
+                          aria-disabled={row.current || undefined}
+                          tabIndex={accountOpen ? undefined : -1}
+                          onClick={() => { if (row.current) return; onSwitchAccount?.(row.id); onDismiss() }}
+                          className={`w-full text-left px-3 py-1.5 text-xs transition-colors flex items-center gap-2 ${row.current ? 'cursor-default' : 'hover:bg-[var(--surface-overlay)]'}`}
+                          data-testid={`session-ctx-switch-row-${row.id}`}
+                        >
+                          <RowTick on={row.current} colour={colour} />
+                          <RowDot colour={colour} />
+                          <RowName row={row} />
+                          <SharePill row={row} testId={`session-ctx-switch-row-${row.id}-week`} />
+                          <ResetHours row={row} testId={`session-ctx-switch-row-${row.id}-reset`} />
+                        </button>
+                      )
+                    })}
+                  </div>
+                </React.Fragment>
+              ))}
+              {menuGroups.length > 0 && <div className="my-1 ml-[30px] border-t" style={{ borderColor: 'var(--border-subtle)' }} />}
+              <button role="menuitem"
+                tabIndex={accountOpen ? undefined : -1}
+                onClick={() => { onDismiss(); useSwitchDialogStore.getState().open(session.id) }}
+                className="w-full text-left pl-[30px] pr-3 py-1.5 text-xs hover:bg-[var(--surface-overlay)] transition-colors"
+                style={{ color: 'var(--text-primary)' }}
+                data-testid="session-ctx-switch-other"
+              >
+                {OTHER_ACCOUNTS}
+              </button>
             </div>
-          )}
+          </div>
         </>
       )}
 
       <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
-      <button
+      <button role="menuitem"
         onClick={onClose}
         className="w-full text-left px-3 py-1.5 text-xs hover:bg-[var(--surface-overlay)] transition-colors flex items-center gap-2"
         style={{ color: 'var(--status-danger)' }}
       >
         <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.2"><line x1="2" y1="2" x2="10" y2="10"/><line x1="10" y1="2" x2="2" y2="10"/></svg>
-        Close Session
+        Close session
       </button>
+      <CompactViewItem onDone={onDismiss} separated />
     </div>
   )
 }

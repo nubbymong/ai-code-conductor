@@ -43,7 +43,10 @@ vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({
 const h = React.createElement
 const { helperUpdateNotice, HELPER_UPDATE_WORDS, HELPER_UPDATE_ORIGIN } = await import('../../../src/renderer/utils/helperUpdate')
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
-const { useTabLinkStore, heldBackStyle, HELD_BACK, linkAtStart } = await import('../../../src/renderer/stores/tabLinkStore')
+const {
+  useTabLinkStore, heldBackStyle, HELD_BACK, linkAtStart, markRestarting, EARLY_OUTPUT_GRACE_MS,
+  noteStartIssued, isStartAwaited, noteOutputBeforeLanding, noteStartAnswered,
+} = await import('../../../src/renderer/stores/tabLinkStore')
 const { useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { default: KeepRunningDialog, KEEP_RUNNING_WORDS, CHIPS_MAX } = await import('../../../src/renderer/components/KeepRunningDialog')
@@ -193,7 +196,14 @@ describe('the held-back screen (the mockup\'s re-attaching)', () => {
     const tv = src('src/renderer/components/TerminalView.tsx')
     expect(tv).toMatch(/\.\.\.heldBackStyle\(link, reducedMotion\)/)
     expect(tv).toMatch(/data-link=\{link \?\? 'live'\}/)
-    expect(tv).toMatch(/onData\(sessionId, \(\) => \{[\s\S]{0,120}useTabLinkStore\.getState\(\)\.set\(sessionId, null\)/)
+    expect(tv).toMatch(/onData\(sessionId, \(\) => \{[\s\S]{0,260}useTabLinkStore\.getState\(\)\.set\(sessionId, null\)/)
+    // Restarting counts output only once its start came back, as the tab's record says, not this view's (lane V1 review, MINOR 1 and its recheck).
+    expect(tv).toMatch(/onData\(sessionId, \(\) => \{\s*if \(link === 'restarting' && isStartAwaited\(sessionId\)\) \{ noteOutputBeforeLanding\(sessionId\); return \}/)
+    expect(tv).toMatch(/exitHold\.begin\(\)\n\s*noteStartIssued\(sessionId, spawnToken\)/)
+    expect(tv).toMatch(/else noteStartAnswered\(sessionId, spawnToken, true\)/)
+    // The issuing view's answer lands the start even when that view is gone, for the view that took the session over.
+    expect(tv).toMatch(/if \(!nothingStarted && isCurrentSpawn\(sessionId, spawnToken\)\) \{ markLive\(\); noteStartAnswered\(sessionId, spawnToken, true\) \}/)
+    expect(tv).not.toMatch(/startLanded|outputBeforeLanding\.current/)
     expect(tv).toMatch(/listenForHelperUpdates\(\)/)
   })
 
@@ -211,6 +221,95 @@ describe('the held-back screen (the mockup\'s re-attaching)', () => {
     expect(tv).toMatch(/const reattaches = !!ssh && !shellOnly && \(session\?\.remoteVia === 'helper' \|\| sshWithReconnect\?\.reconnect === true\)\n\s*useTabLinkStore\.getState\(\)\.set\(sessionId, linkAtStart\(useTabLinkStore\.getState\(\)\.links\[sessionId\], reattaches\)\)\n\s*exitHold\.begin\(\)/)
     expect(tv).toMatch(/if \(nothingStarted\) useTabLinkStore\.getState\(\)\.set\(sessionId, null\)/)
     expect(tv).toMatch(/if \(lost\?\.restarting\) \{ useTabLinkStore\.getState\(\)\.set\(sessionId, 'restarting'\); markExited\(null, true\); return \}/)
+  })
+
+  // Lane V1 review (MINOR 1) and its recheck: which start a Restarting tab
+  // waits on is the tab's record (not a view's), so a view that took the
+  // session over reads the same answer as the one that issued it.
+  describe('the start a Restarting tab waits on (by tab, not by view)', () => {
+    const ID = 'start-tab'
+    const link = () => useTabLinkStore.getState().links[ID]
+    beforeEach(() => { vi.useFakeTimers(); useTabLinkStore.getState().set(ID, null) })
+    afterEach(() => { useTabLinkStore.getState().set(ID, null); vi.useRealTimers() })
+
+    it('a tab with no start issued awaits none, so output counts; an issued one is awaited until its answer', () => {
+      expect(isStartAwaited(ID)).toBe(false)
+      noteStartIssued(ID, 1)
+      expect(isStartAwaited(ID)).toBe(true)
+      noteStartAnswered(ID, 1, true)
+      expect(isStartAwaited(ID)).toBe(false)
+    })
+
+    it('only the latest issued start answers it: the answer of one a Restart replaced is ignored', () => {
+      noteStartIssued(ID, 1)
+      noteStartIssued(ID, 2)
+      noteStartAnswered(ID, 1, true)
+      expect(isStartAwaited(ID)).toBe(true)
+      noteStartAnswered(ID, 2, true)
+      expect(isStartAwaited(ID)).toBe(false)
+    })
+
+    it('a start that started nothing is answered too, with no grace', () => {
+      markRestarting(ID)
+      noteStartIssued(ID, 1)
+      noteOutputBeforeLanding(ID)
+      noteStartAnswered(ID, 1, false)
+      expect(isStartAwaited(ID)).toBe(false)
+      vi.advanceTimersByTime(EARLY_OUTPUT_GRACE_MS * 2)
+      expect(link()).toBe('restarting')
+    })
+
+    it('output set aside before the answer settles Restarting a grace after it; none set aside, no timer', () => {
+      markRestarting(ID)
+      noteStartIssued(ID, 1)
+      noteOutputBeforeLanding(ID)
+      noteStartAnswered(ID, 1, true)
+      vi.advanceTimersByTime(EARLY_OUTPUT_GRACE_MS - 1)
+      expect(link()).toBe('restarting')
+      vi.advanceTimersByTime(1)
+      expect(link()).toBeUndefined()
+      markRestarting(ID)
+      noteStartIssued(ID, 2)
+      noteStartAnswered(ID, 2, true)
+      vi.advanceTimersByTime(EARLY_OUTPUT_GRACE_MS * 2)
+      expect(link()).toBe('restarting')
+    })
+
+    it('a live tab drops the start it awaited, and the grace running for it', () => {
+      markRestarting(ID)
+      noteStartIssued(ID, 1)
+      noteOutputBeforeLanding(ID)
+      noteStartAnswered(ID, 1, true)
+      useTabLinkStore.getState().set(ID, null)
+      markRestarting(ID)
+      vi.advanceTimersByTime(EARLY_OUTPUT_GRACE_MS * 2)
+      expect(link()).toBe('restarting')
+      noteStartIssued(ID, 2)
+      useTabLinkStore.getState().set(ID, null)
+      expect(isStartAwaited(ID)).toBe(false)
+    })
+
+    it('a Restart pressed while the last start\'s grace runs does not end the new Restarting with it', () => {
+      markRestarting(ID)
+      noteStartIssued(ID, 1)
+      noteOutputBeforeLanding(ID)
+      noteStartAnswered(ID, 1, true)
+      vi.advanceTimersByTime(EARLY_OUTPUT_GRACE_MS - 100)
+      markRestarting(ID)
+      vi.advanceTimersByTime(EARLY_OUTPUT_GRACE_MS)
+      expect(link()).toBe('restarting')
+    })
+
+    it('a start issued while the last start\'s grace runs cancels it', () => {
+      markRestarting(ID)
+      noteStartIssued(ID, 1)
+      noteOutputBeforeLanding(ID)
+      noteStartAnswered(ID, 1, true)
+      vi.advanceTimersByTime(EARLY_OUTPUT_GRACE_MS - 100)
+      noteStartIssued(ID, 2)
+      vi.advanceTimersByTime(EARLY_OUTPUT_GRACE_MS)
+      expect(link()).toBe('restarting')
+    })
   })
 
   // Lane L15, second review round (MINOR): the link is set before the spawn,
@@ -256,6 +355,54 @@ describe('Update and restart, and Close the app (the mockup\'s dialogs)', () => 
     act(() => (container.querySelector('[data-testid="close-dialog-cancel"]') as HTMLButtonElement).click())
     expect([on.keep.mock.calls.length, on.all.mock.calls.length, on.cancel.mock.calls.length]).toEqual([1, 1, 1])
     expect(sentenceProblems(textsOf(container))).toEqual([])
+  })
+
+  // 2.1.3-beta.33 (lane V1, the Fable review of the released beta.32,
+  // finding 22; the approved "Notices and dialogs" mockup v1, its .btn and
+  // .btn--go): Close all and Cancel are bordered buttons and Keep running an
+  // outlined one in the brand colour, not bare text and a filled button;
+  // Close all takes the danger tint while pointed at or focused.
+  it('Close the app: its footer is two bordered buttons and an outlined Keep running; Close all goes danger under the pointer or the keyboard', async () => {
+    render('close')
+    await act(async () => { await Promise.resolve() })
+    const btn = (id: string) => container.querySelector(`[data-testid="${id}"]`) as HTMLButtonElement
+    const [all, cancel, keep] = ['close-dialog-discard', 'close-dialog-cancel', 'close-dialog-save'].map(btn)
+    for (const b of [all, cancel, keep]) {
+      expect(b.classList.contains('kr-btn'), b.textContent!).toBe(true)
+      // No variant colour of its own over the stylesheet's (a filled brand
+      // button, or bare text).
+      expect(b.style.background, b.textContent!).toBe('')
+      expect(b.style.backgroundColor, b.textContent!).toBe('')
+      expect(b.style.color, b.textContent!).toBe('')
+      expect(b.style.border, b.textContent!).toBe('')
+    }
+    // No inline style at all (the look is the stylesheet's alone), and the
+    // dialog source draws no DialogButton whose colours it has to null out.
+    for (const b of [all, cancel, keep]) expect(b.hasAttribute('style'), b.textContent!).toBe(false)
+    expect(src('src/renderer/components/KeepRunningDialog.tsx')).not.toMatch(/<DialogButton|KR_BUTTON|background: undefined/)
+    expect(keep.classList.contains('kr-btn--go')).toBe(true)
+    expect(all.classList.contains('kr-btn--go')).toBe(false)
+    expect(cancel.classList.contains('kr-btn--go')).toBe(false)
+    expect(all.hasAttribute('data-danger')).toBe(false)
+    act(() => { all.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+    expect(all.hasAttribute('data-danger')).toBe(true)
+    act(() => { all.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })) })
+    expect(all.hasAttribute('data-danger')).toBe(false)
+    act(() => { all.focus() })
+    expect(all.hasAttribute('data-danger')).toBe(true)
+    act(() => { keep.focus() })
+    expect(all.hasAttribute('data-danger')).toBe(false)
+    // The look, as the mockup's: a border, a 6% fill; Keep running's brand
+    // text, border at 46% and fill at 16%; the danger tint at 14%.
+    const css = src('src/renderer/styles.css')
+    const rule = (sel: string) => { const at = css.indexOf(`${sel} {`); expect(at, sel).toBeGreaterThan(-1); return css.slice(at, css.indexOf('}', at)) }
+    expect(rule('.kr-btn')).toContain('border: 1px solid var(--border-strong)')
+    expect(rule('.kr-btn')).toContain('color-mix(in srgb, var(--text-primary) 6%, var(--surface-raised))')
+    expect(rule('.kr-btn--go')).toContain('color: var(--brand)')
+    expect(rule('.kr-btn--go')).toContain('border-color: color-mix(in srgb, var(--brand) 46%, var(--surface-raised))')
+    expect(rule('.kr-btn--go')).toContain('background-color: color-mix(in srgb, var(--brand) 16%, var(--surface-raised))')
+    expect(rule('.kr-btn[data-danger]')).toContain('color: var(--status-danger)')
+    expect(rule('.kr-btn[data-danger]')).toContain('color-mix(in srgb, var(--status-danger) 14%, var(--surface-raised))')
   })
 
   it('Update and restart: its title, and the version it installs on its right', async () => {

@@ -345,7 +345,8 @@ describe('the tips, the cards, the user guide and README', () => {
     expect(tipBody('tip.sidebar-reorder')).toContain('**Alt+Up** or **Alt+Down**')
     expect(flat(TIPS_LIBRARY.find((t) => t.id === 'tip.sidebar-reorder')!.variants.primary.bodyMac!)).toContain('**Option+Up** or **Option+Down**')
     expect(tipBody('tip.remote-windows-drive-path')).toContain('a working folder that is a **drive path**')
-    expect(tipBody('tip.switch-account-carry')).toContain('**Carry this conversation**')
+    // 2.1.3-beta.33 (the surface sweep): the carry question's answers are Carry conversation and New conversation (planning #550, D48).
+    expect(tipBody('tip.switch-account-carry')).toContain('**Carry conversation**')
     // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
     expect(tipBody('tip.accounts-page-line')).toContain('**Right-click a card**')
     for (const id of ['tip.announce', 'tip.accounts-saved-views', 'tip.accounts-throwaway', 'tip.sidebar-reorder', 'tip.remote-windows-drive-path', 'tip.switch-account-carry']) {
@@ -403,7 +404,7 @@ describe('the tips, the cards, the user guide and README', () => {
     expect(card('multi-account')).toContain('shows every account as a card')
     expect(card('tips')).toContain('**Announce**')
     expect(card('tips')).toContain('Alt+Up / Alt+Down')
-    expect(card('machines')).toContain('**Carry this conversation** or **Start a new conversation**')
+    expect(card('machines')).toContain('**Carry conversation** or start a **New conversation**')
   })
 
   it('the cards show no superseded screen: the shell shot is cropped to the session, and the tips card uses it', () => {
@@ -444,7 +445,8 @@ describe('the tips, the cards, the user guide and README', () => {
     // Fix round 1: the usage strip's paragraph described the ledger L2
     // removed, and the Command buttons bullet the retired band labels.
     // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
-    expect(r).toContain('account\'s usage at once, one card each: its usage mark (the 5-hour window over the week), its figure, and the hours to its reset as one number.')
+    // 2.1.3-beta.33 (lane V2's Accounts page v2, its words by lane SB): one pie of the week per card.
+    expect(r).toContain('account\'s usage at once, one card each: one pie of the week used with its share, a red 5h mark when the 5-hour window is used up and the week is not, and the hours to its reset as one number.')
     // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover (planning #565)
     expect(r).toContain('while Anthropic rate-limits those checks, the page says so under its contexts, with a countdown to the next one, once for the whole page.')
     expect(r).toContain('**Announce**, the megaphone at the start of the Global buttons')

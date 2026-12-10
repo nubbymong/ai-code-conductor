@@ -100,7 +100,6 @@ function plugIn(): void {
     runner: ssh,
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
-    onOutput: () => {},
     log: (m) => logs.push(m),
   })
 }
@@ -434,7 +433,6 @@ describe('a Codex tab on a Windows machine reads its pictures from that machine\
       runner: winSsh,
       bundledSha256: () => SHA,
       systemPrefersDark: () => true,
-      onOutput: () => {},
       log: (m) => logs.push(m),
     })
   })

@@ -272,7 +272,6 @@ describe('core asks the tab\'s provider, by its id, through the registry', () =>
       runner: ssh,
       bundledSha256: () => SHA,
       systemPrefersDark: () => true,
-      onOutput: () => {},
       log: (m) => mine.push(m),
     })
   }

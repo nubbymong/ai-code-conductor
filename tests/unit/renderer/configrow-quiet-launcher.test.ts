@@ -26,11 +26,20 @@ describe('ConfigRow quiet launcher', () => {
     expect(container.querySelector('[title="Claude is working"]')).toBeNull()
   })
 
-  it('launch button is not status-green (neutral affordance)', () => {
-    act(() => root.render(React.createElement(ConfigRow, { ...(rowProps as any), config: baseConfig })))
-    const launch = container.querySelector('[title="Launch"]') as HTMLElement
-    expect(launch).toBeTruthy()
-    expect(launch.className).not.toContain('text-green')
+  // 2.1.3-beta.33 lane SB (mockup v8): the row is the button. What a click
+  // will do comes up in the logo's place under the pointer: a neutral mark,
+  // never status green.
+  it('the row is the start: a neutral mark in the logo\'s place, never status-green', () => {
+    const onLaunch = vi.fn()
+    act(() => root.render(React.createElement(ConfigRow, { ...(rowProps as any), onLaunch, config: baseConfig })))
+    const row = container.querySelector('[data-testid="config-row"]') as HTMLElement
+    expect(row.getAttribute('role')).toBe('button')
+    expect(row.getAttribute('title')).toBe('Start My Config')
+    const act2 = row.querySelector('.q2-act') as HTMLElement
+    expect(act2).toBeTruthy()
+    expect(act2.className).not.toContain('green')
+    act(() => row.click())
+    expect(onLaunch).toHaveBeenCalledTimes(1)
   })
 
   it('shows the SSH-Persistent pill for a default (detachable) ssh config', () => {
@@ -96,39 +105,30 @@ describe('ConfigRow quiet launcher', () => {
     expect(dot.compareDocumentPosition(type) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('in select mode the tick box stays ahead of the dot (mode before identity)', () => {
+  // 2.1.3-beta.33 lane SB (mockup v8): in select mode the tick box takes
+  // the harness logo's place; the dot stays first, so the colour still leads.
+  it('in select mode the tick box takes the logo\'s place, after the dot', () => {
     act(() => root.render(React.createElement(ConfigRow, { ...(rowProps as any), config: baseConfig, selectMode: true })))
     const row = container.querySelector('[data-testid="config-row"]')!
     const box = container.querySelector('[data-testid="config-row-select-checkbox"]')!
     const dot = container.querySelector('[data-testid="config-row-identity-dot"]')!
-    expect(row.firstElementChild).toBe(box)
-    expect(box.compareDocumentPosition(dot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(row.firstElementChild).toBe(dot)
+    expect(box.closest('.q2-lead')).toBe(container.querySelector('[data-testid="type-badge-claude"]')!.closest('.q2-lead'))
+    expect(row.hasAttribute('data-ticking')).toBe(true)
   })
 
-  // Phase 6 hover strip (replica R1/a1): an OPAQUE core, no translucent
-  // gradient over the badges, parked flush left of the count pill.
-  it('the hover strip core is OPAQUE (no from-surface0 gradient over the badges)', () => {
-    render(baseConfig)
-    const strip = container.querySelector('[data-testid="config-row-hover-actions"]') as HTMLElement
-    expect(strip).toBeTruthy()
-    expect(strip.className).not.toContain('bg-gradient-to-l')
-    expect(strip.className).not.toContain('from-surface0')
-    expect(strip.style.background).toContain('color-mix')
-    expect(strip.style.background).toContain('--surface-panel')
-  })
-
-  it('the hover strip parks flush LEFT of the running-count pill, which stays clickable', () => {
-    act(() => root.render(React.createElement(ConfigRow, { ...(rowProps as any), config: baseConfig, runningCount: 1 })))
-    const strip = container.querySelector('[data-testid="config-row-hover-actions"]') as HTMLElement
-    // 25px = the row's 8px padding + a 1-digit pill: flush, no sliver between.
-    expect(strip.style.right).toBe('25px')
+  // No hover strip (mockup v8): the row's other actions are behind More and
+  // on right-click; the running count is part of the one pill.
+  it('no hover strip: More opens the row\'s menu, and the running count sits in the one pill', () => {
+    const onContextMenu = vi.fn()
+    act(() => root.render(React.createElement(ConfigRow, { ...(rowProps as any), onContextMenu, config: baseConfig, runningCount: 1 })))
+    expect(container.querySelector('[data-testid="config-row-hover-actions"]')).toBeNull()
+    const more = container.querySelector('[data-testid="config-row-more"]') as HTMLButtonElement
+    expect(more.getAttribute('aria-haspopup')).toBe('menu')
+    act(() => more.click())
+    expect(onContextMenu).toHaveBeenCalledTimes(1)
     const pill = container.querySelector('[data-testid="config-row-running-count"]') as HTMLElement
-    expect(pill).toBeTruthy()
-    expect(pill.tagName).toBe('BUTTON')
-    expect(pill.hasAttribute('disabled')).toBe(false)
-    // With no pill it sits on the row padding instead.
-    act(() => root.unmount()); root = createRoot(container)
-    render(baseConfig)
-    expect((container.querySelector('[data-testid="config-row-hover-actions"]') as HTMLElement).style.right).toBe('8px')
+    expect(pill.closest('.cap')).not.toBeNull()
+    expect(pill.textContent).toBe('1')
   })
 })

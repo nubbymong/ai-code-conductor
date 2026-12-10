@@ -5,8 +5,14 @@
 // P3.16a ADR-009 lens B probe (B-K-1): the real spawnPty SSH branch, node-pty
 // faked with its Windows shape (the input socket on its agent, every other
 // event on its output socket, and node-pty's own output error handler).
-import { describe, it, expect, vi, afterEach } from 'vitest'
+//
+// The line the guard writes, and the reason a deferred spawn failure writes,
+// are main's own words, sent through the one output pipeline as MAIN_LINE
+// (src/main/session-output.ts, beta.33 lane S1): they reach the window, and
+// are never counted and never fed to the Watchdog.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import * as os from 'os'
+import { entriesOf, recordOutputReaders, type OutputReaders } from '../../helpers/session-output-readers'
 
 const h = vi.hoisted(() => ({
   ptys: [] as Array<{ file: string; inSocket: import('events').EventEmitter; outSocket: import('events').EventEmitter; kill: ReturnType<typeof import('vitest').vi.fn>; exit: Array<(e: { exitCode: number }) => void> }>,
@@ -44,7 +50,7 @@ vi.mock('electron', () => ({
   shell: { openExternal: () => {} },
 }))
 
-const { spawnPty, killPty, PTY_IO_FAILED_GRACE_MS } = await import('../../../src/main/pty-manager')
+const { spawnPty, killPty, PTY_IO_FAILED_GRACE_MS, writeDeferredSpawnFailureReason } = await import('../../../src/main/pty-manager')
 const { registerProvider } = await import('../../../src/main/providers')
 
 const { ClaudeProvider } = await import('../../../src/main/providers/claude')
@@ -69,7 +75,9 @@ const fakeWin = { webContents: { send: (ch: string, d: unknown) => { h.sent.push
 const failure = (code: string) => Object.assign(new Error(`io ${code}`), { code })
 let n = 0
 
-afterEach(() => { vi.useRealTimers() })
+let readers: OutputReaders
+beforeEach(() => { readers = recordOutputReaders() })
+afterEach(() => { vi.useRealTimers(); readers.restore() })
 
 describe('an SSH session\'s PTY (round 4, P3, P4)', () => {
   for (const side of ['input', 'output'] as const) {
@@ -89,7 +97,23 @@ describe('an SSH session\'s PTY (round 4, P3, P4)', () => {
       vi.advanceTimersByTime(1)
       expect(p.kill).toHaveBeenCalledTimes(1)
       expect(h.sent.some(([ch, d]) => ch === `pty:data:${SID}` && String(d).includes('stopped taking input'))).toBe(true)
+      // Main's own line: sent, never counted, never fed to the Watchdog.
+      expect(entriesOf(readers.counted, SID)).toEqual([])
+      expect(entriesOf(readers.fed, SID)).toEqual([])
       try { killPty(SID) } catch { /* gone */ }
     })
   }
+})
+
+describe('a deferred spawn failure\'s reason (main\'s own line)', () => {
+  it('reaches the window on the session\'s channel, and is never counted or fed to the Watchdog', () => {
+    const SID = `deferredfail${++n}`.padEnd(24, '0')
+    h.sent.length = 0
+    writeDeferredSpawnFailureReason(fakeWin, SID, new Error('the host control X was not applied'))
+    expect(h.sent).toHaveLength(1)
+    expect(h.sent[0][0]).toBe(`pty:data:${SID}`)
+    expect(String(h.sent[0][1])).toContain('the host control X was not applied')
+    expect(entriesOf(readers.counted, SID)).toEqual([])
+    expect(entriesOf(readers.fed, SID)).toEqual([])
+  })
 })

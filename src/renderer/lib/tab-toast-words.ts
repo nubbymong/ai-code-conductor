@@ -49,6 +49,23 @@ export const TOAST_WORDS = {
   needsYou: 'Needs you',
 } as const
 
+/** 2.1.3-beta.33 (lane V1; the approved "Notices and dialogs" mockup v1, its
+ *  re-attaching and Restart): a tab's link while it is not live
+ *  (stores/tabLinkStore.ts). Nothing is drawn as these words but the
+ *  status line's Restart: the lamps are rings and the card's pill the grey
+ *  dots, and these are what a reader hears of them, and their hover. */
+export const LINK_WORDS = {
+  /** A kept tab attaching to its session again. */
+  attaching: 're-attaching',
+  /** The tab's CLI restarting (its Restart, or the app's own). */
+  restarting: 'restarting',
+  /** Its link is off (its helper update failed): the mockup's mark for it. */
+  off: 'disconnected',
+  /** The status line's Restart, and the same button while it restarts. */
+  restart: 'Restart',
+  restartingButton: 'Restarting',
+} as const
+
 /** How long a notice stays, from the mockup's NOTES table. A notice that
  *  needs an answer (tone needs) and Disconnected have no time: they stay
  *  until they are answered or resolved. */

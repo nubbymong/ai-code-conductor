@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 import { readFileSync, readdirSync } from 'fs'
+import { createHash } from 'crypto'
 import { createRequire } from 'module'
 import { dirname, resolve } from 'path'
 // js-yaml comes in with electron-builder and is pinned in package.json's
@@ -15,6 +16,7 @@ import { spawnOptionsSchema } from '../../../src/main/ipc/pty-handlers'
 import { remoteFolderRefusal } from '../../../src/shared/remote-names'
 import { DEV_MANIFEST, HOST_HELPER_ROWS, hostHelperRowById, type HostHelperRow, type HostRowId } from '../../../src/main/remote-helper/manifest'
 import { hostTools, legOf } from '../../live/host-tools'
+import { createHomeChecker } from '../../helpers/home-guard-core.mjs'
 
 /**
  * The Remote helper e2e job of ci.yml (plan 2.1.3-beta.17, section A2, rule
@@ -1047,7 +1049,10 @@ describe('ci.yml: the Remote helper e2e macOS job, its first part (plan section 
     expect(ids.indexOf('remote-helper-e2e-windows')).toBe(ids.indexOf('remote-helper-e2e-macos') + 1)
     expect(ids.indexOf('helper')).toBe(ids.indexOf('remote-helper-e2e-windows') + 1)
     expect(mac['timeout-minutes']).toBe(40)
-    for (const s of mac.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
+    // No step raises it. One step has a shorter limit of its own (2.1.3-beta.33, lane CIX): the macos-x64 entry's tmux build, so a slow build fails fast instead of eating the job.
+    const limited = mac.steps.filter((s) => (s as { 'timeout-minutes'?: unknown })['timeout-minutes'] !== undefined)
+    expect(limited.map((s) => s.name)).toEqual(['Build tmux from its pinned release on a cache miss (macos-x64 entry)'])
+    expect((limited[0] as { 'timeout-minutes'?: unknown })['timeout-minutes']).toBe(10)
   })
 
   it('names, in each entry, a Mac runner, a Darwin target, the dev folder of its row of the helper table, that row, the host\'s own answer and the sshd prefix', () => {
@@ -1076,7 +1081,8 @@ describe('ci.yml: the Remote helper e2e macOS job, its first part (plan section 
     expect(JSON.stringify(mac)).not.toMatch(/secrets\.|GITHUB_TOKEN|github\.token/)
     const checkout = mac.steps.find((s) => String(s.uses ?? '').startsWith('actions/checkout@'))
     expect(checkout?.with).toEqual({ 'persist-credentials': false })
-    for (const u of mac.steps.filter((s) => s.uses).map((s) => String(s.uses))) expect(u, u).toMatch(/^actions\/[a-z-]+@[0-9a-f]{40}$/)
+    // GitHub's own actions only (the cache's restore and save halves included), each pinned by commit.
+    for (const u of mac.steps.filter((s) => s.uses).map((s) => String(s.uses))) expect(u, u).toMatch(/^actions\/[a-z-]+(\/(restore|save))?@[0-9a-f]{40}$/)
     for (const s of mac.steps) expect(String(s.run ?? ''), String(s.name)).not.toContain('${{')
     expect(JSON.stringify(mac.env ?? {})).not.toContain('runner.')
   })
@@ -1249,11 +1255,23 @@ describe('ci.yml: the Remote helper e2e macOS job, its first part (plan section 
 // macOS job's second part, on every entry: the helper and the fake CLI built
 // for the entry's target and signed ad hoc, the manifest, tmux, the fake CLI
 // as `claude` on the login PATH, the device check and the folder check.
+// 2.1.3-beta.33 (lane CIX): tmux from Homebrew's bottle on macos-arm64 only;
+// Homebrew has no Intel Mac bottles for tmux's chain any more, so macos-x64
+// builds the tmux release Homebrew ships from pinned source and keeps it in the cache.
+const TMUX_BREW = 'Install tmux from Homebrew (macos-arm64 entry)'
+const TMUX_X64 = [
+  'Restore the tmux build from the cache (macos-x64 entry)',
+  'Build tmux from its pinned release on a cache miss (macos-x64 entry)',
+  'Save the tmux build to the cache (macos-x64 entry)',
+  'Put the tmux build on the login PATH (macos-x64 entry)',
+]
+const TMUX_STEPS = [TMUX_BREW, ...TMUX_X64]
+const X64_UNLESS_CANCELLED = "${{ !cancelled() && matrix.leg == 'macos-x64' }}"
 const SECOND_PART = [
   'Install the pinned Rust toolchain and the entry\'s target',
   'Build the helper and the fake CLI for the entry\'s target, signed ad hoc',
   'Write the helper\'s manifest as for the installer',
-  'Install tmux from Homebrew',
+  ...TMUX_STEPS,
   'Give the account\'s login PATH a claude (the fake CLI) and the stand-in Codex',
   'Run the remote helper device check',
   'Fail a run in which no test ran, or one did not pass',
@@ -1267,7 +1285,8 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     expect(at.every((i) => i >= 0), JSON.stringify(macNames())).toBe(true)
     expect(at).toEqual(SECOND_PART.map((_, k) => macAt('Delete the throwaway keychain') + 1 + k))
     expect(macAt('Run the restart check on the machine')).toBe(at[at.length - 1] + 1)
-    for (const n of SECOND_PART) {
+    // The tmux steps run on one entry each (their conditions are pinned below); every other step on every entry.
+    for (const n of SECOND_PART.filter((x) => !TMUX_STEPS.includes(x))) {
       const s = macStep(n)
       expect(s.if, n).toBe('${{ !cancelled() }}')
       for (const e of [...macLegs(), OTHER]) expect(evalIf(s.if, { matrix: e }), `${e.leg}: ${n}`).toBe(true)
@@ -1301,11 +1320,106 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     }
   })
 
-  it('writes the manifest as the Linux job does, installs tmux from Homebrew, and puts on the login PATH what the Linux rc step puts there, checked over the job\'s sshd, with ~/.zshrc reading the restart check\'s env file', () => {
+  it('gets tmux on every entry by exactly one route: Homebrew\'s bottle on macos-arm64; on macos-x64 the cached build, built and saved on a cache miss only, then put on the login PATH (lane CIX)', () => {
+    const ctx = (e: Entry, hit: string, built: string): GhaContext => ({ matrix: e, steps: { 'tmux-cache': { outputs: { 'cache-hit': hit } }, 'tmux-build': { outcome: built } } })
+    const [brew, restore, build, save, put] = TMUX_STEPS.map((n) => macStep(n))
+    expect(brew.if).toBe(ARM64_UNLESS_CANCELLED)
+    expect(restore.if).toBe(X64_UNLESS_CANCELLED)
+    expect(put.if).toBe(X64_UNLESS_CANCELLED)
+    expect(build.if).toBe("${{ !cancelled() && matrix.leg == 'macos-x64' && steps.tmux-cache.outputs.cache-hit != 'true' }}")
+    expect(save.if).toBe("${{ !cancelled() && matrix.leg == 'macos-x64' && steps.tmux-build.outcome == 'success' }}")
+    expect((restore as { id?: string }).id).toBe('tmux-cache')
+    expect((build as { id?: string }).id).toBe('tmux-build')
+    for (const e of [...macLegs(), OTHER]) {
+      for (const hit of ['true', 'false', '']) {
+        // One route per entry, hit or miss: never both, never neither.
+        expect([brew, put].filter((s) => evalIf(s.if, ctx(e, hit, 'skipped'))).length, `${e.leg} ${hit}`).toBe(1)
+        expect(evalIf(restore.if, ctx(e, hit, 'skipped')), `${e.leg} ${hit}`).toBe(e.leg === 'macos-x64')
+        // Built only on the Intel entry, and only when the cache had no exact hit.
+        expect(evalIf(build.if, ctx(e, hit, '')), `${e.leg} ${hit}`).toBe(e.leg === 'macos-x64' && hit !== 'true')
+      }
+      // Saved only after a build that succeeded: never after a failed, timed-out or skipped one.
+      for (const outcome of ['success', 'failure', 'cancelled', 'skipped']) expect(evalIf(save.if, ctx(e, 'false', outcome)), `${e.leg} ${outcome}`).toBe(e.leg === 'macos-x64' && outcome === 'success')
+    }
+    expect(evalIf(brew.if, { matrix: OTHER })).toBe(false)
+    expect(brew.env).toEqual({ HOMEBREW_NO_AUTO_UPDATE: '1', HOMEBREW_NO_INSTALL_CLEANUP: '1' })
+    expect(String(brew.run).split('\n').map((l) => l.trim())).toContain('brew install tmux')
+    // No step of the job installs tmux from Homebrew on the Intel entry, where it builds openssl and ncurses from source.
+    for (const s of mac.steps.filter((x) => /brew install/.test(String(x.run ?? '')))) expect(evalIf(s.if, { matrix: OTHER }), String(s.name)).toBe(false)
+  })
+
+  it('on macos-x64 builds the tmux release Homebrew ships from source checked against pinned SHA-256s, stops after 10 minutes, keeps the program and its jemalloc, needing nothing else, in the cache under a key that names every version, and fails with its own message when there is none (lane CIX)', () => {
+    const [, restore, build, save, put] = TMUX_STEPS.map((n) => macStep(n))
+    const CACHE = 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
+    expect(String(restore.uses)).toBe(CACHE.replace('@', '/restore@'))
+    expect(String(save.uses)).toBe(CACHE.replace('@', '/save@'))
+    // The restore step takes exactly a path and a key: a lookup-only or a fail-on-cache-miss option would change what a hit does.
+    expect(Object.keys(restore.with ?? {})).toEqual(['path', 'key'])
+    expect(restore.with?.path).toBe('~/aicc-e2e-tmux')
+    expect(save.with).toEqual({ path: restore.with?.path, key: '${{ steps.tmux-cache.outputs.cache-primary-key }}' })
+    const env = build.env as Record<string, string>
+    expect(Object.keys(env)).toEqual(['TMUX_VERSION', 'TMUX_SHA256', 'LIBEVENT_VERSION', 'LIBEVENT_SHA256', 'UTF8PROC_VERSION', 'UTF8PROC_SHA256', 'JEMALLOC_VERSION', 'JEMALLOC_SHA256'])
+    for (const k of ['TMUX_SHA256', 'LIBEVENT_SHA256', 'UTF8PROC_SHA256', 'JEMALLOC_SHA256']) expect(env[k], k).toMatch(/^[0-9a-f]{64}$/)
+    // The key names each version, a digest of the build step itself (its run text and env, as JSON, SHA-256, first 12 hex digits) and the runner, so a
+    // change to any of them builds again. The digest is computed here from the step, so an edited recipe cannot keep the old key and restore a cache
+    // an older recipe made: this test fails and names the new digest, which goes into the key (a hand-kept revision number could be forgotten).
+    const key = String(restore.with?.key)
+    const digest = createHash('sha256').update(JSON.stringify({ run: String(build.run).replace(/\r\n/g, '\n'), env: build.env })).digest('hex').slice(0, 12)
+    const keyFor = (runner: string) => `remote-helper-e2e-tmux-${env.TMUX_VERSION}-libevent-${env.LIBEVENT_VERSION}-utf8proc-${env.UTF8PROC_VERSION}-jemalloc-${env.JEMALLOC_VERSION}-recipe-${digest}-${runner}-x86_64`
+    expect(key, `the build step's script or settings changed: its digest is now ${digest}; put it in the restore step's key, as recipe-${digest}`).toBe(keyFor('${{ matrix.runner }}'))
+    expect(evalValue(key, { matrix: OTHER })).toBe(keyFor('macos-15-intel'))
+    expect(restore.with).toEqual({ path: '~/aicc-e2e-tmux', key })
+    expect((put.env as Record<string, string>).TMUX_VERSION).toBe(env.TMUX_VERSION)
+    // A slow build fails its own step, not the job.
+    expect((build as { 'timeout-minutes'?: unknown })['timeout-minutes']).toBe(10)
+    expect(Number(mac['timeout-minutes'])).toBeGreaterThan(10)
+    const lines = String(build.run).trim().split('\n').map((l) => l.trim())
+    expect(lines[0]).toBe('set -euo pipefail')
+    expect(lines).toContain('rm -rf -- "${out:?}" "${src:?}"')
+    // Each tarball from its project's own release over https, checked before anything is unpacked.
+    const fetches = lines.filter((l) => l.startsWith('fetch '))
+    expect(fetches).toEqual([
+      'fetch tmux.tar.gz "https://github.com/tmux/tmux/releases/download/$TMUX_VERSION/tmux-$TMUX_VERSION.tar.gz"',
+      'fetch libevent.tar.gz "https://github.com/libevent/libevent/releases/download/release-$LIBEVENT_VERSION/libevent-$LIBEVENT_VERSION.tar.gz"',
+      'fetch utf8proc.tar.gz "https://github.com/JuliaStrings/utf8proc/archive/refs/tags/v$UTF8PROC_VERSION.tar.gz"',
+      'fetch jemalloc.tar.bz2 "https://github.com/jemalloc/jemalloc/releases/download/$JEMALLOC_VERSION/jemalloc-$JEMALLOC_VERSION.tar.bz2"',
+    ])
+    expect(lines).toContain('fetch() { curl -fsSL --retry 3 --max-time 120 -o "$1" "$2"; }')
+    const check = lines.indexOf('printf \'%s  %s\\n\' "$TMUX_SHA256" tmux.tar.gz "$LIBEVENT_SHA256" libevent.tar.gz "$UTF8PROC_SHA256" utf8proc.tar.gz "$JEMALLOC_SHA256" jemalloc.tar.bz2 | shasum -a 256 -c -')
+    expect(check).toBeGreaterThan(lines.indexOf(fetches[3]))
+    expect(check).toBeLessThan(lines.findIndex((l) => l.startsWith('unpack tmux')))
+    expect(lines).toContain('unpack tmux tmux.tar.gz; unpack libevent libevent.tar.gz; unpack utf8proc utf8proc.tar.gz; unpack jemalloc jemalloc.tar.bz2')
+    // libevent and utf8proc static, the system's ncurses; utf8proc and jemalloc on as Homebrew builds tmux on a Mac, jemalloc as Homebrew builds it
+    // (unprefixed, a library of its own) into the cached tree; pkg-config searches only those two folders.
+    expect(String(lines.find((l) => l.startsWith('(cd libevent')))).toContain('--disable-shared --enable-static --disable-openssl')
+    expect(String(lines.find((l) => l.startsWith('(cd utf8proc')))).toContain('make -j"$cpus" libutf8proc.a')
+    expect(String(lines.find((l) => l.startsWith('(cd jemalloc')))).toContain('./configure --prefix="$out" --disable-debug --with-jemalloc-prefix= --disable-static')
+    expect(lines.findIndex((l) => l.startsWith('(cd jemalloc'))).toBeLessThan(lines.findIndex((l) => l.startsWith('(cd tmux')))
+    const tmuxConf = String(lines.find((l) => l.startsWith('(cd tmux')))
+    for (const part of ['--prefix="$out"', '--enable-utf8proc', '--enable-jemalloc', 'PKG_CONFIG_LIBDIR="$deps/lib/pkgconfig:$out/lib/pkgconfig"', 'PKG_CONFIG_PATH=', 'make install']) expect(tmuxConf, part).toContain(part)
+    expect(lines).toContain('[ "$("$out/bin/tmux" -V)" = "tmux $TMUX_VERSION" ] || { echo "::error::the build is $("$out/bin/tmux" -V), not tmux $TMUX_VERSION"; exit 1; }')
+    // It links the jemalloc built beside it, and nothing outside the system's libraries and the cached tree's own.
+    expect(lines).toContain('own=$(otool -L "$out/bin/tmux" | tail -n +2 | awk \'{print $1}\' | grep "^$out/lib/libjemalloc" || true)')
+    expect(lines).toContain('[ -n "$own" ] || { echo "::error::the tmux build does not link the jemalloc built beside it"; exit 1; }')
+    expect(lines).toContain('if { otool -L "$out/bin/tmux"; otool -L "$own"; } | grep -v \':$\' | awk \'{print $1}\' | grep -vE "^(/usr/lib/|/System/Library/|$out/lib/)"; then echo "::error::the tmux build links a library outside the system\'s own and its jemalloc"; exit 1; fi')
+    // The step after it says plainly when there is no tmux, checks the cached program's version, and puts it where a login shell finds Homebrew's.
+    const p = String(put.run).trim().split('\n').map((l) => l.trim())
+    expect(p[0]).toBe('set -euo pipefail')
+    expect(p).toContain('built="$HOME/aicc-e2e-tmux/bin/tmux"')
+    expect(p).toContain('[ -x "$built" ] || { echo "::error::no tmux on this entry: the cache had none and the build step made none (it stops after 10 minutes; its log says why)"; exit 1; }')
+    expect(p).toContain('[ "$("$built" -V)" = "tmux $TMUX_VERSION" ] || { echo "::error::the cached tmux is $("$built" -V), not tmux $TMUX_VERSION"; exit 1; }')
+    expect(p).toContain('sudo install -m 755 "$built" /usr/local/bin/tmux')
+    // The login-shell probe cannot end the step silently: with pipefail and errexit, a probe that exits non-zero when it finds no tmux (or when the shell itself fails)
+    // would stop the step before its message. It answers "none" itself, and a failing shell leaves an empty answer for the message to name.
+    expect(p).toContain(`found=$(zsh -ilc 'command -v tmux || echo none' </dev/null 2>/dev/null | tail -n 1 || true)`)
+    expect(p).toContain('echo "an interactive login shell\'s tmux: ${found:-nothing}"')
+    expect(p).toContain('[ "$found" = /usr/local/bin/tmux ] || { echo "::error::an interactive login shell finds ${found:-nothing}, not /usr/local/bin/tmux"; exit 1; }')
+    // The device check still finds tmux as a login shell there does, wherever it came from.
+    expect(read('tests/live/remote-helper-device.live.ts')).toContain(`const found = sshRun('exec "$SHELL" -ilc "command -v tmux || echo none" </dev/null 2>/dev/null')`)
+  })
+
+  it('writes the manifest as the Linux job does, and puts on the login PATH what the Linux rc step puts there, checked over the job\'s sshd, with ~/.zshrc reading the restart check\'s env file', () => {
     expect(macStep('Write the helper\'s manifest as for the installer').run).toBe(step('Write the helper\'s manifest as for the installer').run)
-    const tmux = macStep('Install tmux from Homebrew')
-    expect(tmux.env).toEqual({ HOMEBREW_NO_AUTO_UPDATE: '1', HOMEBREW_NO_INSTALL_CLEANUP: '1' })
-    expect(String(tmux.run).split('\n').map((l) => l.trim())).toContain('brew install tmux')
     const claude = macStep('Give the account\'s login PATH a claude (the fake CLI) and the stand-in Codex')
     expect(claude.env).toEqual({ PORT: '${{ steps.sshd.outputs.port }}' })
     const lines = String(claude.run).trim().split('\n').map((l) => l.trim())
@@ -1342,11 +1456,13 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     expect(verdict.if).toBe(ARM64_UNLESS_CANCELLED)
     expect(verdict.env).toEqual(step('Fail the restart check when no test ran').env)
     expect(macAt('Run the restart check on the machine')).toBe(macAt('Fail the folder check when no test ran') + 1)
-    // Then the session folder's real-shell rows (lane L7 part 2f's fix round, pinned below), the password sshd, the real app and the password check of plan 2.1.3-beta.30 (steps L7.6 and L7.9, pinned below), the leg's summary of the checks it ran, and the upload (step L5.10).
+    // Then the session folder's real-shell rows (lane L7 part 2f's fix round) and the journals script's (aicc_planning#570), both pinned below, the password sshd, the real app and the password check of plan 2.1.3-beta.30 (steps L7.6 and L7.9, pinned below), the leg's summary of the checks it ran, and the upload (step L5.10).
     expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 1].name)).toBe("Run the session folder's real-shell rows on this runner's sh family (lane L7 part 2f)")
     expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 2].name)).toBe('Fail the real-shell rows when no test ran, or one did not pass')
-    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 3].name)).toBe('Provision a password sshd beside it on the Mac (macos-arm64 entry)')
-    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 4].uses)).toMatch(/^actions\/setup-python@/)
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 3].name)).toBe("Run the journals script's real-shell rows on this runner's sh (aicc_planning#570)")
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 4].name)).toBe('Fail the journals real-shell rows when no test ran, or one did not pass')
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 5].name)).toBe('Provision a password sshd beside it on the Mac (macos-arm64 entry)')
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 6].uses)).toMatch(/^actions\/setup-python@/)
     expect(macAt('List the checks the leg ran in its summary')).toBe(macAt('Fail the password check when no test ran') + 1)
     expect(macAt('Upload the two programs')).toBe(macAt('Fail the password check when no test ran') + 2)
     // The CLI it runs is the one that entry installed, before it, on the same entry.
@@ -2443,9 +2559,9 @@ function playwrightProblems(steps: Step[]): string[] {
 describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.1.3-beta.30, step L7.6), and the saved passwords (step L7.9)', () => {
   it('runs on the Linux job\'s linux-x64 entry only, after every module check and before the summary, in its order, whenever the job was not cancelled', () => {
     const ids = job.steps.map(stepId)
-    // Lane L7 part 2f's fix round: after the session folder's real-shell rows, which follow the logind check (pinned below).
-    const start = ids.indexOf('Fail the real-shell rows when no test ran, or one did not pass') + 1
-    expect(start - 3).toBe(ids.indexOf('Fail the logind check when no test ran, or one did not pass'))
+    // Lane L7 part 2f's fix round and aicc_planning#570: after the session folder's real-shell rows and the journals script's, which follow the logind check (pinned below).
+    const start = ids.indexOf('Fail the journals real-shell rows when no test ran, or one did not pass') + 1
+    expect(start - 5).toBe(ids.indexOf('Fail the logind check when no test ran, or one did not pass'))
     expect(ids.slice(start, start + LINUX_APP_STEPS.length)).toEqual(LINUX_APP_STEPS)
     expect(ids[start + LINUX_APP_STEPS.length]).toBe('List the checks the leg ran in its summary')
     for (const s of job.steps.slice(start, start + LINUX_APP_STEPS.length)) {
@@ -2457,9 +2573,9 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
 
   it('runs on the macOS job\'s macos-arm64 entry only, after the restart check and before the summary, in its order: the password sshd, the app with a keychain of the run\'s, then the password check', () => {
     const ids = mac.steps.map(stepId)
-    // Lane L7 part 2f's fix round: after the session folder's real-shell rows, which follow the restart check (pinned below).
-    const start = ids.indexOf('Fail the real-shell rows when no test ran, or one did not pass') + 1
-    expect(start - 3).toBe(ids.indexOf('Fail the restart check when no test ran, or one did not pass'))
+    // Lane L7 part 2f's fix round and aicc_planning#570: after the session folder's real-shell rows and the journals script's, which follow the restart check (pinned below).
+    const start = ids.indexOf('Fail the journals real-shell rows when no test ran, or one did not pass') + 1
+    expect(start - 5).toBe(ids.indexOf('Fail the restart check when no test ran, or one did not pass'))
     expect(ids.slice(start, start + MAC_APP_STEPS.length)).toEqual(MAC_APP_STEPS)
     expect(ids[start + MAC_APP_STEPS.length]).toBe('List the checks the leg ran in its summary')
     for (const s of mac.steps.slice(start, start + MAC_APP_STEPS.length)) {
@@ -3451,5 +3567,84 @@ describe('ci.yml: the session folder\'s real-shell rows on every Linux and Mac e
     expect(file).toContain(String.raw`if (POSIX) describe('the session\'s folder through the sh family\'s wrapper, on real shells (lane L7 part 2f)', () => {`)
     expect(file).toContain(String.raw`if (WIN) describe('the session\'s folder through cmd.exe and PowerShell on a Windows machine, on the real shells (lane L7 part 2f)', () => {`)
     expect(file).not.toMatch(/describe\.skipIf/)
+  })
+})
+
+// aicc_planning#570 (beta.33 lane V5's review round, an independent recheck): the `journals`
+// script's sh block had never run on a real sh (the `test` job does not start on a dispatch, and
+// the session folder's step runs another file), so its write path had only text pins behind it.
+// Its file on every Linux and Mac entry, right after the session folder's verdict, then its own
+// verdict and its row in the leg's summary. The file registers each system's rows on that system
+// only, so a run on one counts no skipped row as not passed (scripts/ci/vitest-ran.mjs).
+describe('ci.yml: the journals script\'s real-shell rows on every Linux and Mac entry (aicc_planning#570)', () => {
+  const RUN = 'npx vitest run tests/unit/remote-helper/journals-real-shell.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-journals-real-shell.json"'
+  const rows: Array<[string, () => Job, () => Entry[]]> = [
+    ['Linux', () => job, () => [entry(job, 'linux-x64'), entry(job, 'linux-arm64')]],
+    ['macOS', () => mac, () => macLegs()],
+  ]
+  for (const [name, j, legs] of rows) {
+    it(`runs on every ${name} entry right after the session folder's verdict, whenever the job was not cancelled, with retries off and a report of its own, then its verdict, and its row is in the summary`, () => {
+      const steps = j().steps
+      const ids = steps.map(stepId)
+      const at = ids.indexOf('Fail the real-shell rows when no test ran, or one did not pass') + 1
+      expect(at).toBeGreaterThan(0)
+      expect(ids[at]).toBe("Run the journals script's real-shell rows on this runner's sh (aicc_planning#570)")
+      expect(ids[at + 1]).toBe('Fail the journals real-shell rows when no test ran, or one did not pass')
+      const [runStep, verdict] = [steps[at], steps[at + 1]]
+      expect(legs().length).toBe(2)
+      for (const s of [runStep, verdict]) {
+        expect([s.if, s.shell], stepId(s)).toEqual(['${{ !cancelled() }}', 'bash'])
+        for (const m of legs()) expect(evalIf(s.if, { matrix: m }), `${stepId(s)} on ${m.leg}`).toBe(true)
+      }
+      expect(String(runStep.run).trim()).toBe(RUN)
+      expect(runStep.env).toEqual({ REMOTE_HELPER_OUT: '${{ runner.temp }}/remote-helper-e2e' })
+      expect(verdict.env).toEqual({ REPORT: '${{ runner.temp }}/remote-helper-e2e/vitest-journals-real-shell.json' })
+      expect(String(verdict.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
+      // Its report is its own: the session folder's verdict never reads it, and this one never reads the session folder's.
+      expect(String(runStep.run)).not.toContain('vitest-folder-real-shell.json')
+      expect(String(steps[ids.indexOf('List the checks the leg ran in its summary')].run)).toContain("row 'journals script real-shell rows (sh, aicc_planning#570)' vitest-journals-real-shell.json")
+    })
+  }
+
+  it('the file carries the quarantine header (CI only), registers each system\'s rows on that system only, and fails at load, not skips, where RUNNER_TEMP is missing', () => {
+    const file = read('tests/unit/remote-helper/journals-real-shell.test.ts')
+    // Its first line is the quarantine header (its two words split here, so this file is not taken for one).
+    expect(file.split('\n')[0].startsWith(`// ${'HOST'} ${'QUARANTINE'}: `)).toBe(true)
+    expect(file).toContain("if (POSIX) describe('the journals script on a real sh', () => {")
+    expect(file).toContain("if (WIN) describe('the journals script under the real powershell.exe', () => {")
+    expect(file).not.toMatch(/describe\.skipIf|\bit\.skipIf|\.skip\(|\.todo\(/)
+    // A POSIX run with no RUNNER_TEMP is an error at load (CI or not): it made no home, so it says nothing about the script.
+    expect(file).toContain("if (POSIX && !BASE) throw new Error('RUNNER_TEMP is needed: ")
+    expect(file).not.toMatch(/process\.env\.CI/)
+  })
+
+  // The first dispatch's two Linux legs (run 48451339041) ran the sh block on a real dash: seven rows passed, and the one that hands
+  // the script `..` and `../<id>` was refused by the home guard, which resolves a relative argument against the spawn's working
+  // folder: from the checkout, `..` is the runner's work folder, in a real home. The spawn now runs in the test home. The guard's own
+  // rule is run here on the CI layout (POSIX paths, nothing on disk), over the values that row passes.
+  it('the sh block\'s refused shapes (`..`, `../<id>`) are handed to the script from the test home, which the home guard accepts, and not from the checkout, which it refuses', () => {
+    const file = read('tests/unit/remote-helper/journals-real-shell.test.ts')
+    expect(file).toContain("cwd: h, env: { HOME: h, PATH: process.env.PATH || '/usr/bin:/bin' }")
+    const missing = (): never => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }) }
+    const checker = createHomeChecker({
+      platform: 'linux',
+      realRoots: ['/home/runner'],
+      allowedRoots: [{ path: '/home/runner/work/_temp', kind: 'tmp' }, { path: '/home/runner/work/ai-code-conductor/ai-code-conductor', kind: 'project' }],
+      fsImpl: { lstatSync: () => undefined, realpathSync: missing, readlinkSync: missing, readdirSync: () => [] },
+    })
+    const CHECKOUT = '/home/runner/work/ai-code-conductor/ai-code-conductor'
+    const TEST_HOME = '/home/runner/work/_temp/aicc-journals-sh-0123abcd/h3'
+    const OLD = '7399b534-0d3c-4b55-9f2a-0123456789ab'
+    const values = ['..', '.claude', '.', 'a/b', `../${OLD.slice(3)}`, 'x', OLD.toUpperCase(), '-home-dev-work', OLD]
+    for (const v of values) expect(checker.argHit(v, TEST_HOME), `from the test home: ${v}`).toBeNull()
+    // The checkout is what the first dispatch used: it refuses exactly the two parent shapes.
+    expect(values.filter((v) => checker.argHit(v, CHECKOUT) !== null)).toEqual(['..', `../${OLD.slice(3)}`])
+    expect(checker.classify(TEST_HOME)).toBeNull()
+  })
+
+  it('a report with one skipped row fails the verdict, and one with every row passed does not (what the file\'s registration is for)', () => {
+    expect(judge({ numTotalTests: 8, numPassedTests: 8, numFailedTests: 0, testResults: [] }).ok).toBe(true)
+    expect(judge({ numTotalTests: 8, numPassedTests: 7, numFailedTests: 0, testResults: [] }).ok).toBe(false)
+    expect(judge({ numTotalTests: 0, numPassedTests: 0, numFailedTests: 0, testResults: [] }).ok).toBe(false)
   })
 })

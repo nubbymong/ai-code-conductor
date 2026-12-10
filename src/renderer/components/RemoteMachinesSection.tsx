@@ -70,13 +70,14 @@ export interface OtherMachine {
  *  the owner's 10 px rule (note a3) is for the sidebar's group names. How
  *  remote tabs work is not on the page (plan section 3.4: the Feature
  *  Guide's Machines card carries it, lane L10). */
-function Head({ adding, canAdd, onAdd }: { adding: boolean; canAdd: boolean; onAdd: () => void }) {
+function Head({ adding, canAdd, onAdd, addRef }: { adding: boolean; canAdd: boolean; onAdd: () => void; addRef?: React.Ref<HTMLButtonElement> }) {
   return (
     <div className="flex items-center gap-2 min-h-7 flex-wrap">
       <h2 className="m-0 text-[14px] leading-5 font-medium" style={{ color: 'var(--text-primary)' }} data-testid="remote-machines-title">{W.otherMachines}</h2>
       <span className="text-[11px] leading-5" style={{ color: 'var(--text-muted)' }} data-testid="remote-machines-preview">{W.preview}</span>
       <span className="flex-1" />
       <button
+        ref={addRef}
         type="button"
         aria-pressed={adding}
         disabled={!canAdd}
@@ -93,7 +94,7 @@ function Head({ adding, canAdd, onAdd }: { adding: boolean; canAdd: boolean; onA
   )
 }
 
-export function OtherMachines({ state, readFailed, machines, context, onContext, oneColumn, current, lit = false, adding, now, onOpen, onOpenAccounts, onCheck, onRename, onAdd, onTurnOn, onRefresh }: {
+export function OtherMachines({ state, readFailed, machines, context, onContext, oneColumn, current, lit = false, adding, now, onOpen, onOpenAccounts, onCheck, onRename, onAdd, addRef, onTurnOn, onRefresh }: {
   state: RemoteMachinesState | null
   readFailed: boolean
   machines: readonly OtherMachine[]
@@ -113,6 +114,9 @@ export function OtherMachines({ state, readFailed, machines, context, onContext,
   /** Renames it; false when main refused (the card puts the name back). */
   onRename: (did: string, name: string) => Promise<boolean>
   onAdd: () => void
+  /** Add a machine's button: the focus comes back to it as the panel closes
+   *  (lane V2, review finding 9). */
+  addRef?: React.Ref<HTMLButtonElement>
   onTurnOn: () => void
   onRefresh: () => void
 }) {
@@ -120,7 +124,7 @@ export function OtherMachines({ state, readFailed, machines, context, onContext,
     if (!readFailed) return null
     return (
       <section className="mt-6" aria-label={W.otherMachines} data-testid="remote-machines">
-        <Head adding={adding} onAdd={onAdd} canAdd={false} />
+        <Head adding={adding} onAdd={onAdd} addRef={addRef} canAdd={false} />
         <div className="flex items-center gap-2 min-h-7" data-testid="remote-not-read">
           <span className="text-[12px] leading-5" style={{ color: 'var(--text-secondary)' }}>{MACHINE_WORDS.notRead}</span>
           <ReasonLine code="remote-state-unread" bare />
@@ -139,7 +143,7 @@ export function OtherMachines({ state, readFailed, machines, context, onContext,
   const listed = state.available && state.machines.length > 0
   return (
     <section className="mt-6" aria-label={W.otherMachines} data-testid="remote-machines" data-cols={oneColumn ? '1' : '2'}>
-      <Head adding={adding} onAdd={onAdd} canAdd={!notAvailable && state.switchOn} />
+      <Head adding={adding} onAdd={onAdd} addRef={addRef} canAdd={!notAvailable && state.switchOn} />
       {notAvailable && (
         <div className="flex items-center gap-2 min-h-7" data-testid="remote-not-available">
           <span className="text-[12px] leading-5" style={{ color: 'var(--text-secondary)' }}>{(state.bundledCode && MACHINE_REASON_WORDS[state.bundledCode].state) || MACHINE_WORDS.notAvailable}</span>
@@ -154,10 +158,10 @@ export function OtherMachines({ state, readFailed, machines, context, onContext,
           <LineButton onClick={onTurnOn} testId="remote-turn-on">{MACHINE_ACTIONS.turnOn}</LineButton>
         </div>
       )}
+      {/* The mockup's `.others .empty` (lane V2, review finding 18): the
+          line centred under the title, as "No match" is. */}
       {!notAvailable && state.switchOn && state.machines.length === 0 && (
-        <div className="flex items-center gap-2 min-h-7" data-testid="remote-none">
-          <span className="text-[12px] leading-5" style={{ color: 'var(--text-secondary)' }}>{MACHINE_WORDS.noMachines}</span>
-        </div>
+        <p role="status" className="m-0 pt-5 pb-2.5 text-center text-[12px] leading-5" style={{ color: 'var(--text-secondary)' }} data-testid="remote-none">{MACHINE_WORDS.noMachines}</p>
       )}
       {listed && (
         <div className="flex items-center gap-2 h-8 mt-1 mb-2 text-[12px] leading-4">

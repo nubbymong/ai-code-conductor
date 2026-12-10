@@ -152,14 +152,15 @@ describe('sidebar context menus — Quick Start + running lock', () => {
     expect(accountItemTexts()).toEqual([])
     renderSessionMenu({ session: { ...session, provider: 'codex' }, ...claudeItems, codeNotChecked: { label: 'Claude Code is off', reason: 'off' } })
     expect(accountItemTexts()).toEqual([])
-    // Nor a divider left behind for an empty block: only the one above Close.
-    expect(container.querySelectorAll('.my-1.border-t')).toHaveLength(1)
+    // Nor a divider left behind for an empty block: only the one above Close,
+    // and the one above Compact view (2.1.3-beta.33 lane SB, mockup v8).
+    expect(container.querySelectorAll('.my-1.border-t')).toHaveLength(2)
   })
 
   it("session menu: a Claude row keeps Claude's account items (the control)", () => {
     renderSessionMenu({ ...claudeItems })
     expect(accountItemTexts()).toEqual(['Open artifacts', 'Re-authenticate claude.ai...', 'Sign in to Claude Code'])
-    expect(container.querySelectorAll('.my-1.border-t')).toHaveLength(2)
+    expect(container.querySelectorAll('.my-1.border-t')).toHaveLength(3)
     // A session with no provider recorded is Claude.
     renderSessionMenu({ session: { ...session, provider: undefined }, ...claudeItems })
     expect(accountItemTexts()).toHaveLength(3)

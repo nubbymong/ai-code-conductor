@@ -20,6 +20,9 @@ import { isClaudeCodeTab } from '../hooks/useSwitchAccount'
 import { isAsleep, useSleepStore } from '../stores/sleepStore'
 import { CARD_STATE_SAY, CardGlyph, rgbChannels, type CardGlyphName, type CardState } from './sidebar/Badges'
 import { cardStateOf } from './sidebar/cardState'
+import { useTabLinkStore } from '../stores/tabLinkStore'
+import { useConfigStore } from '../stores/configStore'
+import { sidebarSessionOrder } from '../lib/sessionOrder'
 
 /** The session's display name: user-assigned work name, else the config label. */
 function displayNameOf(s: { customName?: string; label: string }): string {
@@ -152,16 +155,23 @@ function TabNeedsYouMark({ sessionId, on, open, color }: { sessionId: string; on
  * the Ask Conductor session gets the app monogram instead, because it is the
  * app answering rather than one of your projects. Rendered from ONE helper so
  * the normal and inline-rename branches cannot drift apart.
+ *
+ * The dot is its lamp, in the tab's own colour (--sc, styles.css .tab-dot).
+ * 2.1.3-beta.33 (lane V1; the approved "Notices and dialogs" mockup v1, its
+ * re-attaching): while the tab's session is not there yet (re-attaching,
+ * restarting, or its link off: stores/tabLinkStore.ts, the tab's data-link)
+ * the lamp is a ring, and it fills again on attach, by one eased number
+ * (styles.css --ring); no pulse.
  */
-function TabGlyph({ kind, color }: { kind?: 'ask'; color: string }) {
+function TabGlyph({ kind }: { kind?: 'ask' }) {
   if (kind === 'ask') {
     return <BrandMark className="tab-ask" />
   }
   return (
     <span
       className="tab-dot"
-      style={{ backgroundColor: color }}
       aria-hidden
+      data-testid="tab-lamp"
     />
   )
 }
@@ -324,6 +334,15 @@ interface TabBarProps {
 
 export default function TabBar({ activeView, openPageTabs, onActivateSession, onActivatePage, onClosePage }: TabBarProps) {
   const { sessions, activeSessionId } = useSessionStore()
+  // The tabs in the sidebar's order (lane V3, lib/sessionOrder.ts): its top to
+  // bottom is this strip's left to right, live as sessions move or regroup.
+  const configs = useConfigStore((s) => s.configs)
+  const groups = useConfigStore((s) => s.groups)
+  const sections = useConfigStore((s) => s.sections)
+  const orderedSessions = React.useMemo(
+    () => sidebarSessionOrder(sessions, { configs, groups, sections }),
+    [sessions, configs, groups, sections],
+  )
   const renamingSessionId = useSessionStore((s) => s.renamingSessionId)
   const beginRename = useSessionStore((s) => s.beginRename)
   const renameSession = useSessionStore((s) => s.renameSession)
@@ -335,6 +354,8 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
   useSleepStore((s) => s.graceTick)
   const theme = useResolvedTheme()
   const headerType = useRegionTypography('header')
+  // Each tab's link while its session is not live (lane V1: its lamp's ring).
+  const links = useTabLinkStore((s) => s.links)
 
   // Right-click context menu (screen-positioned, one at a time).
   const [menu, setMenu] = React.useState<{ id: string; x: number; y: number } | null>(null)
@@ -461,7 +482,7 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
         }}
         data-testid="tab-row"
       >
-      {sessions.map((session) => {
+      {orderedSessions.map((session) => {
         const needsAttention = session.needsAttention && !(activeSessionId === session.id && activeView === 'sessions')
         const isActive = activeSessionId === session.id && activeView === 'sessions'
         const color = resolveIdentityColor(session.identityColorKey ?? bucketLegacyColorToKey(session.color), theme)
@@ -501,6 +522,7 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
             data-open={isActive ? 'true' : undefined}
             data-state={state}
             data-ask={ask ? '' : undefined}
+            data-link={links[session.id]}
             style={ask ? undefined : ({ ['--sc' as string]: rgbChannels(color) } as React.CSSProperties)}
           >
             {isRenaming ? (
@@ -508,7 +530,7 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
               // the <input> isn't nested in interactive content (invalid HTML +
               // flaky focus in Chromium).
               <div className="tab-main">
-                <TabGlyph kind={session.kind} color={color} />
+                <TabGlyph kind={session.kind} />
                 <TabLabelEditor
                   initial={name}
                   onCommit={(v) => renameSession(session.id, v)}
@@ -534,7 +556,7 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
               >
                 {/* Its dot is its light: dim while the tab is off, bright
                     while it is open. The Ask session wears the app monogram. */}
-                <TabGlyph kind={session.kind} color={color} />
+                <TabGlyph kind={session.kind} />
                 <span className="tab-tx">
                   <span className="tab-nm">{name}</span>
                   <span className="tab-mk">

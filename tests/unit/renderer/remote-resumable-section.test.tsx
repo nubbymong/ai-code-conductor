@@ -152,11 +152,12 @@ async function mountThen(state: {
   })
 }
 
-const q = (sel: string) => container.querySelector(sel) as HTMLElement | null
-const qa = (sel: string) => [...container.querySelectorAll(sel)] as HTMLElement[]
+// The context menu and the dialogs are `fixed` and the section is inside a
+// size container (styles.css .views), so they are drawn on the page itself
+// (ui/PagePortal.tsx): queries go to the document, where the container is.
+const q = (sel: string) => document.querySelector(sel) as HTMLElement | null
+const qa = (sel: string) => [...document.querySelectorAll(sel)] as HTMLElement[]
 const cards = () => qa('[data-testid="remote-resumable-card"]')
-/** Dialogs render into the section's own tree (no portal), so document-wide
- *  queries would be identical — kept on `container` to prove that. */
 const click = async (el: HTMLElement | null) => {
   expect(el, 'element to click exists').toBeTruthy()
   await act(async () => { el!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
@@ -403,6 +404,8 @@ describe('Remote Resumable — context menu', () => {
     await mount()
     await rightClick(cards()[0])
     expect(q('[data-testid="rr-context-menu"]')).toBeTruthy()
+    // Drawn on the page, not inside the panel's size container (PagePortal).
+    expect(container.contains(q('[data-testid="rr-context-menu"]'))).toBe(false)
     expect(q('[data-testid="rr-ctx-resume"]')).toBeTruthy()
     expect(q('[data-testid="rr-ctx-remove"]')).toBeTruthy()
   })

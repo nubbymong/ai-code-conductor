@@ -23,8 +23,10 @@ export interface ChangelogEntry {
    * That summary also lists the warnings of every release the user passed
    * over on the way, each under its version; the notes of one release show
    * only its own. So restate a warning in each later release it still applies
-   * to (the summary shows a repeated sentence once). Leave the field out when
-   * a release has none.
+   * to (the summary shows a repeated sentence once), or, when the release
+   * before carries many, keep a release's own and carry the rest in one line
+   * that names that release (2.1.3-beta.33). Leave the field out when a
+   * release has none.
    */
   warnings?: string[]
   changes: {
@@ -40,6 +42,42 @@ export interface ChangelogEntry {
 // bracket-matching and tracks string quotes but NOT comments, so an apostrophe or
 // a backtick in a comment opens a phantom string and the parse fails.
 export const changelog: ChangelogEntry[] = [
+  {
+    version: '2.1.3-beta.33',
+    date: '2026-12-10',
+    highlights: 'Switch Account lists your accounts by their week: the ones not in use first, the least used at the top, each with its weekly share and the hours to its reset, and the account on a session\'s status line opens it. The Accounts page shows each account as one pie of its week. The sidebar, the title bar and the tab headers are redrawn from one design: a long sidebar list gets a Search, a Compact view draws the sidebar at about half the height, and the tabs follow the sidebar\'s order. A tab that is re-attaching or restarting shows it, Copy buttons on claude.ai work in the app, and a conversation carried to another account keeps its background workflows resumable. Built on Electron 45 (Chromium 156, Node 24).',
+    warnings: [
+      'Ctrl+1 to 9 and Ctrl+Tab now follow the sidebar\'s order, as the tab bar now does, so a number can open a different tab than it did in 2.1.3-beta.32. They also switch tab from inside a terminal, so a program in a terminal no longer receives Ctrl+3 to Ctrl+8 (the Escape and other control keys they type) or Ctrl+Tab.',
+      'The GitHub button over the corner of the terminal is gone. GitHub is now the last group in each tab\'s header: press it to show or hide the GitHub panel, or to open Configure GitHub for this session. Ctrl+/ still shows or hides the panel.',
+      'The Ungrouped heading in Running no longer has Close. Close those sessions one at a time with Close session in a card\'s right-click menu or the tab\'s close button, or Ctrl+click several cards (Cmd+click on a Mac) and press Close All.',
+      'Image paste and Snap into a tab through the session helper on a Mac you added are not available yet: the tab says image paste is not available and sends nothing. Until they are, copy the picture to that Mac another way (a shared folder, AirDrop or scp) and type its path in the prompt: Claude Code reads a picture from its path.',
+      'The Agent Canvas cannot open a page by its file path for a session on another machine, because the file is on that machine and the canvas reads only this computer\'s folders. Ask the agent to send the page itself instead (canvas_render with the page in html, not htmlPath). A built site on another machine cannot be shown yet.',
+      'After an update, each machine you added can read Needs Check on the Machines page until a tab starts there or you press Check, while its session helper is from an earlier version. Either one installs this version\'s helper there; a tab that starts there waits for that first.',
+      'Claude Code keeps each conversation with the account that started it, and stops one resumed on another account at its own question, This session belongs to another account, with Exit Claude Code picked. Switch Account asks first: Carry conversation, or New conversation; if you carry it, choose Copy to the account and continue at Claude Code\'s question (or Continue, and don\'t ask again, where Claude Code offers it): Exit Claude Code, picked when the question opens, ends the session.',
+      'The other warnings of 2.1.3-beta.32 still apply.',
+      'To go back to 2.1.3-beta.32, download its installer from the GitHub releases page and run it over this version.',
+    ],
+    changes: [
+      { type: 'feature', description: 'Switch account, in a session\'s right-click menu, lists the accounts signed in on the tab\'s machine in two groups, Not in use first and then In use, each with the least used of its week at the top. Each account shows a pill with its share of the week, coloured as the Accounts page colours it, and the hours to its reset. Other accounts opens the same list as a dialog with every account: one not signed in on the tab\'s machine has Sign in, which signs it in there, and one that cannot be used is shown with nothing to press, its reason when you point at it. Pressing the account at the far left of a session\'s status line opens that dialog too. The notice that an account is not signed in on a machine is now this dialog, and the question before a conversation is carried is its title and three answers: Carry conversation, New conversation and Cancel.' },
+      { type: 'feature', description: 'The Accounts page shows each account as one pie of its week, with the share used beside it. A red 5h mark shows beside the pie only while the 5-hour window is used up and the week is not. The small graphs and bars are gone, from the cards and from the Usage rows of an account\'s bar. Cards keep one width in two columns that do not stretch (one column in a narrow window), so opening the bar moves no card, and a card lifts a little under the pointer, as a machine\'s card does. A running account with no reading says No reading.' },
+      { type: 'feature', description: 'The sidebar is redrawn. Every group heading has one small style, its name as you typed it, with a count. Under Saved and Running is one row: Search, New and Select. Search is there only while the list is longer than the panel: type part of a name, Up and Down walk the matches, Enter goes to one and Escape clears. A saved config is one line, the same in Saved and in Quick Start: a click starts it, or opens it while it runs, and its other actions are under More and on a right-click. Ask Conductor and the tip are cards at the sidebar\'s foot, and the tip card counts the tips you have not seen, with Next.' },
+      { type: 'feature', description: 'Compact view, ticked in the sidebar\'s right-click menu or switched on as Compact sidebar in Settings, General, draws the whole sidebar at about half the height with smaller text. It is one setting, kept between runs.' },
+      { type: 'improvement', description: 'The title bar\'s status pills are joined groups, each led by its logo: Services and Sentinel together under the app\'s logo, and one group for each assistant that is on. Sentinel switched off is a ring with nothing to press, and a healthy dot is green. The bar no longer tints during an outage: the part that is not well says so. A session helper that needs you turns the Services dot amber, beating a few times, and pointing at Services says the state in words.' },
+      { type: 'improvement', description: 'A tab\'s header is one row of groups that never wraps: the app\'s, with the account the session is on (press it for Switch account) and the Watchdog; the assistant\'s, with its web sign-in and its CLI; SSH, with the machine (its address when you point at it); and GitHub. While a tab is re-attaching, restarting or disconnected, the account, figures and controls on its status line dim and take no press.' },
+      { type: 'improvement', description: 'The tabs follow the sidebar\'s order, as it changes: each section\'s groups and sessions, then the groups in no section, then the sessions in no group, and Ask Conductor last. Ctrl+1 to 9 and Ctrl+Tab follow the same order.' },
+      { type: 'improvement', description: 'A tab whose session is re-attaching or restarting shows its lamp as a ring on its tab and in its header, and grey dots on its sidebar card, each filling in when the session is back. Restart on the status line reads Restarting until then.' },
+      { type: 'improvement', description: 'One colour rule for every share used: green under 50%, amber from 50%, red from 90%, on the Accounts page, in Switch account and in the dots of the minimal multi-account footer, so a dot at 50% to 69% now reads amber where it read green.' },
+      { type: 'improvement', description: 'Switch Account with Carry conversation keeps background workflows resumable: their journals go with the conversation to its new session id, on this computer and on a machine through the session helper, so a workflow started before the switch still resumes by its run id.' },
+      { type: 'improvement', description: 'The Machines page has a close cross, as the Accounts page does. A tab no session helper holds has End, asked first, beside Go to tab. Each machine\'s accounts are listed least used of the week first, as the Accounts page orders them. Add a machine opens on its Address field, and every time of day reads on the 24-hour clock, as the Services overlay writes it.' },
+      { type: 'improvement', description: 'The resume prompt, Announce and its session chooser say less: a state and a few words, with the reason when you point at it. The buttons of Close the app match the rest of the app\'s dialogs.' },
+      { type: 'improvement', description: 'Built on Electron 45 (Chromium 156, Node 24). Dependency updates include this round\'s security fixes.' },
+      { type: 'fix', description: 'Copy buttons on claude.ai now work in an account\'s browser pane and its Artifacts window. Only a page on claude.ai may write the clipboard there, and nothing may read it.' },
+      { type: 'fix', description: 'The multi-account footer stays one row on a narrow window: what does not fit folds into +N, so the terminal keeps its height.' },
+      { type: 'fix', description: 'The Services overlay takes the focus when it opens, so Escape closes it however you opened it, and gives the focus back to Services.' },
+      { type: 'fix', description: 'A session card names its model from its first draw (Fable 5.2, not the name in its config). A running Quick Start or saved row that runs one at a time has no start control that does nothing; Start another on it opens the Multi Spawn prompt.' },
+      { type: 'fix', description: 'Ctrl+1 to 9 and Ctrl+Tab switch tab from inside a terminal too: Ctrl+3 to 8 and Ctrl+Tab went to the terminal as control keys and did not switch tab. After a restart and Resume, the first time you open a restored tab its terminal has the keyboard.' },
+    ],
+  },
   {
     version: '2.1.3-beta.32',
     date: '2026-12-09',

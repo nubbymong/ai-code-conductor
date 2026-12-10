@@ -5,26 +5,27 @@
  * accounts count are machines/model.ts, tested in remote-machines-list and
  * remote-machines-accounts.
  *
- * PURE: machineList.ts. Times and dates are compared with the locale's own
- * words for them, so nothing here depends on this computer's settings.
+ * PURE: machineList.ts. Dates are compared with the locale's own words for
+ * them, so nothing here depends on this computer's settings. A time of day is
+ * the 24-hour clock the Services overlay writes (2.1.3-beta.33 lane V2,
+ * review finding 20): "14:06", never "02:06 PM".
  */
 import { describe, it, expect } from 'vitest'
-import { seenText, shortAddress } from '../../../src/renderer/utils/machineList'
+import { seenText, shortAddress, timeText } from '../../../src/renderer/utils/machineList'
 
 const MIN = 60_000
 const HOUR = 60 * MIN
 const DAY = 24 * HOUR
 // A fixed noon, so "today" and "yesterday" are the calendar's whatever the zone.
 const NOW = new Date(2026, 10, 30, 12, 0, 0).getTime()
-const time = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 const date = (t: number, year = false) => new Date(t).toLocaleDateString([], year ? { day: 'numeric', month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short' })
 
 describe('when a machine was last seen', () => {
   it('just now within two minutes, the time today, yesterday, days ago within a week, then the date', () => {
     expect(seenText(NOW, NOW)).toBe('just now')
     expect(seenText(NOW - 90_000, NOW)).toBe('just now')
-    expect(seenText(NOW - 2 * MIN, NOW)).toBe(time(NOW - 2 * MIN))
-    expect(seenText(NOW - 3 * HOUR, NOW)).toBe(time(NOW - 3 * HOUR))
+    expect(seenText(NOW - 2 * MIN, NOW)).toBe('11:58')
+    expect(seenText(NOW - 3 * HOUR, NOW)).toBe('09:00')
     expect(seenText(NOW - DAY, NOW)).toBe('yesterday')
     expect(seenText(NOW - 3 * DAY, NOW)).toBe('3 days ago')
     expect(seenText(NOW - 6 * DAY, NOW)).toBe('6 days ago')
@@ -44,6 +45,24 @@ describe('when a machine was last seen', () => {
   })
 })
 
+
+describe('a time on the page, as the Services overlay writes it (review finding 20)', () => {
+  it('today\'s is the 24-hour clock alone, with no AM or PM', () => {
+    const afternoon = new Date(2026, 10, 30, 14, 6).getTime()
+    expect(timeText(afternoon, NOW)).toBe('14:06')
+    expect(seenText(new Date(2026, 10, 30, 14, 6).getTime(), new Date(2026, 10, 30, 18, 0).getTime())).toBe('14:06')
+    expect(timeText(new Date(2026, 10, 30, 0, 5).getTime(), NOW)).toBe('00:05')
+  })
+
+  it('another day\'s is its day, its month and the 24-hour clock', () => {
+    expect(timeText(new Date(2026, 10, 29, 23, 10).getTime(), NOW)).toBe('29 Nov 23:10')
+    expect(timeText(new Date(2026, 11, 6, 9, 4).getTime(), NOW)).toBe('6 Dec 09:04')
+  })
+
+  it('a time that is not one has no words', () => {
+    expect(timeText(Number.NaN, NOW)).toBe('')
+  })
+})
 
 describe('a card\'s address', () => {
   it('user@host, with its port only when it is not 22', () => {

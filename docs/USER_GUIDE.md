@@ -291,9 +291,9 @@ PTY integrity, the Session Watchdog and the event log. The overlay opens in
 the view you chose last.
 
 - **A card that needs you** says why. A failed helper on this computer has
-  **Start**, and the pill reads **Down** in red; a machine that needs you
-  has **Reconnect**, and the pill then turns amber, with no word; point at
-  it for which card.
+  **Start**, and Services in the title bar reads **Down** in red; a machine
+  that needs you has **Reconnect**, and the Services dot then turns amber,
+  with no word.
 - **A card's menu** has **Open machine**, which shows that machine on the
   Machines page, **Show log** and **Copy report**.
 
@@ -444,17 +444,18 @@ Keychain. Codex accounts are not limited this way.)
 
 Claude Code keeps each conversation with the account that started it. So
 switching a Claude Code tab that has a conversation open asks first: **Carry
-this conversation** (Claude Code then asks whether to copy it to the other
+conversation** (Claude Code then asks whether to copy it to the other
 account; copying shares its history, including the files Claude read, with
-that account) or **Start a new conversation**. **Cancel** changes nothing.
+that account) or **New conversation**. **Cancel** changes nothing.
 While Claude Code's own question, *This session belongs to another account*,
 is on screen, a note in the tab says what each answer does. If Claude Code
 ends at it, the tab offers **Start a new conversation**, and **Switch back**
 when the account it came from can still be used.
 
 **The Accounts page** (Accounts on the left rail) shows every account as a
-card: its usage mark (the 5-hour window over the week), its figure, the hours
-to its reset as one number (**Resets 100 h**) and its sign-in. The cards are
+card: one pie of its week with the share used beside it (a red **5h** mark
+only while the 5-hour window is used up and the week is not), the hours to
+its reset as one number (**Resets 100 h**) and its sign-in. The cards are
 grouped **In use**, **Available** and **Not usable now**, each group in the
 order of the week; **Availability** (with **Hide in use**), **All** and your
 own saved views (**New view**: a name and rules such as **Weekly left**,
@@ -1034,8 +1035,9 @@ not show it. The conversation itself stays in Claude Code's files.
 The **Accounts** page (Accounts on the left rail) shows every account at once,
 Codex beside Claude Code, one card each, grouped In use, Available and Not
 usable now, each group in the order of the week. Each card shows its usage
-and the hours to its reset, and its details show every limit with the time
-to its reset. Each Codex account shows its 5-hour and
+and the hours to its reset, and its details show each limit as a pie with the
+hours to its reset (the 5-hour one only while it is used up and the week is
+not). Each Codex account shows its 5-hour and
 weekly allowance and its plan:
 
 - from an open session on the account, when there is one (**Updated**);

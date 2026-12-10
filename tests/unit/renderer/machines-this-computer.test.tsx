@@ -38,6 +38,22 @@ describe('This computer\'s card', () => {
     expect(visible($('machines-state'))).toBe('Ready')
   })
 
+  // Lane V2, review finding 3: the card answers the pointer as an account's
+  // card does (one function, MachineRows machineCardStyle, and its hover
+  // class: the surface lifts to the raised one at 36%, the outline firms).
+  it('answers the pointer: the shared hover class, no transition of its own; off, its surface and outline read the variables the rule eases', async () => {
+    install({ status: thisStatus() })
+    await mount(page())
+    expect(card().className.split(/\s+/)).toContain('card-lift')
+    expect(card().style.transition).toBe('')
+    // The page opens on This computer, so its card is lit; off, it is the
+    // style the card draws with current false.
+    const { machineCardStyle } = await import('../../../src/renderer/components/MachineRows')
+    const off = machineCardStyle(false)
+    expect(String(off.background)).toContain('var(--mc-surface, var(--surface-panel))')
+    expect(String(off.border)).toContain('var(--mc-line, var(--border-subtle))')
+  })
+
   // The owner's decision (30 Nov 2026): a Mac's mark is a neutral glyph, so
   // the card always names it macOS beside it.
   it('on a Mac: the neutral macOS glyph, named macOS with its version', async () => {

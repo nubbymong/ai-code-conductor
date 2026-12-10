@@ -6,6 +6,8 @@ import type { AutoCompactBounds } from '../../shared/types'
 import { sshAuthGiveUpMemory } from './sshAuthGiveUp'
 import { forgetSwitchOrigin } from '../utils/switchOrigin'
 import { reorderWithinScope, type DropPlace } from '../utils/reorderWithinScope'
+import { useConfigStore } from './configStore'
+import { sidebarSessionOrder } from '../lib/sessionOrder'
 
 export type SessionStatus = 'idle' | 'working' | 'complete' | 'error' | 'disconnected'
 export type SessionType = 'local' | 'ssh'
@@ -371,6 +373,22 @@ export function sameStatusValue(a: unknown, b: unknown, depth = 0): boolean {
   return true
 }
 
+/**
+ * The tab that takes over when the open one closes: its neighbour in the tab
+ * strip, which follows the sidebar's order (lib/sessionOrder.ts; 2.1.3-beta.33
+ * lane V3): the tab to its right, else the one to its left. Before the strip
+ * followed the sidebar, the store's last session was the rightmost tab, so
+ * "the last session" read as a neighbour; in the sidebar's order it can be a
+ * tab anywhere in the strip.
+ */
+function neighbourInTabOrder(sessions: readonly Session[], id: string): string | null {
+  const cfg = useConfigStore.getState?.()
+  const order = sidebarSessionOrder(sessions, { configs: cfg?.configs ?? [], groups: cfg?.groups ?? [], sections: cfg?.sections ?? [] })
+  const at = order.findIndex((s) => s.id === id)
+  if (at < 0) return sessions.filter((s) => s.id !== id).at(-1)?.id ?? null
+  return (order[at + 1] ?? order[at - 1])?.id ?? null
+}
+
 export const useSessionStore = create<SessionState>((set, get) => ({
   sessions: [],
   activeSessionId: null,
@@ -394,7 +412,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       const sessions = state.sessions.filter((s) => s.id !== id)
       const activeSessionId =
         state.activeSessionId === id
-          ? sessions[sessions.length - 1]?.id ?? null
+          ? neighbourInTabOrder(state.sessions, id)
           : state.activeSessionId
       return { sessions, activeSessionId }
     }),

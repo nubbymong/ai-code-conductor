@@ -144,7 +144,6 @@ function plugIn(machines?: RemoteMachines): void {
     runner: ssh,
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
-    onOutput: () => {},
     log: () => {},
     profileSignIn: () => ({}),
   })

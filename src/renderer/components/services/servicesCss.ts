@@ -45,6 +45,8 @@ export const SERVICES_CSS = `
 .svc-panel[data-view="advanced"] .svc-switch::before { transform: translateX(100%); }
 .svc-panel .svc-seg { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; border-radius: 5px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--text-muted); transition: color var(--svc-motion) var(--svc-ease); }
 .svc-panel .svc-seg:hover, .svc-panel .svc-seg[aria-selected="true"] { color: var(--text-primary); }
+/* The panel takes focus as it opens (lane V3, finding 14): no ring on the panel itself. */
+.svc-panel:focus { outline: none; }
 .svc-panel :is(.svc-seg, .svc-dots, .svc-act, .svc-row, .svc-card):focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
 .svc-panel .svc-note { flex: 1; min-width: 0; display: flex; justify-content: flex-end; }
 .svc-panel .svc-note-in { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 22px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--ctl-line); background: var(--card-surface); font-size: 11px; line-height: 14px; color: var(--text-primary); white-space: nowrap; overflow: hidden; opacity: 0; transform: translateY(3px); transition: opacity var(--svc-motion) var(--svc-ease), transform var(--svc-motion) var(--svc-ease); }

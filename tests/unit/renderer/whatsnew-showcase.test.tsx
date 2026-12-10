@@ -674,6 +674,10 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     'Sessions / Persistent tabs on the helper.': '2.1.3-beta.19',
     'Sessions / Send to all sessions.': '2.1.3-beta.21',
     'Sessions / Pictures, reviews on a machine.': '2.1.3-beta.21',
+    'Accounts & usage / Switch Account by week.': '2.1.3-beta.33',
+    'Accounts & usage / One pie per account.': '2.1.3-beta.33',
+    'Sessions / Search and Compact view.': '2.1.3-beta.33',
+    'Sessions / Tabs follow the sidebar.': '2.1.3-beta.33',
     'Accounts & usage / Codex accounts.': '2.1.1-beta.2',
     'Accounts & usage / Switch mid-session.': '2.1.0-beta.16',
     'Accounts & usage / claude.ai in the app.': '2.1.0-beta.16',
@@ -744,6 +748,26 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     // A fresh install keeps its introduction: the 2.1.3 lines are told
     // against a before.
     expect(titlesAt({ ...view, fresh: true }, '2.1.3-beta.18')).not.toContain('Send a prompt to every session.')
+  })
+
+  // 2.1.3-beta.33's VM review of the candidate (finding 1): its update
+  // screen told nothing of beta.33, whose four headline features had no
+  // curated line. A tester's anchor is the last final release, so beta.32 to
+  // beta.33 reads the whole 2.1.3 set: each of the four is in it, and no
+  // build before beta.33 tells them.
+  it('beta.33 tells its headline features to an upgrader, and no build before it does', () => {
+    const view = { anchor: '2.1.2', fresh: false, withClaude: true, withCodex: true }
+    const titlesAt = (v: typeof view, version: string): string[] =>
+      W.summaryContent(v, changelog, version).sections.flatMap((s) => s.items.map((i) => i.title))
+    const B33 = ['Switch Account by week.', 'One pie per account.', 'Search and Compact view.', 'Tabs follow the sidebar.']
+    const at33 = titlesAt(view, '2.1.3-beta.33')
+    const at32 = titlesAt(view, '2.1.3-beta.32')
+    for (const t of B33) {
+      expect(at33, t).toContain(t)
+      expect(at32, t).not.toContain(t)
+      // None of them needs Claude Code.
+      expect(titlesAt({ ...view, withClaude: false }, '2.1.3-beta.33'), t).toContain(t)
+    }
   })
 
   it('every tag parses as a version (an unreadable tag would rank oldest and never show)', () => {

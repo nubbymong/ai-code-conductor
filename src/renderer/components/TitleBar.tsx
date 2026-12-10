@@ -10,6 +10,7 @@ import { WindowControls } from './WindowControls'
 import { PrereleaseChip } from './PrereleaseChip'
 import { usesClaude, usesCodex } from '../onboarding/provider-choice'
 import { CardGlyph } from './sidebar/Badges'
+import { CapWord } from './ui/Cap'
 
 interface Props {
   sidebarOpen: boolean
@@ -38,21 +39,6 @@ interface ServiceStatusPayload {
   claudeReadAt: string | null
   codexReadAt: string | null
   worst: string
-}
-
-const SEVERITY: Record<string, number> = {
-  operational: 0,
-  under_maintenance: 1,
-  degraded_performance: 2,
-  partial_outage: 3,
-  major_outage: 4,
-}
-
-/** The highest-severity status among the pills shown. */
-function worstOf(statuses: (string | undefined)[]): string {
-  let worst = 'operational'
-  for (const s of statuses) if (s && (SEVERITY[s] ?? 0) > (SEVERITY[worst] ?? 0)) worst = s
-  return worst
 }
 
 const STATUS_COLORS: Record<string, string> = {
@@ -88,19 +74,6 @@ const STATUS_LONG_LABELS: Record<string, string> = {
   major_outage: 'Major Outage',
 }
 
-// The bar's degraded-state tint. Each is a full CSS colour VALUE — a token
-// reference, never a bare hex — because it goes into color-mix() below. It used
-// to be hex with an alpha suffix appended (`${hex}18`); when the hex became a
-// var() token that suffix made the whole background declaration invalid, and
-// the bar silently fell to transparent for every non-green status from June
-// until #275. partial_outage takes the same warm peach as its chip dot rather
-// than the brand blue it had drifted to.
-const STATUS_GRADIENT_COLORS: Record<string, string> = {
-  degraded_performance: 'var(--status-warning)',
-  partial_outage: 'var(--color-peach)',
-  major_outage: 'var(--status-danger)',
-}
-
 function formatRelative(iso: string): string {
   const ms = Date.now() - new Date(iso).getTime()
   if (ms < 60_000) return 'just now'
@@ -117,26 +90,35 @@ interface StatusPillProps {
    *  whose it is (the Codex CLI's part says "CLI"). */
   word?: string
   status: string | undefined
+  /** A part that is there only while it is not operational (an API): shut
+   *  in its place while it is, and eased open when it is not (the approved
+   *  mockup v8's API part, .jg-part[data-gone]). */
+  onlyWhenNotWell?: boolean
 }
 
 /**
  * One part of a provider's cap (planning #567, the approved sidebar mockup
  * v7's title bar): a dot in its status's colour and its word. While it is
- * not operational it is tinted in its tone and says how (styles.css .cap).
+ * not operational it is tinted in its tone and says how (styles.css .cap);
+ * the word eases in and out (CapWord).
  */
-function StatusPill({ label, word = label, status }: StatusPillProps) {
+function StatusPill({ label, word = label, status, onlyWhenNotWell = false }: StatusPillProps) {
   const dot = status ? STATUS_COLORS[status] || 'bg-overlay0' : 'bg-overlay0'
   const say = status ? STATUS_LONG_LABELS[status] || status : 'status unknown'
+  const well = !status || status === 'operational'
+  const gone = onlyWhenNotWell && well
   return (
     <span
       className="cap-part"
       data-tone={status ? STATUS_TONES[status] : undefined}
+      data-gone={gone ? '' : undefined}
+      aria-hidden={gone || undefined}
       title={`${label}: ${say}`}
       data-testid={`status-pill-${label}`}
     >
       <span className={`cap-dot ${dot}`} />
       <span>{word}</span>
-      {status && status !== 'operational' && <span className="cap-word">{STATUS_LABELS[status] || status}</span>}
+      <CapWord word={well ? null : STATUS_LABELS[status] || status} />
     </span>
   )
 }
@@ -149,6 +131,8 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   const [panelOpen, setPanelOpen] = useState(false)
   const [panelMounted, setPanelMounted] = useState(false)
   const panelCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // The Services part: the overlay gives focus back to it when Escape closes it.
+  const servicesRef = useRef<HTMLButtonElement | null>(null)
 
   const openPanel = () => {
     if (panelCloseTimer.current) { clearTimeout(panelCloseTimer.current); panelCloseTimer.current = null }
@@ -181,10 +165,6 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   const codexOn = useSettingsStore((s) => usesCodex(s.settings))
   const claudeReadAt = claudeOn ? serviceStatus?.claudeReadAt ?? null : null
   const codexReadAt = codexOn ? serviceStatus?.codexReadAt ?? null : null
-  const claudeShown = [serviceStatus?.claudeCode, serviceStatus?.claudeAi, serviceStatus?.api]
-  const codexShown = [serviceStatus?.codexCli, serviceStatus?.codexApi]
-  const worst = worstOf([...(claudeReadAt ? claudeShown : []), ...(codexReadAt ? codexShown : [])].map((c) => c?.status))
-  const gradientColor = STATUS_GRADIENT_COLORS[worst]
   const apiStatus = serviceStatus?.api?.status
   const codexApiStatus = serviceStatus?.codexApi?.status
   const tooltipOf = (lines: [string, ComponentStatus | null | undefined][], readAt: string): string => [
@@ -204,15 +184,14 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
       className="titlebar-drag flex items-center h-10 px-3 shrink-0 relative"
       style={{
         ...(isMac ? { paddingLeft: 84 } : {}),
-        ...(gradientColor ? {
-          background: `linear-gradient(90deg, var(--surface-panel) 0%, color-mix(in srgb, ${gradientColor} 9%, var(--surface-panel)) 30%, color-mix(in srgb, ${gradientColor} 15%, var(--surface-panel)) 50%, color-mix(in srgb, ${gradientColor} 9%, var(--surface-panel)) 70%, var(--surface-panel) 100%)`,
-          color: 'var(--text-on-chrome)',
-        } : {
-          background: 'var(--surface-panel)',
-          color: 'var(--text-on-chrome)',
-        }),
+        // One surface in every state (2.1.3-beta.33, lane V3; the approved
+        // mockup v8 draws no tint of the bar, an outage included): a status
+        // page that is not well is said by its own part, tinted, with its
+        // word (the API part eases in for it).
+        background: 'var(--surface-panel)',
+        color: 'var(--text-on-chrome)',
         // DEV instance accent: an unmistakable amber underline so a dev window is
-        // obvious next to a prod window. Composes with the status gradient above.
+        // obvious next to a prod window.
         ...(isDev ? { boxShadow: 'inset 0 -2px 0 var(--status-warning)' } : {}),
       }}
     >
@@ -250,42 +229,55 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
         <PrereleaseChip className="ml-2" />
       </div>
 
-      {/* One uniform gap between every cap (Services, Claude Code, Codex,
-          Sentinel, theme): the container gap is the ONLY spacing — no
-          per-chip margins, which produced alternating 4px/12px gaps. */}
+      {/* One uniform gap between every group (the app's, Claude's, Codex's,
+          then the theme): the container gap is the ONLY spacing — no
+          per-chip margins, which produced alternating 4px/12px gaps. Every
+          group is one capsule of one height, baseline and font (styles.css
+          .cap), as the approved mockup v8 draws the title bar. */}
       <div className="titlebar-no-drag flex items-center gap-2">
-        {/* Conductor services health pill + anchored diagnostics console (D1b) */}
-        <div className="relative">
-          <ConductorHealthPill open={panelOpen} onOpen={() => (panelOpen ? closePanel() : openPanel())} />
-          {panelMounted && <ConductorServicesPanel open={panelOpen} onClose={closePanel} onOpenMachine={onOpenMachine} />}
+        {/* 2.1.3-beta.33 (lane V3; the owner, 2026-12-09: "We can join it
+            with sentintel and tag the AICC logo on it like you ahve done with
+            claude"; the approved mockup v8): the app's own group, its logo,
+            then Services (it opens the Services overlay) and Sentinel. The
+            overlay stands under the group, right-aligned to it, outside the
+            capsule (which clips). */}
+        <div className="relative flex items-center">
+          <span className="cap" role="group" aria-label="AI Code Conductor" data-testid="status-group-aicc">
+            <span className="cap-logo" data-brand="aicc" aria-hidden data-testid="status-group-aicc-logo">
+              <BrandMark />
+            </span>
+            <ConductorHealthPill open={panelOpen} onOpen={() => (panelOpen ? closePanel() : openPanel())} buttonRef={servicesRef} />
+            <SentinelDot />
+          </span>
+          {panelMounted && <ConductorServicesPanel open={panelOpen} onClose={closePanel} onOpenMachine={onOpenMachine} returnFocusTo={servicesRef} />}
         </div>
         {/* Claude service status, while Claude Code is on: one cap, its
             logo and two parts (Claude Code + Claude.ai), with the API in the
-            tooltip and as a part of its own only when it is not operational. */}
+            tooltip and as a part of its own only when it is not operational
+            (shut in its place otherwise, so it eases in and out). */}
         {claudeReadAt && (
-          <span className="cap" title={claudeTooltip} data-testid="status-group-claude">
+          <span className="cap" role="group" aria-label="Claude" title={claudeTooltip} data-testid="status-group-claude">
             {/* Its logo, in the harness colour (styles.css [data-harness]). */}
             <span className="cap-logo" data-harness="claude" role="img" aria-label="Claude Code" title="Claude Code">
               <CardGlyph name="h-claude" />
             </span>
             <StatusPill label="Code" status={serviceStatus?.claudeCode?.status} />
             <StatusPill label="Claude.ai" status={serviceStatus?.claudeAi?.status} />
-            {apiStatus && apiStatus !== 'operational' && <StatusPill label="API" status={apiStatus} />}
+            <StatusPill label="API" status={apiStatus} onlyWhenNotWell />
           </span>
         )}
         {/* Codex service status from OpenAI's page, while Codex is on: one
             pill (the Codex CLI), with the Codex API in the tooltip and as its
             own pill only when it is not operational, as Claude's API is. */}
         {codexReadAt && (
-          <span className="cap" title={codexTooltip} data-testid="status-group-codex">
+          <span className="cap" role="group" aria-label="Codex" title={codexTooltip} data-testid="status-group-codex">
             <span className="cap-logo" data-harness="codex" role="img" aria-label="Codex" title="Codex">
               <CardGlyph name="h-codex" />
             </span>
             <StatusPill label="Codex" word="CLI" status={serviceStatus?.codexCli?.status} />
-            {codexApiStatus && codexApiStatus !== 'operational' && <StatusPill label="Codex API" word="API" status={codexApiStatus} />}
+            <StatusPill label="Codex API" word="API" status={codexApiStatus} onlyWhenNotWell />
           </span>
         )}
-        <SentinelDot />
         <ThemeToggle />
         {/* The window's own minimize, maximize and close (none on macOS, which
             keeps its native traffic lights). */}

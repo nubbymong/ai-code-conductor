@@ -4,8 +4,9 @@
 // account", Exit selected).
 //  - L5.1: before anything is killed, the question: carry this conversation
 //    (Claude Code then asks to copy it, which shares its history with that
-//    account) or start a new conversation there. Cancel, focused, changes
-//    nothing; no choice is remembered (plan D23).
+//    account) or start a new conversation there. Cancel changes nothing; no
+//    choice is remembered (plan D23). 2.1.3-beta.33 (D48): its title and three
+//    actions only.
 //  - L5.3: while Claude Code's prompt is on the tab's screen, a short note of
 //    what each of its answers does, advising against Change login. The app
 //    never types into that prompt.
@@ -42,7 +43,10 @@ import {
   readClaudeAccountPrompt,
   type ClaudeAccountPromptReading,
 } from '../../shared/claude-account-prompt'
-import { DialogBody, DialogButton, DialogFooter, DialogHeader, DialogOverlay, DialogPanel } from './ui/Dialog'
+import { DialogButton, DialogFooter, DialogOverlay, DialogPanel } from './ui/Dialog'
+import { useRowAccounts } from './MachineRows'
+import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
+import { CANCEL, CARRY_CONVERSATION, NEW_CONVERSATION, SWITCH_TO } from './accounts/words'
 
 /** How often a tab's screen is read for Claude Code's account prompt: the
  *  tab in front, and the others. L5r: a read is quiet (readTabScreen), so a
@@ -91,44 +95,62 @@ function sameReading(a: ClaudeAccountPromptReading | null, b: ClaudeAccountPromp
   return a.selected === b.selected && a.answers.length === b.answers.length && a.answers.every((x, i) => x === b.answers[i])
 }
 
-/** L5.1: the question before a Switch Account of a tab on a conversation. */
+/** L5.1: the question before a Switch Account of a tab on a conversation.
+ *  2.1.3-beta.33 (plan D48; nubbymong/aicc_planning#550, the approved
+ *  "Switch Account menu and dialog" mockup v3): cut to its title, "Switch to
+ *  <account>?" with the account's dot, and its three actions: Cancel, New
+ *  conversation, and Carry conversation, which has the focus as the mockup
+ *  draws it. Claude Code itself still asks before it copies a conversation to
+ *  the other account, so nothing is copied unasked. It sits above the Switch
+ *  Account dialog, which stays behind it until the switch goes. */
 export function SwitchChoiceDialog({ request }: { request: SwitchChoiceRequest }) {
   const titleId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
-  const cancelRef = useRef<HTMLButtonElement>(null)
+  const carryRef = useRef<HTMLButtonElement>(null)
   const cancel = useCallback(() => answerSwitchChoice('cancel'), [])
   useFocusTrap(panelRef, true, cancel, { onBody: true })
-  // D23: Cancel has the focus (the trap put it on the first control).
-  useEffect(() => { cancelRef.current?.focus() }, [])
-  const option = (choice: 'carry' | 'new', title: string, detail: string) => (
-    <button
-      type="button"
-      onClick={() => answerSwitchChoice(choice)}
-      className="w-full text-left rounded-[10px] px-3 py-2.5 focus-ring transition-colors hover:bg-[var(--surface-overlay)]"
-      style={{ border: '1px solid var(--border-subtle)' }}
-      data-testid={`switch-choice-${choice}`}
-    >
-      <span className="block text-[13px] font-medium" style={{ color: 'var(--text-primary)' }}>{title}</span>
-      <span className="block text-xs mt-0.5 leading-snug" style={{ color: 'var(--text-secondary)' }}>{detail}</span>
-    </button>
-  )
+  useEffect(() => { carryRef.current?.focus() }, [])
+  const dot = useToAccountColour(request.toId)
+  // Left and Right step through the three actions, as the mockup's.
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+    const stops = Array.from(panelRef.current?.querySelectorAll<HTMLElement>('button:not([disabled])') ?? [])
+    const i = stops.indexOf(document.activeElement as HTMLElement)
+    if (!stops.length) return
+    e.preventDefault()
+    stops[e.key === 'ArrowRight' ? (i + 1) % stops.length : i <= 0 ? stops.length - 1 : i - 1].focus()
+  }
   return createPortal(
     <PortalOnScreen>
-      <DialogOverlay testId="switch-choice-overlay">
-        <DialogPanel labelledBy={titleId} panelRef={panelRef} width="w-[460px]" testId="switch-choice-dialog">
-          <DialogHeader titleId={titleId} title={`Switch to ${request.toName}`} subtitle={`This tab is on ${request.fromName}, with a conversation open. Claude Code keeps each conversation with the account that started it.`} />
-          <DialogBody className="flex flex-col gap-2">
-            {option('carry', 'Carry this conversation', `Claude Code then asks whether to copy it to ${request.toName}. Copying shares its history, including the files Claude read, with that account.`)}
-            {option('new', 'Start a new conversation', `The tab starts on ${request.toName} with a new conversation. This one is not carried over.`)}
-          </DialogBody>
-          <DialogFooter left={<span className="text-xs" style={{ color: 'var(--text-muted)' }}>Cancel changes nothing.</span>}>
-            <DialogButton ref={cancelRef} variant="secondary" onClick={cancel} testId="switch-choice-cancel">Cancel</DialogButton>
+      <DialogOverlay z="z-[70]" testId="switch-choice-overlay" className="pane-fade-in">
+        <DialogPanel labelledBy={titleId} panelRef={panelRef} width="w-[400px]" role="alertdialog" testId="switch-choice-dialog" onKeyDown={onKeyDown}>
+          <div className="px-[18px] pt-4 pb-1">
+            <h2 id={titleId} className="text-sm font-semibold leading-5 truncate" style={{ color: 'var(--text-primary)' }} title={`${SWITCH_TO} ${request.toName}?`} data-testid="switch-choice-title">
+              {SWITCH_TO}{' '}
+              {dot && <span aria-hidden className="inline-block rounded-full align-middle mr-1.5 -mt-px" style={{ width: 7, height: 7, background: dot }} data-testid="switch-choice-dot" />}
+              {request.toName}?
+            </h2>
+          </div>
+          <DialogFooter plain>
+            <DialogButton variant="secondary" onClick={cancel} testId="switch-choice-cancel">{CANCEL}</DialogButton>
+            <DialogButton variant="secondary" onClick={() => answerSwitchChoice('new')} testId="switch-choice-new">{NEW_CONVERSATION}</DialogButton>
+            <DialogButton ref={carryRef} variant="primary" onClick={() => answerSwitchChoice('carry')} testId="switch-choice-carry">{CARRY_CONVERSATION}</DialogButton>
           </DialogFooter>
         </DialogPanel>
       </DialogOverlay>
     </PortalOnScreen>,
     document.body,
   )
+}
+
+/** The colour of the account the question names, as the Accounts page draws
+ *  it, looked up by the account's id (two accounts can share a name, as
+ *  Primary and Default tell apart). None for the default account (no
+ *  profile) or an id the app does not hold: the title then names it without
+ *  a dot. */
+function useToAccountColour(toId: string | undefined): string | null {
+  const rowAccount = useRowAccounts()
+  return rowAccount(DEFAULT_PROVIDER_ID, toId)?.colour ?? null
 }
 
 const CARD = 'absolute top-2 right-2 z-30 w-[340px] max-w-[70%] rounded-lg shadow-xl backdrop-blur-sm px-3 py-2.5 text-xs'

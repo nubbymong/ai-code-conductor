@@ -7,7 +7,7 @@
 // day steps are describeAuthWindow's own, applied to all three sign-in layers.
 import { describeAuthWindow, type ProfileAuthInfo } from '../../../shared/account-auth'
 import { accountPlanLabel } from '../../../shared/account-plan'
-import { isAccountActive, type AccountDashboardFields, type AccountProfile, type AccountUsageHistory } from '../../../shared/account-types'
+import { isAccountActive, type AccountDashboardFields, type AccountProfile } from '../../../shared/account-types'
 import type { AccountRunningSession, AccountViewSubject } from '../../../shared/account-views'
 import { resolveAccountColourKey } from '../../../shared/account-chip-color'
 import type { IdentityColorKey } from '../../../shared/identity-colors'
@@ -24,7 +24,6 @@ import {
 } from '../../stores/providerAccountsStore'
 import { PROVIDER_NAMES } from '../../provider-names'
 import type { AccountKey, AccountsPageData } from './model'
-import { historyKeyOf } from './accountsApi'
 import { CANNOT_CHECK_HERE, NEEDS_ATTENTION } from './words'
 
 /** The provider whose accounts are the app's own profiles (profiles.json):
@@ -150,8 +149,6 @@ export interface LedgerItem {
    *  provider's name and the next number), not one the user chose: the
    *  details bar asks for a better one. */
   nameIsDefault: boolean
-  /** Its kept usage history: the spark and the bar's weekly curve. */
-  history?: AccountUsageHistory
   /** What a saved view's rules ask of it. */
   subject: AccountViewSubject
   /** It may be made inactive or active from the page: false for the primary. */
@@ -289,7 +286,7 @@ export function ledgerItems(d: AccountsPageData): LedgerItem[] {
 
 /** The pieces a line has as the list sees it before the merge: the rest is
  *  added by withDashboard. */
-type BaseItem = Omit<LedgerItem, 'sessions' | 'readingInUse' | 'active' | 'throwaway' | 'throwawayUntil' | 'nameIsDefault' | 'history' | 'subject'>
+type BaseItem = Omit<LedgerItem, 'sessions' | 'readingInUse' | 'active' | 'throwaway' | 'throwawayUntil' | 'nameIsDefault' | 'subject'>
 
 /** This window's tabs on an account, as sessions, for a page given no merged
  *  count (the Machines page's account rows). */
@@ -299,7 +296,7 @@ function tabSessions(it: BaseItem): AccountRunningSession[] {
 
 /** A line's dashboard facts (#534): its merged sessions (In use when it has
  *  one), its active state, its throwaway mark, whether its name is the
- *  default one, its history, and what a view asks of it. */
+ *  default one, and what a view asks of it. */
 function withDashboard(it: BaseItem, d: AccountsPageData): LedgerItem {
   const sessions = d.sessions ? (d.sessions.get(it.key) ?? []) : tabSessions(it)
   const marks: AccountDashboardFields | undefined = it.source === 'profile' ? it.profile : (it.registry as (AccountView & AccountDashboardFields) | undefined)
@@ -322,7 +319,6 @@ function withDashboard(it: BaseItem, d: AccountsPageData): LedgerItem {
     throwaway,
     ...(throwawayUntil ? { throwawayUntil } : {}),
     nameIsDefault: marks?.nameIsDefault === true,
-    history: d.history?.[historyKeyOf(it.source, it.account.id)],
     subject: {
       providerId: it.providerId,
       inUse,

@@ -300,16 +300,14 @@ describe('section 3.4, main\'s texts and the words drawn in their place', () => 
   })
 
   it('the self-test\'s answers: Passed with its time, No answer, Failed with the checks\' names as data; Not available, with no action, while Off', async () => {
-    // An hour ago, but never before this morning: the page draws the day beside a time that is not today's,
-    // so an hour ago read at half past midnight is yesterday's ("Passed Dec 8, 11:45 PM").
+    // The time is the 24-hour clock the Services overlay writes (lane V2, review finding 20): "14:06" today,
+    // "6 Dec 23:10" another day, never AM or PM. An hour ago is yesterday's date for the first hour after midnight.
     const answers: Array<[unknown, RegExp]> = [
-      // An hour ago is yesterday's date for the first hour after midnight, and the page then
-      // gives the date with the time ("Dec 8, 11:59 PM" or "8 Dec, 23:59"): either way it is Passed with its time.
-      [{ ok: true, at: Date.now() - 3_600_000, detailCode: 'self-test-passed' }, /^Passed (\S+ \S+, )?\d/],
-      // Three days ago is a date at any hour: the date, then the time.
-      [{ ok: true, at: Date.now() - 3 * 86_400_000, detailCode: 'self-test-passed' }, /^Passed \S+ \S+, \d/],
-      [{ ok: false, at: Date.now(), detailCode: 'self-test-no-answer' }, /^Failed \S+( [AP]M)? No answer$/],
-      [{ ok: false, at: Date.now(), detailCode: 'self-test-failed', detailData: 'spawn, attach' }, /^Failed \S+( [AP]M)? spawn, attach$/],
+      [{ ok: true, at: Date.now() - 3_600_000, detailCode: 'self-test-passed' }, /^Passed (\d{1,2} [A-Z][a-z]{2} )?\d{2}:\d{2}$/],
+      // Three days ago is a date at any hour: the day and month, then the time.
+      [{ ok: true, at: Date.now() - 3 * 86_400_000, detailCode: 'self-test-passed' }, /^Passed \d{1,2} [A-Z][a-z]{2} \d{2}:\d{2}$/],
+      [{ ok: false, at: Date.now(), detailCode: 'self-test-no-answer' }, /^Failed \d{2}:\d{2} No answer$/],
+      [{ ok: false, at: Date.now(), detailCode: 'self-test-failed', detailData: 'spawn, attach' }, /^Failed \d{2}:\d{2} spawn, attach$/],
     ]
     for (const [selfTest, words] of answers) {
       install({ status: thisStatus({ selfTest: selfTest as never }) })

@@ -22,6 +22,7 @@ import { chipColourKeyForEmail } from '../../utils/accountChip'
 import { useProviderAccountsStore } from '../../stores/providerAccountsStore'
 import { resolveRemoteResumableCollapsed } from './sessionsPanelState'
 import { DialogButton, DialogFooter, DialogHeader, DialogOverlay, DialogPanel, useDialogEscape } from '../ui/Dialog'
+import { PagePortal } from '../ui/PagePortal'
 
 /**
  * Remote Resumable — the resume surface (SSH Persistent, Phase 3).
@@ -420,7 +421,10 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
         )
       })}
 
+      {/* On the page itself: this list is inside a size container
+          (styles.css .views), and the menu is `fixed`. */}
       {contextMenu && (
+        <PagePortal>
         <RemoteResumableContextMenu
           x={contextMenu.x}
           y={contextMenu.y}
@@ -441,6 +445,7 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
           }}
           onClose={() => setContextMenu(null)}
         />
+        </PagePortal>
       )}
     </div>
   )
@@ -449,6 +454,9 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
     <>
       {section}
 
+      {/* The dialogs are `fixed` and this list is inside a size container
+          (styles.css .views): drawn on the page itself. */}
+      <PagePortal>
       {modal?.kind === 'dead' && (
         <DeadRemoteDialog
           label={modal.entry.label || modal.entry.sessionId}
@@ -488,6 +496,7 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
           onCancel={() => setModal(null)}
         />
       )}
+      </PagePortal>
     </>
   )
 }

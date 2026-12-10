@@ -115,6 +115,7 @@ import { createHash } from 'crypto'
 import { HELPER_FOLDER_RE, NONCE_RE, SHA256_RE, SID_RE } from '../session-helper/protocol'
 import { ACCOUNT_IDS_RE, ACCOUNT_PROFILE_RE, ACCOUNT_SETTINGS_RE, ANCHOR_HELD, CLI_WORD_RE, CLI_WORDS_RE, CONFIG_VAR_RE, DID_RE, FIELD_FILE_RE, FIELD_KEY_RE, FIELD_KEYS_RE, FILES_LAYOUT_RE, HOLDER_KIND_RE, HOST_READ_MAX, INSTALL_ID_RE, LABEL_RE, PLAIN_NAME_RE, PLAIN_NAMES_RE, REMOTE_AWAY_SECS, REVIEW_READ_MAX, RUN_TIMEOUT_RE, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, type ScriptName } from './scripts'
 import type { WindowsOuterShell } from './host-flavour'
+import { CARRY_MAX_BYTES, CARRY_MAX_ENTRIES, CONVERSATION_ID_RE, PROJECT_FOLDER_RE } from '../sessions/carried-journals'
 
 /** The command's fixed start (C1): the base64 of the script follows it. */
 export const WINDOWS_COMMAND_PREFIX = 'powershell.exe -NoProfile -NonInteractive -InputFormat None -EncodedCommand '
@@ -1507,6 +1508,56 @@ const WINDOWS_SPECS = {
       String.raw`if($KD -ceq 'folder'){if($L -cnotmatch ` + W_PROFILE + String.raw`){AiccNo 'bad-profile'};$qa=$ac+'\'+$L;if([int]([IO.FileInfo]$qa).Attributes -eq -1){AiccOut gone yes;AiccOut end ok;AiccEnd 0};$mk=AiccMr $qa;$xk='aicc-account 1 '+$L;if(!($mk -ceq $xk+' '+$I -or $mk -ceq $xk)){if($mk.StartsWith($xk+' ',[StringComparison]::Ordinal)){AiccNo 'account-folder-elsewhere'};AiccNo 'account-folder-not-the-apps'}}`,
       String.raw`foreach($pd in $L.Split(',')){if($pd -cmatch ` + W_PROFILE + String.raw`){$qa=$ac+'\'+$pd;$mk=AiccMr $qa;$xk='aicc-account 1 '+$pd;if($mk -ceq $xk+' '+$I -or $mk -ceq $xk){[Environment]::SetEnvironmentVariable($E,$qa);AiccOut out ($pd+' '+(AiccLo));foreach($jd in [IO.Directory]::GetDirectories($qa)){if([int]([IO.FileInfo]$jd).Attributes -band 1024){try{[IO.Directory]::Delete($jd)}catch{AiccNo 'cannot-remove'}}};try{[IO.Directory]::Delete($qa,1)}catch{AiccNo 'cannot-remove'};if([int]([IO.FileInfo]$qa).Attributes -ne -1){AiccNo 'still-there'};AiccOut removed $pd}}}`,
       String.raw`if($KD -ceq 'list'){foreach($qa in [IO.Directory]::GetDirectories($ac)){$tn=[IO.Path]::GetFileName($qa);if($tn -cmatch ` + W_PROFILE + String.raw`){$mk=AiccMr $qa;$xk='aicc-account 1 '+$tn;if($mk -ceq $xk+' '+$I){AiccOut left $tn}elseif($mk -ceq $xk){AiccOut old $tn}elseif($mk.StartsWith($xk+' ',[StringComparison]::Ordinal)){AiccOut elsewhere $tn}}}}`,
+      'AiccOut end ok',
+    ],
+  },
+  /**
+   * 2.1.3-beta.33 (aicc_planning#570): the sh table's `journals`, by .NET
+   * alone. The projects folder is `<profile folder>\<RF>\projects`; the
+   * project folder `PF` in it must be a real folder reached through no link
+   * or junction (AiccLk: a Windows path has no `pwd -P` here, so where the
+   * sh table follows a link above it and checks where it lands, this
+   * refuses, `outside-projects`). Then as the sh table's: nothing until
+   * `<CN>.jsonl` is a file there (`carried waiting`); a missing companion
+   * folder `<CO>` or its `subagents\` copies nothing; the destination's two
+   * folders made when they are not there, a link or a file holding either
+   * name refused (`target-not-a-folder`), a folder that could not be made
+   * refused (`target-unwritable`). The copy walks `subagents\` folder by
+   * folder, by a queue (no recursion, so no depth bound of its own): an
+   * entry whose name is not a plain name, and any reparse point (a link or a
+   * junction), is skipped and never entered; a folder is entered only when
+   * the one there is a real folder; a file is copied only when nothing holds
+   * its name there, by File.Copy with no overwrite to a temporary name
+   * beside it (`<name>.aicc-<N>`), then File.Move to its name, which never
+   * replaces one; the temporary file is removed whatever happened. So a
+   * file the new session wrote is kept, and an exec cut off mid-copy leaves
+   * at most a temporary file, never a short one under the name. At most
+   * CARRY_MAX_ENTRIES entries and CARRY_MAX_BYTES bytes (`stopped`). Its
+   * answer is the sh table's. LOADED (C3): its text is over the budget.
+   */
+  journals: {
+    loaded: true,
+    values: [
+      { name: 'home config folder', variable: 'RF', re: PLAIN_NAME_RE }, { name: 'project folder', variable: 'PF', re: PROJECT_FOLDER_RE },
+      { name: 'carried conversation', variable: 'CO', re: CONVERSATION_ID_RE }, { name: 'new conversation', variable: 'CN', re: CONVERSATION_ID_RE },
+    ],
+    body: [
+      W_OUT,
+      ...W_BASE,
+      W_EXISTING,
+      W_HOME,
+      W_PATHS[1],
+      "function AiccNt($w){AiccOut carried nothing;AiccOut why $w;AiccOut end ok;AiccEnd 0}",
+      "function AiccDr($p){$t=[int]([IO.FileInfo]$p).Attributes;$t -ne -1 -and ($t -band 1040) -eq 16}",
+      "function AiccEx($p){[int]([IO.FileInfo]$p).Attributes -ne -1}",
+      "if($CO -ieq $CN){AiccNo 'same-id'}",
+      String.raw`$JR=$h+'\'+$RF+'\projects';if(![IO.Directory]::Exists($JR)){AiccNt 'no-projects-folder'};$WP=$JR+'\'+$PF;if(!(AiccDr $WP)){AiccNt 'no-project-folder'};if(AiccLk $WP){AiccNo 'outside-projects'}`,
+      String.raw`$t=[int]([IO.FileInfo]($WP+'\'+$CN+'.jsonl')).Attributes;if($t -eq -1 -or ($t -band 1040)){AiccOut carried waiting;AiccOut end ok;AiccEnd 0}`,
+      String.raw`if(!(AiccDr ($WP+'\'+$CO))){AiccNt 'no-companion-folder'};$SR=$WP+'\'+$CO+'\subagents';if(!(AiccDr $SR)){AiccNt 'no-subagents'};$ZT=$WP+'\'+$CN+'\subagents'`,
+      String.raw`foreach($v in ($WP+'\'+$CN),$ZT){if(AiccEx $v){if(!(AiccDr $v)){AiccNo 'target-not-a-folder'}}else{try{[void][IO.Directory]::CreateDirectory($v)}catch{AiccNo 'target-unwritable'}}}`,
+      "$q=[Collections.ArrayList]@('');$x=0;$cf=0;$ck=0;$cs=0;$cx=0;$ce=0;$cb=0;$st=''",
+      String.raw`while($x -lt $q.Count -and !$st){$rl=$q[$x];$x++;try{$es=([IO.DirectoryInfo]($SR+$rl)).GetFileSystemInfos()}catch{$cx++;continue};foreach($e in $es){if($st){continue};$ce++;if($ce -gt ${CARRY_MAX_ENTRIES}){$st='entries';continue};$y=$rl+'\'+$e.Name;$dt=$ZT+$y;$ea=[int]$e.Attributes;if($e.Name -cnotmatch '^[A-Za-z0-9._-]{1,255}$' -or $e.Name -eq '.' -or $e.Name -eq '..' -or ($ea -band 1024)){$cs++}elseif($ea -band 16){if(AiccEx $dt){if(AiccDr $dt){[void]$q.Add($y)}else{$cs++}}else{try{[void][IO.Directory]::CreateDirectory($dt);[void]$q.Add($y)}catch{$cx++}}}elseif(AiccEx $dt){$ck++}elseif($cb+$e.Length -gt ${CARRY_MAX_BYTES}){$st='bytes'}else{$tu=$dt+'.aicc-'+$N;if(AiccEx $tu){$cx++}else{try{[IO.File]::Copy($e.FullName,$tu,$false);[IO.File]::Move($tu,$dt);$cf++;$cb+=$e.Length}catch{if(AiccEx $dt){$ck++}else{$cx++}};if(AiccEx $tu){try{[IO.File]::Delete($tu)}catch{}}}}}}`,
+      'AiccOut carried copied;AiccOut files $cf;AiccOut kept $ck;AiccOut skipped $cs;AiccOut failed $cx;AiccOut stopped $st',
       'AiccOut end ok',
     ],
   },

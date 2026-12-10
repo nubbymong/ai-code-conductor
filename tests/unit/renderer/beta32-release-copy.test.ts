@@ -48,11 +48,14 @@ const entry = changelog.find((e) => e.version === '2.1.3-beta.32')
 const entryText = (): string => [entry?.highlights ?? '', ...(entry?.warnings ?? []), ...(entry?.changes ?? []).map((c) => c.description)].join('\n')
 
 describe('the 2.1.3-beta.32 changelog entry', () => {
-  it('is the top entry, dated, with highlights and warnings, above beta.31', () => {
+  it('is dated, with highlights and warnings, above beta.31', () => {
+    // 2.1.3-beta.33 (the surface sweep): the beta.33 entry is on top now, with
+    // this one under it; this pins the order, not the place, and the newest
+    // beta's test pins the top entry.
     expect(entry).toBeDefined()
-    expect(changelog[0]).toBe(entry)
+    expect(changelog.indexOf(entry!)).toBeGreaterThan(0)
     expect(changelog.filter((e) => e.version === '2.1.3-beta.32')).toHaveLength(1)
-    expect(changelog[1]?.version).toBe('2.1.3-beta.31')
+    expect(changelog[changelog.indexOf(entry!) + 1]?.version).toBe('2.1.3-beta.31')
     expect(entry!.date).toBe('2026-12-09')
     expect(entry!.highlights).toContain('The Machines page is rebuilt as cards with a bar on the right')
     expect(entry!.highlights).toContain('The Accounts page shows each account as a card, ordered by its week.')
@@ -61,11 +64,11 @@ describe('the 2.1.3-beta.32 changelog entry', () => {
     for (const c of entry!.changes) expect(['feature', 'fix', 'improvement']).toContain(c.type)
   })
 
-  it('is the version package.json and its lockfile carry, or the one before it until the cut bumps them', () => {
-    // The cut bumps package.json to 2.1.3-beta.32; tighten this to that one then.
+  it('package.json and its lockfile carry a version the changelog has', () => {
+    // 2.1.3-beta.33 (the surface sweep): the newest beta's test pins the version.
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as { version: string }
     const lock = JSON.parse(readFileSync(resolve(ROOT, 'package-lock.json'), 'utf8')) as { version: string, packages: Record<string, { version?: string }> }
-    expect(['2.1.3-beta.31', '2.1.3-beta.32']).toContain(pkg.version)
+    expect(changelog.map((e) => e.version)).toContain(pkg.version)
     expect(lock.version).toBe(pkg.version)
     expect(lock.packages[''].version).toBe(pkg.version)
   })
@@ -175,7 +178,9 @@ describe('the Machines and Accounts pages as merged, in the tips, the cards and 
     expect(knowledge).toContain(`${named}, one row each: its name,`)
     expect(knowledge).not.toContain('When the helper is ready and holds nothing')
     expect(knowledge).toContain('When nothing runs there, Running says No sessions; while the helper is starting or has failed, it says Not available, so an empty list there does not mean none are held.')
-    expect(knowledge).toContain('A tab the helper does not hold has Go to tab only.')
+    // 2.1.3-beta.33 (lane V2's Machines change, its words by lane SB): a tab the helper does not
+    // hold has End too, asked once.
+    expect(knowledge).toContain('A tab the helper does not hold has Go to tab and End, which asks once.')
     expect(tips).not.toContain('the terminals and sessions the helper holds, each with the account')
     expect(tipText('tip.machines-page')).toContain(`the terminals and sessions on this computer (each open tab, and what the helper holds that no tab shows), each with the account it runs on, or **Terminal** or **Partner terminal** for a terminal on none`)
     const machines = card('machines')
@@ -197,11 +202,11 @@ describe('the Machines and Accounts pages as merged, in the tips, the cards and 
     expect(readme).toContain('naming the account it runs on (a terminal on no account says Terminal or Partner terminal instead), with Go to tab, Re-attach and End where each applies')
   })
 
-  it('the tip says a row\'s menu offers each action where it applies: a tab the helper does not hold has Go to tab only', () => {
-    // MachinesPage.tsx gives a tab row the helper does not hold Go to tab and nothing else; an agent session has no Re-attach.
+  it('the tip says a row\'s menu offers each action where it applies: a tab the helper does not hold has Go to tab and End', () => {
+    // MachinesPage.tsx gives a tab row the helper does not hold Go to tab and End (2.1.3-beta.33); an agent session has no Re-attach.
     const tip = tipText('tip.machines-page')
     expect(tip).not.toContain('**End**, which asks first.')
-    expect(tip).toContain('A row\'s menu has **Go to tab**, **Re-attach** and **End**, where each applies (a tab the helper does not hold has **Go to tab** only), and **End** asks first.')
+    expect(tip).toContain('A row\'s menu has **Go to tab**, **Re-attach** and **End**, where each applies (a tab the helper does not hold has **Go to tab** and **End**), and **End** asks first.')
   })
 
   it('the screenshots folder holds what earlier versions kept, in every system\'s words', () => {
@@ -334,7 +339,10 @@ describe('pass 2: the Services overlay v3', () => {
     const s = flat(services!.body)
     expect(s).toContain('The overlay has two views, Simple and Advanced, chosen at its top, and it opens in the one you chose last.')
     expect(s).toContain('then has Open machine, which closes the overlay and shows that machine on the Machines page')
-    expect(s).toContain('a session helper card that needs you turns it amber, with no word; point at the pill for which card, and its state.')
+    // 2.1.3-beta.33 (lane V3, finding 21): the pill's hover is the state in
+    // words now; the card is named in the overlay, not on the pill.
+    expect(s).toContain('a session helper card that needs you turns its dot amber, and the dot beats a few times, with no word. Point at the pill and it says the state in words (Services: needs you, Services: down, and so on); the overlay shows which card.')
+    expect(s).not.toContain('point at the pill for which card')
     expect(s).not.toMatch(/one card for each service|Restart on a card|The Session logging card/)
     expect(knowledge).not.toMatch(/Services panel|with the card showing disabled/)
     expect(knowledge).toContain('and the Services overlay offers no restart for it: its Restart says Off in Settings.')
@@ -351,14 +359,16 @@ describe('pass 2: the Services overlay v3', () => {
   it('the tip names the amber pill and Open machine, and the cards say the overlay', () => {
     const tip = tipText('tip.services-panel')
     expect(TIPS_LIBRARY.find((t) => t.id === 'tip.services-panel')!.variants.primary.title).toBe('The Services Overlay')
-    expect(tip).toContain('The pill turns **amber with no word** while the helper on a machine you added needs you')
+    // 2.1.3-beta.33 (the surface sweep): v8 draws the Services part's dot, not a pill, amber.
+    expect(tip).toContain('Its dot turns **amber with no word**, and beats a few times, while the helper on a machine you added needs you')
     expect(tip).toContain('A card\'s menu has **Open machine**')
     expect(tip).toContain('**Simple** or **Advanced** stays as you left it')
     expect(tips).not.toMatch(/Services panel|Services Panel/)
     expect(card('settings')).toContain('and a card for the session helper on every machine, with **Open machine** in its menu.')
-    expect(card('settings')).toContain('The pill turns amber, with no word, while the helper on a machine you added needs you')
+    expect(card('settings')).toContain('Its dot turns amber, with no word, while the helper on a machine you added needs you')
     expect(card('settings')).not.toContain('session helper) with its real state')
-    expect(card('machines')).toContain('Title bar -> Services pill -> Session helpers')
+    // 2.1.3-beta.33 (the surface sweep's review): Services is named the one way everywhere, a part of the title bar's first group.
+    expect(card('machines')).toContain('Title bar -> Services (first group) -> Session helpers')
   })
 
   it('the user guide and the README say the overlay', () => {
@@ -366,10 +376,12 @@ describe('pass 2: the Services overlay v3', () => {
     expect(g).toContain('### The Services overlay')
     expect(g).toContain('The overlay opens in the view you chose last.')
     expect(g).toContain('**A card\'s menu** has **Open machine**, which shows that machine on the Machines page')
-    expect(g).toContain('A failed helper on this computer has **Start**, and the pill reads **Down** in red; a machine that needs you has **Reconnect**, and the pill then turns amber, with no word; point at it for which card.')
+    // 2.1.3-beta.33 (lane V3, the surface sweep's review): the Services dot's hover names no machine.
+    expect(g).toContain('A failed helper on this computer has **Start**, and Services in the title bar reads **Down** in red; a machine that needs you has **Reconnect**, and the Services dot then turns amber, with no word.')
+    expect(g).not.toContain('point at it for which card')
     expect(g).not.toContain('with its one action')
     const r = read('README.md')
-    expect(r).toContain('and a card for the session helper on every machine, with its sessions, CPU and memory as that helper reports them. The pill turns amber while the helper on a machine you added needs you.')
+    expect(r).toContain('and a card for the session helper on every machine, with its sessions, CPU and memory as that helper reports them. Its dot turns amber while the helper on a machine you added needs you.')
     expect(r).not.toContain('has a card for each background service')
   })
 })

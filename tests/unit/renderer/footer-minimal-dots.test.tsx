@@ -97,11 +97,13 @@ describe('isModelBucket -- group cannot decide it, the key can', () => {
   })
 })
 
-describe('ragFor -- the bars own the thresholds', () => {
-  it('matches RateLimitBar exactly at every boundary', () => {
+describe('ragFor -- the one band rule (2.1.3-beta.33)', () => {
+  it('green under 50, amber from 50 to 89, red from 90: where RateLimitBar leaves green and where it turns red', () => {
     expect(ragFor(0)).toBe('green')
-    expect(ragFor(69)).toBe('green')
-    expect(ragFor(70)).toBe('amber')   // the bar turns peach here
+    expect(ragFor(49)).toBe('green')
+    expect(ragFor(50)).toBe('amber')   // the bar leaves green here (yellow)
+    expect(ragFor(69)).toBe('amber')
+    expect(ragFor(70)).toBe('amber')   // the bar's peach is still amber
     expect(ragFor(89)).toBe('amber')
     expect(ragFor(90)).toBe('red')     // and red here
     expect(ragFor(100)).toBe('red')

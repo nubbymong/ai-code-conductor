@@ -543,8 +543,13 @@ describe('main composes the attribution beside the transcript binder (MP10)', ()
     // aicc_planning#423 (B1e): none of it while a session an update kept
     // waits for its tab's take-over, which binds its logging run and
     // transcript first (behaviour: launch-bindings-take-over.test.ts).
+    // aicc_planning#570 (beta.33 lane V5): the bind step then tells the
+    // account switch's carry of workflow journals the path, after the binder
+    // and outside its optional call, so it is not gated by logging either and
+    // gates nothing before it (behaviour: carried-journals.test.ts).
     expect(code).toMatch(/import \{[^}]*\brouteHookTranscriptPath\b[^}]*\} from '\.\/pty-manager'/)
-    const route = /const routeTranscriptPath = \(sessionId: string, path: string\) => \{\s*routeHookTranscriptPath\(sessionId, path, \{\s*attribute: attributeTranscript,\s*bind: \(sid, p\) => \{ getTranscriptBinder\(\)\?\.notifyTranscriptPath\(sid, p\) \},\s*\}\)\s*\}/
+    expect(code).toMatch(/import \{[^}]*\bnoteLocalClaudeTranscript\b[^}]*\} from '\.\/sessions\/local-journal-carries'/)
+    const route = /const routeTranscriptPath = \(sessionId: string, path: string\) => \{\s*routeHookTranscriptPath\(sessionId, path, \{\s*attribute: attributeTranscript,\s*bind: \(sid, p\) => \{\s*getTranscriptBinder\(\)\?\.notifyTranscriptPath\(sid, p\)\s*noteLocalClaudeTranscript\(sid, p\)\s*\},\s*\}\)\s*\}/
     expect(code).toMatch(route)
     expect(ptyCode).toMatch(/export function routeHookTranscriptPath\([\s\S]*?\): void \{\s*if \(keptForItsTab\(sessionId\) \|\| noteCodexHookTranscript\(sessionId, transcriptPath\)\) return\s*(?:\/\/[^\n]*\n\s*)*noteClaudeTranscript\(sessionId, transcriptPath\)\s*claude\.attribute\(sessionId, transcriptPath\)\s*claude\.bind\(sessionId, transcriptPath\)\s*\}/)
     // The hooks gateway and the statusline both feed the route.

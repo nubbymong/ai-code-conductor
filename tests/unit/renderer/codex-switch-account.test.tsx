@@ -10,7 +10,7 @@
 // renderer asks for no carry. When it does not come along whole, the section
 // 5 fallback: the terminal says why and what the session did (the note's
 // words here; TerminalView writes it from the spawn's answer).
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
@@ -54,16 +54,17 @@ const { useSessionStore } = await import('../../../src/renderer/stores/sessionSt
 const { useProviderAccountsStore, accountDisplayName } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { useSwitchAccount } = await import('../../../src/renderer/hooks/useSwitchAccount')
-const { switchAccountItems, switchItemHint } = await import('../../../src/renderer/utils/switchAccountItems')
+const { switchAccountItems } = await import('../../../src/renderer/utils/switchAccountItems')
 const { canSwitchAccountForSession } = await import('../../../src/renderer/utils/sessionLaunch')
 const { carryNote, terminalNoteLine } = await import('../../../src/renderer/utils/launchNote')
 const { switchOrigin, noteSwitchOrigin, forgetSwitchOrigin } = await import('../../../src/renderer/utils/switchOrigin')
 const { useLaunchAckStore } = await import('../../../src/renderer/stores/launchAckStore')
 const { default: SessionContextMenu } = await import('../../../src/renderer/components/sidebar/SessionContextMenu')
+const { useSwitchDialogStore } = await import('../../../src/renderer/components/switch-account/SwitchAccountDialog')
+const { composeRendererProviders } = await import('../../../src/renderer/providers')
 const { snapshot, work, personal, local, old, parked, gone } = await import('./accounts-snapshot-harness')
 const { middleTruncateEmail } = await import('../../../src/shared/account-chip-color')
 
-const MIDDOT = String.fromCharCode(0xb7)
 const codexSession = (over: Partial<Session> = {}): Session => ({
   id: 'sess-x', label: 'api', workingDirectory: 'C:/work', model: '', color: '', status: 'idle', createdAt: 1, sessionType: 'local', provider: 'codex', providerAccountId: work.id, ...over,
 }) as Session
@@ -90,8 +91,9 @@ describe('the Switch account list for a Codex session', () => {
     expect(by(parked.id)).toMatchObject({ state: 'inactive', disabled: true })
     expect(by(old.id)).toMatchObject({ state: 'needs attention', disabled: true })
     expect(by(local.id)).toMatchObject({ label: accountDisplayName(snap, local), state: 'confirm at launch', disabled: false })
-    expect(switchItemHint(by(local.id))).toBe(`alex@example.com ${MIDDOT} confirm at launch`)
-    expect(switchItemHint(by(personal.id))).toBe('alex@home.example')
+    expect(by(local.id)).toMatchObject({ detail: 'alex@example.com', state: 'confirm at launch' })
+    expect(by(personal.id)).toMatchObject({ detail: 'alex@home.example' })
+    expect(by(personal.id).state).toBeUndefined()
   })
 
   it('a session on no named account is on the provider default; a current account stays selectable even if it has since gone inactive', () => {
@@ -111,7 +113,34 @@ describe('the Switch account list for a Codex session', () => {
       { value: 'p1', label: 'Main', detail: 'main@x.com', title: 'main@x.com', active: true, disabled: false },
       { value: 'p2', label: 'Second', detail: middleTruncateEmail('second-very-long-address@example-company.com'), title: 'second-very-long-address@example-company.com', state: 'inactive', active: false, disabled: true },
     ])
-    expect(switchItemHint(items[1])).toBe(`${middleTruncateEmail('second-very-long-address@example-company.com')} ${MIDDOT} inactive`)
+  })
+
+  // 2.1.3-beta.33 (#550, D47; the owner's report of 2026-12-08, item 6): the
+  // session menu's list and the Switch Account dialog's list read each row's
+  // item.detail and item.state, so on a helper tab a row draws no account's
+  // sign-in on the machine and no machine's name, and no earlier-install
+  // words, whatever the machine's read says.
+  it('on a helper tab a row\'s item.detail is the address and its item.state the state only: no machine name, no sign-in there, no earlier-install words', () => {
+    const profiles = [
+      { id: 'p1', name: 'Main', accountEmail: 'main@x.com', createdAt: 0 },
+      { id: 'p2', name: 'Second', accountEmail: 'second@x.com', createdAt: 0 },
+      { id: 'p3', name: 'Third', accountEmail: 'third@x.com', createdAt: 0 },
+      { id: 'p4', name: 'Fourth', accountEmail: 'fourth@x.com', createdAt: 0 },
+    ]
+    const read = {
+      did: 'a'.repeat(32), readAt: 1, ok: true, own: null, others: [], elsewhere: ['p3'], mayBeEarlierInstall: true,
+      accounts: [
+        { profileId: 'p1', state: 'signed-in-here', facts: null, folder: true },
+        { profileId: 'p2', state: 'someone-else', facts: null, folder: true },
+        { profileId: 'p3', state: 'not-signed-in', facts: null, folder: true },
+        { profileId: 'p4', state: 'not-signed-in', facts: null, folder: false },
+      ],
+    }
+    const items = switchAccountItems({ provider: 'claude', profileId: 'p1' } as Session, { profiles, aliases: {}, snapshot: null }, { machineName: 'Rocky', accounts: read as never })
+    expect(items.map((i) => i.detail)).toEqual(['main@x.com', 'second@x.com', 'third@x.com', 'fourth@x.com'])
+    expect(items.some((i) => i.state)).toBe(false)
+    expect(items.some((i) => 'machine' in i)).toBe(false)
+    expect(JSON.stringify(items)).not.toMatch(/Rocky|signed in|earlier install|own on/i)
   })
 
   it('offered for a local Codex session with two or more accounts, on every platform, and (2.1.3-beta.25 plan phase 4) a Codex tab through the session helper; never on the usual SSH path or for a terminal-only tab', () => {
@@ -313,28 +342,40 @@ describe('the note a Switch account\'s respawn says', () => {
 describe('the sidebar\'s right-click Switch Account lists them too', () => {
   let container: HTMLDivElement
   let root: Root
+  // The app composes its providers at boot; the list asks the registry which
+  // provider's accounts are the registry's (this file's last block, so no
+  // case above runs with them composed).
+  beforeAll(() => { composeRendererProviders() })
   beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container) })
   afterEach(() => { act(() => { root.unmount() }); container.remove() })
 
-  it('shows the list for a Codex session and switches on a pick; greyed ones cannot be picked', () => {
+  // 2.1.3-beta.33 (planning #550, the approved mockup v3): the list opens with
+  // the menu and shows the accounts signed in on the tab's machine (the
+  // Accounts page's rule), the current one ticked; "Other accounts..." opens
+  // the dialog with every account, the greyed ones included.
+  it('shows the list for a Codex session and switches on a pick; greyed ones are not offered there, Other accounts opens the dialog', async () => {
     const onSwitch = vi.fn()
+    const onDismiss = vi.fn()
     const items = switchAccountItems(codexSession(), { profiles: [], aliases: {}, snapshot: snapshot() })
-    act(() => {
+    useSwitchDialogStore.getState().close()
+    await act(async () => {
       root.render(React.createElement(SessionContextMenu, {
         x: 0, y: 0, session: codexSession(), hasGroup: false,
-        onRename: () => {}, onRemoveFromGroup: () => {}, onClose: () => {}, onDismiss: () => {},
+        onRename: () => {}, onRemoveFromGroup: () => {}, onClose: () => {}, onDismiss,
         canSwitchAccount: true, switchItems: items, onSwitchAccount: onSwitch,
       }))
     })
-    const open = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Switch Account'))!
-    act(() => { open.click() })
-    const row = (label: string) => Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes(label))!
-    expect(row('Parked').disabled).toBe(true)
-    expect(row('Parked').textContent).toContain(`${MIDDOT} inactive`)
-    expect(row(accountDisplayName(snapshot(), local)).textContent).toContain(`${MIDDOT} confirm at launch`)
-    act(() => { row('Parked').click() })
+    const byTest = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+    expect(byTest('session-ctx-switch-list')?.getAttribute('data-open')).toBe('true')
+    expect(byTest(`session-ctx-switch-row-${work.id}`)?.getAttribute('aria-checked')).toBe('true')
+    expect(byTest(`session-ctx-switch-row-${parked.id}`)).toBeNull()
+    expect(byTest(`session-ctx-switch-row-${old.id}`)).toBeNull()
+    act(() => { byTest(`session-ctx-switch-row-${work.id}`)!.click() })
     expect(onSwitch).not.toHaveBeenCalled()
-    act(() => { row('Personal').click() })
+    act(() => { byTest(`session-ctx-switch-row-${personal.id}`)!.click() })
     expect(onSwitch).toHaveBeenCalledWith(personal.id)
+    act(() => { byTest('session-ctx-switch-other')!.click() })
+    expect(useSwitchDialogStore.getState().sessionId).toBe('sess-x')
+    useSwitchDialogStore.getState().close()
   })
 })

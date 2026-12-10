@@ -99,7 +99,9 @@ describe('TabBar -- the Ask Conductor tab glyph', () => {
       renamingSessionId: null,
     })
     render()
-    const [ask, other] = Array.from(container.querySelectorAll('.session-tab-shell')) as HTMLElement[]
+    // The Ask tab comes after the sessions: the tabs follow the sidebar, whose
+    // Ask dock is at its foot (2.1.3-beta.33, lane V3, lib/sessionOrder.ts).
+    const [other, ask] = Array.from(container.querySelectorAll('.session-tab-shell')) as HTMLElement[]
     expect(ask.hasAttribute('data-ask')).toBe(true)
     expect(ask.style.getPropertyValue('--sc')).toBe('')
     expect(other.hasAttribute('data-ask')).toBe(false)

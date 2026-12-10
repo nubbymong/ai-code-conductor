@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
+import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 import { useSessionStore } from '../stores/sessionStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { HELPER_HEALTH_READ_EVERY_MS, SERVICE_ID } from '../../shared/service-health'
@@ -38,12 +38,15 @@ const ADVANCED_W = 692
 
 interface MenuState { key: string; label: string; items: MenuItemSpec[]; x: number; y: number; alignRight: boolean }
 
-export default function ConductorServicesPanel({ open = true, onClose, onOpenMachine }: {
+export default function ConductorServicesPanel({ open = true, onClose, onOpenMachine, returnFocusTo }: {
   open?: boolean
   onClose: () => void
   /** Shows a machine on the Machines page (its device id; null: This
    *  computer). Absent: no Open machine is drawn, never one that does nothing. */
   onOpenMachine?: (did: string | null) => void
+  /** The control the overlay opened from (the title bar's Services part):
+   *  Escape gives focus back to it. */
+  returnFocusTo?: React.RefObject<HTMLElement | null>
 }) {
   useMenuOccludesNativePanes(open)
   const [snap, setSnap] = useState<DiagnosticsSnapshot | null>(null)
@@ -126,6 +129,41 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     setEntered(false)
     setMenu(null)
   }, [open])
+
+  // 2.1.3-beta.33 (lane V3; the Fable review of beta.32, finding 14): the
+  // overlay is dismissed like a menu (the approved Services v3). Opened by
+  // a click, focus moves into it, so Escape reaches it; Escape closes it and
+  // gives focus back to the part it opened from. Escape pressed while focus
+  // is still on the page itself, or on that part, closes it too.
+  const escape = useCallback(() => {
+    if (menu) { setMenu(null); return }
+    onClose()
+    returnFocusTo?.current?.focus({ preventScroll: true })
+  }, [menu, onClose, returnFocusTo])
+  // Once it is shown (a hidden panel cannot take focus), unless focus is
+  // already inside it.
+  useEffect(() => {
+    if (!open || !entered) return
+    if (ref.current && !ref.current.contains(document.activeElement)) ref.current.focus({ preventScroll: true })
+  }, [open, entered])
+  // The title bar draws it outside every tab, so it is always on screen; asked
+  // all the same, as every key listener is (paneOcclusionStore).
+  const onScreen = useSurfaceOnScreen()
+  useEffect(() => {
+    if (!open || !onScreen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      // A key pressed inside the panel is its own handler's (onKeyDown below).
+      if (ref.current?.contains(e.target as Node)) return
+      const at = document.activeElement
+      const here = !at || at === document.body || at === returnFocusTo?.current
+      if (!here) return
+      e.preventDefault()
+      escape()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [open, onScreen, escape, returnFocusTo])
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
@@ -256,6 +294,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
         ref={ref}
         role="dialog"
         aria-label="Services"
+        tabIndex={-1}
         className="svc-panel"
         data-testid="services-panel"
         data-view={view}
@@ -267,9 +306,9 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
         onScroll={() => { if (menu) setMenu(null) }}
         onKeyDown={(e) => {
           if (e.key !== 'Escape') return
+          // Prevented too, so no other listener acts on it.
           e.preventDefault()
-          if (menu) setMenu(null)
-          else onClose()
+          escape()
         }}
       >
         <div className="svc-a">

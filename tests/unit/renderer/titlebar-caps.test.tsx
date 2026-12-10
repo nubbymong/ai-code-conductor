@@ -6,6 +6,11 @@
  * in its tone and says how, and its word is the state (no sentence). While
  * Sentinel analyses, its dot is the one thing in it that moves (the motion
  * census allows SentinelDot.tsx exactly that one loop).
+ *
+ * 2.1.3-beta.33 (lane V3; the approved mockup v8): Services and Sentinel are
+ * now PARTS of one group led by the app's logo (TitleBar.tsx; the group is
+ * pinned in titlebar-aicc-group.test.tsx), so each is a part here, with its
+ * tone on itself; Sentinel switched off keeps its place as a ring.
  */
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -48,40 +53,44 @@ function sentinel(s: unknown) {
 }
 
 describe('the Sentinel cap', () => {
-  it('at rest: one cap, one part, its dot and its name, untinted, and nothing moving', () => {
+  it('at rest: one part, its green dot and its name, untinted, and nothing moving', () => {
     const cap = sentinel(snap())
     expect(cap.tagName).toBe('BUTTON')
-    expect(cap.className).toBe('cap')
-    const part = cap.querySelector('.cap-part') as HTMLElement
-    expect(part.hasAttribute('data-tone')).toBe(false)
-    expect(part.textContent).toBe('Sentinel')
-    expect(cap.querySelector('.cap-dot')).not.toBeNull()
+    expect(cap.className).toBe('cap-part')
+    expect(cap.hasAttribute('data-tone')).toBe(false)
+    expect(cap.textContent).toBe('Sentinel')
+    expect(cap.querySelector('.cap-dot')!.className).toContain('bg-green')
     expect(cap.innerHTML).not.toMatch(/animate-/)
     expect(cap.title).toBe('Sentinel: no issues found')
   })
 
   it('analysing: tinted in the warning tone, says so in one word, and its dot pulses (the one loop allowed)', () => {
     const cap = sentinel(snap({ analyzing: true }))
-    const part = cap.querySelector('.cap-part') as HTMLElement
-    expect(part.getAttribute('data-tone')).toBe('warn')
-    expect(part.querySelector('.cap-word')?.textContent).toBe('analyzing…')
+    expect(cap.getAttribute('data-tone')).toBe('warn')
+    expect(cap.querySelector('.cap-word[data-on]')?.textContent).toBe('analyzing…')
     expect(cap.querySelectorAll('.animate-pulse')).toHaveLength(1)
     expect((cap.querySelector('.cap-dot') as HTMLElement).classList.contains('animate-pulse')).toBe(true)
   })
 
   it('a high finding that reaches the setup is the danger tone; a lesser one is its dot only', () => {
     let cap = sentinel(snap({ findings: [finding('high')] }))
-    expect(cap.querySelector('.cap-part')!.getAttribute('data-tone')).toBe('down')
+    expect(cap.getAttribute('data-tone')).toBe('down')
     expect(cap.querySelector('.cap-dot')!.className).toContain('bg-red')
     cap = sentinel(snap({ findings: [finding('medium')] }))
-    expect(cap.querySelector('.cap-part')!.hasAttribute('data-tone')).toBe(false)
+    expect(cap.hasAttribute('data-tone')).toBe(false)
     expect(cap.querySelector('.cap-dot')!.className).toContain('bg-yellow')
   })
 
-  it('off, it is not drawn', () => {
+  it('off, it keeps its place in the group: its dot a ring, nothing to press, "Sentinel: off" on hover', () => {
     settings.sentinelEnabled = false
     try {
-      expect(sentinel(snap())).toBeNull()
+      const cap = sentinel(snap())
+      expect(cap.tagName).toBe('SPAN')
+      expect(cap.className).toBe('cap-part')
+      expect(cap.getAttribute('data-s')).toBe('off')
+      expect(cap.getAttribute('title')).toBe('Sentinel: off')
+      expect(cap.textContent).toBe('Sentinel')
+      expect(cap.querySelector('button')).toBeNull()
     } finally {
       settings.sentinelEnabled = true
     }
@@ -102,21 +111,23 @@ describe('the services cap', () => {
     return container.querySelector('[data-conductor-pill]') as HTMLElement
   }
 
-  it('well: a cap of one part, its dot and "Services", untinted', async () => {
+  it('well: one part, its dot and "Services", untinted, its hover the state in words (finding 21)', async () => {
     const cap = await services('listening')
-    expect(cap.className.split(' ')).toEqual(['cap', 'titlebar-no-drag'])
-    const part = cap.querySelector('.cap-part') as HTMLElement
-    expect(part.hasAttribute('data-tone')).toBe(false)
-    expect(part.textContent).toBe('Services')
+    expect(cap.className.split(' ')).toEqual(['cap-part', 'titlebar-no-drag'])
+    expect(cap.hasAttribute('data-tone')).toBe(false)
+    expect(cap.textContent).toBe('Services')
+    expect(cap.getAttribute('title')).toBe('Services: all running')
+    expect(cap.getAttribute('aria-haspopup')).toBe('dialog')
   })
 
   it('not well: tinted in its tone, with its state in one word', async () => {
-    let part = (await services('starting')).querySelector('.cap-part') as HTMLElement
+    let part = await services('starting')
     expect(part.getAttribute('data-tone')).toBe('warn')
-    expect(part.querySelector('.cap-word')?.textContent).toBe('Starting')
-    part = (await services('crashed')).querySelector('.cap-part') as HTMLElement
+    expect(part.querySelector('.cap-word[data-on]')?.textContent).toBe('Starting')
+    part = await services('crashed')
     expect(part.getAttribute('data-tone')).toBe('down')
-    expect(part.querySelector('.cap-word')?.textContent).toBe('Down')
+    expect(part.querySelector('.cap-word[data-on]')?.textContent).toBe('Down')
+    expect(part.getAttribute('title')).toBe('Services: down')
   })
 
   it('open: it says so to a reader, and the stylesheet raises it', async () => {

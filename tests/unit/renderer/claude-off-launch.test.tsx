@@ -149,18 +149,23 @@ describe('a Codex the user has not said they use (owner decision 2026-09-26): no
     const tag = container.querySelector('[data-testid="config-row-provider-off"]') as HTMLElement
     expect(tag.textContent).toBe('Codex not set up')
     expect(tag.title).toBe(NOT_SET_UP)
-    const play = Array.from(container.querySelectorAll('button')).find((b) => b.getAttribute('title') === NOT_SET_UP) as HTMLButtonElement
-    expect(play.disabled).toBe(true)
+    // 2.1.3-beta.33 lane SB (mockup v8): the row is the start; an off row
+    // says why, is marked disabled, and a click does nothing.
+    const offRow = container.querySelector('[data-testid="config-row"]') as HTMLElement
+    expect(offRow.title).toBe(NOT_SET_UP)
+    expect(offRow.getAttribute('aria-disabled')).toBe('true')
+    act(() => { offRow.click() })
     act(() => { root.render(<StageEmptyState configs={[codexCfg]} onLaunch={onLaunch} onShowAllConfigs={() => {}} onCreateConfig={() => {}} />) })
     const card = Array.from(container.querySelectorAll('button')).find((b) => b.textContent!.includes('Codex job')) as HTMLButtonElement
     expect(card.disabled).toBe(true)
     expect(card.title).toBe(NOT_SET_UP)
     expect(card.textContent).toContain('Codex not set up')
     act(() => { card.click() })
-    // Quick Start has no tag for an off config either: disabled, with the reason.
+    // Quick Start: the same row as Saved's (2.1.3-beta.33 lane SB): disabled,
+    // with the reason.
     act(() => { root.render(<QuickStartPanel configs={[codexCfg]} onLaunch={onLaunch} onContextMenu={() => {}} running={new Map()} />) })
-    const start = container.querySelector('[data-testid="quick-start-start"]') as HTMLButtonElement
-    expect(start.disabled).toBe(true)
+    const start = container.querySelector('[data-testid="quick-start-item"]') as HTMLElement
+    expect(start.getAttribute('aria-disabled')).toBe('true')
     expect(start.title).toBe(NOT_SET_UP)
     act(() => { start.click() })
     expect(onLaunch).not.toHaveBeenCalled()
@@ -223,13 +228,15 @@ describe('the launch surfaces show it', () => {
     expect(onLaunch).toHaveBeenCalledTimes(1)
   })
 
-  it('a config row: the play button is inert with the Claude reason, and the row is tagged', () => {
+  it('a config row: the row is inert with the Claude reason, and tagged', () => {
     setProviders({ claudeEnabled: false, codexEnabled: true })
     const onLaunch = vi.fn()
     act(() => { root.render(<ConfigRow config={cfg()} onLaunch={onLaunch} onEdit={() => {}} onDelete={() => {}} onContextMenu={() => {}} />) })
-    const play = Array.from(container.querySelectorAll('button')).find((b) => b.getAttribute('title') === CLAUDE_COPY) as HTMLButtonElement
-    expect(play).toBeTruthy()
-    expect(play.disabled).toBe(true)
+    const row = container.querySelector('[data-testid="config-row"]') as HTMLElement
+    expect(row.title).toBe(CLAUDE_COPY)
+    expect(row.getAttribute('aria-disabled')).toBe('true')
+    act(() => { row.click() })
+    expect(onLaunch).not.toHaveBeenCalled()
     const tag = container.querySelector('[data-testid="config-row-provider-off"]') as HTMLElement
     expect(tag.textContent).toBe('Claude Code off')
     expect(tag.title).toBe(CLAUDE_COPY)
@@ -241,7 +248,7 @@ describe('the launch surfaces show it', () => {
     expect(container.querySelector('[data-testid="config-row-provider-off"]')).not.toBeNull()
     act(() => { setProviders({ claudeEnabled: true, codexEnabled: true }) })
     expect(container.querySelector('[data-testid="config-row-provider-off"]')).toBeNull()
-    expect(Array.from(container.querySelectorAll('button')).some((b) => b.getAttribute('title') === 'Launch')).toBe(true)
+    expect((container.querySelector('[data-testid="config-row"]') as HTMLElement).hasAttribute('aria-disabled')).toBe(false)
   })
 
   it('Quick Start: a Claude pin cannot start and says why; a terminal-only pin still starts', () => {
@@ -249,14 +256,15 @@ describe('the launch surfaces show it', () => {
     const onLaunch = vi.fn()
     act(() => { root.render(<QuickStartPanel configs={[cfg(), shell]} onLaunch={onLaunch} onContextMenu={() => {}} running={new Map()} />) })
     const [claudePin, shellPin] = Array.from(container.querySelectorAll('[data-testid="quick-start-item"]'))
-    const start = claudePin.querySelector('[data-testid="quick-start-start"]') as HTMLButtonElement
-    expect(start.disabled).toBe(true)
+    // 2.1.3-beta.33 lane SB (mockup v8): the row is the start.
+    const start = claudePin as HTMLElement
+    expect(start.getAttribute('aria-disabled')).toBe('true')
     expect(start.title).toBe(CLAUDE_COPY)
     expect(start.getAttribute('aria-label')).toBe(CLAUDE_COPY)
     act(() => { start.click() })
     expect(onLaunch).not.toHaveBeenCalled()
-    const shellStart = shellPin.querySelector('[data-testid="quick-start-start"]') as HTMLButtonElement
-    expect(shellStart.disabled).toBe(false)
+    const shellStart = shellPin as HTMLElement
+    expect(shellStart.hasAttribute('aria-disabled')).toBe(false)
     act(() => { shellStart.click() })
     expect(onLaunch).toHaveBeenCalledTimes(1)
   })

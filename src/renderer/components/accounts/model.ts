@@ -19,7 +19,6 @@ import type { ProfileAuthInfo } from '../../../shared/account-auth'
 import type { AccountWebSession, AuthBrowser, CliAuthMethod, CodexWebSessionView, WebSignInMode } from '../../../shared/account-web-session'
 import type { AccountsSnapshot, IdentityConflictView, KnownAuthState, ProviderAccountUsageView, ProviderId } from '../../../shared/providers'
 import type { AccountUsage, UsageSignInProblem } from '../../../shared/usage-types'
-import type { AccountUsageHistory } from '../../../shared/account-types'
 import type { AccountContext, AccountRunningSession, AccountView as SavedView } from '../../../shared/account-views'
 import type { IdentityColorKey } from '../../../shared/identity-colors'
 import type { AccountMachinesData } from './machineRows'
@@ -117,9 +116,6 @@ export interface AccountsPageData {
    *  pill, and more than none is In use for the band, the tile, Availability
    *  and "Hide in use". Absent: this window's tabs alone (`running`). */
   sessions?: ReadonlyMap<string, readonly AccountRunningSession[]>
-  /** Each account's kept usage history, keyed accountsApi.ts historyKeyOf:
-   *  the line's spark and the bar's weekly curve. */
-  history?: Readonly<Record<string, AccountUsageHistory>>
   /** The machines' names by id (each machine's own name, machineLabel), for
    *  the bar's Running list. */
   machineNames?: Readonly<Record<string, string>>

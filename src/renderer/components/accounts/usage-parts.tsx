@@ -12,7 +12,8 @@
 // One rhythm: every text line sits in a 20 px box, and every control is 24 px
 // high with 12 px text.
 import React from 'react'
-import { FORM_LABEL_TRACK, WINDOW_COLS } from './layout'
+import { FORM_LABEL_TRACK, WINDOW_COLS, WINDOW_ROW_PX } from './layout'
+import { PendingPie } from './UsagePie'
 import { titleWhenCut } from '../rows/RowParts'
 import { CLAUDE_OFF_ACCOUNTS_LINE } from '../../lib/claudeOff'
 import { countdownText } from '../../utils/accountUsageGrid'
@@ -105,18 +106,19 @@ export function FormRow({ label, children, testId }: { label: string; children: 
   )
 }
 
-// The bar's windows before the first reading: two 20 px lines of shimmer, the
-// height two windows take, on the windows' own grid (label, dot, "% used",
-// and the hours' track left empty), so nothing moves when they arrive. No
-// label is drawn: the windows are discovered from a reading, never assumed.
+// The bar's windows before the first reading: two rows of shimmer, the
+// height two windows take, on the windows' own grid (a label's line, the
+// pie's round place, and the hours' track left empty), so nothing moves when
+// they arrive. No label is drawn: the windows are discovered from a reading,
+// never assumed.
 export function MetersPending() {
   const shimmer = 'statusline-pending-track bg-surface1 rounded'
   return (
     <div className="flex flex-col" role="status" aria-busy="true" aria-label="Reading usage" data-testid="accounts-meters-pending">
       {[0, 1].map((i) => (
-        <div key={i} className={`grid ${WINDOW_COLS} gap-x-3 items-center h-7`} data-testid="accounts-meters-pending-row">
+        <div key={i} className={`grid ${WINDOW_COLS} gap-x-3 items-center`} style={{ height: WINDOW_ROW_PX }} data-testid="accounts-meters-pending-row">
           <span className={`${shimmer} h-2.5`} style={{ width: 44 }} />
-          <span className={`${shimmer} h-1 w-full rounded-full`} />
+          <PendingPie testId="accounts-meters-pending-pie" />
           <span />
         </div>
       ))}

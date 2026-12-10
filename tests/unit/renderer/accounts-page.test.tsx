@@ -17,7 +17,7 @@
 //    count, Save view and Delete view at the far end;
 //  - a rename and a colour from the bar on the line at once;
 //  - the right-click menu; Make inactive moving the card;
-//  - a throwaway's days left on its line, and the spark;
+//  - a throwaway's days left on its line (the spark went with mockup v2);
 //  - what the ledger's page did and the dashboard keeps: Escape, no
 //    accounts, a failed list, the foot, macOS's one account, one account.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -30,7 +30,7 @@ import type { AccountRunningSession, AccountView as SavedView } from '../../../s
 import { TabOnScreen } from '../../../src/renderer/stores/paneOcclusionStore'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
 import { WAITING_FIRST_LINE } from '../../../src/renderer/components/accounts/usage-parts'
-import { NOW, emptySeed, firstSeed, loadErrorSeed, ownerSeed, pid, profileKey, registryKey, rid, type Seed } from './fixtures/accounts-page-seeds'
+import { DAY, NOW, emptySeed, firstSeed, loadErrorSeed, ownerSeed, pid, profileKey, registryKey, rid, type Seed } from './fixtures/accounts-page-seeds'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -104,6 +104,7 @@ const choose = async (el: HTMLSelectElement, value: string) => {
 }
 const blur = async (el: HTMLElement) => { await act(async () => { el.dispatchEvent(new FocusEvent('focusout', { bubbles: true })) }) }
 
+const HOUR_MS = 3_600_000
 const RESEARCH = profileKey('res3arch')
 const keptOn = (accountId: string): AccountRunningSession => ({ key: 'k-1', sessionId: 'k-1', providerId: 'claude', accountId, title: 'Left on the lab box', from: 'kept', machineId: 'dev-1' })
 /** The merged sessions (#534) the seed's own tabs make (this window's tabs
@@ -167,13 +168,13 @@ describe('an account whose only session has no tab here (plan 3.1, sessions per 
     const row = base.profiles.usage[pid('res3arch')]
     const s: Seed = { ...base, profiles: { ...base.profiles, usage: { ...base.profiles.usage, [pid('res3arch')]: { ...row, sessionReading: false } } } }
     await draw({ ...s, sessions: merged(s) })
-    expect(one('accounts-used', line(RESEARCH)!)?.textContent).toBe('3% used')
+    expect(one('accounts-used', line(RESEARCH)!)?.textContent).toBe('3%')
     expect(bandKeys('free')).toContain(RESEARCH)
     expect(one('accounts-line-pill', line(RESEARCH)!)).toBeNull()
     await draw({ ...s, sessions: merged(s, { [RESEARCH]: [keptOn(pid('res3arch'))] }) })
     expect(bandKeys('in-use')).toContain(RESEARCH)
     expect(one('accounts-line-pill', line(RESEARCH)!)?.textContent).toBe('1 session')
-    expect(one('accounts-used', line(RESEARCH)!)?.textContent).toBe('3% used')
+    expect(one('accounts-used', line(RESEARCH)!)?.textContent).toBe('3%')
     expect(one('accounts-meters-pending', line(RESEARCH)!)).toBeNull()
     // The bar's Usage heading: the last reading, not live, and its tooltip
     // says when it was read, not a session's words.
@@ -497,7 +498,7 @@ describe('the right-click menu (#534 point 9) and Make inactive (point 10)', () 
   })
 })
 
-describe('a throwaway\'s days left, and the spark', () => {
+describe('a throwaway\'s days left; no spark (lane V2, mockup v2)', () => {
   it('shows from 7 days out, red once it is a day away; nothing further out', async () => {
     const s = seed()
     const list = s.profiles.list!.map((p) => {
@@ -513,40 +514,33 @@ describe('a throwaway\'s days left, and the spark', () => {
     expect(one('accounts-line-throwaway', line(profileKey('pers0nal'))!)).toBeNull()
   })
 
-  it('the spark draws seven days, oldest to today: a stub for no use, nothing for no reading, today the brightest', async () => {
+  it('a kept history draws nothing on a card: no spark, no rail, the week\'s pie alone', async () => {
     const history = {
       [`profile:${pid('res3arch')}`]: {
-        source: 'profile' as const, id: pid('res3arch'), weekly: [],
+        source: 'profile' as const, id: pid('res3arch'), weekly: [{ at: NOW - DAY, percent: 2 }],
         days: [{ day: '2026-12-01', rise: 0 }, { day: '2026-12-02', rise: 45 }, { day: '2026-12-03', rise: 6 }],
       },
     }
     await draw(seed({ history }))
-    const days = all('accounts-spark-day', line(RESEARCH)!)
-    expect(days.map((d) => d.dataset.day)).toEqual(['2026-11-27', '2026-11-28', '2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03'])
-    expect(days.map((d) => d.dataset.kind)).toEqual(['none', 'none', 'none', 'none', 'stub', 'spike', 'spike'])
-    // 45% in a day is past the 30% that fills the height: drawn full.
-    expect(days[5].dataset.height).toBe('20')
-    expect(days[6].style.opacity).toBe('1')
-    expect(days[5].style.opacity).toBe('0.55')
+    for (const gone of ['accounts-spark', 'accounts-spark-day', 'accounts-card-spark', 'accounts-meter', 'accounts-meter-rail']) expect(all(gone, line(RESEARCH)!), gone).toHaveLength(0)
+    expect(all('accounts-card-pie', line(RESEARCH)!)).toHaveLength(1)
   })
 
-  it('the spark says its days in the short date the app uses, and with no figure on the line its spikes are muted', async () => {
-    const day = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d, 12).toLocaleDateString([], { day: 'numeric', month: 'short' }) }
+  // Review finding 4 (superseded by mockup v2): the bar draws no curve, so
+  // there is no curve to leave an empty box; its Usage section is the head
+  // row and the windows' pies, nothing else drawn.
+  it('the bar\'s Usage draws no curve, even with a kept week to draw one from: the windows\' pies alone', async () => {
     const history = {
-      [`profile:${pid('res3arch')}`]: { source: 'profile' as const, id: pid('res3arch'), weekly: [], days: [{ day: '2026-12-01', rise: 12 }] },
-      [`profile:${pid('t3ach')}`]: { source: 'profile' as const, id: pid('t3ach'), weekly: [], days: [{ day: '2026-12-01', rise: 12 }] },
+      [`profile:${pid('res3arch')}`]: { source: 'profile' as const, id: pid('res3arch'), weekly: [{ at: NOW - DAY, percent: 2, reset: true as const }, { at: NOW - HOUR_MS, percent: 3 }], days: [] },
     }
     await draw(seed({ history }))
-    const spark = one('accounts-spark', line(RESEARCH)!)!
-    expect(spark.title).toContain(`${day('2026-12-01')}: 12% of the week`)
-    expect(spark.title).toContain(`${day('2026-11-27')}: no reading`)
-    expect(spark.title).not.toMatch(/\d{4}-\d{2}-\d{2}/)
-    const lit = all('accounts-spark-day', line(RESEARCH)!)[4]
-    expect(lit.style.background).toBe('var(--color-green)')
-    await click(one('accounts-context-all'))
-    const parked = all('accounts-spark-day', line(profileKey('t3ach'))!)[4]
-    expect(parked.dataset.kind).toBe('spike')
-    expect(parked.style.background).toBe('var(--text-muted)')
+    await click(line(RESEARCH))
+    const usage = one('accounts-bar-usage')!
+    expect(all('accounts-weekly-curve', usage)).toHaveLength(0)
+    expect(all('accounts-weekly-reset', usage)).toHaveLength(0)
+    const svgs = [...usage.querySelectorAll('svg')] as SVGElement[]
+    expect(svgs.length).toBeGreaterThan(0)
+    expect(svgs.every((g) => g.dataset.testid === 'accounts-window-pie'), svgs.map((g) => g.dataset.testid).join()).toBe(true)
   })
 })
 

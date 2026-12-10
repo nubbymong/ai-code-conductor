@@ -304,3 +304,38 @@ describe("an agent session's cost and 5h and 7d figures are its status line's (p
     expect(contextWrites()).toEqual([])
   })
 })
+
+// beta.33 lane S1: only a terminal tab's output is read as text. The gate in
+// the data handler is the only thing that keeps an agent session's output
+// from the prompt timer of the attention dot (its other guard was dropped as
+// always true), so it is pinned here.
+describe('only a terminal tab\'s output is read as text (beta.33 lane S1)', () => {
+  /** A reply that ends in a question: the shape the attention timer reads. */
+  const promptLine = 'Do you want to proceed with the plan?\r\n'
+  const ATTENTION_MS = 2000
+  const attentionWrites = () => updateSession.mock.calls.filter(([id, u]) => id === 's-1' && u && u.needsAttention === true)
+
+  it('a terminal tab on a background tab: a prompt in its output marks it as needing attention', async () => {
+    H.sessionState.activeSessionId = 'another-tab'
+    await mount({ shellOnly: true }, { shellOnly: true })
+    send(promptLine)
+    advance(PARSE_MS + ATTENTION_MS)
+    expect(attentionWrites()).toHaveLength(1)
+  })
+
+  it('a Claude Code session on a background tab: the same words in its output mark nothing', async () => {
+    H.sessionState.activeSessionId = 'another-tab'
+    await mount({ provider: 'claude' }, { provider: 'claude' })
+    send(promptLine)
+    advance(PARSE_MS + ATTENTION_MS)
+    expect(attentionWrites()).toEqual([])
+  })
+
+  it('a Codex session on a background tab: the same words in its output mark nothing', async () => {
+    H.sessionState.activeSessionId = 'another-tab'
+    await mount({ provider: 'codex' }, { provider: 'codex' })
+    send(promptLine)
+    advance(PARSE_MS + ATTENTION_MS)
+    expect(attentionWrites()).toEqual([])
+  })
+})

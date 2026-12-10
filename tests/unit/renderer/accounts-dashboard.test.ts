@@ -1,14 +1,13 @@
 // The Accounts dashboard's pure rules (2.1.3-beta.31,
 // nubbymong/aicc_planning#534, plan 3.1): which cards a context shows, a
-// throwaway's days-left mark, the spark's seven days and its one fixed
-// scale, and the add mode's first colour (2.1.3-beta.32: the overview tiles
-// went with the approved "Accounts page" mockup v1). PURE: the page's own
-// functions over the owner's seed.
+// throwaway's days-left mark, and the add mode's first colour (2.1.3-beta.32:
+// the overview tiles went with the approved "Accounts page" mockup v1;
+// 2.1.3-beta.33 lane V2: the spark went with mockup v2). PURE: the page's
+// own functions over the owner's seed.
 import { describe, it, expect } from 'vitest'
 import { ledgerItems } from '../../../src/renderer/components/accounts/ledger'
 import { contextShows, contextView, firstUnusedColour, newViewId, throwawayMark } from '../../../src/renderer/components/accounts/dashboard'
-import { dayBefore, sparkDays, sparkShare } from '../../../src/renderer/components/accounts/Spark'
-import { SPARK_FULL_RISE, THROWAWAY_RED_DAYS, THROWAWAY_SHOWN_DAYS } from '../../../src/renderer/components/accounts/layout'
+import { THROWAWAY_RED_DAYS, THROWAWAY_SHOWN_DAYS } from '../../../src/renderer/components/accounts/layout'
 import { bandOf } from '../../../src/renderer/utils/accountUsageGrid'
 import { ACCOUNT_VIEW_ID_RE, type AccountView as SavedView } from '../../../src/shared/account-views'
 import { IDENTITY_COLOR_KEYS } from '../../../src/shared/identity-colors'
@@ -63,24 +62,6 @@ describe('a throwaway\'s days left on its line', () => {
   it('nothing with no day entered, or for an account that is not a throwaway', () => {
     expect(mark(undefined)).toBeNull()
     expect(mark('2026-12-04', false)).toBeNull()
-  })
-})
-
-describe('the spark', () => {
-  it('seven days, oldest to today, across a month\'s end; a kept rise, or none for a day with no reading', () => {
-    expect(dayBefore('2026-12-03', 3)).toBe('2026-11-30')
-    const days = sparkDays({ days: [{ day: '2026-12-01', rise: 0 }, { day: '2026-12-03', rise: 12 }, { day: '2026-11-20', rise: 5 }] }, TODAY)
-    expect(days.map((d) => d.day)).toEqual(['2026-11-27', '2026-11-28', '2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03'])
-    expect(days.map((d) => d.rise)).toEqual([null, null, null, null, 0, null, 12])
-    expect(sparkDays(undefined, TODAY).every((d) => d.rise === null)).toBe(true)
-  })
-
-  it(`one fixed scale: ${SPARK_FULL_RISE}% of the week in a day fills the height, more is drawn full`, () => {
-    expect(sparkShare(0)).toBe(0)
-    expect(sparkShare(SPARK_FULL_RISE / 2)).toBe(0.5)
-    expect(sparkShare(SPARK_FULL_RISE)).toBe(1)
-    expect(sparkShare(80)).toBe(1)
-    expect(sparkShare(-4)).toBe(0)
   })
 })
 

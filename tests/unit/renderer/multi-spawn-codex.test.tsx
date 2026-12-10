@@ -208,80 +208,89 @@ describe('Quick Start with a Codex pin', () => {
     } as any)))
   const $ = (testId: string) => container.querySelector(`[data-testid="${testId}"]`) as HTMLElement | null
 
-  it('shows a Codex pin with the Codex type badge, and Start launches it', () => {
+  // 2.1.3-beta.33 lane SB (mockup v8): the same one-line session card as
+  // Saved's (sidebar/EntryRow.tsx); the row is the button. A ready row starts
+  // (a Multi Spawn pin its stored count), a running one opens its session,
+  // and a row whose provider is off says why and does nothing.
+  const row = () => $('quick-start-item') as HTMLElement
+
+  it('shows a Codex pin with the Codex type badge, and a click on it launches it', () => {
     const onLaunch = vi.fn()
     render({ configs: [pin()], onLaunch })
     expect($('type-badge-codex')).toBeTruthy()
     expect($('type-badge-claude')).toBeNull()
-    const start = $('quick-start-start') as HTMLButtonElement
-    expect(start.disabled).toBe(false)
-    act(() => { start.click() })
+    expect(row().hasAttribute('aria-disabled')).toBe(false)
+    act(() => { row().click() })
     expect(onLaunch).toHaveBeenCalledTimes(1)
     expect(onLaunch.mock.calls[0][0]).toMatchObject({ id: 'cx-1', provider: 'codex' })
   })
 
-  it('a Multi Spawn Codex pin\'s start button IS the x N control, launching its stored count', () => {
+  it('a Multi Spawn Codex pin\'s click launches its stored count', () => {
     const onLaunchMany = vi.fn()
     const onLaunch = vi.fn()
-    render({ configs: [pin({ allowMultiSpawn: true, multiSpawnCount: 3 })], running: new Map([['cx-1', 3]]), onLaunchMany, onLaunch })
-    expect($('quick-start-start')).toBeNull()
+    render({ configs: [pin({ allowMultiSpawn: true, multiSpawnCount: 3 })], onLaunchMany, onLaunch })
     expect($('quick-start-multi-spawn-count')!.textContent).toBe('3')
-    act(() => { ($('quick-start-multi-spawn-launch') as HTMLButtonElement).click() })
+    act(() => { row().click() })
     expect(onLaunchMany).toHaveBeenCalledTimes(1)
     expect(onLaunchMany.mock.calls[0][0]).toMatchObject({ id: 'cx-1', provider: 'codex' })
     expect(onLaunchMany.mock.calls[0][1]).toBe(3)
     expect(onLaunch).not.toHaveBeenCalled()
-    // The count pill says how many are running, as for a Claude pin.
-    expect($('quick-start-running-count')!.textContent).toBe('3')
   })
 
-  it('the x N control steps and persists the count for a Codex pin', () => {
+  it('the x N chip steps and persists the count for a Codex pin', () => {
     const onSpawnCountChange = vi.fn()
     render({ configs: [pin({ allowMultiSpawn: true, multiSpawnCount: 3 })], onSpawnCountChange })
-    act(() => { ($('quick-start-multi-spawn-step') as HTMLButtonElement).click() })
+    act(() => { ($('quick-start-multi-spawn') as HTMLButtonElement).click() })
     expect(onSpawnCountChange).toHaveBeenCalledWith(expect.objectContaining({ id: 'cx-1' }), 4)
   })
 
-  it('a running Codex pin that is not Multi Spawn has a blocked start that raises the popover, never a launch', () => {
+  it('a running Codex pin opens its session and carries no start control, live or refused; the count says how many run', () => {
     const onLaunch = vi.fn()
     const onBlockedLaunch = vi.fn()
-    render({ configs: [pin()], running: new Map([['cx-1', 1]]), onLaunch, onBlockedLaunch })
-    const blocked = $('quick-start-start-blocked') as HTMLButtonElement
+    const onOpenSession = vi.fn()
+    render({ configs: [pin()], running: new Map([['cx-1', 1]]), onLaunch, onBlockedLaunch, onOpenSession })
     expect($('quick-start-start')).toBeNull()
-    expect(blocked.title).toBe(flattenPopoverCopy(alreadyRunningLaunchCopy('Codex Dev')))
-    act(() => { blocked.click() })
-    expect(onBlockedLaunch).toHaveBeenCalledTimes(1)
+    expect($('quick-start-start-blocked')).toBeNull()
+    expect(row().title).toBe('Open Codex Dev')
+    act(() => { row().click() })
+    expect(onOpenSession).toHaveBeenCalledTimes(1)
+    expect(onBlockedLaunch).not.toHaveBeenCalled()
     expect(onLaunch).not.toHaveBeenCalled()
+    expect($('quick-start-running-count')!.textContent).toBe('1')
   })
 
-  it('an idle one-at-a-time Codex pin starts normally; a declined one is blocked only while running', () => {
+  it('an idle one-at-a-time Codex pin starts normally; a declined one opens while running', () => {
     render({ configs: [pin({ allowMultiSpawn: false })] })
-    expect($('quick-start-start')).toBeTruthy()
+    expect(row().title).toBe('Start Codex Dev')
     render({ configs: [pin({ allowMultiSpawn: false })], running: new Map([['cx-1', 1]]) })
-    expect($('quick-start-start-blocked')).toBeTruthy()
+    expect(row().title).toBe('Open Codex Dev')
   })
 
-  it('Codex off: the pin is disabled with Codex\'s own reason, a Multi Spawn pin\'s x N control included', () => {
+  it('Codex off: the pin is disabled with Codex\'s own reason, a Multi Spawn pin included', () => {
     SETTINGS.settings.codexEnabled = false
-    render({ configs: [pin()] })
-    expect(($('quick-start-start') as HTMLButtonElement).disabled).toBe(true)
-    expect(($('quick-start-start') as HTMLButtonElement).title).toBe(CODEX_OFF_LAUNCH_REASON)
-    render({ configs: [pin({ allowMultiSpawn: true })] })
-    const control = $('quick-start-multi-spawn-launch') as HTMLButtonElement
-    expect(control.disabled).toBe(true)
-    expect(control.title).toBe(CODEX_OFF_LAUNCH_REASON)
+    const onLaunch = vi.fn(); const onLaunchMany = vi.fn()
+    render({ configs: [pin()], onLaunch })
+    expect(row().getAttribute('aria-disabled')).toBe('true')
+    expect(row().title).toBe(CODEX_OFF_LAUNCH_REASON)
+    act(() => { row().click() })
+    render({ configs: [pin({ allowMultiSpawn: true })], onLaunchMany })
+    expect(row().getAttribute('aria-disabled')).toBe('true')
+    expect(row().title).toBe(CODEX_OFF_LAUNCH_REASON)
+    act(() => { row().click() })
+    expect(onLaunch).not.toHaveBeenCalled()
+    expect(onLaunchMany).not.toHaveBeenCalled()
   })
 
   it('Codex not set up: the pin says so, not that it is off', () => {
     delete SETTINGS.settings.codexEnabled
     render({ configs: [pin({ allowMultiSpawn: true })] })
-    expect(($('quick-start-multi-spawn-launch') as HTMLButtonElement).title).toBe(CODEX_NOT_SET_UP_LAUNCH_REASON)
+    expect(row().title).toBe(CODEX_NOT_SET_UP_LAUNCH_REASON)
   })
 
   it('Claude Code off does not disable a Codex pin', () => {
     SETTINGS.settings.claudeEnabled = false
     render({ configs: [pin({ allowMultiSpawn: true })] })
-    expect(($('quick-start-multi-spawn-launch') as HTMLButtonElement).disabled).toBe(false)
+    expect(row().hasAttribute('aria-disabled')).toBe(false)
   })
 
   it('select mode: a running one-at-a-time Codex pin is locked, a Multi Spawn one is ticked', () => {
@@ -300,8 +309,7 @@ describe('Quick Start with a Codex pin', () => {
     const box = $('quick-start-select-checkbox') as HTMLButtonElement
     act(() => { box.click() })
     expect(onToggleSelected).toHaveBeenCalledWith('cx-2')
-    // The x N control steps aside in select mode; the ordinary start takes over.
-    expect($('quick-start-multi-spawn-launch')).toBeNull()
-    expect($('quick-start-start')).toBeTruthy()
+    // The x N chip steps aside in select mode: the row is for ticking.
+    expect($('quick-start-multi-spawn')).toBeNull()
   })
 })

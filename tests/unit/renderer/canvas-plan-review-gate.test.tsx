@@ -305,7 +305,10 @@ describe('the actionable button is unmistakable', () => {
     expect(approve().dataset.blocked).toBe('true')
     expect(approve().style.borderStyle).toBe('dashed')
     expect(approve().style.color).toContain('--text-muted')
-    expect(approve().style.background).toBe('transparent')
+    // background: transparent, read as its parts (jsdom 31 writes that
+    // shorthand back as `none`): no colour, no image.
+    expect(approve().style.backgroundColor).toBe('transparent')
+    expect(approve().style.backgroundImage).toBe('none')
   })
 
   it('the reason a blocked Approve is dead is REACHABLE — on the wrapper, which can be hovered', async () => {
@@ -344,8 +347,9 @@ describe('the actionable button is unmistakable', () => {
     expect(submit().dataset.blocked).toBe('true')
     expect(submit().style.borderStyle).toBe('dashed')
     // Never a dimmed green/red: a disabled control must not borrow the colour
-    // that means "this one".
-    expect(submit().style.background).toBe('transparent')
+    // that means "this one". background: transparent, read as its parts.
+    expect(submit().style.backgroundColor).toBe('transparent')
+    expect(submit().style.backgroundImage).toBe('none')
     expect(submitWrap().getAttribute('title')).toBe('Choose Approve or Submit Revisions first')
     expect(q('canvas-submit-blocked')!.textContent).toContain('Choose Approve or Submit Revisions first')
   })

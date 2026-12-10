@@ -18,8 +18,7 @@ import { getGateway } from '../../hooks'
 import { logError, logInfo, logWarn } from '../../debug-logger'
 import { isHomeOrAncestor } from '../../path-utils'
 import { decorateStatuslineWithColour } from '../../account-color'
-import { getWatchdogManager } from '../../watchdog/watchdog-manager'
-import { getPtyIntegrityMonitor } from '../../services/pty-integrity-monitor'
+import { emitSessionOutput, type SessionOutputRoute } from '../../session-output'
 import { openNotIndexedWindow } from '../../logging/indexing-gaps'
 import { getCodexLogBinder } from '../../logging/codex-log-binder'
 import { registerClaudeReviewSession } from '../../conductor-mcp-server'
@@ -228,16 +227,17 @@ function codexTakeOver(b: LifecycleTakeOver, launch: { lease: AccountLease; sess
   if (kept.conversation) keepCodexConversation(sessionId, { uuid: kept.conversation, cwd: launchCwd }, launch.lease.accountId, { inferred: false })
   const runScreen = provider.runScreen
   const colorQueries = bindCodexPane({ sessionId, codexRun: proc, runScreen, cols: b.cols, rows: b.rows, ...codexRunWriters(proc) })
-  proc.onData((rawData) => {
-    if (win.isDestroyed()) return
-    if (ptySessions.get(sessionId)?.ptyProcess !== proc) return
-    const data = colorQueries.filter(rawData)
-    if (data === '') return
-    getPtyIntegrityMonitor()?.recordPtyData(sessionId, data.length)
-    getWatchdogManager()?.feedData(sessionId, data)
-    runScreen?.feed(sessionId, data)
-    win.webContents.send(`pty:data:${sessionId}`, data)
-  })
+  // Its output through the one output pipeline (session-output.ts), as its
+  // local launch's: the generation guard, then the colour queries answered in
+  // main taken out (a chunk of nothing else is dropped whole), the count, the
+  // Watchdog, its run screen and the send.
+  const output: SessionOutputRoute = {
+    current: () => ptySessions.get(sessionId)?.ptyProcess === proc,
+    prepare: (raw) => colorQueries.filter(raw),
+    dropEmpty: true,
+    screen: runScreen,
+  }
+  proc.onData((rawData) => { emitSessionOutput(win, sessionId, rawData, output) })
   if (b.isAsk === true) codexAskSessions.add(sessionId)
   else codexAskSessions.delete(sessionId)
   bindCodexLaunch({

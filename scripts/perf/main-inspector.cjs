@@ -1,7 +1,12 @@
 // Performance harness (scripts/perf, see README.md): read the app's MAIN process through its Node
 // inspector, on the port launch.js starts the installed app with (--inspect, default 9229).
 //
-// Reads only. A snapshot is: the app's own list of its processes with their CPU and memory
+// Reads only, except what the beta.33 probes need (README.md, "The beta.33 probes"): installProbe
+// wraps main's fs.readFileSync to count the .claude.json reads (lib/page-probes.cjs), frames
+// records the browser's tracing for a few seconds, and focus gives the window focus, takes it, or
+// opens and closes a small second window to take it.
+//
+// A snapshot is: the app's own list of its processes with their CPU and memory
 // (app.getAppMetrics: it names each utility process by the serviceName it was forked with, which the
 // command line does not show), which process draws which window (webContents), the kinds of handle
 // keeping main's loop alive, and main's memory. A profile is a sampling CPU profile of main (its busy
@@ -13,6 +18,7 @@
 //   node main-inspector.cjs snapshot <out.json>
 //   node main-inspector.cjs profile <seconds> <out.cpuprofile>
 //   node main-inspector.cjs sources <out.json>   the main bundle's files, for naming frames
+//   node main-inspector.cjs shown [timeoutSec]   poll until the window shows (main's uptime then)
 //   env CCC_STAGE_ROOT (the staging root the app was started on), CCC_PERF_INSPECT_PORT (default 9229)
 //
 // Run on its own, it first checks that the inspector port is held by the app launch.js started on the
@@ -22,6 +28,7 @@
 const fs = require('fs')
 const path = require('path')
 const { Cdp, getJson, sleep } = require('./cdp-sample.cjs')
+const PP = require('./lib/page-probes.cjs')
 
 const port = () => Number(process.env.CCC_PERF_INSPECT_PORT) || 9229
 
@@ -57,7 +64,8 @@ const wcs = webContents.getAllWebContents().map((w) => {
 const resources = {}
 try { for (const r of process.getActiveResourcesInfo()) resources[r] = (resources[r] || 0) + 1 } catch {}
 const mem = process.memoryUsage()
-return { t: Date.now(), pid: process.pid, appMetrics, webContents: wcs, resources, mem: { rssMb: mem.rss / 1048576, heapUsedMb: mem.heapUsed / 1048576, externalMb: mem.external / 1048576 } }
+const probe = ${PP.call(PP.readMainProbe, ['globalThis'])}
+return { t: Date.now(), pid: process.pid, appMetrics, webContents: wcs, resources, mem: { rssMb: mem.rss / 1048576, heapUsedMb: mem.heapUsed / 1048576, externalMb: mem.external / 1048576 }, probe }
 `
 
 async function snapshot(p = port()) { return withMain((cdp) => mainEval(cdp, SNAPSHOT), p) }
@@ -88,7 +96,92 @@ async function sources(p = port()) {
     return { dir, files }`), p)
 }
 
-module.exports = { snapshot, profile, sources }
+/** The beta.33 probes' counter in main (lib/page-probes.cjs installMainProbe): installed once per
+ *  app start; its counts ride every snapshot from then on (`probe`). */
+async function installProbe(p = port()) {
+  return withMain((cdp) => mainEval(cdp, `return ${PP.call(PP.installMainProbe, ["require('fs')", 'globalThis'])}`), p)
+}
+
+/** The app window's renderer: its webContents is the one showing renderer/index.html. */
+const APP_WINDOW = `const { BrowserWindow, webContents } = require('electron')
+const wc = webContents.getAllWebContents().find((w) => /renderer[\\\\/]index\\.html/.test(String(w.getURL())))
+const win = wc ? BrowserWindow.fromWebContents(wc) : null`
+
+/**
+ * The browser's tracing for `ms` (the categories window-motion.spec.ts records), written by main to
+ * `file`, and the app window renderer's pid, so the caller counts that process's frames
+ * (lib/probes.cjs countFrames) and then removes the file.
+ */
+async function frames(ms, file, p = port()) {
+  return withMain((cdp) => mainEval(cdp, `${APP_WINDOW}
+    const { contentTracing } = require('electron')
+    const pid = wc ? wc.getOSProcessId() : null
+    await contentTracing.startRecording({ included_categories: ['disabled-by-default-devtools.timeline.frame', 'devtools.timeline', 'cc', 'viz'] })
+    await new Promise((r) => setTimeout(r, ${Number(ms)}))
+    await contentTracing.stopRecording(${JSON.stringify(String(file))})
+    return { pid, ms: ${Number(ms)} }`), p)
+}
+
+/**
+ * The window's focus, as window-motion.spec.ts sets it: 'focus' shows and focuses the app window;
+ * 'blur' takes its focus; 'helper' opens a small second window that takes the focus (when blur
+ * alone does not move the page); 'close-helper' closes it. Returns what main did.
+ */
+async function focus(action, p = port()) {
+  const body = {
+    focus: 'if (!win) return { ok: false }; win.show(); win.focus(); return { ok: true }',
+    blur: 'if (!win) return { ok: false }; win.blur(); return { ok: true }',
+    helper: `const { screen } = require('electron'); const area = screen.getPrimaryDisplay().workArea
+      const h = new BrowserWindow({ x: area.x + 40, y: area.y + 40, width: 240, height: 120, show: true, focusable: true })
+      globalThis.__cccPerfHelperWindow = h; h.focus(); return { ok: true }`,
+    'close-helper': 'const h = globalThis.__cccPerfHelperWindow; if (h && !h.isDestroyed()) h.close(); globalThis.__cccPerfHelperWindow = undefined; return { ok: true }',
+  }[action]
+  if (!body) throw new Error(`focus: ${action} is not focus, blur, helper or close-helper`)
+  return withMain((cdp) => mainEval(cdp, `${APP_WINDOW}
+    ${body}`), p)
+}
+
+/** One poll of a cold start (waitShown): main's wall clock and uptime and whether any window is
+ *  visible. It only reads. */
+const SHOWN_POLL = "const { BrowserWindow } = require('electron'); return { now: Date.now(), up: process.uptime() * 1000, visible: BrowserWindow.getAllWindows().some((w) => w.isVisible()) }"
+
+/**
+ * From an app start: poll main every pollMs until a window shows, for up to timeoutMs. Each poll
+ * reads main's uptime and the wall clock; the answer has the last poll that found no window shown
+ * and the first that found one (lib/probes.cjs startFigures), or { timedOut } with the last poll.
+ * The inspector may not answer at first (main has not opened it yet): it is tried again until it
+ * does, and attached to as soon as it does, with nothing checked first. The caller checks the app
+ * on the port straight after (run-matrix.cjs coldStart): checking first asks Windows twice, which
+ * takes seconds inside the start being timed (README.md, "What the probes do not tell"). Each poll
+ * only reads (SHOWN_POLL). deps: the unit suite's stand-ins for getJson and Cdp.connect.
+ */
+async function waitShown({ timeoutMs = 60000, pollMs = 50, deps = {} } = {}, p = port()) {
+  const list = deps.getJson || getJson
+  const connect = deps.connect || ((url, ms) => Cdp.connect(url, ms))
+  const until = Date.now() + timeoutMs
+  let lastHidden = null
+  let attachedUp = null
+  while (Date.now() < until) {
+    let targets = null
+    try { targets = await list(`http://127.0.0.1:${p}/json/list`, 1000) } catch { await sleep(pollMs); continue }
+    const target = (targets || []).find((t) => t.webSocketDebuggerUrl)
+    if (!target) { await sleep(pollMs); continue }
+    let cdp = null
+    try {
+      cdp = await connect(target.webSocketDebuggerUrl, 2000)
+      while (Date.now() < until) {
+        const r = await mainEval(cdp, SHOWN_POLL)
+        if (attachedUp === null) attachedUp = r.up
+        if (r.visible) return { firstVisible: { now: r.now, up: r.up }, lastHidden, attachedUp, pollMs }
+        lastHidden = { now: r.now, up: r.up }
+        await sleep(pollMs)
+      }
+    } catch { await sleep(pollMs) } finally { if (cdp) cdp.close() }
+  }
+  return { timedOut: true, lastHidden, attachedUp, pollMs }
+}
+
+module.exports = { snapshot, profile, sources, installProbe, frames, focus, waitShown }
 
 if (require.main === module) {
   const [cmd, a1, a2] = process.argv.slice(2)
@@ -105,7 +198,8 @@ if (require.main === module) {
     snapshot: async () => { fs.writeFileSync(a1, JSON.stringify(await snapshot())); console.log('wrote ' + a1) },
     profile: async () => { fs.writeFileSync(a2, JSON.stringify(await profile(Number(a1) || 60))); console.log('wrote ' + a2) },
     sources: async () => { const s = await sources(); fs.writeFileSync(a1, JSON.stringify(s.files)); console.log(`wrote ${a1} (${Object.keys(s.files).length} files from ${s.dir})`) },
+    shown: async () => console.log(JSON.stringify(await waitShown({ timeoutMs: (Number(a1) || 60) * 1000 }))),
   }[cmd]
-  if (!run) { console.error('usage: node main-inspector.cjs snapshot <out> | profile <seconds> <out> | sources <out>'); process.exit(64) }
+  if (!run) { console.error('usage: node main-inspector.cjs snapshot <out> | profile <seconds> <out> | sources <out> | shown [timeoutSec]'); process.exit(64) }
   run().then(() => process.exit(0), (e) => { console.error(e && e.stack ? e.stack : e); process.exit(1) })
 }

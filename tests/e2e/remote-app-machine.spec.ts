@@ -746,16 +746,16 @@ async function openSession(page: Page, label: string): Promise<string> {
   return id
 }
 
-/** Launch a saved config from the sidebar's Saved tab, as a user does (its row's Launch). */
+/** Launch a saved config from the sidebar's Saved tab, as a user does: the
+ *  row is its start (2.1.3-beta.33 lane SB, the sidebar mockup v8). */
 async function launchConfig(page: Page, label: string): Promise<string> {
   await page.locator('[data-testid="panel-tab-saved"]').click()
   const row = page.locator('[data-testid="config-row"]').filter({ hasText: label }).first()
   await expect(row, `no saved config row for ${label}`).toBeVisible({ timeout: 15_000 })
-  await row.hover()
-  const launch = row.locator('[data-testid="config-row-hover-actions"] button').first()
-  const title = await launch.getAttribute('title')
-  if (title !== 'Launch') throw new Error(`${label} cannot be launched: ${title}`)
-  await launch.click()
+  // The row's name for a reader is its start, also on a row whose last start failed (its tooltip then says "Not started").
+  const say = await row.getAttribute('aria-label')
+  if (say !== `Start ${label}`) throw new Error(`${label} cannot be launched: ${say}`)
+  await row.press('Enter')
   return openSession(page, label)
 }
 
@@ -1032,13 +1032,13 @@ async function newSshConfigDialog(page: Page, folder: string) {
   return { dialog, said: dialog.locator('[data-testid="session-dialog-validation"]'), user: dialog.locator('input[placeholder="root"]'), save: dialog.locator('[data-testid="session-dialog-submit"]') }
 }
 
-/** E14 (planning #543): open saved config `label` in its dialog as a user does (its row's Edit, on the sidebar's Saved tab). */
+/** E14 (planning #543): open saved config `label` in its dialog as a user does (its row's menu, Edit, on the sidebar's Saved tab). */
 async function editConfigDialog(page: Page, label: string) {
   await page.locator('[data-testid="panel-tab-saved"]').click()
   const row = page.locator('[data-testid="config-row"]').filter({ hasText: label }).first()
   await expect(row, `no saved config row for ${label}`).toBeVisible({ timeout: 15_000 })
-  await row.hover()
-  await row.locator('[data-testid="config-row-hover-actions"] button[title="Edit"]').click()
+  await row.click({ button: 'right' })
+  await page.getByTestId('ctx-edit').click()
   const dialog = page.locator('[data-testid="session-dialog"]')
   await expect(dialog, `the dialog of ${label} did not open`).toBeVisible({ timeout: 10_000 })
   return { dialog, said: dialog.locator('[data-testid="session-dialog-validation"]'), folder: dialog.locator('input[placeholder="~"]'), save: dialog.locator('[data-testid="session-dialog-submit"]') }

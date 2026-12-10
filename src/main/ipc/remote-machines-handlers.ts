@@ -17,7 +17,6 @@ import {
 } from '../../shared/remote-machines'
 import { readConfig } from '../config-manager'
 import { logInfo, logWarn } from '../debug-logger'
-import { getPtyIntegrityMonitor } from '../services/pty-integrity-monitor'
 import { sshProgram } from '../ssh-program'
 import { instanceRecordPath } from '../session-helper/install'
 import { getConductorMcpPort, recordHeldToolSession, serveToolStream } from '../conductor-mcp-server'
@@ -326,7 +325,8 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     setRemoteHelperDeps({
       platform, settings: savedSettings, machines, runner, bundledSha256,
       systemPrefersDark: () => nativeTheme.shouldUseDarkColors,
-      onOutput: (id, n) => { getPtyIntegrityMonitor()?.recordPtyData(id, n) },
+      // (What a tab through the helper is sent is counted and fed to its
+      // Watchdog by the one output pipeline, session-output.ts, as every tab's is.)
       log: logInfo,
       signals: remoteSignals,
       // 2.1.3-beta.19 fix round: its Session Watchdog, armed once its CLI runs in the holder.

@@ -35,7 +35,7 @@ import { remoteSpawnAccount } from '../utils/hostProviderAccounts'
 import { listenForSpawnEnd, reportSpawnEnd } from '../utils/spawnEndNotice'
 import { forgetLostExit, listenForLostTerminals, takeLostExit } from '../utils/heldTerminalLost'
 import { listenForHelperUpdates } from '../utils/helperUpdate'
-import { heldBackStyle, linkAtStart, useTabLinkStore } from '../stores/tabLinkStore'
+import { heldBackStyle, isStartAwaited, linkAtStart, noteOutputBeforeLanding, noteStartAnswered, noteStartIssued, useTabLinkStore } from '../stores/tabLinkStore'
 import { carryNote, terminalNoteLine } from '../utils/launchNote'
 import { signInBannerText, signInTabStartsClaude } from '../utils/signInBanner'
 import { sessionProviderAccount } from '../utils/accountChip'
@@ -255,12 +255,23 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   // 2.1.3-beta.32 (lane L15): this terminal's link while it is not live (re-attaching, restarting, off).
   const link = useTabLinkStore((s) => s.links[sessionId])
   const reducedMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  // 2.1.3-beta.33 (lane V1 review, MINOR 1): a Restart is pressed over a
+  // running PTY, and pty:data has no spawn token, so a byte of the run it
+  // ended that was already on its way would read as the new start's first
+  // output and end Restarting at once. A Restarting tab therefore counts
+  // output only once its start has come back; output before that is set
+  // aside and, should nothing else follow, settles the link alone a short
+  // while after (EARLY_OUTPUT_GRACE_MS) so the screen is never held back for
+  // good. Which start is awaited is kept by tab (stores/tabLinkStore), not in
+  // this view: a view that mounts onto a start another view issued (a
+  // partner-terminal restart re-keys this one) reads the same answer.
   useEffect(() => {
     // Its first output after it starts again is the attach: the screen fades back.
     if (link !== 'attaching' && link !== 'restarting') return
     const onData = window.electronAPI?.pty?.onData
     if (typeof onData !== 'function') return
     let off: (() => void) | undefined = onData(sessionId, () => {
+      if (link === 'restarting' && isStartAwaited(sessionId)) { noteOutputBeforeLanding(sessionId); return }
       off?.()
       off = undefined
       useTabLinkStore.getState().set(sessionId, null)
@@ -828,9 +839,14 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
      *  it is still the session's current spawn (a remount without a Restart:
      *  the view showing the session adopted this spawn). Tell that view, which
      *  says it and ends the session (utils/spawnEndNotice.ts); with no view
-     *  listening yet, record the end so the next view starts afresh. */
+     *  listening yet, record the end so the next view starts afresh.
+     *  2.1.3-beta.33 (lane V1 recheck round 2, MINOR 1): the tab's link ends with it,
+     *  as settleOwnStart ends it for a view's own start that started nothing:
+     *  no process came of this start, so no output will ever end Restarting,
+     *  and the strip's Restart is inert while it reads so. */
     const endSpawnElsewhere = (token: number, line: string) => {
       if (!isCurrentSpawn(sessionId, token)) return
+      useTabLinkStore.getState().set(sessionId, null)
       markNeverStarted()
       if (reportSpawnEnd(sessionId, line)) return
       // Kept for the view that listens next (a hidden pane starts when it is
@@ -852,8 +868,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     const settleOwnStart = (outcome: SpawnOutcome, line?: string | null) => {
       // Every start of this view's that ended with nothing started (main
       // refused it or started nothing, or its launch confirmation was
-      // declined): the tab is not a running session.
-      if (outcome === 'nothing-started') markNeverStarted()
+      // declined): the tab is not a running session. 2.1.3-beta.33 (lane V1):
+      // nor does it attach to one, so a screen held back for this start (a
+      // Restart pressed reads Restarting) comes back and shows why
+      // (stores/tabLinkStore.ts).
+      if (outcome === 'nothing-started') { markNeverStarted(); useTabLinkStore.getState().set(sessionId, null) }
       // aicc_planning#473: a process started, so a loss decided for the run
       // before it (whose exit reached no view) is over.
       if (outcome === 'started') forgetLostExit(sessionId)
@@ -1178,7 +1197,13 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // eats keystrokes that hit the body element instead of the
       // terminal. Skipped while a modal is up so the tour / config
       // dialogs keep their focus trap.
-      if (isActive && !document.querySelector('[role="dialog"][aria-modal="true"]')) {
+      // Whether the tab is active NOW, not when this effect began: a tab
+      // restored behind another waits here for a size until it is first
+      // opened, and by then the prop this effect captured still says
+      // inactive, while useActiveTabEffect found no terminal to focus, so
+      // the keys stayed on the tab or sidebar button (2.1.3-beta.33's VM
+      // review, finding 5).
+      if (isActiveRef.current && !document.querySelector('[role="dialog"][aria-modal="true"]')) {
         requestAnimationFrame(() => {
           try { term?.focus() } catch { /* ignore */ }
         })
@@ -1524,6 +1549,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             const reattaches = !!ssh && !shellOnly && (session?.remoteVia === 'helper' || sshWithReconnect?.reconnect === true)
             useTabLinkStore.getState().set(sessionId, linkAtStart(useTabLinkStore.getState().links[sessionId], reattaches))
             exitHold.begin()
+            noteStartIssued(sessionId, spawnToken)
             window.electronAPI.pty
               .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), ...(localAccountSignIn ? { localAccountSignIn } : {}), elevated, terminalOptions, configId, configLabel, useResumePicker, ...(freshConversation ? { freshConversation: true } : {}), legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, isAsk: session?.kind === 'ask', ...account })
               .then((result) => {
@@ -1552,13 +1578,18 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // without a Restart and its replacement adopted this very
                 // spawn -- does it report a start that ended with nothing.
                 if (disposed) {
-                  if (!nothingStarted && isCurrentSpawn(sessionId, spawnToken)) markLive()
-                  if (nothingStarted) endSpawnElsewhere(spawnToken, `\r\n\x1b[90m${endText}\x1b[0m`)
+                  // The view that took the session over (a Restart's, or a
+                  // partner-terminal restart's) reads whether this start has
+                  // come back from the tab's record, not from this view.
+                  if (!nothingStarted && isCurrentSpawn(sessionId, spawnToken)) { markLive(); noteStartAnswered(sessionId, spawnToken, true) }
+                  if (nothingStarted) { noteStartAnswered(sessionId, spawnToken, false); endSpawnElsewhere(spawnToken, `\r\n\x1b[90m${endText}\x1b[0m`) }
                   return
                 }
                 // Lane L15: a start that started nothing attaches to nothing;
                 // its screen is not held back for an output that never comes.
                 if (nothingStarted) useTabLinkStore.getState().set(sessionId, null)
+                // Lane V1 review (MINOR 1): from here this start's output counts.
+                else noteStartAnswered(sessionId, spawnToken, true)
                 // P3.6 (row 22): a respawn on another account (a Switch
                 // account) whose conversation did not come along whole says
                 // so once: main's reason, and what the launch did
@@ -1628,7 +1659,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 const codex = providerView(useProviderAccountsStore.getState().snapshot, 'codex')
                 const line = `\r\n\x1b[31m${describeLaunchFailure(err, { ...failure, version: codex?.version, compatibility: codex?.compatibility })}\x1b[0m`
                 // Same rule as above for a torn-down view.
-                if (disposed) { endSpawnElsewhere(spawnToken, line); return }
+                if (disposed) { noteStartAnswered(sessionId, spawnToken, false); endSpawnElsewhere(spawnToken, line); return }
                 console.error('[TerminalView] pty.spawn failed', err)
                 hiddenOutput?.flush()
                 // Lane L15, second review round (MINOR): this start's link was
@@ -1780,7 +1811,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         setTimeout(() => term?.focus(), 0)
       })
 
-      // Debounced parsing of context/cost/attention from PTY output
+      // Debounced parsing of context/cost/attention from PTY output: a
+      // terminal tab's only (beta.33 lane S1; the data handler below says why).
       let contextBuffer = ''
       const CONTEXT_BUFFER_MAX = 2000
 
@@ -1800,15 +1832,13 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           }
 
           // planning #508: a context-shaped figure in the text only triggers the
-          // cost and limit parse below, as it always did. It sets NO context
-          // share: the status line is the only writer of the context meter
-          // (terminal/contextPercent.ts). A figure in a Claude Code or Codex
-          // terminal is the conversation's (a reply, a sub-agent's output),
-          // which painted 100% beside "194k / 1.0m", and a terminal-only
-          // session shows no context figure at all. Nor does an agent
-          // session's text set its cost or its 5h and 7d figures: its status
-          // line carries them (terminalTextIsStatusSource), and an agent's
-          // "$5 ... 5h: 80%" in the conversation is not this session's.
+          // cost and limit parse below. It sets NO context share: the status
+          // line is the only writer of the context meter
+          // (terminal/contextPercent.ts), and a terminal tab shows none. This
+          // parse runs for a terminal tab only (the gate in the data handler
+          // below). terminalTextIsStatusSource stays the one reader of whose
+          // text may set cost, 5h and 7d, so a gate that is widened later
+          // cannot let an agent session's conversation set them.
           const contextReading = readContextPercent(contextBuffer)
           if (contextReading) {
             if (terminalTextIsStatusSource({ shellOnly })) {
@@ -1839,7 +1869,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           // started a new task."
           if (attentionTimerRef.current) clearTimeout(attentionTimerRef.current)
           const promptPattern = /[❯$#>]\s*$|\(y\/n\)\s*$|\?\s*$|Do you want|Yes\/No|Accept\?|approve/i
-          if (shellOnly && promptPattern.test(stripped.trim()) && !attentionAckedRef.current) {
+          if (promptPattern.test(stripped.trim()) && !attentionAckedRef.current) {
             attentionTimerRef.current = setTimeout(() => {
               attentionTimerRef.current = null
               // needsAttention: only for inactive tabs (controls tab notification dot)
@@ -2113,8 +2143,17 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         }
 
         reportIntegrity()
-        pendingParseData += data
-        scheduleParse()
+        // beta.33 lane S1: only a terminal tab's output is read as text
+        // (scheduleParse). Each thing that parse sets is a terminal tab's
+        // alone: its cost, 5h and 7d figures (terminalTextIsStatusSource) and
+        // its attention dot's prompt timer. For an agent session it set
+        // nothing and armed no timer (an agent's status line and hooks carry
+        // those), so its output is not buffered and parsed any more.
+        // `shellOnly` is this mount's, as everywhere in this effect.
+        if (shellOnly) {
+          pendingParseData += data
+          scheduleParse()
+        }
       })
 
       // Whether THIS view will start the session's PTY, decided as it starts
@@ -2163,6 +2202,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // again itself, so its screen is held back further until the new
         // start's first output (stores/tabLinkStore.ts linkAtStart keeps it).
         if (lost?.restarting) { useTabLinkStore.getState().set(sessionId, 'restarting'); markExited(null, true); return }
+        // Lane V1 review (MINOR 2): the Restart button takes no press while its
+        // tab restarts, so a start whose process ended before it said anything
+        // must not leave the tab Restarting: nothing more will come to end it.
+        if (useTabLinkStore.getState().links[sessionId] === 'restarting') useTabLinkStore.getState().set(sessionId, null)
         // aicc_planning#479: lost again within a minute, so nothing starts.
         // planning #553 (2.1.3-beta.32, lane L19): the tab's toast says
         // Disconnected, with Reconnect (the tab's own Restart of this

@@ -86,6 +86,7 @@ import { shouldRegisterRun } from '../logging/should-register-run'
 import { getLogSupervisor } from '../logging/logging-service'
 import { getCodexLogBinder } from '../logging/codex-log-binder'
 import { buildResumeTranscriptPath } from '../spawn-claude-command'
+import { noteLocalClaudeLaunch } from './local-journal-carries'
 import { clearClaudeAccount, getAccountIdentity, stopWatchingAccountIdentity } from '../claude-account-identity'
 import { unregisterCodexReviewSession, releaseMcpSessionProvider, recordHeldToolSession, getConductorMcpPort } from '../conductor-mcp-server'
 import { revokeCanvasUatRoots } from '../canvas/canvas-store'
@@ -94,6 +95,7 @@ import { forgetCodexSessionGuidance } from '../canvas/codex-guidance'
 import { tryGetProvider } from '../providers'
 import { launchKeptForUpdate, setKeptLaunchBindings, takeKeptSession, type KeptLaunch, type KeptLaunchFacts, type KeptUnseen } from './kept-launches'
 import { HelperPty } from '../session-helper/helper-pty'
+import { getSessionMeta, isPtySessionLive } from '../session-registry'
 // B1e: pty-manager.ts's hook transcript route asks it, through this module (its one import of the kept-session seam).
 export { keptForItsTab } from './kept-launches'
 
@@ -153,6 +155,18 @@ export interface LaunchBindingPorts {
   /** The sessions whose latest gateway token a Codex launch minted
    *  (pty-manager.ts's record, read for holdsCodexGatewayToken). */
   codexGatewayTokens: ReadonlySet<string>
+  /** beta.33 S2.1.1: pty-manager.ts's other per-session stores, for the teardown ledger only (sessionStoresForTest); never handed to a provider (lifecycleCore). */
+  ledgerStores: LedgerStores
+}
+
+/** What the ledger asks of a store: whether it holds a key. A map, a set and a weak map all answer, and none can be written through this. */
+type Held = Pick<ReadonlySet<unknown>, 'has'>
+/** The per-session stores of pty-manager.ts the ports above do not carry, each by its own name there: these 22 and no other (a misspelt or a missing one does not compile). */
+export interface LedgerStores {
+  sshNonceBySession: Held; sshEntryNonceBySession: Held; pendingWrites: Held; launchPendingSessions: Held; sshFlows: Held; shellOnlyProfileHolds: Held
+  refreshWaitSpawns: Held; windowClosersOnExit: Held; codexHooksHeard: Held; codexResumedById: Held; codexRefusedHookLogged: Held
+  agentRunFolders: Pick<ReadonlyMap<unknown, { sessionId: string }>, 'values'>; uncertainCodexConversations: Held; endingCodexRuns: Held; lastResumeTarget: Held
+  sshTargetBySession: Held; endDispatchedBySession: Held; sshSetupTargetBySession: Held; sshTmuxWrappedBySession: Held; sshOscBuffers: Held; recentWrites: Held; restartKills: Held
 }
 
 let registered: LaunchBindingPorts | null = null
@@ -355,6 +369,11 @@ export function bindLoggingRun(binding: LoggingRunBinding): LoggingRun {
   // when it resumes one exactly, its conversation are known at launch; its
   // hooks and status line name the transcript after.
   if (claudeRunProvider && effectiveLaunchCwd) noteClaudeFolder(sessionId, effectiveLaunchCwd)
+  // aicc_planning#570 (beta.33 lane V5): the account this launch runs on and
+  // the conversation it resumes by id, so a Switch Account that carried the
+  // conversation copies its workflow journals under the new id the session
+  // reports (carried-journals.ts). Any other launch arms nothing.
+  noteLocalClaudeLaunch(sessionId, claudeRunProvider ? { account: resolvedProfileId ?? '', resumes: resumeUuidForBind } : null)
   if (claudeRunProvider && resumeUuidForBind && effectiveLaunchCwd) {
     const resumed = buildResumeTranscriptPath(effectiveLaunchCwd, resumeUuidForBind)
     if (resumed) noteClaudeTranscript(sessionId, resumed)
@@ -653,8 +672,55 @@ function lifecyclesFor(sessionId: string): ProviderLifecycle[] {
 /** The records and doors a provider's lifecycle object is handed
  *  (providers/types.ts LifecycleCore): pty-manager.ts's, with this module's. */
 export function lifecycleCore(): LifecycleCore {
-  return { ...ports(), bindCodexLease, bindCodexPane, settleServedToken }
+  const { ledgerStores: _ledgerOnly, ...core } = ports()
+  return { ...core, bindCodexLease, bindCodexPane, settleServedToken }
 }
+
+/**
+ * beta.33 S2.1.1 (planning #307 phase 3): what pty-manager.ts and the session
+ * registry hold for `sessionId` now, one answer a store, for the teardown
+ * ledger (tests/unit/sessions/teardown-ledger.test.ts). The ledger names no
+ * provider, so a store of the second provider's launch is answered under its
+ * name with that provider's word dropped (SESSION_STORE_NAMES gives the real
+ * one). A store keyed by a process, a lease or a conversation is answered over
+ * the keys given, and null (cannot answer) when none were given: a missing list
+ * and an empty one both. A caller that knows its tab cannot hold such a fact says
+ * so itself; nothing here reads "not held" by default.
+ */
+export const SESSION_STORE_NAMES = {
+  ptySessions: 'ptySessions', refreshWaitSpawns: 'refreshWaitSpawns', restartKills: 'restartKills', agentRunFolders: 'agentRunFolders',
+  launchPendingSessions: 'launchPendingSessions', pendingWrites: 'pendingWrites', recentWrites: 'recentWrites',
+  sshNonceBySession: 'sshNonceBySession', sshEntryNonceBySession: 'sshEntryNonceBySession', sshFlows: 'sshFlows', sshOscBuffers: 'sshOscBuffers',
+  sshTargetBySession: 'sshTargetBySession', sshSetupTargetBySession: 'sshSetupTargetBySession', endDispatchedBySession: 'endDispatchedBySession',
+  sshTmuxWrappedBySession: 'sshTmuxWrappedBySession',
+  launchLeases: 'codexLaunchLeases', takenLeases: 'takenCodexLeases', telemetrySources: 'codexTelemetrySources', hookFiles: 'codexHookFiles',
+  hookedLaunches: 'codexHookedLaunches', hooksHeard: 'codexHooksHeard', gatewayTokens: 'codexGatewayTokens', resumedById: 'codexResumedById',
+  refusedHookLogged: 'codexRefusedHookLogged', lastHookRollout: 'lastCodexHookRollout', askSessions: 'codexAskSessions', endingRuns: 'endingCodexRuns',
+  folderSpellings: 'codexFolders', keptConversations: 'keptCodexConversations', contextRollouts: 'codexContextRollouts',
+  uncertainConversations: 'uncertainCodexConversations', lastResumeTarget: 'lastResumeTarget', indexedRuns: 'indexedRuns',
+  notIndexedSessions: 'notIndexedSessions', claudeTranscripts: 'claudeTranscripts', claudeFolders: 'claudeFolders',
+  windowClosersOnExit: 'windowClosersOnExit', shellOnlyProfileHolds: 'shellOnlyProfileHolds',
+  livePtySessions: 'session-registry livePtySessions', sessionMeta: 'session-registry registry',
+} as const
+export type SessionStoreFact = keyof typeof SESSION_STORE_NAMES
+export function sessionStoresForTest(sessionId: string, keys: { runs?: readonly pty.IPty[]; leases?: readonly AccountLease[]; conversations?: readonly string[] } = {}): Record<SessionStoreFact, boolean | null> {
+  const { ledgerStores, ...ported } = ports()
+  const stores: Record<string, unknown> = { ...ported, ...ledgerStores }
+  const over = (keyed: readonly unknown[] | undefined, store: unknown): boolean | null =>
+    keyed && keyed.length > 0 && typeof (store as { has?: unknown } | undefined)?.has === 'function' ? keyed.some((k) => (store as { has(k: unknown): boolean }).has(k)) : null
+  const facts = {} as Record<SessionStoreFact, boolean | null>
+  for (const [fact, name] of Object.entries(SESSION_STORE_NAMES) as Array<[SessionStoreFact, string]>) facts[fact] = over([sessionId], stores[name])
+  const runFolders = ledgerStores.agentRunFolders
+  facts.agentRunFolders = typeof runFolders?.values === 'function' ? [...runFolders.values()].some((r) => r?.sessionId === sessionId) : null
+  facts.takenLeases = over(keys.leases, stores.takenCodexLeases)
+  facts.windowClosersOnExit = over(keys.runs, stores.windowClosersOnExit)
+  facts.uncertainConversations = over(keys.conversations?.map((c) => c.toLowerCase()), stores.uncertainCodexConversations)
+  facts.livePtySessions = isPtySessionLive(sessionId)
+  facts.sessionMeta = getSessionMeta(sessionId) !== undefined
+  return facts
+}
+/** The process now registered for `sessionId` (the key of the process-keyed facts), for a harness that never made it: a tab through the helper on another machine. */
+export function sessionRunForTest(sessionId: string): pty.IPty | undefined { return ports().ptySessions.get(sessionId)?.ptyProcess }
 
 /** Teardown, first part (cleanupSessionResources): what the session's
  *  provider's own launch holds goes, by its lifecycle object's unbind (a Codex

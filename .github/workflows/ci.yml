@@ -1932,13 +1932,16 @@ jobs:
   # bound 60 s, and a close hook at 30 s: 6.5 min) and the sidebar refresh
   # shots (a start hook bound 150 s, four tests and a close hook at 30 s:
   # 5 min) add theirs the same way, 18 then 23 min of checks, so 68, 101 and
-  # 98. tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
+  # 98. The sidebar v8 shots (2.1.3-beta.33 lane SB: Saved, the search and
+  # the compact view, three more tests at 30 s) make the sidebar spec 6.5
+  # min and the checks 24.5, so 70, 102 and 100.
+  # tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
   # specs.
   snap-e2e:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 98 || inputs.snap_e2e_paste == 'probe' && 101 || 68 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 100 || inputs.snap_e2e_paste == 'probe' && 102 || 70 }}
     permissions:
       contents: read
     strategy:
@@ -3653,6 +3656,29 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-folder-real-shell.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
 
+      # aicc_planning#570 (beta.33 lane V5's review round): the `journals`
+      # script, which copies a switched conversation's workflow journals under
+      # its new session id, on this runner's real /bin/sh (dash on Ubuntu): its
+      # write path (a temporary name under noclobber, a hard link, then the
+      # removal of the temporary name) had only text pins and `bash --posix -n`
+      # behind it, and the `test` job does not start on a dispatch. Its file is
+      # a host quarantine one (it starts real processes), run here on CI only,
+      # and on a POSIX system it registers the sh block alone, so the verdict
+      # counts no skipped row. After the session folder's rows, on every entry.
+      - name: Run the journals script's real-shell rows on this runner's sh (aicc_planning#570)
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run tests/unit/remote-helper/journals-real-shell.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-journals-real-shell.json"
+
+      - name: Fail the journals real-shell rows when no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-journals-real-shell.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
       # Plan 2.1.3-beta.30, steps L7.6 and L7.9 (aicc_planning#491, #519;
       # fact F21), on the linux-x64 entry only, after every module check: the
       # real app on this runner as the app machine, built here and run under
@@ -3791,6 +3817,7 @@ jobs:
             row 'sudo and container check' vitest-sudo.json
             row 'logind check' vitest-logind.json
             row 'session folder real-shell rows (sh family, lane L7 part 2f)' vitest-folder-real-shell.json
+            row 'journals script real-shell rows (sh, aicc_planning#570)' vitest-journals-real-shell.json
             if [ "$LEG" = linux-x64 ]; then pw 'app machine check (the real app, #519 E1 to E8 and a saved password)' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the linux-x64 entry only)'; fi
             if [ -f "$OUT/app-storage-backend.txt" ]; then echo "- the saved password's storage in the app: $(head -n 1 "$OUT/app-storage-backend.txt")"; fi
           } | tee -a "$GITHUB_STEP_SUMMARY"
@@ -3839,7 +3866,10 @@ jobs:
   # pinned toolchain, the helper and the fake CLI built for the entry's target
   # and signed ad hoc (the helper as the Helper job's macOS build makes it,
   # its signature read with codesign -dv and kept, the last reading of K5), the
-  # manifest as for the installer, tmux from Homebrew, and a `claude` (the fake
+  # manifest as for the installer, tmux (from Homebrew on macos-arm64; on
+  # macos-x64 the tmux release Homebrew ships, built from pinned source and
+  # kept in the Actions cache, as Homebrew has no Intel bottles for tmux's
+  # chain any more), and a `claude` (the fake
   # CLI) and the stand-in Codex on the login PATH, with ~/.zshrc reading the
   # env file a check writes, as the Linux job's rc step puts them; then the
   # device check (tests/live/remote-helper-device.live.ts,
@@ -4216,8 +4246,9 @@ jobs:
           cp helper/target/helper-manifest/manifest.json helper/target/remote-helper-e2e/manifest.json
 
       # The device check's post-connect command attaches to a tmux session (D20).
-      - name: Install tmux from Homebrew
-        if: ${{ !cancelled() }}
+      # On the macos-arm64 entry it comes from Homebrew's bottle.
+      - name: Install tmux from Homebrew (macos-arm64 entry)
+        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
         shell: bash
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
@@ -4225,6 +4256,107 @@ jobs:
         run: |
           set -euo pipefail
           brew install tmux
+          tmux -V
+
+      # 2.1.3-beta.33 (lane CIX): Homebrew's formulas for tmux, libevent and
+      # openssl@4 carry no Intel Mac bottle any more (ncurses none for
+      # Sequoia), so `brew install tmux` on the macos-x64 entry built openssl
+      # and ncurses from source, about 36 minutes, and the job ran out of its
+      # 40. This entry instead builds the tmux release Homebrew ships, with
+      # utf8proc and jemalloc on as in Homebrew's Mac build: libevent and
+      # utf8proc linked in statically, jemalloc as a library of its own (as
+      # Homebrew's, so its zone becomes the process's malloc) kept beside
+      # tmux, and the system's own ncurses (Homebrew links its own ncurses
+      # and turns sixel on; no check here depends on either). Each tarball is
+      # checked against its pinned SHA-256 (the ones Homebrew's formulas
+      # carry). The program
+      # and its jemalloc are kept in the Actions cache: a warm run restores
+      # them in seconds, a cold one builds them in a few minutes. The build
+      # stops after 10 minutes, and the step after it fails with its own
+      # message when there is no tmux, so a slow build never eats the job.
+      # The key names every version, the runner and a digest of this build
+      # step's script and settings (the first 12 hex digits of the SHA-256 of
+      # the step's run text and env as JSON): the unit test of this job
+      # computes it and fails, naming the new one, when the step changes, so
+      # an edited recipe never restores a cache an older one made. Change a
+      # version, the runner or the recipe and the cache is built again.
+      - name: Restore the tmux build from the cache (macos-x64 entry)
+        id: tmux-cache
+        if: ${{ !cancelled() && matrix.leg == 'macos-x64' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/aicc-e2e-tmux
+          key: remote-helper-e2e-tmux-3.8a-libevent-2.1.13-stable-utf8proc-2.12.0-jemalloc-5.4.0-recipe-bef529e0ea69-${{ matrix.runner }}-x86_64
+
+      - name: Build tmux from its pinned release on a cache miss (macos-x64 entry)
+        id: tmux-build
+        if: ${{ !cancelled() && matrix.leg == 'macos-x64' && steps.tmux-cache.outputs.cache-hit != 'true' }}
+        timeout-minutes: 10
+        shell: bash
+        env:
+          TMUX_VERSION: 3.8a
+          TMUX_SHA256: fabf29af2d69e2760f3d07aed912f281907290a25ec4459e31e4b8cff154d0c9
+          LIBEVENT_VERSION: 2.1.13-stable
+          LIBEVENT_SHA256: f7e9383b8c0baa81b687e5b5eecc01beefaf1b19b64151d95ed61647fe7a315c
+          UTF8PROC_VERSION: 2.12.0
+          UTF8PROC_SHA256: f564011d38b2888d583d510b08e69ffa15aa117155db1b9b49ef1dfe1fa25111
+          JEMALLOC_VERSION: 5.4.0
+          JEMALLOC_SHA256: 200776fac271093e7c2f21edd6d62657ecd2be578d9328633f2a86bfa6ef4f1d
+        run: |
+          set -euo pipefail
+          out="$HOME/aicc-e2e-tmux"
+          src="$RUNNER_TEMP/aicc-e2e-tmux-src"
+          deps="$src/deps"
+          rm -rf -- "${out:?}" "${src:?}"
+          mkdir -p "$src" "$deps/include" "$deps/lib"
+          cd "$src"
+          fetch() { curl -fsSL --retry 3 --max-time 120 -o "$1" "$2"; }
+          fetch tmux.tar.gz "https://github.com/tmux/tmux/releases/download/$TMUX_VERSION/tmux-$TMUX_VERSION.tar.gz"
+          fetch libevent.tar.gz "https://github.com/libevent/libevent/releases/download/release-$LIBEVENT_VERSION/libevent-$LIBEVENT_VERSION.tar.gz"
+          fetch utf8proc.tar.gz "https://github.com/JuliaStrings/utf8proc/archive/refs/tags/v$UTF8PROC_VERSION.tar.gz"
+          fetch jemalloc.tar.bz2 "https://github.com/jemalloc/jemalloc/releases/download/$JEMALLOC_VERSION/jemalloc-$JEMALLOC_VERSION.tar.bz2"
+          printf '%s  %s\n' "$TMUX_SHA256" tmux.tar.gz "$LIBEVENT_SHA256" libevent.tar.gz "$UTF8PROC_SHA256" utf8proc.tar.gz "$JEMALLOC_SHA256" jemalloc.tar.bz2 | shasum -a 256 -c -
+          unpack() { mkdir "$1"; tar -xf "$2" --strip-components=1 -C "$1"; }
+          unpack tmux tmux.tar.gz; unpack libevent libevent.tar.gz; unpack utf8proc utf8proc.tar.gz; unpack jemalloc jemalloc.tar.bz2
+          cpus=$(sysctl -n hw.ncpu)
+          (cd libevent && ./configure --prefix="$deps" --disable-shared --enable-static --disable-openssl --disable-samples --disable-libevent-regress --disable-debug-mode && make -j"$cpus" && make install)
+          (cd utf8proc && make -j"$cpus" libutf8proc.a && cp utf8proc.h "$deps/include/" && cp libutf8proc.a "$deps/lib/")
+          (cd jemalloc && ./configure --prefix="$out" --disable-debug --with-jemalloc-prefix= --disable-static --disable-doc && make -j"$cpus" && make install)
+          (cd tmux && ./configure --prefix="$out" --enable-utf8proc --enable-jemalloc CPPFLAGS="-I$deps/include" LDFLAGS="-L$deps/lib" PKG_CONFIG_LIBDIR="$deps/lib/pkgconfig:$out/lib/pkgconfig" PKG_CONFIG_PATH= && make -j"$cpus" && make install)
+          [ "$("$out/bin/tmux" -V)" = "tmux $TMUX_VERSION" ] || { echo "::error::the build is $("$out/bin/tmux" -V), not tmux $TMUX_VERSION"; exit 1; }
+          # The cached tree must run on its own: tmux and its jemalloc link only the system's libraries and the tree's own, none of the build folder's, Homebrew's or /usr/local's.
+          otool -L "$out/bin/tmux"
+          own=$(otool -L "$out/bin/tmux" | tail -n +2 | awk '{print $1}' | grep "^$out/lib/libjemalloc" || true)
+          [ -n "$own" ] || { echo "::error::the tmux build does not link the jemalloc built beside it"; exit 1; }
+          otool -L "$own"
+          if { otool -L "$out/bin/tmux"; otool -L "$own"; } | grep -v ':$' | awk '{print $1}' | grep -vE "^(/usr/lib/|/System/Library/|$out/lib/)"; then echo "::error::the tmux build links a library outside the system's own and its jemalloc"; exit 1; fi
+          cd "$RUNNER_TEMP"
+          rm -rf -- "${src:?}"
+
+      - name: Save the tmux build to the cache (macos-x64 entry)
+        if: ${{ !cancelled() && matrix.leg == 'macos-x64' && steps.tmux-build.outcome == 'success' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/aicc-e2e-tmux
+          key: ${{ steps.tmux-cache.outputs.cache-primary-key }}
+
+      # Where Homebrew's tmux goes on an Intel Mac, so a login shell finds it
+      # as it would Homebrew's (/usr/local/bin is in /etc/paths). The program
+      # loads its jemalloc from the cached tree by that library's full path.
+      - name: Put the tmux build on the login PATH (macos-x64 entry)
+        if: ${{ !cancelled() && matrix.leg == 'macos-x64' }}
+        shell: bash
+        env:
+          TMUX_VERSION: 3.8a
+        run: |
+          set -euo pipefail
+          built="$HOME/aicc-e2e-tmux/bin/tmux"
+          [ -x "$built" ] || { echo "::error::no tmux on this entry: the cache had none and the build step made none (it stops after 10 minutes; its log says why)"; exit 1; }
+          [ "$("$built" -V)" = "tmux $TMUX_VERSION" ] || { echo "::error::the cached tmux is $("$built" -V), not tmux $TMUX_VERSION"; exit 1; }
+          sudo install -m 755 "$built" /usr/local/bin/tmux
+          found=$(zsh -ilc 'command -v tmux || echo none' </dev/null 2>/dev/null | tail -n 1 || true)
+          echo "an interactive login shell's tmux: ${found:-nothing}"
+          [ "$found" = /usr/local/bin/tmux ] || { echo "::error::an interactive login shell finds ${found:-nothing}, not /usr/local/bin/tmux"; exit 1; }
           tmux -V
 
       # What the Linux job's rc step gives the account, on a Mac: the fake CLI
@@ -4343,6 +4475,23 @@ jobs:
         shell: bash
         env:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-folder-real-shell.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
+      # aicc_planning#570 (beta.33 lane V5's review round), as on the Linux
+      # job: the `journals` script on this Mac's real /bin/sh, with the BSD
+      # find, cat, ln and wc. After the session folder's rows, on every entry.
+      - name: Run the journals script's real-shell rows on this runner's sh (aicc_planning#570)
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run tests/unit/remote-helper/journals-real-shell.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-journals-real-shell.json"
+
+      - name: Fail the journals real-shell rows when no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-journals-real-shell.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
 
       # Plan 2.1.3-beta.30, steps L7.6 and L7.9 (aicc_planning#491, #519), on
@@ -4625,6 +4774,7 @@ jobs:
             row 'device check' vitest.json
             row 'folder check' vitest-folder.json
             row 'session folder real-shell rows (sh family, lane L7 part 2f)' vitest-folder-real-shell.json
+            row 'journals script real-shell rows (sh, aicc_planning#570)' vitest-journals-real-shell.json
             if [ "$LEG" = macos-arm64 ]; then row 'restart check' vitest-restart.json; else echo '- restart check: not on this entry (the macos-arm64 entry only, which installs Claude Code 2.1.332)'; fi
             if [ "$LEG" = macos-arm64 ]; then pw 'app machine check (the real app, #519 E1 to E8 and a saved password)' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the macos-arm64 entry only)'; fi
             if [ -f "$OUT/app-storage-backend.txt" ]; then echo "- the saved password's storage in the app: $(head -n 1 "$OUT/app-storage-backend.txt")"; fi

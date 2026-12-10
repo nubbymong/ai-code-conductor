@@ -189,7 +189,8 @@ describe('the sign-in address opens in its account\'s own window', () => {
     expect(ask(own, 'clipboard-sanitized-write', 'https://notclaude.ai/x')).toBe(false)
     expect(ask(own, 'clipboard-sanitized-write', 'http://platform.claude.com/x')).toBe(false)
     expect(ask(own, 'clipboard-sanitized-write', 'https://platform.claude.com:8443/x')).toBe(false)
-    // Another surface on the same partition (the artifacts window, the pane): nothing.
+    // Another webContents on the same partition that holds no grant of this window's own
+    // (a surface's grant is by its own id): nothing.
     expect(ask({ id: 99_999 }, 'clipboard-sanitized-write', 'https://claude.ai/')).toBe(false)
   })
 

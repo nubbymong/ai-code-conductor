@@ -94,6 +94,8 @@ import { registerRemoteReviewSession } from './review-sessions'
 import { remoteFolderProblem } from '../../shared/remote-names'
 import { sshTargetText, type MachineSystem } from '../../shared/remote-os'
 import { onFreshStart, resumeUnlessFresh, startsFresh } from '../fresh-conversation'
+import { RemoteJournalCarries, carryOnMachine } from './journals'
+import { emitSessionOutput, type SessionOutputRoute } from '../session-output'
 
 export type { RemoteSignalDeps } from './signals'
 
@@ -108,15 +110,14 @@ export interface RemoteHelperDeps {
   bundledSha256: (host: HostPair) => string | null
   /** The system's dark preference (Electron's nativeTheme), for the theme 'system'. */
   systemPrefersDark: () => boolean
-  /** What the tab was sent, for the PTY integrity count: the session id and the text's length. */
-  onOutput: (sessionId: string, length: number) => void
   log: (message: string) => void
   /** Where a tab's status line, hook events and tool streams go (2.1.3-beta.18
    *  section 3.2). Absent: a tab through the helper gets none of them. */
   signals?: RemoteSignalDeps
   /** The Session Watchdog for a tab through the helper (2.1.3-beta.19 fix
-   *  round): armed once its CLI runs in its holder, fed what the tab is sent.
-   *  Absent: such a tab has none. */
+   *  round): armed once its CLI runs in its holder. Absent: such a tab's is
+   *  never armed. What the tab is sent feeds it through the one output
+   *  pipeline (session-output.ts), as every tab's output does. */
   watchdog?: RemoteWatchdogDeps
   /** The left-running registry as saved (session-state.ts
    *  readDetachedRemotesRegistry), read at an SSH Persistent tab's start for
@@ -141,8 +142,6 @@ export interface RemoteWatchdogDeps {
   /** The tab's CLI runs in its holder (its first attach): arm its Watchdog,
    *  as a usual SSH tab's is armed at its claude-running latch. */
   arm(sessionId: string, tab: { provider: ProviderId; shellOnly: boolean; ask: boolean; cols: number; rows: number }): void
-  /** What the tab was sent, as a usual tab's output feeds it. */
-  feed(sessionId: string, data: string): void
 }
 
 let deps: RemoteHelperDeps | null = null
@@ -280,6 +279,10 @@ const conversations = new Map<string, { id: string; cwd: string }>()
  *  conversation, as the asked one would have. It can only remove a
  *  resume, never add one. */
 const freshAsked = new Set<string>()
+/** aicc_planning#570 (beta.33 lane V5): each tab's start's account, and the
+ *  carry of its workflow journals a Switch Account that carried its
+ *  conversation armed (journals.ts), until the tab is closed. */
+const journalCarries = new RemoteJournalCarries((msg) => deps?.log(msg))
 onFreshStart((sessionId, options) => {
   conversations.delete(sessionId)
   // Only a start through here can take it, so only a tab on another machine keeps it.
@@ -376,6 +379,7 @@ export function forgetRemoteHelperTab(sessionId: string, restart = false): void 
   statusModels.delete(sessionId)
   promptsSeen.delete(sessionId)
   programRestarts.delete(sessionId)
+  journalCarries.forget(sessionId)
 }
 
 /** A sign-in tab was closed (not restarted): its account's sign-in window goes
@@ -792,12 +796,9 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       ? `This tab's session is kept by the session helper on its machine, and it cannot be opened now: ${r.why}. Next: ${r.step}.`
       : `This tab runs on its machine through the session helper only, and it cannot start now: ${r.why}. Next: ${r.step}.`, cols, rows)
     startedThroughHelper.set(sessionId, note)
-    // Its note reaches the tab as a helper tab's output does (counted the same way).
-    note.onData((data) => {
-      if (win.isDestroyed()) return
-      d.onOutput(sessionId, data.length)
-      win.webContents.send(`pty:data:${sessionId}`, data)
-    })
+    // Its note reaches the tab as a helper tab's output does (counted the
+    // same way), through the one output pipeline (noteOutput).
+    noteOutput(win, sessionId, note)
     if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, NOTHING_STARTED_FLOW)
     return note
   }
@@ -975,6 +976,15 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       log: d.log,
     })
     firstCommand = plan.first.firstCommand
+    // aicc_planning#570: a start on another account than the tab's start
+    // before, resuming its conversation by id, carries that conversation's
+    // workflow journals to the id the CLI goes on under there.
+    const home = remote.companionHome
+    journalCarries.launched(sessionId, home ? {
+      account: profileId ?? '',
+      resumes: resumes ? conversation : undefined,
+      carry: (from, folder, to) => carryOnMachine({ runner: d.runner, installId: d.machines.installId() }, m, home, folder, from, to),
+    } : null)
   } catch (err) {
     // Lane L6's second fix round (review item 6a): a launch this build does
     // not do on a Windows machine names its own step; Press Check only
@@ -1030,14 +1040,12 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   noteHeldAs(sessionId, { anchored, noReattach: route.noReattach })
   if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, remoteHelperFlowState(sessionId))
   let over = false
-  pty.onData((data) => {
-    if (over || win.isDestroyed()) return
-    // Counted as every other tab's output is (pty-manager's recordPtyData), so
-    // the Services page's byte gap holds for this tab too.
-    d.onOutput(sessionId, data.length)
-    try { d.watchdog?.feed(sessionId, data) } catch { /* the Watchdog's own */ }
-    win.webContents.send(`pty:data:${sessionId}`, data)
-  })
+  // Through the one output pipeline (session-output.ts), as every other
+  // tab's output: counted, so the Services page's byte gap holds for this tab
+  // too; fed to its Watchdog; and fed to its provider's run screen, opened
+  // above as its holder's screen there, which parses no byte of it.
+  const output: SessionOutputRoute = { current: () => !over, screen: provider.runScreen }
+  pty.onData((data) => { emitSessionOutput(win, sessionId, data, output) })
   // 2.1.3-beta.19 fix round: the Watchdog arms once the CLI runs in the
   // holder (the tab's first attach), as an SSH tab's: the pane is drawn by
   // the host, so its retry needs the CLI's own chrome on screen (2.1.3-beta.25
@@ -1186,12 +1194,12 @@ function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: str
   // Its SSH flow overlay hides now, also over a card the usual path left on it.
   if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, remoteHelperFlowState(sessionId))
   let over = false
-  pty.onData((data) => {
-    if (over || win.isDestroyed()) return
-    // Counted as every other tab's output is, for the Services page's byte gap.
-    d.onOutput(sessionId, data.length)
-    win.webContents.send(`pty:data:${sessionId}`, data)
-  })
+  // Through the one output pipeline (session-output.ts), as every other
+  // tab's output: counted, for the Services page's byte gap, and fed to the
+  // Watchdog as a local terminal tab's is (a no-op: a terminal's is never
+  // armed). No run screen: it runs no provider's CLI.
+  const output: SessionOutputRoute = { current: () => !over }
+  pty.onData((data) => { emitSessionOutput(win, sessionId, data, output) })
   pty.onExit(() => {
     over = true
     if (openTabs.get(sessionId) === pty) openTabs.delete(sessionId)
@@ -1222,6 +1230,13 @@ function keepingConversation(signals: RemoteSignalDeps, via: ProviderRemoteLaunc
         conversations.set(appPtyId, { id, cwd })
         // The tab has a conversation of its own now (planning #533: freshAsked).
         freshAsked.delete(appPtyId)
+        // aicc_planning#570: the id a switched start goes on under takes its
+        // journals; a prompt on the carried id itself means the CLI stayed on
+        // it. Never in the way of the tab's signal below.
+        try {
+          void journalCarries.reported(appPtyId, id, e.payload.transcript_path)
+          if (e.kind === 'UserPromptSubmit') journalCarries.prompted(appPtyId, id)
+        } catch { /* the event goes on */ }
       }
       signals.event(appPtyId, e)
     },
@@ -1422,15 +1437,28 @@ export function usualPathUserRefusal(ssh: Pick<SSHOptions, 'username'>): string 
  *  usual path's ssh refuses. */
 export const USUAL_PATH_USER_STEP = 'edit the tab\'s config and name an account whose user name holds none of them, then Restart'
 
+/** A note that stands as a tab's terminal (NoticePty): what it says reaches
+ *  the tab through the one output pipeline (session-output.ts), as a helper
+ *  tab's output does: counted, for the Services page's byte gap (beta.33 lane
+ *  S1: every note is now; the two below were not), fed to the Watchdog, with
+ *  no run screen (it runs no CLI). It is counted and fed, unlike main's own
+ *  lines (MAIN_LINE), because it is the tab's whole process, not a line
+ *  beside one. The feed is a no-op: a Watchdog is armed only at a helper
+ *  tab's first attach (pty.onRunning above), never for a note, and a new
+ *  spawn first stops any an earlier process of the session left
+ *  (pty-manager.ts cleanupSessionResources). The note says it once and ends;
+ *  a kill before then says nothing. */
+function noteOutput(win: OutputWindow, sessionId: string, note: NoticePty): void {
+  note.onData((data) => { emitSessionOutput(win, sessionId, data) })
+}
+
 /** Lane L7 part 2f: a tab whose folder the usual SSH path cannot take starts
  *  nothing there and says why in the tab, as one through the helper only
  *  does (helperOnlyNotStarted). */
 function usualPathNotStarted(win: OutputWindow, sessionId: string, why: string, step: string, cols: number, rows: number): IPty {
   const note = new NoticePty(`This tab cannot start: ${why}. Next: ${step}.`, cols, rows)
   startedThroughHelper.set(sessionId, note)
-  note.onData((data) => {
-    if (!win.isDestroyed()) win.webContents.send(`pty:data:${sessionId}`, data)
-  })
+  noteOutput(win, sessionId, note)
   if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, NOTHING_STARTED_FLOW)
   return note
 }
@@ -1441,9 +1469,7 @@ function usualPathNotStarted(win: OutputWindow, sessionId: string, why: string, 
 function helperOnlyNotStarted(win: OutputWindow, sessionId: string, why: string, step: string, cols: number, rows: number): IPty {
   const note = new NoticePty(`This tab runs on its machine through the session helper only, and it cannot start now: ${why}. Next: ${step}.`, cols, rows)
   startedThroughHelper.set(sessionId, note)
-  note.onData((data) => {
-    if (!win.isDestroyed()) win.webContents.send(`pty:data:${sessionId}`, data)
-  })
+  noteOutput(win, sessionId, note)
   if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, NOTHING_STARTED_FLOW)
   return note
 }
@@ -1488,11 +1514,7 @@ function signInNotStarted(win: OutputWindow, sessionId: string, why: string, col
   d?.log(`[remote-helper] ${sessionId}: the sign-in tab started nothing, because ${why}`)
   const note = new NoticePty(`Sign in on this machine did not start: ${why}.`, cols, rows)
   startedThroughHelper.set(sessionId, note)
-  note.onData((data) => {
-    if (win.isDestroyed()) return
-    d?.onOutput(sessionId, data.length)
-    win.webContents.send(`pty:data:${sessionId}`, data)
-  })
+  noteOutput(win, sessionId, note)
   if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, NOTHING_STARTED_FLOW)
   return note
 }
@@ -1571,11 +1593,12 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
   noteHeldAs(sessionId, { anchored: route.anchored })
   if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, remoteHelperFlowState(sessionId))
   let over = false
-  pty.onData((data) => {
-    if (over || win.isDestroyed()) return
-    d.onOutput(sessionId, data.length)
-    win.webContents.send(`pty:data:${sessionId}`, data)
-  })
+  // Through the one output pipeline (session-output.ts), as every other
+  // tab's output: counted, and fed to the Watchdog as a local sign-in tab's
+  // is (a no-op: a sign-in tab's is never armed). No run screen: a sign-in
+  // runs no session.
+  const output: SessionOutputRoute = { current: () => !over }
+  pty.onData((data) => { emitSessionOutput(win, sessionId, data, output) })
   let readAfter = false
   pty.onExit((e) => {
     over = true

@@ -181,7 +181,9 @@ describe('SessionRow card', () => {
 
   it('the model is the harness pill\'s, beside its logo; the harness is never a word on the card', () => {
     render(root, { model: 'sonnet', provider: 'claude' })
-    expect(container.querySelector('[data-testid="harness-model"]')?.textContent).toBe('sonnet')
+    // Named as the status strip names it, not the alias as typed (2.1.3-beta.33
+    // lane SB, review finding 23: sidebar-v8-rows.test.tsx).
+    expect(container.querySelector('[data-testid="harness-model"]')?.textContent).toMatch(/^Sonnet\b/)
     const pill = container.querySelector('[data-testid="harness-pill"]') as HTMLElement
     expect(pill.getAttribute('data-harness')).toBe('claude')
     expect(container.querySelector('.session-card')!.textContent).not.toMatch(/claude/i)

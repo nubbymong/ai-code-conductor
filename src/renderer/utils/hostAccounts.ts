@@ -91,13 +91,6 @@ export function signInOnTitle(machine: string, w: HostSignInWords = DEFAULT_HOST
   return `Opens a session on ${machine} and runs ${w.signIn} there${w.approve ? `: ${w.approve}` : ''}. The sign-in is kept on ${machine}.`
 }
 
-/** The notice's line under Sign in on <machine> (frame 2), in the provider's
- *  words: what runs there, the user's step, and Remote Control where a
- *  sign-in there gives it. `after`: what the tab does once it is signed in. */
-export function signInHintText(machine: string, after: string, w: HostSignInWords = DEFAULT_HOST_SIGN_IN_WORDS): string {
-  return `Runs ${w.signIn} in a session on ${machine}${w.approve ? `: ${w.approve}` : ''}. It stays signed in there${w.remoteControl ? `, so Remote Control works on ${machine}` : ''}. ${after}`
-}
-
 /**
  * The account's folder on that machine was made by the app on another
  * computer (phase 3's `elsewhere`, round 1: two of the user's computers on one
@@ -173,33 +166,6 @@ export function machineAccountLine(a: Pick<HostAccountSignIn, 'state' | 'facts'>
     default:
       return { tone: 'none', text: 'Unknown', sub: why ? `Its last read did not answer: ${why}` : 'Not read yet. Press Check to read it.', muted: true }
   }
-}
-
-/** How the Switch Account list marks an account for a helper tab (frame 3). */
-export interface HostSwitchMark {
-  /** After the account's name: " · <text>". */
-  text: string
-  /** Drawn in the warning colour: picking it asks how to sign in there. */
-  warn: boolean
-  /** Hover text, when it says more. */
-  title?: string
-  /** Picking it opens the not-signed-in notice instead of switching. */
-  needsSignIn: boolean
-}
-
-/**
- * The Switch Account list's mark for one account on the tab's machine:
- * signed in there, not signed in there, or signed in there as another
- * account. None while the machine was not read (the switch's launch reads it,
- * and says why when it starts nothing).
- */
-export function switchMachineMark(a: Pick<HostAccountSignIn, 'state'> | undefined, machine: string, opts: HostLineOptions = {}): HostSwitchMark | undefined {
-  if (hostLaunchable(a?.state)) return { text: `signed in on ${machine}`, warn: false, needsSignIn: false }
-  if (blockedElsewhere(a, opts) && opts.earlierInstall) return { text: `may be this computer's own on ${machine}`, warn: true, needsSignIn: true, title: `Its folder on ${machine} carries another install's mark, and may be this computer's own from an earlier install. Choosing it asks how this session goes on.` }
-  if (blockedElsewhere(a, opts)) return { text: `used by the app on another computer on ${machine}`, warn: true, needsSignIn: true, title: `Its folder on ${machine} is used by the app on another computer. Choosing it asks how this session goes on.` }
-  if (a?.state === 'not-signed-in') return { text: `not signed in on ${machine}`, warn: true, needsSignIn: true, title: `Not signed in on ${machine}. Choosing it asks how to sign in there.` }
-  if (a?.state === 'someone-else') return { text: `signed in as another account on ${machine}`, warn: true, needsSignIn: true, title: `Signed in on ${machine} as another account. Choosing it asks how to sign in there.` }
-  return undefined
 }
 
 /** The machine a tab runs on: its kept session's machine (`remoteDid`),

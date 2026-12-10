@@ -6,8 +6,10 @@
 //
 //  - The list: the contexts (Contexts.tsx: Availability with "Hide in use",
 //    All, the saved views, New view) over one card per account
-//    (AccountCard.tsx), two to a row (one under CARD_TWO_COLUMNS_MIN_PX of
-//    list), in the Account usage page's groups: In use, Available, Not
+//    (AccountCard.tsx), each CARD_WIDTH_PX wide, in two left-aligned
+//    columns from CARD_TWO_COLUMNS_PAGE_PX of PAGE (one under it: the
+//    page's width decides, so opening the bar never moves a card; the
+//    approved mockup v2 of 2.1.3-beta.33), in the Account usage page's groups: In use, Available, Not
 //    usable now, each headed by its title and its count alone. Within a
 //    group the order is the weekly order (cards.ts weeklyOrder, #564).
 //    Cards take their places once the readings have settled (arrangeCards),
@@ -53,7 +55,8 @@ import { LineButton, ListHeading } from '../rows/RowParts'
 import { STRIP_CONTROL_HEIGHT } from '../rows/layout'
 import { PROFILES_PROVIDER, leftoversLine, ledgerItems, nameOfProfile, type LedgerItem } from './ledger'
 import { ConflictBanner } from './ConflictBanner'
-import { ACCOUNTS_CONTAINER, CARD_GRID, CARD_PAD, GROUP_HEADING_GUTTER } from './layout'
+import { ACCOUNTS_PAGE_CONTAINER, CARD_GRID, CARD_PAD, CARD_ROWS, GROUP_HEADING_GUTTER } from './layout'
+import { PendingPie } from './UsagePie'
 import type { AccountsPageActions, AccountsPageData } from './model'
 import { AccountCard } from './AccountCard'
 import { weeklyOrder } from './cards'
@@ -89,9 +92,9 @@ export function resetAccountsPageMemory(): void {
  *  and height of a card. */
 function PendingCard() {
   return (
-    <div className={`grid grid-rows-[20px_28px] gap-y-2.5 items-center ${CARD_PAD} rounded-[10px] border`} style={{ borderColor: 'var(--border-subtle)', background: 'var(--surface-panel)' }} aria-hidden="true" data-testid="accounts-pending-row">
+    <div className={`grid ${CARD_ROWS} gap-y-2.5 items-center ${CARD_PAD} rounded-[10px] border`} style={{ borderColor: 'var(--border-subtle)', background: 'var(--surface-panel)' }} aria-hidden="true" data-testid="accounts-pending-row">
       <span className="statusline-pending-track bg-surface1 rounded h-2.5 w-40" />
-      <span className="statusline-pending-track bg-surface1 rounded h-2.5 w-24" />
+      <span className="flex items-center gap-2"><PendingPie /><span className="statusline-pending-track bg-surface1 rounded h-2.5 w-16" /></span>
     </div>
   )
 }
@@ -441,7 +444,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
 
   return (
     <PageFrame title="Accounts" context={pageContext} icon={peopleIcon} iconAccent="mauve" onClose={onClose} actions={headerActions} scrollable={false}>
-      <div ref={pageRef} className="flex-1 flex min-h-0" data-testid="accounts-page">
+      <div ref={pageRef} className={`${ACCOUNTS_PAGE_CONTAINER} flex-1 flex min-h-0`} data-testid="accounts-page">
         <div ref={listRef} className="flex-1 min-w-0 overflow-y-auto" data-testid="accounts-scroll">
           <div className="px-6 pt-3 pb-8 min-w-0 flex flex-col gap-3" data-testid="accounts-body">
             {!data.profiles.on && (
@@ -477,7 +480,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
                   <p className="text-[12px] leading-5" style={{ color: 'var(--status-danger)' }} role="alert" data-testid="accounts-notice">{notice}</p>
                 )}
                 {pausedUntil !== null && <div title={RATE_LIMITED_PAGE_TITLE}><RateLimitedLine lead={RATE_LIMITED_PAGE_LEAD} until={pausedUntil} now={now} testId="accounts-rate-limited-page" /></div>}
-                <div className={ACCOUNTS_CONTAINER} data-testid="accounts-list">
+                <div className="min-w-0" data-testid="accounts-list">
                   {bands.map((band) => (
                     <section key={band.id} aria-label={band.title} data-testid={`accounts-band-${band.id}`}>
                       <ListHeading gutter={GROUP_HEADING_GUTTER} title={band.title} count={band.entries.length} testId={`accounts-band-heading-${band.id}`} titleTestId="accounts-band-title" countTestId="accounts-band-count" />

@@ -91,7 +91,6 @@ function plugIn(switchOn: boolean, machine: RemoteMachineRecord = MACHINE, runne
     runner: ssh,
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
-    onOutput: () => {},
     log: (m) => logs.push(m),
     registry: () => registry,
   })
@@ -483,7 +482,7 @@ describe('a Windows machine: no session there is under tmux', () => {
     setRemoteHelperDeps({
       platform: 'win32', settings: () => ({ remoteSessionsThroughHelper: true }),
       machines: { list: () => all, get: (did: string) => all.find((m) => m.did === did), findByTarget: () => MACHINE, installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
-      runner: ssh, bundledSha256: () => SHA, systemPrefersDark: () => true, onOutput: () => {}, log: (m) => logs.push(m),
+      runner: ssh, bundledSha256: () => SHA, systemPrefersDark: () => true, log: (m) => logs.push(m),
     })
     const reads = await readRemoteAccounts()
     // Both machines are read, each from its own table, and each says it was not reached.
@@ -505,7 +504,7 @@ describe('a Windows machine: no session there is under tmux', () => {
     setRemoteHelperDeps({
       platform: 'win32', settings: () => ({ remoteSessionsThroughHelper: true }),
       machines: { list: () => all, get: (did: string) => all.find((m) => m.did === did), findByTarget: () => MACHINE, installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
-      runner: ssh, bundledSha256: () => SHA, systemPrefersDark: () => true, onOutput: () => {}, log: (m) => logs.push(m),
+      runner: ssh, bundledSha256: () => SHA, systemPrefersDark: () => true, log: (m) => logs.push(m),
     })
     const out = await signOutRemoteAccount({ did: W.did, profileId: 'profile-personal' })
     expect(out.ok).toBe(false)

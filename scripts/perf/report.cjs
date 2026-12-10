@@ -12,6 +12,15 @@
 // `RateLimitBar` self time and B3 `handleSelectionChanged` inclusive time, in a 90 s renderer
 // profile: run the grid with --profile 90 for those).
 //
+// A folder from the beta.33 probes grid (run-matrix.cjs --probes) also gets "The beta.33 probes":
+// every probe figure per window (lib/probes.cjs windowFigures) and the cold starts. Two builds
+// side by side:
+//
+//   node scripts/perf/report.cjs --before <results folder> --after <results folder>
+//
+// writes compare.md and compare.json into the after folder (and prints them): each figure of each
+// window both builds measured, before, after and the change, and the cold starts.
+//
 // CPU comes from the sampler's cycle counts for every process (QueryProcessCycleTime, charged
 // exactly), mean and p95 alike. A cell without them is marked: `a` when it is the app's own figure
 // (app.getAppMetrics between the window's two snapshots, its own processes only), `w` when it is
@@ -25,6 +34,12 @@ const fs = require('fs')
 const path = require('path')
 const A = require('./lib/aggregate.cjs')
 const C = require('./lib/classify-process.cjs')
+const P = require('./lib/probes.cjs')
+
+/** The main-profile functions the probes read in every profile (inclusive ms per second): the
+ *  Services publish, every .claude.json read and parse, and the identity poll's own per-session
+ *  recheck (an async function: its frame is the one the read runs in once its stat resolves). */
+const PROBE_FUNCTIONS = Object.freeze(['pushDiagnostics', 'readEmailFromFile', 'recheckSessionIdentityAsync'])
 
 /** Which group a role's CPU adds to: the app's own processes (with the session helper and the
  *  vision browser it starts), the terminals the sessions run in (shell, console host, CLI and its
@@ -130,7 +145,9 @@ const CPU_NOTE = 'Unmarked CPU is from the sampler\'s cycle counts (QueryProcess
 
 /** The runs that failed, and the planned runs that never started (the grid was cut short). */
 function failedRuns(record) {
-  const out = (record.runs || []).filter((r) => (r.errors && r.errors.length) || !(r.windows && r.windows.length))
+  // A cold-starts run measures starts, not windows.
+  const measured = (r) => (r.kind === 'starts' ? (r.starts || []).some((x) => x && x.figures) : r.windows && r.windows.length)
+  const out = (record.runs || []).filter((r) => (r.errors && r.errors.length) || !measured(r))
     .map((r) => ({ id: r.id, n: r.n, off: r.off, windows: (r.windows || []).length, errors: r.errors || [] }))
   const ran = new Set((record.runs || []).map((r) => r.id))
   for (const p of record.plan || []) if (!ran.has(p.id)) out.push({ id: p.id, n: p.n, off: p.off, windows: 0, errors: ['not run'] })
@@ -275,6 +292,34 @@ function repeatSpread(runs) {
   return { tags, rows: [...rows.entries()].map(([label, byTag]) => ({ label, byTag })) }
 }
 
+/** A main CPU profile's figures per second, for the probes: the JS thread's busy ms, each service's
+ *  ms (0 for a service the profile has no time in) and the probe functions' inclusive ms. */
+function profileRates(p, serviceIds = []) {
+  if (!p || !p.main || !(p.main.totalMs > 0)) return {}
+  const secs = p.main.totalMs / 1000
+  const byService = Object.fromEntries(serviceIds.map((id) => [id, 0]))
+  for (const [id, ms] of Object.entries(p.main.byService || {})) byService[id] = ms / secs
+  const fn = (p.probeFunctions && p.probeFunctions.byName) || {}
+  return {
+    mainBusyPct: p.mainBusyPct,
+    mainJsMsPerSec: (p.main.totalMs - p.main.idleMs) / secs,
+    byServiceMsPerSec: byService,
+    functionsMsPerSec: Object.fromEntries(Object.entries(fn).map(([k, v]) => [k, v.inclusiveMs / secs])),
+  }
+}
+
+/** One window's probe figures (lib/probes.cjs windowFigures): the window record as run-matrix wrote
+ *  it, its cell (CPU from the cycle counts or as marked, renderer metrics) and its profile. */
+function cellProbeFigures(w, cell, profile, serviceIds = []) {
+  const rp = (cell.roles || []).find((x) => x.role === 'renderer')
+  return P.windowFigures(w, {
+    cpu: { app: groupCpu(cell, 'app').value, main: cpuOf(cell, 'main').value, renderer: cpuOf(cell, 'renderer').value, gpu: cpuOf(cell, 'gpu').value },
+    perf: cell.renderer,
+    rendererPrivateMb: rp && Number.isFinite(rp.privateMb) ? rp.privateMb : null,
+    profile: profileRates(profile, serviceIds),
+  })
+}
+
 /** A time as ms since the epoch: a number as it is, a date string parsed (an older record). */
 const msOf = (v) => (typeof v === 'number' ? v : Date.parse(v))
 
@@ -286,11 +331,19 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
   const json = {
     dir, appVersion: record.options && record.options.appVersion, checkout: record.checkout || null, started: record.started, finished: record.finished,
     aborted: record.aborted || null, header: null, windows: [], profiles: [], ab: [], failed: failedRuns(record), cleanup: [],
+    probes: !!(record.options && record.options.probes), label: record.label || null, app: record.app || null, load: (record.options && record.options.load) || null, probeSetup: [], starts: null,
   }
+  const raw = new Map()
   for (const runRec of record.runs) {
     json.cleanup.push({ id: runRec.id, stopWarning: runRec.stopWarning || null, stopNote: runRec.stopNote || null, treeAtStop: runRec.treeAtStop, leftovers: runRec.leftovers || [] })
+    if (json.probes && runRec.kind !== 'starts') json.probeSetup.push({ id: runRec.id, reactHook: runRec.reactHook || null, mainProbe: runRec.mainProbe === undefined ? null : runRec.mainProbe, bridge: runRec.bridge || null })
+    if (runRec.kind === 'starts') {
+      json.starts = { n: runRec.n, ...P.startSummary((runRec.starts || []).map((x) => x && x.figures)), errors: (runRec.starts || []).filter((x) => x && x.error).map((x) => `start ${x.i}: ${x.error}`) }
+      continue
+    }
     for (const wref of runRec.windows) {
       const w = JSON.parse(fs.readFileSync(path.join(dir, wref.file), 'utf8'))
+      raw.set(w.tag, w)
       const ctx = contextOf(w, record)
       const parsed = A.parseSampleText(fs.readFileSync(path.join(dir, w.samples), 'utf8'))
       const a = analyseSamples(parsed, ctx, record, runRec, { from: w.from, to: w.to })
@@ -298,7 +351,7 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
       const cli = a.roles.find((r) => r.role === 'fake-claude') || {}
       const queryMs = A.mean(parsed.ticks.filter((t) => t.t >= w.from && t.t <= w.to).map((t) => Number(t.queryMs)))
       json.windows.push({
-        tag: w.tag, kind: w.kind || null, n: w.n, mode: w.mode, off: w.off, from: w.from, to: w.to,
+        tag: w.tag, kind: w.kind || null, n: w.n, mode: w.mode, focus: w.focus || null, off: w.off, from: w.from, to: w.to,
         sessionsLive: { min: cli.minConcurrent || 0, max: cli.maxConcurrent || 0 },
         roles: a.roles, appCpu: appCpu(w.mainStart, w.mainEnd, ctx), renderer: rendererDelta(w), services: serviceRows(w),
         sweeps: expectedSweeps(msOf(w.appStartedAt !== undefined ? w.appStartedAt : runRec.appStartedAt), w.from, w.to),
@@ -324,6 +377,7 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
       json.profiles.push({
         tag: p.tag, mainBusyPct: busyPct(main), rendererBusyPct: busyPct(renderer), mainProcessCpu, main, renderer,
         functions: functions.length ? { main: mainProfile ? A.functionTimes(mainProfile, functions) : null, renderer: rendererProfile ? A.functionTimes(rendererProfile, functions) : null } : null,
+        probeFunctions: mainProfile ? A.functionTimes(mainProfile, PROBE_FUNCTIONS) : null,
       })
     }
     for (const abRef of runRec.ab) {
@@ -335,6 +389,13 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
       const parsed = A.parseSampleText(fs.readFileSync(path.join(dir, ab.samples), 'utf8'))
       json.ab.push({ tag: ab.tag, reduceMatched: ab.result.reduceMatched, parts: abParts(ab, parsed, ctx, record, runRec) })
     }
+  }
+  // Every window's probe figures, once its profile (taken after it) is read.
+  const serviceIds = (serviceMap.services || []).map((x) => x.id)
+  for (const cell of json.windows) {
+    const w = raw.get(cell.tag)
+    cell.pageFocus = P.windowPageFocus(w)
+    cell.probes = cellProbeFigures(w, cell, json.profiles.find((p) => p.tag === cell.tag), serviceIds)
   }
   return { record, json }
 }
@@ -377,7 +438,7 @@ function renderFolder(record, json, serviceMap, { functions = [], pooledWith = n
   md.push('')
   md.push(`Measured ${new Date(record.started).toISOString().slice(0, 16).replace('T', ' ')} UTC on the Windows test VM: ${h.logicalCpus || '?'} logical CPUs, ${h.memMb || '?'} MB, ${h.os || '?'}. Harness at commit ${co.commit || '(not recorded)'}${co.changed ? ' with local changes' : ''}. The installed app ran in session 0 from SSH, on a README staging root, with the fake Claude CLI (scripts/readme-shots/stage/fake-claude.js).${json.aborted ? ` The run was cut short: ${json.aborted}.` : ''}`)
   md.push('')
-  md.push(`CPU is a percent of ONE core (100 = one core busy all the time; the VM has ${h.logicalCpus || '?'}), the mean over each window, summed over every process of the row. ${CPU_NOTE} The sampler reads every ${h.intervalSec || '?'} s; its cycle counter ran at ${h.cyclesPerSec ? f0(h.cyclesPerSec / 1e6) + ' million cycles per second' : '(not measured: an older sampler)'}${h.mhz ? ` (Windows reports ${h.mhz} MHz)` : ''}. Idle: the fake CLIs rest at their prompt. Busy: each redraws a spinner every 120 ms and writes its status file every 2 s, and one transcript line per session is appended every ${(record.options && record.options.sidecarMs) || '?'} ms.`)
+  md.push(`CPU is a percent of ONE core (100 = one core busy all the time; the VM has ${h.logicalCpus || '?'}), the mean over each window, summed over every process of the row. ${CPU_NOTE} The sampler reads every ${h.intervalSec || '?'} s; its cycle counter ran at ${h.cyclesPerSec ? f0(h.cyclesPerSec / 1e6) + ' million cycles per second' : '(not measured: an older sampler)'}${h.mhz ? ` (Windows reports ${h.mhz} MHz)` : ''}. Idle: the fake CLIs rest at their prompt. Busy: each redraws a spinner every 120 ms and writes its status file every 2 s${json.load ? ` (with the probes' load knobs, ${json.load}, at their rates instead: "The beta.33 probes" below)` : ''}, and one transcript line per session is appended every ${(record.options && record.options.sidecarMs) || '?'} ms.`)
   md.push('')
   md.push('Caveats: session 0 forces DOM terminals (`--dom-terminals`) and the VM has no GPU (software GL), so renderer and GPU figures are not comparable to a desktop with WebGL terminals. The fake CLI is not Claude Code (no hook events, its own output rate), so read the numbers as relative between windows, not absolute. Defender is on but the VM does not reproduce desktop file churn; I/O ops/s (read + write operations, which include pipe and socket I/O, not only files) is the proxy.')
   md.push('')
@@ -568,6 +629,8 @@ function renderFolder(record, json, serviceMap, { functions = [], pooledWith = n
         : `${here}: too few all-on windows for a noise figure (at least ${MIN_NOISE_WINDOWS}; two can agree by chance). Run the grid again and give report.cjs both results folders.`)
   }
 
+  if (json.probes) md.push(...renderProbes(json))
+
   if (json.cleanup.length) {
     md.push('')
     md.push('## Clean-up between runs')
@@ -579,6 +642,127 @@ function renderFolder(record, json, serviceMap, { functions = [], pooledWith = n
       { label: 'Left after the stop and ended by the harness', align: 'left', get: (c) => c.leftovers.map((l) => `${l.name} ${l.pid} (${l.outcome})`).join(', ') || 'none' },
     ], json.cleanup))
   }
+  return md
+}
+
+/** A figure as its table shows it: its decimals, or '-' when there is none. */
+const figure = (v, digits) => A.fixed(v, digits)
+
+/** "The beta.33 probes" for one folder: every figure per window, the cold starts and what the
+ *  probes could not install. */
+function renderProbes(json) {
+  const md = ['', '## The beta.33 probes', '']
+  const app = json.app || {}
+  md.push(`Build ${app.productVersion || json.appVersion || '(version not recorded)'}${json.label ? ` (${json.label})` : ''}${app.exe ? `, ${path.basename(app.exe)}` : ''}. Fake CLI load: ${json.load || 'off'}. Each column is one window; a dash is a figure the window has no reading for (a counter that went back, a probe not installed, no profile at that window). CPU is % of one core, as above.`)
+  md.push('')
+  const cells = json.windows.filter((c) => c.probes)
+  md.push(A.markdownTable([
+    { label: 'Figure', align: 'left', get: (r) => r.label },
+    ...cells.map((c) => ({ label: c.tag, get: (r) => figure(c.probes[r.key], r.digits) })),
+  ], P.FIGURES.map(([key, label, digits]) => ({ key, label, digits }))))
+  if (cells.length) {
+    md.push('')
+    md.push('### The page\'s focus in each window')
+    md.push('')
+    md.push('Whether the page had focus (`document.hasFocus()`), then its motion mark (`data-window-motion`: `unfocused` or `hidden` where the page pauses its always-on motion, since beta.32). The VM runs the app in session 0, where its window never has the input focus: a window that does not emulate focus is measured with the page unfocused, so its renderer and GPU figures are an unfocused window\'s, not the focused cost. Only the focused window emulates focus, held from its settle to the end of its frames; it held only if the page still read focused as the hold was let go.')
+    md.push('')
+    const pf = (c) => c.pageFocus || {}
+    md.push(A.markdownTable([
+      { label: 'Page focus', align: 'left', get: (r) => r.label },
+      ...cells.map((c) => ({ label: c.tag, get: (r) => r.get(pf(c)) })),
+    ], [
+      { label: 'At the window\'s start', get: (x) => P.focusWord(x.start) },
+      { label: 'At the window\'s end', get: (x) => P.focusWord(x.end) },
+      { label: 'As the frame trace started', get: (x) => P.focusWord(x.framesStart) },
+      { label: 'As the frame trace ended', get: (x) => P.focusWord(x.framesEnd) },
+      { label: 'Focus emulation held', get: (x) => P.holdWord(x) },
+    ]))
+  }
+  const setup = (json.probeSetup || []).filter((x) => !x.reactHook || x.reactHook.error || !x.reactHook.react || (x.mainProbe && x.mainProbe.error) || (x.bridge && x.bridge.error))
+  if (setup.length) {
+    md.push('')
+    md.push('Probes not (fully) installed: ' + setup.map((x) => `${x.id}: ${[!x.reactHook ? 'no React hook' : x.reactHook.error ? `React hook ${x.reactHook.error}` : !x.reactHook.react ? 'React hook absent after the reload' : '', x.mainProbe && x.mainProbe.error ? `main ${x.mainProbe.error}` : '', x.bridge && x.bridge.error ? `bridge ${x.bridge.error}` : ''].filter(Boolean).join(', ')}`).join('; ') + '.')
+  }
+  if (json.starts) {
+    const st = json.starts
+    md.push('')
+    md.push(`### Cold starts (N=${st.n} sessions saved, none resumed)`)
+    md.push('')
+    md.push(A.markdownTable([
+      { label: 'Start', align: 'left', get: (x) => x.label },
+      { label: 'Process start to window shown, ms', get: (x) => figure(x.shownMs, 0) },
+      { label: 'Already shown at the first poll, by ms', get: (x) => figure(x.shownMs === null ? x.shownByMs : null, 0) },
+      { label: 'Timed from', align: 'left', get: (x) => x.source || '-' },
+      { label: 'Poll resolution, ms', get: (x) => figure(x.resolutionMs, 0) },
+      { label: 'reg.exe in the first 20 s', get: (x) => figure(x.regSpawns, 0) },
+      { label: 'All children in the first 20 s', get: (x) => figure(x.children, 0) },
+      { label: 'Start trace', align: 'left', get: (x) => x.traceSource || '-' },
+    ], [...st.each.map((x, i) => ({ label: String(i + 1), ...x })), { label: '**median**', shownMs: st.shownMsMedian, regSpawns: st.regSpawnsMedian, children: st.childrenMedian }]))
+    if (st.shownUnmeasured) { md.push(''); md.push(`${st.shownUnmeasured} of the ${st.starts} starts found the window already shown at their first poll (main's inspector answered only after it showed): their time is only a bound, and the median leaves them out.`) }
+    if (st.errors.length) { md.push(''); md.push('Starts that failed: ' + st.errors.join('; ') + '.') }
+  }
+  return md
+}
+
+/** The before and after builds' probes side by side (two analysed folders' json). */
+function compareFolders(before, after) {
+  const cells = (j) => j.windows.filter((c) => c.probes).map((c) => ({ tag: c.tag, figures: c.probes }))
+  const windows = P.compareRows(cells(before), cells(after))
+  const sb = before.starts
+  const sa = after.starts
+  const starts = sb || sa
+    ? [['shownMsMedian', 'Process start to window shown, ms (median)', 0], ['shownUnmeasured', 'Starts with the window already shown at the first poll (a bound only, not in the median)', 0], ['regSpawnsMedian', 'reg.exe in the first 20 s (median)', 0], ['childrenMedian', 'All children in the first 20 s (median)', 0]]
+      .map(([key, label, digits]) => ({ key, label, digits, before: sb ? sb[key] : null, after: sa ? sa[key] : null, ...P.change(sb ? sb[key] : null, sa ? sa[key] : null) }))
+    : []
+  const side = (j) => ({ dir: j.dir, label: j.label, version: (j.app && j.app.productVersion) || j.appVersion || null, load: j.load, starts: j.starts ? j.starts.starts : 0 })
+  // The page's focus at each window's start and as its frames started, where the builds differ:
+  // a figure measured focused on one side and unfocused on the other does not compare.
+  const focusOf = (j) => new Map(j.windows.filter((c) => c.probes).map((c) => { const f = c.pageFocus || {}; return [c.tag, `${P.focusWord(f.start)}${f.framesStart ? `; frames ${P.focusWord(f.framesStart)}` : ''}`] }))
+  const fb = focusOf(before)
+  const fa = focusOf(after)
+  const focusDiffers = [...fb.keys()].filter((t) => fa.has(t) && fb.get(t) !== fa.get(t)).map((tag) => ({ tag, before: fb.get(tag), after: fa.get(tag) }))
+  // A focus hold that did not hold, in either build: that window's figures are not the focused
+  // cost even when both builds lost it the same way, which focusDiffers cannot see.
+  const holdOf = (j) => new Map(j.windows.filter((c) => c.probes).map((c) => [c.tag, c.pageFocus || {}]))
+  const hb = holdOf(before)
+  const ha = holdOf(after)
+  const focusNotHeld = [...new Set([...hb.keys(), ...ha.keys()])].filter((t) => (hb.get(t) || {}).held === false || (ha.get(t) || {}).held === false).map((tag) => ({ tag, before: P.holdWord(hb.get(tag)), after: P.holdWord(ha.get(tag)) }))
+  return { before: side(before), after: side(after), windows, starts, focusDiffers, focusNotHeld }
+}
+
+/** compare.md: the side-by-side tables. */
+function renderCompare(c) {
+  const name = (s, d) => `${s.label || d} ${s.version || '(version not recorded)'}`
+  const b = name(c.before, 'before')
+  const a = name(c.after, 'after')
+  const pct = (r) => (r.pct === null ? '-' : `${r.pct > 0 ? '+' : ''}${A.fixed(r.pct, 0)} %`)
+  const md = [`# The beta.33 probes: ${b} against ${a}`, '']
+  md.push(`Before: ${path.basename(c.before.dir || '')} (load ${c.before.load || 'off'}). After: ${path.basename(c.after.dir || '')} (load ${c.after.load || 'off'}). Lower is better for every figure but "Renderer data calls per main PTY chunk", which says how main's output reaches the renderer. A change is read against the noise: run each build twice and give report.cjs both folders for the spread.`)
+  if (c.before.load !== c.after.load) md.push('', `**The two runs had different fake CLI load (${c.before.load || 'off'} against ${c.after.load || 'off'}): their figures do not compare.**`)
+  if ((c.focusDiffers || []).length) md.push('', `**The page's focus (has focus, motion mark) differed between the builds: ${c.focusDiffers.map((f) => `${f.tag} before ${f.before}, after ${f.after}`).join('; ')}. Their renderer, GPU and frame figures there do not compare.**`)
+  if ((c.focusNotHeld || []).length) md.push('', `**The focus emulation did not hold through ${c.focusNotHeld.map((f) => `${f.tag} (held: before ${f.before}, after ${f.after})`).join('; ')}. The renderer, GPU and frame figures there are not the focused cost.**`)
+  const tags = [...new Set(c.windows.rows.map((r) => r.tag))]
+  for (const tag of tags) {
+    md.push('', `## ${tag}`, '')
+    md.push(A.markdownTable([
+      { label: 'Figure', align: 'left', get: (r) => r.label },
+      { label: b, get: (r) => figure(r.before, r.digits) },
+      { label: a, get: (r) => figure(r.after, r.digits) },
+      { label: 'Change', get: (r) => (r.diff === null ? '-' : `${r.diff > 0 ? '+' : ''}${A.fixed(r.diff, r.digits)}`) },
+      { label: 'Change %', get: pct },
+    ], c.windows.rows.filter((r) => r.tag === tag)))
+  }
+  if (c.starts.length) {
+    md.push('', '## Cold starts', '')
+    md.push(A.markdownTable([
+      { label: 'Figure', align: 'left', get: (r) => r.label },
+      { label: b, get: (r) => figure(r.before, r.digits) },
+      { label: a, get: (r) => figure(r.after, r.digits) },
+      { label: 'Change', get: (r) => (r.diff === null ? '-' : `${r.diff > 0 ? '+' : ''}${A.fixed(r.diff, r.digits)}`) },
+      { label: 'Change %', get: pct },
+    ], c.starts))
+  }
+  if (c.windows.onlyBefore.length || c.windows.onlyAfter.length) md.push('', `Windows only one build has: ${[...c.windows.onlyBefore.map((t) => `${t} (before)`), ...c.windows.onlyAfter.map((t) => `${t} (after)`)].join(', ')}.`)
   return md
 }
 
@@ -614,9 +798,20 @@ function main() {
   const argv = process.argv.slice(2)
   const valueOf = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined }
   const dirs = argv.filter((a, i) => !a.startsWith('--') && !(i > 0 && argv[i - 1].startsWith('--')))
-  if (!dirs.length) dirs.push('.')
   const serviceMap = JSON.parse(fs.readFileSync(valueOf('--service-map') || path.join(__dirname, 'service-map.json'), 'utf8'))
   const functions = String(valueOf('--functions') || '').split(',').map((s) => s.trim()).filter(Boolean)
+  if (argv.includes('--before') || argv.includes('--after')) {
+    const before = valueOf('--before')
+    const after = valueOf('--after')
+    if (!before || !after || before.startsWith('--') || after.startsWith('--') || dirs.length) throw new Error('usage: report.cjs --before <results folder> --after <results folder>')
+    const c = compareFolders(analyseFolder(path.resolve(before), serviceMap).json, analyseFolder(path.resolve(after), serviceMap).json)
+    const md = renderCompare(c)
+    fs.writeFileSync(path.join(path.resolve(after), 'compare.json'), JSON.stringify(c, null, 1))
+    fs.writeFileSync(path.join(path.resolve(after), 'compare.md'), md.join('\n') + '\n')
+    console.log(md.join('\n'))
+    return
+  }
+  if (!dirs.length) dirs.push('.')
   const folders = dirs.map((d) => analyseFolder(path.resolve(d), serviceMap, { functions }))
   const pooledWith = folders.length > 1 ? { runs: folders.length, first: path.basename(folders[0].json.dir) } : null
   folders.forEach((f, i) => {
@@ -628,7 +823,7 @@ function main() {
   })
 }
 
-module.exports = { groupOf, isElectronRole, roleFunction, analyseSamples, appCpu, cpuOf, groupCpu, markCpu, markGroup, failedRuns, expectedSweeps, abParts, ablationSummary, pooledAblation, verdictWord, mainProfileSplit, repeatSpread }
+module.exports = { groupOf, isElectronRole, roleFunction, analyseSamples, appCpu, cpuOf, groupCpu, markCpu, markGroup, failedRuns, expectedSweeps, abParts, ablationSummary, pooledAblation, verdictWord, mainProfileSplit, repeatSpread, profileRates, cellProbeFigures, renderProbes, compareFolders, renderCompare, PROBE_FUNCTIONS }
 
 if (require.main === module) {
   try { main() } catch (e) { console.error(e && e.stack ? e.stack : e); process.exit(1) }

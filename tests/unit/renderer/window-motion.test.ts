@@ -130,7 +130,7 @@ describe('the two window rules in styles.css (#555, D15, D58)', () => {
     const u = rules(STYLES).find((r) => r.selectors.some((s) => s.startsWith(UNFOCUSED)))!
     const named = u.selectors.map((s) => s.slice(UNFOCUSED.length).trim())
     for (const s of Object.keys(PROGRESS_SIGNALS)) expect(named).not.toContain(s)
-    for (const s of ['.fade-slot-in', '.fade-slot-out', '.pane-fade-in', '.gh-panel-in', '.gh-fab-in', '.channels-toast', '.ccc-grow-in', '.cct-jump-flash', '.canvas-shield-fade', '.account-overflow-pop']) {
+    for (const s of ['.fade-slot-in', '.fade-slot-out', '.pane-fade-in', '.gh-panel-in', '.channels-toast', '.ccc-grow-in', '.cct-jump-flash', '.canvas-shield-fade', '.account-overflow-pop']) {
       expect(named).not.toContain(s)
     }
     expect(named).toEqual(expect.arrayContaining(Object.keys(ASKING_SIGNALS)))

@@ -263,6 +263,17 @@ describe('named functions in a CPU profile', () => {
     expect(r.byName.RateLimitBar).toEqual({ selfMs: expect.closeTo(1, 6), inclusiveMs: expect.closeTo(4, 6) })
     expect(r.byName.Missing).toEqual({ selfMs: 0, inclusiveMs: 0 })
   })
+
+  it("counts a name the bundle renamed with a $N suffix as the name (readEmailFromFile$1), and only that suffix", () => {
+    const renamed = {
+      ...profile,
+      nodes: profile.nodes.map((n) => (n.id === 3 ? { ...n, callFrame: f('RateLimitBar$1') } : n.id === 4 ? { ...n, callFrame: f('formatResetTime$x') } : n)),
+    }
+    const r = A.functionTimes(renamed, ['RateLimitBar', 'formatResetTime'])
+    expect(r.byName.RateLimitBar).toEqual({ selfMs: expect.closeTo(1, 6), inclusiveMs: expect.closeTo(4, 6) })
+    // formatResetTime$x is not a rename: only sample 6 (node 6) counts.
+    expect(r.byName.formatResetTime).toEqual({ selfMs: expect.closeTo(1, 6), inclusiveMs: expect.closeTo(1, 6) })
+  })
 })
 
 describe("CPU from the app's own process figures", () => {

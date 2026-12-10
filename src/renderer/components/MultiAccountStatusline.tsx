@@ -376,9 +376,11 @@ export function liveAccountUsage(
   }))
 }
 
-/** The footer grows to at most two rows; past that the tail goes behind the
- *  "+N" overflow control rather than eating more of the terminal's height. */
-export const FOOTER_MAX_ROWS = 2
+/** The footer is ONE row: what does not fit goes behind the "+N" overflow
+ *  control, and the footer never takes height from the terminal (2.1.3-beta.33,
+ *  lane V3; the Fable review of beta.32, finding 15: a second row moved the
+ *  pane by ~33px on a narrow window). It grew to two rows before. */
+export const FOOTER_MAX_ROWS = 1
 /** Horizontal gap between pills, in px. Applied as an INLINE style (not a
  *  Tailwind `gap-x-*` class) so the number the layout is computed with and the
  *  number the browser lays out with are the same one -- rem-based utilities
@@ -402,7 +404,8 @@ export interface FooterRowLayout<T> {
 
 export interface FooterLayoutOptions {
   /** Free width of the footer's centre zone, in px. <= 0 means "not measured
-   *  yet" and yields one row of everything (CSS flex-wrap then wraps it). */
+   *  yet" and yields one row of everything (the row never wraps: it clips at
+   *  its right end until it is measured). */
   available: number
   gap?: number
   maxRows?: number
@@ -1135,12 +1138,14 @@ export default function MultiAccountStatusline() {
         <div
           key={i}
           // The rows are sized by measurement, so a row never exceeds the zone
-          // once the layout effect has run. flex-wrap stays as the safety net
-          // for the frames before it has (first paint, a resize in flight):
-          // an over-wide row wraps onto an extra line the footer can absorb
-          // (its height is a MINIMUM, min-h-7), instead of spilling out of
-          // BOTH sides of its centred zone and being clipped.
-          className="flex flex-wrap items-center justify-center min-w-0 gap-y-1"
+          // once the layout effect has run. For the frames before it has
+          // (first paint, a resize in flight) the row never wraps (lane V3,
+          // finding 15: a wrapped row moved the terminal): it is centred
+          // SAFELY, so an over-wide row keeps its leading pill in place and
+          // runs past the zone's right end instead
+          // of spilling out of both sides (the leading pill cut in half
+          // against the CLI band, #378).
+          className="flex flex-nowrap items-center justify-center-safe min-w-0 max-w-full"
           // Inline px gap, the same constant the layout was computed with.
           style={{ columnGap: FOOTER_PILL_GAP_PX }}
           data-testid="multi-account-row"

@@ -238,8 +238,10 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect({ hooks: toast.hooks, tests: toast.tests, own: toast.own }, 'the toast spec: its start hook, then its five tests, two of them with a bound of their own; its close hook takes the config\'s').toEqual({ hooks: 2, tests: 5, own: [150_000, 60_000, 60_000] })
     expect(toast.ms / MIN).toBe(6.5)
     const sidebar = slots('tests/e2e/sidebar-refresh.spec.ts')
-    expect({ hooks: sidebar.hooks, tests: sidebar.tests, own: sidebar.own }, 'the sidebar refresh spec: its start hook, then its four shots, each at the config timeout, as its close hook is').toEqual({ hooks: 2, tests: 4, own: [150_000] })
-    expect(sidebar.ms / MIN).toBe(5)
+    // 2.1.3-beta.33 lane SB: three more shots of the sidebar v8 (Saved, the
+    // search and the compact view), each at the config timeout.
+    expect({ hooks: sidebar.hooks, tests: sidebar.tests, own: sidebar.own }, 'the sidebar refresh spec: its start hook, then its seven shots, each at the config timeout, as its close hook is').toEqual({ hooks: 2, tests: 7, own: [150_000] })
+    expect(sidebar.ms / MIN).toBe(6.5)
 
     // Part three (the paste part) is read from snap-windows.spec.ts: its
     // constants, and the expressions that use them, which must still be there.
@@ -265,11 +267,11 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
 
     const build = 45 * MIN
     const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms
-    expect(checks / MIN).toBe(23)
+    expect(checks / MIN).toBe(24.5)
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([68, 101, 98])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([70, 102, 100])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
@@ -489,7 +491,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the sidebar refresh spec', () 
     expect(out.startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
     const spec = read(SIDEBAR_SPEC)
     expect(spec).toContain('process.env.SIDEBAR_E2E_OUT')
-    for (const file of ['sidebar-refresh-readings.json', 'sidebar-cards.png', 'sidebar-narrow.png', 'tab-headers.png', 'quick-start.png']) expect(spec, file).toContain(`'${file}'`)
+    for (const file of ['sidebar-refresh-readings.json', 'sidebar-cards.png', 'sidebar-narrow.png', 'tab-headers.png', 'quick-start.png', 'sidebar-saved.png', 'sidebar-search.png', 'sidebar-compact-saved.png', 'sidebar-compact.png']) expect(spec, file).toContain(`'${file}'`)
   })
 
   it('fails the job when its report shows a retried, flaky or failed test, and uploads that report', () => {

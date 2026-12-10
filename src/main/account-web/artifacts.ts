@@ -19,7 +19,7 @@ import { logError, logInfo } from '../debug-logger'
 import { webPartitionForProfile } from '../../shared/account-web-session'
 import { safeExternalHttpsHref } from '../../shared/safe-url'
 import { blockPartitionDownloads, diagHost } from './in-app-sign-in'
-import { denyPartitionPermissions } from './partition-permissions'
+import { allowPartitionPermissions, claudeAiPageMayUse, denyPartitionPermissions } from './partition-permissions'
 import { isClaudeWebClearing, WEB_SESSION_CLEARING_REASON } from './sign-in'
 
 /** An Electron load error's code (`ERR_ABORTED -3`), never its message. */
@@ -127,18 +127,27 @@ export function openArtifacts(profileId: string, parent?: BrowserWindow): { ok: 
     return { action: 'deny' }
   })
 
-  // Deny every permission request. Electron grants by default, and a window
-  // holding a live claude.ai session has no business reaching a camera, a
-  // microphone, or the clipboard on a page's say-so. Through the partition's
-  // one handler (partition-permissions.ts), which grants this window nothing
-  // and keeps the sign-in link window's own grant.
+  // Deny every permission request but one. Electron grants by default, and a
+  // window holding a live claude.ai session has no business reaching a
+  // camera, a microphone, or the clipboard on a page's say-so. The one: a
+  // clipboard WRITE asked by a frame on exactly https://claude.ai
+  // (claudeAiPageMayUse), so claude.ai's own Copy buttons work here
+  // (navigator.clipboard.writeText asks the request handler for it). Granted
+  // to this window's webContents only, by its id, through the partition's one
+  // handler (partition-permissions.ts), which keeps the sign-in link window's
+  // own grant; gone with the window ('closed' below).
+  const wcId = (win.webContents as { id?: unknown }).id
+  const forgetGrant = typeof wcId === 'number' ? allowPartitionPermissions(wcId, claudeAiPageMayUse) : () => {}
   denyPartitionPermissions(win.webContents.session)
   // And no download: every window on an account's partition blocks them, so a
   // page here never hands the OS an unmediated Save-As. Installed by this
   // window itself, whichever surface opened the partition first; the log
   // names the host only.
   blockPartitionDownloads(win.webContents.session, 'artifacts')
-  win.on('closed', () => windows.delete(profileId))
+  win.on('closed', () => {
+    forgetGrant()
+    windows.delete(profileId)
+  })
 
   windows.set(profileId, win)
   // A failure is logged by host and error code, never the message: it carries

@@ -8,6 +8,11 @@
  * never shimmers forever ("a shimmer that never resolves is worse than blank").
  *
  * SessionAuthPills is not exported, so these drive the whole SessionHeader.
+ *
+ * 2.1.3-beta.33 (lane V3; the approved mockup v8's Loading state): the
+ * loading set is the account part as a loading bar and the claude.ai and
+ * Claude Code parts as grey dots; the GitHub group is on every tab (its ring
+ * while it is not connected), so it is no longer part of what loads.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
@@ -65,13 +70,17 @@ const render = (s: Session) => act(() => { root.render(<SessionHeader session={s
 const q = (sel: string) => container.querySelector(sel)
 
 describe('SSH account pending shimmer (SshAuthPending)', () => {
-  it('renders the shimmer -- account · claude.ai · Claude Code skeletons -- for an SSH Claude session with no identity', () => {
+  it('renders the shimmer -- the account a loading bar, claude.ai and Claude Code grey dots -- for an SSH Claude session with no identity', () => {
     render(sshNoIdentity())
     const pending = q('[data-testid="session-auth-pending"]')
     expect(pending).not.toBeNull()
     expect(pending?.getAttribute('aria-label')).toBe('Loading account')
-    // Three skeleton pills, sized like the resolved trio.
-    expect(container.querySelectorAll('[data-testid="session-auth-skeleton"]').length).toBe(3)
+    // One loading bar, where the account's name lands.
+    expect(container.querySelectorAll('[data-testid="session-auth-skeleton"]').length).toBe(1)
+    expect(q('[data-testid="session-pill-account-pending"] [data-testid="session-auth-skeleton"]')).not.toBeNull()
+    // The two sign-in parts, named, their dots grey until the account is known.
+    const claude = q('[data-testid="session-group-claude"]') as HTMLElement
+    expect(Array.from(claude.querySelectorAll('.cap-part')).map((x) => [x.textContent, x.getAttribute('data-s')])).toEqual([['claude.ai', 'wait'], ['Claude Code', 'wait']])
     // The shimmer track the bottom bar uses, so the two read as one signal.
     expect(container.querySelector('.statusline-pending-track')).not.toBeNull()
     // ...and the REAL pills are (correctly) still absent.
@@ -123,10 +132,14 @@ describe('SSH account pending shimmer (SshAuthPending)', () => {
     // Just before the bound: still shimmering.
     act(() => { vi.advanceTimersByTime(19_000) })
     expect(q('[data-testid="session-auth-pending"]')).not.toBeNull()
-    // Past the bound: gone, and (no repo slug) the cluster is blank as before.
+    // Past the bound: gone, and the account and sign-in groups are blank as
+    // before; the SSH and GitHub groups stay (GitHub its ring: no repo).
     act(() => { vi.advanceTimersByTime(2_000) })
     expect(q('[data-testid="session-auth-pending"]')).toBeNull()
-    expect(q('[data-testid="session-pill-github"]')).toBeNull()
+    expect(q('[data-testid="session-group-aicc"]')).toBeNull()
+    expect(q('[data-testid="session-group-claude"]')).toBeNull()
+    expect(q('[data-testid="ssh-connection-pill"]')).not.toBeNull()
+    expect(q('[data-testid="session-pill-github"]')?.getAttribute('data-s')).toBe('off')
   })
 
   it('a given-up session STAYS blank on re-activation -- the shimmer must not re-arm on remount (rc.13)', () => {
@@ -169,15 +182,16 @@ describe('SSH account pending shimmer (SshAuthPending)', () => {
     expect(sshAuthGiveUpMemory.has('s1')).toBe(false)
   })
 
-  it('the GitHub pill rides the pending set only when a repo slug is set', () => {
-    // No slug -> shimmer alone.
+  it('the GitHub group stands beside the pending set, outside it: its ring with no repo, green when connected', () => {
+    // No repo -> its ring, a press to Configure.
     render(sshNoIdentity())
     expect(q('[data-testid="session-auth-pending"]')).not.toBeNull()
-    expect(q('[data-testid="session-pill-github"]')).toBeNull()
-    // Slug -> shimmer AND the real GitHub pill.
+    expect(q('[data-testid="session-auth-pending"] [data-testid="session-pill-github"]')).toBeNull()
+    expect(q('[data-testid="session-pill-github"]')?.getAttribute('data-s')).toBe('off')
+    // Connected -> green, beside the shimmer.
     render(sshNoIdentity({ githubIntegration: { enabled: true, repoSlug: 'octocat/web', autoDetected: true } as any }))
     expect(q('[data-testid="session-auth-pending"]')).not.toBeNull()
-    expect(q('[data-testid="session-pill-github"]')).not.toBeNull()
+    expect(q('[data-testid="session-pill-github"]')?.getAttribute('data-s')).toBe('ok')
   })
 
   it('never renders the shimmer for a LOCAL Claude session (identity comes from the profile)', () => {

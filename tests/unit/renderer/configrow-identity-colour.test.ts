@@ -73,9 +73,12 @@ describe('ConfigRow identity colour', () => {
         config: { ...baseConfig, identityColorKey: 'rose', color: '#ffffff' },
       }))
     })
+    // 2.1.3-beta.33 lane SB (mockup v8): the dot and the row's left line
+    // both draw the row's own colour, --own, set on the row.
     const el = dot(container)
     expect(el).toBeTruthy()
-    expect(el!.style.backgroundColor).toBe(toRgb(resolveIdentityColor('rose', THEME)))
+    const row = el!.closest('[data-testid="config-row"]') as HTMLElement
+    expect(row.style.getPropertyValue('--own')).toBe(resolveIdentityColor('rose', THEME))
   })
 
   it('renders the same colour from a legacy raw hex (no key) as the bucketed key would', () => {
@@ -87,7 +90,8 @@ describe('ConfigRow identity colour', () => {
     })
     const el = dot(container)
     const expectedKey = bucketLegacyColorToKey('#00FFFF')
-    expect(el!.style.backgroundColor).toBe(toRgb(resolveIdentityColor(expectedKey, THEME)))
+    const row = el!.closest('[data-testid="config-row"]') as HTMLElement
+    expect(row.style.getPropertyValue('--own')).toBe(resolveIdentityColor(expectedKey, THEME))
   })
 
   it('does not render the dot colour as a CSS var', () => {
@@ -102,13 +106,3 @@ describe('ConfigRow identity colour', () => {
   })
 })
 
-// jsdom normalises inline style colours to rgb(...) form; convert our hex
-// expectation the same way so the assertions compare like-for-like.
-function toRgb(hex: string): string {
-  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex)
-  if (!m) return hex
-  const r = parseInt(m[1], 16)
-  const g = parseInt(m[2], 16)
-  const b = parseInt(m[3], 16)
-  return `rgb(${r}, ${g}, ${b})`
-}

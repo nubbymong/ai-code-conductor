@@ -83,7 +83,6 @@ function plugIn(extra: Partial<Parameters<typeof setRemoteHelperDeps>[0] & objec
     runner: ssh,
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
-    onOutput: () => {},
     log: () => {},
     ...extra,
   })
