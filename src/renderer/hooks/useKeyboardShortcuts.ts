@@ -81,6 +81,31 @@ export function useKeyboardShortcuts(
       view === 'sessions'
         ? tabs.findIndex((t) => t.kind === 'session' && t.id === useSessionStore.getState().activeSessionId)
         : tabs.findIndex((t) => t.kind === 'page' && t.view === view)
+    /**
+     * The tab chords: Next/Previous tab (Ctrl+Tab and Ctrl+Shift+Tab, or
+     * their rebinds) cycle the whole strip, and Ctrl+1-9 jump to the Nth tab
+     * in it (sessions then page tabs). True when `e` is one of them. Ctrl+1-9
+     * with Alt or Meta is not one: those keys stay the terminal's.
+     */
+    const switchTab = (e: KeyboardEvent, shortcuts: Record<string, string>): boolean => {
+      const isNext = matchesShortcut(e, shortcuts.nextSession)
+      if (isNext || matchesShortcut(e, shortcuts.prevSession)) {
+        const tabs = buildTabs()
+        const idx = activeTabIndex(tabs)
+        if (tabs.length > 1 && idx >= 0) {
+          const nextIdx = isNext ? (idx + 1) % tabs.length : (idx - 1 + tabs.length) % tabs.length
+          activateTab(tabs[nextIdx])
+        }
+        return true
+      }
+      if (e.ctrlKey && !e.altKey && !e.metaKey && e.key.length === 1 && e.key >= '1' && e.key <= '9') {
+        const idx = parseInt(e.key) - 1
+        const tabs = buildTabs()
+        if (idx < tabs.length) activateTab(tabs[idx])
+        return true
+      }
+      return false
+    }
 
     const handleKeyDown = async (e: KeyboardEvent) => {
       // The onboarding overlay covers the whole shell: a global shortcut
@@ -105,24 +130,8 @@ export function useKeyboardShortcuts(
         if (view !== 'sessions') closePageTab(view)
         else if (activeSessionId) requestCloseSession(activeSessionId)
       }
-      // Next/Previous tab — cycles the whole strip (sessions + page tabs).
-      if (matchesShortcut(e, shortcuts.nextSession) || matchesShortcut(e, shortcuts.prevSession)) {
-        e.preventDefault()
-        const tabs = buildTabs()
-        const idx = activeTabIndex(tabs)
-        if (tabs.length > 1 && idx >= 0) {
-          const isNext = matchesShortcut(e, shortcuts.nextSession)
-          const nextIdx = isNext ? (idx + 1) % tabs.length : (idx - 1 + tabs.length) % tabs.length
-          activateTab(tabs[nextIdx])
-        }
-      }
-      // Ctrl+1-9: jump to the Nth tab in the strip (sessions then page tabs).
-      if (e.ctrlKey && e.key >= '1' && e.key <= '9') {
-        e.preventDefault()
-        const idx = parseInt(e.key) - 1
-        const tabs = buildTabs()
-        if (idx < tabs.length) activateTab(tabs[idx])
-      }
+      // (Next/Previous tab and Ctrl+1-9 live in the CAPTURE-phase listener
+      // below, with the glyph chord, for the same reason: switchTab.)
       // Toggle sidebar
       if (matchesShortcut(e, shortcuts.toggleSidebar)) {
         e.preventDefault()
@@ -166,7 +175,7 @@ export function useKeyboardShortcuts(
     // Guard AltGraph: on international layouts AltGr reports ctrlKey && altKey,
     // so a bare Ctrl+Alt+<key> binding would swallow AltGr text entry into the
     // terminal. Skip when AltGr is really down (#399 ADR-009 pass).
-    const handleGlyphCapture = (e: KeyboardEvent) => {
+    const handleCapturePhase = (e: KeyboardEvent) => {
       // Same onboarding-overlay suppression as handleKeyDown: a diagnostic
       // capture under the covered shell would screenshot the overlay.
       if (deriveOnboarding(useAppMetaStore.getState().meta, {}).due) return
@@ -180,6 +189,19 @@ export function useKeyboardShortcuts(
       // Merge over defaults for the same reason as handleKeyDown: a persisted
       // pre-release map must not leave newer chords dead.
       const shortcuts = { ...DEFAULT_SHORTCUTS, ...(useSettingsStore.getState().settings.keyboardShortcuts || {}) }
+      // The tab chords, heard here in the CAPTURE phase (2.1.3-beta.33's VM
+      // review, finding 3): with a terminal focused, xterm turns Ctrl+3 to
+      // Ctrl+8 into control bytes (Ctrl+3 is Escape, which interrupts a
+      // turn) and Ctrl+Tab into a Tab, and stops the event, so the bubble
+      // listener never heard them. Ctrl+1, Ctrl+2 and Ctrl+9 worked only
+      // because xterm maps nothing to them (@xterm/xterm Keyboard.ts) and
+      // lets them bubble. Claimed here, before the terminal, every one of
+      // them switches tab from anywhere; every other key still reaches it.
+      if (switchTab(e, shortcuts)) {
+        e.preventDefault()
+        e.stopPropagation()
+        return
+      }
       if (matchesShortcut(e, shortcuts.captureGlyphDiagnostic) && !e.getModifierState?.('AltGraph')) {
         // Consume repeats but never act on them: each fire is a disk write +
         // Explorer reveal, and an unconsumed repeat would stream the chord's
@@ -213,10 +235,10 @@ export function useKeyboardShortcuts(
     }
 
     window.addEventListener('keydown', handleKeyDown)
-    window.addEventListener('keydown', handleGlyphCapture, true)
+    window.addEventListener('keydown', handleCapturePhase, true)
     return () => {
       window.removeEventListener('keydown', handleKeyDown)
-      window.removeEventListener('keydown', handleGlyphCapture, true)
+      window.removeEventListener('keydown', handleCapturePhase, true)
     }
     // view / openPageTabs / closePageTab / setView are read in the closure; keep
     // the listener bound to their current values so tab cycling stays correct.
