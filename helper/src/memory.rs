@@ -19,12 +19,17 @@
 //!   `MAX_PROJECTS`: its key (the folder's own name), the project folder the
 //!   key stands for (`path`, with the home folder written `~`), whether no
 //!   folder answers to the key any more (`gone`: moved or deleted), the
-//!   project's `CLAUDE.md` (or `.claude/CLAUDE.md`) and `AGENTS.md` (lines
-//!   and bytes, and for AGENTS.md how Claude Code takes it: `imported` by
-//!   CLAUDE.md, `only` with no CLAUDE.md, `off` beside a CLAUDE.md that does
-//!   not import it), its `MEMORY.md` (lines and bytes), how many notes the
-//!   folder holds (`*.md` at its top, MEMORY.md aside), how many of them
-//!   MEMORY.md names, and their bytes.
+//!   project's `CLAUDE.md` (or `.claude/CLAUDE.md`, then with
+//!   `in_dot_claude` true) and `AGENTS.md` (lines and bytes, and for
+//!   AGENTS.md how Claude Code takes it: `imported` by CLAUDE.md, `only`
+//!   with no CLAUDE.md, `off` beside a CLAUDE.md that does not import it),
+//!   whether the project folder is a git repository's own folder (`git`:
+//!   its `.git` is a folder; Claude Code keys the memory of every folder in
+//!   a repository, and of its other worktrees, by that folder) and those
+//!   worktrees' folders (`worktrees`, from `.git/worktrees/*/gitdir`, at
+//!   most `MAX_WORKTREES`), its `MEMORY.md` (lines and bytes), how many
+//!   notes the folder holds (`*.md` at its top, MEMORY.md aside), how many
+//!   of them MEMORY.md names, and their bytes.
 //! - The project folder is found as Claude Code names the memory folder:
 //!   the folder's path with every character that is not an ASCII letter or
 //!   digit written `-` (src/shared/project-key.ts). Each key is matched
@@ -69,6 +74,10 @@ pub const MAX_RESOLVE_DEPTH: usize = 40;
 pub const KEY_MAX: usize = 200;
 /// The longest line, its line end aside.
 pub const MAX_LINE_BYTES: usize = 262_144;
+/// A repository's other worktrees named, at most.
+pub const MAX_WORKTREES: usize = 32;
+/// Bytes of a worktree's `gitdir` file read (one path).
+pub const MAX_GITDIR: u64 = 4096;
 /// The line's fields, in order.
 pub const LINE_FIELDS: [&str; 5] = ["v", "sep", "global", "projects", "truncated"];
 
@@ -335,6 +344,63 @@ impl Reader {
         Value::obj(vec![("lines", Value::uint(t.lines)), ("bytes", Value::uint(t.bytes))])
     }
 
+    /// A git repository's own folder: its `.git` is a folder (not a link,
+    /// and not the `.git` file of a worktree or a submodule).
+    fn git_root(&self, dir: &str) -> bool {
+        fs::symlink_metadata(self.join(dir, ".git")).map(|m| m.is_dir()).unwrap_or(false)
+    }
+
+    /// The folder of a repository's other worktree, from its
+    /// `.git/worktrees/<name>/gitdir`: one full path to that worktree's
+    /// `.git` file. None for anything else.
+    fn worktree_root(&self, file: &str) -> Option<String> {
+        let meta = fs::symlink_metadata(file).ok()?;
+        if !meta.is_file() {
+            return None;
+        }
+        let mut buf = Vec::new();
+        fs::File::open(file).ok()?.take(MAX_GITDIR).read_to_end(&mut buf).ok()?;
+        let text = String::from_utf8(buf).ok()?;
+        let first = text.lines().next()?.trim();
+        // Git writes it with `/` on Windows too.
+        let line = if self.win { first.replace('/', "\\") } else { first.to_string() };
+        let tail = format!("{}.git", self.sep());
+        if line.len() <= tail.len() || !line.is_char_boundary(line.len() - tail.len()) {
+            return None;
+        }
+        let (root, end) = line.split_at(line.len() - tail.len());
+        if !self.same(end, &tail) || !full(root, self.win) {
+            return None;
+        }
+        Some(root.to_string())
+    }
+
+    /// The folders of a repository's other worktrees, by their names under
+    /// `.git/worktrees`, at most `MAX_WORKTREES`.
+    fn worktrees(&mut self, dir: &str) -> Vec<String> {
+        let at = self.join(&self.join(dir, ".git"), "worktrees");
+        let mut names: Vec<String> = self
+            .entries(&at)
+            .unwrap_or_default()
+            .iter()
+            .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
+            .filter_map(|e| e.file_name().to_str().map(str::to_string))
+            .collect();
+        names.sort();
+        let mut out = Vec::new();
+        for name in &names {
+            if out.len() >= MAX_WORKTREES {
+                self.truncated = true;
+                break;
+            }
+            let file = self.join(&self.join(&at, name), "gitdir");
+            if let Some(root) = self.worktree_root(&file) {
+                out.push(root);
+            }
+        }
+        out
+    }
+
     /// One project memory folder's entry; None where `<key>/memory` is not a plain folder.
     fn project(&mut self, root: &str, key: &str, home: &str) -> Option<Value> {
         let memory = self.join(&self.join(root, key), "memory");
@@ -366,13 +432,22 @@ impl Reader {
             ("gone", Value::Bool(gone)),
         ];
         if known && !gone {
-            let claude = self.text_file(&self.join(&path, "CLAUDE.md")).or_else(|| {
-                let inner = self.join(&self.join(&path, ".claude"), "CLAUDE.md");
-                self.text_file(&inner)
-            });
+            let (claude, in_dot_claude) = match self.text_file(&self.join(&path, "CLAUDE.md")) {
+                Some(own) => (Some(own), false),
+                None => {
+                    let inner = self.join(&self.join(&path, ".claude"), "CLAUDE.md");
+                    let found = self.text_file(&inner);
+                    let there = found.is_some();
+                    (found, there)
+                }
+            };
             let agents = self.text_file(&self.join(&path, "AGENTS.md"));
             if let Some(c) = &claude {
-                members.push(("claude", Self::size(c)));
+                let mut size = vec![("lines", Value::uint(c.lines)), ("bytes", Value::uint(c.bytes))];
+                if in_dot_claude {
+                    size.push(("in_dot_claude", Value::Bool(true)));
+                }
+                members.push(("claude", Value::obj(size)));
             }
             if let Some(a) = &agents {
                 let load = match &claude {
@@ -381,6 +456,14 @@ impl Reader {
                     Some(_) => "off",
                 };
                 members.push(("agents", Value::obj(vec![("lines", Value::uint(a.lines)), ("bytes", Value::uint(a.bytes)), ("load", Value::str(load))])));
+            }
+            if self.git_root(&path) {
+                members.push(("git", Value::Bool(true)));
+                let found = self.worktrees(&path);
+                let trees: Vec<Value> = found.iter().map(|w| Value::str(&self.shown(w, home))).collect();
+                if !trees.is_empty() {
+                    members.push(("worktrees", Value::Arr(trees)));
+                }
             }
         }
         if let Some(ix) = &index {
@@ -568,6 +651,56 @@ mod tests {
         let found = projects.iter().find(|p| p.get("key").and_then(Value::as_str) == Some(key.as_str())).expect("the project");
         assert_eq!(found.get("agents").and_then(|i| i.get("load")).and_then(Value::as_str), Some("off"));
         assert!(found.get("index").is_none());
+        let _ = fs::remove_dir_all(&at);
+    }
+
+    #[test]
+    fn a_repository_names_its_worktrees_and_where_its_claude_md_is() {
+        let at = base("git");
+        let home = fresh(&at.join("home"));
+        let repo = fresh(&at.join("src").join("repo"));
+        fresh(&repo.join(".claude"));
+        put(&repo.join(".claude").join("CLAUDE.md"), "inner\n");
+        let wt = at.join("trees").join("feature");
+        let wt_git = fresh(&repo.join(".git").join("worktrees").join("feature"));
+        // Git writes the path with `/`, on Windows too.
+        put(&wt_git.join("gitdir"), &format!("{}\n", wt.join(".git").to_str().expect("a Unicode path").replace('\\', "/")));
+        let odd = fresh(&repo.join(".git").join("worktrees").join("odd"));
+        put(&odd.join("gitdir"), "not a path\n");
+        // A worktree's own folder: its .git is a file, so it is no repository of its own.
+        let tree = fresh(&at.join("src").join("tree"));
+        put(&tree.join(".git"), "gitdir: elsewhere\n");
+        let key = enc(repo.to_str().expect("a Unicode path"));
+        let tree_key = enc(tree.to_str().expect("a Unicode path"));
+        fresh(&home.join(".claude").join("projects").join(&key).join("memory"));
+        fresh(&home.join(".claude").join("projects").join(&tree_key).join("memory"));
+        let parsed = json::parse(line(&read(Some(&place_at(&home)), Instant::now())).as_bytes()).expect("JSON");
+        let projects = parsed.get("projects").and_then(Value::as_array).expect("projects");
+        let found = projects.iter().find(|p| p.get("key").and_then(Value::as_str) == Some(key.as_str())).expect("the repository");
+        assert_eq!(found.get("git").and_then(Value::as_bool), Some(true));
+        let trees: Vec<&str> = found.get("worktrees").and_then(Value::as_array).expect("its worktrees").iter().filter_map(Value::as_str).collect();
+        assert_eq!(trees, vec![wt.to_str().expect("a Unicode path")]);
+        assert_eq!(found.get("claude").and_then(|c| c.get("in_dot_claude")).and_then(Value::as_bool), Some(true));
+        let other = projects.iter().find(|p| p.get("key").and_then(Value::as_str) == Some(tree_key.as_str())).expect("the worktree");
+        assert!(other.get("git").is_none());
+        assert!(other.get("worktrees").is_none());
+        assert!(other.get("claude").is_none());
+        let _ = fs::remove_dir_all(&at);
+    }
+
+    #[test]
+    fn a_claude_md_in_the_project_folder_is_not_marked() {
+        let at = base("own");
+        let home = fresh(&at.join("home"));
+        let project = fresh(&at.join("plain"));
+        put(&project.join("CLAUDE.md"), "own\n");
+        let key = enc(project.to_str().expect("a Unicode path"));
+        fresh(&home.join(".claude").join("projects").join(&key).join("memory"));
+        let parsed = json::parse(line(&read(Some(&place_at(&home)), Instant::now())).as_bytes()).expect("JSON");
+        let projects = parsed.get("projects").and_then(Value::as_array).expect("projects");
+        let found = projects.iter().find(|p| p.get("key").and_then(Value::as_str) == Some(key.as_str())).expect("the project");
+        assert_eq!(found.get("claude").and_then(|c| c.keys()), Some(vec!["lines", "bytes"]));
+        assert!(found.get("git").is_none());
         let _ = fs::remove_dir_all(&at);
     }
 

@@ -779,14 +779,26 @@ cannot be written:
   folder's own name; `path`, the project folder the key stands for, written
   from `~` under the home folder; `gone`, no folder answers to the key any
   more (moved or deleted: the page's Left behind); `claude`, the project's
-  `CLAUDE.md` or `.claude/CLAUDE.md`; `agents`, its `AGENTS.md` with
-  `load`, how Claude Code takes it (`imported` by CLAUDE.md, `only` with no
-  CLAUDE.md, `off` beside a CLAUDE.md that does not import it); `index`, its
-  `MEMORY.md`; `notes`, the `*.md` files at the memory folder's top
-  (MEMORY.md aside); `in_index`, how many of them MEMORY.md names; and
-  `note_bytes`, their bytes. Each file as `{"lines","bytes"}`; a member is
-  absent where its file is not there (or is a link), and a project left
-  behind has no `claude` or `agents`.
+  `CLAUDE.md` or `.claude/CLAUDE.md` (the latter with `"in_dot_claude":true`,
+  so the page's Copy path names the file that is there); `agents`, its
+  `AGENTS.md` with `load`, how Claude Code takes it (`imported` by
+  CLAUDE.md, `only` with no CLAUDE.md, `off` beside a CLAUDE.md that does
+  not import it); `git`, `true` where the project folder is a git
+  repository's own folder (its `.git` is a folder, not a link and not a
+  worktree's or a submodule's `.git` file), absent otherwise; `worktrees`,
+  that repository's other worktrees' folders (each
+  `.git/worktrees/<name>/gitdir`, 4 KiB read, a full path ending in `.git`;
+  at most 32, written from `~` like `path`), absent where there is none;
+  `index`, its `MEMORY.md`; `notes`, the `*.md` files at the memory
+  folder's top (MEMORY.md aside); `in_index`, how many of them MEMORY.md
+  names; and `note_bytes`, their bytes. Each file as `{"lines","bytes"}`; a
+  member is absent where its file is not there (or is a link), and a
+  project left behind has no `claude`, `agents`, `git` or `worktrees`.
+- `git` and `worktrees` let the page place a running session where Claude
+  Code keys its memory: a repository's folder for every folder in it and
+  for its other worktrees, else the folder the session started in. A folder
+  above the session's that is no repository (the home folder) does not hold
+  it.
 - The project folder is found as Claude Code names the memory folder: the
   folder's path with each character that is not an ASCII letter or digit
   written `-` (src/shared/project-key.ts). The key is matched against the
@@ -799,12 +811,13 @@ cannot be written:
   nor any text of any file: MEMORY.md and CLAUDE.md are read there (4 MiB
   each at most) and reduced to their lines, whether MEMORY.md names each
   note, and whether CLAUDE.md imports AGENTS.md (`@AGENTS.md` or
-  `@./AGENTS.md`).
+  `@./AGENTS.md`); a worktree's `gitdir` file is reduced to the worktree's
+  folder.
 - It only reads: nothing is written, started or changed.
 - Bounded: 20,000 names a folder, 600 folders listed to match the keys, 40
-  levels, 8 seconds for the whole mode, and 256 KiB for the line (projects
-  past it are left out). A reading cut short by a bound says so:
-  `truncated` true.
+  levels, 32 worktrees a repository, 8 seconds for the whole mode, and 256
+  KiB for the line (projects past it are left out). A reading cut short by
+  a bound says so: `truncated` true.
 - The app (`src/main/memory-remote.ts` readMemoryLine) reads the line
   strictly: another version, a field it does not name, in the line or in a
   project, or a count that is not one, and the machine is Not read. It asks
