@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 import { readFileSync, readdirSync } from 'fs'
+import { createHash } from 'crypto'
 import { createRequire } from 'module'
 import { dirname, resolve } from 'path'
 // js-yaml comes in with electron-builder and is pinned in package.json's
@@ -1048,7 +1049,10 @@ describe('ci.yml: the Remote helper e2e macOS job, its first part (plan section 
     expect(ids.indexOf('remote-helper-e2e-windows')).toBe(ids.indexOf('remote-helper-e2e-macos') + 1)
     expect(ids.indexOf('helper')).toBe(ids.indexOf('remote-helper-e2e-windows') + 1)
     expect(mac['timeout-minutes']).toBe(40)
-    for (const s of mac.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
+    // No step raises it. One step has a shorter limit of its own (2.1.3-beta.33, lane CIX): the macos-x64 entry's tmux build, so a slow build fails fast instead of eating the job.
+    const limited = mac.steps.filter((s) => (s as { 'timeout-minutes'?: unknown })['timeout-minutes'] !== undefined)
+    expect(limited.map((s) => s.name)).toEqual(['Build tmux from its pinned release on a cache miss (macos-x64 entry)'])
+    expect((limited[0] as { 'timeout-minutes'?: unknown })['timeout-minutes']).toBe(10)
   })
 
   it('names, in each entry, a Mac runner, a Darwin target, the dev folder of its row of the helper table, that row, the host\'s own answer and the sshd prefix', () => {
@@ -1077,7 +1081,8 @@ describe('ci.yml: the Remote helper e2e macOS job, its first part (plan section 
     expect(JSON.stringify(mac)).not.toMatch(/secrets\.|GITHUB_TOKEN|github\.token/)
     const checkout = mac.steps.find((s) => String(s.uses ?? '').startsWith('actions/checkout@'))
     expect(checkout?.with).toEqual({ 'persist-credentials': false })
-    for (const u of mac.steps.filter((s) => s.uses).map((s) => String(s.uses))) expect(u, u).toMatch(/^actions\/[a-z-]+@[0-9a-f]{40}$/)
+    // GitHub's own actions only (the cache's restore and save halves included), each pinned by commit.
+    for (const u of mac.steps.filter((s) => s.uses).map((s) => String(s.uses))) expect(u, u).toMatch(/^actions\/[a-z-]+(\/(restore|save))?@[0-9a-f]{40}$/)
     for (const s of mac.steps) expect(String(s.run ?? ''), String(s.name)).not.toContain('${{')
     expect(JSON.stringify(mac.env ?? {})).not.toContain('runner.')
   })
@@ -1250,11 +1255,23 @@ describe('ci.yml: the Remote helper e2e macOS job, its first part (plan section 
 // macOS job's second part, on every entry: the helper and the fake CLI built
 // for the entry's target and signed ad hoc, the manifest, tmux, the fake CLI
 // as `claude` on the login PATH, the device check and the folder check.
+// 2.1.3-beta.33 (lane CIX): tmux from Homebrew's bottle on macos-arm64 only;
+// Homebrew has no Intel Mac bottles for tmux's chain any more, so macos-x64
+// builds the tmux release Homebrew ships from pinned source and keeps it in the cache.
+const TMUX_BREW = 'Install tmux from Homebrew (macos-arm64 entry)'
+const TMUX_X64 = [
+  'Restore the tmux build from the cache (macos-x64 entry)',
+  'Build tmux from its pinned release on a cache miss (macos-x64 entry)',
+  'Save the tmux build to the cache (macos-x64 entry)',
+  'Put the tmux build on the login PATH (macos-x64 entry)',
+]
+const TMUX_STEPS = [TMUX_BREW, ...TMUX_X64]
+const X64_UNLESS_CANCELLED = "${{ !cancelled() && matrix.leg == 'macos-x64' }}"
 const SECOND_PART = [
   'Install the pinned Rust toolchain and the entry\'s target',
   'Build the helper and the fake CLI for the entry\'s target, signed ad hoc',
   'Write the helper\'s manifest as for the installer',
-  'Install tmux from Homebrew',
+  ...TMUX_STEPS,
   'Give the account\'s login PATH a claude (the fake CLI) and the stand-in Codex',
   'Run the remote helper device check',
   'Fail a run in which no test ran, or one did not pass',
@@ -1268,7 +1285,8 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     expect(at.every((i) => i >= 0), JSON.stringify(macNames())).toBe(true)
     expect(at).toEqual(SECOND_PART.map((_, k) => macAt('Delete the throwaway keychain') + 1 + k))
     expect(macAt('Run the restart check on the machine')).toBe(at[at.length - 1] + 1)
-    for (const n of SECOND_PART) {
+    // The tmux steps run on one entry each (their conditions are pinned below); every other step on every entry.
+    for (const n of SECOND_PART.filter((x) => !TMUX_STEPS.includes(x))) {
       const s = macStep(n)
       expect(s.if, n).toBe('${{ !cancelled() }}')
       for (const e of [...macLegs(), OTHER]) expect(evalIf(s.if, { matrix: e }), `${e.leg}: ${n}`).toBe(true)
@@ -1302,11 +1320,106 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     }
   })
 
-  it('writes the manifest as the Linux job does, installs tmux from Homebrew, and puts on the login PATH what the Linux rc step puts there, checked over the job\'s sshd, with ~/.zshrc reading the restart check\'s env file', () => {
+  it('gets tmux on every entry by exactly one route: Homebrew\'s bottle on macos-arm64; on macos-x64 the cached build, built and saved on a cache miss only, then put on the login PATH (lane CIX)', () => {
+    const ctx = (e: Entry, hit: string, built: string): GhaContext => ({ matrix: e, steps: { 'tmux-cache': { outputs: { 'cache-hit': hit } }, 'tmux-build': { outcome: built } } })
+    const [brew, restore, build, save, put] = TMUX_STEPS.map((n) => macStep(n))
+    expect(brew.if).toBe(ARM64_UNLESS_CANCELLED)
+    expect(restore.if).toBe(X64_UNLESS_CANCELLED)
+    expect(put.if).toBe(X64_UNLESS_CANCELLED)
+    expect(build.if).toBe("${{ !cancelled() && matrix.leg == 'macos-x64' && steps.tmux-cache.outputs.cache-hit != 'true' }}")
+    expect(save.if).toBe("${{ !cancelled() && matrix.leg == 'macos-x64' && steps.tmux-build.outcome == 'success' }}")
+    expect((restore as { id?: string }).id).toBe('tmux-cache')
+    expect((build as { id?: string }).id).toBe('tmux-build')
+    for (const e of [...macLegs(), OTHER]) {
+      for (const hit of ['true', 'false', '']) {
+        // One route per entry, hit or miss: never both, never neither.
+        expect([brew, put].filter((s) => evalIf(s.if, ctx(e, hit, 'skipped'))).length, `${e.leg} ${hit}`).toBe(1)
+        expect(evalIf(restore.if, ctx(e, hit, 'skipped')), `${e.leg} ${hit}`).toBe(e.leg === 'macos-x64')
+        // Built only on the Intel entry, and only when the cache had no exact hit.
+        expect(evalIf(build.if, ctx(e, hit, '')), `${e.leg} ${hit}`).toBe(e.leg === 'macos-x64' && hit !== 'true')
+      }
+      // Saved only after a build that succeeded: never after a failed, timed-out or skipped one.
+      for (const outcome of ['success', 'failure', 'cancelled', 'skipped']) expect(evalIf(save.if, ctx(e, 'false', outcome)), `${e.leg} ${outcome}`).toBe(e.leg === 'macos-x64' && outcome === 'success')
+    }
+    expect(evalIf(brew.if, { matrix: OTHER })).toBe(false)
+    expect(brew.env).toEqual({ HOMEBREW_NO_AUTO_UPDATE: '1', HOMEBREW_NO_INSTALL_CLEANUP: '1' })
+    expect(String(brew.run).split('\n').map((l) => l.trim())).toContain('brew install tmux')
+    // No step of the job installs tmux from Homebrew on the Intel entry, where it builds openssl and ncurses from source.
+    for (const s of mac.steps.filter((x) => /brew install/.test(String(x.run ?? '')))) expect(evalIf(s.if, { matrix: OTHER }), String(s.name)).toBe(false)
+  })
+
+  it('on macos-x64 builds the tmux release Homebrew ships from source checked against pinned SHA-256s, stops after 10 minutes, keeps the program and its jemalloc, needing nothing else, in the cache under a key that names every version, and fails with its own message when there is none (lane CIX)', () => {
+    const [, restore, build, save, put] = TMUX_STEPS.map((n) => macStep(n))
+    const CACHE = 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
+    expect(String(restore.uses)).toBe(CACHE.replace('@', '/restore@'))
+    expect(String(save.uses)).toBe(CACHE.replace('@', '/save@'))
+    // The restore step takes exactly a path and a key: a lookup-only or a fail-on-cache-miss option would change what a hit does.
+    expect(Object.keys(restore.with ?? {})).toEqual(['path', 'key'])
+    expect(restore.with?.path).toBe('~/aicc-e2e-tmux')
+    expect(save.with).toEqual({ path: restore.with?.path, key: '${{ steps.tmux-cache.outputs.cache-primary-key }}' })
+    const env = build.env as Record<string, string>
+    expect(Object.keys(env)).toEqual(['TMUX_VERSION', 'TMUX_SHA256', 'LIBEVENT_VERSION', 'LIBEVENT_SHA256', 'UTF8PROC_VERSION', 'UTF8PROC_SHA256', 'JEMALLOC_VERSION', 'JEMALLOC_SHA256'])
+    for (const k of ['TMUX_SHA256', 'LIBEVENT_SHA256', 'UTF8PROC_SHA256', 'JEMALLOC_SHA256']) expect(env[k], k).toMatch(/^[0-9a-f]{64}$/)
+    // The key names each version, a digest of the build step itself (its run text and env, as JSON, SHA-256, first 12 hex digits) and the runner, so a
+    // change to any of them builds again. The digest is computed here from the step, so an edited recipe cannot keep the old key and restore a cache
+    // an older recipe made: this test fails and names the new digest, which goes into the key (a hand-kept revision number could be forgotten).
+    const key = String(restore.with?.key)
+    const digest = createHash('sha256').update(JSON.stringify({ run: String(build.run).replace(/\r\n/g, '\n'), env: build.env })).digest('hex').slice(0, 12)
+    const keyFor = (runner: string) => `remote-helper-e2e-tmux-${env.TMUX_VERSION}-libevent-${env.LIBEVENT_VERSION}-utf8proc-${env.UTF8PROC_VERSION}-jemalloc-${env.JEMALLOC_VERSION}-recipe-${digest}-${runner}-x86_64`
+    expect(key, `the build step's script or settings changed: its digest is now ${digest}; put it in the restore step's key, as recipe-${digest}`).toBe(keyFor('${{ matrix.runner }}'))
+    expect(evalValue(key, { matrix: OTHER })).toBe(keyFor('macos-15-intel'))
+    expect(restore.with).toEqual({ path: '~/aicc-e2e-tmux', key })
+    expect((put.env as Record<string, string>).TMUX_VERSION).toBe(env.TMUX_VERSION)
+    // A slow build fails its own step, not the job.
+    expect((build as { 'timeout-minutes'?: unknown })['timeout-minutes']).toBe(10)
+    expect(Number(mac['timeout-minutes'])).toBeGreaterThan(10)
+    const lines = String(build.run).trim().split('\n').map((l) => l.trim())
+    expect(lines[0]).toBe('set -euo pipefail')
+    expect(lines).toContain('rm -rf -- "${out:?}" "${src:?}"')
+    // Each tarball from its project's own release over https, checked before anything is unpacked.
+    const fetches = lines.filter((l) => l.startsWith('fetch '))
+    expect(fetches).toEqual([
+      'fetch tmux.tar.gz "https://github.com/tmux/tmux/releases/download/$TMUX_VERSION/tmux-$TMUX_VERSION.tar.gz"',
+      'fetch libevent.tar.gz "https://github.com/libevent/libevent/releases/download/release-$LIBEVENT_VERSION/libevent-$LIBEVENT_VERSION.tar.gz"',
+      'fetch utf8proc.tar.gz "https://github.com/JuliaStrings/utf8proc/archive/refs/tags/v$UTF8PROC_VERSION.tar.gz"',
+      'fetch jemalloc.tar.bz2 "https://github.com/jemalloc/jemalloc/releases/download/$JEMALLOC_VERSION/jemalloc-$JEMALLOC_VERSION.tar.bz2"',
+    ])
+    expect(lines).toContain('fetch() { curl -fsSL --retry 3 --max-time 120 -o "$1" "$2"; }')
+    const check = lines.indexOf('printf \'%s  %s\\n\' "$TMUX_SHA256" tmux.tar.gz "$LIBEVENT_SHA256" libevent.tar.gz "$UTF8PROC_SHA256" utf8proc.tar.gz "$JEMALLOC_SHA256" jemalloc.tar.bz2 | shasum -a 256 -c -')
+    expect(check).toBeGreaterThan(lines.indexOf(fetches[3]))
+    expect(check).toBeLessThan(lines.findIndex((l) => l.startsWith('unpack tmux')))
+    expect(lines).toContain('unpack tmux tmux.tar.gz; unpack libevent libevent.tar.gz; unpack utf8proc utf8proc.tar.gz; unpack jemalloc jemalloc.tar.bz2')
+    // libevent and utf8proc static, the system's ncurses; utf8proc and jemalloc on as Homebrew builds tmux on a Mac, jemalloc as Homebrew builds it
+    // (unprefixed, a library of its own) into the cached tree; pkg-config searches only those two folders.
+    expect(String(lines.find((l) => l.startsWith('(cd libevent')))).toContain('--disable-shared --enable-static --disable-openssl')
+    expect(String(lines.find((l) => l.startsWith('(cd utf8proc')))).toContain('make -j"$cpus" libutf8proc.a')
+    expect(String(lines.find((l) => l.startsWith('(cd jemalloc')))).toContain('./configure --prefix="$out" --disable-debug --with-jemalloc-prefix= --disable-static')
+    expect(lines.findIndex((l) => l.startsWith('(cd jemalloc'))).toBeLessThan(lines.findIndex((l) => l.startsWith('(cd tmux')))
+    const tmuxConf = String(lines.find((l) => l.startsWith('(cd tmux')))
+    for (const part of ['--prefix="$out"', '--enable-utf8proc', '--enable-jemalloc', 'PKG_CONFIG_LIBDIR="$deps/lib/pkgconfig:$out/lib/pkgconfig"', 'PKG_CONFIG_PATH=', 'make install']) expect(tmuxConf, part).toContain(part)
+    expect(lines).toContain('[ "$("$out/bin/tmux" -V)" = "tmux $TMUX_VERSION" ] || { echo "::error::the build is $("$out/bin/tmux" -V), not tmux $TMUX_VERSION"; exit 1; }')
+    // It links the jemalloc built beside it, and nothing outside the system's libraries and the cached tree's own.
+    expect(lines).toContain('own=$(otool -L "$out/bin/tmux" | tail -n +2 | awk \'{print $1}\' | grep "^$out/lib/libjemalloc" || true)')
+    expect(lines).toContain('[ -n "$own" ] || { echo "::error::the tmux build does not link the jemalloc built beside it"; exit 1; }')
+    expect(lines).toContain('if { otool -L "$out/bin/tmux"; otool -L "$own"; } | grep -v \':$\' | awk \'{print $1}\' | grep -vE "^(/usr/lib/|/System/Library/|$out/lib/)"; then echo "::error::the tmux build links a library outside the system\'s own and its jemalloc"; exit 1; fi')
+    // The step after it says plainly when there is no tmux, checks the cached program's version, and puts it where a login shell finds Homebrew's.
+    const p = String(put.run).trim().split('\n').map((l) => l.trim())
+    expect(p[0]).toBe('set -euo pipefail')
+    expect(p).toContain('built="$HOME/aicc-e2e-tmux/bin/tmux"')
+    expect(p).toContain('[ -x "$built" ] || { echo "::error::no tmux on this entry: the cache had none and the build step made none (it stops after 10 minutes; its log says why)"; exit 1; }')
+    expect(p).toContain('[ "$("$built" -V)" = "tmux $TMUX_VERSION" ] || { echo "::error::the cached tmux is $("$built" -V), not tmux $TMUX_VERSION"; exit 1; }')
+    expect(p).toContain('sudo install -m 755 "$built" /usr/local/bin/tmux')
+    // The login-shell probe cannot end the step silently: with pipefail and errexit, a probe that exits non-zero when it finds no tmux (or when the shell itself fails)
+    // would stop the step before its message. It answers "none" itself, and a failing shell leaves an empty answer for the message to name.
+    expect(p).toContain(`found=$(zsh -ilc 'command -v tmux || echo none' </dev/null 2>/dev/null | tail -n 1 || true)`)
+    expect(p).toContain('echo "an interactive login shell\'s tmux: ${found:-nothing}"')
+    expect(p).toContain('[ "$found" = /usr/local/bin/tmux ] || { echo "::error::an interactive login shell finds ${found:-nothing}, not /usr/local/bin/tmux"; exit 1; }')
+    // The device check still finds tmux as a login shell there does, wherever it came from.
+    expect(read('tests/live/remote-helper-device.live.ts')).toContain(`const found = sshRun('exec "$SHELL" -ilc "command -v tmux || echo none" </dev/null 2>/dev/null')`)
+  })
+
+  it('writes the manifest as the Linux job does, and puts on the login PATH what the Linux rc step puts there, checked over the job\'s sshd, with ~/.zshrc reading the restart check\'s env file', () => {
     expect(macStep('Write the helper\'s manifest as for the installer').run).toBe(step('Write the helper\'s manifest as for the installer').run)
-    const tmux = macStep('Install tmux from Homebrew')
-    expect(tmux.env).toEqual({ HOMEBREW_NO_AUTO_UPDATE: '1', HOMEBREW_NO_INSTALL_CLEANUP: '1' })
-    expect(String(tmux.run).split('\n').map((l) => l.trim())).toContain('brew install tmux')
     const claude = macStep('Give the account\'s login PATH a claude (the fake CLI) and the stand-in Codex')
     expect(claude.env).toEqual({ PORT: '${{ steps.sshd.outputs.port }}' })
     const lines = String(claude.run).trim().split('\n').map((l) => l.trim())
