@@ -61,7 +61,12 @@ proof for the new ones.
   `populateGlobal`, `@vitest/expect` or removed entry point (`vitest/node` keeps `BaseSequencer`,
   which `WeightedShardSequencer` extends); every json reporter run names its `outputFile.json`;
   no blob or merged reports; the one `-t` pattern in a script reads the whole name; Node 24 and
-  22 are inside the new floor; vite 7.3.8 is inside its peer range.
+  22 are inside the new floor; vite 7.3.8 is inside its peer range. One test did reach a change:
+  `BaseSequencer.sort` now asks the run's cache for `getTestSpecificationResult` and reads file
+  sizes from the disk, where 4 called `getFileTestResults` and `getFileStats`. The fake context
+  in `tests/unit/scripts/shard-by-weight.test.ts:126` offered only the old calls, and CI run
+  48433757737 failed it (Test part 3, both Windows legs). a61cfcb88 gives it the new call; the
+  sequencer and the config are unchanged.
 - #780 jsdom 30.0.1 to 31.0.1 (cd3ed78dd). The lockfile change is line for line the pull
   request's. A dev dependency: only the renderer unit tests run in it. Its breaking changes: the
   optional canvas backend moves to `@napi-rs/canvas` (neither is installed, as before); a JSDOM
@@ -71,7 +76,21 @@ proof for the new ones.
   four renderer tests that jsdom 30.1 turned red in beta.32 read (CONTEXT.d
   2026-12-09-b32-d32n-dependency-bumps.md); they cannot run on the lane's machine, so the Windows
   test parts are the proof. jsdom still takes undici through the repo's override (7.30.2) and
-  uses the same four undici names as 30.0.1.
+  uses the same four undici names as 30.0.1. CI run 48433757737 failed eight renderer tests in
+  six files on both Windows legs; in each the app sets the same style as before and only jsdom's
+  read-back changed, so ad3b14179 adapts the tests and changes no source file:
+  - a unitless line-height reads back in pixels (`canvas-empty-state.test.tsx:254`);
+  - `color-mix(..., transparent)` reads back as `transparent 74%`
+    (`footer-identity-pills.test.tsx:318`);
+  - a percentage reads back at six figures, 16.6667% (`canvas-evidence-recall.test.tsx:150`);
+  - `background: transparent` reads back as `none`, so the dead buttons are read by their
+    parts (`canvas-plan-review-gate.test.tsx:310`, `:351`);
+  - `rgb(from red r g b)` now computes to `color(srgb 1 0 0)`, as in Chromium, which the contrast
+    parser reads, so the two "does not resolve" fixtures use `color(prophoto-rgb ...)` like their
+    sibling (`canvas-bridge-exemptions.test.ts:181`, `:210`);
+  - blurring an iframe whose own document holds focus leaves focus there in jsdom 31, while
+    Chromium hands it back to the page, so the pause-shield test checks the shield's blur call
+    on the focused frame (`canvas-testing-evidence.test.tsx:346`).
 - #781 vite 7.3.8 to 8.4.1: BLOCKED, not taken. electron-vite builds the app, and the repo's
   electron-vite (`^5.0.0`; 5.0.0 is the only 5.x release) declares the peer
   `vite ^5.0.0 || ^6.0.0 || ^7.0.0`. A lockfile resolution with vite 8 in a scratch copy of the
@@ -83,13 +102,14 @@ proof for the new ones.
 
 ### The alerts
 
-Dependabot scans main only. 52 alerts were open when read (1 critical, 24 high, 20 medium,
-7 low); each was compared with every copy this branch's lockfile resolves. 44 are fixed here
+Dependabot scans main only. 53 alerts were open when last read (1 critical, 25 high, 20 medium,
+7 low); each was compared with every copy this branch's lockfile resolves. 45 are fixed here
 (most by the beta.32 floors already on beta, the rest by this round), 8 stay open.
 
 | Alerts | Package | Severity | main | this branch | First patched | Verdict |
 | --- | --- | --- | --- | --- | --- | --- |
 | 203 | proxy-addr | critical | 2.0.7 | 2.0.8 | 2.0.8 | fixed |
+| 260 | cross-spawn | high | 7.0.6 | 7.1.2 | 7.1.0 | fixed |
 | 259 | ws | high | 7.5.11 (nested), 8.21.3 | 7.5.14 (nested), 8.23.1 | 7.5.14 | fixed |
 | 258, 257, 223, 222 | dompurify | high, medium, low, low | 3.4.16 | 3.5.1 | 3.5.0 | fixed |
 | 255 | tar | high | 7.5.22 | 7.5.24 | 7.5.24 | fixed by this lane |
