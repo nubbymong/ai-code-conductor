@@ -4,21 +4,21 @@
  *
  * The app hands Claude Code the tab's name at every start (`--name`; main's
  * session-name-launch.ts), and Claude Code reports the session's name to its
- * status line (`session_name`, carried as `sessionName` by the local bridge
- * and by the session helper's status). So within one run of a tab the
- * reported name is the tab's own until the user renames the session there; a
- * change after that is the /rename (or a rename from claude.ai or the
- * conversation list), and the tab takes it through the store's one rename
- * path (sessionStore nameSession), as a rename in the app does. The next
- * start then hands the new name over.
+ * status line (`session_name`, carried as `sessionName` by the local bridge,
+ * by the session helper's status and by the status line shims of the usual
+ * SSH path). So within one run of a tab the reported name is the tab's own
+ * until the user renames the session there; a change after that is the
+ * /rename (or a rename from claude.ai or the conversation list), and the tab
+ * takes it through the store's one rename path (sessionStore nameSession), as
+ * a rename in the app does. The next start then hands the new name over.
  *
  * What the session reported last, and whether it has carried the tab's
  * name, is kept per run of the tab (ptyTracker's spawn token) and per
  * conversation in it (the update's transcript, where it names one, else the
- * conversation's id, which a tab through the session helper on another
- * machine gives in place of a transcript path: a `/clear` or a `/resume` in
- * the session moves to another, and a background agent's updates name its
- * own):
+ * conversation's id, which a tab on another machine (through the session
+ * helper, or on the usual SSH path) gives in place of a transcript path: a
+ * `/clear` or a `/resume` in the session moves to another, and a background
+ * agent's updates name its own):
  *  - a name that is the tab's (sameSessionName) marks the conversation named;
  *  - the first name a conversation reports is where it starts (no rename);
  *  - a reported name that differs from the last one renames the tab, but only

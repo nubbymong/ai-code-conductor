@@ -4,7 +4,8 @@
  *
  * The app hands Claude Code the tab's name at every start, and Claude Code
  * reports the session's name on its status line (`sessionName`, from the
- * local bridge and from the session helper's status alike). A reported name
+ * local bridge, from the session helper's status and from the status line
+ * shims of the usual SSH path alike). A reported name
  * that changes, in a run whose session has carried the tab's name, is the
  * user's /rename: the tab takes it through the store's one rename path
  * (nameSession: its custom name and the logs/history DB's name), which a
@@ -144,6 +145,53 @@ describe('through the status line subscription', () => {
     tick({ sessionName: 'fix login bug', conversationId: one })
     tick({ sessionName: 'an older conversation', conversationId: other })
     expect(tab().customName).toBeUndefined()
+  })
+
+  // Review finding 3 (fixer round): a tab on the usual SSH path. Its status
+  // is the remote status line shim's (ssh-shim.ts): the tab's own id, the
+  // session's name and the conversation's id, and no transcript path
+  // (ssh-shim-session-name.test.ts runs both shims and ties what they send,
+  // through the main process' ingest, to this shape). Mutation to prove this
+  // can fail: key the pickup on transcriptPath alone, or leave the pickup out
+  // of useStatuslineSubscription.
+  describe('a tab on the usual SSH path (the shim\'s payload: sessionName and conversationId, no transcriptPath)', () => {
+    const one = '11111111-1111-4111-8111-111111111111'
+    const two = '22222222-2222-4222-8222-222222222222'
+    const sshTab = () => act(() => { useSessionStore.getState().updateSession('s1', { sessionType: 'ssh' } as any) })
+
+    it('a /rename there renames the tab, through the one rename path', () => {
+      sshTab()
+      mountHook()
+      tick({ sessionName: 'fix login bug', conversationId: one })
+      expect(tab().customName).toBeUndefined()
+      tick({ sessionName: 'renamed there', conversationId: one })
+      expect(tab().customName).toBe('renamed there')
+      expect(renames).toEqual([{ sessionId: 's1', configLabel: 'renamed there', customName: 'renamed there' }])
+      // The same name again changes nothing.
+      tick({ sessionName: 'renamed there', conversationId: one })
+      expect(renames).toHaveLength(1)
+    })
+
+    it('a /clear there is a new conversation: its generated title is never taken, and the named one\'s own /rename still is', () => {
+      sshTab()
+      mountHook()
+      tick({ sessionName: 'fix login bug', conversationId: one })
+      tick({ conversationId: two })
+      tick({ sessionName: 'Investigate flaky test', conversationId: two })
+      expect(tab().customName).toBeUndefined()
+      expect(renames).toEqual([])
+      tick({ sessionName: 'renamed there', conversationId: one })
+      expect(tab().customName).toBe('renamed there')
+    })
+
+    it('the account fields the same ticks carry do not hide it (the shim\'s POST also gives the account and the usage)', () => {
+      sshTab()
+      mountHook()
+      tick({ sessionName: 'fix login bug', conversationId: one, accountEmail: 'dev@example.com', rateLimitWeekly: 12 })
+      tick({ sessionName: 'renamed there', conversationId: one, accountEmail: 'dev@example.com', rateLimitWeekly: 13 })
+      expect(tab().customName).toBe('renamed there')
+      expect(tab().accountEmail).toBe('dev@example.com')
+    })
   })
 
   it('a background agent\'s updates between the session\'s own do not hide a /rename', () => {
