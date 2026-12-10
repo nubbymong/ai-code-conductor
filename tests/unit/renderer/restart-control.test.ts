@@ -260,13 +260,24 @@ describe('with an update that installs', () => {
     expect(h.d.install).toHaveBeenCalledTimes(1)
   })
 
-  it('"Restart without update": the restart alone', async () => {
+  it('"Restart without update": the restart alone while the session is idle', async () => {
     const h = harness({ install: vi.fn(async () => ({ ok: false as const, reason: 'No answer', line: 'x' })) })
-    await runRestart(input({ update: UPDATE }), h.d)
+    await runRestart(input({ update: UPDATE, busy: () => false }), h.d)
     h.notices.at(-1).menu[0].run()
     await Promise.resolve(); await Promise.resolve()
     expect(h.d.install).toHaveBeenCalledTimes(1)
     expect(h.d.restartHere).toHaveBeenCalledTimes(1)
+    expect(h.d.openWarning).not.toHaveBeenCalled()
+  })
+
+  it('"Restart without update" while the session is busy opens the same warning, as it is, and restarts nothing', async () => {
+    const h = harness({ install: vi.fn(async () => ({ ok: false as const, reason: 'No answer', line: 'x' })) })
+    await runRestart(input({ update: UPDATE, busy: () => true }), h.d)
+    h.notices.at(-1).menu[0].run()
+    await Promise.resolve(); await Promise.resolve()
+    expect(h.d.openWarning).toHaveBeenCalledWith('s1', { asIs: true })
+    expect(h.d.restartHere).not.toHaveBeenCalled()
+    expect(h.d.install).toHaveBeenCalledTimes(1)
   })
 
   it('a session that ends before its install: ended first, and started again even when the step failed', async () => {

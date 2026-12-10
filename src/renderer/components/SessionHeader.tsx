@@ -125,7 +125,7 @@ function CodexRestartMenu({ session }: { session: Session }) {
       triggerClass="cap-mini"
       trigger={CARET_GLYPH}
       items={[
-        { key: 'pick', label: 'Pick a conversation', onSelect: () => useRestartFlowStore.getState().openWarning(session.id, true) },
+        { key: 'pick', label: 'Pick a conversation', onSelect: () => useRestartFlowStore.getState().openWarning(session.id, { pick: true }) },
       ]}
     />
   )

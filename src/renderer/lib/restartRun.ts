@@ -28,6 +28,9 @@
  * Only once it passed does the restart run. A failed one ends nothing: the
  * toast says "Update failed" and why in the machine's own words, with Retry
  * and a More menu ("Restart without update", "Copy line", "Dismiss").
+ * Retry and "Restart without update" go at once while the session is idle,
+ * and through the same warning while it works or runs background tasks
+ * (the latter's warning brings no update).
  * Where the session must end before its install (a program the system keeps
  * locked while it runs), it is ended first, and started again either way.
  */
@@ -94,7 +97,8 @@ export interface RestartRunDeps {
   /** The tmux end before a restart runs (the control reads Restarting). */
   setEnding: (sessionId: string, on: boolean) => void
   setTold: (sessionId: string, stamp: string | null) => void
-  openWarning: (sessionId: string) => void
+  /** `asIs`: the warning's Restart applies no update. */
+  openWarning: (sessionId: string, how?: { asIs?: boolean }) => void
 }
 
 function whenRestartedByLink(sessionId: string, done: () => void): void {
@@ -143,7 +147,7 @@ export const defaultRestartDeps: RestartRunDeps = {
   setUpdating: (sessionId, on) => useRestartFlowStore.getState().setUpdating(sessionId, on),
   setEnding: (sessionId, on) => useRestartFlowStore.getState().setEnding(sessionId, on),
   setTold: (sessionId, stamp) => useRestartFlowStore.getState().setTold(sessionId, stamp),
-  openWarning: (sessionId) => useRestartFlowStore.getState().openWarning(sessionId),
+  openWarning: (sessionId, how) => useRestartFlowStore.getState().openWarning(sessionId, how),
 }
 
 /** The restart alone, by the tab's kind: true when it went. A refusal is
@@ -212,6 +216,13 @@ export async function runRestart(input: RestartRunInput, d: RestartRunDeps = def
         if (input.busy?.()) { d.openWarning(id); return }
         void runRestart(input, d)
       }
+      // Restart without update: on the version that is there; at once while
+      // the session is idle, through the same warning (with no update on
+      // it) while it works or runs background tasks, which a restart ends.
+      const asIs = () => {
+        if (input.busy?.()) { d.openWarning(id, { asIs: true }); return }
+        void runRestart({ ...input, update: null }, d)
+      }
       d.notify(id, {
         text: RESTART_WORDS.updateFailed,
         hint: [r.reason],
@@ -220,7 +231,7 @@ export async function runRestart(input: RestartRunInput, d: RestartRunDeps = def
         origin: RESTART_ORIGIN,
         ...(isFarKind(input.kind) && machine ? { where: machine } : {}),
         action: { label: RESTART_WORDS.retry, run: retry },
-        menu: [{ label: RESTART_WORDS.restartWithoutUpdate, run: () => { void runRestart({ ...input, update: null }, d) } }],
+        menu: [{ label: RESTART_WORDS.restartWithoutUpdate, run: asIs }],
         copy: r.line,
       })
       // A session ended for its install starts again as it was.

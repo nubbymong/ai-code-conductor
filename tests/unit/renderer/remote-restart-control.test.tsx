@@ -307,6 +307,24 @@ describe('the one Restart of a tab on another machine (planning #498, 2.1.3-beta
     expect(killSessionPty).toHaveBeenCalledWith('rs1', { restart: true, keepPartner: true })
   })
 
+  it('"Restart without update" while the session works opens the warning with no update on it; its Restart installs nothing', async () => {
+    useRestartFlowStore.setState({ reading: { latest: { codex: '0.172.0' }, localInstall: ['codex'], localEndsFirst: [] } })
+    install.mockResolvedValueOnce({ ok: false, reason: 'Not reachable', line: 'Not reachable', machine: 'Pi' })
+    const s = makeSession({ provider: 'codex' })
+    renderWith(s)
+    await restartFromWarning()
+    useSessionStore.setState({ sessions: [{ ...s, status: 'working' }] })
+    await act(async () => { notice()!.menu![0].run() })
+    await settle()
+    expect(warning()).not.toBeNull()
+    expect(chip('update')).toBeNull()
+    expect(restartProgram).not.toHaveBeenCalled()
+    await act(async () => { press('restart-warning-restart') })
+    await settle()
+    expect(install).toHaveBeenCalledTimes(1)
+    expect(restartProgram).toHaveBeenCalledTimes(1)
+  })
+
   it('Tell session types the heads-up; the control reads Told; nothing restarts until Restart is pressed', async () => {
     renderWith(makeSession({ status: 'working' }))
     act(() => { control().click() })

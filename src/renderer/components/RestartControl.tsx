@@ -141,6 +141,10 @@ export function RestartControl({ session, viaHelper, pillClass }: {
   const phase = updating ? 'updating' : restarting || ending ? 'restarting' : 'idle'
   const face = restartFace(phase, update, told)
   const working = session.status === 'working'
+  // The warning of "Restart without update" (asked while busy) brings no
+  // update: no update chip, a heads-up with none, a Restart without it.
+  const asIs = warning?.asIs === true
+  const brings = asIs ? null : update
   const btnRef = useRef<HTMLButtonElement>(null)
 
   const busyNow = () => isRestarting(sessionId) || !!useRestartFlowStore.getState().updating[sessionId] || !!useRestartFlowStore.getState().ending[sessionId]
@@ -174,7 +178,7 @@ export function RestartControl({ session, viaHelper, pillClass }: {
   }
   const tell = () => {
     close(true)
-    void tellSession(sessionId, update ? update.name : null, stamp)
+    void tellSession(sessionId, brings ? brings.name : null, stamp)
   }
 
   const [hover, setHover] = useState(false)
@@ -212,14 +216,14 @@ export function RestartControl({ session, viaHelper, pillClass }: {
       {warning && btnRef.current && (
         <RestartWarning
           trigger={btnRef.current}
-          chips={warningChips(working, signs.background, update, far ? machine : null)}
+          chips={warningChips(working, signs.background, brings, far ? machine : null)}
           focus={warningFocus(working, signs.background, harness)}
           canTell={harness}
           told={told}
           danger={working}
           onTell={tell}
           onCancel={() => close(true)}
-          onRestart={() => restartNow(true)}
+          onRestart={() => restartNow(!asIs)}
         />
       )}
     </span>

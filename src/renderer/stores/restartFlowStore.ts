@@ -13,8 +13,10 @@ import { NO_UPDATE_READING, type ProgramUpdateReading } from '../../shared/progr
  */
 interface RestartFlowState {
   /** Each tab's open warning; `pick`: its Restart opens the conversation
-   *  picker (the session header's "Pick a conversation"). */
-  warning: Record<string, { pick: boolean }>
+   *  picker (the session header's "Pick a conversation"); `asIs`: its
+   *  Restart applies no update (the failed update's "Restart without
+   *  update", asked while the session was busy). */
+  warning: Record<string, { pick: boolean; asIs?: true }>
   /** Each tab told of the restart, by the run stamp of the tab then: a
    *  restart (a new run) forgets it. */
   told: Record<string, string>
@@ -24,7 +26,7 @@ interface RestartFlowState {
    *  restart. */
   ending: Record<string, true>
   reading: ProgramUpdateReading
-  openWarning: (sessionId: string, pick?: boolean) => void
+  openWarning: (sessionId: string, how?: { pick?: boolean; asIs?: boolean }) => void
   closeWarning: (sessionId: string) => void
   setTold: (sessionId: string, stamp: string | null) => void
   setUpdating: (sessionId: string, on: boolean) => void
@@ -59,7 +61,7 @@ export const useRestartFlowStore = create<RestartFlowState>((set, get) => ({
   updating: {},
   ending: {},
   reading: NO_UPDATE_READING,
-  openWarning: (sessionId, pick = false) => set((s) => ({ warning: { ...s.warning, [sessionId]: { pick } } })),
+  openWarning: (sessionId, how) => set((s) => ({ warning: { ...s.warning, [sessionId]: { pick: how?.pick === true, ...(how?.asIs ? { asIs: true as const } : {}) } } })),
   closeWarning: (sessionId) => set((s) => ({ warning: without(s.warning, sessionId) })),
   setTold: (sessionId, stamp) => set((s) => ({ told: stamp === null ? without(s.told, sessionId) : { ...s.told, [sessionId]: stamp } })),
   setUpdating: (sessionId, on) => set((s) => ({ updating: on ? { ...s.updating, [sessionId]: true } : without(s.updating, sessionId) })),
