@@ -198,7 +198,7 @@ describe('app knowledge after P3.12', () => {
   })
   it('says a Codex session\'s name is kept with a conversation the app knows for certain, and the rename workaround', () => {
     expect(body('codex')).toMatch(/is kept next to that conversation, so the list still shows it after the tab is closed/)
-    expect(body('known-issues')).toMatch(/A Codex conversation's name can drop out of Restart and pick a conversation after its tab is closed/)
+    expect(body('known-issues')).toMatch(/A Codex conversation's name can drop out of Pick a conversation after its tab is closed/)
     expect(body('known-issues')).toMatch(/Rename the session again once it has settled on its conversation/)
   })
   it('no longer says Codex conversations are not indexed', () => {
@@ -3086,9 +3086,10 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     // machine, again after a new session helper there, and what is lost without it.
     expect(body('remote-sessions')).toContain("The first Codex session on a machine on each Codex account there (and on the machine's own Codex sign-in), and the first after an app update brings a new session helper there, opens on Codex's own Hooks need review screen, about those hooks: choose Trust all and continue. Codex records that trust per account, in the account's own folder there. Without that trust the session runs, but the attention mark does not light up when Codex asks for approval, its status line stays empty, and Restart and a restart of the app may not carry on with the conversation it was on.")
     // Review round 2 (finding 1): the pick opens Codex's own list there; a kept session has none.
-    expect(body('remote-sessions')).toContain("In a Codex session whose Connection is SSH, Restart and pick a conversation opens Codex's own list of conversations on that machine; one whose Connection is SSH Persistent has no such choice, because its Restart opens again the session its machine keeps.")
+    // 2.1.3-beta.34 (Restart session v2): the header's caret keeps Pick a conversation only.
+    expect(body('remote-sessions')).toContain("In a Codex session whose Connection is SSH, Pick a conversation opens Codex's own list of conversations on that machine; one whose Connection is SSH Persistent has no such choice, because its machine keeps the session it is on.")
     expect(body('codex')).toContain("where you type a number to pick one or n for a new one (on another machine, Codex's own list there instead; see Remote sessions)")
-    expect(TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.variants.primary.body).toContain("On another machine (a preview, off by default), Restart and pick a conversation opens Codex's own list there instead, and a session whose Connection is SSH Persistent has only **Restart**: it opens again the session its machine keeps.")
+    expect(TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.variants.primary.body).toContain("On another machine (a preview, off by default), **Pick a conversation** opens Codex's own list there instead, and a session whose Connection is SSH Persistent has no such choice: its machine keeps the session it is on.")
     const k = issue('Codex on another machine (preview): ')!
     // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): on its Codex account signed in there.
     expect(k).toContain("runs through the session helper only, on its Codex account signed in there (or the machine's own Codex sign-in, for a config with no account)")
@@ -4234,5 +4235,37 @@ describe('image paste and the Accounts entry after the lanes merged after L11', 
     const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
     expect(all).not.toContain('What account isolation changed')
     expect(all).not.toContain('under the account\'s line, when a session was refused')
+  })
+})
+
+// 2.1.3-beta.34 (the approved "Restart session" mockup v2): the Feature Guide
+// and Ask Conductor say what the one Restart does, on every kind of tab, and
+// the old Restart menu, its one-click offer and the workaround for Codex's
+// update are gone.
+describe('the one Restart and the harness updates (2.1.3-beta.34)', () => {
+  const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
+  it('the status line section says what Restart does, its warning, and how an update is applied', () => {
+    const t = body('statusline')
+    expect(t).toContain('Restart, at the right of every session\'s status line, on this computer and on another machine alike, for Claude Code and Codex')
+    expect(t).toContain('Every press opens a short warning first, Restart session')
+    expect(t).toContain('Nothing ever restarts by itself.')
+    expect(t).toContain('installs the update where the session runs (this computer, or the machine, through the session helper)')
+    expect(t).toContain('An update that fails ends nothing: the toast says Update failed and why, with Retry, and Restart without update in its More menu.')
+  })
+
+  it('no surface describes the old Restart menu or its one-click update offer', () => {
+    const all = APP_KNOWLEDGE_SECTIONS.map((x) => x.body).join('\n')
+    expect(all).not.toContain('has a Restart menu in its status strip')
+    expect(all).not.toContain('the strip offers that in one click')
+    expect(all).not.toContain("choose Restart Codex in the status strip's Restart menu")
+    expect(body('remote-sessions')).toContain('Beside it, a tab whose machine keeps its session has Reconnect')
+    const tip = TIPS_LIBRARY.find((x) => x.id === 'tip.restart-on-machine')!.variants.primary.body
+    expect(tip).not.toContain('Restart** menu')
+    expect(tip).toContain('**Reconnect**')
+  })
+
+  it('a known issue names the update a machine cannot take yet, with its workaround', () => {
+    expect(body('known-issues')).toContain('Restart with a Codex update on a Windows machine through the session helper (preview): the update is not installed there')
+    expect(body('known-issues')).toContain('A Codex installed with OpenAI\'s own installer says Installer only')
   })
 })
