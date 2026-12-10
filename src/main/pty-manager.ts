@@ -6957,7 +6957,7 @@ export function writePty(sessionId: string, data: string): void {
     // Do NOT log the payload content — it can contain user prompts,
     // credentials, or other sensitive text that we don't want in log files.
     // Only log the metadata needed to diagnose the source of the duplicate.
-    logInfo(`[pty] DUPLICATE SUBMIT SUPPRESSED for ${sessionId} (${repeat}ms apart, ${data.length} bytes)`)
+    logInfo(`[pty] DUPLICATE SUBMIT SUPPRESSED for ${sessionId} (${repeat}ms apart, ${Buffer.byteLength(data)} bytes)`)
     return
   }
 

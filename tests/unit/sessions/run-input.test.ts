@@ -272,6 +272,17 @@ describe('the 300 ms repeat check', () => {
     expect(givenFrom(proc, from), 'at 300 ms: given').toEqual(['deploy\r', 'deploy\r'])
   })
 
+  // Review round 1 (NIT): the dropped-write line counts bytes (Buffer.byteLength); this one counted UTF-16 units under the same word.
+  it('the log counts bytes, as the dropped-write line does: a write with an accent is more bytes than characters', () => {
+    startTerminal()
+    writePty(id, 'caf\u00e9\r')
+    writePty(id, 'caf\u00e9\r')
+    const line = h.logs.find((l) => l.includes(`DUPLICATE SUBMIT SUPPRESSED for ${id}`))
+    expect(line, 'the suppression is logged').toBeDefined()
+    expect(line).toContain('6 bytes')
+    expect(h.logs.some((l) => l.includes('caf')), 'the text is never logged').toBe(false)
+  })
+
   it('only the last submitted write is compared; keystrokes and a lone carriage return always pass', () => {
     const proc = startTerminal()
     const from = proc.written.length
