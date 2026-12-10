@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron'
+import { ipcMain, shell } from 'electron'
 import type { BrowserWindow, IpcMainInvokeEvent } from 'electron'
 import * as os from 'os'
 import * as path from 'path'
@@ -13,6 +13,7 @@ import { appWindowSender } from './trusted-sender'
 import { realAccountFileFs } from '../account-folders'
 import type { AccountFileFs, AccountFolderSet, AccountFoldersSource } from '../account-folders'
 import { deleteAccountMemory, isUnderAccountMemories, readAccountMemory, scanAccountMemories } from '../account-memories'
+import { createMemoryMap, type MemoryMapService } from '../memory-map'
 
 // The bound is the one the account listing applies (memoryPathWithinBound), in the same unit;
 // zod's own .max counts code points, so it is not used here.
@@ -40,6 +41,11 @@ export interface MemoryHandlerDeps {
   accountFolders?: AccountFoldersSource
   accountFs?: AccountFileFs
   platform?: NodeJS.Platform
+  /** 2.1.3-beta.34 (lane MB): the Memory page v2's reading of this computer
+   *  (memory-map.ts), and the shell calls Open and Reveal make. Test seams. */
+  memoryMap?: MemoryMapService
+  openPath?: (p: string) => Promise<string>
+  showItemInFolder?: (p: string) => void
 }
 
 /** Claude's store, by spelling (validateMemoryPath then checks it for real). */
@@ -123,6 +129,24 @@ export function registerMemoryHandlers(deps: MemoryHandlerDeps = {}): void {
     // frontmatter (P4.4), so validateMemoryPath refuses their paths.
     const validPath = validateMemoryPath(filePath, { destructive: true })
     await writeMemoryFrontmatter(validPath, frontmatter)
+  })
+
+  // 2.1.3-beta.34 (lane MB): the Memory page v2. The reading runs in a worker
+  // thread; Open and Reveal act only on a path its last reading listed
+  // (memory-map.ts mayOpen, mayReveal), and answer false for any other.
+  const map = deps.memoryMap ?? createMemoryMap()
+  const openPath = deps.openPath ?? ((p: string) => shell.openPath(p))
+  const showItemInFolder = deps.showItemInFolder ?? ((p: string) => shell.showItemInFolder(p))
+  handle(IPC.MEMORY_MAP, () => map.read())
+  handle(IPC.MEMORY_OPEN, async (_event, filePath: unknown) => {
+    const p = await map.mayOpen(filePath)
+    if (!p) return false
+    try { return (await openPath(p)) === '' } catch { return false }
+  })
+  handle(IPC.MEMORY_REVEAL, async (_event, filePath: unknown) => {
+    const p = await map.mayReveal(filePath)
+    if (!p) return false
+    try { showItemInFolder(p); return true } catch { return false }
   })
 
   // Recent sessions for a project (Memory page sessions rail). Routed through

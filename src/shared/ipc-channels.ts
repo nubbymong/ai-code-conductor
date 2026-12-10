@@ -271,6 +271,9 @@ export const IPC = {
   MACHINES_REMOTE_ADD: 'machines:remote:add',          // (token: string) -> RemoteActionResult
   MACHINES_REMOTE_CHECK: 'machines:remote:check',      // (did: string) -> RemoteActionResult
   MACHINES_REMOTE_REMOVE: 'machines:remote:remove',    // (did: string) -> RemoteActionResult
+  // 2.1.3-beta.34 (lane MB): the Memory page's reading of one machine, through its session helper's
+  // memory mode (counts, sizes and project folders only; helper/src/memory.rs).
+  MACHINES_REMOTE_MEMORY: 'machines:remote:memory',    // (did: string) -> RemoteMemoryAnswer
   // 2.1.3-beta.19 section 1.2: the sessions the helper keeps (one list exec per machine), End of one by its
   // machine and helper session id (the card), and End of a tab's own kept session by its app session id
   // (the close question, or a session left running).
@@ -398,6 +401,11 @@ export const IPC = {
   MEMORY_READ: 'memory:read',
   MEMORY_DELETE: 'memory:delete',
   MEMORY_WRITE_FRONTMATTER: 'memory:writeFrontmatter',
+  // 2.1.3-beta.34 (lane MB): the Memory page v2's reading of this computer (a worker thread), and Open
+  // and Reveal of a path that reading listed (memory-map.ts).
+  MEMORY_MAP: 'memory:map',                       // -> LocalMemoryAnswer
+  MEMORY_OPEN: 'memory:open',                     // (path: string) -> boolean
+  MEMORY_REVEAL: 'memory:reveal',                 // (path: string) -> boolean
 
   // GitHub sidebar
   GITHUB_CONFIG_GET: 'github:config:get',

@@ -78,6 +78,8 @@ import { hostHelperOs, hostPathIsAbsolute, isHostFlavour, isWindowsJobReading, i
 import { hexText, readProbeRelease, readRecordRelease } from './os-release'
 import { REMOTE_TOOLS_TIMEOUT_MS, readStoredTools, readToolsLine, toolsSystemOf } from '../machine-tools'
 import type { MachineToolsReading } from '../../shared/machine-tools'
+import { REMOTE_MEMORY_TIMEOUT_MS, readMemoryLine } from '../memory-remote'
+import type { RemoteMemoryAnswer } from '../../shared/memory-map'
 import { persistentReasonCode, reasonDataText, type MachineReasonCode } from '../../shared/machine-reason-words'
 import { PASSWORD_SIGN_IN_ABSENT, type SavedPasswordRead, type SshSignIn } from './askpass'
 import { signInAnswerProblem } from '../../shared/remote-sign-in'
@@ -2913,6 +2915,36 @@ export class RemoteMachines {
     const reading = line ? readToolsLine(line, system, this.now()) : null
     if (!reading) this.deps.log(`[remote-helper] ${target.host}: its tools were not read (${why ?? (line ? 'its line did not read' : `no line; exit ${r.code ?? 'none'}`)})`)
     return reading
+  }
+
+  /**
+   * 2.1.3-beta.34 (lane MB): the helper's `memory` mode there, through the
+   * launcher, for the Memory page: Claude Code's memory and rules on the
+   * machine as counts and sizes (memory-remote.ts readMemoryLine). Asked only
+   * of a machine whose last Check passed (`not-connected` otherwise, with no
+   * ssh); `not-read`, with one log line, where the ssh, the launch or the
+   * line fails (a helper from before this mode answers a usage error). It
+   * only reads. Never throws.
+   */
+  async readMemory(did: unknown): Promise<RemoteMemoryAnswer> {
+    const m = typeof did === 'string' && DID_RE.test(did) ? this.get(did) : undefined
+    if (!m || !m.check.ok) return { ok: false, why: 'not-connected' }
+    const target: SshTarget = { host: m.host, port: m.port, user: m.user }
+    const nonce = newNonce()
+    let r: ExecResult
+    try {
+      r = await runScript(this.deps.runner, target, 'memory', [nonce, m.did, this.installId(), m.helper.folder, launchHash(m)], { timeoutMs: REMOTE_MEMORY_TIMEOUT_MS, host: scriptHostOf(m) })
+    } catch {
+      return { ok: false, why: 'not-read' }
+    }
+    const why = this.sshFailed(target.host, r) ?? launchFailure(r.stdout, nonce, CHECK_LAUNCH_WORDS)
+    const line = why ? undefined : afterHashLine(r.stdout, nonce).split(/\r?\n/).find((l) => l.trim().startsWith('{'))
+    const read = line ? readMemoryLine(line.trim(), this.now()) : null
+    if (!read) {
+      this.deps.log(`[remote-helper] ${target.host}: its memory was not read (${why ?? (line ? 'its line did not read' : `no line; exit ${r.code ?? 'none'}`)})`)
+      return { ok: false, why: 'not-read' }
+    }
+    return { ok: true, read }
   }
 
   /** `version` then `selftest`, both through the launcher's checks
