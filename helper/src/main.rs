@@ -24,6 +24,7 @@
 //! aicc-helper clip --store <folder> --session <sid> --as xclip|wl-paste [--real <path>] -- [args...]   (macOS and Linux)
 //! aicc-helper wait                                                  (from 2.1.3-beta.30)
 //! aicc-helper tools                                                 (from 2.1.3-beta.32)
+//! aicc-helper memory                                                (from 2.1.3-beta.34)
 //! ```
 //!
 //! `hold` runs one holder (protocol section 15). With `--detach` it starts the
@@ -68,6 +69,10 @@
 //! virtual machine and container tools this machine holds, as counts only,
 //! and exits 0; 1 when standard output cannot be written, 2 given any
 //! argument (`tools.rs`, protocol section 4).
+//! `memory` (from 2.1.3-beta.34, lane MB) prints one line of JSON, Claude
+//! Code's memory and rules on this machine as counts and sizes (no note's
+//! name, no file's text), and exits 0; 1 when standard output cannot be
+//! written, 2 given any argument (`memory.rs`, protocol section 4).
 #![deny(unsafe_code)]
 
 use aicc_helper::hello::{self, Hello, CAPS};
@@ -82,7 +87,7 @@ use std::process::ExitCode;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "usage: aicc-helper <version | hello | selftest | hold | list | field | hook | status | mcp | bridge | run | start | end | console-hosts | end-console-host | capture | clip | wait | tools> [options]";
+const USAGE: &str = "usage: aicc-helper <version | hello | selftest | hold | list | field | hook | status | mcp | bridge | run | start | end | console-hosts | end-console-host | capture | clip | wait | tools | memory> [options]";
 /// The ring is 1 KiB to 64 MiB; the protocol's default is 2 MiB.
 const MIN_RING_BYTES: usize = 1024;
 const MAX_RING_BYTES: usize = 64 * 1024 * 1024;
@@ -216,6 +221,11 @@ fn main() -> ExitCode {
     // not Unicode is a usage error (2) like any other, never a panic.
     if raw.first().map_or(false, |c| c.as_os_str() == "tools") {
         return cmd_tools(&raw[1..]);
+    }
+    // The memory mode too (memory.rs): it takes no argument, and one that is
+    // not Unicode is a usage error (2) like any other, never a panic.
+    if raw.first().map_or(false, |c| c.as_os_str() == "memory") {
+        return cmd_memory(&raw[1..]);
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let command = match args.first() {
@@ -630,6 +640,24 @@ fn cmd_tools(raw: &[OsString]) -> ExitCode {
     match writeln!(out, "{line}").and_then(|()| out.flush()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => fail(&format!("tools: standard output cannot be written: {e}")),
+    }
+}
+
+/// The memory mode (`memory.rs`, from 2.1.3-beta.34): the memory line and
+/// one line end on standard output, and exit 0; exit 1 when standard output
+/// cannot be written, and 2 given any argument (nothing is read then).
+fn cmd_memory(raw: &[OsString]) -> ExitCode {
+    use aicc_helper::memory;
+    if !raw.is_empty() {
+        return usage("memory takes no argument");
+    }
+    let start = Instant::now();
+    let place = memory::Place::this();
+    let line = memory::line(&memory::read(place.as_ref(), start));
+    let mut out = std::io::stdout().lock();
+    match writeln!(out, "{line}").and_then(|()| out.flush()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => fail(&format!("memory: standard output cannot be written: {e}")),
     }
 }
 
