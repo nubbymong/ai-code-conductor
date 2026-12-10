@@ -57,7 +57,7 @@ the index, attribution and config matching by machine) is planned for beta.35 an
    states: "2 transcripts not read", "No price yet: <models> (<tokens>)", the account sort's
    progress alone, "Reading every transcript again"; the off panel is "Tokenomics is off" and
    Turn on. The explanations moved to the Feature Guide (a transcript not read is missing from
-   the figures is new there). The Rescan confirm keeps its question.
+   the figures is new there). The Rescan tooltip and confirm went in the review round (10).
 7. `docs(changelog)` b04d55f54: one line in the 2.1.3-beta.34 entry; CHANGELOG.md regenerated.
 8. `test(sentinel)` 170eb9b30: the B1 fixture's update line named the other assistant's home variable, which
    the WP1 manifest reads as predicate P04 and so drifted the state test's disposition (the gate
@@ -65,17 +65,38 @@ the index, attribution and config matching by machine) is planned for beta.35 an
    folder now and the gate is green. The ledger and manifest are untouched.
 9. `test(tokenomics)` 42e19bd5d: the settings and Rescan states are pinned by their words (a
    test that compared them with the component's own constants let a sentence back in).
+10. `fix(tokenomics)` 8dbe75e74 (review round, TK9): the Rescan button's tooltip was still a sentence
+    and its confirm a question with two explanations. The tooltip is "Read every transcript again"
+    and the confirm is the question alone, "Read every transcript again?" (tk-labels.ts
+    TK_RESCAN_TIP, TK_RESCAN_CONFIRM), both pinned by their words in
+    tests/unit/renderer/tokenomics-optional-service.test.tsx.
+11. `docs(knowledge)` 722427d40: the Feature Guide now carries what the confirm said (Rescan can take
+    a while on a large history and uses disk and processor time while it runs), beside what it
+    already said (asks first, removes nothing, does not double the totals); pinned in
+    tests/unit/shared/app-knowledge.test.ts.
+12. `test(sentinel)` 9809d60ba (review round, B1): the sweep keeps no marker and is safe because no
+    finding today's analysis returns has a leftover's shape. A test now runs a Claude Code and a
+    Codex reply through parseAnalysisReply, with two changes the panel hides for their text alone
+    (managed settings, a model-redirect variable): each is severity high with a surface and no
+    page tag, none is a leftover, and a load closes none. Its doc comment now says the file is
+    written as the load read it (what the load fills in for an older file goes with it).
 
 ### Proof
 
 Typecheck green. Every touched test and every test importing a changed file (91 files; 2
 host-quarantined, run by CI) plus the WP1 gate and traceability: green. CI's repo-wide guards
 over the same files: GUARDS GREEN. Mutants on a green baseline, each red: 23 of 23 (B1 6, B2 and B3 3, TK3 3, TK7 3, TK9 8), each on its own test file, the tree clean after.
+Review round: 5 more mutants, each red on its own test file, the tree clean after: the sweep with
+no shape check (returns true), the Codex parser making severity info, the old long Rescan
+question, the old tooltip sentence, and the Feature Guide without its Rescan cost.
 
 ### Open points
 
 - The same wrong claim (SSH sessions read Not recorded) is in docs/USER_GUIDE.md and README.md
-  (the Tokenomics paragraph); not this lane's files. For the release's user-facing sweep.
+  (the Tokenomics paragraph); not this lane's files, left alone on purpose. For the release's
+  user-facing sweep: take "SSH sessions" out of both lists of what reads Not recorded and add that
+  Tokenomics counts this computer only. The app-knowledge MP10 pin matches only the "with one
+  exception" phrase of the guide, so it stays green after that edit.
 - TK1, TK2, TK4, TK5, TK6, TK8 for beta.35 as planned; the verify pass adds: a per-machine own
   sign-in key before remote usage, a protocol amendment for remote usage rows (raw lines parsed
   in the app), the machine record's id as the machine key, and an "App runs" kind for every
