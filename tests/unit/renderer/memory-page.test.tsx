@@ -180,6 +180,13 @@ describe('the tree from the readings', () => {
     expect($(`${m}-global-copy`)).not.toBeNull()
   })
 
+  it('a reading a bound cut short says Partial on its card; a whole one does not', async () => {
+    api.remote.mockImplementation(async (did: string) => (did === DID ? { ok: true, read: { ...REMOTE_READ, truncated: true } } : { ok: false, why: 'not-read' }))
+    await render()
+    expect(text(`memory-machine-${DID}-partial`)).toBe('Partial')
+    expect($('memory-machine-here-partial')).toBeNull()
+  })
+
   it('a machine that does not answer is Not read; one whose helper is not connected is not asked, and shows when it was last read', async () => {
     await render()
     expect(text(`memory-machine-${DID2}-state`)).toBe('Not read')

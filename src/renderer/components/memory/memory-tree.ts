@@ -27,6 +27,8 @@ export const MEMORY_WORDS = Object.freeze({
   refresh: 'Refresh',
   thisComputer: 'This computer',
   read: 'Read',
+  /** A reading a bound cut short: more may be there than it shows. */
+  partial: 'Partial',
   notRead: 'Not read',
   helper: 'Session helper',
   notConnected: 'Helper not connected',

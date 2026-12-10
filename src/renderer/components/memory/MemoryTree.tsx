@@ -371,7 +371,11 @@ function Machine({ m, sessions, found, query, opened, setOpened, lit, setLit, de
       <MachineMark kind={m.kind} dim={notRead} />
       <div className="mt-mhead" data-toggle={read ? '' : undefined} onClick={read ? () => setOpen((o) => !o) : undefined}>
         <div className="mt-mh">
-          <div className="mt-m1"><h2 className="mt-mname">{m.name}</h2>{state}</div>
+          <div className="mt-m1">
+            <h2 className="mt-mname">{m.name}</h2>
+            {state}
+            {read?.truncated && <span className="mt-word" data-tone="amber" title={W.partial} data-testid={`${testId}-partial`}>{W.partial}</span>}
+          </div>
           <div className="mt-facts" data-testid={`${testId}-facts`}>
             {read
               ? <>

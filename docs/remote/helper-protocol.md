@@ -817,7 +817,7 @@ cannot be written:
 - Bounded: 20,000 names a folder, 600 folders listed to match the keys, 40
   levels, 32 worktrees a repository, 8 seconds for the whole mode, and 256
   KiB for the line (projects past it are left out). A reading cut short by
-  a bound says so: `truncated` true.
+  a bound says so: `truncated` true, and the page's card says Partial.
 - The app (`src/main/memory-remote.ts` readMemoryLine) reads the line
   strictly: another version, a field it does not name, in the line or in a
   project, or a count that is not one, and the machine is Not read. It asks
