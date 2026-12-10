@@ -443,3 +443,13 @@ export const _resetForTest = _resetClaudeAccounts
 /** Test seam: exposes the in-flight guard state so a test can assert overlapping
  *  poll ticks do not run concurrently. */
 export function __isRecheckInFlightForTest(): boolean { return recheckInFlight }
+
+/** beta.34 S2.1.2 (planning #307 phase 3): whether each of this module's
+ *  per-session stores holds `sessionId`, for the teardown ledger only
+ *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
+export function identityStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {
+  return {
+    bySession: bySession.has(sessionId), profileBySession: profileBySession.has(sessionId), remoteProfileBySession: remoteProfileBySession.has(sessionId),
+    watched: watched.has(sessionId), lastMtimeMs: lastMtimeMs.has(sessionId),
+  }
+}

@@ -205,3 +205,13 @@ export function _resetBackgroundContextForTest(): void {
   mainTranscriptBySession.clear()
   namesAgentsBySession.clear()
 }
+
+/** beta.34 S2.1.2 (planning #307 phase 3): whether each of this module's
+ *  per-session stores holds `sessionId`, for the teardown ledger only
+ *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
+export function backgroundStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {
+  return {
+    depthBySession: depthBySession.has(sessionId), toolDepthBySession: toolDepthBySession.has(sessionId),
+    mainTranscriptBySession: mainTranscriptBySession.has(sessionId), namesAgentsBySession: namesAgentsBySession.has(sessionId),
+  }
+}

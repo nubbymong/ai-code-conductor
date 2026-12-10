@@ -2077,3 +2077,10 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     }
   })
 }
+
+/** beta.34 S2.1.2 (planning #307 phase 3): whether each of this module's
+ *  per-tab stores holds `sessionId`, for the teardown ledger only
+ *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
+export function ptyHandlerTabStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {
+  return { sshShellSessions: sshShellSessions.has(sessionId), sshClaudeLaunches: sshClaudeLaunches.has(sessionId), restoredTabsNotStarted: restoredTabsNotStarted.has(sessionId) }
+}

@@ -989,6 +989,20 @@ export class SessionHelperManager implements MachinesSource {
     return this.agentsOn && !this.quitting && !this.updating
   }
 
+  /** beta.34 S2.1.2 (planning #307 phase 3): whether each per-session store
+   *  holds the tab `appPtyId` (bindings, savedTabs, savedTabAccounts) or its
+   *  held session `sid` (the rest; agentRoutes by that session's terminal),
+   *  for the teardown ledger only. Reads; never writes. */
+  storesForTest(appPtyId: string, sid: string): Readonly<Record<string, boolean>> {
+    const pty = this.live.get(sid) ?? this.released.get(sid)?.pty
+    return {
+      released: this.released.has(sid), keptForTabs: this.keptForTabs.has(sid), agentRoutes: pty !== undefined && this.agentRoutes.has(pty),
+      reclaimed: this.reclaimed.has(sid), adoptable: this.adoptable.has(sid), keepers: this.keepers.has(sid), live: this.live.has(sid),
+      endings: this.endings.has(sid), agentClears: this.agentClears.has(sid), agentsNotCleared: this.agentsNotCleared.has(sid),
+      bindings: this.bindings.has(appPtyId), savedTabs: this.savedTabs.has(appPtyId), savedTabAccounts: this.savedTabAccounts.has(appPtyId),
+    }
+  }
+
   /** True when a held terminal waits for the tab with this app id. */
   holdsFor(appPtyId: string): boolean {
     return this.adoptable.has(this.sidFor(appPtyId))

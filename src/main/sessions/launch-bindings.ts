@@ -903,3 +903,10 @@ export function holdKeptLaunchFiles(kept: KeptLaunch): void {
 }
 
 setKeptLaunchBindings({ describe: describeLaunch, remove: removeKeptLaunchFiles, hold: holdKeptLaunchFiles, serve: serveKeptLaunchUnseen, unserve: unserveKeptLaunchUnseen })
+
+/** beta.34 S2.1.2 (planning #307 phase 3): whether this module's two sets of
+ *  a session served while its tab is not shown hold `sessionId`, for the
+ *  teardown ledger only (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
+export function servedStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {
+  return { unseenServed: unseenServed.has(sessionId), servedTokens: servedTokens.has(sessionId) }
+}
