@@ -1197,7 +1197,13 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // eats keystrokes that hit the body element instead of the
       // terminal. Skipped while a modal is up so the tour / config
       // dialogs keep their focus trap.
-      if (isActive && !document.querySelector('[role="dialog"][aria-modal="true"]')) {
+      // Whether the tab is active NOW, not when this effect began: a tab
+      // restored behind another waits here for a size until it is first
+      // opened, and by then the prop this effect captured still says
+      // inactive, while useActiveTabEffect found no terminal to focus, so
+      // the keys stayed on the tab or sidebar button (2.1.3-beta.33's VM
+      // review, finding 5).
+      if (isActiveRef.current && !document.querySelector('[role="dialog"][aria-modal="true"]')) {
         requestAnimationFrame(() => {
           try { term?.focus() } catch { /* ignore */ }
         })
