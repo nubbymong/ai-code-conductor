@@ -4840,11 +4840,25 @@ describe('installer: the app-running check closes only this user\'s copies from 
   it('WM_CLOSE goes only to the top-level windows of the copies found, each re-checked last of all, then it waits 5 seconds at most, looking every 250 ms', () => {
     const lines = analyse(readNsh())
     const close = bodyCode(lines, 'CccCloseAppCopies')
-    const find = close.indexOf("System::Call 'user32::FindWindowExW(p 0, p r8, p 0, p 0) p .r8'")
+    const find = close.indexOf('!insertmacro CccListAppWindows')
     expect(find).toBeGreaterThan(close.indexOf('!insertmacro CccScanAppCopies 1 $9 "${OLD_UNINSTALLER}" ""'))
-    expect(close.slice(find, find + 15)).toEqual([
-      "System::Call 'user32::FindWindowExW(p 0, p r8, p 0, p 0) p .r8'",
-      '${If} $8 == 0',
+    // The windows are listed whole, by EnumWindows, at most 20000 looked at.
+    // 2.1.3-beta.34: a walk from window to window (FindWindowExW, GetWindow)
+    // ended at a window another program closed while the walk stood on it, so
+    // a copy whose window came after it was never asked and was ended 5 s
+    // later (CI run 48623025819; installer-nsis-behaviour.test.ts lists the
+    // windows while another program makes and ends windows all the time).
+    expect(reachableCode(lines, 'customCheckAppRunning').filter((l) => /FindWindow|GetWindow\b|GetNextWindow|GetTopWindow/.test(l.code)), 'no walk from window to window').toEqual([])
+    expect(bodyCode(lines, 'CccListAppWindows')).toEqual([
+      'StrCpy $7 ","',
+      'StrCpy $R4 0',
+      "System::Get '(p .r8, p) iss'",
+      'Pop $5',
+      "System::Call 'user32::EnumWindows(k r5, p 0) i .s'",
+      '${Do}',
+      'Pop $6',
+      'StrCpy $6 $6 8',
+      '${If} $6 != "callback"',
       '${ExitDo}',
       '${EndIf}',
       'StrCpy $3 0',
@@ -4857,7 +4871,13 @@ describe('installer: the app-running check closes only this user\'s copies from 
       '${EndIf}',
       'IntOp $R4 $R4 + 1',
       '${If} $R4 >= 20000',
-      '${ExitDo}',
+      'Push 0',
+      '${Else}',
+      'Push 1',
+      '${EndIf}',
+      "System::Call '$5'",
+      '${Loop}',
+      'System::Free $5',
     ])
     // Before each WM_CLOSE: the pid, held open, still has the start time the
     // first look recorded ("pid:start" in $9); then, the last step before the

@@ -2557,12 +2557,57 @@ FunctionEnd
   ${EndIf}
 !macroend
 
+; The top-level windows of the processes in $R1 (a list like ",12,345,"), as
+; ",window:pid,window:pid," in $7; at most 20000 windows are looked at.
+; EnumWindows takes Windows' list of windows whole, before the first one is
+; looked at. A walk from window to window with FindWindowExW, as this was
+; until 2.1.3-beta.34, asks for "the window after this one", and gets no
+; window once this one has closed: a window another program closed while the
+; walk stood on it ended the walk, every window after it went unlisted, and
+; a copy that would have closed was ended 5 seconds later without being
+; asked (CI run 48623025819). A window listed here that closes before its
+; WM_CLOSE is skipped by the checks before the post. Scratch: $0 $1 $2 $3 $5
+; $6 $8 $R4 $R7 $R8.
+!macro CccListAppWindows
+  StrCpy $7 ","
+  StrCpy $R4 0
+  ; The callback: each window into $8; its answer, 1 for the next window or
+  ; 0 to stop, from the stack.
+  System::Get '(p .r8, p) iss'
+  Pop $5
+  System::Call 'user32::EnumWindows(k r5, p 0) i .s'
+  ${Do}
+    ; "callback<n>" for each window, then EnumWindows' own answer.
+    Pop $6
+    StrCpy $6 $6 8
+    ${If} $6 != "callback"
+      ${ExitDo}
+    ${EndIf}
+    StrCpy $3 0
+    System::Call 'user32::GetWindowThreadProcessId(p r8, *i .r3)'
+    ${If} $3 != 0
+      !insertmacro CccInList "$3" $6
+      ${If} $6 == 1
+        StrCpy $7 "$7$8:$3,"
+      ${EndIf}
+    ${EndIf}
+    IntOp $R4 $R4 + 1
+    ${If} $R4 >= 20000
+      Push 0
+    ${Else}
+      Push 1
+    ${EndIf}
+    System::Call '$5'
+  ${Loop}
+  System::Free $5
+!macroend
+
 ; Asks this install's running copies of the app (CccScanAppCopies) to close,
 ; and ends the ones that do not:
 ;   1. WM_CLOSE to each top-level window those processes own, as closing the
-;      window by hand would. The windows are listed first, as "window:pid",
-;      and closed after: a window gone while the list is walked would end the
-;      walk early. Before each WM_CLOSE the pid, held open, must still have
+;      window by hand would. The windows are listed first, all at once
+;      (CccListAppWindows), as "window:pid", and closed after. Before each
+;      WM_CLOSE the pid, held open, must still have
 ;      the start time the first look recorded, and then, last of all, the
 ;      window must still be that pid's, so a pid or a window handle that
 ;      passed to another program in between gets nothing. Over a remote or
@@ -2640,27 +2685,7 @@ FunctionEnd
     ${If} $R1 != ""
       ${If} $R1 != ","
         ; 1. Their top-level windows, as "window:pid,"; then WM_CLOSE to each.
-        StrCpy $7 ","
-        StrCpy $8 0
-        StrCpy $R4 0
-        ${Do}
-          System::Call 'user32::FindWindowExW(p 0, p r8, p 0, p 0) p .r8'
-          ${If} $8 == 0
-            ${ExitDo}
-          ${EndIf}
-          StrCpy $3 0
-          System::Call 'user32::GetWindowThreadProcessId(p r8, *i .r3)'
-          ${If} $3 != 0
-            !insertmacro CccInList "$3" $6
-            ${If} $6 == 1
-              StrCpy $7 "$7$8:$3,"
-            ${EndIf}
-          ${EndIf}
-          IntOp $R4 $R4 + 1
-          ${If} $R4 >= 20000
-            ${ExitDo}
-          ${EndIf}
-        ${Loop}
+        !insertmacro CccListAppWindows
         StrCpy $R0 ","
         StrCpy $R2 0
         StrCpy $R4 1
