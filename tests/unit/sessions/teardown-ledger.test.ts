@@ -282,6 +282,10 @@ const CLAUDE_RESUMED = '1b2c3d4e-0000-4000-8000-00000000a003'
 
 /** When a fact is let go:
  *  - run: at a kill (endLiveRun and its cleanup) and again at the session's end;
+ *  - input: the run's own input (plan S2.4: the launch line's hold, the writes
+ *    held behind it, the last submitted write), let go when the run stops being
+ *    the session's process: at a kill and at the session's end here, and at a
+ *    write error too (part 2's P8);
  *  - killTail: at a kill's tail (T4) only; a natural exit leaves it;
  *  - kept: at a kill's tail, unless the setup mark is kept (a kill that is not
  *    a close, no tmux, no End sent: pty-manager.ts endLiveRun's keepSetupMark);
@@ -292,9 +296,9 @@ const CLAUDE_RESUMED = '1b2c3d4e-0000-4000-8000-00000000a003'
  *  - start: when the pending start lands or is cancelled;
  *  - restart: when the next spawn of the id starts, or the session's end takes it;
  *  - bounded: never at an ending (a bounded or weak record, kept for the tab). */
-type Klass = 'run' | 'killTail' | 'kept' | 'gone' | 'end' | 'start' | 'restart' | 'bounded'
+type Klass = 'run' | 'input' | 'killTail' | 'kept' | 'gone' | 'end' | 'start' | 'restart' | 'bounded'
 const CLASS: Record<Fact, Klass> = {
-  ptySessions: 'run', launchPendingSessions: 'run', pendingWrites: 'run', recentWrites: 'run', shellOnlyProfileHolds: 'run',
+  ptySessions: 'run', launchPendingSessions: 'input', pendingWrites: 'input', recentWrites: 'input', shellOnlyProfileHolds: 'run',
   sshNonceBySession: 'run', sshEntryNonceBySession: 'run', sshFlows: 'run', sshOscBuffers: 'run', lastResumeTarget: 'run',
   launchLeases: 'run', telemetrySources: 'run', hookFiles: 'run', hookedLaunches: 'run', hooksHeard: 'run', resumedById: 'run',
   refusedHookLogged: 'run', lastHookRollout: 'run', askSessions: 'run', folderSpellings: 'run',
@@ -317,6 +321,7 @@ function releases(k: Klass, at: At, before: Snap): boolean {
   const keepSetupMark = !at.close && before.sshSetupTargetBySession === true && before.sshTmuxWrappedBySession !== true && before.endDispatchedBySession !== true
   switch (k) {
     case 'run': return kill || at.fired.has('end')
+    case 'input': return kill || at.fired.has('end')
     case 'killTail': return kill
     case 'kept': return kill && !keepSetupMark
     case 'gone': return at.fired.has('gone') || at.fired.has('grace')
