@@ -57,7 +57,7 @@ vi.mock('../../../src/renderer/components/SettingsPage', () => ({
 }))
 
 import TokenomicsPage from '../../../src/renderer/components/TokenomicsPage'
-import { TokenomicsSettings, TK_SETTINGS_LEAVE_OUT, TK_SETTINGS_NO_ACCOUNTS, TK_SETTINGS_OFF } from '../../../src/renderer/components/settings/TokenomicsSettings'
+import { TokenomicsSettings } from '../../../src/renderer/components/settings/TokenomicsSettings'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TK_RESCAN_CONFIRM, TK_RESCAN_NOTICE } from '../../../src/renderer/components/tokenomics/tk-labels'
 import { useTokenomicsStore } from '../../../src/renderer/stores/tokenomicsStore'
@@ -253,6 +253,8 @@ describe('Tokenomics as an optional service, on the page and in Settings (2.1.3-
       await settle()
       expect(api.rescan).toHaveBeenCalledTimes(1)
       expect(text()).toContain(TK_RESCAN_NOTICE)
+      // 2.1.3-beta.34 (TK9, #565): a state, not an explanation.
+      expect(TK_RESCAN_NOTICE).toBe('Reading every transcript again')
       expect(hasPart('kpi')).toBe(true)
       expect((q('tk-rescan') as HTMLButtonElement).disabled).toBe(true)
       expect(q('tk-rescan')!.textContent).toBe('Rescanning')
@@ -591,7 +593,7 @@ describe('Tokenomics as an optional service, on the page and in Settings (2.1.3-
       expect(api.accounts).toHaveBeenCalledWith({ includeExcluded: true })
       expect(boxes().map((b) => [labelOf(b), b.checked])).toEqual([['Claude Code: Home', true], ['Claude Code: Work', false]])
       // The section: its label and the accounts, no explanation.
-      expect(section()).toBe(`Tokenomics${TK_SETTINGS_LEAVE_OUT}Claude Code: HomeClaude Code: Work`)
+      expect(section()).toBe('TokenomicsLeave out of figuresClaude Code: HomeClaude Code: Work')
       // The statement the plan asks for (it filters the figures only), and what
       // can never be left out (usage recorded to no account), in the Feature Guide.
       expect(pages()).toMatch(/it saves no disk work, because their transcripts are still read and recorded; putting an account back shows all of it\. Usage recorded to no account stays in the figures\./)
@@ -627,8 +629,8 @@ describe('Tokenomics as an optional service, on the page and in Settings (2.1.3-
       await act(async () => { root.render(createElement(TokenomicsSettings)) })
       await settle()
       expect(boxes()).toHaveLength(0)
-      expect(q('settings-tokenomics-excluded-state')!.textContent).toBe(TK_SETTINGS_OFF)
-      expect(section()).toBe(`Tokenomics${TK_SETTINGS_LEAVE_OUT}${TK_SETTINGS_OFF}`)
+      expect(q('settings-tokenomics-excluded-state')!.textContent).toBe('Off')
+      expect(section()).toBe('TokenomicsLeave out of figuresOff')
     })
 
     it('just switched on, the list is asked for again when the worker says it is up', async () => {
@@ -650,7 +652,8 @@ describe('Tokenomics as an optional service, on the page and in Settings (2.1.3-
       await act(async () => { root.render(createElement(TokenomicsSettings)) })
       await settle()
       expect(boxes()).toHaveLength(0)
-      expect(q('settings-tokenomics-excluded-state')!.textContent).toBe(TK_SETTINGS_NO_ACCOUNTS)
+      expect(q('settings-tokenomics-excluded-state')!.textContent).toBe('No accounts yet')
+      expect(section()).toBe('TokenomicsLeave out of figuresNo accounts yet')
       await act(async () => { pushComplete({ firstIndex: true, drained: true, filesFailed: 0, eventsTotal: 3 }) })
       await settle()
       expect(api.accounts).toHaveBeenCalledTimes(2)
