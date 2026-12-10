@@ -116,12 +116,14 @@ describe('vitest.config.ts: a split run uses this split, and the order stays vit
     expect(config.test?.sequence?.sequencer).toBe(WeightedShardSequencer)
     expect(Object.getPrototypeOf(WeightedShardSequencer)).toBe(BaseSequencer)
     // vitest's own order with no earlier run cached: the largest file first.
+    // Vitest 5 asks the cache for each file's last result (none here) and
+    // reads each file's size from the disk itself.
     const files = suiteFiles()
     const project = { name: '', config: { sequence: { groupOrder: 0 }, isolate: true } }
-    const specs = files.map((p, i) => ({ moduleId: `${SLASH_ROOT}/${p}`, project, size: (i * 7919) % 1543 }))
+    const specs = files.map((p) => ({ moduleId: `${SLASH_ROOT}/${p}`, project }))
     const ctx = (shard?: { index: number; count: number }) => ({
       config: { root: ROOT, ...(shard ? { shard } : {}) },
-      cache: { getFileTestResults: () => undefined, getFileStats: (key: string) => ({ size: specs.find((s) => key.endsWith(s.moduleId.slice(SLASH_ROOT.length + 1)))!.size }) },
+      cache: { getTestSpecificationResult: () => undefined },
     })
     const theirs = await new BaseSequencer(ctx() as never).sort(specs as never)
     expect(await new WeightedShardSequencer(ctx() as never).sort(specs as never)).toEqual(theirs)
