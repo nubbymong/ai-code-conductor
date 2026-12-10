@@ -115,7 +115,9 @@ describe('the trace reader of the frame counts (Electron 45: Perfetto traces)', 
       { name: 'Commit', pid: 40, ph: 'X' }, { name: 'DrawFrame', pid: 41, ph: 'I' },
     ]
     const asObject = traceEvents(Buffer.from(JSON.stringify({ traceEvents: events, metadata: {} })))
-    const asArray = traceEvents(Buffer.from(`﻿\n${JSON.stringify(events)}`))
+    const withBom = Buffer.from(`\uFEFF\n${JSON.stringify(events)}`)
+    expect([...withBom.subarray(0, 3)], 'the array form starts with a UTF-8 byte order mark').toEqual([0xef, 0xbb, 0xbf])
+    const asArray = traceEvents(withBom)
     expect(asObject).toEqual(events)
     expect(asArray).toEqual(events)
     expect(countFrames(asObject, 40)).toEqual({ drawn: 2, begun: 1, committed: 1 })
