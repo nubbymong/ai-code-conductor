@@ -367,7 +367,8 @@ describe('pass 2: the Services overlay v3', () => {
     expect(card('settings')).toContain('and a card for the session helper on every machine, with **Open machine** in its menu.')
     expect(card('settings')).toContain('Its dot turns amber, with no word, while the helper on a machine you added needs you')
     expect(card('settings')).not.toContain('session helper) with its real state')
-    expect(card('machines')).toContain('Title bar -> Services pill -> Session helpers')
+    // 2.1.3-beta.33 (the surface sweep's review): Services is named the one way everywhere, a part of the title bar's first group.
+    expect(card('machines')).toContain('Title bar -> Services (first group) -> Session helpers')
   })
 
   it('the user guide and the README say the overlay', () => {

@@ -747,7 +747,7 @@ export const trainingSteps: TrainingStep[] = [
       { label: 'Remote', value: 'Settings -> General -> Remote sessions through the session helper (preview)' },
       { label: 'Add', value: 'Machines -> Add a machine' },
       { label: 'Accounts', value: 'The Accounts page -> an account -> Machines' },
-      { label: 'Services', value: 'Title bar -> Services pill -> Session helpers' },
+      { label: 'Services', value: 'Title bar -> Services (first group) -> Session helpers' },
     ],
     proTip:
       'Surviving a crash is for Windows in this beta, and not where This computer\'s bar says the helper does not outlive the app (**Outlives the app: No**): there a held terminal ends with the app. On macOS and Linux a plain terminal works through the helper, but surviving a crash is not promised there yet. A Claude Code or Codex session does not survive a crash yet on any system, and on Windows ending one also ends every program it started. A tab whose held terminal or session was lost all the same starts it again by itself, at most once a minute, with nothing said: a Claude Code tab resumes its conversation.',
@@ -871,7 +871,7 @@ export const trainingSteps: TrainingStep[] = [
     ],
     howToTrigger: [
       { label: 'Open', value: 'Click  ⚙  in the sidebar nav' },
-      { label: 'Services', value: 'Title bar → Services pill' },
+      { label: 'Services', value: 'Title bar → Services (first group)' },
       { label: 'Replay tour', value: 'About → Replay Training' },
       { label: 'What\'s new', value: 'About → View full changelog' },
     ],

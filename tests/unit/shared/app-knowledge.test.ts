@@ -2108,7 +2108,8 @@ describe('the 2.1.3-beta.6 sweep', () => {
     const k = body('known-issues')
     expect(k).toContain('two variables whose names differ only in capitals')
     expect(k).toContain('(more than 1024 variables, a name over 255 characters, or a value over 32767 characters)')
-    expect(k).toContain('the Machines page can read Failed, with the reason, and the Services pill in the title bar then reads Down, in red')
+    // 2.1.3-beta.33 (lane V3): Services is a part of the title bar's first group, not a pill of its own.
+    expect(k).toContain('the Machines page can read Failed, with the reason, and Services in the title bar then reads Down, in red')
     expect(k).toContain('or that it failed its own self-test')
     // 2.1.3-beta.32 (lane L10 pass 2): the Services overlay v3 draws This computer's helper as a card that reads failed or not installed, and off (planning #552).
     expect(k).toContain("and This computer's card in the Services overlay reads failed, with the same reason")
@@ -2121,7 +2122,7 @@ describe('the 2.1.3-beta.6 sweep', () => {
     const s = body('services')
     expect(s).toContain('Session helper')
     // 2.1.3-beta.32 (lane L10 pass 2): the Services overlay v3 draws This computer's helper as a card that reads failed or not installed, and off (planning #552).
-    expect(s).toContain('it reads failed or not installed, with the reason, while the helper has failed or is not installed, and the pill then reads Down')
+    expect(s).toContain('it reads failed or not installed, with the reason, while the helper has failed or is not installed, and Services in the title bar then reads Down')
     expect(s).not.toContain('holder')
   })
 
