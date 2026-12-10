@@ -256,7 +256,7 @@
   "src/main/program-update.ts :: execFile(taskkill": {
    "count": 1,
    "how": "system-folder",
-   "reason": "taskkill.exe by its full path in the system folder (systemTool), fixed arguments (/pid <the install step's own pid> /T /F), no shell: ends the whole tree of a restart's install step on this computer once it runs past its time (a .cmd runs under cmd.exe and npm under that). With no plain system folder to name it from, none is started and the step's program itself is ended; a taskkill that fails, or that ends nothing within ten seconds, is backed the same way, so the step always ends."
+   "reason": "taskkill.exe by its full path in the system folder (systemTool), fixed arguments (/pid <the install step's own pid> /T /F), no shell: ends the whole tree of a restart's install step on this computer once it runs past its time (a .cmd runs under cmd.exe and npm under that). With no plain system folder to name it from, none is started and the step's program itself is ended; a taskkill that fails, or that ends nothing within ten seconds, is backed the same way, and the run then answers as timed out, saying its programs may still be running (a run's own end waits for every output pipe, which npm's node.exe can hold after cmd.exe is ended), so the run always answers."
   },
   "src/main/providers/claude/linux-clipboard-tools.ts :: deps.spawn(file": {
    "count": 1,

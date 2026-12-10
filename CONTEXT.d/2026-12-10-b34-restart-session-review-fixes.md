@@ -86,12 +86,10 @@ the lane's scratch.
 
 ### Recorded, not built
 
-- Reconnect beside a tab through the session helper on this computer: the
-  mockup draws it, the build does not. That tab's restart ends the program
-  the helper holds (only an app update lets go of it without ending it), so
-  nothing re-attaches there, and a Reconnect would be a restart under
-  another name. A lost held terminal keeps its own Reconnect in the
-  Disconnected notice. The reason is in restartControl.ts hasReconnect.
+- Reconnect beside a tab through the session helper on this computer: not
+  built in this round; built two rounds later, as the mockup draws it, on
+  the existing attach again (fragment
+  2026-12-10-b34-restart-session-held-reconnect.md).
 - For the WP1 owner (this lane does not edit the ledger): the ledger's
   evidence still describes the old restart for RemoteRestartControl.tsx
   (the strip's Restart menu), remoteProgramRestart.ts and

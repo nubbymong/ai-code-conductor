@@ -21,15 +21,19 @@
  * `%`, `^`, a quote or a space; a refused argv that still runs; a non-zero
  * exit read as ok; a time-out read as a plain failure; a taskkill that
  * failed, or that ended nothing, leaving the program (and so the step, and
- * the tab's Updating) running for good.
+ * the tab's Updating) running for good; a run that waits for its own end
+ * after the grace kill, which never comes while a program the step started
+ * holds its output (npm's node.exe under cmd.exe), so program-update:run
+ * never answers.
  */
 import { describe, it, expect, vi } from 'vitest'
-const cp = vi.hoisted(() => ({ calls: [] as Array<{ file: string; args: string[]; opts: Record<string, unknown> }>, stdinEnded: 0, hang: false, fail: false, killed: 0, finish: null as null | ((code: number | null) => void) }))
+const cp = vi.hoisted(() => ({ calls: [] as Array<{ file: string; args: string[]; opts: Record<string, unknown> }>, stdinEnded: 0, hang: false, fail: false, deaf: false, killed: 0, finish: null as null | ((code: number | null) => void) }))
 vi.mock('child_process', async (importOriginal) => ({
   ...(await importOriginal<typeof import('child_process')>()),
   // The real run's one start, faked: what it is handed, then a clean exit;
   // or (cp.hang) a program that runs until it is ended, by its own kill
-  // or by the tree's end (cp.finish).
+  // or by the tree's end (cp.finish); with cp.deaf its own kill ends it but
+  // its run never ends (a program it started holds its output pipes).
   execFile: (file: string, args: string[], opts: Record<string, unknown>, done: (e: unknown, out: string, err: string) => void) => {
     cp.calls.push({ file, args, opts })
     if (!cp.hang) {
@@ -38,10 +42,10 @@ vi.mock('child_process', async (importOriginal) => ({
       return { stdin: { end: () => { cp.stdinEnded++ } } }
     }
     cp.finish = (code) => done(Object.assign(new Error('ended'), { code, killed: code === null }), '', '')
-    return { pid: 4242, stdin: { end: () => { cp.stdinEnded++ } }, kill: () => { cp.killed++; cp.finish?.(null) } }
+    return { pid: 4242, stdin: { end: () => { cp.stdinEnded++ } }, kill: () => { cp.killed++; if (!cp.deaf) cp.finish?.(null) } }
   },
 }))
-import { endWindowsTree, localUpdateCommand, makeRunLocal, runLocal, runLocalUpdate, LOCAL_UPDATE_TIMEOUT_MS, type LocalRun } from '../../../src/main/program-update'
+import { endWindowsTree, localUpdateCommand, makeRunLocal, runLocal, runLocalUpdate, LOCAL_UPDATE_TIMEOUT_MS, STEP_MAY_STILL_RUN, type LocalRun } from '../../../src/main/program-update'
 
 const WIN_ENV = { SystemRoot: 'C:\\Windows', PATH: 'C:\\Program Files\\nodejs;.\\bin' }
 /** The PATH walk: npm.cmd in the Node.js folder, as its installer puts it. */
@@ -211,6 +215,36 @@ describe('runLocal: the one real start', () => {
       expect(r.timedOut).toBe(true)
     } finally {
       cp.hang = false
+      cp.finish = null
+    }
+  })
+
+  it('a step whose programs outlive the grace kill (its run never ends) still answers, as timed out, saying they may still run', async () => {
+    cp.calls = []
+    cp.hang = true
+    cp.deaf = true
+    cp.killed = 0
+    const noAnswer = () => new Promise<'no answer'>((resolve) => setTimeout(() => resolve('no answer'), 500))
+    try {
+      // On Windows: the taskkill ended nothing, and ending cmd.exe does not
+      // end the run (npm's node.exe holds its output).
+      const endNothing = vi.fn(() => true)
+      const win = await Promise.race([makeRunLocal('win32', endNothing, 5)({ file: 'C:\\Windows\\System32\\cmd.exe', args: ['/d'], env: {}, verbatim: true }, 5), noAnswer()])
+      expect(win).toEqual({ code: null, stdout: '', stderr: '', timedOut: true, stillRunning: true })
+      expect(cp.killed).toBe(1)
+      // No taskkill to start, and on macOS and Linux: the program is ended,
+      // and the run answers a grace later all the same.
+      const none = await Promise.race([makeRunLocal('win32', vi.fn(() => false), 5)({ file: 'C:\\x\\npm.exe', args: [], env: {} }, 5), noAnswer()])
+      expect(none).toMatchObject({ timedOut: true, stillRunning: true })
+      const posix = await Promise.race([makeRunLocal('linux', vi.fn(() => true), 5)({ file: '/opt/bin/npm', args: [], env: {} }, 5), noAnswer()])
+      expect(posix).toMatchObject({ timedOut: true, stillRunning: true })
+      expect(cp.killed).toBe(3)
+      // The tab leaves Updating: Update failed, Timed out, and the line says so.
+      expect(await runLocalUpdate(['/opt/bin/npm', 'i'], 'linux', async () => ({ code: null, stdout: '', stderr: 'npm warn still going', timedOut: true, stillRunning: true }))).toEqual({ ok: false, reason: 'Timed out', line: STEP_MAY_STILL_RUN })
+      expect(STEP_MAY_STILL_RUN).toBe('Timed out; its programs may still be running')
+    } finally {
+      cp.hang = false
+      cp.deaf = false
       cp.finish = null
     }
   })

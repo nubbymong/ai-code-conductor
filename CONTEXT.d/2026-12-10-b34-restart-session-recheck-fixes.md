@@ -21,8 +21,12 @@ and routed.
   running, program-update:run never answered, and the tab read Updating for
   good. Now the program itself is ended when the taskkill fails (its
   callback, an error or its own 5 s bound) and, in any case, after a grace
-  of ten seconds (TREE_END_GRACE_MS) if the step is still there. The run's own
-  end clears the grace. No new start site: the same taskkill, the same
+  of ten seconds (TREE_END_GRACE_MS) if the step is still there; the run
+  then answers as timed out, saying its programs may still be running,
+  since its own end waits for every output pipe and npm's node.exe can hold
+  them after cmd.exe is ended (the next round, fragment
+  2026-12-10-b34-restart-session-held-reconnect.md). The run's own end
+  clears the grace. No new start site: the same taskkill, the same
   arguments. (main/program-update.ts makeRunLocal, endWindowsTree.)
 - A far tab's install memory was keyed by the host while the machine record
   was unread and by the machine's id once read, so a "never installs" answer
@@ -34,34 +38,10 @@ and routed.
 ### Recorded, not built
 
 1. Reconnect beside a tab on this computer that the local session helper
-   holds (the approved v2 draws it; the build does not). The granted route
-   was: build it if the app already has a path that lets a tab go of the
-   program the local helper holds without ending it, and attaches again. It
-   has none that works in a running app:
-   - HelperPty.kill (session-helper/helper-pty.ts:624) ends the holder; a
-     Restart's kill, which Reconnect would reuse, ends the program.
-   - HelperPty.release (helper-pty.ts:656) is the only let-go without an
-     end, and has one caller: SessionHelperManager.releaseForUpdate
-     (session-helper/manager.ts:2368, the call at 2385). That is the whole
-     app's update path: Windows only (manager.ts:2369), sets `updating`,
-     writes the running mark, and records each agent session in a file for
-     the NEXT START to keep (keptAtStart, manager.ts:2608). Its consumer,
-     takeOverKept (manager.ts:1519), refuses while `updating` is set (:1523)
-     and reads only what the last start kept.
-   - reclaim (manager.ts:2833) undoes that for the whole manager: an agent
-     session let go of is ENDED, a plain terminal is kept for a new tab
-     (Re-attach), never for the tab it was in.
-   - HelperPty.reconnect (helper-pty.ts:1402) attaches again without an end,
-     but is private, runs only when a connection drops, and is capped at
-     REATTACH_TRIES = 3 a minute (:269).
-   - The Machines page's Re-attach refuses an agent session
-     (manager.ts:541 and :596, "its own tab resumes the conversation").
-   A Reconnect there needs new main-side work (a per-tab let-go and a take-over
-   in the same run, for the agent's launch bindings too, and a way for macOS
-   and Linux, where nothing is let go of), a new IPC channel, and the
-   adversarial pass of ADR-009 for it. The deviation stays, with its reason
-   beside hasReconnect (lib/restartControl.ts). A lost held terminal still
-   offers its own Reconnect in the Disconnected notice.
+   holds: no longer a deviation. The next round built it as the mockup
+   draws it, on the existing attach again (HelperPty.reconnect), with no
+   let-go and no take-over (fragment
+   2026-12-10-b34-restart-session-held-reconnect.md).
 2. A "session ended" line for an SSH tab under tmux that restarts (cosmetic,
    the conversation continues). The tmux End ends the ssh client's session,
    so the client usually exits before the restart's kill, and main records
@@ -120,8 +100,8 @@ job.
 1. main/program-update.ts: the existing taskkill start (system folder, full
    path, fixed arguments, no shell, 5 s bound) now reports its failure to
    its caller, and the run ends the step's program by `started.kill()` on
-   that failure or after the grace. No new start site; the inventory's
-   reason text for it says so (spawn-site-inventory.json).
+   that failure or after the grace, and then answers. No new start site;
+   the inventory's reason text for it says so (spawn-site-inventory.json).
 2. Renderer only for the other two: no IPC, preload, argv, credential or
    webPreferences change.
 
@@ -141,5 +121,3 @@ the machine-id key. Journal kept with the lane's scratch.
 - The held direct-start row (above) needs its own lane; until it is fixed
   the row can fail on the launch, at a rate that depends on how fast the
   fake CLI starts.
-- Reconnect beside a local helper tab needs the owner's say on the new
-  main-side work (above) before it is built.

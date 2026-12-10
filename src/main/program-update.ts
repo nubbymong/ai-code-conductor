@@ -26,8 +26,12 @@
  *   and a Retry would start a second one into the same folder: the system
  *   taskkill by its full path ends the tree by its pid (endWindowsTree). A
  *   taskkill that fails, or that ends nothing within TREE_END_GRACE_MS, is
- *   backed by ending the program itself, so the step always ends and the
- *   tab never reads Updating for good.
+ *   backed by ending the program itself. If the run's own end has still not
+ *   come by the end of that grace, the run answers then, as timed out,
+ *   saying its programs may still run (STEP_MAY_STILL_RUN): a run's own end
+ *   waits for every output pipe to close, and npm's node.exe, which outlives
+ *   cmd.exe, holds them. So the run always answers, and the tab never reads
+ *   Updating for good, even when the step's programs run on.
  *
  * This file imports nothing of Electron.
  */
@@ -40,8 +44,12 @@ import { windowsPathFolderIsFullyQualified } from './providers/windows-path-name
 /** How long an install step may run on this computer: a download is minutes. */
 export const LOCAL_UPDATE_TIMEOUT_MS = 300_000
 /** How long a started taskkill is given to end the step's tree before the
- *  program itself is ended. */
+ *  program itself is ended and the run answers; on macOS and Linux, how long
+ *  the program's end is given before the run answers. */
 export const TREE_END_GRACE_MS = 10_000
+/** The line a run that answered before its programs ended says (Copy line):
+ *  its time ran out, and they may still be running. */
+export const STEP_MAY_STILL_RUN = 'Timed out; its programs may still be running'
 /** The most of an updater's output kept. */
 const OUTPUT_MAX = 1024 * 1024
 
@@ -92,6 +100,9 @@ export interface LocalRunResult {
   timedOut: boolean
   /** It did not start (no such program), in Node's words. */
   error?: string
+  /** It ran past its time and the run answered before its own end came:
+   *  the step's programs may still be running. */
+  stillRunning?: true
 }
 
 export type LocalRun = (cmd: LocalUpdateCommand, timeoutMs: number) => Promise<LocalRunResult>
@@ -117,40 +128,51 @@ export function endWindowsTree(pid: number, env: NodeJS.ProcessEnv = process.env
 }
 
 /** The real run: execFile, no shell, no window, input closed; past
- *  `timeoutMs` its whole tree ends (on Windows by `endTree`). */
+ *  `timeoutMs` its whole tree ends (on Windows by `endTree`), and a grace
+ *  after that the run answers whether or not its own end came. */
 export function makeRunLocal(platform: NodeJS.Platform = process.platform, endTree: EndTree = (pid, onFailed) => endWindowsTree(pid, process.env, onFailed), graceMs: number = TREE_END_GRACE_MS): LocalRun {
   return (cmd, timeoutMs) => new Promise((resolve) => {
     let child: ReturnType<typeof execFile> | undefined
     let timedOut = false
-    let ended = false
+    let settled = false
     let bound: ReturnType<typeof setTimeout> | undefined
+    // The run answers once: by its own end, or by the grace.
+    const settle = (r: LocalRunResult) => {
+      if (settled) return
+      settled = true
+      if (bound !== undefined) clearTimeout(bound)
+      resolve(r)
+    }
     try {
       child = execFile(cmd.file, cmd.args, { maxBuffer: OUTPUT_MAX, windowsHide: true, env: cmd.env, ...(cmd.verbatim ? { windowsVerbatimArguments: true } : {}) }, (err, stdout, stderr) => {
-        ended = true
-        if (bound !== undefined) clearTimeout(bound)
         const e = err as (NodeJS.ErrnoException & { killed?: boolean; code?: number | string }) | null
         const over = timedOut || (!!e && e.killed === true)
         const code = e ? (typeof e.code === 'number' ? e.code : null) : 0
         const notStarted = !over && !!e && typeof e.code === 'string'
-        resolve({ code, stdout: String(stdout ?? ''), stderr: String(stderr ?? ''), timedOut: over, ...(notStarted ? { error: `${e.code}: ${e.message}` } : {}) })
+        settle({ code, stdout: String(stdout ?? ''), stderr: String(stderr ?? ''), timedOut: over, ...(notStarted ? { error: `${e.code}: ${e.message}` } : {}) })
       })
     } catch (err) {
-      resolve({ code: null, stdout: '', stderr: '', timedOut: false, error: (err as Error).message })
+      settle({ code: null, stdout: '', stderr: '', timedOut: false, error: (err as Error).message })
       return
     }
     const started = child
     const endProgram = () => { try { started.kill() } catch { /* it ended already */ } }
+    // Past the grace the run's own end has not come: its end waits for every
+    // output pipe to close, and a program the step started (npm's node.exe
+    // under cmd.exe) may hold them still. The run answers now, as timed out.
+    const answerAnyway = () => settle({ code: null, stdout: '', stderr: '', timedOut: true, stillRunning: true })
     bound = setTimeout(() => {
       timedOut = true
       const pid = started.pid
       if (platform === 'win32' && typeof pid === 'number' && endTree(pid, endProgram)) {
         // The taskkill started. If the step is still there after its grace
-        // (the taskkill ended nothing), the program itself is ended. The
-        // run's own end clears this timer.
-        if (!ended) bound = setTimeout(endProgram, graceMs)
+        // (the taskkill ended nothing), the program itself is ended, and the
+        // run answers. The run's own end clears this timer.
+        if (!settled) bound = setTimeout(() => { endProgram(); answerAnyway() }, graceMs)
         return
       }
       endProgram()
+      if (!settled) bound = setTimeout(answerAnyway, graceMs)
     }, timeoutMs)
     try { started.stdin?.end() } catch { /* no input to close */ }
   })
@@ -164,7 +186,7 @@ export async function runLocalUpdate(argv: readonly string[], platform: NodeJS.P
   if ('refused' in cmd) return { ok: false, reason: cmd.refused, line: cmd.refused }
   let r: LocalRunResult
   try { r = await run(cmd, timeoutMs) } catch (err) { return { ok: false, reason: UPDATE_FAILURE_WORDS.noAnswer, line: lastSaidLine((err as Error).message) || UPDATE_FAILURE_WORDS.noAnswer } }
-  if (r.timedOut) return { ok: false, reason: UPDATE_FAILURE_WORDS.timeout, line: lastSaidLine(r.stderr) || UPDATE_FAILURE_WORDS.timeout }
+  if (r.timedOut) return { ok: false, reason: UPDATE_FAILURE_WORDS.timeout, line: r.stillRunning ? STEP_MAY_STILL_RUN : lastSaidLine(r.stderr) || UPDATE_FAILURE_WORDS.timeout }
   if (r.error) return { ok: false, reason: updateFailureReason(r.error), line: lastSaidLine(r.error) }
   if (r.code === 0) return { ok: true }
   const said = `${r.stderr}\n${r.stdout}`
