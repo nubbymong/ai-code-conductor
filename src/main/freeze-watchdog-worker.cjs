@@ -8,16 +8,27 @@
 // thread looks every 250 ms; once the beat has not moved for STALL_MS, the
 // main loop is held, and it captures the main thread's JS stack once for that
 // stall: an inspector session to the main thread (connectToMainThread),
-// Debugger.enable, Debugger.pause, and on Debugger.paused the frames are read
-// and Debugger.resume, Debugger.disable and a disconnect follow at once. A
-// main thread held in JS pauses at its next statement; one held in a native
-// call (a file flush, a program start) pauses at the first statement after
-// the call returns, in the function that made it: either way the stack says
-// what held it. Bounded: one capture per stall, at most MAX_PER_HOUR in any
-// hour, a pause not seen in PAUSE_WAIT_MS is given up, and whatever happens
-// (a refused step, a thrown post, the wait given up) it resumes, disables and
+// Debugger.enable and Debugger.pause posted together, and on Debugger.paused
+// the frames are read and Debugger.resume, Debugger.disable and a disconnect
+// follow at once. A main thread held in JS takes the messages at once and
+// pauses at its next statement. One held in a native call (a file flush, a
+// program start: the 01:27 class) takes no message until the call returns;
+// then it handles enable and pause in the same turn and pauses at the first
+// statement after the call, in the JS that made it (the app's own wrappers,
+// timedStart and the file-call timing, run one at once). The pause is never
+// posted from enable's answer: that answer only leaves main once the call has
+// returned, and a pause sent after it would land in whatever main ran next
+// (the fix round of 2026-12-10 found exactly that with a real program start).
+// Bounded: one capture per stall, at most MAX_PER_HOUR in any hour, a pause
+// not seen in PAUSE_WAIT_MS is given up, and whatever happens (a refused
+// step, a thrown post, the wait given up) it resumes, disables and
 // disconnects, so the main thread is never left paused. A pause that lands
-// after that is resumed at once.
+// after that is resumed at once, and an answer that arrives after it posts
+// nothing.
+//
+// A look that comes JUMP_MS or more after the one before means this thread
+// did not run either (the PC slept, or was itself held): that is no stall of
+// the app, so the look starts again from now and nothing is captured.
 //
 // What it sends the main thread: { kind: 'stack', capturedAt, blockedMs,
 // frames } or { kind: 'stack', capturedAt, blockedMs, error }; and once,
@@ -34,6 +45,9 @@ const STALL_MS = 2000
 const LOOK_MS = 250
 /** A pause not seen in this long is given up. */
 const PAUSE_WAIT_MS = 30000
+/** A look this long after the one before: this thread was not run (the PC
+ *  slept); the look starts again. */
+const JUMP_MS = 10000
 /** At most this many captures in any hour. */
 const MAX_PER_HOUR = 10
 const HOUR_MS = 3600000
@@ -43,7 +57,7 @@ const MAX_FRAME_CHARS = 160
 
 /** A fresh look: no beat seen yet. */
 function freshLook(now) {
-  return { lastBeat: null, changedAt: now, capturedBeat: null, captures: [] }
+  return { lastBeat: null, changedAt: now, lookedAt: now, capturedBeat: null, captures: [] }
 }
 
 /**
@@ -52,17 +66,20 @@ function freshLook(now) {
  * been still).
  */
 function watchStep(state, beat, now) {
-  if (beat !== state.lastBeat) {
-    return { state: { lastBeat: beat, changedAt: now, capturedBeat: state.capturedBeat, captures: state.captures }, capture: false }
+  const lookedAt = typeof state.lookedAt === 'number' ? state.lookedAt : now
+  if (beat !== state.lastBeat || now - lookedAt >= JUMP_MS) {
+    // The beat moved, or this thread's own clock jumped (it was not run: the
+    // PC slept): the look starts again from now.
+    return { state: { lastBeat: beat, changedAt: now, lookedAt: now, capturedBeat: state.capturedBeat, captures: state.captures }, capture: false }
   }
   const blockedMs = now - state.changedAt
-  if (blockedMs < STALL_MS || state.capturedBeat === beat) return { state, capture: false }
+  if (blockedMs < STALL_MS || state.capturedBeat === beat) return { state: { ...state, lookedAt: now }, capture: false }
   const recent = state.captures.filter((t) => now - t < HOUR_MS)
   if (recent.length >= MAX_PER_HOUR) {
     // This stall is spent: no capture for it, even once the hour moves on.
-    return { state: { ...state, capturedBeat: beat, captures: recent }, capture: false }
+    return { state: { ...state, lookedAt: now, capturedBeat: beat, captures: recent }, capture: false }
   }
-  return { state: { ...state, capturedBeat: beat, captures: recent.concat(now) }, capture: true, blockedMs }
+  return { state: { ...state, lookedAt: now, capturedBeat: beat, captures: recent.concat(now) }, capture: true, blockedMs }
 }
 
 /** A script's base name: the last path part, no query, no `node:` scheme. */
@@ -129,9 +146,14 @@ function captureStack(session, opts, done) {
     finish({ frames })
   })
   timer = opts.setTimer(() => finish({ error: 'no pause in time' }), opts.pauseWaitMs)
+  // Both at once: main handles them in order in one turn (see the header).
   post('Debugger.enable', {}, (err) => {
-    if (err) { finish({ error: 'the debugger did not start' }); return }
-    post('Debugger.pause', {}, (err2) => { if (err2) finish({ error: 'the pause was refused' }) })
+    if (finished) return
+    if (err) finish({ error: 'the debugger did not start' })
+  })
+  post('Debugger.pause', {}, (err) => {
+    if (finished) return
+    if (err) finish({ error: 'the pause was refused' })
   })
 }
 
@@ -175,4 +197,4 @@ if (!wt.isMainThread && wt.workerData && wt.workerData.cccFreezeWatchdog === tru
   run(wt.workerData, wt.parentPort)
 }
 
-module.exports = { watchStep, freshLook, captureStack, frameText, STALL_MS, MAX_PER_HOUR, PAUSE_WAIT_MS }
+module.exports = { watchStep, freshLook, captureStack, frameText, STALL_MS, MAX_PER_HOUR, PAUSE_WAIT_MS, JUMP_MS }

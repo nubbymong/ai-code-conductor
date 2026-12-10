@@ -58,6 +58,27 @@ describe('the look: a capture once the loop has been held 2 s, once per stall', 
     expect(r.blockedMs).toBe(2_100)
   })
 
+  // Fix round (review MAJOR 3): a PC that slept stopped this thread too; on
+  // waking its clock has jumped and the beat is where it was. That is no
+  // stall of the app: no capture (it would pause main during its first work
+  // after the wake), and the look starts again from the wake.
+  it('this thread\'s own clock jumped (the PC slept): no capture, and a real stall after the wake is still caught', () => {
+    let s = W.freshLook(0)
+    s = W.watchStep(s, 1, 0).state
+    s = W.watchStep(s, 1, 250).state
+    const woke = 250 + 8 * 3_600_000
+    const r = W.watchStep(s, 1, woke)
+    expect(r.capture).toBe(false)
+    s = r.state
+    const looks: number[] = []
+    for (let t = woke + 250; t <= woke + 3_000; t += 250) {
+      const x = W.watchStep(s, 1, t)
+      s = x.state
+      if (x.capture) looks.push(t - woke)
+    }
+    expect(looks).toEqual([2_000])
+  })
+
   it('at most MAX_PER_HOUR captures in any hour', () => {
     let s = W.freshLook(0)
     let n = 0
@@ -79,11 +100,22 @@ class FakeSession extends EventEmitter {
   disconnected = false
   failOn = new Set<string>()
   throwOn = new Set<string>()
+  /** Methods whose answer is held, as a main thread held in a native call
+   *  holds every answer until the call returns; answerHeld() lets them go. */
+  holdAnswers = new Set<string>()
+  held: Array<() => void> = []
   post(method: string, params?: unknown, cb?: (err: Error | null, r?: unknown) => void): void {
     const done = typeof params === 'function' ? params as (err: Error | null) => void : cb
     if (this.throwOn.has(method)) throw new Error(`${method} threw`)
     this.posts.push(method)
-    queueMicrotask(() => done?.(this.failOn.has(method) ? new Error(`${method} failed`) : null, {}))
+    const answer = () => done?.(this.failOn.has(method) ? new Error(`${method} failed`) : null, {})
+    if (this.holdAnswers.has(method)) { this.held.push(answer); return }
+    queueMicrotask(answer)
+  }
+  answerHeld(): void {
+    const list = this.held
+    this.held = []
+    for (const a of list) a()
   }
   disconnect(): void { this.disconnected = true }
 }
@@ -141,6 +173,43 @@ describe('the capture: never leaves the main thread paused', () => {
     s.disconnected = false
     s.emit('Debugger.paused', { params: PAUSED })
     expect(s.posts).toEqual(['Debugger.resume'])
+  })
+
+  // Fix round (review MAJOR 1): a main thread held in a native call (a program
+  // start, a file flush: the 01:27 class) answers nothing until the call
+  // returns. A pause posted only from enable's answer then reaches main after
+  // it has moved on, and the stack names later work. Posted with enable, both
+  // are handled in the same turn once the call returns, and the pause lands
+  // at the first statement after it, in the function that made it.
+  it('a main thread held in a native call: the pause is posted with enable, never after its answer', async () => {
+    const s = new FakeSession()
+    s.holdAnswers.add('Debugger.enable')
+    const t = timers()
+    const got = new Promise<Capture>((res) => W.captureStack(s, { pauseWaitMs: 20_000, ...t }, res))
+    await new Promise((r) => setTimeout(r, 0))
+    // enable is still unanswered: the pause has been posted all the same.
+    expect(s.posts).toEqual(['Debugger.enable', 'Debugger.pause'])
+    s.answerHeld()
+    s.emit('Debugger.paused', { params: PAUSED })
+    expect((await got).frames?.[0]).toBe('fsyncSync (fs:1500)')
+    expect(s.posts).toEqual(['Debugger.enable', 'Debugger.pause', 'Debugger.resume', 'Debugger.disable'])
+  })
+
+  it('given up while enable was unanswered: its late answer posts nothing more', async () => {
+    const s = new FakeSession()
+    s.holdAnswers.add('Debugger.enable')
+    const t = timers()
+    const got = await new Promise<Capture>((res) => {
+      W.captureStack(s, { pauseWaitMs: 20_000, ...t }, res)
+      setTimeout(() => t.list[0](), 0)
+    })
+    expect(got).toEqual({ error: 'no pause in time' })
+    expect(s.disconnected).toBe(true)
+    const atEnd = [...s.posts]
+    // Main runs again: enable's answer arrives after the capture ended.
+    s.answerHeld()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(s.posts).toEqual(atEnd)
   })
 
   it('a refused enable or a throwing post still ends with resume and disconnect', async () => {
