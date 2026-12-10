@@ -55,6 +55,11 @@ top, each with a test red before and green after.
   motion, and a browser with no media query, change at once. The New menu's Section item
   focused its input on a 0 ms timer, which would find nothing while Saved is still coming in;
   the input takes focus when it is drawn (autoFocus) and its unused ref is gone.
+- The first CI run of that round (paste-e2e on macOS, the one job that drives the sidebar)
+  failed: the test pressed Saved, opened New and clicked Config at once, and the New menu was
+  closed under the click when the drawn view swapped 170 ms after the press. The effect that
+  closes the menu and clears the search is keyed on the view pressed (what the switch shows),
+  not on the drawn view. Found by CI, not by a unit test; the unit test was written after it.
 - Finding 4 covered .cap-name only. Its sibling .cap-word (a state's word: partial, Restarting,
   degraded) has the same clip on the same line box and has the 14px line box now.
 - Finding 3 and 5 had no line on any user-facing surface. The first beta.33 warning says the
@@ -79,6 +84,6 @@ top, each with a test red before and green after.
   blast radius is touched.
 - Local: the typecheck, every changed test and every test that imports a changed file, the
   WP1 legacy gate and traceability tests, and the repo-wide guards, through the host's safe
-  runner. After the review round the lane's branch was run once through ci.yml, with the same
-  inputs as the final green run of the candidate build; the aggregate PR's own CI runs after
+  runner. After the review round the lane's branch was run through ci.yml (twice: the first found the
+  New menu above), with the same inputs as the final green run of the candidate build; the aggregate PR's own CI runs after
   the merge.
