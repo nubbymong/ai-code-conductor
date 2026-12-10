@@ -248,7 +248,7 @@ export function restartPending(id: string): boolean { return (records.get(id)?.r
 /** The live mark. Called by the session registry's markPtySessionAlive and
  *  markPtySessionGone and from nowhere else; those two are called by
  *  pty-manager.ts alone (where a run is adopted, and at the session's end). */
-export function setLive(id: string, live: boolean): void {
+export function setSessionLive(id: string, live: boolean): void {
   if (live) { slots(id).live = true; return }
   const r = records.get(id)
   if (!r) return

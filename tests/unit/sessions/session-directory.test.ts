@@ -10,6 +10,8 @@
  * after every ending.
  */
 import { describe, expect, it } from 'vitest'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, relative, resolve, sep } from 'node:path'
 import * as dir from '../../../src/main/sessions/session-directory'
 
 let n = 0
@@ -22,27 +24,27 @@ describe('a record exists only while it holds something', () => {
   it('opens with its first fact and goes with its last', () => {
     const id = fresh()
     expect(dir.session(id)).toBeUndefined()
-    dir.setLive(id, true)
+    dir.setSessionLive(id, true)
     const record = dir.session(id)
     expect(record?.id).toBe(id)
     dir.adoptRun(id, { ptyProcess: proc(1), window: win, agent: null, appStartedCli: false })
     expect(dir.session(id), 'one record for the tab').toBe(record)
     dir.dropRun(id, 'ending')
     expect(dir.session(id), 'still live: kept').toBe(record)
-    dir.setLive(id, false)
+    dir.setSessionLive(id, false)
     expect(dir.session(id), 'nothing held: gone').toBeUndefined()
   })
 
   it('each of the five facts keeps a record on its own', () => {
     const facts: Array<(id: string) => void> = [
-      (id) => dir.setLive(id, true),
+      (id) => dir.setSessionLive(id, true),
       (id) => dir.setPendingStart(id, start()),
       (id) => { dir.adoptRun(id, { ptyProcess: proc(2), window: win, agent: null, appStartedCli: false }) },
       (id) => dir.markRestart(id, 512),
       (id) => dir.setLaunchProvider(id, 'claude' as never),
     ]
     const clears: Array<(id: string) => void> = [
-      (id) => dir.setLive(id, false),
+      (id) => dir.setSessionLive(id, false),
       (id) => dir.clearPendingStart(id),
       (id) => dir.dropRun(id, 'ended'),
       (id) => { dir.takeRestart(id) },
@@ -59,7 +61,7 @@ describe('a record exists only while it holds something', () => {
 
   it('clearing what a record does not hold makes none', () => {
     const id = fresh()
-    dir.setLive(id, false)
+    dir.setSessionLive(id, false)
     dir.clearPendingStart(id)
     dir.dropRun(id, 'ending')
     expect(dir.takeRestart(id)).toBe(false)
@@ -178,11 +180,11 @@ describe('the live mark and the launch\'s provider', () => {
     const id = fresh()
     dir.adoptRun(id, { ptyProcess: proc(50), window: win, agent: null, appStartedCli: false })
     expect(dir.isLive(id), 'adopting a run sets no live mark').toBe(false)
-    dir.setLive(id, true)
+    dir.setSessionLive(id, true)
     dir.dropRun(id, 'ending')
     expect(dir.isLive(id), 'a dropped run clears no live mark').toBe(true)
     expect(dir.isLiveOrStarting(id)).toBe(false)
-    dir.setLive(id, false)
+    dir.setSessionLive(id, false)
     expect(dir.isLive(id)).toBe(false)
   })
 
@@ -195,5 +197,20 @@ describe('the live mark and the launch\'s provider', () => {
     dir.setLaunchProvider(id, null)
     expect(dir.launchProviderOf(id)).toBeNull()
     expect(dir.session(id)).toBeUndefined()
+  })
+})
+
+describe('who writes the live mark', () => {
+  // The fact has two writers in pty-manager.ts (session-registry's markPtySessionAlive and markPtySessionGone); the
+  // directory's setter is theirs alone. Read as text over src/main; nothing is started.
+  const ROOT = resolve(__dirname, '..', '..', '..')
+  const files = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(d, e.name)) : e.name.endsWith('.ts') ? [join(d, e.name)] : []))
+  const repo = (abs: string): string => relative(ROOT, abs).split(sep).join('/')
+
+  it('setSessionLive is called from the session registry and nowhere else under src/main', () => {
+    const callers = files(join(ROOT, 'src', 'main')).filter((f) => /\bsetSessionLive\(/.test(readFileSync(f, 'utf8'))).map(repo).sort()
+    expect(callers).toEqual(['src/main/session-registry.ts', 'src/main/sessions/session-directory.ts'])
+    const registry = readFileSync(join(ROOT, 'src', 'main', 'session-registry.ts'), 'utf8')
+    expect(registry.match(/\bsetSessionLive\(/g)).toHaveLength(2)
   })
 })
