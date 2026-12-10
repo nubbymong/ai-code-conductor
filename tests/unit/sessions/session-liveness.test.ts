@@ -45,9 +45,13 @@ class FakePty {
   writeError: string | null = null
   resizeError: string | null = null
   kills = 0
+  written: string[] = []
   onData(cb: (d: string) => void) { this.dataCbs.push(cb); return { dispose() {} } }
   onExit(cb: (e: { exitCode: number; signal?: number }) => void) { this.exitCbs.push(cb); return { dispose() {} } }
-  write(_d: string) { if (this.writeError) throw Object.assign(new Error(this.writeError), { code: this.writeError }) }
+  write(d: string) {
+    if (this.writeError) throw Object.assign(new Error(this.writeError), { code: this.writeError })
+    this.written.push(d)
+  }
   resize() { if (this.resizeError) throw Object.assign(new Error(this.resizeError), { code: this.resizeError }) }
   kill() { this.kills++ }
   pause() {}
@@ -290,5 +294,36 @@ describe('isPtySessionLive: the session has not ended (a stored fact, not "a pro
     expectAt('in H3\'s window', false, true, true, 0)
     killPty(id, { reason: 'close' })
     expectAt('a close of it', false, false, false, 0)
+  })
+})
+
+/** How much of a paste of `mark` the process was given. */
+const given = (proc: FakePty, mark: string): number => proc.written.join('').split(mark).length - 1
+
+describe('a paste larger than one chunk goes in while its run is current, and only then (writeChunked reads the run)', () => {
+  // Mutation to prove this can fail: writeChunked's isAlive always true.
+  it('typed into a running terminal: the first chunk at once, the rest only while the run is current', () => {
+    const proc = startTerminal()
+    writePty(id, 'x'.repeat(600))
+    expect(given(proc, 'x'), 'the first chunk, at once').toBe(256)
+    killPty(id, { reason: 'close' })
+    vi.advanceTimersByTime(1_000)
+    expect(given(proc, 'x'), 'nothing more to a run that is no longer current').toBe(256)
+    const next = startTerminal()
+    writePty(id, 'y'.repeat(600))
+    vi.advanceTimersByTime(1_000)
+    expect(given(next, 'y'), 'a current run is given all of it').toBe(600)
+    expect(given(proc, 'y'), 'and the old run none').toBe(0)
+  })
+
+  // Mutation to prove this can fail: the replay hands writeChunked no run.
+  it('typed while the launch line is pending: held, then given in full to the run when the hold ends', () => {
+    spawnPty(win, id, TERMINAL)
+    const proc = ptys[ptys.length - 1]
+    writePty(id, 'z'.repeat(600))
+    expect(given(proc, 'z'), 'held while the launch line is pending').toBe(0)
+    vi.advanceTimersByTime(400)
+    vi.advanceTimersByTime(1_000)
+    expect(given(proc, 'z')).toBe(600)
   })
 })
