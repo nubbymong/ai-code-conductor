@@ -758,11 +758,13 @@ describe('a card\'s states never move its box (owner report on 2.1.3-beta.33)', 
     .filter(({ selector }) => { const s = subject(selector); return (/\.(session-card|q2-row)\b/.test(s) && STATE.test(s)) || /^\.card-focus/.test(s) })
     .flatMap(({ selector, props }) => props.filter((p) => MOVES.test(p)).map((p) => `${selector} { ${p} }`))
   /** Each rule that styles the content of a card (its rows or its top line,
-   *  where the content starts) with a state anywhere in its selector, and sets
-   *  something that moves it: `.session-card[aria-current="true"] .cd-rows
-   *  { padding-left: 4px }` moves the content start though the card stays. */
+   *  where the content starts) or of a Saved row (its dot, where the content
+   *  starts) with a state anywhere in its selector, and sets something that
+   *  moves it: `.session-card[aria-current="true"] .cd-rows
+   *  { padding-left: 4px }` moves the content start though the card stays, and
+   *  so does `.q2-row:hover .sv-dot { margin-left: 2px }` for a Saved row. */
   const movingInside = (css: string) => rules(css)
-    .filter(({ selector }) => /^\.(cd-rows|cd-top)\b/.test(subject(selector)) && STATE.test(selector))
+    .filter(({ selector }) => /^\.(cd-rows|cd-top|sv-dot)\b/.test(subject(selector)) && STATE.test(selector))
     .flatMap(({ selector, props }) => props.filter((p) => MOVES.test(p)).map((p) => `${selector} { ${p} }`))
 
   it('the check finds a state rule that moves the card (its own mutant): a margin on the lit card, a padding under the pointer, a transform on the ring', () => {
@@ -779,14 +781,23 @@ describe('a card\'s states never move its box (owner report on 2.1.3-beta.33)', 
     expect(moving('.q2-row { margin-bottom: 4px; } .q2-row:hover { background-color: red; --name: blue; outline-offset: 2px; }')).toEqual([])
   })
 
-  it('the check finds a state rule that moves the content inside the card (its own mutant): the rows or the top line, under a state', () => {
+  it('the check finds a state rule that moves the content inside the card (its own mutant): the rows or the top line, or a Saved row\'s dot, under a state', () => {
     expect(movingInside('.session-card[aria-current="true"] .cd-rows { padding-left: 4px; }')).toEqual(['.session-card[aria-current="true"] .cd-rows { padding-left }'])
     expect(movingInside('.side .session-card:hover .cd-top { margin-left: 2px; color: red; }')).toEqual(['.side .session-card:hover .cd-top { margin-left }'])
     expect(movingInside('.session-card[data-attention] .cd-rows { left: 3px; }')).toEqual(['.session-card[data-attention] .cd-rows { left }'])
     expect(movingInside('.cd-top:hover { transform: translateX(1px); }')).toEqual(['.cd-top:hover { transform }'])
+    // A Saved row's dot is where its content starts: under the pointer, the
+    // keys' ring, the picked row or the found one.
+    expect(movingInside('.q2-row:hover .sv-dot { margin-left: 2px; background: red; }')).toEqual(['.q2-row:hover .sv-dot { margin-left }'])
+    expect(movingInside('.q2-row:is(:hover, :focus-visible) .sv-dot { transform: translateX(1px); }')).toEqual(['.q2-row:is(:hover, :focus-visible) .sv-dot { transform }'])
+    expect(movingInside('.q2-row[data-picked] .sv-dot { width: 9px; }')).toEqual(['.q2-row[data-picked] .sv-dot { width }'])
+    expect(movingInside('.q2-row[data-found] .sv-dot { position: absolute; left: 1px; }')).toEqual(['.q2-row[data-found] .sv-dot { position }', '.q2-row[data-found] .sv-dot { left }'])
+    expect(movingInside('.sv-dot:hover { padding-left: 1px; }')).toEqual(['.sv-dot:hover { padding-left }'])
     // The layout of the rows in the compact view or for a shell is no state;
-    // a state's rule for the name inside is not a move of the content's start.
+    // a state's rule for the name inside is not a move of the content's start;
+    // nor is the dot's own size, in the compact view, or a colour under a state.
     expect(movingInside('.side[data-density="compact"] .cd-rows { column-gap: 7px; } .session-card[data-kind="shell"] .cd-rows { grid-template-areas: "top top"; } .session-card[aria-current="true"] .cd-name { margin-left: 2px; }')).toEqual([])
+    expect(movingInside('.side[data-density="compact"] .sv-dot { width: 6px; height: 6px; } .q2-row:hover .sv-dot { background: red; box-shadow: none; } .q2-row:hover .q2-name { margin-left: 2px; }')).toEqual([])
   })
 
   it('styles.css: no rule for a card\'s state sets a margin, a padding, a border width, a size, a position or a transform', () => {
@@ -801,10 +812,11 @@ describe('a card\'s states never move its box (owner report on 2.1.3-beta.33)', 
     expect(states.some(({ selector }) => /^\.q2-row:is\(\[data-picked\]/.test(selector))).toBe(true)
   })
 
-  it('styles.css: no state rule sets a margin, a padding, a position or a transform on the card\'s rows or its top line', () => {
-    // It reads the rules it means to: the card's rows and top line are styled.
+  it('styles.css: no state rule sets a margin, a padding, a position or a transform on the card\'s rows or its top line, or on a Saved row\'s dot', () => {
+    // It reads the rules it means to: the card's rows and top line, and the Saved row's dot, are styled.
     expect(rules(CSS).some(({ selector }) => /^\.cd-rows\b/.test(subject(selector)))).toBe(true)
     expect(rules(CSS).some(({ selector }) => /^\.cd-top\b/.test(subject(selector)))).toBe(true)
+    expect(rules(CSS).some(({ selector }) => /^\.sv-dot\b/.test(subject(selector)))).toBe(true)
     expect(movingInside(CSS)).toEqual([])
   })
 })

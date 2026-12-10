@@ -32,7 +32,8 @@ the al,ignment of the left panels is now off". Lane SA (branch fix/b34-sidebar-c
   could cross the card's container widths (176px, 166px) at a different sidebar width for them.
 - Saved is fixed in the second round (below): the first round left it, as a step of its own that
   was already there.
-- One line in the 2.1.3-beta.34 changelog (a fix, Running only), CHANGELOG.md regenerated.
+- One line in the 2.1.3-beta.34 changelog (a fix), CHANGELOG.md regenerated. It said Running only
+  here; the third round (below) extends it to Saved's rows.
 
 ### Saved's rows, the second round (690e9fe32; the independent recheck's finding 4)
 
@@ -47,9 +48,11 @@ the al,ignment of the left panels is now off". Lane SA (branch fix/b34-sidebar-c
   not stepped in; a section's group headings sit in an `ml-2` wrapper of their own, as Running's
   do. Every row, in any of the four places, keeps the list's one left edge and one width; the
   headings keep their nesting (a section's group one step, the section, a group outside it and
-  Ungrouped at the top). Not checked here against the approved mockup v8's Saved indent (the
-  fragment's earlier line said v8 draws the rows nested): the orchestrator decides if v8 wants
-  rows nested, and if it does the change is three class names back (ml-2, ml-3, ml-3).
+  Ungrouped at the top). Flat Saved rows against the approved sidebar v8: the orchestrator
+  checked the approved Saved mockup (sidebar-saved-v8, read-only), and it draws no row indent and
+  no group-body indent for Saved rows, so flat rows are consistent with v8 and the three class
+  names (ml-2, ml-3, ml-3) stay out. The fragment's earlier line, that v8 might draw the rows
+  nested, was a guess and is withdrawn.
 
 ### The proof
 
@@ -99,7 +102,47 @@ the al,ignment of the left panels is now off". Lane SA (branch fix/b34-sidebar-c
   start (the dot) equal in the shot, puts ml-2 back on the section's body as its own mutant and
   reads the section's two rows one step right, and reads the same edges under the pointer on a
   row in the section and on a row outside it; the compact test reads them in Saved too. The
-  recheck's finding 3 (the owner's exact pair: a group outside a section) is measured here.
+  recheck's finding 3 for Saved (a row of a group outside any section, beside the section's rows)
+  is measured here. Running's side of the owner's pair is the third round's (below): the first
+  two rounds' seed started no tab from a config in a group outside a section, so Running's
+  group-outside-a-section card was covered at the class level only (the unit tests).
+
+### The third round (the independent recheck of the second; four findings)
+
+- Pre-existing flake, granted to this lane (the owner's rule: bugs that were already there get
+  fixed): tests/unit/main/session-input.test.ts, "a terminal replaced mid-envelope..." asserted
+  the new run's writes do not contain 'QQ'. The new run's launch line names its cwd, the worker's
+  random temp folder (ccc-vitest-<tag>-<six random characters>), and two Qs side by side in
+  those six failed CI run 48615447841 (Test part 1, windows-2025; folder ccc-vitest-4b8ec613-QQeuIe).
+  It now asserts no eight Qs in a row: a leftover chunk of the 1000-Q envelope is 256 long (232
+  and the Enter at the end), a six-character suffix cannot hold eight. Own commit, test(sessions).
+  Proof: with the temp folder's parent named with QQ in it, the old assertion fails on every run
+  and the new one passes; and with the rest of the envelope let through into the new terminal (a
+  mutant of writeEnvelopeChunked: the write goes to whatever terminal is current, the liveness
+  check always true) the new assertion is red.
+- Running's group outside a section, in the built app (finding 2; the first two rounds' wording
+  above claimed the owner's pair was measured, and the seed started no tab from a config in such
+  a group): the seed now starts the Docs tab from sv-1, a saved config of the group Services
+  (outside any section), so Running draws a section of two cards, the group's card, then the
+  Ungrouped tail's card (the list's DOM order is the tabs' order, so the keys' ring test is
+  unchanged). The cards' test checks the Docs card sits under the Services heading and the Build
+  card under none, reads every card's edges with the Docs card lit (and the shown card, in the
+  section, unlit beside it: the owner's pair; read before the Docs card's needs-you is sent, since
+  opening a tab clears that mark), and includes the group's card in the one-edge reading, under
+  the pointer, with the keys' ring and in the compact view as before. The measure's own mutant
+  now also checks the group's card and the tail's do not move. No test or hook was added: the
+  spec still has two hooks, seven tests and one bound of its own, so the job's time budget
+  (snap-e2e-job.test.ts) is the same. Not run on this PC (the app is never launched here): the
+  dispatched Snap e2e job reads it.
+- The changelog's line (finding 3) now says Saved's rows line up too (plain words), CHANGELOG.md
+  regenerated. Flat Saved rows are consistent with v8 (recorded above).
+- The check's last gap (finding 4): sidebar-v8-states.test.tsx's content check (movingInside) now
+  also covers a Saved row's dot (.sv-dot, where a row's content starts), so a state rule such as
+  `.q2-row:hover .sv-dot { margin-left: 2px }` is found. Inline mutants (the pointer, the keys'
+  ring, the picked and the found row, the dot itself under a state; and what is not a move: the
+  dot's compact size, its colour under a state, the name's own rule) and a read-the-rules-it-means-to
+  assertion for .sv-dot. Red under each of: the filter without sv-dot, a state rule on the dot added
+  to styles.css, and the dot's rule renamed so the check reads nothing.
 
 ### For the ADR-009 pass before stable (planning #320)
 

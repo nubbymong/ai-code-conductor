@@ -47,8 +47,11 @@
  *
  * - The cards' one left edge (the owner's report on the released
  *   2.1.3-beta.33, "the alignment of the left panels is now off"): the
- *   pinned config two tabs started from is in a section, so Running draws a
- *   section of two cards above the Ungrouped tail of two. Every card's left
+ *   pinned config two tabs started from is in a section, and one more tab
+ *   started from a config of the group Services, outside any section, so
+ *   Running draws a section of two cards, a group's card (the lit one for a
+ *   moment, the owner's own pair: an unlit card in a section beside a lit
+ *   card in a group outside it) and the Ungrouped tail's. Every card's left
  *   edge, width and content start are measured equal in the cards' shot,
  *   with the beta.33 drawing put back for a moment as the measure's own
  *   mutant (the section's body stepped in, ml-2: its cards 8px right); under
@@ -84,11 +87,14 @@ const OUT = process.env.SIDEBAR_E2E_OUT ?? path.resolve(__dirname, '../../test-r
 
 /** The four tabs: the shown one, one beside the longest account, one that
  *  will need the user, one at work. Two were started from the pinned config
- *  `qs-app`, so its Quick Start row counts two. */
+ *  `qs-app`, so its Quick Start row counts two. The third was started from
+ *  `sv-1`, a saved config of the group Services (outside any section), so
+ *  Running draws its card under that group's heading, between the section's
+ *  cards and the Ungrouped tail's one (the order of this list). */
 const TABS = [
   { id: 'sidebar-e2e-1', label: 'App Dev', key: 'slate-blue', config: 'qs-app', model: 'Opus 5.5', effort: 'xhigh', email: 'dev@example.com' },
   { id: 'sidebar-e2e-2', label: 'Research', key: 'pink', config: 'qs-app', model: 'Sonnet 4.6', effort: 'high', email: 'team-research-shared-seat-04@example.com' },
-  { id: 'sidebar-e2e-3', label: 'Docs', key: 'indigo', config: undefined, model: 'Opus 5.5', effort: 'max', email: 'team-research-shared-seat-04@example.com' },
+  { id: 'sidebar-e2e-3', label: 'Docs', key: 'indigo', config: 'sv-1', model: 'Opus 5.5', effort: 'max', email: 'team-research-shared-seat-04@example.com' },
   { id: 'sidebar-e2e-4', label: 'Build', key: 'lavender', config: undefined, model: 'Haiku 4.5', effort: 'low', email: 'dev@example.com' },
 ] as const
 /** Saved configs seeded beside the three pins, in one group (2.1.3-beta.33 lane SB). */
@@ -308,10 +314,21 @@ test.describe('The sidebar, beside mockup v8 (planning #567)', () => {
   test('the sidebar: a selected card, unselected ones, one that needs you and one at work (v7 frame p1)', async () => {
     await ptyWrite(WORKING, 'g')
     await expect(card(WORKING).getByTestId('working-badge')).toHaveCount(1, { timeout: 15_000 })
-    await send('channels:attention', { sessionId: ASKING, needsAttention: true })
-    await expect(card(ASKING)).toHaveAttribute('data-attention', 'true', { timeout: 15_000 })
+    // The owner's own pair (the shot of the report on 2.1.3-beta.33): an
+    // unlit card in a section beside a LIT card in a group outside any
+    // section. The Docs card is drawn under the group Services, so it is lit
+    // for a moment (before its needs-you is sent: opening a tab clears that
+    // mark) and every card's edges are read with it lit.
+    await card(ASKING).click()
+    await expect(card(ASKING)).toHaveAttribute('aria-current', 'true')
+    await expect(card(SHOWN)).not.toHaveAttribute('aria-current', 'true')
+    await page().mouse.move(900, 400)
+    await page().waitForTimeout(600)
+    const litInGroup = await edges()
     await card(SHOWN).click()
     await expect(card(SHOWN)).toHaveAttribute('aria-current', 'true')
+    await send('channels:attention', { sessionId: ASKING, needsAttention: true })
+    await expect(card(ASKING)).toHaveAttribute('data-attention', 'true', { timeout: 15_000 })
     for (const t of TABS.slice(1)) await expect(card(t.id)).not.toHaveAttribute('aria-current', 'true')
     // No label above the lists (Services v3 a3).
     await expect(aside()).not.toContainText('Active Sessions')
@@ -329,14 +346,26 @@ test.describe('The sidebar, beside mockup v8 (planning #567)', () => {
     expect(cardWidth).toBe('256px')
     expect(cardFits[SHOWN], JSON.stringify(cardFits)).toBe('full')
     // The cards' one left edge (the owner's report on 2.1.3-beta.33): the
-    // two cards in the section, the lit one among them, and the two in the
-    // Ungrouped tail start at one edge, are one width and start their
-    // content at one place.
+    // two cards in the section (the shown one among them, lit), the one in
+    // the group Services outside any section (lit, as read above) and the
+    // one in the Ungrouped tail start at one edge, are one width and start
+    // their content at one place.
     const inSection = (id: string) => card(id).locator('xpath=ancestor::*[@data-testid="running-section-body"]')
     await expect(inSection(SHOWN)).toHaveCount(1)
     await expect(inSection(LONG)).toHaveCount(1)
     await expect(inSection(ASKING)).toHaveCount(0)
     await expect(page().getByTestId('ungrouped-sessions-header')).toHaveCount(1)
+    // The Docs card is under its own group's heading (Services, outside any
+    // section), and the Build card in the Ungrouped tail, under none.
+    const groupOf = (id: string) => card(id).evaluate((el) => {
+      for (let n = el.parentElement; n && n.getAttribute('data-testid') !== 'running-list'; n = n.parentElement) {
+        const name = n.querySelector('[data-testid="group-header-name"]')
+        if (name) return name.textContent?.trim() ?? null
+      }
+      return null
+    })
+    expect(await groupOf(ASKING)).toBe(SAVED_GROUP.name)
+    expect(await groupOf(WORKING)).toBeNull()
     const lined = await edges()
     await aside().screenshot({ path: path.join(OUT, 'sidebar-cards.png'), animations: 'disabled' })
     // The measure's own mutant: the beta.33 drawing (the section's body
@@ -366,12 +395,16 @@ test.describe('The sidebar, beside mockup v8 (planning #567)', () => {
     await list.press('Escape')
     await expect(page().locator('.session-card.card-focus')).toHaveCount(0)
     const step = edgeOf(stepped, SHOWN).left - edgeOf(stepped, ASKING).left
-    record('edges', { lined, stepped: { step, edges: stepped }, hoverUnlit, hoverLit, ring })
+    record('edges', { lined, litInGroup, stepped: { step, edges: stepped }, hoverUnlit, hoverLit, ring })
     expect(oneEdge(lined), JSON.stringify(lined)).toBe(true)
+    // The owner's pair: the group's card lit, an unlit card of the section beside it.
+    expect(oneEdge(litInGroup), JSON.stringify(litInGroup)).toBe(true)
+    expect(litInGroup, JSON.stringify(litInGroup)).toEqual(lined)
     expect(oneEdge(stepped), JSON.stringify(stepped)).toBe(false)
     expect(step, JSON.stringify(stepped)).toBeGreaterThan(0)
     expect(edgeOf(stepped, LONG).left - edgeOf(stepped, WORKING).left, JSON.stringify(stepped)).toBe(step)
     expect(edgeOf(stepped, ASKING), JSON.stringify(stepped)).toEqual(edgeOf(lined, ASKING))
+    expect(edgeOf(stepped, WORKING), JSON.stringify(stepped)).toEqual(edgeOf(lined, WORKING))
     expect(hoverUnlit, JSON.stringify(hoverUnlit)).toEqual(lined)
     expect(hoverLit, JSON.stringify(hoverLit)).toEqual(lined)
     expect(ring.map((r) => r.on), JSON.stringify(ring)).toEqual(TABS.map((t) => t.id))
