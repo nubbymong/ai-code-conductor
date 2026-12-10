@@ -348,8 +348,13 @@ describe('a helper tab\'s own files on its host', () => {
 })
 
 describe('the status line, hook events and tool streams of a helper tab', () => {
+  // The host's session id is Claude Code's own UUID shape, the one a status
+  // really carries (CLAUDE_CONVERSATION_ID_RE), so it is the conversation's id
+  // on its way to the renderer's name pickup, and nothing else.
+  const CONVERSATION = '0f8fad5b-d9cb-469f-a165-70867728950e'
   const STATUS = {
-    session_id: 'another-session',
+    session_id: CONVERSATION,
+    session_name: 'fix login bug',
     transcript_path: '/home/dev/.claude/projects/-home-dev-work/abc.jsonl',
     cwd: '/home/dev/work',
     model: { id: 'claude-opus-4-1', display_name: 'Opus', secret: 'not kept' },
@@ -362,7 +367,10 @@ describe('the status line, hook events and tool streams of a helper tab', () => 
     exceeds_200k_tokens: false,
   }
 
-  it('a status reaches the status strip once, as the tab\'s own, cut to the keep-list; its session id and transcript path go nowhere', async () => {
+  // Mutation to prove this can fail: map the host's session_id to the line's
+  // sessionId (claudeRemoteStatusLine), or leave session_id or session_name
+  // out of CLAUDE_STATUS_KEEP.
+  it('a status reaches the status strip once, as the tab\'s own, cut to the keep-list; the host\'s session id arrives only as its conversationId, never as the tab\'s id, and its transcript path goes nowhere', async () => {
     const id = 'sig-status'
     const s = signals()
     plugIn(s.deps)
@@ -384,12 +392,19 @@ describe('the status line, hook events and tool streams of a helper tab', () => 
       costUsd: 1.25, totalDurationMs: 60000, linesAdded: 10, linesRemoved: 2,
       rateLimitCurrent: 42, rateLimitCurrentResets: new Date(1764000000 * 1000).toISOString(),
       rateLimitWeekly: 7, rateLimitWeeklyResets: '2026-11-30T00:00:00Z',
+      sessionName: 'fix login bug', conversationId: CONVERSATION,
     })
-    expect(JSON.stringify(line)).not.toMatch(/another-session|abc\.jsonl|sessionId|transcriptPath/)
+    // The host's id is in the line once, under conversationId alone; the line
+    // has no id of its own, so the status is delivered under the tab's id (the
+    // first argument, the app's pty id, which dispatchHelperStatus sets as the
+    // delivered sessionId: statusline-helper-status.test.ts).
+    expect(Object.entries(line).filter(([, v]) => v === CONVERSATION)).toEqual([['conversationId', CONVERSATION]])
+    expect(line).not.toHaveProperty('sessionId')
+    expect(JSON.stringify(line)).not.toMatch(/abc\.jsonl|transcriptPath/)
     // The mapping was handed only what the keep-list names.
     expect(statusInputs).toHaveLength(1)
     expect(statusInputs[0]).toEqual({
-      session_id: 'another-session', transcript_path: STATUS.transcript_path, cwd: '/home/dev/work', version: '2.1.300',
+      session_id: CONVERSATION, session_name: 'fix login bug', transcript_path: STATUS.transcript_path, cwd: '/home/dev/work', version: '2.1.300',
       model: { id: 'claude-opus-4-1', display_name: 'Opus' },
       workspace: STATUS.workspace,
       cost: { total_cost_usd: 1.25, total_duration_ms: 60000, total_lines_added: 10, total_lines_removed: 2 },

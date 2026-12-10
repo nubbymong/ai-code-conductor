@@ -14,6 +14,8 @@
 //    where a /rename in the session renames the tab.
 // Pure: nothing is dialled.
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { CLAUDE_STATUS_KEEP, claudeRemoteArgs, claudeRemoteLaunch, claudeRemoteStatusLine } from '../../../src/main/providers/claude/remote-launch'
 import { remoteLaunchOf } from '../../../src/main/remote-helper'
 import { remoteHelperCommands, remoteLaunchSpec, remoteSessionId, windowsProgramStart } from '../../../src/main/remote-helper/session'
@@ -153,5 +155,25 @@ describe('the status gives the tab Claude Code\'s name for the session', () => {
     const line = claudeRemoteStatusLine({ session_name: String.fromCodePoint(0x1f680).repeat(300) })
     expect(line!.sessionName!.length).toBeLessThanOrEqual(256)
     expect(line!.sessionName!.startsWith(String.fromCodePoint(0x1f680).repeat(100))).toBe(true)
+  })
+})
+
+describe('the helper protocol names what the status keeps', () => {
+  const doc = readFileSync(resolve(__dirname, '../../../docs/remote/helper-protocol.md'), 'utf8').replace(/\r\n/g, '\n').replace(/\s+/g, ' ')
+
+  // Review finding 2 (fixer round). Mutation to prove this can fail: take
+  // `session_name` out of the keep list in docs/remote/helper-protocol.md.
+  it('every field of CLAUDE_STATUS_KEEP is named there (whole, or by the end of its path as the list abbreviates it), session_name included', () => {
+    for (const field of CLAUDE_STATUS_KEEP) {
+      const parts = field.split('.')
+      const named = parts.some((_, i) => doc.includes('`' + parts.slice(i).join('.') + '`'))
+      expect(named, field).toBe(true)
+    }
+    expect(doc.includes('`session_name`'), 'session_name').toBe(true)
+  })
+
+  it('says what the host\'s session id becomes: conversationId, in Claude Code\'s own shape, the one display key', () => {
+    // (A plain boolean, so a failure does not print the whole document.)
+    for (const word of ['`sessionName`', '`conversationId`', 'Claude Code\'s own UUID shape']) expect(doc.includes(word), word).toBe(true)
   })
 })

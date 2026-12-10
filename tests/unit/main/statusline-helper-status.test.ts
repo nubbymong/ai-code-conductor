@@ -59,6 +59,18 @@ describe('a helper tab\'s status line (dispatchHelperStatus)', () => {
     expect(sent.map((s) => s.sessionId)).toEqual(['tab-remote'])
   })
 
+  // 2.1.3-beta.34 (lane NS, review finding 2): the host's own session id
+  // reaches the strip only as the conversation's id, which the renderer's name
+  // pickup keys on (sessionNamePickup.ts); the delivered sessionId is the
+  // tab's. Mutation to prove this can fail: leave sessionName out of what
+  // deliverStatus sends the strip (session-signals/status.ts).
+  it('the host\'s conversation id and the session\'s name reach the strip as conversationId and sessionName; the delivered sessionId stays the tab\'s', () => {
+    const conversation = '0f8fad5b-d9cb-469f-a165-70867728950e'
+    dispatchHelperStatus('tab-remote', { sessionId: conversation, conversationId: conversation, sessionName: 'fix login bug', model: 'Opus' } as Record<string, unknown>)
+    expect(sent).toEqual([{ sessionId: 'tab-remote', conversationId: conversation, sessionName: 'fix login bug', model: 'Opus' }])
+    expect(transcripts).toEqual([])
+  })
+
   it('a transcript path (a path on the host) and usage buckets go to neither sink, nor to the strip', () => {
     dispatchHelperStatus('tab-remote', {
       model: 'Opus',
