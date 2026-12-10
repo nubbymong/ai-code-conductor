@@ -98,7 +98,7 @@ describe('one line per freeze', () => {
     expect(heard).toHaveLength(1)
     const today = R.freezesToday()
     expect(today).toHaveLength(1)
-    expect(today[0]).toMatchObject({ kind: 'main', what: 'ipc session:save; no IPC call had begun before it' })
+    expect(today[0]).toMatchObject({ kind: 'main', what: 'ipc session:save; no IPC call had begun before it', short: 'ipc session:save' })
     expect(today[0].report).toMatch(/froze 9\.\d s from /)
     expect(today[0].report).toContain('Stack: fsyncSync (fs:1500) < saveSessionState (index.js:4101)')
     expect(today[0].report).toContain('PoolWatch: the PC itself was slow')
@@ -210,6 +210,22 @@ describe('a freeze still being collected at the quit', () => {
     await vi.advanceTimersByTimeAsync(R.COLLECT_WAIT_MS * 2)
     await R._freezeRecordIdleForTest()
     expect(lines()).toHaveLength(1)
+  })
+})
+
+describe('the short form the Services list shows', () => {
+  const rec = (over: Partial<Parameters<typeof R.shortWhat>[0]>): Parameters<typeof R.shortWhat>[0] => ({
+    v: 1, at: 'x', atMs: 1, kind: 'main', ms: 3_000, what: 'w', window: { unresponsive: false, unresponsiveMs: 0, longTasks: null }, poolwatch: null, app: 'a', ...over,
+  })
+  it('the operations in flight, else the slowest that overlapped with its time, else Not tracked; a window freeze reads Window', () => {
+    expect(R.shortWhat(rec({ inFlight: [{ label: 'ipc a:one', ms: 3_000, overlapMs: 3_000 }, { label: 'start of git.exe', ms: 2_000, overlapMs: 2_000 }] }))).toBe('ipc a:one, start of git.exe')
+    expect(R.shortWhat(rec({ inFlight: [], slowest: { label: 'ipc pty:resize', ms: 40, overlapMs: 40 } }))).toBe('ipc pty:resize 40ms')
+    expect(R.shortWhat(rec({ inFlight: [], slowest: null }))).toBe('Not tracked')
+    expect(R.shortWhat(rec({ kind: 'window' }))).toBe('Window')
+  })
+  it('a 9.96 s freeze reads 10 s in the report, as 10 s does', () => {
+    expect(R.reportText(rec({ ms: 9_960 }))).toMatch(/froze 10 s from /)
+    expect(R.reportText(rec({ ms: 9_940 }))).toMatch(/froze 9\.9 s from /)
   })
 })
 

@@ -161,7 +161,12 @@ export function boundRecord(rec: FreezeRecord): FreezeRecord {
   return { v: 1, at: r.at, atMs: r.atMs, kind: r.kind, ms: r.ms, what: r.what.slice(0, 200), window: { unresponsive: r.window.unresponsive, unresponsiveMs: r.window.unresponsiveMs, longTasks: null }, poolwatch: null, app: r.app.slice(0, 40) }
 }
 
-const seconds = (ms: number) => (ms >= 10_000 ? String(Math.round(ms / 1000)) : (Math.round(ms / 100) / 10).toFixed(1))
+/** Seconds as the report says them: tenths under 10 s, rounded first, so
+ *  9.96 s reads "10" as 10 s does. */
+const seconds = (ms: number) => {
+  const tenths = Math.round(Math.max(0, ms) / 100) / 10
+  return tenths < 10 ? tenths.toFixed(1) : String(Math.round(ms / 1000))
+}
 
 /** The text "Copy report" puts on the clipboard: the record, read aloud. */
 export function reportText(rec: FreezeRecord): string {
@@ -190,8 +195,23 @@ export function reportText(rec: FreezeRecord): string {
   return lines.join('\n').slice(0, MAX_REPORT_CHARS)
 }
 
+/** Characters of the short form at most. */
+const SHORT_MAX = 120
+
+/** What the Services list shows for a freeze: the operations in flight,
+ *  else the slowest that overlapped with its time, else Not tracked; a
+ *  window freeze reads Window. The [jank] line's wording (its "no IPC call
+ *  had begun" and the like) stays in `what` and the report. */
+export function shortWhat(rec: FreezeRecord): string {
+  if (rec.kind === 'window') return 'Window'
+  const inFlight = (rec.inFlight ?? []).map((o) => o.label).filter((l) => !!l)
+  if (inFlight.length > 0) return inFlight.join(', ').slice(0, SHORT_MAX)
+  if (rec.slowest?.label) return `${rec.slowest.label} ${rec.slowest.ms}ms`.slice(0, SHORT_MAX)
+  return 'Not tracked'
+}
+
 function entryOf(rec: FreezeRecord): FreezeEntry {
-  return { at: rec.atMs, ms: rec.ms, kind: rec.kind, what: rec.what.slice(0, 300), report: reportText(rec) }
+  return { at: rec.atMs, ms: rec.ms, kind: rec.kind, what: rec.what.slice(0, 300), short: shortWhat(rec), report: reportText(rec) }
 }
 
 const sameDay = (a: number, b: number) => {

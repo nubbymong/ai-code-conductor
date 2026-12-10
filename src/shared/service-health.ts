@@ -121,8 +121,13 @@ export interface FreezeEntry {
   ms: number
   /** 'main': the app's main process was held; 'window': the window did not answer. */
   kind: 'main' | 'window'
-  /** What was in flight, as the log line names it. */
+  /** What was in flight, as the log line names it (the hover title and the
+   *  report keep it). */
   what: string
+  /** What the Services list shows: the operations in flight, else the
+   *  slowest that overlapped with its time, else 'Not tracked'; 'Window' for
+   *  a window freeze. Data, never a sentence. */
+  short: string
   /** The text "Copy report" puts on the clipboard. */
   report: string
 }

@@ -357,7 +357,7 @@ export function AdvancedColumn({ snap, lines, scope, sessionName }: { snap: Diag
                 <div className="svc-tr" role="row" key={`${f.kind}-${f.at}`} data-freeze={f.kind}>
                   <span>{clockText(f.at)}</span>
                   <span data-hot={f.ms >= 5_000 ? '' : undefined}>{freezeLengthText(f.ms)}</span>
-                  <span className="svc-td-n" title={f.what} data-reason>{f.kind === 'window' ? 'Window' : f.what}</span>
+                  <span className="svc-td-n" title={f.what} data-reason>{f.kind === 'window' ? 'Window' : (f.short || 'Not tracked')}</span>
                 </div>
               ))}
             </div>
