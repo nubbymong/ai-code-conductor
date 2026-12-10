@@ -321,11 +321,11 @@ const CLAUDE_RESUMED = '1b2c3d4e-0000-4000-8000-00000000b003'
 // lists to the same facts), and the neighbours' facts with theirs.
 // ---------------------------------------------------------------------------
 
-type Klass = 'run' | 'killTail' | 'kept' | 'gone' | 'end' | 'start' | 'restart' | 'bounded'
+type Klass = 'run' | 'input' | 'killTail' | 'kept' | 'gone' | 'end' | 'start' | 'restart' | 'bounded'
   // The neighbours' own:
   | 'token' | 'endLoud' | 'close' | 't1' | 'tabLaunch' | 'parkable' | 'files' | 'endOrFailedStart'
 const CORE: Record<Fact, Klass> = {
-  ptySessions: 'run', launchPendingSessions: 'run', pendingWrites: 'run', recentWrites: 'run', shellOnlyProfileHolds: 'run',
+  ptySessions: 'run', launchPendingSessions: 'input', pendingWrites: 'input', recentWrites: 'input', shellOnlyProfileHolds: 'run',
   sshNonceBySession: 'run', sshEntryNonceBySession: 'run', sshFlows: 'run', sshOscBuffers: 'run', lastResumeTarget: 'run',
   launchLeases: 'run', telemetrySources: 'run', hookFiles: 'run', hookedLaunches: 'run', hooksHeard: 'run', resumedById: 'run',
   refusedHookLogged: 'run', lastHookRollout: 'run', askSessions: 'run', folderSpellings: 'run',
@@ -434,6 +434,9 @@ function releases(k: Klass, at: At, before: Snap): boolean {
   const keepSetupMark = !at.close && before.sshSetupTargetBySession === true && before.sshTmuxWrappedBySession !== true && before.endDispatchedBySession !== true
   switch (k) {
     case 'run': return kill || f.has('end')
+    // The run's own input (plan S2.4): it goes with the run, so a write error (P8), which ends the run as the session's
+    // process without a kill, lets it go too.
+    case 'input': return kill || f.has('end') || f.has('io')
     case 'killTail': return kill
     case 'kept': return kill && !keepSetupMark
     case 'gone': return f.has('gone') || f.has('grace')
@@ -459,7 +462,7 @@ function releases(k: Klass, at: At, before: Snap): boolean {
     case 'files': return !at.keptForUpdate && (f.has('end') || f.has('grace') || f.has('sweep'))
   }
 }
-/** P8: a write error drops the run entry, and nothing else. */
+/** P8: a write error drops the run entry (its input goes with it: class input), and nothing else. */
 const DETACHED: Fact[] = ['ptySessions']
 /** P6: a launch that fails after minting its gateway token drops the token's record with it (the second provider's
  *  local launch, providers/<second>/local-launch.ts:255): the session's one token record is that launch's by then. */
@@ -970,7 +973,8 @@ async function drive(kind: Kind, kindNo: number, ending: Ending): Promise<void> 
       break
     }
     case 'P8': {
-      // A write error (a pipe that broke): the run entry is dropped, the process is not killed, and nothing else goes.
+      // A write error (a pipe that broke): the run entry is dropped with its input, the process is not killed, and nothing
+      // else goes.
       // The launch line's hold ends first (300 ms), so the write reaches the process; what the hold kept is let go
       // by its own rule, and the ledger is read from there.
       await vi.advanceTimersByTimeAsync(301)

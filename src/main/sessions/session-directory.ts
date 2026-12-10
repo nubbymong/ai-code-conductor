@@ -13,6 +13,13 @@
  * changed with the move (plan S2.2): the five facts keep their writers and
  * their lifetimes, and a record holds nothing the five stores did not.
  *
+ * A run carries its input (plan S2.4): the launch line's hold, the writes held
+ * behind it and the last submitted write, before that pty-manager.ts's
+ * launchPendingSessions, pendingWrites and recentWrites, keyed by the tab. A
+ * run that stops being its session's process lets them go (nothing writes to
+ * it any more, and the kill's cleanup emptied the stores they came from), so
+ * a newer run of the tab starts with its own and an old one keeps nothing.
+ *
  * Who writes it: only pty-manager.ts (the run, the pending start, the Restart
  * mark), the session registry (the live mark, for pty-manager.ts's two
  * writers) and the launch bindings (the launch's provider). Everyone else
@@ -20,10 +27,10 @@
  * and it imports nothing at run time.
  *
  * Not here yet (each comes with its own step of the plan): what a run
- * acquired and the release table (S2.5), its input buffers (S2.4), the
- * provider and transport parts (S2.7, S2.8), the runs that were replaced or
- * killed and have still to report their exit (S2.5.2), and the run's own
- * identity before its process exists (S2.6).
+ * acquired and the release table (S2.5), the provider and transport parts
+ * (S2.7, S2.8), the runs that were replaced or killed and have still to
+ * report their exit (S2.5.2), and the run's own identity before its process
+ * exists (S2.6).
  */
 import type { IPty } from 'node-pty'
 import type { BrowserWindow } from 'electron'
@@ -39,6 +46,20 @@ import type { ProviderId } from '../../shared/types'
  *  run stays `ending` after its exit is reported, until S2.5.2's
  *  process-gone point marks it. */
 export type RunPhase = 'live' | 'detached' | 'ending' | 'ended'
+
+/** A run's input (plan S2.4), written by pty-manager.ts's writePty and its
+ *  launch timer only. */
+export interface RunInput {
+  /** The process is still the bare shell, its launch line queued ~300 ms
+   *  behind it: a write is held, not typed into that shell. */
+  launchPending: boolean
+  /** The writes held meanwhile, replayed in order when the line is written,
+   *  dropped when it never is. */
+  readonly pending: string[]
+  /** The last submitted write and when it went (the 300 ms repeat check,
+   *  run-input.ts). */
+  lastSubmit: { readonly data: string; readonly at: number } | null
+}
 
 /** One process that was its tab's (today's PtySession). */
 export interface Run {
@@ -65,12 +86,16 @@ export interface Run {
    *  messages, the exit keys at quit) still treats the tab as a terminal. */
   readonly signInProvider?: ProviderId
   readonly phase: RunPhase
+  /** Its input: with the hold when a launch line is queued behind it, and
+   *  nothing held and no submitted write when it is adopted. */
+  readonly input: RunInput
 }
 
 /** A spawn accepted with no process yet: a profile refresh wait, the project
  *  gate, or a launch pty:spawn is still preparing (today's refreshWaitSpawns
  *  entry). A close or a sweep cancels it; a newer spawn of the id supersedes
- *  it and inherits its parked session end. */
+ *  it and inherits its parked session end. It holds no writes: a write to a
+ *  tab with no process is dropped (pty-manager.ts writePty, plan 1.5 H6). */
 export interface PendingStart {
   readonly cancel: () => void
   /** The session end of the process this spawn replaced, whose exit arrived
@@ -87,9 +112,6 @@ export interface PendingStart {
    *  on a failed installer launch). Not on the supersede path, which clears
    *  the start before killPty runs, or with the window destroyed. */
   readonly window: BrowserWindow
-  /** A preparation's writes are buffered like any spawn's that has not
-   *  started; only a refresh wait or a project-gate wait drops them. */
-  readonly keepWrites?: boolean
   /** The agent the start will run (null: a plain shell), so turning a
    *  provider off sees a start that has not landed yet. */
   readonly agent?: ProviderId | null
@@ -197,12 +219,25 @@ function byId(): Map<string, Run> { return new Map(currentRuns().map((run) => [r
 // Writing: pty-manager.ts (the run, the pending start, the Restart mark).
 // ---------------------------------------------------------------------------
 
+/** A run that is not its session's process any more lets go of its input
+ *  (plan S2.4): nothing writes to it, and a run whose exit is never reported
+ *  stays reachable through its listeners, so it must not keep the last line
+ *  the user submitted, nor the writes held behind a launch line that will not
+ *  be written. The launch timer that finds it so has nothing left to drop. */
+function letGoOfInput(run: RunSlots): void {
+  run.input.launchPending = false
+  run.input.pending.length = 0
+  run.input.lastSubmit = null
+}
+
 /** A spawned process becomes its session's (pty-manager.ts, at its one
- *  registration). A run it replaces in place is `ending`, as a killed one. */
-export function adoptRun(id: string, fields: Pick<Run, 'ptyProcess' | 'window' | 'agent' | 'appStartedCli' | 'signInProvider'>): Run {
+ *  registration), with the launch line's hold when one is queued behind it.
+ *  A run it replaces in place is `ending`, as a killed one, and lets go of
+ *  its input. */
+export function adoptRun(id: string, fields: Pick<Run, 'ptyProcess' | 'window' | 'agent' | 'appStartedCli' | 'signInProvider'>, launchPending = false): Run {
   const r = slots(id)
-  const run: RunSlots = { ...fields, session: r, phase: 'live' }
-  if (r.run) (r.run as RunSlots).phase = 'ending'
+  const run: RunSlots = { ...fields, session: r, phase: 'live', input: { launchPending, pending: [], lastSubmit: null } }
+  if (r.run) { (r.run as RunSlots).phase = 'ending'; letGoOfInput(r.run as RunSlots) }
   else r.runOrder = ++clock
   r.run = run
   return run
@@ -210,11 +245,12 @@ export function adoptRun(id: string, fields: Pick<Run, 'ptyProcess' | 'window' |
 
 /** The session's current run, if any, is its process no more (today's
  *  `ptySessions.delete(id)`): `ending` at a kill, `detached` after a write or
- *  resize error, `ended` at the session's end. */
+ *  resize error, `ended` at the session's end. It lets go of its input. */
 export function dropRun(id: string, phase: Exclude<RunPhase, 'live'>): void {
   const r = records.get(id)
   if (!r?.run) return
   ;(r.run as RunSlots).phase = phase
+  letGoOfInput(r.run as RunSlots)
   r.run = null
   settle(r)
 }

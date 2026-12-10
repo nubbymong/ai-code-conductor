@@ -245,9 +245,9 @@ const named = (shape: string): string => shape.replace('{w}', SECOND).replace('{
 // Classes: part 1's (teardown-ledger.test.ts CLASS, held to the same facts below) and this file's.
 // ---------------------------------------------------------------------------
 
-type Klass = 'run' | 'killTail' | 'kept' | 'gone' | 'end' | 'start' | 'restart' | 'bounded' | 'close' | 't1' | 'never'
+type Klass = 'run' | 'input' | 'killTail' | 'kept' | 'gone' | 'end' | 'start' | 'restart' | 'bounded' | 'close' | 't1' | 'never'
 const CORE: Record<Fact, Klass> = {
-  ptySessions: 'run', launchPendingSessions: 'run', pendingWrites: 'run', recentWrites: 'run', shellOnlyProfileHolds: 'run',
+  ptySessions: 'run', launchPendingSessions: 'input', pendingWrites: 'input', recentWrites: 'input', shellOnlyProfileHolds: 'run',
   sshNonceBySession: 'run', sshEntryNonceBySession: 'run', sshFlows: 'run', sshOscBuffers: 'run', lastResumeTarget: 'run',
   launchLeases: 'run', telemetrySources: 'run', hookFiles: 'run', hookedLaunches: 'run', hooksHeard: 'run', resumedById: 'run',
   refusedHookLogged: 'run', lastHookRollout: 'run', askSessions: 'run', folderSpellings: 'run',
@@ -325,6 +325,8 @@ function releases(k: Klass, at: At): boolean {
   const f = at.fired
   switch (k) {
     case 'run': return f.has('kill') || f.has('end')
+    // The run's own input (plan S2.4): it goes with the run, so a write error (P8) lets it go too.
+    case 'input': return f.has('kill') || f.has('end') || f.has('io')
     case 'killTail': return f.has('kill')
     case 'kept': return f.has('kill')
     case 'gone': return f.has('gone')
@@ -337,7 +339,8 @@ function releases(k: Klass, at: At): boolean {
     case 'never': return false
   }
 }
-/** P8: a write error drops the run entry, and nothing else. P6: a launch that fails after minting its token drops it. */
+/** P8: a write error drops the run entry (its input goes with it: class input), and nothing else. P6: a launch that
+ *  fails after minting its token drops it. */
 const DETACHED = new Set<string>(['ptySessions'])
 const MINT_UNDONE = new Set<string>(['gatewayTokens'])
 /** The remote wrapper's own kill (remote-helper/index.ts, its kill wrapper). */
@@ -834,8 +837,9 @@ async function drive(kind: Kind, k: number, ending: Ending): Promise<void> {
       byCall.add('a quit or a sweep never closes a tab (T1)')
       break
     case 'P8': {
-      // A write error: the run entry is dropped, the terminal is not ended, and nothing else goes. A terminal through the
-      // helper never throws on a write; the error is injected on the registered terminal (as part 2's stand-in does).
+      // A write error: the run entry is dropped with its input, the terminal is not ended, and nothing else goes. A
+      // terminal through the helper never throws on a write; the error is injected on the registered terminal (as part
+      // 2's stand-in does).
       await until(() => !read().launchPendingSessions, `${id}'s launch line hold to end`)
       before = read()
       const arrived: string[] = []
