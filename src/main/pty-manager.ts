@@ -93,7 +93,7 @@ import { emitSessionOutput, MAIN_LINE, setSessionOutputWatchdog, type SessionOut
 import { clearCodexIdleAttention } from './codex-idle-attention'
 import { SSH_ATTENTION_OSC_PREFIX, SSH_ATTENTION_MAX_PAYLOAD, parseSshAttentionPayload, deliverRemoteAttention } from './ssh-attention'
 import type { HookEvent } from '../shared/hook-types'
-import { adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, isCurrent, isLiveOrStarting, markRestart, pendingStart, pendingStarts, restartPending, runningIds, runsById, setPendingStart, takeRestart, type PendingStart, type Run } from './sessions/session-directory'
+import { adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, isCurrent, isLiveOrStarting, markRestart, pendingStart, pendingStarts, runningIds, runsById, setPendingStart, takeRestart, type PendingStart, type Run } from './sessions/session-directory'
 import { setLaunchBindingPorts, lifecycleCore, noteLaunchProvider, mintCodexHooks, keepCodexHooks, bindCodexLease, bindCodexPane, bindLoggingRun, unbindLaunchFiles, unbindLaunchProvider, unbindLaunchTelemetry, unbindLaunchRegistrations, takeOverKeptLaunch, removeFailedLaunchFiles, keepServedToken, keptForItsTab, type KeptSessionTakenOver } from './sessions/launch-bindings'
 
 import * as path from 'path'
@@ -6951,7 +6951,7 @@ setLaunchBindingPorts({
   notIndexedSessions, codexContextRollouts, keptCodexConversations, lastCodexHookRollout, claudeTranscripts, claudeFolders, codexFolders,
   noteGatewayToken, dropGatewayToken, forgetCodexHooks, keepCodexConversation, markCodexConversationUncertain, clearCodexDoubtFromHook,
   noteCodexContextRollout, endSessionNotIndexed, noteCodexFolder, savedConfigLoggingOff, noteClaudeFolder, noteClaudeTranscript, markSessionNotIndexed, noteAgentRunFolder, codexRunWriters,
-  closeCodexRunScreen: (sessionId) => closeRunScreens(sessionId), ledgerStores: { sshNonceBySession, sshEntryNonceBySession, pendingWrites, launchPendingSessions, sshFlows, shellOnlyProfileHolds, refreshWaitSpawns: { has: (id) => !!pendingStart(id as string) }, windowClosersOnExit, codexHooksHeard, codexResumedById, codexRefusedHookLogged, agentRunFolders, uncertainCodexConversations, endingCodexRuns, lastResumeTarget, sshTargetBySession, endDispatchedBySession, sshSetupTargetBySession, sshTmuxWrappedBySession, sshOscBuffers, recentWrites, restartKills: { has: (id) => restartPending(id as string) } }, // beta.33 S2.1.1: the teardown ledger's reader only (launch-bindings.ts sessionStoresForTest)
+  closeCodexRunScreen: (sessionId) => closeRunScreens(sessionId), ledgerStores: { sshNonceBySession, sshEntryNonceBySession, pendingWrites, launchPendingSessions, sshFlows, shellOnlyProfileHolds, windowClosersOnExit, codexHooksHeard, codexResumedById, codexRefusedHookLogged, agentRunFolders, uncertainCodexConversations, endingCodexRuns, lastResumeTarget, sshTargetBySession, endDispatchedBySession, sshSetupTargetBySession, sshTmuxWrappedBySession, sshOscBuffers, recentWrites }, // beta.33 S2.1.1: the teardown ledger's reader only (launch-bindings.ts sessionStoresForTest)
 })
 /** 2.1.3-beta.19 section 2: what a provider's local launch group is handed
  *  (SessionProvider.localLaunch): its lifecycle core (the launch bindings'),

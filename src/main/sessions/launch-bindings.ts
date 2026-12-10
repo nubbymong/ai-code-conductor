@@ -95,8 +95,8 @@ import { forgetCodexSessionGuidance } from '../canvas/codex-guidance'
 import { tryGetProvider } from '../providers'
 import { launchKeptForUpdate, setKeptLaunchBindings, takeKeptSession, type KeptLaunch, type KeptLaunchFacts, type KeptUnseen } from './kept-launches'
 import { HelperPty } from '../session-helper/helper-pty'
-import { getSessionMeta, isPtySessionLive } from '../session-registry'
-import { launchProviderOf, setLaunchProvider } from './session-directory'
+import { getSessionMeta } from '../session-registry'
+import { currentRun, isLive, launchProviderOf, pendingStart, restartPending, setLaunchProvider } from './session-directory'
 // B1e: pty-manager.ts's hook transcript route asks it, through this module (its one import of the kept-session seam).
 export { keptForItsTab } from './kept-launches'
 
@@ -162,12 +162,12 @@ export interface LaunchBindingPorts {
 
 /** What the ledger asks of a store: whether it holds a key. A map, a set and a weak map all answer, and none can be written through this. */
 type Held = Pick<ReadonlySet<unknown>, 'has'>
-/** The per-session stores of pty-manager.ts the ports above do not carry, each by its own name there: these 22 and no other (a misspelt or a missing one does not compile). */
+/** The per-session stores of pty-manager.ts the ports above do not carry, each by its own name there: these 20 and no other (a misspelt or a missing one does not compile). */
 export interface LedgerStores {
   sshNonceBySession: Held; sshEntryNonceBySession: Held; pendingWrites: Held; launchPendingSessions: Held; sshFlows: Held; shellOnlyProfileHolds: Held
-  refreshWaitSpawns: Held; windowClosersOnExit: Held; codexHooksHeard: Held; codexResumedById: Held; codexRefusedHookLogged: Held
+  windowClosersOnExit: Held; codexHooksHeard: Held; codexResumedById: Held; codexRefusedHookLogged: Held
   agentRunFolders: Pick<ReadonlyMap<unknown, { sessionId: string }>, 'values'>; uncertainCodexConversations: Held; endingCodexRuns: Held; lastResumeTarget: Held
-  sshTargetBySession: Held; endDispatchedBySession: Held; sshSetupTargetBySession: Held; sshTmuxWrappedBySession: Held; sshOscBuffers: Held; recentWrites: Held; restartKills: Held
+  sshTargetBySession: Held; endDispatchedBySession: Held; sshSetupTargetBySession: Held; sshTmuxWrappedBySession: Held; sshOscBuffers: Held; recentWrites: Held
 }
 
 let registered: LaunchBindingPorts | null = null
@@ -676,9 +676,13 @@ export function lifecycleCore(): LifecycleCore {
 }
 
 /**
- * beta.33 S2.1.1 (planning #307 phase 3): what pty-manager.ts and the session
- * registry hold for `sessionId` now, one answer a store, for the teardown
- * ledger (tests/unit/sessions/teardown-ledger.test.ts). The ledger names no
+ * beta.33 S2.1.1 (planning #307 phase 3): what pty-manager.ts, the session
+ * directory and the session registry hold for `sessionId` now, one answer a
+ * store, for the teardown ledger (tests/unit/sessions/teardown-ledger.test.ts).
+ * Four facts are the tab record's fields since beta.34 S2.2, and are read from
+ * the session directory itself, under the names they had as stores: the run
+ * (ptySessions), the pending start (refreshWaitSpawns), the Restart mark
+ * (restartKills) and the live mark (livePtySessions). The ledger names no
  * provider, so a store of the second provider's launch is answered under its
  * name with that provider's word dropped (SESSION_STORE_NAMES gives the real
  * one). A store keyed by a process, a lease or a conversation is answered over
@@ -687,7 +691,7 @@ export function lifecycleCore(): LifecycleCore {
  * so itself; nothing here reads "not held" by default.
  */
 export const SESSION_STORE_NAMES = {
-  ptySessions: 'ptySessions', refreshWaitSpawns: 'refreshWaitSpawns', restartKills: 'restartKills', agentRunFolders: 'agentRunFolders',
+  ptySessions: 'session-directory run', refreshWaitSpawns: 'session-directory starting', restartKills: 'session-directory restartMark', agentRunFolders: 'agentRunFolders',
   launchPendingSessions: 'launchPendingSessions', pendingWrites: 'pendingWrites', recentWrites: 'recentWrites',
   sshNonceBySession: 'sshNonceBySession', sshEntryNonceBySession: 'sshEntryNonceBySession', sshFlows: 'sshFlows', sshOscBuffers: 'sshOscBuffers',
   sshTargetBySession: 'sshTargetBySession', sshSetupTargetBySession: 'sshSetupTargetBySession', endDispatchedBySession: 'endDispatchedBySession',
@@ -699,7 +703,7 @@ export const SESSION_STORE_NAMES = {
   uncertainConversations: 'uncertainCodexConversations', lastResumeTarget: 'lastResumeTarget', indexedRuns: 'indexedRuns',
   notIndexedSessions: 'notIndexedSessions', claudeTranscripts: 'claudeTranscripts', claudeFolders: 'claudeFolders',
   windowClosersOnExit: 'windowClosersOnExit', shellOnlyProfileHolds: 'shellOnlyProfileHolds',
-  livePtySessions: 'session-registry livePtySessions', sessionMeta: 'session-registry registry',
+  livePtySessions: 'session-directory live', sessionMeta: 'session-registry registry',
 } as const
 export type SessionStoreFact = keyof typeof SESSION_STORE_NAMES
 export function sessionStoresForTest(sessionId: string, keys: { runs?: readonly pty.IPty[]; leases?: readonly AccountLease[]; conversations?: readonly string[] } = {}): Record<SessionStoreFact, boolean | null> {
@@ -714,12 +718,15 @@ export function sessionStoresForTest(sessionId: string, keys: { runs?: readonly 
   facts.takenLeases = over(keys.leases, stores.takenCodexLeases)
   facts.windowClosersOnExit = over(keys.runs, stores.windowClosersOnExit)
   facts.uncertainConversations = over(keys.conversations?.map((c) => c.toLowerCase()), stores.uncertainCodexConversations)
-  facts.livePtySessions = isPtySessionLive(sessionId)
+  facts.ptySessions = currentRun(sessionId) !== null
+  facts.refreshWaitSpawns = pendingStart(sessionId) !== undefined
+  facts.restartKills = restartPending(sessionId)
+  facts.livePtySessions = isLive(sessionId)
   facts.sessionMeta = getSessionMeta(sessionId) !== undefined
   return facts
 }
 /** The process now registered for `sessionId` (the key of the process-keyed facts), for a harness that never made it: a tab through the helper on another machine. */
-export function sessionRunForTest(sessionId: string): pty.IPty | undefined { return ports().ptySessions.get(sessionId)?.ptyProcess }
+export function sessionRunForTest(sessionId: string): pty.IPty | undefined { return currentRun(sessionId)?.ptyProcess }
 
 /** Teardown, first part (cleanupSessionResources): what the session's
  *  provider's own launch holds goes, by its lifecycle object's unbind (a Codex
