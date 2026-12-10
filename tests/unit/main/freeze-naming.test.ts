@@ -119,13 +119,34 @@ describe('in flight, and the slowest that overlapped', () => {
 
   it('none in flight but one overlapped: the line says so, and names the slowest with its time', async () => {
     startJankDetector(() => now)
-    now += 2_000
+    now += 500
     const end = ops.noteMainThreadOp('ipc pty:resize')
     now += 40
     end()
-    now += 960
+    now += 2_460
     await vi.advanceTimersByTimeAsync(250)
     expect(jank()).toEqual(['[jank] main loop stalled 3000ms (expected ~250ms) near tick (no tracked app operation held it); the slowest overlapping: ipc pty:resize (40ms)'])
+  })
+
+  // Fix round (review MINOR 4): the messages queued during a stall are
+  // handled once it ends, before the detector's tick, so they fall inside its
+  // window. One that took 5 ms or more is kept, and was named as "the slowest
+  // overlapping": the first message handled after the stall again. Only an
+  // op that began in the stall's first half (or before it) can be named so.
+  it('a 20 ms handler queued behind an 8 s stall is never named the slowest overlapping', async () => {
+    const { ipc } = fakeIpc()
+    trackIpcCalls(ipc as never)
+    ipc.on('cli:check', () => { now += 20 })
+    startJankDetector(() => now)
+    // An untracked hold of 8 s, then the queued message, then the tick.
+    now += 8_000
+    ipc.emit('cli:check', {})
+    now += 5
+    const r = ops.stallReport(1_000, now)
+    expect(r).toEqual({ inFlight: [], slowest: null })
+    await vi.advanceTimersByTimeAsync(250)
+    expect(jank()[0]).toContain('near tick (no tracked app operation in flight)')
+    expect(jank()[0]).not.toContain('cli:check')
   })
 
   it('an op shorter than 5 ms is not kept, so it is never named', () => {

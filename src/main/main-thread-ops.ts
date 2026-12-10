@@ -26,7 +26,10 @@
 // (the owner's keystrokes) never pushes the stall's own operation out, and is
 // never named as it. stallReport says which operations ran during a stall:
 // those in flight (each covering at least half of it) and the slowest that
-// overlapped it at all.
+// overlapped it and began in its first half (or before it): the messages
+// queued during a stall are handled once it ends, before the detector's tick,
+// so an op that began late in the window is, for all the detector can tell,
+// one of those, and is never named as the stall's.
 import { logInfo } from './debug-logger'
 
 /** A start that held the main thread longer than this is logged. */
@@ -102,7 +105,10 @@ function opsWithEnds(): Array<{ op: Op; end: number }> {
 
 /** The tracked operation that ran on the main thread at any time after
  *  `since` (still running, or ended after it), the longest if several did;
- *  null when none did. On the detector's clock (performance.now()). */
+ *  null when none did. On the detector's clock (performance.now()).
+ *  A TEST-ONLY SEAM since 2.1.3-beta.34: the jank detector reads stallReport,
+ *  and nothing in the app calls this; kept for the tests that pin what an
+ *  op covers. */
 export function mainThreadOpSince(since: number): string | null {
   let best: Op | null = null
   let bestMs = -1
@@ -122,7 +128,8 @@ export interface StallOp { label: string; ms: number; overlapMs: number }
 export interface StallReport {
   /** The operations that covered at least IN_FLIGHT_SHARE of it, most first. */
   inFlight: StallOp[]
-  /** Of every operation that overlapped it at all, the one that ran longest. */
+  /** Of the operations that overlapped it and began in its first half (or
+   *  before it), the one that ran longest. */
   slowest: StallOp | null
 }
 
@@ -130,18 +137,20 @@ export interface StallReport {
  *  detector's clock). */
 export function stallReport(since: number, until: number = clock()): StallReport {
   const gap = Math.max(0, until - since)
-  const overlapping: StallOp[] = []
+  const middle = since + gap / 2
+  const overlapping: Array<{ o: StallOp; early: boolean }> = []
   for (const { op, end } of opsWithEnds()) {
     const overlapMs = Math.min(end, until) - Math.max(op.startedAt, since)
     if (overlapMs <= 0) continue
-    overlapping.push({ label: op.label, ms: Math.round(end - op.startedAt), overlapMs: Math.round(overlapMs) })
+    overlapping.push({ o: { label: op.label, ms: Math.round(end - op.startedAt), overlapMs: Math.round(overlapMs) }, early: op.startedAt < middle })
   }
   const inFlight = overlapping
+    .map((x) => x.o)
     .filter((o) => gap > 0 && o.overlapMs >= gap * IN_FLIGHT_SHARE)
     .sort((a, b) => b.overlapMs - a.overlapMs)
     .slice(0, IN_FLIGHT_MAX)
   let slowest: StallOp | null = null
-  for (const o of overlapping) if (!slowest || o.ms > slowest.ms) slowest = o
+  for (const { o, early } of overlapping) if (early && (!slowest || o.ms > slowest.ms)) slowest = o
   return { inFlight, slowest }
 }
 
