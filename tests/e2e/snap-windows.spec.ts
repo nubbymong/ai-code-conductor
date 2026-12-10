@@ -267,6 +267,27 @@
  * the turn to Codex at rest again 0.3 s; the app launches Codex with
  * `-m gpt-6-astra`, and each press made one request, with no tools. The
  * part's readings go to $SNAP_E2E_OUT/codex-readings.json.
+ * THE FIRST TURN (2.1.3-beta.34). Codex 0.157.1's TUI draws a prompt in its
+ * history as soon as it takes it, and only then asks its app server to start
+ * the turn, which "can wait on remote work" (codex-rs/tui/src/chatwidget/
+ * input_submission.rs at rust-v0.157.1); the turn runs once Codex shows
+ * "esc to interrupt" on its status row. The first turn also starts the
+ * conversation itself (SessionStart comes with it: src/main/providers/codex/
+ * hooks.ts). Run 48623025819 (75b8be2ee, which over the green run
+ * 48615447841 changed only sidebar and session-input tests, the changelog
+ * and a fragment) went red at C2 run 1: the app pasted and sent the press on
+ * time, Codex showed the prompt in its history with no turn running, and no
+ * request reached the stand-in in CODEX_TURN_MS; on that runner the part's
+ * launch took 7458 ms and Codex's start (C1) 19941 ms, where 15 green runs
+ * of 2026-12-09 and 10 read 2100 to 4303 ms and 5043 to 6617 ms, and main
+ * logged a 513 ms file write and a 1203 ms stall of its loop at Codex's
+ * launch. The file to the turn read 1031 to 1278 ms in all 90 presses of
+ * those 15 runs, so CODEX_TURN_MS (20 s) is not raised and still bounds
+ * every later turn from the send. The first turn's start is Codex finishing
+ * its own start, so it is bounded by CODEX_START_MS instead, from the send;
+ * once Codex shows it running, its request reaches the stand-in within
+ * CODEX_TURN_MS (expectCodexTurn). The readings codexSentToRunningMs and
+ * codexSentToTurnMs time both.
  */
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { execFile, spawn, spawnSync } from 'child_process'
@@ -1506,6 +1527,38 @@ async function expectCodexAtRestWithCount(): Promise<void> {
   await expect.poll(twice, { timeout: CODEX_TURN_MS, intervals: [250] }).toBe(true)
 }
 
+/** Codex's own sign that a turn runs: "esc to interrupt" on its status row
+ *  (src/shared/codex-screen.ts BUSY_RE, read from the real TUIs). */
+const CODEX_TURN_RUNNING_RE = /esc to interrupt/i
+
+/** The press's turn at the stand-in, after the app sent the press (see the
+ *  header, THE FIRST TURN). Codex draws the prompt in its history when it
+ *  takes it, before its turn starts; the turn runs from when Codex shows it
+ *  running. A later turn reaches the stand-in within CODEX_TURN_MS of the
+ *  send, as always. The conversation's first turn starts within
+ *  CODEX_START_MS of the send, and once Codex shows it running, reaches the
+ *  stand-in within CODEX_TURN_MS of that. Readings: codexSentToRunningMs
+ *  when the running row was seen, codexSentToTurnMs. */
+async function expectCodexTurn(turnsBefore: number, firstTurn: boolean): Promise<void> {
+  const sentAt = performance.now()
+  let runningAt: number | null = null
+  for (;;) {
+    if (codexTurns().length > turnsBefore) break
+    const now = performance.now()
+    if (runningAt === null && CODEX_TURN_RUNNING_RE.test(await codexScreen().catch(() => ''))) {
+      runningAt = now
+      push('codexSentToRunningMs', Math.round(now - sentAt))
+    }
+    const deadline = !firstTurn ? sentAt + CODEX_TURN_MS : runningAt === null ? sentAt + CODEX_START_MS : runningAt + CODEX_TURN_MS
+    if (now >= deadline) break
+    await sleep(100)
+  }
+  const waited = Math.round(performance.now() - sentAt)
+  const running = runningAt === null ? 'Codex never showed a turn running' : `Codex showed the turn running ${Math.round(runningAt - sentAt)} ms after the send`
+  expect(codexTurns().length, `no turn at the stand-in ${waited} ms after the app sent the press (${firstTurn ? 'the conversation\'s first turn' : 'a later turn'}); ${running}`).toBeGreaterThan(turnsBefore)
+  push('codexSentToTurnMs', waited)
+}
+
 /** After a press into the Codex tab: the one JPEG it saved (its size, not all
  *  black); one new-engine line; main's one line saying Codex's clipboard
  *  paste pasted and sent it (since 2.1.3-beta.21, ADR-032: the picture on the
@@ -1515,7 +1568,7 @@ async function expectCodexAtRestWithCount(): Promise<void> {
  *  every picture pressed so far, in order, each once, the newest that
  *  picture by its decoded pixels (Codex sends the whole conversation each
  *  turn). Then Codex back at rest with its count, and still that one turn. */
-async function expectSentToCodex(before: string[], turnsBefore: number, answeredAt: number, width: number, height: number, from: Mark, linePattern: RegExp): Promise<void> {
+async function expectSentToCodex(before: string[], turnsBefore: number, answeredAt: number, width: number, height: number, from: Mark, linePattern: RegExp, firstTurn = false): Promise<void> {
   await expect.poll(() => jpegs().filter((f) => !before.includes(f)).length, { timeout: OVERLAY_MS, intervals: [50] }).toBe(1)
   push('codexEnterToFileMs', Math.round(performance.now() - answeredAt))
   const savedAt = performance.now()
@@ -1544,7 +1597,7 @@ async function expectSentToCodex(before: string[], turnsBefore: number, answered
     // press's picture again cannot pass as this one's.
     expect(codexSent, 'this press\'s picture differs from every earlier press\'s').not.toContain(ref.rgbaSha256)
     codexSent.push(ref.rgbaSha256!)
-    await expect.poll(() => codexTurns().length, { timeout: CODEX_TURN_MS, intervals: [100] }).toBeGreaterThan(turnsBefore)
+    await expectCodexTurn(turnsBefore, firstTurn)
     push('codexFileToTurnMs', Math.round(performance.now() - savedAt))
     const turn = codexTurns()[turnsBefore]
     expect((turn.images ?? []).map(turnPicture), 'the turn\'s pictures: every picture pressed so far, in order, each once, by its pixels').toEqual(codexSent)
@@ -1670,7 +1723,8 @@ test.describe('Snap into a Codex tab on Windows while Codex shows its warning co
 
   for (let run = 1; run <= RUNS; run++) {
     test(`C2 RECTANGLE run ${run}: a 200 by 120 DIP drag and Enter while Codex shows its warning count go to Codex as one turn carrying the picture`, async () => {
-      test.setTimeout(PRESS_TEST_MS + 2 * CODEX_TURN_MS)
+      // Run 1 is the conversation's first turn (THE FIRST TURN in the header).
+      test.setTimeout(PRESS_TEST_MS + 2 * CODEX_TURN_MS + (run === 1 ? CODEX_START_MS + CODEX_TURN_MS : 0))
       await expectCodexAtRestWithCount()
       const before = jpegs()
       const turnsBefore = codexTurns().length
@@ -1689,7 +1743,7 @@ test.describe('Snap into a Codex tab on Windows while Codex shows its warning co
       const answeredAt = performance.now()
       await answer(overlay, () => overlay.keyboard.press('Enter'))
       await expectOverlayGone()
-      await expectSentToCodex(before, turnsBefore, answeredAt, width, height, from, /^\[snap\] new engine: a rectangle of display \d+, /)
+      await expectSentToCodex(before, turnsBefore, answeredAt, width, height, from, /^\[snap\] new engine: a rectangle of display \d+, /, run === 1)
     })
   }
 
