@@ -206,6 +206,46 @@ describe('the pending start', () => {
   })
 })
 
+describe('the run\'s input (plan S2.4)', () => {
+  const fields = (pid: number) => ({ ptyProcess: proc(pid), window: win, agent: null, appStartedCli: false })
+  const FRESH = { pending: [], lastSubmit: null }
+
+  it('a run is adopted with its own input: the launch line\'s hold only when asked, nothing held, no submitted write', () => {
+    expect(dir.adoptRun(fresh(), fields(30), true).input).toEqual({ launchPending: true, ...FRESH })
+    expect(dir.adoptRun(fresh(), fields(31)).input, 'no hold unless asked').toEqual({ launchPending: false, ...FRESH })
+  })
+
+  it('a newer run of the tab starts with its own; the one it replaced keeps its own, and the tab\'s is the current run\'s', () => {
+    const id = fresh()
+    const a = dir.adoptRun(id, fields(32), true)
+    a.input.pending.push('held\r')
+    a.input.lastSubmit = { data: 'held\r', at: 1 }
+    const b = dir.adoptRun(id, fields(33), true)
+    expect(b.input).toEqual({ launchPending: true, ...FRESH })
+    expect(b.input).not.toBe(a.input)
+    expect(dir.currentRun(id)?.input).toBe(b.input)
+    expect(a.input.pending, 'the replaced run\'s, untouched').toEqual(['held\r'])
+  })
+
+  it('a dropped run takes its input along: the tab has none until its next run, which starts fresh', () => {
+    for (const phase of ['detached', 'ending', 'ended'] as const) {
+      const id = fresh()
+      const a = dir.adoptRun(id, fields(34), true)
+      a.input.pending.push('held\r')
+      dir.dropRun(id, phase)
+      expect(dir.currentRun(id)?.input, phase).toBeUndefined()
+      expect(dir.adoptRun(id, fields(35)).input, `${phase}: the next run`).toEqual({ launchPending: false, ...FRESH })
+    }
+  })
+
+  it('a pending start holds no writes (plan 1.5 H6: a write to a tab with no process is dropped): its fields are these four', () => {
+    const text = readFileSync(resolve(__dirname, '..', '..', '..', 'src', 'main', 'sessions', 'session-directory.ts'), 'utf8').replace(/\r\n/g, '\n')
+    const body = /export interface PendingStart \{\n([\s\S]*?)\n\}/.exec(text)?.[1] ?? ''
+    const names = [...body.matchAll(/^ {2}(?:readonly )?(\w+)\??:/gm)].map((m) => m[1])
+    expect(names).toEqual(['cancel', 'abandonedTeardown', 'window', 'agent'])
+  })
+})
+
 describe('the Restart mark', () => {
   it('taken once; marked again it is the newest; past the bound the oldest go', () => {
     const ids = [fresh(), fresh(), fresh(), fresh()]

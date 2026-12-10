@@ -162,12 +162,12 @@ export interface LaunchBindingPorts {
 
 /** What the ledger asks of a store: whether it holds a key. A map, a set and a weak map all answer, and none can be written through this. */
 type Held = Pick<ReadonlySet<unknown>, 'has'>
-/** The per-session stores of pty-manager.ts the ports above do not carry, each by its own name there: these 20 and no other (a misspelt or a missing one does not compile). */
+/** The per-session stores of pty-manager.ts the ports above do not carry, each by its own name there: these 17 and no other (a misspelt or a missing one does not compile). */
 export interface LedgerStores {
-  sshNonceBySession: Held; sshEntryNonceBySession: Held; pendingWrites: Held; launchPendingSessions: Held; sshFlows: Held; shellOnlyProfileHolds: Held
+  sshNonceBySession: Held; sshEntryNonceBySession: Held; sshFlows: Held; shellOnlyProfileHolds: Held
   windowClosersOnExit: Held; codexHooksHeard: Held; codexResumedById: Held; codexRefusedHookLogged: Held
   agentRunFolders: Pick<ReadonlyMap<unknown, { sessionId: string }>, 'values'>; uncertainCodexConversations: Held; endingCodexRuns: Held; lastResumeTarget: Held
-  sshTargetBySession: Held; endDispatchedBySession: Held; sshSetupTargetBySession: Held; sshTmuxWrappedBySession: Held; sshOscBuffers: Held; recentWrites: Held
+  sshTargetBySession: Held; endDispatchedBySession: Held; sshSetupTargetBySession: Held; sshTmuxWrappedBySession: Held; sshOscBuffers: Held
 }
 
 let registered: LaunchBindingPorts | null = null
@@ -682,7 +682,10 @@ export function lifecycleCore(): LifecycleCore {
  * Four facts are the tab record's fields since beta.34 S2.2, and are read from
  * the session directory itself, under the names they had as stores: the run
  * (ptySessions), the pending start (refreshWaitSpawns), the Restart mark
- * (restartKills) and the live mark (livePtySessions). The ledger names no
+ * (restartKills) and the live mark (livePtySessions). Three more are the
+ * current run's input since S2.4, read the same way: its launch line's hold
+ * (launchPendingSessions), the writes held behind it (pendingWrites) and its
+ * last submitted write (recentWrites). The ledger names no
  * provider, so a store of the second provider's launch is answered under its
  * name with that provider's word dropped (SESSION_STORE_NAMES gives the real
  * one). A store keyed by a process, a lease or a conversation is answered over
@@ -692,7 +695,7 @@ export function lifecycleCore(): LifecycleCore {
  */
 export const SESSION_STORE_NAMES = {
   ptySessions: 'session-directory run', refreshWaitSpawns: 'session-directory starting', restartKills: 'session-directory restartMark', agentRunFolders: 'agentRunFolders',
-  launchPendingSessions: 'launchPendingSessions', pendingWrites: 'pendingWrites', recentWrites: 'recentWrites',
+  launchPendingSessions: 'session-directory run.input.launchPending', pendingWrites: 'session-directory run.input.pending', recentWrites: 'session-directory run.input.lastSubmit',
   sshNonceBySession: 'sshNonceBySession', sshEntryNonceBySession: 'sshEntryNonceBySession', sshFlows: 'sshFlows', sshOscBuffers: 'sshOscBuffers',
   sshTargetBySession: 'sshTargetBySession', sshSetupTargetBySession: 'sshSetupTargetBySession', endDispatchedBySession: 'endDispatchedBySession',
   sshTmuxWrappedBySession: 'sshTmuxWrappedBySession',
@@ -719,6 +722,10 @@ export function sessionStoresForTest(sessionId: string, keys: { runs?: readonly 
   facts.windowClosersOnExit = over(keys.runs, stores.windowClosersOnExit)
   facts.uncertainConversations = over(keys.conversations?.map((c) => c.toLowerCase()), stores.uncertainCodexConversations)
   facts.ptySessions = currentRun(sessionId) !== null
+  const input = currentRun(sessionId)?.input
+  facts.launchPendingSessions = input?.launchPending === true
+  facts.pendingWrites = (input?.pending.length ?? 0) > 0
+  facts.recentWrites = (input?.lastSubmit ?? null) !== null
   facts.refreshWaitSpawns = pendingStart(sessionId) !== undefined
   facts.restartKills = restartPending(sessionId)
   facts.livePtySessions = isLive(sessionId)

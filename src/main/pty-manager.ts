@@ -93,7 +93,8 @@ import { emitRunOutput, emitSessionOutput, MAIN_LINE, setSessionOutputWatchdog, 
 import { clearCodexIdleAttention } from './codex-idle-attention'
 import { SSH_ATTENTION_OSC_PREFIX, SSH_ATTENTION_MAX_PAYLOAD, parseSshAttentionPayload, deliverRemoteAttention } from './ssh-attention'
 import type { HookEvent } from '../shared/hook-types'
-import { adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, isCurrent, isLiveOrStarting, markRestart, pendingStart, pendingStarts, runningIds, runsById, setPendingStart, takeRestart, type PendingStart, type Run } from './sessions/session-directory'
+import { adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, isCurrent, isLiveOrStarting, markRestart, pendingStart, pendingStarts, runningIds, runsById, setPendingStart, takeRestart, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
+import { repeatOf } from './sessions/run-input'
 import { setLaunchBindingPorts, lifecycleCore, noteLaunchProvider, mintCodexHooks, keepCodexHooks, bindCodexLease, bindCodexPane, bindLoggingRun, unbindLaunchFiles, unbindLaunchProvider, unbindLaunchTelemetry, unbindLaunchRegistrations, takeOverKeptLaunch, removeFailedLaunchFiles, keepServedToken, keptForItsTab, type KeptSessionTakenOver } from './sessions/launch-bindings'
 
 import * as path from 'path'
@@ -171,20 +172,6 @@ export const CONTAINER_ENTRY_ERROR_RE = /Error response from daemon|No such cont
  * prompt never matches SHELL_PROMPT_RE reaches the idle path only).
  */
 export const CONTAINER_ENGINE_NOT_FOUND_RE = /(?:^|[\r\n])[^\r\n]{0,40}(?:docker|podman): (?:command )?not found\s*(?:\r|$)|(?:^|[\r\n])[^\r\n]{0,40}command not found: (?:docker|podman)\s*(?:\r|$)/im
-
-// Writes held behind a launch line (launchPendingSessions), replayed in order once it is written
-const pendingWrites = new Map<string, string[]>()
-
-/**
- * Sessions whose PTY exists but is still the bare shell, waiting for the launch
- * line queued 300ms behind it. A write that lands in that window used to go
- * straight to the shell, and a trailing `\r` submitted it as a SHELL COMMAND --
- * an Ask Conductor question typed at a session that was still starting was
- * executed by PowerShell instead of being asked of Claude. `writePty` buffers
- * while a session is in here, and the launch timer replays once the real
- * program owns the terminal.
- */
-const launchPendingSessions = new Set<string>()
 
 // The SSH block of a spawn (its own module, so remote-helper/ can read it).
 export type { SSHOptions } from './ssh-options'
@@ -2743,36 +2730,36 @@ function spawnPtyResolved(
   // that provider in use for as long as it is open (countUnleasedAgentSessions).
   let signInPtyProvider: ProviderId | null = null
 
-  // See `launchPendingSessions`. A session with a launch line is not ready for
-  // input until that line has been written, so hold writes until then and flush
-  // here. Always paired with `launchPendingSessions.delete` so a failed or
-  // raced launch releases the hold instead of buffering forever.
+  // The launch line's hold (RunInput.launchPending, plan S2.4): a PTY exists
+  // ~300 ms before its launch line is written, a bare shell all that time, and
+  // a write landing there with a trailing `\r` ran as a SHELL COMMAND (an Ask
+  // Conductor question executed by PowerShell). So the run is adopted with the
+  // hold and writePty holds its writes on it; the launch timer releases them
+  // here, in order, or drops them when the launch never landed (the run was
+  // killed or replaced inside the window, or the write threw). The hold is the
+  // run's own: a newer run of the tab has its own, which this timer never touches.
   let launchWriteScheduled = false
   const releaseLaunchHold = () => {
-    launchPendingSessions.delete(sessionId)
-    const pending = pendingWrites.get(sessionId)
-    if (!pending) return
-    logInfo(`[pty] Replaying ${pending.length} buffered write(s) for ${sessionId}`)
-    for (const data of pending) {
+    const input = run?.input
+    if (!input) return
+    input.launchPending = false
+    if (!input.pending.length) return
+    logInfo(`[pty] Replaying ${input.pending.length} buffered write(s) for ${sessionId}`)
+    for (const data of input.pending) {
       // Same chunking rule the live path uses: a paste larger than
       // WRITE_CHUNK_SIZE overflows/truncates ConPTY's input buffer if written in
       // one go. Holding a write must not change how it is delivered.
       if (data.length > WRITE_CHUNK_SIZE) writeChunked(run, data)
       else ptyProcess.write(data)
     }
-    pendingWrites.delete(sessionId)
+    input.pending.length = 0
   }
-  /**
-   * The launch never landed (the PTY was killed/replaced inside the window, or
-   * the launch write threw). There is no program to deliver held writes to, so
-   * drop them with the hold -- leaving them buffered orphans them: nothing
-   * replays that buffer, and it survives until session teardown.
-   */
   const abandonLaunchHold = () => {
-    launchPendingSessions.delete(sessionId)
-    const dropped = pendingWrites.get(sessionId)?.length ?? 0
-    if (dropped > 0) logWarn(`[pty] Dropping ${dropped} held write(s) for ${sessionId}: launch never completed`)
-    pendingWrites.delete(sessionId)
+    const input = run?.input
+    if (!input) return
+    input.launchPending = false
+    if (input.pending.length > 0) logWarn(`[pty] Dropping ${input.pending.length} held write(s) for ${sessionId}: launch never completed`)
+    input.pending.length = 0
   }
 
   sshBranch: if (options?.ssh) {
@@ -6217,7 +6204,6 @@ function spawnPtyResolved(
       const launchLine = buildTerminalLaunchLine(options?.terminalOptions, isWin)
 
       launchWriteScheduled = true
-      launchPendingSessions.add(sessionId)
       setTimeout(() => whenHeldKnown(ptyProcess, (held) => {
         // Liveness guard: a kill / Restart / app-quit can land in this wait (300ms, then
         // whether a take-over held) — writing to a dead or already-replaced PTY here would throw
@@ -6602,7 +6588,6 @@ function spawnPtyResolved(
           userArgs, useResumePicker: !!options?.useResumePicker, pickerScript, resumeUuid, sessionId,
         })
         launchWriteScheduled = true
-        launchPendingSessions.add(sessionId)
         setTimeout(() => {
           // Liveness guard (see shell-only branch): the 300ms launch-write can race a kill / Restart / app-quit;
           // writing to a dead/replaced PTY from this timer would crash main. Only write when our PTY is still registered.
@@ -6644,7 +6629,7 @@ function spawnPtyResolved(
   // terminal here (agent null, appStartedCli false), and `signInProvider`
   // makes it count as the provider it starts in use while it is open
   // (Run.signInProvider).
-  run = adoptRun(sessionId, { ptyProcess, window: win, agent: options?.shellOnly ? null : (options?.provider ?? 'claude'), appStartedCli: localLaunch !== null, ...(signInPtyProvider !== null ? { signInProvider: signInPtyProvider } : {}) })
+  run = adoptRun(sessionId, { ptyProcess, window: win, agent: options?.shellOnly ? null : (options?.provider ?? 'claude'), appStartedCli: localLaunch !== null, ...(signInPtyProvider !== null ? { signInProvider: signInPtyProvider } : {}) }, launchWriteScheduled)
   // 2.1.3-beta.19 section 2: whose lifecycle object its teardown's first part asks.
   if (localLaunch) noteLaunchProvider(sessionId, localLaunch.id)
   // P3.15 rounds 3 and 4 (K1, P4): every session's PTY, of every kind: an
@@ -6677,11 +6662,6 @@ function spawnPtyResolved(
       rows: options?.rows,
     })
   }
-
-  // Replay any buffered writes (from commands sent before PTY was ready). When a
-  // launch line is queued, its timer owns the replay so the buffered write lands
-  // in the process the user meant, not in the shell that is about to be replaced.
-  if (!launchWriteScheduled) releaseLaunchHold()
 
   const { logSup, codexLocalRun } = bindLoggingRun({
     sessionId, options, localLaunch, effectiveLaunchCwd, resumeUuidForBind, resolvedProfileId, codexLaunchedAt, claudeLaunchedAt,
@@ -6822,8 +6802,8 @@ function spawnPtyResolved(
       // P6: clear opt-in registration and per-session usage record.
       unregisterCodexReviewSession(sessionId)
       disposeCodexReviewUsage(sessionId)
-      // Locality fix: stop the Codex telemetry tail poller + drop the four
-      // per-session write buffers (the channel paste queue (session-input) / pendingWrites / recentWrites /
+      // Locality fix: stop the Codex telemetry tail poller + drop the
+      // per-session write buffers (the channel paste queue (session-input) /
       // sshOscBuffers) and the SSH flow on NATURAL exit too — previously only
       // killPty did this, so a session whose process exited on its own (Codex
       // exit/quit, crash) leaked the 2Hz full-file telemetry read + its maps
@@ -6908,26 +6888,8 @@ function writeChunked(run: Run | null, data: string): void {
   })
 }
 
-// Track recent SUBMITTED writes per session to detect + suppress accidental double-sends.
-// A prompt being submitted twice causes two Claude API calls and can trigger rate limits.
-//
-// Only writes that end in \r or \n are considered — those are "submitted" payloads:
-//   - Command button clicks (`fullCommand + '\r'`)
-//   - Screenshot path sends (`path + '\r'`)
-//   - Right-click paste of multi-line text
-//
-// Individual keystrokes and escape sequences (arrow keys, function keys, Unicode chars,
-// ANSI sequences) do NOT end in \r and pass through unchanged — so terminal navigation,
-// rapid typing, and non-Latin input work normally.
-const DEDUPE_WINDOW_MS = 300
-const recentWrites = new Map<string, { data: string; ts: number }>()
-
-function isSubmittedPayload(data: string): boolean {
-  // Multi-byte payload that ends in \r or \n — treat as an atomic "submit"
-  if (data.length < 2) return false
-  const last = data.charCodeAt(data.length - 1)
-  return last === 13 /* \r */ || last === 10 /* \n */
-}
+/** The CLI setup terminal's 300 ms repeat check: it is the setup screen's, not a tab, so it has no run to carry it. */
+const cliSetupSubmits: Pick<RunInput, 'lastSubmit'> = { lastSubmit: null }
 
 // 2.1.3-beta.9 A1, A2: the session input module (./session-input) types for
 // the app (the Watchdog's retry, a canvas marker, Ask Conductor's question, a
@@ -6946,7 +6908,7 @@ setLaunchBindingPorts({
   notIndexedSessions, codexContextRollouts, keptCodexConversations, lastCodexHookRollout, claudeTranscripts, claudeFolders, codexFolders,
   noteGatewayToken, dropGatewayToken, forgetCodexHooks, keepCodexConversation, markCodexConversationUncertain, clearCodexDoubtFromHook,
   noteCodexContextRollout, endSessionNotIndexed, noteCodexFolder, savedConfigLoggingOff, noteClaudeFolder, noteClaudeTranscript, markSessionNotIndexed, noteAgentRunFolder, codexRunWriters,
-  closeCodexRunScreen: (sessionId) => closeRunScreens(sessionId), ledgerStores: { sshNonceBySession, sshEntryNonceBySession, pendingWrites, launchPendingSessions, sshFlows, shellOnlyProfileHolds, windowClosersOnExit, codexHooksHeard, codexResumedById, codexRefusedHookLogged, agentRunFolders, uncertainCodexConversations, endingCodexRuns, lastResumeTarget, sshTargetBySession, endDispatchedBySession, sshSetupTargetBySession, sshTmuxWrappedBySession, sshOscBuffers, recentWrites }, // beta.33 S2.1.1: the teardown ledger's reader only (launch-bindings.ts sessionStoresForTest)
+  closeCodexRunScreen: (sessionId) => closeRunScreens(sessionId), ledgerStores: { sshNonceBySession, sshEntryNonceBySession, sshFlows, shellOnlyProfileHolds, windowClosersOnExit, codexHooksHeard, codexResumedById, codexRefusedHookLogged, agentRunFolders, uncertainCodexConversations, endingCodexRuns, lastResumeTarget, sshTargetBySession, endDispatchedBySession, sshSetupTargetBySession, sshTmuxWrappedBySession, sshOscBuffers }, // beta.33 S2.1.1: the teardown ledger's reader only (launch-bindings.ts sessionStoresForTest)
 })
 /** 2.1.3-beta.19 section 2: what a provider's local launch group is handed
  *  (SessionProvider.localLaunch): its lifecycle core (the launch bindings'),
@@ -6988,27 +6950,21 @@ export function writePty(sessionId: string, data: string): void {
     logInfo(`[pty] Dropped write for ${sessionId} (${Buffer.byteLength(data)} bytes): ${pendingStart(sessionId) ? 'its spawn has not started' : 'it has no process'}`)
     return
   }
-  // Dedupe guard: suppress identical repeats of submitted payloads within a short window.
-  // This protects against double-sends from double-clicks, React effect races, event
-  // listeners firing twice, etc. Only applies to "submitted" writes (ending in \r or \n)
-  // so keystrokes and escape sequences are never blocked.
-  if (isSubmittedPayload(data)) {
-    const recent = recentWrites.get(sessionId)
-    const now = Date.now()
-    if (recent && recent.data === data && (now - recent.ts) < DEDUPE_WINDOW_MS) {
-      // Do NOT log the payload content — it can contain user prompts,
-      // credentials, or other sensitive text that we don't want in log files.
-      // Only log the metadata needed to diagnose the source of the duplicate.
-      logInfo(`[pty] DUPLICATE SUBMIT SUPPRESSED for ${sessionId} (${now - recent.ts}ms apart, ${data.length} bytes)`)
-      return
-    }
-    recentWrites.set(sessionId, { data, ts: now })
+  // The 300 ms repeat check (sessions/run-input.ts): a double send of the
+  // same submitted line is suppressed; keystrokes and escapes never are.
+  const repeat = repeatOf(session?.input ?? cliSetupSubmits, data, Date.now())
+  if (repeat !== null) {
+    // Do NOT log the payload content — it can contain user prompts,
+    // credentials, or other sensitive text that we don't want in log files.
+    // Only log the metadata needed to diagnose the source of the duplicate.
+    logInfo(`[pty] DUPLICATE SUBMIT SUPPRESSED for ${sessionId} (${repeat}ms apart, ${data.length} bytes)`)
+    return
   }
 
   try {
     if (!session) {
       writeCliSetupPty(data)
-    } else if (!launchPendingSessions.has(sessionId)) {
+    } else if (!session.input.launchPending) {
       if (data.length > WRITE_CHUNK_SIZE) {
         writeChunked(session, data)
       } else {
@@ -7016,12 +6972,10 @@ export function writePty(sessionId: string, data: string): void {
       }
     } else {
       // The PTY exists but is still the bare shell waiting for its launch
-      // line (launchPendingSessions): writing now would hand the text to THAT
-      // shell, so it is held and replayed once the line is written.
-      const pending = pendingWrites.get(sessionId) || []
-      pending.push(data)
-      pendingWrites.set(sessionId, pending)
-      logInfo(`[pty] Buffered write for ${sessionId} (launch line still pending, ${pending.length} pending)`)
+      // line (the run's hold, spawnPtyResolved): writing now would hand the
+      // text to THAT shell, so it is held and replayed once the line is written.
+      session.input.pending.push(data)
+      logInfo(`[pty] Buffered write for ${sessionId} (launch line still pending, ${session.input.pending.length} pending)`)
     }
   } catch (err: unknown) {
     const code = (err as NodeJS.ErrnoException)?.code
@@ -7056,9 +7010,9 @@ export function resizePty(sessionId: string, cols: number, rows: number): void {
  * entry is already absent — so it is safe to run on both paths (a user-kill fires
  * killPty AND later the async onExit with weAreCurrent, and a natural exit fires
  * only onExit). Consolidating here is what fixes the locality minors: codex
- * telemetry + the four per-session buffers (pendingWrites / recentWrites /
- * sshOscBuffers / the channel paste queue) used to be cleaned only by killPty, leaking on
- * naturally-exiting sessions.
+ * telemetry + the per-session buffers (sshOscBuffers / the channel paste
+ * queue) used to be cleaned only by killPty, leaking on naturally-exiting
+ * sessions. A run's input goes with the run (plan S2.4).
  */
 function cleanupSessionResources(sessionId: string): void {
   // #48: release the shell-only profile hold. No-op for every other session.
@@ -7075,9 +7029,6 @@ function cleanupSessionResources(sessionId: string): void {
   // terminal mount from 0, so the new process's count starts from 0 too, on
   // either ConPTY. A no-op when there is none.
   getPtyIntegrityMonitor()?.resetSession(sessionId)
-  pendingWrites.delete(sessionId)
-  launchPendingSessions.delete(sessionId)
-  recentWrites.delete(sessionId)
   sshOscBuffers.delete(sessionId)
   // #242 finding I1: drop ALL of this session's sentinel buffers alongside its
   // OSC sibling above -- same per-session-map shape, same leak risk if omitted.

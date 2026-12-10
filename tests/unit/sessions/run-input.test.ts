@@ -92,6 +92,7 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
 const { _setRootsForTest, getProfileConfigDir } = await import('../../../src/main/account-profiles')
 const { spawnPty, killPty, writePty, beginSpawnPreparation, isSessionWritable, isSessionLiveOrStarting } = await import('../../../src/main/pty-manager')
 const { sessionStoresForTest } = await import('../../../src/main/sessions/launch-bindings')
+const { repeatOf } = await import('../../../src/main/sessions/run-input')
 const consumers = await import('../../../src/main/profile-consumers')
 const { registerProvider } = await import('../../../src/main/providers')
 const { ClaudeProvider } = await import('../../../src/main/providers/claude')
@@ -175,6 +176,24 @@ describe('the launch line\'s hold: typed before the launch line is written, held
     vi.advanceTimersByTime(300)
     expect(proc.written.at(-1)).toBe('ls\r')
     expect(proc.written.filter((s) => s === 'ls\r')).toHaveLength(1)
+  })
+
+  // Red on the base: the hold and the held writes were keyed by the tab, so the first launch's timer, finding its run
+  // replaced, let go of the second run's hold and dropped its held write, and the next write went to the bare shell.
+  it('a Restart inside the 300 ms: the first launch\'s timer leaves the new run\'s hold and held writes alone', () => {
+    spawnPty(win, id, WITH_LINE)
+    vi.advanceTimersByTime(100)
+    killPty(id, { reason: 'restart' })
+    spawnPty(win, id, WITH_LINE)
+    const next = last()
+    writePty(id, 'asked\r')
+    vi.advanceTimersByTime(250)
+    expect(held(id), 'at 350 ms, after the first launch\'s timer: still held').toEqual({ hold: true, writes: true, lastSubmit: true })
+    writePty(id, 'second\r')
+    expect(next.written, 'nothing typed into the new bare shell').toEqual([])
+    vi.advanceTimersByTime(50)
+    const line = next.written.indexOf('mytool\r')
+    expect(givenFrom(next, line), 'its own launch line, then both held writes').toEqual(['mytool\r', 'asked\r', 'second\r'])
   })
 
   it('a hold whose run is killed inside the 300 ms gives nothing to anyone', () => {
@@ -396,5 +415,19 @@ describe('H6: such a write is dropped at once and logged by its size, never held
     killPty(id, { reason: 'restart' })
     writePty(id, 'zebra\u00e9\r')
     expectDropped('it has no process')
+  })
+})
+
+describe('the repeat check on its own (sessions/run-input.ts repeatOf)', () => {
+  it('a submitted write is two or more characters ending in a carriage return or a line feed; a repeat is the same one within 300 ms', () => {
+    const input = { lastSubmit: null as { data: string; at: number } | null }
+    expect(repeatOf(input, 'go\r', 1_000)).toBeNull()
+    expect(input.lastSubmit).toEqual({ data: 'go\r', at: 1_000 })
+    expect(repeatOf(input, 'go\r', 1_299), 'how far apart').toBe(299)
+    expect(input.lastSubmit, 'a suppressed repeat does not move the window').toEqual({ data: 'go\r', at: 1_000 })
+    expect(repeatOf(input, 'go\r', 1_300)).toBeNull()
+    expect(repeatOf(input, 'go\n', 1_301), 'another line').toBeNull()
+    for (const keystroke of ['g', '\r', '\n', '\x1b[A', 'go']) expect(repeatOf(input, keystroke, 1_302), JSON.stringify(keystroke)).toBeNull()
+    expect(input.lastSubmit, 'a keystroke is never the last submit').toEqual({ data: 'go\n', at: 1_301 })
   })
 })

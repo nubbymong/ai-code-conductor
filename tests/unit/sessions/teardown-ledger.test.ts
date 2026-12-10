@@ -3,9 +3,11 @@
  *
  * What pty-manager.ts holds for a session, read as real state, after each way
  * the session ends. The 40 facts are its module-level stores (35 since
- * beta.34 S2.2), the tab record's four in the session directory (the run, the
- * pending start, the Restart mark and the live mark, under the names they had
- * as stores) and the session registry's meta entry (launch-bindings.ts
+ * beta.34 S2.2, 32 since S2.4), the tab record's four in the session directory
+ * (the run, the pending start, the Restart mark and the live mark), its run's
+ * input since S2.4 (the launch line's hold, the writes held behind it, the
+ * last submitted write), each under the name it had as a store, and the
+ * session registry's meta entry (launch-bindings.ts
  * sessionStoresForTest; a store of the second provider's is named there with
  * that provider's word dropped). Each fact has a lifetime class, and the
  * points an ending fires say which classes it releases: a fact whose class
@@ -1029,7 +1031,9 @@ describe('the ratchet: pty-manager.ts\'s module-level maps and sets may only fal
   // 38 on the base (4862cdfa9), as the plan counted before S1: S1 moved no store.
   // 35 since beta.34 S2.2: ptySessions, refreshWaitSpawns and restartKills are the
   // session directory's record (src/main/sessions/session-directory.ts).
-  const RATCHET = 35
+  // 32 since beta.34 S2.4: launchPendingSessions, pendingWrites and recentWrites are
+  // the input of the record's run (session-directory.ts RunInput).
+  const RATCHET = 32
   const source = fs.readFileSync(path.join(process.cwd(), 'src', 'main', 'pty-manager.ts'), 'utf8')
   const stores = moduleStores(source)
 
