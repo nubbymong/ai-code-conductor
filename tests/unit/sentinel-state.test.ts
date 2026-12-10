@@ -397,7 +397,7 @@ describe('SentinelState: leftover findings closed at load (TK, B1)', () => {
   }
   const codexUpdate = {
     id: 'codex-update:0.160.0:abcdefabcdef', kind: 'compat' as const, severity: 'high' as const, title: 'Rollout files moved',
-    evidence: '- Session files now live under CODEX_HOME/archive', badgeText: 'Usage readouts die.', surface: 3, provider: 'codex' as const,
+    evidence: '- Session files now live under an archive folder', badgeText: 'Usage readouts die.', surface: 3, provider: 'codex' as const,
     status: 'open' as const, createdAt: JUNE + 2, ccVersionFrom: '0.159.0', ccVersionTo: '0.160.0',
   }
   const models = [
