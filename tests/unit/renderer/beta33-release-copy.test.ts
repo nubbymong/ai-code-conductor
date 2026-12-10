@@ -1,0 +1,204 @@
+// 2.1.3-beta.33 release copy (the surface sweep before the cut). The changelog
+// guard checks only that CHANGELOG.md is in sync, and the release-copy tests of
+// earlier betas pin what each surface must still say; this pins what beta.33
+// took away and put in:
+//   - the changelog: the top entry, what each lane changed as a user sees it,
+//     and the warnings that still apply, the beta.32 ones restated;
+//   - the Feature Guide and Ask Conductor: Switch account v3, the status
+//     line's account, the tab order and the header's groups, the re-attach
+//     lamps, the one-row footer, the GitHub group, the carried journals, and
+//     the known issues with their workarounds (a Mac you added takes no
+//     picture yet; the canvas cannot open a remote file by its path; a
+//     machine not read yet);
+//   - the tips: one for Switch account, the Memory search said as it is, the
+//     carry question's answers, the Services dot, GitHub's Configure;
+//   - the cards, the README and the strays: no surface names a part v8 took
+//     away (the GitHub button over the terminal, the amber Services pill, the
+//     docked Ask Conductor pill, the usage mark of the beta.32 Accounts card).
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { changelog } from '../../../src/renderer/changelog'
+import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
+import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
+import { trainingSteps } from '../../../src/renderer/training-steps'
+
+const ROOT = resolve(__dirname, '../../..')
+const flat = (s: string): string => s.replace(/\r\n/g, '\n').replace(/\s+/g, ' ')
+const read = (file: string): string => flat(readFileSync(resolve(ROOT, file), 'utf8'))
+const knowledge = APP_KNOWLEDGE_SECTIONS.map((s) => flat(s.body)).join('\n')
+const section = (id: string): string => flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body)
+const tips = TIPS_LIBRARY.map((t) => flat(JSON.stringify(t.variants))).join('\n')
+const tipText = (id: string): string => flat(JSON.stringify(TIPS_LIBRARY.find((t) => t.id === id)!.variants))
+const cards = trainingSteps.map((s) => flat(JSON.stringify(s))).join('\n')
+const card = (id: string): string => flat(JSON.stringify(trainingSteps.find((s) => s.id === id)!))
+
+const entry = changelog.find((e) => e.version === '2.1.3-beta.33')
+const entryText = (): string => [entry?.highlights ?? '', ...(entry?.warnings ?? []), ...(entry?.changes ?? []).map((c) => c.description)].join('\n')
+
+describe('the 2.1.3-beta.33 changelog entry', () => {
+  it('is the top entry, dated, with highlights and warnings, above beta.32', () => {
+    expect(entry).toBeDefined()
+    expect(changelog[0]).toBe(entry)
+    expect(changelog.filter((e) => e.version === '2.1.3-beta.33')).toHaveLength(1)
+    expect(changelog[1]?.version).toBe('2.1.3-beta.32')
+    expect(entry!.date).toBe('2026-12-10')
+    expect(entry!.highlights).toContain('Built on Electron 45 (Chromium 156, Node 24).')
+    expect(entry!.warnings?.length ?? 0).toBeGreaterThan(0)
+    expect(entry!.changes.length).toBeGreaterThan(0)
+    for (const c of entry!.changes) expect(['feature', 'fix', 'improvement']).toContain(c.type)
+  })
+
+  it('is the version package.json and its lockfile carry, or the one before it until the cut bumps them', () => {
+    // The cut bumps package.json to 2.1.3-beta.33; tighten this to that one then.
+    const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as { version: string }
+    const lock = JSON.parse(readFileSync(resolve(ROOT, 'package-lock.json'), 'utf8')) as { version: string, packages: Record<string, { version?: string }> }
+    expect(['2.1.3-beta.32', '2.1.3-beta.33']).toContain(pkg.version)
+    expect(lock.version).toBe(pkg.version)
+    expect(lock.packages[''].version).toBe(pkg.version)
+  })
+
+  it('says each lane\'s change as a user sees it', () => {
+    const t = entryText()
+    // L8 and V1: Switch account v3, opened from the status line too
+    expect(t).toContain('Not in use first and then In use, each with the least used of its week at the top')
+    expect(t).toContain('Carry conversation, New conversation and Cancel')
+    expect(t).toContain('Pressing the account at the far left of a session\'s status line opens that dialog too.')
+    // V2: the Accounts page v2 and the one band rule
+    expect(t).toContain('The Accounts page shows each account as one pie of its week')
+    expect(t).toContain('green under 50%, amber from 50%, red from 90%')
+    // SB: the sidebar v8, the overflow search and the compact view
+    expect(t).toContain('Search is there only while the list is longer than the panel')
+    expect(t).toContain('Compact view, ticked in the sidebar\'s right-click menu or switched on as Compact sidebar in Settings, General')
+    // V3: the title bar, the tab header, the order, the footer, the overlay's Escape
+    expect(t).toContain('Services and Sentinel together under the app\'s logo')
+    expect(t).toContain('The GitHub button over the corner of the terminal is gone.')
+    expect(t).toContain('Ctrl+1 to 9 and Ctrl+Tab follow the same order.')
+    expect(t).toContain('what does not fit folds into +N')
+    expect(t).toContain('so Escape closes it however you opened it')
+    // V1: the re-attach lamps
+    expect(t).toContain('Restart on the status line reads Restarting until then.')
+    // V4, V5 and DB
+    expect(t).toContain('Copy buttons on claude.ai now work in an account\'s browser pane and its Artifacts window.')
+    expect(t).toContain('keeps background workflows resumable')
+    expect(t).toContain('Built on Electron 45 (Chromium 156, Node 24). Dependency updates include this round\'s security fixes.')
+  })
+
+  it('restates the beta.32 warnings that still apply, with the carry question\'s new answers and the way back to beta.32', () => {
+    const w = (entry?.warnings ?? []).join('\n')
+    expect(w).toContain('Switch Account asks first: Carry conversation, or New conversation; if you carry it, choose Copy to the account and continue')
+    expect(w).not.toContain('Switch Account now asks first whether to carry the conversation or start a new one')
+    expect(w).toContain('To go back to 2.1.3-beta.32, download its installer from the GitHub releases page and run it over this version.')
+    expect(w).not.toContain('To go back to 2.1.3-beta.31')
+    expect(w).toContain('On Windows, a Claude Code tab now starts without PowerShell when Claude Code is the native install.')
+    expect(w).toContain('Image paste and Snap into a tab through the session helper on a Mac you added are not available yet')
+    expect(w).toContain('The Agent Canvas cannot open a page by its file path for a session on another machine')
+  })
+
+  it('has no em dash and no Markdown', () => {
+    expect(entryText()).not.toContain(String.fromCharCode(0x2014))
+    expect(entryText()).not.toMatch(/\*\*|`/)
+  })
+})
+
+describe('the Feature Guide and what Ask Conductor knows', () => {
+  it('says Switch account v3: the two groups, least used first, Other accounts and Sign in, opened from the status line too', () => {
+    const a = section('accounts')
+    expect(a).toContain('Switch account lists the accounts signed in on the tab\'s machine in two groups, Not in use first and then In use, each with the least used of its week at the top')
+    expect(a).toContain('Other accounts, at the end of the list, and the account on the status line open the same list as a dialog with every account')
+    expect(a).toContain('three answers: Carry conversation')
+    expect(a).not.toContain('from the account pill, which sits at the far left')
+    expect(section('statusline')).toContain('the account, kept at the far left (press it for Switch account)')
+    expect(knowledge).not.toContain('Carry this conversation')
+    expect(knowledge).not.toContain('one that is not signed in opens the same notice')
+  })
+
+  it('says the carried conversation keeps its workflow journals, in the section and in the known issue', () => {
+    expect(section('accounts')).toContain('the app copies the conversation\'s workflow journals there, so a workflow started before the switch still resumes by its run id')
+    expect(section('known-issues')).toContain('the app copies the conversation\'s workflow journals there, so a workflow started before the switch still resumes by its run id')
+  })
+
+  it('says the tab order, the header\'s groups, the re-attach lamps and the one-row footer', () => {
+    const s = section('sessions')
+    expect(s).toContain('The tabs follow the sidebar\'s order, as it changes')
+    expect(s).toContain('Ctrl+1 to 9 and Ctrl+Tab follow the same order')
+    expect(s).toContain('A tab\'s header is one row of groups, each led by its logo')
+    expect(s).toContain('its tab and its header show its lamp as a ring and its card shows grey dots')
+    expect(section('statusline')).toContain('The strip is one row that never wraps: what does not fit folds into +N')
+  })
+
+  it('says the title bar\'s groups and GitHub\'s group in the header', () => {
+    expect(section('services')).toContain('Services and Sentinel together under the app\'s logo')
+    expect(section('services')).toContain('The bar is not tinted during an outage')
+    expect(section('github')).toContain('GitHub is the last group in each tab\'s header')
+    expect(section('github')).toContain('Configure GitHub for this session')
+  })
+
+  it('has the known issues with their workarounds: a Mac takes no picture yet, the canvas and a remote file path, a machine not read yet', () => {
+    const k = section('known-issues')
+    expect(k).toContain('Image paste into a tab on a Mac you added is not available yet.')
+    expect(k).toContain('Workaround: copy the picture to that Mac another way (a shared folder, AirDrop or scp), then type its path in the prompt')
+    expect(k).not.toContain('For a Mac there is no workaround yet')
+    expect(k).toContain('The Agent Canvas cannot open a page by its file path for a session on another machine')
+    expect(k).toContain('Workaround: ask the agent to send the page itself, as the html of canvas_render (the whole document inline) instead of its htmlPath.')
+    expect(k).toContain('its rows say Not read when you point at them')
+    expect(k).toContain('Workaround: press Check on that machine\'s card on the Machines page, then open Switch account again.')
+  })
+
+  it('keeps the guide\'s rules: no em dash', () => {
+    expect(knowledge).not.toContain(String.fromCharCode(0x2014))
+  })
+})
+
+describe('the tips', () => {
+  it('has a tip for Switch account from the status line, and the v8 sidebar\'s two', () => {
+    const t = tipText('tip.switch-account-list')
+    expect(t).toContain('Click the **account** at the far left of a session\'s status line')
+    expect(t).toContain('**Other accounts** shows every account, with **Sign in**')
+    expect(tipText('tip.sidebar-search')).toContain('**Search** appears beside **New** and **Select**')
+    expect(tipText('tip.sidebar-compact')).toContain('Right-click the sidebar and tick **Compact view**')
+  })
+
+  it('says the Memory search as it is: names, descriptions, projects and file names, not the text', () => {
+    expect(tipText('tip.memory-visualiser')).toContain('**Search** finds a memory by its name, description, project or file name.')
+    expect(tips).not.toContain('Full-text search spans the whole store')
+  })
+
+  it('says the carry question\'s answers, the dialog for a machine, the Services dot and GitHub\'s Configure', () => {
+    expect(tipText('tip.switch-account-carry')).toContain('**Carry conversation**')
+    expect(tipText('tip.switch-account-carry')).toContain('**New conversation**')
+    expect(tipText('tip.switch-account-helper-tab')).not.toContain('a notice offers')
+    expect(tipText('tip.services-panel')).not.toContain('point at it for which')
+    expect(tipText('tip.services-panel')).toContain('Its dot turns **amber with no word**')
+    expect(tipText('tip.github.session-enable')).not.toContain('collapsed rail')
+    expect(tipText('tip.github.session-enable')).toContain('**GitHub** group in its tab header')
+  })
+})
+
+describe('the cards, the README and the strays', () => {
+  it('no card names the GitHub button over the terminal, the amber Services pill, the old carry answers or the beta.32 usage mark', () => {
+    expect(card('github-sidebar')).not.toContain('GitHub button on the session')
+    expect(card('settings')).not.toContain('The pill turns amber')
+    expect(card('machines')).toContain('**Carry conversation** or start a **New conversation**')
+    expect(card('machines')).not.toContain('a notice offers a way on')
+    expect(card('accounts')).toContain('one pie of its week and the share used beside it')
+    expect(cards).not.toContain('its usage mark (the 5-hour window over the week)')
+    expect(card('multi-account')).toContain('**Switch account** moves a running session to another account')
+  })
+
+  it('the README says Electron 45, the Services dot, GitHub\'s group, the Memory search, and marks the owed sidebar shot', () => {
+    const r = read('README.md')
+    expect(r).toContain('Electron 45 with a frameless, sandboxed renderer')
+    expect(r).not.toContain('Electron 44 with')
+    expect(r).not.toContain('The pill turns amber')
+    expect(r).toContain('Its dot turns amber while the helper on a machine you added needs you.')
+    expect(r).toContain('opened from the GitHub group in each tab\'s header')
+    expect(r).not.toContain('Full-text search runs across everything.')
+    expect(r).toContain('<!-- Screenshot owed (2.1.3-beta.33 surface sweep): shot-sidebar.png shows the beta.32 sidebar.')
+  })
+
+  it('the Ask Conductor card is not called a pill, in the showcase or in the bottom bar\'s comment', () => {
+    expect(read('src/renderer/onboarding/showcase-pages.ts')).toContain("em: 'Ask Conductor', post: ' card at the foot of the sidebar.'")
+    expect(read('src/renderer/components/BottomBar.tsx')).not.toContain('docked pill')
+  })
+})
