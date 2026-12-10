@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [2.1.3-beta.33] - 2026-12-10
 
 ### Warnings
-- Ctrl+1 to 9 and Ctrl+Tab now follow the sidebar's order, as the tab bar now does, so a number can open a different tab than it did in 2.1.3-beta.32.
+- Ctrl+1 to 9 and Ctrl+Tab now follow the sidebar's order, as the tab bar now does, so a number can open a different tab than it did in 2.1.3-beta.32. They also switch tab from inside a terminal, so a program in a terminal no longer receives Ctrl+3 to Ctrl+8 (the Escape and other control keys they type) or Ctrl+Tab.
 - The GitHub button over the corner of the terminal is gone. GitHub is now the last group in each tab's header: press it to show or hide the GitHub panel, or to open Configure GitHub for this session. Ctrl+/ still shows or hides the panel.
 - The Ungrouped heading in Running no longer has Close. Close those sessions one at a time with Close session in a card's right-click menu or the tab's close button, or Ctrl+click several cards (Cmd+click on a Mac) and press Close All.
 - Image paste and Snap into a tab through the session helper on a Mac you added are not available yet: the tab says image paste is not available and sends nothing. Until they are, copy the picture to that Mac another way (a shared folder, AirDrop or scp) and type its path in the prompt: Claude Code reads a picture from its path.
@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The multi-account footer stays one row on a narrow window: what does not fit folds into +N, so the terminal keeps its height.
 - The Services overlay takes the focus when it opens, so Escape closes it however you opened it, and gives the focus back to Services.
 - A session card names its model from its first draw (Fable 5.2, not the name in its config). A running Quick Start or saved row that runs one at a time has no start control that does nothing; Start another on it opens the Multi Spawn prompt.
+- Ctrl+1 to 9 and Ctrl+Tab switch tab from inside a terminal too: Ctrl+3 to 8 and Ctrl+Tab went to the terminal as control keys and did not switch tab. After a restart and Resume, the first time you open a restored tab its terminal has the keyboard.
 
 ## [2.1.3-beta.32] - 2026-12-09
 

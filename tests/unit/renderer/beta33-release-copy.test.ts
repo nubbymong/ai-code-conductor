@@ -137,6 +137,17 @@ describe('the 2.1.3-beta.33 changelog entry', () => {
     expect(before.join('\n')).toContain('On Windows, a Claude Code tab now starts without PowerShell when Claude Code is the native install.')
   })
 
+  // The review of the VM review's fixes: the tab chords now belong to the app
+  // from a terminal, so a program there no longer gets those keys, and the
+  // first-open focus of a restored tab changes where the keys go.
+  it('says the tab chords switch tab from inside a terminal, what the terminal no longer gets, and the restored tab\'s keyboard', () => {
+    const own = entry?.warnings ?? []
+    expect(own[0]).toContain('They also switch tab from inside a terminal, so a program in a terminal no longer receives Ctrl+3 to Ctrl+8 (the Escape and other control keys they type) or Ctrl+Tab.')
+    const fix = (entry?.changes ?? []).filter((c) => c.type === 'fix').map((c) => c.description).join('\n')
+    expect(fix).toContain('Ctrl+1 to 9 and Ctrl+Tab switch tab from inside a terminal too')
+    expect(fix).toContain('After a restart and Resume, the first time you open a restored tab its terminal has the keyboard.')
+  })
+
   it('warns that the Ungrouped heading in Running lost its Close, with the ways that are left', () => {
     // Lane SB (mockup v8) drew the heading plain: UngroupedSessionsHeader.tsx passes no Close.
     const w = (entry?.warnings ?? []).join('\n')
