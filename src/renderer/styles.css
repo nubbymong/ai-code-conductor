@@ -2579,6 +2579,7 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .restart-sep { font-size: 14px; line-height: 1; opacity: .7; margin-left: 2px; }
 .restart-dlg { z-index: 90; width: 360px; max-width: calc(100vw - 16px); padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border-strong); background: var(--surface-overlay); color: var(--text-primary); box-shadow: 0 14px 30px -12px rgba(0,0,0,.75), var(--highlight-inset); animation: restart-dlg-in var(--m) var(--m-ease); }
 @keyframes restart-dlg-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.restart-dlg-head { display: flex; align-items: center; gap: 8px; }
 .restart-dlg-title { font-size: 15px; font-weight: 600; line-height: 20px; }
 .restart-dlg-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
 .restart-chip { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 8px; border-radius: 9px; font-size: 11px; line-height: 18px; color: var(--text-secondary); background: color-mix(in srgb, var(--text-primary) 7%, transparent); }

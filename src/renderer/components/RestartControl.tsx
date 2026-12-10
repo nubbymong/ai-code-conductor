@@ -10,9 +10,12 @@
  *   output (RestartWord). Beside it on a tab its machine keeps through the
  *   session helper: Reconnect, the re-attach a Restart did before, under its
  *   true name.
- * - Every press opens the warning (RestartWarning): "Restart session", its
- *   chips (the session's state, the update, the machine), and Tell session,
- *   Cancel, Restart. Nothing restarts until its Restart is pressed, and
+ * - Every press opens the warning (RestartWarning): "Restart session" (and
+ *   "pick a conversation" beside it when the header's Pick a conversation
+ *   opened it), its chips (the session's state, the update, the machine),
+ *   and Tell session, Cancel, Restart. Tab stays inside it; Escape and
+ *   Cancel go back to the control; a press outside closes it and leaves
+ *   the keyboard where that press put it. Nothing restarts until its Restart is pressed, and
  *   nothing restarts by itself, ever. Restart is the danger colour while the
  *   session works.
  * - What Restart does is lib/restartRun.ts; the words and the rules are
@@ -216,6 +219,7 @@ export function RestartControl({ session, viaHelper, pillClass }: {
       {warning && btnRef.current && (
         <RestartWarning
           trigger={btnRef.current}
+          pick={warning.pick === true}
           chips={warningChips(working, signs.background, brings, far ? machine : null)}
           focus={warningFocus(working, signs.background, harness)}
           canTell={harness}
@@ -223,6 +227,7 @@ export function RestartControl({ session, viaHelper, pillClass }: {
           danger={working}
           onTell={tell}
           onCancel={() => close(true)}
+          onDismiss={() => close(false)}
           onRestart={() => restartNow(!asIs)}
         />
       )}
@@ -232,15 +237,20 @@ export function RestartControl({ session, viaHelper, pillClass }: {
 
 /** The warning (the mockup's .dlg): over the status line, end-aligned to the
  *  control, portalled onto the body so no clip cuts it. */
-export function RestartWarning({ trigger, chips, focus, canTell, told, danger, onTell, onCancel, onRestart }: {
+export function RestartWarning({ trigger, pick = false, chips, focus, canTell, told, danger, onTell, onCancel, onDismiss, onRestart }: {
   trigger: HTMLElement
+  /** The header's Pick a conversation opened it: its head says so. */
+  pick?: boolean
   chips: readonly WarningChip[]
   focus: 'tell' | 'restart'
   canTell: boolean
   told: boolean
   danger: boolean
   onTell: () => void
+  /** Escape and Cancel: closed, the keyboard back on the control. */
   onCancel: () => void
+  /** A press outside: closed, the keyboard left where that press put it. */
+  onDismiss: () => void
   onRestart: () => void
 }) {
   useMenuOccludesNativePanes(true, { onBody: true })
@@ -262,10 +272,17 @@ export function RestartWarning({ trigger, chips, focus, canTell, told, danger, o
     const onDown = (e: MouseEvent) => {
       const t = e.target as Node
       if (ref.current?.contains(t) || trigger.contains(t)) return
-      onCancel()
+      onDismiss()
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancel() }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancel(); return }
+      // Tab stays inside the warning, both ways.
+      if (e.key !== 'Tab') return
+      const btns = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])
+      if (btns.length === 0) return
+      e.preventDefault()
+      const at = btns.indexOf(document.activeElement as HTMLButtonElement)
+      btns[(at + (e.shiftKey ? -1 : 1) + btns.length) % btns.length].focus()
     }
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey, true)
@@ -273,10 +290,13 @@ export function RestartWarning({ trigger, chips, focus, canTell, told, danger, o
       document.removeEventListener('mousedown', onDown)
       document.removeEventListener('keydown', onKey, true)
     }
-  }, [trigger, onCancel])
+  }, [trigger, onCancel, onDismiss])
   return createPortal(
     <div ref={ref} role="dialog" aria-modal="false" aria-labelledby="restart-warning-title" className="restart-dlg" style={style} data-testid="restart-warning">
-      <div id="restart-warning-title" className="restart-dlg-title">{RESTART_WORDS.title}</div>
+      <div className="restart-dlg-head">
+        <div id="restart-warning-title" className="restart-dlg-title">{RESTART_WORDS.title}</div>
+        {pick && <span className="restart-chip" data-kind="pick" data-testid="restart-chip-pick">{RESTART_WORDS.pick}</span>}
+      </div>
       <div className="restart-dlg-chips" data-testid="restart-warning-chips">
         {chips.map((c, i) => (
           <span key={i} className="restart-chip" data-kind={c.kind} data-tone={c.tone} data-testid={`restart-chip-${c.kind}`}>

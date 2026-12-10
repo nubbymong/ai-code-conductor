@@ -37,6 +37,8 @@ export const RESTART_WORDS = Object.freeze({
   updateFailed: 'Update failed',
   retry: 'Retry',
   restartWithoutUpdate: 'Restart without update',
+  /** The warning's head, when the header's Pick a conversation opened it. */
+  pick: 'pick a conversation',
   notRestarted: 'Not restarted',
   notTold: 'Not told',
 })

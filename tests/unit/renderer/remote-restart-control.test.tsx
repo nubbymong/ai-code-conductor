@@ -345,6 +345,50 @@ describe('the one Restart of a tab on another machine (planning #498, 2.1.3-beta
   })
 })
 
+describe('the warning, by keyboard and pointer (the approved mockup)', () => {
+  const focused = () => document.activeElement?.getAttribute('data-testid')
+  const tab = (shiftKey = false) => act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true })) })
+
+  it('Tab stays inside the warning, both ways', () => {
+    renderWith(makeSession({ status: 'working' }))
+    act(() => { control().click() })
+    expect(focused()).toBe('restart-warning-tell')
+    tab()
+    expect(focused()).toBe('restart-warning-cancel')
+    tab()
+    expect(focused()).toBe('restart-warning-restart')
+    tab()
+    expect(focused()).toBe('restart-warning-tell')
+    tab(true)
+    expect(focused()).toBe('restart-warning-restart')
+  })
+
+  it('a press outside closes it and leaves the focus where the press put it; Cancel and Escape go back to Restart', () => {
+    renderWith(makeSession())
+    act(() => { control().click() })
+    const outside = document.createElement('button')
+    document.body.appendChild(outside)
+    act(() => { outside.focus(); outside.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) })
+    expect(warning()).toBeNull()
+    expect(document.activeElement).toBe(outside)
+    outside.remove()
+    act(() => { control().click() })
+    act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+    expect(warning()).toBeNull()
+    expect(document.activeElement).toBe(control())
+  })
+
+  it('opened by the header\'s Pick a conversation, its head says pick a conversation; a plain press does not', () => {
+    renderWith(makeSession({ provider: 'codex', sessionType: 'local', sshConfig: undefined, remoteVia: undefined, remoteDid: undefined }), false)
+    act(() => { useRestartFlowStore.getState().openWarning('rs1', { pick: true }) })
+    expect(chip('pick')).toBe('pick a conversation')
+    press('restart-warning-cancel')
+    act(() => { control().click() })
+    expect(warning()).not.toBeNull()
+    expect(chip('pick')).toBeNull()
+  })
+})
+
 describe('Reconnect (the re-attach a Restart did before)', () => {
   it('is drawn for a tab its machine keeps, not for one it does not keep or a usual SSH tab', () => {
     renderWith(makeSession())
