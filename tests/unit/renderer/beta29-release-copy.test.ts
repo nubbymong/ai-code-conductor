@@ -240,7 +240,8 @@ describe('the review round on lane L6', () => {
   it('gives the image paste workaround to a Linux machine only, and a Mac none', () => {
     const paste = issue('Image paste (preview): Alt+V and Snap into a Claude Code tab through the session helper')
     expect(paste).toContain('Workaround: on a Linux machine, a tab on the usual SSH path')
-    expect(paste).toContain('For a Mac there is no workaround yet: no test has shown that the usual SSH path takes a picture to a Mac.')
+    // 2.1.3-beta.33 (the surface sweep): a Mac has its own entry now, with a workaround that does not go through the app (a picture by its path).
+    expect(paste).toContain('For a Mac, no test has shown that the usual SSH path takes a picture to a Mac: see the next entry for its workaround.')
     expect(paste).not.toContain('Workaround: a tab on the usual SSH path')
     expect(paste).toMatch(/Workaround: /)
   })
