@@ -1574,26 +1574,34 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
               onLaunchAll={() => launchSection(section.id)}
               onDelete={() => removeSection(section.id)}
             />
+            {/* A section's group headings nest one step under it; its rows do
+                not. Every row in Saved keeps the list's one left edge, whatever
+                heading it is under, as every card in Running does (the owner's
+                report on 2.1.3-beta.33: the left panels' alignment is off; a
+                section's loose row sat at 16px, a group's at 20px, a loose row
+                at 8px, a section's group's at 28px). */}
             {!section.collapsed && (
-              <div className="ml-2 space-y-0.5">
+              <div className="space-y-0.5" data-testid="saved-section-body">
                 {sectionGroups.map(({ group, configs: groupConfigs }) => (
                   <div key={group.id} className="mb-1">
-                    <GroupHeader
-                      group={group}
-                      isRenaming={renamingGroupId === group.id}
-                      renameValue={renameValue}
-                      renameRef={renameInputRef}
-                      onRenameChange={setRenameValue}
-                      onRenameFinish={handleFinishRename}
-                      onRenameCancel={() => { setRenamingGroupId(null); setRenameValue('') }}
-                      onToggleCollapse={() => toggleGroupCollapsed(group.id)}
-                      onStartRename={() => handleStartRename(group.id, group.name)}
-                      onLaunchAll={() => launchGroup(group.id)}
-                      onDelete={() => removeGroup(group.id)}
-                      onContextMenu={(e) => handleGroupContextMenu(e, group.id)}
-                    />
+                    <div className="ml-2">
+                      <GroupHeader
+                        group={group}
+                        isRenaming={renamingGroupId === group.id}
+                        renameValue={renameValue}
+                        renameRef={renameInputRef}
+                        onRenameChange={setRenameValue}
+                        onRenameFinish={handleFinishRename}
+                        onRenameCancel={() => { setRenamingGroupId(null); setRenameValue('') }}
+                        onToggleCollapse={() => toggleGroupCollapsed(group.id)}
+                        onStartRename={() => handleStartRename(group.id, group.name)}
+                        onLaunchAll={() => launchGroup(group.id)}
+                        onDelete={() => removeGroup(group.id)}
+                        onContextMenu={(e) => handleGroupContextMenu(e, group.id)}
+                      />
+                    </div>
                     {!group.collapsed && (
-                      <div className="ml-3 space-y-0.5">
+                      <div className="space-y-0.5">
                         {groupConfigs.map(renderConfigRow)}
                       </div>
                     )}
@@ -1623,7 +1631,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
               onContextMenu={(e) => handleGroupContextMenu(e, group.id)}
             />
             {!group.collapsed && (
-              <div className="ml-3 space-y-0.5">
+              <div className="space-y-0.5">
                 {groupConfigs.map(renderConfigRow)}
               </div>
             )}
@@ -1910,29 +1918,35 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
                 ].map((s) => s.id))
               }}
             />
-            {/* A section's groups, its Ungrouped heading and its loose
-                cards nest one step under it, as Saved draws them, so a
-                mid-list Ungrouped is not read as a top-level bucket
-                (2.1.3-beta.33's VM review, finding 6). */}
+            {/* A section's group headings and its Ungrouped heading nest one
+                step under it, as Saved draws them, so a mid-list Ungrouped
+                is not read as a top-level bucket (2.1.3-beta.33's VM review,
+                finding 6). Its cards do not: every card in Running keeps
+                the list's one left edge, whatever heading it is under (the
+                owner's report on 2.1.3-beta.33: a section's cards sat 8px
+                right of a group's, so the cards' left edges stepped in and
+                out down the list). */}
             {!sessionSectionCollapsed[section.id] && (
-              <div className="ml-2 space-y-0.5" data-testid="running-section-body">
+              <div className="space-y-0.5" data-testid="running-section-body">
                 {sectionGroups.map(({ group, sessions: groupSessions }) => (
                   <div key={group.id} className="mb-1">
-                    <SessionGroupHeader
-                      name={group.name}
-                      collapsed={sessionGroupCollapsed[group.id]}
-                      flags={sessionGroupCollapsed[group.id] ? flagsOf(groupSessions) : undefined}
-                      onToggleCollapse={() => setSessionGroupCollapsed((prev) => ({ ...prev, [group.id]: !prev[group.id] }))}
-                      onCloseAll={() => { closeSessionBatch(groupSessions.map((s) => s.id)) }}
-                      isRenaming={renamingGroupId === group.id}
-                      renameValue={renameValue}
-                      renameRef={renameInputRef}
-                      onRenameChange={setRenameValue}
-                      onRenameFinish={handleFinishRename}
-                      onRenameCancel={() => { setRenamingGroupId(null); setRenameValue('') }}
-                      onStartRename={() => handleStartRename(group.id, group.name)}
-                      onContextMenu={(e) => openRunningGroupMenu(e, group, groupSessions)}
-                    />
+                    <div className="ml-2">
+                      <SessionGroupHeader
+                        name={group.name}
+                        collapsed={sessionGroupCollapsed[group.id]}
+                        flags={sessionGroupCollapsed[group.id] ? flagsOf(groupSessions) : undefined}
+                        onToggleCollapse={() => setSessionGroupCollapsed((prev) => ({ ...prev, [group.id]: !prev[group.id] }))}
+                        onCloseAll={() => { closeSessionBatch(groupSessions.map((s) => s.id)) }}
+                        isRenaming={renamingGroupId === group.id}
+                        renameValue={renameValue}
+                        renameRef={renameInputRef}
+                        onRenameChange={setRenameValue}
+                        onRenameFinish={handleFinishRename}
+                        onRenameCancel={() => { setRenamingGroupId(null); setRenameValue('') }}
+                        onStartRename={() => handleStartRename(group.id, group.name)}
+                        onContextMenu={(e) => openRunningGroupMenu(e, group, groupSessions)}
+                      />
+                    </div>
                     {!sessionGroupCollapsed[group.id] && (
                       <div className="space-y-0.5">
                         {groupSessions.map(renderSessionRow)}
@@ -1945,11 +1959,13 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
                     nothing but loose sessions stays bare. */}
                 {sectionLooseHeaded(sectionGroups.length, looseSessions.length) ? (
                   <div className="mb-1">
-                    <UngroupedSessionsHeader
-                      collapsed={ungroupedSessionsCollapsed[section.id]}
-                      flags={ungroupedSessionsCollapsed[section.id] ? flagsOf(looseSessions) : undefined}
-                      onToggleCollapse={() => toggleUngroupedSessionsCollapsed(section.id)}
-                    />
+                    <div className="ml-2">
+                      <UngroupedSessionsHeader
+                        collapsed={ungroupedSessionsCollapsed[section.id]}
+                        flags={ungroupedSessionsCollapsed[section.id] ? flagsOf(looseSessions) : undefined}
+                        onToggleCollapse={() => toggleUngroupedSessionsCollapsed(section.id)}
+                      />
+                    </div>
                     {!ungroupedSessionsCollapsed[section.id] && (
                       <div className="space-y-0.5">
                         {looseSessions.map(renderSessionRow)}
