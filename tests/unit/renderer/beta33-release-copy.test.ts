@@ -12,9 +12,14 @@
 //     machine not read yet);
 //   - the tips: one for Switch account, the Memory search said as it is, the
 //     carry question's answers, the Services dot, GitHub's Configure;
-//   - the cards, the README and the strays: no surface names a part v8 took
-//     away (the GitHub button over the terminal, the amber Services pill, the
-//     docked Ask Conductor pill, the usage mark of the beta.32 Accounts card).
+//   - the cards, the README, the user guide and the strays: no surface names
+//     a part v8 took away (the GitHub button over the terminal, the amber
+//     Services pill, the docked Ask Conductor pill), and no tip, card, guide
+//     or Feature Guide text names the beta.32 Accounts card's usage mark, its
+//     rails, its 7-day spark or its 8-day window; Services is named one way;
+//   - the review round of the sweep: the Ungrouped heading's lost Close, the
+//     machine bar's Check, and the Electron the entry names, tied to
+//     package.json from the cut on.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -56,6 +61,20 @@ describe('the 2.1.3-beta.33 changelog entry', () => {
     expect(['2.1.3-beta.32', '2.1.3-beta.33']).toContain(pkg.version)
     expect(lock.version).toBe(pkg.version)
     expect(lock.packages[''].version).toBe(pkg.version)
+  })
+
+  it('names the Electron package.json pins from the cut on, and the README names the same one', () => {
+    // Lane DB (Electron 45.6.1) merges after this sweep. Until it does, package.json
+    // pins 44 on a beta.32 version, and only that state is let through: once the
+    // cut bumps the version, or any other major is pinned, the pin must be the one
+    // the entry and the README name, so a beta.33 cut without DB goes red here.
+    const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as { version: string, devDependencies: Record<string, string> }
+    const pinned = /^\D*(\d+)\./.exec(pkg.devDependencies.electron ?? '')?.[1]
+    const said = /Built on Electron (\d+) \(/.exec(entry?.highlights ?? '')?.[1]
+    expect(said).toBe('45')
+    expect(/Electron (\d+) with a frameless/.exec(read('README.md'))?.[1]).toBe(said)
+    expect(pinned).toBeDefined()
+    if (pkg.version !== '2.1.3-beta.32' || pinned !== '44') expect(pinned).toBe(said)
   })
 
   it('says each lane\'s change as a user sees it', () => {
@@ -120,6 +139,13 @@ describe('the Feature Guide and what Ask Conductor knows', () => {
     expect(knowledge).not.toContain('one that is not signed in opens the same notice')
   })
 
+  it('says the Accounts card and its details as v2 draws them, with no part v2 took away', () => {
+    const a = section('accounts')
+    expect(a).toContain('A card has the account\'s name with its role (Primary, or a provider\'s Default), its sessions, one pie of its week with the share used beside it (a red 5h mark follows it only while the 5-hour window is used up and the week is not)')
+    expect(a).toContain('Usage, with each limit it reports as a pie with its share used and the hours to its reset as one number (the 5-hour one only while it is used up and the week is not)')
+    expect(knowledge).not.toMatch(/usage mark|two rails|last 7 days of use|over the last 8 days|each with its dot, how much is used/)
+  })
+
   it('says the carried conversation keeps its workflow journals, in the section and in the known issue', () => {
     expect(section('accounts')).toContain('the app copies the conversation\'s workflow journals there, so a workflow started before the switch still resumes by its run id')
     expect(section('known-issues')).toContain('the app copies the conversation\'s workflow journals there, so a workflow started before the switch still resumes by its run id')
@@ -169,6 +195,11 @@ describe('the tips', () => {
     expect(tipText('tip.sidebar-compact')).toContain('Right-click the sidebar and tick **Compact view**')
   })
 
+  it('says the Accounts card as v2 draws it, with no usage mark in any tip', () => {
+    expect(tipText('tip.accounts-page-line')).toContain('A card has its sessions, one pie of its week with the share used beside it (a red **5h** mark only while the 5-hour window is used up and the week is not)')
+    expect(tips).not.toContain('usage mark')
+  })
+
   it('says the Memory search as it is: names, descriptions, projects and file names, not the text', () => {
     expect(tipText('tip.memory-visualiser')).toContain('**Search** finds a memory by its name, description, project or file name.')
     expect(tips).not.toContain('Full-text search spans the whole store')
@@ -192,7 +223,7 @@ describe('the cards, the README and the strays', () => {
     expect(card('machines')).toContain('**Carry conversation** or start a **New conversation**')
     expect(card('machines')).not.toContain('a notice offers a way on')
     expect(card('accounts')).toContain('one pie of its week and the share used beside it')
-    expect(cards).not.toContain('its usage mark (the 5-hour window over the week)')
+    expect(cards).not.toContain('usage mark')
     expect(card('multi-account')).toContain('**Switch account** moves a running session to another account')
   })
 
@@ -205,6 +236,17 @@ describe('the cards, the README and the strays', () => {
     expect(r).toContain('opened from the GitHub group in each tab\'s header')
     expect(r).not.toContain('Full-text search runs across everything.')
     expect(r).toContain('<!-- Screenshot owed (2.1.3-beta.33 surface sweep): shot-sidebar.png shows the beta.32 sidebar.')
+  })
+
+  it('names Services one way: no Services pill in a tip, a card, the Feature Guide, the README or the user guide', () => {
+    const p = TIPS_LIBRARY.find((t) => t.id === 'tip.services-panel')!.variants.primary
+    expect(p.shortText).toBe('Services shows what runs in the background')
+    expect(p.shortText.length).toBeLessThan(60)
+    expect(card('machines')).toContain('Title bar -> Services (first group) -> Session helpers')
+    expect(card('settings')).toContain('Services (first group)')
+    expect(section('services')).toContain('Services is a dot, with a word such as Down when one is needed')
+    const surfaces: ReadonlyArray<readonly [string, string]> = [['tips', tips], ['cards', cards], ['Feature Guide', knowledge], ['README', read('README.md')], ['user guide', read('docs/USER_GUIDE.md')]]
+    for (const [name, text] of surfaces) expect(text, name).not.toContain('Services pill')
   })
 
   it('the user guide says the Services dot, the v2 Accounts card and the carry question\'s answers', () => {
