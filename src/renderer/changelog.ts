@@ -49,7 +49,8 @@ export const changelog: ChangelogEntry[] = [
       { type: 'feature', description: 'The app records each freeze: when its main process is held for 2 s or more, or its window stops answering, one line goes to freezes.jsonl beside app.log, saying how long it lasted and what was running. On a beta it also holds the stack the app was in. On a beta, Services, Advanced lists today\'s freezes, and a freeze of 5 s or more shows Froze N s on the tab you are in, with Copy report. A stable build records freezes and shows nothing.' },
       { type: 'fix', description: 'Saving the open tabs and changing a machine you added no longer hold the window while the disk catches up: the flush to the disk runs in the background, and the save still completes before it is reported.' },
       { type: 'fix', description: 'Installing an update no longer holds the window while the app\'s settings folder is locked to your account: that now runs in the background first. Closing the app starts it in the background too, so a close is usually not held either.' },
-      { type: 'fix', description: 'Text typed into a tab with no program running, before its program starts or after it has ended, is no longer kept in memory until the tab starts again, where it was never typed: it is dropped at once, and the log names the tab and the number of bytes.' },
+      { type: 'fix', description: 'Text typed into a tab with no program running (before it starts, or after it ended) is now dropped at once, instead of being kept in memory and thrown away when the tab started again. The log names the tab and the number of bytes.' },
+      { type: 'fix', description: 'Text typed just after a quick Restart is no longer run by the shell before the program starts, or lost: it is given to the program once it starts.' },
     ],
   },
   {
