@@ -79,7 +79,11 @@ describe('sameSessionName', () => {
     expect(sameSessionName('say "hi" 100%', 'say ”hi” 100％')).toBe(true)
     expect(sameSessionName(`C:${BS}temp${BS}`, `C:${BS}temp`)).toBe(true)
     expect(sameSessionName('a\tb', 'a b')).toBe(true)
-    expect(sameSessionName("it's", 'it’s')).toBe(true)
+  })
+
+  it('an apostrophe is itself (every route hands it over exactly)', () => {
+    expect(sameSessionName("it's", "it's")).toBe(true)
+    expect(sameSessionName("it's", 'it\u2019s')).toBe(false)
   })
 
   it('compares the first SESSION_NAME_MAX characters', () => {

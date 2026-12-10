@@ -19,8 +19,10 @@
  *  - a line typed into this computer's shell (spawn-claude-command.ts): only
  *    a reference to the session's variable (SESSION_NAME_ENV), as Ask
  *    Conductor's question is passed, so no shell parses the name;
- *  - a line typed into a host's shell over SSH (pty-manager.ts): a single-
- *    quoted word for the sh family, or a double-quoted value for cmd.exe.
+ *  - a line typed into a host's shell over SSH (pty-manager.ts): one word of
+ *    printable ASCII for the sh family (single quotes, and printf's octal
+ *    escapes for `'` and every character past ASCII), or a double-quoted
+ *    value for cmd.exe.
  * Windows shell lines (PowerShell's binder, cmd.exe) cannot carry every
  * character in double quotes: a `"` goes as U+201D, a `%` as U+FF05, and a
  * trailing backslash is dropped (sessionNameForWindowsShell). The direct
@@ -32,7 +34,6 @@
  * only name it gets.
  */
 import { cleanSessionName, sessionNameForWindowsShell } from '../shared/session-name'
-import { quoteArgForShell } from '../shared/shell-quote'
 import { logInfo } from './debug-logger'
 
 /** The variable a local Claude Code launch typed into the tab's shell reads
@@ -124,30 +125,75 @@ export function sessionNameEnvValue(name: string, isWindows: boolean): string | 
   return safe === null ? null : `"${safe}"`
 }
 
-/** The longest quoted name a legacy SSH line carries: a name of 100
- *  characters with a dozen apostrophes. The tmux wrapper quotes the line
- *  again and carries it twice (ssh-tmux.ts buildTmuxLaunchCommand), and the
- *  whole line must stay under the host terminal's 4096-byte line
- *  (TMUX_LAUNCH_LINE_BUDGET); each `'` costs four characters here and
- *  thirteen there. */
-const SSH_QUOTED_NAME_MAX = 150
+/** The longest name word a legacy SSH line on a POSIX host carries, counted
+ *  as the tmux wrapper carries it (each `'` as `'\''`). The wrapper quotes
+ *  the line again and carries it twice (ssh-tmux.ts buildTmuxLaunchCommand),
+ *  and the whole line must stay under the host terminal's 4096-byte line:
+ *  the worst line without a name (every flag, the user's 512 characters of
+ *  extra arguments) measured 2837 (TMUX_LAUNCH_LINE_BUDGET's note), and two
+ *  words of 400 keep it under the wrapper's own budget of 3800. */
+const SSH_NAME_WORD_MAX = 400
+
+/** Printable ASCII but `'`: text inside single quotes, one byte each. */
+const SSH_PLAIN_RE = /^[\x20-\x26\x28-\x7e]$/
+
+/**
+ * A name as one sh-family word of printable ASCII only. Runs of printable
+ * ASCII but `'` go in single quotes, where every character is text. Every
+ * `'` and every other character goes as its UTF-8 bytes, each an octal
+ * escape for printf (`"$(printf \\303\\251)"`: printf's format holds only
+ * backslashes and digits, so it is read as nothing but those bytes; the
+ * substitution is double-quoted, and is one word). So the line typed into
+ * the host's interactive shell holds no byte past 0x7f: a shell whose line
+ * editor reads such a byte as a Meta key (bash's readline in the C or POSIX
+ * locale, where convert-meta is on: the second byte of `ã` is M-#, which
+ * comments the line out and runs it) types nothing but the line.
+ */
+function shAsciiWord(name: string): string {
+  let word = ''
+  let plain = ''
+  let bytes = ''
+  const flushPlain = (): void => { if (plain) { word += `'${plain}'`; plain = '' } }
+  const flushBytes = (): void => { if (bytes) { word += `"$(printf ${bytes})"`; bytes = '' } }
+  for (const ch of Array.from(name)) {
+    if (SSH_PLAIN_RE.test(ch)) { flushBytes(); plain += ch; continue }
+    flushPlain()
+    for (const b of Buffer.from(ch, 'utf8')) bytes += `\\\\${b.toString(8).padStart(3, '0')}`
+  }
+  flushPlain()
+  flushBytes()
+  return word
+}
+
+/** A word's length as the tmux wrapper carries it: each `'` as `'\''`. */
+const nestedLength = (word: string): number => word.length + 3 * (word.split("'").length - 1)
 
 /**
  * The `--name` option on a legacy SSH launch line, typed into the host's
- * login shell (pty-manager.ts), or '' for no name. The sh family: the name in
- * single quotes (quoteArgForShell, POSIX form), where every character but `'`
- * is text and `'` is written `'\''`; the tmux wrapper single-quotes the whole
- * line again (ssh-tmux.ts singleQuote), which nests. A name whose quoted form
- * would be longer than SSH_QUOTED_NAME_MAX goes with each `'` as U+2019, so
- * the line keeps its length. A Windows host (cmd.exe): the Windows-shell form
- * in double quotes, where `& | < > ^` are text.
+ * login shell (pty-manager.ts), or '' for no name.
+ *
+ * The sh family: one word of printable ASCII only (shAsciiWord), which the
+ * shell reads back exactly as the name, bare and inside the tmux wrapper's
+ * single quotes (ssh-tmux.ts singleQuote), which nest. A name whose word
+ * would pass SSH_NAME_WORD_MAX (a long name of accented, CJK or emoji
+ * characters, or of many apostrophes) is cut, a character at a time from its
+ * end, until it fits: the line keeps its length and the session still starts.
+ *
+ * A Windows host (cmd.exe): the Windows-shell form in double quotes, where
+ * `& | < > ^` are text.
  */
 export function sshSessionNameFlag(name: string | null, windowsHost: boolean): string {
   const clean = cleanSessionName(name, LAUNCH_NAME_MAX)
   if (clean === null) return ''
   if (!windowsHost) {
-    const quoted = quoteArgForShell(clean, false)
-    return `--name ${quoted.length <= SSH_QUOTED_NAME_MAX ? quoted : quoteArgForShell(clean.replace(/'/g, '\u2019'), false)}`
+    const points = Array.from(clean)
+    for (let n = points.length; n > 0; n--) {
+      const cut = n === points.length ? clean : points.slice(0, n).join('').trimEnd()
+      if (!cut) continue
+      const word = shAsciiWord(cut)
+      if (nestedLength(word) <= SSH_NAME_WORD_MAX) return `--name ${word}`
+    }
+    return ''
   }
   const safe = sessionNameForWindowsShell(clean)
   return safe === null ? '' : `--name "${safe}"`

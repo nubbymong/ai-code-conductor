@@ -55,15 +55,13 @@ export function sessionNameForWindowsShell(name: string): string | null {
   return safe || null
 }
 
-/** The form two names are compared in: cleaned, cut to SESSION_NAME_MAX, in
- *  the Windows shells' form (a launch through one of them hands Claude Code
- *  that form, and it reports the name back so), and with `'` as U+2019 (a
- *  legacy SSH line may carry a name with many so: main's
- *  session-name-launch.ts sshSessionNameFlag). */
+/** The form two names are compared in: cleaned, cut to SESSION_NAME_MAX, and
+ *  in the Windows shells' form (a launch through one of them hands Claude
+ *  Code that form, and it reports the name back so). Every other route hands
+ *  the name over exactly. */
 function comparable(name: unknown): string | null {
   const clean = cleanSessionName(name, SESSION_NAME_MAX)
-  const safe = clean === null ? null : sessionNameForWindowsShell(clean)
-  return safe === null ? null : safe.replace(/'/g, '\u2019')
+  return clean === null ? null : sessionNameForWindowsShell(clean)
 }
 
 /** Whether two names are the same name once each is in the form any
