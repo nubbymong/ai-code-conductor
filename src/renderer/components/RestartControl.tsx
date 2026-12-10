@@ -160,9 +160,11 @@ export function RestartControl({ session, viaHelper, pillClass }: {
       ...(did ? { did } : {}),
       endsFirst: reading.localEndsFirst.includes(provider),
       pick,
+      // Not idle, for a Retry: working, or background tasks on its screen
+      // now (read afresh, as the warning's chip is).
       busy: () => {
         const s = useSessionStore.getState().sessions.find((x) => x.id === sessionId)
-        return s?.status === 'working'
+        return s?.status === 'working' || (harness && backgroundTasksOnScreen(provider, readSessionScreen(sessionId)) > 0)
       },
     })
   }

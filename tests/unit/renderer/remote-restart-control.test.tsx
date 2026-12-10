@@ -252,6 +252,30 @@ describe('the one Restart of a tab on another machine (planning #498, 2.1.3-beta
     expect(restartProgram).toHaveBeenCalledTimes(1)
   })
 
+  it('Retry while the session is not idle (working, or background tasks on its screen) opens the warning first', async () => {
+    for (const notIdle of ['working', 'background'] as const) {
+      install.mockReset()
+      install.mockResolvedValueOnce({ ok: false, reason: 'No answer', line: 'No answer', machine: 'Pi' })
+      usePasteHintStore.setState({ notices: {}, held: {}, hints: {}, queued: {} })
+      useRestartFlowStore.setState({ warning: {}, told: {}, updating: {} })
+      screen = WITH_NOTICE
+      const s = makeSession()
+      renderWith(s)
+      await restartFromWarning()
+      const n = notice()!
+      expect(n.text, notIdle).toBe('Update failed')
+      if (notIdle === 'working') useSessionStore.setState({ sessions: [{ ...s, status: 'working' }] })
+      else screen = [RULE, PROMPT, RULE, footer('  ? for shortcuts      2 background tasks')]
+      await act(async () => { n.action!.run() })
+      await settle()
+      expect(warning(), notIdle).not.toBeNull()
+      expect(install, notIdle).toHaveBeenCalledTimes(1)
+      expect(restartProgram, notIdle).not.toHaveBeenCalled()
+      act(() => { root.render(<></>) })
+      document.body.querySelectorAll('[data-testid="restart-warning"]').forEach((x) => x.remove())
+    }
+  })
+
   it('"Restart without update" restarts with no install step', async () => {
     useRestartFlowStore.setState({ reading: { latest: { codex: '0.172.0' }, localInstall: ['codex'], localEndsFirst: [] } })
     install.mockResolvedValueOnce({ ok: false, reason: 'Not reachable', line: 'Not reachable', machine: 'Pi' })
