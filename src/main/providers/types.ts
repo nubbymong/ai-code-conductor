@@ -541,6 +541,14 @@ export interface ProviderRemoteLaunch {
    *  the launch's folder. Absent or false: the id goes whatever the folder
    *  (Codex finds a conversation by its id alone). */
   resumesInItsFolder?: boolean
+  /** 2.1.3-beta.33 (aicc_planning#570): the CLI's own folder in the
+   *  machine's home folder whose `projects/<project folder>/<conversation>/
+   *  subagents/` holds a conversation's background work (Claude Code:
+   *  `.claude`). A start on another account than the tab's start before,
+   *  resuming a conversation by id, has that folder copied there under the
+   *  id the CLI goes on under, once a hook event names it with its
+   *  transcript (remote-helper/journals.ts). Absent: nothing is carried. */
+  companionHome?: string
   /** 2.1.3-beta.25 plan phase 3 (aicc_planning#481): one hook event's
    *  payload, already cut to the launch's `hookKeep`, as the provider keeps
    *  it: each field only in its own shape, a field too long, of another type

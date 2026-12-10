@@ -94,6 +94,7 @@ import { registerRemoteReviewSession } from './review-sessions'
 import { remoteFolderProblem } from '../../shared/remote-names'
 import { sshTargetText, type MachineSystem } from '../../shared/remote-os'
 import { onFreshStart, resumeUnlessFresh, startsFresh } from '../fresh-conversation'
+import { RemoteJournalCarries, carryOnMachine } from './journals'
 import { emitSessionOutput, type SessionOutputRoute } from '../session-output'
 
 export type { RemoteSignalDeps } from './signals'
@@ -278,6 +279,10 @@ const conversations = new Map<string, { id: string; cwd: string }>()
  *  conversation, as the asked one would have. It can only remove a
  *  resume, never add one. */
 const freshAsked = new Set<string>()
+/** aicc_planning#570 (beta.33 lane V5): each tab's start's account, and the
+ *  carry of its workflow journals a Switch Account that carried its
+ *  conversation armed (journals.ts), until the tab is closed. */
+const journalCarries = new RemoteJournalCarries((msg) => deps?.log(msg))
 onFreshStart((sessionId, options) => {
   conversations.delete(sessionId)
   // Only a start through here can take it, so only a tab on another machine keeps it.
@@ -374,6 +379,7 @@ export function forgetRemoteHelperTab(sessionId: string, restart = false): void 
   statusModels.delete(sessionId)
   promptsSeen.delete(sessionId)
   programRestarts.delete(sessionId)
+  journalCarries.forget(sessionId)
 }
 
 /** A sign-in tab was closed (not restarted): its account's sign-in window goes
@@ -970,6 +976,15 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       log: d.log,
     })
     firstCommand = plan.first.firstCommand
+    // aicc_planning#570: a start on another account than the tab's start
+    // before, resuming its conversation by id, carries that conversation's
+    // workflow journals to the id the CLI goes on under there.
+    const home = remote.companionHome
+    journalCarries.launched(sessionId, home ? {
+      account: profileId ?? '',
+      resumes: resumes ? conversation : undefined,
+      carry: (from, folder, to) => carryOnMachine({ runner: d.runner, installId: d.machines.installId() }, m, home, folder, from, to),
+    } : null)
   } catch (err) {
     // Lane L6's second fix round (review item 6a): a launch this build does
     // not do on a Windows machine names its own step; Press Check only
@@ -1215,6 +1230,13 @@ function keepingConversation(signals: RemoteSignalDeps, via: ProviderRemoteLaunc
         conversations.set(appPtyId, { id, cwd })
         // The tab has a conversation of its own now (planning #533: freshAsked).
         freshAsked.delete(appPtyId)
+        // aicc_planning#570: the id a switched start goes on under takes its
+        // journals; a prompt on the carried id itself means the CLI stayed on
+        // it. Never in the way of the tab's signal below.
+        try {
+          void journalCarries.reported(appPtyId, id, e.payload.transcript_path)
+          if (e.kind === 'UserPromptSubmit') journalCarries.prompted(appPtyId, id)
+        } catch { /* the event goes on */ }
       }
       signals.event(appPtyId, e)
     },

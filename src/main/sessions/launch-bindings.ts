@@ -86,6 +86,7 @@ import { shouldRegisterRun } from '../logging/should-register-run'
 import { getLogSupervisor } from '../logging/logging-service'
 import { getCodexLogBinder } from '../logging/codex-log-binder'
 import { buildResumeTranscriptPath } from '../spawn-claude-command'
+import { noteLocalClaudeLaunch } from './local-journal-carries'
 import { clearClaudeAccount, getAccountIdentity, stopWatchingAccountIdentity } from '../claude-account-identity'
 import { unregisterCodexReviewSession, releaseMcpSessionProvider, recordHeldToolSession, getConductorMcpPort } from '../conductor-mcp-server'
 import { revokeCanvasUatRoots } from '../canvas/canvas-store'
@@ -368,6 +369,11 @@ export function bindLoggingRun(binding: LoggingRunBinding): LoggingRun {
   // when it resumes one exactly, its conversation are known at launch; its
   // hooks and status line name the transcript after.
   if (claudeRunProvider && effectiveLaunchCwd) noteClaudeFolder(sessionId, effectiveLaunchCwd)
+  // aicc_planning#570 (beta.33 lane V5): the account this launch runs on and
+  // the conversation it resumes by id, so a Switch Account that carried the
+  // conversation copies its workflow journals under the new id the session
+  // reports (carried-journals.ts). Any other launch arms nothing.
+  noteLocalClaudeLaunch(sessionId, claudeRunProvider ? { account: resolvedProfileId ?? '', resumes: resumeUuidForBind } : null)
   if (claudeRunProvider && resumeUuidForBind && effectiveLaunchCwd) {
     const resumed = buildResumeTranscriptPath(effectiveLaunchCwd, resumeUuidForBind)
     if (resumed) noteClaudeTranscript(sessionId, resumed)

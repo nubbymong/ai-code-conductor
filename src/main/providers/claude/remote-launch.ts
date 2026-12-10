@@ -501,6 +501,9 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
   // which a reconnect resumes by id, in the folder it ran in.
   conversationOf: claudeRemoteConversation,
   resumesInItsFolder: true,
+  // aicc_planning#570: a switch that carried the conversation carries its
+  // workflow journals to the id Claude Code goes on under there.
+  companionHome: '.claude',
   accountField: claudeAccountField,
   accountUsage: () => CLAUDE_ACCOUNT_USAGE,
   accounts: () => CLAUDE_REMOTE_ACCOUNTS,
