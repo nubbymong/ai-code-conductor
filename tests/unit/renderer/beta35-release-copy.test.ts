@@ -4,10 +4,12 @@
 // beta.35 sweep put in the top entry, which the lanes left with no warnings and
 // no highlights:
 //   - the highlights: a fixes-only release, in two sentences;
-//   - the warnings: the sandbox the app now chooses on Windows and what the
-//     non-admin one costs, the Restart on the new toasts, going back to
-//     beta.34 and the kept sessions, then beta.34's own warnings carried in
-//     one line, then the way back;
+//   - the warnings: the sandbox the app now chooses on Windows, what the
+//     non-admin one costs and what to do, the Restart on the new toasts
+//     (beta.34's Restart warning as it stands now), the Claude Code folder the
+//     app no longer locks at each start, going back to beta.34 and the kept
+//     sessions, then beta.34's other warnings carried in one line, then the
+//     way back;
 //   - the facts those warnings state, tied to the surfaces and the source that
 //     say them, so a later change that falsifies one fails here.
 // No word of the second assistant is in this file, for the WP1 gate (the
@@ -43,7 +45,7 @@ describe('the 2.1.3-beta.35 changelog entry', () => {
     for (const c of entry!.changes) expect(['feature', 'fix', 'improvement']).toContain(c.type)
   })
 
-  it('is the version package.json and its lockfile carry, or an earlier one until a later cut moves them', () => {
+  it('is the version package.json carries, or an earlier one until a later cut moves it', () => {
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as { version: string }
     expect(changelog.map((e) => e.version)).toContain(pkg.version)
   })
@@ -55,47 +57,82 @@ describe('the 2.1.3-beta.35 changelog entry', () => {
     expect(h).toContain('the sessions an update kept running are no longer ended by the start after one that did not finish')
     expect(h).toContain('On Windows the app now chooses')
     expect(h).toContain('session no longer stops at')
-    expect(h).toContain('0.172.0 status line that wraps onto two rows takes the app\'s prompts again')
+    // The session takes the prompts, not the status line, and not for every wrap
+    // (the change line names the ones still not read).
+    expect(h).toContain('0.172.0 session whose status line wraps onto two rows takes the app\'s prompts again in most cases.')
+    expect(h).not.toContain('0.172.0 status line that wraps')
     // The brief for a fixes-only release: one or two sentences, no more.
     expect(h.split(/\.\s+/).filter((x) => x.trim() !== '')).toHaveLength(2)
     expect(h).not.toMatch(/[*`#—]/)
   })
 
-  it('has its own warnings, beta.34\'s carried in one line, and the way back to beta.34, in that order', () => {
+  it('has its own warnings, beta.34\'s others carried in one line, and the way back to beta.34, in that order', () => {
     const w = warnings()
-    expect(w).toHaveLength(5)
+    expect(w).toHaveLength(7)
     expect(w[0]).toContain('On Windows the app now chooses the sandbox for each')
-    expect(w[1]).toContain('Restart on the ')
-    expect(w[2]).toContain('Going back to 2.1.3-beta.34 ends')
-    expect(w[3]).toBe('The other warnings of 2.1.3-beta.34 still apply.')
-    expect(w[4]).toBe('To go back to 2.1.3-beta.34, download its installer from the GitHub releases page and run it over this version.')
-    // Each is a plain sentence or a short run: no Markdown, no em dash.
+    expect(w[1]).toContain('On the non-admin sandbox, the')
+    expect(w[2]).toContain('Restart on a session\'s status line opens a short warning first')
+    expect(w[3]).toContain('The app no longer locks your Claude Code folder')
+    expect(w[4]).toContain('Going back to 2.1.3-beta.34 ends')
+    expect(w[5]).toBe('The other warnings of 2.1.3-beta.34 still apply.')
+    expect(w[6]).toBe('To go back to 2.1.3-beta.34, download its installer from the GitHub releases page and run it over this version.')
+    // Each is a plain sentence or a short run: no Markdown, no em dash, and
+    // none as long as the one warning the first draft packed all of the
+    // sandbox into (713 characters).
     for (const x of w) {
       expect(x, x).not.toMatch(/[*`#—]/)
-      expect(x.length, x).toBeLessThan(800)
+      expect(x.length, x).toBeLessThan(620)
     }
   })
 
-  it('says what the sandbox the app chooses costs, and what to do', () => {
+  it('says which sandbox the app chooses, with Unrestricted having none and MXC named as the sandbox', () => {
     const s = warnings()[0]
     expect(s).toContain('and it can differ from the one you chose in')
-    // The rule's order (MXC, then an administrator sandbox already set up,
-    // then the non-admin one) and the one case that always gets the last.
-    expect(s).toContain('gets neither MXC (')
+    expect(s).toContain('(Unrestricted has none)')
+    // The rule's order (the MXC sandbox, then an administrator sandbox already
+    // set up, then the non-admin one) and the one case that always gets the last.
+    expect(s).toContain('gets neither the MXC sandbox (')
     expect(s).toContain('older than 0.162.0')
-    expect(s).toContain('the app\'s check of MXC on this computer did not pass')
+    // Not "did not pass": a check that had not answered yet is the same to a
+    // session that started then.
+    expect(s).toContain('the app\'s check of MXC on this computer had not passed when the session started')
+    expect(s).not.toContain('did not pass')
     expect(s).toContain('nor the administrator sandbox, which the app gives only where one is already set up for its')
     expect(s).toContain('on another Windows machine always gets it')
-    // What the non-admin sandbox costs, as read on the versions read so far.
+  })
+
+  it('says what the non-admin sandbox costs (edits and commands), what to do, and the session that started before the check answered', () => {
+    const s = warnings()[1]
+    // What it costs, as read on the versions read so far: the edits, then the commands.
     expect(s).toContain('versions read so far (0.153.4 and 0.155.1) ask before every edit on Standard (answer yes and the edit is made) and fail every edit on Auto')
-    // The ways out: Standard, or an update that can be given MXC.
-    expect(s).toContain('so use Standard, or update')
-    expect(s).toContain('to 0.162.0 or later to be given MXC where its check passes')
+    expect(s).toContain('and PowerShell, ')
+    expect(s).toContain('usual shell on Windows, does not start in it, so commands can fail too')
+    // The ways out: Standard, or an update that can be given the MXC sandbox.
+    expect(s).toContain('So use Standard, or update ')
+    expect(s).toContain('to 0.162.0 or later to be given the MXC sandbox where the app\'s check of it passes')
+    // The check answers in the background, so a session started just after an
+    // update can start before it: restart it.
+    expect(s).toContain('That check answers in the background: a session started just after the app, ')
+    expect(s).toContain(' or Windows was updated can start before it has, so restart that session to be given MXC where the check passes.')
+    // The same facts, in the surfaces that say them: the cloud agent note and
+    // the Feature Guide say PowerShell does not start there, and the Feature
+    // Guide says when the check answers and what a session that started
+    // before it keeps.
+    expect(source('src/renderer/stores/cloudAgentStore.ts')).toContain('edits and commands can fail (PowerShell does not start there)')
+    expect(knowledge).toContain('does not start inside it either (nor does whoami), so a command can fail too; simple cmd.exe commands still run')
+    expect(knowledge).toContain('The check runs in the background once')
+    expect(knowledge).toContain('is found, never while a session starts')
+    expect(knowledge).toContain('A session started before the check has answered (just after the app, ')
+    expect(knowledge).toContain(' or Windows was updated) is given the sandbox the rule gives without it, and keeps that sandbox until it is restarted.')
   })
 
   it('says the Restart on the new toasts is not the status line\'s, in the words those toasts show', () => {
-    const r = warnings()[1]
-    expect(r).toBe('Restart on the Sandbox setup failed, Sandbox setup asked, Sandbox unavailable and Started without app tools toasts restarts the session at once, without the warning the status line\'s Restart opens first.')
+    const r = warnings()[2]
+    // beta.34's Restart warning as it stands now: the status line's Restart
+    // still opens the warning first (it is not "never one click" any more
+    // for the four new toasts), and nothing restarts by itself.
+    expect(r).toBe('Restart on a session\'s status line opens a short warning first, and there is no separate update pill or Restart menu. Restart on the Sandbox setup failed, Sandbox setup asked, Sandbox unavailable and Started without app tools toasts restarts the session at once, without that warning. Nothing restarts by itself.')
+    expect(r).not.toContain('never one click')
     // The toast words are the app's own, from the source that draws them.
     const words = source('src/renderer/lib/tab-toast-words.ts')
     expect(words).toContain('sandboxSetupFailed: \'Sandbox setup failed\'')
@@ -113,18 +150,43 @@ describe('the 2.1.3-beta.35 changelog entry', () => {
     expect(source('src/renderer/components/RestartControl.tsx')).toContain('useRestartFlowStore.getState().openWarning(sessionId)')
   })
 
-  it('says going back to beta.34 ends the sessions an update kept that still wait for their tab, and what to do first', () => {
-    const g = warnings()[2]
-    expect(g).toBe('Going back to 2.1.3-beta.34 ends any session an update kept running that still waits for its tab to take it over: 2.1.3-beta.34 does not know the mark 2.1.3-beta.35 leaves for it and reads it as a crash\'s. Before you go back, let those sessions finish or close them yourself.')
-    // The mark is the running mark with the reason "kept", which beta.34 does
-    // not read (it reads only "update") and so takes for a crash\'s.
+  it('says the Claude Code folder is no longer locked at each start, and the files the app writes there still are', () => {
+    const f = warnings()[3]
+    expect(f).toBe('The app no longer locks your Claude Code folder to your account at each start: it leaves the folder\'s access as you and your other programs set it, so access another program gave itself there stays. The files the app writes there that hold a session\'s access tokens are still locked to your account.')
+    // No writer of the token files makes the folder owner-only any more; each
+    // file has an access list of its own instead (session-token-files.ts).
+    for (const file of ['src/main/hooks/per-session-settings.ts', 'src/main/hooks/session-hooks-writer.ts']) {
+      expect(source(file), file).not.toContain('hardenCredentialDir')
+    }
+    const files = source('src/main/hooks/session-token-files.ts')
+    expect(files).toContain('and fights no entry another tool adds there')
+    expect(files).toContain('protected (nothing passed down from any folder reaches it')
+    // The folders the app still makes owner-only are its own profile homes
+    // (account-profiles.ts), never the user's own Claude Code folder.
+    expect(source('src/main/account-profiles.ts')).toContain('hardenProfileFolder(claudeDir)')
+  })
+
+  it('says going back to beta.34 ends the sessions an update kept, as closing the app does, and the case where it ends one it would not', () => {
+    const g = warnings()[4]
+    expect(g).toBe('Going back to 2.1.3-beta.34 ends the sessions an update kept running, as closing the app does. If 2.1.3-beta.35 stopped without closing normally (a crash, for one) while one of them still waited for you to open its tab, 2.1.3-beta.34 also ends it at its start, where 2.1.3-beta.35 would keep it, because it reads what 2.1.3-beta.35 left behind as a crash\'s. Before you go back, open those tabs in 2.1.3-beta.35 and let their work finish.')
+    // The ways it is true, from the source. A normal quit ends every session
+    // held through the helper, one kept for a tab included, and removes the
+    // running mark, so beta.34 reads no mark then.
     const manager = source('src/main/session-helper/manager.ts')
+    expect(manager).toContain('At a normal quit: every terminal through the helper is ended.')
+    expect(manager).toContain('try { fs.rmSync(path.join(this.root, MARKER), { force: true }) } catch { /* the next start ends what is left */ }')
+    // A run that ends without a quit while one waits leaves the mark "kept",
+    // which beta.34 does not read (it reads only "update") and so takes for a
+    // crash's; this version keeps the session for its tab again.
     expect(manager).toContain('function markReason(marker: string): \'update\' | \'kept\' | null')
     expect(manager).toContain('this.keptForTabs.size > 0 ? \'kept\'')
     expect(manager).toContain('keptWaiting = reason === \'kept\'')
+    expect(manager).toContain('this.keptAtStart(crashed && (updated || keptWaiting))')
+    // The step it asks for: a restored tab takes its session over once it is shown.
+    expect(manager).toContain('a restored tab not on screen')
   })
 
-  it('carries beta.34\'s own warnings, and each still stands at this tip', () => {
+  it('restates beta.34\'s Restart warning, carries its others in one line, and each still stands at this tip', () => {
     // The carried line points at beta.34\'s entry, so it must still hold them.
     const p = (prior?.warnings ?? []).join('\n')
     expect(p).toContain('Restart is now the one control for restarting a session')
