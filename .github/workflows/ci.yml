@@ -76,7 +76,7 @@ on:
         required: false
         default: false
       snap_e2e:
-        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check, the window''s motion check, the tab toast layout check, the sidebar refresh shots and the Services usage shots in the same built app; the readings are uploaded'
+        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check, the window''s motion check, the tab toast layout check, the sidebar refresh shots, the Services usage shots and the Sentinel shots in the same built app; the readings are uploaded'
         type: boolean
         required: false
         default: false
@@ -1943,14 +1943,16 @@ jobs:
   # (2.1.3-beta.34 lane FL, THE FIRST TURN in the spec: 120 s and 20 s more),
   # so the gate is 102. The Services usage shots (2.1.3-beta.36 lane SVB: a
   # start hook bound 150 s, five tests, one bound 60 s, and a close hook at
-  # 30 s: 6 min) make the checks 30.5, so 76, 108 and 108.
+  # 30 s: 6 min) make the checks 30.5, so 76, 108 and 108. The Sentinel
+  # shots (2.1.3-beta.36 lane SVS: a start hook bound 150 s, five tests and a
+  # close hook at 30 s: 5.5 min) make the checks 36, so 81, 114 and 113.
   # tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
   # specs.
   snap-e2e:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 108 || inputs.snap_e2e_paste == 'probe' && 108 || 76 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 113 || inputs.snap_e2e_paste == 'probe' && 114 || 81 }}
     permissions:
       contents: read
     strategy:
@@ -2172,6 +2174,29 @@ jobs:
         shell: bash
         env:
           REPORT: ${{ runner.temp }}/snap-e2e/services-v4-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      # 2.1.3-beta.36 lane SVS: the Sentinel overlay, its marks and its
+      # Settings, beside the approved Services and Sentinel mockup v4, in the
+      # same built app, dark, at 1600 by 1000 and 1280 by 720: a row each with
+      # its findings, a row not checked with its offer, a row checking, the
+      # red and amber marks, and Settings. Each shot asserted on what it must
+      # show before it is taken. Same rules: retries off, and a retried or
+      # flaky test fails the job.
+      - name: Run the Sentinel shots
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/sentinel-v4-report.json
+          SENTINEL_E2E_OUT: ${{ runner.temp }}/snap-e2e/sentinel-v4
+          SENTINEL_RESULTS: ${{ runner.temp }}/snap-e2e/sentinel-v4-results
+        run: npx playwright test tests/e2e/sentinel-v4.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$SENTINEL_RESULTS"
+
+      - name: Fail a Sentinel run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/snap-e2e/sentinel-v4-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
       - name: Upload the readings and the report
