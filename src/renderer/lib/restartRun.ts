@@ -137,11 +137,14 @@ export function whenRestartedByLink(sessionId: string, done: () => void): void {
  *  files there, and answers how it went (the End notice it may need is
  *  raised as every End's is). Done when it completed; a container whose
  *  CLI may outlive it (container-needs-sudo) still had its tmux session
- *  ended, and says so in its own notice. */
+ *  ended, and says so in its own notice. Sent as a Restart's End (`restart`,
+ *  FL2): main marks the session's Restart before End runs, so the tab's ssh
+ *  client, which exits on its own once its tmux session ends, reads as
+ *  restarted there, not ended. */
 async function endTmuxThere(sessionId: string): Promise<boolean> {
   const end = window.electronAPI?.ssh?.endRemote
   if (typeof end !== 'function') return false
-  const r = await end(sessionId)
+  const r = await end({ sessionId, restart: true })
   reportSshEndResult(sessionId, r)
   const outcome = readSshEndRemoteResult(r)?.outcome
   return outcome === 'completed' || outcome === 'container-needs-sudo'

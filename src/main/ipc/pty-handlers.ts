@@ -1,6 +1,6 @@
 import { ipcMain, BrowserWindow, app } from 'electron'
 import { z } from 'zod'
-import { spawnPty, writePty, resizePty, killPty, getSshFlow, endSshRemoteDetailed, probeTmuxLive, holdsCodexLaunchLease, codexLaunchLeaseTaken, beginSpawnPreparation, isSessionWritable, isSessionLiveOrStarting, SSHOptions, SshEndTarget, getKeptCodexConversation, getKeptCodexConversationSource, codexRunEnded, codexConversationHeldElsewhere, endAgentRunsInFolder } from '../pty-manager'
+import { spawnPty, writePty, resizePty, killPty, getSshFlow, endSshRemoteDetailed, endSshRemoteForRestart, probeTmuxLive, holdsCodexLaunchLease, codexLaunchLeaseTaken, beginSpawnPreparation, isSessionWritable, isSessionLiveOrStarting, SSHOptions, SshEndTarget, getKeptCodexConversation, getKeptCodexConversationSource, codexRunEnded, codexConversationHeldElsewhere, endAgentRunsInFolder } from '../pty-manager'
 import type { CodexLaunch } from '../pty-manager'
 import { forgetRemoteHelperTab, machineSystems, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperLiveness } from '../remote-helper'
 import { handOffAskQuestion, submitCliCommand, submitPrompt, type PromptButtonMode } from '../session-input'
@@ -691,9 +691,14 @@ const checkDetachedLiveSchema = z.object({
 // killed. Neither id ever reaches the remote command: the tmux target is
 // derived LOCALLY as `ccc-<safeSid(sessionId)>` (buildRemoteTmuxKillCommand),
 // and host/user/port come only from the saved config.
+//
+// `restart` (2.1.3-beta.34): the End is a Restart's first step (restartRun.ts,
+// a tab under tmux); main marks the session's Restart before End runs
+// (endSshRemoteForRestart), so its ssh client's own exit after End reads as
+// the Restart's. It names nothing to kill; only `true` is taken.
 const endRemoteSchema = z.union([
   sessionIdSchema,
-  z.object({ sessionId: sessionIdSchema, configId: configIdSchema.optional() }),
+  z.object({ sessionId: sessionIdSchema, configId: configIdSchema.optional(), restart: z.literal(true).optional() }),
 ])
 
 // SSH Persistent (resume liveness, tier 1) input. A bound/DoS guard only — the
@@ -2034,7 +2039,10 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const parsed = endRemoteSchema.parse(payload)
     const sessionId = typeof parsed === 'string' ? parsed : parsed.sessionId
     const configId = typeof parsed === 'string' ? undefined : parsed.configId
-    return endSshRemoteDetailed(sessionId, configId ? endTargetFromSavedConfig(configId, sessionId) : undefined)
+    const fallback = configId ? endTargetFromSavedConfig(configId, sessionId) : undefined
+    return typeof parsed !== 'string' && parsed.restart === true
+      ? endSshRemoteForRestart(sessionId, fallback)
+      : endSshRemoteDetailed(sessionId, fallback)
   })
 
   // SSH Persistent (resume liveness): is a set of DETACHED `ccc-<sessionId>` tmux

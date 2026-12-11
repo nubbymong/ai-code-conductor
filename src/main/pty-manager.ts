@@ -7118,6 +7118,27 @@ export const RESTART_KILLS_MAX = 512
  *  kill of the process it replaces, a quit). */
 export interface KillPtyOptions { reason?: 'restart' | 'close' }
 
+/** 2.1.3-beta.34 (FL2): the End a Restart of a tab under tmux sends first
+ *  (`ssh:endRemote` with `restart`, restartRun.ts). Ending the remote session
+ *  ends the ssh client attached to it, and that client exits on its own,
+ *  before the Restart's kill marks the session (killPty): its exit read as the
+ *  session's end (the Services count ended, not restarted). So the Restart's
+ *  mark is set here, before End reads its target, while the session has a
+ *  run; and taken back when End did not end the remote session, since the
+ *  Restart then does not go on (restartRun.ts) and the session's own later
+ *  end is its end. Synchronous up to End's call, which is order-sensitive
+ *  (the SSH_END_REMOTE handler). */
+export function endSshRemoteForRestart(sessionId: string, fallbackTarget?: SshEndTarget): Promise<SshEndRemoteResult> {
+  const marked = currentRun(sessionId) !== null
+  if (marked) markRestart(sessionId, RESTART_KILLS_MAX)
+  return endSshRemoteDetailed(sessionId, fallbackTarget).then((r) => {
+    if (marked && r.outcome !== 'completed' && r.outcome !== 'container-needs-sudo' && takeRestart(sessionId)) {
+      logInfo(`[ssh] ${sessionId}: the Restart's End did not end the remote session (${r.outcome}); its Restart mark is taken back`)
+    }
+    return r
+  })
+}
+
 export function killPty(sessionId: string, opts: KillPtyOptions = {}): void {
   noteKillForResume(sessionId, opts.reason) // T8b: a Restart's kill reads the conversation first (restart-resume-target.ts)
   if (opts.reason === 'restart') markRestart(sessionId, RESTART_KILLS_MAX)
