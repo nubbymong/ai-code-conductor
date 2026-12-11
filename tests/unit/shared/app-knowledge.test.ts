@@ -4251,6 +4251,8 @@ describe('the one Restart and the harness updates (2.1.3-beta.34)', () => {
     expect(t).toContain('Nothing ever restarts by itself.')
     expect(t).toContain('installs the update where the session runs (this computer, or the machine, through the session helper)')
     expect(t).toContain('An update that fails ends nothing: the toast says Update failed and why, with Retry, and Restart without update in its More menu.')
+    // Recheck round RSr3: a helper that did not answer is Disconnected too, not a lost session.
+    expect(t).toContain('When that link keeps dropping, or the helper does not answer when the tab attaches again, the tab says Disconnected and Reconnect is the one control that takes a press: it attaches to the session again, as it runs, and ends nothing.')
   })
 
   it('no surface describes the old Restart menu or its one-click update offer', () => {

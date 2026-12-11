@@ -140,7 +140,10 @@ function rig(o: {
     record,
     os: 'windows',
     openStream: async () => {
-      if (h.gone || h.ended) throw new HolderError('io', 'no holder at that endpoint')
+      // As connection.ts netStream words a pipe or socket nothing is behind
+      // (2.1.3-beta.34: a failed connect that names ENOENT or ECONNREFUSED
+      // proves its holder is gone; any other io failure does not).
+      if (h.gone || h.ended) throw new HolderError('io', 'the holder could not be reached: connect ENOENT no holder at that endpoint')
       return h.connect()
     },
     replyTimeoutMs: o.replyTimeoutMs ?? 2000,
@@ -487,14 +490,22 @@ describe('a stalled app process: the holder dropped the connection after 60 s wi
  * starts until the tab's Reconnect (reconnectByHand), which attaches it again
  * from the last byte seen, by the same attach again a dropped connection
  * takes. Pressed while the link is up it does nothing; one that fails leaves
- * the link off again, with Reconnect taking another press; a holder gone by
- * then is lost as at any attach again; a close while the link is off ends the
- * holder.
+ * the link off again, with Reconnect taking another press; a holder known gone
+ * by then (its endpoint is not there, or it refuses) is lost as at any attach
+ * again, while one that did not answer (a hello that never came, a stream
+ * that failed for another reason) is not known gone and leaves the link off
+ * again, its holder kept (recheck round RSr3); a close while the link is off
+ * ends the holder.
  *
  * Mutants this must catch: the budget's end still losing the tab (holder
  * ended); no `off` said; a press that does not attach again, or that ends or
  * starts anything; a press taken while the link is up; the budget not started
- * afresh for a press; a close while off that never ends the holder.
+ * afresh for a press; a close while off that never ends the holder; a failed
+ * connect that did not prove its holder gone still losing the tab (any of
+ * timeout, no-hello, io); one that did prove it (ENOENT, ECONNREFUSED, a
+ * refusal) kept waiting; a close pressed meanwhile not ending it; an update's
+ * let-go saying `off`; a partner terminal or a run's kept waiting; the wait
+ * kept for a press's round only.
  */
 describe('Reconnect on a tab this computer\'s session helper holds (2.1.3-beta.34)', () => {
   afterEach(() => {
@@ -640,6 +651,186 @@ describe('Reconnect on a tab this computer\'s session helper holds (2.1.3-beta.3
     expect(off.exits).toEqual([LOST_EXIT_CODE])
     expect(told).toEqual([{ id: off.p.label, exitsSoFar: 0 }])
     expect(off.direct).not.toHaveBeenCalled()
+  })
+
+  // Recheck round (RSr3): a holder that is alive but did not answer is not a
+  // holder that is gone. Each failure below is a connect that rejects with
+  // what connection.ts rejects with.
+  const NOT_ANSWERING: Array<[string, () => HolderError]> = [
+    ['a hello that never came (timeout)', () => new HolderError('timeout', 'the holder sent no hello in time')],
+    ['a connection nothing answered (timeout)', () => new HolderError('timeout', 'the holder did not answer the connection')],
+    ['a hello the holder closed before it sent it (no-hello)', () => new HolderError('no-hello', 'the holder closed the connection before its hello')],
+    ['a stream that failed for another reason than a missing endpoint (io)', () => new HolderError('io', 'the holder could not be reached: connect ECONNRESET')],
+  ]
+  const PROVEN_GONE: Array<[string, () => Error]> = [
+    ['no pipe at the endpoint (ENOENT)', () => new HolderError('io', 'the holder could not be reached: connect ENOENT \\\\.\\pipe\\aicc-held-x')],
+    ['a socket file nothing listens on (ECONNREFUSED)', () => new HolderError('io', 'the holder could not be reached: connect ECONNREFUSED /run/user/1000/aicc/held-x.sock')],
+    ['a holder that is not the helper the app installed (hash-mismatch)', () => new HolderError('hash-mismatch', 'the holder is not the helper the app installed')],
+    ['an endpoint folder that is not the user\'s (denied)', () => new HolderError('denied', 'the endpoint is not in this user\'s folder')],
+    ['a failure that is not the connection\'s own', () => new Error('something else broke')],
+  ]
+
+  /** A tab's own terminal whose connect fails with whatever `fail.with` holds
+   *  (nothing: it opens as usual). */
+  function failing(): { r: Rig; fail: { with: Error | null } } {
+    const fail: { with: Error | null } = { with: null }
+    const r = rig({
+      restartsWhenLost: true,
+      connect: async (record, open) => {
+        if (fail.with) throw fail.with
+        return open(record)
+      },
+    })
+    return { r, fail }
+  }
+
+  it.each(NOT_ANSWERING)('a Reconnect whose holder does not answer (%s): its link is off again, its holder kept, nothing lost, ended or started, and another press attaches it again', async (_what, make) => {
+    const told: string[] = []
+    setHeldTerminalLostNotice((id) => { told.push(id) })
+    const said = listen()
+    const { r, fail } = failing()
+    await attached(r)
+    await dropUntilOff(r, said)
+    fail.with = make()
+    expect(r.p.reconnectByHand()).toBe('started')
+    await until(() => said.filter((s) => s.link === 'off').length === 2, 'the link off again')
+    await tick(30)
+    expect(said.map((s) => s.link)).toEqual(['up', 'up', 'up', 'up', 'off', 'off'])
+    expect(r.p.isAttached).toBe(false)
+    expect(r.exits).toEqual([])
+    expect(r.h.ended).toBe(false)
+    expect(told).toEqual([])
+    expect(r.direct).not.toHaveBeenCalled()
+    expect(r.logs.some((l) => /could not be attached again: .*; its holder is kept, and its tab offers Reconnect$/.test(l))).toBe(true)
+    // Reconnect is live: the next press attaches it again once the holder answers.
+    fail.with = null
+    expect(r.p.reconnectByHand()).toBe('started')
+    await until(() => r.p.isAttached, 'the attach again after the second press')
+    expect(said.at(-1)!.link).toBe('up')
+    expect(r.exits).toEqual([])
+    expect(r.h.ended).toBe(false)
+  })
+
+  it('a dropped connection whose attach again finds its holder not answering waits for a Reconnect too, with no press before it: not lost, its holder kept', async () => {
+    const told: string[] = []
+    setHeldTerminalLostNotice((id) => { told.push(id) })
+    const said = listen()
+    const { r, fail } = failing()
+    await attached(r)
+    fail.with = new HolderError('timeout', 'the holder sent no hello in time')
+    r.h.idleTimeout()
+    await until(() => said.some((s) => s.link === 'off'), 'the link said off')
+    await tick(30)
+    expect(said.map((s) => s.link)).toEqual(['up', 'off'])
+    expect(r.exits).toEqual([])
+    expect(r.h.ended).toBe(false)
+    expect(told).toEqual([])
+    expect(r.direct).not.toHaveBeenCalled()
+    fail.with = null
+    expect(r.p.reconnectByHand()).toBe('started')
+    await until(() => r.p.isAttached, 'the attach again after the press')
+    expect(said.at(-1)!.link).toBe('up')
+  })
+
+  it.each(PROVEN_GONE)('a Reconnect whose holder is known gone or refuses (%s): lost as at any attach again, its tab told once before its exit, its link not said off again', async (_what, make) => {
+    const told: Array<{ id: string; exitsSoFar: number }> = []
+    let r: Rig | null = null
+    setHeldTerminalLostNotice((id) => { told.push({ id, exitsSoFar: r?.exits.length ?? -1 }) })
+    const said = listen()
+    const f = failing()
+    r = f.r
+    const gone = r
+    await attached(gone)
+    await dropUntilOff(gone, said)
+    f.fail.with = make()
+    expect(gone.p.reconnectByHand()).toBe('started')
+    await until(() => gone.exits.length === 1, 'the exit')
+    expect(gone.exits).toEqual([LOST_EXIT_CODE])
+    expect(told).toEqual([{ id: gone.p.label, exitsSoFar: 0 }])
+    expect(said.filter((s) => s.link === 'off')).toHaveLength(1)
+    expect(said.at(-1)!.link).toBe('none')
+    expect(gone.direct).not.toHaveBeenCalled()
+  })
+
+  it('a close pressed while a Reconnect\'s connect still waits, which then times out: ended as at any close, its link not said off again, its tab not told', async () => {
+    const told: string[] = []
+    setHeldTerminalLostNotice((id) => { told.push(id) })
+    const said = listen()
+    let waiting = false
+    let fail: (err: Error) => void = () => {}
+    const r = rig({
+      restartsWhenLost: true,
+      connect: (record, open) => {
+        if (!waiting) return open(record)
+        waiting = false
+        return new Promise<HolderConnection>((_resolve, reject) => { fail = reject })
+      },
+    })
+    await attached(r)
+    await dropUntilOff(r, said)
+    waiting = true
+    expect(r.p.reconnectByHand()).toBe('started')
+    await until(() => !waiting, 'the attach again to be connecting')
+    r.p.kill()
+    fail(new HolderError('timeout', 'the holder sent no hello in time'))
+    await until(() => r.exits.length === 1, 'the exit')
+    await r.p.ended
+    expect(r.exits).toEqual([LOST_EXIT_CODE])
+    expect(r.h.ended).toBe(true)
+    expect(told).toEqual([])
+    expect(said.map((s) => s.link)).toEqual(['up', 'up', 'up', 'up', 'off', 'none'])
+  })
+
+  it('an update\'s let-go while a Reconnect\'s connect still waits, which then times out: nothing is said and nothing is kept waiting', async () => {
+    const said = listen()
+    let waiting = false
+    let fail: (err: Error) => void = () => {}
+    const r = rig({
+      restartsWhenLost: true,
+      connect: (record, open) => {
+        if (!waiting) return open(record)
+        waiting = false
+        return new Promise<HolderConnection>((_resolve, reject) => { fail = reject })
+      },
+    })
+    await attached(r)
+    await dropUntilOff(r, said)
+    waiting = true
+    expect(r.p.reconnectByHand()).toBe('started')
+    await until(() => !waiting, 'the attach again to be connecting')
+    expect(r.p.release()).toBe(true)
+    const logged = r.logs.length
+    fail(new HolderError('timeout', 'the holder sent no hello in time'))
+    await tick(30)
+    expect(said.map((s) => s.link)).toEqual(['up', 'up', 'up', 'up', 'off'])
+    expect(r.logs.slice(logged).some((l) => /its holder is kept/.test(l))).toBe(false)
+    expect(r.exits).toEqual([])
+    expect(r.h.ended).toBe(false)
+  })
+
+  it.each([
+    ['a partner terminal', { restartsWhenLost: true, partner: true }, true],
+    ['a terminal that is no tab\'s own', {}, false],
+  ] as const)('%s whose holder does not answer an attach again is lost as before, never kept waiting for a Reconnect', async (_what, opts, toldToo) => {
+    const told: string[] = []
+    setHeldTerminalLostNotice((id) => { told.push(id) })
+    const said = listen()
+    const fail: { with: Error | null } = { with: null }
+    const r = rig({
+      ...opts,
+      connect: async (record, open) => {
+        if (fail.with) throw fail.with
+        return open(record)
+      },
+    })
+    await attached(r)
+    fail.with = new HolderError('timeout', 'the holder sent no hello in time')
+    r.h.idleTimeout()
+    await until(() => r.exits.length === 1, 'the exit')
+    expect(r.exits).toEqual([LOST_EXIT_CODE])
+    expect(told).toEqual(toldToo ? [r.p.label] : [])
+    expect(said).toEqual([])
+    expect(r.logs.some((l) => /its holder is kept/.test(l))).toBe(false)
   })
 
   it('while its link is off, what is typed is kept up to the cap the first attach has, and no more', async () => {
