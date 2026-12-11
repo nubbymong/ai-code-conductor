@@ -14,12 +14,15 @@ release, tests for both destinations and duplicates, no release published to tes
 1. `ci(release)`: scripts/release-discord-notify.mjs (Node built-ins and the global fetch only)
    and one final step in release.yml's `release` job, "Announce the release on Discord". The
    step's `if` is success(), not a dry run, not dev, the manifest gate (`verify`) green and
-   `publish_final` reporting published=true; continue-on-error: true; the two webhook secrets
-   and GITHUB_TOKEN reach it through env only; it runs `node scripts/release-discord-notify.mjs`.
-   Nothing else in release.yml changed. It sits in the release job, not in a workflow on
-   `release: published`, because a release published with GITHUB_TOKEN starts no other workflow.
-2. `test(release)`, two commits: tests/unit/scripts/release-discord-notify.test.ts, 43 tests
-   (see below); the second added the partial-token and API-draft checks two mutants asked for.
+   `publish_final` reporting published=true; continue-on-error: true; timeout-minutes: 5; the
+   two webhook secrets and GITHUB_TOKEN reach it through env only; it runs
+   `node scripts/release-discord-notify.mjs`. Nothing else in release.yml changed. It sits in
+   the release job, not in a workflow on `release: published`, because a release published
+   with GITHUB_TOKEN starts no other workflow. A second `ci(release)` commit added the time
+   limit and an exact reason when a release fails the published check.
+2. `test(release)`, three commits: tests/unit/scripts/release-discord-notify.test.ts, 43 tests
+   (see below); the later two added the checks four mutants asked for (a partial token, an API
+   draft, an answer under another tag, the time limit).
 3. `docs(release)`: docs/versioning.md, "Discord announcements".
 
 ### The script
@@ -80,12 +83,13 @@ sizes, the key and record, retry / rolling re-release / repaired draft, the reco
 a 2xx, 429 then 2xx, 5xx exhausted, a refused webhook, a failed record write, missing and
 malformed secrets, no secret or any 12 characters of a token in any printed line, and the
 release.yml step as GitHub runs it (final step, after verify and publish_final, its `if`
-evaluated, continue-on-error, env-only secrets, the env the script reads, contents: write).
-Seventeen mutants on a green baseline, each red: route swapped, dev routed (script and
-workflow), mentions allowed, mention text kept, duplicate check removed, record written before
-the 2xx, warning path exiting 1, URL printed, redaction off, a cut before redaction,
-continue-on-error removed, dry_run guard removed, a secret passed in `run`, unpublished not
-skipped, re-release not said, a draft accepted as published.
+evaluated, continue-on-error, a time limit, env-only secrets, the env the script reads,
+contents: write). Nineteen mutants on a green baseline, each red on the final tree: route
+swapped, dev routed (script and workflow), mentions allowed, mention text kept, duplicate check
+removed, record written before the 2xx, warning path exiting 1, URL printed, redaction off, a
+cut before redaction, continue-on-error removed, dry_run guard removed, a secret passed in
+`run`, unpublished not skipped, re-release not said, a draft accepted as published, an answer
+under another tag accepted, the time limit removed.
 
 ### ADR-009 note for planning #320 (betas skip the pass; one round before stable)
 
