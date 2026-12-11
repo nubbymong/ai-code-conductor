@@ -302,16 +302,23 @@ describe('one press, one read', () => {
     expect(cells(m0)).toEqual(['-', '-'])
   })
 
-  it('another machine\'s sessions are named by the helper\'s id of each remote tab', async () => {
+  it('another machine\'s sessions are named by the helper\'s id of each remote tab, its partner as its terminal', async () => {
     const api = mockApi()
     const c = await render()
     await advanced(c)
     await click(q(c, 'svc-helper-lab-box-expand'))
     expect(api.machineUsage).toHaveBeenCalledWith('dev-lab-0001')
-    const sid = 'rm' + createHash('sha256').update('aicc-remote-session\0tab-remote', 'utf8').digest('hex').slice(0, 30)
-    await act(async () => { api.machineReads[0].d.resolve({ machine: 'dev-lab-0001', at: NOW, helper: { cpu: 0, mem: 13 * MB }, sessions: [{ session: sid, cpu: 5, mem: 20 * MB }], unread: 0 }) })
+    const held = (id: string) => 'rm' + createHash('sha256').update(`aicc-remote-session\0${id}`, 'utf8').digest('hex').slice(0, 30)
+    await act(async () => {
+      api.machineReads[0].d.resolve({ machine: 'dev-lab-0001', at: NOW, helper: { cpu: 0, mem: 13 * MB }, sessions: [{ session: held('tab-remote'), cpu: 5, mem: 20 * MB }, { session: held('tab-remote-partner'), cpu: 1, mem: 4 * MB }, { session: held('tab-gone'), cpu: 1, mem: 1 * MB }], unread: 0 })
+    })
     await settle()
-    expect(text(q(c, 'svc-helper-lab-box-usage-sessions-s0'))).toContain('Lab Tab')
+    expect(text(q(c, 'svc-helper-lab-box-usage-sessions-s0').querySelector('.svc-use-n'))).toBe('Lab Tab')
+    expect(text(q(c, 'svc-helper-lab-box-usage-sessions-s1').querySelector('.svc-use-n'))).toBe('Lab Tab terminal')
+    // A holder no tab of the app names: a session, by that word.
+    expect(text(q(c, 'svc-helper-lab-box-usage-sessions-s2').querySelector('.svc-use-n'))).toBe('Session')
+    // The partner is never counted missing: only the tab itself would be.
+    expect(c.querySelectorAll('[data-testid^="svc-helper-lab-box-usage-sessions-m"]')).toHaveLength(0)
   })
 })
 

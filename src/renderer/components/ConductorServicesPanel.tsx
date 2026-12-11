@@ -17,6 +17,7 @@ import { useRemoteHeldIds, useUsageReads } from './services/useUsageRead'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/identity-colors'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { sessionMachine } from '../utils/hostAccounts'
+import { PARTNER_PTY_SUFFIX } from '../../shared/multi-spawn-rule'
 
 // The Services overlay, under the title bar's Conductor pill.
 //
@@ -271,15 +272,20 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
       if (r && r.data === null && c.state.tone !== 'ok') closeRead(machineRead(c.key))
     }
   }, [cards, usageReads, closeRead])
-  const sshIds = useMemo(() => sessions.filter((s) => s.sessionType === 'ssh').map((s) => s.id), [sessions])
+  // A remote tab's own terminal and its partner's: the helper holds each.
+  const sshIds = useMemo(() => sessions.filter((s) => s.sessionType === 'ssh').flatMap((s) => [s.id, s.id + PARTNER_PTY_SUFFIX]), [sessions])
   const heldIds = useRemoteHeldIds(sshIds)
   /** The sidebar's name and colour for each session a machine's read names,
    *  and the sessions the app has there that no holder answered for. */
   const usageNames = useCallback((c: HelperCardModel, u: MachineUsage | null): { nameOf: (sid: string) => UsageName | null; missing: UsageName[] } => {
+    // A partner terminal reads as its tab's name and "terminal".
     const named = (id: string): UsageName | null => {
-      const s = sessions.find((x) => x.id === id)
+      const partner = id.endsWith(PARTNER_PTY_SUFFIX)
+      const base = partner ? id.slice(0, -PARTNER_PTY_SUFFIX.length) : id
+      const s = sessions.find((x) => x.id === base)
       if (!s) return null
-      return { name: s.customName?.trim() || s.label, color: resolveIdentityColor(s.identityColorKey ?? bucketLegacyColorToKey(s.color), theme) }
+      const name = s.customName?.trim() || s.label
+      return { name: partner ? `${name} terminal` : name, color: resolveIdentityColor(s.identityColorKey ?? bucketLegacyColorToKey(s.color), theme) }
     }
     const answered = new Set((u?.sessions ?? []).map((x) => x.session))
     const bySid = new Map<string, UsageName>()
@@ -298,6 +304,10 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
         if (!sid || !n) continue
         bySid.set(sid, n)
         if (u && !answered.has(sid)) missing.push(n)
+        // Its partner, when the helper holds one: named, never missed.
+        const psid = heldIds.get(s.id + PARTNER_PTY_SUFFIX)
+        const pn = named(s.id + PARTNER_PTY_SUFFIX)
+        if (psid && pn) bySid.set(psid, pn)
       }
     }
     return { nameOf: (sid) => bySid.get(sid) ?? null, missing }
