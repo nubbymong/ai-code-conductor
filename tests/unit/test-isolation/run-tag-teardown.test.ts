@@ -36,7 +36,7 @@ import {
   runTempPrefix,
   writeRunOwner,
 } from '../../helpers/vitest-run-tag.mjs'
-import globalSetup, { sweepAfterRun, tempExitLine, tempNamesAtStart, tempReportLine } from '../../global-setup'
+import globalSetup, { askModsAtStart, mockRoots, setupRun, sweepAfterRun, tempExitLine, tempNamesAtStart, tempReportLine } from '../../global-setup'
 
 const SCRATCH = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-run-tag-'))
 
@@ -459,6 +459,84 @@ describe('sweepAfterRun (the teardown global setup returns)', () => {
 
     for (const p of gone) expect(fs.existsSync(p), `${p} should be removed`).toBe(false)
     for (const p of stay) expect(fs.existsSync(path.join(p, 'sub', 'file.txt')), `${p} should be left alone`).toBe(true)
+  })
+
+  /** A folder laid out as the Ask Conductor mod's tree, its plugin.json naming `name`. */
+  const modTree = (root: string, name = 'ask-conductor'): string => {
+    const dir = path.join(root, 'res', 'ask-mod')
+    fs.mkdirSync(path.join(dir, '.claude-plugin'), { recursive: true })
+    fs.writeFileSync(path.join(dir, '.claude-plugin', 'plugin.json'), JSON.stringify({ name }))
+    return dir
+  }
+
+  it('removes a stray res\\ask-mod tree, and res only when that leaves it empty', () => {
+    const onlyMod = fresh()
+    modTree(onlyMod)
+    const shared = fresh()
+    modTree(shared)
+    const keep = plant(path.join(shared, 'res'), 'user-folder')
+    const notMod = fresh()
+    const lookalike = plant(path.join(notMod, 'res'), 'ask-mod') // an ask-mod folder with no plugin.json
+
+    sweepAfterRun(newRunTag(), fresh(), [onlyMod, shared, notMod], undefined, new Set())
+
+    expect(fs.existsSync(path.join(onlyMod, 'res')), 'res held only the mod: removed').toBe(false)
+    expect(fs.existsSync(path.join(shared, 'res', 'ask-mod')), 'the mod tree is removed').toBe(false)
+    expect(fs.existsSync(path.join(keep, 'sub', 'file.txt')), 'anything else in res stays').toBe(true)
+    expect(fs.existsSync(path.join(lookalike, 'sub', 'file.txt')), 'a folder that is not the mod tree stays').toBe(true)
+  })
+
+  it('leaves a res\\ask-mod alone when its plugin.json names another plugin, or when it was there before the run', () => {
+    const other = fresh()
+    const otherTree = modTree(other, 'some-other-plugin')
+    const install = fresh()
+    const installTree = modTree(install) // a real install whose resources folder is <drive>\res
+    expect(askModsAtStart([other, install]), 'setup sees what is already there').toEqual(new Set([other, install]))
+
+    sweepAfterRun(newRunTag(), fresh(), [other, install], undefined, new Set([install]))
+
+    expect(fs.existsSync(path.join(otherTree, '.claude-plugin', 'plugin.json')), 'another plugin stays').toBe(true)
+    expect(fs.existsSync(path.join(installTree, '.claude-plugin', 'plugin.json')), 'a tree there before the run stays').toBe(true)
+  })
+
+  it('with nothing said about what was there before the run, no res\\ask-mod is removed', () => {
+    const root = fresh()
+    const tree = modTree(root)
+    sweepAfterRun(newRunTag(), fresh(), [root])
+    expect(fs.existsSync(path.join(tree, '.claude-plugin', 'plugin.json')), 'fails closed').toBe(true)
+  })
+
+  it('the real setup and teardown: a mod tree there before the run stays, one built during it goes', () => {
+    // No temp report from inside a worker: with CI or CCC_TEMP_REPORT set, the teardown
+    // would print the run's [temp check] line here and leave an exit listener behind.
+    vi.stubEnv('CI', '')
+    vi.stubEnv('CCC_TEMP_REPORT', '')
+    const before = process.env[RUN_TAG_ENV]
+    const kept = fresh()
+    const keptTree = modTree(kept)
+    const built = fresh()
+    let tag: string | undefined
+    try {
+      const teardown = setupRun(undefined, [kept, built])
+      tag = process.env[RUN_TAG_ENV]
+      const builtTree = modTree(built) // what a test with a bare resources folder leaves
+      teardown()
+      expect(fs.existsSync(path.join(keptTree, '.claude-plugin', 'plugin.json')), 'there before the run: stays').toBe(true)
+      expect(fs.existsSync(builtTree), 'built during the run: removed').toBe(false)
+    } finally {
+      if (isRunTag(tag)) removeRunOwner(os.tmpdir(), tag as string)
+      if (before === undefined) delete process.env[RUN_TAG_ENV]
+      else process.env[RUN_TAG_ENV] = before
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('the real run sweeps the drive roots a bare path can reach: the cwd drive, the temp drive and C:', () => {
+    const roots = mockRoots()
+    for (const p of [process.cwd(), os.tmpdir(), 'C:\\']) expect(roots, p).toContain(path.parse(path.resolve(p)).root)
+    // The default export hands those roots to setupRun: without them nothing on a drive root is swept.
+    const source = fs.readFileSync(path.resolve(__dirname, '../../global-setup.ts'), 'utf8')
+    expect(source).toMatch(/export default function \(project\?: \{ tmpDir\?: string \}\) \{\s*return setupRun\(project, mockRoots\(\)\)\s*\}/)
   })
 
   it('also removes a ccc-vitest folder older than 24 hours, but not a young one of another run', () => {

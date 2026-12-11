@@ -30,16 +30,12 @@ interface MemoryState {
   sortBy: 'modified' | 'size' | 'name'
   sortDir: 'asc' | 'desc'
 
-  // Recent sessions cache: projectDir → rows
-  recentSessions: Record<string, Array<{ sessionId: string; lastActive: number }>>
-
   // Actions
   scan: () => Promise<void>
   selectProject: (dir: string | null) => void
   selectMemory: (id: string | null) => Promise<void>
   setSearch: (query: string) => void
   deleteMemory: (id: string) => Promise<void>
-  writeFrontmatter: (id: string, frontmatter: { name?: string; description?: string; type?: string }) => Promise<void>
   setScopeFilter: (f: 'all' | 'active30d' | 'stale') => void
   setTypeFilter: (t: string | null) => void
   setSort: (k: 'modified' | 'size' | 'name') => void
@@ -72,7 +68,6 @@ export const useMemoryStore = create<MemoryState>((set, get) => ({
   typeFilter: null,
   sortBy: 'modified',
   sortDir: 'desc',
-  recentSessions: {},
 
   scan: async () => {
     set({ loading: true, error: null })
@@ -85,7 +80,6 @@ export const useMemoryStore = create<MemoryState>((set, get) => ({
         totalSize: result.totalSize,
         scannedAt: result.scannedAt,
         loading: false,
-        recentSessions: {},
       })
     } catch (err) {
       set({ loading: false, error: String(err) })
@@ -94,11 +88,6 @@ export const useMemoryStore = create<MemoryState>((set, get) => ({
 
   selectProject: (dir) => {
     set({ selectedProject: dir, selectedMemoryId: null, selectedContent: null, typeFilter: null })
-    if (dir !== null && !get().recentSessions[dir]) {
-      void window.electronAPI.memory.recentSessions(dir)
-        .then((rows) => set({ recentSessions: { ...get().recentSessions, [dir]: rows } }))
-        .catch(() => set({ recentSessions: { ...get().recentSessions, [dir]: [] } }))
-    }
   },
 
   selectMemory: async (id) => {
@@ -132,19 +121,6 @@ export const useMemoryStore = create<MemoryState>((set, get) => ({
       get().scan()
     } catch (err) {
       console.error('[memoryStore] Delete failed:', err)
-    }
-  },
-
-  writeFrontmatter: async (id, frontmatter) => {
-    // Claude's store only: an account's memory files carry a heading, not
-    // frontmatter (P4.4), and main refuses their paths here.
-    const mem = get().memories.find(m => m.id === id)
-    if (!mem) return
-    try {
-      await window.electronAPI.memory.writeFrontmatter(mem.path, frontmatter)
-      get().scan() // Re-scan to pick up changes
-    } catch (err) {
-      console.error('[memoryStore] Write frontmatter failed:', err)
     }
   },
 

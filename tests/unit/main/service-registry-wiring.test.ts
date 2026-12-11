@@ -3,8 +3,10 @@
  * The service registry's rows and its restart routing are tested on the
  * registry itself (tests/unit/services/service-registry.test.ts). This pins
  * what main hands it: which service feeds which row, that every push and the
- * GET handler read the one registry, and that the MCP server's row is told to
- * the Services view once its start settles, with the reason when it failed.
+ * GET handler read the one registry, and that the MCP server's row is read
+ * from its keeper (services/mcp-relaunch.ts, tested there: the reason a start
+ * failed, the push once it settles, the row's Relaunch), which starts that
+ * server and nothing else (2.1.3-beta.34, lane ND).
  */
 import { describe, it, expect } from 'vitest'
 import indexSource from '../../../src/main/index.ts?raw'
@@ -24,8 +26,8 @@ function statement(start: string, end: RegExp): string {
 describe('main wires the service registry', () => {
   // The registry's sources: the statement ends where the push is defined.
   const sourcesBlock = statement('const serviceRegistry = createServiceRegistry({', /\r?\n\s*const pushDiagnostics = /)
-  // The MCP server start, up to the blank line after its promise chain.
-  const mcpStart = statement('startConductorMcpServer(mcpPort, getWindow)', /\r?\n[ \t]*\r?\n/)
+  // The MCP server's keeper, up to the registry.
+  const keeperBlock = statement('const mcpKeeper = createMcpKeeper({', /\r?\n\s*const serviceRegistry = /)
 
   it('there is one registry, built once', () => {
     expect(sourcesBlock).not.toBe('')
@@ -42,8 +44,24 @@ describe('main wires the service registry', () => {
     ]) expect(sourcesBlock, source).toContain(source)
   })
 
-  it('the MCP server row is read from the server\'s own state, with the reason its start failed', () => {
-    expect(sourcesBlock).toContain('mcp: () => ({ running: isMcpServerRunning(), port: getMcpPort(), startError: mcpStartError }),')
+  it('the MCP server row is read from its keeper, and its Relaunch goes there', () => {
+    expect(sourcesBlock).toContain('mcp: () => mcpKeeper.state(),')
+    expect(sourcesBlock).toContain('mcpRelaunch: () => mcpKeeper.relaunch(),')
+  })
+
+  it('the keeper starts the Conductor MCP server itself, on this build\'s port, and reads the server\'s own state', () => {
+    expect(keeperBlock).not.toBe('')
+    for (const dep of [
+      'port: () => resolveConductorMcpPort(isPackagedApp()),',
+      'start: (port) => startConductorMcpServer(port, getWindow),',
+      'running: () => isMcpServerRunning(),',
+      'listeningPort: () => getMcpPort(),',
+      'resetPort: () => resetConductorMcpPort(),',
+      'changed: () => pushDiagnostics(),',
+    ]) expect(keeperBlock, dep).toContain(dep)
+    // Its Relaunch restarts that server, never the app.
+    expect(keeperBlock).not.toMatch(/app\.(relaunch|exit|quit)|restartApp/)
+    expect(indexSource.split('createMcpKeeper(').length - 1).toBe(1)
   })
 
   it('every push and the GET handler read the same registry', () => {
@@ -60,12 +78,9 @@ describe('main wires the service registry', () => {
     ]) expect(flat(indexSource), owner).toContain(owner)
   })
 
-  it('a failed MCP server start is kept for its row', () => {
-    expect(mcpStart).not.toBe('')
-    expect(mcpStart).toMatch(/\.catch\(err => \{ logError\([^)]*\) mcpStartError = \{ message: String\(err\?\.message \?\? err\), ts: Date\.now\(\) \} \}\)/)
-  })
-
-  it('the row is pushed once the MCP server start settles, and a push that fails there is caught', () => {
-    expect(mcpStart).toMatch(/\}\)\.finally\(\(\) => \{.*try \{ pushDiagnostics\(\) \} catch \(err\) \{ logError\(/)
+  it('the start at launch goes through the keeper, once, and nowhere else', () => {
+    expect(flat(indexSource)).toContain('void mcpKeeper.start()')
+    expect(indexSource.split('mcpKeeper.start()').length - 1).toBe(1)
+    expect(indexSource.split('startConductorMcpServer(').length - 1).toBe(1)
   })
 })

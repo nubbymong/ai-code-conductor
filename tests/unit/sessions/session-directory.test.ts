@@ -1,0 +1,313 @@
+/**
+ * beta.34 S2.2 (planning #307 phase 3): the session directory on its own. One
+ * record per tab id for its identity and liveness; a record exists only while
+ * it holds something; a run is current only while it is its record's run.
+ *
+ * What pty-manager.ts does with it (a stale exit, an exit with a pending
+ * start, a parked session end, two pending starts in a row, the liveness pins)
+ * is in tests/unit/sessions/session-liveness.test.ts, which drives the real
+ * pty-manager; the teardown ledger (teardown-ledger.test.ts) reads its facts
+ * after every ending.
+ */
+import { describe, expect, it } from 'vitest'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, relative, resolve, sep } from 'node:path'
+import * as dir from '../../../src/main/sessions/session-directory'
+import { PROVIDER_IDS } from '../../../src/shared/providers'
+
+let n = 0
+const fresh = (): string => `dir-test-${++n}`
+const proc = (pid: number) => ({ pid }) as never
+const win = {} as never
+const start = (over: Record<string, unknown> = {}) => ({ cancel: () => {}, window: win, ...over }) as never
+
+describe('a record exists only while it holds something', () => {
+  it('opens with its first fact and goes with its last', () => {
+    const id = fresh()
+    expect(dir.session(id)).toBeUndefined()
+    dir.setSessionLive(id, true)
+    const record = dir.session(id)
+    expect(record?.id).toBe(id)
+    dir.adoptRun(id, { ptyProcess: proc(1), window: win, agent: null, appStartedCli: false })
+    expect(dir.session(id), 'one record for the tab').toBe(record)
+    dir.dropRun(id, 'ending')
+    expect(dir.session(id), 'still live: kept').toBe(record)
+    dir.setSessionLive(id, false)
+    expect(dir.session(id), 'nothing held: gone').toBeUndefined()
+  })
+
+  it('each of the five facts keeps a record on its own', () => {
+    const facts: Array<(id: string) => void> = [
+      (id) => dir.setSessionLive(id, true),
+      (id) => dir.setPendingStart(id, start()),
+      (id) => { dir.adoptRun(id, { ptyProcess: proc(2), window: win, agent: null, appStartedCli: false }) },
+      (id) => dir.markRestart(id, 512),
+      (id) => dir.setLaunchProvider(id, 'claude' as never),
+    ]
+    const clears: Array<(id: string) => void> = [
+      (id) => dir.setSessionLive(id, false),
+      (id) => dir.clearPendingStart(id),
+      (id) => dir.dropRun(id, 'ended'),
+      (id) => { dir.takeRestart(id) },
+      (id) => dir.setLaunchProvider(id, null),
+    ]
+    facts.forEach((hold, i) => {
+      const id = fresh()
+      hold(id)
+      expect(dir.session(id), `fact ${i} keeps the record`).toBeDefined()
+      clears[i](id)
+      expect(dir.session(id), `fact ${i} let go: the record goes`).toBeUndefined()
+    })
+  })
+
+  it('clearing what a record does not hold makes none', () => {
+    const id = fresh()
+    dir.setSessionLive(id, false)
+    dir.clearPendingStart(id)
+    dir.dropRun(id, 'ending')
+    expect(dir.takeRestart(id)).toBe(false)
+    dir.setLaunchProvider(id, null)
+    expect(dir.session(id)).toBeUndefined()
+  })
+})
+
+describe('the run: adopt, current, replaced, dropped', () => {
+  it('an adopted run is current, and its record\'s run; a newer one replaces it', () => {
+    const id = fresh()
+    const a = dir.adoptRun(id, { ptyProcess: proc(10), window: win, agent: 'claude' as never, appStartedCli: true })
+    expect(dir.isCurrent(a)).toBe(true)
+    expect(dir.currentRun(id)).toBe(a)
+    expect(a.phase).toBe('live')
+    expect(dir.isLiveOrStarting(id)).toBe(true)
+    const b = dir.adoptRun(id, { ptyProcess: proc(11), window: win, agent: null, appStartedCli: false })
+    expect(dir.isCurrent(a), 'replaced').toBe(false)
+    expect(a.phase, 'replaced in place, with no kill: ending, as a killed run').toBe('ending')
+    expect(dir.isCurrent(b)).toBe(true)
+    expect(b.phase).toBe('live')
+    expect(dir.isCurrent(null)).toBe(false)
+    expect(dir.isCurrent(undefined)).toBe(false)
+    dir.dropRun(id, 'ended')
+  })
+
+  it('a dropped run is current no more and says why: detached (a write error), ending (a kill), ended (the session ended)', () => {
+    for (const phase of ['detached', 'ending', 'ended'] as const) {
+      const id = fresh()
+      const run = dir.adoptRun(id, { ptyProcess: proc(20), window: win, agent: null, appStartedCli: false })
+      dir.dropRun(id, phase)
+      expect(dir.isCurrent(run)).toBe(false)
+      expect(run.phase).toBe(phase)
+      expect(dir.currentRun(id)).toBeNull()
+    }
+  })
+
+  it('a run of a record that went is never current again, also when the id opens a new record', () => {
+    const id = fresh()
+    const old = dir.adoptRun(id, { ptyProcess: proc(30), window: win, agent: null, appStartedCli: false })
+    dir.dropRun(id, 'ended')
+    expect(dir.session(id)).toBeUndefined()
+    const next = dir.adoptRun(id, { ptyProcess: proc(31), window: win, agent: null, appStartedCli: false })
+    expect(dir.isCurrent(old)).toBe(false)
+    expect(dir.isCurrent(next)).toBe(true)
+    expect(next.session).not.toBe(old.session)
+    dir.dropRun(id, 'ended')
+  })
+
+  it('runs, running ids and the read-only view by id agree', () => {
+    const ids = [fresh(), fresh()]
+    const made = ids.map((id, i) => dir.adoptRun(id, { ptyProcess: proc(40 + i), window: win, agent: null, appStartedCli: false }))
+    for (const [i, id] of ids.entries()) {
+      expect(dir.currentRuns()).toContain(made[i])
+      expect(dir.runningIds()).toContain(id)
+      expect(dir.runsById.get(id)).toBe(made[i])
+      expect(dir.runsById.has(id)).toBe(true)
+      expect(dir.runsById.get(id)?.ptyProcess).toBe(made[i].ptyProcess)
+    }
+    expect(dir.runsById.size).toBe(dir.currentRuns().length)
+    expect([...dir.runsById.keys()]).toEqual(dir.runningIds())
+    expect([...dir.runsById.values()]).toEqual(dir.currentRuns())
+    expect([...dir.runsById].map(([id]) => id)).toEqual(dir.runningIds())
+    const seen: string[] = []
+    dir.runsById.forEach((_run, id) => { seen.push(id) })
+    expect(seen).toEqual(dir.runningIds())
+    for (const id of ids) dir.dropRun(id, 'ending')
+    for (const id of ids) expect(dir.runsById.get(id)).toBeUndefined()
+  })
+})
+
+describe('the order runs and pending starts are listed in: the old maps\' own', () => {
+  // getActivePtySessionIds, killAllPty and gracefulExitAllPty listed the ids in the maps' order: a key kept its place
+  // when it was set again, and went last when it had been deleted first.
+  const only = (ids: string[], list: string[]): string[] => list.filter((id) => ids.includes(id))
+  const adopt = (id: string): void => { dir.adoptRun(id, { ptyProcess: proc(70), window: win, agent: null, appStartedCli: false }) }
+
+  it('a run replaced in place keeps its place; one dropped and adopted again goes last', () => {
+    const [a, b, c] = [fresh(), fresh(), fresh()]
+    for (const id of [a, b, c]) adopt(id)
+    adopt(a)
+    expect(only([a, b, c], dir.runningIds()), 'replaced in place').toEqual([a, b, c])
+    dir.dropRun(a, 'ending')
+    adopt(a)
+    expect(only([a, b, c], dir.runningIds()), 'dropped, then adopted').toEqual([b, c, a])
+    expect(only([a, b, c], [...dir.runsById.keys()])).toEqual([b, c, a])
+    for (const id of [a, b, c]) dir.dropRun(id, 'ended')
+  })
+
+  it('a pending start set again keeps its place; one cleared and set again goes last, its record kept or not', () => {
+    const [a, b] = [fresh(), fresh()]
+    dir.setSessionLive(a, true) // the record stays across the clear: only the start's own order can put it last
+    dir.setPendingStart(a, start())
+    dir.setPendingStart(b, start())
+    dir.setPendingStart(a, start())
+    expect(only([a, b], dir.pendingStarts().map(([id]) => id))).toEqual([a, b])
+    dir.clearPendingStart(a)
+    dir.setPendingStart(a, start())
+    expect(only([a, b], dir.pendingStarts().map(([id]) => id))).toEqual([b, a])
+    for (const id of [a, b]) dir.clearPendingStart(id)
+    dir.setSessionLive(a, false)
+  })
+
+  it('a record kept by another fact does not keep its run\'s place', () => {
+    const [a, b] = [fresh(), fresh()]
+    dir.setSessionLive(a, true)
+    adopt(b)
+    adopt(a)
+    expect(only([a, b], dir.runningIds()), 'listed by when the run was held, not when the record opened').toEqual([b, a])
+    for (const id of [a, b]) dir.dropRun(id, 'ended')
+    dir.setSessionLive(a, false)
+  })
+})
+
+describe('the pending start', () => {
+  it('pending, superseded only by its own clear, live-or-starting while it waits', () => {
+    const id = fresh()
+    const first = start()
+    dir.setPendingStart(id, first)
+    expect(dir.pendingStart(id)).toBe(first)
+    expect(dir.isLiveOrStarting(id)).toBe(true)
+    expect(dir.isLive(id), 'a pending start is not live').toBe(false)
+    expect(dir.pendingStarts()).toContainEqual([id, first])
+    const second = start()
+    dir.setPendingStart(id, second)
+    dir.clearPendingStart(id, first)
+    expect(dir.pendingStart(id), 'a superseded start\'s own clear leaves the newer one').toBe(second)
+    dir.clearPendingStart(id)
+    expect(dir.pendingStart(id)).toBeUndefined()
+    expect(dir.isLiveOrStarting(id)).toBe(false)
+  })
+
+  it('its parked session end can be set on it after it was registered (the first one is kept by its caller)', () => {
+    const id = fresh()
+    const s = start() as { abandonedTeardown?: () => void }
+    dir.setPendingStart(id, s as never)
+    const end = (): void => {}
+    dir.pendingStart(id)!.abandonedTeardown = end
+    expect(dir.pendingStart(id)?.abandonedTeardown).toBe(end)
+    dir.clearPendingStart(id)
+  })
+})
+
+describe('the run\'s input (plan S2.4)', () => {
+  const fields = (pid: number) => ({ ptyProcess: proc(pid), window: win, agent: null, appStartedCli: false })
+  const FRESH = { pending: [], lastSubmit: null }
+
+  it('a run is adopted with its own input: the launch line\'s hold only when asked, nothing held, no submitted write', () => {
+    expect(dir.adoptRun(fresh(), fields(30), true).input).toEqual({ launchPending: true, ...FRESH })
+    expect(dir.adoptRun(fresh(), fields(31)).input, 'no hold unless asked').toEqual({ launchPending: false, ...FRESH })
+  })
+
+  it('a newer run of the tab starts with its own, and the one it replaced lets go of its input', () => {
+    const id = fresh()
+    const a = dir.adoptRun(id, fields(32), true)
+    a.input.pending.push('held\r')
+    a.input.lastSubmit = { data: 'held\r', at: 1 }
+    const b = dir.adoptRun(id, fields(33), true)
+    expect(b.input).toEqual({ launchPending: true, ...FRESH })
+    expect(b.input).not.toBe(a.input)
+    expect(dir.currentRun(id)?.input).toBe(b.input)
+    // Review round 1 (MINOR): a run that is no longer its tab's keeps nothing: the last line the user submitted must
+    // not stay in memory behind a run whose exit may never be reported.
+    expect(a.input, 'the replaced run\'s, emptied').toEqual({ launchPending: false, ...FRESH })
+  })
+
+  it('a dropped run takes its input along and lets it go: the tab has none until its next run, which starts fresh', () => {
+    for (const phase of ['detached', 'ending', 'ended'] as const) {
+      const id = fresh()
+      const a = dir.adoptRun(id, fields(34), true)
+      a.input.pending.push('held\r')
+      a.input.lastSubmit = { data: 'held\r', at: 1 }
+      dir.dropRun(id, phase)
+      expect(dir.currentRun(id)?.input, phase).toBeUndefined()
+      expect(a.input, `${phase}: the dropped run's own, emptied`).toEqual({ launchPending: false, ...FRESH })
+      expect(dir.adoptRun(id, fields(35)).input, `${phase}: the next run`).toEqual({ launchPending: false, ...FRESH })
+    }
+  })
+
+  it('a pending start holds no writes (plan 1.5 H6: a write to a tab with no process is dropped): its fields are these four', () => {
+    const text = readFileSync(resolve(__dirname, '..', '..', '..', 'src', 'main', 'sessions', 'session-directory.ts'), 'utf8').replace(/\r\n/g, '\n')
+    const body = /export interface PendingStart \{\n([\s\S]*?)\n\}/.exec(text)?.[1] ?? ''
+    const names = [...body.matchAll(/^ {2}(?:readonly )?(\w+)\??:/gm)].map((m) => m[1])
+    expect(names).toEqual(['cancel', 'abandonedTeardown', 'window', 'agent'])
+  })
+})
+
+describe('the Restart mark', () => {
+  it('taken once; marked again it is the newest; past the bound the oldest go', () => {
+    const ids = [fresh(), fresh(), fresh(), fresh()]
+    for (const id of ids.slice(0, 3)) dir.markRestart(id, 3)
+    // Marked again: the newest, so the first to go past the bound is the second.
+    dir.markRestart(ids[0], 3)
+    dir.markRestart(ids[3], 3)
+    expect(ids.map((id) => dir.restartPending(id))).toEqual([true, false, true, true])
+    expect(dir.takeRestart(ids[2])).toBe(true)
+    expect(dir.takeRestart(ids[2]), 'taken once').toBe(false)
+    for (const id of ids) dir.takeRestart(id)
+    for (const id of ids) expect(dir.session(id)).toBeUndefined()
+  })
+})
+
+describe('the live mark and the launch\'s provider', () => {
+  it('the live mark is its own fact: kept with no run, and not set by a run', () => {
+    const id = fresh()
+    dir.adoptRun(id, { ptyProcess: proc(50), window: win, agent: null, appStartedCli: false })
+    expect(dir.isLive(id), 'adopting a run sets no live mark').toBe(false)
+    dir.setSessionLive(id, true)
+    dir.dropRun(id, 'ending')
+    expect(dir.isLive(id), 'a dropped run clears no live mark').toBe(true)
+    expect(dir.isLiveOrStarting(id)).toBe(false)
+    dir.setSessionLive(id, false)
+    expect(dir.isLive(id)).toBe(false)
+  })
+
+  it('the launch\'s provider is kept until it is let go, whatever the run does', () => {
+    const id = fresh()
+    dir.adoptRun(id, { ptyProcess: proc(60), window: win, agent: null, appStartedCli: false })
+    dir.setLaunchProvider(id, 'claude' as never)
+    dir.dropRun(id, 'ended')
+    expect(dir.launchProviderOf(id), 'read by the teardown after the run is dropped').toBe('claude')
+    dir.setLaunchProvider(id, null)
+    expect(dir.launchProviderOf(id)).toBeNull()
+    expect(dir.session(id)).toBeUndefined()
+  })
+})
+
+describe('read as text: who writes the live mark, and what the directory names', () => {
+  // The fact has two writers in pty-manager.ts (session-registry's markPtySessionAlive and markPtySessionGone); the
+  // directory's setter is theirs alone. The directory names no provider (plan 2.2). Read as text over src/main;
+  // nothing is started.
+  const ROOT = resolve(__dirname, '..', '..', '..')
+  const files = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(d, e.name)) : e.name.endsWith('.ts') ? [join(d, e.name)] : []))
+  const repo = (abs: string): string => relative(ROOT, abs).split(sep).join('/')
+
+  it('setSessionLive is called from the session registry and nowhere else under src/main', () => {
+    const callers = files(join(ROOT, 'src', 'main')).filter((f) => /\bsetSessionLive\(/.test(readFileSync(f, 'utf8'))).map(repo).sort()
+    expect(callers).toEqual(['src/main/session-registry.ts', 'src/main/sessions/session-directory.ts'])
+    const registry = readFileSync(join(ROOT, 'src', 'main', 'session-registry.ts'), 'utf8')
+    expect(registry.match(/\bsetSessionLive\(/g)).toHaveLength(2)
+  })
+
+  it('the directory names no provider, in its code or its comments (it holds a provider id as a value)', () => {
+    const text = readFileSync(join(ROOT, 'src', 'main', 'sessions', 'session-directory.ts'), 'utf8').toLowerCase()
+    expect(PROVIDER_IDS.length).toBeGreaterThan(0)
+    expect(PROVIDER_IDS.filter((name) => text.includes(name.toLowerCase()))).toEqual([])
+  })
+})

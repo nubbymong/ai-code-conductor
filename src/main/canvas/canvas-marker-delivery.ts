@@ -415,3 +415,11 @@ export function _resetCanvasMarkerQueueForTest(): void {
   setClaudeMarkerHoldAgain(null)
   setClaudeMarkerDoor(null)
 }
+
+/** beta.34 S2.1.2 (planning #307 phase 3): whether each of this module's
+ *  per-session stores holds `sessionId` (the queue's own record included),
+ *  for the teardown ledger only (tests/unit/sessions/teardown-ledger-part-2.test.ts).
+ *  Reads; never writes. */
+export function markerStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {
+  return { again: again.has(sessionId), awaiting: awaiting.has(sessionId), queue: queue?.holdsForTest(sessionId) === true }
+}

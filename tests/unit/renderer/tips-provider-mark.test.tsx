@@ -50,6 +50,9 @@ const CLAUDE_ONLY = [
   // 2.1.3-beta.32 (planning #555, lane L10): the direct start is for a
   // Claude Code tab on Windows.
   'tip.claude-direct-start',
+  // 2.1.3-beta.34: the session name Claude Code takes and gives back (lane NS),
+  // and Ask Conductor's band and panes, on Claude Code only (lane AC).
+  'tip.session-name', 'tip.ask-conductor-band',
 ]
 const CODEX_ONLY = [
   'tip.codex-sessions', 'tip.codex-accounts-reviewer', 'tip.codex-restart-pick', 'tip.codex-check-sign-in', 'tip.codex-chatgpt-sign-in',

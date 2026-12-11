@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 /**
  * WP2 commit 6 (canvas F7): a Codex session's Restart menu in the session
- * header. "Restart and pick a conversation" marks the session for the resume
- * picker (the existing terminal script) and restarts it; plain "Restart"
- * restarts it without the picker. Claude sessions keep their Restart where it
- * was (the status strip) and get no menu here.
+ * header. 2.1.3-beta.34 (the approved "Restart session" mockup v2, D1): the
+ * status line's Restart is the one Restart, so the header's caret keeps only
+ * "Pick a conversation", which opens that Restart's warning; its Restart then
+ * marks the session for the resume picker (the existing terminal script) and
+ * restarts it (lib/restartRun.ts runRestart with `pick`). A plain restart
+ * does not mark it. Claude sessions get no menu here.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
@@ -33,6 +35,8 @@ vi.mock('../../../src/renderer/hooks/useTypography', () => ({ useRegionTypograph
 const { default: SessionHeader } = await import('../../../src/renderer/components/SessionHeader')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { restartSessionNow } = await import('../../../src/renderer/hooks/useRestartSession')
+const { useRestartFlowStore } = await import('../../../src/renderer/stores/restartFlowStore')
+const { runRestart } = await import('../../../src/renderer/lib/restartRun')
 import type { Session } from '../../../src/renderer/stores/sessionStore'
 
 function makeSession(over: Partial<Session> = {}): Session {
@@ -68,27 +72,32 @@ const openMenu = () => act(() => { (container.querySelector('[data-testid="codex
 const item = (key: string) => document.body.querySelector(`[data-testid="codex-restart-${key}"]`) as HTMLButtonElement | null
 
 describe('Codex Restart menu', () => {
-  it('offers "Restart" and "Restart and pick a conversation"', () => {
+  beforeEach(() => { useRestartFlowStore.setState({ warning: {}, told: {}, updating: {} }) })
+  const pickRun = (kind: 'local' | 'ssh', pick: boolean) => runRestart({ sessionId: 's1', kind, update: null, machine: null, endsFirst: false, pick })
+
+  it('offers only "Pick a conversation": it opens the status line\'s Restart warning, and restarts nothing', () => {
     renderWith(makeSession())
     openMenu()
-    expect(item('fresh')!.textContent).toBe('Restart')
-    expect(item('pick')!.textContent).toBe('Restart and pick a conversation')
+    expect(item('fresh')).toBeNull()
+    expect(item('pick')!.textContent).toBe('Pick a conversation')
+    act(() => { item('pick')!.click() })
+    expect(useRestartFlowStore.getState().warning.s1).toEqual({ pick: true })
+    expect(killSessionPty).not.toHaveBeenCalled()
+    expect(markSessionForResumePicker).not.toHaveBeenCalled()
   })
 
-  it('"Restart and pick a conversation" marks the resume picker, then restarts', () => {
+  it('the warning\'s Restart after "Pick a conversation" marks the resume picker, then restarts', async () => {
     renderWith(makeSession())
-    openMenu()
-    act(() => { item('pick')!.click() })
+    await act(async () => { await pickRun('local', true) })
     expect(markSessionForResumePicker).toHaveBeenCalledWith('s1')
     expect(killSessionPty).toHaveBeenCalledWith('s1', { restart: true })
     // Restarted: re-added with a fresh createdAt, so its terminal remounts.
     expect(useSessionStore.getState().getSession('s1')!.createdAt).toBeGreaterThan(1)
   })
 
-  it('"Restart" restarts without the picker (a new conversation)', () => {
+  it('a plain restart (the status line\'s) restarts without the picker (a new conversation)', async () => {
     renderWith(makeSession())
-    openMenu()
-    act(() => { item('fresh')!.click() })
+    await act(async () => { await pickRun('local', false) })
     expect(killSessionPty).toHaveBeenCalledWith('s1', { restart: true })
     expect(markSessionForResumePicker).not.toHaveBeenCalled()
   })
@@ -100,30 +109,25 @@ describe('Codex Restart menu', () => {
 
   // 2.1.3-beta.25 phase 2, review round 2 (finding 1): on another machine the
   // pick is honoured (main opens Codex's own list there), so it is marked as
-  // here; a session its machine keeps has no pick, as its Restart opens again
-  // the session the session helper keeps there.
+  // here; a session its machine keeps has no pick (2.1.3-beta.34: no caret),
+  // as there is nothing to pick there.
   const SSH = { host: 'linux-box.lan', port: 22, username: 'ops', remotePath: '~' }
-  it('a Codex session over SSH: "Restart and pick a conversation" marks the resume picker, a plain "Restart" does not', () => {
+  it('a Codex session over SSH: a restart after "Pick a conversation" marks the resume picker, a plain one does not', async () => {
     renderWith(makeSession({ sessionType: 'ssh', sshConfig: { ...SSH, detachable: false } } as Partial<Session>))
     openMenu()
-    expect(item('pick')!.textContent).toBe('Restart and pick a conversation')
-    act(() => { item('pick')!.click() })
+    expect(item('pick')!.textContent).toBe('Pick a conversation')
+    await act(async () => { await pickRun('ssh', true) })
     expect(markSessionForResumePicker).toHaveBeenCalledWith('s1')
     expect(killSessionPty).toHaveBeenCalledWith('s1', { restart: true })
     markSessionForResumePicker.mockReset()
-    openMenu()
-    act(() => { item('fresh')!.click() })
+    await act(async () => { await pickRun('ssh', false) })
     expect(markSessionForResumePicker).not.toHaveBeenCalled()
   })
 
-  it('a Codex session over SSH Persistent (kept on its machine) offers "Restart" only', () => {
+  it('a Codex session over SSH Persistent (kept on its machine) has no caret: nothing to pick', () => {
     for (const sshConfig of [{ ...SSH, detachable: true }, { ...SSH }]) {
       renderWith(makeSession({ sessionType: 'ssh', sshConfig } as Partial<Session>))
-      openMenu()
-      expect(item('fresh')!.textContent).toBe('Restart')
-      expect(item('pick')).toBeNull()
-      act(() => { item('fresh')!.click() })
-      expect(markSessionForResumePicker).not.toHaveBeenCalled()
+      expect(container.querySelector('[data-testid="codex-restart"]')).toBeNull()
     }
   })
 

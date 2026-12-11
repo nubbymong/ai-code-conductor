@@ -241,6 +241,11 @@ export interface RemoteLaunchOptions {
    *  `method` as this computer records it (the provider package checks it
    *  against the CLI's choices). */
   readonly signIn?: { readonly email?: string; readonly method?: string }
+  /** 2.1.3-beta.34 (lane NS): the tab's name, for a provider whose CLI takes
+   *  one at its start (Claude Code's `--name`), as main's
+   *  session-name-launch.ts launchSessionName gives it. Absent: none (an Ask
+   *  Conductor tab, a sign-in tab, a name with nothing left). */
+  readonly sessionName?: string
 }
 
 /** The machine a remote launch runs on, as its last check on the Machines
@@ -514,6 +519,23 @@ export type RemoteStatusLine = Partial<Omit<StatuslineData, 'sessionId'>>
 export interface ProviderRemoteLaunch {
   /** The host files the launch needs read first, in order; none: nothing is read. */
   hostReads(options: RemoteLaunchOptions, machine: RemoteLaunchMachine): readonly RemoteHostRead[]
+  /** 2.1.3-beta.34 (the approved "Restart session" mockup v2, D4): the CLI's
+   *  own updater on the machine, run there through the session helper's
+   *  one-shot run mode before a restart with an update waiting: argv[0] is
+   *  an absolute path on the host, no shell reads it. `version`: the release
+   *  to install, a plain release number, when the updater takes one.
+   *  `real`: the program's real path there (updateReadsRealPath). Refused,
+   *  with its state, where there is no updater it can run. Absent: no
+   *  install step runs there. */
+  updateArgv?(machine: RemoteLaunchMachine, version: string | null, real?: string): readonly string[] | { refused: string }
+  /** The program whose real path (a link's target) the update tells the
+   *  install by, read on a POSIX machine first; null or absent: none is
+   *  read. */
+  updateRealPathOf?(machine: RemoteLaunchMachine): string | null
+  /** The kinds of machine whose updateArgv always refuses, whatever their
+   *  record says: no update is advertised for a tab there (the renderer is
+   *  told through program-update:reading). Absent: none. */
+  readonly updateNotOn?: readonly ('posix' | 'windows')[]
   /** The launch. `reads`: what hostReads named, in its order, as read. */
   launch(options: RemoteLaunchOptions, machine: RemoteLaunchMachine, helper: RemoteHelperCommands, reads: readonly RemoteHostFile[]): RemoteLaunch
   /** 2.1.3-beta.25 phase 2 (aicc_planning#481; plan question Q1, decided):

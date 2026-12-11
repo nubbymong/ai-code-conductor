@@ -251,7 +251,11 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     const num = (name: string) => Number(new RegExp(`^const ${name} = (\\d[\\d_]*)\\b`, 'm').exec(whole)?.[1]?.replace(/_/g, ''))
     const [LAUNCH, CODEX_START, PRESS, CODEX_TURN, CLAUDE_TURN, PLACEHOLDER] = ['LAUNCH_MS', 'CODEX_START_MS', 'PRESS_TEST_MS', 'CODEX_TURN_MS', 'CLAUDE_TURN_MS', 'PW1_PLACEHOLDER_BOUND_MS'].map(num)
     const presses = (/^const GRADES = \[([\d, ]+)\]/m.exec(whole)?.[1] ?? '').split(',').length
-    for (const expr of ['test.setTimeout(LAUNCH_MS + 30_000)', 'test.setTimeout(4 * 2 * (PW1_PLACEHOLDER_BOUND_MS + CLAUDE_TURN_MS + 25_000) + 60_000)', 'test.setTimeout(PRESS_TEST_MS + 2 * CODEX_TURN_MS)', 'test.setTimeout(PRESS_TEST_MS + 2 * CLAUDE_TURN_MS)']) expect(snap, expr).toContain(expr)
+    for (const expr of ['test.setTimeout(LAUNCH_MS + 30_000)', 'test.setTimeout(4 * 2 * (PW1_PLACEHOLDER_BOUND_MS + CLAUDE_TURN_MS + 25_000) + 60_000)', 'test.setTimeout(codexPressTestMs())', 'test.setTimeout(PRESS_TEST_MS + 2 * CLAUDE_TURN_MS)']) expect(snap, expr).toContain(expr)
+    // A Codex press's bound (2.1.3-beta.34, lane FL): the conversation's first
+    // turn, the gate group's press 1, also has its running stage's bounds.
+    const pressBound = 'const codexPressTestMs = (): number => PRESS_TEST_MS + 2 * CODEX_TURN_MS + (codexTurns().length === 0 ? CODEX_START_MS + CODEX_TURN_MS : 0)'
+    expect(whole, 'the Codex press bound').toContain(pressBound)
     expect(snap.match(/test\.setTimeout\(LAUNCH_MS \+ CODEX_START_MS \+ 60_000\)/g), 'a start hook of PW1 and of each gate group').toHaveLength(3)
     expect(snap.match(/test\.afterAll\(async \(\) => \{\n\s*test\.setTimeout\(120_000\)/g), 'a close hook of PW1 and of each gate group').toHaveLength(3)
     expect(presses, 'the gate\'s presses per group').toBe(8)
@@ -261,9 +265,10 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     const pw2 = LAUNCH + 30_000 + 120_000 + config
     // A PW1 group: start hook, its one test, close hook.
     const pw1 = start + 4 * 2 * (PLACEHOLDER + CLAUDE_TURN + 25_000) + 60_000 + close
-    // The gate's two groups: start hook, eight presses, close hook.
-    const gate = start + presses * (PRESS + 2 * CODEX_TURN) + close + start + presses * (PRESS + 2 * CLAUDE_TURN) + close
-    expect([pw2, pw1, gate]).toEqual([210_000, 870_000, 1_780_000])
+    // The gate's two groups: start hook, eight presses, close hook; the Codex
+    // group's press 1 is its conversation's first turn.
+    const gate = start + presses * (PRESS + 2 * CODEX_TURN) + (CODEX_START + CODEX_TURN) + close + start + presses * (PRESS + 2 * CLAUDE_TURN) + close
+    expect([pw2, pw1, gate]).toEqual([210_000, 870_000, 1_920_000])
 
     const build = 45 * MIN
     const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms
@@ -271,7 +276,7 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([70, 102, 100])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([70, 102, 102])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })

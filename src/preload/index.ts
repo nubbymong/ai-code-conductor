@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { IPC, ptyDataChannel, ptyExitChannel, ptyPlanModeNoteChannel, ptyReplayAtHolderSizeChannel, ptyUsualPathNoteChannel } from '../shared/ipc-channels'
 import { REMOTE_USUAL_PATH_NOTE_MAX } from '../shared/remote-machines'
 import { readHelperUpdateNotice } from '../shared/helper-update'
+import { readHeldLinkWord, readHeldReconnectAnswer, type HeldLinkWord, type HeldReconnectAnswer } from '../shared/held-link'
 import { randomId } from '../shared/id'
 import { isIpcStreamEnd, IPC_STREAM_END_WAIT_MS } from '../shared/ipc-stream'
 import type { HookEvent, HooksGatewayStatus } from '../shared/hook-types'
@@ -10,6 +11,7 @@ import type { StatuslineData, SubmitTextResult, PromptButtonResult, CliBarComman
 import type { WebviewNavState } from '../shared/browser-url'
 import type { PasteKeyPress, PasteKeyResult, SnapPasteAnswer } from '../shared/clipboard-paste'
 import type { UpdateKeepCounts, UpdateKeepTabs } from '../shared/update-keep'
+import type { HandoverOutcome, HandoverTab } from '../shared/update-handover'
 import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } from '../shared/account-web-session'
 import type { ModelRegistry } from '../shared/model-registry'
 import type { SentinelStateSnapshot } from '../shared/sentinel-types'
@@ -335,9 +337,27 @@ export interface ElectronAPI {
      *  it again on its own (utils/heldTerminalLost.ts). One channel for every
      *  terminal; only an id of text reaches the callback. */
     onHeldTerminalLost: (callback: (sessionId: string) => void) => () => void
+    /** 2.1.3-beta.34 (Restart session v2): a tab's own terminal on this
+     *  computer that the session helper holds says its link to its holder
+     *  (utils/heldLink.ts). One channel for every tab; only a word
+     *  readHeldLinkWord reads reaches the callback. */
+    onHeldLink: (callback: (word: HeldLinkWord) => void) => () => void
+    /** 2.1.3-beta.34 (Restart session v2): the status line's Reconnect on
+     *  such a tab whose link is off. Only the tab's id goes; its terminal
+     *  attaches again to the session its holder kept, and nothing is ended
+     *  or started. */
+    reconnectHeld: (sessionId: string) => Promise<HeldReconnectAnswer>
   }
   ptyIntegrity: {
     report: (report: import('../shared/service-health').PtyIntegrityReport) => void
+  }
+  /** 2.1.3-beta.34 (Restart session v2): what main has read of the harnesses' updates, and a restart's
+   *  install step where the tab runs (the tab, its harness and, for an SSH tab on the usual path, its
+   *  machine; never a program, a path or a version). */
+  programUpdate: {
+    reading: () => Promise<import('../shared/program-update').ProgramUpdateReading | null>
+    run: (req: import('../shared/program-update').ProgramUpdateRequest) => Promise<import('../shared/program-update').ProgramUpdateResult>
+    onChanged: (cb: (r: import('../shared/program-update').ProgramUpdateReading) => void) => () => void
   }
   ssh: {
     /** Manually trigger the post-connect command stage. */
@@ -369,7 +389,7 @@ export interface ElectronAPI {
      *  keychain secrets). Passing ids is the whole of the caller's power — the
      *  host is never named here, and neither is the tmux session. Resolves
      *  with what End did once its exec finishes (SshEndRemoteResult). */
-    endRemote: (target: string | { sessionId: string; configId?: string }) => Promise<import('../shared/types').SshEndRemoteResult>
+    endRemote: (target: string | { sessionId: string; configId?: string; restart?: true }) => Promise<import('../shared/types').SshEndRemoteResult>
     /** SSH Persistent (resume liveness): ask main whether a config's detached
      *  `ccc-<sessionId>` tmux sessions are still alive on the host. */
     checkDetachedLive: (payload: { configId: string; sessionIds: string[] }) => Promise<import('../shared/types').DetachedRemoteLiveness>
@@ -418,11 +438,6 @@ export interface ElectronAPI {
     /** WP2 PR 4 (P4.4): open one of them. Main resolves the folder from the
      *  account id; the renderer never names a path. */
     openAccountLogFolder: (args: { accountId: string; folder: AccountLogFolderKind }) => Promise<AccountLogFolderOpenResult>
-  }
-  usage: {
-    getSessionUsage: (sessionId: string) => Promise<unknown>
-    getTotalUsage: () => Promise<unknown>
-    getUsageHistory: (hours: number) => Promise<unknown>
   }
   logsdb: {
     /** T8b (bug #5): exact-conversation resume target for a session, or null. */
@@ -697,6 +712,9 @@ export interface ElectronAPI {
     /** aicc_planning#514: how many of these open local tabs, by kind, an
      *  update now would keep running (the update dialog's counts). Counts only. */
     sessionsKept: (tabs: UpdateKeepTabs) => Promise<UpdateKeepCounts>
+    /** 2.1.3-beta.34 (lane UH; planning #532): what came of each tab the
+     *  restore after an update brought back. Ids, outcomes and reason keys only. */
+    restoreOutcomes: (tabs: HandoverTab[]) => Promise<HandoverOutcome[]>
     hasSourcePath: () => Promise<boolean>
     getSourcePath: () => Promise<string>
     setSourcePath: (path: string) => Promise<boolean>
@@ -968,6 +986,8 @@ export interface ElectronAPI {
       prepare: (configId: string) => Promise<import('../shared/remote-machines').RemoteConsent>
       add: (token: string) => Promise<import('../shared/remote-machines').RemoteActionResult>
       check: (did: string) => Promise<import('../shared/remote-machines').RemoteActionResult>
+      /** 2.1.3-beta.34 (lane MB): the Memory page's reading of the machine, through its session helper. */
+      memory: (did: string) => Promise<import('../shared/memory-map').RemoteMemoryAnswer>
       /** 2.1.3-beta.20 section 3.1.8: Remove signs out the accounts signed in there first; `forget` (a machine that does not answer) only forgets it. */
       remove: (did: string, opts?: import('../shared/remote-machines').RemoteRemoveOptions) => Promise<import('../shared/remote-machines').RemoteActionResult>
       /** 2.1.3-beta.19 section 1.2: the sessions the helper keeps, End of one on a card, End of a tab's own. */
@@ -1018,6 +1038,9 @@ export interface ElectronAPI {
     handOff: (args: { sessionId: string; question: string }) => Promise<SubmitTextResult>
     /** Main's one-line notices for the dock: characters removed, or a question not delivered. */
     onNotice: (cb: (notice: AskConductorNotice) => void) => () => void
+    /** 2.1.3-beta.34: the window's newest app state for Ask Conductor's
+     *  read-only app_state tool (shared/ask-app-state.ts); true when main kept it. */
+    publishState: (state: import('../shared/ask-app-state').AskAppState) => Promise<boolean>
   }
   tokenomics: {
     summary: (filter?: import('../shared/types').TkSummaryFilter) => Promise<import('../shared/types').TkSummary | null>
@@ -1037,8 +1060,10 @@ export interface ElectronAPI {
     scan: () => Promise<import('../shared/types').MemoryScanResult>
     read: (filePath: string) => Promise<string>
     delete: (filePath: string) => Promise<void>
-    writeFrontmatter: (filePath: string, frontmatter: { name?: string; description?: string; type?: string }) => Promise<void>
-    recentSessions: (projectDir: string) => Promise<Array<{ sessionId: string; lastActive: number }>>
+    /** 2.1.3-beta.34 (lane MB): the Memory page's reading of this computer; Open and Reveal of a path it listed. */
+    map: () => Promise<import('../shared/memory-map').LocalMemoryAnswer>
+    open: (filePath: string) => Promise<boolean>
+    reveal: (filePath: string) => Promise<boolean>
   }
 }
 
@@ -1243,11 +1268,22 @@ const electronAPI: ElectronAPI = {
     }),
     onHeldTerminalLost: (callback) => onChannel(IPC.PTY_HELD_TERMINAL_LOST, (sessionId: unknown) => {
       if (typeof sessionId === 'string' && sessionId.length > 0 && sessionId.length <= 200) callback(sessionId)
-    })
+    }),
+    onHeldLink: (callback) => onChannel(IPC.PTY_HELD_LINK, (raw: unknown) => {
+      const word = readHeldLinkWord(raw)
+      if (word) callback(word)
+    }),
+    reconnectHeld: async (sessionId) => readHeldReconnectAnswer(await ipcRenderer.invoke(IPC.PTY_RECONNECT_HELD, sessionId)),
   },
   ptyIntegrity: {
     report: (report: import('../shared/service-health').PtyIntegrityReport) =>
       ipcRenderer.send(IPC.PTY_INTEGRITY_REPORT, report),
+  },
+  // 2.1.3-beta.34 (Restart session v2): the harnesses' update readings, and a restart's install step where the tab runs.
+  programUpdate: {
+    reading: (): Promise<import('../shared/program-update').ProgramUpdateReading | null> => ipcRenderer.invoke(IPC.PROGRAM_UPDATE_READING),
+    run: (req: import('../shared/program-update').ProgramUpdateRequest): Promise<import('../shared/program-update').ProgramUpdateResult> => ipcRenderer.invoke(IPC.PROGRAM_UPDATE_RUN, req),
+    onChanged: (cb: (r: import('../shared/program-update').ProgramUpdateReading) => void) => onChannel(IPC.PROGRAM_UPDATE_CHANGED, cb),
   },
   ssh: {
     runPostCommand: (sessionId: string) =>
@@ -1262,7 +1298,7 @@ const electronAPI: ElectronAPI = {
       onChannel(`${IPC.SSH_FLOW_STATE}:${sessionId}`, callback),
     onSessionInfo: (sessionId: string, callback: (msg: { tmuxPersistent?: boolean; remoteAccount?: string }) => void) =>
       onChannel(`${IPC.SSH_SESSION_INFO}:${sessionId}`, callback),
-    endRemote: (target: string | { sessionId: string; configId?: string }) => ipcRenderer.invoke(IPC.SSH_END_REMOTE, target),
+    endRemote: (target: string | { sessionId: string; configId?: string; restart?: true }) => ipcRenderer.invoke(IPC.SSH_END_REMOTE, target),
     checkDetachedLive: (payload: { configId: string; sessionIds: string[] }) =>
       ipcRenderer.invoke(IPC.SSH_CHECK_DETACHED_LIVE, payload),
     pingHost: (payload: { host: string }) => ipcRenderer.invoke(IPC.SSH_PING_HOST, payload),
@@ -1302,12 +1338,6 @@ const electronAPI: ElectronAPI = {
     openFolder: () => ipcRenderer.invoke(IPC.DEBUG_OPEN_FOLDER),
     accountLogFolders: () => ipcRenderer.invoke(IPC.DEBUG_ACCOUNT_LOG_FOLDERS),
     openAccountLogFolder: (args: { accountId: string; folder: AccountLogFolderKind }) => ipcRenderer.invoke(IPC.DEBUG_OPEN_ACCOUNT_LOG_FOLDER, args)
-  },
-  usage: {
-    getSessionUsage: (sessionId) =>
-      ipcRenderer.invoke(IPC.USAGE_SESSION, sessionId),
-    getTotalUsage: () => ipcRenderer.invoke(IPC.USAGE_TOTAL),
-    getUsageHistory: (hours) => ipcRenderer.invoke(IPC.USAGE_HISTORY, hours)
   },
   logsdb: {
     getResumeTarget: (sessionId: string) => ipcRenderer.invoke(IPC.LOGS_GET_RESUME_TARGET, sessionId),
@@ -1469,6 +1499,8 @@ const electronAPI: ElectronAPI = {
     installAndRestart: (choice) => ipcRenderer.invoke(IPC.UPDATE_INSTALL_RESTART, { discarded: choice?.discarded === true }),
     // Only the two id lists go; main reads them through updateKeepTabsFrom.
     sessionsKept: (tabs) => ipcRenderer.invoke(IPC.UPDATE_SESSIONS_KEPT, { agents: tabs?.agents, terminals: tabs?.terminals }),
+    // The list goes as it is; main reads it through handoverTabsFrom.
+    restoreOutcomes: (tabs) => ipcRenderer.invoke(IPC.UPDATE_RESTORE_OUTCOMES, Array.isArray(tabs) ? tabs : []),
     hasSourcePath: () => ipcRenderer.invoke(IPC.UPDATE_HAS_SOURCE_PATH),
     getSourcePath: () => ipcRenderer.invoke(IPC.UPDATE_GET_SOURCE_PATH),
     setSourcePath: (path: string) => ipcRenderer.invoke(IPC.UPDATE_SET_SOURCE_PATH, path),
@@ -1628,6 +1660,8 @@ const electronAPI: ElectronAPI = {
         ipcRenderer.invoke(IPC.MACHINES_REMOTE_ADD, token),
       check: (did: string): Promise<import('../shared/remote-machines').RemoteActionResult> =>
         ipcRenderer.invoke(IPC.MACHINES_REMOTE_CHECK, did),
+      memory: (did: string): Promise<import('../shared/memory-map').RemoteMemoryAnswer> =>
+        ipcRenderer.invoke(IPC.MACHINES_REMOTE_MEMORY, did),
       remove: (did: string, opts?: import('../shared/remote-machines').RemoteRemoveOptions): Promise<import('../shared/remote-machines').RemoteActionResult> =>
         opts === undefined ? ipcRenderer.invoke(IPC.MACHINES_REMOTE_REMOVE, did) : ipcRenderer.invoke(IPC.MACHINES_REMOTE_REMOVE, did, opts),
       sessions: (): Promise<import('../shared/remote-machines').RemoteSessionsState> =>
@@ -1680,6 +1714,7 @@ const electronAPI: ElectronAPI = {
   askConductor: {
     handOff: (args: { sessionId: string; question: string }) => ipcRenderer.invoke(IPC.ASK_CONDUCTOR_HAND_OFF, args),
     onNotice: (cb: (notice: AskConductorNotice) => void) => onChannel(IPC.ASK_CONDUCTOR_NOTICE, cb),
+    publishState: (state: import('../shared/ask-app-state').AskAppState) => ipcRenderer.invoke(IPC.ASK_CONDUCTOR_STATE, state),
   },
   tokenomics: {
     summary: (filter?: import('../shared/types').TkSummaryFilter) => ipcRenderer.invoke(IPC.TOKENOMICS2_SUMMARY, filter ?? {}),
@@ -1699,9 +1734,9 @@ const electronAPI: ElectronAPI = {
     scan: () => ipcRenderer.invoke(IPC.MEMORY_SCAN),
     read: (filePath: string) => ipcRenderer.invoke(IPC.MEMORY_READ, filePath),
     delete: (filePath: string) => ipcRenderer.invoke(IPC.MEMORY_DELETE, filePath),
-    writeFrontmatter: (filePath: string, frontmatter: { name?: string; description?: string; type?: string }) =>
-      ipcRenderer.invoke(IPC.MEMORY_WRITE_FRONTMATTER, filePath, frontmatter),
-    recentSessions: (projectDir: string) => ipcRenderer.invoke(IPC.MEMORY_RECENT_SESSIONS, projectDir),
+    map: () => ipcRenderer.invoke(IPC.MEMORY_MAP),
+    open: (filePath: string) => ipcRenderer.invoke(IPC.MEMORY_OPEN, filePath),
+    reveal: (filePath: string) => ipcRenderer.invoke(IPC.MEMORY_REVEAL, filePath),
   },
   shell: {
     openExternal: (url: string) => ipcRenderer.invoke('shell:openExternal', url),

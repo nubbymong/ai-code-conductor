@@ -1477,6 +1477,38 @@ export function hardenCredentialDirOffThread(dir: string, opts: { readBackAfterW
   return run
 }
 
+/**
+ * 2.1.3-beta.34 (freeze tracking, stall fix): `dirs` hardened ahead and off
+ * the main thread (hardenCredentialDirOffThread, with the read that proves
+ * a folder it wrote), for the last writes of an update's install and of a
+ * quit: those writes run on the main thread and each harden their folder
+ * first (config-manager ensureConfigDir), and a folder not proven within
+ * the last ten minutes made them start icacls there, holding the window
+ * while it closed. With the folders proven ahead they start nothing. Waits
+ * at most `timeoutMs` ('late' then: what is still running goes on, and a
+ * writer that comes first hardens its folder itself, as before). Never
+ * rejects; nothing here writes into a folder.
+ */
+export async function hardenDirsAheadOfExit(
+  dirs: readonly string[],
+  timeoutMs: number,
+  harden: (dir: string, opts: { readBackAfterWrite: boolean }) => Promise<boolean> = hardenCredentialDirOffThread,
+): Promise<'done' | 'late'> {
+  const runs = dirs.map((d) => {
+    try { return harden(d, { readBackAfterWrite: true }).catch(() => false) } catch { return Promise.resolve(false) }
+  })
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const late = new Promise<'late'>((resolve) => {
+    timer = setTimeout(() => resolve('late'), timeoutMs)
+    ;(timer as { unref?: () => void }).unref?.()
+  })
+  try {
+    return await Promise.race([Promise.all(runs).then(() => 'done' as const), late])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
 /** Whether hardenCredentialDir(dir) would start icacls on the main thread
  *  if it ran now: on Windows, with a user to name, for a folder not proven
  *  owner-only within the last ten minutes. Starts nothing. */

@@ -3,7 +3,7 @@ import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
 import { MachineMark } from '../MachineMark'
 import type { DiagnosticsSnapshot, ServiceHealth } from '../../../shared/service-health'
 import {
-  HELPER_ACTION, SPARK_H, SPARK_W, bytesText, clockText, restartOf, serviceFigures, serviceReason, serviceState, sparkPaths, spanText,
+  HELPER_ACTION, SPARK_H, SPARK_W, bytesText, clockText, freezeLengthText, relaunchOf, restartOf, serviceFigures, serviceReason, serviceState, sparkPaths, spanText,
   type Figure, type HelperCardModel, type ItemState, type LogLine,
 } from './servicesModel'
 
@@ -139,13 +139,15 @@ function itemHandlers(p: ItemProps) {
 
 /** A service: its name, where it listens, its state and its menu; why it is
  *  down with the one action that fixes it; its counters while it is open. */
-export function ServiceRow({ s, now, onRestart, ...p }: ItemProps & { s: ServiceHealth; now: number; onRestart: () => void }) {
+export function ServiceRow({ s, now, onRestart, onRelaunch, ...p }: ItemProps & { s: ServiceHealth; now: number; onRestart: () => void; onRelaunch?: () => void }) {
   const state = serviceState(s)
   const restart = restartOf(s)
+  // The MCP server, down: Relaunch starts it again (2.1.3-beta.34).
+  const relaunch = !restart.enabled && !!onRelaunch && relaunchOf(s)
   const reason = serviceReason(s)
   const figures = serviceFigures(s, now)
   const unfolded = p.open || p.advanced
-  const why = state.tone === 'needs' && (reason !== null || restart.enabled)
+  const why = state.tone === 'needs' && (reason !== null || restart.enabled || relaunch)
   return (
     <div
       className="svc-row"
@@ -169,6 +171,7 @@ export function ServiceRow({ s, now, onRestart, ...p }: ItemProps & { s: Service
           <div className="svc-why">
             <span className="svc-why-t svc-meta" data-reason title={reason ?? undefined}>{reason ?? ''}</span>
             {restart.enabled && <button type="button" className="svc-act" onClick={onRestart} tabIndex={why ? 0 : -1}>Restart</button>}
+            {relaunch && <button type="button" className="svc-act" onClick={onRelaunch} tabIndex={why ? 0 : -1} data-act="relaunch">Relaunch</button>}
           </div>
         </div>
       </div>
@@ -278,11 +281,13 @@ export function HelperCard({ c, busy, onAct, ...p }: ItemProps & { c: HelperCard
   )
 }
 
-/** Advanced's second column: PTY integrity, the Watchdog's list and the
- *  event log (for the open item alone while one is open). */
+/** Advanced's second column: PTY integrity, the Watchdog's list, today's
+ *  freezes (betas: main sends them only there) and the event log (for the
+ *  open item alone while one is open). */
 export function AdvancedColumn({ snap, lines, scope, sessionName }: { snap: DiagnosticsSnapshot | null; lines: LogLine[]; scope: { key: string; name: string } | null; sessionName: (id: string) => string }) {
   const pty = snap?.pty
   const dog = snap?.watchdog
+  const freezes = snap?.freezes ?? []
   const shown = (scope ? lines.filter((l) => l.item === scope.key) : lines).slice(0, 200)
   return (
     <div className="svc-b" data-testid="services-advanced">
@@ -342,6 +347,23 @@ export function AdvancedColumn({ snap, lines, scope, sessionName }: { snap: Diag
                 })}
               </div>
             ) : <div className="svc-none svc-meta">No sessions</div>}
+          </div>
+        </section>
+      )}
+      {freezes.length > 0 && (
+        <section className="svc-sec" aria-label="Freezes today" data-testid="services-freezes">
+          <div className="svc-label"><span className="svc-label-t">Freezes today</span></div>
+          <div className="svc-tray">
+            <div className="svc-tbl svc-tbl--frz" role="table" aria-label="Freezes today">
+              <div className="svc-tr svc-th" role="row"><span>Time</span><span>Length</span><span className="svc-td-n">In flight</span></div>
+              {[...freezes].reverse().map((f) => (
+                <div className="svc-tr" role="row" key={`${f.kind}-${f.at}`} data-freeze={f.kind}>
+                  <span>{clockText(f.at)}</span>
+                  <span data-hot={f.ms >= 5_000 ? '' : undefined}>{freezeLengthText(f.ms)}</span>
+                  <span className="svc-td-n" title={f.what} data-reason>{f.kind === 'window' ? 'Window' : (f.short || 'Not tracked')}</span>
+                </div>
+              ))}
+            </div>
           </div>
         </section>
       )}

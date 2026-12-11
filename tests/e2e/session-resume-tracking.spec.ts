@@ -102,6 +102,11 @@ test.describe('#480 durable session-conversation tracking (packaged app)', () =>
       const restart = page.locator('button[title="Restart session"]').first()
       await expect(restart).toBeVisible({ timeout: 15000 })
       await restart.click()
+      // 2.1.3-beta.34 (Restart session v2): every press opens the warning
+      // first; its Restart restarts.
+      const go = page.locator('[data-testid="restart-warning-restart"]')
+      await expect(go).toBeVisible({ timeout: 15000 })
+      await go.click()
 
       // The session card returns and the shell stays healthy (no crash / blank).
       await expect(card).toBeVisible({ timeout: 30000 })

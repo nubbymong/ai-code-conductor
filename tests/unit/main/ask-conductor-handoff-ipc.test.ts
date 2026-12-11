@@ -60,6 +60,15 @@ vi.mock('../../../src/main/help-workspace', () => ({
   helpWorkspaceDir: (dir: string) => `${dir}|THE-HELP-FOLDER`,
 }))
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => 'C:/res' }))
+// The resources folder above is C:/res, a real folder on Windows. A local Claude Code
+// Ask launch reaches the Ask Conductor mod, whose look-ahead reads the real Claude Code
+// version and whose build writes <resources>/ask-mod: answered at once here, so this
+// file writes nothing to C:\res and waits on no real probe.
+vi.mock('../../../src/main/ask-conductor/ask-mod', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/ask-conductor/ask-mod')>()),
+  askModAhead: vi.fn(async () => null),
+  askModForLaunch: vi.fn(() => null),
+}))
 vi.mock('../../../src/main/debug-capture', () => ({ logUserInput: vi.fn(), isDebugModeEnabled: () => false }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 vi.mock('../../../src/main/legacy-version-manager', () => ({ isVersionInstalled: () => true, installVersion: vi.fn() }))

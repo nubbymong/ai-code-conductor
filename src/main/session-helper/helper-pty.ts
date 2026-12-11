@@ -20,7 +20,11 @@
  * fell behind its output, section 15) is attached again from the last byte
  * seen, a few times a minute at most. A terminal that cannot be shown any more
  * reads as ended in its tab, and its holder is ended too, so no shell outlives
- * its tab, unless another connection took it over.
+ * its tab, unless another connection took it over. 2.1.3-beta.34 (the
+ * approved "Restart session" mockup v2): a tab's own terminal on this
+ * computer whose connection kept dropping, or whose holder did not answer an
+ * attach again, keeps its holder instead, its link off, until the tab's
+ * Reconnect attaches it again (waitForReconnect, reconnectByHand).
  *
  * The holder keeps the last 2 MiB of output. An attach that asks for an
  * offset older than that is answered from the oldest byte it still holds
@@ -96,6 +100,8 @@ import { ReplayQueryFilter } from './replay-queries'
 import { PTY_IO_FAILED_GRACE_MS, PTY_IO_FAILED_TEXT, guardPtyIo } from '../pty-input-guard'
 import type { ReplayAtHolderSize } from '../../shared/replay-at-holder-size'
 import { TMUX_WHEEL_EXIT_KEY } from '../../shared/tmux-wheel'
+import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
+import type { HeldLinkState, HeldReconnectAnswer } from '../../shared/held-link'
 import type { ProviderId } from '../../shared/providers/ids'
 import { tryGetProvider } from '../providers'
 
@@ -129,9 +135,23 @@ export interface HelperPtyDriver {
    *  right after attachedChanged(true); never for a connection that only
    *  sends `term.end`. */
   attachedOn?(conn: HolderConnection): void
+  /** 2.1.3-beta.34: the launch on `conn` is about to be sent, with nothing
+   *  else to wait for: the last moment what the launched program reads at its
+   *  start may change. A launch whose program is the CLI itself (the direct
+   *  start, planning #556) can read its files before the holder's answer
+   *  reaches the app, so what it must find switched is switched here, not in
+   *  `launched`. */
+  beforeLaunch?(conn: HolderConnection): void
+  /** The launch beforeLaunch was called for was not taken (the holder refused
+   *  it, or its answer never came): what beforeLaunch switched is put back,
+   *  before the usual start runs. A launch the holder did take for a tab that
+   *  is already ending or has exited calls neither this nor `launched`: the
+   *  session's files go with it, and what beforeLaunch switched is left as it
+   *  is. */
+  launchRefused?(conn: HolderConnection): void
   /** The holder launched the program, on `conn`, and nothing typed has
-   *  reached it yet (the tab's input waits for the attach that follows): the
-   *  last moment what the launch line starts reads may change. */
+   *  reached it yet (the tab's input waits for the attach that follows): what
+   *  beforeLaunch switched now counts as the program's. */
   launched?(conn: HolderConnection): void
   /** What the launch on `conn` starts, its hello read, when it is not the
    *  spec's own: the same program with other arguments (2.1.3-beta.11, plan
@@ -178,7 +198,11 @@ export interface HelperPtyDriver {
    *  dropped, and the holder ended meanwhile). Set: the tab is told, just
    *  before it reads the terminal as ended (heldTerminalLostNotice), so it
    *  starts again on its own. Absent: nothing more (a run of the app's own, a
-   *  helper tab on another machine). */
+   *  helper tab on another machine). 2.1.3-beta.34: set on a tab's own
+   *  terminal (not a partner terminal's), its link is said to its tab
+   *  (heldLinkNotice), and a connection that kept dropping, or a holder that
+   *  did not answer an attach again, leaves its holder kept and its link off,
+   *  for the tab's Reconnect (waitForReconnect). */
   restartsWhenLost?: true
   log(message: string): void
   /** The clock for the attach-again budget, and for the time a take-over's
@@ -342,6 +366,73 @@ export function setHeldTerminalLostNotice(notice: HeldTerminalLostNotice | undef
   heldTerminalLostNotice = notice
 }
 
+/**
+ * 2.1.3-beta.34 (the approved "Restart session" mockup v2, canvas 838cdcb5,
+ * its tab this computer's session helper holds): a tab's own terminal on this
+ * computer (restartsWhenLost, not a partner terminal) says its link to its
+ * holder to its tab, so the status line draws Reconnect beside Restart, held
+ * back while the link is up and the one live control once it is off:
+ *  - `up`: attached to its holder (its launch's or take-over's attach, and
+ *    each attach again);
+ *  - `off`: its connection kept dropping, or its holder did not answer an
+ *    attach again, so it waits, its holder kept, for the tab's Reconnect
+ *    (waitForReconnect);
+ *  - `none`: it is over: no holder any more.
+ * `terminal` is this terminal's own number in this run of the app, larger for
+ * a later terminal, so a tab started again never takes its earlier terminal's
+ * last word for its own. The PTY handlers send it to the app's window on one
+ * channel (ipc/pty-handlers.ts).
+ */
+export type HeldLink = HeldLinkState
+export type HeldLinkNotice = (sessionId: string, link: HeldLink, terminal: number) => void
+let heldLinkNotice: HeldLinkNotice | undefined
+
+/** Set once by the PTY handlers, with the app's window. Unset (a test), the
+ *  link is said to no one. */
+export function setHeldLinkNotice(notice: HeldLinkNotice | undefined): void {
+  heldLinkNotice = notice
+}
+
+/** What a Reconnect pressed on a tab did (reconnectByHand): `started`, its
+ *  terminal attaches again; `linked`, its link was not off, so nothing was
+ *  needed; `gone`, it is over, ending, let go of, or not held at all. */
+export type HandReconnect = HeldReconnectAnswer
+
+/** Each terminal's own number in this run (HeldLinkNotice `terminal`). */
+let terminalsMade = 0
+
+/** A connect that failed because nothing is at the endpoint: ENOENT (no pipe
+ *  or socket file) or ECONNREFUSED (a socket file nothing listens on). The
+ *  stream's own message names it (connection.ts netStream). */
+const ENDPOINT_GONE = /\b(?:ENOENT|ECONNREFUSED)\b/
+
+/**
+ * 2.1.3-beta.34 (the approved "Restart session" mockup v2, its Disconnected:
+ * "The session helper did not answer."): whether a connect that failed leaves
+ * its holder possibly running. True for a holder that did not answer in time
+ * (`timeout`: the connection, or the hello after it), one that closed or
+ * garbled its hello (`no-hello`), and a stream that failed for another reason
+ * than a missing endpoint (`io`: a reset, a refused open). False for proof
+ * that no holder is there (the endpoint is not there) and for a holder that
+ * answered and refused (`denied`, `proto-mismatch`, `hash-mismatch`), and for
+ * anything that is not the connection's own failure. Only the first kind
+ * leaves a tab's terminal waiting for its Reconnect; the rest are lost.
+ *
+ * `no-hello` is also what HolderConnection.open makes of a hello that reads
+ * but names another nonce or another session (HelloError, which it wraps), so
+ * something that answered at the endpoint and is provably not this terminal's
+ * holder waits for the tab's Reconnect like one that closed its hello. Nothing
+ * is sent to it: open() drops that stream before it writes, so no attach, no
+ * term.end and no new start reach it, and Restart and close still work.
+ * Endpoint names carry a random suffix (protocol.ts), so it takes a local
+ * program that names the same endpoint.
+ */
+function holderMayStillRun(err: unknown): boolean {
+  if (!(err instanceof HolderError)) return false
+  if (err.code === 'timeout' || err.code === 'no-hello') return true
+  return err.code === 'io' && !ENDPOINT_GONE.test(err.message)
+}
+
 class Emitter<T> {
   private listeners: Array<(e: T) => void> = []
   readonly event: IEvent<T> = (listener: (e: T) => unknown): IDisposable => {
@@ -473,6 +564,13 @@ export class HelperPty implements IPty {
   /** Some of this terminal's output was shown to the tab already. */
   private shownAny = false
   private reattachTimes: number[] = []
+  /** 2.1.3-beta.34: its connection kept dropping, and it waits, its holder
+   *  kept, for its tab's Reconnect (waitForReconnect). */
+  private linkOff = false
+  /** Its tab was told `up` or `off` (sayLink), so `none` is owed at the end. */
+  private linkSaid = false
+  /** This terminal's own number in this run (HeldLinkNotice). */
+  private readonly terminalNumber = ++terminalsMade
   private resolveEnded!: () => void
   /** Settles once this terminal is over and its holder ended. */
   readonly ended: Promise<void>
@@ -583,8 +681,10 @@ export class HelperPty implements IPty {
     if (this.attached && this.conn && !this.conn.isClosed && this.flushWait === undefined) { this.conn.sendInput(bytes); return }
     // Before the first attach the shell is not even there yet, so a runaway
     // paste is cut short. Once attached, nothing typed is dropped: a gap in
-    // the input would reach the program.
-    if (!this.everAttached && this.queuedBytes + bytes.length > QUEUE_MAX_BYTES) return
+    // the input would reach the program. 2.1.3-beta.34: while its link is
+    // off it waits for a Reconnect for as long as that takes, so the same
+    // cap holds then, and what is typed past it is dropped.
+    if ((!this.everAttached || this.linkOff) && this.queuedBytes + bytes.length > QUEUE_MAX_BYTES) return
     this.queued.push(bytes)
     this.queuedBytes += bytes.length
   }
@@ -634,8 +734,37 @@ export class HelperPty implements IPty {
     if (this.ending || this.exited) return
     this.markEnding()
     // Up: ended now. Still starting, or attaching again: the step that brings
-    // the holder up sees `ending` and ends it.
-    if (this.conn && !this.conn.isClosed) void this.endHolder(null)
+    // the holder up sees `ending` and ends it. 2.1.3-beta.34: its link off
+    // (waiting for a Reconnect), no step is under way: ended now, over a
+    // connection of its own (sendEnd).
+    if (this.linkOff || (this.conn && !this.conn.isClosed)) void this.endHolder(null)
+  }
+
+  /**
+   * 2.1.3-beta.34 (the approved "Restart session" mockup v2: "the link to the
+   * session is made again; the session itself is not touched"): the status
+   * line's Reconnect, pressed on this terminal's tab (manager.ts
+   * reconnectTab, ipc/pty-handlers.ts). Only a terminal waiting for it (its
+   * link off: waitForReconnect) attaches again, by the attach again a dropped
+   * connection takes (reconnect), from the last byte seen. Its attach-again
+   * budget (REATTACH_TRIES a minute) starts afresh for the press: every
+   * round past it needs another press, so no loop comes of it. A holder that
+   * is known gone by then (its endpoint is not there, or it refuses the
+   * attach) is lost as at any attach again (heldTerminalLostNotice: the tab
+   * starts again on its own, aicc_planning#473); one that does not answer,
+   * at the connect (holderMayStillRun) or to the attach itself (a hello but
+   * no reply in time: attach()), leaves the link off again, its holder kept,
+   * with Reconnect taking another press. A press never ends a holder that may
+   * still run and never starts a program: only a holder known gone or
+   * refusing is lost, and its tab's start again is the tab's own.
+   */
+  reconnectByHand(): HandReconnect {
+    if (this.inner || this.exited || this.ending || this.released || this.replaced || !this.record) return 'gone'
+    if (!this.linkOff) return 'linked'
+    this.linkOff = false
+    this.reattachTimes = []
+    void this.reconnect('Reconnect was pressed')
+    return 'started'
   }
 
   /**
@@ -733,6 +862,14 @@ export class HelperPty implements IPty {
     } catch (err) {
       this.driver.log(`[session-helper] ${this.sid}: before the launch: ${(err as Error).message}`)
     }
+    // 2.1.3-beta.34: what the program reads at its start is switched now,
+    // with no wait between it and the launch: a direct start's CLI (#556)
+    // reads its files as soon as the holder starts it.
+    try {
+      this.driver.beforeLaunch?.(conn)
+    } catch (err) {
+      this.driver.log(`[session-helper] ${this.sid}: before the launch: ${(err as Error).message}`)
+    }
     try {
       const launched = await conn.request({
         t: 'term.launch',
@@ -771,6 +908,12 @@ export class HelperPty implements IPty {
         }
       }
     } catch (err) {
+      // The usual start that follows reads the files as the spawn wrote them.
+      try {
+        this.driver.launchRefused?.(conn)
+      } catch (undoErr) {
+        this.driver.log(`[session-helper] ${this.sid}: after the refused launch: ${(undoErr as Error).message}`)
+      }
       this.fallBack(`the holder refused the launch: ${(err as Error).message}`, record, conn)
       return
     }
@@ -954,6 +1097,22 @@ export class HelperPty implements IPty {
       if (mode === 'adopt') { this.fallBack(`the held terminal could not be attached: ${why}`, undefined, conn); return }
       // The connection dropped under the attach: tried again (within the budget).
       if (conn.isClosed && !this.replaced) { void this.reconnect('the connection closed while it attached'); return }
+      // 2.1.3-beta.34 (recheck RSr4): an attach again whose holder said hello
+      // but sent no reply to the attach in time. The request's own `timeout`
+      // leaves its connection open (an error reply from the holder has its own
+      // code and is refused below), and a holder that did not answer is not a
+      // holder known gone (holderMayStillRun), so a tab's own terminal keeps it,
+      // its link off, for the tab's Reconnect: no lost notice, no term.end, no
+      // new start. The connection is let go of first, with this.conn cleared
+      // before it closes, so the close handler (it acts only on the terminal's
+      // own connection) starts no attach again behind the wait. A partner
+      // terminal and a run's keep the old way, below.
+      if (mode === 'again' && this.handReconnects && err instanceof HolderError && err.code === 'timeout') {
+        this.conn = undefined
+        conn.close()
+        this.waitForReconnect(`the terminal could not be attached again: ${why}`)
+        return
+      }
       // An attach again its holder refused (it is ending by its away clock): lost, as a holder gone is.
       if (mode === 'again') { this.lost(`the terminal could not be attached again: ${why}`); return }
       this.giveUp(`the terminal could not be attached: ${why}`)
@@ -973,6 +1132,7 @@ export class HelperPty implements IPty {
     this.everAttached = true
     this.resolveAdoption(true)
     this.driver.attachedChanged(this.sid, true)
+    this.sayLink('up')
     // 2.1.3-beta.31 fix round 1: only now is `conn` the one its holder takes
     // the inbox frames from.
     try {
@@ -1405,6 +1565,9 @@ export class HelperPty implements IPty {
     const now = this.now()
     this.reattachTimes = this.reattachTimes.filter((t) => now - t < REATTACH_WINDOW_MS)
     if (!record || this.reattachTimes.length >= REATTACH_TRIES) {
+      // 2.1.3-beta.34: a tab's own terminal on this computer keeps its holder,
+      // its link off, for its tab's Reconnect.
+      if (record && this.handReconnects && !this.ending) { this.waitForReconnect(`${why}, and it was attached again ${REATTACH_TRIES} times within a minute`); return }
       // Given up on, its holder ended: lost like a holder that is gone, so a
       // tab's terminal starts again on its own (aicc_planning#473; an app that
       // stalls in short bursts under a busy session ends up here, and the
@@ -1429,9 +1592,23 @@ export class HelperPty implements IPty {
       conn = await this.driver.connect(record)
     } catch (err) {
       this.reconnecting = false
+      const because = `the terminal could not be attached again: ${(err as Error).message}`
+      // 2.1.3-beta.34: a tab's own terminal on this computer whose holder did
+      // not answer (a hello that never came, a stream that failed for another
+      // reason than a missing endpoint) is not known to be gone, so it keeps
+      // its holder, its link off, for its tab's Reconnect: never an end, never
+      // a new start. This holds for the round a press started as for a
+      // dropped connection's own: nothing ends or starts but by the tab's
+      // Reconnect, Restart or close. A close or a Restart pressed meanwhile
+      // (`ending`) ends it as before; one let go of for an update (`released`)
+      // says nothing, as lost() says nothing for it. A terminal that is over
+      // while it attaches again is one of these two, so `exited` is not
+      // checked for apart.
+      if (this.released) return
+      if (!this.ending && this.handReconnects && holderMayStillRun(err)) { this.waitForReconnect(because); return }
       // Its holder is gone (it ended while nothing reached it): the tab is
       // told first, so it starts again on its own (aicc_planning#473).
-      this.lost(`the terminal could not be attached again: ${(err as Error).message}`)
+      this.lost(because)
       return
     }
     this.reconnecting = false
@@ -1439,6 +1616,42 @@ export class HelperPty implements IPty {
     this.useConnection(conn)
     if (this.ending) { void this.endHolder(null); return }
     await this.attach(conn, this.offset, 'again')
+  }
+
+  /** 2.1.3-beta.34: a tab's own terminal on this computer (not a partner
+   *  terminal's, which starts again by itself as before): its link is said
+   *  to its tab, and it waits for the tab's Reconnect. */
+  private get handReconnects(): boolean {
+    return this.driver.restartsWhenLost === true && !isPartnerPtyId(this.label)
+  }
+
+  /** Its link, said to its tab (HeldLinkNotice); `none` only after a word
+   *  was said. */
+  private sayLink(link: HeldLink): void {
+    if (!this.handReconnects) return
+    if (link === 'none' && !this.linkSaid) return
+    this.linkSaid = link !== 'none'
+    try { heldLinkNotice?.(this.label, link, this.terminalNumber) } catch { /* the tab reads its link from its next word */ }
+  }
+
+  /**
+   * 2.1.3-beta.34 (the approved "Restart session" mockup v2, its
+   * Disconnected: "The session helper did not answer."): the connection kept
+   * dropping (REATTACH_TRIES within REATTACH_WINDOW_MS), or its holder did
+   * not answer an attach again (holderMayStillRun at the connect, or no reply
+   * to the attach itself), so nothing attaches again
+   * on its own. Before this, its holder was ended and the tab started again
+   * on its own (lost); now the holder is left running, as this app's process
+   * keeps it from its away clock (appPid), the link is off, and the tab says
+   * Disconnected with Reconnect (reconnectByHand). Nothing ends and nothing
+   * starts until the tab's Reconnect, Restart or close. `why` says what
+   * happened, in a sentence the log line ends.
+   */
+  private waitForReconnect(why: string): void {
+    this.linkOff = true
+    this.setDetached()
+    this.driver.log(`[session-helper] ${this.sid}: ${why}; its holder is kept, and its tab offers Reconnect`)
+    this.sayLink('off')
   }
 
   /** The driver's clock. */
@@ -1732,6 +1945,7 @@ export class HelperPty implements IPty {
     this.stopRedraw()
     this.flushDecoder()
     this.endQueries()
+    this.sayLink('none')
     this.exitEmitter.fire(signal === undefined ? { exitCode } : { exitCode, signal })
   }
 }

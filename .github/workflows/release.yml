@@ -1970,6 +1970,46 @@ jobs:
                        exit 1 ;;
           esac
 
+      # ── Discord announcement (aicc_planning#575) ──
+      # The last step, and the only one that talks to Discord: one message on
+      # the channel's own webhook (stable -> DISCORD_STABLE_WEBHOOK_URL, beta ->
+      # DISCORD_BETA_WEBHOOK_URL; repository Actions secrets, passed in env
+      # only). It runs once the release is verified and published: the manifest
+      # gate passed (`verify`) and `publish_final` saw it published. A dry run
+      # never reaches it (the job is skipped) and a dev build is not announced;
+      # the `if` says both again. It lives in this job, not in a workflow on
+      # `release: published`, because a release published with GITHUB_TOKEN
+      # starts no other workflow.
+      #
+      # Duplicates: after Discord answers 2xx the script writes one hidden line
+      # into the release body, `<!-- discord-announced <tag>@<commit> ... -->`.
+      # A retry or re-run on the same commit finds its key and posts nothing; a
+      # rolling re-release built from a new commit posts once, as a re-release
+      # (the re-release path above leaves the body as it is, so the line
+      # survives); a repaired draft has no line and posts once, when published.
+      #
+      # Advisory, like VirusTotal: the release is already live, so a Discord or
+      # record failure is a ::warning:: with exit 0, and continue-on-error keeps
+      # even a crash from turning a published release red. timeout-minutes bounds
+      # it, and the script stops itself a minute sooner (RUN_BUDGET_MS), so it
+      # ends with its own warning, never killed between the post and its record.
+      # scripts/release-discord-notify.mjs; tests/unit/scripts/release-discord-notify.test.ts.
+      - name: Announce the release on Discord
+        if: ${{ success() && !inputs.dry_run && inputs.channel != 'dev' && steps.verify.outcome == 'success' && steps.publish_final.outputs.published == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_CHANNEL: ${{ inputs.channel }}
+          RELEASE_DRY_RUN: ${{ inputs.dry_run }}
+          RELEASE_PUBLISHED: ${{ steps.publish_final.outputs.published }}
+          RELEASE_TAG: ${{ needs.build-windows.outputs.tag }}
+          RELEASE_COMMIT: ${{ github.sha }}
+          RELEASE_NOTES_FILE: RELEASE_NOTES.md
+          DISCORD_STABLE_WEBHOOK_URL: ${{ secrets.DISCORD_STABLE_WEBHOOK_URL }}
+          DISCORD_BETA_WEBHOOK_URL: ${{ secrets.DISCORD_BETA_WEBHOOK_URL }}
+        run: node scripts/release-discord-notify.mjs
+
   # ── Roll issues into the rc (in-beta → in-release) ──
   # An rc cut moves its milestone's open `in-beta` issues one lifecycle step
   # forward: `in-release` — the fix is in a cut release candidate, and closes

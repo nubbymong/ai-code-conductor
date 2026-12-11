@@ -30,9 +30,11 @@ vi.mock('electron', () => ({
 // The handler runs End through endSshRemoteDetailed (it resolves with the End
 // result).
 const endSshRemoteDetailed = vi.fn()
+// 2.1.3-beta.34 (FL2): a Restart's End, which marks the Restart first.
+const endSshRemoteForRestart = vi.fn()
 vi.mock('../../../src/main/pty-manager', () => ({
   spawnPty: vi.fn(), writePty: vi.fn(), resizePty: vi.fn(), killPty: vi.fn(), getSshFlow: vi.fn(),
-  endSshRemoteDetailed, probeTmuxLive: vi.fn(),
+  endSshRemoteDetailed, endSshRemoteForRestart, probeTmuxLive: vi.fn(),
 }))
 vi.mock('../../../src/main/debug-capture', () => ({ logUserInput: vi.fn(), isDebugModeEnabled: () => false }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
@@ -64,6 +66,7 @@ const called = () => endSshRemoteDetailed.mock.calls[0] as [string, unknown]
 
 beforeEach(() => {
   endSshRemoteDetailed.mockClear()
+  endSshRemoteForRestart.mockReset()
   configsOnDisk = null
   registryOnDisk = []
   for (const k of Object.keys(vault)) delete vault[k]
@@ -340,5 +343,42 @@ describe('ssh:endRemote -- resolves with the End result', () => {
     const detached = endRemote({}, { sessionId: SID, configId: 'cfgA' }) as Promise<unknown>
     expect(endSshRemoteDetailed).toHaveBeenCalledTimes(1)
     return Promise.all([pending, detached])
+  })
+})
+
+// 2.1.3-beta.34 (FL2): a Restart of a tab under tmux sends its End with
+// `restart` (restartRun.ts), and main marks the Restart before End runs
+// (endSshRemoteForRestart), so the tab's ssh client, which exits on its own
+// once its tmux session ends, reads as restarted. Mutations to prove this can
+// fail: send every End to endSshRemoteDetailed (the restart flag dropped);
+// send a bare id, or an object without the flag, to endSshRemoteForRestart;
+// add `await Promise.resolve()` before the call.
+describe('ssh:endRemote, a Restart\'s End', () => {
+  it('goes to endSshRemoteForRestart, synchronously, with the same target End would read', () => {
+    endSshRemoteForRestart.mockResolvedValueOnce({ outcome: 'completed' }).mockResolvedValueOnce({ outcome: 'completed' })
+    const live = endRemote({}, { sessionId: SID, restart: true }) as Promise<unknown>
+    expect(endSshRemoteForRestart.mock.calls).toEqual([[SID, undefined]])
+    configsOnDisk = [sshCfg('cfgA')]
+    const detached = endRemote({}, { sessionId: SID, configId: 'cfgA', restart: true }) as Promise<unknown>
+    expect(endSshRemoteForRestart).toHaveBeenCalledTimes(2)
+    expect(endSshRemoteForRestart.mock.calls[1][1]).toMatchObject({ host: 'pi.local', port: 2222, username: 'ops' })
+    expect(endSshRemoteDetailed).not.toHaveBeenCalled()
+    return expect(Promise.all([live, detached])).resolves.toEqual([{ outcome: 'completed' }, { outcome: 'completed' }])
+  })
+
+  it('every other End is the plain one: a bare id, the object form without the flag', async () => {
+    endSshRemoteDetailed.mockResolvedValueOnce({ outcome: 'completed' }).mockResolvedValueOnce({ outcome: 'completed' })
+    await endRemote({}, SID)
+    await endRemote({}, { sessionId: SID })
+    expect(endSshRemoteDetailed).toHaveBeenCalledTimes(2)
+    expect(endSshRemoteForRestart).not.toHaveBeenCalled()
+  })
+
+  it('takes only true: any other value of the flag is refused before End runs', async () => {
+    for (const restart of [false, 'yes', 1, null, {}]) {
+      await expect(Promise.resolve().then(() => endRemote({}, { sessionId: SID, restart }))).rejects.toThrow()
+    }
+    expect(endSshRemoteForRestart).not.toHaveBeenCalled()
+    expect(endSshRemoteDetailed).not.toHaveBeenCalled()
   })
 })

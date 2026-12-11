@@ -379,6 +379,31 @@ export const HELPER_ONLY_WHY: Partial<Record<keyof typeof ROUTE_WHY, string>> = 
  *  helper (`container` is a CLI tab's reason only). */
 export const PLAIN_WHY: Partial<Record<keyof typeof ROUTE_WHY, string>> = {}
 
+/** A route's reason, by its key (ROUTE_WHY's). */
+export type RouteReason = keyof typeof ROUTE_WHY
+
+/**
+ * 2.1.3-beta.34 (lane UH; planning #532): the key of the reason a usual-path
+ * or start-nothing route gives (its `why`, as routeOf words it for a tab
+ * that is not a plain terminal: HELPER_ONLY_WHY's words for a helper-only
+ * tab, else ROUTE_WHY's, with any detail after a colon), or null when no
+ * reason gives it. The restore notice after an update says the reason as a
+ * state of its own. The longest words that fit win, so one reason's words
+ * that begin another's cannot take its place. Reads only.
+ */
+export function routeReasonOf(why: string, helperOnly: boolean): RouteReason | null {
+  let best: RouteReason | null = null
+  let fit = -1
+  for (const k of Object.keys(ROUTE_WHY) as RouteReason[]) {
+    const words = (helperOnly ? HELPER_ONLY_WHY[k] : undefined) ?? ROUTE_WHY[k]
+    if ((why === words || why.startsWith(`${words}: `)) && words.length > fit) {
+      best = k
+      fit = words.length
+    }
+  }
+  return best
+}
+
 /** 2.1.3-beta.25 phase 2 (decided Q1): the step a helper-only tab's note
  *  names, by why the helper cannot take it, for a tab not kept by the helper
  *  (a kept one's is MARKED_STEP's). */

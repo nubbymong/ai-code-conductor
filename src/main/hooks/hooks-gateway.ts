@@ -287,6 +287,12 @@ export class HooksGateway {
     return this.secrets.has(sessionId)
   }
 
+  /** beta.34 S2.1.2 (planning #307 phase 3): whether each per-session store
+   *  holds `sessionId`, for the teardown ledger only. Reads; never writes. */
+  storesForTest(sessionId: string): Readonly<Record<string, boolean>> {
+    return { secrets: this.secrets.has(sessionId), buffers: this.buffers.has(sessionId) }
+  }
+
   // NB: inFlight reads the module-scoped `hooksInFlight` (process-global) -- by
   // design there is exactly one gateway per process (the prod singleton, or the
   // in-process fail-open instance; the child runs in its own process with its own

@@ -72,6 +72,14 @@ export function clockText(ms: number): string {
   return `${two(d.getHours())}:${two(d.getMinutes())}`
 }
 
+/** A freeze's length: tenths under 10 s ("8.8s"), then as spanText ("12s",
+ *  "1m"); rounded first, so 9.96 s reads "10s" as 10 s does. 2.1.3-beta.34
+ *  freeze tracking. */
+export function freezeLengthText(ms: number): string {
+  const tenths = Math.round(Math.max(0, ms) / 100) / 10
+  return tenths < 10 ? `${tenths.toFixed(1)}s` : spanText(tenths)
+}
+
 /** A day and a time: "6 Dec 23:10". */
 export function dateText(ms: number): string {
   const d = new Date(ms)
@@ -96,12 +104,26 @@ export function serviceState(s: ServiceHealth): ItemState {
 
 /** Whether a row can be restarted here, and, when not, why in a few words.
  *  The MCP server lives inside the app, and a hooks gateway that fell back
- *  into it is retried by a relaunch: both restart with the app. */
+ *  into it is retried by a relaunch: both restart with the app. (A MCP
+ *  server that is down is started again by its Relaunch: relaunchOf.) */
 export function restartOf(s: ServiceHealth): { enabled: boolean; why: string | null } {
   if (s.state === 'stopped') return { enabled: false, why: s.id === SERVICE_ID.hooks ? 'Off in Settings' : 'Stopped' }
-  if (s.id === SERVICE_ID.hooks && s.host === 'in-process-fallback') return { enabled: false, why: 'Restarts with the app' }
+  if (isHooksFallback(s)) return { enabled: false, why: 'Restarts with the app' }
   if (s.id === SERVICE_ID.mcp) return { enabled: false, why: 'Restarts with the app' }
   return { enabled: true, why: null }
+}
+
+/** The MCP server row's Relaunch (2.1.3-beta.34, lane ND; the approved
+ *  Services v3 mockup): offered while the server is down, beside its reason.
+ *  It starts that server again inside the app (main, services/mcp-relaunch),
+ *  nothing else; the app keeps running. */
+export function relaunchOf(s: ServiceHealth): boolean {
+  return s.id === SERVICE_ID.mcp && serviceState(s).tone === 'needs'
+}
+
+/** A hooks gateway that gave up on its own process and runs inside the app. */
+function isHooksFallback(s: ServiceHealth): boolean {
+  return s.id === SERVICE_ID.hooks && s.host === 'in-process-fallback'
 }
 
 type Counter = 'pid' | 'uptime' | 'inFlight' | 'restarts' | 'events' | 'trimmed' | 'throughput' | 'childStalls'
@@ -154,7 +176,18 @@ export function serviceFigures(s: ServiceHealth, now: number): Figure[] {
 export function serviceReason(s: ServiceHealth): string | null {
   const t = serviceState(s)
   if (t.tone !== 'needs') return null
+  // A hooks gateway that fell back (the approved Services v3 mockup's line,
+  // 2.1.3-beta.34): how many times its process exited before it gave up on
+  // it, the first start and each restart.
+  if (isHooksFallback(s)) return hooksFallbackReason(s.restartCount)
   return s.lastError ? reasonDataText(s.lastError.message) : null
+}
+
+/** The fallen-back hooks gateway's reason: its process exited once, then once
+ *  after each restart, until the restarts ran out. */
+export function hooksFallbackReason(restarts: number): string {
+  const exits = Math.max(0, Math.floor(restarts)) + 1
+  return exits === 1 ? 'Exited once' : `Exited ${exits} times`
 }
 
 // ── A machine's session helper ─────────────────────────────────────────────

@@ -15,6 +15,7 @@ import { BrandMark } from './BrandMark'
 import { ContainerGlyph, containerBadgeTitle, PERSISTENT_TITLE, ProviderMark, throughHelperTitle } from './sidebar/Badges'
 import { containerNameOf, resolveTransportBadge } from './sidebar/transportBadge'
 import { useRestartSession } from '../hooks/useRestartSession'
+import { useRestartFlowStore } from '../stores/restartFlowStore'
 import { RowMenu } from './ui/RowMenu'
 import { ASK_LABEL } from '../lib/askConductor'
 import { sshAuthGiveUpMemory } from '../stores/sshAuthGiveUp'
@@ -36,18 +37,22 @@ import { sessionProviderAccount } from '../utils/accountChip'
 import { codexWebActionAccountId } from '../lib/claude-web-targets'
 import { useCodexWebStore } from '../stores/codexWebStore'
 
-declare const __APP_VERSION__: string
-
 interface Props {
   session: Session
 }
 
+/** The Past discussions pill (the approved "Ask Conductor with mods" v2,
+ *  .ac-head-past): 18 px high, 10 px semibold, the secondary text colour on
+ *  an 8% wash with a 1 px inset line; the primary colour on a 14% wash on
+ *  hover. */
+const ASK_PAST_PILL_CLASS = 'inline-flex items-center gap-[5px] h-[18px] pl-[7px] pr-2 rounded-full border-0 text-[10px] leading-[18px] font-semibold whitespace-nowrap shrink-0 focus-ring transition-colors text-[var(--text-secondary)] bg-[color-mix(in_srgb,var(--text-primary)_8%,transparent)] hover:text-[var(--text-primary)] hover:bg-[color-mix(in_srgb,var(--text-primary)_14%,transparent)]'
+
 /**
- * The left half of the header for the Ask Conductor session: the app monogram,
- * a fixed title, and one line naming WHAT IT KNOWS -- the thing a help session
- * has to say up front, so nobody asks it about their own code and takes the
- * answer seriously. The right half (account/auth pills, notes, tip) is shared
- * with every other session, which is where requirement "account chip" is met.
+ * The left half of the header for the Ask Conductor session: the app monogram
+ * and a fixed title. 2.1.3-beta.34 (the approved "Ask Conductor with mods"
+ * v2): no sentence under the title. The right half (account/auth pills,
+ * notes, tip) is shared with every other session, which is where requirement
+ * "account chip" is met.
  */
 function AskHeaderLead({ session }: { session: Session }) {
   const { restart } = useRestartSession(session)
@@ -62,26 +67,22 @@ function AskHeaderLead({ session }: { session: Session }) {
         <span className="block text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
           {ASK_LABEL}
         </span>
-        <span className="block text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
-          Knows this app at v{__APP_VERSION__} -- features, settings, known issues. Not your code.
-        </span>
       </span>
       {/* The ordinary "pick an older conversation" path, not a second mechanism:
           a Restart that opens the resume picker. Asked for outright, because
           only Claude's plain Restart opens it; a Codex one carries on with the
           conversation the tab is on (canvas F7; P4.3). */}
+      {/* 2.1.3-beta.34 (the approved "Ask Conductor with mods" v2, .ac-head-past):
+          an 18 px neutral pill, not a brand-tinted button. */}
       <button
+        type="button"
         data-ux-id="ask-band-history"
         onClick={() => restart(undefined, { pickConversation: true })}
-        className="flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium shrink-0 focus-ring transition-colors"
-        style={{
-          color: 'var(--brand)',
-          background: 'color-mix(in srgb, var(--brand) 12%, transparent)',
-          border: '1px solid color-mix(in srgb, var(--brand) 42%, transparent)',
-        }}
+        className={ASK_PAST_PILL_CLASS}
+        style={{ boxShadow: 'inset 0 0 0 1px var(--border-strong)' }}
         title="Reopen an earlier Ask Conductor conversation"
       >
-        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="block shrink-0" aria-hidden>
           <path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 4v4h4" /><path d="M12 8v4l3 2" />
         </svg>
         Past discussions
@@ -91,9 +92,10 @@ function AskHeaderLead({ session }: { session: Session }) {
 }
 
 /**
- * A Codex session's Restart (canvas F7): a menu with "Restart" (the same
- * conversation, as Claude's Restart: main resumes the one the tab is on, P3.5;
- * a new one when it is on none) and "Restart and pick a conversation" (the
+ * A Codex session's Restart (canvas F7), until 2.1.3-beta.34: a menu with
+ * "Restart" (the same conversation, as Claude's Restart: main resumes the
+ * one the tab is on, P3.5; a new one when it is on none) and "Restart and
+ * pick a conversation" (the
  * resume picker, the existing terminal script). A Codex session has no Model / Compact / Restart
  * cluster in the status strip -- those write Claude slash commands -- so its
  * Restart lives here, where the canvas puts it. A launch on an unverified
@@ -107,19 +109,23 @@ function AskHeaderLead({ session }: { session: Session }) {
  * nothing to pick.
  */
 function CodexRestartMenu({ session }: { session: Session }) {
-  const { restart } = useRestartSession(session)
+  // 2.1.3-beta.34 (the approved "Restart session" mockup v2, D1): the status
+  // line's Restart is the one Restart (components/RestartControl.tsx); this
+  // caret keeps only "Pick a conversation", which opens that Restart's
+  // warning, its Restart then opening the picker. A tab its machine keeps
+  // has nothing to pick, so no caret.
   const keptOnMachine = session.sessionType === 'ssh' && !!session.sshConfig && session.sshConfig.detachable !== false
+  if (keptOnMachine) return null
   return (
     <RowMenu
       label="Restart this session"
-      title="Restart"
+      title="Pick a conversation"
       testId="codex-restart"
       itemTestId={(key) => `codex-restart-${key}`}
       triggerClass="cap-mini"
       trigger={CARET_GLYPH}
       items={[
-        { key: 'fresh', label: 'Restart', onSelect: () => restart(undefined, { pickConversation: false }) },
-        ...(keptOnMachine ? [] : [{ key: 'pick', label: 'Restart and pick a conversation', onSelect: () => restart(undefined, { pickConversation: true }) }]),
+        { key: 'pick', label: 'Pick a conversation', onSelect: () => useRestartFlowStore.getState().openWarning(session.id, { pick: true }) },
       ]}
     />
   )
@@ -515,8 +521,8 @@ function ClaudeGroup({ status, profileId, refresh, remote = false }: {
  * The Codex group (as the mockup v8 draws a Codex session): chatgpt.com, the account's web
  * session on this computer (its amber dot and Sign in until it is signed in;
  * "expired" and Sign in when it lapsed), then Codex CLI, the account's sign-in
- * as the account list last knew it, with the caret that opens Restart and
- * Restart and pick a conversation (CodexRestartMenu). A tab with no account of
+ * as the account list last knew it, with the caret that opens Pick a
+ * conversation (CodexRestartMenu, 2.1.3-beta.34). A tab with no account of
  * this computer to act on has no chatgpt.com part.
  */
 function CodexGroup({ session }: { session: Session }) {

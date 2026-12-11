@@ -326,6 +326,12 @@ interface SessionState {
   /** Commit a new custom name. Blank/whitespace clears it (reverts to `label`).
    *  Always exits rename mode. */
   renameSession: (id: string, name: string) => void
+  /** The one path a session's name changes by (renameSession's, without
+   *  leaving rename mode): its custom name, and the logs/history DB's name.
+   *  2.1.3-beta.34 (lane NS): a /rename in Claude Code comes this way too
+   *  (lib/sessionNamePickup.ts), so it never ends an inline rename the user
+   *  has open on another tab. */
+  nameSession: (id: string, name: string) => void
   /** planning #542: move `dragId` just before or after `targetId` inside one
    *  sidebar list (`scopeIds`: a group's sessions, a section's loose ones, or
    *  the unsectioned loose ones). Only the slots that list's sessions hold are
@@ -470,10 +476,14 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   beginRename: (id) => set({ renamingSessionId: id }),
 
   renameSession: (id, name) => {
+    get().nameSession(id, name)
+    set({ renamingSessionId: null })
+  },
+
+  nameSession: (id, name) => {
     const trimmed = name.trim()
     // Blank => clear the override (undefined) so the tab reverts to `label`.
     get().updateSession(id, { customName: trimmed || undefined })
-    set({ renamingSessionId: null })
     // Persist the display name into the logs/history DB so the session's log
     // keeps this name durably (survives close + restart). Best-effort: no-op
     // when logging is disabled or the preload bridge is absent (e.g. tests).

@@ -17,7 +17,7 @@
  * Codex tab read by Claude Code's rule.
  */
 import { describe, it, expect } from 'vitest'
-import { claudeUpdateInstalled } from '../../../src/shared/claude-screen'
+import { claudeBackgroundTasks, claudeUpdateInstalled } from '../../../src/shared/claude-screen'
 import { updateInstalledOnScreen } from '../../../src/renderer/lib/remoteProgramRestart'
 import { composeRendererProviders } from '../../../src/renderer/providers'
 import * as S from './claude-screens'
@@ -73,5 +73,39 @@ describe("Claude Code's update-installed notice (planning #498)", () => {
     expect(updateInstalledOnScreen('claude', shown)).toBe(true)
     expect(updateInstalledOnScreen(undefined, shown)).toBe(true)
     expect(updateInstalledOnScreen('codex', shown)).toBe(false)
+  })
+})
+
+/**
+ * 2.1.3-beta.34 (the approved "Restart session" mockup v2, D7): the status
+ * line's one Restart reads the notice on every kind of tab, in its other
+ * wording too ("Restart to update"), and its warning counts the background
+ * tasks a restart ends, read in the footer (or the wait above the prompt).
+ */
+describe("Claude Code's other update wording, and its background tasks (2.1.3-beta.34)", () => {
+  it('reads "Restart to update", on its own or after "Update installed" or "Update available"', () => {
+    expect(claudeUpdateInstalled(readyWith(`  ? for shortcuts   Restart to update`))).toBe(true)
+    expect(claudeUpdateInstalled(readyWith(`  ? for shortcuts   Update installed ${DOT} Restart to update`))).toBe(true)
+    expect(claudeUpdateInstalled(readyWith(`  ? for shortcuts   Update available ${DOT} Restart to update`))).toBe(true)
+    // Above the prompt (a quoted message) it is never the notice.
+    expect(claudeUpdateInstalled([S.plain('Restart to update'), ...readyWith('  ? for shortcuts')])).toBe(false)
+  })
+
+  it('counts background tasks in the footer, and the wait above the prompt; none where none is said', () => {
+    expect(claudeBackgroundTasks(readyWith('  ? for shortcuts   2 background tasks'))).toBe(2)
+    expect(claudeBackgroundTasks(readyWith('  ? for shortcuts   1 background agent'))).toBe(1)
+    expect(claudeBackgroundTasks(readyWith('  ? for shortcuts   3 shells'))).toBe(3)
+    const waiting = [S.plain('Waiting for 4 background agents to finish'), RULE, S.plain(POINTER), RULE, S.plain('  ? for shortcuts'), S.plain('')]
+    expect(claudeBackgroundTasks(waiting)).toBe(4)
+    expect(claudeBackgroundTasks(readyWith('  ? for shortcuts'))).toBe(0)
+    // The words in the conversation, far above the prompt, are not counted.
+    expect(claudeBackgroundTasks([S.plain('I started 9 background tasks'), S.plain(''), S.plain(''), S.plain(''), S.plain(''), S.plain(''), S.plain(''), ...readyWith('  ? for shortcuts')])).toBe(0)
+    // Its wait, quoted in the conversation well above the prompt (more than
+    // the three rows just above the box), is not counted either.
+    const quoted = [S.plain('Waiting for 9 background agents to finish'), S.plain(''), S.plain(''), S.plain(''), S.plain('')]
+    expect(claudeBackgroundTasks([...quoted, RULE, S.plain(POINTER), RULE, S.plain('  ? for shortcuts'), S.plain('')])).toBe(0)
+    expect(claudeBackgroundTasks([...quoted.slice(0, 1), S.plain(''), S.plain(''), RULE, S.plain(POINTER), RULE, S.plain('  ? for shortcuts'), S.plain('')])).toBe(9)
+    expect(claudeBackgroundTasks(S.READY)).toBe(0)
+    expect(claudeBackgroundTasks(null)).toBe(0)
   })
 })

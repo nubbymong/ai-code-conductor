@@ -93,6 +93,8 @@ const VALUES: Record<WindowsScriptName, string[]> = {
   version: [N, D, I, F, H], selftest: [N, D, I, F, H], remove: [N, D, I], list: [N, D, I, F, H],
   // 2.1.3-beta.32 (plan D34; planning #535): the tools mode, through the launcher.
   tools: [N, D, I, F, H],
+  // 2.1.3-beta.34 (lane MB): the memory mode, through the launcher as tools is.
+  memory: [N, D, I, F, H],
   hold: [N, D, I, F, H, X, 'tab-1', 'away'], anchor: [N, D, I, F, H, X, 'tab-1'], bridge: [N, D, I, F, H, X],
   unsession: [N, D, I, X], sweep: [N, D, I, F],
   run: [N, D, I, F, H, '330'], cliread: [N, D, I, F, H, 'TOOL_HOME'], files: [N, D, I, X, 'settings.json:120,mcp.json:64'],
@@ -111,6 +113,7 @@ const LONGEST: Record<WindowsScriptName, string[]> = {
   install: [N, D, I, '999999999', 'OpenConsole.exe', K], commit: [N, D, I, LONG_F, K], discard: [N, D, I, K],
   version: [N, D, I, LONG_F, H], selftest: [N, D, I, LONG_F, H], remove: [N, D, I], list: [N, D, I, LONG_F, H],
   tools: [N, D, I, LONG_F, H],
+  memory: [N, D, I, LONG_F, H],
   hold: [N, D, I, LONG_F, H, LONG_X, LONG_L, 'until-ended'], anchor: [N, D, I, LONG_F, H, LONG_X, LONG_L], bridge: [N, D, I, LONG_F, H, LONG_X],
   unsession: [N, D, I, LONG_X], sweep: [N, D, I, LONG_F],
   run: [N, D, I, LONG_F, H, '900'], cliread: [N, D, I, LONG_F, H, `C${'O'.repeat(63)}`],
@@ -444,6 +447,8 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       // 2.1.3-beta.33 (aicc_planning#570): a switched conversation's journals, loaded.
       // The review round: a file to a temporary name, then moved to its own; a folder not made, refused as unwritable.
       journals: ['b9ef3d6431df84a0ab3eeef01e2e361a51dd685457d59ff5a0cf1df1159c69fb', 'b9ef3d6431df84a0ab3eeef01e2e361a51dd685457d59ff5a0cf1df1159c69fb'],
+      // 2.1.3-beta.34 (lane MB): the memory mode, through the launcher as tools is.
+      memory: ['75d7a71ee7b74820a5240fc6267802622490901e6e73b90d8dd478a90f466106', '8c274ac74c4cedd0e3a5c3d8c7f2a517645cf9db5a078946c1ddd93d78052b25'],
     }
     expect(Object.keys(pinned).sort()).toEqual(WINDOWS_SCRIPT_NAMES.filter((n) => n !== 'probe').sort())
     for (const [n, [one, two]] of Object.entries(pinned)) {
@@ -455,8 +460,8 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
   it('every launcher checks the folders, hashes the three files and prints the hash line before it starts the helper, and ends with the helper\'s status', () => {
     // A loaded script that starts the helper (lane L8 part 2: accounts) is looked at with the loaded ones.
     const launchers = WINDOWS_SCRIPT_NAMES.filter((n) => windowsScriptLaunches(n) && !windowsScriptLoaded(n))
-    // 2.1.3-beta.32 (plan D34): and tools.
-    expect(launchers.sort()).toEqual(['anchor', 'bridge', 'cliread', 'field', 'hold', 'list', 'run', 'selftest', 'tools', 'version'])
+    // 2.1.3-beta.32 (plan D34): and tools; 2.1.3-beta.34 (lane MB): and memory.
+    expect(launchers.sort()).toEqual(['anchor', 'bridge', 'cliread', 'field', 'hold', 'list', 'memory', 'run', 'selftest', 'tools', 'version'])
     for (const n of launchers) {
       for (const form of [1, 2] as const) {
         const lines = windowsScriptText(n, VALUES[n], form).split('\n')

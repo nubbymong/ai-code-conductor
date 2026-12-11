@@ -52,6 +52,7 @@ import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } f
 import type { ModelRegistry } from '../../shared/model-registry'
 import type { PasteKeyPress, PasteKeyResult, SnapPasteAnswer } from '../../shared/clipboard-paste'
 import type { UpdateKeepCounts, UpdateKeepTabs } from '../../shared/update-keep'
+import type { HandoverOutcome, HandoverTab } from '../../shared/update-handover'
 export type { ModelRegistry } from '../../shared/model-registry'
 import type {
   AccountsSnapshot as ProviderAccountsSnapshot, AccountsResult as ProviderAccountsResult, ProviderInstallationView, InstallRecipeView, PathHintView,
@@ -370,9 +371,24 @@ export interface ElectronAPI {
      *  it again on its own (utils/heldTerminalLost.ts). One channel for every
      *  terminal. */
     onHeldTerminalLost: (callback: (sessionId: string) => void) => () => void
+    /** 2.1.3-beta.34 (Restart session v2): a tab's own terminal on this
+     *  computer that the session helper holds says its link to its holder
+     *  (utils/heldLink.ts). One channel for every tab. */
+    onHeldLink: (callback: (word: import('../../shared/held-link').HeldLinkWord) => void) => () => void
+    /** 2.1.3-beta.34 (Restart session v2): the status line's Reconnect on
+     *  such a tab whose link is off: its terminal attaches again to the
+     *  session its holder kept; nothing is ended or started. */
+    reconnectHeld: (sessionId: string) => Promise<import('../../shared/held-link').HeldReconnectAnswer>
   }
   ptyIntegrity: {
     report: (report: import('../../shared/service-health').PtyIntegrityReport) => void
+  }
+  /** 2.1.3-beta.34 (Restart session v2): what main has read of the harnesses' updates, and a restart's
+   *  install step where the tab runs (shared/program-update.ts). */
+  programUpdate: {
+    reading: () => Promise<import('../../shared/program-update').ProgramUpdateReading | null>
+    run: (req: import('../../shared/program-update').ProgramUpdateRequest) => Promise<import('../../shared/program-update').ProgramUpdateResult>
+    onChanged: (cb: (r: import('../../shared/program-update').ProgramUpdateReading) => void) => () => void
   }
   ssh: {
     runPostCommand: (sessionId: string) => Promise<void>
@@ -385,7 +401,7 @@ export interface ElectronAPI {
      *  target); `{ sessionId, configId }` for a DETACHED one, which main
      *  reconnects to from the SAVED config (Phase 3.5). Resolves with what End
      *  did once its exec finishes; read it with readSshEndRemoteResult. */
-    endRemote: (target: string | { sessionId: string; configId?: string }) => Promise<import('../../shared/types').SshEndRemoteResult>
+    endRemote: (target: string | { sessionId: string; configId?: string; restart?: true }) => Promise<import('../../shared/types').SshEndRemoteResult>
     /** SSH Persistent (resume liveness): ask main whether a config's detached
      *  `ccc-<sessionId>` tmux sessions are still alive on the host. */
     checkDetachedLive: (payload: { configId: string; sessionIds: string[] }) => Promise<import('../../shared/types').DetachedRemoteLiveness>
@@ -434,11 +450,6 @@ export interface ElectronAPI {
     /** WP2 PR 4 (P4.4): open one of them. Main resolves the folder from the
      *  account id; the renderer never names a path. */
     openAccountLogFolder: (args: { accountId: string; folder: AccountLogFolderKind }) => Promise<AccountLogFolderOpenResult>
-  }
-  usage: {
-    getSessionUsage: (sessionId: string) => Promise<any>
-    getTotalUsage: () => Promise<any>
-    getUsageHistory: (hours: number) => Promise<any>
   }
   logsdb: {
     /** T8b (bug #5): exact-conversation resume target for a session, or null. */
@@ -739,6 +750,9 @@ export interface ElectronAPI {
     /** aicc_planning#514: how many of these open local tabs, by kind, an
      *  update now would keep running (the update dialog's counts). Counts only. */
     sessionsKept: (tabs: UpdateKeepTabs) => Promise<UpdateKeepCounts>
+    /** 2.1.3-beta.34 (lane UH; planning #532): what came of each tab the
+     *  restore after an update brought back. Ids, outcomes and reason keys only. */
+    restoreOutcomes: (tabs: HandoverTab[]) => Promise<HandoverOutcome[]>
     hasSourcePath: () => Promise<boolean>
     getSourcePath: () => Promise<string>
     setSourcePath: (path: string) => Promise<boolean>
@@ -908,6 +922,8 @@ export interface ElectronAPI {
       prepare: (configId: string) => Promise<import('../../shared/remote-machines').RemoteConsent>
       add: (token: string) => Promise<import('../../shared/remote-machines').RemoteActionResult>
       check: (did: string) => Promise<import('../../shared/remote-machines').RemoteActionResult>
+      /** 2.1.3-beta.34 (lane MB): the Memory page's reading of the machine, through its session helper. */
+      memory: (did: string) => Promise<import('../../shared/memory-map').RemoteMemoryAnswer>
       /** 2.1.3-beta.20 section 3.1.8: Remove signs out the accounts signed in there first; `forget` (a machine that does not answer) only forgets it. */
       remove: (did: string, opts?: import('../../shared/remote-machines').RemoteRemoveOptions) => Promise<import('../../shared/remote-machines').RemoteActionResult>
       /** 2.1.3-beta.19 section 1.2: the sessions the helper keeps, End of one on a card, End of a tab's own. */
@@ -958,6 +974,9 @@ export interface ElectronAPI {
     handOff: (args: { sessionId: string; question: string }) => Promise<SubmitTextResult>
     /** Main's one-line notices for the dock: characters removed, or a question not delivered. */
     onNotice: (cb: (notice: AskConductorNotice) => void) => () => void
+    /** 2.1.3-beta.34: the window's newest app state for Ask Conductor's
+     *  read-only app_state tool (shared/ask-app-state.ts); true when main kept it. */
+    publishState: (state: import('../../shared/ask-app-state').AskAppState) => Promise<boolean>
   }
   tokenomics: {
     summary: (filter?: import('../../shared/types').TkSummaryFilter) => Promise<import('../../shared/types').TkSummary | null>
@@ -977,8 +996,10 @@ export interface ElectronAPI {
     scan: () => Promise<import('../../shared/types').MemoryScanResult>
     read: (filePath: string) => Promise<string>
     delete: (filePath: string) => Promise<void>
-    writeFrontmatter: (filePath: string, frontmatter: { name?: string; description?: string; type?: string }) => Promise<void>
-    recentSessions: (projectDir: string) => Promise<Array<{ sessionId: string; lastActive: number }>>
+    /** 2.1.3-beta.34 (lane MB): the Memory page's reading of this computer; Open and Reveal of a path it listed. */
+    map: () => Promise<import('../../shared/memory-map').LocalMemoryAnswer>
+    open: (filePath: string) => Promise<boolean>
+    reveal: (filePath: string) => Promise<boolean>
   }
   shell: {
     openExternal: (url: string) => Promise<void>

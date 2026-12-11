@@ -1,6 +1,7 @@
 import * as os from 'os'
 import { commandSecretEnvName } from '../../../shared/command-secret'
 import { AGENTS_ENV, askPromptEnvValue } from '../../terminal-launch-line'
+import { SESSION_NAME_ENV } from '../../session-name-launch'
 import { findOnWindowsPath, windowsEnvValue, withFullyQualifiedProgramLookup } from '../../windows-programs'
 import { CLAUDE_LOOKUP_UNDER_WAY, CLAUDE_NOT_ON_PATH, CLAUDE_PATH_NOT_ANSWERING, CLAUDE_WINDOWS_NAMES, claudeFromPowerShellProfileForLaunch, claudeInLoginShellPathForLaunch, claudeOnWindowsPathAnswered, claudeOnWindowsPathUnanswered, claudeOnWindowsPathWalkedRecently, recentClaudeInLoginShellPath, recentClaudeOnWindows, recordClaudeOnWindows } from '../../claude-cli-probe'
 import { launchLookupsArmed } from '../../launch-lookups-armed'
@@ -11,6 +12,30 @@ import { localSessionShell, shFamilyLoginShell } from '../../login-shell'
 import type { LegacyVersion } from '../../../shared/types'
 import type { SpawnOptions } from '../types'
 import { colorFgBgValue } from '../host-color-scheme'
+import { askModDirFor } from '../../ask-conductor/ask-sessions'
+
+/** Claude Code's list of plugin folders to load for one session, read from
+ *  its environment ("each loaded exactly as a --plugin-dir"). */
+export const PLUGIN_DIRS_ENV = 'CLAUDE_CODE_PLUGIN_DIRS'
+
+/**
+ * 2.1.3-beta.34 (the approved "Ask Conductor with mods" v2): the session's
+ * plugin folders with the Ask Conductor mod's added, for an Ask Conductor
+ * launch that has one (ask-sessions.ts, set by pty:spawn right before it);
+ * otherwise the environment as it was. A list the user's own environment
+ * already names (in any spelling) is kept, the mod's folder after it, so the
+ * user's own plugins still load. Any other session is handed no mod.
+ */
+export function withAskModPluginDir(env: Record<string, string>, sessionId: string, platform: NodeJS.Platform = os.platform()): Record<string, string> {
+  const modDir = askModDirFor(sessionId)
+  if (!modDir) return env
+  const key = Object.keys(env).find((k) => k.toUpperCase() === PLUGIN_DIRS_ENV)
+  const own = key !== undefined ? env[key] : ''
+  const out = { ...env }
+  if (key !== undefined) delete out[key]
+  out[PLUGIN_DIRS_ENV] = own ? `${own}${platform === 'win32' ? ';' : ':'}${modDir}` : modDir
+  return out
+}
 
 // The host light/dark scheme and its COLORFGBG encoding live in
 // ../host-color-scheme (shared by the local Claude env, the Codex env and the
@@ -160,6 +185,10 @@ export function buildClaudeLocalSpawn(
   // (pty-manager, from this session's templates): a value inherited from the
   // app's environment, in any spelling, reaches no session.
   for (const k of Object.keys(env)) if (k.toUpperCase() === AGENTS_ENV) delete env[k]
+  // 2.1.3-beta.34 (lane NS): the tab name's variable is the app's own too,
+  // set for one launch only (pty-manager, session-name-launch.ts): a value
+  // inherited from the app's environment, in any spelling, reaches no session.
+  for (const k of Object.keys(env)) if (k.toUpperCase() === SESSION_NAME_ENV) delete env[k]
 
   // Tell Claude Code (and any TUI) the host terminal's light/dark scheme via
   // COLORFGBG, which Claude reads FIRST when auto-detecting its theme. Without
@@ -306,6 +335,10 @@ export function buildClaudeLocalSpawn(
     return { cmd: shell, args: shellArgs, env: tabEnv }
   }
 
+  // 2.1.3-beta.34: an Ask Conductor launch on Claude Code gets its mod's
+  // folder in this session's environment alone (withAskModPluginDir).
+  const claudeEnv = withAskModPluginDir(env, opts.sessionId)
+
   // Claude session: spawn shell only; pty-manager writes the cd+claude command
   // into the shell post-spawn. Off Windows that line is written for the sh
   // family, so the launcher is a sh-family login shell whatever the user's
@@ -320,8 +353,8 @@ export function buildClaudeLocalSpawn(
   if (os.platform() !== 'win32') {
     const launcher = shFamilyLoginShell(source, os.platform())
     const own = claudeInLoginShellPathForLaunch(source, os.platform())
-    if (own?.claude) return { cmd: launcher, args: [], env: { ...env, PATH: own.path } }
-    return { cmd: launcher, args: shellArgs, env }
+    if (own?.claude) return { cmd: launcher, args: [], env: { ...claudeEnv, PATH: own.path } }
+    return { cmd: launcher, args: shellArgs, env: claudeEnv }
   }
   // Windows: the launch line starts Claude Code in the project folder, and a
   // command shim (npm's claude.cmd) starts further programs by a bare name
@@ -334,5 +367,5 @@ export function buildClaudeLocalSpawn(
   // claude.exe, pty-manager starts Claude Code itself instead of this shell
   // (planning #556, claude-direct-launch.ts), with this environment plus what
   // the user's PowerShell profile changes (login-env.ts withProfileDifference).
-  return { cmd: shell, args: shellArgs, env: withFullyQualifiedProgramLookup(env) }
+  return { cmd: shell, args: shellArgs, env: withFullyQualifiedProgramLookup(claudeEnv) }
 }

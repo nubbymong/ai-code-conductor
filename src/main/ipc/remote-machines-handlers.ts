@@ -30,6 +30,8 @@ import { listProfiles } from '../account-profiles'
 import { getAuthMethod } from '../account-web/session-store'
 import { isValidProfileId } from '../../shared/profile-id'
 import type { HostAccountsState, HostAdoptResult, HostSignOutResult } from '../../shared/host-accounts'
+import type { RemoteMemoryAnswer } from '../../shared/memory-map'
+import { REMOTE_MEMORY_TIMEOUT_MS } from '../memory-remote'
 import { remoteHelperWatchdog } from '../watchdog/remote-helper-tab'
 import { submitFirstCommand } from '../session-input'
 import { peekSessionState, readDetachedRemotesRegistry } from '../session-state'
@@ -492,6 +494,17 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     if (!trusted(event)) { logWarn('[machines] remote accounts refused: not the app window'); return { machines: [] } }
     if (!machines) return { machines: [] }
     return answer('remote accounts', REMOTE_STATE_TIMEOUT_MS, () => remoteAccountsState(), (): HostAccountsState => ({ machines: [] }))
+  })
+
+  // 2.1.3-beta.34 (lane MB): one machine's memory for the Memory page,
+  // through its session helper's `memory` mode (counts and sizes; machines.ts
+  // readMemory). A device id only; a machine whose last Check did not pass is
+  // not asked (`not-connected`).
+  ipcMain.handle(IPC.MACHINES_REMOTE_MEMORY, async (event, did: unknown): Promise<RemoteMemoryAnswer> => {
+    if (!trusted(event)) { logWarn('[machines] remote memory refused: not the app window'); return { ok: false, why: 'not-read' } }
+    const m = machines
+    if (!m || typeof did !== 'string' || !REMOTE_DID_RE.test(did)) return { ok: false, why: 'not-read' }
+    return answer('remote memory', REMOTE_MEMORY_TIMEOUT_MS + 5_000, () => m.readMemory(did), (): RemoteMemoryAnswer => ({ ok: false, why: 'not-read' }))
   })
 
   // 2.1.3-beta.20 section 3.1.8: Sign out of one account on one machine (the machine's own sign-in only once confirmed).

@@ -124,7 +124,7 @@ function hookDeps(provider: ProviderId, how: 'settings' | 'launch'): HelperHookD
   if (how === 'launch') return { ...common, byLaunch: true, keptOnGateway: true }
   return {
     ...common,
-    useHelperHooks: (appPtyId, target) => switchHooksToHelper({ settingsPath: getLocalSessionSettingsPath(appPtyId), sessionId: appPtyId, target }),
+    useHelperHooks: (appPtyId, target, onSwitched) => switchHooksToHelper({ settingsPath: getLocalSessionSettingsPath(appPtyId), sessionId: appPtyId, target, ...(onSwitched ? { onSwitched } : {}) }),
   }
 }
 
@@ -153,7 +153,7 @@ const toolHost: Pick<HelperToolDeps, 'serve' | 'serving'> = {
   serving: () => getConductorMcpPort() > 0,
 }
 const helperToolDeps: Partial<Record<ProviderId, HelperToolDeps>> = {
-  claude: { ...toolHost, listsAgain: true, useRelayConfig: (appPtyId, relay) => switchMcpConfigToHelper({ configPath: getLocalSessionMcpConfigPath(appPtyId), sessionId: appPtyId, relay }) },
+  claude: { ...toolHost, listsAgain: true, useRelayConfig: (appPtyId, relay, onSwitched) => switchMcpConfigToHelper({ configPath: getLocalSessionMcpConfigPath(appPtyId), sessionId: appPtyId, relay, ...(onSwitched ? { onSwitched } : {}) }) },
   codex: { ...toolHost, relayLaunch: (appPtyId, launch, relay) => tryGetProvider('codex')?.heldToolLaunch?.(appPtyId, launch, relay) ?? { refused: 'no-tools' } },
 }
 
@@ -281,6 +281,17 @@ export function sessionsKeptThroughUpdate(tabs: UpdateKeepTabs): UpdateKeepCount
   const kept = m.tabsKeptThroughUpdate(new Set([...tabs.agents, ...tabs.terminals]))
   const count = (ids: readonly string[]) => new Set(ids.filter((id) => kept.has(id))).size
   return { agents: count(tabs.agents), terminals: count(tabs.terminals) }
+}
+
+/**
+ * 2.1.3-beta.34 (lane UH; planning #532 frames b and c): what came of these
+ * restored local tabs' sessions through the app update this start follows
+ * (the manager's handoverOutcomes): kept, stopped, or left out when nothing
+ * kept it. None when the helper was never switched on this run.
+ */
+export function localHandoverOutcomes(tabs: ReadonlyArray<{ id: string; terminal: boolean }>): Promise<Map<string, 'kept' | 'stopped'>> {
+  const m = getSessionHelper()
+  return m ? m.handoverOutcomes(tabs) : Promise.resolve(new Map())
 }
 
 /** What the user chose at an app update: `discarded` only for "Close sessions"

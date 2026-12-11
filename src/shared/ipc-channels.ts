@@ -57,6 +57,8 @@ export const IPC = {
   PTY_PLAN_MODE_NOTE: 'pty:planModeNote',   // main -> renderer, suffixed with :sessionId at runtime: RemotePlanModeWhy, a Codex Plan mode launch on another machine whose /plan main could not type (2.1.3-beta.25 plan phase 3, fix round 1)
   PTY_USUAL_PATH_NOTE: 'pty:usualPathNote',   // main -> renderer, suffixed with :sessionId at runtime: one line of text (at most REMOTE_USUAL_PATH_NOTE_MAX), why this start of an SSH tab took the usual SSH path while the session helper switch is on (2.1.3-beta.30, planning #531)
   PTY_HELD_TERMINAL_LOST: 'pty:heldTerminalLost',   // main -> renderer, one channel (not suffixed), payload the terminal's id (a tab's, or its partner's): its held terminal could not be attached again, just before its pty:exit; heard whether or not a view of it listens (aicc_planning#473)
+  PTY_HELD_LINK: 'pty:heldLink',   // main -> renderer, one channel (not suffixed), payload { sessionId, link: 'up' | 'off' | 'none', terminal }: a tab's own terminal on this computer that the session helper holds says its link to its holder (2.1.3-beta.34, the approved "Restart session" mockup v2: Reconnect beside Restart)
+  PTY_RECONNECT_HELD: 'pty:reconnectHeld',   // renderer -> main (invoke), payload the tab's id: the status line's Reconnect on a tab on this computer the session helper holds, whose link is off; its terminal attaches again to the session its holder kept, never an end or a new start; answers 'started' | 'linked' | 'gone' (2.1.3-beta.34)
   PTY_INTEGRITY_REPORT: 'pty:integrityReport',   // renderer -> main per-session byte/resize report
   PTY_TABS_RESTORED: 'pty:tabsRestored',   // renderer -> main: { id, cwd?, tmuxConfigId? }[], the tabs Resume restored, a local agent tab with its folder (aicc_planning#423), an unmarked SSH Persistent tab with its config id (2.1.3-beta.19)
   PTY_TABS_COMING_BACK: 'pty:tabsComingBack',   // renderer -> main: string[], the ids of the tabs an after-update restore brings back, named at the startup load before any is restored (aicc_planning#515)
@@ -117,11 +119,6 @@ export const IPC = {
   DEBUG_ACCOUNT_LOG_FOLDERS: 'debug:accountLogFolders',       // renderer -> main: () -> AccountLogFolders[]
   DEBUG_OPEN_ACCOUNT_LOG_FOLDER: 'debug:openAccountLogFolder', // renderer -> main: { accountId, folder } -> AccountLogFolderOpenResult
 
-  // Usage
-  USAGE_SESSION: 'usage:session',
-  USAGE_TOTAL: 'usage:total',
-  USAGE_HISTORY: 'usage:history',
-
   // T8b (bug #5): the exact-conversation resume target for a session — {uuid,cwd}
   // read off the latest bound transcript, or null. Used at session-save time to
   // persist resumeUuid/resumeCwd onto SavedSession for app-relaunch. Handled by
@@ -156,6 +153,8 @@ export const IPC = {
   UPDATE_INSTALL_RESTART: 'update:installAndRestart',
   // aicc_planning#514: the update dialog's counts (read-only, counts only).
   UPDATE_SESSIONS_KEPT: 'update:sessionsKept',
+  // 2.1.3-beta.34 (lane UH; planning #532): what came of each restored tab after an update (read-only; ids, outcomes and reason keys only).
+  UPDATE_RESTORE_OUTCOMES: 'update:restoreOutcomes',
   UPDATE_HAS_SOURCE_PATH: 'update:hasSourcePath',
   UPDATE_GET_SOURCE_PATH: 'update:getSourcePath',
   UPDATE_SET_SOURCE_PATH: 'update:setSourcePath',
@@ -276,6 +275,9 @@ export const IPC = {
   MACHINES_REMOTE_ADD: 'machines:remote:add',          // (token: string) -> RemoteActionResult
   MACHINES_REMOTE_CHECK: 'machines:remote:check',      // (did: string) -> RemoteActionResult
   MACHINES_REMOTE_REMOVE: 'machines:remote:remove',    // (did: string) -> RemoteActionResult
+  // 2.1.3-beta.34 (lane MB): the Memory page's reading of one machine, through its session helper's
+  // memory mode (counts, sizes and project folders only; helper/src/memory.rs).
+  MACHINES_REMOTE_MEMORY: 'machines:remote:memory',    // (did: string) -> RemoteMemoryAnswer
   // 2.1.3-beta.19 section 1.2: the sessions the helper keeps (one list exec per machine), End of one by its
   // machine and helper session id (the card), and End of a tab's own kept session by its app session id
   // (the close question, or a session left running).
@@ -284,6 +286,11 @@ export const IPC = {
   MACHINES_REMOTE_END_TAB: 'machines:remote:endTab',         // (sessionId: string, did?: string) -> RemoteActionResult
   // planning #498: a tab's next Restart ends its CLI on its machine and launches it again on its conversation.
   MACHINES_REMOTE_RESTART_PROGRAM: 'machines:remote:restartProgram', // (sessionId: string) -> RemoteActionResult
+  // 2.1.3-beta.34 (Restart session v2, shapes in shared/program-update.ts): what main has read of the
+  // harnesses' updates (and its push when that changes), and a restart's install step where the tab runs.
+  PROGRAM_UPDATE_READING: 'program-update:reading', // () -> ProgramUpdateReading
+  PROGRAM_UPDATE_CHANGED: 'program-update:changed', // push: ProgramUpdateReading
+  PROGRAM_UPDATE_RUN: 'program-update:run',         // (ProgramUpdateRequest) -> ProgramUpdateResult
   // 2.1.3-beta.20 section 3 (Sign in on this machine; shapes in shared/host-accounts.ts): each machine's
   // accounts as its last read found them (no exec), a sign-out on a machine, and two pushes: a machine's
   // accounts after each read, and a helper tab's account notice (it started nothing; a sign-in tab ended).
@@ -326,6 +333,11 @@ export const IPC = {
   // A), or a question not delivered and why.
   ASK_CONDUCTOR_HAND_OFF: 'askConductor:handOff', // renderer -> main: { sessionId, question } -> SubmitTextResult
   ASK_CONDUCTOR_NOTICE: 'askConductor:notice',    // push: main -> renderer: AskConductorNotice
+  // 2.1.3-beta.34 (the approved "Ask Conductor with mods" v2): the window's
+  // newest app state for Ask Conductor (shared/ask-app-state.ts), kept by
+  // main for the Conductor MCP server's read-only app_state tool; main keeps
+  // only the allowlist's fields (readAskAppState).
+  ASK_CONDUCTOR_STATE: 'askConductor:state',      // renderer -> main: AskAppState -> boolean (kept)
   // 2.1.3-beta.10 (#333): a command bar prompt button's text for the agent in
   // a session's main pane. Main types it by one rule for every session
   // (session-input submitPrompt) and reads the Send or Type it only setting
@@ -398,11 +410,16 @@ export const IPC = {
   PROVIDER_ACCOUNTS_USAGE_ONE: 'providerAccounts:usageOne',
 
   // Memory
+  // 2.1.3-beta.34 (lane MB, review round 1): memory:recentSessions and
+  // memory:writeFrontmatter are gone with the dashboard that called them.
   MEMORY_SCAN: 'memory:scan',
-  MEMORY_RECENT_SESSIONS: 'memory:recentSessions',
   MEMORY_READ: 'memory:read',
   MEMORY_DELETE: 'memory:delete',
-  MEMORY_WRITE_FRONTMATTER: 'memory:writeFrontmatter',
+  // 2.1.3-beta.34 (lane MB): the Memory page v2's reading of this computer (a worker thread), and Open
+  // and Reveal of a path that reading listed (memory-map.ts).
+  MEMORY_MAP: 'memory:map',                       // -> LocalMemoryAnswer
+  MEMORY_OPEN: 'memory:open',                     // (path: string) -> boolean
+  MEMORY_REVEAL: 'memory:reveal',                 // (path: string) -> boolean
 
   // GitHub sidebar
   GITHUB_CONFIG_GET: 'github:config:get',
@@ -588,8 +605,8 @@ export const IPC = {
   /** renderer -> main: () -> AccountUsageHistory[]: each account's kept usage
    *  history (per day, how far its weekly window rose; the weekly window's
    *  readings over the last 8 days). Cached data only: no network, no
-   *  credential read. Not `usage:history` (USAGE_HISTORY), which is the
-   *  token-usage tracker's. */
+   *  credential read. (2.1.3-beta.34: the token-usage tracker's own
+   *  history channel is gone with the tracker.) */
   ACCOUNTS_USAGE_HISTORY: 'accounts:usage-history',
   /** renderer -> main: (req: SetThrowawayRequest) -> SetThrowawayResult: mark
    *  an account of either store a throwaway, with the day it drops to the free

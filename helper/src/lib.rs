@@ -25,6 +25,7 @@ pub mod hook;
 pub mod hostclip;
 pub mod inbox;
 pub mod json;
+pub mod memory;
 pub mod paste;
 pub mod pids;
 pub mod pty;

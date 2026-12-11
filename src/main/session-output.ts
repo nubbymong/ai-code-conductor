@@ -50,6 +50,7 @@
  */
 import { ptyDataChannel } from '../shared/ipc-channels'
 import { getPtyIntegrityMonitor } from './services/pty-integrity-monitor'
+import type { Run } from './sessions/session-directory'
 
 /** The Watchdog's feed (WatchdogManager.feedData for the session). */
 export type SessionOutputWatchdogFeed = (sessionId: string, data: string) => void
@@ -157,4 +158,24 @@ export function emitSessionOutput(
   }
   win.webContents.send(ptyDataChannel(sessionId), data)
   return data
+}
+
+/** A run's route: the run itself answers whether it is still the session's
+ *  process (emitRunOutput), so its route has no `current`. */
+export type RunOutputRoute = Omit<SessionOutputRoute, 'current'>
+
+/**
+ * beta.34 S2.3 (planning #307 phase 3, plan section 2.6): one chunk of a
+ * run's output, read from the tab's record (sessions/session-directory.ts).
+ * The window is the run's (the one of the spawn that started it), the id its
+ * session's, and "still the session's process" the record's own answer: the
+ * run is its record's run (the directory's isCurrent, written out here, as
+ * this module loads nothing but the two its head names; the run's type is
+ * erased). A run not adopted yet (null) sends nothing, as a process with no
+ * entry did. Everything else is emitSessionOutput's, step for step; the
+ * process check is made before the window check, and both only read.
+ */
+export function emitRunOutput(run: Run | null, raw: string, route: RunOutputRoute = {}): string | null {
+  if (!run || run.session.run !== run) return null
+  return emitSessionOutput(run.window, run.session.id, raw, route)
 }

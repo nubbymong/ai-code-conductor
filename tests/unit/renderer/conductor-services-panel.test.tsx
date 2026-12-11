@@ -415,3 +415,66 @@ describe('ConductorServicesPanel: the App section', () => {
     expect(onClose).toHaveBeenCalledTimes(2)
   })
 })
+
+// 2.1.3-beta.34 lane ND (the approved Services v3 mockup, canvas 3a630ec3):
+// the MCP server, down, shows its reason with Relaunch, which asks main to
+// start that server again (serviceHealth.restart('mcp'), the keeper in
+// main); its menu's Restart still says it restarts with the app. A hooks
+// gateway that fell back shows how many times its process exited, and no
+// action: it runs in the app until the app restarts.
+describe('ConductorServicesPanel: the MCP server\'s Relaunch and the fallback\'s reason', () => {
+  let unmount: () => void = () => {}
+  afterEach(() => { unmount(); restartMock.mockClear(); restartMock.mockResolvedValue({ ok: true }) })
+  const st = (id: string, label: string, host: ServiceHost, state: ServiceState, over: Record<string, unknown> = {}) => ({ ...createInitialHealth(id, label, host), state, ...over })
+
+  it('down: the reason the start failed, then Relaunch, which asks main to start that server again and says Relaunching', async () => {
+    mockApi({ capturedAt: 1, services: [st('mcp', 'MCP server', 'in-process', 'crashed', { lastError: { message: 'Port 43917 is in use', ts: 1 } })], log: [] })
+    const r = await renderPanel({ onClose: () => {} })
+    unmount = r.unmount
+    const why = row(r.container, 'mcp').querySelector('[data-fold="why"]') as HTMLElement
+    expect(why.getAttribute('data-open')).toBe('true')
+    expect(why.querySelector('[data-reason]')!.textContent).toBe('Port 43917 is in use')
+    const acts = Array.from(why.querySelectorAll('.svc-act'))
+    expect(acts.map((b) => b.textContent)).toEqual(['Relaunch'])
+    await click(acts[0])
+    expect(restartMock).toHaveBeenCalledTimes(1)
+    expect(restartMock).toHaveBeenCalledWith('mcp')
+    expect(r.container.querySelector('[data-testid="services-note"]')?.textContent).toBe('Relaunching')
+    // Its menu's Restart is still the app's: disabled, with why.
+    const restart = named(await menuOf(r.container, row(r.container, 'mcp')), 'Restart')
+    expect(restart.getAttribute('aria-disabled')).toBe('true')
+    expect(restart.nextElementSibling?.textContent).toBe('Restarts with the app')
+  })
+
+  it('a refused Relaunch (one already under way) says Not relaunched', async () => {
+    restartMock.mockResolvedValue({ ok: false, reason: 'busy' })
+    mockApi({ capturedAt: 1, services: [st('mcp', 'MCP server', 'in-process', 'crashed', { lastError: { message: 'Port 43917 is in use', ts: 1 } })], log: [] })
+    const r = await renderPanel({ onClose: () => {} })
+    unmount = r.unmount
+    await click(row(r.container, 'mcp').querySelector('[data-fold="why"] .svc-act')!)
+    expect(r.container.querySelector('[data-testid="services-note"]')?.textContent).toBe('Not relaunched')
+  })
+
+  it('running, starting or restarting: no Relaunch', async () => {
+    mockApi({ capturedAt: 1, services: [st('mcp', 'MCP server', 'in-process', 'listening', { port: 43917 })], log: [] })
+    let r = await renderPanel({ onClose: () => {} })
+    expect(row(r.container, 'mcp').querySelector('[data-fold="why"]')!.getAttribute('data-open')).toBe('false')
+    expect(row(r.container, 'mcp').querySelector('.svc-act')).toBeNull()
+    r.unmount()
+    mockApi({ capturedAt: 1, services: [st('mcp', 'MCP server', 'in-process', 'restarting')], log: [] })
+    r = await renderPanel({ onClose: () => {} })
+    unmount = r.unmount
+    expect(stateWord(r.container, 'mcp')).toBe('restarting')
+    expect(row(r.container, 'mcp').querySelector('.svc-act')).toBeNull()
+  })
+
+  it('a hooks gateway that fell back: its exits as the reason, and no action beside it', async () => {
+    mockApi({ capturedAt: 1, services: [st('hooks', 'Hooks gateway', 'in-process-fallback', 'degraded', { restartCount: 5, lastError: { message: 'child exited', ts: 1 } })], log: [] })
+    const r = await renderPanel({ onClose: () => {} })
+    unmount = r.unmount
+    const why = row(r.container, 'hooks').querySelector('[data-fold="why"]') as HTMLElement
+    expect(why.getAttribute('data-open')).toBe('true')
+    expect(why.querySelector('[data-reason]')!.textContent).toBe('Exited 6 times')
+    expect(why.querySelector('.svc-act')).toBeNull()
+  })
+})

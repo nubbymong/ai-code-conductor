@@ -116,11 +116,16 @@ export interface SwitchList {
    *  are read again, so its row leaves "Signing in" for what it now is (the
    *  page's own sign-in again does the same for its line). */
   signedIn: (profileId: string) => void
+  /** Main's last known figures again (accountUsage.lastKnown alone: no
+   *  sign-in, session or machine read), for a list kept open past its
+   *  opening, as the Ask Conductor publisher's. */
+  reloadKnown: () => void
 }
 
 /**
  * The list of `session` (null: none, and nothing is read). The reads run
- * once per opening (the menu, the dialog); the stores keep it current after.
+ * once per opening (the menu, the dialog); the stores keep it current after,
+ * and a list kept open can read main's figures again (reloadKnown).
  * `did`: the machine a notice names, when the dialog answers one (it is the
  * tab's machine; the notice says which on the list).
  */
@@ -149,6 +154,13 @@ export function useSwitchList(session: Session | null | undefined, did?: string)
     }
     void readAuth().then((auth) => { if (auth) take({ auth }) })
     void readOne(profileId).then((one) => { if (one) take({ known: { ...last.known, [profileId]: one } }) })
+  }, [])
+  const reloadKnown = useCallback(() => {
+    void readKnown().then((known) => {
+      if (!known) return
+      Object.assign(last, { known })
+      if (mounted.current) setReads((prev) => ({ ...prev, known }))
+    })
   }, [])
 
   useEffect(() => {
@@ -224,6 +236,6 @@ export function useSwitchList(session: Session | null | undefined, did?: string)
     }))
     const source = ofRegistry ? 'registry' as const : 'profile' as const
     const rows = switchRows({ allowed, items, providerId, source, place, now })
-    return { machineName, remote, did: machine?.did, providerId, source, rows, settled, signedIn }
-  }, [session, did, claudeOff, profiles, aliases, colourOverrides, snapshot, sessions, machines, byProvider, entries, liveness, reads, settled, signedIn])
+    return { machineName, remote, did: machine?.did, providerId, source, rows, settled, signedIn, reloadKnown }
+  }, [session, did, claudeOff, profiles, aliases, colourOverrides, snapshot, sessions, machines, byProvider, entries, liveness, reads, settled, signedIn, reloadKnown])
 }

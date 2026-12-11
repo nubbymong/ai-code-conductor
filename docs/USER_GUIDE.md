@@ -209,19 +209,23 @@ instance of it. You can run many sessions from the same config.
   the machine's ssh server changes that answer. A machine last checked by an
   older version of the app, which did not read logind, keeps SSH Persistent
   tabs on the usual SSH path until you press Check.
-- **Restart Claude Code (or Codex) on its machine.** A Claude Code or Codex
-  session through the session helper has a **Restart** menu at the right of
-  its status strip. **Restart** restarts the tab as before: an SSH Persistent
-  tab attaches to its session there again, as it runs. **Restart Claude Code
-  on** the machine (**Restart Codex** for a Codex session; the item names the
-  machine) ends that program on the machine and starts it again on the same
-  conversation (by its id, or the newest one in the folder when none was
-  named yet), with the tab's account, folder, model and partner terminal
-  kept, so an update it installed there applies. When Claude Code there shows
-  *Update installed* and *restart to apply*, the strip offers that in one
-  click. Codex says an update is available and asks for it to be installed
-  first, which a restart does not do: install it on the machine, then choose
-  **Restart Codex**. The machine's bar on the Machines page names, under
+- **Restart, on this computer or on its machine.** **Restart**, at the right
+  of every session's status line, ends Claude Code or Codex where it runs and
+  starts it again on the same conversation (by its id, or the newest one in
+  the folder when none was named yet), with the tab's account, folder, model
+  and partner terminal kept. Every press opens a short warning first, *Restart
+  session*, with the session's state; **Tell session** asks a busy session to
+  stop its background agents and write a resume prompt, and nothing restarts
+  until you press **Restart**. When an update is waiting, Restart says so,
+  installs it where the session runs (on a machine, through the session
+  helper) and then restarts; an update that fails ends nothing, and **Restart
+  without update** is in its More menu. A tab its machine keeps has
+  **Reconnect** beside Restart, which attaches to the session there again, as
+  it runs. Codex has no install step on a Windows machine, nor when it was
+  installed with OpenAI's own installer: install its update yourself, press
+  **Check** on the Machines page so the app reads the new version, then press
+  Restart (the Feature Guide's known issues have the detail). The machine's
+  bar on the Machines page names, under
   **Software**, the versions of Claude Code and of Codex its last Check found
   there (press Check after an update to see the new one); it only shows them,
   and nothing on the page installs or updates either.
@@ -287,8 +291,8 @@ app's services one row (its state, and **Restart** where it can restart on
 its own) and the session helper on each machine a card: This computer, then
 every machine you added, with its sessions and the CPU and memory its helper
 reports. **Advanced** opens them all, with each helper's last half hour,
-PTY integrity, the Session Watchdog and the event log. The overlay opens in
-the view you chose last.
+PTY integrity, the Session Watchdog and the event log; on a beta it also lists
+*Freezes today* (see below). The overlay opens in the view you chose last.
 
 - **A card that needs you** says why. A failed helper on this computer has
   **Start**, and Services in the title bar reads **Down** in red; a machine
@@ -296,6 +300,15 @@ the view you chose last.
   with no word.
 - **A card's menu** has **Open machine**, which shows that machine on the
   Machines page, **Show log** and **Copy report**.
+- **A server that could not start** says why (for example *Port 19333 is in
+  use*), and the MCP server has **Relaunch**, which starts it again without
+  restarting the app.
+- **Freezes.** The app records each freeze, its main process held for 2 s or
+  more or its window not answering, as one line in `freezes.jsonl` beside
+  `app.log` (**Open logs**, in the overlay's menu). On a beta, Advanced lists
+  today's under *Freezes today* (time, length, what was in flight), and a
+  freeze of 5 s or more shows **Froze** with its length on the tab you are in,
+  with **Copy report**. A stable build records freezes and shows nothing.
 
 ### Notices, copying and pictures
 
@@ -429,6 +442,11 @@ e.g. `IM-8315 keychain fix`. The name:
 - **`F2`** with the session active → edits it in the **Active Sessions** list.
 - **Double-click** the tab, or **right-click** the tab → *Rename…*.
 - Click the **name in the header bar**.
+- **`/rename`** in Claude Code: the tab takes the new name too, on this
+  computer, over SSH and on a machine through the session helper. A Claude Code
+  session also starts with the tab's name as its session name, and keeps it
+  through Restart, resume and an account switch. A Codex tab keeps the app's
+  name.
 
 Clear the name (blank + Enter) to revert to the config's label.
 
@@ -677,14 +695,13 @@ Claude and Codex.
   off the sign-in.
 - At a start after updating to 2.1.1-beta.3, CCC shows one page, once:
   *Replace this sign-in with a Codex account*, with **Add a Codex account**
-  and **Not now**. It signs nothing out. When a session or saved config on
-  that sign-in next starts, the confirmation lists your other Codex
-  accounts; **Use this account** starts it there, and a saved config that
-  used that sign-in moves to it too. A restored tab moved that way starts
-  without its earlier conversation (the confirmation says so): to keep it,
-  choose **Launch**, then use **Switch account** on the running session,
-  which carries the conversation over. Do that before archiving the
-  sign-in.
+  and **Not now**. It signs nothing out. When a session on that sign-in
+  next starts, its confirmation marks the account retiring, and its
+  **More** menu has **Use another account**, which opens **Switch Account**
+  for that tab. A saved config keeps the account it names until you change
+  it. To keep a restored tab's conversation, choose **Start**, then use
+  **Switch account** on the running session, which carries the
+  conversation over. Do that before archiving the sign-in.
 - Because CCC did not create it, its details read **Confirm each launch** and
   **Cannot run reviews**. Every launch on it asks you to confirm, either with
   the tick in the session dialog or just before the session starts. A code
@@ -713,10 +730,10 @@ signed in a different way than before cannot be picked until you confirm it
   Codex's own Plan mode once Codex is ready; if it cannot, a note says so
   (type `/plan`, or `/permissions` to change what Codex may do). The
   permission pill reads *plan* only while Codex shows its Plan mode.
-- **Restart.** A Codex session's header has a **Restart** menu: **Restart**
+- **Restart.** **Restart**, at the right of a Codex session's status line,
   carries on with the same conversation (a new one if the session had none
-  yet), and **Restart and pick a conversation** lists its recent conversations
-  in the terminal (type a number to pick one, or `n` for a new one). The list
+  yet), and the caret in its header has **Pick a conversation**, which lists
+  its recent conversations in the terminal (type a number to pick one, or `n` for a new one). The list
   includes the project's other git worktrees, tagged with the worktree's name,
   and leads with a session's name where you gave it one. A Codex session that
   was open when CCC closed reopens in the same conversation, under the same
@@ -957,7 +974,7 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   hooks send and how to trust them later). Codex may also offer a newer model
   in an account's first session: *Try new model* moves the session to it, and
   *Use existing model* keeps the model the session was set up with.
-- **One tab at a time per Codex conversation.** *Restart and pick a
+- **One tab at a time per Codex conversation.** *Pick a
   conversation* marks a conversation another tab has open (*open in another
   tab*). With Codex 0.155.1, picking it shows Codex's own lock screen, which
   stays: close that tab and carry on in the one that has the conversation, or
@@ -1073,7 +1090,10 @@ Tokenomics shows Claude Code and Codex apart once both have usage:
   Claude usage to the account profile a local session runs under, from this
   version on. A session resumed under another account profile counts toward
   that one from then on; what it used before keeps its account.
-- Older usage, SSH sessions, sessions run outside the app and sessions with
+- Tokenomics counts this computer only, as its header says (*This
+  computer*): a session on another machine, over SSH or through the session
+  helper, is not counted.
+- Older usage, sessions run outside the app and sessions with
   no account profile read *Not recorded*, and usage cannot be assigned by
   hand, with one exception: when a local session that reads *Not recorded*
   is later resumed in the app under an account profile, its earlier usage
@@ -1087,7 +1107,7 @@ Tokenomics shows Claude Code and Codex apart once both have usage:
 ## Tokenomics, Memory, and the rest
 
 The README covers these in depth: **Tokenomics** (cost/usage analytics),
-**Memory** dashboard, **Sentinel**, **Conductor MCP** (incl. vision capture),
+**Memory** page, **Sentinel**, **Conductor MCP** (incl. vision capture),
 **Cloud Agents**, **Codex** provider, **GitHub** PR context, **Combined Mode /
 Draw**, **Snap / Vision**, and **Dynamic workflows**. See the README, in
 particular *And the rest of the surface*; Codex accounts and code review are

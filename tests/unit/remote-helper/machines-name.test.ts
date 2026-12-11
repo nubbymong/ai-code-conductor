@@ -176,7 +176,7 @@ describe('Check and the machine\'s own name (D43)', () => {
   })
   it('a Check keeps a name the user set, and records the machine\'s own name beside it', async () => {
     const { m, ssh, did } = await added({ value: hex('render-node') })
-    expect(m.rename(did, 'Node').ok).toBe(true)
+    expect((await m.rename(did, 'Node')).ok).toBe(true)
     ssh.host = host({ value: hex('render-node-2') })
     expect((await m.check(did)).ok).toBe(true)
     expect(m.list()[0]).toMatchObject({ label: 'Node', customName: true, hostName: 'render-node-2' })
@@ -185,7 +185,7 @@ describe('Check and the machine\'s own name (D43)', () => {
     const { m, ssh, did } = await added({ value: hex('render-node') })
     const inner = host({ value: hex('render-node') })
     let renamed = false
-    ssh.host = { answer: (c) => { if (c.script === 'selftest' && !renamed) { renamed = true; m.rename(did, 'Mid-check') } return inner.answer(c) } }
+    ssh.host = { answer: (c) => { if (c.script === 'selftest' && !renamed) { renamed = true; void m.rename(did, 'Mid-check') } return inner.answer(c) } }
     expect((await m.check(did)).ok).toBe(true)
     expect(renamed).toBe(true)
     expect(m.list()[0]).toMatchObject({ label: 'Mid-check', customName: true })
@@ -196,7 +196,7 @@ describe('Rename (D39, A8)', () => {
   it('sets the user\'s name, kept in the record with its flag; nothing reaches the machine', async () => {
     const { m, ssh, store, did } = await added({ value: hex('render-node') })
     const before = ssh.calls.length
-    const r = m.rename(did, '  My Node  ')
+    const r = await m.rename(did, '  My Node  ')
     expect(r).toMatchObject({ ok: true, did })
     expect(ssh.calls.length).toBe(before)
     expect(m.list()[0]).toMatchObject({ label: 'My Node', customName: true, hostName: 'render-node' })
@@ -205,29 +205,29 @@ describe('Rename (D39, A8)', () => {
   })
   it('an empty name returns the machine to its own name, else user@host', async () => {
     const { m, did } = await added({ value: hex('render-node') })
-    m.rename(did, 'Node')
-    expect(m.rename(did, '   ').ok).toBe(true)
+    await m.rename(did, 'Node')
+    expect((await m.rename(did, '   ')).ok).toBe(true)
     expect(m.list()[0].label).toBe('render-node')
     expect(m.list()[0].customName).toBeUndefined()
     const plain = await added()
-    plain.m.rename(plain.did, 'X')
-    plain.m.rename(plain.did, '')
+    await plain.m.rename(plain.did, 'X')
+    await plain.m.rename(plain.did, '')
     expect(plain.m.list()[0].label).toBe('dev@node.lan')
   })
   it('refuses a name over the bound, with a control character, or not text, and changes nothing', async () => {
     const { m, did } = await added({ value: hex('render-node') })
     for (const bad of ['x'.repeat(REMOTE_MACHINE_NAME_MAX + 1), 'two\nlines', 'tab\there', 'rtl‮flip', 42, null, undefined, {}]) {
-      const r = m.rename(did, bad)
+      const r = await m.rename(did, bad)
       expect(r.ok).toBe(false)
       expect(r.message).toMatch(/^That name was not taken: /)
     }
-    expect(m.rename(did, 'x'.repeat(REMOTE_MACHINE_NAME_MAX)).ok).toBe(true)
+    expect((await m.rename(did, 'x'.repeat(REMOTE_MACHINE_NAME_MAX))).ok).toBe(true)
     expect(m.list()[0].label).toBe('x'.repeat(REMOTE_MACHINE_NAME_MAX))
   })
   it('a device id that is not on the list, or not one, is refused', async () => {
     const { m } = await added()
-    expect(m.rename('f'.repeat(32), 'A').ok).toBe(false)
-    expect(m.rename('../x', 'A').ok).toBe(false)
+    expect((await m.rename('f'.repeat(32), 'A')).ok).toBe(false)
+    expect((await m.rename('../x', 'A')).ok).toBe(false)
   })
   it('machineNameProblem and ownName', () => {
     expect(machineNameProblem('')).toBeNull()

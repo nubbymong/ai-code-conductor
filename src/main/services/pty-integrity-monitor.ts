@@ -243,6 +243,13 @@ export class PtyIntegrityMonitor {
     }
   }
 
+  /** beta.34 S2.1.2 (planning #307 phase 3): whether each per-session store
+   *  holds `sessionId`, and whether its count read any byte, for the teardown
+   *  ledger only. Reads; never writes. */
+  storesForTest(sessionId: string): Readonly<Record<string, boolean>> {
+    return { sessions: this.sessions.has(sessionId), counted: (this.sessions.get(sessionId)?.bytesFromPty ?? 0) > 0, ended: this.ended.has(sessionId) }
+  }
+
   snapshot(): PtyIntegritySnapshot {
     const sessions: PtySessionIntegrity[] = [...this.sessions.values()].map((r) => ({
       sessionId: r.sessionId,

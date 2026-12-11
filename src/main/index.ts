@@ -1,10 +1,12 @@
+// 2.1.3-beta.34 (freeze tracking): first, so every module loaded after it has
+// its program starts, sync file calls and JSON work timed (main-thread-timing.ts).
+import './main-thread-timing-install'
 import { app, BrowserWindow, ipcMain, dialog, session, shell, powerMonitor } from 'electron'
 import { join } from 'path'
 import { homedir } from 'os'
 import { mkdirSync, readFileSync, realpathSync } from 'fs'
 import { registerPtyHandlers } from './ipc/pty-handlers'
 import { createSplashWindow, closeSplashWindow, SPLASH_MIN_MS, SPLASH_POST_READY_MS, splashShownAt } from './splash-window'
-import { registerUsageHandlers } from './ipc/usage-handlers'
 import { registerAccountWebHandlers } from './ipc/account-web-handlers'
 import { sweepAbandonedProfiles } from './account-web/sign-in'
 import { setSignInWindowsQuitting } from './account-web/in-app-sign-in'
@@ -77,7 +79,7 @@ import { registerVisionHandlers } from './ipc/vision-handlers'
 import { registerConfigHandlers } from './ipc/config-handlers'
 import { registerAccountProfilesHandlers } from './ipc/account-profiles-handlers'
 import { registerAccountsHandlers } from './ipc/accounts-handlers'
-import { migrateProfilesToHomeLayout, cleanupSessionHomes, syncPrimaryCredentialsWithGlobal, repairSharedProjectJunctions, startOwnerOnlyCredentialFolders, getPrimaryProfileId, getProfilesRoot, getProfileConfigDir, isValidProfileId } from './account-profiles'
+import { migrateProfilesToHomeLayout, cleanupSessionHomes, syncPrimaryCredentialsWithGlobal, repairSharedProjectJunctions, startOwnerOnlyCredentialFolders, hardenDirsAheadOfExit, getPrimaryProfileId, getProfilesRoot, getProfileConfigDir, isValidProfileId } from './account-profiles'
 import { initSessionAccounts, SESSION_ACCOUNTS_FILE } from './session-accounts'
 import { secureOwnerOnlyFolders, secureScriptFoldersRule } from './owner-only-folders'
 import { secureScriptFolders, scriptFoldersDeployed } from './script-folders'
@@ -102,6 +104,7 @@ import { endLeftoverConsoleHostsAtStart } from './console-host-leftovers'
 import { createServiceRegistry } from './services/service-registry'
 import { PtyIntegrityMonitor, setPtyIntegrityMonitor, getPtyIntegrityMonitor } from './services/pty-integrity-monitor'
 import { registerProviderAccountsHandlers } from './ipc/provider-accounts-handlers'
+import { registerProgramUpdateHandlers } from './ipc/program-update-handlers'
 import { registerCodexReviewHandlers } from './ipc/codex-review-handlers'
 import { registerExeHandlers, stopAllCapturedRuns } from './ipc/exe-handlers'
 import { registerRegistryHandlers } from './ipc/registry-handlers'
@@ -116,6 +119,10 @@ import { startEffortTracker } from './effort-tracker'
 import { startCanvasMarkerQueue } from './canvas/canvas-marker-delivery'
 import { startAttentionSource } from './attention-source'
 import { startJankDetector } from './jank-detector'
+import { startFreezeWatchdog, stopFreezeWatchdog, takeStackCapture, watchdogState, isPrereleaseVersion } from './freeze-watchdog'
+import { watchWindowResponsiveness, windowStateDuring, readRendererLongTasks } from './window-watch'
+import { startFreezeRecord, stopFreezeRecord, freezesToday, noteSystemSleep } from './freeze-record'
+import { readPoolWatch } from './poolwatch-read'
 import { HooksGateway } from './hooks/hooks-gateway'
 import { setGateway, getGateway, onGateway } from './hooks'
 import { startSessionSignals, onHookEvent, transcriptPath } from './session-signals'
@@ -133,13 +140,14 @@ import { killAllAgents, stopBackgroundAgentRuns, reloadCloudAgentsFromConfig } f
 import { startServiceStatusPoller, stopServiceStatusPoller, registerServiceStatusHandlers, refreshServiceStatus } from './service-status'
 import { initUpdateWatcher, stopUpdateWatcher, getProjectRootPath, isPackagedApp } from './update-watcher'
 import { startUpdateServer, stopUpdateServer } from './update-server'
-import { peekSessionState, hasSavedSessionState, SessionState } from './session-state'
+import { peekSessionState, hasSavedSessionState, durableSavesSettled, SessionState } from './session-state'
 import { createAppSessionDurability } from './app-session-durability'
 import { getConfigDir, snapshotConfig, readConfig, readConfigChecked } from './config-manager'
 import { followResourcesDirectoryChanges, recoverFirstRunConfig } from './config-dir-follow'
 import { stopGlobalVision, killSpawnedBrowser, cleanupLegacyVisionMarkers, endRecordedVisionBrowser } from './vision-manager'
 import { exitOnSigterm } from './hard-exit'
-import { startConductorMcpServer, stopConductorMcpServer, startBrowserAtBoot, isMcpServerRunning, getMcpPort } from './conductor-mcp-server'
+import { startConductorMcpServer, stopConductorMcpServer, startBrowserAtBoot, isMcpServerRunning, getMcpPort, resetConductorMcpPort } from './conductor-mcp-server'
+import { createMcpKeeper } from './services/mcp-relaunch'
 import { loadWindowState, clampToVisibleDisplay, saveWindowStateFor } from './window-state'
 import { registerCredentialHandlers } from './ipc/credentials-handlers'
 import { resolveConductorMcpPort } from '../shared/mcp-ports'
@@ -148,7 +156,7 @@ import { safeExternalHttpsHref } from '../shared/safe-url'
 import { CSP_POLICY } from '../shared/csp-policy'
 
 import { migrateRegistryKeys } from './registry'
-import { installGlobalErrorHandlers, logInfo, logWarn, logError, closeDebugLogger, setVerboseBaseline } from './debug-logger'
+import { installGlobalErrorHandlers, logInfo, logWarn, logError, closeDebugLogger, setVerboseBaseline, getLogDir } from './debug-logger'
 import { createCloseCoordinator, onAllWindowsClosed } from './window-close-coordinator'
 import { trackIpcCalls, watchIpcMessages } from './ipc-call-tracking'
 
@@ -236,7 +244,13 @@ let mainWindow: BrowserWindow | null = null
 let quitTeardown: () => void = () => {}
 const closeCoordinator = createCloseCoordinator({
   hasWindow: () => !!mainWindow && !mainWindow.isDestroyed(),
-  askRenderer: () => { mainWindow?.webContents.send('window:closeRequested') },
+  askRenderer: () => {
+    // 2.1.3-beta.34 (freeze tracking): while the window asks, CONFIG is
+    // hardened off the main thread, so the quit's last writes start no
+    // icacls on it (account-profiles hardenDirsAheadOfExit). Not waited for.
+    try { void hardenDirsAheadOfExit([getConfigDir()], 10_000) } catch { /* the writes harden it themselves */ }
+    mainWindow?.webContents.send('window:closeRequested')
+  },
   closeWindow: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close() },
   quit: () => { app.quit() },
   teardown: () => { quitTeardown() },
@@ -316,13 +330,24 @@ function registerMainWindowIpc(): void {
     // The session helper reads which tabs are open from the same set (the
     // renderer saves it at once after a restore, and on every change).
     try { noteSessionHelperTabs(state) } catch { /* the save goes on */ }
-    return sessionDurability.saveEnriched(state)
+    // 2.1.3-beta.34 (freeze tracking): the disk flush off the main thread;
+    // answered once the state is on the disk (session-state.ts).
+    return sessionDurability.saveEnrichedDurable(state)
   })
 
   // aicc_planning#466: before any restored tab spawns, a Claude tab whose
   // conversation record the saved file is behind resumes that record's
   // conversation (session-restore-newest.ts has the rules).
+  //
+  // 2.1.3-beta.34 (freeze tracking): session:save flushes off the main thread,
+  // so the load first waits (at most 5 s) for the saves asked for before it.
+  // It then never offers the set from before one. And its own writes (the
+  // recovery from .bak, the migration of a legacy-shaped file; each counts as
+  // a write that landed, session-state.ts fileChanged) never run while a save
+  // is in flight: that save would be answered 'superseded' while the older,
+  // loaded state is what the disk holds.
   ipcMain.handle('session:load', async () => {
+    await durableSavesSettled(5_000)
     return sessionDurability.loadNewest()
   })
 
@@ -377,6 +402,10 @@ function createWindow(): void {
   // rc.14 review F3: a (re)created window starts with a fresh close decision --
   // the previous window's Save left `allowClose` set in the shared coordinator.
   closeCoordinator.onWindowCreated()
+
+  // 2.1.3-beta.34 (freeze tracking): the window's own freezes (Electron's
+  // unresponsive / responsive), for the freeze record (window-watch.ts).
+  watchWindowResponsiveness(mainWindow)
 
   // Prevent navigation away from the app
   mainWindow.webContents.on('will-navigate', (event) => {
@@ -776,7 +805,6 @@ if (!gotTheLock) {
 
     const getWindow = () => mainWindow
     registerPtyHandlers(getWindow)
-    registerUsageHandlers()
     registerAccountWebHandlers(getWindow)
     // #439: when a partition is wiped (sign-out / delete / cancelled sign-in),
     // sign-in.ts emits a revocation through the decoupling seam; wire the owners
@@ -921,6 +949,8 @@ if (!gotTheLock) {
     registerNotesHandlers()
     registerVisionHandlers(getWindow)
     registerProviderAccountsHandlers(getWindow, getAccountsService)
+    // 2.1.3-beta.34 (Restart session v2): the harnesses' update readings and a restart's install step.
+    registerProgramUpdateHandlers(getWindow, getAccountsService)
     registerCodexReviewHandlers()
     registerExeHandlers()
     registerChannelHandlers()
@@ -942,7 +972,12 @@ if (!gotTheLock) {
       // set or reset the read-failure latch, so only session:load decides
       // whether saves and clears are allowed. A read that fails gives the
       // sidebar nothing, and a save whose read fails writes nothing.
+      // 2.1.3-beta.34 (freeze tracking): session:save flushes off the main
+      // thread, so a read first waits (at most 5 s) for the saves asked for
+      // before it; a patch is never made to a file one of them is still
+      // replacing.
       loadSessions: async () => {
+        await durableSavesSettled(5_000)
         try {
           return peekSessionState()?.sessions ?? []
         } catch {
@@ -989,18 +1024,34 @@ if (!gotTheLock) {
     // service created further down (or never, when it is off) is seen as it is.
     // Every push and the GET handler read the same registry, so each carries
     // every row (else one source would wipe the others in the UI).
-    let mcpStartError: { message: string; ts: number } | null = null
+    // The Conductor MCP server's start at launch (below) and its row's
+    // Relaunch while it is down (2.1.3-beta.34; services/mcp-relaunch.ts):
+    // that server only, on this build's port, in this process. Its row is
+    // read from the keeper, with the reason the last start failed.
+    const mcpKeeper = createMcpKeeper({
+      port: () => resolveConductorMcpPort(isPackagedApp()),
+      start: (port) => startConductorMcpServer(port, getWindow),
+      running: () => isMcpServerRunning(),
+      listeningPort: () => getMcpPort(),
+      resetPort: () => resetConductorMcpPort(),
+      changed: () => pushDiagnostics(),
+      logInfo: (line) => logInfo(line),
+      logError: (line, err) => (err === undefined ? logError(line) : logError(line, err)),
+    })
     const serviceRegistry = createServiceRegistry({
       hooks: () => getHooksSupervisor(),
       logging: () => getLogSupervisor(),
       tokenomics: () => getTokenomicsSupervisor(),
       watchdog: () => getWatchdogManager(),
-      mcp: () => ({ running: isMcpServerRunning(), port: getMcpPort(), startError: mcpStartError }),
+      mcp: () => mcpKeeper.state(),
+      mcpRelaunch: () => mcpKeeper.relaunch(),
       // PTY-integrity monitor (D1 diagnostics). Lives in main; not a service
       // row, a block of its own in the same snapshot.
       pty: () => getPtyIntegrityMonitor()?.diagnostics() ?? null,
       // The session helper (2.1.3-beta.6): its state and how many terminals it holds.
       helper: () => sessionHelperServiceState(),
+      // Today's freezes (2.1.3-beta.34): betas only (freeze-record.ts).
+      freezes: () => freezesToday(),
     })
     const pushDiagnostics = () => emitToWindow(IPC.SERVICE_HEALTH_UPDATE, serviceRegistry.snapshot())
     const ptyMonitor = new PtyIntegrityMonitor({ emit: pushDiagnostics })
@@ -1214,6 +1265,29 @@ if (!gotTheLock) {
     // conversation it carried takes no copy at a later id).
     startLocalJournalCarries()
     startJankDetector()
+    // 2.1.3-beta.34 (freeze tracking): betas only, never in a test: a worker
+    // captures the main thread's stack once the loop has been held 2 s.
+    try { startFreezeWatchdog({ version: app.getVersion() }) } catch (err) { logWarn('[freeze] the stack watchdog did not start:', err) }
+    // One JSON line per freeze in freezes.jsonl beside app.log; today's are
+    // listed in Services and toasted (5 s or more) on betas only.
+    try {
+      void startFreezeRecord({
+        version: app.getVersion(),
+        logDir: () => getLogDir(),
+        showFreezes: isPrereleaseVersion(app.getVersion()),
+        takeStack: takeStackCapture,
+        watchdogState,
+        windowState: windowStateDuring,
+        readLongTasks: (fromMs, toMs) => readRendererLongTasks(mainWindow?.webContents, fromMs, toMs),
+        readPoolWatch: (fromMs, toMs) => readPoolWatch(fromMs, toMs),
+        onRecord: () => { try { pushDiagnostics() } catch { /* the next push carries it */ } },
+        log: (m) => logInfo(m),
+      })
+      // A sleep of the PC is no freeze: on Windows the clocks run on through
+      // it, so a wake would look like one as long as the sleep.
+      powerMonitor.on('suspend', () => { try { noteSystemSleep() } catch { /* never stops the suspend */ } })
+      powerMonitor.on('resume', () => { try { noteSystemSleep() } catch { /* never stops the resume */ } })
+    } catch (err) { logWarn('[freeze] the freeze record did not start:', err) }
     // Main-process event-loop jank monitor: feeds the "Jank m/c" main half on the
     // Conductor services pill (the service registry stamps stallsLastMin() onto
     // every service). Stopped in before-quit.
@@ -1299,15 +1373,10 @@ if (!gotTheLock) {
     // GlobalVisionConfig.mcpPort field is now deprecated and ignored -- per-session
     // settings rewrite the mcpServers URL to this instance's actual port
     // (see per-session-settings.ts).
-    const mcpPort = resolveConductorMcpPort(isPackagedApp())
-    startConductorMcpServer(mcpPort, getWindow).catch(err => {
-      logError(`[main] Conductor MCP server startup failed: ${err?.message}`)
-      mcpStartError = { message: String(err?.message ?? err), ts: Date.now() }
-    }).finally(() => {
-      // The MCP server's Services row: listening now, or why it is not. A push
-      // that fails here has no caller to catch it, so it is caught and logged.
-      try { pushDiagnostics() } catch (err) { logError('[main] Services push after the MCP server start failed:', err) }
-    })
+    // Through its keeper (above): a failed start is kept for its Services
+    // row, with the reason, and the row is pushed once the start settles (a
+    // push that fails there is caught and logged).
+    void mcpKeeper.start()
 
     // P7.3: Browser-vision sub-tool auto-starts at boot (MCP server is always up).
     //
@@ -1426,6 +1495,8 @@ if (!gotTheLock) {
     // Tear down the tokenomics indexing worker. No-op when never init.
     try { shutdownTokenomics() } catch { /* never init */ }
 try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
+    try { stopFreezeWatchdog() } catch { /* never started */ }
+    try { stopFreezeRecord() } catch { /* never started */ }
     // Kill any GUI-subsystem tool still being captured (#379). Its stdio is
     // piped to us, so leaving it running orphans a process nobody can see.
     try { stopAllCapturedRuns() } catch { /* never started */ }

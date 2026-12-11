@@ -151,7 +151,7 @@ import { bundledConptyFailed } from '../bundled-conpty'
 import { spawnEndingConsoleHost } from '../console-host-end'
 import { processGone } from '../process-alive'
 import { HolderConnection, type ConnectionOptions } from './connection'
-import { HelperPty, NothingStartedError, type HelperPtyDriver, type RedrawWay } from './helper-pty'
+import { HelperPty, NothingStartedError, type HandReconnect, type HelperPtyDriver, type RedrawWay } from './helper-pty'
 import {
   APP_CAP,
   APP_PTY_ID_RE,
@@ -308,9 +308,12 @@ export interface HelperToolDeps {
   serving(): boolean
   /** Claude Code: point the tab's per-session MCP config at the helper's
    *  relay (per-session-settings.ts switchMcpConfigToHelper), once its holder
-   *  launched it and before its launch line is typed. A provider gives this or
-   *  relayLaunch; given both, only relayLaunch is used. */
-  useRelayConfig?(appPtyId: string, relay: HeldToolRelay): HelperMcpConfigResult
+   *  launches it (2.1.3-beta.34: helper-pty.ts beforeLaunch; before, once it
+   *  had launched it, which a direct start's CLI can outrun). A provider gives
+   *  this or relayLaunch; given both, only relayLaunch is used. `onSwitched`
+   *  is handed the way back of a switch made, for a launch the holder then
+   *  does not take. */
+  useRelayConfig?(appPtyId: string, relay: HeldToolRelay, onSwitched?: (back: () => boolean) => void): HelperMcpConfigResult
   /** Codex: the launch's arguments with its tool server started as the
    *  helper's relay (the Codex package's heldToolLaunch), asked for the launch
    *  a holder runs only: the usual start keeps the spawn's own arguments. */
@@ -326,8 +329,15 @@ interface ToolRoute {
   /** The CLI was pointed at its holder: its tool calls go through it. */
   isOn(): boolean
   connected(conn: HolderConnection): void
+  /** 2.1.3-beta.34, Claude Code: its config file is switched, just before
+   *  its holder's launch (helper-pty.ts beforeLaunch). */
+  beforeLaunch?(conn: HolderConnection): void
+  /** Claude Code: its holder did not take that launch; the switch is taken
+   *  back. */
+  launchRefused?(conn: HolderConnection): void
   /** Its holder took the launch; its launch line is not typed yet. Claude
-   *  Code: its config file is switched. Codex: a relay form sent counts. */
+   *  Code: the switch made before the launch counts. Codex: a relay form
+   *  sent counts. */
   launched?(conn: HolderConnection): void
   /** Codex: what its holder launches, the connection's hello read. */
   launchArgs?(conn: HolderConnection): Pick<LaunchSpec, 'argv' | 'line'> | undefined
@@ -358,8 +368,11 @@ export interface HelperHookDeps {
   /** Claude Code: point the tab's per-session settings file at the helper's
    *  hook mode, for every injected event (session-hooks-writer.ts
    *  switchHooksToHelper). Its holder takes the nine (HELPER_HOOK_KINDS),
-   *  with no `hookKinds` in its launch. Not used with byLaunch. */
-  useHelperHooks?(appPtyId: string, target: HelperHookTarget): HelperHooksResult
+   *  with no `hookKinds` in its launch. Not used with byLaunch.
+   *  2.1.3-beta.34: asked just before the holder's launch (helper-pty.ts
+   *  beforeLaunch); `onSwitched` is handed the way back of a switch made,
+   *  for a launch the holder then does not take. */
+  useHelperHooks?(appPtyId: string, target: HelperHookTarget, onSwitched?: (back: () => boolean) => void): HelperHooksResult
   /** 2.1.3-beta.18 (ADR-030 S12): the hook kinds the provider's package
    *  declares (SessionProvider.heldHookKinds), for every provider: the only
    *  kinds its sessions' connections report (ConnectionOptions.hookKinds),
@@ -467,6 +480,13 @@ interface HookRoute {
   isOn(): boolean
   /** The last `seq` it took (B1e: where a take-over after a keeper's goes on). */
   lastSeq(): number
+  /** 2.1.3-beta.34, Claude Code: its settings file is switched, just before
+   *  its holder's launch (helper-pty.ts beforeLaunch). */
+  beforeLaunch?(conn: HolderConnection): void
+  /** Claude Code: its holder did not take that launch; the switch is taken
+   *  back. */
+  launchRefused?(conn: HolderConnection): void
+  /** Its holder took the launch: what was switched for it counts. */
   launched(conn: HolderConnection): void
   /** A provider switched by its launch (byLaunch): what the launch on `conn`
    *  goes with (see HelperPtyDriver.launchHooks). */
@@ -682,6 +702,13 @@ const STORE_LOCK = '.lock'
  *  two its session is kept with no limit (restoredTabs, aicc_planning#423):
  *  until the tab is shown and takes it over, or is closed. */
 const KEPT_TAKE_OVER_WAIT_MS = 5 * 60_000
+/** Why a kept agent session's record is ended at a start when the store has
+ *  no record of its holder (keptAtStart): its holder ended while the app was
+ *  closed (2.1.3-beta.34, lane UH: the restore notice's stopped sessions). */
+const HOLDER_ENDED = 'its holder\'s record is not in the store (its holder ended)'
+/** 2.1.3-beta.34 (lane UH): the longest handoverOutcomes waits for this
+ *  start's listing and keepers to settle before it answers. */
+const HANDOVER_SETTLE_MS = 4_000
 /** aicc_planning#423 (B1d): how long after Resume restored its tab a session
  *  kept for a tab not shown yet waits before its Conductor tool calls are
  *  served (restoredTabs): a tab shown within it (the one on screen at Resume)
@@ -942,6 +969,15 @@ export class SessionHelperManager implements MachinesSource {
    *  id's own shape (a profile id, a registry account id) or not kept. */
   private readonly savedTabAccounts = new Map<string, { profileId?: string; providerAccountId?: string }>()
   private listing: HolderRecord[] = []
+  /** 2.1.3-beta.34 (lane UH; planning #532): this start follows an app update
+   *  (keptAtStart's `updated`). */
+  private afterUpdate = false
+  /** 2.1.3-beta.34 (lane UH): what this start made of each tab's session the
+   *  last run's update kept running, by tab id (handoverOutcomes). */
+  private readonly handover = new Map<string, 'kept' | 'stopped'>()
+  /** 2.1.3-beta.34 (lane UH): the bring-up this start began (the listing that
+   *  settles which held terminal each tab takes over). */
+  private up: Promise<void> | null = null
   private changeListener: (() => void) | null = null
 
   constructor(deps: SessionHelperDeps) {
@@ -987,6 +1023,40 @@ export class SessionHelperManager implements MachinesSource {
   /** True while a new agent session goes through the helper. */
   routesAgents(): boolean {
     return this.agentsOn && !this.quitting && !this.updating
+  }
+
+  /**
+   * 2.1.3-beta.34 (the approved "Restart session" mockup v2): the status
+   * line's Reconnect on the tab `appPtyId` on this computer
+   * (ipc/pty-handlers.ts). Its terminal, waiting with its link off, attaches
+   * again to the session its holder kept, from the last byte seen
+   * (HelperPty.reconnectByHand); nothing is ended and nothing starts. A tab
+   * started again while its earlier terminal still ends has both under the
+   * same id: the one that answers best is said.
+   */
+  reconnectTab(appPtyId: string): HandReconnect {
+    let answer: HandReconnect = 'gone'
+    for (const w of this.live.values()) {
+      if (w.label !== appPtyId) continue
+      const a = w.reconnectByHand()
+      if (a === 'started') return a
+      if (a === 'linked') answer = a
+    }
+    return answer
+  }
+
+  /** beta.34 S2.1.2 (planning #307 phase 3): whether each per-session store
+   *  holds the tab `appPtyId` (bindings, savedTabs, savedTabAccounts) or its
+   *  held session `sid` (the rest; agentRoutes by that session's terminal),
+   *  for the teardown ledger only. Reads; never writes. */
+  storesForTest(appPtyId: string, sid: string): Readonly<Record<string, boolean>> {
+    const pty = this.live.get(sid) ?? this.released.get(sid)?.pty
+    return {
+      released: this.released.has(sid), keptForTabs: this.keptForTabs.has(sid), agentRoutes: pty !== undefined && this.agentRoutes.has(pty),
+      reclaimed: this.reclaimed.has(sid), adoptable: this.adoptable.has(sid), keepers: this.keepers.has(sid), live: this.live.has(sid),
+      endings: this.endings.has(sid), agentClears: this.agentClears.has(sid), agentsNotCleared: this.agentsNotCleared.has(sid),
+      bindings: this.bindings.has(appPtyId), savedTabs: this.savedTabs.has(appPtyId), savedTabAccounts: this.savedTabAccounts.has(appPtyId),
+    }
   }
 
   /** True when a held terminal waits for the tab with this app id. */
@@ -1063,6 +1133,7 @@ export class SessionHelperManager implements MachinesSource {
       this.deps.log(`[session-helper] the helper folder could not be prepared: ${message(err)}`)
     }
     this.afterCrash = crashed
+    this.afterUpdate = crashed && updated
     // What the last run's update kept running (S16 steps 4 and 5): each one
     // its restored tab can take over is kept for it, now, before any tab
     // starts; any other is logged and what it left on disk goes now, and the
@@ -1099,7 +1170,9 @@ export class SessionHelperManager implements MachinesSource {
       if (agents.length > 0) this.deps.log(`[session-helper] ${agents.length} agent session(s) the last quit left held are ended`)
     }
     this.changed()
-    return this.bringUp(crashed)
+    const up = this.bringUp(crashed)
+    this.up = up
+    return up
   }
 
   /** A setting changed while the helper is on: which terminals it carries from now on. */
@@ -1326,6 +1399,8 @@ export class SessionHelperManager implements MachinesSource {
     if (adopt) {
       this.adoptable.delete(sid)
       this.reclaimed.delete(sid)
+      // 2.1.3-beta.34 (lane UH): taken over after the update kept it running.
+      if (this.afterUpdate) this.handover.set(ctx.sessionId, 'kept')
       this.pinOwnId(ctx.sessionId, sid)
       const held = this.launchSpec(file, args, opts)
       return this.track(new HelperPty({ sid, label: ctx.sessionId, spec: held, adopt, driver: { ...this.plainDriver(direct, false), restartsWhenLost: true }, redraw: this.redrawFor(held) }), ctx.sessionId)
@@ -1542,13 +1617,18 @@ export class SessionHelperManager implements MachinesSource {
    * ack `hooks` when the holder offers it. Its per-session settings file is
    * written for the hooks gateway by the PTY manager in the same synchronous
    * run as the spawn call (pty-manager.ts: spawnAgentPty, then
-   * writeLocalSessionSettings and injectHooks), so always before the holder
-   * answers term.launched. Once the holder launched it, and before the
-   * attach sends its launch line, that file is switched to the helper's hook
-   * mode for every injected event, PreToolUse included (2.1.3-beta.14, S16
-   * step 2), if the gateway is taking hook events then; a holder without
-   * `hooks`, a gateway that is off or not listening, or a file that cannot be
-   * switched, leaves the session on the gateway, with one log line. Then each
+   * writeLocalSessionSettings and injectHooks), so always before its holder
+   * is reached. Just before the holder's launch (2.1.3-beta.34: helper-pty.ts
+   * beforeLaunch; before, once the holder had launched it, which a direct
+   * start's CLI, planning #556, can outrun: it reads the file as the holder
+   * starts it, with no launch line typed), that file is switched to the
+   * helper's hook mode for every injected event, PreToolUse included
+   * (2.1.3-beta.14, S16 step 2), if the gateway is taking hook events then;
+   * a holder without `hooks`, a gateway that is off or not listening, or a
+   * file that cannot be switched, leaves the session on the gateway, with one
+   * log line. The switch counts once the holder took the launch
+   * (`launched`); a launch it did not take has the switch taken back
+   * (`launchRefused`), so the usual start reads the gateway's hooks. Then each
    * event the holder passes on reaches the signals module under the tab's
    * id, once (a `seq` seen already is dropped, section 15, on this connection
    * or an earlier one). Nothing a holder sends is taken before the switch.
@@ -1656,11 +1736,15 @@ export class SessionHelperManager implements MachinesSource {
     const declared = deps.kinds?.()
     const kinds = validHookKinds(declared) && declared.length > 0 ? [...declared] : undefined
     if (takenOver) this.deps.log(`[session-helper] ${appId}: its hook events go through its holder ${unseen ? 'while its tab is not shown' : 'from the take-over, PreToolUse included'}`)
+    /** 2.1.3-beta.34: the file was switched for the launch on its way; the
+     *  way back, when the writer gave one. */
+    let switched: { back: (() => boolean) | null } | null = null
     const route: HookRoute = {
       ...(kinds ? { kinds } : {}),
       isOn: () => on,
       lastSeq: () => lastSeq,
-      launched: (conn) => {
+      beforeLaunch: (conn) => {
+        switched = null
         // Relies on the PTY manager having written the file already: it does,
         // with no await between the spawn call and the write (see above).
         const exe = this.info?.exe
@@ -1673,7 +1757,8 @@ export class SessionHelperManager implements MachinesSource {
           return
         }
         if (!deps.useHelperHooks) return
-        const r = deps.useHelperHooks(appId, { helperPath: exe, store: this.store, sid, launcher: this.os === 'windows' ? 'git-bash' : 'sh' })
+        let back: (() => boolean) | null = null
+        const r = deps.useHelperHooks(appId, { helperPath: exe, store: this.store, sid, launcher: this.os === 'windows' ? 'git-bash' : 'sh' }, (b) => { back = b })
         if (r !== 'switched') {
           stays(HOOKS_STAY_BECAUSE[r])
           // 2.1.3-beta.31: `unsafe-path` and `not-written` leave the file's
@@ -1682,6 +1767,21 @@ export class SessionHelperManager implements MachinesSource {
           noReply(r === 'no-gateway-hooks' ? 'no-gateway-hooks' : null)
           return
         }
+        switched = { back }
+      },
+      launchRefused: () => {
+        const was = switched
+        switched = null
+        if (!was) return
+        let back = false
+        try { back = was.back?.() === true } catch { back = false }
+        this.deps.log(back
+          ? `[session-helper] ${appId}: its hooks are back on the hooks gateway, because its holder did not take its launch`
+          : `[session-helper] ${appId}: its hooks could not be put back on the hooks gateway after its holder did not take its launch, so the usual start sends them to the helper, which takes none for it`)
+      },
+      launched: () => {
+        if (!switched) return
+        switched = null
         on = true
         this.deps.log(`[session-helper] ${appId}: its hook events go through its holder, PreToolUse included`)
         // Its canvas decisions are attached once the attach that follows is
@@ -1719,6 +1819,9 @@ export class SessionHelperManager implements MachinesSource {
     if (!deps.byLaunch || takenOver || !spec) return route
     /** The launch last asked for went with the hook mode's variables. */
     let given = false
+    // Switched by its launch, never by a file.
+    delete route.beforeLaunch
+    delete route.launchRefused
     route.launched = () => {
       if (!given) return
       on = true
@@ -1761,10 +1864,12 @@ export class SessionHelperManager implements MachinesSource {
    * helper's relay (`<helper copy> mcp --store <store> --session <sid>`) in
    * place of the loopback server, only when its holder offers `mcp` (the
    * app's own copy has the relay mode), the helper copy is known, and the
-   * tool host is serving. Claude Code reads its MCP config file when its
-   * launch line starts it, so the file is switched once the holder launched
-   * the session and before that line is typed (`launched`), as its hooks are.
-   * Codex names its tool server in the launch itself, built before the holder
+   * tool host is serving. Claude Code reads its MCP config file when it
+   * starts, so the file is switched just before the holder's launch
+   * (2.1.3-beta.34, `beforeLaunch`: a direct start's CLI reads it as the
+   * holder starts it), as its hooks are; the switch counts once the holder
+   * took the launch (`launched`), and a launch it did not take has it taken
+   * back (`launchRefused`). Codex names its tool server in the launch itself, built before the holder
    * existed, so the launch the holder runs gets the relay form, its hello
    * read (`launchArgs`), and counts as switched once the holder took it
    * (`launched`); the usual start it falls back to keeps the spawn's own
@@ -1849,20 +1954,40 @@ export class SessionHelperManager implements MachinesSource {
     // server there, else by its config file.
     const useRelayConfig = deps.relayLaunch ? undefined : deps.useRelayConfig
     if (useRelayConfig) {
-      route.launched = (conn) => {
+      /** 2.1.3-beta.34: the file was switched for the launch on its way; the
+       *  way back, when the writer gave one. */
+      let pending: { back: (() => boolean) | null } | null = null
+      route.beforeLaunch = (conn) => {
+        pending = null
         // Relies on the PTY manager having written the file already: it does,
         // with no await between the spawn call and the write (hookRoute).
         const relay = relayFor(conn)
         if (!relay) return
         let r: HelperMcpConfigResult
+        let back: (() => boolean) | null = null
         try {
-          r = useRelayConfig(appId, relay)
+          r = useRelayConfig(appId, relay, (b) => { back = b })
         } catch {
           // What it threw can name a path: the line says only what failed.
           stays('its MCP config file could not be switched')
           return
         }
         if (r !== 'switched') { stays(MCP_CONFIG_STAYS_BECAUSE[r]); return }
+        pending = { back }
+      }
+      route.launchRefused = () => {
+        const was = pending
+        pending = null
+        if (!was) return
+        let back = false
+        try { back = was.back?.() === true } catch { back = false }
+        this.deps.log(back
+          ? `[session-helper] ${appId}: its Conductor tools are back on the loopback route, because its holder did not take its launch`
+          : `[session-helper] ${appId}: its Conductor tools could not be put back on the loopback route after its holder did not take its launch`)
+      }
+      route.launched = () => {
+        if (!pending) return
+        pending = null
         switched()
       }
     }
@@ -1979,22 +2104,32 @@ export class SessionHelperManager implements MachinesSource {
   private driver(direct: () => IPty, checkHash: boolean, bundled = false, cleared?: () => Promise<void>, hooks?: HookRoute, tools?: ToolRoute, screen = false, title = false): HelperPtyDriver {
     // The hooks' switch and the tools' switch are each their own: one that
     // fails or throws leaves the other as it would be alone.
-    const atLaunch = [hooks ? (conn: HolderConnection) => hooks.launched(conn) : null, tools?.launched ?? null].filter((f): f is (conn: HolderConnection) => void => f !== null)
+    type AtLaunch = (conn: HolderConnection) => void
+    const each = (fns: Array<AtLaunch | null | undefined>): AtLaunch | undefined => {
+      const all = fns.filter((f): f is AtLaunch => typeof f === 'function')
+      if (all.length === 0) return undefined
+      return (conn) => {
+        const errors: unknown[] = []
+        for (const f of all) {
+          try { f(conn) } catch (err) { errors.push(err) }
+        }
+        // Thrown once every switch has run: helper-pty logs it with the
+        // holder's id, as it did when the hooks' switch was the only one.
+        if (errors.length === 1 && errors[0] instanceof Error) throw errors[0]
+        if (errors.length > 0) throw new Error(errors.map(message).join('; '))
+      }
+    }
+    const atLaunch = each([hooks ? (conn: HolderConnection) => hooks.launched(conn) : null, tools?.launched])
+    // 2.1.3-beta.34: the file switches go just before the launch, and come
+    // back when the holder does not take it.
+    const beforeLaunch = each([hooks?.beforeLaunch, tools?.beforeLaunch])
+    const launchRefused = each([hooks?.launchRefused, tools?.launchRefused])
     return {
       hold: (sid, label, abandoned) => this.hold(sid, label, abandoned, bundled, cleared),
       connect: (record) => this.connectFor(record, checkHash, hooks, tools, screen, title),
-      ...(atLaunch.length > 0 ? {
-        launched: (conn: HolderConnection) => {
-          const errors: unknown[] = []
-          for (const f of atLaunch) {
-            try { f(conn) } catch (err) { errors.push(err) }
-          }
-          // Thrown once every switch has run: helper-pty logs it with the
-          // holder's id, as it did when the hooks' switch was the only one.
-          if (errors.length === 1 && errors[0] instanceof Error) throw errors[0]
-          if (errors.length > 0) throw new Error(errors.map(message).join('; '))
-        },
-      } : {}),
+      ...(beforeLaunch ? { beforeLaunch } : {}),
+      ...(launchRefused ? { launchRefused } : {}),
+      ...(atLaunch ? { launched: atLaunch } : {}),
       ...(tools?.launchArgs ? { launchArgs: tools.launchArgs } : {}),
       ...(hooks?.launchHooks ? { launchHooks: hooks.launchHooks } : {}),
       // 2.1.3-beta.31 (planning #536): a launch that asks its holder to keep
@@ -2156,8 +2291,14 @@ export class SessionHelperManager implements MachinesSource {
           // Not reachable now, so not taken over: its tab starts a new terminal.
           if (this.adoptable.get(sid) === record) this.adoptable.delete(sid)
           // An agent session kept for its tab (S16 step 5): ended, and its tab
-          // starts a new CLI once that end is confirmed.
-          if (this.keptForTabs.get(sid)?.record === record) this.endKeptForTab(sid, 'its holder could not be reached')
+          // starts a new CLI once that end is confirmed. 2.1.3-beta.34 (lane
+          // UH): its holder went while the app was closed, so the restore
+          // notice reads it as stopped during the update.
+          const forTab = this.keptForTabs.get(sid)
+          if (forTab?.record === record) {
+            this.endKeptForTab(sid, 'its holder could not be reached')
+            if (this.afterUpdate) this.handover.set(forTab.kept.label, 'stopped')
+          }
         }
         entry.conn?.close()
         this.changed()
@@ -2611,15 +2752,20 @@ export class SessionHelperManager implements MachinesSource {
         : this.os !== 'windows' ? 'it is not on Windows'
           : !this.agentsOn ? 'agent sessions do not go through the session helper now'
             : this.deps.takeOver?.[kept.provider] !== true ? 'a take-over of this provider\'s sessions is not built'
-              : !record ? 'its holder\'s record is not in the store (its holder ended)'
+              : !record ? HOLDER_ENDED
                 : savedTabs()?.has(kept.label) === false ? 'its tab is not among the saved sessions'
                   : null
       const what = `the last run's update kept this ${kept.provider} session of tab ${kept.label} running (${keptBindsText(kept)})`
       if (why !== null || !record) {
         this.deps.log(`[session-helper] ${sid}: ${what}; it is ended, and its tab resumes the conversation as before, because ${why ?? 'its holder is not known'}`)
+        // 2.1.3-beta.34 (lane UH; planning #532 frame c): its holder ended
+        // while the app was closed, so the restore notice reads it as stopped
+        // during the update. Any other reason was this start's own rule.
+        if (why === HOLDER_ENDED) this.handover.set(kept.label, 'stopped')
         this.forgetKept(kept)
         continue
       }
+      this.handover.set(kept.label, 'kept')
       this.keptForTabs.set(sid, { kept, record, timer: this.keptWait(sid, record, '') })
       this.keep(record)
       // aicc_planning#423: its status line's address file names the last
@@ -2777,6 +2923,40 @@ export class SessionHelperManager implements MachinesSource {
     this.forgetKept(entry.kept)
   }
 
+  /**
+   * 2.1.3-beta.34 (lane UH; planning #532 frames b and c): what came of these
+   * restored tabs' sessions through the app update this start follows, for
+   * the restore notice, by tab id. `kept`: it ran on in its holder through
+   * the update, and its tab takes it over when shown, or took it over
+   * already (an agent session kept for its tab; a Terminal only tab's held
+   * terminal, `terminal`). `stopped`: an agent session the update kept
+   * running whose holder ended while the app was closed (the store had no
+   * record of it, or it could not be reached); its tab resumes the
+   * conversation. A tab with neither is left out: nothing here kept its
+   * session. It waits first, at most `waitMs`, for this start's bring-up
+   * (the listing) and each keeper to attach or fail, so the answer is what
+   * holds by then. None on a start that does not follow an update. Reads
+   * only.
+   */
+  async handoverOutcomes(tabs: ReadonlyArray<{ id: string; terminal: boolean }>, waitMs: number = HANDOVER_SETTLE_MS): Promise<Map<string, 'kept' | 'stopped'>> {
+    const out = new Map<string, 'kept' | 'stopped'>()
+    if (!this.afterUpdate) return out
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const settled = Promise.allSettled([this.up ?? Promise.resolve(), ...[...this.keepers.values()].map((k) => k.ready)])
+    await Promise.race([settled, new Promise<void>((r) => { timer = setTimeout(r, waitMs) })])
+    if (timer) clearTimeout(timer)
+    for (const t of tabs) {
+      if (!APP_PTY_ID_RE.test(t.id)) continue
+      const said = this.handover.get(t.id)
+      if (t.terminal) {
+        if (said === 'kept' || this.adoptable.has(this.sidFor(t.id))) out.set(t.id, 'kept')
+      } else if (said) {
+        out.set(t.id, said)
+      }
+    }
+    return out
+  }
+
   /** aicc_planning#423 (B1e): whether a session is kept for this tab now, not
    *  yet taken over (kept-launches.ts keptForItsTab). */
   waitsForTakeOver(appPtyId: string): boolean {
@@ -2791,6 +2971,8 @@ export class SessionHelperManager implements MachinesSource {
     const entry = this.keptForTabs.get(sid)
     if (!entry) return
     this.forgetKeptForTab(sid)
+    // 2.1.3-beta.34 (lane UH): no longer kept; its tab resumes the conversation.
+    if (this.handover.get(entry.kept.label) === 'kept') this.handover.delete(entry.kept.label)
     this.deps.log(`[session-helper] ${sid}: the session kept for tab ${entry.kept.label} to take over is ended, because ${why}`)
     void this.clearAgent(sid, entry.record)
   }

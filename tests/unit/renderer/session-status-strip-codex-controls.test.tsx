@@ -38,7 +38,7 @@ vi.mock('../../../src/renderer/stores/accountProfilesStore', () => ({
   useAccountProfilesStore: (sel: any) => sel({ profiles: [] }),
 }))
 vi.mock('../../../src/renderer/hooks/useCodexReviewUsage', () => ({ useCodexReviewUsage: () => null }))
-vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({ useRestartSession: () => ({ restart: restartState.restart }) }))
+vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({ useRestartSession: () => ({ restart: restartState.restart }), restartSessionNow: (...a: unknown[]) => restartState.restart(...a) }))
 vi.mock('../../../src/renderer/hooks/useSwitchAccount', () => ({ useSwitchAccount: () => () => {} }))
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
 
@@ -106,9 +106,13 @@ describe('a Codex tab has the strip controls (row 61)', () => {
     expect(button('Restart session')).not.toBeNull()
   })
 
-  it('Restart restarts the session', () => {
+  // 2.1.3-beta.34 (Restart session v2): the one Restart, its warning first.
+  it('Restart opens the warning, and its Restart restarts the session', async () => {
     render()
     act(() => { button('Restart session')!.click() })
+    expect(restartState.restart).not.toHaveBeenCalled()
+    const go = document.body.querySelector('[data-testid="restart-warning-restart"]') as HTMLButtonElement
+    await act(async () => { go.click(); await Promise.resolve() })
     expect(restartState.restart).toHaveBeenCalledTimes(1)
   })
 })

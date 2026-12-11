@@ -2,7 +2,7 @@
 // Descriptor and copy only; every action is a provider-neutral request.
 import type { RendererProviderDescriptor } from '../core'
 import { defaultProviderActions } from '../core'
-import { claudeUpdateInstalled } from '../../../shared/claude-screen'
+import { claudeBackgroundTasks, claudeUpdateInstalled } from '../../../shared/claude-screen'
 
 export const claudeDescriptor: RendererProviderDescriptor = {
   id: 'claude',
@@ -31,8 +31,10 @@ export const claudeDescriptor: RendererProviderDescriptor = {
   // the user only signs in, when it asks or with /login.
   localSignInTab: true,
   // planning #498: Claude Code's footer says "Update installed ... restart to
-  // apply" once it has updated itself; a tab through the session helper then
-  // offers Restart Claude Code on its machine in one click.
+  // apply" once it has updated itself; 2.1.3-beta.34 (Restart session v2):
+  // the status line's one Restart then says the update is waiting, on every
+  // kind of tab, and its warning counts the background tasks a restart ends.
   updateInstalledOnScreen: claudeUpdateInstalled,
+  backgroundTasksOnScreen: claudeBackgroundTasks,
   actions: (ctx) => defaultProviderActions(claudeDescriptor, ctx),
 }

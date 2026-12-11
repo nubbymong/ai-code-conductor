@@ -448,7 +448,7 @@ describe('the End notice is above every other dialog', () => {
   it('over an open SSH close dialog: it takes the focus and the keys, Escape closes only the notice, and focus goes back', async () => {
     useSshCloseStore.setState({ pending: { sessionId: 'p1', label: 'prod box', host: 'u@prod' } } as never)
     await act(async () => { root.render(<><SshCloseDialog /><SshEndNoticeDialog /></>) })
-    expect(document.activeElement).toBe(byTest('ssh-close-leave'))
+    expect(document.activeElement).toBe(byTest('ssh-close-action'))
     // The End result arrives while the close dialog is open.
     await act(async () => { reportSshEndResult(ODD_SID, NEEDS) })
     expect(document.activeElement).toBe(byTest('ssh-end-notice-panel'))
@@ -463,7 +463,7 @@ describe('the End notice is above every other dialog', () => {
     await key('Escape', byTest('ssh-end-notice-panel'))
     expect(byTest('ssh-end-notice')).toBeNull()
     expect(useSshCloseStore.getState().pending).not.toBeNull()
-    expect(document.activeElement).toBe(byTest('ssh-close-leave'))
+    expect(document.activeElement).toBe(byTest('ssh-close-action'))
   })
 
   // A dialog opened AFTER the notice (Ctrl+W on a persistent SSH tab opens
@@ -492,7 +492,7 @@ describe('the End notice is above every other dialog', () => {
     await key('Escape')
     expect(byTest('ssh-end-notice')).toBeNull()
     expect(useSshCloseStore.getState().pending).not.toBeNull()
-    expect(document.activeElement).toBe(byTest('ssh-close-leave'))
+    expect(document.activeElement).toBe(byTest('ssh-close-action'))
   })
 })
 

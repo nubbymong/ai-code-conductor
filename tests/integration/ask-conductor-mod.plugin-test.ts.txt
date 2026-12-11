@@ -1,0 +1,101 @@
+// The Ask Conductor mod under Claude Code's own test kit (2.1.3-beta.34, the
+// approved "Ask Conductor with mods" v2). CI's real-CLI conformance job copies
+// this file into the mod's folder as tests/ask-conductor.test.ts and runs
+// `claude plugin test <folder>` (tests/integration/claude-cli-conformance
+// .test.ts): the engine of the Claude Code installed there loads the mod from
+// its folder, raises each place it hooks on the terminal surface, and checks
+// every tree the mod returns against that surface's element table, on
+// Windows, macOS and Linux. It exercises the mod's hooks and the trees they
+// return, not the terminal's paint. Kept as text so no tool of the app's
+// reads it as one of its own tests: it imports the kit of the Claude Code
+// that runs it, which the app does not install.
+import { test, expect, mock } from 'claude-code/testing'
+
+const PLUGIN = 'ask-conductor'
+const TOOL = 'mcp__conductor__app_state'
+const ANSWER = {
+  ok: true,
+  live: true,
+  app: '2.1.3-beta.34',
+  machines: [
+    { name: 'This computer', here: true, state: 'ready', helper: 'healthy', helperVersion: '0.3.0', claudeCode: '2.1.341', sessions: [{ name: 'App Dev', state: 'working' }] },
+    { name: 'build-box', here: false, state: 'reachable', helper: 'healthy', helperVersion: '0.3.0', claudeCode: '2.1.338', sessions: [] },
+    { name: 'mac-studio', here: false, state: 'reachable', helper: 'needs-check', helperVersion: '0.2.9', claudeCode: null, sessions: [{ name: 'qa', state: 'needs-you' }] },
+  ],
+  accounts: [
+    { name: 'work', weekly: 20, band: 'green', resetsInHours: 80, inUse: true, session: 'App Dev' },
+    { name: 'spare', weekly: 95, band: 'red', resetsInHours: 4, inUse: false, session: null },
+  ],
+}
+const RESULT = { content: [{ type: 'text', text: JSON.stringify(ANSWER) }], isError: false }
+const SCROLL = { offset: 0, bodyRows: 20 }
+
+/** The engine beneath the mod: the session's start, its commands taken, the
+ *  conductor server answering app_state, and a clock that moves only here. */
+function beneath(on: any): void {
+  mock.clock(on, { now: 1000 })
+  on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
+  on('command.register', (_: unknown, e: any) => ({ value: { command: e.name } }))
+  on('mcp.call', () => ({ value: RESULT }))
+}
+
+/** Whether the drawing shows `text` anywhere: a Text of the mod's, or one
+ *  of the engine's own elements with it as a prop. */
+async function shows(ui: any, text: string): Promise<boolean> {
+  if (await ui.find({ type: 'Text', text: new RegExp(text) })) return true
+  return JSON.stringify(await ui.drawn()).includes(text)
+}
+
+test('the welcome: the AICC mark as a 13 by 6 Raster beside Ask Conductor', async ($: any, on: any) => {
+  beneath(on)
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'Welcome', props: { version: '2.1.341', model: 'Opus 5.5', plan: 'Claude Max', cwd: '/', agent: null, isLive: true } })
+  const mark = await ui.find({ key: 'aicc-mark' })
+  expect(mark?.type).toBe('Raster')
+  expect(mark?.props.columns).toBe(13)
+  expect(mark?.props.rows).toBe(6)
+  expect(await shows(ui, 'Ask Conductor')).toBe(true)
+  // The app's version the mod was written with (hooks/app.mjs), before any read.
+  expect(await shows(ui, 'v2.1.3-beta.34')).toBe(true)
+  await ui.unmount()
+})
+
+test('the placeholder says Ask Conductor and the spinner Conducting', async ($: any, on: any) => {
+  beneath(on)
+  // Both stay the engine's own drawing (a tree of the mod's own is refused
+  // there): the mod rewrites the words in what next(e) gets. Beneath it, the
+  // words it handed on are read (the mod drew no tree of its own, or this
+  // hook would not run) and the engine's node answered.
+  const handed: { text?: string | null; word?: string } = {}
+  on('ui.render', { component: 'Placeholder' }, (_: unknown, e: any, next: any) => { handed.text = e.props.text; return next(e) })
+  on('ui.render', { component: 'Spinner' }, (_: unknown, e: any, next: any) => { handed.word = e.props.word; return next(e) })
+  const placeholder = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'Placeholder', props: { text: 'Try "fix lint"', sessionId: 's1', file: null } })
+  expect(handed.text).toBe('Ask Conductor')
+  await placeholder.unmount()
+  const spinner = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'Spinner', props: { word: 'Thinking', message: null, suffix: '…', mode: 'thinking' } })
+  expect(handed.word).toBe('Conducting')
+  await spinner.unmount()
+})
+
+test('the band above the prompt and the two panes, from the app_state answer', async ($: any, on: any) => {
+  beneath(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const band = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'AbovePrompt', props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 20, bodyColumns: 115, scroll: SCROLL, view: {} } })
+  // The first read lands after the start: the band draws once it has.
+  for (let i = 0; i < 20 && !(await band.find({ type: 'Text', text: /Machines/ })); i++) await band.redraw()
+  expect(await shows(band, 'Machines')).toBe(true)
+  expect(await shows(band, 'Helpers')).toBe(true)
+  expect(await shows(band, 'Accounts')).toBe(true)
+  await band.unmount()
+  for (const [id, words] of [['machines', ['This computer', 'build-box', 'needs check']], ['accounts', ['Not in use', 'In use', 'spare', 'work']]] as const) {
+    const pane = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'Pane', requestId: id, props: { title: id, isFocused: false, bodyColumns: 102, placement: 'inline', scroll: SCROLL, view: {} } })
+    for (const w of words) expect(await shows(pane, w)).toBe(true)
+    await pane.unmount()
+  }
+})
+
+test('the transcript row of the model\'s app_state call: one row of figures', async ($: any, on: any) => {
+  beneath(on)
+  const row = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'ToolResult', requestId: 't1', props: { tool_use_id: 't1', tool: TOOL, output: RESULT.content, isErrored: false } })
+  expect(await shows(row, '3 machines · 3 helpers · 2 accounts')).toBe(true)
+  await row.unmount()
+})

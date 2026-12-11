@@ -34,9 +34,16 @@ export interface TabNotice {
    *  handed over as `raw` has its own (lib/tab-toast-words.ts wordsOfNote). */
   title?: string
   tone: ToastTone
-  /** The mark in place of the tone's: Disconnected's. */
-  icon?: 'off'
+  /** The mark in place of the tone's: Disconnected's; 2.1.3-beta.34
+   *  (Restart session v2): an update's. */
+  icon?: 'off' | 'up'
+  /** 2.1.3-beta.34 (Restart session v2): the machine it happens on, drawn as
+   *  a chip after its words (a tab on another machine). */
+  where?: string
   action?: ToastAction
+  /** 2.1.3-beta.34 (Restart session v2): the More menu's own items, above
+   *  Copy line ("Restart without update"). */
+  menu?: readonly ToastAction[]
   /** The line the More menu copies; a notice with none has no More menu. */
   copy?: string
   /** Dismiss is offered only once the line is copied (nothing else keeps it). */

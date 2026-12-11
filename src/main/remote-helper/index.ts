@@ -72,7 +72,7 @@ import { tryGetProvider } from '../providers'
 import { colorFgBgValue, resolveHostColorScheme } from '../providers/host-color-scheme'
 import type { HeldScreenRows, PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteLaunchOptions, SessionProvider } from '../providers/types'
 import type { SSHOptions } from '../ssh-options'
-import { HELPER_ONLY_STEP, MARKED_STEP, ROUTE_WHY, helperPostConnect, routeSshTab, type PersistentStanding, type Route } from './route'
+import { HELPER_ONLY_STEP, MARKED_STEP, ROUTE_WHY, helperPostConnect, routeReasonOf, routeSshTab, type PersistentStanding, type Route, type RouteReason } from './route'
 import { persistentTab } from '../../shared/ssh-persistent'
 import { NoticePty, RemoteDriver, RemoteHelperPty, WindowsStartRefused, newSudoToken, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, type PlainTerminal, type RemoteLaunchPlan, type RemoteTabAccount, type SudoLaunch } from './session'
 import { sudoSecretFits, type LaunchSpec } from '../session-helper/protocol'
@@ -88,12 +88,15 @@ import type { HolderKind } from './scripts'
 import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-files'
 import type { RemoteSignalDeps } from './signals'
 import { logoutCleanUp, machineName, type RemoteMachineRecord, type RemoteMachines } from './machines'
+import { updateOnMachine } from './program-update'
+import { UPDATE_FAILURE_WORDS, type ProgramUpdateResult } from '../../shared/program-update'
 import { sshUserProblem, type SshRunner, type SshTarget } from './ssh-exec'
 import type { HostPair } from './manifest'
 import { registerRemoteReviewSession } from './review-sessions'
 import { remoteFolderProblem } from '../../shared/remote-names'
 import { sshTargetText, type MachineSystem } from '../../shared/remote-os'
 import { onFreshStart, resumeUnlessFresh, startsFresh } from '../fresh-conversation'
+import { launchSessionName } from '../session-name-launch'
 import { RemoteJournalCarries, carryOnMachine } from './journals'
 import { emitSessionOutput, type SessionOutputRoute } from '../session-output'
 
@@ -426,6 +429,42 @@ export function restartRemoteProgram(sessionId: string): RemoteActionResult {
   return { ok: true, message: `Restarting ${name} on its machine.` }
 }
 
+/** 2.1.3-beta.34 (Restart session v2): whether the tab is open through the
+ *  session helper on its machine now. */
+export function runsThroughRemoteHelper(sessionId: string): boolean {
+  return openTabs.has(sessionId)
+}
+
+/**
+ * 2.1.3-beta.34 (the approved "Restart session" mockup v2, D4): the install
+ * step of a restart with an update waiting, on the machine the tab runs on,
+ * through its session helper (program-update.ts updateOnMachine). The
+ * machine and the CLI are the open tab's own when it runs through the
+ * helper now; else (an SSH tab on the usual path) the machine named by
+ * `did`, which must be one added here, and the CLI `providerId`. Its
+ * version, its folder and its path come from main's own records, never
+ * from the renderer. Nothing is ended here: the restart follows an ok. Once
+ * the step passed, the machine is checked again, so its record (the CLI's
+ * path and version, which the next launch uses) is the new one.
+ */
+export async function updateRemoteProgram(sessionId: string, providerId: string, did: string | undefined, version: string | null): Promise<ProgramUpdateResult> {
+  const d = deps
+  if (!d) return { ok: false, reason: UPDATE_FAILURE_WORDS.noHelper, line: UPDATE_FAILURE_WORDS.noHelper }
+  const open = openTabs.get(sessionId)
+  const machineDid = open ? open.machineDid : did
+  const provider = (open ? open.programProvider : null) ?? providerId
+  let m: RemoteMachineRecord | undefined
+  try { m = machineDid ? d.machines.get(machineDid) : undefined } catch { m = undefined }
+  if (!m) return { ok: false, reason: UPDATE_FAILURE_WORDS.noHelper, line: UPDATE_FAILURE_WORDS.noHelper }
+  const result = await updateOnMachine({ runner: d.runner, installId: d.machines.installId(), log: d.log }, m, provider, version)
+  if (!result.ok) {
+    d.log(`[remote-helper] ${sessionId}: the install step on ${result.machine ?? 'its machine'} failed (${result.reason}): ${result.line}`)
+    return result
+  }
+  try { await d.machines.check(m.did) } catch (err) { d.log(`[remote-helper] ${sessionId}: the Check after the install step did not run (${(err as Error).message})`) }
+  return result
+}
+
 /** The tabs a restore brought back (pty:tabsRestored, 2.1.3-beta.19): an SSH
  *  Persistent one that starts with no mark takes the usual path. One the
  *  renderer names with `tmuxConfigId` (a restored SSH Persistent tab with no
@@ -438,6 +477,77 @@ export function noteRestoredRemoteTabs(tabs: ReadonlyArray<{ id: string; tmuxCon
     restoredTabs.add(t.id)
     if (t.tmuxConfigId !== undefined) todayTabs.set(t.id, t.tmuxConfigId)
   }
+}
+
+/** Where a restored SSH tab stands before it starts (restoredTabStanding). */
+export type RestoredTabStanding = 'reattach' | 'notPersistent' | 'notKeptThere' | 'notKept' | RouteReason
+
+/**
+ * 2.1.3-beta.34 (lane UH; planning #532 frames b and c): where an SSH tab
+ * that an after-update restore brought back stands before it starts, for the
+ * restore notice. `reattach`: its start goes back to the session its machine
+ * kept for it, its session helper's (a tab with the mark: `marked`) or
+ * tmux's (an SSH Persistent tab on the usual path, to a machine that is not
+ * a Windows one; the restore's own probe says when that session is gone).
+ * Otherwise why not: `notPersistent` (its config's Connection is SSH, which
+ * nothing keeps), `notKeptThere` (its machine ends a session with its
+ * connection: the route's no re-attach), `notKept` (the helper starts it
+ * anew, or the route gave no reason this knows), or the reason the route
+ * gives (route.ts ROUTE_WHY's key: the usual path to a Windows machine,
+ * which keeps no session, or a tab that starts nothing). The route is asked
+ * as remoteHelperPty asks it at the tab's start, with nothing taken that
+ * only a start takes (a failed update's usual path once, a Retry press), so
+ * nothing is started, asked, taken or written here. A CLI tab's only: a
+ * Terminal only tab is never kept (persistentTab). Never throws.
+ */
+export function restoredTabStanding(sessionId: string, tab: { ssh: SSHOptions; configId?: string; provider?: string; marked: boolean }): RestoredTabStanding {
+  const d = deps
+  const ssh = tab.ssh
+  if (!persistentTab(ssh, false)) return 'notPersistent'
+  if (!d) return 'notKept'
+  const providerId = PROVIDER_IDS.find((p) => p === tab.provider) ?? DEFAULT_PROVIDER_ID
+  const helperOnly = tryGetProvider(providerId)?.remoteLaunch?.helperOnly === true
+  const marked = tab.marked || lastPath.get(sessionId) === 'kept'
+  let settings: Record<string, unknown> | null
+  try {
+    settings = d.settings()
+  } catch {
+    settings = null
+  }
+  let route: Route
+  let windows = ssh.remoteOs === 'windows'
+  try {
+    if (settings?.remoteSessionsThroughHelper !== true) {
+      route = routeSshTab({ platform: d.platform, switchOn: false, ssh, shellOnly: false, machine: undefined, bundledSha256: () => null, standing: { marked, sessionUnderTmux: false, configUnderTmux: false }, helperOnly })
+    } else {
+      const machine = d.machines.findByTarget(ssh)
+      const noTmux = machine?.flavour === 'windows'
+      windows = windows || noTmux
+      const cleansUp = machine !== undefined && logoutCleanUp(machine) === 'on'
+      route = routeSshTab({
+        platform: d.platform,
+        switchOn: true,
+        ssh,
+        shellOnly: false,
+        machine,
+        bundledSha256: d.bundledSha256,
+        standing: {
+          marked,
+          sessionUnderTmux: !noTmux && lastPath.get(sessionId) === 'today',
+          restoredUnmarked: !noTmux && !lastPath.has(sessionId) && restoredTabs.has(sessionId) && !marked,
+          configUnderTmux: !noTmux && !marked && configUnderTmux(d, tab.configId, ssh, sessionId, cleansUp),
+        },
+        helperOnly,
+        ...passwordSignInOf(d, ssh),
+        ...(machine !== undefined && !marked && !helperOnly && updateFailedLately(machine.did) ? { otherHelperFailed: true as const } : {}),
+      })
+    }
+  } catch {
+    return 'notKept'
+  }
+  if (route.via === 'helper') return marked ? 'reattach' : route.noReattach === true ? 'notKeptThere' : 'notKept'
+  if (route.via === 'today' && !windows) return 'reattach'
+  return routeReasonOf(route.why, helperOnly) ?? 'notKept'
 }
 
 /** planning #489's review (MINOR): how the helper holds each tab's session
@@ -529,6 +639,9 @@ export interface RemoteSpawnOptions {
   shellOnly?: boolean
   /** An Ask Conductor tab: its Watchdog never arms (#266 MAJOR-5). */
   isAsk?: boolean
+  /** 2.1.3-beta.34 (lane NS): the tab's name (TerminalView: its own, else its
+   *  config's), which the launch hands the CLI (RemoteLaunchOptions.sessionName). */
+  configLabel?: string
   model?: string
   effortLevel?: string
   permissionMode?: string
@@ -632,6 +745,7 @@ export function remoteTerminalEnv(settings: Readonly<Record<string, unknown>> | 
  */
 export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord, options: RemoteSpawnOptions, settings: Readonly<Record<string, unknown>> | null, systemPrefersDark: () => boolean, sid: string, cols: number, rows: number, tools = false, resumes = false, launchAs: Pick<RemoteLaunchOptions, 'configDir' | 'signIn' | 'conversation' | 'pickConversation'> = {}, sudoToken?: string): RemoteLaunchPlan {
   const remotePath = options.ssh?.remotePath
+  const sessionName = launchSessionName({ configLabel: options.configLabel, isAsk: options.isAsk, extraArgs: options.extraArgs })
   const launchOptions: RemoteLaunchOptions = {
     // 2.1.3-beta.20 section 3: the account's own folder on the host, and a sign-in tab's sign-in.
     ...(launchAs.configDir ? { configDir: launchAs.configDir } : {}),
@@ -640,6 +754,8 @@ export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord
     ...(launchAs.conversation ? { conversation: launchAs.conversation } : {}),
     // Review round 2: a Restart and pick a conversation, for its provider's own list there.
     ...(launchAs.pickConversation === true ? { pickConversation: true } : {}),
+    // 2.1.3-beta.34 (lane NS): the tab's name, at every start; none for a sign-in tab.
+    ...(sessionName !== null && !launchAs.signIn ? { sessionName } : {}),
     model: options.model,
     effortLevel: options.effortLevel,
     permissionMode: options.permissionMode,
@@ -1983,4 +2099,17 @@ export async function remoteHelperLiveness(target: { host: string; port: number;
   if (!listed.ok) return unverified
   const held = new Set(listed.sessions.map((s) => s.session))
   return { outcome: 'verified', liveSessionIds: sessionIds.filter((id) => held.has(remoteSessionId(id))) }
+}
+
+/** beta.34 S2.1.2 (planning #307 phase 3): whether each of this module's
+ *  per-tab stores holds `sessionId`, store by store, for the teardown ledger
+ *  only (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
+export function remoteTabStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {
+  return {
+    openTabs: openTabs.has(sessionId), startedThroughHelper: startedThroughHelper.has(sessionId), heldAs: heldAs.has(sessionId),
+    signInTabs: signInTabs.has(sessionId), freshAsked: freshAsked.has(sessionId), programRestarts: programRestarts.has(sessionId),
+    statusModels: statusModels.has(sessionId), promptsSeen: promptsSeen.has(sessionId),
+    lastPath: lastPath.has(sessionId), todayTabs: todayTabs.has(sessionId), restoredTabs: restoredTabs.has(sessionId), keptOn: keptOn.has(sessionId),
+    keptShown: keptShown.has(sessionId), clockShown: clockShown.has(sessionId), conversations: conversations.has(sessionId),
+  }
 }

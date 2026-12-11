@@ -11,7 +11,7 @@ import WebviewPane from './components/WebviewPane'
 import AgentCanvasPane from './components/AgentCanvasPane'
 import LogsPane from './components/LogsPane'
 import { PaneFade } from './components/PaneFade'
-import { terminalPaneStyle, useTerminalSizeWaitStore } from './components/terminal/coveredPane'
+import { terminalPaneStyle, useTerminalSizeWaitStore, useStartNowStore, tabStartsNow, TAB_STARTS_NOW_STYLE } from './components/terminal/coveredPane'
 import { useWebviewStore } from './stores/webviewStore'
 import { usePaneOcclusionStore, useOccludesNativePanes, TabOnScreen } from './stores/paneOcclusionStore'
 import { useExcalidrawStore } from './stores/excalidrawStore'
@@ -24,7 +24,6 @@ import { setupClaudeMarkerHost } from './lib/claudePrompt'
 import './lib/windowMotion' // #555: marks the page hidden or unfocused, so styles.css stills its loops
 import { useLogsStore } from './stores/useLogsStore'
 import BottomBar from './components/BottomBar'
-import UsageDashboard from './components/UsageDashboard'
 import SettingsPage, { openSettingsHandler, type SettingsTab } from './components/SettingsPage'
 import GlobalLogsView from './components/GlobalLogsView'
 import InsightsPage from './components/InsightsPage'
@@ -39,6 +38,7 @@ import { shouldShowWhatsNew, seenVersionOf } from './onboarding/whats-new-gate'
 import AccountLaunchGate from './components/AccountLaunchGate'
 import HostSignInNotice from './components/HostSignInNotice'
 import RemoteSignInDialog from './components/RemoteSignInDialog'
+import { AskAppStatePublisher } from './components/AskAppStatePublisher'
 import LaunchAckConfirm from './components/LaunchAckConfirm'
 import { grantLaunchAcknowledgement } from './stores/launchAckStore'
 import NewAccountPrompt from './components/NewAccountPrompt'
@@ -48,6 +48,7 @@ import TrainingWalkthrough from './components/TrainingWalkthrough'
 import SessionDialog from './components/SessionDialog'
 import GuidedTour from './components/GuidedTour'
 import FeatureGuidePage from './components/FeatureGuidePage'
+import { OPEN_GUIDE_EVENT, guideCardOf, type GuideCardRequest } from './utils/openGuide'
 import { AccountsRoute } from './components/accounts/AccountsRoute'
 import { useMachineFocus } from './components/machines/useMachineFocus'
 import TipCard from './components/TipCard'
@@ -58,6 +59,7 @@ import SshCloseDialog from './components/SshCloseDialog'
 import SshEndNoticeDialog from './components/SshEndNoticeDialog'
 import ReattachGoneToast from './components/ReattachGoneToast'
 import { SwitchAccountTabHost } from './components/SwitchAccountChoice'
+import { PaneCornerStack } from './components/PaneCornerStack'
 import { useDetachedRemotesStore } from './stores/detachedRemotesStore'
 import { pingAllDetachedHosts } from './stores/hostReachability'
 import { probeGoneSessions } from './stores/livenessStore'
@@ -110,6 +112,7 @@ import LogsWipeModal from './components/LogsWipeModal'
 import { bootChain, launchDialogsSuppressed } from './utils/bootGates'
 import ResumeSessionsPrompt from './components/ResumeSessionsPrompt'
 import RestoreAfterUpdate from './components/RestoreAfterUpdate'
+import UpdateHandoverNotice from './components/UpdateHandoverNotice'
 import GitHubPanel from './components/github/GitHubPanel'
 import OnboardingModal from './components/github/onboarding/OnboardingModal'
 import AutoDetectBanner from './components/github/AutoDetectBanner'
@@ -300,6 +303,21 @@ export default function App() {
     return () => window.removeEventListener('app:openAccounts', onOpenAccounts)
   }, [])
 
+  // app:openGuide (2.1.3-beta.34, lane ND; utils/openGuide.ts): opens the
+  // Feature Guide's page tab on one of its cards (the Machines page's How it
+  // works opens its Machines card). The guide shows the card's section and
+  // brings the card into view.
+  const [guideCard, setGuideCard] = useState<GuideCardRequest | null>(null)
+  useEffect(() => {
+    const onOpenGuide = (e: Event) => {
+      const card = guideCardOf(e)
+      if (card) setGuideCard({ id: card })
+      setView('help')
+    }
+    window.addEventListener(OPEN_GUIDE_EVENT, onOpenGuide)
+    return () => window.removeEventListener(OPEN_GUIDE_EVENT, onOpenGuide)
+  }, [])
+
   // Settings, Accounts "Go to <session>" (P3.2, design 5.3): a refused
   // inactivate, archive or removal names the sessions holding the account;
   // each one's button brings its tab forward. A stale id is a no-op.
@@ -412,6 +430,10 @@ export default function App() {
   // 2.1.3-beta.19 fix round: terminal views waiting for a size to start in
   // (a Restart with another pane in front): terminal/coveredPane.ts.
   const sizeWaits = useTerminalSizeWaitStore((s) => s.waiting)
+  // 2.1.3-beta.34 (lane UH; planning #532): the tabs the restore notice's
+  // Start the rest starts now, without showing them (terminal/coveredPane.ts).
+  const startNow = useStartNowStore((s) => s.ids)
+  const anyStartsNow = sessions.some((s) => tabStartsNow(s.id, s.id === activeSessionId, startNow, sizeWaits))
   const activeSession = sessions.find((s) => s.id === activeSessionId)
   const hasRestoredRef = useRef(false)
   // ADR-009 (Lens C, R7; round 3 Codex finding 4): the saved-state recovery is
@@ -1064,11 +1086,10 @@ export default function App() {
     if (v === 'vision') return <ConductorMcpPage />
     if (v === 'memory') return <MemoryPage
       onClose={() => setView('sessions')}
-      onOpenSessionLogs={(sessionId) => { setPendingLogsSessionId(sessionId); setView('logs') }}
       onJumpToSession={(sessionId) => { useSessionStore.getState().setActiveSession(sessionId); setView('sessions') }}
     />
     if (v === 'accounts') return <AccountsRoute onClose={() => setView('sessions')} onNavigateToSessions={() => setView('sessions')} onOpenTokenomics={() => setView('tokenomics')} onOpenMachine={machineFocus.open} />
-    if (v === 'help') return <FeatureGuidePage onNavigateToSessions={() => setView('sessions')} onStartTour={() => { setShowTrainingAll(true); setShowTraining(true) }} />
+    if (v === 'help') return <FeatureGuidePage openCard={guideCard} onCardShown={() => setGuideCard(null)} onNavigateToSessions={() => setView('sessions')} onStartTour={() => { setShowTrainingAll(true); setShowTraining(true) }} />
     return null
   }
 
@@ -1176,7 +1197,7 @@ export default function App() {
           )
         })()}
         <div className="relative flex-1 flex flex-row" style={{ minHeight: 0 }}>
-          <div className="flex-1 flex flex-col" style={{ minWidth: 0, minHeight: 0 }}>
+          <div className="flex-1 flex flex-col" style={{ minWidth: 0, minHeight: 0, ...(anyStartsNow ? { position: 'relative' as const } : {}) }}>
             {sessions.map((session) => {
               const isShowingPartner = partnerActive.has(session.id)
               // Partner terminal is permanent for every config type (2 Aug):
@@ -1205,6 +1226,10 @@ export default function App() {
               // drawer or modal left open in a background session (the Freeze
               // modal) holds no flag over the active session's pane (TabOnScreen).
               const tabShown = session.id === activeSessionId
+              // 2.1.3-beta.34 (lane UH): a tab the restore notice's Start the
+              // rest starts, laid out behind the shown one until its view has
+              // fitted and started (terminal/coveredPane.ts).
+              const startsNow = tabStartsNow(session.id, tabShown, startNow, sizeWaits)
               return (
                 <div
                   key={tabViewKey(session)}
@@ -1213,6 +1238,7 @@ export default function App() {
                     display: tabShown ? 'flex' : 'none',
                     minHeight: 0,
                     ...(mainStartsBehind || partnerStartsBehind ? { position: 'relative' as const } : {}),
+                    ...(startsNow ? TAB_STARTS_NOW_STYLE : {}),
                   }}
                 >
                   <TabOnScreen shown={tabShown}>
@@ -1254,7 +1280,24 @@ export default function App() {
                           on). The PaneFade is `relative`, so it parks top-right of
                           the pane like the flow overlay. */}
                       {session.sessionType === 'ssh' && <ReattachGoneToast sessionId={session.id} />}
-                      <SwitchAccountTabHost sessionId={session.id} shown={tabShown} />
+                      {/* The pane's top-right corner is ONE column of cards
+                          (PaneCornerStack): the Switch Account question's notes on
+                          Claude Code's account prompt first, then the restore notice
+                          after an update below them. Two cards that each parked at
+                          that corner by themselves painted one over the other, and
+                          the later one hid the earlier one's actions. */}
+                      <PaneCornerStack>
+                        <SwitchAccountTabHost sessionId={session.id} shown={tabShown} />
+                        {/* 2.1.3-beta.34 (lane UH; planning #532 frames b and c): the
+                            restore notice after an update, over the shown tab's
+                            terminal at its top right. Inside this pane, not the row,
+                            so it never covers the GitHub rail, and this pane is not
+                            displayed while the Logs pane, the partner terminal, the
+                            browser or the canvas is in front, whose Close or way back
+                            button sits in that corner. One at a time (the shown tab's);
+                            it reads the store, so it carries through a Go to. */}
+                        {tabShown && <UpdateHandoverNotice />}
+                      </PaneCornerStack>
                     </PaneFade>
                     {hasPartner && (
                       <PaneFade
@@ -1407,7 +1450,9 @@ export default function App() {
     // P3.5: answered -- the file no longer keeps the offer (at once,
     // before the restore's own write).
     setUnansweredRestore(null)
-    void restoreSavedSessions(saved, restoreUnsettledRef, { probeGoneSessions, pingAllDetachedHosts, afterUpdate })
+    // 2.1.3-beta.34 (lane UH): its promise says whether it landed, which
+    // RestoreAfterUpdate waits for before the restore notice asks main.
+    return restoreSavedSessions(saved, restoreUnsettledRef, { probeGoneSessions, pingAllDetachedHosts, afterUpdate })
   }
 
   // First-launch gates each have an independent trigger (wipe detection IPC,
@@ -1777,6 +1822,8 @@ export default function App() {
         <HostSignInNotice suppressed={launchDialogsSuppressed(bootGate)} />
         {/* 2.1.3-beta.26 (planning #487): a key passphrase or a password the session helper's ssh asks for. */}
         <RemoteSignInDialog />
+        {/* 2.1.3-beta.34: the app's state for Ask Conductor's read-only app_state tool, while it runs on Claude Code. */}
+        <AskAppStatePublisher />
         {/* WP2: the per-launch confirm for an unverified sign-in (a
             provider's own home shared with other apps on this computer).
             Same placement and the same suppression rule as the account gate

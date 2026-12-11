@@ -5,6 +5,9 @@ import { cardsNeedingYou, serviceState } from './services/servicesModel'
 import type { HelperCardModel } from './services/servicesModel'
 import { useHelperCards } from './services/useHelperCards'
 import { CapWord } from './ui/Cap'
+import { sayNewFreezes } from '../lib/freeze-toast'
+import { useSessionStore } from '../stores/sessionStore'
+import { usePasteHintStore } from '../stores/pasteHintStore'
 
 type Tone = 'green' | 'amber' | 'red' | 'grey'
 
@@ -129,6 +132,17 @@ export default function ConductorHealthPill({ open, onOpen, buttonRef }: Props) 
       unsub()
     }
   }, [])
+
+  // 2.1.3-beta.34 (freeze tracking): a new freeze of 5 s or more is said in
+  // the active tab's toast, with Copy report (betas: main lists none on a
+  // stable build). This pill is always mounted and always has the snapshot.
+  useEffect(() => {
+    sayNewFreezes(snap, {
+      activeSessionId: () => useSessionStore.getState().activeSessionId,
+      notify: (id, notice) => usePasteHintStore.getState().notify(id, notice),
+      copy: (text) => { void navigator.clipboard?.writeText(text).catch(() => { /* the clipboard refused */ }) },
+    })
+  }, [snap])
 
   // A helper that needs the user, read as the overlay reads it; none until
   // the services are, so a start-up read cannot colour the pill alone.

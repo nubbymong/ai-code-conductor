@@ -125,6 +125,7 @@ import { isolatedHomeDir } from './helpers/isolated-env'
 import { macPictureFormats, linuxPictureFormats, osClipboardFormat, type PictureFormat } from '../../src/main/paste/picture-formats'
 import { pasteToastShown, readToast } from './helpers/paste-toast-words'
 import { resolveCdpPort } from '../../src/shared/cdp-ports'
+import { claudePromptBox, claudeScreenAtRest } from './helpers/claude-ready'
 
 /** GitHub compares the dispatch input without case (ci.yml), so it is read in lower case. */
 const MODE = (process.env.PASTE_E2E ?? '').toLowerCase()
@@ -381,7 +382,8 @@ function toolsHere(): Record<string, string | null> {
 
 // ── tabs ───────────────────────────────────────────────────────────────────
 const screenOf = async (page: Page): Promise<string> => (await terminalRows(page)).map((r) => r.replace(/\s+$/, '')).join('\n')
-const CLAUDE_READY_RE = /(?:^|\n) {0,2}─{8,} *\n {0,2}[❯>](?: [^\n]*)?\n {0,2}─{8,}/u
+// Claude Code at its prompt box and at rest: tests/e2e/helpers/claude-ready.ts, shared with the Snap spec (its top border
+// carries the session's name since 2.1.3-beta.34, lane NS; run 48735509319).
 const CLAUDE_FIRST_SCREENS: Array<{ re: RegExp; keys: string[] }> = [
   { re: /No, exit[\s\S]*Yes, I trust this folder/, keys: ['\u001b[B', '\r'] },
   { re: /text style|Dark mode/i, keys: ['\r'] },
@@ -396,8 +398,7 @@ function codexAtRest(screen: string): boolean {
   for (let i = shown.length - 1; i >= 1; i--) if (FOOTER.test(shown[i])) return /^ ?›(?: |$)/.test(shown[i - 1]) && !/esc to interrupt/i.test(screen)
   return false
 }
-const claudeAtRest = (screen: string) => CLAUDE_READY_RE.test(screen) && !/esc to interrupt/i.test(screen)
-const atRest = async (cli: 'claude' | 'codex') => { const s = await screenOf(ctx!.page); return cli === 'codex' ? codexAtRest(s) : claudeAtRest(s) }
+const atRest = async (cli: 'claude' | 'codex') => { const s = await screenOf(ctx!.page); return cli === 'codex' ? codexAtRest(s) : claudeScreenAtRest(s) }
 
 async function openClaudeTab(projectDir: string): Promise<void> {
   const page = ctx!.page
@@ -418,13 +419,13 @@ async function openClaudeTab(projectDir: string): Promise<void> {
   while (Date.now() < deadline) {
     const text = await screenOf(page)
     const first = CLAUDE_FIRST_SCREENS.find((s) => s.re.test(text) && answered.filter((a) => a === s.re.source).length < 3)
-    if (first && !CLAUDE_READY_RE.test(text)) {
+    if (first && !claudePromptBox(text)) {
       answered.push(first.re.source)
       for (const k of first.keys) { await ptyWrite(page, tabs.claude.sid, k); await sleep(300) }
       await sleep(700)
       continue
     }
-    if (claudeAtRest(text)) { await sleep(300); if (await atRest('claude')) { save('claude-start', { answered, ms: START_MS - (deadline - Date.now()) }); return } }
+    if (claudeScreenAtRest(text)) { await sleep(300); if (await atRest('claude')) { save('claude-start', { answered, ms: START_MS - (deadline - Date.now()) }); return } }
     await sleep(250)
   }
   const screen = (await screenOf(page)).split('\n').filter((l) => l.trim()).slice(-25)

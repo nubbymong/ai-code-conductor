@@ -2,8 +2,12 @@
  * beta.33 S2.1.1 (planning #307 phase 3, part 1): the teardown ledger.
  *
  * What pty-manager.ts holds for a session, read as real state, after each way
- * the session ends. The 40 facts are its 38 module-level stores and the
- * session registry's live mark and meta entry (launch-bindings.ts
+ * the session ends. The 40 facts are its module-level stores (35 since
+ * beta.34 S2.2, 32 since S2.4), the tab record's four in the session directory
+ * (the run, the pending start, the Restart mark and the live mark), its run's
+ * input since S2.4 (the launch line's hold, the writes held behind it, the
+ * last submitted write), each under the name it had as a store, and the
+ * session registry's meta entry (launch-bindings.ts
  * sessionStoresForTest; a store of the second provider's is named there with
  * that provider's word dropped). Each fact has a lifetime class, and the
  * points an ending fires say which classes it releases: a fact whose class
@@ -16,7 +20,7 @@
  * answers are checked against an independent signal: isSessionWritable,
  * isSessionLiveOrStarting and getActivePtySessionIds against the PTY map,
  * isPtySessionLive against the calls that set the live mark and against the
- * reader (a self-check until S2.2 re-points the reader at the directory), and
+ * reader (which reads the directory's record since S2.2), and
  * the PTY integrity count's reset or end.
  *
  * Tab kinds (11): this computer through node-pty (terminal, Claude Code, the
@@ -278,6 +282,10 @@ const CLAUDE_RESUMED = '1b2c3d4e-0000-4000-8000-00000000a003'
 
 /** When a fact is let go:
  *  - run: at a kill (endLiveRun and its cleanup) and again at the session's end;
+ *  - input: the run's own input (plan S2.4: the launch line's hold, the writes
+ *    held behind it, the last submitted write), let go when the run stops being
+ *    the session's process: at a kill and at the session's end here, and at a
+ *    write error too (part 2's P8);
  *  - killTail: at a kill's tail (T4) only; a natural exit leaves it;
  *  - kept: at a kill's tail, unless the setup mark is kept (a kill that is not
  *    a close, no tmux, no End sent: pty-manager.ts endLiveRun's keepSetupMark);
@@ -288,9 +296,9 @@ const CLAUDE_RESUMED = '1b2c3d4e-0000-4000-8000-00000000a003'
  *  - start: when the pending start lands or is cancelled;
  *  - restart: when the next spawn of the id starts, or the session's end takes it;
  *  - bounded: never at an ending (a bounded or weak record, kept for the tab). */
-type Klass = 'run' | 'killTail' | 'kept' | 'gone' | 'end' | 'start' | 'restart' | 'bounded'
+type Klass = 'run' | 'input' | 'killTail' | 'kept' | 'gone' | 'end' | 'start' | 'restart' | 'bounded'
 const CLASS: Record<Fact, Klass> = {
-  ptySessions: 'run', launchPendingSessions: 'run', pendingWrites: 'run', recentWrites: 'run', shellOnlyProfileHolds: 'run',
+  ptySessions: 'run', launchPendingSessions: 'input', pendingWrites: 'input', recentWrites: 'input', shellOnlyProfileHolds: 'run',
   sshNonceBySession: 'run', sshEntryNonceBySession: 'run', sshFlows: 'run', sshOscBuffers: 'run', lastResumeTarget: 'run',
   launchLeases: 'run', telemetrySources: 'run', hookFiles: 'run', hookedLaunches: 'run', hooksHeard: 'run', resumedById: 'run',
   refusedHookLogged: 'run', lastHookRollout: 'run', askSessions: 'run', folderSpellings: 'run',
@@ -313,6 +321,7 @@ function releases(k: Klass, at: At, before: Snap): boolean {
   const keepSetupMark = !at.close && before.sshSetupTargetBySession === true && before.sshTmuxWrappedBySession !== true && before.endDispatchedBySession !== true
   switch (k) {
     case 'run': return kill || at.fired.has('end')
+    case 'input': return kill || at.fired.has('end')
     case 'killTail': return kill
     case 'kept': return kill && !keepSetupMark
     case 'gone': return at.fired.has('gone') || at.fired.has('grace')
@@ -384,9 +393,8 @@ function snap(id: string, keys: Keys): Snap {
   expect(isSessionLiveOrStarting(id), 'isSessionLiveOrStarting').toBe(s.ptySessions === true || s.refreshWaitSpawns === true)
   expect(getActivePtySessionIds().includes(id), 'getActivePtySessionIds').toBe(s.ptySessions)
   // isPtySessionLive is held against two signals: the calls that set the mark (markPtySessionAlive and markPtySessionGone,
-  // recorded in h.marks), and the reader's own answer. Today the reader answers that fact by calling isPtySessionLive, so the
-  // comparison with the reader is a self-check. It becomes the cross-check once S2.2 re-points the reader at the directory (record.live):
-  // a public answer left reading a set nobody writes any more then differs from the directory, and this fails.
+  // recorded in h.marks), and the reader's own answer. Since S2.2 the reader reads the directory (record.live), not isPtySessionLive,
+  // so this is the cross-check: a public answer left reading a set nobody writes any more differs from the directory, and fails.
   const live = isPtySessionLive(id)
   expect(live, 'isPtySessionLive against the reader').toBe(s.livePtySessions)
   expect(h.marks.get(id) === true, 'isPtySessionLive against the calls that set the live mark').toBe(live)
@@ -1026,7 +1034,11 @@ function moduleStores(text: string): string[] {
 
 describe('the ratchet: pty-manager.ts\'s module-level maps and sets may only fall', () => {
   // 38 on the base (4862cdfa9), as the plan counted before S1: S1 moved no store.
-  const RATCHET = 38
+  // 35 since beta.34 S2.2: ptySessions, refreshWaitSpawns and restartKills are the
+  // session directory's record (src/main/sessions/session-directory.ts).
+  // 32 since beta.34 S2.4: launchPendingSessions, pendingWrites and recentWrites are
+  // the input of the record's run (session-directory.ts RunInput).
+  const RATCHET = 32
   const source = fs.readFileSync(path.join(process.cwd(), 'src', 'main', 'pty-manager.ts'), 'utf8')
   const stores = moduleStores(source)
 
@@ -1048,7 +1060,7 @@ describe('the ratchet: pty-manager.ts\'s module-level maps and sets may only fal
 
   it(`at most ${RATCHET}, and every one is a fact of the ledger (a store moved out lowers the number here, in the same change)`, () => {
     expect(stores.length).toBeLessThanOrEqual(RATCHET)
-    const read = new Set(Object.values(SESSION_STORE_NAMES).filter((n) => !n.startsWith('session-registry ')))
+    const read = new Set(Object.values(SESSION_STORE_NAMES).filter((n) => !n.startsWith('session-registry ') && !n.startsWith('session-directory ')))
     expect([...stores].sort()).toEqual([...read].sort())
   })
 })

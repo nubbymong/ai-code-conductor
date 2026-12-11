@@ -16,16 +16,38 @@ export const TK_PROVIDER_COLOR: Record<TkProvider, string> = { claude: 'var(--co
 export const TK_NOT_RECORDED = 'Not recorded'
 /** This computer's own Codex home (U3): its history, never its sign-in. */
 export const TK_THIS_COMPUTER = "This computer's sign-in"
+/** 2.1.3-beta.34 (TK3): what the page counts, as a state in its header: the
+ *  usage on this computer only. A session on another machine (over SSH or
+ *  through the session helper) is not read yet. */
+export const TK_SCOPE = 'This computer'
+/** The header's context: the scope, then the life-to-date cost once the
+ *  figures are in. */
+export function tkHeaderContext(lifeToDateCostUsd: number | null | undefined): string {
+  return typeof lifeToDateCostUsd === 'number' && Number.isFinite(lifeToDateCostUsd)
+    ? `${TK_SCOPE} ${String.fromCharCode(0xb7)} $${lifeToDateCostUsd.toFixed(2)} life-to-date`
+    : TK_SCOPE
+}
 /** An account no longer in the registry. */
 export const TK_REMOVED_ACCOUNT = 'Removed account'
 /** The Codex KPI legend's tooltip (Q1.5, as the approved canvas words it). */
 export const TK_CODEX_COST_NOTE = 'ChatGPT sign-in: API-equivalent estimate. API key: Estimate at API list prices.'
 /** A cost with no price, said as briefly as the page's notice says it. */
 export const TK_NO_PRICE_NOTE = 'No price yet, so not in the totals.'
-/** What the page says while a Rescan runs (2.1.3-beta.4). */
-export const TK_RESCAN_NOTICE = 'Reading every transcript again from the start. The figures stay as they are and fill in if anything was missed.'
-/** What Rescan asks before it starts. */
-export const TK_RESCAN_CONFIRM = 'Read every transcript again from the start? This can take a while on a large history and uses disk and processor time while it runs. Nothing that was recorded is removed.'
+/** What the page says while a Rescan runs (2.1.3-beta.4): a state
+ *  (2.1.3-beta.34, TK9; the Feature Guide says the figures stay up). */
+export const TK_RESCAN_NOTICE = 'Reading every transcript again'
+/** 2.1.3-beta.34 (TK9): what Rescan asks before it starts, the question
+ *  alone, and what its button's tooltip says: a state. How long it takes and
+ *  that nothing is removed are in the Feature Guide. */
+export const TK_RESCAN_CONFIRM = 'Read every transcript again?'
+export const TK_RESCAN_TIP = 'Read every transcript again'
+
+/** 2.1.3-beta.34 (TK9): the transcripts the index could not read, as a
+ *  state (their usage is missing from the figures; the Feature Guide says so). */
+export function tkFilesFailedNotice(filesFailed: number): string | null {
+  if (!(filesFailed > 0)) return null
+  return filesFailed === 1 ? '1 transcript not read' : `${filesFailed} transcripts not read`
+}
 
 /** The registry account an account key names, if the snapshot has it. */
 export function tkAccountView(snapshot: AccountsSnapshot | null, accountKey: string): AccountView | undefined {
@@ -164,7 +186,8 @@ export function tkUnpricedNotice(unpriced: TkSummary['unpriced'] | undefined): s
   if (used.length === 0) return null
   const models = [...new Set(used.map((u) => u.model))]
   const tokens = used.reduce((s, u) => s + u.tokens, 0)
-  return `${joined(models)} ${models.length === 1 ? 'has' : 'have'} no price yet (${tkTokens(tokens)} tokens), so ${models.length === 1 ? 'its' : 'their'} cost is not in these figures.`
+  // 2.1.3-beta.34 (TK9): a state; the Feature Guide says what it leaves out.
+  return `No price yet: ${joined(models)} (${tkTokens(tokens)} tokens)`
 }
 
 /** The one-off attribution notice (MP9 round 1, the decided wording), or
@@ -173,8 +196,10 @@ export function tkUnpricedNotice(unpriced: TkSummary['unpriced'] | undefined): s
 export function tkRereadNotice(r: TkAccountReread | null | undefined): string | null {
   if (!r) return null
   const count = (unit: string) => (r.total > 0 ? `: ${r.done} of ${r.total} ${unit}` : '')
-  // While stage 1 is still counting its files, it says so.
+  // While stage 1 is still counting its files, it says so. 2.1.3-beta.34
+  // (TK9): the state alone; the Feature Guide says the totals are complete
+  // throughout.
   return r.stage === 'reread'
-    ? `Sorting Codex history by account${r.counting === true ? ': counting files' : count('files')}. Totals are complete; the split by account fills in.`
-    : `Sorting usage by account and provider${count('entries')}. Totals are complete; the split fills in.`
+    ? `Sorting Codex history by account${r.counting === true ? ': counting files' : count('files')}`
+    : `Sorting usage by account and provider${count('entries')}`
 }

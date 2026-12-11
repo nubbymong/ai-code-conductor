@@ -70,7 +70,7 @@ describe('pty-manager: where the session helper can start a terminal', () => {
     const timer = src.indexOf('      setTimeout(() => whenHeldKnown(ptyProcess, (held) => {\n')
     expect(timer).toBeGreaterThan(src.indexOf('Launching shell-only PTY'))
     const body = src.slice(timer, src.indexOf('      }), 300)\n', timer))
-    expect(body).toContain("if (ptySessions.get(sessionId)?.ptyProcess !== ptyProcess) { abandonLaunchHold(); return }")
+    expect(body).toContain('if (!isCurrent(run)) { abandonLaunchHold(); return }')
     expect(body).toContain("if (typeCdLine && !held && signInLine === null) ptyProcess.write(cdCmd + '\\r')")
     // aicc_planning#458: a sign-in tab's Claude Code line is the tab's start
     // command, typed by the start command's own write, so the timer holds the

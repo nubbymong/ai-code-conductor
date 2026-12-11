@@ -154,12 +154,30 @@ export const TIPS_LIBRARY: Tip[] = [
     excludes: ['memory.memory-page'],
     variants: {
       primary: {
-        shortText: 'Browse what your assistants remember about your projects',
+        shortText: 'See what Claude Code remembers, on every machine',
         title: 'Memory',
-        body: 'Claude Code writes **auto-memory** files to remember things across sessions: your preferences, past feedback, project context, references to external systems.\n\nClick the **Memory icon** in the sidebar to open the dashboard: a **KPI strip** (memories, projects, total size, stale entries, index health), an **activity chart** and **type donut** for the whole store, and a **ranked project list** with staleness dots and live-session chips.\n\nClick a project to drill in: a sortable memory table plus a sessions rail (live sessions jump straight to the terminal; recent sessions deep-link into Logs). Open any memory in the **reading drawer** to read it cleanly, write missing frontmatter, or delete it. **Search** finds a memory by its name, description, project or file name.\n\nWith Codex in use, each Codex account\'s own memories are listed below the projects under the account\'s name, read-only; search covers them too. Codex keeps memories off until you turn them on in Codex with **/memories**.',
+        body: 'Claude Code keeps **rules** (CLAUDE.md files) and **auto-memory** (notes it writes to remember things across sessions) for each project.\n\nClick the **Memory icon** in the sidebar for one tree of it: a card for **This computer** and one for each machine you added, read through its session helper. Each card has the **global rules**, shared by all your accounts, and a row for each project: its rules files, its notes, its memory index, the sessions running there now and the accounts they are on.\n\nOpen a project for its files: which notes the index names, and **Open**, **Reveal** or **Copy path** for each. **Search** finds any file by name.',
         actionLabel: 'Open Memory',
         actionTarget: 'memory',
         focusHint: 'Sidebar -- Memory icon (between Conductor MCP and Logs)',
+      },
+    },
+  },
+
+  {
+    id: 'tip.memory-index-meter',
+    category: 'memory',
+    complexity: 'intermediate',
+    priority: 60,
+    requires: ['memory.memory-page'],
+    variants: {
+      primary: {
+        shortText: 'The pie beside MEMORY.md is how full its loaded part is',
+        title: 'The memory index meter',
+        body: 'Claude Code loads only the first **200 lines** or **25 KB** of a project\'s **MEMORY.md** into each session. Anything past that is not read.\n\nOn the Memory page the small pie beside each project shows how much of that part is used: green, then yellow from 50%, then red from 90%, where it also says **Near limit**, or **Over limit** once it is past.\n\nNotes marked **Not in index** are files MEMORY.md does not name, so Claude Code finds them only by looking. Ask your session to tidy the index when the pie turns red.',
+        actionLabel: 'Open Memory',
+        actionTarget: 'memory',
+        focusHint: 'Memory page -- the pie in the MEMORY.md column',
       },
     },
   },
@@ -394,7 +412,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'See where your Claude and Codex money is going',
         title: 'Tokenomics',
-        body: 'The **Tokenomics** page is a spend dashboard for every Claude and Codex session: today, this week, all time.\n\nA background indexer reads all of your transcripts (including subagent and sidechain files), dedups globally, and computes cost at query time from live pricing, so the page opens instantly (you can switch the indexer off in Settings, General, Tokenomics). You get:\n\n• A **KPI row** with Life-to-date, Last 7 days and Cache efficiency, each split between Claude Code and Codex when both have usage and no filter narrows the view\n• **Charts** for daily spend, with a line per provider when both have spend in the range, and a per-model breakdown\n• A **sessions table** with cost, model, account and config attribution\n• **Filters** for provider, account, config, date range (7d / 30d / all) and a free-text search over model and project\n\nA model with no price yet reads **no price** instead of costing $0, and a notice names it. Model pricing is fetched from BerriAI\'s LiteLLM repo on GitHub (cached for 24h) so costs stay accurate.',
+        body: 'The **Tokenomics** page is a spend dashboard for the Claude and Codex sessions on this computer: today, this week, all time. Its header says so: **This computer**. A session on another machine, over SSH or through the session helper, is not counted.\n\nA background indexer reads all of your transcripts on this computer (including subagent and sidechain files), dedups globally, and computes cost at query time from live pricing, so the page opens instantly (you can switch the indexer off in Settings, General, Tokenomics). You get:\n\n• A **KPI row** with Life-to-date, Last 7 days and Cache efficiency, each split between Claude Code and Codex when both have usage and no filter narrows the view\n• **Charts** for daily spend, with a line per provider when both have spend in the range, and a per-model breakdown\n• A **sessions table** with cost, model, account and config attribution\n• **Filters** for provider, account, config, date range (7d / 30d / all) and a free-text search over model and project\n\nA model with no price yet reads **no price** instead of costing $0, and a notice names it. Model pricing is fetched from BerriAI\'s LiteLLM repo on GitHub (cached for 24h) so costs stay accurate.',
         actionLabel: 'Open Tokenomics',
         actionTarget: 'tokenomics',
       },
@@ -704,7 +722,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Your session output is logged locally',
         title: 'Session Activity Logging',
-        body: 'The Logs page, and the recent sessions on the Memory page, are powered by an index of **Claude\'s own conversation transcripts** (the files Claude Code already writes under `~/.claude/projects`), and the Logs page by **Codex\'s** too (the files Codex writes in each Codex account\'s sessions folder). Tokenomics reads transcripts through an index of its own, which the Index conversation logs setting does not change. The Conductor does not record terminal output itself.\n\n• The index is a local SQLite database in the app\'s data folder\n• It stays **100% local** -- never uploaded or transmitted\n• Turning off "Index conversation logs" in Settings only stops the index (at once, sessions already running too; turning it on applies to sessions started after); your conversations stay in their own files either way\n\nTo clean up: Settings → General → Clear index (removes the app\'s index only, never your conversations).',
+        body: 'The Logs page is powered by an index of **Claude\'s own conversation transcripts** (the files Claude Code already writes under `~/.claude/projects`), and by **Codex\'s** too (the files Codex writes in each Codex account\'s sessions folder). Tokenomics reads transcripts through an index of its own, which the Index conversation logs setting does not change. The Conductor does not record terminal output itself.\n\n• The index is a local SQLite database in the app\'s data folder\n• It stays **100% local** -- never uploaded or transmitted\n• Turning off "Index conversation logs" in Settings only stops the index (at once, sessions already running too; turning it on applies to sessions started after); your conversations stay in their own files either way\n\nTo clean up: Settings → General → Clear index (removes the app\'s index only, never your conversations).',
       },
     },
   },
@@ -1017,7 +1035,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Right-click the dock to hide tips or Ask Conductor',
         title: 'Hiding a Dock Row',
-        body: 'The two cards at the foot of the sidebar -- **Ask Conductor** and the **tip of the day** -- can each be sent away. Right-click either one and choose **Hide**.\n\nIt is worth knowing what that does: it switches the FEATURE off, not just its row. With tips hidden nothing is picked at launch and no tip is raised anywhere; with Ask Conductor hidden there is no way to start one. A dialog says so before anything happens.\n\nBoth come back in **Settings > General** -- "Show intelligent tips" and "Show Ask Conductor".',
+        body: 'The two cards at the foot of the sidebar -- **Ask Conductor** and the **tip of the day** -- can each be sent away. Right-click either one and choose **Hide**.\n\nIt is worth knowing what that does: it switches the FEATURE off, not just its row. With tips hidden nothing is picked at launch and no tip is raised anywhere; with Ask Conductor hidden there is no way to start one. A dialog asks first, with **Hide** and **Cancel**.\n\nBoth come back in **Settings > General** -- "Show intelligent tips" and "Show Ask Conductor".',
         focusHint: 'Bottom of the sidebar -- right-click either card',
       },
     },
@@ -1277,8 +1295,8 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Pick up an earlier Codex conversation',
         title: 'Restart a Codex Session',
-        body: 'A Codex session\'s header has a **Restart** menu with two choices:\n\n• **Restart** -- carries on with the same conversation, or starts a new one if the session had none yet\n• **Restart and pick a conversation** -- lists its recent conversations in the terminal, the project\'s git worktrees included: type a number to pick one, or **n** for a new one\n\nOn another machine (a preview, off by default), Restart and pick a conversation opens Codex\'s own list there instead, and a session whose Connection is SSH Persistent has only **Restart**: it opens again the session its machine keeps.\n\nA session on a sign-in you confirm at each launch asks for that confirmation again on the way back up.',
-        focusHint: 'Codex session header -- Restart',
+        body: 'A Codex session\'s header has a caret with **Pick a conversation**: after the same Restart warning, it lists its recent conversations in the terminal, the project\'s git worktrees included: type a number to pick one, or **n** for a new one. **Restart** in the status line carries on with the same conversation, or starts a new one if the session had none yet.\n\nOn another machine (a preview, off by default), **Pick a conversation** opens Codex\'s own list there instead, and a session whose Connection is SSH Persistent has no such choice: its machine keeps the session it is on.\n\nA session on a sign-in you confirm at each launch asks for that confirmation again on the way back up.',
+        focusHint: 'Codex session header -- the caret beside its name',
       },
     },
   },
@@ -1732,7 +1750,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Services shows what runs in the background',
         title: 'The Services Overlay',
-        body: '**Services**, beside Sentinel in the title bar\'s first group, is a dot for the app\'s background services, with a word when one is needed. Click it for the overlay: a row each for the **Hooks gateway**, **Session logging**, **Tokenomics**, the **Watchdog** and the **MCP server**, and under **Session helpers** a card for the session helper on each machine, This computer first, with its sessions, CPU and memory.\n\nIts dot turns **amber with no word**, and beats a few times, while the helper on a machine you added needs you; the overlay shows which. A card\'s menu has **Open machine**, which shows that machine on the Machines page. **Simple** or **Advanced** stays as you left it; Advanced adds each helper\'s last half hour, PTY integrity, the Watchdog and the event log.',
+        body: '**Services**, beside Sentinel in the title bar\'s first group, is a dot for the app\'s background services, with a word when one is needed. Click it for the overlay: a row each for the **Hooks gateway**, **Session logging**, **Tokenomics**, the **Watchdog** and the **MCP server**, and under **Session helpers** a card for the session helper on each machine, This computer first, with its sessions, CPU and memory.\n\nIts dot turns **amber with no word**, and beats a few times, while the helper on a machine you added needs you; the overlay shows which. A card\'s menu has **Open machine**, which shows that machine on the Machines page. **Simple** or **Advanced** stays as you left it; Advanced adds each helper\'s last half hour, PTY integrity, the Watchdog and the event log.\n\nA service that could not start says why (for example **Port 19333 is in use**), and the **MCP server** has **Relaunch**, which starts it again without restarting the app.',
         focusHint: 'Title bar -- Services, in the first group',
       },
     },
@@ -1835,10 +1853,10 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 23,
     variants: {
       primary: {
-        shortText: 'Apply a CLI update on another machine',
-        title: 'Restart the CLI on Its Machine',
-        body: 'A Claude Code or Codex session that runs on a Linux machine through the session helper (a preview, off by default) has a **Restart** menu in its status strip. **Restart** restarts the tab as before: an SSH Persistent tab attaches to its session there again, as it runs. **Restart Claude Code on** the machine (or **Restart Codex**) ends that program on the machine and starts it again on the same conversation, with the tab\'s account, folder and partner terminal kept, so an update it installed there applies.\n\nWhen Claude Code there shows **Update installed** and restart to apply, the strip offers it in one click. The machine\'s bar on the **Machines** page names, under **Software**, the versions its last Check found.',
-        focusHint: 'A tab through the session helper -- the Restart menu at the right of its status strip',
+        shortText: 'Apply a CLI update, here or on another machine',
+        title: 'Restart to Update',
+        body: '**Restart**, at the right of every session\'s status line, ends Claude Code or Codex where it runs and starts it again on the same conversation, with the tab\'s account, folder and partner terminal kept. When an update is waiting it says so beside it, and installs it first, where the session runs: on this computer, or on its machine through the session helper (a preview, off by default).\n\nEvery press opens a short warning first. **Tell session** asks a busy session to wrap up; nothing restarts until you press **Restart**.\n\nA tab whose machine keeps its session also has **Reconnect**, which attaches to that session again, as it runs.',
+        focusHint: 'Any session -- Restart, at the right of its status line',
       },
     },
   },
@@ -2192,6 +2210,73 @@ export const TIPS_LIBRARY: Tip[] = [
         title: 'Notices Out of the Status Line',
         body: 'A tab\'s notices rise as a toast out of the top-left of its status line, so the terminal never moves. A notice stays while the pointer is on it; point at it for the whole sentence. A prompt or announcement that was not sent, and a canvas decision, have **three dots** with **Copy line**. One that needs you stays with its action, such as **Send again** for a canvas decision that did not reach the agent, or **Reconnect**. A tab with a notice waiting for you wears an amber dot.',
         actionLabel: 'Got it',
+      },
+    },
+  },
+
+  // 2.1.3-beta.34 (freeze tracking): the Froze toast, its report and the log.
+  {
+    id: 'tip.freeze-report',
+    category: 'advanced',
+    complexity: 'intermediate',
+    priority: 24,
+    variants: {
+      primary: {
+        shortText: 'The app records each freeze; Copy report shares it',
+        title: 'When the App Freezes',
+        body: 'The app records each freeze: its main process held for **2 s or more**, or its window not answering. One line goes to **freezes.jsonl**, beside **app.log**, with how long it lasted and what was running. A sleep of the PC is not a freeze.\n\nOn a **beta**, a freeze of **5 s or more** shows **Froze 8 s** (for example) as a toast on the tab you are in, with **Copy report**, which puts that freeze\'s report on the clipboard to send with a bug report. **Services, Advanced** lists today\'s freezes under **Freezes today**.\n\nA stable build records freezes too, and shows nothing.',
+        actionLabel: 'Got it',
+      },
+    },
+  },
+
+  // 2.1.3-beta.34 (lane UH): the notice at the top right of the tabs after an update.
+  {
+    id: 'tip.restore-notice',
+    category: 'sessions',
+    complexity: 'intermediate',
+    priority: 25,
+    variants: {
+      primary: {
+        shortText: 'After an update, a notice says what came back',
+        title: 'The Notice After an Update',
+        body: 'When you choose **Keep running** at an update, a notice at the top right of the tabs says what came of them: how many tabs are back and how many kept running, each SSH tab that waits for a click and why it was not kept, and the terminals and sessions that start when you open them.\n\nPress a tab\'s name in it to go to that tab. **Start the rest** starts every tab still waiting without switching to it, and **Dismiss** puts the notice away. A session that stopped in the update because its session helper ended while the app was closed is named first, in amber, and restarts with its conversation.',
+        actionLabel: 'Got it',
+      },
+    },
+  },
+
+  // 2.1.3-beta.34 (lane NS): the tab's name is Claude Code's session name.
+  {
+    id: 'tip.session-name',
+    category: 'sessions',
+    complexity: 'simple',
+    priority: 38,
+    provider: 'claude',
+    variants: {
+      primary: {
+        shortText: 'The tab\'s name is Claude Code\'s session name',
+        title: 'One Name for the Tab and the Session',
+        body: 'Claude Code starts with the **tab\'s name** as its session name, on every kind of tab, and keeps it through **Restart**, resume and an account switch.\n\nType **/rename** in Claude Code and the **tab takes the new name** too, on this computer, over SSH and on a machine through its session helper. A name you give the tab in the app reaches Claude Code at its next start.',
+        actionLabel: 'Got it',
+      },
+    },
+  },
+
+  // 2.1.3-beta.34 (lane AC): Ask Conductor's own look on Claude Code.
+  {
+    id: 'tip.ask-conductor-band',
+    category: 'ui-navigation',
+    complexity: 'intermediate',
+    priority: 36,
+    provider: 'claude',
+    variants: {
+      primary: {
+        shortText: 'Ask Conductor shows your machines and accounts live',
+        title: 'The Ask Conductor Band',
+        body: 'On Claude Code 2.1.337 or later, **Ask Conductor** has a look of its own: the app\'s mark in its welcome, **Conducting** while it works, and a **band above its prompt** with your machines online, their session helpers healthy or needing a check, and your accounts by their week (green under 50%, amber from 50%, red from 90%), live from the app.\n\nType **/machines** or **/accounts** for the same figures as a pane; **Esc**, or the same command again, closes it. Both only read. An older Claude Code starts Ask Conductor without them.',
+        actionLabel: 'Open Ask Conductor',
+        actionTarget: 'ask-conductor',
       },
     },
   },

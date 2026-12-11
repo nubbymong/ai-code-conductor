@@ -1,10 +1,13 @@
 import { ipcMain, BrowserWindow, app } from 'electron'
 import { z } from 'zod'
-import { spawnPty, writePty, resizePty, killPty, getSshFlow, endSshRemoteDetailed, probeTmuxLive, holdsCodexLaunchLease, codexLaunchLeaseTaken, beginSpawnPreparation, isSessionWritable, isSessionLiveOrStarting, SSHOptions, SshEndTarget, getKeptCodexConversation, getKeptCodexConversationSource, codexRunEnded, codexConversationHeldElsewhere, endAgentRunsInFolder } from '../pty-manager'
+import { spawnPty, writePty, resizePty, killPty, getSshFlow, endSshRemoteDetailed, endSshRemoteForRestart, probeTmuxLive, holdsCodexLaunchLease, codexLaunchLeaseTaken, beginSpawnPreparation, isSessionWritable, isSessionLiveOrStarting, SSHOptions, SshEndTarget, getKeptCodexConversation, getKeptCodexConversationSource, codexRunEnded, codexConversationHeldElsewhere, endAgentRunsInFolder } from '../pty-manager'
 import type { CodexLaunch } from '../pty-manager'
 import { forgetRemoteHelperTab, machineSystems, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperLiveness } from '../remote-helper'
 import { handOffAskQuestion, submitCliCommand, submitPrompt, type PromptButtonMode } from '../session-input'
 import { ensureHelpWorkspace, helpWorkspaceDir } from '../help-workspace'
+import { askModAhead, askModForLaunch } from '../ask-conductor/ask-mod'
+import { forgetAskLaunch, markAskLaunch } from '../ask-conductor/ask-sessions'
+import { noteAskAppState } from '../ask-conductor/app-state-store'
 import { ASK_HELP_FOLDER_FAILED } from '../../shared/ask-conductor-provider'
 import { getResourcesDirectory } from './setup-handlers'
 import { providerIdSchema } from './provider-id-schema'
@@ -28,7 +31,7 @@ import { collectCommandSecrets } from '../command-secrets'
 import { bindSshToSavedConfig, argSecretAllowed, findSavedConfig } from '../spawn-credential-binding'
 import { logWarn } from '../debug-logger'
 import { IPC, ptyReplayAtHolderSizeChannel } from '../../shared/ipc-channels'
-import { setHeldTerminalLostNotice, setReplayAtHolderSizeNotice } from '../session-helper/helper-pty'
+import { setHeldLinkNotice, setHeldTerminalLostNotice, setReplayAtHolderSizeNotice, type HandReconnect } from '../session-helper/helper-pty'
 import { keptForItsTab, keptTabClosed, keptTabShown, keptTabsComingBack, keptTabsRestored } from '../sessions/kept-launches'
 import { getPtyIntegrityMonitor } from '../services/pty-integrity-monitor'
 import type { PtyIntegrityReport } from '../../shared/service-health'
@@ -688,9 +691,14 @@ const checkDetachedLiveSchema = z.object({
 // killed. Neither id ever reaches the remote command: the tmux target is
 // derived LOCALLY as `ccc-<safeSid(sessionId)>` (buildRemoteTmuxKillCommand),
 // and host/user/port come only from the saved config.
+//
+// `restart` (2.1.3-beta.34): the End is a Restart's first step (restartRun.ts,
+// a tab under tmux); main marks the session's Restart before End runs
+// (endSshRemoteForRestart), so its ssh client's own exit after End reads as
+// the Restart's. It names nothing to kill; only `true` is taken.
 const endRemoteSchema = z.union([
   sessionIdSchema,
-  z.object({ sessionId: sessionIdSchema, configId: configIdSchema.optional() }),
+  z.object({ sessionId: sessionIdSchema, configId: configIdSchema.optional(), restart: z.literal(true).optional() }),
 ])
 
 // SSH Persistent (resume liveness, tier 1) input. A bound/DoS guard only — the
@@ -1009,6 +1017,16 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     win.webContents.send(IPC.PTY_HELD_TERMINAL_LOST, sessionId)
   })
 
+  // 2.1.3-beta.34 (the approved "Restart session" mockup v2): a tab's own
+  // terminal on this computer that the session helper holds says its link to
+  // its holder (up, off, none), on one channel to the same window, so its
+  // status line draws Reconnect beside Restart (renderer/utils/heldLink.ts).
+  setHeldLinkNotice((sessionId, link, terminal) => {
+    const win = getWindow()
+    if (!win || win.isDestroyed()) return
+    win.webContents.send(IPC.PTY_HELD_LINK, { sessionId, link, terminal })
+  })
+
   // WP2 PR 4, P4.1 (row 51): whether a Codex session's launch carried the
   // canvas and vision skills' guidance with the tools, for the canvas page's
   // one line. A pure read of main's own launch record; the app's window only.
@@ -1018,6 +1036,21 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const parsed = sessionGuidanceSchema.safeParse(args)
     if (!parsed.success) return null
     return codexSessionGuidance(parsed.data.sessionId)
+  })
+
+  // 2.1.3-beta.34 (the approved "Restart session" mockup v2): the status
+  // line's Reconnect on a tab on this computer that the session helper holds,
+  // its link off. Only the tab's own id crosses (no program, path or
+  // argument), from the app's window only; its terminal attaches again to the
+  // session its holder kept (manager.ts reconnectTab), and nothing is ended
+  // or started here. Anything else answers `gone`. The manager is imported
+  // at the press (as pty-manager already loaded it), so these handlers do not
+  // load it, and node-pty with it, by themselves.
+  ipcMain.handle(IPC.PTY_RECONNECT_HELD, async (e, id: unknown): Promise<HandReconnect> => {
+    if (!fromApp(e)) return 'gone'
+    if (typeof id !== 'string' || id.length === 0 || id.length > 200) return 'gone'
+    const { getSessionHelper } = await import('../session-helper/manager')
+    return getSessionHelper()?.reconnectTab(id) ?? 'gone'
   })
 
   // WP2 PR 4, P4.3 (row 53): a question for a LIVE Ask session on Codex,
@@ -1031,6 +1064,15 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const win = getWindow()
     if (!win || win.isDestroyed()) return { delivered: false, reason: 'session-gone' }
     return handOffAskQuestion(win, parsed.data.sessionId, parsed.data.question)
+  })
+
+  // 2.1.3-beta.34 (the approved "Ask Conductor with mods" v2): the window's
+  // newest app state, for the Conductor MCP server's read-only app_state
+  // tool. The app's window only; kept as the allowlist rebuilds it
+  // (ask-conductor/app-state-store.ts), never logged.
+  ipcMain.handle(IPC.ASK_CONDUCTOR_STATE, (e, state: unknown): boolean => {
+    if (!fromApp(e)) return false
+    return noteAskAppState(state)
   })
 
   // 2.1.3-beta.10 (#333): a command bar prompt button's text for the agent in
@@ -1724,6 +1766,12 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // launch. Last before the spawn, after every wait above.
       if (askSpawn) {
         const resourcesDir = getResourcesDirectory()
+        // 2.1.3-beta.34 (the approved "Ask Conductor with mods" v2): the work
+        // ahead of the Ask Conductor mod (Claude Code's version: main's, when
+        // that already takes the mod, else read afresh; the mod's folder
+        // hardened off the main thread), bounded, beside the wait below and
+        // settled with it (ask-mod.ts askModAhead).
+        const askAhead = localClaudeLaunch ? askModAhead(resourcesDir) : null
         // ADR-009 round 1 (PR 4): first every run still working in the help
         // folder (either assistant, the tab's own previous run included) is
         // ended and its end waited for, bounded, so nothing writes there once
@@ -1731,6 +1779,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         // the same fixed sentence.
         let ended = false
         try { ended = await endAgentRunsInFolder(helpWorkspaceDir(resourcesDir), ASK_HELP_RUNS_END_WAIT_MS) } catch { ended = false }
+        const askClaudeVersion = askAhead ? await askAhead : null
         // That wait is the last one: closed or superseded during it, or
         // the provider switched off during it, starts nothing, as above.
         const offNow = heldLaunchSwitchedOff()
@@ -1759,7 +1808,19 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         // resources folder leaves behind, unrebuilt, or gone). pty-manager
         // holds a resumed conversation to it too (askLaunchFolderHolds).
         resolvedOptions = { ...resolvedOptions, cwd: helpDir }
-      }
+        // 2.1.3-beta.34 (the approved "Ask Conductor with mods" v2): an Ask
+        // Conductor launch on Claude Code on this computer is marked as one
+        // (ask-conductor/ask-sessions.ts), with the mod's folder rebuilt for it
+        // when its Claude Code takes the mod (ask-mod.ts askModForLaunch); the
+        // spawn hands that folder to this session alone. An older or unread
+        // Claude Code, or a folder not written, starts plain Ask Conductor.
+        // The version is main's last reading when that takes the mod, else the
+        // one read afresh ahead (askAhead), or main's past its wait; the
+        // folder carries the app's version for the welcome.
+        if (localClaudeLaunch) {
+          markAskLaunch(sessionId, askModForLaunch({ claudeVersion: askClaudeVersion, resourcesDir, appVersion: app.getVersion() }))
+        } else forgetAskLaunch(sessionId)
+      } else forgetAskLaunch(sessionId)
       claim.spawnCalled = true
       if (preparation) preparation.spawn(resolvedOptions)
       else spawnPty(win, sessionId, resolvedOptions)
@@ -1841,6 +1902,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // #580: nothing left to deliver a queued canvas marker to. Logged loudly if
     // any were still held, because that is a verdict the agent never heard.
     forgetCanvasMarkers(sessionId)
+    // 2.1.3-beta.34: the Ask Conductor mark goes with the tab (a Restart's
+    // spawn marks its launch again).
+    if (typeof sessionId === 'string') forgetAskLaunch(sessionId)
     // aicc_planning#423: a closed tab never takes over the session an update
     // kept for it (a restored tab not shown yet): it is ended now. A
     // Restart's tab starts again and takes it over then.
@@ -1975,7 +2039,10 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const parsed = endRemoteSchema.parse(payload)
     const sessionId = typeof parsed === 'string' ? parsed : parsed.sessionId
     const configId = typeof parsed === 'string' ? undefined : parsed.configId
-    return endSshRemoteDetailed(sessionId, configId ? endTargetFromSavedConfig(configId, sessionId) : undefined)
+    const fallback = configId ? endTargetFromSavedConfig(configId, sessionId) : undefined
+    return typeof parsed !== 'string' && parsed.restart === true
+      ? endSshRemoteForRestart(sessionId, fallback)
+      : endSshRemoteDetailed(sessionId, fallback)
   })
 
   // SSH Persistent (resume liveness): is a set of DETACHED `ccc-<sessionId>` tmux
@@ -2076,4 +2143,11 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       pingInFlightByHost.delete(key)
     }
   })
+}
+
+/** beta.34 S2.1.2 (planning #307 phase 3): whether each of this module's
+ *  per-tab stores holds `sessionId`, for the teardown ledger only
+ *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
+export function ptyHandlerTabStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {
+  return { restoredTabsNotStarted: restoredTabsNotStarted.has(sessionId) }
 }

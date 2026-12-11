@@ -117,9 +117,10 @@ describe('the labels (MP12)', () => {
   })
 
   it('the unpriced notice names the models and their tokens', () => {
-    expect(tkUnpricedNotice(summary().unpriced)).toBe('gpt-5.4 and gpt-5.4-mini have no price yet (1.4M tokens), so their cost is not in these figures.')
-    expect(tkUnpricedNotice([{ model: 'gpt-5.4', provider: 'codex', tokens: 220_000 }])).toBe('gpt-5.4 has no price yet (220.0k tokens), so its cost is not in these figures.')
-    expect(tkUnpricedNotice([{ model: 'a', provider: 'codex', tokens: 1 }, { model: 'b', provider: 'claude', tokens: 1 }, { model: 'c', provider: 'codex', tokens: 1 }])).toMatch(/^a, b and c have no price yet/)
+    // 2.1.3-beta.34 (TK9, #565): a state; the Feature Guide says what it leaves out.
+    expect(tkUnpricedNotice(summary().unpriced)).toBe('No price yet: gpt-5.4 and gpt-5.4-mini (1.4M tokens)')
+    expect(tkUnpricedNotice([{ model: 'gpt-5.4', provider: 'codex', tokens: 220_000 }])).toBe('No price yet: gpt-5.4 (220.0k tokens)')
+    expect(tkUnpricedNotice([{ model: 'a', provider: 'codex', tokens: 1 }, { model: 'b', provider: 'claude', tokens: 1 }, { model: 'c', provider: 'codex', tokens: 1 }])).toMatch(/^No price yet: a, b and c \(/)
     expect(tkUnpricedNotice([])).toBeNull()
     expect(tkUnpricedNotice(undefined)).toBeNull()
   })
@@ -132,20 +133,21 @@ describe('the labels (MP12)', () => {
     expect(tkUnpricedNotice([
       { model: '<synthetic>', provider: 'claude', tokens: 0 },
       { model: 'claude-new-9', provider: 'claude', tokens: 220_000 },
-    ])).toBe('claude-new-9 has no price yet (220.0k tokens), so its cost is not in these figures.')
+    ])).toBe('No price yet: claude-new-9 (220.0k tokens)')
     // The same model on two providers: one with tokens is named once, with its tokens.
     expect(tkUnpricedNotice([
       { model: 'x', provider: 'claude', tokens: 5 },
       { model: 'x', provider: 'codex', tokens: 0 },
-    ])).toBe('x has no price yet (5 tokens), so its cost is not in these figures.')
+    ])).toBe('No price yet: x (5 tokens)')
   })
 
   it('the notice while usage is sorted by account, in both stages, says the totals are complete', () => {
-    expect(tkRereadNotice({ stage: 'reread', done: 3, total: 12 })).toBe('Sorting Codex history by account: 3 of 12 files. Totals are complete; the split by account fills in.')
-    expect(tkRereadNotice({ stage: 'rebuild', done: 5000, total: 21000 })).toBe('Sorting usage by account and provider: 5000 of 21000 entries. Totals are complete; the split fills in.')
-    expect(tkRereadNotice({ stage: 'reread', done: 0, total: 0 })).toBe('Sorting Codex history by account. Totals are complete; the split by account fills in.')
+    // 2.1.3-beta.34 (TK9, #565): the state alone; the Feature Guide says the totals are complete.
+    expect(tkRereadNotice({ stage: 'reread', done: 3, total: 12 })).toBe('Sorting Codex history by account: 3 of 12 files')
+    expect(tkRereadNotice({ stage: 'rebuild', done: 5000, total: 21000 })).toBe('Sorting usage by account and provider: 5000 of 21000 entries')
+    expect(tkRereadNotice({ stage: 'reread', done: 0, total: 0 })).toBe('Sorting Codex history by account')
     // Before its files are counted (VM: ~9 s on a 5,397-rollout upgrade).
-    expect(tkRereadNotice({ stage: 'reread', done: 0, total: 0, counting: true })).toBe('Sorting Codex history by account: counting files. Totals are complete; the split by account fills in.')
+    expect(tkRereadNotice({ stage: 'reread', done: 0, total: 0, counting: true })).toBe('Sorting Codex history by account: counting files')
     expect(tkRereadNotice(null)).toBeNull()
   })
 
@@ -403,7 +405,8 @@ describe('the page wires the split and the notices (MP12)', () => {
     expect(page).toMatch(/<ActivityHeatmap data=\{summary\.heatmap\} filling=\{splitFilling\} \/>/)
     expect(page).toMatch(/\[unpricedNotice, rereadNotice\]\.filter/)
     // Both after the unread-files notice, and the strip before the filter bar.
-    expect(page.indexOf('[unpricedNotice, rereadNotice]')).toBeGreaterThan(page.indexOf('transcripts could not be read'))
+    expect(page.indexOf('[unpricedNotice, rereadNotice]')).toBeGreaterThan(page.indexOf('tkFilesFailedNotice(filesFailed)'))
+    expect(page.indexOf('tkFilesFailedNotice(filesFailed)')).toBeGreaterThan(-1)
     expect(page.indexOf('<IndexNotices unpricedNotice={unpricedNotice} />')).toBeGreaterThan(-1)
     expect(page.indexOf('<IndexNotices unpricedNotice={unpricedNotice} />')).toBeLessThan(page.indexOf('<NewFilterBar />'))
   })

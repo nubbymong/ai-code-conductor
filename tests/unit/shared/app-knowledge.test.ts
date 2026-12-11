@@ -198,7 +198,7 @@ describe('app knowledge after P3.12', () => {
   })
   it('says a Codex session\'s name is kept with a conversation the app knows for certain, and the rename workaround', () => {
     expect(body('codex')).toMatch(/is kept next to that conversation, so the list still shows it after the tab is closed/)
-    expect(body('known-issues')).toMatch(/A Codex conversation's name can drop out of Restart and pick a conversation after its tab is closed/)
+    expect(body('known-issues')).toMatch(/A Codex conversation's name can drop out of Pick a conversation after its tab is closed/)
     expect(body('known-issues')).toMatch(/Rename the session again once it has settled on its conversation/)
   })
   it('no longer says Codex conversations are not indexed', () => {
@@ -684,7 +684,8 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
     expect(tip('tip.vision-system').shortText).toBe('Give your agent a browser to drive')
     expect(tip('tip.vision-system').body).toMatch(/gives your Claude and Codex sessions a real browser they can control/)
     expect(tip('tip.vision-system').body).not.toMatch(/gives Claude a real browser|that Claude can drive|showing Claude/)
-    expect(tip('tip.memory-visualiser').shortText).toBe('Browse what your assistants remember about your projects')
+    // 2.1.3-beta.34 (lane MB): the Memory page v2 is Claude Code's memory, on every machine.
+    expect(tip('tip.memory-visualiser').shortText).toBe('See what Claude Code remembers, on every machine')
     expect(tip('tip.cloud-agents').shortText).toBe('Dispatch an agent to work in the background')
     expect(TIPS_LIBRARY.find((t) => t.variants.primary.title === 'Codex Sessions')!.variants.primary.body).toMatch(/The Agent Canvas, Vision and the push to the Browser pane work in Codex sessions too./)
     expect(tip('tip.cloud-agents').body).toMatch(/runs headless agents on Claude Code or Codex in the background/)
@@ -698,7 +699,10 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
     expect(readme).toMatch(/Ask Conductor opens a real session, on Claude Code or Codex,/)
     expect(readme).not.toMatch(/review what Claude built|giving Claude eighteen|dispatch headless Claude|notices when Claude Code updates|straight into Claude|sends a prompt to Claude|driven by Claude's own hooks/)
     expect(readme).toMatch(/notices when Claude Code or Codex updates/)
-    expect(readme).toMatch(/each Codex account's own memories/)
+    // 2.1.3-beta.34 (lane MB): the Memory page v2 is Claude Code's memory only;
+    // the dashboard's KPI strip, reading drawer and Codex accounts' list are gone.
+    expect(readme).toMatch(/Codex accounts' own memories are not on this page/)
+    expect(readme).not.toMatch(/KPI strip|reading drawer|write missing frontmatter|each Codex account's own memories/)
     expect(readme).toMatch(/Your agent, Claude or Codex, renders a design mockup/)
   })
 
@@ -719,7 +723,13 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
     expect(said).toMatch(/removes them when you turn Codex or the built-in tools off/)
     expect(said).toMatch(/notes that folder's path, and nothing else, in a small file in its own data folder/)
     expect(said).not.toMatch(/developer instructions|the app writes nothing there/)
-    expect(privacy).toMatch(/\*\*The Memory page and Debug Logging read each Codex account's own folders\.\*\*/)
+    // 2.1.3-beta.34 (lane MB): the Memory page v2 reads Claude Code's memory only,
+    // and no longer reads the Logs index.
+    expect(privacy).toMatch(/\*\*Debug Logging reads each Codex account's own folders\.\*\*/)
+    expect(said).toMatch(/The Memory page reads Claude Code's memory and rules/)
+    expect(said).toMatch(/never a note's name or a file's text/)
+    expect(said).toMatch(/the time the Memory page last read each machine/)
+    expect(said).not.toMatch(/Memory page's recent sessions|The Memory page and Debug Logging|memory files Codex keeps/)
     expect(privacy).toMatch(/A cloud agent works the same way/)
   })
 })
@@ -847,6 +857,37 @@ describe('Insights for Codex, said where Ask Conductor reads it (P4.7)', () => {
     expect(privacy).toMatch(/On Claude Code it runs with no tools, keeps no transcript and loads none of your own settings or instruction files/)
     expect(privacy).toMatch(/Codex keeps it in that account's sessions folder, as it keeps a report's run\./)
     expect(privacy).not.toMatch(/and no conversation text, the same way/)
+  })
+})
+
+// 2.1.3-beta.34 (TK3): Tokenomics reads this computer only. It used to say
+// SSH sessions were listed as Not recorded, but a session on another machine
+// is not in the index at all; and the tip called the page a dashboard for
+// every session. Both now say what is counted, as the header does.
+describe('Tokenomics says what it counts: this computer only (TK3)', () => {
+  const pages = () => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'pages')!.body
+  it('the Feature Guide: this computer only, as the header says; another machine is not counted, and is never said to be Not recorded', () => {
+    expect(pages()).toMatch(/Tokenomics counts the sessions on this computer only, as its header says \(This computer\): a session on another machine, over SSH or through the session helper, is not counted\./)
+    expect(pages()).not.toMatch(/SSH sessions[^.]*listed as Not recorded/)
+    expect(pages()).toMatch(/Older usage, sessions run outside the app and sessions with no account profile are listed as Not recorded/)
+  })
+  it('the tip says the same, and no longer claims every session', () => {
+    const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.tokenomics')!.variants.primary.body
+    expect(tip).toMatch(/spend dashboard for the Claude and Codex sessions on this computer/)
+    expect(tip).toMatch(/Its header says so: \*\*This computer\*\*\. A session on another machine, over SSH or through the session helper, is not counted\./)
+    expect(tip).not.toMatch(/every Claude and Codex session/)
+  })
+  // TK9 (#565): the page and Settings say states only; the explanation they
+  // carried is here.
+  it('the Feature Guide says what the page\'s states leave out (TK9)', () => {
+    expect(pages()).toMatch(/A transcript the index could not read is counted above the figures, for example 2 transcripts not read, and its usage is missing from them\./)
+    expect(pages()).toMatch(/a notice names it and its tokens/)
+    expect(pages()).toMatch(/with a notice while it runs; the totals are complete throughout\./)
+  })
+  // The Rescan button and its question say one phrase; how long it takes and
+  // that nothing is removed are said here.
+  it('the Feature Guide says what Rescan costs and keeps, which its button and question no longer do (TK9)', () => {
+    expect(pages()).toMatch(/Rescan, which asks first and then reads every transcript again from the start \(it can take a while on a large history and uses disk and processor time while it runs\): nothing is removed and the totals do not double/)
   })
 })
 
@@ -1162,7 +1203,7 @@ describe('app knowledge after the 2.1.1-beta.3 sweep', () => {
       /type the command at the prompt yourself: \/compact, \/model followed by the model, or \/effort followed by the level\./,
       /Constrained Language Mode/,
       /A restored tab of a Codex session that ran on the Codex sign-in already on this computer/,
-      /choose Launch in that confirmation instead, then use Switch account on the running session/,
+      /choose Start in that confirmation instead, then use Switch account on the running session/,
       // 2.1.3-beta.30 (plan section 7, L9): a Claude Code tab through the session helper on a
       // Windows machine raises it through its hooks, so the issue is the usual SSH path's alone.
       /A Windows host on the usual SSH path \(one that does not run through the session helper\) does not raise the attention indicator in this release; .*Workaround: .*keep the session visible/,
@@ -3086,9 +3127,10 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     // machine, again after a new session helper there, and what is lost without it.
     expect(body('remote-sessions')).toContain("The first Codex session on a machine on each Codex account there (and on the machine's own Codex sign-in), and the first after an app update brings a new session helper there, opens on Codex's own Hooks need review screen, about those hooks: choose Trust all and continue. Codex records that trust per account, in the account's own folder there. Without that trust the session runs, but the attention mark does not light up when Codex asks for approval, its status line stays empty, and Restart and a restart of the app may not carry on with the conversation it was on.")
     // Review round 2 (finding 1): the pick opens Codex's own list there; a kept session has none.
-    expect(body('remote-sessions')).toContain("In a Codex session whose Connection is SSH, Restart and pick a conversation opens Codex's own list of conversations on that machine; one whose Connection is SSH Persistent has no such choice, because its Restart opens again the session its machine keeps.")
+    // 2.1.3-beta.34 (Restart session v2): the header's caret keeps Pick a conversation only.
+    expect(body('remote-sessions')).toContain("In a Codex session whose Connection is SSH, Pick a conversation opens Codex's own list of conversations on that machine; one whose Connection is SSH Persistent has no such choice, because its machine keeps the session it is on.")
     expect(body('codex')).toContain("where you type a number to pick one or n for a new one (on another machine, Codex's own list there instead; see Remote sessions)")
-    expect(TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.variants.primary.body).toContain("On another machine (a preview, off by default), Restart and pick a conversation opens Codex's own list there instead, and a session whose Connection is SSH Persistent has only **Restart**: it opens again the session its machine keeps.")
+    expect(TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.variants.primary.body).toContain("On another machine (a preview, off by default), **Pick a conversation** opens Codex's own list there instead, and a session whose Connection is SSH Persistent has no such choice: its machine keeps the session it is on.")
     const k = issue('Codex on another machine (preview): ')!
     // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): on its Codex account signed in there.
     expect(k).toContain("runs through the session helper only, on its Codex account signed in there (or the machine's own Codex sign-in, for a config with no account)")
@@ -4234,5 +4276,44 @@ describe('image paste and the Accounts entry after the lanes merged after L11', 
     const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
     expect(all).not.toContain('What account isolation changed')
     expect(all).not.toContain('under the account\'s line, when a session was refused')
+  })
+})
+
+// 2.1.3-beta.34 (the approved "Restart session" mockup v2): the Feature Guide
+// and Ask Conductor say what the one Restart does, on every kind of tab, and
+// the old Restart menu, its one-click offer and the workaround for Codex's
+// update are gone.
+describe('the one Restart and the harness updates (2.1.3-beta.34)', () => {
+  const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
+  it('the status line section says what Restart does, its warning, and how an update is applied', () => {
+    const t = body('statusline')
+    expect(t).toContain('Restart, at the right of every session\'s status line, on this computer and on another machine alike, for Claude Code and Codex')
+    expect(t).toContain('Every press opens a short warning first, Restart session')
+    expect(t).toContain('Nothing ever restarts by itself.')
+    expect(t).toContain('installs the update where the session runs (this computer, or the machine, through the session helper)')
+    expect(t).toContain('An update that fails ends nothing: the toast says Update failed and why, with Retry, and Restart without update in its More menu.')
+    // Recheck round RSr3: a helper that did not answer is Disconnected too, not a lost session.
+    expect(t).toContain('When that link keeps dropping, or the helper does not answer when the tab attaches again, the tab says Disconnected and Reconnect is the one control that takes a press: it attaches to the session again, as it runs, and ends nothing.')
+  })
+
+  it('no surface describes the old Restart menu or its one-click update offer', () => {
+    const all = APP_KNOWLEDGE_SECTIONS.map((x) => x.body).join('\n')
+    expect(all).not.toContain('has a Restart menu in its status strip')
+    expect(all).not.toContain('the strip offers that in one click')
+    expect(all).not.toContain("choose Restart Codex in the status strip's Restart menu")
+    expect(body('remote-sessions')).toContain('Beside it, a tab whose machine keeps its session has Reconnect')
+    const tip = TIPS_LIBRARY.find((x) => x.id === 'tip.restart-on-machine')!.variants.primary.body
+    expect(tip).not.toContain('Restart** menu')
+    expect(tip).toContain('**Reconnect**')
+  })
+
+  it('a known issue names the update a machine cannot take yet, with its workaround', () => {
+    // Review fix round 1: an update that can never install is not advertised,
+    // and the workaround reads the machine's new version first.
+    expect(body('known-issues')).toContain('Restart with a Codex update on another machine through the session helper (preview): Codex has no install step on a Windows machine, so no Codex update is advertised there')
+    expect(body('known-issues')).toContain('A Codex installed with OpenAI\'s own installer has no install step either')
+    expect(body('known-issues')).toContain('for a machine, press Check on the Machines page so the app reads the new version; then press Restart.')
+    expect(body('statusline')).toContain('its update is advertised only where its install step can run')
+    expect(body('statusline')).toContain('the warning says newer than tested beside it')
   })
 })

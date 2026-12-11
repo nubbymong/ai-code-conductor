@@ -95,7 +95,8 @@ import { forgetCodexSessionGuidance } from '../canvas/codex-guidance'
 import { tryGetProvider } from '../providers'
 import { launchKeptForUpdate, setKeptLaunchBindings, takeKeptSession, type KeptLaunch, type KeptLaunchFacts, type KeptUnseen } from './kept-launches'
 import { HelperPty } from '../session-helper/helper-pty'
-import { getSessionMeta, isPtySessionLive } from '../session-registry'
+import { getSessionMeta } from '../session-registry'
+import { currentRun, isLive, launchProviderOf, pendingStart, restartPending, setLaunchProvider } from './session-directory'
 // B1e: pty-manager.ts's hook transcript route asks it, through this module (its one import of the kept-session seam).
 export { keptForItsTab } from './kept-launches'
 
@@ -161,12 +162,12 @@ export interface LaunchBindingPorts {
 
 /** What the ledger asks of a store: whether it holds a key. A map, a set and a weak map all answer, and none can be written through this. */
 type Held = Pick<ReadonlySet<unknown>, 'has'>
-/** The per-session stores of pty-manager.ts the ports above do not carry, each by its own name there: these 22 and no other (a misspelt or a missing one does not compile). */
+/** The per-session stores of pty-manager.ts the ports above do not carry, each by its own name there: these 17 and no other (a misspelt or a missing one does not compile). */
 export interface LedgerStores {
-  sshNonceBySession: Held; sshEntryNonceBySession: Held; pendingWrites: Held; launchPendingSessions: Held; sshFlows: Held; shellOnlyProfileHolds: Held
-  refreshWaitSpawns: Held; windowClosersOnExit: Held; codexHooksHeard: Held; codexResumedById: Held; codexRefusedHookLogged: Held
+  sshNonceBySession: Held; sshEntryNonceBySession: Held; sshFlows: Held; shellOnlyProfileHolds: Held
+  windowClosersOnExit: Held; codexHooksHeard: Held; codexResumedById: Held; codexRefusedHookLogged: Held
   agentRunFolders: Pick<ReadonlyMap<unknown, { sessionId: string }>, 'values'>; uncertainCodexConversations: Held; endingCodexRuns: Held; lastResumeTarget: Held
-  sshTargetBySession: Held; endDispatchedBySession: Held; sshSetupTargetBySession: Held; sshTmuxWrappedBySession: Held; sshOscBuffers: Held; recentWrites: Held; restartKills: Held
+  sshTargetBySession: Held; endDispatchedBySession: Held; sshSetupTargetBySession: Held; sshTmuxWrappedBySession: Held; sshOscBuffers: Held
 }
 
 let registered: LaunchBindingPorts | null = null
@@ -644,14 +645,12 @@ export function removeFailedLaunchFiles(sessionId: string): void {
   try { removeLocalSessionStatusUrl(sessionId) } catch { /* best-effort */ }
 }
 
-/** 2.1.3-beta.19 section 2: the provider each session's local launch (or
- *  take-over) started, by the tab's id, until its teardown's first part. */
-const launchProviders = new Map<string, ProviderId>()
-
 /** pty-manager.ts, once a local launch has registered its session (and a
- *  take-over, here): the provider that launch started. */
+ *  take-over, here): the provider that launch started, kept on the tab's
+ *  record (session-directory.ts `launchProvider`; 2.1.3-beta.19 section 2,
+ *  beta.34 S2.2) until its teardown's first part. */
 export function noteLaunchProvider(sessionId: string, id: ProviderId): void {
-  launchProviders.set(sessionId, id)
+  setLaunchProvider(sessionId, id)
 }
 
 /** The lifecycle objects asked for a session (its teardown's first part, its
@@ -660,7 +659,7 @@ export function noteLaunchProvider(sessionId: string, id: ProviderId): void {
  *  failed before it registered) or its provider has none, each of which does
  *  nothing for a session it holds nothing for. */
 function lifecyclesFor(sessionId: string): ProviderLifecycle[] {
-  const id = launchProviders.get(sessionId)
+  const id = launchProviderOf(sessionId)
   const own = id ? tryGetProvider(id)?.lifecycle : undefined
   if (own) return [own]
   return PROVIDER_IDS.flatMap((each) => {
@@ -677,9 +676,16 @@ export function lifecycleCore(): LifecycleCore {
 }
 
 /**
- * beta.33 S2.1.1 (planning #307 phase 3): what pty-manager.ts and the session
- * registry hold for `sessionId` now, one answer a store, for the teardown
- * ledger (tests/unit/sessions/teardown-ledger.test.ts). The ledger names no
+ * beta.33 S2.1.1 (planning #307 phase 3): what pty-manager.ts, the session
+ * directory and the session registry hold for `sessionId` now, one answer a
+ * store, for the teardown ledger (tests/unit/sessions/teardown-ledger.test.ts).
+ * Four facts are the tab record's fields since beta.34 S2.2, and are read from
+ * the session directory itself, under the names they had as stores: the run
+ * (ptySessions), the pending start (refreshWaitSpawns), the Restart mark
+ * (restartKills) and the live mark (livePtySessions). Three more are the
+ * current run's input since S2.4, read the same way: its launch line's hold
+ * (launchPendingSessions), the writes held behind it (pendingWrites) and its
+ * last submitted write (recentWrites). The ledger names no
  * provider, so a store of the second provider's launch is answered under its
  * name with that provider's word dropped (SESSION_STORE_NAMES gives the real
  * one). A store keyed by a process, a lease or a conversation is answered over
@@ -688,8 +694,8 @@ export function lifecycleCore(): LifecycleCore {
  * so itself; nothing here reads "not held" by default.
  */
 export const SESSION_STORE_NAMES = {
-  ptySessions: 'ptySessions', refreshWaitSpawns: 'refreshWaitSpawns', restartKills: 'restartKills', agentRunFolders: 'agentRunFolders',
-  launchPendingSessions: 'launchPendingSessions', pendingWrites: 'pendingWrites', recentWrites: 'recentWrites',
+  ptySessions: 'session-directory run', refreshWaitSpawns: 'session-directory starting', restartKills: 'session-directory restartMark', agentRunFolders: 'agentRunFolders',
+  launchPendingSessions: 'session-directory run.input.launchPending', pendingWrites: 'session-directory run.input.pending', recentWrites: 'session-directory run.input.lastSubmit',
   sshNonceBySession: 'sshNonceBySession', sshEntryNonceBySession: 'sshEntryNonceBySession', sshFlows: 'sshFlows', sshOscBuffers: 'sshOscBuffers',
   sshTargetBySession: 'sshTargetBySession', sshSetupTargetBySession: 'sshSetupTargetBySession', endDispatchedBySession: 'endDispatchedBySession',
   sshTmuxWrappedBySession: 'sshTmuxWrappedBySession',
@@ -700,7 +706,7 @@ export const SESSION_STORE_NAMES = {
   uncertainConversations: 'uncertainCodexConversations', lastResumeTarget: 'lastResumeTarget', indexedRuns: 'indexedRuns',
   notIndexedSessions: 'notIndexedSessions', claudeTranscripts: 'claudeTranscripts', claudeFolders: 'claudeFolders',
   windowClosersOnExit: 'windowClosersOnExit', shellOnlyProfileHolds: 'shellOnlyProfileHolds',
-  livePtySessions: 'session-registry livePtySessions', sessionMeta: 'session-registry registry',
+  livePtySessions: 'session-directory live', sessionMeta: 'session-registry registry',
 } as const
 export type SessionStoreFact = keyof typeof SESSION_STORE_NAMES
 export function sessionStoresForTest(sessionId: string, keys: { runs?: readonly pty.IPty[]; leases?: readonly AccountLease[]; conversations?: readonly string[] } = {}): Record<SessionStoreFact, boolean | null> {
@@ -715,19 +721,26 @@ export function sessionStoresForTest(sessionId: string, keys: { runs?: readonly 
   facts.takenLeases = over(keys.leases, stores.takenCodexLeases)
   facts.windowClosersOnExit = over(keys.runs, stores.windowClosersOnExit)
   facts.uncertainConversations = over(keys.conversations?.map((c) => c.toLowerCase()), stores.uncertainCodexConversations)
-  facts.livePtySessions = isPtySessionLive(sessionId)
+  facts.ptySessions = currentRun(sessionId) !== null
+  const input = currentRun(sessionId)?.input
+  facts.launchPendingSessions = input?.launchPending === true
+  facts.pendingWrites = (input?.pending.length ?? 0) > 0
+  facts.recentWrites = (input?.lastSubmit ?? null) !== null
+  facts.refreshWaitSpawns = pendingStart(sessionId) !== undefined
+  facts.restartKills = restartPending(sessionId)
+  facts.livePtySessions = isLive(sessionId)
   facts.sessionMeta = getSessionMeta(sessionId) !== undefined
   return facts
 }
 /** The process now registered for `sessionId` (the key of the process-keyed facts), for a harness that never made it: a tab through the helper on another machine. */
-export function sessionRunForTest(sessionId: string): pty.IPty | undefined { return ports().ptySessions.get(sessionId)?.ptyProcess }
+export function sessionRunForTest(sessionId: string): pty.IPty | undefined { return currentRun(sessionId)?.ptyProcess }
 
 /** Teardown, first part (cleanupSessionResources): what the session's
  *  provider's own launch holds goes, by its lifecycle object's unbind (a Codex
  *  session's account lease). Nothing happens when none is held. */
 export function unbindLaunchProvider(sessionId: string): void {
   const lifecycles = lifecyclesFor(sessionId)
-  launchProviders.delete(sessionId)
+  setLaunchProvider(sessionId, null)
   for (const lifecycle of lifecycles) lifecycle.unbind(sessionId, lifecycleCore())
 }
 
@@ -897,3 +910,10 @@ export function holdKeptLaunchFiles(kept: KeptLaunch): void {
 }
 
 setKeptLaunchBindings({ describe: describeLaunch, remove: removeKeptLaunchFiles, hold: holdKeptLaunchFiles, serve: serveKeptLaunchUnseen, unserve: unserveKeptLaunchUnseen })
+
+/** beta.34 S2.1.2 (planning #307 phase 3): whether this module's two sets of
+ *  a session served while its tab is not shown hold `sessionId`, for the
+ *  teardown ledger only (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
+export function servedStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {
+  return { unseenServed: unseenServed.has(sessionId), servedTokens: servedTokens.has(sessionId) }
+}

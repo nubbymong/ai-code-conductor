@@ -8,7 +8,9 @@
  * first output. A press that was refused changes nothing. The word fades in
  * when it changes (never on its first draw), and with reduced motion it
  * changes at once. The same for a terminal-only tab's Restart and for the
- * Restart menu of a tab on another machine (RemoteRestartControl).
+ * Restart of a tab on another machine. 2.1.3-beta.34 (the approved "Restart
+ * session" mockup v2): every press opens the warning first
+ * (components/RestartControl.tsx), and its Restart restarts.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React, { createElement } from 'react'
@@ -36,18 +38,17 @@ const profilesState: { profiles: any[] } = vi.hoisted(() => ({ profiles: [] }))
 vi.mock('../../../src/renderer/stores/accountProfilesStore', () => ({ useAccountProfilesStore: (sel: any) => sel(profilesState) }))
 vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({
   useRestartSession: () => ({ restart: () => { restartState.calls++; return restartState.result } }),
+  restartSessionNow: () => { restartState.calls++; return restartState.result },
 }))
-// The one-click offer to restart the CLI on its machine is shown (its notice is on screen).
+// Main's ok to restart the CLI on its machine (2.1.3-beta.34: the one Restart of such a tab).
 vi.mock('../../../src/renderer/lib/remoteProgramRestart', async (original) => ({
   ...(await original<typeof import('../../../src/renderer/lib/remoteProgramRestart')>()),
-  updateInstalledOnScreen: () => true,
   restartProgramOnMachine: async () => { programRestart.calls++; return { ok: true as const } },
 }))
 vi.mock('../../../src/renderer/hooks/useSwitchAccount', () => ({ useSwitchAccount: () => () => {} }))
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
 
 const { default: SessionStatusStrip } = await import('../../../src/renderer/components/SessionStatusStrip')
-const { RemoteRestartControl } = await import('../../../src/renderer/components/RemoteRestartControl')
 const { RestartWord, restartWord, RESTART_RAISED_STYLE } = await import('../../../src/renderer/components/RestartWord')
 const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
 const { useSwitchDialogStore } = await import('../../../src/renderer/components/switch-account/SwitchAccountDialog')
@@ -83,13 +84,21 @@ const button = () => container.querySelector('[data-testid="strip-restart"]') as
 const word = () => container.querySelector('[data-testid="restart-word"]') as HTMLElement
 const fadedIn = () => word().querySelector('.restart-word-in') !== null
 const link = (state: 'attaching' | 'restarting' | 'off' | null) => act(() => { useTabLinkStore.getState().set('s1', state) })
+const warningEl = () => document.body.querySelector('[data-testid="restart-warning"]')
+/** A press, then the warning's Restart (2.1.3-beta.34): a press the control
+ *  does not take opens no warning, and nothing more happens. */
+const pressRestart = async () => {
+  act(() => { button().click() })
+  const go = document.body.querySelector('[data-testid="restart-warning-restart"]') as HTMLButtonElement | null
+  if (go) await act(async () => { go.click(); await Promise.resolve(); await Promise.resolve() })
+}
 
 describe('the status line\'s Restart reads Restarting while its tab restarts', () => {
-  it('a press that restarts: Restarting, its tab\'s link restarting; the new start\'s first output: Restart again', () => {
+  it('a press that restarts: Restarting, its tab\'s link restarting; the new start\'s first output: Restart again', async () => {
     strip()
     expect(button().textContent).toBe('Restart')
     expect(button().getAttribute('title')).toBe('Restart session')
-    act(() => { button().click() })
+    await pressRestart()
     expect(restartState.calls).toBe(1)
     expect(useTabLinkStore.getState().links.s1).toBe('restarting')
     expect(button().textContent).toBe('Restarting')
@@ -100,16 +109,16 @@ describe('the status line\'s Restart reads Restarting while its tab restarts', (
     expect(word().hasAttribute('data-restarting')).toBe(false)
   })
 
-  it('a press that was refused (restart() false): nothing is held back, the word stays', () => {
+  it('a press that was refused (restart() false): nothing is held back, the word stays', async () => {
     restartState.result = false
     strip()
-    act(() => { button().click() })
+    await pressRestart()
     expect(restartState.calls).toBe(1)
     expect(useTabLinkStore.getState().links.s1).toBeUndefined()
     expect(button().textContent).toBe('Restart')
   })
 
-  it('the app\'s own restart (a lost terminal started again) reads Restarting too; re-attaching and off do not', () => {
+  it('the app\'s own restart (a lost terminal started again) reads Restarting too; re-attaching and off do not', async () => {
     strip()
     link('restarting')
     expect(button().textContent).toBe('Restarting')
@@ -119,7 +128,7 @@ describe('the status line\'s Restart reads Restarting while its tab restarts', (
     expect(button().textContent).toBe('Restart')
   })
 
-  it('the word fades in when it changes, never on its first draw; the strip keeps one button', () => {
+  it('the word fades in when it changes, never on its first draw; the strip keeps one button', async () => {
     strip()
     expect(fadedIn()).toBe(false)
     link('restarting')
@@ -137,7 +146,7 @@ describe('the status line\'s Restart reads Restarting while its tab restarts', (
     expect(fadedIn()).toBe(false)
   })
 
-  it('reduced motion: the word changes at once, with no fade', () => {
+  it('reduced motion: the word changes at once, with no fade', async () => {
     reduced = true
     strip()
     link('restarting')
@@ -145,22 +154,22 @@ describe('the status line\'s Restart reads Restarting while its tab restarts', (
     expect(fadedIn()).toBe(false)
   })
 
-  it('a terminal-only tab\'s Restart does the same', () => {
+  it('a terminal-only tab\'s Restart does the same', async () => {
     sessionState.sessions = [{ id: 's1', shellOnly: true, createdAt: 1 }]
     strip()
     expect(button().textContent).toBe('Restart')
-    act(() => { button().click() })
+    await pressRestart()
     expect(useTabLinkStore.getState().links.s1).toBe('restarting')
     expect(button().textContent).toBe('Restarting')
   })
 
   // Lane V1 review (MINOR 2; the approved mockup's Restart state): while the
   // tab restarts the button is raised and takes no press.
-  it('Restarting is raised, not the muted ghost: primary text, a subtle border, a 7% fill; no danger tint under the pointer; a press does nothing', () => {
+  it('Restarting is raised, not the muted ghost: primary text, a subtle border, a 7% fill; no danger tint under the pointer; a press does nothing', async () => {
     strip()
     expect(button().style.color).toBe('var(--text-muted)')
     expect(button().hasAttribute('aria-disabled')).toBe(false)
-    act(() => { button().click() })
+    await pressRestart()
     expect(restartState.calls).toBe(1)
     expect(button().textContent).toBe('Restarting')
     expect(button().getAttribute('aria-disabled')).toBe('true')
@@ -172,15 +181,15 @@ describe('the status line\'s Restart reads Restarting while its tab restarts', (
     expect(button().style.color).toBe('var(--text-primary)')
     expect(button().style.background).not.toContain('--status-danger')
     // A second press does not restart the CLI that is starting.
-    act(() => { button().click() })
-    act(() => { button().click() })
+    await pressRestart()
+    await pressRestart()
     expect(restartState.calls).toBe(1)
     expect(useTabLinkStore.getState().links.s1).toBe('restarting')
     // The new start's first output: the ghost again, and it takes a press.
     link(null)
     expect(button().getAttribute('aria-disabled')).toBeNull()
     expect(button().style.color).toBe('var(--text-muted)')
-    act(() => { button().click() })
+    await pressRestart()
     expect(restartState.calls).toBe(2)
   })
 
@@ -190,141 +199,97 @@ describe('the status line\'s Restart reads Restarting while its tab restarts', (
   // controls and takes no press (it took one before, lane V1). The ways out
   // stay: a link that is off has its notice's Retry (utils/helperUpdate.ts),
   // and the session menu keeps its Restart.
-  it('re-attaching and a link that is off hold Restart back: it takes no press, and says so to a reader', () => {
+  it('re-attaching and a link that is off hold Restart back: it takes no press, and says so to a reader', async () => {
     strip()
     link('attaching')
     expect(button().getAttribute('aria-disabled')).toBe('true')
     expect(button().style.color).toBe('var(--text-muted)')
-    act(() => { button().click() })
+    await pressRestart()
     expect(restartState.calls).toBe(0)
     link('off')
     expect(button().getAttribute('aria-disabled')).toBe('true')
-    act(() => { button().click() })
+    await pressRestart()
     expect(restartState.calls).toBe(0)
     // Live again: it takes a press.
     link(null)
     expect(button().hasAttribute('aria-disabled')).toBe(false)
-    act(() => { button().click() })
+    await pressRestart()
     expect(restartState.calls).toBe(1)
   })
 
-  it('a terminal-only tab\'s Restart is held back the same while its tab re-attaches or is off', () => {
+  it('a terminal-only tab\'s Restart is held back the same while its tab re-attaches or is off', async () => {
     sessionState.sessions = [{ id: 's1', shellOnly: true, createdAt: 1 }]
     strip()
     for (const state of ['attaching', 'off'] as const) {
       link(state)
       expect(button().getAttribute('aria-disabled'), state).toBe('true')
-      act(() => { button().click() })
+      await pressRestart()
       expect(restartState.calls, state).toBe(0)
     }
     link(null)
-    act(() => { button().click() })
+    await pressRestart()
     expect(restartState.calls).toBe(1)
   })
 
-  it('a terminal-only tab\'s Restart is raised and inert while it restarts too', () => {
+  it('a terminal-only tab\'s Restart is raised and inert while it restarts too', async () => {
     sessionState.sessions = [{ id: 's1', shellOnly: true, createdAt: 1 }]
     strip()
-    act(() => { button().click() })
+    await pressRestart()
     expect(button().getAttribute('aria-disabled')).toBe('true')
     expect(button().style.color).toBe('var(--text-primary)')
-    act(() => { button().click() })
+    await pressRestart()
     expect(restartState.calls).toBe(1)
   })
 
-  it('restartWord: the two words', () => {
+  it('restartWord: the two words', async () => {
     expect(restartWord(false)).toBe('Restart')
     expect(restartWord(true)).toBe('Restarting')
   })
 })
 
-describe('the Restart menu of a tab on another machine (RemoteRestartControl)', () => {
-  const session = { id: 's1', label: 'pi work', provider: 'claude', sessionType: 'ssh', remoteVia: 'helper', createdAt: 1, sshConfig: { host: 'pi.lan', port: 22, username: 'dev', remotePath: '~' } } as any
-  const draw = () => act(() => { root.render(<RemoteRestartControl session={session} machine="Pi" onNote={() => {}} pillClass="pill" />) })
-  const trigger = () => container.querySelector('[data-testid="remote-restart"]') as HTMLButtonElement
-  const item = (key: string) => document.body.querySelector(`[data-testid="remote-restart-${key}"]`) as HTMLButtonElement | null
+describe('the one Restart of a tab on another machine reads Restarting too (2.1.3-beta.34)', () => {
+  const remote = () => { sessionState.sessions = [{ id: 's1', label: 'pi work', provider: 'claude', sessionType: 'ssh', remoteVia: 'helper', createdAt: 1, sshConfig: { host: 'pi.lan', port: 22, username: 'dev', remotePath: '~' } }] }
 
-  it('its trigger reads Restarting while the tab restarts; its Restart item makes it so, a refused one does not', () => {
-    draw()
-    expect(trigger().textContent).toBe('Restart')
-    act(() => { trigger().click() })
-    act(() => { item('tab')!.click() })
+  it('its warning\'s Restart restarts the CLI on its machine: Restarting, raised, no press; Restart again on the first output', async () => {
+    remote()
+    strip()
+    expect(button().textContent).toBe('Restart')
+    await pressRestart()
+    expect(programRestart.calls).toBe(1)
     expect(useTabLinkStore.getState().links.s1).toBe('restarting')
-    expect(trigger().textContent).toBe('Restarting')
-    link(null)
-    expect(trigger().textContent).toBe('Restart')
-    restartState.result = false
-    act(() => { trigger().click() })
-    act(() => { item('tab')!.click() })
-    expect(useTabLinkStore.getState().links.s1).toBeUndefined()
-    expect(trigger().textContent).toBe('Restart')
-  })
-})
-
-describe('the remote Restart menu while its tab restarts (lane V1 review, MINOR 2)', () => {
-  const session = { id: 's1', label: 'pi work', provider: 'claude', sessionType: 'ssh', remoteVia: 'helper', createdAt: 1, sshConfig: { host: 'pi.lan', port: 22, username: 'dev', remotePath: '~' } } as any
-  const draw = () => act(() => { root.render(<RemoteRestartControl session={session} machine="Pi" onNote={() => {}} pillClass="pill" />) })
-  const trigger = () => container.querySelector('[data-testid="remote-restart"]') as HTMLButtonElement
-  const offer = () => container.querySelector('[data-testid="remote-update-offer"]') as HTMLButtonElement | null
-  const menu = () => document.body.querySelector('[data-testid="remote-restart-menu"]')
-
-  it('its trigger is raised and does not open; the menu it had open closes; Restart is a plain menu when it is back', () => {
-    draw()
-    act(() => { trigger().click() })
-    expect(menu()).not.toBeNull()
-    link('restarting')
-    expect(menu()).toBeNull()
-    expect(trigger().textContent).toBe('Restarting')
-    expect(trigger().getAttribute('aria-disabled')).toBe('true')
-    expect(trigger().style.color).toBe('var(--text-primary)')
-    expect(trigger().style.borderColor).toBe('var(--border-subtle)')
-    expect(trigger().style.background).toContain('var(--text-primary) 7%')
-    act(() => { trigger().click() })
-    expect(menu()).toBeNull()
-    expect(restartState.calls).toBe(0)
-    link(null)
-    expect(trigger().hasAttribute('aria-disabled')).toBe(false)
-    act(() => { trigger().click() })
-    expect(menu()).not.toBeNull()
-  })
-
-  it('the one-click offer to restart the CLI on its machine takes no press while the tab restarts: it is not drawn then, not a live-looking button that does nothing', () => {
-    draw()
-    expect(offer()).not.toBeNull()
-    act(() => { offer()!.click() })
-    expect(programRestart.calls).toBe(1)
-    link('restarting')
-    expect(offer()).toBeNull()
-    expect(container.querySelector('[data-testid="remote-update-offer"]')).toBeNull()
+    expect(button().textContent).toBe('Restarting')
+    expect(button().getAttribute('aria-disabled')).toBe('true')
+    expect(button().style.color).toBe('var(--text-primary)')
+    expect(button().style.background).toContain('var(--text-primary) 7%')
+    act(() => { button().click() })
+    expect(warningEl()).toBeNull()
     expect(programRestart.calls).toBe(1)
     link(null)
-    expect(offer()).not.toBeNull()
-    act(() => { offer()!.click() })
-    expect(programRestart.calls).toBe(2)
+    expect(button().textContent).toBe('Restart')
+    expect(button().hasAttribute('aria-disabled')).toBe(false)
   })
 
-  // The review round of lane V3 (NIT 12): re-attaching or off, the strip
-  // dims the menu's trigger and takes no press, and the plain Restart says
-  // so with aria-disabled; this trigger said nothing. It is held back, not
-  // raised: the raised look is Restarting's alone.
-  it('re-attaching and off: the trigger says it takes no press, opens nothing, closes the menu it had open, and is not raised', () => {
-    for (const state of ['attaching', 'off'] as const) {
+  // The review round of lane V3 (NIT 12), carried to the warning: re-attaching
+  // or off, the control says it takes no press, opens nothing, and closes the
+  // warning it had open; it is held back, not raised.
+  it('re-attaching, restarting and off: the warning it had open closes, none opens, and it is not raised unless restarting', () => {
+    remote()
+    for (const state of ['attaching', 'restarting', 'off'] as const) {
       link(null)
-      draw()
-      act(() => { trigger().click() })
-      expect(menu()).not.toBeNull()
+      strip()
+      act(() => { button().click() })
+      expect(warningEl(), state).not.toBeNull()
       link(state)
-      expect(menu(), state).toBeNull()
-      expect(trigger().getAttribute('aria-disabled'), state).toBe('true')
-      expect(trigger().textContent, state).toBe('Restart')
-      expect(trigger().style.borderColor, state).not.toBe('var(--border-subtle)')
-      act(() => { trigger().click() })
-      expect(menu(), state).toBeNull()
+      expect(warningEl(), state).toBeNull()
+      expect(button().getAttribute('aria-disabled'), state).toBe('true')
+      act(() => { button().click() })
+      expect(warningEl(), state).toBeNull()
+      if (state !== 'restarting') expect(button().style.borderColor, state).not.toBe('var(--border-subtle)')
     }
     link(null)
-    expect(trigger().hasAttribute('aria-disabled')).toBe(false)
-    act(() => { trigger().click() })
-    expect(menu()).not.toBeNull()
+    expect(button().hasAttribute('aria-disabled')).toBe(false)
+    act(() => { button().click() })
+    expect(warningEl()).not.toBeNull()
   })
 })
 
@@ -410,7 +375,10 @@ describe('the strip is held back while its tab is not live (lane V3, b3)', () =>
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*:root \{[^}]*--m-light: 0ms/)
     // Restart, in either place, is the one the raise rule names.
     strip()
-    expect(button().hasAttribute('data-strip-restart')).toBe(true)
-    expect(button().parentElement!.hasAttribute('data-strip-ctrl')).toBe(true)
+    // 2.1.3-beta.34: the control and its Reconnect sit in one box, the one
+    // the raise rule names, a child of the controls.
+    const box = button().closest('[data-strip-restart]') as HTMLElement
+    expect(box).not.toBeNull()
+    expect(box.parentElement!.hasAttribute('data-strip-ctrl')).toBe(true)
   })
 })

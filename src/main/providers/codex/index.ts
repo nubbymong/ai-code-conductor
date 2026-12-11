@@ -22,7 +22,8 @@ import { deployCodexHookScripts, writeCodexHookFile, removeCodexHookFile, remove
 import type { SecureHookFolders } from './hooks'
 import { rewriteKeptCodexHookFile } from './kept-hooks'
 import { CODEX_PINNED_CLI_VERSION, CODEX_MIN_SUPPORTED_VERSION, CODEX_MAX_TESTED_VERSION } from './cli-contract'
-import { codexInstallRecipes } from './install-recipes'
+import { codexInstallRecipes, codexUpdateArgv, codexUpdateEndsFirst } from './install-recipes'
+import { fetchCodexLatestVersion } from '../../sentinel/sentinel-codex-changelog'
 import { codexOperationBaseEnv } from './process-env'
 import { runCodexCli, defaultCodexRunDeps } from './cli-runner'
 import { codexCliEnv } from './cli-env'
@@ -566,6 +567,9 @@ export interface CodexRealmSource {
 
 /** What the composition root hands the package: the ports it does not own. */
 export interface CodexPackageDeps {
+  /** 2.1.3-beta.34 (Restart session v2, D7): the read of the newest stable
+   *  release (tests). Absent: GitHub's public API (fetchCodexLatestVersion). */
+  latestRelease?: () => Promise<string | null>
   /** The registry's realms. Until the composition root supplies them the
    *  package exposes no auth or folder operations, and the capabilities that
    *  need them stay `unknown`. */
@@ -674,6 +678,13 @@ export function createCodexPackage(deps: CodexPackageDeps = {}): ProviderPackage
       discover,
       installRecipes: codexInstallRecipes,
       supportedVersions: Object.freeze({ minimum: CODEX_MIN_SUPPORTED_VERSION, maximumTested: CODEX_MAX_TESTED_VERSION }),
+      // 2.1.3-beta.34 (Restart session v2, D4 and D7): the newest stable
+      // release, and the install step a restart runs while one is waiting.
+      update: {
+        latestRelease: () => (deps.latestRelease ?? fetchCodexLatestVersion)(),
+        argv: codexUpdateArgv,
+        endsFirst: codexUpdateEndsFirst,
+      },
       // P3.9 (row 39): the proven CLI's own model list, in a fresh empty
       // home (model-catalogue.ts). Only the CLI this package last proved.
       modelCatalogue: (opts) => {

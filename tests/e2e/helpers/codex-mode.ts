@@ -231,14 +231,15 @@ export async function answerFirstScreen(page: Page, sid: string, kind: FirstScre
   return rows.join('\n')
 }
 
-/** Restart the tab on screen with the header's Restart, Restart (a fresh
+/** Restart the tab on screen with the status line's Restart (2.1.3-beta.34:
+ *  the one Restart of every tab), through its warning's Restart (a fresh
  *  start, no conversation picker). */
 export async function restartFresh(page: Page): Promise<void> {
-  const button = page.locator('[data-testid="codex-restart"]').filter({ visible: true })
-  await expect(button, 'the tab header has no Restart (codex-restart)').toHaveCount(1, { timeout: 10000 })
+  const button = page.locator('[data-testid="strip-restart"]').filter({ visible: true })
+  await expect(button, 'the status line has no Restart (strip-restart)').toHaveCount(1, { timeout: 10000 })
   await button.click()
-  await expect(page.locator('[data-testid="codex-restart-menu"]')).toBeVisible({ timeout: 5000 })
-  await page.locator('[data-testid="codex-restart-fresh"]').click()
+  await expect(page.locator('[data-testid="restart-warning"]')).toBeVisible({ timeout: 5000 })
+  await page.locator('[data-testid="restart-warning-restart"]').click()
 }
 
 /** Settings, Accounts, and its Codex row. */

@@ -7,6 +7,7 @@ import { atomicWriteSecure, mkdirSecure, hardenCredentialDir } from '../account-
 import { logWarn } from '../debug-logger'
 import { SID_RE } from '../session-helper/protocol'
 import { localSessionFilesDir } from './local-session-files-dir'
+import { isAskConductorSession } from '../ask-conductor/ask-sessions'
 
 /**
  * Path to the local-session settings file. Mirrors the SSH remote layout
@@ -99,6 +100,12 @@ export interface WriteSessionSettingsOptions {
 // the session the connection is bound to, and lists that session's own canvas
 // decisions not yet with the agent, so the agent can always pull one.
 const CANVAS_TOOL_PERMISSIONS = ['mcp__conductor__canvas_snapshot', 'mcp__conductor__canvas_review', 'mcp__conductor__canvas_inbox']
+
+// 2.1.3-beta.34 (the approved "Ask Conductor with mods" v2): the read-only
+// app_state tool, pre-allowed for an Ask Conductor launch alone (the only
+// session it is offered to, ask-conductor/app-state-tool.ts). It takes no
+// argument and changes nothing; every other session's file stays as it was.
+const ASK_TOOL_PERMISSIONS = ['mcp__conductor__app_state']
 
 /**
  * The sessions whose latest launch got no status line from the app: the
@@ -225,15 +232,16 @@ export function writeLocalSessionSettings(sessionId: string, opts: WriteSessionS
   // user already has there. Shape-defensive: a malformed permissions value in
   // the shared file is left exactly as it was (never "repaired" into shape).
   if (opts.allowCanvasTools) {
+    const allowTools = isAskConductorSession(sessionId) ? [...CANVAS_TOOL_PERMISSIONS, ...ASK_TOOL_PERMISSIONS] : CANVAS_TOOL_PERMISSIONS
     const permissions = sesCfg.permissions
     if (permissions === undefined) {
-      sesCfg.permissions = { allow: [...CANVAS_TOOL_PERMISSIONS] }
+      sesCfg.permissions = { allow: [...allowTools] }
     } else if (permissions && typeof permissions === 'object' && !Array.isArray(permissions)) {
       const perm = { ...(permissions as Record<string, unknown>) }
       const allow = Array.isArray(perm.allow) ? perm.allow : perm.allow === undefined ? [] : null
       if (allow !== null) {
         const merged = [...allow]
-        for (const tool of CANVAS_TOOL_PERMISSIONS) if (!merged.includes(tool)) merged.push(tool)
+        for (const tool of allowTools) if (!merged.includes(tool)) merged.push(tool)
         perm.allow = merged
         sesCfg.permissions = perm
       }
@@ -360,8 +368,17 @@ function relayConductorEntry(relay: HeldToolRelay): Record<string, unknown> {
  * owner-only writer. FAIL-SAFE: on anything but 'switched' the file is as it
  * was, and the session keeps its loopback route. The paths go into this
  * session's own file and nowhere else.
+ *
+ * 2.1.3-beta.34: the session helper switches the file just before its holder
+ * launches the session (a direct start's CLI reads it at once), so a launch
+ * the holder then refuses needs the switch taken back before the usual start
+ * reads the file. `onSwitched` is handed that way back once the file is
+ * switched: while the `conductor` entry is still the relay this switch wrote,
+ * it is the loopback entry the file held before again (every other key as
+ * the file holds it then), true once written. The credential stays in its
+ * closure, never in a log line.
  */
-export function switchMcpConfigToHelper(a: { configPath: string; sessionId: string; relay: HeldToolRelay; platform?: NodeJS.Platform }): HelperMcpConfigResult {
+export function switchMcpConfigToHelper(a: { configPath: string; sessionId: string; relay: HeldToolRelay; platform?: NodeJS.Platform; onSwitched?: (back: () => boolean) => void }): HelperMcpConfigResult {
   const cfgPath = a.configPath
   let cfg: unknown
   try {
@@ -377,8 +394,25 @@ export function switchMcpConfigToHelper(a: { configPath: string; sessionId: stri
   if (!relayPathWritable(a.relay.helperPath, win32) || !relayPathWritable(a.relay.store, win32) || !SID_RE.test(a.relay.sid)) return 'unsafe-path'
   // Each key keeps its place: an existing key set again in a literal stays
   // where it was, so only the `conductor` entry's own text changes.
-  const next = { ...(cfg as Record<string, unknown>), mcpServers: { ...(servers as Record<string, unknown>), conductor: relayConductorEntry(a.relay) } }
-  return writeJsonSecurely(cfgPath, next) ? 'switched' : 'not-written'
+  const relay = relayConductorEntry(a.relay)
+  const next = { ...(cfg as Record<string, unknown>), mcpServers: { ...(servers as Record<string, unknown>), conductor: relay } }
+  if (!writeJsonSecurely(cfgPath, next)) return 'not-written'
+  const loopback = (servers as Record<string, unknown>).conductor
+  a.onSwitched?.(() => {
+    let now: unknown
+    try {
+      now = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'))
+    } catch {
+      return false
+    }
+    if (!now || typeof now !== 'object' || Array.isArray(now)) return false
+    const nowServers = (now as Record<string, unknown>).mcpServers
+    if (!nowServers || typeof nowServers !== 'object' || Array.isArray(nowServers)) return false
+    // Only the relay this switch wrote is taken back.
+    if (JSON.stringify((nowServers as Record<string, unknown>).conductor) !== JSON.stringify(relay)) return false
+    return writeJsonSecurely(cfgPath, { ...(now as Record<string, unknown>), mcpServers: { ...(nowServers as Record<string, unknown>), conductor: loopback } })
+  })
+  return 'switched'
 }
 
 /**

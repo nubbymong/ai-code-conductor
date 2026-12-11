@@ -6,12 +6,11 @@ import { useContainFocus } from '../onboarding/contain-focus'
 import { useOccludesNativePanes } from '../stores/paneOcclusionStore'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { getResolvedTheme } from '../hooks/useThemeController'
-import { machineLabel, sessionMachine, type HostMachineRef } from '../utils/hostAccounts'
-import { sshKeepsRunning, updateKeepQuestion, type CloseDialogTab } from '../utils/closeDialogText'
+import type { HostMachineRef } from '../utils/hostAccounts'
+import { sshKeepsRunning, updateKeepQuestion } from '../utils/closeDialogText'
 import { NOTHING_KEPT, updateKeepCountsFrom, type UpdateKeepCounts } from '../../shared/update-keep'
-import { resolveIdentityColor, bucketLegacyColorToKey, type IdentityColorKey } from '../../shared/identity-colors'
-import { PROVIDER_NAMES } from '../provider-names'
-import { DEFAULT_PROVIDER_ID, type ProviderId } from '../../shared/providers/ids'
+import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/identity-colors'
+import { TAB_WHERE_WORDS, harnessName, tabHarness, tabMachine, type ChipHarness, type WhereTab } from '../utils/tabWhere'
 
 /**
  * 2.1.3-beta.32 (lane L15; planning #566 and #532's dialog uplift; the
@@ -32,16 +31,8 @@ import { DEFAULT_PROVIDER_ID, type ProviderId } from '../../shared/providers/ids
  */
 
 /** A tab as the dialog reads it once, when it opens: the session store's
- *  record (its name, colour, harness and machine). */
-export type KeepRunningTab = CloseDialogTab & {
-  provider?: ProviderId
-  label?: string
-  customName?: string
-  color?: string
-  identityColorKey?: IdentityColorKey
-  remoteDid?: string
-  sshConfig?: { detachable?: boolean; host?: string; port?: number; username?: string }
-}
+ *  record (its name, colour, harness and machine; utils/tabWhere.ts). */
+export type KeepRunningTab = WhereTab
 
 /** One of the footer's buttons. Its look is the stylesheet's alone (.kr-btn,
  *  the approved mockup's .btn, with its hover), so it is a plain button and
@@ -58,8 +49,8 @@ export const KEEP_RUNNING_WORDS = Object.freeze({
   closeAll: 'Close all',
   cancel: 'Cancel',
   keepRunning: 'Keep running',
-  local: 'Local',
-  terminal: 'Terminal',
+  local: TAB_WHERE_WORDS.local,
+  terminal: TAB_WHERE_WORDS.terminal,
   sessions: 'Sessions',
   version: 'Version',
 })
@@ -67,33 +58,9 @@ export const KEEP_RUNNING_WORDS = Object.freeze({
 /** More chips than this: counts by harness and by machine instead. */
 export const CHIPS_MAX = 8
 
-/** A chip's harness: its CLI's (a provider id), or a plain terminal. */
-export type ChipHarness = { kind: 'cli'; provider: ProviderId } | { kind: 'terminal' }
-
-export function tabHarness(t: KeepRunningTab): ChipHarness {
-  return t.shellOnly ? { kind: 'terminal' } : { kind: 'cli', provider: t.provider ?? DEFAULT_PROVIDER_ID }
-}
-
-/** The harness as words (its title and label). */
-export function harnessName(h: ChipHarness): string {
-  return h.kind === 'terminal' ? KEEP_RUNNING_WORDS.terminal : PROVIDER_NAMES[h.provider] ?? PROVIDER_NAMES[DEFAULT_PROVIDER_ID]
-}
-
 /** A tab's session name: the one the user gave it, else its config's. */
 export function tabName(t: KeepRunningTab): string {
   return t.customName?.trim() || t.label?.trim() || ''
-}
-
-/** The machine a tab runs on, by the machine's own name (carry-notes: never
- *  a session's or a config's): Local; else the added machine's name, as
- *  every surface names it (machineLabel: its host's own name, or the one the
- *  user gave it); else, for a machine not added, the address its SSH config
- *  reaches. */
-export function tabMachine(t: KeepRunningTab, machines: readonly HostMachineRef[]): string {
-  if (t.sessionType === 'local') return KEEP_RUNNING_WORDS.local
-  const ssh = t.sshConfig
-  const m = ssh?.host ? sessionMachine({ ...(t.remoteDid ? { remoteDid: t.remoteDid } : {}), sshConfig: { host: ssh.host, port: ssh.port ?? 22, username: ssh.username ?? '' } }, machines) : undefined
-  return (m ? machineLabel(m) : '') || ssh?.host?.trim() || 'SSH'
 }
 
 /** How many of `tabs` an update now keeps running here (main's answer, as

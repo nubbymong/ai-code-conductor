@@ -32,7 +32,6 @@ vi.mock('../../../src/renderer/hooks/useThemeController', () => ({
 vi.mock('../../../src/renderer/components/PageFrame', () => ({
   default: ({ children }: { children: ReactNode }) => children,
 }))
-vi.mock('../../../src/renderer/components/sentinel/CompatBadge', () => ({ default: () => null }))
 
 import TokenomicsPage from '../../../src/renderer/components/TokenomicsPage'
 import { useTokenomicsStore } from '../../../src/renderer/stores/tokenomicsStore'
@@ -139,14 +138,14 @@ describe('the Tokenomics page re-renders only what changed (MP12 round 1)', () =
     // once (the heatmap's filling line), and the table is not redrawn.
     act(() => { progress({ filesDone: 1, filesTotal: 1, accountReread: { stage: 'reread', done: 3, total: 12 } }) })
     const notice = () => [...container.querySelectorAll('[data-testid="tk-notice"]')].map((n) => n.textContent)
-    expect(notice()).toEqual(['Sorting Codex history by account: 3 of 12 files. Totals are complete; the split by account fills in.'])
+    expect(notice()).toEqual(['Sorting Codex history by account: 3 of 12 files'])
     expect(renders.chip).toBe(2)
     expect(renders.table).toBe(table)
     const kpi = renders.kpi
     // Later ticks change only the count in the notice and the file counters.
     act(() => { progress({ filesDone: 2, filesTotal: 5, accountReread: { stage: 'reread', done: 4, total: 12 } }) })
     act(() => { progress({ filesDone: 3, filesTotal: 5, accountReread: { stage: 'reread', done: 5, total: 12 } }) })
-    expect(notice()).toEqual(['Sorting Codex history by account: 5 of 12 files. Totals are complete; the split by account fills in.'])
+    expect(notice()).toEqual(['Sorting Codex history by account: 5 of 12 files'])
     expect(renders.kpi).toBe(kpi)
     expect(renders.chip).toBe(2)
     expect(renders.table).toBe(table)

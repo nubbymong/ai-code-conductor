@@ -44,6 +44,8 @@ import { codexHeldToolLaunch } from '../../../../src/main/providers/codex/held-t
 import { codexRemoteLaunch, codexRemoteArgs, codexRemoteConversation, codexRemoteProgram, codexAccountField, codexAccountUsage, codexHomeEnv, CODEX_REMOTE_ACCOUNTS, CODEX_REMOTE_USAGE_CURRENT_MS, CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_LAUNCH_FILE, CODEX_SIGN_IN_ARGS } from '../../../../src/main/providers/codex/remote-launch'
 import { helperHookCommandFromEnv } from '../../../../src/main/hooks/helper-hook-commands'
 import { claudeRemoteHookLauncher } from '../../../../src/main/providers/claude/remote-launch'
+import { codexUpdateArgv, codexRemoteUpdateArgv, codexUpdateEndsFirst } from '../../../../src/main/providers/codex/install-recipes'
+import { localUpdateCommand } from '../../../../src/main/program-update'
 import { scriptText } from '../../../../src/main/remote-helper/scripts'
 import { remoteHelperCommands, remoteLaunchSpec } from '../../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord } from '../../../../src/main/remote-helper/machines'
@@ -723,4 +725,65 @@ describe('Codex\'s image paste and account label on a machine (2.1.3-beta.25 pla
     }
   })
 
+})
+
+// 2.1.3-beta.34 (the approved "Restart session" mockup v2, D4 to D6): a
+// restart with a Codex update waiting runs Codex's own package manager, with
+// no terminal and no shell, where the session runs, to exactly the release
+// main read: the npm of the very prefix it is installed in, or its Homebrew;
+// never OpenAI's installer (a script piped to a shell) and never an install
+// of a kind it does not know. On another machine the same, through the
+// session helper's run mode, told by the program's real path there.
+describe('the install step of a restart with a Codex update (2.1.3-beta.34)', () => {
+  it('npm on macOS and Linux: the npm of its own prefix, to exactly that release', () => {
+    expect(codexUpdateArgv('linux', { executable: '/home/dev/.npm-global/lib/node_modules/@openai/codex/bin/codex.js' }, '0.172.0'))
+      .toEqual(['/home/dev/.npm-global/bin/npm', 'install', '-g', '@openai/codex@0.172.0'])
+    expect(codexUpdateArgv('darwin', { executable: '/opt/homebrew/lib/node_modules/@openai/codex/bin/codex.js' }, '0.172.0'))
+      .toEqual(['/opt/homebrew/bin/npm', 'install', '-g', '@openai/codex@0.172.0'])
+  })
+
+  it('a Homebrew cask: its brew, upgrade --cask', () => {
+    expect(codexUpdateArgv('darwin', { executable: '/opt/homebrew/Caskroom/codex/0.170.0/codex' }, '0.172.0'))
+      .toEqual(['/opt/homebrew/bin/brew', 'upgrade', '--cask', 'codex'])
+  })
+
+  it('npm on Windows: npm.cmd, found in PATH\'s full folders and run only through the system cmd.exe, with plain arguments', async () => {
+    const argv = codexUpdateArgv('win32', { executable: 'C:\\Users\\u\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex\\bin\\codex.js' }, '0.172.0') as string[]
+    expect(argv.slice(1)).toEqual(['install', '-g', '@openai/codex@0.172.0'])
+    expect(argv[0]).toMatch(/^npm\.cmd$/i)
+    expect(await localUpdateCommand(argv, 'win32', { SystemRoot: 'C:\\Windows', PATH: 'C:\\nodejs' }, async () => 'C:\\nodejs\\npm.cmd'))
+      .toMatchObject({ file: 'C:\\Windows\\System32\\cmd.exe', args: ['/d', '/v:off', '/s', '/c', '""C:\\nodejs\\npm.cmd" install -g @openai/codex@0.172.0"'], verbatim: true })
+    expect(codexUpdateEndsFirst('win32')).toBe(true)
+    expect(codexUpdateEndsFirst('linux')).toBe(false)
+  })
+
+  it('OpenAI\'s installer, an install of no known kind, or a version that is not a plain release: refused, no argv', () => {
+    expect(codexUpdateArgv('linux', { executable: '/home/dev/.codex/packages/standalone/releases/0.170.0/codex' }, '0.172.0')).toEqual({ refused: 'Installer only' })
+    expect(codexUpdateArgv('linux', { executable: '/home/dev/.local/bin/codex' }, '0.172.0')).toEqual({ refused: 'Unknown install' })
+    expect(codexUpdateArgv('linux', { executable: '/srv/odd/codex' }, '0.172.0')).toMatchObject({ refused: expect.any(String) })
+    expect(codexUpdateArgv('linux', {}, '0.172.0')).toMatchObject({ refused: expect.any(String) })
+    for (const v of ['latest', '0.172.0 && id', '0.172.0-alpha.1', '--registry=x', '$(id)']) {
+      expect(codexUpdateArgv('linux', { executable: '/opt/n/lib/node_modules/@openai/codex/bin/codex.js' }, v), v).toEqual({ refused: 'No release read' })
+    }
+  })
+
+  it('on another machine: by the program\'s real path there, else the path its Check found; a Windows machine is refused', () => {
+    const link = '/home/dev/.npm-global/bin/codex'
+    const real = '/home/dev/.npm-global/lib/node_modules/@openai/codex/bin/codex.js'
+    expect(codexRemoteUpdateArgv(link, 'posix', '0.172.0', real)).toEqual(['/home/dev/.npm-global/bin/npm', 'install', '-g', '@openai/codex@0.172.0'])
+    expect(codexRemoteUpdateArgv(real, 'posix', '0.172.0')).toEqual(['/home/dev/.npm-global/bin/npm', 'install', '-g', '@openai/codex@0.172.0'])
+    expect(codexRemoteUpdateArgv(real, 'windows', '0.172.0')).toMatchObject({ refused: expect.any(String) })
+    expect(codexRemoteUpdateArgv(undefined, 'posix', '0.172.0')).toEqual({ refused: 'Not found' })
+    expect(codexRemoteUpdateArgv('relative/codex', 'posix', '0.172.0')).toEqual({ refused: 'Not found' })
+    expect(codexRemoteUpdateArgv(real, 'posix', null)).toEqual({ refused: 'No release read' })
+    expect(codexRemoteUpdateArgv(real, 'posix', '0.172.0;id')).toEqual({ refused: 'No release read' })
+  })
+
+  it('the remote launch names its update and the path whose real path is read first', () => {
+    const m = { ...MACHINE, codex: { path: '/home/dev/.npm-global/bin/codex', version: '0.170.0' } } as RemoteLaunchMachine
+    expect(codexRemoteLaunch.updateRealPathOf!(m)).toBe('/home/dev/.npm-global/bin/codex')
+    expect(codexRemoteLaunch.updateArgv!(m, '0.172.0', '/home/dev/.npm-global/lib/node_modules/@openai/codex/bin/codex.js'))
+      .toEqual(['/home/dev/.npm-global/bin/npm', 'install', '-g', '@openai/codex@0.172.0'])
+    expect(codexRemoteLaunch.updateRealPathOf!({ ...m, codex: undefined } as RemoteLaunchMachine)).toBeNull()
+  })
 })

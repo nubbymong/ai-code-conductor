@@ -58,12 +58,14 @@ describe('the usage page start seams are wired at start', () => {
     expect(arg.replace(/\s+/g, '')).toBe('()=>readClaudeSignInProblems()')
   })
 
-  it('all are set beside the usage page\'s other start seam, before the usage handlers', () => {
+  it('all are set beside the usage page\'s other start seam, before the window\'s handlers', () => {
     const allowed = index.indexOf('setClaudeAccountDataAllowed(')
     expect(allowed).toBeGreaterThan(0)
     expect(index.indexOf('setClaudeSignInProblem(')).toBeGreaterThan(allowed)
     expect(index.indexOf('setClaudeSignInProblems(')).toBeGreaterThan(allowed)
-    const handlers = index.indexOf('registerUsageHandlers(')
+    // 2.1.3-beta.34: the token-usage tracker's handlers, the anchor here
+    // before, are gone with the tracker; the window's handlers start there.
+    const handlers = index.indexOf('registerPtyHandlers(getWindow)')
     expect(handlers).toBeGreaterThan(0)
     expect(index.indexOf('setClaudeSignInProblem(')).toBeLessThan(handlers)
     expect(index.indexOf('setClaudeSignInProblems(')).toBeLessThan(handlers)

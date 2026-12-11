@@ -1,13 +1,21 @@
 /**
  * memory-recent-sessions-ipc.test.ts
  *
- * Tests for the memory:recentSessions IPC handler (Task 4, Memory Page Rebuild).
+ * memory:recentSessions (Task 4, Memory Page Rebuild) fed the old Memory
+ * dashboard's sessions rail, and memory:writeFrontmatter its reading drawer.
+ * 2.1.3-beta.34 (lane MB, review round 1): the Memory page v2 replaced that
+ * dashboard and calls neither, so neither is registered or exposed any more
+ * (one channel that wrote files less). The log supervisor's own
+ * recent-sessions query stays the logs worker's.
+ *
  * Mirrors the sentinel-handlers.test.ts idiom: vi.mock('electron') captures
- * ipcMain.handle registrations; vi.mock the logging-service to control supervisor.
+ * ipcMain.handle registrations; vi.mock the logging-service (logging off).
  *
  * Also covers logs2:sessionConfig registration as a channel-registration check.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 // Capture ipcMain.handle calls for inspection
 const handleCalls: Array<[string, Function]> = []
@@ -17,13 +25,12 @@ const ipcMainHandleMock = vi.fn((channel: string, fn: Function) => {
 
 vi.mock('electron', () => ({
   ipcMain: { handle: ipcMainHandleMock },
+  shell: { openPath: vi.fn(), showItemInFolder: vi.fn() },
 }))
 
-// We control the supervisor via this module-level ref
-let mockSupervisor: { query: ReturnType<typeof vi.fn> } | null = null
-
+// Logging off: no supervisor (registerLogs2Handlers subscribes to one).
 vi.mock('../../src/main/logging/logging-service', () => ({
-  getLogSupervisor: vi.fn(() => mockSupervisor),
+  getLogSupervisor: vi.fn(() => null),
 }))
 
 // Helper: fresh import of memory-handlers + logs2-handlers after resetModules
@@ -33,84 +40,32 @@ async function importHandlers() {
   return { registerMemoryHandlers: memMod.registerMemoryHandlers, registerLogs2Handlers: logs2Mod.registerLogs2Handlers }
 }
 
-// Helper: invoke a registered handler by channel name
-async function invokeHandler(channel: string, ...args: unknown[]): Promise<unknown> {
-  const entry = handleCalls.find(([c]) => c === channel)
-  if (!entry) throw new Error(`No handler registered for channel: ${channel}`)
-  return entry[1]({} /* _event */, ...args)
-}
+const GONE = ['memory:recentSessions', 'memory:writeFrontmatter']
 
-describe('memory:recentSessions IPC handler', () => {
+describe('memory:recentSessions and memory:writeFrontmatter are gone', () => {
   beforeEach(() => {
     handleCalls.length = 0
-    mockSupervisor = null
     vi.resetModules()
   })
 
-  it('registers both new channels', async () => {
-    const { registerMemoryHandlers } = await importHandlers()
-    const { registerLogs2Handlers } = await importHandlers()
+  it('neither is registered; the memory channels the page uses are, and logs2:sessionConfig still is', async () => {
+    const { registerMemoryHandlers, registerLogs2Handlers } = await importHandlers()
     registerMemoryHandlers()
     // registerLogs2Handlers needs a getWindow fn
     registerLogs2Handlers(() => null, () => false)
     const registered = handleCalls.map(([c]) => c)
-    expect(registered).toContain('memory:recentSessions')
+    for (const ch of GONE) expect(registered, ch).not.toContain(ch)
+    for (const ch of ['memory:map', 'memory:open', 'memory:reveal', 'memory:delete']) expect(registered, ch).toContain(ch)
     expect(registered).toContain('logs2:sessionConfig')
   })
 
-  it('returns [] (fail-open) when getLogSupervisor returns null', async () => {
-    mockSupervisor = null
-    const { registerMemoryHandlers } = await importHandlers()
-    registerMemoryHandlers()
-    const result = await invokeHandler('memory:recentSessions', 'F--X')
-    expect(result).toEqual([])
-  })
-
-  it('routes through sup.query("recent-sessions", { projectDir, limit: 5 }) and returns rows', async () => {
-    const rows = [
-      { sessionId: 'abc', lastActive: 1000 },
-      { sessionId: 'def', lastActive: 2000 },
-    ]
-    mockSupervisor = { query: vi.fn(() => Promise.resolve(rows)) }
-    const { registerMemoryHandlers } = await importHandlers()
-    registerMemoryHandlers()
-    const result = await invokeHandler('memory:recentSessions', 'F--X')
-    expect(mockSupervisor.query).toHaveBeenCalledWith('recent-sessions', { projectDir: 'F--X', limit: 5 })
-    expect(result).toEqual(rows)
-  })
-
-  it('returns [] (fail-open) when sup.query rejects', async () => {
-    mockSupervisor = { query: vi.fn(() => Promise.reject(new Error('worker crash'))) }
-    const { registerMemoryHandlers } = await importHandlers()
-    registerMemoryHandlers()
-    const result = await invokeHandler('memory:recentSessions', 'F--X')
-    expect(result).toEqual([])
-  })
-
-  it('returns [] without calling supervisor when projectDir is not a string', async () => {
-    mockSupervisor = { query: vi.fn() }
-    const { registerMemoryHandlers } = await importHandlers()
-    registerMemoryHandlers()
-    const result = await invokeHandler('memory:recentSessions', 42)
-    expect(result).toEqual([])
-    expect(mockSupervisor.query).not.toHaveBeenCalled()
-  })
-
-  it('returns [] without calling supervisor when projectDir is an empty string', async () => {
-    mockSupervisor = { query: vi.fn() }
-    const { registerMemoryHandlers } = await importHandlers()
-    registerMemoryHandlers()
-    const result = await invokeHandler('memory:recentSessions', '')
-    expect(result).toEqual([])
-    expect(mockSupervisor.query).not.toHaveBeenCalled()
-  })
-
-  it('returns [] without calling supervisor when projectDir is undefined', async () => {
-    mockSupervisor = { query: vi.fn() }
-    const { registerMemoryHandlers } = await importHandlers()
-    registerMemoryHandlers()
-    const result = await invokeHandler('memory:recentSessions', undefined)
-    expect(result).toEqual([])
-    expect(mockSupervisor.query).not.toHaveBeenCalled()
+  it('no channel constant, preload entry, renderer type or store action names either', () => {
+    // A Windows checkout has CRLF line ends, and `.` stops at a \r, so a line
+    // comment is stripped only once the line ends are LF.
+    const read = (f: string) => readFileSync(resolve(__dirname, '../..', f), 'utf8').replace(/\r\n/g, '\n')
+    for (const f of ['src/shared/ipc-channels.ts', 'src/preload/index.ts', 'src/renderer/types/electron.d.ts', 'src/main/ipc/memory-handlers.ts', 'src/renderer/stores/memoryStore.ts']) {
+      const code = read(f).replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n')
+      for (const name of [...GONE, 'MEMORY_RECENT_SESSIONS', 'MEMORY_WRITE_FRONTMATTER', 'recentSessions', 'writeFrontmatter']) expect(code, `${f}: ${name}`).not.toContain(name)
+    }
   })
 })

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import PageFrame from './PageFrame'
 import CanvasExplainedPage from './CanvasExplainedPage'
 import { APP_KNOWLEDGE_SECTIONS } from '../../shared/app-knowledge'
@@ -12,6 +12,7 @@ import { showHelloCodexReplay, codexSetUp } from '../onboarding/hello-codex'
 import { useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { onlyAssistantInUse, type OnlyAssistant } from '../onboarding/provider-choice'
+import type { GuideCardRequest } from '../utils/openGuide'
 
 // Full-screen Feature Guide — a peer page (ViewType 'help'), NOT the old
 // createPortal modal that floated over every other page. It renders the same
@@ -67,9 +68,24 @@ interface Props {
   onNavigateToSessions: () => void
   /** Launch the classic step-by-step feature tour (TrainingWalkthrough help mode). */
   onStartTour: () => void
+  /** A card to show (utils/openGuide.ts; the Machines page's How it works):
+   *  the guide opens its section and brings it into view, each time it is
+   *  asked. One the guide does not list (an assistant not in use) shows the
+   *  guide as it was. */
+  openCard?: GuideCardRequest | null
+  /** The card asked for is shown: the ask is used up, so the guide opened
+   *  later from its rail opens as it always does. */
+  onCardShown?: () => void
 }
 
-export default function FeatureGuidePage({ onNavigateToSessions, onStartTour }: Props) {
+/** Brings a card into view: smoothly, or at once with reduced motion. */
+function scrollCardIntoView(id: string): void {
+  const el = document.querySelector<HTMLElement>(`[data-ux-id="card-${id}"]`)
+  const still = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  el?.scrollIntoView?.({ behavior: still ? 'auto' : 'smooth', block: 'start' })
+}
+
+export default function FeatureGuidePage({ onNavigateToSessions, onStartTour, openCard = null, onCardShown }: Props) {
   const [active, setActive] = useState<GuideSectionId>('overview')
   const [query, setQuery] = useState('')
   const [question, setQuestion] = useState('')
@@ -96,6 +112,27 @@ export default function FeatureGuidePage({ onNavigateToSessions, onStartTour }: 
     }
     return map
   }, [steps])
+
+  // A card asked for (openCard): its section, with no search and no
+  // embedded page over it, then the card in view once it is drawn.
+  const [shownCard, setShownCard] = useState<GuideCardRequest | null>(null)
+  useEffect(() => {
+    if (!openCard) return
+    const step = steps.find((s) => s.id === openCard.id)
+    onCardShown?.()
+    if (!step?.section) return
+    setQuery('')
+    setExplainedOpen(false)
+    setActive(step.section)
+    setShownCard(openCard)
+    // Only a new ask: the steps, or the callback, changing shows nothing again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openCard])
+  useEffect(() => {
+    if (!shownCard) return
+    const frame = requestAnimationFrame(() => scrollCardIntoView(shownCard.id))
+    return () => cancelAnimationFrame(frame)
+  }, [shownCard])
 
   const q = query.trim().toLowerCase()
   const matchedSteps = useMemo(() => {

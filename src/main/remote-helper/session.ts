@@ -2866,6 +2866,13 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     return this.o.plan.name ?? 'Claude Code'
   }
 
+  /** 2.1.3-beta.34 (Restart session v2, D4): the provider whose CLI this tab
+   *  runs on its machine, when `program` names one; null otherwise. */
+  get programProvider(): ProviderId | null {
+    if (!this.o.plan || this.o.account?.signIn === true) return null
+    return this.o.plan.provider
+  }
+
   /** planning #498: this start follows a Restart of the tab's CLI on its
    *  machine (replaceKept): it never attaches to a session kept for the tab. */
   get replacesKept(): boolean { return this.o.replaceKept === true }
@@ -2999,4 +3006,11 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     if (found instanceof Error) return { ok: false, why: found.message }
     return this.driver.endKept(found.record)
   }
+}
+
+/** beta.34 S2.1.2 (planning #307 phase 3): whether a remote tab's helper
+ *  session (`sid`, remoteSessionId of its tab) is still ending (`endings`),
+ *  for the teardown ledger only (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
+export function remoteEndingForTest(sid: string): boolean {
+  return endings.has(sid)
 }

@@ -1036,6 +1036,12 @@ const WINDOWS_SPECS = {
     values: [W_FOLDER, W_HASHES],
     body: [...W_BASE, ...W_LAUNCH, "$g='tools'", WINDOWS_LAUNCH_MARK, 'AiccEnd $c'],
   },
+  /** 2.1.3-beta.34 (lane MB): `aicc-helper memory`, through the launcher,
+   *  as `tools` runs. It only reads. */
+  memory: {
+    values: [W_FOLDER, W_HASHES],
+    body: [...W_BASE, ...W_LAUNCH, "$g='memory'", WINDOWS_LAUNCH_MARK, 'AiccEnd $c'],
+  },
   /** Step L5.3: `aicc-helper selftest --nonce <N>`, through the launcher: its
    *  result line carries this exec's nonce, and on Windows its last member
    *  `job`, whether a holder started from an exec here left its job (L4.4). */

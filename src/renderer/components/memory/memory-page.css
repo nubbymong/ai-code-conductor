@@ -1,0 +1,161 @@
+/* The Memory page v2 (2.1.3-beta.34, lane MB): the approved "Memory page"
+   mockup v2 (canvas fd965bf6), its .mm and .mt rules, on the app's own
+   tokens. Every ease is the app's (--m, --m-ease), which reduced motion sets
+   to none. The page card, the embossed machine mark, the state ring, the
+   fact line, the account dot, the pie and its 50 / 90 bands are the Accounts
+   v2 and Machines pages' own. */
+
+.mm { --row-lit: color-mix(in srgb, var(--text-primary) 6%, var(--surface-raised)); --relief: inset 0 1px 0 rgba(255,255,255,.025), 0 6px 12px -9px rgba(0,0,0,.6); --fold: calc(var(--m) * 1.18); }
+.mm button:focus-visible, .mm [tabindex]:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 2px; }
+.mm [hidden] { display: none !important; }
+.mm-sp { flex: 1; min-width: 0; }
+
+/* Search: the frame's own field. */
+.mm-search { flex: none; display: flex; align-items: center; gap: 6px; width: 220px; height: 24px; padding: 0 8px; border: 1px solid var(--ctl-line); border-radius: 7px; background: var(--surface-sunken); color: var(--text-muted); font-size: 12px; line-height: 16px; font-weight: 500; transition: border-color var(--m) var(--m-ease), color var(--m) var(--m-ease); }
+.mm-search svg { flex: none; display: block; width: 13px; height: 13px; }
+.mm-search input { flex: 1; min-width: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; outline: 0; background: none; font: inherit; font-weight: 500; color: var(--text-primary); }
+.mm-search input::placeholder { color: var(--text-muted); opacity: 1; }
+.mm-search:focus-within { border-color: color-mix(in srgb, var(--accent) 60%, var(--ctl-line)); color: var(--text-secondary); }
+
+/* The board. */
+.mm-board { position: relative; flex: 1; min-height: 0; min-width: 0; overflow-y: auto; padding: 0 24px 32px; container: mboard / inline-size; }
+
+/* The tree: machine > global rules and projects > files. */
+.mt {
+  --g: 12px; --rp: 8px; --cp: 6px; --in1: 46px; --in2: 44px;
+  --c-chev: 18px; --c-rules: 204px; --c-notes: 52px; --c-mem: 200px; --c-sess: 216px; --c-acct: 92px;
+  --c-acts: calc(var(--c-sess) + var(--g) + var(--c-acct));
+  --guide: color-mix(in srgb, var(--border-strong) 72%, transparent);
+  display: flex; flex-direction: column; gap: 10px; min-width: 0; max-width: 1180px;
+}
+@container mboard (max-width: 1060px) {
+  .mt { --g: 10px; --c-rules: 196px; --c-mem: 164px; --c-sess: 172px; --c-acct: 64px; }
+  .mt-chips { gap: 3px; }
+  .mt-maccts { gap: 8px; }
+}
+.mt-cols { display: grid; grid-template-columns: var(--c-chev) minmax(0, 1fr) var(--c-rules) var(--c-notes) var(--c-mem) var(--c-sess) var(--c-acct); column-gap: var(--g); align-items: center; }
+
+/* The column names, once, over every machine. */
+.mt-head { position: sticky; top: 0; z-index: 3; margin: 0 0 -6px; padding: 18px calc(1px + var(--cp) + var(--rp)) 2px calc(1px + var(--in1) + var(--rp)); background: var(--surface-stage); font-size: 11px; line-height: 20px; color: var(--text-muted); white-space: nowrap; }
+.mt-head > [data-col="notes"], .mt-head > [data-col="accounts"] { text-align: right; }
+
+/* A machine: the page card, its mark set into the surface. */
+.mt-mach { position: relative; isolation: isolate; min-width: 0; border-radius: 9px; border: 1px solid var(--card-line); background-color: var(--surface-panel); box-shadow: var(--relief); }
+.mt-mhead { position: relative; display: flex; align-items: center; gap: 12px; min-height: 76px; padding: 16px 14px 16px 72px; border-radius: 9px; text-align: left; }
+.mt-mhead[data-toggle] { cursor: pointer; }
+.mt-mh { min-width: 0; flex: 0 1 auto; }
+.mt-m1 { display: flex; align-items: center; gap: 8px; min-height: 20px; min-width: 0; }
+.mt-mname { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--text-primary); }
+.mt-mach[data-read="no"] .mt-mname { color: var(--text-secondary); }
+.mt-mstate { display: inline-flex; align-items: center; gap: 6px; flex: none; margin-left: 4px; min-height: 20px; font-size: 12px; line-height: 20px; white-space: nowrap; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.mt-mstate[data-read="yes"] > span:last-child { color: color-mix(in srgb, var(--color-green) 78%, var(--text-primary)); transition: opacity var(--m) var(--m-ease); }
+.mt-mstate[data-read="no"] > span:last-child { color: var(--text-muted); }
+.mm[data-reading] .mt-mstate[data-read="yes"] > span:last-child { opacity: .35; }
+.mt-dot { width: 9px; height: 9px; border-radius: 999px; flex: none; display: inline-block; background: transparent; border: 1.5px dashed var(--text-muted); }
+.mt-dot[data-rag="green"] { border: 1.5px solid var(--color-green); }
+.mt-facts { display: flex; align-items: center; flex-wrap: wrap; min-width: 0; margin-top: 4px; margin-left: -19px; font-size: 12px; line-height: 20px; color: var(--text-secondary); font-variant-numeric: tabular-nums; overflow: hidden; clip-path: inset(0 0 0 19px); }
+.mt-fact { position: relative; display: inline-flex; align-items: center; gap: 6px; padding-left: 19px; white-space: nowrap; }
+.mt-fact::before { content: '\00B7'; position: absolute; left: 0; width: 19px; text-align: center; color: var(--text-muted); }
+.mt-fact b { font-weight: 600; color: var(--text-primary); }
+.mt-fact[data-quiet] { color: var(--text-muted); }
+.mt-maccts { display: inline-flex; align-items: center; gap: 10px; flex: none; min-width: 0; }
+.mt-chips { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.mt-chip { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--id, var(--text-muted)); transition: opacity var(--m) var(--m-ease); }
+.mt-acount { flex: none; font-size: 12px; line-height: 16px; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.mt-tw { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; color: var(--text-muted); transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
+.mt-tw svg { display: block; width: 10px; height: 10px; transition: transform var(--m) var(--m-ease); }
+.mt-tw:hover, .mt-mhead:hover > .mt-tw, .mt-row--proj:hover > .mt-tw { color: var(--text-primary); }
+.mt-tw[aria-expanded="true"] svg { transform: rotate(90deg); }
+.mt-mhead > .mt-tw { width: 24px; height: 24px; }
+
+/* A fold: what is under a machine or a project opens and closes in place. */
+.mt-fold { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows var(--fold) var(--m-ease), opacity var(--m) var(--m-ease), visibility 0s linear var(--fold); }
+.mt-fold > div { min-height: 0; overflow: hidden; }
+.mt-fold[data-open] { grid-template-rows: 1fr; opacity: 1; visibility: visible; transition: grid-template-rows var(--fold) var(--m-ease), opacity var(--m) var(--m-ease), visibility 0s linear 0s; }
+
+/* A machine's rows: the tray row, stepped in under the mark, on a guide line. */
+.mt-kids { position: relative; display: flex; flex-direction: column; gap: 1px; padding: 0 var(--cp) var(--cp) var(--in1); }
+.mt-kids > :is(.mt-row, .mt-proj)::after, .mt-sub > .mt-row::after { content: ''; position: absolute; left: -9px; top: -1px; bottom: 0; width: 1px; background: var(--guide); pointer-events: none; }
+.mt-kids > :first-child::after { top: -8px; }
+.mt-kids > :last-child::after, .mt-sub > :last-child::after { bottom: auto; height: 16px; }
+.mt-proj { position: relative; min-width: 0; }
+.mt-row { --name: var(--card-name); position: relative; min-width: 0; min-height: 28px; padding: 0 var(--rp); border-radius: 6px; transition: background-color var(--m) var(--m-ease); }
+.mt-row::before { content: ''; position: absolute; left: -9px; top: 14px; width: 7px; height: 1px; background: var(--guide); pointer-events: none; }
+.mt-row:is(:hover, :has(:focus-visible)), .mt-row[data-lit] { background-color: var(--row-lit); --name: var(--text-primary); }
+.mt-row--proj { cursor: pointer; }
+.mt-name { min-width: 0; display: flex; align-items: center; gap: 8px; }
+.mt-name > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--name); transition: color var(--m) var(--m-ease); }
+.mt-proj[data-open] > .mt-row--proj { --name: var(--text-primary); }
+.mt-word { flex: none; font-size: 11px; line-height: 16px; font-weight: 600; white-space: nowrap; color: color-mix(in srgb, var(--tone, var(--text-secondary)) 82%, #fff); }
+.mt-word[data-tone="amber"] { --tone: var(--color-yellow); }
+.mt-word[data-tone="red"] { --tone: var(--color-red); }
+.mt-none { font-size: 12px; line-height: 20px; color: var(--text-muted); white-space: nowrap; }
+.mt-rules { min-width: 0; display: flex; align-items: center; gap: 8px; overflow: hidden; white-space: nowrap; }
+.mt-file { flex: none; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11px; line-height: 16px; color: var(--text-secondary); white-space: nowrap; }
+.mt-file[data-off] { color: var(--text-muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--text-muted) 70%, transparent); }
+.mt-size { flex: none; font-size: 12px; line-height: 20px; color: var(--text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mt-num { justify-self: end; font-size: 12px; line-height: 20px; color: var(--text-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mt-row:is(:hover, :has(:focus-visible)) .mt-num, .mt-proj[data-open] > .mt-row .mt-num { color: var(--text-primary); }
+.mt-mem { min-width: 0; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.mt-pct { flex: none; min-width: 34px; font-size: 12px; line-height: 20px; font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.mt-pct > i { margin-left: 1px; font-style: normal; font-size: 10.5px; font-weight: 400; color: var(--text-muted); }
+
+/* Sessions: the harness pill, flat and dark, its logo in colour, with the tab's name. */
+.mt-sess { min-width: 0; display: flex; align-items: center; gap: 4px; overflow: hidden; }
+.mt-go { flex: 0 1 auto; min-width: 0; display: inline-flex; border-radius: 999px; cursor: pointer; transition: box-shadow var(--m) var(--m-ease); }
+.mt-go:hover { box-shadow: inset 0 0 0 1px var(--card-line); }
+.mt-go > .hpill { min-width: 0; padding-left: 6px; gap: 5px; }
+.mt-go-name { min-width: 0; padding-right: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; line-height: 18px; font-weight: 600; letter-spacing: .01em; color: var(--text-secondary); transition: color var(--m) var(--m-ease); }
+.mt-go:hover .mt-go-name { color: var(--text-primary); }
+.mt-accts { justify-self: end; display: inline-flex; align-items: center; gap: 4px; }
+.mt-share { grid-column: 6 / 8; justify-self: end; font-size: 12px; line-height: 16px; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+
+/* The quiet link: what a row offers, when you are on it. */
+.mt-acts { display: inline-flex; align-items: center; gap: 10px; min-width: 0; opacity: 0; transition: opacity var(--m) var(--m-ease); }
+.mt-row:is(:hover, :has(:focus-visible)) > .mt-acts, .mt-row[data-lit] > .mt-acts, .mt-acts[data-on] { opacity: 1; }
+.mt-a { flex: none; padding: 0 2px; border-radius: 4px; font-size: 11px; line-height: 20px; white-space: nowrap; color: var(--text-secondary); transition: color var(--m) var(--m-ease); }
+.mt-a:hover { color: var(--text-primary); text-decoration: underline; }
+.mt-a[data-done] { color: var(--text-primary); text-decoration: none; }
+.mt-a--danger, .mt-a--danger:hover { color: var(--status-danger); }
+.mt-a--danger[data-armed] { font-weight: 600; }
+.mt-more { justify-self: start; grid-column: 2 / -1; padding: 0 2px; margin-left: -2px; border-radius: 4px; font-size: 11px; line-height: 20px; color: var(--text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; transition: color var(--m) var(--m-ease); }
+.mt-more:hover { color: var(--text-primary); text-decoration: underline; }
+
+/* A project's files: its rules, MEMORY.md, its notes. */
+.mt-sub { position: relative; display: flex; flex-direction: column; gap: 1px; padding: 1px 0 6px var(--in2); }
+.mt-sub > .mt-row::before { left: calc(17px - var(--in2)); width: calc(var(--in2) - 20px); }
+.mt-sub > .mt-row::after { left: calc(16px - var(--in2)); }
+.mt-frow { display: grid; grid-template-columns: minmax(0, 1fr) var(--c-rules) var(--c-notes) var(--c-mem) var(--c-acts); column-gap: var(--g); align-items: center; }
+.mt-fcell { min-width: 0; display: flex; align-items: center; gap: 8px; }
+.mt-fname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11.5px; line-height: 18px; color: var(--name); transition: color var(--m) var(--m-ease); }
+.mt-kind { flex: none; font-size: 11px; line-height: 16px; color: var(--text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mt-frow[data-wide] > .mt-fcell { grid-column: 1 / span 2; }
+.mt-frow[data-wide] > .mt-ffacts { display: none; }
+.mt-ffacts { min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 20px; color: var(--text-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mt-ffacts > i, .mt-fstate i { font-style: normal; color: var(--text-muted); }
+.mt-fstate { min-width: 0; display: inline-flex; align-items: center; gap: 7px; font-size: 12px; line-height: 20px; color: var(--text-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mt-fstate b { font-weight: 600; color: var(--text-primary); }
+.mt-fstate b[data-tone="red"] { color: color-mix(in srgb, var(--color-red) 82%, #fff); }
+.mt-fstate[data-s="limit"] { gap: 10px; }
+.mt-fstate[data-s="out"] { color: var(--text-muted); }
+.mt-in { flex: none; width: 7px; height: 7px; border-radius: 50%; background: color-mix(in srgb, var(--color-green) 80%, var(--text-secondary)); }
+.mt-fstate[data-s="out"] > .mt-in { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-muted); }
+.mt-fnum { justify-self: end; font-size: 12px; line-height: 20px; color: var(--text-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mt-frow > .mt-acts { justify-self: end; }
+.mt-frow > .mt-more { grid-column: 1 / -1; }
+.mt-row[data-leaving] { opacity: 0; transition: opacity var(--m) var(--m-ease); }
+@keyframes mt-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+.mt-row[data-enter] { animation: mt-in calc(var(--m) + 20ms) var(--m-ease) both; }
+.mt-path { grid-column: 1 / 4; justify-self: start; max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11px; line-height: 16px; color: var(--text-muted); }
+.mt-path > bdi { direction: ltr; unicode-bidi: isolate; }
+.mt-sum > .mt-facts { grid-column: 4; min-width: 0; flex-wrap: nowrap; margin-top: 0; margin-left: 0; overflow: visible; clip-path: none; }
+.mt-sum > .mt-facts > .mt-fact:first-child { padding-left: 0; }
+.mt-sum > .mt-facts > .mt-fact:first-child::before { content: none; }
+.mt-empty { padding: 28px 2px 12px; font-size: 12px; line-height: 20px; color: var(--text-muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  .mm *, .mm *::before, .mm *::after { transition-duration: 0s !important; animation: none !important; }
+}
+@media (prefers-contrast: more) {
+  .mt-mach { border-color: var(--border-strong); }
+}

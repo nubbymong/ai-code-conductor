@@ -111,12 +111,36 @@ export interface WatchdogMonitorSnapshot {
   sessions: WatchdogSessionMonitor[]
 }
 
+/** One freeze of today, as the Services panel lists it and its toast copies
+ *  it (2.1.3-beta.34 freeze tracking; main's freeze-record.ts writes each to
+ *  freezes.jsonl beside app.log). */
+export interface FreezeEntry {
+  /** When it began (Date.now() time). */
+  at: number
+  /** How long it lasted. */
+  ms: number
+  /** 'main': the app's main process was held; 'window': the window did not answer. */
+  kind: 'main' | 'window'
+  /** What was in flight, as the log line names it (the hover title and the
+   *  report keep it). */
+  what: string
+  /** What the Services list shows: the operations in flight, else the
+   *  slowest that overlapped with its time, else 'Not tracked'; 'Window' for
+   *  a window freeze. Data, never a sentence. */
+  short: string
+  /** The text "Copy report" puts on the clipboard. */
+  report: string
+}
+
 export interface DiagnosticsSnapshot {
   capturedAt: number
   services: ServiceHealth[]
   log: ServiceLogEntry[]
   pty?: PtyIntegritySnapshot
   watchdog?: WatchdogMonitorSnapshot
+  /** Today's freezes, oldest first: betas only (a stable build records them
+   *  to freezes.jsonl and shows nothing). */
+  freezes?: FreezeEntry[]
 }
 
 export interface PtyIntegrityEvent {

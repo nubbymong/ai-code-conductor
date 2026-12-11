@@ -17,8 +17,9 @@
  *
  * Moving each session and saved config off that sign-in is not this page's
  * job: when one of them launches, the confirm asked before that launch
- * (LaunchAckConfirm) offers another Codex account, and the config moves to
- * the one picked.
+ * (LaunchAckConfirm) answers yes or no, and its "Use another account" opens
+ * Switch Account for that tab; a saved config keeps the account it names
+ * until the user changes it.
  */
 import type { AccountsSnapshot, AccountView } from '../../shared/providers'
 import { providerAnsweredOn, providerView, selectProviderAccounts } from '../stores/providerAccountsStore'

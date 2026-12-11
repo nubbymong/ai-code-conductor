@@ -1,4 +1,7 @@
 import { useEffect, useRef } from 'react'
+import { useSessionStore } from '../stores/sessionStore'
+import { hasSpawned } from '../ptyTracker'
+import { reportUpdateHandover } from '../lib/update-handover'
 
 /**
  * aicc_planning#515: the resume prompt's turn in the boot chain (bootGates,
@@ -12,13 +15,27 @@ import { useEffect, useRef } from 'react'
  * (tellMainTabsComingBack), so a session the update kept for one waits for it
  * meanwhile with no time limit. Once only, also when React runs its effects
  * twice in development.
+ *
+ * 2.1.3-beta.34 (lane UH; planning #532 frames b and c): once the restore
+ * has landed (`onRestore`'s promise gives true), main is asked what came of
+ * each tab through the update, and the restore notice says it when there is
+ * something to say (lib/update-handover.ts, UpdateHandoverNotice.tsx). The
+ * tabs are read from the store then: the restore put them there. This
+ * component has gone by then (the restore clears the prompt's turn), so it
+ * sets no state of its own. `onRestored` is that report (tests give their own).
  */
-export default function RestoreAfterUpdate({ onRestore }: { onRestore: () => void }): null {
+export default function RestoreAfterUpdate({ onRestore, onRestored = reportRestoredTabs }: { onRestore: () => unknown; onRestored?: () => unknown }): null {
   const done = useRef(false)
   useEffect(() => {
     if (done.current) return
     done.current = true
-    onRestore()
-  }, [onRestore])
+    void Promise.resolve(onRestore()).then((landed) => {
+      if (landed === true) return onRestored()
+    }).catch(() => { /* nothing said */ })
+  }, [onRestore, onRestored])
   return null
+}
+
+function reportRestoredTabs(): Promise<void> {
+  return reportUpdateHandover(useSessionStore.getState().sessions, hasSpawned)
 }

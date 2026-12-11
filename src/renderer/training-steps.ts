@@ -74,6 +74,8 @@ export const trainingSteps: TrainingStep[] = [
       'An SSH config also has a **Runtime** section: run on the host, or **in a Docker container** the app execs into for you (engine, name, optional directory, sudo)',
       '**Terminal only over SSH** is a terminal and nothing more: an **After connecting, run** command is typed by itself at the first shell prompt, with no launch questions, and quitting closes Terminal only tabs and partner terminals without typing into them',
       '**Allow Multi Spawn** decides whether the config can run more than one session at a time. Off by default: its row then gets a copy count you can launch several at once from, and without it a running config declines a second launch and says so',
+      '**Restart**, at the right of every session\'s status line, ends the assistant where it runs and starts it again on the same conversation, on this computer or on a machine; every press asks first, with **Tell session** for a busy one, and a tab its machine keeps has **Reconnect** beside it',
+      'After an update where you chose **Keep running**, a notice at the top right of the tabs says what came back; **Start the rest** starts every tab still waiting. The tab\'s name is the session\'s name: **/rename** in Claude Code renames the tab',
     ],
     howToTrigger: [
       { label: 'Create', value: 'Saved tab → + New → Config' },
@@ -99,6 +101,8 @@ export const trainingSteps: TrainingStep[] = [
         'Codex sessions run on this computer, or on another machine through the session helper (a preview, off by default); a Terminal only config can also connect over **SSH**',
         '**Terminal only over SSH** is a terminal and nothing more: an **After connecting, run** command is typed by itself at the first shell prompt, with no launch questions, and quitting closes Terminal only tabs and partner terminals without typing into them',
         '**Allow Multi Spawn** decides whether the config can run more than one session at a time. Off by default: its row then gets a copy count you can launch several at once from, and without it a running config declines a second launch and says so',
+        '**Restart**, at the right of every session\'s status line, ends the assistant where it runs and starts it again on the same conversation; every press asks first, with **Tell session** for a busy one',
+        'After an update where you chose **Keep running**, a notice at the top right of the tabs says what came back; **Start the rest** starts every tab still waiting',
       ],
       bullets: [
         'Create **saved configs** with custom working directories and models',
@@ -266,6 +270,7 @@ export const trainingSteps: TrainingStep[] = [
       'Gets its **own tab** and behaves like any other session -- leave it open and come back to it',
       'Use **Past discussions** in its header to reopen an earlier conversation',
       'It reads the **documentation, not your data** -- it cannot see your code, and will say so',
+      'On Claude Code 2.1.337 or later, a **band** above its prompt shows your machines, their helpers and your accounts by their week, live; **/machines** and **/accounts** open the same figures as a pane',
     ],
     howToTrigger: [
       { label: 'Sidebar', value: 'Ask Conductor card at the foot of the sidebar' },
@@ -279,8 +284,11 @@ export const trainingSteps: TrainingStep[] = [
       'Also answers questions about the assistant it runs on, and tells you which of the two it is answering',
       'Open it from the **sidebar card**, the **Feature Guide** Ask box, or **Discuss** on any tip',
       'Reads the **documentation only** -- not your code',
+      'On Claude Code 2.1.337 or later: a **band** of your machines and accounts above its prompt, and **/machines** and **/accounts** panes',
     ],
-    // The Ask Conductor runs on row shows only while both are on.
+    // The Ask Conductor runs on row shows only while both are on, and the band
+    // and its panes come with Claude Code only (lane AC, 2.1.3-beta.34), so this
+    // variant has its own lists without them.
     withoutClaude: {
       highlights: [
         'Ask in **plain English** -- "how do I run two accounts?" beats hunting through Settings',
@@ -289,6 +297,12 @@ export const trainingSteps: TrainingStep[] = [
         'Gets its **own tab** and behaves like any other session -- leave it open and come back to it',
         'Use **Past discussions** in its header to reopen an earlier conversation',
         'It reads the **documentation, not your data** -- it cannot see your code, and will say so',
+      ],
+      bullets: [
+        'A **session primed with this app\'s docs**, on Claude Code or Codex -- ask about the Conductor in plain English',
+        'Also answers questions about the assistant it runs on, and tells you which of the two it is answering',
+        'Open it from the **sidebar card**, the **Feature Guide** Ask box, or **Discuss** on any tip',
+        'Reads the **documentation only** -- not your code',
       ],
     },
     // No dedicated capture of the Ask pill or the help session exists yet; the
@@ -310,7 +324,7 @@ export const trainingSteps: TrainingStep[] = [
       'On a Linux machine, a Codex session has its terminal, the Conductor\'s tools, its status line, the Watchdog and picture paste (**Alt+V**, **Ctrl+V** and **Snap**). Sign Codex accounts in on the machine\'s card on the **Machines** page. Codex asks you once for each account there to review the app\'s hooks: choose **Trust all and continue**. If Codex then offers a newer model, **Try new model** moves the session to it and **Use existing model** keeps the model the config names. On a Windows machine you added, a Codex session starts through the helper the same way, but a whole session there has not been tried yet',
       'Each Codex account has its **own sign-in folder**. New sessions use the default account. Code reviews use the reviewer default, or the default if none is set',
       'Sign in with ChatGPT or an API key -- the key goes to Codex, and this app never stores it',
-      'The session header has a **Restart** menu: Restart carries on with the same conversation, or **Restart and pick a conversation** to resume a recent one; a session open when the app closed reopens in its conversation',
+      '**Restart**, at the right of the status line, carries on with the same conversation, after a short warning; the caret in the session header has **Pick a conversation** to resume a recent one; a session open when the app closed reopens in its conversation',
       'The model dropdown lists the models your installed Codex offers in its own picker, each with only the effort levels it runs; permission presets (Plan mode among them), model and reasoning effort are set on the Codex config',
       'With two or more Codex accounts, the **account pill** on a Codex session\'s status line, or **Switch Account** in its right-click menu, moves it to another account and keeps the conversation',
       'On a running session, **Compact** and the **model pill** type Codex\'s own /compact and /model, only while Codex waits at an empty prompt',
@@ -330,7 +344,7 @@ export const trainingSteps: TrainingStep[] = [
       '**Provider per config** -- Claude Code, Codex or Terminal only, with the Codex account it runs under',
       '**Several Codex accounts**, each with its own sign-in, a default and a reviewer',
       'Your installed Codex\'s own **model list** plus **permission presets**, Plan mode included, on the Codex config',
-      '**Restart and pick a conversation** to resume a recent Codex conversation',
+      '**Pick a conversation**, from the caret in the session header, to resume a recent Codex conversation',
       '**Tokenomics** shows Codex spend by account beside Claude, and the **Accounts** page each account\'s allowance',
     ],
     screenshotFilename: 'v2-shell-hero.jpg',
@@ -678,7 +692,7 @@ export const trainingSteps: TrainingStep[] = [
     sinceVersion: '1.5.10',
     section: 'admin',
     summary:
-      'Track every dollar Claude and Codex cost you across every session. A background indexer reads all of your transcripts (including subagent and sidechain files), dedups globally, and computes cost at query time from live pricing, so the dashboard opens instantly with a KPI row, charts, and a sessions table you can filter.',
+      'Track every dollar Claude and Codex cost you on this computer, as its header says (**This computer**). A background indexer reads all of your transcripts (including subagent and sidechain files), dedups globally, and computes cost at query time from live pricing, so the dashboard opens instantly with a KPI row, charts, and a sessions table you can filter.',
     highlights: [
       '**KPI row** -- Life-to-date, Last 7 days and Cache efficiency, each split between Claude Code and Codex when both have usage and no filter narrows the view',
       '**Charts** for daily spend, with a line per provider when both have spend in the range, and a per-model breakdown',
@@ -698,7 +712,7 @@ export const trainingSteps: TrainingStep[] = [
       'Filter by account to see which login is burning the budget, or by model to compare what each model costs across the same projects. Life-to-date may read lower than the old page -- the rebuild dedups and prices at current rates.',
     bullets: [
       'Instant-open dashboard: **KPI row**, **charts**, and a filterable **sessions table**',
-      'Track **token usage and costs** across all your Claude and Codex sessions',
+      'Track **token usage and costs** across all your Claude and Codex sessions on this computer',
       '**Filter** by provider, account, date, model, or project',
       'A model with no price reads **no price**, never $0',
       'Cost computed at query time from **live pricing** over a deduped index of every transcript',
@@ -734,7 +748,7 @@ export const trainingSteps: TrainingStep[] = [
       'A Claude Code or Codex session has **End** only. After a crash it is ended, reading **No tab, ending** until it is gone, and its tab resumes the conversation. On Windows, **Keep running** at an update keeps it running: the new version reopens its tab by itself, with nothing asked, once you close the pages it opens with (such as the release notes), and the tab shows the same session again, however long those pages stay open. An update from 2.1.3-beta.27 or earlier still asks, once, as opening the app again does',
       'With **Claude Code and Codex sessions through the session helper** on, an Insights report for a Claude Code account runs inside the helper too, and is listed as **Insights report** while it runs, with **End** only',
       'SSH tabs and their partner terminals, a terminal run as administrator, and the tabs the app opens for a sign-in or to install or update a program start as before',
-      'The Machines page also lists, under **Other machines**, the Linux machines (x86-64 or arm64, a Raspberry Pi included), the Macs and the Windows machines (x86-64 or arm64) you added for remote sessions through the session helper (preview, in the app on every system), with **Add a machine**, **Check** in a machine\'s bar and **Remove** in its menu, and the sessions each one keeps for an SSH Persistent tab, with Re-attach and End. Each card leads with the mark of its system, names it and its version, and says when the machine was last seen or that it is **Not reachable**. Its bar also shows, under **Software**, the Claude Code and Codex versions its last Check found. A config that keeps a password signs in with it, and a key passphrase, or a password no config of the machine keeps, is asked for in a dialog when you press Add, Check or Remove. A Claude Code or Codex session on such a machine through the helper has a **Restart** menu in its status strip: **Restart Claude Code on** the machine (or **Restart Codex**) ends that program there and starts it again on the same conversation, so an update it installed applies',
+      'The Machines page also lists, under **Other machines**, the Linux machines (x86-64 or arm64, a Raspberry Pi included), the Macs and the Windows machines (x86-64 or arm64) you added for remote sessions through the session helper (preview, in the app on every system), with **Add a machine**, **Check** in a machine\'s bar and **Remove** in its menu, and the sessions each one keeps for an SSH Persistent tab, with Re-attach and End. Each card leads with the mark of its system, names it and its version, and says when the machine was last seen or that it is **Not reachable**. Its bar also shows, under **Software**, the Claude Code and Codex versions its last Check found. A config that keeps a password signs in with it, and a key passphrase, or a password no config of the machine keeps, is asked for in a dialog when you press Add, Check or Remove. A Claude Code or Codex session on such a machine through the helper has the same **Restart** as every tab, at the right of its status line: it ends that program there and starts it again on the same conversation, installing a waiting update first',
       '**Add a machine**: its address, user and port, **Key file** or **Saved password**, and a name, or **Fill from config** from any saved SSH config, an inactive one included. With **Key file**, type a key\'s path or **Browse** for it (empty: your own SSH keys); a tab on the usual SSH path does not use it. With **Saved password**, type the password (empty: ssh asks the first time), kept in the app\'s credential store. Add looks at the machine first and writes nothing there: **Already added as** its name, with **Open**, or **Install helper on** the machine, then **Added**. So it knows a Windows machine before it asks. A Windows machine (Windows 10 version 1809, Windows Server 2019 or later, with its OpenSSH server on) gets the session helper and its two console files in an aicc folder in your local application data there, put there by one fixed Windows PowerShell script. Its card shows the Windows mark, its version and architecture, and its bar its **SSH shell** (cmd.exe, Windows PowerShell, PowerShell 7 or Git Bash) and, under **Connection**, whether SSH Persistent tabs are kept there. A post-connect command runs first in that shell; the few the helper cannot run there keep the usual SSH path, and the tab says so in a toast out of its status line',
       'How accounts sign in on a machine: on that machine itself. On the **Accounts** page, an account\'s **Machines** row counts the machines it is signed in on, and its menu has **Sign in on** a machine, which runs that assistant\'s own sign-in there, in a tab that closes itself once the account is signed in; the sign-in stays on that machine. A machine\'s bar lists the accounts signed in there, with **Sign out**, and **Remove** signs them out first. A Claude Code tab or Codex session through the helper starts on its config\'s account, the Switch account dialog opens, with **Sign in** on that account, when that account is not signed in there, and **Switch Account** works on the tab; on a Claude Code tab with a conversation open it first asks whether to **Carry conversation** or start a **New conversation**',
       'In a Claude Code tab through the helper on a Linux machine (a preview, off by default), **Alt+V**, **Ctrl+V** with only a picture on the clipboard, and **Snap** send the picture to the machine and press Claude Code\'s own paste key there, so it shows as [Image #1]. A **Codex session** there takes pictures the same way: Codex reads the picture on the machine with its own paste, from a private socket the helper makes for that session alone. On a Windows machine you added, a picture goes onto that machine\'s clipboard instead, and Claude Code or Codex there pastes it from there. A **Codex review** asked for from a Claude Code tab runs on the machine, on its own Codex sign-in, and a **Claude review** asked for from a Codex session there runs on the machine too, on its own Claude Code sign-in (x86-64 so far). After an app update, the helper on each machine updates itself when a tab next starts there, the tab\'s screen held back while its status line says **Updating helper**, and a session the machine keeps runs on through it; **Check** does the same. Either one removes the earlier copies of the helper there that no session there still uses, and the files of ended sessions',
@@ -767,29 +781,53 @@ export const trainingSteps: TrainingStep[] = [
     sinceVersion: '1.5.38',
     section: 'admin',
     summary:
-      'A dashboard over Claude\'s auto-memory across every project and, with Codex in use, each Codex account\'s own memories, listed under the account\'s name, read-only. A KPI strip and charts summarise the whole store; a ranked project list shows staleness and live-session activity; drill into any project for a sortable memory table, and open a memory in the reading drawer to read it cleanly.',
+      'One tree of Claude Code\'s memory and rules, with a card for This computer and one for each machine you added, read through its session helper. Each card has the global rules and a row for each project: its rules files, its notes, its MEMORY.md against the part Claude Code loads, the sessions running there now and the accounts they are on. Codex accounts\' own memories are not on this page.',
     highlights: [
-      '**KPI strip** -- memories, projects, total size, stale over 30 days, and index health',
-      '**Activity chart** + **type donut** for the whole store',
-      '**Ranked projects** with staleness dots, index warnings, and live-session chips',
-      'Drilldown: sortable memory table + sessions rail (live sessions jump to the terminal; recent sessions deep-link into Logs)',
-      '**Reading drawer** to read a memory, write missing frontmatter, or delete it; search covers memory names, projects and descriptions',
-      'With Codex in use, **each Codex account\'s own memories** are listed under its name; an account with none says so (Codex keeps memories off until you turn them on in Codex with /memories)',
+      '**This computer**, then each machine you added, read through its session helper (counts and sizes only): one not connected says **Not read**, with when it was last read, and one whose reading a bound cut short says **Partial**',
+      'The **global rules** (~/.claude/CLAUDE.md, shared by all your accounts), then a row for each project memory folder',
+      'Its rules files: **AGENTS.md** says **Not loaded** where the CLAUDE.md beside it does not import it with @AGENTS.md, because Claude Code then does not read it',
+      'Its **MEMORY.md** as a small pie against the part Claude Code loads, the first 200 lines or 25 KB: **Near limit** from 90%, **Over limit** past it',
+      '**Used by**: the sessions running in the project now (press one to go to its tab) and the accounts they are on',
+      'Open a project for its files and which notes MEMORY.md names (**In index**, **Not in index**); on This computer each file has **Open**, **Reveal** and **Copy path**, and a note has **Delete**, pressed twice to confirm; another machine\'s files have **Copy path**',
+      '**Search** finds any file by name and **Refresh** reads every machine again; a project whose folder has moved or gone says **Left behind**',
     ],
     howToTrigger: [
       { label: 'Open', value: 'Click the Memory icon in the sidebar nav' },
-      { label: 'Search', value: 'Header → search input' },
-      { label: 'Read / delete', value: 'Click a memory → reading drawer' },
+      { label: 'Files', value: 'Memory -> a project row' },
+      { label: 'Search', value: 'Memory -> Search' },
     ],
     proTip:
-      'Watch the index-health KPI and the per-project staleness dots: a project that has gone red is a sign its memory has drifted out of date or grown large, so it is worth a prune.',
+      'Watch the pie beside each MEMORY.md: Claude Code loads only its first 200 lines or 25 KB, so once the pie turns red ask your session to tidy the index. A note marked Not in index is one MEMORY.md does not name, which Claude Code finds only by looking.',
     bullets: [
-      'Dashboard over Claude Code **auto-memory** across all your projects, and each Codex account\'s own memories',
+      'One tree of Claude Code\'s **memory and rules**: **This computer** and each machine you added',
       'Click the **Memory icon** in the sidebar to open it',
-      '**KPI strip**, activity chart, type donut, and a **ranked project list** with live-session chips',
-      'Drill into a project, then **read, write frontmatter, or delete** any memory from the reading drawer',
+      'Each project\'s rules files, notes, **MEMORY.md** pie, and the sessions running there now',
+      'Open a project for its files: **Open**, **Reveal** and **Copy path**, and **Delete** for a note on this computer',
     ],
-    screenshotFilename: 'step-memory.jpg',
+    // With Codex alone the page still shows what Claude Code keeps on each
+    // machine; Codex sessions do not load it, so the card says so.
+    withoutClaude: {
+      summary:
+        'One tree of the memory and rules Claude Code keeps on each machine: This computer, then each machine you added, read through its session helper. Codex sessions do not load them, and Codex accounts\' own memories are not on this page.',
+      highlights: [
+        '**This computer**, then each machine you added, read through its session helper (counts and sizes only)',
+        'The **global rules** and a row for each project memory folder: its rules files, its notes and its **MEMORY.md**',
+        'Open a project for its files: on This computer each file has **Open**, **Reveal** and **Copy path**, and a note has **Delete**, pressed twice to confirm; another machine\'s files have **Copy path**',
+        '**Search** finds any file by name and **Refresh** reads every machine again',
+      ],
+      proTip:
+        'The page shows what Claude Code keeps, which Codex sessions do not load: a Codex account\'s own memories stay in that account\'s folder and are not listed here.',
+      bullets: [
+        'One tree of the **memory and rules** Claude Code keeps, which Codex sessions do not load',
+        'Click the **Memory icon** in the sidebar to open it',
+        'Each project\'s rules files, notes and **MEMORY.md**',
+        'Open a project for its files: **Open**, **Reveal** and **Copy path**, and **Delete** for a note on this computer',
+      ],
+    },
+    // 2.1.3-beta.34 (lane MB): step-memory.jpg shows the Memory dashboard this
+    // beta replaced, so the neutral shell shot stands in until a recapture
+    // (scripts/capture-training-screenshots.ts step-memory.jpg).
+    screenshotFilename: 'v2-shell-hero.jpg',
   },
   {
     id: 'insights',
@@ -867,7 +905,7 @@ export const trainingSteps: TrainingStep[] = [
       'GitHub -- sign in (OAuth / PAT / gh CLI) and configure per-session integration',
       'Custom Commands -- every command button across your configs, and what a prompt button does in every session: **Send the prompt** (the default) or **Type it only**, which leaves its text for you to send with Enter; **Announce** follows the same choice',
       'About -- version, build time, replay training, view What\'s New',
-      'Services -- **Services**, beside Sentinel in the title bar\'s first group, opens the Services overlay: a row for each background service (hooks gateway, session logging, Tokenomics, Watchdog, MCP server) with its real state and a Restart where one makes sense, and a card for the session helper on every machine, with **Open machine** in its menu. **Simple** or **Advanced**, as you chose last. Its dot turns amber, with no word, while the helper on a machine you added needs you',
+      'Services -- **Services**, beside Sentinel in the title bar\'s first group, opens the Services overlay: a row for each background service (hooks gateway, session logging, Tokenomics, Watchdog, MCP server) with its real state and a Restart where one makes sense, and a card for the session helper on every machine, with **Open machine** in its menu. **Simple** or **Advanced**, as you chose last; on a beta, Advanced also lists today\'s freezes, and a freeze of 5 s or more shows **Froze** on your tab, with **Copy report**. Its dot turns amber, with no word, while the helper on a machine you added needs you',
     ],
     howToTrigger: [
       { label: 'Open', value: 'Click  ⚙  in the sidebar nav' },

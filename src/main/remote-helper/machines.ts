@@ -78,6 +78,8 @@ import { hostHelperOs, hostPathIsAbsolute, isHostFlavour, isWindowsJobReading, i
 import { hexText, readProbeRelease, readRecordRelease } from './os-release'
 import { REMOTE_TOOLS_TIMEOUT_MS, readStoredTools, readToolsLine, toolsSystemOf } from '../machine-tools'
 import type { MachineToolsReading } from '../../shared/machine-tools'
+import { REMOTE_MEMORY_TIMEOUT_MS, readMemoryLine } from '../memory-remote'
+import type { RemoteMemoryAnswer } from '../../shared/memory-map'
 import { persistentReasonCode, reasonDataText, type MachineReasonCode } from '../../shared/machine-reason-words'
 import { PASSWORD_SIGN_IN_ABSENT, type SavedPasswordRead, type SshSignIn } from './askpass'
 import { signInAnswerProblem } from '../../shared/remote-sign-in'
@@ -408,9 +410,13 @@ interface RecordsFile {
 /** Where the records are kept. Tests hand one in memory. */
 export interface MachineStore {
   /** The records as stored; null only when there are none yet (no file).
-   *  Throws when they are there but do not read. */
+   *  Throws when they are there but do not read. A write still on its way
+   *  reads as written. */
   read(): unknown
-  write(value: RecordsFile): void
+  /** Keep `value`. The file's write settles once it is on the disk
+   *  (2.1.3-beta.34: its flush off the main thread); one in memory may
+   *  answer at once. */
+  write(value: RecordsFile): void | Promise<void>
 }
 
 /** What every use of records that are there but do not read throws: they are
@@ -418,31 +424,55 @@ export interface MachineStore {
 export const RECORDS_UNREAD = 'the remote machines file does not read; it was left as it is'
 
 /** The records file: written whole (a temporary file, flushed, then a rename),
- *  owner-only. A missing file reads as null; any other failure (a busy file, a
- *  file that does not parse) throws. */
+ *  owner-only. A missing file reads as null, on every system (ENOENT, or
+ *  ENOTDIR below something that is not a folder); any other failure (a busy
+ *  file, a file that does not parse) throws.
+ *
+ *  2.1.3-beta.34 (freeze tracking, stall fix): the write, its flush and the
+ *  rename run off the main thread (fs.promises), one at a time in the order
+ *  given; the promise settles once the file is on the disk, or rejects as the
+ *  write did. Until the newest one is on the disk, a read answers it, so no
+ *  reader sees records older than the last write. A write that failed is
+ *  forgotten: a read answers the file again. */
 export function fileStore(file: string): MachineStore {
+  let pending: { text: string } | null = null
+  let chain: Promise<void> = Promise.resolve()
+  const writeNow = async (text: string): Promise<void> => {
+    await fs.promises.mkdir(path.dirname(file), { recursive: true })
+    const tmp = `${file}.${process.pid}.tmp`
+    const fh = await fs.promises.open(tmp, 'w', 0o600)
+    try {
+      await fh.writeFile(text)
+      await fh.sync()
+    } finally {
+      await fh.close()
+    }
+    await fs.promises.rename(tmp, file)
+  }
   return {
     read: () => {
+      if (pending) return JSON.parse(pending.text)
       let text: string
       try {
         text = fs.readFileSync(file, 'utf8')
       } catch (err) {
-        if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
+        // Not there: no file (ENOENT), or one below something that is not a
+        // folder, which macOS and Linux answer with ENOTDIR and Windows with
+        // ENOENT (2.1.3-beta.34: until then ENOTDIR threw, so macOS and Linux
+        // read "does not read" where Windows read "none yet").
+        const code = (err as NodeJS.ErrnoException).code
+        if (code === 'ENOENT' || code === 'ENOTDIR') return null
         throw err
       }
       return JSON.parse(text)
     },
     write: (value) => {
-      fs.mkdirSync(path.dirname(file), { recursive: true })
-      const tmp = `${file}.${process.pid}.tmp`
-      const fd = fs.openSync(tmp, 'w', 0o600)
-      try {
-        fs.writeFileSync(fd, `${JSON.stringify(value, null, 2)}\n`)
-        fs.fsyncSync(fd)
-      } finally {
-        fs.closeSync(fd)
-      }
-      fs.renameSync(tmp, file)
+      const mine = { text: `${JSON.stringify(value, null, 2)}\n` }
+      pending = mine
+      const run = () => writeNow(mine.text)
+      const done = chain.then(run, run).finally(() => { if (pending === mine) pending = null })
+      chain = done.catch(() => { /* the caller has its own answer */ })
+      return done
     },
   }
 }
@@ -1501,7 +1531,7 @@ export class RemoteMachines {
     const raw = this.deps.store.read()
     if (raw === null) {
       const made: RecordsFile = { v: 1, installId: this.rand(), machines: [] }
-      this.deps.store.write(made)
+      this.saveSoon(made, 'the new install id')
       return made
     }
     const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<RecordsFile>
@@ -1509,7 +1539,17 @@ export class RemoteMachines {
     return { v: 1, installId: r.installId, machines: r.machines.map(readRecord).filter((m): m is RemoteMachineRecord => m !== null) }
   }
 
-  private save(f: RecordsFile): void { this.deps.store.write(f) }
+  /** Keep the records: settles once they are on the disk (a store in
+   *  memory may throw at once, as before). */
+  private save(f: RecordsFile): Promise<void> {
+    const done = this.deps.store.write(f)
+    return done instanceof Promise ? done : Promise.resolve()
+  }
+
+  /** Keep the records from a caller that cannot wait: a failure is logged. */
+  private saveSoon(f: RecordsFile, what: string): void {
+    this.save(f).catch((err) => { this.deps.log(`[remote-helper] ${what} was not written to the remote machines file: ${(err as Error)?.message ?? err}`) })
+  }
 
   /** This install's id (section 1's marker holds it), made once. */
   installId(): string { return this.load().installId }
@@ -1534,7 +1574,7 @@ export class RemoteMachines {
     const m = f.machines.find((x) => x.did === did)
     if (!m || m.flavour !== 'windows' || m.jobReading === reading) return
     f.machines = f.machines.map((x) => (x.did === did ? { ...x, jobReading: reading } : x))
-    this.save(f)
+    this.saveSoon(f, `${did.slice(0, 8)}'s job reading`)
     this.deps.log(`[remote-helper] ${m.user}@${m.host}:${m.port} (${did.slice(0, 8)}): a session started there read its job reading as ${reading}, not the record's (${m.jobReading ?? 'none'}); the record now keeps ${reading}`)
   }
 
@@ -1773,7 +1813,7 @@ export class RemoteMachines {
       }
       const f = this.load()
       f.machines = [...f.machines.filter((m) => m.did !== did), added]
-      this.save(f)
+      await this.save(f)
       this.deps.log(`[remote-helper] added ${key} (${did.slice(0, 8)}): ${added.check.ok ? 'checked' : `not checked: ${added.check.detail ?? ''}`}`)
       const name = machineName(added)
       return { ok: true, did, message: added.check.ok ? `Added ${name}. Its self-test passed.` : `Added ${name}, but it is not checked: ${added.check.detail}. Press Check to try again, or Remove.` }
@@ -1842,7 +1882,7 @@ export class RemoteMachines {
           check: { at: this.now(), ok: false, detail: made.message, ...(made.unreachable ? { unreachable: true as const } : {}) },
         }, cur)
       f.machines = f.machines.map((x) => (x.did === m.did ? record : x))
-      this.save(f)
+      await this.save(f)
       if (auto && failure) this.deps.log(`[remote-helper] ${key} (${m.did.slice(0, 8)}): its helper update did not pass (${failure.detail}); its record and its last Check stand`)
       else this.deps.log(`[remote-helper] checked ${key} (${m.did.slice(0, 8)}): ${record.check.ok ? 'passed' : `failed: ${record.check.detail ?? ''}`}`)
       // 2.1.3-beta.19 text smoke (#33): a Check that put this build's helper there says so.
@@ -1941,7 +1981,7 @@ export class RemoteMachines {
       const answered = swept.answered === true
       if (cur && answered) {
         f.machines = f.machines.map((x) => (x.did === m.did ? withEarlierKept(cur, kept) : x))
-        this.save(f)
+        await this.save(f)
       }
       return { swept: answered, kept: answered ? kept : m.earlierKept ?? 0 }
     }
@@ -1955,7 +1995,7 @@ export class RemoteMachines {
    * reaches the machine. Not refused while a Check runs: that Check reads the
    * record again before it writes (namedRecord), so the rename stays.
    */
-  rename(did: unknown, name: unknown): RemoteActionResult {
+  async rename(did: unknown, name: unknown): Promise<RemoteActionResult> {
     const m = typeof did === 'string' && DID_RE.test(did) ? this.get(did) : undefined
     if (!m) return { ok: false, message: MACHINE_TEXT.notFound, messageCode: 'machine-not-listed' }
     const problem = machineNameProblem(name)
@@ -1966,7 +2006,7 @@ export class RemoteMachines {
     if (!cur) return { ok: false, message: MACHINE_TEXT.notFound, messageCode: 'machine-not-listed' }
     const named = n ? withNameOf(cur, { label: n, hostName: cur.hostName, customName: true }) : withNameOf(cur, { label: ownName(cur), hostName: cur.hostName })
     f.machines = f.machines.map((x) => (x.did === m.did ? named : x))
-    this.save(f)
+    await this.save(f)
     this.deps.log(`[remote-helper] ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}): ${n ? 'renamed by the user' : 'named after itself again'}`)
     return { ok: true, did: m.did, message: `Renamed it ${named.label}.` }
   }
@@ -1987,7 +2027,7 @@ export class RemoteMachines {
     }
     if (opts.forget === true) {
       const text = await left()
-      this.forget(m)
+      await this.forget(m)
       this.deps.log(`[remote-helper] forgot ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}) without reaching it`)
       return { ok: true, message: `The app forgot ${machineName(m)}; its folder in ${aiccFolderOf(m)} there stays.${text}` }
     }
@@ -2023,16 +2063,16 @@ export class RemoteMachines {
     }
     const removed = await this.runRemove(target, m.did, install, scriptHostOf(m))
     if (!removed.ok) return signedOut ? { ok: false, message: `${removed.message}${signedOut}` } : removed
-    this.forget(m)
+    await this.forget(m)
     this.deps.log(`[remote-helper] removed ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)})`)
     return { ok: true, message: `Removed the session helper from ${machineName(m)}.${signedOut}` }
   }
 
   /** The machine off the list, and what the app keeps of it for the run. */
-  private forget(m: RemoteMachineRecord): void {
+  private async forget(m: RemoteMachineRecord): Promise<void> {
     const f = this.load()
     f.machines = f.machines.filter((x) => x.did !== m.did)
-    this.save(f)
+    await this.save(f)
     try { this.deps.forgotten?.(m.did) } catch { /* the app's own */ }
     // 2.1.3-beta.32 (plan D41): its own password goes with it.
     if (m.signIn === 'password') {
@@ -2881,6 +2921,36 @@ export class RemoteMachines {
     const reading = line ? readToolsLine(line, system, this.now()) : null
     if (!reading) this.deps.log(`[remote-helper] ${target.host}: its tools were not read (${why ?? (line ? 'its line did not read' : `no line; exit ${r.code ?? 'none'}`)})`)
     return reading
+  }
+
+  /**
+   * 2.1.3-beta.34 (lane MB): the helper's `memory` mode there, through the
+   * launcher, for the Memory page: Claude Code's memory and rules on the
+   * machine as counts and sizes (memory-remote.ts readMemoryLine). Asked only
+   * of a machine whose last Check passed (`not-connected` otherwise, with no
+   * ssh); `not-read`, with one log line, where the ssh, the launch or the
+   * line fails (a helper from before this mode answers a usage error). It
+   * only reads. Never throws.
+   */
+  async readMemory(did: unknown): Promise<RemoteMemoryAnswer> {
+    const m = typeof did === 'string' && DID_RE.test(did) ? this.get(did) : undefined
+    if (!m || !m.check.ok) return { ok: false, why: 'not-connected' }
+    const target: SshTarget = { host: m.host, port: m.port, user: m.user }
+    const nonce = newNonce()
+    let r: ExecResult
+    try {
+      r = await runScript(this.deps.runner, target, 'memory', [nonce, m.did, this.installId(), m.helper.folder, launchHash(m)], { timeoutMs: REMOTE_MEMORY_TIMEOUT_MS, host: scriptHostOf(m) })
+    } catch {
+      return { ok: false, why: 'not-read' }
+    }
+    const why = this.sshFailed(target.host, r) ?? launchFailure(r.stdout, nonce, CHECK_LAUNCH_WORDS)
+    const line = why ? undefined : afterHashLine(r.stdout, nonce).split(/\r?\n/).find((l) => l.trim().startsWith('{'))
+    const read = line ? readMemoryLine(line.trim(), this.now()) : null
+    if (!read) {
+      this.deps.log(`[remote-helper] ${target.host}: its memory was not read (${why ?? (line ? 'its line did not read' : `no line; exit ${r.code ?? 'none'}`)})`)
+      return { ok: false, why: 'not-read' }
+    }
+    return { ok: true, read }
   }
 
   /** `version` then `selftest`, both through the launcher's checks

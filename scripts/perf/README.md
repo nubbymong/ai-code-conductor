@@ -152,7 +152,10 @@ root.
   all-on windows; one folder has two, so it reads "too few all-on windows for a noise figure". With
   several folders it is given once, in the first folder's report, against every folder's all-on
   windows together, and each folder's own table leaves it out.
-- The clean-up between runs: what `launch.js stop` said, and what the runner had to end afterwards.
+- The clean-up between runs: what `launch.js stop` said, what the runner had to end afterwards, and
+  the freezes the app recorded during the run (2.1.3-beta.34 on: the lines of its `freezes.jsonl`,
+  beside `app.log` in the staging root's data folder, that began in the run; how many, how many of
+  5 s or more, the longest).
 - With two or more folders: each cell's mean and spread across them.
 
 ## The beta.33 probes

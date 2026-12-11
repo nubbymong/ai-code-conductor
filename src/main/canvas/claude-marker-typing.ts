@@ -684,3 +684,10 @@ export function _resetClaudeMarkerTypingForTest(): void {
   holdAgain = null
   door = null
 }
+
+/** beta.34 S2.1.2 (planning #307 phase 3): whether `sessionId` has a typing
+ *  chain (chains), for the teardown ledger only
+ *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
+export function markerChainHeldForTest(sessionId: string): boolean {
+  return chains.has(sessionId)
+}

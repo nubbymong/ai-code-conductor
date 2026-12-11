@@ -51,11 +51,14 @@ const entry = changelog.find((e) => e.version === '2.1.3-beta.33')
 const entryText = (): string => [entry?.highlights ?? '', ...(entry?.warnings ?? []), ...(entry?.changes ?? []).map((c) => c.description)].join('\n')
 
 describe('the 2.1.3-beta.33 changelog entry', () => {
-  it('is the top entry, dated, with highlights and warnings, above beta.32', () => {
+  it('is dated, with highlights and warnings, above beta.32 (under beta.34)', () => {
+    // 2.1.3-beta.34 (freeze tracking): the beta.34 entry is on top now, with
+    // this one under it; this pins the order, not the place, as beta.32's
+    // test does since beta.33.
     expect(entry).toBeDefined()
-    expect(changelog[0]).toBe(entry)
+    expect(changelog.indexOf(entry!)).toBeGreaterThan(0)
     expect(changelog.filter((e) => e.version === '2.1.3-beta.33')).toHaveLength(1)
-    expect(changelog[1]?.version).toBe('2.1.3-beta.32')
+    expect(changelog[changelog.indexOf(entry!) + 1]?.version).toBe('2.1.3-beta.32')
     expect(entry!.date).toBe('2026-12-10')
     expect(entry!.highlights).toContain('Built on Electron 45 (Chromium 156, Node 24).')
     expect(entry!.warnings?.length ?? 0).toBeGreaterThan(0)
@@ -63,11 +66,12 @@ describe('the 2.1.3-beta.33 changelog entry', () => {
     for (const c of entry!.changes) expect(['feature', 'fix', 'improvement']).toContain(c.type)
   })
 
-  it('is the version package.json and its lockfile carry, or the one before it until the cut bumps them', () => {
-    // The cut bumps package.json to 2.1.3-beta.33; tighten this to that one then.
+  it('package.json and its lockfile carry a version the changelog has', () => {
+    // 2.1.3-beta.34's version commit moved package.json on: as beta.32's test did at
+    // beta.33's cut, this one now asks only for a version the changelog has.
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as { version: string }
     const lock = JSON.parse(readFileSync(resolve(ROOT, 'package-lock.json'), 'utf8')) as { version: string, packages: Record<string, { version?: string }> }
-    expect(['2.1.3-beta.32', '2.1.3-beta.33']).toContain(pkg.version)
+    expect(changelog.map((e) => e.version)).toContain(pkg.version)
     expect(lock.version).toBe(pkg.version)
     expect(lock.packages[''].version).toBe(pkg.version)
   })
@@ -241,8 +245,9 @@ describe('the tips', () => {
     expect(reuse).not.toContain('show every limit')
   })
 
-  it('says the Memory search as it is: names, descriptions, projects and file names, not the text', () => {
-    expect(tipText('tip.memory-visualiser')).toContain('**Search** finds a memory by its name, description, project or file name.')
+  it('says the Memory search as it is: file names, not the text', () => {
+    // 2.1.3-beta.34 (lane MB): the Memory page v2's search finds a file by its name only.
+    expect(tipText('tip.memory-visualiser')).toContain('**Search** finds any file by name.')
     expect(tips).not.toContain('Full-text search spans the whole store')
   })
 
