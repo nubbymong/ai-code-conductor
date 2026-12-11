@@ -322,20 +322,36 @@ describe('pty-manager.ts: the rows are the only teardown of their kind', () => {
     expect(src).not.toMatch(/\bendLiveRun\b/)
   })
 
-  it('each cleanup release is made once in the file, in its row: no caller does that work of its own', () => {
-    const cleanup = rowsOf('CLEANUP_ROWS')
-    for (const call of ['unbindLaunchProvider(', 'clearAllSshLineBuffers(', 'sshNonceBySession.delete(', 'cancelPastes(', 'cleanupStatusFile(', 'forgetSession(',
-      'unbindLaunchTelemetry(', 'unbindLaunchRegistrations(', 'stopWatchdog(', 'shellOnlyProfileHolds.delete(']) {
+  /** One row's text: from its key line to the next row's key line (a row's own comments in, the full-line comments out). */
+  const rowText = (record: string, row: string): string => {
+    const text = rowsOf(record)
+    const keys = [...text.matchAll(/^ {2}(\w+): /gm)]
+    const at = keys.findIndex((k) => k[1] === row)
+    expect(at, `${row} in ${record}`).toBeGreaterThanOrEqual(0)
+    const slice = text.slice(keys[at].index, keys[at + 1]?.index ?? text.length)
+    return slice.split('\n').filter((line) => !line.trim().startsWith('//')).join('\n')
+  }
+
+  it('each cleanup release is made once in the file, in the row that is named for it: no caller does that work of its own', () => {
+    const calls: Array<[row: string, call: string]> = [
+      ['launchProvider', 'unbindLaunchProvider('], ['sentinelBuffers', 'clearAllSshLineBuffers('], ['nonce', 'sshNonceBySession.delete('],
+      ['pastes', 'cancelPastes('], ['statusFile', 'cleanupStatusFile('], ['backgroundContext', 'forgetSession('],
+      ['telemetry', 'unbindLaunchTelemetry('], ['registrations', 'unbindLaunchRegistrations('], ['watchdog', 'stopWatchdog('],
+      ['profileHold', 'shellOnlyProfileHolds.delete('],
+    ]
+    for (const [row, call] of calls) {
       expect(src.split(call).length - 1, `${call} in the file`).toBe(1)
-      expect(cleanup.includes(call), `${call} in CLEANUP_ROWS`).toBe(true)
+      expect(rowText('CLEANUP_ROWS', row).includes(call), `${call} in the ${row} row`).toBe(true)
     }
   })
 
-  it('the kill tail\'s releases are made in its rows only', () => {
-    const tail = rowsOf('RUN_END_ROWS')
-    for (const call of ['sshTargetBySession.delete(', 'sshSetupTargetBySession.delete(', 'endDispatchedBySession.delete(']) {
+  it('the kill tail\'s releases are made in the rows named for them only', () => {
+    const calls: Array<[row: string, call: string]> = [
+      ['sshTargets', 'sshTargetBySession.delete('], ['sshTargets', 'sshSetupTargetBySession.delete('], ['endMark', 'endDispatchedBySession.delete('],
+    ]
+    for (const [row, call] of calls) {
       expect(src.split(call).length - 1, `${call} in the file`).toBe(1)
-      expect(tail.includes(call), `${call} in RUN_END_ROWS`).toBe(true)
+      expect(rowText('RUN_END_ROWS', row).includes(call), `${call} in the ${row} row`).toBe(true)
     }
   })
 })
