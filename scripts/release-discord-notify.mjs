@@ -89,7 +89,8 @@ const KEY_RE = /^(v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)@([0-9a-f]{40})$/
 const RECORD_LINE_RE = /^<!-- discord-announced (.*) -->[ \t\r]*$/
 const RECORD_NOTE = '(keep this line: it stops a second Discord post for the same build)'
 const DISCORD_HOSTS = new Set(['discord.com', 'ptb.discord.com', 'canary.discord.com', 'discordapp.com'])
-const ZWSP = '​'
+/** A zero-width space, written as an escape so it can be seen and no editor strips it. */
+const ZWSP = '\u200B'
 
 // ── Routing ──
 

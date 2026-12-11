@@ -359,6 +359,13 @@ describe('mentions are disabled', () => {
     const once = neutraliseMentions(NASTY)
     expect(neutraliseMentions(once)).toBe(once)
   })
+
+  it('the zero-width space it adds is written as an escape: the source holds no invisible character', () => {
+    expect(neutraliseMentions('@here <@1>')).toBe('@​here <@​1>')
+    const src = readFileSync(resolve(ROOT, 'scripts', 'release-discord-notify.mjs'), 'utf8')
+    expect(src).not.toMatch(/[​-‍⁠﻿]/)
+    expect(src).toContain("const ZWSP = '\\u200B'")
+  })
 })
 
 describe('the message fits Discord and the summary is short and cut cleanly', () => {
