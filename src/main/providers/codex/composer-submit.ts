@@ -258,7 +258,9 @@ function firstPromptTaken({ lines }: Shot, models: readonly string[] | null): bo
 
 function readyState({ lines, title }: Shot, models: readonly string[] | null): Ready {
   const read = readCodexScreen(lines, models, { title })
-  if (read.screen === 'blocked') return 'blocked'
+  // CXSB (2.1.3-beta.35): Codex's sandbox setup under way holds a prompt as
+  // its questions do (its notice is that state, never "still working").
+  if (read.screen === 'blocked' || read.screen === 'sandbox-setup') return 'blocked'
   return read.screen === 'ready' && read.text === '' ? 'ready' : 'waiting'
 }
 

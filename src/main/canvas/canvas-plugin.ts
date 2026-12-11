@@ -755,6 +755,34 @@ function treeIsPristine(pluginDir: string): boolean {
 let ensured: string | undefined
 
 /**
+ * 2.1.3-beta.35 (planning #579): once main has armed the session start's work
+ * ahead of its spawn (spawn-folders-ahead.ts, Windows only), a tree that is
+ * not ready when ensureCanvasPlugin is asked is never rebuilt on the main
+ * thread: every rebuild makes each folder owner-only with icacls, and a
+ * session start must start none there. The rebuild runs off the main thread
+ * instead (ensureCanvasPluginOffThread, joined when one runs already), and
+ * this session launches without the plugin, as it does when the tree cannot
+ * be made; the next one finds it ready. Unarmed (a test, POSIX), the rebuild
+ * runs here as it always did.
+ */
+let rebuildOffThreadOnly = false
+/** The line saying sessions launched without it: at most once a minute, with
+ *  how many did since the last one (ensureCanvasPlugin is not told which
+ *  session asks, so it counts them), so a later launch without it is never
+ *  silent for long. */
+const WITHOUT_PLUGIN_LOG_EVERY_MS = 60 * 1000
+/** When that line was last logged (performance.now()), or null. */
+let withoutPluginLoggedAt: number | null = null
+/** Launches without it not yet in a line. */
+let withoutPluginUnlogged = 0
+
+/** Main has armed the session start's work ahead (Windows): from now on the
+ *  tree is rebuilt off the main thread only. */
+export function rebuildCanvasPluginOffThreadOnly(): void {
+  rebuildOffThreadOnly = true
+}
+
+/**
  * Materialize the plugin under the resources dir and return its path for
  * `--plugin-dir`, or null when it could not be written or a folder of it was
  * not the one its rebuild made (rebuildSteps). The session then launches
@@ -792,6 +820,17 @@ export function ensureCanvasPlugin(): string | null {
     // that is not exactly ours, down to the bytes, is rebuilt from nothing.
     if (ensured === pluginDir && treeIsPristine(pluginDir)) return ensured
     ensured = undefined
+    if (rebuildOffThreadOnly) {
+      void ensureCanvasPluginOffThread()
+      withoutPluginUnlogged++
+      const now = performance.now()
+      if (withoutPluginLoggedAt === null || now - withoutPluginLoggedAt < 0 || now - withoutPluginLoggedAt >= WITHOUT_PLUGIN_LOG_EVERY_MS) {
+        logWarn(`[canvas-plugin] the canvas plugin was not ready for ${withoutPluginUnlogged === 1 ? 'a session start, which launches' : `${withoutPluginUnlogged} session starts, which launch`} without it; it is made ready off the main thread for the next one`)
+        withoutPluginLoggedAt = now
+        withoutPluginUnlogged = 0
+      }
+      return null
+    }
     const steps = rebuildSteps(pluginDir)
     for (let r = steps.next(); !r.done; r = steps.next(hardenCredentialDir(r.value)));
     ensured = pluginDir
@@ -919,4 +958,7 @@ export function canvasPluginMaterialized(): boolean {
 export function _resetCanvasPluginForTest(): void {
   ensured = undefined
   rebuildingOffThread = null
+  rebuildOffThreadOnly = false
+  withoutPluginLoggedAt = null
+  withoutPluginUnlogged = 0
 }

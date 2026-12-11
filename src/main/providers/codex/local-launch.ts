@@ -22,6 +22,7 @@ import { stripSpoofableText } from '../../../shared/safe-text'
 import { resolveHostColorScheme } from '../host-color-scheme'
 import type { LocalLaunchCore, LocalLaunchRequest, LocalLaunchStarted, ProviderLocalLaunch, SpawnOptions } from '../types'
 import { CODEX_LIFECYCLE } from './lifecycle'
+import { codexWindowsSandboxFactsFor } from './discovery'
 import { resumeUnlessFresh } from '../../fresh-conversation'
 
 /** A path as a log line names it (pty-manager.ts's own rule). */
@@ -109,9 +110,20 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
       toolsOn: codexToolsOn,
       ...(launch.ownership ? { ownership: launch.ownership } : {}),
     })
+    // CXSB (2.1.3-beta.35): what this launch's Windows sandbox is chosen
+    // from (two small file reads of the account folder, and what discovery
+    // already holds of the program and of this machine's MXC check; no
+    // process is started here). The builder chooses, gives and answers it
+    // (built.codexWindowsSandbox), said once in the log below.
+    const sandboxHome = launch.home ?? launch.env.CODEX_HOME
+    let codexSandbox: NonNullable<SpawnOptions['codexSandbox']> = { windows: false }
+    if (process.platform === 'win32') {
+      try { codexSandbox = codexWindowsSandboxFactsFor(launch.executable, sandboxHome) } catch { codexSandbox = { windows: true } }
+    }
     const codexSpawnOptions: SpawnOptions = {
       sessionId,
       provider: 'codex',
+      codexSandbox,
       // The configured directory, resolved: where an exact resume falls
       // back to when the conversation's own directory does not hold.
       cwd: resolvedCwd,
@@ -138,6 +150,10 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
     }
     const built = provider.buildSpawnCommand(codexSpawnOptions)
     const { cmd: spawnCmd, args: spawnArgs, env: spawnEnv, commandLine } = built
+    const sandboxChoice = built.codexWindowsSandbox ?? null
+    if (codexSandbox.windows) {
+      logInfo(`[pty-manager] Codex ${sessionId}: Windows sandbox ${sandboxChoice ?? 'none (Unrestricted)'} (Codex ${codexSandbox.version ?? 'version not known'}; MXC check ${codexSandbox.mxc ? (codexSandbox.mxc.available ? 'passed' : 'not passed') : 'not asked'}; administrator sandbox ${codexSandbox.elevated ?? 'not read'}${codexSandbox.savedChoice ? `; saved choice ${codexSandbox.savedChoice}` : ''}${codexSandbox.elevatedFailed ? '; failed on this account' : ''})`)
+    }
     const hooked = built.hooksInstalled === true && !!hookFile
     ;({ hookFile, tokenMinted } = keepCodexHooks(sessionId, { hookFile, tokenMinted }, hooked))
     // Round 1 (S4): the conversation this launch resumed by id keeps its doubt.
@@ -244,7 +260,11 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
     if (options?.isAsk === true) codexAskSessions.add(sessionId)
     else codexAskSessions.delete(sessionId)
     if (askQuestion && !built.askPromptOnArgv) setImmediate(() => { void typeAskQuestion(win, sessionId, askQuestion) })
-    CODEX_LIFECYCLE.bind({ win, sessionId, provider, launch, codexCwd, codexSpawnTimestamp, built, resolvedCwd, codexCanvas, runProvider: 'codex' }, core)
+    CODEX_LIFECYCLE.bind({
+      win, sessionId, provider, launch, codexCwd, codexSpawnTimestamp, built, resolvedCwd, codexCanvas, runProvider: 'codex',
+      // CXSB: the sandbox this launch was given, for its run's sandbox states.
+      sandbox: { home: sandboxHome, choice: sandboxChoice, executable: launch.executable, version: codexSandbox.version ?? null },
+    }, core)
   } catch (err) {
     // P3.10: a launch that failed keeps no hook file or hooked mark, and
     // (round 1, B2) no gateway token it minted.

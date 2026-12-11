@@ -52,8 +52,10 @@ import { reviewerEnv, redactFailure as redact, redactHead, clip, WINDOW, MARGIN,
 import { cliCommandLine, codexShellEnv, runCodexCli } from './cli-runner'
 import type { CodexCommand, CodexRunDeps } from './cli-runner'
 import { createCodexExecEventReader, CODEX_EXEC_EXIT_SETTLE_MS } from './review'
+import { codexWindowsSandboxFactsFor } from './discovery'
 import { computeCodexCostUsd } from './pricing'
 import { isCodexModelId } from '../../../shared/model-registry'
+import { codexWindowsSandboxArgs, codexWindowsSandboxChoice, type CodexWindowsSandbox, type CodexWindowsSandboxFacts } from './session-flags'
 
 /** The two sandboxes an agent runs in. Never danger-full-access. */
 export type CodexAgentSandbox = 'read-only' | 'workspace-write'
@@ -227,16 +229,22 @@ export function codexAgentSandbox(skipPermissions: boolean): CodexAgentSandbox {
 }
 
 /** The argv of one agent run, or why there is none. */
-export function codexAgentArgs(opts: { model?: unknown; effort?: unknown; sandbox: unknown }): string[] | { refused: string } {
+export function codexAgentArgs(opts: { model?: unknown; effort?: unknown; sandbox: unknown; windowsSandbox?: CodexWindowsSandbox | null }): string[] | { refused: string } {
   const model = opts.model === undefined || opts.model === '' ? undefined : opts.model
   if (model !== undefined && !isCodexModelId(model)) return { refused: 'the model is not one this app passes to Codex' }
   const effort = opts.effort === undefined || opts.effort === '' || opts.effort === 'none' ? undefined : opts.effort
   if (effort !== undefined && (typeof effort !== 'string' || !CODEX_AGENT_EFFORTS.includes(effort))) return { refused: 'the reasoning effort is not one Codex takes' }
   if (opts.sandbox !== 'read-only' && opts.sandbox !== 'workspace-write') return { refused: 'not a sandbox an agent runs in' }
+  const windows = opts.windowsSandbox ?? null
+  if (windows !== null && windows !== 'mxc' && windows !== 'elevated' && windows !== 'unelevated') return { refused: 'not a Windows sandbox an agent runs in' }
   return [
     'exec', '--json',
     ...(model !== undefined ? ['-m', model as string] : []),
     ...(effort !== undefined ? ['-c', `model_reasoning_effort=${effort}`] : []),
+    // CXSB (2.1.3-beta.35, Part 5.2): on Windows, the sandbox the app chose
+    // by the launch's rule (session-flags.ts codexWindowsSandboxChoice), so
+    // no background run starts Codex's administrator setup.
+    ...codexWindowsSandboxArgs(windows),
     '-s', opts.sandbox, '--skip-git-repo-check', '-',
   ]
 }
@@ -244,7 +252,7 @@ export function codexAgentArgs(opts: { model?: unknown; effort?: unknown; sandbo
 /** How to run one agent against one prepared executable, or why not. */
 export function codexAgentCommandLine(
   executable: string,
-  opts: { model?: unknown; effort?: unknown; sandbox: unknown },
+  opts: { model?: unknown; effort?: unknown; sandbox: unknown; windowsSandbox?: CodexWindowsSandbox | null },
   platform: NodeJS.Platform,
   env: Readonly<Record<string, string | undefined>>,
 ): CodexCommand | { refused: string } {
@@ -267,7 +275,18 @@ function emit(fn: ((text: string) => void) | undefined, text: string): void {
   try { fn(text) } catch { /* the run goes on */ }
 }
 
-export function createCodexBackgroundOperations(deps: { platform?: NodeJS.Platform; runDeps?: () => CodexRunDeps } = {}): ProviderBackgroundOperations {
+/** The run's account folder: the realm's CODEX_HOME, in any spelling on
+ *  Windows (one spelling only; two that differ name none). */
+export function codexHomeOf(env: Readonly<Record<string, string | undefined>>): string | undefined {
+  const values = new Set(Object.keys(env).filter((k) => k.toUpperCase() === 'CODEX_HOME').map((k) => env[k]).filter((v): v is string => typeof v === 'string' && v !== ''))
+  return values.size === 1 ? [...values][0] : undefined
+}
+
+/** CXSB (Part 5.2): an agent run's preset for the Windows sandbox rule:
+ *  its two sandboxes are Read Only's and Auto's. */
+const agentPreset = (sandbox: CodexAgentSandbox): string => (sandbox === 'workspace-write' ? 'auto' : 'read-only')
+
+export function createCodexBackgroundOperations(deps: { platform?: NodeJS.Platform; runDeps?: () => CodexRunDeps; sandboxFacts?: (executable: string, home: string | undefined) => CodexWindowsSandboxFacts } = {}): ProviderBackgroundOperations {
   const platform = deps.platform ?? process.platform
   return {
     async run(input: BackgroundRunInput): Promise<BackgroundRunResult> {
@@ -277,7 +296,17 @@ export function createCodexBackgroundOperations(deps: { platform?: NodeJS.Platfo
       }
       if (typeof input.prompt !== 'string') return { ok: false, code: 'not-started', message: 'Codex could not be started: no task was given.' }
       const env = codexAgentEnv(input.env, platform)
-      const cmd = codexAgentCommandLine(input.executable, { model: input.model, effort: input.effort, sandbox: codexAgentSandbox(input.skipPermissions === true) }, platform, env)
+      const sandbox = codexAgentSandbox(input.skipPermissions === true)
+      // CXSB (Part 5.2): on Windows the run's sandbox by the launch's rule,
+      // from what main reads of this program and the run's account folder
+      // (its CODEX_HOME), read here, before the run, never by the run.
+      let windowsSandbox: CodexWindowsSandbox | null = null
+      if (win32) {
+        let facts: CodexWindowsSandboxFacts = { windows: true }
+        try { facts = (deps.sandboxFacts ?? codexWindowsSandboxFactsFor)(input.executable, codexHomeOf(input.env)) } catch { facts = { windows: true } }
+        windowsSandbox = codexWindowsSandboxChoice(agentPreset(sandbox), { ...facts, windows: true })
+      }
+      const cmd = codexAgentCommandLine(input.executable, { model: input.model, effort: input.effort, sandbox, windowsSandbox }, platform, env)
       if ('refused' in cmd) return { ok: false, code: 'not-started', message: `Codex could not be started: ${cmd.refused}.` }
       // cmd.exe cannot use a network path as its current directory: it would
       // start the shim in the Windows folder, and the agent would work there.

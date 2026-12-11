@@ -205,7 +205,7 @@ type RealmRecord = Extract<CodexFolderLookup, { ok: true }>['realm']
 const managed = (id: string, lifecycle: RealmRecord['lifecycle'] = 'pending'): RealmRecord => ({ id, providerId: 'codex', kind: 'codex-home', ownership: 'conductor-managed', pathRef: `managed:${id}`, lifecycle })
 const external = (id: string): RealmRecord => ({ id, providerId: 'codex', kind: 'codex-home', ownership: 'external-default', pathRef: 'external-default', lifecycle: 'active' })
 
-type OwnerOnlyAnswer = ReadonlyArray<{ dir: string; ok: boolean; detail?: string }>
+type OwnerOnlyAnswer = ReadonlyArray<{ dir: string; ok: boolean; detail?: string; unread?: true; timedOut?: true }>
 interface WorldOpts { platform?: NodeJS.Platform; configured?: string; env?: Record<string, string>; secure?: (dirs: readonly string[]) => Promise<OwnerOnlyAnswer>; log?: (message: string) => void }
 function world(o: WorldOpts = {}) {
   const platform = o.platform ?? 'win32'
@@ -580,6 +580,65 @@ describe('creating a managed folder before sign-in', () => {
     const loud = world({ secure: async (d) => d.map((dir) => ({ dir, ok: false, detail: 'its owner is not this user' })), log: () => { throw new Error('the log is gone') } })
     expect(await loud.folders.prepare(A)).toMatchObject({ ok: false, code: 'permissions' })
     expect(loud.fs.exists(loud.home(RA))).toBe(false)
+  })
+
+  // beta.35 (CXSB round 4): CI run 48822382732 (windows-2025) waited 30 s
+  // for the owner-only call's Windows PowerShell, its time limit, and
+  // prepare said permissions: the user would be told to check who owns the
+  // resources folder. A call ended by its time limit is no answer: it is
+  // asked once more, and a second such call says the check took too long.
+  const TIMED_OUT = 'the rights could not be set or read (Command failed: C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoLogo)'
+  const timedOut = (d: readonly string[]): OwnerOnlyAnswer => d.map((dir) => ({ dir, ok: false, detail: TIMED_OUT, unread: true, timedOut: true }))
+  const passes = (d: readonly string[]): OwnerOnlyAnswer => d.map((dir) => ({ dir, ok: true, detail: 'owner-only' }))
+  const ASKED_AGAIN = '[codex] account folders: the owner-only check ran past its time limit, so it was asked once more'
+
+  it('Windows (round 4): a check that ran past its time limit is asked once more, and that answer is used', async () => {
+    let n = 0
+    const w = world({ secure: async (d) => (++n === 1 ? timedOut(d) : passes(d)) })
+    expect(await w.folders.prepare(A)).toEqual({ ok: true, created: true })
+    expect(w.secured).toEqual([[w.ROOT, w.home(RA)], [w.ROOT, w.home(RA)]])
+    expect(w.said).toEqual([ASKED_AGAIN])
+    expect(w.fs.exists(w.home(RA))).toBe(true)
+    // A real refusal on the second call is still a refusal (permissions).
+    let m = 0
+    const refused = world({ secure: async (d) => (++m === 1 ? timedOut(d) : d.map((dir) => ({ dir, ok: false, detail: 'its owner is not this user' }))) })
+    expect(await refused.folders.prepare(A)).toMatchObject({ ok: false, code: 'permissions' })
+    expect(refused.secured).toHaveLength(2)
+    expect(refused.fs.exists(refused.home(RA))).toBe(false)
+  })
+
+  it('Windows (round 4): past its time limit twice, the folder is refused as a check that took too long, never as permissions, and the folders made are taken back', async () => {
+    const w = world({ secure: async (d) => timedOut(d) })
+    const r = await w.folders.prepare(A)
+    expect(r).toMatchObject({ ok: false, code: 'timed-out' })
+    const message = (r as { message: string }).message
+    expect(message).toBe('The Codex account folder could not be made private to you in time, so the app did not use it. Try again.')
+    expect(w.secured).toHaveLength(2)
+    expect(w.said).toEqual([
+      ASKED_AGAIN,
+      '[codex] account folders: not made private to this user, so not used (the owner-only check ran past its time limit twice)',
+    ])
+    for (const line of w.said) expect(line).not.toMatch(NO_PATH)
+    expect(w.fs.exists(w.home(RA))).toBe(false)
+    expect(w.fs.exists(w.ROOT)).toBe(false)
+  })
+
+  it('Windows (round 4): only a call ended by its time limit for every folder is asked again; any other answer is judged at once', async () => {
+    const cases: Array<[string, (d: readonly string[]) => OwnerOnlyAnswer, 'permissions' | 'pass']> = [
+      ['a call that failed at once (no answer, not timed out)', (d) => d.map((dir) => ({ dir, ok: false, detail: 'the rights could not be set or read (Cannot invoke method.)', unread: true })), 'permissions'],
+      ['one folder timed out, the other refused', (d) => d.map((dir, i) => (i === 0 ? { dir, ok: false, detail: TIMED_OUT, unread: true, timedOut: true } : { dir, ok: false, detail: 'its owner is not this user' })), 'permissions'],
+      ['timed out, but answered for another folder', (d) => timedOut(d).map((r, i) => (i === 1 ? { ...r, dir: 'C:\\other' } : r)), 'permissions'],
+      ['timed out, one answer short', (d) => timedOut(d).slice(0, 1), 'permissions'],
+      ['a pass that says timed out (never the rule\'s own)', (d) => d.map((dir) => ({ dir, ok: true, detail: 'owner-only', timedOut: true })), 'pass'],
+    ]
+    for (const [name, answer, want] of cases) {
+      const w = world({ secure: async (d) => answer(d) })
+      const r = await w.folders.prepare(A)
+      expect(w.secured, name).toHaveLength(1)
+      if (want === 'pass') expect(r, name).toEqual({ ok: true, created: true })
+      else expect(r, name).toMatchObject({ ok: false, code: 'permissions' })
+      expect(w.said.some((l) => l === ASKED_AGAIN), name).toBe(false)
+    }
   })
 
   it('POSIX: the owner-only rule is never asked (the folders are made 0700)', async () => {

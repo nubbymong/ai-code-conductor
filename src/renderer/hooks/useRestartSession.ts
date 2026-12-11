@@ -160,6 +160,8 @@ function newRunFields(merged: Session, status: 'idle' | 'working'): Partial<Sess
     // run's; the next start reads its account again.
     remoteAccountNotShown: undefined,
     remoteUsageNotShown: undefined,
+    // 2.1.3-beta.35 (CXSB): the sandbox screen was the previous run's.
+    sandboxState: undefined,
     // #266 MAJOR-4: the watchdog badge (waiting/gave-up) belongs to the
     // PREVIOUS run's watcher, which the restart tears down; main pushes a
     // fresh 'monitoring' state when the new run arms one.

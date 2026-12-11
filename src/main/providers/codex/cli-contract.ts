@@ -21,6 +21,20 @@ export const CODEX_PINNED_CLI_VERSION = '0.155.1'
  *  docs/wp1/evidence/codex-tested-range-2026-11-19.md). */
 export const CODEX_MAX_TESTED_VERSION = '0.172.0'
 
+/** CXSB (2.1.3-beta.35): the first release the app chooses Codex's MXC
+ *  sandbox on (Windows only, and only where this machine's own check of
+ *  that program passed). Codex's documented one-command MXC check is for
+ *  "Codex CLI 0.162.0 and later" (OpenAI's Windows sandbox page), and
+ *  `codex sandbox uninstall` first exists there too (cli/src/
+ *  sandbox_uninstall.rs, rust-v0.162.0; absent at rust-v0.160.0). */
+export const CODEX_MXC_MIN_VERSION = '0.162.0'
+
+/** Whether `version` is `min` or later (a prerelease of `min` is earlier). */
+export function codexVersionAtLeast(version: string | null | undefined, min: string): boolean {
+  if (typeof version !== 'string' || !/^\d+\.\d+\.\d+/.test(version)) return false
+  return compareVersions(version, min) >= 0
+}
+
 /** `codex --version` prints `codex-cli <semver>`. Anything else -- or two
  *  banners that disagree -- is not a version this app can reason about, so it
  *  is null, never a guess. Callers treat null (`unknown`) as unproven. */

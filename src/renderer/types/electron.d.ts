@@ -322,8 +322,11 @@ export interface ElectronAPI {
        *  with (`launched`). aicc_planning #544 part 2 (S34): a Claude Code
        *  start that left the session's saved extra CLI arguments out says
        *  so (`extraArgsLeftOut`: the lead and the rule's own reason), for
-       *  the tab to show once above its terminal. */
-    }) => Promise<void | { started: false } | ({ started: false } & import('../../shared/providers').SpawnRefused) | { started: true; carry?: import('../../shared/providers').ConversationCarryNotice; launched?: { codexPreset: 'read-only' | 'standard' | 'auto' | 'unrestricted' | 'plan' }; extraArgsLeftOut?: string }>
+       *  the tab to show once above its terminal. 2.1.3-beta.35 (planning
+       *  #579, review round 2): a local Claude Code start whose token files
+       *  could not be made started without the app's hooks and tools
+       *  (`withoutAppTools`), for the tab to say so with a Restart. */
+    }) => Promise<void | { started: false } | ({ started: false } & import('../../shared/providers').SpawnRefused) | { started: true; carry?: import('../../shared/providers').ConversationCarryNotice; launched?: { codexPreset: 'read-only' | 'standard' | 'auto' | 'unrestricted' | 'plan' }; extraArgsLeftOut?: string; withoutAppTools?: boolean }>
     write: (sessionId: string, data: string) => void
     /** 2.1.3-beta.10 (#333): a command bar prompt button's text for the agent
      *  in a session's main pane. Main types it by one rule for every session

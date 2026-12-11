@@ -35,8 +35,11 @@
 //    to 40 show over a footer of one row);
 //  - Codex 0.172.0 on macOS and Linux, and Codex 0.170.0 on Linux (its footer
 //    did not wrap there after the same prompt: codex170-linux-after-reply);
-//  - a footer wrapped onto three rows or more, a wrap inside the folder or
-//    between the folder and the title: not recorded, so refused (below);
+//  - a footer wrapped onto three rows or more, a wrap at a space inside the
+//    folder or between the folder and the title: not recorded, so refused
+//    (below). A wrap inside the folder at a break Codex takes with no space
+//    (after "/", or at a hyphen) is read since 2.1.3-beta.35
+//    (aicc_planning#582, the last block);
 //  - a row two whose first word is of wide characters: the reader counts it
 //    in code points, not cells, so it counts short and that wrap can stay
 //    refused (the safe side; not recorded);
@@ -321,5 +324,398 @@ describe('Codex 0.170.0 and 0.172.0: the footer wrapped onto two rows (2.1.3-bet
   it('the warning count alone under the wrapped footer is taken only under a composer that holds something, as recorded', () => {
     expect(readCodexScreen([...TOP, ROW_ONE, ROW_TWO, COUNT_ALONE]).screen).toBe('unrecognised')
     expect(readCodexScreen([...typedTop('p19 note'), ROW_ONE, ROW_TWO, COUNT_ALONE])).toEqual({ screen: 'ready', text: 'p19 note' })
+  })
+})
+
+// aicc_planning#582 (2.1.3-beta.35, lane CXSB): Codex 0.172.0 wraps its footer
+// with textwrap's Unicode line breaks (Codex's TUI at rust-v0.172.0:
+// bottom_pane/status_line.rs, wrap_rows, through wrapping.rs,
+// adaptive_wrap_line_to_width: a break after a "/" that no digit follows, a
+// hyphen between letters or digits split, first fit), so a folder too long
+// for the row wraps INSIDE itself, at no space. The F6 check's CI run on
+// macOS (ci.yml run 48808193108 on beta 695d44879, Codex 0.172.0, a 120x36
+// pane) printed it at Codex's empty composer: the folder cut after
+// "ccc-f6-Jo05L0/", "work" on a second row, the agents hint under it. The
+// reader refused that screen, so the check never reached its ready composer
+// and nothing was typed. The Windows shape (Codex shows "~\..."; textwrap
+// breaks at no backslash, so at a hyphen) and the Linux shape are built by
+// the same rule, not recorded; the rule reproduces the recorded rows, these
+// and the title wraps above.
+const F6_ROW_ONE = plain(`  GPT-5.5 default ${DOT} /private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/ccc-vitest-d1f3333b-7vLRBl/ccc-f6-Jo05L0/`)
+/** The F6 screen as the failing job printed it (its rows that are not blank). */
+const F6_SCREEN: ScreenLine[] = [
+  plain('  >_ OpenAI Codex (v0.172.0)'),
+  plain('     /private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/ccc-vitest-d1f3333b-7vLRBl/ccc-f6-Jo05L0/work'),
+  EMPTY,
+  F6_ROW_ONE,
+  plain('  work'),
+  AGENTS,
+]
+/** The thread's title on the footer after F6's first turn (its first prompt, as the Linux leg printed it). */
+const F6_TITLE = 'p11 probe ann-plain-lf-1 first line second line'
+const IN_FOLDER: Record<string, ScreenLine[]> = {
+  'macOS, after a slash (recorded)': [F6_ROW_ONE, plain('  work')],
+  'Windows, at a hyphen': [plain(`  GPT-5.5 default ${DOT} ~\\source\\repos\\customer-portal\\frontend-monorepo\\packages\\design-system-components\\storybook-`), plain('  static\\work')],
+  'Linux, after a slash': [plain(`  GPT-5.5 default ${DOT} ~/src/customer-portal/frontend-monorepo/packages/design-system-components/storybook-static/release/`), plain('  work')],
+}
+/** The same footer after a turn: the title after the folder, on row two. */
+const titled = ([one, two]: ScreenLine[]): ScreenLine[] => [one, plain(`${two.text} ${DOT} ${F6_TITLE}`)]
+/** The F6 row one with `drop` characters less in its folder. */
+const f6RowOneLess = (drop: number): ScreenLine => plain(F6_ROW_ONE.text.replace('7vLRBl', '7vLRBl'.slice(0, 6 - drop)))
+
+describe('Codex 0.172.0: the footer wrapped inside its folder (aicc_planning#582)', () => {
+  it('the F6 screen CI printed reads ready and empty, with any model and with the session\'s', () => {
+    expect(F6_ROW_ONE.end).toBe(118)
+    expect(readCodexScreen(F6_SCREEN)).toEqual({ screen: 'ready', text: '' })
+    expect(readCodexScreen(F6_SCREEN, ['gpt-5.5'])).toEqual({ screen: 'ready', text: '' })
+    expect(codexComposerState(F6_SCREEN)).toBe('ready')
+    expect(codexComposerDraft(F6_SCREEN)).toBe('')
+  })
+
+  it('each folder wrap reads ready at an empty composer, over the hint row or not, and after a turn with the title on row two; its draft and height read; no Plan mode from it', () => {
+    for (const [name, rows] of Object.entries(IN_FOLDER)) {
+      for (const [what, footer] of [['empty', rows], ['after a turn', titled(rows)]] as const) {
+        expect(readCodexScreen([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toEqual({ screen: 'ready', text: '' })
+        expect(readCodexScreen([...TOP, ...footer]), `${name}, ${what}, no hint row`).toEqual({ screen: 'ready', text: '' })
+        expect(codexComposerDraft([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBe('')
+        expect(codexComposerRows([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBe(1)
+        expect(codexPlanModeOnScreen([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBeNull()
+      }
+    }
+  })
+
+  it('a command, a text and a paste placeholder typed over a folder wrap are confirmed; a two-row draft is read', () => {
+    for (const [name, rows] of Object.entries(IN_FOLDER)) {
+      for (const footer of [rows, titled(rows)]) {
+        expect(codexCommandTyped([...typedTop('/model'), ...footer], '/model', null, AT_REST), name).toBe(true)
+        expect(codexTextTyped([...typedTop('p11 note'), ...footer], 'p11 note', null, AT_REST), name).toBe(true)
+        expect(codexPastedContentShown([...typedTop('[Pasted Content 1200 chars]'), ...footer], 1200, null, AT_REST), name).toBe(true)
+      }
+      const draft = [blank(), plain(`${P} p11 probe ann-paste-lf-1 first line`), plain('  second line'), ...titled(rows)]
+      expect(codexComposerDraft(draft), name).toBe('p11probeann-paste-lf-1firstlinesecondline')
+      expect(codexComposerRows(draft), name).toBe(2)
+    }
+  })
+
+  // The mutants "any cut", "no fit check", "a slash before a digit", "a
+  // hyphen anywhere" and "row two whole": each cut here is one Codex's wrap
+  // does not make, so the screen stays refused.
+  it('a cut Codex does not make inside the folder keeps the screen refused, and nothing typed over it is confirmed', () => {
+    const [winOne] = IN_FOLDER['Windows, at a hyphen']
+    const cases: ReadonlyArray<readonly [string, ScreenLine, ScreenLine]> = [
+      ['row two\'s first part would have fitted on row one', f6RowOneLess(2), plain('  work')],
+      ['row two\'s first part, to its own first break, would have fitted', f6RowOneLess(3), plain('  work/next')],
+      ['row two\'s first word, to its space, would have fitted', f6RowOneLess(2), plain(`  work ${DOT} ${F6_TITLE}`)],
+      ['a slash that a digit follows (no break there)', F6_ROW_ONE, plain('  7work')],
+      ['a hyphen with no letter or digit after it', winOne, plain('  _static\\work')],
+      ['a hyphen with no letter or digit before it', plain(winOne.text.replace('storybook-', 'storybook--')), plain('  static\\work')],
+      ['a cut between two letters', plain(winOne.text.replace('storybook-', 'storybook-st')), plain('  atic\\work')],
+      ['row two at another indent', F6_ROW_ONE, plain('   work')],
+      ['row two at no indent', F6_ROW_ONE, plain('work')],
+      ['two spaces in row two', F6_ROW_ONE, plain('  work  more')],
+      ['a row one whose width the reader does not know', { text: F6_ROW_ONE.text, typed: F6_ROW_ONE.typed }, plain('  work')],
+    ]
+    for (const [what, one, two] of cases) {
+      expect(readCodexScreen([...TOP, one, two, AGENTS]).screen, what).toBe('unrecognised')
+      expect(readCodexScreen([...TOP, one, two]).screen, `${what}, no hint row`).toBe('unrecognised')
+      expect(codexTextTyped([...typedTop('p11 note'), one, two], 'p11 note', null, AT_REST), what).toBe(false)
+      expect(codexCommandTyped([...typedTop('/model'), one, two], '/model', null, AT_REST), what).toBe(false)
+    }
+    // At the edge it is read: one cell more on row one than the first case.
+    expect(readCodexScreen([...TOP, f6RowOneLess(1), plain('  work'), AGENTS]).screen).toBe('ready')
+    expect(readCodexScreen([...TOP, f6RowOneLess(2), plain('  work/next'), AGENTS]).screen).toBe('ready')
+  })
+
+  it('a folder wrapped onto three rows is not recorded, so still refused', () => {
+    const middle = plain(`  ${'x'.repeat(115)}/`)
+    expect(middle.end).toBe(118)
+    expect(readCodexScreen([...TOP, F6_ROW_ONE, middle, plain('  work'), AGENTS]).screen).toBe('unrecognised')
+    expect(codexTextTyped([...typedTop('p11 note'), F6_ROW_ONE, middle, plain('  work')], 'p11 note', null, AT_REST)).toBe(false)
+  })
+})
+
+// Review round 4 (#582): two corrections to the rule above, each built by the
+// model of Codex's wrap (round 3's, with textwrap's break_words, and the UAX
+// #14 rules after a "/" below), not recorded.
+//  - Windows: Codex shows the folder as "~\..." and its wrap takes no break
+//    at a backslash (UAX #14 reads it as a numeric prefix, kept with the
+//    letters and digits beside it), so a folder with no hyphen or space is
+//    one part. Where it does not fit after the dot, first fit moves it whole
+//    onto row two: row one ends at the dot, with no folder begun. Read under
+//    the same rules: the part (to its first break or space) would have passed
+//    the row's last cell with the space the wrap took, and row two holds the
+//    folder (and the title after a turn) at the footer's indent.
+//  - After a "/": UAX #14 takes no break before . , ; : (IS), / (SY), ! ?
+//    (EX), ) ] (CP), } (CL) (LB13), a hyphen or | (LB21), a quotation mark
+//    (LB19), or a digit (LB25). Round 3 took one before all but the digit,
+//    so a dot folder after a slash (".tracks", ".config") refused a real wrap
+//    and read a cut Codex never makes.
+// Still not read, by the same model: a folder longer than one row (Codex
+// cuts it at the row's edge onto three rows or more), a wrap at a space
+// inside the folder, and a title that does not fit after the folder on row
+// two (three rows).
+const WIN_FOLDER = '~\\source\\repos\\CustomerPortal\\FrontendMonorepo\\packages\\DesignSystemComponents\\StorybookStatic\\Release'
+const WIN_HYPHEN_LATE = '~\\src\\CustomerPortalFrontendMonorepoPackagesDesignSystemComponentsStorybookStaticReleaseCandidateBuild-v2'
+const BARE_ONE = plain(`  GPT-5.5 default ${DOT}`)
+const SHORT_TITLE = 'Fix login'
+const WHOLE: Record<string, ScreenLine[]> = {
+  'Windows, a folder with no hyphen or space': [BARE_ONE, plain(`  ${WIN_FOLDER}`)],
+  'Windows, a folder whose first hyphen comes too late for row one': [BARE_ONE, plain(`  ${WIN_HYPHEN_LATE}`)],
+}
+const wholeTitled = ([one, two]: ScreenLine[]): ScreenLine[] => [one, plain(`${two.text} ${DOT} ${SHORT_TITLE}`)]
+/** Row one of a POSIX folder cut after "/" at end `end`, its folder padded. */
+const SLASH_HEAD = `  GPT-5.5 default ${DOT} /Users/runner/work/ai-code-conductor/ai-code-conductor/`
+const slashRowOne = (tail: string, end: number): ScreenLine => plain(`${SLASH_HEAD}${'q'.repeat(end - SLASH_HEAD.length - tail.length)}${tail}`)
+
+describe('Review round 4 (#582): the Windows folder moved whole onto row two, and the rule after a "/"', () => {
+  it('the fixtures are the model\'s rows: the folder does not fit after the dot, and fits on row two (with the title after a turn)', () => {
+    expect(BARE_ONE.end).toBe(19)
+    expect(WIN_FOLDER.length).toBe(102)
+    expect(WIN_HYPHEN_LATE.indexOf('-') + 1).toBe(103)
+    for (const [name, rows] of Object.entries(WHOLE)) {
+      for (const [two] of [rows.slice(1), wholeTitled(rows).slice(1)]) expect(two.end, name).toBeLessThanOrEqual(W)
+    }
+  })
+
+  it('each reads ready at an empty composer, over the hint row or not, and after a turn; with any model and the session\'s; its draft and height read; no Plan mode from it', () => {
+    for (const [name, rows] of Object.entries(WHOLE)) {
+      for (const [what, footer] of [['empty', rows], ['after a turn', wholeTitled(rows)]] as const) {
+        expect(readCodexScreen([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toEqual({ screen: 'ready', text: '' })
+        expect(readCodexScreen([...TOP, ...footer]), `${name}, ${what}, no hint row`).toEqual({ screen: 'ready', text: '' })
+        expect(readCodexScreen([...TOP, ...footer, AGENTS], ['gpt-5.5']), `${name}, ${what}, listed`).toEqual({ screen: 'ready', text: '' })
+        expect(codexComposerState([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBe('ready')
+        expect(codexComposerDraft([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBe('')
+        expect(codexComposerRows([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBe(1)
+        expect(codexPlanModeOnScreen([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBeNull()
+      }
+      expect(readCodexScreen([...TOP, ...rows, AGENTS], ['gpt-6.1-terra']).screen, `${name}, another model listed`).toBe('no-prompt')
+    }
+  })
+
+  it('a command, a text and a paste placeholder typed over it are confirmed; a two-row draft is read', () => {
+    for (const [name, rows] of Object.entries(WHOLE)) {
+      for (const footer of [rows, wholeTitled(rows)]) {
+        expect(codexCommandTyped([...typedTop('/model'), ...footer], '/model', null, AT_REST), name).toBe(true)
+        expect(codexTextTyped([...typedTop('p11 note'), ...footer], 'p11 note', null, AT_REST), name).toBe(true)
+        expect(codexPastedContentShown([...typedTop('[Pasted Content 1200 chars]'), ...footer], 1200, null, AT_REST), name).toBe(true)
+      }
+      const draft = [blank(), plain(`${P} p11 probe ann-paste-lf-1 first line`), plain('  second line'), ...wholeTitled(rows)]
+      expect(codexComposerDraft(draft), name).toBe('p11probeann-paste-lf-1firstlinesecondline')
+      expect(codexComposerRows(draft), name).toBe(2)
+    }
+  })
+
+  // The mutants "no fit check", "no space counted" and "row two whole": each
+  // screen here is one Codex's wrap does not draw, so it stays refused.
+  it('a row one with no folder that Codex would not draw keeps the screen refused, and nothing typed over it is confirmed', () => {
+    const fitted = `~\\source\\repos\\${'C'.repeat(85)}`
+    expect(fitted.length).toBe(100)
+    const cases: ReadonlyArray<readonly [string, ScreenLine[]]> = [
+      ['the folder would have fitted after the dot (100 of 118 cells)', [BARE_ONE, plain(`  ${fitted}`)]],
+      ['its part to the first hyphen would have fitted', [BARE_ONE, plain(`  ~\\src\\Portal-${'C'.repeat(90)}`)]],
+      ['row two at another indent', [BARE_ONE, plain(`   ${WIN_FOLDER}`)]],
+      ['two spaces in row two', [BARE_ONE, plain(`  ${WIN_FOLDER}  ${DOT} ${SHORT_TITLE}`)]],
+      ['row two is the hint row', [BARE_ONE, AGENTS]],
+      ['the folder too long for row two, on three rows', [BARE_ONE, plain(`  ${'C'.repeat(118)}`), plain('  work')]],
+      ['the title past row two, on three rows', [BARE_ONE, plain(`  ${WIN_FOLDER} ${DOT} p11 probe`), plain('  ann-plain-lf-1 first line second line')]],
+      ['a row one whose width the reader does not know', [{ text: BARE_ONE.text, typed: BARE_ONE.typed }, plain(`  ${WIN_FOLDER}`)]],
+      ['the dot with nothing after it as the last row', [BARE_ONE]],
+    ]
+    for (const [what, footer] of cases) {
+      expect(readCodexScreen([...TOP, ...footer, AGENTS]).screen, what).toBe('unrecognised')
+      expect(readCodexScreen([...TOP, ...footer]).screen, `${what}, no hint row`).toBe('unrecognised')
+      expect(codexTextTyped([...typedTop('p11 note'), ...footer], 'p11 note', null, AT_REST), what).toBe(false)
+      expect(codexCommandTyped([...typedTop('/model'), ...footer], '/model', null, AT_REST), what).toBe(false)
+    }
+    // At the edge it is read: one cell more in the folder than the first case.
+    expect(readCodexScreen([...TOP, BARE_ONE, plain(`  ${fitted}D`), AGENTS]).screen).toBe('ready')
+  })
+
+  it('after a "/", a dot folder is no break: the real wrap reads ready, and a cut before the dot (or before a hyphen) stays refused', () => {
+    // The real wrap (the model's rows): row one ends at the hyphen of "ccc-",
+    // and row two's first part runs to "/.tracks/", 24 cells, which did not fit.
+    const real = [slashRowOne('/ccc-', 100), plain('  wt/3b12ffb81d26/.tracks/b35cx')]
+    expect(real[0].end).toBe(100)
+    expect(readCodexScreen([...TOP, ...real, AGENTS]).screen).toBe('ready')
+    expect(codexTextTyped([...typedTop('p11 note'), ...real], 'p11 note', null, AT_REST)).toBe(true)
+    const never: ReadonlyArray<readonly [string, ScreenLine[]]> = [
+      ['a cut after "/" before a dot', [slashRowOne('/ccc-wt/3b12ffb81d26/', 118), plain('  .tracks/b35cx')]],
+      ['a cut after "/" before a hyphen', [slashRowOne('/ccc-wt/', 118), plain('  -cache/work')]],
+      ['a cut after "/" before another "/"', [slashRowOne('/ccc-wt/', 118), plain('  /.config')]],
+      ['a cut after "/" before a closing bracket', [slashRowOne('/ccc-wt/', 118), plain('  )work')]],
+    ]
+    for (const [what, footer] of never) {
+      expect(footer[0].end, what).toBe(118)
+      expect(readCodexScreen([...TOP, ...footer, AGENTS]).screen, what).toBe('unrecognised')
+      expect(codexTextTyped([...typedTop('p11 note'), ...footer], 'p11 note', null, AT_REST), what).toBe(false)
+    }
+  })
+})
+
+// Review round 5 (#582): a folder on another drive. Codex shows a folder under
+// the user folder as "~\..." and any other folder in full ("F:\Projects\...",
+// "D:\src\...", "\\server\share\..."; helpers.rs format_directory_display,
+// Codex 0.172.0). Where UAX #14 allows a break there, which it does between
+// "F:" and "\" (an infix separator, then a prefix: LB31 breaks, no rule keeps
+// them together) and between two backslashes, first fit puts "F:" on row one
+// and the rest, with no hyphen or space, on row two. Round 4 read the "~\..."
+// folders only, so this wrap was refused every time, for every folder on a
+// drive that wraps. Built by the model of Codex's rule, not recorded: the
+// model's break opportunities are unicode-linebreak 0.1.5's own (the crate
+// textwrap 0.16.2 uses at rust-v0.172.0, Cargo.lock), run over its generated
+// pair table, which reproduces the crate's LineBreakTest.txt (6,424 cases).
+// Every fixture below is a row pair that model draws at 120 cells.
+// Still not read: a cut inside a word and a cut at a space inside the
+// folder (a screen that reads the same as a cut Codex never makes), a wrap
+// between the folder and the title, a footer on three rows or more, and a cut
+// between two characters Codex breaks anywhere (Chinese or Japanese ones: the
+// reader's break table lists the ASCII characters, and any other is a letter).
+const DRIVE_REST = WIN_FOLDER.slice(1)
+const driveOne = (drive: string): ScreenLine => plain(`  GPT-5.5 default ${DOT} ${drive}:`)
+const NETWORK_ONE = plain(`  GPT-5.5 default ${DOT} \\`)
+const DRIVE_HYPHENS_ONE = plain(`  GPT-5.5 default ${DOT} F:\\source\\repos\\${'q'.repeat(60)}\\ccc-`)
+const DRIVE: Record<string, ScreenLine[]> = {
+  'F:, a folder with no hyphen or space': [driveOne('F'), plain(`  ${DRIVE_REST}`)],
+  'D:, a folder whose first hyphen comes too late for row one': [driveOne('D'), plain(`  ${WIN_HYPHEN_LATE.slice(1)}`)],
+  'E:, the shortest folder that wraps (99 cells after the drive letter)': [driveOne('E'), plain(`  \\Projects\\${'C'.repeat(89)}`)],
+  'a network folder, cut between its two backslashes': [NETWORK_ONE, plain(`  \\fileserver\\projects\\${'C'.repeat(79)}`)],
+  'F:, a hyphenated folder, cut at a hyphen': [DRIVE_HYPHENS_ONE, plain('  wt\\3b12ffb81d26\\.tracks\\b35cx')],
+}
+
+describe('Review round 5 (#582): a folder on another drive, wrapped after its drive letter', () => {
+  it('the fixtures are the model\'s rows: the part after row one did not fit, and row two fits (with the title after a turn)', () => {
+    const facts: ReadonlyArray<readonly [string, number, number]> = [
+      ['F:, a folder with no hyphen or space', 22, 101],
+      ['D:, a folder whose first hyphen comes too late for row one', 22, 102],
+      ['E:, the shortest folder that wraps (99 cells after the drive letter)', 22, 99],
+      ['a network folder, cut between its two backslashes', 21, 100],
+      ['F:, a hyphenated folder, cut at a hyphen', 101, 29],
+    ]
+    expect(Object.keys(DRIVE)).toEqual(facts.map(([name]) => name))
+    for (const [name, oneEnd, partCells] of facts) {
+      const [one, two] = DRIVE[name]
+      expect(one.end, name).toBe(oneEnd)
+      expect(two.text.trimStart().split(/ |(?<=-)/)[0].length, name).toBe(partCells)
+      expect(oneEnd + partCells, name).toBeGreaterThan(W)
+      expect(two.end, name).toBeLessThanOrEqual(W)
+      expect(wholeTitled(DRIVE[name])[1].end, `${name}, titled`).toBeLessThanOrEqual(W)
+    }
+  })
+
+  it('each reads ready at an empty composer, over the hint row or not, and after a turn; with any model and the session\'s; its draft and height read; no Plan mode from it', () => {
+    for (const [name, rows] of Object.entries(DRIVE)) {
+      for (const [what, footer] of [['empty', rows], ['after a turn', wholeTitled(rows)]] as const) {
+        expect(readCodexScreen([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toEqual({ screen: 'ready', text: '' })
+        expect(readCodexScreen([...TOP, ...footer]), `${name}, ${what}, no hint row`).toEqual({ screen: 'ready', text: '' })
+        expect(readCodexScreen([...TOP, ...footer, AGENTS], ['gpt-5.5']), `${name}, ${what}, listed`).toEqual({ screen: 'ready', text: '' })
+        expect(codexComposerState([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBe('ready')
+        expect(codexComposerDraft([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBe('')
+        expect(codexComposerRows([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBe(1)
+        expect(codexPlanModeOnScreen([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBeNull()
+      }
+      expect(readCodexScreen([...TOP, ...rows, AGENTS], ['gpt-6.1-terra']).screen, `${name}, another model listed`).toBe('no-prompt')
+    }
+  })
+
+  it('a command, a text and a paste placeholder typed over it are confirmed; a two-row draft is read', () => {
+    for (const [name, rows] of Object.entries(DRIVE)) {
+      for (const footer of [rows, wholeTitled(rows)]) {
+        expect(codexCommandTyped([...typedTop('/model'), ...footer], '/model', null, AT_REST), name).toBe(true)
+        expect(codexTextTyped([...typedTop('p11 note'), ...footer], 'p11 note', null, AT_REST), name).toBe(true)
+        expect(codexPastedContentShown([...typedTop('[Pasted Content 1200 chars]'), ...footer], 1200, null, AT_REST), name).toBe(true)
+      }
+      const draft = [blank(), plain(`${P} p11 probe ann-paste-lf-1 first line`), plain('  second line'), ...wholeTitled(rows)]
+      expect(codexComposerDraft(draft), name).toBe('p11probeann-paste-lf-1firstlinesecondline')
+      expect(codexComposerRows(draft), name).toBe(2)
+    }
+  })
+
+  // The mutants "no break after an infix separator before a prefix" and "no
+  // break between two prefixes": the first two and the network fixture. The
+  // rest of these are cuts Codex's wrap does not make, so they stay refused.
+  it('a cut after a drive letter that Codex would not draw keeps the screen refused, and nothing typed over it is confirmed', () => {
+    const rest = (cells: number): ScreenLine => plain(`  \\Projects\\${'C'.repeat(cells - 10)}`)
+    const cases: ReadonlyArray<readonly [string, ScreenLine[]]> = [
+      ['the rest would have fitted after "E:" (22 + 98 cells = the row\'s last cell)', [driveOne('E'), rest(98)]],
+      ['the drive letter cut from its colon', [plain(`  GPT-5.5 default ${DOT} F`), plain(`  :${DRIVE_REST}`)]],
+      ['the cut after the backslash (a prefix stays with the letter after it, LB24)', [plain(`  GPT-5.5 default ${DOT} F:\\`), plain(`  ${DRIVE_REST.slice(1)}`)]],
+      ['a colon with no backslash after it (an infix separator stays with a letter, LB29)', [driveOne('F'), plain(`  ${DRIVE_REST.slice(1)}`)]],
+      ['a closing bracket and a backslash stay together (LB25)', [plain(`  GPT-5.5 default ${DOT} F:\\Projects\\${'q'.repeat(69)}(old)`), plain(`  \\${'C'.repeat(20)}`)]],
+      ['a network folder cut after both its backslashes', [plain(`  GPT-5.5 default ${DOT} \\\\`), plain(`  fileserver\\projects\\${'C'.repeat(79)}`)]],
+      ['a network folder with its rest short enough to follow the first backslash', [NETWORK_ONE, rest(99)]],
+    ]
+    for (const [what, footer] of cases) {
+      expect(readCodexScreen([...TOP, ...footer, AGENTS]).screen, what).toBe('unrecognised')
+      expect(readCodexScreen([...TOP, ...footer]).screen, `${what}, no hint row`).toBe('unrecognised')
+      expect(codexTextTyped([...typedTop('p11 note'), ...footer], 'p11 note', null, AT_REST), what).toBe(false)
+      expect(codexCommandTyped([...typedTop('/model'), ...footer], '/model', null, AT_REST), what).toBe(false)
+    }
+    // At the edge it is read: one cell more after the drive letter.
+    expect(readCodexScreen([...TOP, driveOne('E'), rest(99), AGENTS]).screen).toBe('ready')
+    expect(readCodexScreen([...TOP, NETWORK_ONE, rest(100), AGENTS]).screen).toBe('ready')
+  })
+
+  it('a cut between two characters Codex breaks anywhere (Chinese ones) is not read: the break table lists the ASCII characters, any other is a letter', () => {
+    const cjk = String.fromCharCode(0x9879, 0x76ee)
+    const one = plain(`  GPT-5.5 default ${DOT} ~\\${'q'.repeat(77)}${cjk[0]}`)
+    expect(one.end).toBe(100)
+    const footer = [one, plain(`  ${cjk[1]}${'x'.repeat(20)}`)]
+    expect(readCodexScreen([...TOP, ...footer, AGENTS]).screen).toBe('unrecognised')
+    expect(codexTextTyped([...typedTop('p11 note'), ...footer], 'p11 note', null, AT_REST)).toBe(false)
+  })
+
+  // Every two printable ASCII characters in the folder, in the footer cut
+  // between them at the pane's edge, with a rest too long to have followed
+  // row one: whether it is read is whether unicode-linebreak 0.1.5 breaks
+  // there (through textwrap's filter, which drops a break after a hyphen, and
+  // its HyphenSplitter, which splits a hyphen with a letter or digit each
+  // side). The 498 pairs below are the crate's own table run over all 8,836,
+  // checked against the model of the wrap, not copied from the reader.
+  const BREAKS = new Set([
+    '!# !$ !% !& !( !* !+ !0 !1 !2 !3 !4 !5 !6 !7 !8 !9 !< != !> !@ !A !B !C !D !E !F !G !H !I !J',
+    '!K !L !M !N !O !P !Q !R !S !T !U !V !W !X !Y !Z ![ !\\ !^ !_ !` !a !b !c !d !e !f !g !h !i',
+    '!j !k !l !m !n !o !p !q !r !s !t !u !v !w !x !y !z !{ !~ $$ $% $+ $\\ %$ %% %+ %\\ )( )[ ){',
+    '+$ +% ++ +\\ ,$ ,% ,( ,+ ,[ ,\\ ,{ -0 -1 -2 -3 -4 -5 -6 -7 -8 -9 -A -B -C -D -E -F -G -H -I',
+    '-J -K -L -M -N -O -P -Q -R -S -T -U -V -W -X -Y -Z -a -b -c -d -e -f -g -h -i -j -k -l -m -n',
+    '-o -p -q -r -s -t -u -v -w -x -y -z .$ .% .( .+ .[ .\\ .{ /# /$ /% /& /( /* /+ /< /= /> /@',
+    '/A /B /C /D /E /F /G /H /I /J /K /L /M /N /O /P /Q /R /S /T /U /V /W /X /Y /Z /[ /\\ /^ /_',
+    '/` /a /b /c /d /e /f /g /h /i /j /k /l /m /n /o /p /q /r /s /t /u /v /w /x /y /z /{ /~ :$ :%',
+    ':( :+ :[ :\\ :{ ;$ ;% ;( ;+ ;[ ;\\ ;{ ?# ?$ ?% ?& ?( ?* ?+ ?0 ?1 ?2 ?3 ?4 ?5 ?6 ?7 ?8 ?9 ?<',
+    '?= ?> ?@ ?A ?B ?C ?D ?E ?F ?G ?H ?I ?J ?K ?L ?M ?N ?O ?P ?Q ?R ?S ?T ?U ?V ?W ?X ?Y ?Z ?[',
+    '?\\ ?^ ?_ ?` ?a ?b ?c ?d ?e ?f ?g ?h ?i ?j ?k ?l ?m ?n ?o ?p ?q ?r ?s ?t ?u ?v ?w ?x ?y ?z',
+    '?{ ?~ \\$ \\% \\+ \\\\ ]( ][ ]{ |# |$ |% |& |( |* |+ |0 |1 |2 |3 |4 |5 |6 |7 |8 |9 |< |= |>',
+    '|@ |A |B |C |D |E |F |G |H |I |J |K |L |M |N |O |P |Q |R |S |T |U |V |W |X |Y |Z |[ |\\ |^',
+    '|_ |` |a |b |c |d |e |f |g |h |i |j |k |l |m |n |o |p |q |r |s |t |u |v |w |x |y |z |{ |~ }#',
+    '}& }( }* }0 }1 }2 }3 }4 }5 }6 }7 }8 }9 }< }= }> }@ }A }B }C }D }E }F }G }H }I }J }K }L }M }N',
+    '}O }P }Q }R }S }T }U }V }W }X }Y }Z }[ }^ }_ }` }a }b }c }d }e }f }g }h }i }j }k }l }m }n }o',
+    '}p }q }r }s }t }u }v }w }x }y }z }{ }~',
+  ].join(' ').split(' '))
+  const ASCII = Array.from({ length: 94 }, (_, i) => String.fromCharCode(33 + i))
+  const pairRows = (a: string, b: string, restCells: number): ScreenLine[] => [
+    plain(`  GPT-5.5 default ${DOT} ~${'q'.repeat(78)}${a}`),
+    plain(`  ${b}${'x'.repeat(restCells - 1)}`),
+  ]
+
+  it('every two printable ASCII characters: read where the crate\'s table breaks, refused where it does not', () => {
+    expect(BREAKS.size).toBe(498)
+    expect(pairRows('a', 'b', 21)[0].end).toBe(100)
+    const wrong: string[] = []
+    for (const a of ASCII) {
+      for (const b of ASCII) {
+        const read = readCodexScreen([...TOP, ...pairRows(a, b, 21), AGENTS]).screen === 'ready'
+        if (read !== BREAKS.has(a + b)) wrong.push(`${a}${b} ${read ? 'read' : 'refused'}`)
+      }
+    }
+    expect(wrong).toEqual([])
+  })
+
+  it('and no pair is read where the rest would have fitted on row one (the last cell, 100 + 20)', () => {
+    const wrong: string[] = []
+    for (const a of ASCII) {
+      for (const b of ASCII) {
+        if (readCodexScreen([...TOP, ...pairRows(a, b, 20), AGENTS]).screen === 'ready') wrong.push(`${a}${b}`)
+      }
+    }
+    expect(wrong).toEqual([])
   })
 })

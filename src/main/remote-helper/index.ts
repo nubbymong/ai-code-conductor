@@ -66,7 +66,7 @@ import type { IPty } from 'node-pty'
 import { IPC, ptyPlanModeNoteChannel, ptyUsualPathNoteChannel } from '../../shared/ipc-channels'
 import { SSH_THROUGH_HELPER, usualPathNoteOf, type RemoteActionResult, type RemoteMachineSessions } from '../../shared/remote-machines'
 import type { HostAccountNotice, HostAccountsState, HostAdoptRequest, HostAdoptResult, HostMachineAccounts, HostSignOutRequest, HostSignOutResult } from '../../shared/host-accounts'
-import type { CodexOptions, DetachedRemote, DetachedRemoteLiveness, RemotePlanModeWhy, SubmitNotDeliveredReason, SubmitTextResult } from '../../shared/types'
+import type { CodexOptions, DetachedRemote, DetachedRemoteLiveness, RemotePlanModeWhy, SessionSandboxState, SubmitNotDeliveredReason, SubmitTextResult } from '../../shared/types'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS, type ProviderId } from '../../shared/providers/ids'
 import { tryGetProvider } from '../providers'
 import { colorFgBgValue, resolveHostColorScheme } from '../providers/host-color-scheme'
@@ -1116,7 +1116,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   promptsSeen.delete(sessionId)
   // aicc_planning#506: a start's run has reported no model yet (tabModels).
   statusModels.delete(sessionId)
-  openRemoteRunScreen(provider, sessionId, pty, options, cols, rows, d.log)
+  openRemoteRunScreen(provider, sessionId, pty, options, cols, rows, d.log, win)
   // 2.1.3-beta.26 (planning #486): whether its post-connect command runs first; never the command.
   const preStep = options.ssh?.postCommand?.trim() ? ', its post-connect command first' : ''
   // planning #489: what holds it on a machine whose logind ends a login's
@@ -1418,7 +1418,7 @@ function tabModels(sessionId: string, options: RemoteSpawnOptions): readonly str
  *  each time a door looks, never a pane (no byte of the tab's output is
  *  parsed for it), current while the tab's terminal is this one. A provider
  *  that reads no screen of its own does nothing; a throw is logged. */
-function openRemoteRunScreen(provider: SessionProvider, sessionId: string, pty: RemoteHelperPty, options: RemoteSpawnOptions, cols: number, rows: number, log: (m: string) => void): void {
+function openRemoteRunScreen(provider: SessionProvider, sessionId: string, pty: RemoteHelperPty, options: RemoteSpawnOptions, cols: number, rows: number, log: (m: string) => void, win?: OutputWindow): void {
   const screen = provider.runScreen
   if (!screen) return
   try {
@@ -1435,6 +1435,16 @@ function openRemoteRunScreen(provider: SessionProvider, sessionId: string, pty: 
           return read ? read() : Promise.reject(new Error('the tab reads no screen of its holder now'))
         },
         models: () => tabModels(sessionId, options),
+        // 2.1.3-beta.35 (CXSB): the run's sandbox state (a setup under way,
+        // its failure or its menu) to the tab, on its status message, as a
+        // run on this computer tells it; a state only while the tab's
+        // terminal is this one, its end always.
+        ...(win ? {
+          sandbox: (state: SessionSandboxState | null) => {
+            if (win.isDestroyed() || (state !== null && startedThroughHelper.get(sessionId) !== pty)) return
+            win.webContents.send(IPC.STATUSLINE_UPDATE, { sessionId, sandboxState: state })
+          },
+        } : {}),
       },
     })
   } catch (err) {

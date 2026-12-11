@@ -1,6 +1,6 @@
 import type { BrowserWindow } from 'electron'
 import type { IPty, IPtyForkOptions } from 'node-pty'
-import type { CodexOptions, LegacyVersion, PromptButtonResult, ProviderId, SshConfig, SshRuntime, StatuslineData, SubmitTextResult } from '../../shared/types'
+import type { CodexOptions, LegacyVersion, PromptButtonResult, ProviderId, SessionSandboxState, SshConfig, SshRuntime, StatuslineData, SubmitTextResult } from '../../shared/types'
 import type { AccountUsage, UsageBucket } from '../../shared/usage-types'
 import type { RealmOwnership } from '../../shared/providers'
 import type { AccountLease } from './core'
@@ -102,6 +102,19 @@ export interface SpawnOptions {
    *  Codex reads that file whole and no parent folder's joins it. Set by main
    *  only. */
   askProjectDocMaxBytes?: number
+  /** Codex (CXSB, 2.1.3-beta.35): what the launch's Windows sandbox is
+   *  chosen from (the Codex package's CodexWindowsSandboxFacts, by shape:
+   *  core names no provider module). Set by main only, on every local
+   *  launch; `windows` false off Windows. Absent: the builder gives no
+   *  choice (a test's launch; main always sets it). */
+  codexSandbox?: {
+    readonly windows: boolean
+    readonly version?: string | null
+    readonly mxc?: { readonly available: boolean; readonly denyRead: boolean } | null
+    readonly elevated?: 'complete' | 'incomplete' | 'unreadable'
+    readonly savedChoice?: string | null
+    readonly elevatedFailed?: boolean
+  }
 }
 
 /** What a provider's builder hands the PTY. `commandLine` (Windows only): the
@@ -116,6 +129,10 @@ export interface ProviderSpawnCommand {
   args: string[]
   env: Record<string, string>
   commandLine?: string
+  /** Codex (CXSB, 2.1.3-beta.35): the Windows sandbox the launch was given
+   *  (from SpawnOptions.codexSandbox), or null for none: what main records of
+   *  the launch for its run's sandbox states. Absent: the builder says none. */
+  codexWindowsSandbox?: 'mxc' | 'elevated' | 'unelevated' | null
   cwd?: string
   resumeId?: string
   /** No rollout of the resumed conversation records the directory the
@@ -1138,9 +1155,11 @@ export interface SessionRunScreen {
    *  phase 3, aicc_planning#481): the run is a tab through the session helper
    *  on another machine, read from its holder there from its open and never
    *  a pane, by the stricter check for a screen a remote machine drew (the
-   *  footer naming one of `models`, where known). A package that reads no
-   *  screen of its own does nothing with it. */
-  open(sessionId: string, opts: { cols: number; rows: number; write: (data: string) => void; current: () => boolean; clamp: (data: string, state: { residual: string }) => string; held?: () => (() => Promise<HeldScreenRows>) | undefined; remote?: { read: () => Promise<HeldScreenRows>; models: () => readonly string[] | null } }): void
+   *  footer naming one of `models`, where known); `sandbox` (2.1.3-beta.35,
+   *  CXSB), where the run's sandbox states go (the tab's window): absent,
+   *  nowhere. A package that reads no screen of its own does nothing with
+   *  it. */
+  open(sessionId: string, opts: { cols: number; rows: number; write: (data: string) => void; current: () => boolean; clamp: (data: string, state: { residual: string }) => string; held?: () => (() => Promise<HeldScreenRows>) | undefined; remote?: { read: () => Promise<HeldScreenRows>; models: () => readonly string[] | null; sandbox?: (state: SessionSandboxState | null) => void } }): void
   /** The run's output, as its terminal receives it. */
   feed(sessionId: string, data: string): void
   /** Keep the pane at the real pane's size (a holder keeps its own). */

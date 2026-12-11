@@ -246,12 +246,23 @@ describe('only the account sign-in folders ask for what is inside to be read', (
     }
     const killed = async () => { throw Object.assign(new Error('timed out'), { killed: true, signal: 'SIGTERM' }) }
     const out = await secureFoldersWindows(DIRS, killed, tools, INSIDE)
-    expect(out.map((r) => [r.ok, r.unread])).toEqual(DIRS.map(() => [false, true]))
+    // beta.35 (CXSB round 4): each folder says the call ran past its time
+    // limit, so a caller can tell a slow start from a refusal.
+    expect(out.map((r) => [r.ok, r.unread, r.timedOut])).toEqual(DIRS.map(() => [false, true, true]))
     expect(started).toEqual([])
     // A refusal of the script (it fails at once) still goes to that route.
     const refused = async () => { throw Object.assign(new Error('Cannot invoke method.'), { code: 1, killed: false }) }
     await secureFoldersWindows(DIRS, refused, tools, INSIDE)
     expect(started[0]).toBe('whoami')
+  })
+
+  it('beta.35 (CXSB round 4): only a call ended by its time limit says timedOut; a call that failed at once, or an answer that could not be read, does not', async () => {
+    const failed = async () => { throw Object.assign(new Error('Cannot invoke method.'), { code: 1, killed: false }) }
+    const garbled = async () => 'not json'
+    for (const [name, run] of [['failed at once', failed], ['an answer not read', garbled]] as const) {
+      const out = await secureFoldersWindows(DIRS, run, null, INSIDE)
+      expect(out.map((r) => [r.ok, r.unread, 'timedOut' in r]), name).toEqual(DIRS.map(() => [false, true, false]))
+    }
   })
 })
 

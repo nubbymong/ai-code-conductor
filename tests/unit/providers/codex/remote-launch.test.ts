@@ -787,3 +787,44 @@ describe('the install step of a restart with a Codex update (2.1.3-beta.34)', ()
     expect(codexRemoteLaunch.updateRealPathOf!({ ...m, codex: undefined } as RemoteLaunchMachine)).toBeNull()
   })
 })
+
+// CXSB (2.1.3-beta.35, Part 5.1): a Windows machine's tab gets the Windows
+// sandbox by the launch's rule from the same function, right after the
+// leading flags; a POSIX machine's nothing. Its record carries no setup
+// marker or MXC reading (core refuses a launch whose arguments change with a
+// host read), so the non-admin sandbox, which needs no setup: no
+// administrator setup, whose prompt nobody can answer through the helper, is
+// started by a tab there.
+describe('CXSB: the Windows sandbox on another machine', () => {
+  const WIN_HELPER: RemoteHelperCommands = {
+    helperPath: 'C:\\Users\\dev\\.aicc\\0123456789abcdef0123456789abcdef\\helper\\0.1.0-0123456789ab\\aicc-helper.exe',
+    store: 'C:\\Users\\dev\\.aicc\\0123456789abcdef0123456789abcdef\\store',
+    sid: SID,
+    folder: `C:\\Users\\dev\\.aicc\\0123456789abcdef0123456789abcdef\\sessions\\${SID}`,
+  }
+  const WINDOWS: RemoteLaunchMachine = { home: 'C:\\Users\\dev', user: 'dev', claudePath: null, flavour: 'windows', codex: { path: 'C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd', version: '0.170.0' } }
+  const cAfter = (args: readonly string[]) => args.flatMap((a, i) => (args[i - 1] === '-c' ? [a] : []))
+
+  it.each(['read-only', 'standard', 'auto', 'plan'] as const)('a Windows machine, %s: the non-admin sandbox right after the approval policy, and the daemon key', (preset) => {
+    const args = codexRemoteLaunch.launch(opts({ permissionsPreset: preset }, { cwd: 'C:\\Users\\dev\\proj' }), WINDOWS, WIN_HELPER, []).args
+    const at = args.indexOf('windows.sandbox=unelevated')
+    expect(cAfter(args).filter((v) => v.startsWith('windows.'))).toEqual(['windows.sandbox=unelevated'])
+    expect(args[at - 1]).toBe('-c')
+    expect(args[at - 3]).toBe('--ask-for-approval')
+    expect(cAfter(args)).toContain('features.daemon_auto_start=false')
+  })
+
+  it('a Windows machine on Unrestricted, and a POSIX machine: no Windows sandbox entry', () => {
+    const unrestricted = codexRemoteLaunch.launch(opts({ permissionsPreset: 'unrestricted' }, { cwd: 'C:\\Users\\dev\\proj' }), WINDOWS, WIN_HELPER, []).args
+    expect(cAfter(unrestricted).some((v) => v.startsWith('windows.'))).toBe(false)
+    const posix = codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }), MACHINE, HELPER, []).args
+    expect(cAfter(posix).some((v) => v.startsWith('windows.'))).toBe(false)
+  })
+
+  it('the same words whatever was read on the host (core refuses a launch that changes with a read)', () => {
+    const o = opts({ permissionsPreset: 'auto' }, { cwd: 'C:\\Users\\dev\\proj' })
+    const a = codexRemoteLaunch.launch(o, WINDOWS, WIN_HELPER, []).args
+    const b = codexRemoteLaunch.launch(o, WINDOWS, WIN_HELPER, [{ from: 'home', path: 'x', content: 'y' }]).args
+    expect(b).toEqual(a)
+  })
+})

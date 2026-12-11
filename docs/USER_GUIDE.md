@@ -993,13 +993,23 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   stays: close that tab and carry on in the one that has the conversation, or
   close that one first and pick again. Codex 0.153.4 starts a new conversation
   instead and says why.
-- **On Windows, Codex edits on its own only after its sandbox is set up.**
-  When Codex asks, choose *1. Set up default sandbox* (Codex says it needs
-  administrator permission). With *2. Use non-admin sandbox*, or none, Codex
-  asks before every edit on *Standard* and fails on *Auto*. Do not run CCC as
-  administrator. A Codex cloud agent run with Auto is affected the same way: it
-  makes no edits until the sandbox has been set up for its account, and with the
-  non-admin sandbox its commands fail, because PowerShell does not start there.
+- **On Windows, CCC picks Codex's sandbox for each session.** It gives *MXC*
+  where Codex 0.162.0 or later passed CCC's check on this computer, else the
+  *administrator sandbox* already set up for that Codex account, else the
+  *non-admin sandbox*, which needs no setup. Codex no longer asks how to set one
+  up, and CCC never starts a new administrator setup. On the non-admin sandbox
+  Codex asks before every edit on *Standard* and fails on *Auto*. A sandbox
+  screen Codex still shows comes up as the tab's toast (*Sandbox setup* with
+  *Stop*; a failure, or *Sandbox unavailable* for MXC, with *Restart*; a session
+  that re-attached after CCC restarted or updated shows *Sandbox unavailable*
+  only once you restart it). Codex's own */setup-default-sandbox* is your choice
+  to run: it asks for administrator permission, can take a long time on a large
+  user folder, and gives Codex's sandbox accounts read access to most of your
+  user folder. A Codex session on another Windows machine runs on the non-admin
+  sandbox. Do not run CCC as administrator. A Codex cloud agent run takes its
+  sandbox by the same rule, and with the non-admin sandbox its commands can
+  fail, because PowerShell does not start there. The Feature Guide's known
+  issues say how to remove an administrator sandbox.
 - **On the Auto preset, Codex refuses the app's own tools** other than the canvas
   snapshot and review: the Agent Canvas render and its other tools, Vision, the
   push to the in-app browser, the host screenshot fetch and the Claude review.

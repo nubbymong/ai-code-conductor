@@ -139,6 +139,13 @@ export interface OwnerOnlyFolderResult {
    *  or its answer could not be read or does not match what was asked), as
    *  against a folder read and refused. Never set on a pass. */
   unread?: true
+  /** With `unread`: the call was ended by its time limit (a Windows
+   *  PowerShell start can take that long on a busy machine: 30 s and more on
+   *  a CI runner, run 48822382732), as against one that failed at once or
+   *  gave an answer that could not be read. No read of the folder either way,
+   *  so never a verdict on its rights: a caller may ask once more. Never set
+   *  on a pass. */
+  timedOut?: true
   /** On a pass of a folder whose inside was read: how many entries directly
    *  inside it, none of them a sign-in file, another account owned that were
    *  made this user's and put right; absent when none. */
@@ -600,7 +607,8 @@ function sharedEntries(shared: readonly string[] | undefined): string[] {
  *  call, and read back. Each answer is matched to its folder by its place in
  *  the call (round 5, G1), never by the text that comes back. Never throws: a
  *  folder that cannot be named, an answer that does not match what was asked,
- *  or any failure of the call, is refused; the last two say `unread`.
+ *  or any failure of the call, is refused; the last two say `unread`, and a
+ *  call ended by its time limit says `timedOut` too (beta.35).
  *
  *  With `opts.inside` (the sign-in and scripts folders only), what is directly
  *  inside each folder is read and put right too, and a folder passes only
@@ -655,7 +663,7 @@ export async function secureFoldersWindows(
     const why = unnameable(dir)
     if (why) return { dir, ok: false, detail: why }
     const read = reads[place++]
-    if (!parsed) return { dir, ok: false, detail: failure, unread: true }
+    if (!parsed) return timedOut ? { dir, ok: false, detail: failure, unread: true, timedOut: true } : { dir, ok: false, detail: failure, unread: true }
     if (reads.length !== sent.length) return { dir, ok: false, detail: 'the answer does not match what was asked', unread: true }
     return { dir, ...(inside ? ownerOnlyFolderVerdict(read, user) : ownerOnlyVerdict(read, user)) }
   })

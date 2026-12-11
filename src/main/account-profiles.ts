@@ -22,6 +22,7 @@ import { secureSignInFoldersWindows, OWNER_ONLY_INSIDE_REASONS, OWNER_ONLY_INSID
 import type { OwnerOnlyFolderResult } from './owner-only-folders'
 import { logInfo, logWarn } from './debug-logger'
 import { noteMainThreadOp } from './main-thread-ops'
+import { startWorkOffThreadOnly } from './start-off-thread'
 import { recordSettingsSanitise, recordAmbientStrip, clearSettingsSanitise } from './managed-launch-state'
 import { recordManagedLaunchPreflight } from './managed-launch-diagnostics'
 import { decodeSettingsText } from './settings-text'
@@ -1430,22 +1431,29 @@ const hardeningOffThread = new Map<string, { run: Promise<boolean>; readBack: bo
  * started by execFile and awaited (runAclStepsOffThread), the same answer and
  * the same memo; on POSIX the same chmod, which starts nothing.
  *
- * For the work a caller does AHEAD of a synchronous writer, so that when the
- * writer's own hardenCredentialDir runs it finds the folder proven and starts
- * no icacls (spawn-folders-ahead.ts). It never takes the place of that call:
- * every writer still hardens its folder and only then writes, on the main
- * thread, and a folder this could not prove is hardened there exactly as
- * before. Nothing here writes into the folder.
+ * For the work a caller does AHEAD of a step that asks the memo, so that the
+ * step finds the folder proven: the config folder's last writes at an exit
+ * (hardenDirsAheadOfExit), the Ask Conductor mod's and help folders, a
+ * profile's folders at a session start, and the folder of the app's own that a
+ * session's token files are made in (hooks/session-token-files.ts, which reads
+ * the memo through credentialDirHardeningStartsIcacls and runs no icacls
+ * itself). Since 2.1.3-beta.35 (planning #579) a session start's steps, once
+ * main has armed them (start-off-thread.ts), never harden a folder on the main
+ * thread: one this could not prove is not written through (the token files),
+ * or goes without what it was for this once (the plugin, the mod), or is
+ * hardened off the thread while the start goes on (a profile's folders,
+ * hardenProfileFolder). ~/.claude itself is not made owner-only by anyone.
+ * Nothing here writes into the folder.
  *
  * A folder that needed writing is not remembered by the write (see
  * `provenOwnerOnlyDirs`); the next call's read is what proves it. With
  * `readBackAfterWrite`, that read is made here too, off the thread, once the
- * sequence has answered true, so the writer's call that follows starts
- * nothing. It is the caller's choice because it is only worth its cost for a
- * folder whose writer will ask the memo: ~/.claude, yes; the canvas plugin's
- * folders, no (the spawn checks that tree itself and hardens nothing in a
- * tree it finds ready, and a rebuild makes new folders). Without it, this asks
- * icacls exactly what hardenDirAclWindows asks.
+ * sequence has answered true, so the step that asks the memo next finds it
+ * proven. It is the caller's choice because it is only worth its cost for a
+ * folder some step will ask the memo about: the token files' own folder, yes;
+ * the canvas plugin's folders, no (the spawn checks that tree itself and
+ * hardens nothing in a tree it finds ready, and a rebuild makes new folders).
+ * Without it, this asks icacls exactly what hardenDirAclWindows asks.
  *
  * A call that joins one without the read, and wants it, waits for that run
  * and then makes the read itself; a later call joins the read too.
@@ -1515,6 +1523,154 @@ export async function hardenDirsAheadOfExit(
 export function credentialDirHardeningStartsIcacls(dir: string): boolean {
   if (IS_POSIX) return false
   return windowsAclPrincipals().length > 0 && !isProvenOwnerOnly(dir)
+}
+
+// ── Files with an access list of their own (2.1.3-beta.35, planning #579) ──
+// A session's token-bearing files sit in ~/.claude, the user's own Claude
+// Code folder, whose access list the app no longer sets. A file there that
+// takes its list from its folder takes whatever another tool later passes
+// down from it (a sandbox's setup granting its group read on ~/.claude, with
+// inheritance, rewrites the list of every file below that takes it). So each
+// token file is written into a file that already has a list of its own, the
+// user and SYSTEM, explicit and no longer passed down from any folder
+// (protected): such a list stays as it is through a move within the volume
+// and through any later grant passed down from the folder it is moved into
+// (measured on Windows 11, 2026-12-11). Those files are made empty, ahead and
+// off the main thread (hooks/session-token-files.ts), in a folder of the
+// app's own already proven owner-only, so what they inherit is exactly that
+// pair; icacls /inheritance:d then makes it their own, and a read of each
+// proves it.
+
+/** The entries of a list a read of a FILE gives when it is the user's and
+ *  SYSTEM's alone: each exactly `<principal>:(F)` (allow, full control, not
+ *  inherited, nothing passed down), its principal the user's (by SID, or LA
+ *  for the computer's built-in Administrator) or SYSTEM's, the user's among
+ *  them. */
+function fileEntriesAreOwnerOnly(entries: readonly string[], userSid: string): boolean {
+  if (entries.length === 0) return false
+  const mine = new Set(userAclPrincipals(userSid).map(aclPrincipalKey))
+  const allowed = new Set([...mine, aclPrincipalKey(SYSTEM_SID_READ)])
+  let hasMine = false
+  for (const e of entries) {
+    const p = aclEntryPrincipal(e)
+    if (e !== `${p}:(F)` || !allowed.has(aclPrincipalKey(p))) return false
+    if (mine.has(aclPrincipalKey(p))) hasMine = true
+  }
+  return hasMine
+}
+
+/**
+ * Whether `sddl`, a FILE's list as an icacls read saves it, is protected (its
+ * `D:` flags hold P: nothing is passed down to it from its folder, now or
+ * later) and holds the user's and SYSTEM's full control alone, explicit
+ * (fileEntriesAreOwnerOnly). Anything else, a list that does not read
+ * included, is false.
+ *
+ * Exported so the parsing runs on every leg of the CI matrix.
+ */
+export function fileAclIsOwnerOnlyProtected(sddl: string, userSid: string): boolean {
+  const head = /^D:([A-Z]*)\(/.exec(String(sddl))
+  if (!head) return false
+  let flags = head[1]
+  let isProtected = false
+  while (flags.length > 0) {
+    if (flags.startsWith('AI') || flags.startsWith('AR')) flags = flags.slice(2)
+    else if (flags.startsWith('P')) { isProtected = true; flags = flags.slice(1) }
+    else return false
+  }
+  return isProtected && fileEntriesAreOwnerOnly(aclEntriesFromSddl(sddl), userSid)
+}
+
+/** A read of several files' lists in one run saves, for each file, its name
+ *  (no folder) on one line and its list on the next. The pairs, by name in
+ *  lower case (as Windows compares names); null when the file is not that
+ *  shape. */
+function aclListingInSave(saved: Buffer): Map<string, string> | null {
+  let text = saved.toString('utf16le')
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1)
+  const lines = text.split(/\r?\n/)
+  if (lines[lines.length - 1] === '') lines.pop()
+  if (lines.length === 0 || lines.length % 2 !== 0) return null
+  const out = new Map<string, string>()
+  for (let i = 0; i < lines.length; i += 2) out.set(lowerAsciiLetters(lines[i]), lines[i + 1])
+  return out
+}
+
+/** A read of the lists of every file `pattern` names (a folder, and a name
+ *  with `*` in it), started by execFile and awaited: the same program, save
+ *  file and time limit as windowsAclEntriesOffThread. Null when the read did
+ *  not end on its own with success, or its file is not that shape. Never
+ *  rejects. */
+function windowsAclListingOffThread(pattern: string): Promise<Map<string, string> | null> {
+  icaclsCallsMade++
+  const saveFile = aclSaveFile()
+  return new Promise((resolve) => {
+    const take = (succeeded: boolean): void => {
+      try {
+        resolve(succeeded && fs.statSync(saveFile).size <= ACL_SAVE_MAX_BYTES ? aclListingInSave(fs.readFileSync(saveFile)) : null)
+      } catch {
+        resolve(null)
+      } finally {
+        try { fs.rmSync(saveFile, { force: true }) } catch { /* in this user's temp folder: nothing to report */ }
+      }
+    }
+    try {
+      execFile(ICACLS, aclReadArgs(pattern, saveFile), { windowsHide: true, timeout: ICACLS_TIMEOUT_MS }, (err) => { take(!err) })
+    } catch { take(false) }
+  })
+}
+
+/**
+ * Give the files `pattern` names (a folder, and a name with `*` in it) a list
+ * of their own, off the main thread: what each inherits made explicit and no
+ * longer passed down from its folder (icacls /inheritance:d, one run for all
+ * of them), then one read of them all. Answers the names (the file's name,
+ * lower case) read back as the user's and SYSTEM's alone, protected
+ * (fileAclIsOwnerOnlyProtected); none when the user's SID is not known, the
+ * write did not end on its own with success, or the read did not. For files
+ * the caller made empty in a folder proven owner-only, so what they inherit
+ * is that pair. Windows only: elsewhere none. Never rejects.
+ */
+export async function protectFilesOwnerOnlyOffThread(pattern: string): Promise<Set<string>> {
+  const out = new Set<string>()
+  if (IS_POSIX) return out
+  try {
+    const userSid = await runAclStepsOffThread(userSidStep())
+    if (userSid === null) { logNoUserSid(); return out }
+    if ((await icaclsStatusOffThread([pattern, '/inheritance:d', '/Q'])) !== 0) return out
+    const listing = await windowsAclListingOffThread(pattern)
+    if (!listing) return out
+    for (const [name, sddl] of listing) if (fileAclIsOwnerOnlyProtected(sddl, userSid)) out.add(name)
+  } catch { /* none proven */ }
+  return out
+}
+
+/** Whether `dir` has a passing verdict of the sign-in folder rule this run,
+ *  for the folder it is now (credentialFoldersVerdict). Never throws. */
+function hasPassingVerdict(dir: string): boolean {
+  try {
+    const id = realFolderId(dir)
+    const v = id === null ? undefined : credentialFolderVerdicts.get(folderKey(dir))
+    return v !== undefined && v.id === id && v.ok
+  } catch { return false }
+}
+
+/**
+ * hardenCredentialDir for a profile's own folders as a session start
+ * refreshes them (setupProfileLinks, buildHomeLinks), with no icacls run on
+ * the main thread once main has armed it (start-off-thread.ts, Windows;
+ * planning #579). A folder this run already knows owner-only (a passing
+ * verdict of the sign-in folder rule, which a launch in the profile is gated
+ * on, or the ten-minute memo) needs nothing; any other is made owner-only off
+ * the thread (hardenCredentialDirOffThread, with its proving read), and the
+ * refresh goes on meanwhile. Nothing it writes there carries a credential:
+ * those writes are gated on the rule's verdict (guardCredentialFolder).
+ * Unarmed, and off Windows, as hardenCredentialDir.
+ */
+export function hardenProfileFolder(dir: string): void {
+  if (IS_POSIX || !startWorkOffThreadOnly()) { hardenCredentialDir(dir); return }
+  if (hasPassingVerdict(dir) || !credentialDirHardeningStartsIcacls(dir)) return
+  void hardenCredentialDirOffThread(dir, { readBackAfterWrite: true })
 }
 
 /** The app-managed roots below which every credential/identity/backup directory
@@ -3347,7 +3503,9 @@ function buildHomeLinks(home: string): void {
   fs.mkdirSync(claudeDir, { recursive: true })
   // 0700 (POSIX): it holds .credentials.json + the settings copy; the umask
   // default (0755) left the credential filenames enumerable by other local users.
-  hardenCredentialDir(claudeDir)
+  // On Windows, once main has armed it, never on the main thread at a session
+  // start (hardenProfileFolder, planning #579).
+  hardenProfileFolder(claudeDir)
   // The per-realm Anthropic profile store (profileRealmConfigRoot). Created
   // eagerly, and AFTER the harden above, for one reason: it then sits under a
   // 0700 .claude from the moment it exists, rather than being created later by
@@ -3404,8 +3562,10 @@ export function setupProfileLinks(id: string): void {
   const home = getProfileConfigDir(id)
   fs.mkdirSync(home, { recursive: true })
   // The per-account fake HOME holds the token-bearing .claude.json; keep it
-  // owner-only (POSIX) rather than the 0755 umask default.
-  hardenCredentialDir(home)
+  // owner-only (POSIX) rather than the 0755 umask default. On Windows, once
+  // main has armed it, never on the main thread at a session start
+  // (hardenProfileFolder, planning #579).
+  hardenProfileFolder(home)
   buildHomeLinks(home)
 }
 

@@ -452,7 +452,7 @@ export const trainingSteps: TrainingStep[] = [
       '**Stop** a running agent; **Retry** or **Remove** one that has finished',
       'A **Claude Code** agent asks before editing files or running commands unless you tick **Skip permission prompts for this run**; a headless run has no one to answer, so it may pause',
       'A **Codex** agent runs read-only unless you tick **Auto** for that run (workspace writes, no prompts). That is Codex\'s Auto preset, not a skip of every prompt: the agent edits files inside its project only, and the Codex account\'s settings (its config.toml) are left as they are',
-      'On Windows, a Codex agent on **Auto** makes no edits until Codex\'s sandbox is set up for its Codex account, and with the non-admin sandbox its commands fail',
+      'On Windows, a Codex agent on **Auto** runs in the sandbox the app picks for its Codex account, and with the non-admin sandbox its edits and commands can fail',
     ],
     howToTrigger: [
       { label: 'Open', value: 'Click  Cloud Agents  in the sidebar nav' },
@@ -474,7 +474,7 @@ export const trainingSteps: TrainingStep[] = [
         'Each agent shows its **status**, **elapsed time** and **tokens**, with its **Output** and a **Summary**, and its **cost** when the config it was started from names a model',
         '**Stop** a running agent; **Retry** or **Remove** one that has finished',
         'An agent runs read-only unless you tick **Auto** for that run (workspace writes, no prompts). That is Codex\'s Auto preset, not a skip of every prompt: the agent edits files inside its project only, and the Codex account\'s settings (its config.toml) are left as they are',
-        'On Windows, a Codex agent on **Auto** makes no edits until Codex\'s sandbox is set up for its Codex account, and with the non-admin sandbox its commands fail',
+        'On Windows, a Codex agent on **Auto** runs in the sandbox the app picks for its Codex account, and with the non-admin sandbox its edits and commands can fail',
       ],
       proTip:
         'Leave Auto off for a first run on a new project: the agent then only reads the project and reports.',

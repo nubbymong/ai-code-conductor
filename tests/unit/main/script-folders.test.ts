@@ -201,6 +201,37 @@ describe('the start: the scripts folders through the owner-only rule, before the
     expect(warned).toEqual([])
   })
 
+  // beta.35 (CXSB round 5, NIT 3): the rule says `timedOut` beside `unread` on a
+  // call it ended at its time limit. Mutations to prove these can fail: drop
+  // `timedOut` from noRead (the second ask), and drop its words (the warning).
+  it('a call the rule ended at its time limit the first time: asked once more, and the second answer counts', async () => {
+    const calls: string[][] = []
+    await start(async (dirs) => {
+      calls.push([...dirs])
+      for (const d of dirs) nodeFs.mkdirSync(d, { recursive: true, mode: 0o700 })
+      return calls.length === 1
+        ? dirs.map((dir) => ({ dir, ok: false, detail: 'the rights could not be set or read (killed)', timedOut: true as const }))
+        : dirs.map((dir) => ({ dir, ok: true, detail: 'owner-only' }))
+    })
+    expect(calls).toEqual([[scripts, lib], [scripts, lib]])
+    expect(scriptFolderRefusal(scripts)).toBeNull()
+    expect(scriptFolderRefusal(lib)).toBeNull()
+    expect(warned).toEqual([])
+  })
+
+  it('a call ended at its time limit both times: refused, said as the time limit and never as the rights, in one warning for the scripts folder', async () => {
+    const calls: string[][] = []
+    await start(async (dirs) => {
+      calls.push([...dirs])
+      return dirs.map((dir) => ({ dir, ok: false, detail: 'the rights could not be set or read (Command failed: killed)', unread: true as const, timedOut: true as const }))
+    })
+    expect(calls).toHaveLength(2)
+    expect(scriptFolderRefusal(scripts)).toBe("was not made this user's alone in this run")
+    expect(warned).toHaveLength(1)
+    expect(warned[0]).toContain('the owner-only check ran past its time limit')
+    expect(warned[0]).not.toContain('Command failed')
+  })
+
   it('no read of the lib folder alone: only it is asked again', async () => {
     const calls: string[][] = []
     await start(async (dirs) => {

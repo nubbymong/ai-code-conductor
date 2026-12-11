@@ -7,7 +7,8 @@
 // same rules as a review on this computer:
 //
 // - the argv is ADR-031's, the review constant and the two allow-listed
-//   values (cli-runner.ts codexReviewArgs), the same bytes as here;
+//   values (cli-runner.ts codexReviewArgs), the same bytes as here (on a
+//   Windows machine with the non-admin sandbox entry, as on Windows here);
 // - the output is read by the same reader as here (review.ts
 //   createCodexExecEventReader);
 // - the version by cli-contract.ts, and the oldest one this app runs;
@@ -15,7 +16,7 @@
 //   runner's `models` constant, in a fresh, empty Codex home), and its parse
 //   (model-catalogue.ts).
 import type { ProviderRemoteReview } from '../core'
-import { codexCommandLine, codexReviewArgs } from './cli-runner'
+import { codexCommandLine, codexNoCommandRunArgs, codexReviewArgs } from './cli-runner'
 import { CODEX_MIN_SUPPORTED_VERSION, classifyCodexVersion, parseCodexVersion } from './cli-contract'
 import { parseCodexModelCatalogue } from './model-catalogue'
 import { createCodexExecEventReader } from './review'
@@ -43,7 +44,14 @@ export const codexRemoteReview: ProviderRemoteReview = Object.freeze({
   parseVersion: (line: string) => parseCodexVersion(line),
   versionWords: versionWords(),
   tooOld: (version: string) => classifyCodexVersion(version) === 'too-old',
-  args: (choice: { model?: string; effort?: string }) => codexReviewArgs(choice),
+  // CXSB (2.1.3-beta.35): on a Windows machine with the non-admin sandbox
+  // entry a review here carries on Windows (cli-runner.ts
+  // CODEX_NO_COMMAND_RUN_SANDBOX), so no Codex there can start its
+  // administrator setup from a review.
+  args: (choice: { model?: string; effort?: string }, machine?: { flavour?: 'posix' | 'windows' }) => {
+    const args = codexReviewArgs(choice)
+    return Array.isArray(args) ? codexNoCommandRunArgs(args, machine?.flavour === 'windows') : args
+  },
   readOutput: (stdout: string) => {
     const reader = createCodexExecEventReader()
     reader.push(stdout)

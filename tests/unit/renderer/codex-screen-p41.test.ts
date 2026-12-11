@@ -208,3 +208,100 @@ describe('the composer height (PB9: at most the pane rows minus 4)', () => {
     expect(codexComposerRows([])).toBeNull()
   })
 })
+
+// CXSB (2.1.3-beta.35, Part 3): Codex's three Windows sandbox screens. Its
+// setup under way is a kind of its own; its failure and its menu are
+// blocked; nothing is typed into any of them; a reply that quotes a row of
+// each is none of them.
+describe('CXSB: the sandbox screens', async () => {
+  const shared = await import('../../../src/shared/codex-screen')
+  const S = await import('./codex-composer-screens')
+
+  it.each([
+    ['its setup under way', S.SANDBOX_SETUP_RUNNING, 'setup-running', 'sandbox-setup'],
+    ['its setup under way in a narrow pane', S.SANDBOX_SETUP_RUNNING_NARROW, 'setup-running', 'sandbox-setup'],
+    ['its failure', S.SANDBOX_SETUP_FAILED, 'setup-failed', 'blocked'],
+    ['its menu', S.SANDBOX_SETUP_MENU, 'setup-menu', 'blocked'],
+  ] as const)('%s: read as %s, the composer %s, never ready', (_n, lines, which, kind) => {
+    expect(shared.codexSandboxScreen(lines)).toBe(which)
+    expect(readCodexScreen(lines).screen).toBe(kind)
+    expect(rendererRead(lines).screen).toBe(kind)
+    expect(codexComposerState(lines)).toBe('not-ready')
+    expect(rendererState(lines)).toBe('not-ready')
+  })
+
+  it('a reply that quotes one row of each, over a ready composer: none of them, and ready', () => {
+    expect(shared.codexSandboxScreen(S.SANDBOX_QUOTED_IN_REPLY)).toBeNull()
+    expect(readCodexScreen(S.SANDBOX_QUOTED_IN_REPLY).screen).toBe('ready')
+  })
+
+  it('the rows of a screen far above the bottom rows are not read', () => {
+    const above: ScreenLine[] = [...S.SANDBOX_SETUP_MENU, ...Array.from({ length: 20 }, (_, i) => ({ text: `  line ${i}`, typed: `  line ${i}` })), ...S.READY.slice(-8)]
+    expect(shared.codexSandboxScreen(above)).toBeNull()
+  })
+
+  it('the words the reader keys on are the pinned words, each short enough for one row', () => {
+    const words = shared.CODEX_SANDBOX_SCREEN_WORDS
+    expect(words.running).toContain('Setting up sandbox...')
+    expect(words.failed).toContain('Couldn\'t set up your sandbox with Administrator permissions')
+    expect(words.menu).toContain('Set up default sandbox (requires Administrator permissions)')
+    for (const list of [words.running, words.failed, words.menu]) for (const w of list) expect(shared.codexSandboxScreen([{ text: w, typed: w }])).toBeNull()
+  })
+
+  it('no screen: none', () => {
+    expect(shared.codexSandboxScreen(null)).toBeNull()
+    expect(shared.codexSandboxScreen([])).toBeNull()
+    expect(shared.codexSandboxScreen(S.READY)).toBeNull()
+    expect(shared.codexSandboxScreen(S.WORKING_NOW)).toBeNull()
+  })
+
+  // CXSB fix round (review MAJOR): strict MXC shows no screen; a command it
+  // could not run carries Codex's own words. The row that holds them, for
+  // the log, and nothing for a reply that only names MXC.
+  it('a command MXC refused: the row with Codex\'s words; a reply naming MXC: none', () => {
+    expect(shared.codexMxcFailureRow(S.MXC_COMMAND_REFUSED)).toBe('\u2514 failed to prepare MXC sandbox: native MXC is unavailable on this executor')
+    expect(shared.codexMxcFailureRow(S.MXC_NAMED_IN_REPLY)).toBeNull()
+    expect(shared.codexMxcFailureRow(S.READY)).toBeNull()
+    expect(shared.codexMxcFailureRow(null)).toBeNull()
+    const long = 'failed to prepare MXC sandbox: ' + 'x'.repeat(400)
+    expect(shared.codexMxcFailureRow([{ text: long, typed: long }])!.length).toBe(300)
+    expect(shared.CODEX_MXC_FAILURE_WORDS).toEqual(['failed to prepare MXC sandbox', 'native MXC is unavailable'])
+  })
+
+  // Review round 2 (MINOR): the words count only on a row of Codex's own
+  // shape, after its glyphs and its own error words; a command's output
+  // that shows them in this repo's code (a grep, a diff, a comment) is none.
+  it('Codex\'s refusal by its own row: the failed command\'s error row; the words in code a command showed: none', () => {
+    expect(shared.codexMxcFailureRow(S.MXC_COMMAND_REFUSED_EXEC)).toBe('\u2514 execution error: UnsupportedOperation("native MXC is unavailable on this executor")')
+    expect(shared.codexMxcFailureRow(S.MXC_WORDS_IN_OWN_CODE)).toBeNull()
+    const row = (text: string) => shared.codexMxcFailureRow([{ text, typed: text }])
+    expect(row('\u25a0 unsupported operation: native MXC is unavailable on this executor')).not.toBeNull()
+    expect(row('  \u2514 execution error: failed to prepare process sandbox: failed to prepare MXC sandbox: native MXC is unavailable on this executor')).not.toBeNull()
+    expect(row('src/shared/codex-screen.ts:456:export const CODEX_MXC_FAILURE_WORDS = [\'failed to prepare MXC sandbox\'')).toBeNull()
+    expect(row('    it(\'failed to prepare MXC sandbox\', () => {')).toBeNull()
+  })
+
+  // Review round 3 (NIT): Codex wraps the command's row in a narrower pane,
+  // inside the words, onto rows four spaces in under its U+2514 row (three
+  // rows at most). The rows of that one block are read as one row.
+  it('Codex\'s refusal wrapped onto two or three rows under its \u2514 row is read as one row; rows that are not its continuation are not joined', () => {
+    const one = '\u2514 execution error: UnsupportedOperation("native MXC is unavailable on this executor")'
+    expect(shared.codexMxcFailureRow(S.MXC_COMMAND_REFUSED_WRAPPED)).toBe(one)
+    const rows = (...texts: string[]) => shared.codexMxcFailureRow(texts.map((text) => ({ text, typed: text })))
+    // A pane of 45 columns: three rows.
+    expect(rows('  \u2514 execution error:', '    UnsupportedOperation("native MXC is', '    unavailable on this executor")')).toBe(one)
+    // The longer form at 40 columns: its fourth row is cut by Codex, the words are on the three shown.
+    expect(rows('  \u2514 execution error: failed to prepare', '    process sandbox: failed to prepare', '    MXC sandbox: native MXC is', '    +1 lines')).toBe('\u2514 execution error: failed to prepare process sandbox: failed to prepare MXC sandbox: native MXC is')
+    // Not Codex's continuation: another indent, a blank row between, no U+2514 row above.
+    for (const indent of [2, 3, 5]) {
+      expect(rows('  \u2514 execution error: UnsupportedOperation("native MXC is', `${' '.repeat(indent)}unavailable on this executor")`), `at ${indent}`).toBeNull()
+    }
+    expect(rows('  \u2514 execution error: UnsupportedOperation("native MXC is', '', '    unavailable on this executor")')).toBeNull()
+    expect(rows('  \u2502 execution error: UnsupportedOperation("native MXC is', '    unavailable on this executor")')).toBeNull()
+    expect(rows('    execution error: UnsupportedOperation("native MXC is', '    unavailable on this executor")')).toBeNull()
+    // Past the three rows Codex shows: not read.
+    expect(rows('  \u2514 execution error:', '    UnsupportedOperation("native', '    MXC is', '    unavailable on this executor")')).toBeNull()
+    // This repo's own code in a command's output, wrapped the same way: none.
+    expect(rows('  \u2514 src/shared/codex-screen.ts:456:export const CODEX_MXC_FAILURE_WORDS = [\'failed to prepare MXC', '    sandbox\', \'native MXC is unavailable\'] as const')).toBeNull()
+  })
+})

@@ -51,7 +51,7 @@ import { logInfo } from '../../debug-logger'
 import { timedStart } from '../../main-thread-ops'
 import { isCodexModelId } from '../../../shared/model-registry'
 
-export type CodexCliOperation = 'version' | 'status' | 'logout' | 'login-browser' | 'login-device' | 'login-api-key' | 'review' | 'app-server' | 'models' | 'analysis' | 'insights'
+export type CodexCliOperation = 'version' | 'status' | 'logout' | 'login-browser' | 'login-device' | 'login-api-key' | 'review' | 'app-server' | 'models' | 'analysis' | 'insights' | 'sandbox-mxc' | 'sandbox-mxc-deny'
 
 const ARGS: Readonly<Record<CodexCliOperation, readonly string[]>> = {
   'version': ['--version'],
@@ -151,6 +151,45 @@ const ARGS: Readonly<Record<CodexCliOperation, readonly string[]>> = {
     '--disable', 'multi_agent_v2', '--disable', 'sleep_tool', '--disable', 'code_mode', '--disable', 'code_mode_host',
     '-c', 'web_search=disabled', '-c', 'project_doc_max_bytes=0', '-c', 'project_root_markers=[]', '-c', 'agents.enabled=false', '-',
   ],
+  // CXSB (2.1.3-beta.35, Part 1.4): this machine's MXC check, Codex's own
+  // documented one command (OpenAI's Windows sandbox page, "Codex CLI
+  // 0.162.0 and later"): passed when it prints MXC_OK and exits 0. Run by
+  // discovery.ts checkCodexMxc only, on Windows, in a fresh empty home and an
+  // empty run folder, never at a tab's start. It changes no saved setting.
+  'sandbox-mxc': ['-c', 'windows.sandbox=mxc', 'sandbox', '--include-managed-config', '--permission-profile', ':workspace', '--', 'cmd.exe', '/d', '/c', 'echo', 'MXC_OK'],
+  // ...and, when it passed, the same with one deny entry, through a profile
+  // of the check's own (its name and both files fixed here; the deny on a
+  // file in the run folder, by Codex's workspace-root token): the command
+  // types the denied file and an open one, so a deny that held shows the
+  // open file's text only.
+  'sandbox-mxc-deny': [
+    '-c', 'windows.sandbox=mxc', '-c', 'permissions.aicc_mxc_check.extends=:workspace',
+    '-c', 'permissions.aicc_mxc_check.filesystem.:workspace_roots.aicc-deny-probe=deny',
+    'sandbox', '--include-managed-config', '--permission-profile', 'aicc_mxc_check', '--', 'cmd.exe', '/d', '/c', 'type', 'aicc-deny-probe', 'aicc-open-probe',
+  ],
+}
+
+/** CXSB (2.1.3-beta.35, Part 5.2): the Windows sandbox the three runs that
+ *  run no command (review, analysis, Insights: their shell tools are off)
+ *  are given on Windows, so no Codex can start its administrator setup from
+ *  a background run. The non-admin one: it needs no setup, changes nothing
+ *  on the machine, and with no command run it never acts; no deny entry
+ *  rides (it cannot enforce one). */
+export const CODEX_NO_COMMAND_RUN_SANDBOX = 'windows.sandbox=unelevated'
+const NO_COMMAND_RUNS: ReadonlySet<CodexCliOperation> = new Set(['review', 'analysis', 'insights'])
+
+/** A no-command run's argv on `platform`: on Windows its constant with the
+ *  sandbox entry just before the prompt's `-`; elsewhere the constant. */
+function withNoCommandSandbox(args: readonly string[], platform: NodeJS.Platform): readonly string[] {
+  return codexNoCommandRunArgs(args, platform === 'win32')
+}
+
+/** The same for a run on a machine that is (`windows`) or is not a Windows
+ *  one: a review on another machine through the session helper
+ *  (remote-review.ts), by that machine's flavour. */
+export function codexNoCommandRunArgs(args: readonly string[], windows: boolean): readonly string[] {
+  if (!windows || args[args.length - 1] !== '-') return args
+  return [...args.slice(0, -1), '-c', CODEX_NO_COMMAND_RUN_SANDBOX, '-']
 }
 
 export interface CodexCommand {
@@ -203,7 +242,7 @@ export function codexCommandLine(
 ): CodexCommand | { refused: string } {
   const args = ARGS[operation]
   if (!args) return { refused: 'not a Codex CLI operation this app runs' }
-  return cliCommandLine(executable, args, platform, env, 'Codex')
+  return cliCommandLine(executable, NO_COMMAND_RUNS.has(operation) ? withNoCommandSandbox(args, platform) : args, platform, env, 'Codex')
 }
 
 /** The reasoning efforts a review's argv is built with
@@ -246,7 +285,7 @@ export function codexReviewCommandLine(
 ): CodexCommand | { refused: string } {
   const args = codexReviewArgs(choice)
   if (!Array.isArray(args)) return args
-  return cliCommandLine(executable, args, platform, env, 'Codex')
+  return cliCommandLine(executable, withNoCommandSandbox(args, platform), platform, env, 'Codex')
 }
 
 /** The characters a constant argv element may carry: none that cmd.exe, a

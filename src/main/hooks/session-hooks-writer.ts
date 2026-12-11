@@ -2,12 +2,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import type { HookEventKind } from '../../shared/hook-types'
-import { atomicWriteSecure, mkdirSecure, hardenCredentialDir } from '../account-profiles'
 import { logWarn } from '../debug-logger'
 import { posixCanonicalLocalSettingsRootSync, GitPointerChangedError } from '../git-local-settings-root'
 import { decodeSettingsText } from '../settings-text'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { concatHookMaps, helperHooksBlockFor, type HelperHookTarget } from './helper-hook-commands'
+import { writeSessionTokenFile, isTokenFileNotReady, TOKEN_FILE_NOT_READY } from './session-token-files'
 
 // Injected hook events. SubagentStart/SubagentStop bracket subagent and
 // dynamic-workflow-agent execution so the status strip can pin its model +
@@ -165,13 +165,13 @@ export function switchHooksToHelper(a: { settingsPath: string; sessionId: string
   const own = buildHooksBlock(a.sessionId, gw.port, gw.secret)
   // The app's hooks last, as injectHooks puts them.
   settings.hooks = concatHookMaps(withoutEntries(hooks, own), helper)
-  if (!writeJson(a.settingsPath, settings)) return 'not-written'
+  if (!writeJson(a.settingsPath, settings, true, a.sessionId)) return 'not-written'
   a.onSwitched?.(() => {
     // A file removed meanwhile (the session's end) is not written again.
     if (!fs.existsSync(a.settingsPath)) return false
     const now = readJsonSafe(a.settingsPath)
     now.hooks = concatHookMaps(withoutEntries(hooksOf(now), helper), own)
-    return writeJson(a.settingsPath, now)
+    return writeJson(a.settingsPath, now, true, a.sessionId)
   })
   return 'switched'
 }
@@ -428,7 +428,7 @@ export function injectHooks(a: InjectArgs): void {
   // CCC hooks last so inherited hooks keep their natural order; CCC's http
   // entries are unique (per-session URL) so dedupe never drops them.
   settings.hooks = concatHookMaps(inherited, ccc)
-  writeJson(a.settingsPath, settings)
+  writeJson(a.settingsPath, settings, true, a.sessionId)
 }
 
 export function removeHooks(a: RemoveArgs): void {
@@ -436,7 +436,7 @@ export function removeHooks(a: RemoveArgs): void {
   const settings = readJsonSafe(a.settingsPath)
   if (!('hooks' in settings)) return
   delete settings.hooks
-  writeJson(a.settingsPath, settings)
+  writeJson(a.settingsPath, settings, false, undefined)
 }
 
 function readJsonSafe(file: string): Record<string, unknown> {
@@ -461,23 +461,30 @@ function readJsonSafe(file: string): Record<string, unknown> {
 // handle, and uses /reload to refresh, so rename-over a just-released
 // handle is safe. Using a `.tmp.<pid>` suffix keeps concurrent callers
 // (different Electron processes in dev) from colliding on the tmp path.
-function writeJson(file: string, data: unknown): boolean {
-  const dir = path.dirname(file)
+function writeJson(file: string, data: unknown, holdsSecret: boolean, sessionId: string | undefined): boolean {
   try {
     // settings-<sid>.json carries the per-session X-CCC-Hook-Token in its hooks
-    // block, so write it owner-only through the same hardened path the MCP config
-    // uses: mkdirSecure refuses a planted ~/.claude junction, hardenCredentialDir
-    // makes the dir 0700, and atomicWriteSecure stages exclusively (wx) at 0600.
-    // The old plain writeFileSync (no mode) left it 0644 and its symlink-following
-    // fallback undid the per-session-settings hardening on the same file.
-    mkdirSecure(dir)
-    hardenCredentialDir(dir)
-    atomicWriteSecure(file, JSON.stringify(data, null, 2), 0o600)
+    // block, so write it owner-only through the same token-file writer the MCP
+    // config uses (session-token-files.ts): mkdirSecure refuses a planted
+    // ~/.claude junction, and on Windows the token goes only into a file the
+    // app proved owner-only ahead, with a protected list of its own, moved
+    // into place (refused when none is to hand), with ~/.claude's own access
+    // list left alone and no program started (planning #579: this runs at a
+    // session start, on the main thread). The old plain writeFileSync (no
+    // mode) left it 0644 and its symlink-following fallback undid the
+    // per-session-settings hardening on the same file. `holdsSecret` is false
+    // only for a write that takes the hooks out (removeHooks).
+    // A token goes into a file set aside for the start of `sessionId` first
+    // (session-token-files.ts; planning #579 review round 2).
+    writeSessionTokenFile(file, JSON.stringify(data, null, 2), { holdsSecret, sessionId })
     return true
   } catch (err) {
     // Fail closed: leave the existing file (base settings from
-    // writeLocalSessionSettings) rather than fall back to an insecure write.
-    logWarn(`[hooks] secure write of ${path.basename(file)} failed (${String(err)}); left the previous file`)
+    // writeLocalSessionSettings, which carries no token) rather than fall
+    // back to an insecure write: the session then launches without the
+    // app's hooks, and this line says why.
+    if (isTokenFileNotReady(err)) logWarn(`[hooks] ${path.basename(file)} was not written: ${TOKEN_FILE_NOT_READY}; the session runs without the app's hooks`)
+    else logWarn(`[hooks] secure write of ${path.basename(file)} failed (${String(err)}); left the previous file`)
     return false
   }
 }
