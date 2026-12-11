@@ -5,7 +5,9 @@
 //    mod's folder when that Claude Code takes the mod (2.1.337 on) and with
 //    none for an older or unread one: plain Ask Conductor, no error. Which
 //    Claude Code that is, is the reading taken afresh for the launch
-//    (ask-mod.ts askModAhead), not main's start-up one;
+//    (ask-mod.ts askModAhead), not main's start-up one; and a Claude Code
+//    main already reads as taking the mod is not waited on: the launch goes
+//    on at once, with the fresh reading started beside it for the next launch;
 //  - any other launch of the id (another session, the Ask tab's shell, Ask
 //    on the other assistant) clears the mark, and so does closing the tab;
 //  - askConductor:state keeps the window's app state for the app_state tool,
@@ -22,6 +24,9 @@ const h = vi.hoisted(() => ({
   /** The reading askModAhead takes for a launch; undefined: the same as main's (version). */
   fresh: undefined as string | null | undefined,
   aheads: [] as string[],
+  /** When set, askModAhead is the real one over these reads (a probe that never answers); else the stand-in. */
+  realAhead: null as null | { waitMs: number },
+  freshProbes: 0,
 }))
 vi.mock('electron', () => ({
   ipcMain: {
@@ -67,7 +72,20 @@ vi.mock('../../../src/main/ask-conductor/ask-mod', async (importOriginal) => {
     ...real,
     askModForLaunch: (o: { claudeVersion: string | null; resourcesDir: string; appVersion?: string }) => real.askModForLaunch(o, (dir) => { h.built.push(o); return `${dir}/ask-mod` }),
     // The reading and the hardening ahead are ask-mod.test.ts's: here, which reading the launch is judged by.
-    askModAhead: async (dir: string) => { h.aheads.push(dir); return h.fresh === undefined ? h.version : h.fresh },
+    askModAhead: async (dir: string) => {
+      h.aheads.push(dir)
+      if (h.realAhead) {
+        const { waitMs } = h.realAhead
+        return real.askModAhead(dir, {
+          probe: () => { h.freshProbes++; return new Promise<string | null>(() => {}) },
+          peek: () => h.version,
+          mkdir: () => {},
+          harden: async () => true,
+          waitMs,
+        })
+      }
+      return h.fresh === undefined ? h.version : h.fresh
+    },
   }
 })
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => 'C:/res' }))
@@ -114,6 +132,8 @@ beforeEach(() => {
   h.probes = 0
   h.fresh = undefined
   h.aheads = []
+  h.realAhead = null
+  h.freshProbes = 0
   marks._resetAskLaunchesForTest()
   store._resetAskAppStateForTest()
 })
@@ -147,6 +167,25 @@ describe('pty:spawn marks an Ask Conductor launch on Claude Code', () => {
     h.fresh = '2.1.300'
     await spawn({}, SID, { cwd: 'C:/res/help', isAsk: true })
     expect(h.spawned.at(-1)).toEqual({ id: SID, markAtSpawn: null, askAtSpawn: true })
+  })
+
+  it('[host] a Claude Code main already reads as taking the mod is not waited on: the launch goes on at once, the fresh reading started beside it', async () => {
+    h.version = '2.1.341'
+    // The reading never answers and the wait is long: a launch held for it would not start.
+    h.realAhead = { waitMs: 30_000 }
+    const started = await Promise.race([spawn({}, SID, { cwd: 'C:/res/help', isAsk: true }).then(() => 'started'), new Promise<string>((r) => setTimeout(() => r('held'), 1500))])
+    expect(started).toBe('started')
+    expect(h.freshProbes).toBe(1)
+    expect(h.spawned).toEqual([{ id: SID, markAtSpawn: 'C:/res/ask-mod', askAtSpawn: true }])
+  })
+
+  it('[host] a Claude Code main has not read: the launch waits for the reading, up to the bound, then starts plain', async () => {
+    h.version = null
+    h.realAhead = { waitMs: 60 }
+    await spawn({}, SID, { cwd: 'C:/res/help', isAsk: true })
+    expect(h.freshProbes).toBe(1)
+    expect(h.built).toEqual([])
+    expect(h.spawned).toEqual([{ id: SID, markAtSpawn: null, askAtSpawn: true }])
   })
 
   it('[host] Ask on the other assistant is not marked: it keeps working as it did, unmodded', async () => {

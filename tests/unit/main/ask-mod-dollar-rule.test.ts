@@ -77,6 +77,31 @@ function dollarRuleProblems(source: string): string[] {
   return problems
 }
 
+/** The command.run registrations that do not end in `.catch(...)`, as `line`.
+ *  The validator flags a hook that answers for itself (a gating hook) without
+ *  one: "gating hook without .catch: command.run{command=...}". */
+function commandRunWithoutCatch(source: string): number[] {
+  const out: number[] = []
+  const walk = (n: Node, up: Node[]): void => {
+    if (n.type === 'CallExpression' && isNode(n.callee) && n.callee.type === 'Identifier' && n.callee.name === 'on') {
+      const first = (n.arguments as Node[])[0]
+      if (first && first.type === 'StringLiteral' && first.value === 'command.run') {
+        const [p, g] = [up[up.length - 1], up[up.length - 2]]
+        const caught = p?.type === 'MemberExpression' && p.object === n && isNode(p.property) && p.property.name === 'catch'
+          && g?.type === 'CallExpression' && g.callee === p
+        if (!caught) out.push(n.loc ? n.loc.start.line : 0)
+      }
+    }
+    for (const [k, v] of Object.entries(n)) {
+      if (k === 'loc' || k === 'extra' || k.endsWith('Comments')) continue
+      if (Array.isArray(v)) { for (const c of v) if (isNode(c)) walk(c, [...up, n]) } else if (isNode(v)) walk(v, [...up, n])
+    }
+  }
+  const body = (parse(source, { sourceType: 'module' }).program.body as unknown) as Node[]
+  for (const st of body) walk(st, [])
+  return out
+}
+
 describe('the hooks module keeps the shape Claude Code\'s validator follows $ by', () => {
   it('register.mjs: $ only as $.noun.event(...) or handed to a top-level function of the file', () => {
     expect(dollarRuleProblems(written('register.mjs'))).toEqual([])
@@ -85,6 +110,15 @@ describe('the hooks module keeps the shape Claude Code\'s validator follows $ by
   it('view.mjs and app.mjs take no $ at all', () => {
     for (const name of ['view.mjs', 'app.mjs']) expect(dollarRuleProblems(written(name)), name).toEqual([])
     for (const name of ['view.mjs', 'app.mjs']) expect(written(name), name).not.toMatch(/[(,]\s*\$\s*[,)]/)
+  })
+
+  it('register.mjs: each command.run hook, which answers for itself, carries a .catch (the validator\'s gating-hook warning)', () => {
+    expect(commandRunWithoutCatch(written('register.mjs'))).toEqual([])
+    const bare = `export const register = (on) => {
+  on('command.run', { command: 'a' }, () => ({}))
+  on('command.run', { command: 'b' }, () => ({})).catch(() => ({}))
+}`
+    expect(commandRunWithoutCatch(bare)).toEqual([2])
   })
 
   it('the reader finds what the validator refused: $ handed to a function inside register, or held in a variable', () => {

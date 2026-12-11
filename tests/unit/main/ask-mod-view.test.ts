@@ -18,14 +18,14 @@ function mockupState(need = true) {
   return view.stateOf({
     ok: true, live: true, app: '2.1.3-beta.34',
     machines: [
-      { name: 'This computer', here: true, state: 'ready', helper: 'healthy', helperVersion: '0.3.0', claudeCode: '2.1.341', sessions: [{ name: 'App Dev', state: 'working' }, { name: 'Docs Site Refresh Plan', state: 'needs-you' }] },
+      { name: 'This computer', here: true, state: 'ready', helper: 'healthy', helperVersion: '0.3.0', claudeCode: '2.1.341', sessions: [{ name: 'App Dev', state: 'working' }, { name: 'Nightly build triage', state: 'needs-you' }] },
       { name: 'build-box', here: false, state: 'reachable', helper: 'healthy', helperVersion: '0.3.0', claudeCode: '2.1.338', sessions: [] },
-      { name: 'lab-server', here: false, state: 'reachable', helper: 'healthy', helperVersion: '0.3.0', claudeCode: '2.1.341', sessions: [{ name: 'qa', state: 'idle' }] },
-      ...(need ? [{ name: 'old-mac', here: false, state: 'ready', helper: 'needs-check', helperVersion: '0.2.9', claudeCode: null, sessions: [] }] : []),
+      { name: 'mac-studio', here: false, state: 'reachable', helper: 'healthy', helperVersion: '0.3.0', claudeCode: '2.1.341', sessions: [{ name: 'qa', state: 'idle' }] },
+      ...(need ? [{ name: 'pi5-1-nvme', here: false, state: 'ready', helper: 'needs-check', helperVersion: '0.2.9', claudeCode: null, sessions: [] }] : []),
     ].map((m, i) => (need && i === 3 ? { ...m, state: 'needs-check' } : m)),
     accounts: [
-      ['studio4', 0, false], ['lab', 0, false], ['example4', 0, false], ['research-2', 89, false], ['home1', 99, false],
-      ['studio', 20, true], ['project', 75, true], ['example5', 76, true], ['example2', 86, true], ['example3', 95, true],
+      ['acct_1', 0, false], ['acct_2', 0, false], ['acct_3', 0, false], ['acct_4', 89, false], ['acct_5', 99, false],
+      ['acct_6', 20, true], ['acct_7', 75, true], ['acct_8', 76, true], ['acct_9', 86, true], ['acct_10', 95, true],
     ].map(([name, weekly, inUse], i) => ({ name, weekly, band: view.bandOf(weekly as number), resetsInHours: (weekly as number) > 0 ? 80 + i : null, inUse, session: inUse ? `tab ${i}` : null })),
   })
 }
@@ -107,8 +107,8 @@ describe('view: the /machines pane', () => {
     expect(rows[0]).toMatch(/^Machine +State +Helper +Claude Code +Sessions$/)
     expect(rows[1]).toMatch(/^● This computer +Ready +● healthy 0\.3\.0 +2\.1\.341 +2$/)
     expect(rows[2]).toMatch(/^ {4}App Dev +working$/)
-    expect(rows[3]).toMatch(/^ {4}Docs Site Refresh Plan +● needs you$/)
-    expect(rows.some((r) => /^● old-mac +Needs Check +● needs check 0\.2\.9/.test(r))).toBe(true)
+    expect(rows[3]).toMatch(/^ {4}Nightly build triage +● needs you$/)
+    expect(rows.some((r) => /^● pi5-1-nvme +Needs Check +● needs check 0\.2\.9/.test(r))).toBe(true)
   })
 
   it('86 columns: the Claude Code column goes', () => {
@@ -121,7 +121,7 @@ describe('view: the /machines pane', () => {
     for (const cols of [77, 69]) {
       const rows = text(view.machinesRows(mockupState(), cols))
       expect(rows[0], String(cols)).toMatch(/^Machine +State +Sessions$/)
-      expect(rows.some((r) => /^● old-mac +● needs check +0$/.test(r)), String(cols)).toBe(true)
+      expect(rows.some((r) => /^● pi5-1-nvme +● needs check +0$/.test(r)), String(cols)).toBe(true)
       expect(rows.some((r) => /^● This computer +Ready +2$/.test(r)), String(cols)).toBe(true)
     }
   })
@@ -138,17 +138,17 @@ describe('view: the /accounts pane', () => {
     const t = text(rows)
     expect(t[0]).toMatch(/^Account +Weekly +Resets {3}Session$/)
     expect(t[1]).toBe('Not in use 5')
-    expect(t.slice(2, 7).map((r) => r.split(/\s+/)[1])).toEqual(['studio4', 'lab', 'example4', 'research-2', 'home1'])
+    expect(t.slice(2, 7).map((r) => r.split(/\s+/)[1])).toEqual(['acct_1', 'acct_2', 'acct_3', 'acct_4', 'acct_5'])
     expect(t[7]).toBe('In use 5')
-    expect(t.slice(8, 13).map((r) => r.split(/\s+/)[1])).toEqual(['studio', 'project', 'example5', 'example2', 'example3'])
+    expect(t.slice(8, 13).map((r) => r.split(/\s+/)[1])).toEqual(['acct_6', 'acct_7', 'acct_8', 'acct_9', 'acct_10'])
     // The mockup's pies: 0 -> empty, 20 -> a quarter, 75/76/86 -> three, 89/95/99 -> full.
     expect([...t.slice(2, 7), ...t.slice(8, 13)].map((r) => r[0])).toEqual(['○', '○', '○', '●', '●', '◔', '◕', '◕', '◕', '●'])
-    const home1 = rows[6]
-    expect(home1[0].c).toBe(view.RED)
+    const heaviest = rows[6]
+    expect(heaviest[0].c).toBe(view.RED)
     expect(rows[8][0].c).toBe(view.GREEN)
     expect(rows[9][0].c).toBe(view.AMBER)
-    expect(t[6]).toMatch(/home1 +99% +\d+h {3}$/)
-    expect(t[12]).toMatch(/example3 +95% +\d+h {3}tab 9$/)
+    expect(t[6]).toMatch(/acct_5 +99% +\d+h {3}$/)
+    expect(t[12]).toMatch(/acct_10 +95% +\d+h {3}tab 9$/)
   })
 
   it('77 columns keeps the Session column; 69 drops it', () => {
@@ -215,13 +215,17 @@ describe('view: the welcome', () => {
 // ── register.mjs through a stand-in engine ─────────────────────────────────
 
 type Hook = ($: unknown, e: Record<string, unknown>, next: (e: Record<string, unknown>) => unknown) => unknown
-interface Added { event: string; matcher?: Record<string, unknown>; hook: Hook }
+type Catcher = ($: unknown, e: Record<string, unknown>, next: unknown) => unknown
+interface Added { event: string; matcher?: Record<string, unknown>; hook: Hook; caught?: Catcher }
 type El = { type: string; props: Record<string, unknown> }
 
 function engine(answer: () => unknown, reg: typeof register = register) {
   const added: Added[] = []
+  // As the engine's `on`: it returns the registration, which takes a `.catch`.
   const on = (event: string, a: unknown, b?: unknown) => {
-    added.push(b === undefined ? { event, hook: a as Hook } : { event, matcher: a as Record<string, unknown>, hook: b as Hook })
+    const entry: Added = b === undefined ? { event, hook: a as Hook } : { event, matcher: a as Record<string, unknown>, hook: b as Hook }
+    added.push(entry)
+    return { catch: (fn: Catcher) => { entry.caught = fn } }
   }
   reg(on as never, {} as never)
   const calls: Array<[string, string, unknown]> = []
@@ -310,6 +314,26 @@ describe('register: where the mod draws', () => {
     await x.run('command.run', { command: 'accounts' }, {})
     expect(x.closed).toEqual([{ id: 'machines' }, { id: 'accounts' }])
     expect(x.panes.map((p) => p.id)).toEqual(['machines'])
+  })
+
+  it('a pane another hook refuses to open or to close leaves the command answered, not failed; the pane stays as it was', async () => {
+    const x = engine(() => toolAnswer(state))
+    x.$.ui.open = async () => { throw new Error('a ui.open hook denied it') }
+    expect(await x.run('command.run', { command: 'machines' }, {})).toEqual({})
+    expect(x.panes).toEqual([])
+    x.panes.push({ id: 'accounts', isShown: true })
+    x.$.ui.close = async () => { throw new Error('a ui.close hook denied it') }
+    expect(await x.run('command.run', { command: 'accounts' }, {})).toEqual({})
+    expect(x.panes.map((p) => p.id)).toEqual(['accounts'])
+  })
+
+  it('both command hooks answer for themselves, so each registration says what it answers if the hook fails: nothing, the pane as it was', () => {
+    const x = engine(() => toolAnswer(state))
+    for (const command of ['machines', 'accounts']) {
+      const entry = x.added.find((a) => a.event === 'command.run' && a.matcher?.command === command)!
+      expect(typeof entry.caught, command).toBe('function')
+      expect(entry.caught!({}, {}, {}), command).toEqual({})
+    }
   })
 
   it('the reads go on after a /clear or a resume (no session.start follows them); they stop when the session or the mod ends', async () => {

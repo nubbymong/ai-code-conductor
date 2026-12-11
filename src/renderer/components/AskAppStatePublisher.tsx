@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useSessionStore, type Session } from '../stores/sessionStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useProviderAccountsStore } from '../stores/providerAccountsStore'
@@ -17,7 +17,8 @@ export const ASK_APP_STATE_REPUBLISH_MS = 20_000
 
 /** How often the accounts' figures are read again while Ask Conductor runs:
  *  the Switch Account list reads main's last known figures once per opening
- *  (useSwitchList), so the publisher is opened again on this beat. */
+ *  (useSwitchList), so the publisher asks it for them again on this beat
+ *  (reloadKnown: accountUsage.lastKnown alone, none of the list's other reads). */
 export const ASK_ACCOUNTS_REREAD_MS = 60_000
 
 /** Ask Conductor running now on this computer. Which assistant it runs on
@@ -38,19 +39,7 @@ export function liveLocalAsk(sessions: readonly Session[]): Session | undefined 
  */
 export function AskAppStatePublisher() {
   const ask = useSessionStore((s) => liveLocalAsk(s.sessions))
-  return ask ? <Reopened ask={ask} /> : null
-}
-
-/** The publisher, opened again every ASK_ACCOUNTS_REREAD_MS: its Switch
- *  Account list then reads main's latest figures, not the ones Ask
- *  Conductor started with (it draws the last ones at once meanwhile). */
-function Reopened({ ask }: { ask: Session }) {
-  const [beat, setBeat] = useState(0)
-  useEffect(() => {
-    const t = window.setInterval(() => setBeat((b) => b + 1), ASK_ACCOUNTS_REREAD_MS)
-    return () => window.clearInterval(t)
-  }, [])
-  return <Publisher key={beat} ask={ask} />
+  return ask ? <Publisher ask={ask} /> : null
 }
 
 const NO_CARDS: readonly never[] = []
@@ -78,6 +67,17 @@ function Publisher({ ask }: { ask: Session }) {
   const latest = useRef(state)
   latest.current = state
   const sentKey = useRef('')
+
+  // The accounts' figures, read again each ASK_ACCOUNTS_REREAD_MS: a share
+  // main learns after Ask Conductor started reaches the state this hands on.
+  // Only main's last known figures are read (the list's reloadKnown); its
+  // sign-in, session and machine reads ran once, when this opened.
+  const reload = useRef(list?.reloadKnown)
+  reload.current = list?.reloadKnown
+  useEffect(() => {
+    const t = window.setInterval(() => { reload.current?.() }, ASK_ACCOUNTS_REREAD_MS)
+    return () => window.clearInterval(t)
+  }, [])
 
   useEffect(() => {
     const key = askAppStateKey(state)

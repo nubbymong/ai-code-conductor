@@ -25,7 +25,10 @@
 // placeholder and cell-raster places the mod draws on are in that build's
 // own plugin types (2.1.337) and not proven before it, so an older Claude
 // Code runs plain Ask Conductor, with no error. Which Claude Code that is,
-// is read afresh for each such launch (askModAhead), bounded, while the
+// is main's last reading when that already takes the mod (a fresh reading
+// starts beside the launch, none waits for it, and it updates main's reading
+// for the next launch); only a version main does not know, or knows to be
+// older, is read afresh and waited for (askModAhead), bounded, while the
 // launch waits for the help folder's runs to end.
 import * as fs from 'fs'
 import * as path from 'path'
@@ -105,9 +108,13 @@ function aheadDeps(): AskModAheadDeps {
  * The work ahead of an Ask Conductor launch's mod, off the main thread and
  * bounded (ASK_MOD_AHEAD_WAIT_MS), which pty:spawn runs beside its wait for
  * the help folder's runs to end:
- *  - Claude Code's version, read afresh (probeClaudeCliVersion, joining a
- *    probe already running): a Claude Code the start-up probe has not read
- *    yet, or one updated or rolled back while the app runs, is judged by
+ *  - Claude Code's version. One main already knows to take the mod is used
+ *    as it is, with no wait: a fresh reading (probeClaudeCliVersion, joining
+ *    a probe already running) starts all the same and nothing waits for it,
+ *    so main's reading is current for the next launch (a roll-back below the
+ *    floor while the app runs is judged then). One main does not know, or
+ *    knows to be older, is read afresh and waited for: a Claude Code the
+ *    start-up probe has not read yet, or one updated since, is judged by
  *    what is installed now. Past the wait, or with no answer, main's last
  *    reading; unknown still means plain Ask Conductor;
  *  - for a Claude Code that takes the mod, its folder made and hardened to
@@ -134,19 +141,23 @@ export async function askModAhead(resourcesDir: string, given?: AskModAheadDeps)
   }
   let known: string | null = null
   try { known = deps.peek() } catch { known = null }
-  // A version main already knows to take the mod hardens at once; otherwise
-  // once the fresh reading says it does.
-  const ahead = askModAllowed(known) ? hardenIt() : read.then(() => (askModAllowed(got.fresh) ? hardenIt() : undefined))
+  // A version main already knows to take the mod hardens at once and waits
+  // for no reading (`read` never rejects: it runs on and lands in main's
+  // cache for the next launch); otherwise the launch waits for the fresh
+  // reading, and the folder is hardened once that one says it takes the mod.
+  const takesIt = askModAllowed(known)
+  const ahead = takesIt ? hardenIt() : read.then(() => (askModAllowed(got.fresh) ? hardenIt() : undefined))
   let timer: ReturnType<typeof setTimeout> | null = null
   const late = new Promise<void>((resolve) => {
     timer = setTimeout(resolve, deps.waitMs)
     ;(timer as { unref?: () => void }).unref?.()
   })
   try {
-    await Promise.race([Promise.all([read, ahead]), late])
+    await Promise.race([takesIt ? ahead : Promise.all([read, ahead]), late])
   } finally {
     if (timer) clearTimeout(timer)
   }
+  if (takesIt) return known
   if (got.fresh !== null) return got.fresh
   try { return deps.peek() } catch { return null }
 }

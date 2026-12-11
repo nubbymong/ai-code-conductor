@@ -1737,9 +1737,10 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       if (askSpawn) {
         const resourcesDir = getResourcesDirectory()
         // 2.1.3-beta.34 (the approved "Ask Conductor with mods" v2): the work
-        // ahead of the Ask Conductor mod (Claude Code's version read afresh,
-        // the mod's folder hardened off the main thread), bounded, beside the
-        // wait below and settled with it (ask-mod.ts askModAhead).
+        // ahead of the Ask Conductor mod (Claude Code's version: main's, when
+        // that already takes the mod, else read afresh; the mod's folder
+        // hardened off the main thread), bounded, beside the wait below and
+        // settled with it (ask-mod.ts askModAhead).
         const askAhead = localClaudeLaunch ? askModAhead(resourcesDir) : null
         // ADR-009 round 1 (PR 4): first every run still working in the help
         // folder (either assistant, the tab's own previous run included) is
@@ -1783,9 +1784,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         // when its Claude Code takes the mod (ask-mod.ts askModForLaunch); the
         // spawn hands that folder to this session alone. An older or unread
         // Claude Code, or a folder not written, starts plain Ask Conductor.
-        // The version is the one read afresh ahead (askAhead), or main's last
-        // reading past its wait; the folder carries the app's version for
-        // the welcome.
+        // The version is main's last reading when that takes the mod, else the
+        // one read afresh ahead (askAhead), or main's past its wait; the
+        // folder carries the app's version for the welcome.
         if (localClaudeLaunch) {
           markAskLaunch(sessionId, askModForLaunch({ claudeVersion: askClaudeVersion, resourcesDir, appVersion: app.getVersion() }))
         } else forgetAskLaunch(sessionId)

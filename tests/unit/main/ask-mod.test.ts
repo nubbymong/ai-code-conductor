@@ -78,18 +78,20 @@ describe('askModForLaunch: an older Claude Code falls back to plain Ask Conducto
 })
 
 describe('askModAhead: the version read afresh and the folder hardened off the main thread, bounded', () => {
-  /** A stand-in for the reads: `fresh` answers after `after` ms (never: undefined). */
+  /** A stand-in for the reads: `fresh` answers after `after` ms (never: undefined),
+   *  and an answer lands in main's cache, as the real probe's does. */
   function deps(o: { known: string | null; fresh?: string | null; after?: number; hardenAfter?: number; hardenThrows?: boolean; waitMs?: number }) {
     const log: string[] = []
+    let cached = o.known
     return {
       log,
       deps: {
         probe: () => {
           log.push('probe')
           if (o.after === undefined) return new Promise<string | null>(() => {})
-          return new Promise<string | null>((r) => setTimeout(() => { log.push('read'); r(o.fresh ?? null) }, o.after))
+          return new Promise<string | null>((r) => setTimeout(() => { log.push('read'); if (o.fresh) cached = o.fresh; r(o.fresh ?? null) }, o.after))
         },
-        peek: () => o.known,
+        peek: () => cached,
         mkdir: (dir: string) => { log.push(`mkdir ${path.basename(dir)}`) },
         harden: (dir: string, opts: { readBackAfterWrite: boolean }) => {
           log.push(`harden ${path.basename(dir)} ${opts.readBackAfterWrite}`)
@@ -107,16 +109,30 @@ describe('askModAhead: the version read afresh and the folder hardened off the m
     expect(x.log).toEqual(['probe', 'read', 'mkdir ask-mod', 'harden ask-mod true', 'hardened'])
   })
 
-  it('a version main already knows takes the mod: the folder is hardened at once, beside the reading', async () => {
-    const x = deps({ known: '2.1.341', fresh: '2.1.341', after: 20 })
-    expect(await mod.askModAhead('/res', x.deps)).toBe('2.1.341')
-    expect(x.log.slice(0, 3)).toEqual(['probe', 'mkdir ask-mod', 'harden ask-mod true'])
+  /** What askModAhead settles to, or 'held' when it has not within `ms`. */
+  const within = (p: Promise<string | null>, ms: number) => Promise.race([p, new Promise<string>((r) => setTimeout(() => r('held'), ms))])
+
+  it('a version main already knows takes the mod: used as it is with no wait, the folder hardened at once, a fresh reading started beside it', async () => {
+    // The reading never answers, and the wait is long: a launch held for it would be 'held' here.
+    const x = deps({ known: '2.1.341', waitMs: 30_000 })
+    expect(await within(mod.askModAhead('/res', x.deps), 250)).toBe('2.1.341')
+    expect(x.log).toEqual(['probe', 'mkdir ask-mod', 'harden ask-mod true', 'hardened'])
   })
 
-  it('Claude Code updated, or rolled back, while the app runs: the fresh reading wins over main\'s last', async () => {
-    expect(await mod.askModAhead('/res', deps({ known: '2.1.330', fresh: '2.1.341', after: 1 }).deps)).toBe('2.1.341')
-    const back = deps({ known: '2.1.341', fresh: '2.1.300', after: 1 })
+  it('a fresh reading that lands after the launch went on is main\'s for the next one: rolled back below the floor, the next launch is judged by it', async () => {
+    const back = deps({ known: '2.1.341', fresh: '2.1.300', after: 30 })
+    expect(await within(mod.askModAhead('/res', back.deps), 250)).toBe('2.1.341')
+    expect(back.log).not.toContain('read')
+    await new Promise((r) => setTimeout(r, 120))
+    expect(back.log).toContain('read')
     expect(await mod.askModAhead('/res', back.deps)).toBe('2.1.300')
+    // And no folder is hardened for it.
+    expect(back.log.filter((l) => l.startsWith('harden '))).toHaveLength(1)
+  })
+
+  it('Claude Code updated since start-up (main\'s reading is older, or none): the fresh reading wins, waited for', async () => {
+    expect(await mod.askModAhead('/res', deps({ known: '2.1.330', fresh: '2.1.341', after: 1 }).deps)).toBe('2.1.341')
+    expect(await mod.askModAhead('/res', deps({ known: null, fresh: '2.1.341', after: 1 }).deps)).toBe('2.1.341')
   })
 
   it('no answer in time, or none at all: main\'s last reading (unknown stays plain Ask Conductor), and nothing hardened for a Claude Code that takes no mod', async () => {

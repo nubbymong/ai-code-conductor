@@ -94,12 +94,17 @@ async function refresh($, s) {
 
 /** A pane opens closing on Esc (the app starts Claude Code with the mouse
  *  off, so the frame's close mark is not there to click); the command again
- *  closes a pane that is shown. */
+ *  closes a pane that is shown. An open or a close another mod's hook
+ *  refuses leaves the pane as it was: the command is not a failed one. */
 async function togglePane($, id, title) {
   let shown = false
   try { shown = (await $.ui.panes()).some((p) => p && p.id === id && p.isShown !== false) } catch { shown = false }
-  if (shown) await $.ui.close({ id })
-  else await $.ui.open({ id, title, closeOnEscape: true })
+  try {
+    if (shown) await $.ui.close({ id })
+    else await $.ui.open({ id, title, closeOnEscape: true })
+  } catch {
+    // Refused: nothing to show, nothing to say.
+  }
   return {}
 }
 
@@ -122,9 +127,12 @@ export const register = (on) => {
     return next(e)
   })
 
-  on('command.run', { command: MACHINES }, ($) => togglePane($, MACHINES, 'Machines'))
+  // These two answer for themselves (no `next`), so Claude Code's validator
+  // wants each registration to say what it answers should the hook fail: an
+  // empty answer, the pane as it was.
+  on('command.run', { command: MACHINES }, ($) => togglePane($, MACHINES, 'Machines')).catch(() => ({}))
 
-  on('command.run', { command: ACCOUNTS }, ($) => togglePane($, ACCOUNTS, 'Accounts'))
+  on('command.run', { command: ACCOUNTS }, ($) => togglePane($, ACCOUNTS, 'Accounts')).catch(() => ({}))
 
   on('ui.render', { component: 'Placeholder' }, ($, e, next) => next({ ...e, props: { ...e.props, text: PLACEHOLDER } }))
 

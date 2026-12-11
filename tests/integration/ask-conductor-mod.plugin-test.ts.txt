@@ -20,7 +20,7 @@ const ANSWER = {
   machines: [
     { name: 'This computer', here: true, state: 'ready', helper: 'healthy', helperVersion: '0.3.0', claudeCode: '2.1.341', sessions: [{ name: 'App Dev', state: 'working' }] },
     { name: 'build-box', here: false, state: 'reachable', helper: 'healthy', helperVersion: '0.3.0', claudeCode: '2.1.338', sessions: [] },
-    { name: 'lab-server', here: false, state: 'reachable', helper: 'needs-check', helperVersion: '0.2.9', claudeCode: null, sessions: [{ name: 'qa', state: 'needs-you' }] },
+    { name: 'mac-studio', here: false, state: 'reachable', helper: 'needs-check', helperVersion: '0.2.9', claudeCode: null, sessions: [{ name: 'qa', state: 'needs-you' }] },
   ],
   accounts: [
     { name: 'work', weekly: 20, band: 'green', resetsInHours: 80, inUse: true, session: 'App Dev' },

@@ -8,7 +8,9 @@
 //  - AskAppStatePublisher: hands main the state while Ask Conductor runs on
 //    Claude Code on this computer, and reads and sends nothing otherwise. Its
 //    helper cards are the ones the title bar's Services cap computed (no
-//    second run of its reads), and its accounts are read again each minute.
+//    second run of its reads), and its accounts' figures are read again each
+//    minute (main's last known ones alone: the list's own reload, not a
+//    second opening of its other reads).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -20,17 +22,20 @@ import type { Session } from '../../../src/renderer/stores/sessionStore'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
-const h = vi.hoisted(() => ({ cards: [] as unknown[], rows: [] as unknown[], helperReads: 0, listReads: 0 }))
+const h = vi.hoisted(() => ({ cards: [] as unknown[], rows: [] as unknown[], helperReads: 0, listReads: 0, knownReloads: 0 }))
 vi.mock('../../../src/renderer/components/services/useHelperCards', () => ({
   useHelperCards: () => { h.helperReads++; return h.cards },
 }))
-// As the real list: its reads run once per mount (what main knew then).
+// As the real list (switch-list-reload-known.test.tsx holds that one): its
+// reads run once per mount (what main knew then), and reloadKnown reads
+// main's figures again.
 vi.mock('../../../src/renderer/components/switch-account/useSwitchList', async () => {
-  const { useState } = await import('react')
+  const { useState, useCallback } = await import('react')
   return {
     useSwitchList: (s: unknown) => {
-      const [rows] = useState(() => { h.listReads++; return h.rows })
-      return s ? { rows } : null
+      const [rows, setRows] = useState(() => { h.listReads++; return h.rows })
+      const reloadKnown = useCallback(() => { h.knownReloads++; setRows(h.rows) }, [])
+      return s ? { rows, reloadKnown } : null
     },
   }
 })
@@ -134,6 +139,7 @@ describe('AskAppStatePublisher', () => {
     h.rows = [row({})]
     h.helperReads = 0
     h.listReads = 0
+    h.knownReloads = 0
     useLatestHelperCards.setState({ cards: h.cards as HelperCardModel[] })
     ;(globalThis as any).window.electronAPI = { askConductor: { publishState } }
     useHostAccountsStore.setState({ machines: [] })
@@ -162,6 +168,7 @@ describe('AskAppStatePublisher', () => {
     expect(publishState).not.toHaveBeenCalled()
     expect(h.helperReads).toBe(0)
     expect(h.listReads).toBe(0)
+    expect(h.knownReloads).toBe(0)
   })
 
   it('while it runs: sent once at once, again on a change, and on the beat with none', async () => {
@@ -192,7 +199,7 @@ describe('AskAppStatePublisher', () => {
     expect(last().machines.map((m) => `${m.name} ${m.helper}`)).toEqual(['This computer healthy', 'build-box needs-check'])
   })
 
-  it('the accounts are read again each minute: a share main learns after Ask Conductor started is handed on', async () => {
+  it('the accounts\' figures are read again each minute, by the list\'s own reload and not a second opening: a share main learns after Ask Conductor started is handed on', async () => {
     useSessionStore.setState({ sessions: [tab({ id: 'ask', kind: 'ask', label: 'Ask Conductor' })] })
     await mount()
     const weekly = () => ((publishState.mock.calls.at(-1) as unknown[])[0] as { accounts: Array<{ weekly: number | null }> }).accounts.map((a) => a.weekly)
@@ -200,9 +207,17 @@ describe('AskAppStatePublisher', () => {
     h.rows = [row({ used: 80, band: 'amber' })]
     await act(async () => { vi.advanceTimersByTime(59_000) })
     expect(weekly()).toEqual([20])
+    expect(h.knownReloads).toBe(0)
     await act(async () => { vi.advanceTimersByTime(1_000) })
     expect(weekly()).toEqual([80])
-    expect(h.listReads).toBe(2)
+    expect(h.knownReloads).toBe(1)
+    // The list opened once: the beat is not a second opening of its reads.
+    expect(h.listReads).toBe(1)
+    h.rows = [row({ used: 95, band: 'red' })]
+    await act(async () => { vi.advanceTimersByTime(60_000) })
+    expect(weekly()).toEqual([95])
+    expect(h.knownReloads).toBe(2)
+    expect(h.listReads).toBe(1)
   })
 
   it('the Ask tab ends: nothing more is sent', async () => {
