@@ -1280,6 +1280,15 @@ export default function App() {
                           the pane like the flow overlay. */}
                       {session.sessionType === 'ssh' && <ReattachGoneToast sessionId={session.id} />}
                       <SwitchAccountTabHost sessionId={session.id} shown={tabShown} />
+                      {/* 2.1.3-beta.34 (lane UH; planning #532 frames b and c): the
+                          restore notice after an update, over the shown tab's
+                          terminal at its top right. Inside this pane, not the row,
+                          so it never covers the GitHub rail, and this pane is not
+                          displayed while the Logs pane, the partner terminal, the
+                          browser or the canvas is in front, whose Close or way back
+                          button sits in that corner. One at a time (the shown tab's);
+                          it reads the store, so it carries through a Go to. */}
+                      {tabShown && <UpdateHandoverNotice />}
                     </PaneFade>
                     {hasPartner && (
                       <PaneFade
@@ -1340,12 +1349,6 @@ export default function App() {
             && !webviewBySession[activeSession.id]?.isOpen && (
             <GitHubPanel sessionId={activeSession.id} />
           )}
-          {/* 2.1.3-beta.34 (lane UH; planning #532 frames b and c): the restore
-              notice after an update, over the shown tab's top right; not over
-              a browser or canvas pane, whose Close button sits there. */}
-          <UpdateHandoverNotice
-            shown={!activeSession || (!excalidrawBySession[activeSession.id]?.isOpen && !webviewBySession[activeSession.id]?.isOpen)}
-          />
         </div>
         {/* Per-session telemetry strip + command rows live BELOW the
             terminal/GitHub-panel row so they span the full content-column

@@ -112,6 +112,14 @@ describe('the notice (handoverNotice)', () => {
     expect(n.kept).toBe(0)
   })
 
+  it('a tab whose machine no longer holds its session (main\'s answer, a holder that ended while the app was closed) waits for a click with Session ended', () => {
+    const n = handoverNotice([{ id: 'k1', outcome: 'kept' }, { id: 'r2', outcome: 'sshWaits', reason: 'sessionEnded' }], [tab('k1'), sshTab('r2', { customName: 'edge-box', remoteVia: 'helper' })])!
+    expect(n.title).toBe('2 tabs back')
+    expect(n.kept).toBe(1)
+    expect(n.ssh).toEqual([{ id: 'r2', name: 'edge-box', state: 'Session ended' }])
+    expect(n.rest).toEqual(['r2'])
+  })
+
   it('a tab started by the time main answered (the one on screen) is back, and starts on no open; one that stopped is still said', () => {
     const started = new Set(['s1', 't1', 'm1', 'x1'])
     const n = handoverNotice([...OUTCOMES, { id: 'x1', outcome: 'stopped' }], [...SESSIONS, tab('x1')], started)!
@@ -147,7 +155,7 @@ describe('the notice on screen (UpdateHandoverNotice)', () => {
   let container: HTMLDivElement
   let root: Root
   const q = (id: string) => container.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
-  const draw = (shown = true) => act(() => { root.render(<UpdateHandoverNotice shown={shown} />) })
+  const draw = () => act(() => { root.render(<UpdateHandoverNotice />) })
 
   beforeEach(() => {
     container = document.createElement('div')
@@ -163,11 +171,8 @@ describe('the notice on screen (UpdateHandoverNotice)', () => {
     for (const s of SESSIONS) clearSpawned(s.id)
   })
 
-  it('nothing with no report, when not shown, or when every tab came back running', () => {
+  it('nothing with no report, or when every tab came back running', () => {
     draw()
-    expect(container.innerHTML).toBe('')
-    act(() => useHandoverNoticeStore.getState().show({ outcomes: OUTCOMES, started: new Set() }))
-    draw(false)
     expect(container.innerHTML).toBe('')
     act(() => useHandoverNoticeStore.getState().show({ outcomes: [{ id: 'k1', outcome: 'kept' }], started: new Set() }))
     draw()
@@ -212,6 +217,66 @@ describe('the notice on screen (UpdateHandoverNotice)', () => {
     act(() => q('update-handover-go-s2')!.click())
     expect(useSessionStore.getState().activeSessionId).toBe('s2')
     expect(q('update-handover-notice')).not.toBeNull()
+  })
+
+  it('a tab that starts after main answered (Go to, the tab bar) drops out of the lines that say it waits, at once; Start the rest starts only what still waits', () => {
+    act(() => useHandoverNoticeStore.getState().show({ outcomes: OUTCOMES, started: new Set() }))
+    draw()
+    expect(q('update-handover-ssh-line')!.textContent).toBe('2 SSH tabs wait for a click')
+    act(() => q('update-handover-go-s1')!.click())
+    // Its tab is shown and starts (TerminalView marks the start), as the one a click on the tab bar opens.
+    act(() => { markSpawned('s1'); markSpawned('t1') })
+    expect(q('update-handover-go-s1')).toBeNull()
+    expect(q('update-handover-go-s2')).not.toBeNull()
+    expect(q('update-handover-ssh-line')!.textContent).toBe('1 SSH tab waits for a click')
+    expect(q('update-handover-terminals')!.textContent).toBe('1 terminal starts on open')
+    expect(q('update-handover-resume')!.textContent).toBe('1 session resumes on open')
+    expect(q('update-handover-kept')!.textContent).toBe('3 kept running')
+    act(() => q('update-handover-start-rest')!.click())
+    expect(useStartNowStore.getState().ids).toEqual({ s2: true, t2: true, m1: true })
+  })
+
+  it('it stays started: a tab whose session ended after it started does not come back to the lines; once none waits, the notice is gone', () => {
+    act(() => useHandoverNoticeStore.getState().show({ outcomes: OUTCOMES, started: new Set() }))
+    draw()
+    act(() => { markSpawned('s1'); markSpawned('s2'); markSpawned('t1'); markSpawned('t2') })
+    expect(q('update-handover-ssh')).toBeNull()
+    expect(q('update-handover-terminals')).toBeNull()
+    expect(q('update-handover-resume')).not.toBeNull()
+    act(() => clearSpawned('s1'))
+    expect(q('update-handover-ssh')).toBeNull()
+    act(() => markSpawned('m1'))
+    expect(container.innerHTML).toBe('')
+  })
+
+  it('the store notes only a tab the report names, and only while there is a report', () => {
+    const store = useHandoverNoticeStore
+    act(() => store.getState().noteStarted('s1'))
+    expect(store.getState().report).toBeNull()
+    act(() => store.getState().show({ outcomes: OUTCOMES, started: new Set() }))
+    const before = store.getState().report
+    act(() => { store.getState().noteStarted('not-in-the-report'); markSpawned('not-in-the-report') })
+    expect(store.getState().report).toBe(before)
+    clearSpawned('not-in-the-report')
+    act(() => markSpawned('s1'))
+    expect([...store.getState().report!.started]).toEqual(['s1'])
+    // Dismissed: a later start puts nothing back.
+    act(() => store.getState().dismiss())
+    act(() => markSpawned('s2'))
+    expect(store.getState().report).toBeNull()
+  })
+
+  it('a notice that says only that a session stopped (it has started again) has Dismiss alone: Start the rest would start nothing', () => {
+    useSessionStore.setState({ sessions: [tab('x1', { customName: 'docs-site' })] as never })
+    act(() => useHandoverNoticeStore.getState().show({ outcomes: [{ id: 'x1', outcome: 'stopped' }], started: new Set(['x1']) }))
+    draw()
+    expect(q('update-handover-title')!.textContent).toBe('1 session stopped in update')
+    expect(q('update-handover-stopped')!.textContent).toBe('docs-siteRestarts with conversation')
+    expect(q('update-handover-dismiss')).not.toBeNull()
+    expect(q('update-handover-start-rest')).toBeNull()
+    // The same session not started yet: Start the rest starts it.
+    act(() => useHandoverNoticeStore.getState().show({ outcomes: [{ id: 'x1', outcome: 'stopped' }], started: new Set() }))
+    expect(q('update-handover-start-rest')).not.toBeNull()
   })
 
   it('Dismiss puts it away', () => {
@@ -352,7 +417,19 @@ describe('Start the rest: each tab starts behind the one shown, then hides again
     expect(app).toContain('const startsNow = tabStartsNow(session.id, tabShown, startNow, sizeWaits)')
     expect(app).toContain("...(startsNow ? TAB_STARTS_NOW_STYLE : {}),")
     expect(app).toContain("style={{ minWidth: 0, minHeight: 0, ...(anyStartsNow ? { position: 'relative' as const } : {}) }}")
+    // The notice is drawn once, inside the shown tab's main terminal pane (not
+    // in the row beside the GitHub rail, where it covered the rail's header and
+    // the Logs and partner terminal buttons): that pane is not displayed while
+    // they, the browser or the canvas is in front.
     expect(app.split('<UpdateHandoverNotice').length).toBe(2)
+    const view = app.indexOf('<TerminalView')
+    const notice = app.indexOf('{tabShown && <UpdateHandoverNotice />}')
+    expect(view).toBeGreaterThan(0)
+    expect(notice).toBeGreaterThan(view)
+    expect(app.slice(view, notice)).not.toContain('</PaneFade>')
+    const paneOpen = app.lastIndexOf('<PaneFade', view)
+    expect(app.slice(paneOpen, view)).toContain('className="relative flex-1 flex flex-col"')
+    expect(app.slice(paneOpen, view)).toContain('style={terminalPaneStyle({ shown: !isShowingPartner && !altPaneShowing, startsBehind: mainStartsBehind })}')
     expect(app).toContain('return restoreSavedSessions(saved, restoreUnsettledRef, { probeGoneSessions, pingAllDetachedHosts, afterUpdate })')
   })
 })

@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { handoverOutcomesFrom, type HandoverOutcome, type HandoverReason, type HandoverTab } from '../../shared/update-handover'
 import type { Session } from '../stores/sessionStore'
+import { onSpawned } from '../ptyTracker'
 
 /**
  * 2.1.3-beta.34 (lane UH; planning #532, the approved update hand-over
@@ -35,9 +36,9 @@ export const HANDOVER_WORDS = Object.freeze({
   startRest: 'Start the rest',
 })
 
-/** Why an SSH tab was not kept, as a state; `sessionEnded` is the restore's
- *  own probe (its machine no longer has the session it kept). */
-export const HANDOVER_REASON_WORDS: Readonly<Record<HandoverReason | 'sessionEnded', string>> = Object.freeze({
+/** Why an SSH tab was not kept, as a state; `sessionEnded` is also the
+ *  restore's own probe's (its machine no longer has the session it kept). */
+export const HANDOVER_REASON_WORDS: Readonly<Record<HandoverReason, string>> = Object.freeze({
   notPersistent: 'Not persistent',
   notKeptThere: 'Not kept there',
   notKept: 'Not kept',
@@ -104,10 +105,11 @@ function nameOf(s: Pick<Session, 'customName' | 'label'>): string {
  * The notice for these outcomes, read against the tabs open now: a tab closed
  * since is left out, and an SSH tab its machine kept whose session the
  * restore's probe found gone (sshRemoteReattachGone) starts on open with
- * Session ended. A tab that had started by the time main answered (`started`:
- * the one on screen, which starts at once) is back and starts on no open; a
- * session of it that stopped in the update is still said. Null when there is
- * nothing to say: every tab came back running.
+ * Session ended. A tab that has started (`started`: the one on screen, which
+ * starts at once, and each one opened since, useHandoverNoticeStore.noteStarted)
+ * is back and starts on no open; a session of it that stopped in the update is
+ * still said. Null when there is nothing to say: every tab came back running,
+ * or has been opened.
  */
 export function handoverNotice(outcomes: ReadonlyArray<HandoverOutcome>, sessions: ReadonlyArray<HandoverSession>, started: ReadonlySet<string> = new Set()): HandoverNoticeModel | null {
   const open = new Map(sessions.map((s) => [s.id, s]))
@@ -158,8 +160,8 @@ export function handoverNotice(outcomes: ReadonlyArray<HandoverOutcome>, session
   }
 }
 
-/** Main's answer for the restore after an update, and the tabs that had
- *  started by then. */
+/** Main's answer for the restore after an update, and the tabs that have
+ *  started (those by the time it came, and each one after: noteStarted). */
 export interface HandoverReport {
   outcomes: HandoverOutcome[]
   started: ReadonlySet<string>
@@ -170,14 +172,27 @@ interface HandoverNoticeState {
    *  now, so the restore's own probe, landing later, still moves a tab. */
   report: HandoverReport | null
   show: (report: HandoverReport) => void
+  /** A tab the report names has started (a click on its row, the tab bar,
+   *  Start the rest): it is back, and nothing waits for it. */
+  noteStarted: (id: string) => void
   dismiss: () => void
 }
 
 export const useHandoverNoticeStore = create<HandoverNoticeState>((set) => ({
   report: null,
   show: (report) => set({ report }),
+  noteStarted: (id) => set((s) => {
+    const r = s.report
+    if (!r || r.started.has(id) || !r.outcomes.some((o) => o.id === id)) return s
+    return { report: { ...r, started: new Set(r.started).add(id) } }
+  }),
   dismiss: () => set({ report: null }),
 }))
+
+// The notice reads which tabs have started live: a tab that starts after main
+// answered (a Go to, the tab bar, Start the rest) drops out of the lines that
+// say it waits. A tab that started stays started, also when its session ends.
+onSpawned((id) => useHandoverNoticeStore.getState().noteStarted(id))
 
 /**
  * After the restore that follows an update brought these tabs back
