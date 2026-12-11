@@ -91,7 +91,7 @@ const reply = ({ status, json, headers }: Reply): Response =>
   new Response(json === undefined || status === 204 ? null : JSON.stringify(json), { status, headers: { 'content-type': 'application/json', ...(headers ?? {}) } })
 
 /** GitHub's release endpoints and Discord's webhook, as one fetch. */
-function makeWorld(opts: { releases: Rel[]; latestId?: number | null; discord?: Array<Reply | Error>; patch?: Reply; githubThrows?: Error; tagsServeDrafts?: boolean }) {
+function makeWorld(opts: { releases: Rel[]; latestId?: number | null; discord?: Array<Reply | Error>; patch?: Reply; githubThrows?: Error; tagsServeDrafts?: boolean; tagsAnswerAs?: string }) {
   const releases = opts.releases
   const discord = [...(opts.discord ?? [])]
   const calls: Call[] = []
@@ -112,9 +112,9 @@ function makeWorld(opts: { releases: Rel[]; latestId?: number | null; discord?: 
     let m: RegExpExecArray | null
     if (method === 'GET' && (m = /^\/tags\/(.+)$/.exec(rest))) {
       // The tags endpoint serves published releases only, as GitHub's does
-      // (tagsServeDrafts plays an API that broke that promise).
+      // (tagsServeDrafts and tagsAnswerAs play an API that broke its promises).
       const r = releases.find((x) => x.tag_name === decodeURIComponent(m![1]) && (opts.tagsServeDrafts || !x.draft))
-      return r ? reply({ status: 200, json: { ...r } }) : reply({ status: 404, json: { message: 'Not Found' } })
+      return r ? reply({ status: 200, json: { ...r, ...(opts.tagsAnswerAs ? { tag_name: opts.tagsAnswerAs } : {}) } }) : reply({ status: 404, json: { message: 'Not Found' } })
     }
     if (method === 'GET' && rest === '/latest') {
       const r = releases.find((x) => x.id === opts.latestId)
@@ -277,10 +277,11 @@ describe('main: each channel posts to its own webhook', () => {
     expect(r.code).toBe(0)
     expect(w.posts()).toEqual([])
     expect(r.text).toContain('it is a draft')
-    const other = makeWorld({ releases: [release(BETA_TAG)] })
-    const wrong = await run(env({ RELEASE_TAG: 'v2.1.3-beta.35' }), other)
+    const other = makeWorld({ releases: [release(BETA_TAG)], tagsAnswerAs: 'v2.1.3-beta.33' })
+    const wrong = await run(env(), other)
     expect(wrong.code).toBe(0)
     expect(other.posts()).toEqual([])
+    expect(wrong.text).toContain('GitHub answered with v2.1.3-beta.33')
   })
 
   it('a published release with no files is not announced', async () => {
@@ -614,8 +615,10 @@ describe('release.yml: the announcement step', () => {
     expect(publish.run).toContain('echo "published=true" >> "$GITHUB_OUTPUT"')
   })
 
-  it('is advisory: continue-on-error, a plain node run, no third-party action', () => {
+  it('is advisory and bounded: continue-on-error, a time limit, a plain node run, no third-party action', () => {
     expect(step['continue-on-error']).toBe(true)
+    expect(typeof (step as { 'timeout-minutes'?: unknown })['timeout-minutes']).toBe('number')
+    expect((step as { 'timeout-minutes'?: number })['timeout-minutes']).toBeLessThanOrEqual(10)
     expect(step.run).toBe('node scripts/release-discord-notify.mjs')
     expect(step.uses).toBeUndefined()
   })
