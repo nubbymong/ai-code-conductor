@@ -565,7 +565,7 @@ export function forgetSessionTokenFiles(sessionId: string): void {
 
 /**
  * What is still set aside for `sessionId` goes back to the store at once, and
- * the session's marks of a start without its files are KEPT (its tab still
+ * the session's mark of a start without its files are KEPT (its tab still
  * says it). Called once a take-over of a session an update kept has written
  * its one file (sessions/launch-bindings.ts takeOverKeptLaunch): the tab set
  * a whole start's aside, since the take-over can be refused, and a take-over
