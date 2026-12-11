@@ -1931,6 +1931,20 @@ describe.runIf(process.platform === 'win32')('tabs started together each get eve
     expect(writeLocalSessionStatusUrl('f1', 'http://127.0.0.1:1/status?token=t')).not.toBe('')
   })
 
+  // Mutation to prove this can fail: the hold ends with the folders' work
+  // (hardenSpawnFoldersAhead not waiting for the start's own files).
+  it('the hold ends once the start\'s own files are set aside, not when the folders are done: a start needing more than one batch waits for the next', async () => {
+    h.conductorOn = false
+    learnPairAtStart()
+    armSpawnFoldersAhead()
+    await drive(hardenSpawnFoldersAhead())
+    expect(spawnFoldersWantHardeningAhead(), 'the folders are done').toBe(false)
+    const need = _blanksForTest().length + 64 + 20
+    await drive(hardenSpawnFoldersAhead(SPAWN_FOLDERS_WAIT_MS, { sessionId: 'big', tokenFiles: need }))
+    expect(_reservedForTest('big'), 'all of them, from two batches').toHaveLength(need)
+    expect(startWithoutTokenFiles('big')).toBe(false)
+  })
+
   // Mutation to prove this can fail: a batch that has not settled within the
   // bound waited out (no 'late' branch: the start would wait on runs that do
   // not answer, for as long as they take).
