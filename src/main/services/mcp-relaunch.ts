@@ -47,14 +47,20 @@ export interface McpKeeper {
   state: () => McpServerState
 }
 
+/** What the row says when a start failed with no words of its own. */
+const MCP_DID_NOT_START = 'Did not start'
+
 /** Why a start failed, in the row's words: the port taken or refused, else
- *  the system's own words. */
+ *  the system's own words, else a short state (never "null" or
+ *  "[object Object]"). */
 export function mcpStartReason(err: unknown, port: number): string {
   const code = (err as { code?: unknown } | null)?.code
   if (code === 'EADDRINUSE') return `Port ${port} is in use`
   if (code === 'EACCES') return `Port ${port} is not allowed`
   const message = (err as { message?: unknown } | null)?.message
-  return String(message ?? err)
+  if (typeof message === 'string' && message.trim() !== '') return message
+  if (typeof err === 'string' && err.trim() !== '') return err
+  return MCP_DID_NOT_START
 }
 
 export function createMcpKeeper(deps: McpKeeperDeps): McpKeeper {

@@ -166,6 +166,13 @@ describe('the reason a start failed, in the row\'s words', () => {
     expect(mcpStartReason(Object.assign(new Error('x'), { code: 'EACCES' }), 19433)).toBe('Port 19433 is not allowed')
     expect(mcpStartReason(new Error('something else broke'), 1)).toBe('something else broke')
     expect(mcpStartReason('plain words', 1)).toBe('plain words')
-    expect(mcpStartReason(null, 1)).toBe('null')
+  })
+
+  // Review finding: with no words of its own the row read "null" or
+  // "[object Object]". It reads a short state instead.
+  it('no words of its own: Did not start, never "null" or "[object Object]"', () => {
+    for (const err of [null, undefined, {}, { message: 7 }, new Error(''), '', '   ', 42]) {
+      expect(mcpStartReason(err, 1), String(err)).toBe('Did not start')
+    }
   })
 })
