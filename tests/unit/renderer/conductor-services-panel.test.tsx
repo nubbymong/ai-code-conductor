@@ -573,6 +573,19 @@ describe('the v4 page\'s pixels on the v3 overlay (2.1.3-beta.36)', () => {
     expect(words().firstChild).not.toBe(second)
   })
 
+  it('the app\'s read is a card of its section: the tray\'s own surface and line, radius 9 and highlight, its head at the top', () => {
+    expect(SERVICES_CSS).toMatch(/\.svc-panel \.svc-sec > \.svc-fold\[data-fold="usage"\] \.svc-use-head \{ margin-top: 0; \}/)
+    const card = /\.svc-panel \.svc-sec > \.svc-fold\[data-fold="usage"\] \.svc-use-g \{([^}]*)\}/.exec(SERVICES_CSS)?.[1] ?? ''
+    expect(card).toMatch(/padding: 3px calc\(var\(--use-in\) - 1px\) 5px;/)
+    expect(card).toMatch(/border-radius: 9px;/)
+    expect(card).toMatch(/border-color: var\(--card-line\);/)
+    expect(card).toMatch(/background: var\(--card-surface\);/)
+    expect(card).toMatch(/box-shadow: inset 0 1px 0 rgba\(255,255,255,\.025\);/)
+    // The tray it sits beside is drawn from the same two.
+    const tray = /\.svc-panel \.svc-tray \{([^}]*)\}/.exec(SERVICES_CSS)?.[1] ?? ''
+    expect(tray).toMatch(/border: 1px solid var\(--card-line\); background-color: var\(--card-surface\)/)
+  })
+
   it('the note\'s tick and ellipsis are in the styles: its padding with a tick is the page\'s 7px, its words cut with an ellipsis', () => {
     expect(SERVICES_CSS).toMatch(/\.svc-panel \.svc-note-in\[data-tick\] \{ padding: 0 9px 0 7px; \}/)
     expect(SERVICES_CSS).toMatch(/\.svc-panel \.svc-note-in svg \{[^}]*width: 10px; height: 10px; color: var\(--status-success\)/)

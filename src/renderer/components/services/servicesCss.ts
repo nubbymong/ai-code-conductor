@@ -254,8 +254,12 @@ export const SERVICES_CSS = `
 .svc-panel .svc-use-r[data-part] { height: 16px; }
 .svc-panel .svc-use-r[data-part] .svc-use-n { padding-left: 12px; font-weight: 400; line-height: 16px; color: var(--text-muted); }
 .svc-panel .svc-use-r[data-part] .svc-v { color: color-mix(in srgb, var(--text-secondary) 55%, var(--text-muted)); }
-/* The app's read, under the App head: as wide as the section, its text on the service names' own left edge. */
+/* The app's read, under the App head: as wide as the section, its text on the service names' own left edge.
+   The block is a card of the section, as the services' tray is: the tray's own surface and line, radius 9
+   and its top highlight, and its head at the section's own top. */
 .svc-panel .svc-sec > .svc-fold[data-fold="usage"] .svc-use { --use-in: 14px; padding-bottom: 6px; }
+.svc-panel .svc-sec > .svc-fold[data-fold="usage"] .svc-use-head { margin-top: 0; }
+.svc-panel .svc-sec > .svc-fold[data-fold="usage"] .svc-use-g { padding: 3px calc(var(--use-in) - 1px) 5px; border-radius: 9px; border-color: var(--card-line); background: var(--card-surface); box-shadow: inset 0 1px 0 rgba(255,255,255,.025); }
 
 @media (prefers-reduced-motion: reduce) {
   .svc-panel, .svc-panel *, .svc-panel *::before, .svc-panel *::after, .svc-menu * { transition-duration: 0s !important; transition-delay: 0s !important; }

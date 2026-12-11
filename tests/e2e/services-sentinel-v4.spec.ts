@@ -289,6 +289,14 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     for (const part of ['total', 'main', 'window']) await expect(panel().locator(`[data-testid="svc-app-usage-app-${part}"] [data-cell="mem"]`)).toHaveText(/\d/)
     const rows = await use.locator('.svc-use-r').evaluateAll((els) => els.map((e) => Array.from(e.children).map((c) => (c.textContent ?? '').trim())))
     expect(rows.map((r) => r[0])).toEqual(['AICC app', 'main', 'window', 'GPU'])
+    // The read is a card of its section: the services' tray's own surface and line, radius 9.
+    const look = await page().evaluate(() => {
+      const block = getComputedStyle(document.querySelector('[data-testid="svc-app-usage"] .svc-use-g')!)
+      const tray = getComputedStyle(document.querySelector('[data-testid="services-panel"] .svc-sec .svc-tray')!)
+      return { block: [block.backgroundColor, block.borderTopColor, block.borderTopLeftRadius], tray: [tray.backgroundColor, tray.borderTopColor, tray.borderTopLeftRadius] }
+    })
+    record('app-usage-card', look)
+    expect(look.block).toEqual(look.tray)
     await away()
     await page().waitForTimeout(500)
     await panel().screenshot({ path: path.join(OUT, 'services-app-usage.png') })
