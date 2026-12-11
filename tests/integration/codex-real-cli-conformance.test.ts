@@ -59,6 +59,9 @@
 //      the door sending such a paste on Windows without its emoji, the
 //      answer counting it (plan D24, fix round 1), and with it elsewhere,
 //      and the keys the take-back sends clearing three lines.
+//   8. (2.1.3-beta.35, CXSB) the words the app reads Codex's Windows sandbox
+//      by (its three screens; from 0.162.0 its MXC refusal) are found in the
+//      native program the npm launcher starts; asserted on Windows legs.
 //
 // CCC_CODEX_CONFORMANCE_PROVE_RED=1 (a dispatch input) runs every check above
 // against a deliberately wrong expectation, so the job goes red once with
@@ -74,7 +77,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
-import { readXtermScreen, readCodexScreen, codexComposerDraft, codexPromptKeeps, codexSandboxScreen, type ScreenLine } from '../../src/shared/codex-screen'
+import { readXtermScreen, readCodexScreen, codexComposerDraft, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, type ScreenLine } from '../../src/shared/codex-screen'
 import { codexLeadingFlags, codexDenyProfileArgs, codexWindowsSandboxArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
 import { askCodexMxcInBackground } from '../../src/main/providers/codex/index'
 import { codexMxcReadingFor } from '../../src/main/providers/codex/discovery'
@@ -134,6 +137,47 @@ async function run(args: readonly string[], onHome?: (home: string) => void): Pr
     onHome?.(home)
     return runCodexCli(cmd, { env: codexCliEnv(process.env, home, process.platform), timeoutMs: RUN_MS })
   })
+}
+
+/** bin/codex.js's own table (the same at rust-v0.153.4 and rust-v0.177.1):
+ *  the target of each system and architecture, and its platform package. */
+const NATIVE_TARGETS: Record<string, [string, string]> = {
+  'linux-x64': ['x86_64-unknown-linux-musl', '@openai/codex-linux-x64'],
+  'linux-arm64': ['aarch64-unknown-linux-musl', '@openai/codex-linux-arm64'],
+  'darwin-x64': ['x86_64-apple-darwin', '@openai/codex-darwin-x64'],
+  'darwin-arm64': ['aarch64-apple-darwin', '@openai/codex-darwin-arm64'],
+  'win32-x64': ['x86_64-pc-windows-msvc', '@openai/codex-win32-x64'],
+  'win32-arm64': ['aarch64-pc-windows-msvc', '@openai/codex-win32-arm64'],
+}
+
+/** The native program the npm launcher starts, found as bin/codex.js finds
+ *  it: the installed package (the launcher BIN names, or beside the Windows
+ *  shim), then its platform package's vendor folder, else its own. */
+function codexNativeProgram(): { file: string } | { missing: string } {
+  const packages: string[] = []
+  try {
+    const real = fs.realpathSync(BIN)
+    if (/codex\.js$/i.test(real)) packages.push(path.dirname(path.dirname(real)))
+  } catch { /* the next places */ }
+  packages.push(path.join(path.dirname(BIN), 'node_modules', '@openai', 'codex'), path.join(path.dirname(BIN), '..', 'lib', 'node_modules', '@openai', 'codex'))
+  const pkg = packages.find((d) => {
+    try { return (JSON.parse(fs.readFileSync(path.join(d, 'package.json'), 'utf8')) as { name?: string }).name === '@openai/codex' } catch { return false }
+  })
+  if (!pkg) return { missing: `no @openai/codex package found for ${BIN}` }
+  const target = NATIVE_TARGETS[`${process.platform}-${process.arch}`]
+  if (!target) return { missing: `no target for ${process.platform}-${process.arch}` }
+  const [triple, platformPackage] = target
+  const roots: string[] = []
+  try { roots.push(path.join(path.dirname(createRequire(path.join(pkg, 'package.json')).resolve(`${platformPackage}/package.json`)), 'vendor')) } catch { /* its own vendor folder */ }
+  roots.push(path.join(pkg, 'vendor'))
+  const name = process.platform === 'win32' ? 'codex.exe' : 'codex'
+  for (const root of roots) {
+    for (const sub of ['bin', 'codex', '']) {
+      const file = path.join(root, triple, sub, name)
+      try { if (fs.statSync(file).isFile()) return { file } } catch { /* the next */ }
+    }
+  }
+  return { missing: `no ${name} under ${roots.join(' or ')} for ${triple}` }
 }
 
 const argvOf = (op: CodexCliOperation): string[] => {
@@ -387,6 +431,32 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
     expect(reading, 'the check records a reading').not.toBeNull()
     const left = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('ccc-mxc-check-'))
     expect(left, 'the check\'s folders are removed').toEqual([])
+  }, CASE_MS)
+
+  // CXSB fix round (review MINOR): the words the app reads Codex's Windows
+  // sandbox by (its three screens, and from 0.162.0 its refusal to run a
+  // command in MXC) are in this Codex's own program, the native one the npm
+  // launcher starts, found as bin/codex.js finds it (its platform package's
+  // vendor folder, else its own). No runner shows the screens, so this is
+  // what goes red when Codex rewords one. Asserted on the Windows legs (the
+  // screens are built for Windows only); reported elsewhere. Prove-red: a
+  // word no Codex has.
+  it('the sandbox words the app reads are in this Codex\'s own program', async () => {
+    const found = codexNativeProgram()
+    const words: string[] = [...CODEX_SANDBOX_SCREEN_WORDS.running, ...CODEX_SANDBOX_SCREEN_WORDS.failed, ...CODEX_SANDBOX_SCREEN_WORDS.menu]
+    if (codexVersionAtLeast(VERSION, CODEX_MXC_MIN_VERSION)) words.push(...CODEX_MXC_FAILURE_WORDS)
+    if (PROVE_RED) words.push('ccc-no-such-sandbox-words')
+    const asserted = process.platform === 'win32' || PROVE_RED
+    if ('missing' in found) {
+      note(`sandbox words: the native program was not found (${found.missing})`)
+      if (asserted) expect.fail(found.missing)
+      return
+    }
+    const bytes = fs.readFileSync(found.file)
+    const absent = words.filter((w) => bytes.indexOf(Buffer.from(w, 'utf8')) < 0)
+    note(`sandbox words in ${path.basename(path.dirname(path.dirname(found.file)))}/${path.basename(found.file)} (${bytes.length} bytes): ${absent.length === 0 ? `all ${words.length} found` : `not found: ${absent.join(' | ')}`}${asserted ? '' : ' (reported)'}`)
+    if (!asserted) return
+    expect(absent, PROVE_RED ? `${WRONG}\n${absent.join('\n')}` : absent.join('\n')).toEqual([])
   }, CASE_MS)
 
   it('help: every P3.1 capture made again, written to the run artifacts and compared with the normalised fixture as this OS reads it', async () => {
