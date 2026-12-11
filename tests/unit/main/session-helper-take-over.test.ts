@@ -446,6 +446,117 @@ describe('the canvas decisions of a take-over (2.1.3-beta.31 fix round 1)', () =
   })
 })
 
+/**
+ * 2.1.3-beta.35 (planning #580): at the update from beta.33 to beta.34 the
+ * first start of the new version read the update's mark, kept the five
+ * sessions the update kept for their tabs, and wrote the running mark again
+ * without its reason before it did (manager.ts start: writeMarker()). It then
+ * held the main thread (each kept session's status line file was written
+ * through a re-lock of ~/.claude, planning #579) and was ended before it
+ * logged anything; the start after it read a crash's mark and ended all five.
+ * A start that does not finish now leaves the update's mark and the update's
+ * records as it found them, so the start after it keeps the sessions for
+ * their tabs, and their tabs take them over. The mark says "update" only
+ * while a session the update kept waits for its tab.
+ * Mutations to prove these can fail: the start writing the usual mark before
+ * it keeps (writeMarker() ahead of keptAtStart, as in beta.34); markRunning
+ * not asking keptForTabs; keptForTabsChanged doing nothing; a start after an
+ * update never writing the mark; reclaim writing the usual mark.
+ */
+describe('a start after an update that does not finish leaves the update\'s mark, and the next start still keeps the kept sessions for their tabs (planning #580)', () => {
+  const markReason = (): unknown => (JSON.parse(readFileSync(markerFile(), 'utf8')) as { reason?: unknown }).reason
+  const keptLine = `[session-helper] ${claudeSid}: the last run's update kept this claude session of tab ${CLAUDE_TAB} running (conversation ${CONV}, account profile-abcd1234-0a1b2c, hook folder none); it is kept for its tab to take over`
+
+  it('a start that keeps the session for its tab and is gone before any tab takes it over (no quit): the mark still says update and the record stays; the next start keeps the session for its tab, which takes it over with no launch', async () => {
+    const { hc } = await updated()
+    expect(markReason(), 'the update wrote its mark').toBe('update')
+    logs.length = 0
+    const m2 = makeManager()
+    void m2.start(ON_AGENTS)
+    expect(logs).toContain(keptLine)
+    // Soft, so a run that loses the mark here goes on to show what the next start then does.
+    expect.soft(markReason(), 'the mark while the session waits for its tab').toBe('update')
+    await until(() => !!hc.attached, 'the second run\'s keeper to attach')
+    // The second run is ended while it holds: no quit, no exit flush.
+    exit(m2)
+    await until(() => hc.conns.size === 0, 'the second run to be gone')
+    expect(hc.ended).toBe(false)
+    expect.soft(markReason(), 'the mark the second run left').toBe('update')
+    expect(keptOnDisk()).toEqual([`${claudeSid}.json`])
+
+    logs.length = 0
+    const holdsBefore = helper.holds()
+    const m3 = makeManager()
+    void m3.start(ON_AGENTS)
+    setSessionHelper(m3)
+    expect(logs.some((l) => l.includes('the app did not quit normally')), 'not read as a crash').toBe(false)
+    expect(logs.some((l) => l.includes('this start does not follow an app update')), 'nothing ended for not following an update').toBe(false)
+    expect(logs).toContain(keptLine)
+    const taken = takeKeptSession(CLAUDE_TAB, 'claude', SIZE)
+    expect(taken, 'the restored tab takes the kept session over').not.toBeNull()
+    await until(() => !!hc.attached && hc.attached.ackedCaps.includes('hooks') && hc.attached.ackedCaps.includes('mcp'), 'the tab to attach with hooks and tools')
+    expect(helper.holds(), 'no new holder, no launch').toBe(holdsBefore)
+    expect(ptySpawn).not.toHaveBeenCalled()
+    expect(hc.ended).toBe(false)
+    // None waits for its tab now: the usual mark, so a crash from here is a crash.
+    expect(markReason()).toBeUndefined()
+  })
+
+  it('a start that is gone before it gets as far as the keeping (killed in between) leaves the update\'s mark as it was', async () => {
+    await updated()
+    const before = readFileSync(markerFile(), 'utf8')
+    // What the start reads before it keeps anything; it writes the mark only after.
+    const m2 = makeManager()
+    const keptAtStart = (m2 as unknown as { keptAtStart: (u: boolean) => void }).keptAtStart.bind(m2)
+    ;(m2 as unknown as { keptAtStart: (u: boolean) => void }).keptAtStart = () => {
+      expect(readFileSync(markerFile(), 'utf8'), 'the mark as the update left it while the start keeps what it kept').toBe(before)
+      keptAtStart(true)
+    }
+    void m2.start(ON_AGENTS)
+    expect(markReason()).toBe('update')
+  })
+
+  it('once the last session the update kept is ended (its tab did not take it over in time), the mark is the usual one', async () => {
+    const { hc } = await updated()
+    await (async () => { const m = makeManager({ waitMs: 60 }); await m.start(ON_AGENTS); setSessionHelper(m) })()
+    expect(markReason()).toBe('update')
+    await until(() => hc.ended, 'the kept session to be ended')
+    expect(markReason()).toBeUndefined()
+  })
+
+  it('a start after an update that keeps nothing for a tab (the agent sessions\' setting off) writes the usual mark at once', async () => {
+    await updated()
+    const m = makeManager()
+    void m.start({ atStartup: true, plain: false, agents: false })
+    expect(markReason()).toBeUndefined()
+  })
+
+  it('a crash after the take-over is a crash: the next start ends the session, and its tab resumes the conversation', async () => {
+    const { hc } = await updated()
+    const m2 = await startedWith(makeManager())
+    expect(takeKeptSession(CLAUDE_TAB, 'claude', SIZE)).not.toBeNull()
+    await until(() => !!hc.attached?.ackedCaps.includes('mcp'), 'the take-over to attach')
+    expect(markReason()).toBeUndefined()
+    exit(m2)
+    await until(() => hc.conns.size === 0, 'the second run to be gone')
+    logs.length = 0
+    const m3 = makeManager()
+    void m3.start(ON_AGENTS)
+    expect(logs.some((l) => l.startsWith('[session-helper] the app did not quit normally'))).toBe(true)
+    expect(logs.some((l) => l.includes(`${claudeSid}: the last run's update kept`)), 'no record of it is read as kept').toBe(false)
+    await until(() => hc.ended, 'the session to be ended')
+  })
+
+  it('an update that does not start, with a session the last update kept still waiting for its tab: the mark stays update', async () => {
+    await updated()
+    const m2 = await startedWith(makeManager())
+    m2.noteSavedTabs([{ id: CLAUDE_TAB, label: 'Claude' }])
+    m2.releaseForUpdate(new Set([CLAUDE_TAB]))
+    m2.reclaim()
+    expect(markReason()).toBe('update')
+  })
+})
+
 describe('the next start after an update: a kept session no tab takes over is ended as before', () => {
   /** A start of a new run, made this run's manager. */
   async function nextStart(m: SessionHelperManager, o = ON_AGENTS): Promise<void> {
