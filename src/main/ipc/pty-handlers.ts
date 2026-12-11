@@ -4,7 +4,8 @@ import { spawnPty, writePty, resizePty, killPty, getSshFlow, endSshRemoteDetaile
 import type { CodexLaunch } from '../pty-manager'
 import { forgetRemoteHelperTab, machineSystems, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperLiveness } from '../remote-helper'
 import { handOffAskQuestion, submitCliCommand, submitPrompt, type PromptButtonMode } from '../session-input'
-import { ensureHelpWorkspace, helpWorkspaceDir } from '../help-workspace'
+import { ensureHelpWorkspace, helpWorkspaceDir, prepareHelpWorkspaceAhead } from '../help-workspace'
+import { startWorkOffThreadOnly } from '../start-off-thread'
 import { askModAhead, askModForLaunch } from '../ask-conductor/ask-mod'
 import { forgetAskLaunch, markAskLaunch } from '../ask-conductor/ask-sessions'
 import { noteAskAppState } from '../ask-conductor/app-state-store'
@@ -207,6 +208,27 @@ export const CODEX_CARRY_EXIT_WAIT_MS = 5_000
  *  in the help folder to end before it is rebuilt. Past it, with one still
  *  running, the spawn starts nothing (fails closed). */
 export const ASK_HELP_RUNS_END_WAIT_MS = 5_000
+/** 2.1.3-beta.35 (planning #579): how long an Ask Conductor start waits for
+ *  its help folder made ready ahead, off the main thread
+ *  (prepareHelpWorkspaceAhead), once the runs in it have ended: as long as a
+ *  session start waits for its token files (SPAWN_FOLDERS_WAIT_MS). Past it
+ *  the start fails closed, as for any rebuild that could not be made. */
+export const ASK_HELP_AHEAD_WAIT_MS = SPAWN_FOLDERS_WAIT_MS
+
+/** `work` awaited for at most `ms` (it runs on past that); no timer is left
+ *  behind once it has ended. Never rejects. */
+async function waitAtMost(work: Promise<unknown>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const late = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, ms)
+    ;(timer as { unref?: () => void }).unref?.()
+  })
+  try {
+    await Promise.race([work.then(() => undefined, () => undefined), late])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
 
 /** P3.6 (ADR-009 round 1, A6): how long a respawn waits for the copy itself.
  *  A copy of the largest rollout takes well under a second on a local disk;
@@ -1356,15 +1378,16 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const elevatedWindowsShell = options?.shellOnly === true && !options.ssh && process.platform === 'win32'
       && ((options as { elevated?: boolean }).elevated ?? options.terminalOptions?.elevated) === true
     const holdForGsudo = elevatedWindowsShell && launchLookupsArmed() && !gsudoAnswerKept()
-    // aicc_planning#451: on Windows, a local Claude Code session start whose
-    // spawn would make a folder owner-only on the main thread (~/.claude,
-    // where it writes its token files, and the canvas plugin's tree) waits,
-    // as a prepared spawn, while that is done off the main thread
-    // (spawn-folders-ahead.ts). The spawn's own writers then find their
-    // folders done and start no icacls; each still makes its folder
-    // owner-only before it writes, as it always did. Only a session start
-    // writes them: a sign-in tab counts as a Claude Code launch above, but it
-    // is terminal-only and writes none of them, so it never waits for them.
+    // aicc_planning#451: on Windows, a local Claude Code session start waits,
+    // as a prepared spawn, while what its spawn needs owner-only is made
+    // ready off the main thread (spawn-folders-ahead.ts): since 2.1.3-beta.35
+    // (planning #579) the owner-only files its token files are written into
+    // (hooks/session-token-files.ts; ~/.claude itself is not made owner-only
+    // by anyone), and the canvas plugin's tree. The spawn's own writers start
+    // no icacls: a token with no such file ready is not written, and a plugin
+    // not ready is left out of that launch. Only a session start writes
+    // them: a sign-in tab counts as a Claude Code launch above, but it is
+    // terminal-only and writes none of them, so it never waits for them.
     const startWritesSpawnFolders = localClaudeLaunch && !options?.shellOnly
     const holdForSpawnFolders = startWritesSpawnFolders && spawnFoldersWantHardeningAhead()
     // planning #556 (beta.32 lane L3b): on Windows, the first start of a tab
@@ -1679,7 +1702,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // above: SPAWN_FOLDERS_WAIT_MS, one icacls run's time limit and as long
       // again, less what its hold above waited), and not at all when that
       // hold ran out the bound; past it the launch goes on, and the spawn's
-      // writers do their folders themselves, as before. Before the walk
+      // writers start no icacls (planning #579: a token with no owner-only
+      // file ready is not written, the session starts without it). Before the walk
       // below, not after it, so the walk is asked once this wait is over too.
       if (preparation && startWritesSpawnFolders && spawnFoldersWaitLeftMs > 0 && spawnFoldersWantHardeningAhead()) await waitForSpawnFolders()
       // Then the launch's own walk of PATH, when it has one to make by now:
@@ -1779,6 +1803,11 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         // the same fixed sentence.
         let ended = false
         try { ended = await endAgentRunsInFolder(helpWorkspaceDir(resourcesDir), ASK_HELP_RUNS_END_WAIT_MS) } catch { ended = false }
+        // 2.1.3-beta.35 (planning #579): then, once nothing runs there, the
+        // folder is made ready ahead with its hardening off the main thread
+        // (help-workspace.ts prepareHelpWorkspaceAhead; armed on Windows
+        // only, else nothing), bounded, so the rebuild below starts no icacls.
+        if (ended && startWorkOffThreadOnly()) await waitAtMost(prepareHelpWorkspaceAhead(resourcesDir, { appVersion: app.getVersion() }), ASK_HELP_AHEAD_WAIT_MS)
         const askClaudeVersion = askAhead ? await askAhead : null
         // That wait is the last one: closed or superseded during it, or
         // the provider switched off during it, starts nothing, as above.
@@ -1795,7 +1824,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         }
         let helpDir: string
         try {
-          helpDir = ensureHelpWorkspace(resourcesDir, { appVersion: app.getVersion() })
+          helpDir = ensureHelpWorkspace(resourcesDir, { appVersion: app.getVersion(), atSessionStart: true })
         } catch {
           // A fixed sentence (review RASK-2): ensureHelpWorkspace has logged
           // the cause by its code; the error's own message never reaches the

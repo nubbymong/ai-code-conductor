@@ -766,8 +766,15 @@ let ensured: string | undefined
  * runs here as it always did.
  */
 let rebuildOffThreadOnly = false
-/** Whether the line saying a session launched without it was logged. */
-let offThreadOnlyLogged = false
+/** The line saying sessions launched without it: at most once a minute, with
+ *  how many did since the last one (ensureCanvasPlugin is not told which
+ *  session asks, so it counts them), so a later launch without it is never
+ *  silent for long. */
+const WITHOUT_PLUGIN_LOG_EVERY_MS = 60 * 1000
+/** When that line was last logged (performance.now()), or null. */
+let withoutPluginLoggedAt: number | null = null
+/** Launches without it not yet in a line. */
+let withoutPluginUnlogged = 0
 
 /** Main has armed the session start's work ahead (Windows): from now on the
  *  tree is rebuilt off the main thread only. */
@@ -815,9 +822,12 @@ export function ensureCanvasPlugin(): string | null {
     ensured = undefined
     if (rebuildOffThreadOnly) {
       void ensureCanvasPluginOffThread()
-      if (!offThreadOnlyLogged) {
-        offThreadOnlyLogged = true
-        logWarn('[canvas-plugin] the canvas plugin was not ready for a session start, which launches without it; it is made ready off the main thread for the next one')
+      withoutPluginUnlogged++
+      const now = performance.now()
+      if (withoutPluginLoggedAt === null || now - withoutPluginLoggedAt < 0 || now - withoutPluginLoggedAt >= WITHOUT_PLUGIN_LOG_EVERY_MS) {
+        logWarn(`[canvas-plugin] the canvas plugin was not ready for ${withoutPluginUnlogged === 1 ? 'a session start, which launches' : `${withoutPluginUnlogged} session starts, which launch`} without it; it is made ready off the main thread for the next one`)
+        withoutPluginLoggedAt = now
+        withoutPluginUnlogged = 0
       }
       return null
     }
@@ -949,5 +959,6 @@ export function _resetCanvasPluginForTest(): void {
   ensured = undefined
   rebuildingOffThread = null
   rebuildOffThreadOnly = false
-  offThreadOnlyLogged = false
+  withoutPluginLoggedAt = null
+  withoutPluginUnlogged = 0
 }

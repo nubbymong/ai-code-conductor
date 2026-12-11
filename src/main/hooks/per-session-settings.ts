@@ -6,7 +6,7 @@ import type { HeldToolRelay } from '../providers/types'
 import { logWarn } from '../debug-logger'
 import { SID_RE } from '../session-helper/protocol'
 import { localSessionFilesDir } from './local-session-files-dir'
-import { writeSessionTokenFile } from './session-token-files'
+import { writeSessionTokenFile, isTokenFileNotReady, TOKEN_FILE_NOT_READY } from './session-token-files'
 import { isAskConductorSession } from '../ask-conductor/ask-sessions'
 
 /**
@@ -252,7 +252,10 @@ export function writeLocalSessionSettings(sessionId: string, opts: WriteSessionS
   // The launch reports usage only when the app's status line is set AND the
   // file that carries it was written: a failed write launches without
   // --settings (pty-manager), so without the status line.
-  if (writeJsonSecurely(sesPath, sesCfg) && appStatusLine) launchedWithoutAppStatusLine.delete(sessionId)
+  // It carries no secret until injectHooks writes the hooks into it (the
+  // status line's command names the address file, never the address), so it
+  // is written straight to its path (session-token-files.ts).
+  if (writeJsonSecurely(sesPath, sesCfg, false) === 'written' && appStatusLine) launchedWithoutAppStatusLine.delete(sessionId)
   return sesPath
 }
 
@@ -298,7 +301,10 @@ export function writeLocalSessionMcpConfig(sessionId: string, includeConductor =
   }
   const cfg = { mcpServers }
   const cfgPath = getLocalSessionMcpConfigPath(sessionId)
-  return atomicJsonWrite(cfgPath, cfg)
+  // The conductor entry carries the session's token; an empty mcpServers
+  // carries none (planning #579: a secret is written only into a file the
+  // app proved owner-only, session-token-files.ts).
+  return atomicJsonWrite(cfgPath, cfg, 'conductor' in mcpServers)
 }
 
 /** What switchMcpConfigToHelper did (2.1.3-beta.11, plan section B2). */
@@ -396,7 +402,7 @@ export function switchMcpConfigToHelper(a: { configPath: string; sessionId: stri
   // where it was, so only the `conductor` entry's own text changes.
   const relay = relayConductorEntry(a.relay)
   const next = { ...(cfg as Record<string, unknown>), mcpServers: { ...(servers as Record<string, unknown>), conductor: relay } }
-  if (!writeJsonSecurely(cfgPath, next)) return 'not-written'
+  if (writeJsonSecurely(cfgPath, next, true) !== 'written') return 'not-written'
   const loopback = (servers as Record<string, unknown>).conductor
   a.onSwitched?.(() => {
     let now: unknown
@@ -410,7 +416,7 @@ export function switchMcpConfigToHelper(a: { configPath: string; sessionId: stri
     if (!nowServers || typeof nowServers !== 'object' || Array.isArray(nowServers)) return false
     // Only the relay this switch wrote is taken back.
     if (JSON.stringify((nowServers as Record<string, unknown>).conductor) !== JSON.stringify(relay)) return false
-    return writeJsonSecurely(cfgPath, { ...(now as Record<string, unknown>), mcpServers: { ...(nowServers as Record<string, unknown>), conductor: loopback } })
+    return writeJsonSecurely(cfgPath, { ...(now as Record<string, unknown>), mcpServers: { ...(nowServers as Record<string, unknown>), conductor: loopback } }, true) === 'written'
   })
   return 'switched'
 }
@@ -420,8 +426,12 @@ export function switchMcpConfigToHelper(a: { configPath: string; sessionId: stri
  * the token-bearing `mcp-<sid>.json` uses (session-token-files.ts: owner-only
  * from its first byte, ~/.claude's own access list left alone, and no program
  * started: this runs on the spawn path and, at a start, for each session an
- * update kept, planning #579). Returns the path, or '' when the write
- * failed — the caller then omits argv[3] entirely rather than falling back to
+ * update kept, planning #579). An address carries the session's status
+ * token, so on Windows it is written only into a file the app proved
+ * owner-only (refused, with the reason logged, when none is to hand); the
+ * empty file a kept session's hold writes carries none and goes straight to
+ * its path. Returns the path, or '' when the write failed or was refused —
+ * the caller then omits argv[3] entirely rather than falling back to
  * putting the URL on the command line.
  *
  * Unlink-first so the rename lands on a fresh inode rather than through a
@@ -479,20 +489,33 @@ export function removeLocalSessionMcpConfig(sessionId: string): void {
  * list left alone, and no program started, planning #579), and does NOT fall
  * back to a plain writeFileSync -- the old fallback followed a planted symlink
  * at the target and dropped the mode. Fail closed: leave the previous file,
- * log, and never throw (this runs on the spawn path).
+ * log, and never throw (this runs on the spawn path). A write of the token
+ * refused because no owner-only file was ready for it (planning #579) also
+ * removes the previous file, so the spawn launches without --mcp-config (it
+ * passes the flag only for a file that is there) and says so: the session
+ * starts without the app's MCP server rather than on a file the app could not
+ * vouch for.
  */
-function atomicJsonWrite(filePath: string, data: unknown): string {
-  writeJsonSecurely(filePath, data)
+function atomicJsonWrite(filePath: string, data: unknown, holdsSecret: boolean): string {
+  if (writeJsonSecurely(filePath, data, holdsSecret) === 'refused') {
+    try { fs.unlinkSync(filePath) } catch { /* not there */ }
+  }
   return filePath
 }
 
-/** atomicJsonWrite's write, answering whether it wrote. */
-function writeJsonSecurely(filePath: string, data: unknown): boolean {
+/** atomicJsonWrite's write: 'written', 'refused' (a token with no owner-only
+ *  file ready for it, isTokenFileNotReady) or 'failed'. Logs either of the
+ *  last two with the file's name and the reason. */
+function writeJsonSecurely(filePath: string, data: unknown, holdsSecret: boolean): 'written' | 'refused' | 'failed' {
   try {
-    writeSessionTokenFile(filePath, JSON.stringify(data, null, 2))
-    return true
+    writeSessionTokenFile(filePath, JSON.stringify(data, null, 2), { holdsSecret })
+    return 'written'
   } catch (err) {
+    if (isTokenFileNotReady(err)) {
+      logWarn(`[per-session] ${path.basename(filePath)} was not written: ${TOKEN_FILE_NOT_READY}`)
+      return 'refused'
+    }
     logWarn(`[per-session] secure write of ${path.basename(filePath)} failed (${String(err)}); left the previous file`)
-    return false
+    return 'failed'
   }
 }

@@ -15,49 +15,53 @@
 // tool added a reader to it, making it owner-only again rewrote every file
 // under it, and a writer that came to it before this step had answered did
 // that on the main thread (a 21 s freeze, and longer ones). Each token file
-// is protected on its own instead (hooks/session-token-files.ts): written
-// first in the app's own small folder in ~/.claude (the staging folder),
-// owner-only, and moved into place. That folder is what this step makes
-// owner-only now, and the writers start no icacls at all: a writer that comes
-// before the folder is proven writes where it always wrote, as it did when
-// the folder could not be made owner-only.
+// has an access list of its own instead (hooks/session-token-files.ts): it is
+// written into an empty file the app made ahead in its own small folder in
+// ~/.claude (the staging folder) and gave a protected owner-only list (a
+// "blank"), then moved into place. Making a batch of blanks, with the staging
+// folder proven owner-only first, is what this step does now
+// (prepareSessionStagingDir), and the writers start no icacls at all: a token
+// write with no proven blank to hand is not made (the session starts without
+// that file, and says so).
 //
 // pty:spawn now awaits hardenSpawnFoldersAhead first, holding the launch as a
 // prepared spawn (ipc/pty-handlers.ts), at most SPAWN_FOLDERS_WAIT_MS in all,
 // and a session start held for any other wait asks it again once that wait
-// is over, within what is left of that bound: the hardening sequence, with
-// every icacls run started by execFile and awaited
-// (hardenCredentialDirOffThread, through prepareSessionStagingDir for the
-// staging folder), and the plugin's rebuild with it
-// (ensureCanvasPluginOffThread). What it proves is remembered (the ten-minute
-// memo of folders proven owner-only and the staging folder's own proof, the
-// plugin's own memo), so when the spawn runs, its writers write through the
-// staging folder and its plugin step finds the tree ready. The staging
-// folder, once written, is read again here, the read that proves it. The
-// plugin's folders are not read again: the spawn checks that tree, not the
-// memo, and rebuilds none on the main thread once armed (canvas-plugin.ts).
+// is over, within what is left of that bound: the batch of blanks, with every
+// icacls run started by execFile and awaited (hardenCredentialDirOffThread
+// and protectFilesOwnerOnlyOffThread, through prepareSessionStagingDir), and
+// the plugin's rebuild with it (ensureCanvasPluginOffThread). What it proves
+// is remembered (the blanks, each for ten minutes; the ten-minute memo of
+// folders proven owner-only; the plugin's own memo), so when the spawn runs,
+// its writers write into proven blanks and its plugin step finds the tree
+// ready. The plugin's folders are not read again: the spawn checks that tree,
+// not the memo, and rebuilds none on the main thread once armed
+// (canvas-plugin.ts).
 //
-// The order is not this module's to keep: a token is written only into the
-// staging folder once it is proven owner-only, and a plugin folder is
-// hardened before anything is made inside it. This module does that work
-// earlier, where nothing waits for it but the tab being started, and writes
-// no token itself. A staging folder it could not prove (a failure, a link, a
-// machine whose list never settles) is not tried again for ten minutes, and
-// the writers write where they always wrote meanwhile. The plugin's rebuild,
-// there as here, hands out only a tree whose every folder is still the one
-// that rebuild made; otherwise the session starts without the plugin
-// (canvas-plugin.ts rebuildSteps).
+// The order is not this module's to keep: a token is written only into a
+// blank proven owner-only, and a plugin folder is hardened before anything is
+// made inside it. This module does that work earlier, where nothing waits
+// for it but the tab being started, and writes no token itself. A batch that
+// proved no blank (a failure, a link, a machine whose list never settles) is
+// not tried again for two minutes (session-token-files.ts
+// RETRY_AFTER_FAILURE_MS), and the starts meanwhile launch without their
+// token files. A plugin that could not be made ready is not tried again for
+// ten minutes. The plugin's rebuild, there as here, hands out only a tree
+// whose every folder is still the one that rebuild made; otherwise the
+// session starts without the plugin (canvas-plugin.ts rebuildSteps).
 //
 // Armed by main at start (index.ts), on Windows only (elsewhere a token
 // file's own mode protects it, and the plugin's step is a chmod that starts
-// nothing). A unit test that drives pty:spawn without arming it holds nothing
-// for this and starts no icacls.
+// nothing); arming it also arms start-off-thread.ts, which the session
+// start's other steps ask (a profile's folders, the Ask Conductor folders).
+// A unit test that drives pty:spawn without arming it holds nothing for this
+// and starts no icacls for the token files.
 import { ICACLS_TIMEOUT_MS } from './account-profiles'
 import { ensureCanvasPluginOffThread, canvasPluginMaterialized, rebuildCanvasPluginOffThreadOnly } from './canvas/canvas-plugin'
-import { localSessionStagingDir } from './hooks/local-session-files-dir'
 import { prepareSessionStagingDir, sessionStagingWanted } from './hooks/session-token-files'
 import { conductorToolsMasterOn } from './conductor-tools-switch'
 import { logWarn } from './debug-logger'
+import { armStartOffThread, _resetStartOffThreadForTest } from './start-off-thread'
 
 let armed = false
 
@@ -66,17 +70,19 @@ let armed = false
  *  rebuilds no canvas plugin on the main thread (planning #579). */
 export function armSpawnFoldersAhead(): void {
   armed = process.platform === 'win32'
+  armStartOffThread()
   if (armed) rebuildCanvasPluginOffThreadOnly()
 }
 
-/** After a try that could not make a folder ready, how long a start does not
- *  wait for that folder again: its writer's own step does the work, as it did
- *  before, and a try a minute later would only fail the same way. The memo of
- *  folders proven owner-only keeps its folders as long. */
+/** After a rebuild of the canvas plugin that could not make it ready, how
+ *  long a start does not wait for it again: those sessions launch without it
+ *  (canvas-plugin.ts), and a try a minute later would only fail the same way.
+ *  (The token files' blanks keep their own, shorter, retry:
+ *  session-token-files.ts RETRY_AFTER_FAILURE_MS.) */
 const NOT_READY_RETRY_MS = 10 * 60 * 1000
 
-/** What hardenSpawnFoldersAhead tried and could not make ready, by folder,
- *  and when (performance.now()). */
+/** What hardenSpawnFoldersAhead tried and could not make ready (the plugin's
+ *  tree), and when (performance.now()). */
 const notReadyAt = new Map<string, number>()
 /** notReadyAt's key for the canvas plugin's tree. */
 const PLUGIN = '<canvas plugin>'
@@ -90,10 +96,6 @@ function recentlyNotReady(dir: string): boolean {
   return false
 }
 
-function stagingWanted(dir: string): boolean {
-  return sessionStagingWanted() && !recentlyNotReady(dir)
-}
-
 /** Cheapest first: the switch reads the settings file, so it is asked only
  *  while the plugin is not materialized and was not tried recently. */
 function pluginWanted(): boolean {
@@ -102,15 +104,15 @@ function pluginWanted(): boolean {
 
 /**
  * Whether a local Claude Code start asked for now should wait for
- * hardenSpawnFoldersAhead first: once armed, when the staging folder its
- * token files go through is not proven owner-only within the last ten
- * minutes, or, with the built-in tools on, when the canvas plugin is not
- * materialized yet. Reads no folder's list and starts nothing; never throws.
+ * hardenSpawnFoldersAhead first: once armed, when too few proven blanks for
+ * its token files are to hand (session-token-files.ts sessionStagingWanted),
+ * or, with the built-in tools on, when the canvas plugin is not materialized
+ * yet. Reads no folder's list and starts nothing; never throws.
  */
 export function spawnFoldersWantHardeningAhead(): boolean {
   if (!armed) return false
   try {
-    return stagingWanted(localSessionStagingDir()) || pluginWanted()
+    return sessionStagingWanted() || pluginWanted()
   } catch {
     return false
   }
@@ -120,8 +122,9 @@ export function spawnFoldersWantHardeningAhead(): boolean {
  * The most a held start waits for its folders, in all: the time limit of one
  * icacls run, and as long again. The work takes a second or so even under
  * load; a start still waiting past this is waiting on a run that does not
- * answer. It then goes on: the spawn's writers write where they always
- * wrote, and start no icacls (planning #579). The work runs on to
+ * answer. It then goes on: the spawn's writers start no icacls, and a token
+ * file with no proven blank to hand is not written (planning #579). The work
+ * runs on to
  * its own end, each run bounded by its own limit. A start that asks again
  * (pty-handlers.ts) does not get this bound afresh: the ask again joins the
  * same work, so the start waits only what its earlier wait left of it
@@ -130,11 +133,12 @@ export function spawnFoldersWantHardeningAhead(): boolean {
 export const SPAWN_FOLDERS_WAIT_MS = 2 * ICACLS_TIMEOUT_MS
 
 /**
- * Make the spawn's folders owner-only off the main thread: the staging folder
- * first (made below ~/.claude as a credential folder is, then hardened, with
- * the read that proves it: prepareSessionStagingDir; a call while one runs
- * joins it), then, with the built-in tools on, the canvas plugin's tree. Each
- * only when it still wants it. Settles once that is done, or once `waitMs`
+ * Make the spawn's files and folders ready off the main thread: a batch of
+ * blanks for its token files first (the staging folder made below ~/.claude
+ * as a credential folder is and proven owner-only, then the blanks made and
+ * proven: prepareSessionStagingDir; a call while one runs joins it), then,
+ * with the built-in tools on, the canvas plugin's tree. Each only when it
+ * still wants it. Settles once that is done, or once `waitMs`
  * has passed, whichever comes first: true when the work ended in time (done,
  * or left after a failure), false when the wait ran out first (the work runs
  * on to its own end). `waitMs` is what the start has left of
@@ -157,17 +161,14 @@ export function hardenSpawnFoldersAhead(waitMs: number = SPAWN_FOLDERS_WAIT_MS):
 }
 
 async function foldersAhead(): Promise<void> {
-  let dir: string | null = null
   try {
-    dir = localSessionStagingDir()
-    if (stagingWanted(dir)) {
-      // With the read that proves it once written: the writers go through it
-      // only once it is proven.
-      if (!(await prepareSessionStagingDir())) notReadyAt.set(dir, performance.now())
+    // A failed batch keeps its own retry (sessionStagingWanted is false for
+    // two minutes after it), so nothing is noted here.
+    if (sessionStagingWanted() && !(await prepareSessionStagingDir())) {
+      logWarn('[spawn] no owner-only file for the session\'s token files was ready ahead of the start; the start launches without them')
     }
   } catch (err) {
-    if (dir !== null) notReadyAt.set(dir, performance.now())
-    logWarn(`[spawn] the session files' folder was not made owner-only ahead of the start (${String(err)}); the start writes its files as before`)
+    logWarn(`[spawn] the session's token files were not made ready ahead of the start (${String(err)}); the start launches without them`)
   }
   try {
     if (pluginWanted()) {
@@ -184,4 +185,5 @@ async function foldersAhead(): Promise<void> {
 export function _resetSpawnFoldersAheadForTest(): void {
   armed = false
   notReadyAt.clear()
+  _resetStartOffThreadForTest()
 }
