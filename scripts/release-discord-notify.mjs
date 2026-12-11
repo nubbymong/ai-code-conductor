@@ -464,9 +464,13 @@ export async function main({
     const request = githubClient({ fetchImpl, env, sleep })
 
     const { release, why } = await readPublishedRelease({ request, repo, tag, sleep })
-    const live = !!release && release.draft === false && release.tag_name === tag && Array.isArray(release.assets) && release.assets.length > 0
-    if (!routeFor(channel, dryRun, live)) {
-      return warn(`${tag} was not announced on Discord: it is not a published release with its files (${why || (release && release.draft ? 'it is a draft' : 'it has no files')}).`)
+    const notLive = !release ? why
+      : release.draft !== false ? 'it is a draft'
+      : release.tag_name !== tag ? `GitHub answered with ${String(release.tag_name)}`
+      : !Array.isArray(release.assets) || release.assets.length === 0 ? 'it has no files'
+      : ''
+    if (!routeFor(channel, dryRun, !notLive)) {
+      return warn(`${tag} was not announced on Discord: it is not a published release with its files (${notLive}).`)
     }
 
     const decision = decide(parseRecord(release.body), key)
