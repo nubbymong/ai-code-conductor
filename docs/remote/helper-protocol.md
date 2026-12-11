@@ -3372,7 +3372,10 @@ bytes. For example:
   session's figures cover no more than 256: a walk that reaches either bound
   gives `null` for the session, never the part read so far. On Windows a job
   of more than 256 processes gives a `null` memory and count, its CPU time
-  still read from the accounting.
+  still read from the accounting; so does a job with a process the holder
+  cannot open or read while it runs (an elevated one, say), never the memory
+  of the rest alone. A process that ended since the list was read is no
+  member.
 - **Known limits.** The Windows console host of a session is the holder's own
   child, outside the terminal's job, so it is in neither figure. A process that
   left the session for one of its own (a daemon that called setsid) is beyond

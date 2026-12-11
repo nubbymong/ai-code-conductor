@@ -308,12 +308,12 @@ struct JobPids {
 /// set of each process in it now, from its process list.
 #[cfg(windows)]
 pub(crate) fn of_job(job: usize) -> Session {
-    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_INVALID_PARAMETER, HANDLE, STILL_ACTIVE};
     use windows_sys::Win32::System::JobObjects::{
         JobObjectBasicAccountingInformation, JobObjectBasicProcessIdList, QueryInformationJobObject, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
     };
     use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
-    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ};
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ};
     if job == 0 {
         return Session::NONE;
     }
@@ -343,14 +343,26 @@ pub(crate) fn of_job(job: usize) -> Session {
         None
     } else {
         let mut members: Vec<Member> = Vec::new();
+        // A member this walk cannot read (an elevated process, say) makes the
+        // figure null: never a sum of only some of the session.
+        let mut unreadable = false;
         for &pid in &list.ids[..list.listed as usize] {
             let Ok(pid) = u32::try_from(pid) else { continue };
             // SAFETY: opens the process `pid` for reading its figures only;
             // the handle is not inheritable and is closed below.
             let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, 0, pid) };
-            // A process that went since the list was read is no member.
             if handle.is_null() {
-                continue;
+                // SAFETY: reads this thread's last error, straight after the
+                // failed call above and with no other call between.
+                let why = unsafe { GetLastError() };
+                // ERROR_INVALID_PARAMETER: no process has the pid now, it went
+                // since the list was read, so it is no member. Any other
+                // refusal is a member that cannot be read.
+                if why == ERROR_INVALID_PARAMETER {
+                    continue;
+                }
+                unreadable = true;
+                break;
             }
             let size = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
             // SAFETY: the counters hold only integers, for which all zeros is
@@ -361,15 +373,32 @@ pub(crate) fn of_job(job: usize) -> Session {
             // a valid PROCESS_MEMORY_COUNTERS of `size` bytes the call may
             // write, and nothing is kept past the call.
             let read = unsafe { K32GetProcessMemoryInfo(handle, &mut counters, size) };
+            // A read that failed on a process that has ended since is no member;
+            // on one still running it is a member that cannot be read.
+            let ended = read == 0 && {
+                let mut code: u32 = 0;
+                // SAFETY: `handle` is the open process handle above, still
+                // open here; `code` is a u32 the call may write.
+                let got = unsafe { GetExitCodeProcess(handle, &mut code) };
+                got != 0 && code != STILL_ACTIVE as u32
+            };
             // SAFETY: `handle` was opened above and is closed once, here.
             unsafe { CloseHandle(handle) };
             if read == 0 {
-                continue;
+                if ended {
+                    continue;
+                }
+                unreadable = true;
+                break;
             }
             members.push(Member { cpu_us: 0, rss: u64::try_from(counters.WorkingSetSize).unwrap_or(u64::MAX) });
         }
-        let s = sum_members(members, MAX_PROCS);
-        s.rss.zip(s.procs)
+        if unreadable {
+            None
+        } else {
+            let s = sum_members(members, MAX_PROCS);
+            s.rss.zip(s.procs)
+        }
     };
     match (cpu_us, memory) {
         (None, None) => Session::NONE,

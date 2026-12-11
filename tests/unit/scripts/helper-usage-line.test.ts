@@ -143,6 +143,16 @@ describe('the usage read and the app\'s contract name the same things', () => {
     expect(CODE).not.toMatch(/cmdline|comm"|exe"|proc_pidpath|QueryFullProcessImageName/)
   })
 
+  it('a Windows job member the holder cannot read makes the memory null, never the sum of the rest, and the protocol says so', () => {
+    // A process that went (ERROR_INVALID_PARAMETER, or an ended one whose read failed) is no member;
+    // any other refusal on a running one is a member that cannot be read.
+    expect(CODE).toContain('let mut unreadable = false;')
+    expect(CODE).toMatch(/if why == ERROR_INVALID_PARAMETER \{\s*continue;\s*\}\s*unreadable = true;\s*break;/)
+    expect(CODE).toMatch(/if ended \{\s*continue;\s*\}\s*unreadable = true;\s*break;/)
+    expect(CODE).toMatch(/if unreadable \{\s*None\s*\} else \{/)
+    expect(DOC).toContain('so does a job with a process the holder cannot open or read while it runs (an elevated one, say), never the memory of the rest alone. A process that ended since the list was read is no member.')
+  })
+
   it('the live test reads on every runner and prints one line to the job\'s log', () => {
     expect(LIVE).toContain('fn a_holder_reads_its_own_and_its_sessions_usage_only_when_asked()')
     expect(LIVE).toContain('fn only_a_connection_that_acked_usage_may_ask_and_a_bad_read_is_refused()')
