@@ -57,14 +57,15 @@ export interface SweepResult {
  * @param roots the folders that may hold a stray `mock` or `res\ask-mod`
  * @param isAlive whether another run's owner is still there; a test fakes it
  * @param askModBefore the roots that already held a `res\ask-mod` when the run began
- *   (askModsAtStart): theirs is never removed, so a real install's is safe
+ *   (askModsAtStart): theirs is never removed, so a real install's is safe. Left out,
+ *   no `res\ask-mod` is removed at all (nothing says what was there before the run).
  */
 export function sweepAfterRun(
   tag: string,
   tmp: string = os.tmpdir(),
   roots: string[] = mockRoots(),
   isAlive: (owner: RunOwner) => boolean = isOwnerAlive,
-  askModBefore: ReadonlySet<string> = new Set(),
+  askModBefore?: ReadonlySet<string>,
 ): SweepResult {
   const failed = new Map<string, string>()
   const onError = (name: string, err: unknown): void => {
@@ -87,7 +88,7 @@ export function sweepAfterRun(
       // reaches the real Ask Conductor mod builds `<drive>:\res\ask-mod`. Only that
       // folder goes: only when it is the mod's own tree (its plugin.json names the mod),
       // only when it was not there when the run began, and `res` only when left empty.
-      if (askModBefore.has(root)) continue
+      if (askModBefore === undefined || askModBefore.has(root)) continue
       const res = path.join(root, 'res')
       const askMod = path.join(res, 'ask-mod')
       if (isAskModTree(askMod)) {
@@ -254,6 +255,16 @@ export function askModsAtStart(roots: string[] = mockRoots()): Set<string> {
 
 /** @param project the project vitest hands a global setup (only its tmpDir is read) */
 export default function (project?: { tmpDir?: string }) {
+  return setupRun(project)
+}
+
+/**
+ * The global setup itself, with the roots its teardown sweeps for a stray `mock` and
+ * `res\ask-mod` (a test hands scratch folders; the real run sweeps mockRoots()).
+ * @param project the project vitest hands a global setup (only its tmpDir is read)
+ * @param roots the roots askModsAtStart reads and the teardown sweeps
+ */
+export function setupRun(project?: { tmpDir?: string }, roots: string[] = mockRoots()): () => void {
   // Before any worker starts, so the workers inherit it.
   const tag = newRunTag()
   process.env[RUN_TAG_ENV] = tag
@@ -264,9 +275,9 @@ export default function (project?: { tmpDir?: string }) {
   // for as long as it is alive, however old they are (a watch run can last for days).
   writeRunOwner(tmp, tag)
   // Before any worker can build one: a res\ask-mod already there is not this run's.
-  const askModBefore = askModsAtStart()
+  const askModBefore = askModsAtStart(roots)
   return () => {
-    const sweep = sweepAfterRun(tag, undefined, undefined, undefined, askModBefore)
+    const sweep = sweepAfterRun(tag, undefined, roots, undefined, askModBefore)
     if (before === undefined) return
     console.log(tempReportLine(tmp, before, tag, project?.tmpDir, sweep))
     // Vitest awaits its last workers' exits only after this teardown (pool.close in
