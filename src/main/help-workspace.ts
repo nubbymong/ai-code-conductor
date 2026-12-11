@@ -1,8 +1,9 @@
 import * as fs from 'fs'
 import * as path from 'path'
 import { appKnowledgeMarkdown } from '../shared/app-knowledge'
-import { mkdirSecure, hardenCredentialDir, atomicWriteSecure } from './account-profiles'
+import { mkdirSecure, hardenCredentialDir, hardenCredentialDirOffThread, credentialDirHardeningStartsIcacls, atomicWriteSecure } from './account-profiles'
 import { logWarn } from './debug-logger'
+import { startWorkOffThreadOnly } from './start-off-thread'
 
 /**
  * "Ask Conductor" workspace. A folder under the resources directory
@@ -391,10 +392,22 @@ export function removeNoFollow(p: string, ops: NoFollowRemoveOps = DISK_REMOVE_O
  * listed until then.
  */
 function rebuildHelpWorkspace(dir: string, files: ReadonlyArray<readonly [string, Buffer]>): void {
+  emptyAndRemake(dir)
+  hardenCredentialDir(dir)
+  fillAndCheck(dir, files)
+}
+
+/** The rebuild's first half: everything in the folder removed, then the
+ *  folder itself where it can be, then made again (mkdirSecure). */
+function emptyAndRemake(dir: string): void {
   for (const name of fs.readdirSync(dir)) removeNoFollow(path.join(dir, name))
   try { fs.rmdirSync(dir) } catch { /* held open as a working folder: kept, empty */ }
   mkdirSecure(dir)
-  hardenCredentialDir(dir)
+}
+
+/** The rebuild's last half, once the folder is hardened: still empty, the
+ *  app's files written, and read back exactly. */
+function fillAndCheck(dir: string, files: ReadonlyArray<readonly [string, Buffer]>): void {
   if (fs.readdirSync(dir).length !== 0) throw new Error(NOT_EMPTIED)
   for (const [name, bytes] of files) atomicWriteSecure(path.join(dir, name), bytes, 0o600)
   if (!holdsExactly(dir, files)) throw new Error(NOT_EXACT)
@@ -402,6 +415,54 @@ function rebuildHelpWorkspace(dir: string, files: ReadonlyArray<readonly [string
 
 const NOT_EMPTIED = 'the help folder could not be emptied'
 const NOT_EXACT = 'the help folder is not the app\'s own files after a rebuild'
+const NOT_READY = 'the help folder was not made ready ahead of the start'
+
+/** The help folder being made ready ahead, by its path as Windows compares
+ *  it: a second call joins the first. */
+const preparingAhead = new Map<string, Promise<void>>()
+
+/**
+ * 2.1.3-beta.35 (planning #579): the help folder made ready for an Ask
+ * Conductor start AHEAD of it, with its hardening off the main thread
+ * (hardenCredentialDirOffThread, with the read that proves it): the folder
+ * read again when it already holds exactly the app's files, and otherwise
+ * the rebuild (emptied, made again, hardened, filled, read back), so that
+ * ensureHelpWorkspace at the spawn finds it proven and exact and starts no
+ * icacls. Only once main has armed it (Windows); else nothing. pty:spawn
+ * awaits it, bounded, once the runs in the folder have ended. Never rejects:
+ * whatever it could not do, ensureHelpWorkspace refuses (no Ask start) rather
+ * than running icacls on the main thread.
+ *
+ * A call while one for the same folder runs joins it (review round 2,
+ * planning #579), as prepareSessionStagingDir does: two Ask Conductor starts
+ * at once never empty and make the folder again under each other.
+ */
+export function prepareHelpWorkspaceAhead(resourcesDir: string, opts?: { appVersion?: string; platform?: NodeJS.Platform }): Promise<void> {
+  if (!startWorkOffThreadOnly()) return Promise.resolve()
+  let key: string
+  try { key = path.resolve(helpWorkspaceDir(resourcesDir)).toLowerCase() } catch { return Promise.resolve() }
+  const running = preparingAhead.get(key)
+  if (running) return running
+  const run = prepareAhead(resourcesDir, opts)
+  preparingAhead.set(key, run)
+  void run.then(() => { if (preparingAhead.get(key) === run) preparingAhead.delete(key) })
+  return run
+}
+
+async function prepareAhead(resourcesDir: string, opts?: { appVersion?: string; platform?: NodeJS.Platform }): Promise<void> {
+  try {
+    const dir = helpWorkspaceDir(resourcesDir)
+    mkdirSecure(dir)
+    const files = helpWorkspaceFiles(dir, opts?.appVersion ?? 'unknown', opts?.platform ?? process.platform)
+    if (holdsExactly(dir, files)) {
+      await hardenCredentialDirOffThread(dir, { readBackAfterWrite: true })
+      return
+    }
+    emptyAndRemake(dir)
+    if (!(await hardenCredentialDirOffThread(dir, { readBackAfterWrite: true }))) return
+    fillAndCheck(dir, files)
+  } catch { /* ensureHelpWorkspace refuses, and logs why */ }
+}
 
 /**
  * A failed rebuild as the log may hold it (P4.3): a file system error by its
@@ -410,7 +471,7 @@ const NOT_EXACT = 'the help folder is not the app\'s own files after a rebuild'
  * is one a session chose.
  */
 function rebuildFailureForLog(err: unknown): string {
-  if (err instanceof Error && (err.message === NOT_EMPTIED || err.message === NOT_EXACT)) return err.message
+  if (err instanceof Error && (err.message === NOT_EMPTIED || err.message === NOT_EXACT || err.message === NOT_READY)) return err.message
   const word = (v: unknown): string | null => (typeof v === 'string' && /^[A-Za-z0-9_]{1,32}$/.test(v) ? v : null)
   const { code, syscall } = (err ?? {}) as { code?: unknown; syscall?: unknown }
   const c = word(code)
@@ -464,13 +525,23 @@ export function helpWorkspaceDir(resourcesDir: string): string {
  * any failure, the folder's own making included, so the log has the cause
  * of every Ask start that a rebuild refused (review RASK-2).
  */
-export function ensureHelpWorkspace(resourcesDir: string, opts?: { appVersion?: string; platform?: NodeJS.Platform }): string {
+export function ensureHelpWorkspace(resourcesDir: string, opts?: { appVersion?: string; platform?: NodeJS.Platform; atSessionStart?: boolean }): string {
   const dir = helpWorkspaceDir(resourcesDir)
+  // 2.1.3-beta.35 (planning #579): at an Ask Conductor start, once main has
+  // armed it (Windows), no icacls on the main thread: a folder the work ahead
+  // (prepareHelpWorkspaceAhead) did not leave proven and exact is refused,
+  // and that start fails closed as any other failed rebuild does.
+  const offThreadOnly = opts?.atSessionStart === true && startWorkOffThreadOnly()
   try {
     mkdirSecure(dir)
+    if (offThreadOnly && credentialDirHardeningStartsIcacls(dir)) throw new Error(NOT_READY)
     hardenCredentialDir(dir)
     const files = helpWorkspaceFiles(dir, opts?.appVersion ?? 'unknown', opts?.platform ?? process.platform)
-    if (!holdsExactly(dir, files)) rebuildHelpWorkspace(dir, files)
+    if (!holdsExactly(dir, files)) {
+      // A rebuild makes the folder again, which only icacls makes owner-only.
+      if (offThreadOnly) throw new Error(NOT_READY)
+      rebuildHelpWorkspace(dir, files)
+    }
   } catch (err) {
     logWarn(`[help-workspace] the help folder could not be rebuilt: ${rebuildFailureForLog(err)}; no Ask Conductor session starts until it can be`)
     throw err

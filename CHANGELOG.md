@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
+## [2.1.3-beta.35] - 2026-12-11
+
+### Fixed
+- Starting a session on this computer no longer freezes the app for many seconds, or for minutes, when another program has given itself access to your Claude Code folder. The app no longer locks that whole folder to your account at each start: it leaves the folder as you and your other programs set it, and locks to your account only the files it writes there that hold the session's access tokens, prepared in the background ahead of the start. Each start waits for its own, so tabs started together each get theirs; only if they cannot be made at all does that session start without the app's hooks or tools, and its tab then says so, with a Restart.
+- After an update where you chose Keep running, a start of the new version that did not finish (the app was closed, crashed or was ended while it started) no longer makes the next start end the sessions the update kept: the next start keeps them for their tabs, and the tabs take them over as usual.
+
 ## [2.1.3-beta.34] - 2026-12-11
 
 ### Warnings
@@ -2830,6 +2836,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.1.3-beta.35]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.35
 [2.1.3-beta.34]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.34
 [2.1.3-beta.33]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.33
 [2.1.3-beta.32]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.32
