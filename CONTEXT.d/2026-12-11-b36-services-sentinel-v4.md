@@ -138,6 +138,13 @@ fixed in new commits on top, each with a test that goes red without its fix:
   span (.svc-st-w) now match the approved page; unit pins on each of the v3
   pixels (the 8 px top, the pill's wrapper and span, the note's tick and
   ellipsis) in conductor-services-panel.test.tsx.
+- Tests the brief lists as extended and this lane left alone, each for a
+  reason: services-overlay.test.tsx, services-view-setting.test.tsx and
+  latest-helper-cards.test.tsx test the cards, the views and the setting,
+  none of which changed (the pill's new wrapper and word span keep its text,
+  so they stay green unchanged); helper-health.test.ts tests the collector,
+  which this lane does not touch. The new reads and the v3 pixels are pinned
+  in services-usage.test.tsx and conductor-services-panel.test.tsx.
 - The known issue for a session with no tab open in the window (a line of
   dashes) was missing from the Feature Guide; added with its workaround, and
   the user guide's line names it.

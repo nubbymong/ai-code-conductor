@@ -548,6 +548,44 @@ describe('the v4 page\'s pixels on the v3 overlay (2.1.3-beta.36)', () => {
     expect(SERVICES_CSS).toMatch(/\.svc-panel \.svc-note-t \{[^}]*text-overflow: ellipsis/)
   })
 
+  it('a section that grows or shrinks is read again (ResizeObserver) and the fade follows; the observer goes with the panel', async () => {
+    type Watch = { cb: () => void; seen: Element[]; gone: boolean }
+    const watches: Watch[] = []
+    ;(globalThis as any).ResizeObserver = class {
+      w: Watch
+      constructor(cb: () => void) { this.w = { cb, seen: [], gone: false }; watches.push(this.w) }
+      observe(el: Element) { this.w.seen.push(el) }
+      unobserve() {}
+      disconnect() { this.w.gone = true }
+    }
+    const height = { n: 0 }
+    const real = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight')
+    Object.defineProperty(Element.prototype, 'scrollHeight', { configurable: true, get() { return height.n } })
+    try {
+      mockApi(mkSnap('listening'))
+      const r = await renderPanel({ onClose: () => {} })
+      const scroll = r.container.querySelector('[data-testid="svc-main-scroll"]') as HTMLElement
+      expect(scroll.hasAttribute('data-more')).toBe(false)
+      expect(watches).toHaveLength(1)
+      // The scrolling box and each section in it are watched.
+      expect(watches[0].seen[0]).toBe(scroll)
+      expect(watches[0].seen.slice(1)).toEqual(Array.from(scroll.children))
+      height.n = 600
+      await act(async () => { watches[0].cb() })
+      expect(scroll.hasAttribute('data-more')).toBe(true)
+      height.n = 0
+      await act(async () => { watches[0].cb() })
+      expect(scroll.hasAttribute('data-more')).toBe(false)
+      r.unmount()
+      expect(watches[0].gone).toBe(true)
+      unmount = () => {}
+    } finally {
+      delete (globalThis as any).ResizeObserver
+      if (real) Object.defineProperty(Element.prototype, 'scrollHeight', real)
+      else delete (Element.prototype as any).scrollHeight
+    }
+  })
+
   it('the layout is read when something changes, not on every render', async () => {
     const reads = { n: 0 }
     const real = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight')
