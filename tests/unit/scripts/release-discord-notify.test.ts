@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
-import { spawnSync } from 'child_process'
 // js-yaml comes in with electron-builder and is pinned in package.json's
 // overrides; nothing is installed for this test.
 import yaml from 'js-yaml'
@@ -19,6 +18,7 @@ import {
   cutClean,
   webhookTarget,
   main,
+  runCli,
   ENV,
   LIMITS,
   SUMMARY_MAX,
@@ -38,7 +38,6 @@ import {
  */
 
 const ROOT = resolve(__dirname, '..', '..', '..')
-const SCRIPT = resolve(ROOT, 'scripts', 'release-discord-notify.mjs')
 
 // Fake values, none periodic, so a 12-character window of one is its own.
 // The webhook addresses are put together at run time, so no line of this file
@@ -564,30 +563,43 @@ describe('the webhook secrets', () => {
   })
 })
 
-describe('the command line: exit 0 and no network on the skip paths', () => {
-  // A minimal environment, never this process's own: the script must not see a real secret or token.
-  const baseEnv = {
-    PATH: process.env.PATH ?? '',
-    SystemRoot: process.env.SystemRoot ?? '',
-    RELEASE_CHANNEL: 'beta',
-    RELEASE_DRY_RUN: 'false',
-    RELEASE_PUBLISHED: 'true',
-    RELEASE_TAG: BETA_TAG,
-    RELEASE_COMMIT: SHA_A,
+describe('the command line: exit 0 whatever happens, with no process started here', () => {
+  // runCli is what the script runs when node starts it; it is driven in this
+  // process, so the suite starts no process and stays runnable on the host.
+  const cli = async (run: () => Promise<number>) => {
+    const codes: number[] = []
+    let written = ''
+    await runCli({ run, setExitCode: (c: number) => { codes.push(c) }, write: (t: string) => { written += t } })
+    return { codes, written }
   }
-  const cli = (extra: Record<string, string>) => spawnSync(process.execPath, [SCRIPT], { env: { ...baseEnv, ...extra }, encoding: 'utf8', timeout: 30_000 })
 
-  it('with no webhook secret it warns and exits 0', () => {
-    const r = cli({})
-    expect(r.status).toBe(0)
-    expect(r.stdout).toContain(`::warning title=Discord announcement::The beta release was not announced on Discord: the repository secret ${BETA_SECRET} is not set`)
+  it('with no webhook secret it warns and exits 0, sending nothing', async () => {
+    const w = makeWorld({ releases: [release(BETA_TAG)] })
+    const lines: string[] = []
+    const r = await cli(() => main({ env: env({ [BETA_SECRET]: '' }), fetchImpl: w.fetchImpl, out: (l: string) => { lines.push(l) } }))
+    expect(r.codes).toEqual([0])
+    expect(w.calls).toEqual([])
+    expect(lines.join('\n')).toContain(`::warning title=Discord announcement::The beta release was not announced on Discord: the repository secret ${BETA_SECRET} is not set`)
   })
 
-  it('on a dry run it says so and exits 0', () => {
-    const r = cli({ RELEASE_DRY_RUN: 'true', [BETA_SECRET]: BETA_URL })
-    expect(r.status).toBe(0)
-    expect(r.stdout).toContain('No Discord announcement: this is a dry run.')
-    expect(shown(r.stdout.split(/\r?\n/)).some((l) => l.includes(BETA_TOKEN))).toBe(false)
+  it('on a dry run it says so and exits 0', async () => {
+    const lines: string[] = []
+    const r = await cli(() => main({ env: env({ RELEASE_DRY_RUN: 'true' }), fetchImpl: makeWorld({ releases: [] }).fetchImpl, out: (l: string) => { lines.push(l) } }))
+    expect(r.codes).toEqual([0])
+    expect(lines).toContain('No Discord announcement: this is a dry run.')
+    expect(leaks(lines)).toEqual([])
+  })
+
+  it('a notifier that throws or rejects is still a warning and exit 0', async () => {
+    for (const run of [async () => { throw new Error('boom') }, () => { throw new Error('sync boom') }] as Array<() => Promise<number>>) {
+      const r = await cli(run)
+      expect(r.codes).toEqual([0])
+      expect(r.written).toMatch(/^::warning title=Discord announcement::/)
+    }
+  })
+
+  it('is what the script runs when node starts it', () => {
+    expect(readFileSync(resolve(ROOT, 'scripts', 'release-discord-notify.mjs'), 'utf8')).toMatch(/^if \(invokedDirectly\) runCli\(\)$/m)
   })
 })
 
