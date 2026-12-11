@@ -70,10 +70,10 @@ export function useStatuslineSubscription(sessionId: string) {
       // (only main: the sanitiser drops it from every payload); bars that do
       // arrive clear it, as a reading clears usageUnavailable.
       if (data.usageBuckets != null && data.usageBuckets.length > 0) updates.remoteUsageNotShown = undefined
+      else if (data.remoteUsageNotShown) updates.remoteUsageNotShown = data.remoteUsageNotShown
       // 2.1.3-beta.35 (CXSB): the sandbox screen main read on the run, or
       // none any more (null). Main's own: only its sends carry the object.
       if ('sandboxState' in data) updates.sandboxState = data.sandboxState ?? undefined
-      else if (data.remoteUsageNotShown) updates.remoteUsageNotShown = data.remoteUsageNotShown
       // v1.5.9: do NOT copy accountEmail / accountColour into the session
       // store FOR LOCAL SESSIONS. The local bridge reads
       // ~/.claude.json:oauthAccount which is a GLOBAL field -- every
