@@ -366,9 +366,9 @@ describe('mentions are disabled', () => {
   })
 
   it('the zero-width space it adds is written as an escape: the source holds no invisible character', () => {
-    expect(neutraliseMentions('@here <@1>')).toBe('@​here <@​1>')
+    expect(neutraliseMentions('@here <@1>')).toBe('@\u200Bhere <@\u200B1>')
     const src = readFileSync(resolve(ROOT, 'scripts', 'release-discord-notify.mjs'), 'utf8')
-    expect(src).not.toMatch(/[​-‍⁠﻿]/)
+    expect(src).not.toMatch(/[\u200B-\u200D\u2060\uFEFF]/)
     expect(src).toContain("const ZWSP = '\\u200B'")
   })
 })
@@ -667,6 +667,10 @@ describe('main: the run ends inside its time, whatever GitHub and Discord do', (
     // No wait is taken when no request could follow it in time.
     expect(w.elapsed()).toBe(w.lastAnswer())
     expect(warnings(r.lines)).toHaveLength(1)
+    // The post went out and its record could not follow: the warning says so.
+    expect(w.delivered()).toBe(1)
+    expect(w.recorded()).toBe(0)
+    expect(warnings(r.lines)[0]).toContain('could not be saved')
   })
 
   it('a post that would leave no time for its record is not made: nothing is posted without its record', async () => {
