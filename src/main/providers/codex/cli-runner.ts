@@ -181,7 +181,14 @@ const NO_COMMAND_RUNS: ReadonlySet<CodexCliOperation> = new Set(['review', 'anal
 /** A no-command run's argv on `platform`: on Windows its constant with the
  *  sandbox entry just before the prompt's `-`; elsewhere the constant. */
 function withNoCommandSandbox(args: readonly string[], platform: NodeJS.Platform): readonly string[] {
-  if (platform !== 'win32' || args[args.length - 1] !== '-') return args
+  return codexNoCommandRunArgs(args, platform === 'win32')
+}
+
+/** The same for a run on a machine that is (`windows`) or is not a Windows
+ *  one: a review on another machine through the session helper
+ *  (remote-review.ts), by that machine's flavour. */
+export function codexNoCommandRunArgs(args: readonly string[], windows: boolean): readonly string[] {
+  if (!windows || args[args.length - 1] !== '-') return args
   return [...args.slice(0, -1), '-c', CODEX_NO_COMMAND_RUN_SANDBOX, '-']
 }
 

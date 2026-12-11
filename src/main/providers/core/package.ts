@@ -486,9 +486,10 @@ export interface ProviderRemoteReview {
   tooOld(version: string): boolean
   /** The review's argv after the program, for the model and effort main
    *  took from its allow-lists (ADR-031): the review constant and those two
-   *  values, each one whole element. Refused for a value the package would
-   *  not pass to its CLI. */
-  args(choice: { model?: string; effort?: string }): readonly string[] | { refused: string }
+   *  values, each one whole element, and what the machine's flavour adds
+   *  (`machine`: a Windows machine, 2.1.3-beta.35). Refused for a value the
+   *  package would not pass to its CLI. */
+  args(choice: { model?: string; effort?: string }, machine?: { flavour?: 'posix' | 'windows' }): readonly string[] | { refused: string }
   /** What the CLI printed on its standard output, read to the review; with
    *  `models`, the models its output names as having answered (2.1.3-beta.25
    *  plan phase 4: Claude Code's result does). */
