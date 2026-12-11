@@ -189,8 +189,9 @@ export function codexWindowsSandboxArgs(choice: CodexWindowsSandbox | null | und
  *  of a real-CLI proof that a deny entry holds; the conformance job reads
  *  this spelling, tests/integration/codex-real-cli-conformance.test.ts): a
  *  launch's own permission profile, which would carry its deny entries
- *  (Codex's permission profiles are the only place a deny entry exists). `name`: `aicc_` and 8 hex digits, new for each launch, so no
- *  trusted project's own config can name it and reopen a path; `extends`:
+ *  (Codex's permission profiles are the only place a deny entry exists).
+ *  `name`: `aicc_` and 8 hex digits, new for each launch, so no trusted
+ *  project's own config can name it and reopen a path; `extends`:
  *  the built-in profile of the preset (`:workspace` for Standard and Auto,
  *  `:read-only` for Read Only and Plan); `entries`: each path as Codex takes
  *  it (home-relative `~/...` under the home) with `deny`, or `read` for a

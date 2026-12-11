@@ -289,6 +289,14 @@ describe('app knowledge and tips after P3.15', () => {
     expect(k).toMatch(/Otherwise it gives the non-admin sandbox, which needs no setup: the app never starts a new administrator setup\./)
     expect(k).toMatch(/A Codex session on another Windows machine runs on the non-admin sandbox\./)
     expect(k).toMatch(/An administrator sandbox already set up for a Codex account is left in place, and the app does not remove it\./)
+    // Part 4 (Q2): no Accounts menu action removes it, so the Feature Guide
+    // gives Codex's own command (cli/src/sandbox_uninstall.rs, from
+    // rust-v0.162.0), run by the user as administrator.
+    expect(k).toContain('To remove it yourself (Codex 0.162.0 or later): close every Codex session, then run codex sandbox uninstall in a terminal opened as administrator.')
+    // The command keeps the account folder (no home is passed to its
+    // clean-up, windows-sandbox-rs uninstall_windows.rs), so the marker the
+    // app reads stays: the text says what the next session can show.
+    expect(k).toMatch(/leaves the Codex account folder as it is, folder permissions included, so the app can still read the sandbox there as set up/)
     expect(k).toMatch(/on Standard Codex asks before every edit/)
     expect(k).toMatch(/on Auto every edit fails/)
     expect(k).toMatch(/the tab's toast says Sandbox setup with how many minutes it has run, and its Stop ends the session/)
