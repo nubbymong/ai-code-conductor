@@ -36,6 +36,10 @@ import { AdvancedColumn, DotsButton, HelperCard, ItemMenu, ServiceRow, type Menu
 const SIMPLE_W = 380
 const ADVANCED_W = 692
 
+/** What a Restart says after the press, and what the MCP server's Relaunch says. */
+const RESTART_SAY = { ok: 'Restarting', failed: 'Not restarted' } as const
+const RELAUNCH_SAY = { ok: 'Relaunching', failed: 'Not relaunched' } as const
+
 interface MenuState { key: string; label: string; items: MenuItemSpec[]; x: number; y: number; alignRight: boolean }
 
 export default function ConductorServicesPanel({ open = true, onClose, onOpenMachine, returnFocusTo }: {
@@ -239,14 +243,12 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     return card ? { key: openKey, name: card.name } : null
   }, [openKey, services, cards])
 
-  const restart = (id: string) => {
-    void window.electronAPI.serviceHealth.restart(id).then((r) => say(r?.ok ? 'Restarting' : 'Not restarted')).catch(() => say('Not restarted'))
-  }
-  // The MCP server's Relaunch (2.1.3-beta.34): the same route in main
-  // (serviceHealth:restart), which starts that server again while it is
-  // down; a press while one runs starts nothing (main answers busy).
-  const relaunch = (id: string) => {
-    void window.electronAPI.serviceHealth.restart(id).then((r) => say(r?.ok ? 'Relaunching' : 'Not relaunched')).catch(() => say('Not relaunched'))
+  // A service's Restart, and the MCP server's Relaunch (2.1.3-beta.34): one
+  // route in main (serviceHealth:restart; for the MCP server it starts that
+  // server again while it is down, and a press while one runs starts nothing,
+  // main answering busy). Only the words said after differ.
+  const restart = (id: string, words: { ok: string; failed: string } = RESTART_SAY) => {
+    void window.electronAPI.serviceHealth.restart(id).then((r) => say(r?.ok ? words.ok : words.failed)).catch(() => say(words.failed))
   }
 
   // Check now, Start and Reconnect: This computer's self-test (it brings a
@@ -356,7 +358,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
                     onToggle={() => toggle(key)}
                     onMenu={(at) => openMenu(key, `${s.label} actions`, items, at)}
                     onRestart={() => restart(s.id)}
-                    onRelaunch={() => relaunch(s.id)}
+                    onRelaunch={() => restart(s.id, RELAUNCH_SAY)}
                   />
                 )
               })}
