@@ -543,17 +543,15 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
               }}
             >
               <span className="svc-label-t">App</span><span className="svc-label-n">{services.length}</span>
-              {advanced && <UsageChevron open={usageReads.has(APP_READ)} controls="svc-use-app" label="App usage" onToggle={readApp} testId="svc-app-expand" />}
+              <UsageChevron open={usageReads.has(APP_READ)} controls="svc-use-app" label="App usage" onToggle={readApp} testId="svc-app-expand" />
             </div>
-            {advanced && (
-              <UsageBlock
-                id="svc-use-app"
-                testId="svc-app-usage"
-                open={usageReads.has(APP_READ)}
-                at={(usageReads.get(APP_READ)?.data as AppUsage | null | undefined)?.at ?? null}
-                groups={appUsageGroups((usageReads.get(APP_READ)?.data as AppUsage | null | undefined) ?? null)}
-              />
-            )}
+            <UsageBlock
+              id="svc-use-app"
+              testId="svc-app-usage"
+              open={usageReads.has(APP_READ)}
+              at={(usageReads.get(APP_READ)?.data as AppUsage | null | undefined)?.at ?? null}
+              groups={appUsageGroups((usageReads.get(APP_READ)?.data as AppUsage | null | undefined) ?? null)}
+            />
             <div className="svc-tray">
               {services.map((s) => {
                 const key = serviceKey(s.id)

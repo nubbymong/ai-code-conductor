@@ -214,11 +214,16 @@ export const SERVICES_CSS = `
    which is a black band down the panel when the sections scroll. The panel's three scrollers (and the panel). */
 .svc-panel::-webkit-scrollbar-track, .svc-panel .svc-scroll::-webkit-scrollbar-track, .svc-panel .svc-sec--log .svc-tray::-webkit-scrollbar-track, .svc-panel .svc-tbl::-webkit-scrollbar-track { background: transparent; }
 
-/* v4, Advanced: whose figures a card's line gives, first. */
-.svc-panel .svc-who { flex: none; display: inline-block; font-weight: 500; color: var(--text-secondary); }
+/* v4, Advanced: whose figures a card's line gives, first. It is always there and eases in and out with
+   the view (width and opacity, as the panel's width does), out of sight and out of the reading order in
+   Simple: nothing snaps when the view is switched. */
+.svc-panel .svc-who { flex: none; display: inline-block; max-width: 0; margin-right: -12px; overflow: hidden; opacity: 0; visibility: hidden; font-weight: 500; color: var(--text-secondary); transition: max-width var(--svc-motion) var(--svc-ease), margin-right var(--svc-motion) var(--svc-ease), opacity var(--svc-motion) var(--svc-ease), visibility 0s var(--svc-motion); }
+.svc-panel[data-view="advanced"] .svc-who { max-width: 44px; margin-right: 0; opacity: 1; visibility: visible; transition: max-width var(--svc-motion) var(--svc-ease), margin-right var(--svc-motion) var(--svc-ease), opacity var(--svc-motion) var(--svc-ease), visibility 0s; }
 /* The usage chevron: the app's own (accounts/bar/MachinesRow.tsx). It points
    right, and turns down while its read is open. On a card it stands right
-   after the machine's name; on the App head right after the count. Advanced only. */
+   after the machine's name; on the App head right after the count. Both are
+   always there, and ease in (width, margin and opacity) when Advanced is chosen
+   and out when Simple is; in Simple they take no room, no focus and no press. */
 .svc-panel .svc-exp { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; color: var(--text-muted); transition: color var(--svc-motion) var(--svc-ease), background-color var(--svc-motion) var(--svc-ease); }
 .svc-panel .svc-exp svg { display: block; width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; transition: transform var(--svc-motion) var(--svc-ease); }
 .svc-panel .svc-exp[aria-expanded="true"] svg { transform: rotate(90deg); }
@@ -232,10 +237,13 @@ export const SERVICES_CSS = `
 /* The name keeps the room its bold form takes, so the chevron beside it stands still when the card is lit. */
 .svc-panel .svc-card .svc-top .svc-name::after { content: attr(title); display: block; height: 0; overflow: hidden; visibility: hidden; font-weight: 700; }
 .svc-panel .svc-card .svc-top .svc-st { margin-left: auto; }
-.svc-panel .svc-card .svc-exp { margin: 0 0 0 -7px; }
+.svc-panel .svc-card .svc-exp { max-width: 0; margin: 0 -8px 0 0; overflow: hidden; opacity: 0; visibility: hidden; transition: color var(--svc-motion) var(--svc-ease), background-color var(--svc-motion) var(--svc-ease), max-width var(--svc-motion) var(--svc-ease), margin var(--svc-motion) var(--svc-ease), opacity var(--svc-motion) var(--svc-ease), visibility 0s var(--svc-motion); }
+.svc-panel[data-view="advanced"] .svc-card .svc-exp { max-width: 20px; margin: 0 0 0 -7px; opacity: 1; visibility: visible; transition: color var(--svc-motion) var(--svc-ease), background-color var(--svc-motion) var(--svc-ease), max-width var(--svc-motion) var(--svc-ease), margin var(--svc-motion) var(--svc-ease), opacity var(--svc-motion) var(--svc-ease), visibility 0s; }
+.svc-panel[data-view="advanced"] .svc-card .svc-exp[aria-disabled="true"] { opacity: .45; }
 /* The App head's chevron opens the app's own read; the head's line is its whole target. */
 .svc-panel .svc-label[data-usage-head] { width: fit-content; max-width: calc(100% - 4px); }
-.svc-panel .svc-label > .svc-exp { align-self: center; margin: 0 0 0 -5px; }
+.svc-panel .svc-label > .svc-exp { align-self: center; max-width: 0; margin: 0; overflow: hidden; opacity: 0; visibility: hidden; transition: color var(--svc-motion) var(--svc-ease), background-color var(--svc-motion) var(--svc-ease), max-width var(--svc-motion) var(--svc-ease), margin var(--svc-motion) var(--svc-ease), opacity var(--svc-motion) var(--svc-ease), visibility 0s var(--svc-motion); }
+.svc-panel[data-view="advanced"] .svc-label > .svc-exp { max-width: 20px; margin: 0 0 0 -5px; opacity: 1; visibility: visible; transition: color var(--svc-motion) var(--svc-ease), background-color var(--svc-motion) var(--svc-ease), max-width var(--svc-motion) var(--svc-ease), margin var(--svc-motion) var(--svc-ease), opacity var(--svc-motion) var(--svc-ease), visibility 0s; }
 .svc-panel[data-view="advanced"] .svc-label[data-usage-head] { cursor: pointer; }
 .svc-panel[data-view="advanced"] .svc-label[data-usage-head]:hover > .svc-exp { color: var(--text-primary); }
 

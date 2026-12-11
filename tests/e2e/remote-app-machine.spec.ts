@@ -1246,7 +1246,8 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     // Read when the overlay opens, then every 10 s.
     // Each figure is its own part (textContent runs them together: the
     // first dispatch read "2 sessions0.1% CPU4 MBreachable").
-    await expect(stats.locator(':scope > *').first()).toHaveText(/^[1-9][0-9]* sessions?$/, { timeout: 30_000 })
+    // (The "Helper" word and its separator lead the line in Advanced; in Simple they are there, out of sight.)
+    await expect(stats.locator(':scope > :not(.svc-who):not(.svc-sep)').first()).toHaveText(/^[1-9][0-9]* sessions?$/, { timeout: 30_000 })
     await expect(stats).toContainText(/% CPU| MB| GB/, { timeout: 30_000 })
     await expect(stats).not.toContainText('No report')
     await expect(panel.locator('[data-helper="this-computer"]')).toHaveCount(1)

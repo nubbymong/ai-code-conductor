@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useRef } from 'react'
 import { usageTimeText, type UsageGroupModel } from './servicesModel'
 
 // 2.1.3-beta.36 (lane SVB, the approved Services and Sentinel v4, canvas
@@ -41,7 +41,7 @@ export function UsageChevron({ open, controls, label, off, onToggle, testId }: {
   )
 }
 
-export function UsageBlock({ id, testId, open, at, groups }: {
+export function UsageBlock({ id, testId, open, at: openAt, groups: openGroups }: {
   id: string
   /** The read's place, as its ids name it: "svc-app-usage", "svc-helper-this-computer-usage". */
   testId: string
@@ -50,6 +50,11 @@ export function UsageBlock({ id, testId, open, at, groups }: {
   at: number | null
   groups: UsageGroupModel[]
 }) {
+  // Always mounted, so its fold eases open and shut (and shuts with the view's switch to Simple). Shut,
+  // it keeps what it showed while it eases away, so nothing blanks as it goes; open, it is what it is told.
+  const held = useRef({ at: openAt, groups: openGroups })
+  if (open) held.current = { at: openAt, groups: openGroups }
+  const { at, groups } = open ? { at: openAt, groups: openGroups } : held.current
   const reading = open && at === null
   return (
     <div className="svc-fold" data-open={open ? 'true' : 'false'} data-fold="usage">

@@ -33,6 +33,7 @@ import type { MachineStatus } from '../../../src/shared/machines'
 import type { RemoteMachineView } from '../../../src/shared/remote-machines'
 import { remoteHeldId } from '../../../src/renderer/components/services/useUsageRead'
 import { addUsage, appUsageGroups, machineUsageGroups, terminalName, uniqueSlugs, usageCells } from '../../../src/renderer/components/services/servicesModel'
+import { SERVICES_CSS } from '../../../src/renderer/components/services/servicesCss'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { sentencesIn } from './no-sentence-harness'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
@@ -178,15 +179,50 @@ afterEach(async () => {
 })
 
 describe('Advanced only', () => {
-  it('Simple: no chevron and no usage block anywhere', async () => {
+  // The chevrons, the "Helper" word and the usage blocks are always there and the view's switch eases them in and out
+  // (the design: nothing snaps); in Simple they are out of sight, take no room, no focus and no press.
+  const seen = (el: Element) => window.getComputedStyle(el).visibility !== 'hidden'
+
+  it('Simple: the chevrons, the Helper word and the usage blocks are there but out of sight; Advanced: in sight', async () => {
     mockApi()
     const c = await render()
     expect(c.querySelector('[role="dialog"]')?.getAttribute('data-view')).toBe('simple')
-    expect(c.querySelectorAll('.svc-exp')).toHaveLength(0)
-    expect(c.querySelectorAll('.svc-use')).toHaveLength(0)
-    expect(c.querySelectorAll('.svc-who')).toHaveLength(0)
+    const chevrons = Array.from(c.querySelectorAll('.svc-exp'))
+    expect(chevrons.map((el) => el.getAttribute('data-testid'))).toEqual(['svc-app-expand', 'svc-helper-this-computer-expand', 'svc-helper-lab-box-expand'])
+    const who = Array.from(c.querySelectorAll('.svc-who'))
+    expect(who).toHaveLength(2)
+    const blocks = Array.from(c.querySelectorAll('.svc-use'))
+    expect(blocks).toHaveLength(3)
+    expect([...chevrons, ...who, ...blocks].map(seen)).toEqual(new Array(8).fill(false))
+    // Closed: no block is open, none holds a read.
+    expect(blocks.every((b) => !b.hasAttribute('data-reading') && !b.hasAttribute('data-read'))).toBe(true)
+    expect(Array.from(c.querySelectorAll('[data-fold="usage"]')).every((f) => f.getAttribute('data-open') === 'false')).toBe(true)
     // The sections scroll under the head, in both views.
     expect(q(c, 'svc-main-scroll')).not.toBeNull()
+    await advanced(c)
+    expect(c.querySelector('[role="dialog"]')?.getAttribute('data-view')).toBe('advanced')
+    expect([...chevrons, ...who].map(seen)).toEqual(new Array(5).fill(true))
+    // The same elements: the view's switch mounts and unmounts nothing.
+    expect(Array.from(c.querySelectorAll('.svc-exp'))).toEqual(chevrons)
+    expect(Array.from(c.querySelectorAll('.svc-who'))).toEqual(who)
+    await click(q(c, 'services-view-simple'))
+    expect([...chevrons, ...who].map(seen)).toEqual(new Array(5).fill(false))
+  })
+
+  it('the styles ease the chevrons and the Helper word with the view: width, margin and opacity, then out of reach once they are away', () => {
+    const rule = (selector: string) => new RegExp(selector.replace(/[.[\]()*+?^$|]/g, '\\$&') + ' \\{([^}]*)\\}').exec(SERVICES_CSS)?.[1] ?? ''
+    for (const sel of ['.svc-panel .svc-card .svc-exp', '.svc-panel .svc-label > .svc-exp']) {
+      const simple = rule(sel)
+      expect(simple, sel).toMatch(/max-width: 0;[^}]*overflow: hidden; opacity: 0; visibility: hidden;/)
+      expect(simple, sel).toMatch(/transition: [^;]*max-width var\(--svc-motion\)[^;]*margin var\(--svc-motion\)[^;]*opacity var\(--svc-motion\)[^;]*visibility 0s var\(--svc-motion\)/)
+      const adv = rule(sel.replace('.svc-panel ', '.svc-panel[data-view="advanced"] '))
+      expect(adv, sel).toMatch(/max-width: 20px;[^}]*opacity: 1; visibility: visible;[^}]*visibility 0s;/)
+    }
+    expect(rule('.svc-panel[data-view="advanced"] .svc-card .svc-exp[aria-disabled="true"]')).toMatch(/opacity: \.45;/)
+    const who = rule('.svc-panel .svc-who')
+    expect(who).toMatch(/max-width: 0; margin-right: -12px; overflow: hidden; opacity: 0; visibility: hidden;/)
+    expect(who).toMatch(/transition: max-width var\(--svc-motion\)[^;]*margin-right var\(--svc-motion\)[^;]*opacity var\(--svc-motion\)[^;]*visibility 0s var\(--svc-motion\)/)
+    expect(rule('.svc-panel[data-view="advanced"] .svc-who')).toMatch(/max-width: 44px; margin-right: 0; opacity: 1; visibility: visible;/)
   })
 
   it('Advanced: the App head\'s chevron and one on each card, each closed, labelled and pointing at its block; "Helper" leads each card\'s line', async () => {
@@ -214,7 +250,10 @@ describe('Advanced only', () => {
     await act(async () => { api.appReads[0].resolve(APP) })
     await settle()
     await click(q(c, 'services-view-simple'))
-    expect(c.querySelectorAll('.svc-use')).toHaveLength(0)
+    // Its block is shut (it eases away with the view) and holds no read.
+    expect(q(c, 'svc-app-expand')!.getAttribute('aria-expanded')).toBe('false')
+    expect(c.querySelector('[data-usage-host] [data-fold="usage"]')?.getAttribute('data-open')).toBe('false')
+    expect(q(c, 'svc-app-usage')!.hasAttribute('data-read')).toBe(false)
     await advanced(c)
     expect(q(c, 'svc-app-expand')!.getAttribute('aria-expanded')).toBe('false')
     await click(q(c, 'svc-app-expand'))
@@ -223,6 +262,36 @@ describe('Advanced only', () => {
 })
 
 describe('one press, one read', () => {
+  it('a block that is shut keeps what it showed while it eases away (nothing blanks as it goes); opened again it is a new read, blank until it answers', async () => {
+    const api = mockApi()
+    const c = await render()
+    await advanced(c)
+    await click(q(c, 'svc-app-expand'))
+    await act(async () => { api.appReads[0].resolve(APP) })
+    await settle()
+    const read = text(q(c, 'svc-app-usage-time'))
+    expect(read).toMatch(/^\d\d:\d\d:\d\d$/)
+    await click(q(c, 'svc-app-expand'))
+    const fold = c.querySelector('[data-usage-host] [data-fold="usage"]')!
+    expect(fold.getAttribute('data-open')).toBe('false')
+    expect(q(c, 'svc-app-usage')!.hasAttribute('data-read')).toBe(false)
+    expect(cells(q(c, 'svc-app-usage-app-main'))).toEqual(['0.6%', '360 MB'])
+    expect(text(q(c, 'svc-app-usage-time'))).toBe(read)
+    // Switching to Simple closes an open read the same way: shut, its figures still there as it eases away.
+    await click(q(c, 'svc-app-expand'))
+    await act(async () => { api.appReads[1].resolve(APP) })
+    await settle()
+    await click(q(c, 'services-view-simple'))
+    expect(fold.getAttribute('data-open')).toBe('false')
+    expect(cells(q(c, 'svc-app-usage-app-main'))).toEqual(['0.6%', '360 MB'])
+    // Opened again: a new read, nothing of the last one.
+    await advanced(c)
+    await click(q(c, 'svc-app-expand'))
+    expect(cells(q(c, 'svc-app-usage-app-main'))).toEqual(['', ''])
+    expect(text(q(c, 'svc-app-usage-time'))).toBe('')
+    expect(q(c, 'svc-app-usage')!.hasAttribute('data-reading')).toBe(true)
+  })
+
   it('the app: one invoke, the block opens at once with its group and no figure, then the figures and the time together', async () => {
     const api = mockApi()
     const c = await render()

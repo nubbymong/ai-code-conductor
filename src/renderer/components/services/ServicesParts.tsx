@@ -208,7 +208,7 @@ export function Spark({ series, label, values }: { series: 'cpu' | 'mem'; label:
 /** The figures of a card's line, each its own part as drawn, with a
  *  separator between them that is not seen (so its text and a screen reader
  *  read "2 sessions, 0.3% CPU, 76 MB", never "2 sessions0.3% CPU76 MB"). */
-function statParts(c: HelperCardModel, who: React.ReactNode | null): React.ReactNode[] {
+function statParts(c: HelperCardModel, who: React.ReactNode | null, advanced: boolean): React.ReactNode[] {
   const r = c.report
   const parts: React.ReactNode[] = [<span key="s" data-part="sessions"><b>{c.sessions}</b> {c.sessions === 1 ? 'session' : 'sessions'}</span>]
   if (r) {
@@ -221,11 +221,12 @@ function statParts(c: HelperCardModel, who: React.ReactNode | null): React.React
   }
   if (c.remote && c.reachable && c.state.tone === 'ok') parts.push(<span key="r" data-part="reachable" className="svc-seen">reachable</span>)
   const joined = parts.flatMap((part, i) => (i === 0 ? [part] : [<span key={`sep${i}`} className="svc-sep">, </span>, part]))
-  // Advanced: whose figures they are, first (2.1.3-beta.36, v4).
-  return who ? [who, <span key="who-sep" className="svc-sep">: </span>, ...joined] : joined
+  // Whose figures they are, first (2.1.3-beta.36, v4): there always, and seen in Advanced only (its
+  // separator, which only the text reads, is there with it).
+  return who ? [who, ...(advanced ? [<span key="who-sep" className="svc-sep">: </span>] : []), ...joined] : joined
 }
 
-/** A machine card's usage read (2.1.3-beta.36, lane SVB): Advanced only. */
+/** A machine card's usage read (2.1.3-beta.36, lane SVB): shown in Advanced only. */
 export interface HelperCardUsage {
   open: boolean
   /** When the answer was read; null while under way. */
@@ -246,8 +247,9 @@ export function HelperCard({ c, busy, onAct, usage, ...p }: ItemProps & { c: Hel
   const unfolded = p.open || p.advanced
   const r = c.report
   const needs = c.state.tone === 'needs'
-  // Advanced: the usage chevron after the name, and whose figures the line's are.
-  const use = p.advanced ? usage : undefined
+  // The usage chevron after the name, and whose figures the line's are: always there, and out of sight
+  // and reach in Simple (the panel's styles ease them in and out with the view).
+  const use = usage
   const who = use ? <span key="who" className="svc-who" data-testid={`svc-helper-${use.slug}-stats-who`}>Helper</span> : null
   return (
     <div
@@ -273,7 +275,7 @@ export function HelperCard({ c, busy, onAct, usage, ...p }: ItemProps & { c: Hel
         </div>
         <span className="svc-sub svc-meta" data-system>{c.system}</span>
         <div className="svc-foot">
-          <div className="svc-stats svc-meta" data-stats>{statParts(c, who)}</div>
+          <div className="svc-stats svc-meta" data-stats>{statParts(c, who, p.advanced)}</div>
           <div className="svc-why">
             <span className="svc-why-t svc-meta" data-reason title={c.reason ?? undefined}>{c.reason ?? ''}</span>
             {c.action && <button type="button" className="svc-act" data-action={c.action} onClick={onAct} disabled={busy} tabIndex={needs ? 0 : -1}>{HELPER_ACTION[c.action].label}</button>}

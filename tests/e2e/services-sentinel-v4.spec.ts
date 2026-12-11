@@ -9,7 +9,8 @@
  * usage here?". Each shot is asserted on what it must show before it is
  * taken:
  *
- * - services-simple.png (1600 by 1000): Simple, no chevron and no read.
+ * - services-simple.png (1600 by 1000): Simple, no chevron in sight and no read (the chevrons,
+ *   the Helper word and the blocks are there, out of sight, so the view's switch eases them).
  * - services-app-usage.png (1600 by 1000): Advanced, the App head's chevron
  *   pressed: the app's own read, REAL (getAppMetrics in this built app,
  *   read twice 400 ms apart): the AICC app's total, then main, window and
@@ -261,13 +262,16 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await closeIsolatedApp(ctx)
   })
 
-  test('Simple: no chevron and no read', async () => {
+  test('Simple: no chevron in sight and no read', async () => {
     await pill().click()
     await expect(panel()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
     await expect(panel()).toHaveAttribute('data-view', 'simple')
     await expect(panel().locator('[data-helper="this-computer"]')).toHaveCount(1, { timeout: 15_000 })
-    await expect(panel().locator('.svc-exp')).toHaveCount(0)
-    await expect(panel().locator('.svc-use')).toHaveCount(0)
+    // They are mounted and out of sight (visibility hidden, no room): the switch to Advanced eases them in.
+    await expect(panel().locator('[data-testid="svc-app-expand"], [data-testid="svc-helper-this-computer-expand"]')).toHaveCount(2)
+    await expect(panel().locator('.svc-exp:visible')).toHaveCount(0)
+    await expect(panel().locator('.svc-who:visible')).toHaveCount(0)
+    await expect(panel().locator('.svc-use:visible')).toHaveCount(0)
     await expect(panel().locator('[data-testid="svc-main-scroll"]')).toHaveCount(1)
     await away()
     await page().waitForTimeout(500)
@@ -409,7 +413,7 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await page().waitForTimeout(500)
     await panel().screenshot({ path: path.join(OUT, 'services-chevron-off.png') })
     await panel().locator('[data-testid="services-view-simple"]').click()
-    await expect(panel().locator('.svc-exp')).toHaveCount(0)
+    await expect(panel().locator('.svc-exp:visible')).toHaveCount(0)
     record('off', { disabled: true })
   })
 })
