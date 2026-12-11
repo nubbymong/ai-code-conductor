@@ -506,13 +506,26 @@ export async function main({
   }
 }
 
-const invokedDirectly = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-if (invokedDirectly) {
-  main().then(
-    (code) => { process.exitCode = code },
-    () => {
-      process.stdout.write('::warning title=Discord announcement::The release was not announced on Discord: the notifier stopped unexpectedly. The release itself is published and unaffected.\n')
-      process.exitCode = 0
-    },
-  )
+/**
+ * The command line: run main and exit with its code (always 0). Should main
+ * ever throw or reject, that is a warning and exit 0 as well, so the step
+ * never fails a published release even before continue-on-error is asked.
+ */
+export function runCli({
+  run = main,
+  setExitCode = (code) => { process.exitCode = code },
+  write = (text) => process.stdout.write(text),
+} = {}) {
+  return Promise.resolve()
+    .then(() => run())
+    .then(
+      (code) => { setExitCode(code) },
+      () => {
+        write('::warning title=Discord announcement::The release was not announced on Discord: the notifier stopped unexpectedly. The release itself is published and unaffected.\n')
+        setExitCode(0)
+      },
+    )
 }
+
+const invokedDirectly = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
+if (invokedDirectly) runCli()
