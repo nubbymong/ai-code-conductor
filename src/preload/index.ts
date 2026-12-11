@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC, ptyDataChannel, ptyExitChannel, ptyPlanModeNoteChannel, ptyReplayAtHolderSizeChannel, ptyUsualPathNoteChannel } from '../shared/ipc-channels'
 import { REMOTE_USUAL_PATH_NOTE_MAX } from '../shared/remote-machines'
+import { USAGE_MACHINE_KEY_MAX } from '../shared/service-health'
 import { readHelperUpdateNotice } from '../shared/helper-update'
 import { readHeldLinkWord, readHeldReconnectAnswer, type HeldLinkWord, type HeldReconnectAnswer } from '../shared/held-link'
 import { randomId } from '../shared/id'
@@ -969,6 +970,10 @@ export interface ElectronAPI {
     /** 2.1.3-beta.32 (planning #552): the helpers' reports; `true` while the
      *  Services overlay is open. `wait` false: the figures held now, at once. */
     helpers: (watching?: boolean, wait?: boolean) => Promise<import('../shared/service-health').HelperHealthSnapshot>
+    /** 2.1.3-beta.36 (lane SVB): the app's own usage, one read. */
+    appUsage: () => Promise<import('../shared/service-health').AppUsage>
+    /** 2.1.3-beta.36 (lane SVB): one machine's usage (its key), one read. */
+    machineUsage: (machine: string) => Promise<import('../shared/service-health').MachineUsage>
   }
   /** The Machines page: This computer's session helper and the terminals it holds. */
   machines: {
@@ -1639,6 +1644,12 @@ const electronAPI: ElectronAPI = {
     // only `watching === true` crosses as true, and only `wait === false` as false.
     helpers: (watching?: boolean, wait?: boolean): Promise<import('../shared/service-health').HelperHealthSnapshot> =>
       ipcRenderer.invoke(IPC.HELPER_HEALTH_GET, watching === true, wait !== false),
+    // 2.1.3-beta.36 (lane SVB): usage, one read each time it is opened. Only
+    // a string crosses as the machine's key, cut to its longest.
+    appUsage: (): Promise<import('../shared/service-health').AppUsage> =>
+      ipcRenderer.invoke(IPC.APP_USAGE_GET),
+    machineUsage: (machine: string): Promise<import('../shared/service-health').MachineUsage> =>
+      ipcRenderer.invoke(IPC.MACHINE_USAGE_GET, typeof machine === 'string' ? machine.slice(0, USAGE_MACHINE_KEY_MAX) : ''),
   },
   machines: {
     status: (): Promise<import('../shared/machines').MachineStatus> =>
