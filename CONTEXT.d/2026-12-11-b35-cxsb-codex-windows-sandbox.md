@@ -137,7 +137,7 @@ Limits of these readings:
   codex_rc_version=0.172.0) fails the same job the same way: the same 8
   F6 cases, "Codex reached its ready composer: expected false to be
   true", and the same screen (the path wrapped onto a "work" row over
-  "← for agents · ? for shortcuts"); every other Codex leg green. No
+  Codex's agents hint row); every other Codex leg green. No
   earlier dispatch of the last 400 (back to 2026-12-05) had an rc leg at
   0.172.0: the seven with an rc leg checked 0.157.1. Filed as planning
   #582 after round 2, and fixed in this lane in review round 3 (below).
@@ -243,6 +243,14 @@ Security-sensitive touches in this lane:
   types into Codex, takes one more footer shape (#582), every other shape
   it refused before still refused; the MXC refusal is read across the rows
   of one command's output block.
+- Round 4: the owner-only folder rule (the rights on a Codex account
+  folder, where its sign-in lives) now says when its Windows PowerShell
+  call was ended by its time limit (`timedOut`, beside `unread`; no
+  verdict either way), and a Codex account folder's prepare asks such a
+  call once more, then gives the new code `timed-out` instead of
+  `permissions`; the rights written are unchanged. The composer reader
+  takes one more footer shape (a Windows folder moved whole onto row
+  two) and takes no break after "/" where Codex takes none; no new IPC.
 - Not added: any deny profile on a launch, any Remove action, any
   `codex sandbox uninstall` or setup run, any permission change.
 
@@ -313,5 +321,53 @@ Security-sensitive touches in this lane:
   line in the beta.35 changelog.
 - Each new guard went red under its own mutant (12, M33 to M44), and
   green with the fix.
+- CI: dispatched once on this round's final tip with the helper, the
+  Windows tests and the rc at 0.172.0; the result is in the lane's report.
+
+### Review round 4 (the Opus recheck of round 3: one MAJOR, one MINOR, two NITs)
+
+- MAJOR 1, CI red (run 48822382732, windows-2025 part 4, the first case of
+  the host-quarantined codex-realm-isolation suite): not this lane's code.
+  That case's first prepare ran the owner-only rule's one Windows
+  PowerShell call, which ran past its 30 s limit (the case took 30.3 s,
+  4.8 s on the run before, with the same files around it; the 170 s
+  PowerShell suites had ended a minute before, so nothing heavy ran
+  beside it). A killed call read nothing, and the Codex folder's prepare
+  said permissions: a user on a slow machine would be told to check who
+  owns the resources folder. Not new: run 48680785804 (another branch)
+  timed out the first case of owner-only-folders-real the same way.
+  Fixed: the rule says `timedOut` on such a call, the prepare asks it
+  once more (the folders are its own and small, so a timeout is a slow
+  start, not a large folder) and a second one is `timed-out`, never
+  permissions; the suite's real-rule cases get a budget for that ask
+  (150 s). The 30 s limit is unchanged: the read was slow, not shown
+  wrong. Warming PowerShell first would not have helped: it had run for
+  minutes on that runner already.
+- MINOR 2, #582 on Windows: Codex shows "~\..." and takes no break at a
+  backslash, so a folder with no hyphen or space moves whole onto row
+  two, row one ending at the dot. Read now, at an empty composer and
+  after a turn, by the same fit rule. A model of Codex's wrap (textwrap's
+  UAX #14 breaks, break_words, first fit) over 40,000 generated footers
+  at 80 to 160 columns: every two-row shape reads ready except a wrap
+  at a space inside the folder or at the folder and the title. Still not
+  read, and named in the Feature Guide's known issue and the changelog
+  line: three rows or more (a folder longer than one row, or a title
+  that does not fit after the folder), a wrap at a space inside the
+  folder or just before the title. The issue's own text is left to the
+  orchestrator.
+- NIT 3: after "/", no break before . , ; : / ! ? ) ] } (LB13), a hyphen
+  or | (LB21), a quotation mark (LB19) or a digit (LB25). A dot folder
+  after a slash now reads; the cut before it stays refused.
+- NIT 4: the Feature Guide and the changelog say a session that
+  re-attached after the app restarted or updated shows no Sandbox
+  unavailable until it is restarted.
+- Files outside the lane's list, with reasons: `src/main/owner-only-folders.ts`
+  (the `timedOut` flag), `src/main/providers/codex/realm-folders.ts` (the
+  ask-again and `timed-out`), `src/main/providers/core/package.ts` and
+  `src/shared/providers/accounts-view.ts` (the code, and its mirror),
+  their two test files, and `tests/wp1/codex-realm-isolation.test.ts`.
+- Each new guard went red under its own mutant (18, M45 to M62), and
+  green with the fix; the isolation suite's budget is CI-only (host
+  quarantine).
 - CI: dispatched once on this round's final tip with the helper, the
   Windows tests and the rc at 0.172.0; the result is in the lane's report.
