@@ -1261,6 +1261,38 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     await sleep(800)
     if (OUT) await panel.screenshot({ path: path.join(OUT, 'services-advanced.png') })
     note('S1-advanced', (await card.innerText()).split('\n').filter((l) => l.trim()))
+    // 2.1.3-beta.36 (lane SVB, the approved Services and Sentinel v4, canvas
+    // 2db7e0ab91292cecba6c3577): the usage reads, each one press in
+    // Advanced. The app's own (getAppMetrics, read twice): its main part
+    // holds memory, and the read says when it was made. The machine's,
+    // through this branch's helper on its links: the Helper line, then one
+    // line per session, E2's tab by its sidebar name and E6's partner as its
+    // terminal, each with memory read.
+    await expect(card.locator('[data-testid$="-stats-who"]')).toHaveText('Helper')
+    await panel.locator('[data-testid="svc-app-expand"]').click()
+    await expect(panel.locator('[data-testid="svc-app-usage"]')).toHaveAttribute('data-read', '', { timeout: 10_000 })
+    await expect(panel.locator('[data-testid="svc-app-usage-time"]')).toHaveText(/^\d\d:\d\d:\d\d$/)
+    await expect(panel.locator('[data-testid="svc-app-usage-app-main"] [data-cell="mem"]')).toHaveText(/\d/)
+    note('S1-app-usage', (await panel.locator('[data-testid="svc-app-usage"]').innerText()).split('\n').filter((l) => l.trim()))
+    const chevron = card.locator('button.svc-exp')
+    await expect(chevron).not.toHaveAttribute('aria-disabled', 'true')
+    await chevron.click()
+    const use = card.locator('.svc-use')
+    await expect(use).toHaveAttribute('data-read', '', { timeout: 10_000 })
+    await expect(use.locator('.svc-use-r[data-total]').first().locator('[data-cell="mem"]')).toHaveText(/\d/)
+    // A session line by its whole name (a partner's is its tab's and "terminal").
+    const sessionRow = (name: string) => use.locator('.svc-use-r[data-session]').filter({ has: page.locator('.svc-use-n').filter({ hasText: new RegExp(`^${name}$`) }) })
+    const own = sessionRow(KEY.label)
+    await expect(own).toHaveCount(1)
+    await expect(own.locator('[data-cell="mem"]')).toHaveText(/\d/)
+    await expect(own.locator('[data-cell="cpu"]')).toHaveText(/\d/)
+    await expect(sessionRow(`${KEY.label} terminal`)).toHaveCount(1)
+    note('S1-machine-usage', (await use.innerText()).split('\n').filter((l) => l.trim()))
+    await sleep(500)
+    if (OUT) await panel.screenshot({ path: path.join(OUT, 'services-usage.png') })
+    await chevron.click()
+    await expect(chevron).toHaveAttribute('aria-expanded', 'false')
+    await panel.locator('[data-testid="svc-app-expand"]').click()
     await panel.locator('[data-testid="services-view-simple"]').click()
     await pill.click()
     await expect(panel).toHaveCount(0, { timeout: 10_000 })
