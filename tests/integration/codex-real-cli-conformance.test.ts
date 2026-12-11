@@ -355,6 +355,16 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
     expect(typeof r.exitCode === 'number' || r.timedOut).toBe(true)
   }, CASE_MS)
 
+  // CXSB Part 4 reading (reported): what `codex sandbox --help` offers, so a
+  // later Remove action for an administrator sandbox names a command this
+  // version has (the docs name only `codex sandbox setup --elevated`).
+  it('reading: the subcommands of `codex sandbox --help`', async () => {
+    const r = await run(['sandbox', '--help'])
+    const subs = [...new Set((r.stdout.match(/^\s{2}([a-z][a-z-]+)\s{2,}/gm) ?? []).map((l) => l.trim()))]
+    note(`codex sandbox --help: exit ${r.exitCode}; subcommands ${subs.join(', ') || 'none read'}; uninstall ${/\buninstall\b/.test(r.stdout) ? 'listed' : 'not listed'}; setup ${/\bsetup\b/.test(r.stdout) ? 'listed' : 'not listed'}`)
+    expect(typeof r.exitCode === 'number' || r.timedOut).toBe(true)
+  }, CASE_MS)
+
   // CXSB: this machine's MXC check through the app's own background path
   // (a fresh home and run folder, removed after; Codex's documented command,
   // then the deny run). Windows legs from 0.162.0; the reading is reported,

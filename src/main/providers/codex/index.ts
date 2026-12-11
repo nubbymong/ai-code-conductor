@@ -31,7 +31,6 @@ import { warmFirstStart } from '../../first-start-warmup'
 import { discoverCodex, noteCodexProven, codexMxcReadingFor, noteCodexMxcReading, checkCodexMxc, CODEX_MXC_CHECK_MS, CODEX_MXC_PROBES } from './discovery'
 import type { CodexDiscovery, CodexDiscoveryDeps, CodexMxcCheckDeps } from './discovery'
 import { CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from './cli-contract'
-import { execFile } from 'node:child_process'
 import { readCodexModelCatalogue } from './model-catalogue'
 import type { CodexCatalogueDeps } from './model-catalogue'
 import { createCodexAuthOperations } from './auth-operations'
@@ -964,17 +963,11 @@ export function codexMxcScratch(parent: string = codexModelsScratchParent()): { 
   }
 }
 
-/** This Windows build with its update number ("10.0.26320.10137"), read from
- *  the registry by reg.exe, off the main thread; null when it does not read. */
+/** This Windows build ("10.0.26100"), as the system reports it; only
+ *  reported with the reading (the check's own run says whether MXC works),
+ *  so no process is started for its update number. */
 function readWindowsBuild(): Promise<string | null> {
-  const root = process.env.SystemRoot
-  if (process.platform !== 'win32' || !root || !path.win32.isAbsolute(root)) return Promise.resolve(null)
-  return new Promise((resolve) => {
-    execFile(path.win32.join(root, 'System32', 'reg.exe'), ['query', 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion', '/v', 'UBR'], { timeout: 5_000, windowsHide: true }, (err, stdout) => {
-      const m = !err && typeof stdout === 'string' ? /\bUBR\s+REG_DWORD\s+0x([0-9a-f]+)/i.exec(stdout) : null
-      resolve(m ? `${os.release()}.${parseInt(m[1], 16)}` : os.release() || null)
-    })
-  })
+  return Promise.resolve(process.platform === 'win32' ? os.release() || null : null)
 }
 
 /** One check in flight at a time; a program and version already read are not asked again. */
