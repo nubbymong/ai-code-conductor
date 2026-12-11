@@ -285,10 +285,12 @@ test.describe('The Sentinel overlay, its marks and its Settings, beside mockup v
     record('marks', { bare, marked, tipA: await mark(A).getAttribute('title'), tipB: await mark(B).getAttribute('title') })
     expect(marked).toEqual(bare)
     await away()
-    const bar = await page().locator('[data-testid="status-group-aicc"]').boundingBox()
-    const right = (await logo(B).boundingBox())!
-    const left = Math.max(0, bar!.x - 12)
-    await page().screenshot({ path: path.join(OUT, 'sentinel-marks.png'), clip: { x: left, y: 0, width: right.x + right.width + 24 - left, height: bar!.y + bar!.height + 12 } })
+    // The three groups whole: AICC, then each assistant's.
+    const bar = (await page().locator('[data-testid="status-group-aicc"]').boundingBox())!
+    const last = (await page().locator(`[data-testid="status-group-${B}"]`).boundingBox())!
+    const left = Math.max(0, bar.x - 12)
+    record('marks-clip', { aicc: bar, last })
+    await page().screenshot({ path: path.join(OUT, 'sentinel-marks.png'), clip: { x: left, y: 0, width: last.x + last.width + 12 - left, height: bar.y + bar.height + 12 } })
     // A press opens Sentinel at that row.
     await mark(B).click()
     await expect(overlay()).toHaveAttribute('data-open', 'true')
