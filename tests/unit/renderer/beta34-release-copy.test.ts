@@ -260,6 +260,13 @@ describe('the cards, the onboarding pages, the README and the user guide (beta.3
     expect(s.withoutClaude!.bullets).toEqual((s.bullets ?? []).filter((b) => !b.includes('2.1.337')))
   })
 
+  it('the Tokenomics card counts this computer only', () => {
+    const s = trainingSteps.find((x) => x.id === 'tokenomics')!
+    expect(flat(s.summary)).toContain('cost you on this computer, as its header says (**This computer**)')
+    expect(flat(s.summary)).not.toContain('across every session')
+    expect(flat((s.bullets ?? []).join('\n'))).toContain('sessions on this computer')
+  })
+
   it('the cards say the one Restart, and the caret\'s Pick a conversation', () => {
     const c = flat(JSON.stringify(trainingSteps))
     expect(c).toContain('**Restart**, at the right of the status line, carries on with the same conversation, after a short warning')

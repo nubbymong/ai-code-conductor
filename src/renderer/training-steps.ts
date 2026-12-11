@@ -692,7 +692,7 @@ export const trainingSteps: TrainingStep[] = [
     sinceVersion: '1.5.10',
     section: 'admin',
     summary:
-      'Track every dollar Claude and Codex cost you across every session. A background indexer reads all of your transcripts (including subagent and sidechain files), dedups globally, and computes cost at query time from live pricing, so the dashboard opens instantly with a KPI row, charts, and a sessions table you can filter.',
+      'Track every dollar Claude and Codex cost you on this computer, as its header says (**This computer**). A background indexer reads all of your transcripts (including subagent and sidechain files), dedups globally, and computes cost at query time from live pricing, so the dashboard opens instantly with a KPI row, charts, and a sessions table you can filter.',
     highlights: [
       '**KPI row** -- Life-to-date, Last 7 days and Cache efficiency, each split between Claude Code and Codex when both have usage and no filter narrows the view',
       '**Charts** for daily spend, with a line per provider when both have spend in the range, and a per-model breakdown',
@@ -712,7 +712,7 @@ export const trainingSteps: TrainingStep[] = [
       'Filter by account to see which login is burning the budget, or by model to compare what each model costs across the same projects. Life-to-date may read lower than the old page -- the rebuild dedups and prices at current rates.',
     bullets: [
       'Instant-open dashboard: **KPI row**, **charts**, and a filterable **sessions table**',
-      'Track **token usage and costs** across all your Claude and Codex sessions',
+      'Track **token usage and costs** across all your Claude and Codex sessions on this computer',
       '**Filter** by provider, account, date, model, or project',
       'A model with no price reads **no price**, never $0',
       'Cost computed at query time from **live pricing** over a deduped index of every transcript',
