@@ -96,6 +96,7 @@ import { SSH_ATTENTION_OSC_PREFIX, SSH_ATTENTION_MAX_PAYLOAD, parseSshAttentionP
 import type { HookEvent } from '../shared/hook-types'
 import { adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, isCurrent, isLiveOrStarting, markRestart, pendingStart, pendingStarts, runningIds, runsById, setPendingStart, takeRestart, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
 import { repeatOf } from './sessions/run-input'
+import { walkCleanup, type CleanupCalls } from './sessions/release-table'
 import { setLaunchBindingPorts, lifecycleCore, noteLaunchProvider, mintCodexHooks, keepCodexHooks, bindCodexLease, bindCodexPane, bindLoggingRun, unbindLaunchFiles, unbindLaunchProvider, unbindLaunchTelemetry, unbindLaunchRegistrations, takeOverKeptLaunch, removeFailedLaunchFiles, keepServedToken, keptForItsTab, type KeptSessionTakenOver } from './sessions/launch-bindings'
 
 import * as path from 'path'
@@ -7024,85 +7025,32 @@ export function resizePty(sessionId: string, cols: number, rows: number): void {
   }
 }
 
-/**
- * Per-session resource + map hygiene shared by killPty (explicit kill) and the
- * natural-exit onExit cleanup block. Idempotent — every step is a no-op when the
- * entry is already absent — so it is safe to run on both paths (a user-kill fires
- * killPty AND later the async onExit with weAreCurrent, and a natural exit fires
- * only onExit). Consolidating here is what fixes the locality minors: codex
- * telemetry + the per-session buffers (sshOscBuffers / the channel paste
- * queue) used to be cleaned only by killPty, leaking on naturally-exiting
- * sessions. A run's input goes with the run (plan S2.4).
- */
-function cleanupSessionResources(sessionId: string): void {
-  // #48: release the shell-only profile hold. No-op for every other session.
-  const profileHold = shellOnlyProfileHolds.get(sessionId)
-  if (profileHold) {
-    shellOnlyProfileHolds.delete(sessionId)
-    profileHold()
-  }
-  unbindLaunchProvider(sessionId)
-  // P3.16 (M5): the integrity monitor's count of the PTY this ends starts again
-  // (round 1, N8: quietly, with no "session ended" event; the session's own
-  // exit ends the record). A Restart (and every respawn: spawnPty runs killPty
-  // first) starts a new process, and the renderer counts the bytes of each
-  // terminal mount from 0, so the new process's count starts from 0 too, on
-  // either ConPTY. A no-op when there is none.
-  getPtyIntegrityMonitor()?.resetSession(sessionId)
-  sshOscBuffers.delete(sessionId)
-  // #242 finding I1: drop ALL of this session's sentinel buffers alongside its
-  // OSC sibling above -- same per-session-map shape, same leak risk if omitted.
-  // All three kinds, not just 'setup': a session can die with its stage or arch
-  // sentinel still unresolved, and a per-kind clear only runs on resolve.
-  clearAllSshLineBuffers(sessionId)
-  // #242 finding F1 (b): drop this session's nonce so it can never leak into
-  // a future, unrelated spawn reusing the same sessionId.
-  sshNonceBySession.delete(sessionId)
-  sshEntryNonceBySession.delete(sessionId)
-  // item 4: the SSH connection target + tmux-persistence flag are DELIBERATELY
-  // NOT cleared here -- cleanupSessionResources runs on a natural PTY exit (a
-  // transient drop) too, where the tab stays and a later End must still reach
-  // the host. They are cleared only on deliberate close, in killPty (a respawn
-  // overwrites them, so a stale entry from an exited-but-open session is bounded
-  // and self-healing). See the maps' doc comment (adversarial review 2026-08-18).
-  cancelPastes(sessionId) // the channel paste queue: stop draining + drop pending (P1.5)
-  // Delete the per-session statusline status file so the watcher's poll
-  // fan-out stays bounded between boot sweeps (the reaper only unlinks
-  // files older than 3 days).
-  cleanupStatusFile(sessionId)
-  // Drop the session's background-context state (subagent depth + main
-  // transcript anchor) so those maps don't grow for the life of the install.
-  forgetSession(sessionId)
-  // T8b: drop any captured resume target so it can't leak into a future,
-  // unrelated spawn of the same sessionId. The respawn path captures fresh
-  // BEFORE calling killPty, so the just-captured target survives this clear.
-  clearLastResumeTarget(sessionId)
-  unbindLaunchTelemetry(sessionId)
-  // P3.10 round 1 (Q1): a Codex turn's pending idle mark goes with the run it
-  // was for (an exit, a Restart, a Switch), so a fresh run is never marked
-  // for its predecessor's turn.
-  clearCodexIdleAttention(sessionId)
-  // Clear the SSH flow controller too -- otherwise a stale entry keeps
-  // a closure over the old ptyProcess and a renderer click after
-  // session restart would write to a dead pty.
-  const flow = sshFlows.get(sessionId)
-  if (flow) {
-    try { flow.destroy() } catch { /* noop */ }
-    sshFlows.delete(sessionId)
-  }
-  unbindLaunchRegistrations(sessionId)
-  // SECURITY (adversarial review, FINDING 1): tear the session watchdog down
-  // here too, for the identical per-spawn isolation invariant. This runs from
-  // BOTH killPty (restart / deliberate close) and the natural-exit cleanup, and
-  // UNCONDITIONALLY — unlike onExit's own stopWatchdog, which sat under the
-  // weAreCurrent guard that a restart's stale exit skips. Without this, a
-  // watchdog armed by a local-Claude spawn survived a same-sessionId restart
-  // into a Codex / SSH / shell-only session and could send() its retry into that
-  // new PTY (shell-only + a custom retryMessage = arbitrary command execution).
-  // spawnPty calls killPty → here before the new spawn arms its own, so the new
-  // session inherits no watcher. Idempotent (no-op when none was running).
-  try { getWatchdogManager()?.stopWatchdog(sessionId) } catch { /* best-effort teardown */ }
+/** The cleanup rows (T3) of the release table (sessions/release-table.ts, where each row's why is written): what a run held,
+ *  by session id. Walked at every kill, again at the session's end, and by a local spawn that fails after its process
+ *  started; each call is a no-op when there is nothing to release. Not here on purpose: the SSH targets and the tmux flag
+ *  (the kill tail's), which a natural exit (a transient drop) keeps for a later End (adversarial review 2026-08-18). */
+const CLEANUP_ROWS: CleanupCalls = {
+  profileHold: (id) => { const hold = shellOnlyProfileHolds.get(id); if (hold) { shellOnlyProfileHolds.delete(id); hold() } },
+  launchProvider: (id) => unbindLaunchProvider(id),
+  integrityCount: (id) => getPtyIntegrityMonitor()?.resetSession(id),
+  statusTail: (id) => { sshOscBuffers.delete(id) },
+  sentinelBuffers: (id) => clearAllSshLineBuffers(id),
+  nonce: (id) => { sshNonceBySession.delete(id) },
+  entryNonce: (id) => { sshEntryNonceBySession.delete(id) },
+  pastes: (id) => cancelPastes(id),
+  statusFile: (id) => cleanupStatusFile(id),
+  backgroundContext: (id) => forgetSession(id),
+  resumeTarget: (id) => clearLastResumeTarget(id),
+  telemetry: (id) => unbindLaunchTelemetry(id),
+  idleMarks: (id) => clearCodexIdleAttention(id),
+  sshFlow: (id) => { const flow = sshFlows.get(id); if (!flow) return; try { flow.destroy() } catch { /* noop */ } sshFlows.delete(id) },
+  registrations: (id) => unbindLaunchRegistrations(id),
+  // SECURITY (adversarial review, FINDING 1): unconditionally, at every kill too, so no Watchdog outlives its run.
+  watchdog: (id) => { try { getWatchdogManager()?.stopWatchdog(id) } catch { /* best-effort teardown */ } },
 }
+
+/** Plan S2.5.1: the cleanup rows, in the table's order. */
+function cleanupSessionResources(sessionId: string): void { walkCleanup(CLEANUP_ROWS, sessionId) }
 
 /** P3.16a round 2 (Q5): a session a Restart killed whose next process has not
  *  started yet carries the record's Restart mark (session-directory.ts). The
