@@ -65,28 +65,45 @@ The product is right: the app's own screen reader and the Watchdog read that bor
 (test): the spec reads the top border by the same rule; the prompt row, the plain bottom rule
 and "no esc to interrupt" are read as before, so what at rest means is unchanged.
 
-Proof here (the check needs the built app and the real CLI, so it cannot run on this PC): a
-scratch script ran the old and the new reading over the two saved screens of run 48735509319
-(both now at rest, before not) and over six made screens (a plain border, as at beta.33: at rest;
-a named border with the placeholder text: at rest; a named border while busy, a name in the bottom
-rule only, no prompt row between the borders, a pointer with no space after it: not at rest). The
-end-to-end check itself is proved by the paste_e2e=readings dispatch on this lane's tip.
+Second round (the independent review of the first, tip efc1c9816): the Snap spec
+(tests/e2e/snap-windows.spec.ts, its Claude Code start at the readiness check, CLAUDE_READY_RE,
+three places) kept the same plain-rule reading. It was green on 48735504726 only because that run
+left snap_e2e_paste empty; with snap_e2e and snap_e2e_paste set (the dispatch inputs,
+.github/workflows/ci.yml) its Claude Code start would have waited out its whole start timeout the same way.
+So both specs now read it through one helper, tests/e2e/helpers/claude-ready.ts (claudePromptBox:
+the top border by TOP_BORDER_ROW_RE, the prompt row, the plain bottom rule on three rows;
+claudeScreenAtRest: that, and no "esc to interrupt" anywhere). The paste spec's reading moved
+there unchanged; the Snap spec's three checks (its at-rest read on two reads, the first-screen
+answers held back while the box shows, the wait at its prompt) use it, and its own reading is
+gone, so the two cannot drift apart again. tests/unit/e2e-claude-ready.test.ts holds it, and holds
+both specs to it (each imports the helper and draws no rule reading of its own).
+
+Proof here (the checks need the built app and the real CLI, so they cannot run on this PC):
+ - tests/unit/e2e-claude-ready.test.ts runs the helper as the specs do, on the screens Claude Code
+   2.1.332 really drew (the committed recordings under tests/fixtures/b32-capture/: a plain top
+   rule, and names from far past the row to just short of it, at 80 and 120 columns) and on made
+   shapes; 26 passed. Red under three mutants of the helper (the plain top rule only: 7 failed; no
+   "esc to interrupt" check: 3 failed; a prompt row that must be empty: 3 failed).
+ - a scratch script (detector-check-shared.mjs, run on the built helper) compared the shared
+   reading with the paste spec's own reading at efc1c9816 and with the Snap spec's at the lane base
+   c2aef4ea5 over 20,798 screens: the two saved screens of run 48735509319, the 51 recorded
+   2.1.332 screens (48 named, 3 plain), made shapes, and 20,736 generated plain-rule screens (indent,
+   rule length, trailing space, pointer shapes, bottom rule, a busy line). Same as the paste spec on
+   all of them (0 differences, box and at rest); same as the Snap spec's on every plain-rule screen
+   (0 differences); on all 54 named-border screens the shared reading is right (at rest unless a
+   turn runs) and the Snap spec's old reading found no prompt box at all.
+ - the end-to-end checks themselves are proved by dispatches of ci.yml on this lane's tip:
+   snap_e2e with snap_e2e_paste=gate, and paste_e2e=readings.
 
 ### What stands in until the pull request runs
 
 The Linux and macOS unit legs run only on the pull request. Until the orchestrator merges this
 lane and that run reports, items 1 and 2 rest on the Windows proofs above (the same failure
-reproduced, then green). Item 3 rests on its dispatch (both runners).
-
-### Open point
-
-tests/e2e/snap-windows.spec.ts keeps the same plain-rule detector (its CLAUDE_READY_RE). It was
-green on 48735504726 because that run did not run its paste part (snap_paste empty); with
-snap_paste set it would wait out its start the same way. Not this lane's file.
+reproduced, then green). Item 3 rests on its dispatches (the paste check on both runners; the Snap check's Claude Code start on its Windows runner).
 
 ### For the ADR-009 pass before stable (planning #320)
 
 No path of the ADR-009 table was touched. The one product change is the remote machines records
 store's read (src/main/remote-helper/machines.ts fileStore): one more error code read as "no file
 yet"; listed here so the pass can confirm it does not let a write replace records that are there.
-Nothing in the SSH statusline blast radius was touched. The two other changes are test files.
+Nothing in the SSH statusline blast radius was touched. The other changes are test files (the helper under tests/e2e/helpers/ is one).
