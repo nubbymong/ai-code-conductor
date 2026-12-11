@@ -43,6 +43,14 @@
 // them, its writes are refused, the log says why and its tab says so
 // (pty-handlers.ts: "Started without app tools", Restart).
 //
+// Review round 3 (planning #579): a tab whose session the update kept sets
+// aside a whole start's too, for its take-over can be refused and the start
+// then goes on as a fresh launch; a set is given back only at its session's
+// own end or at a failed or refused start (never at the kept session's
+// cleanup); one failed write drops the store, not other starts' sets, which
+// each write checks again; a start is counted among those waiting before its
+// first look at the store, so the batch that look starts is sized to it.
+//
 // With no proven blank to hand (none made yet, the step ahead failed, every
 // blank older than ten minutes), a token is NOT written
 // (fail closed): the writer gets an error with a fixed reason and logs it with
@@ -277,26 +285,39 @@ async function makeBlanks(): Promise<boolean> {
   if (folderId === null || credentialDirHardeningStartsIcacls(dir)) return freshBlanks(0) > 0
   const batch = randomBytes(8).toString('hex')
   const made: Array<{ file: string; name: string; id: string }> = []
-  for (let i = 0; i < want; i++) {
-    const name = `tok-${process.pid}-${batch}-${i}.blank`
-    const file = path.join(dir, name)
-    try {
-      fs.writeFileSync(file, '', { flag: 'wx', mode: TOKEN_FILE_MODE })
-    } catch {
-      break
+  // Up to BLANKS_BATCH_MAX synchronous creates in one turn of the main
+  // thread: noted, by their number alone, so freeze tracking names a stall in
+  // them (review round 3, planning #579).
+  const endMake = noteMainThreadOp(`make of ${want} blanks`)
+  try {
+    for (let i = 0; i < want; i++) {
+      const name = `tok-${process.pid}-${batch}-${i}.blank`
+      const file = path.join(dir, name)
+      try {
+        fs.writeFileSync(file, '', { flag: 'wx', mode: TOKEN_FILE_MODE })
+      } catch {
+        break
+      }
+      const id = realFileId(file)
+      if (id === null) { removeQuietly(file); continue }
+      made.push({ file, name: name.toLowerCase(), id })
     }
-    const id = realFileId(file)
-    if (id === null) { removeQuietly(file); continue }
-    made.push({ file, name: name.toLowerCase(), id })
+  } finally {
+    endMake()
   }
   if (made.length === 0) return freshBlanks(0) > 0
   // Dated from before the read that proves them, never after it.
   const at = performance.now()
   const proven = await protectFilesOwnerOnlyOffThread(path.join(dir, `tok-${process.pid}-${batch}-*.blank`))
   const sameFolder = realFolderId(dir) === folderId
-  for (const m of made) {
-    if (sameFolder && proven.has(m.name) && realFileId(m.file) === m.id) { blanks.push({ file: m.file, id: m.id, at }); blanksMade++ }
-    else removeQuietly(m.file)
+  const endCheck = noteMainThreadOp(`check of ${made.length} blanks`)
+  try {
+    for (const m of made) {
+      if (sameFolder && proven.has(m.name) && realFileId(m.file) === m.id) { blanks.push({ file: m.file, id: m.id, at }); blanksMade++ }
+      else removeQuietly(m.file)
+    }
+  } finally {
+    endCheck()
   }
   return freshBlanks(0) > 0
 }
@@ -442,9 +463,11 @@ export async function reserveSessionTokenFiles(sessionId: string, need: number, 
   startedWithout.delete(sessionId)
   let why = 'its token files could not be set aside'
   try {
+    // Counted among those waiting before its first look at the store, so a
+    // batch that look starts is sized to it (review round 3, planning #579).
+    waiting.set(sessionId, Math.max(need, waiting.get(sessionId) ?? 0))
     if (reserveNow(sessionId, need)) return true
     const began = performance.now()
-    waiting.set(sessionId, Math.max(need, waiting.get(sessionId) ?? 0))
     for (;;) {
       const left = waitMs - (performance.now() - began)
       if (left <= 0) { why = `no batch of owner-only files was ready within ${Math.round(waitMs / 1000)} s`; break }
@@ -519,15 +542,17 @@ function takeBlankFor(sessionId: string | undefined): Blank | null {
   return takeBlank()
 }
 
-/** A write into a blank failed before its move: whatever this run proved
- *  about the staging folder and its blanks is not serving it now. Every blank
- *  is dropped and the folder's proof forgotten (forgetHardenedDir), so the
- *  next start waits for a batch made and proven again. */
+/** A write into a blank failed before its move (the blank itself is removed
+ *  already): whatever this run proved about the staging folder is not serving
+ *  it now. The store is dropped and the folder's proof forgotten
+ *  (forgetHardenedDir), so the next start waits for a batch made and proven
+ *  again. What other starts set aside is kept (review round 3, planning #579):
+ *  each of those blanks is checked again at its own write (a real file, size 0,
+ *  one name, its identity, ten minutes), so a start past its hold is not left
+ *  without its files, with nothing on its tab, by a write that was not its own. */
 function stagingFailed(): void {
   for (const b of blanks) dropped.push(b.file)
   blanks = []
-  for (const set of reserved.values()) for (const b of set) dropped.push(b.file)
-  reserved.clear()
   try { forgetHardenedDir(localSessionStagingDir()) } catch { /* nothing remembered */ }
 }
 
