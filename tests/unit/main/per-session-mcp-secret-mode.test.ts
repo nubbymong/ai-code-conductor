@@ -1,6 +1,6 @@
 // HOST QUARANTINE: changes ACLs on temp folders (through the app's own folder hardening). [CI] [VM] only -- never run on the owner's machine.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mkdtempSync, rmSync, statSync, existsSync } from 'fs'
+import { mkdtempSync, rmSync, statSync, existsSync, mkdirSync, chmodSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 
@@ -89,11 +89,14 @@ describe('per-session mcp-config: the MCP token is not world-readable', () => {
     expect(staged!.opts).toMatchObject({ flag: 'wx', mode: 0o600 })
   })
 
-  it('creates ~/.claude through mkdirSecure and hardens it (never a bare mkdir)', () => {
+  // 2.1.3-beta.35 (planning #579): ~/.claude is the user's own Claude Code
+  // folder; the token file is protected on its own, and the folder's access
+  // list (its mode off Windows) is left as the user and their tools set it.
+  it('creates ~/.claude through mkdirSecure (never a bare mkdir), and does not make it owner-only', () => {
     writeLocalSessionMcpConfig('sess-1', true)
     const claudeDir = join(h.home, '.claude')
     expect(h.mkdirSecureCalls).toContain(claudeDir)
-    expect(h.hardenedDirs).toContain(claudeDir)
+    expect(h.hardenedDirs).not.toContain(claudeDir)
   })
 
   it.runIf(IS_POSIX)('the token file lands 0600 on disk', () => {
@@ -103,8 +106,11 @@ describe('per-session mcp-config: the MCP token is not world-readable', () => {
     expect(statSync(f).mode & 0o777).toBe(0o600)
   })
 
-  it.runIf(IS_POSIX)('leaves ~/.claude at 0700', () => {
+  it.runIf(IS_POSIX)('leaves the mode of ~/.claude as it found it (planning #579)', () => {
+    mkdirSync(join(h.home, '.claude'), { mode: 0o755 })
+    chmodSync(join(h.home, '.claude'), 0o755)
     writeLocalSessionMcpConfig('sess-1', true)
-    expect(statSync(join(h.home, '.claude')).mode & 0o777).toBe(0o700)
+    expect(statSync(join(h.home, '.claude')).mode & 0o777).toBe(0o755)
+    expect(statSync(getLocalSessionMcpConfigPath('sess-1')).mode & 0o777).toBe(0o600)
   })
 })

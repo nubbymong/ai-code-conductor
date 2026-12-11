@@ -3,10 +3,10 @@ import path from 'node:path'
 import { getConductorMcpPort, issueMcpSessionToken } from '../conductor-mcp-server'
 import { getProvider } from '../providers'
 import type { HeldToolRelay } from '../providers/types'
-import { atomicWriteSecure, mkdirSecure, hardenCredentialDir } from '../account-profiles'
 import { logWarn } from '../debug-logger'
 import { SID_RE } from '../session-helper/protocol'
 import { localSessionFilesDir } from './local-session-files-dir'
+import { writeSessionTokenFile } from './session-token-files'
 import { isAskConductorSession } from '../ask-conductor/ask-sessions'
 
 /**
@@ -154,7 +154,7 @@ export function writeLocalSessionSettings(sessionId: string, opts: WriteSessionS
   launchedWithoutAppStatusLine.add(sessionId)
   let appStatusLine = false
   const claudeDir = localSessionFilesDir()
-  // ~/.claude is created securely inside writeJsonSecurely (mkdirSecure + 0700) at
+  // ~/.claude is created securely inside writeJsonSecurely (mkdirSecure) at
   // write time -- no plain mkdir here, which would silently accept a pre-planted
   // junction. The settings.json read below fails closed if the dir is absent.
 
@@ -416,23 +416,23 @@ export function switchMcpConfigToHelper(a: { configPath: string; sessionId: stri
 }
 
 /**
- * Write the per-session status-URL file, 0600, through the same
- * mkdirSecure + hardenCredentialDir + atomic-rename writer the token-bearing
- * `mcp-<sid>.json` uses. Returns the path, or '' when the write failed — the
- * caller then omits argv[3] entirely rather than falling back to putting the URL
- * on the command line.
+ * Write the per-session status-URL file through the same token-file writer
+ * the token-bearing `mcp-<sid>.json` uses (session-token-files.ts: owner-only
+ * from its first byte, ~/.claude's own access list left alone, and no program
+ * started: this runs on the spawn path and, at a start, for each session an
+ * update kept, planning #579). Returns the path, or '' when the write
+ * failed — the caller then omits argv[3] entirely rather than falling back to
+ * putting the URL on the command line.
  *
  * Unlink-first so the rename lands on a fresh inode rather than through a
- * pre-existing symlink at the target (atomicWriteSecure stages and renames, but
+ * pre-existing symlink at the target (the writer stages and renames, but
  * a stale entry here is ours to clear either way).
  */
 export function writeLocalSessionStatusUrl(sessionId: string, statusUrl: string): string {
   const filePath = getLocalSessionStatusUrlPath(sessionId)
   try {
-    mkdirSecure(path.dirname(filePath))
-    hardenCredentialDir(path.dirname(filePath))
     try { fs.unlinkSync(filePath) } catch { /* absent is the normal case */ }
-    atomicWriteSecure(filePath, statusUrl, 0o600)
+    writeSessionTokenFile(filePath, statusUrl)
     return filePath
   } catch (err) {
     logWarn(`[per-session] secure write of ${path.basename(filePath)} failed (${String(err)}); statusline will use file delivery`)
@@ -473,12 +473,13 @@ export function removeLocalSessionMcpConfig(sessionId: string): void {
  * the sole gate on the loopback MCP server, and thus on `vision_eval` (arbitrary
  * JS in the embedded browser). Written with no file mode it landed 0644 on
  * POSIX: any other local user could read the token and drive the server. So
- * create ~/.claude through mkdirSecure (refuse a pre-planted reparse point) +
- * hardenCredentialDir (0700), stage-and-rename via atomicWriteSecure with an
- * explicit 0600, and do NOT fall back to a plain writeFileSync -- the old
- * fallback followed a planted symlink at the target and dropped the mode. Fail
- * closed: leave the previous file, log, and never throw (this runs on the spawn
- * path).
+ * it goes through the token-file writer (session-token-files.ts: ~/.claude
+ * made through mkdirSecure, refusing a pre-planted reparse point; the file
+ * owner-only from its first byte, staged and renamed; ~/.claude's own access
+ * list left alone, and no program started, planning #579), and does NOT fall
+ * back to a plain writeFileSync -- the old fallback followed a planted symlink
+ * at the target and dropped the mode. Fail closed: leave the previous file,
+ * log, and never throw (this runs on the spawn path).
  */
 function atomicJsonWrite(filePath: string, data: unknown): string {
   writeJsonSecurely(filePath, data)
@@ -487,11 +488,8 @@ function atomicJsonWrite(filePath: string, data: unknown): string {
 
 /** atomicJsonWrite's write, answering whether it wrote. */
 function writeJsonSecurely(filePath: string, data: unknown): boolean {
-  const dir = path.dirname(filePath)
   try {
-    mkdirSecure(dir)
-    hardenCredentialDir(dir)
-    atomicWriteSecure(filePath, JSON.stringify(data, null, 2), 0o600)
+    writeSessionTokenFile(filePath, JSON.stringify(data, null, 2))
     return true
   } catch (err) {
     logWarn(`[per-session] secure write of ${path.basename(filePath)} failed (${String(err)}); left the previous file`)

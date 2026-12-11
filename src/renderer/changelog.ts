@@ -43,6 +43,13 @@ export interface ChangelogEntry {
 // a backtick in a comment opens a phantom string and the parse fails.
 export const changelog: ChangelogEntry[] = [
   {
+    version: '2.1.3-beta.35',
+    date: '2026-12-11',
+    changes: [
+      { type: 'fix', description: 'Starting a session on this computer no longer freezes the app for many seconds, or for minutes, when another program has given itself access to your Claude Code folder. The app no longer locks that whole folder to your account at each start: it leaves the folder as you and your other programs set it, and protects only the files each session writes there with its private keys, which only you and the system can read from the moment they are written.' },
+    ],
+  },
+  {
     version: '2.1.3-beta.34',
     date: '2026-12-11',
     highlights: 'The Memory page is one tree of Claude Code\'s memory and rules, for this computer and each machine you added. One Restart, at the right of every session\'s status line, restarts the assistant where it runs, here or on a machine, and applies a waiting update after a short warning; the separate update pill and the Restart menu are gone. After an update where you chose Keep running, a notice says what came back. Claude Code starts with the tab\'s name as its session name, and /rename in it renames the tab. On a beta, a freeze of 5 s or more shows Froze on your tab, with Copy report. Ask Conductor on Claude Code 2.1.337 or later has a band of your machines and accounts, and /machines and /accounts panes.',

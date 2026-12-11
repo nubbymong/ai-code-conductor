@@ -2,12 +2,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import type { HookEventKind } from '../../shared/hook-types'
-import { atomicWriteSecure, mkdirSecure, hardenCredentialDir } from '../account-profiles'
 import { logWarn } from '../debug-logger'
 import { posixCanonicalLocalSettingsRootSync, GitPointerChangedError } from '../git-local-settings-root'
 import { decodeSettingsText } from '../settings-text'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { concatHookMaps, helperHooksBlockFor, type HelperHookTarget } from './helper-hook-commands'
+import { writeSessionTokenFile } from './session-token-files'
 
 // Injected hook events. SubagentStart/SubagentStop bracket subagent and
 // dynamic-workflow-agent execution so the status strip can pin its model +
@@ -462,17 +462,17 @@ function readJsonSafe(file: string): Record<string, unknown> {
 // handle is safe. Using a `.tmp.<pid>` suffix keeps concurrent callers
 // (different Electron processes in dev) from colliding on the tmp path.
 function writeJson(file: string, data: unknown): boolean {
-  const dir = path.dirname(file)
   try {
     // settings-<sid>.json carries the per-session X-CCC-Hook-Token in its hooks
-    // block, so write it owner-only through the same hardened path the MCP config
-    // uses: mkdirSecure refuses a planted ~/.claude junction, hardenCredentialDir
-    // makes the dir 0700, and atomicWriteSecure stages exclusively (wx) at 0600.
-    // The old plain writeFileSync (no mode) left it 0644 and its symlink-following
-    // fallback undid the per-session-settings hardening on the same file.
-    mkdirSecure(dir)
-    hardenCredentialDir(dir)
-    atomicWriteSecure(file, JSON.stringify(data, null, 2), 0o600)
+    // block, so write it owner-only through the same token-file writer the MCP
+    // config uses (session-token-files.ts): mkdirSecure refuses a planted
+    // ~/.claude junction, and the file is owner-only from its first byte,
+    // staged exclusively and renamed, with ~/.claude's own access list left
+    // alone and no program started (planning #579: this runs at a session
+    // start, on the main thread). The old plain writeFileSync (no mode) left
+    // it 0644 and its symlink-following fallback undid the per-session-settings
+    // hardening on the same file.
+    writeSessionTokenFile(file, JSON.stringify(data, null, 2))
     return true
   } catch (err) {
     // Fail closed: leave the existing file (base settings from

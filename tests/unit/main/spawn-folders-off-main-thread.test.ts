@@ -13,7 +13,8 @@
 //     dropped, none added), none of them on the main thread, and the event
 //     loop turns while each one runs; the spawn's own writers then start none;
 //   - the order: nothing is made inside a folder before that folder's
-//     hardening has answered, and nothing is written ahead into ~/.claude;
+//     hardening has answered, and nothing is written ahead into ~/.claude
+//     (nor into the staging folder, planning #579);
 //   - the off-thread hardening asks icacls exactly what the main-thread one
 //     asks, in the same order, for every folder shape the main-thread cases
 //     cover, and answers the same. The one read it can add (to prove a folder
@@ -71,6 +72,29 @@
 // steps can read their file identity; no access list on this machine is read
 // or written. The steps only run their Windows half on Windows, so these
 // cases run there (this machine and the Windows legs of CI).
+//
+// 2.1.3-beta.35 (planning #579): ~/.claude itself is never made owner-only
+// now, on either thread. When another tool's sandbox setup added a reader to
+// it, its re-lock rewrote the whole tree, each icacls run was killed at its
+// limit before it was done, and a writer that came before the step ahead had
+// answered ran it again on the main thread (a 21 s freeze, and a start
+// ended while it held). The token files go through the app's own small
+// owner-only folder in ~/.claude instead (the staging folder,
+// hooks/session-token-files.ts), and that folder is what the step ahead makes
+// owner-only. Where the cases below said ~/.claude they say the staging
+// folder now; what changed besides:
+//   - no icacls run of a whole start, ahead or at the spawn, names ~/.claude,
+//     and another tool's entry on it is left there;
+//   - the spawn's writers and its plugin step start no program on the main
+//     thread, whatever the step ahead did (done, failed, still running past
+//     the wait, or never armed for the writers);
+//   - a token is first written inside the staging folder once it is owner-only,
+//     and moved into place: owner-only from its first byte, at the same path;
+//   - a writer that comes before the folder is proven writes straight into
+//     ~/.claude, as a writer did when it could not make its folder owner-only,
+//     and says so once;
+//   - a canvas plugin not ready at an armed spawn is rebuilt off the thread,
+//     and that session launches without it.
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -245,6 +269,9 @@ import {
 } from '../../../src/main/account-profiles'
 import { ensureCanvasPlugin, ensureCanvasPluginOffThread, canvasPluginMaterialized, _resetCanvasPluginForTest } from '../../../src/main/canvas/canvas-plugin'
 import { writeLocalSessionSettings, writeLocalSessionMcpConfig, writeLocalSessionStatusUrl } from '../../../src/main/hooks/per-session-settings'
+import { injectHooks } from '../../../src/main/hooks/session-hooks-writer'
+import { localSessionStagingDir } from '../../../src/main/hooks/local-session-files-dir'
+import { sessionStagingReady, _resetSessionTokenFilesForTest } from '../../../src/main/hooks/session-token-files'
 import { armSpawnFoldersAhead, spawnFoldersWantHardeningAhead, hardenSpawnFoldersAhead, SPAWN_FOLDERS_WAIT_MS, _resetSpawnFoldersAheadForTest } from '../../../src/main/spawn-folders-ahead'
 
 /** The account name the process runs as, set for the test (never this machine's). */
@@ -257,6 +284,13 @@ let realHomedir: typeof os.homedir
 h.resources = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-spawn-ahead-res-'))
 const inTemp = (p: string) => !!p && path.resolve(p).startsWith(path.resolve(os.tmpdir()) + path.sep)
 const claudeDir = () => path.join(home, '.claude')
+/** The app's own folder in ~/.claude its token files are first written in (planning #579). */
+const stagingDir = () => path.join(claudeDir(), 'ccc-session-staging')
+/** The line a writer logs once when it writes straight into ~/.claude. */
+const DIRECT_LINE = 'written straight into the Claude Code folder'
+const directLines = (): string[] => h.warned.filter((w) => w.includes(DIRECT_LINE))
+/** The token files a spawn writes for `sid`. */
+const tokenFiles = (sid: string): string[] => [`settings-${sid}.json`, `mcp-${sid}.json`, `ccc-status-${sid}.url`]
 const pluginDir = () => path.join(h.resources, 'canvas-plugin')
 const underPlugin = (p: string) => path.resolve(p).toLowerCase().startsWith(pluginDir().toLowerCase())
 
@@ -317,11 +351,12 @@ async function turns(n: number): Promise<void> {
 }
 
 /** What the spawn does on the main thread (pty-manager.ts spawnPtyResolved):
- *  the status-URL file and the settings file, the MCP config, then the canvas
- *  plugin. */
+ *  the status-URL file and the settings file, the hooks written into that
+ *  settings file, the MCP config, then the canvas plugin. */
 function spawnWriters(sid: string): void {
   writeLocalSessionStatusUrl(sid, 'http://127.0.0.1:1/status?token=t')
   writeLocalSessionSettings(sid, { allowCanvasTools: true })
+  injectHooks({ sessionId: sid, settingsPath: path.join(claudeDir(), `settings-${sid}.json`), port: 1, secret: 'hook-secret', cwd: root, homeDir: home })
   writeLocalSessionMcpConfig(sid, true)
   expect(ensureCanvasPlugin()).toBe(pluginDir())
 }
@@ -359,6 +394,7 @@ beforeEach(() => {
   _resetAclStateForTest()
   _resetCanvasPluginForTest()
   _resetSpawnFoldersAheadForTest()
+  _resetSessionTokenFilesForTest()
 })
 afterEach(() => {
   userInfoSpy?.mockRestore()
@@ -375,10 +411,19 @@ afterAll(() => {
 })
 
 describe.runIf(process.platform === 'win32')('a local Claude Code start makes its folders owner-only off the main thread', () => {
-  it('before (the fake checked): the spawn\'s writers alone hold the main thread for fifteen icacls runs, the shape measured on CI', () => {
+  // The fake checked against the shape measured on CI, unarmed (before main
+  // has started): the plugin's rebuild, its six folders read and written, on
+  // the main thread as it always was there. Until beta.34 the token writers
+  // made ~/.claude owner-only first, three runs more: the fifteen measured.
+  // Mutation to prove this can fail: a writer making its folder owner-only
+  // again (hardenCredentialDir(dirname(file)) in writeSessionTokenFile).
+  it('before (the fake checked): unarmed, the plugin\'s rebuild alone holds the main thread, for its twelve icacls runs; the token writers start none, and no run names ~/.claude (planning #579)', () => {
     expect(USER, 'this test needs the account name').not.toBe('')
     learnPairAtStart()
-    expect(mainThreadRuns(() => spawnWriters('s1'))).toBe(15)
+    const seen = h.calls.length
+    expect(mainThreadRuns(() => spawnWriters('s1'))).toBe(12)
+    expect(h.calls.slice(seen).filter((c) => !underPlugin(c.argv[0])), 'every one of them the plugin\'s').toEqual([])
+    for (const f of tokenFiles('s1')) expect(fs.existsSync(path.join(claudeDir(), f)), f).toBe(true)
   })
 
   it('measured: the start runs every icacls run it used to, none on the main thread, the event loop turning while each runs; the spawn\'s writers then start none', async () => {
@@ -397,15 +442,16 @@ describe.runIf(process.platform === 'win32')('a local Claude Code start makes it
     expect(calls.filter((c) => c.how === 'main thread'), 'no icacls run on the main thread').toEqual([])
     expect(answered, 'each run answered only after the event loop turned with it running').toBe(calls.length)
     expect(otherWork, 'other work ran while the first icacls run was still running').toEqual([1])
-    // The same work as before: ~/.claude read, written and read again (the
-    // spawn made that read at its next writer), then each of the plugin's six
-    // folders read and written.
-    expect(calls.length, 'the fifteen runs the spawn made').toBe(15)
+    // The same work as before, with the staging folder where ~/.claude was
+    // (planning #579): it read, written and read again (the read that proves
+    // it), then each of the plugin's six folders read and written.
+    expect(calls.length, 'fifteen runs').toBe(15)
     const reads = calls.filter((c) => c.argv.length === 1).length
     const writes = calls.length - reads
-    expect(writes, 'every folder written owner-only, as the spawn wrote them').toBe(7)
-    expect(reads, 'each folder read, and ~/.claude read again once written').toBe(8)
-    expect(kinds(calls.filter((c) => path.resolve(c.argv[0]) === path.resolve(claudeDir())))).toEqual(['read', 'write', 'read'])
+    expect(writes, 'every folder written owner-only').toBe(7)
+    expect(reads, 'each folder read, and the staging folder read again once written').toBe(8)
+    expect(kinds(calls.filter((c) => samePath(c.argv[0], stagingDir())))).toEqual(['read', 'write', 'read'])
+    expect(calls.filter((c) => samePath(c.argv[0], claudeDir())), 'no run names ~/.claude').toEqual([])
     // Every one of them bounded as the main-thread run is (the folder hardened
     // at start ran there): a run that does not answer is ended at that limit.
     const limits = new Set(h.calls.slice(0, seen).filter((c) => c.how === 'main thread').map((c) => c.opts?.timeout))
@@ -415,11 +461,11 @@ describe.runIf(process.platform === 'win32')('a local Claude Code start makes it
     h.switchAsked = 0
     expect(spawnFoldersWantHardeningAhead(), 'nothing left to do ahead').toBe(false)
     expect(h.switchAsked, 'the settings file is not read to learn the plugin is ready').toBe(0)
-    // The spawn itself: every writer still hardens its folder first, and finds it done.
+    // The spawn itself: its writers write through the proven staging folder.
     expect(mainThreadRuns(() => spawnWriters('s1')), 'the spawn\'s writers start no icacls').toBe(0)
-    expect(fs.existsSync(path.join(claudeDir(), 'settings-s1.json'))).toBe(true)
-    expect(fs.existsSync(path.join(claudeDir(), 'mcp-s1.json'))).toBe(true)
-    expect(fs.existsSync(path.join(claudeDir(), 'ccc-status-s1.url'))).toBe(true)
+    for (const f of tokenFiles('s1')) expect(fs.existsSync(path.join(claudeDir(), f)), f).toBe(true)
+    expect(fs.readdirSync(stagingDir()), 'each moved into place').toEqual([])
+    expect(directLines(), 'none written straight into ~/.claude').toEqual([])
     // And the next start waits for nothing.
     expect(spawnFoldersWantHardeningAhead()).toBe(false)
     expect(mainThreadRuns(() => spawnWriters('s2'))).toBe(0)
@@ -453,7 +499,7 @@ describe.runIf(process.platform === 'win32')('a local Claude Code start makes it
     for (const s of h.saves.slice(offThread)) expect(fs.existsSync(s), 'gone').toBe(false)
   })
 
-  it('the order: nothing is made inside a plugin folder until its hardening has answered, and nothing is written ahead into ~/.claude', async () => {
+  it('the order: nothing is made inside a plugin folder until its hardening has answered, and nothing but the staging folder is made ahead in ~/.claude, with nothing written in it', async () => {
     learnPairAtStart()
     armSpawnFoldersAhead()
     const madeTooSoon: string[] = []
@@ -462,18 +508,21 @@ describe.runIf(process.platform === 'win32')('a local Claude Code start makes it
     }
     await drive(hardenSpawnFoldersAhead())
     expect(madeTooSoon).toEqual([])
-    expect(fs.readdirSync(claudeDir()), 'no token file is written ahead of the spawn').toEqual([])
+    expect(fs.readdirSync(claudeDir()), 'no token file is written ahead of the spawn').toEqual(['ccc-session-staging'])
+    expect(fs.readdirSync(stagingDir())).toEqual([])
     // The plugin's files are there, and its tree is what the spawn checks.
     expect(canvasPluginMaterialized()).toBe(true)
   })
 
-  it('with the built-in tools off, only ~/.claude is done ahead and the plugin is left alone', async () => {
+  it('with the built-in tools off, only the staging folder is done ahead and the plugin is left alone', async () => {
     h.conductorOn = false
     learnPairAtStart()
     armSpawnFoldersAhead()
     await drive(hardenSpawnFoldersAhead())
     expect(fs.existsSync(pluginDir())).toBe(false)
-    expect(credentialDirHardeningStartsIcacls(claudeDir())).toBe(false)
+    expect(localSessionStagingDir()).toBe(stagingDir())
+    expect(credentialDirHardeningStartsIcacls(stagingDir())).toBe(false)
+    expect(sessionStagingReady()).toBe(true)
     expect(spawnFoldersWantHardeningAhead()).toBe(false)
   })
 
@@ -494,33 +543,40 @@ describe.runIf(process.platform === 'win32')('a local Claude Code start makes it
     await drive(hardenSpawnFoldersAhead())
     const calls = h.calls.slice(seen)
     expect(calls.every((c) => c.how === 'off thread' && c.argv.length === 1), 'reads only, off the thread').toBe(true)
-    expect(calls.map((c) => c.argv[0])).toEqual([claudeDir()])
+    expect(calls.map((c) => c.argv[0])).toEqual([stagingDir()])
     expect(mainThreadRuns(() => spawnWriters('s3'))).toBe(0)
+    expect(directLines()).toEqual([])
   })
 
-  // Mutation to prove this can fail (with the cases' own): hardenSpawnFoldersAhead
-  // hardening ~/.claude whenever it is not proven, without asking whether it
-  // was tried in the last ten minutes (claudeDirWanted).
-  it('a folder the start could not make owner-only is left to the writer\'s own step on the main thread, as before, and the start does not wait for it again for ten minutes, nor try it again meanwhile for a start held for the plugin', async () => {
+  // Mutations to prove this can fail (with the cases' own): hardenSpawnFoldersAhead
+  // making the staging folder ready whenever it is not proven, without asking
+  // whether it was tried in the last ten minutes (stagingWanted); a writer
+  // making its folder owner-only when the staging folder is not ready.
+  it('a staging folder the start could not make owner-only: the writers write straight into ~/.claude, as a writer did when it could not make its folder owner-only, start no icacls and say so once; the start does not wait for it again for ten minutes, nor try it again meanwhile for a start held for the plugin', async () => {
     learnPairAtStart()
-    h.shapeFor = (t) => (path.resolve(t) === path.resolve(claudeDir()) ? { entries: [EVERYONE_FULL], refuseWrites: true } : { entries: [USERS_READ_INHERITED] })
+    h.shapeFor = (t) => (samePath(t, stagingDir()) ? { entries: [EVERYONE_FULL], refuseWrites: true } : { entries: [USERS_READ_INHERITED] })
     armSpawnFoldersAhead()
     await drive(hardenSpawnFoldersAhead())
-    expect(credentialDirHardeningStartsIcacls(claudeDir())).toBe(true)
-    // The plugin was done; ~/.claude was tried and is not waited for again.
+    expect(credentialDirHardeningStartsIcacls(stagingDir())).toBe(true)
+    expect(sessionStagingReady(), 'not proven').toBe(false)
+    // The plugin was done; the staging folder was tried and is not waited for again.
     expect(spawnFoldersWantHardeningAhead()).toBe(false)
     const resources = h.resources
     try {
       // A later start held for the plugin (the resources folder moved, so its
-      // tree is made again there) does that, and leaves ~/.claude alone.
+      // tree is made again there) does that, and leaves the staging folder alone.
       h.resources = fs.mkdtempSync(path.join(root, 'moved-res-'))
       expect(spawnFoldersWantHardeningAhead(), 'held, for the plugin').toBe(true)
       const seen = h.calls.length
       await drive(hardenSpawnFoldersAhead())
       expect(canvasPluginMaterialized()).toBe(true)
-      expect(h.calls.slice(seen).filter((c) => path.resolve(c.argv[0]) === path.resolve(claudeDir())).map((c) => c.argv), '~/.claude is not tried again').toEqual([])
-      // The writer hardens it itself, on the main thread, exactly as it did before.
-      expect(mainThreadRuns(() => writeLocalSessionMcpConfig('s1', true))).toBeGreaterThan(0)
+      expect(h.calls.slice(seen).filter((c) => samePath(c.argv[0], stagingDir())).map((c) => c.argv), 'the staging folder is not tried again').toEqual([])
+      expect(mainThreadRuns(() => spawnWriters('s1')), 'the spawn\'s writers start none').toBe(0)
+      for (const f of tokenFiles('s1')) expect(fs.existsSync(path.join(claudeDir(), f)), f).toBe(true)
+      expect(fs.readdirSync(stagingDir()), 'nothing went through it').toEqual([])
+      expect(mainThreadRuns(() => spawnWriters('s2'))).toBe(0)
+      expect(directLines(), 'said once').toHaveLength(1)
+      expect(h.calls.filter((c) => samePath(c.argv[0], claudeDir())), 'no run names ~/.claude').toEqual([])
       vi.advanceTimersByTime(TEN_MINUTES)
       expect(spawnFoldersWantHardeningAhead(), 'tried again ten minutes on').toBe(true)
     } finally {
@@ -528,14 +584,17 @@ describe.runIf(process.platform === 'win32')('a local Claude Code start makes it
     }
   })
 
-  it('a first start with no ~/.claude yet: the start makes it as its writers do, then hardens it, and still writes nothing into it', async () => {
+  it('a first start with no ~/.claude yet: the start makes it as its writers do, makes the staging folder in it and hardens that, and still writes nothing into either', async () => {
     fs.rmSync(claudeDir(), { recursive: true, force: true })
     learnPairAtStart()
     armSpawnFoldersAhead()
     await drive(hardenSpawnFoldersAhead())
-    expect(fs.readdirSync(claudeDir())).toEqual([])
-    expect(credentialDirHardeningStartsIcacls(claudeDir())).toBe(false)
+    expect(fs.readdirSync(claudeDir())).toEqual(['ccc-session-staging'])
+    expect(fs.readdirSync(stagingDir())).toEqual([])
+    expect(credentialDirHardeningStartsIcacls(stagingDir())).toBe(false)
+    expect(h.calls.filter((c) => samePath(c.argv[0], claudeDir())), 'no run names ~/.claude').toEqual([])
     expect(mainThreadRuns(() => spawnWriters('s1'))).toBe(0)
+    for (const f of tokenFiles('s1')) expect(fs.existsSync(path.join(claudeDir(), f)), f).toBe(true)
   })
 
   it('two starts at once (tabs restored together) share the work: the fifteen runs of one start, and the plugin\'s tree is not wiped under the first one\'s rebuild', async () => {
@@ -553,7 +612,10 @@ describe.runIf(process.platform === 'win32')('a local Claude Code start makes it
     expect(mainThreadRuns(() => spawnWriters('s1'))).toBe(0)
   })
 
-  it('a canvas plugin the start could not make ready is left to the spawn\'s own step on the main thread, as before, and the start does not wait for it again for ten minutes', async () => {
+  // Mutation to prove this can fail: ensureCanvasPlugin rebuilding the tree on
+  // the main thread once armed, as it did until beta.34 (no
+  // rebuildOffThreadOnly branch).
+  it('a canvas plugin the start could not make ready: the armed spawn launches without it and starts no icacls, the plugin is rebuilt off the thread for the next one (one rebuild, joined), and the start does not wait for it again for ten minutes (planning #579)', async () => {
     learnPairAtStart()
     armSpawnFoldersAhead()
     const resources = h.resources
@@ -566,14 +628,18 @@ describe.runIf(process.platform === 'win32')('a local Claude Code start makes it
     } finally {
       h.resources = resources
     }
-    expect(credentialDirHardeningStartsIcacls(claudeDir()), '~/.claude was done').toBe(false)
+    expect(credentialDirHardeningStartsIcacls(stagingDir()), 'the staging folder was done').toBe(false)
     expect(spawnFoldersWantHardeningAhead(), 'the plugin is not waited for again').toBe(false)
-    vi.advanceTimersByTime(TEN_MINUTES)
-    // ~/.claude read again on the main thread, so only the plugin is left to want.
-    expect(hardenDirAclWindows(claudeDir())).toBe(true)
-    expect(spawnFoldersWantHardeningAhead(), 'tried again ten minutes on').toBe(true)
-    // Until then the spawn's own step makes it, on the main thread, as it always did.
-    expect(mainThreadRuns(() => expect(ensureCanvasPlugin()).toBe(pluginDir()))).toBe(12)
+    const seen = h.calls.length
+    expect(mainThreadRuns(() => expect(ensureCanvasPlugin(), 'this session launches without it').toBeNull()), 'the spawn\'s own step starts none').toBe(0)
+    expect(mainThreadRuns(() => expect(ensureCanvasPlugin()).toBeNull()), 'nor a second spawn meanwhile').toBe(0)
+    expect(h.warned.filter((w) => w.includes('launches without it; it is made ready off the main thread')), 'said once').toHaveLength(1)
+    await drive(ensureCanvasPluginOffThread())
+    const calls = h.calls.slice(seen)
+    expect(calls.filter((c) => c.how === 'main thread')).toEqual([])
+    expect(calls.length, 'one rebuild\'s runs: the spawns\' and this call joined it').toBe(12)
+    expect(canvasPluginMaterialized()).toBe(true)
+    expect(mainThreadRuns(() => expect(ensureCanvasPlugin()).toBe(pluginDir())), 'the next spawn has it, and starts none').toBe(0)
   })
 
   // Mutation to prove this can fail: never release the plugin's join once a
@@ -592,8 +658,8 @@ describe.runIf(process.platform === 'win32')('a local Claude Code start makes it
       h.resources = resources
     }
     vi.advanceTimersByTime(TEN_MINUTES)
-    // ~/.claude read again on the main thread, so only the plugin is left to want.
-    expect(hardenDirAclWindows(claudeDir())).toBe(true)
+    // The staging folder read again (here, by the test), so only the plugin is left to want.
+    expect(hardenDirAclWindows(stagingDir())).toBe(true)
     expect(spawnFoldersWantHardeningAhead()).toBe(true)
     const seen = h.calls.length
     await drive(hardenSpawnFoldersAhead())
@@ -875,27 +941,29 @@ describe.runIf(process.platform === 'win32')('an off-thread icacls run that does
   // (`resolve(takeAclSaveFile(saveFile, true))`, whatever `err` is).
   for (const which of ['its first read', 'the read that proves it once written'] as const) {
     for (const [how, offThread] of readFailures) {
-      it(`~/.claude, ${which} ${how} having saved the owner-only list: nothing is remembered, and the writer's own step runs on the main thread`, async () => {
+      it(`the staging folder, ${which} ${how} having saved the owner-only list: nothing is remembered, and the writer writes straight into ~/.claude, starting no icacls`, async () => {
         learnPairAtStart()
         h.conductorOn = false
         // For its first read, a list that is not owner-only and writes refused,
         // so that read alone could prove it; for the proving read, a list the
         // write makes owner-only.
-        h.shapeFor = (t) => (samePath(t, claudeDir()) && which === 'its first read'
+        h.shapeFor = (t) => (samePath(t, stagingDir()) && which === 'its first read'
           ? { entries: [EVERYONE_FULL], refuseWrites: true }
           : { entries: [USERS_READ_INHERITED, AUTH_MODIFY_INHERITED] })
         const failing = which === 'its first read' ? 1 : 2
         let reads = 0
-        h.failRun = (argv) => (argv.length === 1 && samePath(argv[0], claudeDir()) && ++reads === failing
+        h.failRun = (argv) => (argv.length === 1 && samePath(argv[0], stagingDir()) && ++reads === failing
           ? { offThread, mainThread: { status: null }, saved: ownerOnly() }
           : null)
         armSpawnFoldersAhead()
         await drive(hardenSpawnFoldersAhead())
         h.failRun = null
         expect(reads, 'the read that fails was made').toBeGreaterThanOrEqual(failing)
-        expect(credentialDirHardeningStartsIcacls(claudeDir()), 'not remembered as owner-only').toBe(true)
-        expect(mainThreadRuns(() => writeLocalSessionMcpConfig('s1', true)), 'the writer makes ~/.claude owner-only itself').toBeGreaterThan(0)
+        expect(credentialDirHardeningStartsIcacls(stagingDir()), 'not remembered as owner-only').toBe(true)
+        expect(sessionStagingReady(), 'not proven').toBe(false)
+        expect(mainThreadRuns(() => writeLocalSessionMcpConfig('s1', true)), 'the writer starts none').toBe(0)
         expect(fs.existsSync(path.join(claudeDir(), 'mcp-s1.json'))).toBe(true)
+        expect(fs.readdirSync(stagingDir()), 'not written through it').toEqual([])
       })
     }
   }
@@ -977,7 +1045,7 @@ describe.runIf(process.platform === 'win32')('an off-thread icacls run that does
 describe.runIf(process.platform === 'win32')('a start waits a bounded time for its folders', () => {
   // Mutation to prove this can fail: hardenSpawnFoldersAhead hands back the
   // work itself, with no bound.
-  it('a start whose icacls run does not answer waits no longer than one run\'s time limit and as long again, then goes on; the writer makes ~/.claude owner-only itself on the main thread, as before, and the work runs on to its end', async () => {
+  it('a start whose icacls run does not answer waits no longer than one run\'s time limit and as long again, then goes on; the writer writes straight into ~/.claude, starting no icacls, and the work runs on to its end, after which the writers go through the staging folder', async () => {
     expect(SPAWN_FOLDERS_WAIT_MS, 'longer than one run may take').toBeGreaterThan(ICACLS_TIMEOUT_MS)
     expect(SPAWN_FOLDERS_WAIT_MS, 'one run\'s limit and a margin, no more').toBeLessThanOrEqual(2 * ICACLS_TIMEOUT_MS)
     learnPairAtStart()
@@ -995,14 +1063,18 @@ describe.runIf(process.platform === 'win32')('a start waits a bounded time for i
     await turns(5)
     expect(goneOn, 'gone on at the bound').toBe(true)
     expect(h.warned.filter((w) => w.includes('ahead of the start within')), 'it logs that it waited out the bound').toHaveLength(1)
-    expect(mainThreadRuns(() => writeLocalSessionMcpConfig('s1', true)), 'the writer\'s own step').toBeGreaterThan(0)
+    expect(mainThreadRuns(() => writeLocalSessionMcpConfig('s1', true)), 'the writer starts none').toBe(0)
     expect(fs.existsSync(path.join(claudeDir(), 'mcp-s1.json'))).toBe(true)
-    // The run answers at last, and the work goes on to its end off the thread:
-    // that read, made before the writer's and answered after it, finds the
-    // folder owner-only and proves it.
+    expect(directLines(), 'it says so').toHaveLength(1)
+    // The run answers at last, and the work goes on to its end off the thread,
+    // proving the staging folder: the next write goes through it.
     for (let i = 0; i < 50 && h.pending.length > 0; i++) await answerOne()
     expect(h.pending.length).toBe(0)
-    expect(credentialDirHardeningStartsIcacls(claudeDir()), 'proven once that read answered').toBe(false)
+    expect(credentialDirHardeningStartsIcacls(stagingDir()), 'proven once its runs answered').toBe(false)
+    expect(sessionStagingReady()).toBe(true)
+    expect(mainThreadRuns(() => writeLocalSessionMcpConfig('s2', true))).toBe(0)
+    expect(fs.existsSync(path.join(claudeDir(), 'mcp-s2.json'))).toBe(true)
+    expect(h.calls.filter((c) => samePath(c.argv[0], claudeDir())), 'no run names ~/.claude').toEqual([])
   })
 
   // Mutation to prove this can fail: leave the bound's timer running once the
@@ -1017,7 +1089,7 @@ describe.runIf(process.platform === 'win32')('a start waits a bounded time for i
     const { value, answered } = await drive(hardenSpawnFoldersAhead())
     expect(answered, 'its runs were made, and answered').toBeGreaterThan(0)
     expect(value, 'it answers that the work ended in time').toBe(true)
-    expect(credentialDirHardeningStartsIcacls(claudeDir()), 'done in time').toBe(false)
+    expect(credentialDirHardeningStartsIcacls(stagingDir()), 'done in time').toBe(false)
     expect(vi.getTimerCount() - before, 'the bound\'s timer is cleared once the work is done').toBe(0)
     vi.advanceTimersByTime(SPAWN_FOLDERS_WAIT_MS)
     await turns(3)
@@ -1049,7 +1121,7 @@ describe.runIf(process.platform === 'win32')('a start waits a bounded time for i
     // The work goes on to its end; a wait for folders done by then answers
     // that the work ended in time.
     for (let i = 0; i < 50 && h.pending.length > 0; i++) await answerOne()
-    expect(credentialDirHardeningStartsIcacls(claudeDir()), 'proven once its runs answered').toBe(false)
+    expect(credentialDirHardeningStartsIcacls(stagingDir()), 'proven once its runs answered').toBe(false)
     expect((await drive(hardenSpawnFoldersAhead())).value).toBe(true)
   })
 
@@ -1419,6 +1491,117 @@ describe.runIf(process.platform === 'win32')('the plugin\'s rebuild hands out on
       expect(h.calls.filter((c) => samePath(c.argv[0], P)), 'nothing asked of icacls about it').toEqual([])
     })
   }
+})
+
+// planning #579: each token file protected on its own, and ~/.claude left
+// as the user and their other tools set it.
+describe.runIf(process.platform === 'win32')('a session\'s token files are owner-only from their first byte, and ~/.claude is left as the user\'s tools set it (planning #579)', () => {
+  /** The token file a staging file is for, by its name. */
+  const forFile = (f: string): string => path.basename(f).replace(/\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/, '')
+  const isOwnerOnly = (dir: string): boolean => {
+    try { return JSON.stringify(fakeFolder(dir).entries) === JSON.stringify(ownerOnly()) } catch { return false }
+  }
+
+  // Mutation to prove this can fail: write a token file straight into
+  // ~/.claude with the staging folder proven (writeSessionTokenFile never
+  // taking writeThroughStaging).
+  it('with the staging folder proven, each token file\'s bytes are first written inside it, while it is owner-only, in a file created exclusive at 0600, and then moved into place in ~/.claude', async () => {
+    learnPairAtStart()
+    armSpawnFoldersAhead()
+    await drive(hardenSpawnFoldersAhead())
+    expect(isOwnerOnly(stagingDir()), 'the staging folder is owner-only').toBe(true)
+    const first = new Map<string, { dir: string; ownerOnly: boolean; opts: unknown }>()
+    const realWrite = fs.writeFileSync
+    const spy = vi.spyOn(fs, 'writeFileSync').mockImplementation(((file: fs.PathOrFileDescriptor, data: string | NodeJS.ArrayBufferView, opts?: fs.WriteFileOptions) => {
+      const name = forFile(String(file))
+      if (tokenFiles('s1').includes(name) && !first.has(name)) {
+        const dir = path.dirname(String(file))
+        first.set(name, { dir, ownerOnly: isOwnerOnly(dir), opts })
+      }
+      return realWrite(file, data, opts)
+    }) as typeof fs.writeFileSync)
+    try {
+      expect(mainThreadRuns(() => spawnWriters('s1'))).toBe(0)
+    } finally {
+      spy.mockRestore()
+    }
+    for (const f of tokenFiles('s1')) {
+      const w = first.get(f)
+      expect(w, `${f} was written`).toBeDefined()
+      expect(samePath(w!.dir, stagingDir()), `${f}: first written in the staging folder, not in ${w!.dir}`).toBe(true)
+      expect(w!.ownerOnly, `${f}: the folder was owner-only at its first byte`).toBe(true)
+      expect(w!.opts, `${f}: created exclusive, 0600`).toMatchObject({ flag: 'wx', mode: 0o600 })
+      expect(fs.existsSync(path.join(claudeDir(), f)), `${f} in place`).toBe(true)
+    }
+    expect(fs.readFileSync(path.join(claudeDir(), 'ccc-status-s1.url'), 'utf8')).toBe('http://127.0.0.1:1/status?token=t')
+    expect(JSON.stringify(JSON.parse(fs.readFileSync(path.join(claudeDir(), 'settings-s1.json'), 'utf8')).hooks), 'the hooks token in the settings file').toContain('hook-secret')
+    expect(fs.readdirSync(stagingDir()), 'nothing left behind').toEqual([])
+  })
+
+  // Mutation to prove this can fail: make ~/.claude owner-only again, on
+  // either thread (the step ahead hardening localSessionFilesDir() as beta.34
+  // did, or a writer hardening its own folder).
+  it('a reader another tool added to ~/.claude stays: no icacls run of a whole start, ahead, at the spawn, ten minutes on, or for a session kept through an update, names ~/.claude', async () => {
+    learnPairAtStart()
+    armSpawnFoldersAhead()
+    await drive(hardenSpawnFoldersAhead())
+    expect(mainThreadRuns(() => spawnWriters('s1'))).toBe(0)
+    // A session kept through an update: its status line file emptied at the
+    // next start (launch-bindings.ts holdKeptLaunchFiles).
+    expect(mainThreadRuns(() => writeLocalSessionStatusUrl('s1', '')), 'the kept session\'s file starts none').toBe(0)
+    expect(fs.readFileSync(path.join(claudeDir(), 'ccc-status-s1.url'), 'utf8')).toBe('')
+    vi.advanceTimersByTime(TEN_MINUTES)
+    expect(mainThreadRuns(() => spawnWriters('s2'))).toBe(0)
+    await drive(hardenSpawnFoldersAhead())
+    await turns(3)
+    expect(h.pending, 'nothing left running').toEqual([])
+    expect(h.calls.filter((c) => samePath(c.argv[0], claudeDir())), 'no run names ~/.claude').toEqual([])
+    expect(h.calls.filter((c) => c.how === 'main thread' && !samePath(c.argv[0], path.join(root, 'config'))), 'no main-thread run but the folder the test hardened at start').toEqual([])
+  })
+
+  // Mutations to prove this can fail: sessionStagingReady answering false once
+  // the proof is ten minutes old (the writer then writes straight into
+  // ~/.claude); sessionStagingReady not starting the read again (no
+  // `void prepareSessionStagingDir()`). The start's own ask joins that read
+  // through prepareSessionStagingDir and, below it, hardenCredentialDirOffThread,
+  // which joins a folder's runs by itself (its own cases above), so taking
+  // the join out of prepareSessionStagingDir alone changes no run.
+  it('ten minutes on, a writer still writes through the staging folder and has it read again off the thread without waiting, and a start asked meanwhile joins that read rather than starting its own', async () => {
+    h.conductorOn = false
+    learnPairAtStart()
+    armSpawnFoldersAhead()
+    await drive(hardenSpawnFoldersAhead())
+    vi.advanceTimersByTime(TEN_MINUTES)
+    const seen = h.calls.length
+    expect(mainThreadRuns(() => writeLocalSessionMcpConfig('s1', true)), 'the writer starts none on the main thread').toBe(0)
+    expect(directLines(), 'written through the staging folder').toEqual([])
+    expect(fs.existsSync(path.join(claudeDir(), 'mcp-s1.json'))).toBe(true)
+    await turns(3)
+    expect(h.pending.length, 'its read started off the thread').toBe(1)
+    await drive(hardenSpawnFoldersAhead())
+    expect(h.calls.slice(seen).map((c) => `${c.how} ${kinds([c])[0]} ${path.relative(claudeDir(), c.argv[0])}`)).toEqual(['off thread read ccc-session-staging'])
+    expect(sessionStagingReady()).toBe(true)
+  })
+
+  // Mutation to prove this can fail: keep the proof when the folder at the
+  // path is no longer the one proven (no realFolderId check in
+  // sessionStagingReady).
+  it('a staging folder swapped for another after it was proven is not written through: the writer writes straight into ~/.claude, starting no icacls, and the next start proves the new one', async () => {
+    h.conductorOn = false
+    learnPairAtStart()
+    armSpawnFoldersAhead()
+    await drive(hardenSpawnFoldersAhead())
+    expect(sessionStagingReady()).toBe(true)
+    fs.rmSync(stagingDir(), { recursive: true, force: true })
+    fs.mkdirSync(stagingDir())
+    expect(sessionStagingReady(), 'not the folder proven').toBe(false)
+    expect(mainThreadRuns(() => writeLocalSessionMcpConfig('s1', true))).toBe(0)
+    expect(directLines()).toHaveLength(1)
+    expect(fs.existsSync(path.join(claudeDir(), 'mcp-s1.json'))).toBe(true)
+    expect(spawnFoldersWantHardeningAhead(), 'the next start is held for the new one').toBe(true)
+    await drive(hardenSpawnFoldersAhead())
+    expect(sessionStagingReady(), 'and proves it').toBe(true)
+  })
 })
 
 // What turns all of this on in the app is one line of index.ts. The cases
