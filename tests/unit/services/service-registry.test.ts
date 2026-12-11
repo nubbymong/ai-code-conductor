@@ -217,6 +217,13 @@ describe('service registry: the MCP server row comes from the server\'s own stat
     expect([r.state, r.lastError]).toEqual(['listening', null])
   })
 
+  // 2.1.3-beta.34 lane ND: the row's Relaunch is starting it again.
+  it('restarting while its Relaunch runs, whatever the last start said', () => {
+    const r = mcpServerRow({ running: false, port: 0, startError: { message: 'Port 19333 is in use', ts: 77 }, relaunching: true })
+    expect([r.state, r.port]).toEqual(['restarting', null])
+    expect(mcpServerRow({ running: true, port: 0, relaunching: true }).state).toBe('restarting')
+  })
+
   it('is read on every snapshot, so the row follows the server', () => {
     let state = { running: false, port: 0 }
     const reg = createServiceRegistry(sources({ mcp: () => state }))
@@ -341,6 +348,28 @@ describe('service registry: restart goes to whatever owns the row', () => {
     const { reg, owners } = wired()
     expect(reg.restart('mcp')).toEqual({ ok: false, reason: 'not-restartable' })
     for (const owner of Object.values(owners)) expect(owner.manualRestart).not.toHaveBeenCalled()
+  })
+
+  // 2.1.3-beta.34 lane ND (the approved Services v3 mockup): its row's
+  // Relaunch goes to the MCP server's own keeper, and to nobody else.
+  it('the MCP server\'s Relaunch goes to its keeper alone, with the keeper\'s answer', () => {
+    const hooks = supervised(row('hooks', 'Hooks gateway', 'utility-process'))
+    const logging = supervised(row('logging', 'Session logging', 'utility-process'))
+    const tokenomics = supervised(row('tokenomics', 'Tokenomics', 'utility-process'))
+    const wd = watchdog()
+    const mcpRelaunch = vi.fn(() => ({ ok: true }))
+    const reg = createServiceRegistry(sources({
+      hooks: () => hooks, logging: () => logging, tokenomics: () => tokenomics, watchdog: () => wd,
+      mcp: () => ({ running: false, port: 0 }), mcpRelaunch,
+    }))
+    expect(reg.restart('mcp')).toEqual({ ok: true })
+    expect(mcpRelaunch).toHaveBeenCalledTimes(1)
+    for (const owner of [hooks, logging, tokenomics, wd]) expect(owner.manualRestart).not.toHaveBeenCalled()
+    mcpRelaunch.mockReturnValueOnce({ ok: false, reason: 'busy' } as never)
+    expect(reg.restart('mcp')).toEqual({ ok: false, reason: 'busy' })
+    // Another row's restart never reaches it.
+    reg.restart('hooks')
+    expect(mcpRelaunch).toHaveBeenCalledTimes(2)
   })
 
   it('an id that is not a registered row reaches no owner', () => {

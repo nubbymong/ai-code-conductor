@@ -242,6 +242,12 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const restart = (id: string) => {
     void window.electronAPI.serviceHealth.restart(id).then((r) => say(r?.ok ? 'Restarting' : 'Not restarted')).catch(() => say('Not restarted'))
   }
+  // The MCP server's Relaunch (2.1.3-beta.34): the same route in main
+  // (serviceHealth:restart), which starts that server again while it is
+  // down; a press while one runs starts nothing (main answers busy).
+  const relaunch = (id: string) => {
+    void window.electronAPI.serviceHealth.restart(id).then((r) => say(r?.ok ? 'Relaunching' : 'Not relaunched')).catch(() => say('Not relaunched'))
+  }
 
   // Check now, Start and Reconnect: This computer's self-test (it brings a
   // failed helper back), a machine's Check (it reaches the machine again).
@@ -350,6 +356,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
                     onToggle={() => toggle(key)}
                     onMenu={(at) => openMenu(key, `${s.label} actions`, items, at)}
                     onRestart={() => restart(s.id)}
+                    onRelaunch={() => relaunch(s.id)}
                   />
                 )
               })}
