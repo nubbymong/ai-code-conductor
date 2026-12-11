@@ -218,5 +218,24 @@ the comparison and the app's shared one to identical verdicts.
 5. The updater compares the published tag against the installed version for the
    user's channel and offers it only if it outranks what's installed.
 
+## Discord announcements
+
+The last step of `release.yml`'s `release` job announces a published release on
+Discord (`scripts/release-discord-notify.mjs`, aicc_planning#575), after the
+manifest gate passed and the release is published. Two repository Actions
+secrets hold the webhooks: `DISCORD_STABLE_WEBHOOK_URL` for `channel=stable` and
+`DISCORD_BETA_WEBHOOK_URL` for `channel=beta` (which is how `-beta.N` and `-rc.N`
+are cut). A dev build and a dry run are never announced. The message carries the
+version, a short summary from the generated notes (with one line when the release
+has warnings) and the release link, with mentions off. There is one announcement
+per tag and built commit: after Discord accepts the post, a hidden
+`<!-- discord-announced ... -->` line is added to the release body, so a re-run
+of the same commit skips, a rolling re-release built from a new commit posts once
+as a re-release, and a repaired draft posts once, when it is published. Delete
+that line and the next run posts again. A missing secret or a Discord failure is
+a warning on the run, never a failed release; nothing is posted later on its own.
+Re-running the release job announces it then; that run takes the rolling
+re-release path and uploads the release's assets again.
+
 See also: `CONTRIBUTING.md` (release process, issue lifecycle, changelog) and the
 ADRs under `architecture/decisions/`.
