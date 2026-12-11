@@ -417,6 +417,10 @@ const NOT_EMPTIED = 'the help folder could not be emptied'
 const NOT_EXACT = 'the help folder is not the app\'s own files after a rebuild'
 const NOT_READY = 'the help folder was not made ready ahead of the start'
 
+/** The help folder being made ready ahead, by its path as Windows compares
+ *  it: a second call joins the first. */
+const preparingAhead = new Map<string, Promise<void>>()
+
 /**
  * 2.1.3-beta.35 (planning #579): the help folder made ready for an Ask
  * Conductor start AHEAD of it, with its hardening off the main thread
@@ -428,9 +432,24 @@ const NOT_READY = 'the help folder was not made ready ahead of the start'
  * awaits it, bounded, once the runs in the folder have ended. Never rejects:
  * whatever it could not do, ensureHelpWorkspace refuses (no Ask start) rather
  * than running icacls on the main thread.
+ *
+ * A call while one for the same folder runs joins it (review round 2,
+ * planning #579), as prepareSessionStagingDir does: two Ask Conductor starts
+ * at once never empty and make the folder again under each other.
  */
-export async function prepareHelpWorkspaceAhead(resourcesDir: string, opts?: { appVersion?: string; platform?: NodeJS.Platform }): Promise<void> {
-  if (!startWorkOffThreadOnly()) return
+export function prepareHelpWorkspaceAhead(resourcesDir: string, opts?: { appVersion?: string; platform?: NodeJS.Platform }): Promise<void> {
+  if (!startWorkOffThreadOnly()) return Promise.resolve()
+  let key: string
+  try { key = path.resolve(helpWorkspaceDir(resourcesDir)).toLowerCase() } catch { return Promise.resolve() }
+  const running = preparingAhead.get(key)
+  if (running) return running
+  const run = prepareAhead(resourcesDir, opts)
+  preparingAhead.set(key, run)
+  void run.then(() => { if (preparingAhead.get(key) === run) preparingAhead.delete(key) })
+  return run
+}
+
+async function prepareAhead(resourcesDir: string, opts?: { appVersion?: string; platform?: NodeJS.Platform }): Promise<void> {
   try {
     const dir = helpWorkspaceDir(resourcesDir)
     mkdirSecure(dir)
