@@ -910,8 +910,8 @@ export class SessionHelperManager implements MachinesSource {
   /** This run began after a crash: what the store holds is kept, not ended. */
   private afterCrash = false
   /** 2.1.3-beta.35 (planning #580): the running mark this run last wrote
-   *  says "update" (markRunning). */
-  private markSaysUpdate = false
+   *  has a reason ("update" or "kept", markRunning). */
+  private markKeeps = false
   /** A normal quit has begun: nothing new is held or kept. */
   private quitting = false
   /** An app update let go of the held terminals (releaseForUpdate): nothing
@@ -1125,34 +1125,43 @@ export class SessionHelperManager implements MachinesSource {
     this.state = 'starting'
     let crashed = false
     let updated = false
+    // 2.1.3-beta.35 (planning #580): the last run ended (a crash, a start
+    // killed) while a session an update kept still waited for its tab.
+    let keptWaiting = false
     try {
       fs.mkdirSync(this.root, { recursive: true, mode: 0o700 })
       const marker = path.join(this.root, MARKER)
       crashed = opts.atStartup && fs.existsSync(marker)
       // An update's mark takes the same path; only the log line differs.
-      if (crashed) updated = markReason(marker) === 'update'
-      // 2.1.3-beta.35 (planning #580): an update's mark is left as it is
-      // here, with its reason, until this start has kept what the update
-      // kept (below). A start that does not get that far (killed while it
-      // held, as a start of beta.34 was, or ended by a second start) leaves
-      // the next start the update's mark, not a crash's, so that one keeps
-      // the update's sessions for their tabs too.
-      if (!updated) this.writeMarker()
+      const reason = crashed ? markReason(marker) : null
+      updated = reason === 'update'
+      keptWaiting = reason === 'kept'
+      // 2.1.3-beta.35 (planning #580): an update's mark, or the mark of a run
+      // whose kept sessions still waited, is left as it is here, with its
+      // reason, until this start has kept them (below). A start that does
+      // not get that far (killed while it held, as a start of beta.34 was,
+      // or ended by a second start) leaves the next start the same mark, not
+      // a crash's, so that one keeps those sessions for their tabs too.
+      if (!updated && !keptWaiting) this.writeMarker()
     } catch (err) {
       this.deps.log(`[session-helper] the helper folder could not be prepared: ${message(err)}`)
     }
     this.afterCrash = crashed
+    // Only a start that follows the update itself: one after a run that
+    // ended while the update's sessions waited is a crash's (its log line
+    // says so, and the restore notice is not given), though those sessions
+    // are kept for their tabs all the same.
     this.afterUpdate = crashed && updated
     // What the last run's update kept running (S16 steps 4 and 5): each one
     // its restored tab can take over is kept for it, now, before any tab
     // starts; any other is logged and what it left on disk goes now, and the
     // session is ended below with every other agent session in the store.
-    this.keptAtStart(crashed && updated)
-    // The running mark of this run: it still says "update" while a session
-    // the update kept waits for its tab (markRunning), so a start or a run
-    // that ends before every one is taken over or ended leaves them to the
-    // next start, which keeps them for their tabs again.
-    if (updated) {
+    this.keptAtStart(crashed && (updated || keptWaiting))
+    // The running mark of this run: it says "kept" while a session the
+    // update kept waits for its tab (markRunning), so a start or a run that
+    // ends before every one is taken over or ended leaves them to the next
+    // start, which keeps them for their tabs again, and logs a crash.
+    if (updated || keptWaiting) {
       try {
         this.markRunning()
       } catch (err) {
@@ -3058,29 +3067,32 @@ export class SessionHelperManager implements MachinesSource {
   }
 
   /** The app's running mark: there while the app runs, gone after a normal quit. */
-  private writeMarker(reason?: 'update'): void {
+  private writeMarker(reason?: 'update' | 'kept'): void {
     fs.writeFileSync(path.join(this.root, MARKER), JSON.stringify({ v: 1, pid: process.pid, at: this.deps.now(), ...(reason ? { reason } : {}) }))
-    this.markSaysUpdate = reason === 'update'
+    this.markKeeps = reason !== undefined
   }
 
   /**
    * 2.1.3-beta.35 (planning #580): the running mark as this run's state says
-   * it: "update" while an update lets go of the sessions (releaseForUpdate),
-   * or while a session the last update kept still waits for its tab to take
-   * it over (keptForTabs), and the usual mark otherwise. A run that ends
+   * it: "update" while an update lets go of the sessions (releaseForUpdate);
+   * "kept" while a session the last update kept still waits for its tab to
+   * take it over (keptForTabs); the usual mark otherwise. A run that ends
    * without a quit while one still waits (a crash, a start killed while it
    * held) so leaves it to the next start, which keeps it for its tab again
-   * instead of ending it as a crash's.
+   * instead of ending it as a crash's, and still logs the crash as a crash
+   * ("kept" is not "update": that start does not read as one after an
+   * update).
    */
   private markRunning(): void {
-    this.writeMarker(this.updating || this.keptForTabs.size > 0 ? 'update' : undefined)
+    this.writeMarker(this.updating ? 'update' : this.keptForTabs.size > 0 ? 'kept' : undefined)
   }
 
   /** A session kept for its tab was taken over or ended: once none waits,
    *  the running mark is the usual one again (a crash from now on is a
-   *  crash). Not during an update's release or a quit, whose marks stand. */
+   *  crash that keeps nothing). Not during an update's release or a quit,
+   *  whose marks stand. */
   private keptForTabsChanged(): void {
-    if (!this.markSaysUpdate || this.keptForTabs.size > 0 || this.updating || this.quitting) return
+    if (!this.markKeeps || this.keptForTabs.size > 0 || this.updating || this.quitting) return
     try {
       this.markRunning()
     } catch (err) {
@@ -3628,12 +3640,14 @@ function removeLeftovers(root: string): { removed: string[]; rootGone: boolean }
 }
 
 /** Why the running mark was left: "update" when an app update let go of the
- *  held terminals (releaseForUpdate); null for a crash, or a mark that does
- *  not read. */
-function markReason(marker: string): 'update' | null {
+ *  held terminals (releaseForUpdate); "kept" (2.1.3-beta.35, planning #580)
+ *  when the run ended while a session an update kept still waited for its
+ *  tab, which the next start keeps for it again, as a crash's start; null for
+ *  a crash, or a mark that does not read. */
+function markReason(marker: string): 'update' | 'kept' | null {
   try {
     const v = JSON.parse(fs.readFileSync(marker, 'utf8')) as { reason?: unknown } | null
-    return v && typeof v === 'object' && v.reason === 'update' ? 'update' : null
+    return v && typeof v === 'object' && (v.reason === 'update' || v.reason === 'kept') ? v.reason : null
   } catch {
     return null
   }
