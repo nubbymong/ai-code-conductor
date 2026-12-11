@@ -244,3 +244,44 @@ sessions/launch-bindings.ts (what unbindLaunchFiles and removeFailedLaunchFiles
 give back), pty:spawn's refusal paths (ipc/pty-handlers.ts) and the token
 blanks' failure handling (hooks/session-token-files.ts) changed. Betas skip
 the adversarial pass; these join the pre-stable round.
+
+### Review round 4
+
+- NIT 1 (a take-over left six of its seven blanks idle): a successful take-over
+  of a session the update kept writes one file, and takeOverKeptLaunch now
+  gives the rest of the start's set back to the store at once
+  (session-token-files.ts giveBackSessionTokenFiles), keeping a start's mark
+  of going without its files; a refused take-over gives nothing back (its
+  start goes on as a fresh launch), a failed one forgets the whole set as
+  before. A restore of N kept tabs makes about N blanks, not 7N. Red before:
+  no give-back at all. The doc of startTokenFiles says what is true now.
+- NIT 2 (a batch's other synchronous file work unnoted): the folder look
+  (mkdirSecure and the listing) is a noted operation ("look at the staging
+  folder") and so is the removal of expired and earlier-run blanks ("tidy of
+  N blanks", by number alone); this run's own blanks, tracked in memory, are no
+  longer lstat'ed by the sweep.
+- NIT 3 (a failed write into a start's own blank was log-only): a start
+  holding its whole set whose own write of its hooks (injectHooks) or of its
+  MCP config (no file there after its write) fails now marks the session
+  (markStartWithoutAppFiles, a mark apart from the batch's, so its other
+  writes still go). pty:spawn reads the mark once the spawn has run, so the
+  answer carries withoutAppTools and the tab shows "Started without app tools"
+  with Restart. A failed status line address (file delivery takes over) and a
+  failed switch to the helper or back (the file stays as it was: gateway hooks
+  and the loopback MCP server) lose nothing and are not marked; those writes
+  come after the spawn has answered, so there is nothing to show. The mark is
+  read on every platform (it was Windows-armed only), cleared at the session's
+  end and at the next start of the tab. Red before: the answer said nothing.
+- Proof: red before, green after for NIT 1 and NIT 3
+  (launch-bindings-take-over, pty-spawn-waits-for-spawn-folders,
+  spawn-folders-off-main-thread); 19 mutants of the new guards, each killed
+  by a test and each file restored.
+
+ADR-009 note for planning #320, round 4: the take-over path of
+sessions/launch-bindings.ts (what a take-over gives back), the two token
+writers' failure handling (hooks/session-hooks-writer.ts,
+hooks/per-session-settings.ts) and pty:spawn's answer (ipc/pty-handlers.ts,
+withoutAppTools) changed. No direct-write path was added: a token is still
+written only into a blank proven protected, and a start without its files is
+still refused. Betas skip the adversarial pass; these join the pre-stable
+round.
