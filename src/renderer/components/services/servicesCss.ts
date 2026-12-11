@@ -209,6 +209,10 @@ export const SERVICES_CSS = `
 .svc-panel .svc-scroll { max-height: var(--svc-room); margin: 0 -6px -10px; padding: 0 6px 10px; overflow: hidden auto; overscroll-behavior: contain; }
 .svc-panel .svc-scroll[data-more] { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 34px), transparent calc(100% - 6px)); mask-image: linear-gradient(to bottom, #000 calc(100% - 34px), transparent calc(100% - 6px)); }
 
+/* The page's scrollbar track is transparent, so only the thumb shows; the app's own is the mantle colour,
+   which is a black band down the panel when the sections scroll. The panel's three scrollers (and the panel). */
+.svc-panel::-webkit-scrollbar-track, .svc-panel .svc-scroll::-webkit-scrollbar-track, .svc-panel .svc-sec--log .svc-tray::-webkit-scrollbar-track, .svc-panel .svc-tbl::-webkit-scrollbar-track { background: transparent; }
+
 /* v4, Advanced: whose figures a card's line gives, first. */
 .svc-panel .svc-who { flex: none; display: inline-block; font-weight: 500; color: var(--text-secondary); }
 /* The usage chevron: the app's own (accounts/bar/MachinesRow.tsx). It points

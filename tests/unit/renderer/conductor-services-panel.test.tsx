@@ -573,6 +573,20 @@ describe('the v4 page\'s pixels on the v3 overlay (2.1.3-beta.36)', () => {
     expect(words().firstChild).not.toBe(second)
   })
 
+  it('the scrollbar tracks of the panel are transparent, so no black band stands between the columns', () => {
+    const rule = /(\.svc-panel::-webkit-scrollbar-track[^{}]*)\{([^}]*)\}/.exec(SERVICES_CSS)
+    expect(rule?.[2].trim()).toBe('background: transparent;')
+    const selectors = (rule?.[1] ?? '').split(',').map((s) => s.trim())
+    expect(selectors).toEqual([
+      '.svc-panel::-webkit-scrollbar-track',
+      '.svc-panel .svc-scroll::-webkit-scrollbar-track',
+      '.svc-panel .svc-sec--log .svc-tray::-webkit-scrollbar-track',
+      '.svc-panel .svc-tbl::-webkit-scrollbar-track',
+    ])
+    // Each is a scroller of the panel.
+    for (const scroller of ['.svc-panel \\{[^}]*overflow: hidden auto', '\\.svc-scroll \\{[^}]*overflow: hidden auto', '\\.svc-sec--log \\.svc-tray \\{[^}]*overflow: hidden auto', '\\.svc-tbl \\{[^}]*overflow: hidden auto']) expect(SERVICES_CSS).toMatch(new RegExp(scroller))
+  })
+
   it('the app\'s read is a card of its section: the tray\'s own surface and line, radius 9 and highlight, its head at the top', () => {
     expect(SERVICES_CSS).toMatch(/\.svc-panel \.svc-sec > \.svc-fold\[data-fold="usage"\] \.svc-use-head \{ margin-top: 0; \}/)
     const card = /\.svc-panel \.svc-sec > \.svc-fold\[data-fold="usage"\] \.svc-use-g \{([^}]*)\}/.exec(SERVICES_CSS)?.[1] ?? ''
