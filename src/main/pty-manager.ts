@@ -6817,8 +6817,8 @@ function spawnPtyResolved(
       // count quietly; any other end is the session's end, with its event.
       if (takeRestart(sessionId)) getPtyIntegrityMonitor()?.resetSession(sessionId)
       else getPtyIntegrityMonitor()?.endSession(sessionId)
-      // (watchdog teardown now lives UNCONDITIONALLY in the cleanup rows
-      //  below — see FINDING 1 — so the restart-race stale exit tears it down too)
+      // (the Watchdog stops at every kill's walk of the table, not here (FINDING 1): the respawn's own kill of the
+      //  process it replaces tears it down, though this stale exit skips the session's end)
       unbindLaunchFiles(sessionId)
       // P6: clear opt-in registration and per-session usage record.
       unregisterCodexReviewSession(sessionId)
@@ -7123,8 +7123,9 @@ export function killPty(sessionId: string, opts: KillPtyOptions = {}): void {
   endRun(sessionId, opts.reason ?? 'replaced')
 }
 
-/** Why a run ends (plan 2.4). Only `close` and `restart` change what happens; `replaced` is a kill with no reason (a spawn's
- *  own kill of the process it replaces), and `folder` (endAgentRunsInFolder) and `quit` (the sweeps) do what it does. */
+/** Why a run ends (plan 2.4). Only `close` and `restart` change what happens; `replaced` covers every kill with no reason (a
+ *  spawn's own kill of the process it replaces, and the failed-launch kill in ipc/pty-handlers.ts, until S2.6 adds `failed`),
+ *  and `folder` (endAgentRunsInFolder) and `quit` (the sweeps) do what it does. */
 type EndWhy = 'close' | 'restart' | 'replaced' | 'folder' | 'quit'
 /** What endRun reads before the kill head, handed to each of its rows. `tmuxPersistent` is read there once: the tail's keep
  *  rule uses the head's answer, as before. */
@@ -7173,9 +7174,10 @@ const RUN_END_ROWS: RunEndCalls<RunEnd> = {
   endMark: ({ id }) => { endDispatchedBySession.delete(id) },
 }
 
-/** The end of a run (plan S2.5.1): every row of the release table, in its order, by session id. A tab with no run walks
- *  them too (a cancelled start, a process already ended: its cleanup and kill tail). Leaves a pending start in place
- *  (ADR-009 round 1: endAgentRunsInFolder ends a run while its own respawn waits); killPty cancels one first. */
+/** The end of a run (plan S2.5.1): every row of the release table, in its order, by session id; windDown and kill do nothing
+ *  without a run. A tab with no run walks the table too (a cancelled start, a process already ended: its cleanup and kill
+ *  tail). Leaves a pending start in place (ADR-009 round 1: endAgentRunsInFolder ends a run while its own respawn waits);
+ *  killPty cancels one first. */
 function endRun(sessionId: string, why: EndWhy): void {
   const end: RunEnd = { id: sessionId, why, run: currentRun(sessionId), tmuxPersistent: sshTmuxWrappedBySession.has(sessionId) }
   if (end.run) logInfo(`[pty] Killing PTY for session ${sessionId}${end.tmuxPersistent ? ' (tmux-persistent: detach only)' : ''}`)
