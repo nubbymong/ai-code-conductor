@@ -257,15 +257,17 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     const closed = await where()
     await chevron.click()
     await expect(panel().locator('[data-testid="svc-helper-this-computer-usage"]')).toHaveAttribute('data-read', '', { timeout: 10_000 })
-    await page().waitForTimeout(700)
+    // The list moves once the block has opened (its 220 ms), then scrolls smoothly.
+    const inView = (w: { boxTop: number; boxBottom: number; cardTop: number; cardBottom: number }) => w.cardTop >= w.boxTop && (w.cardBottom <= w.boxBottom + 1 || w.cardTop <= w.boxTop + 8)
+    await expect.poll(async () => inView(await where()), { timeout: 5_000 }).toBe(true)
+    await page().waitForTimeout(400)
     const seen = await where()
     const after = await measure()
     // The read (four lines, over 100 px) would end below the box: it scrolled.
     const needed = closed.cardBottom + 100 > closed.boxBottom
     record('short', { first, closed, seen, after, needed })
     if (needed) expect(after.top).toBeGreaterThan(0)
-    expect(seen.cardTop).toBeGreaterThanOrEqual(seen.boxTop)
-    expect(seen.cardBottom <= seen.boxBottom + 1 || seen.cardTop <= seen.boxTop + 8).toBe(true)
+    expect(inView(seen)).toBe(true)
   })
 
   test('The helper off: This computer\'s chevron is off and reads nothing; Simple shows none', async () => {

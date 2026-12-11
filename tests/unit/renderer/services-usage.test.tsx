@@ -322,6 +322,55 @@ describe('one press, one read', () => {
   })
 })
 
+describe('an opened read comes into view', () => {
+  it('once its block has opened (its transition\'s end), not before, and not when a block closes', async () => {
+    mockApi()
+    const c = await render()
+    await advanced(c)
+    const sc = q(c, 'svc-main-scroll')!
+    const scrollTo = vi.fn()
+    ;(sc as unknown as { scrollTo: typeof scrollTo }).scrollTo = scrollTo
+    const card = c.querySelector('[data-helper="dev-lab-0001"]') as HTMLElement
+    const fold = card.querySelector('[data-fold="usage"]') as HTMLElement
+    const rect = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
+    sc.getBoundingClientRect = () => rect(0, 300)
+    card.getBoundingClientRect = () => rect(250, 400)
+    // The fold opens with a transition.
+    const real = window.getComputedStyle.bind(window)
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el: Element, p?: string | null) => (el === fold ? ({ transitionDuration: '0.22s' } as CSSStyleDeclaration) : real(el, p)))
+    const ended = async (el: HTMLElement, propertyName: string) => {
+      const e = new Event('transitionend', { bubbles: true })
+      Object.defineProperty(e, 'propertyName', { value: propertyName })
+      await act(async () => { el.dispatchEvent(e) })
+    }
+    await click(q(c, 'svc-helper-lab-box-expand'))
+    expect(fold.getAttribute('data-open')).toBe('true')
+    expect(scrollTo).not.toHaveBeenCalled()
+    await ended(fold, 'opacity')
+    expect(scrollTo).not.toHaveBeenCalled()
+    // Another block's end (This computer's open card) is not this one's.
+    const other = c.querySelector('[data-helper="this-computer"] [data-fold="more"]') as HTMLElement
+    expect(other.getAttribute('data-open')).toBe('true')
+    await ended(other, 'grid-template-rows')
+    expect(scrollTo).not.toHaveBeenCalled()
+    await ended(fold, 'grid-template-rows')
+    // Its bottom 400 against the box's 300 less 12: 112 down.
+    expect(scrollTo).toHaveBeenCalledTimes(1)
+    expect(scrollTo).toHaveBeenCalledWith({ top: 112, behavior: 'smooth' })
+    await ended(fold, 'grid-template-rows')
+    expect(scrollTo).toHaveBeenCalledTimes(1)
+    // Closed, then its fold's end: nothing moves.
+    await click(q(c, 'svc-helper-lab-box-expand'))
+    await ended(fold, 'grid-template-rows')
+    expect(scrollTo).toHaveBeenCalledTimes(1)
+    // Opened and closed again before its block had opened: nothing moves either.
+    await click(q(c, 'svc-helper-lab-box-expand'))
+    await click(q(c, 'svc-helper-lab-box-expand'))
+    await ended(fold, 'grid-template-rows')
+    expect(scrollTo).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('a machine that cannot be read', () => {
   it('lost while its read is under way: the read is dropped and the block closes', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: false })

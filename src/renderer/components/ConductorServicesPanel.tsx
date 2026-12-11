@@ -314,6 +314,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   }, [sessions, status, machines, heldIds, theme])
   const openRead = useCallback((key: string, read: () => Promise<unknown>, failed: () => unknown) => {
     if (!usageReads.has(key)) reveal.current = key
+    else if (reveal.current === key) reveal.current = null
     toggleRead(key, read, failed)
   }, [usageReads, toggleRead])
   const readApp = useCallback(() => {
@@ -330,30 +331,57 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     const sc = scrollRef.current
     setMore(!!sc && sc.scrollTop + sc.clientHeight < sc.scrollHeight - 1)
   }, [])
-  useLayoutEffect(() => {
-    measure()
-    // An opened read comes into view, once: a card whole, the app's read with its head.
-    const key = reveal.current
-    if (!key) return
-    reveal.current = null
+  // A window made shorter or taller changes what is below, with no render.
+  useEffect(() => {
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [measure])
+  /** A read's place, and its usage fold. */
+  const placeOf = useCallback((key: string): { host: HTMLElement; fold: HTMLElement | null } | null => {
     const sc = scrollRef.current
     const card = key.slice(2)
     const host = key === APP_READ
       ? sc?.querySelector<HTMLElement>('[data-usage-host]')
       : Array.from(sc?.querySelectorAll<HTMLElement>('[data-helper]') ?? []).find((el) => el.getAttribute('data-helper') === card)
-    if (!sc || !host || typeof sc.scrollTo !== 'function') return
-    const outer = host.querySelector<HTMLElement>('[data-fold="usage"]')
-    const fold = outer?.firstElementChild as HTMLElement | null | undefined
-    // The block grows from closed: its whole height, not the height drawn yet.
-    const grow = fold ? Math.max(0, fold.scrollHeight - fold.clientHeight) : 0
+    return host ? { host, fold: host.querySelector<HTMLElement>('[data-fold="usage"]') } : null
+  }, [])
+  /** An opened read comes into view, once, after its block has opened (the
+   *  design's "the list moves once, after the block has opened"): a card
+   *  whole, the app's read with its head. */
+  const revealNow = useCallback((key: string) => {
+    const sc = scrollRef.current
+    const at = placeOf(key)
+    if (!sc || !at || typeof sc.scrollTo !== 'function') return
     const box = sc.getBoundingClientRect()
-    const top = (key === APP_READ ? host.querySelector<HTMLElement>('[data-usage-head]') ?? host : host).getBoundingClientRect().top
-    const bottom = (key === APP_READ ? outer ?? host : host).getBoundingClientRect().bottom + grow
+    const top = (key === APP_READ ? at.host.querySelector<HTMLElement>('[data-usage-head]') ?? at.host : at.host).getBoundingClientRect().top
+    const bottom = (key === APP_READ ? at.fold ?? at.host : at.host).getBoundingClientRect().bottom
     const over = bottom - (box.bottom - 12)
     if (over <= 0) return
     const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
     sc.scrollTo({ top: sc.scrollTop + Math.min(over, top - box.top - 4), behavior: still ? 'auto' : 'smooth' })
+  }, [placeOf])
+  useLayoutEffect(() => {
+    measure()
+    const key = reveal.current
+    if (!key) return
+    // The block opens with a transition: the list moves when it ends
+    // (onTransitionEnd below). With none (reduced motion), now.
+    const fold = placeOf(key)?.fold
+    const moving = !!fold && Number.parseFloat(window.getComputedStyle(fold).transitionDuration) > 0
+    if (moving) return
+    reveal.current = null
+    revealNow(key)
   })
+  // A block opened or closed: what is below changed, and an opened read is shown.
+  const folded = useCallback((e: React.TransitionEvent<HTMLDivElement>) => {
+    if (e.propertyName !== 'grid-template-rows') return
+    measure()
+    const key = reveal.current
+    const target = e.target as HTMLElement
+    if (!key || target.getAttribute('data-open') !== 'true' || placeOf(key)?.fold !== target) return
+    reveal.current = null
+    revealNow(key)
+  }, [measure, placeOf, revealNow])
   const lines = useMemo(() => logLines(snap?.log ?? [], helpers?.events ?? [], names), [snap, helpers, names])
   const sessionName = useCallback((id: string) => {
     const s = sessions.find((x) => x.id === id)
@@ -462,7 +490,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
             />
           </div>
 
-          <div className="svc-scroll" ref={scrollRef} data-testid="svc-main-scroll" data-more={more ? '' : undefined} onScroll={() => { measure(); if (menu) setMenu(null) }}>
+          <div className="svc-scroll" ref={scrollRef} data-testid="svc-main-scroll" data-more={more ? '' : undefined} onScroll={() => { measure(); if (menu) setMenu(null) }} onTransitionEnd={folded}>
           <section className="svc-sec" aria-label="App" data-usage-host data-usage-open={advanced && usageReads.has(APP_READ) ? '' : undefined}>
             <div
               className="svc-label"
