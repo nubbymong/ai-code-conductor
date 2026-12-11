@@ -1211,8 +1211,20 @@ async function claudeUpdateAtStart(): Promise<{ update: Update | null; run: { en
  * close happens at once, and the Re-run ends when it has finished.
  */
 export function sentinelRerun(only?: SentinelProvider): Promise<void> {
-  return oneAtATime(() => rerunCheck(only))
+  const of = SENTINEL_PROVIDERS.filter((h) => only === undefined || only === h)
+  const joined = lastRerun
+  if (joined && of.every((h) => joined.of.includes(h))) return joined.done
+  const entry = { of, done: oneAtATime(() => rerunCheck(only)) }
+  lastRerun = entry
+  const clear = (): void => { if (lastRerun === entry) lastRerun = null }
+  entry.done.then(clear, clear)
+  return entry.done
 }
+
+/** The last Re-run asked for, until it has ended. A Re-run asked while one
+ *  that covers it is queued or running joins it: a double press spends one
+ *  analysis, not two. */
+let lastRerun: { of: readonly SentinelProvider[]; done: Promise<void> } | null = null
 
 async function rerunCheck(only?: SentinelProvider): Promise<void> {
   if (!state) return

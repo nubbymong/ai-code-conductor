@@ -873,6 +873,35 @@ describe("each assistant's own account and record (2.1.3-beta.36)", () => {
     expect(snap(s)).toMatchObject({ analyzing: false, lastAnalysisError: 'the version check broke', lastAnalysisFailed: true })
   })
 
+  it('a second Re-run asked while one that covers it is queued or running joins it: one analysis each, not two', async () => {
+    claudeUpdateNotes()
+    const s = await sentinel({ lastSeenCcVersion: '2.1.300', lastSeenCodexVersion: '0.155.1' })
+    const before = { claude: claudeAnalyses().length, codex: review.runs.length }
+    const first = s.sentinelRerun()
+    const again = s.sentinelRerun()
+    const one = s.sentinelRerun('claude')
+    expect(again).toBe(first)
+    expect(one).toBe(first)
+    await first
+    expect(claudeAnalyses().length - before.claude).toBe(1)
+    expect(review.runs.length - before.codex).toBe(1)
+    // Once it has ended, a Re-run runs again.
+    await s.sentinelRerun('claude')
+    expect(claudeAnalyses().length - before.claude).toBe(2)
+  })
+
+  it('a Re-run of every assistant asked while a Re-run of one runs is not covered by it: it runs after', async () => {
+    claudeUpdateNotes()
+    const s = await sentinel({ lastSeenCcVersion: '2.1.300', lastSeenCodexVersion: '0.155.1' })
+    const before = { claude: claudeAnalyses().length, codex: review.runs.length }
+    const one = s.sentinelRerun('claude')
+    const all = s.sentinelRerun()
+    expect(all).not.toBe(one)
+    await all
+    expect(claudeAnalyses().length - before.claude).toBe(2)
+    expect(review.runs.length - before.codex).toBe(1)
+  })
+
   it('a Re-run of every assistant checks each one after the other', async () => {
     claudeUpdateNotes()
     const order: string[] = []
