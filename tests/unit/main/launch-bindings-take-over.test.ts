@@ -68,6 +68,8 @@ const h = vi.hoisted(() => ({
   revoked: [] as string[],
   warns: [] as string[],
   rewriteFails: false,
+  /** Planning #579 review round 4 (NIT 1): what the take-over did with the set of token files its start set aside, in order. */
+  tokenSet: [] as string[],
 }))
 
 /** The module's functions, each recorded by name, then run as they are; what
@@ -187,6 +189,17 @@ vi.mock('../../../src/main/debug-logger', async (importOriginal) => {
   return { ...real, logWarn: (...a: unknown[]) => { h.warns.push(a.map(String).join(' ')); real.logWarn(...a) } }
 })
 vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => { h.journal.push('injectHooks') } }))
+// Planning #579 review round 4 (NIT 1): the set of token files a start set
+// aside, recorded as the session's end, a failed launch and a take-over
+// reach it; the real functions still run (nothing is set aside here).
+vi.mock('../../../src/main/hooks/session-token-files', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/hooks/session-token-files')>()
+  return {
+    ...real,
+    forgetSessionTokenFiles: (sid: string) => { h.tokenSet.push(`forget ${sid}`); real.forgetSessionTokenFiles(sid) },
+    giveBackSessionTokenFiles: (sid: string) => { h.journal.push('giveBackSessionTokenFiles'); h.tokenSet.push(`give back ${sid}`); real.giveBackSessionTokenFiles(sid) },
+  }
+})
 vi.mock('../../../src/main/hooks/per-session-settings', () => ({
   writeLocalSessionSettings: () => { h.journal.push('writeSettings'); return '/nonexistent/settings.json' },
   removeLocalSessionSettings: (sid: string) => { h.removedFiles.push(`settings:${sid}`) },
@@ -329,6 +342,7 @@ beforeEach(() => {
   h.revoked.length = 0
   h.warns.length = 0
   h.rewriteFails = false
+  h.tokenSet.length = 0
   resetIndexingGapsForTests()
   for (const f of fs.readdirSync(h.urlDir)) fs.rmSync(path.join(h.urlDir, f), { force: true })
 })
@@ -350,6 +364,40 @@ describe('pty-manager.ts: a restored tab takes over the session an update kept r
     expect(kept!.writes).toEqual(['next prompt'])
     // No status line address file was written by its launch: none is written now.
     expect(h.urlWrites).toEqual([])
+  })
+
+  // Planning #579 review round 4 (NIT 1). A kept tab sets aside a whole
+  // start's seven token files (its take-over can be refused), but a take-over
+  // that succeeds writes one. The other six go back to the store as soon as
+  // the take-over has written it, not at the blanks' ten minutes: a restore
+  // after an update (Start the rest) would otherwise make seven blanks a tab
+  // instead of one. Mutations to prove these can fail: no give-back after
+  // the take-over; a give-back before its status line write (before the
+  // lifecycle's takeOver); a give-back at a refused take-over (its start goes
+  // on as a fresh launch that writes the rest).
+  it('a take-over that succeeded gives back the rest of the set its start set aside, once its own file is written, and forgets nothing', () => {
+    keepFor(CLAUDE_SID)
+    spawnPty(fakeWin, CLAUDE_SID, { cwd: os.tmpdir() } as never)
+    expect(h.takenOver).not.toBeNull()
+    expect(h.tokenSet.filter((t) => t.startsWith('give back')), 'once').toEqual([`give back ${CLAUDE_SID}`])
+    expect(h.tokenSet.filter((t) => t.startsWith('forget')), 'the session\'s mark of a start without its files is kept').toEqual([])
+    expect(h.journal.indexOf('giveBackSessionTokenFiles'), 'after its status line\'s address was written').toBeGreaterThan(h.journal.indexOf('noteKeptLaunchStatusLine'))
+    expect(h.journal.indexOf('giveBackSessionTokenFiles'), 'and after its bindings').toBeGreaterThan(h.journal.indexOf('captureClaudeAccount:default'))
+  })
+
+  it('a take-over that is refused (the kept session runs on another account) gives nothing back: its start goes on as a fresh launch that writes the rest', () => {
+    keepFor(CLAUDE_SID, LAUNCH_FOLDER, { account: 'profile-a' })
+    expect(() => spawnPty(fakeWin, CLAUDE_SID, { cwd: os.tmpdir(), profileId: 'profile-b' } as never)).toThrow(REMOVED_ACCOUNT_REFUSAL)
+    expect(h.takenOver).toBeNull()
+    expect(h.tokenSet.filter((t) => t.startsWith('give back'))).toEqual([])
+  })
+
+  it('a take-over whose bindings fail forgets the whole set, as a failed launch does, and gives nothing back', () => {
+    keepFor(CLAUDE_SID)
+    h.captureThrows = true
+    expect(() => spawnPty(fakeWin, CLAUDE_SID, { cwd: os.tmpdir() } as never)).toThrow('the stand-in capture failed')
+    expect(h.tokenSet.filter((t) => t.startsWith('give back'))).toEqual([])
+    expect(h.tokenSet).toContain(`forget ${CLAUDE_SID}`)
   })
 
   it('a take-over whose bindings fail after it attached: its CLI is ended, nothing is launched in its place, what its launch left on disk goes, and the spawn fails as a launch\'s does', () => {

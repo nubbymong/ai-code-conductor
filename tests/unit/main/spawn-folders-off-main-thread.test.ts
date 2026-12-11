@@ -343,7 +343,7 @@ import { localSessionStagingDir } from '../../../src/main/hooks/local-session-fi
 import {
   sessionStagingReady, prepareSessionStagingDir, _resetSessionTokenFilesForTest, _blanksForTest, RETRY_AFTER_FAILURE_MS, BLANKS_TARGET, BLANKS_LOW,
   TOKEN_FILES_RESERVED_PER_START, TOKEN_FILES_WAIT_MS, reserveSessionTokenFiles, sessionStartsWithoutTokenFiles,
-  forgetSessionTokenFiles, _reservedForTest,
+  forgetSessionTokenFiles, giveBackSessionTokenFiles, markStartWithoutAppFiles, _reservedForTest,
 } from '../../../src/main/hooks/session-token-files'
 import {
   armSpawnFoldersAhead, spawnFoldersWantHardeningAhead, hardenSpawnFoldersAhead, SPAWN_FOLDERS_WAIT_MS, _resetSpawnFoldersAheadForTest,
@@ -1987,6 +1987,140 @@ describe.runIf(process.platform === 'win32')('tabs started together each get eve
     expect(sessionStartsWithoutTokenFiles('s2')).toBe(false)
   })
 
+  // NIT 1 of the fourth review (a restore after an update). A kept tab sets
+  // aside a whole start's seven, but a take-over that succeeds writes one
+  // (its status line's address). The other six were left set aside until the
+  // blanks' ten minutes ran out, so with N kept tabs started together the
+  // batches made about seven blanks a tab instead of one. They go back to
+  // the store as soon as the take-over has written its file
+  // (launch-bindings.ts takeOverKeptLaunch), and a start's mark of having
+  // gone without its files is kept, so its tab still says it. Mutations to
+  // prove this can fail: no give-back; a give-back that forgets the mark
+  // (forgetSessionTokenFiles in its place).
+  it('a kept tab\'s take-over writes one file and the other six of its set go back to the store at once, to be taken by another start; the mark of a start without its files is kept', async () => {
+    h.conductorOn = false
+    learnPairAtStart()
+    armSpawnFoldersAhead()
+    await drive(hardenSpawnFoldersAhead(SPAWN_FOLDERS_WAIT_MS, startTokenFiles('k1')))
+    expect(_reservedForTest('k1')).toHaveLength(TOKEN_FILES_RESERVED_PER_START)
+    // The take-over's one write: its status line's address.
+    expect(writeLocalSessionStatusUrl('k1', 'http://127.0.0.1:1/status?token=t'), 'written from its set').not.toBe('')
+    const inStore = _blanksForTest().length
+    giveBackSessionTokenFiles('k1')
+    expect(_reservedForTest('k1'), 'nothing left set aside for it').toEqual([])
+    expect(_blanksForTest(), 'the six are back in the store').toHaveLength(inStore + TOKEN_FILES_RESERVED_PER_START - 1)
+    // Another start takes them from the store, with no batch made for it.
+    const seen = h.calls.length
+    expect(reserveStartTokenFilesNow({ sessionId: 'o1', tokenFiles: TOKEN_FILES_RESERVED_PER_START }), 'taken from what is back').toBe(true)
+    expect(h.calls.length - seen, 'no run for it').toBe(0)
+    // Nothing set aside any more: a give-back again changes nothing.
+    giveBackSessionTokenFiles('k1')
+    expect(_blanksForTest()).toHaveLength(inStore - 1)
+  })
+
+  it('a give-back keeps the mark of a start that went without its token files, so its tab still says so; the session\'s own end clears it', async () => {
+    learnPairAtStart()
+    h.conductorOn = false
+    h.shapeFor = (t) => (samePath(t, stagingDir()) ? { entries: [EVERYONE_FULL], refuseWrites: true } : { entries: [USERS_READ_INHERITED] })
+    armSpawnFoldersAhead()
+    const start = startTokenFiles('f1')
+    expect(reserveStartTokenFilesNow(start)).toBe(false)
+    await drive(hardenSpawnFoldersAhead(SPAWN_FOLDERS_WAIT_MS, start))
+    expect(startWithoutTokenFiles('f1')).toBe(true)
+    giveBackSessionTokenFiles('f1')
+    expect(startWithoutTokenFiles('f1'), 'the mark stays').toBe(true)
+    forgetSessionTokenFiles('f1')
+    expect(startWithoutTokenFiles('f1'), 'the session\'s end clears it').toBe(false)
+  })
+
+  // NIT 3 of the fourth review (a failure that was only logged). A start
+  // that holds its whole set can still have its own write into one of its
+  // blanks fail: the blank was changed after its proof, or an open or write
+  // error. Its hooks or its MCP config are then not written, and it starts
+  // without them with nothing on its tab, as before round 2's rule ("no
+  // start launches without hooks or tools with no word on its tab"). The
+  // two files the app's hooks and tools come from are marked when they fail
+  // (a separate mark from the batch's, so the rest of its writes still go);
+  // a failed status line address falls back to file delivery, and a failed
+  // switch to the helper leaves the file as it was (the session stays on the
+  // gateway's hooks and the loopback MCP server), so neither is marked.
+  // Mutations to prove this can fail: injectHooks not marking its failure;
+  // the MCP config's write not marking its failure; the status line's write
+  // marking its failure; a switch to the helper marking its failure; a mark
+  // that makes the rest of the session's writes refuse; a mark not cleared
+  // at the session's end or at the next start of the tab.
+  for (const [which, index, marked] of [
+    ['its hooks', 1, true],
+    ['its MCP config', 2, true],
+    ['its status line\'s address', 0, false],
+  ] as const) {
+    it(`a start that holds its whole set whose own write of ${which} fails: ${marked ? 'its tab is told it started without the app tools' : 'its status line falls back to file delivery and its tab says nothing'}, and the rest of its files are written`, async () => {
+      h.mcpPort = 4242
+      learnPairAtStart()
+      armSpawnFoldersAhead()
+      await drive(hardenSpawnFoldersAhead(SPAWN_FOLDERS_WAIT_MS, startTokenFiles('s1')))
+      expect(_reservedForTest('s1')).toHaveLength(TOKEN_FILES_RESERVED_PER_START)
+      expect(startWithoutTokenFiles('s1')).toBe(false)
+      // Its blank for that write is swapped for another file after it was proven.
+      const blank = _reservedForTest('s1')[index]
+      fs.rmSync(blank)
+      fs.writeFileSync(blank, '')
+      spawnWriters('s1')
+      expect(startWithoutTokenFiles('s1'), `told on the tab: ${marked}`).toBe(marked)
+      expect(sessionStartsWithoutTokenFiles('s1')).toBe(marked)
+      expect(h.warned.filter((w) => w.includes('secure write of')), 'logged, by file').toHaveLength(1)
+      expect(refusedLines(), 'it was a failed write, not a refused one').toEqual([])
+      const written = (f: string): boolean => fs.existsSync(path.join(claudeDir(), f))
+      expect(written('ccc-status-s1.url'), 'its status line\'s address').toBe(index !== 0)
+      expect(written('mcp-s1.json'), 'its MCP config').toBe(index !== 2)
+      expect(fs.readFileSync(path.join(claudeDir(), 'settings-s1.json'), 'utf8').includes('hook-secret'), 'its hooks').toBe(index !== 1)
+      // The mark is not the batch's: the rest of its writes are not refused.
+      expect(_reservedForTest('s1'), 'what it did not use is still its own').toHaveLength(TOKEN_FILES_RESERVED_PER_START - 3)
+      if (!marked) return
+      // The session's end clears it, and so does the next start of the tab.
+      forgetSessionTokenFiles('s1')
+      expect(startWithoutTokenFiles('s1'), 'its end').toBe(false)
+    })
+  }
+
+  // A write that failed is the same wherever the app runs; the batch's mark
+  // can only be made on Windows once main has armed the step. Mutation to
+  // prove this can fail: startWithoutTokenFiles false before main has armed
+  // it again (`if (!armed) return false`).
+  it('a mark a writer made is read whether or not main armed the step: a failed write is the same off Windows', () => {
+    expect(startWithoutTokenFiles('u1')).toBe(false)
+    markStartWithoutAppFiles('u1')
+    expect(startWithoutTokenFiles('u1'), 'unarmed').toBe(true)
+    forgetSessionTokenFiles('u1')
+    expect(startWithoutTokenFiles('u1')).toBe(false)
+  })
+
+  it('a failed switch of a started session\'s hooks to the helper leaves the file as it was and is not a start without the app tools; the next start of a tab marked for a failed hooks write clears the mark', async () => {
+    h.mcpPort = 4242
+    learnPairAtStart()
+    armSpawnFoldersAhead()
+    await drive(hardenSpawnFoldersAhead(SPAWN_FOLDERS_WAIT_MS, startTokenFiles('s1')))
+    spawnWriters('s1')
+    expect(startWithoutTokenFiles('s1')).toBe(false)
+    const settingsFile = path.join(claudeDir(), 'settings-s1.json')
+    const before = fs.readFileSync(settingsFile, 'utf8')
+    // The next blank it would take is swapped after its proof: the switch is not written.
+    const blank = _reservedForTest('s1')[0]
+    fs.rmSync(blank)
+    fs.writeFileSync(blank, '')
+    expect(switchHooksToHelper({ settingsPath: settingsFile, sessionId: 's1', target: helperTarget(), onSwitched: () => {} })).toBe('not-written')
+    expect(fs.readFileSync(settingsFile, 'utf8'), 'the file is as it was: the session stays on the gateway\'s hooks').toBe(before)
+    expect(startWithoutTokenFiles('s1'), 'nothing is lost, so nothing is said').toBe(false)
+    // A failed hooks write at a start, then the tab's Restart: a new start clears the mark.
+    const blank2 = _reservedForTest('s1')[0]
+    fs.rmSync(blank2)
+    fs.writeFileSync(blank2, '')
+    injectHooks({ sessionId: 's1', settingsPath: settingsFile, port: 1, secret: 'hook-secret-2', cwd: root, homeDir: home })
+    expect(startWithoutTokenFiles('s1'), 'a hooks write that failed').toBe(true)
+    await drive(hardenSpawnFoldersAhead(SPAWN_FOLDERS_WAIT_MS, startTokenFiles('s1')))
+    expect(startWithoutTokenFiles('s1'), 'its Restart is a new start: the mark is cleared').toBe(false)
+  })
+
   // NIT 4 of the third review: the start is counted among those waiting
   // before its first look at the store, so the batch that look starts is sized
   // to it. Mutation to prove this can fail: waiting.set after the first reserveNow.
@@ -2012,6 +2146,40 @@ describe.runIf(process.platform === 'win32')('tabs started together each get eve
     await drive(hardenSpawnFoldersAhead())
     expect(ops.labels.filter((l) => l.startsWith('make of '))).toEqual([`make of ${BLANKS_TARGET} blanks`])
     expect(ops.labels.filter((l) => l.startsWith('check of '))).toEqual([`check of ${BLANKS_TARGET} blanks`])
+  })
+
+  // NIT 2 of the fourth review: the rest of a batch's synchronous file work
+  // (the staging folder looked at, the blanks that expired and the ones an
+  // earlier run left removed: an lstat and an unlink each, under real-time
+  // scanning) runs on the main thread too, in the turn of the write or the
+  // start that started the batch. Noted by number alone, so freeze tracking
+  // names a stall in it. An earlier run's blank is found by name; this run's
+  // own are tracked, so they are not looked at again. Mutations to prove
+  // this can fail: the look at the folder not noted; the tidy not noted; the
+  // sweep reading this run's own blanks again (the label then counts them).
+  it('the tidy before a batch is a noted main-thread operation, by its number alone: the folder looked at, the blanks that expired and the ones an earlier run left, this run\'s own not looked at again', async () => {
+    h.conductorOn = false
+    learnPairAtStart()
+    armSpawnFoldersAhead()
+    ops.labels.length = 0
+    await drive(hardenSpawnFoldersAhead())
+    expect(ops.labels.filter((l) => l.includes('staging folder')), 'the folder looked at').toEqual(['look at the staging folder'])
+    expect(ops.labels.filter((l) => l.startsWith('tidy of ')), 'nothing to tidy at the first batch').toEqual([])
+    // An earlier run's leftovers: two older than an hour, one younger (another copy of the app's, which is left).
+    const left = [1, 2].map((i) => path.join(stagingDir(), `tok-4242-${'ab'.repeat(8)}-${i}.blank`))
+    const young = path.join(stagingDir(), `tok-4243-${'cd'.repeat(8)}-0.blank`)
+    for (const f of [...left, young]) fs.writeFileSync(f, '')
+    const twoHoursAgo = (Date.now() - 2 * 60 * 60 * 1000) / 1000
+    for (const f of left) fs.utimesSync(f, twoHoursAgo, twoHoursAgo)
+    vi.advanceTimersByTime(TEN_MINUTES)
+    ops.labels.length = 0
+    await drive(hardenSpawnFoldersAhead())
+    // BLANKS_TARGET expired, three of an earlier run looked at.
+    expect(ops.labels.filter((l) => l.startsWith('tidy of ')), 'the expired and the earlier run\'s, by number').toEqual([`tidy of ${BLANKS_TARGET + 3} blanks`])
+    expect(ops.labels.filter((l) => l.includes('staging folder'))).toEqual(['look at the staging folder'])
+    expect(left.map((f) => fs.existsSync(f)), 'the old ones are removed').toEqual([false, false])
+    expect(fs.existsSync(young), 'a younger one is left').toBe(true)
+    expect(ops.labels.every((l) => !l.includes(path.sep) && !l.includes(root)), 'no path in any label').toBe(true)
   })
 
   // The orchestrator's rule for review round 2: no start launches without its
