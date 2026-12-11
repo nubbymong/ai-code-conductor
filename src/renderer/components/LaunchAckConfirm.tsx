@@ -65,7 +65,6 @@ export function launchAckState(p: { external: boolean; unknown: boolean }): stri
   return p.external ? LAUNCH_ACK_WORDS.retiring : LAUNCH_ACK_WORDS.notVerified
 }
 
-
 /** `suppressed`: a boot gate owns the screen. The queue is untouched; the
  *  awaiting launch keeps waiting and the confirm shows once the gates clear
  *  (the same rule as AccountLaunchGate). */
