@@ -3,7 +3,7 @@ import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
 import { MachineMark } from '../MachineMark'
 import type { DiagnosticsSnapshot, ServiceHealth } from '../../../shared/service-health'
 import {
-  HELPER_ACTION, SPARK_H, SPARK_W, bytesText, clockText, freezeLengthText, restartOf, serviceFigures, serviceReason, serviceState, sparkPaths, spanText,
+  HELPER_ACTION, SPARK_H, SPARK_W, bytesText, clockText, freezeLengthText, relaunchOf, restartOf, serviceFigures, serviceReason, serviceState, sparkPaths, spanText,
   type Figure, type HelperCardModel, type ItemState, type LogLine,
 } from './servicesModel'
 
@@ -139,13 +139,15 @@ function itemHandlers(p: ItemProps) {
 
 /** A service: its name, where it listens, its state and its menu; why it is
  *  down with the one action that fixes it; its counters while it is open. */
-export function ServiceRow({ s, now, onRestart, ...p }: ItemProps & { s: ServiceHealth; now: number; onRestart: () => void }) {
+export function ServiceRow({ s, now, onRestart, onRelaunch, ...p }: ItemProps & { s: ServiceHealth; now: number; onRestart: () => void; onRelaunch?: () => void }) {
   const state = serviceState(s)
   const restart = restartOf(s)
+  // The MCP server, down: Relaunch starts it again (2.1.3-beta.34).
+  const relaunch = !restart.enabled && !!onRelaunch && relaunchOf(s)
   const reason = serviceReason(s)
   const figures = serviceFigures(s, now)
   const unfolded = p.open || p.advanced
-  const why = state.tone === 'needs' && (reason !== null || restart.enabled)
+  const why = state.tone === 'needs' && (reason !== null || restart.enabled || relaunch)
   return (
     <div
       className="svc-row"
@@ -169,6 +171,7 @@ export function ServiceRow({ s, now, onRestart, ...p }: ItemProps & { s: Service
           <div className="svc-why">
             <span className="svc-why-t svc-meta" data-reason title={reason ?? undefined}>{reason ?? ''}</span>
             {restart.enabled && <button type="button" className="svc-act" onClick={onRestart} tabIndex={why ? 0 : -1}>Restart</button>}
+            {relaunch && <button type="button" className="svc-act" onClick={onRelaunch} tabIndex={why ? 0 : -1} data-act="relaunch">Relaunch</button>}
           </div>
         </div>
       </div>

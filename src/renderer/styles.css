@@ -2620,6 +2620,49 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .kr-btn[data-danger] { color: var(--status-danger); border-color: color-mix(in srgb, var(--status-danger) 44%, var(--surface-raised)); background-color: color-mix(in srgb, var(--status-danger) 14%, var(--surface-raised)); }
 .kr-btn[data-danger]:hover { background-color: color-mix(in srgb, var(--status-danger) 23%, var(--surface-raised)); }
 
+/* 2.1.3-beta.34 (lane ND; the approved "Notices and dialogs" mockup v1, its
+   .dlg-where, .dlg-line, .dlg-rows and .btn--icon): the parts of the Hide,
+   Start and Close dialogs (components/ui/NoticeDialogParts.tsx). The where-
+   chip: the harness logo, SSH (blue; green with the link mark when the
+   session is kept there) and the machine's own name. The choices: a tray of
+   rows, the one picked lit through its left edge, by fading. */
+.nd-dlg { border-radius: 12px; border-color: color-mix(in srgb, var(--border-strong) 80%, var(--surface-raised)) !important; box-shadow: var(--highlight-inset), 0 28px 56px -22px rgba(0,0,0,.8), 0 8px 18px -10px rgba(0,0,0,.5); animation: nd-dlg-in var(--m) var(--m-ease); }
+@keyframes nd-dlg-in { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: none; } }
+.nd-where { flex: none; display: inline-flex; align-items: center; gap: 7px; max-width: 55%; }
+.nd-conn { --conn: var(--color-blue); flex: none; display: inline-flex; align-items: center; gap: 3px; height: 18px; padding: 0 6px 0 7px; border-radius: 999px; font-size: 8.5px; font-weight: 700; letter-spacing: .06em; color: var(--conn); background: color-mix(in srgb, var(--text-primary) 8%, transparent); }
+.nd-conn[data-conn="pssh"] { --conn: var(--color-green); }
+.nd-conn svg { flex: none; display: block; width: 9px; height: 9px; }
+.nd-mach { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; line-height: 14px; color: var(--text-muted); }
+.nd-line { display: flex; align-items: center; gap: 7px; min-height: 18px; margin: 0; padding: 8px 18px 0; font-size: 12.5px; line-height: 18px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; }
+.nd-acct { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11px; line-height: 18px; color: var(--text-primary); }
+.nd-dot { flex: none; width: 6px; height: 6px; margin-right: -1px; border-radius: 50%; }
+.nd-state { flex: none; display: inline-flex; align-items: center; height: 18px; padding: 0 8px 0 7px; border-radius: 999px; font-size: 10px; line-height: 1; font-weight: 600; letter-spacing: .01em; color: var(--idle-ink); background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
+.nd-rows { display: flex; flex-direction: column; gap: 2px; margin: 13px 18px 0; padding: 3px; border-radius: 9px; border: 1px solid var(--card-line); background: color-mix(in srgb, var(--surface-panel) 64%, var(--surface-raised)); box-shadow: inset 0 1px 2px rgba(0,0,0,.22); }
+.nd-row { --nd-name: var(--card-name); --nd-lamp: var(--text-secondary); position: relative; isolation: isolate; display: flex; align-items: center; gap: 9px; width: 100%; height: 34px; padding: 0 9px 0 11px; border-radius: 6px; text-align: left; transition: background-color var(--m) var(--m-ease); }
+.nd-row:hover { --nd-name: var(--text-primary); background-color: color-mix(in srgb, var(--text-primary) 5%, transparent); }
+.nd-row::before { content: ''; position: absolute; inset: 0; z-index: -1; border: 1px solid transparent; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity var(--m-light) var(--m-ease);
+  background:
+    radial-gradient(ellipse 11px 74% at 0% 50%, color-mix(in srgb, var(--nd-lamp) 58%, transparent) 0%, color-mix(in srgb, var(--nd-lamp) 18%, transparent) 45%, transparent 100%) padding-box,
+    radial-gradient(ellipse 46% 180% at 0% 50%, color-mix(in srgb, var(--nd-lamp) 16%, transparent) 0%, color-mix(in srgb, var(--nd-lamp) 6%, transparent) 46%, transparent 100%) padding-box,
+    linear-gradient(var(--row-lit), var(--row-lit)) padding-box,
+    radial-gradient(ellipse 30% 90% at 0% 50%, color-mix(in srgb, var(--nd-lamp) 78%, white) 0%, color-mix(in srgb, var(--nd-lamp) 52%, var(--border-strong)) 40%, var(--border-strong) 100%) border-box;
+  box-shadow: var(--highlight-inset), 0 6px 12px -8px rgba(0,0,0,.6); }
+.nd-row[aria-checked="true"] { --nd-name: var(--text-primary); }
+.nd-row[aria-checked="true"]::before { opacity: 1; }
+.nd-ring { flex: none; display: grid; place-items: center; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--border-strong); transition: border-color var(--m) var(--m-ease); }
+.nd-ring::after { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--nd-lamp); opacity: 0; transform: scale(.5); transition: opacity var(--m) var(--m-ease), transform var(--m) var(--m-ease); }
+.nd-row[aria-checked="true"] .nd-ring { border-color: var(--nd-lamp); }
+.nd-row[aria-checked="true"] .nd-ring::after { opacity: 1; transform: none; }
+.nd-row-n { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; line-height: 18px; font-weight: 600; color: var(--nd-name); transition: color var(--m) var(--m-ease); }
+.nd-row-s { flex: none; margin-left: auto; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; line-height: 14px; color: var(--text-muted); }
+.nd-row[aria-checked="true"] .nd-row-s { color: var(--text-secondary); }
+.kr-btn--icon { width: var(--ctl-h); min-width: 0; padding: 0; color: var(--text-secondary); }
+.kr-btn--icon:hover, .kr-btn--icon[aria-expanded="true"] { color: var(--text-primary); }
+.kr-btn--icon svg { display: block; width: 14px; height: 14px; }
+@media (prefers-contrast: more) {
+  .nd-rows { border-color: var(--border-strong); }
+}
+
 /* 2.1.3-beta.33 (the VM review of the candidate, finding 7; the approved
    Accounts page v2, its .dot): the sign-in dot on an account's card and in
    its bar (accounts/AccountCard.tsx SignInDot) says its state by its shape as

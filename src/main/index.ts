@@ -146,7 +146,8 @@ import { getConfigDir, snapshotConfig, readConfig, readConfigChecked } from './c
 import { followResourcesDirectoryChanges, recoverFirstRunConfig } from './config-dir-follow'
 import { stopGlobalVision, killSpawnedBrowser, cleanupLegacyVisionMarkers, endRecordedVisionBrowser } from './vision-manager'
 import { exitOnSigterm } from './hard-exit'
-import { startConductorMcpServer, stopConductorMcpServer, startBrowserAtBoot, isMcpServerRunning, getMcpPort } from './conductor-mcp-server'
+import { startConductorMcpServer, stopConductorMcpServer, startBrowserAtBoot, isMcpServerRunning, getMcpPort, resetConductorMcpPort } from './conductor-mcp-server'
+import { createMcpKeeper } from './services/mcp-relaunch'
 import { loadWindowState, clampToVisibleDisplay, saveWindowStateFor } from './window-state'
 import { registerCredentialHandlers } from './ipc/credentials-handlers'
 import { resolveConductorMcpPort } from '../shared/mcp-ports'
@@ -1023,13 +1024,27 @@ if (!gotTheLock) {
     // service created further down (or never, when it is off) is seen as it is.
     // Every push and the GET handler read the same registry, so each carries
     // every row (else one source would wipe the others in the UI).
-    let mcpStartError: { message: string; ts: number } | null = null
+    // The Conductor MCP server's start at launch (below) and its row's
+    // Relaunch while it is down (2.1.3-beta.34; services/mcp-relaunch.ts):
+    // that server only, on this build's port, in this process. Its row is
+    // read from the keeper, with the reason the last start failed.
+    const mcpKeeper = createMcpKeeper({
+      port: () => resolveConductorMcpPort(isPackagedApp()),
+      start: (port) => startConductorMcpServer(port, getWindow),
+      running: () => isMcpServerRunning(),
+      listeningPort: () => getMcpPort(),
+      resetPort: () => resetConductorMcpPort(),
+      changed: () => pushDiagnostics(),
+      logInfo: (line) => logInfo(line),
+      logError: (line, err) => (err === undefined ? logError(line) : logError(line, err)),
+    })
     const serviceRegistry = createServiceRegistry({
       hooks: () => getHooksSupervisor(),
       logging: () => getLogSupervisor(),
       tokenomics: () => getTokenomicsSupervisor(),
       watchdog: () => getWatchdogManager(),
-      mcp: () => ({ running: isMcpServerRunning(), port: getMcpPort(), startError: mcpStartError }),
+      mcp: () => mcpKeeper.state(),
+      mcpRelaunch: () => mcpKeeper.relaunch(),
       // PTY-integrity monitor (D1 diagnostics). Lives in main; not a service
       // row, a block of its own in the same snapshot.
       pty: () => getPtyIntegrityMonitor()?.diagnostics() ?? null,
@@ -1358,15 +1373,10 @@ if (!gotTheLock) {
     // GlobalVisionConfig.mcpPort field is now deprecated and ignored -- per-session
     // settings rewrite the mcpServers URL to this instance's actual port
     // (see per-session-settings.ts).
-    const mcpPort = resolveConductorMcpPort(isPackagedApp())
-    startConductorMcpServer(mcpPort, getWindow).catch(err => {
-      logError(`[main] Conductor MCP server startup failed: ${err?.message}`)
-      mcpStartError = { message: String(err?.message ?? err), ts: Date.now() }
-    }).finally(() => {
-      // The MCP server's Services row: listening now, or why it is not. A push
-      // that fails here has no caller to catch it, so it is caught and logged.
-      try { pushDiagnostics() } catch (err) { logError('[main] Services push after the MCP server start failed:', err) }
-    })
+    // Through its keeper (above): a failed start is kept for its Services
+    // row, with the reason, and the row is pushed once the start settles (a
+    // push that fails there is caught and logged).
+    void mcpKeeper.start()
 
     // P7.3: Browser-vision sub-tool auto-starts at boot (MCP server is always up).
     //

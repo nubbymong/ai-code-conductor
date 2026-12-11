@@ -45,10 +45,10 @@ import SshFlowOverlay from './SshFlowOverlay'
 import { shouldUseResumePicker } from '../utils/resumePicker'
 import { takeFreshConversation } from '../utils/freshConversation'
 import { shouldGateAccountChoice, resumedSessionOwnAccount } from '../utils/sessionLaunch'
-import { resolveLaunchAccount, launchStep, accountsSnapshotWhenLoaded, describeLaunchFailure, providerOffForLaunch, switchTarget, configRepointPatch, machineAccountLaunchRefusal, machineTabMayAttach, type LaunchAccountFields, type LaunchAccountPlan, type LaunchFailureContext, type LaunchStep } from '../utils/launchAccount'
+import { resolveLaunchAccount, launchStep, accountsSnapshotWhenLoaded, describeLaunchFailure, providerOffForLaunch, machineAccountLaunchRefusal, machineTabMayAttach, type LaunchAccountFields, type LaunchAccountPlan, type LaunchFailureContext, type LaunchStep } from '../utils/launchAccount'
 import { createSpawnExitHold, processExitLine, type SpawnExitHold, type SpawnOutcome } from '../utils/spawnExitHold'
 import { useProviderAccountsStore, providerView, accountDisplayName } from '../stores/providerAccountsStore'
-import { useLaunchAckStore, consumeLaunchAcknowledgement, type LaunchAckAnswer } from '../stores/launchAckStore'
+import { useLaunchAckStore, consumeLaunchAcknowledgement } from '../stores/launchAckStore'
 import { stripCursorSequences } from '../utils/terminalFormatting'
 import { isControlReportOnly, resolveContextMenuIntent, contextMenuClickRow, mouseDownKeepsSelection, blindPasteNeedsMenu, sanitizeClipboardForPaste, sanitizePasteIntoTerminal, isMouseTracking, isOrdinaryEditable } from '../utils/terminalInput'
 import TerminalContextMenu from './TerminalContextMenu'
@@ -1369,20 +1369,12 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                   useLaunchAckStore.getState().withdraw(sessionId)
                 })
               : () => {}
-            // O5 (owner-agreed 2026-10-11): a launch on the account
-            // 2.1.1-beta.2 registered for the Codex sign-in already on this
-            // computer lets the confirm offer another Codex account instead.
-            const offerSwitch = step.question.external && !step.question.unknown
-            // A restored tab resumes its exact conversation (startSpawn's
-            // `resume`). Moved from here it starts without it, as the
-            // confirm then says: the exact resume looks only in the picked
-            // account's conversations, and a launch carries none over (a
-            // running session's Switch account does). One that starts a new
-            // conversation (planning #533) resumes nothing either way.
-            const resumesConversation = !shellOnly && !freshConversation && !!session?.resumeUuid && !!session?.resumeCwd
-            let reply: LaunchAckAnswer
+            // Asked yes or no, naming the account asked about (the confirm
+            // draws its colour). Its Use another account answers No and
+            // opens the Switch Account dialog for the tab (2.1.3-beta.34).
+            let yes: boolean
             try {
-              reply = await acks.requestChoice({ sessionId, sessionLabel: configLabel, ...step.question, ...(offerSwitch ? { accountId: plan.accountId, offerSwitch: true, ...(resumesConversation ? { resumesConversation: true } : {}) } : {}) })
+              yes = await acks.request({ sessionId, sessionLabel: configLabel, ...step.question, accountId: plan.accountId })
             } finally {
               unsubAccounts()
             }
@@ -1391,36 +1383,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             if (replaced) { await runLaunchStep(resolvedProfileId, replaced.plan, replaced.step); return }
             const origin = switchOrigin(sessionId)
             forgetSwitchOrigin(sessionId)
-            if (typeof reply === 'object') {
-              // Another account picked: only one this launch could use now
-              // (main checks the launch again). The session, and the saved
-              // config it came from, move to it (the config only when it
-              // named the account asked about, or named none while this
-              // launch resolved from the default, so the default it follows
-              // was that account: configRepointPatch gets the account the
-              // session named when the launch was planned), then the launch
-              // starts there, asking first only if that account needs it. A restored tab's exact resume still
-              // rides along: it finds the conversation only if that account
-              // already has it, else falls back to the picker or a new
-              // conversation (main), as the confirm said before the pick.
-              const snap = useProviderAccountsStore.getState().snapshot
-              const target = offerSwitch ? switchTarget(snap, 'codex', reply.switchTo) : undefined
-              if (!target) {
-                settleOwnStart('nothing-started', 'Not started: the account picked can no longer be used. Restart the session to choose again.')
-                return
-              }
-              await persistSessionProviderAccount(sessionId, target.id)
-              if (disposed) return
-              if (configId) {
-                const configs = useConfigStore.getState().configs
-                const patch = configRepointPatch(configs.find((c) => c.id === configId), 'codex', plan.accountId, target.id, session?.providerAccountId)
-                if (patch) useConfigStore.getState().updateConfig(configId, patch)
-              }
-              const next = resolveLaunchAccount(snap, 'codex', target.id)
-              await runLaunchStep(resolvedProfileId, next, launchStep(snap, next, false))
-              return
-            }
-            const yes = reply === true
             if (!yes && origin && origin.to === plan.accountId) {
               // P3.6 (VM finding V3; the owner's call pending, a Claude switch
               // never asks): the Switch account whose launch this is, not

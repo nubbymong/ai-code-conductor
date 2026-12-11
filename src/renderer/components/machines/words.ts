@@ -15,6 +15,11 @@ export const MACHINES_PAGE_WORDS = Object.freeze({
   thisComputer: 'This computer',
   otherMachines: 'Other machines',
   preview: 'preview',
+  // Other machines' "..." menu (2.1.3-beta.34, lane ND; the mockup's
+  // kebab-other-machines): its name, and its one item, which opens the
+  // Feature Guide on its Machines card (how remote tabs work).
+  otherMachinesActions: 'Other machines: actions',
+  howItWorks: 'How it works',
   // A remote machine while a Check runs on it.
   checking: 'Checking',
   noMatch: 'No machines match',

@@ -677,14 +677,13 @@ Claude and Codex.
   off the sign-in.
 - At a start after updating to 2.1.1-beta.3, CCC shows one page, once:
   *Replace this sign-in with a Codex account*, with **Add a Codex account**
-  and **Not now**. It signs nothing out. When a session or saved config on
-  that sign-in next starts, the confirmation lists your other Codex
-  accounts; **Use this account** starts it there, and a saved config that
-  used that sign-in moves to it too. A restored tab moved that way starts
-  without its earlier conversation (the confirmation says so): to keep it,
-  choose **Launch**, then use **Switch account** on the running session,
-  which carries the conversation over. Do that before archiving the
-  sign-in.
+  and **Not now**. It signs nothing out. When a session on that sign-in
+  next starts, its confirmation marks the account retiring, and its
+  **More** menu has **Use another account**, which opens **Switch Account**
+  for that tab. A saved config keeps the account it names until you change
+  it. To keep a restored tab's conversation, choose **Start**, then use
+  **Switch account** on the running session, which carries the
+  conversation over. Do that before archiving the sign-in.
 - Because CCC did not create it, its details read **Confirm each launch** and
   **Cannot run reviews**. Every launch on it asks you to confirm, either with
   the tick in the session dialog or just before the session starts. A code

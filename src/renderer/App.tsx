@@ -48,6 +48,7 @@ import TrainingWalkthrough from './components/TrainingWalkthrough'
 import SessionDialog from './components/SessionDialog'
 import GuidedTour from './components/GuidedTour'
 import FeatureGuidePage from './components/FeatureGuidePage'
+import { OPEN_GUIDE_EVENT, guideCardOf, type GuideCardRequest } from './utils/openGuide'
 import { AccountsRoute } from './components/accounts/AccountsRoute'
 import { useMachineFocus } from './components/machines/useMachineFocus'
 import TipCard from './components/TipCard'
@@ -298,6 +299,21 @@ export default function App() {
     const onOpenAccounts = () => setView('accounts')
     window.addEventListener('app:openAccounts', onOpenAccounts)
     return () => window.removeEventListener('app:openAccounts', onOpenAccounts)
+  }, [])
+
+  // app:openGuide (2.1.3-beta.34, lane ND; utils/openGuide.ts): opens the
+  // Feature Guide's page tab on one of its cards (the Machines page's How it
+  // works opens its Machines card). The guide shows the card's section and
+  // brings the card into view.
+  const [guideCard, setGuideCard] = useState<GuideCardRequest | null>(null)
+  useEffect(() => {
+    const onOpenGuide = (e: Event) => {
+      const card = guideCardOf(e)
+      if (card) setGuideCard({ id: card })
+      setView('help')
+    }
+    window.addEventListener(OPEN_GUIDE_EVENT, onOpenGuide)
+    return () => window.removeEventListener(OPEN_GUIDE_EVENT, onOpenGuide)
   }, [])
 
   // Settings, Accounts "Go to <session>" (P3.2, design 5.3): a refused
@@ -1067,7 +1083,7 @@ export default function App() {
       onJumpToSession={(sessionId) => { useSessionStore.getState().setActiveSession(sessionId); setView('sessions') }}
     />
     if (v === 'accounts') return <AccountsRoute onClose={() => setView('sessions')} onNavigateToSessions={() => setView('sessions')} onOpenTokenomics={() => setView('tokenomics')} onOpenMachine={machineFocus.open} />
-    if (v === 'help') return <FeatureGuidePage onNavigateToSessions={() => setView('sessions')} onStartTour={() => { setShowTrainingAll(true); setShowTraining(true) }} />
+    if (v === 'help') return <FeatureGuidePage openCard={guideCard} onCardShown={() => setGuideCard(null)} onNavigateToSessions={() => setView('sessions')} onStartTour={() => { setShowTrainingAll(true); setShowTraining(true) }} />
     return null
   }
 

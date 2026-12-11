@@ -60,6 +60,8 @@ export interface McpServerState {
   /** Why the start at launch failed, when it did. Shown only while the server
    *  is not running. */
   startError?: { message: string; ts: number } | null
+  /** Its row's Relaunch is starting it again (services/mcp-relaunch.ts). */
+  relaunching?: boolean
 }
 
 /** What the session helper says of itself (src/main/session-helper/manager.ts). */
@@ -76,6 +78,10 @@ export interface ServiceRegistrySources {
   tokenomics: () => SupervisedService | null
   watchdog: () => WatchdogService | null
   mcp: () => McpServerState
+  /** The MCP server row's Relaunch (2.1.3-beta.34): starts that server again
+   *  while it is down (services/mcp-relaunch.ts). Absent: the row has no
+   *  restart. */
+  mcpRelaunch?: () => ServiceRestartResult
   /** The session helper; null (or absent) while it was never switched on. */
   helper?: () => SessionHelperRowState | null
   /** PTY integrity is not a service row: it is a block of its own in the
@@ -135,10 +141,13 @@ function reasonOf(err: unknown): string {
 }
 
 /** The MCP server row, from the server's own state. It runs inside the main
- *  process and is started once at launch. */
+ *  process and is started at launch, and again by its row's Relaunch while
+ *  it is down. */
 export function mcpServerRow(m: McpServerState): ServiceHealth {
   const row = createInitialHealth(SERVICE_ID.mcp, SERVICE_LABEL.mcp, 'in-process')
-  if (m.running) {
+  if (m.relaunching) {
+    row.state = 'restarting'
+  } else if (m.running) {
     // The server object exists from the moment it is created; its port is
     // set once it is listening.
     row.state = m.port > 0 ? 'listening' : 'starting'
@@ -206,8 +215,11 @@ export function createServiceRegistry(sources: ServiceRegistrySources): ServiceR
       label: SERVICE_LABEL.mcp,
       host: 'in-process',
       read: () => ({ row: mcpServerRow(sources.mcp()), log: [] }),
-      // No restart: the server lives inside the main process and the open
-      // sessions hold connections to it. Relaunching the app restarts it.
+      // The server lives inside the main process and the open sessions hold
+      // connections to it, so a running one is never restarted from here.
+      // While it is down, its row's Relaunch starts it again (2.1.3-beta.34):
+      // that server only, on its port, in this process.
+      ...(sources.mcpRelaunch ? { restart: sources.mcpRelaunch } : {}),
     },
     {
       // The session helper (2.1.3-beta.6). Off in Settings: stopped.

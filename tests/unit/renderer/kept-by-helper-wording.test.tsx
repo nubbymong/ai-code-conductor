@@ -41,31 +41,34 @@ afterEach(() => {
   container.remove()
 })
 
+// 2.1.3-beta.34 lane ND (the approved "Notices and dialogs" mockup v1,
+// dlg-close): the close question is the same few words for a tab the session
+// helper keeps and a tmux tab, naming neither: the two choices say what each
+// does there (Leave running, reattach later; End session, stops it there).
 describe('the close question', () => {
-  it('for a kept tab names the helper and the Machines page, not tmux', () => {
+  const words = () => [...container.querySelectorAll('[role="radio"]')].map((r) => (r.textContent ?? '').replace(/\s+/g, ' '))
+  it('for a kept tab: the two choices, and neither the helper nor tmux', () => {
     ssh.pending = { sessionId: 'kept-1', label: 'Pi', host: 'dev@pi.lan', helper: true }
     act(() => { root.render(<SshCloseDialog />) })
+    expect(words()).toEqual(['Leave runningreattach later', 'End sessionstops it there'])
     const text = container.textContent ?? ''
-    expect(text).toContain('kept by the session helper there')
-    expect(container.querySelector('[data-testid="ssh-close-body"]')?.textContent).toContain('the Machines page lists it')
     expect(text).not.toContain('tmux')
+    expect(text).not.toContain('session helper')
+    expect(container.querySelector('[data-testid="ssh-close-body"]')).toBeNull()
   })
-  // 2.1.3-beta.19 release smoke (j01-leave-running-question.png): the body
-  // read "the session the session helper keeps there", and at 440 px the three
-  // footer buttons overflowed the panel's right padding.
-  it('for a kept tab says plainly what End does, in a panel wide enough for its three buttons', () => {
+  it('in the mockup\'s 380 px panel, with its two buttons', () => {
     ssh.pending = { sessionId: 'kept-1', label: 'Pi', host: 'dev@pi.lan', helper: true }
     act(() => { root.render(<SshCloseDialog />) })
-    const body = (container.querySelector('[data-testid="ssh-close-body"]')?.textContent ?? '').replace(/\s+/g, ' ')
-    expect(body).toBe('End it to stop the session and remove its folder there, or leave it running so you can reattach later; the Machines page lists it.')
     const panel = container.querySelector('[role="dialog"]')
-    expect(panel?.className).toContain('w-[480px]')
-    expect(panel?.className).not.toContain('w-[440px]')
+    expect(panel?.className).toContain('w-[380px]')
+    expect(panel?.className).not.toContain('w-[480px]')
+    expect([...panel!.querySelectorAll('button:not([role="radio"])')].map((b) => b.textContent)).toEqual(['Cancel', 'Close tab'])
   })
-  it('for a tmux tab keeps its words', () => {
+  it('for a tmux tab: the same words', () => {
     ssh.pending = { sessionId: 'tmux-1', label: 'Pi', host: 'dev@pi.lan' }
     act(() => { root.render(<SshCloseDialog />) })
-    expect(container.textContent).toContain('stop the remote tmux session')
+    expect(words()).toEqual(['Leave runningreattach later', 'End sessionstops it there'])
+    expect(container.textContent).not.toContain('tmux')
     expect(container.textContent).not.toContain('session helper')
   })
 })

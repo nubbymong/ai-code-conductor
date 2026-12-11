@@ -1521,11 +1521,13 @@ describe('the account picker for a Claude session (O9)', () => {
   })
 })
 
-// O5 (owner-agreed 2026-10-11): the confirm before a later launch on the
-// account 2.1.1-beta.2 registered for the Codex sign-in already on this
-// computer offers another Codex account; picked, the session and the saved
-// config it came from move to it, and the launch starts there.
-describe("a later launch on this computer's own sign-in: another account instead (O5)", () => {
+// A later launch on the account 2.1.1-beta.2 registered for the Codex sign-in
+// already on this computer. The confirm asks yes or no and nothing else
+// (2.1.3-beta.34: O5's third answer, "launch on another account instead",
+// went with the confirm's in-place picker; its Use another account answers
+// No and opens the Switch Account dialog). A launch never moves the session
+// or its saved config to another account.
+describe("a later launch on this computer's own sign-in", () => {
   const cfgBase = { id: 'cfg-1', label: 'api-server', workingDirectory: 'C:/proj', color: '', sessionType: 'local', provider: 'codex' }
   const mountWithConfig = (session: Record<string, unknown>, key = 'a') => {
     H.sessionState.sessions = [session]
@@ -1533,136 +1535,35 @@ describe("a later launch on this computer's own sign-in: another account instead
       root.render(React.createElement(TerminalView as any, { key, sessionId: 's-1', configId: 'cfg-1', cwd: 'C:/proj', isActive: true, provider: 'codex', codexOptions: session.codexOptions }))
     })
   }
-  const pick = async (accountId: string) => {
-    const q = useLaunchAckStore.getState().queue
-    await act(async () => { useLaunchAckStore.getState().switchAccount(q[0].requestId, accountId) })
-  }
   const savedConfig = () => (useConfigStore as any).getState().configs[0]
   beforeEach(() => { (window as any).electronAPI.config = { save: vi.fn(async () => true) } })
   afterEach(() => { (useConfigStore as any).setState({ configs: [] }); delete (window as any).electronAPI.config })
 
-  it('the question offers it, naming the account asked about', async () => {
-    mount(codexSession({ providerAccountId: 'acc-local' }))
-    await settle()
-    expect(useLaunchAckStore.getState().queue[0]).toMatchObject({ sessionId: 's-1', external: true, accountId: 'acc-local', offerSwitch: true })
-    // A launch with no exact conversation to resume: nothing to warn about.
-    expect(useLaunchAckStore.getState().queue[0].resumesConversation).toBeUndefined()
-  })
-
-  // O5: a restored tab carries the exact
-  // conversation it resumes. Moved from the confirm, its launch still sends
-  // that target, which main looks for only in the picked account's
-  // conversations (none was carried), so the tab starts without it. The
-  // question says so up front (resumesConversation, which the confirm words).
-  const RESUME_UUID = '0f8fad5b-d9cb-469f-a165-70867728950e'
-  it('a restored tab: the question says it resumes a conversation, and a move still sends that exact target to the picked account', async () => {
-    ;(useConfigStore as any).setState({ configs: [{ ...cfgBase, providerAccountId: 'acc-local' }] })
-    mountWithConfig(codexSession({ providerAccountId: 'acc-local', configId: 'cfg-1', resumeUuid: RESUME_UUID, resumeCwd: 'C:/proj' }))
-    await settle()
-    expect(useLaunchAckStore.getState().queue[0]).toMatchObject({ external: true, accountId: 'acc-local', offerSwitch: true, resumesConversation: true })
-    await pick('acc-work')
-    await settle()
-    expect(H.persisted).toEqual([['s-1', 'acc-work']])
-    expect(savedConfig().providerAccountId).toBe('acc-work')
-    expect(spawn).toHaveBeenCalledTimes(1)
-    expect(spawn.mock.calls[0][1]).toMatchObject({ providerAccountId: 'acc-work', resume: { uuid: RESUME_UUID, cwd: 'C:/proj' } })
-  })
-
-  it("a restored tab launched as it is (Launch) resumes its conversation on this computer's sign-in", async () => {
-    mount(codexSession({ providerAccountId: 'acc-local', resumeUuid: RESUME_UUID, resumeCwd: 'C:/proj' }))
-    await settle()
-    expect(useLaunchAckStore.getState().queue[0]).toMatchObject({ resumesConversation: true })
-    await answer(true)
-    await settle()
-    expect(spawn.mock.calls[0][1]).toMatchObject({ providerAccountId: 'acc-local', acknowledgeRealmOnly: true, resume: { uuid: RESUME_UUID, cwd: 'C:/proj' } })
-  })
-
-  it('a bound session and its config move to the account picked, and it starts there with no acknowledgement', async () => {
+  it('asks yes or no, naming the account asked about; No starts nothing and moves neither the session nor its config', async () => {
     ;(useConfigStore as any).setState({ configs: [{ ...cfgBase, providerAccountId: 'acc-local' }] })
     mountWithConfig(codexSession({ providerAccountId: 'acc-local', configId: 'cfg-1' }))
     await settle()
-    expect(spawn).not.toHaveBeenCalled()
-    await pick('acc-work')
-    await settle()
-    expect(H.persisted).toEqual([['s-1', 'acc-work']])
-    expect(savedConfig().providerAccountId).toBe('acc-work')
-    expect(spawn).toHaveBeenCalledTimes(1)
-    expect(spawn.mock.calls[0][1]).toMatchObject({ providerAccountId: 'acc-work' })
-    expect(spawn.mock.calls[0][1].acknowledgeRealmOnly).toBeUndefined()
-    expect(useLaunchAckStore.getState().queue).toEqual([])
-  })
-
-  it('an unbound config that followed that sign-in as the default is bound to the account picked', async () => {
-    const localDefault = { ...snapshot().accounts.find((a) => a.id === 'acc-local')!, isProviderDefault: true }
-    const workPlain = { ...snapshot().accounts.find((a) => a.id === 'acc-work')!, isProviderDefault: false }
-    useProviderAccountsStore.setState({ snapshot: snapshot({ accounts: [localDefault, workPlain] }), loaded: true })
-    ;(useConfigStore as any).setState({ configs: [{ ...cfgBase }] })
-    mountWithConfig(codexSession({ configId: 'cfg-1' }))
-    await settle()
-    expect(useLaunchAckStore.getState().queue[0]).toMatchObject({ accountId: 'acc-local', offerSwitch: true })
-    await pick('acc-work')
-    await settle()
-    expect(H.persisted).toEqual([['s-1', 'acc-work']])
-    expect(savedConfig().providerAccountId).toBe('acc-work')
-    expect(spawn.mock.calls[0][1]).toMatchObject({ providerAccountId: 'acc-work' })
-  })
-
-  // A config that names no account used the sign-in
-  // only when this launch resolved from the default. A tab bound to it by a
-  // runtime Switch account while its config followed another default never
-  // used it: moving the tab must not pin that config.
-  it('an unbound config whose tab was switched onto that sign-in (it followed another default) stays unbound; the session still moves', async () => {
-    ;(useConfigStore as any).setState({ configs: [{ ...cfgBase }] })
-    mountWithConfig(codexSession({ providerAccountId: 'acc-local', configId: 'cfg-1' }))
-    await settle()
-    expect(useLaunchAckStore.getState().queue[0]).toMatchObject({ accountId: 'acc-local', offerSwitch: true })
-    await pick('acc-personal')
-    await settle()
-    expect(H.persisted).toEqual([['s-1', 'acc-personal']])
-    expect(savedConfig().providerAccountId).toBeUndefined()
-    expect(spawn).toHaveBeenCalledTimes(1)
-    expect(spawn.mock.calls[0][1]).toMatchObject({ providerAccountId: 'acc-personal' })
-  })
-
-  it('a config that names another account is left as it is; the session still moves', async () => {
-    ;(useConfigStore as any).setState({ configs: [{ ...cfgBase, providerAccountId: 'acc-personal' }] })
-    mountWithConfig(codexSession({ providerAccountId: 'acc-local', configId: 'cfg-1' }))
-    await settle()
-    await pick('acc-work')
-    await settle()
-    expect(H.persisted).toEqual([['s-1', 'acc-work']])
-    expect(savedConfig().providerAccountId).toBe('acc-personal')
-    expect(spawn.mock.calls[0][1]).toMatchObject({ providerAccountId: 'acc-work' })
-  })
-
-  it('an account that can no longer be used by the time it is picked: nothing moves, nothing starts, and the tab says so', async () => {
-    ;(useConfigStore as any).setState({ configs: [{ ...cfgBase, providerAccountId: 'acc-local' }] })
-    mountWithConfig(codexSession({ providerAccountId: 'acc-local', configId: 'cfg-1' }))
-    await settle()
-    // Blocked meanwhile (or inactive, archived, removed, or that sign-in itself).
-    const blockedWork = { ...snapshot().accounts.find((a) => a.id === 'acc-work')!, operationalState: 'blocked' as const }
-    await act(async () => { useProviderAccountsStore.setState({ snapshot: snapshot({ accounts: [snapshot().accounts.find((a) => a.id === 'acc-local')!, blockedWork] }), loaded: true }) })
-    await pick('acc-work')
+    const q = useLaunchAckStore.getState().queue[0]
+    expect(q).toMatchObject({ sessionId: 's-1', external: true, accountId: 'acc-local' })
+    // No other answer is offered, nor anything a move would need.
+    expect(Object.keys(q)).not.toContain('offerSwitch')
+    expect(Object.keys(q)).not.toContain('resumesConversation')
+    expect(Object.keys(useLaunchAckStore.getState())).not.toContain('switchAccount')
+    await answer(false)
     await settle()
     expect(spawn).not.toHaveBeenCalled()
     expect(H.persisted).toEqual([])
     expect(savedConfig().providerAccountId).toBe('acc-local')
-    expect(termLines()).toContain('Not started: the account picked can no longer be used. Restart the session to choose again.')
   })
 
-  it('an account picked that asks itself (an unverified sign-in) is asked about in its own words, then starts with its acknowledgement', async () => {
-    const unv = { ...snapshot().accounts.find((a) => a.id === 'acc-personal')!, unverified: true, identityAssurance: 'realm-only' as const }
-    useProviderAccountsStore.setState({ snapshot: snapshot({ accounts: [snapshot().accounts.find((a) => a.id === 'acc-local')!, unv, snapshot().accounts.find((a) => a.id === 'acc-work')!] }), loaded: true })
-    mount(codexSession({ providerAccountId: 'acc-local' }))
+  const RESUME_UUID = '0f8fad5b-d9cb-469f-a165-70867728950e'
+  it("a restored tab launched as it is (Start) resumes its conversation on this computer's sign-in", async () => {
+    mount(codexSession({ providerAccountId: 'acc-local', resumeUuid: RESUME_UUID, resumeCwd: 'C:/proj' }))
     await settle()
-    await pick('acc-personal')
-    await settle()
-    expect(spawn).not.toHaveBeenCalled()
-    expect(useLaunchAckStore.getState().queue[0]).toMatchObject({ external: false, accountName: 'Personal' })
-    expect(useLaunchAckStore.getState().queue[0].offerSwitch).toBeUndefined()
+    expect(useLaunchAckStore.getState().queue[0]).toMatchObject({ external: true, accountId: 'acc-local' })
     await answer(true)
     await settle()
-    expect(spawn.mock.calls[0][1]).toMatchObject({ providerAccountId: 'acc-personal', acknowledgeRealmOnly: true })
+    expect(spawn.mock.calls[0][1]).toMatchObject({ providerAccountId: 'acc-local', acknowledgeRealmOnly: true, resume: { uuid: RESUME_UUID, cwd: 'C:/proj' } })
   })
 })
 
