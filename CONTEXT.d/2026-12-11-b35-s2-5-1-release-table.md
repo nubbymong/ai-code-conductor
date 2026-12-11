@@ -14,7 +14,7 @@ transport part, no adoption or migration surface (#520). No changelog line.
    cleanup block alone, once, in order); `Scope` (`add`, `held`, `release`: let go once, in the
    table's order; a late `add` is let go of at once and answers false). The call records are
    typed by the table, so a row with no release, or a release with no row, does not compile.
-   Imports nothing at run time and names no provider.
+   Names no provider. Imported nothing at run time; the review fix below adds the main log.
 2. `refactor(sessions)` 05661cab2: cleanupSessionResources's 16 calls become `CLEANUP_ROWS` in
    pty-manager.ts, one row per call, in the same order, each body as before; the function is a
    thin caller of `walkCleanup` for one commit.
@@ -65,15 +65,37 @@ transport part, no adoption or migration surface (#520). No changelog line.
 
 ### Two choices, for the reviewer
 
-- A throw in a row reaches the caller and stops the rows after it, as the inline teardown did.
-  Plan 2.3 says each row in its own try, logged by name; that changes what a throw does, so it
-  is not done in a step whose rule is no behaviour change. S2.5.2 or S2.6 can make it a named
-  change. The rows that had their own try keep it (the windDown window, the gateway call, the
+- A throw in a row of a WALK reaches the caller and stops the rows after it, as the inline
+  teardown did. Plan 2.3 says each row in its own try, logged by name; that changes what a throw
+  does, so it is not done in a step whose rule is no behaviour change (a Scope is: see the review
+  round below). S2.6 can make the walks' tries a named change. The rows that had their own try keep it (the windDown window, the gateway call, the
   host files dispatch, the kill, the SSH flow's destroy, the Watchdog).
 - The kill line ("Killing PTY for session ...") is written at the start of endRun, before the
   first two rows rather than after them. Neither row writes a log line, so the log reads the same.
 - `Scope` has no `take` yet: keys are S2.6's (plan 2.3). Nothing in the app holds a Scope yet;
   S2.5.2 gives the session and the tab one each.
+
+### Review round 1 (Opus review of b96e4df97: PASS with findings)
+
+Three commits on top; the app's behaviour is unchanged (no caller holds a Scope yet; the rest is
+tests and comments). The order file and the ledger tests have no diff against b96e4df97.
+
+- MINOR 2, `refactor(sessions)`: each Scope release is its own try, logged by row name, and the
+  walk goes on; `release()` no longer throws and `held()` ends empty after a throw. A late add
+  runs its release in the same try. The test checks `held()`, every other release made once and
+  the log line; red with the try removed. release-table.ts now imports `logError`.
+- NIT 1, `test(sessions)`: the two source-text pins check each call inside its own row's text,
+  not anywhere in the record; red with two cleanup bodies swapped and with the End mark's body
+  moved into the tmux flag's row.
+- NIT 2, 3, 4, `docs(sessions)`: comments only in pty-manager.ts. `replaced` covers every kill
+  with no reason (the failed-launch kill in ipc/pty-handlers.ts too) until S2.6 adds `failed`;
+  endRun's doc says windDown and kill do nothing without a run; the Watchdog note says it stops
+  at every kill's walk, so a respawn's own kill tears it down though the stale exit skips the
+  session's end.
+- MINOR 1 (the per-row try for the RELEASE_ROWS walks) is lane S26's, not done here.
+- Checked on the final tip: typecheck clean; the 256 test files that import a changed file, with
+  the two WP1 gates: 5539 passed, 20 skipped, none failed (one more test than round 0: the late
+  add that throws); the WP1 legacy gate 8 of 8 first and last; CI's repo-wide guards GUARDS GREEN.
 
 ### Numbers
 
@@ -122,7 +144,7 @@ by putting c2aef4ea5's pty-manager.ts in place for its run.
 
 ### Open points
 
-- The plan's per-row try (above): a named change for S2.5.2 or S2.6.
+- The plan's per-row try for the walks (above): lane S26's (review MINOR 1); done for Scope here.
 - The bench's 105 bytes per closed tab on the base (above): for S2.6.
 - The SSH live matrix is retired by the owner and was not run; CI's remote-helper legs run on
   this lane's dispatch.
