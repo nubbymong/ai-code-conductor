@@ -306,7 +306,10 @@ function stackOf(d: FreezeRecordDeps, fromMs: number, toMs: number): FreezeRecor
     return out
   }
   const st = safe(() => d.watchdogState(), 'off' as WatchdogState)
-  if (st === 'off') return 'off (a stable build)'
+  // Which reason applied, so a test or staging run does not read as a stable
+  // build (the beta.34 VM check, finding 3).
+  if (st === 'off') return 'off (not started)'
+  if (typeof st === 'object' && 'off' in st) return `off (${st.off})`
   if (typeof st === 'object') return `the watchdog cannot capture: ${st.unavailable}`
   return 'none captured'
 }
