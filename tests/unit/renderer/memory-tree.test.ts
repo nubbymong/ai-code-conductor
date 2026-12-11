@@ -131,6 +131,11 @@ describe('the rows\' order and words', () => {
   it('sizes, counts and times as the mockup writes them', () => {
     expect(sizeText(1946)).toBe('1.9 KB')
     expect(sizeText(3 * 1024 * 1024)).toBe('3.0 MB')
+    // The beta.34 VM check (finding 4): a 44-byte CLAUDE.md read 0.0 KB.
+    expect(sizeText(44)).toBe('44 B')
+    expect(sizeText(0)).toBe('0 B')
+    expect(sizeText(1023)).toBe('1023 B')
+    expect(sizeText(1024)).toBe('1.0 KB')
     expect(countText(1234567)).toBe('1,234,567')
     expect(plural(1, 'note')).toBe('1 note')
     expect(plural(2, 'note')).toBe('2 notes')

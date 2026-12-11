@@ -96,8 +96,10 @@ export interface TreeMachine {
 
 export const HERE = 'here'
 
-/** Bytes as the mockup writes them: KB to one place, MB past 1 MB. */
+/** Bytes as the mockup writes them: KB to one place, MB past 1 MB, and the
+ *  bytes themselves under 1 KB (a 44-byte file read 0.0 KB, as if empty). */
 export function sizeText(bytes: number): string {
+  if (bytes < 1024) return `${Math.max(0, Math.round(bytes))} B`
   return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${(bytes / 1024).toFixed(1)} KB`
 }
 
