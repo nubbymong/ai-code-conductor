@@ -90,6 +90,9 @@ beforeAll(async () => {
   const t1 = performance.now()
   const out = await secureFoldersWindows([warm])
   const t2 = performance.now()
+  // The call must have worked, not only made the folder the read below needs: a failure detail with the folder made
+  // would be absorbed under this bound, and the first test would then run on a rule that had not.
+  expect(out.map((r) => [r.ok, r.detail]), 'the rule\'s first call, on a new folder').toEqual([[true, 'owner-only']])
   sddl(warm, top)
   const t3 = performance.now()
   console.log(`[owner-only-real] warm-up: Windows PowerShell's first start ${Math.round(t1 - t0)} ms (${/^S-1-/.test(user) ? 'a SID' : 'no SID'}), the rule's first call ${Math.round(t2 - t1)} ms (${out.map((r) => r.detail).join(', ')}), icacls /save ${Math.round(t3 - t2)} ms`)

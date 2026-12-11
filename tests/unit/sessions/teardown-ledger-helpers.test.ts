@@ -735,8 +735,9 @@ async function drive(kind: Kind, k: number, ending: Ending): Promise<void> {
       const respawned = snap(id, nowKeys, kind.fam)
       expect(respawned.ptySessions, `${kind.name} ${ending}: the next process is registered`).toBe(true)
       expect(respawned.restartKills, `${kind.name} ${ending}: the next spawn takes the Restart's mark`).toBe(false)
-      // A launch line hold is one its own timer lets go: that timer is the one held.
-      if (respawned.launchPendingSessions) expect(launchLine.held, `${kind.name} ${ending}: the respawn's launch line timer is held`).toBeGreaterThan(0)
+      // A launch line hold is one its own timer lets go: that timer is the one held, and the only one (a held timer that is
+      // not that one would hide what it does from the stale read).
+      if (respawned.launchPendingSessions) expect(launchLine.held, `${kind.name} ${ending}: the respawn holds its launch line timer, and nothing else of 300 ms`).toBe(1)
       await exited()
       await oldSettled()
       const stale = snap(id, nowKeys, kind.fam)

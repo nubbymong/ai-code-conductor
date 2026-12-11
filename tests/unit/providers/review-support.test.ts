@@ -223,27 +223,33 @@ describe('failure text hides a session value', () => {
       ('a.'.repeat(16) + '://' + ';session_'.repeat(28) + ':' + ';session_'.repeat(113) + ' ').repeat(66),
     ]
     const bounded = [...inputs.map((s) => [s, 50] as const), ...fieldDense.map((s) => [s, 150] as const)]
-    // beta.34 (FL2): the bounds are for a machine as fast as the one
-    // CALIBRATION_MS was read on, where they hold with room (the densest input
-    // took 23 ms there against its 150 ms). A slower machine, or this one while
-    // other test files load it, scales them by how slow a fixed regex
-    // workload the redactor does not run ran beside each measure, never below
-    // them. Measured on wall time alone, a windows-2025 runner under load
+    // beta.34 (FL2): each bound is a time on a machine as fast as the one
+    // CALIBRATION_MS was read on, where it holds with room (the densest input
+    // took 23 ms there against its 150 ms). It is stated in calibration units
+    // (the bound in ms over CALIBRATION_MS: 10 units for 50 ms, 30 for 150 ms):
+    // beside each measure the test times a fixed regex workload the redactor
+    // does not run, and the redactor may cost up to that many times the
+    // workload, and never less than the bound in ms. So a slower machine, or
+    // this one while other test files load it, gets the same room in
+    // proportion, and the constant only turns the old bounds into units: no
+    // time read on one host sets what another may take beyond that floor.
+    // Measured on wall time alone, a windows-2025 runner under load
     // (run 48698592786: this file 2.1 s against 0.75 to 0.85 s in green runs)
     // read 160 ms for a field-dense input, and the same machine at twice its
     // cores' load read 154 and 164 ms. Mutation to prove this can fail: put
     // NAMED_FIELD's lookbehind before its lookahead, so every character of a
     // long run of name characters is read back first (the first field-dense
-    // input then takes 383 ms on the reference machine). And a clock that
-    // runs 7 times slow leaves the scaled bounds green, where the bare ones
-    // went red.
+    // input then takes 383 ms on the reference machine, 77 units). And a clock
+    // that runs 7 times slow leaves the bounds green, where the bare ones went
+    // red.
     const CALIBRATION_TEXT = ('session_' + 'a.'.repeat(8) + 'tok3n ').repeat(4_000)
     const calibrate = (): number => {
       let n = 0
       for (let i = 0; i < 8; i++) n += CALIBRATION_TEXT.replace(/[a-z_]+(?=[.\d ])/g, '-').length
       return n
     }
-    /** calibrate's best time on the reference machine (4.4 to 6.9 ms there). */
+    /** calibrate's best time on the reference machine (4.4 to 6.9 ms there): what a bound in ms is divided by to
+     *  give its calibration units, and nothing else. */
     const CALIBRATION_MS = 5
     const time = (f: () => unknown): number => {
       const t = performance.now()
@@ -258,8 +264,10 @@ describe('failure text hides a session value', () => {
         cal = Math.min(cal, time(calibrate))
         best = Math.min(best, time(() => { redactFailure(s); redactReply(s) }))
       }
-      const slower = Math.max(1, cal / CALIBRATION_MS)
-      expect(best, `${s.slice(0, 24)}: ${best.toFixed(1)} ms, the calibration ${cal.toFixed(1)} ms (bound times ${slower.toFixed(2)})`).toBeLessThan(ms * slower)
+      // In units of the workload: best / cal under ms / CALIBRATION_MS, and in ms never under the bound.
+      const units = ms / CALIBRATION_MS
+      const allowed = Math.max(ms, units * cal)
+      expect(best, `${s.slice(0, 24)}: ${best.toFixed(1)} ms, the calibration ${cal.toFixed(1)} ms (${(best / cal).toFixed(1)} units against ${units}, at least ${ms} ms)`).toBeLessThan(allowed)
     }
   })
 })
