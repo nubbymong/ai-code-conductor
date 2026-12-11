@@ -51,18 +51,24 @@ records the decision; this entry records what was built and read.
 
 ### Readings (GitHub-hosted runners only; nothing was run on a desktop)
 
-Information run 48781415368 on Codex 0.153.4 (minimum), 0.155.1 (pinned)
-and 0.177.1 (rc input), on windows-2025, macos-latest and ubuntu-latest:
+Runs 48781415368 and 48786319835 (rc input 0.177.1, information only) and
+48786170217 (the gate, rc input 0.172.0), each with 0.153.4 (minimum) and
+0.155.1 (pinned), on windows-2025, macos-latest and ubuntu-latest:
 
-| Codex | mxc entry | elevated / unelevated | Windows TUI, no entry | Windows TUI, unelevated | Windows TUI, mxc | MXC check (windows-2025) |
-|---|---|---|---|---|---|---|
-| 0.153.4 | refused at load (unknown variant), never given below 0.162.0 | load | ready, no sandbox screen | ready, no sandbox screen | not given | not asked |
-| 0.155.1 | as 0.153.4 | load | ready, no sandbox screen | ready, no sandbox screen | not given | not asked |
-| 0.177.1 | loads (all three systems) | load | ready, no sandbox screen | ready, no sandbox screen | ready, no sandbox screen | not available (build 26100) |
+| Codex | mxc entry | elevated / unelevated | Windows TUI, no entry | Windows TUI, unelevated | Windows TUI, mxc | MXC check (windows-2025) | `codex sandbox --help` |
+|---|---|---|---|---|---|---|---|
+| 0.153.4 | refused at load (unknown variant), never given below 0.162.0 | load | ready, no sandbox screen | ready, no sandbox screen | not given | not asked | no subcommand |
+| 0.155.1 | as 0.153.4 | load | ready, no sandbox screen | ready, no sandbox screen | not given | not asked | no subcommand |
+| 0.172.0 | loads (all three systems) | load | ready, no sandbox screen | ready, no sandbox screen | ready, no sandbox screen | not available: "native MXC is unavailable on this executor" (build 26100) | uninstall |
+| 0.177.1 | loads (all three systems) | load | ready, no sandbox screen | ready, no sandbox screen | ready, no sandbox screen | not available, as 0.172.0 | uninstall |
 
-The gate run on the lane's last commit adds 0.172.0 (rc input) and the
-deny-profile spelling run as a launch runs it; its readings are in that
-run's job log. Limits of these readings:
+The deny profile's launch spelling (`default_permissions`, `extends` and
+one `filesystem` inline table of literal strings) loads with `codex
+features list` on all four versions and all three systems. That proves the
+spelling is read, not that a deny entry holds. The prove-red run
+48786226980 turned the new entry and TUI cases red on every leg.
+
+Limits of these readings:
 
 - No runner showed Codex's setup screens, with or without an entry, so the
   reader's three screens are pinned from screens recorded on a desktop
@@ -70,6 +76,11 @@ run's job log. Limits of these readings:
 - No runner had MXC available, so `mxc` is proven to load, not to run
   commands; no runner set up an administrator sandbox (never started by
   this lane anywhere).
+- Fact F6 on macOS with 0.172.0 fails (no ready composer): Codex's footer
+  wraps a long temporary path onto a second row above a new hint row, and
+  the screen reader reads the screen as unrecognised. The reader before
+  this lane reads that screen the same way, so it is not this lane's; it
+  is left for the composer reader's owner.
 - The non-admin sandbox on 0.153.4 and 0.155.1 cannot write to the project
   on its own (Standard asks before each edit; Auto's edits fail), and
   PowerShell does not start in it: recorded on a desktop before this lane,
@@ -80,15 +91,17 @@ run's job log. Limits of these readings:
 - `codex sandbox uninstall` exists from 0.162.0 (cli/src/
   sandbox_uninstall.rs), must run as administrator, and keeps the account
   folder (its clean-up is given no home), so the marker the app reads stays
-  after it. Read from Codex's source, not run.
+  after it. Read from Codex's source and listed by `codex sandbox --help`
+  on 0.172.0 and 0.177.1; never run.
 
 ### Left out, with reasons
 
 - **The deny set (Part 2).** A deny entry exists only in Codex's permission
   profiles, and it can hold only under MXC (and the administrator sandbox).
   No runner had MXC, and the administrator sandbox is never set up here, so
-  no real CLI proved a deny entry holding on 0.153.4, 0.155.1 or the rc. As
-  the brief says for that case, Part 2 stops: no launch gives a profile.
+  no real CLI proved a deny entry holding on 0.153.4, 0.155.1 or the rc,
+  only that its spelling loads. As the brief says for that case, Part 2
+  stops: no launch gives a profile.
   The spelling stays, read by the conformance job. The deny set on macOS
   and Linux is planning work.
 - **Remove on the Accounts menu (Part 4, Q2).** The command must run as
