@@ -24,6 +24,14 @@
 // row that runs Claude Code's launch is Claude Code's alone (Codex has no row
 // since 2.1.3-beta.19 section 2: its package's local launch group starts it).
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+// The Ask Conductor mod's look-ahead and folder build write under the resources
+// folder; this file mocks that folder to a bare path, which on Windows is the
+// drive root (C:\res, F:\res). Answered at once here, so nothing is written.
+vi.mock('../../src/main/ask-conductor/ask-mod', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/main/ask-conductor/ask-mod')>()),
+  askModAhead: vi.fn(async () => null),
+  askModForLaunch: vi.fn(() => null),
+}))
 import * as os from 'os'
 import * as path from 'path'
 

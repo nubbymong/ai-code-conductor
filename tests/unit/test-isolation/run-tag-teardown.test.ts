@@ -461,6 +461,25 @@ describe('sweepAfterRun (the teardown global setup returns)', () => {
     for (const p of stay) expect(fs.existsSync(path.join(p, 'sub', 'file.txt')), `${p} should be left alone`).toBe(true)
   })
 
+  it('removes a stray res\\ask-mod tree, and res only when that leaves it empty', () => {
+    const onlyMod = fresh()
+    fs.mkdirSync(path.join(onlyMod, 'res', 'ask-mod', '.claude-plugin'), { recursive: true })
+    fs.writeFileSync(path.join(onlyMod, 'res', 'ask-mod', '.claude-plugin', 'plugin.json'), '{}')
+    const shared = fresh()
+    fs.mkdirSync(path.join(shared, 'res', 'ask-mod', '.claude-plugin'), { recursive: true })
+    fs.writeFileSync(path.join(shared, 'res', 'ask-mod', '.claude-plugin', 'plugin.json'), '{}')
+    const keep = plant(path.join(shared, 'res'), 'user-folder')
+    const notMod = fresh()
+    const lookalike = plant(path.join(notMod, 'res'), 'ask-mod') // an ask-mod folder that is not the mod's tree
+
+    sweepAfterRun(newRunTag(), fresh(), [onlyMod, shared, notMod])
+
+    expect(fs.existsSync(path.join(onlyMod, 'res')), 'res held only the mod: removed').toBe(false)
+    expect(fs.existsSync(path.join(shared, 'res', 'ask-mod')), 'the mod tree is removed').toBe(false)
+    expect(fs.existsSync(path.join(keep, 'sub', 'file.txt')), 'anything else in res stays').toBe(true)
+    expect(fs.existsSync(path.join(lookalike, 'sub', 'file.txt')), 'a folder that is not the mod tree stays').toBe(true)
+  })
+
   it('also removes a ccc-vitest folder older than 24 hours, but not a young one of another run', () => {
     const scratch = fresh()
     const oldFolder = plant(scratch, `ccc-vitest-${newRunTag()}-old`)

@@ -14,6 +14,14 @@
  * tests/unit/renderer/multi-spawn-codex.test.tsx.
  */
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
+// The Ask Conductor mod's look-ahead and folder build write under the resources
+// folder; this file mocks that folder to a bare path, which on Windows is the
+// drive root (C:\res, F:\res). Answered at once here, so nothing is written.
+vi.mock('../../../src/main/ask-conductor/ask-mod', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/ask-conductor/ask-mod')>()),
+  askModAhead: vi.fn(async () => null),
+  askModForLaunch: vi.fn(() => null),
+}))
 import * as os from 'os'
 import * as path from 'path'
 import * as fs from 'fs'
