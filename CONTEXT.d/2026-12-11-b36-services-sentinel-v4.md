@@ -124,8 +124,12 @@ Betas skip the ADR-009 pass; these are the touches that round must attack:
 
 ### Review round (2026-12-11)
 
-An independent review of the build (head 64e236961) found 14 items, all
-fixed in new commits on top, each with a test that goes red without its fix:
+An independent review of the build (head 64e236961) found 14 items: 13 fixed
+in new commits on top (each code fix with a test that goes red without it; the
+Rust rule pinned as source text and by the Helper legs' compile, with no Rust
+mutant; the ADR and fragment wordings untested; the second helper-usage test
+is extra coverage that passes on the old code too), and 1 (D1 START) analysed
+with no code change:
 
 - A machine read was all or nothing: the first reads of every holder waited
   together and the second reads started after, so one silent holder let the
@@ -138,11 +142,12 @@ fixed in new commits on top, each with a test that goes red without its fix:
   span (.svc-st-w) now match the approved page; unit pins on each of the v3
   pixels (the 8 px top, the pill's wrapper and span, the note's tick and
   ellipsis) in conductor-services-panel.test.tsx.
-- Tests the brief lists as extended and this lane left alone, each for a
-  reason: services-overlay.test.tsx, services-view-setting.test.tsx and
+- Tests the brief lists as extended and this lane left alone in this round,
+  each for a reason: services-overlay.test.tsx, services-view-setting.test.tsx and
   latest-helper-cards.test.tsx test the cards, the views and the setting,
   none of which changed (the pill's new wrapper and word span keep its text,
-  so they stay green unchanged); helper-health.test.ts tests the collector,
+  so they stayed green unchanged; round 2 below did change
+  services-overlay.test.tsx); helper-health.test.ts tests the collector,
   which this lane does not touch. The new reads and the v3 pixels are pinned
   in services-usage.test.tsx and conductor-services-panel.test.tsx.
 - The known issue for a session with no tab open in the window (a line of
@@ -159,6 +164,61 @@ fixed in new commits on top, each with a test that goes red without its fix:
 - The Snap e2e job's D1 START (snap-windows.spec.ts) failed in two of the
   build's four dispatches; see the proof below. No code change: it runs
   before this lane's steps and on a path this lane does not touch.
+
+### Review round 2 (2026-12-11)
+
+The recheck of the fixes (two NITs), the ADR number, and the Fable review of
+the real shots (one MAJOR, three MINOR, four NITs). New commits on top; each
+code change has a test that goes red without it (mutants run, each red),
+except where a line says otherwise.
+
+- Recheck NIT 1: a second identical note (Copied after a faded Copied) was
+  the same text, so the status region said nothing; each note now keys its
+  words with a sequence number, a new text node every time.
+- Recheck NIT 2: the Review round paragraph above is reworded to say 13 fixed
+  and 1 analysed, and what each kind of fix is held by.
+- ADR number: beta.35 ships first and holds ADR-037 (the Windows
+  sandbox), so this lane's decision is ADR-038 (file renamed, title and the
+  two references changed; no other ADR touched).
+- UX MAJOR, the opened machine read was cut off in a short window: the block
+  opened with two group totals and the session lines came when the answer
+  landed, after the one reveal. While the read is under way the block now
+  lists the sessions the app already knows there (This computer's held
+  sessions; a machine's remote tabs and their partner terminals), named and
+  coloured, empty cells, and the answer fills the same lines in place. If the
+  answer changes how many lines there are, the read is shown once more, only
+  when its card then ends below the box and not before its first reveal. The
+  Snap stand-in answers after 500 ms and checks the card is whole in the box;
+  S1 checks the card is inside the box before its usage shot.
+- UX MINOR, the app's read under the App head: drawn as a card of its section
+  (the tray's surface and line, radius 9, padding 3 and 5, the top highlight,
+  its head at the section's own top); the Snap spec compares its colours and
+  radius with the tray's.
+- UX MINOR, a black band between the columns: the panel's scrollbar tracks
+  (panel, sections, event log, tables) are transparent as on the page.
+- UX MINOR, the Session header cell of the PTY and Watchdog tables was 11 px
+  and bright: the header rule names it, after the row rule (carried since
+  beta.32).
+- UX NIT, one terminal had two names: the PTY and Watchdog lists now name a
+  partner terminal as Usage does (its tab's name and "terminal"), from one
+  function (terminalName in servicesModel.ts).
+- UX NIT, the panel stood 15 px short in a short window: its height is 100vh
+  less 49 and its sections' room 100vh less 103 (12 px clear of the foot, as
+  the design's fit() leaves it). The sideways rule (the panel moves left by what
+  the window lacks) is carried from beta.32 and is left to the orchestrator.
+- UX NIT, nothing snaps on the Simple and Advanced switch: the chevrons, the
+  Helper word and the usage blocks are always mounted and the panel's styles
+  ease them with the view; out of sight, room, focus and press in Simple. A
+  shut block keeps what it showed while it eases away. This changed
+  services-overlay.test.tsx (its parts() helper skips the Helper word and one
+  text pin reads the line without it), services-usage.test.tsx and the two
+  e2e specs (they count what is in sight in Simple).
+- UX NIT, three carried colours (a hot figure yellow, "reachable" green,
+  section labels text-secondary): not changed. They have been in since
+  beta.32, outside this lane's diff, and the Services v3 record (owner
+  2026-12-08, R2: colour on the states, charts and times, not grey) can
+  account for the first two; the third is a token the eye cannot tell apart.
+  The orchestrator's call.
 
 ### Proof so far
 
