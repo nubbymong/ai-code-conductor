@@ -678,6 +678,11 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     'Accounts & usage / One pie per account.': '2.1.3-beta.33',
     'Sessions / Search and Compact view.': '2.1.3-beta.33',
     'Sessions / Tabs follow the sidebar.': '2.1.3-beta.33',
+    'Across the app / Memory, as one tree.': '2.1.3-beta.34',
+    'Across the app / Freezes are recorded.': '2.1.3-beta.34',
+    'Sessions / One Restart.': '2.1.3-beta.34',
+    'Sessions / A notice after an update.': '2.1.3-beta.34',
+    'Sessions / Tab name, session name.': '2.1.3-beta.34',
     'Accounts & usage / Codex accounts.': '2.1.1-beta.2',
     'Accounts & usage / Switch mid-session.': '2.1.0-beta.16',
     'Accounts & usage / claude.ai in the app.': '2.1.0-beta.16',
@@ -768,6 +773,37 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
       // None of them needs Claude Code.
       expect(titlesAt({ ...view, withClaude: false }, '2.1.3-beta.33'), t).toContain(t)
     }
+  })
+
+  // 2.1.3-beta.34's VM check of the candidate (finding 1): its update screen
+  // told nothing of beta.34, whose headline features had no curated line, so
+  // a beta.33 user read the same sixteen lines as before. Each is in the set
+  // for an upgrade, and no build before beta.34 tells them.
+  it('beta.34 tells its headline features to someone coming from beta.33, and no build before it does', () => {
+    // The anchor a beta.33 user really gets, from the rule itself, so a change
+    // to that rule shows here too.
+    const anchor = whatsNewAnchorFor({ seenVersion: '2.1.3-beta.33', currentVersion: '2.1.3-beta.34', releases: changelog })
+    expect(anchor).toBeDefined()
+    const view = { anchor: anchor!, fresh: false, withClaude: true, withCodex: true }
+    const titlesAt = (v: typeof view, version: string): string[] =>
+      W.summaryContent(v, changelog, version).sections.flatMap((s) => s.items.map((i) => i.title))
+    const B34 = ['Memory, as one tree.', 'Freezes are recorded.', 'One Restart.', 'A notice after an update.', 'Tab name, session name.']
+    const at34 = titlesAt(view, '2.1.3-beta.34')
+    const at33 = titlesAt(view, '2.1.3-beta.33')
+    for (const t of B34) {
+      expect(at34, t).toContain(t)
+      expect(at33, t).not.toContain(t)
+    }
+    // Someone who has the beta.33 page already seen is told only these five.
+    expect(titlesAt({ ...view, anchor: '2.1.3-beta.33' }, '2.1.3-beta.34')).toEqual(B34)
+    // A fresh install keeps its introduction: they are told against a before.
+    for (const t of B34) expect(titlesAt({ ...view, fresh: true }, '2.1.3-beta.34'), t).not.toContain(t)
+    // Claude Code off: the Memory page and the session name need it, the rest do not.
+    expect(titlesAt({ ...view, withClaude: false }, '2.1.3-beta.34')).toEqual(expect.arrayContaining(['Freezes are recorded.', 'One Restart.', 'A notice after an update.']))
+    for (const t of ['Memory, as one tree.', 'Tab name, session name.']) expect(titlesAt({ ...view, withClaude: false }, '2.1.3-beta.34'), t).not.toContain(t)
+    // A stable build shows no Froze toast, so the line says where it applies.
+    const freeze = W.WHATS_NEW_SECTIONS.flatMap((s) => s.items).find((i) => i.title === 'Freezes are recorded.')!
+    expect(freeze.desc).toContain('on a beta')
   })
 
   it('every tag parses as a version (an unreadable tag would rank oldest and never show)', () => {

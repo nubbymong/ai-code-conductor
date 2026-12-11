@@ -255,6 +255,28 @@ describe('the watchdog in main', () => {
     expect(make).not.toHaveBeenCalled()
   })
 
+  // The beta.34 VM check (finding 3): "off" named only a stable build. The
+  // state keeps which reason applied, for the freeze record's label.
+  it('names why it is off: a stable build, or a test run (never the one for the other)', () => {
+    expect(D.watchdogOffReason('2.1.3', {})).toBe('a stable build')
+    expect(D.watchdogOffReason('2.1.3', { VITEST: 'true' })).toBe('a stable build')
+    for (const env of [{ VITEST: 'true' }, { VITEST_WORKER_ID: '1' }, { CCC_E2E_DATA_DIR: 'x' }, { NODE_ENV: 'test' }, { E2E_HEADLESS: '1' }]) {
+      expect(D.watchdogOffReason('2.1.3-beta.34', env), JSON.stringify(env)).toBe('a test run')
+    }
+    expect(D.watchdogOffReason('2.1.3-beta.34', {})).toBeNull()
+    expect(D.watchdogState()).toBe('off')
+    expect(D.startFreezeWatchdog({ version: '2.1.3', env: {}, makeWorker: vi.fn() })).toBe(false)
+    expect(D.watchdogState()).toEqual({ off: 'a stable build' })
+    expect(D.startFreezeWatchdog({ version: '2.1.3-beta.34', env: { CCC_E2E_DATA_DIR: 'x' }, makeWorker: vi.fn() })).toBe(false)
+    expect(D.watchdogState()).toEqual({ off: 'a test run' })
+  })
+
+  it('a worker that will not start says so', () => {
+    const make = vi.fn(() => { throw new Error('no worker') })
+    expect(D.startFreezeWatchdog({ version: '2.1.3-beta.34', env: {}, makeWorker: make })).toBe(false)
+    expect(D.watchdogState()).toEqual({ off: 'the worker did not start' })
+  })
+
   it('allowed: it moves the beat, and a capture it is sent is taken once, for the stall it fell in', () => {
     vi.useFakeTimers()
     const worker = Object.assign(new EventEmitter(), { unref: vi.fn(), terminate: vi.fn(async () => 0) })

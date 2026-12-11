@@ -36,8 +36,10 @@ export interface StackCapture {
   error?: string
 }
 
-/** What the watchdog is: 'off' (stable, or a test), 'on', or why it cannot capture. */
-export type WatchdogState = 'off' | 'on' | { unavailable: string }
+/** What the watchdog is: 'off' (not started yet), `{ off }` (it was asked to
+ *  start and did not, with the reason: a stable build, a test run, or a start
+ *  that failed), 'on', or why it cannot capture. */
+export type WatchdogState = 'off' | { off: string } | 'on' | { unavailable: string }
 
 /** The environment variables that mark a run under test. */
 const TEST_MARKERS = ['VITEST', 'VITEST_WORKER_ID', 'CCC_E2E_DATA_DIR'] as const
@@ -47,12 +49,18 @@ export function isPrereleaseVersion(version: string): boolean {
   return /^\d+\.\d+\.\d+-/.test(String(version ?? ''))
 }
 
+/** Why the watchdog may not run, in the words the freeze record uses; null
+ *  when it may (a prerelease version, and no test marker). */
+export function watchdogOffReason(version: string, env: Record<string, string | undefined>): string | null {
+  if (!isPrereleaseVersion(version)) return 'a stable build'
+  if (TEST_MARKERS.some((k) => !!env[k])) return 'a test run'
+  if (env.NODE_ENV === 'test' || env.E2E_HEADLESS === '1') return 'a test run'
+  return null
+}
+
 /** Whether the watchdog may run: a prerelease version, and no test marker. */
 export function watchdogAllowed(version: string, env: Record<string, string | undefined>): boolean {
-  if (!isPrereleaseVersion(version)) return false
-  if (TEST_MARKERS.some((k) => !!env[k])) return false
-  if (env.NODE_ENV === 'test' || env.E2E_HEADLESS === '1') return false
-  return true
+  return watchdogOffReason(version, env) === null
 }
 
 interface WorkerLike {
@@ -87,9 +95,10 @@ export function startFreezeWatchdog(opts: {
   makeWorker?: (source: string, workerData: unknown) => WorkerLike
 }): boolean {
   if (worker) return true
-  if (!watchdogAllowed(opts.version, opts.env ?? process.env)) return false
+  const why = watchdogOffReason(opts.version, opts.env ?? process.env)
+  if (why) { state = { off: why }; return false }
   let beat: Int32Array
-  try { beat = new Int32Array(new SharedArrayBuffer(4)) } catch { return false }
+  try { beat = new Int32Array(new SharedArrayBuffer(4)) } catch { state = { off: 'no shared memory' }; return false }
   const data = { cccFreezeWatchdog: true, beat }
   try {
     worker = opts.makeWorker
@@ -97,6 +106,7 @@ export function startFreezeWatchdog(opts: {
       : new Worker(FREEZE_WATCHDOG_WORKER_SOURCE, { eval: true, workerData: data, env: {} })
   } catch (err) {
     logInfo(`[freeze] the stack watchdog did not start: ${(err as Error)?.message ?? err}`)
+    state = { off: 'the worker did not start' }
     return false
   }
   state = 'on'

@@ -114,13 +114,31 @@ describe('one line per freeze', () => {
   })
 
   it('a stable build records it and keeps nothing to show; no capture says why', async () => {
-    await R.startFreezeRecord(deps({ showFreezes: false, takeStack: () => null, watchdogState: () => 'off' as const }))
+    await R.startFreezeRecord(deps({ showFreezes: false, takeStack: () => null, watchdogState: () => ({ off: 'a stable build' }) }))
     J.startJankDetector(() => perf)
     await stall('fs.readFileSync of state.json', 3_000)
     await vi.advanceTimersByTimeAsync(R.COLLECT_WAIT_MS)
     await R._freezeRecordIdleForTest()
     expect(JSON.parse(lines()[0]).stack).toBe('off (a stable build)')
     expect(R.freezesToday()).toEqual([])
+  })
+
+  // The beta.34 VM check (finding 3): a beta run under test said "a stable
+  // build". The label carries the reason that applied.
+  it.each([
+    [{ off: 'a test run' }, 'off (a test run)'],
+    [{ off: 'a stable build' }, 'off (a stable build)'],
+    [{ off: 'the worker did not start' }, 'off (the worker did not start)'],
+    ['off', 'off (not started)'],
+    [{ unavailable: 'the inspector is busy' }, 'the watchdog cannot capture: the inspector is busy'],
+    ['on', 'none captured'],
+  ] as const)('no capture, the watchdog %j: the stack says %s', async (state, label) => {
+    await R.startFreezeRecord(deps({ takeStack: () => null, watchdogState: () => state as never }))
+    J.startJankDetector(() => perf)
+    await stall('fs.readFileSync of state.json', 3_000)
+    await vi.advanceTimersByTimeAsync(R.COLLECT_WAIT_MS)
+    await R._freezeRecordIdleForTest()
+    expect(JSON.parse(lines()[0]).stack).toBe(label)
   })
 
   it('the window not answering is a freeze of its own kind', async () => {

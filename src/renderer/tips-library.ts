@@ -1750,7 +1750,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Services shows what runs in the background',
         title: 'The Services Overlay',
-        body: '**Services**, beside Sentinel in the title bar\'s first group, is a dot for the app\'s background services, with a word when one is needed. Click it for the overlay: a row each for the **Hooks gateway**, **Session logging**, **Tokenomics**, the **Watchdog** and the **MCP server**, and under **Session helpers** a card for the session helper on each machine, This computer first, with its sessions, CPU and memory.\n\nIts dot turns **amber with no word**, and beats a few times, while the helper on a machine you added needs you; the overlay shows which. A card\'s menu has **Open machine**, which shows that machine on the Machines page. **Simple** or **Advanced** stays as you left it; Advanced adds each helper\'s last half hour, PTY integrity, the Watchdog and the event log.',
+        body: '**Services**, beside Sentinel in the title bar\'s first group, is a dot for the app\'s background services, with a word when one is needed. Click it for the overlay: a row each for the **Hooks gateway**, **Session logging**, **Tokenomics**, the **Watchdog** and the **MCP server**, and under **Session helpers** a card for the session helper on each machine, This computer first, with its sessions, CPU and memory.\n\nIts dot turns **amber with no word**, and beats a few times, while the helper on a machine you added needs you; the overlay shows which. A card\'s menu has **Open machine**, which shows that machine on the Machines page. **Simple** or **Advanced** stays as you left it; Advanced adds each helper\'s last half hour, PTY integrity, the Watchdog and the event log.\n\nA service that could not start says why (for example **Port 19333 is in use**), and the **MCP server** has **Relaunch**, which starts it again without restarting the app.',
         focusHint: 'Title bar -- Services, in the first group',
       },
     },
@@ -2210,6 +2210,73 @@ export const TIPS_LIBRARY: Tip[] = [
         title: 'Notices Out of the Status Line',
         body: 'A tab\'s notices rise as a toast out of the top-left of its status line, so the terminal never moves. A notice stays while the pointer is on it; point at it for the whole sentence. A prompt or announcement that was not sent, and a canvas decision, have **three dots** with **Copy line**. One that needs you stays with its action, such as **Send again** for a canvas decision that did not reach the agent, or **Reconnect**. A tab with a notice waiting for you wears an amber dot.',
         actionLabel: 'Got it',
+      },
+    },
+  },
+
+  // 2.1.3-beta.34 (freeze tracking): the Froze toast, its report and the log.
+  {
+    id: 'tip.freeze-report',
+    category: 'advanced',
+    complexity: 'intermediate',
+    priority: 24,
+    variants: {
+      primary: {
+        shortText: 'The app records each freeze; Copy report shares it',
+        title: 'When the App Freezes',
+        body: 'The app records each freeze: its main process held for **2 s or more**, or its window not answering. One line goes to **freezes.jsonl**, beside **app.log**, with how long it lasted and what was running. A sleep of the PC is not a freeze.\n\nOn a **beta**, a freeze of **5 s or more** shows **Froze 8 s** (for example) as a toast on the tab you are in, with **Copy report**, which puts that freeze\'s report on the clipboard to send with a bug report. **Services, Advanced** lists today\'s freezes under **Freezes today**.\n\nA stable build records freezes too, and shows nothing.',
+        actionLabel: 'Got it',
+      },
+    },
+  },
+
+  // 2.1.3-beta.34 (lane UH): the notice at the top right of the tabs after an update.
+  {
+    id: 'tip.restore-notice',
+    category: 'sessions',
+    complexity: 'intermediate',
+    priority: 25,
+    variants: {
+      primary: {
+        shortText: 'After an update, a notice says what came back',
+        title: 'The Notice After an Update',
+        body: 'When you choose **Keep running** at an update, a notice at the top right of the tabs says what came of them: how many tabs are back and how many kept running, each SSH tab that waits for a click and why it was not kept, and the terminals and sessions that start when you open them.\n\nPress a tab\'s name in it to go to that tab. **Start the rest** starts every tab still waiting without switching to it, and **Dismiss** puts the notice away. A session that stopped in the update because its session helper ended while the app was closed is named first, in amber, and restarts with its conversation.',
+        actionLabel: 'Got it',
+      },
+    },
+  },
+
+  // 2.1.3-beta.34 (lane NS): the tab's name is Claude Code's session name.
+  {
+    id: 'tip.session-name',
+    category: 'sessions',
+    complexity: 'simple',
+    priority: 38,
+    provider: 'claude',
+    variants: {
+      primary: {
+        shortText: 'The tab\'s name is Claude Code\'s session name',
+        title: 'One Name for the Tab and the Session',
+        body: 'Claude Code starts with the **tab\'s name** as its session name, on every kind of tab, and keeps it through **Restart**, resume and an account switch.\n\nType **/rename** in Claude Code and the **tab takes the new name** too, on this computer, over SSH and on a machine through its session helper. A name you give the tab in the app reaches Claude Code at its next start.',
+        actionLabel: 'Got it',
+      },
+    },
+  },
+
+  // 2.1.3-beta.34 (lane AC): Ask Conductor's own look on Claude Code.
+  {
+    id: 'tip.ask-conductor-band',
+    category: 'ui-navigation',
+    complexity: 'intermediate',
+    priority: 36,
+    provider: 'claude',
+    variants: {
+      primary: {
+        shortText: 'Ask Conductor shows your machines and accounts live',
+        title: 'The Ask Conductor Band',
+        body: 'On Claude Code 2.1.337 or later, **Ask Conductor** has a look of its own: the app\'s mark in its welcome, **Conducting** while it works, and a **band above its prompt** with your machines online, their session helpers healthy or needing a check, and your accounts by their week (green under 50%, amber from 50%, red from 90%), live from the app.\n\nType **/machines** or **/accounts** for the same figures as a pane; **Esc**, or the same command again, closes it. Both only read. An older Claude Code starts Ask Conductor without them.',
+        actionLabel: 'Open Ask Conductor',
+        actionTarget: 'ask-conductor',
       },
     },
   },
