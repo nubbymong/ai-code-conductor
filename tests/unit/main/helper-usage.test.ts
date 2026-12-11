@@ -115,7 +115,7 @@ describe('a machine\'s usage read', () => {
     expect(got.helper).toEqual({ cpu: 100, mem: 4_100_000 })
   })
 
-  it('one deadline for the whole read: a holder that does not answer in time is unread, and a late answer is not taken', async () => {
+  it('one deadline for the whole read: a holder that does not answer in time is unread alone, and the totals add what answered', async () => {
     const slow = link('rm' + 'a'.repeat(30), 'dev-1', [A1, A2], { silent: true })
     const quick = link('rm' + 'b'.repeat(30), 'dev-1', [A1, A2])
     const r = createMachineUsageReader({ links: () => [slow, quick], now: () => 1 })
@@ -123,11 +123,39 @@ describe('a machine\'s usage read', () => {
     const p = r.read('dev-1').then((v) => { done = true; return v })
     await vi.advanceTimersByTimeAsync(USAGE_READ_DEADLINE_MS - 1)
     expect(done).toBe(false)
+    // The quick holder was asked twice, a gap apart on its own, whatever the silent one did.
+    expect([slow.reads, quick.reads]).toEqual([1, 2])
     await vi.advanceTimersByTimeAsync(1)
     const got = await p
-    expect(got.unread).toBe(2)
-    expect(got.sessions.every((s) => s.cpu === null && s.mem === null)).toBe(true)
-    expect(got.helper).toEqual({ cpu: null, mem: null })
+    expect(got.unread).toBe(1)
+    expect(got.sessions).toEqual([
+      { session: slow.holder.session, cpu: null, mem: null },
+      { session: quick.holder.session, cpu: 5000, mem: 520_000_000 },
+    ])
+    expect(got.helper).toEqual({ cpu: 100, mem: 4_100_000 })
+    // Neither the deadline nor a gap is left running.
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a holder that is slow to its first answer is read on its own gap, and one whose second read fails is unread alone', async () => {
+    const lateFirst = link('rm' + 'a'.repeat(30), 'dev-1', [A1, A2])
+    const base = lateFirst.readUsage
+    let n = 0
+    lateFirst.readUsage = async () => {
+      if (n++ === 0) await new Promise<void>((resolve) => setTimeout(resolve, 1000))
+      return base()
+    }
+    const quick = link('rm' + 'b'.repeat(30), 'dev-1', [A1, A2])
+    const failsSecond = link('rm' + 'c'.repeat(30), 'dev-1', [A1, A2])
+    let c = 0
+    failsSecond.readUsage = async () => {
+      if (c++ === 1) throw new Error('closed')
+      return report(2, A1)
+    }
+    const r = createMachineUsageReader({ links: () => [lateFirst, quick, failsSecond], now: () => 1 })
+    const got = await settle(r.read('dev-1'))
+    expect(got.unread).toBe(1)
+    expect(got.sessions.map((s) => s.cpu !== null)).toEqual([true, true, false])
     expect(vi.getTimerCount()).toBe(0)
   })
 

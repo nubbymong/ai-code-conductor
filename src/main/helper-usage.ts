@@ -11,8 +11,8 @@
  * (docs/remote/helper-protocol.md section 15, "The usage read"; the contract
  * in src/shared/helper-usage.ts). For one machine key, every link the app has
  * open now to a holder of that machine that acked `usage` is asked twice,
- * USAGE_READ_GAP_MS apart, all of them at once, within one
- * USAGE_READ_DEADLINE_MS for the whole read. A share of CPU is the change in
+ * USAGE_READ_GAP_MS apart, each holder on its own chain and all the chains
+ * side by side, within one USAGE_READ_DEADLINE_MS for the whole read. A share of CPU is the change in
  * the holder's CPU time over the change in its own steady clock; memory is
  * the newer reading. A holder whose two reports did not both come in time
  * and read, or that does not offer `usage` (a helper before 0.4.0: it is
@@ -158,7 +158,7 @@ export function createMachineUsageReader(o: MachineUsageReaderOptions): { read: 
     const list = [...holders.values()]
     if (list.length === 0) return { machine, at: now(), helper: { cpu: null, mem: null }, sessions: [], unread: 0 }
     const asked = list.filter((l) => l.usage)
-    const got = new Map<UsageLink, [HelperUsageReport | null, HelperUsageReport | null]>()
+    const got = new Map<UsageLink, [HelperUsageReport, HelperUsageReport]>()
     const readOne = (l: UsageLink): Promise<HelperUsageReport | null> => {
       let p: Promise<{ reply: unknown; size: number }>
       try {
@@ -169,28 +169,32 @@ export function createMachineUsageReader(o: MachineUsageReaderOptions): { read: 
       return p.then((a) => readUsageReport(a.reply, a.size)).catch(() => null)
     }
     if (asked.length > 0) {
-      let gap: ReturnType<typeof setTimeout> | undefined
+      const gaps = new Set<ReturnType<typeof setTimeout>>()
       let deadline: ReturnType<typeof setTimeout> | undefined
       let late = false
-      const both = (async () => {
-        const first = await Promise.all(asked.map(readOne))
+      // One chain per holder: its first read, its own gap, its second read. A
+      // holder that answers both counts whatever the others do; one that does
+      // not answer in time, or fails a read, is unread alone.
+      const chain = async (l: UsageLink): Promise<void> => {
+        const first = await readOne(l)
+        if (late || !first) return
+        await new Promise<void>((resolve) => {
+          const t = setTimeout(() => { gaps.delete(t); resolve() }, USAGE_READ_GAP_MS)
+          gaps.add(t)
+        })
         if (late) return
-        asked.forEach((l, i) => got.set(l, [first[i], null]))
-        await new Promise<void>((resolve) => { gap = setTimeout(resolve, USAGE_READ_GAP_MS) })
-        gap = undefined
-        if (late) return
-        // Only a holder whose first report read is asked again.
-        const again = asked.filter((l) => got.get(l)?.[0])
-        const second = await Promise.all(again.map(readOne))
-        if (late) return
-        again.forEach((l, i) => got.set(l, [got.get(l)![0], second[i]]))
-      })()
+        const second = await readOne(l)
+        if (late || !second) return
+        got.set(l, [first, second])
+      }
+      const both = Promise.all(asked.map(chain))
       const timedOut = new Promise<void>((resolve) => {
         deadline = setTimeout(() => { late = true; resolve() }, USAGE_READ_DEADLINE_MS)
       })
       await Promise.race([both, timedOut])
       if (deadline !== undefined) clearTimeout(deadline)
-      if (gap !== undefined) clearTimeout(gap)
+      for (const t of gaps) clearTimeout(t)
+      gaps.clear()
       if (late) log(`[helper-usage] ${machine}: not every holder answered in time`)
       // Nothing that comes later is taken.
       late = true
@@ -200,14 +204,12 @@ export function createMachineUsageReader(o: MachineUsageReaderOptions): { read: 
     const sessions: MachineUsageSession[] = []
     for (const l of list) {
       const pair = got.get(l)
-      const r1 = pair?.[0] ?? null
-      const r2 = pair?.[1] ?? null
-      if (!r1 || !r2) {
+      if (!pair) {
         unread++
         sessions.push({ session: l.holder.session, cpu: null, mem: null })
         continue
       }
-      const f = holderFigures(r1, r2)
+      const f = holderFigures(pair[0], pair[1])
       helper = { cpu: plus(helper.cpu, f.own.cpu), mem: plus(helper.mem, f.own.mem) }
       sessions.push({ session: l.holder.session, cpu: f.session.cpu, mem: f.session.mem })
     }
