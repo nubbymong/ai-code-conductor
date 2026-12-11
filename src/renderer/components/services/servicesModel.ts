@@ -623,9 +623,22 @@ export function usageTimeText(ms: number): string {
   return `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`
 }
 
-/** A name as an id part: "this-computer", "pi5-1-nvme". */
+/** A name as an id part: "this-computer", "build-box". */
 export function usageSlug(text: string): string {
   return text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48)
+}
+
+/** One list's id parts, each unique: the first of a repeated slug keeps it (the
+ *  design's own id), the next ones follow it with -2, -3 (two machines named
+ *  "Build Box" and "build-box" never share a DOM id or an aria-controls). */
+export function uniqueSlugs(slugs: readonly string[]): string[] {
+  const used = new Set<string>()
+  return slugs.map((slug) => {
+    let out = slug
+    for (let n = 2; used.has(out); n++) out = `${slug}-${n}`
+    used.add(out)
+    return out
+  })
 }
 
 function row(key: string, kind: UsageRowModel['kind'], name: string, tip: string, f: UsageFigure | null | undefined, color?: string): UsageRowModel {

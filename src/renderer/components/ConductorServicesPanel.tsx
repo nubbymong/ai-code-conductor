@@ -8,7 +8,7 @@ import type { MachineStatus } from '../../shared/machines'
 import type { RemoteMachineView } from '../../shared/remote-machines'
 import { SERVICES_CSS } from './services/servicesCss'
 import {
-  HELPER_ACTION, SERVICES_MACHINES_EVERY_READS, appUsageGroups, endedTabsByMachine, helperCards, helperKey, logLines, machineUsageGroups, restartOf, serviceKey, servicesViewOf, usageSlug, waitStarts,
+  HELPER_ACTION, SERVICES_MACHINES_EVERY_READS, appUsageGroups, endedTabsByMachine, helperCards, helperKey, logLines, machineUsageGroups, restartOf, serviceKey, servicesViewOf, uniqueSlugs, usageSlug, waitStarts,
   type HelperCardModel, type UsageName,
 } from './services/servicesModel'
 import { AdvancedColumn, DotsButton, HelperCard, ItemMenu, ServiceRow, type HelperCardUsage, type MenuItemSpec } from './services/ServicesParts'
@@ -87,7 +87,10 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const [view, setViewState] = useState<'simple' | 'advanced'>(() => servicesViewOf(useSettingsStore.getState().settings.servicesView))
   const [openKey, setOpenKey] = useState<string | null>(null)
   const [menu, setMenu] = useState<MenuState | null>(null)
-  const [note, setNote] = useState<string | null>(null)
+  // The note says what a press did: its words, whether it worked (a tick draws
+  // only for a success), and whether it shows now (the words stay while it fades).
+  const [note, setNote] = useState<{ text: string; ok: boolean } | null>(null)
+  const [noteOn, setNoteOn] = useState(false)
   const [checking, setChecking] = useState<ReadonlySet<string>>(new Set())
   const [entered, setEntered] = useState(false)
   const [shift, setShift] = useState(0)
@@ -220,10 +223,11 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     setShift(Math.max(0, Math.min(over, left - 8)))
   }, [view, entered])
 
-  const say = useCallback((text: string) => {
-    setNote(text)
+  const say = useCallback((text: string, ok = true) => {
+    setNote({ text, ok })
+    setNoteOn(true)
     if (noteTimer.current != null) window.clearTimeout(noteTimer.current)
-    noteTimer.current = window.setTimeout(() => setNote(null), 2200)
+    noteTimer.current = window.setTimeout(() => setNoteOn(false), 2200)
   }, [])
 
   const copy = useCallback(async (value: unknown) => {
@@ -232,7 +236,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
       say('Copied')
     } catch (err) {
       console.error('[services] copy failed', err)
-      say('Not copied')
+      say('Not copied', false)
     }
   }, [say])
 
@@ -258,6 +262,8 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     })
   }, [helpers, status, machines, snap, sessions])
   const names = useMemo(() => new Map(cards.map((c) => [c.key, c.name] as const)), [cards])
+  // Each card's id part, unique in this list (the usage block's id and test ids).
+  const slugs = useMemo(() => uniqueSlugs(cards.map((c) => usageSlug(c.name) || usageSlug(c.key) || 'machine')), [cards])
 
   // ── Usage (2.1.3-beta.36, lane SVB) ──
   const advancedView = view === 'advanced'
@@ -331,10 +337,21 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     const sc = scrollRef.current
     setMore(!!sc && sc.scrollTop + sc.clientHeight < sc.scrollHeight - 1)
   }, [])
-  // A window made shorter or taller changes what is below, with no render.
+  // What is below changes without a render of ours: a window made shorter or
+  // taller, a section that grows or shrinks (a block opening, a card coming or
+  // going). Measured then, and on a scroll, not on every render.
   useEffect(() => {
     window.addEventListener('resize', measure)
-    return () => window.removeEventListener('resize', measure)
+    const sc = scrollRef.current
+    const watch = sc && typeof ResizeObserver === 'function' ? new ResizeObserver(() => measure()) : null
+    if (sc && watch) {
+      watch.observe(sc)
+      for (const child of Array.from(sc.children)) watch.observe(child)
+    }
+    return () => {
+      window.removeEventListener('resize', measure)
+      watch?.disconnect()
+    }
   }, [measure])
   /** A read's place, and its usage fold. */
   const placeOf = useCallback((key: string): { host: HTMLElement; fold: HTMLElement | null } | null => {
@@ -360,6 +377,8 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
     sc.scrollTo({ top: sc.scrollTop + Math.min(over, top - box.top - 4), behavior: still ? 'auto' : 'smooth' })
   }, [placeOf])
+  // Once the reads, the cards or the view change (the places a block can
+  // open in), not on every render: measure, and start a reveal just asked for.
   useLayoutEffect(() => {
     measure()
     const key = reveal.current
@@ -371,7 +390,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     if (moving) return
     reveal.current = null
     revealNow(key)
-  })
+  }, [usageReads, cards, services, advancedView, measure, placeOf, revealNow])
   // A block opened or closed: what is below changed, and an opened read is shown.
   const folded = useCallback((e: React.TransitionEvent<HTMLDivElement>) => {
     if (e.propertyName !== 'grid-template-rows') return
@@ -402,7 +421,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   // server again while it is down, and a press while one runs starts nothing,
   // main answering busy). Only the words said after differ.
   const restart = (id: string, words: { ok: string; failed: string } = RESTART_SAY) => {
-    void window.electronAPI.serviceHealth.restart(id).then((r) => say(r?.ok ? words.ok : words.failed)).catch(() => say(words.failed))
+    void window.electronAPI.serviceHealth.restart(id).then((r) => say(r?.ok ? words.ok : words.failed, !!r?.ok)).catch(() => say(words.failed, false))
   }
 
   // Check now, Start and Reconnect: This computer's self-test (it brings a
@@ -415,7 +434,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     const done = (ok: boolean) => {
       if (!alive.current) return
       setChecking((s) => { const n = new Set(s); n.delete(key); return n })
-      say(ok ? words.done : words.failed)
+      say(ok ? words.done : words.failed, ok)
       readMachines()
     }
     const run: Promise<{ ok: boolean }> = c.remote ? api.machines.remote.check(key) : api.machines.runSelfTest()
@@ -446,7 +465,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const advanced = view === 'advanced'
   const panelMenu: MenuItemSpec[] = [
     { label: 'Copy diagnostics', run: () => { if (snap) void copy(helpers ? { ...snap, helpers } : snap) } },
-    { label: 'Open logs', run: () => { void Promise.resolve().then(() => window.electronAPI.debug?.openFolder?.()).catch(() => say('Not opened')) } },
+    { label: 'Open logs', run: () => { void Promise.resolve().then(() => window.electronAPI.debug?.openFolder?.()).catch(() => say('Not opened', false)) } },
   ]
 
   return (
@@ -479,8 +498,11 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
               <button type="button" role="tab" className="svc-seg" aria-selected={!advanced} onClick={() => setView('simple')} data-testid="services-view-simple">Simple</button>
               <button type="button" role="tab" className="svc-seg" aria-selected={advanced} onClick={() => setView('advanced')} data-testid="services-view-advanced">Advanced</button>
             </div>
-            <div className="svc-note" role="status" aria-live="polite" data-on={note ? '' : undefined}>
-              <span className="svc-note-in" data-testid="services-note"><span className="svc-note-t">{note ?? ''}</span></span>
+            <div className="svc-note" role="status" aria-live="polite" data-on={noteOn ? '' : undefined}>
+              <span className="svc-note-in" data-testid="services-note" data-tick={note?.ok ? '' : undefined}>
+                {note?.ok ? <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><polyline fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" points="20 6 9 17 4 12" /></svg> : null}
+                <span className="svc-note-t">{note?.text ?? ''}</span>
+              </span>
             </div>
             <DotsButton
               label="Services actions"
@@ -544,7 +566,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
           <section className="svc-sec" aria-label="Session helpers">
             <div className="svc-label"><span className="svc-label-t">Session helpers</span><span className="svc-label-n">{cards.length}</span></div>
             <div className="svc-cards">
-              {cards.map((c) => {
+              {cards.map((c, i) => {
                 const key = helperKey(c.key)
                 // v3: the state's action while it is not ok (needs you, or on its way), else Check now; then Open machine, Show log, Copy report.
                 const items: MenuItemSpec[] = [
@@ -562,7 +584,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
                   groups: machineUsageGroups(answer, named.nameOf, named.missing),
                   off: c.state.tone !== 'ok',
                   onToggle: () => readMachine(c.key),
-                  slug: usageSlug(c.name) || usageSlug(c.key) || 'machine',
+                  slug: slugs[i],
                 }
                 return (
                   <HelperCard

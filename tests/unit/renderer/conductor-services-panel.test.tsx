@@ -478,3 +478,96 @@ describe('ConductorServicesPanel: the MCP server\'s Relaunch and the fallback\'s
     expect(why.querySelector('.svc-act')).toBeNull()
   })
 })
+
+// 2.1.3-beta.36 (lane SVB): the v3 pixels the approved Services and Sentinel v4
+// page differs on, and what the panel does with its layout reads.
+describe('the v4 page\'s pixels on the v3 overlay (2.1.3-beta.36)', () => {
+  let unmount: () => void
+  afterEach(() => {
+    unmount?.()
+    vi.useRealTimers()
+    vi.clearAllMocks()
+  })
+
+  it('the panel stands 8px under its anchor, its sections scroll within 160 to 866, a card\'s chevron focus ring is 1px out and the App head\'s 3px in', () => {
+    const panel = /\.svc-panel \{([^}]*)\}/.exec(SERVICES_CSS)?.[1] ?? ''
+    expect(panel).toMatch(/top: calc\(100% \+ 8px\)/)
+    expect(panel).toMatch(/--svc-room: max\(160px, min\(866px, calc\(100vh - 4rem - 54px\)\)\)/)
+    expect(SERVICES_CSS).toMatch(/\.svc-panel button\.svc-exp:focus-visible \{[^}]*outline-offset: 1px;/)
+    expect(SERVICES_CSS).toMatch(/\.svc-panel \.svc-label > \.svc-exp:focus-visible \{ outline-offset: -3px; \}/)
+  })
+
+  it('a state pill wraps its dot and word in .svc-st-in, the word in its own .svc-st-w', async () => {
+    mockApi(mkSnap('listening'))
+    const r = await renderPanel({ onClose: () => {} })
+    unmount = r.unmount
+    const pill = row(r.container, 'hooks').querySelector('.svc-st') as HTMLElement
+    const inner = pill.querySelector(':scope > .svc-st-in') as HTMLElement
+    expect(inner).not.toBeNull()
+    expect(Array.from(inner.children).map((c) => c.className)).toEqual(['svc-dot', 'svc-st-w'])
+    expect(pill.querySelector('.svc-st-w')?.textContent).toBe('running')
+    expect(pill.textContent).toBe('running')
+    expect(SERVICES_CSS).toMatch(/\.svc-panel \.svc-st-in \{[^}]*transition: opacity/)
+  })
+
+  it('a note that worked draws the tick before its words; a refusal draws none; the words stay while it fades', async () => {
+    vi.useFakeTimers()
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('denied'))
+    ;(navigator as any).clipboard = { writeText }
+    mockApi(mkSnap('listening'))
+    const r = await renderPanel({ onClose: () => {} })
+    unmount = r.unmount
+    const note = () => r.container.querySelector('[data-testid="services-note"]') as HTMLElement
+    const copyDiagnostics = async () => {
+      await click(r.container.querySelector('[data-testid="services-panel-menu"]') as HTMLElement)
+      const items = Array.from(r.container.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
+      await click(named(items, 'Copy diagnostics'))
+    }
+    await copyDiagnostics()
+    expect(note().textContent).toBe('Copied')
+    expect(note().hasAttribute('data-tick')).toBe(true)
+    const children = Array.from(note().children)
+    expect(children.map((c) => c.tagName.toLowerCase() + '.' + (c.getAttribute('class') ?? ''))).toEqual(['svg.', 'span.svc-note-t'])
+    expect(children[0].getAttribute('aria-hidden')).toBe('true')
+    expect(r.container.querySelector('.svc-note')?.hasAttribute('data-on')).toBe(true)
+    // It fades after a moment; its words and tick stay while it does.
+    await act(async () => { vi.advanceTimersByTime(2300) })
+    expect(r.container.querySelector('.svc-note')?.hasAttribute('data-on')).toBe(false)
+    expect(note().textContent).toBe('Copied')
+    expect(note().querySelector('svg')).not.toBeNull()
+    await copyDiagnostics()
+    expect(note().textContent).toBe('Not copied')
+    expect(note().hasAttribute('data-tick')).toBe(false)
+    expect(note().querySelector('svg')).toBeNull()
+    expect(r.container.querySelector('.svc-note')?.hasAttribute('data-on')).toBe(true)
+  })
+
+  it('the note\'s tick and ellipsis are in the styles: its padding with a tick is the page\'s 7px, its words cut with an ellipsis', () => {
+    expect(SERVICES_CSS).toMatch(/\.svc-panel \.svc-note-in\[data-tick\] \{ padding: 0 9px 0 7px; \}/)
+    expect(SERVICES_CSS).toMatch(/\.svc-panel \.svc-note-in svg \{[^}]*width: 10px; height: 10px; color: var\(--status-success\)/)
+    expect(SERVICES_CSS).toMatch(/\.svc-panel \.svc-note-t \{[^}]*text-overflow: ellipsis/)
+  })
+
+  it('the layout is read when something changes, not on every render', async () => {
+    const reads = { n: 0 }
+    const real = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight')
+    Object.defineProperty(Element.prototype, 'scrollHeight', { configurable: true, get() { reads.n++; return 0 } })
+    try {
+      ;(navigator as any).clipboard = { writeText: vi.fn().mockResolvedValue(undefined) }
+      mockApi(mkSnap('listening'))
+      const r = await renderPanel({ onClose: () => {} })
+      unmount = r.unmount
+      const before = reads.n
+      expect(before).toBeGreaterThan(0)
+      // A menu opening, a choice and a note: three renders that change no section.
+      await click(r.container.querySelector('[data-testid="services-panel-menu"]') as HTMLElement)
+      const items = Array.from(r.container.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
+      await click(named(items, 'Copy diagnostics'))
+      expect(r.container.querySelector('[data-testid="services-note"]')?.textContent).toBe('Copied')
+      expect(reads.n).toBe(before)
+    } finally {
+      if (real) Object.defineProperty(Element.prototype, 'scrollHeight', real)
+      else delete (Element.prototype as any).scrollHeight
+    }
+  })
+})

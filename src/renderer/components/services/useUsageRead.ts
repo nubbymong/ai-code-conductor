@@ -109,6 +109,9 @@ export function useRemoteHeldIds(ids: readonly string[]): ReadonlyMap<string, st
   useEffect(() => {
     let live = true
     const list = key === '' ? [] : key.split('\n')
+    // A tab that is gone leaves the cache: it holds the tabs open now.
+    const open = new Set(list)
+    for (const id of [...heldIds.keys()]) if (!open.has(id)) heldIds.delete(id)
     void Promise.all(list.map(async (id) => [id, await remoteHeldId(id)] as const)).then((pairs) => {
       if (!live) return
       const next = new Map<string, string>()

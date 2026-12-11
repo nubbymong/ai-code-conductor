@@ -29,8 +29,8 @@ export const SERVICES_CSS = `
   --ctl-line: var(--card-line); --ctl-r: 8px;
   --row-lit: color-mix(in srgb, var(--text-primary) 6%, var(--surface-raised));
   --lamp: var(--text-secondary);
-  /* The sections scroll in what the panel leaves: its border and padding (26), the head (38), less the 10 the scroll lies over the foot padding. */
-  --svc-room: calc(100vh - 4rem - 54px);
+  /* The sections scroll in what the panel leaves: its border and padding (26), the head (38), less the 10 the scroll lies over the foot padding; never under 160 or over 866, as the design's fit() bounds it. */
+  --svc-room: max(160px, min(866px, calc(100vh - 4rem - 54px)));
   position: absolute; top: calc(100% + 8px); z-index: 50;
   width: var(--svc-w); max-height: calc(100vh - 4rem); padding: 12px; border-radius: 12px;
   border: 1px solid color-mix(in srgb, var(--border-strong) 82%, var(--surface-panel));
@@ -60,6 +60,8 @@ export const SERVICES_CSS = `
 .svc-panel .svc-note { flex: 1; min-width: 0; display: flex; justify-content: flex-end; }
 .svc-panel .svc-note-in { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 22px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--ctl-line); background: var(--card-surface); font-size: 11px; line-height: 14px; color: var(--text-primary); white-space: nowrap; overflow: hidden; opacity: 0; transform: translateY(3px); transition: opacity var(--svc-motion) var(--svc-ease), transform var(--svc-motion) var(--svc-ease); }
 .svc-panel .svc-note[data-on] .svc-note-in { opacity: 1; transform: none; }
+.svc-panel .svc-note-in[data-tick] { padding: 0 9px 0 7px; }
+.svc-panel .svc-note-in svg { flex: none; display: block; width: 10px; height: 10px; color: var(--status-success); }
 .svc-panel .svc-note-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .svc-panel .svc-dots { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--text-muted); transition: color var(--svc-motion) var(--svc-ease), background-color var(--svc-motion) var(--svc-ease); }
 .svc-panel .svc-dots svg { display: block; width: 14px; height: 14px; }
@@ -217,7 +219,8 @@ export const SERVICES_CSS = `
 .svc-panel .svc-exp[aria-expanded="true"] svg { transform: rotate(90deg); }
 .svc-panel button.svc-exp:hover, .svc-panel .svc-exp[aria-expanded="true"] { color: var(--text-primary); }
 .svc-panel button.svc-exp:hover { background-color: color-mix(in srgb, var(--text-primary) 10%, transparent); }
-.svc-panel button.svc-exp:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: -3px; }
+.svc-panel button.svc-exp:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
+.svc-panel .svc-label > .svc-exp:focus-visible { outline-offset: -3px; }
 /* A machine that cannot be read now: a closed card's chevron is off. */
 .svc-panel button.svc-exp[aria-disabled="true"] { opacity: .45; pointer-events: none; }
 .svc-panel .svc-card .svc-top .svc-name { flex: 0 1 auto; }

@@ -14,14 +14,14 @@ import { UsageBlock, UsageChevron } from './UsageBlock'
 // (planning #565); a reason line is data and is marked `data-reason`.
 
 /** A state: a dot and its word, in its colour. The dot and word stand in
- *  their own wrapper (2.1.3-beta.36, v4's pixel fix), so the pill's colour
- *  and the word's change ease apart. */
+ *  their own wrapper, the word in its own span (2.1.3-beta.36, v4's pixel
+ *  fix), so the pill's colour and the word's change ease apart. */
 export function StatePill({ state, testId }: { state: ItemState; testId?: string }) {
   return (
     <span className="svc-st" data-tone={state.tone} role="img" aria-label={state.word} title={state.word} data-testid={testId}>
       <span className="svc-st-in">
         <span className="svc-dot" />
-        {state.word}
+        <span className="svc-st-w">{state.word}</span>
       </span>
     </span>
   )

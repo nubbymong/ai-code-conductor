@@ -32,7 +32,7 @@ import {
 import type { MachineStatus } from '../../../src/shared/machines'
 import type { RemoteMachineView } from '../../../src/shared/remote-machines'
 import { remoteHeldId } from '../../../src/renderer/components/services/useUsageRead'
-import { addUsage, appUsageGroups, machineUsageGroups, usageCells } from '../../../src/renderer/components/services/servicesModel'
+import { addUsage, appUsageGroups, machineUsageGroups, uniqueSlugs, usageCells } from '../../../src/renderer/components/services/servicesModel'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { sentencesIn } from './no-sentence-harness'
 
@@ -108,7 +108,7 @@ interface Api {
   machineReads: Array<{ key: string; d: Deferred<MachineUsage> }>
 }
 
-function mockApi(opts: { helpers?: () => HelperHealthSnapshot } = {}): Api {
+function mockApi(opts: { helpers?: () => HelperHealthSnapshot; machines?: () => RemoteMachineView[] } = {}): Api {
   const api: Api = {
     appReads: [],
     machineReads: [],
@@ -125,7 +125,7 @@ function mockApi(opts: { helpers?: () => HelperHealthSnapshot } = {}): Api {
       appUsage: api.appUsage,
       machineUsage: api.machineUsage,
     },
-    machines: { status: vi.fn().mockResolvedValue(status()), runSelfTest: vi.fn().mockResolvedValue({ ok: true }), remote: { state: vi.fn().mockResolvedValue({ machines: MACHINES() }), check: vi.fn().mockResolvedValue({ ok: true }) } },
+    machines: { status: vi.fn().mockResolvedValue(status()), runSelfTest: vi.fn().mockResolvedValue({ ok: true }), remote: { state: vi.fn().mockResolvedValue({ machines: (opts.machines ?? MACHINES)() }), check: vi.fn().mockResolvedValue({ ok: true }) } },
   }
   return api
 }
@@ -437,6 +437,34 @@ describe('the model and the code', () => {
     }
     const main = readFileSync(resolve(__dirname, '../../../src/main/remote-helper/session.ts'), 'utf8')
     expect(main).toContain("return `rm${createHash('sha256').update(`aicc-remote-session\\0${appPtyId}`, 'utf8').digest('hex').slice(0, 30)}`")
+  })
+
+  it('ids are unique: machines whose names read the same get -2, -3, and each chevron points at its own block', async () => {
+    expect(uniqueSlugs(['a', 'b', 'a', 'a', 'a-2'])).toEqual(['a', 'b', 'a-2', 'a-3', 'a-2-2'])
+    const twin = (did: string, hostName: string): RemoteMachineView => ({ ...MACHINES()[0], did, hostName, label: hostName, name: hostName })
+    mockApi({ machines: () => [twin('dev-twin-0001', 'Build Box'), twin('dev-twin-0002', 'build-box')] })
+    const c = await render()
+    await advanced(c)
+    const ids = Array.from(c.querySelectorAll('[id^="svc-use-"]')).map((el) => el.id)
+    expect(new Set(ids).size).toBe(ids.length)
+    const chevrons = ['svc-helper-build-box-expand', 'svc-helper-build-box-2-expand'].map((id) => q(c, id))
+    expect(chevrons.every((el) => el !== null)).toBe(true)
+    const controls = chevrons.map((el) => el!.getAttribute('aria-controls'))
+    expect(controls).toEqual(['svc-use-build-box', 'svc-use-build-box-2'])
+    for (const id of controls) expect(c.querySelectorAll(`#${id}`)).toHaveLength(1)
+    expect(q(c, 'svc-helper-build-box-2-usage')).not.toBeNull()
+  })
+
+  it('a tab that is gone leaves the helper-id cache: the ids are kept for the remote tabs open now', async () => {
+    mockApi()
+    const c = await render()
+    await advanced(c)
+    const had = remoteHeldId('tab-remote')
+    expect(remoteHeldId('tab-remote')).toBe(had)
+    await act(async () => { useSessionStore.setState({ sessions: [{ id: 'tab-alpha', label: 'App Dev', color: '#c071e0', sessionType: 'local' }] as any }) })
+    await settle()
+    expect(remoteHeldId('tab-remote')).not.toBe(had)
+    void c
   })
 
   it('the usage code holds no timer of any kind', () => {
