@@ -321,6 +321,27 @@ describe('CXSB: every route carries the chosen sandbox right after the leading f
     })
   })
 
+  // Fix round (review NIT): the choice is made once, by the builder, and
+  // handed back with the launch, so the launch's log and its run's sink
+  // name the sandbox the argv carries.
+  it('the builder hands back the sandbox it gave, and none where it gave none', () => {
+    withWin32(() => {
+      const facts = [
+        [WIN, 'unelevated'],
+        [{ ...WIN, elevated: 'complete' as const }, 'elevated'],
+        [{ ...WIN, version: '0.170.0', mxc: { available: true, denyRead: false } }, 'mxc'],
+      ] as const
+      for (const [f, want] of facts) {
+        const out = buildCodexSpawn({ sessionId: SID, realmLaunch: { ...linuxLaunch, executable: EXE, env: winEnv }, codexOptions: PLAIN, codexSandbox: f })
+        expect(out.codexWindowsSandbox).toBe(want)
+        entryAt(out.args, `windows.sandbox=${want}`)
+      }
+      const free = buildCodexSpawn({ sessionId: SID, realmLaunch: { ...linuxLaunch, executable: EXE, env: winEnv }, codexOptions: { ...PLAIN, permissionsPreset: 'unrestricted' }, codexSandbox: WIN })
+      expect(free.codexWindowsSandbox).toBeNull()
+      expect(cValues(free.args).some((v) => v.startsWith('windows.sandbox='))).toBe(false)
+    })
+  })
+
   it('the npm launcher\'s cmd.exe line: the entry as plain words the line takes unchanged', () => {
     withWin32(() => {
       const out = buildCodexSpawn({ sessionId: SID, realmLaunch: { ...linuxLaunch, executable: SHIM, env: winEnv }, codexOptions: { ...EFFORT, extraArgs: '--search' }, codexSandbox: { ...WIN, version: '0.170.0', mxc: { available: true, denyRead: false } } })

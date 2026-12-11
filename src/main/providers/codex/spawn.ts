@@ -6,7 +6,7 @@ import { getResourcesDirectory, getDataDirectory } from '../../ipc/setup-handler
 import type { SpawnOptions, ProviderSpawnCommand, PickFolderIdentity } from '../types'
 import { getConductorMcpPort, issueMcpSessionToken } from '../../conductor-mcp-server'
 import type { ConductorToolSwitches } from './conductor-tools'
-import { codexConductorToolFlags, codexDaemonAutoStartOffArgs, codexLeadingFlags, codexWindowsSandboxChoice } from './session-flags'
+import { codexConductorToolFlags, codexDaemonAutoStartOffArgs, codexLeadingFlags, codexWindowsSandboxChoice, type CodexWindowsSandbox } from './session-flags'
 import { getConfigDir } from '../../config-manager'
 import { readConductorToolSwitches } from '../../conductor-tools-switch'
 import { colorFgBgValue } from '../host-color-scheme'
@@ -754,7 +754,13 @@ function askArgvSurvives(executable: string, args: readonly string[], win32: boo
  *  line by environment reference). The PTY manager logs that line, never the
  *  arguments themselves. */
 export function buildCodexSpawn(opts: SpawnOptions): ProviderSpawnCommand {
-  const built = buildCodexSpawnCommand(opts)
+  // CXSB (2.1.3-beta.35): the Windows sandbox main chose from what it read
+  // before the launch (opts.codexSandbox; session-flags.ts
+  // codexWindowsSandboxChoice), chosen once here, given on every route below
+  // and answered as `codexWindowsSandbox`, so what the launch records is what
+  // it gave.
+  const sandboxChoice = codexWindowsSandboxChoice(opts.codexOptions?.permissionsPreset ?? '', opts.codexSandbox)
+  const built = { ...buildCodexSpawnCommand(opts, sandboxChoice), codexWindowsSandbox: sandboxChoice }
   const q = opts.askPrompt
   let shown: string[] = built.args
   if (built.askPromptOnArgv) {
@@ -768,7 +774,7 @@ export function buildCodexSpawn(opts: SpawnOptions): ProviderSpawnCommand {
   return { ...built, logLine: built.commandLine ?? shown.join(' ') }
 }
 
-function buildCodexSpawnCommand(opts: SpawnOptions): ProviderSpawnCommand {
+function buildCodexSpawnCommand(opts: SpawnOptions, sandboxChoice: CodexWindowsSandbox | null): ProviderSpawnCommand {
   const co = opts.codexOptions
   if (!co) throw new Error('codexOptions required for Codex spawn')
 
@@ -786,12 +792,10 @@ function buildCodexSpawnCommand(opts: SpawnOptions): ProviderSpawnCommand {
   // spawn paths forward the same flags. 2.1.3-beta.25: its leading flags and
   // the conductor server's tail are session-flags.ts's, which the launch on
   // another machine gives from the same code (remote-launch.ts).
-  // CXSB (2.1.3-beta.35): with the Windows sandbox main chose from what it
-  // read before the launch (opts.codexSandbox; session-flags.ts
-  // codexWindowsSandboxChoice), on every route below, so Codex's own
-  // sandbox menu and the administrator setup it starts never come up by
-  // themselves in an app tab.
-  const sandboxChoice = codexWindowsSandboxChoice(co.permissionsPreset, opts.codexSandbox)
+  // CXSB (2.1.3-beta.35): with the Windows sandbox chosen for the launch
+  // (buildCodexSpawn), on every route below, so Codex's own sandbox menu and
+  // the administrator setup it starts never come up by themselves in an app
+  // tab.
   const flags: string[] = codexLeadingFlags(co, { choice: sandboxChoice })
   // WP2 PR 4, P4.3 (row 53): an Ask Conductor session reads the app's own
   // AGENTS.md in the app's help folder whole (on Windows it carries the user

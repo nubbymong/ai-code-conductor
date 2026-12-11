@@ -129,6 +129,10 @@ export interface ProviderSpawnCommand {
   args: string[]
   env: Record<string, string>
   commandLine?: string
+  /** Codex (CXSB, 2.1.3-beta.35): the Windows sandbox the launch was given
+   *  (from SpawnOptions.codexSandbox), or null for none: what main records of
+   *  the launch for its run's sandbox states. Absent: the builder says none. */
+  codexWindowsSandbox?: 'mxc' | 'elevated' | 'unelevated' | null
   cwd?: string
   resumeId?: string
   /** No rollout of the resumed conversation records the directory the
