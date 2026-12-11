@@ -537,7 +537,9 @@ export async function main({
   }
   const ghToken = String(env[ENV.token] ?? '').trim()
   if (ghToken) hidden.push(ghToken)
-  const say = (line) => out(redact(line, hidden).slice(0, LINE_MAX))
+  // One printed line each: a line break inside a message (an error's text)
+  // could otherwise start a line the runner reads as a workflow command.
+  const say = (line) => out(redact(String(line).replace(/[\r\n]+/g, ' '), hidden).slice(0, LINE_MAX))
   const warn = (message) => {
     say(`::warning title=Discord announcement::${escapeData(redact(message, hidden))}`)
     return 0

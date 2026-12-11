@@ -543,6 +543,16 @@ describe('main: Discord answers that are not 2xx', () => {
     expect(warn[0]).toContain('The release itself is published and unaffected')
   })
 
+  it('a line break in an error text starts no workflow command: every printed line is one line', async () => {
+    const injected = new TypeError('fetch failed\n::error::injected\r\n::notice::also injected')
+    const w = makeWorld({ releases: [release(BETA_TAG)], discord: Array(POST_ATTEMPTS).fill(injected) })
+    const r = await run(env(), w)
+    expect(r.code).toBe(0)
+    expect(r.lines.filter((l) => /[\r\n]/.test(l))).toEqual([])
+    expect(shown(r.lines).filter((l) => l.startsWith('::') && !l.startsWith('::warning title=Discord announcement::'))).toEqual([])
+    expect(r.text).toContain('Discord could not be reached (fetch failed ::error::injected ::notice::also injected); trying again.')
+  })
+
   it('a refused webhook (404) is not retried, and says what Discord said', async () => {
     const w = makeWorld({ releases: [release(BETA_TAG)], discord: [{ status: 404, json: { message: 'Unknown Webhook', code: 10015 } }] })
     const r = await run(env(), w)
