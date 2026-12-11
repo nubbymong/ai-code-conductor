@@ -231,8 +231,8 @@ describe('failure text hides a session value', () => {
     // does not run, and the redactor may cost up to that many times the
     // workload, and never less than the bound in ms. So a slower machine, or
     // this one while other test files load it, gets the same room in
-    // proportion, and the constant only turns the old bounds into units: no
-    // time read on one host sets what another may take beyond that floor.
+    // proportion. The units form is the same bound as before; CALIBRATION_MS,
+    // read on the reference host, sets how many units each bound allows.
     // Measured on wall time alone, a windows-2025 runner under load
     // (run 48698592786: this file 2.1 s against 0.75 to 0.85 s in green runs)
     // read 160 ms for a field-dense input, and the same machine at twice its
@@ -249,7 +249,7 @@ describe('failure text hides a session value', () => {
       return n
     }
     /** calibrate's best time on the reference machine (4.4 to 6.9 ms there): what a bound in ms is divided by to
-     *  give its calibration units, and nothing else. */
+     *  give its calibration units. */
     const CALIBRATION_MS = 5
     const time = (f: () => unknown): number => {
       const t = performance.now()

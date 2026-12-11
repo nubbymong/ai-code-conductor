@@ -1,7 +1,8 @@
 ## 2026-12-11 -- beta.34 lane FL2: the six NITs of the independent recheck (tip a45a8c251)
 
-The independent recheck of lane FL2 (fragment 2026-12-10-b34-ci-flakes-2.md) left six NITs. All six
-are fixed here, none left as a known issue. Where this fragment and the lane's first one differ,
+The independent recheck of lane FL2 (fragment 2026-12-10-b34-ci-flakes-2.md) left six NITs. What each got: 1 and 4 change
+behaviour or a test, 5 adds an assertion, 3 is a doc change, 6 restates the same bound in
+calibration units (unchanged), and 2 is documented as a known edge with no behaviour change. Where this fragment and the lane's first one differ,
 this one is the later word.
 
 ### 1. A throwing End left the Restart's mark set (pty-manager.ts endSshRemoteForRestart)
@@ -76,6 +77,14 @@ that runs 7 times slow leaves it green and turns the same bound without the scal
 against 150).
 
 ### CI
+
+Run 48709808539 on 1f1a0006c: 28 passed, 19 skipped, 1 failed: Test part 4 of 4 (windows-2025),
+tests/unit/main/pty-spawn-claude-start-lookup-bound.test.ts:501 read 'still held'. Not this lane's change:
+that test did not mock the Ask Conductor mod's look-ahead (a real version read, mkdir and hardening),
+which the spawn awaits after the help folder's runs end, so on a loaded runner it outlasted the test's
+wait. The test now answers that look-ahead at once; the job was not re-run, a new run is dispatched on
+the fix.
+
 
 Run, on the final tip, with helper, windows_tests and remote_helper_e2e on: see the report that
 carries this commit; not recorded here, the run is dispatched after this commit is pushed.
