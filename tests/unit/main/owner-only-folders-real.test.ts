@@ -81,14 +81,17 @@ function sddl(dir: string, scratch: string): string {
  */
 const WARM_UP_MS = 3 * 30_000
 /**
- * beta.35 (CXSB round 5, NIT 3): the room each case has. A case here makes up to six Windows PowerShell calls with the
- * real rule, each bounded at 30 s, and a call ended by that bound says `timedOut` and is asked once more by the callers
- * that ask (the account folders' prepare, the hook folders' prepare, the scripts folders' check): CI run
- * 48680785804 (windows-2025) ran its first case out at 30000 ms on a slow start (TestTimeoutError), and run
- * 48822382732 waited the whole 30 s for one call's start in another file. So a case's bound is two such calls, each
- * with a call that ran out and its ask-again, and the case's own work: 150 s, as the realm isolation suite gives its
- * cases that prepare folders with this rule (its REAL_RULE_BUDGET). It measures the runner, not the code; this suite
- * is host-quarantined and runs only in CI and on the VM.
+ * beta.35 (CXSB round 6, NIT 2): the room each case has. A case here makes up to six real Windows PowerShell calls with
+ * the rule, and the rule bounds each call at 30 s. On a slow runner those calls can each end inside their own bound and
+ * still add up past the 30 s a case gets by default (120 s on windows-11-arm): CI run 48680785804 (windows-2025) ended
+ * this file's first case at 30000 ms on a slow start (TestTimeoutError), the precedent for giving the cases room. So a
+ * case may take 150 s, as the realm isolation suite gives its cases that prepare folders with this rule (its
+ * REAL_RULE_BUDGET). Every case here asks the rule directly (secureFoldersWindows, the Constrained Language route or
+ * secureOwnerOnlyFolders), and each such ask is one Windows PowerShell call that is never asked again: a call ended at
+ * its own 30 s bound still answers `unread`/`timedOut` and fails its case on its assertion, whatever this budget. The
+ * ask-again belongs to the callers (the account folders' prepare, the hook folders' prepare, the scripts folders'
+ * check), whose own tests cover it; and the cold start belongs to the warm-up above. The budget measures the runner,
+ * not the code; this suite is host-quarantined and runs only in CI and on the VM.
  */
 const REAL_RIGHTS_BUDGET = 150_000
 vi.setConfig({ testTimeout: REAL_RIGHTS_BUDGET })
