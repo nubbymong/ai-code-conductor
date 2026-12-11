@@ -1893,7 +1893,11 @@ jobs:
   # report and readings, each with its own Playwright files (the Accounts
   # check writes no readings), then the tab toast check's and the sidebar
   # refresh's readings and shots (sidebar-refresh/: sidebar-cards.png,
-  # sidebar-narrow.png, tab-headers.png, quick-start.png).
+  # sidebar-narrow.png, tab-headers.png, quick-start.png), then the Services
+  # usage shots and readings (services-v4/: services-simple.png,
+  # services-app-usage.png, services-machine-usage.png,
+  # services-in-titlebar.png, services-short.png, services-short-end.png,
+  # services-chevron-off.png).
   # tests/unit/scripts/snap-e2e-job.test.ts evaluates its condition.
   #
   # The spec's second part (plan 2.1.3-beta.18, section 7.5; aicc_planning#428)

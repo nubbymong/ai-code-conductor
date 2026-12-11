@@ -554,7 +554,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the Services usage spec', () =
     expect(out.startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
     const spec = read(SERVICES_SPEC)
     expect(spec).toContain('process.env.SERVICES_E2E_OUT')
-    for (const file of ['services-sentinel-v4-readings.json', 'services-simple.png', 'services-app-usage.png', 'services-machine-usage.png', 'services-short.png', 'services-short-end.png', 'services-chevron-off.png']) expect(spec, file).toContain(`'${file}'`)
+    for (const file of ['services-sentinel-v4-readings.json', 'services-simple.png', 'services-app-usage.png', 'services-machine-usage.png', 'services-in-titlebar.png', 'services-short.png', 'services-short-end.png', 'services-chevron-off.png']) expect(spec, file).toContain(`'${file}'`)
   })
 
   it('fails the job when its report shows a retried, flaky or failed test, and uploads that report', () => {

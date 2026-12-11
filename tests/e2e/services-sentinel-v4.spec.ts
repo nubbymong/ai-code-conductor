@@ -15,7 +15,13 @@
  *   read twice 400 ms apart): the AICC app's total, then main, window and
  *   GPU, with the time it was read; each card's line led by Helper.
  * - services-machine-usage.png (1600 by 1000): This computer's chevron
- *   pressed: its Helper, then Sessions, their total and one line each.
+ *   pressed: its Helper, then Sessions, their total and one line each, each
+ *   with its sidebar colour (two tabs are restored from a seeded session
+ *   list, each on an identity colour, and the held sessions the spec answers
+ *   with name them by tab id).
+ * - services-in-titlebar.png (1600 by 1000): the title bar's AICC group and
+ *   the panel under it, both reads open: the panel stands 8 px under the
+ *   group (measured, and in the shot).
  * - services-short.png and services-short-end.png (1280 by 720): both reads
  *   open in a short window: the sections scroll under the head and fade at
  *   the foot while there is more below; at the end the fade is gone. Opening
@@ -47,6 +53,51 @@ import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers
 
 const OUT = process.env.SERVICES_E2E_OUT ?? path.resolve(__dirname, '../../test-results/services-sentinel-v4')
 const MB = 1024 * 1024
+
+/** The two tabs restored at the start, each on an identity colour, so the
+ *  machine's read names the held sessions as the sidebar does (stand-in names). */
+const TABS = [
+  { id: 'services-e2e-1', label: 'App Dev', key: 'slate-blue' },
+  { id: 'services-e2e-2', label: 'Docs', key: 'rose' },
+] as const
+
+/** The CLI's stand-in: answers a version check and, in a tab, says it is ready and waits. */
+function standInScript(): string {
+  return [
+    'const argv = process.argv.slice(2)',
+    "if (argv.includes('--version') || argv.includes('-v')) { process.stdout.write('2.1.332 (Claude Code)' + String.fromCharCode(10)); process.exit(0) }",
+    'if (!process.stdin.isTTY) process.exit(0)',
+    "process.stdout.write('Services stand-in: ready' + String.fromCharCode(13, 10))",
+    'if (process.stdin.setRawMode) process.stdin.setRawMode(true)',
+    "process.stdin.setEncoding('utf8')",
+    "process.stdin.on('data', (c) => { if (c.includes(String.fromCharCode(3))) process.exit(0) })",
+    "process.stdin.on('end', () => process.exit(0))",
+    'setInterval(() => {}, 1000)',
+    '',
+  ].join('\n')
+}
+
+/** Writes the stand-in into `dir` behind npm's cmd shim; answers the folder to put first on PATH. */
+function installStandIn(dir: string): string {
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, 'stand-in.js'), standInScript())
+  fs.writeFileSync(path.join(dir, 'claude.cmd'), [
+    '@ECHO off', 'GOTO start', ':find_dp0', 'SET dp0=%~dp0', 'EXIT /b', ':start', 'SETLOCAL', 'CALL :find_dp0',
+    `SET "_prog=${process.execPath}"`,
+    'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%stand-in.js" %*', '',
+  ].join('\r\n'))
+  return dir
+}
+
+/** The two tabs to restore, as the session list the app saved. */
+function seed(dataDir: string): void {
+  const work = path.join(dataDir, 'work')
+  fs.mkdirSync(work, { recursive: true })
+  const sessions = TABS.map((t) => ({ id: t.id, label: t.label, workingDirectory: work, color: '', identityColorKey: t.key, sessionType: 'local', provider: 'claude' }))
+  const config = path.join(dataDir, 'resources', 'CONFIG')
+  fs.mkdirSync(config, { recursive: true })
+  fs.writeFileSync(path.join(config, 'session-state.json'), JSON.stringify({ sessions, activeSessionId: TABS[0].id, savedAt: Date.now() }, null, 2))
+}
 
 let ctx: IsolatedApp | undefined
 const readings: Record<string, unknown> = {}
@@ -109,7 +160,7 @@ const readRows = (): Promise<Rows> => page().evaluate(() => (window as never as 
  *  sends after it (main sends the rows again whenever a figure moves, so the
  *  other rows stay live); one is sent at once. */
 async function serviceRows(helper: 'listening' | 'stopped'): Promise<void> {
-  await expect.poll(async () => (await readRows()).services.filter((r) => r.state === 'starting' || r.state === 'restarting').map((r) => r.id), { timeout: 45_000 }).toEqual([])
+  await expect.poll(async () => (await readRows()).services.filter((r) => r.id !== 'helper' && (r.state === 'starting' || r.state === 'restarting')).map((r) => r.id), { timeout: 45_000 }).toEqual([])
   const snap = await readRows()
   const rows = { ...snap, services: snap.services.map((r) => (r.id === 'helper' ? { ...r, state: helper } : r)) }
   await answer({ 'serviceHealth:get': rows })
@@ -146,8 +197,8 @@ function status(state: 'ready' | 'off'): Record<string, unknown> {
     name: 'This computer',
     helper: { state, version: '0.4.0' },
     sessions: state === 'off' ? [] : [
-      { id: SID_1, kind: 'plain', label: 'App Dev', startedAt: now - 3_600_000, attached: true, tabOpen: true },
-      { id: SID_2, kind: 'plain', label: 'Docs', startedAt: now - 1_800_000, attached: true, tabOpen: true },
+      { id: SID_1, kind: 'plain', label: 'App Dev', startedAt: now - 3_600_000, attached: true, tabOpen: true, tabId: TABS[0].id },
+      { id: SID_2, kind: 'plain', label: 'Docs', startedAt: now - 1_800_000, attached: true, tabOpen: true, tabId: TABS[1].id },
     ],
   }
 }
@@ -177,7 +228,20 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
   test.beforeAll(async () => {
     test.setTimeout(150_000)
     fs.mkdirSync(OUT, { recursive: true })
-    ctx = await launchIsolatedApp()
+    ctx = await launchIsolatedApp({
+      seedExtra: seed,
+      env: (dataDir) => {
+        const bin = installStandIn(path.join(dataDir, 'stand-in'))
+        return { PATH: [bin, process.env.PATH ?? ''].join(path.delimiter) }
+      },
+    })
+    // The two tabs are restored (the boot's own question), so the sidebar has
+    // sessions to name and colour the machine's read by.
+    const resume = page().getByRole('dialog', { name: /Resume previous sessions/i })
+    await expect(resume).toBeVisible({ timeout: 30_000 })
+    await resume.getByRole('button', { name: 'Resume' }).click()
+    await page().locator('[data-testid="panel-tab-running"]').click()
+    await expect(page().locator('.session-card')).toHaveCount(TABS.length, { timeout: 45_000 })
     await answer({ 'machines:status': status('ready'), 'serviceHealth:helpers': helpers(), 'serviceHealth:machineUsage': MACHINE_READ })
     await serviceRows('listening')
     await size(1600, 1000)
@@ -221,7 +285,7 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     record('app-usage', rows)
   })
 
-  test('Advanced: This computer\'s chevron reads its helper and its sessions', async () => {
+  test('Advanced: This computer\'s chevron reads its helper and its sessions, in the panel 8 px under the AICC group', async () => {
     const chevron = panel().locator('[data-testid="svc-helper-this-computer-expand"]')
     await expect(chevron).not.toHaveAttribute('aria-disabled', 'true')
     await chevron.click()
@@ -229,10 +293,32 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await expect(use).toHaveAttribute('data-read', '', { timeout: 10_000 })
     const rows = await use.locator('.svc-use-r').evaluateAll((els) => els.map((e) => Array.from(e.children).map((c) => (c.textContent ?? '').trim())))
     expect(rows).toEqual([['Helper', '0.3%', '76 MB'], ['Sessions', '6.6%', '1.4 GB'], ['App Dev', '6.4%', '1.2 GB'], ['Docs', '0.2%', '210 MB']])
+    // Each session has its sidebar colour (its row carries --own: an identity colour, not the muted grey a session with no tab gets), and the two differ.
+    await expect(use.locator('.svc-use-r[style*="--own"]')).toHaveCount(2)
+    const dots = await use.locator('.svc-use-dot').evaluateAll((els) => els.map((e) => getComputedStyle(e).backgroundColor))
+    expect(dots).toHaveLength(2)
+    expect(dots[0]).not.toBe(dots[1])
+    record('machine-usage-dots', { dots })
     await away()
     await page().waitForTimeout(500)
     await panel().screenshot({ path: path.join(OUT, 'services-machine-usage.png') })
     record('machine-usage', rows)
+    // With both reads open, the panel stands 8 px under the title bar's AICC group; shot with it.
+    const group = page().locator('[data-testid="status-group-aicc"]')
+    const g = await group.boundingBox()
+    const p = await panel().boundingBox()
+    if (!g || !p) throw new Error('the group or the panel is not drawn')
+    const gap = p.y - (g.y + g.height)
+    record('under-group', { group: g, panel: { x: p.x, y: p.y, width: p.width, height: p.height }, gap })
+    expect(gap).toBeGreaterThan(7.5)
+    expect(gap).toBeLessThan(8.5)
+    await away()
+    await page().waitForTimeout(300)
+    const drawn = await page().evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+    const left = Math.max(0, Math.min(g.x, p.x) - 12)
+    const right = Math.min(drawn.width, Math.max(g.x + g.width, p.x + p.width) + 12)
+    const bottom = Math.min(drawn.height, p.y + p.height + 12)
+    await page().screenshot({ path: path.join(OUT, 'services-in-titlebar.png'), clip: { x: left, y: 0, width: right - left, height: bottom } })
   })
 
   test('A short window: the sections scroll under the head, fading while more is below; an opened read comes into view', async () => {
