@@ -120,7 +120,10 @@ describe('the Feature Guide and what Ask Conductor knows (beta.34)', () => {
     expect(t).toContain('Services, Advanced lists today\'s freezes under Freezes today')
     expect(t).toContain('a freeze of 5 s or more shows Froze N s on the tab you are in, with Copy report')
     expect(t).toContain('A stable build records freezes and shows nothing.')
-    expect(t).toContain('Where the line\'s stack says off, it says why: a stable build, or a test run.')
+    // Every reason the record can give (freeze-watchdog.ts, freeze-record.ts):
+    // a stable build, a test run, no shared memory or the worker did not start
+    // (could not start), and not started.
+    expect(t).toContain('Where the line\'s stack says off, it says why: a stable build, a test run, or that the stack watchdog could not start or had not started yet.')
   })
 
   it('the status line says there is one Restart, and where the conversation picker went', () => {
