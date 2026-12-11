@@ -705,6 +705,15 @@ impl Pty {
         self.pid
     }
 
+    /// The session's figures for a usage read (`usage.rs`, helper 0.4.0):
+    /// the terminal's own job, which holds the child and everything it
+    /// started; its handle stays open until the terminal is dropped. The
+    /// console host is the holder's own child, outside the job, and is in
+    /// no figure.
+    pub fn session_usage(&self) -> crate::usage::Session {
+        crate::usage::of_job(self.job)
+    }
+
     /// A watch on the child's exit, for a thread that waits on it
     /// (`ExitWatch::wait`): a duplicate of the child's handle with only
     /// `SYNCHRONIZE`, not inheritable. The job, the pseudoconsole and

@@ -15,6 +15,17 @@
   "result_line": 1048576,
   "error_text_chars": 512,
   "ring_bytes": 2097152,
+  "usage": {
+    "cap": "usage",
+    "read": "usage.read",
+    "report": "usage.report",
+    "first_version": "0.4.0",
+    "report_bytes": 512,
+    "largest_report_bytes": 194,
+    "number_max": 9007199254740991,
+    "procs_max": 256,
+    "walk_max": 32768
+  },
   "sid_pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{7,31}$",
   "nonce_pattern": "^[0-9a-f]{32}$",
   "states": [

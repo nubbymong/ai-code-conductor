@@ -402,6 +402,19 @@ impl Holder {
         self.pid
     }
 
+    /// The session's figures for a usage read (`usage.rs`, helper 0.4.0):
+    /// its process tree's CPU time, memory and count, read now. It never
+    /// waits for the terminal: while another step holds it (an end, a
+    /// resize), there is no figure this time, so a read never holds up the
+    /// connection it came on.
+    pub fn session_usage(&self) -> crate::usage::Session {
+        match self.pty.try_lock() {
+            Ok(pty) => pty.session_usage(),
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner().session_usage(),
+            Err(std::sync::TryLockError::WouldBlock) => crate::usage::Session::NONE,
+        }
+    }
+
     /// Queue `bytes` for the program, never waiting. `WouldBlock` means the
     /// program has stopped reading and `INPUT_QUEUE_FRAMES` are already
     /// waiting: these bytes were not taken. `BrokenPipe`: the terminal is gone.
