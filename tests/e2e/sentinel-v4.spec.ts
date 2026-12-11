@@ -12,7 +12,7 @@
  *   with one warning; Checks and the account line.
  * - sentinel-offer.png (1600 by 1000): the first row not checked (Limit
  *   reached) on the account set in Settings, offering Use with the other
- *   profile; its findings, an older check's, are not shown.
+ *   profile.
  * - sentinel-checking.png (1280 by 720): the second row checking, Re-run busy.
  * - sentinel-marks.png (1600 by 1000): the title bar: a red count on the first
  *   assistant's group and an amber one on the second's; a mark takes no width
@@ -248,9 +248,6 @@ test.describe('The Sentinel overlay, its marks and its Settings, beside mockup v
     const use = row(A).locator(`[data-testid="sentinel-row-${A}-use"]`)
     await expect(use).toBeVisible()
     await expect(use).toHaveAttribute('aria-label', 'Use Spare')
-    // A check that could not run lists none of its findings and raises no mark (the design's shown()).
-    await expect(row(A).locator('[data-testid="sentinel-finding"]')).toHaveCount(0)
-    await expect(mark(A)).toHaveAttribute('data-off', '')
     record('offer', { label: await use.getAttribute('aria-label'), tip: await use.getAttribute('title') })
     await page().waitForTimeout(400)
     await away()

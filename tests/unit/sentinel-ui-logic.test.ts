@@ -7,7 +7,7 @@
 // these tests held are kept, in the new words.
 import { describe, it, expect } from 'vitest'
 import { sentinelDot } from '../../src/shared/sentinel-result'
-import { emptyHarnessRecord, SENTINEL_LEGACY_PROVIDER, SENTINEL_PROVIDERS, type SentinelHarnessRecord, type SentinelStateSnapshot } from '../../src/shared/sentinel-types'
+import { emptyHarnessRecord, SENTINEL_LEGACY_PROVIDER, type SentinelHarnessRecord, type SentinelStateSnapshot } from '../../src/shared/sentinel-types'
 
 const H = SENTINEL_LEGACY_PROVIDER
 const record = (over: Partial<SentinelHarnessRecord> = {}): SentinelHarnessRecord => ({ ...emptyHarnessRecord(), installed: '2.1.300', tested: '2.1.300', versionState: 'in range', checkedAt: 1, ...over })
@@ -64,13 +64,8 @@ describe('a check that could not run', () => {
   const failed = base({ harnesses: { [H]: record({ failed: 'unreachable' }) }, lastAnalysisFailed: true, lastAnalysisError: 'AI analysis could not reach its service.' })
   it('no finding reaching the setup: a ring, and the hover names the assistant not checked', () =>
     expect(dot(failed)).toEqual({ state: 'void', tip: 'Sentinel: Claude Code 2.1.300 not checked' }))
-  // The design's shown(): an older check's findings are not shown while its
-  // check could not run, so they raise nothing; another assistant's do.
-  it("its own breaking finding, an older check's, raises nothing: the ring stays; another assistant's still raises red; a check that runs still wins", () => {
-    expect(dot({ ...failed, findings: [f({ severity: 'high' })] })).toEqual({ state: 'void', tip: 'Sentinel: Claude Code 2.1.300 not checked' })
-    const other = SENTINEL_PROVIDERS.find((h) => h !== H)!
-    const both = { ...failed, harnesses: { ...failed.harnesses, [other]: record({ installed: '0.41.0' }) }, findings: [f({ severity: 'high', provider: other })] }
-    expect(sentinelDot(both, [H, other])).toEqual({ state: 'down', tip: 'Sentinel: 1 breaking' })
+  it('a breaking finding still raises red; a check that runs still wins', () => {
+    expect(dot({ ...failed, findings: [f({ severity: 'high' })] }).state).toBe('down')
     expect(dot({ ...failed, harnesses: { [H]: record({ failed: 'unreachable', running: true }) } }).state).toBe('wait')
   })
   it('a message that is not a failed check (unmatched findings, a refusal, a carried problem) leaves the dot as it was', () => {

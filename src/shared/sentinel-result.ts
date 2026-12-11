@@ -17,10 +17,14 @@
  *  - no issues.
  * Counted findings reach this install (sentinel-reachability.ts) and are not
  * muted; a muted one stays listed and is not counted. Info raises nothing
- * outside the panel: no mark, and the Sentinel part's dot stays green. An
- * assistant whose check could not run shows none of its findings (the
- * design's shown()): its row says not checked and why, with no count, no
- * mark and no list; the dot says not checked.
+ * outside the panel: no mark, and the Sentinel part's dot stays green.
+ *
+ * One rule kept from before this design (owner answers review: a finding
+ * that reaches the setup still raises its colour after a check that did not
+ * complete): an assistant whose check could not run keeps its findings
+ * listed, counted and marked. They still reach the setup (a version below
+ * the minimum, a model the app cannot run, an earlier update's break);
+ * the row says not checked and why. The design's shown() hid them.
  */
 import {
   SENTINEL_HARNESS_NAME, SENTINEL_LEGACY_PROVIDER, SENTINEL_ACCOUNT_FAIL_CODES, isSentinelProvider,
@@ -70,16 +74,9 @@ export function findingCounted(f: SentinelFinding, ctx: ReachabilityContext = {}
 
 const SEVERITY_RANK: Readonly<Record<SentinelFinding['severity'], number>> = { high: 0, warn: 1, info: 2 }
 
-/** Its findings are shown: its last check did not fail (they are an older
- *  check's while it did). An assistant with no record yet shows its own. */
-export function harnessFindingsShown(snap: SentinelStateSnapshot | null, h: SentinelProvider): boolean {
-  return (harnessRecord(snap, h)?.failed ?? null) === null
-}
-
 /** An assistant's listed findings, breaking first, then warnings, then info,
  *  each in the order they were raised. */
 export function harnessFindings(snap: SentinelStateSnapshot | null, h: SentinelProvider, ctx: ReachabilityContext = {}): SentinelFinding[] {
-  if (!harnessFindingsShown(snap, h)) return []
   return (snap?.findings ?? [])
     .filter((f) => findingHarness(f) === h && findingListed(f, ctx))
     .map((f, i) => ({ f, i }))
@@ -90,7 +87,6 @@ export function harnessFindings(snap: SentinelStateSnapshot | null, h: SentinelP
 /** How many of an assistant's findings count, by severity. */
 export function harnessCounts(snap: SentinelStateSnapshot | null, h: SentinelProvider, ctx: ReachabilityContext = {}): SentinelCounts {
   const out: SentinelCounts = { high: 0, warn: 0, info: 0 }
-  if (!harnessFindingsShown(snap, h)) return out
   for (const f of snap?.findings ?? []) if (findingHarness(f) === h && findingCounted(f, ctx)) out[f.severity]++
   return out
 }

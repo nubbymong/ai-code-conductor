@@ -15,7 +15,7 @@
 import { SENTINEL_HARNESS_NAME, type SentinelFinding, type SentinelProvider, type SentinelStateSnapshot } from '../../../shared/sentinel-types'
 import type { ReachabilityContext } from '../../../shared/sentinel-reachability'
 import {
-  failWords, findingHarness, findingListed, harnessFindings, harnessFindingsShown, harnessLabel, harnessRecord, harnessResult, modelsWord,
+  failWords, findingHarness, findingListed, harnessFindings, harnessLabel, harnessRecord, harnessResult, modelsWord,
 } from '../../../shared/sentinel-result'
 
 const SURFACE_LABEL: Record<number, string> = {
@@ -75,8 +75,7 @@ function harnessSection(snap: SentinelStateSnapshot | null, h: SentinelProvider,
   const models = modelsWord(r?.modelsFound ?? null, r?.modelsKnown ?? null)
   if (models) out.push(`Models ${r!.modelsFound} found, ${r!.modelsKnown} known: ${models.word}`)
   for (const f of harnessFindings(snap, h, ctx)) out.push('', formatFindingText(f))
-  // Not checked: an older check's findings are not said (the overlay shows none).
-  const apart = harnessFindingsShown(snap, h) ? (snap?.findings ?? []).filter((f) => findingHarness(f) === h && (f.status === 'open' || f.status === 'muted') && f.kind !== 'registry-proposal' && !findingListed(f, ctx)) : []
+  const apart = (snap?.findings ?? []).filter((f) => findingHarness(f) === h && (f.status === 'open' || f.status === 'muted') && f.kind !== 'registry-proposal' && !findingListed(f, ctx))
   if (apart.length) {
     out.push('', 'Not reaching this setup:')
     for (const f of apart) out.push('', formatFindingText(f))
