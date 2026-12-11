@@ -370,8 +370,8 @@ is ADR-039.
   setup as a warning; it raises no mark and keeps the dot green.
 - The Codex account that must be confirmed at each launch maps to Check
   failed (no offer): it is not one of the account reasons.
-- The overlay no longer shows lastAnalysisError sentences; the copied report
-  ends with it as "Note:".
+- The overlay no longer shows the last check's sentences (lastAnalysisError,
+  lastAnalysisNote); the copied report ends with each as "Note:".
 - Files outside the brief's list, each needed by a guard: the provider-name
   ceilings (tests/wp1/provider-name-ceilings.json and the ratchet's TOTAL:
   SettingsPage 6 to 5 comparisons, SentinelDot and sentinel-report-text out);
@@ -407,3 +407,41 @@ is ADR-039.
 - M4 a check Auto ran offers: killed (sentinel-overlay).
 - M5 a state push opens Sentinel: killed (sentinel-store-autopen,
   titlebar-aicc-group).
+
+### Shots (CI only, dark; tests/e2e/sentinel-v4.spec.ts)
+
+A step of the dispatched Snap e2e job (Windows runner) after the Services
+shots, retries off, its report checked by playwright-no-retry; the job's
+timeout takes its 5.5 minutes (81, 114 and 113; snap-e2e-job.test.ts reads
+them). Five shots, each asserted before it is taken: sentinel-findings and
+sentinel-offer and sentinel-marks at 1600 by 1000, sentinel-checking and
+sentinel-settings at 1280 by 720. Scope: Windows only (the job's one
+runner); macOS and Linux draw no shot. Sentinel's state and the service
+status are answered by the spec in main; nothing runs a real check.
+
+### Review rounds of PR 2 (2026-12-11)
+
+- Code review (correctness), four findings, all fixed in 7ff87542f: a Re-run
+  of one assistant cut short the other's start-up analysis and its early
+  ends cleared the other's checking state (the start-up check and Re-runs
+  now run one at a time); a Re-run whose version check threw kept Claude
+  Code's run counted for the session (ended there; only the assistant
+  reached is marked failed); the analysis note was shown nowhere (Copy
+  report ends with it).
+- Spec review against v4, five findings. Kept as the brief's defaults: Claude
+  Code's Tested is the highest version checked (Q2), so its Version check
+  reads in range after an analysis; an assistant with no group in the title
+  bar has no mark (Q4); the Codex account to confirm at each launch is Check
+  failed with no offer (Q3). Open: a Re-run refused by the launch rule says
+  nothing in the overlay; main refuses only on the same on/off switch the
+  window reads, or when the saved setting cannot be read, so only that last
+  case reaches it. Fixed, then reverted: the design's shown() hides a failed
+  assistant's findings (8f8d8d657); the re-review showed it hid live ones
+  (a version below the minimum, a model the app cannot run), so f9ff656bb
+  restores the owner answers review rule (a finding that reaches the setup
+  still raises its colour). A deviation from v4, for the owner.
+- Re-review of the fixes: a double press of Re-run queued two analyses with
+  checks one at a time; a Re-run asked while one covering it is queued or
+  running now joins it (9f3e938fa).
+- Red then green for each fix: the new tests failed against the code before
+  it (3, then 3, then 2 failures) and pass after.
