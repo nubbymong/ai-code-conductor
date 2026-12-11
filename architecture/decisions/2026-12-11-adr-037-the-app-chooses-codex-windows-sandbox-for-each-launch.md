@@ -54,7 +54,11 @@ the user's: Codex writes it when the user answers its question.
    in MXC is read only on a run whose launch was given MXC, and only on a
    row of Codex's own shape (its glyphs and its own error words before the
    words, as its source builds the row), so a command's output that shows
-   the words in code is not one.
+   the words in code is not one. Where a narrower pane wraps that row, the
+   rows of the command's output block (at most the three Codex shows) are
+   read as one. A take-over can be an MXC run, but the record kept for it
+   holds no sandbox, so its refusal is not read there (accepted: Codex's
+   own rows still show it, and the next launch given MXC reads it).
 5. **An administrator sandbox already set up is left alone.** The app does
    not remove it; Codex's own `codex sandbox uninstall` (0.162.0 or later,
    run as administrator) is the way, and the Feature Guide gives it.
@@ -86,9 +90,10 @@ the user's: Codex writes it when the user answers its question.
   "elevated"` line Codex's own setup wrote under `[windows]` changed to
   `"unelevated"` (added only where there is none; a second key is a TOML
   error that stops Codex). The Feature Guide says so, and the app reads a
-  file that sets the key twice as no saved choice. A Codex whose sandbox accounts no longer sign in sets itself up
-  again at a command (a Windows administrator prompt the TUI does not
-  show), read from Codex's source and not run.
+  file that sets the key twice as no saved choice. A Codex whose sandbox
+  accounts no longer sign in sets itself up again at a command (a Windows
+  administrator prompt the TUI does not show), read from Codex's source
+  and not run.
 - Another Windows machine gets the non-admin sandbox until its Check
   carries its sandbox facts; a known issue says so.
 - A kept MXC answer is keyed by the program, its version and the Windows
@@ -96,3 +101,7 @@ the user's: Codex writes it when the user answers its question.
   time of System32's processmodel.dll, so a cumulative update that replaces
   MXC's host asks the check again without starting a process to read the
   update number.
+- The lane's rc leg on macOS (Codex 0.172.0) found that the composer
+  reader refused a footer Codex wraps inside its folder. That reader's fix
+  (planning #582) rides with this lane and is recorded in its CONTEXT.d
+  entry; it changes nothing decided here.
