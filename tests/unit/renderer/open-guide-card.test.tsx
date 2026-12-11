@@ -60,7 +60,7 @@ describe('the Feature Guide opens on a card it is asked for', () => {
 
   it('its section, the card in view, and the ask used up', async () => {
     const shown = vi.fn()
-    await act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} onStartTour={() => {}} openCard={{ id: 'machines', n: 1 }} onCardShown={shown} />) })
+    await act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} onStartTour={() => {}} openCard={{ id: 'machines' }} onCardShown={shown} />) })
     await act(async () => { await frame() })
     expect(cardIds()).toContain('card-machines')
     expect(shown).toHaveBeenCalledTimes(1)
@@ -70,14 +70,14 @@ describe('the Feature Guide opens on a card it is asked for', () => {
 
   it('from another section, and over a search: the search is cleared and the card shown', async () => {
     const shown = vi.fn()
-    const render = (openCard: { id: string; n: number } | null) => act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} onStartTour={() => {}} openCard={openCard} onCardShown={shown} />) })
+    const render = (openCard: { id: string } | null) => act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} onStartTour={() => {}} openCard={openCard} onCardShown={shown} />) })
     await render(null)
     const search = container.querySelector('input[placeholder="Search features\u2026"]') as HTMLInputElement
     expect(search).not.toBeNull()
     const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
     await act(async () => { set.call(search, 'zzzz-no-such-card'); search.dispatchEvent(new Event('input', { bubbles: true })) })
     expect(cardIds()).not.toContain('card-machines')
-    await render({ id: 'machines', n: 1 })
+    await render({ id: 'machines' })
     await act(async () => { await frame() })
     expect(cardIds()).toContain('card-machines')
     expect(search.value).toBe('')
@@ -86,8 +86,8 @@ describe('the Feature Guide opens on a card it is asked for', () => {
     await render(null)
     await act(async () => { await frame() })
     expect(scrolled).toHaveLength(1)
-    // Asked again: shown again.
-    await render({ id: 'machines', n: 1 })
+    // Asked again (a new ask, the same card): shown again.
+    await render({ id: 'machines' })
     await act(async () => { await frame() })
     expect(scrolled.map((s) => s.id)).toEqual(['card-machines', 'card-machines'])
     expect(shown).toHaveBeenCalledTimes(2)
@@ -95,7 +95,7 @@ describe('the Feature Guide opens on a card it is asked for', () => {
 
   it('a card the guide does not list leaves the guide as it was', async () => {
     const shown = vi.fn()
-    await act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} onStartTour={() => {}} openCard={{ id: 'no-such-card', n: 1 }} onCardShown={shown} />) })
+    await act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} onStartTour={() => {}} openCard={{ id: 'no-such-card' }} onCardShown={shown} />) })
     await act(async () => { await frame() })
     expect(scrolled).toEqual([])
     expect(shown).toHaveBeenCalledTimes(1)
@@ -122,7 +122,7 @@ describe('the ask: a window event App.tsx hears', () => {
     const flat = appSource.replace(/\s+/g, ' ')
     expect(flat).toContain('window.addEventListener(OPEN_GUIDE_EVENT, onOpenGuide)')
     expect(flat).toContain('return () => window.removeEventListener(OPEN_GUIDE_EVENT, onOpenGuide)')
-    expect(flat).toMatch(/const onOpenGuide = \(e: Event\) => \{ const card = guideCardOf\(e\) if \(card\) setGuideCard\(\(prev\) => \(\{ id: card, n: \(prev\?\.n \?\? 0\) \+ 1 \}\)\) setView\('help'\) \}/)
+    expect(flat).toContain("const onOpenGuide = (e: Event) => { const card = guideCardOf(e) if (card) setGuideCard({ id: card }) setView('help') }")
     expect(flat).toContain("<FeatureGuidePage openCard={guideCard} onCardShown={() => setGuideCard(null)}")
   })
 })

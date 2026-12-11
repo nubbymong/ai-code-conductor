@@ -10,11 +10,11 @@
 /** The event App.tsx hears. Its detail: `{ card: <training step id> }`. */
 export const OPEN_GUIDE_EVENT = 'app:openGuide'
 
-/** A card the guide is asked to show. `n` counts the asks, so asking again
- *  for the same card shows it again. */
+/** A card the guide is asked to show. Each ask is a new object, and the
+ *  guide answers the ask (the object), not the id: asking again for the same
+ *  card shows it again. */
 export interface GuideCardRequest {
   id: string
-  n: number
 }
 
 /** Opens the Feature Guide on the card `card` (a training step's id). */

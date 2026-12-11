@@ -308,7 +308,7 @@ export default function App() {
   useEffect(() => {
     const onOpenGuide = (e: Event) => {
       const card = guideCardOf(e)
-      if (card) setGuideCard((prev) => ({ id: card, n: (prev?.n ?? 0) + 1 }))
+      if (card) setGuideCard({ id: card })
       setView('help')
     }
     window.addEventListener(OPEN_GUIDE_EVENT, onOpenGuide)
