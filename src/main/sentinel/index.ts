@@ -1212,25 +1212,33 @@ async function claudeUpdateAtStart(): Promise<{ update: Update | null; run: { en
  */
 export function sentinelRerun(only?: SentinelProvider): Promise<void> {
   const of = SENTINEL_PROVIDERS.filter((h) => only === undefined || only === h)
-  const joined = lastRerun
-  if (joined && of.every((h) => joined.of.includes(h))) return joined.done
-  const entry = { of, done: oneAtATime(() => rerunCheck(only)) }
-  lastRerun = entry
-  const clear = (): void => { if (lastRerun === entry) lastRerun = null }
-  entry.done.then(clear, clear)
+  const waiting = queuedRerun
+  if (waiting && of.every((h) => waiting.of.includes(h))) return waiting.done
+  const entry: { of: readonly SentinelProvider[]; done: Promise<void> } = { of, done: Promise.resolve() }
+  entry.done = oneAtATime(() => {
+    if (queuedRerun === entry) queuedRerun = null
+    return rerunCheck(only)
+  })
+  queuedRerun = entry
   return entry.done
 }
 
-/** The last Re-run asked for, until it has ended. A Re-run asked while one
- *  that covers it is queued or running joins it: a double press spends one
- *  analysis, not two. */
-let lastRerun: { of: readonly SentinelProvider[]; done: Promise<void> } | null = null
+/** The last Re-run asked for, while it waits for the check in flight. A
+ *  Re-run asked meanwhile that it covers joins it (it has read no account
+ *  nor version yet, so it reads what the ask set); once it has begun, a new
+ *  ask runs after it. A press as it begins finds Re-run busy: its first step
+ *  marks its assistants checking, before the press is answered. */
+let queuedRerun: { of: readonly SentinelProvider[]; done: Promise<void> } | null = null
 
 async function rerunCheck(only?: SentinelProvider): Promise<void> {
   if (!state) return
   // 2.1.3-beta.36 (lane SVS): one assistant, or (none named) every one; a
   // Re-run of one leaves every other assistant's record as it is.
   const wanted = SENTINEL_PROVIDERS.filter((h) => only === undefined || only === h)
+  // Checking from its first step, before anything is awaited: the window's
+  // Re-run stays busy from the press on (sentinelRerun). One the launch rule
+  // refuses stops at once below.
+  for (const h of wanted) state.setHarness(h, { running: true })
   const models = Promise.all(wanted.map((h) => MODEL_CHECKS[h]?.()))
   let run: { end: () => void } | null = null
   let active: SentinelProvider[] = []
@@ -1239,13 +1247,13 @@ async function rerunCheck(only?: SentinelProvider): Promise<void> {
   const reached: SentinelProvider[] = []
   try {
     active = await assistantsInUse(wanted)
+    for (const h of wanted) if (!active.includes(h)) state.setHarness(h, { running: false })
     if (active.length === 0) {
       // Asked for by the user, and still refused while the assistant asked
       // for is off: the panel says why (WP2, provider-launch-gate.ts).
       state.setAnalyzing(false, await refusalOf(wanted[0]))
       return
     }
-    for (const h of active) state.setHarness(h, { running: true })
     const updates: Update[] = []
     const problems: string[] = []
     // One after the other: each assistant's version, then (analyzeUpdates)

@@ -873,7 +873,7 @@ describe("each assistant's own account and record (2.1.3-beta.36)", () => {
     expect(snap(s)).toMatchObject({ analyzing: false, lastAnalysisError: 'the version check broke', lastAnalysisFailed: true })
   })
 
-  it('a second Re-run asked while one that covers it is queued or running joins it: one analysis each, not two', async () => {
+  it('a second Re-run asked while one that covers it waits to begin joins it: one analysis each, not two', async () => {
     claudeUpdateNotes()
     const s = await sentinel({ lastSeenCcVersion: '2.1.300', lastSeenCodexVersion: '0.155.1' })
     const before = { claude: claudeAnalyses().length, codex: review.runs.length }
@@ -888,6 +888,34 @@ describe("each assistant's own account and record (2.1.3-beta.36)", () => {
     // Once it has ended, a Re-run runs again.
     await s.sentinelRerun('claude')
     expect(claudeAnalyses().length - before.claude).toBe(2)
+  })
+
+  it('a Re-run marks its assistants checking at its first step, before the press is answered, so the window never offers Re-run or Use between', async () => {
+    claudeUpdateNotes()
+    const s = await sentinel({ lastSeenCcVersion: '2.1.300', lastSeenCodexVersion: '0.155.1' })
+    expect(snap(s).harnesses?.claude?.running ?? false).toBe(false)
+    const p = s.sentinelRerun('claude')
+    await null
+    const at = snap(s).harnesses?.claude?.running
+    await p
+    expect(at).toBe(true)
+    expect(snap(s).harnesses?.claude?.running).toBe(false)
+  })
+
+  it('a Use press after a Re-run has begun is not joined to it: it runs after, on the account set then', async () => {
+    claudeUpdateNotes()
+    svc.pref.codex = 'off'
+    claudeAccounts.list = [{ id: 'profile-a', accountEmail: 'A', isPrimary: true }, { id: 'profile-b', accountEmail: 'B' }]
+    settings.value = { sentinelAccountProfileId: 'profile-a' }
+    const s = await sentinel({ lastSeenCcVersion: '2.1.300' })
+    const first = s.sentinelRerun('claude')
+    await null
+    settings.value = { sentinelAccountProfileId: 'profile-b' }
+    const second = s.sentinelRerun('claude')
+    expect(second).not.toBe(first)
+    await second
+    expect(claudeAnalyses()).toHaveLength(2)
+    expect(snap(s).harnesses?.claude?.account).toEqual({ id: 'profile-b', auto: false })
   })
 
   it('a Re-run of every assistant asked while a Re-run of one runs is not covered by it: it runs after', async () => {
