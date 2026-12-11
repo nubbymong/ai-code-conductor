@@ -307,10 +307,14 @@ export function readCodexElevatedSandbox(home: string | undefined, sfs: CodexSan
 
 /** Codex's own saved Windows sandbox in a config.toml's text (`[windows]`
  *  `sandbox = "..."`, the dotted `windows.sandbox`, or an inline `windows`
- *  table), as written there; null when none is. Read only: the app writes
- *  no Codex config file. */
+ *  table), as written there; null when none is. Review round 2: null too
+ *  when the file sets it more than once, a TOML duplicate Codex refuses to
+ *  load, so no one of them is taken as the account's choice. Read only: the
+ *  app writes no Codex config file. */
 export function codexSavedWindowsSandbox(toml: string | null): string | null {
   if (typeof toml !== 'string') return null
+  let found: string | null = null
+  let seen = 0
   let table = ''
   for (const raw of toml.split(/\r?\n/)) {
     const line = raw.trim()
@@ -324,14 +328,16 @@ export function codexSavedWindowsSandbox(toml: string | null): string | null {
     const value = kv[2].trim()
     if (key === 'windows.sandbox') {
       const v = /^["']([A-Za-z-]+)["']/.exec(value)
-      return v ? v[1] : null
+      seen++
+      found = v ? v[1] : null
+      continue
     }
     if (key === 'windows' && value.startsWith('{')) {
       const v = /(?:^|[{,\s])sandbox\s*=\s*["']([A-Za-z-]+)["']/.exec(value)
-      if (v) return v[1]
+      if (v) { seen++; found = v[1] }
     }
   }
-  return null
+  return seen === 1 ? found : null
 }
 
 /** The saved choice in an account folder's config.toml (null: none). */

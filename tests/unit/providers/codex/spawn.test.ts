@@ -1089,6 +1089,11 @@ describe('CXSB: the facts of the Windows sandbox choice', async () => {
     ['a deeper table', '[windows.extra]\nsandbox = "elevated"\n', null],
     ['a comment', '[windows]\n# sandbox = "elevated"\n', null],
     ['nothing', '', null],
+    // Review round 2: set twice (a file Codex refuses to load): no choice.
+    ['the key twice in one table', '[windows]\nsandbox = "elevated"\nsandbox = "unelevated"\n', null],
+    ['the table twice', '[windows]\nsandbox = "elevated"\n\n[windows]\nsandbox = "unelevated"\n', null],
+    ['the dotted key and the table', 'windows.sandbox = "unelevated"\n[windows]\nsandbox = "elevated"\n', null],
+    ['the key once beside another key of the table', '[windows]\nsandbox = "unelevated"\nsomething_else = true\n', 'unelevated'],
   ])('the saved choice: %s', (_n, toml, want) => {
     expect(d.codexSavedWindowsSandbox(toml)).toBe(want)
   })
