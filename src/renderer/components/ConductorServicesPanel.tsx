@@ -3,12 +3,20 @@ import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOc
 import { useSessionStore } from '../stores/sessionStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { HELPER_HEALTH_READ_EVERY_MS, SERVICE_ID } from '../../shared/service-health'
-import type { DiagnosticsSnapshot, HelperHealthSnapshot } from '../../shared/service-health'
+import type { AppUsage, DiagnosticsSnapshot, HelperHealthSnapshot, MachineUsage } from '../../shared/service-health'
 import type { MachineStatus } from '../../shared/machines'
 import type { RemoteMachineView } from '../../shared/remote-machines'
 import { SERVICES_CSS } from './services/servicesCss'
-import { HELPER_ACTION, SERVICES_MACHINES_EVERY_READS, endedTabsByMachine, helperCards, helperKey, logLines, restartOf, serviceKey, servicesViewOf, waitStarts, type HelperCardModel } from './services/servicesModel'
-import { AdvancedColumn, DotsButton, HelperCard, ItemMenu, ServiceRow, type MenuItemSpec } from './services/ServicesParts'
+import {
+  HELPER_ACTION, SERVICES_MACHINES_EVERY_READS, appUsageGroups, endedTabsByMachine, helperCards, helperKey, logLines, machineUsageGroups, restartOf, serviceKey, servicesViewOf, usageSlug, waitStarts,
+  type HelperCardModel, type UsageName,
+} from './services/servicesModel'
+import { AdvancedColumn, DotsButton, HelperCard, ItemMenu, ServiceRow, type HelperCardUsage, type MenuItemSpec } from './services/ServicesParts'
+import { UsageBlock, UsageChevron } from './services/UsageBlock'
+import { useRemoteHeldIds, useUsageReads } from './services/useUsageRead'
+import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/identity-colors'
+import { useResolvedTheme } from '../hooks/useThemeController'
+import { sessionMachine } from '../utils/hostAccounts'
 
 // The Services overlay, under the title bar's Conductor pill.
 //
@@ -31,10 +39,25 @@ import { AdvancedColumn, DotsButton, HelperCard, ItemMenu, ServiceRow, type Menu
 // asked every 10 s while it is open. The states follow the live reads: This
 // computer's the Session helper row main pushes, each machine's the reports'
 // links and its record (status every read, the machines' list every third).
+//
+// 2.1.3-beta.36 (lane SVB), the approved Services and Sentinel v4 (canvas
+// 2db7e0ab91292cecba6c3577; owner: "I was thikning in advanced mode perhaps
+// yes but obviously only when clciked so its not slamming stats int he
+// background - also would be good to sepaarte the main AICC app as well on
+// this machine?", and R3: "IM really confused where do i see the app usage vs
+// helper usage here?"). In Advanced, the App head's chevron opens the app's
+// own usage under the head, and each machine card's chevron opens that
+// machine's on its card: its helper, then the sessions it holds. Each open is
+// one read (useUsageRead.ts); nothing polls. The sections scroll under the
+// head when the window is short.
 
 /** The width of each view (the mockup's --svc-w and --svc-wide). */
 const SIMPLE_W = 380
 const ADVANCED_W = 692
+
+/** The app's own read's place, and a machine's (by its card's key). */
+const APP_READ = 'app'
+const machineRead = (key: string) => `m:${key}`
 
 /** What a Restart says after the press, and what the MCP server's Relaunch says. */
 const RESTART_SAY = { ok: 'Restarting', failed: 'Not restarted' } as const
@@ -68,6 +91,12 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const [entered, setEntered] = useState(false)
   const [shift, setShift] = useState(0)
   const ref = useRef<HTMLDivElement>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const [more, setMore] = useState(false)
+  const usage = useUsageReads()
+  // The read just opened, to bring into view once it has drawn.
+  const reveal = useRef<string | null>(null)
+  const theme = useResolvedTheme()
   const alive = useRef(true)
   const noteTimer = useRef<number | null>(null)
   const sessions = useSessionStore((s) => s.sessions)
@@ -228,6 +257,93 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     })
   }, [helpers, status, machines, snap, sessions])
   const names = useMemo(() => new Map(cards.map((c) => [c.key, c.name] as const)), [cards])
+
+  // ── Usage (2.1.3-beta.36, lane SVB) ──
+  const advancedView = view === 'advanced'
+  const { reads: usageReads, close: closeRead, closeAll: closeReads, toggle: toggleRead } = usage
+  // Simple, or the panel closed: no read stays open.
+  useEffect(() => { if (!advancedView || !open) closeReads() }, [advancedView, open, closeReads])
+  // A machine lost while its read is under way: the read is dropped and its
+  // block closes. One that has read keeps its figures.
+  useEffect(() => {
+    for (const c of cards) {
+      const r = usageReads.get(machineRead(c.key))
+      if (r && r.data === null && c.state.tone !== 'ok') closeRead(machineRead(c.key))
+    }
+  }, [cards, usageReads, closeRead])
+  const sshIds = useMemo(() => sessions.filter((s) => s.sessionType === 'ssh').map((s) => s.id), [sessions])
+  const heldIds = useRemoteHeldIds(sshIds)
+  /** The sidebar's name and colour for each session a machine's read names,
+   *  and the sessions the app has there that no holder answered for. */
+  const usageNames = useCallback((c: HelperCardModel, u: MachineUsage | null): { nameOf: (sid: string) => UsageName | null; missing: UsageName[] } => {
+    const named = (id: string): UsageName | null => {
+      const s = sessions.find((x) => x.id === id)
+      if (!s) return null
+      return { name: s.customName?.trim() || s.label, color: resolveIdentityColor(s.identityColorKey ?? bucketLegacyColorToKey(s.color), theme) }
+    }
+    const answered = new Set((u?.sessions ?? []).map((x) => x.session))
+    const bySid = new Map<string, UsageName>()
+    const missing: UsageName[] = []
+    if (!c.remote) {
+      for (const h of status?.sessions ?? []) {
+        const n = (h.tabId ? named(h.tabId) : null) ?? { name: h.label }
+        bySid.set(h.id, n)
+        if (u && !answered.has(h.id)) missing.push(n)
+      }
+    } else {
+      for (const s of sessions) {
+        if (s.sessionType !== 'ssh' || s.ptyExited === true || sessionMachine(s, machines)?.did !== c.key) continue
+        const sid = heldIds.get(s.id)
+        const n = named(s.id)
+        if (!sid || !n) continue
+        bySid.set(sid, n)
+        if (u && !answered.has(sid)) missing.push(n)
+      }
+    }
+    return { nameOf: (sid) => bySid.get(sid) ?? null, missing }
+  }, [sessions, status, machines, heldIds, theme])
+  const openRead = useCallback((key: string, read: () => Promise<unknown>, failed: () => unknown) => {
+    if (!usageReads.has(key)) reveal.current = key
+    toggleRead(key, read, failed)
+  }, [usageReads, toggleRead])
+  const readApp = useCallback(() => {
+    const api = window.electronAPI
+    openRead(APP_READ, () => api.serviceHealth.appUsage(), (): AppUsage => ({ at: Date.now(), main: { cpu: null, mem: null }, window: { cpu: null, mem: null }, gpu: { cpu: null, mem: null } }))
+  }, [openRead])
+  const readMachine = useCallback((key: string) => {
+    const api = window.electronAPI
+    openRead(machineRead(key), () => api.serviceHealth.machineUsage(key), (): MachineUsage => ({ machine: key, at: Date.now(), helper: { cpu: null, mem: null }, sessions: [], unread: 0 }))
+  }, [openRead])
+
+  // The sections scroll under the head: a fade while more is below.
+  const measure = useCallback(() => {
+    const sc = scrollRef.current
+    setMore(!!sc && sc.scrollTop + sc.clientHeight < sc.scrollHeight - 1)
+  }, [])
+  useLayoutEffect(() => {
+    measure()
+    // An opened read comes into view, once: a card whole, the app's read with its head.
+    const key = reveal.current
+    if (!key) return
+    reveal.current = null
+    const sc = scrollRef.current
+    const card = key.slice(2)
+    const host = key === APP_READ
+      ? sc?.querySelector<HTMLElement>('[data-usage-host]')
+      : Array.from(sc?.querySelectorAll<HTMLElement>('[data-helper]') ?? []).find((el) => el.getAttribute('data-helper') === card)
+    if (!sc || !host || typeof sc.scrollTo !== 'function') return
+    const outer = host.querySelector<HTMLElement>('[data-fold="usage"]')
+    const fold = outer?.firstElementChild as HTMLElement | null | undefined
+    // The block grows from closed: its whole height, not the height drawn yet.
+    const grow = fold ? Math.max(0, fold.scrollHeight - fold.clientHeight) : 0
+    const box = sc.getBoundingClientRect()
+    const top = (key === APP_READ ? host.querySelector<HTMLElement>('[data-usage-head]') ?? host : host).getBoundingClientRect().top
+    const bottom = (key === APP_READ ? outer ?? host : host).getBoundingClientRect().bottom + grow
+    const over = bottom - (box.bottom - 12)
+    if (over <= 0) return
+    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+    sc.scrollTo({ top: sc.scrollTop + Math.min(over, top - box.top - 4), behavior: still ? 'auto' : 'smooth' })
+  })
   const lines = useMemo(() => logLines(snap?.log ?? [], helpers?.events ?? [], names), [snap, helpers, names])
   const sessionName = useCallback((id: string) => {
     const s = sessions.find((x) => x.id === id)
@@ -326,7 +442,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
               <button type="button" role="tab" className="svc-seg" aria-selected={advanced} onClick={() => setView('advanced')} data-testid="services-view-advanced">Advanced</button>
             </div>
             <div className="svc-note" role="status" aria-live="polite" data-on={note ? '' : undefined}>
-              <span className="svc-note-in" data-testid="services-note">{note ?? ''}</span>
+              <span className="svc-note-in" data-testid="services-note"><span className="svc-note-t">{note ?? ''}</span></span>
             </div>
             <DotsButton
               label="Services actions"
@@ -336,8 +452,30 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
             />
           </div>
 
-          <section className="svc-sec" aria-label="App">
-            <div className="svc-label"><span className="svc-label-t">App</span><span className="svc-label-n">{services.length}</span></div>
+          <div className="svc-scroll" ref={scrollRef} data-testid="svc-main-scroll" data-more={more ? '' : undefined} onScroll={() => { measure(); if (menu) setMenu(null) }}>
+          <section className="svc-sec" aria-label="App" data-usage-host data-usage-open={advanced && usageReads.has(APP_READ) ? '' : undefined}>
+            <div
+              className="svc-label"
+              data-usage-head
+              data-testid="svc-app-head"
+              onClick={(e) => {
+                // In Advanced the head's whole line is its chevron's target.
+                if (!advanced || (e.target as HTMLElement).closest?.('button')) return
+                readApp()
+              }}
+            >
+              <span className="svc-label-t">App</span><span className="svc-label-n">{services.length}</span>
+              {advanced && <UsageChevron open={usageReads.has(APP_READ)} controls="svc-use-app" label="App usage" onToggle={readApp} testId="svc-app-expand" />}
+            </div>
+            {advanced && (
+              <UsageBlock
+                id="svc-use-app"
+                testId="svc-app-usage"
+                open={usageReads.has(APP_READ)}
+                at={(usageReads.get(APP_READ)?.data as AppUsage | null | undefined)?.at ?? null}
+                groups={appUsageGroups((usageReads.get(APP_READ)?.data as AppUsage | null | undefined) ?? null)}
+              />
+            )}
             <div className="svc-tray">
               {services.map((s) => {
                 const key = serviceKey(s.id)
@@ -377,10 +515,22 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
                   { label: 'Show log', run: () => showLog(key) },
                   { label: 'Copy report', run: () => { void copy({ name: c.name, state: c.state.word, sessions: c.sessions, report: c.report, unreported: c.unreported }) } },
                 ]
+                const read = usageReads.get(machineRead(c.key))
+                const answer = (read?.data as MachineUsage | null | undefined) ?? null
+                const named = usageNames(c, answer)
+                const cardUsage: HelperCardUsage = {
+                  open: !!read,
+                  at: answer?.at ?? null,
+                  groups: machineUsageGroups(answer, named.nameOf, named.missing),
+                  off: c.state.tone !== 'ok',
+                  onToggle: () => readMachine(c.key),
+                  slug: usageSlug(c.name) || usageSlug(c.key) || 'machine',
+                }
                 return (
                   <HelperCard
                     key={c.key}
                     c={c}
+                    usage={cardUsage}
                     busy={checking.has(c.key)}
                     open={openKey === key}
                     advanced={advanced}
@@ -393,6 +543,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
               })}
             </div>
           </section>
+          </div>
         </div>
 
         <AdvancedColumn snap={snap} lines={lines} scope={advanced ? scope : null} sessionName={sessionName} />
