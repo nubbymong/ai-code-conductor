@@ -298,6 +298,9 @@ describe('app knowledge and tips after P3.15', () => {
     expect(k).toMatch(/the tab's toast says Sandbox setup with how many minutes it has run, and its Stop ends the session/)
     // Fix round (review MAJOR): a command MXC could not run.
     expect(k).toMatch(/If Codex could not run a command in the MXC sandbox, the toast says Sandbox unavailable with Restart/)
+    // Review round 4 (NIT 4): a take-over of an MXC run reads no refusal, so
+    // the words say which session shows no toast, and what to do.
+    expect(k).toMatch(/A Codex session that kept running through the session helper while the app restarted or updated, and re-attached, does not show Sandbox unavailable: restart that session, and its next start reads it\./)
     expect(k).toMatch(/Nothing is typed into those screens\./)
     // Fix round (review MINOR): /setup-default-sandbox is the user's own
     // choice, can be long, and opens most of the user folder to reads.
@@ -2854,7 +2857,9 @@ describe('the 2.1.3-beta.12 known issues', () => {
   // the same way after a long first prompt (its recording hold read it), so the entry names it.
   // 2.1.3-beta.19 section 4 (aicc_planning#436): the reader takes the title run onto a
   // second row, so the entry names that and keeps only the shapes it still refuses.
-  const twoRows = 'With Codex 0.170.0 or 0.172.0, the app can type nothing into a Codex session after its first prompt while the line under Codex\'s prompt wraps.'
+  // 2.1.3-beta.35 (aicc_planning#582, lane CXSB review round 4): the reader also takes the folder
+  // cut after a slash or at a hyphen, or moved whole onto the second row, at an empty composer too.
+  const twoRows = 'With Codex 0.170.0 or 0.172.0, the app can type nothing into a Codex session while the line under Codex\'s prompt wraps in a way the app does not read.'
   const warningCount = 'While Codex shows a warning count on the line under its prompt'
   const movedKey = 'With Codex 0.157.1 or 0.170.0, when your Codex config moves the shortcuts key to a key other than F6, the app types nothing into a Codex session'
 
@@ -2884,8 +2889,10 @@ describe('the 2.1.3-beta.12 known issues', () => {
 
   it('the three Codex screens the reader still refuses each say what is not typed and give a workaround (aicc_planning#357)', () => {
     expect(para(twoRows)).toContain('Workaround: widen the pane, or use a shorter working folder.')
-    expect(para(twoRows)).toContain('The app reads it when the folder and the start of the title fit on the first row and the rest of the title takes one more row.')
-    expect(para(twoRows)).not.toContain('takes two rows')
+    expect(para(twoRows)).toContain('The app reads it when it takes two rows: the title runs on from the first row onto the second, or the folder does, cut after a slash or at a hyphen, or the whole folder moves onto the second row (on Windows a folder with no hyphen or space is not cut), with the title after it once there is one.')
+    expect(para(twoRows)).toContain('It does not read the line when it takes three rows or more (a folder longer than one row, or a title that does not fit after the folder on the second row), when it wraps at a space inside the folder or just before the title, or when it holds two spaces in a row')
+    expect(para(twoRows)).not.toContain('after its first prompt')
+    expect(para(twoRows)).not.toContain('when the folder or the whole title runs onto the second row')
     // Narrowed to macOS in 2.1.3-beta.13 (aicc_planning#370): the title spinner is the busy sign on Windows and Linux.
     expect(para('On macOS, text the app types into a Codex session while Codex writes a reply')).toContain('Workaround: send it again once the reply ends.')
     expect(para('Text the app types into a Codex session while Codex writes a reply')).toBeUndefined()
