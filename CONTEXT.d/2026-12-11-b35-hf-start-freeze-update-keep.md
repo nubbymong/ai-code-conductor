@@ -209,3 +209,38 @@ ADR-009 note for planning #320, round 2: the preload's pty.spawn result type
 writers now take blanks set aside per session (session-token-files.ts,
 per-session-settings.ts, session-hooks-writer.ts, spawn-folders-ahead.ts).
 Betas skip the adversarial pass; these join the pre-stable round.
+
+### Review round 3
+
+- MINOR 1 (a kept tab's refused take-over still found a dry store): a tab whose
+  session the update kept now sets aside a whole start's seven, like any
+  start; its take-over can be refused (another account, the helper updating or
+  quitting) and the start then goes on as a fresh launch. A set is given back
+  only at the session's own end and at a failed launch's unwinding
+  (launch-bindings.ts unbindLaunchFiles, removeFailedLaunchFiles), no longer
+  from removeLocalSessionSettings, which the kept session's cleanup also
+  reaches. Red before: a store of four, another start in flight, and the
+  fresh launch's hooks switch was not written. The changelog's "only if they
+  cannot be made at all" now holds on this path too.
+- MINOR 2 (one failed blank write dropped every start's set): it now drops the
+  store and the staging folder's proof and keeps the sets, each blank being
+  checked again at its own write. Red before: the second start's set was gone.
+- NIT 3 (blank creation on the main thread unmeasured): the creation of a
+  batch (up to 64 synchronous calls) and its check are noted main-thread
+  operations ("make of N blanks", "check of N blanks"), so freeze tracking
+  names a stall in them. They stay synchronous: fs.promises would change
+  every test's turn counts for sixteen files a batch; revisit if freezes.jsonl
+  names them.
+- NIT 4 (first batch not sized to its start; a refused start kept its seven):
+  a start is counted among those waiting before its first look at the store,
+  so a twenty-file start gets one batch (two before). A start refused while it
+  is still its tab's newest (its provider switched off while it was held,
+  also in Ask Conductor's wait) gives its set back; one closed or superseded
+  does not, as a newer start of the tab shares the set by its id, and one that
+  throws keeps it until ten minutes or its Restart.
+
+ADR-009 note for planning #320, round 3: the session-end paths of
+sessions/launch-bindings.ts (what unbindLaunchFiles and removeFailedLaunchFiles
+give back), pty:spawn's refusal paths (ipc/pty-handlers.ts) and the token
+blanks' failure handling (hooks/session-token-files.ts) changed. Betas skip
+the adversarial pass; these join the pre-stable round.
