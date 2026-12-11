@@ -1115,11 +1115,153 @@ describe('CXSB: the facts of the Windows sandbox choice', async () => {
     d.noteCodexMxcReading(exe, '0.170.0', { available: true, denyRead: false, build: '10.0.26100.9300' })
     const { sfs } = fakeFs({ [marker]: '{"version":5}', [users]: 'x', [config]: '[windows]\nsandbox = "elevated"\n' })
     const facts = d.codexWindowsSandboxFactsFor(exe, ROOT, sfs, 'win32')
-    expect(facts).toEqual({ windows: true, version: '0.170.0', mxc: { available: true, denyRead: false, build: '10.0.26100.9300' }, elevated: 'complete', savedChoice: 'elevated', elevatedFailed: false })
+    expect(facts).toEqual({ windows: true, version: '0.170.0', mxc: { available: true, denyRead: false }, elevated: 'complete', savedChoice: 'elevated', elevatedFailed: false })
     expect(d.codexWindowsSandboxFactsFor('/another/codex', ROOT, sfs, 'win32').version).toBeNull()
     expect(d.forgetCodexMxcReadings()).toBe(true)
     expect(d.codexMxcReadingFor(exe, '0.170.0')).toBeNull()
     d.noteCodexProven({ state: 'missing', checkedAt: 0, compatibility: 'unknown' })
+  })
+})
+
+// CXSB fix round (review MAJOR and MINOR): this machine's MXC answers, kept
+// between runs of the app by the program (its path and file identity), its
+// version and the Windows build, so a start's first tab takes the answer at
+// once; a session's refusal outranks a check that passes, and only a check
+// that did not pass is asked again.
+describe('CXSB: the MXC answers kept between runs', async () => {
+  const d = await import('../../../../src/main/providers/codex/discovery')
+  const EXE = process.platform === 'win32' ? 'C:\\tools\\codex.exe' : '/tools/codex'
+  const identity = { path: EXE, size: 100, mtimeMs: 5, ctimeMs: 5, dev: '1', ino: '42' }
+  const found = (over: Partial<typeof identity> = {}, version = '0.177.1') => ({ state: 'found' as const, executable: EXE, version, identity: { ...identity, ...over }, compatibility: 'too-new' as const, checkedAt: 0 })
+  const settle = () => new Promise((r) => setTimeout(r, 10))
+  function memoryStore(initial: unknown = null) {
+    const saved: unknown[] = []
+    let data: unknown = initial
+    return { saved, store: { load: async () => data, save: async (x: unknown) => { data = JSON.parse(JSON.stringify(x)); saved.push(data) } } }
+  }
+  const ports = (store: { load(): Promise<unknown>; save(x: never): Promise<void> } | null, build = '10.0.26100') => d.useCodexSandboxPorts({ fs: { readSmall: () => null, fileStamp: () => null }, store: store as never, build: () => build })
+
+  const { realCodexSandboxFs } = await import('../../../../src/main/providers/codex/index')
+  afterEach(() => { d.forgetCodexMxcReadings(); d.noteCodexProven({ state: 'missing', checkedAt: 0, compatibility: 'unknown' }); d.useCodexSandboxPorts({ fs: realCodexSandboxFs }) })
+
+  it('a check\'s answer is saved under the program, its version and the build, and taken back at the next start', async () => {
+    const m = memoryStore()
+    ports(m.store)
+    d.noteCodexProven(found())
+    d.noteCodexMxcReading(EXE, '0.177.1', { available: true, denyRead: false, build: null })
+    await settle()
+    expect(m.saved).toHaveLength(1)
+    expect(m.saved[0]).toMatchObject({ format: 1, readings: [{ executable: EXE, size: 100, mtimeMs: 5, ino: '42', version: '0.177.1', build: '10.0.26100', available: true, source: 'check' }] })
+    // The next start: nothing in memory, the store read again.
+    d.forgetCodexMxcReadings()
+    ports(m.store)
+    d.noteCodexProven(found())
+    expect(await d.restoreCodexMxcReading(found())).toBe('check')
+    expect(d.codexMxcReadingFor(EXE, '0.177.1')).toMatchObject({ available: true, source: 'check' })
+  })
+
+  it('another file at the path, another version or another build: no answer taken', async () => {
+    const m = memoryStore()
+    ports(m.store)
+    d.noteCodexProven(found())
+    d.noteCodexMxcReading(EXE, '0.177.1', { available: true, denyRead: false, build: null })
+    await settle()
+    for (const [label, over, version, build] of [['file', { mtimeMs: 6 }, '0.177.1', '10.0.26100'], ['version', {}, '0.178.0', '10.0.26100'], ['build', {}, '0.177.1', '10.0.26200']] as const) {
+      d.forgetCodexMxcReadings()
+      ports(m.store, build)
+      expect(await d.restoreCodexMxcReading(found(over, version)), label).toBeNull()
+      expect(d.codexMxcReadingFor(EXE, version), label).toBeNull()
+    }
+  })
+
+  it('a session\'s refusal is kept, never available, and outranks a check', async () => {
+    const m = memoryStore()
+    ports(m.store)
+    d.noteCodexProven(found())
+    d.noteCodexMxcReading(EXE, '0.177.1', { available: true, denyRead: true, build: null, source: 'session', detail: 'failed to prepare MXC sandbox: native MXC is unavailable on this executor' })
+    await settle()
+    expect(m.saved.at(-1)).toMatchObject({ readings: [{ available: false, denyRead: false, source: 'session' }] })
+    d.forgetCodexMxcReadings()
+    ports(m.store)
+    expect(await d.restoreCodexMxcReading(found())).toBe('session')
+    expect(d.codexMxcCheckWanted('session', d.codexMxcReadingFor(EXE, '0.177.1'))).toBe(false)
+  })
+
+  it('which kept answers ask the check again', () => {
+    expect(d.codexMxcCheckWanted(null, null)).toBe(true)
+    expect(d.codexMxcCheckWanted('check', { available: false, denyRead: false })).toBe(true)
+    expect(d.codexMxcCheckWanted('check', { available: true, denyRead: false })).toBe(false)
+    expect(d.codexMxcCheckWanted('session', { available: false, denyRead: false })).toBe(false)
+  })
+
+  it('a store that holds anything else, or fails, gives no answer and throws nothing', async () => {
+    for (const data of [null, 'x', { format: 2, readings: [] }, { format: 1, readings: [{ executable: EXE, version: '0.177.1', available: 'yes', source: 'check' }] }]) {
+      d.forgetCodexMxcReadings()
+      ports(memoryStore(data).store)
+      expect(await d.restoreCodexMxcReading(found())).toBeNull()
+    }
+    d.forgetCodexMxcReadings()
+    ports({ load: async () => { throw new Error('unreadable') }, save: async () => { throw new Error('unwritable') } })
+    expect(await d.restoreCodexMxcReading(found())).toBeNull()
+    d.noteCodexProven(found())
+    d.noteCodexMxcReading(EXE, '0.177.1', { available: true, denyRead: false, build: null })
+    await settle()
+    expect(d.codexMxcReadingFor(EXE, '0.177.1')).toMatchObject({ available: true })
+  })
+})
+
+// CXSB fix round (review MINOR): one check in flight for each program and
+// version, never one for the whole machine: a second Codex (another path, or
+// another version) is checked while the first still runs; the same one is
+// not asked twice, and is asked again once its check has settled.
+describe('CXSB: the MXC checks in flight, by program and version', async () => {
+  const { askCodexMxcInBackground } = await import('../../../../src/main/providers/codex/index')
+  it('one for each program and version', async () => {
+    const started: string[] = []
+    const ends: Array<() => void> = []
+    const check = (exe: string, v: string) => { started.push(`${exe}|${v}`); return new Promise<void>((r) => { ends.push(r) }) }
+    const a = askCodexMxcInBackground('C:\\a\\codex.exe', '0.177.1', check)
+    const again = askCodexMxcInBackground('C:\\A\\CODEX.EXE', '0.177.1', check)
+    const other = askCodexMxcInBackground('C:\\a\\codex.exe', '0.178.0', check)
+    const elsewhere = askCodexMxcInBackground('C:\\b\\codex.exe', '0.177.1', check)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(started).toEqual(['C:\\a\\codex.exe|0.177.1', 'C:\\a\\codex.exe|0.178.0', 'C:\\b\\codex.exe|0.177.1'])
+    expect(again).toBe(a)
+    for (const end of ends) end()
+    await Promise.all([a, other, elsewhere])
+    await askCodexMxcInBackground('C:\\a\\codex.exe', '0.177.1', async (exe, v) => { started.push(`${exe}|${v}`) })
+    expect(started).toHaveLength(4)
+  })
+})
+
+// CXSB fix round (review MINOR): the package's discovery takes the kept
+// answer, and asks the check only where codexMxcCheckWanted says (Windows).
+describe.skipIf(process.platform !== 'win32')('CXSB: discovery and the kept MXC answer (Windows)', async () => {
+  const d = await import('../../../../src/main/providers/codex/discovery')
+  const { createCodexPackage } = await import('../../../../src/main/providers/codex')
+  const { release } = await import('node:os')
+  const EXE = 'C:\\tools\\codex.exe'
+  const stat = { size: 100, mtimeMs: 5, ctimeMs: 5, dev: '1', ino: '42', isFile: true }
+  const deps = async () => ({
+    resolve: () => EXE, realpath: (p: string) => p, stat: () => stat,
+    run: async () => ({ exitCode: 0, stdout: 'codex-cli 0.177.1\n', stderr: '', timedOut: false }),
+    env: { SystemRoot: 'C:\\Windows' }, platform: 'win32' as const, versionHome: () => ({ home: 'C:\\h', dispose: () => {} }), now: () => 0,
+  }) as never
+  const stored = (over: Record<string, unknown>) => ({ format: 1, readings: [{ executable: EXE, size: 100, mtimeMs: 5, ino: '42', version: '0.177.1', build: release(), denyRead: false, at: 1, ...over }] })
+  const { realCodexSandboxFs } = await import('../../../../src/main/providers/codex/index')
+  afterEach(() => { d.forgetCodexMxcReadings(); d.noteCodexProven({ state: 'missing', checkedAt: 0, compatibility: 'unknown' }); d.useCodexSandboxPorts({ fs: realCodexSandboxFs }) })
+
+  it.each([
+    ['nothing kept', null, true, null],
+    ['a check that passed', stored({ available: true, source: 'check' }), false, true],
+    ['a check that did not pass', stored({ available: false, source: 'check' }), true, false],
+    ['a session\'s refusal', stored({ available: false, source: 'session' }), false, false],
+  ])('%s', async (_label, data, asked, available) => {
+    const checks: string[] = []
+    const pkg = createCodexPackage({ discoveryDeps: deps, mxcCheck: async (exe, v) => { checks.push(`${exe}|${v}`) }, mxcStore: { load: async () => data, save: async () => {} } })
+    expect(await pkg.setup!.discover()).toMatchObject({ state: 'found', version: '0.177.1' })
+    expect(checks).toEqual(asked ? [`${EXE}|0.177.1`] : [])
+    expect(d.codexMxcReadingFor(EXE, '0.177.1')?.available ?? null).toBe(available)
   })
 })
 
@@ -1145,7 +1287,7 @@ describe('CXSB: this machine\'s MXC check (checkCodexMxc)', async () => {
           runs.push({ args: cmd.args, cwd: cmd.cwd, home: env.CODEX_HOME })
           return (answers.shift() ?? ok('', 1)) as never
         },
-        windowsBuild: async () => '10.0.26320.10137',
+        windowsBuild: async () => '10.0.26100.9300',
       },
     }
   }
@@ -1161,7 +1303,7 @@ describe('CXSB: this machine\'s MXC check (checkCodexMxc)', async () => {
   it('passed, and a deny entry held: both runs in the empty run folder and home, then the folders go', async () => {
     const t = deps([ok('MXC_OK\r\n'), ok('AICC_OPEN_PROBE\r\n', 1, 'Access is denied.')])
     const r = await d.checkCodexMxc(t.deps)
-    expect(r).toMatchObject({ available: true, denyRead: true, build: '10.0.26320.10137' })
+    expect(r).toMatchObject({ available: true, denyRead: true, build: '10.0.26100.9300' })
     expect(t.runs).toHaveLength(2)
     for (const run of t.runs) {
       expect(run.cwd).toBe('C:\\t\\ccc-mxc-check-1\\run')

@@ -16,7 +16,6 @@
 //
 // Every side effect is a port, so the logic is tested without a filesystem or
 // a process; the real ports live in index.ts's package factory.
-import fs from 'node:fs'
 import path from 'node:path'
 import type { DiscoveryResult } from '../core'
 import type { Compatibility } from '../../../shared/providers'
@@ -215,7 +214,8 @@ export async function verifyCodexExecutable(recorded: CodexExecutableIdentity, d
 // own administrator sandbox files and saved choice. Each read is a small file
 // read; none of them starts a process. The MXC check (checkCodexMxc) runs in
 // the background where discovery reads the version (index.ts), never at a
-// tab's start.
+// tab's start. The file reads and the store of the check's answers are ports
+// (useCodexSandboxPorts), whose real ones index.ts installs.
 // ---------------------------------------------------------------------------
 
 /** Codex's setup marker in an account folder, and the version a complete
@@ -227,7 +227,7 @@ export const CODEX_ELEVATED_SETUP_VERSION = 5
  *  presence is ever read: never its contents. */
 export const CODEX_ELEVATED_USERS_FILE = ['.sandbox-secrets', 'sandbox_users.json'] as const
 /** The most of a marker or a config.toml read. */
-const SMALL_FILE_MAX = 1024 * 1024
+export const SANDBOX_SMALL_FILE_MAX = 1024 * 1024
 
 /** The file reads these take, a port so a test needs no disk. */
 export interface CodexSandboxFs {
@@ -237,20 +237,54 @@ export interface CodexSandboxFs {
   fileStamp(p: string): { size: number; mtimeMs: number } | null
 }
 
-const realSandboxFs: CodexSandboxFs = {
-  readSmall: (p, max) => {
-    try {
-      const st = fs.lstatSync(p)
-      if (!st.isFile() || st.size > max) return null
-      return fs.readFileSync(p, 'utf8')
-    } catch { return null }
-  },
-  fileStamp: (p) => {
-    try {
-      const st = fs.lstatSync(p)
-      return st.isFile() ? { size: st.size, mtimeMs: Math.floor(st.mtimeMs) } : null
-    } catch { return null }
-  },
+/** One kept answer of this machine's MXC check, as the store holds it:
+ *  the program (its canonical path and its file identity), its version and
+ *  the Windows build it was read on, and where the answer came from
+ *  (`check`, the check itself; `session`, a session whose commands Codex
+ *  refused in MXC). */
+export interface CodexMxcStoredReading {
+  executable: string
+  size: number | null
+  mtimeMs: number | null
+  ino: string | null
+  version: string
+  build: string | null
+  available: boolean
+  denyRead: boolean
+  source: 'check' | 'session'
+  detail?: string
+  at: number
+}
+
+/** Where the check's answers are kept between runs of the app (index.ts: a
+ *  small file in the app's CONFIG folder). `load` answers what was saved
+ *  (anything: it is read, never trusted); `save` replaces it. */
+export interface CodexMxcStore {
+  load(): Promise<unknown>
+  save(data: { format: 1; readings: CodexMxcStoredReading[] }): Promise<void>
+}
+
+/** The ports of this section. */
+export interface CodexSandboxPorts {
+  fs: CodexSandboxFs
+  /** Absent: answers are kept for this run of the app only. */
+  store?: CodexMxcStore | null
+  /** This Windows build as the system reports it, or null. */
+  build?: () => string | null
+}
+
+const NO_SANDBOX_FS: CodexSandboxFs = { readSmall: () => null, fileStamp: () => null }
+let sandboxPorts: CodexSandboxPorts = { fs: NO_SANDBOX_FS }
+
+/** index.ts installs the real ports (a test its own; `null`: none again). */
+export function useCodexSandboxPorts(ports: CodexSandboxPorts | null): void {
+  sandboxPorts = ports ?? { fs: NO_SANDBOX_FS }
+  storeLoad = null
+  storeWrites = Promise.resolve()
+}
+
+const currentBuild = (): string | null => {
+  try { return sandboxPorts.build?.() ?? null } catch { return null }
 }
 
 /** The account folder's administrator sandbox (Part 1, rule 2): complete
@@ -258,12 +292,12 @@ const realSandboxFs: CodexSandboxFs = {
  *  file is there; `stamp`, the marker's size and time, by which a failure
  *  note is kept until the marker changes. Only the marker's `version` is
  *  read; the users file only by its presence. */
-export function readCodexElevatedSandbox(home: string | undefined, sfs: CodexSandboxFs = realSandboxFs): { state: CodexElevatedState; stamp: string | null } {
+export function readCodexElevatedSandbox(home: string | undefined, sfs: CodexSandboxFs = sandboxPorts.fs): { state: CodexElevatedState; stamp: string | null } {
   if (typeof home !== 'string' || !path.isAbsolute(home)) return { state: 'incomplete', stamp: null }
   const markerPath = path.join(home, ...CODEX_ELEVATED_MARKER)
   const stamp = sfs.fileStamp(markerPath)
   if (!stamp) return { state: 'incomplete', stamp: null }
-  const text = sfs.readSmall(markerPath, SMALL_FILE_MAX)
+  const text = sfs.readSmall(markerPath, SANDBOX_SMALL_FILE_MAX)
   if (text === null) return { state: 'unreadable', stamp: `${stamp.size}:${stamp.mtimeMs}` }
   let version: unknown
   try { version = (JSON.parse(text) as { version?: unknown })?.version } catch { return { state: 'unreadable', stamp: `${stamp.size}:${stamp.mtimeMs}` } }
@@ -301,52 +335,161 @@ export function codexSavedWindowsSandbox(toml: string | null): string | null {
 }
 
 /** The saved choice in an account folder's config.toml (null: none). */
-export function readCodexSavedWindowsSandbox(home: string | undefined, sfs: CodexSandboxFs = realSandboxFs): string | null {
+export function readCodexSavedWindowsSandbox(home: string | undefined, sfs: CodexSandboxFs = sandboxPorts.fs): string | null {
   if (typeof home !== 'string' || !path.isAbsolute(home)) return null
-  return codexSavedWindowsSandbox(sfs.readSmall(path.join(home, 'config.toml'), SMALL_FILE_MAX))
+  return codexSavedWindowsSandbox(sfs.readSmall(path.join(home, 'config.toml'), SANDBOX_SMALL_FILE_MAX))
 }
 
-/** The program this package last proved, by its canonical path. */
-let lastProven: { executable: string; version: string } | null = null
+/** The program this package last proved, by its canonical path, with its
+ *  file identity (the key its kept MXC answers are stored under). */
+let lastProven: { executable: string; version: string; identity: CodexExecutableIdentity | null } | null = null
 
 /** index.ts's discover() hands each result here: a proven program is kept,
  *  anything else forgets the last. */
 export function noteCodexProven(d: CodexDiscovery): void {
-  lastProven = d.state === 'found' && typeof d.executable === 'string' && typeof d.version === 'string' ? { executable: d.executable, version: d.version } : null
+  lastProven = d.state === 'found' && typeof d.executable === 'string' && typeof d.version === 'string' ? { executable: d.executable, version: d.version, identity: d.identity ?? null } : null
 }
+
+const sameProgram = (a: string, b: string, platform: NodeJS.Platform = process.platform): boolean => (platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b)
 
 /** The version of `executable` when it is the program this package last
  *  proved; null otherwise. */
 export function codexProvenVersionOf(executable: string, platform: NodeJS.Platform = process.platform): string | null {
   if (!lastProven) return null
-  const same = platform === 'win32' ? lastProven.executable.toLowerCase() === executable.toLowerCase() : lastProven.executable === executable
-  return same ? lastProven.version : null
+  return sameProgram(lastProven.executable, executable, platform) ? lastProven.version : null
 }
 
-/** This machine's MXC readings, by program and version (the Windows build
- *  cannot change within a run of the app: an update applies at a restart). */
-const mxcReadings = new Map<string, CodexMxcReading & { build: string | null; detail?: string; at: number }>()
+/** This machine's MXC readings for this run of the app, by program and
+ *  version (the Windows build cannot change within a run: an update applies
+ *  at a restart). Kept between runs by the store (restoreCodexMxcReading). */
+const mxcReadings = new Map<string, CodexMxcReading & { build: string | null; detail?: string; source: 'check' | 'session'; at: number }>()
 const mxcKey = (executable: string, version: string): string => `${executable.toLowerCase()}|${version}`
 
-export function noteCodexMxcReading(executable: string, version: string, reading: CodexMxcReading & { build: string | null; detail?: string }, now: number = Date.now()): void {
-  const detail = typeof reading.detail === 'string' ? reading.detail.slice(0, 300) : undefined
-  mxcReadings.set(mxcKey(executable, version), { available: reading.available === true, denyRead: reading.available === true && reading.denyRead === true, build: reading.build, ...(detail !== undefined ? { detail } : {}), at: now })
+/** A reading of `executable` at `version`: from the check (`source`
+ *  absent or `check`) or from a session whose commands Codex refused in MXC
+ *  (`session`, always not available). Kept for this run, and saved for the
+ *  next when `executable` is the program this package last proved. */
+export function noteCodexMxcReading(executable: string, version: string, reading: CodexMxcReading & { build: string | null; detail?: string; source?: 'check' | 'session' }, now: number = Date.now()): void {
+  const detail = typeof reading.detail === 'string' ? reading.detail.replace(/\s+/g, ' ').trim().slice(0, 300) : undefined
+  const source: 'check' | 'session' = reading.source === 'session' ? 'session' : 'check'
+  const available = source === 'check' && reading.available === true
+  const kept = { available, denyRead: available && reading.denyRead === true, build: reading.build ?? currentBuild(), ...(detail !== undefined ? { detail } : {}), source, at: now }
+  mxcReadings.set(mxcKey(executable, version), kept)
+  if (lastProven && sameProgram(lastProven.executable, executable) && lastProven.version === version) {
+    const id = lastProven.identity
+    saveStoredReading({ executable, size: id?.size ?? null, mtimeMs: id?.mtimeMs ?? null, ino: id?.ino ?? null, version, ...kept })
+  }
 }
 
 /** The reading for `executable` at `version`; null: none yet. */
-export function codexMxcReadingFor(executable: string, version: string | null): (CodexMxcReading & { build: string | null; detail?: string }) | null {
+export function codexMxcReadingFor(executable: string, version: string | null): (CodexMxcReading & { build: string | null; detail?: string; source: 'check' | 'session' }) | null {
   if (!version) return null
   const r = mxcReadings.get(mxcKey(executable, version))
-  return r ? { available: r.available, denyRead: r.denyRead, build: r.build, ...(r.detail !== undefined ? { detail: r.detail } : {}) } : null
+  return r ? { available: r.available, denyRead: r.denyRead, build: r.build, source: r.source, ...(r.detail !== undefined ? { detail: r.detail } : {}) } : null
 }
 
-/** Every reading goes (a test seam). A session that shows Codex's sandbox
- *  setup after a launch given MXC marks its program's reading not available
- *  instead (lifecycle.ts codexSandboxSink). Returns whether any went. */
+/** Every reading of this run goes (a test seam; the store is untouched).
+ *  Returns whether any went. */
 export function forgetCodexMxcReadings(): boolean {
   const had = mxcReadings.size > 0
   mxcReadings.clear()
   return had
+}
+
+/** The most answers the store keeps, the newest first. */
+export const CODEX_MXC_STORED_MAX = 16
+
+let storeLoad: Promise<CodexMxcStoredReading[]> | null = null
+let storeWrites: Promise<void> = Promise.resolve()
+
+/** One stored reading as read back, or null for anything that is not one. */
+function storedReadingOf(v: unknown): CodexMxcStoredReading | null {
+  if (!v || typeof v !== 'object') return null
+  const r = v as Record<string, unknown>
+  const str = (x: unknown, max: number): string | null => (typeof x === 'string' && x.length > 0 && x.length <= max ? x : null)
+  const num = (x: unknown): number | null => (typeof x === 'number' && Number.isFinite(x) ? x : null)
+  const executable = str(r.executable, 4096)
+  const version = str(r.version, 64)
+  if (!executable || !version || typeof r.available !== 'boolean' || (r.source !== 'check' && r.source !== 'session')) return null
+  const available = r.source === 'check' && r.available === true
+  return {
+    executable, version, size: num(r.size), mtimeMs: num(r.mtimeMs), ino: str(r.ino, 64), build: str(r.build, 64),
+    available, denyRead: available && r.denyRead === true, source: r.source, at: num(r.at) ?? 0,
+    ...(str(r.detail, 300) ? { detail: str(r.detail, 300)! } : {}),
+  }
+}
+
+function loadStore(): Promise<CodexMxcStoredReading[]> {
+  const store = sandboxPorts.store
+  if (!store) return Promise.resolve([])
+  if (!storeLoad) {
+    storeLoad = store.load().then((data) => {
+      const list = (data && typeof data === 'object' && (data as { format?: unknown }).format === 1 && Array.isArray((data as { readings?: unknown }).readings)) ? (data as { readings: unknown[] }).readings : []
+      return list.map(storedReadingOf).filter((r): r is CodexMxcStoredReading => r !== null).slice(0, CODEX_MXC_STORED_MAX)
+    }, () => [])
+  }
+  return storeLoad
+}
+
+const sameStoredProgram = (a: Pick<CodexMxcStoredReading, 'executable' | 'size' | 'mtimeMs' | 'ino' | 'version' | 'build'>, b: Pick<CodexMxcStoredReading, 'executable' | 'size' | 'mtimeMs' | 'ino' | 'version' | 'build'>): boolean =>
+  a.executable.toLowerCase() === b.executable.toLowerCase() && a.size === b.size && a.mtimeMs === b.mtimeMs && a.ino === b.ino && a.version === b.version && a.build === b.build
+
+/** Keeps `reading` in the store, in place of any of the same program,
+ *  version and build: written in turn, never two at once. */
+function saveStoredReading(reading: CodexMxcStoredReading): void {
+  const store = sandboxPorts.store
+  if (!store) return
+  storeWrites = storeWrites.then(async () => {
+    const kept = await loadStore()
+    const next = [reading, ...kept.filter((r) => !sameStoredProgram(r, reading))].slice(0, CODEX_MXC_STORED_MAX)
+    storeLoad = Promise.resolve(next)
+    await store.save({ format: 1, readings: next })
+  }).catch(() => { /* a reading not kept is asked again at the next start */ })
+}
+
+/** After a discovery: the stored answer for the proven program (its path,
+ *  file identity and version) on this Windows build, taken in for this run.
+ *  Answers where it came from, or null for none. */
+export async function restoreCodexMxcReading(d: CodexDiscovery): Promise<'check' | 'session' | null> {
+  if (d.state !== 'found' || typeof d.executable !== 'string' || typeof d.version !== 'string') return null
+  const want = { executable: d.executable, size: d.identity?.size ?? null, mtimeMs: d.identity?.mtimeMs ?? null, ino: d.identity?.ino ?? null, version: d.version, build: currentBuild() }
+  let stored: CodexMxcStoredReading | undefined
+  try { stored = (await loadStore()).find((r) => sameStoredProgram(r, want)) } catch { stored = undefined }
+  if (!stored) return null
+  mxcReadings.set(mxcKey(d.executable, d.version), { available: stored.available, denyRead: stored.denyRead, build: stored.build, source: stored.source, ...(stored.detail !== undefined ? { detail: stored.detail } : {}), at: stored.at })
+  return stored.source
+}
+
+/** Whether the check is asked for the proven program after a discovery,
+ *  given where its kept answer came from: none, or a check that did not
+ *  pass (a Windows update may since have brought MXC; it answers in well
+ *  under a second then), asks; a check that passed is kept; a session's
+ *  refusal is kept, never overturned by a check that passes while sessions
+ *  fail, until the program, its version or the Windows build changes. */
+export function codexMxcCheckWanted(kept: 'check' | 'session' | null, reading: CodexMxcReading | null): boolean {
+  if (kept === 'session') return false
+  return !(reading && reading.available === true)
+}
+
+/** The Windows sandbox each session's last launch on this computer was
+ *  given, with its account folder, so a sandbox screen on its run is read
+ *  against it (the failure note: Part 1, rule 2). At most SANDBOX_LAUNCHES_MAX,
+ *  the oldest going first. */
+const sandboxLaunches = new Map<string, { home: string | undefined; choice: string | null; executable: string }>()
+const SANDBOX_LAUNCHES_MAX = 256
+
+export function noteCodexSandboxLaunch(sessionId: string, launch: { home: string | undefined; choice: string | null; executable: string }): void {
+  sandboxLaunches.delete(sessionId)
+  sandboxLaunches.set(sessionId, launch)
+  while (sandboxLaunches.size > SANDBOX_LAUNCHES_MAX) {
+    const oldest = sandboxLaunches.keys().next().value
+    if (oldest === undefined) break
+    sandboxLaunches.delete(oldest)
+  }
+}
+
+export function codexSandboxLaunchOf(sessionId: string): { home: string | undefined; choice: string | null; executable: string } | null {
+  return sandboxLaunches.get(sessionId) ?? null
 }
 
 /** Accounts whose administrator sandbox failed (Codex's failure screen on a
@@ -356,7 +499,7 @@ export function forgetCodexMxcReadings(): boolean {
 const elevatedFailures = new Map<string, string | null>()
 const homeKey = (home: string): string => (process.platform === 'win32' ? home.toLowerCase() : home)
 
-export function noteCodexElevatedFailed(home: string, sfs: CodexSandboxFs = realSandboxFs): void {
+export function noteCodexElevatedFailed(home: string, sfs: CodexSandboxFs = sandboxPorts.fs): void {
   if (typeof home !== 'string' || !path.isAbsolute(home)) return
   elevatedFailures.set(homeKey(home), readCodexElevatedSandbox(home, sfs).stamp)
 }
@@ -371,13 +514,14 @@ export function codexElevatedFailedHolds(home: string | undefined, stamp: string
 /** Everything the choice of a launch of `executable` in account folder
  *  `home` on this Windows computer is made from (session-flags.ts
  *  codexWindowsSandboxChoice). Reads two small files; starts nothing. */
-export function codexWindowsSandboxFactsFor(executable: string, home: string | undefined, sfs: CodexSandboxFs = realSandboxFs, platform: NodeJS.Platform = process.platform): CodexWindowsSandboxFacts {
+export function codexWindowsSandboxFactsFor(executable: string, home: string | undefined, sfs: CodexSandboxFs = sandboxPorts.fs, platform: NodeJS.Platform = process.platform): CodexWindowsSandboxFacts {
   const version = codexProvenVersionOf(executable, platform)
   const elevated = readCodexElevatedSandbox(home, sfs)
+  const mxc = codexMxcReadingFor(executable, version)
   return {
     windows: platform === 'win32',
     version,
-    mxc: codexMxcReadingFor(executable, version),
+    mxc: mxc ? { available: mxc.available, denyRead: mxc.denyRead } : null,
     elevated: elevated.state,
     savedChoice: readCodexSavedWindowsSandbox(home, sfs),
     elevatedFailed: codexElevatedFailedHolds(home, elevated.stamp),
@@ -398,7 +542,9 @@ export interface CodexMxcCheckDeps {
   /** One run, with its own deadline (CODEX_MXC_CHECK_MS). Never in place:
    *  the runner starts the program and is waited for. */
   run(cmd: CodexCommand, env: Record<string, string>): Promise<CodexRunResult>
-  /** This Windows build with its update number ("10.0.26320.10137"), or null. */
+  /** This Windows build as the system reports it ("10.0.26100"), or null.
+   *  Without its update number: that is not read without starting a
+   *  process, and the check's own run says whether MXC works here. */
   windowsBuild(): Promise<string | null>
   log?(line: string): void
 }
@@ -458,25 +604,4 @@ export async function checkCodexMxc(deps: CodexMxcCheckDeps): Promise<CodexMxcRe
     if (kills.length > 0) void Promise.allSettled(kills).then(dispose)
     else dispose()
   }
-}
-
-/** The Windows sandbox each session's last launch on this computer was
- *  given, with its account folder, so a sandbox screen on its run is read
- *  against it (the failure note: Part 1, rule 2). At most SANDBOX_LAUNCHES_MAX,
- *  the oldest going first. */
-const sandboxLaunches = new Map<string, { home: string | undefined; choice: string | null; executable: string }>()
-const SANDBOX_LAUNCHES_MAX = 256
-
-export function noteCodexSandboxLaunch(sessionId: string, launch: { home: string | undefined; choice: string | null; executable: string }): void {
-  sandboxLaunches.delete(sessionId)
-  sandboxLaunches.set(sessionId, launch)
-  while (sandboxLaunches.size > SANDBOX_LAUNCHES_MAX) {
-    const oldest = sandboxLaunches.keys().next().value
-    if (oldest === undefined) break
-    sandboxLaunches.delete(oldest)
-  }
-}
-
-export function codexSandboxLaunchOf(sessionId: string): { home: string | undefined; choice: string | null; executable: string } | null {
-  return sandboxLaunches.get(sessionId) ?? null
 }
