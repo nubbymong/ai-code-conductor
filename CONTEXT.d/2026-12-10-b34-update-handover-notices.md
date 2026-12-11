@@ -105,6 +105,11 @@ the owner's helper-update rule.
   added, or its answer did not read. Only a machine that answers and does not
   name the holder moves the tab to Session ended. A holder that ends after
   main answered is not seen until the tab starts.
+- The tab on screen starts while main asks its machine. If that start replaced
+  an ended holder (list mode starts a new holder under the same remote session
+  id) before main's question reached the machine, the list names the new
+  holder: the tab reads reattach and counts in "N kept running", although it
+  restarted on its conversation. It can affect only the tab on screen.
 - An unmarked restored tab to a Windows host that is not added reads as Not
   kept, because the route at its start says that, not Machine not added.
 
