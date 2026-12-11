@@ -294,6 +294,18 @@ reports. **Advanced** opens them all, with each helper's last half hour,
 PTY integrity, the Session Watchdog and the event log; on a beta it also lists
 *Freezes today* (see below). The overlay opens in the view you chose last.
 
+In **Advanced**, a card's line of figures starts with **Helper**: those are
+its session helper's own. The chevron after **App**, or after a machine's
+name, reads where the CPU and memory go, once, when you press it; nothing
+reads usage in the background. The app's read gives the **AICC app**'s total,
+then main (the main process and its services), window and GPU. A machine's
+gives its **Helper**, then **Sessions**: their total and one line per session,
+named and coloured as in the sidebar. CPU is a share of one core over the
+0.4 s of the read; a dash is a figure that could not be read (a session on a
+helper older than 0.4.0 shows a line of dashes until its tab restarts). Press
+the chevron again to close it; opening it again reads again. When the window
+is short, the sections scroll under the overlay's head.
+
 - **A card that needs you** says why. A failed helper on this computer has
   **Start**, and Services in the title bar reads **Down** in red; a machine
   that needs you has **Reconnect**, and the Services dot then turns amber,

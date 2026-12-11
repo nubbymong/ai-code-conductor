@@ -43,6 +43,22 @@ export interface ChangelogEntry {
 // a backtick in a comment opens a phantom string and the parse fails.
 export const changelog: ChangelogEntry[] = [
   {
+    version: '2.1.3-beta.36',
+    date: '2026-12-11',
+    highlights: 'In the Services overlay\'s Advanced view, a chevron reads where the CPU and memory go, once, when you press it: the app itself, apart from its helpers, and each machine\'s helper and sessions. Nothing reads usage in the background.',
+    warnings: [
+      'A session on a machine whose session helper is older than this version shows a line of dashes in that machine\'s Usage, and Sessions adds up only the sessions that answered. Restart that tab to start it on this version\'s helper.',
+    ],
+    changes: [
+      { type: 'feature', description: 'In the Services overlay\'s Advanced view, the chevron after App (its whole line) reads the app itself on this computer, once: the AICC app\'s total, then main (the main process and its services), window and GPU, each with its CPU and memory and the time it was read. Press it again to close it; opening it again reads again.' },
+      { type: 'feature', description: 'Each machine card in Advanced has a chevron after its name that reads that machine, once: its Helper, then Sessions, their total and one line per session, named and coloured as in the sidebar. It is off while the machine is not healthy; a machine lost while it is read closes its read, and one already read keeps its figures. A figure that could not be read is a dash.' },
+      { type: 'feature', description: 'The session helper (0.4.0) answers that read: its own CPU and memory and its session\'s, measured only when asked, with nothing kept between reads. A session on Windows leaves out the console host beside its terminal, and one on Linux or macOS a program it started that made a session of its own.' },
+      { type: 'improvement', description: 'In Advanced, a machine card\'s line of figures starts with Helper, so its CPU and memory are not read as the app\'s.' },
+      { type: 'improvement', description: 'When the window is short, the Services overlay\'s sections scroll under its head, and fade at the foot while there is more below. Opening a usage read brings it into view.' },
+      { type: 'fix', description: 'The Services overlay stands 8 px under the title bar, and a long note in its head ends in an ellipsis.' },
+    ],
+  },
+  {
     version: '2.1.3-beta.34',
     date: '2026-12-11',
     highlights: 'The Memory page is one tree of Claude Code\'s memory and rules, for this computer and each machine you added. One Restart, at the right of every session\'s status line, restarts the assistant where it runs, here or on a machine, and applies a waiting update after a short warning; the separate update pill and the Restart menu are gone. After an update where you chose Keep running, a notice says what came back. Claude Code starts with the tab\'s name as its session name, and /rename in it renames the tab. On a beta, a freeze of 5 s or more shows Froze on your tab, with Copy report. Ask Conductor on Claude Code 2.1.337 or later has a band of your machines and accounts, and /machines and /accounts panes.',
