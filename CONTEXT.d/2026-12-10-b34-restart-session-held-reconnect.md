@@ -27,9 +27,14 @@ as "let go of a live program and take it over again"; it is not. Built so:
 - The cap, for a press: a press clears the attach-again times, so it gets the
   budget the first drop had. If those tries fail too, the link is off again
   and Reconnect takes another press. No loop: every round needs a press.
-- A holder gone by the press (its connect fails, or it refuses the attach)
-  is lost as at any attach again: the tab is told and starts again on its
-  own, at most once a minute (aicc_planning#473), as before.
+- A holder known gone by the press (its endpoint is not there: ENOENT or
+  ECONNREFUSED, or it refuses the attach) is lost as at any attach again:
+  the tab is told and starts again on its own, at most once a minute
+  (aicc_planning#473), as before. A holder that does not answer (a hello
+  that never came, a stream that failed for another reason) is not known
+  gone: the link is off again, its holder kept, and Reconnect takes another
+  press (the recheck round of 2026-12-11, fragment
+  2026-12-11-b34-restart-session-held-reconnect-recheck.md).
 - Behaviour change, deliberate: before, a tab's own terminal whose
   connection dropped four times in a minute was lost (its holder ended, the
   tab restarted, resuming its conversation). Now its program runs on and the
