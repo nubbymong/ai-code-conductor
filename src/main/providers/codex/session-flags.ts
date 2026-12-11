@@ -8,6 +8,7 @@
 // nothing, and it imports nothing that reaches Electron, so core asks the
 // remote launch under plain Node too (tests/live/remote-helper-device.live.ts).
 import { sandboxFor, approvalFor } from './permissions'
+import { CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from './cli-contract'
 import { CODEX_CONDUCTOR_TOOLS, type ConductorToolSwitches } from './conductor-tools'
 import { codexExtraArgWords } from '../../../shared/extra-args'
 import type { CodexOptions } from '../../../shared/types'
@@ -107,18 +108,149 @@ export function codexPresetApprovedTools(preset: string, switches: ConductorTool
     .map((t) => t.name)
 }
 
+/** CXSB (2.1.3-beta.35): the Windows sandbox an app launch of Codex runs
+ *  in, chosen by the app on every launch so Codex's own menu, and the
+ *  administrator setup its first option starts, never comes up by itself
+ *  in an app tab (the owner's PC, 2026-12-11: a 36-minute setup behind
+ *  "Input disabled until setup completes."). `mxc`: Microsoft's process
+ *  isolation, which changes no permission and makes no user;
+ *  `elevated`: the administrator sandbox, only where it is already set up
+ *  for the account; `unelevated`: the non-admin one, which needs no
+ *  setup. */
+export type CodexWindowsSandbox = 'mxc' | 'elevated' | 'unelevated'
+
+/** This machine's MXC check of one Codex program at one version on this
+ *  Windows build (discovery.ts): `available`, Codex's own check printed
+ *  MXC_OK and exited 0; `denyRead`, a second run with one deny entry could
+ *  not read the file it named. */
+export interface CodexMxcReading {
+  readonly available: boolean
+  readonly denyRead: boolean
+}
+
+/** The account folder's administrator sandbox as its own files read
+ *  (discovery.ts readCodexElevatedSandbox): `complete`, Codex's setup
+ *  marker at its setup version and the users file present; `incomplete`,
+ *  either missing or another version; `unreadable`, the marker could not
+ *  be read. */
+export type CodexElevatedState = 'complete' | 'incomplete' | 'unreadable'
+
+/** What the choice is made from, all read before the launch by main (this
+ *  computer) or taken from the machine's record (another machine). */
+export interface CodexWindowsSandboxFacts {
+  /** The launch runs Codex on Windows (here: process.platform win32;
+   *  another machine: its flavour `windows`). Anything else: no choice. */
+  readonly windows: boolean
+  /** The Codex version the launch runs; null or absent: not known. */
+  readonly version?: string | null
+  /** This machine's MXC check for that program and version; absent or
+   *  null: not asked, or no answer yet. */
+  readonly mxc?: CodexMxcReading | null
+  /** The account folder's administrator sandbox; absent: not read. */
+  readonly elevated?: CodexElevatedState
+  /** Codex's own saved choice in the account folder's config.toml
+   *  (`[windows] sandbox`), as written there; absent or null: none. */
+  readonly savedChoice?: string | null
+  /** Codex showed its "Couldn't set up your sandbox with Administrator
+   *  permissions" screen on this account since its setup marker last
+   *  changed (discovery.ts noteCodexElevatedFailed). */
+  readonly elevatedFailed?: boolean
+}
+
+/** The Windows sandbox a launch of `preset` runs in, or null for none (not
+ *  on Windows, or the Unrestricted preset, which runs with no sandbox).
+ *  The first rule that holds: (1) MXC, on Codex CODEX_MXC_MIN_VERSION or
+ *  later where this machine's check of that program passed (strict on
+ *  purpose: one decision maker, no fallback inside Codex); (2) the
+ *  administrator sandbox, only where it is complete for this account's
+ *  folder, the account's own saved choice is not the non-admin one, and it
+ *  has not failed on this account since its marker last changed; Codex then
+ *  runs only its refresh, which never asks for the administrator prompt;
+ *  (3) otherwise the non-admin sandbox. Never "no choice": an app launch
+ *  never leaves Codex's menu to come up. */
+export function codexWindowsSandboxChoice(preset: string, facts: CodexWindowsSandboxFacts | null | undefined): CodexWindowsSandbox | null {
+  if (!facts || facts.windows !== true || preset === 'unrestricted') return null
+  if (codexVersionAtLeast(facts.version, CODEX_MXC_MIN_VERSION) && facts.mxc?.available === true) return 'mxc'
+  if (facts.elevated === 'complete' && facts.savedChoice !== 'unelevated' && facts.elevatedFailed !== true) return 'elevated'
+  return 'unelevated'
+}
+
+/** The `-c` entry that gives Codex the chosen Windows sandbox; nothing for
+ *  none. Plain words, so every route takes it (the npm launcher's cmd.exe
+ *  line included), and a key Codex reads at every supported version
+ *  (`windows.sandbox` takes `elevated` and `unelevated` from 0.153.4, `mxc`
+ *  from 0.156.0; the app gives `mxc` only from CODEX_MXC_MIN_VERSION). */
+export function codexWindowsSandboxArgs(choice: CodexWindowsSandbox | null | undefined): string[] {
+  if (choice !== 'mxc' && choice !== 'elevated' && choice !== 'unelevated') return []
+  return ['-c', `windows.sandbox=${choice}`]
+}
+
+/** CXSB Part 2: a launch's own permission profile, which carries its deny
+ *  entries (Codex's permission profiles are the only place a deny entry
+ *  exists). `name`: `aicc_` and 8 hex digits, new for each launch, so no
+ *  trusted project's own config can name it and reopen a path; `extends`:
+ *  the built-in profile of the preset (`:workspace` for Standard and Auto,
+ *  `:read-only` for Read Only and Plan); `entries`: each path as Codex takes
+ *  it (home-relative `~/...` under the home) with `deny`, or `read` for a
+ *  path reopened under a denied one. */
+export interface CodexDenyProfile {
+  readonly name: string
+  readonly extends: ':workspace' | ':read-only'
+  readonly entries: ReadonlyArray<{ readonly path: string; readonly access: 'deny' | 'read' }>
+}
+
+/** A permission profile's name as the app makes them. */
+export const CODEX_DENY_PROFILE_NAME_RE = /^aicc_[0-9a-f]{8}$/
+
+/** A path a profile entry can carry as a TOML literal string: no single
+ *  quote and no control character. */
+const PROFILE_PATH_RE = /^[^'\u0000-\u001f\u007f]+$/
+
+/** The `-c` entries of a launch's permission profile, given in place of
+ *  `--sandbox`: the profile selected (`default_permissions`), its parent
+ *  (`extends`), and its entries as ONE inline table of TOML literal strings
+ *  (`{'~/.claude'='deny',...}`), so a path's dots are never read as keys.
+ *  Throws for a name the app does not make or a path no literal string can
+ *  hold (the set builder leaves such a path out before this). */
+export function codexDenyProfileArgs(p: CodexDenyProfile): string[] {
+  if (!CODEX_DENY_PROFILE_NAME_RE.test(p.name)) throw new Error('not a permission profile name this app makes')
+  if (p.extends !== ':workspace' && p.extends !== ':read-only') throw new Error('not a built-in profile a launch extends')
+  if (p.entries.length === 0 || p.entries.some((e) => !PROFILE_PATH_RE.test(e.path) || (e.access !== 'deny' && e.access !== 'read'))) {
+    throw new Error('a permission profile entry cannot be given safely')
+  }
+  const table = p.entries.map((e) => `'${e.path}'='${e.access}'`).join(',')
+  return ['-c', `default_permissions='${p.name}'`, '-c', `permissions.${p.name}.extends='${p.extends}'`, '-c', `permissions.${p.name}.filesystem={${table}}`]
+}
+
+/** CXSB: what a launch's leading flags carry of its Windows sandbox: the
+ *  choice (codexWindowsSandboxChoice), and (Part 2) the permission profile
+ *  that carries its deny entries, given in place of `--sandbox`. */
+export interface CodexLaunchSandbox {
+  readonly choice: CodexWindowsSandbox | null
+  readonly profile?: CodexDenyProfile | null
+}
+
 /** The flags that open every Codex session's line, here and on another
  *  machine: the config's model and reasoning effort (none for Codex's own
  *  default, or `none`), then the sandbox and the approval policy its
- *  permissions preset gives. */
-export function codexLeadingFlags(co: Pick<CodexOptions, 'model' | 'reasoningEffort' | 'permissionsPreset'>): string[] {
+ *  permissions preset gives, then (CXSB, 2.1.3-beta.35) the Windows
+ *  sandbox the app chose for the launch (`sandbox`), so every builder (the
+ *  direct route, the npm launcher's cmd.exe line, the resume list, a held
+ *  launch, another machine) carries the same words from this one place. A
+ *  launch that carries deny entries (`sandbox.profile`) gives its
+ *  permission profile in place of `--sandbox`: Codex uses the older
+ *  sandbox settings instead of a profile whenever `--sandbox` is passed. */
+export function codexLeadingFlags(co: Pick<CodexOptions, 'model' | 'reasoningEffort' | 'permissionsPreset'>, sandbox?: CodexLaunchSandbox | null): string[] {
   const flags: string[] = []
   if (co.model) flags.push('-m', co.model)
   if (co.reasoningEffort && co.reasoningEffort !== 'none') {
     flags.push('-c', `model_reasoning_effort=${co.reasoningEffort}`)
   }
-  flags.push('--sandbox', sandboxFor(co.permissionsPreset))
+  const profile = sandbox?.choice && sandbox.profile ? sandbox.profile : null
+  if (profile) flags.push(...codexDenyProfileArgs(profile))
+  else flags.push('--sandbox', sandboxFor(co.permissionsPreset))
   flags.push('--ask-for-approval', approvalFor(co.permissionsPreset))
+  flags.push(...codexWindowsSandboxArgs(sandbox?.choice))
   return flags
 }
 

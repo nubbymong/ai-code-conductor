@@ -28,8 +28,10 @@ import { codexOperationBaseEnv } from './process-env'
 import { runCodexCli, defaultCodexRunDeps } from './cli-runner'
 import { codexCliEnv } from './cli-env'
 import { warmFirstStart } from '../../first-start-warmup'
-import { discoverCodex } from './discovery'
-import type { CodexDiscovery, CodexDiscoveryDeps } from './discovery'
+import { discoverCodex, noteCodexProven, codexMxcReadingFor, noteCodexMxcReading, checkCodexMxc, CODEX_MXC_CHECK_MS, CODEX_MXC_PROBES } from './discovery'
+import type { CodexDiscovery, CodexDiscoveryDeps, CodexMxcCheckDeps } from './discovery'
+import { CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from './cli-contract'
+import { execFile } from 'node:child_process'
 import { readCodexModelCatalogue } from './model-catalogue'
 import type { CodexCatalogueDeps } from './model-catalogue'
 import { createCodexAuthOperations } from './auth-operations'
@@ -578,6 +580,10 @@ export interface CodexPackageDeps {
   auth?: Pick<CodexAuthDeps, 'takeSecret'>
   /** The discovery ports; the real ones unless a test supplies its own. */
   discoveryDeps?: () => Promise<CodexDiscoveryDeps>
+  /** CXSB (2.1.3-beta.35): this machine's MXC check of a proven program, run
+   *  in the background after a discovery on Windows. Absent: the real check,
+   *  unless a test supplies its own discovery ports (then none runs). */
+  mxcCheck?: (executable: string, version: string) => Promise<void>
   /** The model catalogue read's ports (P3.9), for a test. `proven` is not
    *  replaceable: it is always this package's own last discovery. */
   catalogueDeps?: () => Omit<CodexCatalogueDeps, 'proven'>
@@ -643,7 +649,18 @@ export function createCodexPackage(deps: CodexPackageDeps = {}): ProviderPackage
     const mine = ++generation
     proven = null
     const r = await discoverCodex(await (deps.discoveryDeps ?? realDiscoveryDeps)())
-    if (mine === generation) proven = r.state === 'found' ? r : null
+    if (mine === generation) {
+      proven = r.state === 'found' ? r : null
+      // CXSB (2.1.3-beta.35): what a launch's Windows sandbox is chosen
+      // from, and (Part 1.4) this machine's MXC check of that program, in
+      // the background, once per program and version, never at a tab start.
+      noteCodexProven(r)
+      const ask = deps.mxcCheck ?? (deps.discoveryDeps ? null : askCodexMxcInBackground)
+      if (ask && r.state === 'found' && r.executable && r.version && process.platform === 'win32'
+          && codexVersionAtLeast(r.version, CODEX_MXC_MIN_VERSION) && !codexMxcReadingFor(r.executable, r.version)) {
+        void ask(r.executable, r.version).catch(() => { /* the launch takes the next rule */ })
+      }
+    }
     return r
   }
   // One lock set for sign-in, sign-out and folder removal.
@@ -914,6 +931,78 @@ export function codexModelsScratchHome(parent: string): { home: string; dispose(
   sweepStaleFolders(parent, CODEX_MODELS_HOME_PREFIX, { maxAgeMs: STALE_RUN_FOLDER_MS })
   const home = fs.mkdtempSync(path.join(parent, CODEX_MODELS_HOME_PREFIX))
   return { home, dispose: () => fs.rmSync(home, { recursive: true, force: true }) }
+}
+
+/** CXSB (Part 1.4): the MXC check's folders: a fresh empty Codex home and an
+ *  empty run folder holding the two probe files, in one folder of this
+ *  prefix under the temp folder; one an earlier run left (a crash or a quit
+ *  mid-check) goes first, as the model list read's do. */
+export const CODEX_MXC_SCRATCH_PREFIX = 'ccc-mxc-check-'
+
+/** Removes one MXC check folder: only an absolute path directly in `parent`
+ *  whose name has the check's prefix (never an empty or other path). */
+export function removeCodexMxcScratch(root: string, parent: string, rm: (p: string) => void = (p) => fs.rmSync(p, { recursive: true, force: true })): boolean {
+  if (typeof root !== 'string' || root === '' || !path.isAbsolute(root)) return false
+  if (path.dirname(root) !== parent || !path.basename(root).startsWith(CODEX_MXC_SCRATCH_PREFIX) || path.basename(root) === CODEX_MXC_SCRATCH_PREFIX) return false
+  rm(root)
+  return true
+}
+
+export function codexMxcScratch(parent: string = codexModelsScratchParent()): { home: string; cwd: string; dispose(): void } {
+  sweepStaleFolders(parent, CODEX_MXC_SCRATCH_PREFIX, { maxAgeMs: STALE_RUN_FOLDER_MS })
+  const root = fs.mkdtempSync(path.join(parent, CODEX_MXC_SCRATCH_PREFIX))
+  try {
+    const home = path.join(root, 'home')
+    const cwd = path.join(root, 'run')
+    fs.mkdirSync(home)
+    fs.mkdirSync(cwd)
+    for (const probe of [CODEX_MXC_PROBES.denied, CODEX_MXC_PROBES.open]) fs.writeFileSync(path.join(cwd, probe.name), `${probe.text}\n`)
+    return { home, cwd, dispose: () => { removeCodexMxcScratch(root, parent) } }
+  } catch (e) {
+    removeCodexMxcScratch(root, parent)
+    throw e
+  }
+}
+
+/** This Windows build with its update number ("10.0.26320.10137"), read from
+ *  the registry by reg.exe, off the main thread; null when it does not read. */
+function readWindowsBuild(): Promise<string | null> {
+  const root = process.env.SystemRoot
+  if (process.platform !== 'win32' || !root || !path.win32.isAbsolute(root)) return Promise.resolve(null)
+  return new Promise((resolve) => {
+    execFile(path.win32.join(root, 'System32', 'reg.exe'), ['query', 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion', '/v', 'UBR'], { timeout: 5_000, windowsHide: true }, (err, stdout) => {
+      const m = !err && typeof stdout === 'string' ? /\bUBR\s+REG_DWORD\s+0x([0-9a-f]+)/i.exec(stdout) : null
+      resolve(m ? `${os.release()}.${parseInt(m[1], 16)}` : os.release() || null)
+    })
+  })
+}
+
+/** One check in flight at a time; a program and version already read are not asked again. */
+let mxcCheckInFlight: Promise<void> | null = null
+
+/** CXSB (Part 1.4): this machine's MXC check of the proven program, in the
+ *  background, its answer kept for the program and version and said in the
+ *  log (Codex's own words when it is not available). */
+export function askCodexMxcInBackground(executable: string, version: string): Promise<void> {
+  if (mxcCheckInFlight) return mxcCheckInFlight
+  const platform = process.platform
+  const run = (async () => {
+    const runDeps = defaultCodexRunDeps(platform)
+    const checkDeps: CodexMxcCheckDeps = {
+      platform,
+      executable,
+      version,
+      env: await codexOperationBaseEnv(process.env, platform),
+      scratch: () => codexMxcScratch(),
+      run: (cmd, env) => runCodexCli(cmd, { env, timeoutMs: CODEX_MXC_CHECK_MS }, runDeps),
+      windowsBuild: readWindowsBuild,
+    }
+    const reading = await checkCodexMxc(checkDeps)
+    noteCodexMxcReading(executable, version, reading)
+    logInfo(`[codex-sandbox] MXC check of Codex ${version} on Windows ${reading.build ?? '(build not read)'}: ${reading.detail}`)
+  })()
+  mxcCheckInFlight = run.finally(() => { mxcCheckInFlight = null })
+  return mxcCheckInFlight
 }
 
 /** The CLI prepares its home before it parses `--version`: a fresh, empty

@@ -102,6 +102,29 @@ export interface SpawnOptions {
    *  Codex reads that file whole and no parent folder's joins it. Set by main
    *  only. */
   askProjectDocMaxBytes?: number
+  /** Codex (CXSB, 2.1.3-beta.35): what the launch's Windows sandbox is
+   *  chosen from (the Codex package's CodexWindowsSandboxFacts, by shape:
+   *  core names no provider module). Set by main only, on every local
+   *  launch; `windows` false off Windows. Absent: the builder gives no
+   *  choice (a test's launch; main always sets it). */
+  codexSandbox?: {
+    readonly windows: boolean
+    readonly version?: string | null
+    readonly mxc?: { readonly available: boolean; readonly denyRead: boolean } | null
+    readonly elevated?: 'complete' | 'incomplete' | 'unreadable'
+    readonly savedChoice?: string | null
+    readonly elevatedFailed?: boolean
+  }
+  /** Codex (CXSB Part 2): the paths the launch's permission profile denies
+   *  (existing ones only, home-relative where under the home, read by main
+   *  before the launch), and those it reopens for reading under a denied
+   *  one. The builder gives them only with a sandbox that can enforce a deny
+   *  on that Codex version (session-flags.ts codexDenyProfileFor). Set by
+   *  main only. */
+  codexDenyRead?: {
+    readonly deny: ReadonlyArray<{ readonly path: string; readonly kind: string }>
+    readonly reopen: readonly string[]
+  }
 }
 
 /** What a provider's builder hands the PTY. `commandLine` (Windows only): the

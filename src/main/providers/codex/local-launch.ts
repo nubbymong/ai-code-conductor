@@ -22,6 +22,8 @@ import { stripSpoofableText } from '../../../shared/safe-text'
 import { resolveHostColorScheme } from '../host-color-scheme'
 import type { LocalLaunchCore, LocalLaunchRequest, LocalLaunchStarted, ProviderLocalLaunch, SpawnOptions } from '../types'
 import { CODEX_LIFECYCLE } from './lifecycle'
+import { codexWindowsSandboxFactsFor, noteCodexSandboxLaunch } from './discovery'
+import { codexWindowsSandboxChoice } from './session-flags'
 import { resumeUnlessFresh } from '../../fresh-conversation'
 
 /** A path as a log line names it (pty-manager.ts's own rule). */
@@ -109,9 +111,24 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
       toolsOn: codexToolsOn,
       ...(launch.ownership ? { ownership: launch.ownership } : {}),
     })
+    // CXSB (2.1.3-beta.35): what this launch's Windows sandbox is chosen
+    // from (two small file reads of the account folder, and what discovery
+    // already holds of the program and of this machine's MXC check; no
+    // process is started here), and the choice, said once in the log.
+    const sandboxHome = launch.home ?? launch.env.CODEX_HOME
+    let codexSandbox: NonNullable<SpawnOptions['codexSandbox']> = { windows: false }
+    if (process.platform === 'win32') {
+      try { codexSandbox = codexWindowsSandboxFactsFor(launch.executable, sandboxHome) } catch { codexSandbox = { windows: true } }
+    }
+    const sandboxChoice = codexWindowsSandboxChoice(options?.codexOptions?.permissionsPreset ?? 'standard', codexSandbox)
+    noteCodexSandboxLaunch(sessionId, { home: sandboxHome, choice: sandboxChoice, executable: launch.executable })
+    if (codexSandbox.windows) {
+      logInfo(`[pty-manager] Codex ${sessionId}: Windows sandbox ${sandboxChoice ?? 'none (Unrestricted)'} (Codex ${codexSandbox.version ?? 'version not known'}; MXC check ${codexSandbox.mxc ? (codexSandbox.mxc.available ? 'passed' : 'not passed') : 'not asked'}; administrator sandbox ${codexSandbox.elevated ?? 'not read'}${codexSandbox.savedChoice ? `; saved choice ${codexSandbox.savedChoice}` : ''}${codexSandbox.elevatedFailed ? '; failed on this account' : ''})`)
+    }
     const codexSpawnOptions: SpawnOptions = {
       sessionId,
       provider: 'codex',
+      codexSandbox,
       // The configured directory, resolved: where an exact resume falls
       // back to when the conversation's own directory does not hold.
       cwd: resolvedCwd,
