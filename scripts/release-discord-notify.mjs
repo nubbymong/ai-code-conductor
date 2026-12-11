@@ -230,6 +230,49 @@ export function withRecord(body, record) {
   return kept ? `${kept}\n\n${line}\n` : `${line}\n`
 }
 
+// ── Latest ──
+
+/**
+ * A release tag's ordering parts. A copy of parseTag in
+ * src/main/github-update.ts, as scripts/release-gate.mjs carries one: this
+ * script imports nothing outside Node. The tests hold it to the gate's order
+ * for every pair of a table of tags.
+ */
+function parseReleaseTag(tag) {
+  const m = String(tag ?? '').replace(/^v/, '').match(/^(\d+)\.(\d+)\.(\d+)(?:-(beta|rc)(?:\.(\d+))?)?$/)
+  if (!m) return null
+  const [, maj, min, pat, pre, preN] = m
+  const rank = pre === 'beta' ? 2 : pre === 'rc' ? 3 : Number.POSITIVE_INFINITY
+  return [parseInt(maj, 10), parseInt(min, 10), parseInt(pat, 10), rank, pre && preN ? parseInt(preN, 10) : 0]
+}
+
+/** Tag order, as compareTags in src/main/github-update.ts has it (an unparsable tag sorts first). */
+export function compareReleaseTags(a, b) {
+  const x = parseReleaseTag(a)
+  const y = parseReleaseTag(b)
+  if (!x && !y) return 0
+  if (!x) return -1
+  if (!y) return 1
+  for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] - y[i]
+  return 0
+}
+
+/**
+ * The make_latest a stable release's record edit sends, so the edit leaves
+ * "Latest" where it belongs (the edit API would otherwise make this release
+ * the latest). 'false' only when the latest is another release whose tag
+ * outranks this one: an older stable re-released while a newer one is latest.
+ * Otherwise 'true'. A latest read taken seconds after the publish can still
+ * name the stable before this one, or none; reading that lag as "not latest"
+ * would take Latest off the release just published, and the release gate
+ * (scripts/release-gate.mjs) needs a carry-forward base to be the latest.
+ * So a lagging read can only confirm this release, never demote it.
+ */
+export function makeLatestFor(release, latest) {
+  if (!latest || latest.id === release.id) return 'true'
+  return compareReleaseTags(latest.tag_name, release.tag_name) > 0 ? 'false' : 'true'
+}
+
 // ── Output ──
 
 /** The webhook to post to (`?wait=true`, so Discord confirms the message), or null when it is not a Discord webhook. */
@@ -385,10 +428,11 @@ async function readPublishedRelease({ request, repo, tag, sleep }) {
 
 /**
  * Write the record into the release body, after the post. The body is read
- * again first, so the record is merged into the body as it is now. The edit
- * says which release is latest exactly as it already is (a prerelease cannot
- * be latest and sends nothing), so recording an announcement never moves
- * "Latest" from one release to another.
+ * again first, so the record is merged into the body as it is now. For a
+ * stable release the edit states make_latest (makeLatestFor: false only when
+ * a newer stable is the latest); a prerelease cannot be latest and sends
+ * nothing. So recording an announcement never moves "Latest" off the newest
+ * stable release.
  */
 async function saveRecord({ request, repo, releaseId, key }) {
   const cur = await request('GET', `/repos/${repo}/releases/${releaseId}`)
@@ -397,8 +441,8 @@ async function saveRecord({ request, repo, releaseId, key }) {
   const patch = { body: withRecord(fresh.body, nextRecord(parseRecord(fresh.body), key)) }
   if (!fresh.prerelease) {
     const latest = await request('GET', `/repos/${repo}/releases/latest`)
-    if (latest.status === 404) patch.make_latest = 'false'
-    else if (latest.ok && latest.json) patch.make_latest = latest.json.id === fresh.id ? 'true' : 'false'
+    if (latest.status === 404) patch.make_latest = makeLatestFor(fresh, null)
+    else if (latest.ok && latest.json) patch.make_latest = makeLatestFor(fresh, latest.json)
     else return { ok: false, reason: `the latest release could not be read (${latest.status ? `HTTP ${latest.status}` : latest.error})` }
   }
   const res = await request('PATCH', `/repos/${repo}/releases/${releaseId}`, patch)

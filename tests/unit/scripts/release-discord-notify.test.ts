@@ -17,6 +17,8 @@ import {
   summarizeNotes,
   cutClean,
   webhookTarget,
+  compareReleaseTags,
+  makeLatestFor,
   main,
   runCli,
   ENV,
@@ -28,6 +30,9 @@ import {
   STABLE_SECRET,
   BETA_SECRET,
 } from '../../../scripts/release-discord-notify.mjs'
+// The gate's tag order (a copy of the updater's), reached through the one
+// function the gate exports that compares tags.
+import { macosFloorForTag as gateFloorForTag } from '../../../scripts/release-gate.mjs'
 
 /**
  * aicc_planning#575: release.yml announces a verified, published release on
@@ -235,6 +240,43 @@ describe('main: each channel posts to its own webhook', () => {
     const w = makeWorld({ releases: [release(STABLE_TAG), newer], latestId: 9 })
     await run(env({ RELEASE_CHANNEL: 'stable', RELEASE_TAG: STABLE_TAG }), w)
     expect(w.patches()[0].body!.make_latest).toBe('false')
+  })
+
+  it('a fresh stable release stays the latest when GitHub still answers the stable before it, or none', async () => {
+    // Seconds after the publish, the latest read can lag: it may still name the
+    // previous stable, or nothing. That must never take Latest off the release
+    // just published.
+    const previous = release('v2.1.2', { id: 6, prerelease: false })
+    const lagging = makeWorld({ releases: [release(STABLE_TAG), previous], latestId: 6 })
+    const r = await run(env({ RELEASE_CHANNEL: 'stable', RELEASE_TAG: STABLE_TAG }), lagging)
+    expect(warnings(r.lines)).toEqual([])
+    expect(lagging.patches()).toHaveLength(1)
+    expect(lagging.patches()[0].body!.make_latest).toBe('true')
+    const none = makeWorld({ releases: [release(STABLE_TAG)], latestId: null })
+    await run(env({ RELEASE_CHANNEL: 'stable', RELEASE_TAG: STABLE_TAG }), none)
+    expect(none.patches()).toHaveLength(1)
+    expect(none.patches()[0].body!.make_latest).toBe('true')
+  })
+
+  it('makeLatestFor: false only when the latest is another release whose tag outranks this one', () => {
+    const mine = { id: 7, tag_name: 'v2.1.3' }
+    expect(makeLatestFor(mine, null)).toBe('true')
+    expect(makeLatestFor(mine, { id: 7, tag_name: 'v2.1.3' })).toBe('true')
+    expect(makeLatestFor(mine, { id: 6, tag_name: 'v2.1.2' })).toBe('true')
+    expect(makeLatestFor(mine, { id: 5, tag_name: 'not-a-release' })).toBe('true')
+    expect(makeLatestFor(mine, { id: 9, tag_name: 'v2.1.4' })).toBe('false')
+    expect(makeLatestFor(mine, { id: 9, tag_name: 'v2.2.0' })).toBe('false')
+  })
+
+  it('orders tags as the release gate does, for every pair of a table', () => {
+    // A bare -beta tag is only ever the second of a pair: the gate's floor
+    // reads one as its final version as well, which is not ordering.
+    const firsts = ['v2.1.2', 'v2.1.3-beta.1', 'v2.1.3-beta.34', 'v2.1.3-rc.1', 'v2.1.3-rc.12', 'v2.1.3', 'v2.1.10', 'v2.2.0-beta.2', 'v2.10.0', 'v3.0.0', 'not-a-tag']
+    const seconds = [...firsts, 'v2.1.3-beta']
+    // gate(a, b) is true exactly when the gate's compareReleaseTags(a, b) >= 0.
+    const gate = (a: string, b: string) => gateFloorForTag(a, [{ fromTag: b, macosMajor: 1 }]) === 1
+    for (const a of firsts) for (const b of seconds) expect(compareReleaseTags(a, b) >= 0, `${a} vs ${b}`).toBe(gate(a, b))
+    expect([...firsts].sort(compareReleaseTags)).toEqual(['not-a-tag', 'v2.1.2', 'v2.1.3-beta.1', 'v2.1.3-beta.34', 'v2.1.3-rc.1', 'v2.1.3-rc.12', 'v2.1.3', 'v2.1.10', 'v2.2.0-beta.2', 'v2.10.0', 'v3.0.0'])
   })
 
   it('a dev build, a dry run and an unpublished release send nothing and exit 0', async () => {
