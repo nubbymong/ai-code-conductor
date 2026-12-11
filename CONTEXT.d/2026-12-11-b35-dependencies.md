@@ -63,6 +63,13 @@ versions).
   minimatch 11.0.12 and node-gyp 13.2.0 (every copy) and vite 8.4.2 and electron-vite 6.0.0 (top
   level); it reads an object override by its "." range. On the lane base the new floors give ten
   lines below a floor; on this lane, none.
+- The installer's app-builder-lib pin (installer-branding-guard.test.ts, and the comment in
+  build/installer.nsh that names it) moves 26.15.3 -> 26.18.0. The lane's first CI run went red on
+  that pin alone. Compared on electron-builder's own sources at both tags (templates/nsis, every
+  file): uninstaller.nsh is the same, so customRemoveFiles still copies its removal line for line;
+  the one change, -NoProfile -NonInteractive on the PowerShell calls of
+  include/allowOnlyOneInstallerInstance.nsh, sits on the _CHECK_APP_RUNNING path, which this
+  installer's own customCheckAppRunning replaces.
 
 ### Every open Dependabot alert (60, read 2026-12-11), against this lane's lockfile
 
