@@ -4345,7 +4345,6 @@ describe('the one Restart and the harness updates (2.1.3-beta.34)', () => {
     const t = body('statusline')
     expect(t).toContain('Restart, at the right of every session\'s status line, on this computer and on another machine alike, for Claude Code and Codex')
     expect(t).toContain('Every press opens a short warning first, Restart session')
-    expect(t).toContain('The app installs an update of Claude Code or Codex only when you press Restart, or Retry on Update failed.')
     expect(t).not.toContain('restarts by itself')
     expect(t).toContain('installs the update where the session runs (this computer, or the machine, through the session helper)')
     expect(t).toContain('An update that fails ends nothing: the toast says Update failed and why, with Retry, and Restart without update in its More menu.')

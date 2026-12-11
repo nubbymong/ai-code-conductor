@@ -136,22 +136,22 @@ describe('the 2.1.3-beta.35 changelog entry', () => {
     const r = warnings()[2]
     // beta.34's Restart warning as it stands now: the status line's Restart
     // still opens the warning first (it is not "never one click" any more
-    // for the four new toasts). It does not say that nothing restarts by
-    // itself (a tab whose held terminal was lost starts again on its own, and
-    // a tab starts again after a helper update): it says what is true, that the
-    // app installs a harness update only on a press.
-    // Pinned whole, but for the second program's name (five letters, after
-    // "Claude Code or "), which this file never writes (the WP1 gate, above).
-    const [head, tail] = r.split('Claude Code or ')
-    expect(head).toBe('Restart on a session\'s status line opens a short warning first, and there is no separate update pill or Restart menu. Restart on the Sandbox setup failed, Sandbox setup asked, Sandbox unavailable and Started without app tools toasts restarts the session at once, without that warning. The app installs a ')
-    expect(tail.slice(5)).toBe(' update only when you press Restart, or Retry on Update failed.')
-    expect(tail.slice(0, 5)).toMatch(/^[A-Z][a-z]{4}$/)
+    // for the four new toasts). It says nothing about what restarts by itself
+    // or what installs an update: a tab whose held terminal was lost starts
+    // again on its own, a tab starts again after a helper update, and Settings,
+    // Accounts and the Set up page install an update on a press too, so no
+    // absolute claim about either is true.
+    expect(r).toBe('Restart on a session\'s status line opens a short warning first, and there is no separate update pill or Restart menu. Restart on the Sandbox setup failed, Sandbox setup asked, Sandbox unavailable and Started without app tools toasts restarts the session at once, without that warning.')
     expect(r).not.toContain('never one click')
     expect(r).not.toContain('by itself')
+    expect(r).not.toContain('installs')
     // True at this tip: the install step (program-update:run) is reached from
     // one place, the run behind the warning's Restart, which the Update failed
     // toast's Retry runs again. The two restarts that need no press, and the
-    // toasts' Restart, call restartSessionNow, which installs nothing.
+    // toasts' Restart, call restartSessionNow, which installs nothing. (The
+    // install tabs of Settings, Accounts and the Set up page open a terminal tab
+    // on a press; they are not this step, and the warning claims nothing
+    // about them.)
     expect(source('src/renderer/lib/restartRun.ts')).toContain('const run = window.electronAPI?.programUpdate?.run')
     expect(source('src/renderer/components/RestartControl.tsx')).toContain('void runRestart({')
     expect(source('src/renderer/lib/restartRun.ts')).toContain('action: { label: RESTART_WORDS.retry, run: retry }')
