@@ -155,8 +155,13 @@ const SANDBOX_TAIL = 24
  *  no watch). The run's own: a new run of the session starts with none (a
  *  remote run with its opener's), and it goes when the run ends. `mxc`: the
  *  launch was given MXC, the one run whose screen Codex's MXC refusal is
- *  read on (review round 2: another launch, a take-over and a run on another
- *  machine are never given MXC, so the words there are a command's output). */
+ *  read on (review round 2: a launch given another sandbox and a run on
+ *  another machine are never given MXC, so the words there are a command's
+ *  output). Review round 3: a take-over can be an MXC run (it binds a held
+ *  run this app launched, with the launch's sandbox entry), but it carries
+ *  no record of the sandbox its launch was given, so it is armed without
+ *  `mxc` and its MXC refusal is not read: an accepted gap (Codex's own rows
+ *  still show it, and the next launch given MXC reads it). */
 export function onCodexSandboxScreen(sessionId: string, sink: CodexSandboxSink | null, opts: { mxc?: boolean } = {}): void {
   const run = runs.get(sessionId)
   if (!run) return

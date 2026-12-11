@@ -335,9 +335,10 @@ describe('CXSB: the sandbox screens of a run', () => {
 
   // Review round 2 (MINOR): Codex's MXC words are read only on a run whose
   // launch was given MXC. A launch given another sandbox (or a take-over,
-  // or a run on another machine, never given MXC) that shows them, in a
-  // command's output or as Codex's own row, gets no state, and its watch
-  // still reads a sandbox screen after them.
+  // which carries no record of its launch's sandbox, or a run on another
+  // machine, never given MXC) that shows them, in a command's output or as
+  // Codex's own row, gets no state, and its watch still reads a sandbox
+  // screen after them.
   it('a launch not given MXC: Codex\'s words are no state, and a setup screen after them is still read', async () => {
     const S = await import('../renderer/codex-composer-screens')
     const r = run(SID)
@@ -476,6 +477,37 @@ describe('CXSB: the sink of a launch', () => {
     }
     await new Promise((r) => setTimeout(r, screen.SANDBOX_READ_DELAY_MS + 400))
     expect(sends).toEqual([['statusline:update', { sessionId: 'watch-mxc111watch-mxc111', sandboxState: { kind: 'mxc-unavailable', since: expect.any(Number) } }]])
+    expect(d.codexElevatedFailedHolds(HOME, null)).toBe(false)
+    d.forgetCodexMxcReadings()
+    d.noteCodexProven({ state: 'missing', checkedAt: 0, compatibility: 'unknown' })
+  }, 10_000)
+
+  // Review round 3 (NIT): a take-over binds its run with no record of the
+  // sandbox its launch was given (codexTakeOver passes none), even when that
+  // launch was given MXC: its setup screens still reach the tab, Codex's MXC
+  // refusal is not read on its screen (an accepted gap: Codex's own rows
+  // still show it, and the next launch given MXC reads it), and nothing is
+  // noted for the next launch.
+  it('a take-over\'s watch, with no record of its launch\'s sandbox: a setup screen reaches the tab; Codex\'s MXC refusal is not read, and nothing is noted', async () => {
+    const { watchCodexRunSandbox } = await import('../../../src/main/providers/codex/lifecycle')
+    const d = await import('../../../src/main/providers/codex/discovery')
+    const S = await import('../renderer/codex-composer-screens')
+    const rowsOf = (lines: Array<{ text: string }>): string => CLEAR + lines.map((l) => l.text).join('\r\n')
+    const sends: Array<[string, unknown]> = []
+    const win = { isDestroyed: () => false, webContents: { send: (ch: string, p: unknown) => { sends.push([ch, p]) } } }
+    d.noteCodexProven({ state: 'found', executable: EXE, version: '0.177.1', compatibility: 'too-new', checkedAt: 0 })
+    d.noteCodexMxcReading(EXE, '0.177.1', { available: true, denyRead: true, build: null })
+    const id = 'watch-take11watch-take11'
+    screen.openCodexScreen(id, { cols: 100, rows: 30, current: () => true, clamp: clampAnsiChunk, write: () => {} })
+    watchCodexRunSandbox(win as never, id, null)
+    screen.feedCodexScreen(id, rowsOf(S.MXC_COMMAND_REFUSED_EXEC))
+    await new Promise((r) => setTimeout(r, screen.SANDBOX_READ_DELAY_MS + 400))
+    expect(sends).toEqual([])
+    expect(screen.codexSandboxStateOf(id)).toBeNull()
+    screen.feedCodexScreen(id, rowsOf(S.SANDBOX_SETUP_FAILED))
+    await new Promise((r) => setTimeout(r, screen.SANDBOX_READ_DELAY_MS + 400))
+    expect(sends).toEqual([['statusline:update', { sessionId: id, sandboxState: { kind: 'setup-failed', since: expect.any(Number) } }]])
+    expect(d.codexMxcReadingFor(EXE, '0.177.1')).toMatchObject({ available: true })
     expect(d.codexElevatedFailedHolds(HOME, null)).toBe(false)
     d.forgetCodexMxcReadings()
     d.noteCodexProven({ state: 'missing', checkedAt: 0, compatibility: 'unknown' })

@@ -50,9 +50,11 @@ export interface CodexLaunchBinding {
   /** The assistant this run's not-indexed record names (bindLoggingRun marks it so). */
   runProvider: ProviderId
   /** CXSB (2.1.3-beta.35): the Windows sandbox the launch was given, for its
-   *  run's sandbox states (codexSandboxSink). Absent (a take-over, whose
-   *  launch this run of the app did not make): the states reach the tab, and
-   *  nothing is noted for the next launch. */
+   *  run's sandbox states (codexSandboxSink). Absent (a take-over: its
+   *  launch may have been given MXC, but the record kept for it holds no
+   *  sandbox; review round 3): the states reach the tab, Codex's MXC refusal
+   *  is not read (an accepted gap), and nothing is noted for the next
+   *  launch. */
   sandbox?: CodexSandboxLaunch
 }
 
@@ -189,8 +191,10 @@ export function watchCodexRunSandbox(win: Pick<BrowserWindow, 'isDestroyed' | 'w
  * (discovery.ts noteCodexMxcReading, `session`), with Codex's own words in
  * the log. The non-admin sandbox needs no setup, so nothing is noted for it.
  * Codex's words never go to the tab. An MXC refusal after a launch not
- * given MXC, or none (a take-over), is dropped: neither sent nor noted
- * (review round 2; the run's screen reads it only after one given MXC).
+ * given MXC, or with no record of its sandbox (a take-over, whose launch
+ * may have been given MXC: review round 3), is dropped: neither sent nor
+ * noted (review round 2; the run's screen reads it only after one given
+ * MXC).
  */
 export function codexSandboxSink(win: Pick<BrowserWindow, 'isDestroyed' | 'webContents'>, launch: CodexSandboxLaunch | null): CodexSandboxSink {
   let logged = false
