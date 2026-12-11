@@ -72,7 +72,7 @@ import { tryGetProvider } from '../providers'
 import { colorFgBgValue, resolveHostColorScheme } from '../providers/host-color-scheme'
 import type { HeldScreenRows, PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteLaunchOptions, SessionProvider } from '../providers/types'
 import type { SSHOptions } from '../ssh-options'
-import { HELPER_ONLY_STEP, MARKED_STEP, ROUTE_WHY, helperPostConnect, routeSshTab, type PersistentStanding, type Route } from './route'
+import { HELPER_ONLY_STEP, MARKED_STEP, ROUTE_WHY, helperPostConnect, routeReasonOf, routeSshTab, type PersistentStanding, type Route, type RouteReason } from './route'
 import { persistentTab } from '../../shared/ssh-persistent'
 import { NoticePty, RemoteDriver, RemoteHelperPty, WindowsStartRefused, newSudoToken, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, type PlainTerminal, type RemoteLaunchPlan, type RemoteTabAccount, type SudoLaunch } from './session'
 import { sudoSecretFits, type LaunchSpec } from '../session-helper/protocol'
@@ -477,6 +477,77 @@ export function noteRestoredRemoteTabs(tabs: ReadonlyArray<{ id: string; tmuxCon
     restoredTabs.add(t.id)
     if (t.tmuxConfigId !== undefined) todayTabs.set(t.id, t.tmuxConfigId)
   }
+}
+
+/** Where a restored SSH tab stands before it starts (restoredTabStanding). */
+export type RestoredTabStanding = 'reattach' | 'notPersistent' | 'notKeptThere' | 'notKept' | RouteReason
+
+/**
+ * 2.1.3-beta.34 (lane UH; planning #532 frames b and c): where an SSH tab
+ * that an after-update restore brought back stands before it starts, for the
+ * restore notice. `reattach`: its start goes back to the session its machine
+ * kept for it, its session helper's (a tab with the mark: `marked`) or
+ * tmux's (an SSH Persistent tab on the usual path, to a machine that is not
+ * a Windows one; the restore's own probe says when that session is gone).
+ * Otherwise why not: `notPersistent` (its config's Connection is SSH, which
+ * nothing keeps), `notKeptThere` (its machine ends a session with its
+ * connection: the route's no re-attach), `notKept` (the helper starts it
+ * anew, or the route gave no reason this knows), or the reason the route
+ * gives (route.ts ROUTE_WHY's key: the usual path to a Windows machine,
+ * which keeps no session, or a tab that starts nothing). The route is asked
+ * as remoteHelperPty asks it at the tab's start, with nothing taken that
+ * only a start takes (a failed update's usual path once, a Retry press), so
+ * nothing is started, asked, taken or written here. A CLI tab's only: a
+ * Terminal only tab is never kept (persistentTab). Never throws.
+ */
+export function restoredTabStanding(sessionId: string, tab: { ssh: SSHOptions; configId?: string; provider?: string; marked: boolean }): RestoredTabStanding {
+  const d = deps
+  const ssh = tab.ssh
+  if (!persistentTab(ssh, false)) return 'notPersistent'
+  if (!d) return 'notKept'
+  const providerId = PROVIDER_IDS.find((p) => p === tab.provider) ?? DEFAULT_PROVIDER_ID
+  const helperOnly = tryGetProvider(providerId)?.remoteLaunch?.helperOnly === true
+  const marked = tab.marked || lastPath.get(sessionId) === 'kept'
+  let settings: Record<string, unknown> | null
+  try {
+    settings = d.settings()
+  } catch {
+    settings = null
+  }
+  let route: Route
+  let windows = ssh.remoteOs === 'windows'
+  try {
+    if (settings?.remoteSessionsThroughHelper !== true) {
+      route = routeSshTab({ platform: d.platform, switchOn: false, ssh, shellOnly: false, machine: undefined, bundledSha256: () => null, standing: { marked, sessionUnderTmux: false, configUnderTmux: false }, helperOnly })
+    } else {
+      const machine = d.machines.findByTarget(ssh)
+      const noTmux = machine?.flavour === 'windows'
+      windows = windows || noTmux
+      const cleansUp = machine !== undefined && logoutCleanUp(machine) === 'on'
+      route = routeSshTab({
+        platform: d.platform,
+        switchOn: true,
+        ssh,
+        shellOnly: false,
+        machine,
+        bundledSha256: d.bundledSha256,
+        standing: {
+          marked,
+          sessionUnderTmux: !noTmux && lastPath.get(sessionId) === 'today',
+          restoredUnmarked: !noTmux && !lastPath.has(sessionId) && restoredTabs.has(sessionId) && !marked,
+          configUnderTmux: !noTmux && !marked && configUnderTmux(d, tab.configId, ssh, sessionId, cleansUp),
+        },
+        helperOnly,
+        ...passwordSignInOf(d, ssh),
+        ...(machine !== undefined && !marked && !helperOnly && updateFailedLately(machine.did) ? { otherHelperFailed: true as const } : {}),
+      })
+    }
+  } catch {
+    return 'notKept'
+  }
+  if (route.via === 'helper') return marked ? 'reattach' : route.noReattach === true ? 'notKeptThere' : 'notKept'
+  if (route.via === 'today' && !windows) return 'reattach'
+  return routeReasonOf(route.why, helperOnly) ?? 'notKept'
 }
 
 /** planning #489's review (MINOR): how the helper holds each tab's session

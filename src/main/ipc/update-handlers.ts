@@ -6,14 +6,18 @@ import { checkForUpdatesOnDemand, markUpdateInstalled, getProjectRootPath, setSo
 import { checkGitHubRelease, downloadGitHubRelease, prepareLinuxAppImageUpdate, isPathOnNoexecMount, InstallerIntegrityError, stillMatchesDigest, createInstallerDir } from '../github-update'
 import { killAllPty } from '../pty-manager'
 import { noteUpdateHandOver } from '../conductor-mcp-server'
-import { releaseHeldTerminalsForUpdate, reclaimReleasedTerminals, sessionsKeptThroughUpdate } from '../session-helper/app-wiring'
+import { localHandoverOutcomes, releaseHeldTerminalsForUpdate, reclaimReleasedTerminals, sessionsKeptThroughUpdate } from '../session-helper/app-wiring'
+import { machineSystems, restoredTabStanding } from '../remote-helper/index'
+import { handoverOutcomes, savedSshOf } from '../update-handover'
+import { loadCredential } from '../credential-store'
 import { IPC } from '../../shared/ipc-channels'
 import { NOTHING_KEPT, updateKeepTabsFrom, type UpdateKeepCounts } from '../../shared/update-keep'
+import { handoverTabsFrom, type HandoverOutcome } from '../../shared/update-handover'
 import { hardExitTeardown } from '../hard-exit'
 import { expandArtifactName } from '../artifact-name'
 import { logInfo, logError } from '../debug-logger'
 import { hardenDirsAheadOfExit } from '../account-profiles'
-import { getConfigDir } from '../config-manager'
+import { getConfigDir, readConfig } from '../config-manager'
 
 /** How long an update's install waits for CONFIG's hardening ahead (2.1.3-beta.34). */
 const UPDATE_HARDEN_AHEAD_MS = 4_000
@@ -114,6 +118,28 @@ export function registerUpdateHandlers(): void {
     } catch (err) {
       logError('[update] The sessions an update keeps could not be counted:', err)
       return { ...NOTHING_KEPT }
+    }
+  })
+
+  // 2.1.3-beta.34 (lane UH; planning #532 frames b and c): the restore
+  // notice after an update the user chose Keep running for. What came of each
+  // tab the restore brought back (update-handover.ts): the session helper's
+  // kept and stopped sessions here, and where each SSH tab stands, asked with
+  // its saved config. Read-only: nothing is started, ended or asked (the
+  // machines are read as an SSH spawn reads them). An id, an outcome and a
+  // reason key go back; no config, path or secret (a saved password is read
+  // as whether one is saved). The list is read through handoverTabsFrom, so
+  // a malformed one names no tab.
+  ipcMain.handle(IPC.UPDATE_RESTORE_OUTCOMES, async (_event, tabs?: unknown): Promise<HandoverOutcome[]> => {
+    try {
+      return await handoverOutcomes(handoverTabsFrom(tabs), {
+        local: localHandoverOutcomes,
+        savedSsh: (configId) => savedSshOf(configId, { configs: () => readConfig('configs'), saved: (key) => loadCredential(key) !== null, systems: machineSystems }),
+        standing: restoredTabStanding,
+      })
+    } catch (err) {
+      logError('[update] What came of the restored tabs could not be read:', err)
+      return []
     }
   })
 

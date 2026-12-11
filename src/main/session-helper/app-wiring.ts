@@ -283,6 +283,17 @@ export function sessionsKeptThroughUpdate(tabs: UpdateKeepTabs): UpdateKeepCount
   return { agents: count(tabs.agents), terminals: count(tabs.terminals) }
 }
 
+/**
+ * 2.1.3-beta.34 (lane UH; planning #532 frames b and c): what came of these
+ * restored local tabs' sessions through the app update this start follows
+ * (the manager's handoverOutcomes): kept, stopped, or left out when nothing
+ * kept it. None when the helper was never switched on this run.
+ */
+export function localHandoverOutcomes(tabs: ReadonlyArray<{ id: string; terminal: boolean }>): Promise<Map<string, 'kept' | 'stopped'>> {
+  const m = getSessionHelper()
+  return m ? m.handoverOutcomes(tabs) : Promise.resolve(new Map())
+}
+
 /** What the user chose at an app update: `discarded` only for "Close sessions"
  *  on the update dialog. Nothing passed is Save. */
 export interface UpdateChoice {

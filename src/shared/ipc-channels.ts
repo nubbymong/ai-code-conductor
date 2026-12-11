@@ -153,6 +153,8 @@ export const IPC = {
   UPDATE_INSTALL_RESTART: 'update:installAndRestart',
   // aicc_planning#514: the update dialog's counts (read-only, counts only).
   UPDATE_SESSIONS_KEPT: 'update:sessionsKept',
+  // 2.1.3-beta.34 (lane UH; planning #532): what came of each restored tab after an update (read-only; ids, outcomes and reason keys only).
+  UPDATE_RESTORE_OUTCOMES: 'update:restoreOutcomes',
   UPDATE_HAS_SOURCE_PATH: 'update:hasSourcePath',
   UPDATE_GET_SOURCE_PATH: 'update:getSourcePath',
   UPDATE_SET_SOURCE_PATH: 'update:setSourcePath',
