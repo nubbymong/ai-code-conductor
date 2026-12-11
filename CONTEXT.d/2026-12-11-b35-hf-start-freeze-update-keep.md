@@ -260,28 +260,36 @@ the adversarial pass; these join the pre-stable round.
   folder") and so is the removal of expired and earlier-run blanks ("tidy of
   N blanks", by number alone); this run's own blanks, tracked in memory, are no
   longer lstat'ed by the sweep.
-- NIT 3 (a failed write into a start's own blank was log-only): a start
-  holding its whole set whose own write of its hooks (injectHooks) or of its
-  MCP config (no file there after its write) fails now marks the session
-  (markStartWithoutAppFiles, a mark apart from the batch's, so its other
-  writes still go). pty:spawn reads the mark once the spawn has run, so the
-  answer carries withoutAppTools and the tab shows "Started without app tools"
-  with Restart. A failed status line address (file delivery takes over) and a
-  failed switch to the helper or back (the file stays as it was: gateway hooks
-  and the loopback MCP server) lose nothing and are not marked; those writes
-  come after the spawn has answered, so there is nothing to show. The mark is
-  read on every platform (it was Windows-armed only), cleared at the session's
-  end and at the next start of the tab. Red before: the answer said nothing.
-- Proof: red before, green after for NIT 1 and NIT 3
-  (launch-bindings-take-over, pty-spawn-waits-for-spawn-folders,
-  spawn-folders-off-main-thread); 19 mutants of the new guards, each killed
-  by a test and each file restored.
+- NIT 3 (a failed write into a start's own blank was log-only): REVERTED in
+  round 5, see below.
+- Proof: red before, green after for NIT 1 (launch-bindings-take-over,
+  spawn-folders-off-main-thread); mutants of the new guards, each killed by a
+  test and each file restored (those of NIT 3 are gone with it, round 5).
 
 ADR-009 note for planning #320, round 4: the take-over path of
-sessions/launch-bindings.ts (what a take-over gives back), the two token
-writers' failure handling (hooks/session-hooks-writer.ts,
-hooks/per-session-settings.ts) and pty:spawn's answer (ipc/pty-handlers.ts,
-withoutAppTools) changed. No direct-write path was added: a token is still
-written only into a blank proven protected, and a start without its files is
-still refused. Betas skip the adversarial pass; these join the pre-stable
-round.
+sessions/launch-bindings.ts (what a take-over gives back) changed. No
+direct-write path was added: a token is still written only into a blank proven
+protected, and a start without its files is still refused. Betas skip the
+adversarial pass; these join the pre-stable round.
+
+### Review round 5
+
+- NIT 3 reverted (the mark for a failed write into a start's own blank): the
+  recheck found two MINORs in it. A start with an account defers its writes
+  past the point where the answer read the mark, so the mark missed the common
+  case (its test set the mark in the same turn, so it passed anyway); and off
+  Windows nothing cleared a stale mark at a start, so a later start of the id
+  could say it went without the app tools when it had not. The case itself
+  needs a blank changed after its proof, or an open or write error: it waits
+  for a report, as at round 3. A failed write into a start's own proven blank
+  is a log line again.
+- Gone with it: markStartWithoutAppFiles and the second mark, its two setters
+  (injectHooks, the MCP config write), the read after the spawn in
+  pty:spawn, and the tests that pinned them. The armed gate in
+  startWithoutTokenFiles is back as it was at round 3. NIT 1 (the take-over's
+  give-back) and NIT 2 (the noted main-thread tidy) are untouched.
+- Proof: the files NIT 3 touched equal round 3's, except the NIT 1 and NIT 2
+  hunks; the NIT 1 and NIT 2 tests pass; their mutants still die.
+
+ADR-009 note for planning #320, round 5: nothing new. The two token writers'
+failure handling and pty:spawn's answer are as they were at round 3.
