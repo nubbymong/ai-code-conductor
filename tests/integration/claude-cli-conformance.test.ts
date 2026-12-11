@@ -32,9 +32,11 @@
 //      plugin test`, ask-conductor-mod.plugin-test.ts.txt: the welcome's
 //      mark, the placeholder, the spinner word, the band, both panes and the
 //      tool row, each tree checked against the terminal surface's element
-//      table) and logs what it said. Not a gate yet: the kit's test was
-//      written from its typings and checked against them, never run on this
-//      side; it becomes a gate once a run shows it green on all three systems.
+//      table), logs what it said, and is a gate: the run must pass (exit 0),
+//      and one that does not run (the kit overruns, the CLI will not start
+//      it) is red too. A run on the lane's tip showed it green, 4 pass and
+//      0 fail, on windows-2025, macos-latest and ubuntu-latest, which is what
+//      the gate was held for.
 //
 // CCC_CLAUDE_CONFORMANCE_PROVE_RED=1 (the dispatch input conformance_prove_red)
 // adds to each expectation one that no CLI can meet, so the job goes red once,
@@ -180,14 +182,12 @@ maybe('integration: the real Claude Code CLI, with no sign-in', () => {
       // The engine's own test kit draws the mod on the terminal surface.
       fs.mkdirSync(path.join(dir, 'tests'))
       fs.copyFileSync(path.join(__dirname, 'ask-conductor-mod.plugin-test.ts.txt'), path.join(dir, 'tests', 'ask-conductor.test.ts'))
-      // Logged, not a gate yet (the header says why): a run that fails or
-      // overruns is said, and the leg goes on.
-      try {
-        const t = run(['plugin', 'test', dir], PLUGIN_TEST_MS)
-        console.log(`[claude-conformance] claude plugin test (Ask Conductor mod, ${version}): ${t.exit === 0 ? 'PASSED' : 'FAILED'} (exit ${t.exit}; logged, not a gate yet)\n${t.stdout}\n${t.stderr}`)
-      } catch (err) {
-        console.log(`[claude-conformance] claude plugin test (Ask Conductor mod, ${version}): DID NOT RUN (${err instanceof Error ? err.message : String(err)}; logged, not a gate yet)`)
-      }
+      // A gate (the header says why): said in the log, then it must pass. A
+      // run that cannot start or overruns throws out of `run` and fails the
+      // leg with the reason.
+      const t = run(['plugin', 'test', dir], PLUGIN_TEST_MS)
+      console.log(`[claude-conformance] claude plugin test (Ask Conductor mod, ${version}): ${t.exit === 0 ? 'PASSED' : 'FAILED'} (exit ${t.exit})\n${t.stdout}\n${t.stderr}`)
+      expect(t.exit, `claude plugin test (Ask Conductor mod, ${version}) exit`).toBe(0)
       expect(PROVE_RED ? 'prove red' : '', 'Ask Conductor mod (prove red)').toBe('')
     } finally {
       if (path.dirname(dir) === os.tmpdir() && path.basename(dir).startsWith(MOD_PREFIX)) { try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ } }

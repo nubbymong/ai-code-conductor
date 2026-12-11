@@ -42,12 +42,17 @@ What the Ask Conductor session on Claude Code now gets, and no other session:
 - Version gate: `ASK_MOD_MIN_CLAUDE_CODE` 2.1.337 (the engine types the design
   was drawn against carry Welcome, Placeholder, Spinner, AbovePrompt, Pane,
   Raster and `$.mcp.call`; 2.1.337 is the oldest version whose typings were
-  read, so the floor is inferred from them, not from a run). The launch reads
-  Claude Code's version afresh (`askModAhead`, bounded at 3 s, beside the
-  wait for the folder's agents), so an update or a roll-back since start-up
-  is judged by what is installed now; no answer in time falls back to main's
-  last reading, and an older or unread Claude Code starts plain Ask
-  Conductor, no error. The folder is hardened off the main thread
+  read, so the floor is inferred from them, not from a run). The launch
+  judges Claude Code's version by main's last reading when that already
+  takes the mod: no wait, and a fresh `claude --version` reading starts
+  beside the launch (`askModAhead`) only so main's reading is current for
+  the next one (a roll-back below the floor is then judged on the next
+  Ask start). A version main does not know, or knows to be older, is read
+  afresh and waited for, bounded at 3 s beside the wait for the folder's
+  agents, so a Claude Code installed or updated since start-up is judged by
+  what is installed now; no answer in time falls back to main's last
+  reading, and an older or unread Claude Code starts plain Ask Conductor, no
+  error. The folder is hardened off the main thread
   (`hardenCredentialDirOffThread`) in the same window. Ask Conductor on the
   other assistant is not marked and keeps working unmodded.
 - The busy reader (`src/shared/claude-screen.ts`) passes over up to two of
@@ -55,8 +60,11 @@ What the Ask Conductor session on Claude Code now gets, and no other session:
   background-agent row the band pushed up still reads as busy.
 - Load: the window hands the helper cards the title bar's Services cap
   computed (`latestHelperCards.ts`) rather than running the same reads a
-  second time, reads the accounts again each minute, and the server writes
-  no debug line per `app_state` read (the mod reads it every few seconds).
+  second time, reads the accounts' figures again each minute (the Switch
+  Account list's own `reloadKnown`: `accountUsage.lastKnown` alone, not a
+  second opening of its sign-in, session and machine reads), and the
+  server writes no debug line per `app_state` read (the mod reads it every
+  few seconds).
 - The session's reads stop only when the session ends for good (exit, a
   restart of the process, the mod turned off); a /clear or a resume goes on
   in the same load and raises no new start, so the reads go on through it.
@@ -77,7 +85,9 @@ skip the ADR-009 pass, one round before stable):
 5. The mod's `hooks/app.mjs`: the app's version written into module code;
    only a version-shaped string is written (anything else writes `""`).
 6. Ask launch: a fresh `claude --version` probe (the existing probe, no
-   shell) and the folder's ACL hardening off the main thread, both bounded.
+   shell; started on every such launch, waited for only while main's
+   reading does not already take the mod) and the folder's ACL hardening
+   off the main thread, both bounded.
 7. Shared screen reader (`claude-screen.ts`): what reads busy above the box.
 
 What is and is not proven. Unit tests (with a stand-in engine) cover each
@@ -88,9 +98,8 @@ a test that goes red without it. The real-CLI conformance leg (dispatch with
 validate` on Windows, macOS and Linux for a Claude Code that takes it, and
 that the floor version is handed none. It also runs the mod under that
 Claude Code's own test kit (`claude plugin test`,
-`tests/integration/ask-conductor-mod.plugin-test.ts.txt`) and logs the
-result; that is not a gate yet (written from the kit's typings and checked
-against them, never run here). Not proven at all: the drawing in xterm,
+`tests/integration/ask-conductor-mod.plugin-test.ts.txt`); that run is a
+gate (see the third run below). Not proven at all: the drawing in xterm,
 which needs a signed-in Claude Code in the app's own terminal on each OS.
 
 Review round (independent review of the build): the session.end stop
@@ -117,3 +126,36 @@ kit's own engine the welcome's mark, the band, both panes and the tool row
 passed; the placeholder case failed on the test's own stand-in (it drew a
 tree where the engine takes only the rewritten words, which is what the
 mod hands it), and the stand-in was corrected after it.
+
+The third run (48680944566, on the lane's tip 709b710e6, dispatched with
+`claude_rc_version` 2.1.341) was green on every job it ran: `claude plugin
+validate` passed, and the kit's test passed, 4 pass and 0 fail, on
+windows-2025, macos-latest and ubuntu-latest; the floor legs (2.1.278) were
+handed no mod, as designed. That is what the kit's run was held back for,
+so `claude-cli-conformance.test.ts` now requires exit 0 from it, and a
+run that does not run is red too. The validator's only note on the hooks module in
+every log was "gating hook without .catch" for both `command.run` hooks.
+
+Second review round (independent recheck of the review round, ACr):
+- the kit's run is a gate, as above;
+- a Claude Code that main already reads as taking the mod is not waited on at
+  an Ask launch: the fresh `claude --version` reading starts beside it and
+  only updates main's reading for the next launch; only an unknown or older
+  version is read afresh and waited for, bounded (pinned in
+  `ask-mod.test.ts` and, at the launch, `ask-mod-launch-ipc.test.ts`);
+- `/machines` and `/accounts` answer `{}` when an open or a close is
+  refused, and both registrations carry a `.catch` (the validator's rule for
+  a hook that answers for itself; `ask-mod-dollar-rule.test.ts` reads the
+  written module for it);
+- the minute's re-read of the accounts is `reloadKnown` on the list
+  (`switch-list-reload-known.test.tsx`), not a second opening of all four of
+  its reads, so none of the duplicate polling the one helper-card read removed
+  is back;
+- fixtures use only stand-in names (acct_N, mac-studio, pi5-1-nvme): no name
+  from a mockup or from the owner's machines in any test or note.
+
+Not run yet: the unit legs on Linux and macOS (the lane's dispatches run the
+Windows test parts only, `Test (matrix.os)` was skipped). `ask-mod.test.ts`
+(the POSIX chmod path), `ask-mod-links.test.ts` (a real symlink off
+Windows) and `claude-screen-ask-mod.test.ts` first run there on the
+aggregate PR, and are to be read there.
