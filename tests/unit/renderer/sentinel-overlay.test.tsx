@@ -339,18 +339,38 @@ describe('Use <account>: only for an account reason, on a set account, with anot
 })
 
 describe('the head', () => {
-  it('Re-run checks every assistant in use, says so while it runs, and says Checked', async () => {
+  it('Re-run checks every assistant in use, says so while it runs, and says Checked once the check has ended', async () => {
     await show(snapOf())
     let finish: () => void = () => {}
     ;(window.electronAPI.sentinel.rerun as ReturnType<typeof vi.fn>).mockImplementationOnce((h?: SentinelProvider) => { calls.push(['rerun', h]); return new Promise<void>((r) => { finish = r }) })
     await act(async () => { q('[data-testid="sentinel-rerun"]')!.click() })
     expect(q('[data-testid="sentinel-rerun"]')!.getAttribute('aria-busy')).toBe('true')
     expect(q('[data-testid="sentinel-panel"]')!.hasAttribute('data-running')).toBe(true)
+    // Main answers at once; the check runs on, pushed as it goes.
     await act(async () => { finish() })
+    act(() => useSentinelStore.setState({ snap: snapOf({ harnesses: { [A]: rec({ running: true }), [B]: rec({ running: true }) } }) }))
     await tick()
     expect(calls.filter((c) => c[0] === 'rerun')).toEqual([['rerun', undefined]])
+    expect(q('[data-testid="sentinel-rerun"]')!.getAttribute('aria-busy')).toBe('true')
+    expect(q('[data-testid="sentinel-note"]')!.textContent).toBe('')
+    act(() => useSentinelStore.setState({ snap: snapOf() }))
+    await tick()
     expect(q('[data-testid="sentinel-rerun"]')!.hasAttribute('aria-busy')).toBe(false)
     expect(q('[data-testid="sentinel-note"]')!.textContent).toBe('Checked')
+  })
+
+  it('a Re-run that leaves an assistant not checked says nothing (its row says why); one main refuses says Not checked', async () => {
+    await show(snapOf())
+    await act(async () => { q('[data-testid="sentinel-rerun"]')!.click() })
+    act(() => useSentinelStore.setState({ snap: snapOf({ harnesses: { [A]: rec({ running: true }), [B]: rec() } }) }))
+    await tick()
+    act(() => useSentinelStore.setState({ snap: snapOf({ harnesses: { [A]: rec({ failed: 'unreachable' }), [B]: rec() } }) }))
+    await tick()
+    expect(q('[data-testid="sentinel-note"]')!.textContent).toBe('')
+    ;(window.electronAPI.sentinel.rerun as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('no'))
+    await act(async () => { q('[data-testid="sentinel-rerun"]')!.click() })
+    await tick()
+    expect(q('[data-testid="sentinel-note"]')!.textContent).toBe('Not checked')
   })
 
   it('Copy report puts the open row first; Open logs opens the folder', async () => {

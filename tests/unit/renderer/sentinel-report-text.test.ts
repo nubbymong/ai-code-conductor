@@ -113,6 +113,11 @@ describe('formatSentinelReportText', () => {
     expect(text.split('\n')[0]).toBe('Claude Code 2.1.177: 1 breaking')
   })
 
+  it("the last check's note closes the report", () => {
+    const text = formatSentinelReportText(snap({ lastAnalysisError: 'One finding could not be matched to its changelog; use Re-run again.' }), CLAUDE)
+    expect(text.endsWith('\n\nNote: One finding could not be matched to its changelog; use Re-run again.\n')).toBe(true)
+  })
+
   it('a check that could not run says why; untested and new models say so', () => {
     const text = formatSentinelReportText(snap({ harnesses: { claude: rec({ failed: 'limit', checkedAt: null, installed: '2.1.178', versionState: 'untested', modelsFound: 6, modelsKnown: 4 }) } }), CLAUDE)
     expect(text.split('\n')).toEqual([

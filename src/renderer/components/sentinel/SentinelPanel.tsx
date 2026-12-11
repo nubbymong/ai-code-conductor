@@ -169,15 +169,26 @@ export default function SentinelPanel({ open, onClose, returnFocusTo, inUse }: P
   const running = inUse.some((h) => harnessRunning(snap, h))
   const busy = pressed || running
 
-  // Re-run: every assistant in use, or one (Use <account>). A full check that
-  // checked every assistant says so.
+  // A Re-run is answered at once and runs in main: once its check has run
+  // and ended, a check that checked every assistant it asked for says so.
+  const asked = useRef<{ of: readonly SentinelProvider[]; ran: boolean } | null>(null)
+  useEffect(() => {
+    const a = asked.current
+    if (!a) return
+    if (running) { a.ran = true; return }
+    if (!a.ran) return
+    asked.current = null
+    if (a.of.every((h) => !harnessNotChecked(snap, h))) say('Checked')
+  }, [running, snap, say])
+
+  // Re-run: every assistant in use, or one (Use <account>).
   const rerun = useCallback(async (only: SentinelProvider | null) => {
     setPressed(true)
+    asked.current = { of: only ? [only] : inUse, ran: false }
     try {
       await window.electronAPI.sentinel.rerun(only ?? undefined)
-      const after = useSentinelStore.getState().snap
-      if (!only && inUse.every((h) => !harnessNotChecked(after, h))) say('Checked')
     } catch {
+      asked.current = null
       say('Not checked', false)
     } finally {
       setPressed(false)

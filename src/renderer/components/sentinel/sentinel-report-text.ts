@@ -84,7 +84,9 @@ function harnessSection(snap: SentinelStateSnapshot | null, h: SentinelProvider,
 }
 
 /** The whole report as copyable plain text: a section for each assistant in
- *  use, the assistant first; `first` (the row open, if any) leads. */
+ *  use, the assistant first; `first` (the row open, if any) leads. The last
+ *  check's note, when it left one (a finding that could not be matched, a
+ *  refusal), closes it: the overlay says states, the report says why. */
 export function formatSentinelReportText(
   snap: SentinelStateSnapshot | null,
   inUse: readonly SentinelProvider[],
@@ -92,7 +94,10 @@ export function formatSentinelReportText(
 ): string {
   const lead = opts.first && inUse.includes(opts.first) ? [opts.first] : []
   const order = [...lead, ...inUse.filter((h) => !lead.includes(h))]
-  return order.map((h) => harnessSection(snap, h, opts.ctx ?? {}).join('\n')).join('\n\n').trim() + '\n'
+  const sections = order.map((h) => harnessSection(snap, h, opts.ctx ?? {}).join('\n'))
+  const note = snap?.lastAnalysisError?.trim()
+  if (note) sections.push(`Note: ${note}`)
+  return sections.join('\n\n').trim() + '\n'
 }
 
 /** The onboarding Transparency page's Sentinel card: what it watches and
