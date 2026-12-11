@@ -230,6 +230,12 @@ describe('the cards, the onboarding pages, the README and the user guide (beta.3
     }
   })
 
+  it('the Machines card says a session on another machine has the same one Restart', () => {
+    const m = plain(card('machines'))
+    expect(m).toContain('has the same Restart as every tab, at the right of its status line: it ends that program there and starts it again on the same conversation, installing a waiting update first')
+    expect(m).not.toMatch(OLD)
+  })
+
   it('the cards say the one Restart, and the caret\'s Pick a conversation', () => {
     const c = flat(JSON.stringify(trainingSteps))
     expect(c).toContain('**Restart**, at the right of the status line, carries on with the same conversation, after a short warning')
@@ -240,12 +246,6 @@ describe('the cards, the onboarding pages, the README and the user guide (beta.3
   it('the Session Configuration card says the one Restart, the notice after an update and the session name', () => {
     const c = card('session-options')
     expect(c).toContain('**Restart**, at the right of every session\'s status line, ends the assistant where it runs')
-  it('the Machines card says a session on another machine has the same one Restart', () => {
-    const m = plain(card('machines'))
-    expect(m).toContain('has the same Restart as every tab, at the right of its status line: it ends that program there and starts it again on the same conversation, installing a waiting update first')
-    expect(m).not.toMatch(OLD)
-  })
-
     expect(c).toContain('**Tell session** for a busy one')
     expect(c).toContain('**Start the rest** starts every tab still waiting')
     expect(c).toContain('**/rename** in Claude Code renames the tab')
