@@ -1,8 +1,7 @@
 /**
  * 2.1.3-beta.35 (planning #579, review round 2): a local Claude Code start
  * whose token files could not be made (the batch of owner-only files main
- * makes for them failed: main's hooks/session-token-files.ts, which logs why;
- * or, review round 4, whose own write of its hooks or its MCP config failed)
+ * makes for them failed: main's hooks/session-token-files.ts, which logs why)
  * started without the app's hooks and tools, and main says so in the start's
  * answer (`withoutAppTools`, ipc/pty-handlers.ts). The owner's rule: a
  * fallback whose reason sits only in the log is poor UX. So the tab says it,

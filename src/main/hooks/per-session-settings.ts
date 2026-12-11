@@ -6,7 +6,7 @@ import type { HeldToolRelay } from '../providers/types'
 import { logWarn } from '../debug-logger'
 import { SID_RE } from '../session-helper/protocol'
 import { localSessionFilesDir } from './local-session-files-dir'
-import { writeSessionTokenFile, isTokenFileNotReady, markStartWithoutAppFiles, TOKEN_FILE_NOT_READY } from './session-token-files'
+import { writeSessionTokenFile, isTokenFileNotReady, TOKEN_FILE_NOT_READY } from './session-token-files'
 import { isAskConductorSession } from '../ask-conductor/ask-sessions'
 
 /**
@@ -505,12 +505,6 @@ function atomicJsonWrite(filePath: string, data: unknown, holdsSecret: boolean, 
   if (writeJsonSecurely(filePath, data, holdsSecret, sessionId) === 'refused') {
     try { fs.unlinkSync(filePath) } catch { /* not there */ }
   }
-  // A start whose own write of its MCP config with the app's server in it
-  // failed or was refused, with no file there after it, goes on without the
-  // app's tools (the spawn passes --mcp-config only for a file that is there):
-  // its tab says so (planning #579 review round 4). A failed write that left
-  // an earlier file in place is not marked: that file still serves.
-  if (holdsSecret && !fs.existsSync(filePath)) markStartWithoutAppFiles(sessionId)
   return filePath
 }
 

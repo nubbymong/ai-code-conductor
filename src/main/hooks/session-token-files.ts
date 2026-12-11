@@ -56,10 +56,7 @@
 // as soon as it has written it (giveBackSessionTokenFiles), so a restore
 // after an update makes about one blank a tab, not seven; the rest of a
 // batch's synchronous file work (the staging folder looked at, expired and
-// earlier runs' blanks removed) is noted for freeze tracking too; and a start
-// holding its whole set whose own write of its hooks or its MCP config fails
-// is marked (markStartWithoutAppFiles) so its tab says it started without the
-// app tools, as one whose batch failed does.
+// earlier runs' blanks removed) is noted for freeze tracking too.
 //
 // With no proven blank to hand (none made yet, the step ahead failed, every
 // blank older than ten minutes), a token is NOT written
@@ -183,13 +180,6 @@ const waiting = new Map<string, number>()
  *  Their token writes are refused, so the tab's word that the session started
  *  without the app's tools is true. Cleared by the next start of the id. */
 const startedWithout = new Set<string>()
-/** Sessions whose start held its whole set but whose own write of the hooks or
- *  of the MCP config (the two files the app's hooks and tools come from)
- *  failed or was refused (review round 4, planning #579): they started
- *  without those, and their tab says so. Separate from startedWithout, so the
- *  rest of the session's writes still go. Cleared at the session's end and at
- *  the next start of the id. */
-const writeFailed = new Set<string>()
 /** Blanks proven and kept, in all, this run: whether a batch added any. */
 let blanksMade = 0
 /** Blanks dropped from the store (too old, or after a failure), removed by
@@ -445,9 +435,6 @@ function stillNeeded(): number {
  *  waiting for a batch then needs only the rest), and a store left low starts
  *  the next batch off the thread. */
 function reserveNow(sessionId: string, need: number): boolean {
-  // A start's look at the store comes before any write of its own: a mark of
-  // a write that failed is the last start's of this id, not this one's.
-  writeFailed.delete(sessionId)
   const set = freshSetOf(sessionId)
   while (set.length < need) {
     const b = takeBlank()
@@ -510,7 +497,6 @@ async function settledWithin<T>(p: Promise<T>, ms: number): Promise<T | 'late'> 
 export async function reserveSessionTokenFiles(sessionId: string, need: number, waitMs: number = TOKEN_FILES_WAIT_MS): Promise<boolean> {
   if (!IS_WINDOWS || !startWorkOffThreadOnly() || need <= 0) return true
   startedWithout.delete(sessionId)
-  writeFailed.delete(sessionId)
   let why = 'its token files could not be set aside'
   try {
     // Counted among those waiting before its first look at the store, so a
@@ -555,27 +541,9 @@ function giveBack(sessionId: string): void {
 }
 
 /** Whether the last start of `sessionId` went without its token files (its
- *  batch failed) or without its hooks or its MCP config (its own write of one
- *  failed, markStartWithoutAppFiles): the tab says so. Never throws. */
+ *  batch failed): the tab says so. Never throws. */
 export function sessionStartsWithoutTokenFiles(sessionId: string): boolean {
-  return startedWithout.has(sessionId) || writeFailed.has(sessionId)
-}
-
-/**
- * The start of `sessionId` held its whole set, but its own write of its hooks
- * or of its MCP config failed or was refused (hooks/session-hooks-writer.ts
- * injectHooks; hooks/per-session-settings.ts, when no MCP config is there
- * after its write): it goes on without those files, and its tab says so
- * (sessionStartsWithoutTokenFiles, read once the spawn has run:
- * ipc/pty-handlers.ts). A mark apart from the batch's: the rest of its writes
- * still go. Not made for a write that fails safe: a status line's address
- * falls back to file delivery, and a switch to the helper (and its way back)
- * leaves the file as it was, so the session stays on the gateway's hooks and
- * the loopback MCP server and loses nothing; those are written after the
- * spawn has answered, and so could not be said on it. Never throws.
- */
-export function markStartWithoutAppFiles(sessionId: string): void {
-  try { writeFailed.add(sessionId) } catch { /* the tab is not told; the log said why */ }
+  return startedWithout.has(sessionId)
 }
 
 /**
@@ -592,7 +560,6 @@ export function forgetSessionTokenFiles(sessionId: string): void {
   try {
     giveBack(sessionId)
     startedWithout.delete(sessionId)
-    writeFailed.delete(sessionId)
   } catch { /* nothing set aside */ }
 }
 
@@ -718,7 +685,6 @@ export function _resetSessionTokenFilesForTest(): void {
   reserved.clear()
   waiting.clear()
   startedWithout.clear()
-  writeFailed.clear()
   blanksMade = 0
 }
 

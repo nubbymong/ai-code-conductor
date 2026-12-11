@@ -7,7 +7,7 @@ import { posixCanonicalLocalSettingsRootSync, GitPointerChangedError } from '../
 import { decodeSettingsText } from '../settings-text'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { concatHookMaps, helperHooksBlockFor, type HelperHookTarget } from './helper-hook-commands'
-import { writeSessionTokenFile, isTokenFileNotReady, markStartWithoutAppFiles, TOKEN_FILE_NOT_READY } from './session-token-files'
+import { writeSessionTokenFile, isTokenFileNotReady, TOKEN_FILE_NOT_READY } from './session-token-files'
 
 // Injected hook events. SubagentStart/SubagentStop bracket subagent and
 // dynamic-workflow-agent execution so the status strip can pin its model +
@@ -428,12 +428,7 @@ export function injectHooks(a: InjectArgs): void {
   // CCC hooks last so inherited hooks keep their natural order; CCC's http
   // entries are unique (per-session URL) so dedupe never drops them.
   settings.hooks = concatHookMaps(inherited, ccc)
-  // A start whose own write of its hooks fails (a blank changed after its
-  // proof, an open or write error, none left to hand) goes on without them,
-  // the settings file it was given as it was: its tab says so (planning #579
-  // review round 4). A switch to the helper that fails leaves the hooks as
-  // they were and is not marked (switchHooksToHelper).
-  if (!writeJson(a.settingsPath, settings, true, a.sessionId)) markStartWithoutAppFiles(a.sessionId)
+  writeJson(a.settingsPath, settings, true, a.sessionId)
 }
 
 export function removeHooks(a: RemoveArgs): void {
