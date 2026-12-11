@@ -36,7 +36,7 @@ import {
   runTempPrefix,
   writeRunOwner,
 } from '../../helpers/vitest-run-tag.mjs'
-import globalSetup, { sweepAfterRun, tempExitLine, tempNamesAtStart, tempReportLine } from '../../global-setup'
+import globalSetup, { askModsAtStart, sweepAfterRun, tempExitLine, tempNamesAtStart, tempReportLine } from '../../global-setup'
 
 const SCRATCH = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-run-tag-'))
 
@@ -461,16 +461,22 @@ describe('sweepAfterRun (the teardown global setup returns)', () => {
     for (const p of stay) expect(fs.existsSync(path.join(p, 'sub', 'file.txt')), `${p} should be left alone`).toBe(true)
   })
 
+  /** A folder laid out as the Ask Conductor mod's tree, its plugin.json naming `name`. */
+  const modTree = (root: string, name = 'ask-conductor'): string => {
+    const dir = path.join(root, 'res', 'ask-mod')
+    fs.mkdirSync(path.join(dir, '.claude-plugin'), { recursive: true })
+    fs.writeFileSync(path.join(dir, '.claude-plugin', 'plugin.json'), JSON.stringify({ name }))
+    return dir
+  }
+
   it('removes a stray res\\ask-mod tree, and res only when that leaves it empty', () => {
     const onlyMod = fresh()
-    fs.mkdirSync(path.join(onlyMod, 'res', 'ask-mod', '.claude-plugin'), { recursive: true })
-    fs.writeFileSync(path.join(onlyMod, 'res', 'ask-mod', '.claude-plugin', 'plugin.json'), '{}')
+    modTree(onlyMod)
     const shared = fresh()
-    fs.mkdirSync(path.join(shared, 'res', 'ask-mod', '.claude-plugin'), { recursive: true })
-    fs.writeFileSync(path.join(shared, 'res', 'ask-mod', '.claude-plugin', 'plugin.json'), '{}')
+    modTree(shared)
     const keep = plant(path.join(shared, 'res'), 'user-folder')
     const notMod = fresh()
-    const lookalike = plant(path.join(notMod, 'res'), 'ask-mod') // an ask-mod folder that is not the mod's tree
+    const lookalike = plant(path.join(notMod, 'res'), 'ask-mod') // an ask-mod folder with no plugin.json
 
     sweepAfterRun(newRunTag(), fresh(), [onlyMod, shared, notMod])
 
@@ -478,6 +484,19 @@ describe('sweepAfterRun (the teardown global setup returns)', () => {
     expect(fs.existsSync(path.join(shared, 'res', 'ask-mod')), 'the mod tree is removed').toBe(false)
     expect(fs.existsSync(path.join(keep, 'sub', 'file.txt')), 'anything else in res stays').toBe(true)
     expect(fs.existsSync(path.join(lookalike, 'sub', 'file.txt')), 'a folder that is not the mod tree stays').toBe(true)
+  })
+
+  it('leaves a res\\ask-mod alone when its plugin.json names another plugin, or when it was there before the run', () => {
+    const other = fresh()
+    const otherTree = modTree(other, 'some-other-plugin')
+    const install = fresh()
+    const installTree = modTree(install) // a real install whose resources folder is <drive>\res
+    expect(askModsAtStart([other, install]), 'setup sees what is already there').toEqual(new Set([other, install]))
+
+    sweepAfterRun(newRunTag(), fresh(), [other, install], undefined, new Set([install]))
+
+    expect(fs.existsSync(path.join(otherTree, '.claude-plugin', 'plugin.json')), 'another plugin stays').toBe(true)
+    expect(fs.existsSync(path.join(installTree, '.claude-plugin', 'plugin.json')), 'a tree there before the run stays').toBe(true)
   })
 
   it('also removes a ccc-vitest folder older than 24 hours, but not a young one of another run', () => {

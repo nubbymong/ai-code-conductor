@@ -25,8 +25,9 @@
 // since 2.1.3-beta.19 section 2: its package's local launch group starts it).
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 // The Ask Conductor mod's look-ahead and folder build write under the resources
-// folder; this file mocks that folder to a bare path, which on Windows is the
-// drive root (C:\res, F:\res). Answered at once here, so nothing is written.
+// folder. This file's folder is a temp folder, and no case here reaches the mod
+// today; answered at once all the same, so a Claude Code Ask launch added later
+// writes nothing and waits on no real version read.
 vi.mock('../../src/main/ask-conductor/ask-mod', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/main/ask-conductor/ask-mod')>()),
   askModAhead: vi.fn(async () => null),
