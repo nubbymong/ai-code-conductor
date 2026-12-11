@@ -109,13 +109,15 @@ the user's: Codex writes it when the user answers its question.
   Windows shape (a folder with no hyphen or space moved whole onto row
   two) and Codex's own rule after a "/". Review round 5 took the break
   rules from the crates Codex uses (unicode-linebreak 0.1.5 and textwrap
-  0.16.2 at rust-v0.172.0) for printable ASCII, so a folder on another
-  drive (a cut after `F:`) and a network folder (a cut between the two
-  backslashes) read too. Still not read, as the Feature Guide's known
+  0.16.2 at rust-v0.172.0) for printable ASCII, so a folder outside the
+  user folder (a cut after `F:`) and a network folder (a cut between the
+  two backslashes) read too. Still not read, as the Feature Guide's known
   issue says: three rows or more, a wrap at a space inside the folder or
-  between the folder and the title, a cut inside a folder of characters
-  Codex may cut between anywhere (Chinese, Japanese), two spaces in a
-  row, and a pane whose width is not known.
+  between the folder and the title, a cut beside a character that is not a
+  plain English letter, digit or ordinary punctuation (Chinese, Japanese,
+  a long dash: the reader takes every character past ASCII as one letter,
+  so a folder holding any may be cut where it does not expect), two
+  spaces in a row, and a pane whose width is not known.
 - The lane's own CI (run 48822382732) found that a Codex account
   folder's owner-only check that ran past its 30 s limit (a slow Windows
   PowerShell start on the runner) was reported as a permissions refusal.
@@ -123,4 +125,5 @@ the user's: Codex writes it when the user answers its question.
   long; recorded in the CONTEXT.d entry, it changes nothing decided here.
   Review round 5 gave the same ask-again to the hook folders' prepare
   and the scripts folders' check, which also read a killed call as a
-  refusal; the rule's rights and its callers' outcomes are unchanged.
+  refusal; the rule's rights are unchanged, and a check that ran past its
+  limit is asked once more instead of read as a refusal.
