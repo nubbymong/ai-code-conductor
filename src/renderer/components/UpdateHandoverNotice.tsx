@@ -2,7 +2,6 @@ import React from 'react'
 import { useSessionStore } from '../stores/sessionStore'
 import { DialogButton } from './ui/Dialog'
 import { useStartNowStore } from './terminal/coveredPane'
-import { hasSpawned } from '../ptyTracker'
 import { HANDOVER_WORDS, handoverNotice, useHandoverNoticeStore, type HandoverNoticeModel, type HandoverRow } from '../lib/update-handover'
 
 /**
@@ -81,7 +80,7 @@ export default function UpdateHandoverNotice() {
   const tone = TONE[n.tone]
   const dismiss = () => useHandoverNoticeStore.getState().dismiss()
   const startRest = () => {
-    useStartNowStore.getState().start(n.rest.filter((id) => !hasSpawned(id)))
+    useStartNowStore.getState().start(n.rest)
     dismiss()
   }
   return (

@@ -291,7 +291,7 @@ describe('the notice on screen (UpdateHandoverNotice)', () => {
   it('Start the rest starts every tab it says waits, but one started since, and puts it away', () => {
     act(() => useHandoverNoticeStore.getState().show({ outcomes: OUTCOMES, started: new Set() }))
     draw()
-    markSpawned('t1')
+    act(() => { markSpawned('t1') })
     act(() => q('update-handover-start-rest')!.click())
     expect(useStartNowStore.getState().ids).toEqual({ s1: true, s2: true, t2: true, m1: true })
     expect(useHandoverNoticeStore.getState().report).toBeNull()
