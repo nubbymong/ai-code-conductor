@@ -8,7 +8,8 @@
 // as the session's end, and the Services count logged an end, where a
 // Restart's kill restarts it quietly. endSshRemoteForRestart marks the
 // Restart before End runs, and takes the mark back when End did not end the
-// remote session (the Restart does not go on then).
+// remote session (the Restart does not go on then): by an outcome other than
+// completed, and by End throwing, which the renderer reads as not ended too.
 //
 // The real spawnPty SSH branch, End and the exit path; node-pty and
 // child_process faked, nothing is dialled; the Services count recorded.
@@ -72,7 +73,8 @@ const { spawnPty, killPty, getSshFlow, endSshRemoteDetailed, endSshRemoteForRest
 const { restartPending } = await import('../../../src/main/sessions/session-directory')
 const { registerProvider } = await import('../../../src/main/providers')
 const { ClaudeProvider } = await import('../../../src/main/providers/claude')
-registerProvider(new ClaudeProvider())
+const claude = new ClaudeProvider()
+registerProvider(claude)
 
 const fakeWin = { webContents: { send: () => {} }, isDestroyed: () => false } as never
 const SSH = { username: 'dev', host: 'box.example.com', port: 2222, remotePath: '~' }
@@ -103,6 +105,7 @@ beforeEach(() => {
   h.ptys = []; h.execs = []; h.execError = null; h.integrity = []
 })
 afterEach(() => {
+  vi.restoreAllMocks()
   try { killPty(SID, { reason: 'close' }) } catch { /* gone */ }
   vi.useRealTimers()
 })
@@ -153,6 +156,21 @@ describe('a Restart\'s End that does not end the remote session', () => {
     expect(restartPending(SID)).toBe(false)
     h.ptys[0].exit(0)
     expect(ends()).toBe(1)
+  })
+
+  // Mutation to prove this can fail: take the mark back only for an outcome
+  // (nothing for a throw: the mark stays, and the session's own later exit
+  // reads as a restart). The throw is End's own build of its command, before
+  // anything is dialled; a rejection takes the same path (one handler).
+  it('takes its mark back when End throws, and the throw reaches the caller', async () => {
+    setUpUnderTmux()
+    vi.spyOn(claude, 'remoteTmuxKillCommand').mockImplementation(() => { throw new Error('the command could not be built') })
+    const end = endSshRemoteForRestart(SID)
+    await expect(end).rejects.toThrow('the command could not be built')
+    expect(h.execs, 'nothing was dialled').toHaveLength(0)
+    expect(restartPending(SID)).toBe(false)
+    h.ptys[0].exit(0)
+    expect(ends(), 'the session\'s own later end is its end').toBe(1)
   })
 
   // Mutation to prove this can fail: mark whatever the session holds (a mark

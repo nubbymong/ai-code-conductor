@@ -144,7 +144,10 @@ export interface HelperPtyDriver {
   beforeLaunch?(conn: HolderConnection): void
   /** The launch beforeLaunch was called for was not taken (the holder refused
    *  it, or its answer never came): what beforeLaunch switched is put back,
-   *  before the usual start runs. */
+   *  before the usual start runs. A launch the holder did take for a tab that
+   *  is already ending or has exited calls neither this nor `launched`: the
+   *  session's files go with it, and what beforeLaunch switched is left as it
+   *  is. */
   launchRefused?(conn: HolderConnection): void
   /** The holder launched the program, on `conn`, and nothing typed has
    *  reached it yet (the tab's input waits for the attach that follows): what

@@ -7124,19 +7124,30 @@ export interface KillPtyOptions { reason?: 'restart' | 'close' }
  *  before the Restart's kill marks the session (killPty): its exit read as the
  *  session's end (the Services count ended, not restarted). So the Restart's
  *  mark is set here, before End reads its target, while the session has a
- *  run; and taken back when End did not end the remote session, since the
- *  Restart then does not go on (restartRun.ts) and the session's own later
- *  end is its end. Synchronous up to End's call, which is order-sensitive
- *  (the SSH_END_REMOTE handler). */
-export function endSshRemoteForRestart(sessionId: string, fallbackTarget?: SshEndTarget): Promise<SshEndRemoteResult> {
+ *  run; and taken back when End did not end the remote session (an outcome
+ *  other than completed, or End throwing or rejecting, which the renderer
+ *  reads as not ended too), since the Restart then does not go on
+ *  (restartRun.ts) and the session's own later end is its end. A throw
+ *  reaches the caller as a rejection, as before (the handler is async).
+ *  Synchronous up to End's call, which is order-sensitive (the SSH_END_REMOTE
+ *  handler): an async function runs to its first await in the caller's turn. */
+export async function endSshRemoteForRestart(sessionId: string, fallbackTarget?: SshEndTarget): Promise<SshEndRemoteResult> {
   const marked = currentRun(sessionId) !== null
   if (marked) markRestart(sessionId, RESTART_KILLS_MAX)
-  return endSshRemoteDetailed(sessionId, fallbackTarget).then((r) => {
-    if (marked && r.outcome !== 'completed' && r.outcome !== 'container-needs-sudo' && takeRestart(sessionId)) {
-      logInfo(`[ssh] ${sessionId}: the Restart's End did not end the remote session (${r.outcome}); its Restart mark is taken back`)
+  const takeBack = (why: string): void => {
+    if (marked && takeRestart(sessionId)) {
+      logInfo(`[ssh] ${sessionId}: the Restart's End did not end the remote session (${why}); its Restart mark is taken back`)
     }
-    return r
-  })
+  }
+  let r: SshEndRemoteResult
+  try {
+    r = await endSshRemoteDetailed(sessionId, fallbackTarget)
+  } catch (err) {
+    takeBack(`it threw: ${(err as Error)?.message ?? err}`)
+    throw err
+  }
+  if (r.outcome !== 'completed' && r.outcome !== 'container-needs-sudo') takeBack(r.outcome)
+  return r
 }
 
 export function killPty(sessionId: string, opts: KillPtyOptions = {}): void {
