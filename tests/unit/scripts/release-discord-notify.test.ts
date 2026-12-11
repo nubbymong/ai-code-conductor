@@ -396,6 +396,13 @@ describe('the message fits Discord and the summary is short and cut cleanly', ()
     expect(summarizeNotes(NOTES)).toBe('Switch Account lists your accounts by their week. The sidebar is redrawn from one design.\n\nThis release has 2 warnings: read them on the release page before you update.')
   })
 
+  it('keeps a highlights paragraph that opens in bold or italics; a list, a quote or the changelog link is not one', () => {
+    const bold = ['**Switch Account** lists your accounts by their week.', '', '### Added', '- One.', '', '**Full changelog:** https://example.invalid/CHANGELOG.md', ''].join('\n')
+    expect(summarizeNotes(bold)).toBe('**Switch Account** lists your accounts by their week.')
+    expect(summarizeNotes('*New:* the sidebar is redrawn.\n\n### Added\n- One.\n')).toBe('*New:* the sidebar is redrawn.')
+    expect(summarizeNotes('> a quote\n\n* a list item\n\n**Full changelog:** https://example.invalid\n\n### Added\n- One.\n')).toBe('One.')
+  })
+
   it('falls back to the first change bullets, and to nothing for empty notes', () => {
     expect(summarizeNotes('### Added\n- One.\n- Two.\n\n### Fixed\n- Three.\n')).toBe('One. Two.')
     expect(summarizeNotes('')).toBe('')

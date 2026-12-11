@@ -160,7 +160,9 @@ export function summarizeNotes(markdown, max = SUMMARY_MAX) {
       else if (!firstBullets && bullets.length) firstBullets = bullets.slice(0, 3).join(' ')
       continue
     }
-    if (!highlights && !/^([-*>]|\*\*Full changelog)/i.test(lines[0])) highlights = lines.join(' ')
+    // A list item or a quote opens with its marker and a space; bold or
+    // italics (`**`, `*word`) can open the highlights paragraph itself.
+    if (!highlights && !/^([-*>]\s|\*\*Full changelog)/i.test(lines[0])) highlights = lines.join(' ')
   }
   const text = cutClean(neutraliseMentions(highlights || firstBullets), max)
   if (warnings === 0) return text
