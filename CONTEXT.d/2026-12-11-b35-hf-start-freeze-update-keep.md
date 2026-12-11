@@ -162,3 +162,50 @@ canvas-plugin.ts, help-workspace.ts, ask-mod.ts, account-profiles.ts) and the
 update hand-over (the running mark in session-helper/manager.ts). Both are
 security-sensitive paths; betas skip the adversarial pass by the owner's
 standing rule, and these go into the one pre-stable round.
+
+### Review round 2
+
+- MAJOR 1 (the store of blanks could run dry when tabs start together): each
+  local Claude Code start now sets aside its own blanks before its spawn,
+  counted from the code: five token files at a start under the helper
+  (status line address, hooks, MCP config, and the helper's two switches),
+  two more for the way back when its holder refuses the launch, so seven; one
+  at a take-over of a session the update kept (its status line address).
+  session-token-files-per-start.test.ts pins those counts to every call of a
+  token writer and fails when one is added. A start short of its set is held
+  (pty-handlers.ts, through spawn-folders-ahead.ts) and awaits a batch made
+  off the main thread, sized to what every waiting start still needs (at most
+  64 a batch); concurrent starts join the same batch, and a start still short
+  after one waits for the next. The wait is bounded at 30 s (six of icacls'
+  5 s run limits: a first batch proves the folder and then makes and reads
+  back the blanks, each run bounded on its own), and a batch not settled by
+  then counts as failed. Eight tabs started together each get all seven
+  files (red on 4466d2cc8, green now). Leftovers go back to the store when
+  the session ends, or expire with the blank's ten minutes.
+- Only a batch that failed (none made and proven owner-only, or none added,
+  or none settled within the bound) lets a start go on without its token
+  files. Its writes are refused, the log says why, and pty:spawn's answer
+  carries withoutAppTools. The tab then shows one state, "Started without
+  app tools", with a Restart action, through the tab toast. No app-knowledge
+  known-issues entry: that state needs the staging folder or its blanks to
+  be refused an owner-only list, which normal use does not do, and the
+  toast's Restart is the workaround.
+- MINOR 2: file-acl-owner-only-protected.test.ts only parses list text, so
+  it is host-safe and carries no header; since 4466d2cc8 its prose names no
+  ACL program, so the meta guard's rules no longer flag it (checked with the
+  guard's own classify over the lane's test tree: nothing flagged without a
+  header, no allowlist entry stale).
+- MINOR 3: the changelog line says what is true now: tabs started together
+  each get their files, and only if the files cannot be made does a session
+  start without the hooks or tools, which its tab says, with a Restart.
+- NIT 4: "(#579)" in the title of 56970b0c9 means planning #579, not this
+  repository's #579; the commit is not rewritten, and later commits say
+  "planning #579".
+- NIT 5: prepareHelpWorkspaceAhead joins a call already running for the same
+  folder, as prepareSessionStagingDir does.
+
+ADR-009 note for planning #320, round 2: the preload's pty.spawn result type
+(withoutAppTools) and the pty:spawn IPC answer gained one boolean; the token
+writers now take blanks set aside per session (session-token-files.ts,
+per-session-settings.ts, session-hooks-writer.ts, spawn-folders-ahead.ts).
+Betas skip the adversarial pass; these join the pre-stable round.
