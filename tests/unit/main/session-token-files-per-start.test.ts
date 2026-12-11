@@ -14,7 +14,7 @@ import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import {
-  TOKEN_FILES_PER_START, TOKEN_FILES_WAY_BACK, TOKEN_FILES_RESERVED_PER_START, TOKEN_FILES_PER_TAKE_OVER, tokenFilesForStart,
+  TOKEN_FILES_PER_START, TOKEN_FILES_WAY_BACK, TOKEN_FILES_RESERVED_PER_START, TOKEN_FILES_PER_TAKE_OVER,
 } from '../../../src/main/hooks/session-token-files'
 
 const MAIN = resolve(__dirname, '..', '..', '..', 'src', 'main')
@@ -72,9 +72,10 @@ describe('the token files one local Claude Code start writes', () => {
     expect(TOKEN_FILES_PER_START).toBe(5)
     expect(TOKEN_FILES_WAY_BACK).toBe(2)
     expect(TOKEN_FILES_RESERVED_PER_START).toBe(TOKEN_FILES_PER_START + TOKEN_FILES_WAY_BACK)
+    // What a take-over writes. A start sets aside a whole start's all the same
+    // (review round 3, planning #579): the take-over can be refused, and the
+    // start then goes on as a fresh launch.
     expect(TOKEN_FILES_PER_TAKE_OVER).toBe(1)
-    expect(tokenFilesForStart(false)).toBe(7)
-    expect(tokenFilesForStart(true)).toBe(1)
   })
 
   // Each writer of a token file, and each call of it, with what that call

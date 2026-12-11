@@ -307,6 +307,14 @@ vi.mock('node:child_process', async (importOriginal) => {
   return { ...real, ...stubs, default: { ...real, ...stubs } }
 })
 
+// The main-thread operations noted by label, as the freeze tracking would name
+// them (review round 3, planning #579): the real ones still run.
+const ops = vi.hoisted(() => ({ labels: [] as string[] }))
+vi.mock('../../../src/main/main-thread-ops', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/main-thread-ops')>()
+  return { ...real, noteMainThreadOp: (label: string) => { ops.labels.push(label); return real.noteMainThreadOp(label) } }
+})
+
 vi.mock('../../../src/main/debug-logger', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/main/debug-logger')>()
   return { ...real, logWarn: (...args: unknown[]) => { h.warned.push(args.map(String).join(' ')) }, logInfo: () => {}, logError: () => {} }
@@ -329,17 +337,17 @@ import {
 import { ensureAskMod, askModDir } from '../../../src/main/ask-conductor/ask-mod'
 import { ensureHelpWorkspace, helpWorkspaceDir, prepareHelpWorkspaceAhead } from '../../../src/main/help-workspace'
 import { ensureCanvasPlugin, ensureCanvasPluginOffThread, canvasPluginMaterialized, _resetCanvasPluginForTest } from '../../../src/main/canvas/canvas-plugin'
-import { writeLocalSessionSettings, writeLocalSessionMcpConfig, writeLocalSessionStatusUrl, switchMcpConfigToHelper } from '../../../src/main/hooks/per-session-settings'
+import { writeLocalSessionSettings, writeLocalSessionMcpConfig, writeLocalSessionStatusUrl, removeLocalSessionSettings, switchMcpConfigToHelper } from '../../../src/main/hooks/per-session-settings'
 import { injectHooks, switchHooksToHelper } from '../../../src/main/hooks/session-hooks-writer'
 import { localSessionStagingDir } from '../../../src/main/hooks/local-session-files-dir'
 import {
   sessionStagingReady, prepareSessionStagingDir, _resetSessionTokenFilesForTest, _blanksForTest, RETRY_AFTER_FAILURE_MS, BLANKS_TARGET, BLANKS_LOW,
-  TOKEN_FILES_RESERVED_PER_START, TOKEN_FILES_PER_TAKE_OVER, TOKEN_FILES_WAIT_MS, reserveSessionTokenFiles, sessionStartsWithoutTokenFiles,
+  TOKEN_FILES_RESERVED_PER_START, TOKEN_FILES_WAIT_MS, reserveSessionTokenFiles, sessionStartsWithoutTokenFiles,
   forgetSessionTokenFiles, _reservedForTest,
 } from '../../../src/main/hooks/session-token-files'
 import {
   armSpawnFoldersAhead, spawnFoldersWantHardeningAhead, hardenSpawnFoldersAhead, SPAWN_FOLDERS_WAIT_MS, _resetSpawnFoldersAheadForTest,
-  startTokenFiles, reserveStartTokenFilesNow, startWithoutTokenFiles,
+  startTokenFiles, reserveStartTokenFilesNow, startWithoutTokenFiles, giveBackStartTokenFiles,
 } from '../../../src/main/spawn-folders-ahead'
 
 /** The account name the process runs as, set for the test (never this machine's). */
@@ -1891,11 +1899,119 @@ describe.runIf(process.platform === 'win32')('tabs started together each get eve
     forgetSessionTokenFiles('a1')
     expect(_reservedForTest('a1')).toEqual([])
     expect(_blanksForTest(), 'back in the store').toHaveLength(TOKEN_FILES_RESERVED_PER_START - 1)
-    // A take-over of a session the update kept writes one: its start sets aside one.
-    expect(startTokenFiles('k1', true)).toEqual({ sessionId: 'k1', tokenFiles: TOKEN_FILES_PER_TAKE_OVER })
-    expect(startTokenFiles('k1', false)).toEqual({ sessionId: 'k1', tokenFiles: TOKEN_FILES_RESERVED_PER_START })
-    expect(reserveStartTokenFilesNow(startTokenFiles('k1', true)), 'one to hand').toBe(true)
-    expect(_reservedForTest('k1')).toHaveLength(1)
+    // A tab whose session the update kept sets aside a whole start's too: its
+    // take-over can be refused, and the start then goes on as a fresh launch
+    // (review round 3, planning #579).
+    expect(startTokenFiles('k1')).toEqual({ sessionId: 'k1', tokenFiles: TOKEN_FILES_RESERVED_PER_START })
+    // A start refused later in pty:spawn gives its set back (giveBackStartTokenFiles).
+    expect(reserveStartTokenFilesNow({ sessionId: 'g2', tokenFiles: 3 }), 'three to hand').toBe(true)
+    expect(_reservedForTest('g2')).toHaveLength(3)
+    const inStoreNow = _blanksForTest().length
+    giveBackStartTokenFiles('g2')
+    expect(_reservedForTest('g2')).toEqual([])
+    expect(_blanksForTest(), 'back in the store').toHaveLength(inStoreNow + 3)
+  })
+
+  // MINOR 1 of the third review (a restore after an update). A tab whose
+  // session the update kept sets aside a whole start's, for its take-over can
+  // be refused (the kept session runs on another account, or the helper is
+  // updating or quitting) and the start then goes on as a fresh launch, which
+  // writes five token files and two more on their way back. The kept session's
+  // cleanup (removeKeptLaunchFiles, which the helper manager's endKeptForTab
+  // reaches before that launch) removes the session's files through
+  // removeLocalSessionSettings; it handed the start's set back to the store,
+  // where another start in flight took it, and the launch then wrote into a
+  // dry store: refused, with nothing on the tab. Mutations to prove this can
+  // fail: removeLocalSessionSettings giving the set back again; a kept tab
+  // asking for a take-over's one file.
+  it('a tab whose kept session\'s take-over is refused goes on as a fresh launch: the kept session\'s cleanup does not give its set back, so another start in flight cannot take it, and every token write lands from a store holding fewer than five', async () => {
+    h.mcpPort = 4242
+    learnPairAtStart()
+    armSpawnFoldersAhead()
+    await drive(hardenSpawnFoldersAhead())
+    expect(_blanksForTest()).toHaveLength(BLANKS_TARGET)
+    expect(reserveStartTokenFilesNow(startTokenFiles('k1')), 'a whole start\'s to hand').toBe(true)
+    expect(_reservedForTest('k1')).toHaveLength(TOKEN_FILES_RESERVED_PER_START)
+    // Other writes take from the store until fewer than a start's five are left.
+    for (let i = 0; _blanksForTest().length > 4; i++) {
+      expect(writeLocalSessionStatusUrl(`d${i}`, 'http://127.0.0.1:1/status?token=t'), 'a write from the store').not.toBe('')
+    }
+    expect(_blanksForTest()).toHaveLength(4)
+    // The take-over is refused: the kept session's cleanup runs, then another
+    // start in flight sets its own aside from the store.
+    removeLocalSessionSettings('k1')
+    reserveStartTokenFilesNow(startTokenFiles('o2'))
+    // k1's fresh launch: three files at the spawn, two at its holder's launch, and both put back.
+    expect(mainThreadRuns(() => spawnWriters('k1')), 'the spawn starts none').toBe(0)
+    const backs: Array<() => boolean> = []
+    expect(switchHooksToHelper({ settingsPath: path.join(claudeDir(), 'settings-k1.json'), sessionId: 'k1', target: helperTarget(), onSwitched: (b) => { backs.push(b) } })).toBe('switched')
+    expect(switchMcpConfigToHelper({ configPath: path.join(claudeDir(), 'mcp-k1.json'), sessionId: 'k1', relay: relayFor(), onSwitched: (b) => { backs.push(b) } })).toBe('switched')
+    for (const back of backs) expect(back(), 'put back').toBe(true)
+    expect(refusedLines(), 'no token refused').toEqual([])
+    expect(fs.readFileSync(path.join(claudeDir(), 'ccc-status-k1.url'), 'utf8')).toContain('token=')
+    expect(fs.readFileSync(path.join(claudeDir(), 'settings-k1.json'), 'utf8')).toContain('hook-secret')
+    expect(fs.readFileSync(path.join(claudeDir(), 'mcp-k1.json'), 'utf8')).toContain('token=tok')
+    // The other start in flight has its own set too, from the batch made for it.
+    await drive(hardenSpawnFoldersAhead(SPAWN_FOLDERS_WAIT_MS, startTokenFiles('o2')))
+    expect(_reservedForTest('o2')).toHaveLength(TOKEN_FILES_RESERVED_PER_START)
+    expect(startWithoutTokenFiles('o2')).toBe(false)
+  })
+
+  // MINOR 2 of the third review. One failed write into one blank dropped
+  // every session's set-aside blanks as well as the store, so starts already
+  // past their hold had their spawn writes refused, with nothing on their tabs.
+  // The other sets are checked blank by blank at each write (lstat and file
+  // identity, size, one name, ten minutes), so they stay. Mutation to prove
+  // this can fail: stagingFailed clearing every session's set again.
+  it('a write into a blank that fails drops the store and forgets the folder\'s proof, not what other starts set aside: s2 still writes from its own set, and s1 from the rest of its own', async () => {
+    h.conductorOn = false
+    learnPairAtStart()
+    armSpawnFoldersAhead()
+    await drive(hardenSpawnFoldersAhead(SPAWN_FOLDERS_WAIT_MS, startTokenFiles('s1')))
+    await drive(hardenSpawnFoldersAhead(SPAWN_FOLDERS_WAIT_MS, startTokenFiles('s2')))
+    expect(_reservedForTest('s1')).toHaveLength(TOKEN_FILES_RESERVED_PER_START)
+    expect(_reservedForTest('s2')).toHaveLength(TOKEN_FILES_RESERVED_PER_START)
+    expect(_blanksForTest().length, 'blanks in the store too').toBeGreaterThan(0)
+    // s1's first blank is swapped for another file after it was proven.
+    const first = _reservedForTest('s1')[0]
+    fs.rmSync(first)
+    fs.writeFileSync(first, '')
+    expect(writeLocalSessionStatusUrl('s1', 'http://127.0.0.1:1/status?token=t'), 'that write fails').toBe('')
+    expect(_blanksForTest(), 'the store is dropped').toEqual([])
+    expect(credentialDirHardeningStartsIcacls(stagingDir()), 'the folder\'s proof forgotten').toBe(true)
+    expect(_reservedForTest('s2'), 's2\'s set is kept').toHaveLength(TOKEN_FILES_RESERVED_PER_START)
+    expect(_reservedForTest('s1'), 'and the rest of s1\'s').toHaveLength(TOKEN_FILES_RESERVED_PER_START - 1)
+    expect(writeLocalSessionStatusUrl('s2', 'http://127.0.0.1:1/status?token=t'), 's2 writes from its own set').not.toBe('')
+    expect(writeLocalSessionStatusUrl('s1', 'http://127.0.0.1:1/status?token=t'), 's1 writes from the rest of its own').not.toBe('')
+    expect(refusedLines(), 'no token refused').toEqual([])
+    expect(sessionStartsWithoutTokenFiles('s2')).toBe(false)
+  })
+
+  // NIT 4 of the third review: the start is counted among those waiting
+  // before its first look at the store, so the batch that look starts is sized
+  // to it. Mutation to prove this can fail: waiting.set after the first reserveNow.
+  it('the first batch a start asks for is sized to that start: twenty files from an empty store are made in one batch', async () => {
+    h.conductorOn = false
+    learnPairAtStart()
+    armSpawnFoldersAhead()
+    const seen = h.calls.length
+    await drive(hardenSpawnFoldersAhead(SPAWN_FOLDERS_WAIT_MS, { sessionId: 'z1', tokenFiles: 20 }))
+    expect(_reservedForTest('z1')).toHaveLength(20)
+    expect(h.calls.slice(seen).filter((c) => c.argv.includes('/inheritance:d')).length, 'one batch').toBe(1)
+  })
+
+  // NIT 3 of the third review: a batch of up to sixty-four blanks is made
+  // with synchronous calls, on the main thread, after the folder's proof;
+  // it is noted, by its number alone, so freeze tracking names a stall in it.
+  // Mutation to prove this can fail: the creation loop not noted.
+  it('the blanks of a batch are made and checked as noted main-thread operations, by their number alone', async () => {
+    h.conductorOn = false
+    learnPairAtStart()
+    armSpawnFoldersAhead()
+    ops.labels.length = 0
+    await drive(hardenSpawnFoldersAhead())
+    expect(ops.labels.filter((l) => l.startsWith('make of '))).toEqual([`make of ${BLANKS_TARGET} blanks`])
+    expect(ops.labels.filter((l) => l.startsWith('check of '))).toEqual([`check of ${BLANKS_TARGET} blanks`])
   })
 
   // The orchestrator's rule for review round 2: no start launches without its
@@ -1908,7 +2024,7 @@ describe.runIf(process.platform === 'win32')('tabs started together each get eve
     h.conductorOn = false
     h.shapeFor = (t) => (samePath(t, stagingDir()) ? { entries: [EVERYONE_FULL], refuseWrites: true } : { entries: [USERS_READ_INHERITED] })
     armSpawnFoldersAhead()
-    const start = startTokenFiles('f1', false)
+    const start = startTokenFiles('f1')
     expect(reserveStartTokenFilesNow(start), 'none to hand: the start is held').toBe(false)
     await drive(hardenSpawnFoldersAhead(SPAWN_FOLDERS_WAIT_MS, start))
     expect(startWithoutTokenFiles('f1')).toBe(true)
@@ -1925,7 +2041,7 @@ describe.runIf(process.platform === 'win32')('tabs started together each get eve
     expect(writeLocalSessionStatusUrl('f1', 'http://127.0.0.1:1/status?token=t'), 'still none for f1').toBe('')
     expect(fs.existsSync(path.join(claudeDir(), 'ccc-status-f1.url'))).toBe(false)
     // Its Restart: a new start of the tab, whose batch works.
-    await drive(hardenSpawnFoldersAhead(SPAWN_FOLDERS_WAIT_MS, startTokenFiles('f1', false)))
+    await drive(hardenSpawnFoldersAhead(SPAWN_FOLDERS_WAIT_MS, startTokenFiles('f1')))
     expect(startWithoutTokenFiles('f1')).toBe(false)
     expect(_reservedForTest('f1')).toHaveLength(TOKEN_FILES_RESERVED_PER_START)
     expect(writeLocalSessionStatusUrl('f1', 'http://127.0.0.1:1/status?token=t')).not.toBe('')
@@ -1962,7 +2078,7 @@ describe.runIf(process.platform === 'win32')('tabs started together each get eve
     expect(h.warned.filter((w) => w.includes('Session w1 starts without') && w.includes('no batch of owner-only files was ready within'))).toHaveLength(1)
     // The batch goes on; once it lands, the next start has its files at once.
     await drive(prepareSessionStagingDir())
-    expect(reserveStartTokenFilesNow(startTokenFiles('w2', false))).toBe(true)
+    expect(reserveStartTokenFilesNow(startTokenFiles('w2'))).toBe(true)
   })
 
   // NIT 5 of the second review. Mutation to prove this can fail: each call

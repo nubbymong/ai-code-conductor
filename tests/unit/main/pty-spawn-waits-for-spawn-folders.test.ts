@@ -40,6 +40,9 @@ vi.mock('electron', () => ({
 }))
 const live = new Set<string>()
 const pending = new Set<string>()
+// The provider's on/off, asked again after a held launch's waits: switched off
+// from `off` on, and, with `flipInAsk`, from the end of the help folder's runs.
+const gate = vi.hoisted(() => ({ off: false, flipInAsk: false }))
 const spawnPty = vi.fn((_win: unknown, sid: string, _o: unknown) => { live.add(sid) })
 const beginSpawnPreparation = vi.fn((win: unknown, sid: string) => {
   pending.add(sid)
@@ -53,7 +56,7 @@ vi.mock('../../../src/main/pty-manager', () => ({
   beginSpawnPreparation: (w: unknown, s: string) => beginSpawnPreparation(w, s),
   isSessionWritable: (id: string) => live.has(id),
   isSessionLiveOrStarting: (id: string) => live.has(id) || pending.has(id),
-  endAgentRunsInFolder: async () => true,
+  endAgentRunsInFolder: async () => { if (gate.flipInAsk) gate.off = true; return true },
   getKeptCodexConversationSource: () => undefined,
   getKeptCodexConversation: () => undefined,
   holdsCodexLaunchLease: () => false,
@@ -63,7 +66,7 @@ vi.mock('../../../src/main/pty-manager', () => ({
 const ahead = vi.hoisted(() => ({ want: false, done: Promise.resolve() as Promise<void>, open: () => {}, runs: 0, spawnedBeforeDone: false }))
 // Review round 2 (planning #579): the start's token files, set aside now while
 // `reserved` (every ask recorded), and whether its batch failed (`without`).
-const tokens = vi.hoisted(() => ({ reserved: true, without: false, asked: [] as Array<{ sessionId: string; tokenFiles: number }>, given: [] as unknown[] }))
+const tokens = vi.hoisted(() => ({ reserved: true, without: false, asked: [] as Array<{ sessionId: string; tokenFiles: number }>, given: [] as unknown[], gaveBack: [] as string[] }))
 // A session an update kept for a tab: its start takes it over.
 const keptTabs = vi.hoisted(() => new Set<string>())
 vi.mock('../../../src/main/sessions/kept-launches', async (importOriginal) => ({
@@ -78,6 +81,7 @@ vi.mock('../../../src/main/spawn-folders-ahead', async (importOriginal) => ({
   hardenSpawnFoldersAhead: (_ms: number, start?: unknown) => { ahead.runs++; tokens.given.push(start); return ahead.done.then(() => true) },
   reserveStartTokenFilesNow: (start: { sessionId: string; tokenFiles: number }) => { tokens.asked.push(start); return tokens.reserved },
   startWithoutTokenFiles: () => tokens.without,
+  giveBackStartTokenFiles: (sessionId: string) => { tokens.gaveBack.push(sessionId) },
 }))
 // The launch's own walk of PATH: one to wait for while `pending`, and when it was asked.
 const walk = vi.hoisted(() => ({ asked: [] as string[], pending: false }))
@@ -101,7 +105,7 @@ vi.mock('../../../src/main/hooks', async (importOriginal) => ({
 }))
 vi.mock('../../../src/main/provider-accounts', () => ({
   getAccountsService: () => ({
-    launchRefusal: () => null,
+    launchRefusal: () => (gate.off ? { code: 'provider-off', providerId: 'claude', message: 'off' } : null),
     remoteLaunchRefusal: () => null,
     prepareLaunch: async () => ({ ok: true, lease: { accountId: 'acct-1', release: () => {} }, executable: '/proven/codex', env: {}, sessionsDir: '/realm/sessions', home: '/realm' }),
     snapshot: () => ({ accounts: [] }),
@@ -182,6 +186,9 @@ beforeEach(() => {
   tokens.without = false
   tokens.asked.length = 0
   tokens.given.length = 0
+  tokens.gaveBack.length = 0
+  gate.off = false
+  gate.flipInAsk = false
   keptTabs.clear()
   walk.asked.length = 0
   walk.pending = false
@@ -345,11 +352,57 @@ describe('a local Claude Code start\'s token files (planning #579, review round 
     expect(await (spawn({}, other, { cwd: 'C:/w' }) as Promise<unknown>), 'nothing to say').not.toEqual(expect.objectContaining({ withoutAppTools: true }))
   })
 
-  // Mutation to prove this can fail: a whole start's seven asked for a take-over too.
-  it('a tab whose session the update kept for it asks for one file: its take-over writes its status line\'s address alone', async () => {
+  // Review round 3 (MINOR 1): the take-over can be refused (another account,
+  // the helper updating), and the start then goes on as a fresh launch, which
+  // writes seven token files at most. Mutation to prove this can fail: a
+  // take-over's one file asked for a tab whose session the update kept.
+  it('a tab whose session the update kept for it asks for a whole start\'s files too: its take-over can be refused, and the start then goes on as a fresh launch', async () => {
     keptTabs.add(S)
     expect(await outcome(spawn({}, S, { cwd: 'C:/w' }))).toBe('started')
-    expect(tokens.asked[0]).toEqual({ sessionId: S, tokenFiles: 1 })
+    expect(tokens.asked[0]).toEqual({ sessionId: S, tokenFiles: 7 })
+  })
+
+  // Review round 3 (NIT 4): a start refused after its set was set aside
+  // (its provider switched off while it was held) starts nothing, and gives
+  // the set back to the store at once, not at the blanks' ten minutes.
+  // Mutation to prove this can fail: no give-back at that refusal.
+  it('a start whose provider was switched off while it was held starts nothing and gives its set back', async () => {
+    holdTheTokens()
+    const started = outcome(spawn({}, S, { cwd: 'C:/w' }))
+    await settleAllButTheGate()
+    expect(tokens.asked[0]).toEqual({ sessionId: S, tokenFiles: 7 })
+    gate.off = true
+    ahead.open()
+    expect(await started).toBe('provider-off')
+    expect(spawnPty).not.toHaveBeenCalled()
+    expect(tokens.gaveBack).toEqual([S])
+  })
+
+  // Mutation to prove this can fail: no give-back at the refusal after the
+  // help folder's runs ended (Ask Conductor's wait, the last of the waits).
+  it('an Ask Conductor start whose provider was switched off during the help folder\'s wait starts nothing and gives its set back', async () => {
+    holdTheTokens()
+    gate.flipInAsk = true
+    const started = outcome(spawn({}, S, { cwd: 'C:/w', isAsk: true }))
+    await settleAllButTheGate()
+    ahead.open()
+    expect(await started).toBe('provider-off')
+    expect(spawnPty).not.toHaveBeenCalled()
+    expect(tokens.gaveBack).toEqual([S])
+  })
+
+  // A start closed while it was held, or superseded by a newer start of the
+  // same tab, shares its set with that newer start (the set is by session
+  // id): it gives nothing back. Mutation to prove this can fail: a give-back
+  // at the closed-or-superseded answer.
+  it('a start closed while it was held gives nothing back: a newer start of the tab shares its set', async () => {
+    holdTheTokens()
+    const started = outcome(spawn({}, S, { cwd: 'C:/w' }))
+    await settleAllButTheGate()
+    kill({}, S)
+    ahead.open()
+    expect(await started).toBe('not-started')
+    expect(tokens.gaveBack).toEqual([])
   })
 
   it('withWithoutAppTools: only an answer that started something carries it', async () => {
