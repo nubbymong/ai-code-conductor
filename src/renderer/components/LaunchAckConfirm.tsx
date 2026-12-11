@@ -30,8 +30,8 @@
 //  - Open Accounts: answers this question No (once armed), then opens the
 //    Accounts page, as the New session dialog's Open Accounts link does.
 // Any other launch waiting in the queue is still asked, one at a time.
-import React, { useLayoutEffect, useRef } from 'react'
-import { useLaunchAckStore, type LaunchAckAnswer } from '../stores/launchAckStore'
+import React, { useCallback, useLayoutEffect, useRef } from 'react'
+import { useLaunchAckStore } from '../stores/launchAckStore'
 import { useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { useSessionStore } from '../stores/sessionStore'
 import { resolveLaunchAccount } from '../utils/launchAccount'
@@ -65,10 +65,6 @@ export function launchAckState(p: { external: boolean; unknown: boolean }): stri
   return p.external ? LAUNCH_ACK_WORDS.retiring : LAUNCH_ACK_WORDS.notVerified
 }
 
-/** Is the More menu open? Escape is the menu's then (it closes the menu and
- *  leaves the question up), not the dialog's. */
-const moreMenuOpen = (): boolean => document.querySelector('[data-testid="launch-ack-more"]')?.getAttribute('aria-expanded') === 'true'
-const questionHasEscape = (): boolean => !moreMenuOpen()
 
 /** `suppressed`: a boot gate owns the screen. The queue is untouched; the
  *  awaiting launch keeps waiting and the confirm shows once the gates clear
@@ -76,7 +72,6 @@ const questionHasEscape = (): boolean => !moreMenuOpen()
 export default function LaunchAckConfirm({ suppressed = false }: { suppressed?: boolean }) {
   const pending = useLaunchAckStore((s) => s.queue[0] ?? null)
   const answer = useLaunchAckStore((s) => s.answer)
-  const switchAccount = useLaunchAckStore((s) => s.switchAccount)
   const snapshot = useProviderAccountsStore((s) => s.snapshot)
   const session = useSessionStore((s) => (pending ? s.sessions.find((x) => x.id === pending.sessionId) ?? null : null))
   const theme = useResolvedTheme()
@@ -93,16 +88,23 @@ export default function LaunchAckConfirm({ suppressed = false }: { suppressed?: 
     if (shown) shownAt.current = performance.now()
   }, [shown, requestId])
   /** False when the question is not armed yet, so nothing was answered. */
-  const reply = (id: number, a: LaunchAckAnswer): boolean => {
+  const reply = (id: number, yes: boolean): boolean => {
     const at = shownAt.current
     if (at !== null) {
       const since = performance.now() - at
       if (since >= 0 && since < LAUNCH_ACK_ARM_MS) return false
     }
-    if (typeof a === 'object') switchAccount(id, a.switchTo)
-    else answer(id, a)
+    answer(id, yes)
     return true
   }
+  // While the More menu is open, Escape is the menu's (it closes the menu
+  // and leaves the question up), not the dialog's. Read from this dialog's
+  // own More button (its aria-expanded), held by a ref.
+  const moreRef = useRef<HTMLSpanElement>(null)
+  const questionHasEscape = useCallback(
+    () => moreRef.current?.querySelector('[aria-haspopup="menu"]')?.getAttribute('aria-expanded') !== 'true',
+    [],
+  )
   useDialogEscape(() => { if (requestId !== undefined) reply(requestId, false) }, shown, questionHasEscape)
   if (!pending || suppressed) return null
 
@@ -138,15 +140,17 @@ export default function LaunchAckConfirm({ suppressed = false }: { suppressed?: 
         </NdLine>
         <NdFooter
           left={
-            <RowMenu
-              items={menu}
-              label={LAUNCH_ACK_WORDS.more}
-              title={LAUNCH_ACK_WORDS.more}
-              testId="launch-ack-more"
-              itemTestId={(key) => `launch-ack-${key}`}
-              triggerClass="kr-btn kr-btn--icon inline-flex items-center justify-center transition-colors focus-ring h-7"
-              trigger={<MoreGlyph />}
-            />
+            <span ref={moreRef} className="contents">
+              <RowMenu
+                items={menu}
+                label={LAUNCH_ACK_WORDS.more}
+                title={LAUNCH_ACK_WORDS.more}
+                testId="launch-ack-more"
+                itemTestId={(key) => `launch-ack-${key}`}
+                triggerClass="kr-btn kr-btn--icon inline-flex items-center justify-center transition-colors focus-ring h-7"
+                trigger={<MoreGlyph />}
+              />
+            </span>
           }
         >
           <NdButton onClick={() => reply(id, false)} testId="launch-ack-cancel" title={agent ? 'Do not retry this agent' : 'Do not start this session'} autoFocus>
