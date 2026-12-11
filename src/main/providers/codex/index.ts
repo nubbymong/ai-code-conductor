@@ -28,7 +28,7 @@ import { codexOperationBaseEnv } from './process-env'
 import { runCodexCli, defaultCodexRunDeps } from './cli-runner'
 import { codexCliEnv } from './cli-env'
 import { warmFirstStart } from '../../first-start-warmup'
-import { discoverCodex, noteCodexProven, codexMxcReadingFor, noteCodexMxcReading, checkCodexMxc, CODEX_MXC_CHECK_MS, CODEX_MXC_PROBES, useCodexSandboxPorts, restoreCodexMxcReading, codexMxcCheckWanted } from './discovery'
+import { discoverCodex, noteCodexProven, codexMxcReadingFor, noteCodexMxcReading, checkCodexMxc, CODEX_MXC_CHECK_MS, CODEX_MXC_PROBES, useCodexSandboxPorts, restoreCodexMxcReading, codexMxcCheckWanted, codexWindowsBuildKey } from './discovery'
 import type { CodexDiscovery, CodexDiscoveryDeps, CodexMxcCheckDeps, CodexMxcStore, CodexSandboxFs } from './discovery'
 import { atomicWriteFileDurable } from '../../atomic-write'
 import { CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from './cli-contract'
@@ -975,12 +975,16 @@ export function codexMxcScratch(parent: string = codexModelsScratchParent()): { 
   }
 }
 
-/** This Windows build ("10.0.26100"), as the system reports it, without
- *  its update number: that is not read without starting a process, and the
- *  check's own run says whether MXC works here. Part of the key a kept
- *  answer is stored under. */
+/** This Windows build as the key a kept answer is stored under
+ *  (discovery.ts codexWindowsBuildKey): the system's version, and the size
+ *  and change time of System32's processmodel.dll (review round 2: the
+ *  version has no update number, and MXC comes with cumulative updates).
+ *  One file's stat, no process started. */
 function readWindowsBuildNow(): string | null {
-  return process.platform === 'win32' ? os.release() || null : null
+  if (process.platform !== 'win32') return null
+  const root = process.env.SystemRoot || process.env.windir
+  const host = root && path.isAbsolute(root) ? realCodexSandboxFs.fileStamp(path.join(root, 'System32', 'processmodel.dll')) : null
+  return codexWindowsBuildKey(process.platform, os.release(), host)
 }
 function readWindowsBuild(): Promise<string | null> {
   return Promise.resolve(readWindowsBuildNow())

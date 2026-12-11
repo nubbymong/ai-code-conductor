@@ -1149,6 +1149,20 @@ describe('CXSB: the MXC answers kept between runs', async () => {
   const { realCodexSandboxFs } = await import('../../../../src/main/providers/codex/index')
   afterEach(() => { d.forgetCodexMxcReadings(); d.noteCodexProven({ state: 'missing', checkedAt: 0, compatibility: 'unknown' }); d.useCodexSandboxPorts({ fs: realCodexSandboxFs }) })
 
+  // Review round 2 (NIT): the system's version has no update number, and
+  // MXC comes with cumulative updates; the key adds the MXC host file's
+  // size and change time, so an update that replaces it asks again.
+  it('the build key: the system\'s version with the MXC host file\'s size and time, so an update that replaces it is another build', () => {
+    const key = d.codexWindowsBuildKey('win32', '10.0.26100', { size: 1000, mtimeMs: 5.7 })
+    expect(key).toBe('10.0.26100+pm:1000:5')
+    expect(d.codexWindowsBuildKey('win32', '10.0.26100', { size: 1024, mtimeMs: 5 })).not.toBe(key)
+    expect(d.codexWindowsBuildKey('win32', '10.0.26100', { size: 1000, mtimeMs: 9 })).not.toBe(key)
+    expect(d.codexWindowsBuildKey('win32', '10.0.26100', null)).toBe('10.0.26100')
+    expect(d.codexWindowsBuildKey('linux', '6.8.0', { size: 1, mtimeMs: 1 })).toBeNull()
+    expect(d.codexWindowsBuildKey('win32', '', null)).toBeNull()
+    expect(d.codexWindowsBuildKey('win32', undefined, null)).toBeNull()
+  })
+
   it('a check\'s answer is saved under the program, its version and the build, and taken back at the next start', async () => {
     const m = memoryStore()
     ports(m.store)
@@ -1252,7 +1266,12 @@ describe.skipIf(process.platform !== 'win32')('CXSB: discovery and the kept MXC 
     run: async () => ({ exitCode: 0, stdout: 'codex-cli 0.177.1\n', stderr: '', timedOut: false }),
     env: { SystemRoot: 'C:\\Windows' }, platform: 'win32' as const, versionHome: () => ({ home: 'C:\\h', dispose: () => {} }), now: () => 0,
   }) as never
-  const stored = (over: Record<string, unknown>) => ({ format: 1, readings: [{ executable: EXE, size: 100, mtimeMs: 5, ino: '42', version: '0.177.1', build: release(), denyRead: false, at: 1, ...over }] })
+  // Review round 2: the build the package reads, spelled here on its own:
+  // the system's version and, where it is, the MXC host file's size and time.
+  const { lstatSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const host = (() => { try { const st = lstatSync(join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'processmodel.dll')); return `+pm:${st.size}:${Math.floor(st.mtimeMs)}` } catch { return '' } })()
+  const stored = (over: Record<string, unknown>) => ({ format: 1, readings: [{ executable: EXE, size: 100, mtimeMs: 5, ino: '42', version: '0.177.1', build: release() + host, denyRead: false, at: 1, ...over }] })
   const { realCodexSandboxFs } = await import('../../../../src/main/providers/codex/index')
   afterEach(() => { d.forgetCodexMxcReadings(); d.noteCodexProven({ state: 'missing', checkedAt: 0, compatibility: 'unknown' }); d.useCodexSandboxPorts({ fs: realCodexSandboxFs }) })
 

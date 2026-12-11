@@ -269,8 +269,20 @@ export interface CodexSandboxPorts {
   fs: CodexSandboxFs
   /** Absent: answers are kept for this run of the app only. */
   store?: CodexMxcStore | null
-  /** This Windows build as the system reports it, or null. */
+  /** This Windows build as the answers' key (codexWindowsBuildKey), or null. */
   build?: () => string | null
+}
+
+/** Review round 2: this Windows build as the key a kept MXC answer is
+ *  stored under. The system's version ("10.0.26100") carries no update
+ *  number, and MXC comes with cumulative updates, so the key adds the size
+ *  and change time of System32's processmodel.dll, the system file that
+ *  hosts MXC, which an update that changes MXC replaces. Read with no
+ *  process started (index.ts readWindowsBuildNow); the file not readable:
+ *  the version alone. Null off Windows or with no version. */
+export function codexWindowsBuildKey(platform: NodeJS.Platform, release: string | null | undefined, host: { size: number; mtimeMs: number } | null): string | null {
+  if (platform !== 'win32' || typeof release !== 'string' || release === '') return null
+  return host ? `${release}+pm:${host.size}:${Math.floor(host.mtimeMs)}` : release
 }
 
 const NO_SANDBOX_FS: CodexSandboxFs = { readSmall: () => null, fileStamp: () => null }
@@ -527,9 +539,9 @@ export interface CodexMxcCheckDeps {
   /** One run, with its own deadline (CODEX_MXC_CHECK_MS). Never in place:
    *  the runner starts the program and is waited for. */
   run(cmd: CodexCommand, env: Record<string, string>): Promise<CodexRunResult>
-  /** This Windows build as the system reports it ("10.0.26100"), or null.
-   *  Without its update number: that is not read without starting a
-   *  process, and the check's own run says whether MXC works here. */
+  /** This Windows build as the answers' key (codexWindowsBuildKey), or
+   *  null: the system's version and the MXC host file's size and change
+   *  time, read without starting a process. */
   windowsBuild(): Promise<string | null>
   log?(line: string): void
 }
