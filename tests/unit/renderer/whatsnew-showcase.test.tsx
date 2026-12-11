@@ -780,7 +780,11 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
   // a beta.33 user read the same sixteen lines as before. Each is in the set
   // for an upgrade, and no build before beta.34 tells them.
   it('beta.34 tells its headline features to someone coming from beta.33, and no build before it does', () => {
-    const view = { anchor: '2.1.2', fresh: false, withClaude: true, withCodex: true }
+    // The anchor a beta.33 user really gets, from the rule itself, so a change
+    // to that rule shows here too.
+    const anchor = whatsNewAnchorFor({ seenVersion: '2.1.3-beta.33', currentVersion: '2.1.3-beta.34', releases: changelog })
+    expect(anchor).toBeDefined()
+    const view = { anchor: anchor!, fresh: false, withClaude: true, withCodex: true }
     const titlesAt = (v: typeof view, version: string): string[] =>
       W.summaryContent(v, changelog, version).sections.flatMap((s) => s.items.map((i) => i.title))
     const B34 = ['Memory, as one tree.', 'Freezes are recorded.', 'One Restart.', 'A notice after an update.', 'Tab name, session name.']
