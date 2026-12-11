@@ -1,0 +1,310 @@
+## 2026-12-11 -- beta.36 lane SVB, PR 1: usage on click in the Services overlay (Services and Sentinel v4)
+
+Lane SVB (branch feat/b36-services-sentinel-v4, base a8cad29fa). The owner
+approved the Services and Sentinel mockup v4 with no notes ("Approved v1,
+canvas 2db7e0ab91292cecba6c3577", 2026-12-11). This is PR 1 of the brief: the
+Services usage reads (parts 1, 2 and 3) and their share of the user-facing
+surfaces (part 6). PR 2, the Sentinel panel in the Services place and format
+(parts 4 and 5), is the next lane's. The decision is ADR-038.
+
+### What was built
+
+- **Helper 0.4.0, capability `usage`** (helper/src/usage.rs): offered last
+  in the holder hello, asked for in the ack. `usage.read {t, id}` is answered
+  by `usage.report {t, re, at, own: {cpu_us, rss}, session: {cpu_us, rss,
+  procs}}`, measured only when asked (no timer, no state between reads).
+  Windows reads the session's job accounting; Linux walks /proc for the
+  session's process session; macOS lists pids and reads each one's task
+  info. At most 512 bytes (194 at the largest figures), numbers only, the
+  walk capped at 256 processes and 32768 entries. A figure the system did
+  not give is null. Frozen in docs/remote/helper-protocol.md section 15 and
+  helper/fixtures (frames.json, limits.json, hello.json).
+- **Main** (src/main/services/app-usage.ts, src/main/helper-usage.ts): the
+  app's own read (getAppMetrics twice, 400 ms apart: main = Browser and
+  Utility, window = Tab, GPU) and a machine's read (every usage-acked holder
+  link of that machine, all at once, twice, 400 ms apart, under one 3 s
+  deadline). Two invoke-only channels, serviceHealth:appUsage and
+  serviceHealth:machineUsage (one string, capped at 128 in preload and
+  checked again in main). HolderConnection acks `usage` and gains
+  readUsage(), refused on a link that did not ack it.
+- **Renderer** (ConductorServicesPanel.tsx, services/UsageBlock.tsx,
+  services/useUsageRead.ts, servicesModel.ts, ServicesParts.tsx,
+  servicesCss.ts): in Advanced, the App head's chevron (its whole line) and
+  one after each machine card's name; one read per open, figures and time
+  together; a card's stats line led by Helper; the sections scroll under the
+  head with a fade at the foot, bounded 160 to 866 px as the page's fit
+  bounds it; an opened read is brought into view once, on its fold's own
+  transition end (at once under reduced motion), not before the block has
+  grown; the panel reads its layout when the reads, cards, services or view
+  change, on a scroll, a resize and a section's resize, never on every
+  render; v3's pixel fixes (panel 8 px under the title bar, the state pill's
+  own wrapper with the word in its own span, the note's 10 px check before
+  its words and its ellipsis, the chevrons' focus rings). Ids are unique: two
+  machines whose names slug the same get -2, -3 after the first.
+- **Surfaces:** changelog 2.1.3-beta.36 (and CHANGELOG.md), the Feature
+  Guide's Services entry and two known issues (a pre-0.4.0 helper's dashes;
+  the console host and setsid processes in no figure), the Services tip, the
+  Settings training step, docs/USER_GUIDE.md. The Machines step's pointer
+  (training-steps.ts, Services -> Session helpers) needed nothing.
+
+### Decisions and deviations
+
+- The report carries `re` (the read's id), as every other reply does, not
+  the brief's `id`.
+- A machine read asks one link per holder (session id and start time), a
+  usage-acked link first, so a holder with two links is counted once.
+- Main reports each session by the holder's session id; the renderer names
+  it as the sidebar does (This computer: the held sessions' tab ids; a
+  machine: each remote tab's helper id, the SHA-256 main makes, worked out in
+  the window). A partner terminal reads as its tab's name and "terminal"; a
+  holder no tab names reads Session.
+- Owner-question defaults used: Q5 (a session with an older helper or no
+  link is a line of dashes, totals add what answered, the chevron stays on,
+  a known-issues entry); Q8 (the helper goes to 0.4.0); Q9 (the 10 s health
+  ask is left as it is).
+- The note's tick is drawn for a note that worked only. The page draws one
+  tick (its notes are all successes); the build also says Not copied, Not
+  opened and Not restarted, and a green check on a refusal would be wrong, so
+  a refusal has none (padding 0 9px, the page's 7px only with a tick). The
+  words stay while the note fades, so the tick is never left over empty
+  words.
+- The helper-id derivation of a remote tab is still written twice (main's
+  remoteSessionId in src/main/remote-helper/session.ts and the renderer's
+  WebCrypto copy in useUsageRead.ts): session.ts is outside this lane's list,
+  and tests/unit/renderer/services-usage.test.tsx pins the two to the same
+  bytes and to main's source text, so a change on one side is red. The cache
+  of the renderer's copy now drops a tab that is gone.
+- A Windows job process the holder cannot open or read while it runs (an
+  elevated one) makes that session's memory and count null, never the sum of
+  the rest (helper/src/usage.rs, protocol section 15). Unit-pinned as source
+  text and by the Helper legs' compile and live read only: no Windows job in
+  CI holds an elevated process.
+- Files outside the lane's list, each for a reason:
+  - .github/workflows/ci.yml: the two steps that run the new Snap spec and
+    fail a retried or flaky run, the job timeouts (70/102/102 raised to
+    76/108/108 for the spec's slots), the dispatch input's text and the
+    comment on what the job uploads.
+  - helper/src/holder.rs: the holder answers usage.read (it only tries the
+    terminal's lock, never waits on it); helper/src/lib.rs: the module's
+    declaration; helper/Cargo.lock: follows the 0.4.0 bump in Cargo.toml.
+  - helper/tests/fixtures.rs, health.rs, hooks.rs and unsafe_notes.rs: the
+    offered-capabilities order and the unsafe-note check now include usage;
+    helper/tests/usage.rs is the new integration test (a real holder, a real
+    grandchild).
+  - tests/unit/scripts/helper-status-line.test.ts: its helper version and
+    capability pins moved with 0.4.0; tests/unit/scripts/helper-usage-line.test.ts
+    is the new contract pin of the Rust and the shared contract.
+  - tests/unit/remote-helper/no-electron-import.test.ts: the live device check
+    imports the new module and the plain-Node import pin lists it;
+    tests/live/remote-helper-device.live.ts reads a real machine's usage;
+    tests/e2e/remote-app-machine.spec.ts (S1) presses both chevrons over a
+    real helper, the one e2e with real held sessions.
+  - tests/unit/scripts/snap-e2e-job.test.ts counts the new spec's slots (76,
+    108 and 108 minutes) and its shots; tests/unit/main/session-helper-connection-usage.test.ts
+    and tests/unit/services/service-health-handlers.test.ts are the new tests
+    of the connection's usage flag and the two handlers.
+  - tests/unit/renderer/beta34-release-copy.test.ts pinned beta.34 as the top
+    changelog entry; with beta.36 on top it pins the order only, as the
+    beta.33 test does.
+
+### Security-sensitive touches (for the round before stable, planning #320)
+
+Betas skip the ADR-009 pass; these are the touches that round must attack:
+
+1. Two new IPC channels, serviceHealth:appUsage (no argument) and
+   serviceHealth:machineUsage (one string: a machine key, capped and checked;
+   an unknown key answers empty and sends nothing).
+2. A new helper protocol capability, `usage`: a new request a connected app
+   can make of a holder, refused unless acked, its report bounded and
+   numbers only.
+3. The helper's process walk: /proc reads on Linux, proc_listallpids and
+   proc_pidinfo on macOS, job accounting and process memory on Windows (new
+   unsafe FFI, each site with its SAFETY note, held by
+   helper/tests/unsafe_notes.rs).
+
+### Review round (2026-12-11)
+
+An independent review of the build (head 64e236961) found 14 items: 13 fixed
+in new commits on top (each code fix with a test that goes red without it; the
+Rust rule pinned as source text and by the Helper legs' compile, with no Rust
+mutant; the ADR and fragment wordings untested; the second helper-usage test
+is extra coverage that passes on the old code too), and 1 (D1 START) analysed
+with no code change:
+
+- A machine read was all or nothing: the first reads of every holder waited
+  together and the second reads started after, so one silent holder let the
+  3 s deadline pass with no second read sent and blanked the whole machine.
+  Each holder now reads, waits its own 400 ms and reads again on its own
+  chain, the chains side by side under the one deadline; only a holder that
+  did not answer both reads in time is unread, the totals add what answered.
+- The notice's tick, the 160 to 866 px bound of the sections' room, the card
+  chevrons' focus ring (1 px out, the App head's 3 px in) and the pill's word
+  span (.svc-st-w) now match the approved page; unit pins on each of the v3
+  pixels (the 8 px top, the pill's wrapper and span, the note's tick and
+  ellipsis) in conductor-services-panel.test.tsx.
+- Tests the brief lists as extended and this lane left alone in this round,
+  each for a reason: services-overlay.test.tsx, services-view-setting.test.tsx and
+  latest-helper-cards.test.tsx test the cards, the views and the setting,
+  none of which changed (the pill's new wrapper and word span keep its text,
+  so they stayed green unchanged; round 2 below did change
+  services-overlay.test.tsx); helper-health.test.ts tests the collector,
+  which this lane does not touch. The new reads and the v3 pixels are pinned
+  in services-usage.test.tsx and conductor-services-panel.test.tsx.
+- The known issue for a session with no tab open in the window (a line of
+  dashes) was missing from the Feature Guide; added with its workaround, and
+  the user guide's line names it.
+- Ids and test ids are unique when two machines' names slug the same.
+- The panel read its layout on every render; it reads it on a change.
+- The helper-id cache drops a tab that is gone; the design's stand-in name is
+  out of a source comment.
+- A Windows job member the holder cannot read makes the memory null.
+- ADR-038's two wordings; the e2e's sessions now carry tab ids and identity
+  colours, and one shot has the title bar's AICC group above the panel, the
+  8 px gap measured.
+- The Snap e2e job's D1 START (snap-windows.spec.ts) failed in two of the
+  build's four dispatches; see the proof below. No code change: it runs
+  before this lane's steps and on a path this lane does not touch.
+
+### Review round 2 (2026-12-11)
+
+The recheck of the fixes (two NITs), the ADR number, and the Fable review of
+the real shots (one MAJOR, three MINOR, four NITs). New commits on top; each
+code change has a test that goes red without it (mutants run, each red),
+except where a line says otherwise.
+
+- Recheck NIT 1: a second identical note (Copied after a faded Copied) was
+  the same text, so the status region said nothing; each note now keys its
+  words with a sequence number, a new text node every time.
+- Recheck NIT 2: the Review round paragraph above is reworded to say 13 fixed
+  and 1 analysed, and what each kind of fix is held by.
+- ADR number: beta.35 ships first and holds ADR-037 (the Windows
+  sandbox), so this lane's decision is ADR-038 (file renamed, title and the
+  two references changed; no other ADR touched).
+- UX MAJOR, the opened machine read was cut off in a short window: the block
+  opened with two group totals and the session lines came when the answer
+  landed, after the one reveal. While the read is under way the block now
+  lists the sessions the app already knows there (This computer's held
+  sessions; a machine's remote tabs and their partner terminals), named and
+  coloured, empty cells, and the answer fills the same lines in place. If the
+  answer changes how many lines there are, the read is shown once more, only
+  when its card then ends below the box and not before its first reveal. The
+  Snap stand-in answers after 500 ms and checks the card is whole in the box;
+  S1 checks the card is inside the box before its usage shot.
+- UX MINOR, the app's read under the App head: drawn as a card of its section
+  (the tray's surface and line, radius 9, padding 3 and 5, the top highlight,
+  its head at the section's own top); the Snap spec compares its colours and
+  radius with the tray's.
+- UX MINOR, a black band between the columns: the panel's scrollbar tracks
+  (panel, sections, event log, tables) are transparent as on the page.
+- UX MINOR, the Session header cell of the PTY and Watchdog tables was 11 px
+  and bright: the header rule names it, after the row rule (carried since
+  beta.32).
+- UX NIT, one terminal had two names: the PTY and Watchdog lists now name a
+  partner terminal as Usage does (its tab's name and "terminal"), from one
+  function (terminalName in servicesModel.ts).
+- UX NIT, the panel stood 15 px short in a short window: its height is 100vh
+  less 49 and its sections' room 100vh less 103 (12 px clear of the foot, as
+  the design's fit() leaves it). The sideways rule (the panel moves left by what
+  the window lacks) is carried from beta.32 and is left to the orchestrator.
+- UX NIT, nothing snaps on the Simple and Advanced switch: the chevrons, the
+  Helper word and the usage blocks are always mounted and the panel's styles
+  ease them with the view; out of sight, room, focus and press in Simple. A
+  shut block keeps what it showed while it eases away. This changed
+  services-overlay.test.tsx (its parts() helper skips the Helper word and one
+  text pin reads the line without it), services-usage.test.tsx and the two
+  e2e specs (they count what is in sight in Simple).
+- UX NIT, three carried colours (a hot figure yellow, "reachable" green,
+  section labels text-secondary): not changed. They have been in since
+  beta.32, outside this lane's diff, and the Services v3 record (owner
+  2026-12-08, R2: colour on the states, charts and times, not grey) can
+  account for the first two; the third is a token the eye cannot tell apart.
+  The orchestrator's call.
+
+### Review round 3 (2026-12-11)
+
+The recheck of round 2 found two MINORs; new commits on top, one line each.
+
+- MINOR 1, a phantom partner line: the list of lines a machine's read shows
+  while it is under way named "<tab> terminal" for every remote tab, but a
+  partner terminal starts only when the user first opens it (App mounts it
+  lazily), so a tab whose partner was never opened showed a line for a
+  terminal that does not run, and the line vanished with the answer. A partner
+  line is now listed only when the renderer's record of started terminals
+  (ptyTracker's hasSpawned, set at the spawn and cleared at an exit or a close;
+  the integrity snapshot would lag, it comes from throttled reports) holds it.
+  The partner is still named when the helper's answer lists it. Two tests are
+  red without it (a partner never opened, a partner that has ended); three
+  mutants run, each red (the old rule: 2 failed; no partner line ever: 3
+  failed; naming gated on the record: 1 failed). Held back: the record is read
+  at each render and is not a subscription, so a partner opened while a read
+  is under way is listed from the next render, and the answer lists it anyway.
+- MINOR 2, run 48871428966 red outside the lane: Test part 1 on windows-2025
+  ended two cases of tests/unit/main/secret-ref-shell-parse.test.ts at the 30 s
+  default (44.6 s and 64.2 s); the file took 152.6 s against 13.3 s in run
+  48860145919 (bfffa72bb), every shell-starting file in the job was slower
+  (session-folder-real-shell 448.3 s against 368.0 s, launcher-lookup-powershell
+  148.3 s against 122.1 s, user-args-powershell 95.0 s against 64.8 s), and the
+  same part passed on windows-11-arm. The lane does not touch the file. Its
+  cases start a real shell per runnable shell (two on Windows), each start
+  bounded at 60 s, so a case may spend 120 s inside its own bounds; the cases
+  and the probe now have that plus 30 s (vi.setConfig, as the owner-only folders
+  suite on the beta.35 line gives its cases room), the bound of each start and
+  the assertions unchanged. Not run here: the file is host-quarantined (CI
+  only), so there is no mutant for it; the typecheck covers the new config.
+  vitest.config.ts is not touched: its note on this file's arm64 cases stays as
+  it is.
+- Commit 859e3d4d4's header is 155 characters, over commitlint's 120. It is
+  already pushed, so history is not rewritten; only the pull request title is
+  checked in CI and the beta pull request is squashed. Every commit of this
+  round has a header under 100.
+- Security-sensitive paths: none touched in this round (one renderer file, one
+  renderer test and one quarantined main-side test).
+- Local guards: the one known red of this PC (installer-branding-guard,
+  expected 26.15.3 to be 26.18.0, the shared install predates DEP); all else
+  green. The run of this round's tip is in the lane's return.
+
+### Proof so far
+
+Dispatches of ci.yml on this branch (a push starts nothing; no job was ever
+re-run):
+
+- 48834475458 (23111d42f, helper only): every Helper leg green (Windows x64
+  and arm64, Linux x64 and arm64, macOS arm64 and x64 under Rosetta); each
+  printed a real report before and after a grandchild (procs 1 then 2,
+  session memory up).
+- 48840808924 (e36579bf1): all remote legs green (S1 with both reads);
+  Snap e2e red on this lane's test 3, where main's live service updates
+  overwrote the stand-in helper row (fixed in 6747b3007); Test part 2 on
+  Windows arm64 red in two files outside the lane, green in the next runs.
+- 48845091777 (6747b3007): all green but Snap e2e, where test 4 caught a real
+  bug: opening a read scrolled about 25 px early because the scroll ran
+  before the block had grown (fixed in 68c47e1f3, on the fold's own
+  transition end).
+- 48847597876 (68c47e1f3): remote legs green; Snap e2e red on D1 START
+  (snap-windows.spec.ts) and on this lane's test 4 (it looked for the fade
+  without scrolling to the top first; fixed in 64e236961); Test part 2 on
+  Windows x64 red in tests/unit/main/insights-run-terminal.test.ts, outside
+  the lane, green in runs 2 and 4.
+- 48849160117 (64e236961): 29 jobs green; Snap e2e red on D1 START only, all
+  five of this lane's tests passing in that job.
+- 48857682400 (a483b7453, helper only): the Windows job-member rule compiled
+  and ran on every Helper leg.
+- 48860145919 (bfffa72bb): every job green, attempt 1.
+- 48871428966 (d32edf1ae): every job green but Test part 1 on windows-2025
+  (secret-ref-shell-parse, review round 3 above); not re-run.
+
+D1 START, read from the run's own files: the Claude Code tab sits at the
+PowerShell 5.1 banner for 31 s and the stand-in never launches. The step
+that runs the spec is the Snap step, first in the job, before every step of
+this lane, and the Services panel mounts only once it is opened, so the
+failing path is not on this lane's code. Its main lines in the two red runs
+show a slow runner (main loop stalled 1767 ms and taskkill took 1072 ms to
+start in run 48849160117; taskkill 776 ms in 48847597876), none in the green
+run 48845091777. The spec's own header names this class (planning #513). The
+spec has not failed at D1 in the 32 earlier Snap dispatches of the last two
+days on other branches (one red there, a press on a slow runner).
+
+Unit: the helper-usage line pins, the main reads (grouping, two reads, each
+holder on its own chain, the shared answer, no timer left, the deadline, an
+unknown key, the collector untouched, the preload's two functions), the
+renderer (services-usage, conductor-services-panel), the known issues.

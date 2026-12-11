@@ -1,0 +1,419 @@
+/**
+ * 2.1.3-beta.36 (lane SVB): the Services overlay's usage reads, shot in the
+ * built app with its real stylesheet, dark, beside the approved Services and
+ * Sentinel mockup v4 (canvas 2db7e0ab91292cecba6c3577, approved with no
+ * notes). The owner's asks: "I was thikning in advanced mode perhaps yes but
+ * obviously only when clciked so its not slamming stats int he background -
+ * also would be good to sepaarte the main AICC app as well on this
+ * machine?" and "IM really confused where do i see the app usage vs helper
+ * usage here?". Each shot is asserted on what it must show before it is
+ * taken:
+ *
+ * - services-simple.png (1600 by 1000): Simple, no chevron in sight and no read (the chevrons,
+ *   the Helper word and the blocks are there, out of sight, so the view's switch eases them).
+ * - services-app-usage.png (1600 by 1000): Advanced, the App head's chevron
+ *   pressed: the app's own read, REAL (getAppMetrics in this built app,
+ *   read twice 400 ms apart): the AICC app's total, then main, window and
+ *   GPU, with the time it was read; each card's line led by Helper.
+ * - services-machine-usage.png (1600 by 1000): This computer's chevron
+ *   pressed: its Helper, then Sessions, their total and one line each, each
+ *   with its sidebar colour (two tabs are restored from a seeded session
+ *   list, each on an identity colour, and the held sessions the spec answers
+ *   with name them by tab id).
+ * - services-in-titlebar.png (1600 by 1000): the title bar's AICC group and
+ *   the panel under it, both reads open: the panel stands 8 px under the
+ *   group (measured, and in the shot).
+ * - services-short.png and services-short-end.png (1280 by 720): both reads
+ *   open in a short window: the sections scroll under the head and fade at
+ *   the foot while there is more below; at the end the fade is gone. Opening
+ *   a read lower down brings it into view, once (measured, not shot).
+ * - services-chevron-off.png (1280 by 720): the helper off: This computer's
+ *   chevron is off, and a press reads nothing.
+ *
+ * This computer's helper, its report and its read are answered as main
+ * answers them (the session helper's service row in serviceHealth:get,
+ * machines:status, serviceHealth:helpers and serviceHealth:machineUsage,
+ * handled in the main process by this spec; the other service rows are the
+ * app's own, as read when the spec starts), so the card is healthy with two
+ * sessions and a known read; the real read over
+ * a real helper's links is the remote preview's S1 (remote-app-machine.spec.ts,
+ * on Linux, macOS and Windows app machines) and the remote device live check.
+ * The app's read is the app's own, unanswered.
+ *
+ * The shots and services-sentinel-v4-readings.json go to SERVICES_E2E_OUT
+ * (default test-results/services-sentinel-v4); each reading is printed as one
+ * `[services-v4]` line.
+ *
+ * It runs on CI as a step of the dispatched Snap e2e job (ci.yml, the Windows
+ * runner); no pull request or push runs it.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { test, expect, type Locator, type Page } from '@playwright/test'
+import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
+
+const OUT = process.env.SERVICES_E2E_OUT ?? path.resolve(__dirname, '../../test-results/services-sentinel-v4')
+const MB = 1024 * 1024
+
+/** The two tabs restored at the start, each on an identity colour, so the
+ *  machine's read names the held sessions as the sidebar does (stand-in names). */
+const TABS = [
+  { id: 'services-e2e-1', label: 'App Dev', key: 'slate-blue' },
+  { id: 'services-e2e-2', label: 'Docs', key: 'rose' },
+] as const
+
+/** The CLI's stand-in: answers a version check and, in a tab, says it is ready and waits. */
+function standInScript(): string {
+  return [
+    'const argv = process.argv.slice(2)',
+    "if (argv.includes('--version') || argv.includes('-v')) { process.stdout.write('2.1.332 (Claude Code)' + String.fromCharCode(10)); process.exit(0) }",
+    'if (!process.stdin.isTTY) process.exit(0)',
+    "process.stdout.write('Services stand-in: ready' + String.fromCharCode(13, 10))",
+    'if (process.stdin.setRawMode) process.stdin.setRawMode(true)',
+    "process.stdin.setEncoding('utf8')",
+    "process.stdin.on('data', (c) => { if (c.includes(String.fromCharCode(3))) process.exit(0) })",
+    "process.stdin.on('end', () => process.exit(0))",
+    'setInterval(() => {}, 1000)',
+    '',
+  ].join('\n')
+}
+
+/** Writes the stand-in into `dir` behind npm's cmd shim; answers the folder to put first on PATH. */
+function installStandIn(dir: string): string {
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, 'stand-in.js'), standInScript())
+  fs.writeFileSync(path.join(dir, 'claude.cmd'), [
+    '@ECHO off', 'GOTO start', ':find_dp0', 'SET dp0=%~dp0', 'EXIT /b', ':start', 'SETLOCAL', 'CALL :find_dp0',
+    `SET "_prog=${process.execPath}"`,
+    'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%stand-in.js" %*', '',
+  ].join('\r\n'))
+  return dir
+}
+
+/** The two tabs to restore, as the session list the app saved. */
+function seed(dataDir: string): void {
+  const work = path.join(dataDir, 'work')
+  fs.mkdirSync(work, { recursive: true })
+  const sessions = TABS.map((t) => ({ id: t.id, label: t.label, workingDirectory: work, color: '', identityColorKey: t.key, sessionType: 'local', provider: 'claude' }))
+  const config = path.join(dataDir, 'resources', 'CONFIG')
+  fs.mkdirSync(config, { recursive: true })
+  fs.writeFileSync(path.join(config, 'session-state.json'), JSON.stringify({ sessions, activeSessionId: TABS[0].id, savedAt: Date.now() }, null, 2))
+}
+
+let ctx: IsolatedApp | undefined
+const readings: Record<string, unknown> = {}
+
+function record(key: string, value: unknown): void {
+  readings[key] = value
+  console.log(`[services-v4] ${key} ${JSON.stringify(value)}`)
+  fs.mkdirSync(OUT, { recursive: true })
+  fs.writeFileSync(path.join(OUT, 'services-sentinel-v4-readings.json'), JSON.stringify(readings, null, 2))
+}
+
+const page = (): Page => {
+  if (!ctx) throw new Error('the app did not start')
+  return ctx.page
+}
+const panel = (): Locator => page().locator('[data-testid="services-panel"]')
+const pill = (): Locator => page().locator('[data-conductor-pill]').first()
+
+/** The window on the primary display at this size, shown, so it is laid out
+ *  and drawn. The runner's screen can be smaller than the size asked (run
+ *  48847597876: the window held at about 1024 by 728), so the page is also
+ *  laid out at that size where Playwright can set it; what was drawn is
+ *  recorded, and the shots are named by what was asked. */
+async function size(width: number, height: number): Promise<void> {
+  const app = ctx!.app
+  const area = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
+  const win = await app.browserWindow(page())
+  await win.evaluate((w, b) => { w.setBounds(b); w.show() }, { x: area.x, y: area.y, width: Math.min(width, area.width), height: Math.min(height, area.height) })
+  let emulated = true
+  try { await page().setViewportSize({ width, height }) } catch { emulated = false }
+  await page().waitForTimeout(600)
+  const drawn = await page().evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+  record(`size-${width}x${height}`, { asked: { width, height }, workArea: { width: area.width, height: area.height }, emulated, drawn })
+}
+
+/** Answer these channels in the main process as main answers them. A read's
+ *  time (`at`) is when it is answered, and `late` holds a channel's answer
+ *  back that many ms: a real machine read takes 400 ms or more (two reads
+ *  400 ms apart), so the block is open, with its lines, well before the
+ *  figures arrive. */
+async function answer(answers: Record<string, unknown>, late: Record<string, number> = {}): Promise<void> {
+  await ctx!.app.evaluate(({ ipcMain }, a) => {
+    for (const [channel, value] of Object.entries(a.answers)) {
+      ipcMain.removeHandler(channel)
+      const wait = a.late[channel] ?? 0
+      ipcMain.handle(channel, async () => {
+        if (wait > 0) await new Promise<void>((resolve) => { setTimeout(resolve, wait) })
+        return value && typeof value === 'object' && 'at' in value ? { ...value, at: Date.now() } : value
+      })
+    }
+  }, { answers, late })
+}
+
+/** What a read of This computer takes in a real app (the helper's two reads, 400 ms apart, and a little). */
+const READ_TAKES_MS = 500
+
+/** Send this event to the window as main sends it. */
+async function send(channel: string, payload: unknown): Promise<void> {
+  await ctx!.app.evaluate(({ BrowserWindow }, a) => {
+    for (const w of BrowserWindow.getAllWindows()) w.webContents.send(a.channel, a.payload)
+  }, { channel, payload })
+}
+
+type Rows = { services: Array<{ id: string; state: string }> }
+const readRows = (): Promise<Rows> => page().evaluate(() => (window as never as { electronAPI: { serviceHealth: { get: () => Promise<unknown> } } }).electronAPI.serviceHealth.get()) as Promise<Rows>
+
+/** The app's own service rows, as it reads them once they have settled, with
+ *  the session helper's row in this state: that row decides This computer's
+ *  card. Answered for the panel's first read, and kept in every update main
+ *  sends after it (main sends the rows again whenever a figure moves, so the
+ *  other rows stay live); one is sent at once. */
+async function serviceRows(helper: 'listening' | 'stopped'): Promise<void> {
+  await expect.poll(async () => (await readRows()).services.filter((r) => r.id !== 'helper' && (r.state === 'starting' || r.state === 'restarting')).map((r) => r.id), { timeout: 45_000 }).toEqual([])
+  const snap = await readRows()
+  const rows = { ...snap, services: snap.services.map((r) => (r.id === 'helper' ? { ...r, state: helper } : r)) }
+  await answer({ 'serviceHealth:get': rows })
+  await ctx!.app.evaluate(({ BrowserWindow }, state) => {
+    const g = globalThis as unknown as { svcHelperState?: string }
+    g.svcHelperState = state
+    for (const w of BrowserWindow.getAllWindows()) {
+      const wc = w.webContents as unknown as { send: (channel: string, ...args: unknown[]) => void; svcKept?: boolean }
+      if (wc.svcKept) continue
+      const sendOn = wc.send.bind(wc)
+      wc.send = (channel: string, ...args: unknown[]) => {
+        const p = args[0] as { services?: Array<{ id: string }> } | undefined
+        if (channel === 'serviceHealth:update' && p && Array.isArray(p.services)) {
+          args[0] = { ...p, services: p.services.map((r) => (r.id === 'helper' ? { ...r, state: g.svcHelperState } : r)) }
+        }
+        sendOn(channel, ...args)
+      }
+      wc.svcKept = true
+    }
+  }, helper)
+  await send('serviceHealth:update', rows)
+}
+
+/** The pointer off the panel, so a shot shows no hover. */
+const away = (): Promise<void> => page().mouse.move(2, 2)
+
+const SID_1 = 'pt' + 'a'.repeat(30)
+const SID_2 = 'pt' + 'b'.repeat(30)
+
+function status(state: 'ready' | 'off'): Record<string, unknown> {
+  const now = Date.now()
+  return {
+    id: 'this-computer',
+    name: 'This computer',
+    helper: { state, version: '0.4.0' },
+    sessions: state === 'off' ? [] : [
+      { id: SID_1, kind: 'plain', label: 'App Dev', startedAt: now - 3_600_000, attached: true, tabOpen: true, tabId: TABS[0].id },
+      { id: SID_2, kind: 'plain', label: 'Docs', startedAt: now - 1_800_000, attached: true, tabOpen: true, tabId: TABS[1].id },
+    ],
+  }
+}
+
+function helpers(): Record<string, unknown> {
+  const now = Date.now()
+  return {
+    capturedAt: now,
+    since: now - 86_400_000,
+    machines: [{
+      id: 'this-computer', holders: 2, answered: 2, older: 0, held: 2, cpu: 30, mem: 76 * MB, up: 3600, started: now - 3_600_000,
+      errors: 0, version: [0, 4, 0], readAt: now - 1000, history: { cpu: [], mem: [] }, linkedAt: now - 3_600_000, lostAt: null,
+    }],
+    events: [],
+  }
+}
+
+const MACHINE_READ = {
+  machine: 'this-computer', at: 1, helper: { cpu: 30, mem: 76 * MB },
+  sessions: [{ session: SID_1, cpu: 640, mem: 1229 * MB }, { session: SID_2, cpu: 20, mem: 210 * MB }], unread: 0,
+}
+
+test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 lane SVB)', () => {
+  test.describe.configure({ mode: 'serial' })
+  test.skip(process.platform !== 'win32', 'the dispatched Snap e2e job runs it on the Windows runner')
+
+  test.beforeAll(async () => {
+    test.setTimeout(150_000)
+    fs.mkdirSync(OUT, { recursive: true })
+    ctx = await launchIsolatedApp({
+      seedExtra: seed,
+      env: (dataDir) => {
+        const bin = installStandIn(path.join(dataDir, 'stand-in'))
+        return { PATH: [bin, process.env.PATH ?? ''].join(path.delimiter) }
+      },
+    })
+    // The two tabs are restored (the boot's own question), so the sidebar has
+    // sessions to name and colour the machine's read by.
+    const resume = page().getByRole('dialog', { name: /Resume previous sessions/i })
+    await expect(resume).toBeVisible({ timeout: 30_000 })
+    await resume.getByRole('button', { name: 'Resume' }).click()
+    await page().locator('[data-testid="panel-tab-running"]').click()
+    await expect(page().locator('.session-card')).toHaveCount(TABS.length, { timeout: 45_000 })
+    await answer({ 'machines:status': status('ready'), 'serviceHealth:helpers': helpers(), 'serviceHealth:machineUsage': MACHINE_READ }, { 'serviceHealth:machineUsage': READ_TAKES_MS })
+    await serviceRows('listening')
+    await size(1600, 1000)
+  })
+
+  test.afterAll(async () => {
+    await closeIsolatedApp(ctx)
+  })
+
+  test('Simple: no chevron in sight and no read', async () => {
+    await pill().click()
+    await expect(panel()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
+    await expect(panel()).toHaveAttribute('data-view', 'simple')
+    await expect(panel().locator('[data-helper="this-computer"]')).toHaveCount(1, { timeout: 15_000 })
+    // They are mounted and out of sight (visibility hidden, no room): the switch to Advanced eases them in.
+    await expect(panel().locator('[data-testid="svc-app-expand"], [data-testid="svc-helper-this-computer-expand"]')).toHaveCount(2)
+    await expect(panel().locator('.svc-exp:visible')).toHaveCount(0)
+    await expect(panel().locator('.svc-who:visible')).toHaveCount(0)
+    await expect(panel().locator('.svc-use:visible')).toHaveCount(0)
+    await expect(panel().locator('[data-testid="svc-main-scroll"]')).toHaveCount(1)
+    await away()
+    await page().waitForTimeout(500)
+    await panel().screenshot({ path: path.join(OUT, 'services-simple.png') })
+    record('simple', { chevrons: 0 })
+  })
+
+  test('Advanced: the App head\'s chevron reads the app itself, once', async () => {
+    await panel().locator('[data-testid="services-view-advanced"]').click()
+    await expect(panel()).toHaveAttribute('data-view', 'advanced')
+    await expect(panel().locator('[data-testid="svc-helper-this-computer-stats-who"]')).toHaveText('Helper', { timeout: 15_000 })
+    const head = panel().locator('[data-testid="svc-app-expand"]')
+    await expect(head).toHaveAttribute('aria-expanded', 'false')
+    await head.click()
+    await expect(head).toHaveAttribute('aria-expanded', 'true')
+    const use = panel().locator('[data-testid="svc-app-usage"]')
+    await expect(use).toHaveAttribute('data-read', '', { timeout: 10_000 })
+    await expect(panel().locator('[data-testid="svc-app-usage-time"]')).toHaveText(/^\d\d:\d\d:\d\d$/)
+    for (const part of ['total', 'main', 'window']) await expect(panel().locator(`[data-testid="svc-app-usage-app-${part}"] [data-cell="mem"]`)).toHaveText(/\d/)
+    const rows = await use.locator('.svc-use-r').evaluateAll((els) => els.map((e) => Array.from(e.children).map((c) => (c.textContent ?? '').trim())))
+    expect(rows.map((r) => r[0])).toEqual(['AICC app', 'main', 'window', 'GPU'])
+    // The read is a card of its section: the services' tray's own surface and line, radius 9.
+    const look = await page().evaluate(() => {
+      const block = getComputedStyle(document.querySelector('[data-testid="svc-app-usage"] .svc-use-g')!)
+      const tray = getComputedStyle(document.querySelector('[data-testid="services-panel"] .svc-sec .svc-tray')!)
+      return { block: [block.backgroundColor, block.borderTopColor, block.borderTopLeftRadius], tray: [tray.backgroundColor, tray.borderTopColor, tray.borderTopLeftRadius] }
+    })
+    record('app-usage-card', look)
+    expect(look.block).toEqual(look.tray)
+    await away()
+    await page().waitForTimeout(500)
+    await panel().screenshot({ path: path.join(OUT, 'services-app-usage.png') })
+    record('app-usage', rows)
+  })
+
+  test('Advanced: This computer\'s chevron reads its helper and its sessions, in the panel 8 px under the AICC group', async () => {
+    const chevron = panel().locator('[data-testid="svc-helper-this-computer-expand"]')
+    await expect(chevron).not.toHaveAttribute('aria-disabled', 'true')
+    await chevron.click()
+    const use = panel().locator('[data-testid="svc-helper-this-computer-usage"]')
+    // Under way (the answer takes ~500 ms) the block already has its session lines, named, with no figure: it opens at its height.
+    await expect(use.locator('.svc-use-r[data-session]')).toHaveCount(TABS.length)
+    await expect(use).toHaveAttribute('data-read', '', { timeout: 10_000 })
+    const rows = await use.locator('.svc-use-r').evaluateAll((els) => els.map((e) => Array.from(e.children).map((c) => (c.textContent ?? '').trim())))
+    expect(rows).toEqual([['Helper', '0.3%', '76 MB'], ['Sessions', '6.6%', '1.4 GB'], ['App Dev', '6.4%', '1.2 GB'], ['Docs', '0.2%', '210 MB']])
+    // Each session has its sidebar colour (its row carries --own: an identity colour, not the muted grey a session with no tab gets), and the two differ.
+    await expect(use.locator('.svc-use-r[style*="--own"]')).toHaveCount(2)
+    const dots = await use.locator('.svc-use-dot').evaluateAll((els) => els.map((e) => getComputedStyle(e).backgroundColor))
+    expect(dots).toHaveLength(2)
+    expect(dots[0]).not.toBe(dots[1])
+    record('machine-usage-dots', { dots })
+    await away()
+    await page().waitForTimeout(500)
+    await panel().screenshot({ path: path.join(OUT, 'services-machine-usage.png') })
+    record('machine-usage', rows)
+    // With both reads open, the panel stands 8 px under the title bar's AICC group; shot with it.
+    const group = page().locator('[data-testid="status-group-aicc"]')
+    const g = await group.boundingBox()
+    const p = await panel().boundingBox()
+    if (!g || !p) throw new Error('the group or the panel is not drawn')
+    const gap = p.y - (g.y + g.height)
+    record('under-group', { group: g, panel: { x: p.x, y: p.y, width: p.width, height: p.height }, gap })
+    expect(gap).toBeGreaterThan(7.5)
+    expect(gap).toBeLessThan(8.5)
+    await away()
+    await page().waitForTimeout(300)
+    const drawn = await page().evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+    const left = Math.max(0, Math.min(g.x, p.x) - 12)
+    const right = Math.min(drawn.width, Math.max(g.x + g.width, p.x + p.width) + 12)
+    const bottom = Math.min(drawn.height, p.y + p.height + 12)
+    await page().screenshot({ path: path.join(OUT, 'services-in-titlebar.png'), clip: { x: left, y: 0, width: right - left, height: bottom } })
+  })
+
+  test('A short window: the sections scroll under the head, fading while more is below; an opened read comes into view', async () => {
+    await size(1280, 720)
+    const sc = panel().locator('[data-testid="svc-main-scroll"]')
+    const measure = () => sc.evaluate((el) => ({ top: el.scrollTop, client: el.clientHeight, height: el.scrollHeight, more: el.hasAttribute('data-more') }))
+    // From the top (the reveal before may have taken the list to its end).
+    await sc.evaluate((el) => { el.scrollTop = 0 })
+    await expect.poll(async () => (await measure()).more, { timeout: 5_000 }).toBe(true)
+    const first = await measure()
+    expect(first.height).toBeGreaterThan(first.client)
+    // The panel itself does not scroll: its head stays.
+    expect(await panel().evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true)
+    await away()
+    await panel().screenshot({ path: path.join(OUT, 'services-short.png') })
+    await sc.evaluate((el) => { el.scrollTop = el.scrollHeight })
+    await expect.poll(async () => (await measure()).more, { timeout: 5_000 }).toBe(false)
+    await away()
+    await page().waitForTimeout(300)
+    await panel().screenshot({ path: path.join(OUT, 'services-short-end.png') })
+    // Closed, scrolled to the top, and opened again: the card is brought into view.
+    const chevron = panel().locator('[data-testid="svc-helper-this-computer-expand"]')
+    await chevron.click()
+    await expect(chevron).toHaveAttribute('aria-expanded', 'false')
+    await sc.evaluate((el) => { el.scrollTop = 0 })
+    await page().waitForTimeout(400)
+    const where = () => page().evaluate(() => {
+      const box = document.querySelector('[data-testid="svc-main-scroll"]')!.getBoundingClientRect()
+      const card = document.querySelector('[data-helper="this-computer"]')!.getBoundingClientRect()
+      return { boxTop: Math.round(box.top), boxBottom: Math.round(box.bottom), cardTop: Math.round(card.top), cardBottom: Math.round(card.bottom) }
+    })
+    const closed = await where()
+    await chevron.click()
+    await expect(panel().locator('[data-testid="svc-helper-this-computer-usage"]')).toHaveAttribute('data-read', '', { timeout: 10_000 })
+    // The list moves once the block has opened (its 220 ms), then scrolls smoothly.
+    const inView = (w: { boxTop: number; boxBottom: number; cardTop: number; cardBottom: number }) => w.cardTop >= w.boxTop && (w.cardBottom <= w.boxBottom + 1 || w.cardTop <= w.boxTop + 8)
+    await expect.poll(async () => inView(await where()), { timeout: 5_000 }).toBe(true)
+    await page().waitForTimeout(400)
+    const seen = await where()
+    const after = await measure()
+    // The card is whole in the box, its last session line in view (a read that takes 500 ms, as a real one does,
+    // adds no line after the block has opened).
+    if (seen.cardBottom - seen.cardTop <= seen.boxBottom - seen.boxTop) expect(seen.cardBottom).toBeLessThanOrEqual(seen.boxBottom + 1)
+    // The read (four lines, over 100 px) would end below the box: it scrolled.
+    const needed = closed.cardBottom + 100 > closed.boxBottom
+    record('short', { first, closed, seen, after, needed })
+    if (needed) expect(after.top).toBeGreaterThan(0)
+    expect(inView(seen)).toBe(true)
+  })
+
+  test('The helper off: This computer\'s chevron is off and reads nothing; Simple shows none', async () => {
+    test.setTimeout(60_000)
+    const chevron = panel().locator('[data-testid="svc-helper-this-computer-expand"]')
+    await chevron.click()
+    await expect(chevron).toHaveAttribute('aria-expanded', 'false')
+    await panel().locator('[data-testid="svc-app-expand"]').click()
+    await panel().locator('[data-testid="svc-main-scroll"]').evaluate((el) => { el.scrollTop = 0 })
+    await answer({ 'machines:status': status('off') })
+    await serviceRows('stopped')
+    // The panel reads the status again on its next read (every 10 s); the row
+    // is sent at once.
+    await expect(chevron).toHaveAttribute('aria-disabled', 'true', { timeout: 25_000 })
+    await chevron.dispatchEvent('click')
+    await page().waitForTimeout(300)
+    await expect(chevron).toHaveAttribute('aria-expanded', 'false')
+    await expect(panel().locator('[data-testid="svc-helper-this-computer-usage"]')).not.toHaveAttribute('data-reading', '')
+    await away()
+    await page().waitForTimeout(500)
+    await panel().screenshot({ path: path.join(OUT, 'services-chevron-off.png') })
+    await panel().locator('[data-testid="services-view-simple"]').click()
+    await expect(panel().locator('.svc-exp:visible')).toHaveCount(0)
+    record('off', { disabled: true })
+  })
+})

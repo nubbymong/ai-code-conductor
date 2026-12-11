@@ -388,7 +388,7 @@ describe('ConductorServicesPanel: the App section', () => {
     const panel = r.container.querySelector('[role="dialog"]') as HTMLElement
     expect(panel.classList.contains('svc-panel')).toBe(true)
     const rule = /\.svc-panel \{([^}]*)\}/.exec(SERVICES_CSS)?.[1] ?? ''
-    expect(rule).toMatch(/max-height: calc\(100vh - 4rem\)/)
+    expect(rule).toMatch(/max-height: calc\(100vh - 49px\)/)
     expect(rule).toMatch(/overflow: hidden auto/)
   })
 
@@ -476,5 +476,207 @@ describe('ConductorServicesPanel: the MCP server\'s Relaunch and the fallback\'s
     expect(why.getAttribute('data-open')).toBe('true')
     expect(why.querySelector('[data-reason]')!.textContent).toBe('Exited 6 times')
     expect(why.querySelector('.svc-act')).toBeNull()
+  })
+})
+
+// 2.1.3-beta.36 (lane SVB): the v3 pixels the approved Services and Sentinel v4
+// page differs on, and what the panel does with its layout reads.
+describe('the v4 page\'s pixels on the v3 overlay (2.1.3-beta.36)', () => {
+  let unmount: () => void
+  afterEach(() => {
+    unmount?.()
+    vi.useRealTimers()
+    vi.clearAllMocks()
+  })
+
+  it('the panel stands 8px under its anchor, its sections scroll within 160 to 866, a card\'s chevron focus ring is 1px out and the App head\'s 3px in', () => {
+    const panel = /\.svc-panel \{([^}]*)\}/.exec(SERVICES_CSS)?.[1] ?? ''
+    expect(panel).toMatch(/top: calc\(100% \+ 8px\)/)
+    expect(panel).toMatch(/--svc-room: max\(160px, min\(866px, calc\(100vh - 103px\)\)\)/)
+    // The panel's own height and its room differ by the 54 the head, border and padding take (49 + 54 = 103): they move together.
+    expect(Number(/max-height: calc\(100vh - (\d+)px\)/.exec(panel)?.[1]) + 54).toBe(Number(/calc\(100vh - (\d+)px\)\)\)/.exec(panel)?.[1]))
+    expect(SERVICES_CSS).toMatch(/\.svc-panel button\.svc-exp:focus-visible \{[^}]*outline-offset: 1px;/)
+    expect(SERVICES_CSS).toMatch(/\.svc-panel \.svc-label > \.svc-exp:focus-visible \{ outline-offset: -3px; \}/)
+  })
+
+  it('a state pill wraps its dot and word in .svc-st-in, the word in its own .svc-st-w', async () => {
+    mockApi(mkSnap('listening'))
+    const r = await renderPanel({ onClose: () => {} })
+    unmount = r.unmount
+    const pill = row(r.container, 'hooks').querySelector('.svc-st') as HTMLElement
+    const inner = pill.querySelector(':scope > .svc-st-in') as HTMLElement
+    expect(inner).not.toBeNull()
+    expect(Array.from(inner.children).map((c) => c.className)).toEqual(['svc-dot', 'svc-st-w'])
+    expect(pill.querySelector('.svc-st-w')?.textContent).toBe('running')
+    expect(pill.textContent).toBe('running')
+    expect(SERVICES_CSS).toMatch(/\.svc-panel \.svc-st-in \{[^}]*transition: opacity/)
+  })
+
+  it('a note that worked draws the tick before its words; a refusal draws none; the words stay while it fades', async () => {
+    vi.useFakeTimers()
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('denied'))
+    ;(navigator as any).clipboard = { writeText }
+    mockApi(mkSnap('listening'))
+    const r = await renderPanel({ onClose: () => {} })
+    unmount = r.unmount
+    const note = () => r.container.querySelector('[data-testid="services-note"]') as HTMLElement
+    const copyDiagnostics = async () => {
+      await click(r.container.querySelector('[data-testid="services-panel-menu"]') as HTMLElement)
+      const items = Array.from(r.container.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
+      await click(named(items, 'Copy diagnostics'))
+    }
+    await copyDiagnostics()
+    expect(note().textContent).toBe('Copied')
+    expect(note().hasAttribute('data-tick')).toBe(true)
+    const children = Array.from(note().children)
+    expect(children.map((c) => c.tagName.toLowerCase() + '.' + (c.getAttribute('class') ?? ''))).toEqual(['svg.', 'span.svc-note-t'])
+    expect(children[0].getAttribute('aria-hidden')).toBe('true')
+    expect(r.container.querySelector('.svc-note')?.hasAttribute('data-on')).toBe(true)
+    // It fades after a moment; its words and tick stay while it does.
+    await act(async () => { vi.advanceTimersByTime(2300) })
+    expect(r.container.querySelector('.svc-note')?.hasAttribute('data-on')).toBe(false)
+    expect(note().textContent).toBe('Copied')
+    expect(note().querySelector('svg')).not.toBeNull()
+    await copyDiagnostics()
+    expect(note().textContent).toBe('Not copied')
+    expect(note().hasAttribute('data-tick')).toBe(false)
+    expect(note().querySelector('svg')).toBeNull()
+    expect(r.container.querySelector('.svc-note')?.hasAttribute('data-on')).toBe(true)
+  })
+
+  it('a second note with the same words is a new text node, so the status region says it again', async () => {
+    vi.useFakeTimers()
+    ;(navigator as any).clipboard = { writeText: vi.fn().mockResolvedValue(undefined) }
+    mockApi(mkSnap('listening'))
+    const r = await renderPanel({ onClose: () => {} })
+    unmount = r.unmount
+    const words = () => r.container.querySelector('.svc-note-t') as HTMLElement
+    const copyDiagnostics = async () => {
+      await click(r.container.querySelector('[data-testid="services-panel-menu"]') as HTMLElement)
+      const items = Array.from(r.container.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
+      await click(named(items, 'Copy diagnostics'))
+    }
+    const region = r.container.querySelector('.svc-note') as HTMLElement
+    expect(region.getAttribute('role')).toBe('status')
+    await copyDiagnostics()
+    const first = words().firstChild
+    expect(first?.textContent).toBe('Copied')
+    // The first has faded (its words stay); the same words again, new nodes.
+    await act(async () => { vi.advanceTimersByTime(2300) })
+    expect(region.hasAttribute('data-on')).toBe(false)
+    expect(words().firstChild).toBe(first)
+    await copyDiagnostics()
+    expect(region.hasAttribute('data-on')).toBe(true)
+    expect(words().textContent).toBe('Copied')
+    expect(words().firstChild).not.toBe(first)
+    // Two in a row while one still shows: the same.
+    const second = words().firstChild
+    await copyDiagnostics()
+    expect(words().firstChild).not.toBe(second)
+  })
+
+  it('a table\'s header cells are all 9px and muted: the Session cell too, after the row rule it would otherwise take', () => {
+    const rules = SERVICES_CSS.split('\n')
+    const row = rules.findIndex((l) => l.startsWith('.svc-panel .svc-tr > .svc-td-n {'))
+    const head = rules.findIndex((l) => l.startsWith('.svc-panel .svc-th > span, .svc-panel .svc-th > .svc-td-n {'))
+    expect(row).toBeGreaterThan(0)
+    // Equal specificity: the later rule wins, so the header's comes after the row's.
+    expect(head).toBeGreaterThan(row)
+    expect(rules[head]).toMatch(/font-size: 9px;[^}]*text-transform: uppercase;[^}]*color: var\(--text-muted\);/)
+    expect(rules[row]).toMatch(/font-size: 11px; color: var\(--card-name\)/)
+  })
+
+  it('the scrollbar tracks of the panel are transparent, so no black band stands between the columns', () => {
+    const rule = /(\.svc-panel::-webkit-scrollbar-track[^{}]*)\{([^}]*)\}/.exec(SERVICES_CSS)
+    expect(rule?.[2].trim()).toBe('background: transparent;')
+    const selectors = (rule?.[1] ?? '').split(',').map((s) => s.trim())
+    expect(selectors).toEqual([
+      '.svc-panel::-webkit-scrollbar-track',
+      '.svc-panel .svc-scroll::-webkit-scrollbar-track',
+      '.svc-panel .svc-sec--log .svc-tray::-webkit-scrollbar-track',
+      '.svc-panel .svc-tbl::-webkit-scrollbar-track',
+    ])
+    // Each is a scroller of the panel.
+    for (const scroller of ['.svc-panel \\{[^}]*overflow: hidden auto', '\\.svc-scroll \\{[^}]*overflow: hidden auto', '\\.svc-sec--log \\.svc-tray \\{[^}]*overflow: hidden auto', '\\.svc-tbl \\{[^}]*overflow: hidden auto']) expect(SERVICES_CSS).toMatch(new RegExp(scroller))
+  })
+
+  it('the app\'s read is a card of its section: the tray\'s own surface and line, radius 9 and highlight, its head at the top', () => {
+    expect(SERVICES_CSS).toMatch(/\.svc-panel \.svc-sec > \.svc-fold\[data-fold="usage"\] \.svc-use-head \{ margin-top: 0; \}/)
+    const card = /\.svc-panel \.svc-sec > \.svc-fold\[data-fold="usage"\] \.svc-use-g \{([^}]*)\}/.exec(SERVICES_CSS)?.[1] ?? ''
+    expect(card).toMatch(/padding: 3px calc\(var\(--use-in\) - 1px\) 5px;/)
+    expect(card).toMatch(/border-radius: 9px;/)
+    expect(card).toMatch(/border-color: var\(--card-line\);/)
+    expect(card).toMatch(/background: var\(--card-surface\);/)
+    expect(card).toMatch(/box-shadow: inset 0 1px 0 rgba\(255,255,255,\.025\);/)
+    // The tray it sits beside is drawn from the same two.
+    const tray = /\.svc-panel \.svc-tray \{([^}]*)\}/.exec(SERVICES_CSS)?.[1] ?? ''
+    expect(tray).toMatch(/border: 1px solid var\(--card-line\); background-color: var\(--card-surface\)/)
+  })
+
+  it('the note\'s tick and ellipsis are in the styles: its padding with a tick is the page\'s 7px, its words cut with an ellipsis', () => {
+    expect(SERVICES_CSS).toMatch(/\.svc-panel \.svc-note-in\[data-tick\] \{ padding: 0 9px 0 7px; \}/)
+    expect(SERVICES_CSS).toMatch(/\.svc-panel \.svc-note-in svg \{[^}]*width: 10px; height: 10px; color: var\(--status-success\)/)
+    expect(SERVICES_CSS).toMatch(/\.svc-panel \.svc-note-t \{[^}]*text-overflow: ellipsis/)
+  })
+
+  it('a section that grows or shrinks is read again (ResizeObserver) and the fade follows; the observer goes with the panel', async () => {
+    type Watch = { cb: () => void; seen: Element[]; gone: boolean }
+    const watches: Watch[] = []
+    ;(globalThis as any).ResizeObserver = class {
+      w: Watch
+      constructor(cb: () => void) { this.w = { cb, seen: [], gone: false }; watches.push(this.w) }
+      observe(el: Element) { this.w.seen.push(el) }
+      unobserve() {}
+      disconnect() { this.w.gone = true }
+    }
+    const height = { n: 0 }
+    const real = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight')
+    Object.defineProperty(Element.prototype, 'scrollHeight', { configurable: true, get() { return height.n } })
+    try {
+      mockApi(mkSnap('listening'))
+      const r = await renderPanel({ onClose: () => {} })
+      const scroll = r.container.querySelector('[data-testid="svc-main-scroll"]') as HTMLElement
+      expect(scroll.hasAttribute('data-more')).toBe(false)
+      expect(watches).toHaveLength(1)
+      // The scrolling box and each section in it are watched.
+      expect(watches[0].seen[0]).toBe(scroll)
+      expect(watches[0].seen.slice(1)).toEqual(Array.from(scroll.children))
+      height.n = 600
+      await act(async () => { watches[0].cb() })
+      expect(scroll.hasAttribute('data-more')).toBe(true)
+      height.n = 0
+      await act(async () => { watches[0].cb() })
+      expect(scroll.hasAttribute('data-more')).toBe(false)
+      r.unmount()
+      expect(watches[0].gone).toBe(true)
+      unmount = () => {}
+    } finally {
+      delete (globalThis as any).ResizeObserver
+      if (real) Object.defineProperty(Element.prototype, 'scrollHeight', real)
+      else delete (Element.prototype as any).scrollHeight
+    }
+  })
+
+  it('the layout is read when something changes, not on every render', async () => {
+    const reads = { n: 0 }
+    const real = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight')
+    Object.defineProperty(Element.prototype, 'scrollHeight', { configurable: true, get() { reads.n++; return 0 } })
+    try {
+      ;(navigator as any).clipboard = { writeText: vi.fn().mockResolvedValue(undefined) }
+      mockApi(mkSnap('listening'))
+      const r = await renderPanel({ onClose: () => {} })
+      unmount = r.unmount
+      const before = reads.n
+      expect(before).toBeGreaterThan(0)
+      // A menu opening, a choice and a note: three renders that change no section.
+      await click(r.container.querySelector('[data-testid="services-panel-menu"]') as HTMLElement)
+      const items = Array.from(r.container.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
+      await click(named(items, 'Copy diagnostics'))
+      expect(r.container.querySelector('[data-testid="services-note"]')?.textContent).toBe('Copied')
+      expect(reads.n).toBe(before)
+    } finally {
+      if (real) Object.defineProperty(Element.prototype, 'scrollHeight', real)
+      else delete (Element.prototype as any).scrollHeight
+    }
   })
 })

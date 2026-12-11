@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
+## [2.1.3-beta.36] - 2026-12-11
+
+### Warnings
+- A session on a machine whose session helper is older than this version shows a line of dashes in that machine's Usage, and Sessions adds up only the sessions that answered. Restart that tab to start it on this version's helper.
+
+> In the Services overlay's Advanced view, a chevron reads where the CPU and memory go, once, when you press it: the app itself, apart from its helpers, and each machine's helper and sessions. Nothing reads usage in the background.
+
+### Added
+- In the Services overlay's Advanced view, the chevron after App (its whole line) reads the app itself on this computer, once: the AICC app's total, then main (the main process and its services), window and GPU, each with its CPU and memory and the time it was read. Press it again to close it; opening it again reads again.
+- Each machine card in Advanced has a chevron after its name that reads that machine, once: its Helper, then Sessions, their total and one line per session, named and coloured as in the sidebar. It is off while the machine is not healthy; a machine lost while it is read closes its read, and one already read keeps its figures. A figure that could not be read is a dash.
+- The session helper (0.4.0) answers that read: its own CPU and memory and its session's, measured only when asked, with nothing kept between reads. A session on Windows leaves out the console host beside its terminal, and one on Linux or macOS a program it started that made a session of its own.
+
+### Changed
+- In Advanced, a machine card's line of figures starts with Helper, so its CPU and memory are not read as the app's.
+- When the window is short, the Services overlay's sections scroll under its head, and fade at the foot while there is more below. Opening a usage read brings it into view.
+
+### Fixed
+- The Services overlay stands 8 px under the title bar, and a long note in its head ends in an ellipsis.
+
 ## [2.1.3-beta.34] - 2026-12-11
 
 ### Warnings
@@ -2830,6 +2849,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.1.3-beta.36]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.36
 [2.1.3-beta.34]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.34
 [2.1.3-beta.33]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.33
 [2.1.3-beta.32]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.32

@@ -186,8 +186,12 @@ async function click(el: Element | null): Promise<void> {
 const panelOf = (c: HTMLElement) => c.querySelector('[role="dialog"]') as HTMLElement
 const card = (c: HTMLElement, key: string) => c.querySelector(`[data-helper="${key}"]`) as HTMLElement
 const text = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
-/** A card's figures, each its own part as drawn (the unseen separators between them left out). */
-const parts = (el: Element | null | undefined) => Array.from(el?.children ?? []).filter((e) => !e.classList.contains('svc-sep')).map((e) => text(e))
+/** A card's figures, each its own part as drawn (the unseen separators between them left out, and the
+ *  "Helper" word that leads the line in Advanced: it is there in Simple too, out of sight, and the
+ *  panel's styles keep it so; services-usage.test.tsx holds that). */
+const parts = (el: Element | null | undefined) => Array.from(el?.children ?? []).filter((e) => !e.classList.contains('svc-sep') && !e.classList.contains('svc-who')).map((e) => text(e))
+/** The line's text as Simple shows it: without the out-of-sight "Helper" word. */
+const shown = (el: Element | null | undefined) => { const copy = el!.cloneNode(true) as Element; copy.querySelectorAll('.svc-who').forEach((w) => w.remove()); return copy.textContent }
 
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount() })
@@ -461,9 +465,9 @@ describe('review round 1: the card\'s line reads with its separators', () => {
   it('its text and a screen reader read each figure apart; the separators are not seen', async () => {
     mockApi()
     const c = await render()
-    expect(card(c, 'this-computer').querySelector('[data-stats]')!.textContent).toBe('4 sessions, 0.3% CPU, 76 MB')
-    expect(card(c, 'dev-lab-pi-0001').querySelector('[data-stats]')!.textContent).toBe('2 sessions, 0.0% CPU, 13 MB, reachable')
-    expect(card(c, 'dev-build-0002').querySelector('[data-stats]')!.textContent).toBe('1 session, No report, reachable')
+    expect(shown(card(c, 'this-computer').querySelector('[data-stats]'))).toBe('4 sessions, 0.3% CPU, 76 MB')
+    expect(shown(card(c, 'dev-lab-pi-0001').querySelector('[data-stats]'))).toBe('2 sessions, 0.0% CPU, 13 MB, reachable')
+    expect(shown(card(c, 'dev-build-0002').querySelector('[data-stats]'))).toBe('1 session, No report, reachable')
     // Unseen: out of the flow and clipped, so the line looks as v3 draws it.
     const css = (await import('../../../src/renderer/components/services/servicesCss')).SERVICES_CSS
     expect(css).toMatch(/\.svc-panel \.svc-sep \{ position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset\(50%\);/)

@@ -1896,8 +1896,9 @@ and from 2.1.3-beta.26 the same with `sudo` last (sudo asks, below)
 (and on Windows from 2.1.3-beta.30 with `clipboard` where Linux has
 `wayland`, before `sudo`), and from 2.1.3-beta.31 the same with `inbox`
 after `sudo` (the session's inbox, below), and from helper 0.3.0
-(2.1.3-beta.32) the same with `health` after `inbox`, last (the holder's
-report, below),
+(2.1.3-beta.32) the same with `health` after `inbox` (the holder's
+report, below), and from helper 0.4.0 (2.1.3-beta.36) the same with `usage`
+after `health`, last (the usage read, below),
 `session.state` is `new` before a launch and `live`
 after. `app` is only offered: it says the holder takes `appPid` in a
 launch and in an attach (below), and an ack of it allows nothing more.
@@ -1914,7 +1915,8 @@ events, `mcp` the tool streams, `away`, beside `mcp`, kept tool streams,
 `status` the status line, and `paste` the session's pictures, and `sudo`,
 beside `local`, the sudo asks passed to the app, or, without `local`, an
 asker's own, and `inbox`, beside `local`, the session's inbox, and `health`,
-with or without `local`, the holder's report (all below). A
+with or without `local`, the holder's report, and `usage`, with or without
+`local`, the usage read (all below). A
 first frame that is raw, or JSON off channel 0, gets `bad-frame`; another type
 `unknown-type`, another version `proto-mismatch`, anything else `bad-field`;
 then the holder closes the connection. With no `hello.ack` in 10 s it sends
@@ -1977,6 +1979,7 @@ the last column of section 8's table):
 | `inbox.printed` | none | from 2.1.3-beta.31, `inbox`: `{keys}`, 1 to 32 keys, none twice, no id, from a connection that acked `inbox` (the hook mode's): each key offered on that connection is handed; a refusal (`bad-field`) has no `re` |
 | `file.put` | `file.stored` `{re, sha256}` | `{id, name, size, sha256}`, then the picture's bytes on the paste channel; only on a connection that acked `paste`, and only the attached connection, else `not-connected`; one at a time per session, else `busy`; before a launch, or while the session is ending, `not-found` (the session's pictures, below) |
 | `health.read` | `health.report` `{re, version, up, started, held, cpu, mem, errors, history}` | from helper 0.3.0, `health` (the holder's report, below): `{id}`; on any connection that acked `health`, with or without `local`, attached or not, before a launch and after; read-only |
+| `usage.read` | `usage.report` `{re, at, own, session}` | from helper 0.4.0, `usage` (the usage read, below): `{id}`; on any connection that acked `usage`, with or without `local`, attached or not, before a launch and after; read-only |
 
 Ids are even, as in section 9, and at most 2^53 - 1. Every message has exactly
 its fields; `code` is present only once the program has exited. The tool
@@ -3122,7 +3125,12 @@ exit status are as before. `inbox.put`, `inbox.take`, `inbox.list`,
 frozen with it. The `health` capability (helper 0.3.0, 2.1.3-beta.32) is new
 and only offered, last: a connection from before it acks none and never asks.
 `health.read` and `health.report` are frozen with it, field for field and in
-order (the report's table, below); a new field needs a new capability.
+order (the report's table, below); a new field needs a new capability. It was
+last until `usage` (helper 0.4.0). The `usage` capability (helper 0.4.0,
+2.1.3-beta.36) is new and only offered, last: a connection from before it acks
+none and never asks. `usage.read` and `usage.report` are frozen with it,
+field for field and in order (the usage read's table, below); a new field
+needs a new capability.
 
 **Sudo asks (capability `sudo`, from 2.1.3-beta.26, planning #488).** A
 holder offers `sudo` last (from 2.1.3-beta.31, before `inbox`). A
@@ -3309,3 +3317,78 @@ and `helper/tests/health.rs` on each Helper runner. The app's contract:
 `src/shared/helper-status.ts`, held to the helper's constants and this
 section by `tests/unit/scripts/helper-status-line.test.ts`. The app's side,
 which asks and shows, is step L17.2.
+
+**The usage read (capability `usage`, from helper 0.4.0, plan 2.1.3-beta.36
+lane SVB).** A holder gives the CPU time and memory of itself and of the
+session it holds, for the app's Services overlay, which reads a machine only
+when the user opens that machine's usage (Advanced). It offers `usage` last in
+its hello, on every system. A connection that acks it, with `local` or
+without, may send `usage.read` `{t, id}` at any time after its ack, before a
+launch and after it, attached or not; the holder answers at once with one
+`usage.report`. The read has exactly those two fields, each once, and an even
+id; anything else is `bad-field` (with `re` when the id reads), which counts
+toward the connection's budget, and the connection goes on. A connection that
+did not ack `usage` gets `unknown-type` and a close, as for any type it does
+not allow. A holder from before 0.4.0 does not offer `usage` and answers the
+read the same way: the app sends it only to a holder whose hello offers it.
+Asking changes nothing in the session, and nothing is run or written for it.
+
+The holder measures only in answer to a read: no thread, no timer, no history,
+and nothing kept between reads. It never waits for the terminal to measure the
+session: while another step holds the terminal (an end, a resize), the
+session's figures are `null` that time. The app takes two reads a moment
+apart and works each share out from the change in `cpu_us` over the change in
+`at`.
+
+The report's fields, in this order, each always present:
+
+| Field | What it holds |
+| --- | --- |
+| `t`, `re` | `usage.report`, and the read's id |
+| `at` | the holder's steady clock, in milliseconds from when it began serving: the two reads' `at` give the time between them on the holder's own clock |
+| `own` | `{cpu_us, rss}`: the holder process's CPU time so far, user and system, every thread, in microseconds, and its resident memory now, in bytes (the readings of the holder's report, above) |
+| `session` | `{cpu_us, rss, procs}`: the session's process tree: its CPU time so far in microseconds, its resident memory now in bytes, and how many processes the two cover, at most 256. All three `null` before a launch, on Linux and macOS once the session's program was reaped (its id may then name another session), and while the terminal is held by another step |
+
+A figure the system did not give is `null`, never a zero. Every number is a
+whole number from 0 to 2^53 - 1 (a larger one is sent as that). The whole
+report is at most 512 bytes as compact JSON; the largest possible is 194
+bytes. For example:
+
+```
+{"t":"usage.report","re":2,"at":61250,"own":{"cpu_us":1250000,"rss":4329472},"session":{"cpu_us":84600000,"rss":512753664,"procs":3}}
+```
+
+- **What the session's figures cover.** On Windows the terminal's own job,
+  which holds the program and everything it started: the job's accounting
+  gives the CPU time, of the processes that ended too, and its process list
+  the processes whose working sets are added. On Linux the processes in
+  `/proc` whose session id is the program's (it starts a session of its own):
+  each one's user and system time with those of the children it has reaped,
+  and its resident pages. On macOS the processes `proc_listallpids` lists whose
+  session id is the program's: the task information `proc_pidinfo` gives of
+  each (its CPU time in the machine's time base, and its resident size), the
+  processes alive at the read only.
+- **Bounded.** The walk looks at no more than 32,768 processes, and the
+  session's figures cover no more than 256: a walk that reaches either bound
+  gives `null` for the session, never the part read so far. On Windows a job
+  of more than 256 processes gives a `null` memory and count, its CPU time
+  still read from the accounting; so does a job with a process the holder
+  cannot open or read while it runs (an elevated one, say), never the memory
+  of the rest alone. A process that ended since the list was read is no
+  member.
+- **Known limits.** The Windows console host of a session is the holder's own
+  child, outside the terminal's job, so it is in neither figure. A process that
+  left the session for one of its own (a daemon that called setsid) is beyond
+  the session's figure, as it is beyond ending the session. On macOS a process
+  that ended between two reads takes its CPU time out of the second, so the
+  change can fall: the app reads a fall as no share.
+- **What is not in it.** Numbers only: no name, path or command line of any
+  process is read into the report.
+
+Code: `helper/src/usage.rs`, `helper/src/serve.rs`, `helper/src/holder.rs`,
+`helper/src/pty/windows.rs`, `helper/src/pty/unix.rs`; tests: the recorded
+cases in `helper/src/usage.rs`, the capability in `helper/src/serve.rs`, and
+`helper/tests/usage.rs` on each Helper runner. The app's contract:
+`src/shared/helper-usage.ts`, held to the helper's constants and this section
+by `tests/unit/scripts/helper-usage-line.test.ts`; the app's read is
+`src/main/helper-usage.ts`.

@@ -331,3 +331,65 @@ export interface HelperHealthSnapshot {
   machines: HelperHealthMachine[]
   events: HelperHealthEvent[]
 }
+
+// -- usage, read only when it is opened (2.1.3-beta.36, lane SVB) -------------
+
+/**
+ * The approved Services and Sentinel v4 (canvas 2db7e0ab91292cecba6c3577):
+ * in the Services overlay's Advanced view, the App head's chevron opens the
+ * app's own usage, and a machine card's chevron opens that machine's: its
+ * helper and the sessions it holds. Each open is one read, made then and
+ * never again until it is opened again: nothing polls. Typed figures only:
+ * no name, path or command line of any process.
+ *
+ * A CPU figure is hundredths of a percent of one core (100 is 1 %), worked
+ * out from two readings USAGE_READ_GAP_MS apart; a memory figure is bytes.
+ * A figure that was not read is null, never 0.
+ */
+/** The two readings of one read are this far apart. */
+export const USAGE_READ_GAP_MS = 400
+/** A machine's read waits this long at most, for all its holders together. */
+export const USAGE_READ_DEADLINE_MS = 3_000
+/** The longest machine key the read takes: HELPER_HEALTH_THIS_COMPUTER or a device id. */
+export const USAGE_MACHINE_KEY_MAX = 128
+
+export interface UsageFigure {
+  /** Hundredths of a percent of one core; null when not read. */
+  cpu: number | null
+  /** Bytes; null when not read. */
+  mem: number | null
+}
+
+/** The app's own read: its main process (with the app's services and any
+ *  helper process of its own), its window, and its GPU process. */
+export interface AppUsage {
+  /** When it was read (this computer's clock, ms). */
+  at: number
+  main: UsageFigure
+  window: UsageFigure
+  gpu: UsageFigure
+}
+
+/** One session a machine's helper holds. */
+export interface MachineUsageSession {
+  /** The helper's session id (its holder's record): the window names it. */
+  session: string
+  cpu: number | null
+  mem: number | null
+}
+
+/** A machine's read: its helper (the holders' own processes, added up) and
+ *  each session they hold. No machine total. */
+export interface MachineUsage {
+  /** HELPER_HEALTH_THIS_COMPUTER, or an added machine's device id. */
+  machine: string
+  /** When it was read (this computer's clock, ms). */
+  at: number
+  helper: UsageFigure
+  /** Every holder of the machine the app has a link to, oldest link first:
+   *  null figures where it gave none. */
+  sessions: MachineUsageSession[]
+  /** Of them, those that gave no figures: a helper before 0.4.0, or one
+   *  that did not answer both readings in time. */
+  unread: number
+}

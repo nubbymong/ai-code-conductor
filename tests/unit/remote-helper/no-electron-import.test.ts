@@ -91,6 +91,9 @@ describe('the modules the remote helper device check imports', () => {
       // 2.1.3-beta.32 (planning #552): the collector the live file reads a
       // holder's own report with, on a tab's connection.
       import('../../../src/main/helper-health'),
+      // 2.1.3-beta.36 (lane SVB): the usage reader the live file reads a
+      // machine's helper and sessions with, over the same links.
+      import('../../../src/main/helper-usage'),
     ])
     expect(typeof modules[0].remoteLaunchOf).toBe('function')
     expect(typeof modules[24].AskpassBroker).toBe('function')
@@ -115,6 +118,7 @@ describe('the modules the remote helper device check imports', () => {
     expect(typeof modules[22].readCodexScreen).toBe('function')
     expect(modules[23].CODEX_HOOK_EVENTS).toHaveLength(6)
     expect(typeof modules[26].HelperHealthCollector).toBe('function')
+    expect(typeof modules[27].createMachineUsageReader).toBe('function')
   })
 
   it('the paste check\'s live file imports no other module of the app', async () => {
@@ -168,6 +172,8 @@ describe('the modules the remote helper device check imports', () => {
     expect(imported).toEqual([
       // 2.1.3-beta.32 (planning #552): the helpers' reports, read on a tab's connection.
       '../../src/main/helper-health',
+      // 2.1.3-beta.36 (lane SVB): a machine's usage, read on the same links.
+      '../../src/main/helper-usage',
       '../../src/main/providers/claude/remote-launch',
       // 2.1.3-beta.25 plan phase 2: a Codex tab on a stand-in Codex.
       // 2.1.3-beta.25 plan phase 3, fix round 1: Codex's composer rule.

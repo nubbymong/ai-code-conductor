@@ -13,13 +13,14 @@
  */
 import { SERVICE_ID, HELPER_HEALTH_RECONNECT_MS, HELPER_HEALTH_THIS_COMPUTER } from '../../../shared/service-health'
 import type {
-  HelperHealthEvent, HelperHealthMachine, HelperHealthSnapshot, ServiceHealth, ServiceId, ServiceLogEntry,
+  AppUsage, HelperHealthEvent, HelperHealthMachine, MachineUsage, UsageFigure, HelperHealthSnapshot, ServiceHealth, ServiceId, ServiceLogEntry,
 } from '../../../shared/service-health'
 import type { HelperState, MachineStatus } from '../../../shared/machines'
 import type { RemoteMachineView } from '../../../shared/remote-machines'
 import type { MachineKind } from '../../../shared/machine-kinds'
 import { lastCheckLine, machineReasonText, reasonDataText } from '../../../shared/machine-reason-words'
 import { sessionMachine } from '../../utils/hostAccounts'
+import { PARTNER_PTY_SUFFIX } from '../../../shared/multi-spawn-rule'
 
 /** How an item stands, as its pill colours it: running, on its way, needs
  *  you, or off on purpose. */
@@ -564,4 +565,149 @@ export function logLines(log: readonly ServiceLogEntry[], events: readonly Helpe
     out.push({ ts: e.ts, item: helperKey(e.machine), level: e.kind === 'no-report' ? 'warn' : 'info', code: 'helper-report', message })
   }
   return out.sort((a, b) => b.ts - a.ts)
+}
+
+// ── Usage, read only when it is opened (2.1.3-beta.36, lane SVB) ───────────
+//
+// The approved Services and Sentinel v4 (canvas 2db7e0ab91292cecba6c3577): in
+// Advanced, the App head's chevron opens the app's own read, and a machine
+// card's chevron opens that machine's. A read is split into groups, each with
+// its own label, CPU and memory: the app's one group (the AICC app, then its
+// main, window and GPU processes), a machine's two (its helper, then the
+// sessions it holds, one line each). No machine total. Before the answer the
+// groups stand with no figure; a figure that was not read is a dash.
+
+/** One line of a usage group: its first is the group's own (its label and
+ *  total), then its parts or its sessions. */
+export interface UsageRowModel {
+  key: string
+  kind: 'total' | 'part' | 'session'
+  name: string
+  tip: string
+  /** A session's colour: its sidebar identity. */
+  color?: string
+  /** "2.3%", "-" for a figure not read, "" before the answer. */
+  cpu: string
+  mem: string
+}
+
+export interface UsageGroupModel {
+  key: 'app' | 'helper' | 'sessions'
+  label: string
+  rows: UsageRowModel[]
+}
+
+/** A session a machine's read names: its sidebar name and colour. */
+export interface UsageName { name: string; color?: string }
+
+/** The part of a tab a terminal's name is made of. */
+export interface NamedTab { id: string; label: string; customName?: string }
+
+/**
+ * The name a held terminal goes by in the panel, from the id the app opened it
+ * under: a tab's own terminal is its tab's name (the sidebar's), and its
+ * partner terminal (the tab's id and PARTNER_PTY_SUFFIX) that name and
+ * "terminal". Null where no open tab has that id or it has no name. The Usage
+ * lines and the PTY integrity list both use it, so one terminal has one name.
+ */
+export function terminalName<T extends NamedTab>(id: string, tabs: readonly T[]): { name: string; tab: T } | null {
+  const partner = id.endsWith(PARTNER_PTY_SUFFIX)
+  const tab = tabs.find((x) => x.id === (partner ? id.slice(0, -PARTNER_PTY_SUFFIX.length) : id))
+  const name = tab ? (tab.customName?.trim() || tab.label) : ''
+  return tab && name ? { name: partner ? `${name} terminal` : name, tab } : null
+}
+
+/** A figure's two cells: "" before the answer (`f` undefined), a dash where
+ *  it was not read. */
+export function usageCells(f: UsageFigure | null | undefined): { cpu: string; mem: string } {
+  if (f === undefined) return { cpu: '', mem: '' }
+  return { cpu: f?.cpu != null ? cpuText(f.cpu) : '-', mem: f?.mem != null ? memText(f.mem) : '-' }
+}
+
+/** Figures added up: what was read; null where none of them was. */
+export function addUsage(list: ReadonlyArray<UsageFigure | null | undefined>): UsageFigure {
+  let cpu: number | null = null
+  let mem: number | null = null
+  for (const f of list) {
+    if (f?.cpu != null) cpu = (cpu ?? 0) + f.cpu
+    if (f?.mem != null) mem = (mem ?? 0) + f.mem
+  }
+  return { cpu, mem }
+}
+
+/** The read's time, by this computer's clock: "14:06:21". */
+export function usageTimeText(ms: number): string {
+  const d = new Date(ms)
+  return `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`
+}
+
+/** A name as an id part: "this-computer", "build-box". */
+export function usageSlug(text: string): string {
+  return text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48)
+}
+
+/** One list's id parts, each unique: the first of a repeated slug keeps it (the
+ *  design's own id), the next ones follow it with -2, -3 (two machines named
+ *  "Build Box" and "build-box" never share a DOM id or an aria-controls). */
+export function uniqueSlugs(slugs: readonly string[]): string[] {
+  const used = new Set<string>()
+  return slugs.map((slug) => {
+    let out = slug
+    for (let n = 2; used.has(out); n++) out = `${slug}-${n}`
+    used.add(out)
+    return out
+  })
+}
+
+function row(key: string, kind: UsageRowModel['kind'], name: string, tip: string, f: UsageFigure | null | undefined, color?: string): UsageRowModel {
+  return { key, kind, name, tip, ...(color ? { color } : {}), ...usageCells(f) }
+}
+
+/** The app's read: one group, the AICC app, its total then its three parts.
+ *  `u` null: the read is under way, no figure yet. */
+export function appUsageGroups(u: AppUsage | null): UsageGroupModel[] {
+  const at = (f: UsageFigure) => (u ? f : undefined)
+  const none: UsageFigure = { cpu: null, mem: null }
+  return [{
+    key: 'app',
+    label: 'AICC app',
+    rows: [
+      row('total', 'total', 'AICC app', 'The app: main, window and GPU, with its services', u ? addUsage([u.main, u.window, u.gpu]) : undefined),
+      row('main', 'part', 'main', 'Main process, with the app services', at(u?.main ?? none)),
+      row('window', 'part', 'window', 'Window process', at(u?.window ?? none)),
+      row('gpu', 'part', 'GPU', 'GPU process', at(u?.gpu ?? none)),
+    ],
+  }]
+}
+
+/**
+ * A machine's read: the helper (its holders' own processes), then the
+ * sessions (their total, then one line each, by the name `nameOf` gives, in
+ * the order main read them). `missing` are sessions the app has open there
+ * that no holder answered for (no link): each a line of dashes. `u` null:
+ * the read is under way, the two groups with no figure, and the sessions the
+ * app already knows there (`known`) each a line with no figure, so the block
+ * opens at its height and the answer fills it in (the design's block opens
+ * with every session line in place).
+ */
+export function machineUsageGroups(
+  u: MachineUsage | null,
+  nameOf: (session: string) => UsageName | null,
+  missing: readonly UsageName[] = [],
+  known: readonly UsageName[] = [],
+): UsageGroupModel[] {
+  const sessions: UsageRowModel[] = []
+  if (u) {
+    u.sessions.forEach((s, i) => {
+      const n = nameOf(s.session)
+      sessions.push(row(`s${i}`, 'session', n?.name ?? 'Session', n?.name ?? 'Session', { cpu: s.cpu, mem: s.mem }, n?.color))
+    })
+    missing.forEach((n, i) => sessions.push(row(`m${i}`, 'session', n.name, n.name, { cpu: null, mem: null }, n.color)))
+  } else {
+    known.forEach((n, i) => sessions.push(row(`s${i}`, 'session', n.name, n.name, undefined, n.color)))
+  }
+  return [
+    { key: 'helper', label: 'Helper', rows: [row('total', 'total', 'Helper', 'The session helper process', u ? u.helper : undefined)] },
+    { key: 'sessions', label: 'Sessions', rows: [row('total', 'total', 'Sessions', 'Sessions the helper holds', u ? addUsage(u.sessions) : undefined), ...sessions] },
+  ]
 }

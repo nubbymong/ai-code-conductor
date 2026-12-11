@@ -1011,9 +1011,11 @@ fn the_inbox_limits_match_the_constants() {
     assert_eq!(text(part, "cap"), inbox::CAP);
     assert_eq!(serve::INBOX_CAP, inbox::CAP);
     // A holder offers it on every system, last until `health` came after it
-    // (helper 0.3.0, the holder's own report).
-    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 2], inbox::CAP);
-    assert_eq!(serve::HOLDER_CAPS.last().copied(), Some(serve::HEALTH_CAP));
+    // (helper 0.3.0, the holder's own report), and `usage` after that
+    // (helper 0.4.0, the usage read).
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 3], inbox::CAP);
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 2], serve::HEALTH_CAP);
+    assert_eq!(serve::HOLDER_CAPS.last().copied(), Some(serve::USAGE_CAP));
     assert_eq!(strings(part, "ack"), vec!["core", "local", inbox::CAP]);
     assert_eq!(strings(part, "hook_ack"), hook::INBOX_ACK_CAPS.to_vec());
     let l = part.get("limits").expect("limits");
@@ -1141,4 +1143,41 @@ fn a_launch_asks_for_the_inbox_as_the_fixtures_say() {
         ran += 1;
     }
     assert!(ran >= 5 && asked >= 1, "only {ran} launch vectors for the inbox, {asked} asking for it");
+}
+
+/// The usage read (helper 0.4.0, plan 2.1.3-beta.36 lane SVB; protocol
+/// section 15, "The usage read"): the capability, the two messages and the
+/// report's bounds the app reads by are the helper's own, the report of the
+/// frames file is the one `src/usage.rs` pins, and the holder offers it last.
+#[test]
+fn the_usage_limits_match_the_constants_and_its_frames_read() {
+    let doc = load("limits.json");
+    let u = doc.get("usage").expect("usage");
+    let n = |k: &str| u.get(k).and_then(Value::as_u64).unwrap_or_else(|| panic!("missing number {k}"));
+    assert_eq!(text(u, "cap"), aicc_helper::usage::CAP);
+    assert_eq!(text(u, "read"), aicc_helper::usage::READ);
+    assert_eq!(text(u, "report"), aicc_helper::usage::REPORT);
+    assert_eq!(serve::USAGE_CAP, aicc_helper::usage::CAP);
+    assert_eq!(serve::HOLDER_CAPS.last().copied(), Some(serve::USAGE_CAP));
+    assert_eq!(n("report_bytes"), aicc_helper::usage::MAX_REPORT_BYTES as u64);
+    assert_eq!(n("number_max"), aicc_helper::usage::MAX_NUMBER);
+    assert_eq!(n("procs_max"), aicc_helper::usage::MAX_PROCS);
+    assert_eq!(n("walk_max"), aicc_helper::usage::MAX_WALK as u64);
+    // The first helper to offer it: this one, or one before it.
+    let parts = |v: &str| v.split('.').map(|p| p.parse::<u64>().expect("a number")).collect::<Vec<u64>>();
+    assert!(parts(aicc_helper::VERSION) >= parts(text(u, "first_version")), "{}", aicc_helper::VERSION);
+    // The frames file holds the read and the pinned report, which the helper
+    // writes byte for byte.
+    let frames = load("frames.json");
+    let texts: Vec<&str> = items(&frames, "valid").iter().filter_map(|c| c.get("payload_text").and_then(Value::as_str)).collect();
+    assert!(texts.contains(&r#"{"t":"usage.read","id":2}"#), "{texts:?}");
+    let own = aicc_helper::health::Usage { cpu_us: Some(1_250_000), rss: Some(4_329_472) };
+    let session = aicc_helper::usage::Session { cpu_us: Some(84_600_000), rss: Some(512_753_664), procs: Some(3) };
+    let pinned = aicc_helper::usage::report_message(2, 61_250, own, session).to_json();
+    assert!(texts.contains(&pinned.as_str()), "{pinned}");
+    let none = aicc_helper::usage::report_message(4, 61_650, aicc_helper::health::Usage::default(), aicc_helper::usage::Session::NONE).to_json();
+    assert!(texts.contains(&none.as_str()), "{none}");
+    // The read reads, by the helper's own parser.
+    let read = json::parse(br#"{"t":"usage.read","id":2}"#).unwrap();
+    assert_eq!(aicc_helper::usage::parse_read(&read), Ok(2));
 }

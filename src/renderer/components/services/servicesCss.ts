@@ -10,6 +10,13 @@
  * off in 300 ms. Nothing here loops and nothing here is an animation, so
  * nothing draws while the panel stands still. Reduced motion: every change
  * is at once.
+ *
+ * 2.1.3-beta.36 (lane SVB), the approved Services and Sentinel v4 (canvas
+ * 2db7e0ab91292cecba6c3577): the panel stands 8px under the title bar; the
+ * sections scroll under the head, fading while more is below; Advanced's
+ * usage chevrons and the reads they open (one group a block, with its own
+ * CPU and memory); a state pill's dot and word in their own wrapper; the
+ * note's text cut with an ellipsis.
  */
 export const SERVICES_CSS = `
 .svc-panel {
@@ -22,8 +29,10 @@ export const SERVICES_CSS = `
   --ctl-line: var(--card-line); --ctl-r: 8px;
   --row-lit: color-mix(in srgb, var(--text-primary) 6%, var(--surface-raised));
   --lamp: var(--text-secondary);
-  position: absolute; top: calc(100% + 6px); z-index: 50;
-  width: var(--svc-w); max-height: calc(100vh - 4rem); padding: 12px; border-radius: 12px;
+  /* The panel stands 37 px down (the title bar's group ends at 29, then the 8) and ends 12 px clear of the window's foot, as the design's fit() leaves it: 100vh less 49. The sections scroll in what it leaves: its border and padding (26), the head (38), less the 10 the scroll lies over the foot padding (100vh less 103); never under 160 or over 866, as fit() bounds it. */
+  --svc-room: max(160px, min(866px, calc(100vh - 103px)));
+  position: absolute; top: calc(100% + 8px); z-index: 50;
+  width: var(--svc-w); max-height: calc(100vh - 49px); padding: 12px; border-radius: 12px;
   border: 1px solid color-mix(in srgb, var(--border-strong) 82%, var(--surface-panel));
   background: var(--surface-panel); color: var(--text-primary);
   box-shadow: var(--highlight-inset), 0 22px 44px -14px rgba(0,0,0,.72), 0 3px 8px rgba(0,0,0,.35);
@@ -51,6 +60,9 @@ export const SERVICES_CSS = `
 .svc-panel .svc-note { flex: 1; min-width: 0; display: flex; justify-content: flex-end; }
 .svc-panel .svc-note-in { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 22px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--ctl-line); background: var(--card-surface); font-size: 11px; line-height: 14px; color: var(--text-primary); white-space: nowrap; overflow: hidden; opacity: 0; transform: translateY(3px); transition: opacity var(--svc-motion) var(--svc-ease), transform var(--svc-motion) var(--svc-ease); }
 .svc-panel .svc-note[data-on] .svc-note-in { opacity: 1; transform: none; }
+.svc-panel .svc-note-in[data-tick] { padding: 0 9px 0 7px; }
+.svc-panel .svc-note-in svg { flex: none; display: block; width: 10px; height: 10px; color: var(--status-success); }
+.svc-panel .svc-note-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .svc-panel .svc-dots { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--text-muted); transition: color var(--svc-motion) var(--svc-ease), background-color var(--svc-motion) var(--svc-ease); }
 .svc-panel .svc-dots svg { display: block; width: 14px; height: 14px; }
 .svc-panel .svc-dots:hover, .svc-panel .svc-dots[aria-expanded="true"] { color: var(--text-primary); background-color: color-mix(in srgb, var(--text-primary) 10%, transparent); }
@@ -88,6 +100,7 @@ export const SERVICES_CSS = `
 .svc-panel .svc-st { --tone: var(--status-success); flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 18px; padding: 0 8px 0 7px; border-radius: 999px; white-space: nowrap; font-size: 10px; line-height: 1; font-weight: 600; letter-spacing: .01em;
   color: color-mix(in srgb, var(--tone) 78%, var(--text-primary)); background-color: color-mix(in srgb, var(--tone) 14%, transparent);
   transition: background-color var(--svc-motion) var(--svc-ease), color var(--svc-motion) var(--svc-ease); }
+.svc-panel .svc-st-in { display: inline-flex; align-items: center; gap: 5px; transition: opacity var(--svc-motion) var(--svc-ease); }
 .svc-panel .svc-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background-color: var(--tone); transition: background-color var(--svc-motion) var(--svc-ease); }
 .svc-panel .svc-st[data-tone="busy"] { --tone: var(--color-sky); }
 .svc-panel .svc-st[data-tone="off"] { --tone: var(--text-muted); color: var(--text-secondary); }
@@ -176,7 +189,8 @@ export const SERVICES_CSS = `
 .svc-panel .svc-tbl--frz .svc-tr > span:first-child { text-align: left; }
 .svc-panel .svc-tr > span { min-width: 0; text-align: right; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; line-height: 14px; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .svc-panel .svc-tr > .svc-td-n { text-align: left; font-family: inherit; font-size: 11px; color: var(--card-name); }
-.svc-panel .svc-th > span { font-family: inherit; font-size: 9px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }
+/* A table's header cells are all the small muted type, the first (Session) too: it is a .svc-td-n, which the row rule above would make 11px and bright. */
+.svc-panel .svc-th > span, .svc-panel .svc-th > .svc-td-n { font-family: inherit; font-size: 9px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }
 .svc-panel .svc-b .svc-kv { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; padding: 6px 10px 3px; }
 .svc-panel .svc-b .svc-kv-i { flex: none; }
 .svc-panel .svc-tr > span[data-quiet] { color: var(--text-muted); }
@@ -190,6 +204,75 @@ export const SERVICES_CSS = `
 .svc-menu .svc-mi:hover, .svc-menu .svc-mi:focus-visible { background-color: color-mix(in srgb, var(--text-primary) 9%, transparent); outline: none; }
 .svc-menu .svc-mi[aria-disabled="true"], .svc-menu .svc-mi[aria-disabled="true"]:hover { color: var(--text-muted); background: none; cursor: not-allowed; }
 .svc-menu .svc-mi-why { padding: 0 9px 5px; font-size: 10px; line-height: 13px; color: var(--text-muted); }
+
+/* v4: the sections scroll under the head when the window is short; the head
+   and the second column stay. A fade while more is below. */
+.svc-panel .svc-scroll { max-height: var(--svc-room); margin: 0 -6px -10px; padding: 0 6px 10px; overflow: hidden auto; overscroll-behavior: contain; }
+.svc-panel .svc-scroll[data-more] { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 34px), transparent calc(100% - 6px)); mask-image: linear-gradient(to bottom, #000 calc(100% - 34px), transparent calc(100% - 6px)); }
+
+/* The page's scrollbar track is transparent, so only the thumb shows; the app's own is the mantle colour,
+   which is a black band down the panel when the sections scroll. The panel's three scrollers (and the panel). */
+.svc-panel::-webkit-scrollbar-track, .svc-panel .svc-scroll::-webkit-scrollbar-track, .svc-panel .svc-sec--log .svc-tray::-webkit-scrollbar-track, .svc-panel .svc-tbl::-webkit-scrollbar-track { background: transparent; }
+
+/* v4, Advanced: whose figures a card's line gives, first. It is always there and eases in and out with
+   the view (width and opacity, as the panel's width does), out of sight and out of the reading order in
+   Simple: nothing snaps when the view is switched. */
+.svc-panel .svc-who { flex: none; display: inline-block; max-width: 0; margin-right: -12px; overflow: hidden; opacity: 0; visibility: hidden; font-weight: 500; color: var(--text-secondary); transition: max-width var(--svc-motion) var(--svc-ease), margin-right var(--svc-motion) var(--svc-ease), opacity var(--svc-motion) var(--svc-ease), visibility 0s var(--svc-motion); }
+.svc-panel[data-view="advanced"] .svc-who { max-width: 44px; margin-right: 0; opacity: 1; visibility: visible; transition: max-width var(--svc-motion) var(--svc-ease), margin-right var(--svc-motion) var(--svc-ease), opacity var(--svc-motion) var(--svc-ease), visibility 0s; }
+/* The usage chevron: the app's own (accounts/bar/MachinesRow.tsx). It points
+   right, and turns down while its read is open. On a card it stands right
+   after the machine's name; on the App head right after the count. Both are
+   always there, and ease in (width, margin and opacity) when Advanced is chosen
+   and out when Simple is; in Simple they take no room, no focus and no press. */
+.svc-panel .svc-exp { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; color: var(--text-muted); transition: color var(--svc-motion) var(--svc-ease), background-color var(--svc-motion) var(--svc-ease); }
+.svc-panel .svc-exp svg { display: block; width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; transition: transform var(--svc-motion) var(--svc-ease); }
+.svc-panel .svc-exp[aria-expanded="true"] svg { transform: rotate(90deg); }
+.svc-panel button.svc-exp:hover, .svc-panel .svc-exp[aria-expanded="true"] { color: var(--text-primary); }
+.svc-panel button.svc-exp:hover { background-color: color-mix(in srgb, var(--text-primary) 10%, transparent); }
+.svc-panel button.svc-exp:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
+.svc-panel .svc-label > .svc-exp:focus-visible { outline-offset: -3px; }
+/* A machine that cannot be read now: a closed card's chevron is off. */
+.svc-panel button.svc-exp[aria-disabled="true"] { opacity: .45; pointer-events: none; }
+.svc-panel .svc-card .svc-top .svc-name { flex: 0 1 auto; }
+/* The name keeps the room its bold form takes, so the chevron beside it stands still when the card is lit. */
+.svc-panel .svc-card .svc-top .svc-name::after { content: attr(title); display: block; height: 0; overflow: hidden; visibility: hidden; font-weight: 700; }
+.svc-panel .svc-card .svc-top .svc-st { margin-left: auto; }
+.svc-panel .svc-card .svc-exp { max-width: 0; margin: 0 -8px 0 0; overflow: hidden; opacity: 0; visibility: hidden; transition: color var(--svc-motion) var(--svc-ease), background-color var(--svc-motion) var(--svc-ease), max-width var(--svc-motion) var(--svc-ease), margin var(--svc-motion) var(--svc-ease), opacity var(--svc-motion) var(--svc-ease), visibility 0s var(--svc-motion); }
+.svc-panel[data-view="advanced"] .svc-card .svc-exp { max-width: 20px; margin: 0 0 0 -7px; opacity: 1; visibility: visible; transition: color var(--svc-motion) var(--svc-ease), background-color var(--svc-motion) var(--svc-ease), max-width var(--svc-motion) var(--svc-ease), margin var(--svc-motion) var(--svc-ease), opacity var(--svc-motion) var(--svc-ease), visibility 0s; }
+.svc-panel[data-view="advanced"] .svc-card .svc-exp[aria-disabled="true"] { opacity: .45; }
+/* The App head's chevron opens the app's own read; the head's line is its whole target. */
+.svc-panel .svc-label[data-usage-head] { width: fit-content; max-width: calc(100% - 4px); }
+.svc-panel .svc-label > .svc-exp { align-self: center; max-width: 0; margin: 0; overflow: hidden; opacity: 0; visibility: hidden; transition: color var(--svc-motion) var(--svc-ease), background-color var(--svc-motion) var(--svc-ease), max-width var(--svc-motion) var(--svc-ease), margin var(--svc-motion) var(--svc-ease), opacity var(--svc-motion) var(--svc-ease), visibility 0s var(--svc-motion); }
+.svc-panel[data-view="advanced"] .svc-label > .svc-exp { max-width: 20px; margin: 0 0 0 -5px; opacity: 1; visibility: visible; transition: color var(--svc-motion) var(--svc-ease), background-color var(--svc-motion) var(--svc-ease), max-width var(--svc-motion) var(--svc-ease), margin var(--svc-motion) var(--svc-ease), opacity var(--svc-motion) var(--svc-ease), visibility 0s; }
+.svc-panel[data-view="advanced"] .svc-label[data-usage-head] { cursor: pointer; }
+.svc-panel[data-view="advanced"] .svc-label[data-usage-head]:hover > .svc-exp { color: var(--text-primary); }
+
+/* A read: opened at once with its groups and no figure; the figures and the
+   read's time arrive together. Nothing polls. */
+.svc-panel .svc-use { --use-cols: minmax(0, 1fr) 40px 50px; --use-in: 8px; cursor: default; }
+.svc-panel .svc-use-head { display: grid; grid-template-columns: var(--use-cols); column-gap: 8px; align-items: baseline; height: 16px; margin-top: 7px; padding: 0 var(--use-in); transition: opacity var(--svc-motion) var(--svc-ease); }
+.svc-panel .svc-use-head .svc-kv-i { min-width: 0; }
+.svc-panel .svc-use-at { color: color-mix(in srgb, var(--color-lavender) 72%, var(--text-muted)); }
+.svc-panel .svc-use-h { justify-self: end; }
+.svc-panel .svc-use[data-reading] :is(.svc-use-head, .svc-use-groups) { opacity: .35; }
+.svc-panel .svc-use-groups { display: flex; flex-direction: column; gap: 4px; padding-top: 3px; transition: opacity var(--svc-motion) var(--svc-ease); }
+.svc-panel .svc-use-g { padding: 2px calc(var(--use-in) - 1px) 3px; border-radius: 7px; border: 1px solid color-mix(in srgb, var(--text-primary) 9%, var(--card-line)); background: color-mix(in srgb, var(--text-primary) 4%, var(--card-surface)); }
+.svc-panel .svc-use-r { display: grid; grid-template-columns: var(--use-cols); column-gap: 8px; align-items: baseline; height: 18px; white-space: nowrap; }
+.svc-panel .svc-use-r .svc-v { text-align: right; overflow: visible; }
+.svc-panel .svc-use-r[data-total] { height: 20px; }
+.svc-panel .svc-use-l { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 9px; line-height: 20px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--color-subtext0); }
+.svc-panel .svc-use-r[data-total] .svc-v { color: var(--text-primary); }
+.svc-panel .svc-use-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 11px; line-height: 18px; font-weight: 500; color: var(--text-secondary); }
+.svc-panel .svc-use-dot { display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--own, var(--text-muted)); vertical-align: 1px; }
+.svc-panel .svc-use-r[data-part] { height: 16px; }
+.svc-panel .svc-use-r[data-part] .svc-use-n { padding-left: 12px; font-weight: 400; line-height: 16px; color: var(--text-muted); }
+.svc-panel .svc-use-r[data-part] .svc-v { color: color-mix(in srgb, var(--text-secondary) 55%, var(--text-muted)); }
+/* The app's read, under the App head: as wide as the section, its text on the service names' own left edge.
+   The block is a card of the section, as the services' tray is: the tray's own surface and line, radius 9
+   and its top highlight, and its head at the section's own top. */
+.svc-panel .svc-sec > .svc-fold[data-fold="usage"] .svc-use { --use-in: 14px; padding-bottom: 6px; }
+.svc-panel .svc-sec > .svc-fold[data-fold="usage"] .svc-use-head { margin-top: 0; }
+.svc-panel .svc-sec > .svc-fold[data-fold="usage"] .svc-use-g { padding: 3px calc(var(--use-in) - 1px) 5px; border-radius: 9px; border-color: var(--card-line); background: var(--card-surface); box-shadow: inset 0 1px 0 rgba(255,255,255,.025); }
 
 @media (prefers-reduced-motion: reduce) {
   .svc-panel, .svc-panel *, .svc-panel *::before, .svc-panel *::after, .svc-menu * { transition-duration: 0s !important; transition-delay: 0s !important; }
