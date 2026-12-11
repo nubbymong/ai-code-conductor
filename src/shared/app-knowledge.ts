@@ -288,7 +288,7 @@ Switch account lists only the accounts signed in on the tab's machine, so an acc
 
 Pressing Sign in in the Other accounts dialog leaves the dialog open over the tab, with the row reading Signing in, so the sign-in prompt is behind it. Workaround: close the dialog to reach the sign-in prompt in the tab; the row leaves Signing in once the account is signed in there.
 
-Closing an SSH tab on the usual SSH path (not an SSH Persistent one) while it waits at its password prompt can hold the window for about 5 seconds: the window stops answering, then answers again. Nothing is lost and it ends by itself; on a beta it shows as Froze 5 s. A fix is planned. No workaround is needed: it ends by itself.
+Closing an SSH tab on the usual SSH path while it waits at its password prompt can hold the window for about 5 seconds: the window stops answering, then answers again. Nothing is lost; on a beta it shows as Froze 5 s. A fix is planned. No workaround is needed: it ends by itself.
 
 Switch account cannot tell which accounts are signed in on a machine whose sign-ins the app has not read yet, or could not read: its rows say Not read when you point at them, and a press tries the switch as it stands. Workaround: on the Machines page, click that machine's card to open its bar and press Check beside Last seen (or Check on the card itself while it reads Needs Check), then open Switch account again.
 

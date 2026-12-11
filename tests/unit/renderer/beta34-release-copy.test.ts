@@ -9,8 +9,8 @@
 //     finding 1; their tags are in whatsnew-showcase.test.tsx);
 //   - the Feature Guide and Ask Conductor: freeze tracking, the one Restart's
 //     caret, and the known issues with their workarounds (Switch account
-//     lists one machine's accounts, its Sign in leaves the dialog open, the
-//     plain SSH tab closed at its password prompt);
+//     lists one machine's accounts, its Sign in leaves the dialog open, an
+//     SSH tab on the usual SSH path closed at its password prompt);
 //   - the tips: the freeze report, the notice after an update, the session
 //     name, Ask Conductor's band, and the Services tip's Relaunch;
 //   - the cards, the onboarding pages, the README and the user guide: nothing
@@ -70,7 +70,10 @@ describe('the 2.1.3-beta.34 changelog entry', () => {
     const joined = w.join('\n')
     expect(joined).toContain('Restart is now the one control for restarting a session: the separate update pill and the Restart menu are gone')
     expect(joined).toContain('Nothing restarts by itself.')
-    expect(joined).toContain('Closing an SSH tab on the usual SSH path (not an SSH Persistent one) while it waits at its password prompt can hold the window for about 5 seconds')
+    // The VM check closed an SSH tab on the usual SSH path only; no other kind
+    // of tab is ruled out, so the warning names none.
+    expect(joined).toContain('Closing an SSH tab on the usual SSH path while it waits at its password prompt can hold the window for about 5 seconds')
+    expect(joined).not.toContain('not an SSH Persistent one')
     expect(joined).toContain('Switch account lists only the accounts signed in on the tab\'s machine. For another account, press Other accounts, at the end of the list.')
     expect(joined).toContain('Pressing Sign in there leaves the dialog open over the tab: close it to reach the sign-in prompt.')
     expect(w).toContain('The other warnings of 2.1.3-beta.33 still apply.')
@@ -135,9 +138,13 @@ describe('the Feature Guide and what Ask Conductor knows (beta.34)', () => {
     // (b) Sign in leaves the dialog open
     expect(k).toContain('Pressing Sign in in the Other accounts dialog leaves the dialog open over the tab')
     expect(k).toContain('Workaround: close the dialog to reach the sign-in prompt in the tab')
-    // (c) the plain SSH tab closed at its password prompt
-    expect(k).toContain('Closing an SSH tab on the usual SSH path (not an SSH Persistent one) while it waits at its password prompt can hold the window for about 5 seconds')
+    // (c) an SSH tab on the usual SSH path closed at its password prompt
+    expect(k).toContain('Closing an SSH tab on the usual SSH path while it waits at its password prompt can hold the window for about 5 seconds')
+    expect(k).not.toContain('not an SSH Persistent one')
     expect(k).toContain('A fix is planned. No workaround is needed: it ends by itself.')
+    // Said once, not twice.
+    const c = k.slice(k.indexOf('Closing an SSH tab on the usual SSH path'))
+    expect(c.split('it ends by itself').length - 1).toBe(1)
   })
 
   it('has no em dash', () => {

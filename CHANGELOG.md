@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Warnings
 - Restart is now the one control for restarting a session: the separate update pill and the Restart menu are gone, and every press of Restart opens a short warning first, so a restart is never one click. Nothing restarts by itself.
-- Closing an SSH tab on the usual SSH path (not an SSH Persistent one) while it waits at its password prompt can hold the window for about 5 seconds, then the window answers again. Nothing is lost and it ends by itself.
+- Closing an SSH tab on the usual SSH path while it waits at its password prompt can hold the window for about 5 seconds, then the window answers again. Nothing is lost and it ends by itself.
 - Switch account lists only the accounts signed in on the tab's machine. For another account, press Other accounts, at the end of the list. Pressing Sign in there leaves the dialog open over the tab: close it to reach the sign-in prompt.
 - The other warnings of 2.1.3-beta.33 still apply.
 - To go back to 2.1.3-beta.33, download its installer from the GitHub releases page and run it over this version.
