@@ -25,12 +25,16 @@
  * the calls record there is typed by this table, so a row with no release, or
  * a release with no row, does not compile.
  *
- * A throw in a row reaches the caller and stops the rows after it, exactly as
- * the inline teardown did (rows that never throw keep their own try). Making
- * each row its own try would change what a throw does, so it is not done here.
+ * A throw in a row of a WALK reaches the caller and stops the rows after it,
+ * exactly as the inline teardown did (rows that never throw keep their own
+ * try). Making each walked row its own try would change what a throw does, so
+ * it is not done there. A Scope has no such history (nothing in the app holds
+ * one yet), so each of its releases is its own try, logged by row name, and the
+ * rest are still let go of (plan 2.3).
  *
- * Imports nothing at run time, and names no provider.
+ * Imports only the main log at run time, and names no provider.
  */
+import { logError } from '../debug-logger'
 
 /** The table, in order. A block's rows are contiguous; the blocks come in the
  *  order kill head, kill, cleanup, kill tail. */
@@ -145,15 +149,27 @@ export function walkCleanup(cleanup: CleanupCalls, sessionId: string): void {
  *  S2.5.2 gives the session and the tab one each, and S2.9's acquire sites
  *  add to them; the rows of a run's end above stay fixed calls until then. */
 export interface Scope {
-  /** Hold `release` under `row`. False, and `release` runs at once, when the
-   *  scope was already let go of: a late acquisition never outlives it. */
+  /** Hold `release` under `row`. False, and `release` runs at once (in its
+   *  own try, as each release is), when the scope was already let go of: a
+   *  late acquisition never outlives it. */
   add(row: RowName, release: () => void): boolean
   /** The rows held and not let go of yet, in the table's order. */
   held(): RowName[]
   /** Let go of what is held, once: row by row in the table's order, a row's
-   *  releases in the order they were added. A throw stops the rest, as a
-   *  walk does. */
+   *  releases in the order they were added. Each release is its own try: a
+   *  throw is logged by row name and the rest are still let go of, so
+   *  nothing stays held (and `held()` ends empty). Never throws. */
   release(): void
+}
+
+/** One release, in its own try: a throw is logged by row name and goes no
+ *  further, so the releases after it still run. */
+function letGo(row: RowName, release: () => void): void {
+  try {
+    release()
+  } catch (err) {
+    logError(`[release-table] Scope release of row ${row} threw: ${(err as Error)?.message ?? err}`)
+  }
 }
 
 export function createScope(): Scope {
@@ -161,7 +177,7 @@ export function createScope(): Scope {
   let released = false
   return {
     add(row, release) {
-      if (released) { release(); return false }
+      if (released) { letGo(row, release); return false }
       const list = byRow.get(row)
       if (list) list.push(release)
       else byRow.set(row, [release])
@@ -175,7 +191,7 @@ export function createScope(): Scope {
         const list = byRow.get(row)
         if (!list) continue
         byRow.delete(row)
-        for (const release of list) release()
+        for (const release of list) letGo(row, release)
       }
     },
   }

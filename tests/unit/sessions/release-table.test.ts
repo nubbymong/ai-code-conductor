@@ -5,8 +5,12 @@
 // endLiveRun's tail). The pin below is that order: a row moved, dropped or doubled
 // fails it. The walks run each row once, in that order; a Scope lets go of what it
 // holds in the same order, once.
-import { describe, expect, it } from 'vitest'
-import { RELEASE_ROWS, createScope, walkCleanup, walkRunEnd, type CleanupCalls, type RowName, type RunEndCalls } from '../../../src/main/sessions/release-table'
+import { describe, expect, it, vi } from 'vitest'
+import { RELEASE_ROWS, createScope, walkCleanup, walkRunEnd, type CleanupCalls, type RunEndCalls } from '../../../src/main/sessions/release-table'
+
+/** What a Scope wrote to the main log when a release threw (debug-logger's logError; vi.mock is hoisted above the imports). */
+const errors = vi.hoisted(() => [] as string[])
+vi.mock('../../../src/main/debug-logger', () => ({ logError: (...a: unknown[]) => { errors.push(a.map(String).join(' ')) } }))
 
 /** The order of the base, row by row: [row, block]. */
 const BASE_ORDER: Array<[string, string]> = [
@@ -104,12 +108,39 @@ describe('Scope', () => {
     expect(scope.held()).toEqual([])
   })
 
-  it('a throw stops the rest, as a walk does', () => {
+  it('a throw is its own try, logged by row name: every other release is made once, held() ends empty, and release does not throw (plan 2.3)', () => {
+    errors.length = 0
     const scope = createScope()
-    const out: RowName[] = []
+    const out: string[] = []
+    scope.add('windDown', () => { out.push('windDown') })
     scope.add('kill', () => { throw new Error('kill broke') })
+    scope.add('pastes', () => { out.push('pastes 1') })
+    scope.add('pastes', () => { throw new Error('pastes 2 broke') })
+    scope.add('pastes', () => { out.push('pastes 3') })
     scope.add('watchdog', () => { out.push('watchdog') })
-    expect(() => scope.release()).toThrow('kill broke')
-    expect(out).toEqual([])
+    expect(scope.held()).toEqual(['windDown', 'kill', 'pastes', 'watchdog'])
+    expect(() => scope.release()).not.toThrow()
+    expect(out).toEqual(['windDown', 'pastes 1', 'pastes 3', 'watchdog'])
+    expect(scope.held()).toEqual([])
+    expect(errors).toHaveLength(2)
+    expect(errors[0]).toContain('row kill')
+    expect(errors[0]).toContain('kill broke')
+    expect(errors[1]).toContain('row pastes')
+    expect(errors[1]).toContain('pastes 2 broke')
+    // A second release still does nothing: the throw left nothing behind to let go of.
+    scope.release()
+    expect(out).toHaveLength(4)
+    expect(errors).toHaveLength(2)
+  })
+
+  it('a late acquisition that throws is logged by row name too, and the add still answers false', () => {
+    errors.length = 0
+    const scope = createScope()
+    scope.release()
+    expect(scope.add('telemetry', () => { throw new Error('late broke') })).toBe(false)
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toContain('row telemetry')
+    expect(errors[0]).toContain('late broke')
+    expect(scope.held()).toEqual([])
   })
 })
