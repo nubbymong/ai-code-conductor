@@ -401,9 +401,10 @@ Security-sensitive touches in this lane:
   line say exactly this: three rows or more; a wrap at a space inside
   the folder; a wrap between the folder and the conversation's title
   (before its dot, or after it with the title whole on row two); a cut
-  inside a folder whose characters Codex may cut between anywhere
-  (Chinese, Japanese); two spaces in a row; a pane whose width is not
-  known.
+  beside a character of the folder that is not a plain English letter,
+  digit or ordinary punctuation (Chinese, Japanese, a long dash: the
+  reader takes every character past ASCII as one letter); two spaces in
+  a row; a pane whose width is not known.
 - NIT 2: the user guide (the sandbox toast sentence) and the tip say
   what the Feature Guide says: a session that re-attached after the app
   restarted or updated shows Sandbox unavailable only once it is
@@ -417,8 +418,12 @@ Security-sensitive touches in this lane:
   asked once more on no read; a `timedOut` answer now counts as no
   read, and its warning says the time limit, not the rule's raw text.
   Account profiles already asked again (round 4). The real owner-only
-  suite's cases get 150 s each (one ask-again's room; run 48680785804
-  failed the same way); host-quarantined, so CI only.
+  suite's cases get 150 s each: a case makes up to six real calls, each
+  ended by the rule at 30 s, and on a slow runner (run 48680785804's
+  first case was ended at 30000 ms) the calls can each finish in time and
+  add up past a case's own bound. This suite calls the rule directly and
+  never asks again, so a call ended at its limit still fails its case;
+  the cold start is the warm-up's job. Host-quarantined, so CI only.
 - Files outside the lane's list, with reasons: `src/main/script-folders.ts`
   and its test (the scripts folders' ask-again on `timedOut`),
   `tests/unit/main/owner-only-folders-real.test.ts` (the budget),
@@ -435,5 +440,36 @@ Security-sensitive touches in this lane:
   there), 16 for the time-out guards (one survivor was a redundant
   non-empty check, removed from the code; one was a missing case, the
   answer count, added, and red under its mutant now).
+- CI: dispatched once on this round's final tip with the helper, the
+  Windows tests and the rc at 0.172.0; the result is in the lane's report.
+
+### Review round 6 (the Opus recheck of round 5: three NITs, all words)
+
+- NIT 1: the list of what is still unread named only Chinese and Japanese
+  folders, while the reader takes every character past ASCII as one letter
+  (a dash such as U+2013 or U+2014 is cut after by Codex and read as no
+  break). The Feature Guide's known issue and its pinned test, the changelog
+  line and `CHANGELOG.md`, the round 5 list above, ADR-037's #582 note and
+  the break-table comment in `codex-screen.ts` now say it: a cut beside a
+  character of the folder that is not a plain English letter, digit or
+  ordinary punctuation (Chinese, Japanese, a long dash). The same finding's
+  small point is fixed: a folder read after its drive letter is one outside
+  the user folder (`F:`, `C:\src`), not only one on another drive.
+- NIT 2: the real owner-only suite's 150 s budget said it was one
+  ask-again's room, which this suite never uses (each case asks the rule
+  directly, one Windows PowerShell call per ask, and a call ended at its
+  limit still fails its case). The comment, the round 5 line above and
+  ADR-037's last bullet now say the true reason: up to six real calls a
+  case, each bounded at 30 s by the rule, which on a slow runner can each
+  end in time and add up past a case's own bound (run 48680785804 ended its
+  first case at 30000 ms); the cold start is the warm-up's job. The ADR no
+  longer says the callers' outcomes are unchanged: a check that ran past its
+  limit is asked once more instead of read as a refusal.
+- NIT 3: the user guide's sandbox bullet is re-wrapped to the file's width
+  (same words).
+- Words only: no behaviour change, no new guard, no mutant. The pinned
+  Feature Guide test carries the new wording. No file outside the lane's list
+  was touched this round, and nothing on a security-sensitive path (ADR-009
+  note for planning #320: none this round).
 - CI: dispatched once on this round's final tip with the helper, the
   Windows tests and the rc at 0.172.0; the result is in the lane's report.
