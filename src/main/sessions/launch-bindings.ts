@@ -77,6 +77,7 @@ import type { AccountLease } from '../providers/core'
 import type { LifecycleCore, LifecycleTakeOver, ProviderLifecycle, SessionProvider, SessionRunScreen, TelemetrySource } from '../providers/types'
 import { getGateway } from '../hooks'
 import { removeLocalSessionSettings, removeLocalSessionMcpConfig, removeLocalSessionStatusUrl, getLocalSessionStatusUrlPath, writeLocalSessionStatusUrl } from '../hooks/per-session-settings'
+import { forgetSessionTokenFiles } from '../hooks/session-token-files'
 import { logInfo, logError, logWarn } from '../debug-logger'
 import { readConfig } from '../config-manager'
 import { resolveCwd } from '../path-utils'
@@ -622,12 +623,16 @@ export function holdsCodexGatewayToken(sessionId: string): boolean {
  *  aicc_planning#385; a Codex launch's waits for its exit): its gateway
  *  token and its per-session files go. A session an app update keeps running
  *  keeps its files (S16 step 4): its CLI still reads them, and
- *  removeKeptLaunchFiles removes them once it is not kept. */
+ *  removeKeptLaunchFiles removes them once it is not kept. The token files
+ *  its start set aside and did not use go back to the store with them
+ *  (planning #579 review round 3: here and at a failed launch, not at a kept
+ *  session's cleanup). */
 export function unbindLaunchFiles(sessionId: string): void {
   const { dropGatewayToken } = ports()
   // (P3.10 round 1, B1: with the record that a Codex launch minted it.)
   dropGatewayToken(sessionId)
   if (launchKeptForUpdate(sessionId)) return
+  forgetSessionTokenFiles(sessionId)
   removeLocalSessionSettings(sessionId)
   removeLocalSessionMcpConfig(sessionId)
   // ADR-009 token custody: the status-URL sidecar carries this session's MCP
@@ -640,6 +645,7 @@ export function unbindLaunchFiles(sessionId: string): void {
  *  best-effort, in the order its exit removes them. Moved here with no change
  *  (2.1.3-beta.17), so pty-manager.ts stays within its line cap. */
 export function removeFailedLaunchFiles(sessionId: string): void {
+  forgetSessionTokenFiles(sessionId)
   try { removeLocalSessionSettings(sessionId) } catch { /* best-effort */ }
   try { removeLocalSessionMcpConfig(sessionId) } catch { /* best-effort */ }
   try { removeLocalSessionStatusUrl(sessionId) } catch { /* best-effort */ }
@@ -883,6 +889,8 @@ export function describeLaunch(sessionId: string): KeptLaunchFacts {
  * would have removed them, and its hook folder, which its provider removes
  * only from its own hook root. And (aicc_planning#419) its resume list's pick
  * folder, which its provider removes only while it is still the one made.
+ * It gives back no token files set aside: its tab's start shares the session's
+ * id and may be going on as a fresh launch (planning #579 review round 3).
  */
 export function removeKeptLaunchFiles(kept: KeptLaunch): void {
   removeLocalSessionSettings(kept.sessionId)

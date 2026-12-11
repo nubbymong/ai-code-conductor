@@ -31,7 +31,9 @@
 // cannot have them from what is to hand is held for them here, until it has
 // them or the batch made for it fails (TOKEN_FILES_WAIT_MS at most); only
 // then does it start without them, and its tab says so
-// (startWithoutTokenFiles).
+// (startWithoutTokenFiles). A tab whose session the update kept sets aside a
+// whole start's too (review round 3): its take-over can be refused, and the
+// start then goes on as a fresh launch.
 //
 // pty:spawn now awaits hardenSpawnFoldersAhead first, holding the launch as a
 // prepared spawn (ipc/pty-handlers.ts), at most SPAWN_FOLDERS_WAIT_MS in all,
@@ -69,7 +71,7 @@ import { ICACLS_TIMEOUT_MS } from './account-profiles'
 import { ensureCanvasPluginOffThread, canvasPluginMaterialized, rebuildCanvasPluginOffThreadOnly } from './canvas/canvas-plugin'
 import {
   prepareSessionStagingDir, sessionStagingWanted, reserveSessionTokenFiles, reserveSessionTokenFilesNow,
-  sessionStartsWithoutTokenFiles, tokenFilesForStart,
+  sessionStartsWithoutTokenFiles, forgetSessionTokenFiles, TOKEN_FILES_RESERVED_PER_START,
 } from './hooks/session-token-files'
 import { conductorToolsMasterOn } from './conductor-tools-switch'
 import { logWarn } from './debug-logger'
@@ -138,11 +140,20 @@ export interface StartTokenFiles {
   tokenFiles: number
 }
 
-/** What the start of `sessionId` sets aside: one when it takes over a session
- *  an update kept for its tab, else a whole start's (session-token-files.ts
- *  tokenFilesForStart). */
-export function startTokenFiles(sessionId: string, takesOver: boolean): StartTokenFiles {
-  return { sessionId, tokenFiles: tokenFilesForStart(takesOver) }
+/** What the start of `sessionId` sets aside: a whole start's, for a tab whose
+ *  session an update kept too (review round 3, planning #579): its take-over
+ *  can be refused (another account, the helper updating or quitting), and the
+ *  start then goes on as a fresh launch that writes them all; what a
+ *  take-over leaves of the set goes back when the session ends. */
+export function startTokenFiles(sessionId: string): StartTokenFiles {
+  return { sessionId, tokenFiles: TOKEN_FILES_RESERVED_PER_START }
+}
+
+/** A start refused after its set was set aside (pty-handlers.ts: its provider
+ *  switched off while it was held) gives what it holds back to the store, at
+ *  once, not at the blanks' ten minutes. Never throws. */
+export function giveBackStartTokenFiles(sessionId: string): void {
+  forgetSessionTokenFiles(sessionId)
 }
 
 /**
@@ -204,8 +215,8 @@ export const SPAWN_FOLDERS_WAIT_MS = 2 * ICACLS_TIMEOUT_MS
  * has failed (session-token-files.ts reserveSessionTokenFiles: its own bound,
  * TOKEN_FILES_WAIT_MS, which `waitMs` does not cut short): a start never
  * goes on to its spawn while a batch that would give it its files is still
- * on its way. Asked first, so the batch it starts is sized to it. Never
- * rejects.
+ * on its way. Asked first, and counted among those waiting before its first
+ * look at the store, so the batch it starts is sized to it. Never rejects.
  */
 export function hardenSpawnFoldersAhead(waitMs: number = SPAWN_FOLDERS_WAIT_MS, start?: StartTokenFiles): Promise<boolean> {
   if (!armed) return Promise.resolve(true)

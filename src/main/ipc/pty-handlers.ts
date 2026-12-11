@@ -71,7 +71,7 @@ import { claudeOnWindowsKnown, recentClaudeOnWindows } from '../claude-cli-probe
 import { gsudoAnswerKept, gsudoLookAnswered } from '../gsudo-lookup'
 import { launchLookupsArmed } from '../launch-lookups-armed'
 import {
-  spawnFoldersWantHardeningAhead, hardenSpawnFoldersAhead, SPAWN_FOLDERS_WAIT_MS, startTokenFiles, reserveStartTokenFilesNow, startWithoutTokenFiles,
+  spawnFoldersWantHardeningAhead, hardenSpawnFoldersAhead, SPAWN_FOLDERS_WAIT_MS, startTokenFiles, reserveStartTokenFilesNow, startWithoutTokenFiles, giveBackStartTokenFiles,
   type StartTokenFiles,
 } from '../spawn-folders-ahead'
 import { startSshProgramLookup } from '../ssh-program'
@@ -1408,12 +1408,15 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // terminal-only and writes none of them, so it never waits for them.
     const startWritesSpawnFolders = localClaudeLaunch && !options?.shellOnly
     // Review round 2 (planning #579): the start sets aside every owner-only
-    // file its spawn and its holder's launch will write a token into (one for
-    // a take-over of a session the update kept for this tab), now when they
-    // are to hand; otherwise it is held for them below, and starts only once
-    // it has them or the batch made for them failed (spawn-folders-ahead.ts).
-    // Tabs started together (a restore, Start the rest) each get every file.
-    const tokenStart: StartTokenFiles | undefined = startWritesSpawnFolders ? startTokenFiles(sessionId, keptForItsTab(sessionId)) : undefined
+    // file its spawn and its holder's launch will write a token into, now
+    // when they are to hand; otherwise it is held for them below, and starts
+    // only once it has them or the batch made for them failed
+    // (spawn-folders-ahead.ts). Tabs started together (a restore, Start the
+    // rest) each get every file. Round 3: a tab whose session the update kept
+    // sets aside a whole start's too: its take-over can be refused (another
+    // account, the helper updating), and the start then goes on as a fresh
+    // launch that writes them all.
+    const tokenStart: StartTokenFiles | undefined = startWritesSpawnFolders ? startTokenFiles(sessionId) : undefined
     const holdForSpawnFolders = startWritesSpawnFolders && (spawnFoldersWantHardeningAhead() || !reserveStartTokenFilesNow(tokenStart!))
     // planning #556 (beta.32 lane L3b): on Windows, the first start of a tab
     // Resume restored, asked while the FIRST reading of the PowerShell profile
@@ -1737,12 +1740,11 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // below, not after it, so the walk is asked once this wait is over too.
       //
       // Its token files are asked again here too (review round 2, planning
-      // #579), for what the start needs now (a session the update kept for
-      // the tab may have ended meanwhile, so it starts afresh): topped up from
-      // what is to hand, else waited for, whatever is left of the folders'
-      // bound; not again once this start's batch has failed.
+      // #579): topped up from what is to hand, else waited for, whatever is
+      // left of the folders' bound; not again once this start's batch has
+      // failed.
       if (preparation && startWritesSpawnFolders) {
-        const tokensNow = startTokenFiles(sessionId, keptForItsTab(sessionId))
+        const tokensNow = startTokenFiles(sessionId)
         const tokensShort = !startWithoutTokenFiles(sessionId) && !reserveStartTokenFilesNow(tokensNow)
         if (tokensShort || (spawnFoldersWaitLeftMs > 0 && spawnFoldersWantHardeningAhead())) await waitForSpawnFolders(tokensShort ? tokensNow : undefined)
       }
@@ -1769,6 +1771,10 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       const switchedOff = heldLaunchSwitchedOff()
       if (preparation && (!preparation.current || switchedOff)) {
         if (!switchedOff) logInfo(`[pty] Session ${sessionId}: closed or superseded while its spawn was prepared -- not spawning`)
+        // A start refused while it is still the tab's newest gives its set
+        // back (review round 3, planning #579); one closed or superseded does
+        // not: a newer start of the tab shares the set by its session id.
+        if (switchedOff && startWritesSpawnFolders) giveBackStartTokenFiles(sessionId)
         codexLease?.release()
         preparation.abandon()
         return switchedOff ? { started: false as const, refused: switchedOff } : { started: false as const }
@@ -1854,6 +1860,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         const offNow = heldLaunchSwitchedOff()
         if (preparation && (!preparation.current || offNow)) {
           if (!offNow) logInfo(`[pty] Session ${sessionId}: closed or superseded while the help folder's runs ended -- not spawning`)
+          if (offNow && startWritesSpawnFolders) giveBackStartTokenFiles(sessionId)
           codexLease?.release()
           preparation.abandon()
           return offNow ? { started: false as const, refused: offNow } : { started: false as const }

@@ -108,14 +108,12 @@ export const TOKEN_FILES_WAY_BACK = 2
 export const TOKEN_FILES_RESERVED_PER_START = TOKEN_FILES_PER_START + TOKEN_FILES_WAY_BACK
 /** A start that takes over a session an update kept for its tab writes one:
  *  its status line's address, again (providers/claude/lifecycle.ts
- *  claudeTakeOver); its other files are the ones its launch wrote. */
+ *  claudeTakeOver); its other files are the ones its launch wrote. It sets
+ *  aside a whole start's all the same (TOKEN_FILES_RESERVED_PER_START): the
+ *  take-over can be refused (the kept session runs on another account, or its
+ *  helper is updating or quitting), and the start then goes on as a fresh
+ *  launch, which writes the rest. */
 export const TOKEN_FILES_PER_TAKE_OVER = 1
-
-/** What a local Claude Code start sets aside: a take-over's one, else a
- *  whole start's. */
-export function tokenFilesForStart(takesOver: boolean): number {
-  return takesOver ? TOKEN_FILES_PER_TAKE_OVER : TOKEN_FILES_RESERVED_PER_START
-}
 
 /** A batch fills the store to at least this many: two starts' worth and two
  *  more. */
@@ -490,10 +488,14 @@ export function sessionStartsWithoutTokenFiles(sessionId: string): boolean {
 }
 
 /**
- * The session `sessionId` has ended (its per-session files removed,
- * per-session-settings.ts removeLocalSessionSettings): what is still set
+ * The session `sessionId` has ended (its own exit, or the unwinding of a
+ * launch that failed: sessions/launch-bindings.ts unbindLaunchFiles and
+ * removeFailedLaunchFiles), or its start was refused after the set was set
+ * aside (spawn-folders-ahead.ts giveBackStartTokenFiles): what is still set
  * aside for it goes back to the store, and its mark of a start without its
- * files is forgotten. Never throws.
+ * files is forgotten. Not called from a kept session's cleanup: that session
+ * shares its id with its tab's start, which may be going on as a fresh launch
+ * (review round 3, planning #579). Never throws.
  */
 export function forgetSessionTokenFiles(sessionId: string): void {
   try {

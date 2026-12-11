@@ -6,7 +6,7 @@ import type { HeldToolRelay } from '../providers/types'
 import { logWarn } from '../debug-logger'
 import { SID_RE } from '../session-helper/protocol'
 import { localSessionFilesDir } from './local-session-files-dir'
-import { writeSessionTokenFile, isTokenFileNotReady, TOKEN_FILE_NOT_READY, forgetSessionTokenFiles } from './session-token-files'
+import { writeSessionTokenFile, isTokenFileNotReady, TOKEN_FILE_NOT_READY } from './session-token-files'
 import { isAskConductorSession } from '../ask-conductor/ask-sessions'
 
 /**
@@ -461,9 +461,11 @@ export function removeLocalSessionStatusUrl(sessionId: string): void {
 export function removeLocalSessionSettings(sessionId: string): void {
   // The session has ended (or its spawn failed): forget how it was launched.
   launchedWithoutAppStatusLine.delete(sessionId)
-  // And the token files set aside for its start go back to the store
-  // (session-token-files.ts; planning #579 review round 2).
-  forgetSessionTokenFiles(sessionId)
+  // The token files set aside for its start are NOT given back here: this
+  // also removes a kept session's files, and that session shares its id with
+  // its tab's start, which may be going on as a fresh launch (planning #579
+  // review round 3). launch-bindings.ts gives the set back at the session's
+  // own end and at a failed launch's unwinding.
   try {
     fs.unlinkSync(getLocalSessionSettingsPath(sessionId))
   } catch {
