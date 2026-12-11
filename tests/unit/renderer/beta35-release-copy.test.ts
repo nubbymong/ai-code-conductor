@@ -122,17 +122,46 @@ describe('the 2.1.3-beta.35 changelog entry', () => {
     expect(knowledge).toContain('does not start inside it either (nor does whoami), so a command can fail too; simple cmd.exe commands still run')
     expect(knowledge).toContain('The check runs in the background once')
     expect(knowledge).toContain('is found, never while a session starts')
-    expect(knowledge).toContain('A session started before the check has answered (just after the app, ')
-    expect(knowledge).toContain(' or Windows was updated) is given the sandbox the rule gives without it, and keeps that sandbox until it is restarted.')
+    // The parenthetical says when: a kept answer is restored at a start, so a
+    // session starts before the check answers only at the first start of this
+    // version, just after the program or Windows was updated, or at a start
+    // while a check that did not pass is asked again (not at any start just
+    // after the app is updated).
+    expect(knowledge).toContain('(at the first start of this version, just after ')
+    expect(knowledge).toContain(' or Windows was updated, or at a start while a check that did not pass runs again) is given the sandbox the rule gives without it, and keeps that sandbox until it is restarted.')
+    expect(knowledge).not.toContain('(just after the app, ')
   })
 
   it('says the Restart on the new toasts is not the status line\'s, in the words those toasts show', () => {
     const r = warnings()[2]
     // beta.34's Restart warning as it stands now: the status line's Restart
     // still opens the warning first (it is not "never one click" any more
-    // for the four new toasts), and nothing restarts by itself.
-    expect(r).toBe('Restart on a session\'s status line opens a short warning first, and there is no separate update pill or Restart menu. Restart on the Sandbox setup failed, Sandbox setup asked, Sandbox unavailable and Started without app tools toasts restarts the session at once, without that warning. Nothing restarts by itself.')
+    // for the four new toasts). It does not say that nothing restarts by
+    // itself (a tab whose held terminal was lost starts again on its own, and
+    // a tab starts again after a helper update): it says what is true, that the
+    // app installs a harness update only on a press.
+    // Pinned whole, but for the second program's name (five letters, after
+    // "Claude Code or "), which this file never writes (the WP1 gate, above).
+    const [head, tail] = r.split('Claude Code or ')
+    expect(head).toBe('Restart on a session\'s status line opens a short warning first, and there is no separate update pill or Restart menu. Restart on the Sandbox setup failed, Sandbox setup asked, Sandbox unavailable and Started without app tools toasts restarts the session at once, without that warning. The app installs a ')
+    expect(tail.slice(5)).toBe(' update only when you press Restart, or Retry on Update failed.')
+    expect(tail.slice(0, 5)).toMatch(/^[A-Z][a-z]{4}$/)
     expect(r).not.toContain('never one click')
+    expect(r).not.toContain('by itself')
+    // True at this tip: the install step (program-update:run) is reached from
+    // one place, the run behind the warning's Restart, which the Update failed
+    // toast's Retry runs again. The two restarts that need no press, and the
+    // toasts' Restart, call restartSessionNow, which installs nothing.
+    expect(source('src/renderer/lib/restartRun.ts')).toContain('const run = window.electronAPI?.programUpdate?.run')
+    expect(source('src/renderer/components/RestartControl.tsx')).toContain('void runRestart({')
+    expect(source('src/renderer/lib/restartRun.ts')).toContain('action: { label: RESTART_WORDS.retry, run: retry }')
+    expect(source('src/renderer/lib/restartControl.ts')).toContain('updateFailed: \'Update failed\'')
+    expect(source('src/renderer/lib/restartControl.ts')).toContain('retry: \'Retry\'')
+    for (const file of ['src/renderer/hooks/useRestartSession.ts', 'src/renderer/utils/heldTerminalLost.ts', 'src/renderer/utils/helperUpdate.ts', 'src/renderer/hooks/useSandboxNotice.ts', 'src/renderer/utils/startedWithoutAppTools.ts']) {
+      const t = source(file)
+      expect(t, file).not.toContain('programUpdate')
+      expect(t, file).not.toContain('runRestart(')
+    }
     // The toast words are the app's own, from the source that draws them.
     const words = source('src/renderer/lib/tab-toast-words.ts')
     expect(words).toContain('sandboxSetupFailed: \'Sandbox setup failed\'')
