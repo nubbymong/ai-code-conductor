@@ -135,9 +135,23 @@ export interface HelperPtyDriver {
    *  right after attachedChanged(true); never for a connection that only
    *  sends `term.end`. */
   attachedOn?(conn: HolderConnection): void
+  /** 2.1.3-beta.34: the launch on `conn` is about to be sent, with nothing
+   *  else to wait for: the last moment what the launched program reads at its
+   *  start may change. A launch whose program is the CLI itself (the direct
+   *  start, planning #556) can read its files before the holder's answer
+   *  reaches the app, so what it must find switched is switched here, not in
+   *  `launched`. */
+  beforeLaunch?(conn: HolderConnection): void
+  /** The launch beforeLaunch was called for was not taken (the holder refused
+   *  it, or its answer never came): what beforeLaunch switched is put back,
+   *  before the usual start runs. A launch the holder did take for a tab that
+   *  is already ending or has exited calls neither this nor `launched`: the
+   *  session's files go with it, and what beforeLaunch switched is left as it
+   *  is. */
+  launchRefused?(conn: HolderConnection): void
   /** The holder launched the program, on `conn`, and nothing typed has
-   *  reached it yet (the tab's input waits for the attach that follows): the
-   *  last moment what the launch line starts reads may change. */
+   *  reached it yet (the tab's input waits for the attach that follows): what
+   *  beforeLaunch switched now counts as the program's. */
   launched?(conn: HolderConnection): void
   /** What the launch on `conn` starts, its hello read, when it is not the
    *  spec's own: the same program with other arguments (2.1.3-beta.11, plan
@@ -848,6 +862,14 @@ export class HelperPty implements IPty {
     } catch (err) {
       this.driver.log(`[session-helper] ${this.sid}: before the launch: ${(err as Error).message}`)
     }
+    // 2.1.3-beta.34: what the program reads at its start is switched now,
+    // with no wait between it and the launch: a direct start's CLI (#556)
+    // reads its files as soon as the holder starts it.
+    try {
+      this.driver.beforeLaunch?.(conn)
+    } catch (err) {
+      this.driver.log(`[session-helper] ${this.sid}: before the launch: ${(err as Error).message}`)
+    }
     try {
       const launched = await conn.request({
         t: 'term.launch',
@@ -886,6 +908,12 @@ export class HelperPty implements IPty {
         }
       }
     } catch (err) {
+      // The usual start that follows reads the files as the spawn wrote them.
+      try {
+        this.driver.launchRefused?.(conn)
+      } catch (undoErr) {
+        this.driver.log(`[session-helper] ${this.sid}: after the refused launch: ${(undoErr as Error).message}`)
+      }
       this.fallBack(`the holder refused the launch: ${(err as Error).message}`, record, conn)
       return
     }

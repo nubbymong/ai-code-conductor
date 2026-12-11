@@ -418,3 +418,24 @@ describe('Updated waits for the tab to be live again', () => {
     expect(done).not.toHaveBeenCalled()
   })
 })
+
+// 2.1.3-beta.34 (FL2): the End a Restart sends first says it is a Restart's,
+// so main marks the Restart before End runs and the tab's ssh client, which
+// exits on its own once its tmux session ends, reads as restarted there, not
+// ended (pty-manager endSshRemoteForRestart). Mutation to prove this can
+// fail: send the bare id again (the End-vs-Leave dialog's End).
+describe('a tab under tmux: the End its Restart sends', () => {
+  it('names the tab and the Restart, and only a completed End lets the restart go on', async () => {
+    const endRemote = vi.fn(async () => ({ outcome: 'completed' }))
+    const before = (window as unknown as { electronAPI?: unknown }).electronAPI
+    ;(window as unknown as { electronAPI: unknown }).electronAPI = { ssh: { endRemote } }
+    try {
+      expect(await defaultRestartDeps.endTmux('s7')).toBe(true)
+      expect(endRemote).toHaveBeenCalledWith({ sessionId: 's7', restart: true })
+      endRemote.mockResolvedValueOnce({ outcome: 'failed' })
+      expect(await defaultRestartDeps.endTmux('s7')).toBe(false)
+    } finally {
+      ;(window as unknown as { electronAPI: unknown }).electronAPI = before
+    }
+  })
+})

@@ -413,6 +413,31 @@ let killHandler: (...a: unknown[]) => unknown
 const ipcKill = (id: string, reason?: 'restart'): void => { killHandler({}, id, reason) }
 let project = ''
 
+/** The delay of a launch's line timer in pty-manager.ts (the shell's start command or launch line written, and the
+ *  launch line's hold on its input released, 300 ms after the spawn). */
+const LAUNCH_LINE_MS = 300
+/**
+ * beta.34 (FL2): `go` (a respawn, synchronous) with each timer it sets of exactly LAUNCH_LINE_MS held here instead of
+ * scheduled; `release` fires them, in the order they were set. The respawn's launch line hold is let go by its own
+ * timer, never by the old run's exit, so a stale read that waits for that exit on real time raced it: on a slow runner
+ * the exit and its settle outlast 300 ms (605 ms for the cell on windows-11-arm, run 48660374454) and the hold reads let
+ * go. Held, the hold is what the respawn left until `release`, whatever the wall time, and a stale exit that let it go
+ * still reads as one. Every other timer runs as set.
+ */
+function holdingLaunchLineTimers<T>(go: () => T): { value: T; held: number; release: () => void } {
+  const real = globalThis.setTimeout
+  const held: Array<() => void> = []
+  const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+    if (ms !== LAUNCH_LINE_MS) return real(fn, ms, ...args)
+    held.push(() => { fn(...args) })
+    // A handle that stands for nothing pending: the timer is held here, not scheduled.
+    return real(() => {}, 0)
+  }) as unknown as typeof setTimeout)
+  let value: T
+  try { value = go() } finally { spy.mockRestore() }
+  return { value, held: held.length, release: () => { for (const f of held.splice(0)) f() } }
+}
+
 /** A stand-in program, named by an absolute path as the helper requires (protocol.ts checkLaunch); nothing runs it. */
 const standIn = (name: string): string => path.join(h.root, 'bin', `stand-in-${name}.exe`)
 const cannotBuild = (): never => { h.failures++; throw new Error('the stand-in launch could not be built (P6)') }
@@ -703,11 +728,16 @@ async function drive(kind: Kind, k: number, ending: Ending): Promise<void> {
       // ended, so the old exit always comes after the new process (the order is the helper's own). P4.1: a Switch
       // account's respawn straight through (no renderer kill, no T1).
       if (ending === 'P3.1') ipcKill(id, 'restart')
-      const next = kind.again(id, (o) => { spawnPty(win, id, o as never) })
+      // The respawn's launch line timer is held until the stale read is done (holdingLaunchLineTimers).
+      const launchLine = holdingLaunchLineTimers(() => kind.again(id, (o) => { spawnPty(win, id, o as never) }))
+      const next = launchLine.value
       const nowKeys: Keys = { ...run.keys, runs: [sessionRunForTest(id)] }
       const respawned = snap(id, nowKeys, kind.fam)
       expect(respawned.ptySessions, `${kind.name} ${ending}: the next process is registered`).toBe(true)
       expect(respawned.restartKills, `${kind.name} ${ending}: the next spawn takes the Restart's mark`).toBe(false)
+      // A launch line hold is one its own timer lets go. In a cell whose respawn holds its launch line, that timer is the
+      // one held and the only one (a held timer that is not that one would hide what it does from the stale read).
+      if (respawned.launchPendingSessions) expect(launchLine.held, `${kind.name} ${ending}: the respawn holds its launch line timer, and nothing else of 300 ms`).toBe(1)
       await exited()
       await oldSettled()
       const stale = snap(id, nowKeys, kind.fam)
@@ -717,6 +747,8 @@ async function drive(kind: Kind, k: number, ending: Ending): Promise<void> {
         expect(stale[f], `${kind.name} ${ending} stale: ${f} reads as after the respawn`).toBe(respawned[f])
       }
       expect(exitSent(), `${kind.name} ${ending}: a stale exit tells the tab nothing`).toEqual([])
+      // Its own timer now: the launch line is written and its hold let go, as the respawn goes on.
+      launchLine.release()
       // A Switch has no renderer kill: no T1 (a start on another machine resets its own per-start marks, promptsSeen,
       // statusModels and the rest, so T1 is read by its call here).
       if (ending === 'P4.1') {

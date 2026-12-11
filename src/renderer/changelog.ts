@@ -63,6 +63,8 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'Hiding tips or Ask Conductor from the sidebar asks with one line, Show it again in Settings, and Hide.' },
       { type: 'feature', description: 'On the Machines page, Other machines has a menu (the three dots) with How it works, which opens the Feature Guide on its Machines card.' },
       { type: 'feature', description: 'In Services, an MCP server that could not start says why (for example Port 19333 is in use), with Relaunch beside it: that starts the MCP server again, without restarting the app. A hooks gateway running in the app\'s own process says how many times its process exited.' },
+      { type: 'fix', description: 'A Claude Code tab on Windows that the session helper holds now uses the helper for its hooks and its Conductor tools from the moment it starts. Claude Code could read its settings before they were switched to the helper, and then sent its hook events, its start included, the old way.' },
+      { type: 'fix', description: 'Restarting an SSH tab under tmux no longer reads as the session ending on the Services page: the end of its old connection counts as the restart.' },
     ],
   },
   {

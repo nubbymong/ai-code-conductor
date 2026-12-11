@@ -124,7 +124,7 @@ function hookDeps(provider: ProviderId, how: 'settings' | 'launch'): HelperHookD
   if (how === 'launch') return { ...common, byLaunch: true, keptOnGateway: true }
   return {
     ...common,
-    useHelperHooks: (appPtyId, target) => switchHooksToHelper({ settingsPath: getLocalSessionSettingsPath(appPtyId), sessionId: appPtyId, target }),
+    useHelperHooks: (appPtyId, target, onSwitched) => switchHooksToHelper({ settingsPath: getLocalSessionSettingsPath(appPtyId), sessionId: appPtyId, target, ...(onSwitched ? { onSwitched } : {}) }),
   }
 }
 
@@ -153,7 +153,7 @@ const toolHost: Pick<HelperToolDeps, 'serve' | 'serving'> = {
   serving: () => getConductorMcpPort() > 0,
 }
 const helperToolDeps: Partial<Record<ProviderId, HelperToolDeps>> = {
-  claude: { ...toolHost, listsAgain: true, useRelayConfig: (appPtyId, relay) => switchMcpConfigToHelper({ configPath: getLocalSessionMcpConfigPath(appPtyId), sessionId: appPtyId, relay }) },
+  claude: { ...toolHost, listsAgain: true, useRelayConfig: (appPtyId, relay, onSwitched) => switchMcpConfigToHelper({ configPath: getLocalSessionMcpConfigPath(appPtyId), sessionId: appPtyId, relay, ...(onSwitched ? { onSwitched } : {}) }) },
   codex: { ...toolHost, relayLaunch: (appPtyId, launch, relay) => tryGetProvider('codex')?.heldToolLaunch?.(appPtyId, launch, relay) ?? { refused: 'no-tools' } },
 }
 

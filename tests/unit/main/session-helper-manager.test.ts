@@ -2453,9 +2453,9 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
       hooks: {
         claude: {
           taking: () => taking,
-          useHelperHooks: (id, target) => {
+          useHelperHooks: (id, target, onSwitched) => {
             targets.push([id, target])
-            return switchHooksToHelper({ settingsPath: settingsOf(id), sessionId: id, target: onThisHost(target) })
+            return switchHooksToHelper({ settingsPath: settingsOf(id), sessionId: id, target: onThisHost(target), onSwitched })
           },
           event: (id, e) => { events.push([id, e as unknown as Record<string, unknown>]) },
           ended: (id) => { ended.push(id) },
@@ -2500,6 +2500,58 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
     expect(atFirstByte).not.toBeNull()
     expect(JSON.parse(atFirstByte!).hooks).toEqual(helperForm(id))
     expect(targets.map(([who]) => who)).toEqual([id])
+  })
+
+  /** A native claude.exe by its full path: a direct start (planning #556) launches it with no shell and no typed line. */
+  const CLAUDE_EXE = 'C:\\Users\\someone\\.local\\bin\\claude.exe'
+
+  it('2.1.3-beta.34, a direct start (#556): the CLI the holder starts reads its settings file at once, before the holder answers, and finds the helper form; its first event is taken', async () => {
+    const m = await startedWith(hooksManager(), ON_AGENTS)
+    setSessionHelper(m)
+    const id = 'abcdef0123456789abcdef7c'
+    // The instrumented CLI: it reads its --settings file the moment its holder
+    // starts it (the fake CLI of the e2e row did, 1 ms after its start), before
+    // the holder's answer to term.launch reaches the app.
+    let atStart: string | null = null
+    helper.onLaunch = () => { atStart = readFileSync(settingsOf(id), 'utf8') }
+    spawnAgentPty(claudeTab(id), CLAUDE_EXE, ['--settings', settingsOf(id)], agentOpts())
+    spawnedSettings(id)
+    const sid = heldAgentSessionId(id, 'claude')
+    await until(() => !!helper.holders.get(sid)?.attached, 'the session to attach')
+    const h = helper.holders.get(sid)!
+    // The launch is the CLI itself: nothing is typed to start it.
+    expect(h.launch!.argv).toEqual([CLAUDE_EXE, '--settings', settingsOf(id)])
+    expect(atStart).not.toBeNull()
+    expect(JSON.parse(atStart!).hooks).toEqual(helperForm(id))
+    expect(targets.map(([who]) => who)).toEqual([id])
+    expect(logs.filter((l) => l.startsWith(`[session-helper] ${id}: its hook`))).toEqual([`[session-helper] ${id}: its hook events go through its holder, PreToolUse included`])
+    // The SessionStart its hook mode passed to its holder reaches the app.
+    h.hookEvent('SessionStart', { hook_event_name: 'SessionStart' })
+    await until(() => events.length === 1, 'the SessionStart event')
+    expect(events.map(([who, e]) => [who, e.kind])).toEqual([[id, 'SessionStart']])
+  })
+
+  it('2.1.3-beta.34: a direct start whose launch the holder refuses after the switch: the gateway hooks are back, byte for byte, before the usual start reads the file', async () => {
+    const m = await startedWith(hooksManager(), ON_AGENTS)
+    setSessionHelper(m)
+    const id = 'abcdef0123456789abcdef7d'
+    let atUsual: string | null = null
+    ptySpawn.mockImplementation(() => {
+      atUsual = readFileSync(settingsOf(id), 'utf8')
+      return fakeDirect()
+    })
+    // The holder refuses the launch (it has launched already): the usual way.
+    helper.holdBusy = true
+    const p = spawnAgentPty(claudeTab(id), CLAUDE_EXE, ['--settings', settingsOf(id)], agentOpts())
+    const text = spawnedSettings(id)
+    await until(() => ptySpawn.mock.calls.length === 1, 'the usual start')
+    expect((p as HelperPty).throughHelper).toBe(false)
+    // Switched before the launch, then put back before the usual start ran.
+    expect(targets.map(([who]) => who)).toEqual([id])
+    expect(atUsual).toBe(text)
+    expect(readFileSync(settingsOf(id), 'utf8')).toBe(text)
+    expect(logs).toContain(`[session-helper] ${id}: its hooks are back on the hooks gateway, because its holder did not take its launch`)
+    expect(logs).not.toContain(`[session-helper] ${id}: its hook events go through its holder, PreToolUse included`)
   })
 
   it('a connection that drops is replaced by one that acks hooks again: events keep coming, those that waited arrive, and a seq seen on the first is dropped on the next', async () => {
@@ -2641,7 +2693,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
     expect(ended).toEqual([id])
   })
 
-  it('a holder without the hooks cap, a session that fell back to the usual way, a Codex session and the switch off all keep the gateway block, untouched', async () => {
+  it('a holder without the hooks cap, a session that fell back to the usual way (its switch put back), a Codex session and the switch off all keep the gateway block, untouched', async () => {
     // No cap: the ack stays core and local, the file stays, one log line.
     helper.holderCaps = ['core', 'local']
     const m = await startedWith(hooksManager(), ON_AGENTS)
@@ -2666,7 +2718,9 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
     expect(readFileSync(settingsOf(codex), 'utf8')).toBe(codexText)
     expect(helper.holders.get(csid)!.attached!.ackedCaps).toEqual(['core', 'local'])
 
-    // The usual way after all (the holder refuses the launch): never switched.
+    // The usual way after all (the holder refuses the launch): 2.1.3-beta.34,
+    // switched just before the launch and put back once it was refused, so
+    // the file is as it was written, byte for byte.
     helper.holdBusy = true
     const usual = 'abcdef0123456789abcdef74'
     const usualText = spawnedSettings(usual)
@@ -2674,6 +2728,8 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
     await until(() => ptySpawn.mock.calls.length === 1, 'the usual start')
     expect((q as HelperPty).throughHelper).toBe(false)
     expect(readFileSync(settingsOf(usual), 'utf8')).toBe(usualText)
+    expect(targets.map(([who]) => who)).toEqual([usual])
+    targets.length = 0
     helper.holdBusy = false
 
     // The switch off: the usual way at once.
@@ -3093,11 +3149,11 @@ describe('agent sessions: the CLI\'s tool server through the holder (2.1.3-beta.
   /** As app-wiring.ts gives them: Claude Code's switch is its config file, Codex's its launch. */
   const claudeTools: HelperToolDeps = {
     ...host,
-    useRelayConfig: (id, relay) => {
+    useRelayConfig: (id, relay, onSwitched) => {
       configAsks.push({ id, relay, launched: !!helper.holders.get(relay.sid)?.launch })
       if (configThrows) throw new Error('the stand-in tools switch threw')
       if (failWrite.has(id)) return 'not-written'
-      return switchMcpConfigToHelper({ configPath: mcpOf(id), sessionId: id, relay })
+      return switchMcpConfigToHelper({ configPath: mcpOf(id), sessionId: id, relay, onSwitched })
     },
   }
   const codexTools: HelperToolDeps = {
@@ -3124,7 +3180,7 @@ describe('agent sessions: the CLI\'s tool server through the holder (2.1.3-beta.
     configThrows = false
   })
 
-  it('Claude Code: the MCP config file is switched to the relay after the holder launched the session and before the launch line reaches it; streams are served then', async () => {
+  it('Claude Code: the MCP config file is switched to the relay just before the holder launches the session (2.1.3-beta.34), so before the launch line reaches it; streams are served then', async () => {
     const m = await startedWith(relayManager(), ON_AGENTS)
     setSessionHelper(m)
     const id = 'abcdef0123456789abcdefa0'
@@ -3138,13 +3194,61 @@ describe('agent sessions: the CLI\'s tool server through the holder (2.1.3-beta.
     await until(() => Buffer.concat(helper.holders.get(sid)?.input ?? []).toString() === 'claude --mcp-config x\r', 'the launch line')
     expect(atFirstByte).not.toBeNull()
     expect(JSON.parse(atFirstByte!)).toEqual({ mcpServers: { conductor: relayEntry(id) } })
-    expect(configAsks).toEqual([{ id, relay: relayFor(id, 'claude'), launched: true }])
+    // Asked before the holder had launched anything.
+    expect(configAsks).toEqual([{ id, relay: relayFor(id, 'claude'), launched: false }])
     expect(toolLines(id)).toEqual([`[session-helper] ${id}: its Conductor tools go through its holder`])
     const h = helper.holders.get(sid)!
     expect(h.attached!.ackedCaps).toEqual(['core', 'local', 'mcp'])
     h.openToolStream()
     await until(() => served.length === 1, 'the stream to be served')
     expect(served).toEqual([id])
+  })
+
+  /** A native claude.exe by its full path: a direct start (planning #556) launches it with no shell and no typed line. */
+  const CLAUDE_EXE = 'C:\\Users\\someone\\.local\\bin\\claude.exe'
+
+  it('2.1.3-beta.34, a direct start (#556): the CLI the holder starts reads its MCP config at once, before the holder answers, and finds the relay; its stream is served', async () => {
+    const m = await startedWith(relayManager(), ON_AGENTS)
+    setSessionHelper(m)
+    const id = 'abcdef0123456789abcdefa9'
+    // The instrumented CLI: it reads its --mcp-config file the moment its
+    // holder starts it, before the holder's answer reaches the app.
+    let atStart: string | null = null
+    helper.onLaunch = () => { atStart = readFileSync(mcpOf(id), 'utf8') }
+    spawnAgentPty(claudeTab(id), CLAUDE_EXE, ['--mcp-config', mcpOf(id)], agentOpts())
+    spawnedMcp(id)
+    const sid = heldAgentSessionId(id, 'claude')
+    await until(() => !!helper.holders.get(sid)?.attached, 'the session to attach')
+    const h = helper.holders.get(sid)!
+    expect(h.launch!.argv).toEqual([CLAUDE_EXE, '--mcp-config', mcpOf(id)])
+    expect(atStart).not.toBeNull()
+    expect(JSON.parse(atStart!)).toEqual({ mcpServers: { conductor: relayEntry(id) } })
+    expect(toolLines(id)).toEqual([`[session-helper] ${id}: its Conductor tools go through its holder`])
+    h.openToolStream()
+    await until(() => served.length === 1, 'the stream to be served')
+    expect(served).toEqual([id])
+  })
+
+  it('2.1.3-beta.34: a direct start whose launch the holder refuses after the switch: the loopback entry is back before the usual start reads the file, and no stream is served', async () => {
+    const m = await startedWith(relayManager(), ON_AGENTS)
+    setSessionHelper(m)
+    const id = 'abcdef0123456789abcdefaa'
+    let atUsual: string | null = null
+    ptySpawn.mockImplementation(() => {
+      atUsual = readFileSync(mcpOf(id), 'utf8')
+      return fakeDirect()
+    })
+    // The holder refuses the launch (it has launched already): the usual way.
+    helper.holdBusy = true
+    const p = spawnAgentPty(claudeTab(id), CLAUDE_EXE, ['--mcp-config', mcpOf(id)], agentOpts())
+    const text = spawnedMcp(id)
+    await until(() => ptySpawn.mock.calls.length === 1, 'the usual start')
+    expect((p as HelperPty).throughHelper).toBe(false)
+    expect(configAsks.map((a) => a.id)).toEqual([id])
+    expect(atUsual).not.toBeNull()
+    expect(JSON.parse(atUsual!)).toEqual(JSON.parse(text))
+    expect(toolLines(id)).toEqual([`[session-helper] ${id}: its Conductor tools are back on the loopback route, because its holder did not take its launch`])
+    expect(served).toEqual([])
   })
 
   it('Claude Code: a holder without mcp, a tool host that is not serving, or a failed write leaves the file on the loopback route, with one log line each, and serves no stream', async () => {
@@ -3233,7 +3337,9 @@ describe('agent sessions: the CLI\'s tool server through the holder (2.1.3-beta.
     await run(hooksThrew, true)
     expect(JSON.parse(readFileSync(mcpOf(hooksThrew), 'utf8'))).toEqual({ mcpServers: { conductor: relayEntry(hooksThrew) } })
     expect(toolLines(hooksThrew)).toEqual([`[session-helper] ${hooksThrew}: its Conductor tools go through its holder`])
-    expect(logs.filter((l) => l.includes('after the launch'))).toEqual([`[session-helper] ${heldAgentSessionId(hooksThrew, 'claude')}: after the launch: the stand-in hooks switch threw`])
+    // 2.1.3-beta.34: the switches are made just before the launch now.
+    expect(logs.filter((l) => l.includes('after the launch'))).toEqual([])
+    expect(logs.filter((l) => l.includes('before the launch'))).toEqual([`[session-helper] ${heldAgentSessionId(hooksThrew, 'claude')}: before the launch: the stand-in hooks switch threw`])
   })
 
   it('Codex: the launch its holder runs starts the relay as its tool server; the spawn\'s own arguments are untouched; streams are served then', async () => {
