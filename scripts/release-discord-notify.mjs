@@ -366,6 +366,13 @@ async function retryAfterMs(res) {
   return Math.max(250, Math.ceil(seconds * 1000))
 }
 
+/** Let go of a reply's body that is not read, as fetch asks of its callers. */
+async function discard(res) {
+  try {
+    if (res.body && !res.bodyUsed) await res.body.cancel()
+  } catch { /* already let go */ }
+}
+
 async function discordMessage(res) {
   try {
     const j = await res.json()
@@ -408,7 +415,10 @@ export async function postWithRetry(url, payload, { fetchImpl, sleep = defaultSl
       if (i < attempts && !(await pause(2000 * i, `Discord could not be reached (${describeError(err)}); trying again.`))) return outOfTime(i)
       continue
     }
-    if (res.status >= 200 && res.status < 300) return { ok: true, status: res.status, attempts: i }
+    if (res.status >= 200 && res.status < 300) {
+      await discard(res)
+      return { ok: true, status: res.status, attempts: i }
+    }
     if (res.status === 429) {
       const wait = await retryAfterMs(res)
       if (wait > RETRY_AFTER_CAP_MS) return { ok: false, status: 429, attempts: i, reason: `Discord is rate limiting this webhook for ${Math.ceil(wait / 1000)} s` }
@@ -417,6 +427,7 @@ export async function postWithRetry(url, payload, { fetchImpl, sleep = defaultSl
       continue
     }
     if (res.status >= 500) {
+      await discard(res)
       last = `a Discord server error (HTTP ${res.status})`
       if (i < attempts && !(await pause(2000 * i, `Discord answered HTTP ${res.status}; trying again.`))) return outOfTime(i)
       continue

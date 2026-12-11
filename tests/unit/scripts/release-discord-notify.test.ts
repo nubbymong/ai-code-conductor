@@ -101,6 +101,7 @@ function makeWorld(opts: { releases: Rel[]; latestId?: number | null; discord?: 
   const releases = opts.releases
   const discord = [...(opts.discord ?? [])]
   const calls: Call[] = []
+  const discordReplies: Response[] = []
   const prefix = `https://api.github.com/repos/${REPO}/releases`
   const fetchImpl = async (input: unknown, init?: { method?: string; body?: unknown }): Promise<Response> => {
     const url = String(input)
@@ -110,7 +111,9 @@ function makeWorld(opts: { releases: Rel[]; latestId?: number | null; discord?: 
     if (url.startsWith('https://discord.com/api/webhooks/')) {
       const next = discord.shift() ?? { status: 200, json: { id: '1' } }
       if (next instanceof Error) throw next
-      return reply(next)
+      const res = reply(next)
+      discordReplies.push(res)
+      return res
     }
     if (!url.startsWith(prefix)) throw new Error('unexpected request')
     if (opts.githubThrows) throw opts.githubThrows
@@ -145,6 +148,8 @@ function makeWorld(opts: { releases: Rel[]; latestId?: number | null; discord?: 
     releases,
     posts: () => calls.filter(isDiscord),
     patches: () => calls.filter((c) => c.method === 'PATCH'),
+    /** The status of every Discord reply whose body was neither read nor let go. */
+    unreleased: () => discordReplies.filter((res) => res.body !== null && !res.bodyUsed).map((res) => res.status),
   }
 }
 
@@ -548,6 +553,22 @@ describe('main: Discord answers that are not 2xx', () => {
     expect(warn[0]).toContain('HTTP 503')
     expect(warn[0]).toContain(`after ${POST_ATTEMPTS} attempts`)
     expect(warn[0]).toContain('The release itself is published and unaffected')
+  })
+
+  it('every Discord reply body is read or let go, as fetch asks of its callers', async () => {
+    const w = makeWorld({ releases: [release(BETA_TAG)], discord: [
+      { status: 503, json: { message: 'Service Unavailable' } },
+      { status: 429, json: { message: 'You are being rate limited.', retry_after: 1 } },
+      { status: 200, json: { id: '1' } },
+    ] })
+    const r = await run(env(), w)
+    expect(r.code).toBe(0)
+    expect(w.posts()).toHaveLength(3)
+    expect(w.unreleased()).toEqual([])
+    const refused = makeWorld({ releases: [release(BETA_TAG)], discord: [{ status: 404, json: { message: 'Unknown Webhook' } }] })
+    await run(env(), refused)
+    expect(refused.posts()).toHaveLength(1)
+    expect(refused.unreleased()).toEqual([])
   })
 
   it('a line break in an error text starts no workflow command: every printed line is one line', async () => {
