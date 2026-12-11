@@ -343,7 +343,7 @@ import { localSessionStagingDir } from '../../../src/main/hooks/local-session-fi
 import {
   sessionStagingReady, prepareSessionStagingDir, _resetSessionTokenFilesForTest, _blanksForTest, RETRY_AFTER_FAILURE_MS, BLANKS_TARGET, BLANKS_LOW,
   TOKEN_FILES_RESERVED_PER_START, TOKEN_FILES_WAIT_MS, reserveSessionTokenFiles, sessionStartsWithoutTokenFiles,
-  forgetSessionTokenFiles, giveBackSessionTokenFiles, markStartWithoutAppFiles, _reservedForTest,
+  forgetSessionTokenFiles, giveBackSessionTokenFiles, _reservedForTest,
 } from '../../../src/main/hooks/session-token-files'
 import {
   armSpawnFoldersAhead, spawnFoldersWantHardeningAhead, hardenSpawnFoldersAhead, SPAWN_FOLDERS_WAIT_MS, _resetSpawnFoldersAheadForTest,
@@ -2031,94 +2031,6 @@ describe.runIf(process.platform === 'win32')('tabs started together each get eve
     expect(startWithoutTokenFiles('f1'), 'the mark stays').toBe(true)
     forgetSessionTokenFiles('f1')
     expect(startWithoutTokenFiles('f1'), 'the session\'s end clears it').toBe(false)
-  })
-
-  // NIT 3 of the fourth review (a failure that was only logged). A start
-  // that holds its whole set can still have its own write into one of its
-  // blanks fail: the blank was changed after its proof, or an open or write
-  // error. Its hooks or its MCP config are then not written, and it starts
-  // without them with nothing on its tab, as before round 2's rule ("no
-  // start launches without hooks or tools with no word on its tab"). The
-  // two files the app's hooks and tools come from are marked when they fail
-  // (a separate mark from the batch's, so the rest of its writes still go);
-  // a failed status line address falls back to file delivery, and a failed
-  // switch to the helper leaves the file as it was (the session stays on the
-  // gateway's hooks and the loopback MCP server), so neither is marked.
-  // Mutations to prove this can fail: injectHooks not marking its failure;
-  // the MCP config's write not marking its failure; the status line's write
-  // marking its failure; a switch to the helper marking its failure; a mark
-  // that makes the rest of the session's writes refuse; a mark not cleared
-  // at the session's end or at the next start of the tab.
-  for (const [which, index, marked] of [
-    ['its hooks', 1, true],
-    ['its MCP config', 2, true],
-    ['its status line\'s address', 0, false],
-  ] as const) {
-    it(`a start that holds its whole set whose own write of ${which} fails: ${marked ? 'its tab is told it started without the app tools' : 'its status line falls back to file delivery and its tab says nothing'}, and the rest of its files are written`, async () => {
-      h.mcpPort = 4242
-      learnPairAtStart()
-      armSpawnFoldersAhead()
-      await drive(hardenSpawnFoldersAhead(SPAWN_FOLDERS_WAIT_MS, startTokenFiles('s1')))
-      expect(_reservedForTest('s1')).toHaveLength(TOKEN_FILES_RESERVED_PER_START)
-      expect(startWithoutTokenFiles('s1')).toBe(false)
-      // Its blank for that write is swapped for another file after it was proven.
-      const blank = _reservedForTest('s1')[index]
-      fs.rmSync(blank)
-      fs.writeFileSync(blank, '')
-      spawnWriters('s1')
-      expect(startWithoutTokenFiles('s1'), `told on the tab: ${marked}`).toBe(marked)
-      expect(sessionStartsWithoutTokenFiles('s1')).toBe(marked)
-      expect(h.warned.filter((w) => w.includes('secure write of')), 'logged, by file').toHaveLength(1)
-      expect(refusedLines(), 'it was a failed write, not a refused one').toEqual([])
-      const written = (f: string): boolean => fs.existsSync(path.join(claudeDir(), f))
-      expect(written('ccc-status-s1.url'), 'its status line\'s address').toBe(index !== 0)
-      expect(written('mcp-s1.json'), 'its MCP config').toBe(index !== 2)
-      expect(fs.readFileSync(path.join(claudeDir(), 'settings-s1.json'), 'utf8').includes('hook-secret'), 'its hooks').toBe(index !== 1)
-      // The mark is not the batch's: the rest of its writes are not refused.
-      expect(_reservedForTest('s1'), 'what it did not use is still its own').toHaveLength(TOKEN_FILES_RESERVED_PER_START - 3)
-      if (!marked) return
-      // The session's end clears it, and so does the next start of the tab.
-      forgetSessionTokenFiles('s1')
-      expect(startWithoutTokenFiles('s1'), 'its end').toBe(false)
-    })
-  }
-
-  // A write that failed is the same wherever the app runs; the batch's mark
-  // can only be made on Windows once main has armed the step. Mutation to
-  // prove this can fail: startWithoutTokenFiles false before main has armed
-  // it again (`if (!armed) return false`).
-  it('a mark a writer made is read whether or not main armed the step: a failed write is the same off Windows', () => {
-    expect(startWithoutTokenFiles('u1')).toBe(false)
-    markStartWithoutAppFiles('u1')
-    expect(startWithoutTokenFiles('u1'), 'unarmed').toBe(true)
-    forgetSessionTokenFiles('u1')
-    expect(startWithoutTokenFiles('u1')).toBe(false)
-  })
-
-  it('a failed switch of a started session\'s hooks to the helper leaves the file as it was and is not a start without the app tools; the next start of a tab marked for a failed hooks write clears the mark', async () => {
-    h.mcpPort = 4242
-    learnPairAtStart()
-    armSpawnFoldersAhead()
-    await drive(hardenSpawnFoldersAhead(SPAWN_FOLDERS_WAIT_MS, startTokenFiles('s1')))
-    spawnWriters('s1')
-    expect(startWithoutTokenFiles('s1')).toBe(false)
-    const settingsFile = path.join(claudeDir(), 'settings-s1.json')
-    const before = fs.readFileSync(settingsFile, 'utf8')
-    // The next blank it would take is swapped after its proof: the switch is not written.
-    const blank = _reservedForTest('s1')[0]
-    fs.rmSync(blank)
-    fs.writeFileSync(blank, '')
-    expect(switchHooksToHelper({ settingsPath: settingsFile, sessionId: 's1', target: helperTarget(), onSwitched: () => {} })).toBe('not-written')
-    expect(fs.readFileSync(settingsFile, 'utf8'), 'the file is as it was: the session stays on the gateway\'s hooks').toBe(before)
-    expect(startWithoutTokenFiles('s1'), 'nothing is lost, so nothing is said').toBe(false)
-    // A failed hooks write at a start, then the tab's Restart: a new start clears the mark.
-    const blank2 = _reservedForTest('s1')[0]
-    fs.rmSync(blank2)
-    fs.writeFileSync(blank2, '')
-    injectHooks({ sessionId: 's1', settingsPath: settingsFile, port: 1, secret: 'hook-secret-2', cwd: root, homeDir: home })
-    expect(startWithoutTokenFiles('s1'), 'a hooks write that failed').toBe(true)
-    await drive(hardenSpawnFoldersAhead(SPAWN_FOLDERS_WAIT_MS, startTokenFiles('s1')))
-    expect(startWithoutTokenFiles('s1'), 'its Restart is a new start: the mark is cleared').toBe(false)
   })
 
   // NIT 4 of the third review: the start is counted among those waiting

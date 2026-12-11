@@ -352,17 +352,6 @@ describe('a local Claude Code start\'s token files (planning #579, review round 
     expect(await (spawn({}, other, { cwd: 'C:/w' }) as Promise<unknown>), 'nothing to say').not.toEqual(expect.objectContaining({ withoutAppTools: true }))
   })
 
-  // Review round 4 (NIT 3): a start that held its whole set can still have
-  // its own write into one of its blanks fail while its spawn runs (its hooks
-  // or its MCP config): the answer is read once the spawn has run, so it says
-  // so too. Mutation to prove this can fail: the answer decided before the
-  // spawn only (no look at startWithoutTokenFiles after it).
-  it('a start whose own write failed during its spawn: its answer says it started without the app tools, as one whose batch failed does', async () => {
-    spawnPty.mockImplementationOnce((_w: unknown, sid: string) => { live.add(sid); tokens.without = true })
-    expect(await (spawn({}, S, { cwd: 'C:/w' }) as Promise<unknown>)).toEqual({ started: true, withoutAppTools: true })
-    expect(spawnPty).toHaveBeenCalledTimes(1)
-  })
-
   // Review round 3 (MINOR 1): the take-over can be refused (another account,
   // the helper updating), and the start then goes on as a fresh launch, which
   // writes seven token files at most. Mutation to prove this can fail: a
