@@ -58,7 +58,8 @@ the user's: Codex writes it when the user answers its question.
    rows of the command's output block (at most the three Codex shows) are
    read as one. A take-over can be an MXC run, but the record kept for it
    holds no sandbox, so its refusal is not read there (accepted: Codex's
-   own rows still show it, and the next launch given MXC reads it).
+   own rows still show it, and the next launch given MXC reads it). The
+   Feature Guide and the beta.35 changelog say so (review round 4).
 5. **An administrator sandbox already set up is left alone.** The app does
    not remove it; Codex's own `codex sandbox uninstall` (0.162.0 or later,
    run as administrator) is the way, and the Feature Guide gives it.
@@ -104,4 +105,13 @@ the user's: Codex writes it when the user answers its question.
 - The lane's rc leg on macOS (Codex 0.172.0) found that the composer
   reader refused a footer Codex wraps inside its folder. That reader's fix
   (planning #582) rides with this lane and is recorded in its CONTEXT.d
-  entry; it changes nothing decided here.
+  entry; it changes nothing decided here. Review round 4 added the
+  Windows shape (a folder with no hyphen or space moved whole onto row
+  two) and Codex's own rule after a "/", and named what is still not read
+  (three rows or more, a wrap at a space in the folder or just before the
+  title) in the Feature Guide's known issue.
+- The lane's own CI (run 48822382732) found that a Codex account
+  folder's owner-only check that ran past its 30 s limit (a slow Windows
+  PowerShell start on the runner) was reported as a permissions refusal.
+  It is now asked once more, and a second such check says it took too
+  long; recorded in the CONTEXT.d entry, it changes nothing decided here.
