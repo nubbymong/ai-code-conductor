@@ -107,7 +107,7 @@ import * as fs from 'fs'
  * spawn time (see spawnPty's SSH branch) and read by both the setup/stage/
  * push writers (to bake it into the scripts they build) and the onData
  * parsers (to require it in the sentinels they accept). Cleared in
- * cleanupSessionResources so a stale nonce can never leak into a future,
+ * the cleanup rows (CLEANUP_ROWS) so a stale nonce can never leak into a future,
  * unrelated spawn of the same sessionId.
  */
 const sshNonceBySession = new Map<string, string>()
@@ -128,7 +128,7 @@ export function _getSshNonceForTest(sessionId: string): string | undefined {
  * current one, so a delayed IN from an earlier attempt can never promote a
  * later one. The watch reads the flow's own closure variable (entryNonce); this
  * map MIRRORS it for the test getter below, so a test can print the genuine
- * sentinel. Cleared with it on failure/exit and in cleanupSessionResources.
+ * sentinel. Cleared with it on failure/exit and in the cleanup rows.
  */
 const sshEntryNonceBySession = new Map<string, string>()
 
@@ -250,9 +250,9 @@ function emitSshSessionInfo(win: BrowserWindow, sessionId: string, info: { tmuxP
 // isProfileInUseByLiveSession -- the usage page could rotate the token under a
 // /login in progress, and the account could be deleted under an open shell.
 // Each such session holds a transient-consumer ref instead, keyed by session id.
-// Re-established per spawn (spawnPty opens with killPty -> cleanupSessionResources,
+// Re-established per spawn (spawnPty opens with killPty -> the cleanup rows,
 // which releases the previous hold) and released on both exit paths through
-// cleanupSessionResources. Interactive Claude sessions are NOT here: the
+// the cleanup rows. Interactive Claude sessions are NOT here: the
 // identity maps already cover them.
 const shellOnlyProfileHolds = new Map<string, () => void>()
 
@@ -281,7 +281,7 @@ export interface CodexLaunch {
 // WP2 (plan A10): the account lease of each running Codex session, so a
 // session in use blocks sign-out, deactivation and switching the provider
 // off. Taken over right before its PTY spawns; released with the session's
-// resources on a natural exit (cleanupSessionResources), once the process
+// resources on a natural exit (the cleanup rows), once the process
 // has ended on a kill (a close, a sweep, or the killPty a respawn opens with
 // -- the PREVIOUS spawn's lease, never the new one), and by a spawn that
 // fails.
@@ -2888,7 +2888,7 @@ function spawnPtyResolved(
       })
     } catch (err) {
       // node-pty refused the start: no PTY was registered, so its exit path
-      // (cleanupSessionResources) never runs for this launch. Release the
+      // (the cleanup rows) never runs for this launch. Release the
       // MCP record issued above here, then pass the refusal on.
       releaseMcpSessionProvider(sessionId)
       throw err
@@ -3071,7 +3071,7 @@ function spawnPtyResolved(
     // those two fixed tokens -- there is no longer a wire-reported operand
     // for tier 1/2 to substitute (see parseTmuxSentinel's own doc comment).
     // Registered in sshNonceBySession so the (test-only) _getSshNonceForTest
-    // accessor and cleanupSessionResources' teardown can both reach it.
+    // accessor and the cleanup rows' teardown can both reach it.
     const sshNonce = randomId()
     sshNonceBySession.set(sessionId, sshNonce)
     // item 4: this run's connection target, so a deliberate End can reach the
@@ -6636,7 +6636,7 @@ function spawnPtyResolved(
         try { localStarted.kill() } catch { /* already gone */ }
         dropGatewayToken(sessionId)
         removeFailedLaunchFiles(sessionId)
-        try { cleanupSessionResources(sessionId) } catch { /* best-effort */ }
+        try { walkCleanup(CLEANUP_ROWS, sessionId) } catch { /* best-effort */ }
         try { clearClaudeAccount(sessionId) } catch { /* best-effort */ }
         try { stopWatchingAccountIdentity(sessionId) } catch { /* best-effort */ }
       }
@@ -6817,7 +6817,7 @@ function spawnPtyResolved(
       // count quietly; any other end is the session's end, with its event.
       if (takeRestart(sessionId)) getPtyIntegrityMonitor()?.resetSession(sessionId)
       else getPtyIntegrityMonitor()?.endSession(sessionId)
-      // (watchdog teardown now lives UNCONDITIONALLY in cleanupSessionResources
+      // (watchdog teardown now lives UNCONDITIONALLY in the cleanup rows
       //  below — see FINDING 1 — so the restart-race stale exit tears it down too)
       unbindLaunchFiles(sessionId)
       // P6: clear opt-in registration and per-session usage record.
@@ -6829,7 +6829,7 @@ function spawnPtyResolved(
       // killPty did this, so a session whose process exited on its own (Codex
       // exit/quit, crash) leaked the 2Hz full-file telemetry read + its maps
       // until the tab was closed.
-      cleanupSessionResources(sessionId)
+      walkCleanup(CLEANUP_ROWS, sessionId)
       // Phase R: clear spawn-time Claude account capture so the map can't grow unbounded.
       // Capture the watched profileId BEFORE stopWatching clears it.
       const exitProfileId = getWatchedProfileId(sessionId)
@@ -6853,9 +6853,9 @@ function spawnPtyResolved(
       // session's project directory kept ordering other sessions' reclaim
       // lists (adversarial review, 2026-08-15).
       //
-      // It is HERE and not in cleanupSessionResources on purpose: the entry is
+      // It is HERE and not in the cleanup rows on purpose: the entry is
       // written by the pty:spawn IPC handler BEFORE spawnPty runs, and spawnPty
-      // opens with killPty → cleanupSessionResources, so clearing it there
+      // opens with killPty → the cleanup rows, so clearing it there
       // would wipe every restart's stamps a moment after they were set. This
       // block only runs when no newer PTY has taken the session over — i.e.
       // when the PTY really is gone for good, which is the contract the
@@ -7048,9 +7048,6 @@ const CLEANUP_ROWS: CleanupCalls = {
   // SECURITY (adversarial review, FINDING 1): unconditionally, at every kill too, so no Watchdog outlives its run.
   watchdog: (id) => { try { getWatchdogManager()?.stopWatchdog(id) } catch { /* best-effort teardown */ } },
 }
-
-/** Plan S2.5.1: the cleanup rows, in the table's order. */
-function cleanupSessionResources(sessionId: string): void { walkCleanup(CLEANUP_ROWS, sessionId) }
 
 /** P3.16a round 2 (Q5): a session a Restart killed whose next process has not
  *  started yet carries the record's Restart mark (session-directory.ts). The
