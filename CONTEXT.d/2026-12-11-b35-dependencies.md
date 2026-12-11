@@ -64,12 +64,13 @@ versions).
   level); it reads an object override by its "." range. On the lane base the new floors give ten
   lines below a floor; on this lane, none.
 
-### Every open Dependabot alert (59, read 2026-12-11), against this lane's lockfile
+### Every open Dependabot alert (60, read 2026-12-11), against this lane's lockfile
 
 "Closed at main": every one is open on main (2.1.2) today; each closes when its fix reaches main.
 
 | Alert | Package | Scope | Severity | Advisory | First patched | beta.34 lockfile | Lane lockfile | Lane at or past fix | Closed at main |
 |---|---|---|---|---|---|---|---|---|---|
+| 267 | tar | development | high | GHSA-gvrf-jx37-rjv5 | 8.0.0 | 7.5.24 (below) | 8.1.7 | yes | no |
 | 266 | tar | development | high | GHSA-mpg7-vg3p-wc3m | 8.0.0 | 7.5.24 (below) | 8.1.7 | yes | no |
 | 265 | tar | development | high | GHSA-qv2w-fc3h-pm27 | 8.0.0 | 7.5.24 (below) | 8.1.7 | yes | no |
 | 264 | tar | development | high | GHSA-hqgx-p3r3-2cfg | 8.0.0 | 7.5.24 (below) | 8.1.7 | yes | no |
@@ -130,8 +131,9 @@ versions).
 | 204 | source-map-js | runtime | high | GHSA-68fv-2mgg-jv7q | 1.2.2 | 1.2.2 | 1.3.0 | yes | no |
 | 203 | proxy-addr | runtime | critical | GHSA-jqcg-44mw-7w3h | 2.0.8 | 2.0.8 | 2.0.8 | yes | no |
 
-59 alerts: all 59 at or past the first patched version in this lane's lockfile. On beta.34, 13
-were not (12 tar, 1 minimatch). No npm override was added where a parent release takes the fix;
+60 alerts: all 60 at or past the first patched version in this lane's lockfile. On beta.34, 14
+were not (13 tar, 1 minimatch). Alert 267 (tar, GHSA-gvrf-jx37-rjv5) opened while this lane ran
+and is in the table. No npm override was added where a parent release takes the fix;
 the overrides that moved (tar, minimatch, node-gyp, postcss, picomatch) are each one no parent
 release in range takes.
 
