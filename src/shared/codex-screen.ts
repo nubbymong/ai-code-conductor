@@ -368,11 +368,14 @@ const TITLE_AFTER_FOLDER_RE = new RegExp(` ${MIDDLE_DOT} \\S`)
  *  title that does not fit after the folder on row two), a wrap at a space
  *  inside the folder (it reads the same as a cut Codex never makes, between
  *  two letters), a wrap between the folder and the title (before the dot,
- *  or after it with the title whole on row two), a cut between two
- *  characters that Codex breaks anywhere, such as Chinese or Japanese ones
- *  (the break table lists the ASCII characters only: any other character
- *  is a letter to it), a row that holds two spaces in a row, and a row whose
- *  width the reader does not know. */
+ *  or after it with the title whole on row two), a cut beside a character
+ *  past ASCII that is not a letter to Codex (the break table lists the
+ *  ASCII characters only and takes EVERY other character as one letter, so
+ *  it misses the break Codex makes anywhere between Chinese or Japanese
+ *  characters, and the one after a dash such as U+2013 or U+2014; a folder
+ *  holding any character past ASCII may be cut where the reader does not
+ *  expect), a row that holds two spaces in a row, and a row whose width the
+ *  reader does not know. */
 function footerWrapped(first: ScreenLine, second: ScreenLine, footer: RegExp): boolean {
   const start = footer.exec(first.text)
   const noFolder = start ? false : footerNoFolderRe(footer)?.test(first.text) === true
@@ -402,7 +405,8 @@ const ALNUM_RE = /^[\p{L}\p{N}]$/u
  *  digits, HY - , QU " ' . Every other character is a letter (AL) here:
  *  the ASCII ones that are not listed are, and a character past ASCII is
  *  taken as one (a cut between two characters Codex breaks anywhere, such as
- *  Chinese or Japanese ones, is not read). */
+ *  Chinese or Japanese ones, or after a dash, is not read: the Feature
+ *  Guide's known issue says so in plain words). */
 const LINE_BREAK_CLASS = new Map<string, string>(
   ([['IS', ',.:;'], ['PR', '$+\\'], ['PO', '%'], ['OP', '([{'], ['CP', ')]'], ['CL', '}'], ['EX', '!?'], ['SY', '/'], ['BA', '|'], ['NU', '0123456789'], ['HY', '-'], ['QU', '"\'']] as const)
     .flatMap(([cls, chars]) => [...chars].map((c) => [c, cls] as const)),
