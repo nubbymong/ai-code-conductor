@@ -270,6 +270,7 @@ export const trainingSteps: TrainingStep[] = [
       'Gets its **own tab** and behaves like any other session -- leave it open and come back to it',
       'Use **Past discussions** in its header to reopen an earlier conversation',
       'It reads the **documentation, not your data** -- it cannot see your code, and will say so',
+      'On Claude Code 2.1.337 or later, a **band** above its prompt shows your machines, their helpers and your accounts by their week, live; **/machines** and **/accounts** open the same figures as a pane',
     ],
     howToTrigger: [
       { label: 'Sidebar', value: 'Ask Conductor card at the foot of the sidebar' },
@@ -283,8 +284,11 @@ export const trainingSteps: TrainingStep[] = [
       'Also answers questions about the assistant it runs on, and tells you which of the two it is answering',
       'Open it from the **sidebar card**, the **Feature Guide** Ask box, or **Discuss** on any tip',
       'Reads the **documentation only** -- not your code',
+      'On Claude Code 2.1.337 or later: a **band** of your machines and accounts above its prompt, and **/machines** and **/accounts** panes',
     ],
-    // The Ask Conductor runs on row shows only while both are on.
+    // The Ask Conductor runs on row shows only while both are on, and the band
+    // and its panes come with Claude Code only (lane AC, 2.1.3-beta.34), so this
+    // variant has its own lists without them.
     withoutClaude: {
       highlights: [
         'Ask in **plain English** -- "how do I run two accounts?" beats hunting through Settings',
@@ -293,6 +297,12 @@ export const trainingSteps: TrainingStep[] = [
         'Gets its **own tab** and behaves like any other session -- leave it open and come back to it',
         'Use **Past discussions** in its header to reopen an earlier conversation',
         'It reads the **documentation, not your data** -- it cannot see your code, and will say so',
+      ],
+      bullets: [
+        'A **session primed with this app\'s docs**, on Claude Code or Codex -- ask about the Conductor in plain English',
+        'Also answers questions about the assistant it runs on, and tells you which of the two it is answering',
+        'Open it from the **sidebar card**, the **Feature Guide** Ask box, or **Discuss** on any tip',
+        'Reads the **documentation only** -- not your code',
       ],
     },
     // No dedicated capture of the Ask pill or the help session exists yet; the

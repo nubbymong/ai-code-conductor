@@ -243,6 +243,23 @@ describe('the cards, the onboarding pages, the README and the user guide (beta.3
     expect(m).not.toMatch(OLD)
   })
 
+  it('the Ask Conductor card names its band and the two panes, for Claude Code only', () => {
+    const s = trainingSteps.find((x) => x.id === 'ask-conductor')!
+    const main = flat([...s.highlights, ...(s.bullets ?? [])].join('\n'))
+    expect(flat(s.highlights.join('\n'))).toContain('On Claude Code 2.1.337 or later, a **band** above its prompt shows your machines, their helpers and your accounts by their week, live')
+    expect(flat(s.highlights.join('\n'))).toContain('**/machines** and **/accounts** open the same figures as a pane')
+    expect(flat((s.bullets ?? []).join('\n'))).toContain('a **band** of your machines and accounts above its prompt, and **/machines** and **/accounts** panes')
+    expect(main).toContain('2.1.337')
+    // Without Claude Code the card has its own lists, with neither.
+    expect(s.withoutClaude?.highlights).toBeDefined()
+    expect(s.withoutClaude?.bullets).toBeDefined()
+    const without = flat(JSON.stringify(s.withoutClaude))
+    expect(without).not.toContain('/machines')
+    expect(without).not.toContain('band')
+    // Its other bullets are the same as before.
+    expect(s.withoutClaude!.bullets).toEqual((s.bullets ?? []).filter((b) => !b.includes('2.1.337')))
+  })
+
   it('the cards say the one Restart, and the caret\'s Pick a conversation', () => {
     const c = flat(JSON.stringify(trainingSteps))
     expect(c).toContain('**Restart**, at the right of the status line, carries on with the same conversation, after a short warning')
