@@ -65,13 +65,21 @@ const page = (): Page => {
 const panel = (): Locator => page().locator('[data-testid="services-panel"]')
 const pill = (): Locator => page().locator('[data-conductor-pill]').first()
 
-/** The window on the primary display at this size, shown, so it is laid out and drawn. */
+/** The window on the primary display at this size, shown, so it is laid out
+ *  and drawn. The runner's screen can be smaller than the size asked (run
+ *  48847597876: the window held at about 1024 by 728), so the page is also
+ *  laid out at that size where Playwright can set it; what was drawn is
+ *  recorded, and the shots are named by what was asked. */
 async function size(width: number, height: number): Promise<void> {
   const app = ctx!.app
   const area = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
   const win = await app.browserWindow(page())
   await win.evaluate((w, b) => { w.setBounds(b); w.show() }, { x: area.x, y: area.y, width: Math.min(width, area.width), height: Math.min(height, area.height) })
+  let emulated = true
+  try { await page().setViewportSize({ width, height }) } catch { emulated = false }
   await page().waitForTimeout(600)
+  const drawn = await page().evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+  record(`size-${width}x${height}`, { asked: { width, height }, workArea: { width: area.width, height: area.height }, emulated, drawn })
 }
 
 /** Answer these channels in the main process as main answers them. A read's
@@ -231,6 +239,8 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await size(1280, 720)
     const sc = panel().locator('[data-testid="svc-main-scroll"]')
     const measure = () => sc.evaluate((el) => ({ top: el.scrollTop, client: el.clientHeight, height: el.scrollHeight, more: el.hasAttribute('data-more') }))
+    // From the top (the reveal before may have taken the list to its end).
+    await sc.evaluate((el) => { el.scrollTop = 0 })
     await expect.poll(async () => (await measure()).more, { timeout: 5_000 }).toBe(true)
     const first = await measure()
     expect(first.height).toBeGreaterThan(first.client)
