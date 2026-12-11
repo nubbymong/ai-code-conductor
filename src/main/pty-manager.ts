@@ -96,7 +96,7 @@ import { SSH_ATTENTION_OSC_PREFIX, SSH_ATTENTION_MAX_PAYLOAD, parseSshAttentionP
 import type { HookEvent } from '../shared/hook-types'
 import { adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, isCurrent, isLiveOrStarting, markRestart, pendingStart, pendingStarts, runningIds, runsById, setPendingStart, takeRestart, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
 import { repeatOf } from './sessions/run-input'
-import { walkCleanup, type CleanupCalls } from './sessions/release-table'
+import { walkCleanup, walkRunEnd, type CleanupCalls, type RunEndCalls } from './sessions/release-table'
 import { setLaunchBindingPorts, lifecycleCore, noteLaunchProvider, mintCodexHooks, keepCodexHooks, bindCodexLease, bindCodexPane, bindLoggingRun, unbindLaunchFiles, unbindLaunchProvider, unbindLaunchTelemetry, unbindLaunchRegistrations, takeOverKeptLaunch, removeFailedLaunchFiles, keepServedToken, keptForItsTab, type KeptSessionTakenOver } from './sessions/launch-bindings'
 
 import * as path from 'path'
@@ -980,7 +980,7 @@ function sameFolderForEnding(folder: string, target: string): boolean {
  * ADR-009 round 1 (PR 4): before the help folder is rebuilt for an Ask launch,
  * every local agent run (either assistant) started in it, or in a folder
  * inside it, is ended -- the tab's own previous run included -- with the
- * session's own kill (endLiveRun, as killPty ends a run, without cancelling a
+ * session's own kill (endRun with `folder`, as killPty ends a run, without cancelling a
  * spawn the session is preparing), and its exit is waited for: nothing that
  * is still running writes into the folder after it is rebuilt. A run already
  * killed (a Restart's kill does not wait) is waited for too. True when every
@@ -994,7 +994,7 @@ export async function endAgentRunsInFolder(folder: string, timeoutMs: number): P
     if (!sameFolderForEnding(run.folder, folder)) continue
     if (currentRun(run.sessionId)?.ptyProcess === proc) {
       logInfo(`[pty] Session ${run.sessionId} runs in the help folder; it is ended before the folder is rebuilt`)
-      endLiveRun(run.sessionId)
+      endRun(run.sessionId, 'folder')
     }
     runs.push([proc, run])
   }
@@ -1239,7 +1239,7 @@ const sshTargetBySession = new Map<string, SshEndTarget>()
  *  their close dispatches no second exec. End's own command is the session's
  *  removal, whatever its outcome: the close does not wait for it (the
  *  renderer sends the close right after the End). Dropped at the end of
- *  endLiveRun, every kill; a Restart after the End keeps no target or setup
+ *  endRun's kill tail, every kill; a Restart after the End keeps no target or setup
  *  mark for a later close. */
 const endDispatchedBySession = new Set<string>()
 
@@ -1257,8 +1257,8 @@ const endDispatchedBySession = new Set<string>()
  *  before that launch sets Claude up removes them, also when it never started
  *  connecting or names another host), except for a run left running in tmux,
  *  whose files its remote session still uses until its next run writes its
- *  setup again, and a session whose End was dispatched. A close drops it, at
- *  the end of endLiveRun. */
+ *  setup again, and a session whose End was dispatched. A close drops it, in
+ *  endRun's kill tail. */
 const sshSetupTargetBySession = new Map<string, SshEndTarget>()
 
 /** The target End and a close's removal reach for a LIVE session: the one its
@@ -1274,10 +1274,10 @@ function sshEndTargetOf(sessionId: string): SshEndTarget | undefined {
 // these SURVIVES a local PTY teardown, so close/quit must DETACH, never destroy:
 //   - a close removes none of the session's files on the host (Leave running
 //     keeps them; the End-remote exec removes them), and no session has
-//     anything typed into its terminal at close (endLiveRun);
+//     anything typed into its terminal at close (endRun);
 //   - gracefulExitPty (app quit) must NOT send `/exit` -- inside tmux that quits
 //     Claude and tears the session down; killing the local PTY detaches instead.
-// Dropped at the end of endLiveRun, every kill.
+// Dropped in endRun's kill tail, every kill.
 const sshTmuxWrappedBySession = new Set<string>()
 
 /**
@@ -1417,7 +1417,7 @@ export function endSshRemote(sessionId: string, fallbackTarget?: SshEndTarget): 
 }
 
 /**
- * `filesOnly` (a close of a non-persistent session, endLiveRun): remove the
+ * `filesOnly` (a close of a non-persistent session, endRun): remove the
  * session's files on the host over the same exec machinery (the key exec, or
  * the password PTY answering only ssh's prompt) -- no tmux kill, no container
  * step. Main-internal: the End IPC never passes it.
@@ -3081,7 +3081,7 @@ function spawnPtyResolved(
     // which End and a close's removal reach first: after a Restart whose next
     // run names another host, or never connects, they still reach the host
     // that was set up, with its own password. Kept through a natural exit (for
-    // a later End or close); dropped at the end of endLiveRun unless that kill
+    // a later End or close); dropped in endRun's kill tail unless that kill
     // keeps the session's setup mark (a Restart or a spawn's own kill), and
     // replaced here by the next spawn.
     // The structured runtime + sudo password ride along for the SAME reason the
@@ -7123,112 +7123,66 @@ export function killPty(sessionId: string, opts: KillPtyOptions = {}): void {
       waiting.window.webContents.send(`pty:exit:${sessionId}`, -1)
     }
   }
-  endLiveRun(sessionId, opts)
+  endRun(sessionId, opts.reason ?? 'replaced')
 }
 
-/** The part of killPty that ends the session's running process and drops
- *  what it held, leaving a spawn the session is preparing in place (ADR-009
- *  round 1: endAgentRunsInFolder ends a run while its own respawn waits). */
-function endLiveRun(sessionId: string, opts: KillPtyOptions = {}): void {
-  const entry = currentRun(sessionId)
-  // WP2: a killed Codex PTY keeps its account lease until its process has
-  // ended (see releaseCodexLeaseOnExit); cleanupSessionResources below then
-  // finds no lease to release.
-  const dyingLease = entry ? codexLaunchLeases.get(sessionId) : undefined
-  if (entry && dyingLease) {
-    codexLaunchLeases.delete(sessionId)
-    releaseCodexLeaseOnExit(entry.ptyProcess, dyingLease)
-    // P3.12 (K1): a not-indexed window this session holds stays open until the
-    // process has ended (a killed Codex goes on writing while it winds down, and
-    // a Switch's carry copies what it writes), or the grace passes with no end
-    // reported; it is closed then, at that moment, and only that window.
+/** Why a run ends (plan 2.4). Only `close` and `restart` change what happens; `replaced` is a kill with no reason (a spawn's
+ *  own kill of the process it replaces), and `folder` (endAgentRunsInFolder) and `quit` (the sweeps) do what it does. */
+type EndWhy = 'close' | 'restart' | 'replaced' | 'folder' | 'quit'
+/** What endRun reads before the kill head, handed to each of its rows. `tmuxPersistent` is read there once: the tail's keep
+ *  rule uses the head's answer, as before. */
+interface RunEnd { readonly id: string; readonly why: EndWhy; readonly run: Run | null; readonly tmuxPersistent: boolean }
+
+/** The kill head (T2), the kill and the kill tail (T4) rows of the release table (sessions/release-table.ts, each row's why). */
+const RUN_END_ROWS: RunEndCalls<RunEnd> = {
+  windDown: ({ id, run }) => {
+    if (!run) return
+    // WP2: a killed Codex PTY keeps its account lease until its process has ended (releaseCodexLeaseOnExit), so the cleanup finds none.
+    const lease = codexLaunchLeases.get(id)
+    if (lease) { codexLaunchLeases.delete(id); releaseCodexLeaseOnExit(run.ptyProcess, lease) }
+    // P3.12 (K1), P3.16 (M1): its not-indexed window stays open until its exit is reported or the grace passes, then closes
+    // (only that window). P3.6: a leased run's end is what a Switch account's carry waits for. (None opened for a shell or SSH.)
     let closeWindow: ((ts: number) => void) | null = null
-    try { closeWindow = releaseNotIndexedWindow(sessionId) } catch { /* best-effort */ }
-    // P3.6: a Switch account's carry waits for this process to end.
-    noteCodexRunEnding(sessionId, entry.ptyProcess, closeWindow ? () => closeWindow?.(Date.now()) : undefined)
-  } else if (entry) {
-    // P3.16 (M1): a killed Claude session's window the same way: open while
-    // its process winds down, closed when its exit is reported or the grace
-    // passes, and only that window. (None was opened for a shell or SSH.)
-    let closeWindow: ((ts: number) => void) | null = null
-    try { closeWindow = releaseNotIndexedWindow(sessionId) } catch { /* best-effort */ }
-    if (closeWindow) closeWindowWhenEnded(entry.ptyProcess, closeWindow)
-  }
-  // P3.10 round 2 (R8): a killed Codex session's gateway token goes now, so the gateway refuses its dying process's late hooks; the record that its
-  // hooks are Codex's stays until the process exits (codexGatewayTokens). B1e: not one served while its tab was not shown (no process here):
-  // its take-over writes its own over it, and the gateway keeps the tab's events (launch-bindings.ts keepServedToken; settleServedToken settles it).
-  if (codexGatewayTokens.has(sessionId) && !keepServedToken(sessionId)) {
-    try { getGateway()?.unregisterSession(sessionId) } catch { /* the gateway may have stopped */ }
-  }
-  // Read persistence BEFORE cleanupSessionResources runs (it no longer clears
-  // these, but killPty does, at the end).
-  const tmuxPersistent = sshTmuxWrappedBySession.has(sessionId)
-  // U8: a CLOSE of a non-persistent SSH session removes the per-session files
-  // the app wrote for it on the host over a SEPARATE connection (the End exec
-  // machinery, files only; the target is read here, before it can be dropped
-  // below), fire-and-forget with that exec's bounded lifetime. Its terminal
-  // may still be there or its connection may already have ended (a dropped
-  // network, a remote exit): the target and the setup mark outlive a natural
-  // exit, so a close removes the files either way. Nothing is typed into the
-  // session's terminal. Never on a Restart or a spawn's own kill: the next
-  // launch of this id re-creates the same files, and a late removal would
-  // take the new launch's (it replaces leftovers itself); both keep the setup
-  // mark, with the host the setup was written to, so a close before the next
-  // launch sets Claude up removes the files the earlier run wrote, from that
-  // host, also when that launch never started connecting or names another
-  // host. Not after an End for this session either: End's own
-  // command is the removal (the close does not wait for its outcome). A
-  // tmux-persistent session writes and dispatches nothing, its connection
-  // dropped or not: Leave running keeps its files, End removes them; after a
-  // Restart or a new launch over it, that holds until its next run writes its
-  // setup again. A session whose Claude setup was never written there (a
-  // terminal over SSH) has no files to remove and opens no second connection.
-  const removeHostFilesAtClose = opts.reason === 'close' && !tmuxPersistent && !endDispatchedBySession.has(sessionId) && sshSetupTargetBySession.has(sessionId)
-  if (entry) {
-    logInfo(`[pty] Killing PTY for session ${sessionId}${tmuxPersistent ? ' (tmux-persistent: detach only)' : ''}`)
-  }
-  if (removeHostFilesAtClose) {
-    // A teardown never throws: a dispatch that cannot start is logged.
-    try {
-      void endSshRemoteDetailed(sessionId, undefined, { filesOnly: true })
-    } catch (err) {
-      logWarn(`[ssh] ${sessionId}: the session's files on the host could not be removed at close: ${(err as Error)?.message ?? err}`)
+    try { closeWindow = releaseNotIndexedWindow(id) } catch { /* best-effort */ }
+    if (lease) noteCodexRunEnding(id, run.ptyProcess, closeWindow ? () => closeWindow?.(Date.now()) : undefined)
+    else if (closeWindow) closeWindowWhenEnded(run.ptyProcess, closeWindow)
+  },
+  // P3.10 round 2 (R8), B1e: a Codex launch's token now, not one served while its tab was not shown (launch-bindings.ts keepServedToken).
+  gatewayToken: ({ id }) => {
+    if (!codexGatewayTokens.has(id) || keepServedToken(id)) return
+    try { getGateway()?.unregisterSession(id) } catch { /* the gateway may have stopped */ }
+  },
+  // U8: a close of a non-persistent SSH tab with a setup mark, no End sent: its host files, over a separate connection.
+  hostFiles: ({ id, why, tmuxPersistent }) => {
+    if (why !== 'close' || tmuxPersistent || endDispatchedBySession.has(id) || !sshSetupTargetBySession.has(id)) return
+    try { void endSshRemoteDetailed(id, undefined, { filesOnly: true }) } catch (err) { // a teardown never throws: logged
+      logWarn(`[ssh] ${id}: the session's files on the host could not be removed at close: ${(err as Error)?.message ?? err}`)
     }
-  }
-  if (entry) {
-    // Every session, SSH or not: kill now (a tmux-persistent session's kill
-    // detaches its tmux client; the remote survives for reattach).
-    try { entry.ptyProcess.kill() } catch (err) {
-      logError(`[pty] Error killing PTY ${sessionId}:`, err)
-    }
-    dropRun(sessionId, 'ending')
-  }
-  cleanupSessionResources(sessionId)
-  // P3.16a round 2 (Q5): a close with no process left to report its end (it
-  // ended before, or a Restart's exit restarted its count quietly and no next
-  // process started) is the session's end on the Services page now. A no-op
-  // when the record already went with the process's end.
-  if (!entry && opts.reason === 'close') getPtyIntegrityMonitor()?.endSession(sessionId)
-  // NOW drop the persistence flag and the End record, and (see the maps' doc)
-  // the end-target unless it is kept below. A natural exit reaches
-  // cleanupSessionResources but not here, so the target survives a transient
-  // drop for a later End.
-  // A Restart or a spawn's own kill keeps the setup mark, with the host the
-  // setup was written to, and the session's run target with it: the files
-  // stay on that host until a close or an End removes them, and a close or
-  // an End before the next launch writes its setup still reaches that host,
-  // whatever host the next launch names (a launch that writes its setup
-  // replaces it). A close drops both, and so do two other cases: a run left
-  // running in tmux (its remote session keeps running after the kill and
-  // still uses those files, so they are not a close's to remove) and a
-  // session whose End was dispatched (End's own command is the removal).
-  const keepSetupMark = opts.reason !== 'close' && !tmuxPersistent && !endDispatchedBySession.has(sessionId) && sshSetupTargetBySession.has(sessionId)
-  if (!keepSetupMark) {
-    sshTargetBySession.delete(sessionId)
-    sshSetupTargetBySession.delete(sessionId)
-  }
-  sshTmuxWrappedBySession.delete(sessionId)
-  endDispatchedBySession.delete(sessionId)
+  },
+  kill: ({ id, run }) => {
+    if (!run) return
+    try { run.ptyProcess.kill() } catch (err) { logError(`[pty] Error killing PTY ${id}:`, err) }
+    dropRun(id, 'ending')
+  },
+  // P3.16a round 2 (Q5): a close with no process left to report its end ends the Services record now.
+  integrityEnd: ({ id, why, run }) => { if (!run && why === 'close') getPtyIntegrityMonitor()?.endSession(id) },
+  // Item 4: dropped here, never at a natural exit. Kept with the setup mark by a kill that is not a close, not tmux, no End.
+  sshTargets: ({ id, why, tmuxPersistent }) => {
+    if (why !== 'close' && !tmuxPersistent && !endDispatchedBySession.has(id) && sshSetupTargetBySession.has(id)) return
+    sshTargetBySession.delete(id)
+    sshSetupTargetBySession.delete(id)
+  },
+  tmuxFlag: ({ id }) => { sshTmuxWrappedBySession.delete(id) },
+  endMark: ({ id }) => { endDispatchedBySession.delete(id) },
+}
+
+/** The end of a run (plan S2.5.1): every row of the release table, in its order, by session id. A tab with no run walks
+ *  them too (a cancelled start, a process already ended: its cleanup and kill tail). Leaves a pending start in place
+ *  (ADR-009 round 1: endAgentRunsInFolder ends a run while its own respawn waits); killPty cancels one first. */
+function endRun(sessionId: string, why: EndWhy): void {
+  const end: RunEnd = { id: sessionId, why, run: currentRun(sessionId), tmuxPersistent: sshTmuxWrappedBySession.has(sessionId) }
+  if (end.run) logInfo(`[pty] Killing PTY for session ${sessionId}${end.tmuxPersistent ? ' (tmux-persistent: detach only)' : ''}`)
+  walkRunEnd(RUN_END_ROWS, CLEANUP_ROWS, end)
 }
 
 export function killAllPty(): void {
