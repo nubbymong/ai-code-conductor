@@ -89,7 +89,10 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const [menu, setMenu] = useState<MenuState | null>(null)
   // The note says what a press did: its words, whether it worked (a tick draws
   // only for a success), and whether it shows now (the words stay while it fades).
-  const [note, setNote] = useState<{ text: string; ok: boolean } | null>(null)
+  // Each note is its own: `seq` keys the words, so a second note with the same
+  // words is a new text node and the status region says it again.
+  const [note, setNote] = useState<{ text: string; ok: boolean; seq: number } | null>(null)
+  const noteSeq = useRef(0)
   const [noteOn, setNoteOn] = useState(false)
   const [checking, setChecking] = useState<ReadonlySet<string>>(new Set())
   const [entered, setEntered] = useState(false)
@@ -224,7 +227,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   }, [view, entered])
 
   const say = useCallback((text: string, ok = true) => {
-    setNote({ text, ok })
+    setNote({ text, ok, seq: ++noteSeq.current })
     setNoteOn(true)
     if (noteTimer.current != null) window.clearTimeout(noteTimer.current)
     noteTimer.current = window.setTimeout(() => setNoteOn(false), 2200)
@@ -501,7 +504,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
             <div className="svc-note" role="status" aria-live="polite" data-on={noteOn ? '' : undefined}>
               <span className="svc-note-in" data-testid="services-note" data-tick={note?.ok ? '' : undefined}>
                 {note?.ok ? <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><polyline fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" points="20 6 9 17 4 12" /></svg> : null}
-                <span className="svc-note-t">{note?.text ?? ''}</span>
+                <span key={note?.seq ?? 0} className="svc-note-t">{note?.text ?? ''}</span>
               </span>
             </div>
             <DotsButton

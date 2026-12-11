@@ -542,6 +542,37 @@ describe('the v4 page\'s pixels on the v3 overlay (2.1.3-beta.36)', () => {
     expect(r.container.querySelector('.svc-note')?.hasAttribute('data-on')).toBe(true)
   })
 
+  it('a second note with the same words is a new text node, so the status region says it again', async () => {
+    vi.useFakeTimers()
+    ;(navigator as any).clipboard = { writeText: vi.fn().mockResolvedValue(undefined) }
+    mockApi(mkSnap('listening'))
+    const r = await renderPanel({ onClose: () => {} })
+    unmount = r.unmount
+    const words = () => r.container.querySelector('.svc-note-t') as HTMLElement
+    const copyDiagnostics = async () => {
+      await click(r.container.querySelector('[data-testid="services-panel-menu"]') as HTMLElement)
+      const items = Array.from(r.container.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
+      await click(named(items, 'Copy diagnostics'))
+    }
+    const region = r.container.querySelector('.svc-note') as HTMLElement
+    expect(region.getAttribute('role')).toBe('status')
+    await copyDiagnostics()
+    const first = words().firstChild
+    expect(first?.textContent).toBe('Copied')
+    // The first has faded (its words stay); the same words again, new nodes.
+    await act(async () => { vi.advanceTimersByTime(2300) })
+    expect(region.hasAttribute('data-on')).toBe(false)
+    expect(words().firstChild).toBe(first)
+    await copyDiagnostics()
+    expect(region.hasAttribute('data-on')).toBe(true)
+    expect(words().textContent).toBe('Copied')
+    expect(words().firstChild).not.toBe(first)
+    // Two in a row while one still shows: the same.
+    const second = words().firstChild
+    await copyDiagnostics()
+    expect(words().firstChild).not.toBe(second)
+  })
+
   it('the note\'s tick and ellipsis are in the styles: its padding with a tick is the page\'s 7px, its words cut with an ellipsis', () => {
     expect(SERVICES_CSS).toMatch(/\.svc-panel \.svc-note-in\[data-tick\] \{ padding: 0 9px 0 7px; \}/)
     expect(SERVICES_CSS).toMatch(/\.svc-panel \.svc-note-in svg \{[^}]*width: 10px; height: 10px; color: var\(--status-success\)/)
