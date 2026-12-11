@@ -7061,10 +7061,10 @@ function cleanupSessionResources(sessionId: string): void { walkCleanup(CLEANUP_
  *  bounded here (an id past the bound just ends as a close would). */
 export const RESTART_KILLS_MAX = 512
 
-/** Why a kill came (the `pty:kill` IPC): a Restart's (its next process
- *  follows) or a close (the session's end). Absent: neither (a spawn's own
- *  kill of the process it replaces, a quit). */
-export interface KillPtyOptions { reason?: 'restart' | 'close' }
+/** Why a kill came: a Restart's (the `pty:kill` IPC; its next process
+ *  follows), a close (the session's end) or a sweep's (`quit`: killAllPty, a quit's
+ *  pending starts and forced kills). Absent: a spawn's own kill of the process it replaces. */
+export interface KillPtyOptions { reason?: 'restart' | 'close' | 'quit' }
 
 /** 2.1.3-beta.34 (FL2): the End a Restart of a tab under tmux sends first
  *  (`ssh:endRemote` with `restart`, restartRun.ts). Ending the remote session
@@ -7099,7 +7099,7 @@ export async function endSshRemoteForRestart(sessionId: string, fallbackTarget?:
 }
 
 export function killPty(sessionId: string, opts: KillPtyOptions = {}): void {
-  noteKillForResume(sessionId, opts.reason) // T8b: a Restart's kill reads the conversation first (restart-resume-target.ts)
+  noteKillForResume(sessionId, opts.reason === 'quit' ? undefined : opts.reason) // T8b: a Restart's kill reads the conversation first (restart-resume-target.ts)
   if (opts.reason === 'restart') markRestart(sessionId, RESTART_KILLS_MAX)
   else if (opts.reason === 'close') takeRestart(sessionId)
   // rc.15 review R3: a spawn still waiting for its profile's refresh has no PTY
@@ -7197,7 +7197,7 @@ export function killAllPty(): void {
   logInfo(`[pty] Killing all PTYs (${running.length} active, ${waiting.length} parked on a refresh wait)`)
   // The app often exits before node-pty reports these ends, so each session's own files go now, not at its exit
   // (aicc_planning#385), bar a session an update keeps (S16 step 4). A Codex launch's record stays until its exit (P3.10 B1, R8).
-  for (const id of ids) { killPty(id); if (!codexGatewayTokens.has(id)) unbindLaunchFiles(id) }
+  for (const id of ids) { killPty(id, { reason: 'quit' }); if (!codexGatewayTokens.has(id)) unbindLaunchFiles(id) }
 }
 
 /**
@@ -7224,7 +7224,7 @@ export function gracefulExitPty(sessionId: string, timeoutMs = 5000): Promise<vo
     const timeout = setTimeout(() => {
       // Timeout: a forced kill. The quit goes on before node-pty reports this end, so the files go now (aicc_planning#385).
       logInfo(`[pty-manager] Graceful exit timeout for ${sessionId}, force killing`)
-      killPty(sessionId); if (!codexGatewayTokens.has(sessionId)) unbindLaunchFiles(sessionId)
+      killPty(sessionId, { reason: 'quit' }); if (!codexGatewayTokens.has(sessionId)) unbindLaunchFiles(sessionId)
       resolve()
     }, timeoutMs)
 
@@ -7269,7 +7269,7 @@ export async function gracefulExitAllPty(timeoutMs = 5000): Promise<void> {
   // deferred spawn would start a PTY after this graceful shutdown returns. A
   // cancel releases the hold and ends the session its predecessor's exit was
   // told to leave alone.
-  for (const [id] of pendingStarts()) killPty(id)
+  for (const [id] of pendingStarts()) killPty(id, { reason: 'quit' })
   const sessionIds = runningIds()
   if (sessionIds.length === 0) return
 
