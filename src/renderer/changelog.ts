@@ -43,6 +43,14 @@ export interface ChangelogEntry {
 // a backtick in a comment opens a phantom string and the parse fails.
 export const changelog: ChangelogEntry[] = [
   {
+    version: '2.1.3-beta.35',
+    date: '2026-12-11',
+    changes: [
+      { type: 'fix', description: 'A Codex session on Windows no longer stops at Codex\'s question about how to set up its sandbox, and no tab sits on Input disabled until setup completes. The app now chooses Codex\'s sandbox for every Codex session it starts on Windows: MXC where the installed Codex is 0.162.0 or later and the app\'s check of it on this computer passed, else the administrator sandbox where it is already set up for that Codex account, else the non-admin sandbox, which needs no setup. The app never starts a new administrator setup. A cloud agent run takes its sandbox by the same rule, and a Codex review, the session analysis and Insights run on the non-admin sandbox. A Codex session on another Windows machine runs on the non-admin sandbox.' },
+      { type: 'improvement', description: 'If a Codex session still shows Codex\'s sandbox setup, its tab says so in a toast out of the status line: Sandbox setup, with how many minutes it has run and Stop, which ends the session. If the setup failed, or Codex asks how to set up its sandbox, the toast says so with Restart, and the next start uses a sandbox that needs no setup. Nothing is typed into those screens. An administrator sandbox already set up for a Codex account is left in place.' },
+    ],
+  },
+  {
     version: '2.1.3-beta.34',
     date: '2026-12-11',
     highlights: 'The Memory page is one tree of Claude Code\'s memory and rules, for this computer and each machine you added. One Restart, at the right of every session\'s status line, restarts the assistant where it runs, here or on a machine, and applies a waiting update after a short warning; the separate update pill and the Restart menu are gone. After an update where you chose Keep running, a notice says what came back. Claude Code starts with the tab\'s name as its session name, and /rename in it renames the tab. On a beta, a freeze of 5 s or more shows Froze on your tab, with Copy report. Ask Conductor on Claude Code 2.1.337 or later has a band of your machines and accounts, and /machines and /accounts panes.',

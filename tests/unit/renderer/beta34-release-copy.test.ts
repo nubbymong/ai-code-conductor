@@ -36,10 +36,12 @@ const entryText = (): string => [entry?.highlights ?? '', ...(entry?.warnings ??
 
 describe('the 2.1.3-beta.34 changelog entry', () => {
   it('is on top, above beta.33, with highlights and warnings', () => {
+    // 2.1.3-beta.35 (CXSB): the beta.35 entry is on top now, with this one
+    // under it; this pins the order, not the place, as beta.33's test does.
     expect(entry).toBeDefined()
     expect(changelog.filter((e) => e.version === '2.1.3-beta.34')).toHaveLength(1)
-    expect(changelog.indexOf(entry!)).toBe(0)
-    expect(changelog[1]?.version).toBe('2.1.3-beta.33')
+    expect(changelog.indexOf(entry!)).toBeGreaterThan(0)
+    expect(changelog[changelog.indexOf(entry!) + 1]?.version).toBe('2.1.3-beta.33')
     expect(entry!.date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
     expect(entry!.highlights?.length ?? 0).toBeGreaterThan(200)
     expect(entry!.warnings?.length ?? 0).toBeGreaterThan(0)

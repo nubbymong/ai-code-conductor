@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
+## [2.1.3-beta.35] - 2026-12-11
+
+### Changed
+- If a Codex session still shows Codex's sandbox setup, its tab says so in a toast out of the status line: Sandbox setup, with how many minutes it has run and Stop, which ends the session. If the setup failed, or Codex asks how to set up its sandbox, the toast says so with Restart, and the next start uses a sandbox that needs no setup. Nothing is typed into those screens. An administrator sandbox already set up for a Codex account is left in place.
+
+### Fixed
+- A Codex session on Windows no longer stops at Codex's question about how to set up its sandbox, and no tab sits on Input disabled until setup completes. The app now chooses Codex's sandbox for every Codex session it starts on Windows: MXC where the installed Codex is 0.162.0 or later and the app's check of it on this computer passed, else the administrator sandbox where it is already set up for that Codex account, else the non-admin sandbox, which needs no setup. The app never starts a new administrator setup. A cloud agent run takes its sandbox by the same rule, and a Codex review, the session analysis and Insights run on the non-admin sandbox. A Codex session on another Windows machine runs on the non-admin sandbox.
+
 ## [2.1.3-beta.34] - 2026-12-11
 
 ### Warnings
@@ -2830,6 +2838,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.1.3-beta.35]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.35
 [2.1.3-beta.34]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.34
 [2.1.3-beta.33]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.33
 [2.1.3-beta.32]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.32
