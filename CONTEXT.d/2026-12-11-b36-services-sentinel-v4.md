@@ -308,3 +308,102 @@ Unit: the helper-usage line pins, the main reads (grouping, two reads, each
 holder on its own chain, the shared answer, no timer left, the deadline, an
 unknown key, the collector untouched, the preload's two functions), the
 renderer (services-usage, conductor-services-panel), the known issues.
+
+## 2026-12-11 -- beta.36 lane SVS, PR 2: Sentinel in the Services place and format (Services and Sentinel v4)
+
+Lane SVS (branch feat/b36-sentinel-v4, on PR 1 at 5ef6b0d14). The owner
+approved the Services and Sentinel mockup v4 with no notes ("Approved v1,
+canvas 2db7e0ab91292cecba6c3577", 2026-12-11; the ask: "We should probably
+uplift the sentinel UX as well to align with services location/format").
+This is PR 2 of the brief: Sentinel's main side (part 4), its overlay
+(part 5) and their share of the user-facing surfaces (part 6). The decision
+is ADR-039.
+
+### What was built
+
+- **Main** (src/main/sentinel/index.ts, sentinel-state.ts,
+  sentinel-analysis.ts, sentinel-account.ts; shared/sentinel-types.ts,
+  shared/sentinel-result.ts, shared/sentinel-account-pick.ts): one record for
+  each assistant (versions, models, checked at, running, why it could not
+  run, the account it ran on and whether Auto picked it); each assistant
+  checked on its own account, unset meaning Auto (least weekly used of the
+  usable accounts; the primary only on a Mac for Claude Code), a check that
+  stops for its account under Auto retried once on the next pick;
+  `rerun(harness?)`; `setStatus(id, 'open')` for Unmute.
+- **Renderer**: the Services frame shared (services/useOverlayFrame.ts);
+  sentinel/SentinelPanel.tsx rewritten as the overlay (one row for each
+  assistant in use; why, Use <account>, findings with Mute and Open, Checks,
+  the account line), sentinelCss.ts, sentinelAccounts.ts (the Switch
+  account parts over the Accounts page's lines, read only while open),
+  HarnessMark.tsx (the count on an assistant's group), SentinelDot.tsx (dot
+  only, toggles the overlay), sentinelStore.ts (a mirror; never opens),
+  TitleBar.tsx (mounts the overlay beside Services, one open at a time),
+  App.tsx (the modal mount removed), SettingsPage.tsx (Enable Sentinel and
+  one Account select for each assistant in use, Auto first),
+  TransparencyStep.tsx and sentinel-report-text.ts (the report a section for
+  each assistant, the open row first; the last check's note at its end).
+- **Surfaces**: changelog 2.1.3-beta.36 (highlight, one warning line that
+  unset now means Auto, five changes) and CHANGELOG.md; app-knowledge
+  Sentinel entry and its known issue; tips (tip.sentinel rewritten, the new
+  tip.sentinel-mark; the Ask Conductor tip no longer says Sentinel follows
+  it); the training Sentinel card (rows, marks, an Account for each; the stale
+  Apply lines dropped, the panel had no apply flow since beta.30); README.
+  docs/USER_GUIDE.md needed nothing: its two Sentinel mentions (turning a
+  provider off; the pointer to the README) still hold.
+
+### Owner questions, answered by the brief's defaults
+
+- Q1 each assistant on its own account: yes. Q2 Claude Code's Tested is the
+  highest version checked. Q3 Use <account> only for an account reason (a
+  limit, signed out, inactive), on a set account; never on Auto, nor on a
+  check Auto ran. Q4 an assistant with no group in the title bar (its service
+  status not read) has no mark; no new place is made for it. Q5 and Q8 PR 1's
+  (the frame, helper 0.4.0). Q6 a finding that reaches nothing here is
+  neither listed nor counted; it stays in the copied report under "Not
+  reaching this setup". Q7 Models says "N new". Q9 the 10 s ask is
+  untouched. Q10 Auto-open is removed, unset means Auto, one changelog
+  warning line.
+
+### Decisions and deviations
+
+- An info finding is listed (and counted as info) when it would reach this
+  setup as a warning; it raises no mark and keeps the dot green.
+- The Codex account that must be confirmed at each launch maps to Check
+  failed (no offer): it is not one of the account reasons.
+- The overlay no longer shows lastAnalysisError sentences; the copied report
+  ends with it as "Note:".
+- Files outside the brief's list, each needed by a guard: the provider-name
+  ceilings (tests/wp1/provider-name-ceilings.json and the ratchet's TOTAL:
+  SettingsPage 6 to 5 comparisons, SentinelDot and sentinel-report-text out);
+  the motion census (SentinelDot's pulse gone); menus-register-over-native-
+  panes (SentinelPanel pinned beside Services, one layer while open);
+  onboarding-transparency-recap and app-knowledge tests (the new wording).
+- The new test files never name the second assistant: they run over
+  SENTINEL_PROVIDERS by position (the WP1 gate allows no new file to); the
+  named cases stay in sentinel-panel-copy and settings-sentinel-codex.
+- Commit 42e5a36dc (the frame refactor) also carries the new Sentinel files
+  and three new tests, staged early; 9e6f7c6d4 completes them. History is
+  not rewritten.
+
+### Security-sensitive touches (for the round before stable, planning #320)
+
+- IPC and preload: `sentinel.rerun` takes an optional assistant (checked in
+  main with isSentinelProvider; anything else is a full Re-run);
+  `sentinel.setStatus` takes 'open' besides 'dismissed' and 'muted' (checked
+  against that list in main).
+- The state push (sentinel:stateUpdate) carries an account id and an Auto
+  flag for each assistant, never an email, a token or a path.
+- Credential paths are read only through resolveHeadlessProfileHome and
+  prepareLaunch (read only, not edited); the renderer never sees one.
+- The renderer's Use <account> writes one setting through the settings store
+  and starts a Re-run of that assistant: nothing else.
+
+### Mutants (journal, baseline green first: 5 files, 55 tests)
+
+- M1 info raises a mark: killed (sentinel-result, titlebar-harness-mark).
+- M2 muted is counted: killed (sentinel-overlay, titlebar-harness-mark).
+- M3 an offer without a set account: survived first; the test "nothing set
+  now (Auto), though the check ran on an account set before" added; killed.
+- M4 a check Auto ran offers: killed (sentinel-overlay).
+- M5 a state push opens Sentinel: killed (sentinel-store-autopen,
+  titlebar-aicc-group).

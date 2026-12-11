@@ -939,28 +939,29 @@ export const trainingSteps: TrainingStep[] = [
     sinceVersion: '1.5.37',
     section: 'admin',
     summary:
-      'An opt-in watcher that notices when Claude Code or Codex updates and checks whether the new version might affect the app. It surfaces findings in a labelled "Sentinel" chip and a panel, proposes registry fixes you apply yourself, and never changes anything automatically.',
+      'An opt-in watcher that notices when Claude Code or Codex updates and checks whether the new version might affect the app. It opens beside Services in the title bar, one row for each assistant you use, and never opens by itself or changes anything.',
     highlights: [
-      'At startup it analyses a Claude Code or Codex version newer than the newest one it has checked; going back to an older version runs no analysis, and **Re-run** in the panel analyses the version installed. **Fail-open**, so it never blocks the app',
+      'At startup it analyses a Claude Code or Codex version newer than the newest one it has checked; going back to an older version runs no analysis, and **Re-run** analyses the version installed. **Fail-open**, so it never blocks the app',
       'Checks the Claude Code changelog or the Codex release notes against the app\'s compatibility assumptions',
-      'Its analysis runs on the assistant you use (with both on, the one Ask Conductor runs on), as the account chosen for it under Sentinel in Settings, General, and spends that assistant\'s usage; that is why it is off by default',
-      'Proposes **model and effort registry** fixes you **Apply** (or Dismiss) -- never automatic',
+      'One **row for each assistant** you use: its version and one result. Open a row for its findings (Mute, Open for the evidence), its checks and the account it ran on',
+      'A **red or amber count** on an assistant\'s group in the title bar says it has breaking findings or warnings; press it to open Sentinel at that row',
+      'Each assistant is checked on **its own account**, Auto by default, and spends that assistant\'s usage; that is why it is off by default',
       'A hot-reloadable registry means unknown or brand-new models still get a colour, label, and pricing',
       'Opt-in -- turn it on or off in **Settings, General, under Sentinel**; it takes effect after a restart',
     ],
     howToTrigger: [
-      { label: 'Open', value: 'Click the Sentinel chip in the title bar' },
+      { label: 'Open', value: 'Click Sentinel in the title bar, or an assistant\'s count' },
       { label: 'Enable', value: 'Settings, General, under Sentinel: Enable Sentinel' },
-      { label: 'Account', value: 'Settings, General, under Sentinel: Analysis account' },
-      { label: 'Apply a fix', value: 'Sentinel panel -> Apply on a proposal' },
+      { label: 'Account', value: 'Settings, General, under Sentinel: Account, one for each assistant' },
+      { label: 'Report', value: 'Sentinel menu -> Copy report' },
     ],
     proTip:
-      'When a finding offers an Apply button it is a safe registry change you can take in one click; everything else is a compatibility report so you know what to watch after a Claude Code or Codex update.',
+      'When a check stops for the account you chose (a limit, signed out), its row offers Use with the best other account: one press chooses it and checks again.',
     bullets: [
       'Opt-in watcher that flags when a **Claude Code or Codex update** might affect the app',
-      'Findings show in a labelled **Sentinel chip** and a panel',
-      'Proposes **registry fixes you apply yourself** -- nothing changes automatically',
-      'Toggle it in **Settings, General, under Sentinel**',
+      'Opens **beside Services**, one row for each assistant; never by itself',
+      'A **red or amber count** on an assistant\'s group says it found something',
+      'Toggle it and choose each assistant\'s **Account** in **Settings, General, under Sentinel**',
     ],
     // No dedicated Sentinel capture exists yet. (Future capture:
     // step-sentinel.jpg / the Sentinel panel.)

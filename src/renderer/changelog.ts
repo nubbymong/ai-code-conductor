@@ -45,9 +45,10 @@ export const changelog: ChangelogEntry[] = [
   {
     version: '2.1.3-beta.36',
     date: '2026-12-11',
-    highlights: 'In the Services overlay\'s Advanced view, a chevron reads where the CPU and memory go, once, when you press it: the app itself, apart from its helpers, and each machine\'s helper and sessions. Nothing reads usage in the background.',
+    highlights: 'In the Services overlay\'s Advanced view, a chevron reads where the CPU and memory go, once, when you press it: the app itself, apart from its helpers, and each machine\'s helper and sessions. Nothing reads usage in the background. Sentinel opens beside Services, one row for each assistant you use, and its result shows on that assistant\'s group in the title bar; it never opens by itself.',
     warnings: [
       'A session on a machine whose session helper is older than this version shows a line of dashes in that machine\'s Usage, and Sessions adds up only the sessions that answered. Restart that tab to start it on this version\'s helper.',
+      'A Sentinel account you never chose now means Auto: each assistant is checked on its usable account with the most weekly allowance left, where before Sentinel used the primary account for Claude Code and the review account for Codex. Choose an Account for each in Settings, General, under Sentinel, to keep one.',
     ],
     changes: [
       { type: 'feature', description: 'In the Services overlay\'s Advanced view, the chevron after App (its whole line) reads the app itself on this computer, once: the AICC app\'s total, then main (the main process and its services), window and GPU, each with its CPU and memory and the time it was read. Press it again to close it; opening it again reads again.' },
@@ -56,6 +57,11 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'In Advanced, a machine card\'s line of figures starts with Helper, so its CPU and memory are not read as the app\'s.' },
       { type: 'improvement', description: 'When the window is short, the Services overlay\'s sections scroll under its head, and fade at the foot while there is more below. Opening a usage read brings it into view.' },
       { type: 'fix', description: 'The Services overlay stands 8 px under the title bar, and a long note in its head ends in an ellipsis.' },
+      { type: 'feature', description: 'Sentinel opens where Services opens, under the AI Code Conductor group in the title bar, and one of the two is open at a time. It has one row for each assistant you use: its version and one result (checking, not checked, breaking, warnings, untested, info or no issues). Open a row for its findings, its checks (the version found against the newest tested, the models found against the ones the app knows) and the account it ran on.' },
+      { type: 'feature', description: 'Each assistant\'s group in the title bar carries Sentinel\'s result for it: a red count of breaking findings, or an amber count of warnings. Press it to open Sentinel at that assistant\'s row.' },
+      { type: 'feature', description: 'Each assistant is checked on its own account. Settings, General, under Sentinel, has one Account for each assistant you use, Auto first. When a check stops for the account you chose (a limit, signed out, inactive), its row offers Use with the best other account, and one press chooses it and checks again.' },
+      { type: 'improvement', description: 'Sentinel never opens by itself, at startup or after a check, and the Auto-open findings panel setting is gone. Its dot in the title bar is the worst result of the assistants you use, and its hover says it in a few words.' },
+      { type: 'improvement', description: 'In a Sentinel row, a finding has Mute and Open: where it meets the app, the version it started in and its evidence, with Copy. Copy report, in the menu, copies a section for each assistant, the open row\'s first.' },
     ],
   },
   {

@@ -369,7 +369,7 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     // Fixer 13 (gate 3 F16, fixer 12 quality NIT 1): the Re-run moves the
     // newest checked once its analysis is done, and an unmatched one of a
     // version no start analyses asks for another Re-run.
-    expect(s).toMatch(/At start it analyses only a version newer than the newest one it has checked, so going back to an older version runs no analysis and the panel names the version installed\. Re-run analyses the installed version and, once that analysis is done, makes it the newest one checked, so a newer version you go back to afterwards is an update again, with the same limit of three analyses\. When a version no start analyses has a finding that cannot be matched, the panel asks you to use Re-run again\./)
+    expect(s).toMatch(/At start it analyses only a version newer than the newest one it has checked, so going back to an older version runs no analysis and the panel names the version installed\. Re-run analyses the installed version and, once that analysis is done, makes it the newest one checked, so a newer version you go back to afterwards is an update again, with the same limit of three analyses\. When a version no start analyses has a finding that cannot be matched, use Re-run again; Copy report carries the note\./)
     expect(s).not.toMatch(/the last one it checked/)
     const all = top.changes.map((c) => c.description).join('\n')
     expect(all).toMatch(/Sentinel no longer runs an analysis at start when you go back to an older Claude Code version \(Codex works the same way\): it analyses only a version newer than the newest one it has checked/)
@@ -3728,7 +3728,8 @@ describe('the Accounts page sweep (aicc_planning#499)', () => {
       'and your Codex accounts are on the Accounts page. Test connection is now Check sign-in, in the Sign-in part of each Codex account\'s details there',
       "To stop confirming, add a Codex account with Add account on the Accounts page and choose Make default in its details' menu.",
       'its Accounts link opens the Accounts page, where Add account adds one.',
-      'or to add a Codex account with Add account on the Accounts page and choose it as the Analysis account.',
+      // 2.1.3-beta.36 (lane SVS): one Account for each assistant under Sentinel.
+      'or to add a Codex account with Add account on the Accounts page and choose it there.',
       'the Accounts page lists your Codex accounts and whether each is signed in',
       // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover (planning #565)
       "On the Accounts page, such an account reads Can't check here (point at it for why), not Signed out.",
