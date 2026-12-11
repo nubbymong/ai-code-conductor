@@ -69,3 +69,54 @@ export function terminalPaneStyle(o: { shown: boolean; startsBehind: boolean }):
   if (o.startsBehind) return { display: 'flex', minHeight: 0, position: 'absolute', inset: 0, visibility: 'hidden', pointerEvents: 'none' }
   return { display: 'none', minHeight: 0 }
 }
+
+/**
+ * 2.1.3-beta.34 (lane UH; planning #532): the tabs the restore notice's Start
+ * the rest asked to start now, by id. A tab that is not the one shown starts
+ * only once it is shown (its whole tab is `display: none`, App.tsx), so while
+ * one of these waits for a size its tab is laid out behind the one shown
+ * (tabStartsNow), invisible and out of the pointer's way, and its view builds
+ * its terminal and starts at once. Once it has fitted it stops waiting, its
+ * tab is hidden again, and it leaves this set (below).
+ */
+interface StartNowState {
+  ids: Record<string, true>
+  start: (ids: readonly string[]) => void
+  done: (id: string) => void
+}
+
+export const useStartNowStore = create<StartNowState>((set) => ({
+  ids: {},
+  start: (ids) => set((s) => {
+    const next = { ...s.ids }
+    for (const id of ids) next[id] = true
+    return { ids: next }
+  }),
+  done: (id) => set((s) => {
+    if (s.ids[id] !== true) return s
+    const ids = { ...s.ids }
+    delete ids[id]
+    return { ids }
+  }),
+}))
+
+// A view that stops waiting for a size (it fitted and starts, or it went)
+// is done starting now.
+useTerminalSizeWaitStore.subscribe((now, before) => {
+  const asked = useStartNowStore.getState().ids
+  for (const id of Object.keys(asked)) {
+    if (before.waiting[id] === true && now.waiting[id] !== true) useStartNowStore.getState().done(id)
+  }
+})
+
+/** Whether a tab that is not shown starts now behind the one shown: Start the
+ *  rest asked for it, and its view waits for a size. */
+export function tabStartsNow(id: string, shown: boolean, asked: Readonly<Record<string, true>>, waiting: Readonly<Record<string, true>>): boolean {
+  return !shown && asked[id] === true && waiting[id] === true
+}
+
+/** What a tab's wrapper takes on over its own display while it starts now
+ *  (tabStartsNow): laid out behind the one shown, against the column of
+ *  tabs (App gives it a position meanwhile), invisible and out of the
+ *  pointer's way. */
+export const TAB_STARTS_NOW_STYLE: Readonly<React.CSSProperties> = Object.freeze({ display: 'flex', position: 'absolute', inset: 0, visibility: 'hidden', pointerEvents: 'none' })

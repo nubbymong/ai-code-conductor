@@ -153,7 +153,10 @@ function useToAccountColour(toId: string | undefined): string | null {
   return rowAccount(DEFAULT_PROVIDER_ID, toId)?.colour ?? null
 }
 
-const CARD = 'absolute top-2 right-2 z-30 w-[340px] max-w-[70%] rounded-lg shadow-xl backdrop-blur-sm px-3 py-2.5 text-xs'
+// A card does not position itself: App.tsx draws it inside PaneCornerStack,
+// the pane's one top-right column, so it stacks with the other cards drawn
+// there (the restore notice after an update) instead of sitting under them.
+const CARD = 'w-[340px] max-w-full rounded-lg shadow-xl backdrop-blur-sm px-3 py-2.5 text-xs'
 const cardStyle = (accent: string): React.CSSProperties => ({
   background: 'color-mix(in srgb, var(--surface-raised) 96%, transparent)',
   border: `1px solid color-mix(in srgb, ${accent} 40%, transparent)`,

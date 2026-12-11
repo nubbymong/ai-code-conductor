@@ -11,7 +11,7 @@ import WebviewPane from './components/WebviewPane'
 import AgentCanvasPane from './components/AgentCanvasPane'
 import LogsPane from './components/LogsPane'
 import { PaneFade } from './components/PaneFade'
-import { terminalPaneStyle, useTerminalSizeWaitStore } from './components/terminal/coveredPane'
+import { terminalPaneStyle, useTerminalSizeWaitStore, useStartNowStore, tabStartsNow, TAB_STARTS_NOW_STYLE } from './components/terminal/coveredPane'
 import { useWebviewStore } from './stores/webviewStore'
 import { usePaneOcclusionStore, useOccludesNativePanes, TabOnScreen } from './stores/paneOcclusionStore'
 import { useExcalidrawStore } from './stores/excalidrawStore'
@@ -59,6 +59,7 @@ import SshCloseDialog from './components/SshCloseDialog'
 import SshEndNoticeDialog from './components/SshEndNoticeDialog'
 import ReattachGoneToast from './components/ReattachGoneToast'
 import { SwitchAccountTabHost } from './components/SwitchAccountChoice'
+import { PaneCornerStack } from './components/PaneCornerStack'
 import { useDetachedRemotesStore } from './stores/detachedRemotesStore'
 import { pingAllDetachedHosts } from './stores/hostReachability'
 import { probeGoneSessions } from './stores/livenessStore'
@@ -111,6 +112,7 @@ import LogsWipeModal from './components/LogsWipeModal'
 import { bootChain, launchDialogsSuppressed } from './utils/bootGates'
 import ResumeSessionsPrompt from './components/ResumeSessionsPrompt'
 import RestoreAfterUpdate from './components/RestoreAfterUpdate'
+import UpdateHandoverNotice from './components/UpdateHandoverNotice'
 import GitHubPanel from './components/github/GitHubPanel'
 import OnboardingModal from './components/github/onboarding/OnboardingModal'
 import AutoDetectBanner from './components/github/AutoDetectBanner'
@@ -428,6 +430,10 @@ export default function App() {
   // 2.1.3-beta.19 fix round: terminal views waiting for a size to start in
   // (a Restart with another pane in front): terminal/coveredPane.ts.
   const sizeWaits = useTerminalSizeWaitStore((s) => s.waiting)
+  // 2.1.3-beta.34 (lane UH; planning #532): the tabs the restore notice's
+  // Start the rest starts now, without showing them (terminal/coveredPane.ts).
+  const startNow = useStartNowStore((s) => s.ids)
+  const anyStartsNow = sessions.some((s) => tabStartsNow(s.id, s.id === activeSessionId, startNow, sizeWaits))
   const activeSession = sessions.find((s) => s.id === activeSessionId)
   const hasRestoredRef = useRef(false)
   // ADR-009 (Lens C, R7; round 3 Codex finding 4): the saved-state recovery is
@@ -1191,7 +1197,7 @@ export default function App() {
           )
         })()}
         <div className="relative flex-1 flex flex-row" style={{ minHeight: 0 }}>
-          <div className="flex-1 flex flex-col" style={{ minWidth: 0, minHeight: 0 }}>
+          <div className="flex-1 flex flex-col" style={{ minWidth: 0, minHeight: 0, ...(anyStartsNow ? { position: 'relative' as const } : {}) }}>
             {sessions.map((session) => {
               const isShowingPartner = partnerActive.has(session.id)
               // Partner terminal is permanent for every config type (2 Aug):
@@ -1220,6 +1226,10 @@ export default function App() {
               // drawer or modal left open in a background session (the Freeze
               // modal) holds no flag over the active session's pane (TabOnScreen).
               const tabShown = session.id === activeSessionId
+              // 2.1.3-beta.34 (lane UH): a tab the restore notice's Start the
+              // rest starts, laid out behind the shown one until its view has
+              // fitted and started (terminal/coveredPane.ts).
+              const startsNow = tabStartsNow(session.id, tabShown, startNow, sizeWaits)
               return (
                 <div
                   key={tabViewKey(session)}
@@ -1228,6 +1238,7 @@ export default function App() {
                     display: tabShown ? 'flex' : 'none',
                     minHeight: 0,
                     ...(mainStartsBehind || partnerStartsBehind ? { position: 'relative' as const } : {}),
+                    ...(startsNow ? TAB_STARTS_NOW_STYLE : {}),
                   }}
                 >
                   <TabOnScreen shown={tabShown}>
@@ -1269,7 +1280,24 @@ export default function App() {
                           on). The PaneFade is `relative`, so it parks top-right of
                           the pane like the flow overlay. */}
                       {session.sessionType === 'ssh' && <ReattachGoneToast sessionId={session.id} />}
-                      <SwitchAccountTabHost sessionId={session.id} shown={tabShown} />
+                      {/* The pane's top-right corner is ONE column of cards
+                          (PaneCornerStack): the Switch Account question's notes on
+                          Claude Code's account prompt first, then the restore notice
+                          after an update below them. Two cards that each parked at
+                          that corner by themselves painted one over the other, and
+                          the later one hid the earlier one's actions. */}
+                      <PaneCornerStack>
+                        <SwitchAccountTabHost sessionId={session.id} shown={tabShown} />
+                        {/* 2.1.3-beta.34 (lane UH; planning #532 frames b and c): the
+                            restore notice after an update, over the shown tab's
+                            terminal at its top right. Inside this pane, not the row,
+                            so it never covers the GitHub rail, and this pane is not
+                            displayed while the Logs pane, the partner terminal, the
+                            browser or the canvas is in front, whose Close or way back
+                            button sits in that corner. One at a time (the shown tab's);
+                            it reads the store, so it carries through a Go to. */}
+                        {tabShown && <UpdateHandoverNotice />}
+                      </PaneCornerStack>
                     </PaneFade>
                     {hasPartner && (
                       <PaneFade
@@ -1422,7 +1450,9 @@ export default function App() {
     // P3.5: answered -- the file no longer keeps the offer (at once,
     // before the restore's own write).
     setUnansweredRestore(null)
-    void restoreSavedSessions(saved, restoreUnsettledRef, { probeGoneSessions, pingAllDetachedHosts, afterUpdate })
+    // 2.1.3-beta.34 (lane UH): its promise says whether it landed, which
+    // RestoreAfterUpdate waits for before the restore notice asks main.
+    return restoreSavedSessions(saved, restoreUnsettledRef, { probeGoneSessions, pingAllDetachedHosts, afterUpdate })
   }
 
   // First-launch gates each have an independent trigger (wipe detection IPC,

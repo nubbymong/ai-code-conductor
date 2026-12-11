@@ -65,6 +65,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'feature', description: 'In Services, an MCP server that could not start says why (for example Port 19333 is in use), with Relaunch beside it: that starts the MCP server again, without restarting the app. A hooks gateway running in the app\'s own process says how many times its process exited.' },
       { type: 'fix', description: 'A Claude Code tab on Windows that the session helper holds now uses the helper for its hooks and its Conductor tools from the moment it starts. Claude Code could read its settings before they were switched to the helper, and then sent its hook events, its start included, the old way.' },
       { type: 'fix', description: 'Restarting an SSH tab under tmux no longer reads as the session ending on the Services page: the end of its old connection counts as the restart.' },
+      { type: 'feature', description: 'After an update where you chose Keep running, a notice at the top right of the tabs says what came of them, only when there is something to say: how many tabs are back and how many kept running, each SSH tab that waits for a click with why it was not kept, and the terminals and sessions that start when you open them. A session that stopped in the update because its session helper ended while the app was closed is named first, in amber, and restarts with its conversation. A tab\'s name in the notice goes to that tab; Start the rest starts every tab still waiting without switching to it, and Dismiss puts the notice away.' },
     ],
   },
   {

@@ -702,6 +702,13 @@ const STORE_LOCK = '.lock'
  *  two its session is kept with no limit (restoredTabs, aicc_planning#423):
  *  until the tab is shown and takes it over, or is closed. */
 const KEPT_TAKE_OVER_WAIT_MS = 5 * 60_000
+/** Why a kept agent session's record is ended at a start when the store has
+ *  no record of its holder (keptAtStart): its holder ended while the app was
+ *  closed (2.1.3-beta.34, lane UH: the restore notice's stopped sessions). */
+const HOLDER_ENDED = 'its holder\'s record is not in the store (its holder ended)'
+/** 2.1.3-beta.34 (lane UH): the longest handoverOutcomes waits for this
+ *  start's listing and keepers to settle before it answers. */
+const HANDOVER_SETTLE_MS = 4_000
 /** aicc_planning#423 (B1d): how long after Resume restored its tab a session
  *  kept for a tab not shown yet waits before its Conductor tool calls are
  *  served (restoredTabs): a tab shown within it (the one on screen at Resume)
@@ -962,6 +969,15 @@ export class SessionHelperManager implements MachinesSource {
    *  id's own shape (a profile id, a registry account id) or not kept. */
   private readonly savedTabAccounts = new Map<string, { profileId?: string; providerAccountId?: string }>()
   private listing: HolderRecord[] = []
+  /** 2.1.3-beta.34 (lane UH; planning #532): this start follows an app update
+   *  (keptAtStart's `updated`). */
+  private afterUpdate = false
+  /** 2.1.3-beta.34 (lane UH): what this start made of each tab's session the
+   *  last run's update kept running, by tab id (handoverOutcomes). */
+  private readonly handover = new Map<string, 'kept' | 'stopped'>()
+  /** 2.1.3-beta.34 (lane UH): the bring-up this start began (the listing that
+   *  settles which held terminal each tab takes over). */
+  private up: Promise<void> | null = null
   private changeListener: (() => void) | null = null
 
   constructor(deps: SessionHelperDeps) {
@@ -1117,6 +1133,7 @@ export class SessionHelperManager implements MachinesSource {
       this.deps.log(`[session-helper] the helper folder could not be prepared: ${message(err)}`)
     }
     this.afterCrash = crashed
+    this.afterUpdate = crashed && updated
     // What the last run's update kept running (S16 steps 4 and 5): each one
     // its restored tab can take over is kept for it, now, before any tab
     // starts; any other is logged and what it left on disk goes now, and the
@@ -1153,7 +1170,9 @@ export class SessionHelperManager implements MachinesSource {
       if (agents.length > 0) this.deps.log(`[session-helper] ${agents.length} agent session(s) the last quit left held are ended`)
     }
     this.changed()
-    return this.bringUp(crashed)
+    const up = this.bringUp(crashed)
+    this.up = up
+    return up
   }
 
   /** A setting changed while the helper is on: which terminals it carries from now on. */
@@ -1380,6 +1399,8 @@ export class SessionHelperManager implements MachinesSource {
     if (adopt) {
       this.adoptable.delete(sid)
       this.reclaimed.delete(sid)
+      // 2.1.3-beta.34 (lane UH): taken over after the update kept it running.
+      if (this.afterUpdate) this.handover.set(ctx.sessionId, 'kept')
       this.pinOwnId(ctx.sessionId, sid)
       const held = this.launchSpec(file, args, opts)
       return this.track(new HelperPty({ sid, label: ctx.sessionId, spec: held, adopt, driver: { ...this.plainDriver(direct, false), restartsWhenLost: true }, redraw: this.redrawFor(held) }), ctx.sessionId)
@@ -2270,8 +2291,14 @@ export class SessionHelperManager implements MachinesSource {
           // Not reachable now, so not taken over: its tab starts a new terminal.
           if (this.adoptable.get(sid) === record) this.adoptable.delete(sid)
           // An agent session kept for its tab (S16 step 5): ended, and its tab
-          // starts a new CLI once that end is confirmed.
-          if (this.keptForTabs.get(sid)?.record === record) this.endKeptForTab(sid, 'its holder could not be reached')
+          // starts a new CLI once that end is confirmed. 2.1.3-beta.34 (lane
+          // UH): its holder went while the app was closed, so the restore
+          // notice reads it as stopped during the update.
+          const forTab = this.keptForTabs.get(sid)
+          if (forTab?.record === record) {
+            this.endKeptForTab(sid, 'its holder could not be reached')
+            if (this.afterUpdate) this.handover.set(forTab.kept.label, 'stopped')
+          }
         }
         entry.conn?.close()
         this.changed()
@@ -2725,15 +2752,20 @@ export class SessionHelperManager implements MachinesSource {
         : this.os !== 'windows' ? 'it is not on Windows'
           : !this.agentsOn ? 'agent sessions do not go through the session helper now'
             : this.deps.takeOver?.[kept.provider] !== true ? 'a take-over of this provider\'s sessions is not built'
-              : !record ? 'its holder\'s record is not in the store (its holder ended)'
+              : !record ? HOLDER_ENDED
                 : savedTabs()?.has(kept.label) === false ? 'its tab is not among the saved sessions'
                   : null
       const what = `the last run's update kept this ${kept.provider} session of tab ${kept.label} running (${keptBindsText(kept)})`
       if (why !== null || !record) {
         this.deps.log(`[session-helper] ${sid}: ${what}; it is ended, and its tab resumes the conversation as before, because ${why ?? 'its holder is not known'}`)
+        // 2.1.3-beta.34 (lane UH; planning #532 frame c): its holder ended
+        // while the app was closed, so the restore notice reads it as stopped
+        // during the update. Any other reason was this start's own rule.
+        if (why === HOLDER_ENDED) this.handover.set(kept.label, 'stopped')
         this.forgetKept(kept)
         continue
       }
+      this.handover.set(kept.label, 'kept')
       this.keptForTabs.set(sid, { kept, record, timer: this.keptWait(sid, record, '') })
       this.keep(record)
       // aicc_planning#423: its status line's address file names the last
@@ -2891,6 +2923,40 @@ export class SessionHelperManager implements MachinesSource {
     this.forgetKept(entry.kept)
   }
 
+  /**
+   * 2.1.3-beta.34 (lane UH; planning #532 frames b and c): what came of these
+   * restored tabs' sessions through the app update this start follows, for
+   * the restore notice, by tab id. `kept`: it ran on in its holder through
+   * the update, and its tab takes it over when shown, or took it over
+   * already (an agent session kept for its tab; a Terminal only tab's held
+   * terminal, `terminal`). `stopped`: an agent session the update kept
+   * running whose holder ended while the app was closed (the store had no
+   * record of it, or it could not be reached); its tab resumes the
+   * conversation. A tab with neither is left out: nothing here kept its
+   * session. It waits first, at most `waitMs`, for this start's bring-up
+   * (the listing) and each keeper to attach or fail, so the answer is what
+   * holds by then. None on a start that does not follow an update. Reads
+   * only.
+   */
+  async handoverOutcomes(tabs: ReadonlyArray<{ id: string; terminal: boolean }>, waitMs: number = HANDOVER_SETTLE_MS): Promise<Map<string, 'kept' | 'stopped'>> {
+    const out = new Map<string, 'kept' | 'stopped'>()
+    if (!this.afterUpdate) return out
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const settled = Promise.allSettled([this.up ?? Promise.resolve(), ...[...this.keepers.values()].map((k) => k.ready)])
+    await Promise.race([settled, new Promise<void>((r) => { timer = setTimeout(r, waitMs) })])
+    if (timer) clearTimeout(timer)
+    for (const t of tabs) {
+      if (!APP_PTY_ID_RE.test(t.id)) continue
+      const said = this.handover.get(t.id)
+      if (t.terminal) {
+        if (said === 'kept' || this.adoptable.has(this.sidFor(t.id))) out.set(t.id, 'kept')
+      } else if (said) {
+        out.set(t.id, said)
+      }
+    }
+    return out
+  }
+
   /** aicc_planning#423 (B1e): whether a session is kept for this tab now, not
    *  yet taken over (kept-launches.ts keptForItsTab). */
   waitsForTakeOver(appPtyId: string): boolean {
@@ -2905,6 +2971,8 @@ export class SessionHelperManager implements MachinesSource {
     const entry = this.keptForTabs.get(sid)
     if (!entry) return
     this.forgetKeptForTab(sid)
+    // 2.1.3-beta.34 (lane UH): no longer kept; its tab resumes the conversation.
+    if (this.handover.get(entry.kept.label) === 'kept') this.handover.delete(entry.kept.label)
     this.deps.log(`[session-helper] ${sid}: the session kept for tab ${entry.kept.label} to take over is ended, because ${why}`)
     void this.clearAgent(sid, entry.record)
   }

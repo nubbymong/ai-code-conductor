@@ -86,13 +86,26 @@ export function saveAllCredentials(creds: Record<string, string>): boolean {
  * Returns the plaintext password or null if not found/unavailable.
  */
 export function loadCredential(configId: string): string | null {
-  if (!safeStorage.isEncryptionAvailable()) return null
+  return credentialReader()(configId)
+}
+
+/**
+ * 2.1.3-beta.34 (lane UH): loadCredential's answer for many keys from ONE
+ * read of the credentials file (a caller that asks for each tab's keys reads
+ * the file once, not once a key). Each key answers as loadCredential does:
+ * the plaintext, or null when none is stored, encryption is not available,
+ * or the entry does not decrypt.
+ */
+export function credentialReader(): (configId: string) => string | null {
+  if (!safeStorage.isEncryptionAvailable()) return () => null
   const creds = loadAllCredentials()
-  const encrypted = creds[configId]
-  if (!encrypted) return null
-  try {
-    return safeStorage.decryptString(Buffer.from(encrypted, 'base64'))
-  } catch { return null }
+  return (configId) => {
+    const encrypted = creds[configId]
+    if (!encrypted) return null
+    try {
+      return safeStorage.decryptString(Buffer.from(encrypted, 'base64'))
+    } catch { return null }
+  }
 }
 
 /**

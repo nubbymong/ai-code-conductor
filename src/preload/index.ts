@@ -11,6 +11,7 @@ import type { StatuslineData, SubmitTextResult, PromptButtonResult, CliBarComman
 import type { WebviewNavState } from '../shared/browser-url'
 import type { PasteKeyPress, PasteKeyResult, SnapPasteAnswer } from '../shared/clipboard-paste'
 import type { UpdateKeepCounts, UpdateKeepTabs } from '../shared/update-keep'
+import type { HandoverOutcome, HandoverTab } from '../shared/update-handover'
 import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } from '../shared/account-web-session'
 import type { ModelRegistry } from '../shared/model-registry'
 import type { SentinelStateSnapshot } from '../shared/sentinel-types'
@@ -711,6 +712,9 @@ export interface ElectronAPI {
     /** aicc_planning#514: how many of these open local tabs, by kind, an
      *  update now would keep running (the update dialog's counts). Counts only. */
     sessionsKept: (tabs: UpdateKeepTabs) => Promise<UpdateKeepCounts>
+    /** 2.1.3-beta.34 (lane UH; planning #532): what came of each tab the
+     *  restore after an update brought back. Ids, outcomes and reason keys only. */
+    restoreOutcomes: (tabs: HandoverTab[]) => Promise<HandoverOutcome[]>
     hasSourcePath: () => Promise<boolean>
     getSourcePath: () => Promise<string>
     setSourcePath: (path: string) => Promise<boolean>
@@ -1495,6 +1499,8 @@ const electronAPI: ElectronAPI = {
     installAndRestart: (choice) => ipcRenderer.invoke(IPC.UPDATE_INSTALL_RESTART, { discarded: choice?.discarded === true }),
     // Only the two id lists go; main reads them through updateKeepTabsFrom.
     sessionsKept: (tabs) => ipcRenderer.invoke(IPC.UPDATE_SESSIONS_KEPT, { agents: tabs?.agents, terminals: tabs?.terminals }),
+    // The list goes as it is; main reads it through handoverTabsFrom.
+    restoreOutcomes: (tabs) => ipcRenderer.invoke(IPC.UPDATE_RESTORE_OUTCOMES, Array.isArray(tabs) ? tabs : []),
     hasSourcePath: () => ipcRenderer.invoke(IPC.UPDATE_HAS_SOURCE_PATH),
     getSourcePath: () => ipcRenderer.invoke(IPC.UPDATE_GET_SOURCE_PATH),
     setSourcePath: (path: string) => ipcRenderer.invoke(IPC.UPDATE_SET_SOURCE_PATH, path),

@@ -18,7 +18,20 @@ export function hasSpawned(sessionId: string): boolean {
 export function markSpawned(sessionId: string): number {
   const token = ++lastToken
   spawnedPtys.set(sessionId, token)
+  for (const listener of [...spawnListeners]) {
+    try { listener(sessionId) } catch { /* a listener never stops a start */ }
+  }
   return token
+}
+
+const spawnListeners = new Set<(sessionId: string) => void>()
+
+/** 2.1.3-beta.34 (lane UH; planning #532): be told when a session's PTY
+ *  starts (markSpawned), so the restore notice drops a tab the moment it
+ *  starts. Returns the way to stop listening. */
+export function onSpawned(listener: (sessionId: string) => void): () => void {
+  spawnListeners.add(listener)
+  return () => { spawnListeners.delete(listener) }
 }
 
 /** The token of the spawn that started the session's current PTY, if any
