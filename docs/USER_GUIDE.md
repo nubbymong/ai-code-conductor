@@ -989,15 +989,14 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   screen Codex still shows comes up as the tab's toast (*Sandbox setup* with
   *Stop*; a failure, or *Sandbox unavailable* for MXC, with *Restart*; a session
   that re-attached after CCC restarted or updated shows *Sandbox unavailable*
-  only once you restart it). Codex's
-  own */setup-default-sandbox* is your choice to run: it asks for administrator
-  permission, can take a long time on a large user folder, and gives Codex's
-  sandbox accounts read access to most of your user folder. A Codex session on
-  another Windows machine runs on the non-admin sandbox. Do not run CCC as
-  administrator. A Codex cloud agent run takes its sandbox by the same rule, and
-  with the non-admin sandbox its commands can fail, because PowerShell does not
-  start there. The Feature Guide's known issues say how to remove an
-  administrator sandbox.
+  only once you restart it). Codex's own */setup-default-sandbox* is your choice
+  to run: it asks for administrator permission, can take a long time on a large
+  user folder, and gives Codex's sandbox accounts read access to most of your
+  user folder. A Codex session on another Windows machine runs on the non-admin
+  sandbox. Do not run CCC as administrator. A Codex cloud agent run takes its
+  sandbox by the same rule, and with the non-admin sandbox its commands can
+  fail, because PowerShell does not start there. The Feature Guide's known
+  issues say how to remove an administrator sandbox.
 - **On the Auto preset, Codex refuses the app's own tools** other than the canvas
   snapshot and review: the Agent Canvas render and its other tools, Vision, the
   push to the in-app browser, the host screenshot fetch and the Claude review.
