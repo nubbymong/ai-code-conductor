@@ -9,6 +9,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { MEMORY_WORKTREES_MAX } from '../../../src/shared/memory-map'
 import { MEMORY_LINE_FIELDS, MEMORY_LINE_MAX, MEMORY_PROJECT_FIELDS, REMOTE_MEMORY_TIMEOUT_MS, projectName, readMemoryLine } from '../../../src/main/memory-remote'
 import { RemoteMachines, type MachineStore } from '../../../src/main/remote-helper/machines'
 import { scriptText } from '../../../src/main/remote-helper/scripts'
@@ -53,6 +54,10 @@ describe('the memory line', () => {
   it('a git repository and its other worktrees; a CLAUDE.md the helper found in the project\'s .claude folder is named there', () => {
     const r = readMemoryLine(withProject({ git: true, worktrees: ['~/trees/infra-fix', '/srv/infra-2'], claude: { lines: 2, bytes: 9, in_dot_claude: true } }), 1)!
     expect(r.projects[0]).toMatchObject({ git: true, worktrees: ['~/trees/infra-fix', '/srv/infra-2'], claude: { lines: 2, bytes: 9, path: '~/code/infra/.claude/CLAUDE.md' } })
+    // A repository with the most worktrees the line may name (more than 32: a machine that keeps many agent worktrees) is read, whole.
+    const many = readMemoryLine(withProject({ git: true, worktrees: Array.from({ length: MEMORY_WORKTREES_MAX }, (_, i) => `~/t${i}`) }), 1)!
+    expect(many.projects[0].worktrees).toHaveLength(MEMORY_WORKTREES_MAX)
+    expect(many.truncated).toBe(false)
     // Not a repository: no git, and worktrees are not kept.
     expect(readMemoryLine(text(LINE), 1)!.projects[0]).not.toHaveProperty('git')
     expect(readMemoryLine(text(LINE), 1)!.projects[0]).not.toHaveProperty('worktrees')
@@ -92,7 +97,7 @@ describe('the memory line', () => {
       withProject({ git: true, worktrees: '~/x' }),
       withProject({ git: true, worktrees: [''] }),
       withProject({ git: true, worktrees: ['~/a\u0007b'] }),
-      withProject({ git: true, worktrees: Array.from({ length: 33 }, (_, i) => `~/t${i}`) }),
+      withProject({ git: true, worktrees: Array.from({ length: MEMORY_WORKTREES_MAX + 1 }, (_, i) => `~/t${i}`) }),
       withProject({ agents: { lines: 1, bytes: 1, load: 'maybe' } }),
       withProject({ index: null }),
       text({ ...LINE, sep: ':' }),

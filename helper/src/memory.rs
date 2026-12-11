@@ -24,10 +24,12 @@
 //!   AGENTS.md how Claude Code takes it: `imported` by CLAUDE.md, `only`
 //!   with no CLAUDE.md, `off` beside a CLAUDE.md that does not import it),
 //!   whether the project folder is a git repository's own folder (`git`:
-//!   its `.git` is a folder; Claude Code keys the memory of every folder in
-//!   a repository, and of its other worktrees, by that folder) and those
-//!   worktrees' folders (`worktrees`, from `.git/worktrees/*/gitdir`, at
-//!   most `MAX_WORKTREES`), its `MEMORY.md` (lines and bytes), how many
+//!   its `.git` is a folder, or a file naming a repository's own git folder,
+//!   as a submodule's does, not a worktree's; Claude Code keys the memory of
+//!   every folder in a repository, and of its other worktrees, by that
+//!   folder) and those worktrees' folders (`worktrees`, from
+//!   `<git folder>/worktrees/*/gitdir`, at most `MAX_WORKTREES`), its
+//!   `MEMORY.md` (lines and bytes), how many
 //!   notes the folder holds (`*.md` at its top, MEMORY.md aside), how many
 //!   of them MEMORY.md names, and their bytes.
 //! - The project folder is found as Claude Code names the memory folder:
@@ -48,7 +50,9 @@
 //! - Every read is bounded: `MAX_ENTRIES` names a folder, `MAX_RESOLVE_READS`
 //!   folders listed to match the keys, `MODE_LIMIT` for the whole mode,
 //!   and `MAX_LINE_BYTES` for the line (projects past it are left out). A
-//!   reading a bound cut short says so: `truncated` true.
+//!   reading a bound cut short says so: `truncated` true. `MAX_WORKTREES`
+//!   is the one bound that does not: the worktrees only place a running
+//!   session, and every folder, note and rules file is read in full.
 
 use crate::json::Value;
 use std::collections::HashMap;
@@ -74,9 +78,10 @@ pub const MAX_RESOLVE_DEPTH: usize = 40;
 pub const KEY_MAX: usize = 200;
 /// The longest line, its line end aside.
 pub const MAX_LINE_BYTES: usize = 262_144;
-/// A repository's other worktrees named, at most.
-pub const MAX_WORKTREES: usize = 32;
-/// Bytes of a worktree's `gitdir` file read (one path).
+/// A repository's other worktrees named, at most. They only place a running
+/// session, so a repository with more is not `truncated`.
+pub const MAX_WORKTREES: usize = 256;
+/// Bytes of a worktree's `gitdir` file, or a `.git` file, read (one path).
 pub const MAX_GITDIR: u64 = 4096;
 /// The line's fields, in order.
 pub const LINE_FIELDS: [&str; 5] = ["v", "sep", "global", "projects", "truncated"];
@@ -344,14 +349,46 @@ impl Reader {
         Value::obj(vec![("lines", Value::uint(t.lines)), ("bytes", Value::uint(t.bytes))])
     }
 
-    /// A git repository's own folder: its `.git` is a folder (not a link,
-    /// and not the `.git` file of a worktree or a submodule).
-    fn git_root(&self, dir: &str) -> bool {
-        fs::symlink_metadata(self.join(dir, ".git")).map(|m| m.is_dir()).unwrap_or(false)
+    /// The git folder of a repository's own folder, or None where the folder
+    /// is none: its `.git` is a folder (not a link), or a file naming a git
+    /// folder that is a repository of its own (a submodule's, or one set up
+    /// with a separate git folder): a plain folder that holds `HEAD` and no
+    /// `commondir`. The `.git` file of a worktree is not one: its git folder
+    /// sits in the main repository's `.git/worktrees` and holds `commondir`.
+    fn git_dir(&self, dir: &str) -> Option<String> {
+        let own = self.join(dir, ".git");
+        let meta = fs::symlink_metadata(&own).ok()?;
+        if meta.is_dir() {
+            return Some(own);
+        }
+        if !meta.is_file() {
+            return None;
+        }
+        let mut buf = Vec::new();
+        fs::File::open(&own).ok()?.take(MAX_GITDIR).read_to_end(&mut buf).ok()?;
+        let text = String::from_utf8(buf).ok()?;
+        let first = text.lines().next()?.trim();
+        let named = first.strip_prefix("gitdir:")?.trim();
+        if named.is_empty() || named.chars().any(|c| (c as u32) < 0x20) {
+            return None;
+        }
+        // Git writes it with `/` on Windows too.
+        let named = if self.win { named.replace('/', "\\") } else { named.to_string() };
+        let target = if full(&named, self.win) { named } else { self.join(dir, &named) };
+        if !fs::symlink_metadata(&target).map(|m| m.is_dir()).unwrap_or(false) {
+            return None;
+        }
+        if fs::symlink_metadata(self.join(&target, "commondir")).is_ok() {
+            return None;
+        }
+        if fs::symlink_metadata(self.join(&target, "HEAD")).is_err() {
+            return None;
+        }
+        Some(target)
     }
 
     /// The folder of a repository's other worktree, from its
-    /// `.git/worktrees/<name>/gitdir`: one full path to that worktree's
+    /// `<git folder>/worktrees/<name>/gitdir`: one full path to that worktree's
     /// `.git` file. None for anything else.
     fn worktree_root(&self, file: &str) -> Option<String> {
         let meta = fs::symlink_metadata(file).ok()?;
@@ -376,9 +413,11 @@ impl Reader {
     }
 
     /// The folders of a repository's other worktrees, by their names under
-    /// `.git/worktrees`, at most `MAX_WORKTREES`.
-    fn worktrees(&mut self, dir: &str) -> Vec<String> {
-        let at = self.join(&self.join(dir, ".git"), "worktrees");
+    /// `<git folder>/worktrees`, at most `MAX_WORKTREES`. The cap only limits
+    /// where a session is placed: nothing else is read from these, so a cut
+    /// here is no reason to call the reading partial.
+    fn worktrees(&mut self, git_folder: &str) -> Vec<String> {
+        let at = self.join(git_folder, "worktrees");
         let mut names: Vec<String> = self
             .entries(&at)
             .unwrap_or_default()
@@ -390,7 +429,6 @@ impl Reader {
         let mut out = Vec::new();
         for name in &names {
             if out.len() >= MAX_WORKTREES {
-                self.truncated = true;
                 break;
             }
             let file = self.join(&self.join(&at, name), "gitdir");
@@ -457,9 +495,9 @@ impl Reader {
                 };
                 members.push(("agents", Value::obj(vec![("lines", Value::uint(a.lines)), ("bytes", Value::uint(a.bytes)), ("load", Value::str(load))])));
             }
-            if self.git_root(&path) {
+            if let Some(git_folder) = self.git_dir(&path) {
                 members.push(("git", Value::Bool(true)));
-                let found = self.worktrees(&path);
+                let found = self.worktrees(&git_folder);
                 let trees: Vec<Value> = found.iter().map(|w| Value::str(&self.shown(w, home))).collect();
                 if !trees.is_empty() {
                     members.push(("worktrees", Value::Arr(trees)));
@@ -685,6 +723,87 @@ mod tests {
         assert!(other.get("git").is_none());
         assert!(other.get("worktrees").is_none());
         assert!(other.get("claude").is_none());
+        let _ = fs::remove_dir_all(&at);
+    }
+
+    fn project_of<'a>(projects: &'a [Value], key: &str) -> &'a Value {
+        projects.iter().find(|p| p.get("key").and_then(Value::as_str) == Some(key)).expect("the project")
+    }
+
+    /// A repository whose `.git/worktrees` holds `count` entries, each naming
+    /// a worktree's folder under `trees`; its entry in the reading.
+    fn repository_with_worktrees(name: &str, count: usize) -> (PathBuf, Value) {
+        let at = base(name);
+        let home = fresh(&at.join("home"));
+        let repo = fresh(&at.join("src").join("repo"));
+        for i in 0..count {
+            let entry = fresh(&repo.join(".git").join("worktrees").join(format!("t{i:03}")));
+            let tree = at.join("trees").join(format!("t{i:03}"));
+            put(&entry.join("gitdir"), &format!("{}\n", tree.join(".git").to_str().expect("a Unicode path").replace('\\', "/")));
+        }
+        let key = enc(repo.to_str().expect("a Unicode path"));
+        fresh(&home.join(".claude").join("projects").join(&key).join("memory"));
+        let parsed = json::parse(line(&read(Some(&place_at(&home)), Instant::now())).as_bytes()).expect("JSON");
+        let found = parsed.get("projects").and_then(Value::as_array).and_then(|all| all.iter().find(|p| p.get("key").and_then(Value::as_str) == Some(key.as_str()))).expect("the repository").clone();
+        assert_eq!(parsed.get("truncated").and_then(Value::as_bool), Some(false), "a repository's worktrees never make the reading partial");
+        (at, found)
+    }
+
+    #[test]
+    fn more_worktrees_than_the_old_cap_are_all_named_and_the_reading_is_whole() {
+        let (at, found) = repository_with_worktrees("trees33", 33);
+        assert_eq!(found.get("git").and_then(Value::as_bool), Some(true));
+        assert_eq!(found.get("worktrees").and_then(Value::as_array).map(Vec::len), Some(33));
+        let _ = fs::remove_dir_all(&at);
+    }
+
+    #[test]
+    fn worktrees_past_the_cap_are_left_off_without_a_partial_reading() {
+        let (at, found) = repository_with_worktrees("treesmax", MAX_WORKTREES + 5);
+        assert_eq!(found.get("worktrees").and_then(Value::as_array).map(Vec::len), Some(MAX_WORKTREES));
+        let _ = fs::remove_dir_all(&at);
+    }
+
+    #[test]
+    fn a_submodule_is_a_repository_and_a_worktree_or_a_bare_folder_is_not() {
+        let at = base("sub");
+        let home = fresh(&at.join("home"));
+        let outer = fresh(&at.join("src").join("outer"));
+        // The submodule's git folder, in the outer repository's: HEAD and no
+        // commondir. Its own worktree is named under it.
+        let module = fresh(&outer.join(".git").join("modules").join("inner"));
+        put(&module.join("HEAD"), "ref: refs/heads/main\n");
+        let sub_tree = at.join("trees").join("inner-fix");
+        let sub_entry = fresh(&module.join("worktrees").join("fix"));
+        put(&sub_entry.join("gitdir"), &format!("{}\n", sub_tree.join(".git").to_str().expect("a Unicode path").replace('\\', "/")));
+        // Its folder: a .git file naming that git folder, as git writes it.
+        let inner = fresh(&outer.join("inner"));
+        put(&inner.join(".git"), "gitdir: ../.git/modules/inner\n");
+        // A worktree of the outer repository: its git folder holds commondir.
+        let entry = fresh(&outer.join(".git").join("worktrees").join("feature"));
+        put(&entry.join("HEAD"), "ref: refs/heads/feature\n");
+        put(&entry.join("commondir"), "../..\n");
+        let tree = fresh(&at.join("src").join("feature"));
+        put(&tree.join(".git"), &format!("gitdir: {}\n", entry.to_str().expect("a Unicode path").replace('\\', "/")));
+        // A .git file naming a folder that is no git folder (no HEAD).
+        let hollow = fresh(&at.join("src").join("hollow"));
+        fresh(&hollow.join("not-git"));
+        put(&hollow.join(".git"), "gitdir: not-git\n");
+        let keys: Vec<String> = [&outer, &inner, &tree, &hollow].iter().map(|p| enc(p.to_str().expect("a Unicode path"))).collect();
+        for key in &keys {
+            fresh(&home.join(".claude").join("projects").join(key).join("memory"));
+        }
+        let parsed = json::parse(line(&read(Some(&place_at(&home)), Instant::now())).as_bytes()).expect("JSON");
+        let projects = parsed.get("projects").and_then(Value::as_array).expect("projects");
+        assert_eq!(project_of(projects, &keys[0]).get("git").and_then(Value::as_bool), Some(true));
+        let sub = project_of(projects, &keys[1]);
+        assert_eq!(sub.get("git").and_then(Value::as_bool), Some(true));
+        let sub_trees: Vec<&str> = sub.get("worktrees").and_then(Value::as_array).expect("its worktrees").iter().filter_map(Value::as_str).collect();
+        assert_eq!(sub_trees, vec![sub_tree.to_str().expect("a Unicode path")]);
+        for key in [&keys[2], &keys[3]] {
+            assert!(project_of(projects, key).get("git").is_none());
+            assert!(project_of(projects, key).get("worktrees").is_none());
+        }
         let _ = fs::remove_dir_all(&at);
     }
 

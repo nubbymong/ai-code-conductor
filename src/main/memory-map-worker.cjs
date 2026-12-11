@@ -22,12 +22,16 @@
 //     shared/project-key.ts); a key no folder matches is a project left
 //     behind (moved or deleted). Its CLAUDE.md (or .claude/CLAUDE.md) and its
 //     AGENTS.md: lines and bytes, and whether CLAUDE.md imports AGENTS.md;
-//     whether it is a git repository's own folder (its .git is a folder), and
-//     then its other worktrees' folders (each .git/worktrees/<name>/gitdir),
+//     whether it is a git repository's own folder (its .git is a folder, or a
+//     file naming a repository's own git folder: a submodule), and then its
+//     other worktrees' folders (each <git folder>/worktrees/<name>/gitdir),
 //     so the page can place a session where Claude Code keys its memory.
 // Every call is asynchronous; a link is never followed inside the memory
 // folders; every count, read and list has its bound (LIMITS below), and a
-// reading cut by one says so (`truncated`).
+// reading cut by one says so (`truncated`). The one bound that does not: the
+// worktrees named for a repository. They only place a running session, and
+// every folder, note and rules file is read in full whatever their number, so
+// a repository with more than the cap is not Partial.
 const { workerData, parentPort } = require('node:worker_threads')
 const fsp = require('node:fs').promises
 const nodePath = require('node:path')
@@ -44,8 +48,8 @@ const LIMITS = Object.freeze({
   textRead: 4 * 1024 * 1024,
   concurrency: 16,
   // A repository's other worktrees named (shared/memory-map.ts
-  // MEMORY_WORKTREES_MAX), and the bytes of each one's gitdir file read.
-  worktrees: 32,
+  // MEMORY_WORKTREES_MAX), and the bytes of a gitdir or .git file read.
+  worktrees: 256,
   gitdirRead: 4096,
 })
 /** Claude Code cuts a projects folder name over this length and adds a hash
@@ -128,23 +132,14 @@ const KEY_MAX = 200
   function importsAgents(text) {
     return /(^|[\s(])@(\.[\\/])?AGENTS\.md(?![A-Za-z0-9_.-])/m.test(text)
   }
-  /** A git repository's own folder: its .git is a folder (not a link, and
-   *  not the .git file of a worktree or a submodule). Claude Code keys the
-   *  memory of every folder in a repository, and of its other worktrees, by
-   *  this folder. */
-  async function gitRoot(dir) {
-    const st = await lstat(P.join(dir, '.git'))
-    return !!st && st.isDirectory()
-  }
   /** Is it a full path of this system's kind, with no control character? */
   function fullPath(p) {
     if (/[\u0000-\u001f]/.test(p)) return false
     return win ? /^[A-Za-z]:\\/.test(p) : p.startsWith('/')
   }
-  /** The folder of a repository's other worktree, from its
-   *  .git/worktrees/<name>/gitdir (one full path to that worktree's .git
-   *  file; git writes it with `/` on Windows too); null for anything else. */
-  async function worktreeRoot(file) {
+  /** The first line of a plain file (not a link), at most LIMITS.gitdirRead
+   *  bytes of it read; null for anything else. */
+  async function firstLine(file) {
     const st = await lstat(file)
     if (!st || !st.isFile()) return null
     let handle = null
@@ -152,23 +147,56 @@ const KEY_MAX = 200
       handle = await fsp.open(file, 'r')
       const buf = Buffer.alloc(Math.min(st.size, LIMITS.gitdirRead))
       const { bytesRead } = await handle.read(buf, 0, buf.length, 0)
-      const first = buf.subarray(0, bytesRead).toString('utf8').split(/\r?\n/)[0].trim()
-      const line = win ? first.replace(/\//g, '\\') : first
-      const tail = sep + '.git'
-      if (line.length <= tail.length || !same(line.slice(-tail.length), tail)) return null
-      const root = line.slice(0, -tail.length)
-      return fullPath(root) ? root : null
+      return buf.subarray(0, bytesRead).toString('utf8').split(/\r?\n/)[0].trim()
     } catch { return null } finally { if (handle) { try { await handle.close() } catch { /* closed */ } } }
   }
+  /** The git folder of a repository's own folder, or null where the folder is
+   *  none: its .git is a folder (not a link), or a file naming a git folder
+   *  that is a repository of its own (a submodule's, or one set up with a
+   *  separate git folder): a plain folder that holds HEAD and no commondir.
+   *  The .git file of a worktree is not one: its git folder sits in the main
+   *  repository's .git/worktrees and holds commondir. Claude Code keys the
+   *  memory of every folder in a repository, and of its other worktrees, by
+   *  this folder. */
+  async function gitDir(dir) {
+    const own = P.join(dir, '.git')
+    const st = await lstat(own)
+    if (!st) return null
+    if (st.isDirectory()) return own
+    if (!st.isFile()) return null
+    const first = await firstLine(own)
+    const named = first === null ? null : /^gitdir:\s*(.+)$/.exec(first)
+    if (!named || /[\u0000-\u001f]/.test(named[1])) return null
+    const line = win ? named[1].replace(/\//g, '\\') : named[1]
+    const target = fullPath(line) ? P.normalize(line) : P.join(dir, line)
+    const folder = await lstat(target)
+    if (!folder || !folder.isDirectory()) return null
+    if (await lstat(P.join(target, 'commondir'))) return null
+    return (await lstat(P.join(target, 'HEAD'))) ? target : null
+  }
+  /** The folder of a repository's other worktree, from its
+   *  <git folder>/worktrees/<name>/gitdir (one full path to that worktree's
+   *  .git file; git writes it with `/` on Windows too); null for anything else. */
+  async function worktreeRoot(file) {
+    const first = await firstLine(file)
+    if (first === null) return null
+    const line = win ? first.replace(/\//g, '\\') : first
+    const tail = sep + '.git'
+    if (line.length <= tail.length || !same(line.slice(-tail.length), tail)) return null
+    const root = line.slice(0, -tail.length)
+    return fullPath(root) ? root : null
+  }
   /** The folders of a repository's other worktrees, by their names under
-   *  .git/worktrees, at most LIMITS.worktrees. */
-  async function worktrees(dir) {
-    const list = (await dirents(P.join(dir, '.git', 'worktrees'))) || []
+   *  <git folder>/worktrees, at most LIMITS.worktrees. The cap only limits
+   *  where a session is placed: nothing else is read from these, so a cut
+   *  here is no reason to call the reading partial. */
+  async function worktrees(gitFolder) {
+    const list = (await dirents(P.join(gitFolder, 'worktrees'))) || []
     const names = list.filter((d) => d.isDirectory()).map((d) => d.name).sort()
     const out = []
     for (const name of names) {
-      if (out.length >= LIMITS.worktrees) { truncated = true; break }
-      const root = await worktreeRoot(P.join(dir, '.git', 'worktrees', name, 'gitdir'))
+      if (out.length >= LIMITS.worktrees) break
+      const root = await worktreeRoot(P.join(gitFolder, 'worktrees', name, 'gitdir'))
       if (root) out.push(root)
     }
     return out
@@ -304,9 +332,10 @@ const KEY_MAX = 200
       const agents = await rulesFile(where.path, 'AGENTS.md', false)
       if (claude) out.claude = { lines: claude.lines, bytes: claude.bytes, path: claude.path }
       if (agents) out.agents = { lines: agents.lines, bytes: agents.bytes, path: agents.path, load: !claude ? 'only' : importsAgents(claude.text) ? 'imported' : 'off' }
-      if (await gitRoot(where.path)) {
+      const gitFolder = await gitDir(where.path)
+      if (gitFolder) {
         out.git = true
-        const trees = await worktrees(where.path)
+        const trees = await worktrees(gitFolder)
         if (trees.length > 0) out.worktrees = trees
       }
     }

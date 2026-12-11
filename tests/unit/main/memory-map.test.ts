@@ -52,6 +52,7 @@ vi.mock('../../../src/main/utils/path-validator', async (orig) => ({
 const { MEMORY_MAP_WORKER_SOURCE, MEMORY_MAP_TIMEOUT_MS, createMemoryMap, listedPaths, readWorkerAnswer, runMemoryMapWorker } = await import('../../../src/main/memory-map')
 const { registerMemoryHandlers } = await import('../../../src/main/ipc/memory-handlers')
 const { IPC } = await import('../../../src/shared/ipc-channels')
+const { MEMORY_WORKTREES_MAX } = await import('../../../src/shared/memory-map')
 const { shell } = await import('electron')
 
 let root = ''
@@ -206,13 +207,15 @@ describe('the answer is read strictly', () => {
       projects: [
         { ...base, key: 'r1', git: true, worktrees: [path.join(root, 'tree'), 7, '', 'a\u0000b'] },
         { ...base, key: 'r2', git: 'yes', worktrees: [path.join(root, 'tree')] },
-        { ...base, key: 'r3', git: true, worktrees: Array.from({ length: 40 }, (_, i) => path.join(root, `t${i}`)) },
+        { ...base, key: 'r3', git: true, worktrees: Array.from({ length: MEMORY_WORKTREES_MAX + 8 }, (_, i) => path.join(root, `t${i}`)) },
       ],
     }), 1)!
     expect(r.projects[0]).toMatchObject({ git: true, worktrees: [path.join(root, 'tree')] })
     expect(r.projects[1]).not.toHaveProperty('git')
     expect(r.projects[1]).not.toHaveProperty('worktrees')
-    expect(r.projects[2].worktrees).toHaveLength(32)
+    expect(r.projects[2].worktrees).toHaveLength(MEMORY_WORKTREES_MAX)
+    // The cap places a session only: it is no reason to call the reading partial.
+    expect(r.truncated).toBe(false)
   })
 
   it('the listed paths: files Open may open, and every path Reveal may show', () => {

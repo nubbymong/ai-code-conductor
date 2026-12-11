@@ -784,11 +784,15 @@ cannot be written:
   `AGENTS.md` with `load`, how Claude Code takes it (`imported` by
   CLAUDE.md, `only` with no CLAUDE.md, `off` beside a CLAUDE.md that does
   not import it); `git`, `true` where the project folder is a git
-  repository's own folder (its `.git` is a folder, not a link and not a
-  worktree's or a submodule's `.git` file), absent otherwise; `worktrees`,
-  that repository's other worktrees' folders (each
-  `.git/worktrees/<name>/gitdir`, 4 KiB read, a full path ending in `.git`;
-  at most 32, written from `~` like `path`), absent where there is none;
+  repository's own folder (its `.git` is a folder, not a link; or a file, 4
+  KiB read, `gitdir: <path>` naming a git folder that is a repository of its
+  own, as a submodule's does: a plain folder holding `HEAD` and no
+  `commondir`; a worktree's `.git` file names a git folder that holds
+  `commondir`, so it is not one), absent otherwise; `worktrees`, that
+  repository's other worktrees' folders (each
+  `<git folder>/worktrees/<name>/gitdir`, 4 KiB read, a full path ending in
+  `.git`; at most 256, written from `~` like `path`), absent where there is
+  none;
   `index`, its `MEMORY.md`; `notes`, the `*.md` files at the memory
   folder's top (MEMORY.md aside); `in_index`, how many of them MEMORY.md
   names; and `note_bytes`, their bytes. Each file as `{"lines","bytes"}`; a
@@ -812,12 +816,15 @@ cannot be written:
   each at most) and reduced to their lines, whether MEMORY.md names each
   note, and whether CLAUDE.md imports AGENTS.md (`@AGENTS.md` or
   `@./AGENTS.md`); a worktree's `gitdir` file is reduced to the worktree's
-  folder.
+  folder, and a `.git` file to whether it names a repository's own git folder.
 - It only reads: nothing is written, started or changed.
 - Bounded: 20,000 names a folder, 600 folders listed to match the keys, 40
-  levels, 32 worktrees a repository, 8 seconds for the whole mode, and 256
+  levels, 256 worktrees a repository, 8 seconds for the whole mode, and 256
   KiB for the line (projects past it are left out). A reading cut short by
-  a bound says so: `truncated` true, and the page's card says Partial.
+  a bound says so: `truncated` true, and the page's card says Partial. The
+  worktree cap is the one bound that does not: the worktrees only place a
+  running session, and every folder, note and rules file is read in full, so
+  a repository with more is not Partial.
 - The app (`src/main/memory-remote.ts` readMemoryLine) reads the line
   strictly: another version, a field it does not name, in the line or in a
   project, or a count that is not one, and the machine is Not read. It asks

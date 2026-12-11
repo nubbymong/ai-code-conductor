@@ -15,8 +15,10 @@
 export const MEMORY_INDEX_LINE_LIMIT = 200
 export const MEMORY_INDEX_BYTE_LIMIT = 25 * 1024
 /** A repository's other worktrees a reading names, at most (the worker's
- *  and the helper's MAX_WORKTREES). */
-export const MEMORY_WORKTREES_MAX = 32
+ *  and the helper's MAX_WORKTREES). They only place a running session, so a
+ *  repository with more is not a Partial reading: everything the page lists
+ *  is read in full. */
+export const MEMORY_WORKTREES_MAX = 256
 
 /** A rules file or the memory index: its lines and its bytes. `path` where
  *  the reading names the file (This computer). */
@@ -60,10 +62,11 @@ export interface MemoryProject {
   claude?: MemoryFileSize
   agents?: MemoryFileSize & { load: MemoryAgentsLoad }
   /** The project folder is a git repository's own folder (its .git is a
-   *  folder): Claude Code keys the memory of every folder in a repository,
-   *  and of its other worktrees, by this folder. */
+   *  folder, or a file naming a repository's own git folder, as a submodule's
+   *  does; not a worktree's): Claude Code keys the memory of every folder in a
+   *  repository, and of its other worktrees, by this folder. */
   git?: boolean
-  /** That repository's other worktrees' folders (its .git/worktrees). */
+  /** That repository's other worktrees' folders (its git folder's worktrees). */
   worktrees?: string[]
   /** MEMORY.md; absent where the folder has none. */
   index?: MemoryFileSize
