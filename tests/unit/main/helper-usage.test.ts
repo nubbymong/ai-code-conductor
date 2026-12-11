@@ -77,7 +77,9 @@ describe('a machine\'s usage read', () => {
     expect([a.reads, b.reads]).toEqual([1, 1])
     await vi.advanceTimersByTimeAsync(1)
     expect([a.reads, b.reads]).toEqual([2, 2])
-    const got = await settle(p)
+    // Answered with the second reads, long before the deadline: the clock is
+    // not moved on, so a deadline left running would still be counted below.
+    const got = await p
     expect([a.reads, b.reads, other.reads, local.reads]).toEqual([2, 2, 0, 0])
     expect(got).toEqual({
       machine: 'dev-1',
