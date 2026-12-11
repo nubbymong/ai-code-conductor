@@ -5402,8 +5402,9 @@ describe('installer: the uninstaller removes the program files as electron-build
   // installer-nsis-behaviour.test.ts runs CccReportLeftFiles for real with
   // makensis, on CI's Windows parts, over a folder with a running program in it.
 
-  /** The app-builder-lib whose uninstaller.nsh customRemoveFiles copies. */
-  const PINNED_APP_BUILDER_LIB = '26.15.3'
+  /** The app-builder-lib whose uninstaller.nsh customRemoveFiles copies. 26.18.0 (beta.35):
+   *  its uninstaller.nsh is the same as 26.15.3's, line for line. */
+  const PINNED_APP_BUILDER_LIB = '26.18.0'
   const TEMPLATE = join(ROOT, 'node_modules', 'app-builder-lib', 'templates', 'nsis', 'uninstaller.nsh')
 
   /** The code lines of the template's own removal: the !else branch of its !ifmacrodef customRemoveFiles. */
