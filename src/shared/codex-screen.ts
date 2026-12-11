@@ -320,14 +320,28 @@ const TITLE_AFTER_FOLDER_RE = new RegExp(` ${MIDDLE_DOT} \\S`)
  *  `second` is the rest of the title at the footer's own indent,
  *  and none of Codex's other rows (a footer of any model, a hint row, the
  *  warning row, a popup row). Neither row holds two spaces in a row past the
- *  indent (a row laid out in parts, not a title wrapped at a word). Not
- *  recorded, so still refused: a footer wrapped onto three rows or more, a
- *  wrap inside the folder or between the folder and the title, a row that
- *  holds two spaces in a row, and a row whose width the reader does not
- *  know. */
+ *  indent (a row laid out in parts, not a title wrapped at a word).
+ *  2.1.3-beta.35 (aicc_planning#582): the same wrap rule (wrapping.rs,
+ *  adaptive_wrap_line_to_width, at rust-v0.172.0: textwrap's Unicode line
+ *  breaks, first fit) also breaks a word where no space is: after a "/"
+ *  that no digit follows, and at a hyphen between letters or digits. So a
+ *  folder too long for the row wraps inside itself, as the F6 check's CI run
+ *  on macOS recorded at Codex's empty composer (run 48808193108: the folder
+ *  cut after "ccc-f6-Jo05L0/", "work" on row two, Codex 0.172.0). That shape
+ *  is read too: `first` is the footer with no title begun, its folder cut
+ *  at one of those two breaks, at the pane's edge (row two's first part, up
+ *  to its own first break or space, would have passed the row's last cell,
+ *  with no space between: Codex's own rule), and `second` the rest of the
+ *  folder (and the title after it, once there is one) under the same rules
+ *  as the title's row two. Not recorded, so still refused: a footer wrapped
+ *  onto three rows or more, a wrap at a space inside the folder (it reads
+ *  the same as a cut Codex never makes, between two letters), a wrap
+ *  between the folder and the title, a row that holds two spaces in a row,
+ *  and a row whose width the reader does not know. */
 function footerWrapped(first: ScreenLine, second: ScreenLine, footer: RegExp): boolean {
   const start = footer.exec(first.text)
-  if (!start || !TITLE_AFTER_FOLDER_RE.test(first.text.slice(start[0].length))) return false
+  if (!start) return false
+  const titled = TITLE_AFTER_FOLDER_RE.test(first.text.slice(start[0].length))
   if (first.width === undefined || first.end === undefined) return false
   const indent = /^ */.exec(first.text)?.[0] ?? ''
   if (!second.text.startsWith(indent)) return false
@@ -335,8 +349,38 @@ function footerWrapped(first: ScreenLine, second: ScreenLine, footer: RegExp): b
   const rowTwo = second.text.slice(indent.length)
   if (rowTwo === '' || rowTwo.startsWith(' ') || rowOne.includes('  ') || rowTwo.includes('  ')) return false
   if (ANY_FOOTER_RE.test(second.text) || POPUP_ROW_RE.test(second.text) || underFooterRowOf(second, first) !== null) return false
-  const word = rowTwo.split(' ')[0]
-  return first.end + 1 + [...word].length > first.width
+  if (titled) {
+    const word = rowTwo.split(' ')[0]
+    return first.end + 1 + [...word].length > first.width
+  }
+  const part = folderCutPart(rowOne, rowTwo)
+  return part !== null && first.end + [...part].length > first.width
+}
+/** #582: a letter or a digit, as Rust's char::is_alphanumeric reads one. */
+const ALNUM_RE = /^[\p{L}\p{N}]$/u
+/** #582: whether Codex's footer wrap may break `text` right after index
+ *  `i` with no space: after a "/" that no digit follows (Unicode line
+ *  breaking, UAX #14: no break between a solidus and a number), or after a
+ *  hyphen with a letter or digit on each side (textwrap's HyphenSplitter;
+ *  textwrap leaves every other break after a hyphen out). */
+function breaksAfter(text: string, i: number): boolean {
+  const next = text[i + 1]
+  if (next === undefined || next === ' ') return false
+  if (text[i] === '/') return !/[0-9]/.test(next)
+  return text[i] === '-' && i > 0 && ALNUM_RE.test(text[i - 1]) && ALNUM_RE.test(next)
+}
+/** #582: where row one (`one`) ends at such a break, row two's (`two`)
+ *  first part, the piece Codex's first fit could not place on row one: up
+ *  to its own first such break (that break's character with it) or its
+ *  first space, else all of it. Null where row one does not end at one. */
+function folderCutPart(one: string, two: string): string | null {
+  const text = one + two
+  if (!breaksAfter(text, one.length - 1)) return null
+  for (let i = one.length; i < text.length; i++) {
+    if (text[i] === ' ') return text.slice(one.length, i)
+    if (breaksAfter(text, i)) return text.slice(one.length, i + 1)
+  }
+  return two
 }
 /** `rows` less the second row of Codex's footer wrapped onto two rows at its
  *  end (footerWrapped), so a reader takes the footer's first row as the

@@ -35,8 +35,11 @@
 //    to 40 show over a footer of one row);
 //  - Codex 0.172.0 on macOS and Linux, and Codex 0.170.0 on Linux (its footer
 //    did not wrap there after the same prompt: codex170-linux-after-reply);
-//  - a footer wrapped onto three rows or more, a wrap inside the folder or
-//    between the folder and the title: not recorded, so refused (below);
+//  - a footer wrapped onto three rows or more, a wrap at a space inside the
+//    folder or between the folder and the title: not recorded, so refused
+//    (below). A wrap inside the folder at a break Codex takes with no space
+//    (after "/", or at a hyphen) is read since 2.1.3-beta.35
+//    (aicc_planning#582, the last block);
 //  - a row two whose first word is of wide characters: the reader counts it
 //    in code points, not cells, so it counts short and that wrap can stay
 //    refused (the safe side; not recorded);
@@ -321,5 +324,112 @@ describe('Codex 0.170.0 and 0.172.0: the footer wrapped onto two rows (2.1.3-bet
   it('the warning count alone under the wrapped footer is taken only under a composer that holds something, as recorded', () => {
     expect(readCodexScreen([...TOP, ROW_ONE, ROW_TWO, COUNT_ALONE]).screen).toBe('unrecognised')
     expect(readCodexScreen([...typedTop('p19 note'), ROW_ONE, ROW_TWO, COUNT_ALONE])).toEqual({ screen: 'ready', text: 'p19 note' })
+  })
+})
+
+// aicc_planning#582 (2.1.3-beta.35, lane CXSB): Codex 0.172.0 wraps its footer
+// with textwrap's Unicode line breaks (Codex's TUI at rust-v0.172.0:
+// bottom_pane/status_line.rs, wrap_rows, through wrapping.rs,
+// adaptive_wrap_line_to_width: a break after a "/" that no digit follows, a
+// hyphen between letters or digits split, first fit), so a folder too long
+// for the row wraps INSIDE itself, at no space. The F6 check's CI run on
+// macOS (ci.yml run 48808193108 on beta 695d44879, Codex 0.172.0, a 120x36
+// pane) printed it at Codex's empty composer: the folder cut after
+// "ccc-f6-Jo05L0/", "work" on a second row, the agents hint under it. The
+// reader refused that screen, so the check never reached its ready composer
+// and nothing was typed. The Windows shape (Codex shows "~\..."; textwrap
+// breaks at no backslash, so at a hyphen) and the Linux shape are built by
+// the same rule, not recorded; the rule reproduces the recorded rows, these
+// and the title wraps above.
+const F6_ROW_ONE = plain(`  GPT-5.5 default ${DOT} /private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/ccc-vitest-d1f3333b-7vLRBl/ccc-f6-Jo05L0/`)
+/** The F6 screen as the failing job printed it (its rows that are not blank). */
+const F6_SCREEN: ScreenLine[] = [
+  plain('  >_ OpenAI Codex (v0.172.0)'),
+  plain('     /private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/ccc-vitest-d1f3333b-7vLRBl/ccc-f6-Jo05L0/work'),
+  EMPTY,
+  F6_ROW_ONE,
+  plain('  work'),
+  AGENTS,
+]
+/** The thread's title on the footer after F6's first turn (its first prompt, as the Linux leg printed it). */
+const F6_TITLE = 'p11 probe ann-plain-lf-1 first line second line'
+const IN_FOLDER: Record<string, ScreenLine[]> = {
+  'macOS, after a slash (recorded)': [F6_ROW_ONE, plain('  work')],
+  'Windows, at a hyphen': [plain(`  GPT-5.5 default ${DOT} ~\\source\\repos\\customer-portal\\frontend-monorepo\\packages\\design-system-components\\storybook-`), plain('  static\\work')],
+  'Linux, after a slash': [plain(`  GPT-5.5 default ${DOT} ~/src/customer-portal/frontend-monorepo/packages/design-system-components/storybook-static/release/`), plain('  work')],
+}
+/** The same footer after a turn: the title after the folder, on row two. */
+const titled = ([one, two]: ScreenLine[]): ScreenLine[] => [one, plain(`${two.text} ${DOT} ${F6_TITLE}`)]
+/** The F6 row one with `drop` characters less in its folder. */
+const f6RowOneLess = (drop: number): ScreenLine => plain(F6_ROW_ONE.text.replace('7vLRBl', '7vLRBl'.slice(0, 6 - drop)))
+
+describe('Codex 0.172.0: the footer wrapped inside its folder (aicc_planning#582)', () => {
+  it('the F6 screen CI printed reads ready and empty, with any model and with the session\'s', () => {
+    expect(F6_ROW_ONE.end).toBe(118)
+    expect(readCodexScreen(F6_SCREEN)).toEqual({ screen: 'ready', text: '' })
+    expect(readCodexScreen(F6_SCREEN, ['gpt-5.5'])).toEqual({ screen: 'ready', text: '' })
+    expect(codexComposerState(F6_SCREEN)).toBe('ready')
+    expect(codexComposerDraft(F6_SCREEN)).toBe('')
+  })
+
+  it('each folder wrap reads ready at an empty composer, over the hint row or not, and after a turn with the title on row two; its draft and height read; no Plan mode from it', () => {
+    for (const [name, rows] of Object.entries(IN_FOLDER)) {
+      for (const [what, footer] of [['empty', rows], ['after a turn', titled(rows)]] as const) {
+        expect(readCodexScreen([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toEqual({ screen: 'ready', text: '' })
+        expect(readCodexScreen([...TOP, ...footer]), `${name}, ${what}, no hint row`).toEqual({ screen: 'ready', text: '' })
+        expect(codexComposerDraft([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBe('')
+        expect(codexComposerRows([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBe(1)
+        expect(codexPlanModeOnScreen([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBeNull()
+      }
+    }
+  })
+
+  it('a command, a text and a paste placeholder typed over a folder wrap are confirmed; a two-row draft is read', () => {
+    for (const [name, rows] of Object.entries(IN_FOLDER)) {
+      for (const footer of [rows, titled(rows)]) {
+        expect(codexCommandTyped([...typedTop('/model'), ...footer], '/model', null, AT_REST), name).toBe(true)
+        expect(codexTextTyped([...typedTop('p11 note'), ...footer], 'p11 note', null, AT_REST), name).toBe(true)
+        expect(codexPastedContentShown([...typedTop('[Pasted Content 1200 chars]'), ...footer], 1200, null, AT_REST), name).toBe(true)
+      }
+      const draft = [blank(), plain(`${P} p11 probe ann-paste-lf-1 first line`), plain('  second line'), ...titled(rows)]
+      expect(codexComposerDraft(draft), name).toBe('p11probeann-paste-lf-1firstlinesecondline')
+      expect(codexComposerRows(draft), name).toBe(2)
+    }
+  })
+
+  // The mutants "any cut", "no fit check", "a slash before a digit", "a
+  // hyphen anywhere" and "row two whole": each cut here is one Codex's wrap
+  // does not make, so the screen stays refused.
+  it('a cut Codex does not make inside the folder keeps the screen refused, and nothing typed over it is confirmed', () => {
+    const [winOne] = IN_FOLDER['Windows, at a hyphen']
+    const cases: ReadonlyArray<readonly [string, ScreenLine, ScreenLine]> = [
+      ['row two\'s first part would have fitted on row one', f6RowOneLess(2), plain('  work')],
+      ['row two\'s first part, to its own first break, would have fitted', f6RowOneLess(3), plain('  work/next')],
+      ['row two\'s first word, to its space, would have fitted', f6RowOneLess(2), plain(`  work ${DOT} ${F6_TITLE}`)],
+      ['a slash that a digit follows (no break there)', F6_ROW_ONE, plain('  7work')],
+      ['a hyphen with no letter or digit after it', winOne, plain('  _static\\work')],
+      ['a hyphen with no letter or digit before it', plain(winOne.text.replace('storybook-', 'storybook--')), plain('  static\\work')],
+      ['a cut between two letters', plain(winOne.text.replace('storybook-', 'storybook-st')), plain('  atic\\work')],
+      ['row two at another indent', F6_ROW_ONE, plain('   work')],
+      ['row two at no indent', F6_ROW_ONE, plain('work')],
+      ['two spaces in row two', F6_ROW_ONE, plain('  work  more')],
+      ['a row one whose width the reader does not know', { text: F6_ROW_ONE.text, typed: F6_ROW_ONE.typed }, plain('  work')],
+    ]
+    for (const [what, one, two] of cases) {
+      expect(readCodexScreen([...TOP, one, two, AGENTS]).screen, what).toBe('unrecognised')
+      expect(readCodexScreen([...TOP, one, two]).screen, `${what}, no hint row`).toBe('unrecognised')
+      expect(codexTextTyped([...typedTop('p11 note'), one, two], 'p11 note', null, AT_REST), what).toBe(false)
+      expect(codexCommandTyped([...typedTop('/model'), one, two], '/model', null, AT_REST), what).toBe(false)
+    }
+    // At the edge it is read: one cell more on row one than the first case.
+    expect(readCodexScreen([...TOP, f6RowOneLess(1), plain('  work'), AGENTS]).screen).toBe('ready')
+    expect(readCodexScreen([...TOP, f6RowOneLess(2), plain('  work/next'), AGENTS]).screen).toBe('ready')
+  })
+
+  it('a folder wrapped onto three rows is not recorded, so still refused', () => {
+    const middle = plain(`  ${'x'.repeat(115)}/`)
+    expect(middle.end).toBe(118)
+    expect(readCodexScreen([...TOP, F6_ROW_ONE, middle, plain('  work'), AGENTS]).screen).toBe('unrecognised')
+    expect(codexTextTyped([...typedTop('p11 note'), F6_ROW_ONE, middle, plain('  work')], 'p11 note', null, AT_REST)).toBe(false)
   })
 })
