@@ -16,7 +16,10 @@ new commits on top, or recorded below where the fix is a record.
   TerminalView's branch that moved the session and its saved config, and the helpers only that
   branch used (switchAccountOptions, switchTarget, configRepointPatch). This touches files
   outside the lane's first list (TerminalView.tsx, launchAckStore.ts, launchAccount.ts and
-  their tests); it is one commit, so it can be reverted alone.
+  their tests); it is one commit, so it can be reverted alone. The provider-name ratchet then
+  asked for launchAccount.ts's ceiling to follow its count down (rederivations 2 to 1, total 87
+  to 86, in tests/wp1/provider-name-ceilings.json and the ratchet test): a second commit, to be
+  reverted with it.
 - The More menu's open state is read from the confirm's own More button (a ref), not from a
   document-wide query on a test id.
 - The Feature Guide ask has no counter (it was always 1; a new ask is a new object).
