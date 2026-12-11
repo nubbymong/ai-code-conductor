@@ -240,6 +240,7 @@ export type RealmFolderFailureCode =
   | 'overlaps-external'      // the external home overlaps (or cannot be shown not to overlap) the managed folders
   | 'unsafe-path'            // a link, junction or reparse point, or not where the app put it
   | 'permissions'            // it could not be made owner-only
+  | 'timed-out'              // the check that makes it owner-only ran past its time limit twice: nothing read, not a refusal (beta.35)
   | 'busy'                   // a sign-in or sign-out holds the realm
   | 'credentials-present'    // a removal found a stored sign-in: sign out through the provider first
   | 'not-empty'              // an empty-only removal found something inside
