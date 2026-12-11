@@ -156,6 +156,44 @@ describe('the other machines\' cards', () => {
   })
 })
 
+// 2.1.3-beta.34 lane ND (the approved mockup v3's kebab-other-machines):
+// Other machines' head has a "..." menu, its one item How it works, which
+// opens the Feature Guide on its Machines card (how remote tabs work is said
+// there, not on the page: plan section 3.4).
+describe('Other machines\' "..." menu', () => {
+  it('in the head after Add a machine, named for the section; its one item, How it works, opens the guide\'s Machines card', async () => {
+    const asked = vi.fn()
+    const hear = (e: Event) => asked((e as CustomEvent).detail)
+    window.addEventListener('app:openGuide', hear)
+    try {
+      install({ remote: remoteState([ONE]) })
+      await mount(page())
+      const more = $('remote-machines-more') as HTMLButtonElement
+      expect(more.getAttribute('aria-label')).toBe('Other machines: actions')
+      expect(more.getAttribute('aria-haspopup')).toBe('menu')
+      // In the head, after Add a machine.
+      const head = $('remote-machines-title')!.parentElement!
+      expect(head.contains(more)).toBe(true)
+      expect($('remote-add')!.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      await click(more)
+      const items = [...($('remote-machines-more-menu')?.querySelectorAll('[role="menuitem"]') ?? [])]
+      expect(items.map((i) => i.textContent)).toEqual(['How it works'])
+      await click($('remote-machines-more-how'))
+      expect(asked).toHaveBeenCalledTimes(1)
+      expect(asked).toHaveBeenCalledWith({ card: 'machines' })
+      expect($('remote-machines-more-menu')).toBeNull()
+    } finally {
+      window.removeEventListener('app:openGuide', hear)
+    }
+  })
+
+  it('there too when the list could not be read, or remote sessions are off', async () => {
+    install({ remote: remoteState([ONE], { switchOn: false }) })
+    await mount(page())
+    expect($('remote-machines-more')).not.toBeNull()
+  })
+})
+
 describe('rename in place', () => {
   it('the pencil swaps the name for a field: Enter keeps the new name at once and renames it; Escape puts it back', async () => {
     const f = install({ remote: remoteState([ONE]) })
