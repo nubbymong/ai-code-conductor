@@ -329,7 +329,13 @@ describe('app knowledge and tips after P3.15', () => {
   it('the known issue for removing an administrator sandbox: the uninstall, then the saved choice', () => {
     const k = body('known-issues')
     expect(k).toMatch(/codex sandbox uninstall \(Codex 0\.162\.0 or later, run in a terminal opened as administrator with every Codex session closed\) removes the sandbox's Windows accounts and network rules but leaves the Codex account folder as it is, and the app reads the sandbox from that folder, so it keeps giving that account the administrator sandbox\./)
-    expect(k).toMatch(/Workaround: after the uninstall, add sandbox = "unelevated" under \[windows\] in that account's config\.toml/)
+    // Review round 2 (MAJOR): Codex's own setup writes windows.sandbox =
+    // "elevated" there (rust-v0.153.4 tui/src/config_update.rs
+    // build_windows_sandbox_mode_edits), so the step CHANGES that line; a
+    // second key is a TOML duplicate that stops Codex from loading the file.
+    expect(k).toMatch(/Workaround: after the uninstall, open that account's config\.toml .+ and change the line sandbox = "elevated" under \[windows\], which Codex's own setup wrote there, to sandbox = "unelevated"\./)
+    expect(k).toMatch(/Change that line rather than adding another: a second sandbox line, or a second \[windows\] table, stops Codex from starting with that account\. Add sandbox = "unelevated" under \[windows\] only if there is no such line\./)
+    expect(k).not.toMatch(/after the uninstall, add sandbox = "unelevated"/)
     expect(k).toMatch(/the account's next session may ask Windows for administrator permission at its first command, because Codex tries to set its sandbox up again: answer No/)
     expect(k).not.toMatch(/so the app can still read the sandbox there as set up/)
   })
