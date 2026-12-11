@@ -35,6 +35,7 @@ import { remoteHeldId } from '../../../src/renderer/components/services/useUsage
 import { addUsage, appUsageGroups, machineUsageGroups, uniqueSlugs, usageCells } from '../../../src/renderer/components/services/servicesModel'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { sentencesIn } from './no-sentence-harness'
+import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -465,6 +466,17 @@ describe('the model and the code', () => {
     await settle()
     expect(remoteHeldId('tab-remote')).not.toBe(had)
     void c
+  })
+
+  it('the Feature Guide names each dash a Usage can show, with its workaround', () => {
+    const k = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body.replace(/\s+/g, ' ')
+    // A session on a helper before 0.4.0; one this window holds no link to; the console host and setsid gaps.
+    expect(k).toContain("a session on a session helper from before this version (earlier than 0.4.0) shows a line of dashes in a machine's Usage")
+    expect(k).toContain('Workaround: restart that tab')
+    expect(k).toContain("a session that keeps running with no tab open in this window may show a line of dashes in its machine's Usage")
+    expect(k).toContain('Workaround: open its tab, then read Usage again.')
+    expect(k).toContain('leaves out the console host Windows starts beside each terminal (conhost.exe)')
+    expect(k).not.toMatch(/\u2014/)
   })
 
   it('the usage code holds no timer of any kind', () => {

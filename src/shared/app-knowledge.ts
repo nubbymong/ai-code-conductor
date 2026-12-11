@@ -652,6 +652,8 @@ In the Services overlay, a machine whose tabs have had no link to its helper for
 
 In the Services overlay's Advanced view, a session on a session helper from before this version (earlier than 0.4.0) shows a line of dashes in a machine's Usage, and Sessions adds up only the sessions that answered. That is a session an update kept running, or one started before its machine's helper updated itself. Workaround: restart that tab; it starts on this version's helper, which answers the read.
 
+In the Services overlay's Advanced view, a session that keeps running with no tab open in this window may show a line of dashes in its machine's Usage, because this window holds no link to it to read; Sessions adds up only the sessions that answered. Workaround: open its tab, then read Usage again.
+
 In the Services overlay's Advanced view, a session's Usage on Windows leaves out the console host Windows starts beside each terminal (conhost.exe), which runs outside the session; on Linux and macOS it leaves out a program the session started that made a session of its own (one started with setsid, or a daemon). Their CPU and memory are in no line. Workaround: none needed; the system's own task manager shows them.
 
 Add a machine finds a Windows machine added already only by its user, address and port, because a Windows machine's host keys are not read yet: the same Windows machine reached at another address is offered as a new machine. Workaround: add each Windows machine once, under the address you use for it.

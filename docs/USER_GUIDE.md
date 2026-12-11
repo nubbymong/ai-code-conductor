@@ -302,7 +302,8 @@ then main (the main process and its services), window and GPU. A machine's
 gives its **Helper**, then **Sessions**: their total and one line per session,
 named and coloured as in the sidebar. CPU is a share of one core over the
 0.4 s of the read; a dash is a figure that could not be read (a session on a
-helper older than 0.4.0 shows a line of dashes until its tab restarts). Press
+helper older than 0.4.0 shows a line of dashes until its tab restarts, and one
+with no tab open in this window until you open its tab). Press
 the chevron again to close it; opening it again reads again. When the window
 is short, the sections scroll under the overlay's head.
 
