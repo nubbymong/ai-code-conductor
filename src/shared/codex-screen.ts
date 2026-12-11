@@ -134,8 +134,18 @@ const listedModel = (m: string): string => anyCase(escapeRe(m).replace(/\\-/g, '
  *  never match. */
 function footerRe(models?: readonly string[] | null): RegExp {
   const model = models && models.length > 0 ? `(?:${models.map(listedModel).join('|')})` : ANY_MODEL
-  return new RegExp(`^ {0,8}${model} (?:${FOOTER_EFFORTS.join('|')}) ${MIDDLE_DOT} \\S`)
+  const head = `^ {0,8}${model} (?:${FOOTER_EFFORTS.join('|')}) ${MIDDLE_DOT}`
+  const footer = new RegExp(`${head} \\S`)
+  FOOTER_NO_FOLDER.set(footer, new RegExp(`${head}$`))
+  return footer
 }
+/** #582 review round 4: beside each footerRe, the footer's first row where
+ *  Codex's wrap moved the whole folder onto row two: the same model and
+ *  effort, the dot, and nothing after it (footerWrapped). Never a footer on
+ *  its own: only with that row two under it, or as a footer row the screen
+ *  does not read (layout's unrecognised). */
+const FOOTER_NO_FOLDER = new WeakMap<RegExp, RegExp>()
+const footerNoFolderRe = (footer: RegExp): RegExp | null => FOOTER_NO_FOLDER.get(footer) ?? null
 /** The footer of any model: what the footer's second row is never
  *  (footerWrapped, aicc_planning#436). */
 const ANY_FOOTER_RE = footerRe(null)
@@ -333,15 +343,28 @@ const TITLE_AFTER_FOLDER_RE = new RegExp(` ${MIDDLE_DOT} \\S`)
  *  to its own first break or space, would have passed the row's last cell,
  *  with no space between: Codex's own rule), and `second` the rest of the
  *  folder (and the title after it, once there is one) under the same rules
- *  as the title's row two. Not recorded, so still refused: a footer wrapped
- *  onto three rows or more, a wrap at a space inside the folder (it reads
- *  the same as a cut Codex never makes, between two letters), a wrap
- *  between the folder and the title, a row that holds two spaces in a row,
- *  and a row whose width the reader does not know. */
+ *  as the title's row two.
+ *  Review round 4 (#582): on Windows Codex shows "~\..." and its wrap takes
+ *  no break at a backslash (UAX #14 reads it as a numeric prefix, kept with
+ *  the letters and digits beside it), so a folder with no hyphen or space
+ *  is one part; where it does not fit after the dot, first fit moves it
+ *  whole onto row two. That shape is read too: `first` is the footer
+ *  with the dot and nothing after it (footerNoFolderRe), at the pane's edge
+ *  (row two's first part, to its own first break or space, with the space
+ *  the wrap took, would have passed the row's last cell), and `second` the
+ *  folder (and the title after it, once there is one) under the same rules
+ *  as the title's row two. Built by the model of Codex's rule, not recorded.
+ *  Not recorded, so still refused: a footer wrapped onto three rows or more
+ *  (a folder longer than one row, which Codex cuts at the row's edge, or a
+ *  title that does not fit after the folder on row two), a wrap at a space
+ *  inside the folder (it reads the same as a cut Codex never makes, between
+ *  two letters), a wrap between the folder and the title, a row that holds
+ *  two spaces in a row, and a row whose width the reader does not know. */
 function footerWrapped(first: ScreenLine, second: ScreenLine, footer: RegExp): boolean {
   const start = footer.exec(first.text)
-  if (!start) return false
-  const titled = TITLE_AFTER_FOLDER_RE.test(first.text.slice(start[0].length))
+  const noFolder = start ? false : footerNoFolderRe(footer)?.test(first.text) === true
+  if (!start && !noFolder) return false
+  const titled = start !== null && TITLE_AFTER_FOLDER_RE.test(first.text.slice(start[0].length))
   if (first.width === undefined || first.end === undefined) return false
   const indent = /^ */.exec(first.text)?.[0] ?? ''
   if (!second.text.startsWith(indent)) return false
@@ -353,41 +376,59 @@ function footerWrapped(first: ScreenLine, second: ScreenLine, footer: RegExp): b
     const word = rowTwo.split(' ')[0]
     return first.end + 1 + [...word].length > first.width
   }
+  if (noFolder) return first.end + 1 + [...partFrom(rowTwo, 0)].length > first.width
   const part = folderCutPart(rowOne, rowTwo)
   return part !== null && first.end + [...part].length > first.width
 }
 /** #582: a letter or a digit, as Rust's char::is_alphanumeric reads one. */
 const ALNUM_RE = /^[\p{L}\p{N}]$/u
+/** #582 review round 4: what Unicode line breaking (UAX #14) takes no break
+ *  before after a "/": a digit (LB25), . , ; : (IS), "/" (SY), ! ? (EX),
+ *  ) ] (CP) and } (CL) (LB13), a hyphen and "|" (LB21), and a quotation
+ *  mark (LB19). Round 3 took a break before all but the digit. */
+const NO_BREAK_AFTER_SLASH_RE = /[0-9.,;:/!?)\]}|'"-]/
 /** #582: whether Codex's footer wrap may break `text` right after index
- *  `i` with no space: after a "/" that no digit follows (Unicode line
- *  breaking, UAX #14: no break between a solidus and a number), or after a
- *  hyphen with a letter or digit on each side (textwrap's HyphenSplitter;
- *  textwrap leaves every other break after a hyphen out). */
+ *  `i` with no space: after a "/" that none of NO_BREAK_AFTER_SLASH_RE
+ *  follows (UAX #14), or after a hyphen with a letter or digit on each side
+ *  (textwrap's HyphenSplitter; textwrap leaves every other break after a
+ *  hyphen out). Never at a backslash: UAX #14 keeps it with a letter or a
+ *  digit on either side (LB24, LB25); its rarer breaks (after "." or a
+ *  second "\" before it) are not taken here, so a cut there stays refused. */
 function breaksAfter(text: string, i: number): boolean {
   const next = text[i + 1]
   if (next === undefined || next === ' ') return false
-  if (text[i] === '/') return !/[0-9]/.test(next)
+  if (text[i] === '/') return !NO_BREAK_AFTER_SLASH_RE.test(next)
   return text[i] === '-' && i > 0 && ALNUM_RE.test(text[i - 1]) && ALNUM_RE.test(next)
 }
+/** #582: the part of `text` from index `from` that Codex's first fit
+ *  places whole: up to its own first such break (that break's character
+ *  with it) or its first space, else all the rest. */
+function partFrom(text: string, from: number): string {
+  for (let i = from; i < text.length; i++) {
+    if (text[i] === ' ') return text.slice(from, i)
+    if (breaksAfter(text, i)) return text.slice(from, i + 1)
+  }
+  return text.slice(from)
+}
 /** #582: where row one (`one`) ends at such a break, row two's (`two`)
- *  first part, the piece Codex's first fit could not place on row one: up
- *  to its own first such break (that break's character with it) or its
- *  first space, else all of it. Null where row one does not end at one. */
+ *  first part, the piece Codex's first fit could not place on row one
+ *  (partFrom). Null where row one does not end at one. */
 function folderCutPart(one: string, two: string): string | null {
   const text = one + two
   if (!breaksAfter(text, one.length - 1)) return null
-  for (let i = one.length; i < text.length; i++) {
-    if (text[i] === ' ') return text.slice(one.length, i)
-    if (breaksAfter(text, i)) return text.slice(one.length, i + 1)
-  }
-  return two
+  return partFrom(text, one.length)
 }
 /** `rows` less the second row of Codex's footer wrapped onto two rows at its
  *  end (footerWrapped), so a reader takes the footer's first row as the
- *  footer; and whether it was. */
+ *  footer; and whether it was. Review round 4 (#582): where that first row
+ *  holds no folder (it moved whole onto row two), the readers take the two
+ *  rows joined at the space the wrap took, the footer they are. */
 function lessWrap(rows: ScreenLine[], footer: RegExp): { rows: ScreenLine[]; wrapped: boolean } {
   const n = rows.length
-  return n >= 2 && footerWrapped(rows[n - 2], rows[n - 1], footer) ? { rows: rows.slice(0, -1), wrapped: true } : { rows, wrapped: false }
+  if (n < 2 || !footerWrapped(rows[n - 2], rows[n - 1], footer)) return { rows, wrapped: false }
+  const first = rows[n - 2]
+  const head = footer.test(first.text) ? first : { ...first, text: `${first.text} ${rows[n - 1].text.trimStart()}` }
+  return { rows: [...rows.slice(0, n - 2), head], wrapped: true }
 }
 /** The rows under the composer row `i` of `shown`, less one row Codex draws
  *  under its footer when it is the last row, at the indent of the row above
@@ -599,7 +640,10 @@ function layout(lines: ScreenLine[] | null | undefined, models?: readonly string
   if (under.length === 1 && footer.test(under[0].text)) {
     return { screen: hint?.busy || turnShown(shown, title) ? 'busy' : 'ready', text, footer: wrapped ? null : under[0] }
   }
-  if (shown.slice(i + 1).some((l) => footer.test(l.text))) return { screen: codexTitleBusy(title) ? 'busy' : 'unrecognised', text, footer: null }
+  // #582 review round 4: a footer's first row with no folder after its dot
+  // is a footer row too, read only where footerWrapped takes it.
+  const noFolder = footerNoFolderRe(footer)
+  if (shown.slice(i + 1).some((l) => footer.test(l.text) || noFolder?.test(l.text) === true)) return { screen: codexTitleBusy(title) ? 'busy' : 'unrecognised', text, footer: null }
   return { screen: 'no-prompt', text, footer: null }
 }
 
