@@ -471,27 +471,6 @@ export function codexMxcCheckWanted(kept: 'check' | 'session' | null, reading: C
   return !(reading && reading.available === true)
 }
 
-/** The Windows sandbox each session's last launch on this computer was
- *  given, with its account folder, so a sandbox screen on its run is read
- *  against it (the failure note: Part 1, rule 2). At most SANDBOX_LAUNCHES_MAX,
- *  the oldest going first. */
-const sandboxLaunches = new Map<string, { home: string | undefined; choice: string | null; executable: string }>()
-const SANDBOX_LAUNCHES_MAX = 256
-
-export function noteCodexSandboxLaunch(sessionId: string, launch: { home: string | undefined; choice: string | null; executable: string }): void {
-  sandboxLaunches.delete(sessionId)
-  sandboxLaunches.set(sessionId, launch)
-  while (sandboxLaunches.size > SANDBOX_LAUNCHES_MAX) {
-    const oldest = sandboxLaunches.keys().next().value
-    if (oldest === undefined) break
-    sandboxLaunches.delete(oldest)
-  }
-}
-
-export function codexSandboxLaunchOf(sessionId: string): { home: string | undefined; choice: string | null; executable: string } | null {
-  return sandboxLaunches.get(sessionId) ?? null
-}
-
 /** Accounts whose administrator sandbox failed (Codex's failure screen on a
  *  launch the app gave `elevated`), by folder, with the marker's stamp then:
  *  rule 3 holds for the folder until its marker changes. For this run of the

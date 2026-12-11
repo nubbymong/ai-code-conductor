@@ -72,8 +72,18 @@ describe('the toast of each sandbox state (sandboxNotice)', () => {
     expect(asked.action!.label).toBe('Restart')
   })
 
+  // Review MAJOR (fix round): a command the MXC sandbox could not run,
+  // said only with the command: an error with Restart, whose launch the
+  // app gives the next sandbox.
+  it('MXC refused a command: an error, Sandbox unavailable, Restart', () => {
+    const n = sandboxNotice('s1', { kind: 'mxc-unavailable', since: 0 }, 0, ports)
+    expect(n).toMatchObject({ text: 'Sandbox unavailable', tone: 'error', ms: null, origin: SANDBOX_ORIGIN })
+    expect(n.hint).toBeUndefined()
+    expect(n.action!.label).toBe('Restart')
+  })
+
   it('every word keeps the toast rule: a state, no sentence, an action of at most three words', () => {
-    for (const w of [TOAST_WORDS.sandboxSetup, TOAST_WORDS.sandboxSetupFailed, TOAST_WORDS.sandboxSetupAsked, TOAST_WORDS.stop, TOAST_WORDS.restart]) {
+    for (const w of [TOAST_WORDS.sandboxSetup, TOAST_WORDS.sandboxSetupFailed, TOAST_WORDS.sandboxSetupAsked, TOAST_WORDS.sandboxUnavailable, TOAST_WORDS.stop, TOAST_WORDS.restart]) {
       expect(w.length).toBeLessThanOrEqual(32)
       expect(w.endsWith('.')).toBe(false)
       expect(w.split(/\s+/).length).toBeLessThanOrEqual(3)

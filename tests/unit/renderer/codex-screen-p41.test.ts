@@ -254,4 +254,17 @@ describe('CXSB: the sandbox screens', async () => {
     expect(shared.codexSandboxScreen(S.READY)).toBeNull()
     expect(shared.codexSandboxScreen(S.WORKING_NOW)).toBeNull()
   })
+
+  // CXSB fix round (review MAJOR): strict MXC shows no screen; a command it
+  // could not run carries Codex's own words. The row that holds them, for
+  // the log, and nothing for a reply that only names MXC.
+  it('a command MXC refused: the row with Codex\'s words; a reply naming MXC: none', () => {
+    expect(shared.codexMxcFailureRow(S.MXC_COMMAND_REFUSED)).toBe('\u2514 failed to prepare MXC sandbox: native MXC is unavailable on this executor')
+    expect(shared.codexMxcFailureRow(S.MXC_NAMED_IN_REPLY)).toBeNull()
+    expect(shared.codexMxcFailureRow(S.READY)).toBeNull()
+    expect(shared.codexMxcFailureRow(null)).toBeNull()
+    const long = 'failed to prepare MXC sandbox: ' + 'x'.repeat(400)
+    expect(shared.codexMxcFailureRow([{ text: long, typed: long }])!.length).toBe(300)
+    expect(shared.CODEX_MXC_FAILURE_WORDS).toEqual(['failed to prepare MXC sandbox', 'native MXC is unavailable'])
+  })
 })

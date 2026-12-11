@@ -536,13 +536,15 @@ export interface StatuslineData {
   /** 2.1.3-beta.35 (CXSB, Part 3): the sandbox screen the session's program
    *  shows, set by main alone from its own reading of the run's screen (the
    *  sentinel path drops every object a payload names): its setup under way,
-   *  its failure, or its menu, and since when (ms); null: none any more. */
+   *  its failure, or its menu, or its words that a command could not run in
+   *  its sandbox (MXC, for the rest of the run), and since when (ms); null:
+   *  none any more. */
   sandboxState?: SessionSandboxState | null
 }
 
 /** A session's sandbox screen (StatuslineData.sandboxState). */
 export interface SessionSandboxState {
-  kind: 'setup-running' | 'setup-failed' | 'setup-menu'
+  kind: 'setup-running' | 'setup-failed' | 'setup-menu' | 'mxc-unavailable'
   since: number
 }
 

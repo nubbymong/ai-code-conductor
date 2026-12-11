@@ -173,8 +173,10 @@ export const READY_153: ScreenLine[] = [...banner('0.153.4', 'gpt-6-astra'), pla
 
 // CXSB (2.1.3-beta.35): Codex's three Windows sandbox screens, built from the
 // words of codex-rs/tui/src/chatwidget/windows_sandbox_prompts.rs at
-// rust-v0.153.4 (not a recording: the conformance job pins the words against
-// the real programs, CODEX_SANDBOX_SCREEN_WORDS).
+// rust-v0.153.4 (the same words at rust-v0.172.0 and rust-v0.177.1). Not
+// recordings: no runner shows these screens, so their layout is built from
+// that source; the conformance job pins each of the words in the real
+// programs' own binaries (CODEX_SANDBOX_SCREEN_WORDS), not on a screen.
 
 /** Its administrator setup under way: the status row, its detail, and the
  *  composer's placeholder in place of the usual one. */
@@ -236,5 +238,32 @@ export const SANDBOX_QUOTED_IN_REPLY: ScreenLine[] = [
   placeholder(),
   plain(''),
   footer(),
+  ...tail(2),
+]
+
+// CXSB fix round (review MAJOR): a command Codex could not run in MXC. Built
+// from codex-rs/sandboxing/src/manager.rs at rust-v0.162.0 to rust-v0.177.1
+// ("failed to prepare MXC sandbox: {err}", its err "native MXC is unavailable
+// on this executor", the words the MXC check read on every Windows runner);
+// the command's cell as Codex draws a failed command, not a recording.
+export const MXC_COMMAND_REFUSED: ScreenLine[] = [
+  ...banner('0.177.1', 'gpt-6-astra'),
+  plain(`${BULLET} Ran dir`),
+  plain('  \u2514 failed to prepare MXC sandbox: native MXC is unavailable on this executor'),
+  plain(''),
+  placeholder(),
+  plain(''),
+  footer('gpt-6-astra default'),
+  ...tail(2),
+]
+
+/** A reply that names MXC, with no refusal of Codex's: none. */
+export const MXC_NAMED_IN_REPLY: ScreenLine[] = [
+  ...banner('0.177.1', 'gpt-6-astra'),
+  plain(`${BULLET} This session runs in the MXC sandbox the app chose for it.`),
+  plain(''),
+  placeholder(),
+  plain(''),
+  footer('gpt-6-astra default'),
   ...tail(2),
 ]

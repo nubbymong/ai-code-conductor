@@ -414,10 +414,13 @@ const blocked = (lines: ScreenLine[]): boolean => lines.some((l) => BLOCKING_RE.
 
 /** CXSB (2.1.3-beta.35): Codex's three Windows sandbox screens, by the words
  *  codex-rs/tui/src/chatwidget/windows_sandbox_prompts.rs gives them
- *  (rust-v0.153.4; pinned against the real programs by the conformance job,
- *  CODEX_SANDBOX_SCREEN_WORDS). `setup-running`: its setup under way, the
- *  status row "Setting up sandbox..." ("Hang tight, this may take a few
- *  minutes") over the composer's "Input disabled until setup completes.";
+ *  (rust-v0.153.4, the same at rust-v0.172.0 and rust-v0.177.1). No runner
+ *  shows these screens, so their layout is built from that source; each of
+ *  the words is pinned in the real programs' own binaries by the conformance
+ *  job (CODEX_SANDBOX_SCREEN_WORDS), so a rewording goes red there.
+ *  `setup-running`: its setup under way, the status row "Setting up
+ *  sandbox..." ("Hang tight, this may take a few minutes") over the
+ *  composer's "Input disabled until setup completes.";
  *  `setup-failed`: "Couldn't set up your sandbox with Administrator
  *  permissions" with "Try setting up admin sandbox again" and "Use Codex with
  *  non-admin sandbox"; `setup-menu`: "Set up the Codex agent sandbox ..."
@@ -443,6 +446,24 @@ const SANDBOX_SCREEN_ROWS_NEEDED = 2
 /** How many of the screen's last non-blank rows a sandbox screen is read in:
  *  its popup, the status row, the composer and the footer. */
 const SANDBOX_SCREEN_ROWS = 16
+
+/** CXSB: Codex's words when a command cannot run in its MXC sandbox
+ *  (codex-rs/sandboxing/src/manager.rs at rust-v0.162.0 to rust-v0.177.1:
+ *  "failed to prepare MXC sandbox: {err}", whose err is "native MXC is
+ *  unavailable on this executor" where Windows offers none). Codex runs no
+ *  command of the session then, and never falls back to another sandbox.
+ *  Pinned in the real programs' binaries by the conformance job. */
+export const CODEX_MXC_FAILURE_WORDS = ['failed to prepare MXC sandbox', 'native MXC is unavailable'] as const
+const MXC_FAILURE_RE = [/failed to prepare MXC sandbox/i, /native MXC is unavailable/i]
+
+/** The first row of the live screen that carries Codex's MXC failure words,
+ *  trimmed (its own words, for the log), or null. Read anywhere on the
+ *  screen: Codex prints them in the transcript, with the command. */
+export function codexMxcFailureRow(lines: ScreenLine[] | null | undefined): string | null {
+  if (!lines) return null
+  const row = lines.find((l) => MXC_FAILURE_RE.some((re) => re.test(l.text)))
+  return row ? row.text.replace(/\s+/g, ' ').trim().slice(0, 300) : null
+}
 
 /** Which of Codex's sandbox screens the live screen shows, or null. */
 export function codexSandboxScreen(lines: ScreenLine[] | null | undefined): CodexSandboxScreen | null {

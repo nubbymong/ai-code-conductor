@@ -22,7 +22,7 @@ import { stripSpoofableText } from '../../../shared/safe-text'
 import { resolveHostColorScheme } from '../host-color-scheme'
 import type { LocalLaunchCore, LocalLaunchRequest, LocalLaunchStarted, ProviderLocalLaunch, SpawnOptions } from '../types'
 import { CODEX_LIFECYCLE } from './lifecycle'
-import { codexWindowsSandboxFactsFor, noteCodexSandboxLaunch } from './discovery'
+import { codexWindowsSandboxFactsFor } from './discovery'
 import { resumeUnlessFresh } from '../../fresh-conversation'
 
 /** A path as a log line names it (pty-manager.ts's own rule). */
@@ -151,7 +151,6 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
     const built = provider.buildSpawnCommand(codexSpawnOptions)
     const { cmd: spawnCmd, args: spawnArgs, env: spawnEnv, commandLine } = built
     const sandboxChoice = built.codexWindowsSandbox ?? null
-    noteCodexSandboxLaunch(sessionId, { home: sandboxHome, choice: sandboxChoice, executable: launch.executable })
     if (codexSandbox.windows) {
       logInfo(`[pty-manager] Codex ${sessionId}: Windows sandbox ${sandboxChoice ?? 'none (Unrestricted)'} (Codex ${codexSandbox.version ?? 'version not known'}; MXC check ${codexSandbox.mxc ? (codexSandbox.mxc.available ? 'passed' : 'not passed') : 'not asked'}; administrator sandbox ${codexSandbox.elevated ?? 'not read'}${codexSandbox.savedChoice ? `; saved choice ${codexSandbox.savedChoice}` : ''}${codexSandbox.elevatedFailed ? '; failed on this account' : ''})`)
     }
@@ -261,7 +260,11 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
     if (options?.isAsk === true) codexAskSessions.add(sessionId)
     else codexAskSessions.delete(sessionId)
     if (askQuestion && !built.askPromptOnArgv) setImmediate(() => { void typeAskQuestion(win, sessionId, askQuestion) })
-    CODEX_LIFECYCLE.bind({ win, sessionId, provider, launch, codexCwd, codexSpawnTimestamp, built, resolvedCwd, codexCanvas, runProvider: 'codex' }, core)
+    CODEX_LIFECYCLE.bind({
+      win, sessionId, provider, launch, codexCwd, codexSpawnTimestamp, built, resolvedCwd, codexCanvas, runProvider: 'codex',
+      // CXSB: the sandbox this launch was given, for its run's sandbox states.
+      sandbox: { home: sandboxHome, choice: sandboxChoice, executable: launch.executable, version: codexSandbox.version ?? null },
+    }, core)
   } catch (err) {
     // P3.10: a launch that failed keeps no hook file or hooked mark, and
     // (round 1, B2) no gateway token it minted.

@@ -56,6 +56,9 @@ export const TOAST_WORDS = {
    *  starts it again on a sandbox that needs no setup. */
   sandboxSetupFailed: 'Sandbox setup failed',
   sandboxSetupAsked: 'Sandbox setup asked',
+  /** Its sandbox refused to run its commands (MXC, not available on this
+   *  computer after all): a Restart starts it on the next sandbox. */
+  sandboxUnavailable: 'Sandbox unavailable',
   restart: 'Restart',
 } as const
 

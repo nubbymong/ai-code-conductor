@@ -1,6 +1,6 @@
 import type { BrowserWindow } from 'electron'
 import type { IPty, IPtyForkOptions } from 'node-pty'
-import type { CodexOptions, LegacyVersion, PromptButtonResult, ProviderId, SshConfig, SshRuntime, StatuslineData, SubmitTextResult } from '../../shared/types'
+import type { CodexOptions, LegacyVersion, PromptButtonResult, ProviderId, SessionSandboxState, SshConfig, SshRuntime, StatuslineData, SubmitTextResult } from '../../shared/types'
 import type { AccountUsage, UsageBucket } from '../../shared/usage-types'
 import type { RealmOwnership } from '../../shared/providers'
 import type { AccountLease } from './core'
@@ -1155,9 +1155,11 @@ export interface SessionRunScreen {
    *  phase 3, aicc_planning#481): the run is a tab through the session helper
    *  on another machine, read from its holder there from its open and never
    *  a pane, by the stricter check for a screen a remote machine drew (the
-   *  footer naming one of `models`, where known). A package that reads no
-   *  screen of its own does nothing with it. */
-  open(sessionId: string, opts: { cols: number; rows: number; write: (data: string) => void; current: () => boolean; clamp: (data: string, state: { residual: string }) => string; held?: () => (() => Promise<HeldScreenRows>) | undefined; remote?: { read: () => Promise<HeldScreenRows>; models: () => readonly string[] | null } }): void
+   *  footer naming one of `models`, where known); `sandbox` (2.1.3-beta.35,
+   *  CXSB), where the run's sandbox states go (the tab's window): absent,
+   *  nowhere. A package that reads no screen of its own does nothing with
+   *  it. */
+  open(sessionId: string, opts: { cols: number; rows: number; write: (data: string) => void; current: () => boolean; clamp: (data: string, state: { residual: string }) => string; held?: () => (() => Promise<HeldScreenRows>) | undefined; remote?: { read: () => Promise<HeldScreenRows>; models: () => readonly string[] | null; sandbox?: (state: SessionSandboxState | null) => void } }): void
   /** The run's output, as its terminal receives it. */
   feed(sessionId: string, data: string): void
   /** Keep the pane at the real pane's size (a holder keeps its own). */

@@ -11,9 +11,10 @@ import type { SessionSandboxState } from '../../shared/types'
  * the state (Session.sandboxState, on the session status path); nothing is
  * typed into the screen. While the setup runs: "Sandbox setup", how many
  * minutes it has run (refreshed each minute), and Stop, which ends the
- * session's run as the tab's end does. Failed, or the program asking how to
- * set its sandbox up: a Restart, whose launch the app gives a sandbox that
- * needs no setup. The toast waits (no time) until the state goes, and goes
+ * session's run as the tab's end does. Failed, the program asking how to set
+ * its sandbox up, or its sandbox refusing to run its commands (MXC not
+ * available here after all): a Restart, whose launch the app gives a
+ * sandbox that needs no setup. The toast waits (no time) until the state goes, and goes
  * with it.
  */
 export const SANDBOX_ORIGIN = 'sandbox'
@@ -47,9 +48,10 @@ export function sandboxNotice(sessionId: string, state: SessionSandboxState, now
       origin: SANDBOX_ORIGIN,
     }
   }
+  const failed = state.kind === 'setup-failed' || state.kind === 'mxc-unavailable'
   return {
-    text: state.kind === 'setup-failed' ? TOAST_WORDS.sandboxSetupFailed : TOAST_WORDS.sandboxSetupAsked,
-    tone: state.kind === 'setup-failed' ? 'error' : 'needs',
+    text: state.kind === 'mxc-unavailable' ? TOAST_WORDS.sandboxUnavailable : state.kind === 'setup-failed' ? TOAST_WORDS.sandboxSetupFailed : TOAST_WORDS.sandboxSetupAsked,
+    tone: failed ? 'error' : 'needs',
     action: { label: TOAST_WORDS.restart, run: () => ports.restart(sessionId) },
     ms: null,
     origin: SANDBOX_ORIGIN,

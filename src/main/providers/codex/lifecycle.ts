@@ -26,7 +26,8 @@ import type { CodexCanvasLaunch } from '../../canvas/codex-canvas-launch'
 import { registerCodexCanvasRoots, codexDesignatedWorktree } from '../../canvas/codex-canvas-roots'
 import { noteCodexSessionGuidance, forgetCodexSessionGuidance } from '../../canvas/codex-guidance'
 import { onCodexSandboxScreen, type CodexSandboxSink } from './session-screen'
-import { codexSandboxLaunchOf, codexProvenVersionOf, noteCodexElevatedFailed, noteCodexMxcReading } from './discovery'
+import { noteCodexElevatedFailed, noteCodexMxcReading } from './discovery'
+import type { CodexWindowsSandbox } from './session-flags'
 
 /** A Codex launch's hook file: the file that hands its gateway token to the
  *  hook, with the way to remove it. */
@@ -48,6 +49,21 @@ export interface CodexLaunchBinding {
   codexCanvas: Pick<CodexCanvasLaunch, 'designatedWorktree' | 'guidance'>
   /** The assistant this run's not-indexed record names (bindLoggingRun marks it so). */
   runProvider: ProviderId
+  /** CXSB (2.1.3-beta.35): the Windows sandbox the launch was given, for its
+   *  run's sandbox states (codexSandboxSink). Absent (a take-over, whose
+   *  launch this run of the app did not make): the states reach the tab, and
+   *  nothing is noted for the next launch. */
+  sandbox?: CodexSandboxLaunch
+}
+
+/** A launch's Windows sandbox as its run's sink reads it: the account
+ *  folder, the sandbox the launch was given (null: none), and the program
+ *  and its version, by which an MXC reading is kept. */
+export interface CodexSandboxLaunch {
+  home: string | undefined
+  choice: CodexWindowsSandbox | null
+  executable: string
+  version: string | null
 }
 
 /**
@@ -63,7 +79,7 @@ function bindCodexLaunch(binding: CodexLaunchBinding, core: LifecycleCore): void
   } = core
   const { win, sessionId, provider, launch, codexCwd, codexSpawnTimestamp, built, resolvedCwd, codexCanvas, runProvider } = binding
   // CXSB (2.1.3-beta.35, Part 3): Codex's sandbox screens reach this tab as its state.
-  onCodexSandboxScreen(sessionId, codexSandboxSink(win))
+  onCodexSandboxScreen(sessionId, codexSandboxSink(win, binding.sandbox ?? null))
   // P3.12 (row 31): whatever an earlier launch of this session claimed is
   // not this run's; this launch's claims are held until its run is
   // recorded (a resume claims at once, inside ingestSessionTelemetry).
@@ -154,31 +170,36 @@ function bindCodexLaunch(binding: CodexLaunchBinding, core: LifecycleCore): void
 }
 
 /**
- * CXSB (2.1.3-beta.35, Part 3): where a session's sandbox screens go. The
- * tab's state on the session status path it already has (statusline:update,
+ * CXSB (2.1.3-beta.35, Part 3): where a run's sandbox states go. The tab's
+ * state on the session status path it already has (statusline:update,
  * `sandboxState`, set by main alone: the sentinel path drops every object a
- * payload names), and the notes the next launch's choice reads: one of
+ * payload names), and the notes the next launch's choice reads. One of
  * Codex's sandbox screens after a launch the app gave the administrator
  * sandbox notes that it failed for the account's folder (until its marker
- * changes, as a setup that completes rewrites it); after one given MXC, that
- * MXC is not what this machine's check read (the program's reading becomes
- * not available, until the next check). The non-admin sandbox needs no
- * setup, so nothing is noted for it.
+ * changes, as a setup that completes rewrites it). After one given MXC, any
+ * sandbox state, its refusal to run a command in MXC included, marks this
+ * machine's reading of that program not available, kept for the next starts
+ * (discovery.ts noteCodexMxcReading, `session`), with Codex's own words in
+ * the log. The non-admin sandbox needs no setup, so nothing is noted for it.
+ * Codex's words never go to the tab.
  */
-export function codexSandboxSink(win: Pick<BrowserWindow, 'isDestroyed' | 'webContents'>): CodexSandboxSink {
+export function codexSandboxSink(win: Pick<BrowserWindow, 'isDestroyed' | 'webContents'>, launch: CodexSandboxLaunch | null): CodexSandboxSink {
+  let logged = false
   return (sessionId, state) => {
-    if (state) {
+    if (state && launch) {
       try {
-        const launch = codexSandboxLaunchOf(sessionId)
-        if (launch?.choice === 'elevated' && launch.home) noteCodexElevatedFailed(launch.home)
-        if (launch?.choice === 'mxc') {
-          const version = codexProvenVersionOf(launch.executable)
-          if (version) noteCodexMxcReading(launch.executable, version, { available: false, denyRead: false, build: null })
+        if (launch.choice === 'elevated' && launch.home) noteCodexElevatedFailed(launch.home)
+        if (launch.choice === 'mxc' && launch.version) {
+          noteCodexMxcReading(launch.executable, launch.version, { available: false, denyRead: false, build: null, source: 'session', detail: state.detail ?? `Codex showed its sandbox ${state.kind}` })
         }
-        if (launch?.choice === 'elevated' || launch?.choice === 'mxc') logWarn(`[codex-sandbox] ${sessionId}: Codex showed its sandbox setup after a launch given the ${launch.choice === 'mxc' ? 'MXC' : 'administrator'} sandbox; the next launch is chosen without it`)
+        if ((launch.choice === 'elevated' || launch.choice === 'mxc') && !logged) {
+          logged = true
+          const what = state.kind === 'mxc-unavailable' ? `Codex could not run a command in MXC (${state.detail ?? 'its words not read'})` : 'Codex showed its sandbox setup'
+          logWarn(`[codex-sandbox] ${sessionId}: ${what} after a launch given the ${launch.choice === 'mxc' ? 'MXC' : 'administrator'} sandbox; the next launch is chosen without it`)
+        }
       } catch { /* a note never stops the tab's state */ }
     }
-    if (!win.isDestroyed()) win.webContents.send('statusline:update', { sessionId, sandboxState: state })
+    if (!win.isDestroyed()) win.webContents.send('statusline:update', { sessionId, sandboxState: state ? { kind: state.kind, since: state.since } : null })
   }
 }
 
