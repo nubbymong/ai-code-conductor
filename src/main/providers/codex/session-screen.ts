@@ -57,7 +57,7 @@
 // imports no shared module that reaches the other provider's package. It is
 // required: a pane is never fed unclamped output.
 import { Terminal } from '@xterm/headless'
-import { readXtermScreen, readCodexScreen, codexComposerDraft, type ScreenLine } from '../../../shared/codex-screen'
+import { readXtermScreen, readCodexScreen, codexComposerDraft, codexSandboxScreen, type CodexSandboxScreen, type ScreenLine } from '../../../shared/codex-screen'
 import { codexImagePlaceholderShown, codexScreenPastPlaceholder } from '../../../shared/codex-image-screen'
 import type { SubmitTextResult } from '../../../shared/types'
 import type { HeldScreenRows, RunScreenClipboardResult } from '../types'
@@ -109,6 +109,94 @@ interface RunScreen {
   /** A run on another machine (2.1.3-beta.25 plan phase 3): the models its
    *  footer must name, where known; absent: any model (the local rule). */
   models?: () => readonly string[] | null
+  /** CXSB: the run's sandbox screen watch (watchSandbox). */
+  sandbox?: SandboxWatch
+}
+
+// CXSB (2.1.3-beta.35, Part 3): CODEX'S SANDBOX SCREENS. A run whose output
+// names Codex's sandbox (or whose last read showed one of its screens) has
+// its screen read again a moment later, from whichever source the run has
+// (the pane here, or its holder's on a held or remote run), at most once a
+// second; a change in which of the three screens it shows (setup under way,
+// its failure, its menu; src/shared/codex-screen.ts codexSandboxScreen) goes
+// to the one listener, which carries it to the tab as its state. Nothing is
+// typed: the screens are Codex's, and the composer rule holds every key off
+// them. A run that ends, or a new run of the session, ends its state. Only a
+// session with a sink is watched: the launch that knows its window (a launch
+// here, held or not, and a kept session taken over) gives one; nothing is
+// sent to any other window.
+
+/** One sandbox screen as the tab is told it: which, and since when. */
+export interface CodexSandboxState { kind: CodexSandboxScreen; since: number }
+export type CodexSandboxSink = (sessionId: string, state: CodexSandboxState | null) => void
+interface SandboxWatch { state: CodexSandboxState | null; timer: ReturnType<typeof setTimeout> | null; tail: string }
+const sandboxSinks = new Map<string, CodexSandboxSink>()
+/** No app holds this many tabs; past it the oldest sink goes. */
+const SANDBOX_SINKS_MAX = 256
+/** How long after a chunk that names Codex's sandbox the screen is read. */
+export const SANDBOX_READ_DELAY_MS = 1_000
+/** The words a chunk is looked at again for: any one of the three screens'
+ *  (codex-screen.ts CODEX_SANDBOX_SCREEN_WORDS), read across a chunk's
+ *  boundary by the last few characters of the chunk before. */
+const SANDBOX_TRIGGER_RE = /sandbox|Input disabled|Administrator|non-admin/i
+const SANDBOX_TAIL = 24
+
+/** Where the session's sandbox screens go (null: nowhere, and no watch). */
+export function onCodexSandboxScreen(sessionId: string, sink: CodexSandboxSink | null): void {
+  sandboxSinks.delete(sessionId)
+  if (!sink) return
+  sandboxSinks.set(sessionId, sink)
+  while (sandboxSinks.size > SANDBOX_SINKS_MAX) sandboxSinks.delete(sandboxSinks.keys().next().value as string)
+}
+
+function tellSandbox(sessionId: string, state: CodexSandboxState | null): void {
+  try { sandboxSinks.get(sessionId)?.(sessionId, state) } catch { /* the sink's own */ }
+}
+
+/** The sandbox screen the session's run showed at its last read, or null. */
+export function codexSandboxStateOf(sessionId: string): CodexSandboxState | null {
+  return runs.get(sessionId)?.sandbox?.state ?? null
+}
+
+function watchSandbox(sessionId: string, run: RunScreen, data: string): void {
+  if (!sandboxSinks.has(sessionId) && !run.sandbox?.state) return
+  const w = run.sandbox ?? (run.sandbox = { state: null, timer: null, tail: '' })
+  const named = SANDBOX_TRIGGER_RE.test(w.tail + data)
+  w.tail = data.slice(-SANDBOX_TAIL)
+  if ((!named && w.state === null) || w.timer !== null) return
+  w.timer = setTimeout(() => {
+    w.timer = null
+    void readSandbox(sessionId, run, w)
+  }, SANDBOX_READ_DELAY_MS)
+}
+
+async function readSandbox(sessionId: string, run: RunScreen, w: SandboxWatch): Promise<void> {
+  if (runs.get(sessionId) !== run) return
+  let kind: CodexSandboxScreen | null
+  try {
+    const shot = await readCodexScreenOnce(sessionId)
+    // No reading (a holder's read that failed, a pane not drawn in time): the state stands until one.
+    if (!shot || runs.get(sessionId) !== run) return
+    kind = codexSandboxScreen(shot.lines)
+  } catch { return }
+  const was = w.state
+  if ((was?.kind ?? null) === kind) return
+  w.state = kind ? { kind, since: Date.now() } : null
+  logInfo(`[codex-sandbox] ${sessionId}: ${kind ? `Codex shows its sandbox ${kind === 'setup-running' ? 'setup under way' : kind === 'setup-failed' ? 'setup failure' : 'setup menu'}` : 'Codex no longer shows a sandbox screen'}`)
+  tellSandbox(sessionId, w.state)
+}
+
+/** A run's watch ends with it: its read is dropped, and a state it showed is
+ *  ended for the tab. */
+function endSandbox(sessionId: string, run: RunScreen): void {
+  const w = run.sandbox
+  if (!w) return
+  if (w.timer !== null) clearTimeout(w.timer)
+  w.timer = null
+  if (w.state !== null) {
+    w.state = null
+    tellSandbox(sessionId, null)
+  }
 }
 
 const runs = new Map<string, RunScreen>()
@@ -177,8 +265,10 @@ export function feedCodexScreen(sessionId: string, data: string): void {
   if (!run) return
   if (run.source.kind === 'first-byte') decideAtFirstByte(sessionId, run, run.source.held)
   const source = run.source
-  if (source.kind !== 'pane') return
-  try { source.term.write(run.clamp(data, source.clampState)) } catch { /* a pane never breaks the data path */ }
+  if (source.kind === 'pane') {
+    try { source.term.write(run.clamp(data, source.clampState)) } catch { /* a pane never breaks the data path */ }
+  }
+  try { watchSandbox(sessionId, run, data) } catch { /* the watch never breaks the data path */ }
 }
 
 /** Keep the pane at the real pane's size, so wrapping and the composer's
@@ -198,6 +288,7 @@ export function closeCodexScreen(sessionId: string): void {
   const run = runs.get(sessionId)
   if (!run) return
   runs.delete(sessionId)
+  endSandbox(sessionId, run)
   if (run.source.kind === 'pane') {
     try { run.source.term.dispose() } catch { /* already gone */ }
   }
@@ -468,7 +559,7 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
   }
   const state = ({ lines, title }: ImageShot): 'ready' | 'blocked' | 'waiting' => {
     const shown = readCodexScreen(lines, models, { title })
-    if (shown.screen === 'blocked') return 'blocked'
+    if (shown.screen === 'blocked' || shown.screen === 'sandbox-setup') return 'blocked'
     return shown.screen === 'ready' && shown.text === '' ? 'ready' : 'waiting'
   }
 
@@ -560,4 +651,5 @@ export function submitCodexClipboard(sessionId: string, key: string, sentence: s
 /** Test seam. */
 export function _resetCodexScreensForTest(): void {
   for (const id of [...runs.keys()]) closeCodexScreen(id)
+  sandboxSinks.clear()
 }

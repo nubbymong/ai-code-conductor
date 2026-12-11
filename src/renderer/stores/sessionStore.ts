@@ -125,6 +125,10 @@ export interface Session {
   /** Such a tab's per-model weekly bars and extra usage are not shown, and
    *  why (the strip says "not available"). Main's own; never persisted. */
   remoteUsageNotShown?: import('../../shared/types').RemoteUsageNotShown
+  /** 2.1.3-beta.35 (CXSB): the sandbox screen the session's program shows
+   *  (main's own reading of its run; StatuslineData.sandboxState): its setup
+   *  under way, its failure or its menu. The run's; never persisted. */
+  sandboxState?: import('../../shared/types').SessionSandboxState
   /** Active-account email from the statusline bridge. Drives the coloured email chip.
    *  v1.5.9: no longer read by the renderer (the chip was removed). Field is kept so
    *  older saved state still hydrates without errors. */

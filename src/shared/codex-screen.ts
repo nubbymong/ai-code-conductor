@@ -98,7 +98,7 @@ export type CodexComposerState = 'ready' | 'busy' | 'not-ready'
  *  under it), Codex's one row under the footer aside (HINT_ROWS, and C7's
  *  warning row), and the footer's second row where Codex wraps it as
  *  recorded (footerWrapped, aicc_planning#436). */
-export type CodexScreenKind = 'ready' | 'busy' | 'blocked' | 'no-prompt' | 'unrecognised' | 'starting'
+export type CodexScreenKind = 'ready' | 'busy' | 'blocked' | 'no-prompt' | 'unrecognised' | 'starting' | 'sandbox-setup'
 
 /** Codex's prompt glyphs: the composer's, and the one it draws at ultra. */
 const GLYPHS = String.fromCharCode(0x203a) + String.fromCharCode(0xbb)
@@ -410,7 +410,49 @@ export function codexScreenLessCountAlone(lines: ScreenLine[]): ScreenLine[] {
 }
 
 const nonBlank = (l: ScreenLine): boolean => l.text.trim() !== ''
-const blocked = (lines: ScreenLine[]): boolean => lines.some((l) => BLOCKING_RE.some((re) => re.test(l.text)))
+const blocked = (lines: ScreenLine[]): boolean => lines.some((l) => BLOCKING_RE.some((re) => re.test(l.text))) || codexSandboxScreen(lines) !== null
+
+/** CXSB (2.1.3-beta.35): Codex's three Windows sandbox screens, by the words
+ *  codex-rs/tui/src/chatwidget/windows_sandbox_prompts.rs gives them
+ *  (rust-v0.153.4; pinned against the real programs by the conformance job,
+ *  CODEX_SANDBOX_SCREEN_WORDS). `setup-running`: its setup under way, the
+ *  status row "Setting up sandbox..." ("Hang tight, this may take a few
+ *  minutes") over the composer's "Input disabled until setup completes.";
+ *  `setup-failed`: "Couldn't set up your sandbox with Administrator
+ *  permissions" with "Try setting up admin sandbox again" and "Use Codex with
+ *  non-admin sandbox"; `setup-menu`: "Set up the Codex agent sandbox ..."
+ *  with "Set up default sandbox (requires Administrator permissions)" and
+ *  "Use non-admin sandbox (higher risk if prompt injected)". Each screen by
+ *  two of its rows, each read by a part short enough to stay on one row of a
+ *  narrow pane, and only in the screen's bottom rows, where Codex draws them:
+ *  a reply in the transcript that quotes one line of them is not one.
+ *  Nothing is ever typed into any of them (blocked). */
+export type CodexSandboxScreen = 'setup-running' | 'setup-failed' | 'setup-menu'
+export const CODEX_SANDBOX_SCREEN_WORDS = {
+  running: ['Setting up sandbox...', 'Hang tight, this may take a few minutes', 'Input disabled until setup completes.'],
+  failed: ['Couldn\'t set up your sandbox with Administrator permissions', 'Try setting up admin sandbox again', 'Use Codex with non-admin sandbox'],
+  menu: ['Set up the Codex agent sandbox', 'Set up default sandbox (requires Administrator permissions)', 'Use non-admin sandbox (higher risk if prompt injected)'],
+} as const
+/** The rows of each screen; two of a screen's rows read it. */
+const SANDBOX_SCREEN_RE: ReadonlyArray<[CodexSandboxScreen, readonly RegExp[]]> = [
+  ['setup-running', [/^\W{0,6}Setting up sandbox\.\.\./i, /Hang tight, this may take a few/i, /Input disabled until setup/i]],
+  ['setup-failed', [/Couldn.t set up your sandbox/i, /Try setting up admin sandbox/i, /Use Codex with non-admin/i]],
+  ['setup-menu', [/Set up the Codex agent sandbox/i, /Set up default sandbox \(/i, /Use non-admin sandbox \(/i]],
+]
+const SANDBOX_SCREEN_ROWS_NEEDED = 2
+/** How many of the screen's last non-blank rows a sandbox screen is read in:
+ *  its popup, the status row, the composer and the footer. */
+const SANDBOX_SCREEN_ROWS = 16
+
+/** Which of Codex's sandbox screens the live screen shows, or null. */
+export function codexSandboxScreen(lines: ScreenLine[] | null | undefined): CodexSandboxScreen | null {
+  if (!lines || lines.length === 0) return null
+  const bottom = lines.filter(nonBlank).slice(-SANDBOX_SCREEN_ROWS)
+  for (const [kind, res] of SANDBOX_SCREEN_RE) {
+    if (res.filter((re) => bottom.some((l) => re.test(l.text))).length >= SANDBOX_SCREEN_ROWS_NEEDED) return kind
+  }
+  return null
+}
 
 /** The index of the composer row: the last row with the prompt glyph. */
 function composerIndex(lines: ScreenLine[]): number {
@@ -442,6 +484,9 @@ function composerContent(row: ScreenLine): string {
  *  not (codexTitleBusy). */
 function layout(lines: ScreenLine[] | null | undefined, models?: readonly string[] | null, startup = true, title?: string | null): { screen: CodexScreenKind; text: string; footer: ScreenLine | null } {
   if (!lines || lines.length === 0) return { screen: 'no-prompt', text: '', footer: null }
+  // CXSB: Codex's sandbox setup under way is its own kind (not ready, not
+  // busy: its status row is no turn); its failure and its menu are blocked.
+  if (codexSandboxScreen(lines) === 'setup-running') return { screen: 'sandbox-setup', text: '', footer: null }
   if (blocked(lines)) return { screen: 'blocked', text: '', footer: null }
   const shown = lines.filter(nonBlank)
   const i = composerIndex(shown)

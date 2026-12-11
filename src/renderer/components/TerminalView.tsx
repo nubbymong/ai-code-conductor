@@ -23,6 +23,7 @@ import {
 } from './terminal/staleGlyphRepaint'
 import { useSessionStore } from '../stores/sessionStore'
 import { useRestartSession, restartPartnerNow, restartSessionNow } from '../hooks/useRestartSession'
+import { useSandboxNotice } from '../hooks/useSandboxNotice'
 import { persistLastUsedAccount, persistSessionProviderAccount } from '../session-persistence'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useAccountGateStore, GATE_CANCELLED } from '../stores/accountGateStore'
@@ -401,6 +402,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
 
   // Extracted hooks
   useStatuslineSubscription(sessionId)
+  // 2.1.3-beta.35 (CXSB): a sandbox setup is a toast with an action, never a tab that looks stuck.
+  useSandboxNotice(sessionId)
   useEffortSubscription(sessionId)
   useWatchdogSubscription(sessionId)
   useAccountIdentitySubscription(sessionId)

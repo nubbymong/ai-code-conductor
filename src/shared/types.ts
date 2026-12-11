@@ -533,6 +533,17 @@ export interface StatuslineData {
    *  Only the name pickup's key for one conversation (sessionNamePickup.ts);
    *  never a route. */
   conversationId?: string
+  /** 2.1.3-beta.35 (CXSB, Part 3): the sandbox screen the session's program
+   *  shows, set by main alone from its own reading of the run's screen (the
+   *  sentinel path drops every object a payload names): its setup under way,
+   *  its failure, or its menu, and since when (ms); null: none any more. */
+  sandboxState?: SessionSandboxState | null
+}
+
+/** A session's sandbox screen (StatuslineData.sandboxState). */
+export interface SessionSandboxState {
+  kind: 'setup-running' | 'setup-failed' | 'setup-menu'
+  since: number
 }
 
 /**
