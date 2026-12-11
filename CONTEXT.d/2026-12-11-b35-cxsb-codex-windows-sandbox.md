@@ -401,10 +401,10 @@ Security-sensitive touches in this lane:
   line say exactly this: three rows or more; a wrap at a space inside
   the folder; a wrap between the folder and the conversation's title
   (before its dot, or after it with the title whole on row two); a cut
-  beside a character of the folder that is not a plain English letter,
-  digit or ordinary punctuation (Chinese, Japanese, a long dash: the
-  reader takes every character past ASCII as one letter); two spaces in
-  a row; a pane whose width is not known.
+  beside a character of the folder that is not a letter (accented ones
+  count as letters), digit or ordinary punctuation (Chinese, Japanese,
+  a long dash: the reader takes every character past ASCII as one
+  letter); two spaces in a row; a pane whose width is not known.
 - NIT 2: the user guide (the sandbox toast sentence) and the tip say
   what the Feature Guide says: a session that re-attached after the app
   restarted or updated shows Sandbox unavailable only once it is
@@ -419,7 +419,7 @@ Security-sensitive touches in this lane:
   read, and its warning says the time limit, not the rule's raw text.
   Account profiles already asked again (round 4). The real owner-only
   suite's cases get 150 s each: a case makes up to six real calls, each
-  ended by the rule at 30 s, and on a slow runner (run 48680785804's
+  bounded at 30 s by the rule, and on a slow runner (run 48680785804's
   first case was ended at 30000 ms) the calls can each finish in time and
   add up past a case's own bound. This suite calls the rule directly and
   never asks again, so a call ended at its limit still fails its case;
@@ -451,8 +451,9 @@ Security-sensitive touches in this lane:
   break). The Feature Guide's known issue and its pinned test, the changelog
   line and `CHANGELOG.md`, the round 5 list above, ADR-037's #582 note and
   the break-table comment in `codex-screen.ts` now say it: a cut beside a
-  character of the folder that is not a plain English letter, digit or
-  ordinary punctuation (Chinese, Japanese, a long dash). The same finding's
+  character of the folder that is not a letter (accented ones count as
+  letters), digit or ordinary punctuation (Chinese, Japanese, a long
+  dash). The same finding's
   small point is fixed: a folder read after its drive letter is one outside
   the user folder (`F:`, `C:\src`), not only one on another drive.
 - NIT 2: the real owner-only suite's 150 s budget said it was one
@@ -471,5 +472,24 @@ Security-sensitive touches in this lane:
   Feature Guide test carries the new wording. No file outside the lane's list
   was touched this round, and nothing on a security-sensitive path (ADR-009
   note for planning #320: none this round).
+- CI: dispatched once on this round's final tip with the helper, the
+  Windows tests and the rc at 0.172.0; the result is in the lane's report.
+
+### Review round 7 (the Opus recheck of round 6: two NITs, both words)
+
+- NIT 1: round 6 said flatly that a folder with characters other than
+  plain English letters, digits and ordinary punctuation is not read when
+  cut beside one; an accented letter is read (Codex gives it the letter
+  class, as the reader does). The Feature Guide's known issue and its
+  pinned test, the changelog line and `CHANGELOG.md`, the round 5 and
+  round 6 lines above and ADR-037's #582 note now say: characters other
+  than letters (accented ones too), digits and ordinary punctuation (such
+  as Chinese or Japanese characters, or a long dash), cut beside one. The
+  `codex-screen.ts` comments were already right and are unchanged.
+- NIT 2: the round 5 NIT 3 line now says each real call is bounded at 30 s
+  by the rule, not ended by it.
+- Words only: no behaviour change, no new guard, no mutant. Nothing on a
+  security-sensitive path (ADR-009 note for planning #320: none this
+  round).
 - CI: dispatched once on this round's final tip with the helper, the
   Windows tests and the rc at 0.172.0; the result is in the lane's report.
