@@ -790,7 +790,7 @@ describe('the per-launch confirm asked before a later launch', () => {
 // confirm: no new flow.
 describe('the per-launch confirm: Use another account opens the Switch Account dialog', () => {
   const ask = (sessionId: string, over: Record<string, unknown> = {}) =>
-    useLaunchAckStore.getState().requestChoice({ sessionId, sessionLabel: sessionId, accountName: "This computer's Codex (~/.codex)", email: 'alex@example.com', external: true, unknown: false, accountId: 'acc-local', offerSwitch: true, ...over } as never)
+    useLaunchAckStore.getState().request({ sessionId, sessionLabel: sessionId, accountName: "This computer's Codex (~/.codex)", email: 'alex@example.com', external: true, unknown: false, accountId: 'acc-local', ...over } as never)
   const click = (testId: string) => act(() => { (document.querySelector(`[data-testid="${testId}"]`) as HTMLButtonElement).click() })
   const items = () => Array.from(document.querySelectorAll('[data-testid="launch-ack-more-menu"] [role="menuitem"]')).map((i) => i.textContent)
   let mono = 5_000
@@ -846,22 +846,17 @@ describe('the per-launch confirm: Use another account opens the Switch Account d
     useLaunchAckStore.getState().withdraw('s-elsewhere')
   })
 
-  it('the store: a plain request never resolves as a switch, and a switch to nothing or to the same account is ignored', async () => {
+  it('the store: a question is answered yes or no and nothing else; withdrawn is a no', async () => {
+    // No third answer: O5's "launch on another account instead" went with
+    // the confirm's in-place picker, and with it the store's way to give it.
+    expect(Object.keys(useLaunchAckStore.getState())).not.toContain('switchAccount')
+    expect(Object.keys(useLaunchAckStore.getState())).not.toContain('requestChoice')
     let plain!: Promise<boolean>
-    act(() => { plain = useLaunchAckStore.getState().request({ sessionId: 'p-1', sessionLabel: 'p', accountName: 'x', external: true, unknown: false, accountId: 'acc-local' }) })
+    act(() => { plain = ask('p-1') })
+    expect(Object.keys(useLaunchAckStore.getState().queue[0])).not.toContain('offerSwitch')
     const id = useLaunchAckStore.getState().queue[0].requestId
-    useLaunchAckStore.getState().switchAccount(id, 'acc-work')
-    expect(useLaunchAckStore.getState().isPending('p-1')).toBe(true)
     useLaunchAckStore.getState().answer(id, true)
     await expect(plain).resolves.toBe(true)
-    let offered!: Promise<unknown>
-    act(() => { offered = ask('o-1') })
-    const oid = useLaunchAckStore.getState().queue[0].requestId
-    useLaunchAckStore.getState().switchAccount(oid, '')
-    useLaunchAckStore.getState().switchAccount(oid, 'acc-local')
-    expect(useLaunchAckStore.getState().isPending('o-1')).toBe(true)
-    useLaunchAckStore.getState().switchAccount(oid, 'acc-work')
-    await expect(offered).resolves.toEqual({ switchTo: 'acc-work' })
     // Withdrawn is a no, as before.
     let gone!: Promise<unknown>
     act(() => { gone = ask('w-1') })
