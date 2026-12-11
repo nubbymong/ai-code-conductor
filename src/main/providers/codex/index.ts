@@ -367,11 +367,15 @@ export class CodexProvider implements SessionProvider {
       const out = await prepareCodexHookFolders({ dataDir, scriptsDir, plainDir }, secureFolders, kept)
       if (out.ran) {
         const why = out.detail.length ? ` (${out.detail.join('; ')})` : ''
+        // beta.35 (CXSB round 5): a check the rule's time limit ended is said as that,
+        // never as the folder not being this user's alone (it read nothing of it).
+        if (out.askedAgain && !out.timedOut) logInfo('[codex] hooks: the owner-only check of the hook folders ran past its time limit, so it was asked once more')
         // Round 3 (F3): said, never silent, when Codex sessions will have no hooks.
-        if (!out.root) logWarn(`[codex] hooks: the hook folder in the data folder is not a real folder that this user alone owns, and could not be made one${why}, so Codex sessions get no hooks`)
+        if (out.timedOut) logWarn('[codex] hooks: the owner-only check of the hook folders ran past its time limit twice, so Codex sessions get no hooks for now; it is asked again later')
+        else if (!out.root) logWarn(`[codex] hooks: the hook folder in the data folder is not a real folder that this user alone owns, and could not be made one${why}, so Codex sessions get no hooks`)
         // Round 2 (R7): and when the shim route will have none.
         if (plainWordMissing) logWarn('[codex] hooks: the path of the local app data folder is not a plain word, so a Codex installed with npm gets no hooks here')
-        else if (out.plain === false) logWarn(`[codex] hooks: the plain-path copy of the hook wrapper could not be made (or its folders made this user's alone)${why}, so a Codex installed with npm gets no hooks until the app starts again`)
+        else if (out.plain === false && !out.timedOut) logWarn(`[codex] hooks: the plain-path copy of the hook wrapper could not be made (or its folders made this user's alone)${why}, so a Codex installed with npm gets no hooks until the app starts again`)
       }
       return out.root
     } catch (err) {

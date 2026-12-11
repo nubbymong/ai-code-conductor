@@ -40,8 +40,11 @@ import { isPlainScriptFile, isRealScriptFolder, deployFailedThisRun } from './sc
 
 /** One folder's answer from the rule (owner-only-folders.ts
  *  OwnerOnlyFolderResult). `unread`: the call gave no read of this folder at
- *  all (it could not run or end), as against a folder read and refused. */
-export interface ScriptFolderAnswer { dir: string; ok: boolean; detail?: string; unread?: true }
+ *  all (it could not run or end), as against a folder read and refused.
+ *  `timedOut` (beta.35): the call was ended by its time limit, so it read
+ *  nothing: asked once more like any other answer with no read, and a second
+ *  such answer is said as that, never as the folder's rights. */
+export interface ScriptFolderAnswer { dir: string; ok: boolean; detail?: string; unread?: true; timedOut?: true }
 
 /** The owner-only rule, injected (owner-only-folders.ts secureScriptFoldersRule):
  *  given folders in order, says per folder whether it is now this user's and
@@ -72,10 +75,15 @@ async function askRule(secure: SecureScriptFolders, dirs: readonly string[], ask
 }
 
 /** The rule gave no read of this folder: no answer for it, or one that says
- *  `unread`. Never a refusal. */
+ *  `unread` or `timedOut`. Never a refusal. */
 function noRead(a: Asked | undefined): boolean {
-  return !a?.answer || a.answer.unread === true
+  return !a?.answer || a.answer.unread === true || a.answer.timedOut === true
 }
+
+/** Why a folder the rule's call, asked twice, gave no read of because it ran
+ *  past its time limit (beta.35, CXSB round 5): a slow start of Windows
+ *  PowerShell, not a verdict on the folder's rights. */
+const TIMED_OUT_WORDS = 'the owner-only check ran past its time limit'
 
 /** How long a local launch waits for this run's check and deploys, counted
  *  from that launch's own ask (awaitScriptFolders). Not a deadline counted
@@ -191,9 +199,11 @@ export async function secureScriptFolders(resourcesDir: string, secure: SecureSc
       }
       const why = !answer
         ? failure ?? 'no answer'
-        : answer.ok !== true || answer.unread === true
-          ? String(answer.detail ?? 'refused')
-          : now === null ? 'it has no file id' : 'another folder took its place while it was checked'
+        : answer.timedOut === true
+          ? TIMED_OUT_WORDS
+          : answer.ok !== true || answer.unread === true
+            ? String(answer.detail ?? 'refused')
+            : now === null ? 'it has no file id' : 'another folder took its place while it was checked'
       refused.push({ name: path.basename(dir), why })
     }
   } catch (err) {
