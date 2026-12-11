@@ -80,7 +80,7 @@ import { codexExtraArgsProblem, codexExtraArgWords } from '../../../shared/extra
 import { CODEX_MIN_SUPPORTED_VERSION, classifyCodexVersion } from './cli-contract'
 import { CODEX_HOOK_EVENTS, codexHookConfigArgs } from './hooks'
 import { CODEX_CONVERSATION_ID_RE } from './rollout-lookup'
-import { codexConductorToolFlags, codexDaemonAutoStartOffArgs, codexLeadingFlags, codexRelayEntries } from './session-flags'
+import { codexConductorToolFlags, codexDaemonAutoStartOffArgs, codexLeadingFlags, codexRelayEntries, codexWindowsSandboxChoice, type CodexWindowsSandboxFacts } from './session-flags'
 import { CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_STATUS_KEEP, codexRemoteHookFields, codexRemoteStatusLine } from './remote-status'
 import { isOpaqueId } from '../../../shared/providers/ids'
 import { underHostHome } from '../../../shared/account-folder'
@@ -148,10 +148,12 @@ export function codexRemoteResume(o: Pick<RemoteLaunchOptions, 'conversation' | 
  *  is and why). Throws when the config names no Codex options, its extra
  *  arguments are refused, or the helper's path cannot be put in a hook
  *  command safely. */
-export function codexRemoteArgs(o: RemoteLaunchOptions, helper: RemoteHelperCommands): string[] {
+export function codexRemoteArgs(o: RemoteLaunchOptions, helper: RemoteHelperCommands, m?: Pick<RemoteLaunchMachine, 'flavour' | 'codex'>): string[] {
   const co = o.codexOptions
   if (!co) throw new Error('a Codex session needs its config\'s Codex options')
-  const flags = codexLeadingFlags(co)
+  // CXSB (2.1.3-beta.35, Part 5.1): the Windows sandbox, by the rule a
+  // launch on this computer takes, from the same function.
+  const flags = codexLeadingFlags(co, { choice: codexWindowsSandboxChoice(co.permissionsPreset, codexRemoteSandboxFacts(m)) })
   if (o.tools) {
     // The session helper's relay in place of the loopback address, its
     // credential variable and the switch on (as a held session's launch).
@@ -167,6 +169,19 @@ export function codexRemoteArgs(o: RemoteLaunchOptions, helper: RemoteHelperComm
     flags.push(...codexExtraArgWords(co.extraArgs))
   }
   return [...codexRemoteResume(o), ...flags]
+}
+
+/** CXSB (2.1.3-beta.35, Part 5.1): what a Windows machine's choice is made
+ *  from: its flavour and the version its last Check read, and nothing else.
+ *  Core asks a launch twice and refuses one whose arguments change with what
+ *  was read on the host (types.ts ProviderRemoteLaunch), so the rule's other
+ *  facts (the account folder's setup marker, the machine's MXC check) can
+ *  only come from the machine's Check record, which carries neither today:
+ *  a Windows machine's tab takes the non-admin sandbox, which needs no setup,
+ *  and an administrator setup, whose prompt no one can answer through the
+ *  helper, is never started by a tab there. Off Windows: no choice. */
+export function codexRemoteSandboxFacts(m: Pick<RemoteLaunchMachine, 'flavour' | 'codex'> | undefined): CodexWindowsSandboxFacts {
+  return { windows: m?.flavour === 'windows', version: m?.codex?.version ?? null }
 }
 
 /** The hook mode as Codex runs it for every event: the helper by its path
@@ -461,7 +476,7 @@ export const codexRemoteLaunch: ProviderRemoteLaunch = {
     if (o.signIn) return codexSignInLaunch(o, m)
     return {
       program: codexRemoteProgram(m),
-      args: codexRemoteArgs(o, helper),
+      args: codexRemoteArgs(o, helper, m),
       // On an account's own folder there, that folder is its CODEX_HOME.
       env: codexRemoteEnv(helper, o),
       files: [{ name: CODEX_REMOTE_LAUNCH_FILE, content: codexRemoteLaunchFile(o, helper) }],

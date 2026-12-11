@@ -57,7 +57,8 @@
 // imports no shared module that reaches the other provider's package. It is
 // required: a pane is never fed unclamped output.
 import { Terminal } from '@xterm/headless'
-import { readXtermScreen, readCodexScreen, codexComposerDraft, type ScreenLine } from '../../../shared/codex-screen'
+import { readXtermScreen, readCodexScreen, codexComposerDraft, codexSandboxScreen, codexMxcFailureRow, type ScreenLine } from '../../../shared/codex-screen'
+import type { SessionSandboxState } from '../../../shared/types'
 import { codexImagePlaceholderShown, codexScreenPastPlaceholder } from '../../../shared/codex-image-screen'
 import type { SubmitTextResult } from '../../../shared/types'
 import type { HeldScreenRows, RunScreenClipboardResult } from '../types'
@@ -109,6 +110,124 @@ interface RunScreen {
   /** A run on another machine (2.1.3-beta.25 plan phase 3): the models its
    *  footer must name, where known; absent: any model (the local rule). */
   models?: () => readonly string[] | null
+  /** CXSB: the run's sandbox screen watch (watchSandbox), and where its
+   *  states go (onCodexSandboxScreen; RemoteScreen.sandbox). */
+  sandbox?: SandboxWatch
+  sandboxSink?: CodexSandboxSink
+  /** Review round 2: the launch was given MXC (onCodexSandboxScreen), so
+   *  Codex's MXC refusal is read on its screen; no other run reads it. */
+  sandboxMxc?: boolean
+}
+
+// CXSB (2.1.3-beta.35, Part 3): CODEX'S SANDBOX SCREENS. A run whose output
+// names Codex's sandbox or MXC (or whose last read showed one of its sandbox
+// screens) has its screen read again a moment later, from whichever source
+// the run has (the pane here, or its holder's on a held or remote run), at
+// most once a second; a change in which of the three screens it shows (setup
+// under way, its failure, its menu; src/shared/codex-screen.ts
+// codexSandboxScreen), or Codex's words that a command could not run in MXC
+// (codexMxcFailureRow: from then on for the whole run, as every command of
+// that run fails the same way), goes to the run's one sink, which carries it
+// to the tab as its state. Nothing is typed: the screens are Codex's, and the
+// composer rule holds every key off them. A run that ends, or a new run of
+// the session, ends its state, and its sink goes with it. Only a run with a
+// sink is watched: the launch that knows its window gives one (a launch
+// here, held or not, and a kept session taken over: lifecycle.ts), and a run
+// on another machine through the helper gets the one its opener gives
+// (RemoteScreen.sandbox); nothing is sent to any other window.
+
+/** One sandbox state as the run's sink is told it: which, and since when;
+ *  `detail`, for an MXC refusal, Codex's own words on the row that said it
+ *  (for the log; never sent to the tab). */
+export type CodexSandboxState = SessionSandboxState & { detail?: string }
+export type CodexSandboxSink = (sessionId: string, state: CodexSandboxState | null) => void
+interface SandboxWatch { state: CodexSandboxState | null; timer: ReturnType<typeof setTimeout> | null; tail: string; mxc: string | null }
+/** How long after a chunk that names Codex's sandbox the screen is read. */
+export const SANDBOX_READ_DELAY_MS = 1_000
+/** The words a chunk is looked at again for: any one of the three screens'
+ *  (codex-screen.ts CODEX_SANDBOX_SCREEN_WORDS), or MXC
+ *  (CODEX_MXC_FAILURE_WORDS), read across a chunk's boundary by the last few
+ *  characters of the chunk before. */
+const SANDBOX_TRIGGER_RE = /sandbox|Input disabled|Administrator|non-admin|MXC/i
+const SANDBOX_TAIL = 24
+
+/** Where the session's current run's sandbox states go (null: nowhere, and
+ *  no watch). The run's own: a new run of the session starts with none (a
+ *  remote run with its opener's), and it goes when the run ends. `mxc`: the
+ *  launch was given MXC, the one run whose screen Codex's MXC refusal is
+ *  read on (review round 2: a launch given another sandbox and a run on
+ *  another machine are never given MXC, so the words there are a command's
+ *  output). Review round 3: a take-over can be an MXC run (it binds a held
+ *  run this app launched, with the launch's sandbox entry), but it carries
+ *  no record of the sandbox its launch was given, so it is armed without
+ *  `mxc` and its MXC refusal is not read: an accepted gap (Codex's own rows
+ *  still show it, and the next launch given MXC reads it). */
+export function onCodexSandboxScreen(sessionId: string, sink: CodexSandboxSink | null, opts: { mxc?: boolean } = {}): void {
+  const run = runs.get(sessionId)
+  if (!run) return
+  if (sink) {
+    run.sandboxSink = sink
+    run.sandboxMxc = opts.mxc === true
+  } else {
+    delete run.sandboxSink
+    delete run.sandboxMxc
+  }
+}
+
+function tellSandbox(sessionId: string, run: RunScreen, state: CodexSandboxState | null): void {
+  try { run.sandboxSink?.(sessionId, state) } catch { /* the sink's own */ }
+}
+
+/** The sandbox state the session's run showed at its last read, or null. */
+export function codexSandboxStateOf(sessionId: string): CodexSandboxState | null {
+  return runs.get(sessionId)?.sandbox?.state ?? null
+}
+
+function watchSandbox(sessionId: string, run: RunScreen, data: string): void {
+  if (!run.sandboxSink && !run.sandbox?.state) return
+  const w = run.sandbox ?? (run.sandbox = { state: null, timer: null, tail: '', mxc: null })
+  // An MXC refusal stands for the rest of the run: nothing more to read.
+  if (w.state?.kind === 'mxc-unavailable') return
+  const named = SANDBOX_TRIGGER_RE.test(w.tail + data)
+  w.tail = data.slice(-SANDBOX_TAIL)
+  if ((!named && w.state === null) || w.timer !== null) return
+  w.timer = setTimeout(() => {
+    w.timer = null
+    void readSandbox(sessionId, run, w)
+  }, SANDBOX_READ_DELAY_MS)
+}
+
+async function readSandbox(sessionId: string, run: RunScreen, w: SandboxWatch): Promise<void> {
+  if (runs.get(sessionId) !== run) return
+  let kind: CodexSandboxState['kind'] | null
+  try {
+    const shot = await readCodexScreenOnce(sessionId)
+    // No reading (a holder's read that failed, a pane not drawn in time): the state stands until one.
+    if (!shot || runs.get(sessionId) !== run) return
+    if (w.mxc === null && run.sandboxMxc === true) w.mxc = codexMxcFailureRow(shot.lines)
+    kind = codexSandboxScreen(shot.lines) ?? (w.mxc !== null ? 'mxc-unavailable' : null)
+  } catch { return }
+  const was = w.state
+  if ((was?.kind ?? null) === kind) return
+  w.state = kind ? { kind, since: Date.now(), ...(kind === 'mxc-unavailable' && w.mxc ? { detail: w.mxc } : {}) } : null
+  logInfo(`[codex-sandbox] ${sessionId}: ${kind ? `Codex shows ${kind === 'setup-running' ? 'its sandbox setup under way' : kind === 'setup-failed' ? 'its sandbox setup failure' : kind === 'setup-menu' ? 'its sandbox setup menu' : 'that a command could not run in MXC'}` : 'Codex no longer shows a sandbox screen'}`)
+  tellSandbox(sessionId, run, w.state)
+}
+
+/** A run's watch ends with it: its read is dropped, and a state it showed is
+ *  ended for the tab. */
+function endSandbox(sessionId: string, run: RunScreen): void {
+  const w = run.sandbox
+  if (w) {
+    if (w.timer !== null) clearTimeout(w.timer)
+    w.timer = null
+    if (w.state !== null) {
+      w.state = null
+      tellSandbox(sessionId, run, null)
+    }
+  }
+  delete run.sandboxSink
+  delete run.sandboxMxc
 }
 
 const runs = new Map<string, RunScreen>()
@@ -136,7 +255,8 @@ export function openCodexScreen(sessionId: string, opts: { cols: number; rows: n
   const remote = opts.remote && typeof opts.remote.read === 'function' ? opts.remote : undefined
   const source: ScreenSource = remote ? { kind: 'holder', read: remote.read } : typeof opts.held === 'function' ? { kind: 'first-byte', held: opts.held } : openPane(cols, rows)
   if (remote) logInfo(`[codex-screen] ${sessionId}: on another machine through the session helper, so its composer rule reads the holder's screen there, by the stricter check`)
-  runs.set(sessionId, { clamp: opts.clamp, write: opts.write, current: opts.current, chain: Promise.resolve(), cols, rows, source, ...(remote ? { models: remote.models } : {}) })
+  const sink = remote && typeof remote.sandbox === 'function' ? remote.sandbox : undefined
+  runs.set(sessionId, { clamp: opts.clamp, write: opts.write, current: opts.current, chain: Promise.resolve(), cols, rows, source, ...(remote ? { models: remote.models } : {}), ...(sink ? { sandboxSink: (_id: string, state: CodexSandboxState | null) => sink(state ? { kind: state.kind, since: state.since } : null) } : {}) })
 }
 
 /** 2.1.3-beta.25 plan phase 3: a run on another machine through the session
@@ -145,6 +265,10 @@ export function openCodexScreen(sessionId: string, opts: { cols: number; rows: n
 export interface RemoteScreen {
   read: HeldScreenRead
   models: () => readonly string[] | null
+  /** CXSB (2.1.3-beta.35): where the run's sandbox states go (the tab's
+   *  window, through its opener); absent: nowhere, and no watch. Told the
+   *  state only: never Codex's words. */
+  sandbox?: (state: SessionSandboxState | null) => void
 }
 
 /** The models a run's footer must name: a run on another machine's, where
@@ -177,8 +301,10 @@ export function feedCodexScreen(sessionId: string, data: string): void {
   if (!run) return
   if (run.source.kind === 'first-byte') decideAtFirstByte(sessionId, run, run.source.held)
   const source = run.source
-  if (source.kind !== 'pane') return
-  try { source.term.write(run.clamp(data, source.clampState)) } catch { /* a pane never breaks the data path */ }
+  if (source.kind === 'pane') {
+    try { source.term.write(run.clamp(data, source.clampState)) } catch { /* a pane never breaks the data path */ }
+  }
+  try { watchSandbox(sessionId, run, data) } catch { /* the watch never breaks the data path */ }
 }
 
 /** Keep the pane at the real pane's size, so wrapping and the composer's
@@ -198,6 +324,7 @@ export function closeCodexScreen(sessionId: string): void {
   const run = runs.get(sessionId)
   if (!run) return
   runs.delete(sessionId)
+  endSandbox(sessionId, run)
   if (run.source.kind === 'pane') {
     try { run.source.term.dispose() } catch { /* already gone */ }
   }
@@ -468,7 +595,7 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
   }
   const state = ({ lines, title }: ImageShot): 'ready' | 'blocked' | 'waiting' => {
     const shown = readCodexScreen(lines, models, { title })
-    if (shown.screen === 'blocked') return 'blocked'
+    if (shown.screen === 'blocked' || shown.screen === 'sandbox-setup') return 'blocked'
     return shown.screen === 'ready' && shown.text === '' ? 'ready' : 'waiting'
   }
 

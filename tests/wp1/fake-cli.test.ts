@@ -84,7 +84,12 @@ if (a === 'debug models --bundled') {
   process.stdout.write(JSON.stringify({ models: [{ slug: 'gpt-5.5', display_name: 'GPT-5.5', visibility: 'list', priority: 2 }, { slug: 'gpt-5.4', display_name: 'GPT-5.4', visibility: 'hide', priority: 1 }, { slug: 'gpt-6-astra', display_name: 'GPT-6-Astra', visibility: 'list', priority: 1 }] }) + '\\n')
   process.exit(0)
 }
-if (a === 'exec --json --ephemeral --skip-git-repo-check --ignore-user-config --ignore-rules --disable hooks --sandbox read-only --disable shell_tool --disable unified_exec --disable apps --disable plugins --disable browser_use --disable computer_use --disable image_generation --disable view_image --disable multi_agent --disable multi_agent_v2 --disable sleep_tool --disable code_mode --disable code_mode_host -c web_search=disabled -c model_reasoning_effort=medium -c agents.enabled=false -') {
+// 2.1.3-beta.35 (CXSB): on Windows a review carries the non-admin sandbox
+// entry just before its prompt's '-' (cli-runner.ts); the line it answers
+// is the constant either way.
+const winEntry = ' -c windows.sandbox=unelevated -'
+const reviewLine = process.platform === 'win32' && a.endsWith(winEntry) ? a.slice(0, -winEntry.length) + ' -' : a
+if (reviewLine === 'exec --json --ephemeral --skip-git-repo-check --ignore-user-config --ignore-rules --disable hooks --sandbox read-only --disable shell_tool --disable unified_exec --disable apps --disable plugins --disable browser_use --disable computer_use --disable image_generation --disable view_image --disable multi_agent --disable multi_agent_v2 --disable sleep_tool --disable code_mode --disable code_mode_host -c web_search=disabled -c model_reasoning_effort=medium -c agents.enabled=false -') {
   // A review (WP2 5a): reports what reached it -- the request from stdin, its
   // working folder, any Conductor variable -- as the pinned JSONL events.
   let d = ''
@@ -400,7 +405,10 @@ describe('the text-only analysis against the fake Codex CLI (real processes; P3.
     expect(r, JSON.stringify(r)).toMatchObject({ ok: true })
     const seen = JSON.parse(r.ok ? r.text : '{}') as { argv: string[]; cwd: string }
     const want = codexCommandLine('/x/codex', 'analysis', 'linux', {})
-    expect(seen.argv).toEqual('refused' in want ? null : want.args)
+    // 2.1.3-beta.35 (CXSB): on Windows the run carries the non-admin sandbox
+    // entry just before its prompt's '-'; elsewhere the constant.
+    const constant = 'refused' in want ? null : want.args
+    expect(seen.argv).toEqual(constant && IS_WIN ? [...constant.slice(0, -1), '-c', 'windows.sandbox=unelevated', '-'] : constant)
     expect(seen.argv).toContain('project_root_markers=[]')
     expect(fs.realpathSync.native(seen.cwd)).toBe(fs.realpathSync.native(folder))
   }, 60_000)

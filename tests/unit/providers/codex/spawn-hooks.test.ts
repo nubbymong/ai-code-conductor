@@ -50,9 +50,11 @@ vi.mock('../../../../src/main/conductor-mcp-server', () => ({
   issueMcpSessionToken: () => 'tok',
 }))
 const warns = vi.hoisted(() => [] as string[])
+const infos = vi.hoisted(() => [] as string[])
 vi.mock('../../../../src/main/debug-logger', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../../src/main/debug-logger')>()),
   logWarn: (...a: unknown[]) => { warns.push(a.map(String).join(' ')) },
+  logInfo: (...a: unknown[]) => { infos.push(a.map(String).join(' ')) },
 }))
 // [host] The real logger kept above keeps its log inside the test's own folder, never
 // the installed app's (tests/helpers/test-data-dir.ts).
@@ -67,7 +69,7 @@ vi.mock('../../../../src/main/config-manager', async (importOriginal) => ({
 }))
 
 import { CodexProvider } from '../../../../src/main/providers/codex'
-import { codexHookCommand, codexHookConfigArgs, codexPlainWrapperDir, __setCodexLocalAppDataForTests, __resetCodexHookFoldersForTests, CODEX_HOOK_FILE_ENV, CODEX_HOOK_FOLDERS_RETRY_MS } from '../../../../src/main/providers/codex/hooks'
+import { codexHookCommand, codexHookConfigArgs, codexPlainWrapperDir, __setCodexLocalAppDataForTests, __resetCodexHookFoldersForTests, prepareCodexHookFolders, CODEX_HOOK_FILE_ENV, CODEX_HOOK_FOLDERS_RETRY_MS } from '../../../../src/main/providers/codex/hooks'
 import { codexCmdExeTarget, CODEX_OPEN_ELSEWHERE_ENV, warmNodeExeOnPosix } from '../../../../src/main/providers/codex/spawn'
 import { __markScriptFoldersCheckedForTests, __resetScriptFoldersForTests, secureScriptFolders, scriptFoldersDeployed } from '../../../../src/main/script-folders'
 import { deployScriptFile } from '../../../../src/main/script-deploy'
@@ -103,6 +105,7 @@ afterEach(() => {
   __setCodexLocalAppDataForTests(null)
   __resetCodexHookFoldersForTests()
   warns.length = 0
+  infos.length = 0
   // TEST CLEANUP GUARD: only the folders this test made, by their own prefix, under the temp folder.
   for (const d of made.splice(0)) {
     if (!basename(d).startsWith(TEST_PREFIX) || dirname(d) !== realpathSync.native(tmpdir())) continue
@@ -463,6 +466,121 @@ describe('round 2 (R7): a plain-path copy that could not be made is said', () =>
     __setCodexLocalAppDataForTests(join(lad, 'Riley Smith'))
     await new CodexProvider().prepareHookFolders(res, secureWith(true))
     expect(warns.some((w) => /is not a plain word/.test(w))).toBe(true)
+  })
+})
+
+// beta.35 (CXSB round 5, NIT 3): the owner-only rule says `timedOut` on a call
+// it ended at its time limit (a slow start of Windows PowerShell: 30 s and more
+// on a CI runner, run 48822382732). That call read nothing of the folders, so
+// it is asked once more, and a second such answer is no verdict on their rights
+// either: said as the time limit, never as the folder not being this user's
+// alone. Mutations to prove these can fail: no second ask; a second ask on any
+// refusal; a second ask on some folders timing out, not every one; a second
+// time-out said as a refusal.
+describe('beta.35 (CXSB round 5): a hook-folder check the rule ended at its time limit is asked once more, never said as a refusal of the folders', () => {
+  const ranOut = (dirs: readonly string[]) => dirs.map((dir) => ({ dir, ok: false, detail: 'the rights could not be set or read (Command failed: killed)', timedOut: true }))
+  /** A rule answered by call number: `answers[i]` for the i-th call (the last one repeats). */
+  const byCall = (...answers: Array<(dirs: readonly string[]) => Array<{ dir: string; ok: boolean; detail?: string; timedOut?: boolean }>>) => {
+    const calls: string[][] = []
+    const rule = async (dirs: readonly string[]) => {
+      calls.push([...dirs])
+      return answers[Math.min(calls.length, answers.length) - 1](dirs)
+    }
+    return { rule, calls }
+  }
+  const passing = (dirs: readonly string[]) => dirs.map((dir) => {
+    try { mkdirSync(dir, { mode: 0o700 }) } catch { /* there already */ }
+    return { dir, ok: true, detail: 'owner-only' }
+  })
+  const hooksWarnings = () => warns.filter((w) => /\[codex\] hooks:/.test(w))
+
+  it('the first call ran out and the second passes: asked twice, the hook root ready, nothing warned, the second ask said', async () => {
+    const res = resources(true)
+    const r = byCall(ranOut, passing)
+    expect(await new CodexProvider().prepareHookFolders(res, r.rule)).toBe(true)
+    expect(r.calls).toHaveLength(2)
+    expect(r.calls[1]).toEqual(r.calls[0])
+    expect(hooksWarnings()).toEqual([])
+    expect(infos.filter((w) => /\[codex\] hooks: the owner-only check of the hook folders ran past its time limit, so it was asked once more/.test(w))).toHaveLength(1)
+  })
+
+  it('both calls ran out: no hook root, asked twice, said as the time limit once and never as the folder not being this user\'s alone', async () => {
+    const res = resources(true)
+    const r = byCall(ranOut, ranOut)
+    expect(await new CodexProvider().prepareHookFolders(res, r.rule)).toBe(false)
+    expect(r.calls).toHaveLength(2)
+    expect(hooksWarnings()).toHaveLength(1)
+    expect(hooksWarnings()[0]).toMatch(/ran past its time limit twice, so Codex sessions get no hooks for now/)
+    expect(warns.join('\n')).not.toMatch(/this user alone owns/)
+    expect(warns.join('\n')).not.toMatch(/Command failed/)
+    // Within the retry wait the same failure is the answer, and nothing more is asked or said.
+    warns.length = 0
+    expect(await new CodexProvider().prepareHookFolders(res, r.rule)).toBe(false)
+    expect(r.calls).toHaveLength(2)
+    expect(warns).toEqual([])
+  })
+
+  it.runIf(process.platform === 'win32')('with a plain-path copy to make (the resources folder\'s path has a space): two time-outs are said once, as the time limit, and the copy is not blamed on the rights', async (ctx) => {
+    const res = resources(true, 'AI Code Conductor')
+    const lad = tempDir()
+    __setCodexLocalAppDataForTests(lad)
+    if (!codexPlainWrapperDir(lad, res)) { ctx.skip(); return }
+    expect(await new CodexProvider().prepareHookFolders(res, byCall(ranOut, ranOut).rule)).toBe(false)
+    expect(hooksWarnings()).toHaveLength(1)
+    expect(hooksWarnings()[0]).toMatch(/ran past its time limit twice/)
+    expect(warns.some((w) => /plain-path copy of the hook wrapper could not be made/.test(w))).toBe(false)
+  })
+
+  it('the outcome says it: askedAgain after one time-out, and timedOut with the one detail after two', async () => {
+    const data = tempDir()
+    const scripts = tempDir()
+    const plan = { dataDir: data, scriptsDir: scripts, plainDir: null }
+    const once = await prepareCodexHookFolders(plan, byCall(ranOut, passing).rule)
+    expect(once).toMatchObject({ root: true, ran: true, askedAgain: true })
+    expect(once.timedOut).toBeUndefined()
+    __resetCodexHookFoldersForTests()
+    const twice = await prepareCodexHookFolders(plan, byCall(ranOut, ranOut).rule)
+    expect(twice).toMatchObject({ root: false, ran: true, askedAgain: true, timedOut: true })
+    expect(twice.detail).toEqual(['the owner-only check ran past its time limit twice, so it read nothing of the folders'])
+  })
+
+  it('a refusal that is no time-out is asked once, in the old words; an answer for another folder, or a pass, in the call is no time-out either', async () => {
+    const data = tempDir()
+    const scripts = tempDir()
+    const plan = { dataDir: data, scriptsDir: scripts, plainDir: null }
+    const refused = byCall((dirs) => dirs.map((dir) => ({ dir, ok: false, detail: 'not this user\'s alone' })))
+    const out = await prepareCodexHookFolders(plan, refused.rule)
+    expect(refused.calls).toHaveLength(1)
+    expect(out.askedAgain).toBeUndefined()
+    expect(out.timedOut).toBeUndefined()
+    expect(out.detail.join(' ')).toContain('not this user\'s alone')
+    __resetCodexHookFoldersForTests()
+    const other = byCall((dirs) => dirs.map(() => ({ dir: 'another', ok: false, timedOut: true })))
+    expect((await prepareCodexHookFolders(plan, other.rule)).askedAgain).toBeUndefined()
+    expect(other.calls).toHaveLength(1)
+    __resetCodexHookFoldersForTests()
+    const passed = byCall((dirs) => dirs.map((dir) => ({ dir, ok: true, timedOut: true })))
+    expect((await prepareCodexHookFolders(plan, passed.rule)).askedAgain).toBeUndefined()
+    expect(passed.calls).toHaveLength(1)
+  })
+
+  it('some of the folders timing out is no call ended by its limit: asked once, each in its own words', async () => {
+    const data = tempDir()
+    const scripts = tempDir()
+    const plain = join(tempDir(), 'base', 'plain')
+    const plan = { dataDir: data, scriptsDir: scripts, plainDir: plain }
+    const mixed = byCall((dirs) => dirs.map((dir, i) => (i === 1 ? { dir, ok: true, detail: 'owner-only' } : { dir, ok: false, detail: 'the rights could not be set or read (killed)', timedOut: true })))
+    const out = await prepareCodexHookFolders(plan, mixed.rule)
+    expect(mixed.calls).toHaveLength(1)
+    expect(mixed.calls[0]).toHaveLength(3)
+    expect(out.askedAgain).toBeUndefined()
+    expect(out.timedOut).toBeUndefined()
+    expect(out.detail).toHaveLength(2)
+    // An answer for the first folder alone is no answer for each folder, timed out or not.
+    __resetCodexHookFoldersForTests()
+    const short = byCall((dirs) => ranOut(dirs.slice(0, 1)))
+    expect((await prepareCodexHookFolders(plan, short.rule)).askedAgain).toBeUndefined()
+    expect(short.calls).toHaveLength(1)
   })
 })
 

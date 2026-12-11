@@ -218,6 +218,22 @@ describe('useStatuslineSubscription -- a helper tab\'s account and usage reasons
     expect(s1().usageBuckets).toEqual([fable])
   })
 
+  // 2.1.3-beta.35 (CXSB fix round, review MINOR): the sandbox state is its
+  // own step; the usage reason keeps its own pair (bars clear it, else a
+  // reason sets it), whatever else the update carries.
+  it('the sandbox state beside the usage reason: each taken on its own', () => {
+    helperTab()
+    renderHook(() => useStatuslineSubscription('s1'))
+    act(() => { cb!({ sessionId: 's1', remoteUsageNotShown: 'own-sign-in', usageBuckets: [], sandboxState: { kind: 'setup-menu', since: 3 } }) })
+    expect(s1().remoteUsageNotShown).toBe('own-sign-in')
+    expect(s1().sandboxState).toEqual({ kind: 'setup-menu', since: 3 })
+    act(() => { cb!({ sessionId: 's1', usageBuckets: [fable], remoteUsageNotShown: 'own-sign-in' }) })
+    expect(s1().remoteUsageNotShown).toBeUndefined()
+    expect(s1().sandboxState).toEqual({ kind: 'setup-menu', since: 3 })
+    act(() => { cb!({ sessionId: 's1', sandboxState: null }) })
+    expect(s1().sandboxState).toBeUndefined()
+  })
+
   it('a local session takes no account reason', () => {
     renderHook(() => useStatuslineSubscription('s1'))
     act(() => { cb!({ sessionId: 's1', remoteAccountNotShown: 'not-read' }) })

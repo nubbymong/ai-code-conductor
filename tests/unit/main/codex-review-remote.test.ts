@@ -127,6 +127,34 @@ const spec = (f: Fake, i = 0) => f.run.mock.calls[i][1] as HostRunSpec
 beforeEach(() => { recordReview.mockReset() })
 afterEach(() => { abortSessionReviews(SID) })
 
+// 2.1.3-beta.35 (CXSB fix round, review MINOR): a review on a Windows
+// machine carries the non-admin sandbox entry, as a review on Windows here
+// does (cli-runner.ts CODEX_NO_COMMAND_RUN_SANDBOX), just before the
+// prompt's `-`, so no Codex there can start its administrator setup from a
+// review; a machine of the other flavour gets the argv as before.
+describe('CXSB: the sandbox entry of a review on a Windows machine', () => {
+  it('the reviewer\'s argv by the machine\'s flavour', () => {
+    const plain = codexRemoteReview.args({ effort: 'high' })
+    if (!Array.isArray(plain)) throw new Error('refused')
+    expect(codexRemoteReview.args({ effort: 'high' }, { flavour: 'posix' })).toEqual(plain)
+    const win = codexRemoteReview.args({ effort: 'high' }, { flavour: 'windows' })
+    expect(win).toEqual([...plain.slice(0, -1), '-c', 'windows.sandbox=unelevated', '-'])
+    expect(plain.at(-1)).toBe('-')
+    expect(codexRemoteReview.args({ effort: 'none-such' }, { flavour: 'windows' })).toMatchObject({ refused: expect.any(String) })
+  })
+
+  it('the run takes the machine record\'s flavour', async () => {
+    const f = fake()
+    f.machine.value = { ...MACHINE, flavour: 'windows' }
+    const r = await review(f, { effort: 'high' })
+    expect(r.isError, r.text).toBe(false)
+    expect(spec(f).argv.slice(-3)).toEqual(['-c', 'windows.sandbox=unelevated', '-'])
+    const g = fake()
+    expect((await review(g, { effort: 'high' })).isError).toBe(false)
+    expect(spec(g).argv).not.toContain('windows.sandbox=unelevated')
+  })
+})
+
 describe('a review on the machine runs ADR-031\'s argv there, never here', () => {
   for (const choice of [{}, { effort: 'high' }, { model: 'gpt-host-1' }, { model: 'gpt-host-1', effort: 'low' }, { model: 'gpt-host-2', effort: 'xhigh' }] as Array<{ model?: string; effort?: string }>) {
     it(`the host argv is the local one for ${JSON.stringify(choice)}, after the machine's Codex`, async () => {

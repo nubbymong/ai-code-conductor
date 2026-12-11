@@ -278,26 +278,75 @@ describe('app knowledge and tips after P3.15', () => {
     expect(codexGuide).toMatch(/the app presses Codex.s own paste key, so the image shows as \[Image #1\] and no path is typed/)
     expect(codexGuide).not.toMatch(/Claude/)
   })
-  it('the known issue gives the Windows sandbox workaround: the administrator setup once, what the other choice does, and never an elevated app', () => {
+  // 2.1.3-beta.35 (CXSB): the app chooses Codex's Windows sandbox for each
+  // launch; the known issue says how, what the non-admin sandbox does, the
+  // tab's toast for a setup, and never an elevated app.
+  it('the known issue says the app chooses the Windows sandbox, in its order, and what each does', () => {
     const k = body('known-issues')
-    expect(k).toMatch(/On Windows, Codex edits files on its own only once its sandbox has been set up with administrator permission/)
-    // Round 1 (spec 2): what Codex itself says; the UAC prompt was never seen on the VM.
-    expect(k).toMatch(/Choose 1\. Set up default sandbox, which Codex says needs administrator permission/)
-    expect(k).not.toMatch(/Windows asks for administrator permission once/)
-    // Round 1 (spec 3): no question once a folder is trusted or 2 was chosen; the way back is not confirmed, and what to do meanwhile.
-    expect(k).toMatch(/asks only when you trust a new folder, so a folder you trusted before, or an earlier choice of 2, brings no question/)
-    // Round 2 (J6): the command Codex lists for it (the CLI fixtures' slash popup), not yet confirmed.
-    // Round 4 (P6): only after a choice of 2; the administrator prompt blocks Codex's input (the VM at 98455d52).
-    // Round 5 (R2): what the VM saw (the prompt left unanswered); a No was never tried, so nothing is said of it.
-    expect(k).toMatch(/After a choice of 2, Codex also lists a \/setup-default-sandbox command \(set up elevated agent sandbox\): it asks Windows for administrator permission, and Codex takes no input until that is answered; left unanswered, the session stays stuck, so unless you answer yes, close its tab\./)
-    expect(k).not.toMatch(/without a yes the session stays stuck/)
-    expect(k).toMatch(/Whether it then lets Codex edit on its own is not yet confirmed; until it is, approve each edit when Codex asks, and use Standard rather than Auto/)
-    expect(k).not.toMatch(/has not been confirmed yet/)
-    expect(k).toMatch(/2\. Use non-admin sandbox/)
+    expect(k).toMatch(/On Windows, the app chooses Codex's sandbox for each Codex session it starts on this computer, so Codex no longer asks how to set one up and no session waits on that question\./)
+    expect(k).toMatch(/It gives the MXC sandbox where the installed Codex is 0\.162\.0 or later and the app's own check of it on this computer passed/)
+    // Fix round (review MINOR): the check's answer is kept by Codex and the
+    // Windows version, not asked once for each Codex version.
+    expect(k).toMatch(/its answer is kept for that Codex and this version of Windows: a check that passed is not run again until Codex or Windows is updated, and one that did not pass runs again at the app's next start/)
+    expect(k).not.toMatch(/once for each Codex version/)
+    expect(k).toMatch(/Otherwise it gives the administrator sandbox where one is already set up for that Codex account/)
+    expect(k).toMatch(/sandbox = "unelevated" under \[windows\] in its config\.toml/)
+    expect(k).toMatch(/Otherwise it gives the non-admin sandbox, which needs no setup: the app never starts a new administrator setup\./)
+    expect(k).toMatch(/An administrator sandbox already set up for a Codex account is left in place, and the app does not remove it/)
     expect(k).toMatch(/on Standard Codex asks before every edit/)
     expect(k).toMatch(/on Auto every edit fails/)
-    expect(k).toMatch(/the same in a terminal outside the app/)
+    expect(k).toMatch(/the tab's toast says Sandbox setup with how many minutes it has run, and its Stop ends the session/)
+    // Fix round (review MAJOR): a command MXC could not run.
+    expect(k).toMatch(/If Codex could not run a command in the MXC sandbox, the toast says Sandbox unavailable with Restart/)
+    // Review round 4 (NIT 4): a take-over of an MXC run reads no refusal, so
+    // the words say which session shows no toast, and what to do.
+    expect(k).toMatch(/A Codex session that kept running through the session helper while the app restarted or updated, and re-attached, does not show Sandbox unavailable: restart that session, and its next start reads it\./)
+    expect(k).toMatch(/Nothing is typed into those screens\./)
+    // Fix round (review MINOR): /setup-default-sandbox is the user's own
+    // choice, can be long, and opens most of the user folder to reads.
+    expect(k).toMatch(/\/setup-default-sandbox command \(set up elevated agent sandbox\)\. Running it is your own choice, and the app never runs it/)
+    expect(k).toMatch(/it can take a long time on a large user folder/)
+    expect(k).toMatch(/it gives Codex's sandbox accounts read access to most of your user folder/)
     expect(k).toMatch(/Do not run the app as administrator/)
+    expect(k).toMatch(/run on the non-admin sandbox, here and on a Windows machine through the session helper/)
+    // The old advice is gone: the app answers the question Codex no longer asks.
+    expect(k).not.toMatch(/Choose 1\. Set up default sandbox/)
+    expect(k).not.toMatch(/the app does not change Codex's sandbox settings/)
+  })
+
+  // Fix round (review MAJOR): a Windows machine through the session helper
+  // is given the non-admin sandbox whatever it has set up (the app reads no
+  // sandbox there yet), with the workaround.
+  it('the known issue for a Codex session on another Windows machine, with its workaround', () => {
+    const k = body('known-issues')
+    expect(k).toMatch(/A Codex session on another Windows machine through the session helper \(preview\) runs on the non-admin sandbox, even where that machine has the MXC sandbox or an administrator sandbox set up for its Codex: the app does not read that machine's sandbox yet/)
+    expect(k).toMatch(/Workaround: to use the sandbox already set up on that machine, run Codex in a terminal on the machine itself\./)
+  })
+
+  // Fix round (review MAJOR): codex sandbox uninstall (cli/src/
+  // sandbox_uninstall.rs, from rust-v0.162.0) keeps the account folder (no
+  // home is passed to its clean-up, windows-sandbox-rs uninstall_windows.rs),
+  // so the marker the app reads stays and the app keeps giving the
+  // administrator sandbox: the known issue says so, and the saved choice
+  // the app honours is the step that ends it.
+  it('the known issue for removing an administrator sandbox: the uninstall, then the saved choice', () => {
+    const k = body('known-issues')
+    expect(k).toMatch(/codex sandbox uninstall \(Codex 0\.162\.0 or later, run in a terminal opened as administrator with every Codex session closed\) removes the sandbox's Windows accounts and network rules but leaves the Codex account folder as it is, and the app reads the sandbox from that folder, so it keeps giving that account the administrator sandbox\./)
+    // Review round 2 (MAJOR): Codex's own setup writes windows.sandbox =
+    // "elevated" there (rust-v0.153.4 tui/src/config_update.rs
+    // build_windows_sandbox_mode_edits), so the step CHANGES that line; a
+    // second key is a TOML duplicate that stops Codex from loading the file.
+    expect(k).toMatch(/Workaround: after the uninstall, open that account's config\.toml .+ and change the line sandbox = "elevated" under \[windows\], which Codex's own setup wrote there, to sandbox = "unelevated"\./)
+    expect(k).toMatch(/Change that line rather than adding another: a second sandbox line, or a second \[windows\] table, stops Codex from starting with that account\. Add sandbox = "unelevated" under \[windows\] only if there is no such line\./)
+    expect(k).not.toMatch(/after the uninstall, add sandbox = "unelevated"/)
+    expect(k).toMatch(/the account's next session may ask Windows for administrator permission at its first command, because Codex tries to set its sandbox up again: answer No/)
+    expect(k).not.toMatch(/so the app can still read the sandbox there as set up/)
+  })
+
+  it('the known issue for a background process in the MXC sandbox, with its workaround', () => {
+    const k = body('known-issues')
+    expect(k).toMatch(/In the MXC sandbox, a process a Codex command starts in the background ends with that command/)
+    expect(k).toMatch(/Workaround: start a long-running server outside Codex, in a terminal of your own/)
   })
   it('round 3: the known issue for a tab that stays open after Codex quits, with its workaround (the VM at 98455d52)', () => {
     const k = body('known-issues')
@@ -312,7 +361,7 @@ describe('app knowledge and tips after P3.15', () => {
     }
   })
   it('a tip for Codex users says the same in short', () => {
-    const t = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Codex Edits on Windows')!
+    const t = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Codex Sandbox on Windows')!
     // Shown to the users the other Codex tips are shown to.
     expect(t.requires).toEqual(TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Restart a Codex Session')!.requires)
     expect(t.requires?.length).toBe(1)
@@ -320,12 +369,11 @@ describe('app knowledge and tips after P3.15', () => {
     expect(t.platforms).toEqual(['win32'])
     const p = t.variants.primary
     expect(p.shortText.length).toBeLessThan(60)
-    expect(p.body).toMatch(/On Windows, when Codex asks to set up its sandbox, choose \*\*1\. Set up default sandbox\*\*/)
-    expect(p.body).toMatch(/on \*\*Standard\*\* it asks before every edit, and on \*\*Auto\*\* edits fail/)
+    expect(p.body).toMatch(/On Windows the app picks Codex's sandbox for each session: \*\*MXC\*\* where Codex 0\.162\.0 or later passed the app's check on this computer, else the \*\*administrator sandbox\*\* already set up for that Codex account, else the \*\*non-admin sandbox\*\*, which needs no setup/)
+    expect(p.body).toMatch(/on \*\*Standard\*\* Codex asks before every edit, and on \*\*Auto\*\* edits fail/)
+    expect(p.body).toMatch(/the tab's toast says \*\*Sandbox setup\*\* with \*\*Stop\*\*/)
     expect(p.body).toMatch(/Do not run the app as administrator/)
-    expect(p.body).toMatch(/\(Codex says it needs administrator permission\)/)
-    expect(p.body).toMatch(/After choosing 2, Codex also lists \*\*\/setup-default-sandbox\*\*: it asks for administrator permission, and Codex takes no input until you answer \(without a yes, close the tab\); whether it then lets Codex edit on its own is not yet confirmed/)
-    expect(p.body).toMatch(/asks only when you trust a new folder\. After choosing 2, Codex also lists \*\*\/setup-default-sandbox\*\*[^.]*\. If it never asks you, approve each edit when Codex asks about it, and use \*\*Standard\*\* rather than \*\*Auto\*\*/)
+    expect(p.body).not.toMatch(/Set up default sandbox/)
     expect(`${p.title} ${p.body}`).not.toMatch(/\u2014/)
   })
 })
@@ -713,7 +761,11 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
     expect(guide).not.toMatch(/for Claude Code also cloud agents and Insights/)
     // The guide wraps its lines, so a phrase is matched across a line break.
     const known = guide.slice(guide.indexOf('## Known issues with Codex'), guide.indexOf('## Logs & transcript viewer')).replace(/\s+/g, ' ')
-    for (const said of [/On the Auto preset, Codex refuses the app's own tools/, /CCC copies its three canvas skills into your own Codex skills folder/, /cannot pass on emoji/, /documentation folder cannot be rebuilt/, /A Codex cloud agent run with Auto/]) expect(known).toMatch(said)
+    for (const said of [/On the Auto preset, Codex refuses the app's own tools/, /CCC copies its three canvas skills into your own Codex skills folder/, /cannot pass on emoji/, /documentation folder cannot be rebuilt/, /A Codex cloud agent run takes its sandbox by the same rule/]) expect(known).toMatch(said)
+    // 2.1.3-beta.35 (CXSB fix round, review MINOR): the old advice to choose
+    // Codex's administrator setup is gone from the guide.
+    expect(known).not.toMatch(/choose \*1\. Set up default sandbox\*/)
+    expect(known).toMatch(/On Windows, CCC picks Codex's sandbox for each session\./)
   })
 
   it('privacy: the staged skills, the copies in your own Codex folder and the record of it, the Memory page and log folders, and cloud agents', () => {
@@ -812,7 +864,7 @@ describe('the P4.11 review: images, privacy and the first-launch session', () =>
 
   it('the first session on a new Codex account or folder: a neutral known issue with its workaround, in both places', () => {
     const k = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body
-    expect(k).toMatch(/The first Codex session in a new folder may not stay read-only\. In the session in which Codex asks its first-launch questions \(whether you trust the folder, and on Windows how to set up its sandbox\), Codex runs as on the Standard preset even when the session was started on Read-only: it can edit files in the folder, and commands you approve can run outside its sandbox\. This is Codex's own behaviour, and later sessions keep the preset you chose\. The workaround: once you have answered those questions, Restart the session before relying on Read-only\./)
+    expect(k).toMatch(/The first Codex session in a new folder may not stay read-only\. In the session in which Codex asks its first-launch question \(whether you trust the folder\), Codex runs as on the Standard preset even when the session was started on Read-only: it can edit files in the folder, and commands you approve can run outside its sandbox\. This is Codex's own behaviour, and later sessions keep the preset you chose\. The workaround: once you have answered it, Restart the session before relying on Read-only\./)
     const guide = read('docs', 'USER_GUIDE.md').replace(/\s+/g, ' ')
     expect(guide).toMatch(/\*\*The first Codex session in a new folder may not stay read-only\.\*\*/)
   })
@@ -2805,7 +2857,9 @@ describe('the 2.1.3-beta.12 known issues', () => {
   // the same way after a long first prompt (its recording hold read it), so the entry names it.
   // 2.1.3-beta.19 section 4 (aicc_planning#436): the reader takes the title run onto a
   // second row, so the entry names that and keeps only the shapes it still refuses.
-  const twoRows = 'With Codex 0.170.0 or 0.172.0, the app can type nothing into a Codex session after its first prompt while the line under Codex\'s prompt wraps.'
+  // 2.1.3-beta.35 (aicc_planning#582, lane CXSB review round 4): the reader also takes the folder
+  // cut after a slash or at a hyphen, or moved whole onto the second row, at an empty composer too.
+  const twoRows = 'With Codex 0.170.0 or 0.172.0, the app can type nothing into a Codex session while the line under Codex\'s prompt wraps in a way the app does not read.'
   const warningCount = 'While Codex shows a warning count on the line under its prompt'
   const movedKey = 'With Codex 0.157.1 or 0.170.0, when your Codex config moves the shortcuts key to a key other than F6, the app types nothing into a Codex session'
 
@@ -2835,8 +2889,10 @@ describe('the 2.1.3-beta.12 known issues', () => {
 
   it('the three Codex screens the reader still refuses each say what is not typed and give a workaround (aicc_planning#357)', () => {
     expect(para(twoRows)).toContain('Workaround: widen the pane, or use a shorter working folder.')
-    expect(para(twoRows)).toContain('The app reads it when the folder and the start of the title fit on the first row and the rest of the title takes one more row.')
-    expect(para(twoRows)).not.toContain('takes two rows')
+    expect(para(twoRows)).toContain('The app reads it when it takes two rows: the title runs on from the first row onto the second, or the folder does, cut after a slash or at a hyphen, after the drive letter of a folder outside your user folder on Windows (such as F:), or between the two backslashes that start a network folder, or the whole folder moves onto the second row (on Windows, a folder under your user folder with no hyphen or space), with the title after it once there is one.')
+    expect(para(twoRows)).toContain('It does not read the line when it takes three rows or more (a folder longer than one row, or a title that does not fit after the folder on the second row), when it wraps at a space inside the folder or just before the title, when the folder holds characters other than letters (accented ones too), digits and ordinary punctuation (such as Chinese or Japanese characters, or a long dash) and is cut beside one, or when it holds two spaces in a row')
+    expect(para(twoRows)).not.toContain('after its first prompt')
+    expect(para(twoRows)).not.toContain('when the folder or the whole title runs onto the second row')
     // Narrowed to macOS in 2.1.3-beta.13 (aicc_planning#370): the title spinner is the busy sign on Windows and Linux.
     expect(para('On macOS, text the app types into a Codex session while Codex writes a reply')).toContain('Workaround: send it again once the reply ends.')
     expect(para('Text the app types into a Codex session while Codex writes a reply')).toBeUndefined()

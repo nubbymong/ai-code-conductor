@@ -44,8 +44,9 @@ describe('the Cloud Agents card', () => {
     expect(text).toMatch(/settings \(its config\.toml\) are left as they are/)
     expect(text).not.toMatch(/Unrestricted|danger-full-access|bypass/i)
     // The Windows line says what the dialog's own note says.
-    expect(CODEX_AGENT_WINDOWS_NOTE).toMatch(/makes no edits until its sandbox is set up for this Codex account/)
-    expect(text).toMatch(/On Windows, a Codex agent on \*\*Auto\*\* makes no edits until Codex's sandbox is set up for its Codex account/)
+    // 2.1.3-beta.35 (CXSB): the run takes the sandbox the app picks.
+    expect(CODEX_AGENT_WINDOWS_NOTE).toMatch(/the run takes the sandbox the app picks for this Codex account/)
+    expect(text).toMatch(/On Windows, a Codex agent on \*\*Auto\*\* runs in the sandbox the app picks for its Codex account/)
   })
 
   it('[host] with Codex alone it reads for Codex, with no line about Claude Code', () => {

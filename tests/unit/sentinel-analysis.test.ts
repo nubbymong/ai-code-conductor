@@ -277,6 +277,8 @@ describe('the analysis of a Codex update (P3.9)', () => {
     expect(p).toMatch(/--- BEGIN RELEASE NOTES [0-9a-f]{16} ---/)
     expect(p).toContain('1. Session launch')
     expect(p).toMatch(/-m <model>, -c key=value overrides, --sandbox, --ask-for-approval and the resume subcommand/)
+    // 2.1.3-beta.35 (CXSB): the Windows sandbox key, the MXC check, the setup marker and the setup screens.
+    expect(p).toContain('on Windows the windows.sandbox=mxc|elevated|unelevated key, the MXC check `codex sandbox --permission-profile`, the .sandbox/setup_marker.json version and the sandbox setup screens')
     expect(p).toContain('3. Session files: the rollout JSONL files under CODEX_HOME/sessions')
     expect(p).toContain('4. Config & account files')
     expect(p).not.toMatch(/Claude Code/)

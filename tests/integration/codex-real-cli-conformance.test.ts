@@ -59,6 +59,9 @@
 //      the door sending such a paste on Windows without its emoji, the
 //      answer counting it (plan D24, fix round 1), and with it elsewhere,
 //      and the keys the take-back sends clearing three lines.
+//   8. (2.1.3-beta.35, CXSB) the words the app reads Codex's Windows sandbox
+//      by (its three screens; from 0.162.0 its MXC refusal) are found in the
+//      native program the npm launcher starts; asserted on Windows legs.
 //
 // CCC_CODEX_CONFORMANCE_PROVE_RED=1 (a dispatch input) runs every check above
 // against a deliberately wrong expectation, so the job goes red once with
@@ -74,7 +77,11 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
-import { readXtermScreen, readCodexScreen, codexComposerDraft, codexPromptKeeps, type ScreenLine } from '../../src/shared/codex-screen'
+import { readXtermScreen, readCodexScreen, codexComposerDraft, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, type ScreenLine } from '../../src/shared/codex-screen'
+import { codexLeadingFlags, codexDenyProfileArgs, codexWindowsSandboxArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
+import { askCodexMxcInBackground } from '../../src/main/providers/codex/index'
+import { codexMxcReadingFor } from '../../src/main/providers/codex/discovery'
+import { CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
 import { submitToCodexComposer, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps, type ComposerSubmitResult } from '../../src/main/providers/codex/composer-submit'
 import {
   createCodexPackage, discoverCodex, runCodexCli, cliCommandLine, codexCommandLine, codexShellEnv, codexCliEnv,
@@ -130,6 +137,47 @@ async function run(args: readonly string[], onHome?: (home: string) => void): Pr
     onHome?.(home)
     return runCodexCli(cmd, { env: codexCliEnv(process.env, home, process.platform), timeoutMs: RUN_MS })
   })
+}
+
+/** bin/codex.js's own table (the same at rust-v0.153.4 and rust-v0.177.1):
+ *  the target of each system and architecture, and its platform package. */
+const NATIVE_TARGETS: Record<string, [string, string]> = {
+  'linux-x64': ['x86_64-unknown-linux-musl', '@openai/codex-linux-x64'],
+  'linux-arm64': ['aarch64-unknown-linux-musl', '@openai/codex-linux-arm64'],
+  'darwin-x64': ['x86_64-apple-darwin', '@openai/codex-darwin-x64'],
+  'darwin-arm64': ['aarch64-apple-darwin', '@openai/codex-darwin-arm64'],
+  'win32-x64': ['x86_64-pc-windows-msvc', '@openai/codex-win32-x64'],
+  'win32-arm64': ['aarch64-pc-windows-msvc', '@openai/codex-win32-arm64'],
+}
+
+/** The native program the npm launcher starts, found as bin/codex.js finds
+ *  it: the installed package (the launcher BIN names, or beside the Windows
+ *  shim), then its platform package's vendor folder, else its own. */
+function codexNativeProgram(): { file: string } | { missing: string } {
+  const packages: string[] = []
+  try {
+    const real = fs.realpathSync(BIN)
+    if (/codex\.js$/i.test(real)) packages.push(path.dirname(path.dirname(real)))
+  } catch { /* the next places */ }
+  packages.push(path.join(path.dirname(BIN), 'node_modules', '@openai', 'codex'), path.join(path.dirname(BIN), '..', 'lib', 'node_modules', '@openai', 'codex'))
+  const pkg = packages.find((d) => {
+    try { return (JSON.parse(fs.readFileSync(path.join(d, 'package.json'), 'utf8')) as { name?: string }).name === '@openai/codex' } catch { return false }
+  })
+  if (!pkg) return { missing: `no @openai/codex package found for ${BIN}` }
+  const target = NATIVE_TARGETS[`${process.platform}-${process.arch}`]
+  if (!target) return { missing: `no target for ${process.platform}-${process.arch}` }
+  const [triple, platformPackage] = target
+  const roots: string[] = []
+  try { roots.push(path.join(path.dirname(createRequire(path.join(pkg, 'package.json')).resolve(`${platformPackage}/package.json`)), 'vendor')) } catch { /* its own vendor folder */ }
+  roots.push(path.join(pkg, 'vendor'))
+  const name = process.platform === 'win32' ? 'codex.exe' : 'codex'
+  for (const root of roots) {
+    for (const sub of ['bin', 'codex', '']) {
+      const file = path.join(root, triple, sub, name)
+      try { if (fs.statSync(file).isFile()) return { file } } catch { /* the next */ }
+    }
+  }
+  return { missing: `no ${name} under ${roots.join(' or ')} for ${triple}` }
 }
 
 const argvOf = (op: CodexCliOperation): string[] => {
@@ -311,6 +359,104 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
     }
     note(`review effort levels: ${problems.length === 0 ? `${levels.join(', ')} each load` : problems.join('; ')}`)
     expect(problems, PROVE_RED ? `${WRONG}\n${problems.join('\n')}` : problems.join('\n')).toEqual([])
+  }, CASE_MS)
+
+  // CXSB (2.1.3-beta.35): the Windows sandbox entry the app gives every
+  // launch on Windows loads on this CLI, each word the rule gives it (MXC
+  // only from 0.162.0, where the rule gives it; below that its reading is
+  // reported); the three no-command runs load with the non-admin entry they
+  // carry on Windows. Prove-red: a word no CLI defines, which it must refuse.
+  it('the Windows sandbox entries the app gives load: `codex features list` with each exits 0', async () => {
+    const problems: string[] = []
+    const mxcHere = codexVersionAtLeast(VERSION, CODEX_MXC_MIN_VERSION)
+    const words = [...(mxcHere ? ['mxc'] : []), 'elevated', 'unelevated', ...(PROVE_RED ? ['ccc-no-such-sandbox'] : [])]
+    for (const w of words) {
+      const r = await run(['-c', `windows.sandbox=${w}`, '-c', CODEX_DAEMON_AUTO_START_OFF, 'features', 'list'])
+      if (r.exitCode !== 0) problems.push(`${w}: exited ${r.exitCode}: ${r.stderr.trim().slice(0, 400)}`)
+    }
+    if (!mxcHere) {
+      const r = await run(['-c', 'windows.sandbox=mxc', 'features', 'list'])
+      note(`windows.sandbox=mxc below ${CODEX_MXC_MIN_VERSION} (never given there): exit ${r.exitCode}${r.exitCode === 0 ? '' : `: ${r.stderr.trim().slice(0, 200)}`}`)
+    }
+    for (const op of BACKGROUND) {
+      const cmd = codexCommandLine('C:\\ci\\codex.exe', op, 'win32', { SystemRoot: 'C:\\Windows' })
+      if ('refused' in cmd) { problems.push(`${op}: refused: ${cmd.refused}`); continue }
+      const settings = settingsOf(cmd.args)
+      if (!settings.includes('windows.sandbox=unelevated')) { problems.push(`${op}: no Windows sandbox entry`); continue }
+      const r = await run([...settings, 'features', 'list'])
+      if (r.exitCode !== 0) problems.push(`${op} (Windows settings): exited ${r.exitCode}: ${r.stderr.trim().slice(0, 400)}`)
+    }
+    note(`Windows sandbox entries: ${problems.length === 0 ? `${words.join(', ')} each load; ${BACKGROUND.join(', ')} load with the non-admin entry` : problems.join('; ')}`)
+    expect(problems, PROVE_RED ? `${WRONG}\n${problems.join('\n')}` : problems.join('\n')).toEqual([])
+  }, CASE_MS)
+
+  // CXSB Part 2 reading (reported, not asserted: the app gives no deny
+  // profile): whether the deny profile's launch spelling loads here. The
+  // app's own runner refuses this line (not one of its constant lines), so
+  // it is run as a launch runs it: the program itself, or on Windows the
+  // npm launcher through cmd.exe with the same constant line.
+  it('reading: the deny profile\'s launch spelling, with `codex features list`', async () => {
+    const profile = codexDenyProfileArgs({ name: 'aicc_0123abcd', extends: ':workspace', entries: [{ path: '~/.claude', access: 'deny' }, { path: '~/.claude.json', access: 'deny' }] })
+    const args = [...profile, 'features', 'list']
+    const refused = cliCommandLine(BIN, args, process.platform, codexShellEnv(process.env, process.platform), 'Codex')
+    const comspec = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe')
+    const cmd = process.platform === 'win32'
+      ? { file: comspec, args: ['/d', '/v:off', '/s', '/c', `""${BIN}" ${args.join(' ')}"`], verbatim: true, cwd: path.dirname(BIN) }
+      : { file: BIN, args, verbatim: false, cwd: path.dirname(BIN) }
+    const r = await withHome((home) => runCodexCli(cmd, { env: codexCliEnv(process.env, home, process.platform), timeoutMs: RUN_MS }))
+    note(`deny profile spelling (${profile.filter((a) => a !== '-c').join(' ')}): ${'refused' in refused ? 'the app\'s runner refuses it; ' : ''}run directly, exit ${r.exitCode}${r.exitCode === 0 ? '' : `: ${r.stderr.trim().slice(0, 300)}`}`)
+    expect(typeof r.exitCode === 'number' || r.timedOut).toBe(true)
+  }, CASE_MS)
+
+  // CXSB Part 4 reading (reported): what `codex sandbox --help` offers, so a
+  // later Remove action for an administrator sandbox names a command this
+  // version has (the docs name only `codex sandbox setup --elevated`).
+  it('reading: the subcommands of `codex sandbox --help`', async () => {
+    const r = await run(['sandbox', '--help'])
+    const subs = [...new Set((r.stdout.match(/^\s{2}([a-z][a-z-]+)\s{2,}/gm) ?? []).map((l) => l.trim()))]
+    note(`codex sandbox --help: exit ${r.exitCode}; subcommands ${subs.join(', ') || 'none read'}; uninstall ${/\buninstall\b/.test(r.stdout) ? 'listed' : 'not listed'}; setup ${/\bsetup\b/.test(r.stdout) ? 'listed' : 'not listed'}`)
+    expect(typeof r.exitCode === 'number' || r.timedOut).toBe(true)
+  }, CASE_MS)
+
+  // CXSB: this machine's MXC check through the app's own background path
+  // (a fresh home and run folder, removed after; Codex's documented command,
+  // then the deny run). Windows legs from 0.162.0; the reading is reported,
+  // and asserted only to settle with the folders gone.
+  it.skipIf(process.platform !== 'win32')('reading: the MXC check through the app\'s background path', async () => {
+    if (!codexVersionAtLeast(VERSION, CODEX_MXC_MIN_VERSION)) { note(`MXC check: not asked below ${CODEX_MXC_MIN_VERSION}`); return }
+    const t0 = Date.now()
+    await askCodexMxcInBackground(BIN, VERSION)
+    const reading = codexMxcReadingFor(BIN, VERSION)
+    note(`MXC check on ${os.release()}: ${reading ? JSON.stringify(reading) : 'no reading'} (${Date.now() - t0} ms)`)
+    expect(reading, 'the check records a reading').not.toBeNull()
+    const left = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('ccc-mxc-check-'))
+    expect(left, 'the check\'s folders are removed').toEqual([])
+  }, CASE_MS)
+
+  // CXSB fix round (review MINOR): the words the app reads Codex's Windows
+  // sandbox by (its three screens, and from 0.162.0 its refusal to run a
+  // command in MXC) are in this Codex's own program, the native one the npm
+  // launcher starts, found as bin/codex.js finds it (its platform package's
+  // vendor folder, else its own). No runner shows the screens, so this is
+  // what goes red when Codex rewords one. Asserted on the Windows legs (the
+  // screens are built for Windows only); reported elsewhere. Prove-red: a
+  // word no Codex has.
+  it('the sandbox words the app reads are in this Codex\'s own program', async () => {
+    const found = codexNativeProgram()
+    const words: string[] = [...CODEX_SANDBOX_SCREEN_WORDS.running, ...CODEX_SANDBOX_SCREEN_WORDS.failed, ...CODEX_SANDBOX_SCREEN_WORDS.menu]
+    if (codexVersionAtLeast(VERSION, CODEX_MXC_MIN_VERSION)) words.push(...CODEX_MXC_FAILURE_WORDS)
+    if (PROVE_RED) words.push('ccc-no-such-sandbox-words')
+    const asserted = process.platform === 'win32' || PROVE_RED
+    if ('missing' in found) {
+      note(`sandbox words: the native program was not found (${found.missing})`)
+      if (asserted) expect.fail(found.missing)
+      return
+    }
+    const bytes = fs.readFileSync(found.file)
+    const absent = words.filter((w) => bytes.indexOf(Buffer.from(w, 'utf8')) < 0)
+    note(`sandbox words in ${path.basename(path.dirname(path.dirname(found.file)))}/${path.basename(found.file)} (${bytes.length} bytes): ${absent.length === 0 ? `all ${words.length} found` : `not found: ${absent.join(' | ')}`}${asserted ? '' : ' (reported)'}`)
+    if (!asserted) return
+    expect(absent, PROVE_RED ? `${WRONG}\n${absent.join('\n')}` : absent.join('\n')).toEqual([])
   }, CASE_MS)
 
   it('help: every P3.1 capture made again, written to the run artifacts and compared with the normalised fixture as this OS reads it', async () => {
@@ -674,4 +820,122 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     expect(got).toBeNull()
     await clean()
   }, F6_CASE_MS)
+})
+
+// ── CXSB (2.1.3-beta.35): the Windows sandbox on the real TUI ─────────────
+// On the Windows legs, the real TUI is started with the app's own leading
+// flags (Standard: workspace-write, on-request) and the daemon key, as F6
+// starts it (a fresh home, probe P11's model stand-in, nothing signed in):
+//   - without the Windows sandbox entry (the launch before this fix): what
+//     Codex shows first is reported, and any sandbox screen it shows must be
+//     read by the app's reader as one of its three (the words pinned);
+//   - with the non-admin entry the rule gives where nothing is set up:
+//     asserted to reach the ready composer with no sandbox screen on the way;
+//   - with the MXC entry (0.162.0 and later): reported.
+// Nothing is ever typed into a sandbox screen: the run ends there (a
+// trust, offer or "press enter" screen is answered as F6 answers it). No
+// administrator setup is started: the elevated entry is never given here.
+// Prove-red: the non-admin run expects a sandbox screen.
+const SBX_READY_MS = 90_000
+const SBX_CASE_MS = 150_000
+
+describe.skipIf(!LIVE || process.platform !== 'win32')(`the Windows sandbox on the real TUI (${OS_TAG}, ${KIND || '?'} ${VERSION || '?'})`, () => {
+  let standIn: F6StandIn | null = null
+  let port = 0
+  const readings: Record<string, unknown>[] = []
+  const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+
+  beforeAll(async () => {
+    standIn = createModelStandIn({ onEvent: () => {} })
+    port = await standIn.listen()
+  }, 30_000)
+
+  afterAll(async () => {
+    await standIn?.close().catch(() => undefined)
+    if (OUT) {
+      fs.mkdirSync(OUT, { recursive: true })
+      fs.writeFileSync(path.join(OUT, 'windows-sandbox.json'), JSON.stringify({ version: VERSION, kind: KIND, os: OS_TAG, readings }, null, 2))
+    }
+  }, 30_000)
+
+  /** One start of the TUI with `entry` after the app's leading flags: what it showed first. */
+  async function start(label: string, entry: readonly string[]): Promise<{ sandbox: string | null; ready: boolean; rows: string[]; exit: number | null }> {
+    const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-sbx-')))
+    const dirs: Record<string, string> = {}
+    for (const k of ['home', 'appdata', 'localappdata', 'codex', 'tmp', 'work']) { dirs[k] = path.join(base, k); fs.mkdirSync(dirs[k], { recursive: true }) }
+    if (/'/.test(dirs.work)) throw new Error('the work folder holds a quote')
+    fs.writeFileSync(path.join(dirs.codex, 'config.toml'), [
+      'model = "gpt-5.5"', 'model_provider = "p11probe"', 'check_for_update_on_startup = false', '',
+      '[model_providers.p11probe]', 'name = "p11 probe"', `base_url = "http://127.0.0.1:${port}/v1"`, 'env_key = "P11_PROBE_KEY"',
+      'wire_api = "responses"', 'request_max_retries = 0', 'stream_max_retries = 0', '',
+      `[projects.'${dirs.work}']`, 'trust_level = "trusted"', '',
+    ].join('\n'))
+    const keep = ['PATH', 'PATHEXT', 'SystemRoot', 'windir', 'ComSpec', 'SystemDrive', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'CommonProgramFiles(x86)', 'CommonProgramW6432', 'ProgramData', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'PROCESSOR_IDENTIFIER', 'OS', 'USERNAME', 'USERDOMAIN', 'COMPUTERNAME']
+    const env: Record<string, string> = {}
+    for (const k of keep) { const v = process.env[k]; if (v) env[k] = v }
+    Object.assign(env, { HOME: dirs.home, USERPROFILE: dirs.home, APPDATA: dirs.appdata, LOCALAPPDATA: dirs.localappdata, CODEX_HOME: dirs.codex, TEMP: dirs.tmp, TMP: dirs.tmp, P11_PROBE_KEY: 'p11-probe-placeholder-not-a-key' })
+    const args = [...codexLeadingFlags({ permissionsPreset: 'standard' }), ...entry, '-c', CODEX_DAEMON_AUTO_START_OFF]
+    const argv = [path.join(path.dirname(BIN), 'node_modules', '@openai', 'codex', 'bin', 'codex.js'), ...args]
+    const term = new Terminal({ cols: F6_COLS, rows: F6_ROWS, allowProposedApi: true, scrollback: 0 })
+    let exit: number | null = null
+    const child: IPty = spawnPty(process.execPath, argv, { name: 'xterm-256color', cols: F6_COLS, rows: F6_ROWS, cwd: dirs.work, env, ...f6PtyOptions().options })
+    child.onData((d) => { term.write(d) })
+    child.onExit(({ exitCode }) => { exit = exitCode })
+    const shot = async (): Promise<ScreenLine[]> => { await new Promise<void>((r) => term.write('', r)); return readXtermScreen(term) }
+    let sandbox: string | null = null
+    let ready = false
+    let lines: ScreenLine[] = []
+    const answered = new Map<string, number>()
+    try {
+      const end = Date.now() + SBX_READY_MS
+      while (Date.now() < end && exit === null) {
+        await sleep(400)
+        lines = await shot()
+        const kind = codexSandboxScreen(lines)
+        if (kind) { sandbox = kind; break }
+        const text = lines.map((l) => l.text).join('\n')
+        if (/sandbox/i.test(lines.filter((l) => l.text.trim() !== '').slice(-12).map((l) => l.text).join('\n')) && !/Ask Codex|Tip:/i.test(text)) { sandbox = 'unread'; break }
+        const answer = (key: string, keys: string) => { const n = answered.get(key) ?? 0; if (n >= 3) return false; answered.set(key, n + 1); child.write(keys); return true }
+        if (/Use existing model/i.test(text)) { if (answer('offer', /^\s*[›>❯]\s*\d[.)]\s*Use existing model/im.test(text) ? '\r' : '\u001b[B')) { await sleep(1200); continue } }
+        if (/trust the contents|allow Codex to work in this folder|Do you trust|Trust this folder/i.test(text)) { if (answer('trust', '\r')) { await sleep(1200); continue } }
+        if (/[Pp]ress [Ee]nter to continue/.test(text)) { if (answer('enter', '\r')) { await sleep(1200); continue } }
+        const read = readCodexScreen(lines, null)
+        if (read.screen === 'ready' && read.text === '') {
+          // Read twice, a second apart: a sandbox screen can come up after the first draw.
+          await sleep(1_000)
+          lines = await shot()
+          const later = codexSandboxScreen(lines)
+          if (later) { sandbox = later; break }
+          ready = true
+          break
+        }
+      }
+    } finally {
+      try { child.kill() } catch { /* ended */ }
+      await sleep(500)
+      try { term.dispose() } catch { /* gone */ }
+      try { fs.rmSync(base, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ }
+    }
+    const rows = lines.map((l) => l.text).filter((t) => t.trim() !== '').slice(-14)
+    const reading = { label, args: args.filter((a) => a !== '-c'), sandbox, ready, exit, answered: Object.fromEntries(answered) }
+    readings.push({ ...reading, rows })
+    note(`sandbox TUI ${JSON.stringify(reading)}`)
+    if (!ready) note(`sandbox TUI ${label} screen: ${JSON.stringify(rows)}`)
+    return { sandbox, ready, rows, exit }
+  }
+
+  it('without the entry (the launch before this fix): reported; a sandbox screen it shows is read as one of its three', async () => {
+    const r = await start('no entry', [])
+    expect(r.sandbox, `a sandbox screen the reader did not read: ${JSON.stringify(r.rows)}`).not.toBe('unread')
+  }, SBX_CASE_MS)
+
+  it('with the non-admin entry the rule gives where nothing is set up: the ready composer, no sandbox screen', async () => {
+    const r = await start('unelevated', codexWindowsSandboxArgs('unelevated'))
+    expect({ sandbox: r.sandbox, ready: r.ready }, PROVE_RED ? WRONG : JSON.stringify(r.rows)).toEqual(PROVE_RED ? { sandbox: 'setup-menu', ready: false } : { sandbox: null, ready: true })
+  }, SBX_CASE_MS)
+
+  it.skipIf(!codexVersionAtLeast(VERSION, CODEX_MXC_MIN_VERSION))('reading: with the MXC entry', async () => {
+    const r = await start('mxc', codexWindowsSandboxArgs('mxc'))
+    expect(r.sandbox).not.toBe('unread')
+  }, SBX_CASE_MS)
 })

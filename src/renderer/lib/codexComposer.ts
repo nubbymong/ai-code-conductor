@@ -199,6 +199,11 @@ export interface CodexSettled {
   erased: boolean
 }
 
+/** CXSB (2.1.3-beta.35): a screen whose keys are Codex's own, where nothing
+ *  of the app's is typed or erased: a prompt of its own up ('blocked'), or
+ *  its sandbox setup under way ('sandbox-setup'). */
+const heldByCodex = (screen: CodexScreenKind): boolean => screen === 'blocked' || screen === 'sandbox-setup'
+
 /** One Backspace (DEL), as a terminal sends the key. */
 const BACKSPACE = String.fromCharCode(0x7f)
 
@@ -264,11 +269,11 @@ export function typeIntoCodexComposer(
         if (!sameRun(run, deps.currentRun(sessionId))) return
         const again = readRun(sessionId, deps, models, !startupDone.has(sessionId, key))
         const now = again.screen
-        if (now !== 'blocked' && codexComposerText(again.lines) === command) {
+        if (!heldByCodex(now) && codexComposerText(again.lines) === command) {
           deps.write(sessionId, BACKSPACE.repeat(command.length))
           how = { reason, erased: true }
         } else {
-          how = { reason: now === 'blocked' ? 'blocked' : 'text', erased: false }
+          how = { reason: heldByCodex(now) ? 'blocked' : 'text', erased: false }
         }
       } finally {
         settle(false, how)
@@ -295,13 +300,13 @@ export function typeIntoCodexComposer(
       const now = read.screen
       if (read.turn) startupDone.add(sessionId, key)
       const own = codexComposerText(screen) === command
-      const reason: CodexWithheld = now === 'blocked' ? 'blocked'
+      const reason: CodexWithheld = heldByCodex(now) ? 'blocked'
         : !own ? 'text'
           : now === 'starting' ? 'starting'
             : now === 'busy' ? 'busy'
               : 'unreadable'
       how = { reason, erased: false }
-      if (own && now !== 'blocked') {
+      if (own && !heldByCodex(now)) {
         erasing = true
         eraseAfterSecondRead(reason, models)
       }

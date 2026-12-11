@@ -98,7 +98,7 @@ export type CodexComposerState = 'ready' | 'busy' | 'not-ready'
  *  under it), Codex's one row under the footer aside (HINT_ROWS, and C7's
  *  warning row), and the footer's second row where Codex wraps it as
  *  recorded (footerWrapped, aicc_planning#436). */
-export type CodexScreenKind = 'ready' | 'busy' | 'blocked' | 'no-prompt' | 'unrecognised' | 'starting'
+export type CodexScreenKind = 'ready' | 'busy' | 'blocked' | 'no-prompt' | 'unrecognised' | 'starting' | 'sandbox-setup'
 
 /** Codex's prompt glyphs: the composer's, and the one it draws at ultra. */
 const GLYPHS = String.fromCharCode(0x203a) + String.fromCharCode(0xbb)
@@ -134,8 +134,18 @@ const listedModel = (m: string): string => anyCase(escapeRe(m).replace(/\\-/g, '
  *  never match. */
 function footerRe(models?: readonly string[] | null): RegExp {
   const model = models && models.length > 0 ? `(?:${models.map(listedModel).join('|')})` : ANY_MODEL
-  return new RegExp(`^ {0,8}${model} (?:${FOOTER_EFFORTS.join('|')}) ${MIDDLE_DOT} \\S`)
+  const head = `^ {0,8}${model} (?:${FOOTER_EFFORTS.join('|')}) ${MIDDLE_DOT}`
+  const footer = new RegExp(`${head} \\S`)
+  FOOTER_NO_FOLDER.set(footer, new RegExp(`${head}$`))
+  return footer
 }
+/** #582 review round 4: beside each footerRe, the footer's first row where
+ *  Codex's wrap moved the whole folder onto row two: the same model and
+ *  effort, the dot, and nothing after it (footerWrapped). Never a footer on
+ *  its own: only with that row two under it, or as a footer row the screen
+ *  does not read (layout's unrecognised). */
+const FOOTER_NO_FOLDER = new WeakMap<RegExp, RegExp>()
+const footerNoFolderRe = (footer: RegExp): RegExp | null => FOOTER_NO_FOLDER.get(footer) ?? null
 /** The footer of any model: what the footer's second row is never
  *  (footerWrapped, aicc_planning#436). */
 const ANY_FOOTER_RE = footerRe(null)
@@ -320,14 +330,57 @@ const TITLE_AFTER_FOLDER_RE = new RegExp(` ${MIDDLE_DOT} \\S`)
  *  `second` is the rest of the title at the footer's own indent,
  *  and none of Codex's other rows (a footer of any model, a hint row, the
  *  warning row, a popup row). Neither row holds two spaces in a row past the
- *  indent (a row laid out in parts, not a title wrapped at a word). Not
- *  recorded, so still refused: a footer wrapped onto three rows or more, a
- *  wrap inside the folder or between the folder and the title, a row that
- *  holds two spaces in a row, and a row whose width the reader does not
- *  know. */
+ *  indent (a row laid out in parts, not a title wrapped at a word).
+ *  2.1.3-beta.35 (aicc_planning#582): the same wrap rule (wrapping.rs,
+ *  adaptive_wrap_line_to_width, at rust-v0.172.0: textwrap's Unicode line
+ *  breaks, first fit) also breaks a word where no space is: after a "/"
+ *  that no digit follows, and at a hyphen between letters or digits. So a
+ *  folder too long for the row wraps inside itself, as the F6 check's CI run
+ *  on macOS recorded at Codex's empty composer (run 48808193108: the folder
+ *  cut after "ccc-f6-Jo05L0/", "work" on row two, Codex 0.172.0). That shape
+ *  is read too: `first` is the footer with no title begun, its folder cut
+ *  at one of those two breaks, at the pane's edge (row two's first part, up
+ *  to its own first break or space, would have passed the row's last cell,
+ *  with no space between: Codex's own rule), and `second` the rest of the
+ *  folder (and the title after it, once there is one) under the same rules
+ *  as the title's row two.
+ *  Review round 4 (#582): on Windows Codex shows a folder under the user
+ *  folder as "~\..." and its wrap takes no break at a backslash between
+ *  letters and digits (UAX #14 keeps a "\" with the letters and digits
+ *  beside it: LB24, LB25), so such a folder with no hyphen or space is one
+ *  part; where it does not fit after the dot, first fit moves it whole onto
+ *  row two. That shape is read too: `first` is the footer with the dot and
+ *  nothing after it (footerNoFolderRe), at the pane's edge (row two's first
+ *  part, to its own first break or space, with the space the wrap took,
+ *  would have passed the row's last cell), and `second` the folder (and the
+ *  title after it, once there is one) under the same rules as the title's
+ *  row two. Built by the model of Codex's rule, not recorded.
+ *  Review round 5 (#582): any other folder is shown in full ("F:\Projects\...",
+ *  "D:\src\...", "\\server\share\..."), and there UAX #14 does allow a
+ *  break: between "F:" and "\" (an IS, then a PR: no rule keeps them
+ *  together, LB31), and between two backslashes. So first fit puts "F:" on
+ *  row one and the rest, with no hyphen or space, on row two. That is read
+ *  too, as every cut at a break with no space is (folderCutPart), by the
+ *  break table below, which is unicode-linebreak 0.1.5's own for the ASCII
+ *  characters of a folder. Built by the model of Codex's rule, not recorded.
+ *  Not recorded, so still refused: a footer wrapped onto three rows or more
+ *  (a folder longer than one row, which Codex cuts at the row's edge, or a
+ *  title that does not fit after the folder on row two), a wrap at a space
+ *  inside the folder (it reads the same as a cut Codex never makes, between
+ *  two letters), a wrap between the folder and the title (before the dot,
+ *  or after it with the title whole on row two), a cut beside a character
+ *  past ASCII that is not a letter to Codex (the break table lists the
+ *  ASCII characters only and takes EVERY other character as one letter, so
+ *  it misses the break Codex makes anywhere between Chinese or Japanese
+ *  characters, and the one after a dash such as U+2013 or U+2014; a folder
+ *  holding any character past ASCII may be cut where the reader does not
+ *  expect), a row that holds two spaces in a row, and a row whose width the
+ *  reader does not know. */
 function footerWrapped(first: ScreenLine, second: ScreenLine, footer: RegExp): boolean {
   const start = footer.exec(first.text)
-  if (!start || !TITLE_AFTER_FOLDER_RE.test(first.text.slice(start[0].length))) return false
+  const noFolder = start ? false : footerNoFolderRe(footer)?.test(first.text) === true
+  if (!start && !noFolder) return false
+  const titled = start !== null && TITLE_AFTER_FOLDER_RE.test(first.text.slice(start[0].length))
   if (first.width === undefined || first.end === undefined) return false
   const indent = /^ */.exec(first.text)?.[0] ?? ''
   if (!second.text.startsWith(indent)) return false
@@ -335,15 +388,91 @@ function footerWrapped(first: ScreenLine, second: ScreenLine, footer: RegExp): b
   const rowTwo = second.text.slice(indent.length)
   if (rowTwo === '' || rowTwo.startsWith(' ') || rowOne.includes('  ') || rowTwo.includes('  ')) return false
   if (ANY_FOOTER_RE.test(second.text) || POPUP_ROW_RE.test(second.text) || underFooterRowOf(second, first) !== null) return false
-  const word = rowTwo.split(' ')[0]
-  return first.end + 1 + [...word].length > first.width
+  if (titled) {
+    const word = rowTwo.split(' ')[0]
+    return first.end + 1 + [...word].length > first.width
+  }
+  if (noFolder) return first.end + 1 + [...partFrom(rowTwo, 0)].length > first.width
+  const part = folderCutPart(rowOne, rowTwo)
+  return part !== null && first.end + [...part].length > first.width
+}
+/** #582: a letter or a digit, as Rust's char::is_alphanumeric reads one. */
+const ALNUM_RE = /^[\p{L}\p{N}]$/u
+/** #582 review round 5: the Unicode line-break (UAX #14) class of each ASCII
+ *  character a folder can hold, as LineBreak.txt (Unicode 15.0.0) has it:
+ *  IS , . : ; (infix separators), PR $ + \ (prefixes), PO % (postfix), OP
+ *  ( [ { (opening), CP ) ] and CL } (closing), EX ! ? , SY / , BA | , NU the
+ *  digits, HY - , QU " ' . Every other character is a letter (AL) here:
+ *  the ASCII ones that are not listed are, and a character past ASCII is
+ *  taken as one (a cut between two characters Codex breaks anywhere, such as
+ *  Chinese or Japanese ones, or after a dash, is not read: the Feature
+ *  Guide's known issue says so in plain words). */
+const LINE_BREAK_CLASS = new Map<string, string>(
+  ([['IS', ',.:;'], ['PR', '$+\\'], ['PO', '%'], ['OP', '([{'], ['CP', ')]'], ['CL', '}'], ['EX', '!?'], ['SY', '/'], ['BA', '|'], ['NU', '0123456789'], ['HY', '-'], ['QU', '"\'']] as const)
+    .flatMap(([cls, chars]) => [...chars].map((c) => [c, cls] as const)),
+)
+/** #582 review round 5: after a character of the class on the left, with no
+ *  space between, UAX #14 allows a break before one of the classes on the
+ *  right, and before no other: unicode-linebreak 0.1.5's pair table (the
+ *  crate textwrap 0.16.2 takes its break opportunities from, at Codex's
+ *  rust-v0.172.0), read for the ASCII classes above. After "/" (SY) that is
+ *  before a letter, "$", "+", "\", "%" or an opening bracket, never before a
+ *  digit (LB25), . , ; : (IS), "/", ! ? (EX), a closing bracket (LB13), a
+ *  hyphen, "|" (LB21) or a quotation mark (LB19), and after ":" or "." that
+ *  is before a "\" (IS then PR, LB31): the break after a drive letter.
+ *  Not after a letter or a digit, an opening bracket or a quotation mark,
+ *  and not after a hyphen (textwrap drops that break and leaves the hyphen to
+ *  its HyphenSplitter, see breaksAfter). */
+const LINE_BREAK_BEFORE: Readonly<Record<string, readonly string[]>> = {
+  IS: ['PR', 'PO', 'OP'],
+  PR: ['PR', 'PO'],
+  PO: ['PR', 'PO'],
+  CP: ['OP'],
+  CL: ['AL', 'NU', 'OP'],
+  EX: ['AL', 'NU', 'PR', 'PO', 'OP'],
+  SY: ['AL', 'PR', 'PO', 'OP'],
+  BA: ['AL', 'NU', 'PR', 'PO', 'OP'],
+}
+const lineBreakClass = (c: string): string => LINE_BREAK_CLASS.get(c) ?? 'AL'
+/** #582: whether Codex's footer wrap may break `text` right after index
+ *  `i` with no space: where the break table above allows one, or after a
+ *  hyphen with a letter or digit on each side (textwrap's HyphenSplitter;
+ *  textwrap leaves every other break after a hyphen out). */
+function breaksAfter(text: string, i: number): boolean {
+  const next = text[i + 1]
+  if (next === undefined || next === ' ') return false
+  if (text[i] === '-') return i > 0 && ALNUM_RE.test(text[i - 1]) && ALNUM_RE.test(next)
+  return LINE_BREAK_BEFORE[lineBreakClass(text[i])]?.includes(lineBreakClass(next)) === true
+}
+/** #582: the part of `text` from index `from` that Codex's first fit
+ *  places whole: up to its own first such break (that break's character
+ *  with it) or its first space, else all the rest. */
+function partFrom(text: string, from: number): string {
+  for (let i = from; i < text.length; i++) {
+    if (text[i] === ' ') return text.slice(from, i)
+    if (breaksAfter(text, i)) return text.slice(from, i + 1)
+  }
+  return text.slice(from)
+}
+/** #582: where row one (`one`) ends at such a break, row two's (`two`)
+ *  first part, the piece Codex's first fit could not place on row one
+ *  (partFrom). Null where row one does not end at one. */
+function folderCutPart(one: string, two: string): string | null {
+  const text = one + two
+  if (!breaksAfter(text, one.length - 1)) return null
+  return partFrom(text, one.length)
 }
 /** `rows` less the second row of Codex's footer wrapped onto two rows at its
  *  end (footerWrapped), so a reader takes the footer's first row as the
- *  footer; and whether it was. */
+ *  footer; and whether it was. Review round 4 (#582): where that first row
+ *  holds no folder (it moved whole onto row two), the readers take the two
+ *  rows joined at the space the wrap took, the footer they are. */
 function lessWrap(rows: ScreenLine[], footer: RegExp): { rows: ScreenLine[]; wrapped: boolean } {
   const n = rows.length
-  return n >= 2 && footerWrapped(rows[n - 2], rows[n - 1], footer) ? { rows: rows.slice(0, -1), wrapped: true } : { rows, wrapped: false }
+  if (n < 2 || !footerWrapped(rows[n - 2], rows[n - 1], footer)) return { rows, wrapped: false }
+  const first = rows[n - 2]
+  const head = footer.test(first.text) ? first : { ...first, text: `${first.text} ${rows[n - 1].text.trimStart()}` }
+  return { rows: [...rows.slice(0, n - 2), head], wrapped: true }
 }
 /** The rows under the composer row `i` of `shown`, less one row Codex draws
  *  under its footer when it is the last row, at the indent of the row above
@@ -410,7 +539,106 @@ export function codexScreenLessCountAlone(lines: ScreenLine[]): ScreenLine[] {
 }
 
 const nonBlank = (l: ScreenLine): boolean => l.text.trim() !== ''
-const blocked = (lines: ScreenLine[]): boolean => lines.some((l) => BLOCKING_RE.some((re) => re.test(l.text)))
+const blocked = (lines: ScreenLine[]): boolean => lines.some((l) => BLOCKING_RE.some((re) => re.test(l.text))) || codexSandboxScreen(lines) !== null
+
+/** CXSB (2.1.3-beta.35): Codex's three Windows sandbox screens, by the words
+ *  codex-rs/tui/src/chatwidget/windows_sandbox_prompts.rs gives them
+ *  (rust-v0.153.4, the same at rust-v0.172.0 and rust-v0.177.1). No runner
+ *  shows these screens, so their layout is built from that source; each of
+ *  the words is pinned in the real programs' own binaries by the conformance
+ *  job (CODEX_SANDBOX_SCREEN_WORDS), so a rewording goes red there.
+ *  `setup-running`: its setup under way, the status row "Setting up
+ *  sandbox..." ("Hang tight, this may take a few minutes") over the
+ *  composer's "Input disabled until setup completes.";
+ *  `setup-failed`: "Couldn't set up your sandbox with Administrator
+ *  permissions" with "Try setting up admin sandbox again" and "Use Codex with
+ *  non-admin sandbox"; `setup-menu`: "Set up the Codex agent sandbox ..."
+ *  with "Set up default sandbox (requires Administrator permissions)" and
+ *  "Use non-admin sandbox (higher risk if prompt injected)". Each screen by
+ *  two of its rows, each read by a part short enough to stay on one row of a
+ *  narrow pane, and only in the screen's bottom rows, where Codex draws them:
+ *  a reply in the transcript that quotes one line of them is not one.
+ *  Nothing is ever typed into any of them (blocked). */
+export type CodexSandboxScreen = 'setup-running' | 'setup-failed' | 'setup-menu'
+export const CODEX_SANDBOX_SCREEN_WORDS = {
+  running: ['Setting up sandbox...', 'Hang tight, this may take a few minutes', 'Input disabled until setup completes.'],
+  failed: ['Couldn\'t set up your sandbox with Administrator permissions', 'Try setting up admin sandbox again', 'Use Codex with non-admin sandbox'],
+  menu: ['Set up the Codex agent sandbox', 'Set up default sandbox (requires Administrator permissions)', 'Use non-admin sandbox (higher risk if prompt injected)'],
+} as const
+/** The rows of each screen; two of a screen's rows read it. */
+const SANDBOX_SCREEN_RE: ReadonlyArray<[CodexSandboxScreen, readonly RegExp[]]> = [
+  ['setup-running', [/^\W{0,6}Setting up sandbox\.\.\./i, /Hang tight, this may take a few/i, /Input disabled until setup/i]],
+  ['setup-failed', [/Couldn.t set up your sandbox/i, /Try setting up admin sandbox/i, /Use Codex with non-admin/i]],
+  ['setup-menu', [/Set up the Codex agent sandbox/i, /Set up default sandbox \(/i, /Use non-admin sandbox \(/i]],
+]
+const SANDBOX_SCREEN_ROWS_NEEDED = 2
+/** How many of the screen's last non-blank rows a sandbox screen is read in:
+ *  its popup, the status row, the composer and the footer. */
+const SANDBOX_SCREEN_ROWS = 16
+
+/** CXSB: Codex's words when a command cannot run in its MXC sandbox
+ *  (codex-rs/sandboxing/src/manager.rs at rust-v0.162.0 to rust-v0.177.1:
+ *  "failed to prepare MXC sandbox: {err}", whose err is "native MXC is
+ *  unavailable on this executor" where Windows offers none). Codex runs no
+ *  command of the session then, and never falls back to another sandbox.
+ *  Pinned in the real programs' binaries by the conformance job. */
+export const CODEX_MXC_FAILURE_WORDS = ['failed to prepare MXC sandbox', 'native MXC is unavailable'] as const
+/** Review round 2: a row of Codex's own shape that carries the words: after
+ *  its glyphs and indent, only Codex's own error words before them. On a
+ *  session's own command (rust-v0.172.0 source, not a recording) the error
+ *  reaches the command's output as "execution error: {err:?}"
+ *  (core/src/tools/events.rs), its err UnsupportedOperation(<the MXC err>)
+ *  (sandboxing/src/lib.rs); the shared exec path prefixes "failed to
+ *  prepare process sandbox: " (exec-server/src/process_sandbox.rs). So a
+ *  command's output that shows this repo's own code (a grep row, a diff row,
+ *  a comment) is not read as one. Case as Codex writes it. */
+const MXC_FAILURE_ROW_RE = /^\W{0,6}(?:(?:execution error|unsupported operation|failed to prepare process sandbox|error): |[A-Z][A-Za-z]{2,40}\("?)*(?:failed to prepare MXC sandbox|native MXC is unavailable)/
+
+/** Review round 3: a command's output block as Codex's preview draws it
+ *  (tui/src/tool_output.rs and exec_cell/render.rs at rust-v0.172.0): its
+ *  first row after two spaces, the corner glyph (U+2514) and a space; each
+ *  further row, a wrapped part of an output line or the next line, exactly
+ *  four spaces in; three rows at most (Codex cuts the rest and says how
+ *  many lines it left out). */
+const OUTPUT_FIRST_ROW_RE = /^ {2}\u2514 /
+const OUTPUT_NEXT_ROW_RE = /^ {4}\S/
+const OUTPUT_PREVIEW_ROWS = 3
+
+/** The first row of the live screen that carries Codex's MXC failure words
+ *  in its own row shape (MXC_FAILURE_ROW_RE), trimmed (its own words, for
+ *  the log), or null. Read anywhere on the screen: Codex prints them in the
+ *  transcript, with the command. Review round 3: in a pane narrower than
+ *  Codex's row, Codex wraps it at a space, inside the words, onto the next
+ *  rows of the command's output block; the rows of one block are read as
+ *  one row too, joined at one space, from each of its rows (the words can
+ *  be on any line of the output), the fewest rows that carry them. */
+export function codexMxcFailureRow(lines: ScreenLine[] | null | undefined): string | null {
+  if (!lines) return null
+  for (let i = 0; i < lines.length; i++) {
+    let end = i + 1
+    if (OUTPUT_FIRST_ROW_RE.test(lines[i].text)) {
+      while (end < lines.length && end - i < OUTPUT_PREVIEW_ROWS && OUTPUT_NEXT_ROW_RE.test(lines[end].text)) end++
+    }
+    for (let from = i; from < end; from++) {
+      let joined = lines[from].text
+      for (let to = from; to < end; to++) {
+        if (to > from) joined += ` ${lines[to].text.trim()}`
+        if (MXC_FAILURE_ROW_RE.test(joined)) return joined.replace(/\s+/g, ' ').trim().slice(0, 300)
+      }
+    }
+  }
+  return null
+}
+
+/** Which of Codex's sandbox screens the live screen shows, or null. */
+export function codexSandboxScreen(lines: ScreenLine[] | null | undefined): CodexSandboxScreen | null {
+  if (!lines || lines.length === 0) return null
+  const bottom = lines.filter(nonBlank).slice(-SANDBOX_SCREEN_ROWS)
+  for (const [kind, res] of SANDBOX_SCREEN_RE) {
+    if (res.filter((re) => bottom.some((l) => re.test(l.text))).length >= SANDBOX_SCREEN_ROWS_NEEDED) return kind
+  }
+  return null
+}
 
 /** The index of the composer row: the last row with the prompt glyph. */
 function composerIndex(lines: ScreenLine[]): number {
@@ -442,6 +670,9 @@ function composerContent(row: ScreenLine): string {
  *  not (codexTitleBusy). */
 function layout(lines: ScreenLine[] | null | undefined, models?: readonly string[] | null, startup = true, title?: string | null): { screen: CodexScreenKind; text: string; footer: ScreenLine | null } {
   if (!lines || lines.length === 0) return { screen: 'no-prompt', text: '', footer: null }
+  // CXSB: Codex's sandbox setup under way is its own kind (not ready, not
+  // busy: its status row is no turn); its failure and its menu are blocked.
+  if (codexSandboxScreen(lines) === 'setup-running') return { screen: 'sandbox-setup', text: '', footer: null }
   if (blocked(lines)) return { screen: 'blocked', text: '', footer: null }
   const shown = lines.filter(nonBlank)
   const i = composerIndex(shown)
@@ -453,7 +684,10 @@ function layout(lines: ScreenLine[] | null | undefined, models?: readonly string
   if (under.length === 1 && footer.test(under[0].text)) {
     return { screen: hint?.busy || turnShown(shown, title) ? 'busy' : 'ready', text, footer: wrapped ? null : under[0] }
   }
-  if (shown.slice(i + 1).some((l) => footer.test(l.text))) return { screen: codexTitleBusy(title) ? 'busy' : 'unrecognised', text, footer: null }
+  // #582 review round 4: a footer's first row with no folder after its dot
+  // is a footer row too, read only where footerWrapped takes it.
+  const noFolder = footerNoFolderRe(footer)
+  if (shown.slice(i + 1).some((l) => footer.test(l.text) || noFolder?.test(l.text) === true)) return { screen: codexTitleBusy(title) ? 'busy' : 'unrecognised', text, footer: null }
   return { screen: 'no-prompt', text, footer: null }
 }
 
