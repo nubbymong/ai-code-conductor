@@ -177,17 +177,18 @@ describe('handoverOutcomes: one outcome for each tab, in the order asked', () =>
       expect(await handoverOutcomes(marked, withGone(() => Promise.reject(new Error('ssh'))))).toEqual([{ id: 'S1', outcome: 'reattach' }])
     })
 
-    it('the session helper here and the machines are asked at once: a machine slow to answer does not hold the local tabs back from being asked', async () => {
-      const order: string[] = []
-      let release!: () => void
-      const slow = new Promise<ReadonlySet<string>>((resolve) => { release = () => resolve(new Set()) })
-      const pending = handoverOutcomes([local('L1'), ssh('S1', { marked: true })], withGone(() => slow, {
-        local: async () => { order.push('local asked'); return new Map([['L1', 'kept']]) },
+    it('the session helper here and the machines are asked at once: neither waits for the other\'s answer before it is asked', async () => {
+      // Each waits, before it answers, for the other to have been asked: a
+      // read made one after the other would never finish.
+      let openLocal!: () => void
+      let openGone!: () => void
+      const localGate = new Promise<void>((resolve) => { openLocal = resolve })
+      const goneGate = new Promise<void>((resolve) => { openGone = resolve })
+      const out = await handoverOutcomes([local('L1'), ssh('S1', { marked: true })], withGone(['S1'], {
+        local: async () => { openGone(); await localGate; return new Map([['L1', 'kept']]) },
+        gone: async () => { openLocal(); await goneGate; return new Set(['S1']) },
       }))
-      await new Promise((r) => setTimeout(r, 0))
-      expect(order).toEqual(['local asked'])
-      release()
-      expect(await pending).toEqual([{ id: 'L1', outcome: 'kept' }, { id: 'S1', outcome: 'reattach' }])
+      expect(out).toEqual([{ id: 'L1', outcome: 'kept' }, { id: 'S1', outcome: 'sshWaits', reason: 'sessionEnded' }])
     })
   })
 })
