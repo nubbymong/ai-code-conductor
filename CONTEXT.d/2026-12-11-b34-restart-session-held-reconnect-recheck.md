@@ -58,10 +58,15 @@ the tab, and the old program could keep running in the hung holder.
 1. session-helper/helper-pty.ts: a holder that did not answer an attach again
    is kept instead of ended (fewer term.end sends, not more). The attach again
    still opens the same checked connection (HolderConnection: endpoint folder,
-   hello, nonce, hash checks); a refusal of any of those checks (`denied`,
-   `proto-mismatch`, `hash-mismatch`) stays lost, never kept waiting on a
-   holder that is not the helper the app installed. No new IPC channel, start
-   site, argument or credential.
+   hello, nonce, session, hash checks). Of those, a refusal by the endpoint
+   folder, the protocol or the hash (`denied`, `proto-mismatch`,
+   `hash-mismatch`) stays lost, never kept waiting on a holder that is not
+   the helper the app installed. A hello that names another nonce or another
+   session is wrapped as `no-hello` by HolderConnection.open, so it waits for
+   the tab's Reconnect like a hello that never came: nothing is sent to that
+   endpoint (open() drops the stream before it writes), and Restart and close
+   still work (corrected in the RSr4 round, see its fragment). No new IPC
+   channel, start site, argument or credential.
 2. Nothing else: no preload, IPC, argv or updater change.
 
 ### Proof
@@ -87,11 +92,10 @@ there.
 
 ### Open points
 
-- A term.attach that times out on an open connection (the holder said hello
-  but did not answer the attach within replyTimeoutMs) still goes through
-  attach()'s `mode === 'again'` catch to lost(). Same class, a rarer path (the
-  holder answered the hello); it needs the connection let go of before it
-  waits, so it was left out of this finding's scope.
+- (Closed in the RSr4 round, fragment 2026-12-11-b34-restart-session-held-
+  reconnect-recheck-4.md.) A term.attach that timed out on an open connection
+  (the holder said hello but did not answer the attach within replyTimeoutMs)
+  went through attach()'s `mode === 'again'` catch to lost().
 - The proof of absence reads the stream's message for ENOENT or ECONNREFUSED
   (HolderError carries the text, not the errno). A Node that words those errors
   differently would read as "may still run": the tab then waits for a press
