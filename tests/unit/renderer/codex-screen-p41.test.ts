@@ -208,3 +208,50 @@ describe('the composer height (PB9: at most the pane rows minus 4)', () => {
     expect(codexComposerRows([])).toBeNull()
   })
 })
+
+// CXSB (2.1.3-beta.35, Part 3): Codex's three Windows sandbox screens. Its
+// setup under way is a kind of its own; its failure and its menu are
+// blocked; nothing is typed into any of them; a reply that quotes a row of
+// each is none of them.
+describe('CXSB: the sandbox screens', async () => {
+  const shared = await import('../../../src/shared/codex-screen')
+  const S = await import('./codex-composer-screens')
+
+  it.each([
+    ['its setup under way', S.SANDBOX_SETUP_RUNNING, 'setup-running', 'sandbox-setup'],
+    ['its setup under way in a narrow pane', S.SANDBOX_SETUP_RUNNING_NARROW, 'setup-running', 'sandbox-setup'],
+    ['its failure', S.SANDBOX_SETUP_FAILED, 'setup-failed', 'blocked'],
+    ['its menu', S.SANDBOX_SETUP_MENU, 'setup-menu', 'blocked'],
+  ] as const)('%s: read as %s, the composer %s, never ready', (_n, lines, which, kind) => {
+    expect(shared.codexSandboxScreen(lines)).toBe(which)
+    expect(readCodexScreen(lines).screen).toBe(kind)
+    expect(rendererRead(lines).screen).toBe(kind)
+    expect(codexComposerState(lines)).toBe('not-ready')
+    expect(rendererState(lines)).toBe('not-ready')
+  })
+
+  it('a reply that quotes one row of each, over a ready composer: none of them, and ready', () => {
+    expect(shared.codexSandboxScreen(S.SANDBOX_QUOTED_IN_REPLY)).toBeNull()
+    expect(readCodexScreen(S.SANDBOX_QUOTED_IN_REPLY).screen).toBe('ready')
+  })
+
+  it('the rows of a screen far above the bottom rows are not read', () => {
+    const above: ScreenLine[] = [...S.SANDBOX_SETUP_MENU, ...Array.from({ length: 20 }, (_, i) => ({ text: `  line ${i}`, typed: `  line ${i}` })), ...S.READY.slice(-8)]
+    expect(shared.codexSandboxScreen(above)).toBeNull()
+  })
+
+  it('the words the reader keys on are the pinned words, each short enough for one row', () => {
+    const words = shared.CODEX_SANDBOX_SCREEN_WORDS
+    expect(words.running).toContain('Setting up sandbox...')
+    expect(words.failed).toContain('Couldn\'t set up your sandbox with Administrator permissions')
+    expect(words.menu).toContain('Set up default sandbox (requires Administrator permissions)')
+    for (const list of [words.running, words.failed, words.menu]) for (const w of list) expect(shared.codexSandboxScreen([{ text: w, typed: w }])).toBeNull()
+  })
+
+  it('no screen: none', () => {
+    expect(shared.codexSandboxScreen(null)).toBeNull()
+    expect(shared.codexSandboxScreen([])).toBeNull()
+    expect(shared.codexSandboxScreen(S.READY)).toBeNull()
+    expect(shared.codexSandboxScreen(S.WORKING_NOW)).toBeNull()
+  })
+})

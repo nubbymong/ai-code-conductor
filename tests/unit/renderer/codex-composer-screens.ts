@@ -170,3 +170,71 @@ export const TYPED_PLAN_BOOTING_153: ScreenLine[] = [
 
 /** 0.153.4 ready, its MCP servers booted. */
 export const READY_153: ScreenLine[] = [...banner('0.153.4', 'gpt-6-astra'), placeholder(), plain(''), footer('gpt-6-astra default'), ...tail(4)]
+
+// CXSB (2.1.3-beta.35): Codex's three Windows sandbox screens, built from the
+// words of codex-rs/tui/src/chatwidget/windows_sandbox_prompts.rs at
+// rust-v0.153.4 (not a recording: the conformance job pins the words against
+// the real programs, CODEX_SANDBOX_SCREEN_WORDS).
+
+/** Its administrator setup under way: the status row, its detail, and the
+ *  composer's placeholder in place of the usual one. */
+export const SANDBOX_SETUP_RUNNING: ScreenLine[] = [
+  ...banner('0.153.4', 'gpt-6-astra'),
+  plain(`${WORKING} Setting up sandbox... (2m 14s)`),
+  plain('  \u2514 Hang tight, this may take a few minutes'),
+  plain(''),
+  dimFrom(`${PROMPT} Input disabled until setup completes.`, 2),
+  plain(''),
+  footer('gpt-6-astra default'),
+  ...tail(2),
+]
+
+/** The same in a pane narrow enough to wrap the detail and the placeholder. */
+export const SANDBOX_SETUP_RUNNING_NARROW: ScreenLine[] = [
+  plain(`${WORKING} Setting up sandbox... (0s)`),
+  plain('  \u2514 Hang tight, this may take a few'),
+  plain('    minutes'),
+  plain(''),
+  dimFrom(`${PROMPT} Input disabled until setup`, 2),
+  dimFrom('  completes.', 0),
+  plain(''),
+]
+
+/** Its failure: the fallback prompt. */
+export const SANDBOX_SETUP_FAILED: ScreenLine[] = [
+  ...banner('0.153.4', 'gpt-6-astra'),
+  plain('  Couldn\'t set up your sandbox with Administrator permissions'),
+  plain(''),
+  plain('  You can still use Codex in a non-admin sandbox. It carries greater risk if prompt injected.'),
+  plain(''),
+  plain(`${PROMPT} 1. Try setting up admin sandbox again`),
+  plain('  2. Use Codex with non-admin sandbox'),
+  plain('  3. Quit'),
+  plain(''),
+  plain('  Press enter to confirm or esc to go back'),
+]
+
+/** Its menu, when no sandbox is chosen. */
+export const SANDBOX_SETUP_MENU: ScreenLine[] = [
+  ...banner('0.153.4', 'gpt-6-astra'),
+  plain('  Set up the Codex agent sandbox to protect your files and control network access.'),
+  plain(''),
+  plain(`${PROMPT} 1. Set up default sandbox (requires Administrator permissions)`),
+  plain('  2. Use non-admin sandbox (higher risk if prompt injected)'),
+  plain('  3. Quit'),
+  plain(''),
+  plain('  Press enter to confirm or esc to go back'),
+]
+
+/** A reply that quotes one row of each, over a ready composer: none of them. */
+export const SANDBOX_QUOTED_IN_REPLY: ScreenLine[] = [
+  ...banner('0.155.1'),
+  plain(`${BULLET} The tab showed "Setting up sandbox..." for a while.`),
+  plain('  Then Codex said "Couldn\'t set up your sandbox with Administrator permissions".'),
+  plain('  Its menu offers "Set up default sandbox (requires Administrator permissions)".'),
+  plain(''),
+  placeholder(),
+  plain(''),
+  footer(),
+  ...tail(2),
+]

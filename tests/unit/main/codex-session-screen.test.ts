@@ -216,3 +216,138 @@ describe('the clipboard paste\'s log line (aicc_planning#465)', () => {
     expect(lines[0]).not.toMatch(/picture/)
   })
 })
+
+// CXSB (2.1.3-beta.35, Part 3): Codex's sandbox screens read from the run's
+// own screen (the pane here; the holder's on a held or remote run), told to
+// the session's sink as a change of state, never typed into; a run that ends
+// ends its state.
+describe('CXSB: the sandbox screens of a run', () => {
+  const rowsOf = (lines: Array<{ text: string }>): string => CLEAR + lines.map((l) => l.text).join('\r\n')
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  const AFTER = screen.SANDBOX_READ_DELAY_MS + 400
+
+  function run(sessionId: string) {
+    const sent: string[] = []
+    screen.openCodexScreen(sessionId, { cols: 100, rows: 30, current: () => true, clamp: clampAnsiChunk, write: (d) => { sent.push(d) } })
+    const told: Array<{ kind: string; since: number } | null> = []
+    screen.onCodexSandboxScreen(sessionId, (id, state) => { expect(id).toBe(sessionId); told.push(state) })
+    return { sent, told, draw: (lines: Array<{ text: string }>) => screen.feedCodexScreen(sessionId, rowsOf(lines)) }
+  }
+
+  it('its setup under way, then the composer back: the state, then none; nothing typed', async () => {
+    const S = await import('../renderer/codex-composer-screens')
+    const r = run(SID)
+    const before = Date.now()
+    r.draw(S.SANDBOX_SETUP_RUNNING)
+    await wait(AFTER)
+    expect(r.told).toHaveLength(1)
+    expect(r.told[0]!.kind).toBe('setup-running')
+    expect(r.told[0]!.since).toBeGreaterThanOrEqual(before)
+    expect(screen.codexSandboxStateOf(SID)?.kind).toBe('setup-running')
+    // The spinner's redraws name nothing; the watch reads on while the state stands, and tells nothing new.
+    screen.feedCodexScreen(SID, '\x1b[12;1H\u25e6')
+    await wait(AFTER)
+    expect(r.told).toHaveLength(1)
+    r.draw(S.READY)
+    await wait(AFTER)
+    expect(r.told).toEqual([r.told[0], null])
+    expect(r.sent).toEqual([])
+  }, 10_000)
+
+  it('its failure: blocked, and told; the run\'s end ends it', async () => {
+    const S = await import('../renderer/codex-composer-screens')
+    const r = run(SID)
+    r.draw(S.SANDBOX_SETUP_FAILED)
+    await wait(AFTER)
+    expect(r.told.map((s) => s?.kind ?? null)).toEqual(['setup-failed'])
+    screen.closeCodexScreen(SID)
+    expect(r.told.map((s) => s?.kind ?? null)).toEqual(['setup-failed', null])
+    expect(r.sent).toEqual([])
+  }, 10_000)
+
+  it('output that never names the sandbox is not read again; a session with no sink is not watched', async () => {
+    const S = await import('../renderer/codex-composer-screens')
+    const r = run(SID)
+    r.draw(S.READY)
+    await wait(AFTER)
+    expect(r.told).toEqual([])
+    screen.onCodexSandboxScreen(SID, null)
+    r.draw(S.SANDBOX_SETUP_MENU)
+    await wait(AFTER)
+    expect(r.told).toEqual([])
+    expect(screen.codexSandboxStateOf(SID)).toBeNull()
+  }, 10_000)
+
+  it('a run on another machine: read from its holder\'s screen', async () => {
+    const S = await import('../renderer/codex-composer-screens')
+    const RID = 'sbxremote1111sbxremote11'
+    let rows = S.SANDBOX_SETUP_MENU
+    let reads = 0
+    screen.openCodexScreen(RID, {
+      cols: 100, rows: 30, current: () => true, clamp: (d) => d, write: () => { throw new Error('nothing is typed') },
+      remote: { read: async () => { reads++; return { cols: 100, rows: rows.length, cut: false, title: '', lines: rows.map((l) => ({ text: l.text, typed: l.typed })) } }, models: () => null },
+    })
+    const told: Array<string | null> = []
+    screen.onCodexSandboxScreen(RID, (_id, s) => { told.push(s?.kind ?? null) })
+    screen.feedCodexScreen(RID, 'Set up the Codex agent sandbox')
+    await wait(AFTER)
+    expect(told).toEqual(['setup-menu'])
+    expect(reads).toBe(1)
+    rows = S.READY
+    screen.feedCodexScreen(RID, 'x')
+    await wait(AFTER)
+    expect(told).toEqual(['setup-menu', null])
+  }, 10_000)
+})
+
+// CXSB (2.1.3-beta.35, Part 3): the sink a launch gives (lifecycle.ts
+// codexSandboxSink): the state to the tab's own window on the status path,
+// and the note the next launch's choice reads.
+describe('CXSB: the sink of a launch', () => {
+  it('sends the state to its window alone, and notes a failure of the sandbox the launch was given', async () => {
+    const { codexSandboxSink } = await import('../../../src/main/providers/codex/lifecycle')
+    const d = await import('../../../src/main/providers/codex/discovery')
+    const sends: Array<[string, unknown]> = []
+    let destroyed = false
+    const win = { isDestroyed: () => destroyed, webContents: { send: (ch: string, payload: unknown) => { sends.push([ch, payload]) } } }
+    const sink = codexSandboxSink(win as never)
+    const EXE = process.platform === 'win32' ? 'C:\\tools\\codex.exe' : '/tools/codex'
+    const HOME = process.platform === 'win32' ? 'C:\\acct-sink' : '/acct-sink'
+
+    // MXC given: its reading becomes not available.
+    d.noteCodexProven({ state: 'found', executable: EXE, version: '0.170.0', compatibility: 'supported', checkedAt: 0 })
+    d.noteCodexMxcReading(EXE, '0.170.0', { available: true, denyRead: true, build: null })
+    d.noteCodexSandboxLaunch('sink1', { home: HOME, choice: 'mxc', executable: EXE })
+    sink('sink1', { kind: 'setup-menu', since: 5 })
+    expect(sends).toEqual([['statusline:update', { sessionId: 'sink1', sandboxState: { kind: 'setup-menu', since: 5 } }]])
+    expect(d.codexMxcReadingFor(EXE, '0.170.0')).toMatchObject({ available: false, denyRead: false })
+
+    // The non-admin sandbox given: nothing noted.
+    d.noteCodexSandboxLaunch('sink2', { home: HOME, choice: 'unelevated', executable: EXE })
+    d.noteCodexMxcReading(EXE, '0.170.0', { available: true, denyRead: true, build: null })
+    sink('sink2', { kind: 'setup-running', since: 6 })
+    expect(d.codexMxcReadingFor(EXE, '0.170.0')).toMatchObject({ available: true })
+    expect(d.codexElevatedFailedHolds(HOME, null)).toBe(false)
+
+    // A state that goes: sent as null; a window that is gone: nothing sent.
+    sink('sink2', null)
+    expect(sends.at(-1)).toEqual(['statusline:update', { sessionId: 'sink2', sandboxState: null }])
+    destroyed = true
+    sink('sink2', { kind: 'setup-failed', since: 7 })
+    expect(sends).toHaveLength(3)
+    d.forgetCodexMxcReadings()
+    d.noteCodexProven({ state: 'missing', checkedAt: 0, compatibility: 'unknown' })
+  })
+
+  it('the administrator sandbox given: its failure is noted for the account\'s folder', async () => {
+    const { codexSandboxSink } = await import('../../../src/main/providers/codex/lifecycle')
+    const d = await import('../../../src/main/providers/codex/discovery')
+    const sink = codexSandboxSink({ isDestroyed: () => false, webContents: { send: () => {} } } as never)
+    const HOME = process.platform === 'win32' ? 'C:\\acct-elev' : '/acct-elev'
+    d.noteCodexSandboxLaunch('sink3', { home: HOME, choice: 'elevated', executable: 'codex' })
+    expect(d.codexElevatedFailedHolds(HOME, null)).toBe(false)
+    sink('sink3', { kind: 'setup-failed', since: 1 })
+    // The folder holds no marker here: its stamp (none) is the one the note was taken at.
+    expect(d.codexElevatedFailedHolds(HOME, null)).toBe(true)
+  })
+})
