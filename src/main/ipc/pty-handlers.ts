@@ -1904,6 +1904,12 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       claim.spawnCalled = true
       if (preparation) preparation.spawn(resolvedOptions)
       else spawnPty(win, sessionId, resolvedOptions)
+      // Review round 4 (planning #579): once the spawn has run, its own
+      // writes have happened. A start that held its whole set but whose own
+      // write of its hooks or its MCP config failed went on without them, and
+      // says so as one whose batch failed does. (The helper's later switches
+      // fail safe, leaving the files as they were, and are not marked.)
+      if (startWritesSpawnFolders && startWithoutTokenFiles(sessionId)) claim.withoutAppTools = true
       // P3.13: pty-manager took the spawn the one-at-a-time gate passed. Only this
       // spawn's own ticket is settled; a spawn refused or thrown before here
       // changes nothing the gate holds.

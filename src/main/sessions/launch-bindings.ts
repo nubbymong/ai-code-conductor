@@ -77,7 +77,7 @@ import type { AccountLease } from '../providers/core'
 import type { LifecycleCore, LifecycleTakeOver, ProviderLifecycle, SessionProvider, SessionRunScreen, TelemetrySource } from '../providers/types'
 import { getGateway } from '../hooks'
 import { removeLocalSessionSettings, removeLocalSessionMcpConfig, removeLocalSessionStatusUrl, getLocalSessionStatusUrlPath, writeLocalSessionStatusUrl } from '../hooks/per-session-settings'
-import { forgetSessionTokenFiles } from '../hooks/session-token-files'
+import { forgetSessionTokenFiles, giveBackSessionTokenFiles } from '../hooks/session-token-files'
 import { logInfo, logError, logWarn } from '../debug-logger'
 import { readConfig } from '../config-manager'
 import { resolveCwd } from '../path-utils'
@@ -518,6 +518,12 @@ export function takeOverKeptLaunch(b: KeptTakeOverBinding): KeptSessionTakenOver
     }
     throw err
   }
+  // Its one token file is written (its status line's address, by the
+  // lifecycle's take-over above): the rest of the whole start's set its tab
+  // set aside, for a take-over that could be refused, goes back to the store
+  // now, not at the blanks' ten minutes (planning #579 review round 4). A
+  // start's mark of having gone without its files is kept: its tab says so.
+  giveBackSessionTokenFiles(b.sessionId)
   logInfo(`[pty] ${b.sessionId}: took over the session the last update kept running, with no launch (conversation ${kept.conversation ?? 'none'})`)
   const now = Date.now()
   return { ptyProcess: proc, launchCwd, conversation: kept.conversation, profileId, since: kept.at > 0 ? Math.min(kept.at, now) : now }

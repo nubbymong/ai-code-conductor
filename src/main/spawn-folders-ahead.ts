@@ -143,8 +143,11 @@ export interface StartTokenFiles {
 /** What the start of `sessionId` sets aside: a whole start's, for a tab whose
  *  session an update kept too (review round 3, planning #579): its take-over
  *  can be refused (another account, the helper updating or quitting), and the
- *  start then goes on as a fresh launch that writes them all; what a
- *  take-over leaves of the set goes back when the session ends. */
+ *  start then goes on as a fresh launch that writes them all. What a
+ *  take-over that succeeded leaves of the set (it writes one) goes back to the
+ *  store as soon as it has written it (session-token-files.ts
+ *  giveBackSessionTokenFiles, called by sessions/launch-bindings.ts; review
+ *  round 4); what a fresh launch leaves goes back when its session ends. */
 export function startTokenFiles(sessionId: string): StartTokenFiles {
   return { sessionId, tokenFiles: TOKEN_FILES_RESERVED_PER_START }
 }
@@ -173,10 +176,13 @@ export function reserveStartTokenFilesNow(start: StartTokenFiles): boolean {
 }
 
 /** Whether the last start of `sessionId` went without its token files (the
- *  batch made for it failed): it starts without the app's hooks and tools,
- *  and its tab says so. Never throws. */
+ *  batch made for it failed), or without its hooks or its MCP config (its own
+ *  write of one failed, review round 4: session-token-files.ts
+ *  markStartWithoutAppFiles, a mark any platform's writers make): it starts
+ *  without the app's hooks and tools, and its tab says so. Asked before the
+ *  spawn and again once it has run, which is when its own writes have
+ *  happened. Never throws. */
 export function startWithoutTokenFiles(sessionId: string): boolean {
-  if (!armed) return false
   try {
     return sessionStartsWithoutTokenFiles(sessionId)
   } catch {

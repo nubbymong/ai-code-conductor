@@ -51,6 +51,16 @@
 // each write checks again; a start is counted among those waiting before its
 // first look at the store, so the batch that look starts is sized to it.
 //
+// Review round 4 (planning #579): what a take-over of a kept session leaves of
+// its start's set (it writes one file of the seven) goes back to the store
+// as soon as it has written it (giveBackSessionTokenFiles), so a restore
+// after an update makes about one blank a tab, not seven; the rest of a
+// batch's synchronous file work (the staging folder looked at, expired and
+// earlier runs' blanks removed) is noted for freeze tracking too; and a start
+// holding its whole set whose own write of its hooks or its MCP config fails
+// is marked (markStartWithoutAppFiles) so its tab says it started without the
+// app tools, as one whose batch failed does.
+//
 // With no proven blank to hand (none made yet, the step ahead failed, every
 // blank older than ten minutes), a token is NOT written
 // (fail closed): the writer gets an error with a fixed reason and logs it with
@@ -120,7 +130,10 @@ export const TOKEN_FILES_RESERVED_PER_START = TOKEN_FILES_PER_START + TOKEN_FILE
  *  aside a whole start's all the same (TOKEN_FILES_RESERVED_PER_START): the
  *  take-over can be refused (the kept session runs on another account, or its
  *  helper is updating or quitting), and the start then goes on as a fresh
- *  launch, which writes the rest. */
+ *  launch, which writes the rest. Once a take-over has succeeded, the other
+ *  six go back to the store at once (giveBackSessionTokenFiles,
+ *  sessions/launch-bindings.ts takeOverKeptLaunch), not at the blanks' ten
+ *  minutes. */
 export const TOKEN_FILES_PER_TAKE_OVER = 1
 
 /** A batch fills the store to at least this many: two starts' worth and two
@@ -170,6 +183,13 @@ const waiting = new Map<string, number>()
  *  Their token writes are refused, so the tab's word that the session started
  *  without the app's tools is true. Cleared by the next start of the id. */
 const startedWithout = new Set<string>()
+/** Sessions whose start held its whole set but whose own write of the hooks or
+ *  of the MCP config (the two files the app's hooks and tools come from)
+ *  failed or was refused (review round 4, planning #579): they started
+ *  without those, and their tab says so. Separate from startedWithout, so the
+ *  rest of the session's writes still go. Cleared at the session's end and at
+ *  the next start of the id. */
+const writeFailed = new Set<string>()
 /** Blanks proven and kept, in all, this run: whether a batch added any. */
 let blanksMade = 0
 /** Blanks dropped from the store (too old, or after a failure), removed by
@@ -272,9 +292,7 @@ export function prepareSessionStagingDir(): Promise<boolean> {
 
 async function makeBlanks(): Promise<boolean> {
   const dir = localSessionStagingDir()
-  mkdirSecure(dir)
-  dropOld()
-  sweep(dir)
+  tidyStagingDir(dir, lookAtStagingDir(dir))
   // Review round 2 (planning #579): sized to what every start waiting still
   // needs, and the store's margin after them; at most BLANKS_BATCH_MAX.
   const want = Math.min(BLANKS_BATCH_MAX, Math.max(BLANKS_TARGET, stillNeeded() + BLANKS_LOW) - freshBlanks(BLANK_WANT_MARGIN_MS))
@@ -322,9 +340,28 @@ async function makeBlanks(): Promise<boolean> {
   return freshBlanks(0) > 0
 }
 
-/** Blanks past their proof leave the store and every start's set, and what
- *  was dropped is removed. */
-function dropOld(): void {
+/** The staging folder made (as a credential folder is: no link below
+ *  ~/.claude) and listed, for the blanks another run left: the names in it
+ *  that are blanks' and not this run's own (which are tracked here: a blank
+ *  of this run is in the store, in a start's set, or in `dropped`, and is
+ *  never looked at again by the sweep). One noted main-thread operation
+ *  (review round 4, planning #579). */
+function lookAtStagingDir(dir: string): string[] {
+  const end = noteMainThreadOp('look at the staging folder')
+  try {
+    mkdirSecure(dir)
+    let names: string[]
+    try { names = fs.readdirSync(dir) } catch { return [] }
+    const own = `tok-${process.pid}-`
+    return names.filter((name) => BLANK_RE.test(name) && !name.startsWith(own))
+  } finally {
+    end()
+  }
+}
+
+/** Blanks past their proof leave the store and every start's set; what was
+ *  dropped is returned, for the tidy to remove. In memory only. */
+function expireBlanks(): string[] {
   const now = performance.now()
   const keep: Blank[] = []
   for (const b of blanks) {
@@ -335,23 +372,32 @@ function dropOld(): void {
   for (const sid of [...reserved.keys()]) freshSetOf(sid)
   const gone = dropped
   dropped = []
-  for (const f of gone) removeQuietly(f)
+  return gone
 }
 
-/** Blanks an earlier run left (the folder is the app's own: anything named
- *  so in it was the app's), older than an hour; a dev build's younger ones
- *  are its own. */
-function sweep(dir: string): void {
-  const cutoff = Date.now() - STALE_BLANK_MS
-  let names: string[]
-  try { names = fs.readdirSync(dir) } catch { return }
-  for (const name of names) {
-    if (!BLANK_RE.test(name)) continue
-    const full = path.join(dir, name)
-    try {
-      const st = fs.lstatSync(full)
-      if (st.isFile() && st.mtimeMs < cutoff) fs.unlinkSync(full)
-    } catch { /* best-effort */ }
+/** The blanks that expired removed, and those an earlier run left (`earlier`:
+ *  the folder is the app's own, so anything named so in it was the app's)
+ *  removed when older than an hour; a dev build's younger ones are its own.
+ *  An lstat and an unlink a blank, on the main thread under real-time
+ *  scanning, as one noted operation by their number alone (review round 4,
+ *  planning #579). */
+function tidyStagingDir(dir: string, earlier: string[]): void {
+  const gone = expireBlanks()
+  const n = gone.length + earlier.length
+  if (n === 0) return
+  const end = noteMainThreadOp(`tidy of ${n} blanks`)
+  try {
+    for (const f of gone) removeQuietly(f)
+    const cutoff = Date.now() - STALE_BLANK_MS
+    for (const name of earlier) {
+      const full = path.join(dir, name)
+      try {
+        const st = fs.lstatSync(full)
+        if (st.isFile() && st.mtimeMs < cutoff) fs.unlinkSync(full)
+      } catch { /* best-effort */ }
+    }
+  } finally {
+    end()
   }
 }
 
@@ -399,6 +445,9 @@ function stillNeeded(): number {
  *  waiting for a batch then needs only the rest), and a store left low starts
  *  the next batch off the thread. */
 function reserveNow(sessionId: string, need: number): boolean {
+  // A start's look at the store comes before any write of its own: a mark of
+  // a write that failed is the last start's of this id, not this one's.
+  writeFailed.delete(sessionId)
   const set = freshSetOf(sessionId)
   while (set.length < need) {
     const b = takeBlank()
@@ -461,6 +510,7 @@ async function settledWithin<T>(p: Promise<T>, ms: number): Promise<T | 'late'> 
 export async function reserveSessionTokenFiles(sessionId: string, need: number, waitMs: number = TOKEN_FILES_WAIT_MS): Promise<boolean> {
   if (!IS_WINDOWS || !startWorkOffThreadOnly() || need <= 0) return true
   startedWithout.delete(sessionId)
+  writeFailed.delete(sessionId)
   let why = 'its token files could not be set aside'
   try {
     // Counted among those waiting before its first look at the store, so a
@@ -505,9 +555,27 @@ function giveBack(sessionId: string): void {
 }
 
 /** Whether the last start of `sessionId` went without its token files (its
- *  batch failed): the tab says so. Never throws. */
+ *  batch failed) or without its hooks or its MCP config (its own write of one
+ *  failed, markStartWithoutAppFiles): the tab says so. Never throws. */
 export function sessionStartsWithoutTokenFiles(sessionId: string): boolean {
-  return startedWithout.has(sessionId)
+  return startedWithout.has(sessionId) || writeFailed.has(sessionId)
+}
+
+/**
+ * The start of `sessionId` held its whole set, but its own write of its hooks
+ * or of its MCP config failed or was refused (hooks/session-hooks-writer.ts
+ * injectHooks; hooks/per-session-settings.ts, when no MCP config is there
+ * after its write): it goes on without those files, and its tab says so
+ * (sessionStartsWithoutTokenFiles, read once the spawn has run:
+ * ipc/pty-handlers.ts). A mark apart from the batch's: the rest of its writes
+ * still go. Not made for a write that fails safe: a status line's address
+ * falls back to file delivery, and a switch to the helper (and its way back)
+ * leaves the file as it was, so the session stays on the gateway's hooks and
+ * the loopback MCP server and loses nothing; those are written after the
+ * spawn has answered, and so could not be said on it. Never throws.
+ */
+export function markStartWithoutAppFiles(sessionId: string): void {
+  try { writeFailed.add(sessionId) } catch { /* the tab is not told; the log said why */ }
 }
 
 /**
@@ -524,7 +592,22 @@ export function forgetSessionTokenFiles(sessionId: string): void {
   try {
     giveBack(sessionId)
     startedWithout.delete(sessionId)
+    writeFailed.delete(sessionId)
   } catch { /* nothing set aside */ }
+}
+
+/**
+ * What is still set aside for `sessionId` goes back to the store at once, and
+ * the session's marks of a start without its files are KEPT (its tab still
+ * says it). Called once a take-over of a session an update kept has written
+ * its one file (sessions/launch-bindings.ts takeOverKeptLaunch): the tab set
+ * a whole start's aside, since the take-over can be refused, and a take-over
+ * that succeeded needs one; the other six would wait for their ten minutes
+ * and be made again by the next batch, seven blanks a kept tab in a restore.
+ * Never throws.
+ */
+export function giveBackSessionTokenFiles(sessionId: string): void {
+  try { giveBack(sessionId) } catch { /* nothing set aside */ }
 }
 
 /** A token write's blank: the oldest still fresh of its session's set, else
@@ -635,6 +718,7 @@ export function _resetSessionTokenFilesForTest(): void {
   reserved.clear()
   waiting.clear()
   startedWithout.clear()
+  writeFailed.clear()
   blanksMade = 0
 }
 
