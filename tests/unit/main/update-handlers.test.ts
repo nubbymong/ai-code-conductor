@@ -21,6 +21,17 @@ const steps = vi.hoisted(() => ({ order: [] as string[], releaseThrows: false, r
 /** aicc_planning#514: the update dialog's count, as the session helper's
  *  wiring answers it (what it was asked, and what it says or throws). */
 const kept = vi.hoisted(() => ({ asked: [] as unknown[], answer: { agents: 0, terminals: 0 } as unknown, throws: false }))
+/** 2.1.3-beta.34 (lane UH; planning #532): the restore notice's question, as
+ *  the session helper's wiring, the remote route and the credential store
+ *  answer it (what each was asked). */
+const handover = vi.hoisted(() => ({
+  localAsked: [] as unknown[],
+  local: new Map<string, 'kept' | 'stopped'>(),
+  standingAsked: [] as Array<{ id: string; tab: unknown }>,
+  standing: 'reattach' as string,
+  credentialsAsked: [] as string[],
+  configsThrow: false,
+}))
 
 vi.mock('electron', () => ({
   ipcMain: { handle: (ch: string, fn: (...a: unknown[]) => unknown) => { handlers.set(ch, fn) } },
@@ -146,13 +157,27 @@ vi.mock('../../../src/main/session-helper/app-wiring', () => ({
     if (kept.throws) throw new Error('the helper is not there')
     return kept.answer
   }),
+  localHandoverOutcomes: vi.fn(async (tabs: unknown) => { handover.localAsked.push(tabs); return handover.local }),
+}))
+vi.mock('../../../src/main/remote-helper/index', () => ({
+  machineSystems: () => [{ target: 'dev@win.example:22', windows: true }],
+  restoredTabStanding: (id: string, tab: unknown) => { handover.standingAsked.push({ id, tab }); return handover.standing },
+}))
+vi.mock('../../../src/main/credential-store', () => ({
+  loadCredential: (key: string) => { handover.credentialsAsked.push(key); return key === 'cfgS1' ? 'the saved secret' : null },
 }))
 // 2.1.3-beta.34 (freeze tracking): CONFIG hardened ahead, off the main
 // thread, before anything is let go of or killed: a step of its own.
 vi.mock('../../../src/main/account-profiles', () => ({
   hardenDirsAheadOfExit: vi.fn(async (dirs: string[]) => { steps.order.push(`harden ${dirs.join(', ')} ahead`); return 'done' }),
 }))
-vi.mock('../../../src/main/config-manager', () => ({ getConfigDir: () => '/mock/CONFIG' }))
+vi.mock('../../../src/main/config-manager', () => ({
+  getConfigDir: () => '/mock/CONFIG',
+  readConfig: (name: string) => {
+    if (handover.configsThrow) throw new Error('configs')
+    return name === 'configs' ? [{ id: 'cfgS1', sessionType: 'ssh', sshConfig: { host: 'win.example', port: 22, username: 'dev', remotePath: 'C:/w' } }] : null
+  },
+}))
 vi.mock('../../../src/main/registry', () => ({ readRegistry: () => null, writeRegistry: () => true }))
 vi.mock('../../../src/main/data-paths', () => ({ getDataDirectory: () => '/mock/dataDir' }))
 // The vision browser's end (hard-exit.ts runs it before app.exit, plan
@@ -194,7 +219,63 @@ beforeEach(() => {
   kept.asked.length = 0
   kept.answer = { agents: 0, terminals: 0 }
   kept.throws = false
+  handover.localAsked.length = 0
+  handover.local = new Map()
+  handover.standingAsked.length = 0
+  handover.standing = 'reattach'
+  handover.credentialsAsked.length = 0
+  handover.configsThrow = false
   registerUpdateHandlers()
+})
+
+describe('update:restoreOutcomes: the restore notice asks main what came of each restored tab (2.1.3-beta.34, planning #532)', () => {
+  const ask = (...args: unknown[]) => Promise.resolve(handlers.get('update:restoreOutcomes')!({ sender: {} }, ...args))
+
+  it('is registered on the typed channel', async () => {
+    const { IPC } = await import('../../../src/shared/ipc-channels')
+    expect(IPC.UPDATE_RESTORE_OUTCOMES).toBe('update:restoreOutcomes')
+    expect(handlers.has(IPC.UPDATE_RESTORE_OUTCOMES)).toBe(true)
+  })
+
+  it('the list read through the parser; local tabs asked of the session helper, an SSH tab of the route with its saved config; ids, outcomes and reasons back, nothing more', async () => {
+    handover.local = new Map([['L1', 'kept'], ['L2', 'stopped']])
+    handover.standing = 'windowsShell'
+    const answer = await ask([
+      { id: 'L1', where: 'local', terminal: false, cwd: 'C:/somewhere' },
+      { id: 'L2', where: 'local', terminal: false },
+      { id: 'L3', where: 'local', terminal: true },
+      { id: 'S1', where: 'ssh', terminal: false, configId: 'cfgS1', provider: 'claude', marked: true, ssh: { host: 'elsewhere' } },
+      { id: 'S2', where: 'ssh', terminal: false, configId: 'gone1' },
+      { id: '../x', where: 'local', terminal: false },
+    ])
+    expect(answer).toEqual([
+      { id: 'L1', outcome: 'kept' },
+      { id: 'L2', outcome: 'stopped' },
+      { id: 'L3', outcome: 'terminal' },
+      { id: 'S1', outcome: 'sshWaits', reason: 'windowsShell' },
+      { id: 'S2', outcome: 'sshWaits', reason: 'configGone' },
+    ])
+    expect(handover.localAsked).toEqual([[{ id: 'L1', terminal: false }, { id: 'L2', terminal: false }, { id: 'L3', terminal: true }]])
+    // The route is asked with the SAVED block (the list's own block is not
+    // read), its remote OS resolved by the machines added, and whether a
+    // password is saved, as a stand-in, never the secret itself.
+    expect(handover.standingAsked).toEqual([{ id: 'S1', tab: { ssh: { host: 'win.example', port: 22, username: 'dev', remotePath: 'C:/w', remoteOs: 'windows', password: 'saved' }, configId: 'cfgS1', provider: 'claude', marked: true } }])
+    expect(JSON.stringify(handover.standingAsked)).not.toContain('the saved secret')
+    expect(JSON.stringify(answer)).not.toContain('the saved secret')
+    expect(handover.credentialsAsked.sort()).toEqual(['cfgS1', 'cfgS1_sudo'])
+    // Nothing runs: no release, no kill, no launch.
+    expect(steps.order).toEqual([])
+  })
+
+  it('a malformed list names no tab, and nothing is asked', async () => {
+    for (const raw of [undefined, 'tabs', { id: 'L1' }]) await expect(ask(raw)).resolves.toEqual([])
+    expect(handover.standingAsked).toEqual([])
+  })
+
+  it('a read that fails gives what holds without it: an SSH tab reads as not kept', async () => {
+    handover.configsThrow = true
+    await expect(ask([{ id: 'S1', where: 'ssh', terminal: false, configId: 'cfgS1' }])).resolves.toEqual([{ id: 'S1', outcome: 'sshWaits', reason: 'notKept' }])
+  })
 })
 
 describe('update:sessionsKept: the update dialog asks main how many open tabs an update keeps (aicc_planning#514)', () => {

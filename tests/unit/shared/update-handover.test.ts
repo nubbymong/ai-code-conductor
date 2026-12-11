@@ -1,0 +1,81 @@
+/**
+ * 2.1.3-beta.34 (lane UH; planning #532): the restore notice's question and
+ * answer across the process line (src/shared/update-handover.ts). Main reads
+ * the renderer's list of restored tabs through handoverTabsFrom, the renderer
+ * reads main's answer through handoverOutcomesFrom: each keeps only what
+ * reads, each tab once, at most HANDOVER_MAX_TABS.
+ */
+import { describe, it, expect } from 'vitest'
+import { HANDOVER_MAX_TABS, HANDOVER_REASONS, handoverOutcomesFrom, handoverTabsFrom } from '../../../src/shared/update-handover'
+
+describe('handoverTabsFrom (main reads the renderer\'s list)', () => {
+  it('keeps each tab that reads, with its config, provider and mark only where they read', () => {
+    expect(handoverTabsFrom([
+      { id: 'tab1', where: 'local', terminal: false, provider: 'claude', extra: 'x' },
+      { id: 'tab2', where: 'ssh', terminal: false, configId: 'cfgA1', provider: 'claude', marked: true },
+      { id: 'tab3', where: 'ssh', terminal: true, configId: '../etc', provider: 'Not A Provider', marked: 'yes' },
+    ])).toEqual([
+      { id: 'tab1', where: 'local', terminal: false, provider: 'claude' },
+      { id: 'tab2', where: 'ssh', terminal: false, configId: 'cfgA1', provider: 'claude', marked: true },
+      { id: 'tab3', where: 'ssh', terminal: true },
+    ])
+  })
+
+  it('leaves out a tab that does not read, and names each tab once (the first wins)', () => {
+    expect(handoverTabsFrom([
+      null, 7, 'tab', [],
+      { id: 'a/b', where: 'local', terminal: false },
+      { id: '', where: 'local', terminal: false },
+      { id: 'x'.repeat(129), where: 'local', terminal: false },
+      { id: 'tab1', where: 'remote', terminal: false },
+      { id: 'tab1', where: 'local', terminal: 'no' },
+      { id: 'tab1', where: 'local', terminal: true },
+      { id: 'tab1', where: 'ssh', terminal: false },
+    ])).toEqual([{ id: 'tab1', where: 'local', terminal: true }])
+  })
+
+  it('anything but a list names no tab; a list past the limit is cut there', () => {
+    for (const raw of [undefined, null, {}, 'tabs', 3]) expect(handoverTabsFrom(raw)).toEqual([])
+    const many = Array.from({ length: HANDOVER_MAX_TABS + 5 }, (_, i) => ({ id: `t${i}`, where: 'local', terminal: false }))
+    expect(handoverTabsFrom(many)).toHaveLength(HANDOVER_MAX_TABS)
+  })
+})
+
+describe('handoverOutcomesFrom (the renderer reads main\'s answer)', () => {
+  const asked = new Set(['a', 'b', 'c', 'd', 'e', 'f'])
+
+  it('one outcome for each tab asked about; a wait keeps its reason', () => {
+    expect(handoverOutcomesFrom([
+      { id: 'a', outcome: 'kept' },
+      { id: 'b', outcome: 'reattach' },
+      { id: 'c', outcome: 'sshWaits', reason: 'machineNotAdded' },
+      { id: 'd', outcome: 'terminal', reason: 'ignored' },
+      { id: 'e', outcome: 'resume' },
+      { id: 'f', outcome: 'stopped' },
+    ], asked)).toEqual([
+      { id: 'a', outcome: 'kept' },
+      { id: 'b', outcome: 'reattach' },
+      { id: 'c', outcome: 'sshWaits', reason: 'machineNotAdded' },
+      { id: 'd', outcome: 'terminal' },
+      { id: 'e', outcome: 'resume' },
+      { id: 'f', outcome: 'stopped' },
+    ])
+  })
+
+  it('every reason main can give reads', () => {
+    for (const reason of HANDOVER_REASONS) expect(handoverOutcomesFrom([{ id: 'a', outcome: 'sshWaits', reason }], asked)).toEqual([{ id: 'a', outcome: 'sshWaits', reason }])
+  })
+
+  it('leaves out a tab not asked about, an outcome or a reason it does not know, and a second answer for a tab', () => {
+    expect(handoverOutcomesFrom([
+      { id: 'z', outcome: 'kept' },
+      { id: 'a', outcome: 'gone' },
+      { id: 'b', outcome: 'sshWaits' },
+      { id: 'b', outcome: 'sshWaits', reason: 'because' },
+      { id: 'c', outcome: 'kept' },
+      { id: 'c', outcome: 'stopped' },
+      null, 'x',
+    ], asked)).toEqual([{ id: 'c', outcome: 'kept' }])
+    for (const raw of [undefined, null, {}, 'answer']) expect(handoverOutcomesFrom(raw, asked)).toEqual([])
+  })
+})

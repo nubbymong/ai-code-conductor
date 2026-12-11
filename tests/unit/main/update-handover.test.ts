@@ -1,0 +1,263 @@
+/**
+ * 2.1.3-beta.34 (lane UH; planning #532, the approved update hand-over
+ * mockup v1, frames b and c): main's answer to the restore notice
+ * (src/main/update-handover.ts) and where an SSH tab stands before it starts
+ * (remote-helper/index.ts restoredTabStanding, route.ts routeReasonOf).
+ *
+ * Each tab kind's outcome: a local tab kept, stopped (its holder ended while
+ * the app was closed), a Terminal only tab that starts a terminal when opened,
+ * an agent session that resumes when opened; an SSH tab re-attached, or
+ * waiting for a click with why: each route reason as a state, the config
+ * removed, the Connection not persistent, not kept there; an SSH Terminal
+ * only tab starts a terminal. A part that fails reads as nothing kept. The
+ * saved config is read as the spawn binds it, and a saved password only as
+ * whether one is saved.
+ */
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { handoverOutcomes, handoverReasonOf, savedSshOf, ROUTE_REASON_STATE, type HandoverDeps } from '../../../src/main/update-handover'
+import { HELPER_ONLY_WHY, ROUTE_WHY, routeReasonOf, type RouteReason } from '../../../src/main/remote-helper/route'
+import { noteRestoredRemoteTabs, restoredTabStanding, setRemoteHelperDeps, forgetRemoteHelperTab } from '../../../src/main/remote-helper'
+import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
+import { registerProvider } from '../../../src/main/providers'
+import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
+import type { SessionProvider } from '../../../src/main/providers/types'
+import { DEFAULT_PROVIDER_ID, PROVIDER_IDS } from '../../../src/shared/providers/ids'
+import { HANDOVER_REASONS, type HandoverTab } from '../../../src/shared/update-handover'
+import type { SSHOptions } from '../../../src/main/ssh-options'
+
+const PERSISTENT: SSHOptions = { host: 'box.example', port: 22, username: 'dev', remotePath: '~/work' }
+
+describe('routeReasonOf: each route reason read back from the words the route gives', () => {
+  const keys = Object.keys(ROUTE_WHY) as RouteReason[]
+
+  it('every reason, its words alone or with the detail the route adds', () => {
+    for (const k of keys) {
+      expect(routeReasonOf(ROUTE_WHY[k], false), k).toBe(k)
+      expect(routeReasonOf(`${ROUTE_WHY[k]}: some detail`, false), k).toBe(k)
+    }
+  })
+
+  it('a provider that runs there through the session helper only: its own words where it has them', () => {
+    for (const k of keys) {
+      const words = HELPER_ONLY_WHY[k] ?? ROUTE_WHY[k]
+      expect(routeReasonOf(words, true), k).toBe(k)
+    }
+  })
+
+  it('words no reason gives read as none', () => {
+    expect(routeReasonOf('', false)).toBeNull()
+    expect(routeReasonOf('something else', false)).toBeNull()
+    expect(routeReasonOf(`x${ROUTE_WHY.notAdded}`, false)).toBeNull()
+  })
+})
+
+describe('each route reason as the notice\'s state', () => {
+  it('every route reason has a state, and each state is one the renderer words', () => {
+    expect(Object.keys(ROUTE_REASON_STATE).sort()).toEqual(Object.keys(ROUTE_WHY).sort())
+    for (const v of Object.values(ROUTE_REASON_STATE)) expect(HANDOVER_REASONS).toContain(v)
+  })
+
+  it('as the notice says them', () => {
+    expect(handoverReasonOf('off')).toBe('helperOff')
+    expect(handoverReasonOf('notAdded')).toBe('machineNotAdded')
+    expect(handoverReasonOf('notChecked')).toBe('notChecked')
+    expect(handoverReasonOf('cleanUpUnknown')).toBe('notChecked')
+    expect(handoverReasonOf('cleanUpUnread')).toBe('notKeptThere')
+    expect(handoverReasonOf('password')).toBe('passwordSignIn')
+    expect(handoverReasonOf('sudoNotByName')).toBe('sudoPassword')
+    expect(handoverReasonOf('windowsSudo')).toBe('sudoPassword')
+    expect(handoverReasonOf('windowsShell')).toBe('windowsShell')
+    expect(handoverReasonOf('container')).toBe('container')
+    expect(handoverReasonOf('windowsContainer')).toBe('container')
+    expect(handoverReasonOf('postCommandOpens')).toBe('postConnect')
+    expect(handoverReasonOf('noHelper')).toBe('noHelperBuild')
+    expect(handoverReasonOf('oldHelper')).toBe('helperUpdateFailed')
+    expect(handoverReasonOf('notPersistent')).toBe('notPersistent')
+    expect(handoverReasonOf('notKeptThere')).toBe('notKeptThere')
+    expect(handoverReasonOf('notKept')).toBe('notKept')
+    expect(handoverReasonOf('configUnderTmux')).toBe('notKept')
+  })
+})
+
+describe('handoverOutcomes: one outcome for each tab, in the order asked', () => {
+  const local = (id: string, terminal = false): HandoverTab => ({ id, where: 'local', terminal })
+  const ssh = (id: string, over: Partial<HandoverTab> = {}): HandoverTab => ({ id, where: 'ssh', terminal: false, configId: 'cfg1', ...over })
+  let asked: Array<{ id: string; tab: unknown }>
+  let localAsked: unknown[]
+  const deps = (over: Partial<HandoverDeps> = {}): HandoverDeps => ({
+    local: async (tabs) => { localAsked.push(tabs); return new Map([['L1', 'kept'], ['L2', 'stopped'], ['T1', 'kept']]) },
+    savedSsh: (configId) => (configId === 'cfg1' ? PERSISTENT : null),
+    standing: (id, tab) => { asked.push({ id, tab }); return id === 'S1' ? 'reattach' : id === 'S2' ? 'password' : id === 'S3' ? 'notPersistent' : 'notKeptThere' },
+    ...over,
+  })
+  beforeEach(() => { asked = []; localAsked = [] })
+
+  it('local tabs: kept, stopped, a terminal or a session that starts when opened; SSH tabs: re-attached, or waiting with why', async () => {
+    const tabs = [local('L1'), local('L2'), local('L3'), local('T1', true), local('T2', true), ssh('S1'), ssh('S2'), ssh('S3'), ssh('S4'), ssh('S5', { terminal: true }), ssh('S6', { configId: 'gone' })]
+    expect(await handoverOutcomes(tabs, deps())).toEqual([
+      { id: 'L1', outcome: 'kept' },
+      { id: 'L2', outcome: 'stopped' },
+      { id: 'L3', outcome: 'resume' },
+      { id: 'T1', outcome: 'kept' },
+      { id: 'T2', outcome: 'terminal' },
+      { id: 'S1', outcome: 'reattach' },
+      { id: 'S2', outcome: 'sshWaits', reason: 'passwordSignIn' },
+      { id: 'S3', outcome: 'sshWaits', reason: 'notPersistent' },
+      { id: 'S4', outcome: 'sshWaits', reason: 'notKeptThere' },
+      { id: 'S5', outcome: 'terminal' },
+      { id: 'S6', outcome: 'sshWaits', reason: 'configGone' },
+    ])
+    // The session helper is asked about the local tabs only.
+    expect(localAsked).toEqual([[{ id: 'L1', terminal: false }, { id: 'L2', terminal: false }, { id: 'L3', terminal: false }, { id: 'T1', terminal: true }, { id: 'T2', terminal: true }]])
+    // An SSH Terminal only tab and one whose config is gone are not asked about.
+    expect(asked.map((a) => a.id)).toEqual(['S1', 'S2', 'S3', 'S4'])
+  })
+
+  it('the route is asked with the saved block, the tab\'s config, provider and mark', async () => {
+    await handoverOutcomes([ssh('S1', { provider: 'claude', marked: true }), ssh('S4')], deps())
+    expect(asked).toEqual([
+      { id: 'S1', tab: { ssh: PERSISTENT, configId: 'cfg1', provider: 'claude', marked: true } },
+      { id: 'S4', tab: { ssh: PERSISTENT, configId: 'cfg1', marked: false } },
+    ])
+  })
+
+  it('a part that fails: the local tabs read as nothing kept, an SSH tab as not kept', async () => {
+    const out = await handoverOutcomes([local('L1'), local('T1', true), ssh('S1'), ssh('S2')], deps({
+      local: async () => { throw new Error('no helper') },
+      standing: (id) => { if (id === 'S1') throw new Error('route'); return 'reattach' },
+    }))
+    expect(out).toEqual([
+      { id: 'L1', outcome: 'resume' },
+      { id: 'T1', outcome: 'terminal' },
+      { id: 'S1', outcome: 'sshWaits', reason: 'notKept' },
+      { id: 'S2', outcome: 'reattach' },
+    ])
+    const thrown = await handoverOutcomes([ssh('S1')], deps({ savedSsh: () => { throw new Error('configs') } }))
+    expect(thrown).toEqual([{ id: 'S1', outcome: 'sshWaits', reason: 'notKept' }])
+  })
+
+  it('no tabs: none', async () => {
+    expect(await handoverOutcomes([], deps())).toEqual([])
+  })
+})
+
+describe('savedSshOf: the SSH block the tab\'s start is bound to', () => {
+  const CONFIGS = [
+    { id: 'cfg1', sessionType: 'ssh', sshConfig: { host: 'box.example', port: '2222', username: 'dev', remotePath: '~/w', postCommand: 'cd x', runtime: { kind: 'docker', container: 'c1' }, detachable: true, remoteOs: 'auto', password: 'never-read-from-here' } },
+    { id: 'cfg2', sessionType: 'local' },
+    { id: 'cfg3', sessionType: 'ssh' },
+    { id: 'cfg4', sessionType: 'ssh', sshConfig: { host: 'win.example', port: 22, username: 'dev', remotePath: 'C:/w' } },
+  ]
+  const saved = new Set(['cfg1', 'cfg1_sudo', 'cfg4'])
+  const read = (systems = [{ target: 'dev@win.example:22', windows: true }]) => ({ configs: () => CONFIGS, saved: (k: string) => saved.has(k), systems: () => systems })
+
+  it('the saved host, port, user, folder, post-connect command, runtime, Connection and remote OS; whether a password and a sudo password are saved, never their value', () => {
+    const s = savedSshOf('cfg1', read())!
+    expect(s).toEqual({ host: 'box.example', port: 2222, username: 'dev', remotePath: '~/w', postCommand: 'cd x', runtime: { kind: 'docker', container: 'c1' }, detachable: true, remoteOs: 'auto', password: 'saved', sudoPassword: 'saved' })
+    expect(JSON.stringify(s)).not.toContain('never-read-from-here')
+  })
+
+  it('a machine added as a Windows machine resolves its remote OS', () => {
+    expect(savedSshOf('cfg4', read())).toEqual({ host: 'win.example', port: 22, username: 'dev', remotePath: 'C:/w', remoteOs: 'windows', password: 'saved' })
+    expect(savedSshOf('cfg4', read([]))).toEqual({ host: 'win.example', port: 22, username: 'dev', remotePath: 'C:/w', password: 'saved' })
+  })
+
+  it('none for no config, a config gone, a local one, or one with no SSH block', () => {
+    for (const id of [undefined, '', 'gone', 'cfg2', 'cfg3']) expect(savedSshOf(id, read()), String(id)).toBeNull()
+    expect(savedSshOf('cfg1', { ...read(), configs: () => 'not a list' })).toBeNull()
+  })
+})
+
+describe('restoredTabStanding: where a restored SSH tab stands before it starts, asked as its start asks the route', () => {
+  const SHA = 'a'.repeat(64)
+  const MACHINE: RemoteMachineRecord = {
+    did: '0123456789abcdef0123456789abcdef', host: 'box.example', port: 22, user: 'dev', label: 'Box', addedAt: 1,
+    os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/dev/.local/bin/claude',
+    path: '/home/dev/.local/bin:/usr/bin:/bin', lang: null, helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+    logind: { kill: 'no', exclude: 'root', linger: 'no' },
+  }
+  const CLEANS_UP: RemoteMachineRecord = { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } }
+  let machine: RemoteMachineRecord | undefined
+  let switchOn: boolean
+  const ID = 'abcdef0123456789abcdee31'
+
+  function plugIn(): void {
+    setRemoteHelperDeps({
+      platform: 'win32',
+      settings: () => ({ remoteSessionsThroughHelper: switchOn }),
+      machines: { findByTarget: () => machine, get: () => machine, list: () => (machine ? [machine] : []), installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
+      runner: { run: () => { throw new Error('nothing runs here') } } as never,
+      bundledSha256: () => SHA,
+      systemPrefersDark: () => true,
+      log: () => {},
+      registry: () => [],
+    })
+  }
+  const standing = (over: Partial<SSHOptions> = {}, marked = false, provider?: string) => restoredTabStanding(ID, { ssh: { ...PERSISTENT, ...over }, configId: 'cfg1', marked, ...(provider ? { provider } : {}) })
+
+  beforeEach(() => {
+    machine = MACHINE
+    switchOn = true
+    plugIn()
+  })
+  afterEach(() => {
+    forgetRemoteHelperTab(ID)
+    setRemoteHelperDeps(null)
+  })
+
+  it('an SSH Connection (not persistent): nothing keeps it', () => {
+    expect(standing({ detachable: false })).toBe('notPersistent')
+    switchOn = false
+    expect(standing({ detachable: false })).toBe('notPersistent')
+  })
+
+  it('no deps plugged in: not kept', () => {
+    setRemoteHelperDeps(null)
+    expect(standing()).toBe('notKept')
+  })
+
+  it('the switch off: tmux keeps it on a machine that is not a Windows one; a Windows one, or a tab with the mark, waits with Helper off', () => {
+    switchOn = false
+    expect(standing()).toBe('reattach')
+    expect(standing({ remoteOs: 'windows' })).toBe('off')
+    expect(standing({}, true)).toBe('off')
+  })
+
+  it('the switch on: a tab with the mark goes back to its holder', () => {
+    expect(standing({}, true)).toBe('reattach')
+  })
+
+  it('the switch on, restored with no mark: tmux keeps it, as before the helper', () => {
+    noteRestoredRemoteTabs([{ id: ID }])
+    expect(standing()).toBe('reattach')
+  })
+
+  it('the switch on, a machine that ends a session with its connection: not kept there', () => {
+    machine = CLEANS_UP
+    expect(standing()).toBe('notKeptThere')
+  })
+
+  it('a machine not added: tmux keeps it on a POSIX machine; to a Windows one it waits with the machine not added', () => {
+    machine = undefined
+    expect(standing()).toBe('reattach')
+    expect(standing({ remoteOs: 'windows' })).toBe('notAdded')
+  })
+
+  it('a password the helper cannot use, to a Windows machine: Password sign-in', () => {
+    machine = undefined
+    expect(standing({ remoteOs: 'windows', password: 'saved' })).toBe('password')
+  })
+
+  it('a provider that runs there through the session helper only: its own words read back', () => {
+    const other = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)!
+    registerProvider({
+      id: other, displayName: 'Another', resolveBinary: () => null, buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }),
+      detectUiRunning: () => false, exitKeys: [], ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
+      resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {}, remoteLaunch: { ...claudeRemoteLaunch, helperOnly: true },
+    } as unknown as SessionProvider)
+    machine = undefined
+    expect(standing({}, false, other)).toBe('notAdded')
+    switchOn = false
+    expect(standing({}, false, other)).toBe('off')
+  })
+})

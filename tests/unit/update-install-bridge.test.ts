@@ -27,6 +27,26 @@ vi.mock('electron', () => ({
 await import('../../src/preload/index')
 const api = el.exposed.electronAPI as any
 
+describe('update.restoreOutcomes bridge (2.1.3-beta.34, planning #532)', () => {
+  it('sends the list as it is (main reads it through its parser); anything but a list goes as none', async () => {
+    const tabs = [{ id: 'a1', where: 'local', terminal: false }]
+    el.ipcRenderer.invoke.mockClear()
+    await api.update.restoreOutcomes(tabs)
+    expect(el.ipcRenderer.invoke).toHaveBeenCalledWith(IPC.UPDATE_RESTORE_OUTCOMES, tabs)
+    expect(IPC.UPDATE_RESTORE_OUTCOMES).toBe('update:restoreOutcomes')
+    for (const raw of [undefined, null, 'tabs', { id: 'a1' }]) {
+      el.ipcRenderer.invoke.mockClear()
+      await api.update.restoreOutcomes(raw)
+      expect(el.ipcRenderer.invoke, JSON.stringify(raw)).toHaveBeenCalledWith(IPC.UPDATE_RESTORE_OUTCOMES, [])
+    }
+  })
+
+  it('hands back what main answers', async () => {
+    el.ipcRenderer.invoke.mockResolvedValueOnce([{ id: 'a1', outcome: 'kept' }])
+    await expect(api.update.restoreOutcomes([])).resolves.toEqual([{ id: 'a1', outcome: 'kept' }])
+  })
+})
+
 describe('update.installAndRestart bridge (section B3)', () => {
   it('sends { discarded: true } only for a discard; no choice, or anything else, goes as { discarded: false }', async () => {
     const cases: Array<[unknown[], boolean]> = [
