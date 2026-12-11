@@ -193,7 +193,8 @@ describe('the Machines tour step, the user guide and the README', () => {
     const readme = read('README.md')
     expect(readme).toContain('over SSH with a key or a saved password')
     expect(readme).toContain('A Terminal only SSH tab and the partner terminal beside an SSH tab go through the helper too')
-    expect(readme).toContain('Restart Claude Code (or Codex) on the machine ends that program there and starts it again on the same conversation')
+    // 2.1.3-beta.34: the Restart menu is gone; the one Restart does the same, and installs a waiting update first.
+    expect(readme).toContain('has the same **Restart** as every tab, at the right of its status line: it ends that program there and starts it again on the same conversation')
     expect(readme).not.toMatch(/over SSH with a key \(/)
   })
 })
