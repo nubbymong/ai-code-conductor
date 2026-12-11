@@ -79,7 +79,7 @@ function bindCodexLaunch(binding: CodexLaunchBinding, core: LifecycleCore): void
   } = core
   const { win, sessionId, provider, launch, codexCwd, codexSpawnTimestamp, built, resolvedCwd, codexCanvas, runProvider } = binding
   // CXSB (2.1.3-beta.35, Part 3): Codex's sandbox screens reach this tab as its state.
-  onCodexSandboxScreen(sessionId, codexSandboxSink(win, binding.sandbox ?? null))
+  watchCodexRunSandbox(win, sessionId, binding.sandbox ?? null)
   // P3.12 (row 31): whatever an earlier launch of this session claimed is
   // not this run's; this launch's claims are held until its run is
   // recorded (a resume claims at once, inside ingestSessionTelemetry).
@@ -169,6 +169,13 @@ function bindCodexLaunch(binding: CodexLaunchBinding, core: LifecycleCore): void
   registerCodexLaunchTools({ sessionId, resolvedCwd, codexCanvas })
 }
 
+/** CXSB: the session's run tells its sandbox states to this launch's sink;
+ *  its screen is read for Codex's MXC refusal only when the launch was given
+ *  MXC (review round 2). */
+export function watchCodexRunSandbox(win: Pick<BrowserWindow, 'isDestroyed' | 'webContents'>, sessionId: string, launch: CodexSandboxLaunch | null): void {
+  onCodexSandboxScreen(sessionId, codexSandboxSink(win, launch), { mxc: launch?.choice === 'mxc' })
+}
+
 /**
  * CXSB (2.1.3-beta.35, Part 3): where a run's sandbox states go. The tab's
  * state on the session status path it already has (statusline:update,
@@ -181,11 +188,14 @@ function bindCodexLaunch(binding: CodexLaunchBinding, core: LifecycleCore): void
  * machine's reading of that program not available, kept for the next starts
  * (discovery.ts noteCodexMxcReading, `session`), with Codex's own words in
  * the log. The non-admin sandbox needs no setup, so nothing is noted for it.
- * Codex's words never go to the tab.
+ * Codex's words never go to the tab. An MXC refusal after a launch not
+ * given MXC, or none (a take-over), is dropped: neither sent nor noted
+ * (review round 2; the run's screen reads it only after one given MXC).
  */
 export function codexSandboxSink(win: Pick<BrowserWindow, 'isDestroyed' | 'webContents'>, launch: CodexSandboxLaunch | null): CodexSandboxSink {
   let logged = false
   return (sessionId, state) => {
+    if (state?.kind === 'mxc-unavailable' && launch?.choice !== 'mxc') return
     if (state && launch) {
       try {
         if (launch.choice === 'elevated' && launch.home) noteCodexElevatedFailed(launch.home)

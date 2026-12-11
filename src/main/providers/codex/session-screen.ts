@@ -114,6 +114,9 @@ interface RunScreen {
    *  states go (onCodexSandboxScreen; RemoteScreen.sandbox). */
   sandbox?: SandboxWatch
   sandboxSink?: CodexSandboxSink
+  /** Review round 2: the launch was given MXC (onCodexSandboxScreen), so
+   *  Codex's MXC refusal is read on its screen; no other run reads it. */
+  sandboxMxc?: boolean
 }
 
 // CXSB (2.1.3-beta.35, Part 3): CODEX'S SANDBOX SCREENS. A run whose output
@@ -150,12 +153,20 @@ const SANDBOX_TAIL = 24
 
 /** Where the session's current run's sandbox states go (null: nowhere, and
  *  no watch). The run's own: a new run of the session starts with none (a
- *  remote run with its opener's), and it goes when the run ends. */
-export function onCodexSandboxScreen(sessionId: string, sink: CodexSandboxSink | null): void {
+ *  remote run with its opener's), and it goes when the run ends. `mxc`: the
+ *  launch was given MXC, the one run whose screen Codex's MXC refusal is
+ *  read on (review round 2: another launch, a take-over and a run on another
+ *  machine are never given MXC, so the words there are a command's output). */
+export function onCodexSandboxScreen(sessionId: string, sink: CodexSandboxSink | null, opts: { mxc?: boolean } = {}): void {
   const run = runs.get(sessionId)
   if (!run) return
-  if (sink) run.sandboxSink = sink
-  else delete run.sandboxSink
+  if (sink) {
+    run.sandboxSink = sink
+    run.sandboxMxc = opts.mxc === true
+  } else {
+    delete run.sandboxSink
+    delete run.sandboxMxc
+  }
 }
 
 function tellSandbox(sessionId: string, run: RunScreen, state: CodexSandboxState | null): void {
@@ -188,7 +199,7 @@ async function readSandbox(sessionId: string, run: RunScreen, w: SandboxWatch): 
     const shot = await readCodexScreenOnce(sessionId)
     // No reading (a holder's read that failed, a pane not drawn in time): the state stands until one.
     if (!shot || runs.get(sessionId) !== run) return
-    if (w.mxc === null) w.mxc = codexMxcFailureRow(shot.lines)
+    if (w.mxc === null && run.sandboxMxc === true) w.mxc = codexMxcFailureRow(shot.lines)
     kind = codexSandboxScreen(shot.lines) ?? (w.mxc !== null ? 'mxc-unavailable' : null)
   } catch { return }
   const was = w.state
@@ -211,6 +222,7 @@ function endSandbox(sessionId: string, run: RunScreen): void {
     }
   }
   delete run.sandboxSink
+  delete run.sandboxMxc
 }
 
 const runs = new Map<string, RunScreen>()

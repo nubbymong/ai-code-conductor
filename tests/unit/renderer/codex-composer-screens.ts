@@ -257,6 +257,39 @@ export const MXC_COMMAND_REFUSED: ScreenLine[] = [
   ...tail(2),
 ]
 
+// Review round 2: the same refusal on the path a session's own command takes,
+// as Codex's source at rust-v0.172.0 builds its row (not a recording):
+// sandboxing/src/lib.rs turns the MXC error into
+// UnsupportedOperation(<its err>), and core/src/tools/events.rs gives a
+// failed command the output "execution error: {err:?}".
+export const MXC_COMMAND_REFUSED_EXEC: ScreenLine[] = [
+  ...banner('0.172.0', 'gpt-6-astra'),
+  plain(`${BULLET} Ran dir`),
+  plain('  \u2514 execution error: UnsupportedOperation("native MXC is unavailable on this executor")'),
+  plain(''),
+  placeholder(),
+  plain(''),
+  footer('gpt-6-astra default'),
+  ...tail(2),
+]
+
+/** Review round 2: Codex's words in this repo's own code, as a command's
+ *  output shows them (a grep row, a diff row, a file's comment): none. */
+export const MXC_WORDS_IN_OWN_CODE: ScreenLine[] = [
+  ...banner('0.172.0', 'gpt-6-astra'),
+  plain(`${BULLET} Ran git grep -n "MXC" src/shared`),
+  plain('  \u2514 src/shared/codex-screen.ts:456:export const CODEX_MXC_FAILURE_WORDS = [\'failed to prepare MXC sandbox\', \'native MXC is unavailable\'] as const'),
+  plain(`${BULLET} Ran git diff`),
+  plain('  \u2514 +export const CODEX_MXC_FAILURE_WORDS = [\'failed to prepare MXC sandbox\', \'native MXC is unavailable\'] as const'),
+  plain('    456 +const MXC_FAILURE_RE = [/failed to prepare MXC sandbox/i, /native MXC is unavailable/i]'),
+  plain('     *  "failed to prepare MXC sandbox: {err}", whose err is "native MXC is'),
+  plain(''),
+  placeholder(),
+  plain(''),
+  footer('gpt-6-astra default'),
+  ...tail(2),
+]
+
 /** A reply that names MXC, with no refusal of Codex's: none. */
 export const MXC_NAMED_IN_REPLY: ScreenLine[] = [
   ...banner('0.177.1', 'gpt-6-astra'),

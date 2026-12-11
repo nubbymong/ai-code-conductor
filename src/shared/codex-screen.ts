@@ -454,14 +454,24 @@ const SANDBOX_SCREEN_ROWS = 16
  *  command of the session then, and never falls back to another sandbox.
  *  Pinned in the real programs' binaries by the conformance job. */
 export const CODEX_MXC_FAILURE_WORDS = ['failed to prepare MXC sandbox', 'native MXC is unavailable'] as const
-const MXC_FAILURE_RE = [/failed to prepare MXC sandbox/i, /native MXC is unavailable/i]
+/** Review round 2: a row of Codex's own shape that carries the words: after
+ *  its glyphs and indent, only Codex's own error words before them. On a
+ *  session's own command (rust-v0.172.0 source, not a recording) the error
+ *  reaches the command's output as "execution error: {err:?}"
+ *  (core/src/tools/events.rs), its err UnsupportedOperation(<the MXC err>)
+ *  (sandboxing/src/lib.rs); the shared exec path prefixes "failed to
+ *  prepare process sandbox: " (exec-server/src/process_sandbox.rs). So a
+ *  command's output that shows this repo's own code (a grep row, a diff row,
+ *  a comment) is not read as one. Case as Codex writes it. */
+const MXC_FAILURE_ROW_RE = /^\W{0,6}(?:(?:execution error|unsupported operation|failed to prepare process sandbox|error): |[A-Z][A-Za-z]{2,40}\("?)*(?:failed to prepare MXC sandbox|native MXC is unavailable)/
 
-/** The first row of the live screen that carries Codex's MXC failure words,
- *  trimmed (its own words, for the log), or null. Read anywhere on the
- *  screen: Codex prints them in the transcript, with the command. */
+/** The first row of the live screen that carries Codex's MXC failure words
+ *  in its own row shape (MXC_FAILURE_ROW_RE), trimmed (its own words, for
+ *  the log), or null. Read anywhere on the screen: Codex prints them in the
+ *  transcript, with the command. */
 export function codexMxcFailureRow(lines: ScreenLine[] | null | undefined): string | null {
   if (!lines) return null
-  const row = lines.find((l) => MXC_FAILURE_RE.some((re) => re.test(l.text)))
+  const row = lines.find((l) => MXC_FAILURE_ROW_RE.test(l.text))
   return row ? row.text.replace(/\s+/g, ' ').trim().slice(0, 300) : null
 }
 

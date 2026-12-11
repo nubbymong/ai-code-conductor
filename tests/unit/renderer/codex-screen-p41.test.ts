@@ -267,4 +267,17 @@ describe('CXSB: the sandbox screens', async () => {
     expect(shared.codexMxcFailureRow([{ text: long, typed: long }])!.length).toBe(300)
     expect(shared.CODEX_MXC_FAILURE_WORDS).toEqual(['failed to prepare MXC sandbox', 'native MXC is unavailable'])
   })
+
+  // Review round 2 (MINOR): the words count only on a row of Codex's own
+  // shape, after its glyphs and its own error words; a command's output
+  // that shows them in this repo's code (a grep, a diff, a comment) is none.
+  it('Codex\'s refusal by its own row: the failed command\'s error row; the words in code a command showed: none', () => {
+    expect(shared.codexMxcFailureRow(S.MXC_COMMAND_REFUSED_EXEC)).toBe('\u2514 execution error: UnsupportedOperation("native MXC is unavailable on this executor")')
+    expect(shared.codexMxcFailureRow(S.MXC_WORDS_IN_OWN_CODE)).toBeNull()
+    const row = (text: string) => shared.codexMxcFailureRow([{ text, typed: text }])
+    expect(row('\u25a0 unsupported operation: native MXC is unavailable on this executor')).not.toBeNull()
+    expect(row('  \u2514 execution error: failed to prepare process sandbox: failed to prepare MXC sandbox: native MXC is unavailable on this executor')).not.toBeNull()
+    expect(row('src/shared/codex-screen.ts:456:export const CODEX_MXC_FAILURE_WORDS = [\'failed to prepare MXC sandbox\'')).toBeNull()
+    expect(row('    it(\'failed to prepare MXC sandbox\', () => {')).toBeNull()
+  })
 })
