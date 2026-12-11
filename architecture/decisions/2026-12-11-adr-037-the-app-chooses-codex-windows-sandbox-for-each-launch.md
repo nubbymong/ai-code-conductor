@@ -113,11 +113,12 @@ the user's: Codex writes it when the user answers its question.
   user folder (a cut after `F:`) and a network folder (a cut between the
   two backslashes) read too. Still not read, as the Feature Guide's known
   issue says: three rows or more, a wrap at a space inside the folder or
-  between the folder and the title, a cut beside a character that is not a
-  plain English letter, digit or ordinary punctuation (Chinese, Japanese,
-  a long dash: the reader takes every character past ASCII as one letter,
-  so a folder holding any may be cut where it does not expect), two
-  spaces in a row, and a pane whose width is not known.
+  between the folder and the title, a cut beside a character that is not
+  a letter (accented ones count as letters), digit or ordinary
+  punctuation (Chinese, Japanese, a long dash: the reader takes every
+  character past ASCII as one letter, so a folder holding any may be cut
+  where it does not expect), two spaces in a row, and a pane whose width
+  is not known.
 - The lane's own CI (run 48822382732) found that a Codex account
   folder's owner-only check that ran past its 30 s limit (a slow Windows
   PowerShell start on the runner) was reported as a permissions refusal.
