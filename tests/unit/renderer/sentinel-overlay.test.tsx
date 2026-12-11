@@ -1,0 +1,377 @@
+// @vitest-environment jsdom
+// The Sentinel overlay (2.1.3-beta.36, lane SVS; the approved Services and
+// Sentinel v4, canvas 2db7e0ab91292cecba6c3577): one row for each assistant
+// in use (its mark, name, version, one result, a chevron); one row open at a
+// time; open, a row shows why its check could not run (with Use <account>
+// only for an account reason, on an account set in Settings, when another
+// can run it), its findings (Mute, Open for what was found, one open at a
+// time), its checks and the account it ran on. States, not sentences.
+//
+// The rows here are the assistants of SENTINEL_PROVIDERS in order, named by
+// position (A, B), so the overlay is pinned for every one of them alike.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import React from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { act } from 'react'
+import type { SentinelAccountRow } from '../../../src/renderer/components/sentinel/sentinelAccounts'
+import {
+  SENTINEL_ACCOUNT_SETTING, SENTINEL_HARNESS_NAME, SENTINEL_PROVIDERS,
+  type SentinelFinding, type SentinelHarnessRecord, type SentinelProvider, type SentinelStateSnapshot,
+} from '../../../src/shared/sentinel-types'
+
+;(globalThis as never as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+const [A, B] = SENTINEL_PROVIDERS
+
+// The accounts each row may name: the Accounts page's lines are read in the
+// app; here each assistant's rows are given.
+const accts = vi.hoisted(() => ({ rows: {} as Record<string, unknown[]> }))
+vi.mock('../../../src/renderer/components/sentinel/sentinelAccounts', async (orig) => {
+  const real = await orig<typeof import('../../../src/renderer/components/sentinel/sentinelAccounts')>()
+  return { ...real, useSentinelLedger: () => [], sentinelAccountRows: (_items: unknown, h: string) => accts.rows[h] ?? [] }
+})
+
+const { default: SentinelPanel } = await import('../../../src/renderer/components/sentinel/SentinelPanel')
+const { useSentinelStore } = await import('../../../src/renderer/stores/sentinelStore')
+const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
+const { formatSentinelReportText } = await import('../../../src/renderer/components/sentinel/sentinel-report-text')
+
+const row = (id: string, name: string, over: Partial<SentinelAccountRow> = {}): SentinelAccountRow => ({
+  id, name, role: null, colourKey: 'blue', used: 20, approx: false, band: 'green', usedTitle: 'Weekly 20% used', hours: 30, hoursTitle: 'Resets in 30 h', order: 0, usable: true, primary: false, ...over,
+})
+const rec = (over: Partial<SentinelHarnessRecord> = {}): SentinelHarnessRecord => ({
+  installed: '2.1.300', tested: '2.1.300', versionState: 'in range', modelsFound: 4, modelsKnown: 4, checkedAt: new Date(2026, 11, 11, 14, 2).getTime(),
+  running: false, failed: null, account: null, ...over,
+})
+// A finding that reaches the setup (it meets the status line).
+const finding = (id: string, severity: SentinelFinding['severity'], over: Partial<SentinelFinding> = {}): SentinelFinding => ({
+  id, kind: severity === 'info' ? 'info' : 'compat', severity, title: `Statusline field ${id} renamed`, evidence: `model.id removed from the statusline JSON payload (${id})`,
+  affectedFeature: 'statusline', surface: 3, status: 'open', createdAt: 1, ccVersionTo: '2.1.300', ...over,
+})
+const snapOf = (over: Partial<SentinelStateSnapshot> = {}): SentinelStateSnapshot => ({
+  lastSeenCcVersion: '2.1.300', analyzing: false, lastAnalysisAt: 1, lastAnalysisError: null, findings: [], harnesses: { [A]: rec(), [B]: rec({ installed: '0.130.0', tested: '0.130.0' }) }, ...over,
+})
+
+let container: HTMLDivElement
+let root: Root
+let calls: Array<[string, unknown]>
+let writeText: ReturnType<typeof vi.fn>
+let settingsBefore: ReturnType<typeof useSettingsStore.getState>
+
+beforeEach(() => {
+  calls = []
+  accts.rows = {}
+  writeText = vi.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+  ;(window as never as { electronAPI: unknown }).electronAPI = {
+    sentinel: {
+      rerun: vi.fn(async (h?: SentinelProvider) => { calls.push(['rerun', h]) }),
+      setStatus: vi.fn(async (id: string, status: string) => { calls.push(['setStatus', [id, status]]) }),
+    },
+    debug: { openFolder: vi.fn(async () => { calls.push(['openFolder', null]) }) },
+  }
+  settingsBefore = useSettingsStore.getState()
+  useSettingsStore.setState({ updateSettings: (async (u: Record<string, unknown>) => { calls.push(['save', u]) }) as never })
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+})
+afterEach(() => {
+  act(() => root.unmount())
+  container.remove()
+  useSettingsStore.setState({ updateSettings: settingsBefore.updateSettings, settings: settingsBefore.settings })
+  act(() => useSentinelStore.setState({ snap: null, panelOpen: false, focus: null }))
+})
+
+const tick = async (ms = 5) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)) }) }
+async function show(snap: SentinelStateSnapshot, inUse: readonly SentinelProvider[] = [A, B]) {
+  act(() => useSentinelStore.setState({ snap, panelOpen: true }))
+  act(() => root.render(<SentinelPanel open onClose={() => calls.push(['close', null])} inUse={inUse} />))
+  await tick()
+}
+const q = (sel: string) => container.querySelector(sel) as HTMLElement | null
+const rowEl = (h: SentinelProvider) => q(`[data-testid="sentinel-row-${h}"]`)!
+const toggle = (h: SentinelProvider) => q(`[data-testid="sentinel-row-${h}-toggle"]`)!
+const stateOf = (h: SentinelProvider) => q(`[data-testid="sentinel-row-${h}-state"]`)!
+const press = (el: Element | null) => { expect(el).toBeTruthy(); act(() => { (el as HTMLElement).click() }) }
+const isOpen = (h: SentinelProvider) => toggle(h).getAttribute('aria-expanded') === 'true'
+
+describe('the rows: one for each assistant in use', () => {
+  it('each in order: its mark, name, version, one result and a chevron; nothing open at first', async () => {
+    await show(snapOf())
+    const rows = [...container.querySelectorAll('[data-sen-h]')].map((e) => e.getAttribute('data-sen-h'))
+    expect(rows).toEqual([A, B])
+    for (const h of [A, B]) {
+      const r = rowEl(h)
+      expect(r.querySelector('.svc-name')!.textContent).toBe(SENTINEL_HARNESS_NAME[h])
+      expect(r.querySelector('.sen-ver')!.textContent).toBe(h === A ? '2.1.300' : '0.130.0')
+      expect(r.querySelectorAll('.svc-st')).toHaveLength(1)
+      expect(r.querySelector('.svc-exp')).not.toBeNull()
+      expect(isOpen(h)).toBe(false)
+      expect(q(`[data-testid="sentinel-row-${h}-detail"]`)!.hasAttribute('inert')).toBe(true)
+    }
+  })
+
+  it('only the assistants in use', async () => {
+    await show(snapOf(), [B])
+    expect([...container.querySelectorAll('[data-sen-h]')].map((e) => e.getAttribute('data-sen-h'))).toEqual([B])
+  })
+
+  it('every result word, on its tone', async () => {
+    const cases: Array<[Partial<SentinelHarnessRecord>, SentinelFinding[], string, string]> = [
+      [{ running: true }, [], 'busy', 'checking'],
+      [{ failed: 'limit' }, [], 'void', 'not checked'],
+      [{}, [finding('h1', 'high'), finding('h2', 'high'), finding('w1', 'warn')], 'high', '2 breaking'],
+      [{}, [finding('w1', 'warn')], 'warn', '1 warning'],
+      [{}, [finding('w1', 'warn'), finding('w2', 'warn')], 'warn', '2 warnings'],
+      [{ installed: '2.1.301', versionState: 'untested' }, [], 'warn', 'untested'],
+      [{}, [finding('i1', 'info')], 'info', '1 info'],
+      [{}, [], 'ok', 'no issues'],
+    ]
+    for (const [r, findings, tone, word] of cases) {
+      await show(snapOf({ harnesses: { [A]: rec(r) }, findings }), [A])
+      expect(stateOf(A).getAttribute('data-tone'), word).toBe(tone)
+      expect(stateOf(A).textContent, word).toBe(word)
+      expect(toggle(A).getAttribute('aria-label')).toBe(`${SENTINEL_HARNESS_NAME[A]} ${r.installed ?? '2.1.300'}, ${word}`)
+    }
+    // No record yet: not checked.
+    await show(snapOf({ harnesses: {} }), [A])
+    expect(stateOf(A).textContent).toBe('not checked')
+  })
+
+  it('one row open at a time; a press on the open one closes it', async () => {
+    await show(snapOf())
+    press(toggle(A))
+    expect(isOpen(A)).toBe(true)
+    expect(rowEl(A).getAttribute('aria-current')).toBe('true')
+    expect(q(`[data-testid="sentinel-row-${A}-detail"]`)!.hasAttribute('inert')).toBe(false)
+    press(toggle(B))
+    expect(isOpen(A)).toBe(false)
+    expect(isOpen(B)).toBe(true)
+    expect(rowEl(A).hasAttribute('aria-current')).toBe(false)
+    press(toggle(B))
+    expect(isOpen(B)).toBe(false)
+  })
+
+  it("opened from an assistant's mark: that row is open, and each press asks again", async () => {
+    await show(snapOf())
+    act(() => useSentinelStore.getState().openAt(B))
+    await tick()
+    expect(isOpen(B)).toBe(true)
+    press(toggle(B))
+    expect(isOpen(B)).toBe(false)
+    act(() => useSentinelStore.getState().openAt(B))
+    await tick()
+    expect(isOpen(B)).toBe(true)
+  })
+})
+
+describe('the findings', () => {
+  const snap = () => snapOf({
+    findings: [
+      finding('w1', 'warn'), finding('h1', 'high'), finding('i1', 'info'),
+      finding('m1', 'warn', { status: 'muted' }),
+      // Reaching nothing here (a managed-only setting): not listed, not counted.
+      finding('n1', 'warn', { title: 'enforceAvailableModels', evidence: 'Added enforceAvailableModels managed setting', affectedFeature: undefined, surface: undefined }),
+      finding('d1', 'high', { status: 'dismissed' }),
+      finding('b1', 'high', { provider: B }),
+    ],
+  })
+
+  it('breaking first, then warnings, then info; muted ones dimmed and not counted; those reaching nothing not listed', async () => {
+    await show(snap())
+    press(toggle(A))
+    const list = [...rowEl(A).querySelectorAll('[data-testid="sentinel-finding"]')]
+    expect(list.map((e) => e.getAttribute('data-find'))).toEqual(['h1', 'w1', 'm1', 'i1'])
+    expect(list.map((e) => e.getAttribute('data-sev'))).toEqual(['high', 'warn', 'warn', 'info'])
+    expect(list.map((e) => e.hasAttribute('data-muted'))).toEqual([false, false, true, false])
+    expect(q(`[data-testid="sentinel-row-${A}-count"]`)!.textContent).toBe('3')
+    expect(stateOf(A).textContent).toBe('1 breaking')
+    // Each assistant's own: B's finding is on B's row alone.
+    expect(rowEl(B).querySelectorAll('[data-testid="sentinel-finding"]')).toHaveLength(1)
+    // The name is cut with its whole on hover; the severity is its dot.
+    expect(list[0].querySelector('.sen-find-n')!.getAttribute('title')).toBe('Statusline field h1 renamed')
+    expect(list[0].querySelector('.sen-sev')!.getAttribute('aria-label')).toBe('Breaking')
+  })
+
+  it('Mute and Unmute set the status', async () => {
+    await show(snap())
+    press(toggle(A))
+    const mute = (id: string) => q(`[data-find="${id}"] [data-testid="sentinel-finding-mute"]`)!
+    expect(mute('h1').textContent).toBe('Mute')
+    expect(mute('m1').textContent).toBe('Unmute')
+    press(mute('h1'))
+    press(mute('m1'))
+    await tick()
+    expect(calls.filter((c) => c[0] === 'setStatus').map((c) => c[1])).toEqual([['h1', 'muted'], ['m1', 'open']])
+  })
+
+  it('one evidence open at a time: At, Since, the text and Copy', async () => {
+    await show(snap())
+    press(toggle(A))
+    const open = (id: string) => q(`[data-find="${id}"] [data-testid="sentinel-finding-open"]`)!
+    press(open('h1'))
+    expect(open('h1').textContent).toBe('Close')
+    expect(open('h1').getAttribute('aria-expanded')).toBe('true')
+    const ev = q('[data-find="h1"] .svc-fold')!
+    expect(ev.getAttribute('data-open')).toBe('true')
+    expect(ev.querySelector('.svc-kv')!.textContent).toContain('At')
+    expect(ev.querySelector('.svc-kv')!.textContent).toContain('Since2.1.300')
+    press(open('w1'))
+    expect(open('h1').textContent).toBe('Open')
+    expect(q('[data-find="h1"] .svc-fold')!.getAttribute('data-open')).toBe('false')
+    expect(q('[data-find="w1"] .svc-fold')!.getAttribute('data-open')).toBe('true')
+    press(q('[data-find="w1"] [data-testid="sentinel-finding-copy"]'))
+    await tick()
+    expect(writeText.mock.calls[0][0]).toContain('model.id removed from the statusline JSON payload (w1)')
+    // Another row opening closes it.
+    press(toggle(B))
+    press(toggle(A))
+    expect(open('w1').textContent).toBe('Open')
+  })
+})
+
+describe('the checks and the account line', () => {
+  it('Checked at, Version Found/Tested/state, Models Found/Known/state', async () => {
+    await show(snapOf({ harnesses: { [A]: rec({ installed: '2.1.301', tested: '2.1.300', versionState: 'untested', modelsFound: 6, modelsKnown: 4 }) } }), [A])
+    press(toggle(A))
+    const checks = rowEl(A).querySelector('[aria-label="Checks"]')!
+    expect(checks.querySelector('.sen-at')!.textContent).toBe('14:02')
+    const lines = [...checks.querySelectorAll('.sen-check')]
+    expect(lines.map((l) => l.querySelector('.sen-check-n')!.textContent)).toEqual(['Version', 'Models'])
+    expect(lines[0].textContent).toBe('VersionFound2.1.301Tested2.1.300untested')
+    expect(lines[0].querySelector('.sen-check-s')!.getAttribute('data-state')).toBe('warn')
+    expect(lines[0].querySelector('[data-hot]')!.textContent).toBe('2.1.301')
+    expect(lines[1].textContent).toBe('ModelsFound6Known42 new')
+    expect(lines[1].querySelector('.sen-check-s')!.getAttribute('data-state')).toBe('warn')
+  })
+
+  it('the account it ran on: its dot, name, Auto when Auto picked it, share and hours', async () => {
+    accts.rows = { [A]: [row('acc-1', 'Home'), row('acc-2', 'Work', { order: 1 })] }
+    await show(snapOf({ harnesses: { [A]: rec({ account: { id: 'acc-1', auto: true } }) } }), [A])
+    press(toggle(A))
+    const line = q(`[data-testid="sentinel-row-${A}-account"]`)!
+    expect(line.querySelector('.svc-use-l')!.textContent).toBe('Account')
+    expect(line.querySelector('[data-testid="switch-row-name"]')!.textContent).toBe('Home')
+    expect(line.querySelector('[data-testid="switch-row-role"]')!.textContent).toBe('Auto')
+    expect(line.textContent).toContain('20%')
+    expect(line.textContent).toContain('30')
+    // Set in Settings: no role.
+    await show(snapOf({ harnesses: { [A]: rec({ account: { id: 'acc-2', auto: false } }) } }), [A])
+    expect(q(`[data-testid="sentinel-row-${A}-account"] [data-testid="switch-row-role"]`)).toBeNull()
+  })
+})
+
+describe('Use <account>: only for an account reason, on a set account, with another to use', () => {
+  const failedOn = (failed: SentinelHarnessRecord['failed'], account: SentinelHarnessRecord['account']) =>
+    snapOf({ harnesses: { [A]: rec({ failed, account, checkedAt: null }) } })
+  const set = (id: string | null) => useSettingsStore.setState({ settings: { ...useSettingsStore.getState().settings, [SENTINEL_ACCOUNT_SETTING[A]]: id } })
+  const offer = () => q(`[data-testid="sentinel-row-${A}-use"]`)
+  beforeEach(() => {
+    accts.rows = { [A]: [row('acc-1', 'Home', { used: 100, usable: false }), row('acc-2', 'Work', { used: 40, order: 1, usedTitle: 'Weekly 40% used' }), row('acc-3', 'Spare', { used: 10, order: 2, usedTitle: 'Weekly 10% used', hours: 12 })] }
+  })
+
+  it('a limit on the set account offers the best other (least weekly used), with its tip', async () => {
+    set('acc-1')
+    await show(failedOn('limit', { id: 'acc-1', auto: false }), [A])
+    press(toggle(A))
+    expect(q(`[data-testid="sentinel-row-${A}-why"] [data-reason]`)!.textContent).toBe('Limit reached')
+    expect(offer()!.textContent).toBe('UseSpare')
+    expect(offer()!.getAttribute('aria-label')).toBe('Use Spare')
+    expect(offer()!.getAttribute('title')).toBe('Use Spare · weekly 10% used · 12 h to reset')
+  })
+
+  it('signed out and inactive offer too; an unreachable service, unread notes and a failed check do not', async () => {
+    set('acc-1')
+    for (const code of ['signed-out', 'inactive'] as const) {
+      await show(failedOn(code, { id: 'acc-1', auto: false }), [A])
+      expect(offer(), code).not.toBeNull()
+    }
+    for (const code of ['unreachable', 'notes', 'failed'] as const) {
+      await show(failedOn(code, { id: 'acc-1', auto: false }), [A])
+      expect(q(`[data-testid="sentinel-row-${A}-why"]`), code).not.toBeNull()
+      expect(offer(), code).toBeNull()
+    }
+  })
+
+  it('Auto (nothing set) never offers: Auto moves by itself', async () => {
+    set(null)
+    await show(failedOn('limit', { id: 'acc-1', auto: true }), [A])
+    expect(q(`[data-testid="sentinel-row-${A}-why"]`)).not.toBeNull()
+    expect(offer()).toBeNull()
+  })
+
+  it('no other usable account: no offer', async () => {
+    accts.rows = { [A]: [row('acc-1', 'Home', { usable: false }), row('acc-2', 'Work', { usable: false, order: 1 })] }
+    set('acc-1')
+    await show(failedOn('limit', { id: 'acc-1', auto: false }), [A])
+    expect(offer()).toBeNull()
+  })
+
+  it('a press saves the setting first, then checks that assistant again; focus moves to Re-run', async () => {
+    set('acc-1')
+    await show(failedOn('limit', { id: 'acc-1', auto: false }), [A])
+    press(toggle(A))
+    offer()!.focus()
+    await act(async () => { offer()!.click() })
+    await tick()
+    expect(calls.filter((c) => c[0] === 'save' || c[0] === 'rerun')).toEqual([['save', { [SENTINEL_ACCOUNT_SETTING[A]]: 'acc-3' }], ['rerun', A]])
+    expect(document.activeElement).toBe(q('[data-testid="sentinel-rerun"]'))
+  })
+})
+
+describe('the head', () => {
+  it('Re-run checks every assistant in use, says so while it runs, and says Checked', async () => {
+    await show(snapOf())
+    let finish: () => void = () => {}
+    ;(window.electronAPI.sentinel.rerun as ReturnType<typeof vi.fn>).mockImplementationOnce((h?: SentinelProvider) => { calls.push(['rerun', h]); return new Promise<void>((r) => { finish = r }) })
+    await act(async () => { q('[data-testid="sentinel-rerun"]')!.click() })
+    expect(q('[data-testid="sentinel-rerun"]')!.getAttribute('aria-busy')).toBe('true')
+    expect(q('[data-testid="sentinel-panel"]')!.hasAttribute('data-running')).toBe(true)
+    await act(async () => { finish() })
+    await tick()
+    expect(calls.filter((c) => c[0] === 'rerun')).toEqual([['rerun', undefined]])
+    expect(q('[data-testid="sentinel-rerun"]')!.hasAttribute('aria-busy')).toBe(false)
+    expect(q('[data-testid="sentinel-note"]')!.textContent).toBe('Checked')
+  })
+
+  it('Copy report puts the open row first; Open logs opens the folder', async () => {
+    const snap = snapOf({ findings: [finding('h1', 'high'), finding('b1', 'warn', { provider: B })] })
+    await show(snap)
+    press(toggle(B))
+    press(q('[data-testid="sentinel-panel-menu"]'))
+    const item = (label: string) => [...document.querySelectorAll('[data-services-menu] [role="menuitem"]')].find((e) => e.textContent === label) as HTMLElement
+    expect([...document.querySelectorAll('[data-services-menu] [role="menuitem"]')].map((e) => e.textContent)).toEqual(['Copy report', 'Open logs'])
+    await act(async () => { item('Copy report').click() })
+    await tick()
+    const text = writeText.mock.calls[0][0] as string
+    expect(text).toBe(formatSentinelReportText(snap, [A, B], { first: B }))
+    expect(text.indexOf(SENTINEL_HARNESS_NAME[B])).toBeLessThan(text.indexOf(SENTINEL_HARNESS_NAME[A]))
+    press(q('[data-testid="sentinel-panel-menu"]'))
+    await act(async () => { item('Open logs').click() })
+    await tick()
+    expect(calls.some((c) => c[0] === 'openFolder')).toBe(true)
+  })
+})
+
+describe('states, not sentences', () => {
+  it('no text in the overlay runs past 3 words, evidence and finding names aside', async () => {
+    accts.rows = { [A]: [row('acc-1', 'Home'), row('acc-2', 'Work', { order: 1 })] }
+    useSettingsStore.setState({ settings: { ...useSettingsStore.getState().settings, [SENTINEL_ACCOUNT_SETTING[A]]: 'acc-1' } })
+    await show(snapOf({
+      harnesses: { [A]: rec({ failed: 'signed-out', account: { id: 'acc-1', auto: false } }), [B]: rec({ installed: '0.131.0', versionState: 'untested', modelsFound: 5, modelsKnown: 4 }) },
+      findings: [finding('h1', 'high'), finding('w1', 'warn', { status: 'muted' }), finding('b1', 'info', { provider: B })],
+    }))
+    for (const h of [A, B]) {
+      press(toggle(h))
+      const walk = document.createTreeWalker(q('[data-testid="sentinel-panel"]')!, NodeFilter.SHOW_TEXT)
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        const el = n.parentElement!
+        if (el.closest('.sen-ev, .sen-find-n')) continue
+        const t = (n.textContent ?? '').trim()
+        if (!t) continue
+        expect(t.split(/\s+/).length, `"${t}"`).toBeLessThanOrEqual(3)
+      }
+    }
+  })
+})
