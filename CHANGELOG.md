@@ -11,6 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.1.3-beta.35] - 2026-12-11
 
+### Warnings
+- On Windows the app now chooses the sandbox for each Codex session it starts, and it can differ from the one you chose in Codex. A session gets the non-admin sandbox where it gets neither MXC (Codex older than 0.162.0, or the app's check of MXC on this computer did not pass) nor the administrator sandbox, which the app gives only where one is already set up for its Codex account; a Codex session on another Windows machine always gets it. On the non-admin sandbox, the Codex versions read so far (0.153.4 and 0.155.1) ask before every edit on Standard (answer yes and the edit is made) and fail every edit on Auto, so use Standard, or update Codex to 0.162.0 or later to be given MXC where its check passes.
+- Restart on the Sandbox setup failed, Sandbox setup asked, Sandbox unavailable and Started without app tools toasts restarts the session at once, without the warning the status line's Restart opens first.
+- Going back to 2.1.3-beta.34 ends any session an update kept running that still waits for its tab to take it over: 2.1.3-beta.34 does not know the mark 2.1.3-beta.35 leaves for it and reads it as a crash's. Before you go back, let those sessions finish or close them yourself.
+- The other warnings of 2.1.3-beta.34 still apply.
+- To go back to 2.1.3-beta.34, download its installer from the GitHub releases page and run it over this version.
+
+> A fixes-only release: starting a session no longer freezes the app when another program has given itself access to your Claude Code folder, and the sessions an update kept running are no longer ended by the start after one that did not finish. On Windows the app now chooses Codex's sandbox, so a Codex session no longer stops at Codex's question about it, and a Codex 0.172.0 status line that wraps onto two rows takes the app's prompts again.
+
 ### Changed
 - If a Codex session still shows Codex's sandbox setup, its tab says so in a toast out of the status line: Sandbox setup, with how many minutes it has run and Stop, which ends the session. If the setup failed, or Codex asks how to set up its sandbox, the toast says so with Restart, and the next start uses a sandbox that needs no setup. If Codex could not run a command in the MXC sandbox, the toast says Sandbox unavailable with Restart, and the next start uses the next sandbox; a session that re-attached after the app restarted or updated shows it only once that session is restarted. A Codex session on another machine through the session helper shows the same toasts. Nothing is typed into those screens. An administrator sandbox already set up for a Codex account is left in place.
 
