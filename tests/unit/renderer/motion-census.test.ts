@@ -43,7 +43,6 @@ const TAILWIND_USES: Readonly<Record<string, number>> = {
   'src/renderer/components/CloudAgentsPage.tsx': 7, // its own page, while an agent the user started runs
   'src/renderer/components/InsightsPage.tsx': 3, // spinners during a run the user started
   'src/renderer/components/ResumeSessionsPrompt.tsx': 1, // its refresh spinner
-  'src/renderer/components/sentinel/SentinelDot.tsx': 1, // while an analysis runs
   'src/renderer/components/SettingsPage.tsx': 1, // while a shortcut is recorded
   'src/renderer/components/SshFlowOverlay.tsx': 1, // while the SSH flow runs
   'src/renderer/components/TokenomicsPage.tsx': 3, // a loading skeleton

@@ -27,8 +27,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { selectBreakingFindings, formatSentinelReportText } from '../../../src/renderer/components/sentinel/sentinel-report-text'
-import { deriveDotState } from '../../../src/renderer/components/sentinel/SentinelDot'
+import { formatSentinelReportText } from '../../../src/renderer/components/sentinel/sentinel-report-text'
+import { harnessCounts, sentinelDot } from '../../../src/shared/sentinel-result'
 
 vi.mock('electron', () => ({
   ipcMain: { handle: vi.fn(), on: vi.fn() },
@@ -118,6 +118,10 @@ async function sentinel(findings: unknown[]) {
 type Sentinel = Awaited<ReturnType<typeof sentinel>>
 const snap = (s: Sentinel) => s.getSentinelState()!.snapshot()
 const openIds = (s: Sentinel) => snap(s).findings.filter((f) => f.status === 'open').map((f) => f.id)
+/** 2.1.3-beta.36: the Sentinel part's dot (Claude Code alone in use), and
+ *  how many findings reach it. */
+const dot = (s: Sentinel) => sentinelDot(snap(s), ['claude']).state
+const reaching = (s: Sentinel) => { const c = harnessCounts(snap(s), 'claude'); return c.high + c.warn }
 const savedIds = () => (JSON.parse(fs.readFileSync(path.join(dir, 'sentinel', 'sentinel-state.json'), 'utf-8')).findings as Array<{ id: string; status: string }>).map((f) => `${f.id}=${f.status}`)
 /** Lets the check run up to the article read it is held at. */
 const readStarted = () => vi.waitFor(() => expect(article.calls).toBe(1))
@@ -130,12 +134,12 @@ function holdTheRead(): () => void {
 describe("the owner's three stale notices (O8)", () => {
   it('the start-up check closes them: nothing reaches the chip, the copied report is clean, and the file agrees', async () => {
     const s = await sentinel(FIVE_FIVE.map((id) => notice(id)))
-    expect(deriveDotState(true, snap(s))).toBe('findings')
+    expect(reaching(s)).toBe(3)
     await s.sentinelStartupCheck()
     expect(openIds(s)).toEqual([])
-    expect(selectBreakingFindings(snap(s))).toEqual([])
-    expect(deriveDotState(true, snap(s))).not.toBe('findings')
-    expect(formatSentinelReportText(snap(s))).toContain('No breaking changes.')
+    expect(reaching(s)).toBe(0)
+    expect(dot(s)).not.toMatch(/^(warn|down)$/)
+    expect(formatSentinelReportText(snap(s), ['claude'])).not.toMatch(/\[(BREAKING|WARNING)\]/)
     expect(savedIds()).toEqual([])
     expect(article.calls).toBe(1)
   })
@@ -146,7 +150,7 @@ describe("the owner's three stale notices (O8)", () => {
     const pending = s.sentinelStartupCheck()
     await readStarted()
     expect(openIds(s)).toEqual([])
-    expect(deriveDotState(true, snap(s))).not.toBe('findings')
+    expect(dot(s)).not.toMatch(/^(warn|down)$/)
     release()
     await pending
     expect(openIds(s)).toEqual([])
@@ -168,8 +172,8 @@ describe("the owner's three stale notices (O8)", () => {
     release()
     await pending
     expect(openIds(s)).toEqual([])
-    expect(selectBreakingFindings(snap(s))).toEqual([])
-    expect(deriveDotState(true, snap(s))).not.toBe('findings')
+    expect(reaching(s)).toBe(0)
+    expect(dot(s)).not.toMatch(/^(warn|down)$/)
     expect(savedIds()).toEqual([])
   })
 
@@ -178,7 +182,7 @@ describe("the owner's three stale notices (O8)", () => {
     await s.sentinelStartupCheck()
     expect(openIds(s)).toEqual([])
     expect(savedIds()).toEqual(['models:missing:claude-haiku-5-5=muted'])
-    expect(deriveDotState(true, snap(s))).toBe('ok')
+    expect(dot(s)).toBe('ok')
   })
 })
 

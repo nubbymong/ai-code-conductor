@@ -1027,6 +1027,27 @@ button.cap-part:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(-
 .cap-mini:is(:hover, [aria-expanded="true"]) { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 13%, transparent); }
 .cap-mini:disabled { opacity: .4; cursor: default; }
 .cap-skel { display: block; width: 58px; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--text-primary) 15%, transparent); }
+/* 2.1.3-beta.36 (lane SVS; the approved Services and Sentinel v4, canvas
+   2db7e0ab91292cecba6c3577, its .jg-part[data-s="void"] and .jg-mark):
+   Sentinel's part says its result with its dot alone, a ring when an
+   assistant could not be checked. Its result for one assistant is a count on
+   that assistant's own group, a corner badge over the group's logo
+   (sentinel/HarnessMark.tsx): red while a finding of it is breaking, amber
+   while its worst is a warning, none otherwise. It takes no room: it is out
+   of the flow, stands at the logo's own place (the logo centres it) and moves
+   to the logo's top right corner, so no group is wider for it and nothing in
+   the title bar moves when it comes or goes. It eases in and out (at once
+   under reduced motion, where --m is 0). */
+.cap-part[data-s="void"] .cap-dot { background-color: transparent; box-shadow: inset 0 0 0 1.5px var(--color-overlay0); }
+.cap-logo > .cap-glyph { display: inline-flex; align-items: center; justify-content: center; }
+.cap-mark { --tone: var(--status-danger); --at: translate(8px, -8px); position: absolute; z-index: 2; display: grid; place-items: center; box-sizing: border-box; min-width: 12px; max-width: 26px; height: 12px; margin: 0; padding: 0 3px; border: 0; border-radius: 999px; font: inherit; font-size: 8.5px; line-height: 12px; font-weight: 700; letter-spacing: 0; font-variant-numeric: tabular-nums; color: var(--surface-chrome); background-color: var(--tone); box-shadow: 0 0 0 1.5px var(--surface-panel); transform: var(--at); cursor: pointer;
+  transition: opacity var(--m) var(--m-ease), transform var(--m) var(--m-ease), background-color var(--m) var(--m-ease), box-shadow var(--m) var(--m-ease), visibility 0s; }
+.cap-mark::after { content: ''; position: absolute; inset: -3px -4px; }
+.cap-mark[data-tone="warn"] { --tone: var(--status-warning); }
+.cap-mark[data-off] { opacity: 0; visibility: hidden; pointer-events: none; transform: var(--at) scale(.6);
+  transition: opacity var(--m) var(--m-ease), transform var(--m) var(--m-ease), background-color var(--m) var(--m-ease), box-shadow var(--m) var(--m-ease), visibility 0s var(--m); }
+.cap-mark:hover { box-shadow: 0 0 0 1.5px var(--surface-panel), 0 0 0 3.5px color-mix(in srgb, var(--tone) 34%, transparent); }
+.cap-mark:focus-visible { outline: 1px dashed color-mix(in srgb, var(--text-primary) 70%, transparent); outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) {
   .cap-part[data-s="wait"] .cap-dot { animation: none; }
   .cap-part[data-needs] .cap-dot { animation: none; }

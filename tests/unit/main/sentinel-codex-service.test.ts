@@ -29,8 +29,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import type { SentinelStateSnapshot } from '../../../src/shared/sentinel-types'
-import { sentinelVersionParts, sentinelCompatibleSubject, CLAUDE_ONLY_SCOPE } from '../../../src/renderer/components/sentinel/sentinel-report-text'
-import { deriveDotState } from '../../../src/renderer/components/sentinel/SentinelDot'
+import { harnessLabel, sentinelDot } from '../../../src/shared/sentinel-result'
 
 vi.mock('electron', () => ({
   ipcMain: { handle: vi.fn(), on: vi.fn() },
@@ -925,12 +924,14 @@ describe("the title-bar chip's failed-analysis mark (owner answers review, E-S6)
     const s = await sentinel({ lastSeenCcVersion: '2.1.290' })
     await s.sentinelStartupCheck()
     expect(snap(s)).toMatchObject({ analyzing: false, lastAnalysisError: 'the changelog read broke, as a plain value', lastAnalysisFailed: true })
-    expect(deriveDotState(true, snap(s))).toBe('incomplete')
+    // 2.1.3-beta.36: the part's dot says the assistant was not checked.
+    expect(sentinelDot(snap(s), ['claude'])).toMatchObject({ state: 'void' })
     versionThrows.on = true
     versionThrows.value = 'the version check broke, as a plain value'
     await s.sentinelRerun()
     expect(snap(s)).toMatchObject({ analyzing: false, lastAnalysisError: 'the version check broke, as a plain value', lastAnalysisFailed: true })
-    expect(deriveDotState(true, snap(s))).toBe('incomplete')
+    // 2.1.3-beta.36: the part's dot says the assistant was not checked.
+    expect(sentinelDot(snap(s), ['claude'])).toMatchObject({ state: 'void' })
   })
   it('a problem carried beside an analysis that completed is not a failure [host]', async () => {
     svc.installation = { discoveryState: 'error', compatibility: 'unknown' }
@@ -1062,7 +1063,6 @@ describe('a Re-run (P3.9)', () => {
 for (const p of ['codex', 'claude'] as const) {
   const name = p === 'codex' ? 'Codex' : 'Claude Code'
   const [LAST, A, B, C] = p === 'codex' ? ['0.153.4', '0.155.1', '0.156.0', '0.157.0'] : ['2.1.300', '2.1.301', '2.1.302', '2.1.303']
-  const scope = p === 'codex' ? { claudeOn: false, codexOn: true } : CLAUDE_ONLY_SCOPE
   /** Only `p` is on; its notes cover every version used here. */
   function only(): void {
     svc.pref = p === 'codex' ? { claude: 'off', codex: 'on' } : { claude: 'on', codex: 'off' }
@@ -1157,8 +1157,8 @@ for (const p of ['codex', 'claude'] as const) {
       await seed(B)
       expect(await startOn(A)).toEqual({ version: A, analysed: 0, shown: A, checked: B })
       const snap = (await sentinel()).getSentinelState()!.snapshot()
-      expect(sentinelVersionParts(snap, scope)).toEqual([p === 'codex' ? `Codex ${A}` : `CC ${A}`])
-      expect(sentinelCompatibleSubject(snap, scope).text).toBe(`${name} ${A}`)
+      // 2.1.3-beta.36: its row names the version installed.
+      expect(harnessLabel(snap, p)).toBe(`${name} ${A}`)
       expect(await startOn(LAST)).toEqual({ version: LAST, analysed: 0, shown: LAST, checked: B })
       expect(await startOn(C)).toEqual({ version: C, analysed: 1, shown: C, checked: C })
       // The update is analysed from the highest version checked, not the one

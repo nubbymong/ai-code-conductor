@@ -42,7 +42,6 @@ import { AskAppStatePublisher } from './components/AskAppStatePublisher'
 import LaunchAckConfirm from './components/LaunchAckConfirm'
 import { grantLaunchAcknowledgement } from './stores/launchAckStore'
 import NewAccountPrompt from './components/NewAccountPrompt'
-import SentinelPanel from './components/sentinel/SentinelPanel'
 import { useAddAccount } from './hooks/useAddAccount'
 import TrainingWalkthrough from './components/TrainingWalkthrough'
 import SessionDialog from './components/SessionDialog'
@@ -1806,10 +1805,10 @@ export default function App() {
         )}
         {/* Pre-spawn account launch gate: asks which account a session runs
             under on its first spawn (multi-account only). App-root so it
-            overlays every view -- but NOT on top of a boot gate. Like
-            SentinelPanel it owns no turn in the sequence, so it is suppressed
-            while a gate is up; unlike SentinelPanel it holds spawns awaiting
-            a promise, and those simply keep waiting (no timeout on that path),
+            overlays every view -- but NOT on top of a boot gate. It owns no
+            turn in the sequence, so it is suppressed while a gate is up; it
+            holds spawns awaiting a promise, and those simply keep waiting (no
+            timeout on that path),
             so the queue surfaces intact once the chain clears. Without this a
             restore painted its per-session account pickers over the Multi Spawn
             startup page, which by design comes AFTER resume. The resume offer
@@ -1829,13 +1828,9 @@ export default function App() {
             Same placement and the same suppression rule as the account gate
             above. */}
         <LaunchAckConfirm suppressed={launchDialogsSuppressed(bootGate)} />
-        {/* Sentinel findings panel: global overlay, driven by sentinelStore.
-            Suppressed while ANY boot gate is up — it is not a gate itself (it
-            owns no turn in the sequence and can arrive at any time), but it
-            used to render unconditionally, which is how a first launch could
-            paint findings on top of the release notes. Its state is kept, so
-            it surfaces the moment the gates clear. */}
-        {bootGate === null && <SentinelPanel />}
+        {/* 2.1.3-beta.36 (lane SVS): Sentinel's overlay opens from the title
+            bar (TitleBar.tsx, beside Services) on a press, never by itself,
+            so no boot gate can be painted over by it. */}
       </div>
     </ErrorBoundary>
   )

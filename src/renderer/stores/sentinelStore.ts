@@ -1,43 +1,37 @@
-// Renderer mirror of Sentinel state + panel-open UI state. Auto-opens the panel
-// ONCE per completed analysis with open findings (spec §6), respecting the
-// sentinelAutoOpen setting.
+// Renderer mirror of Sentinel's state, and whether its overlay is open.
+//
+// 2.1.3-beta.36 (lane SVS; the approved Services and Sentinel v4, canvas
+// 2db7e0ab91292cecba6c3577): Sentinel never opens itself and raises nothing
+// at start-up or after a check; its result is in the title bar (the
+// Sentinel part's dot, and a mark on each assistant's group). Before, a
+// completed analysis with open findings opened the panel once (spec section
+// 6, the "Auto-open findings panel" setting); that setting is gone and a
+// stored value of it is ignored. The overlay opens from the Sentinel part,
+// or from an assistant's mark with that assistant's row open (`focus`).
 import { create } from 'zustand'
-import type { SentinelStateSnapshot } from '../../shared/sentinel-types'
-import { useSettingsStore } from './settingsStore'
+import type { SentinelProvider, SentinelStateSnapshot } from '../../shared/sentinel-types'
 
 interface SentinelUiState {
   snap: SentinelStateSnapshot | null
   panelOpen: boolean
-  autoOpenedForAnalysisAt: number | null
+  /** The row to open as the overlay opens from a mark, and a count that
+   *  changes with each such press (the same mark pressed again opens its
+   *  row again). Null: no row asked for. */
+  focus: { harness: SentinelProvider; seq: number } | null
   hydrate: () => Promise<void>
   setPanelOpen: (open: boolean) => void
-  /** Pure transition used by the update handler; exported for tests. */
+  /** Opens the overlay with `harness`'s row open. */
+  openAt: (harness: SentinelProvider) => void
+  /** A state push: the mirror only (it opens nothing); exported for tests. */
   applyUpdate: (next: SentinelStateSnapshot) => void
 }
 
 export const useSentinelStore = create<SentinelUiState>((set, get) => ({
   snap: null,
   panelOpen: false,
-  autoOpenedForAnalysisAt: null,
+  focus: null,
 
-  applyUpdate: (next) => {
-    const prev = get()
-    const autoOpenSetting = useSettingsStore.getState().settings.sentinelAutoOpen !== false
-    const justFinished = !!prev.snap?.analyzing && !next.analyzing
-    const hasOpen = next.findings.some((f) => f.status === 'open')
-    const shouldAutoOpen =
-      autoOpenSetting &&
-      justFinished &&
-      hasOpen &&
-      next.lastAnalysisAt !== null &&
-      next.lastAnalysisAt !== prev.autoOpenedForAnalysisAt
-    set({
-      snap: next,
-      ...(shouldAutoOpen
-        ? { panelOpen: true, autoOpenedForAnalysisAt: next.lastAnalysisAt }
-        : {}),
-    })
-  },
+  applyUpdate: (next) => set({ snap: next }),
 
   hydrate: async () => {
     // Subscribe before get (registryStore pattern); listener is process-lifetime.
@@ -54,5 +48,7 @@ export const useSentinelStore = create<SentinelUiState>((set, get) => ({
     }
   },
 
-  setPanelOpen: (open) => set({ panelOpen: open }),
+  setPanelOpen: (open) => set(open ? { panelOpen: true } : { panelOpen: false, focus: null }),
+
+  openAt: (harness) => set((s) => ({ panelOpen: true, focus: { harness, seq: (s.focus?.seq ?? 0) + 1 } })),
 }))

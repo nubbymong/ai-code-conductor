@@ -493,9 +493,6 @@ export interface AppSettings {
    *  OPT-IN (default-off): absent or false = disabled; only an explicit `true`
    *  enables it, because it spends Claude tokens on a Claude Code version change. */
   sentinelEnabled?: boolean
-  /** When true (default), the Sentinel panel auto-opens once when a completed
-   *  analysis finds open findings. Set false to suppress all automatic opens. */
-  sentinelAutoOpen?: boolean
   /** v2: when true, the GitHub AI-credits (Copilot) usage meter polls the
    *  billed-usage endpoint every 60 min and surfaces the result. Default off —
    *  it requires extra token scope ('user' for classic PATs / 'Plan: read' for
@@ -514,15 +511,16 @@ export interface AppSettings {
   /** v2: optional Copilot plan label for display ("Max" / "Pro" / "Plus"). Not
    *  exposed by any API, so it's a user-entered label shown next to the meter. */
   copilotPlanName?: string | null
-  /** Account profile Sentinel's headless analysis runs under. null/absent =
-   *  the captured primary (never the bare global login when profiles exist —
-   *  the frozen global hangs at auth or carries stale usage limits). Switchable
-   *  in Settings when the chosen account hits its usage limit. */
+  /** 2.1.3-beta.36 (lane SVS): the account profile Sentinel checks Claude
+   *  Code on, set in Settings, Sentinel (Account). null/absent = Auto: the
+   *  usable account with the most weekly room (shared/sentinel-account-pick.ts),
+   *  tried once more on the next one after an account failure. A set account
+   *  is never swapped; a row that could not run on it offers another. (Before
+   *  beta.36 unset meant the primary; the 2.1.3-beta.36 notes say so.) The
+   *  "Auto-open findings panel" setting is gone: a stored value is ignored. */
   sentinelAccountProfileId?: string | null
-  /** P3.9: the Codex account Sentinel's analysis runs under when it runs on
-   *  Codex (the provider in use, or the one Ask Conductor runs on with both
-   *  on). null/absent = the account Codex reviews run on; one that can no
-   *  longer run falls back to it, and the failure message says so. */
+  /** The Codex account Sentinel checks Codex on (P3.9; 2.1.3-beta.36: each
+   *  assistant on its own account). null/absent = Auto, as above. */
   sentinelCodexAccountId?: string | null
   /** Session Watchdog (#235). Opt-in, default off — see WatchdogSettings. */
   watchdog?: WatchdogSettings
@@ -571,7 +569,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   remoteSessionsThroughHelper: false,
   commandPromptButtons: 'send',
   sentinelEnabled: false,
-  sentinelAutoOpen: true,
   githubAiUsageEnabled: false,
   watchdog: { ...DEFAULT_WATCHDOG_SETTINGS },
 }

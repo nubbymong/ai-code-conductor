@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useIsDev } from '../hooks/useIsDev'
 import ThemeToggle from './ThemeToggle'
@@ -6,6 +6,10 @@ import { BrandMark } from './BrandMark'
 import ConductorHealthPill from './ConductorHealthPill'
 import ConductorServicesPanel from './ConductorServicesPanel'
 import SentinelDot from './sentinel/SentinelDot'
+import SentinelPanel from './sentinel/SentinelPanel'
+import HarnessMark from './sentinel/HarnessMark'
+import { useSentinelStore } from '../stores/sentinelStore'
+import { SENTINEL_PROVIDERS } from '../../shared/sentinel-types'
 import { WindowControls } from './WindowControls'
 import { PrereleaseChip } from './PrereleaseChip'
 import { usesClaude, usesCodex } from '../onboarding/provider-choice'
@@ -134,8 +138,18 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   // The Services part: the overlay gives focus back to it when Escape closes it.
   const servicesRef = useRef<HTMLButtonElement | null>(null)
 
+  // 2.1.3-beta.36 (lane SVS; the approved Services and Sentinel v4): Sentinel's
+  // overlay opens here too, under the same group, from its part or from an
+  // assistant's mark (sentinelStore.panelOpen), and kept mounted through its
+  // closing fade as Services is. One of the two is open at a time.
+  const sentinelOpen = useSentinelStore((s) => s.panelOpen)
+  const setSentinelOpen = useSentinelStore((s) => s.setPanelOpen)
+  const [sentinelMounted, setSentinelMounted] = useState(false)
+  const sentinelRef = useRef<HTMLButtonElement | null>(null)
+
   const openPanel = () => {
     if (panelCloseTimer.current) { clearTimeout(panelCloseTimer.current); panelCloseTimer.current = null }
+    setSentinelOpen(false)
     setPanelMounted(true)
     setPanelOpen(true)
   }
@@ -143,6 +157,23 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
     setPanelOpen(false)
     panelCloseTimer.current = setTimeout(() => { setPanelMounted(false); panelCloseTimer.current = null }, 200)
   }
+  const closeSentinel = () => setSentinelOpen(false)
+
+  const servicesOpen = useRef(panelOpen)
+  servicesOpen.current = panelOpen
+  const closeServices = useRef(closePanel)
+  closeServices.current = closePanel
+  useEffect(() => {
+    if (sentinelOpen) {
+      setSentinelMounted(true)
+      // Sentinel opening closes Services.
+      if (servicesOpen.current) closeServices.current()
+      return
+    }
+    const t = setTimeout(() => setSentinelMounted(false), 200)
+    return () => clearTimeout(t)
+  }, [sentinelOpen])
+  useEffect(() => () => { if (panelCloseTimer.current) clearTimeout(panelCloseTimer.current) }, [])
 
   useEffect(() => {
     let active = true
@@ -163,6 +194,9 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   // off is neither shown nor counted in the tint.
   const claudeOn = useSettingsStore((s) => usesClaude(s.settings))
   const codexOn = useSettingsStore((s) => usesCodex(s.settings))
+  // Sentinel's rows: the assistants in use, by the same rule (SentinelDot
+  // useSentinelInUse reads it for the part's dot).
+  const sentinelInUse = useMemo(() => SENTINEL_PROVIDERS.filter((h) => ({ claude: claudeOn, codex: codexOn })[h]), [claudeOn, codexOn])
   const claudeReadAt = claudeOn ? serviceStatus?.claudeReadAt ?? null : null
   const codexReadAt = codexOn ? serviceStatus?.codexReadAt ?? null : null
   const apiStatus = serviceStatus?.api?.status
@@ -247,9 +281,10 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
               <BrandMark />
             </span>
             <ConductorHealthPill open={panelOpen} onOpen={() => (panelOpen ? closePanel() : openPanel())} buttonRef={servicesRef} />
-            <SentinelDot />
+            <SentinelDot buttonRef={sentinelRef} />
           </span>
           {panelMounted && <ConductorServicesPanel open={panelOpen} onClose={closePanel} onOpenMachine={onOpenMachine} returnFocusTo={servicesRef} />}
+          {sentinelMounted && <SentinelPanel open={sentinelOpen} onClose={closeSentinel} returnFocusTo={sentinelRef} inUse={sentinelInUse} />}
         </div>
         {/* Claude service status, while Claude Code is on: one cap, its
             logo and two parts (Claude Code + Claude.ai), with the API in the
@@ -257,9 +292,11 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
             (shut in its place otherwise, so it eases in and out). */}
         {claudeReadAt && (
           <span className="cap" role="group" aria-label="Claude" title={claudeTooltip} data-testid="status-group-claude">
-            {/* Its logo, in the harness colour (styles.css [data-harness]). */}
-            <span className="cap-logo" data-harness="claude" role="img" aria-label="Claude Code" title="Claude Code">
-              <CardGlyph name="h-claude" />
+            {/* Its logo, in the harness colour (styles.css [data-harness]),
+                and Sentinel's mark on it (2.1.3-beta.36). */}
+            <span className="cap-logo" data-harness="claude">
+              <span className="cap-glyph" role="img" aria-label="Claude Code" title="Claude Code"><CardGlyph name="h-claude" /></span>
+              <HarnessMark harness="claude" />
             </span>
             <StatusPill label="Code" status={serviceStatus?.claudeCode?.status} />
             <StatusPill label="Claude.ai" status={serviceStatus?.claudeAi?.status} />
@@ -271,8 +308,9 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
             own pill only when it is not operational, as Claude's API is. */}
         {codexReadAt && (
           <span className="cap" role="group" aria-label="Codex" title={codexTooltip} data-testid="status-group-codex">
-            <span className="cap-logo" data-harness="codex" role="img" aria-label="Codex" title="Codex">
-              <CardGlyph name="h-codex" />
+            <span className="cap-logo" data-harness="codex">
+              <span className="cap-glyph" role="img" aria-label="Codex" title="Codex"><CardGlyph name="h-codex" /></span>
+              <HarnessMark harness="codex" />
             </span>
             <StatusPill label="Codex" word="CLI" status={serviceStatus?.codexCli?.status} />
             <StatusPill label="Codex API" word="API" status={codexApiStatus} onlyWhenNotWell />

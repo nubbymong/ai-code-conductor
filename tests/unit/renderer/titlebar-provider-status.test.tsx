@@ -140,8 +140,12 @@ describe('title-bar caps (planning #567)', () => {
     const [logo, ...parts] = [...c.children] as HTMLElement[]
     expect(logo.className).toBe('cap-logo')
     expect(logo.getAttribute('data-harness')).toBe('claude')
-    expect(logo.getAttribute('aria-label')).toBe('Claude Code')
-    expect(logo.querySelector('svg')).not.toBeNull()
+    // 2.1.3-beta.36: the picture is the logo's glyph, beside Sentinel's mark
+    // (a button, never inside an image).
+    expect(logo.querySelector('[role="img"]')!.getAttribute('aria-label')).toBe('Claude Code')
+    expect(logo.querySelector('[role="img"] svg')).not.toBeNull()
+    expect(logo.querySelector('[role="img"] button')).toBeNull()
+    expect(logo.querySelector('[data-sen-mark="claude"]')).not.toBeNull()
     expect(parts.map((p) => p.className)).toEqual(['cap-part', 'cap-part', 'cap-part'])
     expect(parts.map((p) => p.textContent)).toEqual(['Code', 'Claude.ai', 'API'])
     expect(parts.every((p) => !p.hasAttribute('data-tone') && p.querySelector('.cap-dot'))).toBe(true)
@@ -182,7 +186,8 @@ describe('title-bar caps (planning #567)', () => {
     const c = cap('codex')
     const logo = c.querySelector('.cap-logo') as HTMLElement
     expect(logo.getAttribute('data-harness')).toBe('codex')
-    expect(logo.getAttribute('aria-label')).toBe('Codex')
+    expect(logo.querySelector('[role="img"]')!.getAttribute('aria-label')).toBe('Codex')
+    expect(logo.querySelector('[data-sen-mark="codex"]')).not.toBeNull()
     const part = container.querySelector('[data-testid="status-pill-Codex"]') as HTMLElement
     expect(part.textContent).toBe('CLI')
     expect(part.title).toBe('Codex: Operational')
