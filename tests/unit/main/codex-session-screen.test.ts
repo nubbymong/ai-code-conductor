@@ -362,6 +362,17 @@ describe('CXSB: the sandbox screens of a run', () => {
     expect(r.told[0]).toMatchObject({ kind: 'mxc-unavailable', detail: expect.stringContaining('UnsupportedOperation("native MXC is unavailable') })
   }, 10_000)
 
+  // Review round 3 (NIT): the same row as Codex wraps it in a narrower pane,
+  // inside its words, is read on the run, its words whole for the log.
+  it('MXC given: the failed command\'s error row wrapped onto two rows is read, its words whole', async () => {
+    const S = await import('../renderer/codex-composer-screens')
+    const r = run(SID, { mxc: true })
+    r.draw(S.MXC_COMMAND_REFUSED_WRAPPED)
+    await wait(AFTER)
+    expect(r.told).toHaveLength(1)
+    expect(r.told[0]).toMatchObject({ kind: 'mxc-unavailable', detail: '\u2514 execution error: UnsupportedOperation("native MXC is unavailable on this executor")' })
+  }, 10_000)
+
   // Review NIT (fix round): a run's sink is the run's: it goes when the run
   // ends, and a new run of the session starts with none.
   it('the sink goes with its run: a new run of the session tells it nothing', async () => {

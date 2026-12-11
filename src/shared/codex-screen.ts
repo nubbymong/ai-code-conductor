@@ -509,14 +509,40 @@ export const CODEX_MXC_FAILURE_WORDS = ['failed to prepare MXC sandbox', 'native
  *  a comment) is not read as one. Case as Codex writes it. */
 const MXC_FAILURE_ROW_RE = /^\W{0,6}(?:(?:execution error|unsupported operation|failed to prepare process sandbox|error): |[A-Z][A-Za-z]{2,40}\("?)*(?:failed to prepare MXC sandbox|native MXC is unavailable)/
 
+/** Review round 3: a command's output block as Codex's preview draws it
+ *  (tui/src/tool_output.rs and exec_cell/render.rs at rust-v0.172.0): its
+ *  first row after two spaces, the corner glyph (U+2514) and a space; each
+ *  further row, a wrapped part of an output line or the next line, exactly
+ *  four spaces in; three rows at most (Codex cuts the rest and says how
+ *  many lines it left out). */
+const OUTPUT_FIRST_ROW_RE = /^ {2}\u2514 /
+const OUTPUT_NEXT_ROW_RE = /^ {4}\S/
+const OUTPUT_PREVIEW_ROWS = 3
+
 /** The first row of the live screen that carries Codex's MXC failure words
  *  in its own row shape (MXC_FAILURE_ROW_RE), trimmed (its own words, for
  *  the log), or null. Read anywhere on the screen: Codex prints them in the
- *  transcript, with the command. */
+ *  transcript, with the command. Review round 3: in a pane narrower than
+ *  Codex's row, Codex wraps it at a space, inside the words, onto the next
+ *  rows of the command's output block; the rows of one block are read as
+ *  one row too, joined at one space, from each of its rows (the words can
+ *  be on any line of the output), the fewest rows that carry them. */
 export function codexMxcFailureRow(lines: ScreenLine[] | null | undefined): string | null {
   if (!lines) return null
-  const row = lines.find((l) => MXC_FAILURE_ROW_RE.test(l.text))
-  return row ? row.text.replace(/\s+/g, ' ').trim().slice(0, 300) : null
+  for (let i = 0; i < lines.length; i++) {
+    let end = i + 1
+    if (OUTPUT_FIRST_ROW_RE.test(lines[i].text)) {
+      while (end < lines.length && end - i < OUTPUT_PREVIEW_ROWS && OUTPUT_NEXT_ROW_RE.test(lines[end].text)) end++
+    }
+    for (let from = i; from < end; from++) {
+      let joined = lines[from].text
+      for (let to = from; to < end; to++) {
+        if (to > from) joined += ` ${lines[to].text.trim()}`
+        if (MXC_FAILURE_ROW_RE.test(joined)) return joined.replace(/\s+/g, ' ').trim().slice(0, 300)
+      }
+    }
+  }
+  return null
 }
 
 /** Which of Codex's sandbox screens the live screen shows, or null. */

@@ -273,6 +273,24 @@ export const MXC_COMMAND_REFUSED_EXEC: ScreenLine[] = [
   ...tail(2),
 ]
 
+// Review round 3 (NIT): the same row in a narrower pane. Codex's command
+// preview wraps each output row to the pane less the four cells of its
+// prefix (two spaces, the corner glyph U+2514 and a space), at a space,
+// each further row four spaces in, three rows at most (tui/src/
+// tool_output.rs and exec_cell/render.rs at rust-v0.172.0); built for a
+// pane of 60 columns, where the wrap falls inside the words.
+export const MXC_COMMAND_REFUSED_WRAPPED: ScreenLine[] = [
+  ...banner('0.172.0', 'gpt-6-astra'),
+  plain(`${BULLET} Ran dir`),
+  plain('  \u2514 execution error: UnsupportedOperation("native MXC is'),
+  plain('    unavailable on this executor")'),
+  plain(''),
+  placeholder(),
+  plain(''),
+  footer('gpt-6-astra default'),
+  ...tail(2),
+]
+
 /** Review round 2: Codex's words in this repo's own code, as a command's
  *  output shows them (a grep row, a diff row, a file's comment): none. */
 export const MXC_WORDS_IN_OWN_CODE: ScreenLine[] = [

@@ -280,4 +280,28 @@ describe('CXSB: the sandbox screens', async () => {
     expect(row('src/shared/codex-screen.ts:456:export const CODEX_MXC_FAILURE_WORDS = [\'failed to prepare MXC sandbox\'')).toBeNull()
     expect(row('    it(\'failed to prepare MXC sandbox\', () => {')).toBeNull()
   })
+
+  // Review round 3 (NIT): Codex wraps the command's row in a narrower pane,
+  // inside the words, onto rows four spaces in under its U+2514 row (three
+  // rows at most). The rows of that one block are read as one row.
+  it('Codex\'s refusal wrapped onto two or three rows under its \u2514 row is read as one row; rows that are not its continuation are not joined', () => {
+    const one = '\u2514 execution error: UnsupportedOperation("native MXC is unavailable on this executor")'
+    expect(shared.codexMxcFailureRow(S.MXC_COMMAND_REFUSED_WRAPPED)).toBe(one)
+    const rows = (...texts: string[]) => shared.codexMxcFailureRow(texts.map((text) => ({ text, typed: text })))
+    // A pane of 45 columns: three rows.
+    expect(rows('  \u2514 execution error:', '    UnsupportedOperation("native MXC is', '    unavailable on this executor")')).toBe(one)
+    // The longer form at 40 columns: its fourth row is cut by Codex, the words are on the three shown.
+    expect(rows('  \u2514 execution error: failed to prepare', '    process sandbox: failed to prepare', '    MXC sandbox: native MXC is', '    +1 lines')).toBe('\u2514 execution error: failed to prepare process sandbox: failed to prepare MXC sandbox: native MXC is')
+    // Not Codex's continuation: another indent, a blank row between, no U+2514 row above.
+    for (const indent of [2, 3, 5]) {
+      expect(rows('  \u2514 execution error: UnsupportedOperation("native MXC is', `${' '.repeat(indent)}unavailable on this executor")`), `at ${indent}`).toBeNull()
+    }
+    expect(rows('  \u2514 execution error: UnsupportedOperation("native MXC is', '', '    unavailable on this executor")')).toBeNull()
+    expect(rows('  \u2502 execution error: UnsupportedOperation("native MXC is', '    unavailable on this executor")')).toBeNull()
+    expect(rows('    execution error: UnsupportedOperation("native MXC is', '    unavailable on this executor")')).toBeNull()
+    // Past the three rows Codex shows: not read.
+    expect(rows('  \u2514 execution error:', '    UnsupportedOperation("native', '    MXC is', '    unavailable on this executor")')).toBeNull()
+    // This repo's own code in a command's output, wrapped the same way: none.
+    expect(rows('  \u2514 src/shared/codex-screen.ts:456:export const CODEX_MXC_FAILURE_WORDS = [\'failed to prepare MXC', '    sandbox\', \'native MXC is unavailable\'] as const')).toBeNull()
+  })
 })
