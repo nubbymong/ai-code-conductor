@@ -16,7 +16,7 @@ No alert was dismissed.
 | @electron/rebuild | 4.2.0 | 4.2.1 | devDependencies ^4.2.0 -> ^4.2.1 |
 | vite | 7.3.8 | 8.4.2 | devDependencies ^7.3.5 -> ^8.4.2 |
 | electron-vite | 5.0.0 | 6.0.0 | devDependencies ^5.0.0 -> ^6.0.0 |
-| rollup | 4.60.3 | (gone) | vite 8 bundles with rolldown 1.4.0 (electron-vite 6 with its own 1.2.19) |
+| rollup | 4.60.3 | (gone) | vite 8 bundles with rolldown 1.4.0 (electron-vite 6 with its own 1.2.19); overrides.rollup ^4.59.0 removed, it matched nothing once rollup left the tree |
 | postcss | 8.5.25 | 8.5.34 | overrides.postcss ^8.5.18 -> ^8.5.34 (vite 8.4.2's own floor) |
 | picomatch | 4.0.4 | 4.0.7 | overrides.picomatch ^4.0.4 -> ^4.0.7 (vite 8.4.2's own floor) |
 | minimatch | 10.2.5 | 11.0.12 | overrides.minimatch ^10.2.3 -> ^11.0.12 |
@@ -71,12 +71,16 @@ versions).
   include/allowOnlyOneInstallerInstance.nsh, sits on the _CHECK_APP_RUNNING path, which this
   installer's own customCheckAppRunning replaces.
 
-### Every open Dependabot alert (60, read 2026-12-11), against this lane's lockfile
+### Every open Dependabot alert (63, read 2026-12-11), against this lane's lockfile
 
 "Closed at main": every one is open on main (2.1.2) today; each closes when its fix reaches main.
+The list was read again after the independent review: 63 open, the same 63 numbers.
 
 | Alert | Package | Scope | Severity | Advisory | First patched | beta.34 lockfile | Lane lockfile | Lane at or past fix | Closed at main |
 |---|---|---|---|---|---|---|---|---|---|
+| 270 | tar | development | high | GHSA-mhqm-9wj8-w7r4 | 8.0.0 | 7.5.24 (below) | 8.1.7 | yes | no |
+| 269 | tar | development | high | GHSA-7c32-79xj-j3jp | 8.0.2 | 7.5.24 (below) | 8.1.7 | yes | no |
+| 268 | tar | development | high | GHSA-wpwg-r92p-fjjh | 8.0.0 | 7.5.24 (below) | 8.1.7 | yes | no |
 | 267 | tar | development | high | GHSA-gvrf-jx37-rjv5 | 8.0.0 | 7.5.24 (below) | 8.1.7 | yes | no |
 | 266 | tar | development | high | GHSA-mpg7-vg3p-wc3m | 8.0.0 | 7.5.24 (below) | 8.1.7 | yes | no |
 | 265 | tar | development | high | GHSA-qv2w-fc3h-pm27 | 8.0.0 | 7.5.24 (below) | 8.1.7 | yes | no |
@@ -138,11 +142,17 @@ versions).
 | 204 | source-map-js | runtime | high | GHSA-68fv-2mgg-jv7q | 1.2.2 | 1.2.2 | 1.3.0 | yes | no |
 | 203 | proxy-addr | runtime | critical | GHSA-jqcg-44mw-7w3h | 2.0.8 | 2.0.8 | 2.0.8 | yes | no |
 
-60 alerts: all 60 at or past the first patched version in this lane's lockfile. On beta.34, 14
-were not (13 tar, 1 minimatch). Alert 267 (tar, GHSA-gvrf-jx37-rjv5) opened while this lane ran
-and is in the table. No npm override was added where a parent release takes the fix;
-the overrides that moved (tar, minimatch, node-gyp, postcss, picomatch) are each one no parent
-release in range takes.
+63 alerts: all 63 at or past the first patched version in this lane's lockfile (every copy of each
+package checked, nested ones too: no copy inside any alert's vulnerable range). On beta.34, 17
+were not (16 tar, 1 minimatch). Alerts 267 to 270 (all tar, development) opened while this lane
+ran and are in the table; 269 (GHSA-7c32-79xj-j3jp) is the one fixed only in 8.0.2, and the
+lane's tar 8.1.7 is past it. No npm override was added where a parent release takes the fix.
+Three overrides moved because no stable parent release takes the fix: tar and minimatch (the
+only app-builder-lib releases that ask for tar 8 and minimatch 11 are the 27.0.0 alphas; 26.18.1,
+the newest of the v26 line, asks tar ^7.5.7 and minimatch ^10.2.5) and node-gyp (@electron/rebuild
+4.2.1, the latest, still asks node-gyp ^12.2.0). Two more moved for
+a different reason, with no alert behind them: postcss and picomatch were raised to vite 8.4.2's
+own floors (^8.5.34, ^4.0.7) so the existing global overrides do not sit below what vite asks for.
 
 ### npm audit, before (c2aef4ea5) and after (this lane), with --package-lock-only
 
@@ -158,6 +168,29 @@ Betas skip the pass (owner, 2026-11-15: one round before stable). No package.jso
 - The bundler. Every byte of out/main, out/preload and out/renderer is now built by vite 8
   (Rolldown, Oxc transforms and minification, Lightning CSS for CSS) through electron-vite 6, in
   place of vite 7 (Rollup, esbuild). Same entries, same externals, same defines.
+- The size of what ships, from the build step of the Build and native tests job on windows-2025,
+  in the base run (48735504726, on c2aef4ea5) and this lane's run (48743396490, on 18c115d44);
+  kB as vite prints them:
+  - out/main: 9 files, 6,581 kB -> 8,723 kB (+2,142 kB). index.js 6,257.04 -> 8,306.02 (+33%).
+    Of the other seven files present in both, six grow (the rollout normalizer 21.07 -> 29.40,
+    tk-types 21.51 -> 44.36, transcripts-worker 49.57 -> 55.91, tokenomics-worker 96.32 -> 118.72,
+    loop-stall-monitor 128.17 -> 163.32, project-key 0.47 -> 0.57); hooks-host shrinks 3.46 -> 3.31.
+    Rolldown adds one shared chunk, chunks/rolldown-runtime (1.53 kB), and the 3.43 kB
+    chunks/index chunk is gone.
+  - Modules transformed: main 635 -> 636, preload 10 -> 11 (the same runtime), renderer 3,094 ->
+    3,079. The main count says the bundle holds no extra dependency: they are still external.
+  - out/preload: index.js 105.06 -> 84.27, snap-overlay.js 0.26 -> 0.95; still one file per entry,
+    which the sandboxed snap overlay needs.
+  - out/renderer: 187 files, 22,027 kB -> 207 files, 22,203 kB (+0.8%). JavaScript 130 files,
+    18,216 kB -> 150 files, 18,393 kB (+1.0%): Rolldown splits the chunks differently. CSS (2
+    files, 499 kB) and the other assets (55 files, 3,312 kB) are unchanged.
+  - Build time on the same runner type: main 5.51 s -> 0.69 s, preload 288 ms -> 17 ms, renderer
+    17.22 s -> 1.69 s.
+  - Why main grew is NOT established. The logs carry sizes only, the local install is still vite
+    7, and this lane cannot build the new bundle on this PC. Module counts and the unchanged
+    externals rule out extra bundled packages; what is left is how Rolldown and Oxc write the same
+    sources (a guess, not checked: helpers, comments and layout in output that is not minified).
+    The Open list carries the measurement that settles it.
 - Development packages bundled into the app: axe-core 4.13.0 -> 4.14.1 (the Agent Canvas
   analysis chunk, built by esbuild into the content frame's script) and tailwindcss 4.3.3 ->
   4.3.5 (the renderer's CSS).
@@ -181,7 +214,32 @@ touched.
 - planning #127 can be closed by its owner: the advisory is withdrawn and 4.3.0 is in; the got 11
   chain alone is left for electron-builder 27.
 - vitest.config.ts's esbuild options can move to oxc once the local install is on vite 8.
-- The macOS and Linux test matrix (native rebuild through @electron/rebuild, node-gyp 13, tar 8)
-  runs on a pull request with ci-run or a push, not on a dispatch; the dispatch below covers the
-  macOS and Linux native rebuild through the conformance job only. The aggregate's pull request
-  run is its proof.
+- KNOWN GAP, for the stable checklist: no CI job shows node-gyp 13 compiling through tar 8
+  (planning #503 asks to prove the native rebuild, node-pty through node-gyp). On Windows nothing
+  is compiled: the build job runs npm ci --ignore-scripts and the installer packs with
+  --config.npmRebuild=false. On macOS and Linux the conformance jobs run @electron/rebuild for
+  node-pty and better-sqlite3 (run 48743396490: 4.3 s on Linux, 12.2 s on macOS, and the step
+  prints only "rebuild done"), but the call passes no buildFromSource and no force, and both
+  packages ship their own prebuilds (node-pty 1.2.0-beta.15 and better-sqlite3 13.0.3, each with
+  darwin-arm64, darwin-x64, linux-arm64 and linux-x64 in its package). So node-gyp's download of
+  the Electron headers and the tar 8 extract of it most likely never ran there; the conformance
+  dispatch does not prove it (ci.yml says these steps "rebuild from source"; that is the intent,
+  and the call as written does not force it). What IS proven: tar 8's own extract() ran in the Windows installer
+  build (app-builder-lib unpacked icons-bundle.tar.gz and 7zip-win-x64.tar.gz). node-gyp 13 is
+  still CommonJS with the lib/node-gyp.js entry @electron/rebuild drives, and CI's node 24.22.3
+  meets its ^24.15.0. To close it: one @electron/rebuild with buildFromSource: true and force: true
+  for node-pty (rebuild({ buildPath, electronVersion, onlyModules: ['node-pty'], buildFromSource:
+  true, force: true })) on a Linux runner and a macOS runner, in the aggregate's run or a one-off.
+- The main bundle grew 33% under Rolldown (see the ADR-009 note: index.js 6,257 -> 8,306 kB) and
+  its cause is not established. One measurement before stable settles whether it costs anything:
+  main-process launch to first window on the aggregate's build, against the beta.34 build, plus one
+  look inside out/main/index.js at what the extra 2 MB is. Not done here: this lane cannot launch
+  the app or build with the new install on this PC.
+- The global overrides.undici ^7.30.0 holds jsdom 31.0.1 (which asks undici ^8.12.3) on undici
+  7.30.2, while undici 8.14.1 is already in the tree under node-gyp. It predates this lane
+  (tests are green either way). Moving the ^7 floor onto @electron/get (the runtime copy that asks
+  ^7.24.4) as an object override would let jsdom take its own 8; left for a later dependency pass.
+- Two overrides match no package in the lockfile: rollup (removed here, vite 8 took it out) and
+  @tootallnate/once ^3.0.1, which matched nothing already on beta.34 and is left as a floor.
+- The macOS and Linux unit test jobs (they also run the native rebuild step) start on a pull
+  request with ci-run or a push, not on a dispatch; the aggregate's pull request run is their run.
