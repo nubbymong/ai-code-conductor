@@ -143,9 +143,10 @@ ${appKnowledgeMarkdown()}
  * outside its sandbox, so the session needs no read of the help folder by a
  * sandboxed command (under the non-admin sandbox PowerShell, Codex's default
  * shell, does not even start; the administrator sandbox's reads are untested;
- * PB8). Since 2.1.3-beta.35 (CXSB) the app picks the sandbox for each launch
- * (MXC, an administrator sandbox already set up, else the non-admin one), so
- * a session can be on any of the three, and the inline guide serves them all. That file is larger than Codex's default limit for project
+ * PB8). Since 2.1.3-beta.35 (CXSB) the app picks the sandbox for each
+ * launch (MXC, an administrator sandbox already set up, else the non-admin
+ * one), so a session can be on any of the three, and the inline guide serves
+ * them all. That file is larger than Codex's default limit for project
  * instructions, which is why an Ask launch on Codex passes
  * `project_doc_max_bytes` (askConductorProjectDocMaxBytes). On macOS and Linux
  * it points at app-knowledge.md, as CLAUDE.md does.
