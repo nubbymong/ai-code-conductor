@@ -74,6 +74,15 @@ export function sweepAfterRun(
     try {
       const mock = path.join(root, 'mock')
       if (fs.existsSync(mock)) fs.rmSync(mock, { recursive: true, force: true })
+      // A test that mocks the resources folder to '/res' and reaches the real
+      // Ask Conductor mod builds `<drive>:\res\ask-mod`. Only that folder goes,
+      // and only when it is the mod's own tree; `res` itself only when left empty.
+      const res = path.join(root, 'res')
+      const askMod = path.join(res, 'ask-mod')
+      if (fs.existsSync(path.join(askMod, '.claude-plugin', 'plugin.json'))) {
+        fs.rmSync(askMod, { recursive: true, force: true })
+        if (fs.readdirSync(res).length === 0) fs.rmdirSync(res)
+      }
     } catch {
       /* ignore */
     }

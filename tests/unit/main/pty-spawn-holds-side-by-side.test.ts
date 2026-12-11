@@ -36,6 +36,14 @@
  * performance and Date are fake; setImmediate is real.
  */
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
+// The Ask Conductor mod's look-ahead and folder build write under the resources
+// folder; this file mocks that folder to a bare path, which on Windows is the
+// drive root (C:\res, F:\res). Answered at once here, so nothing is written.
+vi.mock('../../../src/main/ask-conductor/ask-mod', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/ask-conductor/ask-mod')>()),
+  askModAhead: vi.fn(async () => null),
+  askModForLaunch: vi.fn(() => null),
+}))
 import nodeFs from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
