@@ -403,6 +403,15 @@ const ENDPOINT_GONE = /\b(?:ENOENT|ECONNREFUSED)\b/
  * answered and refused (`denied`, `proto-mismatch`, `hash-mismatch`), and for
  * anything that is not the connection's own failure. Only the first kind
  * leaves a tab's terminal waiting for its Reconnect; the rest are lost.
+ *
+ * `no-hello` is also what HolderConnection.open makes of a hello that reads
+ * but names another nonce or another session (HelloError, which it wraps), so
+ * something that answered at the endpoint and is provably not this terminal's
+ * holder waits for the tab's Reconnect like one that closed its hello. Nothing
+ * is sent to it: open() drops that stream before it writes, so no attach, no
+ * term.end and no new start reach it, and Restart and close still work.
+ * Endpoint names carry a random suffix (protocol.ts), so it takes a local
+ * program that names the same endpoint.
  */
 function holderMayStillRun(err: unknown): boolean {
   if (!(err instanceof HolderError)) return false
@@ -728,10 +737,12 @@ export class HelperPty implements IPty {
    * round past it needs another press, so no loop comes of it. A holder that
    * is known gone by then (its endpoint is not there, or it refuses the
    * attach) is lost as at any attach again (heldTerminalLostNotice: the tab
-   * starts again on its own, aicc_planning#473); one that does not answer
-   * (holderMayStillRun) leaves the link off again, its holder kept, with
-   * Reconnect taking another press. A press never ends a holder and never
-   * starts a program.
+   * starts again on its own, aicc_planning#473); one that does not answer,
+   * at the connect (holderMayStillRun) or to the attach itself (a hello but
+   * no reply in time: attach()), leaves the link off again, its holder kept,
+   * with Reconnect taking another press. A press never ends a holder that may
+   * still run and never starts a program: only a holder known gone or
+   * refusing is lost, and its tab's start again is the tab's own.
    */
   reconnectByHand(): HandReconnect {
     if (this.inner || this.exited || this.ending || this.released || this.replaced || !this.record) return 'gone'
@@ -1058,6 +1069,22 @@ export class HelperPty implements IPty {
       if (mode === 'adopt') { this.fallBack(`the held terminal could not be attached: ${why}`, undefined, conn); return }
       // The connection dropped under the attach: tried again (within the budget).
       if (conn.isClosed && !this.replaced) { void this.reconnect('the connection closed while it attached'); return }
+      // 2.1.3-beta.34 (recheck RSr4): an attach again whose holder said hello
+      // but sent no reply to the attach in time. The request's own `timeout`
+      // leaves its connection open (an error reply from the holder has its own
+      // code and is refused below), and a holder that did not answer is not a
+      // holder known gone (holderMayStillRun), so a tab's own terminal keeps it,
+      // its link off, for the tab's Reconnect: no lost notice, no term.end, no
+      // new start. The connection is let go of first, with this.conn cleared
+      // before it closes, so the close handler (it acts only on the terminal's
+      // own connection) starts no attach again behind the wait. A partner
+      // terminal and a run's keep the old way, below.
+      if (mode === 'again' && this.handReconnects && err instanceof HolderError && err.code === 'timeout') {
+        this.conn = undefined
+        conn.close()
+        this.waitForReconnect(`the terminal could not be attached again: ${why}`)
+        return
+      }
       // An attach again its holder refused (it is ending by its away clock): lost, as a holder gone is.
       if (mode === 'again') { this.lost(`the terminal could not be attached again: ${why}`); return }
       this.giveUp(`the terminal could not be attached: ${why}`)
@@ -1583,7 +1610,8 @@ export class HelperPty implements IPty {
    * 2.1.3-beta.34 (the approved "Restart session" mockup v2, its
    * Disconnected: "The session helper did not answer."): the connection kept
    * dropping (REATTACH_TRIES within REATTACH_WINDOW_MS), or its holder did
-   * not answer an attach again (holderMayStillRun), so nothing attaches again
+   * not answer an attach again (holderMayStillRun at the connect, or no reply
+   * to the attach itself), so nothing attaches again
    * on its own. Before this, its holder was ended and the tab started again
    * on its own (lost); now the holder is left running, as this app's process
    * keeps it from its away clock (appPid), the link is off, and the tab says

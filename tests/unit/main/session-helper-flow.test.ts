@@ -506,6 +506,16 @@ describe('a stalled app process: the holder dropped the connection after 60 s wi
  * refusal) kept waiting; a close pressed meanwhile not ending it; an update's
  * let-go saying `off`; a partner terminal or a run's kept waiting; the wait
  * kept for a press's round only.
+ *
+ * Recheck round RSr4: a holder that says hello at the connect but sends no
+ * reply to the attach itself (the request's own `timeout`, its connection
+ * still open) is kept the same way: link off again, nothing lost, ended or
+ * started, its connection let go of with no attach again behind it. Mutants:
+ * the attach's no-reply read as lost; its connection left open; this.conn
+ * cleared after the close, or not at all (the close handler then attaches
+ * again behind the wait); any error read as no reply (the holder's own error
+ * reply, its `not-found`, kept waiting); a partner terminal or a run's kept
+ * waiting.
  */
 describe('Reconnect on a tab this computer\'s session helper holds (2.1.3-beta.34)', () => {
   afterEach(() => {
@@ -730,6 +740,110 @@ describe('Reconnect on a tab this computer\'s session helper holds (2.1.3-beta.3
     expect(r.p.reconnectByHand()).toBe('started')
     await until(() => r.p.isAttached, 'the attach again after the press')
     expect(said.at(-1)!.link).toBe('up')
+  })
+
+  // Recheck round (RSr4): the connect succeeds, the holder says its hello, and
+  // the attach itself gets no reply. The request times out (replyTimeoutMs, 150
+  // ms here) and leaves its connection open, so it is not a closed connection
+  // and not a holder that answered and refused: it did not answer either.
+  const attachesAsked = (r: Rig): number => r.h.requests.filter((m) => m.t === 'term.attach').length
+  const offs = (said: Array<{ link: HeldLink }>): number => said.filter((s) => s.link === 'off').length
+
+  it('a Reconnect whose holder says hello but does not answer the attach: its link is off again, its holder kept, nothing lost, ended or started, its connection let go of with no attach again behind it, and another press attaches it again', async () => {
+    const told: string[] = []
+    setHeldTerminalLostNotice((id) => { told.push(id) })
+    const said = listen()
+    const r = rig({ restartsWhenLost: true, replyTimeoutMs: 150 })
+    await attached(r)
+    await dropUntilOff(r, said)
+    r.h.answerAttach = false
+    const asked = attachesAsked(r)
+    expect(r.p.reconnectByHand()).toBe('started')
+    await until(() => offs(said) === 2, 'the link off again')
+    // Long enough for an attach again the close would start to come, and its own timeout.
+    await tick(250)
+    expect(attachesAsked(r) - asked).toBe(1)
+    expect(said.map((s) => s.link)).toEqual(['up', 'up', 'up', 'up', 'off', 'off'])
+    expect(r.p.isAttached).toBe(false)
+    expect(r.conns.at(-1)!.isClosed).toBe(true)
+    expect(r.exits).toEqual([])
+    expect(r.h.ended).toBe(false)
+    expect(r.h.endsAsked).toBe(0)
+    expect(told).toEqual([])
+    expect(r.direct).not.toHaveBeenCalled()
+    expect(r.logs.some((l) => /could not be attached again: the holder did not answer term\.attach; its holder is kept, and its tab offers Reconnect$/.test(l))).toBe(true)
+    // Reconnect is live: the next press attaches it again once the holder answers.
+    r.h.answerAttach = true
+    expect(r.p.reconnectByHand()).toBe('started')
+    await until(() => r.p.isAttached, 'the attach again after the second press')
+    expect(said.at(-1)!.link).toBe('up')
+    expect(r.exits).toEqual([])
+    expect(r.h.ended).toBe(false)
+    expect(r.h.endsAsked).toBe(0)
+  })
+
+  it('a dropped connection whose attach again gets no reply from its holder waits for a Reconnect too, with no press before it: not lost, its holder kept, no attach again behind it', async () => {
+    const told: string[] = []
+    setHeldTerminalLostNotice((id) => { told.push(id) })
+    const said = listen()
+    const r = rig({ restartsWhenLost: true, replyTimeoutMs: 150 })
+    await attached(r)
+    r.h.answerAttach = false
+    const asked = attachesAsked(r)
+    r.h.idleTimeout()
+    await until(() => offs(said) === 1, 'the link said off')
+    await tick(250)
+    expect(attachesAsked(r) - asked).toBe(1)
+    expect(said.map((s) => s.link)).toEqual(['up', 'off'])
+    expect(r.conns.at(-1)!.isClosed).toBe(true)
+    expect(r.exits).toEqual([])
+    expect(r.h.ended).toBe(false)
+    expect(r.h.endsAsked).toBe(0)
+    expect(told).toEqual([])
+    expect(r.direct).not.toHaveBeenCalled()
+    r.h.answerAttach = true
+    expect(r.p.reconnectByHand()).toBe('started')
+    await until(() => r.p.isAttached, 'the attach again after the press')
+    expect(said.at(-1)!.link).toBe('up')
+  })
+
+  it('a Reconnect whose holder answers the attach with an error (it is ending): lost as at any attach again, its tab told once before its exit, its link not said off again', async () => {
+    const told: Array<{ id: string; exitsSoFar: number }> = []
+    let r: Rig | null = null
+    setHeldTerminalLostNotice((id) => { told.push({ id, exitsSoFar: r?.exits.length ?? -1 }) })
+    const said = listen()
+    r = rig({ restartsWhenLost: true, replyTimeoutMs: 150 })
+    const ending = r
+    await attached(ending)
+    await dropUntilOff(ending, said)
+    ending.h.endingNow = true
+    expect(ending.p.reconnectByHand()).toBe('started')
+    await until(() => ending.exits.length === 1, 'the exit')
+    expect(ending.exits).toEqual([LOST_EXIT_CODE])
+    expect(told).toEqual([{ id: ending.p.label, exitsSoFar: 0 }])
+    expect(offs(said)).toBe(1)
+    expect(said.at(-1)!.link).toBe('none')
+    expect(ending.direct).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a partner terminal', { restartsWhenLost: true, partner: true }, true],
+    ['a terminal that is no tab\'s own', {}, false],
+  ] as const)('%s whose holder gets an attach again and does not answer it is lost as before, never kept waiting for a Reconnect', async (_what, opts, toldToo) => {
+    const told: string[] = []
+    setHeldTerminalLostNotice((id) => { told.push(id) })
+    const said = listen()
+    const r = rig({ ...opts, replyTimeoutMs: 150 })
+    await attached(r)
+    r.h.answerAttach = false
+    r.h.idleTimeout()
+    await until(() => r.exits.length === 1, 'the exit')
+    await r.p.ended
+    expect(r.exits).toEqual([LOST_EXIT_CODE])
+    expect(told).toEqual(toldToo ? [r.p.label] : [])
+    expect(said).toEqual([])
+    expect(r.h.ended).toBe(true)
+    expect(r.logs.some((l) => /its holder is kept/.test(l))).toBe(false)
   })
 
   it.each(PROVEN_GONE)('a Reconnect whose holder is known gone or refuses (%s): lost as at any attach again, its tab told once before its exit, its link not said off again', async (_what, make) => {
