@@ -241,7 +241,7 @@ const SECTIONS_213: WhatsNewSection[] = [
       // 2.1.3-beta.34 (the VM check of the candidate, finding 1): the Memory
       // page and the freeze record, worded from the changelog. A stable
       // build records freezes and shows none, so the line says "on a beta".
-      { since: '2.1.3-beta.34', upgradeOnly: true, title: 'A Memory page.', desc: 'One tree of Claude Code\'s memory and rules: this computer and each machine you added.', needsClaude: true },
+      { since: '2.1.3-beta.34', upgradeOnly: true, title: 'Memory, as one tree.', desc: 'The Memory page shows Claude Code\'s memory and rules in one tree: this computer and each machine you added.', needsClaude: true },
       { since: '2.1.3-beta.34', upgradeOnly: true, title: 'Freezes are recorded.', desc: 'Every freeze of 2 s or more is logged; on a beta, 5 s or more shows Froze on the tab, with Copy report.' },
     ],
   },

@@ -678,7 +678,7 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     'Accounts & usage / One pie per account.': '2.1.3-beta.33',
     'Sessions / Search and Compact view.': '2.1.3-beta.33',
     'Sessions / Tabs follow the sidebar.': '2.1.3-beta.33',
-    'Across the app / A Memory page.': '2.1.3-beta.34',
+    'Across the app / Memory, as one tree.': '2.1.3-beta.34',
     'Across the app / Freezes are recorded.': '2.1.3-beta.34',
     'Sessions / One Restart.': '2.1.3-beta.34',
     'Sessions / A notice after an update.': '2.1.3-beta.34',
@@ -783,7 +783,7 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     const view = { anchor: '2.1.2', fresh: false, withClaude: true, withCodex: true }
     const titlesAt = (v: typeof view, version: string): string[] =>
       W.summaryContent(v, changelog, version).sections.flatMap((s) => s.items.map((i) => i.title))
-    const B34 = ['A Memory page.', 'Freezes are recorded.', 'One Restart.', 'A notice after an update.', 'Tab name, session name.']
+    const B34 = ['Memory, as one tree.', 'Freezes are recorded.', 'One Restart.', 'A notice after an update.', 'Tab name, session name.']
     const at34 = titlesAt(view, '2.1.3-beta.34')
     const at33 = titlesAt(view, '2.1.3-beta.33')
     for (const t of B34) {
@@ -796,7 +796,7 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     for (const t of B34) expect(titlesAt({ ...view, fresh: true }, '2.1.3-beta.34'), t).not.toContain(t)
     // Claude Code off: the Memory page and the session name need it, the rest do not.
     expect(titlesAt({ ...view, withClaude: false }, '2.1.3-beta.34')).toEqual(expect.arrayContaining(['Freezes are recorded.', 'One Restart.', 'A notice after an update.']))
-    for (const t of ['A Memory page.', 'Tab name, session name.']) expect(titlesAt({ ...view, withClaude: false }, '2.1.3-beta.34'), t).not.toContain(t)
+    for (const t of ['Memory, as one tree.', 'Tab name, session name.']) expect(titlesAt({ ...view, withClaude: false }, '2.1.3-beta.34'), t).not.toContain(t)
     // A stable build shows no Froze toast, so the line says where it applies.
     const freeze = W.WHATS_NEW_SECTIONS.flatMap((s) => s.items).find((i) => i.title === 'Freezes are recorded.')!
     expect(freeze.desc).toContain('on a beta')

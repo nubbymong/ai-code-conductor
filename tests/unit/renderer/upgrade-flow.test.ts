@@ -240,7 +240,7 @@ describe('sectionsFor — which highlights the upgrade page shows, by anchor', (
     // review of that candidate, finding 1): the Memory page and the freeze
     // record (Across the app), then the one Restart, the notice after an
     // update and the tab's name as the session's (Sessions).
-    expect(titlesFor('2.1.2')).toEqual(['New models, no update.', 'Fable 5.2.', 'A Machines page.', 'Snap, its own overlay.', 'Pictures through the clipboard.', 'Machines show their kind.', 'A Memory page.', 'Freezes are recorded.', 'Switch Account by week.', 'One pie per account.', 'Send a prompt to every session.', 'Remote sessions preview.', 'Raspberry Pi and arm64 machines.', 'Persistent tabs on the helper.', 'Send to all sessions.', 'Pictures, reviews on a machine.', 'Search and Compact view.', 'Tabs follow the sidebar.', 'One Restart.', 'A notice after an update.', 'Tab name, session name.'])
+    expect(titlesFor('2.1.2')).toEqual(['New models, no update.', 'Fable 5.2.', 'A Machines page.', 'Snap, its own overlay.', 'Pictures through the clipboard.', 'Machines show their kind.', 'Memory, as one tree.', 'Freezes are recorded.', 'Switch Account by week.', 'One pie per account.', 'Send a prompt to every session.', 'Remote sessions preview.', 'Raspberry Pi and arm64 machines.', 'Persistent tabs on the helper.', 'Send to all sessions.', 'Pictures, reviews on a machine.', 'Search and Compact view.', 'Tabs follow the sidebar.', 'One Restart.', 'A notice after an update.', 'Tab name, session name.'])
   })
 
   it('nothing curated since the anchor gives nothing: the page then shows its fixes line, never an older set', () => {
@@ -254,7 +254,7 @@ describe('sectionsFor — which highlights the upgrade page shows, by anchor', (
     const B33 = ['Switch Account by week.', 'One pie per account.', 'Search and Compact view.', 'Tabs follow the sidebar.']
     // beta.34's lines sit in the sets' own order: two in Across the app (before
     // beta.33's Accounts & usage lines), three at the end of Sessions.
-    const B34_ACROSS = ['A Memory page.', 'Freezes are recorded.']
+    const B34_ACROSS = ['Memory, as one tree.', 'Freezes are recorded.']
     const B34_SESSIONS = ['One Restart.', 'A notice after an update.', 'Tab name, session name.']
     expect(titlesFor('2.1.3-beta.34')).toEqual([])
     expect(titlesFor('2.1.3-beta.33')).toEqual([...B34_ACROSS, ...B34_SESSIONS])
