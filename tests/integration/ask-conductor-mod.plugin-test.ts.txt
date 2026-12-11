@@ -39,8 +39,8 @@ function beneath(on: any): void {
   on('mcp.call', () => ({ value: RESULT }))
 }
 
-/** Whether the drawing shows `text` anywhere: a Text of the mod's, or the
- *  engine's own element (the placeholder, the spinner) with it as a prop. */
+/** Whether the drawing shows `text` anywhere: a Text of the mod's, or one
+ *  of the engine's own elements with it as a prop. */
 async function shows(ui: any, text: string): Promise<boolean> {
   if (await ui.find({ type: 'Text', text: new RegExp(text) })) return true
   return JSON.stringify(await ui.drawn()).includes(text)
@@ -61,15 +61,18 @@ test('the welcome: the AICC mark as a 13 by 6 Raster beside Ask Conductor', asyn
 
 test('the placeholder says Ask Conductor and the spinner Conducting', async ($: any, on: any) => {
   beneath(on)
-  // The engine's own drawing of both, stood in for: the words the mod hands
-  // it as a Text.
-  on('ui.render', { component: 'Placeholder' }, ($$: any, e: any) => $$.ui.resolve(e).Text({ children: e.props.text }))
-  on('ui.render', { component: 'Spinner' }, ($$: any, e: any) => $$.ui.resolve(e).Text({ children: e.props.word }))
+  // Both stay the engine's own drawing (a tree of the mod's own is refused
+  // there): the mod rewrites the words in what next(e) gets. Beneath it, the
+  // words it handed on are read (the mod drew no tree of its own, or this
+  // hook would not run) and the engine's node answered.
+  const handed: { text?: string | null; word?: string } = {}
+  on('ui.render', { component: 'Placeholder' }, (_: unknown, e: any, next: any) => { handed.text = e.props.text; return next(e) })
+  on('ui.render', { component: 'Spinner' }, (_: unknown, e: any, next: any) => { handed.word = e.props.word; return next(e) })
   const placeholder = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'Placeholder', props: { text: 'Try "fix lint"', sessionId: 's1', file: null } })
-  expect(await shows(placeholder, 'Ask Conductor')).toBe(true)
+  expect(handed.text).toBe('Ask Conductor')
   await placeholder.unmount()
   const spinner = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'Spinner', props: { word: 'Thinking', message: null, suffix: '…', mode: 'thinking' } })
-  expect(await shows(spinner, 'Conducting')).toBe(true)
+  expect(handed.word).toBe('Conducting')
   await spinner.unmount()
 })
 

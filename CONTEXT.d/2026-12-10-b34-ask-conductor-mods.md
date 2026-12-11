@@ -111,4 +111,9 @@ and `tests/unit/main/ask-mod-dollar-rule.test.ts` reads the written module
 by that rule, so the shape is held by a unit test too. The same run's
 host-quarantine meta test flagged the folder test that plants a junction;
 that test moved to `ask-mod-links.test.ts` with the quarantine header, so
-`ask-mod.test.ts` plants nothing.
+`ask-mod.test.ts` plants nothing. The second run (48678889781) was green:
+`claude plugin validate` passed on all three systems, and under the
+kit's own engine the welcome's mark, the band, both panes and the tool row
+passed; the placeholder case failed on the test's own stand-in (it drew a
+tree where the engine takes only the rewritten words, which is what the
+mod hands it), and the stand-in was corrected after it.
