@@ -100,3 +100,15 @@ account re-read, the off-thread hardening, the quiet `app_state` debug log,
 `bodyColumns` first, the welcome's version from the folder, and the unused
 `askBandSummary` removed. The lane's two changelog lines were taken out:
 the cut writes the changelog.
+
+What the first CI run of the lane found (run 48675726498): Claude Code
+2.1.341's `claude plugin validate` refused the hooks module on all three
+systems, because `$` was handed to a helper declared inside `register`
+(the validator follows `$` statically: only `$.noun.event(...)`, or handed
+to a function declared at the top of the file). The helpers that take `$`
+now sit at the top of `register.mjs` with the load's state handed to them,
+and `tests/unit/main/ask-mod-dollar-rule.test.ts` reads the written module
+by that rule, so the shape is held by a unit test too. The same run's
+host-quarantine meta test flagged the folder test that plants a junction;
+that test moved to `ask-mod-links.test.ts` with the quarantine header, so
+`ask-mod.test.ts` plants nothing.

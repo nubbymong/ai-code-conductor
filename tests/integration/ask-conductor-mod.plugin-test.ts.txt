@@ -61,6 +61,10 @@ test('the welcome: the AICC mark as a 13 by 6 Raster beside Ask Conductor', asyn
 
 test('the placeholder says Ask Conductor and the spinner Conducting', async ($: any, on: any) => {
   beneath(on)
+  // The engine's own drawing of both, stood in for: the words the mod hands
+  // it as a Text.
+  on('ui.render', { component: 'Placeholder' }, ($$: any, e: any) => $$.ui.resolve(e).Text({ children: e.props.text }))
+  on('ui.render', { component: 'Spinner' }, ($$: any, e: any) => $$.ui.resolve(e).Text({ children: e.props.word }))
   const placeholder = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'Placeholder', props: { text: 'Try "fix lint"', sessionId: 's1', file: null } })
   expect(await shows(placeholder, 'Ask Conductor')).toBe(true)
   await placeholder.unmount()

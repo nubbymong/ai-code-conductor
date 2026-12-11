@@ -5,8 +5,9 @@
 //    rebuilt and no error.
 //  - The folder is rebuilt from nothing before each such launch: what a
 //    session (or Claude Code, which writes its type files into a plugin
-//    folder it watches) left there is gone, a link is removed as a link, and
-//    the app's own four files are written.
+//    folder it watches) left there is gone, and the app's own five files are
+//    written. A link inside is removed as a link: ask-mod-links.test.ts,
+//    which plants one and so runs in CI only; this file plants nothing.
 //  - A folder that cannot be rebuilt gives no mod (logged by its code), never
 //    a launch refused.
 // The owner-only folder hardening is the app's own (account-profiles.ts) and
@@ -163,21 +164,6 @@ describe('ensureAskMod: rebuilt from nothing', () => {
     expect(mod.ensureAskMod(root)).toBe(dir)
     expect(list(dir)).toEqual(['.claude-plugin/plugin.json', 'hooks/app.mjs', 'hooks/hooks.json', 'hooks/register.mjs', 'hooks/view.mjs'])
     expect(fs.readFileSync(path.join(dir, 'hooks', 'register.mjs'), 'utf8')).not.toBe('export const register = () => {}')
-  })
-
-  it('a link inside is removed as a link; what it points at is left alone', () => {
-    const dir = mod.ensureAskMod(root)!
-    const outside = path.join(root, 'outside')
-    fs.mkdirSync(outside)
-    fs.writeFileSync(path.join(outside, 'keep.txt'), 'keep')
-    try {
-      fs.symlinkSync(outside, path.join(dir, 'hooks', 'linked'), os.platform() === 'win32' ? 'junction' : 'dir')
-    } catch {
-      return // no link could be made here (a file system without them): nothing to hold
-    }
-    expect(mod.ensureAskMod(root)).toBe(dir)
-    expect(fs.existsSync(path.join(dir, 'hooks', 'linked'))).toBe(false)
-    expect(fs.readFileSync(path.join(outside, 'keep.txt'), 'utf8')).toBe('keep')
   })
 
   it('a folder that cannot be written gives no mod, logged by its code, never its path', () => {

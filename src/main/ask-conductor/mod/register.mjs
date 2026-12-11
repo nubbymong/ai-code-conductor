@@ -63,56 +63,64 @@ function draw(T, rows) {
   return T.Box({ flexDirection: 'column', children: rows.map((row) => T.Text({ wrap: 'truncate', children: row.map(span) })) })
 }
 
-export const register = (on) => {
-  // What the last read answered, and when; the text it compared by.
-  let held = null
-  let heldAt = 0
-  let heldText = ''
-  let timer = null
+// Claude Code's validator follows `$` statically: a hook may hand it only to
+// a function declared at the top of this file (or one imported from the
+// mod's own files). So the helpers that take `$` live here, and a load's
+// state is the object `register` makes and hands them.
 
-  const isLive = (now) => held !== null && held.live && now - heldAt <= LIVE_MS
+/** Whether what the last read answered is still live at `now`. */
+function isLive(s, now) {
+  return s.held !== null && s.held.live && now - s.heldAt <= LIVE_MS
+}
 
-  async function refresh($) {
-    let changed = false
-    try {
-      const r = await $.mcp.call(SERVER, TOOL, {})
-      const block = r && Array.isArray(r.content) ? r.content.find((b) => b && b.type === 'text' && typeof b.text === 'string') : null
-      const value = block ? JSON.parse(block.text) : null
-      if (value && value.ok === true) {
-        heldAt = await $.clock.now()
-        if (block.text !== heldText) { heldText = block.text; held = stateOf(value); changed = true }
-      }
-    } catch {
-      // Not read this time (the server not connected yet, or the app shut):
-      // the last value stays, and its live mark goes once it is old.
+/** One read of app_state into the load's state; the band redrawn when it
+ *  changed, or when its live mark has just gone. */
+async function refresh($, s) {
+  let changed = false
+  try {
+    const r = await $.mcp.call(SERVER, TOOL, {})
+    const block = r && Array.isArray(r.content) ? r.content.find((b) => b && b.type === 'text' && typeof b.text === 'string') : null
+    const value = block ? JSON.parse(block.text) : null
+    if (value && value.ok === true) {
+      s.heldAt = await $.clock.now()
+      if (block.text !== s.heldText) { s.heldText = block.text; s.held = stateOf(value); changed = true }
     }
-    if (changed || (held !== null && !isLive(await $.clock.now()))) $.ui.invalidate('ui.render')
+  } catch {
+    // Not read this time (the server not connected yet, or the app shut):
+    // the last value stays, and its live mark goes once it is old.
   }
+  if (changed || (s.held !== null && !isLive(s, await $.clock.now()))) $.ui.invalidate('ui.render')
+}
+
+/** A pane opens closing on Esc (the app starts Claude Code with the mouse
+ *  off, so the frame's close mark is not there to click); the command again
+ *  closes a pane that is shown. */
+async function togglePane($, id, title) {
+  let shown = false
+  try { shown = (await $.ui.panes()).some((p) => p && p.id === id && p.isShown !== false) } catch { shown = false }
+  if (shown) await $.ui.close({ id })
+  else await $.ui.open({ id, title, closeOnEscape: true })
+  return {}
+}
+
+export const register = (on) => {
+  // This load's state: what the last read answered, and when; the text it
+  // compared by; the read timer.
+  const s = { held: null, heldAt: 0, heldText: '', timer: null }
 
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: MACHINES, description: 'Show the machines, their helpers and sessions (read only)' })
     await $.command.register({ name: ACCOUNTS, description: 'Show the accounts by their weekly use (read only)' })
-    if (timer) timer.cancel()
-    timer = $.clock.every(REFRESH_MS, () => { void refresh($) })
-    void refresh($)
+    if (s.timer) s.timer.cancel()
+    s.timer = $.clock.every(REFRESH_MS, () => { void refresh($, s) })
+    void refresh($, s)
     return next(e)
   })
 
   on('session.end', ($, e, next) => {
-    if (timer && e && STOPS.has(e.reason)) { timer.cancel(); timer = null }
+    if (s.timer && e && STOPS.has(e.reason)) { s.timer.cancel(); s.timer = null }
     return next(e)
   })
-
-  // A pane opens closing on Esc (the app starts Claude Code with the mouse
-  // off, so the frame's close mark is not there to click); the command again
-  // closes a pane that is shown.
-  async function togglePane($, id, title) {
-    let shown = false
-    try { shown = (await $.ui.panes()).some((p) => p && p.id === id && p.isShown !== false) } catch { shown = false }
-    if (shown) await $.ui.close({ id })
-    else await $.ui.open({ id, title, closeOnEscape: true })
-    return {}
-  }
 
   on('command.run', { command: MACHINES }, ($) => togglePane($, MACHINES, 'Machines'))
 
@@ -126,7 +134,7 @@ export const register = (on) => {
     // A copy of the header (the resume preview, an export) keeps the engine's.
     if (!e.props || e.props.isLive !== true) return next(e)
     const T = $.ui.resolve(e)
-    const lines = welcomeLines(e.props, APP_VERSION || (held ? held.app : ''))
+    const lines = welcomeLines(e.props, APP_VERSION || (s.held ? s.held.app : ''))
     return T.Box({
       flexDirection: 'row',
       paddingLeft: 1,
@@ -138,15 +146,15 @@ export const register = (on) => {
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    if (!e.props || e.props.hasSurvey === true || held === null) return next(e)
-    const rows = bandRows(held, columnsOf(e, 5), isLive(await $.clock.now()))
+    if (!e.props || e.props.hasSurvey === true || s.held === null) return next(e)
+    const rows = bandRows(s.held, columnsOf(e, 5), isLive(s, await $.clock.now()))
     if (!rows) return next(e)
     return draw($.ui.resolve(e), rows)
   })
 
-  on('ui.render', { component: 'Pane', requestId: MACHINES }, ($, e) => draw($.ui.resolve(e), machinesRows(held, columnsOf(e, 4))))
+  on('ui.render', { component: 'Pane', requestId: MACHINES }, ($, e) => draw($.ui.resolve(e), machinesRows(s.held, columnsOf(e, 4))))
 
-  on('ui.render', { component: 'Pane', requestId: ACCOUNTS }, ($, e) => draw($.ui.resolve(e), accountsRows(held, columnsOf(e, 4))))
+  on('ui.render', { component: 'Pane', requestId: ACCOUNTS }, ($, e) => draw($.ui.resolve(e), accountsRows(s.held, columnsOf(e, 4))))
 
   // The model's app_state call in the transcript: its result as one row of
   // figures. The full row under ctrl+o (expanded), an error, or an answer
