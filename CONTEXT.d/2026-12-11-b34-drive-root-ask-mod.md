@@ -6,8 +6,8 @@ at :1821) reaches the real `ask-conductor/ask-mod.ts`, which reads the Claude Co
 for a version that takes the mod, writes and hardens `<resources>/ask-mod`. Spawn tests that
 mock the resources folder as a bare drive path (`'/res'`, `'C:/res'`) therefore wrote there.
 
-What changed (commits ca7fc364f, then 161881bc3 and its follow-up after two independent
-reviews):
+What changed (commit ca7fc364f, then 161881bc3, 6ae3d0acc and 98614ea28 after independent
+reviews; the last recheck passed):
 
 - Every pty-handlers test with a local Claude Code Ask launch answers `askModAhead` and
   `askModForLaunch` at once: `ask-conductor-handoff-ipc` (`'C:/res'`, the likeliest source of
@@ -19,7 +19,9 @@ reviews):
   three guards: its `.claude-plugin/plugin.json` names the mod (`ask-conductor`); it was not
   there when the run began (`askModsAtStart`, read in setup before any worker starts; left out,
   nothing is removed); `res` goes only when that leaves it empty. A real install whose resources
-  folder is `<drive>\res` keeps its mod.
+  folder is `<drive>\res` keeps its mod, unless its first Ask launch ever happens during a test
+  run (the app rebuilds the mod at its next launch). The real run sweeps `mockRoots()` (the cwd
+  drive, the temp drive and `C:`), which the default export hands to `setupRun`; a test pins both.
 - Proof: the six files above ran with the res sweep switched off, 150/150, and no `C:\res` or
   `F:\res` appeared. `run-tag-teardown.test.ts` covers the sweep and its guards, including the
   real setup-to-teardown hand-off; mutants that drop either guard, that pass nothing from the
