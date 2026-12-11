@@ -388,7 +388,7 @@ describe('ConductorServicesPanel: the App section', () => {
     const panel = r.container.querySelector('[role="dialog"]') as HTMLElement
     expect(panel.classList.contains('svc-panel')).toBe(true)
     const rule = /\.svc-panel \{([^}]*)\}/.exec(SERVICES_CSS)?.[1] ?? ''
-    expect(rule).toMatch(/max-height: calc\(100vh - 4rem\)/)
+    expect(rule).toMatch(/max-height: calc\(100vh - 49px\)/)
     expect(rule).toMatch(/overflow: hidden auto/)
   })
 
@@ -492,7 +492,9 @@ describe('the v4 page\'s pixels on the v3 overlay (2.1.3-beta.36)', () => {
   it('the panel stands 8px under its anchor, its sections scroll within 160 to 866, a card\'s chevron focus ring is 1px out and the App head\'s 3px in', () => {
     const panel = /\.svc-panel \{([^}]*)\}/.exec(SERVICES_CSS)?.[1] ?? ''
     expect(panel).toMatch(/top: calc\(100% \+ 8px\)/)
-    expect(panel).toMatch(/--svc-room: max\(160px, min\(866px, calc\(100vh - 4rem - 54px\)\)\)/)
+    expect(panel).toMatch(/--svc-room: max\(160px, min\(866px, calc\(100vh - 103px\)\)\)/)
+    // The panel's own height and its room differ by the 54 the head, border and padding take (49 + 54 = 103): they move together.
+    expect(Number(/max-height: calc\(100vh - (\d+)px\)/.exec(panel)?.[1]) + 54).toBe(Number(/calc\(100vh - (\d+)px\)\)\)/.exec(panel)?.[1]))
     expect(SERVICES_CSS).toMatch(/\.svc-panel button\.svc-exp:focus-visible \{[^}]*outline-offset: 1px;/)
     expect(SERVICES_CSS).toMatch(/\.svc-panel \.svc-label > \.svc-exp:focus-visible \{ outline-offset: -3px; \}/)
   })

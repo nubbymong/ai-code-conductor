@@ -29,10 +29,10 @@ export const SERVICES_CSS = `
   --ctl-line: var(--card-line); --ctl-r: 8px;
   --row-lit: color-mix(in srgb, var(--text-primary) 6%, var(--surface-raised));
   --lamp: var(--text-secondary);
-  /* The sections scroll in what the panel leaves: its border and padding (26), the head (38), less the 10 the scroll lies over the foot padding; never under 160 or over 866, as the design's fit() bounds it. */
-  --svc-room: max(160px, min(866px, calc(100vh - 4rem - 54px)));
+  /* The panel stands 37 px down (the title bar's group ends at 29, then the 8) and ends 12 px clear of the window's foot, as the design's fit() leaves it: 100vh less 49. The sections scroll in what it leaves: its border and padding (26), the head (38), less the 10 the scroll lies over the foot padding (100vh less 103); never under 160 or over 866, as fit() bounds it. */
+  --svc-room: max(160px, min(866px, calc(100vh - 103px)));
   position: absolute; top: calc(100% + 8px); z-index: 50;
-  width: var(--svc-w); max-height: calc(100vh - 4rem); padding: 12px; border-radius: 12px;
+  width: var(--svc-w); max-height: calc(100vh - 49px); padding: 12px; border-radius: 12px;
   border: 1px solid color-mix(in srgb, var(--border-strong) 82%, var(--surface-panel));
   background: var(--surface-panel); color: var(--text-primary);
   box-shadow: var(--highlight-inset), 0 22px 44px -14px rgba(0,0,0,.72), 0 3px 8px rgba(0,0,0,.35);
