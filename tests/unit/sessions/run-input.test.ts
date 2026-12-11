@@ -280,7 +280,8 @@ describe('the 300 ms repeat check', () => {
     const line = h.logs.find((l) => l.includes(`DUPLICATE SUBMIT SUPPRESSED for ${id}`))
     expect(line, 'the suppression is logged').toBeDefined()
     expect(line).toContain('6 bytes')
-    expect(h.logs.some((l) => l.includes('caf')), 'the text is never logged').toBe(false)
+    // A logged temp folder's name is random (CI run 48714809074: ccc-vitest-caf83d09), so it is left out before the check.
+    expect(h.logs.some((l) => l.replace(/ccc-[\w-]+/g, '').includes('caf')), 'the text is never logged').toBe(false)
   })
 
   it('only the last submitted write is compared; keystrokes and a lone carriage return always pass', () => {
