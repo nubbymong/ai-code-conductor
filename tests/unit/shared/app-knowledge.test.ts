@@ -283,29 +283,61 @@ describe('app knowledge and tips after P3.15', () => {
   // tab's toast for a setup, and never an elevated app.
   it('the known issue says the app chooses the Windows sandbox, in its order, and what each does', () => {
     const k = body('known-issues')
-    expect(k).toMatch(/On Windows, the app chooses Codex's sandbox for each Codex session it starts, so Codex no longer asks how to set one up and no session waits on that question\./)
+    expect(k).toMatch(/On Windows, the app chooses Codex's sandbox for each Codex session it starts on this computer, so Codex no longer asks how to set one up and no session waits on that question\./)
     expect(k).toMatch(/It gives the MXC sandbox where the installed Codex is 0\.162\.0 or later and the app's own check of it on this computer passed/)
+    // Fix round (review MINOR): the check's answer is kept by Codex and the
+    // Windows version, not asked once for each Codex version.
+    expect(k).toMatch(/its answer is kept for that Codex and this version of Windows: a check that passed is not run again until Codex or Windows is updated, and one that did not pass runs again at the app's next start/)
+    expect(k).not.toMatch(/once for each Codex version/)
     expect(k).toMatch(/Otherwise it gives the administrator sandbox where one is already set up for that Codex account/)
+    expect(k).toMatch(/sandbox = "unelevated" under \[windows\] in its config\.toml/)
     expect(k).toMatch(/Otherwise it gives the non-admin sandbox, which needs no setup: the app never starts a new administrator setup\./)
-    expect(k).toMatch(/A Codex session on another Windows machine runs on the non-admin sandbox\./)
-    expect(k).toMatch(/An administrator sandbox already set up for a Codex account is left in place, and the app does not remove it\./)
-    // Part 4 (Q2): no Accounts menu action removes it, so the Feature Guide
-    // gives Codex's own command (cli/src/sandbox_uninstall.rs, from
-    // rust-v0.162.0), run by the user as administrator.
-    expect(k).toContain('To remove it yourself (Codex 0.162.0 or later): close every Codex session, then run codex sandbox uninstall in a terminal opened as administrator.')
-    // The command keeps the account folder (no home is passed to its
-    // clean-up, windows-sandbox-rs uninstall_windows.rs), so the marker the
-    // app reads stays: the text says what the next session can show.
-    expect(k).toMatch(/leaves the Codex account folder as it is, folder permissions included, so the app can still read the sandbox there as set up/)
+    expect(k).toMatch(/An administrator sandbox already set up for a Codex account is left in place, and the app does not remove it/)
     expect(k).toMatch(/on Standard Codex asks before every edit/)
     expect(k).toMatch(/on Auto every edit fails/)
     expect(k).toMatch(/the tab's toast says Sandbox setup with how many minutes it has run, and its Stop ends the session/)
+    // Fix round (review MAJOR): a command MXC could not run.
+    expect(k).toMatch(/If Codex could not run a command in the MXC sandbox, the toast says Sandbox unavailable with Restart/)
     expect(k).toMatch(/Nothing is typed into those screens\./)
-    expect(k).toMatch(/\/setup-default-sandbox command \(set up elevated agent sandbox\)/)
+    // Fix round (review MINOR): /setup-default-sandbox is the user's own
+    // choice, can be long, and opens most of the user folder to reads.
+    expect(k).toMatch(/\/setup-default-sandbox command \(set up elevated agent sandbox\)\. Running it is your own choice, and the app never runs it/)
+    expect(k).toMatch(/it can take a long time on a large user folder/)
+    expect(k).toMatch(/it gives Codex's sandbox accounts read access to most of your user folder/)
     expect(k).toMatch(/Do not run the app as administrator/)
+    expect(k).toMatch(/run on the non-admin sandbox, here and on a Windows machine through the session helper/)
     // The old advice is gone: the app answers the question Codex no longer asks.
     expect(k).not.toMatch(/Choose 1\. Set up default sandbox/)
     expect(k).not.toMatch(/the app does not change Codex's sandbox settings/)
+  })
+
+  // Fix round (review MAJOR): a Windows machine through the session helper
+  // is given the non-admin sandbox whatever it has set up (the app reads no
+  // sandbox there yet), with the workaround.
+  it('the known issue for a Codex session on another Windows machine, with its workaround', () => {
+    const k = body('known-issues')
+    expect(k).toMatch(/A Codex session on another Windows machine through the session helper \(preview\) runs on the non-admin sandbox, even where that machine has the MXC sandbox or an administrator sandbox set up for its Codex: the app does not read that machine's sandbox yet/)
+    expect(k).toMatch(/Workaround: to use the sandbox already set up on that machine, run Codex in a terminal on the machine itself\./)
+  })
+
+  // Fix round (review MAJOR): codex sandbox uninstall (cli/src/
+  // sandbox_uninstall.rs, from rust-v0.162.0) keeps the account folder (no
+  // home is passed to its clean-up, windows-sandbox-rs uninstall_windows.rs),
+  // so the marker the app reads stays and the app keeps giving the
+  // administrator sandbox: the known issue says so, and the saved choice
+  // the app honours is the step that ends it.
+  it('the known issue for removing an administrator sandbox: the uninstall, then the saved choice', () => {
+    const k = body('known-issues')
+    expect(k).toMatch(/codex sandbox uninstall \(Codex 0\.162\.0 or later, run in a terminal opened as administrator with every Codex session closed\) removes the sandbox's Windows accounts and network rules but leaves the Codex account folder as it is, and the app reads the sandbox from that folder, so it keeps giving that account the administrator sandbox\./)
+    expect(k).toMatch(/Workaround: after the uninstall, add sandbox = "unelevated" under \[windows\] in that account's config\.toml/)
+    expect(k).toMatch(/the account's next session may ask Windows for administrator permission at its first command, because Codex tries to set its sandbox up again: answer No/)
+    expect(k).not.toMatch(/so the app can still read the sandbox there as set up/)
+  })
+
+  it('the known issue for a background process in the MXC sandbox, with its workaround', () => {
+    const k = body('known-issues')
+    expect(k).toMatch(/In the MXC sandbox, a process a Codex command starts in the background ends with that command/)
+    expect(k).toMatch(/Workaround: start a long-running server outside Codex, in a terminal of your own/)
   })
   it('round 3: the known issue for a tab that stays open after Codex quits, with its workaround (the VM at 98455d52)', () => {
     const k = body('known-issues')
@@ -720,7 +752,11 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
     expect(guide).not.toMatch(/for Claude Code also cloud agents and Insights/)
     // The guide wraps its lines, so a phrase is matched across a line break.
     const known = guide.slice(guide.indexOf('## Known issues with Codex'), guide.indexOf('## Logs & transcript viewer')).replace(/\s+/g, ' ')
-    for (const said of [/On the Auto preset, Codex refuses the app's own tools/, /CCC copies its three canvas skills into your own Codex skills folder/, /cannot pass on emoji/, /documentation folder cannot be rebuilt/, /A Codex cloud agent run with Auto/]) expect(known).toMatch(said)
+    for (const said of [/On the Auto preset, Codex refuses the app's own tools/, /CCC copies its three canvas skills into your own Codex skills folder/, /cannot pass on emoji/, /documentation folder cannot be rebuilt/, /A Codex cloud agent run takes its sandbox by the same rule/]) expect(known).toMatch(said)
+    // 2.1.3-beta.35 (CXSB fix round, review MINOR): the old advice to choose
+    // Codex's administrator setup is gone from the guide.
+    expect(known).not.toMatch(/choose \*1\. Set up default sandbox\*/)
+    expect(known).toMatch(/On Windows, CCC picks Codex's sandbox for each session\./)
   })
 
   it('privacy: the staged skills, the copies in your own Codex folder and the record of it, the Memory page and log folders, and cloud agents', () => {
