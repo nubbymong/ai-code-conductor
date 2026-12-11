@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
-## [2.1.3-beta.34] - 2026-12-10
+## [2.1.3-beta.34] - 2026-12-11
 
 ### Warnings
 - Restart is now the one control for restarting a session: the separate update pill and the Restart menu are gone, and every press of Restart opens a short warning first, so a restart is never one click. Nothing restarts by itself.

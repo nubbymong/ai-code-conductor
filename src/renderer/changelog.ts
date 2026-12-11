@@ -44,7 +44,7 @@ export interface ChangelogEntry {
 export const changelog: ChangelogEntry[] = [
   {
     version: '2.1.3-beta.34',
-    date: '2026-12-10',
+    date: '2026-12-11',
     highlights: 'The Memory page is one tree of Claude Code\'s memory and rules, for this computer and each machine you added. One Restart, at the right of every session\'s status line, restarts the assistant where it runs, here or on a machine, and applies a waiting update after a short warning; the separate update pill and the Restart menu are gone. After an update where you chose Keep running, a notice says what came back. Claude Code starts with the tab\'s name as its session name, and /rename in it renames the tab. On a beta, a freeze of 5 s or more shows Froze on your tab, with Copy report. Ask Conductor on Claude Code 2.1.337 or later has a band of your machines and accounts, and /machines and /accounts panes.',
     warnings: [
       'Restart is now the one control for restarting a session: the separate update pill and the Restart menu are gone, and every press of Restart opens a short warning first, so a restart is never one click. Nothing restarts by itself.',
