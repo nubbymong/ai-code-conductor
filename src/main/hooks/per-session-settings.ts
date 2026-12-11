@@ -368,8 +368,17 @@ function relayConductorEntry(relay: HeldToolRelay): Record<string, unknown> {
  * owner-only writer. FAIL-SAFE: on anything but 'switched' the file is as it
  * was, and the session keeps its loopback route. The paths go into this
  * session's own file and nowhere else.
+ *
+ * 2.1.3-beta.34: the session helper switches the file just before its holder
+ * launches the session (a direct start's CLI reads it at once), so a launch
+ * the holder then refuses needs the switch taken back before the usual start
+ * reads the file. `onSwitched` is handed that way back once the file is
+ * switched: while the `conductor` entry is still the relay this switch wrote,
+ * it is the loopback entry the file held before again (every other key as
+ * the file holds it then), true once written. The credential stays in its
+ * closure, never in a log line.
  */
-export function switchMcpConfigToHelper(a: { configPath: string; sessionId: string; relay: HeldToolRelay; platform?: NodeJS.Platform }): HelperMcpConfigResult {
+export function switchMcpConfigToHelper(a: { configPath: string; sessionId: string; relay: HeldToolRelay; platform?: NodeJS.Platform; onSwitched?: (back: () => boolean) => void }): HelperMcpConfigResult {
   const cfgPath = a.configPath
   let cfg: unknown
   try {
@@ -385,8 +394,25 @@ export function switchMcpConfigToHelper(a: { configPath: string; sessionId: stri
   if (!relayPathWritable(a.relay.helperPath, win32) || !relayPathWritable(a.relay.store, win32) || !SID_RE.test(a.relay.sid)) return 'unsafe-path'
   // Each key keeps its place: an existing key set again in a literal stays
   // where it was, so only the `conductor` entry's own text changes.
-  const next = { ...(cfg as Record<string, unknown>), mcpServers: { ...(servers as Record<string, unknown>), conductor: relayConductorEntry(a.relay) } }
-  return writeJsonSecurely(cfgPath, next) ? 'switched' : 'not-written'
+  const relay = relayConductorEntry(a.relay)
+  const next = { ...(cfg as Record<string, unknown>), mcpServers: { ...(servers as Record<string, unknown>), conductor: relay } }
+  if (!writeJsonSecurely(cfgPath, next)) return 'not-written'
+  const loopback = (servers as Record<string, unknown>).conductor
+  a.onSwitched?.(() => {
+    let now: unknown
+    try {
+      now = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'))
+    } catch {
+      return false
+    }
+    if (!now || typeof now !== 'object' || Array.isArray(now)) return false
+    const nowServers = (now as Record<string, unknown>).mcpServers
+    if (!nowServers || typeof nowServers !== 'object' || Array.isArray(nowServers)) return false
+    // Only the relay this switch wrote is taken back.
+    if (JSON.stringify((nowServers as Record<string, unknown>).conductor) !== JSON.stringify(relay)) return false
+    return writeJsonSecurely(cfgPath, { ...(now as Record<string, unknown>), mcpServers: { ...(nowServers as Record<string, unknown>), conductor: loopback } })
+  })
+  return 'switched'
 }
 
 /**

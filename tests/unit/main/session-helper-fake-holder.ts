@@ -873,6 +873,8 @@ export class FakeHelper {
   holderCaps: string[] = ['core', 'local', 'hooks', 'mcp']
   /** Each frame of typed input any holder's program gets, with its holder. */
   onTyped: ((h: FakeHolder, bytes: Buffer) => void) | null = null
+  /** 2.1.3-beta.34: runs when any holder `hold` starts takes a launch, before its answer (the moment its program starts). */
+  onLaunch: ((h: FakeHolder) => void) | null = null
   /** B1f: the holders `hold` starts from now on are on Windows named pipes (FakeHolder.noHalfClose). */
   noHalfClose = false
 
@@ -901,6 +903,7 @@ export class FakeHelper {
       h.caps = [...this.holderCaps]
       h.noHalfClose = this.noHalfClose
       h.onTyped = (b) => this.onTyped?.(h, b)
+      h.onLaunch = () => this.onLaunch?.(h)
       h.writeRecord()
       this.holders.set(sid, h)
       this.made.push(h)

@@ -308,9 +308,12 @@ export interface HelperToolDeps {
   serving(): boolean
   /** Claude Code: point the tab's per-session MCP config at the helper's
    *  relay (per-session-settings.ts switchMcpConfigToHelper), once its holder
-   *  launched it and before its launch line is typed. A provider gives this or
-   *  relayLaunch; given both, only relayLaunch is used. */
-  useRelayConfig?(appPtyId: string, relay: HeldToolRelay): HelperMcpConfigResult
+   *  launches it (2.1.3-beta.34: helper-pty.ts beforeLaunch; before, once it
+   *  had launched it, which a direct start's CLI can outrun). A provider gives
+   *  this or relayLaunch; given both, only relayLaunch is used. `onSwitched`
+   *  is handed the way back of a switch made, for a launch the holder then
+   *  does not take. */
+  useRelayConfig?(appPtyId: string, relay: HeldToolRelay, onSwitched?: (back: () => boolean) => void): HelperMcpConfigResult
   /** Codex: the launch's arguments with its tool server started as the
    *  helper's relay (the Codex package's heldToolLaunch), asked for the launch
    *  a holder runs only: the usual start keeps the spawn's own arguments. */
@@ -326,8 +329,15 @@ interface ToolRoute {
   /** The CLI was pointed at its holder: its tool calls go through it. */
   isOn(): boolean
   connected(conn: HolderConnection): void
+  /** 2.1.3-beta.34, Claude Code: its config file is switched, just before
+   *  its holder's launch (helper-pty.ts beforeLaunch). */
+  beforeLaunch?(conn: HolderConnection): void
+  /** Claude Code: its holder did not take that launch; the switch is taken
+   *  back. */
+  launchRefused?(conn: HolderConnection): void
   /** Its holder took the launch; its launch line is not typed yet. Claude
-   *  Code: its config file is switched. Codex: a relay form sent counts. */
+   *  Code: the switch made before the launch counts. Codex: a relay form
+   *  sent counts. */
   launched?(conn: HolderConnection): void
   /** Codex: what its holder launches, the connection's hello read. */
   launchArgs?(conn: HolderConnection): Pick<LaunchSpec, 'argv' | 'line'> | undefined
@@ -358,8 +368,11 @@ export interface HelperHookDeps {
   /** Claude Code: point the tab's per-session settings file at the helper's
    *  hook mode, for every injected event (session-hooks-writer.ts
    *  switchHooksToHelper). Its holder takes the nine (HELPER_HOOK_KINDS),
-   *  with no `hookKinds` in its launch. Not used with byLaunch. */
-  useHelperHooks?(appPtyId: string, target: HelperHookTarget): HelperHooksResult
+   *  with no `hookKinds` in its launch. Not used with byLaunch.
+   *  2.1.3-beta.34: asked just before the holder's launch (helper-pty.ts
+   *  beforeLaunch); `onSwitched` is handed the way back of a switch made,
+   *  for a launch the holder then does not take. */
+  useHelperHooks?(appPtyId: string, target: HelperHookTarget, onSwitched?: (back: () => boolean) => void): HelperHooksResult
   /** 2.1.3-beta.18 (ADR-030 S12): the hook kinds the provider's package
    *  declares (SessionProvider.heldHookKinds), for every provider: the only
    *  kinds its sessions' connections report (ConnectionOptions.hookKinds),
@@ -467,6 +480,13 @@ interface HookRoute {
   isOn(): boolean
   /** The last `seq` it took (B1e: where a take-over after a keeper's goes on). */
   lastSeq(): number
+  /** 2.1.3-beta.34, Claude Code: its settings file is switched, just before
+   *  its holder's launch (helper-pty.ts beforeLaunch). */
+  beforeLaunch?(conn: HolderConnection): void
+  /** Claude Code: its holder did not take that launch; the switch is taken
+   *  back. */
+  launchRefused?(conn: HolderConnection): void
+  /** Its holder took the launch: what was switched for it counts. */
   launched(conn: HolderConnection): void
   /** A provider switched by its launch (byLaunch): what the launch on `conn`
    *  goes with (see HelperPtyDriver.launchHooks). */
@@ -1576,13 +1596,18 @@ export class SessionHelperManager implements MachinesSource {
    * ack `hooks` when the holder offers it. Its per-session settings file is
    * written for the hooks gateway by the PTY manager in the same synchronous
    * run as the spawn call (pty-manager.ts: spawnAgentPty, then
-   * writeLocalSessionSettings and injectHooks), so always before the holder
-   * answers term.launched. Once the holder launched it, and before the
-   * attach sends its launch line, that file is switched to the helper's hook
-   * mode for every injected event, PreToolUse included (2.1.3-beta.14, S16
-   * step 2), if the gateway is taking hook events then; a holder without
-   * `hooks`, a gateway that is off or not listening, or a file that cannot be
-   * switched, leaves the session on the gateway, with one log line. Then each
+   * writeLocalSessionSettings and injectHooks), so always before its holder
+   * is reached. Just before the holder's launch (2.1.3-beta.34: helper-pty.ts
+   * beforeLaunch; before, once the holder had launched it, which a direct
+   * start's CLI, planning #556, can outrun: it reads the file as the holder
+   * starts it, with no launch line typed), that file is switched to the
+   * helper's hook mode for every injected event, PreToolUse included
+   * (2.1.3-beta.14, S16 step 2), if the gateway is taking hook events then;
+   * a holder without `hooks`, a gateway that is off or not listening, or a
+   * file that cannot be switched, leaves the session on the gateway, with one
+   * log line. The switch counts once the holder took the launch
+   * (`launched`); a launch it did not take has the switch taken back
+   * (`launchRefused`), so the usual start reads the gateway's hooks. Then each
    * event the holder passes on reaches the signals module under the tab's
    * id, once (a `seq` seen already is dropped, section 15, on this connection
    * or an earlier one). Nothing a holder sends is taken before the switch.
@@ -1690,11 +1715,15 @@ export class SessionHelperManager implements MachinesSource {
     const declared = deps.kinds?.()
     const kinds = validHookKinds(declared) && declared.length > 0 ? [...declared] : undefined
     if (takenOver) this.deps.log(`[session-helper] ${appId}: its hook events go through its holder ${unseen ? 'while its tab is not shown' : 'from the take-over, PreToolUse included'}`)
+    /** 2.1.3-beta.34: the file was switched for the launch on its way; the
+     *  way back, when the writer gave one. */
+    let switched: { back: (() => boolean) | null } | null = null
     const route: HookRoute = {
       ...(kinds ? { kinds } : {}),
       isOn: () => on,
       lastSeq: () => lastSeq,
-      launched: (conn) => {
+      beforeLaunch: (conn) => {
+        switched = null
         // Relies on the PTY manager having written the file already: it does,
         // with no await between the spawn call and the write (see above).
         const exe = this.info?.exe
@@ -1707,7 +1736,8 @@ export class SessionHelperManager implements MachinesSource {
           return
         }
         if (!deps.useHelperHooks) return
-        const r = deps.useHelperHooks(appId, { helperPath: exe, store: this.store, sid, launcher: this.os === 'windows' ? 'git-bash' : 'sh' })
+        let back: (() => boolean) | null = null
+        const r = deps.useHelperHooks(appId, { helperPath: exe, store: this.store, sid, launcher: this.os === 'windows' ? 'git-bash' : 'sh' }, (b) => { back = b })
         if (r !== 'switched') {
           stays(HOOKS_STAY_BECAUSE[r])
           // 2.1.3-beta.31: `unsafe-path` and `not-written` leave the file's
@@ -1716,6 +1746,21 @@ export class SessionHelperManager implements MachinesSource {
           noReply(r === 'no-gateway-hooks' ? 'no-gateway-hooks' : null)
           return
         }
+        switched = { back }
+      },
+      launchRefused: () => {
+        const was = switched
+        switched = null
+        if (!was) return
+        let back = false
+        try { back = was.back?.() === true } catch { back = false }
+        this.deps.log(back
+          ? `[session-helper] ${appId}: its hooks are back on the hooks gateway, because its holder did not take its launch`
+          : `[session-helper] ${appId}: its hooks could not be put back on the hooks gateway after its holder did not take its launch, so the usual start sends them to the helper, which takes none for it`)
+      },
+      launched: () => {
+        if (!switched) return
+        switched = null
         on = true
         this.deps.log(`[session-helper] ${appId}: its hook events go through its holder, PreToolUse included`)
         // Its canvas decisions are attached once the attach that follows is
@@ -1753,6 +1798,9 @@ export class SessionHelperManager implements MachinesSource {
     if (!deps.byLaunch || takenOver || !spec) return route
     /** The launch last asked for went with the hook mode's variables. */
     let given = false
+    // Switched by its launch, never by a file.
+    delete route.beforeLaunch
+    delete route.launchRefused
     route.launched = () => {
       if (!given) return
       on = true
@@ -1795,10 +1843,12 @@ export class SessionHelperManager implements MachinesSource {
    * helper's relay (`<helper copy> mcp --store <store> --session <sid>`) in
    * place of the loopback server, only when its holder offers `mcp` (the
    * app's own copy has the relay mode), the helper copy is known, and the
-   * tool host is serving. Claude Code reads its MCP config file when its
-   * launch line starts it, so the file is switched once the holder launched
-   * the session and before that line is typed (`launched`), as its hooks are.
-   * Codex names its tool server in the launch itself, built before the holder
+   * tool host is serving. Claude Code reads its MCP config file when it
+   * starts, so the file is switched just before the holder's launch
+   * (2.1.3-beta.34, `beforeLaunch`: a direct start's CLI reads it as the
+   * holder starts it), as its hooks are; the switch counts once the holder
+   * took the launch (`launched`), and a launch it did not take has it taken
+   * back (`launchRefused`). Codex names its tool server in the launch itself, built before the holder
    * existed, so the launch the holder runs gets the relay form, its hello
    * read (`launchArgs`), and counts as switched once the holder took it
    * (`launched`); the usual start it falls back to keeps the spawn's own
@@ -1883,20 +1933,40 @@ export class SessionHelperManager implements MachinesSource {
     // server there, else by its config file.
     const useRelayConfig = deps.relayLaunch ? undefined : deps.useRelayConfig
     if (useRelayConfig) {
-      route.launched = (conn) => {
+      /** 2.1.3-beta.34: the file was switched for the launch on its way; the
+       *  way back, when the writer gave one. */
+      let pending: { back: (() => boolean) | null } | null = null
+      route.beforeLaunch = (conn) => {
+        pending = null
         // Relies on the PTY manager having written the file already: it does,
         // with no await between the spawn call and the write (hookRoute).
         const relay = relayFor(conn)
         if (!relay) return
         let r: HelperMcpConfigResult
+        let back: (() => boolean) | null = null
         try {
-          r = useRelayConfig(appId, relay)
+          r = useRelayConfig(appId, relay, (b) => { back = b })
         } catch {
           // What it threw can name a path: the line says only what failed.
           stays('its MCP config file could not be switched')
           return
         }
         if (r !== 'switched') { stays(MCP_CONFIG_STAYS_BECAUSE[r]); return }
+        pending = { back }
+      }
+      route.launchRefused = () => {
+        const was = pending
+        pending = null
+        if (!was) return
+        let back = false
+        try { back = was.back?.() === true } catch { back = false }
+        this.deps.log(back
+          ? `[session-helper] ${appId}: its Conductor tools are back on the loopback route, because its holder did not take its launch`
+          : `[session-helper] ${appId}: its Conductor tools could not be put back on the loopback route after its holder did not take its launch`)
+      }
+      route.launched = () => {
+        if (!pending) return
+        pending = null
         switched()
       }
     }
@@ -2013,22 +2083,32 @@ export class SessionHelperManager implements MachinesSource {
   private driver(direct: () => IPty, checkHash: boolean, bundled = false, cleared?: () => Promise<void>, hooks?: HookRoute, tools?: ToolRoute, screen = false, title = false): HelperPtyDriver {
     // The hooks' switch and the tools' switch are each their own: one that
     // fails or throws leaves the other as it would be alone.
-    const atLaunch = [hooks ? (conn: HolderConnection) => hooks.launched(conn) : null, tools?.launched ?? null].filter((f): f is (conn: HolderConnection) => void => f !== null)
+    type AtLaunch = (conn: HolderConnection) => void
+    const each = (fns: Array<AtLaunch | null | undefined>): AtLaunch | undefined => {
+      const all = fns.filter((f): f is AtLaunch => typeof f === 'function')
+      if (all.length === 0) return undefined
+      return (conn) => {
+        const errors: unknown[] = []
+        for (const f of all) {
+          try { f(conn) } catch (err) { errors.push(err) }
+        }
+        // Thrown once every switch has run: helper-pty logs it with the
+        // holder's id, as it did when the hooks' switch was the only one.
+        if (errors.length === 1 && errors[0] instanceof Error) throw errors[0]
+        if (errors.length > 0) throw new Error(errors.map(message).join('; '))
+      }
+    }
+    const atLaunch = each([hooks ? (conn: HolderConnection) => hooks.launched(conn) : null, tools?.launched])
+    // 2.1.3-beta.34: the file switches go just before the launch, and come
+    // back when the holder does not take it.
+    const beforeLaunch = each([hooks?.beforeLaunch, tools?.beforeLaunch])
+    const launchRefused = each([hooks?.launchRefused, tools?.launchRefused])
     return {
       hold: (sid, label, abandoned) => this.hold(sid, label, abandoned, bundled, cleared),
       connect: (record) => this.connectFor(record, checkHash, hooks, tools, screen, title),
-      ...(atLaunch.length > 0 ? {
-        launched: (conn: HolderConnection) => {
-          const errors: unknown[] = []
-          for (const f of atLaunch) {
-            try { f(conn) } catch (err) { errors.push(err) }
-          }
-          // Thrown once every switch has run: helper-pty logs it with the
-          // holder's id, as it did when the hooks' switch was the only one.
-          if (errors.length === 1 && errors[0] instanceof Error) throw errors[0]
-          if (errors.length > 0) throw new Error(errors.map(message).join('; '))
-        },
-      } : {}),
+      ...(beforeLaunch ? { beforeLaunch } : {}),
+      ...(launchRefused ? { launchRefused } : {}),
+      ...(atLaunch ? { launched: atLaunch } : {}),
       ...(tools?.launchArgs ? { launchArgs: tools.launchArgs } : {}),
       ...(hooks?.launchHooks ? { launchHooks: hooks.launchHooks } : {}),
       // 2.1.3-beta.31 (planning #536): a launch that asks its holder to keep

@@ -145,8 +145,17 @@ function gatewayHooksIn(hooks: Record<string, unknown[]>, sessionId: string): { 
  * switched already holds no gateway hooks, so a second switch leaves it as it
  * is ('no-gateway-hooks'). FAIL-SAFE: on anything but 'switched' the file is
  * as it was, and the session keeps its gateway hooks.
+ *
+ * 2.1.3-beta.34: the session helper switches the file just before its holder
+ * launches the session (a direct start's CLI reads it at once), so a launch
+ * the holder then refuses needs the switch taken back before the usual start
+ * reads the file. `onSwitched` is handed that way back once the file is
+ * switched: it swaps the helper's entries this switch wrote for the gateway's
+ * own again, in place (every other hook as the file holds it then), and is
+ * true once the file holds them. The gateway's token stays in its closure,
+ * never in a log line.
  */
-export function switchHooksToHelper(a: { settingsPath: string; sessionId: string; target: HelperHookTarget }): HelperHooksResult {
+export function switchHooksToHelper(a: { settingsPath: string; sessionId: string; target: HelperHookTarget; onSwitched?: (back: () => boolean) => void }): HelperHooksResult {
   const settings = readJsonSafe(a.settingsPath)
   const hooks = hooksOf(settings)
   const gw = gatewayHooksIn(hooks, a.sessionId)
@@ -154,14 +163,28 @@ export function switchHooksToHelper(a: { settingsPath: string; sessionId: string
   const helper = buildHelperHooksBlock(a.target)
   if (!helper) return 'unsafe-path'
   const own = buildHooksBlock(a.sessionId, gw.port, gw.secret)
+  // The app's hooks last, as injectHooks puts them.
+  settings.hooks = concatHookMaps(withoutEntries(hooks, own), helper)
+  if (!writeJson(a.settingsPath, settings)) return 'not-written'
+  a.onSwitched?.(() => {
+    // A file removed meanwhile (the session's end) is not written again.
+    if (!fs.existsSync(a.settingsPath)) return false
+    const now = readJsonSafe(a.settingsPath)
+    now.hooks = concatHookMaps(withoutEntries(hooksOf(now), helper), own)
+    return writeJson(a.settingsPath, now)
+  })
+  return 'switched'
+}
+
+/** `hooks` with each event's entry of `block` (its first, byte for byte) left
+ *  out, and everything else as it is. */
+function withoutEntries(hooks: Record<string, unknown[]>, block: Record<string, unknown[]>): Record<string, unknown[]> {
   const kept: Record<string, unknown[]> = {}
   for (const [event, arr] of Object.entries(hooks)) {
-    const mine = own[event]?.[0] !== undefined ? JSON.stringify(own[event][0]) : null
+    const mine = block[event]?.[0] !== undefined ? JSON.stringify(block[event][0]) : null
     kept[event] = mine === null ? arr : arr.filter((entry) => JSON.stringify(entry) !== mine)
   }
-  // The app's hooks last, as injectHooks puts them.
-  settings.hooks = concatHookMaps(kept, helper)
-  return writeJson(a.settingsPath, settings) ? 'switched' : 'not-written'
+  return kept
 }
 
 /** The array-valued events of a parsed settings object's `hooks`; {} for
