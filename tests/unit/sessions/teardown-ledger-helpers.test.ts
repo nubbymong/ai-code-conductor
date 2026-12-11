@@ -218,7 +218,7 @@ const { sessionStoresForTest, sessionRunForTest, SESSION_STORE_NAMES } = await i
 type Fact = keyof typeof SESSION_STORE_NAMES
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
 const { SessionHelperManager, setSessionHelper } = await import('../../../src/main/session-helper/manager')
-const { heldAgentSessionId } = await import('../../../src/main/session-helper/protocol')
+const { heldAgentSessionId, isAbsoluteFor } = await import('../../../src/main/session-helper/protocol')
 const { composeProviders } = await import('../../../src/main/providers/compose')
 const { registerProviderPackage, tryGetProviderPackage, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
 const { PROVIDER_IDS, DEFAULT_PROVIDER_ID } = await import('../../../src/shared/providers')
@@ -440,6 +440,25 @@ function holdingLaunchLineTimers<T>(go: () => T): { value: T; held: number; rele
 
 /** A stand-in program, named by an absolute path as the helper requires (protocol.ts checkLaunch); nothing runs it. */
 const standIn = (name: string): string => path.join(h.root, 'bin', `stand-in-${name}.exe`)
+/**
+ * The manager here is a Windows helper's (its platform 'win32' below): the fake holder speaks only the Windows form of
+ * the protocol (named pipes, a Windows self-test), so the program and the folder a launch names must be absolute by
+ * Windows' rules (protocol.ts checkLaunch), as they always are on a Windows computer. On a macOS or Linux runner
+ * pty-manager hands it that host's own paths, absolute by the host's rules only, and every launch started the usual way
+ * ("the helper would refuse the program is not named by an absolute path", CI run 48735497196). A path that is not
+ * absolute by Windows' rules gets the drive a Windows computer would name it under; one that is passes as it is, so on
+ * Windows this changes nothing. Only what the manager is handed changes: pty-manager and the folder on the disk keep the
+ * host's own paths. A real macOS or Linux computer runs its own helper (helperOs 'unix'), whose rule a path from `/` meets.
+ */
+const windowsNamed = (p: string): string => (isAbsoluteFor(p, 'windows') || !p.startsWith('/') ? p : `C:${p.replace(/\//g, '\\')}`)
+type SpawnCall = (ctx: unknown, file: string, args: unknown, opts: { cwd?: string } | undefined) => unknown
+function handWindowsPaths(m: object): void {
+  for (const name of ['spawn', 'spawnAgent'] as const) {
+    const real = ((m as Record<string, SpawnCall>)[name]).bind(m)
+    const call: SpawnCall = (ctx, file, args, opts) => real(ctx, windowsNamed(file), args, typeof opts?.cwd === 'string' ? { ...opts, cwd: windowsNamed(opts.cwd) } : opts)
+    Object.assign(m, { [name]: call })
+  }
+}
 const cannotBuild = (): never => { h.failures++; throw new Error('the stand-in launch could not be built (P6)') }
 function registerStandIns(): void {
   composeProviders()
@@ -977,6 +996,7 @@ describe('the session helper on this computer: the real manager', () => {
       },
       hooks: { [DEFAULT_PROVIDER_ID]: { taking: () => true, useHelperHooks: () => 'switched', event: () => {}, ended: (id: string) => { endHelperHooks(id) } } },
     } as never)
+    handWindowsPaths(manager)
     await manager.start({ atStartup: true, plain: true, agents: true })
     await until(() => manager.serviceState().state === 'ready', 'the helper to be ready')
     setSessionHelper(manager)
