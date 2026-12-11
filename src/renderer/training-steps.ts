@@ -74,6 +74,8 @@ export const trainingSteps: TrainingStep[] = [
       'An SSH config also has a **Runtime** section: run on the host, or **in a Docker container** the app execs into for you (engine, name, optional directory, sudo)',
       '**Terminal only over SSH** is a terminal and nothing more: an **After connecting, run** command is typed by itself at the first shell prompt, with no launch questions, and quitting closes Terminal only tabs and partner terminals without typing into them',
       '**Allow Multi Spawn** decides whether the config can run more than one session at a time. Off by default: its row then gets a copy count you can launch several at once from, and without it a running config declines a second launch and says so',
+      '**Restart**, at the right of every session\'s status line, ends the assistant where it runs and starts it again on the same conversation, on this computer or on a machine; every press asks first, with **Tell session** for a busy one, and a tab its machine keeps has **Reconnect** beside it',
+      'After an update where you chose **Keep running**, a notice at the top right of the tabs says what came back; **Start the rest** starts every tab still waiting. The tab\'s name is the session\'s name: **/rename** in Claude Code renames the tab',
     ],
     howToTrigger: [
       { label: 'Create', value: 'Saved tab → + New → Config' },
@@ -99,6 +101,8 @@ export const trainingSteps: TrainingStep[] = [
         'Codex sessions run on this computer, or on another machine through the session helper (a preview, off by default); a Terminal only config can also connect over **SSH**',
         '**Terminal only over SSH** is a terminal and nothing more: an **After connecting, run** command is typed by itself at the first shell prompt, with no launch questions, and quitting closes Terminal only tabs and partner terminals without typing into them',
         '**Allow Multi Spawn** decides whether the config can run more than one session at a time. Off by default: its row then gets a copy count you can launch several at once from, and without it a running config declines a second launch and says so',
+        '**Restart**, at the right of every session\'s status line, ends the assistant where it runs and starts it again on the same conversation; every press asks first, with **Tell session** for a busy one',
+        'After an update where you chose **Keep running**, a notice at the top right of the tabs says what came back; **Start the rest** starts every tab still waiting',
       ],
       bullets: [
         'Create **saved configs** with custom working directories and models',

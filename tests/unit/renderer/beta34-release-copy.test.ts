@@ -224,6 +224,19 @@ describe('the cards, the onboarding pages, the README and the user guide (beta.3
     expect(c).toContain('**Pick a conversation**, from the caret in the session header')
   })
 
+  it('the Session Configuration card says the one Restart, the notice after an update and the session name', () => {
+    const c = card('session-options')
+    expect(c).toContain('**Restart**, at the right of every session\'s status line, ends the assistant where it runs')
+    expect(c).toContain('**Tell session** for a busy one')
+    expect(c).toContain('**Start the rest** starts every tab still waiting')
+    expect(c).toContain('**/rename** in Claude Code renames the tab')
+    // The card for a user without Claude Code says the same Restart and notice, and no /rename.
+    const without = flat(JSON.stringify(trainingSteps.find((s) => s.id === 'session-options')!.withoutClaude))
+    expect(without).toContain('**Restart**, at the right of every session\'s status line')
+    expect(without).toContain('**Start the rest** starts every tab still waiting')
+    expect(without).not.toContain('/rename')
+  })
+
   it('the Settings card says Advanced lists today\'s freezes, with the Froze toast and Copy report', () => {
     const s = card('settings')
     expect(s).toContain('on a beta, Advanced also lists today\'s freezes')
