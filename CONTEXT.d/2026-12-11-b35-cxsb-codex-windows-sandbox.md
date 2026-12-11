@@ -139,7 +139,8 @@ Limits of these readings:
   true", and the same screen (the path wrapped onto a "work" row over
   "← for agents · ? for shortcuts"); every other Codex leg green. No
   earlier dispatch of the last 400 (back to 2026-12-05) had an rc leg at
-  0.172.0: the seven with an rc leg checked 0.157.1.
+  0.172.0: the seven with an rc leg checked 0.157.1. Filed as planning
+  #582 after round 2, and fixed in this lane in review round 3 (below).
 - The non-admin sandbox on 0.153.4 and 0.155.1 cannot write to the project
   on its own (Standard asks before each edit; Auto's edits fail), and
   PowerShell does not start in it: recorded on a desktop before this lane,
@@ -238,6 +239,10 @@ Security-sensitive touches in this lane:
 - Round 2: Codex's MXC refusal is acted on only after a launch given MXC,
   and only on a row of Codex's own shape; a config.toml that sets the
   sandbox key twice gives no saved choice (still read only).
+- Round 3: none new. The composer reader, which decides when the app
+  types into Codex, takes one more footer shape (#582), every other shape
+  it refused before still refused; the MXC refusal is read across the rows
+  of one command's output block.
 - Not added: any deny profile on a launch, any Remove action, any
   `codex sandbox uninstall` or setup run, any permission change.
 
@@ -250,8 +255,10 @@ Security-sensitive touches in this lane:
   duplicate that stops Codex. Test pin and ADR in step. The optional
   change taken: a config that sets the key twice gives no saved choice.
 - MINOR 2, the MXC refusal reader: fixed. Read only on a run whose launch
-  was given MXC (`watchCodexRunSandbox`; a take-over and a remote run
-  never are), dropped by the sink for any other launch, and only on a row
+  was given MXC (`watchCodexRunSandbox`; a remote run never is, and a
+  take-over, which can be an MXC run, carries no record of its launch's
+  sandbox: corrected in round 3), dropped by the sink for any other
+  launch, and only on a row
   of Codex's own shape. The recheck's example pattern (the words right
   after the glyphs) would miss Codex's own row: by its source at
   rust-v0.172.0 a session's failed command shows `execution error:
@@ -273,3 +280,38 @@ Security-sensitive touches in this lane:
   48808193108 on the base, under Readings). Not re-run, nothing filed.
 - Each new guard went red under its own mutant (14, M19 to M32), and
   green with the fix.
+
+### Review round 3 (the Opus recheck of round 2: four NITs, and planning #582)
+
+- NIT 1, the take-over: a take-over can be an MXC run (it binds a held
+  run this app launched, with the launch's sandbox entry), but it carries
+  no record of that sandbox. The comments in session-screen.ts and
+  lifecycle.ts, the round-2 line above and a test comment now say so. The
+  path is pinned: its setup screens reach the tab, its MXC refusal is not
+  read, nothing is noted (accepted: Codex's own rows still show it, and
+  the next launch given MXC reads it).
+- NIT 2: the Feature Guide's workaround says "Without that change".
+- NIT 3, a wrapped refusal row: Codex's command preview wraps each
+  output row at a space to the pane less four cells, further rows four
+  spaces in, three rows at most (tui/src/tool_output.rs and
+  exec_cell/render.rs at rust-v0.172.0). The rows of one such block under
+  its corner row are read as one row, joined at a space. Built from
+  source, not recorded. Not read: words past the third row (Codex cuts
+  them), a row at another indent, a blank row between.
+- NIT 4: ADR-037's long line re-wrapped.
+- Planning #582, the composer reader: Codex 0.172.0's footer wrap
+  (bottom_pane/status_line.rs wrap_rows, wrapping.rs: textwrap's Unicode
+  line breaks, first fit) also breaks a long folder inside itself, after
+  a "/" that no digit follows or at a hyphen between letters or digits.
+  The reader now takes that shape at the pane's edge, with the title on
+  row two after a turn. A model of the rule reproduces the F6 screen of
+  run 48808193108 and every recorded title wrap; the Windows (at a
+  hyphen; Codex shows "~\...") and Linux shapes are built by it. Still
+  refused: a wrap at a space inside the folder, a cut between letters, a
+  "/" before a digit, a part that would have fitted, three rows, another
+  indent. Every existing composer suite is green and unchanged. One Fixed
+  line in the beta.35 changelog.
+- Each new guard went red under its own mutant (12, M33 to M44), and
+  green with the fix.
+- CI: dispatched once on this round's final tip with the helper, the
+  Windows tests and the rc at 0.172.0; the result is in the lane's report.
