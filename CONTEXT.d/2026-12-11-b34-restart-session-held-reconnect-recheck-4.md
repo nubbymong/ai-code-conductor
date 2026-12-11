@@ -34,8 +34,10 @@ holder.
   ends or lets go as before and neither says `off`.
 - Boundary, recorded: the check is the error code `timeout`. The holder's own
   error codes include `timeout` in the protocol table, but a holder answers
-  term.attach only `not-found` (and the connection-level `timeout` closes the
-  connection, which the closed-connection branch takes first). A holder that
+  term.attach only `not-found` (ending, or nothing launched) or `bad-field` (a
+  `from` past the ring's end), never `timeout`; both error replies stay lost by
+  the rule that an error reply is lost (and the connection-level `timeout`
+  closes the connection, which the closed-connection branch takes first). A holder that
   did answer an attach with a `timeout` error would read as not answering: the
   tab then waits for a press, never a kill.
 - Comments made exact: reconnectByHand's "A press never ends a holder and never
