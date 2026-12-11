@@ -18,7 +18,9 @@
  * - reattach: an SSH tab whose machine kept its session (its session helper
  *   there, or tmux), which its tab goes back to when opened.
  * - sshWaits: an SSH tab whose session was not kept; it starts again when
- *   opened, and `reason` says why it was not kept.
+ *   opened, and `reason` says why it was not kept. `sessionEnded`: its
+ *   machine's session helper was asked and no longer holds the session its
+ *   mark names (a holder that ended while the app was closed).
  * - terminal: a Terminal only tab that starts a new terminal when opened.
  * - resume: an agent session tab on this computer that starts again on its
  *   conversation when opened.
@@ -43,6 +45,7 @@ export const HANDOVER_REASONS = [
   'machineNotAdded',
   'noHelperBuild',
   'helperUpdateFailed',
+  'sessionEnded',
 ] as const
 
 export type HandoverReason = typeof HANDOVER_REASONS[number]

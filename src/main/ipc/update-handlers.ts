@@ -7,9 +7,9 @@ import { checkGitHubRelease, downloadGitHubRelease, prepareLinuxAppImageUpdate, 
 import { killAllPty } from '../pty-manager'
 import { noteUpdateHandOver } from '../conductor-mcp-server'
 import { localHandoverOutcomes, releaseHeldTerminalsForUpdate, reclaimReleasedTerminals, sessionsKeptThroughUpdate } from '../session-helper/app-wiring'
-import { machineSystems, restoredTabStanding } from '../remote-helper/index'
-import { handoverOutcomes, savedSshOf } from '../update-handover'
-import { loadCredential } from '../credential-store'
+import { machineSystems, remoteHelperLiveness, restoredTabStanding } from '../remote-helper/index'
+import { handoverOutcomes, holdersGone, readOnce, savedSshOf } from '../update-handover'
+import { credentialReader } from '../credential-store'
 import { IPC } from '../../shared/ipc-channels'
 import { NOTHING_KEPT, updateKeepTabsFrom, type UpdateKeepCounts } from '../../shared/update-keep'
 import { handoverTabsFrom, type HandoverOutcome } from '../../shared/update-handover'
@@ -124,18 +124,26 @@ export function registerUpdateHandlers(): void {
   // 2.1.3-beta.34 (lane UH; planning #532 frames b and c): the restore
   // notice after an update the user chose Keep running for. What came of each
   // tab the restore brought back (update-handover.ts): the session helper's
-  // kept and stopped sessions here, and where each SSH tab stands, asked with
-  // its saved config. Read-only: nothing is started, ended or asked (the
-  // machines are read as an SSH spawn reads them). An id, an outcome and a
-  // reason key go back; no config, path or secret (a saved password is read
-  // as whether one is saved). The list is read through handoverTabsFrom, so
-  // a malformed one names no tab.
+  // kept and stopped sessions here, where each SSH tab stands, asked with its
+  // saved config, and for a tab with the mark whether its machine's session
+  // helper still holds its session (list mode, one exec for each machine,
+  // the exec a tab's start runs). Nothing is started, ended or asked of the
+  // user (the machines are read as an SSH spawn reads them). An id, an
+  // outcome and a reason key go back; no config, path or secret (a saved
+  // password is read as whether one is saved). The list is read through
+  // handoverTabsFrom, so a malformed one names no tab. The configs, the
+  // credentials file and the machines added are each read once for the
+  // whole list, not once for each tab, and only when an SSH tab asks.
   ipcMain.handle(IPC.UPDATE_RESTORE_OUTCOMES, async (_event, tabs?: unknown): Promise<HandoverOutcome[]> => {
     try {
+      const configs = readOnce(() => readConfig('configs'))
+      const credentials = readOnce(credentialReader)
+      const systems = readOnce(machineSystems)
       return await handoverOutcomes(handoverTabsFrom(tabs), {
         local: localHandoverOutcomes,
-        savedSsh: (configId) => savedSshOf(configId, { configs: () => readConfig('configs'), saved: (key) => loadCredential(key) !== null, systems: machineSystems }),
+        savedSsh: (configId) => savedSshOf(configId, { configs, saved: (key) => credentials()(key) !== null, systems }),
         standing: restoredTabStanding,
+        gone: (marked) => holdersGone(marked, remoteHelperLiveness),
       })
     } catch (err) {
       logError('[update] What came of the restored tabs could not be read:', err)

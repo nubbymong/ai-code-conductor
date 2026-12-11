@@ -62,7 +62,8 @@ describe('handoverOutcomesFrom (the renderer reads main\'s answer)', () => {
     ])
   })
 
-  it('every reason main can give reads', () => {
+  it('every reason main can give reads, the machine\'s session helper no longer holding the session among them', () => {
+    expect(HANDOVER_REASONS).toContain('sessionEnded')
     for (const reason of HANDOVER_REASONS) expect(handoverOutcomesFrom([{ id: 'a', outcome: 'sshWaits', reason }], asked)).toEqual([{ id: 'a', outcome: 'sshWaits', reason }])
   })
 

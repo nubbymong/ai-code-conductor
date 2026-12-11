@@ -14,7 +14,7 @@
  * whether one is saved.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { handoverOutcomes, handoverReasonOf, savedSshOf, ROUTE_REASON_STATE, type HandoverDeps } from '../../../src/main/update-handover'
+import { handoverOutcomes, handoverReasonOf, holdersGone, readOnce, savedSshOf, HANDOVER_LIVENESS_MS, ROUTE_REASON_STATE, type HandoverDeps, type MachineLiveness } from '../../../src/main/update-handover'
 import { HELPER_ONLY_WHY, ROUTE_WHY, routeReasonOf, type RouteReason } from '../../../src/main/remote-helper/route'
 import { noteRestoredRemoteTabs, restoredTabStanding, setRemoteHelperDeps, forgetRemoteHelperTab } from '../../../src/main/remote-helper'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
@@ -23,6 +23,7 @@ import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-la
 import type { SessionProvider } from '../../../src/main/providers/types'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS } from '../../../src/shared/providers/ids'
 import { HANDOVER_REASONS, type HandoverTab } from '../../../src/shared/update-handover'
+import type { DetachedRemoteLiveness } from '../../../src/shared/types'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 
 const PERSISTENT: SSHOptions = { host: 'box.example', port: 22, username: 'dev', remotePath: '~/work' }
@@ -138,6 +139,124 @@ describe('handoverOutcomes: one outcome for each tab, in the order asked', () =>
 
   it('no tabs: none', async () => {
     expect(await handoverOutcomes([], deps())).toEqual([])
+  })
+
+  describe('a tab with the mark is also asked of its machine\'s list mode (gone)', () => {
+    let goneAsked: Array<Array<{ id: string; ssh: SSHOptions }>>
+    const withGone = (ids: string[] | (() => Promise<ReadonlySet<string>>), over: Partial<HandoverDeps> = {}): HandoverDeps => deps({
+      gone: async (tabs) => { goneAsked.push([...tabs]); return typeof ids === 'function' ? ids() : new Set(ids) },
+      ...over,
+    })
+    beforeEach(() => { goneAsked = [] })
+
+    it('one whose holder ended while the app was closed waits for a click with Session ended; one the machine still holds is re-attached', async () => {
+      const out = await handoverOutcomes([ssh('S1', { marked: true }), ssh('S1b', { marked: true })], withGone(['S1'], { standing: () => 'reattach' }))
+      expect(out).toEqual([{ id: 'S1', outcome: 'sshWaits', reason: 'sessionEnded' }, { id: 'S1b', outcome: 'reattach' }])
+    })
+
+    it('only a tab with the mark that would go back to its holder is asked, with its saved block: not a tmux tab, not one that waits for another reason, not a terminal', async () => {
+      const out = await handoverOutcomes(
+        [ssh('S1', { marked: true }), ssh('S1b'), ssh('S2', { marked: true }), ssh('S5', { marked: true, terminal: true }), ssh('S6', { marked: true, configId: 'gone' }), local('L1')],
+        withGone(['S1', 'S1b', 'S2', 'S5', 'S6', 'L1']),
+      )
+      expect(goneAsked).toEqual([[{ id: 'S1', ssh: PERSISTENT }]])
+      expect(out.filter((o) => o.id !== 'L1')).toEqual([
+        { id: 'S1', outcome: 'sshWaits', reason: 'sessionEnded' },
+        { id: 'S1b', outcome: 'sshWaits', reason: 'notKeptThere' },
+        { id: 'S2', outcome: 'sshWaits', reason: 'passwordSignIn' },
+        { id: 'S5', outcome: 'terminal' },
+        { id: 'S6', outcome: 'sshWaits', reason: 'configGone' },
+      ])
+    })
+
+    it('nothing is asked when no tab has the mark, or when it is not given; a machine that cannot be asked reads as keeping the session', async () => {
+      await handoverOutcomes([ssh('S1'), ssh('S4')], withGone(['S1']))
+      expect(goneAsked).toEqual([])
+      const marked = [ssh('S1', { marked: true })]
+      expect(await handoverOutcomes(marked, deps())).toEqual([{ id: 'S1', outcome: 'reattach' }])
+      expect(await handoverOutcomes(marked, withGone(() => Promise.reject(new Error('ssh'))))).toEqual([{ id: 'S1', outcome: 'reattach' }])
+    })
+
+    it('the session helper here and the machines are asked at once: a machine slow to answer does not hold the local tabs back from being asked', async () => {
+      const order: string[] = []
+      let release!: () => void
+      const slow = new Promise<ReadonlySet<string>>((resolve) => { release = () => resolve(new Set()) })
+      const pending = handoverOutcomes([local('L1'), ssh('S1', { marked: true })], withGone(() => slow, {
+        local: async () => { order.push('local asked'); return new Map([['L1', 'kept']]) },
+      }))
+      await new Promise((r) => setTimeout(r, 0))
+      expect(order).toEqual(['local asked'])
+      release()
+      expect(await pending).toEqual([{ id: 'L1', outcome: 'kept' }, { id: 'S1', outcome: 'reattach' }])
+    })
+  })
+})
+
+describe('holdersGone: what each machine\'s list mode confirms no longer holds a session', () => {
+  const box = (user: string, host = 'box.example', port = 22): SSHOptions => ({ host, port, username: user, remotePath: '~' })
+  const verified = (...live: string[]): DetachedRemoteLiveness => ({ outcome: 'verified', liveSessionIds: live })
+  let asked: Array<{ target: unknown; ids: readonly string[] }>
+  const machines = (answer: (target: { host: string; port: number; username: string }, ids: readonly string[]) => Promise<DetachedRemoteLiveness>): MachineLiveness => async (target, ids) => {
+    asked.push({ target, ids: [...ids] })
+    return answer(target, ids)
+  }
+  beforeEach(() => { asked = [] })
+
+  it('one question for each machine (host, port, user) with its tabs; a verified answer that does not name a tab means its holder is gone', async () => {
+    const gone = await holdersGone(
+      [{ id: 'a', ssh: box('dev') }, { id: 'b', ssh: box('dev') }, { id: 'c', ssh: box('ops') }, { id: 'd', ssh: box('dev', 'other.example') }, { id: 'e', ssh: box('dev', 'box.example', 2222) }],
+      machines(async (t, ids) => (t.host === 'other.example' || t.port === 2222 ? verified(...ids) : t.username === 'ops' ? verified() : verified('a'))),
+    )
+    expect([...gone].sort()).toEqual(['b', 'c'])
+    expect(asked).toEqual([
+      { target: { host: 'box.example', port: 22, username: 'dev' }, ids: ['a', 'b'] },
+      { target: { host: 'box.example', port: 22, username: 'ops' }, ids: ['c'] },
+      { target: { host: 'other.example', port: 22, username: 'dev' }, ids: ['d'] },
+      { target: { host: 'box.example', port: 2222, username: 'dev' }, ids: ['e'] },
+    ])
+  })
+
+  it('an answer that is not verified (a machine not added, one that did not answer), one that fails, or one that does not read, names none; another machine still answers', async () => {
+    const tabs = [{ id: 'a', ssh: box('dev') }, { id: 'b', ssh: box('u2') }, { id: 'c', ssh: box('u3') }, { id: 'd', ssh: box('u4') }, { id: 'e', ssh: box('u5') }]
+    const gone = await holdersGone(tabs, machines(async (t) => {
+      if (t.username === 'dev') return { outcome: 'unverified', liveSessionIds: [] }
+      if (t.username === 'u2') throw new Error('ssh')
+      if (t.username === 'u3') return null as never
+      if (t.username === 'u4') return { outcome: 'verified', liveSessionIds: 'x' } as never
+      return verified()
+    }))
+    expect([...gone]).toEqual(['e'])
+  })
+
+  it('a machine that does not answer within the bound names none, and the wait ends there', async () => {
+    expect(HANDOVER_LIVENESS_MS).toBeGreaterThanOrEqual(2000)
+    const started = Date.now()
+    const gone = await holdersGone([{ id: 'a', ssh: box('dev') }, { id: 'b', ssh: box('ops') }], machines((t) => (t.username === 'dev' ? new Promise<DetachedRemoteLiveness>(() => {}) : Promise.resolve(verified()))), 40)
+    expect([...gone]).toEqual(['b'])
+    expect(Date.now() - started).toBeLessThan(1500)
+  })
+
+  it('no tab: nothing asked', async () => {
+    expect([...(await holdersGone([], machines(async () => verified())))]).toEqual([])
+    expect(asked).toEqual([])
+  })
+})
+
+describe('readOnce: a read made once for the whole list', () => {
+  it('reads at the first ask, not before, and remembers the value', () => {
+    let reads = 0
+    const get = readOnce(() => ++reads)
+    expect(reads).toBe(0)
+    expect([get(), get(), get()]).toEqual([1, 1, 1])
+    expect(reads).toBe(1)
+  })
+
+  it('a read that fails is thrown again, not tried again', () => {
+    let reads = 0
+    const get = readOnce((): number => { reads++; throw new Error('configs') })
+    expect(get).toThrow('configs')
+    expect(get).toThrow('configs')
+    expect(reads).toBe(1)
   })
 })
 
