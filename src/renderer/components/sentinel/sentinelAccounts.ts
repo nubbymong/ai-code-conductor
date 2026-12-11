@@ -57,12 +57,12 @@ export function sentinelAccountRows(items: readonly LedgerItem[], h: SentinelPro
  * The account a row offers (Use <account>), or null. Only a row whose check
  * could not run for its account (a limit, signed out, made inactive), on an
  * account set in Settings: an Auto row never offers one (Auto moves by
- * itself), and with no other usable account there is none. The best first,
- * as Auto would pick (least weekly used); `primaryOnly`, only the primary
- * (Claude Code on a Mac, as Auto picks there).
+ * itself), nor does a check Auto ran, and with no other usable account there
+ * is none. The best first, as Auto would pick (least weekly used);
+ * `primaryOnly`, only the primary (Claude Code on a Mac, as Auto picks there).
  */
 export function sentinelOffer(rows: readonly SentinelAccountRow[], record: SentinelHarnessRecord | null, setId: string | null | undefined, primaryOnly = false): SentinelAccountRow | null {
-  if (!setId || !record || !isAccountFailure(record.failed)) return null
+  if (!setId || !record || record.account?.auto === true || !isAccountFailure(record.failed)) return null
   const ran = record.account?.id ?? setId
   return rows
     .filter((r) => r.usable && r.id !== ran && r.id !== setId && (!primaryOnly || r.primary))

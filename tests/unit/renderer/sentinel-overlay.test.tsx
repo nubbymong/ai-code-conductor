@@ -301,6 +301,24 @@ describe('Use <account>: only for an account reason, on a set account, with anot
     expect(offer()).toBeNull()
   })
 
+  it('nothing set now (Auto), though the check ran on an account set before: no offer', async () => {
+    set(null)
+    await show(failedOn('limit', { id: 'acc-1', auto: false }), [A])
+    expect(q(`[data-testid="sentinel-row-${A}-why"]`)).not.toBeNull()
+    expect(offer()).toBeNull()
+    // A set account no longer listed reads as Auto too.
+    set('gone')
+    await show(failedOn('limit', { id: 'acc-1', auto: false }), [A])
+    expect(offer()).toBeNull()
+  })
+
+  it('a check Auto ran never offers, even with an account set since', async () => {
+    set('acc-1')
+    await show(failedOn('limit', { id: 'acc-2', auto: true }), [A])
+    expect(q(`[data-testid="sentinel-row-${A}-why"]`)).not.toBeNull()
+    expect(offer()).toBeNull()
+  })
+
   it('no other usable account: no offer', async () => {
     accts.rows = { [A]: [row('acc-1', 'Home', { usable: false }), row('acc-2', 'Work', { usable: false, order: 1 })] }
     set('acc-1')
