@@ -220,6 +220,49 @@ except where a line says otherwise.
   account for the first two; the third is a token the eye cannot tell apart.
   The orchestrator's call.
 
+### Review round 3 (2026-12-11)
+
+The recheck of round 2 found two MINORs; new commits on top, one line each.
+
+- MINOR 1, a phantom partner line: the list of lines a machine's read shows
+  while it is under way named "<tab> terminal" for every remote tab, but a
+  partner terminal starts only when the user first opens it (App mounts it
+  lazily), so a tab whose partner was never opened showed a line for a
+  terminal that does not run, and the line vanished with the answer. A partner
+  line is now listed only when the renderer's record of started terminals
+  (ptyTracker's hasSpawned, set at the spawn and cleared at an exit or a close;
+  the integrity snapshot would lag, it comes from throttled reports) holds it.
+  The partner is still named when the helper's answer lists it. Two tests are
+  red without it (a partner never opened, a partner that has ended); three
+  mutants run, each red (the old rule: 2 failed; no partner line ever: 3
+  failed; naming gated on the record: 1 failed). Held back: the record is read
+  at each render and is not a subscription, so a partner opened while a read
+  is under way is listed from the next render, and the answer lists it anyway.
+- MINOR 2, run 48871428966 red outside the lane: Test part 1 on windows-2025
+  ended two cases of tests/unit/main/secret-ref-shell-parse.test.ts at the 30 s
+  default (44.6 s and 64.2 s); the file took 152.6 s against 13.3 s in run
+  48860145919 (bfffa72bb), every shell-starting file in the job was slower
+  (session-folder-real-shell 448.3 s against 368.0 s, launcher-lookup-powershell
+  148.3 s against 122.1 s, user-args-powershell 95.0 s against 64.8 s), and the
+  same part passed on windows-11-arm. The lane does not touch the file. Its
+  cases start a real shell per runnable shell (two on Windows), each start
+  bounded at 60 s, so a case may spend 120 s inside its own bounds; the cases
+  and the probe now have that plus 30 s (vi.setConfig, as the owner-only folders
+  suite on the beta.35 line gives its cases room), the bound of each start and
+  the assertions unchanged. Not run here: the file is host-quarantined (CI
+  only), so there is no mutant for it; the typecheck covers the new config.
+  vitest.config.ts is not touched: its note on this file's arm64 cases stays as
+  it is.
+- Commit 859e3d4d4's header is 155 characters, over commitlint's 120. It is
+  already pushed, so history is not rewritten; only the pull request title is
+  checked in CI and the beta pull request is squashed. Every commit of this
+  round has a header under 100.
+- Security-sensitive paths: none touched in this round (one renderer file, one
+  renderer test and one quarantined main-side test).
+- Local guards: the one known red of this PC (installer-branding-guard,
+  expected 26.15.3 to be 26.18.0, the shared install predates DEP); all else
+  green. The run of this round's tip is in the lane's return.
+
 ### Proof so far
 
 Dispatches of ci.yml on this branch (a push starts nothing; no job was ever
@@ -246,6 +289,9 @@ re-run):
   five of this lane's tests passing in that job.
 - 48857682400 (a483b7453, helper only): the Windows job-member rule compiled
   and ran on every Helper leg.
+- 48860145919 (bfffa72bb): every job green, attempt 1.
+- 48871428966 (d32edf1ae): every job green but Test part 1 on windows-2025
+  (secret-ref-shell-parse, review round 3 above); not re-run.
 
 D1 START, read from the run's own files: the Claude Code tab sits at the
 PowerShell 5.1 banner for 31 s and the stand-in never launches. The step
