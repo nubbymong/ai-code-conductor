@@ -63,6 +63,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'Hiding tips or Ask Conductor from the sidebar asks with one line, Show it again in Settings, and Hide.' },
       { type: 'feature', description: 'On the Machines page, Other machines has a menu (the three dots) with How it works, which opens the Feature Guide on its Machines card.' },
       { type: 'feature', description: 'In Services, an MCP server that could not start says why (for example Port 19333 is in use), with Relaunch beside it: that starts the MCP server again, without restarting the app. A hooks gateway running in the app\'s own process says how many times its process exited.' },
+      { type: 'feature', description: 'After an update where you chose Keep running, a notice at the top right of the tabs says what came of them, only when there is something to say: how many tabs are back and how many kept running, each SSH tab that waits for a click with why it was not kept, and the terminals and sessions that start when you open them. A session that stopped in the update because its session helper ended while the app was closed is named first, in amber, and restarts with its conversation. A tab\'s name in the notice goes to that tab; Start the rest starts every tab still waiting without switching to it, and Dismiss puts the notice away.' },
     ],
   },
   {
