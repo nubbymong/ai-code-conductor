@@ -248,3 +248,145 @@ describe('a launch the session helper holds (its tool server as the helper\'s re
     })
   })
 })
+
+// CXSB (2.1.3-beta.35, Part 1): the app chooses Codex's Windows sandbox on
+// every launch, so Codex's own sandbox menu, and the administrator setup its
+// first option starts, never comes up by itself in an app tab. The rule
+// (session-flags.ts codexWindowsSandboxChoice), then every route the builder
+// has carrying the same entry right after the leading flags, with the daemon
+// key still added when that entry is the launch's only app `-c`.
+const { codexWindowsSandboxChoice, codexWindowsSandboxArgs } = await import('../../../../src/main/providers/codex/spawn')
+const { codexCmdExeTarget } = await import('../../../../src/main/providers/codex/spawn')
+
+describe('CXSB: the Windows sandbox choice (codexWindowsSandboxChoice)', () => {
+  const MXC_OK = { available: true, denyRead: true }
+  const MXC_NO = { available: false, denyRead: false }
+  it.each([
+    ['not Windows', 'standard', { windows: false, version: '0.170.0', mxc: MXC_OK, elevated: 'complete' as const }, null],
+    ['no facts at all', 'standard', undefined, null],
+    ['Unrestricted (no sandbox at all)', 'unrestricted', { windows: true, version: '0.170.0', mxc: MXC_OK }, null],
+    ['MXC: 0.162.0 with the check passed', 'standard', { windows: true, version: '0.162.0', mxc: MXC_OK }, 'mxc'],
+    ['MXC: a newer Codex with the check passed', 'auto', { windows: true, version: '0.177.1', mxc: MXC_OK, elevated: 'complete' as const }, 'mxc'],
+    ['MXC: below 0.162.0 even with a passed reading', 'standard', { windows: true, version: '0.161.9', mxc: MXC_OK }, 'unelevated'],
+    ['MXC: a prerelease of 0.162.0 is below it', 'standard', { windows: true, version: '0.162.0-alpha.1', mxc: MXC_OK }, 'unelevated'],
+    ['MXC: the version not known', 'standard', { windows: true, version: null, mxc: MXC_OK }, 'unelevated'],
+    ['MXC: the check did not pass', 'standard', { windows: true, version: '0.170.0', mxc: MXC_NO }, 'unelevated'],
+    ['MXC: not asked yet', 'standard', { windows: true, version: '0.170.0', mxc: null }, 'unelevated'],
+    ['administrator: complete, no saved choice', 'standard', { windows: true, version: '0.155.1', elevated: 'complete' as const }, 'elevated'],
+    ['administrator: complete, saved elevated', 'read-only', { windows: true, version: '0.153.4', elevated: 'complete' as const, savedChoice: 'elevated' }, 'elevated'],
+    ['administrator: complete, MXC not passed', 'plan', { windows: true, version: '0.170.0', mxc: MXC_NO, elevated: 'complete' as const }, 'elevated'],
+    ['administrator: complete but saved unelevated', 'standard', { windows: true, version: '0.155.1', elevated: 'complete' as const, savedChoice: 'unelevated' }, 'unelevated'],
+    ['administrator: complete but failed on this account', 'standard', { windows: true, version: '0.155.1', elevated: 'complete' as const, elevatedFailed: true }, 'unelevated'],
+    ['administrator: not complete', 'standard', { windows: true, version: '0.155.1', elevated: 'incomplete' as const }, 'unelevated'],
+    ['administrator: marker unreadable', 'standard', { windows: true, version: '0.155.1', elevated: 'unreadable' as const }, 'unelevated'],
+    ['nothing known on Windows', 'standard', { windows: true }, 'unelevated'],
+  ])('%s', (_name, preset, facts, want) => {
+    expect(codexWindowsSandboxChoice(preset, facts)).toBe(want)
+  })
+
+  it('every preset but Unrestricted takes the same rule', () => {
+    for (const preset of ['read-only', 'standard', 'auto', 'plan']) {
+      expect(codexWindowsSandboxChoice(preset, { windows: true, version: '0.155.1', elevated: 'complete' })).toBe('elevated')
+      expect(codexWindowsSandboxChoice(preset, { windows: true, version: '0.155.1' })).toBe('unelevated')
+    }
+  })
+
+  it('the entry: one -c of plain words, nothing for none or a word it does not know', () => {
+    expect(codexWindowsSandboxArgs('mxc')).toEqual(['-c', 'windows.sandbox=mxc'])
+    expect(codexWindowsSandboxArgs('elevated')).toEqual(['-c', 'windows.sandbox=elevated'])
+    expect(codexWindowsSandboxArgs('unelevated')).toEqual(['-c', 'windows.sandbox=unelevated'])
+    expect(codexWindowsSandboxArgs(null)).toEqual([])
+    expect(codexWindowsSandboxArgs('none' as never)).toEqual([])
+  })
+})
+
+describe('CXSB: every route carries the chosen sandbox right after the leading flags', () => {
+  const WIN = { windows: true, version: '0.155.1' }
+  const ENTRY = 'windows.sandbox=unelevated'
+  /** The entry's `-c`, after checking it is there exactly once and follows the approval policy. */
+  function entryAt(args: readonly string[], value = ENTRY): number {
+    expect(cValues(args).filter((v) => v === value)).toHaveLength(1)
+    const at = args.indexOf(value) - 1
+    expect(args[at]).toBe('-c')
+    expect(args[at - 2]).toBe('--ask-for-approval')
+    return at
+  }
+
+  it('the direct route (codex.exe): the entry, and the daemon key though it is the only app -c', () => {
+    withWin32(() => {
+      const out = buildCodexSpawn({ sessionId: SID, realmLaunch: { ...linuxLaunch, executable: EXE, env: winEnv }, codexOptions: PLAIN, codexSandbox: WIN })
+      expect(out.args).toEqual(['-m', 'gpt-5.5', '--sandbox', 'workspace-write', '--ask-for-approval', 'on-request', '-c', ENTRY, '-c', KEY])
+      expect(entryAt(out.args)).toBeLessThan(keyAt(out.args))
+      expect(out.logLine).toContain(`-c ${ENTRY}`)
+    })
+  })
+
+  it('the npm launcher\'s cmd.exe line: the entry as plain words the line takes unchanged', () => {
+    withWin32(() => {
+      const out = buildCodexSpawn({ sessionId: SID, realmLaunch: { ...linuxLaunch, executable: SHIM, env: winEnv }, codexOptions: { ...EFFORT, extraArgs: '--search' }, codexSandbox: { ...WIN, version: '0.170.0', mxc: { available: true, denyRead: false } } })
+      expect(out.commandLine).toContain('--ask-for-approval on-request -c windows.sandbox=mxc -c features.daemon_auto_start=false --search"')
+      expect(() => codexCmdExeTarget(SHIM, ['-c', 'windows.sandbox=mxc', '-c', 'windows.sandbox=elevated', '-c', ENTRY], winEnv)).not.toThrow()
+    })
+  })
+
+  it('the resume list: the picker hands the entry on with the flags', () => {
+    const res = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-cxsb-picker-')))
+    let pickDir: string | null = null
+    try {
+      fs.mkdirSync(path.join(res, 'scripts'), { mode: 0o700 })
+      fs.writeFileSync(path.join(res, 'scripts', 'codex-resume-picker.js'), '// staged for the test\n', { mode: 0o600 })
+      __markScriptFoldersCheckedForTests(res)
+      ;(globalThis as { __dasResDir?: string }).__dasResDir = res
+      const pickerLaunch = { ...linuxLaunch, env: { ...linuxLaunch.env, PATH: process.platform === 'win32' ? 'C:\\ccc-test-only\\nodejs' : '/usr/bin' } }
+      const out = buildCodexSpawn({ sessionId: SID, realmLaunch: pickerLaunch, codexOptions: PLAIN, useResumePicker: true, codexSandbox: { ...WIN, elevated: 'complete' } })
+      pickDir = out.pickFile ? path.dirname(out.pickFile) : null
+      entryAt(out.args, 'windows.sandbox=elevated')
+      keyAt(out.args)
+    } finally {
+      delete (globalThis as { __dasResDir?: string }).__dasResDir
+      if (pickDir) {
+        try { fs.rmSync(path.join(pickDir, 'pick.json'), { force: true }); fs.rmdirSync(pickDir) } catch { /* left for the OS */ }
+      }
+      fs.rmSync(res, { recursive: true, force: true })
+    }
+  })
+
+  it('a held launch: the relay rewrite keeps the entry, on an argument list and on the cmd.exe line', () => {
+    ;(globalThis as { __dasPort?: number }).__dasPort = 19333
+    const RELAY = { helperPath: 'C:\\aicc\\helper\\0.1.0-0123456789ab\\aicc-helper.exe', store: 'C:\\aicc\\helper\\store', sid: 'ag0123456789abcdef0123456789abcd' }
+    withWin32(() => {
+      const direct = buildCodexSpawn({ sessionId: SID, realmLaunch: { ...linuxLaunch, executable: EXE, env: winEnv }, codexOptions: PLAIN, codexSandbox: WIN })
+      const a = codexHeldToolLaunch(SID, { file: direct.cmd, args: direct.args, env: direct.env }, RELAY, 'win32') as { args: string[] }
+      entryAt(a.args)
+      const line = buildCodexSpawn({ sessionId: SID, realmLaunch: { ...linuxLaunch, executable: SHIM, env: winEnv }, codexOptions: PLAIN, codexSandbox: WIN })
+      const b = codexHeldToolLaunch(SID, { file: line.cmd, args: line.commandLine!, env: line.env }, RELAY, 'win32') as { args: string }
+      expect(typeof b.args).toBe('string')
+      expect(b.args.split(` -c ${ENTRY}`)).toHaveLength(2)
+    })
+  })
+
+  it('an exact resume: `resume <id>`, then the flags with the entry', () => {
+    const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-cxsb-resume-')))
+    try {
+      const uuid = '019dd000-0001-7000-8000-0000000000c3'
+      const at = new Date(Date.now() - 2 * 24 * 3600 * 1000)
+      const day = path.join(home, 'sessions', String(at.getUTCFullYear()), String(at.getUTCMonth() + 1).padStart(2, '0'), String(at.getUTCDate()).padStart(2, '0'))
+      fs.mkdirSync(day, { recursive: true })
+      const cwd = fs.realpathSync.native(os.tmpdir())
+      fs.writeFileSync(path.join(day, `rollout-2026-11-21T10-00-00-${uuid}.jsonl`), JSON.stringify({ timestamp: at.toISOString(), type: 'session_meta', payload: { id: uuid, cwd, cli_version: '0.155.1' } }) + '\n')
+      const realm = { ...linuxLaunch, sessionsDir: path.join(home, 'sessions'), env: { ...linuxLaunch.env, CODEX_HOME: home } }
+      const out = buildCodexSpawn({ sessionId: SID, realmLaunch: realm, cwd, codexOptions: PLAIN, resume: { uuid, cwd }, codexSandbox: WIN })
+      expect(out.args.slice(0, 2)).toEqual(['resume', uuid])
+      entryAt(out.args)
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  it('Unrestricted, or a launch off Windows: no entry', () => {
+    const unrestricted = buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: { ...PLAIN, permissionsPreset: 'unrestricted' }, codexSandbox: WIN })
+    expect(cValues(unrestricted.args).some((v) => v.startsWith('windows.'))).toBe(false)
+    const off = buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: PLAIN, codexSandbox: { windows: false } })
+    expect(off.args).toEqual(['-m', 'gpt-5.5', '--sandbox', 'workspace-write', '--ask-for-approval', 'on-request'])
+  })
+})

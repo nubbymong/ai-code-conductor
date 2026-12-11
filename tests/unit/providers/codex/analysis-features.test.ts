@@ -170,3 +170,37 @@ describe("the review's reasoning effort is one every listed Codex model offers (
     for (const m of models) expect(m.efforts ?? [], m.id).toContain(effort)
   })
 })
+
+// CXSB (2.1.3-beta.35, Part 5.2): the three runs that run no command (their
+// shell tools are off) carry the non-admin Windows sandbox on Windows, so no
+// Codex can start its administrator setup from a background run; no deny
+// entry and no permission profile; and nothing changes off Windows.
+describe('CXSB: the no-command runs\' Windows sandbox', async () => {
+  const { codexReviewCommandLine, CODEX_NO_COMMAND_RUN_SANDBOX } = await import('../../../../src/main/providers/codex/cli-runner')
+  const WIN_EXE = 'C:\\Tools\\codex.exe'
+  const winArgs = (op: 'review' | 'analysis' | 'insights'): readonly string[] => {
+    const cmd = codexCommandLine(WIN_EXE, op, 'win32', { SystemRoot: 'C:\\Windows' })
+    if ('refused' in cmd) throw new Error(cmd.refused)
+    return cmd.args
+  }
+
+  for (const op of ['review', 'analysis', 'insights'] as const) {
+    it(`${op}: on Windows its constant with the entry just before the prompt's -, and nothing else changed`, () => {
+      const args = winArgs(op)
+      expect(CODEX_NO_COMMAND_RUN_SANDBOX).toBe('windows.sandbox=unelevated')
+      expect(args.slice(-3)).toEqual(['-c', 'windows.sandbox=unelevated', '-'])
+      expect([...args.slice(0, -3), '-']).toEqual([...argvOf(op)])
+      expect(args.some((a) => a.startsWith('default_permissions') || a.startsWith('permissions.'))).toBe(false)
+    })
+    it(`${op}: off Windows, no entry`, () => {
+      expect(argvOf(op).some((a) => a.startsWith('windows.'))).toBe(false)
+    })
+  }
+
+  it('a review with a chosen model and effort carries it too', () => {
+    const cmd = codexReviewCommandLine(WIN_EXE, { model: 'gpt-5.5', effort: 'high' }, 'win32', { SystemRoot: 'C:\\Windows' })
+    if ('refused' in cmd) throw new Error(cmd.refused)
+    expect(cmd.args.slice(-3)).toEqual(['-c', 'windows.sandbox=unelevated', '-'])
+    expect(cmd.args).toContain('model_reasoning_effort=high')
+  })
+})

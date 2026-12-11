@@ -1037,3 +1037,226 @@ describe('CodexProvider telemetry (WP2 plan A13)', () => {
     expect(live.get(DIR)).toBeNull()
   })
 })
+
+// CXSB (2.1.3-beta.35, Part 1): what a launch's Windows sandbox is chosen
+// from, read before the launch and never by it: the account folder's own
+// administrator sandbox files (the marker's version; the users file only by
+// its presence), its saved choice in config.toml, the failure note, and
+// this machine's MXC check, which runs in the background with the runner's
+// ports and never in place.
+describe('CXSB: the facts of the Windows sandbox choice', async () => {
+  const d = await import('../../../../src/main/providers/codex/discovery')
+  const ROOT = process.platform === 'win32' ? 'C:\\acct' : '/acct'
+  const join = (...p: string[]) => (process.platform === 'win32' ? p.join('\\') : p.join('/'))
+  const marker = join(ROOT, '.sandbox', 'setup_marker.json')
+  const users = join(ROOT, '.sandbox-secrets', 'sandbox_users.json')
+  const config = join(ROOT, 'config.toml')
+  /** A fake disk: `files` by path; every read is recorded. */
+  function fakeFs(files: Record<string, string>, stamps: Record<string, number> = {}) {
+    const reads: string[] = []
+    const sfs = {
+      readSmall: (p: string) => { reads.push(p); return p in files ? files[p] : null },
+      fileStamp: (p: string) => (p in files ? { size: files[p].length, mtimeMs: stamps[p] ?? 1 } : null),
+    }
+    return { sfs, reads }
+  }
+
+  it.each([
+    ['no marker', {}, 'incomplete'],
+    ['marker at version 5 and the users file', { [marker]: '{"version":5}', [users]: 'SECRET' }, 'complete'],
+    ['marker at another version', { [marker]: '{"version":4}', [users]: 'SECRET' }, 'incomplete'],
+    ['marker at version 5, no users file', { [marker]: '{"version":5}' }, 'incomplete'],
+    ['marker not JSON', { [marker]: 'not json', [users]: 'SECRET' }, 'unreadable'],
+  ])('the administrator sandbox: %s', (_n, files, want) => {
+    const { sfs, reads } = fakeFs(files as Record<string, string>)
+    expect(d.readCodexElevatedSandbox(ROOT, sfs).state).toBe(want)
+    expect(reads).not.toContain(users)
+  })
+
+  it('a folder that is not an absolute path is not read', () => {
+    const { sfs, reads } = fakeFs({ [marker]: '{"version":5}', [users]: 'x' })
+    expect(d.readCodexElevatedSandbox('relative', sfs).state).toBe('incomplete')
+    expect(d.readCodexElevatedSandbox(undefined, sfs).state).toBe('incomplete')
+    expect(reads).toEqual([])
+  })
+
+  it.each([
+    ['a [windows] table', '[windows]\nsandbox = "elevated"\n', 'elevated'],
+    ['a literal string', "[windows]\nsandbox = 'unelevated' # chosen\n", 'unelevated'],
+    ['the dotted key', 'model = "gpt-5.5"\nwindows.sandbox = "elevated"\n', 'elevated'],
+    ['an inline table', 'windows = { sandbox = "unelevated" }\n', 'unelevated'],
+    ['another table\'s sandbox key', '[sandbox_workspace_write]\nsandbox = "elevated"\n', null],
+    ['a deeper table', '[windows.extra]\nsandbox = "elevated"\n', null],
+    ['a comment', '[windows]\n# sandbox = "elevated"\n', null],
+    ['nothing', '', null],
+  ])('the saved choice: %s', (_n, toml, want) => {
+    expect(d.codexSavedWindowsSandbox(toml)).toBe(want)
+  })
+
+  it('the saved choice is read from the folder\'s config.toml', () => {
+    const { sfs } = fakeFs({ [config]: '[windows]\nsandbox = "unelevated"\n' })
+    expect(d.readCodexSavedWindowsSandbox(ROOT, sfs)).toBe('unelevated')
+  })
+
+  it('a failure note holds until the folder\'s marker changes', () => {
+    const files = { [marker]: '{"version":5}', [users]: 'x' }
+    const stamps = { [marker]: 100 }
+    const { sfs } = fakeFs(files, stamps)
+    d.noteCodexElevatedFailed(ROOT, sfs)
+    expect(d.codexElevatedFailedHolds(ROOT, d.readCodexElevatedSandbox(ROOT, sfs).stamp)).toBe(true)
+    stamps[marker] = 200
+    expect(d.codexElevatedFailedHolds(ROOT, d.readCodexElevatedSandbox(ROOT, sfs).stamp)).toBe(false)
+    expect(d.codexElevatedFailedHolds(ROOT, d.readCodexElevatedSandbox(ROOT, sfs).stamp)).toBe(false)
+  })
+
+  it('the facts of a launch: the proven version, the machine\'s reading, the folder', () => {
+    const exe = process.platform === 'win32' ? 'C:\\tools\\codex.exe' : '/tools/codex'
+    d.noteCodexProven({ state: 'found', executable: exe, version: '0.170.0', compatibility: 'supported', checkedAt: 0 })
+    d.noteCodexMxcReading(exe, '0.170.0', { available: true, denyRead: false, build: '10.0.26100.9300' })
+    const { sfs } = fakeFs({ [marker]: '{"version":5}', [users]: 'x', [config]: '[windows]\nsandbox = "elevated"\n' })
+    const facts = d.codexWindowsSandboxFactsFor(exe, ROOT, sfs, 'win32')
+    expect(facts).toEqual({ windows: true, version: '0.170.0', mxc: { available: true, denyRead: false, build: '10.0.26100.9300' }, elevated: 'complete', savedChoice: 'elevated', elevatedFailed: false })
+    expect(d.codexWindowsSandboxFactsFor('/another/codex', ROOT, sfs, 'win32').version).toBeNull()
+    expect(d.forgetCodexMxcReadings()).toBe(true)
+    expect(d.codexMxcReadingFor(exe, '0.170.0')).toBeNull()
+    d.noteCodexProven({ state: 'missing', checkedAt: 0, compatibility: 'unknown' })
+  })
+})
+
+describe('CXSB: this machine\'s MXC check (checkCodexMxc)', async () => {
+  const d = await import('../../../../src/main/providers/codex/discovery')
+  const { codexCommandLine } = await import('../../../../src/main/providers/codex/cli-runner')
+  const EXE = 'C:\\tools\\codex.exe'
+  type Run = { exitCode: number | null; stdout: string; stderr: string; timedOut: boolean; spawnError?: string; killSettled?: Promise<void> }
+  const ok = (stdout: string, exitCode: number | null = 0, stderr = ''): Run => ({ exitCode, stdout, stderr, timedOut: false })
+  function deps(answers: Run[], over: Partial<{ platform: NodeJS.Platform; version: string }> = {}) {
+    const runs: Array<{ args: string[]; cwd: string; home: string | undefined }> = []
+    let disposed = 0
+    return {
+      runs,
+      disposed: () => disposed,
+      deps: {
+        platform: over.platform ?? 'win32',
+        executable: EXE,
+        version: over.version ?? '0.170.0',
+        env: { SystemRoot: 'C:\\Windows', PATH: 'C:\\Windows\\System32' },
+        scratch: () => ({ home: 'C:\\t\\ccc-mxc-check-1\\home', cwd: 'C:\\t\\ccc-mxc-check-1\\run', dispose: () => { disposed++ } }),
+        run: async (cmd: { args: string[]; cwd: string }, env: Record<string, string>) => {
+          runs.push({ args: cmd.args, cwd: cmd.cwd, home: env.CODEX_HOME })
+          return (answers.shift() ?? ok('', 1)) as never
+        },
+        windowsBuild: async () => '10.0.26320.10137',
+      },
+    }
+  }
+
+  it('is Codex\'s own documented command, and a deny run of the check\'s own profile', () => {
+    const a = codexCommandLine(EXE, 'sandbox-mxc', 'win32', { SystemRoot: 'C:\\Windows' }) as { args: string[] }
+    expect(a.args).toEqual(['-c', 'windows.sandbox=mxc', 'sandbox', '--include-managed-config', '--permission-profile', ':workspace', '--', 'cmd.exe', '/d', '/c', 'echo', 'MXC_OK'])
+    const b = codexCommandLine(EXE, 'sandbox-mxc-deny', 'win32', { SystemRoot: 'C:\\Windows' }) as { args: string[] }
+    expect(b.args).toContain('permissions.aicc_mxc_check.filesystem.:workspace_roots.aicc-deny-probe=deny')
+    expect(b.args.slice(-6)).toEqual(['cmd.exe', '/d', '/c', 'type', 'aicc-deny-probe', 'aicc-open-probe'])
+  })
+
+  it('passed, and a deny entry held: both runs in the empty run folder and home, then the folders go', async () => {
+    const t = deps([ok('MXC_OK\r\n'), ok('AICC_OPEN_PROBE\r\n', 1, 'Access is denied.')])
+    const r = await d.checkCodexMxc(t.deps)
+    expect(r).toMatchObject({ available: true, denyRead: true, build: '10.0.26320.10137' })
+    expect(t.runs).toHaveLength(2)
+    for (const run of t.runs) {
+      expect(run.cwd).toBe('C:\\t\\ccc-mxc-check-1\\run')
+      expect(run.home).toBe('C:\\t\\ccc-mxc-check-1\\home')
+    }
+    expect(t.disposed()).toBe(1)
+  })
+
+  it('passed, and the denied file was read: no deny entries with MXC here', async () => {
+    const t = deps([ok('MXC_OK\n'), ok('AICC_DENY_PROBE\nAICC_OPEN_PROBE\n')])
+    expect(await d.checkCodexMxc(t.deps)).toMatchObject({ available: true, denyRead: false })
+  })
+
+  it('passed, and the deny run never ran its command (its profile refused): no deny entries', async () => {
+    const t = deps([ok('MXC_OK\n'), ok('', 1, 'unknown permission profile')])
+    expect(await d.checkCodexMxc(t.deps)).toMatchObject({ available: true, denyRead: false })
+  })
+
+  it.each([
+    ['a non-zero exit', ok('MXC_OK\n', 1, 'native MXC is unavailable')],
+    ['no MXC_OK', ok('something else\n')],
+    ['no answer in time', { exitCode: null, stdout: '', stderr: '', timedOut: true }],
+  ])('not available: %s, with Codex\'s own words, and no second run', async (_n, first) => {
+    const t = deps([first as Run])
+    const r = await d.checkCodexMxc(t.deps)
+    expect(r.available).toBe(false)
+    expect(r.denyRead).toBe(false)
+    expect(r.detail.startsWith('not available')).toBe(true)
+    expect(t.runs).toHaveLength(1)
+    expect(t.disposed()).toBe(1)
+  })
+
+  it('never asked off Windows or below 0.162.0', async () => {
+    const off = deps([ok('MXC_OK\n')], { platform: 'linux' })
+    expect((await d.checkCodexMxc(off.deps)).available).toBe(false)
+    const old = deps([ok('MXC_OK\n')], { version: '0.161.0' })
+    expect((await d.checkCodexMxc(old.deps)).available).toBe(false)
+    expect(off.runs.length + old.runs.length).toBe(0)
+  })
+
+  it('its folders go only once a run still being ended has ended', async () => {
+    let end!: () => void
+    const settled = new Promise<void>((res) => { end = res })
+    const t = deps([{ ...ok('', null), timedOut: true, killSettled: settled }])
+    await d.checkCodexMxc(t.deps)
+    expect(t.disposed()).toBe(0)
+    end()
+    await settled
+    await new Promise((r) => setTimeout(r, 0))
+    expect(t.disposed()).toBe(1)
+  })
+
+  it('a tab\'s facts start no process, and the check runs nothing in place', async () => {
+    vi.mocked(execFileSync).mockClear()
+    vi.mocked(execSync).mockClear()
+    vi.mocked(execFile).mockClear()
+    d.codexWindowsSandboxFactsFor(EXE, 'C:\\acct', { readSmall: () => null, fileStamp: () => null }, 'win32')
+    await d.checkCodexMxc(deps([ok('MXC_OK\n'), ok('AICC_OPEN_PROBE\n')]).deps)
+    expect(vi.mocked(execFileSync)).not.toHaveBeenCalled()
+    expect(vi.mocked(execSync)).not.toHaveBeenCalled()
+    expect(vi.mocked(execFile)).not.toHaveBeenCalled()
+  })
+})
+
+describe('CXSB: the MXC check\'s folders (codexMxcScratch)', async () => {
+  const { codexMxcScratch, removeCodexMxcScratch, CODEX_MXC_SCRATCH_PREFIX } = await import('../../../../src/main/providers/codex')
+  const realFs = await vi.importActual<typeof import('fs')>('fs')
+  const realOs = await vi.importActual<typeof import('os')>('os')
+  const pathMod = await import('path')
+
+  it('a fresh home and run folder with the two probes, all gone after', () => {
+    const parent = realFs.realpathSync.native(realFs.mkdtempSync(pathMod.join(realOs.tmpdir(), 'ccc-cxsb-parent-')))
+    try {
+      const s = codexMxcScratch(parent)
+      expect(realFs.readdirSync(s.home)).toEqual([])
+      expect(realFs.readdirSync(s.cwd).sort()).toEqual(['aicc-deny-probe', 'aicc-open-probe'])
+      expect(pathMod.basename(pathMod.dirname(s.cwd)).startsWith(CODEX_MXC_SCRATCH_PREFIX)).toBe(true)
+      s.dispose()
+      expect(realFs.readdirSync(parent)).toEqual([])
+    } finally {
+      realFs.rmSync(parent, { recursive: true, force: true })
+    }
+  })
+
+  it('removes only a folder of its own prefix directly in the parent', () => {
+    const removed: string[] = []
+    const rm = (p: string) => { removed.push(p) }
+    const parent = pathMod.resolve('/t')
+    expect(removeCodexMxcScratch('', parent, rm)).toBe(false)
+    expect(removeCodexMxcScratch('relative/ccc-mxc-check-1', parent, rm)).toBe(false)
+    expect(removeCodexMxcScratch(pathMod.join(parent, 'other-1'), parent, rm)).toBe(false)
+    expect(removeCodexMxcScratch(pathMod.join(parent, CODEX_MXC_SCRATCH_PREFIX), parent, rm)).toBe(false)
+    expect(removeCodexMxcScratch(pathMod.join(parent, 'x', 'ccc-mxc-check-1'), parent, rm)).toBe(false)
+    expect(removed).toEqual([])
+    expect(removeCodexMxcScratch(pathMod.join(parent, 'ccc-mxc-check-1'), parent, rm)).toBe(true)
+    expect(removed).toEqual([pathMod.join(parent, 'ccc-mxc-check-1')])
+  })
+})
