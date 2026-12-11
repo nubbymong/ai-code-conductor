@@ -19,10 +19,12 @@ release, tests for both destinations and duplicates, no release published to tes
    `node scripts/release-discord-notify.mjs`. Nothing else in release.yml changed. It sits in
    the release job, not in a workflow on `release: published`, because a release published
    with GITHUB_TOKEN starts no other workflow. A second `ci(release)` commit added the time
-   limit and an exact reason when a release fails the published check.
-2. `test(release)`, three commits: tests/unit/scripts/release-discord-notify.test.ts, 43 tests
-   (see below); the later two added the checks four mutants asked for (a partial token, an API
-   draft, an answer under another tag, the time limit).
+   limit and an exact reason when a release fails the published check; a third made the
+   command-line wrapper an exported runCli (same behaviour), so its test needs no process.
+2. `test(release)`, four commits: tests/unit/scripts/release-discord-notify.test.ts, 45 tests
+   (see below); the middle two added the checks four mutants asked for (a partial token, an
+   API draft, an answer under another tag, the time limit); the last replaced the two checks
+   that spawned node (see "CI" below).
 3. `docs(release)`: docs/versioning.md, "Discord announcements".
 
 ### The script
@@ -77,19 +79,30 @@ If the post succeeds but the record cannot be saved, the warning says a re-run w
 ### Tests and mutants
 
 tests/unit/scripts/release-discord-notify.test.ts drives main() through one fake fetch for
-GitHub and Discord (no network) and runs the command line for real on its skip paths. It covers
+GitHub and Discord (no network) and drives the command line (runCli) in-process. It covers
 both destinations, dev / dry run / unpublished / draft (nothing sent, exit 0), mentions,
 sizes, the key and record, retry / rolling re-release / repaired draft, the record only after
 a 2xx, 429 then 2xx, 5xx exhausted, a refused webhook, a failed record write, missing and
 malformed secrets, no secret or any 12 characters of a token in any printed line, and the
 release.yml step as GitHub runs it (final step, after verify and publish_final, its `if`
 evaluated, continue-on-error, a time limit, env-only secrets, the env the script reads,
-contents: write). Nineteen mutants on a green baseline, each red on the final tree: route
+contents: write). Twenty mutants on a green baseline, each red on the final tree: route
 swapped, dev routed (script and workflow), mentions allowed, mention text kept, duplicate check
 removed, record written before the 2xx, warning path exiting 1, URL printed, redaction off, a
 cut before redaction, continue-on-error removed, dry_run guard removed, a secret passed in
 `run`, unpublished not skipped, re-release not said, a draft accepted as published, an answer
-under another tag accepted, the time limit removed.
+under another tag accepted, the time limit removed, the command line's failure path exiting 1.
+
+### CI
+
+ci.yml dispatch 48712143748 (windows_tests) on 487176160: Test part 1 of 4 failed on both
+windows-2025 and windows-11-arm at tests/unit/meta/host-quarantine-headers.test.ts, which named
+tests/unit/scripts/release-discord-notify.test.ts (processes): its two command-line checks
+spawned node. Fixed by the runCli commits above, not by a re-run. The same run's Test part 2 of
+4 (windows-2025) failed at tests/unit/providers/review-support.test.ts, "100 KB of near-miss
+input is redacted in well under the time a run waits" (best of three 182.5 ms against a 150 ms
+bound), a wall-clock check on code this lane does not touch; the same part passed on
+windows-11-arm. Left to its owner: the lane's scope does not include that file.
 
 ### ADR-009 note for planning #320 (betas skip the pass; one round before stable)
 
