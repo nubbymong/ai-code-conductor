@@ -50,7 +50,11 @@ the user's: Codex writes it when the user answers its question.
    running, its failure and its question are read from the screen and shown
    as a held toast on the tab (Stop, or Restart). A session that shows the
    setup after a launch given MXC or the administrator sandbox is noted,
-   and its next start takes the next rule.
+   and its next start takes the next rule. Codex's refusal to run a command
+   in MXC is read only on a run whose launch was given MXC, and only on a
+   row of Codex's own shape (its glyphs and its own error words before the
+   words, as its source builds the row), so a command's output that shows
+   the words in code is not one.
 5. **An administrator sandbox already set up is left alone.** The app does
    not remove it; Codex's own `codex sandbox uninstall` (0.162.0 or later,
    run as administrator) is the way, and the Feature Guide gives it.
@@ -78,9 +82,17 @@ the user's: Codex writes it when the user answers its question.
   No run exercises the screens' layout or a command under MXC.
 - An administrator sandbox removed with `codex sandbox uninstall` leaves
   the account folder's marker, so the rule keeps giving it until the
-  account's own config chooses the non-admin sandbox; the Feature Guide
-  says so. A Codex whose sandbox accounts no longer sign in sets itself up
+  account's own config chooses the non-admin sandbox: the `sandbox =
+  "elevated"` line Codex's own setup wrote under `[windows]` changed to
+  `"unelevated"` (added only where there is none; a second key is a TOML
+  error that stops Codex). The Feature Guide says so, and the app reads a
+  file that sets the key twice as no saved choice. A Codex whose sandbox accounts no longer sign in sets itself up
   again at a command (a Windows administrator prompt the TUI does not
   show), read from Codex's source and not run.
 - Another Windows machine gets the non-admin sandbox until its Check
   carries its sandbox facts; a known issue says so.
+- A kept MXC answer is keyed by the program, its version and the Windows
+  build, where the build is the system's version plus the size and change
+  time of System32's processmodel.dll, so a cumulative update that replaces
+  MXC's host asks the check again without starting a process to read the
+  update number.
