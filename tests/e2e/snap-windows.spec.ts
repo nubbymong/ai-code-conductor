@@ -319,6 +319,7 @@ import { nextFirstScreen, FOOTER, type FirstScreenAnswer } from './helpers/codex
 import { pathWithoutCodex } from './helpers/fake-codex'
 import { isolatedHomeDir } from './helpers/isolated-env'
 import { launchPathAppLog, launchPathMainLines, localEvidenceScrub, scrubEvidence, showsPowerShellPrompt, type EvidenceScrub } from './helpers/launch-evidence'
+import { claudePromptBox, claudeScreenAtRest } from './helpers/claude-ready'
 
 /** A Claude Code the app supports (CLAUDE_MIN_MANAGED_CLI_VERSION, as
  *  onboarding-provider-select.spec.ts's stand-in answers). */
@@ -2152,8 +2153,8 @@ async function launchClaudePasteApp(name: string): Promise<{ standIn: StandIn; p
   return { standIn, projectDir }
 }
 
-/** Claude Code's prompt box on screen: a rule, the pointer row, a rule. */
-const CLAUDE_READY_RE = /(?:^|\n) {0,2}\u2500{8,} *\n {0,2}[\u276f>](?: [^\n]*)?\n {0,2}\u2500{8,}/u
+// Claude Code's prompt box and its at-rest reading: tests/e2e/helpers/claude-ready.ts, shared with the paste spec. The top
+// border is read by the product's own rule, so the session's name drawn in it (since 2.1.3-beta.34, lane NS) does not hide the box.
 /** Claude Code's first screens and what answers each (as probe P11 answers them). */
 const CLAUDE_FIRST_SCREENS: Array<{ re: RegExp; keys: string[] }> = [
   // 2.1.332's folder trust (probe run 46127035163): "No, exit" first and
@@ -2169,7 +2170,7 @@ const CLAUDE_FIRST_SCREENS: Array<{ re: RegExp; keys: string[] }> = [
 let claudeSid = ''
 /** Claude Code at its prompt, at rest (no turn running), on two reads. */
 async function claudeAtRest(): Promise<boolean> {
-  const read = async () => { const t = await terminalText(ctx!.page); return CLAUDE_READY_RE.test(t) && !/esc to interrupt/i.test(t) }
+  const read = async () => claudeScreenAtRest(await terminalText(ctx!.page))
   if (!(await read())) return false
   await sleep(300)
   return read()
@@ -2201,7 +2202,7 @@ async function openClaudePasteTab(projectDir: string, label: string): Promise<vo
       const text = await terminalText(page)
       if (Date.now() >= nextShot) { shots.push({ atMs: Date.now() - started, screen: text.split('\n').filter((l) => l.trim()).slice(-30) }); nextShot = Date.now() + 5_000 }
       const first = CLAUDE_FIRST_SCREENS.find((s) => s.re.test(text) && answered.filter((a) => a === s.re.source).length < 3)
-      if (first && !CLAUDE_READY_RE.test(text)) {
+      if (first && !claudePromptBox(text)) {
         answered.push(first.re.source)
         for (const k of first.keys) { await ptyWrite(page, claudeSid, k); await sleep(300) }
         await sleep(700)

@@ -125,7 +125,7 @@ import { isolatedHomeDir } from './helpers/isolated-env'
 import { macPictureFormats, linuxPictureFormats, osClipboardFormat, type PictureFormat } from '../../src/main/paste/picture-formats'
 import { pasteToastShown, readToast } from './helpers/paste-toast-words'
 import { resolveCdpPort } from '../../src/shared/cdp-ports'
-import { TOP_BORDER_ROW_RE } from '../../src/shared/claude-screen'
+import { claudePromptBox, claudeScreenAtRest } from './helpers/claude-ready'
 
 /** GitHub compares the dispatch input without case (ci.yml), so it is read in lower case. */
 const MODE = (process.env.PASTE_E2E ?? '').toLowerCase()
@@ -382,20 +382,8 @@ function toolsHere(): Record<string, string | null> {
 
 // ── tabs ───────────────────────────────────────────────────────────────────
 const screenOf = async (page: Page): Promise<string> => (await terminalRows(page)).map((r) => r.replace(/\s+$/, '')).join('\n')
-/**
- * Claude Code's prompt box: its top border, the prompt row, then the plain bottom rule, on three rows in a row. The top
- * border is read by the product's own rule (src/shared/claude-screen.ts TOP_BORDER_ROW_RE): a plain rule, or one that
- * carries the session's name at its right end. Since 2.1.3-beta.34 (lane NS) the app starts every local tab with its
- * name (--name), and Claude Code draws that name in the top border ("──── Paste Claude ─"), so the plain rule this
- * read alone until then was never drawn and each start waited out START_MS (run 48735509319, macOS and Ubuntu). The
- * prompt row and the bottom rule are read as before.
- */
-const CLAUDE_PROMPT_ROW_RE = /^ {0,2}[❯>](?: .*)?$/u
-const CLAUDE_BOTTOM_RULE_RE = /^ {0,2}─{8,}/u
-function claudePromptBox(screen: string): boolean {
-  const rows = screen.split('\n')
-  return rows.some((row, i) => i + 2 < rows.length && TOP_BORDER_ROW_RE.test(row) && CLAUDE_PROMPT_ROW_RE.test(rows[i + 1]) && CLAUDE_BOTTOM_RULE_RE.test(rows[i + 2]))
-}
+// Claude Code at its prompt box and at rest: tests/e2e/helpers/claude-ready.ts, shared with the Snap spec (its top border
+// carries the session's name since 2.1.3-beta.34, lane NS; run 48735509319).
 const CLAUDE_FIRST_SCREENS: Array<{ re: RegExp; keys: string[] }> = [
   { re: /No, exit[\s\S]*Yes, I trust this folder/, keys: ['\u001b[B', '\r'] },
   { re: /text style|Dark mode/i, keys: ['\r'] },
@@ -410,8 +398,7 @@ function codexAtRest(screen: string): boolean {
   for (let i = shown.length - 1; i >= 1; i--) if (FOOTER.test(shown[i])) return /^ ?›(?: |$)/.test(shown[i - 1]) && !/esc to interrupt/i.test(screen)
   return false
 }
-const claudeAtRest = (screen: string) => claudePromptBox(screen) && !/esc to interrupt/i.test(screen)
-const atRest = async (cli: 'claude' | 'codex') => { const s = await screenOf(ctx!.page); return cli === 'codex' ? codexAtRest(s) : claudeAtRest(s) }
+const atRest = async (cli: 'claude' | 'codex') => { const s = await screenOf(ctx!.page); return cli === 'codex' ? codexAtRest(s) : claudeScreenAtRest(s) }
 
 async function openClaudeTab(projectDir: string): Promise<void> {
   const page = ctx!.page
@@ -438,7 +425,7 @@ async function openClaudeTab(projectDir: string): Promise<void> {
       await sleep(700)
       continue
     }
-    if (claudeAtRest(text)) { await sleep(300); if (await atRest('claude')) { save('claude-start', { answered, ms: START_MS - (deadline - Date.now()) }); return } }
+    if (claudeScreenAtRest(text)) { await sleep(300); if (await atRest('claude')) { save('claude-start', { answered, ms: START_MS - (deadline - Date.now()) }); return } }
     await sleep(250)
   }
   const screen = (await screenOf(page)).split('\n').filter((l) => l.trim()).slice(-25)
