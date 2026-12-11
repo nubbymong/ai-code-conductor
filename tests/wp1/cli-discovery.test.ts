@@ -1324,6 +1324,11 @@ const REVIEW_ARGV = [
   '--disable', 'multi_agent_v2', '--disable', 'sleep_tool', '--disable', 'code_mode', '--disable', 'code_mode_host',
   '-c', 'web_search=disabled', '-c', 'model_reasoning_effort=medium', '-c', 'agents.enabled=false', '-',
 ]
+/** 2.1.3-beta.35 (CXSB): on Windows a run that runs no command carries the
+ *  non-admin Windows sandbox just before its prompt's `-`
+ *  (cli-runner.ts CODEX_NO_COMMAND_RUN_SANDBOX); elsewhere nothing. */
+const onWindows = (argv: readonly string[]): string[] => [...argv.slice(0, -1), '-c', 'windows.sandbox=unelevated', '-']
+
 describe('the Codex reviewer (WP2 5a)', () => {
   const jsonl = (...events: unknown[]) => events.map((e) => JSON.stringify(e)).join('\n') + '\n'
   const turn = (input: number, cached: number, output: number) => ({ type: 'turn.completed', usage: { input_tokens: input, cached_input_tokens: cached, cache_write_input_tokens: 0, output_tokens: output, reasoning_output_tokens: 0 } })
@@ -1352,7 +1357,7 @@ describe('the Codex reviewer (WP2 5a)', () => {
     const p = createCodexReviewOperations({ platform: 'win32', runDeps: () => deps }).run(input())
     const s = spawned[0]
     expect(s.file).toBe('C:\\Tools\\codex.exe')
-    expect(s.args).toEqual(REVIEW_ARGV)
+    expect(s.args).toEqual(onWindows(REVIEW_ARGV))
     expect(s.opts).toMatchObject({ cwd: 'D:\\proj', shell: false, windowsVerbatimArguments: false })
     expect(s.child.stdin!.end).toHaveBeenCalledWith(input().prompt)
     expect(s.args.join(' ')).not.toContain('OPENAI_API_KEY')
@@ -1380,7 +1385,7 @@ describe('the Codex reviewer (WP2 5a)', () => {
     void createCodexReviewOperations({ platform: 'win32', runDeps: () => deps }).run(input({ executable: 'C:\\npm\\codex.cmd' }))
     const s = spawned[0]
     expect(s.file).toBe('C:\\Windows\\System32\\cmd.exe')
-    expect(s.args).toEqual(['/d', '/v:off', '/s', '/c', '""C:\\npm\\codex.cmd" ' + REVIEW_ARGV.join(' ') + '"'])
+    expect(s.args).toEqual(['/d', '/v:off', '/s', '/c', '""C:\\npm\\codex.cmd" ' + onWindows(REVIEW_ARGV).join(' ') + '"'])
     expect(s.opts).toMatchObject({ cwd: 'D:\\proj', windowsVerbatimArguments: true })
     expect(s.child.stdin!.end).toHaveBeenCalledWith(input().prompt)
   })
@@ -1536,10 +1541,10 @@ describe('the Codex reviewer: a chosen model and effort (nubbymong/aicc_planning
     void createCodexReviewOperations({ platform: 'win32', runDeps: () => deps }).run(input({ executable: 'C:\\npm\\codex.cmd', model: 'gpt-6.1-sol', effort: 'xhigh' }) as never)
     void createCodexReviewOperations({ platform: 'linux', runDeps: () => deps }).run(input({ executable: '/usr/bin/codex', cwd: '/proj', env: { CODEX_HOME: '/h' }, effort: 'low' }) as never)
     expect(spawned).toHaveLength(3)
-    expect(spawned[0].args).toEqual(chosen('gpt-6.1-sol', 'high'))
+    expect(spawned[0].args).toEqual(onWindows(chosen('gpt-6.1-sol', 'high')))
     expect(spawned[0].opts).toMatchObject({ shell: false, windowsVerbatimArguments: false })
     expect(spawned[1].file).toBe('C:\\Windows\\System32\\cmd.exe')
-    expect(spawned[1].args).toEqual(['/d', '/v:off', '/s', '/c', '""C:\\npm\\codex.cmd" ' + chosen('gpt-6.1-sol', 'xhigh').join(' ') + '"'])
+    expect(spawned[1].args).toEqual(['/d', '/v:off', '/s', '/c', '""C:\\npm\\codex.cmd" ' + onWindows(chosen('gpt-6.1-sol', 'xhigh')).join(' ') + '"'])
     expect(spawned[2].args).toEqual(chosen(undefined, 'low'))
     for (const s of spawned) expect(s.child.stdin!.end).toHaveBeenCalledWith('Review this.')
   })
@@ -2457,7 +2462,7 @@ describe('the text-only analysis run (P3.9 round 1)', () => {
     void ops.run(input({ purpose: 'analysis' }))
     void ops.run(input({ purpose: 'review' }))
     void ops.run(input())
-    expect(spawned.map((s) => s.args)).toEqual([ANALYSIS, REVIEW, REVIEW])
+    expect(spawned.map((s) => s.args)).toEqual([onWindows(ANALYSIS), onWindows(REVIEW), onWindows(REVIEW)])
     expect(spawned[0].opts).toMatchObject({ cwd: 'D:\\runs\\ccc-sentinel-codex-x', shell: false })
     expect(spawned[0].child.stdin!.end).toHaveBeenCalledWith('Analyse these notes.')
   })
@@ -2482,7 +2487,7 @@ describe('the text-only analysis run (P3.9 round 1)', () => {
     const { deps, spawned } = fakeDeps()
     void createCodexReviewOperations({ platform: 'win32', runDeps: () => deps }).run(input({ purpose: 'analysis', executable: 'C:\\npm\\codex.cmd' }))
     expect(spawned[0].file).toBe('C:\\Windows\\System32\\cmd.exe')
-    expect(spawned[0].args).toEqual(['/d', '/v:off', '/s', '/c', '""C:\\npm\\codex.cmd" ' + ANALYSIS.join(' ') + '"'])
+    expect(spawned[0].args).toEqual(['/d', '/v:off', '/s', '/c', '""C:\\npm\\codex.cmd" ' + onWindows(ANALYSIS).join(' ') + '"'])
     expect(codexCommandLine('/usr/bin/codex', 'analysis', 'linux', {})).toEqual({ file: '/usr/bin/codex', args: ANALYSIS, verbatim: false, cwd: '/usr/bin' })
   })
 

@@ -115,7 +115,9 @@ describe('the run', () => {
     const p = createCodexBackgroundOperations({ platform: 'win32', runDeps: () => deps }).run(input())
     const s = spawned[0]
     expect(s.file).toBe('C:\\Tools\\codex.exe')
-    expect(s.args).toEqual(['exec', '--json', '-s', 'read-only', '--skip-git-repo-check', '-'])
+    // CXSB (2.1.3-beta.35): on Windows the run's sandbox by the launch's rule
+    // (nothing set up in its account folder: the non-admin one).
+    expect(s.args).toEqual(['exec', '--json', '-c', 'windows.sandbox=unelevated', '-s', 'read-only', '--skip-git-repo-check', '-'])
     expect(s.opts).toMatchObject({ cwd: 'D:\\work\\proj', shell: false, windowsHide: true })
     const env = s.opts.env as Record<string, string>
     expect(env.CODEX_HOME).toBe(ENV.CODEX_HOME)
@@ -131,7 +133,7 @@ describe('the run', () => {
   it('skip-permissions runs workspace-write; the model and effort reach the argv', async () => {
     const { deps, spawned } = fakeDeps()
     const p = createCodexBackgroundOperations({ platform: 'win32', runDeps: () => deps }).run(input({ skipPermissions: true, model: 'gpt-5.5', effort: 'medium' }))
-    expect(spawned[0].args).toEqual(['exec', '--json', '-m', 'gpt-5.5', '-c', 'model_reasoning_effort=medium', '-s', 'workspace-write', '--skip-git-repo-check', '-'])
+    expect(spawned[0].args).toEqual(['exec', '--json', '-m', 'gpt-5.5', '-c', 'model_reasoning_effort=medium', '-c', 'windows.sandbox=unelevated', '-s', 'workspace-write', '--skip-git-repo-check', '-'])
     spawned[0].child.emit('close', 0)
     await p
   })
@@ -609,5 +611,48 @@ describe('the run', () => {
     const posix = fakeDeps('linux')
     const r = await createCodexBackgroundOperations({ platform: 'linux', runDeps: () => posix.deps }).run(input({ executable: '/usr/bin/codex', cwd: 'rel/proj' }))
     expect(r).toMatchObject({ ok: false, code: 'not-started' })
+  })
+})
+
+// CXSB (2.1.3-beta.35, Part 5.2): a cloud agent's exec on Windows gets the
+// Windows sandbox by the launch's rule, from what main reads of the program
+// and of the run's account folder (its CODEX_HOME), before the run; never off
+// Windows; never a word the rule does not give.
+describe('CXSB: the Windows sandbox of an agent run', () => {
+  it('the argv carries the entry before -s, and refuses a word it does not know', () => {
+    for (const w of ['mxc', 'elevated', 'unelevated'] as const) {
+      expect(codexAgentArgs({ sandbox: 'workspace-write', windowsSandbox: w })).toEqual(['exec', '--json', '-c', `windows.sandbox=${w}`, '-s', 'workspace-write', '--skip-git-repo-check', '-'])
+    }
+    expect(codexAgentArgs({ sandbox: 'read-only', windowsSandbox: null })).toEqual(['exec', '--json', '-s', 'read-only', '--skip-git-repo-check', '-'])
+    expect(codexAgentArgs({ sandbox: 'read-only', windowsSandbox: 'admin' as never })).toEqual({ refused: 'not a Windows sandbox an agent runs in' })
+  })
+
+  it.each([
+    ['the administrator sandbox complete for the account', { windows: true, version: '0.155.1', elevated: 'complete' as const }, false, 'elevated'],
+    ['MXC passed on 0.170.0, skip-permissions (Auto)', { windows: true, version: '0.170.0', mxc: { available: true, denyRead: true } }, true, 'mxc'],
+    ['nothing set up', { windows: true, version: '0.155.1', elevated: 'incomplete' as const }, true, 'unelevated'],
+    ['the facts throwing', null, false, 'unelevated'],
+  ])('on Windows, %s: windows.sandbox=%s', async (_n, facts, skip, want) => {
+    const { deps, spawned } = fakeDeps()
+    const asked: Array<[string, string | undefined]> = []
+    const sandboxFacts = (exe: string, home: string | undefined) => { asked.push([exe, home]); if (!facts) throw new Error('unreadable'); return facts }
+    const p = createCodexBackgroundOperations({ platform: 'win32', runDeps: () => deps, sandboxFacts }).run(input({ skipPermissions: skip }))
+    expect(asked).toEqual([['C:\\Tools\\codex.exe', ENV.CODEX_HOME]])
+    const at = spawned[0].args.indexOf(`windows.sandbox=${want}`)
+    expect(at).toBeGreaterThan(1)
+    expect(spawned[0].args[at - 1]).toBe('-c')
+    expect(spawned[0].args.filter((a) => a.startsWith('windows.'))).toHaveLength(1)
+    spawned[0].child.emit('close', 0)
+    await p
+  })
+
+  it('off Windows: no entry, and nothing is read', async () => {
+    const { deps, spawned } = fakeDeps('linux')
+    const sandboxFacts = vi.fn(() => ({ windows: true }))
+    const p = createCodexBackgroundOperations({ platform: 'linux', runDeps: () => deps, sandboxFacts }).run(input({ executable: '/opt/codex', cwd: '/work/proj' }))
+    expect(spawned[0].args.some((a) => a.startsWith('windows.'))).toBe(false)
+    expect(sandboxFacts).not.toHaveBeenCalled()
+    spawned[0].child.emit('close', 0)
+    await p
   })
 })

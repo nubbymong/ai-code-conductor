@@ -32,7 +32,8 @@
 // launch waits for the help folder's runs to end.
 import * as fs from 'fs'
 import * as path from 'path'
-import { atomicWriteSecure, hardenCredentialDir, hardenCredentialDirOffThread, mkdirSecure } from '../account-profiles'
+import { atomicWriteSecure, credentialDirHardeningStartsIcacls, hardenCredentialDir, hardenCredentialDirOffThread, mkdirSecure } from '../account-profiles'
+import { startWorkOffThreadOnly } from '../start-off-thread'
 import { removeNoFollow } from '../help-workspace'
 import { logWarn } from '../debug-logger'
 import { peekClaudeCliVersion, probeClaudeCliVersion } from '../claude-cli-version'
@@ -120,8 +121,10 @@ function aheadDeps(): AskModAheadDeps {
  *  - for a Claude Code that takes the mod, its folder made and hardened to
  *    its owner off the main thread (hardenCredentialDirOffThread, with the
  *    read that proves it), so ensureAskMod's own hardening, on the main
- *    thread, finds it proven and starts no icacls. Past the wait, ensureAskMod
- *    hardens it itself, as before.
+ *    thread, finds it proven and starts no icacls. Past the wait, once main
+ *    has armed it (Windows, planning #579), ensureAskMod starts no icacls
+ *    either: that launch goes without the mod; unarmed it hardens the folder
+ *    itself, as before.
  * Resolves to the version to judge the mod by. Never rejects.
  */
 export async function askModAhead(resourcesDir: string, given?: AskModAheadDeps): Promise<string | null> {
@@ -184,6 +187,15 @@ export function ensureAskMod(resourcesDir: string, appVersion = ''): string | nu
   const dir = askModDir(resourcesDir)
   try {
     mkdirSecure(dir)
+    // 2.1.3-beta.35 (planning #579): once main has armed it (Windows), a
+    // session start runs no icacls on the main thread. A folder the work
+    // ahead (askModAhead) did not prove in time is made owner-only off the
+    // thread for the next launch, and this one starts without the mod.
+    if (startWorkOffThreadOnly() && credentialDirHardeningStartsIcacls(dir)) {
+      void hardenCredentialDirOffThread(dir, { readBackAfterWrite: true })
+      logWarn('[ask-mod] the Ask Conductor mod\'s folder was not made owner-only ahead of the start; Ask Conductor starts without the mod this time, and the folder is made owner-only off the main thread for the next one')
+      return null
+    }
     hardenCredentialDir(dir)
     for (const name of fs.readdirSync(dir)) removeNoFollow(path.join(dir, name))
     const files = askModFiles(appVersion)

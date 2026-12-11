@@ -26,9 +26,9 @@
    "reason": "git by the full path findOnPath finds in PATH's fully qualified folders (named as Windows names them), its environment keeping PATH to those folders with NoDefaultCurrentDirectoryInExePath (withFullyQualifiedProgramLookup); none found lists the folder alone."
   },
   "src/main/account-profiles.ts :: execFile(ICACLS": {
-   "count": 2,
+   "count": 3,
    "how": "system-folder",
-   "reason": "icacls.exe by its full path under the Windows folder SystemRoot names (ICACLS), arguments as a list, no shell: the same reads and writes as the execFileSync(ICACLS sites, run off the main thread for a session start's folders (aicc_planning#451)."
+   "reason": "icacls.exe by its full path under the Windows folder SystemRoot names (ICACLS), arguments as a list, no shell: the same reads and writes as the execFileSync(ICACLS sites, run off the main thread for a session start's folders (aicc_planning#451); the third reads back, in one run, the lists of a batch of the app's own empty files made for a session's token files, by a pattern in the app's staging folder (planning #579)."
   },
   "src/main/account-profiles.ts :: execFile(WHOAMI": {
    "count": 1,

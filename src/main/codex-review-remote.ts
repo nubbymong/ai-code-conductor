@@ -218,7 +218,7 @@ export async function runRemoteCodexReview(
   if ('refused' in chosen) return { isError: true, text: chosen.refused }
   const pick: ReviewPick = chosen
   // ADR-031's argv, as a review here has it: the constant and the two values.
-  const argv = reviewer.args(pick.argv)
+  const argv = reviewer.args(pick.argv, { flavour: m.flavour === 'windows' ? 'windows' : 'posix' })
   if (!Array.isArray(argv)) return refused(`Codex could not be started with that choice (${(argv as { refused: string }).refused}).`)
   if (signal?.aborted) return { isError: true, text: 'Codex review was cancelled.' }
   const running = reviewsInFlight.get(sid) ?? new Set<AbortController>()

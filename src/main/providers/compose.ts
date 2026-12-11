@@ -9,7 +9,7 @@ import type { ProviderPackageFactory } from './core'
 import { registerProviderPackage, listProviderPackages, tryGetProviderPackage } from './core'
 import { createClaudePackage } from './claude'
 import type { ClaudeLegacyAccountsIo, ClaudeReviewPorts, ClaudeAuthPorts } from './claude'
-import { createCodexPackage, cliCommandLine, codexShellEnv, runCodexCli, defaultCodexRunDeps, flushPendingCodexKills } from './codex'
+import { createCodexPackage, cliCommandLine, codexShellEnv, runCodexCli, defaultCodexRunDeps, flushPendingCodexKills, codexMxcFileStore } from './codex'
 import type { CodexRealmSource, CodexCommand, CodexRunOptions, CodexRunResult } from './codex'
 import { findRealm, realmOperable } from '../../shared/providers'
 import { readProfilesStrict, updateProfilesStrict, mkdirSecure, profileRealmLaunch, profileReviewRefusal, recordProfileReviewPreflight } from '../account-profiles'
@@ -17,7 +17,7 @@ import { holdProfileForRun } from '../profile-consumers'
 import { readClaudeCliAuth, logoutClaudeCli } from '../account-web/claude-cli-auth'
 import type { ClaudeCliAuthRunner } from '../account-web/claude-cli-auth'
 import { resolveClaudeExecutable } from '../claude-cli-version'
-import { readConfigChecked } from '../config-manager'
+import { readConfigChecked, getConfigDir } from '../config-manager'
 import { getAccountRegistry, getAccountRegistryResourcesDir, REGISTRY_DIRNAME } from '../provider-account-registry'
 import { takeProviderSecret } from '../provider-accounts'
 import { atomicWriteFileSync } from '../atomic-write'
@@ -143,7 +143,8 @@ export const claudeAuthPorts: ClaudeAuthPorts = {
  *  Exactly one package per provider: the Codex realm locks live in it. */
 const PACKAGE_FACTORIES: Readonly<Record<ProviderId, ProviderPackageFactory>> = {
   claude: () => createClaudePackage({ legacyAccountsIo: claudeLegacyAccountsIo, review: claudeReviewPorts, auth: claudeAuthPorts }),
-  codex: () => createCodexPackage({ realms: codexRealmSource, auth: { takeSecret: (handle) => takeProviderSecret(handle) }, carryMarksPort }),
+  // CXSB (2.1.3-beta.35): this machine's MXC check answers, kept in CONFIG between runs.
+  codex: () => createCodexPackage({ realms: codexRealmSource, auth: { takeSecret: (handle) => takeProviderSecret(handle) }, carryMarksPort, mxcStore: codexMxcFileStore(() => getConfigDir()) }),
 }
 
 /** Idempotent against the registry itself (no separate flag that could desync

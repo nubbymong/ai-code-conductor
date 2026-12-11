@@ -357,8 +357,10 @@ export interface CodexRealmFolderDeps {
   /** Windows: the app's owner-only folder rule (owner-only-folders.ts):
    *  the folders, in order, made this user's and owner-only and read back,
    *  one answer per folder. Absent on Windows: no home is prepared
-   *  (permissions). Not used on POSIX, where the folders are made 0700. */
-  secureFolders?: (dirs: readonly string[]) => Promise<ReadonlyArray<{ dir: string; ok: boolean; detail?: string }>>
+   *  (permissions). Not used on POSIX, where the folders are made 0700.
+   *  `timedOut` (beta.35): the call was ended by its time limit, so it read
+   *  nothing (prepare asks once more, secureOnWindows). */
+  secureFolders?: (dirs: readonly string[]) => Promise<ReadonlyArray<{ dir: string; ok: boolean; detail?: string; timedOut?: boolean }>>
   /** Windows: whether folders are owner-only as they stand, read only
    *  (owner-only-folders.ts readOwnerOnlyFoldersWindows: nothing written), one
    *  answer per folder. A sign in again links its history files in only from
@@ -407,6 +409,10 @@ const MSG: Readonly<Record<RealmFolderFailureCode, string>> = {
   // advised it for every refusal). No surface shows this text today: the
   // add-account and sign-in-again callers give their own general words.
   'permissions': "The Codex account folder could not be made private to you, so the app did not use it. Check that your user account owns AI Code Conductor's resources folder (the folder chosen for its data when it was set up) and may change its permissions, then try again. If that folder is on a disk without file permissions, move it to one that has them.",
+  // beta.35 (CXSB round 4): the check that makes the folders private ran past
+  // its time limit twice (secureOnWindows), so nothing was read: not a
+  // refusal, and no advice about who owns the folder.
+  'timed-out': 'The Codex account folder could not be made private to you in time, so the app did not use it. Try again.',
   'busy': 'A sign-in or sign-out is running for this Codex account.',
   'credentials-present': 'The Codex account folder still holds a sign-in. Sign out of it first.',
   'not-empty': 'The Codex account folder is not empty, so it was kept.',
@@ -442,6 +448,15 @@ function refusalWords(detail: unknown): string {
   return 'the rights could not be written or read back'
 }
 const isFailure = (x: unknown): x is Failure => !!x && typeof x === 'object' && (x as { ok?: unknown }).ok === false
+/** beta.35 (CXSB round 4): whether the owner-only rule's answer `out` for
+ *  `dirs` is a call ended by its time limit: one answer per folder, each
+ *  for its own folder in its place, none a pass, every one `timedOut`. */
+function timedOutCall(out: unknown, dirs: readonly string[]): boolean {
+  return Array.isArray(out) && dirs.length > 0 && out.length === dirs.length && out.every((r, i) => {
+    const a = r as { dir?: unknown; ok?: unknown; timedOut?: unknown } | null
+    return !!a && typeof a === 'object' && a.dir === dirs[i] && a.ok !== true && a.timedOut === true
+  })
+}
 const devKnown = (e: CodexFsEntry) => typeof e.dev === 'string' && e.dev !== ''
 /** Two entries the file system places on different volumes. */
 const otherVolume = (a: CodexFsEntry, b: CodexFsEntry) => devKnown(a) && devKnown(b) && a.dev !== b.dev
@@ -548,7 +563,16 @@ export function createCodexRealmFolders(deps: CodexRealmFolderDeps): ProviderRea
    *  ok, under its own name, in its place; anything else -- no rule, a
    *  throw, a missing or extra answer -- is permissions, and is said in the
    *  log (O6) in fixed words: which folder (`names`, in the same order) and
-   *  why (refusalWords). POSIX: nothing (makePrivate's 0700). */
+   *  why (refusalWords). POSIX: nothing (makePrivate's 0700).
+   *
+   *  beta.35 (CXSB round 4): a call the rule ended at its time limit read
+   *  nothing (a slow start of Windows PowerShell: CI run 48822382732 waited
+   *  its 30 s on windows-2025, and this said permissions, telling the user
+   *  to check who owns the resources folder). Only an answer that says so
+   *  for every folder, each in its place, is such a call: it is asked once
+   *  more (the next start is no cold one, and the rule writes the same
+   *  rights again), and a second such answer is `timed-out`, never
+   *  permissions. Each is said in the log. */
   async function secureOnWindows(dirs: readonly string[], names: readonly string[]): Promise<Failure | null> {
     if (isPosix(platform)) return null
     const refused = (why: string): Failure => {
@@ -559,6 +583,14 @@ export function createCodexRealmFolders(deps: CodexRealmFolderDeps): ProviderRea
     if (typeof rule !== 'function') return refused('no owner-only folder rule')
     let out: unknown
     try { out = await rule(dirs) } catch { return refused('the owner-only folder rule failed') }
+    if (timedOutCall(out, dirs)) {
+      try { deps.log?.('[codex] account folders: the owner-only check ran past its time limit, so it was asked once more') } catch { /* a log line never changes the answer */ }
+      try { out = await rule(dirs) } catch { return refused('the owner-only folder rule failed') }
+      if (timedOutCall(out, dirs)) {
+        try { deps.log?.('[codex] account folders: not made private to this user, so not used (the owner-only check ran past its time limit twice)') } catch { /* a log line never changes the answer */ }
+        return fail('timed-out')
+      }
+    }
     if (!Array.isArray(out) || out.length !== dirs.length) return refused('the owner-only folder rule did not answer for each folder')
     const why: string[] = []
     for (let i = 0; i < dirs.length; i++) {

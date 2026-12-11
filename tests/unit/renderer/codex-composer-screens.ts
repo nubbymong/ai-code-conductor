@@ -170,3 +170,151 @@ export const TYPED_PLAN_BOOTING_153: ScreenLine[] = [
 
 /** 0.153.4 ready, its MCP servers booted. */
 export const READY_153: ScreenLine[] = [...banner('0.153.4', 'gpt-6-astra'), placeholder(), plain(''), footer('gpt-6-astra default'), ...tail(4)]
+
+// CXSB (2.1.3-beta.35): Codex's three Windows sandbox screens, built from the
+// words of codex-rs/tui/src/chatwidget/windows_sandbox_prompts.rs at
+// rust-v0.153.4 (the same words at rust-v0.172.0 and rust-v0.177.1). Not
+// recordings: no runner shows these screens, so their layout is built from
+// that source; the conformance job pins each of the words in the real
+// programs' own binaries (CODEX_SANDBOX_SCREEN_WORDS), not on a screen.
+
+/** Its administrator setup under way: the status row, its detail, and the
+ *  composer's placeholder in place of the usual one. */
+export const SANDBOX_SETUP_RUNNING: ScreenLine[] = [
+  ...banner('0.153.4', 'gpt-6-astra'),
+  plain(`${WORKING} Setting up sandbox... (2m 14s)`),
+  plain('  \u2514 Hang tight, this may take a few minutes'),
+  plain(''),
+  dimFrom(`${PROMPT} Input disabled until setup completes.`, 2),
+  plain(''),
+  footer('gpt-6-astra default'),
+  ...tail(2),
+]
+
+/** The same in a pane narrow enough to wrap the detail and the placeholder. */
+export const SANDBOX_SETUP_RUNNING_NARROW: ScreenLine[] = [
+  plain(`${WORKING} Setting up sandbox... (0s)`),
+  plain('  \u2514 Hang tight, this may take a few'),
+  plain('    minutes'),
+  plain(''),
+  dimFrom(`${PROMPT} Input disabled until setup`, 2),
+  dimFrom('  completes.', 0),
+  plain(''),
+]
+
+/** Its failure: the fallback prompt. */
+export const SANDBOX_SETUP_FAILED: ScreenLine[] = [
+  ...banner('0.153.4', 'gpt-6-astra'),
+  plain('  Couldn\'t set up your sandbox with Administrator permissions'),
+  plain(''),
+  plain('  You can still use Codex in a non-admin sandbox. It carries greater risk if prompt injected.'),
+  plain(''),
+  plain(`${PROMPT} 1. Try setting up admin sandbox again`),
+  plain('  2. Use Codex with non-admin sandbox'),
+  plain('  3. Quit'),
+  plain(''),
+  plain('  Press enter to confirm or esc to go back'),
+]
+
+/** Its menu, when no sandbox is chosen. */
+export const SANDBOX_SETUP_MENU: ScreenLine[] = [
+  ...banner('0.153.4', 'gpt-6-astra'),
+  plain('  Set up the Codex agent sandbox to protect your files and control network access.'),
+  plain(''),
+  plain(`${PROMPT} 1. Set up default sandbox (requires Administrator permissions)`),
+  plain('  2. Use non-admin sandbox (higher risk if prompt injected)'),
+  plain('  3. Quit'),
+  plain(''),
+  plain('  Press enter to confirm or esc to go back'),
+]
+
+/** A reply that quotes one row of each, over a ready composer: none of them. */
+export const SANDBOX_QUOTED_IN_REPLY: ScreenLine[] = [
+  ...banner('0.155.1'),
+  plain(`${BULLET} The tab showed "Setting up sandbox..." for a while.`),
+  plain('  Then Codex said "Couldn\'t set up your sandbox with Administrator permissions".'),
+  plain('  Its menu offers "Set up default sandbox (requires Administrator permissions)".'),
+  plain(''),
+  placeholder(),
+  plain(''),
+  footer(),
+  ...tail(2),
+]
+
+// CXSB fix round (review MAJOR): a command Codex could not run in MXC. Built
+// from codex-rs/sandboxing/src/manager.rs at rust-v0.162.0 to rust-v0.177.1
+// ("failed to prepare MXC sandbox: {err}", its err "native MXC is unavailable
+// on this executor", the words the MXC check read on every Windows runner);
+// the command's cell as Codex draws a failed command, not a recording.
+export const MXC_COMMAND_REFUSED: ScreenLine[] = [
+  ...banner('0.177.1', 'gpt-6-astra'),
+  plain(`${BULLET} Ran dir`),
+  plain('  \u2514 failed to prepare MXC sandbox: native MXC is unavailable on this executor'),
+  plain(''),
+  placeholder(),
+  plain(''),
+  footer('gpt-6-astra default'),
+  ...tail(2),
+]
+
+// Review round 2: the same refusal on the path a session's own command takes,
+// as Codex's source at rust-v0.172.0 builds its row (not a recording):
+// sandboxing/src/lib.rs turns the MXC error into
+// UnsupportedOperation(<its err>), and core/src/tools/events.rs gives a
+// failed command the output "execution error: {err:?}".
+export const MXC_COMMAND_REFUSED_EXEC: ScreenLine[] = [
+  ...banner('0.172.0', 'gpt-6-astra'),
+  plain(`${BULLET} Ran dir`),
+  plain('  \u2514 execution error: UnsupportedOperation("native MXC is unavailable on this executor")'),
+  plain(''),
+  placeholder(),
+  plain(''),
+  footer('gpt-6-astra default'),
+  ...tail(2),
+]
+
+// Review round 3 (NIT): the same row in a narrower pane. Codex's command
+// preview wraps each output row to the pane less the four cells of its
+// prefix (two spaces, the corner glyph U+2514 and a space), at a space,
+// each further row four spaces in, three rows at most (tui/src/
+// tool_output.rs and exec_cell/render.rs at rust-v0.172.0); built for a
+// pane of 60 columns, where the wrap falls inside the words.
+export const MXC_COMMAND_REFUSED_WRAPPED: ScreenLine[] = [
+  ...banner('0.172.0', 'gpt-6-astra'),
+  plain(`${BULLET} Ran dir`),
+  plain('  \u2514 execution error: UnsupportedOperation("native MXC is'),
+  plain('    unavailable on this executor")'),
+  plain(''),
+  placeholder(),
+  plain(''),
+  footer('gpt-6-astra default'),
+  ...tail(2),
+]
+
+/** Review round 2: Codex's words in this repo's own code, as a command's
+ *  output shows them (a grep row, a diff row, a file's comment): none. */
+export const MXC_WORDS_IN_OWN_CODE: ScreenLine[] = [
+  ...banner('0.172.0', 'gpt-6-astra'),
+  plain(`${BULLET} Ran git grep -n "MXC" src/shared`),
+  plain('  \u2514 src/shared/codex-screen.ts:456:export const CODEX_MXC_FAILURE_WORDS = [\'failed to prepare MXC sandbox\', \'native MXC is unavailable\'] as const'),
+  plain(`${BULLET} Ran git diff`),
+  plain('  \u2514 +export const CODEX_MXC_FAILURE_WORDS = [\'failed to prepare MXC sandbox\', \'native MXC is unavailable\'] as const'),
+  plain('    456 +const MXC_FAILURE_RE = [/failed to prepare MXC sandbox/i, /native MXC is unavailable/i]'),
+  plain('     *  "failed to prepare MXC sandbox: {err}", whose err is "native MXC is'),
+  plain(''),
+  placeholder(),
+  plain(''),
+  footer('gpt-6-astra default'),
+  ...tail(2),
+]
+
+/** A reply that names MXC, with no refusal of Codex's: none. */
+export const MXC_NAMED_IN_REPLY: ScreenLine[] = [
+  ...banner('0.177.1', 'gpt-6-astra'),
+  plain(`${BULLET} This session runs in the MXC sandbox the app chose for it.`),
+  plain(''),
+  placeholder(),
+  plain(''),
+  footer('gpt-6-astra default'),
+  ...tail(2),
+]

@@ -31,7 +31,7 @@
 // HOST QUARANTINE: this suite writes a temp directory, changes rights on it
 // and starts processes (Windows PowerShell and icacls). It runs in CI and on
 // the VM, never on the owner's workstation.
-import { describe, it, expect, afterAll, beforeAll } from 'vitest'
+import { describe, it, expect, afterAll, beforeAll, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -80,6 +80,21 @@ function sddl(dir: string, scratch: string): string {
  * printed, so a run says what it cost; the first test then runs warm, in its own bound.
  */
 const WARM_UP_MS = 3 * 30_000
+/**
+ * beta.35 (CXSB round 6, NIT 2): the room each case has. A case here makes up to six real Windows PowerShell calls with
+ * the rule, and the rule bounds each call at 30 s. On a slow runner those calls can each end inside their own bound and
+ * still add up past the 30 s a case gets by default (120 s on windows-11-arm): CI run 48680785804 (windows-2025) ended
+ * this file's first case at 30000 ms on a slow start (TestTimeoutError), the precedent for giving the cases room. So a
+ * case may take 150 s, as the realm isolation suite gives its cases that prepare folders with this rule (its
+ * REAL_RULE_BUDGET). Every case here asks the rule directly (secureFoldersWindows, the Constrained Language route or
+ * secureOwnerOnlyFolders), and each such ask is one Windows PowerShell call that is never asked again: a call ended at
+ * its own 30 s bound still answers `unread`/`timedOut` and fails its case on its assertion, whatever this budget. The
+ * ask-again belongs to the callers (the account folders' prepare, the hook folders' prepare, the scripts folders'
+ * check), whose own tests cover it; and the cold start belongs to the warm-up above. The budget measures the runner,
+ * not the code; this suite is host-quarantined and runs only in CI and on the VM.
+ */
+const REAL_RIGHTS_BUDGET = 150_000
+vi.setConfig({ testTimeout: REAL_RIGHTS_BUDGET })
 beforeAll(async () => {
   if (!IS_WIN) return
   const top = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), PREFIX)))

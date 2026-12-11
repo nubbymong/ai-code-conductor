@@ -200,7 +200,7 @@ export function realFolderChainBelow(top: string, dir: string): boolean {
  *  accepted; owned by the user; nothing inherited from above). Asynchronous:
  *  on Windows one Windows PowerShell call for every folder, never on the main
  *  thread's path; never at a launch (see preparedCodexHookRoot). */
-export type SecureHookFolders = (dirs: readonly string[]) => Promise<ReadonlyArray<{ dir: string; ok: boolean; detail?: string }>>
+export type SecureHookFolders = (dirs: readonly string[]) => Promise<ReadonlyArray<{ dir: string; ok: boolean; detail?: string; timedOut?: boolean }>>
 
 /** What a preparation works on: the app's data folder (for `codex-hooks`),
  *  the resources folder's scripts (the source of the plain copies) and, when
@@ -213,12 +213,30 @@ export interface CodexHookFolderPlan {
 
 /** A preparation's outcome: the hook root ready or not; the plain copy
  *  staged, not, or not asked for (null); `ran`, whether the rule was asked
- *  (false: still ready from before); `detail`, the rule's reasons. */
+ *  (false: still ready from before); `detail`, the rule's reasons.
+ *  beta.35 (CXSB round 5): `askedAgain`, the rule's first call was ended by
+ *  its time limit and was asked once more; `timedOut`, the second call was
+ *  too, so nothing was read of the folders (no verdict on their rights). */
 export interface CodexHookFolderOutcome {
   root: boolean
   plain: boolean | null
   ran: boolean
   detail: string[]
+  askedAgain?: true
+  timedOut?: true
+}
+
+/** beta.35 (CXSB round 5, NIT 3): whether the owner-only rule's answer `out`
+ *  for `dirs` is a call ended by its time limit (a slow start of Windows
+ *  PowerShell, 30 s and more on a CI runner: run 48822382732): one answer per
+ *  folder, each for its own folder in its place, none a pass, every one
+ *  `timedOut`. Such a call read nothing, so it says nothing of the folders'
+ *  rights. */
+function ruleTimedOut(out: unknown, dirs: readonly string[]): boolean {
+  return Array.isArray(out) && out.length === dirs.length && out.every((r, i) => {
+    const a = r as { dir?: unknown; ok?: unknown; timedOut?: unknown } | null
+    return !!a && typeof a === 'object' && a.dir === dirs[i] && a.ok !== true && a.timedOut === true
+  })
 }
 
 /** A folder's identity (its volume and file index), or null when the file
@@ -377,18 +395,32 @@ async function runPreparation(plan: CodexHookFolderPlan, secure: SecureHookFolde
     if (real(base) && real(plainDir)) dirs.push(base, plainDir)
     else detail.push(`${plainDir}: not a real folder`)
   }
-  let results: ReadonlyArray<{ dir: string; ok: boolean; detail?: string }> = []
+  let results: Awaited<ReturnType<SecureHookFolders>> = []
+  let askedAgain = false
+  let timedOut = false
   if (dirs.length > 0) {
     try {
-      const r = await secure(dirs)
-      results = Array.isArray(r) ? r : []
+      const ask = async (): Promise<Awaited<ReturnType<SecureHookFolders>>> => {
+        const r = await secure(dirs)
+        return Array.isArray(r) ? r : []
+      }
+      results = await ask()
+      // A call the rule ended at its time limit read nothing: asked once more
+      // (the next start is no cold one, and the rule writes the same rights
+      // again), and a second such answer is no verdict on the folders either.
+      if (ruleTimedOut(results, dirs)) {
+        askedAgain = true
+        results = await ask()
+        timedOut = ruleTimedOut(results, dirs)
+      }
     } catch (err) {
       detail.push(`the owner-only rule failed: ${(err as Error)?.message ?? err}`)
       results = []
     }
   }
   const passed = (d: string): boolean => dirs.includes(d) && results.some((r) => r && r.dir === d && r.ok === true)
-  for (const r of results) if (r && r.ok !== true) detail.push(`${r.dir}: ${r.detail ?? 'refused'}`)
+  if (timedOut) detail.push('the owner-only check ran past its time limit twice, so it read nothing of the folders')
+  else for (const r of results) if (r && r.ok !== true) detail.push(`${r.dir}: ${r.detail ?? 'refused'}`)
   // The root: passed, and after the rule still a real folder in its chain.
   const rootOk = passed(root) && realFolderChainBelow(dataDir, root) && ownerOnlyPosix(root)
   // The plain copy: both levels passed and are still real folders; only then the files.
@@ -400,7 +432,7 @@ async function runPreparation(plan: CodexHookFolderPlan, secure: SecureHookFolde
   if (rootOk) {
     try { sweepStaleCodexHookFolders(root, Date.now(), CODEX_HOOK_STALE_MS, kept?.() ?? []) } catch { /* best-effort */ }
   }
-  return { root: rootOk, plain: plainOk, ran: true, detail }
+  return { root: rootOk, plain: plainOk, ran: true, detail, ...(askedAgain ? { askedAgain: true as const } : {}), ...(timedOut ? { timedOut: true as const } : {}) }
 }
 
 /** A launch's hook file: where it is, and its folder as made. */

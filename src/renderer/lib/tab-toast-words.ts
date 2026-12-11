@@ -47,7 +47,23 @@ export const TOAST_WORDS = {
   promptSent: 'Prompt sent',
   /** The needs-you mark on a tab (TabBar TabNeedsYouMark): its label. */
   needsYou: 'Needs you',
+  /** 2.1.3-beta.35 (CXSB): the session's program sets up its sandbox (its
+   *  administrator setup, minutes long, with no prompt to type into), and
+   *  its one action, which ends the session's run. */
+  sandboxSetup: 'Sandbox setup',
+  stop: 'Stop',
+  /** Its setup failed, or it asks how to set the sandbox up: a Restart
+   *  starts it again on a sandbox that needs no setup. */
+  sandboxSetupFailed: 'Sandbox setup failed',
+  sandboxSetupAsked: 'Sandbox setup asked',
+  /** Its sandbox refused to run its commands (MXC, not available on this
+   *  computer after all): a Restart starts it on the next sandbox. */
+  sandboxUnavailable: 'Sandbox unavailable',
+  restart: 'Restart',
 } as const
+
+/** How long a sandbox setup has run, as its toast's hint: "0 min", "36 min". */
+export const minutesSince = (since: number, now: number): string => `${Math.max(0, Math.floor((now - since) / 60_000))} min`
 
 /** 2.1.3-beta.33 (lane V1; the approved "Notices and dialogs" mockup v1, its
  *  re-attaching and Restart): a tab's link while it is not live

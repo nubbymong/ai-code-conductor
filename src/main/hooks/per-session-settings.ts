@@ -3,10 +3,10 @@ import path from 'node:path'
 import { getConductorMcpPort, issueMcpSessionToken } from '../conductor-mcp-server'
 import { getProvider } from '../providers'
 import type { HeldToolRelay } from '../providers/types'
-import { atomicWriteSecure, mkdirSecure, hardenCredentialDir } from '../account-profiles'
 import { logWarn } from '../debug-logger'
 import { SID_RE } from '../session-helper/protocol'
 import { localSessionFilesDir } from './local-session-files-dir'
+import { writeSessionTokenFile, isTokenFileNotReady, TOKEN_FILE_NOT_READY } from './session-token-files'
 import { isAskConductorSession } from '../ask-conductor/ask-sessions'
 
 /**
@@ -154,7 +154,7 @@ export function writeLocalSessionSettings(sessionId: string, opts: WriteSessionS
   launchedWithoutAppStatusLine.add(sessionId)
   let appStatusLine = false
   const claudeDir = localSessionFilesDir()
-  // ~/.claude is created securely inside writeJsonSecurely (mkdirSecure + 0700) at
+  // ~/.claude is created securely inside writeJsonSecurely (mkdirSecure) at
   // write time -- no plain mkdir here, which would silently accept a pre-planted
   // junction. The settings.json read below fails closed if the dir is absent.
 
@@ -252,7 +252,10 @@ export function writeLocalSessionSettings(sessionId: string, opts: WriteSessionS
   // The launch reports usage only when the app's status line is set AND the
   // file that carries it was written: a failed write launches without
   // --settings (pty-manager), so without the status line.
-  if (writeJsonSecurely(sesPath, sesCfg) && appStatusLine) launchedWithoutAppStatusLine.delete(sessionId)
+  // It carries no secret until injectHooks writes the hooks into it (the
+  // status line's command names the address file, never the address), so it
+  // is written straight to its path (session-token-files.ts).
+  if (writeJsonSecurely(sesPath, sesCfg, false, sessionId) === 'written' && appStatusLine) launchedWithoutAppStatusLine.delete(sessionId)
   return sesPath
 }
 
@@ -298,7 +301,10 @@ export function writeLocalSessionMcpConfig(sessionId: string, includeConductor =
   }
   const cfg = { mcpServers }
   const cfgPath = getLocalSessionMcpConfigPath(sessionId)
-  return atomicJsonWrite(cfgPath, cfg)
+  // The conductor entry carries the session's token; an empty mcpServers
+  // carries none (planning #579: a secret is written only into a file the
+  // app proved owner-only, session-token-files.ts).
+  return atomicJsonWrite(cfgPath, cfg, 'conductor' in mcpServers, sessionId)
 }
 
 /** What switchMcpConfigToHelper did (2.1.3-beta.11, plan section B2). */
@@ -396,7 +402,7 @@ export function switchMcpConfigToHelper(a: { configPath: string; sessionId: stri
   // where it was, so only the `conductor` entry's own text changes.
   const relay = relayConductorEntry(a.relay)
   const next = { ...(cfg as Record<string, unknown>), mcpServers: { ...(servers as Record<string, unknown>), conductor: relay } }
-  if (!writeJsonSecurely(cfgPath, next)) return 'not-written'
+  if (writeJsonSecurely(cfgPath, next, true, a.sessionId) !== 'written') return 'not-written'
   const loopback = (servers as Record<string, unknown>).conductor
   a.onSwitched?.(() => {
     let now: unknown
@@ -410,29 +416,33 @@ export function switchMcpConfigToHelper(a: { configPath: string; sessionId: stri
     if (!nowServers || typeof nowServers !== 'object' || Array.isArray(nowServers)) return false
     // Only the relay this switch wrote is taken back.
     if (JSON.stringify((nowServers as Record<string, unknown>).conductor) !== JSON.stringify(relay)) return false
-    return writeJsonSecurely(cfgPath, { ...(now as Record<string, unknown>), mcpServers: { ...(nowServers as Record<string, unknown>), conductor: loopback } })
+    return writeJsonSecurely(cfgPath, { ...(now as Record<string, unknown>), mcpServers: { ...(nowServers as Record<string, unknown>), conductor: loopback } }, true, a.sessionId) === 'written'
   })
   return 'switched'
 }
 
 /**
- * Write the per-session status-URL file, 0600, through the same
- * mkdirSecure + hardenCredentialDir + atomic-rename writer the token-bearing
- * `mcp-<sid>.json` uses. Returns the path, or '' when the write failed — the
- * caller then omits argv[3] entirely rather than falling back to putting the URL
- * on the command line.
+ * Write the per-session status-URL file through the same token-file writer
+ * the token-bearing `mcp-<sid>.json` uses (session-token-files.ts: owner-only
+ * from its first byte, ~/.claude's own access list left alone, and no program
+ * started: this runs on the spawn path and, at a start, for each session an
+ * update kept, planning #579). An address carries the session's status
+ * token, so on Windows it is written only into a file the app proved
+ * owner-only (refused, with the reason logged, when none is to hand); the
+ * empty file a kept session's hold writes carries none and goes straight to
+ * its path. Returns the path, or '' when the write failed or was refused —
+ * the caller then omits argv[3] entirely rather than falling back to
+ * putting the URL on the command line.
  *
  * Unlink-first so the rename lands on a fresh inode rather than through a
- * pre-existing symlink at the target (atomicWriteSecure stages and renames, but
+ * pre-existing symlink at the target (the writer stages and renames, but
  * a stale entry here is ours to clear either way).
  */
 export function writeLocalSessionStatusUrl(sessionId: string, statusUrl: string): string {
   const filePath = getLocalSessionStatusUrlPath(sessionId)
   try {
-    mkdirSecure(path.dirname(filePath))
-    hardenCredentialDir(path.dirname(filePath))
     try { fs.unlinkSync(filePath) } catch { /* absent is the normal case */ }
-    atomicWriteSecure(filePath, statusUrl, 0o600)
+    writeSessionTokenFile(filePath, statusUrl, { sessionId })
     return filePath
   } catch (err) {
     logWarn(`[per-session] secure write of ${path.basename(filePath)} failed (${String(err)}); statusline will use file delivery`)
@@ -451,6 +461,11 @@ export function removeLocalSessionStatusUrl(sessionId: string): void {
 export function removeLocalSessionSettings(sessionId: string): void {
   // The session has ended (or its spawn failed): forget how it was launched.
   launchedWithoutAppStatusLine.delete(sessionId)
+  // The token files set aside for its start are NOT given back here: this
+  // also removes a kept session's files, and that session shares its id with
+  // its tab's start, which may be going on as a fresh launch (planning #579
+  // review round 3). launch-bindings.ts gives the set back at the session's
+  // own end and at a failed launch's unwinding.
   try {
     fs.unlinkSync(getLocalSessionSettingsPath(sessionId))
   } catch {
@@ -473,28 +488,40 @@ export function removeLocalSessionMcpConfig(sessionId: string): void {
  * the sole gate on the loopback MCP server, and thus on `vision_eval` (arbitrary
  * JS in the embedded browser). Written with no file mode it landed 0644 on
  * POSIX: any other local user could read the token and drive the server. So
- * create ~/.claude through mkdirSecure (refuse a pre-planted reparse point) +
- * hardenCredentialDir (0700), stage-and-rename via atomicWriteSecure with an
- * explicit 0600, and do NOT fall back to a plain writeFileSync -- the old
- * fallback followed a planted symlink at the target and dropped the mode. Fail
- * closed: leave the previous file, log, and never throw (this runs on the spawn
- * path).
+ * it goes through the token-file writer (session-token-files.ts: ~/.claude
+ * made through mkdirSecure, refusing a pre-planted reparse point; the file
+ * owner-only from its first byte, staged and renamed; ~/.claude's own access
+ * list left alone, and no program started, planning #579), and does NOT fall
+ * back to a plain writeFileSync -- the old fallback followed a planted symlink
+ * at the target and dropped the mode. Fail closed: leave the previous file,
+ * log, and never throw (this runs on the spawn path). A write of the token
+ * refused because no owner-only file was ready for it (planning #579) also
+ * removes the previous file, so the spawn launches without --mcp-config (it
+ * passes the flag only for a file that is there) and says so: the session
+ * starts without the app's MCP server rather than on a file the app could not
+ * vouch for.
  */
-function atomicJsonWrite(filePath: string, data: unknown): string {
-  writeJsonSecurely(filePath, data)
+function atomicJsonWrite(filePath: string, data: unknown, holdsSecret: boolean, sessionId: string): string {
+  if (writeJsonSecurely(filePath, data, holdsSecret, sessionId) === 'refused') {
+    try { fs.unlinkSync(filePath) } catch { /* not there */ }
+  }
   return filePath
 }
 
-/** atomicJsonWrite's write, answering whether it wrote. */
-function writeJsonSecurely(filePath: string, data: unknown): boolean {
-  const dir = path.dirname(filePath)
+/** atomicJsonWrite's write: 'written', 'refused' (a token with no owner-only
+ *  file ready for it, isTokenFileNotReady) or 'failed'. Logs either of the
+ *  last two with the file's name and the reason. A token goes into a file
+ *  set aside for the start of `sessionId` first (session-token-files.ts). */
+function writeJsonSecurely(filePath: string, data: unknown, holdsSecret: boolean, sessionId: string): 'written' | 'refused' | 'failed' {
   try {
-    mkdirSecure(dir)
-    hardenCredentialDir(dir)
-    atomicWriteSecure(filePath, JSON.stringify(data, null, 2), 0o600)
-    return true
+    writeSessionTokenFile(filePath, JSON.stringify(data, null, 2), { holdsSecret, sessionId })
+    return 'written'
   } catch (err) {
+    if (isTokenFileNotReady(err)) {
+      logWarn(`[per-session] ${path.basename(filePath)} was not written: ${TOKEN_FILE_NOT_READY}`)
+      return 'refused'
+    }
     logWarn(`[per-session] secure write of ${path.basename(filePath)} failed (${String(err)}); left the previous file`)
-    return false
+    return 'failed'
   }
 }

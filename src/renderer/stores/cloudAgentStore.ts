@@ -31,7 +31,7 @@ export const CODEX_AGENT_NOT_SET_UP = providerNotSetUpMessage('Codex')
  *  Codex's Auto preset (section 10, question 7, built as its default A). */
 export const CODEX_AUTO_LABEL = 'Auto: workspace writes, no prompts, for this run'
 /** Shown with that choice on Windows (the Feature Guide's known issue). */
-export const CODEX_AGENT_WINDOWS_NOTE = 'On Windows, Codex makes no edits until its sandbox is set up for this Codex account, and with the non-admin sandbox its commands fail (PowerShell does not start there).'
+export const CODEX_AGENT_WINDOWS_NOTE = 'On Windows, the run takes the sandbox the app picks for this Codex account; with the non-admin sandbox, edits and commands can fail (PowerShell does not start there).'
 /** Dispatch waits for the per-run confirmation of an unverified sign-in. */
 export const CONFIRM_SIGN_IN = 'Confirm the sign-in for this run to continue.'
 

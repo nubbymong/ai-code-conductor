@@ -36,6 +36,12 @@ vi.mock('../../../src/main/hooks/per-session-settings', () => ({
   removeLocalSessionMcpConfig: (sid: string) => h.rec('removeLocalSessionMcpConfig')(sid),
   removeLocalSessionStatusUrl: (sid: string) => h.rec('removeLocalSessionStatusUrl')(sid),
 }))
+// The set of token files a start set aside (planning #579, review round 3):
+// given back at the session's own end and at a failed launch's unwinding, never
+// at the kept session's cleanup.
+vi.mock('../../../src/main/hooks/session-token-files', () => ({
+  forgetSessionTokenFiles: (sid: string) => h.rec('forgetSessionTokenFiles')(sid),
+}))
 vi.mock('../../../src/main/debug-logger', () => ({
   logInfo: (m: string) => { h.infos.push(m) },
   logWarn: (m: string) => { h.warns.push(m) },
@@ -385,7 +391,21 @@ describe('the logging run', () => {
 describe('a session\'s end drops what its launch bound, once each, in order', () => {
   it('its own exit: the token and all three per-session files', () => {
     lb.unbindLaunchFiles(SID)
-    expect(h.calls).toEqual([`dropGatewayToken ${SID}`, `removeLocalSessionSettings ${SID}`, `removeLocalSessionMcpConfig ${SID}`, `removeLocalSessionStatusUrl ${SID}`])
+    expect(h.calls).toEqual([`dropGatewayToken ${SID}`, `forgetSessionTokenFiles ${SID}`, `removeLocalSessionSettings ${SID}`, `removeLocalSessionMcpConfig ${SID}`, `removeLocalSessionStatusUrl ${SID}`])
+  })
+
+  // planning #579 review round 3 (MINOR 1). Mutations to prove these can fail:
+  // no give-back at the exit or at the failed launch's unwinding; a give-back
+  // in the kept session's cleanup (removeLocalSessionSettings handing the set
+  // back, as it did, reached from there).
+  it('a launch that failed after its process started: the files it wrote go, and the set its start set aside goes back', () => {
+    lb.removeFailedLaunchFiles(SID)
+    expect(h.calls).toEqual([`forgetSessionTokenFiles ${SID}`, `removeLocalSessionSettings ${SID}`, `removeLocalSessionMcpConfig ${SID}`, `removeLocalSessionStatusUrl ${SID}`])
+  })
+
+  it('the cleanup of a kept session gives no set back: a fresh launch of its tab, its take-over refused, still holds its start\'s', () => {
+    lb.removeKeptLaunchFiles({ sessionId: SID, provider: 'claude', hookFolder: null })
+    expect(h.calls).toEqual([`removeLocalSessionSettings ${SID}`, `removeLocalSessionMcpConfig ${SID}`, `removeLocalSessionStatusUrl ${SID}`])
   })
 
   it('the teardown: the lease once, then the telemetry and records, then the registrations', () => {

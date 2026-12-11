@@ -123,6 +123,15 @@ function pkgFor(realms: Map<string, RealmRecord>, resourcesDir = res) {
 
 const homeOf = (id: string) => path.join(res, CODEX_REALMS_DIRNAME, id)
 const link = (target: string, at: string) => fs.symlinkSync(target, at, IS_WIN ? 'junction' : 'dir')
+/** The budget of a case that prepares folders with the real owner-only rule.
+ *  On Windows each prepare is one Windows PowerShell call, bounded at 30 s,
+ *  and since beta.35 a call ended by that bound is asked once more (the
+ *  folders' prepare, realm-folders.ts secureOnWindows): CI run 48822382732
+ *  (windows-2025) waited the whole 30 s for one call's start in the first
+ *  case here, which then took 30.3 s against 4.8 s on the run before. So:
+ *  up to two prepares, each with a call that ran out and its ask-again, and
+ *  the case's own work. It measures the runner, not the code. */
+const REAL_RULE_BUDGET = 150_000
 
 describe('managed Codex folders on a real filesystem', () => {
   it('two managed accounts get distinct, real, owner-only homes and stay isolated through sign-in, status and sign-out', async () => {
@@ -147,7 +156,7 @@ describe('managed Codex folders on a real filesystem', () => {
     expect(await auth.status({ authRealmId: RB })).toMatchObject({ ok: true, state: 'signed-in' })
     expect(fs.existsSync(path.join(homeOf(RA), 'auth.json'))).toBe(false)
     expect(fs.existsSync(path.join(homeOf(RB), 'auth.json'))).toBe(true)
-  }, 60_000)
+  }, REAL_RULE_BUDGET)
 
   it('an abandoned setup\'s folder, logs and all, is removed; a sibling and the root stay', async () => {
     const realms = new Map([[RA, managed(RA)], [RB, managed(RB)]])
@@ -163,7 +172,7 @@ describe('managed Codex folders on a real filesystem', () => {
     expect(fs.existsSync(homeOf(RA))).toBe(false)
     expect(fs.existsSync(homeOf(RB))).toBe(true)
     expect(await pkg.realmFolders!.remove({ authRealmId: RA }, { contents: 'all' })).toEqual({ ok: true, removed: false })
-  }, 60_000)
+  }, REAL_RULE_BUDGET)
 
   it('a junction or symlink planted inside a folder refuses the removal, and the file it points at survives', async () => {
     const pkg = pkgFor(new Map([[RA, managed(RA)]]))
@@ -176,7 +185,7 @@ describe('managed Codex folders on a real filesystem', () => {
     expect(await pkg.realmFolders!.remove({ authRealmId: RA }, { contents: 'all' })).toMatchObject({ ok: false, code: 'unsafe-contents' })
     expect(fs.readFileSync(path.join(victim, 'thesis.docx'), 'utf8')).toBe('irreplaceable')
     expect(fs.existsSync(path.join(homeOf(RA), 'config.toml'))).toBe(true)
-  })
+  }, REAL_RULE_BUDGET)
 
   it('a junction or symlink planted AS a home or as the managed root is refused, and nothing is made or removed through it', async () => {
     const victim = path.join(tmp, 'victim')
@@ -206,7 +215,7 @@ describe('managed Codex folders on a real filesystem', () => {
     expect(fs.lstatSync(homeOf(RA)).isDirectory()).toBe(true)
     expect(await pkg.setup!.discover()).toMatchObject({ state: 'found' })
     expect(await pkg.auth!.status({ authRealmId: RA })).toMatchObject({ ok: true, state: 'signed-out' })
-  }, 60_000)
+  }, REAL_RULE_BUDGET)
 
   it('an inherited CODEX_HOME that overlaps the managed tree blocks every managed operation', async () => {
     process.env.CODEX_HOME = path.join(res, CODEX_REALMS_DIRNAME)
@@ -217,7 +226,7 @@ describe('managed Codex folders on a real filesystem', () => {
     // Captured when the package was made: the user's own Codex home.
     expect(await pkg.realmFolders!.prepare({ authRealmId: RA })).toMatchObject({ ok: false, code: 'overlaps-external' })
     expect(await pkgFor(new Map([[RA, managed(RA)]])).realmFolders!.prepare({ authRealmId: RA })).toMatchObject({ ok: true })
-  })
+  }, REAL_RULE_BUDGET)
 
   it('a folder still holding a sign-in is not removed until the CLI signs it out', async () => {
     const pkg = pkgFor(new Map([[RA, managed(RA)]]))
@@ -228,7 +237,7 @@ describe('managed Codex folders on a real filesystem', () => {
     expect(fs.existsSync(path.join(homeOf(RA), 'auth.json'))).toBe(true)
     expect(await pkg.auth!.logout({ authRealmId: RA })).toMatchObject({ ok: true, state: 'signed-out' })
     expect(await pkg.realmFolders!.remove({ authRealmId: RA }, { contents: 'all' })).toEqual({ ok: true, removed: true })
-  }, 60_000)
+  }, REAL_RULE_BUDGET)
 
   it.runIf(IS_WIN)('Windows: a junction to a volume-GUID path -- which lstat reports as a plain folder -- refuses the removal before anything is deleted', async () => {
     const pkg = pkgFor(new Map([[RA, managed(RA)]]))
@@ -249,7 +258,7 @@ describe('managed Codex folders on a real filesystem', () => {
     } finally {
       fs.rmdirSync(at)
     }
-  })
+  }, REAL_RULE_BUDGET)
 })
 
 // 2.1.1-beta.3, O6: a resources folder whose rights give this user Modify
@@ -292,5 +301,5 @@ describe.runIf(IS_WIN)('a resources folder that gives this user Modify alone (a 
       const rules = Array.isArray(got.rules) ? got.rules : [got.rules]
       expect(rules.sort(), dir).toEqual([`${user}|2032127|3|False`, 'S-1-5-18|2032127|3|False'].sort())
     }
-  }, 60_000)
+  }, REAL_RULE_BUDGET)
 })

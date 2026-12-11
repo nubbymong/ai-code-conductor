@@ -371,3 +371,47 @@ describe('a Codex tab whose run took the offer of a newer model (#506)', () => {
     await until('the holder to end', () => holder.ended)
   })
 })
+
+/**
+ * 2.1.3-beta.35 lane CXSB, review round 2: the run screen's sandbox port,
+ * as the remote helper hands it to Codex's run screen
+ * (src/main/remote-helper/index.ts openRemoteRunScreen). A state goes to the
+ * window that started the tab, on its status message, while the tab's
+ * terminal is this run; once it is not (its terminal ended), a state is not
+ * sent and the state's end still is; a window that is gone gets nothing.
+ */
+describe('a Codex tab on another machine: its run\'s sandbox port', () => {
+  it('a state to the tab\'s own window while its terminal is this run; after that only the end', async () => {
+    const id = 'codex-screen-sandbox-port'
+    forgetRemoteHelperTab(id)
+    const opened: Array<Parameters<SessionRunScreen['open']>[1]> = []
+    registerProvider({ ...provider, runScreen: { ...runScreen, open: (sid, o) => { opened.push(o); return openCodexScreen(sid, o) } } } as SessionProvider)
+    const holder = holderFor(id)
+    host(holder)
+    drawCodex(holder, 'gpt-5.5')
+    const sends: Array<[string, unknown]> = []
+    let destroyed = false
+    const tabWin = { webContents: { send: (ch: string, payload: unknown) => { sends.push([ch, payload]) } }, isDestroyed: () => destroyed }
+    const sandboxSends = () => sends.filter(([, p]) => typeof p === 'object' && p !== null && 'sandboxState' in p)
+    const pty = remoteHelperPty(tabWin, id, { ssh: SSH_TAB, ...CODEX }, 100, 30) as unknown as RemoteHelperPty
+    await until('the launch', () => holder.launch !== null && holder.attached !== null)
+    expect(opened).toHaveLength(1)
+    const port = opened[0].remote?.sandbox
+    expect(typeof port).toBe('function')
+    port!({ kind: 'setup-menu', since: 7 })
+    expect(sandboxSends()).toEqual([['statusline:update', { sessionId: id, sandboxState: { kind: 'setup-menu', since: 7 } }]])
+    pty.kill()
+    await until('the holder to end', () => holder.ended)
+    // The tab's terminal is no longer this run: a state is not sent, its end is.
+    port!({ kind: 'setup-failed', since: 8 })
+    expect(sandboxSends()).toHaveLength(1)
+    port!(null)
+    expect(sandboxSends()).toEqual([
+      ['statusline:update', { sessionId: id, sandboxState: { kind: 'setup-menu', since: 7 } }],
+      ['statusline:update', { sessionId: id, sandboxState: null }],
+    ])
+    destroyed = true
+    port!(null)
+    expect(sandboxSends()).toHaveLength(2)
+  })
+})

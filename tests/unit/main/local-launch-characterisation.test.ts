@@ -98,7 +98,9 @@ vi.mock('../../../src/main/bundled-conpty', () => ({
   BUNDLED_EARLY_EXIT_MS: 5000,
 }))
 vi.mock('../../../src/main/debug-logger', () => {
-  const keep = (line: string): void => { if (/Codex|Ask |took over|kept for this tab|claude_review|codex_review|canvas/.test(line)) rec('log', line) }
+  // 2.1.3-beta.35 (CXSB): the launch's one line naming the Windows sandbox it
+  // chose is not recorded here (see askDocSized).
+  const keep = (line: string): void => { if (/Codex|Ask |took over|kept for this tab|claude_review|codex_review|canvas/.test(line) && !/: Windows sandbox /.test(line)) rec('log', line) }
   return { logInfo: keep, logWarn: keep, logError: keep, logDebug: () => {} }
 })
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.resources, getDataDirectory: () => h.resources, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
@@ -190,7 +192,14 @@ const { askConductorProjectDocMaxBytes } = await import('../../../src/main/help-
  *  the case. (The record at cc36c7f3 held 218222, the Windows number then.) */
 const ASK_DOC_SIZE = '<askConductorProjectDocMaxBytes()>'
 function askDocSized(opts: Rec): Rec {
-  return opts.askProjectDocMaxBytes === askConductorProjectDocMaxBytes() ? { ...opts, askProjectDocMaxBytes: ASK_DOC_SIZE } : opts
+  // 2.1.3-beta.35 (CXSB): what a launch's Windows sandbox is chosen from
+  // (SpawnOptions.codexSandbox) and its log line differ by the system the
+  // suite runs on, while the record is one for every system; the choice and
+  // every route's entry are pinned by the CXSB cases in
+  // tests/unit/providers/codex (spawn-daemon-auto-start, spawn), so the
+  // record leaves them out and holds everything else as it was.
+  const { codexSandbox: _sandbox, ...rest } = opts
+  return rest.askProjectDocMaxBytes === askConductorProjectDocMaxBytes() ? { ...rest, askProjectDocMaxBytes: ASK_DOC_SIZE } : rest
 }
 
 /** `real` with the members in `over` in place of its own (its prototype, its

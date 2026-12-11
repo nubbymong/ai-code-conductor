@@ -69,7 +69,8 @@ export function codexImagePlaceholderShown(lines: ScreenLine[] | null | undefine
  */
 export function codexScreenPastPlaceholder(lines: ScreenLine[] | null | undefined, placeholder: string, models?: readonly string[] | null): ScreenLine[] | null {
   if (!lines) return null
-  if (readCodexScreen(lines, models).screen === 'blocked') return lines
+  const kind = readCodexScreen(lines, models).screen
+  if (kind === 'blocked' || kind === 'sandbox-setup') return lines
   const i = composerRowIndex(lines)
   if (i < 0) return lines
   const row = lines[i]
