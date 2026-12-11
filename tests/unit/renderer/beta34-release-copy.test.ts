@@ -183,7 +183,7 @@ describe('the tips (beta.34)', () => {
     expect(tipText('tip.services-panel')).toContain('**Relaunch**, which starts it again without restarting the app')
     expect(tipText('tip.restart-on-machine')).toContain('**Reconnect**')
     const tips = TIPS_LIBRARY.map((t) => flat(JSON.stringify(t.variants))).join('\n')
-    expect(tips).not.toMatch(/Restart menu|update pill|Restart and pick a conversation/)
+    expect(tips.replace(/\*\*|\*|`/g, '')).not.toMatch(/Restart\W*menu|update pill|Restart and pick a conversation|Restart Claude Code on/i)
   })
 
   it('each new tip is short enough for its header pill and has no em dash', () => {
@@ -197,8 +197,21 @@ describe('the tips (beta.34)', () => {
 
 describe('the cards, the onboarding pages, the README and the user guide (beta.34)', () => {
   // The words the sweep allows: the places that say the old control is gone.
-  const GONE = /no separate update pill or Restart menu|replaces its update pill and Restart menu|the separate update pill and the Restart menu are gone|the update pill and the Restart menu are gone|no Restart menu/g
-  const sweep = (text: string): string => text.replace(GONE, '')
+  const GONE = /no separate update pill or Restart menu|replaces its update pill and Restart menu|the separate update pill and the Restart menu are gone|the update pill and the Restart menu are gone|no Restart menu/gi
+  // Read through the Markdown first: a card writes "**Restart** menu", which
+  // the plain words would pass over (the review of this sweep found one).
+  const plain = (text: string): string => text.replace(/\*\*|\*|`/g, '')
+  const sweep = (text: string): string => plain(text).replace(GONE, '')
+  // The old controls, as any surface could name them: the menu (with or
+  // without Markdown between the words), its Restart-the-program item, the
+  // pill, and the menu's conversation picker.
+  const OLD = /Restart\W*menu|update pill|Restart and pick a conversation|Restart Claude Code on/i
+
+  it('the sweep reads through Markdown: the line the first pass missed is caught', () => {
+    expect(sweep('a session there has a **Restart** menu in its status strip')).toMatch(OLD)
+    expect(sweep('**Restart Claude Code on** the machine')).toMatch(OLD)
+    expect(sweep('There is no separate update pill or Restart menu: Restart is the one control.')).not.toMatch(OLD)
+  })
 
   it('no onboarding page, card or guide names the Restart menu or the update pill as there, or Restart and pick a conversation', () => {
     const onboarding = readdirSync(resolve(ROOT, 'src/renderer/onboarding'))
@@ -213,7 +226,7 @@ describe('the cards, the onboarding pages, the README and the user guide (beta.3
     ]
     expect(onboarding.length).toBeGreaterThan(5)
     for (const [name, text] of surfaces) {
-      expect(sweep(text), name).not.toMatch(/Restart menu|update pill|Restart and pick a conversation/)
+      expect(sweep(text), name).not.toMatch(OLD)
     }
   })
 
@@ -227,6 +240,12 @@ describe('the cards, the onboarding pages, the README and the user guide (beta.3
   it('the Session Configuration card says the one Restart, the notice after an update and the session name', () => {
     const c = card('session-options')
     expect(c).toContain('**Restart**, at the right of every session\'s status line, ends the assistant where it runs')
+  it('the Machines card says a session on another machine has the same one Restart', () => {
+    const m = plain(card('machines'))
+    expect(m).toContain('has the same Restart as every tab, at the right of its status line: it ends that program there and starts it again on the same conversation, installing a waiting update first')
+    expect(m).not.toMatch(OLD)
+  })
+
     expect(c).toContain('**Tell session** for a busy one')
     expect(c).toContain('**Start the rest** starts every tab still waiting')
     expect(c).toContain('**/rename** in Claude Code renames the tab')

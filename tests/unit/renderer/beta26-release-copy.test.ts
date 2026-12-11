@@ -180,7 +180,8 @@ describe('the Machines tour step, the user guide and the README', () => {
     const text = flat(step.highlights.join(' '))
     // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (planning #540, lane L6)
     expect(text).toContain('Its bar also shows, under **Software**, the Claude Code and Codex versions its last Check found.')
-    expect(text).toContain('**Restart Claude Code on** the machine (or **Restart Codex**)')
+    // 2.1.3-beta.34: the Restart menu is gone; the one Restart does the same, and installs a waiting update first.
+    expect(text).toContain('has the same **Restart** as every tab, at the right of its status line: it ends that program there and starts it again on the same conversation, installing a waiting update first')
     expect(text).toContain('a key passphrase, or a password no config of the machine keeps, is asked for in a dialog')
     expect(text).not.toMatch(/—/)
   })
