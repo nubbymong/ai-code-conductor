@@ -238,6 +238,11 @@ const SECTIONS_213: WhatsNewSection[] = [
       { since: '2.1.3-beta.16', upgradeOnly: true, title: 'Snap, its own overlay.', desc: 'On Windows, Snap takes its picture with its own overlay: a rectangle or the whole screen.' },
       { since: '2.1.3-beta.21', upgradeOnly: true, title: 'Pictures through the clipboard.', desc: 'Alt+V and Snap press the assistant\'s own paste key, so no file path is typed; Ctrl+V pastes a picture too.' },
       { since: '2.1.3-beta.23', upgradeOnly: true, title: 'Machines show their kind.', desc: 'Each card leads with its system\'s mark; on Windows, the machines you added filter and sort.' },
+      // 2.1.3-beta.34 (the VM check of the candidate, finding 1): the Memory
+      // page and the freeze record, worded from the changelog. A stable
+      // build records freezes and shows none, so the line says "on a beta".
+      { since: '2.1.3-beta.34', upgradeOnly: true, title: 'A Memory page.', desc: 'One tree of Claude Code\'s memory and rules: this computer and each machine you added.', needsClaude: true },
+      { since: '2.1.3-beta.34', upgradeOnly: true, title: 'Freezes are recorded.', desc: 'Every freeze of 2 s or more is logged; on a beta, 5 s or more shows Froze on the tab, with Copy report.' },
     ],
   },
   // 2.1.3-beta.33 (the VM review of the candidate, finding 1): the release's
@@ -260,6 +265,10 @@ const SECTIONS_213: WhatsNewSection[] = [
       { since: '2.1.3-beta.21', upgradeOnly: true, title: 'Pictures, reviews on a machine.', desc: 'Windows remote sessions preview: a Linux tab takes pictures; its Codex review runs there (x86-64 so far).', needsClaude: true },
       { since: '2.1.3-beta.33', upgradeOnly: true, title: 'Search and Compact view.', desc: 'A long sidebar list gets a Search; Compact view draws the sidebar at about half the height.' },
       { since: '2.1.3-beta.33', upgradeOnly: true, title: 'Tabs follow the sidebar.', desc: 'The tabs follow the sidebar\'s order as it changes, and Ctrl+1 to 9 and Ctrl+Tab follow it too.' },
+      // 2.1.3-beta.34: the one Restart, the restore notice and the session name.
+      { since: '2.1.3-beta.34', upgradeOnly: true, title: 'One Restart.', desc: 'Restart, at the right of every session\'s status line, replaces its update pill and Restart menu.' },
+      { since: '2.1.3-beta.34', upgradeOnly: true, title: 'A notice after an update.', desc: 'After Keep running, a notice says what came back; Start the rest starts every tab still waiting.' },
+      { since: '2.1.3-beta.34', upgradeOnly: true, title: 'Tab name, session name.', desc: 'Claude Code starts with the tab\'s name, and /rename in it renames the tab.', needsClaude: true },
     ],
   },
 ]
