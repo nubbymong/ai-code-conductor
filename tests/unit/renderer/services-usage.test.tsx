@@ -558,6 +558,24 @@ describe('the model and the code', () => {
     expect(answered[1].rows.slice(1).map((r) => [r.key, r.name, r.cpu !== ''])).toEqual([['s0', 'App Dev', true], ['m0', 'Docs', true]])
   })
 
+  it('the PTY integrity list and the Watchdog list name a partner terminal as Usage does, not by the first characters of its id', async () => {
+    const pty = (sessionId: string) => ({ sessionId, bytesFromPty: 10, bytesReceived: 10, bytesWritten: 10, strippedBytes: 0, byteGap: 0, chunksFromPty: 1, appliedCols: 80, rendererCols: 80, resizeCount: 0, widthDesyncCount: 0 })
+    const dog = (sessionId: string) => ({ sessionId, status: 'watching', gaveUp: false, silent: false, idleMs: 1000 })
+    const ids = ['tab-remote', 'tab-remote-partner', 'tab-beta', 'tab-unknown-1234-partner']
+    const diag = {
+      ...DIAG,
+      pty: { sessions: ids.map(pty), totals: { activeSessions: 4, bytesFromPty: 40, resizes: 0, desyncs: 0 }, recentEvents: [] },
+      watchdog: { activeSessions: 4, waitingSessions: 0, silentSessions: 0, throttle: { stallsLastMin: 0, tickMs: 5000 }, sessions: ids.map(dog) },
+    } as unknown as DiagnosticsSnapshot
+    mockApi({ diag })
+    const c = await render()
+    await advanced(c)
+    for (const table of ['PTY integrity by session', 'Watchdog by session']) {
+      const names = Array.from(c.querySelectorAll(`[aria-label="${table}"] .svc-tr[data-session] .svc-td-n`)).map((el) => text(el))
+      expect(names, table).toEqual(['Lab Tab', 'Lab Tab terminal', 'Docs', 'tab-unkn'])
+    }
+  })
+
   it('a terminal has one name: its tab\'s, a partner terminal\'s with "terminal" after it; none for a tab that is not open', () => {
     const tabs = [{ id: 'tab-1', label: 'Tab one' }, { id: 'tab-2', label: 'Tab two', customName: ' Renamed ' }, { id: 'tab-3', label: '' }]
     expect(terminalName('tab-1', tabs)?.name).toBe('Tab one')

@@ -422,11 +422,9 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     revealNow(key)
   }, [measure, placeOf, revealNow])
   const lines = useMemo(() => logLines(snap?.log ?? [], helpers?.events ?? [], names), [snap, helpers, names])
-  const sessionName = useCallback((id: string) => {
-    const s = sessions.find((x) => x.id === id)
-    const name = s ? (s.customName?.trim() || s.label) : ''
-    return name || id.slice(0, 8)
-  }, [sessions])
+  // The PTY integrity list names a terminal as Usage does: its tab's name, and
+  // a partner terminal's as that name and "terminal".
+  const sessionName = useCallback((id: string) => terminalName(id, sessions)?.name ?? id.slice(0, 8), [sessions])
 
   const scope = useMemo(() => {
     if (!openKey) return null
