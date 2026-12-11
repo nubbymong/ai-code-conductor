@@ -1,7 +1,8 @@
 // The read of a token file's access list that decides whether a blank may
 // carry a session's token (2.1.3-beta.35, planning #579 review): pure parsing,
-// so it runs on every leg of the CI matrix. Where the list comes from, and the
-// real icacls runs, are session-token-files-real-acl.test.ts (CI only).
+// so it runs on every leg of the CI matrix and on any machine: it starts no
+// program and changes no access list. Reading real lists is
+// session-token-files-real-acl.test.ts (CI only).
 //
 // Mutations to prove this can fail: accept a list with no P flag (a file whose
 // list takes what its folder passes down); accept an inherited entry; accept a
