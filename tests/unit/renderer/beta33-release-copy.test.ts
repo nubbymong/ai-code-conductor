@@ -66,11 +66,12 @@ describe('the 2.1.3-beta.33 changelog entry', () => {
     for (const c of entry!.changes) expect(['feature', 'fix', 'improvement']).toContain(c.type)
   })
 
-  it('is the version package.json and its lockfile carry, or the one before it until the cut bumps them', () => {
-    // The cut bumps package.json to 2.1.3-beta.33; tighten this to that one then.
+  it('package.json and its lockfile carry a version the changelog has', () => {
+    // 2.1.3-beta.34's version commit moved package.json on: as beta.32's test did at
+    // beta.33's cut, this one now asks only for a version the changelog has.
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as { version: string }
     const lock = JSON.parse(readFileSync(resolve(ROOT, 'package-lock.json'), 'utf8')) as { version: string, packages: Record<string, { version?: string }> }
-    expect(['2.1.3-beta.32', '2.1.3-beta.33']).toContain(pkg.version)
+    expect(changelog.map((e) => e.version)).toContain(pkg.version)
     expect(lock.version).toBe(pkg.version)
     expect(lock.packages[''].version).toBe(pkg.version)
   })

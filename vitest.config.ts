@@ -58,7 +58,8 @@ export default defineConfig({
     pool: 'forks',
     // How a split run (--shard) divides the files; see WeightedShardSequencer above.
     sequence: { sequencer: WeightedShardSequencer },
-    // Sweeps orphaned per-worker temp roots + a stray drive-root \mock (#559).
+    // Sweeps orphaned per-worker temp roots, a stray drive-root \mock (#559) and a
+    // drive-root res\ask-mod built during the run (beta.34).
     globalSetup: ['tests/global-setup.ts'],
     // Integration tests (e.g. hooks synthetic path) spin up a real loopback
     // HTTP server and can take longer than a unit-test budget.

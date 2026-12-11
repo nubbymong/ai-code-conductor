@@ -6,7 +6,9 @@
 // another run's; its own owner record; any `ccc-vitest-*` folder that has not been
 // touched for 24 hours AND whose run's owner is gone (a killed run's litter, so it
 // cannot pile up, while a long watch run's folders stay); and a stray drive-root
-// `\mock` from any hardcoded mock path, so a test run never leaves litter on the drive.
+// `\mock` from any hardcoded mock path, and a drive-root `res\ask-mod` (the Ask Conductor
+// mod a test with a bare resources folder built) that appeared during the run, so a test
+// run never leaves litter on the drive.
 // In CI (or with CCC_TEMP_REPORT set) setup reads the names at the top of the temp
 // folder, and the teardown then prints one line naming the entries that appeared there
 // while the run went on, besides its own folders, with how many names were there at the
@@ -31,11 +33,11 @@ import {
 } from './helpers/vitest-run-tag.mjs'
 
 /**
- * The folders a stray `/mock` can land in. A drive-relative `/mock` resolves onto
+ * The folders a stray `/mock` or `res\ask-mod` can land in. A drive-relative `/mock` resolves onto
  * whichever drive is current, so a suite run from C: scattered to C:\mock and one from
  * F: to F:\mock. Sweep the roots that can be hit: the cwd drive, the temp drive, and C:.
  */
-function mockRoots(): string[] {
+export function mockRoots(): string[] {
   return [
     ...new Set([process.cwd(), os.tmpdir(), 'C:\\'].map((p) => path.parse(path.resolve(p)).root)),
   ]
@@ -52,14 +54,18 @@ export interface SweepResult {
  * (vitest reads those names), so a test can run it on a scratch folder.
  * @param tag this run's tag
  * @param tmp the folder that holds the `ccc-vitest-*` folders
- * @param roots the folders that may hold a stray `mock`
+ * @param roots the folders that may hold a stray `mock` or `res\ask-mod`
  * @param isAlive whether another run's owner is still there; a test fakes it
+ * @param askModBefore the roots that already held a `res\ask-mod` when the run began
+ *   (askModsAtStart): theirs is never removed, so a real install's is safe. Left out,
+ *   no `res\ask-mod` is removed at all (nothing says what was there before the run).
  */
 export function sweepAfterRun(
   tag: string,
   tmp: string = os.tmpdir(),
   roots: string[] = mockRoots(),
   isAlive: (owner: RunOwner) => boolean = isOwnerAlive,
+  askModBefore?: ReadonlySet<string>,
 ): SweepResult {
   const failed = new Map<string, string>()
   const onError = (name: string, err: unknown): void => {
@@ -74,12 +80,18 @@ export function sweepAfterRun(
     try {
       const mock = path.join(root, 'mock')
       if (fs.existsSync(mock)) fs.rmSync(mock, { recursive: true, force: true })
-      // A test that mocks the resources folder to '/res' and reaches the real
-      // Ask Conductor mod builds `<drive>:\res\ask-mod`. Only that folder goes,
-      // and only when it is the mod's own tree; `res` itself only when left empty.
+    } catch {
+      /* ignore */
+    }
+    try {
+      // A test whose resources folder is a bare drive path ('/res', 'C:/res') and that
+      // reaches the real Ask Conductor mod builds `<drive>:\res\ask-mod`. Only that
+      // folder goes: only when it is the mod's own tree (its plugin.json names the mod),
+      // only when it was not there when the run began, and `res` only when left empty.
+      if (askModBefore === undefined || askModBefore.has(root)) continue
       const res = path.join(root, 'res')
       const askMod = path.join(res, 'ask-mod')
-      if (fs.existsSync(path.join(askMod, '.claude-plugin', 'plugin.json'))) {
+      if (isAskModTree(askMod)) {
         fs.rmSync(askMod, { recursive: true, force: true })
         if (fs.readdirSync(res).length === 0) fs.rmdirSync(res)
       }
@@ -223,8 +235,36 @@ export function tempExitLine(tmp: string, before: ReadonlySet<string> | null, ta
   return `[temp check] when this run's process exited: ${left.length ? ownPart(left, 'then').slice(2) : "none of this run's own still there"}`
 }
 
+/** The Ask Conductor mod's plugin name (src/main/ask-conductor/ask-mod-files.ts ASK_MOD_NAME). */
+const ASK_MOD_PLUGIN_NAME = 'ask-conductor'
+
+/** Whether a folder is the Ask Conductor mod's tree: its .claude-plugin/plugin.json names the mod. */
+export function isAskModTree(dir: string): boolean {
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(dir, '.claude-plugin', 'plugin.json'), 'utf8')) as { name?: unknown }
+    return manifest?.name === ASK_MOD_PLUGIN_NAME
+  } catch {
+    return false
+  }
+}
+
+/** The roots that already hold a `res\ask-mod` as the run begins: the teardown leaves theirs alone. */
+export function askModsAtStart(roots: string[] = mockRoots()): Set<string> {
+  return new Set(roots.filter((root) => fs.existsSync(path.join(root, 'res', 'ask-mod'))))
+}
+
 /** @param project the project vitest hands a global setup (only its tmpDir is read) */
 export default function (project?: { tmpDir?: string }) {
+  return setupRun(project, mockRoots())
+}
+
+/**
+ * The global setup itself, with the roots its teardown sweeps for a stray `mock` and
+ * `res\ask-mod` (a test hands scratch folders; the real run sweeps mockRoots()).
+ * @param project the project vitest hands a global setup (only its tmpDir is read)
+ * @param roots the roots askModsAtStart reads and the teardown sweeps
+ */
+export function setupRun(project?: { tmpDir?: string }, roots: string[] = mockRoots()): () => void {
   // Before any worker starts, so the workers inherit it.
   const tag = newRunTag()
   process.env[RUN_TAG_ENV] = tag
@@ -234,8 +274,10 @@ export default function (project?: { tmpDir?: string }) {
   // This process is the run's owner: another run's teardown keeps this run's folders
   // for as long as it is alive, however old they are (a watch run can last for days).
   writeRunOwner(tmp, tag)
+  // Before any worker can build one: a res\ask-mod already there is not this run's.
+  const askModBefore = askModsAtStart(roots)
   return () => {
-    const sweep = sweepAfterRun(tag)
+    const sweep = sweepAfterRun(tag, undefined, roots, undefined, askModBefore)
     if (before === undefined) return
     console.log(tempReportLine(tmp, before, tag, project?.tmpDir, sweep))
     // Vitest awaits its last workers' exits only after this teardown (pool.close in
