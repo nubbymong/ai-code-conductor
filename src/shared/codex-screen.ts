@@ -344,22 +344,35 @@ const TITLE_AFTER_FOLDER_RE = new RegExp(` ${MIDDLE_DOT} \\S`)
  *  with no space between: Codex's own rule), and `second` the rest of the
  *  folder (and the title after it, once there is one) under the same rules
  *  as the title's row two.
- *  Review round 4 (#582): on Windows Codex shows "~\..." and its wrap takes
- *  no break at a backslash (UAX #14 reads it as a numeric prefix, kept with
- *  the letters and digits beside it), so a folder with no hyphen or space
- *  is one part; where it does not fit after the dot, first fit moves it
- *  whole onto row two. That shape is read too: `first` is the footer
- *  with the dot and nothing after it (footerNoFolderRe), at the pane's edge
- *  (row two's first part, to its own first break or space, with the space
- *  the wrap took, would have passed the row's last cell), and `second` the
- *  folder (and the title after it, once there is one) under the same rules
- *  as the title's row two. Built by the model of Codex's rule, not recorded.
+ *  Review round 4 (#582): on Windows Codex shows a folder under the user
+ *  folder as "~\..." and its wrap takes no break at a backslash between
+ *  letters and digits (UAX #14 keeps a "\" with the letters and digits
+ *  beside it: LB24, LB25), so such a folder with no hyphen or space is one
+ *  part; where it does not fit after the dot, first fit moves it whole onto
+ *  row two. That shape is read too: `first` is the footer with the dot and
+ *  nothing after it (footerNoFolderRe), at the pane's edge (row two's first
+ *  part, to its own first break or space, with the space the wrap took,
+ *  would have passed the row's last cell), and `second` the folder (and the
+ *  title after it, once there is one) under the same rules as the title's
+ *  row two. Built by the model of Codex's rule, not recorded.
+ *  Review round 5 (#582): any other folder is shown in full ("F:\Projects\...",
+ *  "D:\src\...", "\\server\share\..."), and there UAX #14 does allow a
+ *  break: between "F:" and "\" (an IS, then a PR: no rule keeps them
+ *  together, LB31), and between two backslashes. So first fit puts "F:" on
+ *  row one and the rest, with no hyphen or space, on row two. That is read
+ *  too, as every cut at a break with no space is (folderCutPart), by the
+ *  break table below, which is unicode-linebreak 0.1.5's own for the ASCII
+ *  characters of a folder. Built by the model of Codex's rule, not recorded.
  *  Not recorded, so still refused: a footer wrapped onto three rows or more
  *  (a folder longer than one row, which Codex cuts at the row's edge, or a
  *  title that does not fit after the folder on row two), a wrap at a space
  *  inside the folder (it reads the same as a cut Codex never makes, between
- *  two letters), a wrap between the folder and the title, a row that holds
- *  two spaces in a row, and a row whose width the reader does not know. */
+ *  two letters), a wrap between the folder and the title (before the dot,
+ *  or after it with the title whole on row two), a cut between two
+ *  characters that Codex breaks anywhere, such as Chinese or Japanese ones
+ *  (the break table lists the ASCII characters only: any other character
+ *  is a letter to it), a row that holds two spaces in a row, and a row whose
+ *  width the reader does not know. */
 function footerWrapped(first: ScreenLine, second: ScreenLine, footer: RegExp): boolean {
   const start = footer.exec(first.text)
   const noFolder = start ? false : footerNoFolderRe(footer)?.test(first.text) === true
@@ -382,23 +395,50 @@ function footerWrapped(first: ScreenLine, second: ScreenLine, footer: RegExp): b
 }
 /** #582: a letter or a digit, as Rust's char::is_alphanumeric reads one. */
 const ALNUM_RE = /^[\p{L}\p{N}]$/u
-/** #582 review round 4: what Unicode line breaking (UAX #14) takes no break
- *  before after a "/": a digit (LB25), . , ; : (IS), "/" (SY), ! ? (EX),
- *  ) ] (CP) and } (CL) (LB13), a hyphen and "|" (LB21), and a quotation
- *  mark (LB19). Round 3 took a break before all but the digit. */
-const NO_BREAK_AFTER_SLASH_RE = /[0-9.,;:/!?)\]}|'"-]/
+/** #582 review round 5: the Unicode line-break (UAX #14) class of each ASCII
+ *  character a folder can hold, as LineBreak.txt (Unicode 15.0.0) has it:
+ *  IS , . : ; (infix separators), PR $ + \ (prefixes), PO % (postfix), OP
+ *  ( [ { (opening), CP ) ] and CL } (closing), EX ! ? , SY / , BA | , NU the
+ *  digits, HY - , QU " ' . Every other character is a letter (AL) here:
+ *  the ASCII ones that are not listed are, and a character past ASCII is
+ *  taken as one (a cut between two characters Codex breaks anywhere, such as
+ *  Chinese or Japanese ones, is not read). */
+const LINE_BREAK_CLASS = new Map<string, string>(
+  ([['IS', ',.:;'], ['PR', '$+\\'], ['PO', '%'], ['OP', '([{'], ['CP', ')]'], ['CL', '}'], ['EX', '!?'], ['SY', '/'], ['BA', '|'], ['NU', '0123456789'], ['HY', '-'], ['QU', '"\'']] as const)
+    .flatMap(([cls, chars]) => [...chars].map((c) => [c, cls] as const)),
+)
+/** #582 review round 5: after a character of the class on the left, with no
+ *  space between, UAX #14 allows a break before one of the classes on the
+ *  right, and before no other: unicode-linebreak 0.1.5's pair table (the
+ *  crate textwrap 0.16.2 takes its break opportunities from, at Codex's
+ *  rust-v0.172.0), read for the ASCII classes above. After "/" (SY) that is
+ *  before a letter, "$", "+", "\", "%" or an opening bracket, never before a
+ *  digit (LB25), . , ; : (IS), "/", ! ? (EX), a closing bracket (LB13), a
+ *  hyphen, "|" (LB21) or a quotation mark (LB19), and after ":" or "." that
+ *  is before a "\" (IS then PR, LB31): the break after a drive letter.
+ *  Not after a letter or a digit, an opening bracket or a quotation mark,
+ *  and not after a hyphen (textwrap drops that break and leaves the hyphen to
+ *  its HyphenSplitter, see breaksAfter). */
+const LINE_BREAK_BEFORE: Readonly<Record<string, readonly string[]>> = {
+  IS: ['PR', 'PO', 'OP'],
+  PR: ['PR', 'PO'],
+  PO: ['PR', 'PO'],
+  CP: ['OP'],
+  CL: ['AL', 'NU', 'OP'],
+  EX: ['AL', 'NU', 'PR', 'PO', 'OP'],
+  SY: ['AL', 'PR', 'PO', 'OP'],
+  BA: ['AL', 'NU', 'PR', 'PO', 'OP'],
+}
+const lineBreakClass = (c: string): string => LINE_BREAK_CLASS.get(c) ?? 'AL'
 /** #582: whether Codex's footer wrap may break `text` right after index
- *  `i` with no space: after a "/" that none of NO_BREAK_AFTER_SLASH_RE
- *  follows (UAX #14), or after a hyphen with a letter or digit on each side
- *  (textwrap's HyphenSplitter; textwrap leaves every other break after a
- *  hyphen out). Never at a backslash: UAX #14 keeps it with a letter or a
- *  digit on either side (LB24, LB25); its rarer breaks (after "." or a
- *  second "\" before it) are not taken here, so a cut there stays refused. */
+ *  `i` with no space: where the break table above allows one, or after a
+ *  hyphen with a letter or digit on each side (textwrap's HyphenSplitter;
+ *  textwrap leaves every other break after a hyphen out). */
 function breaksAfter(text: string, i: number): boolean {
   const next = text[i + 1]
   if (next === undefined || next === ' ') return false
-  if (text[i] === '/') return !NO_BREAK_AFTER_SLASH_RE.test(next)
-  return text[i] === '-' && i > 0 && ALNUM_RE.test(text[i - 1]) && ALNUM_RE.test(next)
+  if (text[i] === '-') return i > 0 && ALNUM_RE.test(text[i - 1]) && ALNUM_RE.test(next)
+  return LINE_BREAK_BEFORE[lineBreakClass(text[i])]?.includes(lineBreakClass(next)) === true
 }
 /** #582: the part of `text` from index `from` that Codex's first fit
  *  places whole: up to its own first such break (that break's character
