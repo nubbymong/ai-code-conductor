@@ -21,14 +21,22 @@ records the decision; this entry records what was built and read.
    sandbox. It rides as `-c windows.sandbox=<choice>` after the approval
    policy. The app writes no Codex config file and never starts a setup.
    - The MXC check is a background operation of the CLI runner (20 s), run
-     once per Codex version after discovery, in a fresh account folder and
-     run folder removed afterwards, never on a session's start.
+     after discovery, in a fresh account folder and run folder removed
+     afterwards, never on a session's start. Its answer is kept (fix round)
+     by the program (path, size, change time, file id), its version and the
+     Windows build, in CONFIG/codex-sandbox-readings.json (16 answers at
+     most, owner-only, written atomically): a check that passed is not run
+     again until one of those changes; one that did not pass runs again at
+     each start of the app; a session's MXC refusal (Part 3) is kept and
+     outranks a check.
    - Another Windows machine: the non-admin sandbox, always (the remote
      launch is asked twice and must give the same words, so the host's
-     folder cannot drive it).
+     folder cannot drive it). The Feature Guide carries it as a known issue
+     with its workaround (Codex in a terminal on the machine itself).
    - Review, session analysis and Insights run no command: on Windows they
-     carry the non-admin entry, keyed by mode only. The usage read
-     (app-server) is unchanged.
+     carry the non-admin entry, keyed by mode only; a review on a Windows
+     machine through the session helper carries it too (fix round), by the
+     machine record's flavour. The usage read (app-server) is unchanged.
 2. **The deny set (Part 2): stopped.** See "Left out".
 3. **The tab state (Part 3).** The shared screen reader learns Codex's
    sandbox screens (setup running, setup failed, the setup question), each
@@ -42,8 +50,25 @@ records the decision; this entry records what was built and read.
    the setup after a launch given MXC or the administrator sandbox is noted,
    and its next start takes the next rule. The state is on the session for
    S2.11 (sidebar) to draw; the sidebar is not drawn here.
+   - Strict MXC shows no screen: a command it cannot run carries Codex's
+     words ("failed to prepare MXC sandbox: native MXC is unavailable on
+     this executor", sandboxing/src/manager.rs, rust-v0.162.0 to
+     rust-v0.177.1). Fix round: the run's reader finds them anywhere on the
+     screen; the state `mxc-unavailable` stands for the rest of the run
+     (toast Sandbox unavailable, Restart); the words go to the app log once;
+     the MXC answer becomes not available, from the session, so the next
+     start takes the next rule.
+   - Each run keeps its own sink (fix round): it goes when the run ends, and
+     a new run of the session starts with none. A run on another machine
+     through the session helper gets the toast too (its opener's port,
+     through the owning window, while the tab's terminal is that run); it
+     notes nothing.
 4. **The administrator sandbox (Part 4).** Left in place. No Remove action
-   was built (see "Left out"); the Feature Guide gives Codex's own command.
+   was built (see "Left out"). The Feature Guide's known issue gives Codex's
+   own command and the step after it: `codex sandbox uninstall` keeps the
+   account folder, so the marker stays and the rule keeps giving the
+   administrator sandbox; `sandbox = "unelevated"` under `[windows]` in the
+   account's config.toml is the saved choice the rule honours.
 5. **Remote and background runs (Part 5).** As in 1.
 6. **Words (Part 6).** The Feature Guide known issue, the tip, the New agent
    dialog's Windows note, the training cards, Sentinel's launch surface and
@@ -70,12 +95,33 @@ spelling is read, not that a deny entry holds. The prove-red run
 
 Limits of these readings:
 
-- No runner showed Codex's setup screens, with or without an entry, so the
-  reader's three screens are pinned from screens recorded on a desktop
-  (fixtures), not from a runner.
+- No runner showed Codex's setup screens, with or without an entry. The
+  reader's three screens are built from Codex's source
+  (tui/src/chatwidget/windows_sandbox_prompts.rs: the same words at
+  rust-v0.153.4, rust-v0.155.1, rust-v0.172.0 and rust-v0.177.1), not
+  recorded anywhere. From the fix round the conformance job pins each word
+  the reader keys on (and from 0.162.0 the MXC refusal's words) in the
+  native program the npm launcher starts, on every leg, asserted on
+  Windows, with a prove-red word; the screens' layout stays unproven.
 - No runner had MXC available, so `mxc` is proven to load, not to run
   commands; no runner set up an administrator sandbox (never started by
   this lane anywhere).
+- The MXC check runs Codex's documented `codex sandbox
+  --permission-profile :workspace` line, not a session's own shape
+  (`--sandbox workspace-write --ask-for-approval on-request -c
+  windows.sandbox=mxc`, a command run by the agent). That a session's
+  commands run under MXC where the check passed is unproven; a session
+  that cannot is now read (Part 3) and its answer kept.
+- Read from Codex's source (rust-v0.153.4, windows-sandbox-rs
+  identity.rs `refresh_logon_sandbox_creds` and elevated_impl.rs
+  `retry_runner_spawn_once`): when a sandbox account's sign-in fails at
+  a command (its accounts removed by `codex sandbox uninstall`, or their
+  passwords set again by another account folder's setup), Codex deletes
+  the folder's users file and runs its administrator setup again then,
+  at the command, not at the start: a Windows administrator prompt, and
+  no screen of the TUI's. Declined, the command fails; the users file is
+  gone, so the next start reads the sandbox as not set up and the rule
+  gives the next sandbox. The Feature Guide says to answer No. Not run.
 - Fact F6 on macOS with 0.172.0 fails (no ready composer): Codex's footer
   wraps a long temporary path onto a second row above a new hint row, and
   the screen reader reads the screen as unrecognised. The reader before
@@ -106,15 +152,30 @@ Limits of these readings:
   and Linux is planning work.
 - **Remove on the Accounts menu (Part 4, Q2).** The command must run as
   administrator, after every Codex session is closed, and only on 0.162.0
-  or later; a one-click action needs a new IPC channel and an elevated
-  start the app does not have, and nothing could prove it here (the lane
-  never runs it). The Feature Guide gives the command instead.
-- **A toast for a session on another machine.** The screen reader runs on
-  the helper's screen too, but only sessions bound to this window (local
-  launches and take-overs) have a port to the tab.
+  or later; a one-click action needs a new IPC channel, an elevated start
+  the app does not have (a new spawn site the WP1 ledger would list) and a
+  confirmation, and nothing could prove it here (the lane never runs it).
+  The Feature Guide gives the command and the saved choice instead (4).
+  Still open: after the uninstall, the rule gives the administrator
+  sandbox until the saved choice is set, and the next session can raise
+  the administrator prompt above.
+- **A Windows machine's own sandbox.** The machine's Check record holds no
+  marker, saved choice or MXC answer, and the remote launch's words may
+  not change with what the host reads; carrying them in the Check is
+  machines.ts work with its own remote end-to-end proof. A known issue
+  with its workaround instead.
 - **Stop and Codex's setup helper.** Stop ends the session as the tab's
   existing kill does; whether an elevated setup helper Windows started for
   Codex ends with it was not read.
+
+### Files outside the lane's list (fix round), with reasons
+
+- `src/main/providers/compose.ts`: hands the Codex package its MXC answer
+  store in the CONFIG folder (getConfigDir, read only).
+- `src/main/remote-helper/index.ts`: the remote run screen's sandbox port,
+  sent to the owning window.
+- `src/main/providers/core/package.ts`, `src/main/codex-review-remote.ts`:
+  the remote review's argv takes the machine's flavour.
 
 ### Owner defaults taken
 
@@ -140,5 +201,16 @@ Security-sensitive touches in this lane:
 - A new field on an existing main-to-tab message (`sandboxState` on
   `statusline:update`); no new IPC channel. Stop uses the existing kill,
   Restart the existing restart.
+- Fix round: a new file in CONFIG, codex-sandbox-readings.json (the
+  program's path, size, change time and file id, its version, the Windows
+  build and the MXC answer with Codex's words from a session; no account
+  data), read with no link followed and a 64 KB cap, every entry checked,
+  written atomically and owner-only; a bad file gives no answer.
+- Fix round: the remote helper's run screen sends `statusline:update`
+  (`sandboxState` only) to the window that started the tab, while that
+  tab's terminal is the run; a remote run notes nothing.
+- Fix round: a review on a Windows machine through the session helper
+  gains `-c windows.sandbox=unelevated` before its `-`, from the closed
+  set, by the machine record's flavour.
 - Not added: any deny profile on a launch, any Remove action, any
   `codex sandbox uninstall` or setup run, any permission change.

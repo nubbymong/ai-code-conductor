@@ -71,5 +71,16 @@ the user's: Codex writes it when the user answers its question.
   Codex's credentials (the marker's version and the users file's presence
   only); both are ADR-009 surfaces, listed for #320.
 - GitHub's runners have shown neither MXC working nor Codex's setup
-  screens, so those paths are pinned by unit tests on recorded screens and
-  by load checks, not by a run that exercises them.
+  screens. The setup screens in the unit tests are built from Codex's
+  source, not recorded; the words the reader keys on (and Codex's MXC
+  refusal) are pinned in each tested Codex's own native program by the
+  conformance job, with a prove-red word, and the entries by load checks.
+  No run exercises the screens' layout or a command under MXC.
+- An administrator sandbox removed with `codex sandbox uninstall` leaves
+  the account folder's marker, so the rule keeps giving it until the
+  account's own config chooses the non-admin sandbox; the Feature Guide
+  says so. A Codex whose sandbox accounts no longer sign in sets itself up
+  again at a command (a Windows administrator prompt the TUI does not
+  show), read from Codex's source and not run.
+- Another Windows machine gets the non-admin sandbox until its Check
+  carries its sandbox facts; a known issue says so.
