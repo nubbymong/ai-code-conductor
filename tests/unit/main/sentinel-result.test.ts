@@ -7,7 +7,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import {
-  harnessResult, sentinelDot, harnessMark, harnessFindings, versionStateOf, modelsWord, failWords, isAccountFailure, findingHarness,
+  harnessResult, sentinelDot, harnessMark, harnessFindings, harnessFindingsShown, versionStateOf, modelsWord, failWords, isAccountFailure, findingHarness,
 } from '../../../src/shared/sentinel-result'
 import { SENTINEL_PROVIDERS, emptyHarnessRecord, type SentinelFinding, type SentinelHarnessRecord, type SentinelProvider, type SentinelStateSnapshot } from '../../../src/shared/sentinel-types'
 
@@ -115,6 +115,36 @@ describe('an assistant\'s mark (design drawMarks())', () => {
   })
   it('a muted finding raises none', () => {
     expect(harnessMark(snap([finding('high', { status: 'muted' })]), CC)).toBeNull()
+  })
+})
+
+describe('an assistant whose check could not run (design shown())', () => {
+  it('shows none of its findings: no list, no count, no mark; its row and the dot say not checked', () => {
+    const s = snap([finding('high'), finding('warn'), finding('info')], { [CC]: rec({ failed: 'limit' }), [OTHER]: rec() })
+    expect(harnessFindingsShown(s, CC)).toBe(false)
+    expect(harnessFindings(s, CC)).toEqual([])
+    expect(harnessResult(s, CC)).toEqual({ state: 'void', word: 'not checked', high: 0, warn: 0, info: 0 })
+    expect(harnessMark(s, CC)).toBeNull()
+    expect(sentinelDot(s, BOTH)).toEqual({ state: 'void', tip: 'Sentinel: Claude Code 2.1.142 not checked' })
+  })
+
+  it('the other assistant\'s findings still count, and its own come back once a check runs', () => {
+    const high = finding('high')
+    const theirs = finding('warn', { provider: OTHER })
+    const failedHere = snap([high, theirs], { [CC]: rec({ failed: 'failed' }), [OTHER]: rec({ installed: '0.41.0' }) })
+    expect(harnessMark(failedHere, OTHER)).toMatchObject({ tone: 'warn', count: 1 })
+    expect(sentinelDot(failedHere, BOTH)).toEqual({ state: 'void', tip: 'Sentinel: Claude Code 2.1.142 not checked' })
+    const ranAgain = snap([high, theirs], { [CC]: rec(), [OTHER]: rec({ installed: '0.41.0' }) })
+    expect(harnessFindingsShown(ranAgain, CC)).toBe(true)
+    expect(harnessFindings(ranAgain, CC)).toEqual([high])
+    expect(sentinelDot(ranAgain, BOTH)).toEqual({ state: 'down', tip: 'Sentinel: 1 breaking' })
+  })
+
+  it('no record yet (a file written before this beta): its findings are shown', () => {
+    const s = snap([finding('warn')], {})
+    expect(harnessFindingsShown(s, CC)).toBe(true)
+    expect(harnessFindings(s, CC)).toHaveLength(1)
+    expect(harnessMark(s, CC)).toMatchObject({ tone: 'warn', count: 1 })
   })
 })
 
