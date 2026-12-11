@@ -325,23 +325,24 @@ export function codexProvenVersionOf(executable: string, platform: NodeJS.Platfo
 
 /** This machine's MXC readings, by program and version (the Windows build
  *  cannot change within a run of the app: an update applies at a restart). */
-const mxcReadings = new Map<string, CodexMxcReading & { build: string | null; at: number }>()
+const mxcReadings = new Map<string, CodexMxcReading & { build: string | null; detail?: string; at: number }>()
 const mxcKey = (executable: string, version: string): string => `${executable.toLowerCase()}|${version}`
 
-export function noteCodexMxcReading(executable: string, version: string, reading: CodexMxcReading & { build: string | null }, now: number = Date.now()): void {
-  mxcReadings.set(mxcKey(executable, version), { available: reading.available === true, denyRead: reading.available === true && reading.denyRead === true, build: reading.build, at: now })
+export function noteCodexMxcReading(executable: string, version: string, reading: CodexMxcReading & { build: string | null; detail?: string }, now: number = Date.now()): void {
+  const detail = typeof reading.detail === 'string' ? reading.detail.slice(0, 300) : undefined
+  mxcReadings.set(mxcKey(executable, version), { available: reading.available === true, denyRead: reading.available === true && reading.denyRead === true, build: reading.build, ...(detail !== undefined ? { detail } : {}), at: now })
 }
 
 /** The reading for `executable` at `version`; null: none yet. */
-export function codexMxcReadingFor(executable: string, version: string | null): (CodexMxcReading & { build: string | null }) | null {
+export function codexMxcReadingFor(executable: string, version: string | null): (CodexMxcReading & { build: string | null; detail?: string }) | null {
   if (!version) return null
   const r = mxcReadings.get(mxcKey(executable, version))
-  return r ? { available: r.available, denyRead: r.denyRead, build: r.build } : null
+  return r ? { available: r.available, denyRead: r.denyRead, build: r.build, ...(r.detail !== undefined ? { detail: r.detail } : {}) } : null
 }
 
-/** A session reported that native MXC is unavailable (manager.rs, rust-v0.177.1):
- *  every reading goes, so launches take the next rule until a check is asked
- *  again (index.ts asks at once). Returns whether any went. */
+/** Every reading goes (a test seam). A session that shows Codex's sandbox
+ *  setup after a launch given MXC marks its program's reading not available
+ *  instead (lifecycle.ts codexSandboxSink). Returns whether any went. */
 export function forgetCodexMxcReadings(): boolean {
   const had = mxcReadings.size > 0
   mxcReadings.clear()

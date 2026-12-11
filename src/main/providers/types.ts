@@ -115,16 +115,6 @@ export interface SpawnOptions {
     readonly savedChoice?: string | null
     readonly elevatedFailed?: boolean
   }
-  /** Codex (CXSB Part 2): the paths the launch's permission profile denies
-   *  (existing ones only, home-relative where under the home, read by main
-   *  before the launch), and those it reopens for reading under a denied
-   *  one. The builder gives them only with a sandbox that can enforce a deny
-   *  on that Codex version (session-flags.ts codexDenyProfileFor). Set by
-   *  main only. */
-  codexDenyRead?: {
-    readonly deny: ReadonlyArray<{ readonly path: string; readonly kind: string }>
-    readonly reopen: readonly string[]
-  }
 }
 
 /** What a provider's builder hands the PTY. `commandLine` (Windows only): the

@@ -347,11 +347,20 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
   }, CASE_MS)
 
   // CXSB Part 2 reading (reported, not asserted: the app gives no deny
-  // profile yet): whether the deny profile's launch spelling loads here.
+  // profile): whether the deny profile's launch spelling loads here. The
+  // app's own runner refuses this line (not one of its constant lines), so
+  // it is run as a launch runs it: the program itself, or on Windows the
+  // npm launcher through cmd.exe with the same constant line.
   it('reading: the deny profile\'s launch spelling, with `codex features list`', async () => {
     const profile = codexDenyProfileArgs({ name: 'aicc_0123abcd', extends: ':workspace', entries: [{ path: '~/.claude', access: 'deny' }, { path: '~/.claude.json', access: 'deny' }] })
-    const r = await run([...profile, 'features', 'list'])
-    note(`deny profile spelling (${profile.filter((a) => a !== '-c').join(' ')}): exit ${r.exitCode}${r.exitCode === 0 ? '' : `: ${r.stderr.trim().slice(0, 300)}`}`)
+    const args = [...profile, 'features', 'list']
+    const refused = cliCommandLine(BIN, args, process.platform, codexShellEnv(process.env, process.platform), 'Codex')
+    const comspec = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe')
+    const cmd = process.platform === 'win32'
+      ? { file: comspec, args: ['/d', '/v:off', '/s', '/c', `""${BIN}" ${args.join(' ')}"`], verbatim: true, cwd: path.dirname(BIN) }
+      : { file: BIN, args, verbatim: false, cwd: path.dirname(BIN) }
+    const r = await withHome((home) => runCodexCli(cmd, { env: codexCliEnv(process.env, home, process.platform), timeoutMs: RUN_MS }))
+    note(`deny profile spelling (${profile.filter((a) => a !== '-c').join(' ')}): ${'refused' in refused ? 'the app\'s runner refuses it; ' : ''}run directly, exit ${r.exitCode}${r.exitCode === 0 ? '' : `: ${r.stderr.trim().slice(0, 300)}`}`)
     expect(typeof r.exitCode === 'number' || r.timedOut).toBe(true)
   }, CASE_MS)
 
@@ -374,7 +383,7 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
     const t0 = Date.now()
     await askCodexMxcInBackground(BIN, VERSION)
     const reading = codexMxcReadingFor(BIN, VERSION)
-    note(`MXC check on ${os.release()}: ${reading ? `available ${reading.available}, deny held ${reading.denyRead}, build ${reading.build ?? 'unread'}` : 'no reading'} (${Date.now() - t0} ms)`)
+    note(`MXC check on ${os.release()}: ${reading ? JSON.stringify(reading) : 'no reading'} (${Date.now() - t0} ms)`)
     expect(reading, 'the check records a reading').not.toBeNull()
     const left = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('ccc-mxc-check-'))
     expect(left, 'the check\'s folders are removed').toEqual([])

@@ -185,9 +185,11 @@ export function codexWindowsSandboxArgs(choice: CodexWindowsSandbox | null | und
   return ['-c', `windows.sandbox=${choice}`]
 }
 
-/** CXSB Part 2: a launch's own permission profile, which carries its deny
- *  entries (Codex's permission profiles are the only place a deny entry
- *  exists). `name`: `aicc_` and 8 hex digits, new for each launch, so no
+/** CXSB Part 2 (not given by any launch: stopped in 2.1.3-beta.35 for want
+ *  of a real-CLI proof that a deny entry holds; the conformance job reads
+ *  this spelling, tests/integration/codex-real-cli-conformance.test.ts): a
+ *  launch's own permission profile, which would carry its deny entries
+ *  (Codex's permission profiles are the only place a deny entry exists). `name`: `aicc_` and 8 hex digits, new for each launch, so no
  *  trusted project's own config can name it and reopen a path; `extends`:
  *  the built-in profile of the preset (`:workspace` for Standard and Auto,
  *  `:read-only` for Read Only and Plan); `entries`: each path as Codex takes
@@ -223,11 +225,9 @@ export function codexDenyProfileArgs(p: CodexDenyProfile): string[] {
 }
 
 /** CXSB: what a launch's leading flags carry of its Windows sandbox: the
- *  choice (codexWindowsSandboxChoice), and (Part 2) the permission profile
- *  that carries its deny entries, given in place of `--sandbox`. */
+ *  choice (codexWindowsSandboxChoice). */
 export interface CodexLaunchSandbox {
   readonly choice: CodexWindowsSandbox | null
-  readonly profile?: CodexDenyProfile | null
 }
 
 /** The flags that open every Codex session's line, here and on another
@@ -236,19 +236,14 @@ export interface CodexLaunchSandbox {
  *  permissions preset gives, then (CXSB, 2.1.3-beta.35) the Windows
  *  sandbox the app chose for the launch (`sandbox`), so every builder (the
  *  direct route, the npm launcher's cmd.exe line, the resume list, a held
- *  launch, another machine) carries the same words from this one place. A
- *  launch that carries deny entries (`sandbox.profile`) gives its
- *  permission profile in place of `--sandbox`: Codex uses the older
- *  sandbox settings instead of a profile whenever `--sandbox` is passed. */
+ *  launch, another machine) carries the same words from this one place. */
 export function codexLeadingFlags(co: Pick<CodexOptions, 'model' | 'reasoningEffort' | 'permissionsPreset'>, sandbox?: CodexLaunchSandbox | null): string[] {
   const flags: string[] = []
   if (co.model) flags.push('-m', co.model)
   if (co.reasoningEffort && co.reasoningEffort !== 'none') {
     flags.push('-c', `model_reasoning_effort=${co.reasoningEffort}`)
   }
-  const profile = sandbox?.choice && sandbox.profile ? sandbox.profile : null
-  if (profile) flags.push(...codexDenyProfileArgs(profile))
-  else flags.push('--sandbox', sandboxFor(co.permissionsPreset))
+  flags.push('--sandbox', sandboxFor(co.permissionsPreset))
   flags.push('--ask-for-approval', approvalFor(co.permissionsPreset))
   flags.push(...codexWindowsSandboxArgs(sandbox?.choice))
   return flags
