@@ -82,7 +82,8 @@ Run 48709808539 on 1f1a0006c: 28 passed, 19 skipped, 1 failed: Test part 4 of 4 
 tests/unit/main/pty-spawn-claude-start-lookup-bound.test.ts:501 read 'still held'. Not this lane's change:
 that test did not mock the Ask Conductor mod's look-ahead (a real Claude Code version read and, for a
 version that takes the mod, a mkdir and hardening), which the spawn awaits after the help folder's runs
-end, so on a loaded runner it outlasted the test's wait. The test now answers that look-ahead at once; the job was not re-run, a new run is dispatched on
+end, so on a loaded runner it outlasted the test's wait. The test now answers that look-ahead at once;
+the job was not re-run, a new run is dispatched on
 the fix.
 
 Run, on the final tip, with helper, windows_tests and remote_helper_e2e on: see the report that

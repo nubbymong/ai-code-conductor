@@ -36,7 +36,7 @@ import {
   runTempPrefix,
   writeRunOwner,
 } from '../../helpers/vitest-run-tag.mjs'
-import globalSetup, { askModsAtStart, setupRun, sweepAfterRun, tempExitLine, tempNamesAtStart, tempReportLine } from '../../global-setup'
+import globalSetup, { askModsAtStart, mockRoots, setupRun, sweepAfterRun, tempExitLine, tempNamesAtStart, tempReportLine } from '../../global-setup'
 
 const SCRATCH = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-run-tag-'))
 
@@ -507,6 +507,10 @@ describe('sweepAfterRun (the teardown global setup returns)', () => {
   })
 
   it('the real setup and teardown: a mod tree there before the run stays, one built during it goes', () => {
+    // No temp report from inside a worker: with CI or CCC_TEMP_REPORT set, the teardown
+    // would print the run's [temp check] line here and leave an exit listener behind.
+    vi.stubEnv('CI', '')
+    vi.stubEnv('CCC_TEMP_REPORT', '')
     const before = process.env[RUN_TAG_ENV]
     const kept = fresh()
     const keptTree = modTree(kept)
@@ -523,7 +527,16 @@ describe('sweepAfterRun (the teardown global setup returns)', () => {
       if (isRunTag(tag)) removeRunOwner(os.tmpdir(), tag as string)
       if (before === undefined) delete process.env[RUN_TAG_ENV]
       else process.env[RUN_TAG_ENV] = before
+      vi.unstubAllEnvs()
     }
+  })
+
+  it('the real run sweeps the drive roots a bare path can reach: the cwd drive, the temp drive and C:', () => {
+    const roots = mockRoots()
+    for (const p of [process.cwd(), os.tmpdir(), 'C:\\']) expect(roots, p).toContain(path.parse(path.resolve(p)).root)
+    // The default export hands those roots to setupRun: without them nothing on a drive root is swept.
+    const source = fs.readFileSync(path.resolve(__dirname, '../../global-setup.ts'), 'utf8')
+    expect(source).toMatch(/export default function \(project\?: \{ tmpDir\?: string \}\) \{\s*return setupRun\(project, mockRoots\(\)\)\s*\}/)
   })
 
   it('also removes a ccc-vitest folder older than 24 hours, but not a young one of another run', () => {

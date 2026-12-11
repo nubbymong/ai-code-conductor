@@ -37,7 +37,7 @@ import {
  * whichever drive is current, so a suite run from C: scattered to C:\mock and one from
  * F: to F:\mock. Sweep the roots that can be hit: the cwd drive, the temp drive, and C:.
  */
-function mockRoots(): string[] {
+export function mockRoots(): string[] {
   return [
     ...new Set([process.cwd(), os.tmpdir(), 'C:\\'].map((p) => path.parse(path.resolve(p)).root)),
   ]
@@ -255,7 +255,7 @@ export function askModsAtStart(roots: string[] = mockRoots()): Set<string> {
 
 /** @param project the project vitest hands a global setup (only its tmpDir is read) */
 export default function (project?: { tmpDir?: string }) {
-  return setupRun(project)
+  return setupRun(project, mockRoots())
 }
 
 /**
