@@ -189,7 +189,8 @@ export const SERVICES_CSS = `
 .svc-panel .svc-tbl--frz .svc-tr > span:first-child { text-align: left; }
 .svc-panel .svc-tr > span { min-width: 0; text-align: right; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; line-height: 14px; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .svc-panel .svc-tr > .svc-td-n { text-align: left; font-family: inherit; font-size: 11px; color: var(--card-name); }
-.svc-panel .svc-th > span { font-family: inherit; font-size: 9px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }
+/* A table's header cells are all the small muted type, the first (Session) too: it is a .svc-td-n, which the row rule above would make 11px and bright. */
+.svc-panel .svc-th > span, .svc-panel .svc-th > .svc-td-n { font-family: inherit; font-size: 9px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }
 .svc-panel .svc-b .svc-kv { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; padding: 6px 10px 3px; }
 .svc-panel .svc-b .svc-kv-i { flex: none; }
 .svc-panel .svc-tr > span[data-quiet] { color: var(--text-muted); }

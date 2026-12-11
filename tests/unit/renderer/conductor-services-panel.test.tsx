@@ -573,6 +573,17 @@ describe('the v4 page\'s pixels on the v3 overlay (2.1.3-beta.36)', () => {
     expect(words().firstChild).not.toBe(second)
   })
 
+  it('a table\'s header cells are all 9px and muted: the Session cell too, after the row rule it would otherwise take', () => {
+    const rules = SERVICES_CSS.split('\n')
+    const row = rules.findIndex((l) => l.startsWith('.svc-panel .svc-tr > .svc-td-n {'))
+    const head = rules.findIndex((l) => l.startsWith('.svc-panel .svc-th > span, .svc-panel .svc-th > .svc-td-n {'))
+    expect(row).toBeGreaterThan(0)
+    // Equal specificity: the later rule wins, so the header's comes after the row's.
+    expect(head).toBeGreaterThan(row)
+    expect(rules[head]).toMatch(/font-size: 9px;[^}]*text-transform: uppercase;[^}]*color: var\(--text-muted\);/)
+    expect(rules[row]).toMatch(/font-size: 11px; color: var\(--card-name\)/)
+  })
+
   it('the scrollbar tracks of the panel are transparent, so no black band stands between the columns', () => {
     const rule = /(\.svc-panel::-webkit-scrollbar-track[^{}]*)\{([^}]*)\}/.exec(SERVICES_CSS)
     expect(rule?.[2].trim()).toBe('background: transparent;')
