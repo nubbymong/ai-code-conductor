@@ -5142,7 +5142,7 @@ FunctionEnd
 ; defined, in place of its own removal of the install folder (uninstaller.nsh,
 ; "!ifmacrodef customRemoveFiles"). customRemoveFiles runs that removal
 ; unchanged: the lines of its !else branch at the pinned app-builder-lib
-; (26.15.3), which installer-branding-guard.test.ts holds this copy to, so a
+; (26.18.0), which installer-branding-guard.test.ts holds this copy to, so a
 ; newer electron-builder that changes them fails there instead of drifting.
 ; Then CccReportLeftFiles says what the removal could not take. Before, a file
 ; another program still had open (another user's running copy of the app, on
